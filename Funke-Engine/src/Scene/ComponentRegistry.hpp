@@ -188,6 +188,18 @@ namespace Funke {
             return m_byTypeId[typeIdU32];
         }
 
+        bool OwnsDynamicStorage(uint32_t typeId, const DynamicComponentStorage* storage) const {
+            const auto it = m_dynamicStorages.find(typeId);
+            return it != m_dynamicStorages.end() && it->second.get() == storage;
+        }
+
+        template <typename F>
+        void ForEachDynamicStorage(F&& fn) const {
+            for (const auto& [typeId, storage] : m_dynamicStorages) {
+                if (storage) fn(*storage);
+            }
+        }
+
         uint32_t GetTypeIdCount() const {
             // Slot 0 is the null sentinel — subtract it from the reported count.
             return m_byTypeId.empty() ? 0u : static_cast<uint32_t>(m_byTypeId.size() - 1);

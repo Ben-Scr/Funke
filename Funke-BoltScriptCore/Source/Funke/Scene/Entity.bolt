@@ -275,6 +275,10 @@ public:
     void Destroy(float delay) { if (ID != 0ul) FkEntity_DestroyDelayed(ID, (ulong)Reinterpret<uint>(delay)); }
     static void Destroy(Entity e) { e.Destroy(); }
     static void Destroy(Entity e, float delay) { e.Destroy(delay); }
+    static void DestroyAll(System.Span<ulong> ids) {
+        if (!ids.IsEmpty && FkDestroyEntities(FkNativeSlot.Pointer(ids.Data), (ulong)ids.Length) == 0ul)
+            throw System.InvalidOperationException("Could not destroy entities.");
+    }
     private static Entity CloneEntity(Entity source) {
         if (source.ID == 0ul && source.asset == 0ul) return Invalid;
         return Entity(source.asset != 0ul ? FkEntity_InstantiatePrefab(source.asset, 0ul) : FkEntity_Clone(source.ID, 0ul));

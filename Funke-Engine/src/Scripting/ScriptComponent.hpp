@@ -1,5 +1,6 @@
 #pragma once
 #include "Core/Log.hpp"
+#include "Scripting/PendingScriptValues.hpp"
 #include "Scripting/ScriptInstance.hpp"
 #include <string>
 #include <vector>
@@ -14,12 +15,12 @@ namespace Funke {
 
 		// Authored field values, reapplied whenever an instance binds or reloads.
 		// Key: "ClassName.FieldName", Value: string representation.
-		std::unordered_map<std::string, std::string> PendingFieldValues;
+		PendingScriptValues PendingFieldValues;
 		// Preserve reference/list schemas when saving before the script assembly is available.
-		std::unordered_map<std::string, std::string> PendingFieldMetadata;
+		PendingScriptValues PendingFieldMetadata;
 		// Raw dynamic IComponent payloads captured when scene deserialization
 		// runs before the user assembly registers its dynamic component types.
-		std::unordered_map<std::string, std::string> PendingDynamicComponentValues;
+		PendingScriptValues PendingDynamicComponentValues;
 
 		ScriptComponent() = default;
 

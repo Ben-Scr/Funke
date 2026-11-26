@@ -4,7 +4,7 @@ using Funke;
 
 namespace BoltScriptBench;
 
-internal readonly record struct LifecycleTimes(long Create, long Move, long Read, long Destroy);
+internal readonly record struct LifecycleTimes(long Create, long Move, long Read, long Destroy, long Record = 0, long Playback = 0);
 
 internal static class ManagedLifecycle
 {
@@ -49,6 +49,67 @@ internal static class ManagedLifecycle
         finally
         {
             if (RuntimePoints2D.CountAlive(ids) != 0) RuntimePoints2D.Destroy(ids);
+        }
+    }
+
+    public static LifecycleTimes MeasureNative(int count)
+    {
+        var scene = SceneManager.GetActiveScene()!;
+        var ids = new ulong[count];
+        int created = 0;
+        try
+        {
+            long start = Stopwatch.GetTimestamp();
+            long recorded, played;
+            using (var spawn = new EntityCommandBuffer())
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    EntityRef entity = spawn.Create();
+                    spawn.AddComponent(entity, new BenchMotion { VelocityX = 1 + i % 2, VelocityY = 2 });
+                }
+                recorded = Stopwatch.GetTimestamp();
+                created = spawn.PlaybackInto(ids);
+                played = Stopwatch.GetTimestamp();
+            }
+            long create = ElapsedTicks(start);
+            long record = Stopwatch.GetElapsedTime(start, recorded).Ticks;
+            long playback = Stopwatch.GetElapsedTime(recorded, played).Ticks;
+
+            int moved = 0;
+            start = Stopwatch.GetTimestamp();
+            foreach (ref BenchMotion motion in scene.QueryRef<BenchMotion>())
+            {
+                motion.X += motion.VelocityX;
+                motion.Y += motion.VelocityY;
+                moved++;
+            }
+            long update = ElapsedTicks(start);
+
+            int read = 0;
+            float sum = 0;
+            start = Stopwatch.GetTimestamp();
+            foreach (ref BenchMotion motion in scene.QueryRef<BenchMotion>())
+            {
+                sum += motion.X + motion.Y;
+                read++;
+            }
+            long queryRead = ElapsedTicks(start);
+
+            start = Stopwatch.GetTimestamp();
+            foreach (ulong id in ids) Entity.FromID(id).Destroy();
+            long destroy = ElapsedTicks(start);
+            if (created != count || moved != count || read != count || sum != 3 * count + count / 2)
+                throw new InvalidOperationException("Native Query: Zeilenanzahl oder Positionssumme fehlerhaft.");
+            foreach (ulong id in ids)
+                if (Entity.FromID(id)) throw new InvalidOperationException("Native Entity wurde nicht gelöscht.");
+            created = 0;
+            return new LifecycleTimes(create, update, queryRead, destroy, record, playback);
+        }
+        finally
+        {
+            for (int i = 0; i < created; i++)
+                if (Entity.FromID(ids[i])) Entity.FromID(ids[i]).Destroy();
         }
     }
 

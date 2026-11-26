@@ -4,7 +4,9 @@
 #include "Scripting/ScriptType.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <variant>
 
 namespace Funke {
 
@@ -26,8 +28,32 @@ namespace Funke {
 		explicit ScriptInstance(const std::string& className, ScriptType type = ScriptType::Managed)
 			: m_ClassName(className), m_Type(type) {}
 
-		const std::string& GetClassName() const { return m_ClassName; }
-		void SetClassName(const std::string& name) { m_ClassName = name; }
+		class SharedManagedClassName {
+		public:
+			SharedManagedClassName() = default;
+			explicit SharedManagedClassName(const std::string& name) : m_Name(std::make_shared<const std::string>(name)) {}
+			explicit operator bool() const noexcept { return static_cast<bool>(m_Name); }
+		private:
+			friend class ScriptInstance;
+			std::shared_ptr<const std::string> m_Name;
+		};
+
+		static ScriptInstance ForSharedManagedClass(const SharedManagedClassName& name) {
+			ScriptInstance instance;
+			instance.m_ClassName = name.m_Name;
+			instance.m_Type = ScriptType::Managed;
+			return instance;
+		}
+
+		const std::string& GetClassName() const {
+			if (const auto* owned = std::get_if<std::string>(&m_ClassName)) return *owned;
+			const auto& shared = std::get<std::shared_ptr<const std::string>>(m_ClassName);
+			static const std::string empty;
+			return shared ? *shared : empty;
+		}
+		void SetClassName(const std::string& name) {
+			if (&name != &GetClassName()) m_ClassName = name;
+		}
 
 		void Bind(EntityHandle entity) { m_Entity = entity; m_IsBound = true; }
 		void Unbind() { m_Entity = entt::null; m_IsBound = false; m_HasStarted = false; m_HasEnabled = false; m_GCHandle = 0; m_BoltState = 0; m_NativePtr = nullptr; m_CallbackMask = k_CallbackMaskUnknown; }
@@ -63,7 +89,7 @@ namespace Funke {
 		void SetType(ScriptType type) { m_Type = type; }
 
 	private:
-		std::string m_ClassName;
+		std::variant<std::string, std::shared_ptr<const std::string>> m_ClassName;
 		EntityHandle m_Entity = entt::null;
 		bool m_IsBound = false;
 		bool m_HasStarted = false;

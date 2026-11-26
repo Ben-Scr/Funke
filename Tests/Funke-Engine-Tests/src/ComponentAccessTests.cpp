@@ -17,7 +17,6 @@ namespace {
 	};
 }
 
-#if defined(FNK_DEBUG) || defined(FNK_RELEASE)
 TEST_CASE("QueryRef borrow blocks mutation before entity or component memory changes") {
 	auto scene = Scene::CreateDetachedScene("Borrow");
 	auto entity = scene->CreateEntity("Entity");
@@ -49,7 +48,6 @@ TEST_CASE("QueryRef borrow blocks mutation before entity or component memory cha
 	CHECK_NOTHROW(scene->CreateEntity("after disposal"));
 }
 
-#endif
 
 TEST_CASE("Checked component copies reject removal, recycled entities, other scenes and schema revisions") {
 	ComponentRegistry registry;
@@ -89,7 +87,6 @@ TEST_CASE("Checked component copies reject removal, recycled entities, other sce
 	CHECK_FALSE(transfer(otherEntity, registry.GetGeneration()));
 }
 
-#if defined(FNK_DEBUG) || defined(FNK_RELEASE)
 TEST_CASE("Dynamic component storage respects the same borrow boundary") {
 	auto scene = Scene::CreateDetachedScene("Dynamic borrow");
 	auto entity = scene->CreateEntity("Entity");
@@ -103,5 +100,3 @@ TEST_CASE("Dynamic component storage respects the same borrow boundary") {
 	}
 	CHECK_NOTHROW(storage.Clear(scene->GetRegistry()));
 }
-
-#endif

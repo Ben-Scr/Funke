@@ -124,11 +124,14 @@ namespace Funke {
 		void CommitRuntimeEntityIdentities(std::span<const EntityHandle> entities, std::span<uint64_t> candidateIds);
 		void RollbackParallelEcbCreatedEntities(std::span<const EntityHandle> entities) noexcept;
 		bool CanUseParallelEcbComponent(entt::id_type storageHash);
+		bool CanStageEcbScriptMembership();
 		void NotifyParallelEcbComponentConstructed(entt::id_type storageHash, EntityHandle entity);
 		void NotifyParallelEcbComponentDestroying(entt::id_type storageHash, EntityHandle entity);
 		void NotifyParallelEcbComponentsConstructed(entt::id_type storageHash, std::span<const EntityHandle> entities);
 		void NotifyParallelEcbComponentsDestroying(entt::id_type storageHash, std::span<const EntityHandle> entities);
 		bool CanUseParallelEcbDestroy(std::span<const EntityHandle> entities);
+		// Returns false before mutation when IDs or observable lifecycle hooks require ordered per-entity teardown.
+		bool TryDestroyRuntimeEntityBatch(std::span<const uint64_t> ids);
 		// Main-thread preparation precedes worker removal; finalization requires every component removed.
 		void PrepareParallelEcbDestroy(EntityHandle entity);
 		void PrepareParallelEcbDestroy(std::span<const EntityHandle> entities);

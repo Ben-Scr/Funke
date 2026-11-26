@@ -53,6 +53,62 @@ public class LifecycleBench : EntityScript
         }
     }
 
+    private void MeasureNative(BenchState state, int count)
+    {
+        Scene scene = SceneManager.GetActiveScene().Value;
+        ulong[] ids = new ulong[count];
+        int created = 0;
+        try {
+            long start = Clock.MonotonicTicks();
+            long recorded = 0;
+            long played = 0;
+            EntityCommandBuffer spawn;
+            try {
+                BenchMotion[] motions = new BenchMotion[count];
+                System.Span<BenchMotion> values = System.Span<BenchMotion>(motions);
+                BenchMotion* motion = values.Data;
+                for (int i = 0; i < count; i++) {
+                    motion->VelocityX = (float)(1 + i % 2);
+                    motion->VelocityY = 2.0f;
+                    motion = &motion[1];
+                }
+                spawn.CreateEntitiesWith<BenchMotion>(values);
+                recorded = Clock.MonotonicTicks();
+                created = spawn.PlaybackInto(System.Span<ulong>(ids));
+                played = Clock.MonotonicTicks();
+            } finally { spawn.Dispose(); }
+            long create = Clock.MonotonicTicks() - start;
+            state.RecordTicks = recorded - start;
+            state.PlaybackTicks = played - recorded;
+
+            MoveBenchMotion update;
+            start = Clock.MonotonicTicks();
+            int moved = scene.QueryRef<BenchMotion>().ForEachChunk<MoveBenchMotion>(update);
+            long move = Clock.MonotonicTicks() - start;
+
+            SumBenchMotion reader;
+            start = Clock.MonotonicTicks();
+            int read = scene.QueryRef<BenchMotion>().ForEachChunk<SumBenchMotion>(reader);
+            long queryRead = Clock.MonotonicTicks() - start;
+
+            start = Clock.MonotonicTicks();
+            Funke.Entity.DestroyAll(System.Span<ulong>(ids));
+            long destroy = Clock.MonotonicTicks() - start;
+            bool valid = created == count && moved == count && read == count && reader.Sum == (float)(3 * count + count / 2);
+            for (int i = 0; i < count; i++)
+                if (Funke.Entity.FromID(ids[i]).IsValid) valid = false;
+            if (valid) created = 0;
+            state.Valid = valid;
+            state.CreateTicks = create;
+            state.MoveTicks = move;
+            state.ReadTicks = queryRead;
+            state.DestroyTicks = destroy;
+        } finally {
+            for (int i = 0; i < created; i++)
+                if (Funke.Entity.FromID(ids[i]).IsValid) Funke.Entity.FromID(ids[i]).Destroy();
+        }
+    }
+
     public override void OnUpdate()
     {
         BenchState? component = GetComponent<BenchState>();
@@ -62,7 +118,12 @@ public class LifecycleBench : EntityScript
         if (!state.Requested) return;
 
         int count = state.Count;
-        if (state.PointIds) {
+        if (state.Mode == 2) {
+            MeasureNative(state, count);
+            state.Requested = false;
+            return;
+        }
+        if (state.Mode == 0) {
             MeasurePoints(state, count);
             state.Requested = false;
             return;
@@ -108,5 +169,44 @@ public class LifecycleBench : EntityScript
         state.DestroyTicks = destroyTicks;
         state.Valid = valid && checksum == (float)(3 * count);
         state.Requested = false;
+    }
+}
+
+struct MoveBenchMotion {
+    public void Execute(System.Span<BenchMotion> chunk) {
+        BenchMotion* item = chunk.Data;
+        int rows = chunk.Length;
+        // Four adjacent rows give Fast-JIT fixed field offsets and share one loop check.
+        int groups = rows / 4;
+        for (int i = 0; i < groups; i++) {
+            item[0].X += item[0].VelocityX;
+            item[0].Y += item[0].VelocityY;
+            item[1].X += item[1].VelocityX;
+            item[1].Y += item[1].VelocityY;
+            item[2].X += item[2].VelocityX;
+            item[2].Y += item[2].VelocityY;
+            item[3].X += item[3].VelocityX;
+            item[3].Y += item[3].VelocityY;
+            item = &item[4];
+        }
+        for (int i = 0; i < rows % 4; i++) {
+            item->X += item->VelocityX;
+            item->Y += item->VelocityY;
+            item = &item[1];
+        }
+    }
+}
+
+struct SumBenchMotion {
+    public float Sum;
+    public void Execute(System.Span<BenchMotion> chunk) {
+        BenchMotion* item = chunk.Data;
+        float sum = Sum;
+        int rows = chunk.Length;
+        for (int i = 0; i < rows; i++) {
+            sum += item->X + item->Y;
+            item = &item[1];
+        }
+        Sum = sum;
     }
 }

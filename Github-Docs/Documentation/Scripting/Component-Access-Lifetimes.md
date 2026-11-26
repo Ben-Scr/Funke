@@ -40,9 +40,9 @@ unsafe C# code memory-safe. The owner scene must stay alive, and all these APIs
 are for the scene thread. Record ECB commands on supported worker paths instead
 of accessing live component references there.
 
-## QueryRef development guard
+## QueryRef borrow lifetime
 
-Native Debug and Release (the development configuration) acquire a borrow before
+The engine acquires a scene-thread borrow before
 building the pointer snapshot. Nested queries acquire separate leases. `foreach`
 disposes on completion, `break`, return and exceptions. Manually acquired
 enumerators must also be disposed. Copied enumerators share an exactly-once lease;
@@ -63,7 +63,7 @@ are outside the guard. Such code must obey the same lifetime contract itself.
 An abandoned manual enumerator intentionally keeps its scene blocked; there is
 no finalizer that releases a scene-thread borrow from the GC thread.
 
-Dist omits the synchronous QueryRef native borrow counter, returning a no-op token.
+Synchronous QueryRef borrows keep the native component storage stable in Debug, Release and Dist, including while Bolt visits contiguous component spans.
 An active asynchronous query job still blocks QueryRef acquisition in every configuration.
 All configurations retain one managed lease object per enumeration, a thread/
 disposed check before returning a row pointer and the existing pooled buffers.

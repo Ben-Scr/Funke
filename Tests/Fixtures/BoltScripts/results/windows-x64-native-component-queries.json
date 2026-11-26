@@ -1,0 +1,175 @@
+{
+  "project": "Examples/BoltScriptBench",
+  "mode": "native-components",
+  "platform": "Windows x64",
+  "cpu": "AMD Ryzen 9 7900X",
+  "entities": 10000,
+  "component": "BoltScriptBench.BenchMotion, four float32 fields X, Y, VelocityX, VelocityY",
+  "protocol": "Four fresh processes per backend. Each process runs one warm-up followed by seven timed samples per language. The language running first alternates each round. Each table cell is the median of four process medians. A tick is 100 ns.",
+  "operations": {
+    "Create": "Construct an EntityCommandBuffer, record 10,000 entity creations with one initialized native motion component each, play back synchronously into a preallocated ID array and dispose the buffer.",
+    "QueryUpdate": "Open QueryRef<BenchMotion> on the active scene, traverse all rows by reference, add each row’s velocity to its position, count visited rows and dispose the query.",
+    "QueryRead": "Open a second QueryRef, accumulate the updated XY positions in the script, count rows and dispose the query.",
+    "Destroy": "Resolve each returned ID into an Entity and call Destroy individually."
+  },
+  "validation": "Created count, update and read row counts all equal 10,000. With alternating X velocities 1 and 2 and Y velocity 2, the resulting checksum is exactly 35,000. All returned IDs are checked after destruction.",
+  "editorSuite": "Examples/BoltScriptBench/Tests/NativeComponents.test.json",
+  "results": {
+    "editor": {
+      "medianMs": {
+        "Bolt": {
+          "Create": 27.2085,
+          "QueryUpdate": 7.0364,
+          "QueryRead": 7.0233,
+          "Destroy": 29.53605
+        },
+        "C#": {
+          "Create": 9.71635,
+          "QueryUpdate": 0.1319,
+          "QueryRead": 0.10455,
+          "Destroy": 20.19585
+        }
+      },
+      "processMediansIn100nsTicks": [
+        {
+          "Bolt": {
+            "Create": 242016,
+            "QueryUpdate": 55194,
+            "QueryRead": 54394,
+            "Destroy": 219214
+          },
+          "C#": {
+            "Create": 72491,
+            "QueryUpdate": 979,
+            "QueryRead": 796,
+            "Destroy": 147043
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 351720,
+            "QueryUpdate": 85907,
+            "QueryRead": 73717,
+            "Destroy": 323692
+          },
+          "C#": {
+            "Create": 109810,
+            "QueryUpdate": 1556,
+            "QueryRead": 1319,
+            "Destroy": 207725
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 287470,
+            "QueryUpdate": 60378,
+            "QueryRead": 73675,
+            "Destroy": 285609
+          },
+          "C#": {
+            "Create": 87286,
+            "QueryUpdate": 1242,
+            "QueryRead": 858,
+            "Destroy": 196192
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 256700,
+            "QueryUpdate": 80350,
+            "QueryRead": 66791,
+            "Destroy": 305112
+          },
+          "C#": {
+            "Create": 107041,
+            "QueryUpdate": 1396,
+            "QueryRead": 1233,
+            "Destroy": 224733
+          }
+        }
+      ]
+    },
+    "aot": {
+      "medianMs": {
+        "Bolt": {
+          "Create": 28.0436,
+          "QueryUpdate": 3.22595,
+          "QueryRead": 3.2827,
+          "Destroy": 26.52305
+        },
+        "C#": {
+          "Create": 9.3259,
+          "QueryUpdate": 0.13095,
+          "QueryRead": 0.10265,
+          "Destroy": 20.8839
+        }
+      },
+      "processMediansIn100nsTicks": [
+        {
+          "Bolt": {
+            "Create": 226171,
+            "QueryUpdate": 25168,
+            "QueryRead": 24706,
+            "Destroy": 204147
+          },
+          "C#": {
+            "Create": 88215,
+            "QueryUpdate": 945,
+            "QueryRead": 808,
+            "Destroy": 143135
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 365594,
+            "QueryUpdate": 40706,
+            "QueryRead": 40948,
+            "Destroy": 306376
+          },
+          "C#": {
+            "Create": 103673,
+            "QueryUpdate": 1343,
+            "QueryRead": 1036,
+            "Destroy": 220729
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 219667,
+            "QueryUpdate": 24665,
+            "QueryRead": 24399,
+            "Destroy": 224085
+          },
+          "C#": {
+            "Create": 96318,
+            "QueryUpdate": 1276,
+            "QueryRead": 1017,
+            "Destroy": 196949
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 334701,
+            "QueryUpdate": 39351,
+            "QueryRead": 41240,
+            "Destroy": 313405
+          },
+          "C#": {
+            "Create": 90200,
+            "QueryUpdate": 1522,
+            "QueryRead": 1224,
+            "Destroy": 225659
+          }
+        }
+      ]
+    }
+  },
+  "sha256": {
+    "editor": "21fd586254cbc69dbfad887376fba95788c6b373507febfea8ec5508263b93c9",
+    "editorEngine": "0e0ab8ecaff820dd77e5c8b15650338e4d50d35cebc76cdac2bf8675852445ef",
+    "player": "0d890f06182390f17fc659d1c481e8f705c53530430306850521a398b7613dc0",
+    "playerEngine": "6e43985fec838f1a091ddb5fc7a1cedb95ce99ab593c96362095c4265e1114cd",
+    "aotModule": "60b6d38d2abd704d3ee6fa2d526292d678b4cf35f18e554f9866f802957b2d52",
+    "managedPlayerAssembly": "5e1d4c72638ea6743607c1755570d537f4b51a90604730227459021f73374fd2"
+  }
+}

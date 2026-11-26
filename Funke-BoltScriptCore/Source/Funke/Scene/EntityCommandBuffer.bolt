@@ -25,10 +25,19 @@ public:
         void SetEnabled(EntityRef entity,bool enabled){var req=Request(entity,5ul);req.Argument=enabled?1ul:0ul;req.Call(Owner.Get().Id,null);}
         void SetEnabled(Entity entity,bool enabled){SetEnabled(entity.ToCommandBufferRef(),enabled);}
         void Component<T>(EntityRef entity,ulong op,void* payload){
-            var req=Request(entity,op);
-            byte[] name=Type.Name<T>().ToUtf8();
-            req.Name=(void*)&name[0];req.NameLength=(uint)name.Length;req.Size=(uint)sizeof(T);
-            req.Call(Owner.Get().Id,payload);
+            ulong buffer = Owner.Get().Id;
+            if (entity.Live == 0ul && entity.Buffer != buffer)
+                throw System.ArgumentException("EntityRef belongs to another ECB.");
+            string name = Type.Name<T>();
+            ulong bytes;
+            FkEcbRequest req;
+            req.Op = op;
+            req.Ticket = entity.Ticket;
+            req.Live = entity.Live;
+            req.Name = Bolt.Runtime.NativeString.Bytes(name, bytes);
+            req.NameLength = (uint)bytes;
+            req.Size = (uint)sizeof(T);
+            req.Call(buffer, payload);
         }
         void AddComponent<T>(EntityRef entity,T data){Component<T>(entity,6ul,&data);}
         void AddComponent<T>(Entity entity,T data){AddComponent<T>(entity.ToCommandBufferRef(),data);}
@@ -48,41 +57,57 @@ public:
                 throw System.ArgumentOutOfRangeException("Invalid ECB output length.");
             for (int i = 0; i < length; i++) output[i] = CreateWith<T, Rest...>();
         }
+        EntityRefRange CreateEntitiesWith<T>(System.Span<T> values) {
+            if (values.IsEmpty) return default;
+            ulong buffer = Owner.Get().Id;
+            byte[] name = Type.Name<T>().ToUtf8();
+            FkEcbRequest request;
+            request.Op = 15ul;
+            request.Argument = (ulong)values.Length;
+            request.Size = (uint)sizeof(T);
+            request.Name = (void*)&name[0];
+            request.NameLength = (uint)name.Length;
+            ulong first = request.Call(buffer, values.Data);
+            return EntityRefRange(buffer, first, values.Length);
+        }
     }
 private:
-    System.Memory.Shared<FkEcbOwner> owner;
-    ulong Control(ulong op,ulong arg){FkEcbRequest req;req.Op=op;req.Argument=arg;return req.Call(owner.Get().Id,null);}
+    ParallelWriter writer;
+    ulong Control(ulong op,ulong arg){FkEcbRequest req;req.Op=op;req.Argument=arg;return req.Call(writer.Owner.Get().Id,null);}
 public:
-    EntityCommandBuffer(int initialCapacity=1024){owner=System.Memory.Shared<FkEcbOwner>.Create();}
-    ParallelWriter AsParallelWriter(){ParallelWriter writer;writer.Owner=owner;return writer;}
-    EntityRef Create(){return AsParallelWriter().Create();}
-    EntityRef Instantiate(ulong guid){return AsParallelWriter().Instantiate(guid);}
-    EntityRef Instantiate(Entity prefab){return AsParallelWriter().Instantiate(prefab);}
-    void Destroy(EntityRef entity){AsParallelWriter().Destroy(entity);}
-    void Destroy(Entity entity){AsParallelWriter().Destroy(entity);}
-    void SetEnabled(EntityRef entity,bool enabled){AsParallelWriter().SetEnabled(entity,enabled);}
-    void SetEnabled(Entity entity,bool enabled){AsParallelWriter().SetEnabled(entity,enabled);}
-    void AddComponent<T>(EntityRef entity,T data){AsParallelWriter().AddComponent<T>(entity,data);}
-    void AddComponent<T>(Entity entity,T data){AsParallelWriter().AddComponent<T>(entity,data);}
-    void AddComponent<T>(EntityRef entity){AsParallelWriter().AddComponent<T>(entity);}
-    void AddComponent<T>(Entity entity){AsParallelWriter().AddComponent<T>(entity);}
-    void RemoveComponent<T>(EntityRef entity){AsParallelWriter().RemoveComponent<T>(entity);}
-    void RemoveComponent<T>(Entity entity){AsParallelWriter().RemoveComponent<T>(entity);}
+    EntityCommandBuffer(int initialCapacity=1024){writer.Owner=System.Memory.Shared<FkEcbOwner>.Create();}
+    ParallelWriter AsParallelWriter(){return writer;}
+    EntityRef Create(){return writer.Create();}
+    EntityRef Instantiate(ulong guid){return writer.Instantiate(guid);}
+    EntityRef Instantiate(Entity prefab){return writer.Instantiate(prefab);}
+    void Destroy(EntityRef entity){writer.Destroy(entity);}
+    void Destroy(Entity entity){writer.Destroy(entity);}
+    void SetEnabled(EntityRef entity,bool enabled){writer.SetEnabled(entity,enabled);}
+    void SetEnabled(Entity entity,bool enabled){writer.SetEnabled(entity,enabled);}
+    void AddComponent<T>(EntityRef entity,T data){writer.AddComponent<T>(entity,data);}
+    void AddComponent<T>(Entity entity,T data){writer.AddComponent<T>(entity,data);}
+    void AddComponent<T>(EntityRef entity){writer.AddComponent<T>(entity);}
+    void AddComponent<T>(Entity entity){writer.AddComponent<T>(entity);}
+    void RemoveComponent<T>(EntityRef entity){writer.RemoveComponent<T>(entity);}
+    void RemoveComponent<T>(Entity entity){writer.RemoveComponent<T>(entity);}
     int Playback(EntityCommandBufferPlaybackMode mode=EntityCommandBufferPlaybackMode.Automatic){return (int)Control(9ul,(ulong)(int)mode);}
     int Playback(Funke.Jobs.JobHandle dependency,EntityCommandBufferPlaybackMode mode=EntityCommandBufferPlaybackMode.Automatic){dependency.Complete();return Playback(mode);}
     int PlaybackInto(System.Span<ulong> destination,EntityCommandBufferPlaybackMode mode=EntityCommandBufferPlaybackMode.Automatic){
         FkEcbRequest req;req.Op=14ul;req.Size=(uint)destination.Length;req.Argument=(ulong)(int)mode;
         void* data=null;if(destination.Length>0)data=&destination[0];
-        return (int)req.Call(owner.Get().Id,data);
+        return (int)req.Call(writer.Owner.Get().Id,data);
     }
     ulong GetCreatedEntityId(int index){return Control(10ul,(ulong)(long)index);}
     Entity GetCreatedEntity(int index){return FunkeApiTypes.MakeEntity(GetCreatedEntityId(index));}
     int EntityCount => (int)Control(12ul,0ul);
     int CommandCount => (int)Control(13ul,0ul);
     void Clear(){Control(11ul,0ul);}
-    void Dispose(){owner.Get().Close();}
-    EntityRef CreateWith<T, Rest...>() { return AsParallelWriter().CreateWith<T, Rest...>(); }
+    void Dispose(){writer.Owner.Get().Close();}
+    EntityRef CreateWith<T, Rest...>() { return writer.CreateWith<T, Rest...>(); }
     void CreateEntitiesWith<T, Rest...>(int length, System.Span<EntityRef> output) {
-        AsParallelWriter().CreateEntitiesWith<T, Rest...>(length, output);
+        writer.CreateEntitiesWith<T, Rest...>(length, output);
+    }
+    EntityRefRange CreateEntitiesWith<T>(System.Span<T> values) {
+        return writer.CreateEntitiesWith<T>(values);
     }
 }

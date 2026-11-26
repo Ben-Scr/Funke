@@ -16,6 +16,11 @@ public:
     }
 }
 
+public struct FkDenseColumn {
+    public ulong Filter, Stride, Count;
+    public void* First;
+}
+
 public class FkQueryRefData {
 public:
     ulong Token;
@@ -33,10 +38,12 @@ public:
         if (FkSceneQueryBorrow(1ul, Token) == 0ul)
             throw InvalidOperationException("A borrowed query row belongs to its active scene callback.");
     }
-    void Open(FkQueryRefSpec spec, int width, bool withEntities) {
-        Width = width;
+    void Begin(FkQueryRefSpec spec) {
         FunkeText.Put(spec.SceneName);
         Token = FkSceneQueryBorrow(0ul, 0ul);
+    }
+    void Fill(FkQueryRefSpec spec, int width, bool withEntities) {
+        Width = width;
         if (Token == 0ul) return;
         byte[] scene = FkSceneAccess.CString(spec.SceneName);
         byte[] writes = FkSceneAccess.CString(spec.Writes);
@@ -75,16 +82,19 @@ public:
 public class FkQueryRefCursor {
 public:
     Shared<FkQueryRefData> Data;
+    FkQueryRefData* View;
     int Index = -1;
     void Open(FkQueryRefSpec spec, int width, bool withEntities) {
         Data = Shared<FkQueryRefData>.Create();
-        Data.Get().Open(spec, width, withEntities);
+        View = Data.Borrow();
+        View->Begin(spec);
+        View->Fill(spec, width, withEntities);
     }
     bool MoveNext() {
-        if (!Data.HasValue || Data.Get().Count == 0) return false;
-        Data.Get().Check();
-        if (Index < Data.Get().Count) ++Index;
-        return Index < Data.Get().Count;
+        if (View == null || View->Count == 0) return false;
+        View->Check();
+        if (Index < View->Count) ++Index;
+        return Index < View->Count;
     }
-    void Dispose() { if (Data.HasValue) Data.Get().Close(); }
+    void Dispose() { if (View != null) View->Close(); }
 }

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "Assets/AssetRegistry.hpp"
+#include "Components/General/NameComponent.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Scene/Entity.hpp"
 #if FUNKE_WITH_2D
@@ -215,6 +216,14 @@ TEST_CASE("Bolt EntityScript keeps independent object fields between callbacks" 
 	constexpr uint64_t guid = 0xAB04722026010205ull;
 	AssetRegistry::RegisterBuiltInAsset(Path::ToUtf8(path), guid, AssetKind::Script);
 	auto scene = Scene::CreateDetachedScene("Bolt lifecycle");
+	struct RemovalOrder {
+		std::vector<std::string> Names;
+		void Record(entt::registry& registry, EntityHandle handle) {
+			const auto& name = registry.get<NameComponent>(handle).Name;
+			if (name.starts_with("Ordered destroy")) Names.push_back(name);
+		}
+	} removals;
+	entt::scoped_connection onRemoval = scene->GetRegistry().on_destroy<NameComponent>().connect<&RemovalOrder::Record>(removals);
 	ScriptSystem scripts;
 	const auto add = [&]() {
 		auto entity = scene->CreateEntity();
@@ -224,6 +233,7 @@ TEST_CASE("Bolt EntityScript keeps independent object fields between callbacks" 
 	};
 	auto first = add();
 	scripts.Update(*scene);
+	CHECK(removals.Names == std::vector<std::string>{"Ordered destroy first", "Ordered destroy last"});
 	CHECK(first.GetComponent<Transform2DComponent>().Position.x == 13.0f);
 	auto second = add();
 	const std::string identity = std::to_string(guid);

@@ -5,6 +5,7 @@
 #include "Jobs/JobSystem.hpp"
 #include "Jobs/ParallelFor.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
+#include "Scene/ComponentAccess.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneExecutionContext.hpp"
@@ -586,6 +587,236 @@ TEST_CASE("ECB playback modes validate before touching output or scene")
 }
 
 #if FUNKE_WITH_2D
+TEST_CASE("Synchronous batch destruction preserves dynamic survivors and rejects observable teardown")
+{
+	Application app;
+	ScopedEcbWorkers workers(2);
+	auto scene = Scene::CreateDetachedScene("Runtime dynamic batch destroy");
+	SceneExecutionScope scope(*scene);
+	auto& components = SceneManager::GetComponentRegistry();
+	const auto type = components.RegisterDynamic("Destroy Row", "BatchDestroyRow", "",
+		ComponentCategory::Component, sizeof(uint32_t), alignof(uint32_t));
+	auto* row = components.GetByTypeId(type);
+	REQUIRE(row);
+	constexpr size_t count = 513;
+	ParallelTestBuffer creation(count);
+	for (uint32_t i = 0; i < count; ++i) creation.Append(Ecb_AddComponent, i, type, &i, sizeof(i));
+	std::array<uint64_t, count> ids{};
+	REQUIRE(creation.Play(ParallelBindings(), 2, ids) == count);
+	const auto handles = row->dynamicStorage->Entities(scene->GetRegistry());
+	REQUIRE(handles.size() == count);
+	const size_t survivors = 7;
+	auto tail = std::span(ids).subspan(survivors);
+	auto expectUnchanged = [&] {
+		CHECK_FALSE(scene->TryDestroyRuntimeEntityBatch(tail));
+		CHECK(scene->GetEntityCount() == count);
+		CHECK(row->dynamicStorage->Size(scene->GetRegistry()) == count);
+	};
+	SUBCASE("duplicate or stale IDs") {
+		const auto last = tail.back();
+		tail.back() = tail.front();
+		expectUnchanged();
+		tail.back() = 0;
+		expectUnchanged();
+		tail.back() = last;
+	}
+	SUBCASE("a borrowed scene or active query job blocks the entire batch") {
+		const auto borrow = ComponentAccess::BeginBorrow(scene->GetRegistry());
+		REQUIRE(borrow);
+		expectUnchanged();
+		ComponentAccess::EndBorrow(borrow);
+		const std::array writes{type};
+		const auto job = ComponentAccess::BeginJobBorrow(scene->GetRegistry(), writes, {});
+		REQUIRE(job);
+		expectUnchanged();
+		ComponentAccess::EndJobBorrow(job);
+	}
+	SUBCASE("custom dynamic remover") {
+		const auto saved = row->remove;
+		auto& descriptor = const_cast<ComponentInfo&>(*row);
+		descriptor.remove = [](Entity) {};
+		expectUnchanged();
+		descriptor.remove = saved;
+	}
+	SUBCASE("script observer") {
+		struct Observer { void Destroy(entt::registry&, EntityHandle) {} } observer;
+		entt::scoped_connection hook = scene->GetRegistry().on_destroy<ScriptComponent>().connect<&Observer::Destroy>(&observer);
+		expectUnchanged();
+	}
+	SUBCASE("bound script") {
+		auto& script = scene->GetComponent<ScriptComponent>(handles.back()).Scripts.front();
+		script.Bind(handles.back());
+		expectUnchanged();
+		script.Unbind();
+	}
+	SUBCASE("another component on only one target") {
+		scene->AddComponent<Transform2DComponent>(handles.back());
+		expectUnchanged();
+		scene->RemoveComponent<Transform2DComponent>(handles.back());
+	}
+	SUBCASE("another dynamic pool on only one target") {
+		const auto extra = components.RegisterDynamic("Extra Destroy Row", "SecondBatchDestroyRow", "",
+			ComponentCategory::Component, sizeof(uint32_t), alignof(uint32_t));
+		auto* second = components.GetByTypeId(extra)->dynamicStorage;
+		second->Add(scene->GetRegistry(), handles.back());
+		expectUnchanged();
+		second->Remove(scene->GetRegistry(), handles.back());
+	}
+	SUBCASE("shuffled selection with earlier and later survivors") {
+		std::vector<uint64_t> selection;
+		std::array<bool, count> removed{};
+		for (size_t i = 0; i < 233; ++i) {
+			const auto index = (i * 113 + 19) % count;
+			selection.push_back(ids[index]);
+			removed[index] = true;
+		}
+		REQUIRE(scene->TryDestroyRuntimeEntityBatch(selection));
+		CHECK(scene->GetEntityCount() == count - selection.size());
+		const auto view = row->dynamicStorage->GetSceneView(scene->GetRegistry());
+		for (size_t i = 0; i < count; ++i) {
+			CHECK(scene->IsValid(handles[i]) == !removed[i]);
+			CHECK(view.Contains(handles[i]) == !removed[i]);
+			if (!removed[i]) CHECK(*static_cast<uint32_t*>(view.Get(handles[i])) == i);
+		}
+		return;
+	}
+	// Keep a view alive across destruction; stale views must see the same row removals as scalar calls.
+	const auto view = row->dynamicStorage->GetSceneView(scene->GetRegistry());
+	REQUIRE(scene->TryDestroyRuntimeEntityBatch(tail));
+	CHECK(scene->GetEntityCount() == survivors);
+	CHECK(view.Size() == survivors);
+	for (size_t i = 0; i < count; ++i) {
+		EntityHandle resolved = entt::null;
+		CHECK(scene->TryResolveEntityRef(ids[i], resolved) == (i < survivors));
+		CHECK(scene->IsValid(handles[i]) == (i < survivors));
+		CHECK(view.Contains(handles[i]) == (i < survivors));
+		CHECK(scene->GetRegistry().all_of<ScriptComponent>(handles[i]) == (i < survivors));
+		if (i < survivors) CHECK(*static_cast<uint32_t*>(view.Get(handles[i])) == i);
+	}
+	CHECK_FALSE(scene->TryDestroyRuntimeEntityBatch(tail));
+}
+
+TEST_CASE("ECB staged dynamic creation preserves payloads, script membership and ordered observers")
+{
+	Application app;
+	ScopedEcbWorkers workers(2);
+	auto& components = SceneManager::GetComponentRegistry();
+	const uint32_t type = components.RegisterDynamic("Dynamic ECB Row", "DynamicEcbRow", "",
+		ComponentCategory::Component, sizeof(uint32_t), alignof(uint32_t));
+	auto* info = components.GetByTypeId(type);
+	REQUIRE(info);
+	auto scene = Scene::CreateDetachedScene("Dynamic ECB");
+	SceneExecutionScope scope(*scene);
+	constexpr uint32_t count = 513;
+	ParallelTestBuffer buffer(count);
+	for (uint32_t index = 0; index < count; ++index) buffer.Append(Ecb_AddComponent, index, type, &index, sizeof(index));
+	std::array<uint64_t, count> ids{};
+	PlaybackTrace trace;
+	struct Observer {
+		const ComponentInfo& Info;
+		size_t Calls = 0;
+		void Construct(entt::registry& registry, EntityHandle entity) {
+			CHECK(Application::IsMainThread());
+			CHECK(Info.dynamicStorage->Size(registry) == ++Calls);
+			CHECK(Info.dynamicStorage->Contains(registry, entity));
+			CHECK(registry.get<ScriptComponent>(entity).Scripts.empty());
+		}
+	} observer{ *info };
+	entt::scoped_connection connection;
+	bool ordered = false;
+	bool observesConstruction = false;
+	SUBCASE("stock rows") {}
+	SUBCASE("script construction listener") {
+		connection = scene->GetRegistry().on_construct<ScriptComponent>().connect<&Observer::Construct>(&observer);
+		observesConstruction = true;
+		ordered = true;
+	}
+	SUBCASE("script destruction listener") {
+		connection = scene->GetRegistry().on_destroy<ScriptComponent>().connect<&Observer::Construct>(&observer);
+		ordered = true;
+	}
+	REQUIRE(buffer.Play(ParallelBindings(), 2, ids) == count);
+	trace.Expect(ordered ? "path=ordered" : "path=staged");
+	CHECK(observer.Calls == (observesConstruction ? count : 0));
+	CHECK(info->dynamicStorage->Size(scene->GetRegistry()) == count);
+	for (uint32_t index = 0; index < count; ++index) {
+		auto entity = scene->GetEntity(ResolveParallelEntity(*scene, ids[index]));
+		auto* value = static_cast<const uint32_t*>(info->getRaw(entity));
+		REQUIRE(value);
+		CHECK(*value == index);
+		const auto& scripts = entity.GetComponent<ScriptComponent>();
+		REQUIRE(scripts.Scripts.size() == 1);
+		CHECK(scripts.HasScript("DynamicEcbRow", ScriptType::Managed));
+	}
+}
+
+TEST_CASE("ECB copied dynamic emplacers retain their original storage and force ordered playback")
+{
+	Application app;
+	auto scene = Scene::CreateDetachedScene("Copied dynamic emplacer");
+	SceneExecutionScope scope(*scene);
+	auto& components = SceneManager::GetComponentRegistry();
+	ComponentRegistry foreign;
+	auto registerValue = [](ComponentRegistry& owner, const char* name) {
+		return owner.RegisterDynamic(name, name, "", ComponentCategory::Component, sizeof(uint32_t), alignof(uint32_t));
+	};
+	const uint32_t localType = registerValue(components, "LocalRow");
+	const auto* other = foreign.GetByTypeId(registerValue(foreign, "OtherRow"));
+	auto& local = *const_cast<ComponentInfo*>(components.GetByTypeId(localType));
+	RestoreParallelComponentInfo restore(local);
+	auto* originalStorage = local.dynamicStorage;
+	local.emplaceFromBytes = other->emplaceFromBytes;
+	SUBCASE("only the callable was copied") {}
+	SUBCASE("both the callable and the exposed storage pointer were copied") { local.dynamicStorage = other->dynamicStorage; }
+	ParallelTestBuffer buffer(2);
+	std::array<uint64_t, 2> ids{};
+	for (uint32_t index = 0; index < ids.size(); ++index) buffer.Append(Ecb_AddComponent, index, localType, &index, sizeof(index));
+	PlaybackTrace trace;
+	REQUIRE(buffer.Play(ParallelBindings(), 2, ids) == ids.size());
+	trace.Expect("path=ordered");
+	CHECK(originalStorage->Size(scene->GetRegistry()) == 0);
+	for (uint32_t index = 0; index < ids.size(); ++index) {
+		const auto handle = ResolveParallelEntity(*scene, ids[index]);
+		auto* value = static_cast<const uint32_t*>(other->dynamicStorage->Get(scene->GetRegistry(), handle));
+		REQUIRE(value);
+		CHECK(*value == index);
+		CHECK(scene->GetComponent<ScriptComponent>(handle).HasScript("LocalRow", ScriptType::Managed));
+	}
+	foreign.ScrubRegistry(scene->GetRegistry());
+}
+
+TEST_CASE("ECB rollback scrubs partially populated dynamic batches and preserves survivors")
+{
+	Application app;
+	auto scene = Scene::CreateDetachedScene("Partial dynamic rollback");
+	SceneExecutionScope scope(*scene);
+	auto& components = SceneManager::GetComponentRegistry();
+	const uint32_t type = components.RegisterDynamic("RollbackRow", "RollbackRow", "",
+		ComponentCategory::Component, sizeof(uint32_t), alignof(uint32_t));
+	auto* pool = components.GetByTypeId(type)->dynamicStorage;
+	std::array<EntityHandle, 4> handles{};
+	scene->CreateEntitiesBulk(handles.size(), handles);
+	scene->SetRuntimeEntityMetaDataBulk(handles);
+	const std::array<uint32_t, 3> values{17, 53, 91};
+	REQUIRE(pool->TryAppendCreated(scene->GetRegistry(), std::span(handles).first(3),
+		reinterpret_cast<const uint8_t*>(values.data()), sizeof(values[0])));
+	for (auto handle : std::span(handles).first(2)) scene->AddComponent<ScriptComponent>(handle).AddScript("RollbackRow");
+	std::array<uint64_t, 4> ids{};
+	for (size_t i = 0; i < ids.size(); ++i) ids[i] = scene->GetEntityPersistentID(handles[i]);
+	scene->RollbackParallelEcbCreatedEntities(std::span(handles).subspan(1));
+	REQUIRE(scene->GetEntityCount() == 1);
+	CHECK(ResolveParallelEntity(*scene, ids[0]) == handles[0]);
+	CHECK(scene->GetComponent<ScriptComponent>(handles[0]).HasScript("RollbackRow"));
+	REQUIRE(pool->Size(scene->GetRegistry()) == 1);
+	CHECK(*static_cast<uint32_t*>(pool->Get(scene->GetRegistry(), handles[0])) == 17);
+	for (size_t i = 1; i < ids.size(); ++i) {
+		EntityHandle resolved = entt::null;
+		CHECK_FALSE(scene->TryResolveEntityRef(ids[i], resolved));
+		CHECK_FALSE(scene->IsValid(handles[i]));
+		CHECK_FALSE(pool->Contains(scene->GetRegistry(), handles[i]));
+	}
+}
+
 TEST_CASE("ECB parallel and sequential playback preserve large default and payload mutation batches")
 {
 	Application app;

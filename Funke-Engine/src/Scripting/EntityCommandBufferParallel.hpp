@@ -1,6 +1,8 @@
 #pragma once
 
 #include "Scripting/EntityCommandBufferWire.hpp"
+#include "Scripting/EntityBatchExecutor.hpp"
+#include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/SceneManager.hpp"
@@ -40,141 +42,12 @@
 
 namespace Funke {
 
-	inline bool EcbEnvironmentFlag(const char* name) {
-#ifdef FNK_PLATFORM_WINDOWS
-		char* value = nullptr;
-		size_t length = 0;
-		_dupenv_s(&value, &length, name);
-		const bool enabled = value && value[0] == '1';
-		std::free(value);
-		return enabled;
-#else
-		const char* value = std::getenv(name);
-		return value && value[0] == '1';
-#endif
-	}
-
-	inline bool EcbParallelDiagnosticsEnabled() {
-		static const bool enabled = EcbEnvironmentFlag("FUNKE_ECB_PARALLEL_DIAGNOSTICS");
-		return enabled;
-	}
-
-	inline void EcbReportOrderedPlayback(int mode, size_t entities, size_t commands, const char* reason,
-		uint32_t command = UINT32_MAX, uint32_t typeId = 0) {
-		if (EcbParallelDiagnosticsEnabled()) FNK_CORE_INFO_TAG("EcbParallel",
-			"mode={} path=ordered reason={} entities={} commands={} command={} type_id={}",
-			mode, reason, entities, commands, command, typeId);
-	}
-
-	class EcbExecutor {
-	public:
-		explicit EcbExecutor(bool parallel) : m_Parallel(parallel) {
-			static const bool serialKernels = EcbEnvironmentFlag("FUNKE_ECB_SERIAL_KERNELS");
-			m_Diagnostics = EcbParallelDiagnosticsEnabled();
-			m_Parallel &= !serialKernels;
-			m_InlineReason = serialKernels ? "serial_kernels" : !parallel ? "auto_inline_threshold"
-				: !JobSystem::IsInitialized() || JobSystem::GetWorkerCount() == 0 ? "workers_unavailable" : "below_kernel_grain";
-		}
-
-		template<typename Kernel>
-		void operator()(size_t count, Kernel&& kernel) noexcept {
-			Run(count, std::forward<Kernel>(kernel), 2048);
-		}
-
-		template<typename Kernel>
-		void RunTasks(size_t count, Kernel&& kernel) noexcept {
-			Run(count, std::forward<Kernel>(kernel), 1);
-		}
-
-		template<typename Kernel>
-		void Run(size_t count, Kernel&& kernel, size_t grain) noexcept {
-			static_assert(std::is_nothrow_invocable_v<Kernel&, size_t>);
-			const size_t workers = m_Parallel && JobSystem::IsInitialized() && !JobSystem::IsCallerWorker()
-				? std::min(static_cast<size_t>(JobSystem::GetWorkerCount()), count / grain) : 0;
-			if (workers == 0) {
-				for (size_t index = 0; index < count; ++index) kernel(index);
-				return;
-			}
-			std::atomic<size_t> next{ 0 };
-			std::shared_ptr<std::atomic<size_t>> pending;
-			try { pending = std::make_shared<std::atomic<size_t>>(0); }
-			catch (...) {
-				m_InlineReason = "dispatch_unavailable";
-				for (size_t index = 0; index < count; ++index) kernel(index);
-				return;
-			}
-			auto run = [&]() noexcept {
-				const int worker = JobSystem::GetWorkerIndex();
-				for (;;) {
-					const size_t begin = next.fetch_add(grain, std::memory_order_relaxed);
-					if (begin >= count) break;
-					const size_t end = std::min(count, begin + grain);
-					if (m_Diagnostics) {
-						const size_t active = m_Active.fetch_add(1, std::memory_order_relaxed) + 1;
-						size_t maximum = m_MaxActive.load(std::memory_order_relaxed);
-						while (maximum < active && !m_MaxActive.compare_exchange_weak(maximum, active, std::memory_order_relaxed)) {}
-						if (worker >= 0) {
-							m_WorkerItems.fetch_add(end - begin, std::memory_order_relaxed);
-							if (grain == 1) m_WorkerPoolTasks.fetch_add(end - begin, std::memory_order_relaxed);
-							m_WorkerMask.fetch_or(uint64_t{ 1 } << worker, std::memory_order_relaxed);
-						}
-					}
-					for (size_t index = begin; index < end; ++index) kernel(index);
-					if (m_Diagnostics) m_Active.fetch_sub(1, std::memory_order_relaxed);
-				}
-			};
-			for (size_t worker = 0; worker < workers; ++worker) {
-				pending->fetch_add(1, std::memory_order_relaxed);
-				try {
-					JobSystem::Enqueue([&, pending]() noexcept {
-						run();
-						pending->fetch_sub(1, std::memory_order_release);
-						pending->notify_all();
-					});
-					m_InlineReason = "caller_completed_work";
-				}
-				catch (...) {
-					m_InlineReason = "dispatch_unavailable";
-					pending->fetch_sub(1, std::memory_order_release);
-					break;
-				}
-			}
-			run();
-			// Waiting must not steal unrelated jobs while component objects are being constructed.
-			for (size_t remaining = pending->load(std::memory_order_acquire); remaining != 0;
-				remaining = pending->load(std::memory_order_acquire)) pending->wait(remaining, std::memory_order_acquire);
-		}
-
-		void Report(int mode, size_t entities, size_t commands) const {
-			if (m_Diagnostics) FNK_CORE_INFO_TAG("EcbParallel",
-				"mode={} path=staged execution={} reason={} entities={} commands={} worker_items={} worker_pool_tasks={} worker_mask={} max_active={}",
-				mode, m_WorkerItems.load() != 0 ? "workers" : "inline", m_WorkerItems.load() != 0 ? "none" : m_InlineReason,
-				entities, commands, m_WorkerItems.load(), m_WorkerPoolTasks.load(), m_WorkerMask.load(), m_MaxActive.load());
-		}
-
-	private:
-		bool m_Parallel;
-		bool m_Diagnostics;
-		const char* m_InlineReason;
-		std::atomic<size_t> m_WorkerItems{ 0 };
-		std::atomic<size_t> m_WorkerPoolTasks{ 0 };
-		std::atomic<uint64_t> m_WorkerMask{ 0 };
-		std::atomic<size_t> m_Active{ 0 };
-		std::atomic<size_t> m_MaxActive{ 0 };
-	};
-
 	struct EcbComponentBatch {
 		const ComponentInfo* Info = nullptr;
 		std::vector<EntityHandle> Handles;
 		std::vector<const uint8_t*> Payloads;
 	};
 
-	struct EcbSerialExecutor {
-		template<typename Kernel>
-		void operator()(size_t count, Kernel&& kernel) const noexcept {
-			for (size_t index = 0; index < count; ++index) kernel(index);
-		}
-	};
 
 	template<typename T>
 	bool EcbCertifiedComponent(const ComponentInfo& info, uint8_t opcode) {
@@ -342,6 +215,30 @@ namespace Funke {
 	}
 #endif
 
+	// One stock dynamic add per fresh entity can populate the native rows and their inspector
+	// memberships independently. Custom callbacks and mixed streams retain command order.
+	inline const ComponentInfo* EcbDynamicCreateBatch(const ComponentRegistry& components, Scene& scene,
+		const EcbHeader& header, const uint8_t* cursor) {
+		if (header.entityCount == 0 || header.entityCount != header.commandCount || cursor[0] != Ecb_AddComponent) return nullptr;
+		const uint32_t type = EcbReadLE<uint32_t>(cursor + 5);
+		const auto* info = components.GetByTypeId(type);
+		if (!info || !info->isDynamic || !info->IsModuleActive() || !info->dynamicStorage
+			|| !info->dependsOn.empty() || !info->conflictsWith.empty() || info->onAdd
+			|| !info->has.IsNative<DynamicComponentStorage>()
+			|| !info->emplaceFromBytes.IsNative<DynamicComponentStorage>(info->bytePayloadSize)
+			|| info->dynamicStorage != info->emplaceFromBytes.DynamicOwner()
+			|| !components.OwnsDynamicStorage(type, info->dynamicStorage)) return nullptr;
+		if (const auto* scripts = components.GetInfo<ScriptComponent>(); scripts && !scripts->conflictsWith.empty()) return nullptr;
+		if (!scene.CanStageEcbScriptMembership()) return nullptr;
+		for (uint32_t index = 0; index < header.commandCount; ++index) {
+			const uint16_t size = EcbReadLE<uint16_t>(cursor + 9);
+			if (cursor[0] != Ecb_AddComponent || EcbReadLE<uint32_t>(cursor + 1) != index
+				|| EcbReadLE<uint32_t>(cursor + 5) != type || size != info->bytePayloadSize) return nullptr;
+			cursor += 11 + size;
+		}
+		return info;
+	}
+
 	template<bool NativeTargets>
 	bool EcbTryParallelPlayback(Scene& scene, const EcbHeader& header, const uint8_t* cursor,
 		std::conditional_t<NativeTargets, EntityHandle, uint64_t>* output, int mode) {
@@ -397,6 +294,8 @@ namespace Funke {
 		const size_t maximumBatch = std::min(capacity, static_cast<size_t>(header.commandCount));
 		const auto& components = SceneManager::GetComponentRegistry();
 		const auto& sourceRegistry = std::as_const(scene.GetRegistry());
+		const ComponentInfo* dynamic = EcbDynamicCreateBatch(components, scene, header, cursor);
+		const uint8_t* dynamicPayload = dynamic ? cursor + 11 : nullptr;
 #if FUNKE_WITH_2D
 		const auto* hierarchy = sourceRegistry.storage<HierarchyComponent>();
 #if FUNKE_WITH_PHYSICS2D
@@ -405,7 +304,7 @@ namespace Funke {
 #endif
 		uint64_t previousIdentity = 0;
 		EntityHandle previousHandle = entt::null;
-		for (uint32_t command = 0; command < header.commandCount; ++command) {
+		for (uint32_t command = 0; !dynamic && command < header.commandCount; ++command) {
 			const uint8_t opcode = cursor[0];
 			const uint32_t entityIndex = EcbReadLE<uint32_t>(cursor + 1);
 			const uint32_t typeId = EcbReadLE<uint32_t>(cursor + 5);
@@ -530,6 +429,8 @@ namespace Funke {
 			for (auto* batch : { &transforms, &sprites }) for (EntityHandle& handle : batch->Handles) handle = handles[entt::to_integral(handle)];
 			auto& metadataPool = scene.GetRegistry().storage<EntityMetaDataComponent>();
 			auto& identityPool = scene.GetRegistry().storage<UUIDComponent>();
+			auto* scripts = dynamic ? &scene.GetRegistry().storage<ScriptComponent>() : nullptr;
+			entt::registry& registry = scene.GetRegistry();
 #if FUNKE_WITH_2D
 			auto& transformPool = scene.GetRegistry().storage<Transform2DComponent>();
 			auto& spritePool = scene.GetRegistry().storage<SpriteRendererComponent>();
@@ -543,6 +444,22 @@ namespace Funke {
 						});
 					else if (task == 1) identityPool.bulk_insert(handles.begin(), handles.end(), serial,
 						[&](UUIDComponent* destination, size_t index) noexcept { std::construct_at(destination, identities[index]); });
+					else if (dynamic && task == 2) {
+						const size_t size = dynamic->bytePayloadSize;
+						if (!dynamic->dynamicStorage->TryAppendCreated(registry, handles, dynamicPayload, 11 + size))
+							for (size_t index = 0; index < handles.size(); ++index)
+								dynamic->emplaceFromBytes(registry, handles[index], dynamicPayload + index * (11 + size), size);
+					}
+					else if (dynamic && task == 3) {
+						if constexpr (std::is_nothrow_default_constructible_v<ScriptComponent>) {
+							scripts->bulk_insert(handles.begin(), handles.end(), serial,
+								[](ScriptComponent* row, size_t) noexcept { std::construct_at(row); });
+						}
+						else {
+							scripts->reserve(scripts->size() + handles.size());
+							for (EntityHandle entity : handles) scripts->emplace(entity);
+						}
+					}
 #if FUNKE_WITH_2D
 					else if (task == 2) EcbConstructBatch<Transform2DComponent>(scene, transforms, transformPool, serial);
 					else if (task == 3) EcbConstructBatch<SpriteRendererComponent>(scene, sprites, spritePool, serial);
@@ -551,6 +468,21 @@ namespace Funke {
 				catch (...) { std::lock_guard lock(errorMutex); if (!generationError) generationError = std::current_exception(); }
 			});
 			if (generationError) std::rethrow_exception(generationError);
+			if (dynamic && !dynamic->serializedName.empty()) {
+				// Long class names share an immutable allocation across fresh memberships.
+				ScriptInstance::SharedManagedClassName name;
+				if (dynamic->serializedName.size() > std::string{}.capacity())
+					name = ScriptInstance::SharedManagedClassName(dynamic->serializedName);
+				execute.Run(handles.size(), [&](size_t index) noexcept {
+					try {
+						auto& entries = scripts->get(handles[index]).Scripts;
+						if (name) entries.push_back(ScriptInstance::ForSharedManagedClass(name));
+						else entries.emplace_back(dynamic->serializedName, ScriptType::Managed);
+					}
+					catch (...) { std::lock_guard lock(errorMutex); if (!generationError) generationError = std::current_exception(); }
+				}, 1024);
+				if (generationError) std::rethrow_exception(generationError);
+			}
 			scene.CommitRuntimeEntityIdentities(handles, identities);
 #if FUNKE_WITH_2D
 			EcbNotifyConstructed<Transform2DComponent>(scene, transforms);

@@ -575,7 +575,7 @@ namespace Funke {
 
 		void RemovePendingFieldValuesForClass(ScriptComponent& scriptComp, const std::string& className)
 		{
-			if (className.empty()) {
+			if (className.empty() || (scriptComp.PendingFieldValues.empty() && scriptComp.PendingDynamicComponentValues.empty())) {
 				return;
 			}
 
@@ -1614,10 +1614,11 @@ namespace Funke {
 
 		const ScriptInstance& instance = scriptComp.Scripts[index];
 		const bool bolt = instance.GetType() == ScriptType::Bolt;
-		const std::string removedClassName = instance.GetClassName();
 		const ManagedScriptTeardownState managedState = CaptureManagedTeardownState(instance);
 		const NativeScriptTeardownState nativeState = CaptureNativeTeardownState(instance);
 
+		const ScriptInstance removedInstance = std::move(scriptComp.Scripts[index]);
+		const std::string& removedClassName = removedInstance.GetClassName();
 		scriptComp.Scripts.erase(scriptComp.Scripts.begin() + static_cast<ptrdiff_t>(index));
 		RemovePendingFieldValuesForClass(scriptComp, removedClassName);
 

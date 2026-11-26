@@ -162,20 +162,20 @@ namespace Funke {
         info.rawSize           = size;
         info.bytePayloadSize   = size;
         info.dynamicStorage    = storagePtr;
-        info.has = [storagePtr](Entity e) -> bool {
+        info.has.SetNative<DynamicComponentStorage>([storagePtr](Entity e) -> bool {
             return e.IsValid() && storagePtr->Contains(*e.GetRegistry(), e.GetHandle());
-        };
+        }, nullptr);
         info.add = [storagePtr](Entity e) {
             if (e.IsValid()) storagePtr->Add(*e.GetRegistry(), e.GetHandle());
         };
-        info.remove = [storagePtr](Entity e) {
+        info.remove.SetNative<DynamicComponentStorage>([storagePtr](Entity e) {
             if (e.IsValid()) storagePtr->Remove(*e.GetRegistry(), e.GetHandle());
-        };
+        }, nullptr, storagePtr);
         info.getRaw = [storagePtr](Entity e) -> void* {
             if (!e.IsValid()) return nullptr;
             return storagePtr->Get(*e.GetRegistry(), e.GetHandle());
         };
-        info.emplaceFromBytes = [storagePtr](entt::registry& registry, EntityHandle e,
+        info.emplaceFromBytes.SetNative<DynamicComponentStorage>([storagePtr](entt::registry& registry, EntityHandle e,
             const void* bytes, size_t byteSize) {
             if (byteSize != storagePtr->ElementSize()) {
                 FNK_THROW(FunkeErrorCode::InvalidValue,
@@ -190,7 +190,7 @@ namespace Funke {
                     "Dynamic component emplaceFromBytes entity is invalid");
             }
             storagePtr->EmplaceOrReplace(registry, e, bytes);
-        };
+        }, size, storagePtr);
         info.defaultEmplace = [storagePtr](entt::registry& registry, EntityHandle e) {
             storagePtr->Add(registry, e);
         };
@@ -198,6 +198,12 @@ namespace Funke {
             if (!src.IsValid() || !dst.IsValid()) return;
             const void* srcBytes = storagePtr->Get(*src.GetRegistry(), src.GetHandle());
             if (!srcBytes) return;
+            if (src.GetRegistry() == dst.GetRegistry()) {
+                if (src.GetHandle() == dst.GetHandle()) return;
+                // Appending the destination can relocate the source bytes in the same dense pool.
+                storagePtr->Add(*dst.GetRegistry(), dst.GetHandle());
+                srcBytes = storagePtr->Get(*src.GetRegistry(), src.GetHandle());
+            }
             storagePtr->EmplaceOrReplace(*dst.GetRegistry(), dst.GetHandle(), srcBytes);
         };
         info.fillRawPointers = [storagePtr](entt::registry& reg, void** outPointers,
@@ -298,21 +304,11 @@ namespace Funke {
     }
 
     void ComponentRegistry::ScrubEntity(const entt::registry& registry, EntityHandle e) {
-        for (auto& [typeIdU32, storage] : m_dynamicStorages) {
-            (void)typeIdU32;
-            if (storage) {
-                storage->Remove(registry, e);
-            }
-        }
+        ForEachDynamicStorage([&](DynamicComponentStorage& storage) { storage.Remove(registry, e); });
     }
 
     void ComponentRegistry::ScrubRegistry(const entt::registry& registry) {
-        for (auto& [typeIdU32, storage] : m_dynamicStorages) {
-            (void)typeIdU32;
-            if (storage) {
-                storage->Clear(registry);
-            }
-        }
+        ForEachDynamicStorage([&](DynamicComponentStorage& storage) { storage.Clear(registry); });
     }
 
     void ComponentRegistry::UnregisterAllDynamic() {

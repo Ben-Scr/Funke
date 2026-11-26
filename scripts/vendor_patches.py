@@ -63,14 +63,24 @@ PATCHES = (
         patch_file="entt-funke-entity-bits.patch",
         files=(
             PatchedFile(
+                "src/entt/container/dense_map.hpp",
+                "5165f897faedac665d6f089dffe8f351b0b501c2",
+                "295be4799f73ef632f97615cf0d0442dca5e11c4",
+            ),
+            PatchedFile(
                 "src/entt/entity/entity.hpp",
                 "7123b780f5cea6b1fa88d94c0f13424589639091",
                 "06c6e2887e8c209bb1aeeab12e032f7908f53174",
             ),
             PatchedFile(
+                "src/entt/entity/sparse_set.hpp",
+                "0bdfc0b17156d97fde3e64f4a28054350d422a64",
+                "5929ce0ebb05196a9331f2c5d2c466bcba015966",
+            ),
+            PatchedFile(
                 "src/entt/entity/storage.hpp",
                 "f6e52dccd40ddeb879e22c7550dba6a04a379f6a",
-                "d4c4f848a68f8329a8aa016c770d0944201b931b",
+                "bb8161b265f2676091d492f667772b623e7dd395",
             ),
             PatchedFile(
                 "src/entt/signal/sigh.hpp",

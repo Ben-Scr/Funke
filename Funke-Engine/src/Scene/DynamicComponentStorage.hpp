@@ -5,10 +5,13 @@
 
 #include <entt/entity/registry.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
+#include <stdexcept>
 #include <unordered_map>
 #include <vector>
 
@@ -96,16 +99,52 @@ namespace Funke {
 		}
 
 		void EmplaceOrReplace(entt::registry& registry, EntityHandle entity, const void* bytes) {
-			if (void* existing = Get(registry, entity)) {
-				std::memcpy(existing, bytes, m_ElementSize);
-				return;
+			AddInternal(registry, entity, bytes, true);
+		}
+
+		// The caller owns distinct handles from a fresh registry.create range and validated ECB payloads.
+		// Recycled slots still occupied by another generation use the regular replacement path.
+		bool TryAppendCreated(entt::registry& registry, std::span<const EntityHandle> entities,
+			const uint8_t* firstPayload, size_t stride) {
+			if (entities.empty()) return true;
+			auto* storage = FindSceneStorage(registry);
+			if (storage) {
+				for (const auto entity : entities) {
+					const auto* slot = SparsePtr(*storage, entity);
+					if (slot && *slot != entt::null) return false;
+				}
 			}
-			AddInternal(registry, entity, bytes);
+			ComponentAccess::BeforeMutation(registry);
+			if (!storage) {
+				auto sceneStorage = std::make_shared<SceneStorage>();
+				storage = m_SceneStorages.emplace(&registry, std::move(sceneStorage)).first->second.get();
+			}
+			const size_t offset = storage->Entities.size();
+			if (entities.size() > storage->Entities.max_size() - offset
+				|| entities.size() > (storage->Data.max_size() - storage->Data.size()) / m_ElementSize)
+				throw std::length_error("Dynamic component batch exceeds storage capacity");
+			for (const auto entity : entities) AssureSlot(*storage, entity);
+			const size_t total = offset + entities.size();
+			if (total > storage->Entities.capacity()) {
+				const auto growth = std::min(offset / 2, storage->Entities.max_size() - offset);
+				storage->Entities.reserve(offset + std::max(growth, entities.size()));
+			}
+			storage->Data.resize(total * m_ElementSize);
+			// All allocations finished before the first new row becomes visible.
+			storage->Entities.insert(storage->Entities.end(), entities.begin(), entities.end());
+			for (size_t index = 0; index < entities.size(); ++index) {
+				const auto entity = entities[index];
+				const size_t row = offset + index;
+				std::memcpy(storage->Data.data() + row * m_ElementSize, firstPayload + index * stride, m_ElementSize);
+				AssureSlot(*storage, entity) = traits_type::combine(
+					static_cast<traits_type::entity_type>(row), traits_type::to_integral(entity));
+			}
+			return true;
 		}
 
 		void Remove(const entt::registry& registry, EntityHandle entity) {
 			SceneStorage* sceneStorage = FindSceneStorage(registry);
-			if (!sceneStorage || !Contains(registry, entity)) return;
+			if (!sceneStorage || !Contains(*sceneStorage, entity)) return;
 			ComponentAccess::BeforeMutation(registry);
 			RemoveInternal(*sceneStorage, entity);
 			if (sceneStorage->Entities.empty()) {
@@ -113,6 +152,30 @@ namespace Funke {
 			}
 		}
 
+	private:
+		friend class Scene;
+		// The scene has guarded structural mutation and checked unique, live rows in this pool.
+		void RemoveBatch(const entt::registry& registry, std::span<const EntityHandle> entities, bool packedTail) {
+			auto it = m_SceneStorages.find(&registry);
+			auto& storage = *it->second;
+			const size_t first = storage.Entities.size() - entities.size();
+			if (!first && it->second.use_count() == 1) {
+				m_SceneStorages.erase(it);
+				return;
+			}
+			if (packedTail) {
+				for (size_t i = first; i < storage.Entities.size(); ++i) {
+					const auto slot = traits_type::to_entity(storage.Entities[i]);
+					storage.Sparse[slot / kPageSize][slot % kPageSize] = entt::null;
+				}
+				storage.Entities.resize(first);
+				storage.Data.resize(first * m_ElementSize);
+			}
+			else for (auto entity : entities) RemoveInternal(storage, entity);
+			if (!first) m_SceneStorages.erase(it);
+		}
+
+	public:
 		void Clear(const entt::registry& registry) {
 			ComponentAccess::BeforeMutation(registry);
 			m_SceneStorages.erase(&registry);
@@ -185,13 +248,21 @@ namespace Funke {
 			return sceneStorage.Sparse[page][position % kPageSize];
 		}
 
-		void AddInternal(entt::registry& registry, EntityHandle entity, const void* bytes) {
-			if (Contains(registry, entity)) return;
+		void AddInternal(entt::registry& registry, EntityHandle entity, const void* bytes, bool replace = false) {
+			auto* storage = FindSceneStorage(registry);
+			if (storage) {
+				if (void* existing = Get(*storage, entity)) {
+					if (replace && existing != bytes) std::memcpy(existing, bytes, m_ElementSize);
+					return;
+				}
+			}
 			ComponentAccess::BeforeMutation(registry);
 
-			auto& sceneStoragePtr = m_SceneStorages[&registry];
-			if (!sceneStoragePtr) sceneStoragePtr = std::make_shared<SceneStorage>();
-			SceneStorage& sceneStorage = *sceneStoragePtr;
+			if (!storage) {
+				auto sceneStorage = std::make_shared<SceneStorage>();
+				storage = m_SceneStorages.emplace(&registry, std::move(sceneStorage)).first->second.get();
+			}
+			SceneStorage& sceneStorage = *storage;
 			if (const EntityHandle* slot = SparsePtr(sceneStorage, entity);
 				slot && *slot != entt::null)
 			{
@@ -201,17 +272,18 @@ namespace Funke {
 				}
 			}
 			const uint32_t denseIndex = static_cast<uint32_t>(sceneStorage.Entities.size());
-			sceneStorage.Entities.push_back(entity);
-			sceneStorage.Data.resize(sceneStorage.Data.size() + m_ElementSize);
-			std::byte* slot = reinterpret_cast<std::byte*>(
-				&sceneStorage.Data[static_cast<std::size_t>(denseIndex) * m_ElementSize]);
-			if (bytes) {
-				std::memcpy(slot, bytes, m_ElementSize);
+			auto& sparseSlot = AssureSlot(sceneStorage, entity);
+			const size_t byteOffset = sceneStorage.Data.size();
+			sceneStorage.Data.resize(byteOffset + m_ElementSize);
+			try {
+				sceneStorage.Entities.push_back(entity);
 			}
-			else {
-				std::memset(slot, 0, m_ElementSize);
+			catch (...) {
+				sceneStorage.Data.resize(byteOffset);
+				throw;
 			}
-			AssureSlot(sceneStorage, entity) = traits_type::combine(
+			if (bytes) std::memcpy(sceneStorage.Data.data() + byteOffset, bytes, m_ElementSize);
+			sparseSlot = traits_type::combine(
 				static_cast<traits_type::entity_type>(denseIndex),
 				traits_type::to_integral(entity));
 		}

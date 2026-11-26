@@ -12,3 +12,28 @@ public struct EntityRef {
     public bool IsSceneEntity => Live != 0ul;
     public bool IsCommandBufferEntity => Live == 0ul;
 }
+
+// Consecutive tickets in one ECB writer stream. Playback assigns the live IDs.
+public struct EntityRefRange {
+private:
+    ulong buffer, first;
+    int length;
+public:
+    EntityRefRange() {}
+    EntityRefRange(ulong owner, ulong firstTicket, int count) {
+        buffer = owner;
+        first = firstTicket;
+        length = count;
+    }
+    int Length => length;
+    EntityRef this[int index] {
+        get {
+            if (index < 0 || index >= length)
+                throw System.IndexOutOfRangeException("EntityRefRange index is out of range.");
+            EntityRef result;
+            result.Buffer = buffer;
+            result.Ticket = first + (ulong)index;
+            return result;
+        }
+    }
+}

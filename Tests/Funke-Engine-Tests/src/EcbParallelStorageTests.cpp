@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <entt/container/dense_map.hpp>
 #include <entt/entity/registry.hpp>
 #include <entt/entity/storage.hpp>
 #include <entt/signal/sigh.hpp>
@@ -393,4 +394,50 @@ TEST_CASE("Signal only identifies the exact sole callback and bound instance") {
 	sink.connect<&SignalObserver::OnOther>(second);
 	CHECK_FALSE(sink.only<&SignalObserver::OnValue>(first));
 	CHECK_FALSE(sink.only<&SignalObserver::OnValue>(&first));
+}
+
+TEST_CASE("Packed entity release preserves scalar generations and recycling order") {
+	for (size_t count : {0u, 1u, 2u, 31u, 128u, 129u}) {
+		entt::storage<entt::entity> scalar, bulk;
+		for (size_t i = 0; i < 160; ++i) REQUIRE(scalar.generate() == bulk.generate());
+		for (size_t index : {3u, 57u, 82u}) {
+			const auto id = scalar.data()[index];
+			scalar.erase(id);
+			bulk.erase(id);
+		}
+		REQUIRE(scalar.generate() == bulk.generate());
+		const auto live = scalar.free_list();
+		std::vector<entt::entity> ids(scalar.data() + live - count, scalar.data() + live);
+		for (const auto entity : ids) scalar.erase(entity);
+		bulk.release_packed_suffix(count);
+		REQUIRE(bulk.free_list() == scalar.free_list());
+		REQUIRE(bulk.size() == scalar.size());
+		for (size_t i = 0; i < scalar.size(); ++i) {
+			const auto entity = scalar.data()[i];
+			REQUIRE(bulk.data()[i] == entity);
+			CHECK(bulk.index(entity) == i);
+			CHECK(bulk.current(entity) == scalar.current(entity));
+		}
+		for (size_t i = 0; i < count + 4; ++i) REQUIRE(scalar.generate() == bulk.generate());
+	}
+}
+
+TEST_CASE("Dense identity tail erasure keeps colliding survivors and bucket capacity") {
+	entt::dense_map<uint64_t, int> map;
+	map.reserve(1024);
+	const auto buckets = map.bucket_count();
+	for (int i = 0; i < 1024; ++i) map.emplace(i * buckets, i);
+	for (size_t keep : {7u, 0u}) {
+		const auto next = map.erase(map.begin() + keep, map.end());
+		REQUIRE(next == map.end());
+		REQUIRE(map.size() == keep);
+		CHECK(map.bucket_count() == buckets);
+		for (size_t i = 0; i < 1024; ++i) {
+			if (i < keep) CHECK(map.at(i * buckets) == static_cast<int>(i));
+			else {
+				REQUIRE_FALSE(map.contains(i * buckets));
+				REQUIRE(map.emplace(i * buckets, static_cast<int>(i)).second);
+			}
+		}
+	}
 }

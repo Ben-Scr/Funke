@@ -37,6 +37,7 @@
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/ComponentInfo.hpp"
 #include "Scripting/ScriptComponent.hpp"
+#include "Scripting/EntityBatchExecutor.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Serialization/SceneSerializer.hpp"
@@ -562,6 +563,13 @@ namespace Funke {
 		m_SuppressEntityDestructionCallbacks = wasSuppressed;
 	}
 
+	bool Scene::CanStageEcbScriptMembership()
+	{
+		auto& scripts = m_Registry.storage<ScriptComponent>();
+		return scripts.on_construct().empty() && scripts.on_update().empty()
+			&& (scripts.on_destroy().empty() || scripts.on_destroy().only<&Scene::OnScriptComponentDestroy>(this));
+	}
+
 	bool Scene::CanUseParallelEcbComponent(entt::id_type storageHash)
 	{
 		const auto noSignals = [](auto* storage) {
@@ -692,6 +700,182 @@ namespace Funke {
 				}
 			});
 			if (hasDynamic) return false;
+		}
+		return true;
+	}
+
+	bool Scene::TryDestroyRuntimeEntityBatch(std::span<const uint64_t> ids)
+	{
+		const size_t n = ids.size();
+		if (n < 128) return false;
+		// Query workers may be writing component data used by the checks below.
+		try { ComponentAccess::RequireNoBorrows(); }
+		catch (const std::logic_error&) { return false; }
+		const size_t loaded = SceneManager::GetLoadedSceneCount();
+		if (n > m_RuntimeIdToEntity.size() || !m_EntityRefRemap.empty()
+			|| loaded > 1 || (loaded == 1 && SceneManager::GetLoadedSceneAt(0) != this)
+			|| !ScriptEngine::CanBatchEntityInvalidation()) return false;
+		auto* app = Application::GetInstance();
+		const auto& registry = std::as_const(m_Registry);
+		if (!app || !app->GetSceneManager() || !registry.storage<ScriptComponent>()
+			|| !registry.storage<EntityMetaDataComponent>() || !registry.storage<UUIDComponent>()) return false;
+		static const bool timing = EcbEnvironmentFlag("FUNKE_ECB_TIMINGS");
+		using Clock = std::chrono::steady_clock;
+		const auto stamp = [&]() { return timing ? Clock::now() : Clock::time_point{}; };
+		const auto start = stamp();
+		auto& entityPool = m_Registry.storage<EntityHandle>();
+		if (n > entityPool.free_list()) return false;
+		const size_t first = entityPool.free_list() - n;
+		const std::span<const EntityHandle> entityTail{entityPool.data() + first, n};
+		auto& scripts = m_Registry.storage<ScriptComponent>();
+		auto& metadata = m_Registry.storage<EntityMetaDataComponent>();
+		auto& uuids = m_Registry.storage<UUIDComponent>();
+		if (scripts.size() < n || metadata.size() < n || uuids.size() < n
+			|| !CanStageEcbScriptMembership() || !CanUseParallelEcbComponent(entt::type_hash<EntityHandle>::value())
+			|| !CanUseParallelEcbComponent(entt::type_hash<EntityMetaDataComponent>::value())
+			|| !CanUseParallelEcbComponent(entt::type_hash<UUIDComponent>::value())) return false;
+
+		// A spawn batch in its original order can resolve directly from consecutive identity rows.
+		// Other selections use the normal UUID index, with generation marks to reject duplicates.
+		auto identities = m_RuntimeIdToEntity.end() - static_cast<ptrdiff_t>(n);
+		bool packed = true;
+		for (size_t i = 0; i < n; ++i) {
+			const auto [id, entity] = identities[static_cast<ptrdiff_t>(i)];
+			if (entity != entityTail[i] || id != ids[i]) { packed = false; break; }
+		}
+		static thread_local std::vector<EntityHandle> dead;
+		static thread_local std::vector<uint32_t> selected;
+		static thread_local uint32_t generation = 0;
+		if (packed) dead.assign(entityTail.begin(), entityTail.end());
+		else {
+			if (selected.size() < entityPool.size()) selected.resize(entityPool.size());
+			if (!++generation) { std::fill(selected.begin(), selected.end(), 0); ++generation; }
+			dead.clear();
+			dead.reserve(n);
+			for (auto id : ids) {
+				EntityHandle entity;
+				if (!TryResolveRuntimeID(id, entity)) return false;
+				auto& mark = selected[entityPool.index(entity)];
+				if (mark == generation) return false;
+				mark = generation;
+				dead.push_back(entity);
+			}
+		}
+		const std::span<const EntityHandle> handles{dead};
+		for (size_t i = 0; i < n; ++i) {
+			const auto entity = handles[i];
+			const auto id = ids[i];
+			if (!id || IsEntityBeingDestroyed(entity) || !metadata.contains(entity) || !uuids.contains(entity)
+				|| !scripts.contains(entity)) return false;
+			const auto& data = metadata.get(entity).MetaData;
+			if (data.Origin != EntityOrigin::Runtime || data.RuntimeID != id || uint64_t(data.SceneGUID)
+				|| uint64_t(uuids.get(entity).Id) != id) return false;
+		}
+		const auto resolved = stamp();
+		auto& components = SceneManager::GetComponentRegistry();
+		const auto& firstScripts = scripts.get(handles.front()).Scripts;
+		if (firstScripts.size() != 1) return false;
+		const auto& className = firstScripts.front().GetClassName();
+		const auto* info = components.FindBySerializedName(className);
+		if (!info || info->serializedName != className || !info->isDynamic || !info->dynamicStorage || info->remove.DynamicOwner() != info->dynamicStorage
+			|| !components.OwnsDynamicStorage(info->typeIdU32, info->dynamicStorage)) return false;
+		auto& dynamic = *info->dynamicStorage;
+		const auto& rows = dynamic.Entities(m_Registry);
+		if (rows.size() < n) return false;
+		const bool dynamicTail = std::equal(handles.begin(), handles.end(), rows.end() - static_cast<ptrdiff_t>(n));
+		const auto dynamicView = dynamicTail ? DynamicComponentStorage::SceneView{} : dynamic.GetSceneView(m_Registry);
+		for (auto entity : handles) {
+			if (!dynamicTail && !dynamicView.Contains(entity)) return false;
+			const auto& membership = scripts.get(entity);
+			if (membership.Scripts.size() != 1 || !membership.ManagedComponents.empty()) return false;
+			const auto& script = membership.Scripts.front();
+			const auto& name = script.GetClassName();
+			if (script.GetType() != ScriptType::Managed || script.IsBound() || script.HasAnyInstance()
+				|| (&name != &className && name != className)) return false;
+		}
+		// Editor and UI pools can be numerous but small. Inspect the smaller side of each intersection.
+		const auto inBatch = [&](EntityHandle e) {
+			return m_Registry.valid(e) && (packed ? entityPool.index(e) >= first : selected[entityPool.index(e)] == generation);
+		};
+		const auto overlaps = [&](const auto& pool, const EntityHandle* data, size_t size) {
+			if (size == 0) return false;
+			if (size < n) return std::any_of(data, data + size, inBatch);
+			return std::any_of(handles.begin(), handles.end(), [&](auto e) { return pool.contains(e); });
+		};
+		for (auto [hash, pool] : m_Registry.storage()) {
+			if (&pool == &scripts || &pool == &metadata || &pool == &uuids || &pool == &entityPool) continue;
+			if (overlaps(pool, pool.data(), pool.size())) return false;
+		}
+		bool extraDynamic = false;
+		components.ForEachDynamicStorage([&](DynamicComponentStorage& other) {
+			if (extraDynamic || &other == &dynamic) return;
+			const auto view = other.GetSceneView(m_Registry);
+			const auto& members = view.Entities();
+			extraDynamic = members.size() < n ? std::any_of(members.begin(), members.end(), inBatch)
+				: std::any_of(handles.begin(), handles.end(), [&](auto e) { return view.Contains(e); });
+		});
+		if (extraDynamic) return false;
+		const auto qualified = stamp();
+
+		static thread_local decltype(scripts.prepare_bulk_remove(handles.begin(), handles.end())) scriptRemoval;
+		static thread_local decltype(metadata.prepare_bulk_remove(handles.begin(), handles.end())) metaScratch;
+		static thread_local decltype(uuids.prepare_bulk_remove(handles.begin(), handles.end())) idScratch;
+		auto& metaRemoval = metaScratch;
+		auto& idRemoval = idScratch;
+		scripts.prepare_bulk_remove(scriptRemoval, handles.begin(), handles.end());
+		metadata.prepare_bulk_remove(metaRemoval, handles.begin(), handles.end());
+		uuids.prepare_bulk_remove(idRemoval, handles.begin(), handles.end());
+		try { ComponentAccess::BeforeMutation(m_Registry); }
+		catch (const std::logic_error&) { return false; }
+		const auto prepared = stamp();
+		if (!m_LifecycleSuspended && !m_SuppressEntityDestructionCallbacks)
+			ScriptEngine::NotifyEntitiesDestroyed(ids.data(), static_cast<int>(n));
+		if (m_PendingDestroys.Size()) for (auto entity : handles) m_PendingDestroys.Cancel(entity);
+		const auto invalidated = stamp();
+
+		// Sparse/packed arrays now have exclusive owners. Release the independent pools
+		// alongside chunks of script destructors; EnTT joins before any moved rows are destroyed.
+		EcbExecutor execute(n >= 2048);
+		EcbSerialExecutor serial;
+		bool committedOtherPools = false;
+		auto commit = [&](size_t count, auto&& kernel) noexcept {
+			if (committedOtherPools) { execute(count, kernel); return; }
+			committedOtherPools = true;
+			constexpr size_t grain = 512;
+			execute.RunTasks(3 + (count + grain - 1) / grain, [&](size_t task) noexcept {
+				if (task == 0) {
+					if (packed) m_RuntimeIdToEntity.erase(identities, m_RuntimeIdToEntity.end());
+					else for (auto id : ids) m_RuntimeIdToEntity.erase(id);
+				}
+				else if (task == 1) {
+					dynamic.RemoveBatch(m_Registry, handles, dynamicTail);
+					metadata.bulk_remove(metaRemoval, serial);
+					uuids.bulk_remove(idRemoval, serial);
+				}
+				else if (task == 2) {
+					if (packed) entityPool.release_packed_suffix(n);
+					else for (auto entity : handles) entityPool.erase(entity);
+				}
+				else {
+					const size_t begin = (task - 3) * grain;
+					for (size_t i = begin; i < std::min(begin + grain, count); ++i) kernel(i);
+				}
+			});
+		};
+		// ScriptComponent is nontrivial: bulk_remove always invokes the executor for its destructors.
+		static_assert(!std::is_trivially_destructible_v<ScriptComponent>);
+		scripts.bulk_remove(scriptRemoval, commit);
+		const auto removed = stamp();
+		m_EntityCount -= n;
+		const bool removedScripts = !m_IsDetached && !m_LifecycleSuspended && !m_SuppressEntityDestructionCallbacks
+			&& !scripts.on_destroy().empty();
+		if (m_IsDetached || !Application::GetIsPlaying()) { m_Dirty = true; m_Revision += removedScripts ? 2 * n : n; }
+		m_UIDirty = true;
+		if (removedScripts) for (size_t i = 0; i < n; ++i) MarkStaticRenderDataDirty();
+		if (timing) {
+			const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+			FNK_CORE_INFO_TAG("EntityDestroyTiming", "entities={} resolve_ms={} qualify_ms={} prepare_ms={} invalidate_ms={} remove_ms={} finalize_ms={}",
+				n, ms(start,resolved), ms(resolved,qualified), ms(qualified,prepared), ms(prepared,invalidated), ms(invalidated,removed), ms(removed,stamp()));
 		}
 		return true;
 	}

@@ -44,26 +44,21 @@ namespace Funke::ComponentAccess {
 		if (!state) return;
 		if ((*state)->Jobs.load(std::memory_order_acquire) != 0)
 			throw std::logic_error("Structural change blocked by an active query job. Complete its JobHandle first.");
-#if defined(FNK_DEBUG) || defined(FNK_RELEASE)
 		if ((*state)->Borrows != 0)
 			throw std::logic_error("Structural change blocked by an active QueryRef. Dispose the query before Create/Destroy/Add/Remove, scene unload or ECB playback.");
-#endif
 		++(*state)->Revision;
 	}
 
 	void RequireNoBorrows() {
 		if (s_ActiveJobs.load(std::memory_order_acquire) != 0)
 			throw std::logic_error("Scene/schema change blocked by an active query job. Complete its JobHandle first.");
-#if defined(FNK_DEBUG) || defined(FNK_RELEASE)
 		if (s_ActiveBorrows.load(std::memory_order_relaxed) != 0)
 			throw std::logic_error("Scene/schema change blocked by an active QueryRef. Dispose all queries first.");
-#endif
 	}
 
 	uint64_t BeginBorrow(entt::registry& registry) {
 		if (auto* state = registry.ctx().find<StatePtr>(); state && (*state)->Jobs.load(std::memory_order_acquire) != 0)
 			throw std::logic_error("QueryRef conflicts with an active query job. Complete its JobHandle first.");
-#if defined(FNK_DEBUG) || defined(FNK_RELEASE)
 		auto state = GetState(registry);
 		if (state->Owner != std::this_thread::get_id()) return 0;
 		const uint64_t token = s_NextIdentity.fetch_add(1, std::memory_order_relaxed);
@@ -71,19 +66,14 @@ namespace Funke::ComponentAccess {
 		++state->Borrows;
 		s_ActiveBorrows.fetch_add(1, std::memory_order_relaxed);
 		return token;
-#else
-		return 1;
-#endif
 	}
 
 	void EndBorrow(uint64_t token) noexcept {
-#if defined(FNK_DEBUG) || defined(FNK_RELEASE)
 		auto it = t_Borrows.find(token);
 		if (it == t_Borrows.end()) return;
 		--it->second->Borrows;
 		s_ActiveBorrows.fetch_sub(1, std::memory_order_relaxed);
 		t_Borrows.erase(it);
-#endif
 	}
 
 	uint64_t BeginJobBorrow(entt::registry& registry, std::span<const uint32_t> writes, std::span<const uint32_t> reads) {

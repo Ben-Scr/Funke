@@ -26,7 +26,7 @@ namespace Funke::BoltScriptHost {
 				const auto token = ScriptApi().Scene_BeginQueryBorrow(scene.c_str());
 				if (!token) return 0;
 				const auto id = s_Next.fetch_add(1, std::memory_order_relaxed);
-				try { m_Borrows.push_back({id, token}); }
+				try { m_Borrows.push_back({id, token, scene}); }
 				catch (...) {
 					ScriptApi().Scene_EndQueryBorrow(token);
 					return 0;
@@ -44,8 +44,14 @@ namespace Funke::BoltScriptHost {
 			return 0;
 		}
 
+		const std::string* SceneName(uint64_t handle) const {
+			for (const auto& entry : m_Borrows)
+				if (entry.Id == handle) return &entry.SceneName;
+			return nullptr;
+		}
+
 	private:
-		struct Borrow { uint64_t Id, Token; };
+		struct Borrow { uint64_t Id, Token; std::string SceneName; };
 		inline static std::atomic<uint64_t> s_Next{1};
 		std::vector<Borrow> m_Borrows;
 	};

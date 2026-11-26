@@ -24,18 +24,48 @@ def builder(count, readonly, entity):
         if count == 1 and not readonly:
             kind = "QueryRefBuilder1_RO1<W1Type, RType>"
             declarations.append(f"    {kind} Readonly<RType>() {{ {kind} copy; copy.FkSpec = FkSpec; copy.FkSpec.Reads = FkQueryRefSpec.Key<RType>(); return copy; }}")
+    if single:
+        declarations.append("""    int ForEachChunk<Visitor>(Visitor& visitor) {
+        FkQueryRefData view;
+        view.Begin(FkSpec);
+        try {
+            if (view.Token == 0ul) return 0;
+            if (FkSpec.Reads.Length == 0 && FkSpec.Required.Length == 0 && FkSpec.Excluded.Length == 0) {
+                FkDenseColumn column;
+                column.Filter = (ulong)FkSpec.EnableFilter;
+                column.Stride = (ulong)sizeof(W1Type);
+                FunkeText.Put(FkSpec.Writes);
+                if (FkDenseQueryColumn(view.Token, FkNativeSlot.Pointer(&column)) != 0ul) {
+                    int rows = (int)column.Count;
+                    W1Type* item = (W1Type*)column.First;
+                    if (rows > 0) visitor.Execute(System.Span<W1Type>(item, rows));
+                    return rows;
+                }
+            }
+            view.Fill(FkSpec, 1, false);
+            int rows = view.Count;
+            if (rows > 0) {
+                void** cell = &view.Cells[0];
+                for (int i = 0; i < rows; i++) {
+                    visitor.Execute(System.Span<W1Type>((W1Type*)cell[0], 1));
+                    cell = &cell[1];
+                }
+            }
+            return rows;
+        } finally { view.Close(); }
+    }""")
     if not single:
         declarations.extend(["    public class Row {", "    public:", "        FkQueryRefCursor FkCursor;"])
         deconstruct, assignments = [], []
         if entity:
-            declarations.append("        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);")
+            declarations.append("        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);")
             deconstruct.append("EntityRef& entity")
             assignments.append("entity = Entity;")
         for i, param in enumerate(params):
             read = readonly and i == len(params) - 1
             prop = "R" if read else f"W{i+1}"
             wrapper = f"Funke.Components.{'RefRO' if read else 'Ref'}<{param}>"
-            pointer = f"({param}*)FkCursor.Data.Get().Cell(FkCursor.Index, {i})"
+            pointer = f"({param}*)FkCursor.View->Cell(FkCursor.Index, {i})"
             declarations.append(f"        {param}{'' if read else '&'} {prop} {{ get {{ return *({pointer}); }} }}")
             if read and entity:
                 declarations.append(f"        {param} R1 {{ get {{ return *({pointer}); }} }}")
@@ -49,7 +79,7 @@ def builder(count, readonly, entity):
     declarations += ["    public class Enumerator {", "    public:", "        FkQueryRefCursor FkCursor;",
                      "        bool MoveNext() { return FkCursor.MoveNext(); }", "        void Dispose() { FkCursor.Dispose(); }"]
     if single:
-        declarations.append("        W1Type& Current { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }")
+        declarations.append("        W1Type& Current { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }")
     else:
         declarations.append("        Row Current { get { Row row; row.FkCursor = FkCursor; return row; } }")
     declarations.extend(["    }", "    Enumerator GetEnumerator() {", "        Enumerator result;",

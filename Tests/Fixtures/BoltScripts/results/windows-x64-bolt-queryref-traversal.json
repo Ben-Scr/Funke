@@ -1,0 +1,411 @@
+{
+  "project": "Examples/BoltScriptBench",
+  "platform": "Windows x64",
+  "cpu": "AMD Ryzen 9 7900X",
+  "component": "BoltScriptBench.BenchMotion, four float32 fields X, Y, VelocityX, VelocityY",
+  "entities": 10000,
+  "protocol": "Four fresh processes per backend. Each process runs one warm-up followed by seven timed samples per language. The language running first alternates each round. Each table cell is the median of four process medians. A tick is 100 ns.",
+  "beforeFile": "windows-x64-native-component-queries.json",
+  "scope": "Each language opens an enabled QueryRef<BenchMotion>, updates both coordinates using per-entity velocities, closes the borrow, and uses a second query to read and sum XY. Each sample checks row counts, checksum 35000 and invalidated IDs after cleanup. Bolt now uses ForEachChunk and C# retains its original foreach by reference. Spawn and destroy are separate timers.",
+  "profileProtocol": "One fresh process per backend and cursor version. In each round an extra query times open, MoveNext through all 10000 rows without accessing Current, and disposal independently. fullUpdate times a separate complete updating query including Current and disposal. Individual timings are 100 ns ticks. The first warm-up round is excluded.",
+  "profile": {
+    "editor": {
+      "originalCursor": {
+        "afterWarmupTicks": [
+          {
+            "open": 1360,
+            "moveNextOnly": 35747,
+            "dispose": 28,
+            "fullUpdate": 65038
+          },
+          {
+            "open": 1081,
+            "moveNextOnly": 36861,
+            "dispose": 36,
+            "fullUpdate": 63348
+          },
+          {
+            "open": 1058,
+            "moveNextOnly": 33061,
+            "dispose": 17,
+            "fullUpdate": 53252
+          },
+          {
+            "open": 1313,
+            "moveNextOnly": 34050,
+            "dispose": 13,
+            "fullUpdate": 54977
+          },
+          {
+            "open": 1178,
+            "moveNextOnly": 33324,
+            "dispose": 18,
+            "fullUpdate": 57315
+          },
+          {
+            "open": 1075,
+            "moveNextOnly": 43947,
+            "dispose": 24,
+            "fullUpdate": 55360
+          },
+          {
+            "open": 1077,
+            "moveNextOnly": 34887,
+            "dispose": 20,
+            "fullUpdate": 56449
+          }
+        ],
+        "medianMs": {
+          "open": 0.1081,
+          "moveNextOnly": 3.4887,
+          "dispose": 0.002,
+          "fullUpdate": 5.6449
+        }
+      },
+      "optimizedCheckedCursor": {
+        "afterWarmupTicks": [
+          {
+            "open": 1085,
+            "moveNextOnly": 12916,
+            "dispose": 10,
+            "fullUpdate": 30462
+          },
+          {
+            "open": 1038,
+            "moveNextOnly": 13841,
+            "dispose": 15,
+            "fullUpdate": 29709
+          },
+          {
+            "open": 1094,
+            "moveNextOnly": 15215,
+            "dispose": 35,
+            "fullUpdate": 30077
+          },
+          {
+            "open": 1076,
+            "moveNextOnly": 13110,
+            "dispose": 10,
+            "fullUpdate": 29283
+          },
+          {
+            "open": 1203,
+            "moveNextOnly": 14405,
+            "dispose": 13,
+            "fullUpdate": 33724
+          },
+          {
+            "open": 1070,
+            "moveNextOnly": 13093,
+            "dispose": 10,
+            "fullUpdate": 29229
+          },
+          {
+            "open": 1035,
+            "moveNextOnly": 13525,
+            "dispose": 10,
+            "fullUpdate": 30882
+          }
+        ],
+        "medianMs": {
+          "open": 0.1076,
+          "moveNextOnly": 1.3525,
+          "dispose": 0.001,
+          "fullUpdate": 3.0077
+        }
+      }
+    },
+    "aot": {
+      "originalCursor": {
+        "afterWarmupTicks": [
+          {
+            "open": 1153,
+            "moveNextOnly": 16153,
+            "dispose": 8,
+            "fullUpdate": 24289
+          },
+          {
+            "open": 898,
+            "moveNextOnly": 16677,
+            "dispose": 8,
+            "fullUpdate": 31361
+          },
+          {
+            "open": 1513,
+            "moveNextOnly": 19501,
+            "dispose": 7,
+            "fullUpdate": 26194
+          },
+          {
+            "open": 1060,
+            "moveNextOnly": 16178,
+            "dispose": 5,
+            "fullUpdate": 24395
+          },
+          {
+            "open": 1293,
+            "moveNextOnly": 19178,
+            "dispose": 11,
+            "fullUpdate": 36819
+          },
+          {
+            "open": 1848,
+            "moveNextOnly": 25794,
+            "dispose": 11,
+            "fullUpdate": 42172
+          },
+          {
+            "open": 1415,
+            "moveNextOnly": 17183,
+            "dispose": 8,
+            "fullUpdate": 26345
+          }
+        ],
+        "medianMs": {
+          "open": 0.1293,
+          "moveNextOnly": 1.7183,
+          "dispose": 0.0008,
+          "fullUpdate": 2.6345
+        }
+      },
+      "optimizedCheckedCursor": {
+        "afterWarmupTicks": [
+          {
+            "open": 1072,
+            "moveNextOnly": 4822,
+            "dispose": 5,
+            "fullUpdate": 11036
+          },
+          {
+            "open": 960,
+            "moveNextOnly": 4569,
+            "dispose": 6,
+            "fullUpdate": 11066
+          },
+          {
+            "open": 1107,
+            "moveNextOnly": 4874,
+            "dispose": 8,
+            "fullUpdate": 11372
+          },
+          {
+            "open": 923,
+            "moveNextOnly": 4924,
+            "dispose": 6,
+            "fullUpdate": 11342
+          },
+          {
+            "open": 1054,
+            "moveNextOnly": 4991,
+            "dispose": 6,
+            "fullUpdate": 11409
+          },
+          {
+            "open": 914,
+            "moveNextOnly": 4697,
+            "dispose": 5,
+            "fullUpdate": 10674
+          },
+          {
+            "open": 1123,
+            "moveNextOnly": 4896,
+            "dispose": 6,
+            "fullUpdate": 11516
+          }
+        ],
+        "medianMs": {
+          "open": 0.1054,
+          "moveNextOnly": 0.4874,
+          "dispose": 0.0006,
+          "fullUpdate": 1.1342
+        }
+      }
+    }
+  },
+  "results": {
+    "editor": {
+      "beforeMedianMs": {
+        "Bolt": {
+          "Create": 27.2085,
+          "QueryUpdate": 7.0364,
+          "QueryRead": 7.0233,
+          "Destroy": 29.53605
+        },
+        "C#": {
+          "Create": 9.71635,
+          "QueryUpdate": 0.1319,
+          "QueryRead": 0.10455,
+          "Destroy": 20.19585
+        }
+      },
+      "afterMedianMs": {
+        "Bolt": {
+          "Create": 22.053,
+          "QueryUpdate": 0.08745,
+          "QueryRead": 0.07735,
+          "Destroy": 19.0101
+        },
+        "C#": {
+          "Create": 7.01205,
+          "QueryUpdate": 0.10065,
+          "QueryRead": 0.08305,
+          "Destroy": 12.4283
+        }
+      },
+      "afterProcessMediansTicks": [
+        {
+          "Bolt": {
+            "Create": 222341,
+            "QueryUpdate": 864,
+            "QueryRead": 775,
+            "Destroy": 193176
+          },
+          "C#": {
+            "Create": 71257,
+            "QueryUpdate": 1038,
+            "QueryRead": 823,
+            "Destroy": 124270
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 220397,
+            "QueryUpdate": 888,
+            "QueryRead": 772,
+            "Destroy": 187026
+          },
+          "C#": {
+            "Create": 69286,
+            "QueryUpdate": 998,
+            "QueryRead": 837,
+            "Destroy": 124296
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 220663,
+            "QueryUpdate": 854,
+            "QueryRead": 762,
+            "Destroy": 180561
+          },
+          "C#": {
+            "Create": 67669,
+            "QueryUpdate": 975,
+            "QueryRead": 829,
+            "Destroy": 116973
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 217550,
+            "QueryUpdate": 885,
+            "QueryRead": 776,
+            "Destroy": 197690
+          },
+          "C#": {
+            "Create": 70955,
+            "QueryUpdate": 1015,
+            "QueryRead": 832,
+            "Destroy": 128362
+          }
+        }
+      ]
+    },
+    "aot": {
+      "beforeMedianMs": {
+        "Bolt": {
+          "Create": 28.0436,
+          "QueryUpdate": 3.22595,
+          "QueryRead": 3.2827,
+          "Destroy": 26.52305
+        },
+        "C#": {
+          "Create": 9.3259,
+          "QueryUpdate": 0.13095,
+          "QueryRead": 0.10265,
+          "Destroy": 20.8839
+        }
+      },
+      "afterMedianMs": {
+        "Bolt": {
+          "Create": 21.0967,
+          "QueryUpdate": 0.0232,
+          "QueryRead": 0.0108,
+          "Destroy": 17.4216
+        },
+        "C#": {
+          "Create": 7.17865,
+          "QueryUpdate": 0.0906,
+          "QueryRead": 0.0791,
+          "Destroy": 11.9238
+        }
+      },
+      "afterProcessMediansTicks": [
+        {
+          "Bolt": {
+            "Create": 208877,
+            "QueryUpdate": 215,
+            "QueryRead": 108,
+            "Destroy": 168844
+          },
+          "C#": {
+            "Create": 70016,
+            "QueryUpdate": 847,
+            "QueryRead": 753,
+            "Destroy": 115587
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 202303,
+            "QueryUpdate": 197,
+            "QueryRead": 106,
+            "Destroy": 158938
+          },
+          "C#": {
+            "Create": 68329,
+            "QueryUpdate": 843,
+            "QueryRead": 749,
+            "Destroy": 102349
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 213057,
+            "QueryUpdate": 249,
+            "QueryRead": 108,
+            "Destroy": 179588
+          },
+          "C#": {
+            "Create": 73557,
+            "QueryUpdate": 978,
+            "QueryRead": 830,
+            "Destroy": 122889
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 216481,
+            "QueryUpdate": 279,
+            "QueryRead": 126,
+            "Destroy": 186197
+          },
+          "C#": {
+            "Create": 79132,
+            "QueryUpdate": 965,
+            "QueryRead": 829,
+            "Destroy": 132011
+          }
+        }
+      ]
+    }
+  },
+  "hashes": {
+    "editorExe": "ae8c93c1035f8f043e3d385514338502f9ae34e9efd860d0126e669c68a987e5",
+    "editorEngine": "0e621b41ab5eba713d775b109656178463930de35b7e357dba792bdf81f95484",
+    "playerExe": "745ed701dca502e8a3605c2701fb715cf2a280866237b2a4c451db21e9a54ecd",
+    "playerEngine": "348f3aeef751f2c4ae80b242521881a7090cafc7822ae1f2e157d7bca4533fe2",
+    "aotModule": "742a243f40c43bfa2ed4de173ca52b334d2d4c80dda92dfb41d7799934e4adb2",
+    "managedAssembly": "7c759d7ee8e7d87ef5a22ab8261bf8a1f77ebc7fbe3a4d4287922ce811ee49b8"
+  }
+}

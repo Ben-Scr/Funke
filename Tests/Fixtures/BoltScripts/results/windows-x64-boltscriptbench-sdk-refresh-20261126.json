@@ -1,0 +1,326 @@
+{
+  "date": "2026-11-26",
+  "platform": "Windows x64",
+  "cpu": "AMD Ryzen 9 7900X",
+  "example": "BoltScriptBench",
+  "mode": "native-components",
+  "entities": 10000,
+  "sdk": {
+    "source_input_count": 314,
+    "source_sha256": "9870229f0ce45812f777c38d6884db603c988b1e590631b33fcc1711facc4ae4",
+    "source_manifest": "sha256 of sorted lines: hex per-file SHA-256, two ASCII spaces, UTF-8 POSIX relative path, LF. CMakeLists.txt; all files in cmake/, include/, src/, stdlib/; tools/embed-stdlib.py.",
+    "source_stable_during_build": true,
+    "captured_at_local": "2026-11-26T21:56:26.559822+01:00",
+    "captured_working_tree_sha256": "9870229f0ce45812f777c38d6884db603c988b1e590631b33fcc1711facc4ae4",
+    "configuration": "MSVC Visual Studio 2022 x64 Release",
+    "pre_update_sdk_sha256": {
+      "bolt.exe": "25815a3ebbe0b4330acff0003272a951cd0c1c9e5d3cb0eb127c34c415f0acaa",
+      "BoltRuntime.dll": "4eb894df6ed12dcf42ba4e264f7d967a7d6d0bf28e8c34e5bfc159b6d1bb59bb",
+      "BoltCompiler.dll": "a213f8f1525c42f71960e3a86e7942291bd8a9e1b253a22d5c81b7e48fb9bb00"
+    },
+    "deployed_sha256": {
+      "bolt.exe": "27ba0bf188077e69148738a0e4030a6bdc3a4d03cc99e1e95bf2b8c3ba564dd4",
+      "BoltRuntime.dll": "7444a1066680071e7faf9a07a1b7e14c26b9d25a209c5de291a1456528b5d6c3",
+      "BoltCompiler.dll": "dc72d459c68656b610b5024e1b6f38d72731d7218dc93e763327c7f296d4a4aa"
+    },
+    "cli": "Bolt 0.1.0 (x86_64-pc-windows-msvc)",
+    "compiler_version": "0.1.0",
+    "host_abi": 1,
+    "exports": [
+      "bolt_compiler_create",
+      "bolt_compiler_create_with_llvm",
+      "bolt_compiler_destroy",
+      "bolt_compiler_bind_pointer",
+      "bolt_compiler_bind_submit",
+      "bolt_compiler_compile",
+      "bolt_compiler_compile_sources",
+      "bolt_compiler_load",
+      "bolt_module_release",
+      "bolt_compiler_run",
+      "bolt_compiler_run_persistent",
+      "bolt_module_visit_layout",
+      "bolt_compiler_visit_fields"
+    ],
+    "install_locations": [
+      "%LOCALAPPDATA%/Programs/Bolt/libexec/Funke",
+      "<local Bolt source>/libexec/Funke"
+    ],
+    "snapshot_note": "The local Bolt source tree was being edited concurrently. All measurements and deployed artifacts refer to captured_at_local."
+  },
+  "workload": "One fully initialized BenchMotion and one normal persistent ID per entity. Create includes per-row input preparation, command recording, synchronous playback into IDs, and disposal. Bolt uses typed batch creation and ordered DestroyAll. C# records Create + AddComponent and calls Destroy per ID. The update adds per-entity velocity to position via Bolt ForEachChunk and C# ref iteration. Each pass verifies 10,000 rows created, updated and read, a checksum of 35,000 and invalidation of every ID after destruction.",
+  "protocol": "Release editor with Fast-JIT and Windows Release AOT export. Three fresh processes per backend, run sequentially. Each process warms each language once and measures seven rounds per language, alternating which language runs first. median_ms is the median of the three process medians. Each tick in the process results is 100 ns. Untimed module verification ran in separate processes.",
+  "results": {
+    "editor": {
+      "median_ms": {
+        "Bolt": {
+          "Create": 1.483,
+          "QueryUpdate": 0.1125,
+          "QueryRead": 0.0791,
+          "Destroy": 5.8441,
+          "Record": 0.145,
+          "Playback": 1.2828
+        },
+        "C#": {
+          "Create": 1.9426,
+          "QueryUpdate": 0.1377,
+          "QueryRead": 0.0857,
+          "Destroy": 6.73,
+          "Record": 0.4258,
+          "Playback": 1.2791
+        }
+      },
+      "individual_process_medians_100ns": [
+        {
+          "Bolt": {
+            "Create": 15117,
+            "QueryUpdate": 1125,
+            "QueryRead": 791,
+            "Destroy": 58441,
+            "Record": 1450,
+            "Playback": 13619
+          },
+          "C#": {
+            "Create": 16026,
+            "QueryUpdate": 1456,
+            "QueryRead": 857,
+            "Destroy": 67300,
+            "Record": 4258,
+            "Playback": 12791
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 14830,
+            "QueryUpdate": 1042,
+            "QueryRead": 855,
+            "Destroy": 61820,
+            "Record": 1568,
+            "Playback": 12828
+          },
+          "C#": {
+            "Create": 19426,
+            "QueryUpdate": 1158,
+            "QueryRead": 947,
+            "Destroy": 71702,
+            "Record": 4486,
+            "Playback": 14209
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 13396,
+            "QueryUpdate": 2104,
+            "QueryRead": 775,
+            "Destroy": 58094,
+            "Record": 1365,
+            "Playback": 11862
+          },
+          "C#": {
+            "Create": 19440,
+            "QueryUpdate": 1377,
+            "QueryRead": 839,
+            "Destroy": 60167,
+            "Record": 4038,
+            "Playback": 11696
+          }
+        }
+      ]
+    },
+    "aot": {
+      "median_ms": {
+        "Bolt": {
+          "Create": 1.1936,
+          "QueryUpdate": 0.0267,
+          "QueryRead": 0.0109,
+          "Destroy": 5.6737,
+          "Record": 0.0298,
+          "Playback": 1.1366
+        },
+        "C#": {
+          "Create": 1.3713,
+          "QueryUpdate": 0.1015,
+          "QueryRead": 0.0773,
+          "Destroy": 6.1696,
+          "Record": 0.3101,
+          "Playback": 1.0548
+        }
+      },
+      "individual_process_medians_100ns": [
+        {
+          "Bolt": {
+            "Create": 12321,
+            "QueryUpdate": 268,
+            "QueryRead": 112,
+            "Destroy": 64078,
+            "Record": 298,
+            "Playback": 11911
+          },
+          "C#": {
+            "Create": 16208,
+            "QueryUpdate": 2451,
+            "QueryRead": 773,
+            "Destroy": 63815,
+            "Record": 3101,
+            "Playback": 11498
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 11936,
+            "QueryUpdate": 155,
+            "QueryRead": 108,
+            "Destroy": 56737,
+            "Record": 347,
+            "Playback": 11366
+          },
+          "C#": {
+            "Create": 13713,
+            "QueryUpdate": 1015,
+            "QueryRead": 768,
+            "Destroy": 61696,
+            "Record": 3162,
+            "Playback": 10548
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 11392,
+            "QueryUpdate": 267,
+            "QueryRead": 109,
+            "Destroy": 55498,
+            "Record": 222,
+            "Playback": 10920
+          },
+          "C#": {
+            "Create": 13551,
+            "QueryUpdate": 953,
+            "QueryRead": 787,
+            "Destroy": 58958,
+            "Record": 2933,
+            "Playback": 9696
+          }
+        }
+      ]
+    }
+  },
+  "build_processes_sampled_at_trial_start": [
+    {
+      "trial": "editor:measured1",
+      "start": "2026-11-26T22:01:05.0389774+01:00",
+      "active_build_process_names": []
+    },
+    {
+      "trial": "aot:measured1",
+      "start": "2026-11-26T22:01:14.2846144+01:00",
+      "active_build_process_names": []
+    },
+    {
+      "trial": "aot:measured2",
+      "start": "2026-11-26T22:01:24.0448085+01:00",
+      "active_build_process_names": []
+    },
+    {
+      "trial": "editor:measured2",
+      "start": "2026-11-26T22:01:33.7367570+01:00",
+      "active_build_process_names": []
+    },
+    {
+      "trial": "editor:measured3",
+      "start": "2026-11-26T22:01:42.7514547+01:00",
+      "active_build_process_names": []
+    },
+    {
+      "trial": "aot:measured3",
+      "start": "2026-11-26T22:01:51.9968883+01:00",
+      "active_build_process_names": []
+    }
+  ],
+  "scripts_sha256": {
+    "BenchPanel.cs": "19f3ba3002fdf9629c8879d17215344dfe3a99e33b857c63e8fd38879c789bb4",
+    "BenchState.cs": "99bd442645f772d5960105ce6c830ab72431a888366d1570f1663a4bffc5d5b2",
+    "LifecycleBench.bolt": "37c3d85537b4fdf5ded8e70a7e87aa479527924c7b17bc47e3a6f73920012602",
+    "ManagedLifecycle.cs": "4ee0207fc6981b00663d647100759cd3bd700496ea3404e3a8dbeaa932b6bc50"
+  },
+  "binaries_sha256": {
+    "editor_engine": "ed8485ef5cf745223aec61c3c2f563654bf56ce9db2947567d7e7019baf89f91",
+    "exported_engine": "8bd7a2d1e5fa80f48e31a78cc0d452bf39b1afbeb7cb58ba201281a53e7ffb6a",
+    "exported_runtime": "7444a1066680071e7faf9a07a1b7e14c26b9d25a209c5de291a1456528b5d6c3",
+    "module_8221081583433023231": "9c520b8c67027fbdaf800012b847473966e09614c8ff50007751f0b16aaea87c"
+  },
+  "verification": {
+    "editor_loaded_compiler": "libexec/Funke/BoltCompiler.dll",
+    "export_compiler": "libexec/Funke/bolt.exe",
+    "player_bolt_modules_loaded": [
+      "BoltScriptBench.exe",
+      "8221081583433023231.dll",
+      "BoltRuntime.dll"
+    ],
+    "player_path": "Windows System32 and Windows only, BOLT_* and LLVM_* variables removed",
+    "packaged_llvm_binaries": [],
+    "packaged_bolt_compiler": false,
+    "exported_runtime_equals_sdk_runtime": true,
+    "module_imports": {
+      "8221081583433023231.dll": [
+        "KERNEL32.dll",
+        "bcrypt.dll",
+        "BoltRuntime.dll",
+        "VCRUNTIME140.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll"
+      ],
+      "BoltRuntime.dll": [
+        "KERNEL32.dll",
+        "SHELL32.dll",
+        "WS2_32.dll"
+      ],
+      "Funke-Engine.dll": [
+        "SDL3.dll",
+        "KERNEL32.dll",
+        "WINMM.dll",
+        "dbghelp.dll",
+        "ole32.dll",
+        "SHELL32.dll",
+        "ADVAPI32.dll",
+        "USER32.dll",
+        "GDI32.dll",
+        "api-ms-win-core-handle-l1-1-0.dll",
+        "nethost.dll",
+        "dwmapi.dll",
+        "MSVCP140.dll",
+        "MSVCP140_1.dll",
+        "MSVCP140_ATOMIC_WAIT.dll",
+        "VCRUNTIME140_1.dll",
+        "VCRUNTIME140.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-convert-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-filesystem-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll",
+        "api-ms-win-crt-time-l1-1-0.dll",
+        "api-ms-win-crt-environment-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll"
+      ],
+      "BoltScriptBench.exe": [
+        "Funke-Engine.dll",
+        "SDL3.dll",
+        "KERNEL32.dll",
+        "SHELL32.dll",
+        "USER32.dll",
+        "MSVCP140.dll",
+        "IMM32.dll",
+        "VCRUNTIME140.dll",
+        "VCRUNTIME140_1.dll",
+        "api-ms-win-crt-runtime-l1-1-0.dll",
+        "api-ms-win-crt-heap-l1-1-0.dll",
+        "api-ms-win-crt-math-l1-1-0.dll",
+        "api-ms-win-crt-locale-l1-1-0.dll",
+        "api-ms-win-crt-string-l1-1-0.dll",
+        "api-ms-win-crt-stdio-l1-1-0.dll",
+        "api-ms-win-crt-utility-l1-1-0.dll"
+      ]
+    },
+    "prior_results": "windows-x64-bolt-entity-spawn.json"
+  }
+}

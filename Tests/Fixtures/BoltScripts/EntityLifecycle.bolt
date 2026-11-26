@@ -26,8 +26,20 @@ public class Counter : EntityScript
         if (named.Name != "Grüner Würfel" || !unnamed.IsValid || !empty.IsValid ||
             unnamed.HasComponent<NameComponent>() || empty.HasComponent<NameComponent>())
             throw System.InvalidOperationException("Incorrect entity name after Create");
-        named.Destroy();
         unnamed.Destroy();
+        Entity first = Create("Ordered destroy first");
+        Entity last = Create("Ordered destroy last");
+        ulong[] ids = new ulong[6];
+        ids[0] = unnamed.ID;
+        ids[1] = first.ID;
+        ids[2] = first.ID;
+        ids[3] = 0ul;
+        ids[4] = named.ID;
+        ids[5] = last.ID;
+        Funke.Entity.DestroyAll(System.Span<ulong>());
+        Funke.Entity.DestroyAll(System.Span<ulong>(ids));
+        if (first.IsValid || last.IsValid || named.IsValid || !empty.IsValid)
+            throw System.InvalidOperationException("DestroyAll failed to remove the requested IDs synchronously");
         empty.Destroy();
 
         Entity child = Create2D("Bolt Child", Vector2(2.0f, 0.0f), 0.0f, Entity);

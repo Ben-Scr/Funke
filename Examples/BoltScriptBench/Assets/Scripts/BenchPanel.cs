@@ -6,6 +6,9 @@ using Funke.UI;
 
 public class BenchPanel : EntityScript
 {
+    private enum BenchMode { PointIds, SceneObjects, NativeComponents }
+
+    private BenchMode Mode => (BenchMode)state.Mode;
     private const int Samples = 7;
     private const int TargetNsPerEntity = 10;
     private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
@@ -16,6 +19,10 @@ public class BenchPanel : EntityScript
     private InputField countInput = null!;
     private TextRenderer status = null!;
     private int round;
+    private int sampleCount;
+    private int batchSize;
+    private int processed;
+    private LifecycleTimes accumulated;
     private bool secondLanguage;
     private bool running;
     private bool waitingForBolt;
@@ -29,21 +36,35 @@ public class BenchPanel : EntityScript
         state = GetComponent<BenchState>()!;
         countInput = Control<InputField>("Count");
         status = Control<TextRenderer>("Status");
-        state.PointIds = true;
+        state.Mode = (int)BenchMode.PointIds;
         ShowMode();
     }
 
     private void ShowMode()
     {
-        Control<TextRenderer>("Mode Label").Text = state.PointIds ? "Modus: Punkt-IDs" : "Modus: Entity + Transform";
-        Control<TextRenderer>("Create Detail").Text = state.PointIds ? "ID + XY im ECS" : "Entity.Create";
-        Control<TextRenderer>("Destroy Detail").Text = state.PointIds ? "IDs freigeben" : "Entity.Destroy";
+        bool native = Mode == BenchMode.NativeComponents;
+        Control<TextRenderer>("Mode Label").Text = Mode switch
+        {
+            BenchMode.PointIds => "Modus: Punkt-IDs",
+            BenchMode.NativeComponents => "Modus: Native ECS",
+            _ => "Modus: Entity + Transform"
+        };
+        Control<TextRenderer>("Create Detail").Text = Mode switch
+        {
+            BenchMode.PointIds => "ID + XY im ECS",
+            BenchMode.NativeComponents => "ECB + BenchMotion",
+            _ => "Entity.Create"
+        };
+        Control<TextRenderer>("Move Name").Text = native ? "Query-Update" : "Verschieben";
+        Control<TextRenderer>("Move Detail").Text = native ? "Position += Tempo" : "Position lesen + schreiben";
+        Control<TextRenderer>("Read Name").Text = native ? "Query lesen" : "Position lesen";
+        Control<TextRenderer>("Destroy Detail").Text = Mode == BenchMode.PointIds ? "IDs freigeben" : "Entity.Destroy";
     }
 
     public void ToggleMode()
     {
         if (running) return;
-        state.PointIds = !state.PointIds;
+        state.Mode = Mode == BenchMode.NativeComponents ? (int)BenchMode.PointIds : state.Mode + 1;
         ShowMode();
         ClearResults();
         status.Text = "Bereit";
@@ -63,7 +84,12 @@ public class BenchPanel : EntityScript
             status.Text = "Bitte eine ganze Zahl zwischen 1 und 100.000 eingeben.";
             return;
         }
-        state.Count = count;
+        sampleCount = count;
+        // Each Bolt editor callback has an instruction budget. Keep both languages on equal batches.
+        batchSize = Mode == BenchMode.NativeComponents && Application.IsEditor ? Math.Min(10000, count) : count;
+        processed = 0;
+        accumulated = default;
+        state.Count = batchSize;
         countInput.Entity.GetComponent<Interactable>()!.IsInteractable = false;
         round = 0;
         secondLanguage = false;
@@ -116,11 +142,20 @@ public class BenchPanel : EntityScript
                 Finish("Bolt-Messung ungültig. Entity-Lebenszyklus oder Positionssumme fehlerhaft.");
                 return;
             }
-            times = new(state.CreateTicks, state.MoveTicks, state.ReadTicks, state.DestroyTicks);
+            times = new(state.CreateTicks, state.MoveTicks, state.ReadTicks, state.DestroyTicks,
+                state.RecordTicks, state.PlaybackTicks);
         }
         else
         {
-            try { times = state.PointIds ? ManagedLifecycle.MeasurePoints(state.Count) : ManagedLifecycle.Measure(state.Count); }
+            try
+            {
+                times = Mode switch
+                {
+                    BenchMode.PointIds => ManagedLifecycle.MeasurePoints(state.Count),
+                    BenchMode.NativeComponents => ManagedLifecycle.MeasureNative(state.Count),
+                    _ => ManagedLifecycle.Measure(state.Count)
+                };
+            }
             catch (Exception ex)
             {
                 Finish("C#-Messung fehlgeschlagen. " + ex.Message);
@@ -129,7 +164,19 @@ public class BenchPanel : EntityScript
             }
         }
 
-        if (round > 0) (bolt ? boltSamples : managedSamples)[round - 1] = times;
+        accumulated = new(accumulated.Create + times.Create, accumulated.Move + times.Move,
+            accumulated.Read + times.Read, accumulated.Destroy + times.Destroy,
+            accumulated.Record + times.Record, accumulated.Playback + times.Playback);
+        processed += state.Count;
+        if (processed < sampleCount)
+        {
+            state.Count = Math.Min(batchSize, sampleCount - processed);
+            return;
+        }
+        if (round > 0) (bolt ? boltSamples : managedSamples)[round - 1] = accumulated;
+        accumulated = default;
+        processed = 0;
+        state.Count = batchSize;
         if (secondLanguage) round++;
         secondLanguage = !secondLanguage;
         if (round <= Samples) return;
@@ -137,13 +184,20 @@ public class BenchPanel : EntityScript
         int boltGoals = ShowResults(boltSamples, "", "Bolt");
         int managedGoals = ShowResults(managedSamples, "Cs", "C#");
         Control<TextRenderer>("Warmup note").Text = $"≤ {TargetNsPerEntity} ns: Bolt {boltGoals}/4 · C# {managedGoals}/4";
-        Finish($"Abgeschlossen  ·  {state.Count.ToString("N0", German)} Entities  ·  je {Samples} Messungen");
+        string batches = batchSize < sampleCount ? $"  ·  Teilbatches bis {batchSize.ToString("N0", German)}" : "";
+        Finish($"Abgeschlossen  ·  {sampleCount.ToString("N0", German)} Entities  ·  je {Samples} Messungen{batches}");
     }
 
     private int ShowResults(LifecycleTimes[] samples, string prefix, string language)
     {
         int goals = 0;
         var ticks = new long[Samples];
+        string mode = Mode switch
+        {
+            BenchMode.PointIds => "point-ids",
+            BenchMode.NativeComponents => "native-components",
+            _ => "scene-objects"
+        };
         for (int op = 0; op < Operations.Length; op++)
         {
             for (int i = 0; i < Samples; i++)
@@ -153,15 +207,31 @@ public class BenchPanel : EntityScript
                 };
             Array.Sort(ticks);
             long median = ticks[Samples / 2];
-            if (median * 100 <= (long)TargetNsPerEntity * state.Count) goals++;
+            if (median * 100 <= (long)TargetNsPerEntity * sampleCount) goals++;
             string cell = prefix + Operations[op];
             Control<TextRenderer>(cell + "Batch").Text = (median / 10000.0).ToString("N4", German);
-            Control<TextRenderer>(cell + "Cost").Text = (median * 100.0 / state.Count).ToString("N1", German);
+            Control<TextRenderer>(cell + "Cost").Text = (median * 100.0 / sampleCount).ToString("N1", German);
             Control<TextRenderer>(cell + "Rate").Text = median > 0
-                ? (state.Count * 10000000.0 / median).ToString("N0", German) : "–";
-            Log.Info($"[BoltScriptBench] {language} {Operations[op]} count={state.Count} medianTicks={median} samples={Samples} mode={(state.PointIds ? "point-ids" : "scene-objects")}");
+                ? (sampleCount * 10000000.0 / median).ToString("N0", German) : "–";
+            string metric = Mode == BenchMode.NativeComponents
+                ? op switch { 1 => "QueryUpdate", 2 => "QueryRead", _ => Operations[op] }
+                : Operations[op];
+            Log.Info($"[BoltScriptBench] {language} {metric} count={sampleCount} medianTicks={median} samples={Samples} mode={mode} batchSize={batchSize}");
+        }
+        if (Mode == BenchMode.NativeComponents)
+        {
+            long record = MedianPhase(samples, recording: true);
+            long playback = MedianPhase(samples, recording: false);
+            Log.Info($"[BoltScriptBench] {language} SpawnPhases count={sampleCount} recordTicks={record} playbackTicks={playback} samples={Samples}");
         }
         return goals;
+    }
+
+    private static long MedianPhase(LifecycleTimes[] samples, bool recording)
+    {
+        var ticks = Array.ConvertAll(samples, sample => recording ? sample.Record : sample.Playback);
+        Array.Sort(ticks);
+        return ticks[ticks.Length / 2];
     }
 
     private void Finish(string message)

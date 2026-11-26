@@ -10,12 +10,41 @@ public:
     QueryRefBuilder1<W1Type> IncludeDisabled() { QueryRefBuilder1<W1Type> copy = this; copy.FkSpec.EnableFilter = 0; return copy; }
     QueryRefEntityBuilder1<W1Type> WithEntity() { QueryRefEntityBuilder1<W1Type> copy; copy.FkSpec = FkSpec; return copy; }
     QueryRefBuilder1_RO1<W1Type, RType> Readonly<RType>() { QueryRefBuilder1_RO1<W1Type, RType> copy; copy.FkSpec = FkSpec; copy.FkSpec.Reads = FkQueryRefSpec.Key<RType>(); return copy; }
+    int ForEachChunk<Visitor>(Visitor& visitor) {
+        FkQueryRefData view;
+        view.Begin(FkSpec);
+        try {
+            if (view.Token == 0ul) return 0;
+            if (FkSpec.Reads.Length == 0 && FkSpec.Required.Length == 0 && FkSpec.Excluded.Length == 0) {
+                FkDenseColumn column;
+                column.Filter = (ulong)FkSpec.EnableFilter;
+                column.Stride = (ulong)sizeof(W1Type);
+                FunkeText.Put(FkSpec.Writes);
+                if (FkDenseQueryColumn(view.Token, FkNativeSlot.Pointer(&column)) != 0ul) {
+                    int rows = (int)column.Count;
+                    W1Type* item = (W1Type*)column.First;
+                    if (rows > 0) visitor.Execute(System.Span<W1Type>(item, rows));
+                    return rows;
+                }
+            }
+            view.Fill(FkSpec, 1, false);
+            int rows = view.Count;
+            if (rows > 0) {
+                void** cell = &view.Cells[0];
+                for (int i = 0; i < rows; i++) {
+                    visitor.Execute(System.Span<W1Type>((W1Type*)cell[0], 1));
+                    cell = &cell[1];
+                }
+            }
+            return rows;
+        } finally { view.Close(); }
+    }
     public class Enumerator {
     public:
         FkQueryRefCursor FkCursor;
         bool MoveNext() { return FkCursor.MoveNext(); }
         void Dispose() { FkCursor.Dispose(); }
-        W1Type& Current { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
+        W1Type& Current { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
     }
     Enumerator GetEnumerator() {
         Enumerator result;
@@ -30,12 +59,12 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W1Type& W { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W1Type& W { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
         }
     }
     public class Enumerator {
@@ -64,12 +93,12 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W1Type& W { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        RType R { get { return *((RType*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W1Type& W { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        RType R { get { return *((RType*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
         void Deconstruct(Funke.Components.Ref<W1Type>& w1, Funke.Components.RefRO<RType>& r) {
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            r = Funke.Components.RefRO<RType>.FkBorrow((RType*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            r = Funke.Components.RefRO<RType>.FkBorrow((RType*)FkCursor.View->Cell(FkCursor.Index, 1));
         }
     }
     public class Enumerator {
@@ -92,15 +121,15 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W1Type& W { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        RType R { get { return *((RType*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        RType R1 { get { return *((RType*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W1Type& W { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        RType R { get { return *((RType*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        RType R1 { get { return *((RType*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1, Funke.Components.RefRO<RType>& r) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            r = Funke.Components.RefRO<RType>.FkBorrow((RType*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            r = Funke.Components.RefRO<RType>.FkBorrow((RType*)FkCursor.View->Cell(FkCursor.Index, 1));
         }
     }
     public class Enumerator {
@@ -129,11 +158,11 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
         void Deconstruct(Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2) {
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
         }
     }
     public class Enumerator {
@@ -156,13 +185,13 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
         }
     }
     public class Enumerator {
@@ -191,13 +220,13 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
         void Deconstruct(Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3) {
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
         }
     }
     public class Enumerator {
@@ -220,15 +249,15 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
         }
     }
     public class Enumerator {
@@ -257,15 +286,15 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
         void Deconstruct(Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4) {
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
         }
     }
     public class Enumerator {
@@ -288,17 +317,17 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
         }
     }
     public class Enumerator {
@@ -327,17 +356,17 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
-        W5Type& W5 { get { return *((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4)); } }
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
+        W5Type& W5 { get { return *((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4)); } }
         void Deconstruct(Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4, Funke.Components.Ref<W5Type>& w5) {
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
-            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
+            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4));
         }
     }
     public class Enumerator {
@@ -360,19 +389,19 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
-        W5Type& W5 { get { return *((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
+        W5Type& W5 { get { return *((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4, Funke.Components.Ref<W5Type>& w5) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
-            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
+            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4));
         }
     }
     public class Enumerator {
@@ -401,19 +430,19 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
-        W5Type& W5 { get { return *((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4)); } }
-        W6Type& W6 { get { return *((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5)); } }
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
+        W5Type& W5 { get { return *((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4)); } }
+        W6Type& W6 { get { return *((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5)); } }
         void Deconstruct(Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4, Funke.Components.Ref<W5Type>& w5, Funke.Components.Ref<W6Type>& w6) {
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
-            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4));
-            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
+            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4));
+            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5));
         }
     }
     public class Enumerator {
@@ -436,21 +465,21 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
-        W5Type& W5 { get { return *((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4)); } }
-        W6Type& W6 { get { return *((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
+        W5Type& W5 { get { return *((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4)); } }
+        W6Type& W6 { get { return *((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4, Funke.Components.Ref<W5Type>& w5, Funke.Components.Ref<W6Type>& w6) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
-            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4));
-            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
+            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4));
+            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5));
         }
     }
     public class Enumerator {
@@ -479,21 +508,21 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
-        W5Type& W5 { get { return *((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4)); } }
-        W6Type& W6 { get { return *((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5)); } }
-        W7Type& W7 { get { return *((W7Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 6)); } }
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
+        W5Type& W5 { get { return *((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4)); } }
+        W6Type& W6 { get { return *((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5)); } }
+        W7Type& W7 { get { return *((W7Type*)FkCursor.View->Cell(FkCursor.Index, 6)); } }
         void Deconstruct(Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4, Funke.Components.Ref<W5Type>& w5, Funke.Components.Ref<W6Type>& w6, Funke.Components.Ref<W7Type>& w7) {
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
-            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4));
-            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5));
-            w7 = Funke.Components.Ref<W7Type>.FkBorrow((W7Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 6));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
+            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4));
+            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5));
+            w7 = Funke.Components.Ref<W7Type>.FkBorrow((W7Type*)FkCursor.View->Cell(FkCursor.Index, 6));
         }
     }
     public class Enumerator {
@@ -516,23 +545,23 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
-        W5Type& W5 { get { return *((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4)); } }
-        W6Type& W6 { get { return *((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5)); } }
-        W7Type& W7 { get { return *((W7Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 6)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
+        W5Type& W5 { get { return *((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4)); } }
+        W6Type& W6 { get { return *((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5)); } }
+        W7Type& W7 { get { return *((W7Type*)FkCursor.View->Cell(FkCursor.Index, 6)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4, Funke.Components.Ref<W5Type>& w5, Funke.Components.Ref<W6Type>& w6, Funke.Components.Ref<W7Type>& w7) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
-            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4));
-            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5));
-            w7 = Funke.Components.Ref<W7Type>.FkBorrow((W7Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 6));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
+            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4));
+            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5));
+            w7 = Funke.Components.Ref<W7Type>.FkBorrow((W7Type*)FkCursor.View->Cell(FkCursor.Index, 6));
         }
     }
     public class Enumerator {
@@ -561,23 +590,23 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
-        W5Type& W5 { get { return *((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4)); } }
-        W6Type& W6 { get { return *((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5)); } }
-        W7Type& W7 { get { return *((W7Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 6)); } }
-        W8Type& W8 { get { return *((W8Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 7)); } }
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
+        W5Type& W5 { get { return *((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4)); } }
+        W6Type& W6 { get { return *((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5)); } }
+        W7Type& W7 { get { return *((W7Type*)FkCursor.View->Cell(FkCursor.Index, 6)); } }
+        W8Type& W8 { get { return *((W8Type*)FkCursor.View->Cell(FkCursor.Index, 7)); } }
         void Deconstruct(Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4, Funke.Components.Ref<W5Type>& w5, Funke.Components.Ref<W6Type>& w6, Funke.Components.Ref<W7Type>& w7, Funke.Components.Ref<W8Type>& w8) {
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
-            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4));
-            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5));
-            w7 = Funke.Components.Ref<W7Type>.FkBorrow((W7Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 6));
-            w8 = Funke.Components.Ref<W8Type>.FkBorrow((W8Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 7));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
+            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4));
+            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5));
+            w7 = Funke.Components.Ref<W7Type>.FkBorrow((W7Type*)FkCursor.View->Cell(FkCursor.Index, 6));
+            w8 = Funke.Components.Ref<W8Type>.FkBorrow((W8Type*)FkCursor.View->Cell(FkCursor.Index, 7));
         }
     }
     public class Enumerator {
@@ -600,25 +629,25 @@ public:
     public class Row {
     public:
         FkQueryRefCursor FkCursor;
-        EntityRef Entity => FkCursor.Data.Get().EntityAt(FkCursor.Index);
-        W1Type& W1 { get { return *((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0)); } }
-        W2Type& W2 { get { return *((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1)); } }
-        W3Type& W3 { get { return *((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2)); } }
-        W4Type& W4 { get { return *((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3)); } }
-        W5Type& W5 { get { return *((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4)); } }
-        W6Type& W6 { get { return *((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5)); } }
-        W7Type& W7 { get { return *((W7Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 6)); } }
-        W8Type& W8 { get { return *((W8Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 7)); } }
+        EntityRef Entity => FkCursor.View->EntityAt(FkCursor.Index);
+        W1Type& W1 { get { return *((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0)); } }
+        W2Type& W2 { get { return *((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1)); } }
+        W3Type& W3 { get { return *((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2)); } }
+        W4Type& W4 { get { return *((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3)); } }
+        W5Type& W5 { get { return *((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4)); } }
+        W6Type& W6 { get { return *((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5)); } }
+        W7Type& W7 { get { return *((W7Type*)FkCursor.View->Cell(FkCursor.Index, 6)); } }
+        W8Type& W8 { get { return *((W8Type*)FkCursor.View->Cell(FkCursor.Index, 7)); } }
         void Deconstruct(EntityRef& entity, Funke.Components.Ref<W1Type>& w1, Funke.Components.Ref<W2Type>& w2, Funke.Components.Ref<W3Type>& w3, Funke.Components.Ref<W4Type>& w4, Funke.Components.Ref<W5Type>& w5, Funke.Components.Ref<W6Type>& w6, Funke.Components.Ref<W7Type>& w7, Funke.Components.Ref<W8Type>& w8) {
             entity = Entity;
-            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 0));
-            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 1));
-            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 2));
-            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 3));
-            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 4));
-            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 5));
-            w7 = Funke.Components.Ref<W7Type>.FkBorrow((W7Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 6));
-            w8 = Funke.Components.Ref<W8Type>.FkBorrow((W8Type*)FkCursor.Data.Get().Cell(FkCursor.Index, 7));
+            w1 = Funke.Components.Ref<W1Type>.FkBorrow((W1Type*)FkCursor.View->Cell(FkCursor.Index, 0));
+            w2 = Funke.Components.Ref<W2Type>.FkBorrow((W2Type*)FkCursor.View->Cell(FkCursor.Index, 1));
+            w3 = Funke.Components.Ref<W3Type>.FkBorrow((W3Type*)FkCursor.View->Cell(FkCursor.Index, 2));
+            w4 = Funke.Components.Ref<W4Type>.FkBorrow((W4Type*)FkCursor.View->Cell(FkCursor.Index, 3));
+            w5 = Funke.Components.Ref<W5Type>.FkBorrow((W5Type*)FkCursor.View->Cell(FkCursor.Index, 4));
+            w6 = Funke.Components.Ref<W6Type>.FkBorrow((W6Type*)FkCursor.View->Cell(FkCursor.Index, 5));
+            w7 = Funke.Components.Ref<W7Type>.FkBorrow((W7Type*)FkCursor.View->Cell(FkCursor.Index, 6));
+            w8 = Funke.Components.Ref<W8Type>.FkBorrow((W8Type*)FkCursor.View->Cell(FkCursor.Index, 7));
         }
     }
     public class Enumerator {

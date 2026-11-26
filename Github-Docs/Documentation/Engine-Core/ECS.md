@@ -156,7 +156,7 @@ foreach (ref var t in Scene.QueryRef<NativeTransform2D>())
 For retained component access, prefer `entity.GetHandle<T>()` and its checked
 `Read`/`Write` value methods. Handles fail after structural changes instead of
 silently following recycled storage. See [component access lifetimes](../Scripting/Component-Access-Lifetimes.md)
-for the precise scope, development QueryRef guard and Dist costs.
+for the scope of the QueryRef borrow and its costs in each build configuration.
 
 For a single entity, `entity.TransformRef` (or `GetNativeComponent<T>()`) returns a writable `ref` straight into component memory. When you only **read** a transform, use `entity.TransformRefReadOnly` (or `GetNativeComponentReadOnly<T>()`): a writable transform ref makes the engine re-check every transform in the scene that frame, a read-only one does not.
 

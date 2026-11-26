@@ -2069,6 +2069,61 @@ TEST_CASE("Backlog full entity capacity rejects single and bulk creation and per
 	CHECK(scene->GetEntityCount() == capacity);
 }
 
+TEST_CASE("Bulk script class names survive owner release and rename independently")
+{
+	ScriptInstance::SharedManagedClassName owner("type:Game.SharedMotion");
+	ScriptInstance first = ScriptInstance::ForSharedManagedClass(owner);
+	ScriptInstance second = first;
+	owner = {};
+	REQUIRE(first.GetClassName() == "type:Game.SharedMotion");
+	CHECK(&first.GetClassName() == &second.GetClassName());
+	CHECK(first.GetType() == ScriptType::Managed);
+	first.SetClassName(first.GetClassName());
+	first.SetClassName("type:Game.OtherMotion");
+	CHECK(second.GetClassName() == "type:Game.SharedMotion");
+	CHECK(first.GetClassName() == "type:Game.OtherMotion");
+
+	ScriptInstance moved = std::move(second);
+	CHECK(moved.GetClassName() == "type:Game.SharedMotion");
+	CHECK(second.GetClassName().empty());
+	second.SetClassName("Restored");
+	CHECK(second.GetClassName() == "Restored");
+	CHECK(moved.GetClassName() == "type:Game.SharedMotion");
+}
+
+TEST_CASE("Pending script fields remain isolated across copies and moves")
+{
+	ScriptComponent original;
+	const auto& cold = std::as_const(original).PendingFieldValues;
+	CHECK(original.PendingFieldValues.begin() == original.PendingFieldValues.end());
+	CHECK(cold.find("Player.Speed") == cold.end());
+	CHECK_FALSE(cold.contains("Player.Speed"));
+	CHECK_THROWS_AS(cold.at("Player.Speed"), std::out_of_range);
+	CHECK(original.PendingFieldValues.erase("Player.Speed") == 0);
+	CHECK(original.PendingFieldValues.extract("Player.Speed").empty());
+
+	ScriptComponent copy = original;
+	copy.PendingFieldValues["Player.Speed"] = "10";
+	copy.PendingFieldMetadata["Player.Speed"] = "float";
+	copy.PendingDynamicComponentValues["Player"] = "{}";
+	CHECK(original.PendingFieldValues.empty());
+	CHECK(original.PendingFieldMetadata.empty());
+	CHECK(original.PendingDynamicComponentValues.empty());
+
+	original = copy;
+	ScriptComponent moved = std::move(copy);
+	moved.PendingFieldValues.at("Player.Speed") = "18";
+	moved.PendingFieldMetadata.erase(moved.PendingFieldMetadata.begin());
+	moved.PendingDynamicComponentValues.clear();
+	CHECK(original.PendingFieldValues.at("Player.Speed") == "10");
+	CHECK(original.PendingFieldMetadata.at("Player.Speed") == "float");
+	CHECK(original.PendingDynamicComponentValues.at("Player") == "{}");
+	CHECK(copy.PendingFieldValues.empty());
+	copy.PendingFieldValues["Player.Speed"] = "22";
+	CHECK(moved.PendingFieldValues.at("Player.Speed") == "18");
+	CHECK(moved.PendingFieldMetadata == copy.PendingFieldMetadata);
+}
+
 TEST_CASE("Managed identities migrate attachments and dotted fields together without guessing")
 {
     ScriptComponent scripts;

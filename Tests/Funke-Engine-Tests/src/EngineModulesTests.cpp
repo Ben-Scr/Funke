@@ -377,6 +377,36 @@ TEST_CASE("ComponentRegistry: resolved conflicts survive registration unload and
 		== registry.GetInfo<DependencyBlockingTag>());
 }
 
+TEST_CASE("ComponentRegistry: a dynamic remover identifies its original storage across copies and moves") {
+	ComponentRegistry firstRegistry, secondRegistry;
+	auto registerValue = [](ComponentRegistry& registry) {
+		return registry.GetByTypeId(registry.RegisterDynamic("Value", "type:Tests.Value", "",
+			ComponentCategory::Component, sizeof(int), alignof(int)));
+	};
+	const ComponentInfo* first = registerValue(firstRegistry);
+	const ComponentInfo* second = registerValue(secondRegistry);
+	REQUIRE(first);
+	REQUIRE(second);
+	REQUIRE(first->dynamicStorage != nullptr);
+	REQUIRE(second->dynamicStorage != nullptr);
+	REQUIRE(first->dynamicStorage != second->dynamicStorage);
+	auto copy = first->remove;
+	CHECK(copy.DynamicOwner() == first->dynamicStorage);
+	auto moved = std::move(copy);
+	CHECK(copy.DynamicOwner() == nullptr);
+	CHECK(moved.DynamicOwner() == first->dynamicStorage);
+	copy = std::move(moved);
+	CHECK(moved.DynamicOwner() == nullptr);
+	CHECK(copy.DynamicOwner() == first->dynamicStorage);
+	copy = second->remove;
+	CHECK(copy.DynamicOwner() == second->dynamicStorage);
+	copy = [](Entity) {};
+	CHECK(copy.DynamicOwner() == nullptr);
+	copy = first->remove;
+	copy = nullptr;
+	CHECK(copy.DynamicOwner() == nullptr);
+}
+
 TEST_CASE("ComponentRegistry: direct callbacks preserve constructors tags and storage signals") {
 	ComponentRegistry components;
 	components.Register<DirectMutationComponent>({ "DirectMutation", ComponentCategory::Component });

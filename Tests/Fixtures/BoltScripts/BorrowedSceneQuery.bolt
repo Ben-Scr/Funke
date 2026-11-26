@@ -30,6 +30,29 @@ public:
             Stage = 6;
         }
     }
+    private bool CheckChunkVisits(Scene scene) {
+        CountSprites sprites;
+        if (scene.QueryRef<NativeSpriteRenderer>().With<NativeTransform2D>().ForEachChunk<CountSprites>(sprites) != 1 || sprites.Visited != 1) return false;
+        if (scene.QueryRef<NativeSpriteRenderer>().Without<NativeSpriteRenderer>().ForEachChunk<CountSprites>(sprites) != 0 || sprites.Visited != 1) return false;
+
+        var first = Funke.Entity.CreateWithNative<VisitProbe>();
+        var second = Funke.Entity.CreateWithNative<VisitProbe>();
+        try {
+            AddToProbes add;
+            if (scene.QueryRef<VisitProbe>().ForEachChunk<AddToProbes>(add) != 2 || add.Chunks != 1) return false;
+            second.IsEnabled = false;
+            if (scene.QueryRef<VisitProbe>().DisabledOnly().ForEachChunk<AddToProbes>(add) != 1) return false;
+            if (scene.QueryRef<VisitProbe>().EnabledOnly().ForEachChunk<AddToProbes>(add) != 1) return false;
+            if (scene.QueryRef<VisitProbe>().IncludeDisabled().ForEachChunk<AddToProbes>(add) != 2) return false;
+            if (first.GetRefOrThrow<VisitProbe>().Value != 3 || second.GetRefOrThrow<VisitProbe>().Value != 3) return false;
+            ThrowOnVisit throwing;
+            try { scene.QueryRef<VisitProbe>().ForEachChunk<ThrowOnVisit>(throwing); return false; }
+            catch (System.InvalidOperationException error) { if (error.Message != "visit stopped") return false; }
+        } finally { first.Destroy(); second.Destroy(); }
+        AddToProbes empty;
+        return !first.IsValid && !second.IsValid && scene.QueryRef<VisitProbe>().ForEachChunk<AddToProbes>(empty) == 0 && empty.Chunks == 0;
+    }
+
     public override void OnStart() {
         ComponentHandle<NativeTransform2D> handle;
         if (!Entity.TryGetHandle<NativeTransform2D>(handle)) return;
@@ -42,6 +65,7 @@ public:
         if (Mathf.Abs(Entity.TransformRefReadOnly.Rotation - 90.0f) > 0.001f) return;
         var active = SceneManager.GetActiveScene();
         if (active == null) return;
+        if (!CheckChunkVisits(active.Value)) return;
         var cursor = active.Value.QueryRef<NativeTransform2D>().Readonly<NativeSpriteRenderer>().WithEntity().GetEnumerator();
         if (!cursor.MoveNext()) return;
         var row = cursor.Current;
@@ -75,4 +99,22 @@ public:
         prepare = SceneManager.PreloadSceneAsync("Bolt staged target", CancellationToken(), progress);
         Stage = 4;
     }
+}
+
+public struct VisitProbe : IComponent {
+    public int Value;
+}
+struct AddToProbes {
+    public int Chunks;
+    public void Execute(System.Span<VisitProbe> chunk) {
+        Chunks++;
+        for (int i = 0; i < chunk.Length; i++) chunk[i].Value++;
+    }
+}
+struct CountSprites {
+    public int Visited;
+    public void Execute(System.Span<NativeSpriteRenderer> chunk) { Visited += chunk.Length; }
+}
+struct ThrowOnVisit {
+    public void Execute(System.Span<VisitProbe> chunk) { throw System.InvalidOperationException("visit stopped"); }
 }

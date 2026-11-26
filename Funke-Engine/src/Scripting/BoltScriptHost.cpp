@@ -341,6 +341,25 @@ namespace Funke::BoltScriptHost {
 		uint64_t CreateUnnamedEntity(uint64_t, uint64_t) noexcept {
 			return s_Frame ? ScriptApi().Entity_Create(nullptr) : 0;
 		}
+		uint64_t DestroyEntities(uint64_t address, uint64_t count) noexcept {
+			if (!count || !s_Frame) return 1;
+			if (!address || count > INT_MAX) return 0;
+			try {
+				const auto* ids = reinterpret_cast<const uint64_t*>(static_cast<uintptr_t>(address));
+				// A synchronous destroy callback can release or modify the storage that supplied the span.
+				const std::vector<uint64_t> snapshot(ids, ids + count);
+				if (Application::IsMainThread()) {
+					Scene* scene = GetCurrentExecutionScene();
+					if (!scene) scene = ScriptEngine::GetScene();
+					if (scene && scene->TryDestroyRuntimeEntityBatch(snapshot)) return 1;
+				}
+				const auto destroy = ScriptApi().Entity_Destroy;
+				for (uint64_t id : snapshot) {
+					if (id != 0) destroy(id);
+				}
+				return 1;
+			} catch (...) { return 0; }
+		}
         uint64_t TakeReloadState(uint64_t, uint64_t) noexcept {
             if (!s_Frame || !s_Frame->EntityProgram) return 0;
             auto saved = s_Frame->EntityProgram->ReloadStates.extract(s_Frame->Attachment);
@@ -813,6 +832,33 @@ namespace Funke::BoltScriptHost {
             const auto name=s_Frame->Text.c_str();
             return readOnly ? ScriptApi().Entity_GetComponentPtrReadOnly(entity,name) : ScriptApi().Entity_GetComponentPtr(entity,name);
         }
+        // A synchronous visitor holds a normal scene borrow through its last row.
+        // Only a complete, tightly packed dynamic column can bypass the filtered pointer view.
+        uint64_t DenseQueryColumn(uint64_t token, uint64_t arguments) noexcept {
+            if (!s_Frame || !arguments) return 0;
+            const auto* sceneName = s_Frame->QueryBorrows.SceneName(token);
+            if (!sceneName || sceneName->empty()) return 0;
+            try {
+                auto scene = SceneManager::GetLoadedScene(*sceneName).lock();
+                if (!scene || !scene->IsLoaded()) return 0;
+                struct Column { uint64_t Filter, Stride, Count; void* First; };
+                auto& column = *reinterpret_cast<Column*>(arguments);
+                const auto filter = column.Filter;
+                const auto& key = s_Frame->Text;
+                if (filter > 2 || key.empty() || key.find('|') != key.size() - 1) return 0;
+                const auto* info = SceneManager::GetComponentRegistry().FindBySerializedName(key.substr(0, key.size() - 1));
+                if (!info || !info->IsModuleActive() || !info->dynamicStorage || info->dynamicStorage->ElementSize() != column.Stride) return 0;
+                auto& registry = scene->GetRegistry();
+                const auto* disabled = registry.storage(entt::type_hash<DisabledTag>::value());
+                if (filter && disabled && !disabled->empty()) return 0;
+                const auto view = info->dynamicStorage->GetSceneView(registry);
+                if (view.Size() > INT_MAX) return 0;
+                const size_t count = filter == 2 ? 0 : view.Size();
+                column.Count = count;
+                column.First = count ? view.Get(view.Entities().front()) : nullptr;
+                return 1;
+            } catch (...) { return 0; }
+        }
         uint64_t NativeStructId(uint64_t size, uint64_t cache) {
             if (!s_Frame) return 0;
             if (cache) {
@@ -997,6 +1043,7 @@ namespace Funke::BoltScriptHost {
             {"FkNativeRemove", [](uint64_t e,uint64_t id)->uint64_t{return ScriptApi().Entity_RemoveComponentByTypeId(e,static_cast<uint32_t>(id));}},
             {"FkDataAsset", DataAssetAccess},
             {"FkScriptReference", ScriptReference},
+            {"FkDenseQueryColumn", DenseQueryColumn},
             {"FkSceneQueryBorrow", [](uint64_t op, uint64_t token) -> uint64_t {
                 return s_Frame ? s_Frame->QueryBorrows.Call(op, token, s_Frame->Text) : 0;
             }},
@@ -1059,7 +1106,7 @@ namespace Funke::BoltScriptHost {
                 return s_Frame->Text.size();
             }},
 			{"FkReadExtra", ReadExtra}, {"FkWriteExtra", WriteExtra},
-			{"FkCreateUnnamedEntity", CreateUnnamedEntity},
+			{"FkCreateUnnamedEntity", CreateUnnamedEntity}, {"FkDestroyEntities", DestroyEntities},
 			{"FkAttachment", Attachment}, {"FkEvent", Callback}, {"FkEntityId", PersistentEntityId},
 #define FUNKE_BOLT_SLOT(name) {"Fk" #name, SlotBinding<&NativeBindings::name>},
 #include "Scripting/Bolt/NativeSlots.inc"

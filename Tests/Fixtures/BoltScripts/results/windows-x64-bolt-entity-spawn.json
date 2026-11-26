@@ -1,0 +1,679 @@
+{
+  "platform": "Windows x64",
+  "cpu": "AMD Ryzen 9 7900X",
+  "entity_count": 10000,
+  "workload": "Normal persistent scene entity IDs, one distinct initialized native BenchMotion per entity (velocity X alternates 1 and 2). Playback outputs every live ID. Each run verifies query row counts, the position checksum and invalidation after destruction.",
+  "measurement": "Three fresh processes per backend per variant. Each process reports the median of seven samples after one warm-up per language. Language order alternates. Values in median_ms are medians of the three process medians. Record and playback have independent medians. Total creation includes buffer disposal. The ID output array is allocated before timing for both languages. The Bolt bulk variant allocates, fills and records its input payload array inside the creation timer.",
+  "variants": {
+    "baseline_scalar": "Original engine, Create + AddComponent per row, scalar synchronous Destroy in both languages.",
+    "optimized_scalar": "Updated engine, exact same script as baseline and same C# control.",
+    "optimized_bulk": "Updated engine. Bolt uses CreateEntitiesWith(span) and Entity.DestroyAll(ids). C# keeps per-row recording and destruction."
+  },
+  "backends": {
+    "editor": "Release Funke Editor, Bolt Fast-JIT",
+    "aot": "Release Windows export, Dist runtime, loaded Windows AOT module with only the Windows system directories on PATH. Both LLVM-C.dll and BoltCompiler.dll absent."
+  },
+  "baseline_native_engine_diagnostic": {
+    "backend": "Windows AOT, separate run with FUNKE_ECB_TIMINGS=1",
+    "description": "Median of timed native playback invocations across both languages, including warm-up. Excludes script command recording and Bolt command encoding.",
+    "invocations": 16,
+    "phase_median_ms": {
+      "preflight": 0.01975,
+      "prepare": 0.0002,
+      "allocate": 0.062,
+      "metadata": 0.59365,
+      "execute": 6.3426,
+      "finalize": 0.09195,
+      "deferred": 0.0008500000000000001
+    }
+  },
+  "baseline_sha256": {
+    "editor_engine": "0e621b41ab5eba713d775b109656178463930de35b7e357dba792bdf81f95484",
+    "aot_engine": "348f3aeef751f2c4ae80b242521881a7090cafc7822ae1f2e157d7bca4533fe2",
+    "per_entity_bolt_script": "1a32acea6f9ed91091be55284b0fdb9f467e3285d44ee73326a08fbfa7ea4785"
+  },
+  "optimized_sha256": {
+    "optimized_editor_engine": "ed8485ef5cf745223aec61c3c2f563654bf56ce9db2947567d7e7019baf89f91",
+    "optimized_aot_engine": "8bd7a2d1e5fa80f48e31a78cc0d452bf39b1afbeb7cb58ba201281a53e7ffb6a",
+    "optimized_bolt_script": "37c3d85537b4fdf5ded8e70a7e87aa479527924c7b17bc47e3a6f73920012602",
+    "per_entity_bolt_script": "1a32acea6f9ed91091be55284b0fdb9f467e3285d44ee73326a08fbfa7ea4785",
+    "csharp_benchmark": "4ee0207fc6981b00663d647100759cd3bd700496ea3404e3a8dbeaa932b6bc50",
+    "optimized_bulk_aot_script_module": "69dcc10f1fd3ae1e32bb4312396f62a213f9c1e3df0ef52a43be692fbfde0b94",
+    "optimized_scalar_aot_script_module": "e0eeb95198ad07e0c0c258051ad489b1b7bc12de6a98c55748380131b6f62c26"
+  },
+  "results": {
+    "editor": {
+      "baseline_scalar": {
+        "median_ms": {
+          "Bolt": {
+            "Create": 21.501,
+            "QueryUpdate": 0.0777,
+            "QueryRead": 0.0748,
+            "Destroy": 17.7954,
+            "Record": 11.3929,
+            "Playback": 9.6868
+          },
+          "C#": {
+            "Create": 6.6271,
+            "QueryUpdate": 0.093,
+            "QueryRead": 0.0819,
+            "Destroy": 10.9358,
+            "Record": 0.3353,
+            "Playback": 6.0079
+          }
+        },
+        "per_process_median_ticks_100ns": [
+          {
+            "Bolt": {
+              "Create": 215132,
+              "QueryUpdate": 769,
+              "QueryRead": 748,
+              "Destroy": 176015,
+              "Record": 113929,
+              "Playback": 97187
+            },
+            "C#": {
+              "Create": 65749,
+              "QueryUpdate": 855,
+              "QueryRead": 752,
+              "Destroy": 107990,
+              "Record": 3301,
+              "Playback": 61800
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 211522,
+              "QueryUpdate": 777,
+              "QueryRead": 744,
+              "Destroy": 179512,
+              "Record": 111193,
+              "Playback": 96868
+            },
+            "C#": {
+              "Create": 66332,
+              "QueryUpdate": 930,
+              "QueryRead": 819,
+              "Destroy": 113778,
+              "Record": 3419,
+              "Playback": 59708
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 215010,
+              "QueryUpdate": 785,
+              "QueryRead": 757,
+              "Destroy": 177954,
+              "Record": 114906,
+              "Playback": 95060
+            },
+            "C#": {
+              "Create": 66271,
+              "QueryUpdate": 965,
+              "QueryRead": 832,
+              "Destroy": 109358,
+              "Record": 3353,
+              "Playback": 60079
+            }
+          }
+        ]
+      },
+      "optimized_scalar": {
+        "median_ms": {
+          "Bolt": {
+            "Create": 5.5378,
+            "QueryUpdate": 0.1228,
+            "QueryRead": 0.0777,
+            "Destroy": 12.8804,
+            "Record": 4.2532,
+            "Playback": 1.2451
+          },
+          "C#": {
+            "Create": 1.6577,
+            "QueryUpdate": 0.131,
+            "QueryRead": 0.0843,
+            "Destroy": 6.5243,
+            "Record": 0.3338,
+            "Playback": 1.1755
+          }
+        },
+        "per_process_median_ticks_100ns": [
+          {
+            "Bolt": {
+              "Create": 56512,
+              "QueryUpdate": 1228,
+              "QueryRead": 777,
+              "Destroy": 128804,
+              "Record": 43497,
+              "Playback": 12549
+            },
+            "C#": {
+              "Create": 17155,
+              "QueryUpdate": 1434,
+              "QueryRead": 843,
+              "Destroy": 65604,
+              "Record": 3338,
+              "Playback": 11755
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 55378,
+              "QueryUpdate": 1576,
+              "QueryRead": 783,
+              "Destroy": 137124,
+              "Record": 42532,
+              "Playback": 12451
+            },
+            "C#": {
+              "Create": 16577,
+              "QueryUpdate": 1310,
+              "QueryRead": 855,
+              "Destroy": 65243,
+              "Record": 3941,
+              "Playback": 11829
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 52383,
+              "QueryUpdate": 755,
+              "QueryRead": 762,
+              "Destroy": 113196,
+              "Record": 41232,
+              "Playback": 11150
+            },
+            "C#": {
+              "Create": 15230,
+              "QueryUpdate": 947,
+              "QueryRead": 831,
+              "Destroy": 54825,
+              "Record": 3140,
+              "Playback": 10204
+            }
+          }
+        ]
+      },
+      "optimized_bulk": {
+        "median_ms": {
+          "Bolt": {
+            "Create": 1.3679,
+            "QueryUpdate": 0.1297,
+            "QueryRead": 0.0764,
+            "Destroy": 5.9856,
+            "Record": 0.1375,
+            "Playback": 1.229
+          },
+          "C#": {
+            "Create": 1.5978,
+            "QueryUpdate": 0.1295,
+            "QueryRead": 0.0838,
+            "Destroy": 6.2715,
+            "Record": 0.3475,
+            "Playback": 1.1599
+          }
+        },
+        "per_process_median_ticks_100ns": [
+          {
+            "Bolt": {
+              "Create": 13679,
+              "QueryUpdate": 1431,
+              "QueryRead": 764,
+              "Destroy": 59856,
+              "Record": 1357,
+              "Playback": 12290
+            },
+            "C#": {
+              "Create": 15978,
+              "QueryUpdate": 1553,
+              "QueryRead": 733,
+              "Destroy": 62715,
+              "Record": 3475,
+              "Playback": 11599
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 13953,
+              "QueryUpdate": 1297,
+              "QueryRead": 765,
+              "Destroy": 61095,
+              "Record": 1407,
+              "Playback": 12475
+            },
+            "C#": {
+              "Create": 18034,
+              "QueryUpdate": 1295,
+              "QueryRead": 841,
+              "Destroy": 63031,
+              "Record": 3440,
+              "Playback": 11876
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 12954,
+              "QueryUpdate": 789,
+              "QueryRead": 761,
+              "Destroy": 56496,
+              "Record": 1375,
+              "Playback": 11527
+            },
+            "C#": {
+              "Create": 14966,
+              "QueryUpdate": 1010,
+              "QueryRead": 838,
+              "Destroy": 61343,
+              "Record": 4274,
+              "Playback": 10637
+            }
+          }
+        ]
+      }
+    },
+    "aot": {
+      "baseline_scalar": {
+        "median_ms": {
+          "Bolt": {
+            "Create": 20.5377,
+            "QueryUpdate": 0.0179,
+            "QueryRead": 0.0105,
+            "Destroy": 17.3761,
+            "Record": 7.1593,
+            "Playback": 12.8821
+          },
+          "C#": {
+            "Create": 7.2055,
+            "QueryUpdate": 0.0899,
+            "QueryRead": 0.0753,
+            "Destroy": 12.2981,
+            "Record": 0.3349,
+            "Playback": 6.9495
+          }
+        },
+        "per_process_median_ticks_100ns": [
+          {
+            "Bolt": {
+              "Create": 207781,
+              "QueryUpdate": 179,
+              "QueryRead": 105,
+              "Destroy": 173761,
+              "Record": 73032,
+              "Playback": 129257
+            },
+            "C#": {
+              "Create": 76493,
+              "QueryUpdate": 964,
+              "QueryRead": 861,
+              "Destroy": 124590,
+              "Record": 4557,
+              "Playback": 70419
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 200470,
+              "QueryUpdate": 179,
+              "QueryRead": 103,
+              "Destroy": 165461,
+              "Record": 71593,
+              "Playback": 124813
+            },
+            "C#": {
+              "Create": 69495,
+              "QueryUpdate": 845,
+              "QueryRead": 747,
+              "Destroy": 103770,
+              "Record": 3323,
+              "Playback": 66547
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 205377,
+              "QueryUpdate": 181,
+              "QueryRead": 106,
+              "Destroy": 176032,
+              "Record": 71387,
+              "Playback": 128821
+            },
+            "C#": {
+              "Create": 72055,
+              "QueryUpdate": 899,
+              "QueryRead": 753,
+              "Destroy": 122981,
+              "Record": 3349,
+              "Playback": 69495
+            }
+          }
+        ]
+      },
+      "optimized_scalar": {
+        "median_ms": {
+          "Bolt": {
+            "Create": 3.3169,
+            "QueryUpdate": 0.0218,
+            "QueryRead": 0.0111,
+            "Destroy": 11.7937,
+            "Record": 2.281,
+            "Playback": 1.0702
+          },
+          "C#": {
+            "Create": 1.4154,
+            "QueryUpdate": 0.1094,
+            "QueryRead": 0.0794,
+            "Destroy": 6.3083,
+            "Record": 0.3111,
+            "Playback": 1.1142
+          }
+        },
+        "per_process_median_ticks_100ns": [
+          {
+            "Bolt": {
+              "Create": 32899,
+              "QueryUpdate": 163,
+              "QueryRead": 107,
+              "Destroy": 112232,
+              "Record": 22214,
+              "Playback": 10277
+            },
+            "C#": {
+              "Create": 14154,
+              "QueryUpdate": 1094,
+              "QueryRead": 769,
+              "Destroy": 61035,
+              "Record": 3025,
+              "Playback": 11150
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 33169,
+              "QueryUpdate": 218,
+              "QueryRead": 113,
+              "Destroy": 117937,
+              "Record": 23075,
+              "Playback": 10702
+            },
+            "C#": {
+              "Create": 13493,
+              "QueryUpdate": 942,
+              "QueryRead": 794,
+              "Destroy": 63083,
+              "Record": 3443,
+              "Playback": 9671
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 33426,
+              "QueryUpdate": 268,
+              "QueryRead": 111,
+              "Destroy": 121647,
+              "Record": 22810,
+              "Playback": 10797
+            },
+            "C#": {
+              "Create": 15211,
+              "QueryUpdate": 1803,
+              "QueryRead": 797,
+              "Destroy": 63442,
+              "Record": 3111,
+              "Playback": 11142
+            }
+          }
+        ]
+      },
+      "optimized_bulk": {
+        "median_ms": {
+          "Bolt": {
+            "Create": 1.1012,
+            "QueryUpdate": 0.0254,
+            "QueryRead": 0.0107,
+            "Destroy": 5.6752,
+            "Record": 0.0221,
+            "Playback": 1.0751
+          },
+          "C#": {
+            "Create": 1.4367,
+            "QueryUpdate": 0.0939,
+            "QueryRead": 0.079,
+            "Destroy": 6.0914,
+            "Record": 0.3235,
+            "Playback": 1.0055
+          }
+        },
+        "per_process_median_ticks_100ns": [
+          {
+            "Bolt": {
+              "Create": 9565,
+              "QueryUpdate": 153,
+              "QueryRead": 107,
+              "Destroy": 53670,
+              "Record": 221,
+              "Playback": 9224
+            },
+            "C#": {
+              "Create": 12690,
+              "QueryUpdate": 920,
+              "QueryRead": 790,
+              "Destroy": 60914,
+              "Record": 3000,
+              "Playback": 9509
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 11534,
+              "QueryUpdate": 261,
+              "QueryRead": 109,
+              "Destroy": 61414,
+              "Record": 235,
+              "Playback": 11236
+            },
+            "C#": {
+              "Create": 14367,
+              "QueryUpdate": 939,
+              "QueryRead": 798,
+              "Destroy": 62736,
+              "Record": 3536,
+              "Playback": 10055
+            }
+          },
+          {
+            "Bolt": {
+              "Create": 11012,
+              "QueryUpdate": 254,
+              "QueryRead": 107,
+              "Destroy": 56752,
+              "Record": 198,
+              "Playback": 10751
+            },
+            "C#": {
+              "Create": 15098,
+              "QueryUpdate": 2335,
+              "QueryRead": 773,
+              "Destroy": 58986,
+              "Record": 3235,
+              "Playback": 11577
+            }
+          }
+        ]
+      }
+    }
+  },
+  "followup_editor_scheduling": {
+    "protocol": "Six additional fresh editor processes after the main comparison, interleaving three default automatic playback runs with three using FUNKE_ECB_SERIAL_KERNELS=1. Otherwise the identical full benchmark. Values in median_ms have the same units and sample protocol as the main runs.",
+    "workers": {
+      "median_ms": {
+        "Bolt": {
+          "Create": 1.3219,
+          "QueryUpdate": 0.0802,
+          "QueryRead": 0.0762,
+          "Destroy": 5.899,
+          "Record": 0.1413,
+          "Playback": 1.1779
+        },
+        "C#": {
+          "Create": 1.6083,
+          "QueryUpdate": 0.1622,
+          "QueryRead": 0.0827,
+          "Destroy": 5.9818,
+          "Record": 0.3622,
+          "Playback": 1.1816
+        }
+      },
+      "per_process_median_ticks_100ns": [
+        {
+          "Bolt": {
+            "Create": 12963,
+            "QueryUpdate": 802,
+            "QueryRead": 764,
+            "Destroy": 57547,
+            "Record": 1355,
+            "Playback": 11559
+          },
+          "C#": {
+            "Create": 16083,
+            "QueryUpdate": 1622,
+            "QueryRead": 827,
+            "Destroy": 59678,
+            "Record": 3862,
+            "Playback": 11816
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 14360,
+            "QueryUpdate": 810,
+            "QueryRead": 762,
+            "Destroy": 59101,
+            "Record": 1430,
+            "Playback": 12892
+          },
+          "C#": {
+            "Create": 17277,
+            "QueryUpdate": 2584,
+            "QueryRead": 831,
+            "Destroy": 64369,
+            "Record": 3343,
+            "Playback": 12126
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 13219,
+            "QueryUpdate": 780,
+            "QueryRead": 756,
+            "Destroy": 58990,
+            "Record": 1413,
+            "Playback": 11779
+          },
+          "C#": {
+            "Create": 15475,
+            "QueryUpdate": 968,
+            "QueryRead": 823,
+            "Destroy": 59818,
+            "Record": 3622,
+            "Playback": 11161
+          }
+        }
+      ]
+    },
+    "serial": {
+      "median_ms": {
+        "Bolt": {
+          "Create": 2.2047,
+          "QueryUpdate": 0.0798,
+          "QueryRead": 0.0765,
+          "Destroy": 5.582,
+          "Record": 0.1384,
+          "Playback": 2.0638
+        },
+        "C#": {
+          "Create": 2.6355,
+          "QueryUpdate": 0.0986,
+          "QueryRead": 0.085,
+          "Destroy": 5.8626,
+          "Record": 0.3426,
+          "Playback": 2.0443
+        }
+      },
+      "per_process_median_ticks_100ns": [
+        {
+          "Bolt": {
+            "Create": 23713,
+            "QueryUpdate": 792,
+            "QueryRead": 776,
+            "Destroy": 55820,
+            "Record": 1424,
+            "Playback": 21832
+          },
+          "C#": {
+            "Create": 26455,
+            "QueryUpdate": 985,
+            "QueryRead": 856,
+            "Destroy": 61003,
+            "Record": 3400,
+            "Playback": 20381
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 21710,
+            "QueryUpdate": 801,
+            "QueryRead": 764,
+            "Destroy": 54308,
+            "Record": 1384,
+            "Playback": 20277
+          },
+          "C#": {
+            "Create": 26355,
+            "QueryUpdate": 1021,
+            "QueryRead": 830,
+            "Destroy": 56278,
+            "Record": 3935,
+            "Playback": 21385
+          }
+        },
+        {
+          "Bolt": {
+            "Create": 22047,
+            "QueryUpdate": 798,
+            "QueryRead": 765,
+            "Destroy": 56948,
+            "Record": 1380,
+            "Playback": 20638
+          },
+          "C#": {
+            "Create": 25420,
+            "QueryUpdate": 986,
+            "QueryRead": 850,
+            "Destroy": 58626,
+            "Record": 3426,
+            "Playback": 20443
+          }
+        }
+      ]
+    }
+  },
+  "extra_validation": {
+    "aot_odd_count": 10003,
+    "note": "The shipped player passed all row, checksum and invalidation checks at the non-divisible count as well.",
+    "ticks_100ns": {
+      "Bolt": {
+        "Create": 8989,
+        "QueryUpdate": 133,
+        "QueryRead": 103,
+        "Destroy": 50730
+      },
+      "C#": {
+        "Create": 11634,
+        "QueryUpdate": 837,
+        "QueryRead": 752,
+        "Destroy": 54669
+      }
+    }
+  }
+}

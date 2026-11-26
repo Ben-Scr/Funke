@@ -49,12 +49,14 @@ namespace Funke {
 		NativeComponentCallback(NativeComponentCallback&& other) noexcept
 			: m_Callback(std::move(other.m_Callback)),
 			  m_NativeType(std::exchange(other.m_NativeType, typeid(void))),
-			  m_NativePrefixSize(std::exchange(other.m_NativePrefixSize, 0)) {}
+			  m_NativePrefixSize(std::exchange(other.m_NativePrefixSize, 0)),
+			  m_DynamicOwner(std::exchange(other.m_DynamicOwner, nullptr)) {}
 		NativeComponentCallback& operator=(NativeComponentCallback&& other) noexcept {
 			if (this != &other) {
 				m_Callback = std::move(other.m_Callback);
 				m_NativeType = std::exchange(other.m_NativeType, typeid(void));
 				m_NativePrefixSize = std::exchange(other.m_NativePrefixSize, 0);
+				m_DynamicOwner = std::exchange(other.m_DynamicOwner, nullptr);
 			}
 			return *this;
 		}
@@ -68,6 +70,7 @@ namespace Funke {
 		NativeComponentCallback& operator=(F&& callback) {
 			m_NativeType = typeid(void);
 			m_NativePrefixSize = 0;
+			m_DynamicOwner = nullptr;
 			m_Callback = std::forward<F>(callback);
 			return *this;
 		}
@@ -75,6 +78,7 @@ namespace Funke {
 			m_Callback = nullptr;
 			m_NativeType = typeid(void);
 			m_NativePrefixSize = 0;
+			m_DynamicOwner = nullptr;
 			return *this;
 		}
 		TResult operator()(TArgs... args) const { return m_Callback(std::forward<TArgs>(args)...); }
@@ -82,6 +86,7 @@ namespace Funke {
 		friend bool operator==(const NativeComponentCallback& callback, std::nullptr_t) noexcept { return !callback; }
 		std::type_index NativeType() const noexcept { return m_Callback ? m_NativeType : typeid(void); }
 		std::size_t NativePrefixSize() const noexcept { return m_Callback ? m_NativePrefixSize : 0; }
+		const DynamicComponentStorage* DynamicOwner() const noexcept { return m_Callback ? m_DynamicOwner : nullptr; }
 		template <typename T> bool IsNative() const noexcept { return m_Callback && m_NativeType == typeid(T); }
 		template <typename T> bool IsNative(std::size_t prefixSize) const noexcept {
 			return IsNative<T>() && m_NativePrefixSize == prefixSize;
@@ -91,14 +96,16 @@ namespace Funke {
 		friend class ComponentRegistry;
 		template <typename T> friend void Codegen::RegisterPrefixByteEmplacer(ComponentRegistry&, std::size_t);
 		template <typename T, typename F>
-		void SetNative(F&& callback, std::size_t prefixSize = 0) {
+		void SetNative(F&& callback, std::size_t prefixSize = 0, const DynamicComponentStorage* dynamicOwner = nullptr) {
 			m_Callback = std::forward<F>(callback);
 			m_NativeType = typeid(T);
 			m_NativePrefixSize = prefixSize;
+			m_DynamicOwner = dynamicOwner;
 		}
 		InlineFunction<TResult(TArgs...)> m_Callback;
 		std::type_index m_NativeType{ typeid(void) };
 		std::size_t m_NativePrefixSize = 0;
+		const DynamicComponentStorage* m_DynamicOwner = nullptr;
 	};
 
 	// Ordinary callback replacement disables only that operation's registry fast path.
@@ -115,13 +122,15 @@ namespace Funke {
 		ComponentCallback(ComponentCallback&& other) noexcept
 			: m_Callback(std::move(other.m_Callback)),
 			  m_RegistryCallback(std::exchange(other.m_RegistryCallback, nullptr)),
-			  m_NativeType(std::exchange(other.m_NativeType, typeid(void))) {}
+			  m_NativeType(std::exchange(other.m_NativeType, typeid(void))),
+			  m_DynamicOwner(std::exchange(other.m_DynamicOwner, nullptr)) {}
 
 		ComponentCallback& operator=(ComponentCallback&& other) noexcept {
 			if (this != &other) {
 				m_Callback = std::move(other.m_Callback);
 				m_RegistryCallback = std::exchange(other.m_RegistryCallback, nullptr);
 				m_NativeType = std::exchange(other.m_NativeType, typeid(void));
+				m_DynamicOwner = std::exchange(other.m_DynamicOwner, nullptr);
 			}
 			return *this;
 		}
@@ -137,6 +146,7 @@ namespace Funke {
 		ComponentCallback& operator=(F&& callback) {
 			m_RegistryCallback = nullptr;
 			m_NativeType = typeid(void);
+			m_DynamicOwner = nullptr;
 			m_Callback = std::forward<F>(callback);
 			return *this;
 		}
@@ -144,6 +154,7 @@ namespace Funke {
 		ComponentCallback& operator=(std::nullptr_t) noexcept {
 			m_RegistryCallback = nullptr;
 			m_NativeType = typeid(void);
+			m_DynamicOwner = nullptr;
 			m_Callback = nullptr;
 			return *this;
 		}
@@ -155,20 +166,23 @@ namespace Funke {
 		// Requires a live registry and valid handle; add/remove remain safe for duplicate/missing components.
 		RegistryCallbackType RegistryCallback() const noexcept { return m_Callback ? m_RegistryCallback : nullptr; }
 		std::type_index NativeType() const noexcept { return m_Callback ? m_NativeType : typeid(void); }
+		const DynamicComponentStorage* DynamicOwner() const noexcept { return m_Callback ? m_DynamicOwner : nullptr; }
 		template <typename T> bool IsNative() const noexcept { return m_Callback && m_NativeType == typeid(T); }
 
 	private:
 		friend class ComponentRegistry;
 		template <typename T, typename F>
-		void SetNative(F&& callback, RegistryCallbackType registryCallback) {
+		void SetNative(F&& callback, RegistryCallbackType registryCallback, const DynamicComponentStorage* dynamicOwner = nullptr) {
 			m_Callback = std::forward<F>(callback);
 			m_RegistryCallback = registryCallback;
 			m_NativeType = typeid(T);
+			m_DynamicOwner = dynamicOwner;
 		}
 
 		InlineFunction<TResult(Entity)> m_Callback;
 		RegistryCallbackType m_RegistryCallback = nullptr;
 		std::type_index m_NativeType{ typeid(void) };
+		const DynamicComponentStorage* m_DynamicOwner = nullptr;
 	};
 
 	struct ComponentInfo {
