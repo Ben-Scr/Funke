@@ -762,14 +762,21 @@ namespace Funke {
 			}
 		}
 		const std::span<const EntityHandle> handles{dead};
+		const auto isPoolTail = [&](const auto& pool) {
+			return std::equal(handles.begin(), handles.end(), pool.data() + (pool.size() - n));
+		};
+		const bool aligned = isPoolTail(scripts) && isPoolTail(metadata) && isPoolTail(uuids);
+		const auto scriptRows = scripts.crend() - static_cast<ptrdiff_t>(n);
+		const auto metaRows = metadata.crend() - static_cast<ptrdiff_t>(n);
+		const auto uuidRows = uuids.crend() - static_cast<ptrdiff_t>(n);
 		for (size_t i = 0; i < n; ++i) {
 			const auto entity = handles[i];
 			const auto id = ids[i];
-			if (!id || IsEntityBeingDestroyed(entity) || !metadata.contains(entity) || !uuids.contains(entity)
-				|| !scripts.contains(entity)) return false;
-			const auto& data = metadata.get(entity).MetaData;
+			if (!id || IsEntityBeingDestroyed(entity)) return false;
+			if (!aligned && (!metadata.contains(entity) || !uuids.contains(entity) || !scripts.contains(entity))) return false;
+			const auto& data = (aligned ? metaRows[i] : metadata.get(entity)).MetaData;
 			if (data.Origin != EntityOrigin::Runtime || data.RuntimeID != id || uint64_t(data.SceneGUID)
-				|| uint64_t(uuids.get(entity).Id) != id) return false;
+				|| uint64_t((aligned ? uuidRows[i] : uuids.get(entity)).Id) != id) return false;
 		}
 		const auto resolved = stamp();
 		auto& components = SceneManager::GetComponentRegistry();
@@ -784,15 +791,25 @@ namespace Funke {
 		if (rows.size() < n) return false;
 		const bool dynamicTail = std::equal(handles.begin(), handles.end(), rows.end() - static_cast<ptrdiff_t>(n));
 		const auto dynamicView = dynamicTail ? DynamicComponentStorage::SceneView{} : dynamic.GetSceneView(m_Registry);
-		for (auto entity : handles) {
-			if (!dynamicTail && !dynamicView.Contains(entity)) return false;
-			const auto& membership = scripts.get(entity);
-			if (membership.Scripts.size() != 1 || !membership.ManagedComponents.empty()) return false;
-			const auto& script = membership.Scripts.front();
-			const auto& name = script.GetClassName();
-			if (script.GetType() != ScriptType::Managed || script.IsBound() || script.HasAnyInstance()
-				|| (&name != &className && name != className)) return false;
-		}
+		EcbExecutor execute(n >= 2048);
+		std::atomic<bool> eligible{true};
+		constexpr size_t chunk = 512;
+		execute.RunTasks((n + chunk - 1) / chunk, [&](size_t task) noexcept {
+			const size_t end = std::min((task + 1) * chunk, n);
+			for (size_t i = task * chunk; i < end; ++i) {
+				const auto entity = handles[i];
+				const auto& membership = aligned ? scriptRows[i] : scripts.get(entity);
+				if (membership.Scripts.size() == 1 && membership.ManagedComponents.empty() && (dynamicTail || dynamicView.Contains(entity))) {
+					const auto& script = membership.Scripts.front();
+					const auto& name = script.GetClassName();
+					if (script.GetType() == ScriptType::Managed && !script.IsBound() && !script.HasAnyInstance()
+						&& (&name == &className || name == className)) continue;
+				}
+				eligible.store(false, std::memory_order_relaxed);
+				break;
+			}
+		});
+		if (!eligible.load(std::memory_order_relaxed)) return false;
 		// Editor and UI pools can be numerous but small. Inspect the smaller side of each intersection.
 		const auto inBatch = [&](EntityHandle e) {
 			return m_Registry.valid(e) && (packed ? entityPool.index(e) >= first : selected[entityPool.index(e)] == generation);
@@ -835,7 +852,6 @@ namespace Funke {
 
 		// Sparse/packed arrays now have exclusive owners. Release the independent pools
 		// alongside chunks of script destructors; EnTT joins before any moved rows are destroyed.
-		EcbExecutor execute(n >= 2048);
 		EcbSerialExecutor serial;
 		bool committedOtherPools = false;
 		auto commit = [&](size_t count, auto&& kernel) noexcept {
