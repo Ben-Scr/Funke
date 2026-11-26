@@ -313,6 +313,11 @@ internal static partial class ScriptInstanceManager
     public static unsafe void NotifyEntitiesDestroyed(ulong* entityIDs, int count)
     {
         if (entityIDs == null || count <= 0) return;
+        try
+        {
+            if (Entity.TryInvalidateSparseEntityBatch(new ReadOnlySpan<ulong>(entityIDs, count))) return;
+        }
+        catch (Exception ex) { Log.Error($"NotifyEntitiesDestroyed failed: {ex}"); }
         for (int i = 0; i < count && Entity.HasManagedComponentWrappers; ++i)
         {
             try { Entity.OnNativeEntityDestroyed(entityIDs[i]); }

@@ -565,6 +565,21 @@ public class Entity : IEquatable<Entity>
 
     internal static bool HasManagedComponentWrappers => s_ManagedComponentStore.Count != 0;
 
+    internal static bool TryInvalidateSparseEntityBatch(ReadOnlySpan<ulong> entityIDs)
+    {
+        if (s_ManagedComponentStore.Count == 0) return true;
+        if (entityIDs.Length < 256 || s_ManagedComponentStore.Count > 64) return false;
+
+        // Scene-thread playback can remove dictionary entries while enumerating them.
+        // For a small wrapper cache, a vectorized ID scan avoids hashing every destroyed entity.
+        foreach (var entry in s_ManagedComponentStore)
+        {
+            if (entityIDs.Contains(entry.Key))
+                InvalidateManagedComponents(entry.Key);
+        }
+        return true;
+    }
+
     internal static uint GetNativeComponentTypeId(Type type)
     {
         ComponentMetadata metadata = GetComponentMetadata(type.Assembly);

@@ -349,6 +349,41 @@ public unsafe class ManagedComponentStoreTests
     }
 
     [Fact]
+    public void SparseBatchDestructionInvalidatesLiveAliasesWithoutAllocating()
+    {
+        WithBindings(() =>
+        {
+            Entity first = Create(13);
+            Entity last = Create(29);
+            Entity survivor = Create(37);
+            Component firstTransform = first.Transform2D!;
+            Component firstSprite = first.GetComponent<SpriteRenderer>()!;
+            Component lastTransform = last.Transform2D!;
+            Component survivorTransform = survivor.Transform2D!;
+            Assert.Same(firstTransform, Entity.FromID(13).Transform2D);
+
+            var ids = new ulong[10000];
+            for (int i = 0; i < ids.Length; ++i) ids[i] = (ulong)i + 100;
+            delegate* unmanaged<ulong*, int, void> notify = &ScriptInstanceManager.NotifyEntitiesDestroyed;
+            fixed (ulong* data = ids)
+            {
+                notify(data, ids.Length);
+                ids[0] = ids[1] = first.ID;
+                ids[^1] = last.ID;
+                long allocated = GC.GetAllocatedBytesForCurrentThread();
+                notify(data, ids.Length);
+                Assert.Equal(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
+            }
+
+            Assert.Same(Entity.Invalid, firstTransform.Entity);
+            Assert.Same(Entity.Invalid, firstSprite.Entity);
+            Assert.Same(Entity.Invalid, lastTransform.Entity);
+            Assert.Same(survivor, survivorTransform.Entity);
+            Assert.Same(survivorTransform, Entity.FromID(37).Transform2D);
+        });
+    }
+
+    [Fact]
     public void BatchRemovalPreservesOtherComponentsAndReaddReplacesCachedWrappers()
     {
         WithBindings(() =>

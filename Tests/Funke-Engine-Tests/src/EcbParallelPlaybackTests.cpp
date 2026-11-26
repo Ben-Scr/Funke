@@ -598,7 +598,7 @@ TEST_CASE("Synchronous batch destruction preserves dynamic survivors and rejects
 		ComponentCategory::Component, sizeof(uint32_t), alignof(uint32_t));
 	auto* row = components.GetByTypeId(type);
 	REQUIRE(row);
-	constexpr size_t count = 513;
+	constexpr size_t count = 4099;
 	ParallelTestBuffer creation(count);
 	for (uint32_t i = 0; i < count; ++i) creation.Append(Ecb_AddComponent, i, type, &i, sizeof(i));
 	std::array<uint64_t, count> ids{};
@@ -665,7 +665,7 @@ TEST_CASE("Synchronous batch destruction preserves dynamic survivors and rejects
 	SUBCASE("shuffled selection with earlier and later survivors") {
 		std::vector<uint64_t> selection;
 		std::array<bool, count> removed{};
-		for (size_t i = 0; i < 233; ++i) {
+		for (size_t i = 0; i < 2305; ++i) {
 			const auto index = (i * 113 + 19) % count;
 			selection.push_back(ids[index]);
 			removed[index] = true;
