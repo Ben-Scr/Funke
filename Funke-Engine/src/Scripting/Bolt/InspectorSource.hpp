@@ -3,8 +3,8 @@
 #include "Scripting/Bolt/CompilerHost.h"
 #include "Scripting/Bolt/DataAssetEnums.hpp"
 #include "Scripting/BoltScriptHost.hpp"
+#include "Utils/CharConv.hpp"
 #include <algorithm>
-#include <charconv>
 #include <string_view>
 
 namespace Funke::BoltScriptHost {
@@ -81,7 +81,7 @@ namespace Funke::BoltScriptHost {
                 if (index >= attr.argument_count) return fallback;
                 std::string_view text(attr.arguments[index]);
                 float result{};
-                return std::from_chars(text.data(), text.data()+text.size(), result).ec == std::errc{} ? result : fallback;
+                return CharConv::ParseFloat(text.data(), text.data() + text.size(), result).ec == std::errc{} ? result : fallback;
             };
             if (name == "Header") {
                 field.HeaderContent = attr.argument_count ? attr.arguments[0] : "";

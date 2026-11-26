@@ -40,7 +40,7 @@ namespace {
                     const auto first = text.find_first_not_of(" \t\n\r");
                     if (first == text.npos) break;
                     float pixels{};
-                    const auto number = std::from_chars(text.data()+first, text.data()+text.size(), pixels);
+                    const auto number = CharConv::ParseFloat(text.data() + first, text.data() + text.size(), pixels);
                     if (number.ec == std::errc{} && std::isfinite(pixels) && pixels > 0)
                         description.AddMember(key, static_cast<double>(pixels));
                 }
