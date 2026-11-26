@@ -75,12 +75,12 @@ PATCHES = (
             PatchedFile(
                 "src/entt/entity/sparse_set.hpp",
                 "0bdfc0b17156d97fde3e64f4a28054350d422a64",
-                "5929ce0ebb05196a9331f2c5d2c466bcba015966",
+                "8f67d656ce4f660ca188a2000e24e054793e554d",
             ),
             PatchedFile(
                 "src/entt/entity/storage.hpp",
                 "f6e52dccd40ddeb879e22c7550dba6a04a379f6a",
-                "bb8161b265f2676091d492f667772b623e7dd395",
+                "d10a90b2e1bf01f03cc1f72a0961f82a69405582",
             ),
             PatchedFile(
                 "src/entt/signal/sigh.hpp",

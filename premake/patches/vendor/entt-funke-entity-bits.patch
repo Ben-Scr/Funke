@@ -93,13 +93,23 @@ index 7123b780f5cea6b1fa88d94c0f13424589639091..06c6e2887e8c209bb1aeeab12e032f79
  
  template<>
 diff --git a/src/entt/entity/sparse_set.hpp b/src/entt/entity/sparse_set.hpp
-index 0bdfc0b17156d97fde3e64f4a28054350d422a64..5929ce0ebb05196a9331f2c5d2c466bcba015966 100644
+index 0bdfc0b17156d97fde3e64f4a28054350d422a64..8f67d656ce4f660ca188a2000e24e054793e554d 100644
 --- a/src/entt/entity/sparse_set.hpp
 +++ b/src/entt/entity/sparse_set.hpp
-@@ -226,6 +226,29 @@ protected:
+@@ -226,6 +226,39 @@ protected:
      /*! @brief Random access iterator type. */
      using basic_iterator = internal::sparse_set_iterator<packed_container_type>;
  
++    // Every removed row is in the suffix, so no surviving entity changes position.
++    void erase_swap_and_pop_suffix(const std::size_t count) noexcept {
++        ENTT_ASSERT(mode == deletion_policy::swap_and_pop && count <= packed.size(), "Invalid component suffix");
++        const auto first = packed.end() - static_cast<difference_type>(count);
++        for(auto it = first; it != packed.end(); ++it) {
++            sparse_ref(*it) = null;
++        }
++        packed.erase(first, packed.end());
++    }
++
 +    // Releasing the live suffix in forward order leaves its next generations in reverse order.
 +    // The entity storage adapter certifies exclusive access and omits destruction signals.
 +    void release_swap_only_suffix(const std::size_t count) noexcept {
@@ -127,7 +137,7 @@ index 0bdfc0b17156d97fde3e64f4a28054350d422a64..5929ce0ebb05196a9331f2c5d2c466bc
       * @brief Erases an entity from a sparse set.
       * @param entt A valid identifier for the element to pop.
 diff --git a/src/entt/entity/storage.hpp b/src/entt/entity/storage.hpp
-index f6e52dccd40ddeb879e22c7550dba6a04a379f6a..bb8161b265f2676091d492f667772b623e7dd395 100644
+index f6e52dccd40ddeb879e22c7550dba6a04a379f6a..d10a90b2e1bf01f03cc1f72a0961f82a69405582 100644
 --- a/src/entt/entity/storage.hpp
 +++ b/src/entt/entity/storage.hpp
 @@ -5,7 +5,10 @@
@@ -141,7 +151,7 @@ index f6e52dccd40ddeb879e22c7550dba6a04a379f6a..bb8161b265f2676091d492f667772b62
  #include <tuple>
  #include <type_traits>
  #include <utility>
-@@ -677,6 +680,155 @@ public:
+@@ -677,6 +680,165 @@ public:
          }
      }
  
@@ -189,6 +199,7 @@ index f6e52dccd40ddeb879e22c7550dba6a04a379f6a..bb8161b265f2676091d492f667772b62
 +        friend class basic_storage;
 +        const basic_storage *owner{};
 +        size_type previous{};
++        bool packed_suffix{};
 +        std::vector<entity_type> entities;
 +        std::vector<size_type> origins;
 +        std::vector<unsigned char> removed;
@@ -222,11 +233,16 @@ index f6e52dccd40ddeb879e22c7550dba6a04a379f6a..bb8161b265f2676091d492f667772b62
 +        ENTT_ASSERT(plan.entities.size() <= plan.previous, "Invalid bulk removal range");
 +        const auto count = plan.entities.size();
 +        const auto remaining = plan.previous - count;
++        plan.relocations.clear();
++        plan.packed_suffix = count && std::equal(plan.entities.begin(), plan.entities.end(), base_type::data() + remaining);
++        if(plan.packed_suffix) {
++            plan.owner = this;
++            return;
++        }
 +        // Only the old tail can supply relocated survivors. Scratch/work is O(removed), not O(pool size).
 +        plan.origins.resize(remaining ? count : 0u);
 +        std::iota(plan.origins.begin(), plan.origins.end(), remaining);
 +        plan.removed.assign(plan.origins.size(), 0);
-+        plan.relocations.clear();
 +        plan.relocations.reserve(std::min(count, remaining));
 +        if(remaining) {
 +            for(const auto entt: plan.entities) {
@@ -253,20 +269,24 @@ index f6e52dccd40ddeb879e22c7550dba6a04a379f6a..bb8161b265f2676091d492f667772b62
 +        }
 +        const auto remaining = previous - entities.size();
 +
-+        for(const auto entt: entities) {
-+            ENTT_ASSERT(base_type::contains(entt), "Bulk removal requires unique present entities");
-+            if(remaining) {
-+                const auto index = base_type::index(entt);
-+                const auto origin = origins[base_type::size() - 1u - remaining];
-+                if(index >= remaining) {
-+                    origins[index - remaining] = origin;
-+                } else if(!plan.removed[origin - remaining]) {
-+                    // A surviving tail row finalizes this destination exactly once, even if removed rows
-+                    // have previously passed through it. Destinations and origins are disjoint.
-+                    plan.relocations.emplace_back(index, origin);
++        if(plan.packed_suffix) {
++            base_type::erase_swap_and_pop_suffix(entities.size());
++        } else {
++            for(const auto entt: entities) {
++                ENTT_ASSERT(base_type::contains(entt), "Bulk removal requires unique present entities");
++                if(remaining) {
++                    const auto index = base_type::index(entt);
++                    const auto origin = origins[base_type::size() - 1u - remaining];
++                    if(index >= remaining) {
++                        origins[index - remaining] = origin;
++                    } else if(!plan.removed[origin - remaining]) {
++                        // A surviving tail row finalizes this destination exactly once, even if removed rows
++                        // have previously passed through it. Destinations and origins are disjoint.
++                        plan.relocations.emplace_back(index, origin);
++                    }
 +                }
++                base_type::swap_and_pop(entt);
 +            }
-+            base_type::swap_and_pop(entt);
 +        }
 +
 +        auto relocate = [this, &plan](const size_type index) noexcept {
@@ -297,7 +317,7 @@ index f6e52dccd40ddeb879e22c7550dba6a04a379f6a..bb8161b265f2676091d492f667772b62
      /**
       * @brief Updates the instance assigned to a given entity in-place.
       * @tparam Func Types of the function objects to invoke.
-@@ -1120,6 +1272,11 @@ public:
+@@ -1120,6 +1282,11 @@ public:
          return *base_type::try_emplace(entt, true);
      }
  
