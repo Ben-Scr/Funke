@@ -122,3 +122,7 @@ No macOS execution or successful remote execution of the added SDK CI steps was 
 ### Local SDK check on 26 November 2026
 
 The extended native_scripting_test.py passed with the staged Windows x64 development SDK and Release Editor test binary. Both PCH modes compiled all eight expanded snippets and passed DLL load, deliberate compile failure and recovery. The public-header matrix passed. The SDK reports repository commit 67e570bf with local changes. Evidence is under artifacts/k1-20261126-182906/ci-01/windows/. On Ubuntu WSL the older local generator at ed9552a2 emitted no .vscode/funke-cpp.code-snippets, so the extended run stopped before compilation. A matching Linux build and macOS run remain outstanding.
+
+### Hosted SDK check on Linux
+
+On 26 November the Ubuntu 24.04 x64 Release build at `90ae06e3` passed the extended SDK probe with GCC 13.3 and Unix Makefiles. The job log records both generated projects, successful loads after the intentional compiler failures, recovery builds and the public-header matrix. On the same attempt, Windows stopped at the core-only link and macOS stopped while compiling the Bolt floating-point parser. The SDK steps on those platforms were skipped. [Linux job and build log](https://github.com/Ben-Scr/Funke/actions/runs/45887528025/job/140143119487)

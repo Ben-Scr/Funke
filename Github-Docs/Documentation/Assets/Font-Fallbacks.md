@@ -46,3 +46,11 @@ kerning, plain/rich layout agreement, invalidation after unload and consistent r
 can use `FUNKE_LOADING_CJK_FONT` instead of the Windows system font.
 
 On Windows, the rebuilt editor displayed Latin, Greek, Cyrillic and Chinese text across three lines on a Radeon RX 7800 XT with both D3D12 and Vulkan. U+10FFFF displayed the replacement glyph. A Windows Development export from the local Launcher SDK preserved both font assets and rendered the same text. The older beta SDK at 67e570bf packaged the files but displayed replacement glyphs for the fallback characters. In a single-viewport test build, Project Settings found the fallback section by name, added a font through the picker and persisted the reordered GUIDs. The input field placed an inserted character between a Chinese and Cyrillic glyph after keyboard navigation. Replacing the CJK font with Plex while the editor was running switched the text to replacement characters. Restoring the font restored the glyphs. An unknown GUID ahead of the CJK font was skipped. Other target platforms still need verification.
+
+### Linux, Android and Web checks on 2 December 2026
+
+The Linux x64 editor and Development player from the SDK at `90ae06e3` rendered Latin, Greek, Cyrillic and Chinese text over three lines, followed by the replacement for U+10FFFF. The first fallback GUID was deliberately absent. The editor accepted an X between 中 and Ж after Home and two Right presses. Replacing the CJK font with Plex in the running editor changed the displayed glyphs. Restoring the original file reproduced the original text region pixel for pixel. The Project Settings picker added Plex after Cjk. Moving Plex up persisted GUIDs 999999999, 10582 and 10581 in that order. The test ran under Ubuntu 26.04 on WSL2, X11 and Mesa llvmpipe Vulkan. [Linux SDK build](https://github.com/Ben-Scr/Funke/actions/runs/45887528025/job/140143119487)
+
+A Development APK displayed the same mixed-script text, wrap and replacement on a physical Pixel 9a running Android 17 with Mali-G715 Vulkan. The local screenshots are in `artifacts/backlog-20261202/font-linux/` and `artifacts/backlog-20261202/font-android.png`.
+
+A native-only Web export built with Emscripten 5.0.6 rendered the same mixed text, wrapping and replacement in Edge 158 using WebGPU on the Radeon RX 7800 XT.

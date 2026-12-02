@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 26. November 2026. **98 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 2. Dezember 2026. **97 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -18,12 +18,11 @@ Stand 26. November 2026. **98 offene Aufgaben.** Bewertet wird die verbleibende 
 | [CI-01](#task-ci-01) | CI und Tests | Erweiterte native SDK-Prüfung auf drei Desktop-Runnern belegen |
 | [QAL-004](#task-qal-004) | CI und Tests | Unabhängige Sanitizer-Lane bei absichtlichem Editorfehler nachweisen |
 
-### K2 · Mittel (8)
+### K2 · Mittel (7)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
-| [INP-011](#task-inp-011) | Input | Touch-Gesten auf einem physischen Gerät abnehmen |
 | [PM-26](#task-pm-26) | Physik | Physikkosten mit passendem Vorher-Stand vergleichen |
 | [QAL-005](#task-qal-005) | CI und Tests | Regressionstoleranz für die Linux-Coverage kalibrieren |
 | [QAL-007](#task-qal-007) | CI und Tests | Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen |
@@ -154,7 +153,7 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Komplexität:** K1 · **Status:** Restabnahme offen · **Priorität:** P2
 
-**Prüfung vom 26. November:** Windows lokal bestanden (PCH an/aus, alle Snippets, Recovery, Headermatrix). Der ältere WSL-Generator erzeugte keine Snippets. Für die erweiterten Prüfungen fehlen passende Linux-/macOS-Ergebnisse und die Hosted-Jobnachweise. [SDK-Prüfbericht](Documentation/Scripting/Native-Scripting-Verification.md#local-sdk-check-on-26-november-2026).
+**Prüfung vom 26. November:** Windows lokal bestanden (PCH an/aus, alle Snippets, Recovery, Headermatrix). Der ältere WSL-Generator erzeugte keine Snippets. Die erweiterte Prüfung auf dem Ubuntu-Runner ist belegt. Die Nachweise für Windows und macOS stehen aus. [SDK-Prüfbericht](Documentation/Scripting/Native-Scripting-Verification.md#local-sdk-check-on-26-november-2026).
 
 Die drei SDK-Schritte am veröffentlichten Stand waren erfolgreich. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
@@ -190,22 +189,7 @@ Die drei SDK-Schritte am veröffentlichten Stand waren erfolgreich. [CI-Nachweis
 
 **Verbleibende Abnahme:**
 
-- [ ] Den Ablauf auf den weiteren Zielplattformen mit passendem SDK und Backend wiederholen. Das ältere beta.1-SDK 67e570bf verpackte die Assets, zeigte im Windows-Export aber Ersatzzeichen. [Prüfstand und Fontvertrag](Documentation/Assets/Font-Fallbacks.md).
-
-
-<a id="task-inp-011"></a>
-
-### INP-011 – Touch-Gesten auf einem physischen Gerät abnehmen
-
-**Komplexität:** K2 · **Status:** implementiert; Geräteabnahme offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Lokaler Prüfstand (26.11.2026):** Der lokale Paketcheckout enthält den optionalen TouchGestureAdapter mit Finger-IDs, relativer Drag-Schwelle, UI-Capture, unskalierter Tap-Zeit und Abbruch bei Fokus-/Viewportwechsel. SDL-Cancel entfernt den Finger ohne Tap. 317 Pakettests bestanden, einschließlich zweier schneller Berührungen mit derselben Finger-ID. Der Windows-Host meldet keine Touchkontakte als Gerätefähigkeit; der Test auf einem physischen Touchgerät bleibt offen.
-
-**Verbleibende Abnahme:**
-
-- [ ] Auf einem physischen Touchgerät Tap, Drag und Pinch mit vertauschter Fingerreihenfolge, UI-Capture, Rotation, Fokusverlust und abgebrochener Berührung prüfen. Gerät, Betriebssystem und Ergebnis festhalten.
-
-Der optionale Adapter und sein Eingabevertrag stehen im lokalen Paketcheckout unter `packages/Funke.Input/README.md`. Drei native Touchtracker-Tests bestanden mit 21 Assertions.
+- [ ] Linux-Editor und Development-Export mit Software-Vulkan sowie die Exporte auf dem Pixel 9a und im WebGPU-Browser sind für Mischtext, Umbruch und Ersatzzeichen belegt. Auf Linux wurden auch Caret-Eingabe und Font-Hot-Reload geprüft. Auswahl und Umordnen im Linux-Editor sind ebenfalls belegt. macOS und iOS mit passendem SDK und Backend prüfen. Das ältere beta.1-SDK 67e570bf verpackte die Assets, zeigte im Windows-Export aber Ersatzzeichen. [Prüfstand und Fontvertrag](Documentation/Assets/Font-Fallbacks.md).
 
 
 <a id="task-pm-26"></a>
@@ -214,9 +198,8 @@ Der optionale Adapter und sein Eingabevertrag stehen im lokalen Paketcheckout un
 
 **Komplexität:** K2 · **Status:** Restabnahme offen · **Priorität:** P1
 
-**Lokaler Prüfstand (26.11.2026):** Die lokalen Vergleichsdaten wurden anhand der Harness-, Binär- und Quellfingerprints erneut geprüft. Die beiden Messreihen stammen von unterschiedlichen uncommitteten Quellständen und unterschiedlichen Harnesses. Im Git-Verlauf ist der Adapter erstmals in 92e61d4a enthalten; dieser Integrationscommit ändert 444 Dateien. Beide Transformquellen und ihre Hashes sind lokal gesichert. Ein isolierter Vorherstand mit passender Binär-/Harness-Zuordnung und abwechselnde Messungen bleiben offen.
+**Lokaler Prüfstand (26.11.2026):** Die lokalen Vergleichsdaten wurden anhand der Harness-, Binär- und Quellfingerprints erneut geprüft. Die beiden Messreihen stammen von unterschiedlichen uncommitteten Quellständen und unterschiedlichen Harnesses. Im Git-Verlauf ist der Adapter erstmals in 92e61d4a enthalten; dieser Integrationscommit ändert 444 Dateien. Beide Transformquellen und ihre Hashes sind lokal gesichert. Am 2. Dezember wurden beide Transformquellen gegen identische gemeinsame Objekte gelinkt und mit demselben Release-Testprogramm eingefroren. Die störungsfreien alternierenden Messreihen laufen.
 
-- [ ] Ausgangsstand und integrierten Stand mit identischem Harness, Compiler, Profil und Szenen einfrieren. Die gesicherte Basis enthält den ersten Transform-Adapter bereits. Für dessen Kosten den Stand davor heranziehen.
 - [ ] Abwechselnde Messungen ohne parallele Builds durchführen. Binär- und Harness-Hashes, Rohdaten, Wiederholungen und Streuung aufbewahren. Die ältere Referenz mit abweichendem Harness eignet sich dafür nicht. Erst mit vergleichbaren Daten Regressionen bewerten.
 
 [Modulverträge](Documentation/Engine-Core/Engine-Modules.md) · [Prüfbericht und Vergleichsgrenzen](Documentation/Engine-Core/Physics-Modules-Verification.md).

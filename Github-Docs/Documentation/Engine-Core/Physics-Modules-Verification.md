@@ -89,6 +89,10 @@ Repeat the native matrix with `python scripts/ci/physics_module_matrix.py --buil
 python -m unittest scripts.ci.test_physics_modules scripts.ci.test_sdk_manifest scripts.ci.test_web_builder scripts.ci.test_android_builder scripts.ci.test_ios_builder
 ```
 
+## Matched transform sources on 2 December 2026
+
+Two Windows x64 Release DLLs were linked against the same object and library inputs, replacing only the transform hierarchy translation unit. Its archived source comes from `ed9552a2` before adapter integration and `92e61d4a` with the adapter. The SHA-256 digest of the common-input manifest is `b2632f509d268340755ab0e251fadf2c1849b1e6f47910360a8f286900dbf582`. Both variants use the same test executable with SHA-256 `e4fe8bd9e877ef7e561fcacc3b80f6b601d89329d3ea1a06ec76487c4edb888b`. This comparison measures all changes to that translation unit. Runs overlapping other builds are excluded. The frozen inputs, manifests and raw captures are under `artifacts/backlog-20261202/pm26/`.
+
 ## Remaining acceptance work
 
 - **PM-24:** Linux/macOS representative native CI jobs are configured but have not run against these uncommitted changes. iOS needs an Apple/Xcode host. Android APKs have no device/emulator runtime result; the local ADB inventory contained zero available devices/emulators. Web checks used native-only content; managed Web calls still need a real WASM/Mono run. The graph harness and script tests do not substitute for these runs.
