@@ -206,7 +206,7 @@ TEST_CASE("Json parser preserves last duplicate member value without retaining d
 	std::string error;
 	REQUIRE(Json::TryParse(R"({"mode":"first","mode":"last","enabled":true})", parsed, &error));
 	REQUIRE(parsed.IsObject());
-	CHECK(parsed.GetObject().size() == 2);
+	CHECK(parsed.GetMembers().size() == 2);
 
 	const Json::Value* mode = parsed.FindMember("mode");
 	REQUIRE(mode != nullptr);
@@ -227,7 +227,7 @@ TEST_CASE("Json parser accepts a large object with unique members") {
 	std::string error;
 	REQUIRE(Json::TryParse(source, parsed, &error));
 	REQUIRE(parsed.IsObject());
-	CHECK(parsed.GetObject().size() == memberCount);
+	CHECK(parsed.GetMembers().size() == memberCount);
 	CHECK(parsed.FindMember("key0")->AsUInt64Or(memberCount) == 0);
 	CHECK(parsed.FindMember("key4095")->AsUInt64Or(0) == memberCount - 1);
 }

@@ -822,6 +822,14 @@ namespace Funke::Json {
 		return IsString() ? m_String : std::move(fallback);
 	}
 
+	Value::Object& Value::GetMembers() {
+		return GetObject();
+	}
+
+	const Value::Object& Value::GetMembers() const {
+		return GetObject();
+	}
+
 	Value::Object& Value::GetObject() {
 		// Non-const read used to silently retype the value via SetType, which
 		// nuked any previously-stored payload. Now match the const overload's
