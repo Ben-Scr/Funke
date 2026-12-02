@@ -465,7 +465,11 @@ On 26 November 2026 the current `--probe-linux-startup` workflow passed locally 
 
 ### Local sanitizer independence checks
 
-On 26 November 2026 the workflow’s intentional Linux editor failure guard was run locally with the input set to true and returned exit code 1. The instrumentation job has no job dependencies, disables matrix fail-fast and feeds the aggregate alongside the Linux build. All 24 CI evidence tests passed. The current evidence reader accepted the XML from normal hosted run `43692056280`, with 957 executed tests and 3,051,239 successful assertions. A hosted run that contains both the injected editor failure and the successful sanitizer result in the same attempt is still outstanding.
+On 26 November 2026 the workflow’s intentional Linux editor failure guard was run locally with the input set to true and returned exit code 1. The instrumentation job has no job dependencies, disables matrix fail-fast and feeds the aggregate alongside the Linux build. All 24 CI evidence tests passed. The current evidence reader accepted the XML from normal hosted run `43692056280`, with 957 executed tests and 3,051,239 successful assertions.
+
+### Hosted sanitizer independence check
+
+On 2 December 2026, attempt 1 of the diagnostic workflow at `90ae06e3` reached the intentional failure in the Linux Agent Editor Workflow step. The independent Ubuntu ASan/UBSan job passed in the same attempt. Its doctest XML records 1,021 passing tests, 35 skipped tests and 4,790,611 successful assertions, with zero failures. The XML SHA-256 is `b65f08d24b0ef0879550d940a1e525ef678ee7d18cbe0ae418e78672dbb3e995`. [Editor job](https://github.com/Ben-Scr/Funke/actions/runs/46953069672/job/143742992355) · [Sanitizer job](https://github.com/Ben-Scr/Funke/actions/runs/46953069672/job/143719591860) · [Archived XML, failure log excerpt and job identities](Evidence/sanitizer-independence-46953069672.zip)
 
 ## Reference project acceptance on Windows
 

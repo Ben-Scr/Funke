@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 2. Dezember 2026. **97 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 2. Dezember 2026. **96 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,12 +11,11 @@ Stand 2. Dezember 2026. **97 offene Aufgaben.** Bewertet wird die verbleibende A
 
 ## Aufgabenübersicht
 
-### K1 · Gering (2)
+### K1 · Gering (1)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [CI-01](#task-ci-01) | CI und Tests | Erweiterte native SDK-Prüfung auf drei Desktop-Runnern belegen |
-| [QAL-004](#task-qal-004) | CI und Tests | Unabhängige Sanitizer-Lane bei absichtlichem Editorfehler nachweisen |
 
 ### K2 · Mittel (7)
 
@@ -158,24 +157,6 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 Die drei SDK-Schritte am veröffentlichten Stand waren erfolgreich. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
 - [ ] Die erweiterte Fassung von `scripts/ci/native_scripting_test.py` auf Windows, Linux und macOS ausführen. Pro Plattform Job, Commit, Toolchain und Protokoll des passenden Builds sichern. Die interaktive Abnahme bleibt [EDT-010](#task-edt-010).
-
-<a id="task-qal-004"></a>
-
-### QAL-004 – Unabhängige Sanitizer-Lane bei absichtlichem Editorfehler nachweisen
-
-**Komplexität:** K1 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** bestätigt
-
-**Lokal geprüft (26.11.2026):** Der Fehlerzweig liefert Exitcode 1, der Sanitizer-Job ist vom Linux-Build unabhängig und alle 24 Evidenztests bestehen. Das XML aus dem normalen Lauf wurde erneut validiert. Offen bleibt der gemeinsame gehostete Fehlerversuch. [Lokale Prüfung](Documentation/Editor/Testing.md#local-sanitizer-independence-checks)
-
-**Verbleibende Arbeit und Abnahme:**
-
-- [ ] Den vorbereiteten Dispatch mit `fail_linux_editor_probe=true` auf dem integrierten Stand prüfen. Fehlgeschlagenen Editor-Schritt, unabhängigen erfolgreichen Sanitizer-Job und dessen XML aus demselben Versuch sichern. Der normale Sanitizerlauf ist belegt. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:.github/workflows/ci.yml`
-- `Funke:premake5.lua`
-- `Funke:Tests/Funke-Engine-Tests/premake5.lua`
 
 ## Aufträge mit Komplexität K2
 
