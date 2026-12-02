@@ -27,7 +27,6 @@
 #include "Scene/DynamicComponentStorage.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/ScriptEntityReference.hpp"
-#include "Scripting/ScriptTransform2D.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scene/SceneExecutionContext.hpp"
@@ -43,6 +42,7 @@
 #include "Core/Application.hpp"
 #include "Core/Engine.hpp"
 #if FUNKE_WITH_2D
+#include "Scripting/ScriptTransform2D.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #endif
 #include "Project/ProjectManager.hpp"
