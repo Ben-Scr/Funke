@@ -2,7 +2,7 @@
 """Build SDL3 (External/SDL submodule) with CMake for the engine's target platforms.
 
 Output layout (git-ignored):
-    External/SDL-build/<target>/build    CMake build tree
+    bin-int/sdl/<target>                 CMake build tree
     External/SDL-build/<target>/install  headers, libs, shared library
 
 Desktop targets build SDL3 as a shared library so engine.dll and the consumer
@@ -53,6 +53,8 @@ def host_arch() -> str:
 
 
 def target_dir_name(target: str, arch: str) -> str:
+    if not arch or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in arch):
+        raise ValueError(f"Invalid SDL architecture: {arch!r}")
     return f"{target}-{arch}"
 
 
@@ -196,11 +198,16 @@ def main() -> int:
         print("[SetupSDL] CMake not found (vendor/cmake or PATH).", file=sys.stderr)
         return 1
 
-    out_dir = SDL_OUTPUT_ROOT / target_dir_name(args.target, args.arch)
-    build_dir = out_dir / "build"
+    target_name = target_dir_name(args.target, args.arch)
+    out_dir = SDL_OUTPUT_ROOT / target_name
+    # SDL groups files by a string prefix. Under External/SDL-build it mistakes
+    # generated headers for files inside External/SDL and CMake rejects them.
+    build_dir = REPO_ROOT / "bin-int" / "sdl" / target_name
     install_dir = out_dir / "install"
-    if args.clean and out_dir.exists():
-        shutil.rmtree(out_dir)
+    if args.clean:
+        for directory in (out_dir, build_dir):
+            if directory.exists():
+                shutil.rmtree(directory)
 
     configure = [cmake] + configure_args(args, build_dir, install_dir)
     if args.target == "web":

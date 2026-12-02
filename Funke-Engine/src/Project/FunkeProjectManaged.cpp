@@ -209,8 +209,12 @@ namespace Funke {
 				customDefines.push_back(profileDefine);
 			}
 		}
+		std::string customDefinesError;
+		if (!ValidateCustomDefines(customDefines, &customDefinesError)) {
+			FNK_CORE_ERROR_TAG("FunkeProject", "Refusing to write invalid managed custom defines: {}", customDefinesError);
+			return false;
+		}
 		for (const std::string& custom : customDefines) {
-			if (custom.empty()) continue;
 			defines += ';';
 			defines += custom;
 		}
@@ -232,7 +236,7 @@ namespace Funke {
 			"<!-- Edit Project Settings → Build Settings → Custom Defines instead. -->\n"
 			"<Project>\n"
 			"  <PropertyGroup>\n"
-			"    <DefineConstants>" + defines + "</DefineConstants>\n"
+			"    <DefineConstants>" + EscapeXml(defines) + "</DefineConstants>\n"
 			"  </PropertyGroup>\n"
 			"</Project>\n";
 

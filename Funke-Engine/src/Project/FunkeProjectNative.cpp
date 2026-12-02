@@ -145,14 +145,19 @@ FUNKE_NATIVE_SCRIPT_EXPORT uint32_t FunkeNativeScriptAbiVersion() {
 
 			// Empty when no custom defines — the placeholder substitution drops the line entirely.
 			std::string customDefinesBlock;
-			if (!project.CustomDefines.empty()) {
+			std::string customDefinesError;
+			if (!project.CustomDefines.empty()
+				&& FunkeProject::ValidateCustomDefines(project.CustomDefines, &customDefinesError)) {
 				customDefinesBlock = "target_compile_definitions(${PROJECT_NAME} PRIVATE";
 				for (const std::string& d : project.CustomDefines) {
-					if (d.empty()) continue;
-					customDefinesBlock += " ";
+					customDefinesBlock += " \"";
 					customDefinesBlock += d;
+					customDefinesBlock += "\"";
 				}
 				customDefinesBlock += ")";
+			}
+			else if (!customDefinesError.empty()) {
+				FNK_CORE_ERROR_TAG("FunkeProject", "Refusing to emit invalid native custom defines: {}", customDefinesError);
 			}
 
 			std::string funkeRootBootstrap = R"(set(FUNKE_DIR "$ENV{FUNKE_DIR}" CACHE PATH "Path to the Funke repository root")

@@ -447,9 +447,21 @@ namespace Funke {
 
 		for (std::string_view arrayName : { "packages", "customDefines", "modules" }) {
 			if (const Json::Value* values = root.FindMember(arrayName)) {
+				if (arrayName == "customDefines"
+					&& values->GetArray().size() > FunkeProject::k_MaxCustomDefines) {
+					outError = "'customDefines' exceeds the maximum of "
+						+ std::to_string(FunkeProject::k_MaxCustomDefines) + " entries";
+					return false;
+				}
 				for (const Json::Value& value : values->GetArray()) {
 					if (!value.IsString()) {
 						outError = "'" + std::string(arrayName) + "' entries must be strings";
+						return false;
+					}
+					if (arrayName == "customDefines"
+						&& !FunkeProject::IsValidCustomDefine(value.AsStringOr())) {
+						outError = "'customDefines' entries must match [A-Za-z_][A-Za-z0-9_]* and be at most "
+							+ std::to_string(FunkeProject::k_MaxCustomDefineLength) + " bytes";
 						return false;
 					}
 					if (arrayName == "modules" && !EngineModules::FromId(value.AsStringOr())) {
@@ -775,7 +787,7 @@ namespace Funke {
 		if (!project.CustomDefines.empty()) {
 			Json::Value definesJson = Json::Value::MakeArray();
 			for (const std::string& d : project.CustomDefines) {
-				if (!d.empty()) definesJson.Append(Json::Value(d));
+				definesJson.Append(Json::Value(d));
 			}
 			root.AddMember("customDefines", std::move(definesJson));
 		}

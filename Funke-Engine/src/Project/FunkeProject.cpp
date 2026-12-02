@@ -191,10 +191,15 @@ namespace Funke {
 					customDefines.push_back(define);
 				}
 			}
-			for (const std::string& custom : customDefines) {
-				if (custom.empty()) continue;
-				if (!defineConstants.empty()) defineConstants += "%3B";
-				defineConstants += custom;
+			std::string customDefinesError;
+			if (ValidateCustomDefines(customDefines, &customDefinesError)) {
+				for (const std::string& custom : customDefines) {
+					if (!defineConstants.empty()) defineConstants += "%3B";
+					defineConstants += custom;
+				}
+			}
+			else {
+				FNK_CORE_ERROR_TAG("FunkeProject", "Refusing to emit invalid managed custom defines: {}", customDefinesError);
 			}
 		}
 
@@ -525,6 +530,36 @@ namespace Funke {
 		if (deviceName.size() == 4
 			&& (deviceName.starts_with("COM") || deviceName.starts_with("LPT"))
 			&& deviceName[3] >= '1' && deviceName[3] <= '9') return false;
+		return true;
+	}
+
+	bool FunkeProject::IsValidCustomDefine(std::string_view define) {
+		if (define.empty() || define.size() > k_MaxCustomDefineLength) return false;
+		const auto isAsciiLetter = [](char value) {
+			return (value >= 'A' && value <= 'Z') || (value >= 'a' && value <= 'z');
+		};
+		if (define.front() != '_' && !isAsciiLetter(define.front())) return false;
+		for (char value : define.substr(1)) {
+			if (value != '_' && !isAsciiLetter(value) && (value < '0' || value > '9')) return false;
+		}
+		return true;
+	}
+
+	bool FunkeProject::ValidateCustomDefines(const std::vector<std::string>& defines, std::string* outError) {
+		if (defines.size() > k_MaxCustomDefines) {
+			if (outError) *outError = "custom defines exceed the maximum of "
+				+ std::to_string(k_MaxCustomDefines) + " entries";
+			return false;
+		}
+		for (std::size_t index = 0; index < defines.size(); ++index) {
+			if (!IsValidCustomDefine(defines[index])) {
+				if (outError) *outError = "custom define at index " + std::to_string(index)
+					+ " must match [A-Za-z_][A-Za-z0-9_]* and be at most "
+					+ std::to_string(k_MaxCustomDefineLength) + " bytes";
+				return false;
+			}
+		}
+		if (outError) outError->clear();
 		return true;
 	}
 
