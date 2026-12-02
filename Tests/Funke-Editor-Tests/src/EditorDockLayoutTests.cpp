@@ -340,6 +340,7 @@ TEST_CASE("Editor window icons support script window IDs and stay context local"
 	HeadlessImGui imgui;
 	ImGui::GetPlatformIO().WindowTitleIcon = &EditorWindowIcons::Draw;
 	CHECK(EditorWindowIcons::ForWindow("My Tool###ScriptWindow_My.Tools.Tool") == EditorWindowIcons::Type::Script);
+	CHECK(EditorWindowIcons::ForWindow("My Tool###ScriptWindow_bolt:12345") == EditorWindowIcons::Type::Bolt);
 	ImGuiContext* other = ImGui::CreateContext();
 	ImGui::SetCurrentContext(other);
 	CHECK(ImGui::GetPlatformIO().WindowTitleIcon == nullptr);

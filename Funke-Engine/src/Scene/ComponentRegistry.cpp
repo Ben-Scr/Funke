@@ -159,6 +159,7 @@ namespace Funke {
         info.category          = category;
         info.serializedNameHash = serializedHash;
         info.isDynamic         = true;
+        if (info.IsBoltStruct()) info.icon = "script_bolt";
         info.rawSize           = size;
         info.bytePayloadSize   = size;
         info.dynamicStorage    = storagePtr;

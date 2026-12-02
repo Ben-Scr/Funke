@@ -1745,9 +1745,17 @@ roots = ["Assets", ".funke/Bolt"]
 		}
 		if (const char* root = std::getenv("BOLT_SDK_ROOT"); root && *root) return findIn(Path::FromUtf8(root));
 #if defined(FNK_PLATFORM_WINDOWS)
-		if (const char* local = std::getenv("LOCALAPPDATA")) return findIn(Path::FromUtf8(local) / "Programs" / "Bolt");
+		if (const char* local = std::getenv("LOCALAPPDATA")) {
+			const auto programs = Path::FromUtf8(local) / "Programs";
+			if (auto sdk = findIn(programs / "Bolt-SDK"); !sdk.empty()) return sdk;
+			return findIn(programs / "Bolt");
+		}
 #else
-		if (const char* home = std::getenv("HOME")) return findIn(Path::FromUtf8(home) / ".local/share/bolt");
+		if (const char* home = std::getenv("HOME")) {
+			const auto share = Path::FromUtf8(home) / ".local/share";
+			if (auto sdk = findIn(share / "bolt-sdk"); !sdk.empty()) return sdk;
+			return findIn(share / "bolt");
+		}
 #endif
 		return {};
 	}

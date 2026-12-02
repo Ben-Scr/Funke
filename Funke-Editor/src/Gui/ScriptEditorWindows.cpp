@@ -263,7 +263,8 @@ namespace Funke {
 			}
 			if (visible) {
 				const bool isOpen = IsOpen(entry.Type);
-				if (EditorMenu::Item(Icon::Script, parts.back().c_str(), nullptr, isOpen)) {
+				const Icon icon = entry.Type.starts_with("bolt:") ? Icon::Bolt : Icon::Script;
+				if (EditorMenu::Item(icon, parts.back().c_str(), nullptr, isOpen)) {
 					if (isOpen) Close(entry.Type);
 					else Open(entry.Type);
 				}

@@ -36,7 +36,7 @@ CUSTOM_COMPONENT_ICONS = {
     "animator", "audio_source", "camera", "collider_box_2d", "collider_box_3d",
     "collider_capsule_3d", "collider_circle_2d", "collider_mesh_3d", "collider_polygon_2d",
     "collider_sphere_3d", "light_point", "light_spot", "light_sun", "particles",
-    "prefab", "prefab_missing", "rigidbody_2d", "rigidbody_3d", "script",
+    "prefab", "prefab_missing", "rigidbody_2d", "rigidbody_3d", "script", "script_bolt",
 }
 CUSTOM_GLYPHS = {"open_folder"}
 IMAGEGEN_MANIFEST = Path(__file__).resolve().parent / "sources/editor-imagegen/manifest.json"
@@ -399,12 +399,6 @@ def is_custom(name: str, family: str):
 
 
 def render(name: str, family: str, size: int):
-    if family == "component" and name == "script_bolt":
-        c = Canvas(size)
-        c.fill_poly([(14,1),(4,14),(10,14),(8,23),(21,9),(14,9)], "#805020")
-        c.fill_poly([(14,1),(4,13),(11,13),(9,21),(20,9),(13,9)], "#F3B842")
-        c.fill_poly([(14,1),(4,13),(11,11)], "#FFE395")
-        return c.finish()
     if family == "component" and name == "script_cpp":
         image = render("script", family, size)
         pixels = []

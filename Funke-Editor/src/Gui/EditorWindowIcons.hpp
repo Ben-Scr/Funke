@@ -11,10 +11,11 @@ namespace Funke::EditorWindowIcons {
 		None, Entities, Inspector, Scene, Game, Project, Log, Animation, Animator,
 		Sprite, Build, BuildProfiles, Settings, Preferences, Package, Profiler, Script,
 		Save, Quit, Reload, Undo, Redo, Search, View, Layout, Add, Entity2D, UI, Camera, Audio, File, Data, SceneFile, Paste,
-		Json, Material, TextFile, BinaryFile
+		Json, Material, TextFile, BinaryFile, Bolt
 	};
 
 	inline Type ForWindow(std::string_view name) {
+		if (name.find("###ScriptWindow_bolt:") != std::string_view::npos) return Type::Bolt;
 		if (name.find("###ScriptWindow_") != std::string_view::npos) return Type::Script;
 		if (name == "Entities") return Type::Entities;
 		if (name == "Inspector") return Type::Inspector;
@@ -60,6 +61,7 @@ namespace Funke::EditorWindowIcons {
 		case Type::Package: return "ui_package";
 		case Type::Profiler: return "ui_profiler";
 		case Type::Script: return "ui_script";
+		case Type::Bolt: return "script_bolt";
 		case Type::Save: return "save";
 		case Type::Quit: return "ui_quit";
 		case Type::Reload: return "reset";
@@ -92,6 +94,7 @@ namespace Funke::EditorWindowIcons {
 		const float advance = size * 1.3f;
 		if (drawList && g_TextureProvider) {
 			const ImTextureID texture = g_TextureProvider(asset, static_cast<int>(std::ceil(size)));
+			if (type == Type::Bolt) color |= IM_COL32(255, 255, 255, 0);
 			if (texture) drawList->AddImage(texture, pos, ImVec2(pos.x + size, pos.y + size),
 				ImVec2(0, 1), ImVec2(1, 0), color);
 		}

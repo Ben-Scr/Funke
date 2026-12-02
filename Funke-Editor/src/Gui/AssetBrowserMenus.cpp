@@ -106,7 +106,7 @@ namespace Funke {
 					ImGui::EndMenu();
 				}
 
-				if (EditorMenu::Item(Icon::Script, "Bolt Script", nullptr, false, ProjectManager::GetCurrentProject() != nullptr)) {
+				if (EditorMenu::Item(Icon::Bolt, "Bolt Script", nullptr, false, ProjectManager::GetCurrentProject() != nullptr)) {
 					CreateBoltScript(m_CurrentDirectory);
 				}
 
@@ -179,7 +179,8 @@ namespace Funke {
 						std::function<void(const MenuNode&)> renderNode = [&](const MenuNode& node) {
 							for (const MenuNode& child : node.Children) {
 								if (!child.TypeName.empty()) {
-									if (EditorMenu::Item(Icon::Data, child.Label.c_str()))
+									const Icon icon = child.TypeName.starts_with("bolt:") ? Icon::Bolt : Icon::Data;
+									if (EditorMenu::Item(icon, child.Label.c_str()))
 										CreateDataAsset(m_CurrentDirectory, child.TypeName);
 								}
 								else if (EditorMenu::Begin(Icon::Project, child.Label.c_str())) {
