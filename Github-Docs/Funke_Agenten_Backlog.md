@@ -207,7 +207,7 @@ Vier gepaarte Messrunden über 55 Workloads sind abgeschlossen. Quellen, Binärh
 
 **Lokaler Prüfstand (26.11.2026):** Die zwölf archivierten Lanes des Versuchs 43692056280/1 haben dieselben geforderten Capability-Schritte wie der aktuelle Aggregator. Nach Anpassung einer veralteten Quelltextprüfung bestanden 58 lokale CI-Evidenz- und Release-Regressionstests, einschließlich Negativfällen. Die verschärften Gates auf dem unveröffentlichten Stand benötigen weiterhin einen vollständigen gehosteten Versuch.
 
-**Abhängigkeiten:** [QAL-004](#task-qal-004), [QAL-005](#task-qal-005), [QAL-006](Documentation/Editor/Testing.md#verified-desktop-ci-run)
+**Abhängigkeiten:** [QAL-004](Documentation/Editor/Testing.md#hosted-sanitizer-independence-check), [QAL-005](#task-qal-005), [QAL-006](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
 **Verbleibende Arbeit und Abnahme:**
 
