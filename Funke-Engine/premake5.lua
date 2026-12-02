@@ -91,6 +91,7 @@ project "Funke-Engine"
             -- Glob: covers the per-category slices as well as the orchestrator.
             "src/Inspector/PropertyValidation.cpp",
             "src/Scene/BuiltInComponentRegistration*.cpp",
+            "src/Scene/ComponentAccess.cpp",
             "src/Scene/ComponentRegistry.cpp",
             "src/Scene/Entity.cpp",
             "src/Scene/EntityHelper.cpp",
