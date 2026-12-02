@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 2. Dezember 2026. **96 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 2. Dezember 2026. **97 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -18,11 +18,12 @@ Stand 2. Dezember 2026. **96 offene Aufgaben.** Bewertet wird die verbleibende A
 | [CI-01](#task-ci-01) | CI und Tests | Erweiterte native SDK-Prüfung auf drei Desktop-Runnern belegen |
 | [QAL-004](#task-qal-004) | CI und Tests | Unabhängige Sanitizer-Lane bei absichtlichem Editorfehler nachweisen |
 
-### K2 · Mittel (6)
+### K2 · Mittel (7)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
+| [PM-26](#task-pm-26) | Physik | Vergleich der Physikkosten auswerten und abschließen |
 | [QAL-005](#task-qal-005) | CI und Tests | Regressionstoleranz für die Linux-Coverage kalibrieren |
 | [QAL-007](#task-qal-007) | CI und Tests | Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen |
 | [QAL-011](#task-qal-011) | Auslieferung | Vorbereiteten Installerentwurf für die erste Vorschau abgleichen |
@@ -190,6 +191,14 @@ Die drei SDK-Schritte am veröffentlichten Stand waren erfolgreich. [CI-Nachweis
 
 - [ ] Linux-Editor und Development-Export mit Software-Vulkan sowie die Exporte auf dem Pixel 9a und im WebGPU-Browser sind für Mischtext, Umbruch und Ersatzzeichen belegt. Auf Linux wurden auch Caret-Eingabe und Font-Hot-Reload geprüft. Auswahl und Umordnen im Linux-Editor sind ebenfalls belegt. macOS und iOS mit passendem SDK und Backend prüfen. Das ältere beta.1-SDK 67e570bf verpackte die Assets, zeigte im Windows-Export aber Ersatzzeichen. [Prüfstand und Fontvertrag](Documentation/Assets/Font-Fallbacks.md).
 
+
+<a id="task-pm-26"></a>
+
+### PM-26 – Vergleich der Physikkosten auswerten und abschließen
+
+**Komplexität:** K2 · **Status:** Abschluss auf Wunsch zurückgestellt · **Priorität:** P1
+
+Vier gepaarte Messrunden über 55 Workloads sind abgeschlossen. Quellen, Binärhashes, Rohdaten und Streuung sind im [Prüfbericht](Documentation/Engine-Core/Physics-Modules-Verification.md#matched-transform-sources-on-2-december-2026) hinterlegt. Der Eintrag bleibt vorerst offen.
 
 <a id="task-qal-005"></a>
 
