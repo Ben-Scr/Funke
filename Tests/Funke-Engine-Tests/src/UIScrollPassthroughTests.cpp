@@ -6,6 +6,7 @@
 #include "Components/UI/ButtonComponent.hpp"
 #include "Components/UI/CircularSliderComponent.hpp"
 #include "Components/UI/InputFieldComponent.hpp"
+#include "Gui/InputFieldEditing.hpp"
 #include "Components/UI/MaskComponent.hpp"
 #include "Components/UI/ScrollRectComponent.hpp"
 #include "Components/UI/SliderComponent.hpp"
@@ -117,6 +118,37 @@ TEST_CASE("A circular slider thumb outside its ring remains draggable and respec
 	registry.remove<DisabledTag>(handle);
 	registry.get<CircularSliderComponent>(slider).IsReadOnly = true;
 	CHECK_FALSE(UIEventSystem::SliderHandleContains(registry, slider, Vec2{ 95.0f, 0.0f }));
+}
+
+TEST_CASE("Keyboard suggestions preserve the IME selection and the suffix")
+{
+	InputFieldComponent field;
+	field.Text = "A中 teh Ж";
+	const std::string corrected = "A中 the Ж";
+	const int afterWord = static_cast<int>(corrected.find(" Ж"));
+	InputFieldEditing::ApplyKeyboardSelection(field, corrected, afterWord, afterWord);
+	InputFieldEditing::InsertAtCaret(field, "!");
+	CHECK(field.Text == "A中 the! Ж");
+
+	InputFieldEditing::ApplyKeyboardSelection(field, field.Text, afterWord, 1);
+	CHECK(field.SelectionAnchorBytePos == afterWord);
+	CHECK(field.CaretBytePos == 1);
+
+	field.Text = "abXY";
+	field.CharacterLimit = 5;
+	InputFieldEditing::ApplyKeyboardSelection(field, "ab中文XY", 8, 8);
+	CHECK(field.Text == "ab中XY");
+	CHECK(field.CaretBytePos == 5);
+	CHECK(field.SelectionAnchorBytePos == 5);
+
+	field.Text = "123";
+	field.ContentType = InputContentType::IntegerNumber;
+	field.SelectionAnchorBytePos = 1;
+	field.CaretBytePos = 2;
+	InputFieldEditing::ApplyKeyboardSelection(field, "1x3", 2, 2);
+	CHECK(field.Text == "123");
+	CHECK(field.SelectionAnchorBytePos == 1);
+	CHECK(field.CaretBytePos == 2);
 }
 
 TEST_CASE("A long-press selects the word under the finger")

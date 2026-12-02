@@ -12,11 +12,27 @@ import android.view.View;
 
 import java.nio.charset.StandardCharsets;
 
+import org.libsdl.app.FunkeTextEdit;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
 
 /** Loads the Mono runtime before libmain.so, which links against it. */
 public class FunkeActivity extends SDLActivity {
+    @Override protected void onCreate(android.os.Bundle state) {
+        super.onCreate(state);
+        if (mLayout == null) return;
+        mTextEdit = new FunkeTextEdit(this);
+        mTextEdit.setVisibility(View.GONE);
+        mLayout.addView(mTextEdit, 0, 0);
+    }
+
+    public void setTextField(final long revision, final byte[] text, final int anchor, final int caret) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            if (mTextEdit instanceof FunkeTextEdit)
+                ((FunkeTextEdit)mTextEdit).setField(revision, text, anchor, caret);
+        }});
+    }
+
     @Override
     protected String[] getLibraries() {
         return new String[] { "SDL3", "monosgen-2.0", "main" };
@@ -25,6 +41,21 @@ public class FunkeActivity extends SDLActivity {
     @Override
     protected SDLSurface createSDLSurface(Context context) {
         return new FunkeSurface(context);
+    }
+
+    public void moveKeyboardArea(final int x, final int y, final int width, final int height) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            if (mTextEdit == null || !mTextEdit.hasFocus()) return;
+            final View anchor = mTextEdit;
+            android.widget.RelativeLayout.LayoutParams params =
+                new android.widget.RelativeLayout.LayoutParams(Math.max(1, width), Math.max(1, height));
+            params.leftMargin = x;
+            params.topMargin = y;
+            anchor.setLayoutParams(params);
+            anchor.post(new Runnable() { @Override public void run() {
+                if (anchor.hasFocus()) anchor.requestRectangleOnScreen(new Rect(0, 0, width, height), true);
+            }});
+        }});
     }
 
     // Must match Platform::TextAction / TextActionFlags.

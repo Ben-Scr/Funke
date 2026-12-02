@@ -838,6 +838,10 @@ namespace Funke {
 		// Every change is a JNI / UIKit round trip; the field rarely moves while edited.
 		if (area.x != m_TextEditArea[0] || area.y != m_TextEditArea[1] || area.w != m_TextEditArea[2] || area.h != m_TextEditArea[3]) {
 			SDL_SetTextInputArea(m_Window, &area, 0);
+#if defined(FNK_PLATFORM_ANDROID)
+			// SDL uses the rectangle when opening the IME, but does not reposition its Android view mid-session.
+			if (m_TextEditOwner) Platform::MoveKeyboardArea(area.x, area.y, area.w, area.h);
+#endif
 			m_TextEditArea[0] = area.x; m_TextEditArea[1] = area.y; m_TextEditArea[2] = area.w; m_TextEditArea[3] = area.h;
 		}
 
@@ -862,6 +866,12 @@ namespace Funke {
 		}
 		SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_TYPE_NUMBER, type);
 		SDL_SetBooleanProperty(props, SDL_PROP_TEXTINPUT_MULTILINE_BOOLEAN, request.Multiline);
+		// Android AUTO_COMPLETE asks the app to supply candidates. Funke uses the IME's own suggestions.
+		if (request.Kind == TextInputKind::Text) {
+			constexpr int text = 0x1, capitalizeSentences = 0x4000, autoCorrect = 0x8000, multiLine = 0x20000;
+			SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER,
+				text | capitalizeSentences | autoCorrect | (request.Multiline ? multiLine : 0));
+		}
 		// SDL's number keyboard has no minus sign or decimal point on Android; the raw InputType adds them
 		// (TYPE_CLASS_NUMBER | TYPE_NUMBER_FLAG_SIGNED [| TYPE_NUMBER_FLAG_DECIMAL]).
 		if (request.Kind == TextInputKind::Integer) SDL_SetNumberProperty(props, SDL_PROP_TEXTINPUT_ANDROID_INPUTTYPE_NUMBER, 0x1002);

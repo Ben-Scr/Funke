@@ -110,6 +110,18 @@ namespace Funke::Platform {
 
 	// ── Text selection toolbar (Android's floating Cut / Copy / Paste / Select all) ─────
 
+#if defined(FNK_PLATFORM_ANDROID)
+	struct KeyboardSelection {
+		std::string Text;
+		int Anchor = 0, Caret = 0; // UTF-8 byte offsets.
+	};
+	FUNKE_API void SyncKeyboardField(const void* owner, uint32_t entity, const std::string& text, int anchor, int caret);
+	FUNKE_API std::optional<KeyboardSelection> PollKeyboardField(const void* owner, uint32_t entity,
+		const std::string& text, int anchor, int caret);
+	FUNKE_API void MoveKeyboardArea(int x, int y, int width, int height);
+	FUNKE_API void EndKeyboardField(const void* owner);
+#endif
+
 	enum class TextAction : int { None = 0, Cut = 1, Copy = 2, Paste = 3, SelectAll = 4 };
 	enum TextActionFlags : int { TextActionCut = 1, TextActionCopy = 2, TextActionPaste = 4, TextActionSelectAll = 8 };
 	// Shows the toolbar above a rect in window pixels. False where there is no system toolbar (desktop uses shortcuts).

@@ -230,6 +230,55 @@ namespace Funke::InputFieldEditing {
 			field.SelectionAnchorBytePos = field.CaretBytePos;
 		}
 
+		// The IME owns the selection in its resulting text. Map it through any field limits
+		// while preserving the original text on both sides of the replacement.
+		void ApplyKeyboardSelection(InputFieldComponent& field, std::string_view text, int anchor, int caret) {
+			if (text == field.Text) {
+				field.SelectionAnchorBytePos = anchor;
+				field.CaretBytePos = caret;
+				field.CaretDesiredX = -1.0f;
+				ClampCaret(field);
+				return;
+			}
+			const auto& old = field.Text;
+			const int size = static_cast<int>(text.size());
+			int prefix = 0, oldEnd = static_cast<int>(old.size()), end = size;
+			while (prefix < oldEnd && prefix < end && old[prefix] == text[prefix]) ++prefix;
+			while (prefix > 0 && prefix < end && (static_cast<unsigned char>(text[prefix]) & 0xC0) == 0x80) --prefix;
+			while (oldEnd > prefix && end > prefix && old[oldEnd-1] == text[end-1]) { --oldEnd; --end; }
+			while (end < size && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) { ++oldEnd; ++end; }
+
+			std::string result = old;
+			result.erase(prefix, oldEnd - prefix);
+			int insertedEnd = prefix;
+			int remaining = field.CharacterLimit > 0 ? field.CharacterLimit - Utf8CountCodepoints(result) : size;
+			int lines = field.LineLimit > 0 ? LineCount(result) : 0;
+			const bool multiline = field.Multiline && field.ContentType == InputContentType::Standard;
+			int mappedAnchor = anchor, mappedCaret = caret;
+			for (int pos = prefix; pos < end;) {
+				uint32_t cp;
+				int length;
+				if (!Utf8Decode(text, pos, cp, length) || length <= 0 || pos + length > end) break;
+				if (remaining > 0 && ContentTypeAllowsCodepoint(field.ContentType, cp, result, insertedEnd, multiline)
+					&& (cp != '\n' || field.LineLimit <= 0 || lines < field.LineLimit)) {
+					result.insert(insertedEnd, text.substr(pos, length));
+					insertedEnd += length;
+					--remaining;
+					if (cp == '\n') ++lines;
+				} else {
+					if (anchor > pos) mappedAnchor -= std::min(length, anchor - pos);
+					if (caret > pos) mappedCaret -= std::min(length, caret - pos);
+				}
+				pos += length;
+			}
+			if (insertedEnd == prefix && end > prefix && oldEnd > prefix) return;
+			field.Text = std::move(result);
+			field.SelectionAnchorBytePos = mappedAnchor;
+			field.CaretBytePos = mappedCaret;
+			field.CaretDesiredX = -1.0f;
+			ClampCaret(field);
+		}
+
 		// Backspace = delete selection if any, else codepoint left of caret.
 		void BackspaceOnce(InputFieldComponent& field) {
 			if (HasSelection(field)) { DeleteSelection(field); return; }

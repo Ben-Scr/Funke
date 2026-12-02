@@ -1790,6 +1790,14 @@ namespace Funke {
 		// First pass: figure out which field (if any) was just clicked.
 		EntityHandle clickedField = entt::null;
 		for (auto&& [entity, interact, field] : inputView.each()) {
+#if defined(FNK_PLATFORM_ANDROID)
+			if (field.IsFocused && !field.IsReadOnly) {
+				if (auto edit = Platform::PollKeyboardField(this, static_cast<uint32_t>(entity), field.Text,
+					field.SelectionAnchorBytePos, field.CaretBytePos)) {
+					ApplyKeyboardSelection(field, edit->Text, edit->Anchor, edit->Caret);
+				}
+			}
+#endif
 			field.SubmittedThisFrame = false;
 			if (interact.IsMouseDown) {
 				clickedField = entity;
@@ -2297,6 +2305,11 @@ namespace Funke {
 				Platform::HideTextActions();
 				m_TextActionsField = entt::null;
 			}
+#if defined(FNK_PLATFORM_ANDROID)
+			if (edited && !edited->IsSecret) Platform::SyncKeyboardField(this, static_cast<uint32_t>(editedEntity), edited->Text,
+				edited->SelectionAnchorBytePos, edited->CaretBytePos);
+			else Platform::EndKeyboardField(this);
+#endif
 			if (!edited) {
 				window->EndTextEditing(this);
 			}
@@ -2313,7 +2326,23 @@ namespace Funke {
 					request.Width = editedRect->ResolvedMax.x - editedRect->ResolvedMin.x;
 					request.Height = editedRect->ResolvedMax.y - editedRect->ResolvedMin.y;
 				}
-				window->BeginTextEditing(request, this);
+				auto keyboardRequest = request;
+#if defined(FNK_PLATFORM_ANDROID)
+				// Android pans the surface to expose its native focus rectangle. A tall editor
+				// can exceed the remaining window height, so track the actual visual line.
+				if (edited->Multiline && editedRect && editedRect->ResolvedValid) {
+					const auto layout = ResolveInputTextLayout(registry, *edited);
+					if (layout.Valid && layout.LineHeight > 0) {
+						const auto lines = InputVisualLines(layout, edited->Text);
+						const int line = VisualLineOfByte(lines, edited->CaretBytePos);
+						const float center = layout.CenterY - line * layout.LineHeight;
+						keyboardRequest.Height = std::min(request.Height, 2.0f * layout.LineHeight);
+						keyboardRequest.Top = std::clamp(vpH * 0.5f - center - keyboardRequest.Height * 0.5f,
+							request.Top, request.Top + request.Height - keyboardRequest.Height);
+					}
+				}
+#endif
+				window->BeginTextEditing(keyboardRequest, this);
 
 				if (showTextActionsFor == editedEntity) {
 					const bool hasSelection = HasSelection(*edited);
@@ -2376,6 +2405,9 @@ namespace Funke {
 		m_MouseFinger = k_NoFinger;
 		m_FingerPresses.clear();
 		m_HoveredEntity = entt::null;
+#if defined(FNK_PLATFORM_ANDROID)
+		Platform::EndKeyboardField(this);
+#endif
 		// A scene unloaded mid-edit must not leave the on-screen keyboard open.
 		if (Window* window = Application::GetWindow()) window->EndTextEditing(this);
 		if (m_TextActionsField != entt::null) {

@@ -46,6 +46,7 @@ namespace Funke::InputFieldEditing {
 	FUNKE_API void SelectWordAt(InputFieldComponent& field, int byte);
 	FUNKE_API void DeleteSelection(InputFieldComponent& field);
 	FUNKE_API void InsertAtCaret(InputFieldComponent& field, std::string_view text);
+	FUNKE_API void ApplyKeyboardSelection(InputFieldComponent& field, std::string_view text, int anchor, int caret);
 	FUNKE_API void BackspaceOnce(InputFieldComponent& field);
 	FUNKE_API void DeleteOnce(InputFieldComponent& field);
 	FUNKE_API int LineIndexAtByte(std::string_view text, int byteIdx);
