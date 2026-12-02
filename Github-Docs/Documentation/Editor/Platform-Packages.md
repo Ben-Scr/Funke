@@ -195,6 +195,8 @@ Tapping an Input Field on a phone or tablet opens the system keyboard; the syste
 
 On Android the keyboard receives the text and selection of the focused non-secret field. Choosing a suggestion replaces the composing word and preserves the keyboard’s caret position, including before an existing suffix. The Android window can pan to expose the focused field. For multiline fields it follows the active visual line. Dismissing the keyboard restores the viewport.
 
+On a Pixel 9a running Android 17 with Gboard, Finanzblick’s amount and date fields left the header in the same position in portrait. Folio’s search field did the same in landscape. Tapping the second line of a long note moved the line from underneath Gboard to y=332–352 on a 1080-pixel-high surface, above the keyboard at y=367. Closing Gboard restored the header to its original position. In GestureProbe, accepting a suggestion in the middle of a sentence and typing another letter placed that letter before the existing suffix. The test apps used separate Android package IDs. The Folio test copy used the current `ValueChanged` event name and the Finanzblick test copy used invariant number formatting for the installed Mono runtime.
+
 Cut, copy and paste work like in other apps: holding a finger on the text selects the word under it, and dragging selects a range. Android then shows its own floating toolbar (*Cut*, *Copy*, *Paste*, *Select all*, in the phone's language); a long-press on an empty field offers *Paste*. Secret fields never offer *Cut* or *Copy*. On the desktop the same actions are Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+A; macOS uses Cmd instead of Ctrl.
 
 ## Debug overlays on phones and tablets
