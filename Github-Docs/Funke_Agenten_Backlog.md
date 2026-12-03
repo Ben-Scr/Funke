@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 2. Dezember 2026. **96 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 3. Dezember 2026. **95 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -10,12 +10,6 @@ Stand 2. Dezember 2026. **96 offene Aufgaben.** Bewertet wird die verbleibende A
 | K4 · Sehr hoch | Einen neuen systemübergreifenden Vertrag entwerfen, etwa für ABI, Nebenläufigkeit, Rendering, Netzwerkzustand oder Datenmigration, und seine Wechselwirkungen absichern. |
 
 ## Aufgabenübersicht
-
-### K1 · Gering (1)
-
-| ID | Thema | Aufgabe |
-| --- | --- | --- |
-| [CI-01](#task-ci-01) | CI und Tests | Erweiterte native SDK-Prüfung auf drei Desktop-Runnern belegen |
 
 ### K2 · Mittel (7)
 
@@ -143,20 +137,6 @@ Stand 2. Dezember 2026. **96 offene Aufgaben.** Bewertet wird die verbleibende A
 12. Berichte nach jedem Task: geänderte Dateien, gelöste Ursache/Verhaltensänderung, ausgeführte Prüfungen, nicht ausgeführte Prüfungen mit Grund und verbleibende Risiken. Einen zielgerichteten abgeschlossenen Task nicht endlos mit optionalen Tests ausweiten.
 
 Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfernen. Bei Teilfortschritt die Restarbeit neu einstufen. [Vertragsprüfungen](Documentation/Editor/Verified-Contracts-2026-11.md) · [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run).
-
-## Aufträge mit Komplexität K1
-
-<a id="task-ci-01"></a>
-
-### CI-01 – Erweiterte native SDK-Prüfung auf drei Desktop-Runnern belegen
-
-**Komplexität:** K1 · **Status:** Restabnahme offen · **Priorität:** P2
-
-**Prüfung vom 3. Dezember:** Die erweiterten SDK-Prüfungen auf den Windows- und Ubuntu-Runnern sind mit Job, Commit, Toolchain und Protokoll belegt. Die macOS-Prüfung steht aus. [SDK-Prüfbericht](Documentation/Scripting/Native-Scripting-Verification.md#extended-desktop-sdk-checks-in-december-2026)
-
-Die drei SDK-Schritte am veröffentlichten Stand waren erfolgreich. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
-
-- [ ] Die erweiterte Fassung von `scripts/ci/native_scripting_test.py` auf dem macOS-Runner ausführen und Job, Commit, Toolchain und Protokoll des passenden Builds sichern. Die interaktive Abnahme bleibt [EDT-010](#task-edt-010).
 
 ## Aufträge mit Komplexität K2
 
