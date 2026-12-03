@@ -19,6 +19,7 @@
 #include "Systems/SkinnedMeshAnimationSystem.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
 
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -363,7 +364,7 @@ TEST_CASE("glTF import reads .glb containers and external buffers") {
 	REQUIRE(fromGlb.Skin);
 	CHECK(fromGlb.Skin->Clips.size() == 1);
 
-	const std::string json = model.Json("Robot%20Data.bin");
+	const std::string json = model.Json("Buffers/Robot%20Data.bin");
 	std::string requested;
 	MeshAsset external;
 	REQUIRE(ParseGltf(AsBytes(json), [&](const std::string& uri, std::vector<uint8_t>& out) {
@@ -371,8 +372,35 @@ TEST_CASE("glTF import reads .glb containers and external buffers") {
 		out = model.Buffer;
 		return true;
 	}, external, &error));
-	CHECK(requested == "Robot Data.bin");
+	CHECK(requested == "Buffers/Robot Data.bin");
 	CHECK(external.Data.Vertices.size() == 3);
+}
+
+TEST_CASE("glTF import rejects unsafe external buffer URIs before reading") {
+	const TestModel model;
+	const std::array<const char*, 8> unsafeUris = {
+		"../Outside.bin",
+		"%2e%2e/Outside.bin",
+		"..%5cOutside.bin",
+		"/etc/passwd",
+		"C:%5cWindows%5cSystem32%5cconfig%5cSAM",
+		"%5c%5cserver%5cshare%5cBuffer.bin",
+		"file%3A///etc/passwd",
+		"Buffer%00.bin"
+	};
+	for (const char* uri : unsafeUris) {
+		CAPTURE(uri);
+		bool readerCalled = false;
+		MeshAsset asset;
+		std::string error;
+		CHECK_FALSE(ParseGltf(AsBytes(model.Json(uri)), [&](const std::string&, std::vector<uint8_t>& out) {
+			readerCalled = true;
+			out = model.Buffer;
+			return true;
+		}, asset, &error));
+		CHECK_FALSE(readerCalled);
+		CHECK(error.find("unsafe external uri") != std::string::npos);
+	}
 }
 
 TEST_CASE("glTF import bakes unskinned meshes and reports broken files") {
@@ -400,13 +428,13 @@ TEST_CASE("glTF import bakes unskinned meshes and reports broken files") {
 	CHECK_FALSE(DecodeBase64("a*b", decoded));
 }
 
-TEST_CASE("MeshLibrary loads .gltf files with a sibling .bin") {
+TEST_CASE("MeshLibrary loads .gltf files with a nested relative buffer") {
 	const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
 	const std::filesystem::path root = std::filesystem::temp_directory_path() / ("FunkeGltf_" + std::to_string(suffix));
-	std::filesystem::create_directories(root);
+	std::filesystem::create_directories(root / "Buffers");
 	const TestModel model;
-	REQUIRE(File::WriteAllBytes((root / "Robot.bin").string(), model.Buffer));
-	REQUIRE(File::WriteAllText((root / "Robot.gltf").string(), model.Json("Robot.bin")));
+	REQUIRE(File::WriteAllBytes((root / "Buffers" / "Robot Data.bin").string(), model.Buffer));
+	REQUIRE(File::WriteAllText((root / "Robot.gltf").string(), model.Json("Buffers/Robot%20Data.bin")));
 
 	MeshAsset asset;
 	CHECK(IsMeshFileExtension(".glb"));
@@ -417,8 +445,30 @@ TEST_CASE("MeshLibrary loads .gltf files with a sibling .bin") {
 	CHECK(mesh.Indices.size() == 3);
 
 	std::error_code ec;
-	std::filesystem::remove(root / "Robot.bin", ec);
+	std::filesystem::remove(root / "Buffers" / "Robot Data.bin", ec);
 	CHECK_FALSE(MeshLibrary::LoadAssetFromFile((root / "Robot.gltf").string(), asset));
+	std::filesystem::remove_all(root, ec);
+}
+
+TEST_CASE("MeshLibrary rejects glTF buffer symlinks outside the model directory") {
+	const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+	const std::filesystem::path root = std::filesystem::temp_directory_path() / ("FunkeGltfSymlink_" + std::to_string(suffix));
+	const std::filesystem::path modelDirectory = root / "Model";
+	std::filesystem::create_directories(modelDirectory);
+	const TestModel model;
+	REQUIRE(File::WriteAllBytes((root / "Outside.bin").string(), model.Buffer));
+
+	std::error_code ec;
+	std::filesystem::create_symlink(root / "Outside.bin", modelDirectory / "Linked.bin", ec);
+	if (ec) {
+		WARN_MESSAGE(false, "File symlinks are unavailable: ", ec.message());
+		std::filesystem::remove_all(root, ec);
+		return;
+	}
+	REQUIRE(File::WriteAllText((modelDirectory / "Robot.gltf").string(), model.Json("Linked.bin")));
+
+	MeshAsset asset;
+	CHECK_FALSE(MeshLibrary::LoadAssetFromFile((modelDirectory / "Robot.gltf").string(), asset));
 	std::filesystem::remove_all(root, ec);
 }
 

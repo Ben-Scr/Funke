@@ -42,6 +42,33 @@ namespace Funke {
 		constexpr int64_t k_NoIndex = -1;
 		constexpr int64_t k_BadIndex = -2;
 
+		bool ResolveExternalBufferPath(const std::filesystem::path& directory, const std::string& uri,
+			std::string& out)
+		{
+			const std::filesystem::path relative = Path::FromUtf8(uri);
+			if (relative.empty() || relative.is_absolute() || relative.has_root_name() || relative.has_root_directory())
+				return false;
+			for (const auto& component : relative) {
+				if (component == "..") return false;
+			}
+
+			std::error_code error;
+			const std::filesystem::path base = std::filesystem::weakly_canonical(
+				directory.empty() ? std::filesystem::path(".") : directory, error);
+			if (error || base.empty()) return false;
+			const std::filesystem::path candidate = std::filesystem::weakly_canonical(base / relative, error);
+			if (error || candidate.empty()) return false;
+
+			auto basePart = base.begin();
+			auto candidatePart = candidate.begin();
+			for (; basePart != base.end(); ++basePart, ++candidatePart) {
+				if (candidatePart == candidate.end() || *candidatePart != *basePart) return false;
+			}
+			if (candidatePart == candidate.end()) return false;
+			out = Path::ToUtf8(candidate);
+			return true;
+		}
+
 		// 1-based or negative (relative to the current end) OBJ index -> 0-based.
 		int64_t ResolveIndex(std::string_view token, size_t count) {
 			if (token.empty()) return k_NoIndex;
@@ -353,7 +380,8 @@ namespace Funke {
 				const std::vector<uint8_t> bytes = File::ReadAllBytes(path);
 				const std::filesystem::path directory = nativePath.parent_path();
 				loaded = ParseGltf(bytes, [&](const std::string& uri, std::vector<uint8_t>& out) {
-					const std::string external = Path::ToUtf8((directory / Path::FromUtf8(uri)).lexically_normal());
+					std::string external;
+					if (!ResolveExternalBufferPath(directory, uri, external)) return false;
 					if (dependencies) (*dependencies)[external] = FileStamp::Read(external);
 					if (!File::Exists(external)) return false;
 					out = File::ReadAllBytes(external);
