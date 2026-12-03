@@ -61,6 +61,9 @@ namespace Funke::Json {
 		uint64_t AsUInt64Or(uint64_t fallback) const;
 		std::string AsStringOr(std::string fallback = {}) const;
 
+		// Macro-safe object access when Windows headers redefine GetObject.
+		Object& GetMembers();
+		const Object& GetMembers() const;
 		Object& GetObject();
 		const Object& GetObject() const;
 		Array& GetArray();
