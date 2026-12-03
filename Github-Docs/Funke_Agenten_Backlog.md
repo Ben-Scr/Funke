@@ -152,11 +152,11 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Komplexität:** K1 · **Status:** Restabnahme offen · **Priorität:** P2
 
-**Prüfung vom 26. November:** Windows lokal bestanden (PCH an/aus, alle Snippets, Recovery, Headermatrix). Der ältere WSL-Generator erzeugte keine Snippets. Die erweiterte Prüfung auf dem Ubuntu-Runner ist belegt. Die Nachweise für Windows und macOS stehen aus. [SDK-Prüfbericht](Documentation/Scripting/Native-Scripting-Verification.md#local-sdk-check-on-26-november-2026).
+**Prüfung vom 3. Dezember:** Die erweiterten SDK-Prüfungen auf den Windows- und Ubuntu-Runnern sind mit Job, Commit, Toolchain und Protokoll belegt. Die macOS-Prüfung steht aus. [SDK-Prüfbericht](Documentation/Scripting/Native-Scripting-Verification.md#extended-desktop-sdk-checks-in-december-2026)
 
 Die drei SDK-Schritte am veröffentlichten Stand waren erfolgreich. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
-- [ ] Die erweiterte Fassung von `scripts/ci/native_scripting_test.py` auf Windows, Linux und macOS ausführen. Pro Plattform Job, Commit, Toolchain und Protokoll des passenden Builds sichern. Die interaktive Abnahme bleibt [EDT-010](#task-edt-010).
+- [ ] Die erweiterte Fassung von `scripts/ci/native_scripting_test.py` auf dem macOS-Runner ausführen und Job, Commit, Toolchain und Protokoll des passenden Builds sichern. Die interaktive Abnahme bleibt [EDT-010](#task-edt-010).
 
 ## Aufträge mit Komplexität K2
 

@@ -128,3 +128,14 @@ The extended native_scripting_test.py passed with the staged Windows x64 develop
 On 26 November the Ubuntu 24.04 x64 Release build at `90ae06e3` passed the extended SDK probe with GCC 13.3 and Unix Makefiles. The job log records both generated projects, successful loads after the intentional compiler failures, recovery builds and the public-header matrix. On the same attempt, Windows stopped at the core-only link and macOS stopped while compiling the Bolt floating-point parser. The SDK steps on those platforms were skipped. [Linux job and build log](https://github.com/Ben-Scr/Funke/actions/runs/45887528025/job/140143119487)
 
 On the hosted Windows run at `f18df051`, the core-only build passed. The physics module matrix then found an unresolved `Transform2DComponent::MarkDirty` in the configuration without 2D and 3D. Moving the Bolt host's transform helper include under `FUNKE_WITH_2D` allowed the same Windows variant to link locally and pass all 30 runtime assertions. The correction was published on `dev` at `357629f1`. [Windows build log](https://github.com/Ben-Scr/Funke/actions/runs/46956081722/job/143790321164) · [Corrected revision in CI](https://github.com/Ben-Scr/Funke/actions/runs/46986230984)
+
+### Extended desktop SDK checks in December 2026
+
+The Windows and Linux runners built the Release SDK and Editor test executable from `357629f1`. Both ran the extended probe with precompiled headers enabled and disabled, compiled the eight expanded snippets, loaded the project after an intentional compilation failure, rebuilt and loaded the corrected project, and compiled the public-header matrix. The archive contains the SDK step log, timings, toolchain and exact commit for each runner. [Archived SDK results](Evidence/native-sdk-desktop-2026-12-03.zip)
+
+| Platform | Toolchain and generator | SDK result |
+|---|---|---|
+| Windows Server 2022 x64 | MSVC 19.44.35230, Visual Studio 17 2022 | Passed after all nine physics variants passed. The workflow was superseded after the SDK step finished. [Job log](https://github.com/Ben-Scr/Funke/actions/runs/46986230984/job/143886249930) |
+| Ubuntu 24.04 x64 | GCC 13.3, Unix Makefiles | Passed. [Job log](https://github.com/Ben-Scr/Funke/actions/runs/46986230984/job/143878998659) |
+
+On macOS, SDL's source grouping included a generated revision header outside the source directory. CMake configuration failed and the subsequent engine link could not find SDL3. Revision `2ef5fb6c` moves intermediate SDL builds to `bin-int/sdl/<target>` and keeps the existing install prefix. [macOS build log](https://github.com/Ben-Scr/Funke/actions/runs/46986230984/job/143878998587) · [Corrected revision](https://github.com/Ben-Scr/Funke/actions/runs/47024886199)
