@@ -13,6 +13,7 @@ public class BenchPanel : EntityScript
     private const int TargetNsPerEntity = 10;
     private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
     private static readonly string[] Operations = { "Create", "Move", "Read", "Destroy" };
+    private static readonly string[] Controls = { "Count", "Preset 100", "Preset 1000", "Preset 10000", "Mode", "Run" };
     private readonly LifecycleTimes[] boltSamples = new LifecycleTimes[Samples];
     private readonly LifecycleTimes[] managedSamples = new LifecycleTimes[Samples];
     private BenchState state = null!;
@@ -35,6 +36,8 @@ public class BenchPanel : EntityScript
     {
         state = GetComponent<BenchState>()!;
         countInput = Control<InputField>("Count");
+        countInput.ValueChanged += UpdatePresetIndicator;
+        UpdatePresetIndicator(countInput.Text);
         status = Control<TextRenderer>("Status");
         state.Mode = (int)BenchMode.PointIds;
         ShowMode();
@@ -72,7 +75,25 @@ public class BenchPanel : EntityScript
 
     public void Preset(int count)
     {
-        if (!running) countInput.Text = count.ToString(CultureInfo.InvariantCulture);
+        if (!running) countInput.SetValue(count.ToString(CultureInfo.InvariantCulture));
+    }
+
+    private void UpdatePresetIndicator(string text)
+    {
+        var indicator = Control<RectTransform>("Selected preset");
+        if (!int.TryParse(text, out int count) || count is not (100 or 1000 or 10000))
+        {
+            indicator.SizeDelta = new Vector2(0, 2);
+            return;
+        }
+        var preset = Control<RectTransform>($"Preset {count}");
+        indicator.AnchoredPosition = preset.AnchoredPosition + new Vector2(14, 6 - preset.SizeDelta.Y);
+        indicator.SizeDelta = new Vector2(preset.SizeDelta.X - 28, 2);
+    }
+
+    public override void OnDestroy()
+    {
+        if (countInput != null) countInput.ValueChanged -= UpdatePresetIndicator;
     }
 
     public void Run()
@@ -90,10 +111,9 @@ public class BenchPanel : EntityScript
         processed = 0;
         accumulated = default;
         state.Count = batchSize;
-        countInput.Entity.GetComponent<Interactable>()!.IsInteractable = false;
         round = 0;
         secondLanguage = false;
-        running = true;
+        SetRunning(true);
         ClearResults();
     }
 
@@ -101,11 +121,15 @@ public class BenchPanel : EntityScript
     {
         Control<TextRenderer>("Warmup note").Text = "Ziel: 0,10 ms / 10.000";
         foreach (string op in Operations)
+        {
+            SetBarWidth(op, 0);
+            SetBarWidth("Cs" + op, 0);
             foreach (string unit in new[] { "Batch", "Cost", "Rate" })
             {
                 Control<TextRenderer>(op + unit).Text = "–";
                 Control<TextRenderer>("Cs" + op + unit).Text = "–";
             }
+        }
     }
 
     public override void OnUpdate()
@@ -181,17 +205,31 @@ public class BenchPanel : EntityScript
         secondLanguage = !secondLanguage;
         if (round <= Samples) return;
 
-        int boltGoals = ShowResults(boltSamples, "", "Bolt");
-        int managedGoals = ShowResults(managedSamples, "Cs", "C#");
-        Control<TextRenderer>("Warmup note").Text = $"≤ {TargetNsPerEntity} ns: Bolt {boltGoals}/4 · C# {managedGoals}/4";
+        var boltResults = ShowResults(boltSamples, "", "Bolt");
+        var managedResults = ShowResults(managedSamples, "Cs", "C#");
+        for (int i = 0; i < Operations.Length; i++)
+        {
+            long longest = Math.Max(1L, Math.Max(boltResults.Ticks[i], managedResults.Ticks[i]));
+            SetBarWidth(Operations[i], (float)boltResults.Ticks[i] / longest);
+            SetBarWidth("Cs" + Operations[i], (float)managedResults.Ticks[i] / longest);
+        }
+        Control<TextRenderer>("Warmup note").Text = $"≤ {TargetNsPerEntity} ns: Bolt {boltResults.Goals}/4 · C# {managedResults.Goals}/4";
         string batches = batchSize < sampleCount ? $"  ·  Teilbatches bis {batchSize.ToString("N0", German)}" : "";
         Finish($"Abgeschlossen  ·  {sampleCount.ToString("N0", German)} Entities  ·  je {Samples} Messungen{batches}");
     }
 
-    private int ShowResults(LifecycleTimes[] samples, string prefix, string language)
+    private static void SetBarWidth(string cell, float fraction)
+    {
+        var bar = Control<RectTransform>(cell + " Bar");
+        float width = Control<RectTransform>(cell + " Track").SizeDelta.X;
+        bar.SizeDelta = new Vector2(width * fraction, bar.SizeDelta.Y);
+    }
+
+    private (int Goals, long[] Ticks) ShowResults(LifecycleTimes[] samples, string prefix, string language)
     {
         int goals = 0;
         var ticks = new long[Samples];
+        var medians = new long[Operations.Length];
         string mode = Mode switch
         {
             BenchMode.PointIds => "point-ids",
@@ -207,6 +245,7 @@ public class BenchPanel : EntityScript
                 };
             Array.Sort(ticks);
             long median = ticks[Samples / 2];
+            medians[op] = median;
             if (median * 100 <= (long)TargetNsPerEntity * sampleCount) goals++;
             string cell = prefix + Operations[op];
             Control<TextRenderer>(cell + "Batch").Text = (median / 10000.0).ToString("N4", German);
@@ -224,7 +263,7 @@ public class BenchPanel : EntityScript
             long playback = MedianPhase(samples, recording: false);
             Log.Info($"[BoltScriptBench] {language} SpawnPhases count={sampleCount} recordTicks={record} playbackTicks={playback} samples={Samples}");
         }
-        return goals;
+        return (goals, medians);
     }
 
     private static long MedianPhase(LifecycleTimes[] samples, bool recording)
@@ -238,8 +277,15 @@ public class BenchPanel : EntityScript
     {
         waitingForBolt = false;
         state.Requested = false;
-        running = false;
-        countInput.Entity.GetComponent<Interactable>()!.IsInteractable = true;
+        SetRunning(false);
         status.Text = message;
+    }
+
+    private void SetRunning(bool value)
+    {
+        running = value;
+        foreach (string name in Controls)
+            Control<Interactable>(name).IsInteractable = !value;
+        Control<TextRenderer>("Run Label").Text = value ? "Messung läuft …" : "Messung starten";
     }
 }

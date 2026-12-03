@@ -1,0 +1,430 @@
+{
+  "date": "2026-12-03",
+  "platform": "Windows x64",
+  "cpu": "AMD Ryzen 9 7900X, 24 logical processors",
+  "example": "Examples/BoltScriptBench",
+  "test": "Tests/NativeComponents.test.json",
+  "entities": 10000,
+  "before_release": "sdk-0.1.0-2026.12.02",
+  "after_upstream_revision": "a870d697415a0ea558c71358ed4e311292fb584d",
+  "sdk": {
+    "before": {
+      "buildId": "xxh64-a99cfa3aa5ab7f71",
+      "compilerHostAbi": 1,
+      "runtimeAbi": 1048585,
+      "target": "x86_64-pc-windows-msvc",
+      "version": "0.1.0",
+      "files": {
+        "BoltCompiler.dll": "bc532dc519693ff57da941ab29ebc418fd90f7a6743a7966576244d18da8210c",
+        "BoltRuntime.dll": "3f858842a08c55ef190b24e3df3de415a43dc00e43e38ee0a3b90a99ad90fff2",
+        "bolt.exe": "997c7c2b6815af60205e2eb6e1287ad99f41baaaa666eacad985c7fe877c43e3",
+        "LLVM-C.dll": "19ebfb8901720344d237068f3015b9d07fb3420c7767f9f2bd666b8654638b3e"
+      },
+      "module": "68a6e1bc999eaf747c9671eec769fac0c71a5301a0a5448c80a2cef869e604ba"
+    },
+    "after": {
+      "buildId": "xxh64-3016d797f338ed8a",
+      "compilerHostAbi": 1,
+      "runtimeAbi": 1048585,
+      "target": "x86_64-pc-windows-msvc",
+      "version": "0.1.0",
+      "files": {
+        "BoltCompiler.dll": "f9927cfca3b08199a51387a107ad1be9ad2344ae5ece09b6b512031bdbc84201",
+        "BoltRuntime.dll": "53278bbe8de16ca4689f25c967929c2db8a3b6c46ecd22463fc596e5ffaabf70",
+        "bolt.exe": "0b937f05c7cfb581a16ca04c04765aac9485cb21eeb90d81d5c4f8f09bd89fdb",
+        "LLVM-C.dll": "19ebfb8901720344d237068f3015b9d07fb3420c7767f9f2bd666b8654638b3e"
+      },
+      "module": "aacc863825eb83386f4bfbb0b802256ae37bc8b5fbee731589b8fde0f4f2902d"
+    }
+  },
+  "protocol": "One warm-up and seven timed batches per language per process. Four matched pairs of fresh processes per backend. SDK order reverses in successive pairs. Table shows medians of the four process medians in milliseconds per 10,000 entities. The C# control runs alongside Bolt. Timings exclude compilation, startup and export.",
+  "engine_sha256": {
+    "editor": "8ae012886962a750b80118803c10a14f582baa9c941e304b5092898d4faee61e",
+    "cli": "595da8b0134e52d15c5a3b3352843ec70b56bf11d49646438048a31cc757d3a0",
+    "editor_engine": "3aaf1265637b9a10b994a3b7ac3da22688ad6f637ef28d017fb26f74cf29377a",
+    "editor_scriptcore": "35721a6a43fcbbb2f5bbe7e84e30d773620dd85df212f60fb40b97ef4c4bbda0",
+    "player_engine": "f8f166d21ecbcc5f5cee571142710ae6d1ac721ff59864a049637890c61488cb",
+    "player": "ed1dde03fdd0466bd2ed11a54d61ea8ddd2c613dd085d8cf16ff39e1e42c6598"
+  },
+  "sources_sha256": {
+    "BenchPanel.cs": "19f3ba3002fdf9629c8879d17215344dfe3a99e33b857c63e8fd38879c789bb4",
+    "BenchState.cs": "99bd442645f772d5960105ce6c830ab72431a888366d1570f1663a4bffc5d5b2",
+    "LifecycleBench.bolt": "37c3d85537b4fdf5ded8e70a7e87aa479527924c7b17bc47e3a6f73920012602",
+    "ManagedLifecycle.cs": "4ee0207fc6981b00663d647100759cd3bd700496ea3404e3a8dbeaa932b6bc50"
+  },
+  "summary": {
+    "Editor Fast-JIT": {
+      "Create": {
+        "before_ms": 2.25975,
+        "after_ms": 2.17945,
+        "change_percent": -3.55
+      },
+      "QueryUpdate": {
+        "before_ms": 0.15485,
+        "after_ms": 0.15235,
+        "change_percent": -1.61
+      },
+      "QueryRead": {
+        "before_ms": 0.1275,
+        "after_ms": 0.1287,
+        "change_percent": 0.94
+      },
+      "Destroy": {
+        "before_ms": 0.98265,
+        "after_ms": 0.99225,
+        "change_percent": 0.98
+      }
+    },
+    "Windows Release AOT": {
+      "Create": {
+        "before_ms": 2.11665,
+        "after_ms": 2.08365,
+        "change_percent": -1.56
+      },
+      "QueryUpdate": {
+        "before_ms": 0.03485,
+        "after_ms": 0.0285,
+        "change_percent": -18.22
+      },
+      "QueryRead": {
+        "before_ms": 0.0142,
+        "after_ms": 0.01385,
+        "change_percent": -2.46
+      },
+      "Destroy": {
+        "before_ms": 1.4701,
+        "after_ms": 1.24435,
+        "change_percent": -15.36
+      }
+    }
+  },
+  "runs": [
+    {
+      "pair": 1,
+      "backend": "Editor Fast-JIT",
+      "sdk": "before",
+      "host_cpu_busy_percent": 99.9,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 24161,
+          "QueryUpdate": 1553,
+          "QueryRead": 1277,
+          "Destroy": 9600
+        },
+        "C#": {
+          "Create": 28833,
+          "QueryUpdate": 1458,
+          "QueryRead": 1279,
+          "Destroy": 91831
+        }
+      }
+    },
+    {
+      "pair": 1,
+      "backend": "Editor Fast-JIT",
+      "sdk": "after",
+      "host_cpu_busy_percent": 99.8,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 31854,
+          "QueryUpdate": 1491,
+          "QueryRead": 1289,
+          "Destroy": 9315
+        },
+        "C#": {
+          "Create": 33008,
+          "QueryUpdate": 1545,
+          "QueryRead": 1334,
+          "Destroy": 88727
+        }
+      }
+    },
+    {
+      "pair": 1,
+      "backend": "Windows Release AOT",
+      "sdk": "after",
+      "host_cpu_busy_percent": 98.1,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 16268,
+          "QueryUpdate": 357,
+          "QueryRead": 145,
+          "Destroy": 10107
+        },
+        "C#": {
+          "Create": 23698,
+          "QueryUpdate": 1474,
+          "QueryRead": 1264,
+          "Destroy": 85826
+        }
+      }
+    },
+    {
+      "pair": 1,
+      "backend": "Windows Release AOT",
+      "sdk": "before",
+      "host_cpu_busy_percent": 95.0,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 23742,
+          "QueryUpdate": 253,
+          "QueryRead": 174,
+          "Destroy": 18134
+        },
+        "C#": {
+          "Create": 32344,
+          "QueryUpdate": 1585,
+          "QueryRead": 1301,
+          "Destroy": 84468
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "backend": "Editor Fast-JIT",
+      "sdk": "after",
+      "host_cpu_busy_percent": 96.9,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 21107,
+          "QueryUpdate": 1524,
+          "QueryRead": 1380,
+          "Destroy": 9049
+        },
+        "C#": {
+          "Create": 22926,
+          "QueryUpdate": 1646,
+          "QueryRead": 1409,
+          "Destroy": 91867
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "backend": "Editor Fast-JIT",
+      "sdk": "before",
+      "host_cpu_busy_percent": 99.5,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 25905,
+          "QueryUpdate": 1542,
+          "QueryRead": 1264,
+          "Destroy": 14434
+        },
+        "C#": {
+          "Create": 39631,
+          "QueryUpdate": 1516,
+          "QueryRead": 1335,
+          "Destroy": 98876
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "backend": "Windows Release AOT",
+      "sdk": "before",
+      "host_cpu_busy_percent": 95.6,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 26887,
+          "QueryUpdate": 370,
+          "QueryRead": 143,
+          "Destroy": 19065
+        },
+        "C#": {
+          "Create": 28406,
+          "QueryUpdate": 1604,
+          "QueryRead": 1357,
+          "Destroy": 88118
+        }
+      }
+    },
+    {
+      "pair": 2,
+      "backend": "Windows Release AOT",
+      "sdk": "after",
+      "host_cpu_busy_percent": 95.5,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 13741,
+          "QueryUpdate": 230,
+          "QueryRead": 137,
+          "Destroy": 6631
+        },
+        "C#": {
+          "Create": 18936,
+          "QueryUpdate": 1469,
+          "QueryRead": 1337,
+          "Destroy": 85038
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "backend": "Editor Fast-JIT",
+      "sdk": "before",
+      "host_cpu_busy_percent": 98.9,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 21034,
+          "QueryUpdate": 1621,
+          "QueryRead": 1285,
+          "Destroy": 9342
+        },
+        "C#": {
+          "Create": 24654,
+          "QueryUpdate": 1646,
+          "QueryRead": 1344,
+          "Destroy": 93124
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "backend": "Editor Fast-JIT",
+      "sdk": "after",
+      "host_cpu_busy_percent": 98.1,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 21715,
+          "QueryUpdate": 1529,
+          "QueryRead": 1271,
+          "Destroy": 17603
+        },
+        "C#": {
+          "Create": 33816,
+          "QueryUpdate": 2072,
+          "QueryRead": 1413,
+          "Destroy": 92267
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "backend": "Windows Release AOT",
+      "sdk": "after",
+      "host_cpu_busy_percent": 100.0,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 25405,
+          "QueryUpdate": 274,
+          "QueryRead": 136,
+          "Destroy": 14780
+        },
+        "C#": {
+          "Create": 26066,
+          "QueryUpdate": 1580,
+          "QueryRead": 1319,
+          "Destroy": 93503
+        }
+      }
+    },
+    {
+      "pair": 3,
+      "backend": "Windows Release AOT",
+      "sdk": "before",
+      "host_cpu_busy_percent": 100.0,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 18591,
+          "QueryUpdate": 327,
+          "QueryRead": 133,
+          "Destroy": 10965
+        },
+        "C#": {
+          "Create": 22766,
+          "QueryUpdate": 1575,
+          "QueryRead": 1375,
+          "Destroy": 88724
+        }
+      }
+    },
+    {
+      "pair": 4,
+      "backend": "Editor Fast-JIT",
+      "sdk": "after",
+      "host_cpu_busy_percent": 100.0,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 21874,
+          "QueryUpdate": 1523,
+          "QueryRead": 1285,
+          "Destroy": 10530
+        },
+        "C#": {
+          "Create": 22838,
+          "QueryUpdate": 1742,
+          "QueryRead": 1398,
+          "Destroy": 93953
+        }
+      }
+    },
+    {
+      "pair": 4,
+      "backend": "Editor Fast-JIT",
+      "sdk": "before",
+      "host_cpu_busy_percent": 100.0,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 18983,
+          "QueryUpdate": 1544,
+          "QueryRead": 1273,
+          "Destroy": 10053
+        },
+        "C#": {
+          "Create": 26653,
+          "QueryUpdate": 1647,
+          "QueryRead": 1318,
+          "Destroy": 90445
+        }
+      }
+    },
+    {
+      "pair": 4,
+      "backend": "Windows Release AOT",
+      "sdk": "before",
+      "host_cpu_busy_percent": 100.0,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 16912,
+          "QueryUpdate": 405,
+          "QueryRead": 141,
+          "Destroy": 11268
+        },
+        "C#": {
+          "Create": 24428,
+          "QueryUpdate": 1538,
+          "QueryRead": 1363,
+          "Destroy": 95237
+        }
+      }
+    },
+    {
+      "pair": 4,
+      "backend": "Windows Release AOT",
+      "sdk": "after",
+      "host_cpu_busy_percent": 100.0,
+      "process_medians_100ns": {
+        "Bolt": {
+          "Create": 59896,
+          "QueryUpdate": 296,
+          "QueryRead": 140,
+          "Destroy": 17524
+        },
+        "C#": {
+          "Create": 41331,
+          "QueryUpdate": 1462,
+          "QueryRead": 1352,
+          "Destroy": 97364
+        }
+      }
+    }
+  ],
+  "conditions": "Whole-machine CPU utilization ranged from 95 to 100 percent during the runs. Run-to-run variation limits attribution of the differences to the SDK.",
+  "source_snapshot": "Both SDKs used the same scripts and scene from before the dashboard redesign.",
+  "default_editor_compiler_sha256": {
+    "after": "F9927CFCA3B08199A51387A107AD1BE9AD2344AE5ECE09B6B512031BDBC84201",
+    "before": "BC532DC519693FF57DA941AB29EBC418FD90F7A6743A7966576244D18DA8210C"
+  },
+  "reproduce": "Run funke test on Examples/BoltScriptBench/Tests/NativeComponents.test.json. For AOT, export the Windows Release profile per SDK, then select 10,000 entities, switch twice to Native ECS and start the run. Collect the BoltScriptBench medianTicks entries in the editor and player logs. Each tick is 100 ns."
+}

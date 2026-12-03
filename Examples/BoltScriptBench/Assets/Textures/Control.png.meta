@@ -1,0 +1,10 @@
+{
+  "AssetGUID": "11091157431280489694",
+  "uuid": "11091157431280489694",
+  "kind": "Texture",
+  "import": {
+    "filter": "Bilinear",
+    "wrapU": "Clamp",
+    "wrapV": "Clamp"
+  }
+}
