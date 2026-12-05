@@ -1,0 +1,16 @@
+[Bb]in/
+[Oo]bj/
+Builds/
+.vs/
+*.user
+*.jks
+*.keystore
+Packages/Funke-ScriptCore/
+Packages/FunkePackages.props
+Packages/FunkeDefines.props
+__pycache__/
+FunkeAssets/
+Assets/Scenes/
+Assets/Textures/
+Assets/AppIcon.png*
+Assets/Scripts/SceneMap.cs

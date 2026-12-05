@@ -1,0 +1,51 @@
+{
+  "projectFormatVersion": 2,
+  "name": "Fokus",
+  "engineVersion": "2026.1.0-beta.1",
+  "startupScene": "Main",
+  "lastOpenedScene": "Main",
+  "buildScenes": [
+    "Main"
+  ],
+  "gameViewAspect": "9:16",
+  "gameViewVsync": true,
+  "buildWidth": 540,
+  "buildHeight": 960,
+  "buildFullscreen": false,
+  "buildResizable": true,
+  "mobileOrientation": "Portrait",
+  "buildRunInBackground": true,
+  "buildVersion": "1.0.0",
+  "buildCompany": "FokusApp",
+  "productName": "Fokus",
+  "appIcon": "Assets/AppIcon.png",
+  "uiReferenceWidth": 1080,
+  "uiReferenceHeight": 1920,
+  "uiScaleMode": "Fit",
+  "uiScaleMatch": 0,
+  "modules": [
+    "Funke.3D"
+  ],
+  "packages": [
+    "Fokus.Android"
+  ],
+  "showRuntimeStats": false,
+  "showRuntimeLogs": false,
+  "devConsole": false,
+  "assetSerializationFormat": "Json",
+  "graphics": {
+    "postProcessingEnabled": false,
+    "renderScale": 1
+  },
+  "splashScreen": {
+    "enabled": true,
+    "durationSeconds": 0.6,
+    "fadeInSeconds": 0.2,
+    "fadeOutSeconds": 0.2,
+    "imagePath": "Assets/AppIcon.png",
+    "backgroundR": 0.969,
+    "backgroundG": 0.965,
+    "backgroundB": 0.937
+  },
+  "activeBuildProfile": "Android"
+}

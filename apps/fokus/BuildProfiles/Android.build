@@ -1,0 +1,12 @@
+{
+  "name": "Android",
+  "platform": "Android",
+  "renderBackend": "Vulkan",
+  "platformOptions": {
+    "orientation": "portrait",
+    "versionCode": "1",
+    "permissions": "POST_NOTIFICATIONS",
+    "aot": "true",
+    "appBundle": "false"
+  }
+}
