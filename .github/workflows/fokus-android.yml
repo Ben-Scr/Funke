@@ -143,6 +143,13 @@ jobs:
           test -f External/dawn/CMakeLists.txt
           test -f External/SDL/CMakeLists.txt
 
+      - name: Stage complete redistribution licenses
+        run: |
+          python -c 'from pathlib import Path; from scripts.CopyEngineSdk import stage_licenses; root = Path.cwd(); stage_licenses(root, root / "Licenses")'
+          test -s Licenses/Funke/LICENSE.txt
+          test -s Licenses/Funke/THIRD_PARTY_LICENSES.md
+          test -s Licenses/DotNet/ThirdPartyNotices.txt
+
       - name: Check Android platform requirements
         run: python platforms/Funke.Platform.Android/Builder/build.py check --engine-root "$GITHUB_WORKSPACE"
 
