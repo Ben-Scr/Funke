@@ -4,12 +4,12 @@ using System.Globalization;
 using System.Linq;
 using Funke;
 using Funke.UI;
+using Fokus.Platform;
 
 /// <summary>Single-scene mobile router. All UI is rendered by Funke; only OS integrations use Java.</summary>
 public sealed class FokusApp : EntityScript
 {
     private const string Slot = "fokus-v1", Backup = "fokus-backup-v1";
-    private const string Bridge = "app.fokus.mobile.FokusBridge";
     private static readonly string[] Pages = { "Home", "Library", "Edit", "Detail", "Focus", "Settings", "History" };
     private readonly Dictionary<string, Entity> entities = new();
     private readonly Dictionary<string, string> lastText = new();
@@ -365,9 +365,9 @@ public sealed class FokusApp : EntityScript
             case "default": { int i = Array.IndexOf(Defaults, data.Settings.DefaultMinutes); data.Settings.DefaultMinutes = Defaults[(i + 1) % Defaults.Length]; Save(); RefreshSettings(); break; }
             case "notifications":
                 data.Settings.Notifications = !data.Settings.Notifications;
-                if (data.Settings.Notifications && AndroidBridge.IsAvailable) Application.RequestPermission("android.permission.POST_NOTIFICATIONS");
+                if (data.Settings.Notifications && AndroidIntegration.IsAvailable) AndroidIntegration.RequestNotificationPermission();
                 Save(); SyncAndroid(); RefreshSettings();
-                if (data.Settings.Notifications) Toast(AndroidBridge.IsAvailable ? "Android-Benachrichtigungen erlauben." : "Nur in Android-Builds verfügbar."); break;
+                if (data.Settings.Notifications) Toast(AndroidIntegration.IsAvailable ? "Android-Benachrichtigungen erlauben." : "Nur in Android-Builds verfügbar."); break;
             case "awake": data.Settings.KeepAwake = !data.Settings.KeepAwake; Save(); SyncAndroid(); RefreshSettings(); break;
             case "history": histPage = 0; Navigate("History"); break;
             case "histprev": histPage--; RefreshHistory(); break;
@@ -379,15 +379,15 @@ public sealed class FokusApp : EntityScript
     }
     private void SyncAndroid()
     {
-        if (!AndroidBridge.IsAvailable) return;
+        if (!AndroidIntegration.IsAvailable) return;
         long now = Now; var a = data.Active;
         bool running = a != null && a.Running(now);
-        AndroidBridge.Call(Bridge, "screen", data.Settings.KeepAwake && running ? "1" : "0");
+        AndroidIntegration.KeepScreenAwake(data.Settings.KeepAwake && running);
         if (data.Settings.Notifications && running)
-            AndroidBridge.Call(Bridge, "schedule", a!.DeadlineMs.ToString(CultureInfo.InvariantCulture));
+            AndroidIntegration.Schedule(a!.DeadlineMs);
         else if (data.Settings.Notifications && a != null && a.Expired(now))
-            AndroidBridge.Call(Bridge, "complete", a.DeadlineMs.ToString(CultureInfo.InvariantCulture));
-        else AndroidBridge.Call(Bridge, "cancel");
+            AndroidIntegration.Complete(a.DeadlineMs);
+        else AndroidIntegration.Cancel();
     }
     public override void OnUpdate()
     {

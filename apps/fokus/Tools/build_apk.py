@@ -36,6 +36,7 @@ def main():
     run([sys.executable,'Tests/validate_project.py'],env)
     run([cli,'info'],env)
     run([cli,'package','refresh'],env)
+    run([cli,'assets','refresh'],env)
     run([cli,'validate'],env)
     run(['dotnet','run','--project','Tests/Fokus.Tests.csproj','-c','Release'],env)
     if a.prepare_only:return
@@ -52,7 +53,7 @@ def main():
     if env.get('FOKUS_ANDROID_BUNDLE')=='1':opts['appBundle']='true'
     try:
         profile.write_text(json.dumps(config,indent=2)+'\n',encoding='utf-8')
-        run([cli,'build','--platform','Android','--release','--output',out],env)
+        run([cli,'build','--platform','Android','--release','--verbose','--output',out],env)
     finally:profile.write_bytes(saved)
     apk=out/'Fokus.apk'
     if not apk.is_file():raise RuntimeError('Build ended but expected APK is missing: '+str(apk))
