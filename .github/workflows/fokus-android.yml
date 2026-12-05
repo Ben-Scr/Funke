@@ -59,6 +59,9 @@ jobs:
             libwayland-dev libxkbcommon-dev wayland-protocols libdbus-1-dev libudev-dev \
             libvulkan1 mesa-vulkan-drivers vulkan-tools cmake ninja-build
 
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+
       - name: Install Android SDK and pinned NDK
         run: |
           sdkmanager --version
