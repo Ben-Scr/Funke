@@ -98,10 +98,15 @@ public final class FokusBridge {
     }
     public static String screen(String flag) {
         Activity a = FunkeBridge.getActivity(); if (a == null) return "no-context";
-        boolean on = "1".equals(flag);
-        a.runOnUiThread(() -> {
-            if (on) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        final boolean on = "1".equals(flag);
+        // Funke's javac uses android.jar as its boot classpath, which lacks the
+        // LambdaMetafactory bootstrap needed for Java lambda expressions.
+        a.runOnUiThread(new Runnable() {
+            @Override
+            public void run() {
+                if (on) a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else a.getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
         });
         return "ok";
     }
