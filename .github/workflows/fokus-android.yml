@@ -153,6 +153,35 @@ jobs:
       - name: Check Android platform requirements
         run: python platforms/Funke.Platform.Android/Builder/build.py check --engine-root "$GITHUB_WORKSPACE"
 
+      - name: Prepare verified Mono AOT compiler executables
+        run: |
+          python - <<'PY'
+          import os
+          import stat
+          import sys
+          from pathlib import Path
+
+          root = Path.cwd()
+          sys.path.insert(0, str(root / "scripts/platform"))
+          sys.path.insert(0, str(root / "platforms/Funke.ScriptRuntime.Mono/Builder"))
+          from mono_runtime import fetch_aot_compiler
+
+          # NuGet ZIP extraction does not preserve POSIX executable permissions.
+          # Reuse the engine's pinned, SHA-512-verified package and cache; do not
+          # modify the engine source checked against the prebuilt CLI revision.
+          tools = fetch_aot_compiler("android-arm64")
+          for name in ("mono-aot-cross", "llc", "opt"):
+              tool = tools / name
+              if not tool.is_file():
+                  if name == "opt":
+                      continue
+                  raise FileNotFoundError(tool)
+              tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+              if not os.access(tool, os.X_OK):
+                  raise PermissionError(f"AOT tool is not executable: {tool}")
+              print(f"Executable: {tool}")
+          PY
+
       - name: Export Fokus APK
         working-directory: apps/fokus
         run: |
