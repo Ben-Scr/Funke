@@ -59,18 +59,32 @@ jobs:
             libwayland-dev libxkbcommon-dev wayland-protocols libdbus-1-dev libudev-dev \
             libvulkan1 mesa-vulkan-drivers vulkan-tools cmake ninja-build
 
-      - name: Set up Android SDK command-line tools
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK and pinned NDK
+      - name: Install Android SDK and pinned NDK using preinstalled sdkmanager
+        shell: bash
         run: |
-          sdkmanager --version
-          (yes | sdkmanager --licenses >/dev/null) || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
-          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
-          test -f "$ANDROID_HOME/ndk/28.2.13676358/source.properties"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          fi
+          test -n "$manager" && test -x "$manager"
+          echo "Using SDK manager: $manager"
+          "$manager" --sdk_root="$sdk" --version
+          # The runner already supplies command-line tools; do not request obsolete 'tools'.
+          # Disable pipefail only for yes, which receives SIGPIPE after sdkmanager exits.
+          set +o pipefail
+          yes | "$manager" --sdk_root="$sdk" --licenses > "$RUNNER_TEMP/android-licenses.log"
+          set -o pipefail
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          test -f "$sdk/platforms/android-36/android.jar"
+          test -x "$sdk/build-tools/36.0.0/apksigner"
+          test -f "$sdk/ndk/28.2.13676358/source.properties"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          dirname "$manager" >> "$GITHUB_PATH"
 
       - name: Verify the base engine build
         env:
