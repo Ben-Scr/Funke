@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from check_ci_evidence import aggregate, capture_lane, expected_lanes, required_checks, summarize
-from coverage_report import summarize_lcov
+from coverage_report import DEFAULT_BASELINE, baseline_from_report, compare_to_baseline, read_baseline, summarize_lcov
 from run_script_tests import EvidenceResult
 from test_evidence import read_doctest, read_python, read_trx, suite_report
 
@@ -60,6 +60,33 @@ class CoverageEvidenceTests(unittest.TestCase):
                      self.SAMPLE.replace("LF:10", "LF:2"), self.SAMPLE.replace("FNF:4\n", "")]:
             with self.subTest(text=text), self.assertRaises(ValueError):
                 summarize_lcov(text, "abc123")
+
+    def baseline(self, lines=80.0, functions=50.0, tolerance=0.25):
+        return {"schemaVersion": 1, "commit": "base123",
+                "totals": {"linePercent": lines, "functionPercent": functions},
+                "tolerancePoints": {"linePercent": tolerance, "functionPercent": tolerance}}
+
+    def test_drop_beyond_tolerance_fails_and_noise_passes(self):
+        report = summarize_lcov(self.SAMPLE, "abc123")
+        self.assertEqual(compare_to_baseline(report, self.baseline()), [])
+        self.assertEqual(compare_to_baseline(report, self.baseline(lines=80.25, functions=50.25)), [])
+        failures = compare_to_baseline(report, self.baseline(lines=80.3))
+        self.assertEqual(len(failures), 1)
+        self.assertIn("Line coverage", failures[0])
+        self.assertEqual(len(compare_to_baseline(report, self.baseline(lines=81, functions=51))), 2)
+
+    def test_committed_baseline_is_valid(self):
+        baseline = read_baseline(DEFAULT_BASELINE.read_text(encoding="utf-8"))
+        self.assertGreater(baseline["totals"]["linesFound"], 0)
+        refreshed = baseline_from_report(summarize_lcov(self.SAMPLE, "abc123"), baseline["tolerancePoints"], "x")
+        self.assertEqual(read_baseline(json.dumps(refreshed))["tolerancePoints"], baseline["tolerancePoints"])
+
+    def test_malformed_or_overly_lenient_baselines_are_rejected(self):
+        for broken in [{**self.baseline(), "schemaVersion": 2}, {**self.baseline(), "commit": ""},
+                       self.baseline(lines=0), self.baseline(tolerance=1.5), self.baseline(tolerance=-0.1),
+                       {**self.baseline(), "tolerancePoints": {}}]:
+            with self.subTest(broken=broken), self.assertRaises(ValueError):
+                read_baseline(json.dumps(broken))
 
 
 class StructuredEvidenceTests(unittest.TestCase):

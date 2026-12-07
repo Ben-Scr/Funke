@@ -53,6 +53,27 @@ python scripts/ci/run_script_tests.py --output artifacts/ci-python.json
 Workflow integration still needs a real CI run after source changes. Local parser tests and
 synthetic cancellation cases verify the gate logic, not a Linux, macOS or physical-device pass.
 
+### Coverage regression gate
+
+`scripts/ci/coverage_report.py` compares the Linux coverage run with
+`scripts/ci/coverage-baseline.json`. The coverage step fails if line or function coverage drops
+more than the baseline's `tolerancePoints` (0.25 percentage points each) below the recorded
+value. The report and step summary are still written. The tolerance comes from six hosted
+runs between 13 November and 3 December 2026. Two pairs of reruns of the same commit differed by
+2 covered lines (0.003 points), all in `Core/Memory.cpp`. 0.25 points is about 80 times that
+noise, or roughly 180 lines of native Engine code.
+
+New untested code also lowers the percentage. When coverage changes on purpose, download
+`coverage.info` from that commit's coverage artifact and refresh the baseline in the same
+change. The tolerances are kept:
+
+```powershell
+python scripts/ci/coverage_report.py coverage.info --commit <sha> --output coverage-summary.json --write-baseline scripts/ci/coverage-baseline.json
+```
+
+`--no-baseline` reports coverage without the gate, for example on a branch with a different
+test selection.
+
 ### Verified desktop CI run
 
 The [full master run at 67e570bf](https://github.com/Ben-Scr/Funke/actions/runs/43692056280) produced a passing aggregate for all seven required job groups and twelve lanes on attempt 1 (all platforms, core-only disabled). These results apply to that commit.
@@ -66,6 +87,8 @@ The [full master run at 67e570bf](https://github.com/Ben-Scr/Funke/actions/runs/
 | Native convenience SDK | The Windows, Linux and macOS jobs above passed the native SDK check shipped in this commit. Subsequent changes to its harness need their own reports. |
 
 The restricted-PATH *agent* run, delayed-start/process-exit probes and intentional editor-failure dispatch in the working tree extend this baseline. The prior run also predates the stricter evidence parser.
+
+The [full dev run at 2ef5fb6c](https://github.com/Ben-Scr/Funke/actions/runs/47024886199) on 3 December 2026 is the first complete report under the stricter parser, which checks sanitizer XML, skip identities and executed cases. On attempt 1, all seven required job groups and twelve lanes passed with no evidence errors (all platforms, core-only disabled). The sanitized Engine doctest XML recorded 1,065 unique cases, 1,030 of them executed. Skipped cases kept their names. The Python suites recorded 384 unique cases in 1,050 executions on three platforms, and ScriptCore 765 unique cases in 2,292 executions. Hardware GPU and physical-device qualification are reported as `not_run`.
 
 ## C# scripting regression checks
 

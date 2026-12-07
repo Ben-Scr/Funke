@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "commit": "e69530a095bd657c36541563d77e899772292b3f",
+  "configuration": "Debug-linux-x86_64-coverage",
+  "suite": "Funke-Engine-Tests",
+  "files": 488,
+  "totals": {
+    "linePercent": 46.4635,
+    "functionPercent": 47.7348,
+    "linesHit": 33877,
+    "linesFound": 72911,
+    "functionsHit": 9957,
+    "functionsFound": 20859
+  },
+  "tolerancePoints": {
+    "linePercent": 0.25,
+    "functionPercent": 0.25
+  },
+  "calibration": "Six hosted Linux coverage runs, November 13 to December 3, 2026. Reruns of the same commit (7aea2fe3: 43500280550/43500280559; 67e570bf: 43617110449/43692056280) differed by 2 covered lines in Funke-Engine/src/Core/Memory.cpp, 0.003 line points and 0 function points. 0.25 points is about 80 times that noise and about 180 lines at the current size. Refresh the baseline with --write-baseline from the hosted coverage.info when coverage changes intentionally."
+}

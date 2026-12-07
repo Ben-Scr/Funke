@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -142,14 +143,16 @@ class DraftHandoffTests(unittest.TestCase):
         if arguments[0] != "api":
             return ""
         endpoint = arguments[1]
+        current = self.uploaded if self.mutations() else self.existing
         if "/git/ref/" in endpoint or "/git/tags/" in endpoint:
             return json.dumps({"object": self.remote_tag})
         if "?per_page" in endpoint:
-            return json.dumps([[self.existing]] if self.existing else [[]])
+            return json.dumps([[current]] if current else [[]])
         if endpoint.endswith("/123"):
-            return json.dumps(self.existing)
+            return json.dumps(current)
         if "/releases/tags/" in endpoint:
-            return json.dumps(self.uploaded)
+            # Like GitHub: tag lookups do not see drafts.
+            raise subprocess.CalledProcessError(1, ["gh", *arguments], "gh: Not Found (HTTP 404)")
         raise AssertionError(endpoint)
 
     def sync(self):

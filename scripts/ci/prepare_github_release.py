@@ -102,6 +102,15 @@ def gh(*arguments: str) -> str:
                           stdout=subprocess.PIPE, timeout=3600).stdout
 
 
+def find_release(repository: str, tag: str) -> dict | None:
+    # releases/tags/<tag> answers 404 for drafts, so drafts are found through the list.
+    pages = json.loads(gh("api", f"repos/{repository}/releases?per_page=100", "--paginate", "--slurp"))
+    matches = [release for page in pages for release in page if release["tag_name"] == tag]
+    if len(matches) > 1:
+        raise ValueError("Multiple releases match the tag")
+    return json.loads(gh("api", f"repos/{repository}/releases/{matches[0]['id']}")) if matches else None
+
+
 def sync_draft(repository: str, tag: str, commit: str, notes: Path, files: list[Path]) -> str:
     ref = json.loads(gh("api", f"repos/{repository}/git/ref/tags/{tag}"))["object"]
     for _ in range(5):
@@ -112,14 +121,10 @@ def sync_draft(repository: str, tag: str, commit: str, notes: Path, files: list[
         ref = json.loads(gh("api", f"repos/{repository}/git/tags/{ref['sha']}"))["object"]
     if ref["type"] != "commit" or ref["sha"] != commit:
         raise ValueError("Remote tag does not point to the verified commit")
-    pages = json.loads(gh("api", f"repos/{repository}/releases?per_page=100", "--paginate", "--slurp"))
-    matches = [release for page in pages for release in page if release["tag_name"] == tag]
-    if len(matches) > 1:
-        raise ValueError("Multiple releases match the tag")
     expected = {path.name: path for path in files}
     title = f"Funke {tag[1:]}" + (" — Unsigned Preview" if release_policy.policy(tag)["unsignedPreview"] else "")
-    if matches:
-        release = json.loads(gh("api", f"repos/{repository}/releases/{matches[0]['id']}"))
+    release = find_release(repository, tag)
+    if release:
         if release.get("draft") is not True or release.get("published_at"):
             raise ValueError("Refusing to modify a published release")
         extras = {asset["name"] for asset in release["assets"]} - expected.keys()
@@ -130,8 +135,8 @@ def sync_draft(repository: str, tag: str, commit: str, notes: Path, files: list[
         gh("release", "create", tag, "--repo", repository, "--draft", "--verify-tag", "--latest=false",
            "--target", commit, "--title", title, "--notes-file", str(notes),
            f"--prerelease={'true' if '-' in tag else 'false'}", *map(str, files))
-    current = json.loads(gh("api", f"repos/{repository}/releases/tags/{tag}"))
-    if current.get("draft") is not True or current.get("published_at"):
+    current = find_release(repository, tag)
+    if not current or current.get("draft") is not True or current.get("published_at"):
         raise ValueError("Release is no longer an unpublished draft")
     uploaded = {asset["name"]: asset for asset in current["assets"]}
     if set(uploaded) != set(expected) or len(current["assets"]) != len(expected):

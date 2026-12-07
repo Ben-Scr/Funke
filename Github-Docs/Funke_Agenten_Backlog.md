@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 3. Dezember 2026. **95 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 7. Dezember 2026. **94 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,12 +11,11 @@ Stand 3. Dezember 2026. **95 offene Aufgaben.** Bewertet wird die verbleibende A
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (7)
+### K2 · Mittel (6)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
-| [PM-26](#task-pm-26) | Physik | Vergleich der Physikkosten auswerten und abschließen |
 | [QAL-005](#task-qal-005) | CI und Tests | Regressionstoleranz für die Linux-Coverage kalibrieren |
 | [QAL-007](#task-qal-007) | CI und Tests | Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen |
 | [QAL-011](#task-qal-011) | Auslieferung | Vorbereiteten Installerentwurf für die erste Vorschau abgleichen |
@@ -153,25 +152,17 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 - [ ] Linux-Editor und Development-Export mit Software-Vulkan sowie die Exporte auf dem Pixel 9a und im WebGPU-Browser sind für Mischtext, Umbruch und Ersatzzeichen belegt. Auf Linux wurden auch Caret-Eingabe und Font-Hot-Reload geprüft. Auswahl und Umordnen im Linux-Editor sind ebenfalls belegt. macOS und iOS mit passendem SDK und Backend prüfen. Das ältere beta.1-SDK 67e570bf verpackte die Assets, zeigte im Windows-Export aber Ersatzzeichen. [Prüfstand und Fontvertrag](Documentation/Assets/Font-Fallbacks.md).
 
 
-<a id="task-pm-26"></a>
-
-### PM-26 – Vergleich der Physikkosten auswerten und abschließen
-
-**Komplexität:** K2 · **Status:** Abschluss auf Wunsch zurückgestellt · **Priorität:** P1
-
-Vier gepaarte Messrunden über 55 Workloads sind abgeschlossen. Quellen, Binärhashes, Rohdaten und Streuung sind im [Prüfbericht](Documentation/Engine-Core/Physics-Modules-Verification.md#matched-transform-sources-on-2-december-2026) hinterlegt. Der Eintrag bleibt vorerst offen.
-
 <a id="task-qal-005"></a>
 
 ### QAL-005 – Regressionstoleranz für die Linux-Coverage kalibrieren
 
-**Komplexität:** K2 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** bestätigt
+**Komplexität:** K2 · **Status:** umgesetzt; gehosteter Lauf mit Gate offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** bestätigt
 
-**Lokaler Prüfstand (26.11.2026):** Die einzige lokal vorhandene gefilterte LCOV-Datei wurde erneut mit dem aktuellen Prüfer ausgewertet. Der Bericht stimmt mit dem archivierten JSON einschließlich aller Dateizähler überein. Weitere unabhängige Läufe mit derselben Linux-CI-Konfiguration fehlen; eine Prozenttoleranz lässt sich aus dieser einen Beobachtung nicht kalibrieren.
+**Prüfstand (7.12.2026):** Sieben gehostete Coverage-Läufe wurden ausgewertet (13.11. bis 7.12.). Wiederholungen desselben Commits (`7aea2fe3`, `67e570bf`) wichen um 2 Zeilen in `Core/Memory.cpp` ab: 0,003 Prozentpunkte bei den Zeilen, 0 bei den Funktionen. Neuer ungetesteter Code senkte den Anteil dagegen um bis zu 2,3 Punkte. Das [Gate](Documentation/Editor/Testing.md#coverage-regression-gate) vergleicht deshalb mit dem eingecheckten Baseline-Stand `e69530a0` (46,46 % Zeilen, 47,73 % Funktionen) und lässt 0,25 Punkte Toleranz zu. Lokal bestanden die echten LCOV-Daten aller Läufe das Gate. Eine künstliche Regression (1.846 Zeilen, −2,54 Punkte) scheiterte mit Exitcode 1, Bericht und Zusammenfassung wurden trotzdem geschrieben.
 
-**Verbleibende Arbeit und Abnahme:**
+**Verbleibende Abnahme:**
 
-- [ ] Die dokumentierte Linux-Baseline mit weiteren vergleichbaren Läufen auswerten, eine begründete Regressionstoleranz festlegen und das Gate daran prüfen. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
+- [ ] Den ersten gehosteten Coverage-Job mit dem Gate auf `dev` prüfen.
 
 **Dateien und Einstiegspunkte:**
 
@@ -183,15 +174,15 @@ Vier gepaarte Messrunden über 55 Workloads sind abgeschlossen. Quellen, Binärh
 
 ### QAL-007 – Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen
 
-**Komplexität:** K2 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** bestätigt
+**Komplexität:** K2 · **Status:** verschärfte Prüfungen abgenommen; Lauf mit QAL-005-Gate offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** bestätigt
 
-**Lokaler Prüfstand (26.11.2026):** Die zwölf archivierten Lanes des Versuchs 43692056280/1 haben dieselben geforderten Capability-Schritte wie der aktuelle Aggregator. Nach Anpassung einer veralteten Quelltextprüfung bestanden 58 lokale CI-Evidenz- und Release-Regressionstests, einschließlich Negativfällen. Die verschärften Gates auf dem unveröffentlichten Stand benötigen weiterhin einen vollständigen gehosteten Versuch.
+**Prüfstand (7.12.2026):** Der vollständige Lauf [47024886199/1](https://github.com/Ben-Scr/Funke/actions/runs/47024886199) zu `2ef5fb6c` enthält den verschärften Evidenzprüfer. Alle sieben Pflichtgruppen und zwölf Lanes bestanden ohne Evidenzfehler; Einzelheiten stehen im [CI-Nachweis](Documentation/Editor/Testing.md#verified-desktop-ci-run). Der Lauf zu `e69530a0` am 7.12. ist kein Gesamtbericht: Beide macOS-Lanes wurden mangels gehosteter arm64-Runner abgebrochen.
 
-**Abhängigkeiten:** [QAL-004](Documentation/Editor/Testing.md#hosted-sanitizer-independence-check), [QAL-005](#task-qal-005), [QAL-006](Documentation/Editor/Testing.md#verified-desktop-ci-run)
+**Abhängigkeiten:** [QAL-005](#task-qal-005)
 
-**Verbleibende Arbeit und Abnahme:**
+**Verbleibende Abnahme:**
 
-- [ ] Den Gesamtbericht nach Integration der verschärften XML-, Skip- und Ausführungsprüfungen abnehmen. Der veröffentlichte Ausgangsstand hat alle sieben Pflichtgruppen bestanden. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
+- [ ] Einen vollständigen gehosteten Gesamtbericht mit dem Coverage-Gate aus QAL-005 abnehmen.
 
 **Dateien und Einstiegspunkte:**
 
@@ -204,14 +195,13 @@ Vier gepaarte Messrunden über 55 Workloads sind abgeschlossen. Quellen, Binärh
 
 ### QAL-011 – Vorbereiteten Installerentwurf für die erste Vorschau abgleichen
 
-**Komplexität:** K2 · **Status:** Restabnahme offen · **Priorität:** P1
-
-**Lokaler Prüfstand (26.11.2026):** Windows-ZIP und Linux-Tarball wurden lokal gehasht und ihr BuildMetadata/Commit mit Bericht 43692056280/1 verglichen. Beide enthalten Build-ID 2026.1.0-beta.1+67e570bf2940 und Lizenzdateien; der Windows-Hash stimmt mit der Prüfsummendatei überein. Das eingebettete Linux-Metadatum nennt fälschlich Windows-Dateien. Der lokale Metadatengenerator verwendet jetzt den POSIX-Archivnamen und lässt den Verweis auf das dort fehlende Symbolarchiv leer. 37 Release- und Pakettests bestanden. Es fehlen ein vollständiges Inventar aller drei Installer einschließlich macOS sowie überprüfbare Symbolarchive und der Backupnachweis.
+**Komplexität:** K2 · **Status:** Inventar und Entwurf abgeglichen; Symbolbackup offen · **Priorität:** P1
 
 Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. Für genau diese Vorschau gilt die dokumentierte Ausnahme für unsignierte Installer. [Releaseablauf](Documentation/Editor/Release-Operations.md).
 
-- [ ] Für den gewählten Tag die drei Installer, Build-IDs, Lizenzen, SHA-256, Gesamtbericht und privaten Symbolsatz demselben Commit und CI-Versuch zuordnen. Symbolbackup prüfen.
-- [ ] Entwurf und Release Notes mit dem finalen Inventar, Signaturstatus sowie offenen manuellen Installationsprüfungen abgleichen. Die öffentliche Downloadabnahme folgt in [QAL-031](#task-qal-031).
+**Prüfstand (7.12.2026):** Der Entwurf enthält die Artefakte des Tag-Laufs [43692056238/1](https://github.com/Ben-Scr/Funke/actions/runs/43692056238) zu `67e570bf`. Alle Test-, Build- und Installer-Jobs sowie `ci-evidence` (12 Lanes, keine Fehler) bestanden; nur `publish-release` scheiterte nach dem Upload. Ursache: Die Nachprüfung fragte den Entwurf über `releases/tags/<tag>` ab, und GitHub beantwortet diese Abfrage für Entwürfe mit 404. `prepare_github_release.py` sucht Entwürfe jetzt über die Releaseliste; der Testdouble bildet das 404 nach. Die ausgefallene Nachprüfung wurde von Hand nachgeholt: Alle 17 Assets sind hochgeladen, ihre GitHub-Digests stimmen mit `SHA256SUMS` und dem Provenance-Eintrag überein, und es gibt weder fehlende noch zusätzliche Dateien. Die Manifeste von Linux-`.run` und macOS-`.dmg` sowie das Windows-ZIP enthalten nur Build-ID `2026.1.0-beta.1+67e570bf2940` und je 189 Lizenzdateien; das Windows-`BuildMetadata.json` ist `dirty: false`. Den Windows-Setup selbst hat 7-Zip nicht geöffnet; seinen Inhalt prüft der CI-Installer-Smoke-Test. Ziel-Commit und Release Notes des Entwurfs nennen jetzt `67e570bf` und den Tag-Lauf statt der älteren `7aea2fe3`-Kandidaten und weisen auf das bekannte Linux-Metadatum hin. Der private Symbolsatz `Funke-Editor-2026.1.0-beta.1+67e570bf2940-Windows-x64-symbols.zip` (12 Dateien, SHA-256 `79a3a7d79ff898f17862e93e32e50f6a1bdb6a6d2384f676e72e79858e61df2a`) besteht den Integritätstest. Er liegt nur als CI-Artefakt vor, das am 13.2.2027 abläuft.
+
+- [ ] Den Symbolsatz mit SHA-256 und Build-ID in dauerhaftem, zugriffsgeschütztem Speicher sichern und den Ablageort festhalten. Die öffentliche Downloadabnahme folgt in [QAL-031](#task-qal-031).
 
 <a id="task-qal-030"></a>
 
@@ -233,7 +223,7 @@ Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. F�
 
 **Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
 
-**Lokaler Prüfstand (26.11.2026):** Der lokale Abgleich der beiden verfügbaren Kandidaten ist bei QAL-011 dokumentiert. Die Freigabe eines vollständigen Releasepakets, Veröffentlichung und Prüfung des öffentlichen Downloads stehen aus.
+**Stand (7.12.2026):** Der Entwurf ist nach QAL-011 abgeglichen. Der Projektinhaber hat die Veröffentlichung zurückgestellt: Die Installer stammen von `67e570bf` (15.11.) und liegen vor 63 Commits, darunter Sicherheitsfixes und die Härtung von glTF-Buffer-URIs. Die Ausnahme für unsignierte Installer gilt nur für beta.1. Für einen späteren Tag braucht es deshalb Signierung oder eine erneute Freigabe.
 
 **Abhängigkeiten:** [QAL-011](#task-qal-011)
 

@@ -42,15 +42,61 @@ def summarize_lcov(text: str, commit: str) -> dict:
     }
 
 
+DEFAULT_BASELINE = Path(__file__).with_name("coverage-baseline.json")
+METRICS = [("linePercent", "Line"), ("functionPercent", "Function")]
+
+
+def read_baseline(text: str) -> dict:
+    baseline = json.loads(text)
+    if baseline.get("schemaVersion") != 1 or not baseline.get("commit"):
+        raise ValueError("Coverage baseline needs schemaVersion 1 and a commit")
+    for key, _ in METRICS:
+        value, tolerance = baseline.get("totals", {}).get(key), baseline.get("tolerancePoints", {}).get(key)
+        if not isinstance(value, (int, float)) or not 0 < value <= 100:
+            raise ValueError(f"Coverage baseline has no valid {key}")
+        # A tolerance this wide would hide the regressions the gate exists for.
+        if not isinstance(tolerance, (int, float)) or not 0 <= tolerance <= 1:
+            raise ValueError(f"Coverage baseline tolerance for {key} must be 0-1 percentage points")
+    return baseline
+
+
+def compare_to_baseline(report: dict, baseline: dict) -> list[str]:
+    failures = []
+    for key, label in METRICS:
+        current, reference = report["totals"][key], baseline["totals"][key]
+        tolerance = baseline["tolerancePoints"][key]
+        if current < reference - tolerance:
+            failures.append(f"{label} coverage {current:.3f}% is {reference - current:.3f} points below baseline "
+                            f"{reference:.3f}% from {baseline['commit'][:12]} (tolerance {tolerance} points)")
+    return failures
+
+
+def baseline_from_report(report: dict, tolerance_points: dict, calibration: str) -> dict:
+    totals = report["totals"]
+    return {
+        "schemaVersion": 1, "commit": report["commit"], "configuration": report["configuration"],
+        "suite": report["suite"], "files": len(report["files"]),
+        "totals": {key: round(totals[key], 4) for key in ("linePercent", "functionPercent")}
+                  | {key: totals[key] for key in ("linesHit", "linesFound", "functionsHit", "functionsFound")},
+        "tolerancePoints": tolerance_points, "calibration": calibration,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("input", type=Path)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--summary", type=Path)
+    parser.add_argument("--baseline", type=Path, default=DEFAULT_BASELINE,
+                        help="Committed coverage baseline with tolerances (default: %(default)s)")
+    parser.add_argument("--no-baseline", action="store_true", help="Report coverage without the regression gate")
+    parser.add_argument("--write-baseline", type=Path,
+                        help="Write this run as the new baseline, keeping the tolerances of --baseline")
     args = parser.parse_args()
     try:
         report = summarize_lcov(args.input.read_text(encoding="utf-8"), args.commit)
+        baseline = None if args.no_baseline else read_baseline(args.baseline.read_text(encoding="utf-8"))
     except (ValueError, OSError) as error:
         parser.exit(1, f"Coverage evidence failed: {error}\n")
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
@@ -59,11 +105,25 @@ def main() -> int:
                f"Lines: {totals['linePercent']:.2f}% ({totals['linesHit']}/{totals['linesFound']}); "
                f"functions: {totals['functionPercent']:.2f}% "
                f"({totals['functionsHit']}/{totals['functionsFound']}).\n\n{report['scope']}\n")
+    failures = []
+    if baseline:
+        failures = compare_to_baseline(report, baseline)
+        reference = baseline["totals"]
+        summary += (f"\nBaseline `{baseline['commit'][:12]}`: lines {reference['linePercent']:.2f}%, functions "
+                    f"{reference['functionPercent']:.2f}%; tolerance {baseline['tolerancePoints']['linePercent']} / "
+                    f"{baseline['tolerancePoints']['functionPercent']} points. "
+                    + ("**Regression:** " + "; ".join(failures) if failures else "Within tolerance.") + "\n")
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as output:
             output.write(summary)
     print(summary)
-    return 0
+    if args.write_baseline:
+        if not baseline:
+            parser.exit(1, "--write-baseline needs the current --baseline for its tolerances\n")
+        new = baseline_from_report(report, baseline["tolerancePoints"], baseline["calibration"])
+        args.write_baseline.write_text(json.dumps(new, indent=2) + "\n", encoding="utf-8")
+        return 0
+    return 1 if failures else 0
 
 
 if __name__ == "__main__":

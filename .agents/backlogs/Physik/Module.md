@@ -2,9 +2,7 @@
 
 [Gesamtübersicht und Komplexitätsstufen](../../../Github-Docs/Funke_Agenten_Backlog.md) · [Arbeitsweise](../Arbeitsweise.md)
 
-## K2 · Mittel
-
-- <a id="task-pm-26"></a>[PM-26 – Physikkosten mit passendem Vorher-Stand vergleichen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-pm-26)
+PM-26 ist abgeschlossen: [gepaarter Physikkostenvergleich](../../../Github-Docs/Documentation/Engine-Core/Physics-Modules-Verification.md#matched-transform-sources-on-2-december-2026).
 
 ## K3 · Hoch
 
