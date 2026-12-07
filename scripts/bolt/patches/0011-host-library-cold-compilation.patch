@@ -1,0 +1,213 @@
+diff --git a/include/bolt/Ast.hpp b/include/bolt/Ast.hpp
+--- a/include/bolt/Ast.hpp
++++ b/include/bolt/Ast.hpp
+@@ -153,6 +153,7 @@
+         bool is_static = false, is_sealed = false, is_global = false, is_interface = false, prepared = false, preparing = false;
+         bool reachable = false;
+         bool is_struct = false, is_abstract = false, is_reflected = false, is_native = false;
++        bool is_host_library = false;
+         std::string native_cpp;
+         // Compiler-generated delegate adapter can access only its bound handler.
+         std::string delegate_owner, delegate_method;
+@@ -165,7 +166,10 @@
+         std::vector<Property> properties;
+         std::deque<Method> methods;
+     };
+-    inline bool emitted_class(const Class& c) { return !c.is_template_member && (!c.token.at.file.starts_with("<bolt-stdlib>") || c.reachable || c.name=="System.IStringable"); }
++    inline bool library_class(const Class& c) {
++        return c.is_host_library || c.token.at.file.starts_with("<bolt-stdlib>");
++    }
++    inline bool emitted_class(const Class& c) { return !c.is_template_member && (!library_class(c) || c.reachable || c.name=="System.IStringable"); }
+     struct EnumMember {
+         std::string name;
+         Token token;
+diff --git a/include/bolt/CompilerHost.h b/include/bolt/CompilerHost.h
+--- a/include/bolt/CompilerHost.h
++++ b/include/bolt/CompilerHost.h
+@@ -51,6 +51,10 @@
+ typedef void *(*BoltHostPointerFunction)(uint64_t, uint64_t);
+ BOLT_HOST_API int bolt_compiler_bind_pointer(BoltCompiler *compiler, const char *name,
+     BoltHostPointerFunction function, char *error, size_t capacity);
++/* Replace the exact source names supplied by the host as prevalidated libraries.
++   Declarations stay available; method bodies are compiled on demand. A zero count clears the set. */
++BOLT_HOST_API int bolt_compiler_set_library_sources(BoltCompiler *compiler, const char *const *names,
++    size_t count, char *error, size_t capacity);
+ BOLT_HOST_API void bolt_compiler_destroy(BoltCompiler *compiler);
+ 
+ /* Each compile returns an independent native image. The source is a counted
+diff --git a/src/Ast.cpp b/src/Ast.cpp
+--- a/src/Ast.cpp
++++ b/src/Ast.cpp
+@@ -124,6 +124,7 @@
+         r.base=c.base;
+         r.interfaces=c.interfaces;
+         r.is_interface=c.is_interface;
++        r.is_host_library=c.is_host_library;
+         r.reachable=c.reachable;r.is_struct=c.is_struct;r.is_abstract=c.is_abstract;r.is_reflected=c.is_reflected;
+         r.is_native=c.is_native;r.native_cpp=c.native_cpp;r.attributes=c.attributes;
+         r.delegate_owner=c.delegate_owner;r.delegate_method=c.delegate_method;
+diff --git a/src/CompilerHost.cpp b/src/CompilerHost.cpp
+--- a/src/CompilerHost.cpp
++++ b/src/CompilerHost.cpp
+@@ -60,6 +60,7 @@
+     std::mutex compile_mutex;
+     bolt::ParseCache cache;
+     bolt::IncrementalFrontend frontend;
++    std::unordered_set<std::string> library_sources;
+ };
+ 
+ struct BoltCompiledModule {
+@@ -96,7 +97,16 @@
+ static void with_program(BoltCompiler& compiler, Frontend frontend, Consumer consume) {
+     bolt::ParseCacheScope use_cache(compiler.cache);
+     const auto start = Clock::now();
+-    auto& program = compiler.frontend.check(frontend(), compiler.cache);
++    auto syntax = frontend();
++    for (auto& owner : syntax.classes) {
++        if (!compiler.library_sources.contains(owner.token.at.file)) continue;
++        // An explicitly selected entry can live in a library. A merged namespace
++        // may also contain user functions that still require full checking.
++        owner.is_host_library = std::none_of(owner.methods.begin(), owner.methods.end(), [&](const auto& method) {
++            return method.name == "Main" || (owner.is_global && !compiler.library_sources.contains(method.token.at.file));
++        });
++    }
++    auto& program = compiler.frontend.check(std::move(syntax), compiler.cache);
+     validate_host_signatures(program, compiler);
+     const auto analyzed = Clock::now();
+     BoltCompileStats stats{compiler.cache.parsed, compiler.cache.reused, nanoseconds(analyzed - start), 0};
+@@ -190,6 +200,25 @@
+         const auto [it, inserted] = compiler->options.pointer_bindings.emplace(name, function);
+         if (inserted) compiler->edit_template.reset();
+         if (!inserted && it->second != function) throw std::invalid_argument("Conflicting pointer binding");
++        return BOLT_HOST_OK;
++    });
++}
++extern "C" int bolt_compiler_set_library_sources(BoltCompiler* compiler, const char* const* names,
++    size_t count, char* error, size_t capacity) {
++    return invoke(error, capacity, [&] {
++        if (!compiler || (count && !names)) throw std::invalid_argument("Invalid library source names");
++        std::unordered_set<std::string> sources;
++        for (size_t i = 0; i < count; ++i) {
++            if (!names[i] || !*names[i]) throw std::invalid_argument("Missing library source name");
++            sources.emplace(names[i]);
++        }
++        std::lock_guard lock(compiler->compile_mutex);
++        if (sources != compiler->library_sources) {
++            compiler->library_sources = std::move(sources);
++            compiler->frontend = {};
++            compiler->edit_template.reset();
++            compiler->edit_layouts.reset();
++        }
+         return BOLT_HOST_OK;
+     });
+ }
+diff --git a/src/Semantic.cpp b/src/Semantic.cpp
+--- a/src/Semantic.cpp
++++ b/src/Semantic.cpp
+@@ -49,7 +49,7 @@
+ }
+ 
+ void Analyzer::check_declarations_and_imports() {
+-    for(auto& c:program.classes)if(!c.token.at.file.starts_with("<bolt-stdlib>")||c.name=="System.IStringable")c.reachable=true;
++    for(auto& c:program.classes)if(!library_class(c)||(c.is_host_library&&c.is_reflected)||c.name=="System.IStringable")c.reachable=true;
+     std::unordered_set<std::string> names;
+     for(const auto& c:program.classes)if((is_builtin_import(c.name)&&!c.is_native)||!names.insert(c.name).second)throw Error(c.token.at,"duplicate or reserved class name '"+c.name+"'", "BLT2000");
+     for(const auto& e:program.enums)if(e.name=="Arena"||!names.insert(e.name).second)throw Error(e.token.at,"duplicate or reserved type name", "BLT2000");
+@@ -129,7 +129,7 @@
+                 auto& m=c.methods[j];
+                 if(deferred_iteration_methods.contains(&m)&&!m.referenced)continue;
+                 if(!m.analyzed&&m.generic_parameters.empty()&&m.pack_parameter.empty()&&
+-                   (!c.token.at.file.starts_with("<bolt-stdlib>")||m.referenced||m.is_constructor||m.is_virtual||m.is_destructor||c.is_reflected||&m==equality_contract(c)||&m==hash_contract(c))) {
++                   (!library_class(c)||m.referenced||m.is_constructor||m.is_virtual||m.is_destructor||c.is_reflected||&m==equality_contract(c)||&m==hash_contract(c))) {
+                     analyze_method(c,m);
+                     progress=true;
+                 }
+diff --git a/src/semantic/MemberBinding.cpp b/src/semantic/MemberBinding.cpp
+--- a/src/semantic/MemberBinding.cpp
++++ b/src/semantic/MemberBinding.cpp
+@@ -129,6 +129,8 @@
+         return;
+     }
+     if(auto [owner,f]=field(c,e.text);f) {
++        // A static field can be the only reference to its declaring specialization.
++        if (f->is_static) mark_type(owner->name);
+         if(!e.type_args.empty())throw Error(e.token.at,"field '"+e.text+"' is not generic", "BLT2000");
+         const bool reflected=generated_metadata(e.token) && owner->is_reflected &&
+             std::any_of(f->attributes.begin(),f->attributes.end(),[](const Attribute& a){return a.name=="Reflect";});
+diff --git a/tests/compiler_host.py b/tests/compiler_host.py
+--- a/tests/compiler_host.py
++++ b/tests/compiler_host.py
+@@ -133,6 +133,65 @@
+         finally:
+             release(module)
+         assert run_code(compiler) == 0
++    finally:
++        destroy(compiler)
++
++
++def host_library_contract():
++    configure = bind("bolt_compiler_set_library_sources", C.c_int, Handle,
++                     C.POINTER(C.c_char_p), C.c_size_t, *errargs)
++    compiler = Handle()
++    call(create, abi(), 0, None, 0, C.byref(compiler))
++    library_name = b"helpers.bolt"
++    names = (C.c_char_p * 1)(library_name)
++    library = b"""public static class Helpers {
++        public static int First() { return 7; }
++        public static int Later() { return 12; }
++        public static int Unused() { return Absent(); }
++    }"""
++
++    def build(body, expected=0, library_source=library):
++        game = b"public static class Entry {public static int Main(){return " + body + b";}}"
++        sources = (Source * 2)(Source(library_name, library_source, len(library_source)),
++                               Source(b"game.bolt", game, len(game)))
++        image = Handle()
++        diagnostic = call(compile_sources, compiler, sources, 2, b"Entry", C.byref(image), expected=expected)
++        if expected:
++            assert not image.value and diagnostic
++        else:
++            call(load, compiler, image)
++            release(image)
++        return diagnostic
++
++    try:
++        call(configure, compiler, names, 1)
++        build(b"Helpers.First()")
++        assert run_code(compiler) == 7
++        build(b"Helpers.Later()")  # First use of a library method in a live edit.
++        assert run_code(compiler) == 12
++        assert b"Absent" in build(b"Helpers.Unused()", expected=1)
++        assert run_code(compiler) == 12
++        # Unused members on reflected classes must be available to reflection.
++        assert b"Absent" in build(b"1", expected=1, library_source=b"[Reflect] " + library)
++        cache = b"public class Cache<T> { public static int Number; }"
++        build(b"Cache<int>.Number", library_source=cache)
++        assert run_code(compiler) == 0
++        # User globals merged into a library namespace are still checked eagerly.
++        shared = b"namespace Mixed; public static int Shared() { return 1; }"
++        user = b"namespace Mixed; public static int Uncalled(){return MissingUser();} public static class Entry {public static int Main(){return 0;}}"
++        units = (Source * 2)(Source(library_name, shared, len(shared)), Source(b"game.bolt", user, len(user)))
++        image = Handle()
++        assert b"MissingUser" in call(compile_sources, compiler, units, 2, b"Mixed.Entry", C.byref(image), expected=1)
++        # Preserve explicitly selected entry points, including a library-only source set.
++        entry = b"public static class Runner {public static int Main(){return 29;}}"
++        unit = Source(library_name, entry, len(entry))
++        call(compile_sources, compiler, C.byref(unit), 1, b"Runner", C.byref(image))
++        call(load, compiler, image)
++        release(image)
++        assert run_code(compiler) == 29
++        call(configure, compiler, None, 0)
++        assert b"Absent" in build(b"Helpers.First()", expected=1)
++        assert run_code(compiler) == 29
+     finally:
+         destroy(compiler)
+ 
+@@ -650,6 +709,7 @@
+     native_fixture_contract(0, "OwnedSlotLifetime.bolt")
+     persistent_sources_contract()
+     fast_edit_contract()
++    host_library_contract()
+     method_edit_contract()
+     incremental_frontend_contract(0)
+     compare_incremental_with_fresh()

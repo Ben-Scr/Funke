@@ -10,7 +10,7 @@ Enable `Funke.Physics2D` to use this simulation. It also enables `Funke.2D`; sel
 
 | Component | What it does |
 |---|---|
-| **Rigidbody 2D** | Body Type, Mass (pinned) or automatic mass from the colliders' density, Gravity Scale, Freeze Position X/Y, Freeze Rotation, Linear Damping (default 0.1), Angular Damping, Continuous (Bullet) for fast bodies. C#: `Inertia`, `LocalCenterOfMass`, `WorldCenterOfMass`, `ApplyForceAtPoint`, `ApplyImpulseAtPoint`, `ApplyTorque`, `ApplyAngularImpulse`. |
+| **Rigidbody 2D** | Body Type, Mass (pinned) or automatic mass from the colliders' density, Gravity Scale, Freeze Position X/Y, Freeze Rotation, Linear Damping (default 0.1), Angular Damping (both slow Dynamic bodies only; a Kinematic body keeps the velocity a script gives it), Continuous (Bullet) for fast bodies. C#: `Inertia`, `LocalCenterOfMass`, `WorldCenterOfMass`, `ApplyForceAtPoint`, `ApplyImpulseAtPoint`, `ApplyTorque`, `ApplyAngularImpulse`. |
 | **Box Collider 2D** | Box with **Offset** and **Size**. |
 | **Circle Collider 2D** | Circle with **Offset** and **Radius**. |
 | **Polygon Collider 2D** | One or more outlines (paths), see below. |

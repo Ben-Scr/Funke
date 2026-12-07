@@ -89,6 +89,8 @@ namespace Funke {
 	}
 
 	bool ImGuiEditorLayer::PreparePlayModeSnapshot(Scene& scene) {
+		// A stroke still held while Play starts becomes its own undo step and part of the snapshot.
+		FinishEditorToolStroke(nullptr);
 		GameLocalization::SetPreviewLanguage({});
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (!project) {

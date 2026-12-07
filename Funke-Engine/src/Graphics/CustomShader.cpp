@@ -610,13 +610,20 @@ fn vs_main(@builtin(vertex_index) idx: u32) -> FnkVaryings {
 	return out;
 }
 
+// Set by the engine when the pass writes to an sRGB view, which encodes on write: SurfaceOutput.color stays display colour.
+override fnk_decodeOutput: bool = false;
+
 @fragment
 fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 	var s: SurfaceInput;
 	s.uv = in.uv;
 	s.pixel = in.clip.xy;
 	s.screenColor = textureSample(screenTexture, screenSampler, in.uv);
-	return surface(s).color;
+	var color = surface(s).color;
+	if (fnk_decodeOutput) {
+		color = vec4<f32>(srgbToLinear(color.rgb), color.a);
+	}
+	return color;
 }
 )WGSL";
 

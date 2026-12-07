@@ -107,6 +107,8 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 
 Positions are `0..1` of the game surface from the top-left, or pixels with `--px` (the pixels of a screenshot taken at the surface size).
 
+The editor adds console commands for authoring checks through `exec`: `editor.undo` and `editor.redo` act like Ctrl+Z / Ctrl+Y on the open scene or prefab, and `editor.brush ...` paints the selected tilemap with the same one-step-per-stroke undo as the Editor View ([Brush tools](Editor.md#brush-tools-tilemaps)). Example: `funke editor select Tilemap`, `funke editor exec "editor.brush stroke -3 0 2 0"`, `funke editor exec editor.undo`.
+
 **Options for every command:** `--json` prints the editor's answer as JSON on stdout (errors too). `--timeout <s>` overrides the command's own timeout.
 
 **Exit codes:**

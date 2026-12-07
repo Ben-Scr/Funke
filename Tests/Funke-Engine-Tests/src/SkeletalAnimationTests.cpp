@@ -1,5 +1,9 @@
 #include <doctest/doctest.h>
+#include "Animation/AnimatorController.hpp"
+#include "Animation/AnimatorRuntime.hpp"
+#include "Components/General/AnimatorComponent.hpp"
 #include "Components/General/NameComponent.hpp"
+#include "Systems/AnimatorSystem.hpp"
 
 #include "Components/General/Transform3DComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
@@ -563,6 +567,254 @@ TEST_CASE("SkinnedMeshRenderer playback cross-fades between clips") {
 	// Unknown clip names hold the rest pose.
 	renderer.Clip = "Missing";
 	CHECK(SkinnedMeshAnimationSystem::MakePoseRequest(renderer, data).Clip == -1);
+}
+
+TEST_CASE("Weighted skeletal poses mix any number of clips and match the two-clip crossfade") {
+	const TestModel model;
+	const std::string json = model.EmbeddedJson();
+	MeshAsset asset;
+	REQUIRE(ParseGltf(AsBytes(json), nullptr, asset));
+	const SkinnedMeshData& data = *asset.Skin;
+
+	// Bend at 0 s (0 degrees) and 1 s (90 degrees) half each: the same 45 degrees as a half-way crossfade.
+	SkeletalPoseRequest crossfade;
+	crossfade.Clip = 0;
+	crossfade.Time = 1.0f;
+	crossfade.PreviousClip = 0;
+	crossfade.PreviousTime = 0.0f;
+	crossfade.Fade = 0.5f;
+	SkeletalPoseRequest weighted;
+	weighted.BlendCount = 2;
+	weighted.Blend[0] = { 0, 0.0f, 0.5f };
+	weighted.Blend[1] = { 0, 1.0f, 0.5f };
+	const std::vector<MeshVertex> expected = Skin(data, crossfade);
+	const std::vector<MeshVertex> actual = Skin(data, weighted);
+	REQUIRE(actual.size() == expected.size());
+	for (size_t i = 0; i < actual.size(); ++i) CheckNear(PositionOf(actual[i]), PositionOf(expected[i]));
+	CheckNear(PositionOf(actual[2]), { -std::sqrt(0.5f), 1.0f + std::sqrt(0.5f), 0.0f });
+
+	SUBCASE("Weights short of 1 blend towards the rest pose") {
+		SkeletalPoseRequest partial;
+		partial.BlendCount = 1;
+		partial.Blend[0] = { 0, 1.0f, 0.5f };
+		CheckNear(PositionOf(Skin(data, partial)[2]), PositionOf(expected[2]));
+	}
+	SUBCASE("Unknown clips and zero weights are skipped") {
+		SkeletalPoseRequest skipped = weighted;
+		skipped.BlendCount = 4;
+		skipped.Blend[2] = { 7, 0.5f, 1.0f };
+		skipped.Blend[3] = { 0, 0.5f, 0.0f };
+		CheckNear(PositionOf(Skin(data, skipped)[2]), PositionOf(expected[2]));
+	}
+}
+
+TEST_CASE("An Animator drives a child rig's glTF clips through blend trees and hands it back") {
+	constexpr uint64_t k_ModelGuid = 0xB0127001;
+	constexpr uint64_t k_ControllerGuid = 0xB0127002;
+	struct Cleanup {
+		~Cleanup() { MeshLibrary::Invalidate(k_ModelGuid); AnimatorControllerLibrary::Invalidate(k_ControllerGuid); }
+	} cleanup;
+
+	const TestModel model;
+	const std::string json = model.EmbeddedJson();
+	MeshAsset asset;
+	REQUIRE(ParseGltf(AsBytes(json), nullptr, asset));
+	// "Wave" is a slower copy of "Bend" (90 degrees over 2 s).
+	auto data = std::make_shared<SkinnedMeshData>(*asset.Skin);
+	SkeletalClip wave = data->Clips[0];
+	wave.Name = "Wave";
+	wave.Duration = 2.0f;
+	for (SkeletalChannel& channel : wave.Channels) for (float& t : channel.Times) t *= 2.0f;
+	data->Clips.push_back(wave);
+	asset.Skin = data;
+	REQUIRE(MeshLibrary::StoreLoadedAsset(k_ModelGuid, "animator-rig-test.gltf", std::move(asset)));
+
+	AnimatorController controller;
+	controller.Parameters = { { "Speed", AnimatorParameterType::Float } };
+	AnimatorState locomotion;
+	locomotion.Name = "Locomotion";
+	locomotion.UsesBlendTree = true;
+	locomotion.BlendTree.Parameter = "Speed";
+	AnimatorBlendMotion bend;
+	bend.ModelClip = "Bend";
+	AnimatorBlendMotion waveMotion;
+	waveMotion.ModelClip = "Wave";
+	waveMotion.Threshold = 1.0f;
+	locomotion.BlendTree.Motions = { bend, waveMotion };
+	AnimatorState broken;
+	broken.Name = "Broken";
+	broken.ModelClip = "Nope";
+	controller.States = { locomotion, broken };
+	AnimatorControllerLibrary::Set(k_ControllerGuid, controller);
+
+	auto scene = Scene::CreateDetachedScene("Animator rig");
+	Entity root = scene->CreateEmptyEntity();
+	root.AddComponent<NameComponent>("Character");
+	root.AddComponent<Transform3DComponent>();
+	Entity body = scene->CreateEmptyEntity();
+	body.AddComponent<NameComponent>("Body");
+	body.AddComponent<Transform3DComponent>();
+	body.AddComponent<SkinnedMeshRendererComponent>().Model = k_ModelGuid;
+	body.SetParent(root);
+	AnimatorComponent& animator = root.AddComponent<AnimatorComponent>();
+	animator.Controller = k_ControllerGuid;
+	auto& renderer = body.GetComponent<SkinnedMeshRendererComponent>();
+
+	AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+	AnimatorRuntime* runtime = animator.Runtime.Get();
+	REQUIRE(runtime);
+	CHECK(runtime->GetRig() == body.GetHandle());
+	CHECK(runtime->GetRigClipNames() == std::vector<std::string>{ "Bend", "Wave" });
+	CHECK(renderer.DrivenBy == root.GetHandle());
+	REQUIRE(SkinnedMeshAnimationSystem::IsDrivenByAnimator(renderer));
+	CHECK(renderer.AnimatorPose.BlendCount == 1);
+	CHECK(renderer.AnimatorPose.Blend[0].Clip == 0);
+	CHECK(SkinnedMeshAnimationSystem::GetDrawnPose(renderer, *data) == renderer.AnimatorPose);
+
+	// The unknown model clip is reported with the clips the model has.
+	const auto& errors = runtime->GetBindingErrors();
+	REQUIRE(errors.size() == 1);
+	CHECK(errors[0].find("'Nope'") != std::string::npos);
+	CHECK(errors[0].find("Bend, Wave") != std::string::npos);
+
+	SUBCASE("Blend trees mix model clips in one shared phase") {
+		runtime->SetFloat("Speed", 0.5f);
+		// Bend (1 s) and Wave (2 s) half each: one cycle lasts 1.5 s.
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.75f, false);
+		const SkeletalPoseRequest& pose = renderer.AnimatorPose;
+		REQUIRE(pose.BlendCount == 2);
+		CHECK(pose.Blend[0].Clip == 0);
+		CHECK(pose.Blend[0].Time == doctest::Approx(0.5f));
+		CHECK(pose.Blend[0].Weight == doctest::Approx(0.5f));
+		CHECK(pose.Blend[1].Clip == 1);
+		CHECK(pose.Blend[1].Time == doctest::Approx(1.0f));
+		CHECK(pose.Blend[1].Weight == doctest::Approx(0.5f));
+		// Both are at 45 degrees; the mix stays there.
+		CheckNear(PositionOf(Skin(*data, pose)[2]), { -std::sqrt(0.5f), 1.0f + std::sqrt(0.5f), 0.0f });
+	}
+	SUBCASE("A state without model clips keeps the rig's last pose") {
+		AnimatorController withEmpty = controller;
+		AnimatorState idle;
+		idle.Name = "Idle";
+		withEmpty.States.push_back(idle);
+		AnimatorControllerLibrary::Set(k_ControllerGuid, withEmpty);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.5f, false);
+		const SkeletalPoseRequest before = renderer.AnimatorPose;
+		REQUIRE(runtime->Play("Idle", 0.0f));
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.5f, false);
+		CHECK(renderer.AnimatorPose == before);
+		CHECK(renderer.DrivenBy == root.GetHandle());
+	}
+	SUBCASE("The renderer plays on its own again once the Animator stops previewing") {
+		SkinnedMeshAnimationSystem system;
+		animator.ApplyInEditMode = true;
+		system.OnPreRender(*scene);
+		CHECK(renderer.DrivenBy == root.GetHandle());
+		animator.ApplyInEditMode = false;
+		system.OnPreRender(*scene);
+		CHECK(renderer.DrivenBy == entt::null);
+		CHECK_FALSE(SkinnedMeshAnimationSystem::IsDrivenByAnimator(renderer));
+	}
+	SUBCASE("A controller without model clips releases the rig") {
+		AnimatorController plain;
+		AnimatorState idle;
+		idle.Name = "Idle";
+		plain.States = { idle };
+		AnimatorControllerLibrary::Set(k_ControllerGuid, plain);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.1f, false);
+		CHECK(runtime->GetRig() == entt::null);
+		CHECK(renderer.DrivenBy == entt::null);
+	}
+	SUBCASE("Model clips round-trip through the controller file") {
+		const AnimatorController loaded = AnimatorControllerFromJson(Json::Parse(Json::Stringify(AnimatorControllerToJson(controller))));
+		CHECK(loaded == controller);
+		CHECK(AnimatorControllerToJson(controller).FindMember("version")->AsIntOr(0) == k_AnimatorControllerFormatVersion);
+	}
+}
+
+TEST_CASE("Animator layers mask bones of a rig and add on top of the base pose") {
+	constexpr uint64_t k_ModelGuid = 0xB0127101;
+	constexpr uint64_t k_ControllerGuid = 0xB0127102;
+	struct Cleanup {
+		~Cleanup() { MeshLibrary::Invalidate(k_ModelGuid); AnimatorControllerLibrary::Invalidate(k_ControllerGuid); }
+	} cleanup;
+
+	const TestModel model;
+	const std::string json = model.EmbeddedJson();
+	MeshAsset asset;
+	REQUIRE(ParseGltf(AsBytes(json), nullptr, asset));
+	// "Bent" holds Spine at 90 degrees (the end of "Bend").
+	auto data = std::make_shared<SkinnedMeshData>(*asset.Skin);
+	SkeletalClip bent = data->Clips[0];
+	bent.Name = "Bent";
+	for (SkeletalChannel& channel : bent.Channels) channel.Values[0] = channel.Values[1];
+	data->Clips.push_back(bent);
+	asset.Skin = data;
+	REQUIRE(MeshLibrary::StoreLoadedAsset(k_ModelGuid, "animator-layer-test.gltf", std::move(asset)));
+
+	auto stateOf = [](const char* name, const char* clip, float speed = 1.0f) {
+		AnimatorState state;
+		state.Name = name;
+		state.ModelClip = clip;
+		state.Speed = speed;
+		return state;
+	};
+	AnimatorController controller;
+	// The base holds the rest pose: Bend frozen at its first frame.
+	controller.States = { stateOf("Rest", "Bend", 0.0f) };
+	AnimatorLayer upper;
+	upper.Name = "Upper";
+	upper.States = { stateOf("Bent", "Bent") };
+	controller.Layers = { upper };
+
+	auto scene = Scene::CreateDetachedScene("Animator rig layers");
+	Entity root = scene->CreateEmptyEntity();
+	root.AddComponent<NameComponent>("Character");
+	root.AddComponent<Transform3DComponent>();
+	root.AddComponent<SkinnedMeshRendererComponent>().Model = k_ModelGuid;
+	AnimatorComponent& animator = root.AddComponent<AnimatorComponent>();
+	animator.Controller = k_ControllerGuid;
+	auto& renderer = root.GetComponent<SkinnedMeshRendererComponent>();
+	auto top = [&]() { return PositionOf(Skin(*data, renderer.AnimatorPose)[2]); };
+	auto run = [&](const AnimatorController& c, float dt = 0.0f) {
+		AnimatorControllerLibrary::Set(k_ControllerGuid, c);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, dt, false);
+	};
+	const float h = std::sqrt(0.5f);
+
+	SUBCASE("A bone in the mask brings its children along") {
+		controller.Layers[0].Mask.Bones = { "Hip" };
+		run(controller);
+		REQUIRE(renderer.AnimatorPose.LayerCount == 1);
+		CheckNear(top(), { -1.0f, 1.0f, 0.0f });
+		CHECK(animator.Runtime.Get()->GetBindingErrors().empty());
+	}
+	SUBCASE("Bones outside the mask keep the base pose") {
+		controller.Layers[0].Mask.Bones = { "Body" };
+		run(controller);
+		CheckNear(top(), { 0.0f, 2.0f, 0.0f });
+	}
+	SUBCASE("The layer weight blends the override") {
+		controller.Layers[0].Weight = 0.5f;
+		run(controller);
+		CheckNear(top(), { -h, 1.0f + h, 0.0f });
+	}
+	SUBCASE("An additive layer adds the clip's change from its first frame") {
+		// Base bent by 90 degrees, plus half of Bend (0 -> 45 degrees) on top: 135 degrees.
+		controller.States = { stateOf("Bent", "Bent") };
+		controller.Layers[0].Blending = AnimatorLayerBlending::Additive;
+		controller.Layers[0].States = { stateOf("Bend", "Bend") };
+		run(controller, 0.5f);
+		CheckNear(top(), { -h, 1.0f - h, 0.0f });
+	}
+	SUBCASE("Unknown mask bones are reported") {
+		controller.Layers[0].Mask.Bones = { "Spine", "Tail" };
+		run(controller);
+		const auto& errors = animator.Runtime.Get()->GetBindingErrors();
+		REQUIRE(errors.size() == 1);
+		CHECK(errors[0].find("mask bone 'Tail'") != std::string::npos);
+		CheckNear(top(), { -1.0f, 1.0f, 0.0f });
+	}
 }
 
 TEST_CASE("Bone queries use current ancestor transforms without propagating the whole scene") {

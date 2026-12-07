@@ -222,7 +222,11 @@ The Web, Android arm64 and iOS arm64 builders accept prepared Bolt modules when 
 
 Use the Funke-enabled host compiler and a matching **target SDK**. Set `BOLT_WEB_SDK`, `BOLT_ANDROID_SDK` or `BOLT_IOS_SDK` to its extracted root or the matching compiler source tree. Modules using ordinary AOT functions can compile the SDK diagnostics with the player toolchain. Modules embedding the Bolt interpreter require its target archive. The archive must match the player's architecture and toolchain, including the WebAssembly pointer width and exception ABI. An older installed platform package can shadow the checkout package. Select the updated packages with `FUNKE_PLATFORM_PACKAGES` pointing to the checkout's `platforms` directory before starting the editor.
 
-**Verification status.** A procedural Bolt asset exported through the CLI, ran in Chrome and logged its verification value after moving its entity in the running Funke scene. The Android NDK compiled the generated module for arm64. Android exports containing Bolt use minimum API 29, matching the Bolt Android SDK. With the installed Funke-enabled emitter, the EntityMover class and Funke script library passed type checking but the emitter exited with a Windows access violation during Web, Android and iOS code generation. A successful export of this class, an Android device run and an iOS device run are pending. visionOS needs its own platform builder.
+**Verified December 3, 2026.** The Bolt-only movement fixture passed in Chrome 158 on Windows (Web Development) and on a physical Pixel 9a running Android 17 (arm64 Release). Its single procedural script moved a sprite from X = −2 to X = +2 in 32 steps. Both players logged `571206030032` once and rendered the sprite at X = +2. Android exports with Bolt require API 29 or later. [Test project and script](../../../Tests/Fixtures/BoltOnlyPlayer/Assets/Scripts/MovementProbe.bolt)
+
+The same scene with a class derived from `EntityScript` failed to export on both targets with compiler build `xxh64-3016d797f338ed8a`. The Web compiler rejected generated 8-byte layout assertions for 4-byte WebAssembly types. The Android compiler encountered an incomplete `Funke.Vector3` in the generated C++. To repeat the class test, copy the variant over `Assets/Scripts/MovementProbe.bolt` in a copy of the project and build its Web and Android profiles. [EntityScript variant](../../../Tests/Fixtures/BoltOnlyPlayer/Variants/EntityScript/MovementProbe.bolt)
+
+An earlier iOS export of EntityMover passed type checking and failed during code generation. An iOS device run is still pending. visionOS needs its own platform builder.
 
 ## Entity creation and cloning
 
@@ -333,6 +337,36 @@ A separate seven-round run alternated the order of C# and LLVM, using the same t
 The previous LLVM entry point made 26 unconditional calls to `br_zero`, clearing 5,360 bytes of temporary storage before the first call-depth check. This included collision data on every ordinary update. The dispatcher also searched the attachment table for each callback. Funke now retains a stable, Bolt-owned slot per script instance. Started and enabled instances go straight to their update callback. Destruction retires the slot and replacing the module invalidates cached addresses. The position binding resolves the current entity directly after validating its ID. Other entity references use the usual scene lookup, and world-position writes use the engine's shared parent-transform and dirty-state logic.
 
 LLVM guards direct calls by the receiver's runtime type. For fixed-count loops over private scalar locals, the JIT can charge the instruction budget once when the available budget covers the entire loop. In that build, shared or insufficient budgets used ordinary checks. A proven constant remainder or mask can bound the carried value and its intermediate results, allowing 32-bit arithmetic for all iterations. Out-of-range inputs use the original checked arithmetic. The native tests cover budget exhaustion, overflow and out-of-range inputs. Six Funke scripting integration cases passed 87 assertions per Bolt profile, including attachment destruction and reuse. [Compiler changes and native regression tests](../../../scripts/bolt/patches/0004-llvm-entity-updates.patch)
+
+## Fast-JIT cold compilation
+
+Funke supplies its scripting API as embedded Bolt sources. For the movement fixture, a fresh compiler receives 15 source units totalling 1,317,050 bytes. Previously, Fast-JIT treated the embedded wrappers as application code and analyzed and generated native code for unused methods. The host now identifies the engine library sources by name. Their declarations remain available, and the compiler follows references from gameplay code. Script assets and generated entry points retain full checking. Reflection and virtual dispatch still bring in the methods they require. Older compiler hosts use the existing eager path. [Bolt compiler change and regression tests](../../../scripts/bolt/patches/0011-host-library-cold-compilation.patch)
+
+| Measurement | Previous Bolt Fast-JIT | Updated Bolt Fast-JIT | C# Release |
+| --- | ---: | ---: | ---: |
+| First compile from source | 4.07 s | 2.63 s | 2.78 s |
+| First movement update, including script startup | 4.54 s | 4.04 s | 0.48 s |
+| Numeric literal edit | 7.28 ms | 8.86 ms | 15.08 ms |
+| Numeric literal edit through the first updated tick | 8.04 ms | 9.33 ms | 52.64 ms |
+
+Windows 11 x64, Ryzen 9 7900X, .NET SDK 10.0.403, December 2, 2026. The same Release EntityScript benchmark ran three rounds with alternating baseline and updated processes. All three edit cases start from the same unmodified source, yielding nine independent first-compilation times per language and build. Each fresh process used warm filesystem caches. The C# compile timer starts after CLR initialization and project restore and includes MSBuild evaluation and Roslyn emission. For the separate first-update benchmark, C# loads a prebuilt assembly and Bolt compiles on first use. These are elapsed times on a workstation with other builds active.
+
+A separate compiler trace measured the first Bolt validation at 3.62 s in the frontend and 1.24 s in native code generation before the change, then 1.40 s and 0.30 s respectively. The compiler still reads the engine declarations on a cold start. To repeat the measurement, run the entity benchmark with `--profiles cs fast --rounds 3 --compile-edits literal expression declaration`. [Raw runs, phase timings and binary fingerprints](../../../Tests/Fixtures/BoltScripts/results/windows-x64-fast-jit-cold-start-20261202.json)
+
+## Fast-JIT hot reload and native job generations
+
+Funke gives every compiled generation a unique ID so a queued job retains the code that created it. Fast-JIT reads that ID from a scalar local in a small generated source unit. This keeps the generic jobs library identical across reloads and lets the compiler update the ID and the user’s numeric operand in the same pass. In a compiler trace of eight literal edits, each edit reused all 220 files and emitted zero methods. Previously, embedding the ID directly in the jobs library forced a full native compilation even for a one-digit change.
+
+Windows x64 Release on a Ryzen 9 7900X, December 2, 2026. Each cell is the median of three fresh processes, with eight verified edits per process. Bolt edit time includes installing the compiled image. C# edit time ends when Roslyn writes the assembly. The last row includes the first updated game tick for both.
+
+| Measurement | Previous Bolt Fast-JIT | Updated Bolt Fast-JIT | C# Release, rerun |
+| --- | ---: | ---: | ---: |
+| Numeric literal edit | 1,992.76 ms | 4.52 ms | 14.42 ms |
+| Expression edit | 4,003.99 ms | 6.72 ms | 18.40 ms |
+| Private helper declaration and call edit | 2,003.85 ms | 8.23 ms | 13.71 ms |
+| Literal edit through the first updated tick | 1,993.36 ms | 5.26 ms | 45.17 ms |
+
+Run the entity comparison with `--profiles cs fast --rounds 3 --compile-edits literal expression declaration` to repeat these cases. The report includes all runs, the engine and SDK hashes, and the separate compiler traces. [Benchmark results](../../../Tests/Fixtures/BoltScripts/results/windows-x64-fast-jit-job-image-hot-reload-20261202.json)
 
 ## Method-level Fast-JIT compilation in Funke
 

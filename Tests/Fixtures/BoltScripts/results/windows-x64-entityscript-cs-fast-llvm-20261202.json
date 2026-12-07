@@ -1,0 +1,842 @@
+{
+  "version": "Bolt 0.1.0 (x86_64-pc-windows-msvc)",
+  "system": "Windows-11-10.0.26300-SP0",
+  "dotnet_sdk": "10.0.403",
+  "compiler": "BoltCompiler.dll",
+  "compiler_sha256": "dc72d459c68656b610b5024e1b6f38d72731d7218dc93e763327c7f296d4a4aa",
+  "llvm": "LLVM-C.dll",
+  "llvm_sha256": "1ad575b3b309ba04d213eeae1db79539e9d04e27a62f3d534c565014cd1cbf07",
+  "runs": [
+    {
+      "round": 1,
+      "workload": "compile",
+      "profile": "cs",
+      "cold_ms": 1692.0169,
+      "edit_ms": 14.1484,
+      "reload_ms": 40.7684
+    },
+    {
+      "round": 1,
+      "workload": "compile",
+      "profile": "fast",
+      "cold_ms": 2087.0338,
+      "edit_ms": 1992.7617,
+      "reload_ms": 1993.3589
+    },
+    {
+      "round": 1,
+      "workload": "compile",
+      "profile": "llvm",
+      "cold_ms": 10837.6882,
+      "edit_ms": 10667.7537,
+      "reload_ms": 10668.3533
+    },
+    {
+      "round": 1,
+      "workload": "compile_expression",
+      "profile": "fast",
+      "cold_ms": 2058.4426,
+      "edit_ms": 4003.9911,
+      "reload_ms": 4005.0563
+    },
+    {
+      "round": 1,
+      "workload": "compile_expression",
+      "profile": "llvm",
+      "cold_ms": 24770.9449,
+      "edit_ms": 11188.6125,
+      "reload_ms": 11189.3205
+    },
+    {
+      "round": 1,
+      "workload": "compile_expression",
+      "profile": "cs",
+      "cold_ms": 1580.1425,
+      "edit_ms": 12.8494,
+      "reload_ms": 36.219
+    },
+    {
+      "round": 1,
+      "workload": "compile_declaration",
+      "profile": "llvm",
+      "cold_ms": 11732.7219,
+      "edit_ms": 10882.9292,
+      "reload_ms": 10883.4861
+    },
+    {
+      "round": 1,
+      "workload": "compile_declaration",
+      "profile": "cs",
+      "cold_ms": 1566.5267,
+      "edit_ms": 13.0716,
+      "reload_ms": 37.0798
+    },
+    {
+      "round": 1,
+      "workload": "compile_declaration",
+      "profile": "fast",
+      "cold_ms": 2027.0792,
+      "edit_ms": 1931.0853,
+      "reload_ms": 1931.6719
+    },
+    {
+      "round": 1,
+      "workload": "move",
+      "profile": "cs",
+      "core_ms": 64.8839,
+      "assembly_ms": 77.6516,
+      "first_ms": 15.0102,
+      "update_ms": 0.331806,
+      "startup_ms": 157.5457
+    },
+    {
+      "round": 1,
+      "workload": "move",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 2159.2604,
+      "update_ms": 0.342981,
+      "startup_ms": 2159.2604
+    },
+    {
+      "round": 1,
+      "workload": "move",
+      "profile": "llvm",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 11270.2996,
+      "update_ms": 0.220794,
+      "startup_ms": 11270.2996
+    },
+    {
+      "round": 1,
+      "workload": "compute",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 2011.253,
+      "update_ms": 1.609269,
+      "startup_ms": 2011.253
+    },
+    {
+      "round": 1,
+      "workload": "compute",
+      "profile": "llvm",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 10465.9167,
+      "update_ms": 0.816706,
+      "startup_ms": 10465.9167
+    },
+    {
+      "round": 1,
+      "workload": "compute",
+      "profile": "cs",
+      "core_ms": 63.1144,
+      "assembly_ms": 80.0192,
+      "first_ms": 15.5818,
+      "update_ms": 1.03035,
+      "startup_ms": 158.7154
+    },
+    {
+      "round": 2,
+      "workload": "compile",
+      "profile": "fast",
+      "cold_ms": 2127.9496,
+      "edit_ms": 1886.9238,
+      "reload_ms": 1887.5136
+    },
+    {
+      "round": 2,
+      "workload": "compile",
+      "profile": "llvm",
+      "cold_ms": 10135.1216,
+      "edit_ms": 10374.1066,
+      "reload_ms": 10374.7431
+    },
+    {
+      "round": 2,
+      "workload": "compile",
+      "profile": "cs",
+      "cold_ms": 1581.3103,
+      "edit_ms": 9.6601,
+      "reload_ms": 30.952
+    },
+    {
+      "round": 2,
+      "workload": "compile_expression",
+      "profile": "llvm",
+      "cold_ms": 9985.1957,
+      "edit_ms": 11061.782,
+      "reload_ms": 11062.3606
+    },
+    {
+      "round": 2,
+      "workload": "compile_expression",
+      "profile": "cs",
+      "cold_ms": 1622.4339,
+      "edit_ms": 12.9503,
+      "reload_ms": 36.9089
+    },
+    {
+      "round": 2,
+      "workload": "compile_expression",
+      "profile": "fast",
+      "cold_ms": 2066.1181,
+      "edit_ms": 1915.1509,
+      "reload_ms": 1915.8117
+    },
+    {
+      "round": 2,
+      "workload": "compile_declaration",
+      "profile": "cs",
+      "cold_ms": 1555.1212,
+      "edit_ms": 9.0412,
+      "reload_ms": 31.865
+    },
+    {
+      "round": 2,
+      "workload": "compile_declaration",
+      "profile": "fast",
+      "cold_ms": 2029.3133,
+      "edit_ms": 2003.8526,
+      "reload_ms": 2004.5039
+    },
+    {
+      "round": 2,
+      "workload": "compile_declaration",
+      "profile": "llvm",
+      "cold_ms": 11330.3888,
+      "edit_ms": 11888.4374,
+      "reload_ms": 11889.1241
+    },
+    {
+      "round": 2,
+      "workload": "move",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 3478.2356,
+      "update_ms": 0.369113,
+      "startup_ms": 3478.2356
+    },
+    {
+      "round": 2,
+      "workload": "move",
+      "profile": "llvm",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 24012.794,
+      "update_ms": 0.356269,
+      "startup_ms": 24012.794
+    },
+    {
+      "round": 2,
+      "workload": "move",
+      "profile": "cs",
+      "core_ms": 197.4085,
+      "assembly_ms": 135.7339,
+      "first_ms": 35.4892,
+      "update_ms": 0.432319,
+      "startup_ms": 368.6316
+    },
+    {
+      "round": 2,
+      "workload": "compute",
+      "profile": "llvm",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 30465.1029,
+      "update_ms": 1.263338,
+      "startup_ms": 30465.1029
+    },
+    {
+      "round": 2,
+      "workload": "compute",
+      "profile": "cs",
+      "core_ms": 185.6855,
+      "assembly_ms": 146.5251,
+      "first_ms": 29.045,
+      "update_ms": 1.476656,
+      "startup_ms": 361.2556
+    },
+    {
+      "round": 2,
+      "workload": "compute",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 6534.8927,
+      "update_ms": 3.570531,
+      "startup_ms": 6534.8927
+    },
+    {
+      "round": 3,
+      "workload": "compile",
+      "profile": "llvm",
+      "cold_ms": 18295.2087,
+      "edit_ms": 14000.5186,
+      "reload_ms": 14001.0978
+    },
+    {
+      "round": 3,
+      "workload": "compile",
+      "profile": "cs",
+      "cold_ms": 2503.0427,
+      "edit_ms": 18.2741,
+      "reload_ms": 47.098
+    },
+    {
+      "round": 3,
+      "workload": "compile",
+      "profile": "fast",
+      "cold_ms": 2969.9437,
+      "edit_ms": 2274.7991,
+      "reload_ms": 2275.4255
+    },
+    {
+      "round": 3,
+      "workload": "compile_expression",
+      "profile": "cs",
+      "cold_ms": 1825.2245,
+      "edit_ms": 15.1517,
+      "reload_ms": 44.2558
+    },
+    {
+      "round": 3,
+      "workload": "compile_expression",
+      "profile": "fast",
+      "cold_ms": 2672.4258,
+      "edit_ms": 4751.157,
+      "reload_ms": 4752.1079
+    },
+    {
+      "round": 3,
+      "workload": "compile_expression",
+      "profile": "llvm",
+      "cold_ms": 17227.8054,
+      "edit_ms": 10988.7268,
+      "reload_ms": 10989.4536
+    },
+    {
+      "round": 3,
+      "workload": "compile_declaration",
+      "profile": "fast",
+      "cold_ms": 2199.6935,
+      "edit_ms": 2061.7672,
+      "reload_ms": 2062.557
+    },
+    {
+      "round": 3,
+      "workload": "compile_declaration",
+      "profile": "llvm",
+      "cold_ms": 11887.5819,
+      "edit_ms": 12123.4888,
+      "reload_ms": 12124.4044
+    },
+    {
+      "round": 3,
+      "workload": "compile_declaration",
+      "profile": "cs",
+      "cold_ms": 2580.1268,
+      "edit_ms": 19.0692,
+      "reload_ms": 52.222
+    },
+    {
+      "round": 3,
+      "workload": "move",
+      "profile": "llvm",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 13384.4597,
+      "update_ms": 0.219169,
+      "startup_ms": 13384.4597
+    },
+    {
+      "round": 3,
+      "workload": "move",
+      "profile": "cs",
+      "core_ms": 69.1556,
+      "assembly_ms": 104.0244,
+      "first_ms": 17.2892,
+      "update_ms": 0.27315,
+      "startup_ms": 190.4692
+    },
+    {
+      "round": 3,
+      "workload": "move",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 2259.9849,
+      "update_ms": 0.33655,
+      "startup_ms": 2259.9849
+    },
+    {
+      "round": 3,
+      "workload": "compute",
+      "profile": "cs",
+      "core_ms": 68.0866,
+      "assembly_ms": 75.9144,
+      "first_ms": 15.9824,
+      "update_ms": 1.015056,
+      "startup_ms": 159.98340000000002
+    },
+    {
+      "round": 3,
+      "workload": "compute",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 2443.1364,
+      "update_ms": 1.588194,
+      "startup_ms": 2443.1364
+    },
+    {
+      "round": 3,
+      "workload": "compute",
+      "profile": "llvm",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 11134.7027,
+      "update_ms": 0.803256,
+      "startup_ms": 11134.7027
+    }
+  ],
+  "medians": {
+    "compile": {
+      "llvm": {
+        "cold_ms": 10837.6882,
+        "edit_ms": 10667.7537,
+        "reload_ms": 10668.3533
+      },
+      "cs": {
+        "cold_ms": 1692.0169,
+        "edit_ms": 14.1484,
+        "reload_ms": 40.7684
+      },
+      "fast": {
+        "cold_ms": 2127.9496,
+        "edit_ms": 1992.7617,
+        "reload_ms": 1993.3589
+      }
+    },
+    "compile_expression": {
+      "cs": {
+        "cold_ms": 1622.4339,
+        "edit_ms": 12.9503,
+        "reload_ms": 36.9089
+      },
+      "fast": {
+        "cold_ms": 2066.1181,
+        "edit_ms": 4003.9911,
+        "reload_ms": 4005.0563
+      },
+      "llvm": {
+        "cold_ms": 17227.8054,
+        "edit_ms": 11061.782,
+        "reload_ms": 11062.3606
+      }
+    },
+    "compile_declaration": {
+      "fast": {
+        "cold_ms": 2029.3133,
+        "edit_ms": 2003.8526,
+        "reload_ms": 2004.5039
+      },
+      "llvm": {
+        "cold_ms": 11732.7219,
+        "edit_ms": 11888.4374,
+        "reload_ms": 11889.1241
+      },
+      "cs": {
+        "cold_ms": 1566.5267,
+        "edit_ms": 13.0716,
+        "reload_ms": 37.0798
+      }
+    },
+    "move": {
+      "llvm": {
+        "core_ms": 0.0,
+        "assembly_ms": 0.0,
+        "first_ms": 13384.4597,
+        "update_ms": 0.220794,
+        "startup_ms": 13384.4597
+      },
+      "cs": {
+        "core_ms": 69.1556,
+        "assembly_ms": 104.0244,
+        "first_ms": 17.2892,
+        "update_ms": 0.331806,
+        "startup_ms": 190.4692
+      },
+      "fast": {
+        "core_ms": 0.0,
+        "assembly_ms": 0.0,
+        "first_ms": 2259.9849,
+        "update_ms": 0.342981,
+        "startup_ms": 2259.9849
+      }
+    },
+    "compute": {
+      "cs": {
+        "core_ms": 68.0866,
+        "assembly_ms": 80.0192,
+        "first_ms": 15.9824,
+        "update_ms": 1.03035,
+        "startup_ms": 159.98340000000002
+      },
+      "fast": {
+        "core_ms": 0.0,
+        "assembly_ms": 0.0,
+        "first_ms": 2443.1364,
+        "update_ms": 1.609269,
+        "startup_ms": 2443.1364
+      },
+      "llvm": {
+        "core_ms": 0.0,
+        "assembly_ms": 0.0,
+        "first_ms": 11134.7027,
+        "update_ms": 0.816706,
+        "startup_ms": 11134.7027
+      }
+    }
+  },
+  "context": {
+    "date": "2026-12-02",
+    "cpu": "AMD Ryzen 9 7900X, 12 cores / 24 logical processors",
+    "architecture": "Windows x64",
+    "engine_configuration": "Release",
+    "repository_commit": "9382c30f9b5e6e677c28089784131bc2174fcadc",
+    "binaries": {
+      "Funke-Engine-Tests.exe": "702cdf9aae570278e06372088a3296c6166226fe1d2cb438c3b52eb7e1c6ac67",
+      "Funke-Engine.dll": "a708ff0ef4b20e684c65ff5cf1eee48c212228ded37039bf537fc53b9fcbe281",
+      "Funke-ScriptCompiler.dll": "1f5b6fdbced536529c79566d186182c4c53ddb98dadfffa1db42327485a5f6d0",
+      "Funke-ScriptCore.dll": "fbc1c8511b7b3bc1c59acf88c5f200a754ba1184e94f7877e744667df389e0c0",
+      "BoltRuntime.dll": "7444a1066680071e7faf9a07a1b7e14c26b9d25a209c5de291a1456528b5d6c3",
+      "BoltCompiler.dll": "dc72d459c68656b610b5024e1b6f38d72731d7218dc93e763327c7f296d4a4aa",
+      "LLVM-C.dll": "1ad575b3b309ba04d213eeae1db79539e9d04e27a62f3d534c565014cd1cbf07"
+    },
+    "fixtures": {
+      "Move.cs": "96dfc5641d34830e4911269728bbe66f03cc4e5c20b19e46454e8c7dc3caf62c",
+      "EntityMove.bolt": "01b13853a2a7cbb46f94afddf50c5aa17ae6c8845624f8c8721919cb2b50d566",
+      "Compute.cs": "327c42f377d7603ea6539166d0993c2c275676d71ac02d3919f994f471b79c99",
+      "EntityCompute.bolt": "7ed77c2ebba4bb94e41d819dbdd9f05a857773104ecaefff7810005d38779d9f",
+      "BenchmarkScripts.csproj": "56fa2b3aad08a05a16d661b284918bc054865922bb96f90e602163eb5df33899",
+      "benchmark.py": "969e3e5307635d181ad5db9bd64182def5d46b560e16ffff790be6c096df0cee",
+      "BoltScriptBenchmarkTests.cpp": "8dc63e537ed7d0ec6af16b54be3418ba6ff9b168175b40f6c60882e8798ed3e9"
+    },
+    "llvm_toolchain": "clang version 23.1.2 (https://github.com/llvm/llvm-project 85ac560262434c9ccfc0c183ec22d4138ed647fb)",
+    "command": "python Tests/Fixtures/BoltScripts/benchmark.py --sdk-bin <Funke SDK bin> --llvm <LLVM-C.dll> --rounds 3 --compile-edits literal expression declaration --output <report.json>",
+    "method": {
+      "profiles": {
+        "cs": "C# Release, CoreCLR and in-process Roslyn",
+        "fast": "Bolt Runtime, Fast-JIT",
+        "llvm": "Bolt LLVM Release JIT"
+      },
+      "rounds": 3,
+      "edits_per_process": 8,
+      "entities": 1000,
+      "warmup_frames": 256,
+      "timed_batches": 31,
+      "frames_per_batch": 16,
+      "units": "milliseconds",
+      "aggregation": "Profiles rotated in each round. Each workload/profile uses a fresh process. Per-edit times are medians over eight edits. update_ms is the median of 31 batch averages. Summary values are medians across the three processes per workload/profile.",
+      "cold_ms": "First compile in a fresh process. C# measures in-process compilation including project evaluation after project restore and CoreCLR setup. Bolt measures ValidateFiles on the source.",
+      "edit_ms": "From the successful source write through Roslyn compilation or Bolt PollChanges(true). Source writes and editor polling delay are excluded.",
+      "reload_ms": "From the start of edit compilation until the first updated entity tick completes. Behavior is checked on every edit.",
+      "update_ms": "ScriptSystem.Update only, without physics or rendering. Movement updates cached Transform2D positions. Compute adds 256 dependent 64-bit arithmetic iterations per entity per frame. Final local and world transform positions are checked for every entity.",
+      "startup_ms": "Core and assembly load plus first update. C# uses a precompiled user assembly. Bolt compiles on first use."
+    },
+    "timing_conditions": "Rounds two and three overlapped other native builds, with varying CPU contention. A different build subsequently replaced the shared ScriptCore assembly. The partial third round was excluded and repeated using an isolated copy of the original engine, SDK, compiler and ScriptCore, verified by SHA-256. Round one and round two had completed before the replacement. Repository commit records the checkout at the start; binary hashes identify the build tested."
+  },
+  "summary_ms": {
+    "first_compile": {
+      "cs": {
+        "median": 1622.4339,
+        "range": [
+          1555.1212,
+          2580.1268
+        ],
+        "processes": 9
+      },
+      "fast": {
+        "median": 2087.0338,
+        "range": [
+          2027.0792,
+          2969.9437
+        ],
+        "processes": 9
+      },
+      "llvm": {
+        "median": 11732.7219,
+        "range": [
+          9985.1957,
+          24770.9449
+        ],
+        "processes": 9
+      }
+    },
+    "compile_edit_ms": {
+      "cs": {
+        "median": 14.1484,
+        "range": [
+          9.6601,
+          18.2741
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 1992.7617,
+        "range": [
+          1886.9238,
+          2274.7991
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 10667.7537,
+        "range": [
+          10374.1066,
+          14000.5186
+        ],
+        "processes": 3
+      }
+    },
+    "compile_reload_ms": {
+      "cs": {
+        "median": 40.7684,
+        "range": [
+          30.952,
+          47.098
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 1993.3589,
+        "range": [
+          1887.5136,
+          2275.4255
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 10668.3533,
+        "range": [
+          10374.7431,
+          14001.0978
+        ],
+        "processes": 3
+      }
+    },
+    "compile_expression_edit_ms": {
+      "cs": {
+        "median": 12.9503,
+        "range": [
+          12.8494,
+          15.1517
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 4003.9911,
+        "range": [
+          1915.1509,
+          4751.157
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 11061.782,
+        "range": [
+          10988.7268,
+          11188.6125
+        ],
+        "processes": 3
+      }
+    },
+    "compile_expression_reload_ms": {
+      "cs": {
+        "median": 36.9089,
+        "range": [
+          36.219,
+          44.2558
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 4005.0563,
+        "range": [
+          1915.8117,
+          4752.1079
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 11062.3606,
+        "range": [
+          10989.4536,
+          11189.3205
+        ],
+        "processes": 3
+      }
+    },
+    "compile_declaration_edit_ms": {
+      "cs": {
+        "median": 13.0716,
+        "range": [
+          9.0412,
+          19.0692
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 2003.8526,
+        "range": [
+          1931.0853,
+          2061.7672
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 11888.4374,
+        "range": [
+          10882.9292,
+          12123.4888
+        ],
+        "processes": 3
+      }
+    },
+    "compile_declaration_reload_ms": {
+      "cs": {
+        "median": 37.0798,
+        "range": [
+          31.865,
+          52.222
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 2004.5039,
+        "range": [
+          1931.6719,
+          2062.557
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 11889.1241,
+        "range": [
+          10883.4861,
+          12124.4044
+        ],
+        "processes": 3
+      }
+    },
+    "move_startup_ms": {
+      "cs": {
+        "median": 190.4692,
+        "range": [
+          157.5457,
+          368.6316
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 2259.9849,
+        "range": [
+          2159.2604,
+          3478.2356
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 13384.4597,
+        "range": [
+          11270.2996,
+          24012.794
+        ],
+        "processes": 3
+      }
+    },
+    "move_update_ms": {
+      "cs": {
+        "median": 0.331806,
+        "range": [
+          0.27315,
+          0.432319
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 0.342981,
+        "range": [
+          0.33655,
+          0.369113
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 0.220794,
+        "range": [
+          0.219169,
+          0.356269
+        ],
+        "processes": 3
+      }
+    },
+    "compute_startup_ms": {
+      "cs": {
+        "median": 159.98340000000002,
+        "range": [
+          158.7154,
+          361.2556
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 2443.1364,
+        "range": [
+          2011.253,
+          6534.8927
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 11134.7027,
+        "range": [
+          10465.9167,
+          30465.1029
+        ],
+        "processes": 3
+      }
+    },
+    "compute_update_ms": {
+      "cs": {
+        "median": 1.03035,
+        "range": [
+          1.015056,
+          1.476656
+        ],
+        "processes": 3
+      },
+      "fast": {
+        "median": 1.609269,
+        "range": [
+          1.588194,
+          3.570531
+        ],
+        "processes": 3
+      },
+      "llvm": {
+        "median": 0.816706,
+        "range": [
+          0.803256,
+          1.263338
+        ],
+        "processes": 3
+      }
+    }
+  }
+}

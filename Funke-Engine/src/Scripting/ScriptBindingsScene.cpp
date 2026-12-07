@@ -36,6 +36,7 @@
 #include "Graphics/Gizmo.hpp"
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/RenderSettings.hpp"
+#include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Core/Version.hpp"
 #include "DevTools/DevConsole.hpp"
 #include "DevTools/RunAutomation.hpp"
@@ -995,8 +996,16 @@ namespace Funke {
 		return scene->DestroyRuntimePoints({ids, static_cast<size_t>(count)});
 	}
 
+	static int Funke_Graphics_PresentsSrgb()
+	{
+		// The editor's Game View renders into an RGBA8 Unorm texture whatever the editor window's swap chain uses.
+		if (Application::IsEditor() || !WebGPUBackend::IsInitialized()) return 0;
+		return WebGPUBackend::IsSrgbFormat(WebGPUBackend::GetSurfaceFormat()) ? 1 : 0;
+	}
+
 	void PopulateNonComponentBindings(NativeBindings& b)
 	{
+		b.Graphics_PresentsSrgb = FNK_GUARDED_BINDING(Funke_Graphics_PresentsSrgb);
 		b.RuntimePoints_Create = FNK_GUARDED_BINDING(Funke_RuntimePoints_Create);
 		b.RuntimePoints_Translate = FNK_GUARDED_BINDING(Funke_RuntimePoints_Translate);
 		b.RuntimePoints_Read = FNK_GUARDED_BINDING(Funke_RuntimePoints_Read);

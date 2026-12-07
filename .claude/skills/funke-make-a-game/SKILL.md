@@ -85,7 +85,7 @@ Write down the scenes, the prefabs, the **Data Asset types and their entries** (
 Use the `funke` CLI (`bin/Release-windows-x86_64/Funke-CLI/funke.exe` in the engine repo, next to the Editor in an install). It runs the engine's own code, so prefer it to hand edits.
 - New: `funke create <Name> --path <dir>`. By default, create user projects at `~/Funke/Projects/<Name>` (`%USERPROFILE%\Funke\Projects\<Name>` on Windows). Respect an explicitly requested location. Agent test projects go under `bin-int\_agent\` with `--no-register`. New projects are JSON.
 - Existing: `funke info`. If `assetSerializationFormat` isn't `Json`, run `funke convert --format json`.
-- 3D: add `"modules": ["Funke.3D"]` to `project.json`. Packages (e.g. `Funke.Tween`, `Funke.Tilemap2D`): `funke package add <Id>`.
+- Modules: `funke create` makes a 2D project **without physics** (`"modules": ["Funke.2D"]`). Physics is its own module: `funke package add Funke.Physics2D` before using any `Rigidbody2D`/collider; for 3D `funke package add Funke.3D` + `Funke.Physics3D` (and `funke package remove Funke.2D` for a 3D-only game). Without the module, bodies and colliders do nothing and `GetComponent<Rigidbody2D>()` returns null; `funke validate` and the scene loader warn. Packages (e.g. `Funke.Tween`, `Funke.Tilemap2D`): `funke package add <Id>`.
 - Copy the **templates** you need (see *Templates* below) into the project, then run `funke assets refresh`, which writes the `.meta` files for the copied scripts. Without them, `funke validate` skips its engine load test.
 
 ### 3. Data Asset types, then data

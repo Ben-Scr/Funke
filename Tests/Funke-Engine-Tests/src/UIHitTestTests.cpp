@@ -5,6 +5,7 @@
 
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/RectTransform2DComponent.hpp"
+#include "Components/Tags.hpp"
 #include "Components/UI/MaskComponent.hpp"
 #include "Gui/CircularSliderGeometry.hpp"
 #include "Gui/UIDrawOrder.hpp"
@@ -382,6 +383,29 @@ TEST_CASE("UI keyboard widget changes emit one event through the existing UI eve
 	CHECK(dd.SelectedIndex == 1);
 	events.Update(*ui.ScenePtr);
 	CHECK_FALSE(dd.SelectionChangedThisFrame);
+}
+
+TEST_CASE("UI widgets hidden after a click do not keep reporting it") {
+	Application app;
+	SurfaceGuard surface(0);
+	NavigationFixture ui;
+	UIEventSystem events;
+	auto& interact = ui.Registry.get<InteractableComponent>(ui.First);
+	ui.Step({ .Activate = true });
+	events.Update(*ui.ScenePtr);
+	REQUIRE(interact.IsClicked);
+
+	// C# dispatch also reads disabled entities, so a stale flag would raise Clicked every frame while hidden.
+	ui.Registry.emplace<DisabledTag>(ui.First);
+	events.Update(*ui.ScenePtr);
+	CHECK_FALSE(interact.IsClicked);
+	CHECK_FALSE(interact.IsMouseDown);
+	CHECK_FALSE(interact.IsMouseUp);
+	CHECK_FALSE(interact.IsPressed);
+
+	ui.Registry.remove<DisabledTag>(ui.First);
+	events.Update(*ui.ScenePtr);
+	CHECK_FALSE(interact.IsClicked);
 }
 
 TEST_CASE("UI hit-test rejects points clipped by an ancestor mask")

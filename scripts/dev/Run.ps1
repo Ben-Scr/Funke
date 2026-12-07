@@ -68,8 +68,9 @@ param(
     # Editor only, with -ReloadAfter: remove this engine module (e.g. Funke.2D) right before the reload.
     [string]$RemoveModule = "",
     # Editor only: open these windows once loaded (FUNKE_EDITOR_OPEN): build, buildprofiles, projectsettings,
-    # preferences, packages, profiler, gamestats (the Game View's Stats overlay). projectsettings:graphics (display,
-    # branding, build, ...) also picks the category.
+    # preferences, packages, profiler, gamestats (the Game View's Stats overlay), animation, animator.
+    # projectsettings:graphics (display, branding, build, ...) also picks the category; animator:<state> selects that
+    # state of the selected Animator's controller (combine with -Select).
     [string[]]$OpenWindow = @(),
     # Editor only: select the first entity with this name once loaded and frame it in the 3D Editor View (FUNKE_EDITOR_SELECT).
     [string]$Select = "",
@@ -95,6 +96,8 @@ param(
     # Runtime only: player-data profile; -RealPrefs uses the player's real PlayerPrefs/SaveData.
     [string]$PrefsProfile = "agent",
     [switch]$RealPrefs,
+    # Runtime only: skip refreshing Packages/Funke-ScriptCore and compiling the game's scripts before the run.
+    [switch]$NoCompile,
     [int]$MaxLogLines = 40
 )
 
@@ -222,6 +225,27 @@ if ($App -ne "Launcher") {
     }
     if (-not $Project) { $Project = New-SandboxProject }
     $Project = (Resolve-Path -LiteralPath $Project).Path
+}
+
+# The runtime refuses a game whose scripts were built against an older Funke-ScriptCore, and an uncompiled edit
+# silently runs the previous DLL: refresh the project's ScriptCore copy and compile before every runtime run.
+if ($App -eq "Runtime" -and -not $NoCompile) {
+    $csproj = Get-ChildItem -LiteralPath $Project -Filter *.csproj -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($csproj -and (Get-Content -LiteralPath $csproj.FullName -Raw).Contains("Funke-ScriptCore")) {
+        $cli = Join-Path $repoRoot "bin\$outputFolder\Funke-CLI\funke.exe"
+        # Native stderr lines (funke's memory report) must not turn into terminating errors under "Stop".
+        $ErrorActionPreference = "Continue"
+        if (Test-Path -LiteralPath $cli) { & $cli package refresh --project $Project 2>&1 | Out-Null }
+        else { Write-Host "[run] no $cli; Packages\Funke-ScriptCore not refreshed" }
+        $buildOutput = & dotnet build $csproj.FullName -c $Config -nologo -v q 2>&1
+        $buildExit = $LASTEXITCODE
+        $ErrorActionPreference = "Stop"
+        if ($buildExit -ne 0) {
+            $buildOutput | Select-String ' error ' | Select-Object -First 10 | ForEach-Object { Write-Host $_.Line }
+            throw "Game scripts failed to compile ($($csproj.Name), -NoCompile skips this step)"
+        }
+        Write-Host "[run] scripts: ScriptCore refreshed, $($csproj.Name) compiled ($Config)"
+    }
 }
 
 $logPath = Join-Path $env:LOCALAPPDATA "Funke\Logs\$exeName.log"

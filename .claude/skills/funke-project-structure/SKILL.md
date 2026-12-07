@@ -100,11 +100,13 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
   // Packages allow-list (see funke-author-package). Empty/absent has specific fail-closed semantics there.
   "packages": [],
 
-  // Engine modules ("Funke.2D", "Funke.3D"; none = UI-only app). Absent = both. The editor offers only these
+  // Engine modules ("Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D"; none = UI-only app). Physics is
+  // separate: a dimension alone has no bodies/colliders. Format 2 requires the key; legacy projects expand on load
+  // (absent = all four). See the modules table in Engine-Modules.md. The editor offers only these
   // modules' components; builds ship a runtime compiled without the others and refuse scenes that use them.
   // Only "Funke.3D" opens the Editor View in 3D mode. Edited via Package Manager > Engine Modules or
   // `funke package add|remove Funke.3D`; installing a package whose manifest lists `modules` adds them. See Github-Docs/Documentation/Engine-Core/Engine-Modules.md.
-  "modules": ["Funke.2D"],
+  "modules": ["Funke.2D", "Funke.Physics2D"],
 
   // Runtime behavior
   "showRuntimeStats": true,               // FPS / frame-time overlay in shipped build; omit = on for Development, off for Release

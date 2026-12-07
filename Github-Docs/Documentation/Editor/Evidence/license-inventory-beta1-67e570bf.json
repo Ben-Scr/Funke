@@ -1,0 +1,1071 @@
+{
+  "schemaVersion": 1,
+  "task": "QAL-029",
+  "generated": "2026-12-07",
+  "scope": {
+    "release": "v2026.1.0-beta.1 (unpublished draft, status unsigned-preview-draft)",
+    "commit": "67e570bf2940b975185d0f000aba01aafe6ffbd6",
+    "ciRun": "43692056238",
+    "statement": "Inventory of what these artifacts contain and which license/notice files they carry. Not a legal clearance; newer commits are not covered."
+  },
+  "artifacts": [
+    {
+      "name": "Funke-Editor-2026.1.0-beta.1-Windows-x64.zip",
+      "sha256": "995b744bbdf66616cbaa73e387b645f13965130f6f12a2eefc855e92012762e7",
+      "bytes": 49350962,
+      "inspection": "extracted",
+      "notes": "1906 files; local SHA-256 matches SHA256SUMS and provenance."
+    },
+    {
+      "name": "Funke-Editor-2026.1.0-beta.1-macOS-arm64.tar.gz",
+      "sha256": "9363666c50b8c41afebc53d4a707da974ee52cdbd4538bf5e7b5aeb5fcc87f3b",
+      "bytes": 50849860,
+      "inspection": "extracted",
+      "notes": "1909 files; downloaded from the draft with gh; SHA-256 matches."
+    },
+    {
+      "name": "FunkeSetup-2026.1.0-beta.1-Linux-x64.run",
+      "sha256": "b314af8ce937110c227ffb63539ccc6c7edbfd9aaf5028ef373d6e94a71fb19f",
+      "bytes": 1016474530,
+      "inspection": "manifest-only",
+      "notes": "1906 entries in .run.manifest.json with per-file SHA-256; the 1 GB .run itself was not downloaded."
+    },
+    {
+      "name": "FunkeSetup-2026.1.0-beta.1-macOS-arm64.dmg",
+      "sha256": "f8c007465b02131791f0a2714f00c965084dfb781400c40c85548a470d10340c",
+      "bytes": 61453851,
+      "inspection": "manifest-only",
+      "notes": "1914 entries in .dmg.manifest.json with per-file SHA-256; the .dmg itself was not downloaded."
+    },
+    {
+      "name": "FunkeSetup-2026.1.0-beta.1-Windows-x64.exe",
+      "sha256": "7e7dbe6d89712744ad0bb3e3147a6bc075c9995dfd482d06fc6b7ba5245654c0",
+      "bytes": 279391240,
+      "inspection": "not-opened",
+      "notes": "7-Zip cannot list the Inno Setup payload; only .manifest.json (component counts, package catalog, premake hash) and .dependencies.json (Microsoft prerequisites, Inno compiler) were read. Its contents are not inventoried file by file."
+    },
+    {
+      "name": "Funke-Editor-2026.1.0-beta.1-Linux-x64.tar.gz",
+      "sha256": "ef4d691c628dd23f97192c69cbd0fffeaf8a707f8f5c920b6cec94cc7ae31a10",
+      "bytes": 1016058555,
+      "inspection": "not-inspected",
+      "notes": "1 GB; the Linux installer manifest covers the same payload."
+    },
+    {
+      "name": "FunkeSetup-2026.1.0-beta.1-Linux-x64.run.manifest.json",
+      "sha256": "3c9a17621a0ffb6fc7aef4c92609c9b0e44c3ec93d848bd27220a1f9d2290eaa",
+      "bytes": 411383,
+      "inspection": "read",
+      "notes": "Used as file list / metadata source."
+    },
+    {
+      "name": "FunkeSetup-2026.1.0-beta.1-macOS-arm64.dmg.manifest.json",
+      "sha256": "7bb9bb8e002c73b8e89ec5dffcd7dc249da84e3907b972649cbfa9866cd5c945",
+      "bytes": 329535,
+      "inspection": "read",
+      "notes": "Used as file list / metadata source."
+    },
+    {
+      "name": "FunkeSetup-2026.1.0-beta.1-Windows-x64.exe.manifest.json",
+      "sha256": "5f58c7aea8a7daee805c153a18a1d3a4d7da213e7e15f4acc47cdb2334300a42",
+      "bytes": 4044,
+      "inspection": "read",
+      "notes": "Used as file list / metadata source."
+    },
+    {
+      "name": "FunkeSetup-2026.1.0-beta.1-Windows-x64.exe.dependencies.json",
+      "sha256": "f75f860e8ca7d0d9e33e44213c7f078282294ae80c1db36a7438047b8d2dd4bd",
+      "bytes": 1632,
+      "inspection": "read",
+      "notes": "Used as file list / metadata source."
+    }
+  ],
+  "components": [
+    {
+      "id": "funke",
+      "name": "Funke engine, editor, launcher, runtime, CLI, ScriptCore, PackageTool, ScriptCompiler",
+      "category": "first-party",
+      "version": "2026.1.0-beta.1",
+      "pin": "67e570bf",
+      "license": "MIT",
+      "shippedPaths": {
+        "all": [
+          "Funke-Editor(.exe)",
+          "Funke-Launcher(.exe)",
+          "Funke-Runtime(.exe)",
+          "funke(.exe)",
+          "Funke-ScriptCore.dll",
+          "Funke-PackageTool(.exe/.dll)",
+          "ScriptCompiler/Funke-ScriptCompiler.dll"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/Funke/LICENSE.txt",
+          "windowsZip": "dbef1ca9024cc6e0808f30244d3bac27afde83d0f6a2ff2349807b01eb4f9075",
+          "macosTarGz": "685f70e1b124a30190ccb0cc388f5cc035b4e1505ab87075f72761259505db09",
+          "linuxRun": "685f70e1b124a30190ccb0cc388f5cc035b4e1505ab87075f72761259505db09",
+          "macosDmg": "685f70e1b124a30190ccb0cc388f5cc035b4e1505ab87075f72761259505db09",
+          "presentInAllInspected": true
+        },
+        {
+          "path": "EngineSDK/Licenses/Funke/THIRD_PARTY_LICENSES.md",
+          "windowsZip": "d44961bfa3013cc1d222fa559c4edd0240ac8926b7c2fa124fd9fa22773aa85a",
+          "macosTarGz": "77b91b6ed68046df96db9e472315984cf07d3ad93f89b090cd284574deefaba1",
+          "linuxRun": "77b91b6ed68046df96db9e472315984cf07d3ad93f89b090cd284574deefaba1",
+          "macosDmg": "77b91b6ed68046df96db9e472315984cf07d3ad93f89b090cd284574deefaba1",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "dawn",
+      "name": "Dawn / Tint (WebGPU)",
+      "category": "native",
+      "version": "Dawn revision 59b2d58335605f8a8005bc0a73646156b12b0784",
+      "pin": "scripts/dawn/dawn-revision.txt",
+      "license": "BSD-3-Clause",
+      "shippedPaths": {
+        "windows": [
+          "statically linked into the engine library (Funke-Engine.dll; no webgpu_dawn.dll shipped)"
+        ],
+        "linux": [
+          "libwebgpu_dawn.so",
+          "EngineSDK/Runtime-*/libwebgpu_dawn.so"
+        ],
+        "macos": [
+          "libwebgpu_dawn.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libwebgpu_dawn.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/Dawn/LICENSE",
+          "windowsZip": "8ff615170efab4e070afffa29b8e845bf42333b3330c3b1d438e5b33da0ce10a",
+          "macosTarGz": "e2908f7576fb12be5bdb8480cddb0be62badb498cadb821d043aeaf01b0b0899",
+          "linuxRun": "e2908f7576fb12be5bdb8480cddb0be62badb498cadb821d043aeaf01b0b0899",
+          "macosDmg": "e2908f7576fb12be5bdb8480cddb0be62badb498cadb821d043aeaf01b0b0899",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true,
+      "gap": "THIRD_PARTY_LICENSES.md said Dawn is statically linked into Funke-Engine.dll; on Linux/macOS it ships as a separate shared library (fixed in THIRD_PARTY_LICENSES.md).",
+      "evidence": "Windows Funke-Engine.dll contains 271 'tint::' and 30 'absl' strings; macOS libwebgpu_dawn.dylib contains 3832 'absl' strings."
+    },
+    {
+      "id": "dawn-third-party",
+      "name": "Dawn third_party license files (abseil-cpp, spirv-tools, spirv-headers, vulkan-headers, vulkan-utility-libraries, vulkan-loader, directx-headers, directx-shader-compiler, glslang, protobuf, webgpu-headers, EGL/OpenGL registries, and build/test-only trees)",
+      "category": "native-transitive",
+      "version": "as fetched for Dawn 59b2d583",
+      "pin": "scripts/dawn/BootstrapDawn.py MINIMAL/FULL lists",
+      "license": "Apache-2.0 / BSD / MIT / other per file",
+      "shippedPaths": {
+        "all": [
+          "EngineSDK/Licenses/Dawn-Third-Party/** (38 files)",
+          "EngineSDK/Runtime-*/Licenses/Dawn-Third-Party/**"
+        ]
+      },
+      "licenseFiles": [],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": "summarised",
+      "gap": "Windows and POSIX sets differ: Windows has DXC ThirdPartyNotices.txt plus two non-license files matched case-insensitively (glslang/src/license-checker.cfg, protobuf/.../compiler/notices.h); Linux/macOS add glfw3/src, google_benchmark/src and googletest (FULL deps). Several entries are build/test-only (jinja2, markupsafe, renderdoc, benchmark_shaders, libprotobuf-mutator, googletest). Which third_party components are actually linked was not determined per component."
+    },
+    {
+      "id": "sdl3",
+      "name": "SDL3",
+      "category": "native",
+      "version": "3.4.18",
+      "pin": "External/SDL submodule 829a65d7 (release-3.4.18); SDL3.dll ProductVersion 3.4.18.0",
+      "license": "Zlib",
+      "shippedPaths": {
+        "windows": [
+          "SDL3.dll",
+          "EngineSDK/Runtime-*/SDL3.dll"
+        ],
+        "linux": [
+          "libSDL3.so.0",
+          "EngineSDK/Runtime-*/libSDL3.so.0"
+        ],
+        "macos": [
+          "libSDL3.0.dylib",
+          "EngineSDK/Runtime-*/libSDL3.0.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/SDL3/LICENSE.txt",
+          "windowsZip": "f4c406cd23df8e2ea3e8bb1af62f15cb6b2439e4e5385828cf90301baea4d944",
+          "macosTarGz": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd",
+          "linuxRun": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd",
+          "macosDmg": "1c040b8271b37e5076359f8fd54240e371114112924d2df81ef87c7d6a1dfdfd",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "nethost",
+      "name": ".NET host library (nethost)",
+      "category": "native",
+      "version": "10.0.10 (Windows ProductVersion, commit f7d90799ce4ef09a0bb257852a57248d2a8fb8dd)",
+      "pin": "External/dotnet/lib from the SDK host pack (scripts/setup-dotnet.ps1)",
+      "license": "see gap",
+      "shippedPaths": {
+        "windows": [
+          "nethost.dll",
+          "EngineSDK/Runtime-*/nethost.dll"
+        ],
+        "linux": [
+          "statically linked into the engine library (libnethost.a, per Dependencies.lua)"
+        ],
+        "macos": [
+          "libnethost.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libnethost.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/DotNet/LICENSE.txt",
+          "windowsZip": "7f6839a61ce892b79c6549e2dc5a81fdbd240a0b260f8881216b45b7fda8b45d",
+          "macosTarGz": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "linuxRun": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "macosDmg": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+          "presentInAllInspected": true
+        },
+        {
+          "path": "EngineSDK/Licenses/DotNet/ThirdPartyNotices.txt",
+          "windowsZip": "5e8ef9298926626681f96ec65baa4a7a5cb79d3651aef9357e2f118fd4d6b301",
+          "macosTarGz": "2dc8f8c5a39401e928b5784ab564eb8b3ceb99ead3df8f260e0cab7e0bbecc7a",
+          "linuxRun": "fb47c97d2919d9584f25564058f973de424da8b500d51b46e406391c6e9adca6",
+          "macosDmg": "2dc8f8c5a39401e928b5784ab564eb8b3ceb99ead3df8f260e0cab7e0bbecc7a",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true,
+      "gap": "THIRD_PARTY_LICENSES.md lists nethost as MIT. Linux/macOS ship the MIT text as Licenses/DotNet/LICENSE.txt, but the Windows artifacts ship 'MICROSOFT SOFTWARE LICENSE TERMS - MICROSOFT .NET LIBRARY' (identical to the CI machine's C:\\Program Files\\dotnet\\LICENSE.txt, copied by scripts/CopyEngineSdk.py from the dotnet install root). Which text governs the shipped nethost.dll is an owner/legal decision."
+    },
+    {
+      "id": "tracy",
+      "name": "Tracy client",
+      "category": "native",
+      "version": "0.13.3 (TracyVersion.hpp)",
+      "pin": "External/tracy submodule 9965aff7",
+      "license": "BSD-3-Clause",
+      "shippedPaths": {
+        "windows": [
+          "Tracy.dll",
+          "EngineSDK/Runtime-Development/Tracy.dll"
+        ],
+        "linux": [
+          "libTracy.so",
+          "EngineSDK/Runtime-Development/libTracy.so"
+        ],
+        "macos": [
+          "libTracy.dylib",
+          "EngineSDK/Runtime-Development/libTracy.dylib"
+        ],
+        "note": [
+          "not in Runtime-Dist"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/Tracy/LICENSE",
+          "windowsZip": "9173c3a6dd5267f7bf6ff0fd6db70351e892827a76cf6dacd7c10f4c0eea8257",
+          "macosTarGz": "27ab6b51e57f7e263a6e953d9c8984cd26e69d2f7606bde81e4b3048acf30732",
+          "linuxRun": "27ab6b51e57f7e263a6e953d9c8984cd26e69d2f7606bde81e4b3048acf30732",
+          "macosDmg": "27ab6b51e57f7e263a6e953d9c8984cd26e69d2f7606bde81e4b3048acf30732",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "box2d",
+      "name": "Box2D",
+      "category": "native",
+      "version": "3.2.0 (core.c)",
+      "pin": "submodule 8c65dcb9",
+      "license": "MIT",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/Box2D/LICENSE",
+          "windowsZip": "0085a12e93e9f9fdc25a3fa206042302f9298d3d472ada43844c10ccad700a0b",
+          "macosTarGz": "68a3e676d7e94093b102d5cba0d4e04af812040d6f230c3db67a6664574e43d2",
+          "linuxRun": "68a3e676d7e94093b102d5cba0d4e04af812040d6f230c3db67a6664574e43d2",
+          "macosDmg": "68a3e676d7e94093b102d5cba0d4e04af812040d6f230c3db67a6664574e43d2",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "jolt",
+      "name": "Jolt Physics",
+      "category": "native",
+      "version": "5.6.0",
+      "pin": "submodule e77f1755 (v5.6.0)",
+      "license": "MIT",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/JoltPhysics/LICENSE",
+          "windowsZip": "8d1c7e0303333dfdafcc6583c620eb163e9c6c53c7cebcb53db78eaa9807e76c",
+          "macosTarGz": "800abe35d64ad9defd636ff1ee8c961e06f0ebca3ef8d10083e8aa0e8ef86ac3",
+          "linuxRun": "800abe35d64ad9defd636ff1ee8c961e06f0ebca3ef8d10083e8aa0e8ef86ac3",
+          "macosDmg": "800abe35d64ad9defd636ff1ee8c961e06f0ebca3ef8d10083e8aa0e8ef86ac3",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "entt",
+      "name": "EnTT",
+      "category": "native",
+      "version": "4.0.0 (version.h)",
+      "pin": "submodule 1333fa53",
+      "license": "MIT",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/EnTT/LICENSE",
+          "windowsZip": "b2350d771fba8d3f9cbe481d2fa16644d9dae6521b733356e74add069fcdbd56",
+          "macosTarGz": "73547f6370ee16ea560665329bb62d4e2d8250f41eaa204b47a6c694ca3286ea",
+          "linuxRun": "73547f6370ee16ea560665329bb62d4e2d8250f41eaa204b47a6c694ca3286ea",
+          "macosDmg": "73547f6370ee16ea560665329bb62d4e2d8250f41eaa204b47a6c694ca3286ea",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "glm",
+      "name": "GLM",
+      "category": "native",
+      "version": "1.1.0 (setup.hpp)",
+      "pin": "submodule 6f14f479",
+      "license": "MIT or Happy Bunny",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/GLM/copying.txt",
+          "windowsZip": "48a257765ea19d81252ee44cba0f0eda525c6b2dcbf483cc39015dd76a6f0a20",
+          "macosTarGz": "62d2d642c7d054d4fb4c9b42faad617d6c88fcd91e317f8035aa9f277cc159c3",
+          "linuxRun": "62d2d642c7d054d4fb4c9b42faad617d6c88fcd91e317f8035aa9f277cc159c3",
+          "macosDmg": "62d2d642c7d054d4fb4c9b42faad617d6c88fcd91e317f8035aa9f277cc159c3",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "imgui",
+      "name": "Dear ImGui (docking)",
+      "category": "native",
+      "version": "1.92.8 WIP",
+      "pin": "submodule dc5c6b36",
+      "license": "MIT",
+      "shippedPaths": {
+        "all": [
+          "engine library",
+          "Funke-Editor",
+          "Funke-Launcher"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/Dear-ImGui/LICENSE.txt",
+          "windowsZip": "f20418b409e53c8c9f4e90917ff395554a60320d4dfbf833da89b339cad8628a",
+          "macosTarGz": "173506a2d6f7fb67990d257fb2507f188690eca39060c39469ae7bef43aae2a3",
+          "linuxRun": "173506a2d6f7fb67990d257fb2507f188690eca39060c39469ae7bef43aae2a3",
+          "macosDmg": "173506a2d6f7fb67990d257fb2507f188690eca39060c39469ae7bef43aae2a3",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "imguizmo",
+      "name": "ImGuizmo",
+      "category": "native",
+      "version": "1.10+3",
+      "pin": "submodule be8aa4ae",
+      "license": "MIT",
+      "shippedPaths": {
+        "all": [
+          "editor / engine library"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/ImGuizmo/LICENSE",
+          "windowsZip": "aad1f9df039fb26d448bb398cf6f09f5e480617e05f41f2afc3b996959759eda",
+          "macosTarGz": "b957968be18bbc4fde7705cfcbda10bea1a71614e62361ace0473bb97dd0b700",
+          "linuxRun": "b957968be18bbc4fde7705cfcbda10bea1a71614e62361ace0473bb97dd0b700",
+          "macosDmg": "b957968be18bbc4fde7705cfcbda10bea1a71614e62361ace0473bb97dd0b700",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "magic_enum",
+      "name": "magic_enum",
+      "category": "native",
+      "version": "0.9.8",
+      "pin": "submodule 1384769c",
+      "license": "MIT",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/magic_enum/LICENSE",
+          "windowsZip": "807abee0c36b11f5d64c5c2652129b84b41cc9f8f9b8d324e0e53290b2542956",
+          "macosTarGz": "bd227b8a5586dc73012262abfc0fc4eb84c2a91ad3f93b3591f8148fe17324d3",
+          "linuxRun": "bd227b8a5586dc73012262abfc0fc4eb84c2a91ad3f93b3591f8148fe17324d3",
+          "macosDmg": "bd227b8a5586dc73012262abfc0fc4eb84c2a91ad3f93b3591f8148fe17324d3",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "miniaudio",
+      "name": "miniaudio",
+      "category": "native",
+      "version": "0.11.25 (miniaudio.h)",
+      "pin": "submodule 9634bedb",
+      "license": "Unlicense or MIT-0",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/miniaudio/LICENSE",
+          "windowsZip": "cf00884e3bae1ec7b49e96bc014079f5b4c803987586b894ac431779927c67b3",
+          "macosTarGz": "457f1b500e0adf6bc059edddfa78a2f62012e7c3bb43476c20e0bd23b25ba0eb",
+          "linuxRun": "457f1b500e0adf6bc059edddfa78a2f62012e7c3bb43476c20e0bd23b25ba0eb",
+          "macosDmg": "457f1b500e0adf6bc059edddfa78a2f62012e7c3bb43476c20e0bd23b25ba0eb",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "kemar",
+      "name": "MIT KEMAR HRTF measurements",
+      "category": "data",
+      "version": "n/a",
+      "pin": "External/kemar (vendored)",
+      "license": "free use, authors to be cited",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/KEMAR/LICENSE",
+          "windowsZip": "18a3208925b2386f237dd167c6e6ad069d5f4481096a40033ded03d69f0db7e6",
+          "macosTarGz": "f7274e299dea65a1998bf1fd3de01594e2ed3cb5f4e56ced695f28e2e6a0fdaf",
+          "linuxRun": "f7274e299dea65a1998bf1fd3de01594e2ed3cb5f4e56ced695f28e2e6a0fdaf",
+          "macosDmg": "f7274e299dea65a1998bf1fd3de01594e2ed3cb5f4e56ced695f28e2e6a0fdaf",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "spdlog",
+      "name": "spdlog",
+      "category": "native",
+      "version": "1.17.0 (version.h)",
+      "pin": "submodule a2976707",
+      "license": "MIT",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/spdlog/LICENSE",
+          "windowsZip": "d8cfaae20761042ac00dff862a1a9f31a437cbe337ea9aa8c13285222b7086c5",
+          "macosTarGz": "d678c20826e1392578508e1c78649a1e3c31bda05ef4388d967dbd654461b140",
+          "linuxRun": "d678c20826e1392578508e1c78649a1e3c31bda05ef4388d967dbd654461b140",
+          "macosDmg": "d678c20826e1392578508e1c78649a1e3c31bda05ef4388d967dbd654461b140",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "stb",
+      "name": "stb",
+      "category": "native",
+      "version": "master 31c1ad37 (2026-04-15)",
+      "pin": "submodule 31c1ad37",
+      "license": "MIT or Public Domain",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/stb/LICENSE",
+          "windowsZip": "11dd149dbc50748419a22fcec275b5bcfb4c2d86d9fba8802e5c4ffd40c94609",
+          "macosTarGz": "bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63",
+          "linuxRun": "bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63",
+          "macosDmg": "bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "lz4",
+      "name": "LZ4",
+      "category": "native",
+      "version": "1.10.0",
+      "pin": "vendor/lz4 (README + lz4.h)",
+      "license": "BSD-2-Clause",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/LZ4/LICENSE",
+          "windowsZip": "862c882ee58eaffdbefb4e789aaec2a5ed0310315be989c4404c77827ea7fe96",
+          "macosTarGz": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c",
+          "linuxRun": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c",
+          "macosDmg": "8b58c446121a109ccf32edc094bba3010a3d85e4ee3702950db55e4d3e87736c",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true,
+      "gap": "THIRD_PARTY_LICENSES.md said 'Copyright (c) 2011-2023'; the shipped LICENSE says 2011-2020 (fixed)."
+    },
+    {
+      "id": "zstd",
+      "name": "Zstandard",
+      "category": "native",
+      "version": "1.5.7",
+      "pin": "vendor/zstd (zstd.c)",
+      "license": "BSD-3-Clause",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/Zstandard/LICENSE",
+          "windowsZip": "d3baadc2e1dd7a7e0b483633e6b39743c16a16f28d696baff507fcd451f3d4ad",
+          "macosTarGz": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+          "linuxRun": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+          "macosDmg": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "concurrentqueue",
+      "name": "moodycamel::ConcurrentQueue",
+      "category": "native",
+      "version": "not pinned",
+      "pin": "External/concurrentqueue (vendored tree)",
+      "license": "Simplified BSD or Boost-1.0",
+      "shippedPaths": {
+        "windows": [
+          "Funke-Engine.dll",
+          "EngineSDK/Runtime-Development/Funke-Engine.dll",
+          "EngineSDK/Runtime-Dist/Funke-Engine.dll"
+        ],
+        "linux": [
+          "libFunke-Engine.so",
+          "EngineSDK/Runtime-*/libFunke-Engine.so"
+        ],
+        "macos": [
+          "libFunke-Engine.dylib (Contents/Frameworks)",
+          "EngineSDK/Runtime-*/libFunke-Engine.dylib"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/concurrentqueue/LICENSE.md",
+          "windowsZip": "a0f53fe6abd691d725dd9478cd906e9010c80f06c3de3f83f74576e574d5a3d4",
+          "macosTarGz": "22331571e5e3dbe4c79ad715e23127bdf3beabd75052c953ddabf191ef799e14",
+          "linuxRun": "22331571e5e3dbe4c79ad715e23127bdf3beabd75052c953ddabf191ef799e14",
+          "macosDmg": "22331571e5e3dbe4c79ad715e23127bdf3beabd75052c953ddabf191ef799e14",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "md4c",
+      "name": "MD4C",
+      "category": "native",
+      "version": "0.5.2",
+      "pin": "External/md4c/README.md",
+      "license": "MIT",
+      "shippedPaths": {
+        "all": [
+          "Funke-Editor"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/MD4C/LICENSE.md",
+          "windowsZip": "99c752062ba497c41b5c3a9015278c20ad30b7d0fb8b4e5c8f4057d303f37102",
+          "macosTarGz": "d30937367d5413e7eaa218b1640b8946ff76fd34d97152f6979fd96169d5d0fc",
+          "linuxRun": "d30937367d5413e7eaa218b1640b8946ff76fd34d97152f6979fd96169d5d0fc",
+          "macosDmg": "d30937367d5413e7eaa218b1640b8946ff76fd34d97152f6979fd96169d5d0fc",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "rapidxml",
+      "name": "RapidXML",
+      "category": "native",
+      "version": "1.13 (per THIRD_PARTY_LICENSES.md)",
+      "pin": "External/rapidxml",
+      "license": "Boost-1.0 or MIT",
+      "shippedPaths": {
+        "all": [
+          "engine library (CsprojParser)"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/RapidXML/LICENSE.txt",
+          "windowsZip": "794bf3b2ecf5cf0c740ac6c524d66ce6284c4b1de1f983d21a242b8abbeb9720",
+          "macosTarGz": "6094a09542ee0835df4c212203ae0a19c93b47a24d78ccf4951b0282268570ae",
+          "linuxRun": "6094a09542ee0835df4c212203ae0a19c93b47a24d78ccf4951b0282268570ae",
+          "macosDmg": "6094a09542ee0835df4c212203ae0a19c93b47a24d78ccf4951b0282268570ae",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes",
+      "inThirdPartyLicensesMd": true
+    },
+    {
+      "id": "premake",
+      "name": "Premake",
+      "category": "tool",
+      "version": "5.0.0-beta5 (premake5.exe ProductVersion)",
+      "pin": "vendor/bin/premake5.exe; Windows sha256 2a2dadb4ad101e1d482886cd0797223ef9706d444c0e61e3ef185750ec8ad514",
+      "license": "BSD-3-Clause (upstream LICENSE.txt at tag v5.0.0-beta5)",
+      "shippedPaths": {
+        "windows": [
+          "EngineSDK/premake5.exe"
+        ],
+        "linux": [
+          "EngineSDK/premake5"
+        ],
+        "macos": [
+          "EngineSDK/premake5"
+        ]
+      },
+      "licenseFiles": [],
+      "noticeShipped": "no",
+      "inThirdPartyLicensesMd": false,
+      "gap": "Shipped in all three platforms without any license text and was missing from THIRD_PARTY_LICENSES.md (entry added). Upstream premake-core v5.0.0-beta5 also carries contrib/curl, libzip, lua, luashim, mbedtls and zlib; whether and how they are compiled into the shipped binaries was not checked."
+    },
+    {
+      "id": "font-ibm-plex",
+      "name": "IBM Plex Sans Condensed Regular",
+      "category": "font",
+      "version": "not pinned",
+      "pin": "Funke-Runtime/FunkeAssets/Fonts",
+      "license": "OFL-1.1",
+      "shippedPaths": {
+        "all": [
+          "FunkeAssets/Fonts/IBMPlexSansCondensed-Regular.ttf",
+          "EngineSDK/Runtime-*/FunkeAssets/Fonts/"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/Fonts/LICENSES.md",
+          "windowsZip": "e5c674cb33e3c48067fa7f9cdc44c60f2e3434cffba53649cd1c9de175b2798f",
+          "macosTarGz": "73fe1e3107cabd3c35d610ae89aad87caf2c14b4544dc04674d37b3e90be6e82",
+          "linuxRun": "73fe1e3107cabd3c35d610ae89aad87caf2c14b4544dc04674d37b3e90be6e82",
+          "macosDmg": "73fe1e3107cabd3c35d610ae89aad87caf2c14b4544dc04674d37b3e90be6e82",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes (OFL-1.1.txt next to the font)",
+      "inThirdPartyLicensesMd": "via Fonts/LICENSES.md"
+    },
+    {
+      "id": "font-rubik",
+      "name": "Rubik variable (upright + italic)",
+      "category": "font",
+      "version": "not pinned",
+      "pin": "Funke-Runtime/FunkeAssets/Fonts",
+      "license": "OFL-1.1",
+      "shippedPaths": {
+        "all": [
+          "FunkeAssets/Fonts/Rubik-Variable.ttf",
+          "FunkeAssets/Fonts/Rubik-Italic-Variable.ttf"
+        ]
+      },
+      "licenseFiles": [
+        {
+          "path": "EngineSDK/Licenses/Fonts/LICENSES.md",
+          "windowsZip": "e5c674cb33e3c48067fa7f9cdc44c60f2e3434cffba53649cd1c9de175b2798f",
+          "macosTarGz": "73fe1e3107cabd3c35d610ae89aad87caf2c14b4544dc04674d37b3e90be6e82",
+          "linuxRun": "73fe1e3107cabd3c35d610ae89aad87caf2c14b4544dc04674d37b3e90be6e82",
+          "macosDmg": "73fe1e3107cabd3c35d610ae89aad87caf2c14b4544dc04674d37b3e90be6e82",
+          "presentInAllInspected": true
+        }
+      ],
+      "noticeShipped": "yes (OFL-Rubik.txt next to the font)",
+      "inThirdPartyLicensesMd": "via Fonts/LICENSES.md"
+    }
+  ],
+  "notShippedChecked": [
+    {
+      "name": "Roslyn",
+      "evidence": "ScriptCompiler/Funke-ScriptCompiler.deps.json lists only the project itself; Roslyn is loaded from the user's .NET SDK."
+    },
+    {
+      "name": "Mono / platform exporters (Android, iOS, Web)",
+      "evidence": "No Mono, Android, iOS or Web runtime files in the zip or installer manifests; installer/README.md excludes platform exporters."
+    },
+    {
+      "name": "NuGet dependencies",
+      "evidence": "All shipped deps.json files list only their own project."
+    },
+    {
+      "name": "Microsoft Visual C++ runtime DLLs",
+      "evidence": "Not in the zip; Windows setup carries vc_redist installers instead."
+    },
+    {
+      "name": "Bolt script runtime",
+      "evidence": "No Bolt files in any inspected list."
+    },
+    {
+      "name": "Noto Sans CJK",
+      "evidence": "Not in any artifact; downloaded on demand from Ben-Scr/Funke-AssetLibrary release fonts-v1 (sha256 b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a)."
+    }
+  ],
+  "windowsSetupPrerequisites": {
+    "dotnet": {
+      "version": "10.0.403",
+      "fileName": "dotnet-sdk.exe",
+      "publisher": "Microsoft Corporation",
+      "algorithm": "SHA512",
+      "hash": "cca8d82788252a8d13e778150a5e8393e204af274a12d19de7da10a0d98370a4edd5361ce5da73d0db13997fe5191e5db3a69c9665c6ddd6fba0d77845046f3c"
+    },
+    "vcredist": {
+      "version": "14.51.36247.0",
+      "fileName": "vc_redist.x64.exe",
+      "publisher": "Microsoft Corporation",
+      "algorithm": "SHA256",
+      "hash": "843068991daaa1f73ad9f6239bce4d0f6a07a51f18c37ea2a867e9beca71295c"
+    },
+    "vcredistX86": {
+      "version": "14.51.36247.0",
+      "fileName": "vc_redist.x86.exe",
+      "publisher": "Microsoft Corporation",
+      "algorithm": "SHA256",
+      "hash": "f0bab33a302b3cdb2e11113760d016f54fd3d2632c65ba7834fac4f0abd7f1a3"
+    },
+    "compiler": {
+      "version": "6.7.3",
+      "fileName": "innosetup-6.7.3.exe",
+      "publisher": "Pyrsys B.V.",
+      "algorithm": "SHA256",
+      "hash": "9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732"
+    }
+  },
+  "packages": [
+    {
+      "name": "Funke.AudioMixer",
+      "version": "1.1.1",
+      "sha256": "04ce34765c7cf5c0f7e8c7cc6d88ad167e258a9606585281e8dc733de6e8dcf5",
+      "catalogLicense": "MIT",
+      "artifact": "Windows setup only (optional component); not in Linux/macOS payloads",
+      "archiveInspected": "local Index-PackageRegistry/dist zip with identical SHA-256",
+      "licenseFilesInArchive": [],
+      "gap": "No license text in the archive; the MIT claim exists only in the installer catalog."
+    },
+    {
+      "name": "Funke.Cryptography",
+      "version": "0.1.0",
+      "sha256": "1998a922608f192abf12d39bb16bce88394160543a3dc788b2a1252386ef01cb",
+      "catalogLicense": "MIT",
+      "artifact": "Windows setup only (optional component); not in Linux/macOS payloads",
+      "archiveInspected": "local Index-PackageRegistry/dist zip with identical SHA-256",
+      "licenseFilesInArchive": [],
+      "gap": "No license text in the archive; the MIT claim exists only in the installer catalog."
+    },
+    {
+      "name": "Funke.Serialization",
+      "version": "0.1.1",
+      "sha256": "26511fbda37425211bd7bfb17b9791407e1e57de8f2b25af6823ac8ed6a7e991",
+      "catalogLicense": "MIT",
+      "artifact": "Windows setup only (optional component); not in Linux/macOS payloads",
+      "archiveInspected": "local Index-PackageRegistry/dist zip with identical SHA-256",
+      "licenseFilesInArchive": [],
+      "gap": "No license text in the archive; the MIT claim exists only in the installer catalog."
+    },
+    {
+      "name": "Funke.Tween",
+      "version": "1.0.0",
+      "sha256": "aa75f9ccd470648fa2eb5019f615d24785ad25e1484b3c3313a7dfe51f44433f",
+      "catalogLicense": "MIT",
+      "artifact": "Windows setup only (optional component); not in Linux/macOS payloads",
+      "archiveInspected": "local Index-PackageRegistry/dist zip with identical SHA-256",
+      "licenseFilesInArchive": [],
+      "gap": "No license text in the archive; the MIT claim exists only in the installer catalog."
+    },
+    {
+      "name": "Funke.Networking",
+      "version": "1.0.0",
+      "sha256": "dbf998c5af625076f2c99f9f08b932d110d7169c66ec4673a93b39512c83c956",
+      "catalogLicense": "MIT",
+      "artifact": "Windows setup only (optional component); not in Linux/macOS payloads",
+      "archiveInspected": "local Index-PackageRegistry/dist zip with identical SHA-256",
+      "licenseFilesInArchive": [
+        "Funke.Networking/Source/ThirdParty/LiteNetLib/LICENSE.txt (MIT, Copyright (c) 2025 Ruslan Pyrch; LiteNetLib 2.1.4 per README)"
+      ],
+      "gap": "No license text for the package itself; funke-package.lua has no license field."
+    }
+  ],
+  "firstPartyAssets": [
+    {
+      "path": "FunkeAssets/Textures/Editor/** (glyph icons)",
+      "provenance": "Generated with ImageGen per Github-Docs/Documentation/Editor/Interface-Icons.md",
+      "licenseNote": "covered by Funke MIT unless the owner states otherwise"
+    },
+    {
+      "path": "FunkeAssets/Textures/Editor/PlatformIcons/{android,ios,linux,macos,visionos,web,windows}.png",
+      "provenance": "undocumented in the repository",
+      "licenseNote": "open item"
+    },
+    {
+      "path": "FunkeAssets/Textures/Default/*.png, funke-wordmark.png, icon*.png",
+      "provenance": "no attribution file; assumed first-party",
+      "licenseNote": "open item (confirm)"
+    },
+    {
+      "path": "EngineSDK/templates/** (4 templates: scenes, template.json, Help.md)",
+      "provenance": "first-party, no third-party media",
+      "licenseNote": "Funke MIT"
+    },
+    {
+      "path": "FunkeAssets/Localization/*.json",
+      "provenance": "first-party",
+      "licenseNote": "Funke MIT"
+    }
+  ],
+  "assetLibrary": {
+    "repository": "Ben-Scr/Funke-AssetLibrary",
+    "indexCommit": "555cc0fdae1f015fba9517ee197260c11a7bf403",
+    "entries": [
+      {
+        "id": "neon-stack",
+        "version": "1.0.0",
+        "license": "MIT",
+        "archiveSha256": "9954ce62ecd523f1657e41031c98a10c847fdd9287ad0b366cd583425bd3b27e",
+        "archiveInspected": false
+      },
+      {
+        "id": "voxtau",
+        "version": "1.0.0",
+        "license": "MIT",
+        "archiveSha256": "fea3de71ccc10b66e28c74e3337192ff21b2af2fb15aa48a07e7e072a837d171",
+        "archiveInspected": false
+      },
+      {
+        "id": "funkebench",
+        "version": "1.0.0",
+        "license": "MIT",
+        "archiveSha256": "4317cb3c21add954a91df66d1d58c50525cb6020dcb4d993f3da61962d9e8b17",
+        "archiveInspected": false,
+        "evidence": "Local staging copy dist/staging/FunkeBench/LICENSE is MIT (Copyright (c) 2026 Ben Schneider)."
+      },
+      {
+        "id": "aetherwild",
+        "version": "1.0.1",
+        "license": "NOASSERTION",
+        "archiveSha256": "89580300c5ba0ad73a670ca4a82aa82841367aa1b658b4d6cffbf0fd398e5d45",
+        "archiveInspected": false,
+        "status": "unclear - excluded from any release claim until the rights holder documents a license",
+        "evidence": [
+          "index.json license NOASSERTION since 23d3f59 (1.0.0) and unchanged in 555cc0f (1.0.1).",
+          "Release notes aetherwild-1.0.1: 'The existing license status remains NOASSERTION; bundled third-party notices remain applicable.'",
+          "No Aetherwild folder, LICENSE or README exists in the Asset Library repository; the repository has no root LICENSE.",
+          "No local copy of the 202,715,472-byte archive was found; it was not downloaded for this inventory.",
+          "Funke-Launcher shows the value verbatim ('License: NOASSERTION', LauncherLayerAssetLibrary.cpp) and does not block import."
+        ]
+      }
+    ],
+    "otherFindings": [
+      "fonts-v1 release (NotoSansCJK-Regular.ttc) states 'SIL Open Font License 1.1' in its release text but has no license file asset; the font file was not inspected."
+    ]
+  }
+}

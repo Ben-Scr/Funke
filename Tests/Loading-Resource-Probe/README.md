@@ -49,4 +49,6 @@ running in an interactive shell.
 
 The 2026-11-14 run passed 22 native cases / 3467 assertions and 3 Null cases /
 80 assertions. D3D12 and Vulkan were unavailable due Windows DLL load Error 87.
+Since 2026-12-07 the backend preloads `d3dcompiler_47.dll` and `vulkan-1.dll` like
+`WebGPUApi` does; both real backends then passed (3 cases / 86 assertions each).
 See the [verification details](../../Github-Docs/Documentation/Engine-Core/Cooperative-Loading.md).

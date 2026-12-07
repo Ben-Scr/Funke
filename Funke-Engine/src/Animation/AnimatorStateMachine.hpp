@@ -16,6 +16,8 @@ namespace Funke {
 		// Seconds; 0 for empty states (their normalized time then runs at one unit per second).
 		float Length = 0.0f;
 		bool Loop = true;
+		// Multiplies the state's clock. Blend trees report Length 1 (normalized time) and advance at 1 / blended length.
+		float TimeScale = 1.0f;
 	};
 
 	// One state contributing to the pose this frame.
@@ -42,6 +44,11 @@ namespace Funke {
 		void Reset(const AnimatorController& controller);
 		// After a controller hot reload: keeps parameter values and the current state where names still match.
 		void Rebind(const AnimatorController& previous, const AnimatorController& controller);
+		// An extra layer's machine: its own states and clock, the parameters of parameterOwner (the base layer's machine,
+		// which must outlive it).
+		void ResetLayer(const AnimatorGraph& graph, AnimatorStateMachine* parameterOwner);
+		// Hot reload of a layer: keeps the current state where its name still exists.
+		void RebindLayer(const AnimatorGraph& previous, const AnimatorGraph& graph, AnimatorStateMachine* parameterOwner);
 		bool IsInitialized() const { return m_Initialized; }
 
 		// False (and no change) if the parameter does not exist or has another type.
@@ -56,7 +63,7 @@ namespace Funke {
 		bool HasParameter(const std::string& name) const { return FindParameter(name) >= 0; }
 
 		// Advances the playing states by dt (seconds, before state speed) and fires at most one transition.
-		void Update(const AnimatorController& controller, std::span<const AnimatorStateClipInfo> clips, float dt);
+		void Update(const AnimatorGraph& graph, std::span<const AnimatorStateClipInfo> clips, float dt);
 
 		// Jumps to state without blending. normalizedTime 0..1 = start..end of its clip.
 		bool Play(int state, float normalizedTime, std::span<const AnimatorStateClipInfo> clips);
@@ -94,12 +101,16 @@ namespace Funke {
 		};
 
 		int FindParameter(const std::string& name) const;
+		std::vector<ParameterValue>& Params() { return m_ParameterOwner ? m_ParameterOwner->m_Parameters : m_Parameters; }
+		const std::vector<ParameterValue>& Params() const { return m_ParameterOwner ? m_ParameterOwner->m_Parameters : m_Parameters; }
 		bool ConditionHolds(const AnimatorCondition& condition) const;
 		bool TransitionReady(const AnimatorTransition& transition, std::span<const AnimatorStateClipInfo> clips, float previousTime) const;
-		void StartTransition(const AnimatorController& controller, const AnimatorTransition& transition);
+		void StartTransition(const AnimatorTransition& transition);
 		void EnterState(int state, float time);
+		void EnterDefault(const AnimatorGraph& graph);
 
 		std::vector<ParameterValue> m_Parameters;
+		AnimatorStateMachine* m_ParameterOwner = nullptr;
 		Playback m_Current;
 		Playback m_Next;
 		bool m_InTransition = false;

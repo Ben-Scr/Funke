@@ -965,6 +965,11 @@ namespace Funke {
 		}
 
 		// ── 3. Per-entity interaction state machine ──────────────────
+		// Hidden widgets drop their edge flags; C# dispatch also queries disabled entities and would re-raise a stale click every frame.
+		for (auto&& [entity, interact] : registry.view<InteractableComponent, DisabledTag>().each()) {
+			interact.IsHovered = interact.IsMouseDown = interact.IsMouseUp = interact.IsClicked = interact.IsPressed = false;
+			interact.ActivatedThisFrame = false;
+		}
 		for (auto&& [entity, rect, interact] : hitView.each()) {
 			interact.IsHovered     = (entity == hovered);
 			interact.IsMouseDown   = false;

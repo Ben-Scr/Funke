@@ -343,6 +343,28 @@ TEST_CASE("Audit: Rigidbody paste and reset restore automatic mass") {
 	CHECK(app.Run() == 0);
 }
 
+TEST_CASE("Audit: kinematic 2D bodies keep their velocity; damping applies to dynamic bodies only") {
+	PhysicsAuditApplication app([](Scene& scene) {
+		PhysicsSystem2D physics;
+		Entity mover = scene.CreateEntity();
+		auto& kinematic = mover.AddComponent<Rigidbody2DComponent>();
+		kinematic.SetBodyType(BodyType::Kinematic);
+		kinematic.SetLinearDrag(0.5f);
+		kinematic.SetVelocity({ 0.0f, -3.5f });
+		for (int i = 0; i < 60; ++i) physics.FixedUpdate(1.0f / 60.0f);
+		CHECK(kinematic.GetVelocity().y == doctest::Approx(-3.5f));
+		// The authored value survives for serialization and a later switch to Dynamic.
+		CHECK(kinematic.GetLinearDrag() == doctest::Approx(0.5f));
+
+		kinematic.SetBodyType(BodyType::Dynamic);
+		kinematic.SetGravityScale(0.0f);
+		kinematic.SetVelocity({ 0.0f, -3.5f });
+		for (int i = 0; i < 60; ++i) physics.FixedUpdate(1.0f / 60.0f);
+		CHECK(kinematic.GetVelocity().y > -3.0f);
+	});
+	CHECK(app.Run() == 0);
+}
+
 TEST_CASE("Audit: Box2D uses existing workers only for large awake populations") {
 	PhysicsAuditApplication app([](Scene& scene) {
 		PhysicsSystem2D physics;

@@ -24,6 +24,7 @@
 #include "Graphics/SkeletalAnimation.hpp"
 #endif
 
+#include <algorithm>
 #include <string>
 #include <cmath>
 #include <vector>
@@ -455,6 +456,95 @@ TEST_CASE("Play jumps to a normalized time and CrossFade blends") {
 	CHECK(machine.GetTransitionProgress() == doctest::Approx(0.25f));
 }
 
+TEST_CASE("1D blend tree weights mix neighbours, clamp at the ends and resolve shared thresholds") {
+	// Listed out of order on purpose: the weights follow the thresholds, not the list.
+	const std::vector<AnimatorBlendMotion> motions = { { 2, 1.0f }, { 1, 0.0f }, { 3, 3.0f } };
+	std::vector<float> w(3);
+	auto weights = [&](float value) { ComputeBlendTree1DWeights(motions, value, {}, w); return w; };
+
+	CHECK(weights(-1.0f) == std::vector<float>{ 0.0f, 1.0f, 0.0f });
+	CHECK(weights(0.0f) == std::vector<float>{ 0.0f, 1.0f, 0.0f });
+	weights(0.25f);
+	CHECK(w[0] == doctest::Approx(0.25f));
+	CHECK(w[1] == doctest::Approx(0.75f));
+	CHECK(w[2] == 0.0f);
+	weights(2.0f);
+	CHECK(w[0] == doctest::Approx(0.5f));
+	CHECK(w[2] == doctest::Approx(0.5f));
+	CHECK(weights(3.0f) == std::vector<float>{ 0.0f, 0.0f, 1.0f });
+	CHECK(weights(100.0f) == std::vector<float>{ 0.0f, 0.0f, 1.0f });
+	CHECK(weights(std::nanf("")) == std::vector<float>{ 0.0f, 1.0f, 0.0f });
+
+	SUBCASE("Motions that cannot play are skipped and their neighbours take over") {
+		const std::vector<uint8_t> usable = { 0, 1, 1 };
+		ComputeBlendTree1DWeights(motions, 1.5f, usable, w);
+		CHECK(w[0] == 0.0f);
+		CHECK(w[1] == doctest::Approx(0.5f));
+		CHECK(w[2] == doctest::Approx(0.5f));
+		const std::vector<uint8_t> none = { 0, 0, 0 };
+		ComputeBlendTree1DWeights(motions, 1.5f, none, w);
+		CHECK(w == std::vector<float>{ 0.0f, 0.0f, 0.0f });
+	}
+	SUBCASE("At a shared threshold the motion listed last plays alone") {
+		const std::vector<AnimatorBlendMotion> tied = { { 1, 0.0f }, { 2, 1.0f }, { 3, 1.0f } };
+		ComputeBlendTree1DWeights(tied, 1.0f, {}, w);
+		CHECK(w == std::vector<float>{ 0.0f, 0.0f, 1.0f });
+		ComputeBlendTree1DWeights(tied, 0.5f, {}, w);
+		CHECK(w[0] == doctest::Approx(0.5f));
+		CHECK(w[1] == doctest::Approx(0.5f));
+		CHECK(w[2] == 0.0f);
+	}
+}
+
+TEST_CASE("Blend trees round-trip through JSON and only they raise the format version") {
+	AnimatorController controller = MakeLocomotion();
+	CHECK(AnimatorControllerToJson(controller).FindMember("version")->AsIntOr(0) == k_AnimatorControllerLegacyFormatVersion);
+
+	AnimatorState locomotion;
+	locomotion.Name = "Locomotion";
+	locomotion.UsesBlendTree = true;
+	locomotion.BlendTree.Parameter = "Speed";
+	locomotion.BlendTree.Motions = { { 1, 0.0f }, { 2, 1.0f, 1.5f }, { 3, 2.5f } };
+	controller.States.push_back(locomotion);
+	AnimatorState switchedOff = locomotion;
+	switchedOff.Name = "Off";
+	switchedOff.UsesBlendTree = false;
+	switchedOff.Clip = 4;
+	controller.States.push_back(switchedOff);
+
+	const Json::Value json = AnimatorControllerToJson(controller);
+	CHECK(json.FindMember("version")->AsIntOr(0) == k_AnimatorControllerFormatVersion);
+	const AnimatorController loaded = AnimatorControllerFromJson(Json::Parse(Json::Stringify(json)));
+	CHECK(loaded == controller);
+
+	// A tree type this build does not know loads as a plain state instead of blending wrongly.
+	Json::Value future = Json::Parse(Json::Stringify(json));
+	for (Json::Value& state : future.FindMember("states")->GetArray()) {
+		if (Json::Value* tree = state.FindMember("blendTree")) {
+			*tree->FindMember("type") = Json::Value("2dFreeform");
+		}
+	}
+	const AnimatorController downgraded = AnimatorControllerFromJson(future);
+	CHECK_FALSE(downgraded.States[static_cast<size_t>(downgraded.FindState("Locomotion"))].UsesBlendTree);
+}
+
+TEST_CASE("A state's time scale stretches its clock, its exit time and its crossfade source") {
+	AnimatorController controller;
+	controller.States = { { "Tree", 0 }, { "Next", 0 } };
+	AnimatorTransition t;
+	t.From = 0; t.To = 1; t.HasExitTime = true; t.ExitTime = 1.0f; t.Duration = 0.0f;
+	controller.Transitions = { t };
+	// Normalized blend-tree time: one cycle per 2 s.
+	std::vector<AnimatorStateClipInfo> clips = { { 1.0f, false, 0.5f }, { 1.0f, true } };
+	AnimatorStateMachine machine;
+	machine.Reset(controller);
+	machine.Update(controller, clips, 1.0f);
+	CHECK(machine.GetCurrentState() == 0);
+	CHECK(machine.GetCurrentNormalizedTime(clips) == doctest::Approx(0.5f));
+	machine.Update(controller, clips, 1.0f);
+	CHECK(machine.GetCurrentState() == 1);
+}
+
 TEST_CASE("Animation events fire once per crossing, on every loop, and at time 0 on entry") {
 	AnimationClip clip;
 	clip.Length = 1.0f;
@@ -780,6 +870,299 @@ TEST_CASE("Animator drives child transforms through the component registry and b
 
 	AnimationClipLibrary::Invalidate(k_IdleGuid);
 	AnimationClipLibrary::Invalidate(k_WaveGuid);
+	AnimatorControllerLibrary::Invalidate(k_ControllerGuid);
+}
+
+TEST_CASE("Animator blend trees mix clips by a parameter in step and crossfade in and out") {
+	auto scene = Scene::CreateDetachedScene("AnimatorBlendTree");
+	Entity root = scene->CreateEmptyEntity();
+	root.AddComponent<NameComponent>("Root");
+	root.AddComponent<Transform3DComponent>();
+
+	constexpr uint64_t k_IdleGuid = 0xB1E4D0001ull;
+	constexpr uint64_t k_WalkGuid = 0xB1E4D0002ull;
+	constexpr uint64_t k_RunGuid = 0xB1E4D0003ull;
+	constexpr uint64_t k_ControllerGuid = 0xB1E4D0004ull;
+	constexpr uint64_t k_MissingGuid = 0xB1E4D00FFull;
+
+	// y tells which clip plays (0 / 1 / 3); x runs 0 -> 1 over each clip, so it shows the shared phase.
+	auto makeClip = [](float length, float y) {
+		AnimationClip clip;
+		clip.Length = length;
+		clip.Loop = true;
+		AnimationTrack ty;
+		ty.Component = "Transform3D";
+		ty.Property = "Position.y";
+		ty.Curve = MakeCurve({ { 0.0f, y }, { length, y } });
+		AnimationTrack tx = ty;
+		tx.Property = "Position.x";
+		tx.Curve = MakeCurve({ { 0.0f, 0.0f }, { length, 1.0f } });
+		clip.Tracks = { ty, tx };
+		return clip;
+	};
+	AnimationClipLibrary::Set(k_IdleGuid, makeClip(1.0f, 0.0f));
+	AnimationClip walk = makeClip(1.0f, 1.0f);
+	walk.Events = { { 0.5f, "WalkStep" } };
+	AnimationClipLibrary::Set(k_WalkGuid, walk);
+	AnimationClipLibrary::Set(k_RunGuid, makeClip(2.0f, 3.0f));
+
+	AnimatorController controller;
+	controller.Parameters = { { "Speed", AnimatorParameterType::Float }, { "Stop", AnimatorParameterType::Trigger } };
+	AnimatorState tree;
+	tree.Name = "Locomotion";
+	tree.UsesBlendTree = true;
+	tree.BlendTree.Parameter = "Speed";
+	tree.BlendTree.Motions = { { k_IdleGuid, 0.0f }, { k_WalkGuid, 1.0f }, { k_RunGuid, 3.0f } };
+	AnimatorState still;
+	still.Name = "Still";
+	still.Clip = k_IdleGuid;
+	controller.States = { tree, still };
+	AnimatorTransition stop;
+	stop.From = 0; stop.To = 1; stop.Duration = 1.0f;
+	stop.Conditions = { { "Stop", AnimatorConditionMode::If } };
+	controller.Transitions = { stop };
+	AnimatorControllerLibrary::Set(k_ControllerGuid, controller);
+
+	AnimatorComponent& animator = root.AddComponent<AnimatorComponent>();
+	animator.Controller = k_ControllerGuid;
+	auto position = [&]() { return root.GetComponent<Transform3DComponent>().Position; };
+
+	AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+	AnimatorRuntime* runtime = animator.Runtime.Get();
+	REQUIRE(runtime);
+	CHECK(runtime->GetBindingErrors().empty());
+	CHECK(position().y == doctest::Approx(0.0f));
+
+	SUBCASE("Changing the parameter mixes continuously") {
+		float previous = -1.0f;
+		for (float speed = 0.0f; speed <= 3.0f; speed += 0.25f) {
+			runtime->SetFloat("Speed", speed);
+			AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+			// Idle y=0 @0, Walk y=1 @1, Run y=3 @3: the linear mix puts y at the parameter value.
+			CHECK(position().y == doctest::Approx(speed));
+			CHECK(position().y >= previous);
+			previous = position().y;
+		}
+		const std::span<const float> weights = runtime->GetBlendWeights(0);
+		REQUIRE(weights.size() == 3);
+		CHECK(weights[2] == doctest::Approx(1.0f));
+		CHECK(runtime->GetBlendWeights(1).empty());
+	}
+	SUBCASE("Motions of different lengths share one phase") {
+		// Walk (1 s) and Run (2 s) half each: one cycle lasts 1.5 s.
+		runtime->SetFloat("Speed", 2.0f);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.75f, false);
+		CHECK(runtime->GetStateMachine().GetCurrentNormalizedTime(runtime->GetClipInfos()) == doctest::Approx(0.5f));
+		CHECK(position().x == doctest::Approx(0.5f));
+		CHECK(position().y == doctest::Approx(2.0f));
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.75f, false);
+		CHECK(position().x == doctest::Approx(0.0f).epsilon(0.001));
+	}
+	SUBCASE("A transition crossfades out of the tree") {
+		runtime->SetFloat("Speed", 1.0f);
+		runtime->SetTrigger("Stop");
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.5f, false);
+		CHECK(runtime->GetStateMachine().IsInTransition());
+		CHECK(position().y == doctest::Approx(0.5f));
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.6f, false);
+		CHECK(runtime->GetCurrentStateName() == "Still");
+		CHECK(position().y == doctest::Approx(0.0f));
+		REQUIRE(runtime->CrossFade("Locomotion", 1.0f));
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.5f, false);
+		CHECK(position().y == doctest::Approx(0.5f));
+	}
+	SUBCASE("Broken trees are reported and the remaining motions still play") {
+		AnimatorController broken = controller;
+		broken.States[0].BlendTree.Parameter = "Stop";
+		broken.States[0].BlendTree.Motions[1].Clip = k_MissingGuid;
+		AnimatorControllerLibrary::Set(k_ControllerGuid, broken);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		const auto& errors = runtime->GetBindingErrors();
+		auto reported = [&](const char* text) {
+			return std::any_of(errors.begin(), errors.end(), [&](const std::string& e) { return e.find(text) != std::string::npos; });
+		};
+		CHECK(reported("needs a Float or Int"));
+		CHECK(reported("motion 2"));
+		// The parameter reads 0, so the lowest playable motion (Idle) plays alone.
+		CHECK(position().y == doctest::Approx(0.0f));
+	}
+	SUBCASE("The heaviest motion's clip is the state's clip") {
+		runtime->SetFloat("Speed", 1.2f);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		const AnimationClip* clip = runtime->GetStateClip(0);
+		REQUIRE(clip);
+		CHECK(clip->Events.size() == 1);
+	}
+
+	AnimationClipLibrary::Invalidate(k_IdleGuid);
+	AnimationClipLibrary::Invalidate(k_WalkGuid);
+	AnimationClipLibrary::Invalidate(k_RunGuid);
+	AnimatorControllerLibrary::Invalidate(k_ControllerGuid);
+}
+
+TEST_CASE("Animator layers override masked entities, add on top and keep their state through a hot reload") {
+	auto scene = Scene::CreateDetachedScene("AnimatorLayers");
+	Entity root = scene->CreateEmptyEntity();
+	root.AddComponent<NameComponent>("Root");
+	root.AddComponent<Transform3DComponent>();
+	Entity arm = scene->CreateEmptyEntity();
+	arm.AddComponent<NameComponent>("Arm");
+	arm.AddComponent<Transform3DComponent>();
+	arm.SetParent(root);
+	Entity hand = scene->CreateEmptyEntity();
+	hand.AddComponent<NameComponent>("Hand");
+	hand.AddComponent<Transform3DComponent>();
+	hand.SetParent(arm);
+	Entity leg = scene->CreateEmptyEntity();
+	leg.AddComponent<NameComponent>("Leg");
+	leg.AddComponent<Transform3DComponent>();
+	leg.SetParent(root);
+
+	constexpr uint64_t k_RunGuid = 0xB1E4D0101ull;
+	constexpr uint64_t k_WaveGuid = 0xB1E4D0102ull;
+	constexpr uint64_t k_NodGuid = 0xB1E4D0103ull;
+	constexpr uint64_t k_PointGuid = 0xB1E4D0104ull;
+	constexpr uint64_t k_ControllerGuid = 0xB1E4D0105ull;
+
+	// y of every limb: 1 in Run, 5 in Wave, 9 in Point. Run also holds Arm x at 10.
+	auto constantClip = [](float y, float armX) {
+		AnimationClip clip;
+		clip.Length = 1.0f;
+		for (const char* path : { "Arm", "Arm/Hand", "Leg" }) {
+			AnimationTrack track;
+			track.Path = path;
+			track.Component = "Transform3D";
+			track.Property = "Position.y";
+			track.Curve = MakeCurve({ { 0.0f, y }, { 1.0f, y } });
+			clip.Tracks.push_back(track);
+		}
+		if (armX != 0.0f) {
+			AnimationTrack x;
+			x.Path = "Arm";
+			x.Component = "Transform3D";
+			x.Property = "Position.x";
+			x.Curve = MakeCurve({ { 0.0f, armX }, { 1.0f, armX } });
+			clip.Tracks.push_back(x);
+		}
+		return clip;
+	};
+	AnimationClipLibrary::Set(k_RunGuid, constantClip(1.0f, 10.0f));
+	AnimationClipLibrary::Set(k_WaveGuid, constantClip(5.0f, 0.0f));
+	AnimationClipLibrary::Set(k_PointGuid, constantClip(9.0f, 0.0f));
+	// Nod: Arm x goes 2 -> 3 over a second; as an additive layer only the change from 2 counts.
+	AnimationClip nod;
+	nod.Length = 1.0f;
+	AnimationTrack nodX;
+	nodX.Path = "Arm";
+	nodX.Component = "Transform3D";
+	nodX.Property = "Position.x";
+	nodX.Curve = MakeCurve({ { 0.0f, 2.0f }, { 1.0f, 3.0f } });
+	nod.Tracks = { nodX };
+	AnimationClipLibrary::Set(k_NodGuid, nod);
+
+	AnimatorController controller;
+	controller.Parameters = { { "UpperWeight", AnimatorParameterType::Float, 1.0f }, { "Point", AnimatorParameterType::Trigger } };
+	controller.States = { { "Run", k_RunGuid } };
+	AnimatorLayer upper;
+	upper.Name = "Upper Body";
+	upper.WeightParameter = "UpperWeight";
+	upper.Mask.Paths = { "Arm" };
+	upper.States = { { "Wave", k_WaveGuid }, { "Point", k_PointGuid } };
+	AnimatorTransition toPoint;
+	toPoint.From = 0; toPoint.To = 1; toPoint.Duration = 1.0f;
+	toPoint.Conditions = { { "Point", AnimatorConditionMode::If } };
+	upper.Transitions = { toPoint };
+	AnimatorLayer nodLayer;
+	nodLayer.Name = "Nod";
+	nodLayer.Blending = AnimatorLayerBlending::Additive;
+	nodLayer.States = { { "Nod", k_NodGuid } };
+	controller.Layers = { upper, nodLayer };
+	AnimatorControllerLibrary::Set(k_ControllerGuid, controller);
+
+	AnimatorComponent& animator = root.AddComponent<AnimatorComponent>();
+	animator.Controller = k_ControllerGuid;
+	auto y = [](Entity e) { return e.GetComponent<Transform3DComponent>().Position.y; };
+	auto armX = [&]() { return arm.GetComponent<Transform3DComponent>().Position.x; };
+
+	AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+	AnimatorRuntime* runtime = animator.Runtime.Get();
+	REQUIRE(runtime);
+	CHECK(runtime->GetBindingErrors().empty());
+	REQUIRE(runtime->GetLayerCount() == 3);
+
+	// The masked layer moves Arm and its child Hand; Leg stays with the base layer.
+	CHECK(y(arm) == doctest::Approx(5.0f));
+	CHECK(y(hand) == doctest::Approx(5.0f));
+	CHECK(y(leg) == doctest::Approx(1.0f));
+	CHECK(armX() == doctest::Approx(10.0f));
+
+	SUBCASE("The weight parameter fades the layer") {
+		runtime->SetFloat("UpperWeight", 0.5f);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		CHECK(y(arm) == doctest::Approx(3.0f));
+		CHECK(runtime->GetLayerWeight(1) == doctest::Approx(0.5f));
+		runtime->SetFloat("UpperWeight", 0.0f);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		CHECK(y(arm) == doctest::Approx(1.0f));
+		// Out of range is clamped.
+		runtime->SetFloat("UpperWeight", 7.0f);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		CHECK(y(arm) == doctest::Approx(5.0f));
+	}
+	SUBCASE("An additive layer adds its change from the first frame") {
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.5f, false);
+		CHECK(armX() == doctest::Approx(10.5f));
+		CHECK(y(arm) == doctest::Approx(5.0f));
+	}
+	SUBCASE("Layers crossfade between their own states") {
+		runtime->SetTrigger("Point");
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.5f, false);
+		REQUIRE(runtime->GetLayerMachine(1));
+		CHECK(runtime->GetLayerMachine(1)->IsInTransition());
+		CHECK(y(arm) == doctest::Approx(7.0f));
+		CHECK(y(leg) == doctest::Approx(1.0f));
+		// The base layer didn't consume or react to the trigger.
+		CHECK(runtime->GetCurrentStateName() == "Run");
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.6f, false);
+		CHECK(y(arm) == doctest::Approx(9.0f));
+
+		SUBCASE("A hot reload keeps the layer's state by name") {
+			AnimatorController reloaded = controller;
+			reloaded.Layers[0].Weight = 0.9f;
+			AnimatorControllerLibrary::Set(k_ControllerGuid, reloaded);
+			AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+			REQUIRE(runtime->GetLayerMachine(1));
+			CHECK(runtime->GetLayerMachine(1)->GetCurrentState() == 1);
+			CHECK(y(arm) == doctest::Approx(9.0f));
+		}
+	}
+	SUBCASE("Broken masks and weight parameters are reported") {
+		AnimatorController broken = controller;
+		broken.Layers[0].Mask.Paths = { "Arm", "Tail" };
+		broken.Layers[0].WeightParameter = "Point";
+		AnimatorControllerLibrary::Set(k_ControllerGuid, broken);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		const auto& errors = runtime->GetBindingErrors();
+		auto reported = [&](const char* text) {
+			return std::any_of(errors.begin(), errors.end(), [&](const std::string& e) { return e.find(text) != std::string::npos; });
+		};
+		CHECK(reported("mask path 'Tail'"));
+		CHECK(reported("is not a Float"));
+		// The trigger can't drive the weight; the layer falls back to its Weight (1).
+		CHECK(y(arm) == doctest::Approx(5.0f));
+	}
+	SUBCASE("Layers round-trip through the controller file") {
+		const Json::Value json = AnimatorControllerToJson(controller);
+		CHECK(json.FindMember("version")->AsIntOr(0) == k_AnimatorControllerFormatVersion);
+		CHECK(AnimatorControllerFromJson(Json::Parse(Json::Stringify(json))) == controller);
+	}
+
+	AnimationClipLibrary::Invalidate(k_RunGuid);
+	AnimationClipLibrary::Invalidate(k_WaveGuid);
+	AnimationClipLibrary::Invalidate(k_NodGuid);
+	AnimationClipLibrary::Invalidate(k_PointGuid);
 	AnimatorControllerLibrary::Invalidate(k_ControllerGuid);
 }
 #endif

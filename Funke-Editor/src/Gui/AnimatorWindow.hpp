@@ -4,6 +4,7 @@
 #include "Gui/AssetSaveDialog.hpp"
 #include "Scene/EntityHandle.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -19,6 +20,8 @@ namespace Funke {
 	public:
 		void Render(bool* pOpen, Scene* scene, EntityHandle selected);
 		void OpenController(uint64_t guid);
+		// Selects the named state once a controller is loaded (automation: FUNKE_EDITOR_OPEN=animator:<state>).
+		void SelectStateOnLoad(std::string name) { m_PendingStateSelection = std::move(name); }
 		bool IsFocused() const { return m_FocusedLastFrame; }
 		// Clip of a state the user double-clicked, for the Animation window; 0 when none.
 		uint64_t TakeOpenClipRequest() { const uint64_t guid = m_OpenClipRequest; m_OpenClipRequest = 0; return guid; }
@@ -35,9 +38,23 @@ namespace Funke {
 		void CreateControllerAt(const std::filesystem::path& path);
 
 		void RenderParameters(float width, float height);
+		void RenderLayers(float width);
+		void RenderLayerDetails(size_t layer);
+		void SelectLayer(size_t layer);
+		// The selected layer's state machine: the controller's own (base layer) or one of its Layers.
+		AnimatorGraph& Graph() { return m_Controller.GetGraph(std::min(m_SelectedLayer, m_Controller.Layers.size())); }
+		const AnimatorGraph& Graph() const { return m_Controller.GetGraph(std::min(m_SelectedLayer, m_Controller.Layers.size())); }
+		// Node names of the selected Animator's model, for bone masks.
+		std::vector<std::string> RigNodeNames() const;
 		void RenderGraph(const ImVec2& origin, const ImVec2& size);
 		void RenderDetails(float width, float height);
 		void RenderStateDetails(int state);
+		void RenderStateClipField(int state);
+		void RenderBlendTreeDetails(int state);
+		// glTF clip names of the selected Animator's Skinned Mesh Renderer (its own entity, else the first child).
+		std::vector<std::string> RigClipNames() const;
+		static bool ModelClipCombo(const char* id, const std::vector<std::string>& rigClips, std::string& value);
+		void AddStatesFromModel(const glm::vec2& position);
 		void RenderTransitionDetails(int transition);
 		void HandleShortcuts();
 
@@ -88,7 +105,12 @@ namespace Funke {
 		int m_ContextTransition = -1;
 		bool m_FocusedLastFrame = false;
 		bool m_FrameOnNextDraw = true;
+		ImVec2 m_FramedCanvasSize{ 0.0f, 0.0f };
+		int m_ReframeFramesLeft = 0;
 		uint64_t m_OpenClipRequest = 0;
+		std::string m_PendingStateSelection;
+		// 0 = base layer, 1.. = m_Controller.Layers[index - 1].
+		size_t m_SelectedLayer = 0;
 		float m_ParameterWidth = 230.0f;
 		float m_DetailsWidth = 290.0f;
 	};

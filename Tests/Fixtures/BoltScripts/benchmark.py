@@ -28,7 +28,10 @@ def fingerprint(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sdk-bin", required=True, type=Path)
-    parser.add_argument("--llvm", required=True, type=Path)
+    parser.add_argument("--llvm", type=Path, help="LLVM-C library for the LLVM Release profile")
+    parser.add_argument("--profiles", nargs="+", choices=("cs", "fast", "llvm"), default=["cs", "fast", "llvm"],
+                        help="Profiles to compare, rotated across rounds")
+    parser.add_argument("--binaries", type=Path, help="Release output directory containing Funke-Engine-Tests and Funke-ScriptCore")
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--compile-edits", nargs="+", choices=("literal", "expression", "declaration"),
                         default=["literal"], help="Source edits to compile and run in each profile")
@@ -37,22 +40,30 @@ def main():
     if args.rounds < 1:
         parser.error("--rounds must be positive")
 
+    profiles = list(dict.fromkeys(args.profiles))
+    if "llvm" in profiles and not args.llvm:
+        parser.error("--llvm is required for the LLVM Release profile")
+
     fixtures = Path(__file__).resolve().parent
-    binaries = fixtures.parents[2] / "bin/Release-windows-x86_64"
+    binaries = args.binaries.resolve(strict=True) if args.binaries else fixtures.parents[2] / "bin/Release-windows-x86_64"
     tests = binaries / "Funke-Engine-Tests"
     executable = tests / "Funke-Engine-Tests.exe"
     core = binaries / "Funke-ScriptCore/Funke-ScriptCore.dll"
     sdk = args.sdk_bin.resolve(strict=True)
     compiler = sdk / "BoltCompiler.dll"
-    llvm = args.llvm.resolve(strict=True)
+    llvm = args.llvm.resolve(strict=True) if args.llvm else None
     env = {k: v for k, v in os.environ.items() if not k.startswith(("FUNKE_BENCH_", "FUNKE_BOLT_", "FUNKE_CS_RELOAD_"))}
-    env.update(BOLT_SDK_ROOT=str(sdk), BOLT_LLVM_LIBRARY=str(llvm), FUNKE_BENCH_CORE=str(core))
+    env.update(BOLT_SDK_ROOT=str(sdk), FUNKE_BENCH_CORE=str(core))
+    if llvm:
+        env["BOLT_LLVM_LIBRARY"] = str(llvm)
     env["PATH"] = str(sdk) + os.pathsep + env["PATH"]
     report = dict(version=run([sdk / "bolt.exe", "--version"], env).strip(),
                   system=platform.platform(), dotnet_sdk=run(["dotnet", "--version"], env).strip(),
                   compiler=compiler.name, compiler_sha256=fingerprint(compiler),
-                  llvm=llvm.name, llvm_sha256=fingerprint(llvm), runs=[])
-    profiles = ["cs", "fast", "llvm"]
+                  engine_sha256=fingerprint(tests / "Funke-Engine.dll"), test_host_sha256=fingerprint(executable),
+                  scriptcore_sha256=fingerprint(core), runs=[])
+    if llvm:
+        report.update(llvm=llvm.name, llvm_sha256=fingerprint(llvm))
     compile_edits = {("compile" if kind == "literal" else f"compile_{kind}"): kind
                      for kind in args.compile_edits}
     with tempfile.TemporaryDirectory(prefix="FunkeEntityScriptBench") as temp:

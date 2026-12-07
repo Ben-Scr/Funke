@@ -19,6 +19,7 @@
 #include "Scene/SceneManager.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <unordered_set>
 
@@ -117,6 +118,9 @@ namespace Funke {
 	uint32_t AudioManager::s_activeSoundCount = 0;
 	std::vector<AudioManager::SoundRequest> AudioManager::s_soundQueue;
 	std::unordered_map<AudioHandle::HandleType, AudioManager::SoundLimitData> AudioManager::s_soundLimits;
+	std::unordered_map<AudioManager::OneShotId, uint32_t> AudioManager::s_oneShotInstances;
+	// Not reset by Shutdown: an id from before a re-initialization must stay unknown afterwards.
+	AudioManager::OneShotId AudioManager::s_nextOneShotId = 1;
 
 
 	bool AudioManager::Initialize() {
@@ -170,6 +174,7 @@ namespace Funke {
 
 		s_soundInstances.clear();
 		s_freeInstanceIndices.clear();
+		s_oneShotInstances.clear();
 		s_soundLimits.clear();
 		s_activeSoundCount = 0;
 		s_soundsPlayedThisFrame = 0;
@@ -222,19 +227,26 @@ namespace Funke {
 		if (removed != 0) std::make_heap(s_soundQueue.begin(), s_soundQueue.end());
 	}
 
-	void AudioManager::QueueSound(const SoundRequest& request) {
+	bool AudioManager::QueueSound(const SoundRequest& request) {
 		if (s_soundQueue.size() >= MAX_QUEUED_SOUNDS) {
 			PruneSoundQueue(request.RequestTime);
 		}
 		if (s_soundQueue.size() >= MAX_QUEUED_SOUNDS) {
 			const auto lowestPriority = std::min_element(s_soundQueue.begin(), s_soundQueue.end());
-			if (!(*lowestPriority < request)) return;
+			if (!(*lowestPriority < request)) return false;
 			*lowestPriority = request;
 			std::make_heap(s_soundQueue.begin(), s_soundQueue.end());
-			return;
+			return true;
 		}
 		s_soundQueue.push_back(request);
 		std::push_heap(s_soundQueue.begin(), s_soundQueue.end());
+		return true;
+	}
+
+	AudioManager::SoundRequest* AudioManager::FindQueuedOneShot(OneShotId id) {
+		const auto it = std::find_if(s_soundQueue.begin(), s_soundQueue.end(),
+			[id](const SoundRequest& request) { return request.OneShot == id; });
+		return it != s_soundQueue.end() ? &*it : nullptr;
 	}
 
 	void AudioManager::ProcessSoundQueue() {
@@ -252,7 +264,7 @@ namespace Funke {
 
 			if (IsThrottled(request.Handle)) continue;
 
-			if (StartOneShotInstance(request.Handle, request.Volume, request.Spatial ? &request : nullptr)) {
+			if (StartOneShotInstance(request)) {
 				s_soundsPlayedThisFrame++;
 				ThrottleSound(request.Handle);
 				startsThisCall++;
@@ -693,10 +705,10 @@ namespace Funke {
 		}
 	}
 
-	void AudioManager::PlayOneShot(const AudioHandle& audioHandle, float volume) {
+	AudioManager::OneShotId AudioManager::PlayOneShot(const AudioHandle& audioHandle, float volume) {
 		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::PlayOneShot must be called on the main thread");
 		if (!s_IsInitialized || !audioHandle.IsValid()) {
-			return;
+			return 0;
 		}
 
 		SoundRequest request{};
@@ -704,13 +716,13 @@ namespace Funke {
 		request.Volume = volume;
 		request.Priority = 1.0f;
 		request.RequestTime = g_TimeSource();
-		RequestOneShot(request);
+		return RequestOneShot(request);
 	}
 
-	void AudioManager::PlayOneShotAt(const AudioHandle& audioHandle, const glm::vec3& position, float volume, const AudioSpatialSettings& settings) {
+	AudioManager::OneShotId AudioManager::PlayOneShotAt(const AudioHandle& audioHandle, const glm::vec3& position, float volume, const AudioSpatialSettings& settings) {
 		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::PlayOneShotAt must be called on the main thread");
 		if (!s_IsInitialized || !audioHandle.IsValid()) {
-			return;
+			return 0;
 		}
 
 		SoundRequest request{};
@@ -723,23 +735,66 @@ namespace Funke {
 		request.Settings = AudioSpatial::Sanitize(settings);
 		// A voice spent on silence would push audible sounds out of the concurrency budget.
 		if (volume * AudioSpatial::Attenuation(glm::distance(position, s_Listener.Position), request.Settings) < 0.001f) {
-			return;
+			return 0;
 		}
-		RequestOneShot(request);
+		return RequestOneShot(request);
 	}
 
-	void AudioManager::RequestOneShot(const SoundRequest& request) {
+	AudioManager::OneShotId AudioManager::RequestOneShot(SoundRequest request) {
+		request.OneShot = s_nextOneShotId++;
 		// Sources can start, pause or finish between the frame update and this request.
 		RecalculateActiveSoundCount();
 		if (IsThrottled(request.Handle) || !CanPlaySound(request.Handle, request.Priority)) {
-			QueueSound(request);
-			return;
+			return QueueSound(request) ? request.OneShot : 0;
 		}
 
-		if (StartOneShotInstance(request.Handle, request.Volume, request.Spatial ? &request : nullptr)) {
-			s_soundsPlayedThisFrame++;
-			ThrottleSound(request.Handle);
+		if (!StartOneShotInstance(request)) {
+			return 0;
 		}
+		s_soundsPlayedThisFrame++;
+		ThrottleSound(request.Handle);
+		return request.OneShot;
+	}
+
+	bool AudioManager::SetOneShotVolume(OneShotId id, float volume) {
+		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::SetOneShotVolume must be called on the main thread");
+		volume = std::isfinite(volume) ? Max(0.0f, volume) : 0.0f;
+		if (const auto it = s_oneShotInstances.find(id); it != s_oneShotInstances.end()) {
+			SoundInstance* instance = GetSoundInstance(it->second);
+			if (!instance) return false;
+			ma_sound_set_volume(&instance->Sound, volume);
+			return true;
+		}
+		if (SoundRequest* queued = FindQueuedOneShot(id)) {
+			queued->Volume = volume;
+			return true;
+		}
+		return false;
+	}
+
+	bool AudioManager::StopOneShot(OneShotId id) {
+		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::StopOneShot must be called on the main thread");
+		if (const auto it = s_oneShotInstances.find(id); it != s_oneShotInstances.end()) {
+			const bool live = GetSoundInstance(it->second) != nullptr;
+			DestroySoundInstance(it->second);
+			s_oneShotInstances.erase(id);
+			return live;
+		}
+		if (SoundRequest* queued = FindQueuedOneShot(id)) {
+			*queued = s_soundQueue.back();
+			s_soundQueue.pop_back();
+			std::make_heap(s_soundQueue.begin(), s_soundQueue.end());
+			return true;
+		}
+		return false;
+	}
+
+	bool AudioManager::IsOneShotActive(OneShotId id) {
+		if (id == 0) return false;
+		if (const auto it = s_oneShotInstances.find(id); it != s_oneShotInstances.end()) {
+			return GetSoundInstance(it->second) != nullptr;
+		}
+		return FindQueuedOneShot(id) != nullptr;
 	}
 
 	void AudioManager::SetListener(const AudioListenerState& listener) {
@@ -1076,6 +1131,7 @@ namespace Funke {
 		}
 
 		SoundInstance& instance = *slot;
+		if (instance.OneShot != 0) s_oneShotInstances.erase(instance.OneShot);
 		ma_sound_stop(&instance.Sound);
 		ma_sound_uninit(&instance.Sound);
 		instance.Hrtf.reset();
@@ -1151,8 +1207,8 @@ namespace Funke {
 		}
 	}
 
-	bool AudioManager::StartOneShotInstance(const AudioHandle& audioHandle, float volume, const SoundRequest* spatial) {
-		const uint32_t instanceId = CreateSoundInstance(audioHandle);
+	bool AudioManager::StartOneShotInstance(const SoundRequest& request) {
+		const uint32_t instanceId = CreateSoundInstance(request.Handle);
 		if (instanceId == 0) {
 			FNK_CORE_WARN("[{}] Failed to create one-shot sound instance", ErrorCodeToString(FunkeErrorCode::LoadFailed));
 			return false;
@@ -1165,8 +1221,8 @@ namespace Funke {
 			return false;
 		}
 
-		ma_sound_set_volume(&instance->Sound, volume);
-		if (spatial) ApplySpatial(*instance, true, spatial->Settings, spatial->Position, glm::vec3(0.0f));
+		ma_sound_set_volume(&instance->Sound, request.Volume);
+		if (request.Spatial) ApplySpatial(*instance, true, request.Settings, request.Position, glm::vec3(0.0f));
 		else ApplySpatial(*instance, false, {}, glm::vec3(0.0f), glm::vec3(0.0f));
 		const ma_result result = ma_sound_start(&instance->Sound);
 		if (result != MA_SUCCESS) {
@@ -1175,6 +1231,10 @@ namespace Funke {
 			return false;
 		}
 
+		if (request.OneShot != 0) {
+			instance->OneShot = request.OneShot;
+			s_oneShotInstances[request.OneShot] = instanceId;
+		}
 		++s_activeSoundCount;
 		return true;
 	}

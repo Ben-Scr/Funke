@@ -358,6 +358,25 @@ namespace Funke::Cli {
 				}
 			}
 
+			// Physics components of a module the project leaves out load but never simulate, and nothing else reports it.
+			void CheckModuleComponents(const std::filesystem::path& file, const std::vector<Json::Value>& entities) {
+				std::map<std::string, std::pair<std::string, int>> unused;   // module id -> first component, entity count
+				for (const Json::Value& entity : entities) {
+					if (!entity.IsObject()) continue;
+					for (const auto& [key, value] : entity.GetObject()) {
+						const auto module = EngineModules::GetSerializedPhysicsModule(key);
+						if (!module || m_Project.HasModule(EngineModules::GetId(*module))) continue;
+						auto& entry = unused[std::string(EngineModules::GetId(*module))];
+						if (entry.first.empty()) entry.first = key;
+						++entry.second;
+					}
+				}
+				for (const auto& [id, use] : unused) {
+					Warning(file, std::to_string(use.second) + " physics component(s) (first: " + use.first + ") need engine module " + id
+						+ ", which project.json does not enable; these components do nothing. Enable it: funke package add " + id);
+				}
+			}
+
 			void CheckEntities(const std::filesystem::path& file, const std::vector<Json::Value>& entities, bool isPrefab) {
 				std::unordered_map<uint64_t, std::string> uuids;
 				for (std::size_t i = 0; i < entities.size(); ++i) {
@@ -381,6 +400,7 @@ namespace Funke::Cli {
 					}
 					if (!uuids.emplace(*id, label).second) Error(file, label + ": duplicate uuid " + std::to_string(*id) + " (also " + uuids[*id] + "); the file fails to load");
 				}
+				CheckModuleComponents(file, entities);
 				for (std::size_t i = 0; i < entities.size(); ++i) {
 					const Json::Value& entity = entities[i];
 					if (!entity.IsObject()) continue;
@@ -761,59 +781,154 @@ namespace Funke::Cli {
 				}
 			}
 
+			// The runtime sorts motions by threshold and skips broken ones; report what it would silently work around.
+			template <typename CheckClip>
+			void CheckBlendTree(const std::filesystem::path& file, const std::string& where, const Json::Value& tree,
+				const std::map<std::string, std::string>& parameterTypes, CheckClip& checkClip) {
+				const Json::Value* type = tree.FindMember("type");
+				if (type && !type->AsStringOr().empty() && type->AsStringOr() != "1d") {
+					Error(file, where + "type '" + type->AsStringOr() + "' is unknown (only \"1d\"); the state loads without it");
+					return;
+				}
+				const Json::Value* parameter = tree.FindMember("parameter");
+				const std::string parameterName = parameter ? parameter->AsStringOr() : std::string{};
+				if (parameterName.empty()) {
+					Error(file, where + "has no \"parameter\"; it always plays the lowest motion");
+				}
+				else if (const auto it = parameterTypes.find(parameterName); it == parameterTypes.end()) {
+					Error(file, where + "parameter '" + parameterName + "' does not exist");
+				}
+				else if (it->second != "float" && it->second != "int") {
+					Error(file, where + "parameter '" + parameterName + "' is a " + it->second + "; blend trees need a float or int");
+				}
+				const Json::Value* motions = tree.FindMember("motions");
+				if (!motions || !motions->IsArray() || motions->GetArray().empty()) {
+					Error(file, where + "has no motions; the state is empty");
+					return;
+				}
+				for (size_t i = 0; i < motions->GetArray().size(); ++i) {
+					const Json::Value& motion = motions->GetArray()[i];
+					const std::string label = where + "motions[" + std::to_string(i) + "]: ";
+					if (!motion.IsObject()) {
+						Error(file, label + "is not an object");
+						continue;
+					}
+					// A model clip names a glTF animation of the rig; it can only be checked at runtime against the scene's model.
+					const Json::Value* modelClip = motion.FindMember("modelClip");
+					checkClip(label, motion.FindMember("clip"), !modelClip || modelClip->AsStringOr().empty());
+					if (const Json::Value* speed = motion.FindMember("speed"); speed && !(speed->AsDoubleOr(1.0) > 0.0)) {
+						Error(file, label + "speed must be above 0");
+					}
+				}
+			}
+
 			void CheckController(const std::filesystem::path& file, const Json::Value& root) {
-				std::set<std::string> states;
 				std::set<std::string> parameters;
+				std::map<std::string, std::string> parameterTypes;
 				if (const Json::Value* list = root.FindMember("parameters"); list && list->IsArray()) {
 					for (const Json::Value& p : list->GetArray()) {
-						if (const Json::Value* name = p.FindMember("name")) parameters.insert(name->AsStringOr());
+						const Json::Value* name = p.FindMember("name");
+						if (!name) continue;
+						parameters.insert(name->AsStringOr());
+						const Json::Value* type = p.FindMember("type");
+						parameterTypes[name->AsStringOr()] = type ? type->AsStringOr() : std::string("float");
 					}
 				}
-				if (const Json::Value* list = root.FindMember("states"); list && list->IsArray()) {
-					for (const Json::Value& state : list->GetArray()) {
-						const Json::Value* name = state.FindMember("name");
-						const std::string stateName = name ? name->AsStringOr() : std::string{};
-						if (stateName.empty()) {
-							Error(file, "a state has no \"name\"; it is skipped");
-							continue;
-						}
-						if (!states.insert(stateName).second) Error(file, "state '" + stateName + "' appears twice; the second is skipped");
-						const Json::Value* clip = state.FindMember("clip");
-						if (!clip) continue;
-						const std::optional<uint64_t> guid = ParseGuid(*clip);
-						if (!guid) {
-							Error(file, "state '" + stateName + "': clip '" + clip->AsStringOr() + "' is not a GUID");
-						}
-						else if (*guid != 0 && !m_GuidToExtension.count(*guid)) {
-							Error(file, "state '" + stateName + "': clip GUID " + std::to_string(*guid) + " matches no .meta");
-						}
-						else if (*guid != 0 && m_GuidToExtension.at(*guid) != k_AnimationClipExtension) {
-							Error(file, "state '" + stateName + "': clip GUID " + std::to_string(*guid) + " is not an .anim (" + m_GuidToPath.at(*guid) + ")");
+				auto checkClip = [&](const std::string& where, const Json::Value* clip, bool required) {
+					if (!clip) {
+						if (required) Error(file, where + "has no clip and is skipped");
+						return;
+					}
+					const std::optional<uint64_t> guid = ParseGuid(*clip);
+					if (!guid) {
+						Error(file, where + "clip '" + clip->AsStringOr() + "' is not a GUID");
+					}
+					else if (*guid == 0) {
+						if (required) Error(file, where + "has no clip and is skipped");
+					}
+					else if (!m_GuidToExtension.count(*guid)) {
+						Error(file, where + "clip GUID " + std::to_string(*guid) + " matches no .meta");
+					}
+					else if (m_GuidToExtension.at(*guid) != k_AnimationClipExtension) {
+						Error(file, where + "clip GUID " + std::to_string(*guid) + " is not an .anim (" + m_GuidToPath.at(*guid) + ")");
+					}
+				};
+				auto checkGraph = [&](const Json::Value& graph, const std::string& prefix) {
+					std::set<std::string> states;
+					if (const Json::Value* list = graph.FindMember("states"); list && list->IsArray()) {
+						for (const Json::Value& state : list->GetArray()) {
+							const Json::Value* name = state.FindMember("name");
+							const std::string stateName = name ? name->AsStringOr() : std::string{};
+							if (stateName.empty()) {
+								Error(file, prefix + "a state has no \"name\"; it is skipped");
+								continue;
+							}
+							if (!states.insert(stateName).second) Error(file, prefix + "state '" + stateName + "' appears twice; the second is skipped");
+							const Json::Value* tree = state.FindMember("blendTree");
+							const Json::Value* enabled = tree ? tree->FindMember("enabled") : nullptr;
+							if (!tree || !tree->IsObject() || (enabled && !enabled->AsBoolOr(true))) {
+								checkClip(prefix + "state '" + stateName + "': ", state.FindMember("clip"), false);
+								continue;
+							}
+							CheckBlendTree(file, prefix + "state '" + stateName + "': blend tree ", *tree, parameterTypes, checkClip);
 						}
 					}
-				}
-				if (const Json::Value* name = root.FindMember("defaultState"); name && !name->AsStringOr().empty() && !states.count(name->AsStringOr())) {
-					Error(file, "defaultState '" + name->AsStringOr() + "' is not a state");
-				}
-				if (const Json::Value* list = root.FindMember("transitions"); list && list->IsArray()) {
-					for (size_t i = 0; i < list->GetArray().size(); ++i) {
-						const Json::Value& t = list->GetArray()[i];
-						const std::string where = "transitions[" + std::to_string(i) + "]: ";
-						const Json::Value* fromAny = t.FindMember("fromAny");
-						if (!(fromAny && fromAny->AsBoolOr(false))) {
-							const Json::Value* from = t.FindMember("from");
-							if (!from || !states.count(from->AsStringOr())) Error(file, where + "from '" + (from ? from->AsStringOr() : std::string{}) + "' is not a state; the transition is skipped");
-						}
-						const Json::Value* to = t.FindMember("to");
-						if (!to || !states.count(to->AsStringOr())) Error(file, where + "to '" + (to ? to->AsStringOr() : std::string{}) + "' is not a state; the transition is skipped");
-						if (const Json::Value* conditions = t.FindMember("conditions"); conditions && conditions->IsArray()) {
-							for (const Json::Value& c : conditions->GetArray()) {
-								const Json::Value* parameter = c.FindMember("parameter");
-								if (!parameter || !parameters.count(parameter->AsStringOr())) {
-									Error(file, where + "condition on unknown parameter '" + (parameter ? parameter->AsStringOr() : std::string{}) + "' never holds");
+					if (const Json::Value* name = graph.FindMember("defaultState"); name && !name->AsStringOr().empty() && !states.count(name->AsStringOr())) {
+						Error(file, prefix + "defaultState '" + name->AsStringOr() + "' is not a state");
+					}
+					if (const Json::Value* list = graph.FindMember("transitions"); list && list->IsArray()) {
+						for (size_t i = 0; i < list->GetArray().size(); ++i) {
+							const Json::Value& t = list->GetArray()[i];
+							const std::string where = prefix + "transitions[" + std::to_string(i) + "]: ";
+							const Json::Value* fromAny = t.FindMember("fromAny");
+							if (!(fromAny && fromAny->AsBoolOr(false))) {
+								const Json::Value* from = t.FindMember("from");
+								if (!from || !states.count(from->AsStringOr())) Error(file, where + "from '" + (from ? from->AsStringOr() : std::string{}) + "' is not a state; the transition is skipped");
+							}
+							const Json::Value* to = t.FindMember("to");
+							if (!to || !states.count(to->AsStringOr())) Error(file, where + "to '" + (to ? to->AsStringOr() : std::string{}) + "' is not a state; the transition is skipped");
+							if (const Json::Value* conditions = t.FindMember("conditions"); conditions && conditions->IsArray()) {
+								for (const Json::Value& c : conditions->GetArray()) {
+									const Json::Value* parameter = c.FindMember("parameter");
+									if (!parameter || !parameters.count(parameter->AsStringOr())) {
+										Error(file, where + "condition on unknown parameter '" + (parameter ? parameter->AsStringOr() : std::string{}) + "' never holds");
+									}
 								}
 							}
 						}
+					}
+				};
+				checkGraph(root, std::string{});
+				// Layers: each a graph of its own, plus weight parameter and mask (bones and paths only resolve at runtime).
+				if (const Json::Value* list = root.FindMember("layers"); list && list->IsArray()) {
+					std::set<std::string> layerNames;
+					for (size_t i = 0; i < list->GetArray().size(); ++i) {
+						const Json::Value& layer = list->GetArray()[i];
+						if (!layer.IsObject()) {
+							Error(file, "layers[" + std::to_string(i) + "] is not an object");
+							continue;
+						}
+						const Json::Value* name = layer.FindMember("name");
+						const std::string layerName = name ? name->AsStringOr() : std::string{};
+						if (layerName.empty()) {
+							Error(file, "layers[" + std::to_string(i) + "] has no \"name\"; it is skipped");
+							continue;
+						}
+						if (!layerNames.insert(layerName).second) Error(file, "layer '" + layerName + "' appears twice; the second is skipped");
+						if (i >= static_cast<size_t>(k_MaxAnimatorLayers)) Error(file, "layer '" + layerName + "': only the first " + std::to_string(k_MaxAnimatorLayers) + " layers play");
+						const std::string prefix = "layer '" + layerName + "': ";
+						if (const Json::Value* weight = layer.FindMember("weight"); weight && !(weight->AsDoubleOr(1.0) >= 0.0 && weight->AsDoubleOr(1.0) <= 1.0)) {
+							Error(file, prefix + "weight must be between 0 and 1");
+						}
+						if (const Json::Value* parameter = layer.FindMember("weightParameter"); parameter && !parameter->AsStringOr().empty()) {
+							const auto it = parameterTypes.find(parameter->AsStringOr());
+							if (it == parameterTypes.end()) Error(file, prefix + "weight parameter '" + parameter->AsStringOr() + "' does not exist");
+							else if (it->second != "float") Error(file, prefix + "weight parameter '" + parameter->AsStringOr() + "' is a " + it->second + "; it needs a float");
+						}
+						if (const Json::Value* blending = layer.FindMember("blending"); blending && blending->AsStringOr() != "override" && blending->AsStringOr() != "additive") {
+							Error(file, prefix + "blending '" + blending->AsStringOr() + "' is unknown (\"override\" or \"additive\"); it overrides");
+						}
+						checkGraph(layer, prefix);
 					}
 				}
 			}

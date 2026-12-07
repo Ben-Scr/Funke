@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 7. Dezember 2026. **94 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -15,34 +15,29 @@ Stand 7. Dezember 2026. **94 offene Aufgaben.** Bewertet wird die verbleibende A
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
+| [EDT-021](#task-edt-021) | Assets und Szenen | Gestückelte Textur-Publikation bei echtem Geräteverlust prüfen |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
-| [QAL-005](#task-qal-005) | CI und Tests | Regressionstoleranz für die Linux-Coverage kalibrieren |
 | [QAL-007](#task-qal-007) | CI und Tests | Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen |
 | [QAL-011](#task-qal-011) | Auslieferung | Vorbereiteten Installerentwurf für die erste Vorschau abgleichen |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 
-### K3 · Hoch (49)
+### K3 · Hoch (43)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [ASSET-01](Backlog-Build-Asset-Validation.md#task-asset-01) | Auslieferung | Fehlerdarstellung und Export auf Desktop und Web abnehmen |
 | [EDT-010](#task-edt-010) | Scripting | Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen |
 | [EDT-012](#task-edt-012) | Scripting | Transaktionsgrenzen beim Managed-Assembly-Wechsel überprüfen |
-| [EDT-021](#task-edt-021) | Assets und Szenen | Gestückelte Textur-Publikation auf echter GPU abnehmen |
 | [EDT-041](#task-edt-041) | Editor | Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen |
 | [EDT-043](#task-edt-043) | Game UI und Text | Glyphen-Vorwärmung und Erstbenutzung auf der GPU messen |
-| [GFX-002](#task-gfx-002) | Audio | AudioMixer: laufende OneShots auf Gruppenänderungen reagieren lassen |
-| [GFX-006](#task-gfx-006) | Rendering 2D | Tilemap-Pinsel mit Löschen und zusammenhängendem Undo-Schritt bauen |
 | [GFX-009](#task-gfx-009) | Beleuchtung 2D | Fullscreen-Lichtschleifen auf Zielgeräten vermessen und den größten Engpass reduzieren |
 | [GFX-010](#task-gfx-010) | Beleuchtung 2D | Polygonale 2D-Schattenwerfer ergänzen |
 | [GFX-011](#task-gfx-011) | Beleuchtung 2D | Weiche Schatten als optionale Qualitätsstufe implementieren |
 | [GFX-012](#task-gfx-012) | Beleuchtung 2D | Normalmaps in den 2D-Beleuchtungspfad integrieren |
 | [GFX-013](#task-gfx-013) | Beleuchtung 2D | Lichtmasken und selbstleuchtende Ausschlüsse für 2D einführen |
-| [GFX-024](#task-gfx-024) | Shader und Postprocessing | Shader-/Pipeline-Warmup vor dem ersten sichtbaren Einsatz ermöglichen |
 | [GFX-028](#task-gfx-028) | Physik | Weitere Box2D-Jointtypen als klar abgegrenzte Komponenten exponieren |
 | [GFX-032](#task-gfx-032) | Physik | Fixed-, Hinge- und Distance-Joints für 3D exponieren |
-| [GFX-035](#task-gfx-035) | Animation | 1D-Blendtrees für Animationen implementieren |
 | [GFX-040](#task-gfx-040) | Partikel und VFX | Beleuchtete und depth-weiche 3D-Billboard-Partikel ergänzen |
 | [GFX-041](#task-gfx-041) | Partikel und VFX | Stretched-Billboards und Mesh-Partikel als explizite Rendermodi ergänzen |
 | [GFX-048](#task-gfx-048) | Rendering 3D | glTF-Szenenstruktur, Kameras und unterstützte Lichter optional als Prefab importieren |
@@ -58,7 +53,6 @@ Stand 7. Dezember 2026. **94 offene Aufgaben.** Bewertet wird die verbleibende A
 | [PERF-16](#task-perf-16) | Performance | Regressionsschwellen auf kontrollierter CPU-/GPU-Hardware kalibrieren |
 | [PM-24](#task-pm-24) | Physik | Physikmodulvarianten auf Geräten und im Release-SDK abnehmen |
 | [PRF-002](#task-prf-002) | Performance | Drei reproduzierbare Lastszenen und einen belastbaren Ausgangswert erzeugen |
-| [PRF-003](#task-prf-003) | Performance | Fünf Lade-Lastfälle auf echter GPU vermessen |
 | [PRF-005](#task-prf-005) | Performance | Langzeittest für Szenen, Hot Reload und Ressourcenfreigabe einrichten |
 | [QAL-008](#task-qal-008) | Plattformen | Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen |
 | [QAL-009](#task-qal-009) | Auslieferung | Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen |
@@ -76,7 +70,7 @@ Stand 7. Dezember 2026. **94 offene Aufgaben.** Bewertet wird die verbleibende A
 | [UTL-007](Backlog-CSharp-Utilities.md#task-utl-007) | Scripting | Kamera-Komfort |
 | [WLD-003](#task-wld-003) | Große Welten | Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten |
 
-### K4 · Sehr hoch (39)
+### K4 · Sehr hoch (38)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -100,7 +94,6 @@ Stand 7. Dezember 2026. **94 offene Aufgaben.** Bewertet wird die verbleibende A
 | [GFX-023](#task-gfx-023) | Kameras | Mehrere Spielansichten und Split Screen mit getrennten Viewzuständen unterstützen |
 | [GFX-029](#task-gfx-029) | Physik | Compound-Collider für 2D mit eindeutigem Ownership-Vertrag ergänzen |
 | [GFX-031](#task-gfx-031) | Physik | 3D-Character-Controller für einen definierten Basisspieler anbieten |
-| [GFX-036](#task-gfx-036) | Animation | Animations-Layers und Avatar-Masks mit klarer Additivsemantik ergänzen |
 | [GFX-037](#task-gfx-037) | Animation | Root Motion mit kontrollierter Physik-/Scriptübergabe implementieren |
 | [GFX-038](#task-gfx-038) | Animation | glTF-Morph-Targets einschließlich animierter Gewichte importieren und rendern |
 | [GFX-042](#task-gfx-042) | Partikel und VFX | Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen |
@@ -152,24 +145,6 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 - [ ] Linux-Editor und Development-Export mit Software-Vulkan sowie die Exporte auf dem Pixel 9a und im WebGPU-Browser sind für Mischtext, Umbruch und Ersatzzeichen belegt. Auf Linux wurden auch Caret-Eingabe und Font-Hot-Reload geprüft. Auswahl und Umordnen im Linux-Editor sind ebenfalls belegt. macOS und iOS mit passendem SDK und Backend prüfen. Das ältere beta.1-SDK 67e570bf verpackte die Assets, zeigte im Windows-Export aber Ersatzzeichen. [Prüfstand und Fontvertrag](Documentation/Assets/Font-Fallbacks.md).
 
 
-<a id="task-qal-005"></a>
-
-### QAL-005 – Regressionstoleranz für die Linux-Coverage kalibrieren
-
-**Komplexität:** K2 · **Status:** umgesetzt; gehosteter Lauf mit Gate offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** bestätigt
-
-**Prüfstand (7.12.2026):** Sieben gehostete Coverage-Läufe wurden ausgewertet (13.11. bis 7.12.). Wiederholungen desselben Commits (`7aea2fe3`, `67e570bf`) wichen um 2 Zeilen in `Core/Memory.cpp` ab: 0,003 Prozentpunkte bei den Zeilen, 0 bei den Funktionen. Neuer ungetesteter Code senkte den Anteil dagegen um bis zu 2,3 Punkte. Das [Gate](Documentation/Editor/Testing.md#coverage-regression-gate) vergleicht deshalb mit dem eingecheckten Baseline-Stand `e69530a0` (46,46 % Zeilen, 47,73 % Funktionen) und lässt 0,25 Punkte Toleranz zu. Lokal bestanden die echten LCOV-Daten aller Läufe das Gate. Eine künstliche Regression (1.846 Zeilen, −2,54 Punkte) scheiterte mit Exitcode 1, Bericht und Zusammenfassung wurden trotzdem geschrieben.
-
-**Verbleibende Abnahme:**
-
-- [ ] Den ersten gehosteten Coverage-Job mit dem Gate auf `dev` prüfen.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:.github/workflows/ci.yml`
-- `Funke:premake5.lua`
-- `Funke:CONTRIBUTING.md`
-
 <a id="task-qal-007"></a>
 
 ### QAL-007 – Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen
@@ -178,7 +153,7 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Prüfstand (7.12.2026):** Der vollständige Lauf [47024886199/1](https://github.com/Ben-Scr/Funke/actions/runs/47024886199) zu `2ef5fb6c` enthält den verschärften Evidenzprüfer. Alle sieben Pflichtgruppen und zwölf Lanes bestanden ohne Evidenzfehler; Einzelheiten stehen im [CI-Nachweis](Documentation/Editor/Testing.md#verified-desktop-ci-run). Der Lauf zu `e69530a0` am 7.12. ist kein Gesamtbericht: Beide macOS-Lanes wurden mangels gehosteter arm64-Runner abgebrochen.
 
-**Abhängigkeiten:** [QAL-005](#task-qal-005)
+**Abhängigkeiten:** QAL-005 (erledigt; [Coverage-Gate](Documentation/Editor/Testing.md#coverage-regression-gate), erster gehosteter Lauf [47880938466](https://github.com/Ben-Scr/Funke/actions/runs/47880938466) innerhalb der Toleranz)
 
 **Verbleibende Abnahme:**
 
@@ -307,19 +282,15 @@ Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. F�
 
 <a id="task-edt-021"></a>
 
-### EDT-021 – Gestückelte Textur-Publikation auf echter GPU abnehmen
+### EDT-021 – Gestückelte Textur-Publikation bei echtem Geräteverlust prüfen
 
-**Komplexität:** K3 · **Status:** implementiert; Restabnahme offen · **Priorität:** P1
+**Komplexität:** K2 · **Status:** Messung und Teilabbrüche abgenommen; Geräteverlust offen · **Priorität:** P1
 
-**Dauerhafter Vertrag und gezielte Tests:** [Textur-Publikation](Documentation/Engine-Core/Cooperative-Loading.md#texture-publication). Die Implementierung und Prüfgrenzen stehen in der Engine-Dokumentation; sie müssen nicht erneut entwickelt werden.
+**Prüfstand (7.12.2026):** Allokation, 1-MiB-Transfers, Mips und Veröffentlichung wurden auf RX 7800 XT/D3D12 vermessen. Größter Hauptthreadblock: `TextureAllocate` mit 3,5 ms ([Messung](Documentation/Engine-Core/Cooperative-Loading.md#real-gpu-measurements-on-2026-12-07)). Die Ressourcenfälle des fokussierten Prüfprogramms laufen jetzt auf D3D12 und Vulkan (je 86 Assertions). Bei Cache-Invalidierung, gelöschter Quelle, simuliertem Backendausfall und Projektwechsel während eines Teiltransfers wurde nichts veröffentlicht, und es blieb kein Backendfehler zurück. Zwei 4096²-Sprites mit `Bilinear` und `Point` wurden vollständig sichtbar gerendert; die Samplerwahl ist im Bild messbar. Einen Pfad ohne Mips gibt es für Texturassets nicht; die Dokumentation ist korrigiert.
 
-**Verbleibende Arbeit und Abnahme:**
+**Verbleibende Abnahme:**
 
-- [ ] Allokation, begrenzte Transfers, Mips und Veröffentlichung auf echter GPU vermessen; verbleibende maximale Hauptthreadblöcke an [PRF-003](#task-prf-003) liefern.
-- [ ] Projektwechsel während eines Teiltransfers und echte Geräte-/Treiberfehler prüfen: keine veröffentlichten Teilressourcen, Ressourcenfreigabe und bestehende gültige Cacheeinträge erhalten.
-- [ ] Sichtbare große Textur mit/ohne Mips sowie Sampler-/Metadatenwechsel im neu gebauten Runtime-Pfad prüfen. Null-Validierung ersetzt weder GPU-Inhalte noch Treibermessungen.
-
-**Früherer Prüfstand:** [Build- und Backendgrenzen des Laufs vom 14. November](Documentation/Editor/Verified-Contracts-2026-11.md). Für die Restprüfung passende Build- und Geräteidentität festhalten.
+- [ ] Einen echten Geräteverlust während eines Teiltransfers auslösen (z. B. Dawn `Device::ForceLoss` im Engine-Backend, nicht im Testbackend). Prüfen: keine veröffentlichte Teilressource, Freigabe der privaten Textur, gültige Cacheeinträge bleiben erhalten.
 
 <a id="task-edt-041"></a>
 
@@ -370,66 +341,6 @@ Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. F�
 - `Funke:Funke-Engine/src/Graphics/Text/Font.cpp`
 - `Funke:Funke-Engine/src/Graphics/Text/TextRenderer.cpp`
 - `Funke:Github-Docs/Documentation/Known-Limitations.md`
-
-<a id="task-gfx-002"></a>
-
-### GFX-002 – AudioMixer: laufende OneShots auf Gruppenänderungen reagieren lassen
-
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt
-
-**Ausgangslage:** PlayOneShot multipliziert den Gruppenpegel ausschließlich beim Start. Bereits laufende OneShots sind nicht in s_Outputs registriert und werden durch spätere Gruppenänderungen nicht nachgeführt.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.AudioMixer/Source/AudioMixer.cs`
-- `Funke:Funke-Engine/src/Audio/AudioManager.hpp`
-- `Funke:Funke-Engine/src/Audio/AudioManager.cpp`
-
-**Anweisungen:**
-
-1. Definiere einen generationsgesicherten Playback-Handle oder eine native Buszuordnung für OneShots; trenne Quellen-, Gruppen- und Masterlautstärke.
-2. Erweitere native und verwaltete Schnittstellen so, dass laufende OneShots aktualisiert werden können, ohne wiederverwendete Voices zu treffen.
-3. Führe Volume, Mute, Parent-Gruppen und Snapshot-Fades auf aktive OneShots nach.
-4. Entferne beendete, gestoppte oder entladene Voices zuverlässig aus der Zuordnung und wahre den Main-Thread-Vertrag.
-5. Prüfe lange OneShots, kurzlebige Voice-Recycling-Fälle und Play/Stop im Editor.
-
-**Abnahme:**
-
-- [ ] Ein bereits laufender langer SFX-OneShot reagiert sofort auf Mute und auf Fades.
-- [ ] Alte Handles verändern nach Voice-Recycling keinen neuen Sound.
-- [ ] Quellenpegel wird genau einmal mit Gruppen- und Masterpegel kombiniert.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.AudioMixer/Source/AudioMixer.cs#L163-L168) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Audio/AudioManager.hpp)
-
-<a id="task-gfx-006"></a>
-
-### GFX-006 – Tilemap-Pinsel mit Löschen und zusammenhängendem Undo-Schritt bauen
-
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Ausgangslage:** Tilemap2D unterstützt bereits Rendering, Inspector, native Speicherung und C#/C++-APIs. Der README zufolge erfolgt Painting nur per API; ein Editor-Pinsel fehlt.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.Tilemap2D/README.md`
-- `Funke-PackageRegistry:packages/Funke.Tilemap2D/src/PackageEntry.cpp`
-- `Funke-PackageRegistry:packages/Funke.Tilemap2D/csharp/Tilemap2D.cs`
-
-**Anweisungen:**
-
-1. Ergänze eine Tileset-Auswahl und einen Viewport-Pinsel für Einzelzelle, Radieren und Rechteckfüllung.
-2. Nutze die bestehende WorldToCell-/Chunk-API und berücksichtige Transform, Anker, Zellabstand sowie negative Koordinaten.
-3. Fasse einen Mausstrich in einen Undo-Schritt zusammen; speichere nur veränderte Zellen und deren vorherige Werte.
-4. Integriere Scene-Dirty, Prefab-Editing und bestehende Editor-Shortcuts ohne einen zweiten Tile-Speicher anzulegen.
-5. Prüfe Paint/Erase, Undo/Redo, Save/Load und Play/Stop an rotierten Tilemaps.
-
-**Abnahme:**
-
-- [ ] Tilemaps lassen sich ohne eigenen Spielcode im Editor bemalen.
-- [ ] Ein Strich lässt sich vollständig rückgängig machen und wiederholen.
-- [ ] Gespeicherte Tiles und Prefabzustände bleiben nach Reload/Play-Stop erhalten.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Tilemap2D/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Tilemap2D/src/PackageEntry.cpp)
 
 <a id="task-gfx-009"></a>
 
@@ -585,36 +496,6 @@ Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. F�
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/src/LightingShader.hpp)
 
-<a id="task-gfx-024"></a>
-
-### GFX-024 – Shader-/Pipeline-Warmup vor dem ersten sichtbaren Einsatz ermöglichen
-
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Ausgangslage:** Shaders werden beim ersten Gebrauch auf der GPU kompiliert; die Dokumentation weist auf mögliche Hitches hin. Last-Good-Hotreload ist bereits implementiert und soll erhalten bleiben.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Graphics/CustomShaderLibrary.cpp`
-- `Funke:Funke-Engine/src/Graphics/Renderer3D.cpp`
-- `Funke:Github-Docs/Documentation/Engine-Core/Custom-Shaders.md`
-
-**Anweisungen:**
-
-1. Definiere eine Warmup-API für referenzierte Materialien und die tatsächlich benötigten Pipelinevarianten.
-2. Ermittle Build-/Scene-Abhängigkeiten und führe Warmup in einem ausdrücklich sichtbaren Ladeabschnitt durch.
-3. Melde Fortschritt/Fehler und verhindere doppelte Kompilierungen.
-4. Cache nur zulässige Ergebnisse mit passender Geräte-/Treiber-/Shader-/Pipelineidentität; keine portable Binärcache-Garantie erfinden.
-5. Messe Erstframe-Spitzen vor/nach Warmup und prüfe fehlerhafte Shader sowie Hotreload.
-
-**Abnahme:**
-
-- [ ] Die vorbereiteten Varianten verursachen beim ersten sichtbaren Draw keinen erneuten Compilepfad.
-- [ ] Fehler behalten die letzte funktionierende Fassung oder einen klaren Fallback.
-- [ ] Warmup-Kosten werden ausgewiesen und nicht als verschwunden dargestellt.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Custom-Shaders.md#L275-L289) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Custom-Shaders.md#L317-L330) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/CustomShaderLibrary.cpp)
-
 <a id="task-gfx-028"></a>
 
 ### GFX-028 – Weitere Box2D-Jointtypen als klar abgegrenzte Komponenten exponieren
@@ -674,36 +555,6 @@ Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. F�
 - [ ] Break-/Motor-/Ragdollfunktionen werden nur dann als vorhanden markiert, wenn sie tatsächlich umgesetzt wurden.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Physics-3D.md#L98-L101) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp)
-
-<a id="task-gfx-035"></a>
-
-### GFX-035 – 1D-Blendtrees für Animationen implementieren
-
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Ausgangslage:** Animator-State-Machines und Crossfades sind vorhanden, Blendtrees fehlen. Ein erster Task sollte auf 1D-Blending beschränkt bleiben, statt ein komplettes Animationssystem neu zu entwerfen.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Animation/AnimatorController.cpp`
-- `Funke:Funke-Engine/src/Animation/AnimatorRuntime.cpp`
-- `Funke:Funke-Editor/src/Gui/AnimationWindow.cpp`
-
-**Anweisungen:**
-
-1. Definiere einen 1D-Blendtree-Knoten mit Parameter, geordneten Thresholds und Clipreferenzen.
-2. Implementiere deterministische Gewichtung, Zeit-/Loop-Synchronisierung und Umgang mit fehlenden Clips.
-3. Erweitere Controllerformat, Validator, Editorvorschau und C#-Parametersteuerung.
-4. Prüfe Idle/Walk/Run, identische Thresholds, Grenzwerte und Crossfade in einen bzw. aus einem Blendtree.
-5. Dokumentiere 2D-Blendtrees als separaten noch offenen Ausbau.
-
-**Abnahme:**
-
-- [ ] Speedänderungen mischen die definierten Clips kontinuierlich.
-- [ ] Save/Load und Hotreload erhalten Thresholds und Referenzen.
-- [ ] Fehlerhafte Trees werden klar diagnostiziert.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Animation.md#L211-L215) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Animation/AnimatorController.cpp)
 
 <a id="task-gfx-040"></a>
 
@@ -1095,23 +946,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Leere oder falsch konfigurierte Szenen bestehen den Benchmark nicht unbemerkt.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-AssetLibrary/blob/555cc0fdae1f015fba9517ee197260c11a7bf403/index.json) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Renderer3D.cpp)
-
-<a id="task-prf-003"></a>
-
-### PRF-003 – Fünf Lade-Lastfälle auf echter GPU vermessen
-
-**Komplexität:** K3 · **Status:** implementiert; Restabnahme offen · **Priorität:** P1
-
-**Dauerhafter Vertrag und gezielte Tests:** [Loading capture und Messprotokoll](Documentation/Engine-Core/Cooperative-Loading.md). Die Implementierung und Prüfgrenzen stehen in der Engine-Dokumentation; sie müssen nicht erneut entwickelt werden.
-
-**Verbleibende Arbeit und Abnahme:**
-
-- [ ] Auf passendem Engine-/Editor-Build die fünf dokumentierten Lastfälle getrennt wiederholen: große Textur, viele kleine Assets, großer Prefabbaum, viele Lifecycle-Callbacks, Szenen-Teardown.
-- [ ] Pro Fall Capture/CSV mit P95/P99/Maximum, tatsächlichem Budgetverbrauch, Roh-Frameintervallen, Inputgröße, Build-/Geräte-/Treiberidentität und Kalt-/Warmzustand sichern.
-- [ ] Worker-Dekodierung, CPU-Treiberaufruf und echte GPU-Ausführung unterscheiden; dominante gemessene Ursachen und konkrete nächste Optimierung benennen.
-- [ ] Keine Null-Backend-Zeiten oder bloße Instrumentierung als reale GPU-/Frametime-Abnahme ausgeben.
-
-**Früherer Prüfstand:** [Build- und Backendgrenzen des Laufs vom 14. November](Documentation/Editor/Verified-Contracts-2026-11.md). Für die Restprüfung passende Build- und Geräteidentität festhalten.
 
 <a id="task-prf-005"></a>
 
@@ -1547,7 +1381,17 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-029 – Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
+**Komplexität:** K3 · **Status:** Inventar erstellt; Entscheidungen offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
+
+**Prüfstand (7.12.2026):** Das [Lizenzinventar](Documentation/Editor/License-Inventory-2026-12.md) erfasst die beta.1-Artefakte zu `67e570bf`: Windows-Editor-ZIP und macOS-Archiv entpackt, Linux-`.run` und macOS-`.dmg` über ihre Manifeste. Den Windows-Setup konnte 7-Zip nicht öffnen. Es enthält 25 Komponenten mit Versionen und Pins, dazu die Datei-Hashes der Lizenztexte als [JSON](Documentation/Editor/Evidence/license-inventory-beta1-67e570bf.json). In `THIRD_PARTY_LICENSES.md` wurden belegte Lücken korrigiert: das LZ4-Copyright, die Dateinamen für Linux und macOS, Premake (ausgeliefert, bisher nicht aufgeführt) und die Angabe zu den Dawn-Drittanbieterlizenzen.
+
+**Offene Entscheidungen und Restarbeit:**
+
+- [ ] Windows liefert unter `Licenses/DotNet/LICENSE.txt` die Microsoft-Bedingungen „.NET Library“ des CI-Rechners aus, Linux und macOS dagegen MIT. Exportierte Spiele kopieren die Dateien des exportierenden Rechners. Die maßgebliche Grundlage festlegen und die Bereitstellung vereinheitlichen.
+- [ ] Den Lizenztext von Premake (BSD-3, Tag v5.0.0-beta5) in die bereitgestellten `Licenses` aufnehmen und die darin enthaltenen curl, libzip, Lua, mbedtls und zlib prüfen.
+- [ ] Weitergabebedingungen der mitgelieferten .NET-SDK- und VC++-Installer sowie die Lizenz von Inno Setup prüfen; die fünf mitgelieferten Pakete erhalten eigene Lizenztexte.
+- [ ] Herkunft für Plattformsymbole, Standardtexturen und Noto Sans CJK belegen (OFL im Releasetext, keine Lizenzdatei).
+- [ ] Aetherwild 1.0.1 steht in der Asset Library weiterhin auf NOASSERTION und lässt sich importieren. Bis der Rechteinhaber eine Lizenz dokumentiert, bleibt das Paket ungeklärt und von jeder Freigabe ausgenommen.
 
 **Voraussetzungen:** Fehlende Rechte-/Lizenzentscheidungen des jeweiligen Rechteinhabers blockieren eine öffentliche Weiterverteilung; der Agent darf keine fremde Lizenz erfinden. Prüfung des fertigen Artefakts benötigt dessen Build.
 
@@ -1980,7 +1824,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
 
-**Abhängigkeiten:** [GFX-002](#task-gfx-002)
+**Abhängigkeiten:** keine; laufende OneShots folgen ihrer Gruppe seit GFX-002 über `AudioOneShot`-Handles ([Audio-Scripting](Documentation/Scripting/Scripting.md#what-scripts-can-do-the-api)).
 
 **Ausgangslage:** Das verfügbare Mixer-Paket verwaltet Gruppenpegel, Mutes, Fades und Snapshots. Eine echte DSP-Buspipeline mit Effektrouting ist in der geprüften Implementierung nicht vorhanden.
 
@@ -2258,37 +2102,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Plattform-/Slope-/Overlap-Grenzen sind dokumentiert statt als universell gelöst beworben.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Physics-3D.md#L98-L101) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp)
-
-<a id="task-gfx-036"></a>
-
-### GFX-036 – Animations-Layers und Avatar-Masks mit klarer Additivsemantik ergänzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Ausgangslage:** Es gibt eine Controller-Layer. Mehrere Layers und Avatar-/Bone-Masks sind nicht verfügbar.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Animation/AnimatorController.cpp`
-- `Funke:Funke-Engine/src/Animation/AnimatorRuntime.cpp`
-- `Funke:Funke-Engine/src/Graphics/SkeletalAnimation.cpp`
-- `Funke:Funke-Editor/src/Gui/AnimationWindow.cpp`
-
-**Anweisungen:**
-
-1. Definiere zunächst Base plus eine zusätzliche Override-Layer und ein versioniertes Maskasset.
-2. Erweitere Posenkomposition, Layergewicht und Maskauflösung auf Bones bzw. animierbare Properties.
-3. Füge erst danach einen klar spezifizierten Additive-Modus mit Referenzpose hinzu.
-4. Integriere Editorvorschau, Parametersteuerung, Serialisierung und Fehler für nicht vorhandene Bones.
-5. Teste laufenden Unterkörper mit unabhängigem Oberkörper sowie Layergewicht 0/1 und Clipwechsel.
-
-**Abnahme:**
-
-- [ ] Maskierte Bones/Properties bleiben von der Zusatzlayer unberührt.
-- [ ] Layerausgabe ist unabhängig von zufälliger Registrierungsreihenfolge.
-- [ ] Additive-Pose und Referenzpose sind reproduzierbar gespeichert und dokumentiert.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Animation.md#L211-L215) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L267)
 
 <a id="task-gfx-037"></a>
 
@@ -2808,7 +2621,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
 
-**Abhängigkeiten:** WLD-001 (erledigt; siehe Vertragsdokumentation), [PRF-003](#task-prf-003)
+**Abhängigkeiten:** WLD-001 (erledigt; siehe Vertragsdokumentation), PRF-003 (erledigt; [Messung](Documentation/Engine-Core/Cooperative-Loading.md#real-gpu-measurements-on-2026-12-07))
 
 **Voraussetzungen:** Neue Engine-/Paketfunktionen benötigen zusätzlich passende native Builds und praktische Szenenprüfung.
 
@@ -2832,7 +2645,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 - [ ] Veraltete Requests aktivieren keine falschen Chunks.
 - [ ] Speicher-/Requestbudgets werden eingehalten oder nachvollziehbar gemeldet.
-- [ ] Keine pauschale Frametimespitzen-Freiheit ohne PRF-003-Nachweis.
+- [ ] Keine pauschale Frametimespitzen-Freiheit ohne Nachweis wie die [PRF-003-Messung](Documentation/Engine-Core/Cooperative-Loading.md#real-gpu-measurements-on-2026-12-07).
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Scenes.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Assets/AssetLoader.cpp)
 

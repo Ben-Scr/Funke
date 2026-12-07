@@ -119,6 +119,7 @@
     <Compile Include="Source\Funke\Core\KeyCodes.cs" />
     <Compile Include="Source\Funke\Core\Localization.cs" />
     <Compile Include="Source\Funke\Core\Log.cs" />
+    <Compile Include="Source\Funke\Core\Network.cs" />
     <Compile Include="Source\Funke\Core\PlayerPrefs.cs" />
     <Compile Include="Source\Funke\Core\SafeAreaInsets.cs" />
     <Compile Include="Source\Funke\Core\SaveData.cs" />
@@ -137,6 +138,7 @@
     <Compile Include="Source\Funke\Graphics\PostProcessing2D.cs" />
     <Compile Include="Source\Funke\Graphics\RenderSettings.cs" />
     <Compile Include="Source\Funke\Graphics\Renderer2D.cs" />
+    <Compile Include="Source\Funke\Graphics\Renderer3D.cs" />
     <Compile Include="Source\Funke\Graphics\Texture.cs" />
     <Compile Include="Source\Funke\Interop\DevCommandRegistry.cs" />
     <Compile Include="Source\Funke\Interop\DynamicComponentRegistrar.cs" />

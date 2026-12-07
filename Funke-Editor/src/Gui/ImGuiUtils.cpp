@@ -637,7 +637,10 @@ namespace Funke::ImGuiUtils {
 	{
 		const ImGuiStyle& style = ImGui::GetStyle();
 		const float labelColumnWidth = GetInspectorLabelColumnWidth();
-		const float availableLabelWidth = std::max(1.0f, labelColumnWidth - style.ItemSpacing.x);
+		// SameLine's column is relative to the group, while the label starts at the current indent.
+		const ImGuiWindow* window = ImGui::GetCurrentWindow();
+		const float labelStart = ImGui::GetCursorPosX() - window->DC.GroupOffset.x - window->DC.ColumnsOffset.x;
+		const float availableLabelWidth = std::max(1.0f, labelColumnWidth - labelStart - style.ItemSpacing.x);
 
 		ImGui::AlignTextToFramePadding();
 
@@ -1195,10 +1198,11 @@ namespace Funke::ImGuiUtils {
 
 		EditorUI::BeginCard("##card");
 
-		// Header: a slightly raised strip at the top of the card.
 		const ImGuiStyle& style = ImGui::GetStyle();
-		ImGui::PushStyleColor(ImGuiCol_Header, style.Colors[ImGuiCol_FrameBg]);
-		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, style.Colors[ImGuiCol_FrameBgHovered]);
+		ImGui::PushFont(nullptr, style.FontSizeBase * 1.12f);
+		const float titleSize = ImGui::GetFontSize();
+		ImGui::PushStyleColor(ImGuiCol_Header, ImLerp(style.Colors[ImGuiCol_FrameBg], style.Colors[ImGuiCol_FrameBgHovered], 0.8f));
+		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImLerp(style.Colors[ImGuiCol_FrameBgHovered], style.Colors[ImGuiCol_FrameBgActive], 0.6f));
 		ImGui::PushStyleColor(ImGuiCol_HeaderActive, style.Colors[ImGuiCol_FrameBgActive]);
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, style.WindowRounding);
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style.FramePadding.x + 2.0f, style.FramePadding.y + 2.0f));
@@ -1214,17 +1218,19 @@ namespace Funke::ImGuiUtils {
 		const float markerW = overridden ? ImGui::CalcTextSize(k_OverrideMarker).x + 2.0f : 0.0f;
 
 		bool truncated = false;
-		const float headerWidth = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().FramePadding.x * 2.0f
-			- iconSpaces * spaceW - moreW - gripW - ImGui::GetFontSize() - markerW;
+		const float textOffsetX = titleSize + style.FramePadding.x * 3.0f;
+		const float headerWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x - textOffsetX
+			- iconSpaces * spaceW - moreW - gripW - style.ItemInnerSpacing.x - markerW);
 		const std::string displayLabel = Ellipsize(label, headerWidth, &truncated);
 		const std::string visibleLabel = std::string(static_cast<size_t>(iconSpaces), ' ') + displayLabel;
-		const std::string headerLabel = visibleLabel + "##" + label;
+		const float visibleLabelWidth = ImGui::CalcTextSize(visibleLabel.c_str(), nullptr, true).x;
+		const std::string headerLabel = visibleLabel + "###ComponentHeader";
 		bool open = ImGui::CollapsingHeader(headerLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
-		const float headerPadX = ImGui::GetStyle().FramePadding.x;
 		const ImVec2 headerMin = ImGui::GetItemRectMin();
 		const ImVec2 headerMax = ImGui::GetItemRectMax();
 		ImGui::PopStyleVar(2);
 		ImGui::PopStyleColor(3);
+		ImGui::PopFont();
 
 		bool dropLineAtEnd = false;
 		const auto dragSource = [&] {
@@ -1258,16 +1264,14 @@ namespace Funke::ImGuiUtils {
 
 		ImDrawList* headerDraw = ImGui::GetWindowDrawList();
 		const float headerH = headerMax.y - headerMin.y;
-		// Same offset ImGui uses for a framed tree node's label (arrow + 3x frame padding).
-		const float textOffsetX = ImGui::GetFontSize() + headerPadX * 3.0f;
 
 		bool markerHovered = false;
 		if (overridden) {
-			const ImVec2 markerPos(headerMin.x + textOffsetX + ImGui::CalcTextSize(visibleLabel.c_str()).x + 2.0f,
-				headerMin.y + (headerH - ImGui::GetFontSize()) * 0.5f);
-			headerDraw->AddText(markerPos, ImGui::GetColorU32(EditorTheme::Colors::OverrideMarker()), k_OverrideMarker);
+			const ImVec2 markerPos(headerMin.x + textOffsetX + visibleLabelWidth + 2.0f,
+				headerMin.y + (headerH - titleSize) * 0.5f);
+			headerDraw->AddText(ImGui::GetFont(), titleSize, markerPos, ImGui::GetColorU32(EditorTheme::Colors::OverrideMarker()), k_OverrideMarker);
 			markerHovered = ImGui::IsItemHovered()
-				&& ImGui::IsMouseHoveringRect(markerPos, ImVec2(markerPos.x + markerW, markerPos.y + ImGui::GetFontSize()));
+				&& ImGui::IsMouseHoveringRect(markerPos, ImVec2(markerPos.x + markerW, markerPos.y + titleSize));
 		}
 		if (markerHovered) {
 			ImGui::SetTooltip("Overrides the source prefab");
@@ -1339,7 +1343,7 @@ namespace Funke::ImGuiUtils {
 		s_DrawDropLineAtSectionEnd = dropLineAtEnd;
 		if (open) {
 			ImGui::Dummy(ImVec2(0.0f, 2.0f));
-			ImGui::Indent(8.0f);
+			ImGui::Indent();
 		}
 		else {
 			EditorUI::EndCard(headerMax.y);
@@ -1353,7 +1357,7 @@ namespace Funke::ImGuiUtils {
 
 	void EndComponentSection()
 	{
-		ImGui::Unindent(8.0f);
+		ImGui::Unindent();
 		ImGui::Dummy(ImVec2(0.0f, 2.0f));
 		EditorUI::EndCard();
 		ImGui::Spacing();

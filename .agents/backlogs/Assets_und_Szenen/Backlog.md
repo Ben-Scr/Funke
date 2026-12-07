@@ -2,6 +2,6 @@
 
 [Gesamtübersicht und Komplexitätsstufen](../../../Github-Docs/Funke_Agenten_Backlog.md) · [Arbeitsweise](../Arbeitsweise.md)
 
-## K3 · Hoch
+## K2 · Mittel
 
-- <a id="task-edt-021"></a>[EDT-021 – Gestückelte Textur-Publikation auf echter GPU abnehmen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-021)
+- <a id="task-edt-021"></a>[EDT-021 – Gestückelte Textur-Publikation bei echtem Geräteverlust prüfen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-021)

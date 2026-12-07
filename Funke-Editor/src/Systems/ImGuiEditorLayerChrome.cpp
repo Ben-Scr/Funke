@@ -783,6 +783,14 @@ namespace Funke {
 			m_ShowPackageManager |= wants("packages");
 			m_ShowProfiler |= wants("profiler");
 			m_ShowGameViewStats |= wants("gamestats");
+			m_ShowAnimationWindow |= wants("animation");
+			m_ShowAnimatorWindow |= wants("animator");
+			// animator:<state> also selects that state, so its details panel shows.
+			if (const size_t at = windows.find(",animator:"); at != std::string::npos) {
+				const size_t begin = at + std::string_view(",animator:").size();
+				m_ShowAnimatorWindow = true;
+				m_AnimatorWindow.SelectStateOnLoad(windows.substr(begin, windows.find(',', begin) - begin));
+			}
 		}
 		// FUNKE_EDITOR_SELECT=<entity name> selects and frames the first entity with that name once (Run.ps1 -Select).
 		static bool s_AutoSelectPending = std::getenv("FUNKE_EDITOR_SELECT") != nullptr;

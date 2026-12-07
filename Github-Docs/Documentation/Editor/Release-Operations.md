@@ -12,6 +12,12 @@ The version in `Version.props`, the exact `CHANGELOG.md` heading and the planned
 
 ## Signing setup
 
+In GitHub Settings → Environments, configure `windows-release-signing` and `macos-release-signing` before provisioning credentials. For each environment, choose **Selected branches and tags**, add a **Tag** rule for `v*`, and leave the branch allowlist empty. Require release-owner approval. Use an active tag creation ruleset to limit who may create `refs/tags/v*`, alongside the existing update and deletion rules.
+
+Store each platform's credentials exclusively as secrets of its signing environment. Repository or organization secrets available to this repository would also be accessible to ordinary workflows. Keep the `unsigned-ci` environment free of signing credentials.
+
+CI checks the tag against the checked-out commit, `Version.props` and the changelog before selecting a signing environment. A tag that requires signing fails if GitHub reports it as unprotected. Branch builds, pull requests and the approved unsigned preview use `unsigned-ci`.
+
 ### Windows: choose a supported signing provider first
 
 The current Windows CI imports `FUNKE_SIGNING_CERTIFICATE_BASE64` as a PFX and reads its password from `FUNKE_SIGNING_CERTIFICATE_PASSWORD`. `FUNKE_SIGNING_TIMESTAMP_URL` is a repository variable for an RFC 3161 timestamp endpoint. The packaging scripts also support `-SigningCertificateThumbprint` with an accessible private key in the Windows certificate store, but the hosted CI currently selects the PFX path only.
@@ -27,7 +33,7 @@ Two options to evaluate are [SignPath Foundation](https://signpath.org/apply) fo
 1. Enroll in the [Apple Developer Program](https://developer.apple.com/help/account/membership/program-enrollment) as an individual or organization and complete identity verification and the current agreements.
 2. Create a **Developer ID Application** certificate using a certificate signing request. For this DMG workflow, use an exportable certificate and its matching private key, packaged as a password-protected `.p12`. The certificate-only download is insufficient. A Developer ID Installer certificate is for signed installer packages and is not the identity required here. See [Apple's certificate instructions](https://developer.apple.com/help/account/certificates/create-developer-id-certificates).
 3. Create an App Store Connect **team API key** under Users and Access → Integrations → App Store Connect API. Use a role with notarization access. Preserve its `.p8` private key, Key ID and Issuer ID. The Issuer ID is not the Apple Team ID. The current helper passes `--issuer`, so provision a team key for this integration. See [Apple's API key setup](https://developer.apple.com/help/app-store-connect/get-started/app-store-connect-api).
-4. Add these repository **Actions secrets** under Settings → Secrets and variables → Actions:
+4. Add the following environment secrets under Settings → Environments → `macos-release-signing`.
 
 | Secret | Value |
 | --- | --- |

@@ -158,7 +158,8 @@ namespace Funke {
 		bodyDef.rotation = tr->GetB2Rotation();
 		bodyDef.isBullet = false;
 		bodyDef.userData = reinterpret_cast<void*>(static_cast<uintptr_t>(nativeEntity));
-		bodyDef.linearDamping = 0.1f;
+		// Rigidbody2DComponent's default; kinematic bodies run undamped (see Rigidbody2DComponent ApplyDamping).
+		bodyDef.linearDamping = bodyType == BodyType::Kinematic ? 0.0f : 0.1f;
 
 		b2BodyId bodyId = b2CreateBody(m_WorldId, &bodyDef);
 		m_BodyBindings[b2StoreBodyId(bodyId)] = BodyBinding{ nativeEntity, &scene };

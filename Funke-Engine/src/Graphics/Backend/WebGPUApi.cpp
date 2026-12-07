@@ -243,6 +243,44 @@ namespace Funke {
 				surfaceName, g_VsyncEnabled, supported, PresentModeName(chosen));
 		}
 
+		const char* SurfaceFormatName(wgpu::TextureFormat format) {
+			switch (format) {
+				case wgpu::TextureFormat::BGRA8Unorm:     return "BGRA8Unorm";
+				case wgpu::TextureFormat::BGRA8UnormSrgb: return "BGRA8UnormSrgb";
+				case wgpu::TextureFormat::RGBA8Unorm:     return "RGBA8Unorm";
+				case wgpu::TextureFormat::RGBA8UnormSrgb: return "RGBA8UnormSrgb";
+				case wgpu::TextureFormat::RGBA16Float:    return "RGBA16Float";
+				case wgpu::TextureFormat::RGB10A2Unorm:   return "RGB10A2Unorm";
+				default:                                  return "other";
+			}
+		}
+
+		// Every pass writes display-encoded colour, as the editor's RGBA8 Unorm Game View expects. An sRGB swap chain
+		// would encode it a second time wherever a pass does not compensate, so take the Unorm twin when one is offered.
+		wgpu::TextureFormat ChooseSurfaceFormat(const wgpu::SurfaceCapabilities& caps) {
+			if (caps.formatCount == 0) return wgpu::TextureFormat::BGRA8Unorm;
+			const wgpu::TextureFormat first = caps.formats[0];
+			if (!WebGPUBackend::IsSrgbFormat(first)) return first;
+			const wgpu::TextureFormat twin = first == wgpu::TextureFormat::BGRA8UnormSrgb
+				? wgpu::TextureFormat::BGRA8Unorm : wgpu::TextureFormat::RGBA8Unorm;
+			for (const wgpu::TextureFormat preferred : { twin, wgpu::TextureFormat::BGRA8Unorm, wgpu::TextureFormat::RGBA8Unorm }) {
+				for (size_t i = 0; i < caps.formatCount; ++i) {
+					if (caps.formats[i] == preferred) return preferred;
+				}
+			}
+			return first;
+		}
+
+		void LogSurfaceFormatChoice(const wgpu::SurfaceCapabilities& caps, wgpu::TextureFormat chosen) {
+			std::string supported;
+			for (size_t i = 0; i < caps.formatCount; ++i) {
+				if (!supported.empty()) supported += ", ";
+				supported += SurfaceFormatName(caps.formats[i]);
+			}
+			FNK_CORE_INFO_TAG("WebGPUApi", "Main surface: formats [{}] -> {} ({})", supported, SurfaceFormatName(chosen),
+				static_cast<uint32_t>(chosen));
+		}
+
 		wgpu::PresentMode ChoosePresentMode(const wgpu::SurfaceCapabilities& caps) {
 			if (g_VsyncEnabled) {
 				if (SupportsPresentMode(caps, wgpu::PresentMode::Fifo)) {
@@ -628,9 +666,9 @@ namespace Funke {
 			wgpu::SurfaceCapabilities caps{};
 			g_Surface.GetCapabilities(g_Adapter, &caps);
 
-			g_SurfaceFormat = (caps.formatCount > 0)
-				? caps.formats[0]
-				: wgpu::TextureFormat::BGRA8Unorm;
+			const wgpu::TextureFormat previousFormat = g_SurfaceFormat;
+			g_SurfaceFormat = ChooseSurfaceFormat(caps);
+			if (g_SurfaceFormat != previousFormat) LogSurfaceFormatChoice(caps, g_SurfaceFormat);
 
 			wgpu::SurfaceConfiguration config{};
 			config.device      = g_Device;
@@ -832,11 +870,20 @@ namespace Funke {
 			return true;
 		}
 
-		bool ReadSwapChainRGBA8(uint32_t& outWidth, uint32_t& outHeight, std::vector<uint8_t>& outRgba) {
-			if (!g_Initialized || !g_SurfaceCopySrc || !g_Frame.HasSurfaceTexture || !g_Frame.SurfaceTexture) return false;
+		bool ReadSwapChainRGBA8(uint32_t& outWidth, uint32_t& outHeight, std::vector<uint8_t>& outRgba, const char** outReason) {
+			const char* ignored = nullptr;
+			const char*& reason = outReason ? *outReason : ignored;
+			if (!g_Initialized) { reason = "the renderer is not initialized"; return false; }
+			if (!g_SurfaceCopySrc) { reason = "the surface does not allow copies on this backend"; return false; }
+			if (!g_Frame.HasSurfaceTexture || !g_Frame.SurfaceTexture) {
+				reason = "nothing was drawn to the window this frame";
+				return false;
+			}
 			outWidth = g_Frame.SurfaceTexture.GetWidth();
 			outHeight = g_Frame.SurfaceTexture.GetHeight();
-			return ReadTextureRGBA8(g_Frame.SurfaceTexture, g_SurfaceFormat, outWidth, outHeight, outRgba);
+			if (ReadTextureRGBA8(g_Frame.SurfaceTexture, g_SurfaceFormat, outWidth, outHeight, outRgba)) return true;
+			reason = "the GPU copy of the frame failed";
+			return false;
 		}
 
 		void Present() {
@@ -889,6 +936,9 @@ namespace Funke {
 		wgpu::Device GetDevice() { return g_Device; }
 		wgpu::Queue  GetQueue()  { return g_Queue; }
 		wgpu::TextureFormat GetSurfaceFormat() { return g_SurfaceFormat; }
+		bool IsSrgbFormat(wgpu::TextureFormat format) {
+			return format == wgpu::TextureFormat::BGRA8UnormSrgb || format == wgpu::TextureFormat::RGBA8UnormSrgb;
+		}
 		bool HasTimestampQuery() { return g_HasTimestampQuery; }
 		bool HasBindlessTextures() { return g_HasBindlessTextures; }
 		bool IsInitialized() { return g_Initialized; }

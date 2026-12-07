@@ -9,6 +9,8 @@ redistributed in binary form.
 The font bundle has its own attribution file:
 [Funke-Runtime/FunkeAssets/Fonts/LICENSES.md](Funke-Runtime/FunkeAssets/Fonts/LICENSES.md).
 
+Inventory of the 2026.1.0-beta.1 artifacts and open license items: [License-Inventory-2026-12.md](Github-Docs/Documentation/Editor/License-Inventory-2026-12.md).
+
 ## C++ libraries (statically linked into `Funke-Engine.dll`)
 
 | Component | License | Copyright | Source |
@@ -24,7 +26,7 @@ The font bundle has its own attribution file:
 | KEMAR HRTF measurements | Free use with attribution | Copyright 1994 MIT Media Laboratory; Bill Gardner and Keith Martin | [External/kemar/LICENSE](External/kemar/LICENSE) |
 | spdlog | MIT | Copyright (c) 2016-present Gabi Melman and spdlog contributors | [External/spdlog/LICENSE](External/spdlog/LICENSE) |
 | stb | Public Domain / MIT (choose) | Copyright (c) 2017 Sean Barrett | [External/stb/LICENSE](External/stb/LICENSE) |
-| LZ4 1.10.0 | 2-clause BSD | Copyright (c) 2011-2023 Yann Collet | [vendor/lz4/LICENSE](vendor/lz4/LICENSE) |
+| LZ4 1.10.0 | 2-clause BSD | Copyright (c) 2011-2020 Yann Collet | [vendor/lz4/LICENSE](vendor/lz4/LICENSE) |
 | Zstandard 1.5.7 | 3-clause BSD | Copyright (c) Meta Platforms, Inc. and affiliates | [vendor/zstd/LICENSE](vendor/zstd/LICENSE) |
 | Tracy (client) | 3-clause BSD | Copyright (c) 2017-2026 Bartosz Taudul | [External/tracy/LICENSE](External/tracy/LICENSE) |
 | Dawn (WebGPU) | BSD 3-clause | Copyright 2017-2023 The Dawn & Tint Authors | [External/dawn/LICENSE](External/dawn/LICENSE) |
@@ -33,8 +35,9 @@ The font bundle has its own attribution file:
 ### Dawn transitive dependencies
 
 Dawn statically links several third-party components which are also
-compiled into `Funke-Engine.dll`. Their licenses (Apache 2.0, BSD,
-MIT) ship with the Dawn source tree under
+compiled into `Funke-Engine.dll` on Windows and into the separate
+`libwebgpu_dawn.so` / `libwebgpu_dawn.dylib` on Linux and macOS. Their
+licenses (Apache 2.0, BSD, MIT) ship with the Dawn source tree under
 `External/dawn/third_party/<name>/LICENSE`. The most material ones are:
 
 - **DirectX Shader Compiler / LLVM** — Apache 2.0 with LLVM exception.
@@ -43,11 +46,10 @@ MIT) ship with the Dawn source tree under
 - **glslang / SPIRV-Tools / SPIRV-Headers / SPIRV-Cross** — Apache 2.0 / MIT.
 - **DirectX Headers** — MIT.
 
-A copy of `External/dawn/third_party/` is **not** required for Funke
-binary redistribution as long as Dawn's own NOTICE/LICENSE files are
-preserved in the engine's source distribution. Anyone redistributing
-the engine's compiled DLL alongside this repository's source tree
-satisfies the attribution requirement transitively.
+Binary bundles ship these license files under
+`EngineSDK/Licenses/Dawn-Third-Party/` and in each runtime's
+`Licenses/Dawn-Third-Party/` (staged by `scripts/CopyEngineSdk.py`);
+exported games copy the runtime's `Licenses/` folder.
 
 ## Editor-only libraries
 
@@ -59,9 +61,16 @@ satisfies the attribution requirement transitively.
 
 | Component | License | Source |
 |---|---|---|
-| SDL3 (`SDL3.dll`) | zlib | [External/SDL/LICENSE.txt](External/SDL/LICENSE.txt) — Copyright (C) 1997-2026 Sam Lantinga |
-| .NET host (`nethost.dll`) | MIT | The .NET Foundation. https://github.com/dotnet/runtime |
-| Tracy (`Tracy.dll`) | 3-clause BSD | See Tracy entry above. Stripped from Dist builds when `--no-profiler` is passed. |
+| SDL3 (`SDL3.dll`, `libSDL3.so.0`, `libSDL3.0.dylib`) | zlib | [External/SDL/LICENSE.txt](External/SDL/LICENSE.txt) — Copyright (C) 1997-2026 Sam Lantinga |
+| .NET host (`nethost.dll`, `libnethost.dylib`; static `libnethost.a` on Linux) | MIT | The .NET Foundation. https://github.com/dotnet/runtime |
+| Tracy (`Tracy.dll`, `libTracy.so`, `libTracy.dylib`) | 3-clause BSD | See Tracy entry above. Stripped from Dist builds when `--no-profiler` is passed. |
+| Dawn (`libwebgpu_dawn.so`, `libwebgpu_dawn.dylib`; Linux and macOS only) | BSD 3-clause | See Dawn entry above. |
+
+## Tools shipped in the EngineSDK
+
+| Component | License | Copyright | Source |
+|---|---|---|---|
+| Premake 5.0.0-beta5 (`EngineSDK/premake5.exe`, `EngineSDK/premake5`) | BSD 3-clause | Copyright (c) 2003-2022 Jess Perkins and individual contributors | [premake-core LICENSE.txt at v5.0.0-beta5](https://github.com/premake/premake-core/blob/v5.0.0-beta5/LICENSE.txt); binary in `vendor/bin/`. The license text is not yet staged into `EngineSDK/Licenses/`. |
 
 ## Other code in this repository
 

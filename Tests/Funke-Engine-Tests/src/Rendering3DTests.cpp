@@ -25,6 +25,10 @@
 #include "Core/GraphicsSettings.hpp"
 #include "Core/UUID.hpp"
 #include "DevTools/RunAutomation.hpp"
+#include "Components/Tags.hpp"
+#include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/CustomShaderGpu.hpp"
+#include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/Framebuffer.hpp"
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Lighting3D.hpp"
@@ -51,6 +55,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <optional>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -231,6 +236,162 @@ namespace {
 		bool ConsecutiveCustomPassesRetainUniforms = false;
 	private:
 		uint64_t m_Material;
+	};
+
+	// A PostProcess shader writes display colour; the stored byte must match on Unorm and sRGB destinations.
+	class SrgbPostProcessApplication final : public Application {
+	public:
+		explicit SrgbPostProcessApplication(uint64_t material) : m_Material(material) {}
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke sRGB post-process", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("srgb-postprocess");
+			if (!AdapterValid) return;
+			Framebuffer source(16, 16);
+			PostProcessor processor;
+			wgpu::Device device = WebGPUBackend::GetDevice();
+			if (!source.IsValid() || !device || !processor.Initialize()) return;
+			PostProcessing2DComponent effects;
+			effects.CustomEffects[0] = m_Material;
+			const wgpu::TextureFormat formats[] = { wgpu::TextureFormat::RGBA8Unorm, wgpu::TextureFormat::RGBA8UnormSrgb };
+			for (size_t i = 0; i < 2; ++i) {
+				wgpu::TextureDescriptor desc{};
+				desc.size = { 16, 16, 1 };
+				desc.format = formats[i];
+				desc.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::CopySrc;
+				wgpu::Texture texture = device.CreateTexture(&desc);
+				processor.Run(source, texture.CreateView(), formats[i], 16, 16, &effects, PostProcessingQualityLevel::High, true);
+				std::vector<uint8_t> pixels;
+				if (!WebGPUBackend::ReadTextureRGBA8(texture, formats[i], 16, 16, pixels) || pixels.size() < 4) return;
+				Stored[i] = pixels[0];
+			}
+			Completed = true;
+		}
+
+		bool AdapterValid = false;
+		bool Completed = false;
+		int Stored[2] = { -1, -1 };
+	private:
+		uint64_t m_Material;
+	};
+
+	// A disabled renderer is never drawn, so only Prewarm can compile its shader.
+	class PrewarmApplication final : public Application {
+	public:
+		// wholeScene: Prewarm(scene, null) instead of the hidden entity's subtree.
+		// coldMaterial: a second hidden renderer outside the prewarmed subtree, shown afterwards for comparison.
+		explicit PrewarmApplication(uint64_t material, bool wholeScene = false, uint64_t coldMaterial = 0)
+			: m_Material(material), m_WholeScene(wholeScene), m_ColdMaterial(coldMaterial) {}
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke prewarm", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("prewarm");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup {
+				Renderer3D& Value;
+				~RendererCleanup() { Value.Shutdown(); }
+			} rendererCleanup{ renderer };
+			Framebuffer target(64, 64);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+			auto scene = Scene::CreateDetachedScene("Prewarm");
+			Entity visible = scene->CreateEmptyEntity();
+			visible.AddComponent<Transform3DComponent>();
+			visible.AddComponent<MeshRendererComponent>();
+			Entity hidden = scene->CreateEmptyEntity();
+			hidden.AddComponent<Transform3DComponent>();
+			hidden.AddComponent<MeshRendererComponent>().Material = m_Material;
+			hidden.AddComponent<DisabledTag>();
+			std::optional<Entity> cold;
+			if (m_ColdMaterial != 0) {
+				cold = scene->CreateEmptyEntity();
+				cold->AddComponent<Transform3DComponent>().Position = { 1, 0, 0 };
+				cold->AddComponent<MeshRendererComponent>().Material = m_ColdMaterial;
+				cold->AddComponent<DisabledTag>();
+			}
+			Camera3DView view;
+			view.Position = { 0, 0, 5 };
+			view.View = glm::lookAtRH(view.Position, glm::vec3(0), glm::vec3(0, 1, 0));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 50.0f);
+			auto draw = [&] {
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, 64, 64);
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.RenderScene(*scene, view);
+			};
+			const size_t before = CustomShaderLibrary::GetCompiledCount();
+			draw();
+			CompiledWithoutPrewarm = CustomShaderLibrary::GetCompiledCount() - before;
+			const size_t pipelinesBefore = Renderer3D::GetPipelineCreationCount();
+			Queued = renderer.Prewarm(*scene, m_WholeScene ? EntityHandle(entt::null) : hidden.GetHandle());
+			auto timed = [&] {
+				const auto start = std::chrono::steady_clock::now();
+				draw();
+				return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			};
+			PrewarmFrameMs = timed();
+			CompiledWithPrewarm = CustomShaderLibrary::GetCompiledCount() - before;
+			PipelinesWithPrewarm = Renderer3D::GetPipelineCreationCount() - pipelinesBefore;
+			const Material* material = MaterialLibrary::Get(m_Material);
+			const CustomShaderProgram* program = material ? CustomShaderGpu::GetProgram(material->Shader, ShaderTarget::Mesh3D) : nullptr;
+			UsesFallback = program && program->IsFallback;
+			// The warmed renderer's first visible frame must find everything prepared.
+			const size_t compiledBeforeShow = CustomShaderLibrary::GetCompiledCount();
+			const size_t pipelinesBeforeShow = Renderer3D::GetPipelineCreationCount();
+			hidden.RemoveComponent<DisabledTag>();
+			WarmFirstDrawMs = timed();
+			CompiledOnFirstVisibleDraw = CustomShaderLibrary::GetCompiledCount() - compiledBeforeShow;
+			PipelinesOnFirstVisibleDraw = Renderer3D::GetPipelineCreationCount() - pipelinesBeforeShow;
+			if (m_ColdMaterial != 0) {
+				const size_t compiled = CustomShaderLibrary::GetCompiledCount();
+				const size_t pipelines = Renderer3D::GetPipelineCreationCount();
+				cold->RemoveComponent<DisabledTag>();
+				ColdFirstDrawMs = timed();
+				ColdCompiledOnFirstDraw = CustomShaderLibrary::GetCompiledCount() - compiled;
+				ColdPipelinesOnFirstDraw = Renderer3D::GetPipelineCreationCount() - pipelines;
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		bool AdapterValid = false;
+		bool Completed = false;
+		bool UsesFallback = false;
+		size_t Queued = 0;
+		size_t CompiledWithoutPrewarm = 0;
+		size_t CompiledWithPrewarm = 0;
+		size_t PipelinesWithPrewarm = 0;
+		size_t CompiledOnFirstVisibleDraw = 0;
+		size_t PipelinesOnFirstVisibleDraw = 0;
+		size_t ColdCompiledOnFirstDraw = 0;
+		size_t ColdPipelinesOnFirstDraw = 0;
+		double PrewarmFrameMs = 0.0;
+		double WarmFirstDrawMs = 0.0;
+		double ColdFirstDrawMs = 0.0;
+	private:
+		uint64_t m_Material;
+		bool m_WholeScene;
+		uint64_t m_ColdMaterial;
 	};
 
 	class GpuBaselineApplication final : public Application {
@@ -538,6 +699,111 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(application.Completed);
 	CHECK(application.EmptyScenePreservesInputs);
 	CHECK(application.ConsecutiveCustomPassesRetainUniforms);
+}
+
+namespace {
+	uint64_t RegisterProbeMaterial(const TempDirectory& files, const char* name, const char* wgsl) {
+		const uint64_t shaderId = UUID(), materialId = UUID();
+		const std::string shader = Path::ToUtf8(files.Root / (std::string(name) + ".wgsl"));
+		const std::string material = Path::ToUtf8(files.Root / (std::string(name) + ".material"));
+		REQUIRE(File::WriteAllText(shader, wgsl));
+		REQUIRE(File::WriteAllText(material, "{\"shader\":\"" + std::to_string(shaderId) + "\"}"));
+		AssetRegistry::RegisterBuiltInAsset(shader, shaderId, AssetKind::Shader);
+		AssetRegistry::RegisterBuiltInAsset(material, materialId, AssetKind::Material);
+		return materialId;
+	}
+
+	template <typename TApplication>
+	int RunBackgroundGpuApplication(TApplication& application, char* name) {
+		struct RunCleanup {
+			~RunCleanup() { Application::SetCommandLineArgs(0, nullptr); RunAutomation::Reset(); }
+		} cleanup;
+		RunAutomation::Options options;
+		options.Background = true;
+		RunAutomation::Configure(options);
+		char background[] = "--background";
+		char* arguments[] = { name, background };
+		Application::SetCommandLineArgs(2, arguments);
+		return application.Run();
+	}
+}
+
+TEST_CASE("GPU custom post effects write the same display colour to Unorm and sRGB targets"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkeSrgbPostProcess_");
+	const uint64_t material = RegisterProbeMaterial(files, "grey", R"WGSL(// @target PostProcess
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out: SurfaceOutput;
+ out.color = vec4<f32>(0.5, 0.5, 0.5, 1.0);
+ return out;
+}
+)WGSL");
+	SrgbPostProcessApplication application(material);
+	char name[] = "Funke-SrgbPostProcess-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	CHECK(std::abs(application.Stored[0] - 128) <= 1);
+	// Without the decode the hardware encodes 0.5 again and stores about 188.
+	CHECK(std::abs(application.Stored[1] - application.Stored[0]) <= 1);
+}
+
+TEST_CASE("GPU Prewarm compiles the shaders of disabled renderers" * doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkePrewarm_");
+	const uint64_t material = RegisterProbeMaterial(files, "hidden", R"WGSL(// @target Mesh3D
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out = defaultSurface(in);
+ out.baseColor = vec3<f32>(0.25, 0.5, 0.75);
+ return out;
+}
+)WGSL");
+	const uint64_t coldMaterial = RegisterProbeMaterial(files, "cold", R"WGSL(// @target Mesh3D
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out = defaultSurface(in);
+ out.baseColor = vec3<f32>(0.75, 0.5, 0.25);
+ return out;
+}
+)WGSL");
+	PrewarmApplication application(material, false, coldMaterial);
+	char name[] = "Funke-Prewarm-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	CHECK(application.Queued == 1);
+	CHECK(application.CompiledWithoutPrewarm == 0);
+	CHECK(application.CompiledWithPrewarm == 1);
+	CHECK(application.PipelinesWithPrewarm > 0);
+	CHECK_FALSE(application.UsesFallback);
+	CHECK(application.CompiledOnFirstVisibleDraw == 0);
+	CHECK(application.PipelinesOnFirstVisibleDraw == 0);
+	// The renderer that was not prewarmed compiles on its first visible frame: the cost Prewarm moves.
+	CHECK(application.ColdCompiledOnFirstDraw == 1);
+	CHECK(application.ColdPipelinesOnFirstDraw > 0);
+	MESSAGE("first visible draw: prewarmed " << application.WarmFirstDrawMs << " ms, not prewarmed " << application.ColdFirstDrawMs
+		<< " ms; prewarm frame " << application.PrewarmFrameMs << " ms");
+}
+
+TEST_CASE("GPU scene Prewarm reports a broken shader and prepares its fallback" * doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkePrewarmBroken_");
+	const uint64_t material = RegisterProbeMaterial(files, "broken", R"WGSL(// @target Mesh3D
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out = defaultSurface(in);
+ out.baseColor = not_a_function(in.uv);
+ return out;
+}
+)WGSL");
+	PrewarmApplication application(material, true);
+	char name[] = "Funke-Prewarm-Broken-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	CHECK(application.Queued == 2);
+	CHECK(application.UsesFallback);
+	CHECK(application.CompiledOnFirstVisibleDraw == 0);
+	CHECK(application.PipelinesOnFirstVisibleDraw == 0);
 }
 
 TEST_CASE("Billboard bounds contain shader corners for every rotation and camera basis") {

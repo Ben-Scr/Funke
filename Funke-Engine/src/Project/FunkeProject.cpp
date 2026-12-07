@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Assets/AssetBundle.hpp"
 #include "Project/FunkeProjectInternal.hpp"
 #include "Project/EngineSdk.hpp"
 #include "Project/BuildPlatformSupport.hpp"
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cctype>
 #include <mutex>
+#include <unordered_map>
 
 namespace Funke {
 	using namespace ProjectInternal;
@@ -459,6 +461,109 @@ namespace Funke {
 		return s_Cache.Target;
 	}
 
+	namespace {
+		// Resolving a scene name used to walk and sort the whole Assets tree per call (MarbleSky: 77 scenes x 6.8k files
+		// = 1.5 s of game start). The index keeps every *.scene path plus the write time of each directory, which changes
+		// whenever an entry inside it is added, removed or renamed. Hits re-check the matched files (and, at most once per
+		// interval, the directories); a miss always rescans, so a scene created a moment ago is still found.
+		class SceneFileIndex {
+		public:
+			static bool Lookup(const std::filesystem::path& root, const std::string& lowerFileName,
+				std::vector<std::filesystem::path>& matches) {
+				matches.clear();
+				std::lock_guard lock(s_Mutex);
+				const auto now = std::chrono::steady_clock::now();
+				if (s_Valid && s_Root == root && s_MountGeneration == AssetBundle::MountGeneration()) {
+					const auto found = s_Scenes.find(lowerFileName);
+					if (found != s_Scenes.end() && AllExist(found->second)) {
+						if (now - s_CheckedAt < k_RecheckInterval) {
+							matches = found->second;
+							return true;
+						}
+						if (DirectoriesUnchanged()) {
+							s_CheckedAt = now;
+							matches = found->second;
+							return true;
+						}
+					}
+				}
+				if (!Rebuild(root)) return false;
+				s_CheckedAt = now;
+				if (const auto found = s_Scenes.find(lowerFileName); found != s_Scenes.end()) matches = found->second;
+				return true;
+			}
+
+		private:
+			static constexpr std::chrono::milliseconds k_RecheckInterval{ 1000 };
+
+			static bool AllExist(const std::vector<std::filesystem::path>& paths) {
+				for (const auto& path : paths) {
+					std::error_code ec;
+					if (!std::filesystem::is_regular_file(path, ec) && !AssetBundle::ContainsMounted(path)) return false;
+				}
+				return true;
+			}
+
+			static bool DirectoriesUnchanged() {
+				for (const auto& [directory, writeTime] : s_Directories) {
+					std::error_code ec;
+					if (std::filesystem::last_write_time(directory, ec) != writeTime || ec) return false;
+				}
+				return true;
+			}
+
+			static bool Rebuild(const std::filesystem::path& root) {
+				s_Valid = false;
+				s_Scenes.clear();
+				s_Directories.clear();
+				s_Root = root;
+				s_MountGeneration = AssetBundle::MountGeneration();
+				auto add = [](const std::filesystem::path& path) {
+					std::string name = ToLowerAscii(Path::ToUtf8(path.filename()));
+					if (name.size() < 6 || name.compare(name.size() - 6, 6, ".scene") != 0) return;
+					s_Scenes[std::move(name)].push_back(path);
+				};
+				for (const auto& path : AssetBundle::ListMounted(root, true)) add(path);
+				std::error_code ec;
+				if (std::filesystem::is_directory(root, ec)) {
+					// Stat a directory before listing it, so an entry added mid-scan leaves a newer time behind.
+					auto recordDirectory = [&ec](const std::filesystem::path& directory) {
+						const auto writeTime = std::filesystem::last_write_time(directory, ec);
+						if (!ec) s_Directories.emplace_back(directory, writeTime);
+					};
+					recordDirectory(root);
+					std::filesystem::recursive_directory_iterator end;
+					for (std::filesystem::recursive_directory_iterator it(root, ec); !ec && it != end; it.increment(ec)) {
+						if (it->is_directory(ec)) {
+							if (!ec) recordDirectory(it->path());
+						}
+						else if (!ec && it->is_regular_file(ec) && !AssetBundle::ContainsMounted(it->path())) {
+							add(it->path());
+						}
+					}
+				}
+				else if (ec == std::errc::no_such_file_or_directory && AssetBundle::IsMountedDirectory(root)) {
+					ec.clear();
+				}
+				if (ec) return false;
+				for (auto& [name, paths] : s_Scenes) {
+					std::sort(paths.begin(), paths.end());
+					paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+				}
+				s_Valid = true;
+				return true;
+			}
+
+			static inline std::mutex s_Mutex;
+			static inline bool s_Valid = false;
+			static inline std::filesystem::path s_Root;
+			static inline std::uint64_t s_MountGeneration = 0;
+			static inline std::chrono::steady_clock::time_point s_CheckedAt{};
+			static inline std::unordered_map<std::string, std::vector<std::filesystem::path>> s_Scenes;
+			static inline std::vector<std::pair<std::filesystem::path, std::filesystem::file_time_type>> s_Directories;
+		};
+	}
+
 	std::string FunkeProject::GetSceneFilePath(const std::string& sceneName) const {
 		// Defense in depth: runtime callers may pass untrusted input; reject traversal chars before path-splicing.
 		if (!IsValidSceneName(sceneName)) {
@@ -468,41 +573,24 @@ namespace Funke {
 		}
 		const std::filesystem::path assetsRoot = Path::FromUtf8(AssetsDirectory);
 		const std::string sceneFileName = sceneName + ".scene";
-		auto sameSceneFileName = [&sceneFileName](std::string candidate) {
-			std::string expected = sceneFileName;
-			std::transform(candidate.begin(), candidate.end(), candidate.begin(), [](unsigned char c) {
-				return static_cast<char>(std::tolower(c));
-			});
-			std::transform(expected.begin(), expected.end(), expected.begin(), [](unsigned char c) {
-				return static_cast<char>(std::tolower(c));
-			});
-			return candidate == expected;
-		};
-		std::filesystem::path resolvedPath;
-		bool scanFailed = false;
-		std::error_code ec;
 		if (!File::IsDirectory(assetsRoot)) {
 			FNK_CORE_ERROR_TAG("FunkeProject", "Scene lookup for '{}' has no readable Assets directory", sceneName);
 			return {};
 		}
-		for (const auto& path : File::ListFiles(assetsRoot, true, ec)) {
-			if (sameSceneFileName(Path::ToUtf8(path.filename()))) {
-				if (!resolvedPath.empty()) {
-					FNK_CORE_ERROR_TAG("FunkeProject",
-						"Scene name '{}' is ambiguous: '{}' and '{}' share the same basename",
-						sceneName, Path::ToUtf8(resolvedPath), Path::ToUtf8(path));
-					return {};
-				}
-				resolvedPath = path;
-			}
-		}
-		if (ec) scanFailed = true;
-		if (scanFailed) {
+
+		std::vector<std::filesystem::path> matches;
+		if (!SceneFileIndex::Lookup(assetsRoot, ToLowerAscii(sceneFileName), matches)) {
 			FNK_CORE_ERROR_TAG("FunkeProject", "Scene lookup for '{}' could not scan the full Assets tree", sceneName);
 			return {};
 		}
-		if (!resolvedPath.empty()) {
-			return Path::ToUtf8(resolvedPath.make_preferred());
+		if (matches.size() > 1) {
+			FNK_CORE_ERROR_TAG("FunkeProject",
+				"Scene name '{}' is ambiguous: '{}' and '{}' share the same basename",
+				sceneName, Path::ToUtf8(matches[0]), Path::ToUtf8(matches[1]));
+			return {};
+		}
+		if (!matches.empty()) {
+			return Path::ToUtf8(matches.front().make_preferred());
 		}
 
 		return Path::Combine(ScenesDirectory, sceneFileName);

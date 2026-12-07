@@ -2358,16 +2358,18 @@ namespace Funke::PropertyDrawer {
 	{
 		// HeaderContent on a descriptor opens a CollapsingHeader; subsequent descriptors render inside it.
 		// Strip HeaderContent from the copy passed to Draw() to avoid the inline separator duplicating the header.
-		bool sectionOpen = false;
-		bool sectionVisible = false;
+		const float fieldIndent = std::round(ImGui::GetFontSize() * 0.5f);
+		bool sectionVisible = true;
+		bool fieldsIndented = false;
 		for (const PropertyDescriptor& desc : descriptors) {
 			const bool startsSection = !desc.Metadata.HeaderContent.empty();
 			// A section whose first field is a bool "Enabled" folds that field into a header switch.
 			const bool sectionHasToggle = startsSection && desc.Type == PropertyType::Bool
 				&& (desc.DisplayName == "Enabled" || desc.Name == "Enabled" || desc.Name == "enabled");
 			if (startsSection) {
-				if (sectionOpen) {
-					sectionOpen = false;
+				if (fieldsIndented) {
+					ImGui::Unindent(fieldIndent);
+					fieldsIndented = false;
 				}
 				const std::string headerLabel = desc.Metadata.HeaderContent
 					+ "##" + fieldKeyPrefix + "_" + desc.Metadata.HeaderContent;
@@ -2407,10 +2409,13 @@ namespace Funke::PropertyDrawer {
 					}
 				}
 
-				sectionOpen = true;
+				if (sectionVisible) {
+					ImGui::Indent(fieldIndent);
+					fieldsIndented = true;
+				}
 			}
 
-			if (sectionOpen && !sectionVisible) {
+			if (!sectionVisible) {
 				continue;
 			}
 
@@ -2429,6 +2434,7 @@ namespace Funke::PropertyDrawer {
 				DrawWithPrefix(entities, desc, fieldKeyPrefix);
 			}
 		}
+		if (fieldsIndented) ImGui::Unindent(fieldIndent);
 	}
 
 } // namespace Funke::PropertyDrawer

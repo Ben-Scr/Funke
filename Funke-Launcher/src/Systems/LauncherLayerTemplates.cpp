@@ -445,47 +445,8 @@ namespace Funke {
 			[](const ProjectTemplate& projectTemplate) { return projectTemplate.IsUserTemplate; }));
 		const std::string countText = Localization::Format("launcher.templates.count",
 			std::to_string(m_ProjectTemplates.size()), std::to_string(customCount));
-		const float headerTop = ImGui::GetCursorPosY();
-		const float headerH = PageHeader(FNK_TR("launcher.nav.templates"), countText);
-		const float headerBottom = ImGui::GetCursorPosY();
-
-		const std::string fromProjectLabel = FNK_TR("launcher.templates.create_from_project");
-		const std::string folderLabel = FNK_TR("launcher.create.template.open_folder");
-		const float buttonH = std::round(ImGui::GetFrameHeight() + em * 0.35f);
-		const float fromProjectW = IconButtonWidth(fromProjectLabel);
-		const float folderW = IconButtonWidth(folderLabel);
-		ImGui::SetCursorPos(ImVec2(startX + availW - fromProjectW - folderW - style.ItemSpacing.x,
-			headerTop + std::max(0.0f, (headerH - buttonH) * 0.5f)));
-		if (Icons::ButtonWithIcon(Icons::Type::OpenFolder, folderLabel.c_str(), ImVec2(folderW, buttonH), true)) {
-			OpenUserTemplatesFolder();
-		}
-		ImGui::SameLine();
-		if (AccentButtonWithIcon(Icons::Type::Plus, fromProjectLabel, ImVec2(fromProjectW, buttonH))) {
-			ImGui::OpenPopup("##TemplateSourcePicker");
-		}
-		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", FNK_TR("launcher.templates.create_from_project_tooltip").c_str());
-		}
-		ImGui::SetNextWindowSizeConstraints(ImVec2(em * 16.0f, 0.0f), ImVec2(em * 28.0f, em * 22.0f));
-		if (ImGui::BeginPopup("##TemplateSourcePicker")) {
-			const std::vector<const LauncherProjectEntry*> projects = GetSortedProjectsView();
-			if (projects.empty()) {
-				ImGui::TextDisabled("%s", FNK_TR("launcher.templates.no_projects").c_str());
-			}
-			for (const LauncherProjectEntry* entry : projects) {
-				ImGui::PushID(entry->Path.c_str());
-				if (ImGui::Selectable(entry->Name.c_str())) {
-					RequestSaveAsTemplate(*entry);
-				}
-				if (ImGui::IsItemHovered()) {
-					ImGui::SetTooltip("%s", entry->Path.c_str());
-				}
-				ImGui::PopID();
-			}
-			ImGui::EndPopup();
-		}
-
-		ImGui::SetCursorPos(ImVec2(startX, headerBottom + em * 0.6f));
+		PageHeader(FNK_TR("launcher.nav.templates"), countText);
+		ImGui::Dummy(ImVec2(0.0f, em * 0.2f));
 
 		// Toolbar: search + refresh, then the category filter chips.
 		const float frameH = ImGui::GetFrameHeight();
@@ -547,33 +508,71 @@ namespace Funke {
 			(projectTemplate.IsUserTemplate ? customTemplates : builtInTemplates).push_back(&projectTemplate);
 		}
 
-		ImGui::BeginChild("##TemplateList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
-		auto emptyText = [&](const std::string& text) {
-			ImGui::PushStyleColor(ImGuiCol_Text, pal.TextDim);
-			ImGui::PushTextWrapPos(0.0f);
-			ImGui::TextWrapped("%s", text.c_str());
-			ImGui::PopTextWrapPos();
-			ImGui::PopStyleColor();
-		};
-
-		FormSection(FNK_TR("launcher.templates.section.custom"));
-		if (!customTemplates.empty()) {
-			RenderTemplateTiles(customTemplates);
-		}
-		else {
-			emptyText(FNK_TR(needle.empty() && m_TemplatePageCategory.empty()
-				? "launcher.templates.custom_empty" : "launcher.templates.no_matches"));
+		const auto isPageSelection = [&](const ProjectTemplate* item) { return item->Id == m_TemplatePageSelectedId; };
+		if (std::none_of(builtInTemplates.begin(), builtInTemplates.end(), isPageSelection)
+			&& std::none_of(customTemplates.begin(), customTemplates.end(), isPageSelection)) {
+			const auto& firstGroup = builtInTemplates.empty() ? customTemplates : builtInTemplates;
+			m_TemplatePageSelectedId = firstGroup.empty() ? std::string{} : firstGroup.front()->Id;
 		}
 
-		ImGui::Dummy(ImVec2(0.0f, em * 0.4f));
-		FormSection(FNK_TR("launcher.templates.section.builtin"));
+		const float buttonH = std::round(frameH + em * 0.35f);
+		ImGui::BeginChild("##TemplateList", ImVec2(0.0f, -buttonH - style.ItemSpacing.y), ImGuiChildFlags_None);
 		if (!builtInTemplates.empty()) {
+			FormSection(FNK_TR("launcher.templates.section.builtin"));
 			RenderTemplateTiles(builtInTemplates);
 		}
-		else {
-			emptyText(FNK_TR(m_ProjectTemplates.empty() ? "launcher.create.template.none" : "launcher.templates.no_matches"));
+		if (!customTemplates.empty()) {
+			FormSection(FNK_TR("launcher.templates.section.custom"));
+			RenderTemplateTiles(customTemplates);
+		}
+		if (builtInTemplates.empty() && customTemplates.empty()) {
+			ImGui::TextDisabled("%s", FNK_TR(m_ProjectTemplates.empty() ? "launcher.templates.none" : "launcher.templates.no_matches").c_str());
+		}
+
+		ImGui::Spacing();
+		const std::string fromProjectLabel = FNK_TR("launcher.templates.create_from_project");
+		const std::string folderLabel = FNK_TR("launcher.create.template.open_folder");
+		const float fromProjectW = IconButtonWidth(fromProjectLabel);
+		const float folderW = IconButtonWidth(folderLabel);
+		const bool fitBoth = fromProjectW + style.ItemSpacing.x + folderW <= ImGui::GetContentRegionAvail().x;
+		if (Icons::ButtonWithIcon(Icons::Type::Plus, fromProjectLabel.c_str(), ImVec2(fromProjectW, frameH), true)) {
+			ImGui::OpenPopup("##TemplateSourcePicker");
+		}
+		if (ImGui::IsItemHovered()) {
+			ImGui::SetTooltip("%s", FNK_TR("launcher.templates.create_from_project_tooltip").c_str());
+		}
+		ImGui::SetNextWindowSizeConstraints(ImVec2(em * 16.0f, 0.0f), ImVec2(em * 28.0f, em * 22.0f));
+		if (ImGui::BeginPopup("##TemplateSourcePicker")) {
+			const std::vector<const LauncherProjectEntry*> projects = GetSortedProjectsView();
+			if (projects.empty()) {
+				ImGui::TextDisabled("%s", FNK_TR("launcher.templates.no_projects").c_str());
+			}
+			for (const LauncherProjectEntry* entry : projects) {
+				ImGui::PushID(entry->Path.c_str());
+				if (ImGui::Selectable(entry->Name.c_str())) {
+					RequestSaveAsTemplate(*entry);
+				}
+				if (ImGui::IsItemHovered()) {
+					ImGui::SetTooltip("%s", entry->Path.c_str());
+				}
+				ImGui::PopID();
+			}
+			ImGui::EndPopup();
+		}
+		if (fitBoth) ImGui::SameLine();
+		if (Icons::ButtonWithIcon(Icons::Type::OpenFolder, folderLabel.c_str(), ImVec2(folderW, frameH), true)) {
+			OpenUserTemplatesFolder();
 		}
 		ImGui::EndChild();
+
+		const std::string newLabel = FNK_TR("launcher.templates.new_project");
+		const float newW = IconButtonWidth(newLabel);
+		ImGui::SetCursorPosX(startX + std::max(0.0f, availW - newW));
+		ImGui::BeginDisabled(m_TemplatePageSelectedId.empty());
+		if (AccentButtonWithIcon(Icons::Type::Plus, newLabel, ImVec2(newW, buttonH))) {
+			m_PendingNewProjectTemplateId = m_TemplatePageSelectedId;
+		}
+		ImGui::EndDisabled();
 
 		// m_ProjectTemplates must not be rediscovered while the tiles still point into it.
 		if (m_PendingNewProjectTemplateId.has_value()) {
@@ -607,12 +606,13 @@ namespace Funke {
 			const ImVec2 p1(p0.x + tileW, p0.y + tileH);
 			ImGui::SetCursorScreenPos(p0);
 			ImGui::SetNextItemAllowOverlap();
-			ImGui::InvisibleButton("##TemplateTile", ImVec2(tileW, tileH));
+			const bool activated = ImGui::InvisibleButton("##TemplateTile", ImVec2(tileW, tileH), ImGuiButtonFlags_EnableNav);
+			const bool focused = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
 			const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
 			// Same as the project tiles: keep the actions submitted while one of them is held.
 			const bool showActions = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem
 				| ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
-			if (ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+			if (activated || ImGui::IsItemClicked(ImGuiMouseButton_Left) || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
 				m_TemplatePageSelectedId = projectTemplate.Id;
 			}
 			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -633,6 +633,10 @@ namespace Funke {
 				projectTemplate.PreviewImagePath.empty() ? nullptr : GetCachedImage(projectTemplate.PreviewImagePath),
 				rounding, 2.0f, ImDrawFlags_RoundCornersTop);
 			dl->AddRect(p0, p1, selected ? pal.Accent : pal.CardBorder, rounding, 0, selected ? 1.5f : 1.0f);
+
+			if (focused) {
+				dl->AddRect(p0, p1, ImGui::GetColorU32(ImGuiCol_NavCursor), rounding, 0, 3.0f);
+			}
 
 			dl->PushClipRect(ImVec2(p0.x + pad, p0.y + previewH), ImVec2(p1.x - pad, p1.y), true);
 			float y = p0.y + previewH + pad * 0.7f;
@@ -661,7 +665,7 @@ namespace Funke {
 			if (showActions || selected) {
 				const float bh = ImGui::GetFrameHeight();
 				const float by = p0.y + previewH - bh - pad * 0.6f;
-				float right = p1.x - pad * 0.6f - bh;
+				const float right = p1.x - pad * 0.6f - bh;
 				ImGui::SetCursorScreenPos(ImVec2(right, by));
 				if (MoreButton("##More", bh)) {
 					m_TemplatePageSelectedId = projectTemplate.Id;
@@ -669,14 +673,6 @@ namespace Funke {
 				}
 				if (ImGui::IsItemHovered()) {
 					ImGui::SetTooltip("%s", FNK_TR("launcher.list.more").c_str());
-				}
-				const std::string newLabel = FNK_TR("launcher.templates.new_project");
-				const float newW = IconButtonWidth(newLabel);
-				right -= newW + em * 0.35f;
-				ImGui::SetCursorScreenPos(ImVec2(right, by));
-				if (AccentButtonWithIcon(Icons::Type::Plus, newLabel, ImVec2(newW, bh))) {
-					m_TemplatePageSelectedId = projectTemplate.Id;
-					m_PendingNewProjectTemplateId = projectTemplate.Id;
 				}
 			}
 

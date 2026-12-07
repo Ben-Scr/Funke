@@ -1,0 +1,5 @@
+.vscode/
+.funke/
+Packages/
+global.json
+!Assets/**/*.meta

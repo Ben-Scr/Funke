@@ -66,6 +66,8 @@
 #include "Project/ProjectManager.hpp"
 #include "Serialization/Path.hpp"
 #include "Scene/ComponentInfo.hpp"
+#include "Assets/AssetRegistry.hpp"
+#include "Inspector/ReferencePicker.hpp"
 #include "Editor/EditorPreferences.hpp"
 #include "Scene/EntityPicker.hpp"
 #include "Scene/Scene.hpp"
@@ -1523,6 +1525,8 @@ namespace Funke {
 
 		if (selection.size() <= 1) {
 			DrawComponentGizmosForActiveEntity(scene, componentGizmosEnabled);
+			// Brush feedback stays visible with component gizmos off; it is the tool's cursor.
+			DrawEditorToolPreview(scene);
 		}
 		else {
 			const EntityHandle activeEntity = m_SelectedEntity;
@@ -1993,6 +1997,79 @@ namespace Funke {
 		ImGui::EndChild();
 	}
 
+	void ImGuiEditorLayer::DrawEditorToolPill(Scene& scene, const ComponentInfo& tool, const ImVec2& pos) {
+		(void)scene;
+		BeginViewportPill("##EditorToolPill", pos);
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, ImGui::GetStyle().ItemSpacing.y));
+		const std::string toggleTooltip = (m_EditorToolEnabled ? "Stop painting " : "Paint ") + tool.displayName
+			+ " cells in the Editor View. One stroke is one undo step.";
+		if (EditorUI::ToggleButton("Brush##EditorToolToggle", m_EditorToolEnabled, toggleTooltip.c_str())) {
+			m_EditorToolEnabled = !m_EditorToolEnabled;
+			if (!m_EditorToolEnabled) FinishEditorToolStroke(nullptr);
+		}
+		if (m_EditorToolEnabled) {
+			struct ModeButton { const char* Id; const char* Icon; const char* Tooltip; EditorBrushMode Mode; };
+			const ModeButton modes[] = {
+				{ "##BrushPaint", "pen", "Paint: click or drag to fill single cells", EditorBrushMode::Paint },
+				{ "##BrushErase", "clear", "Erase: click or drag to clear cells", EditorBrushMode::Erase },
+				{ "##BrushRect", "bounding_box", "Rectangle: drag a rectangle, filled on release", EditorBrushMode::Rectangle },
+			};
+			for (const ModeButton& mode : modes) {
+				ImGui::SameLine();
+				if (EditorUI::IconButton(mode.Id, mode.Icon, mode.Tooltip, m_EditorBrush.Mode == mode.Mode)) {
+					m_EditorBrush.Mode = mode.Mode;
+				}
+			}
+
+			// Same thumbnail picker and asset drag-drop as Inspector texture fields; 0 = the component's fallback.
+			ImGui::SameLine(0.0f, ImGui::GetStyle().ItemSpacing.x * 2.0f);
+			constexpr const char* k_TextureFieldKey = "##EditorToolBrushTexture";
+			bool missing = false;
+			std::string secondary;
+			const std::string display = m_EditorBrush.Texture == 0 ? std::string("Tileset (fallback)")
+				: ReferencePicker::ResolveAssetDisplay(m_EditorBrush.Texture, AssetKind::Texture, missing, &secondary);
+			const float fieldWidth = ImGui::GetFontSize() * 9.0f;
+			const std::string label = ImGuiUtils::Ellipsize(display, fieldWidth - ImGui::GetStyle().FramePadding.x * 2.0f)
+				+ "##BrushTextureField";
+			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
+			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
+			if (missing) ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Colors::Error());
+			if (ImGui::Button(label.c_str(), ImVec2(fieldWidth, 0.0f))) {
+				ReferencePicker::OpenForFieldKey(k_TextureFieldKey, "Brush Texture",
+					ReferencePicker::CollectAssetsByKind(AssetKind::Texture, false), ReferencePicker::Style::Thumbnails);
+			}
+			if (missing) ImGui::PopStyleColor();
+			ImGui::PopStyleColor(3);
+			EditorUI::Tooltip("Texture painted into each cell. Click to pick, drop a texture here, right-click to use the component's Tileset.");
+			if (ImGui::BeginDragDropTarget()) {
+				if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload("ASSET_BROWSER_ITEM"); payload && payload->Data) {
+					const std::string path(static_cast<const char*>(payload->Data));
+					const uint64_t guid = AssetRegistry::GetGUID(path);
+					if (guid != 0 && AssetRegistry::GetKind(guid) == AssetKind::Texture) m_EditorBrush.Texture = guid;
+				}
+				ImGui::EndDragDropTarget();
+			}
+			if (ImGui::BeginPopupContextItem("##BrushTextureContext")) {
+				if (ImGui::MenuItem("Use Tileset (fallback)")) m_EditorBrush.Texture = 0;
+				ImGui::EndPopup();
+			}
+			if (auto picked = ReferencePicker::ConsumeSelection(k_TextureFieldKey)) {
+				m_EditorBrush.Texture = PropertyValue::FromString(PropertyType::TextureRef, *picked).UIntValue;
+			}
+
+			ImGui::SameLine();
+			float tint[4] = { m_EditorBrush.Tint.r, m_EditorBrush.Tint.g, m_EditorBrush.Tint.b, m_EditorBrush.Tint.a };
+			if (ImGui::ColorEdit4("##BrushTint", tint, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel
+				| ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf)) {
+				m_EditorBrush.Tint = Color{ tint[0], tint[1], tint[2], tint[3] };
+			}
+			EditorUI::Tooltip("Color painted into each cell");
+		}
+		ImGui::PopStyleVar();
+		m_EditorToolPillHeight = EndViewportPill().y;
+	}
+
 	void ImGuiEditorLayer::RenderEditorViewSettingsMenu() {
 		if (ImGui::BeginMenu("Rendering")) {
 			RenderEditorViewRenderingMenu();
@@ -2395,6 +2472,9 @@ namespace Funke {
 
 		ResolveEditorViewMode();
 		if (fbW > 0 && fbH > 0 && m_EditorView3D) {
+			// Brushes edit 2D cells; the 3D view never routes strokes.
+			FinishEditorToolStroke(nullptr);
+			m_EditorToolHovering = false;
 			const Vec2 topLeft = RenderEditorView3D(*renderScene, Vec2{ viewportSize.x, viewportSize.y }, overlayHovered);
 			drawPills(ImVec2(topLeft.x, topLeft.y));
 			DrawParticlePreviewControls(*renderScene, topLeft, Vec2{ viewportSize.x, viewportSize.y });
@@ -2530,6 +2610,10 @@ namespace Funke {
 				}
 
 				drawPills(imageTopLeft);
+				if (const ComponentInfo* tool = GetActiveEditorTool(*renderScene)) {
+					DrawEditorToolPill(*renderScene, *tool, ImVec2(imageTopLeft.x + k_ViewportPillMargin,
+						imageTopLeft.y + viewportSize.y - k_ViewportPillMargin - m_EditorToolPillHeight));
+				}
 
 				DrawParticlePreviewControls(*renderScene, Vec2{ imageTopLeft.x, imageTopLeft.y }, Vec2{ viewportSize.x, viewportSize.y });
 
@@ -2671,7 +2755,10 @@ namespace Funke {
 					// (No cursor restore â€” see comment above the loop.)
 				}
 
-				const bool gizmoActive = DrawTransform2DGizmos(*renderScene, vp,
+				// An enabled brush owns left-mouse input: no transform gizmo, no click/box selection.
+				const bool brushActive = UpdateEditorTool(*renderScene, Vec2{ imageTopLeft.x, imageTopLeft.y },
+					Vec2{ viewportSize.x, viewportSize.y }, overlayHovered);
+				const bool gizmoActive = brushActive || DrawTransform2DGizmos(*renderScene, vp,
 					Vec2{ imageTopLeft.x, imageTopLeft.y }, Vec2{ viewportSize.x, viewportSize.y });
 
 				// Selection: a left-drag draws a marquee that box-selects every entity it

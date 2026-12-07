@@ -1,0 +1,14 @@
+import Funke
+
+public class MovementProbe : EntityScript
+{
+    public override void OnUpdate()
+    {
+        Vector2 position = Transform2D.Position;
+        if (position.X >= 2.0f) return;
+        position.X += 0.125f;
+        Transform2D.Position = position;
+        if (Transform2D.Position.X == 2.0f)
+            Log.Info("BOLT_ONLY_MOVEMENT_PASS");
+    }
+}

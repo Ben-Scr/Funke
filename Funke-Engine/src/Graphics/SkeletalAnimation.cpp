@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 
 namespace Funke {
 	namespace {
@@ -244,6 +245,71 @@ namespace Funke {
 		void EvaluatePose(const SkinnedMeshData& data, const SkeletalPoseRequest& request, std::vector<glm::mat4>& outNodeModel,
 			std::vector<NodePose>& pose, std::vector<NodePose>& previous) {
 			auto validClip = [&](int clip) { return clip >= 0 && static_cast<size_t>(clip) < data.Clips.size(); };
+			// Weighted mix of samples into out (scratch is clobbered); returns the summed weight. fixedTime >= 0 samples
+			// every clip there instead (an additive layer's reference pose).
+			auto mix = [&](std::span<const SkeletalClipSample> samples, std::vector<NodePose>& out, std::vector<NodePose>& scratch,
+				float fixedTime) {
+				// Running weighted average: each further clip blends in by its share of the weight so far.
+				float total = 0.0f;
+				for (const SkeletalClipSample& sample : samples) {
+					if (!validClip(sample.Clip) || !(sample.Weight > 0.0f)) continue;
+					std::vector<NodePose>& target = total == 0.0f ? out : scratch;
+					RestPose(data, target);
+					SampleClip(data.Clips[static_cast<size_t>(sample.Clip)], fixedTime >= 0.0f ? fixedTime : sample.Time, target);
+					total += sample.Weight;
+					if (&target == &scratch) Blend(out, scratch, sample.Weight / total);
+				}
+				if (total == 0.0f) RestPose(data, out);
+				return total;
+			};
+			// An Animator's pose: its base layer may play no model clip (rest pose) while a layer above does.
+			if (request.BlendCount > 0 || request.LayerCount > 0) {
+				const size_t count = std::min<size_t>(request.BlendCount, SkeletalPoseRequest::k_MaxBlend);
+				const float total = mix(std::span<const SkeletalClipSample>(request.Blend.data(), count), pose, previous, -1.0f);
+				if (total > 0.0f && total < 1.0f) {
+					// Weights short of 1 leave the rest of the pose at the rest pose.
+					RestPose(data, previous);
+					Blend(previous, pose, total);
+					pose.swap(previous);
+				}
+				const size_t layers = std::min<size_t>(request.LayerCount, SkeletalPoseRequest::k_MaxLayers);
+				if (layers > 0) {
+					// Per thread: the renderer evaluates poses on worker threads.
+					thread_local std::vector<NodePose> t_Layer, t_Reference, t_Scratch;
+					for (size_t l = 0; l < layers; ++l) {
+						const SkeletalLayerRequest& layer = request.Layers[l];
+						const float weight = std::clamp(layer.Weight, 0.0f, 1.0f);
+						const size_t samples = std::min<size_t>(layer.BlendCount, SkeletalLayerRequest::k_MaxBlend);
+						if (weight <= 0.0f || samples == 0) continue;
+						const std::span<const SkeletalClipSample> span(layer.Blend.data(), samples);
+						if (mix(span, t_Layer, t_Scratch, -1.0f) <= 0.0f) continue;
+						if (layer.Additive) mix(span, t_Reference, t_Scratch, 0.0f);
+						const std::vector<uint8_t>* mask = layer.NodeMask.get();
+						for (size_t n = 0; n < pose.size() && n < t_Layer.size(); ++n) {
+							if (mask && (n >= mask->size() || (*mask)[n] == 0)) continue;
+							NodePose& target = pose[n];
+							const NodePose& value = t_Layer[n];
+							if (!layer.Additive) {
+								target.Translation = glm::mix(target.Translation, value.Translation, weight);
+								target.Rotation = ShortestSlerp(target.Rotation, value.Rotation, weight);
+								target.Scale = glm::mix(target.Scale, value.Scale, weight);
+								continue;
+							}
+							// The change from the clip's first frame, on top of what the layers below posed.
+							const NodePose& reference = t_Reference[n];
+							target.Translation += weight * (value.Translation - reference.Translation);
+							const glm::quat delta = glm::normalize(glm::inverse(reference.Rotation) * value.Rotation);
+							target.Rotation = glm::normalize(target.Rotation * ShortestSlerp(glm::quat(1.0f, 0.0f, 0.0f, 0.0f), delta, weight));
+							for (int axis = 0; axis < 3; ++axis) {
+								const float ratio = std::abs(reference.Scale[axis]) > 1e-6f ? value.Scale[axis] / reference.Scale[axis] : 1.0f;
+								target.Scale[axis] *= 1.0f + weight * (ratio - 1.0f);
+							}
+						}
+					}
+				}
+				ComputeNodeMatrices(data, pose, outNodeModel);
+				return;
+			}
 			RestPose(data, pose);
 			if (validClip(request.Clip)) SampleClip(data.Clips[static_cast<size_t>(request.Clip)], request.Time, pose);
 			if (validClip(request.PreviousClip) && request.Fade < 1.0f) {

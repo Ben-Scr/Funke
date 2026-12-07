@@ -21,12 +21,40 @@ namespace Funke {
 			return info.Length > 0.0f ? info.Length : 1.0f;
 		}
 
-		float StateSpeed(const AnimatorController& controller, int state) {
-			return state >= 0 && state < static_cast<int>(controller.States.size()) ? controller.States[static_cast<size_t>(state)].Speed : 1.0f;
+		float StateSpeed(const AnimatorGraph& graph, int state) {
+			return state >= 0 && state < static_cast<int>(graph.States.size()) ? graph.States[static_cast<size_t>(state)].Speed : 1.0f;
+		}
+	}
+
+	void AnimatorStateMachine::EnterDefault(const AnimatorGraph& graph) {
+		m_InTransition = false;
+		m_Next = {};
+		m_Windows.clear();
+		const int state = graph.States.empty() ? -1 : std::clamp(graph.DefaultState, 0, static_cast<int>(graph.States.size()) - 1);
+		EnterState(state, 0.0f);
+		m_Initialized = true;
+	}
+
+	void AnimatorStateMachine::ResetLayer(const AnimatorGraph& graph, AnimatorStateMachine* parameterOwner) {
+		m_Parameters.clear();
+		m_ParameterOwner = parameterOwner;
+		EnterDefault(graph);
+	}
+
+	void AnimatorStateMachine::RebindLayer(const AnimatorGraph& previous, const AnimatorGraph& graph, AnimatorStateMachine* parameterOwner) {
+		const std::string currentName = m_Current.State >= 0 && m_Current.State < static_cast<int>(previous.States.size())
+			? previous.States[static_cast<size_t>(m_Current.State)].Name : std::string{};
+		const float currentTime = m_Current.Time;
+		ResetLayer(graph, parameterOwner);
+		if (const int state = graph.FindState(currentName); state >= 0) {
+			m_Current.State = state;
+			m_Current.Time = currentTime;
+			m_CurrentJustEntered = false;
 		}
 	}
 
 	void AnimatorStateMachine::Reset(const AnimatorController& controller) {
+		m_ParameterOwner = nullptr;
 		m_Parameters.clear();
 		m_Parameters.reserve(controller.Parameters.size());
 		for (const AnimatorParameter& p : controller.Parameters) {
@@ -38,12 +66,7 @@ namespace Funke {
 			v.Bool = p.Type == AnimatorParameterType::Trigger ? false : p.DefaultBool;
 			m_Parameters.push_back(std::move(v));
 		}
-		m_InTransition = false;
-		m_Next = {};
-		m_Windows.clear();
-		const int state = controller.States.empty() ? -1 : std::clamp(controller.DefaultState, 0, static_cast<int>(controller.States.size()) - 1);
-		EnterState(state, 0.0f);
-		m_Initialized = true;
+		EnterDefault(controller);
 	}
 
 	void AnimatorStateMachine::Rebind(const AnimatorController& previous, const AnimatorController& controller) {
@@ -70,66 +93,66 @@ namespace Funke {
 	}
 
 	int AnimatorStateMachine::FindParameter(const std::string& name) const {
-		for (size_t i = 0; i < m_Parameters.size(); ++i) {
-			if (m_Parameters[i].Name == name) return static_cast<int>(i);
+		for (size_t i = 0; i < Params().size(); ++i) {
+			if (Params()[i].Name == name) return static_cast<int>(i);
 		}
 		return -1;
 	}
 
 	bool AnimatorStateMachine::SetFloat(const std::string& name, float value) {
 		const int i = FindParameter(name);
-		if (i < 0 || m_Parameters[static_cast<size_t>(i)].Type != AnimatorParameterType::Float) return false;
-		m_Parameters[static_cast<size_t>(i)].Float = value;
+		if (i < 0 || Params()[static_cast<size_t>(i)].Type != AnimatorParameterType::Float) return false;
+		Params()[static_cast<size_t>(i)].Float = value;
 		return true;
 	}
 
 	bool AnimatorStateMachine::SetInt(const std::string& name, int value) {
 		const int i = FindParameter(name);
-		if (i < 0 || m_Parameters[static_cast<size_t>(i)].Type != AnimatorParameterType::Int) return false;
-		m_Parameters[static_cast<size_t>(i)].Int = value;
+		if (i < 0 || Params()[static_cast<size_t>(i)].Type != AnimatorParameterType::Int) return false;
+		Params()[static_cast<size_t>(i)].Int = value;
 		return true;
 	}
 
 	bool AnimatorStateMachine::SetBool(const std::string& name, bool value) {
 		const int i = FindParameter(name);
-		if (i < 0 || m_Parameters[static_cast<size_t>(i)].Type != AnimatorParameterType::Bool) return false;
-		m_Parameters[static_cast<size_t>(i)].Bool = value;
+		if (i < 0 || Params()[static_cast<size_t>(i)].Type != AnimatorParameterType::Bool) return false;
+		Params()[static_cast<size_t>(i)].Bool = value;
 		return true;
 	}
 
 	bool AnimatorStateMachine::SetTrigger(const std::string& name) {
 		const int i = FindParameter(name);
-		if (i < 0 || m_Parameters[static_cast<size_t>(i)].Type != AnimatorParameterType::Trigger) return false;
-		m_Parameters[static_cast<size_t>(i)].Bool = true;
+		if (i < 0 || Params()[static_cast<size_t>(i)].Type != AnimatorParameterType::Trigger) return false;
+		Params()[static_cast<size_t>(i)].Bool = true;
 		return true;
 	}
 
 	bool AnimatorStateMachine::ResetTrigger(const std::string& name) {
 		const int i = FindParameter(name);
-		if (i < 0 || m_Parameters[static_cast<size_t>(i)].Type != AnimatorParameterType::Trigger) return false;
-		m_Parameters[static_cast<size_t>(i)].Bool = false;
+		if (i < 0 || Params()[static_cast<size_t>(i)].Type != AnimatorParameterType::Trigger) return false;
+		Params()[static_cast<size_t>(i)].Bool = false;
 		return true;
 	}
 
 	float AnimatorStateMachine::GetFloat(const std::string& name) const {
 		const int i = FindParameter(name);
-		return i >= 0 ? m_Parameters[static_cast<size_t>(i)].Float : 0.0f;
+		return i >= 0 ? Params()[static_cast<size_t>(i)].Float : 0.0f;
 	}
 
 	int AnimatorStateMachine::GetInt(const std::string& name) const {
 		const int i = FindParameter(name);
-		return i >= 0 ? m_Parameters[static_cast<size_t>(i)].Int : 0;
+		return i >= 0 ? Params()[static_cast<size_t>(i)].Int : 0;
 	}
 
 	bool AnimatorStateMachine::GetBool(const std::string& name) const {
 		const int i = FindParameter(name);
-		return i >= 0 ? m_Parameters[static_cast<size_t>(i)].Bool : false;
+		return i >= 0 ? Params()[static_cast<size_t>(i)].Bool : false;
 	}
 
 	bool AnimatorStateMachine::ConditionHolds(const AnimatorCondition& condition) const {
 		const int i = FindParameter(condition.Parameter);
 		if (i < 0) return false;
-		const ParameterValue& p = m_Parameters[static_cast<size_t>(i)];
+		const ParameterValue& p = Params()[static_cast<size_t>(i)];
 		float value = 0.0f;
 		switch (p.Type) {
 		case AnimatorParameterType::Float: value = p.Float; break;
@@ -175,12 +198,11 @@ namespace Funke {
 		m_CurrentJustEntered = true;
 	}
 
-	void AnimatorStateMachine::StartTransition(const AnimatorController& controller, const AnimatorTransition& transition) {
+	void AnimatorStateMachine::StartTransition(const AnimatorTransition& transition) {
 		for (const AnimatorCondition& condition : transition.Conditions) {
 			const int i = FindParameter(condition.Parameter);
-			if (i >= 0 && m_Parameters[static_cast<size_t>(i)].Type == AnimatorParameterType::Trigger) m_Parameters[static_cast<size_t>(i)].Bool = false;
+			if (i >= 0 && Params()[static_cast<size_t>(i)].Type == AnimatorParameterType::Trigger) Params()[static_cast<size_t>(i)].Bool = false;
 		}
-		(void)controller;
 		if (transition.Duration <= 0.0f) {
 			m_InTransition = false;
 			EnterState(transition.To, 0.0f);
@@ -194,19 +216,19 @@ namespace Funke {
 		m_TransitionDuration = transition.Duration;
 	}
 
-	void AnimatorStateMachine::Update(const AnimatorController& controller, std::span<const AnimatorStateClipInfo> clips, float dt) {
-		if (!m_Initialized) Reset(controller);
+	void AnimatorStateMachine::Update(const AnimatorGraph& graph, std::span<const AnimatorStateClipInfo> clips, float dt) {
+		if (!m_Initialized) EnterDefault(graph);
 		m_Windows.clear();
 		if (m_Current.State < 0) return;
 
 		const float currentFrom = m_Current.Time;
-		m_Current.Time += dt * StateSpeed(controller, m_Current.State);
+		m_Current.Time += dt * StateSpeed(graph, m_Current.State) * InfoFor(clips, m_Current.State).TimeScale;
 		m_Windows.push_back({ m_Current.State, currentFrom, m_Current.Time, m_CurrentJustEntered });
 		m_CurrentJustEntered = false;
 
 		if (m_InTransition) {
 			const float nextFrom = m_Next.Time;
-			m_Next.Time += dt * StateSpeed(controller, m_Next.State);
+			m_Next.Time += dt * StateSpeed(graph, m_Next.State) * InfoFor(clips, m_Next.State).TimeScale;
 			m_Windows.push_back({ m_Next.State, nextFrom, m_Next.Time, m_NextJustEntered });
 			m_NextJustEntered = false;
 			m_TransitionElapsed += dt;
@@ -221,13 +243,13 @@ namespace Funke {
 
 		// Any State transitions win over the current state's own, as in Unity.
 		for (int pass = 0; pass < 2; ++pass) {
-			for (const AnimatorTransition& transition : controller.Transitions) {
+			for (const AnimatorTransition& transition : graph.Transitions) {
 				const bool fromAny = transition.From == AnimatorTransition::k_AnyState;
 				if (pass == 0 ? !fromAny : transition.From != m_Current.State) continue;
-				if (transition.To < 0 || transition.To >= static_cast<int>(controller.States.size())) continue;
+				if (transition.To < 0 || transition.To >= static_cast<int>(graph.States.size())) continue;
 				if (fromAny && transition.To == m_Current.State && !transition.CanTransitionToSelf) continue;
 				if (!TransitionReady(transition, clips, currentFrom)) continue;
-				StartTransition(controller, transition);
+				StartTransition(transition);
 				return;
 			}
 		}
@@ -246,7 +268,7 @@ namespace Funke {
 		AnimatorTransition transition;
 		transition.To = state;
 		transition.Duration = duration;
-		StartTransition(AnimatorController{}, transition);
+		StartTransition(transition);
 		return true;
 	}
 

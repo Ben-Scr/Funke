@@ -79,12 +79,22 @@ namespace Funke {
 		static bool GetPlayInBackground() { return s_PlayInBackground; }
 
 
+		// Identifies one requested one-shot while it is queued or playing. Ids are never reused, so an old id cannot
+		// reach a later sound that got the same voice. 0 = not started and not queued.
+		using OneShotId = uint64_t;
+
 		// Deferred one-shots expire after 200 ms; overflow keeps the highest-priority, oldest requests.
-		static void PlayOneShot(const AudioHandle& audioHandle, float volume = 1.0f);
+		static OneShotId PlayOneShot(const AudioHandle& audioHandle, float volume = 1.0f);
 		// From a world position: quieter with distance from the listener and panned to its side. Not started when it
 		// would be silent there (beyond MaxDistance with Linear rolloff).
-		static void PlayOneShotAt(const AudioHandle& audioHandle, const glm::vec3& position, float volume = 1.0f,
+		static OneShotId PlayOneShotAt(const AudioHandle& audioHandle, const glm::vec3& position, float volume = 1.0f,
 			const AudioSpatialSettings& settings = {});
+		// Replaces the one-shot's own volume (not multiplied with the earlier one). False once it finished, was stopped,
+		// expired in the queue or its clip was unloaded.
+		static bool SetOneShotVolume(OneShotId id, float volume);
+		static bool StopOneShot(OneShotId id);
+		// Queued or playing.
+		static bool IsOneShotActive(OneShotId id);
 
 		// Spatial sounds are heard from here; AudioUpdateSystem follows the main camera every frame.
 		static void SetListener(const AudioListenerState& listener);
@@ -128,6 +138,7 @@ namespace Funke {
 			AudioSpatialSettings Settings;
 			std::unique_ptr<AudioHrtf> Hrtf;
 			uint64_t HrtfEndFrame = 0;
+			OneShotId OneShot = 0;
 		};
 
 		static SoundInstance* GetSoundInstance(uint32_t instanceId);
@@ -150,6 +161,7 @@ namespace Funke {
 			std::chrono::steady_clock::time_point RequestTime;
 			bool Spatial = false;
 			AudioSpatialSettings Settings;
+			OneShotId OneShot = 0;
 
 			bool operator<(const SoundRequest& other) const {
 				return Priority == other.Priority ? RequestTime > other.RequestTime : Priority < other.Priority;
@@ -172,10 +184,15 @@ namespace Funke {
 		static std::unordered_map<AudioHandle::HandleType, SoundLimitData> s_soundLimits;
 
 
+		// Playing one-shots by id (encoded instance id); queued ones are found in s_soundQueue.
+		static std::unordered_map<OneShotId, uint32_t> s_oneShotInstances;
+		static OneShotId s_nextOneShotId;
+
 		static bool CanPlaySound(const AudioHandle& audioHandle, float priority);
 		static void ProcessSoundQueue();
 		static void PruneSoundQueue(std::chrono::steady_clock::time_point now);
-		static void QueueSound(const SoundRequest& request);
+		static bool QueueSound(const SoundRequest& request);
+		static SoundRequest* FindQueuedOneShot(OneShotId id);
 		static void ThrottleSound(const AudioHandle& audioHandle);
 		static bool IsThrottled(const AudioHandle& audioHandle);
 
@@ -208,8 +225,8 @@ namespace Funke {
 		static void CleanupFinishedSounds();
 		static void RecalculateActiveSoundCount();
 		// spatial: the request's position and settings; null = a plain 2D one-shot.
-		static bool StartOneShotInstance(const AudioHandle& audioHandle, float volume, const SoundRequest* spatial = nullptr);
-		static void RequestOneShot(const SoundRequest& request);
+		static bool StartOneShotInstance(const SoundRequest& request);
+		static OneShotId RequestOneShot(SoundRequest request);
 		static void ApplySpatial(SoundInstance& instance, bool spatial, const AudioSpatialSettings& settings,
 			const glm::vec3& position, const glm::vec3& velocity);
 

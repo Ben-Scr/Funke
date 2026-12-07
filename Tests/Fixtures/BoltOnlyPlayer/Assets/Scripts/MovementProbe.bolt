@@ -1,0 +1,18 @@
+extern "C" ulong FunkeEntity(ulong a, ulong b);
+extern "C" ulong FunkeMoveRight(ulong entity, ulong milliUnits);
+extern "C" ulong FunkeReadState(ulong a, ulong b);
+extern "C" ulong FunkeWriteState(ulong a, ulong value);
+extern "C" ulong FunkeLogValue(ulong a, ulong value);
+
+public static class Program
+{
+    public int Main()
+    {
+        ulong steps = FunkeReadState(0ul, 0ul);
+        if (steps >= 32ul) return 0;
+        if (FunkeMoveRight(FunkeEntity(0ul, 0ul), 125ul) != 1ul) return 1;
+        steps = FunkeWriteState(0ul, steps + 1ul);
+        if (steps == 32ul) FunkeLogValue(0ul, 571206030032ul);
+        return 0;
+    }
+}

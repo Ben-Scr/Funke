@@ -108,6 +108,7 @@ funke validate --strict # warnings fail too
 - `parentUuid` values that point nowhere
 - script fields that reference an entity (`"type": "entity"`) or a component (`"<uuid>:<Component>"`) the file doesn't contain, or a component that doesn't match the field's type; such fields load as `null`
 - missing build and startup scenes
+- physics components (`Rigidbody2D`, colliders, joints, `Rigidbody3D`, ...) in scenes and prefabs of a project whose `modules` leave out `Funke.Physics2D` or `Funke.Physics3D` (warning): they load but do nothing until the module is enabled, see [Engine Modules](../Engine-Core/Engine-Modules.md)
 - invalid build profiles and sprite slices
 - `.wgsl` [custom shaders](../Engine-Core/Custom-Shaders.md) that don't parse or compile (with line numbers; compiled on a headless GPU device), and materials whose `"shader"` is not a `.wgsl` asset
 

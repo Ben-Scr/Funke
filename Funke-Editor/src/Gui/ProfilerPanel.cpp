@@ -338,11 +338,7 @@ namespace Funke {
             if (reset || now >= next) { samples = LoadingDiagnostics::Snapshot(); next = now + std::chrono::milliseconds(500); }
             ImGui::TextWrapped("CPU wall time; texture transfer and mip timings include submission, not GPU execution. P95/P99 use the last 4096 calls per phase; maximum and counts cover the whole capture. Frame.Interval includes all frame work.");
             if (EditorUI::Button("Copy capture CSV")) {
-                std::ostringstream csv;
-                csv << "phase,calls,units,total_ms,max_ms,p95_ms,p99_ms,last_budget_ms,over_budget,window_samples\n";
-                for (const auto& s : samples) csv << s.Name << ',' << s.Calls << ',' << s.Units << ',' << s.TotalMs << ',' << s.MaxMs
-                    << ',' << s.P95Ms << ',' << s.P99Ms << ',' << s.LastBudgetMs << ',' << s.OverBudget << ',' << s.WindowSamples << '\n';
-                ImGui::SetClipboardText(csv.str().c_str());
+                ImGui::SetClipboardText(LoadingDiagnostics::StatisticsCsv().c_str());
             }
             if (ImGui::BeginTable("Load phases", 7, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollX)) {
                 for (const char* label : { "Phase", "Calls", "P95 ms", "P99 ms", "Max ms", "Budget ms", "Over budget" }) ImGui::TableSetupColumn(label);

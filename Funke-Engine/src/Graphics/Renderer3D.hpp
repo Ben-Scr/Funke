@@ -7,6 +7,7 @@
 #include "Graphics/Gizmo.hpp"
 #include "Graphics/RenderStatistics.hpp"
 #include "Graphics/RenderViewOptions.hpp"
+#include "Scene/EntityHandle.hpp"
 
 #include <glm/glm.hpp>
 
@@ -94,6 +95,15 @@ namespace Funke {
 		// Meshes, then particles. Under RenderApi's PolygonMode::Wireframe: black mesh edges only (editor Triangle/Mixed).
 		void RenderScene(Scene& scene, const Camera3DView& view);
 
+		// Uploads the meshes, textures and material groups of root's MeshRenderers and SkinnedMeshRenderers (descendants
+		// and disabled entities included) and compiles their shaders and color/shadow pipelines for the targets the
+		// scene's next few RenderScene calls draw into. A null root warms every renderer of the scene. Returns the number
+		// of renderers queued. When a request finishes, its cost (pipelines, shader programs, milliseconds) and any shader
+		// that did not compile and draws as the fallback are logged; the work is also the "Renderer3D.Prewarm" loading phase.
+		size_t Prewarm(Scene& scene, EntityHandle root);
+		// Render and compute pipelines created by any Renderer3D so far.
+		static size_t GetPipelineCreationCount();
+
 		// Editor View toggle (also gates anti-aliasing); the Game View and the runtime keep it on.
 		void SetPostProcessingEnabled(bool enabled) { m_PostProcessingEnabled = enabled; }
 		bool IsPostProcessingEnabled() const { return m_PostProcessingEnabled; }
@@ -136,6 +146,21 @@ namespace Funke {
 
 		void RenderMeshes(Scene& scene, const Camera3DView& view);
 		void RenderParticles(Scene& scene, const Camera3DView& view);
+		void RunPrewarms(Scene& scene);
+
+		// Scene is only compared, never dereferenced: a request for an unloaded scene simply expires.
+		struct PrewarmRequest {
+			const Scene* Owner = nullptr;
+			EntityHandle Root = entt::null;
+			int ExpiresAfterFrame = 0;
+			size_t Renderers = 0;
+			size_t Runs = 0;
+			size_t Pipelines = 0;
+			size_t Programs = 0;
+			double Milliseconds = 0.0;
+			std::vector<uint64_t> FailedShaders;
+		};
+		std::vector<PrewarmRequest> m_Prewarms;
 
 		std::unique_ptr<GpuState> m_Gpu;
 		std::unique_ptr<PostProcessState> m_PostProcess;

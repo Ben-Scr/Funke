@@ -75,6 +75,7 @@ namespace Funke::BoltScriptHost {
             decltype(&bolt_compiler_destroy) Destroy = nullptr;
 			decltype(&bolt_compiler_compile) Compile = nullptr;
 			decltype(&bolt_compiler_compile_sources) CompileSources = nullptr;
+			decltype(&bolt_compiler_set_library_sources) SetLibrarySources = nullptr;
 			decltype(&bolt_compiler_visit_fields) VisitFields = nullptr;
 			decltype(&bolt_compiler_load) Load = nullptr;
 			decltype(&bolt_module_release) Release = nullptr;
@@ -105,6 +106,7 @@ namespace Funke::BoltScriptHost {
                 bind(RunPersistent, "bolt_compiler_run_persistent");
                 bind(RunBatch,"bolt_module_run_persistent_batch");
 				bind(CompileSources, "bolt_compiler_compile_sources");
+				bind(SetLibrarySources, "bolt_compiler_set_library_sources");
 				bind(VisitFields, "bolt_compiler_visit_fields");
 				decltype(&bolt_compiler_host_abi) abi = nullptr;
 				if (bind(abi, "bolt_compiler_host_abi") && abi() == BOLT_COMPILER_HOST_ABI
@@ -1254,20 +1256,45 @@ namespace Funke::BoltScriptHost {
 
                 std::string jobs(EmbeddedSources::Jobs);
                 if (api.RunBatch) jobs.insert(0, "#define FunkeBoltRepeatCallbacks\n");
-                constexpr std::string_view marker="/*module*/0ul";
-                jobs.replace(jobs.find(marker),marker.size(),std::to_string(jobImage)+"ul");
-                std::vector<BoltSource> units = {
-					{"<Funke>/Jobs.bolt", jobs.data(), jobs.size()},
-                    {"<Funke>/Components.bolt", k_ComponentNamespace.data(), k_ComponentNamespace.size()},
-                    {"<Funke>/Coroutines.bolt", k_CoroutineNamespace.data(), k_CoroutineNamespace.size()},
-					{path.c_str(), source.data(), source.size()},
-					{"<Funke>/ScriptCore.bolt", library.Core.data(), library.Core.size()},
-					{"<Funke>/UI.bolt", library.UI.data(), library.UI.size()},
-					{"<Funke>/Entry.bolt", entry.data(), entry.size()}
-				};
-				if (entry.empty()) units.pop_back();
+                constexpr std::string_view marker = "/*module*/0ul";
+                const auto imageId = std::to_string(jobImage) + "ul";
+                std::string imageSource;
+                if (backend == BOLT_HOST_DEBUG && !aot) {
+                    // Fast-JIT can relocate a scalar local in a non-generic method. Changing
+                    // the literal inside the generic jobs library invalidates the whole image.
+                    imageSource = "namespace Funke.Jobs;\npublic static class FkJobImage {\n"
+                        "    public static ulong Id() { ulong id = " + imageId + "; return id; }\n}\n";
+                    jobs.replace(jobs.find(marker), marker.size(), "FkJobImage.Id()");
+                } else {
+                    jobs.replace(jobs.find(marker), marker.size(), imageId);
+                }
+                std::vector<BoltSource> units;
+                std::vector<const char*> libraries;
+                auto addLibrary = [&](const char* filename, std::string_view contents) {
+                    units.push_back({filename, contents.data(), contents.size()});
+                    libraries.push_back(filename);
+                };
+                addLibrary("<Funke>/Jobs.bolt", jobs);
+                addLibrary("<Funke>/Components.bolt", k_ComponentNamespace);
+                addLibrary("<Funke>/Coroutines.bolt", k_CoroutineNamespace);
+                const auto assetIndex = units.size();
+                units.push_back({path.c_str(), source.data(), source.size()});
+                addLibrary("<Funke>/ScriptCore.bolt", library.Core);
+                addLibrary("<Funke>/UI.bolt", library.UI);
+                const auto entryIndex = units.size();
+                if (!entry.empty())
+                    units.push_back({"<Funke>/Entry.bolt", entry.data(), entry.size()});
+                if (!imageSource.empty())
+                    units.push_back({"<Funke>/JobImage.bolt", imageSource.data(), imageSource.size()});
                 for (size_t i = 0; i < library.Additional.size(); ++i)
-                    units.push_back({EmbeddedSources::ExtraModules[i].RuntimePath, library.Additional[i].data(), library.Additional[i].size()});
+                    addLibrary(EmbeddedSources::ExtraModules[i].RuntimePath, library.Additional[i]);
+
+                // User code, generated dispatch and job-generation operands remain compilation roots.
+                if (backend == BOLT_HOST_DEBUG && !aot && api.SetLibrarySources &&
+                    api.SetLibrarySources(compiler, libraries.data(), libraries.size(), diagnostic, sizeof(diagnostic)) != BOLT_HOST_OK) {
+                    error = diagnostic;
+                    return false;
+                }
 				for (auto& unit : components) {
 					if (unit.Name == name && unit.Kind == kind && !unit.Managed) continue;
 					BindNativeQueryKeys(unit.Source, unit.Managed);
@@ -1299,8 +1326,8 @@ namespace Funke::BoltScriptHost {
                     const auto main = mainSource.find("int Main()");
                     if (main == std::string::npos) { error = path + ": cannot locate the play reset entry point"; return false; }
                     mainSource.insert(mainSource.find('{', main)+1, invoke);
-                    if (entry.empty()) units[3] = {path.c_str(), source.data(), source.size()};
-                    else units[6] = {"<Funke>/Entry.bolt", entry.data(), entry.size()};
+                    if (entry.empty()) units[assetIndex] = {path.c_str(), source.data(), source.size()};
+                    else units[entryIndex] = {"<Funke>/Entry.bolt", entry.data(), entry.size()};
                 }
 				if (aot) {
                     if (!aot->Write(units, name.empty() && !standaloneCommands ? "Program" : "FunkeScriptEntry", schema.Fields, error))

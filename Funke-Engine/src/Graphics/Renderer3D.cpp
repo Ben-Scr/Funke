@@ -19,6 +19,7 @@
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/CustomShaderGpu.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
+#include "Diagnostics/LoadingDiagnostics.hpp"
 #include "Graphics/Framebuffer.hpp"
 #include "Graphics/FramebufferCache.hpp"
 #include "Graphics/Frustum.hpp"
@@ -58,12 +59,18 @@
 #include <deque>
 #include "Graphics/ImageProcessing.hpp"
 #include <limits>
+#include <atomic>
 #include <optional>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace Funke {
+	namespace {
+		// Every render/compute pipeline this renderer creates (custom-shader ones included); Prewarm reports and tests compare it.
+		std::atomic<size_t> g_PipelineCreations = 0;
+	}
+
 	namespace {
 		constexpr wgpu::TextureFormat k_DepthFormat = wgpu::TextureFormat::Depth24PlusStencil8;
 		constexpr wgpu::TextureFormat k_ShadowFormat = wgpu::TextureFormat::Depth32Float;
@@ -1142,7 +1149,7 @@ namespace Funke {
 			desc.compute.module = module;
 			desc.compute.entryPoint = "skin";
 			desc.label = "renderer3d-skinning";
-			SkinPipeline = device.CreateComputePipeline(&desc);
+			SkinPipeline = device.CreateComputePipeline(&desc); ++g_PipelineCreations;
 			return static_cast<bool>(SkinPipeline);
 		}
 
@@ -1298,7 +1305,7 @@ namespace Funke {
 			desc.multisample.count = sampleCount;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc);
+			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
 			if (pipeline) MeshPipelines.emplace(key, pipeline);
 			return pipeline;
 		}
@@ -1340,7 +1347,7 @@ namespace Funke {
 			desc.multisample.count = sampleCount;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc);
+			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
 			if (pipeline) WirePipelines.emplace(key, pipeline);
 			return pipeline;
 		}
@@ -1395,7 +1402,7 @@ namespace Funke {
 			desc.multisample.count = sampleCount;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr;
+			wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
 			CustomPipelines.emplace(key, pipeline);
 			return pipeline;
 		}
@@ -1452,7 +1459,7 @@ namespace Funke {
 			desc.multisample.count = 1;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr;
+			wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
 			CustomShadowPipelines.emplace(program.Id, pipeline);
 			return pipeline;
 		}
@@ -1531,7 +1538,7 @@ namespace Funke {
 			desc.multisample.count = sampleCount;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc);
+			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
 			if (pipeline) ParticlePipelines.emplace(key, pipeline);
 			return pipeline;
 		}
@@ -1564,7 +1571,7 @@ namespace Funke {
 			desc.multisample.count = 1;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			ShadowPipeline = device.CreateRenderPipeline(&desc);
+			ShadowPipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
 			return ShadowPipeline;
 		}
 
@@ -1595,7 +1602,7 @@ namespace Funke {
 			desc.multisample.count = sampleCount;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc);
+			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
 			if (pipeline) SkyPipelines.emplace(key, pipeline);
 			return pipeline;
 		}
@@ -1637,7 +1644,7 @@ namespace Funke {
 			desc.multisample.count = sampleCount;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr;
+			wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
 			CustomSkyPipelines.emplace(key, pipeline);
 			return pipeline;
 		}
@@ -1701,7 +1708,7 @@ namespace Funke {
 			desc.multisample.count = sampleCount;
 			desc.multisample.mask = 0xFFFFFFFF;
 
-			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc);
+			wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
 			if (pipeline) LinePipelines.emplace(key, pipeline);
 			return pipeline;
 		}
@@ -2372,9 +2379,172 @@ namespace Funke {
 		}
 		FUNKE_PROFILE_SCOPE("Renderer3D.RenderScene");
 		Transform3DHierarchySystem::Propagate(scene);
+		if (!m_Prewarms.empty()) RunPrewarms(scene);
 		RenderMeshes(scene, view);
 		// Particle billboards would cover the edges.
 		if (m_ViewOptions.Particles && RenderApi::GetPolygonMode() != PolygonMode::Wireframe) RenderParticles(scene, view);
+	}
+
+	namespace {
+		template <typename Visit>
+		void ForEachInSubtree(const entt::registry& registry, EntityHandle root, Visit&& visit) {
+			std::vector<EntityHandle> stack{ root };
+			while (!stack.empty()) {
+				const EntityHandle entity = stack.back();
+				stack.pop_back();
+				if (!registry.valid(entity)) continue;
+				visit(entity);
+				if (const auto* hierarchy = registry.try_get<HierarchyComponent>(entity)) {
+					stack.insert(stack.end(), hierarchy->Children.begin(), hierarchy->Children.end());
+				}
+			}
+		}
+	}
+
+	namespace {
+		// A null root visits every renderer entity of the scene.
+		template <typename Visit>
+		void ForEachPrewarmEntity(const entt::registry& registry, EntityHandle root, Visit&& visit) {
+			if (root != entt::null) {
+				ForEachInSubtree(registry, root, visit);
+				return;
+			}
+			for (const EntityHandle entity : registry.view<MeshRendererComponent>()) visit(entity);
+			for (const EntityHandle entity : registry.view<SkinnedMeshRendererComponent>()) {
+				if (!registry.any_of<MeshRendererComponent>(entity)) visit(entity);
+			}
+		}
+	}
+
+	size_t Renderer3D::GetPipelineCreationCount() { return g_PipelineCreations.load(); }
+
+	size_t Renderer3D::Prewarm(Scene& scene, EntityHandle root) {
+		const entt::registry& registry = scene.GetRegistry();
+		if (root != entt::null && !registry.valid(root)) return 0;
+		size_t renderers = 0;
+		ForEachPrewarmEntity(registry, root, [&](EntityHandle entity) {
+			renderers += registry.any_of<MeshRendererComponent>(entity) ? 1 : 0;
+			renderers += registry.any_of<SkinnedMeshRendererComponent>(entity) ? 1 : 0;
+		});
+		if (renderers == 0) return 0;
+		// A few frames, so every view of the scene (editor Scene and Game View, MSAA or post-processing targets) gets its variants.
+		PrewarmRequest request;
+		request.Owner = &scene;
+		request.Root = root;
+		request.ExpiresAfterFrame = Time::GetFrameCount() + 2;
+		request.Renderers = renderers;
+		m_Prewarms.push_back(std::move(request));
+		return renderers;
+	}
+
+	void Renderer3D::RunPrewarms(Scene& scene) {
+		const int frame = Time::GetFrameCount();
+		// Report on completion, so the warm-up cost stays visible instead of silently moving out of the first frame.
+		std::erase_if(m_Prewarms, [frame](const PrewarmRequest& request) {
+			if (frame <= request.ExpiresAfterFrame) return false;
+			if (request.Runs > 0) {
+				FNK_CORE_INFO_TAG("Renderer3D", "Prewarm of {} renderer(s): {} pipeline(s) and {} shader program(s) created in {:.2f} ms over {} frame(s)",
+					request.Renderers, request.Pipelines, request.Programs, request.Milliseconds, request.Runs);
+			}
+			for (const uint64_t shader : request.FailedShaders) {
+				FNK_CORE_WARN_TAG("Renderer3D", "Prewarm: shader {} did not compile; its materials draw with the fallback shader", shader);
+			}
+			return true;
+		});
+		if (!m_Gpu || RenderApi::GetPolygonMode() == PolygonMode::Wireframe) return;
+		if (std::none_of(m_Prewarms.begin(), m_Prewarms.end(), [&](const PrewarmRequest& r) { return r.Owner == &scene; })) return;
+		FUNKE_PROFILE_SCOPE("Renderer3D.Prewarm");
+		wgpu::Device device = WebGPUBackend::GetDevice();
+		const auto target = WebGPUBackend::BeginRenderToCurrentTarget();
+		if (!device || !target.Valid) return;
+		GpuState& gpu = *m_Gpu;
+		const entt::registry& registry = scene.GetRegistry();
+		static const Material k_FallbackMaterial;
+
+		std::vector<uint64_t>* failedShaders = nullptr;
+
+		// Mirrors the per-material work of RenderMeshes' submit and its first draw.
+		auto warmMaterial = [&](uint64_t materialGuid, const ImportedMeshMaterial* imported, const MeshAsset* model, uint64_t modelGuid, bool castShadows) {
+			const Material* selected = imported ? &imported->Surface : MaterialLibrary::Get(materialGuid);
+			const Material& material = selected ? *selected : k_FallbackMaterial;
+			const bool wantsShader = material.Shader != 0 && m_ViewOptions.Lighting && m_ViewOptions.AllowsShader(material.Shader)
+				&& gpu.CustomBindings.IsInitialized();
+			const CustomShaderProgram* program = wantsShader ? CustomShaderGpu::GetProgram(material.Shader, ShaderTarget::Mesh3D) : nullptr;
+			// A shader that never compiled draws as the magenta fallback (a failed recompile keeps its last good version).
+			if (program && program->IsFallback && failedShaders
+				&& std::find(failedShaders->begin(), failedShaders->end(), material.Shader) == failedShaders->end()) {
+				failedShaders->push_back(material.Shader);
+			}
+			if (program) {
+				if (gpu.GetCustomPipeline(target.ColorFormat, target.SampleCount, *program)) {
+					gpu.CustomBindings.GetGroup(materialGuid, &material, *program);
+					if (castShadows && program->Description.HasVertexFunction) gpu.GetCustomShadowPipeline(*program);
+				}
+				return;
+			}
+			std::array<uint64_t, 5> textures{};
+			if (imported && model) {
+				const auto& images = gpu.ResolveModelTextures(modelGuid, *model);
+				for (size_t i = 0; i < textures.size(); ++i) {
+					const int32_t image = imported->Textures[i];
+					if (image >= 0 && static_cast<size_t>(image) < images.size() && images[image]) textures[i] = images[image]->GetHandle();
+				}
+			}
+			else {
+				const uint64_t ids[] = { material.BaseColorTexture, material.NormalTexture, material.MetallicRoughnessTexture, material.EmissiveTexture, material.OcclusionTexture };
+				for (size_t i = 0; i < textures.size(); ++i) {
+					if (ids[i] == 0) continue;
+					auto* texture = TextureManager::GetTexture(gpu.ResolveMaterialTexture(ids[i]));
+					if (texture && texture->IsValid()) textures[i] = texture->GetHandle();
+				}
+			}
+			gpu.GetMaterialBindGroup(device, textures, material);
+			gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, material.Surface == MaterialSurface::Transparent, material.DoubleSided);
+		};
+
+		auto warmRenderer = [&](uint64_t materialGuid, uint64_t modelGuid, const ModelMaterialOverrides& overrides, bool castShadows) {
+			const MeshAsset* asset = modelGuid != 0 ? MeshLibrary::Get(modelGuid) : nullptr;
+			if (asset) {
+				gpu.ResolveCustomMesh(device, modelGuid, *asset, false);
+				if (asset->Skin) gpu.EnsureSkinPipeline(device);
+			}
+			if (castShadows) gpu.GetShadowPipeline(device);
+			if (!asset || asset->Submeshes.empty() || materialGuid != 0) {
+				warmMaterial(materialGuid, nullptr, nullptr, 0, castShadows);
+				return;
+			}
+			for (const auto& range : asset->Submeshes) {
+				if (range.MaterialIndex >= asset->Materials.size()) continue;
+				const uint64_t overrideGuid = overrides.Get(modelGuid, asset->Materials[range.MaterialIndex].Key);
+				warmMaterial(overrideGuid, overrideGuid == 0 ? &asset->Materials[range.MaterialIndex] : nullptr, asset, modelGuid, castShadows);
+			}
+		};
+
+		for (PrewarmRequest& request : m_Prewarms) {
+			if (request.Owner != &scene) continue;
+			const size_t pipelinesBefore = g_PipelineCreations.load();
+			const size_t programsBefore = CustomShaderLibrary::GetCompiledCount();
+			const auto start = std::chrono::steady_clock::now();
+			failedShaders = &request.FailedShaders;
+			size_t warmed = 0;
+			ForEachPrewarmEntity(registry, request.Root, [&](EntityHandle entity) {
+				if (const auto* renderer = registry.try_get<MeshRendererComponent>(entity)) {
+					warmRenderer(renderer->Material, renderer->CustomMesh, renderer->MaterialOverrides, renderer->CastShadows);
+					++warmed;
+				}
+				if (const auto* renderer = registry.try_get<SkinnedMeshRendererComponent>(entity)) {
+					warmRenderer(renderer->Material, renderer->Model, renderer->MaterialOverrides, renderer->CastShadows);
+					++warmed;
+				}
+			});
+			failedShaders = nullptr;
+			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			++request.Runs;
+			request.Milliseconds += ms;
+			request.Pipelines += g_PipelineCreations.load() - pipelinesBefore;
+			request.Programs += CustomShaderLibrary::GetCompiledCount() - programsBefore;
+			LoadingDiagnostics::Record("Renderer3D.Prewarm", ms, -1, warmed);
+		}
 	}
 
 	void Renderer3D::RenderMeshes(Scene& scene, const Camera3DView& view) {

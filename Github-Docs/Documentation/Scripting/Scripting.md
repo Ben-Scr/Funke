@@ -310,6 +310,13 @@ if (NetworkObject.Of(Entity) is { IsOwner: true }) Move();     // scripts run ev
 
 Scripts that ship in a package are in **Add Component › Packages**; scenes and prefabs store them by their full class name (`"className": "Funke.Networking.NetworkObject"`). The full API, browser hosting (`wss://`) and internet play are in the package's [README](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Networking).
 
+**LAN discovery on Android** — Android drops UDP multicast and broadcast packets on Wi-Fi unless the app holds a multicast lock. Your own socket code (or a package) can ask for it while a lobby listens; add `CHANGE_WIFI_MULTICAST_STATE` to the Android build profile's **permissions**. The lock costs battery, so release it when the lobby closes. On other platforms the call does nothing and returns true:
+
+```csharp
+Network.SetMulticastReception(true);   // lobby opened; false when Android refused (reason in logcat)
+Network.SetMulticastReception(false);  // lobby closed
+```
+
 **Post-processing** — add **Post Processing** to the entity with the main **Camera 2D** or **Camera 3D**, and keep that camera's *Post Processing* toggle on. The shared `PostProcessing2D` component exposes each effect as a value struct: read it, change fields, assign it back.
 
 ```csharp
@@ -364,7 +371,13 @@ The callback advances exactly one version at a time and receives detached JSON. 
 Audio sfx = Audio.FromAssetUUID(clipGuid);
 sfx.PlayOneShot();
 Audio.MasterVolume = 0.8f;   // 0..1, everything the game plays (a settings menu's master slider)
+
+AudioOneShot alarm = sfx.StartOneShot(1f);   // like PlayOneShot, but you keep the playing sound
+alarm.SetVolume(0.3f);                       // replaces its volume while it plays
+alarm.Stop();                                // IsActive is false once it finished or was stopped
 ```
+
+`StartOneShot` and `StartOneShotAt` return an `AudioOneShot` handle. It stays valid while the sound is queued or playing. After it finishes, `SetVolume`, `Stop` and `IsActive` return false. This also holds after the engine reuses its voice for another sound, so an old handle never changes a newer sound.
 
 Automated runs (`--input-script`, `--screenshot-at`, `--quit-at`, `--exec`, `--fixed-step`, `--background` or `--prefs-profile=<name>`, see [Testing](../Editor/Testing.md)) are muted by the engine whatever `MasterVolume` says; `--sound` keeps them audible. `Application.IsAutomatedRun` tells a game it runs under such a test, e.g. to skip an intro or an ad.
 
@@ -403,7 +416,7 @@ song?.Dispose();                                  // e.g. in OnDestroy; leaving 
 ```csharp
 using Funke.AudioMixer;
 AudioMixer.Attach(musicSource, AudioMixer.Music);        // AudioSource or AudioStream follows the group
-AudioMixer.PlayOneShot(clip, AudioMixer.Sfx);
+AudioMixer.PlayOneShot(clip, AudioMixer.Sfx);            // follows SFX volume, mute and fades while it plays
 AudioMixer.BindSlider(musicSlider, AudioMixer.Music);    // settings screen; saved to PlayerPrefs
 AudioMixer.TransitionTo("Paused", 0.4f);                 // after DefineSnapshot("Paused", (AudioMixer.Music, 0.3f))
 ```

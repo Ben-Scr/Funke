@@ -3,6 +3,8 @@
 #include "Core/Export.hpp"
 #include "Collections/Color.hpp"
 #include "Graphics/ModelMaterialOverrides.hpp"
+#include "Graphics/SkeletalAnimation.hpp"
+#include "Scene/EntityHandle.hpp"
 
 #include <cstdint>
 #include <string>
@@ -58,6 +60,11 @@ namespace Funke {
 		float HeldPreviousTime = 0.0f;
 		float HeldFade = 1.0f;
 		AnimationPoseGate PoseGate;
+		// Set by an Animator whose controller plays this model's clips: its own playback (and culling) then pauses and
+		// AnimatorPose is drawn. SkinnedMeshAnimationSystem releases it when that Animator goes away.
+		EntityHandle DrivenBy = entt::null;
+		SkeletalPoseRequest AnimatorPose;
+		bool AnimatorPoseValid = false;
 
 		AnimationCullingSettings GetCulling() const { return { CullingMode, DistanceRate, HalfRateDistance, QuarterRateDistance }; }
 	};

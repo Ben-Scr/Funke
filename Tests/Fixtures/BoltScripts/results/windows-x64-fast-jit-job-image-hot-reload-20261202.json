@@ -1,0 +1,597 @@
+{
+  "version": "Bolt 0.1.0 (x86_64-pc-windows-msvc)",
+  "system": "Windows-11-10.0.26300-SP0",
+  "dotnet_sdk": "10.0.403",
+  "compiler": "BoltCompiler.dll",
+  "compiler_sha256": "dc72d459c68656b610b5024e1b6f38d72731d7218dc93e763327c7f296d4a4aa",
+  "engine_sha256": "e2833c6707084d26b664f353d05390997eb71bf0af76af4be5f55510166933cd",
+  "test_host_sha256": "702cdf9aae570278e06372088a3296c6166226fe1d2cb438c3b52eb7e1c6ac67",
+  "scriptcore_sha256": "fbc1c8511b7b3bc1c59acf88c5f200a754ba1184e94f7877e744667df389e0c0",
+  "runs": [
+    {
+      "round": 1,
+      "workload": "compile",
+      "profile": "cs",
+      "cold_ms": 2443.3237,
+      "edit_ms": 15.6534,
+      "reload_ms": 45.1733
+    },
+    {
+      "round": 1,
+      "workload": "compile",
+      "profile": "fast",
+      "cold_ms": 3001.3534,
+      "edit_ms": 9.6307,
+      "reload_ms": 10.4403
+    },
+    {
+      "round": 1,
+      "workload": "compile_expression",
+      "profile": "fast",
+      "cold_ms": 3347.1599,
+      "edit_ms": 12.0668,
+      "reload_ms": 12.8656
+    },
+    {
+      "round": 1,
+      "workload": "compile_expression",
+      "profile": "cs",
+      "cold_ms": 2207.8762,
+      "edit_ms": 18.9477,
+      "reload_ms": 51.4502
+    },
+    {
+      "round": 1,
+      "workload": "compile_declaration",
+      "profile": "cs",
+      "cold_ms": 2415.5723,
+      "edit_ms": 17.2143,
+      "reload_ms": 55.4491
+    },
+    {
+      "round": 1,
+      "workload": "compile_declaration",
+      "profile": "fast",
+      "cold_ms": 2850.6132,
+      "edit_ms": 10.0537,
+      "reload_ms": 10.5269
+    },
+    {
+      "round": 1,
+      "workload": "move",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 2241.3849,
+      "update_ms": 0.332469,
+      "startup_ms": 2241.3849
+    },
+    {
+      "round": 1,
+      "workload": "move",
+      "profile": "cs",
+      "core_ms": 69.3652,
+      "assembly_ms": 216.1124,
+      "first_ms": 15.3762,
+      "update_ms": 0.275612,
+      "startup_ms": 300.8538
+    },
+    {
+      "round": 1,
+      "workload": "compute",
+      "profile": "cs",
+      "core_ms": 75.6237,
+      "assembly_ms": 107.5936,
+      "first_ms": 16.7187,
+      "update_ms": 1.146156,
+      "startup_ms": 199.93599999999998
+    },
+    {
+      "round": 1,
+      "workload": "compute",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 3565.4024,
+      "update_ms": 2.202775,
+      "startup_ms": 3565.4024
+    },
+    {
+      "round": 2,
+      "workload": "compile",
+      "profile": "fast",
+      "cold_ms": 2774.5434,
+      "edit_ms": 3.5555,
+      "reload_ms": 4.2534
+    },
+    {
+      "round": 2,
+      "workload": "compile",
+      "profile": "cs",
+      "cold_ms": 1909.4384,
+      "edit_ms": 10.0142,
+      "reload_ms": 36.3679
+    },
+    {
+      "round": 2,
+      "workload": "compile_expression",
+      "profile": "cs",
+      "cold_ms": 1941.6726,
+      "edit_ms": 10.2433,
+      "reload_ms": 40.3461
+    },
+    {
+      "round": 2,
+      "workload": "compile_expression",
+      "profile": "fast",
+      "cold_ms": 2476.2915,
+      "edit_ms": 5.7865,
+      "reload_ms": 6.3586
+    },
+    {
+      "round": 2,
+      "workload": "compile_declaration",
+      "profile": "fast",
+      "cold_ms": 2291.4598,
+      "edit_ms": 8.2079,
+      "reload_ms": 8.8913
+    },
+    {
+      "round": 2,
+      "workload": "compile_declaration",
+      "profile": "cs",
+      "cold_ms": 1992.1172,
+      "edit_ms": 12.075,
+      "reload_ms": 45.7283
+    },
+    {
+      "round": 2,
+      "workload": "move",
+      "profile": "cs",
+      "core_ms": 90.3727,
+      "assembly_ms": 55.6222,
+      "first_ms": 17.0111,
+      "update_ms": 0.363581,
+      "startup_ms": 163.006
+    },
+    {
+      "round": 2,
+      "workload": "move",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 2368.0871,
+      "update_ms": 0.369531,
+      "startup_ms": 2368.0871
+    },
+    {
+      "round": 2,
+      "workload": "compute",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 3774.1367,
+      "update_ms": 4.122275,
+      "startup_ms": 3774.1367
+    },
+    {
+      "round": 2,
+      "workload": "compute",
+      "profile": "cs",
+      "core_ms": 109.3824,
+      "assembly_ms": 85.8842,
+      "first_ms": 28.8146,
+      "update_ms": 1.297744,
+      "startup_ms": 224.08120000000002
+    },
+    {
+      "round": 3,
+      "workload": "compile",
+      "profile": "cs",
+      "cold_ms": 2704.9441,
+      "edit_ms": 14.4214,
+      "reload_ms": 51.8644
+    },
+    {
+      "round": 3,
+      "workload": "compile",
+      "profile": "fast",
+      "cold_ms": 3212.5453,
+      "edit_ms": 4.5157,
+      "reload_ms": 5.2649
+    },
+    {
+      "round": 3,
+      "workload": "compile_expression",
+      "profile": "fast",
+      "cold_ms": 2750.5645,
+      "edit_ms": 6.716,
+      "reload_ms": 7.4126
+    },
+    {
+      "round": 3,
+      "workload": "compile_expression",
+      "profile": "cs",
+      "cold_ms": 2719.073,
+      "edit_ms": 18.3978,
+      "reload_ms": 56.2507
+    },
+    {
+      "round": 3,
+      "workload": "compile_declaration",
+      "profile": "cs",
+      "cold_ms": 2803.3868,
+      "edit_ms": 13.7083,
+      "reload_ms": 47.831
+    },
+    {
+      "round": 3,
+      "workload": "compile_declaration",
+      "profile": "fast",
+      "cold_ms": 3062.7753,
+      "edit_ms": 8.2273,
+      "reload_ms": 9.1126
+    },
+    {
+      "round": 3,
+      "workload": "move",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 3352.6887,
+      "update_ms": 0.554019,
+      "startup_ms": 3352.6887
+    },
+    {
+      "round": 3,
+      "workload": "move",
+      "profile": "cs",
+      "core_ms": 414.8566,
+      "assembly_ms": 151.5911,
+      "first_ms": 24.9763,
+      "update_ms": 0.504525,
+      "startup_ms": 591.4240000000001
+    },
+    {
+      "round": 3,
+      "workload": "compute",
+      "profile": "cs",
+      "core_ms": 492.2797,
+      "assembly_ms": 494.0132,
+      "first_ms": 28.3143,
+      "update_ms": 1.424469,
+      "startup_ms": 1014.6071999999999
+    },
+    {
+      "round": 3,
+      "workload": "compute",
+      "profile": "fast",
+      "core_ms": 0.0,
+      "assembly_ms": 0.0,
+      "first_ms": 4613.6632,
+      "update_ms": 3.183819,
+      "startup_ms": 4613.6632
+    }
+  ],
+  "medians": {
+    "compile": {
+      "cs": {
+        "cold_ms": 2443.3237,
+        "edit_ms": 14.4214,
+        "reload_ms": 45.1733
+      },
+      "fast": {
+        "cold_ms": 3001.3534,
+        "edit_ms": 4.5157,
+        "reload_ms": 5.2649
+      }
+    },
+    "compile_expression": {
+      "fast": {
+        "cold_ms": 2750.5645,
+        "edit_ms": 6.716,
+        "reload_ms": 7.4126
+      },
+      "cs": {
+        "cold_ms": 2207.8762,
+        "edit_ms": 18.3978,
+        "reload_ms": 51.4502
+      }
+    },
+    "compile_declaration": {
+      "cs": {
+        "cold_ms": 2415.5723,
+        "edit_ms": 13.7083,
+        "reload_ms": 47.831
+      },
+      "fast": {
+        "cold_ms": 2850.6132,
+        "edit_ms": 8.2273,
+        "reload_ms": 9.1126
+      }
+    },
+    "move": {
+      "fast": {
+        "core_ms": 0.0,
+        "assembly_ms": 0.0,
+        "first_ms": 2368.0871,
+        "update_ms": 0.369531,
+        "startup_ms": 2368.0871
+      },
+      "cs": {
+        "core_ms": 90.3727,
+        "assembly_ms": 151.5911,
+        "first_ms": 17.0111,
+        "update_ms": 0.363581,
+        "startup_ms": 300.8538
+      }
+    },
+    "compute": {
+      "cs": {
+        "core_ms": 109.3824,
+        "assembly_ms": 107.5936,
+        "first_ms": 28.3143,
+        "update_ms": 1.297744,
+        "startup_ms": 224.08120000000002
+      },
+      "fast": {
+        "core_ms": 0.0,
+        "assembly_ms": 0.0,
+        "first_ms": 3774.1367,
+        "update_ms": 3.183819,
+        "startup_ms": 3774.1367
+      }
+    }
+  },
+  "date": "2026-12-02",
+  "cpu": "AMD Ryzen 9 7900X, 12 cores / 24 logical processors",
+  "methodology": {
+    "rounds": 3,
+    "edits_per_process": 8,
+    "profiles": [
+      "cs",
+      "fast"
+    ],
+    "timing": "Same native EntityScript benchmarks, fixtures, Release test executable, ScriptCore, and Bolt SDK as the earlier comparison. Each workload rotates profiles across fresh processes. edit_ms ends when Roslyn emits the C# assembly or the host installs the new Bolt image. reload_ms includes the first verified updated game tick.",
+    "conditions": "Local workstation with concurrent build activity. Timings are process medians, with individual runs retained.",
+    "command": "python Tests/Fixtures/BoltScripts/benchmark.py --binaries <Release-binaries> --sdk-bin <Funke-SDK-bin> --profiles cs fast --rounds 3 --compile-edits literal expression declaration --output <results.json>"
+  },
+  "before": {
+    "report": "windows-x64-entityscript-cs-fast-llvm-20261202.json",
+    "engine_sha256": "a708ff0ef4b20e684c65ff5cf1eee48c212228ded37039bf537fc53b9fcbe281",
+    "medians": {
+      "compile": {
+        "cs": {
+          "cold_ms": 1692.0169,
+          "edit_ms": 14.1484,
+          "reload_ms": 40.7684
+        },
+        "fast": {
+          "cold_ms": 2127.9496,
+          "edit_ms": 1992.7617,
+          "reload_ms": 1993.3589
+        }
+      },
+      "compile_expression": {
+        "cs": {
+          "cold_ms": 1622.4339,
+          "edit_ms": 12.9503,
+          "reload_ms": 36.9089
+        },
+        "fast": {
+          "cold_ms": 2066.1181,
+          "edit_ms": 4003.9911,
+          "reload_ms": 4005.0563
+        }
+      },
+      "compile_declaration": {
+        "cs": {
+          "cold_ms": 1566.5267,
+          "edit_ms": 13.0716,
+          "reload_ms": 37.0798
+        },
+        "fast": {
+          "cold_ms": 2029.3133,
+          "edit_ms": 2003.8526,
+          "reload_ms": 2004.5039
+        }
+      },
+      "move": {
+        "cs": {
+          "core_ms": 69.1556,
+          "assembly_ms": 104.0244,
+          "first_ms": 17.2892,
+          "update_ms": 0.331806,
+          "startup_ms": 190.4692
+        },
+        "fast": {
+          "core_ms": 0.0,
+          "assembly_ms": 0.0,
+          "first_ms": 2259.9849,
+          "update_ms": 0.342981,
+          "startup_ms": 2259.9849
+        }
+      },
+      "compute": {
+        "cs": {
+          "core_ms": 68.0866,
+          "assembly_ms": 80.0192,
+          "first_ms": 15.9824,
+          "update_ms": 1.03035,
+          "startup_ms": 159.98340000000002
+        },
+        "fast": {
+          "core_ms": 0.0,
+          "assembly_ms": 0.0,
+          "first_ms": 2443.1364,
+          "update_ms": 1.609269,
+          "startup_ms": 2443.1364
+        }
+      }
+    }
+  },
+  "compiler_diagnostics": {
+    "description": "Separate instrumented literal-edit runs using the installed SDK stats API. These are excluded from the wall-time benchmark. Both traces use Fast-JIT.",
+    "before": {
+      "changed_units": [
+        "<Funke>/Jobs.bolt",
+        "edited EntityScript"
+      ],
+      "edits": [
+        {
+          "parsed_files": 10,
+          "reused_files": 209,
+          "frontend_ms": 2572.3,
+          "native_codegen_ms": 909.9,
+          "compiler_call_ms": 3588.5,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 10,
+          "reused_files": 209,
+          "frontend_ms": 2320.4,
+          "native_codegen_ms": 845.8,
+          "compiler_call_ms": 3267.8,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 10,
+          "reused_files": 209,
+          "frontend_ms": 2162.8,
+          "native_codegen_ms": 729.9,
+          "compiler_call_ms": 2976.1,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 10,
+          "reused_files": 209,
+          "frontend_ms": 2323.7,
+          "native_codegen_ms": 893.4,
+          "compiler_call_ms": 3321.4,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 10,
+          "reused_files": 209,
+          "frontend_ms": 2070.5,
+          "native_codegen_ms": 796.4,
+          "compiler_call_ms": 2963.8,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 10,
+          "reused_files": 209,
+          "frontend_ms": 2003.3,
+          "native_codegen_ms": 791.1,
+          "compiler_call_ms": 2889.8,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 10,
+          "reused_files": 209,
+          "frontend_ms": 2246.5,
+          "native_codegen_ms": 892.2,
+          "compiler_call_ms": 3229.0,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 12,
+          "reused_files": 207,
+          "frontend_ms": 2502.8,
+          "native_codegen_ms": 923.5,
+          "compiler_call_ms": 3533.3,
+          "emitted_methods": 0
+        }
+      ]
+    },
+    "after": {
+      "changed_units": [
+        "<Funke>/JobImage.bolt",
+        "edited EntityScript"
+      ],
+      "edits": [
+        {
+          "parsed_files": 0,
+          "reused_files": 220,
+          "frontend_ms": 1.3,
+          "native_codegen_ms": 3.7,
+          "compiler_call_ms": 5.0,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 0,
+          "reused_files": 220,
+          "frontend_ms": 0.8,
+          "native_codegen_ms": 4.2,
+          "compiler_call_ms": 4.9,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 0,
+          "reused_files": 220,
+          "frontend_ms": 0.7,
+          "native_codegen_ms": 4.3,
+          "compiler_call_ms": 5.1,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 0,
+          "reused_files": 220,
+          "frontend_ms": 0.5,
+          "native_codegen_ms": 4.1,
+          "compiler_call_ms": 4.6,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 0,
+          "reused_files": 220,
+          "frontend_ms": 0.6,
+          "native_codegen_ms": 4.5,
+          "compiler_call_ms": 5.1,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 0,
+          "reused_files": 220,
+          "frontend_ms": 0.5,
+          "native_codegen_ms": 4.5,
+          "compiler_call_ms": 5.0,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 0,
+          "reused_files": 220,
+          "frontend_ms": 0.5,
+          "native_codegen_ms": 3.8,
+          "compiler_call_ms": 4.3,
+          "emitted_methods": 0
+        },
+        {
+          "parsed_files": 0,
+          "reused_files": 220,
+          "frontend_ms": 0.5,
+          "native_codegen_ms": 3.7,
+          "compiler_call_ms": 4.2,
+          "emitted_methods": 0
+        }
+      ]
+    }
+  },
+  "verification": {
+    "fast_reload_jobs_play_reset": {
+      "cases": 3,
+      "assertions": 35
+    },
+    "llvm_reload_state_with_job_submission": {
+      "cases": 1,
+      "assertions": 7
+    },
+    "deployed_release_literal_edit": {
+      "cases": 1,
+      "assertions": 35,
+      "cold_ms": 3896.4636,
+      "edit_ms": 10.2571,
+      "reload_ms": 11.0744
+    }
+  }
+}

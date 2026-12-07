@@ -9,7 +9,6 @@
 
 ## K2 · Mittel
 
-- <a id="task-qal-005"></a>[QAL-005 – Regressionstoleranz für die Linux-Coverage kalibrieren](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-005)
 - <a id="task-qal-007"></a>[QAL-007 – Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-007)
 
 ## K3 · Hoch

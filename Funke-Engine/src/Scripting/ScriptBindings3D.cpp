@@ -16,7 +16,10 @@
 #include "Graphics/MeshAsset.hpp"
 #include "Graphics/SkeletalAnimation.hpp"
 #include "Collections/Viewport.hpp"
+#include "Core/Application.hpp"
 #include "Core/Window.hpp"
+#include "Graphics/Renderer3D.hpp"
+#include "Scene/SceneManager.hpp"
 #include "Scene/Scene.hpp"
 #include "Systems/SkinnedMeshAnimationSystem.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
@@ -785,6 +788,21 @@ namespace Funke {
 			for (int i = 0; i < 3; ++i) out.Put(forward[i]);
 			for (int i = 0; i < 3; ++i) out.Put(up[i]);
 			return 1;
+		}
+		int Funke_Renderer3D_Prewarm(uint64_t id) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			Application* app = Application::GetInstance();
+			Renderer3D* renderer = app ? app->GetRenderer3D() : nullptr;
+			if (!renderer || !ResolveEntityReference(id, scene, handle) || !scene->IsValid(handle)) return 0;
+			return static_cast<int>(renderer->Prewarm(*scene, handle));
+		}
+		int Funke_Renderer3D_PrewarmScene(const char* sceneName) {
+			Application* app = Application::GetInstance();
+			Renderer3D* renderer = app ? app->GetRenderer3D() : nullptr;
+			const std::shared_ptr<Scene> scene = sceneName ? SceneManager::GetLoadedScene(sceneName).lock() : nullptr;
+			if (!renderer || !scene) return 0;
+			return static_cast<int>(renderer->Prewarm(*scene, entt::null));
 		}
         struct RendererSlots {
             uint64_t Model = 0;

@@ -80,7 +80,7 @@ The template then appears in **New Project** with a **Custom** chip. Right-click
 
 #### The Templates page
 
-**Templates** in the Launcher sidebar lists custom templates and the built-in ones, each with its `preview.png` (or a colored tile). Search and the category chips filter the list. **From Project** saves one of your projects as a template; **New Project** on a card (or a double-click) opens the create dialog with that template selected.
+**Templates** in the Launcher sidebar shows built-in templates first, followed by any matching custom templates. Each built-in card shows its starting scene in the Editor. Use search or the category chips to narrow the list. Select a card and choose **New Project…**, or double-click the card to open the create dialog with that template selected. Use **Create template from project…** below the list to save an existing project as a template.
 
 The `...` menu (or a right-click) of a custom template offers:
 
@@ -262,6 +262,19 @@ There are also display toggles (draw mode, post-processing on/off) to help you s
 
 The spark-shaped **Post Processing** button toggles effects in the 2D or 3D **Editor View** only. Its highlight and `Post-processing: On` / `Post-processing: Off` tooltip show the current state without changing the toolbar size. The toggle does not change the Game View, saved camera effects, or scene data.
 
+#### Brush tools (tilemaps)
+
+Components that register a brush, such as **Tilemap 2D** from the [Funke.Tilemap2D](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Tilemap2D) package, show a **Brush** pill in the bottom-left corner of the 2D Editor View while one such entity is selected. Turn **Brush** on to paint in the view instead of selecting and moving:
+
+- **Paint** (pen) fills the cell under the cursor; drag to paint a continuous line of cells.
+- **Erase** (cross) clears cells; dragging over empty cells changes nothing.
+- **Rectangle** fills every cell between the press and the release point.
+- The texture field picks the tile texture (click for the thumbnail picker, drop a texture from the Project panel, or right-click for the component's **Tileset** fallback). The swatch next to it sets the tile color.
+
+The highlighted cell or rectangle follows the tilemap's position, rotation, scale, **Tile Anchor** and **Cell Space**, including negative cells. Each stroke, from mouse press to release, is **one** Undo/Redo step holding only the cells it changed and their previous contents. Painting marks the scene unsaved, works in Prefab Mode, and is kept by Save and by Play/Stop like any other edit. The brush is unavailable in Play mode and while several entities are selected.
+
+For tests and agents, the developer console (also `funke editor exec`) has `editor.brush mode paint|erase|rect`, `editor.brush texture <guid|asset path|0>`, `editor.brush color r g b [a]`, `editor.brush stroke x1 y1 [x2 y2 ...]` (world coordinates, selected entity) and `editor.undo` / `editor.redo`.
+
 #### View Settings
 
 The shaded-sphere **Rendering** popup provides separate 2D/3D preview settings for lighting, shadows, fog, skybox, custom material shaders (including individual shader exclusions), particles, UI, and grid visibility. See [Editor View Rendering](View-Rendering.md) for applicability and persistence. These switches affect the Editor View only.
@@ -295,7 +308,7 @@ Save the current scene from the menu (or with the usual save shortcut). Scenes a
 
 **Ctrl+Z** / **Ctrl+Y** (**Cmd+Z** / **Cmd+Shift+Z** on macOS, or **Edit › Undo/Redo**) work from every editor panel and floating tool window. A text field keeps its own undo while you type; shortcuts do not affect Funke while another application has focus.
 
-Scene history covers inspector and script fields, gizmo moves/rotations/scales, creating, deleting, duplicating, pasting and cutting entities, reparenting and reordering in the Hierarchy, adding/removing components and scripts, component paste/reset, renaming, enabling/disabling, the Static flag, unpacking prefabs and reverting prefab overrides. SceneSystem additions, removal, ordering, enabled state and fields are also undoable.
+Scene history covers inspector and script fields, gizmo moves/rotations/scales, brush strokes, creating, deleting, duplicating, pasting and cutting entities, reparenting and reordering in the Hierarchy, adding/removing components and scripts, component paste/reset, renaming, enabling/disabling, the Static flag, unpacking prefabs and reverting prefab overrides. SceneSystem additions, removal, ordering, enabled state and fields are also undoable.
 
 Each loaded scene keeps its own undo and redo branches when you switch scenes or enter and leave Prefab Mode. A successful Play/Stop cycle restores those branches with the edit scene, including a pending redo. Play takes private snapshots of all loaded scenes, including clean ones, so external file edits cannot change the history's baseline. Closing, replacing or reloading a scene discards its history; closing Prefab Mode discards the prefab's history. Gameplay changes are discarded on Stop.
 

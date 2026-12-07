@@ -1,0 +1,7 @@
+{
+  "name": "Web",
+  "platform": "Web",
+  "renderBackend": "OpenGLES",
+  "configuration": "Development",
+  "platformOptions": {}
+}

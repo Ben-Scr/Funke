@@ -68,8 +68,8 @@ python3 scripts/BuildMacInstaller.py \
 
 Tag builds require this mode automatically, except for the explicitly approved
 `v2026.1.0-beta.1` early preview in `scripts/release_policy.py`. That preview keeps
-clean commit identity and checksum requirements, uses ad-hoc signing when no
-Developer ID is configured, and discloses that Gatekeeper may block launch.
+clean commit identity and checksum requirements, uses ad-hoc signing in CI,
+and discloses that Gatekeeper may block launch.
 All subsequent tags require Developer ID signing and notarization.
 Public mode requires clean commit
 metadata, signs native components before the app, enables hardened runtime,
@@ -80,11 +80,12 @@ command-line arguments of this script. The two app entitlements permit .NET JIT
 compilation and loading .NET/user-native libraries with different signing teams;
 there is no debugger or general sandbox-bypass entitlement.
 
-GitHub Actions can run `python3 installer/macos/signing.py prepare --require`
-before the build and `python3 installer/macos/signing.py cleanup` in an always-run
-cleanup step. The helper uses `MACOS_CERTIFICATE_P12_BASE64`,
+CI uses the protected `macos-release-signing` environment for signed release
+tags. It runs `python3 installer/macos/signing.py prepare --require` before
+building the installer and invokes `cleanup` even if signing fails. Store
+the following secrets in that environment: `MACOS_CERTIFICATE_P12_BASE64`,
 `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY`, `APPLE_API_KEY_P8_BASE64`,
-`APPLE_API_KEY_ID`, and `APPLE_API_ISSUER_ID` secrets. It creates a temporary
+`APPLE_API_KEY_ID`, and `APPLE_API_ISSUER_ID`. The helper creates a temporary
 keychain, imports the certificate and stores a notary API-key profile, then
 removes the decoded credential files. It exports `FUNKE_MAC_SIGNING_IDENTITY`,
 `FUNKE_MAC_SIGNING_KEYCHAIN`, and `FUNKE_MAC_NOTARY_KEYCHAIN_PROFILE` through

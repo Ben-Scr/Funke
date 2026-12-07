@@ -29,6 +29,8 @@ namespace Funke {
 		// Mount before starting asset workers; readers keep their snapshot across project switches.
 		static bool MountProject(const std::filesystem::path& root, std::string& error);
 		static void UnmountAll();
+		// Bumped by every MountProject/UnmountAll; lets path caches notice a changed mount set.
+		static std::uint64_t MountGeneration();
 		static bool ContainsMounted(const std::filesystem::path& path);
 		static bool IsMountedDirectory(const std::filesystem::path& path);
 		static std::vector<std::filesystem::path> ListMounted(const std::filesystem::path& directory, bool recursive);

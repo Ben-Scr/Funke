@@ -9,6 +9,16 @@ namespace Funke {
 	// Guard against stale b2BodyId: a sibling Destroy() can zero its own id leaving this one dangling (audit H15).
 	#define FNK_RB_GUARD() do { if (!IsValid()) return; } while (0)
 
+	namespace {
+		// Box2D also damps kinematic bodies, so a velocity set from script would decay. Kinematic bodies
+		// get zero damping in the solver; the authored values stay on the component for Dynamic.
+		void ApplyDamping(b2BodyId bodyId, BodyType type, float linear, float angular) {
+			const bool kinematic = type == BodyType::Kinematic;
+			b2Body_SetLinearDamping(bodyId, kinematic ? 0.0f : linear);
+			b2Body_SetAngularDamping(bodyId, kinematic ? 0.0f : angular);
+		}
+	}
+
 	void Rigidbody2DComponent::SetBodyType(BodyType bodyType) {
 		m_BodyType = bodyType;
 		FNK_RB_GUARD();
@@ -23,6 +33,7 @@ namespace Funke {
 			b2Body_SetType(m_BodyId, b2_dynamicBody);
 			break;
 		}
+		ApplyDamping(m_BodyId, m_BodyType, m_LinearDamping, m_AngularDamping);
 	}
 
 	BodyType Rigidbody2DComponent::GetBodyType() const {
@@ -130,19 +141,16 @@ namespace Funke {
 	void Rigidbody2DComponent::SetLinearDrag(float value) {
 		m_LinearDamping = std::max(value, 0.0f);
 		FNK_RB_GUARD();
-		b2Body_SetLinearDamping(m_BodyId, m_LinearDamping);
+		ApplyDamping(m_BodyId, GetBodyType(), m_LinearDamping, m_AngularDamping);
 	}
 	void Rigidbody2DComponent::SetAngularDrag(float value) {
 		m_AngularDamping = std::max(value, 0.0f);
 		FNK_RB_GUARD();
-		b2Body_SetAngularDamping(m_BodyId, m_AngularDamping);
+		ApplyDamping(m_BodyId, GetBodyType(), m_LinearDamping, m_AngularDamping);
 	}
-	float Rigidbody2DComponent::GetLinearDrag() const {
-		return IsValid() ? b2Body_GetLinearDamping(m_BodyId) : m_LinearDamping;
-	}
-	float Rigidbody2DComponent::GetAngularDrag() const {
-		return IsValid() ? b2Body_GetAngularDamping(m_BodyId) : m_AngularDamping;
-	}
+	// The authored values, not the solver's: kinematic bodies run undamped (ApplyDamping).
+	float Rigidbody2DComponent::GetLinearDrag() const { return m_LinearDamping; }
+	float Rigidbody2DComponent::GetAngularDrag() const { return m_AngularDamping; }
 	void Rigidbody2DComponent::SetBullet(bool bullet) {
 		m_Bullet = bullet;
 		FNK_RB_GUARD();

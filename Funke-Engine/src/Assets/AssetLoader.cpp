@@ -13,6 +13,7 @@
 #endif
 #if FUNKE_WITH_RENDER
 #include "Graphics/TextureManager.hpp"
+#include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/Text/FontManager.hpp"
 #if FUNKE_WITH_3D
 #include "Graphics/MeshAsset.hpp"
@@ -178,6 +179,23 @@ namespace Funke {
 			}
 		}
 
+#if FUNKE_WITH_RENDER
+		// Upper bound on GPU execution: from the transfer call until the queue reports everything submitted so far
+		// as done, observed at the next event poll (end of frame). Includes earlier queued frame work.
+		void TrackGpuCompletion(const char* phase, uint64_t units) {
+			if (!LoadingDiagnostics::IsEnabled() || !WebGPUBackend::IsInitialized()) return;
+			const wgpu::Queue queue = WebGPUBackend::GetQueue();
+			if (!queue) return;
+			const auto start = std::chrono::steady_clock::now();
+			queue.OnSubmittedWorkDone(wgpu::CallbackMode::AllowProcessEvents,
+				[phase, units, start](wgpu::QueueWorkDoneStatus status, wgpu::StringView) {
+					if (status != wgpu::QueueWorkDoneStatus::Success) return;
+					LoadingDiagnostics::Record(phase,
+						std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), -1, units);
+				});
+		}
+#endif
+
 		enum class Publication { Pending, Success, Failed };
 		Publication PublishStep(Work& work, double budget) {
 			if (IsCached(work)) return Publication::Success;
@@ -201,12 +219,14 @@ namespace Funke {
 					LoadingScope timing("Assets.TextureTransfer", budget, stride * rows);
 					if (!work.Upload->UploadRows(work.UploadedRows, rows,
 						image.Pixels + stride * work.UploadedRows, stride * rows)) return Publication::Failed;
+					TrackGpuCompletion("Assets.TextureTransferGpuDone", stride * rows);
 					work.UploadedRows += rows;
 					return Publication::Pending;
 				}
 				if (!work.MipsFinished) {
 					LoadingScope timing("Assets.TextureMips", budget);
 					work.MipsFinished = work.Upload->FinishUpload();
+					if (work.MipsFinished) TrackGpuCompletion("Assets.TextureMipsGpuDone", 1);
 					return work.MipsFinished ? Publication::Pending : Publication::Failed;
 				}
 				LoadingScope timing("Assets.Publish", budget);

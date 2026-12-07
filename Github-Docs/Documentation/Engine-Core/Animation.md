@@ -93,6 +93,64 @@ The method may take no parameter or one `string`, `int`, `float` or `bool`; the 
 
 Drag nodes to arrange them, drag the empty canvas (or use the middle mouse button) to pan, use the wheel to zoom, and press **F** to frame everything. **Delete** or **Backspace** removes the selection; Ctrl+Z / Ctrl+Y (Cmd+Z / Cmd+Shift+Z on macOS) undo and redo.
 
+### Blend trees
+
+A blend tree state mixes several clips by one parameter instead of playing a single clip: Idle, Walk and Run by `Speed`, a lean by `Turn`, a hit reaction by `Strength`. Right-click the canvas > **Create Blend Tree**, or select a state and switch **Motion** from **Clip** to **Blend Tree**. Blend tree nodes are tinted and have three bars on their right edge.
+
+- **Parameter:** a Float or Int parameter. Add one in the parameter list first.
+- **Motions:** each has a **Clip**, a threshold (**at**) and a speed (**x**). **Add Motion** continues the spacing of the last two thresholds.
+- Where the parameter lies between two thresholds, those two clips mix linearly: with Idle at 0, Walk at 1 and Run at 3, `Speed = 2` plays Walk and Run half each. Below the lowest threshold the lowest motion plays alone, above the highest the highest. The list order doesn't matter, except at a threshold that two motions share: there the one listed later plays.
+- All motions play the same fraction of their clip, so a walk and a run with different lengths keep their steps in sync. One cycle of the tree lasts the weighted mix of the clip lengths, divided by each motion's speed. A motion's speed (default 1) changes its share of that length, e.g. a walk clip reused as a run at x1.5. It must be above 0.
+- **Loop: From Clip** follows the first motion's clip.
+- Transitions treat the tree like any state: **Exit Time** counts cycles of the tree, and crossfades blend into and out of the current mix.
+- **Animation events** fire from the motion with the largest weight only, so a walk/run mix doesn't call `OnFootstep` twice. If that motion changes mid-cycle, an event near the switch can fire twice or not at all.
+- Problems are listed with the Animator's other binding problems and logged once: a missing or non-numeric parameter (the tree then reads 0), a tree without motions, a motion without a loadable clip (skipped; its neighbours take over), a speed of 0 or less.
+- In Play mode the motions show their live weight as a bar, and the current parameter value appears next to **Add Motion**.
+
+Scripts drive a blend tree through its parameter:
+
+```csharp
+// 0 = idle, 1 = walk, 3 = run (the thresholds above)
+m_Animator!.SetFloat("Speed", Input.GetAxis().Length() * 3f);
+```
+
+Blend trees are one-dimensional. 2D blend trees (direction × speed) and nested trees are not available yet. Their motions can be `.anim` clips or [model clips](#animating-gltf-characters).
+
+### Layers
+
+A layer is a second state machine that plays on top of the base layer, with its own states, transitions and clock. Typical uses: the legs run in the base layer while an **Upper Body** layer waves or aims, or an **Additive** layer adds breathing or a hit flinch to whatever plays below.
+
+- **Layers** (left, below the parameters): **+** adds one. Click a layer to edit its graph, and right-click it to move it up or down or delete it. Layers apply in list order, after the **Base Layer**. Up to 4 layers play; further ones are reported and stay silent.
+- With a layer selected and nothing in its graph, the right panel shows its settings:
+  - **Weight** (0..1): how strongly the layer applies. At 0 it has no effect, and its animation events don't fire either.
+  - **Weight Parameter:** a Float parameter that replaces Weight while playing (clamped to 0..1). Scripts can then fade the layer in and out: `m_Animator.SetFloat("AimWeight", 1f)`.
+  - **Blending:** **Override** replaces what the layers below animate, mixed by the weight. **Additive** adds each clip's change from its first frame on top. The first frame is the reference pose, so an additive clip should start in the pose it adds to. Additive layers add numeric values, Euler rotations and skeleton bones. Discrete keys (sprites, enums) are not added, and quaternion properties are overridden instead (with a logged warning).
+  - **Mask: Bones** (for [glTF characters](#animating-gltf-characters)): bones of the model this layer may move. Each listed bone includes every bone below it, so `Spine` covers the arms and head. Empty: all bones.
+  - **Mask: Entities:** entity paths as in clip tracks (`Arm`, `Arm/Hand`). Each includes its children; an empty path is the Animator's own entity alone. Empty list: all entities.
+- All layers share the parameters. The base layer updates first, so a trigger that one of its transitions consumes is already reset when the layers above check it.
+- The script calls `Play`, `CrossFade`, `CurrentStateName`, `NormalizedTime` and the like refer to the base layer. Layers change state through their own transitions and parameters.
+- In Play mode the layer list shows each layer's current weight, and the graph shows the selected layer's live state.
+- Problems are listed with the Animator's other binding problems: a mask path or bone that doesn't exist, a weight parameter that is missing or not a Float, and more than 4 layers.
+
+### Animating glTF characters
+
+An Animator can play the animations of a rigged glTF model (Idle, Walk, Run exported from Blender, for example) instead of `.anim` clips. That way state machines, transitions, crossfades and blend trees work for 3D characters too.
+
+1. Put the model on a **Skinned Mesh Renderer**, either on the Animator's entity or on a child (a typical setup is `Character` with the Animator and a `Model` child with the renderer).
+2. Open the controller in the Animator window with that Animator selected. Right-click the canvas > **Add States From Model** creates one state per animation of the model. Alternatively, pick an animation under **Model Clip** of a state or of a blend tree motion.
+3. Press Play. While the controller plays model clips, the Animator poses the renderer: transitions crossfade the skeleton, blend trees mix several animations, and **Speed**, **Loop** and **Exit Time** work as for `.anim` clips.
+
+How it works:
+
+- **Which renderer:** the Animator drives the Skinned Mesh Renderer on its own entity, or else the first one among its children. Children with an Animator of their own (and everything below them) are skipped.
+- **Model Clip wins over Clip:** a state or motion with a **Model Clip** ignores its **Clip**. The window greys the Clip field out. One controller can mix `.anim` states (e.g. a hit flash on a material color) and model-clip states. In that case the two kinds of state animate independently.
+- **Loop: From Clip** follows the Skinned Mesh Renderer's **Loop**, because glTF animations have no loop flag of their own.
+- **States without model clips:** an empty state, or one that plays only `.anim` clips, leaves the skeleton in its last pose, like unanimated properties. Crossfades and blend trees mix only the model clips that play; at most 8 at a time, the heaviest ones.
+- **The renderer's own settings:** while the Animator drives it, the renderer's own **Clip**, **Speed**, **Play On Awake**, culling and distance rate don't apply, and `SkinnedMeshRenderer.Play`, `Pause` and `Stop` have no visible effect. The Animator's **Culling Mode** and **Distance Rate** apply instead. `TryGetBone` returns the bones of the pose the Animator wrote.
+- **Handing back:** if the Animator is removed or disabled, or its controller no longer names model clips, the renderer plays its own clip again (as on Play, with **Play On Awake**). In edit mode the Animator only poses the model while **Apply In Edit Mode** is on.
+- **Problems:** a model clip name the model doesn't have is listed together with the names it does have, and so is a controller that names model clips without any Skinned Mesh Renderer to drive. Both are logged once and appear among the Animator's binding problems. `funke validate` can't check these names, because the model is only known in the scene.
+- Model clips have no animation events, and root motion is not extracted: move the character from a script.
+
 ## Scripting
 
 ```csharp
@@ -224,12 +282,16 @@ Both are JSON with a GUID in their `.meta`, like other assets, and can be writte
 - Parameter `type`: `float`, `int`, `bool`, `trigger`. Condition `mode`: `greater`, `less`, `equals`, `notEquals` (with `threshold`), `if`, `ifNot`.
 - State `loop`: `clip` (default, use the clip's Loop), `loop`, `once`.
 - Transitions reference states by name; `"fromAny": true` makes an Any State transition.
+- `"modelClip": "Run"` on a state or a blend tree motion plays that animation of the driven Skinned Mesh Renderer's model; its `clip` is then ignored. It is omitted when empty.
+- A blend tree state adds `"blendTree": { "type": "1d", "parameter": "Speed", "motions": [ { "clip": "<guid>", "threshold": 0 }, { "clip": "<guid>", "threshold": 1, "speed": 1.5 } ] }`; its `clip` is then ignored. `speed` defaults to 1 and is omitted. A tree switched back to a plain clip keeps its motions with `"enabled": false`. A tree of an unknown `type` loads as a plain state.
+- `"layers"` lists the extra layers. Each has a `name`, `weight` (0..1), optional `weightParameter`, `blending` (`override` or `additive`), an optional `"mask": { "bones": [...], "paths": [...] }` and its own `states`, `defaultState`, `transitions` and node positions in the same form as the base layer.
+- Controllers with a blend tree, a model clip or layers are written as `"version": 2`. Older engines read them, but play those states as empty states and ignore the layers. Controllers without any of these stay at version 1.
 
 In a scene the component is written as `"Animator": { "controllerAsset": "<guid>", "clipAsset": "<guid>", "speed": 1, "updateMode": 0, "applyInEditMode": false }`. `cullingMode` (0 Always Animate, 1 Cull Pose, 2 Cull Completely), `distanceRate` (0 Project Setting, 1 Off, 2 Custom), `halfRateDistance` and `quarterRateDistance` are only written when they differ from the defaults. Game builds ship the clips and controllers that scenes, controllers and scripts reference.
 
 ## Limits
 
-- One layer per controller; there are no blend trees, avatar masks or root motion yet.
+- Up to 4 [layers](#layers) above the base layer; masks are stored in the controller per layer (there is no separate mask asset to share between controllers). No root motion yet. Blend trees are 1D only (see [Blend trees](#blend-trees)). glTF model clips have no events.
 - Dynamic C# `IComponent` animation supports writable scalar, vector and color fields; strings, enums and managed-reference fields are not exposed by the byte codec.
 - Euler Multi-turn deliberately preserves the numeric rotation path. Choose Shortest Angle or Quaternion explicitly for shortest-arc transitions; quaternion tracks require aligned Linear/Constant keys.
 

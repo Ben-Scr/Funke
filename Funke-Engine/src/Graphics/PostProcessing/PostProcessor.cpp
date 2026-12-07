@@ -861,6 +861,13 @@ namespace Funke {
 			fragment.entryPoint = "fs_main";
 			fragment.targetCount = 1;
 			fragment.targets = &colorTarget;
+			wgpu::ConstantEntry decodeOutput{};
+			decodeOutput.key = "fnk_decodeOutput";
+			decodeOutput.value = 1.0;
+			if (WebGPUBackend::IsSrgbFormat(dstFormat)) {
+				fragment.constantCount = 1;
+				fragment.constants = &decodeOutput;
+			}
 
 			wgpu::RenderPipelineDescriptor desc{};
 			desc.label = "postprocess-custom-pipeline";

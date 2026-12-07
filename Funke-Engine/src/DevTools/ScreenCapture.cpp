@@ -74,8 +74,9 @@ namespace Funke {
 		uint32_t width = 0;
 		uint32_t height = 0;
 		std::vector<uint8_t> rgba;
-		if (!WebGPUBackend::ReadSwapChainRGBA8(width, height, rgba)) {
-			FNK_CORE_WARN_TAG("Screenshot", "Could not read the frame (the surface does not allow copies on this backend).");
+		const char* reason = "unknown error";
+		if (!WebGPUBackend::ReadSwapChainRGBA8(width, height, rgba, &reason)) {
+			FNK_CORE_WARN_TAG("Screenshot", "Could not read the frame: {}.", reason);
 			return;
 		}
 		// The swap chain's alpha is meaningless (often 0 behind UI); screenshots are opaque.

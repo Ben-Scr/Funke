@@ -180,6 +180,13 @@ public struct GraphicsSettings
 
 public static class RenderSettings
 {
+    /// <summary>
+    /// True when the player window's swap chain encodes shader output to sRGB on write. Funke picks a Unorm swap chain
+    /// whenever the driver offers one, so this is normally false; always false in the editor, whose Game View is Unorm.
+    /// PostProcess shaders need not check it: the engine converts their output for an sRGB target.
+    /// </summary>
+    public static bool PresentsSrgb => InternalCalls.Graphics_PresentsSrgb();
+
     public static GraphicsSettings Get() => InternalCalls.RenderSettings_Get();
     public static GraphicsApplyStatus Apply(GraphicsSettings settings)
         => InternalCalls.RenderSettings_Apply(settings);

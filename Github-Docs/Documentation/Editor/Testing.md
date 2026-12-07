@@ -280,6 +280,7 @@ While the console is open, it takes the game's keyboard and mouse input. **Tab**
 | `timescale [x]` | Shows or sets `Time.TimeScale` (`0` freezes the game) |
 | `physics.debug [on\|off]` | Collider wireframes, triggers and contacts (also **F8**, or **Cmd+Shift+8** on macOS) |
 | `physics.contacts [on\|off]` | Contact points and normals in that overlay |
+| `loading.capture [on\|off\|reset\|save <folder>]` | Loading capture without the editor; `save` writes the phase statistics and raw samples as CSV. See [Loading capture](../Engine-Core/Cooperative-Loading.md#loading-capture) |
 | `stats [on\|off]`, `logs [on\|off]` | The stats/log overlays, even in builds that start without them |
 | `screenshot [file]` | Saves the next frame as PNG |
 | `audio.spatial [x y z ...]` | The audio listener and every playing 3D sound (distance, gain, pan, left/right volume); with a position, how a sound there would be heard. See *Scripting › 3D sound* |

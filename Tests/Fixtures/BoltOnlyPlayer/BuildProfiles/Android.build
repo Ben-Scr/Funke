@@ -1,0 +1,9 @@
+{
+  "name": "Android",
+  "platform": "Android",
+  "renderBackend": "Vulkan",
+  "configuration": "Release",
+  "platformOptions": {
+    "appBundle": "false"
+  }
+}

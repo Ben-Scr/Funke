@@ -8,11 +8,13 @@
 #include "Core/Log.hpp"
 #include "Core/PlatformShortcuts.hpp"
 #include "Core/Time.hpp"
+#include "Diagnostics/LoadingDiagnostics.hpp"
 #include "DevTools/PhysicsDebugOverlay.hpp"
 #include "DevTools/ScreenCapture.hpp"
 #include "Scene/ProjectSceneLoader.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Utils/CharConv.hpp"
 #if FUNKE_WITH_SCRIPTING
@@ -345,6 +347,29 @@ namespace Funke {
 		Register("physics.contacts", "[on|off|toggle]", "Contact points and normals in the physics overlay.",
 			[](const std::vector<std::string>& args) {
 				return OnOffCommand(args, PhysicsDebugOverlay::GetShowContacts(), &PhysicsDebugOverlay::SetShowContacts, "physics.contacts");
+			});
+		Register("loading.capture", "[on|off|reset|save <folder>]",
+			"Loading capture (CPU wall time per load phase and raw frame intervals). save writes loading-phases.csv and loading-samples.csv.",
+			[](const std::vector<std::string>& args) {
+				if (args.empty()) return DevCommandResult::Ok(std::string("loading.capture ") + (LoadingDiagnostics::IsEnabled() ? "on" : "off"));
+				if (args[0] == "reset" && args.size() == 1) {
+					LoadingDiagnostics::Reset();
+					return DevCommandResult::Ok("loading.capture cleared");
+				}
+				if (args[0] == "save" && args.size() == 2) {
+					const std::filesystem::path folder(args[1]);
+					std::error_code ec;
+					std::filesystem::create_directories(folder, ec);
+					if (!File::WriteAllText((folder / "loading-phases.csv").string(), LoadingDiagnostics::StatisticsCsv())
+						|| !File::WriteAllText((folder / "loading-samples.csv").string(), LoadingDiagnostics::SamplesCsv())) {
+						return DevCommandResult::Error("Could not write the loading capture to " + folder.string());
+					}
+					return DevCommandResult::Ok("loading.capture saved to " + folder.string());
+				}
+				if (args.size() == 1 && args[0] != "save" && args[0] != "reset") {
+					return OnOffCommand(args, LoadingDiagnostics::IsEnabled(), &LoadingDiagnostics::SetEnabled, "loading.capture");
+				}
+				return DevCommandResult::Error("Expected loading.capture on|off|reset|save <folder>");
 			});
 #if FUNKE_WITH_AUDIO
 		Register("audio.spatial", "[x y z [min] [max] [log|linear] [panning]]",

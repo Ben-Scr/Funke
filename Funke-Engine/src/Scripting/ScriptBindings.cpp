@@ -1384,12 +1384,22 @@ namespace Funke {
 		return assetId != 0 && AssetRegistry::IsFont(assetId) ? 1 : 0;
 	}
 
-	static void Funke_Audio_PlayOneShotAsset(uint64_t assetId, float volume)
+	static uint64_t Funke_Audio_PlayOneShotAsset(uint64_t assetId, float volume)
 	{
 		AudioHandle handle = AudioManager::LoadAudioByUUID(assetId);
-		if (handle.IsValid()) {
-			AudioManager::PlayOneShot(handle, volume);
-		}
+		return handle.IsValid() ? AudioManager::PlayOneShot(handle, volume) : 0;
+	}
+
+	static int Funke_Audio_SetOneShotVolume(uint64_t oneShotId, float volume) {
+		return AudioManager::SetOneShotVolume(oneShotId, volume) ? 1 : 0;
+	}
+
+	static int Funke_Audio_StopOneShot(uint64_t oneShotId) {
+		return AudioManager::StopOneShot(oneShotId) ? 1 : 0;
+	}
+
+	static int Funke_Audio_IsOneShotActive(uint64_t oneShotId) {
+		return AudioManager::IsOneShotActive(oneShotId) ? 1 : 0;
 	}
 
 	static bool ParseComponentNames(const char* names, std::vector<QueryComponentRequirement>& out) {
@@ -2360,10 +2370,10 @@ namespace Funke {
 	}
 
 	// values: x, y, z, volume, minDistance, maxDistance, rolloff, panning, dopplerLevel, hrtf (0/1)
-	static void Funke_Audio_PlayOneShotAt(uint64_t assetId, const float* values, int count) {
-		if (!values || count < 3) return;
+	static uint64_t Funke_Audio_PlayOneShotAt(uint64_t assetId, const float* values, int count) {
+		if (!values || count < 3) return 0;
 		const AudioHandle audio = AudioManager::LoadAudioByUUID(assetId);
-		if (!audio.IsValid()) return;
+		if (!audio.IsValid()) return 0;
 		AudioSpatialSettings s;
 		const float volume = count > 3 ? values[3] : 1.0f;
 		if (count > 4) s.MinDistance = values[4];
@@ -2372,7 +2382,7 @@ namespace Funke {
 		if (count > 7) s.Panning = values[7];
 		if (count > 8) s.DopplerLevel = values[8];
 		if (count > 9) s.Hrtf = values[9] != 0.0f;
-		AudioManager::PlayOneShotAt(audio, glm::vec3(values[0], values[1], values[2]), std::max(volume, 0.0f), s);
+		return AudioManager::PlayOneShotAt(audio, glm::vec3(values[0], values[1], values[2]), std::max(volume, 0.0f), s);
 	}
 
 	static uint64_t Funke_AudioSource_GetAudio(uint64_t entityID)
@@ -3687,6 +3697,9 @@ namespace Funke {
 		b.Audio_LoadAsset = FNK_GUARDED_BINDING(Funke_Audio_LoadAsset);
 		b.Audio_PlayOneShotAsset = FNK_GUARDED_BINDING(Funke_Audio_PlayOneShotAsset);
 		b.Audio_PlayOneShotAt = FNK_GUARDED_BINDING(Funke_Audio_PlayOneShotAt);
+		b.Audio_SetOneShotVolume = FNK_GUARDED_BINDING(Funke_Audio_SetOneShotVolume);
+		b.Audio_StopOneShot = FNK_GUARDED_BINDING(Funke_Audio_StopOneShot);
+		b.Audio_IsOneShotActive = FNK_GUARDED_BINDING(Funke_Audio_IsOneShotActive);
 		b.Font_LoadAsset = FNK_GUARDED_BINDING(Funke_Font_LoadAsset);
 
 

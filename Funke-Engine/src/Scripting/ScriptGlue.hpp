@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 63;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 66;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -289,7 +289,8 @@ namespace Funke {
 		// the file-asset validity check rejecting it.
 		int         (*Texture_IsRuntime)(uint64_t uuid);
 		int         (*Audio_LoadAsset)(uint64_t assetId);
-		void        (*Audio_PlayOneShotAsset)(uint64_t assetId, float volume);
+		// One-shot id for Audio_SetOneShotVolume/Stop/IsActive; 0 when not started or queued.
+		uint64_t    (*Audio_PlayOneShotAsset)(uint64_t assetId, float volume);
 		int         (*Font_LoadAsset)(uint64_t assetId);
 
 		// ── ParticleSystem2D ─────────────────────────────────────────
@@ -1295,7 +1296,7 @@ namespace Funke {
 		void     (*AudioSource_GetSpatial)(uint64_t entityID, float* values, int count);
 		void     (*AudioSource_SetSpatial)(uint64_t entityID, const float* values, int count);
 		// values: x, y, z, volume, minDistance, maxDistance, rolloff, panning, dopplerLevel.
-		void     (*Audio_PlayOneShotAt)(uint64_t assetId, const float* values, int count);
+		uint64_t (*Audio_PlayOneShotAt)(uint64_t assetId, const float* values, int count);
 
 		// ── Spawn-time scripts, master volume, automated runs, text effects (appended for binary compat) ──
 		void     (*Entity_CreateScriptInstances)(uint64_t entityID);
@@ -1436,6 +1437,15 @@ namespace Funke {
 		int (*RuntimePoints_Translate)(const uint64_t* ids, int count, float dx, float dy);
 		int (*RuntimePoints_Read)(const uint64_t* ids, int count, float* positions);
 		int (*RuntimePoints_Destroy)(const uint64_t* ids, int count);
+		int (*Audio_SetOneShotVolume)(uint64_t oneShotId, float volume);
+		int (*Audio_StopOneShot)(uint64_t oneShotId);
+		int (*Audio_IsOneShotActive)(uint64_t oneShotId);
+		// 1 when the player window's swap chain encodes to sRGB on write; always 0 in the editor (Game View is Unorm).
+		int (*Graphics_PresentsSrgb)();
+		// Number of mesh renderers under the entity queued for shader/pipeline/resource warm-up.
+		int (*Renderer3D_Prewarm)(uint64_t entityID);
+		// Every renderer of the loaded scene with this name; 0 when it has none or is not loaded.
+		int (*Renderer3D_PrewarmScene)(const char* sceneName);
 
 	};
 

@@ -1457,12 +1457,22 @@ internal static unsafe class InternalCalls
     internal static bool Texture_IsRuntime(ulong uuid) => NativeCallbacks.Bindings.Texture_IsRuntime(uuid) != 0;
 
     internal static bool Audio_LoadAsset(ulong assetId) => assetId != 0 && NativeCallbacks.Bindings.Audio_LoadAsset(assetId) != 0;
-    internal static void Audio_PlayOneShotAsset(ulong assetId, float volume) => NativeCallbacks.Bindings.Audio_PlayOneShotAsset(assetId, volume);
+    internal static ulong Audio_PlayOneShotAsset(ulong assetId, float volume) => NativeCallbacks.Bindings.Audio_PlayOneShotAsset(assetId, volume);
 
     // x, y, z, volume, minDistance, maxDistance, rolloff, panning, dopplerLevel
-    internal static void Audio_PlayOneShotAt(ulong assetId, ReadOnlySpan<float> values)
+    internal static ulong Audio_PlayOneShotAt(ulong assetId, ReadOnlySpan<float> values)
     {
-        fixed (float* p = values) NativeCallbacks.Bindings.Audio_PlayOneShotAt(assetId, p, values.Length);
+        fixed (float* p = values) return NativeCallbacks.Bindings.Audio_PlayOneShotAt(assetId, p, values.Length);
+    }
+    internal static bool Audio_SetOneShotVolume(ulong oneShotId, float volume) => NativeCallbacks.Bindings.Audio_SetOneShotVolume(oneShotId, volume) != 0;
+    internal static bool Audio_StopOneShot(ulong oneShotId) => NativeCallbacks.Bindings.Audio_StopOneShot(oneShotId) != 0;
+    internal static bool Audio_IsOneShotActive(ulong oneShotId) => NativeCallbacks.Bindings.Audio_IsOneShotActive(oneShotId) != 0;
+    internal static bool Graphics_PresentsSrgb() => NativeCallbacks.Bindings.Graphics_PresentsSrgb() != 0;
+    internal static int Renderer3D_Prewarm(ulong entityId) => NativeCallbacks.Bindings.Renderer3D_Prewarm(entityId);
+    internal static int Renderer3D_PrewarmScene(string sceneName)
+    {
+        byte[] name = EncodeUtf8Z(sceneName);
+        fixed (byte* p = name) return NativeCallbacks.Bindings.Renderer3D_PrewarmScene(p);
     }
     internal static float Audio_GetMasterVolume() => NativeCallbacks.Bindings.Audio_GetMasterVolume();
     internal static void Audio_SetMasterVolume(float volume) => NativeCallbacks.Bindings.Audio_SetMasterVolume(volume);

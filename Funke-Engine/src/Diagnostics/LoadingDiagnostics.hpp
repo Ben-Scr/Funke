@@ -3,6 +3,7 @@
 #include <chrono>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Funke {
@@ -24,6 +25,12 @@ namespace Funke {
 		static void Reset();
 		static void Record(const char* phase, double milliseconds, double budgetMs = -1, uint64_t units = 1);
 		static std::vector<LoadingPhaseStatistics> Snapshot();
+		// Oldest first: the phase's most recent durations (at most the 4096-sample window).
+		static std::vector<double> RecentSamples(std::string_view phase);
+		// phase,calls,units,total_ms,max_ms,p95_ms,p99_ms,last_budget_ms,over_budget,window_samples
+		static std::string StatisticsCsv();
+		// phase,index,ms for every phase's window, oldest first per phase.
+		static std::string SamplesCsv();
 	};
 
 	class FUNKE_API LoadingScope {

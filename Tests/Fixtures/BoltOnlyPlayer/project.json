@@ -1,0 +1,19 @@
+{
+  "projectFormatVersion": 2,
+  "engineVersion": "2026.1.0-beta.1",
+  "name": "BoltOnlyPlayer",
+  "buildCompany": "FunkeTests",
+  "startupScene": "Movement",
+  "buildScenes": [
+    "Movement"
+  ],
+  "modules": [
+    "Funke.2D"
+  ],
+  "buildWidth": 640,
+  "buildHeight": 360,
+  "showRuntimeLogs": true,
+  "splashScreen": {
+    "enabled": false
+  }
+}

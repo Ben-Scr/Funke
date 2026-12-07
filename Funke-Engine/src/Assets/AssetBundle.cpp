@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <condition_variable>
 #include <fstream>
 #include <memory>
@@ -30,6 +31,7 @@ namespace Funke {
 		};
 		std::mutex g_MountMutex;
 		std::vector<MountedBundle> g_Mounts;
+		std::atomic<std::uint64_t> g_MountGeneration{ 0 };
 		std::mutex g_ReadBudgetMutex;
 		std::condition_variable g_ReadBudgetChanged;
 		std::uint64_t g_InFlightReadBytes = 0;
@@ -341,6 +343,7 @@ namespace Funke {
 			}
 			std::lock_guard lock(g_MountMutex);
 			g_Mounts = std::move(mounts);
+			g_MountGeneration.fetch_add(1, std::memory_order_relaxed);
 			return true;
 		} catch (const std::exception& ex) {
 			error = ex.what();
@@ -348,7 +351,12 @@ namespace Funke {
 			return false;
 		}
 	}
-	void AssetBundle::UnmountAll() { std::lock_guard lock(g_MountMutex); g_Mounts.clear(); }
+	void AssetBundle::UnmountAll() {
+		std::lock_guard lock(g_MountMutex);
+		g_Mounts.clear();
+		g_MountGeneration.fetch_add(1, std::memory_order_relaxed);
+	}
+	std::uint64_t AssetBundle::MountGeneration() { return g_MountGeneration.load(std::memory_order_relaxed); }
 	bool AssetBundle::ContainsMounted(const std::filesystem::path& path) { return Find(path).first != nullptr; }
 	bool AssetBundle::IsMountedDirectory(const std::filesystem::path& path) {
 		const auto mounts = Mounts();

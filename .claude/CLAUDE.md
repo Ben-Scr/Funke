@@ -1,7 +1,7 @@
 # Funke — agent guide
 
 Funke is a modular 2D and 3D game engine: C++20 native core (MSVC v143 on Windows, premake) + C# scripting on .NET 10 for desktop, with Mono platform runtimes for Android, iOS and Web.
-The user writes German; answer in German.
+The user writes German; reason and reply in English anyway (saves tokens). Keep quotations and identifiers as they are; use the requested language for translations and localized deliverables.
 
 ## Layout
 
@@ -61,7 +61,7 @@ Full logs: `%LOCALAPPDATA%\Funke\Logs\<exe>.log` (format `[time] [logger] [level
 
 ## Git
 
-Commit only when asked. Commits are authored as `Ben Schneider <benscr.email@gmail.com>` via `git -c user.name=... -c user.email=... commit` and pushed with the `Ben-Scr` gh account. Never add Co-Authored-By/Claude/AI lines to commits or PRs.
+Commit only when asked. Author and committer are both `Ben-Scr <180831368+Ben-Scr@users.noreply.github.com>`, set per command (`git -c user.name=Ben-Scr -c user.email=180831368+Ben-Scr@users.noreply.github.com commit`), and pushed with the `Ben-Scr` gh account. Never add Co-Authored-By/Claude/AI lines to commits or PRs.
 
 ## Skills
 

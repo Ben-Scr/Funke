@@ -29,5 +29,7 @@ namespace Funke {
 		static SkeletalPoseRequest GetDrawnPose(const SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data);
 		// Draws the play head's current pose until the next hold or release.
 		static void HoldPose(SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data);
+		// An Animator poses this renderer (its controller plays the model's clips); Play / Pause / Time then don't show.
+		static bool IsDrivenByAnimator(const SkinnedMeshRendererComponent& renderer);
 	};
 }

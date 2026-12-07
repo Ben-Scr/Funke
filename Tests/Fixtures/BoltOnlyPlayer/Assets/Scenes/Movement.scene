@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "Movement",
+  "sceneId": "57120603000001",
+  "systems": [],
+  "entities": [
+    {
+      "name": "Camera",
+      "Transform2D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "rotation": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0
+      },
+      "Camera2D": {
+        "orthoSize": 5.0,
+        "zoom": 1.0
+      },
+      "uuid": "57120603000003",
+      "SceneGUID": "57120603000003",
+      "Origin": "Scene"
+    },
+    {
+      "name": "Box",
+      "Transform2D": {
+        "posX": -2,
+        "posY": 0,
+        "rotation": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0
+      },
+      "SpriteRenderer": {
+        "r": 0.95,
+        "g": 0.55,
+        "b": 0.2,
+        "a": 1.0
+      },
+      "uuid": "57120603000004",
+      "SceneGUID": "57120603000004",
+      "Origin": "Scene",
+      "Scripts": [
+        {
+          "className": "57120603000002",
+          "type": "Bolt"
+        }
+      ]
+    }
+  ]
+}

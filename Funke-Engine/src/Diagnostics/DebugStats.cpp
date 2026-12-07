@@ -161,7 +161,7 @@ namespace Funke::Diagnostics {
                     const auto isPlaying = [&](int state) {
                         if (!controller || state < 0 || static_cast<size_t>(state) >= infos.size()
                             || static_cast<size_t>(state) >= controller->States.size()
-                            || !runtime->GetStateClip(state) || infos[state].Length <= 0) return false;
+                            || infos[state].Length <= 0) return false;
                         const float speed = animator.Speed * controller->States[state].Speed;
                         if (speed == 0) return false;
                         if (infos[state].Loop || machine.IsInTransition()) return true;

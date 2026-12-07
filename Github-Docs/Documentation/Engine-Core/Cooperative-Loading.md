@@ -17,7 +17,8 @@ in that pump. The default remains one step and 2 ms. A texture progresses throug
 1. Worker-side file decoding and metadata preparation.
 2. Main-thread creation of a private texture.
 3. Row transfers of at most 1 MiB, or one complete row if a row exceeds that size.
-4. Mipmap completion, when requested by the import settings.
+4. Mipmap completion. The asset loader always requests a full mip chain when the backend has a mip
+   pipeline; the import `filter` selects only the sampler, so a texture asset has no no-mip path.
 5. Registration of the complete texture in `TextureManager`.
 
 No consumer handle exposes the partial texture. A valid existing cache entry is
@@ -77,8 +78,16 @@ preparation, materialization, prefab steps, activation, individual Awake/lifecyc
 destroy callbacks and entity release are also separated.
 
 All durations are **CPU wall time**, including any time blocked in a driver call.
-They do not measure GPU execution or fence completion. Nested phases overlap;
-adding their totals double-counts work. Keep GPU timer captures separate.
+Nested phases overlap; adding their totals double-counts work. Keep GPU timer captures separate.
+`Assets.TextureTransferGpuDone` and `Assets.TextureMipsGpuDone` are the exception: they run from
+the transfer or mip call until the queue reports everything submitted so far as done, observed at
+the next end-of-frame event poll. They are an upper bound that includes earlier queued frame work,
+not the copy's own GPU time.
+
+In Development builds the console command `loading.capture on|off|reset|save <folder>` does the
+same without the editor, for automated runtime runs: `save` writes `loading-phases.csv` (the
+statistics above) and `loading-samples.csv` (`phase,index,ms`: each phase's last 4096 durations,
+oldest first, including the raw `Frame.Interval`).
 
 ## Reproducible acceptance protocol
 
@@ -115,11 +124,59 @@ that runner. See [probe instructions](../../../Tests/Loading-Resource-Probe/READ
 The full build's metadata gate cannot read `.git/modules/External/ImGuizmo`
 (`Permission denied`). D3D12 device creation fails while loading
 `d3dcompiler_47.dll` with Windows Error 87; Vulkan cannot load `vulkan-1.dll`
-(Error 87). Null validates resource commands/lifetimes but executes no rendering.
-Therefore GPU timing, project-switch integration, visible responsiveness and the
-five-case real-device performance report remain unverified. No hard frame-time
-or measured GPU-performance improvement is claimed.
+(Error 87). Null validates resource commands/lifetimes but executes no rendering. The
+[7 December run](#real-gpu-measurements-on-2026-12-07) resolved the Error 87 and
+covers the real devices.
 
 ### Windows editor scene activation
 
-On 26 November 2026 four 801-entity prefabs were loaded through the real SceneManager in the Windows D3D12 Release editor. In three single-load attempts the driver requested cancellation at frame boundaries after observing prefab entity construction, parent linking, and the first completed fixup respectively. A fourth attempt failed on a duplicate persistent ID. First stayed active, no staged scene became visible and none of its scripts started in these four attempts. A successful additive retry produced 3,204 entities and 3,200 parent links over 53 creating-entity progress notifications. Keyboard input reached the driver during loading. All four prefab scripts started after publication. In the final local trace the longest prefab preparation, fixup and materialization pump were 0.75, 1.77 and 2.35 ms respectively. Releasing the failed staged scene took 1.00 ms. These single-run figures describe the fixture. PRF-003 tracks the repeated performance workload.
+On 26 November 2026 four 801-entity prefabs were loaded through the real SceneManager in the Windows D3D12 Release editor. In three single-load attempts the driver requested cancellation at frame boundaries after observing prefab entity construction, parent linking, and the first completed fixup respectively. A fourth attempt failed on a duplicate persistent ID. First stayed active, no staged scene became visible and none of its scripts started in these four attempts. A successful additive retry produced 3,204 entities and 3,200 parent links over 53 creating-entity progress notifications. Keyboard input reached the driver during loading. All four prefab scripts started after publication. In the final local trace the longest prefab preparation, fixup and materialization pump were 0.75, 1.77 and 2.35 ms respectively. Releasing the failed staged scene took 1.00 ms. These single-run figures describe the fixture. The repeated workloads follow below.
+
+## Real-GPU measurements on 2026-12-07
+
+Build `2026.1.0-beta.1+e69530a095bd.dev.engine.dirty.18c507cadcc1`, Windows x64 Release runtime,
+Ryzen 9 7900X, Radeon RX 7800 XT (driver 32.0.32029.2010), Dawn on Direct3D 12, VSync on at 144 Hz,
+asset pump 2 ms with one publication step per frame, scene budget 2 ms. Each case ran in its own
+runtime process, 30 repetitions, the first cold. Other processes were running on the machine, so
+the figures describe this host, not a reference. Inputs, raw samples, CSVs, the fixture generator
+and the driver are in the
+[evidence archive](Evidence/loading-gpu-windows-x64-2026-12-07.zip).
+
+| Case | Per repetition (cold / warm median) | Largest main-thread block | Over budget |
+|---|---|---|---|
+| 4096² texture (64 transfers) | 517 / 524 ms, 75 frames | `TextureAllocate` 3.5 ms (P95 3.5) | 30/30 allocations |
+| 100 small textures | 2.84 s / 2.83 s, 402 frames | issuing 100 `LoadAsync` calls: 37–42 ms in one frame | — (outside the loader phases) |
+| 2,001-entity prefab | 491 / 281 ms, 40 frames | cold first `Scene.Pump` 189 ms; `PrefabFixups` 10.8 ms every repetition | 30/30 fixups |
+| 2,000 lifecycle scripts | 185 / 149 ms, 21 frames | `Scene.Activation` 16.4 ms cold, 3.5–4.3 ms warm | 30/30 activations |
+| 20,000-entity teardown | 1.22 s / 1.18 s, 169 frames | `Scene.Release` 6.8 ms (P95), 9.1 ms max; `Scene.Finalize` 5.0 ms on load | 30/30 releases |
+
+- **Worker versus main thread:** PNG decoding of the large texture took about 51 ms on a worker
+  (`Assets.Decode`), the 20,000-entity scene file about 58 ms (`Scene.PrepareWorker`); neither blocks
+  a frame. A 1 MiB transfer costs at most 0.21 ms of main-thread time (P99 0.09 ms).
+- **GPU:** `TextureTransferGpuDone` and `TextureMipsGpuDone` sit at 13.8–14.4 ms, about two frame
+  intervals. With VSync, that is the depth of queued frames, so the copies' own GPU time is below
+  what this upper bound resolves.
+- **Frames:** `Frame.Interval` P95 was 7.2–7.4 ms in every case. The 40 ms frames of the small-asset
+  case occur once per repetition, with no garbage collection, and match the request loop's time.
+  The cold 189 ms prefab pump is not covered by any of its sub-phases (preparation ≤ 3.2 ms,
+  materialization ≤ 11 ms). The pump's completion callback into C# is not instrumented, so this
+  capture cannot attribute it.
+
+Next optimizations, by measured cost: make `LoadAsync` requests cheaper or spread them across
+frames (about 0.4 ms each); split prefab instance fixups; instrument the remaining `Scene.Pump`
+sections before changing cold prefab loading; let cheap texture steps share a pump (a 4096²
+texture needs 75 frames at one step per frame although its steps use under 0.3 ms); and move
+texture allocation off the critical frame.
+
+**Resource cases on real devices:** with the DLL preloading that `WebGPUApi` performs, the
+[focused probe](../../../Tests/Loading-Resource-Probe/README.md) now creates real devices. On
+D3D12 (86 assertions) and Vulkan (AMD driver 26.11.2, 86 assertions) the three resource cases
+passed: chunked publication with cancellation, partial transfers interrupted by cache invalidation,
+source deletion, an unavailable backend or a project switch, and mixed-script fonts. In every
+interrupted case nothing was published and no backend error remained. Real driver failures
+(device loss) were not injected.
+
+**Visible result:** an additive scene with two 4096² sprites, one imported with `Bilinear`
+(mipmapped) and one with `Point`, rendered completely in the editor's play view. In the same
+region the point-sampled checker kept a higher contrast (standard deviation 95.5 versus 79.7), so
+the import metadata reached the sampler.

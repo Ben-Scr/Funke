@@ -93,6 +93,7 @@ namespace Funke {
 	}
 
 	void ImGuiEditorLayer::PerformHistoryAction(bool redo) {
+		FinishEditorToolStroke(nullptr);
 		if (m_AssetBrowser.UsesAssetHistory()) {
 			try { ShowUndoToast(m_AssetBrowser.UndoRedoAssets(redo), redo); }
 			catch (const std::exception& error) {

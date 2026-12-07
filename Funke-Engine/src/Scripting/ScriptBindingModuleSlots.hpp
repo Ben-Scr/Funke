@@ -248,7 +248,9 @@
 	X(SkinnedMeshRenderer_GetClipCount) \
 	X(SkinnedMeshRenderer_GetClipName) \
 	X(SkinnedMeshRenderer_GetClipDuration) \
-	X(SkinnedMeshRenderer_GetBone)
+	X(SkinnedMeshRenderer_GetBone) \
+	X(Renderer3D_Prewarm) \
+	X(Renderer3D_PrewarmScene)
 
 #define FNK_FOR_EACH_PHYSICS3D_BINDING(X) \
 	X(Rigidbody3D_Get) \

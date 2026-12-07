@@ -342,6 +342,12 @@ namespace Funke {
 		char error[16384]{};
 		if (g_PrepareUserAssembly(fullPath.c_str(), error, sizeof(error)) != 1) {
 			g_LastAssemblyError = error[0] ? error : "User assembly preflight failed; see the scripting log.";
+			// Outside the editor the usual cause is a game compiled against an older engine copy, not hot reload.
+			if (!Application::IsEditor() && g_LastAssemblyError.find("Funke-ScriptCore changed on disk") != std::string::npos) {
+				g_LastAssemblyError = "the game's scripts were built against a different Funke-ScriptCore than this runtime ('"
+					+ fullPath + "'). No script will run. Run 'funke package refresh --project <game>', then rebuild the "
+					"game's scripts (dotnet build <Game>.csproj -c Release).";
+			}
 			FNK_ERROR_TAG("ScriptEngine", "C# reload refused: {}", g_LastAssemblyError);
 			return false;
 		}
@@ -458,6 +464,23 @@ namespace Funke {
 		return s_CurrentScene;
 	}
 
+	namespace {
+		bool IsOwnedByOtherLoadedScene(const Scene& scene, uint64_t entityID, const std::string& className)
+		{
+			bool owned = false;
+			SceneManager::ForeachLoadedScene([&](const Scene& other) {
+				EntityHandle handle = entt::null;
+				if (owned || &other == &scene || !other.TryResolveEntityRef(entityID, handle)) return;
+				const auto* scripts = other.GetRegistry().try_get<ScriptComponent>(handle);
+				if (!scripts) return;
+				for (const ScriptInstance& instance : scripts->Scripts) {
+					if (instance.HasManagedInstance() && instance.GetClassName() == className) { owned = true; return; }
+				}
+			});
+			return owned;
+		}
+	}
+
 	uint32_t ScriptEngine::CreateScriptInstance(const std::string& className, EntityHandle entity)
 	{
 		if (!s_Initialized || !s_Callbacks.CreateScriptInstance)
@@ -473,6 +496,12 @@ namespace Funke {
 			if (persistentId != 0) {
 				entityID = persistentId;
 			}
+		}
+
+		// A restart loads the fresh copy before releasing the old one, and managed instances are keyed by UUID:
+		// defer quietly while the outgoing copy still owns the instance; ScriptSystem::Update retries after the swap.
+		if (s_CurrentScene && !s_CurrentScene->IsLoaded() && IsOwnedByOtherLoadedScene(*s_CurrentScene, entityID, className)) {
+			return 0;
 		}
 
 		return static_cast<uint32_t>(s_Callbacks.CreateScriptInstance(className.c_str(), entityID));

@@ -57,6 +57,7 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/AssetFileHistory.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/TransformEditCommand.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/InspectorEditCommand.cpp"),
+        path.join(ROOT_DIR, "Funke-Editor/src/Undo/EditorToolEditCommand.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/InspectorUndoRecorder.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/StructureEditCommand.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/StructureReferenceSnapshot.cpp")

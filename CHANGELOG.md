@@ -6,6 +6,13 @@ Release notes describe user-visible compatibility, reliability, and workflow cha
 
 ### Added
 
+- The Editor View can paint tilemaps: select a `Funke.Tilemap2D` entity and use the **Brush** pill to paint single cells, erase or fill rectangles with a picked texture and color. A whole stroke is one Undo/Redo step that stores only the changed cells, and works in scenes and Prefab Mode. Packages add such brushes with `Package::SetEditorTool<T>`. [Brush tools](Github-Docs/Documentation/Editor/Editor.md#brush-tools-tilemaps)
+- Animator controllers have layers: up to 4 extra state machines on top of the base layer, each with a weight (or a Float weight parameter), Override or Additive blending, and a mask of model bones and entity paths. An upper body can wave while the legs run. The Animator window lists the layers and edits each one's graph and settings. [Layers](Github-Docs/Documentation/Engine-Core/Animation.md#layers)
+- Animators can play the animations of rigged glTF models: a state or blend tree motion picks a **Model Clip**, and the Animator poses the Skinned Mesh Renderer on its entity or a child. 3D characters get state machines, crossfades and blend trees this way. **Add States From Model** in the Animator window creates one state per animation. While driven, the renderer's own playback pauses; it resumes when the Animator goes away. [Animating glTF characters](Github-Docs/Documentation/Engine-Core/Animation.md#animating-gltf-characters)
+- Animator controllers have 1D blend trees: a state mixes several clips by a Float or Int parameter (Idle / Walk / Run by `Speed`). Clips of different lengths stay in step, and transitions crossfade into and out of the mix. The Animator window edits them and shows live weights in Play mode. `funke validate` reports broken trees. Controllers with a blend tree are saved as format version 2; older engines play such states as empty states. [Blend trees](Github-Docs/Documentation/Engine-Core/Animation.md#blend-trees)
+
+- Development builds have a `loading.capture on|off|reset|save <folder>` console command for automated runs. `save` writes the phase statistics and each phase's raw samples, including frame intervals, as CSV. Texture transfers and mip generation also record when the GPU queue finished them, as an upper bound. [Loading capture](Github-Docs/Documentation/Engine-Core/Cooperative-Loading.md#loading-capture)
+- `Audio.StartOneShot` and `StartOneShotAt` return an `AudioOneShot` handle. It can change a one-shot's volume or stop it while the sound is queued or playing. A finished handle never reaches a later sound on the same voice. With Funke.AudioMixer 1.2.0, `AudioMixer.PlayOneShot` follows its group's volume, mute, fades and snapshots while it plays. Rebuild `Funke-ScriptCore` together with the engine. [Audio scripting](Github-Docs/Documentation/Scripting/Scripting.md#what-scripts-can-do-the-api)
 - Desktop projects can attach Bolt scripts to entities and use scene and global systems. Desktop export checks retained Bolt sources and includes the compiler host and SDK notices. [Bolt scripting](Github-Docs/Documentation/Scripting/Bolt.md)
 - Static and skinned glTF renderers accept per-slot material overrides. The Inspector can extract editable materials and textures. Unique material names keep overrides attached across source slot reordering. [3D materials](Github-Docs/Documentation/Engine-Core/3D.md#materials)
 - C# gameplay can run behavior trees with per-agent state and a shared tree definition. [C# behavior trees](Github-Docs/Documentation/Engine-Core/Navigation-and-Worlds.md#running-a-behavior-tree-from-c)
@@ -16,8 +23,14 @@ Release notes describe user-visible compatibility, reliability, and workflow cha
 - Opt-in loading capture separates decode, transfer, scene construction, lifecycle and release phases, with P95/P99 statistics and CSV export.
 - Asynchronous loading splits large texture transfers and prefab entity/parent construction into cooperative steps; allocation, mip generation, fixups and callbacks can still exceed a frame budget.
 
+- `Renderer3D.Prewarm(entity)` uploads the meshes, textures and material data of an entity tree and compiles its shaders and color/shadow pipelines ahead of its first visible frame, disabled entities included. `Renderer3D.Prewarm(scene)` does this for a whole loaded scene. A finished warm-up logs the pipelines and shader programs it created and its duration, and names shaders that fell back to the magenta fallback; the loading capture records it as `Renderer3D.Prewarm`. Rebuild `Funke-ScriptCore` together with the engine: the interop layout version is now 66. [3D rendering](Github-Docs/Documentation/Engine-Core/3D.md#rendering)
+- `Network.SetMulticastReception(bool)` holds Android's Wi-Fi multicast lock for LAN discovery without JNI code in the game; it needs `CHANGE_WIFI_MULTICAST_STATE` in the Android profile's permissions. `RenderSettings.PresentsSrgb` reports whether the player window encodes to sRGB. The interop layout version is now 65. [LAN discovery on Android](Github-Docs/Documentation/Scripting/Scripting.md#what-scripts-can-do-the-api)
+- The custom shader guide documents the color, alpha, UV, post-processing and shared-material conventions shaders rely on. [Rendering conventions](Github-Docs/Documentation/Engine-Core/Custom-Shaders.md#rendering-conventions)
+
 ### Fixed
 
+- Players choose a Unorm swap chain whenever the driver offers one, so post-processed output (custom effects included) no longer looks washed out where a Vulkan driver lists an sRGB format first. Custom PostProcess effects that still write to an sRGB target are converted by the engine. The chosen format is logged at startup. [Custom Shaders](Github-Docs/Documentation/Engine-Core/Custom-Shaders.md#postprocess)
+- A Button or other Interactable hidden after a click no longer keeps its click, press and hover state, which made C# raise `Clicked` again every frame while it stayed hidden.
 - Windows cleans up Tracy allocator heaps when worker threads exit. The recorded 120-cycle Play/Stop/recompile run includes warmup, private memory samples and acceptance budgets. [Memory lifecycle verification](Github-Docs/Documentation/Editor/Memory-Lifecycle-Verification.md)
 - Folder Undo handles long Windows backup paths, and successful asset-operation rollback cleans up temporary transaction files. [Windows Editor acceptance](Github-Docs/Documentation/Editor/Acceptance-2026-11-20.md#saved-editor-state-and-undo)
 - C# script and component labels in the Inspector hide the internal `type:` identity prefix while preserving namespaces and stored identities.
@@ -28,8 +41,14 @@ Release notes describe user-visible compatibility, reliability, and workflow cha
 - Asset bundle lookups and file-watcher tests use consistent path identities across symlink and Windows short-path aliases, including virtual and deleted files.
 - Linux coverage uses atomic counters for threaded tests. macOS hosting uses shared nethost; installer staging separates code and resources and signs the main Launcher with the app.
 - Native component addition checks the resulting storage without invoking custom presence callbacks twice. Core-only builds exclude scene-dependent property validation.
+- Scenes and prefabs with physics components in a project that leaves out `Funke.Physics2D`/`Funke.Physics3D` (as `funke create` and the Empty templates do) no longer fail silently: loading them logs a warning naming the module, and `funke validate` reports each file. [Engine Modules](Github-Docs/Documentation/Engine-Core/Engine-Modules.md#editor-and-command-line)
+- Kinematic Rigidbody 2D bodies keep the velocity a script sets; Linear and Angular Damping now slow only Dynamic bodies. [Physics 2D](Github-Docs/Documentation/Engine-Core/Physics-2D.md)
+- Restarting the active scene with `SceneManager.LoadScene` no longer logs a "Duplicate attachment" warning for every script; the new scene's scripts start right after the old copy is released, as before.
+- A player started with scripts built against another `Funke-ScriptCore` names the fix (`funke package refresh`, then rebuild the scripts) instead of the editor's hot-reload advice.
 
 ### Agent development
+
+- `scripts\dev\Run.ps1 -App Runtime` refreshes the game's `Packages/Funke-ScriptCore` and compiles its scripts in the run's configuration before launching (`-NoCompile` skips it). The game-making skills now cover the separate physics modules and the Rigidbody 2D damping keys.
 
 - Bridge frame stepping now pauses after gameplay and layout have completed, so a one-frame step actually executes a game update and can satisfy state-based waits.
 

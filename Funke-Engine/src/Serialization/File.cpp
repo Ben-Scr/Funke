@@ -37,7 +37,24 @@ namespace Funke {
 		} else if (error == std::errc::no_such_file_or_directory && AssetBundle::IsMountedDirectory(directory)) {
 			error.clear();
 		}
-		std::sort(files.begin(), files.end());
+		// Same order as path::operator< for paths under one root, without its per-element parsing (was most of a big tree scan).
+		std::sort(files.begin(), files.end(), [](const std::filesystem::path& a, const std::filesystem::path& b) {
+			using Char = std::filesystem::path::value_type;
+			constexpr Char k_Slash = static_cast<Char>('/');
+			constexpr Char k_Preferred = std::filesystem::path::preferred_separator;
+			const auto& x = a.native();
+			const auto& y = b.native();
+			const size_t count = std::min(x.size(), y.size());
+			for (size_t i = 0; i < count; ++i) {
+				if (x[i] == y[i]) continue;
+				const bool xSep = x[i] == k_Slash || x[i] == k_Preferred;
+				const bool ySep = y[i] == k_Slash || y[i] == k_Preferred;
+				if (xSep && ySep) continue;
+				if (xSep != ySep) return xSep;
+				return x[i] < y[i];
+			}
+			return x.size() < y.size();
+		});
 		files.erase(std::unique(files.begin(), files.end()), files.end());
 		return files;
 	}

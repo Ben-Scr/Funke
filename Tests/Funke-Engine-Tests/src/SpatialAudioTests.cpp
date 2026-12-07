@@ -287,6 +287,108 @@ TEST_CASE("Audio queue releases requests for unloaded clips while voices are occ
 	CHECK(AudioManager::GetActiveSoundCount() == 1);
 }
 
+TEST_CASE("A playing one-shot follows volume changes by id until it is stopped") {
+	AudioConcurrencyScope audio;
+	REQUIRE(AudioManager::Initialize());
+	constexpr uint32_t k_Chunk = 4096;
+	const AudioHandle clip = audio.Load("FunkeAudioOneShotVolume.wav", 48000);
+	REQUIRE(clip.IsValid());
+
+	const AudioManager::OneShotId id = AudioManager::PlayOneShot(clip);
+	REQUIRE(id != 0);
+	CHECK(AudioManager::IsOneShotActive(id));
+	CHECK(Mix(*audio.Backend, k_Chunk).Left == doctest::Approx(0.5f).epsilon(0.001));
+
+	REQUIRE(AudioManager::SetOneShotVolume(id, 0.0f));
+	CHECK(Mix(*audio.Backend, k_Chunk).Left == doctest::Approx(0.0f));
+	CHECK(AudioManager::IsOneShotActive(id));
+
+	// The new volume replaces the old one; repeating it must not compound.
+	REQUIRE(AudioManager::SetOneShotVolume(id, 0.5f));
+	REQUIRE(AudioManager::SetOneShotVolume(id, 0.5f));
+	const Speakers half = Mix(*audio.Backend, k_Chunk);
+	CHECK(half.Left == doctest::Approx(0.25f).epsilon(0.001));
+	CHECK(half.Right == doctest::Approx(0.25f).epsilon(0.001));
+
+	CHECK(AudioManager::StopOneShot(id));
+	CHECK_FALSE(AudioManager::IsOneShotActive(id));
+	CHECK_FALSE(AudioManager::SetOneShotVolume(id, 1.0f));
+	CHECK_FALSE(AudioManager::StopOneShot(id));
+	CHECK(AudioManager::GetActiveSoundCount() == 0);
+}
+
+TEST_CASE("An old one-shot id does not reach the sound that reused its voice") {
+	AudioConcurrencyScope audio;
+	REQUIRE(AudioManager::Initialize());
+	constexpr uint32_t k_Frames = 8192;
+	const AudioHandle shortClip = audio.Load("FunkeAudioOneShotRecycleShort.wav", 256);
+	const AudioHandle longClip = audio.Load("FunkeAudioOneShotRecycleLong.wav", k_Frames);
+	REQUIRE(shortClip.IsValid());
+	REQUIRE(longClip.IsValid());
+
+	const AudioManager::OneShotId first = AudioManager::PlayOneShot(shortClip);
+	REQUIRE(first != 0);
+	Mix(*audio.Backend, 1024);
+	AudioManager::Update();
+	CHECK_FALSE(AudioManager::IsOneShotActive(first));
+
+	// One voice allowed, so the second sound takes the first one's recycled slot.
+	const AudioManager::OneShotId second = AudioManager::PlayOneShot(longClip);
+	REQUIRE(second != 0);
+	CHECK(second != first);
+	CHECK_FALSE(AudioManager::SetOneShotVolume(first, 0.0f));
+	CHECK_FALSE(AudioManager::StopOneShot(first));
+	CHECK(AudioManager::IsOneShotActive(second));
+	CHECK(Mix(*audio.Backend, k_Frames).Left == doctest::Approx(0.5f).epsilon(0.001));
+}
+
+TEST_CASE("A queued one-shot takes volume changes and can be cancelled before it starts") {
+	AudioConcurrencyScope audio;
+	REQUIRE(AudioManager::Initialize());
+	constexpr uint32_t k_Frames = 8192;
+	const AudioHandle blocker = audio.Load("FunkeAudioOneShotQueueBlocker.wav", k_Frames);
+	const AudioHandle queued = audio.Load("FunkeAudioOneShotQueued.wav", k_Frames);
+	REQUIRE(blocker.IsValid());
+	REQUIRE(queued.IsValid());
+	AudioSourceComponent source(blocker);
+	source.Play();
+
+	const AudioManager::OneShotId id = AudioManager::PlayOneShot(queued);
+	REQUIRE(id != 0);
+	REQUIRE(AudioManager::GetQueuedSoundCount() == 1);
+	CHECK(AudioManager::IsOneShotActive(id));
+
+	SUBCASE("volume set while queued is used when it starts") {
+		REQUIRE(AudioManager::SetOneShotVolume(id, 0.5f));
+		source.Stop();
+		AudioManager::Update();
+		REQUIRE(AudioManager::GetQueuedSoundCount() == 0);
+		CHECK(AudioManager::IsOneShotActive(id));
+		CHECK(Mix(*audio.Backend, k_Frames).Left == doctest::Approx(0.25f).epsilon(0.001));
+	}
+	SUBCASE("stopped while queued never starts") {
+		CHECK(AudioManager::StopOneShot(id));
+		CHECK(AudioManager::GetQueuedSoundCount() == 0);
+		CHECK_FALSE(AudioManager::IsOneShotActive(id));
+		source.Stop();
+		AudioManager::Update();
+		CHECK(AudioManager::GetActiveSoundCount() == 0);
+	}
+}
+
+TEST_CASE("Unloading a clip ends its one-shot ids") {
+	AudioConcurrencyScope audio;
+	REQUIRE(AudioManager::Initialize());
+	const AudioHandle clip = audio.Load("FunkeAudioOneShotUnload.wav", 48000);
+	REQUIRE(clip.IsValid());
+	const AudioManager::OneShotId id = AudioManager::PlayOneShot(clip);
+	REQUIRE(AudioManager::IsOneShotActive(id));
+	AudioManager::UnloadAudio(clip);
+	CHECK_FALSE(AudioManager::IsOneShotActive(id));
+	CHECK_FALSE(AudioManager::SetOneShotVolume(id, 1.0f));
+	CHECK_FALSE(AudioManager::StopOneShot(id));
+}
+
 TEST_CASE("Spatial audio fades like miniaudio's inverse and linear models") {
 	AudioSpatialSettings log;
 	log.MinDistance = 2.0f;

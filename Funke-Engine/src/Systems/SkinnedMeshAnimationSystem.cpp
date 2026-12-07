@@ -3,6 +3,7 @@
 
 #include "Animation/AnimationCulling.hpp"
 #include "Animation/AnimationViewer.hpp"
+#include "Components/General/AnimatorComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Tags.hpp"
@@ -26,6 +27,32 @@ namespace Funke {
 			const Application* application = Application::GetInstance();
 			return application ? application->GetEffectiveGraphicsSettings() : GraphicsSettings{};
 		}
+
+		// The driving Animator must still exist, be enabled, sit on this entity or an ancestor (a clone copies the
+		// field from its original) and, in edit mode, preview there.
+		bool DriverStillValid(Scene& scene, EntityHandle entity, const SkinnedMeshRendererComponent& renderer, bool editMode) {
+			auto& registry = scene.GetRegistry();
+			const EntityHandle driver = renderer.DrivenBy;
+			if (driver == entt::null || !registry.valid(driver) || registry.all_of<DisabledTag>(driver)) return false;
+			const AnimatorComponent* animator = registry.try_get<AnimatorComponent>(driver);
+			if (!animator || (editMode && !animator->ApplyInEditMode)) return false;
+			for (Entity current = scene.GetEntity(entity); current.IsValid(); current = current.GetParent()) {
+				if (current.GetHandle() == driver) return true;
+			}
+			return false;
+		}
+
+		void ReleaseFromAnimator(SkinnedMeshRendererComponent& renderer) {
+			renderer.DrivenBy = entt::null;
+			renderer.AnimatorPoseValid = false;
+			renderer.AnimatorPose = {};
+			// Own playback restarts as on Play: PlayOnAwake decides.
+			renderer.Awoken = false;
+		}
+	}
+
+	bool SkinnedMeshAnimationSystem::IsDrivenByAnimator(const SkinnedMeshRendererComponent& renderer) {
+		return renderer.DrivenBy != entt::null && renderer.AnimatorPoseValid;
 	}
 
 	int SkinnedMeshAnimationSystem::ResolveClip(const SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data) {
@@ -85,6 +112,7 @@ namespace Funke {
 	}
 
 	SkeletalPoseRequest SkinnedMeshAnimationSystem::GetDrawnPose(const SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data) {
+		if (IsDrivenByAnimator(renderer)) return renderer.AnimatorPose;
 		if (!renderer.PoseHeld) return MakePoseRequest(renderer, data);
 		SkeletalPoseRequest request;
 		request.Clip = renderer.HeldClip;
@@ -117,6 +145,14 @@ namespace Funke {
 		std::optional<AnimationViewer> viewer;
 		uint32_t posed = 0;
 		for (auto [entity, renderer] : view.each()) {
+			if (renderer.DrivenBy != entt::null) {
+				// The Animator poses it and applies its own culling.
+				if (DriverStillValid(scene, entity, renderer, false)) {
+					++posed;
+					continue;
+				}
+				ReleaseFromAnimator(renderer);
+			}
 			const MeshAsset* asset = MeshLibrary::Get(renderer.Model);
 			const SkinnedMeshData* data = asset ? asset->Skin.get() : nullptr;
 			// Play doesn't reload scenes, so per-session state starts here (scripts may have called Play already).
@@ -174,6 +210,11 @@ namespace Funke {
 		if (view.begin() == view.end()) return;
 		const float dt = Time::GetUnscaledDeltaTime();
 		for (auto [entity, renderer] : view.each()) {
+			// An Animator previewing in edit mode (Apply In Edit Mode) keeps posing it.
+			if (renderer.DrivenBy != entt::null) {
+				if (DriverStillValid(scene, entity, renderer, true)) continue;
+				ReleaseFromAnimator(renderer);
+			}
 			// Only runtime fields change here, so nothing leaks into the saved scene.
 			renderer.Awoken = false;
 			renderer.PreviousClip = -1;

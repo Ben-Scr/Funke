@@ -27,6 +27,28 @@ concurrency:
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
+  release-policy:
+    if: ${{ !inputs.linux_core_only }}
+    runs-on: ubuntu-24.04
+    outputs:
+      sign_release: ${{ steps.policy.outputs.requires_signing == 'true' && github.ref_protected }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.ref_type == 'tag' && !github.event.deleted
+
+      - name: Validate release tag and determine signing policy
+        id: policy
+        if: github.ref_type == 'tag' && !github.event.deleted
+        run: |
+          python3 scripts/generate_build_metadata.py --tag "$GITHUB_REF_NAME" --require-clean
+          python3 scripts/release_policy.py --github-output "$GITHUB_OUTPUT"
+
+      - name: Reject unprotected signing tags
+        if: steps.policy.outputs.requires_signing == 'true' && !github.ref_protected
+        run: |
+          echo "::error::Signed releases require a protected release tag."
+          exit 1
+
   script-tests:
     if: ${{ !inputs.linux_core_only }}
     name: Script tests (${{ matrix.os }})
@@ -136,7 +158,10 @@ jobs:
 
   windows-build:
     if: ${{ !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all') }}
-    needs: [script-tests, managed-tests]
+    needs: [script-tests, managed-tests, release-policy]
+    environment:
+      name: ${{ needs.release-policy.outputs.sign_release == 'true' && 'windows-release-signing' || 'unsigned-ci' }}
+      deployment: ${{ needs.release-policy.outputs.sign_release == 'true' }}
     runs-on: windows-2022
     outputs:
       version: ${{ steps.build_metadata.outputs.version }}
@@ -151,11 +176,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
-      - name: Determine Release Signing Policy
-        id: release_policy
-        shell: bash
-        run: python scripts/release_policy.py --github-output "$GITHUB_OUTPUT"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -173,7 +193,7 @@ jobs:
           python scripts/generate_build_metadata.py @arguments
 
       - name: Validate Tag Signing Configuration
-        if: steps.release_policy.outputs.requires_signing == 'true'
+        if: needs.release-policy.outputs.sign_release == 'true'
         shell: pwsh
         env:
           FUNKE_SIGNING_CERTIFICATE_BASE64: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_BASE64 }}
@@ -308,48 +328,36 @@ jobs:
           path: bin-int/_agent/physics-module-matrix
           if-no-files-found: error
 
-      - name: Build Release + Dist Publish Bundle and Windows Installer
+      - name: Build unsigned Windows bundle and installer
+        if: needs.release-policy.outputs.sign_release != 'true'
+        shell: pwsh
+        run: |
+          .\scripts\BuildWindows.ps1 -PublishBundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\scripts\BuildInstaller.ps1 -DownloadCompiler
+
+      - name: Build signed release bundle and Windows installer
+        if: needs.release-policy.outputs.sign_release == 'true'
         shell: pwsh
         env:
           FUNKE_SIGNING_CERTIFICATE_BASE64: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_BASE64 }}
           FUNKE_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_PASSWORD }}
           FUNKE_SIGNING_TIMESTAMP_URL: ${{ vars.FUNKE_SIGNING_TIMESTAMP_URL }}
         run: |
-          $certificatePath = $null
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'funke-code-signing.pfx'
           try {
-            $arguments = @{ PublishBundle = $true }
-            if ($env:GITHUB_REF_TYPE -eq 'tag') {
-              $arguments.ReleaseTag = $env:GITHUB_REF_NAME
-              $arguments.RequireSigning = '${{ steps.release_policy.outputs.requires_signing }}' -eq 'true'
+            [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:FUNKE_SIGNING_CERTIFICATE_BASE64))
+            $signing = @{ SigningCertificatePath = $certificatePath; RequireSigning = $true }
+            if ($env:FUNKE_SIGNING_TIMESTAMP_URL) {
+              $signing.SigningTimestampUrl = $env:FUNKE_SIGNING_TIMESTAMP_URL
             }
-            if ($env:FUNKE_SIGNING_CERTIFICATE_BASE64) {
-              $certificatePath = Join-Path $env:RUNNER_TEMP 'funke-code-signing.pfx'
-              [IO.File]::WriteAllBytes(
-                $certificatePath,
-                [Convert]::FromBase64String($env:FUNKE_SIGNING_CERTIFICATE_BASE64)
-              )
-              $arguments.SigningCertificatePath = $certificatePath
-              if ($env:FUNKE_SIGNING_TIMESTAMP_URL) {
-                $arguments.SigningTimestampUrl = $env:FUNKE_SIGNING_TIMESTAMP_URL
-              }
-            }
-            .\scripts\BuildWindows.ps1 @arguments
+            .\scripts\BuildWindows.ps1 -PublishBundle -ReleaseTag $env:GITHUB_REF_NAME @signing
             if ($LASTEXITCODE -ne 0) { throw 'Windows bundle build failed.' }
-            $installerArguments = @{ DownloadCompiler = $true }
-            if ($env:GITHUB_REF_TYPE -eq 'tag') {
-              $installerArguments.RequireSigning = '${{ steps.release_policy.outputs.requires_signing }}' -eq 'true'
-            }
-            if ($certificatePath) {
-              $installerArguments.SigningCertificatePath = $certificatePath
-              if ($env:FUNKE_SIGNING_TIMESTAMP_URL) {
-                $installerArguments.SigningTimestampUrl = $env:FUNKE_SIGNING_TIMESTAMP_URL
-              }
-            }
-            .\scripts\BuildInstaller.ps1 @installerArguments
+            .\scripts\BuildInstaller.ps1 -DownloadCompiler @signing
             if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
           }
           finally {
-            if ($certificatePath -and (Test-Path -LiteralPath $certificatePath)) {
+            if (Test-Path -LiteralPath $certificatePath) {
               Remove-Item -LiteralPath $certificatePath -Force
             }
           }
@@ -410,7 +418,7 @@ jobs:
         run: |
           $archive = Join-Path 'bin/Release-windows-x86_64' '${{ steps.build_metadata.outputs.archive_name }}'
           $arguments = @{ ArchivePath = $archive; ChecksumPath = "$archive.sha256" }
-          if ('${{ steps.release_policy.outputs.requires_signing }}' -eq 'true') {
+          if ('${{ needs.release-policy.outputs.sign_release }}' -eq 'true') {
             $arguments.RequireSignature = $true
           }
           scripts/VerifyRelease.ps1 @arguments
@@ -1072,7 +1080,10 @@ jobs:
 
   macos-build:
     if: ${{ !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'linux') }}
-    needs: script-tests
+    needs: [script-tests, release-policy]
+    environment:
+      name: ${{ needs.release-policy.outputs.sign_release == 'true' && 'macos-release-signing' || 'unsigned-ci' }}
+      deployment: ${{ needs.release-policy.outputs.sign_release == 'true' }}
     # Apple Silicon. Builds the engine, editor, launcher and CLI natively (Dawn on Metal) and runs the
     # doctest suites. Public DMG installers require Developer ID signing and notarization.
     # macOS 15 supplies Clang 17; Dawn's aggregate CTAD needs that compiler generation.
@@ -1090,11 +1101,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
-      - name: Determine Release Signing Policy
-        id: release_policy
-        shell: bash
-        run: python scripts/release_policy.py --github-output "$GITHUB_OUTPUT"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -1235,6 +1241,7 @@ jobs:
           if-no-files-found: error
 
       - name: Prepare macOS Signing
+        if: needs.release-policy.outputs.sign_release == 'true'
         env:
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
@@ -1242,22 +1249,19 @@ jobs:
           APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
           APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
-        run: |
-          flags=()
-          if [[ '${{ steps.release_policy.outputs.requires_signing }}' == true ]]; then flags+=(--require); fi
-          python3 installer/macos/signing.py prepare "${flags[@]}"
+        run: python3 installer/macos/signing.py prepare --require
 
       - name: Build macOS Installer
         shell: bash
         run: |
           flags=()
-          if [[ -n "${FUNKE_MAC_SIGNING_IDENTITY:-}" ]]; then
-            flags+=(--signing-identity "$FUNKE_MAC_SIGNING_IDENTITY" --signing-keychain "$FUNKE_MAC_SIGNING_KEYCHAIN" --notary-keychain-profile "$FUNKE_MAC_NOTARY_KEYCHAIN_PROFILE")
+          if [[ '${{ needs.release-policy.outputs.sign_release }}' == true ]]; then
+            flags+=(--require-signing --signing-identity "$FUNKE_MAC_SIGNING_IDENTITY" --signing-keychain "$FUNKE_MAC_SIGNING_KEYCHAIN" --notary-keychain-profile "$FUNKE_MAC_NOTARY_KEYCHAIN_PROFILE")
           fi
           python3 scripts/BuildMacInstaller.py --bundle bin/Release-macosx-arm64/Funke-Launcher --output-dir dist-installer "${flags[@]}" 2>&1 | tee ci-logs/macos-installer.log
 
       - name: Clean Up macOS Signing
-        if: always()
+        if: always() && needs.release-policy.outputs.sign_release == 'true'
         run: python3 installer/macos/signing.py cleanup
 
       - name: macOS Installer Smoke Test
@@ -1326,7 +1330,7 @@ jobs:
   # Tags only: turn the verified, signed bundle into a DRAFT GitHub Release. Review and publish it by hand
   # after the clean-machine checks in Building-and-Shipping.md.
   publish-release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' && !github.event.deleted
     needs: [ci-evidence, managed-tests, windows-build, windows-standalone, linux-build, linux-instrumentation, macos-build]
     runs-on: ubuntu-latest
     permissions:

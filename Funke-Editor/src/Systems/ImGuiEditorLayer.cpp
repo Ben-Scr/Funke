@@ -62,6 +62,7 @@ namespace Funke {
 	void ImGuiEditorLayer::OnAttach(Application& app) {
 		m_UndoHistory.SetBoundaryCallbacks([](UndoStack& stack) { InspectorUndoRecorder::Flush(stack, true); },
 			[] { InspectorUndoRecorder::Reset(); });
+		RegisterEditorToolCommands();
 		m_SceneOpenLifetime = std::make_shared<int>(0);
 		// Start the splash first: SignalSplashAttached (inside Begin) must run
 		// before Application's deferred-scene check so the project scene load is
@@ -179,6 +180,8 @@ namespace Funke {
 	}
 
 	void ImGuiEditorLayer::OnDetach(Application& app) {
+		FinishEditorToolStroke(nullptr);
+		UnregisterEditorToolCommands();
 		if (auto* settings = EditorDockLayout::WindowSettings::Get()) settings->ClearCallbacks();
 		GameLocalization::SetPreviewLanguage({});
 		m_SceneOpenLifetime.reset();

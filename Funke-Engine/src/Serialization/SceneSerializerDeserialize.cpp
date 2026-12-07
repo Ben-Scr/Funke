@@ -2269,9 +2269,20 @@ namespace Funke {
 		}
 		EntityRollbackGuard rollback(scene, entity, wasDirty, wasUiDirty);
 		for (const auto& [key, value] : entityValue.GetObject()) {
-			if (const auto module = EngineModules::GetSerializedPhysicsModule(key); module && !EngineModules::IsCompiled(*module)) {
+			const auto module = EngineModules::GetSerializedPhysicsModule(key);
+			if (!module) continue;
+			if (!EngineModules::IsCompiled(*module)) {
 				scene.GetRegistry().ctx().insert_or_assign<Detail::UnavailableModuleData>({ key });
 				FNK_CORE_WARN_TAG("SceneSerializer", "{} requires {}; this scene cannot be saved by this reduced build.", key, EngineModules::GetId(*module));
+			}
+			else if (!EngineModules::IsActive(*module)) {
+				// Once per module and process: prefab spawns would repeat it, and the fix is project-wide.
+				static std::atomic<bool> s_Warned[std::size(k_AllEngineModules)]{};
+				if (!s_Warned[static_cast<size_t>(*module)].exchange(true)) {
+					FNK_CORE_WARN_TAG("SceneSerializer", "{} on '{}' needs engine module {}, which project.json does not enable; "
+						"physics components do nothing until it is enabled (Package Manager > Engine Modules, or 'funke package add {}').",
+						key, name, EngineModules::GetId(*module), EngineModules::GetId(*module));
+				}
 			}
 		}
 

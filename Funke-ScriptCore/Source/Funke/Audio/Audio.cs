@@ -11,6 +11,34 @@ public enum AudioRolloff
     Linear = 1,
 }
 
+/// <summary>
+/// A one-shot from <see cref="Audio.StartOneShot"/> while it is queued or playing. Once it finished or was stopped,
+/// every call does nothing and returns false, also after its voice was reused for another sound.
+/// </summary>
+public readonly struct AudioOneShot : IEquatable<AudioOneShot>
+{
+    private readonly ulong m_Id;
+
+    internal AudioOneShot(ulong id) => m_Id = id;
+
+    /// <summary>False for the default value and for a sound that was neither started nor queued.</summary>
+    public bool IsValid => m_Id != 0;
+
+    /// <summary>Queued or playing.</summary>
+    public bool IsActive => m_Id != 0 && InternalCalls.Audio_IsOneShotActive(m_Id);
+
+    /// <summary>Replaces the volume it was started with (0 or more; not multiplied with the old value).</summary>
+    public bool SetVolume(float volume) => m_Id != 0 && InternalCalls.Audio_SetOneShotVolume(m_Id, volume);
+
+    public bool Stop() => m_Id != 0 && InternalCalls.Audio_StopOneShot(m_Id);
+
+    public bool Equals(AudioOneShot other) => m_Id == other.m_Id;
+    public override bool Equals(object? obj) => obj is AudioOneShot other && Equals(other);
+    public override int GetHashCode() => m_Id.GetHashCode();
+    public static bool operator ==(AudioOneShot left, AudioOneShot right) => left.Equals(right);
+    public static bool operator !=(AudioOneShot left, AudioOneShot right) => !left.Equals(right);
+}
+
 public sealed class Audio : IEquatable<Audio>
 {
     public ulong UUID { get; }
@@ -68,6 +96,13 @@ public sealed class Audio : IEquatable<Audio>
     }
 
     /// <summary>
+    /// Plays the clip once like <see cref="PlayOneShot"/> and returns it, so its volume can follow a mixer group or
+    /// it can be stopped early. The handle is invalid when the sound was neither started nor queued.
+    /// </summary>
+    public AudioOneShot StartOneShot(float volume = 1.0f)
+        => UUID == 0 ? default : new AudioOneShot(InternalCalls.Audio_PlayOneShotAsset(UUID, volume));
+
+    /// <summary>
     /// Plays the clip once from a world position: quieter with distance from the listener (the main camera) and
     /// panned to its side. Silent beyond <paramref name="maxDistance"/> with <see cref="AudioRolloff.Linear"/>
     /// (then not started at all); with <see cref="AudioRolloff.Logarithmic"/> the volume is
@@ -86,9 +121,22 @@ public sealed class Audio : IEquatable<Audio>
         if (UUID == 0)
             return;
 
+        StartOneShotAt(position, hrtf, volume, minDistance, maxDistance, rolloff, panning, dopplerLevel);
+    }
+
+    /// <summary>
+    /// <see cref="PlayOneShotAt(Vector3, bool, float, float, float, AudioRolloff, float, float)"/> that returns the
+    /// sound for later volume changes or an early stop; invalid when it would be silent at that position.
+    /// </summary>
+    public AudioOneShot StartOneShotAt(Vector3 position, bool hrtf = false, float volume = 1.0f, float minDistance = 1.0f,
+        float maxDistance = 50.0f, AudioRolloff rolloff = AudioRolloff.Logarithmic, float panning = 0.8f, float dopplerLevel = 0.0f)
+    {
+        if (UUID == 0)
+            return default;
+
         System.Span<float> values = stackalloc float[] {
             position.X, position.Y, position.Z, volume, minDistance, maxDistance, (float)rolloff, panning, dopplerLevel, hrtf ? 1f : 0f };
-        InternalCalls.Audio_PlayOneShotAt(UUID, values);
+        return new AudioOneShot(InternalCalls.Audio_PlayOneShotAt(UUID, values));
     }
 
     /// <summary>Plays <paramref name="clip"/> once from a world position; does nothing when it is null.</summary>

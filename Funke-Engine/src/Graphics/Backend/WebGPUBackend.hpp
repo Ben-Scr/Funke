@@ -3,6 +3,8 @@
 // WebGPUBackend — internal wgpu Device/Queue/surface access for resource TUs (Texture2D, Framebuffer, Shader, etc.).
 // Pool storage lives in each resource's .cpp TU; this header is the lookup surface only. Include RenderApi.hpp for backend-neutral types.
 
+#include "Core/Export.hpp"
+
 #include <webgpu/webgpu_cpp.h>
 
 #include <cstdint>
@@ -18,9 +20,12 @@ namespace Funke::WebGPUBackend {
 	// Submit the frame and present; issues a touch-clear when nothing was rendered so the swap chain still advances.
 	void Present();
 
-	wgpu::Device        GetDevice();
+	// Exported for the GPU tests, which link the engine DLL.
+	FUNKE_API wgpu::Device GetDevice();
 	wgpu::Queue         GetQueue();
 	wgpu::TextureFormat GetSurfaceFormat();
+	// True for formats whose views encode linear shader output to sRGB on write.
+	FUNKE_API bool      IsSrgbFormat(wgpu::TextureFormat format);
 	bool                IsInitialized();
 
 	// False on Metal/older Vulkan; GpuTimer shows "N/A" when false.
@@ -41,11 +46,13 @@ namespace Funke::WebGPUBackend {
 
 	// Blocking GPU→CPU copy of an 8-bit RGBA/BGRA texture (needs CopySrc usage). Submits pending frame
 	// commands first so earlier draws into the texture are included. Output: tight RGBA8, top row first.
-	bool ReadTextureRGBA8(const wgpu::Texture& texture, wgpu::TextureFormat format,
+	FUNKE_API bool ReadTextureRGBA8(const wgpu::Texture& texture, wgpu::TextureFormat format,
 		uint32_t width, uint32_t height, std::vector<uint8_t>& outRgba);
 	// The frame about to be presented. False before anything was drawn to the swap chain this frame,
 	// or when the surface doesn't allow copies (then it was configured without CopySrc).
-	bool ReadSwapChainRGBA8(uint32_t& outWidth, uint32_t& outHeight, std::vector<uint8_t>& outRgba);
+	// outReason (optional) names the failure for logs.
+	bool ReadSwapChainRGBA8(uint32_t& outWidth, uint32_t& outHeight, std::vector<uint8_t>& outRgba,
+		const char** outReason = nullptr);
 
 	// ── Texture2D pool (defined in Graphics/Texture2D_WebGPU.cpp) ────────────
 

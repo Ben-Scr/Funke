@@ -7,6 +7,7 @@
 #include <atomic>
 #include <cmath>
 #include <mutex>
+#include <sstream>
 #include <unordered_map>
 
 namespace Funke {
@@ -71,6 +72,38 @@ namespace Funke {
 		}
 		std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) { return a.Name < b.Name; });
 		return result;
+	}
+
+	std::vector<double> LoadingDiagnostics::RecentSamples(std::string_view phase) {
+		std::scoped_lock lock(g_Mutex);
+		const auto it = g_Entries.find(std::string(phase));
+		if (it == g_Entries.end()) return {};
+		const Entry& entry = it->second;
+		const size_t count = entry.Stats.WindowSamples;
+		std::vector<double> samples;
+		samples.reserve(count);
+		// Next has wrapped once the window is full; the oldest kept sample then sits at Next.
+		const size_t first = entry.Stats.Calls > k_Window ? entry.Next % k_Window : 0;
+		for (size_t i = 0; i < count; ++i) samples.push_back(entry.Samples[(first + i) % k_Window]);
+		return samples;
+	}
+
+	std::string LoadingDiagnostics::StatisticsCsv() {
+		std::ostringstream csv;
+		csv << "phase,calls,units,total_ms,max_ms,p95_ms,p99_ms,last_budget_ms,over_budget,window_samples\n";
+		for (const auto& s : Snapshot()) csv << s.Name << ',' << s.Calls << ',' << s.Units << ',' << s.TotalMs << ',' << s.MaxMs
+			<< ',' << s.P95Ms << ',' << s.P99Ms << ',' << s.LastBudgetMs << ',' << s.OverBudget << ',' << s.WindowSamples << '\n';
+		return csv.str();
+	}
+
+	std::string LoadingDiagnostics::SamplesCsv() {
+		std::ostringstream csv;
+		csv << "phase,index,ms\n";
+		for (const auto& s : Snapshot()) {
+			const std::vector<double> samples = RecentSamples(s.Name);
+			for (size_t i = 0; i < samples.size(); ++i) csv << s.Name << ',' << i << ',' << samples[i] << '\n';
+		}
+		return csv.str();
 	}
 
 	LoadingScope::LoadingScope(const char* phase, double budget, uint64_t units)

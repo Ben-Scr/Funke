@@ -221,7 +221,7 @@ The explicitly approved first preview `v2026.1.0-beta.1` may be published unsign
 
 Before tagging a public release, update `Version.props`, add the exact version to `CHANGELOG.md`, and use the matching `v<version>` tag. Prerelease and final versions are distinct: for example, `v2026.1.0-rc.1` requires `FunkeVersion` to be `2026.1.0-rc.1`.
 
-For unsigned local candidates, the normal publish command is sufficient. Official tags require Authenticode signing and a detached CMS signature over the checksum. CI reads the PFX and password from `FUNKE_SIGNING_CERTIFICATE_BASE64` and `FUNKE_SIGNING_CERTIFICATE_PASSWORD`; configure `FUNKE_SIGNING_TIMESTAMP_URL` as a repository variable when timestamping is required. Credentials stay outside the repository.
+For unsigned local candidates, the normal publish command is sufficient. Signed release tags require Authenticode signing and a detached CMS signature over the checksum. Store `FUNKE_SIGNING_CERTIFICATE_BASE64` and `FUNKE_SIGNING_CERTIFICATE_PASSWORD` in the protected `windows-release-signing` environment. Configure `FUNKE_SIGNING_TIMESTAMP_URL` as a repository variable when timestamping is required.
 
 Before tagging a public release:
 

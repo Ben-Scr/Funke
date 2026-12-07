@@ -3,6 +3,7 @@
 #include "Core/EngineModules.hpp"
 #include "Inspector/PropertyDescriptor.hpp"
 #include "Scene/ComponentCategory.hpp"
+#include "Scene/EditorTool.hpp"
 #include "Scene/Entity.hpp"
 #include "Serialization/Json.hpp"
 #include "Utils/InlineFunction.hpp"
@@ -259,6 +260,8 @@ namespace Funke {
 		// editor gizmos are enabled (always-visible, like Camera), not just the selected
 		// ones. When false (default) the gizmo is drawn only for selected entities.
 		bool drawEditorGizmoAlways = false;
+		// Editor brush (Package::SetEditorTool): Scene-view strokes edit cells; one stroke = one undo step.
+		EditorToolHooks editorTool;
 
 		// Editor icon name from FunkeAssets/Textures/Editor/General, without extension (e.g. "audio_source"). Empty = guessed from displayName.
 		std::string icon;

@@ -255,6 +255,8 @@ Camera 3D post effects receive the camera matrices in `globals` and these scene 
 
 These support ray-marched single scattering: integrate from the camera to the visible surface, sample sun visibility at every step, and attenuate with `exp(-density * stepLength)`. Transparency without depth writes is absent from the depth buffer. Depth coordinates refer to the original image, so put geometric effects before any custom UV distortion; built-in lens distortion also changes their correspondence. The scene color has already been tone mapped; use `srgbToLinear` / `linearToSrgb` when combining it with linear scattering. For sky pixels, bound the integration distance instead of marching to the far plane.
 
+`screenColor` and `out.color` are display (sRGB-encoded) colors on every platform. When the last effect writes straight to a window whose swap chain encodes to sRGB itself, the engine converts `out.color` so the screen shows the same value as the editor; the shader needs no platform check. (Funke chooses a Unorm swap chain whenever the driver offers one; `RenderSettings.PresentsSrgb` reports the rare exception.)
+
 ### Skybox
 
 ```
@@ -288,6 +290,19 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	return out;
 }
 ```
+
+## Rendering conventions
+
+What shaders can rely on, on every platform and in the editor:
+
+| Convention | Consequence for your shader |
+|---|---|
+| Colors are stored display-encoded (sRGB) between passes, also in the 3D pass's floating-point intermediate. Lighting runs in linear space and is tone mapped and encoded at the end of the Mesh3D pass. | A PostProcess effect reads and writes display colors. Decode with `srgbToLinear` before doing linear math, encode again with `linearToSrgb`. |
+| Blending is in display space: sprites, UI and alpha-blended materials composite like the editor's RGBA8 Unorm Game View. | Results match between editor and players; don't compensate per platform. |
+| Sprite2D, UI and blended Mesh3D output use straight (non-premultiplied) alpha: `src.rgb * src.a + dst.rgb * (1 - src.a)`. | Return unpremultiplied `rgb`. If you composite several layers in premultiplied form, divide by alpha once at the end. |
+| UVs have their origin at the top left (V grows downwards). glTF already does; the OBJ importer flips V (`v' = 1 - v`) on import. | Atlas coordinates authored bottom-up in an OBJ arrive flipped; use `1.0 - uv.y` only when you need the file's original value. |
+| On a Camera 3D, post-processing (built-in effects such as Pixelated and custom effects alike) applies to the 3D image. Screen-space UI and 2D overlays are drawn afterwards and stay sharp. | Pixelate or tint the world without affecting the HUD; for a pixelated HUD, render it into the world or a texture. |
+| `.material` assets are shared, live objects (see [C# API](#c-api)). | Script changes reach every user of the material and outlive the scene; reset them when your script ends. |
 
 ## Hot reload and errors
 
@@ -329,6 +344,8 @@ sprite.Material = otherMaterial;                    // null = the standard sprit
 
 `range` limits apply to scripted values too. Setting a value whose type doesn't fit the declaration (for example `SetFloat` on a color, or `SetTexture` on a float) changes nothing and logs a warning.
 
+A material asset exists once per process, not once per scene: every scene instance, prefab copy and loaded scene that references it sees the same values. In the editor, values a script set during Play mode remain after Play mode stops (until the file changes on disk), and the next Play session starts with them. Scripts that animate material properties should restore the defaults in `OnDestroy`, or give each user its own `.material` asset.
+
 ## Builds and `funke validate`
 
 Game builds include every shader that a shipped material references, and every texture its properties use (the build's asset pruning follows the GUIDs). Shaders are compiled when first drawn, on the player's GPU.
@@ -343,7 +360,7 @@ error: Assets/Materials/Lava.material: shader: GUID 123 matches no .meta; the ma
 ## Limits
 
 - Editor View picking doesn't run the vertex stage; it widens the mesh bounds by `@displacement` instead.
-- Shaders compile on first use; a large shader can cause a short hitch the first time it appears.
+- Shaders and their render pipelines compile on first use; a large shader can cause a short hitch the first time it appears. Call `Renderer3D.Prewarm(entity)` on a loading or title screen to compile them (and upload meshes and textures) for an entity tree that is not visible yet, disabled entities included. `Renderer3D.Prewarm(scene)` does the same for every renderer of a loaded scene. Spread big sets over several frames: the work runs synchronously during the scene's next rendered frames, and the log reports what it created and how long it took ([3D](3D.md#rendering)). Programs and pipelines are kept in memory for the current GPU device only; nothing is cached on disk between runs, and no compiled result is reused across devices or drivers.
 - Only `.wgsl` files are selectable shaders. Legacy `.vs`, `.fs`, `.vert`, `.frag`, `.glsl`, `.hlsl` and `.shader` files remain editable source files, marked **Source only** in the Asset Browser. Dropping them into a shader slot explains that they must be ported to WGSL; Funke does not modify or convert them automatically.
 
 ### Hardware texture budget verification

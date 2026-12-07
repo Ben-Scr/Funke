@@ -5,6 +5,11 @@
 #include <cstdlib>
 #include <string>
 #include <atomic>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <Windows.h>
+#endif
 
 namespace {
 	wgpu::Instance g_Instance;
@@ -15,6 +20,13 @@ namespace {
 	uint32_t g_Limit = 8192;
 }
 bool InitializeLoadingResourceBackend() {
+#if defined(_WIN32)
+	// Same as WebGPUApi: Dawn's bare-name d3dcompiler_47/vulkan-1 loads fail with error 87 on Windows 11 24H2
+	// unless the default directories are set and the libraries are already loaded.
+	::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+	::LoadLibraryW(L"d3dcompiler_47.dll");
+	::LoadLibraryW(L"vulkan-1.dll");
+#endif
 	const wgpu::InstanceFeatureName feature = wgpu::InstanceFeatureName::TimedWaitAny;
 	wgpu::InstanceDescriptor instanceDesc{};
 	instanceDesc.requiredFeatureCount = 1; instanceDesc.requiredFeatures = &feature;

@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -73,13 +74,47 @@ namespace Funke {
 		int FindNode(std::string_view name) const;
 	};
 
+	struct SkeletalClipSample {
+		int Clip = -1;
+		float Time = 0.0f;
+		float Weight = 0.0f;
+
+		bool operator==(const SkeletalClipSample&) const = default;
+	};
+
+	// An Animator layer on top of the base pose: its clips mixed by their weights (summing to 1), applied by Weight to
+	// the nodes NodeMask allows.
+	struct SkeletalLayerRequest {
+		static constexpr int k_MaxBlend = 8;
+
+		uint8_t BlendCount = 0;
+		std::array<SkeletalClipSample, k_MaxBlend> Blend{};
+		float Weight = 0.0f;
+		// Adds each clip's change from its first frame instead of replacing the pose.
+		bool Additive = false;
+		// One entry per model node, nonzero = the layer moves it; null = all nodes. Shared, so equal masks compare equal.
+		std::shared_ptr<const std::vector<uint8_t>> NodeMask;
+
+		bool operator==(const SkeletalLayerRequest&) const = default;
+	};
+
 	// Which clips a pose blends: Clip at Time, cross-faded from PreviousClip at PreviousTime while Fade < 1.
+	// With BlendCount > 0 (an Animator's crossfades and blend trees) it is the weighted mix of Blend[0..BlendCount)
+	// instead, and the fields above are ignored; Layers[0..LayerCount) then apply on top in order.
 	struct SkeletalPoseRequest {
+		static constexpr int k_MaxBlend = 8;
+		static constexpr int k_MaxLayers = 4;
+
 		int Clip = -1;
 		float Time = 0.0f;
 		int PreviousClip = -1;
 		float PreviousTime = 0.0f;
 		float Fade = 1.0f;
+		uint8_t BlendCount = 0;
+		// Entries past BlendCount stay default, so equal poses compare equal (the renderer skips re-skinning them).
+		std::array<SkeletalClipSample, k_MaxBlend> Blend{};
+		uint8_t LayerCount = 0;
+		std::array<SkeletalLayerRequest, k_MaxLayers> Layers{};
 
 		bool operator==(const SkeletalPoseRequest&) const = default;
 	};

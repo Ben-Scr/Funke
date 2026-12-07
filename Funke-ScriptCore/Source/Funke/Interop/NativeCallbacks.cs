@@ -267,7 +267,7 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, void>                 Texture_DestroyRuntime;
     public delegate* unmanaged<ulong, int>                  Texture_IsRuntime;
     public delegate* unmanaged<ulong, int> Audio_LoadAsset;
-    public delegate* unmanaged<ulong, float, void> Audio_PlayOneShotAsset;
+    public delegate* unmanaged<ulong, float, ulong> Audio_PlayOneShotAsset;
     public delegate* unmanaged<ulong, int> Font_LoadAsset;
 
     // ── ParticleSystem2D ─────────────────────────────────────────
@@ -1183,7 +1183,7 @@ internal unsafe struct NativeBindingsStruct
     // ── Spatial audio (appended for binary compat) ──
     public delegate* unmanaged<ulong, float*, int, void> AudioSource_GetSpatial;
     public delegate* unmanaged<ulong, float*, int, void> AudioSource_SetSpatial;
-    public delegate* unmanaged<ulong, float*, int, void> Audio_PlayOneShotAt;
+    public delegate* unmanaged<ulong, float*, int, ulong> Audio_PlayOneShotAt;
 
     // ── Spawn-time scripts, master volume, automated runs, text effects (appended for binary compat) ──
     public delegate* unmanaged<ulong, void> Entity_CreateScriptInstances;
@@ -1308,6 +1308,12 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong*, int, float, float, int> RuntimePoints_Translate;
     public delegate* unmanaged<ulong*, int, float*, int> RuntimePoints_Read;
     public delegate* unmanaged<ulong*, int, int> RuntimePoints_Destroy;
+    public delegate* unmanaged<ulong, float, int> Audio_SetOneShotVolume;
+    public delegate* unmanaged<ulong, int> Audio_StopOneShot;
+    public delegate* unmanaged<ulong, int> Audio_IsOneShotActive;
+    public delegate* unmanaged<int> Graphics_PresentsSrgb;
+    public delegate* unmanaged<ulong, int> Renderer3D_Prewarm;
+    public delegate* unmanaged<byte*, int> Renderer3D_PrewarmScene;
 
 }
 

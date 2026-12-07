@@ -6,6 +6,7 @@
 #include "Graphics/Text/FontManager.hpp"
 #include "Graphics/Text/TextLayout.hpp"
 #include "Diagnostics/LoadingDiagnostics.hpp"
+#include "Project/ProjectManager.hpp"
 #include "Serialization/File.hpp"
 #include <chrono>
 #include <cstdlib>
@@ -123,7 +124,7 @@ TEST_CASE("Texture partial transfers fail or invalidate without publishing") {
     const auto path = std::filesystem::temp_directory_path() / "FunkeLoadingFailure.bmp";
     constexpr uint64_t guid = 0xAB88224466889902ULL;
     AssetRegistry::RegisterBuiltInAsset(path.string(), guid, AssetKind::Texture);
-    for (int mode : {0, 1, 2}) {
+    for (int mode : {0, 1, 2, 3}) {
         WriteBmp(path); LoadingDiagnostics::Reset();
         const auto request = AssetLoader::LoadAsync(guid); REQUIRE(request);
         bool transferred = false;
@@ -136,9 +137,18 @@ TEST_CASE("Texture partial transfers fail or invalidate without publishing") {
         REQUIRE(transferred); CHECK(AssetLoader::GetResult(request).Status == AssetLoadStatus::Pending);
         if (mode == 0) AssetLoader::Invalidate(AssetKind::Texture);
         else if (mode == 1) std::filesystem::remove(path);
-        else SetLoadingResourceBackendAvailable(false);
+        else if (mode == 2) SetLoadingResourceBackendAvailable(false);
+        std::unique_ptr<FunkeProject> previous;
+        if (mode == 3) {
+            // Another project opened between two transfer steps.
+            if (const FunkeProject* current = ProjectManager::GetCurrentProject()) previous = std::make_unique<FunkeProject>(*current);
+            auto other = std::make_unique<FunkeProject>();
+            other->RootDirectory = (std::filesystem::temp_directory_path() / "FunkeLoadingOtherProject").string();
+            ProjectManager::SetCurrentProject(std::move(other));
+        }
         AssetLoader::Pump(0, 1);
         SetLoadingResourceBackendAvailable(true);
+        if (mode == 3) ProjectManager::SetCurrentProject(std::move(previous));
         CHECK(AssetLoader::GetResult(request).Status == (mode == 2 ? AssetLoadStatus::Failed : AssetLoadStatus::Cancelled));
         CHECK_FALSE(TextureManager::GetTextureHandle(path.string(), Filter::Point).IsValid());
         AssetLoader::Release(request);

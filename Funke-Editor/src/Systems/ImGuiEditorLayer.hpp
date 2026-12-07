@@ -41,6 +41,7 @@
 #include "Undo/TransformEditCommand.hpp"
 #include "Undo/Transform3DEditCommand.hpp"
 #include "Undo/StructureEditCommand.hpp"
+#include "Scene/EditorTool.hpp"
 #include "Editor/SceneRecovery.hpp"
 #include "Editor/PlatformBuilder.hpp"
 
@@ -496,6 +497,28 @@ namespace Funke {
 		// rect is what lets it release once the mouse passes the threshold instead of
 		// sticking. Reset on each drag's rising edge.
 		Vec2 m_AlignSnapDebt{ 0.0f, 0.0f };
+
+		// ── Brush tools (ImGuiEditorLayerEditorTool.cpp) ─────────────────────
+		// Active while toggled on and the single selection has a component with an editor tool; Scene-view
+		// left drags then edit cells instead of selecting or moving. One stroke = one undo step.
+		bool m_EditorToolEnabled = false;
+		EditorBrush m_EditorBrush;
+		EditorToolStroke m_EditorToolStroke;
+		std::string m_EditorToolStrokeDisplayName;
+		Vec2 m_EditorToolHoverWorld{ 0.0f, 0.0f };
+		bool m_EditorToolHovering = false;
+		// Bottom-left pill, placed with last frame's height.
+		float m_EditorToolPillHeight = 0.0f;
+		const ComponentInfo* GetActiveEditorTool(Scene& scene) const;
+		// Returns true while the brush owns Scene-view left-mouse input.
+		bool UpdateEditorTool(Scene& scene, const Vec2& imageTopLeft, const Vec2& viewportSize, bool overlayHovered);
+		void DrawEditorToolPill(Scene& scene, const ComponentInfo& tool, const ImVec2& pos);
+		void DrawEditorToolPreview(Scene& scene);
+		bool BeginEditorToolStroke(Entity entity, const ComponentInfo& info, const Vec2& world);
+		// Ends the active stroke (at `world`, or cancelled without one), pushes its undo step and returns its label.
+		std::string FinishEditorToolStroke(const Vec2* world);
+		void RegisterEditorToolCommands();
+		void UnregisterEditorToolCommands();
 
 		// Unreal-style transient toast: fades in/out over the editor view to show
 		// the last undone/redone action. Rect is captured during RenderEditorView.

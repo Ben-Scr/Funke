@@ -6,7 +6,7 @@ Component keys: `scene-json.md` → "3D" and "Physics 3D". Engine side of the ph
 
 ## 1. Project setup
 
-- `project.json` → `"modules": ["Funke.3D"]` (3D projects open the Editor View in 3D). `funke create` makes a 2D project; set the module yourself.
+- `project.json` → `"modules": ["Funke.3D", "Funke.Physics3D"]` (3D projects open the Editor View in 3D). `funke create` makes a 2D project without physics: `funke package add Funke.3D`, `funke package add Funke.Physics3D`, `funke package remove Funke.2D`. Without `Funke.Physics3D` every `Rigidbody3D`/collider is inert (`funke validate` warns).
 - Scenes need a `Camera3D` (`"background": 0` for the procedural sky) and a `DirectionalLight` with `castShadows: true`. A scene without a light gets a default one, which looks flat.
 - Graphics for a good-looking 3D game, in `project.json` → `graphics`: `"shadowQuality": "High"`, `"shadowDistance": 60–80`, `"maxLights": 16`, `"toneMapping": "ACES"`, `"exposure": ~1.05`.
 
@@ -148,7 +148,7 @@ Rules that matter:
 
 ## 8. Verify like this
 
-- **Scripts:** the Runtime loads `<Project>/bin/<its config>/`. The default `Run.ps1` Runtime is **Release**, so compile with `dotnet build <Name>.csproj -c Release`. A Debug-only build makes the Runtime silently run the old DLL (no script markers in the log is the tell).
+- **Scripts:** the Runtime loads `<Project>/bin/<its config>/`. `Run.ps1 -App Runtime` refreshes `Packages/Funke-ScriptCore` and compiles the game in its config (Release by default) before every run; compiling by hand, run `funke package refresh` first and name the csproj (`dotnet build <Name>.csproj -c Release`; new projects also hold a non-MSBuild `bolt.proj`). A Debug-only build makes the Runtime silently run the old DLL (no script markers in the log is the tell).
 - `funke validate --project <root>` (engine load test) + `funke_game_tool.py validate <root>`: both must report 0 errors / 0 warnings.
 - `scripts\dev\Run.ps1 -App Runtime -Project <root> -ExtraArgs "--scene=Level3" -ScreenshotAt 1s,4s`: game-time shots start after the splash and the scene load, so no guessing of wall-clock seconds.
 - **Screenshot a specific spot:** an input script with `command` steps (`player.tp …`, `camera.look …`, `ui.open results`) followed by a `screenshot` step, instead of editing the generated scene.

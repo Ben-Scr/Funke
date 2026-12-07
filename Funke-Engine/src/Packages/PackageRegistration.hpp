@@ -102,6 +102,19 @@ namespace Funke::Package {
             "call RegisterComponent / RegisterSerializableComponent first.");
     }
 
+    // Editor brush for a cell-based component; call AFTER RegisterComponent. The editor routes Scene-view
+    // strokes to hooks.Stroke and records each stroke's change set as one undo step replayed via hooks.Apply.
+    template <typename TComponent>
+    void SetEditorTool(const EditorToolHooks& hooks) {
+        ComponentInfo* info = SceneManager::GetComponentRegistry().GetInfo<TComponent>();
+        FNK_CORE_ASSERT(info, FunkeErrorCode::InvalidValue,
+            "SetEditorTool<T>: component type is not registered yet — "
+            "call RegisterComponent / RegisterSerializableComponent first.");
+        FNK_CORE_ASSERT(hooks.IsValid(), FunkeErrorCode::InvalidValue,
+            "SetEditorTool<T>: Stroke, Apply and a non-zero ValueSize are required.");
+        if (info) info->editorTool = hooks;
+    }
+
     inline void RegisterEntityPreset(
         const char* menuPath,
         const char* label,

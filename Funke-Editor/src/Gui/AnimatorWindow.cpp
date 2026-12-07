@@ -4,6 +4,10 @@
 #include "Animation/AnimatorRuntime.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Components/General/AnimatorComponent.hpp"
+#if FUNKE_WITH_3D
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
+#include "Graphics/MeshAsset.hpp"
+#endif
 #include "Core/Application.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
@@ -80,6 +84,62 @@ namespace Funke {
 			}
 			return "";
 		}
+
+		// The clip a double-click or "Edit Clip" opens; a blend tree opens its first motion's.
+		uint64_t EditableClip(const AnimatorState& state) {
+			if (!state.UsesBlendTree) return state.Clip;
+			for (const AnimatorBlendMotion& motion : state.BlendTree.Motions) {
+				if (motion.Clip != 0) return motion.Clip;
+			}
+			return 0;
+		}
+
+		bool IsBlendParameter(const AnimatorParameter& parameter) {
+			return parameter.Type == AnimatorParameterType::Float || parameter.Type == AnimatorParameterType::Int;
+		}
+
+#if FUNKE_WITH_3D
+		// Same search as the runtime: the Animator's entity, else the first Skinned Mesh Renderer among its children
+		// that no other Animator owns.
+		const SkinnedMeshRendererComponent* FindRig(Scene& scene, EntityHandle entity, bool isOwner) {
+			auto& registry = scene.GetRegistry();
+			if (!registry.valid(entity)) return nullptr;
+			if (!isOwner && registry.all_of<AnimatorComponent>(entity)) return nullptr;
+			if (const auto* renderer = registry.try_get<SkinnedMeshRendererComponent>(entity)) return renderer;
+			for (EntityHandle child : scene.GetEntity(entity).GetChildren()) {
+				if (const auto* rig = FindRig(scene, child, false)) return rig;
+			}
+			return nullptr;
+		}
+#endif
+	}
+
+	std::vector<std::string> AnimatorWindow::RigClipNames() const {
+		std::vector<std::string> names;
+#if FUNKE_WITH_3D
+		if (!m_Scene || !m_Scene->GetRegistry().valid(m_Animator)) return names;
+		const SkinnedMeshRendererComponent* rig = FindRig(*m_Scene, m_Animator, true);
+		const MeshAsset* asset = rig ? MeshLibrary::Get(rig->Model) : nullptr;
+		if (asset && asset->Skin) {
+			for (const SkeletalClip& clip : asset->Skin->Clips) names.push_back(clip.Name);
+		}
+#endif
+		return names;
+	}
+
+	// Picker for a glTF clip of the rig; returns true (and the new name in value) when the user changed it.
+	bool AnimatorWindow::ModelClipCombo(const char* id, const std::vector<std::string>& rigClips, std::string& value) {
+		const bool known = value.empty() || std::find(rigClips.begin(), rigClips.end(), value) != rigClips.end();
+		const std::string preview = value.empty() ? std::string("None") : known ? value : value + " (missing)";
+		bool changed = false;
+		if (EditorUI::BeginCombo(id, preview.c_str())) {
+			if (ImGui::Selectable("None", value.empty())) { value.clear(); changed = true; }
+			for (const std::string& name : rigClips) {
+				if (ImGui::Selectable(name.c_str(), name == value)) { value = name; changed = true; }
+			}
+			EditorUI::EndCombo();
+		}
+		return changed;
 	}
 
 	// ── Target and working copy ──────────────────────────────────────
@@ -137,12 +197,24 @@ namespace Funke {
 			m_SelectedNode = k_NoNode;
 			m_SelectedTransition = -1;
 			m_MakingTransitionFrom = k_NoNode;
+			m_SelectedLayer = 0;
+			if (!m_PendingStateSelection.empty()) {
+				// "<layer>/<state>" picks a state of an extra layer; "<layer>/" just the layer.
+				std::string stateName = m_PendingStateSelection;
+				if (const size_t slash = stateName.find('/'); slash != std::string::npos) {
+					if (const int layer = m_Controller.FindLayer(stateName.substr(0, slash)); layer >= 0) m_SelectedLayer = static_cast<size_t>(layer) + 1;
+					stateName = stateName.substr(slash + 1);
+				}
+				if (const int state = Graph().FindState(stateName); state >= 0) m_SelectedNode = state;
+				m_PendingStateSelection.clear();
+			}
 		}
 		else if (controller != m_LoadedPtr && m_DraggingNode == k_NoNode) {
 			m_Controller = *controller;
 			m_LoadedPtr = controller;
-			if (m_SelectedTransition >= static_cast<int>(m_Controller.Transitions.size())) m_SelectedTransition = -1;
-			if (m_SelectedNode >= static_cast<int>(m_Controller.States.size())) m_SelectedNode = k_NoNode;
+			m_SelectedLayer = std::min(m_SelectedLayer, m_Controller.Layers.size());
+			if (m_SelectedTransition >= static_cast<int>(Graph().Transitions.size())) m_SelectedTransition = -1;
+			if (m_SelectedNode >= static_cast<int>(Graph().States.size())) m_SelectedNode = k_NoNode;
 		}
 		m_Loaded = true;
 	}
@@ -172,6 +244,7 @@ namespace Funke {
 		m_UndoStack.pop_back();
 		m_SelectedNode = k_NoNode;
 		m_SelectedTransition = -1;
+		m_SelectedLayer = std::min(m_SelectedLayer, m_Controller.Layers.size());
 		CommitEdit();
 	}
 
@@ -182,6 +255,7 @@ namespace Funke {
 		m_RedoStack.pop_back();
 		m_SelectedNode = k_NoNode;
 		m_SelectedTransition = -1;
+		m_SelectedLayer = std::min(m_SelectedLayer, m_Controller.Layers.size());
 		CommitEdit();
 	}
 
@@ -241,16 +315,16 @@ namespace Funke {
 	}
 
 	glm::vec2 AnimatorWindow::NodePosition(int node) const {
-		if (node == k_EntryNode) return m_Controller.EntryPosition;
-		if (node == k_AnyNode) return m_Controller.AnyStatePosition;
-		if (node >= 0 && node < static_cast<int>(m_Controller.States.size())) return m_Controller.States[static_cast<size_t>(node)].Position;
+		if (node == k_EntryNode) return Graph().EntryPosition;
+		if (node == k_AnyNode) return Graph().AnyStatePosition;
+		if (node >= 0 && node < static_cast<int>(Graph().States.size())) return Graph().States[static_cast<size_t>(node)].Position;
 		return glm::vec2(0.0f);
 	}
 
 	void AnimatorWindow::SetNodePosition(int node, const glm::vec2& position) {
-		if (node == k_EntryNode) m_Controller.EntryPosition = position;
-		else if (node == k_AnyNode) m_Controller.AnyStatePosition = position;
-		else if (node >= 0 && node < static_cast<int>(m_Controller.States.size())) m_Controller.States[static_cast<size_t>(node)].Position = position;
+		if (node == k_EntryNode) Graph().EntryPosition = position;
+		else if (node == k_AnyNode) Graph().AnyStatePosition = position;
+		else if (node >= 0 && node < static_cast<int>(Graph().States.size())) Graph().States[static_cast<size_t>(node)].Position = position;
 	}
 
 	ImVec2 AnimatorWindow::NodeScreenPos(int node) const {
@@ -265,14 +339,14 @@ namespace Funke {
 			const ImVec2 min = NodeScreenPos(node);
 			return point.x >= min.x && point.x <= min.x + size.x && point.y >= min.y && point.y <= min.y + size.y;
 		};
-		for (int i = static_cast<int>(m_Controller.States.size()) - 1; i >= 0; --i) if (inside(i)) return i;
+		for (int i = static_cast<int>(Graph().States.size()) - 1; i >= 0; --i) if (inside(i)) return i;
 		if (inside(k_AnyNode)) return k_AnyNode;
 		if (inside(k_EntryNode)) return k_EntryNode;
 		return k_NoNode;
 	}
 
 	bool AnimatorWindow::TransitionSegment(int transition, ImVec2& outFrom, ImVec2& outTo) const {
-		const AnimatorTransition& t = m_Controller.Transitions[static_cast<size_t>(transition)];
+		const AnimatorTransition& t = Graph().Transitions[static_cast<size_t>(transition)];
 		const ImVec2 half = Mul(NodeSize(), 0.5f);
 		const ImVec2 fromCenter = Add(NodeScreenPos(t.From), half);
 		const ImVec2 toCenter = Add(NodeScreenPos(t.To), half);
@@ -280,7 +354,7 @@ namespace Funke {
 		const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
 		if (len < 1.0f) return false;
 		dir = Mul(dir, 1.0f / len);
-		const bool reverse = std::any_of(m_Controller.Transitions.begin(), m_Controller.Transitions.end(),
+		const bool reverse = std::any_of(Graph().Transitions.begin(), Graph().Transitions.end(),
 			[&](const AnimatorTransition& o) { return o.From == t.To && o.To == t.From; });
 		const ImVec2 shift = Mul(ImVec2(-dir.y, dir.x), reverse ? ImGui::GetFontSize() * 0.35f * m_Zoom : 0.0f);
 		outFrom = Add(RectEdgePoint(Sub(fromCenter, half), Add(fromCenter, half), toCenter), shift);
@@ -292,7 +366,7 @@ namespace Funke {
 		const float tolerance = std::max(6.0f, ImGui::GetFontSize() * 0.45f);
 		int best = -1;
 		float bestDistance = tolerance;
-		for (int i = 0; i < static_cast<int>(m_Controller.Transitions.size()); ++i) {
+		for (int i = 0; i < static_cast<int>(Graph().Transitions.size()); ++i) {
 			ImVec2 a, b;
 			if (!TransitionSegment(i, a, b)) continue;
 			const float distance = DistanceToSegment(point, a, b);
@@ -305,9 +379,9 @@ namespace Funke {
 	}
 
 	void AnimatorWindow::FrameAll(const ImVec2& canvasSize) {
-		glm::vec2 lo = glm::min(m_Controller.EntryPosition, m_Controller.AnyStatePosition);
-		glm::vec2 hi = glm::max(m_Controller.EntryPosition, m_Controller.AnyStatePosition);
-		for (const AnimatorState& s : m_Controller.States) {
+		glm::vec2 lo = glm::min(Graph().EntryPosition, Graph().AnyStatePosition);
+		glm::vec2 hi = glm::max(Graph().EntryPosition, Graph().AnyStatePosition);
+		for (const AnimatorState& s : Graph().States) {
 			lo = glm::min(lo, s.Position);
 			hi = glm::max(hi, s.Position);
 		}
@@ -320,26 +394,26 @@ namespace Funke {
 		AnimatorState state;
 		std::string base = name.empty() ? std::string("New State") : name;
 		state.Name = base;
-		for (int i = 1; m_Controller.FindState(state.Name) >= 0; ++i) state.Name = base + " " + std::to_string(i);
+		for (int i = 1; Graph().FindState(state.Name) >= 0; ++i) state.Name = base + " " + std::to_string(i);
 		state.Clip = clip;
 		state.Position = position;
-		m_Controller.States.push_back(std::move(state));
-		if (m_Controller.States.size() == 1) m_Controller.DefaultState = 0;
-		m_SelectedNode = static_cast<int>(m_Controller.States.size()) - 1;
+		Graph().States.push_back(std::move(state));
+		if (Graph().States.size() == 1) Graph().DefaultState = 0;
+		m_SelectedNode = static_cast<int>(Graph().States.size()) - 1;
 		m_SelectedTransition = -1;
 		CommitEdit();
 	}
 
 	void AnimatorWindow::DeleteSelection() {
-		if (m_SelectedTransition >= 0 && m_SelectedTransition < static_cast<int>(m_Controller.Transitions.size())) {
+		if (m_SelectedTransition >= 0 && m_SelectedTransition < static_cast<int>(Graph().Transitions.size())) {
 			BeginEdit();
-			m_Controller.Transitions.erase(m_Controller.Transitions.begin() + m_SelectedTransition);
+			Graph().Transitions.erase(Graph().Transitions.begin() + m_SelectedTransition);
 			m_SelectedTransition = -1;
 			CommitEdit();
 		}
-		else if (m_SelectedNode >= 0 && m_SelectedNode < static_cast<int>(m_Controller.States.size())) {
+		else if (m_SelectedNode >= 0 && m_SelectedNode < static_cast<int>(Graph().States.size())) {
 			BeginEdit();
-			m_Controller.RemoveState(m_SelectedNode);
+			Graph().RemoveState(m_SelectedNode);
 			m_SelectedNode = k_NoNode;
 			CommitEdit();
 		}
@@ -385,6 +459,8 @@ namespace Funke {
 
 		ImGui::BeginChild("##Parameters", ImVec2(m_ParameterWidth, avail.y), ImGuiChildFlags_Borders);
 		RenderParameters(m_ParameterWidth, avail.y);
+		ImGui::Spacing();
+		RenderLayers(m_ParameterWidth);
 		ImGui::EndChild();
 		ImGui::SameLine();
 		const ImVec2 graphOrigin = ImGui::GetCursorScreenPos();
@@ -439,9 +515,18 @@ namespace Funke {
 				BeginEdit();
 				const std::string oldName = m_Controller.Parameters[i].Name;
 				m_Controller.Parameters[i].Name = name;
-				// Conditions follow the rename.
-				for (AnimatorTransition& t : m_Controller.Transitions) {
-					for (AnimatorCondition& c : t.Conditions) if (c.Parameter == oldName) c.Parameter = name;
+				// Conditions, blend trees and layer weights of every layer follow the rename.
+				for (size_t g = 0; g < m_Controller.GraphCount(); ++g) {
+					AnimatorGraph& graph = m_Controller.GetGraph(g);
+					for (AnimatorTransition& t : graph.Transitions) {
+						for (AnimatorCondition& c : t.Conditions) if (c.Parameter == oldName) c.Parameter = name;
+					}
+					for (AnimatorState& s : graph.States) {
+						if (s.BlendTree.Parameter == oldName) s.BlendTree.Parameter = name;
+					}
+				}
+				for (AnimatorLayer& layer : m_Controller.Layers) {
+					if (layer.WeightParameter == oldName) layer.WeightParameter = name;
 				}
 				CommitEdit();
 			}
@@ -500,8 +585,13 @@ namespace Funke {
 			BeginEdit();
 			const std::string removed = m_Controller.Parameters[static_cast<size_t>(removeIndex)].Name;
 			m_Controller.Parameters.erase(m_Controller.Parameters.begin() + removeIndex);
-			for (AnimatorTransition& t : m_Controller.Transitions) {
-				std::erase_if(t.Conditions, [&](const AnimatorCondition& c) { return c.Parameter == removed; });
+			for (size_t g = 0; g < m_Controller.GraphCount(); ++g) {
+				for (AnimatorTransition& t : m_Controller.GetGraph(g).Transitions) {
+					std::erase_if(t.Conditions, [&](const AnimatorCondition& c) { return c.Parameter == removed; });
+				}
+			}
+			for (AnimatorLayer& layer : m_Controller.Layers) {
+				if (layer.WeightParameter == removed) layer.WeightParameter.clear();
 			}
 			CommitEdit();
 		}
@@ -512,6 +602,16 @@ namespace Funke {
 		if (m_FrameOnNextDraw) {
 			FrameAll(size);
 			m_FrameOnNextDraw = false;
+			m_FramedCanvasSize = size;
+			m_ReframeFramesLeft = 30;
+		}
+		else if (m_ReframeFramesLeft > 0) {
+			// Docking settles the canvas size a few frames after the window first draws; follow it until then.
+			--m_ReframeFramesLeft;
+			if (std::abs(size.x - m_FramedCanvasSize.x) > 1.0f || std::abs(size.y - m_FramedCanvasSize.y) > 1.0f) {
+				FrameAll(size);
+				m_FramedCanvasSize = size;
+			}
 		}
 		ImGui::InvisibleButton("##Graph", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
 		const bool hovered = ImGui::IsItemHovered();
@@ -544,8 +644,9 @@ namespace Funke {
 		const ImVec2 nodeSize = NodeSize();
 		const ImVec2 half = Mul(nodeSize, 0.5f);
 		AnimatorRuntime* live = LiveRuntime();
-		const int liveState = live ? live->GetStateMachine().GetCurrentState() : -1;
-		const int liveNext = live ? live->GetStateMachine().GetNextState() : -1;
+		AnimatorStateMachine* liveMachine = live ? live->GetLayerMachine(m_SelectedLayer) : nullptr;
+		const int liveState = liveMachine ? liveMachine->GetCurrentState() : -1;
+		const int liveNext = liveMachine ? liveMachine->GetNextState() : -1;
 		const ImVec2 mouse = ImGui::GetIO().MousePos;
 
 		// Line with an arrowhead in its middle.
@@ -563,20 +664,20 @@ namespace Funke {
 		};
 
 		// Entry -> default state.
-		if (!m_Controller.States.empty()) {
+		if (!Graph().States.empty()) {
 			const ImVec2 entry = Add(NodeScreenPos(k_EntryNode), half);
-			const ImVec2 target = Add(NodeScreenPos(m_Controller.DefaultState), half);
+			const ImVec2 target = Add(NodeScreenPos(Graph().DefaultState), half);
 			drawSegment(RectEdgePoint(Sub(entry, half), Add(entry, half), target), RectEdgePoint(Sub(target, half), Add(target, half), entry),
 				WithAlpha(EditorTheme::Colors::Warning(), 0.8f), 2.0f);
 		}
 
 		// Transitions; a pair in both directions is drawn side by side.
-		for (size_t i = 0; i < m_Controller.Transitions.size(); ++i) {
-			const AnimatorTransition& t = m_Controller.Transitions[i];
+		for (size_t i = 0; i < Graph().Transitions.size(); ++i) {
+			const AnimatorTransition& t = Graph().Transitions[i];
 			ImVec2 a, b;
 			if (!TransitionSegment(static_cast<int>(i), a, b)) continue;
 			const bool selected = static_cast<int>(i) == m_SelectedTransition;
-			const bool running = live && live->GetStateMachine().IsInTransition() && t.To == liveNext && (t.From == liveState || t.From == k_AnyNode);
+			const bool running = liveMachine && liveMachine->IsInTransition() && t.To == liveNext && (t.From == liveState || t.From == k_AnyNode);
 			const ImU32 color = selected || running ? ImGui::GetColorU32(EditorTheme::Colors::Accent()) : ImGui::GetColorU32(ImGuiCol_Text, 0.75f);
 			drawSegment(a, b, color, selected ? 2.5f : 1.6f);
 		}
@@ -603,14 +704,14 @@ namespace Funke {
 			draw->PopClipRect();
 			if (live && node >= 0 && (node == liveState || node == liveNext)) {
 				// Playback progress along the bottom edge.
-				const auto infos = live->GetClipInfos();
+				const auto infos = live->GetLayerClipInfos(m_SelectedLayer);
 				float progress = 0.0f;
 				if (node == liveState) {
-					progress = live->GetStateMachine().GetCurrentNormalizedTime(infos);
+					progress = liveMachine->GetCurrentNormalizedTime(infos);
 					progress = progress - std::floor(progress);
 				}
 				else {
-					progress = live->GetStateMachine().GetTransitionProgress();
+					progress = liveMachine->GetTransitionProgress();
 				}
 				const float barY = nodeMax.y - 4.0f * m_Zoom;
 				draw->AddRectFilled(ImVec2(min.x + 4.0f, barY), ImVec2(min.x + 4.0f + (nodeSize.x - 8.0f) * progress, nodeMax.y - 1.5f),
@@ -620,18 +721,32 @@ namespace Funke {
 		const ImVec4 surface = ImGui::GetStyleColorVec4(ImGuiCol_FrameBg);
 		drawNode(k_EntryNode, "Entry", WithAlpha(EditorTheme::Colors::Success(), 0.35f), false);
 		drawNode(k_AnyNode, "Any State", WithAlpha(EditorTheme::Colors::Info(), 0.35f), false);
-		for (size_t i = 0; i < m_Controller.States.size(); ++i) {
-			const AnimatorState& state = m_Controller.States[i];
-			drawNode(static_cast<int>(i), state.Name, ImGui::GetColorU32(surface), static_cast<int>(i) == m_Controller.DefaultState);
+		for (size_t i = 0; i < Graph().States.size(); ++i) {
+			const AnimatorState& state = Graph().States[i];
+			const ImU32 fill = state.UsesBlendTree ? WithAlpha(EditorTheme::Colors::Accent(), 0.22f) : ImGui::GetColorU32(surface);
+			drawNode(static_cast<int>(i), state.Name, fill, static_cast<int>(i) == Graph().DefaultState);
+			if (state.UsesBlendTree) {
+				// Three bars of growing length on the right edge mark a blend tree without crowding the name.
+				const ImVec2 min = NodeScreenPos(static_cast<int>(i));
+				const float unit = ImGui::GetFontSize() * 0.16f * m_Zoom;
+				const float right = min.x + nodeSize.x - unit * 2.5f;
+				const float midY = min.y + nodeSize.y * 0.5f;
+				const ImU32 glyph = ImGui::GetColorU32(EditorTheme::Colors::Accent());
+				for (int bar = 0; bar < 3; ++bar) {
+					const float y = midY + (static_cast<float>(bar) - 1.0f) * unit * 1.8f;
+					draw->AddLine(ImVec2(right - unit * (2.0f + bar * 1.5f), y), ImVec2(right, y), glyph, std::max(1.5f, unit * 0.8f));
+				}
+			}
 		}
 
-		if (m_Controller.States.empty()) {
+		if (Graph().States.empty()) {
 			const char* hint = "Right-click to create a state, or drop an .anim clip here";
 			const ImVec2 textSize = ImGui::CalcTextSize(hint);
 			draw->AddText(ImVec2(origin.x + (size.x - textSize.x) * 0.5f, origin.y + size.y * 0.75f), ImGui::GetColorU32(ImGuiCol_TextDisabled), hint);
 		}
 		draw->AddText(ImVec2(origin.x + 8.0f, origin.y + 6.0f), ImGui::GetColorU32(ImGuiCol_TextDisabled),
-			(m_ControllerName + (live ? "  -  live" : "")).c_str());
+			(m_ControllerName + "  /  " + (m_SelectedLayer == 0 ? std::string("Base Layer") : m_Controller.Layers[m_SelectedLayer - 1].Name)
+				+ (live ? "  -  live" : "")).c_str());
 		draw->PopClipRect();
 
 		ImGuiIO& io = ImGui::GetIO();
@@ -653,8 +768,8 @@ namespace Funke {
 					t.HasExitTime = m_MakingTransitionFrom != k_AnyNode;
 					t.ExitTime = 0.75f;
 					t.Duration = 0.25f;
-					m_Controller.Transitions.push_back(t);
-					m_SelectedTransition = static_cast<int>(m_Controller.Transitions.size()) - 1;
+					Graph().Transitions.push_back(t);
+					m_SelectedTransition = static_cast<int>(Graph().Transitions.size()) - 1;
 					m_SelectedNode = k_NoNode;
 					CommitEdit();
 				}
@@ -674,7 +789,9 @@ namespace Funke {
 		}
 		if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
 			const int node = HitNode(mouse);
-			if (node >= 0 && m_Controller.States[static_cast<size_t>(node)].Clip != 0) m_OpenClipRequest = m_Controller.States[static_cast<size_t>(node)].Clip;
+			if (node >= 0) {
+				if (const uint64_t clip = EditableClip(Graph().States[static_cast<size_t>(node)]); clip != 0) m_OpenClipRequest = clip;
+			}
 		}
 		if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) m_Panning = true;
 		if (m_Panning) {
@@ -710,12 +827,12 @@ namespace Funke {
 				if (ImGui::MenuItem("Make Transition")) m_MakingTransitionFrom = m_ContextNode;
 			}
 			if (m_ContextNode >= 0) {
-				if (ImGui::MenuItem("Set as Default State", nullptr, false, m_ContextNode != m_Controller.DefaultState)) {
+				if (ImGui::MenuItem("Set as Default State", nullptr, false, m_ContextNode != Graph().DefaultState)) {
 					BeginEdit();
-					m_Controller.DefaultState = m_ContextNode;
+					Graph().DefaultState = m_ContextNode;
 					CommitEdit();
 				}
-				const uint64_t clip = m_Controller.States[static_cast<size_t>(m_ContextNode)].Clip;
+				const uint64_t clip = EditableClip(Graph().States[static_cast<size_t>(m_ContextNode)]);
 				if (ImGui::MenuItem("Edit Clip", nullptr, false, clip != 0)) m_OpenClipRequest = clip;
 				ImGui::Separator();
 				if (ImGui::MenuItem("Delete State", "Del")) DeleteSelection();
@@ -725,6 +842,19 @@ namespace Funke {
 			}
 			else if (m_ContextNode == k_NoNode) {
 				if (ImGui::MenuItem("Create State")) CreateState({ m_ContextPosition.x, m_ContextPosition.y }, 0, "New State");
+				const std::vector<std::string> rigClips = RigClipNames();
+				if (ImGui::MenuItem("Add States From Model", nullptr, false, !rigClips.empty())) AddStatesFromModel({ m_ContextPosition.x, m_ContextPosition.y });
+				if (rigClips.empty()) EditorUI::Tooltip("Select an Animator whose entity (or a child) has a Skinned Mesh Renderer with an animated model");
+				if (ImGui::MenuItem("Create Blend Tree")) {
+					CreateState({ m_ContextPosition.x, m_ContextPosition.y }, 0, "Blend Tree");
+					// CreateState already committed one undo step; the tree setup belongs to it.
+					AnimatorState& created = Graph().States.back();
+					created.UsesBlendTree = true;
+					for (const AnimatorParameter& p : m_Controller.Parameters) {
+						if (IsBlendParameter(p)) { created.BlendTree.Parameter = p.Name; break; }
+					}
+					CommitEdit();
+				}
 				if (ImGui::MenuItem("Frame All", "F")) FrameAll(size);
 			}
 			ImGui::EndPopup();
@@ -734,10 +864,10 @@ namespace Funke {
 	void AnimatorWindow::RenderDetails(float width, float height) {
 		(void)width;
 		(void)height;
-		if (m_SelectedTransition >= 0 && m_SelectedTransition < static_cast<int>(m_Controller.Transitions.size())) {
+		if (m_SelectedTransition >= 0 && m_SelectedTransition < static_cast<int>(Graph().Transitions.size())) {
 			RenderTransitionDetails(m_SelectedTransition);
 		}
-		else if (m_SelectedNode >= 0 && m_SelectedNode < static_cast<int>(m_Controller.States.size())) {
+		else if (m_SelectedNode >= 0 && m_SelectedNode < static_cast<int>(Graph().States.size())) {
 			RenderStateDetails(m_SelectedNode);
 		}
 		else if (m_SelectedNode == k_AnyNode) {
@@ -748,56 +878,296 @@ namespace Funke {
 			ImGui::TextUnformatted("Entry");
 			ImGui::TextWrapped("The Animator starts in the default state (orange arrow). Right-click a state to change it.");
 		}
+		else if (m_SelectedLayer > 0 && m_SelectedLayer <= m_Controller.Layers.size()) {
+			RenderLayerDetails(m_SelectedLayer);
+		}
 		else {
 			EditorUI::EmptyState("Nothing selected", "Select a state or a transition.");
 		}
 	}
 
+	void AnimatorWindow::SelectLayer(size_t layer) {
+		if (layer > m_Controller.Layers.size() || layer == m_SelectedLayer) return;
+		m_SelectedLayer = layer;
+		m_SelectedNode = k_NoNode;
+		m_SelectedTransition = -1;
+		m_MakingTransitionFrom = k_NoNode;
+		m_FrameOnNextDraw = true;
+	}
+
+	void AnimatorWindow::RenderLayers(float width) {
+		AnimatorRuntime* live = LiveRuntime();
+		ImGui::AlignTextToFramePadding();
+		ImGui::TextUnformatted("Layers");
+		ImGui::SameLine(width - ImGui::GetFrameHeight() - ImGui::GetStyle().WindowPadding.x * 2.0f);
+		ImGui::BeginDisabled(m_Controller.Layers.size() >= static_cast<size_t>(k_MaxAnimatorLayers));
+		if (EditorUI::IconButton("##AddLayer", "plus", "Add layer")) {
+			BeginEdit();
+			AnimatorLayer layer;
+			layer.Name = "New Layer";
+			for (int i = 1; m_Controller.FindLayer(layer.Name) >= 0; ++i) layer.Name = "New Layer " + std::to_string(i);
+			m_Controller.Layers.push_back(std::move(layer));
+			CommitEdit();
+			SelectLayer(m_Controller.Layers.size());
+		}
+		ImGui::EndDisabled();
+		ImGui::Separator();
+
+		int removeLayer = -1;
+		for (size_t i = 0; i <= m_Controller.Layers.size(); ++i) {
+			ImGui::PushID(static_cast<int>(i) + 30000);
+			std::string label = i == 0 ? std::string("Base Layer") : m_Controller.Layers[i - 1].Name;
+			if (live && i > 0) {
+				char weight[32];
+				std::snprintf(weight, sizeof(weight), "  (%.2f)", live->GetLayerWeight(i));
+				label += weight;
+			}
+			if (ImGui::Selectable(label.c_str(), m_SelectedLayer == i)) SelectLayer(i);
+			if (i > 0 && ImGui::BeginPopupContextItem("##LayerMenu")) {
+				if (ImGui::MenuItem("Move Up", nullptr, false, i > 1)) {
+					BeginEdit();
+					std::swap(m_Controller.Layers[i - 1], m_Controller.Layers[i - 2]);
+					CommitEdit();
+					SelectLayer(i - 1);
+				}
+				if (ImGui::MenuItem("Move Down", nullptr, false, i < m_Controller.Layers.size())) {
+					BeginEdit();
+					std::swap(m_Controller.Layers[i - 1], m_Controller.Layers[i]);
+					CommitEdit();
+					SelectLayer(i + 1);
+				}
+				ImGui::Separator();
+				if (ImGui::MenuItem("Delete Layer")) removeLayer = static_cast<int>(i);
+				ImGui::EndPopup();
+			}
+			ImGui::PopID();
+		}
+		if (m_Controller.Layers.empty()) ImGui::TextWrapped("Add a layer to play a second state machine on top, e.g. an upper body that waves while the legs run.");
+		if (removeLayer > 0) {
+			BeginEdit();
+			m_Controller.Layers.erase(m_Controller.Layers.begin() + (removeLayer - 1));
+			m_SelectedLayer = 0;
+			m_SelectedNode = k_NoNode;
+			m_SelectedTransition = -1;
+			m_FrameOnNextDraw = true;
+			CommitEdit();
+		}
+	}
+
+	void AnimatorWindow::RenderLayerDetails(size_t layerIndex) {
+		AnimatorLayer& layer = m_Controller.Layers[layerIndex - 1];
+		AnimatorRuntime* live = LiveRuntime();
+		ImGui::PushID(static_cast<int>(layerIndex) + 40000);
+		ImGui::TextDisabled("Layer");
+
+		char name[96];
+		std::snprintf(name, sizeof(name), "%s", layer.Name.c_str());
+		ImGuiUtils::BeginInspectorFieldRow("Name");
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::InputText("##LayerName", name, sizeof(name));
+		if (ImGui::IsItemDeactivatedAfterEdit() && layer.Name != name && name[0] != '\0' && m_Controller.FindLayer(name) < 0) {
+			BeginEdit();
+			m_Controller.Layers[layerIndex - 1].Name = name;
+			CommitEdit();
+		}
+
+		ImGuiUtils::BeginInspectorFieldRow("Weight");
+		ImGui::SetNextItemWidth(-1.0f);
+		float weight = layer.Weight;
+		ImGui::BeginDisabled(!layer.WeightParameter.empty());
+		if (ImGui::SliderFloat("##LayerWeight", &weight, 0.0f, 1.0f, "%.2f")) {
+			if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
+			m_Controller.Layers[layerIndex - 1].Weight = std::clamp(weight, 0.0f, 1.0f);
+			LiveEdit();
+		}
+		if (ImGui::IsItemDeactivatedAfterEdit()) { CommitEdit(); m_DragEditStarted = false; }
+		ImGui::EndDisabled();
+		EditorUI::Tooltip("0 = the layer has no effect, 1 = full effect");
+
+		ImGuiUtils::BeginInspectorFieldRow("Weight Parameter");
+		ImGui::SetNextItemWidth(-1.0f);
+		const std::string preview = layer.WeightParameter.empty() ? std::string("None (use Weight)") : layer.WeightParameter;
+		if (EditorUI::BeginCombo("##WeightParameter", preview.c_str())) {
+			if (ImGui::Selectable("None (use Weight)", layer.WeightParameter.empty())) {
+				BeginEdit();
+				m_Controller.Layers[layerIndex - 1].WeightParameter.clear();
+				CommitEdit();
+			}
+			for (const AnimatorParameter& p : m_Controller.Parameters) {
+				if (p.Type != AnimatorParameterType::Float) continue;
+				if (ImGui::Selectable(p.Name.c_str(), p.Name == layer.WeightParameter)) {
+					BeginEdit();
+					m_Controller.Layers[layerIndex - 1].WeightParameter = p.Name;
+					CommitEdit();
+				}
+			}
+			EditorUI::EndCombo();
+		}
+		EditorUI::Tooltip("A Float parameter (0..1) that sets the weight while playing, e.g. to fade an aim layer in from a script");
+
+		ImGuiUtils::BeginInspectorFieldRow("Blending");
+		ImGui::SetNextItemWidth(-1.0f);
+		static const char* k_BlendingLabels[] = { "Override", "Additive" };
+		int blending = static_cast<int>(layer.Blending);
+		if (ImGui::Combo("##Blending", &blending, k_BlendingLabels, 2)) {
+			BeginEdit();
+			m_Controller.Layers[layerIndex - 1].Blending = static_cast<AnimatorLayerBlending>(blending);
+			CommitEdit();
+		}
+		EditorUI::Tooltip("Override replaces what the layers below animate; Additive adds each clip's change from its first frame");
+		if (live) ImGui::TextDisabled("Live weight: %.2f", live->GetLayerWeight(layerIndex));
+
+		// Bone mask: names of the rig's nodes; each includes everything below it.
+		ImGui::Spacing();
+		ImGui::TextDisabled("Mask: Bones");
+		ImGui::Separator();
+		const std::vector<std::string> nodes = RigNodeNames();
+		int removeBone = -1;
+		for (size_t b = 0; b < layer.Mask.Bones.size(); ++b) {
+			ImGui::PushID(static_cast<int>(b));
+			const bool known = nodes.empty() || std::find(nodes.begin(), nodes.end(), layer.Mask.Bones[b]) != nodes.end();
+			ImGui::AlignTextToFramePadding();
+			if (known) ImGui::TextUnformatted(layer.Mask.Bones[b].c_str());
+			else ImGui::TextColored(EditorTheme::Colors::Warning(), "%s (missing)", layer.Mask.Bones[b].c_str());
+			ImGui::SameLine(ImGui::GetContentRegionAvail().x + ImGui::GetCursorPosX() - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x);
+			if (EditorUI::IconButton("##RemoveBone", "minus", "Remove bone")) removeBone = static_cast<int>(b);
+			ImGui::PopID();
+		}
+		if (layer.Mask.Bones.empty()) ImGui::TextDisabled("All bones");
+		if (removeBone >= 0) {
+			BeginEdit();
+			auto& bones = m_Controller.Layers[layerIndex - 1].Mask.Bones;
+			bones.erase(bones.begin() + removeBone);
+			CommitEdit();
+		}
+		ImGui::SetNextItemWidth(-1.0f);
+		ImGui::BeginDisabled(nodes.empty());
+		if (EditorUI::BeginCombo("##AddBone", "Add Bone...")) {
+			for (const std::string& node : nodes) {
+				const auto& bones = m_Controller.Layers[layerIndex - 1].Mask.Bones;
+				if (std::find(bones.begin(), bones.end(), node) != bones.end()) continue;
+				if (ImGui::Selectable(node.c_str())) {
+					BeginEdit();
+					m_Controller.Layers[layerIndex - 1].Mask.Bones.push_back(node);
+					CommitEdit();
+				}
+			}
+			EditorUI::EndCombo();
+		}
+		ImGui::EndDisabled();
+		if (nodes.empty()) EditorUI::Tooltip("Select an Animator whose entity (or a child) has a Skinned Mesh Renderer with a rigged model");
+
+		// Entity mask: paths as in .anim tracks; each includes its children, "" is the Animator's own entity.
+		ImGui::Spacing();
+		ImGui::TextDisabled("Mask: Entities");
+		ImGui::Separator();
+		int removePath = -1;
+		for (size_t p = 0; p < layer.Mask.Paths.size(); ++p) {
+			ImGui::PushID(static_cast<int>(p) + 50000);
+			char path[160];
+			std::snprintf(path, sizeof(path), "%s", layer.Mask.Paths[p].c_str());
+			ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x);
+			ImGui::InputTextWithHint("##Path", "(this entity)", path, sizeof(path));
+			if (ImGui::IsItemDeactivatedAfterEdit() && layer.Mask.Paths[p] != path) {
+				BeginEdit();
+				m_Controller.Layers[layerIndex - 1].Mask.Paths[p] = path;
+				CommitEdit();
+			}
+			EditorUI::Tooltip("Child path like Arm/Hand; it includes the children below it. Empty = the Animator's entity alone");
+			ImGui::SameLine();
+			if (EditorUI::IconButton("##RemovePath", "minus", "Remove entity")) removePath = static_cast<int>(p);
+			ImGui::PopID();
+		}
+		if (layer.Mask.Paths.empty()) ImGui::TextDisabled("All entities");
+		if (removePath >= 0) {
+			BeginEdit();
+			auto& paths = m_Controller.Layers[layerIndex - 1].Mask.Paths;
+			paths.erase(paths.begin() + removePath);
+			CommitEdit();
+		}
+		if (EditorUI::Button("Add Entity Path")) {
+			BeginEdit();
+			m_Controller.Layers[layerIndex - 1].Mask.Paths.push_back({});
+			CommitEdit();
+		}
+
+		ImGui::Spacing();
+		if (EditorUI::Button("Delete Layer", EditorUI::ButtonVariant::Danger)) {
+			BeginEdit();
+			m_Controller.Layers.erase(m_Controller.Layers.begin() + static_cast<std::ptrdiff_t>(layerIndex - 1));
+			m_SelectedLayer = 0;
+			m_FrameOnNextDraw = true;
+			CommitEdit();
+		}
+		ImGui::PopID();
+	}
+
+	std::vector<std::string> AnimatorWindow::RigNodeNames() const {
+		std::vector<std::string> names;
+#if FUNKE_WITH_3D
+		if (!m_Scene || !m_Scene->GetRegistry().valid(m_Animator)) return names;
+		const SkinnedMeshRendererComponent* rig = FindRig(*m_Scene, m_Animator, true);
+		const MeshAsset* asset = rig ? MeshLibrary::Get(rig->Model) : nullptr;
+		if (asset && asset->Skin) {
+			// Parents first, like the hierarchy.
+			for (uint32_t node : asset->Skin->NodeOrder) {
+				if (node < asset->Skin->Nodes.size()) names.push_back(asset->Skin->Nodes[node].Name);
+			}
+		}
+#endif
+		return names;
+	}
+
 	void AnimatorWindow::RenderStateDetails(int stateIndex) {
-		AnimatorState& state = m_Controller.States[static_cast<size_t>(stateIndex)];
+		AnimatorState& state = Graph().States[static_cast<size_t>(stateIndex)];
 		ImGui::PushID(stateIndex);
-		ImGui::TextDisabled(stateIndex == m_Controller.DefaultState ? "State (default)" : "State");
+		ImGui::TextDisabled(stateIndex == Graph().DefaultState ? "State (default)" : "State");
 
 		char name[96];
 		std::snprintf(name, sizeof(name), "%s", state.Name.c_str());
 		ImGuiUtils::BeginInspectorFieldRow("Name");
 		ImGui::SetNextItemWidth(-1.0f);
 		ImGui::InputText("##Name", name, sizeof(name));
-		if (ImGui::IsItemDeactivatedAfterEdit() && state.Name != name && name[0] != '\0' && m_Controller.FindState(name) < 0) {
+		if (ImGui::IsItemDeactivatedAfterEdit() && state.Name != name && name[0] != '\0' && Graph().FindState(name) < 0) {
 			BeginEdit();
-			m_Controller.States[static_cast<size_t>(stateIndex)].Name = name;
+			Graph().States[static_cast<size_t>(stateIndex)].Name = name;
 			CommitEdit();
 		}
 
-		const int index = stateIndex;
-		AnimatorWindow* self = this;
-		PropertyDescriptor clip;
-		clip.Name = "Clip";
-		clip.DisplayName = "Clip";
-		clip.Type = PropertyType::AssetRef;
-		clip.Metadata.AssetKindFilter = AssetKind::AnimationClip;
-		clip.Get = [self, index](const Entity&) -> PropertyValue {
-			PropertyValue v;
-			v.Type = PropertyType::AssetRef;
-			v.UIntValue = index < static_cast<int>(self->m_Controller.States.size()) ? self->m_Controller.States[static_cast<size_t>(index)].Clip : 0;
-			return v;
-		};
-		clip.Set = [self, index](Entity&, const PropertyValue& v) {
-			if (index >= static_cast<int>(self->m_Controller.States.size())) return;
-			self->BeginEdit();
-			AnimationClipLibrary::Invalidate(v.UIntValue);
-			self->m_Controller.States[static_cast<size_t>(index)].Clip = v.UIntValue;
-			self->CommitEdit();
-		};
-		const Entity placeholder = Entity::Null;
-		PropertyDrawer::Draw(std::span<const Entity>(&placeholder, 1), clip, "animctrl:" + std::to_string(m_ControllerGuid) + ".state" + std::to_string(stateIndex) + ".Clip");
+		ImGuiUtils::BeginInspectorFieldRow("Motion");
+		ImGui::SetNextItemWidth(-1.0f);
+		static const char* k_MotionLabels[] = { "Clip", "Blend Tree" };
+		int motionKind = state.UsesBlendTree ? 1 : 0;
+		if (ImGui::Combo("##Motion", &motionKind, k_MotionLabels, 2)) {
+			BeginEdit();
+			AnimatorState& edited = Graph().States[static_cast<size_t>(stateIndex)];
+			edited.UsesBlendTree = motionKind == 1;
+			// A new tree starts from the state's clip and the first parameter that can drive it.
+			if (edited.UsesBlendTree && edited.BlendTree.Motions.empty() && edited.Clip != 0) {
+				edited.BlendTree.Motions.push_back({ edited.Clip, 0.0f, 1.0f });
+			}
+			if (edited.UsesBlendTree && edited.BlendTree.Parameter.empty()) {
+				for (const AnimatorParameter& p : m_Controller.Parameters) {
+					if (IsBlendParameter(p)) { edited.BlendTree.Parameter = p.Name; break; }
+				}
+			}
+			CommitEdit();
+		}
+		EditorUI::Tooltip("A blend tree mixes several clips by a Float or Int parameter, e.g. Idle / Walk / Run by Speed");
+
+		if (Graph().States[static_cast<size_t>(stateIndex)].UsesBlendTree) {
+			RenderBlendTreeDetails(stateIndex);
+		}
+		else {
+			RenderStateClipField(stateIndex);
+		}
 
 		ImGuiUtils::BeginInspectorFieldRow("Speed");
 		ImGui::SetNextItemWidth(-1.0f);
 		float speed = state.Speed;
 		if (ImGui::DragFloat("##Speed", &speed, 0.01f, -10.0f, 10.0f, "%.2f")) {
 			if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
-			m_Controller.States[static_cast<size_t>(stateIndex)].Speed = speed;
+			Graph().States[static_cast<size_t>(stateIndex)].Speed = speed;
 			LiveEdit();
 		}
 		if (ImGui::IsItemDeactivatedAfterEdit()) { CommitEdit(); m_DragEditStarted = false; }
@@ -808,29 +1178,29 @@ namespace Funke {
 		int loop = static_cast<int>(state.Loop);
 		if (ImGui::Combo("##Loop", &loop, k_LoopLabels, 3)) {
 			BeginEdit();
-			m_Controller.States[static_cast<size_t>(stateIndex)].Loop = static_cast<AnimatorStateLoop>(loop);
+			Graph().States[static_cast<size_t>(stateIndex)].Loop = static_cast<AnimatorStateLoop>(loop);
 			CommitEdit();
 		}
 
-		if (stateIndex != m_Controller.DefaultState && EditorUI::Button("Set as Default State")) {
+		if (stateIndex != Graph().DefaultState && EditorUI::Button("Set as Default State")) {
 			BeginEdit();
-			m_Controller.DefaultState = stateIndex;
+			Graph().DefaultState = stateIndex;
 			CommitEdit();
 		}
-		if (state.Clip != 0) {
+		if (const uint64_t editable = EditableClip(Graph().States[static_cast<size_t>(stateIndex)]); editable != 0) {
 			ImGui::SameLine();
-			if (EditorUI::Button("Edit Clip")) m_OpenClipRequest = state.Clip;
+			if (EditorUI::Button("Edit Clip")) m_OpenClipRequest = editable;
 		}
 
 		ImGui::Spacing();
 		ImGui::TextDisabled("Transitions");
 		ImGui::Separator();
 		bool any = false;
-		for (size_t i = 0; i < m_Controller.Transitions.size(); ++i) {
-			const AnimatorTransition& t = m_Controller.Transitions[i];
+		for (size_t i = 0; i < Graph().Transitions.size(); ++i) {
+			const AnimatorTransition& t = Graph().Transitions[i];
 			if (t.From != stateIndex) continue;
 			any = true;
-			const std::string label = "-> " + m_Controller.States[static_cast<size_t>(t.To)].Name + "##t" + std::to_string(i);
+			const std::string label = "-> " + Graph().States[static_cast<size_t>(t.To)].Name + "##t" + std::to_string(i);
 			if (ImGui::Selectable(label.c_str())) {
 				m_SelectedTransition = static_cast<int>(i);
 				m_SelectedNode = k_NoNode;
@@ -840,11 +1210,223 @@ namespace Funke {
 		ImGui::PopID();
 	}
 
+	void AnimatorWindow::RenderStateClipField(int stateIndex) {
+		AnimatorWindow* self = this;
+		PropertyDescriptor clip;
+		clip.Name = "Clip";
+		clip.DisplayName = "Clip";
+		clip.Type = PropertyType::AssetRef;
+		clip.Metadata.AssetKindFilter = AssetKind::AnimationClip;
+		clip.Get = [self, stateIndex](const Entity&) -> PropertyValue {
+			PropertyValue v;
+			v.Type = PropertyType::AssetRef;
+			v.UIntValue = stateIndex < static_cast<int>(self->Graph().States.size()) ? self->Graph().States[static_cast<size_t>(stateIndex)].Clip : 0;
+			return v;
+		};
+		clip.Set = [self, stateIndex](Entity&, const PropertyValue& v) {
+			if (stateIndex >= static_cast<int>(self->Graph().States.size())) return;
+			self->BeginEdit();
+			AnimationClipLibrary::Invalidate(v.UIntValue);
+			self->Graph().States[static_cast<size_t>(stateIndex)].Clip = v.UIntValue;
+			self->CommitEdit();
+		};
+		const Entity placeholder = Entity::Null;
+		const bool usesModelClip = !Graph().States[static_cast<size_t>(stateIndex)].ModelClip.empty();
+		ImGui::BeginDisabled(usesModelClip);
+		PropertyDrawer::Draw(std::span<const Entity>(&placeholder, 1), clip, "animctrl:" + std::to_string(m_ControllerGuid) + ".state" + std::to_string(stateIndex) + ".Clip");
+		ImGui::EndDisabled();
+
+		const std::vector<std::string> rigClips = RigClipNames();
+		if (rigClips.empty() && !usesModelClip) return;
+		ImGuiUtils::BeginInspectorFieldRow("Model Clip");
+		ImGui::SetNextItemWidth(-1.0f);
+		std::string value = Graph().States[static_cast<size_t>(stateIndex)].ModelClip;
+		if (ModelClipCombo("##ModelClip", rigClips, value)) {
+			BeginEdit();
+			Graph().States[static_cast<size_t>(stateIndex)].ModelClip = value;
+			CommitEdit();
+		}
+		EditorUI::Tooltip("An animation of the glTF model on this Animator's Skinned Mesh Renderer; used instead of Clip");
+	}
+
+	void AnimatorWindow::AddStatesFromModel(const glm::vec2& position) {
+		const std::vector<std::string> rigClips = RigClipNames();
+		BeginEdit();
+		int added = 0;
+		for (const std::string& name : rigClips) {
+			const bool exists = std::any_of(Graph().States.begin(), Graph().States.end(),
+				[&](const AnimatorState& s) { return s.ModelClip == name; });
+			if (exists) continue;
+			AnimatorState state;
+			state.Name = name.empty() ? std::string("Clip") : name;
+			const std::string base = state.Name;
+			for (int i = 1; Graph().FindState(state.Name) >= 0; ++i) state.Name = base + " " + std::to_string(i);
+			state.ModelClip = name;
+			// A column of nodes, four per row.
+			state.Position = position + glm::vec2(static_cast<float>(added % 4) * 220.0f, static_cast<float>(added / 4) * 90.0f);
+			Graph().States.push_back(std::move(state));
+			++added;
+		}
+		if (added == 0) {
+			m_UndoStack.pop_back();
+			return;
+		}
+		if (Graph().States.size() == static_cast<size_t>(added)) Graph().DefaultState = 0;
+		m_SelectedNode = k_NoNode;
+		m_SelectedTransition = -1;
+		CommitEdit();
+	}
+
+	void AnimatorWindow::RenderBlendTreeDetails(int stateIndex) {
+		const AnimatorBlendTree& tree = Graph().States[static_cast<size_t>(stateIndex)].BlendTree;
+		AnimatorRuntime* live = LiveRuntime();
+
+		ImGuiUtils::BeginInspectorFieldRow("Parameter");
+		ImGui::SetNextItemWidth(-1.0f);
+		const int parameterIndex = m_Controller.FindParameter(tree.Parameter);
+		const bool parameterValid = parameterIndex >= 0 && IsBlendParameter(m_Controller.Parameters[static_cast<size_t>(parameterIndex)]);
+		const std::string preview = tree.Parameter.empty() ? std::string("None")
+			: parameterValid ? tree.Parameter
+			: tree.Parameter + (parameterIndex >= 0 ? " (not Float/Int)" : " (missing)");
+		if (EditorUI::BeginCombo("##BlendParameter", preview.c_str())) {
+			for (const AnimatorParameter& p : m_Controller.Parameters) {
+				if (!IsBlendParameter(p)) continue;
+				if (ImGui::Selectable(p.Name.c_str(), p.Name == tree.Parameter)) {
+					BeginEdit();
+					Graph().States[static_cast<size_t>(stateIndex)].BlendTree.Parameter = p.Name;
+					CommitEdit();
+				}
+			}
+			EditorUI::EndCombo();
+		}
+		EditorUI::Tooltip("Float or Int parameter that picks the mix; scripts set it with SetFloat / SetInteger");
+		if (!parameterValid) {
+			ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Colors::Warning());
+			ImGui::TextWrapped(m_Controller.Parameters.empty() || parameterIndex < 0
+				? "Add a Float parameter (left) and pick it here."
+				: "Blend trees need a Float or Int parameter.");
+			ImGui::PopStyleColor();
+		}
+
+		ImGui::Spacing();
+		ImGui::TextDisabled("Motions");
+		ImGui::Separator();
+		const std::span<const float> weights = live ? live->GetBlendWeights(stateIndex, m_SelectedLayer) : std::span<const float>{};
+		const std::vector<std::string> rigClips = RigClipNames();
+		int removeMotion = -1;
+		const size_t motionCount = tree.Motions.size();
+		for (size_t m = 0; m < motionCount; ++m) {
+			const AnimatorBlendMotion& motion = Graph().States[static_cast<size_t>(stateIndex)].BlendTree.Motions[m];
+			ImGui::PushID(static_cast<int>(m) + 20000);
+
+			AnimatorWindow* self = this;
+			const size_t motionIndex = m;
+			PropertyDescriptor clip;
+			clip.Name = "Clip";
+			clip.DisplayName = "Clip";
+			clip.Type = PropertyType::AssetRef;
+			clip.Metadata.AssetKindFilter = AssetKind::AnimationClip;
+			clip.Get = [self, stateIndex, motionIndex](const Entity&) -> PropertyValue {
+				PropertyValue v;
+				v.Type = PropertyType::AssetRef;
+				const auto& states = self->Graph().States;
+				if (stateIndex < static_cast<int>(states.size()) && motionIndex < states[static_cast<size_t>(stateIndex)].BlendTree.Motions.size()) {
+					v.UIntValue = states[static_cast<size_t>(stateIndex)].BlendTree.Motions[motionIndex].Clip;
+				}
+				return v;
+			};
+			clip.Set = [self, stateIndex, motionIndex](Entity&, const PropertyValue& v) {
+				auto& states = self->Graph().States;
+				if (stateIndex >= static_cast<int>(states.size()) || motionIndex >= states[static_cast<size_t>(stateIndex)].BlendTree.Motions.size()) return;
+				self->BeginEdit();
+				AnimationClipLibrary::Invalidate(v.UIntValue);
+				states[static_cast<size_t>(stateIndex)].BlendTree.Motions[motionIndex].Clip = v.UIntValue;
+				self->CommitEdit();
+			};
+			const Entity placeholder = Entity::Null;
+			ImGui::BeginDisabled(!motion.ModelClip.empty());
+			PropertyDrawer::Draw(std::span<const Entity>(&placeholder, 1), clip,
+				"animctrl:" + std::to_string(m_ControllerGuid) + ".state" + std::to_string(stateIndex) + ".motion" + std::to_string(m) + ".Clip");
+			ImGui::EndDisabled();
+			if (!rigClips.empty() || !motion.ModelClip.empty()) {
+				ImGuiUtils::BeginInspectorFieldRow("Model Clip");
+				ImGui::SetNextItemWidth(-1.0f);
+				std::string value = motion.ModelClip;
+				if (ModelClipCombo("##MotionModelClip", rigClips, value)) {
+					BeginEdit();
+					Graph().States[static_cast<size_t>(stateIndex)].BlendTree.Motions[m].ModelClip = value;
+					CommitEdit();
+				}
+			}
+
+			const float rowWidth = ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemSpacing.x;
+			ImGui::SetNextItemWidth(rowWidth * 0.5f - ImGui::GetStyle().ItemSpacing.x);
+			float threshold = motion.Threshold;
+			if (ImGui::DragFloat("##Threshold", &threshold, 0.01f, 0.0f, 0.0f, "at %.2f")) {
+				if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
+				Graph().States[static_cast<size_t>(stateIndex)].BlendTree.Motions[m].Threshold = threshold;
+				LiveEdit();
+			}
+			if (ImGui::IsItemDeactivatedAfterEdit()) { CommitEdit(); m_DragEditStarted = false; }
+			EditorUI::Tooltip("Threshold: the parameter value at which this clip plays alone");
+			ImGui::SameLine();
+			ImGui::SetNextItemWidth(rowWidth * 0.5f);
+			float speed = motion.Speed;
+			if (ImGui::DragFloat("##MotionSpeed", &speed, 0.01f, 0.01f, 10.0f, "x%.2f")) {
+				if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
+				Graph().States[static_cast<size_t>(stateIndex)].BlendTree.Motions[m].Speed = std::max(speed, 0.01f);
+				LiveEdit();
+			}
+			if (ImGui::IsItemDeactivatedAfterEdit()) { CommitEdit(); m_DragEditStarted = false; }
+			EditorUI::Tooltip("Playback rate of this clip in the mix");
+			ImGui::SameLine();
+			if (EditorUI::IconButton("##RemoveMotion", "minus", "Remove motion")) removeMotion = static_cast<int>(m);
+
+			if (m < weights.size()) {
+				// Live weight of this motion.
+				const ImVec2 start = ImGui::GetCursorScreenPos();
+				const float width = ImGui::GetContentRegionAvail().x;
+				const float height = std::max(3.0f, ImGui::GetFontSize() * 0.25f);
+				ImDrawList* draw = ImGui::GetWindowDrawList();
+				draw->AddRectFilled(start, ImVec2(start.x + width, start.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg));
+				draw->AddRectFilled(start, ImVec2(start.x + width * std::clamp(weights[m], 0.0f, 1.0f), start.y + height),
+					ImGui::GetColorU32(EditorTheme::Colors::Accent()));
+				ImGui::Dummy(ImVec2(width, height));
+			}
+			ImGui::Spacing();
+			ImGui::PopID();
+		}
+		if (motionCount == 0) ImGui::TextDisabled("No motions yet.");
+		if (removeMotion >= 0) {
+			BeginEdit();
+			auto& motions = Graph().States[static_cast<size_t>(stateIndex)].BlendTree.Motions;
+			motions.erase(motions.begin() + removeMotion);
+			CommitEdit();
+		}
+		if (EditorUI::Button("Add Motion")) {
+			BeginEdit();
+			auto& motions = Graph().States[static_cast<size_t>(stateIndex)].BlendTree.Motions;
+			// Continues the spacing of the last two thresholds (0, 1, 2, ... for a new tree).
+			float next = 0.0f;
+			if (motions.size() >= 2) next = motions.back().Threshold + (motions.back().Threshold - motions[motions.size() - 2].Threshold);
+			else if (motions.size() == 1) next = motions.back().Threshold + 1.0f;
+			motions.push_back({ 0, next, 1.0f });
+			CommitEdit();
+		}
+		if (live && parameterValid) {
+			ImGui::SameLine();
+			const AnimatorParameter& p = m_Controller.Parameters[static_cast<size_t>(parameterIndex)];
+			const float value = p.Type == AnimatorParameterType::Int ? static_cast<float>(live->GetStateMachine().GetInt(p.Name))
+				: live->GetStateMachine().GetFloat(p.Name);
+			ImGui::TextDisabled("%s = %.2f", p.Name.c_str(), value);
+		}
+	}
+
 	void AnimatorWindow::RenderTransitionDetails(int transitionIndex) {
-		AnimatorTransition& t = m_Controller.Transitions[static_cast<size_t>(transitionIndex)];
+		AnimatorTransition& t = Graph().Transitions[static_cast<size_t>(transitionIndex)];
 		ImGui::PushID(transitionIndex + 10000);
-		const std::string from = t.From == k_AnyNode ? std::string("Any State") : m_Controller.States[static_cast<size_t>(t.From)].Name;
-		const std::string to = m_Controller.States[static_cast<size_t>(t.To)].Name;
+		const std::string from = t.From == k_AnyNode ? std::string("Any State") : Graph().States[static_cast<size_t>(t.From)].Name;
+		const std::string to = Graph().States[static_cast<size_t>(t.To)].Name;
 		ImGui::TextDisabled("Transition");
 		ImGui::TextUnformatted((from + "  ->  " + to).c_str());
 		ImGui::Separator();
@@ -852,7 +1434,7 @@ namespace Funke {
 		bool hasExit = t.HasExitTime;
 		if (ImGuiUtils::Switch("Has Exit Time", &hasExit)) {
 			BeginEdit();
-			m_Controller.Transitions[static_cast<size_t>(transitionIndex)].HasExitTime = hasExit;
+			Graph().Transitions[static_cast<size_t>(transitionIndex)].HasExitTime = hasExit;
 			CommitEdit();
 		}
 		EditorUI::Tooltip("Waits until the source state reaches Exit Time (in clip lengths) before checking the conditions");
@@ -862,7 +1444,7 @@ namespace Funke {
 		float exitTime = t.ExitTime;
 		if (ImGui::DragFloat("##ExitTime", &exitTime, 0.01f, 0.0f, 100.0f, "%.2f")) {
 			if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
-			m_Controller.Transitions[static_cast<size_t>(transitionIndex)].ExitTime = std::max(exitTime, 0.0f);
+			Graph().Transitions[static_cast<size_t>(transitionIndex)].ExitTime = std::max(exitTime, 0.0f);
 			LiveEdit();
 		}
 		if (ImGui::IsItemDeactivatedAfterEdit()) { CommitEdit(); m_DragEditStarted = false; }
@@ -873,7 +1455,7 @@ namespace Funke {
 		float duration = t.Duration;
 		if (ImGui::DragFloat("##Duration", &duration, 0.01f, 0.0f, 10.0f, "%.2f s")) {
 			if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
-			m_Controller.Transitions[static_cast<size_t>(transitionIndex)].Duration = std::max(duration, 0.0f);
+			Graph().Transitions[static_cast<size_t>(transitionIndex)].Duration = std::max(duration, 0.0f);
 			LiveEdit();
 		}
 		if (ImGui::IsItemDeactivatedAfterEdit()) { CommitEdit(); m_DragEditStarted = false; }
@@ -883,7 +1465,7 @@ namespace Funke {
 			bool toSelf = t.CanTransitionToSelf;
 			if (ImGuiUtils::Switch("Can Transition To Self", &toSelf)) {
 				BeginEdit();
-				m_Controller.Transitions[static_cast<size_t>(transitionIndex)].CanTransitionToSelf = toSelf;
+				Graph().Transitions[static_cast<size_t>(transitionIndex)].CanTransitionToSelf = toSelf;
 				CommitEdit();
 			}
 		}
@@ -896,7 +1478,7 @@ namespace Funke {
 		}
 		int removeCondition = -1;
 		for (size_t c = 0; c < t.Conditions.size(); ++c) {
-			AnimatorCondition& condition = m_Controller.Transitions[static_cast<size_t>(transitionIndex)].Conditions[c];
+			AnimatorCondition& condition = Graph().Transitions[static_cast<size_t>(transitionIndex)].Conditions[c];
 			ImGui::PushID(static_cast<int>(c));
 			const int parameterIndex = m_Controller.FindParameter(condition.Parameter);
 			const AnimatorParameterType type = parameterIndex >= 0 ? m_Controller.Parameters[static_cast<size_t>(parameterIndex)].Type : AnimatorParameterType::Float;
@@ -908,7 +1490,7 @@ namespace Funke {
 				for (const AnimatorParameter& p : m_Controller.Parameters) {
 					if (ImGui::Selectable(p.Name.c_str(), p.Name == condition.Parameter)) {
 						BeginEdit();
-						AnimatorCondition& edited = m_Controller.Transitions[static_cast<size_t>(transitionIndex)].Conditions[c];
+						AnimatorCondition& edited = Graph().Transitions[static_cast<size_t>(transitionIndex)].Conditions[c];
 						edited.Parameter = p.Name;
 						const bool boolLike = p.Type == AnimatorParameterType::Bool || p.Type == AnimatorParameterType::Trigger;
 						if (boolLike && edited.Mode != AnimatorConditionMode::If && edited.Mode != AnimatorConditionMode::IfNot) edited.Mode = AnimatorConditionMode::If;
@@ -931,7 +1513,7 @@ namespace Funke {
 				for (AnimatorConditionMode mode : modes) {
 					if (ImGui::Selectable(type == AnimatorParameterType::Trigger ? "Set" : ConditionModeLabel(mode), mode == condition.Mode)) {
 						BeginEdit();
-						m_Controller.Transitions[static_cast<size_t>(transitionIndex)].Conditions[c].Mode = mode;
+						Graph().Transitions[static_cast<size_t>(transitionIndex)].Conditions[c].Mode = mode;
 						CommitEdit();
 					}
 				}
@@ -946,7 +1528,7 @@ namespace Funke {
 					: ImGui::DragFloat("##Threshold", &threshold, 0.01f, 0.0f, 0.0f, "%.2f");
 				if (changed) {
 					if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
-					m_Controller.Transitions[static_cast<size_t>(transitionIndex)].Conditions[c].Threshold = threshold;
+					Graph().Transitions[static_cast<size_t>(transitionIndex)].Conditions[c].Threshold = threshold;
 					LiveEdit();
 				}
 				if (ImGui::IsItemDeactivatedAfterEdit()) { CommitEdit(); m_DragEditStarted = false; }
@@ -957,7 +1539,7 @@ namespace Funke {
 		}
 		if (removeCondition >= 0) {
 			BeginEdit();
-			auto& conditions = m_Controller.Transitions[static_cast<size_t>(transitionIndex)].Conditions;
+			auto& conditions = Graph().Transitions[static_cast<size_t>(transitionIndex)].Conditions;
 			conditions.erase(conditions.begin() + removeCondition);
 			CommitEdit();
 		}
@@ -968,7 +1550,7 @@ namespace Funke {
 			const AnimatorParameter& p = m_Controller.Parameters.front();
 			condition.Parameter = p.Name;
 			condition.Mode = p.Type == AnimatorParameterType::Bool || p.Type == AnimatorParameterType::Trigger ? AnimatorConditionMode::If : AnimatorConditionMode::Greater;
-			m_Controller.Transitions[static_cast<size_t>(transitionIndex)].Conditions.push_back(condition);
+			Graph().Transitions[static_cast<size_t>(transitionIndex)].Conditions.push_back(condition);
 			CommitEdit();
 		}
 		ImGui::EndDisabled();
