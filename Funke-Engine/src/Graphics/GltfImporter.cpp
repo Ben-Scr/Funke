@@ -9,6 +9,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <deque>
@@ -85,6 +86,30 @@ namespace Funke {
 				}
 			}
 			return out;
+		}
+
+		bool HasUriScheme(std::string_view uri) {
+			if (uri.empty() || std::isalpha(static_cast<unsigned char>(uri.front())) == 0) return false;
+			for (size_t i = 1; i < uri.size(); ++i) {
+				const unsigned char c = static_cast<unsigned char>(uri[i]);
+				if (c == ':') return true;
+				if (std::isalnum(c) == 0 && c != '+' && c != '-' && c != '.') return false;
+			}
+			return false;
+		}
+
+		bool DecodeExternalUri(std::string_view uri, std::string& out) {
+			out = PercentDecode(uri);
+			if (out.empty() || out.find('\0') != std::string::npos || HasUriScheme(out)
+				|| out.front() == '/' || out.front() == '\\') return false;
+			size_t begin = 0;
+			while (begin <= out.size()) {
+				const size_t end = out.find_first_of("/\\", begin);
+				if (out.substr(begin, end - begin) == "..") return false;
+				if (end == std::string::npos) break;
+				begin = end + 1;
+			}
+			return true;
 		}
 
 		class Importer {
@@ -176,8 +201,14 @@ namespace Funke {
 							return Fail("buffer " + std::to_string(i) + " has an unsupported data uri");
 						}
 					}
-					else if (!m_ReadExternal || !m_ReadExternal(PercentDecode(uri), data)) {
-						return Fail("could not read buffer '" + uri + "'");
+					else {
+						std::string externalUri;
+						if (!DecodeExternalUri(uri, externalUri)) {
+							return Fail("buffer " + std::to_string(i) + " has an unsafe external uri");
+						}
+						if (!m_ReadExternal || !m_ReadExternal(externalUri, data)) {
+							return Fail("could not read buffer '" + uri + "'");
+						}
 					}
 					if (byteLength < 0 || data.size() < static_cast<size_t>(byteLength)) {
 						return Fail("buffer " + std::to_string(i) + " is shorter than its byteLength");
