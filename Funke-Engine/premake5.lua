@@ -93,6 +93,7 @@ project "Funke-Engine"
             "src/Scene/BuiltInComponentRegistration*.cpp",
             "src/Scene/ComponentAccess.cpp",
             "src/Scene/ComponentRegistry.cpp",
+            "src/Scene/EditorTool.cpp",
             "src/Scene/Entity.cpp",
             "src/Scene/EntityHelper.cpp",
             "src/Scene/Scene.cpp",

@@ -100,15 +100,17 @@ namespace Funke {
 
 	// One brush stroke from press to release. Shared by the editor viewport, the editor console command
 	// and package tests so all of them produce the same change set.
-	class FUNKE_API EditorToolStroke {
+	// Members are exported one by one: a class-wide export would emit the implicit constructor (and its
+	// Entity::Null reference) in every engine TU, which breaks the core-only DLL that has no Scene sources.
+	class EditorToolStroke {
 	public:
-		bool Begin(Entity entity, const ComponentInfo& info, const EditorBrush& brush, Vec2 world,
+		FUNKE_API bool Begin(Entity entity, const ComponentInfo& info, const EditorBrush& brush, Vec2 world,
 			bool shift = false, bool ctrl = false, bool alt = false);
-		void Move(Vec2 world);
+		FUNKE_API void Move(Vec2 world);
 		// Finishes the stroke and returns its compacted change set (empty when nothing changed).
-		EditorCellChangeSet End(Vec2 world);
+		FUNKE_API EditorCellChangeSet End(Vec2 world);
 		// Ends a stroke without a final pointer position; changes already applied are still returned.
-		EditorCellChangeSet Cancel();
+		FUNKE_API EditorCellChangeSet Cancel();
 
 		bool IsActive() const { return m_Active; }
 		const EditorBrush& GetBrush() const { return m_Brush; }
