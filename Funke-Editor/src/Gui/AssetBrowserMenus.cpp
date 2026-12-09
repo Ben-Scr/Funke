@@ -68,7 +68,8 @@ namespace Funke {
 					ImGui::EndMenu();
 				}
 
-				if (EditorMenu::Begin(Icon::Script, "C# Scripting")) {
+				// A script language the project has switched off offers nothing to create.
+				if (EngineModules::IsActive(EngineModule::CSharp) && EditorMenu::Begin(Icon::Script, "C# Scripting")) {
 					if (EditorMenu::Item(Icon::Script, "EntityScript")) {
 						CreateScript(m_CurrentDirectory);
 					}
@@ -106,7 +107,8 @@ namespace Funke {
 					ImGui::EndMenu();
 				}
 
-				if (EditorMenu::Item(Icon::Bolt, "Bolt Script", nullptr, false, ProjectManager::GetCurrentProject() != nullptr)) {
+				if (EngineModules::IsActive(EngineModule::Bolt)
+					&& EditorMenu::Item(Icon::Bolt, "Bolt Script", nullptr, false, ProjectManager::GetCurrentProject() != nullptr)) {
 					CreateBoltScript(m_CurrentDirectory);
 				}
 

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "SampleScene",
+  "systems": [],
+  "entities": [
+    { "name": "Camera", "Transform2D": { "posX": 0, "posY": 0, "rotation": 0, "scaleX": 1, "scaleY": 1 }, "Camera2D": { "orthoSize": 5, "zoom": 1 } },
+    { "name": "Marker", "Transform2D": { "posX": -6, "posY": -3.5, "rotation": 0, "scaleX": 3, "scaleY": 2 },
+      "SpriteRenderer": { "sortOrder": 0, "sortLayer": 0, "r": 1, "g": 0, "b": 1, "a": 1 },
+      "Scripts": [ { "className": "WebProbe", "type": "Managed" } ] },
+    { "name": "ArabicDigits", "Transform2D": { "posX": 0, "posY": 2.5, "rotation": 0, "scaleX": 1, "scaleY": 1 },
+      "TextRenderer": { "text": "السعر 25 دولار", "fontAsset": "7500000000000000301", "fontSize": 56, "r": 1, "g": 1, "b": 1, "a": 1, "alignment": 1, "valign": 1, "letterSpacing": 0, "lineSpacing": 0, "wrapMode": 0, "autoSize": false } },
+    { "name": "LatinWithArabic", "Transform2D": { "posX": 0, "posY": 0.8, "rotation": 0, "scaleX": 1, "scaleY": 1 },
+      "TextRenderer": { "text": "Hello مرحبا world 123 office", "fontAsset": "7500000000000000301", "fontSize": 56, "r": 1, "g": 1, "b": 1, "a": 1, "alignment": 1, "valign": 1, "letterSpacing": 0, "lineSpacing": 0, "wrapMode": 0, "autoSize": false } },
+    { "name": "HebrewWithLatin", "Transform2D": { "posX": 0, "posY": -0.9, "rotation": 0, "scaleX": 1, "scaleY": 1 },
+      "TextRenderer": { "text": "שלום World!", "fontAsset": "7500000000000000301", "fontSize": 56, "r": 1, "g": 1, "b": 1, "a": 1, "alignment": 1, "valign": 1, "letterSpacing": 0, "lineSpacing": 0, "wrapMode": 0, "autoSize": false } }
+  ]
+}

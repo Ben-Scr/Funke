@@ -220,6 +220,7 @@ internal static unsafe class InternalCalls
         settings.MaxLights = maxLights;
         settings.Exposure = exposure;
         settings.ToneMapping = (ToneMappingMode)toneMapping;
+        settings.ShadowCascades = NativeCallbacks.Bindings.RenderSettings_GetShadowCascades();
 
         int textureQuality, anisotropicFiltering, antiAliasing, antiAliasingQuality;
         NativeCallbacks.Bindings.RenderSettings_GetQuality(&textureQuality, &anisotropicFiltering, &antiAliasing, &antiAliasingQuality);
@@ -268,8 +269,12 @@ internal static unsafe class InternalCalls
         var statusAnimation = (GraphicsApplyStatus)NativeCallbacks.Bindings.RenderSettings_ApplyAnimation(animation, 3);
         if (statusAnimation != GraphicsApplyStatus.Applied && statusAnimation != GraphicsApplyStatus.Unchanged)
             return statusAnimation;
+        var statusCascades = (GraphicsApplyStatus)NativeCallbacks.Bindings.RenderSettings_ApplyShadowCascades(settings.ShadowCascades);
+        if (statusCascades != GraphicsApplyStatus.Applied && statusCascades != GraphicsApplyStatus.Unchanged)
+            return statusCascades;
         return status2D == GraphicsApplyStatus.Applied || status3D == GraphicsApplyStatus.Applied
             || statusQuality == GraphicsApplyStatus.Applied || statusAnimation == GraphicsApplyStatus.Applied
+            || statusCascades == GraphicsApplyStatus.Applied
             ? GraphicsApplyStatus.Applied
             : GraphicsApplyStatus.Unchanged;
     }

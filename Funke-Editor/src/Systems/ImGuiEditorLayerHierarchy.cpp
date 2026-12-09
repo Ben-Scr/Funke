@@ -1,4 +1,5 @@
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Scene/EditorVisibility.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
 #include "Components/General/General.hpp"
@@ -44,6 +45,18 @@ namespace Funke {
 				io.MousePos.y - io.MouseClickedPos[ImGuiMouseButton_Left].y);
 			return (delta.x * delta.x + delta.y * delta.y) > (io.MouseDragThreshold * io.MouseDragThreshold);
 		}
+	}
+
+	// Editor View visibility for an entity and everything below it; the Game View ignores the tag.
+	static void SetEditorHidden(Scene& scene, EntityHandle handle, bool hidden) {
+		if (!scene.IsValid(handle)) return;
+		auto& registry = scene.GetRegistry();
+		if (hidden) registry.emplace_or_replace<EditorHiddenTag>(handle);
+		else registry.remove<EditorHiddenTag>(handle);
+		if (!scene.HasComponent<HierarchyComponent>(handle)) return;
+		// Copy: the tag storage may grow while walking, the child list must not be read through a stale reference.
+		const auto children = scene.GetComponent<HierarchyComponent>(handle).Children;
+		for (EntityHandle child : children) SetEditorHidden(scene, child, hidden);
 	}
 
 	template <typename T>
@@ -410,6 +423,9 @@ namespace Funke {
 
 				const ImVec2 defaultItemSpacing = ImGui::GetStyle().ItemSpacing;
 				ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(defaultItemSpacing.x, 1.0f));
+				// Left gutter for the per-row visibility eye.
+				const float eyeGutter = ImGui::GetTextLineHeight() + 4.0f;
+				ImGui::Indent(eyeGutter);
 
 				const auto& guideContinueMask = hierarchy.Guides.GetContinueMasks();
 				const auto& guideIsLastChild = hierarchy.Guides.GetLastChildren();
@@ -454,6 +470,24 @@ namespace Funke {
 								const float inset = (rMax.y - rMin.y) * 0.2f;
 								rowDraw->AddRectFilled(ImVec2(rMin.x, rMin.y + inset), ImVec2(rMin.x + 3.0f, rMax.y - inset),
 									ImGui::GetColorU32(EditorTheme::Colors::Accent()), 1.5f);
+							}
+						}
+
+						// Visibility eye in the gutter: shown while the row is hovered, and always once the entity is hidden.
+						const bool editorHidden = scene.GetRegistry().all_of<EditorHiddenTag>(entityHandle);
+						if ((rowHovered || editorHidden) && !ImGui::GetDragDropPayload()) {
+							const float eyeSize = ImGui::GetTextLineHeight();
+							const ImVec2 eyeMin(rMin.x + 5.0f, rowPos.y);
+							const ImVec2 eyeMax(eyeMin.x + eyeSize, eyeMin.y + eyeSize);
+							const bool eyeHovered = rowHovered && ImGui::IsMouseHoveringRect(eyeMin, eyeMax);
+							if (const uint64_t eyeIcon = EditorIcons::Get(editorHidden ? "eye_closed" : "eye_open", static_cast<int>(eyeSize))) {
+								const ImVec4 eyeTint = eyeHovered ? EditorTheme::Colors::Highlight() : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+								ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(eyeIcon)), eyeMin, eyeMax,
+									ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(eyeTint));
+							}
+							if (eyeHovered) {
+								ImGui::SetTooltip(editorHidden ? "Show in the Editor View" : "Hide in the Editor View (with children)");
+								if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) SetEditorHidden(scene, entityHandle, !editorHidden);
 							}
 						}
 					}
@@ -951,6 +985,7 @@ namespace Funke {
 				}
 				} // while (clipper.Step())
 				clipper.End();
+				ImGui::Unindent(eyeGutter);
 
 				ImGui::PopStyleVar(); // ItemSpacing
 

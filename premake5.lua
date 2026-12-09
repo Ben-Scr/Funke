@@ -22,6 +22,16 @@ for _, featureModule in ipairs(FunkeFeatureModules) do
     }
 end
 
+-- Script languages (Funke.Scripting.CSharp, Funke.Scripting.Bolt), key "scripting" of the same file.
+FunkeScriptLanguages = json.decode(io.readfile(path.join(ROOT_DIR, "Funke-Engine/EngineModules.json"))).scripting
+for _, language in ipairs(FunkeScriptLanguages) do
+    newoption
+    {
+        trigger = "without-" .. language.option,
+        description = "Build a runtime variant without the " .. language.id .. " script language host (isolated workspace under premake/generated/variant-*)."
+    }
+end
+
 local function ResolveFunkeEngineVariant()
     local byId = {}
     for _, featureModule in ipairs(FunkeFeatureModules) do
@@ -38,8 +48,15 @@ local function ResolveFunkeEngineVariant()
         if featureModule.Enabled then table.insert(included, featureModule.option)
         else excludedAny = true end
     end
-    if not excludedAny then return nil end
-    return "v2-" .. (#included > 0 and table.concat(included, "-") or "nomodules")
+    local worldId = excludedAny and ("v2-" .. (#included > 0 and table.concat(included, "-") or "nomodules")) or nil
+    -- Existing ids stay as they are; a variant without a language appends -no<language> (v2-all-nobolt, v2-2d-nocsharp-nobolt).
+    local languageSuffix = ""
+    for _, language in ipairs(FunkeScriptLanguages) do
+        language.Enabled = not _OPTIONS["without-" .. language.option]
+        if not language.Enabled then languageSuffix = languageSuffix .. "-no" .. language.option end
+    end
+    if languageSuffix == "" then return worldId end
+    return (worldId or "v2-all") .. languageSuffix
 end
 
 -- A variant only builds the engine + runtime a game ships, into its own workspace and output
@@ -59,6 +76,15 @@ function FunkeProjectLocation(projectName, defaultLocation)
         return path.join(FunkeIsolatedRoot, projectName)
     end
     return defaultLocation
+end
+
+function IsFunkeScriptLanguageEnabled(languageName)
+    for _, language in ipairs(FunkeScriptLanguages) do
+        if language.language == languageName then
+            return language.Enabled
+        end
+    end
+    error("Unknown script language '" .. tostring(languageName) .. "'")
 end
 
 function IsFunkeFeatureModuleEnabled(moduleId)
@@ -308,6 +334,8 @@ local function ResolveFunkeModules()
     modules.ThreeD = hasApplicationSurface and IsFunkeFeatureModuleEnabled("Funke.3D")
     modules.Physics2D = modules.Physics and modules.TwoD and IsFunkeFeatureModuleEnabled("Funke.Physics2D")
     modules.Physics3D = modules.Physics and modules.ThreeD and IsFunkeFeatureModuleEnabled("Funke.Physics3D")
+    modules.CSharp = modules.Scripting and IsFunkeScriptLanguageEnabled("csharp")
+    modules.Bolt = modules.Scripting and IsFunkeScriptLanguageEnabled("bolt")
 
     return modules
 end
@@ -332,7 +360,7 @@ Dependency.EngineSelectedModules = MergeDependencySets(
     FunkeModules.Audio and Dependency.EngineCoreAudio or nil,
     FunkeModules.Physics2D and Dependency.EngineCorePhysics2D or nil,
     FunkeModules.Physics3D and Dependency.EngineCorePhysics3D or nil,
-    FunkeModules.Scripting and Dependency.EngineCoreScripting or nil,
+    FunkeModules.CSharp and Dependency.EngineCoreScripting or nil,
     Dependency.EngineCoreLinuxSystem
 )
 
@@ -492,6 +520,8 @@ function GetFunkeModuleDefines()
         "FUNKE_WITH_3D=" .. (FunkeModules.ThreeD and "1" or "0"),
         "FUNKE_WITH_PHYSICS2D=" .. (FunkeModules.Physics2D and "1" or "0"),
         "FUNKE_WITH_PHYSICS3D=" .. (FunkeModules.Physics3D and "1" or "0"),
+        "FUNKE_WITH_CSHARP=" .. (FunkeModules.CSharp and "1" or "0"),
+        "FUNKE_WITH_BOLT=" .. (FunkeModules.Bolt and "1" or "0"),
         "FUNKE_ENTITY_BITS=" .. tostring(GetFunkeEntityBits()),
         -- Shrink magic_enum's default reflection window [-128, 127] -> [-1, 64].
         -- All engine-side reflected enums are small `enum class : uint8_t`
@@ -977,6 +1007,9 @@ end
 -- Dawn (WebGPU) and SDL3 are built out-of-band by scripts/dawn/SetupDawn.* and
 -- scripts/sdl/SetupSDL.py; premake only links them (see dawn.lua / sdl3.lua).
 
+if FunkeModules.Render then
+    include "premake/dependencies/sheenbidi.lua"
+end
 if FunkeModules.Physics2D then
     include "premake/dependencies/box2d.lua"
 end

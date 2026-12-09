@@ -26,6 +26,7 @@ namespace Funke {
 
 	void EditorCamera3D::Update(float deltaTime, const Input& input) {
 		const glm::vec3 position = GetPosition();
+		const glm::quat previousOrientation = Orientation(m_YawDegrees, m_PitchDegrees);
 		if (input.Look) {
 			const float sensitivity = k_OrbitDegreesPerPixel * m_Settings.LookSensitivity;
 			m_YawDegrees -= input.MouseDelta.x * sensitivity * (m_Settings.InvertLookX ? -1.0f : 1.0f);
@@ -39,9 +40,16 @@ namespace Funke {
 		const glm::vec3 forward = orientation * glm::vec3(0.0f, 0.0f, -1.0f);
 
 		if (input.Look) {
-			if (m_Settings.NavigationMode == EditorCamera3DNavigationMode::Fly) {
+			const EditorCamera3DNavigationMode mode = ResolveNavigationMode(input);
+			if (mode == EditorCamera3DNavigationMode::Fly) {
 				// Keep the eye fixed while the focus follows the new viewing direction.
 				m_Focus = position + forward * m_Distance;
+			}
+			else if (m_Settings.NavigationMode == EditorCamera3DNavigationMode::Auto) {
+				// Swing the eye around the selection by the same rotation as the view, so nothing snaps.
+				const glm::vec3 pivot = *input.SelectionPivot;
+				const glm::quat rotation = orientation * glm::inverse(previousOrientation);
+				m_Focus = pivot + rotation * (position - pivot) + forward * m_Distance;
 			}
 			const glm::vec3 flyUp = m_Settings.FlyWorldUp ? glm::vec3(0.0f, 1.0f, 0.0f) : up;
 			const glm::vec3 direction = right * input.Fly.x + flyUp * input.Fly.y + forward * input.Fly.z;
@@ -59,6 +67,11 @@ namespace Funke {
 		if (input.Scroll != 0.0f) {
 			m_Distance = std::clamp(m_Distance * std::pow(0.88f, input.Scroll * m_Settings.ZoomSensitivity), k_MinDistance, k_MaxDistance);
 		}
+	}
+
+	EditorCamera3DNavigationMode EditorCamera3D::ResolveNavigationMode(const Input& input) const {
+		if (m_Settings.NavigationMode != EditorCamera3DNavigationMode::Auto) return m_Settings.NavigationMode;
+		return input.SelectionPivot ? EditorCamera3DNavigationMode::Orbit : EditorCamera3DNavigationMode::Fly;
 	}
 
 	void EditorCamera3D::Focus(const glm::vec3& target, float radius) {

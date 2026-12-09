@@ -51,6 +51,9 @@ namespace Funke {
 		// Continuous collision against other dynamic bodies (fast projectiles, ragdoll limbs).
 		void SetBullet(bool bullet);
 		bool IsBullet() const;
+		// Draw the body between its last two physics steps (dynamic and kinematic bodies, play mode).
+		void SetInterpolate(bool interpolate) { m_Interpolate = interpolate; }
+		bool GetInterpolate() const { return m_Interpolate; }
 
 		// Rotational inertia about the centre of mass (kg·m²) and the centre of mass in body and world space.
 		float GetInertia() const;
@@ -102,6 +105,18 @@ namespace Funke {
 		bool m_Bullet{ false };
 		float m_LinearDamping{ 0.1f };
 		float m_AngularDamping{ 0.0f };
+
+		// Render interpolation (PhysicsSystem2D). The poses belong to m_PoseBodyId: a copied component
+		// or a recreated body starts over instead of blending in from another body's position.
+		bool m_Interpolate{ true };
+		bool m_HasStepPose{ false };
+		bool m_ResetInterpolation{ false };   // teleported since the last step
+		bool m_Presented{ false };            // the Transform2D holds a blended pose
+		b2BodyId m_PoseBodyId{ b2_nullBodyId };
+		Vec2 m_PreviousPosition{ 0.0f, 0.0f };
+		Vec2 m_StepPosition{ 0.0f, 0.0f };
+		float m_PreviousRotation{ 0.0f };
+		float m_StepRotation{ 0.0f };
 
 		friend class BoxCollider2DComponent;
 		friend class Collider2D;

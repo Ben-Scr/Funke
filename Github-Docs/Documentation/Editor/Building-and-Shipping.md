@@ -21,7 +21,7 @@ What the build produces:
 
 | Platform | Output |
 |---|---|
-| Windows | `<Name>.exe` with `Funke-Engine.dll`, `SDL3.dll`, `nethost.dll` and the game content next to it. |
+| Windows | `<Name>.exe` with `Funke-Engine.dll`, `SDL3.dll`, `nethost.dll` and the game content next to it. A project with [C# switched off](../Engine-Core/Engine-Modules.md#script-languages) ships without `nethost.dll`, `Funke-ScriptCore` and the bundled .NET runtime. |
 | Linux | `<Name>` (executable) with `libFunke-Engine.so`, `libSDL3.so.0`, `libwebgpu_dawn.so` and the game content next to it. Ship the folder, e.g. as a `.tar.gz`. |
 | macOS | `<Name>.app`: the executable and libraries in `Contents/MacOS`, the game content in `Contents/Resources`, an `Info.plist` with the app id and version, and the icon as `AppIcon.icns`. The bundle is ad-hoc signed; sign and notarize it with your Developer ID before distributing it outside your own Macs. |
 
@@ -94,7 +94,8 @@ Turning bundling off restores loose assets on the next successful build.
 | Target | Where the icon appears |
 |---|---|
 | Windows | Embedded in the `.exe` at 16–256 px (Explorer, taskbar, title bar). An `.ico` source is embedded unchanged. The window also gets icons at the exact size for the monitor's DPI. |
-| Android, iOS, Web | Passed to the platform package as a PNG, together with the app id. |
+| Android | An adaptive launcher icon: the image fills the visible area of the launcher's shape (circle, squircle, rounded square) and the corners outside the shape are cut off, so keep important details away from them. The background layer takes the image's border color; an icon with a transparent border keeps a transparent background. Without an App Icon, the Funke logo is used at 66 % size with a transparent margin, so the shape does not cut it. |
+| iOS, Web | Passed to the platform package as a PNG, together with the app id. |
 | macOS | `AppIcon.icns` in the app bundle (Finder, Dock), made with `iconutil` from the PNG. |
 | Linux, macOS (runtime) | Set on the window at several sizes. GNOME on Wayland only shows icons from an installed `.desktop` file; there the window is grouped by the app id. |
 

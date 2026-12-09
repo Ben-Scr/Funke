@@ -7,10 +7,12 @@
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
 #include "Utils/Process.hpp"
+#include "Utils/StringHelper.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <initializer_list>
+#include <mutex>
 #include <thread>
 
 namespace Funke {
@@ -195,9 +197,21 @@ namespace Funke {
 			if (std::filesystem::is_regular_file(Path::FromUtf8(overridePath), error) && !error) return overridePath;
 			FNK_WARN_TAG("FunkeProject", "FUNKE_MSBUILD '{}' does not exist; searching for MSBuild instead.", overridePath);
 		}
+		// vswhere costs ~0.3 s per call and every build/compile asked again; keep the answer while the file exists.
+		static std::mutex s_CacheMutex;
+		static std::string s_Cached;
+		{
+			std::lock_guard lock(s_CacheMutex);
+			std::error_code error;
+			if (!s_Cached.empty() && std::filesystem::is_regular_file(Path::FromUtf8(s_Cached), error)) return s_Cached;
+		}
 		// VS 18 keeps its own copy of the v143 headers; compiling against PCHs built from VS 2022's copy
 		// includes each header twice (C2375 on intrinsics). Build.ps1 and the vs2022 workspaces use VS 2022.
-		if (std::string msbuild = FindMSBuildWithVswhere("[17.0,18.0)", true); !msbuild.empty()) return msbuild;
+		if (std::string msbuild = FindMSBuildWithVswhere("[17.0,18.0)", true); !msbuild.empty()) {
+			std::lock_guard lock(s_CacheMutex);
+			s_Cached = msbuild;
+			return msbuild;
+		}
 		if (std::string msbuild = FindMSBuildUnder({
 				"C:\\Program Files\\Microsoft Visual Studio\\2022",
 				"C:\\Program Files (x86)\\Microsoft Visual Studio\\2022"
@@ -529,7 +543,7 @@ namespace Funke {
 			managedProjects.clear();
 #else
 			std::vector<std::string> command{ GetMakeProgram(), "-C", Path::ToUtf8(workspaceRoot),
-				"config=" + ToLowerAscii(configuration), "-j" + compilerJobs };
+				"config=" + StringHelper::ToLower(configuration), "-j" + compilerJobs };
 			for (const auto& projectPath : nativeProjects) command.push_back(Path::ToUtf8(projectPath.stem()));
 			ReportCreateProgress(progressCallback, 0.1f, "Building native package layers...");
 			if (!runBuild(command)) return result;

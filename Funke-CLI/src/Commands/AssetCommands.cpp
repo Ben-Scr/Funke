@@ -195,6 +195,13 @@ namespace Funke::Cli {
 					}
 				}
 				if (m_Project.GetEnabledBuildScenes().empty()) Warning(projectFile, "no build scenes enabled; builds will fail");
+				// A script of a language the project switched off stays attached but never runs, and exports refuse it.
+				for (const std::string& script : m_Project.FindDisabledLanguageScripts(200)) {
+					const std::string_view id = script.ends_with(".bolt") || script.ends_with(".BOLT")
+						? EngineModules::k_IdBolt : EngineModules::k_IdCSharp;
+					Error(Path::FromUtf8(m_Project.RootDirectory) / Path::FromUtf8(script), "needs engine module " + std::string(id)
+						+ ", which project.json does not enable; the script never runs. Enable it: funke package add " + std::string(id));
+				}
 			}
 
 			void CheckBuildProfiles() {

@@ -31,6 +31,7 @@
 
 #include "Core/Platform.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/StringHelper.hpp"
 
 namespace Funke {
 
@@ -39,15 +40,9 @@ namespace Funke {
 		constexpr const char* k_FunkeRegistryUrl =
 			"https://raw.githubusercontent.com/Ben-Scr/Funke-PackageRegistry/main/index.json";
 
-		std::string ToLower(std::string value) {
-			std::transform(value.begin(), value.end(), value.begin(),
-				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return value;
-		}
-
 		bool MatchesFilter(const std::string& haystack, const char* filter) {
 			if (!filter || filter[0] == '\0') return true;
-			return ToLower(haystack).find(ToLower(filter)) != std::string::npos;
+			return StringHelper::ToLower(haystack).find(StringHelper::ToLower(filter)) != std::string::npos;
 		}
 
 		// NuGet IDs are case-insensitive — dotnet may write different casing than the search API.
@@ -68,7 +63,7 @@ namespace Funke {
 				});
 		}
 
-		constexpr float k_CardPadding = 8.0f;
+		constexpr float k_CardPadding = 10.0f;
 
 		// Package rows sit in cards; callers must pair these inside the row's PushID scope.
 		void BeginPackageCard() {
@@ -198,25 +193,29 @@ namespace Funke {
 		RefreshManifestsIfDirty();
 		RefreshRegistryIfDirty();
 
-		// Tab bar without BeginChild: ImGui 1.92 collapsed child content to zero height inside docked tabs.
-		if (EditorUI::BeginTabBar("##PackageManagerTabs")) {
-			if (EditorUI::BeginTabItem("Search Packages")) {
-				m_TabIndex = 0;
-				RenderSearchPackagesTab();
-				EditorUI::EndTabItem();
-			}
-			if (EditorUI::BeginTabItem("In Project")) {
-				m_TabIndex = 1;
-				RenderInstalledPackagesTab();
-				EditorUI::EndTabItem();
-			}
-			if (EditorUI::BeginTabItem("Platforms")) {
-				if (m_TabIndex != 2) m_PlatformPackagesDirty = true;
-				m_TabIndex = 2;
-				RenderPlatformPackagesTab();
-				EditorUI::EndTabItem();
+		// Same structure as Editor Preferences: tabs first, then the active page in its own scroll area.
+		int activeTab = -1;
+		if (EditorUI::BeginTabBar("##PackageManagerTabs", ImGuiTabBarFlags_None, /*tabListPopup=*/false)) {
+			constexpr const char* tabs[] = { "Search Packages", "In Project", "Platforms" };
+			for (int i = 0; i < IM_ARRAYSIZE(tabs); ++i) {
+				if (EditorUI::BeginTabItem(tabs[i])) {
+					activeTab = i;
+					EditorUI::EndTabItem();
+				}
 			}
 			EditorUI::EndTabBar();
+		}
+		if (activeTab >= 0) {
+			if (activeTab == 2 && m_TabIndex != 2) m_PlatformPackagesDirty = true;
+			m_TabIndex = activeTab;
+			// One text line stays free below for the status strip.
+			const float statusHeight = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
+			if (ImGui::BeginChild("##PackageManagerPage", ImVec2(0.0f, -statusHeight), ImGuiChildFlags_NavFlattened)) {
+				if (activeTab == 0) RenderSearchPackagesTab();
+				else if (activeTab == 1) RenderInstalledPackagesTab();
+				else RenderPlatformPackagesTab();
+			}
+			ImGui::EndChild();
 		}
 
 		// Status strip — pinned to the bottom of the panel.
@@ -465,12 +464,12 @@ namespace Funke {
 
 			// Show the release that would actually be installed; fall back to the newest for context.
 			const RegistryPackageVersion* compatible = entry.FindBest(VersionRange::Any(), GetEngineCompatibilityVersion());
-			const RegistryPackageVersion* shown = compatible ? compatible : entry.Latest();
+			const RegistryPackageVersion* shownVersion = compatible ? compatible : entry.Latest();
 
 			ImGui::AlignTextToFramePadding();
 			ImGui::TextColored(EditorTheme::Colors::Info(), "%s", entry.Name.c_str());
 			ImGui::SameLine();
-			ImGui::TextDisabled("v%s", shown->VersionText.c_str());
+			ImGui::TextDisabled("v%s", shownVersion->VersionText.c_str());
 
 			const float buttonWidth = 90.0f;
 			ImGui::SameLine(CardButtonX(buttonWidth));
@@ -482,7 +481,7 @@ namespace Funke {
 			if (!installable) ImGui::EndDisabled();
 			if (!compatible) {
 				EditorUI::Tooltip(("No release supports Funke " + GetEngineCompatibilityVersion().ToString()
-					+ (shown->EngineRange.empty() ? std::string() : " (newest needs " + shown->EngineRange + ")")).c_str());
+					+ (shownVersion->EngineRange.empty() ? std::string() : " (newest needs " + shownVersion->EngineRange + ")")).c_str());
 			}
 
 			// Layer badges. We don't have an on-disk manifest yet, so synthesize
@@ -498,12 +497,12 @@ namespace Funke {
 			if (!entry.Description.empty()) {
 				ImGui::TextWrapped("%s", entry.Description.c_str());
 			}
-			if (!shown->EngineRange.empty()) {
-				ImGui::TextDisabled("Engine: %s", shown->EngineRange.c_str());
+			if (!shownVersion->EngineRange.empty()) {
+				ImGui::TextDisabled("Engine: %s", shownVersion->EngineRange.c_str());
 			}
 			// Missing dependencies are installed along with the package.
-			RenderDependencyLine(shown->Dependencies);
-			RenderModuleRequirementLine(shown->Modules);
+			RenderDependencyLine(shownVersion->Dependencies);
+			RenderModuleRequirementLine(shownVersion->Modules);
 			EndPackageCard();
 			ImGui::PopID();
 			++shown;
@@ -1099,7 +1098,7 @@ namespace Funke {
 			++shown;
 		}
 		if (shown == 0 && mode == RowMode::InstalledOnly) {
-			EditorUI::EmptyState("No engine modules enabled.", "The project uses only UI, audio and scripting. Add Funke.2D or Funke.3D from the Search tab.");
+			EditorUI::EmptyState("No engine modules enabled.", "The project uses only UI and audio. Add Funke.2D, Funke.3D or a script language from the Search tab.");
 		}
 	}
 
@@ -1248,10 +1247,13 @@ namespace Funke {
 		ImGui::PushID((std::string(idHint) + ":" + manifest.Name).c_str());
 		BeginPackageCard();
 
+		// Header line: name, version and layer badges on the left, the action on the right.
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(EditorTheme::Colors::Info(), "%s", manifest.Name.c_str());
+		ImGui::TextUnformatted(manifest.Name.c_str());
 		ImGui::SameLine();
 		ImGui::TextDisabled("v%s", manifest.Version.c_str());
+		ImGui::SameLine();
+		RenderLayerBadges(manifest);
 
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		const float buttonWidth = 90.0f;
@@ -1306,9 +1308,10 @@ namespace Funke {
 			if (!canMutate) ImGui::EndDisabled();
 		}
 
-		RenderLayerBadges(manifest);
 		if (!manifest.Description.empty()) {
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 			ImGui::TextWrapped("%s", manifest.Description.c_str());
+			ImGui::PopStyleColor();
 		}
 		if (!manifest.EngineRange.empty()) {
 			ImGui::TextDisabled("Engine: %s", manifest.EngineRange.c_str());

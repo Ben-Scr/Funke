@@ -587,7 +587,7 @@ namespace Funke {
 	FunkePackageInstaller::InstallResult FunkePackageInstaller::DisableModule(FunkeProject& project, const std::string& moduleId) {
 		InstallResult result;
 		if (!EngineModules::FromId(moduleId)) {
-			result.Message = "'" + moduleId + "' is not an engine module (known: Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D).";
+			result.Message = "'" + moduleId + "' is not an engine module (known: " + EngineModules::GetKnownIds() + ").";
 			return result;
 		}
 		if (!project.HasModule(moduleId)) {
@@ -618,7 +618,10 @@ namespace Funke {
 			return result;
 		}
 		result.Success = true;
-		result.Message = "Removed " + moduleId + " (applies after an editor reload; scenes keep its components).";
+		const std::optional<EngineModule> removed = EngineModules::FromId(moduleId);
+		result.Message = "Removed " + moduleId + (removed && EngineModules::IsScriptingModule(*removed)
+			? " (applies after an editor reload; its scripts stay in the project but no longer run)."
+			: " (applies after an editor reload; scenes keep its components).");
 		FNK_INFO_TAG("FunkePackages", "{}", result.Message);
 		return result;
 	}
@@ -711,7 +714,11 @@ namespace Funke {
 		const std::string content = BuildPackagesPropsContent(resolution.LoadOrder, manifests);
 
 		std::filesystem::path propsPath = std::filesystem::path(project.PackagesDirectory) / "FunkePackages.props";
-		(void)File::WriteAllText(propsPath.generic_string(), content);
+		// Unchanged content keeps its write time: a rewrite made MSBuild rebuild the scripts and the editor's
+		// in-process compiler re-run MSBuild ("project files changed") after every refresh.
+		const std::string propsPathString = propsPath.generic_string();
+		if (!File::Exists(propsPathString) || File::ReadAllText(propsPathString) != content)
+			(void)File::WriteAllText(propsPathString, content);
 
 		EnsureCsprojImportsPackagesProps(project.CsprojPath);
 

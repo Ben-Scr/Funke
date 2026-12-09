@@ -198,6 +198,10 @@
     "launcher.create.create_button": "Create",
     "launcher.create.working": "Working...",
     "launcher.create.cancel": "Cancel",
+    "launcher.create.subtitle": "Pick a template, name your project and start building.",
+    "launcher.create.back": "Back",
+    "launcher.create.error.exists": "A folder with this name already exists at this location.",
+    "launcher.create.error.invalid_name": "This name can't be used as a folder name.",
     "launcher.create.init_git": "Initialize Git repository",
     "launcher.create.init_git.tooltip": "Runs `git init` in the new project folder and writes a Funke-tailored .gitignore. Requires git on PATH.",
 

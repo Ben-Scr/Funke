@@ -95,6 +95,8 @@ public struct GraphicsSettings
     public const float MaxRenderScale = 1.0f;
     public const float MinShadowDistance = 1.0f;
     public const float MaxShadowDistance = 1000.0f;
+    public const int MinShadowCascades = 1;
+    public const int MaxShadowCascades = 4;
     public const int MinMaxLights = 1;
     public const int MaxMaxLights = 64;
     public const float MinExposure = 0.01f;
@@ -109,6 +111,7 @@ public struct GraphicsSettings
         ParticleQuality = ParticleQualityLevel.High;
         ShadowQuality = ShadowQualityLevel.Medium;
         ShadowDistance = 40.0f;
+        ShadowCascades = 1;
         MaxLights = 16;
         Exposure = 1.0f;
         ToneMapping = ToneMappingMode.ACES;
@@ -132,6 +135,7 @@ public struct GraphicsSettings
         ParticleQuality = particleQuality;
         ShadowQuality = ShadowQualityLevel.Medium;
         ShadowDistance = 40.0f;
+        ShadowCascades = 1;
         MaxLights = 16;
         Exposure = 1.0f;
         ToneMapping = ToneMappingMode.ACES;
@@ -154,6 +158,9 @@ public struct GraphicsSettings
     public ShadowQualityLevel ShadowQuality;
     /// <summary>World units from the camera covered by the directional shadow.</summary>
     public float ShadowDistance;
+    /// <summary>Shadow maps the shadow distance is split into, 1 to 4. More keep nearby shadows sharp at long
+    /// distances and cost extra shadow draws; 1 is the single map.</summary>
+    public int ShadowCascades;
     /// <summary>Lights per frame: directional lights first, then the point/spot lights nearest the camera.</summary>
     public int MaxLights;
     /// <summary>Linear multiplier applied to lit 3D color before tone mapping.</summary>
@@ -244,6 +251,13 @@ public static class RenderSettings
     {
         get => Get().ShadowDistance;
         set { var settings = Get(); settings.ShadowDistance = value; Apply(settings); }
+    }
+
+    /// <summary>Shadow cascades of the main directional light, 1 to 4. 1 is the single shadow map.</summary>
+    public static int ShadowCascades
+    {
+        get => Get().ShadowCascades;
+        set { var settings = Get(); settings.ShadowCascades = value; Apply(settings); }
     }
 
     public static int MaxLights

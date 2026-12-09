@@ -1,5 +1,5 @@
 {
-  "projectFormatVersion": 2,
+  "projectFormatVersion": 3,
   "name": "BoltScriptBench",
   "engineVersion": "2026.1.0-beta.1",
   "startupScene": "Benchmark",
@@ -45,7 +45,9 @@
   ],
   "globalSystems": [],
   "modules": [
-    "Funke.2D"
+    "Funke.2D",
+    "Funke.Scripting.CSharp",
+    "Funke.Scripting.Bolt"
   ],
   "showRuntimeStats": false,
   "showRuntimeLogs": false,
@@ -66,6 +68,7 @@
     "particleQuality": "High",
     "shadowQuality": "Medium",
     "shadowDistance": 40,
+    "shadowCascades": 1,
     "maxLights": 16,
     "exposure": 1,
     "toneMapping": "ACES",

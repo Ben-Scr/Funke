@@ -46,7 +46,7 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
 ```jsonc
 {
   // Identity
-  "projectFormatVersion": 1,        // current schema; requires a valid engineVersion
+  "projectFormatVersion": 3,        // current schema; requires a valid engineVersion and an explicit "modules"
   "name": "MyGame",
   "engineVersion": "…",              // FNK_VERSION at create time
 
@@ -101,12 +101,15 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
   "packages": [],
 
   // Engine modules ("Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D"; none = UI-only app). Physics is
-  // separate: a dimension alone has no bodies/colliders. Format 2 requires the key; legacy projects expand on load
-  // (absent = all four). See the modules table in Engine-Modules.md. The editor offers only these
+  // separate: a dimension alone has no bodies/colliders. "Funke.Scripting.CSharp" and "Funke.Scripting.Bolt" switch
+  // the script languages on: in format 3 a project WITHOUT them runs no C# / Bolt scripts (no .NET runtime starts,
+  // exports ship none, `funke validate` errors on leftover .cs/.bolt files), so keep them when editing the list.
+  // Format 2+ requires the key; older projects expand on load (format 1: absent = all, dimension implies physics;
+  // format <= 2: both script languages added). See the modules table in Engine-Modules.md. The editor offers only these
   // modules' components; builds ship a runtime compiled without the others and refuse scenes that use them.
   // Only "Funke.3D" opens the Editor View in 3D mode. Edited via Package Manager > Engine Modules or
   // `funke package add|remove Funke.3D`; installing a package whose manifest lists `modules` adds them. See Github-Docs/Documentation/Engine-Core/Engine-Modules.md.
-  "modules": ["Funke.2D", "Funke.Physics2D"],
+  "modules": ["Funke.2D", "Funke.Physics2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt"],
 
   // Runtime behavior
   "showRuntimeStats": true,               // FPS / frame-time overlay in shipped build; omit = on for Development, off for Release
@@ -181,7 +184,7 @@ The Runtime (`Funke-Runtime`, `RuntimeApplication::ConfigureScenes`) reads `proj
 
 `FunkeProject::Create(name, parentDir[, directoryName])` runs: create dir tree → copy `Funke-ScriptCore.dll/.pdb` into `Packages/Funke-ScriptCore/` → write default build profiles → copy engine `FunkeAssets/` → write `project.json` → write starter `SampleScene` → write `<Name>.csproj` + `.sln` → write starter `Assets/Scripts/GameScript.cs` → write `.vscode/settings.json` → generate native-script CMake files → write `.gitignore`. `Duplicate(...)` copies the project folder as-is (skipping `bin/`, `obj/`, `.vs/`, `.git/`, `Builds/`, `NativeScripts/build/`, `*.user`), renames the `.csproj`/`.sln` and rewrites `project.json` with the new name — asset GUIDs are **not** remapped, so references stay valid inside the copy. Humans normally trigger this from the **Launcher**.
 
-`Create(name, parentDir, directoryName, const ProjectTemplate*, progress)` uses a project template instead of the built-in starter: the template's `Assets/` replaces the starter scene and scripts (scenes converted to the project format, `{{ProjectName}}` / `{{ProjectIdentifier}}` expanded) and its `modules` go into `project.json`. Templates live in `<engine root>/templates/<Id>/template.json` (`Funke.Empty2D`, `Funke.Empty3D`) and in `%LOCALAPPDATA%/Funke/Templates` (user templates from `ProjectTemplates::CreateFromProject`, the Launcher's **Save as Template...** / Templates page; `UpdateUserTemplate` and `RefreshFromSourceProject` edit them, `FUNKE_USER_TEMPLATES_DIR` overrides the folder for tests). A template's optional `project.json`, `BuildProfiles/`, `NativeScripts/Source/` and `Packages/<local>/` carry settings, profiles, native scripts and local packages into new projects; see `Project/ProjectTemplate.hpp`.
+`Create(name, parentDir, directoryName, const ProjectTemplate*, progress)` uses a project template instead of the built-in starter: the template's `Assets/` replaces the starter scene and scripts (scenes converted to the project format, `{{ProjectName}}` / `{{ProjectIdentifier}}` expanded) and its `modules` go into `project.json`. Templates live in `<engine root>/templates/<Id>/template.json` (`Funke.2D`, `Funke.3D`: a camera-only scene, plus a light in 3D) and in `%LOCALAPPDATA%/Funke/Templates` (user templates from `ProjectTemplates::CreateFromProject`, the Launcher's **Save as Template...** / Templates page; `UpdateUserTemplate` and `RefreshFromSourceProject` edit them, `FUNKE_USER_TEMPLATES_DIR` overrides the folder for tests). A template's optional `project.json`, `BuildProfiles/`, `NativeScripts/Source/` and `Packages/<local>/` carry settings, profiles, native scripts and local packages into new projects; see `Project/ProjectTemplate.hpp`.
 
 The generated `Assets/Scripts/GameScript.cs` is an `EntityScript` that logs a greeting in `OnStart` and supplies an empty `OnUpdate`.
 

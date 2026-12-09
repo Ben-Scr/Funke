@@ -167,3 +167,17 @@ host stopped at MSB4216 when MSBuild could not start or connect to the x64
 host did not provide the macOS/Xcode toolchain for an iOS run. The local
 checkout also failed the Git source identity check for the ImGuizmo submodule,
 so these diagnostic runs have no clean-commit receipt.
+
+## Local real Web smoke on 8 December 2026 (QAL-018)
+
+`scripts/dev/WebSmoke.ps1` exports the versioned fixture `Tests/WebSmoke` three times with the real Web builder
+(normal, with a throwing script, without a script runtime) and runs this harness on them in headless Chrome or Edge.
+Two cases must pass (the normal game, and `async-loading`: scenes and a texture through the asynchronous APIs without threads) and six must fail: wrong pixel, missing marker, missing game assembly (HTTP 404), no WebGPU,
+script exception, missing script runtime. Install playwright-core once with
+`npm install --prefix bin-int\_agent\tools\playwright playwright-core`. The summary records artifact hash, browser
+and the WebGPU adapter the engine reported. First run: Chrome 158, AMD hardware adapter, all seven cases as expected.
+
+`--allow-error "<text>"` (Web, repeatable) lets a test provoke an error on purpose: matching error lines stay in `game.log` as `[expected-error]` and do not fail the run.
+
+Web builds log engine errors with `console.error` and warnings with `console.warn`, with the level in the text
+(`[error]`), so this harness and browser tools see them. Before, every Web log line went to `console.log`.

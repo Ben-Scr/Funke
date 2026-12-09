@@ -32,6 +32,8 @@ This page maps Funke's main third-party dependencies to their roles. For the com
 | [miniaudio](https://github.com/mackron/miniaudio) | The audio backend — device output and sound playback. |
 | [GLM](https://github.com/g-truc/glm) | Vector and matrix math. |
 | [STB](https://github.com/nothings/stb) | Image decoding/writing, TrueType font rasterization and Vorbis decoding. |
+| [HarfBuzz](https://github.com/harfbuzz/harfbuzz) | Text shaping: ligatures, kerning, Arabic joining forms and mark positioning for Text Renderers and input fields. See [Text shaping](../Assets/Text-Shaping.md). |
+| [SheenBidi](https://github.com/Tehreer/SheenBidi) | Unicode Bidirectional Algorithm: the order of mixed right-to-left and left-to-right text (Arabic or Hebrew with Latin and numbers). See [Text shaping](../Assets/Text-Shaping.md#bidirectional-text). |
 | [LZ4](https://github.com/lz4/lz4) | Optional lossless compression of `.fbundle` asset archives. |
 | [Zstandard](https://github.com/facebook/zstd) | Alternative lossless compression of `.fbundle` asset archives. |
 | [MIT KEMAR measurements](https://sound.media.mit.edu/resources/KEMAR.html) | The measured head-related impulse responses used by headphone HRTF spatial audio; see [Spatial Audio](../Engine-Core/Spatial-Audio.md). |

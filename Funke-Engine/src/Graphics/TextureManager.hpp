@@ -130,6 +130,12 @@ namespace Funke {
             static bool IsRuntimeTextureUUID(uint64_t uuid);
 		static size_t GetRuntimeTextureCount();
 
+            // Main thread. Reads the .meta and decodes these file textures on job workers, so a following
+            // LoadTexture/LoadTextureByUUID takes the pixels instead of decoding on the main thread. Ids that
+            // are not texture assets, or already loaded, are skipped. ClearPrefetched drops unused results.
+            static size_t PrefetchByUUID(const std::vector<uint64_t>& assetIds);
+            static void ClearPrefetched();
+
 		private:
 			static TextureHandle FindTextureByPath(const std::string& path, Filter filter, Wrap u, Wrap v);
 			static TextureHandle FindTextureByPath(const std::string& path);

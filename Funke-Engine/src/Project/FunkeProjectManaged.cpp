@@ -186,6 +186,7 @@ namespace Funke {
 
 	bool FunkeProject::WriteManagedDefinesProps(bool* outAddedImport) const {
 		if (outAddedImport) *outAddedImport = false;
+		if (!HasModule(EngineModules::k_IdCSharp)) return true;
 		if (CsprojPath.empty()) return false;
 
 		// FUNKE_EDITOR (not FUNKE_BUILD): this props file drives VS IntelliSense for the editor's hot-reload
@@ -382,5 +383,49 @@ namespace Funke {
 			}
 		}
 		return true;
+	}
+
+	namespace {
+		// Calls visit(path, lowercaseExtension) for every C# and Bolt source under Assets until it returns false.
+		template <typename Visitor>
+		void ForEachScriptSource(const std::string& assetsDirectory, Visitor&& visit) {
+			std::error_code error;
+			std::filesystem::recursive_directory_iterator it(Path::FromUtf8(assetsDirectory),
+				std::filesystem::directory_options::skip_permission_denied, error);
+			for (; !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error)) {
+				if (!it->is_regular_file(error)) continue;
+				std::string extension = Path::ToUtf8(it->path().extension());
+				std::transform(extension.begin(), extension.end(), extension.begin(),
+					[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				if ((extension == ".cs" || extension == ".bolt") && !visit(it->path(), extension)) return;
+			}
+		}
+	}
+
+	bool FunkeProject::HasScriptSources(std::string_view extension) const {
+		bool found = false;
+		ForEachScriptSource(AssetsDirectory, [&](const std::filesystem::path&, const std::string& candidate) {
+			found = candidate == extension;
+			return !found;
+		});
+		return found;
+	}
+
+	std::vector<std::string> FunkeProject::FindDisabledLanguageScripts(size_t maxResults) const {
+		const bool managed = HasModule(EngineModules::k_IdCSharp);
+		const bool bolt = HasModule(EngineModules::k_IdBolt);
+		std::vector<std::string> scripts;
+		if (managed && bolt) return scripts;
+		const std::filesystem::path root = Path::FromUtf8(RootDirectory);
+		ForEachScriptSource(AssetsDirectory, [&](const std::filesystem::path& path, const std::string& extension) {
+			if (extension == ".cs" ? managed : bolt) return true;
+			std::string relative = Path::ToUtf8(path.lexically_relative(root));
+			std::replace(relative.begin(), relative.end(), '\\', '/');
+			scripts.push_back(std::move(relative));
+			return true;
+		});
+		std::sort(scripts.begin(), scripts.end());
+		if (scripts.size() > maxResults) scripts.resize(maxResults);
+		return scripts;
 	}
 }

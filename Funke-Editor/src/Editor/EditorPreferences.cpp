@@ -398,8 +398,9 @@ namespace Funke {
 		if (const Json::Value* camera = root.FindMember("Camera3D"); camera && camera->IsObject()) {
 			EditorCamera3DSettings settings;
 			if (const Json::Value* mode = camera->FindMember("Mode"); mode && mode->IsString()) {
-				settings.NavigationMode = mode->AsStringOr() == "Fly"
-					? EditorCamera3DNavigationMode::Fly : EditorCamera3DNavigationMode::Orbit;
+				const std::string name = mode->AsStringOr();
+				settings.NavigationMode = name == "Fly" ? EditorCamera3DNavigationMode::Fly
+					: name == "Auto" ? EditorCamera3DNavigationMode::Auto : EditorCamera3DNavigationMode::Orbit;
 			}
 			auto readFloat = [&](const char* key, float& value, float minimum, float maximum) {
 				if (const Json::Value* member = camera->FindMember(key); member && member->IsNumber()) {
@@ -540,7 +541,7 @@ namespace Funke {
 		{
 			const EditorCamera3DSettings& settings = s.Camera3D;
 			Json::Value camera = Json::Value::MakeObject();
-			camera.AddMember("Mode", Json::Value(std::string(settings.NavigationMode == EditorCamera3DNavigationMode::Fly ? "Fly" : "Orbit")));
+			camera.AddMember("Mode", Json::Value(std::string(GetNavigationModeName(settings.NavigationMode))));
 			camera.AddMember("MoveSpeed", Json::Value(static_cast<double>(settings.MoveSpeed)));
 			camera.AddMember("BoostMultiplier", Json::Value(static_cast<double>(settings.BoostMultiplier)));
 			camera.AddMember("LookSensitivity", Json::Value(static_cast<double>(settings.LookSensitivity)));

@@ -19,6 +19,7 @@
     scripts\dev\Run.ps1 -Project bin-int\_agent\My3D -EditorView -DrawMode triangle   # Editor View in the Triangle draw mode
     scripts\dev\Run.ps1 -App Runtime -Variant 2d -Project <dir>     # module-reduced runtime from premake --without-3d
     scripts\dev\Run.ps1 -App Launcher -LauncherPage templates       # screenshot the Launcher's Templates page
+    scripts\dev\Run.ps1 -App Launcher -LauncherDialog info          # ... with the Project Info dialog open on the first project
     scripts\dev\Run.ps1 -OpenWindow build,buildprofiles             # editor with those windows open
     scripts\dev\Run.ps1 -App Runtime -Project <dir> -ScreenshotAt 2s,5s -FixedStep 60   # engine screenshots at game time
     scripts\dev\Run.ps1 -App Runtime -Project <dir> -InputScript Tests\level5.json      # scripted input, quits itself
@@ -46,7 +47,8 @@ param(
     [string]$Project = "",
     [switch]$Recent,
 
-    # Seconds to wait before the first screenshot.
+    # Seconds to wait before the first screenshot. Editor runs without -Seconds take the shot once the editor
+    # reports it finished loading (plus a short settle), at most 8 s.
     [double]$Seconds = 8,
     [int]$Shots = 1,
     [double]$Interval = 2,
@@ -70,19 +72,24 @@ param(
     # Editor only: open these windows once loaded (FUNKE_EDITOR_OPEN): build, buildprofiles, projectsettings,
     # preferences, packages, profiler, gamestats (the Game View's Stats overlay), animation, animator.
     # projectsettings:graphics (display, branding, build, ...) also picks the category; animator:<state> selects that
-    # state of the selected Animator's controller (combine with -Select).
+    # state of the selected Animator's controller (combine with -Select); settingssearch:<text> opens Project Settings
+    # with that search (the window is its own OS window: capture it with PrintWindow, the screenshot shows the main one).
     [string[]]$OpenWindow = @(),
     # Editor only: select the first entity with this name once loaded and frame it in the 3D Editor View (FUNKE_EDITOR_SELECT).
     [string]$Select = "",
     # Editor only: start the Editor View in this draw mode (FUNKE_EDITOR_DRAW_MODE).
     [ValidateSet("", "triangle", "mixed")]
     [string]$DrawMode = "",
-    # Editor only: show this theme for the run without saving it to the user's preferences (FUNKE_EDITOR_THEME).
+    # Editor and Launcher (dark/light only there): show this theme for the run without saving it to the user's
+    # preferences (FUNKE_EDITOR_THEME, FUNKE_LAUNCHER_THEME).
     [ValidateSet("", "auto", "dark", "light", "custom")]
     [string]$Theme = "",
     # Launcher only: start on this page (FUNKE_LAUNCHER_PAGE).
-    [ValidateSet("", "templates", "assets", "settings")]
+    [ValidateSet("", "templates", "assets", "settings", "new-project")]
     [string]$LauncherPage = "",
+    # Launcher only: open one dialog once loaded, on the first project or the last template (FUNKE_LAUNCHER_DIALOG).
+    [ValidateSet("", "info", "rename", "duplicate", "delete", "delete-final", "save-template", "edit-template", "delete-template", "refresh-template", "error", "restart")]
+    [string]$LauncherDialog = "",
     # Runtime only: engine screenshots at game time ("2s", "2.5") or frame ("120f").
     [string[]]$ScreenshotAt = @(),
     # Runtime only: JSON input script (keys, mouse, touch, commands, screenshots, quit); see Editor/Testing.md.
@@ -231,20 +238,50 @@ if ($App -ne "Launcher") {
 # silently runs the previous DLL: refresh the project's ScriptCore copy and compile before every runtime run.
 if ($App -eq "Runtime" -and -not $NoCompile) {
     $csproj = Get-ChildItem -LiteralPath $Project -Filter *.csproj -File -ErrorAction SilentlyContinue | Select-Object -First 1
+    # A project that switched C# off (project.json modules, format 3) has nothing to compile.
+    $projectJson = Join-Path $Project "project.json"
+    if ($csproj -and (Test-Path -LiteralPath $projectJson)) {
+        $settings = Get-Content -LiteralPath $projectJson -Raw | ConvertFrom-Json
+        if ($settings.projectFormatVersion -ge 3 -and @($settings.modules) -notcontains "Funke.Scripting.CSharp") { $csproj = $null }
+    }
     if ($csproj -and (Get-Content -LiteralPath $csproj.FullName -Raw).Contains("Funke-ScriptCore")) {
         $cli = Join-Path $repoRoot "bin\$outputFolder\Funke-CLI\funke.exe"
         # Native stderr lines (funke's memory report) must not turn into terminating errors under "Stop".
         $ErrorActionPreference = "Continue"
         if (Test-Path -LiteralPath $cli) { & $cli package refresh --project $Project 2>&1 | Out-Null }
         else { Write-Host "[run] no $cli; Packages\Funke-ScriptCore not refreshed" }
-        $buildOutput = & dotnet build $csproj.FullName -c $Config -nologo -v q 2>&1
-        $buildExit = $LASTEXITCODE
-        $ErrorActionPreference = "Stop"
-        if ($buildExit -ne 0) {
-            $buildOutput | Select-String ' error ' | Select-Object -First 10 | ForEach-Object { Write-Host $_.Line }
-            throw "Game scripts failed to compile ($($csproj.Name), -NoCompile skips this step)"
+        # A no-op `dotnet build` still costs 2-4 s; skip it when the game DLL is newer than every script input.
+        $projectText = Get-Content -LiteralPath $csproj.FullName -Raw
+        $assemblyName = if ($projectText -match '<AssemblyName>([^<]+)</AssemblyName>') { $Matches[1] } else { $csproj.BaseName }
+        $outputDll = Join-Path $Project "bin\$Config\$assemblyName.dll"
+        $upToDate = $false
+        if (Test-Path -LiteralPath $outputDll) {
+            $builtAt = (Get-Item -LiteralPath $outputDll).LastWriteTimeUtc
+            # Inputs: sources and project files outside build output, plus every file the package refresh manages.
+            $newer = Get-ChildItem -LiteralPath $Project -Recurse -File -Include *.cs, *.csproj, *.props, *.targets, global.json, *.dll -ErrorAction SilentlyContinue |
+                Where-Object {
+                    $relative = $_.FullName.Substring($Project.Length)
+                    $relative -notmatch '\\(bin|obj|Builds|\.git|\.vs|\.funke|node_modules)\\' -and
+                        ($_.Extension -ne '.dll' -or $relative -like '\Packages\*')
+                } |
+                Where-Object { $_.LastWriteTimeUtc -gt $builtAt } |
+                Select-Object -First 1
+            $upToDate = -not $newer
         }
-        Write-Host "[run] scripts: ScriptCore refreshed, $($csproj.Name) compiled ($Config)"
+        if ($upToDate) {
+            $ErrorActionPreference = "Stop"
+            Write-Host "[run] scripts: ScriptCore refreshed, $assemblyName.dll up to date"
+        }
+        else {
+            $buildOutput = & dotnet build $csproj.FullName -c $Config -nologo -v q 2>&1
+            $buildExit = $LASTEXITCODE
+            $ErrorActionPreference = "Stop"
+            if ($buildExit -ne 0) {
+                $buildOutput | Select-String ' error ' | Select-Object -First 10 | ForEach-Object { Write-Host $_.Line }
+                throw "Game scripts failed to compile ($($csproj.Name), -NoCompile skips this step)"
+            }
+            Write-Host "[run] scripts: ScriptCore refreshed, $($csproj.Name) compiled ($Config)"
+        }
     }
 }
 
@@ -278,6 +315,8 @@ $startArgs = @{ FilePath = $exe; WorkingDirectory = (Split-Path $exe -Parent); P
 if ($argList.Count -gt 0) { $startArgs.ArgumentList = $argList }
 $previousFocusView = $env:FUNKE_EDITOR_FOCUS_VIEW
 $previousLauncherPage = $env:FUNKE_LAUNCHER_PAGE
+$previousLauncherDialog = $env:FUNKE_LAUNCHER_DIALOG
+$previousLauncherTheme = $env:FUNKE_LAUNCHER_THEME
 $previousOpenWindow = $env:FUNKE_EDITOR_OPEN
 $previousAutoplay = $env:FUNKE_EDITOR_AUTOPLAY
 $previousAutostop = $env:FUNKE_EDITOR_AUTOSTOP
@@ -287,18 +326,21 @@ $previousDrawMode = $env:FUNKE_EDITOR_DRAW_MODE
 $previousTheme = $env:FUNKE_EDITOR_THEME
 if ($Select) { $env:FUNKE_EDITOR_SELECT = $Select }
 if ($DrawMode) { $env:FUNKE_EDITOR_DRAW_MODE = $DrawMode }
-if ($Theme) { $env:FUNKE_EDITOR_THEME = $Theme }
+if ($Theme) { $env:FUNKE_EDITOR_THEME = $Theme; $env:FUNKE_LAUNCHER_THEME = $Theme }
 if ($Play -or $StopAfter -gt 0) { $env:FUNKE_EDITOR_AUTOPLAY = "1" }
 if ($StopAfter -gt 0) { $env:FUNKE_EDITOR_AUTOSTOP = [string]$StopAfter }
 if ($ReloadAfter -gt 0) { $env:FUNKE_EDITOR_AUTORELOAD = if ($RemoveModule) { "${ReloadAfter}:$RemoveModule" } else { [string]$ReloadAfter } }
 if ($EditorView) { $env:FUNKE_EDITOR_FOCUS_VIEW = "editor" }
 elseif ($GameView) { $env:FUNKE_EDITOR_FOCUS_VIEW = "game" }
 if ($LauncherPage) { $env:FUNKE_LAUNCHER_PAGE = $LauncherPage }
+if ($LauncherDialog) { $env:FUNKE_LAUNCHER_DIALOG = $LauncherDialog }
 if ($OpenWindow.Count -gt 0) { $env:FUNKE_EDITOR_OPEN = (@($OpenWindow | ForEach-Object { $_ -split ',' }) -join ',') }
 try { $proc = Start-Process @startArgs }
 finally {
     $env:FUNKE_EDITOR_FOCUS_VIEW = $previousFocusView
     $env:FUNKE_LAUNCHER_PAGE = $previousLauncherPage
+    $env:FUNKE_LAUNCHER_DIALOG = $previousLauncherDialog
+    $env:FUNKE_LAUNCHER_THEME = $previousLauncherTheme
     $env:FUNKE_EDITOR_OPEN = $previousOpenWindow
     $env:FUNKE_EDITOR_AUTOPLAY = $previousAutoplay
     $env:FUNKE_EDITOR_AUTOSTOP = $previousAutostop
@@ -310,6 +352,23 @@ finally {
 
 $shotsTaken = New-Object System.Collections.Generic.List[string]
 $deadline = $started.AddSeconds($Seconds)
+# The editor now opens in 1-3 s; waiting the full default 8 s on every run was most of a Run.ps1 call.
+$editorCli = Join-Path $repoRoot "bin\$outputFolder\Funke-CLI\funke.exe"
+if ($App -eq "Editor" -and -not $PSBoundParameters.ContainsKey('Seconds') -and (Test-Path -LiteralPath $editorCli)) {
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    while ((Get-Date) -lt $deadline -and -not $proc.HasExited) {
+        $status = (& $editorCli editor status --pid $proc.Id 2>$null) -join "`n"
+        if ($LASTEXITCODE -eq 0 -and $status -match 'State:' -and $status -notmatch 'Busy:' -and $status -notmatch 'Scripts:\s+(building|compiling)') {
+            $readyDeadline = (Get-Date).AddSeconds(1)  # let the first full frames reach the window
+            if ($readyDeadline -lt $deadline) { $deadline = $readyDeadline }
+            Write-Host ("[run] editor ready after {0:N1}s" -f ((Get-Date) - $started).TotalSeconds)
+            break
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    $ErrorActionPreference = $previousPreference
+}
 # Engine-driven runs end themselves; wall-clock shots only when asked for explicitly.
 $wallClockShots = if ($engineDriven -and -not $PSBoundParameters.ContainsKey('Shots')) { 0 } else { $Shots }
 if ($engineDriven) {

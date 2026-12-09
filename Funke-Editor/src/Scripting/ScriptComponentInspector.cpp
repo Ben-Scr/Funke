@@ -29,6 +29,7 @@
 #include "Serialization/Path.hpp"
 #include "Undo/InspectorUndoRecorder.hpp"
 #include "Undo/StructureEditCommand.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <imgui.h>
 
@@ -121,13 +122,6 @@ namespace Funke {
 			int Offset = -1;
 			int Size = 0;
 		};
-
-		std::string ToLowerCopy(std::string value) {
-			std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-				return static_cast<char>(std::tolower(ch));
-			});
-			return value;
-		}
 
 		// Renders the "open script" button for all inspector types; shows the on-disk filename, falls back to fallbackLabel when discovery can't locate the file.
 		template <typename Predicate>
@@ -1299,14 +1293,14 @@ namespace Funke {
 
 			ImGui::BeginChild("##ScriptList");
 
-			std::string filter = ToLowerCopy(std::string(s_PickerState.Search));
+			std::string filter = StringHelper::ToLower(s_PickerState.Search);
 
 			for (const auto& entry : s_PickerState.Entries) {
 				// Everything here is added as an EntityScript; package components and systems would not run as one.
 				if (entry.IsPackage() && (entry.IsManagedComponent || entry.IsSceneSystem || entry.IsGlobalSystem)) continue;
 				if (!filter.empty()) {
-					std::string lowerName = ToLowerCopy(entry.ClassName);
-					std::string lowerPath = ToLowerCopy(entry.Path.string());
+					std::string lowerName = StringHelper::ToLower(entry.ClassName);
+					std::string lowerPath = StringHelper::ToLower(entry.Path.string());
 					if (lowerName.find(filter) == std::string::npos && lowerPath.find(filter) == std::string::npos) continue;
 				}
 

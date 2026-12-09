@@ -1,13 +1,17 @@
-// Tests for Funke::EditorScriptDiscovery — the editor's header-only script
-// scanner that classifies project .cs / native .cpp files into the "Add
-// Component" / script pickers. The pure string + token helpers and the
-// file-parsing helpers are exercised directly; the cached, ProjectManager-
-// driven CollectProjectScriptEntries() is intentionally left out (it depends
-// on global project state and a 1s time cache).
+// Tests for Funke::EditorScriptDiscovery — the editor's script scanner that
+// classifies project .cs / native .cpp files into the "Add Component" /
+// script pickers. The pure string + token helpers and the file-parsing
+// helpers are exercised directly; the cached, ProjectManager-driven
+// CollectProjectScriptEntries() is intentionally left out (it depends on
+// global project state and a 1s time cache).
 
 #include <doctest/doctest.h>
 
+#include "Assets/AssetRegistry.hpp"
+#include "Project/FunkeProject.hpp"
+#include "Project/ProjectManager.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
+#include "Serialization/Path.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -69,20 +73,6 @@ TEST_CASE("Bolt IComponent declarations appear as native components in script di
 		CHECK(entry.IsNativeComponent);
 		CHECK(entry.Type == ScriptType::Bolt);
 	}
-}
-
-TEST_CASE("EditorScriptDiscovery::ToLowerCopy lowercases without touching non-letters") {
-	CHECK(ToLowerCopy("HeLLo_World.CS") == "hello_world.cs");
-	CHECK(ToLowerCopy("") == "");
-	CHECK(ToLowerCopy("123-ABC") == "123-abc");
-}
-
-TEST_CASE("EditorScriptDiscovery::TrimWhitespace strips both ends only") {
-	CHECK(TrimWhitespace("  hello  ") == "hello");
-	CHECK(TrimWhitespace("\t\n value \r\n") == "value");
-	CHECK(TrimWhitespace("a b") == "a b");   // interior preserved
-	CHECK(TrimWhitespace("   ").empty());     // all-whitespace -> empty
-	CHECK(TrimWhitespace("").empty());
 }
 
 TEST_CASE("EditorScriptDiscovery extension predicates are case-insensitive") {

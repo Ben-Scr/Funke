@@ -42,8 +42,11 @@ namespace Funke {
             glm::mat4 InverseRelativeViewProjection{1.0f};
             glm::vec4 WorldOrigin{0.0f};
             glm::vec4 RelativeCameraPosition{0.0f};
+			std::array<glm::mat4, 4> ShadowMatrices{};
+			std::array<glm::vec4, 4> CascadeRects{};
+			std::array<glm::vec4, 4> CascadeParams{};
 		};
-		static_assert(sizeof(PostSceneUniforms) == 224);
+		static_assert(sizeof(PostSceneUniforms) == 608);
 
 		constexpr int k_MaxBlurHalfKernel = 16;
 		struct BlurUniforms {
@@ -1489,6 +1492,9 @@ namespace Funke {
 					uniforms.SunDirection = scene->SunDirection;
 					uniforms.SunRadiance = scene->SunRadiance;
 					uniforms.ShadowParams = scene->ShadowParams;
+					uniforms.ShadowMatrices = scene->ShadowMatrices;
+					uniforms.CascadeRects = scene->CascadeRects;
+					uniforms.CascadeParams = scene->CascadeParams;
 					uniforms.Flags = glm::vec4(scene->Depth ? 1.0f : 0.0f, static_cast<float>(scene->Samples),
 						scene->Shadow && scene->SunDirection.w > 0.0f ? 1.0f : 0.0f, 0.0f);
 				}

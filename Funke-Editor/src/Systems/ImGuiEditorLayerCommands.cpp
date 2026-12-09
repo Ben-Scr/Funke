@@ -22,6 +22,7 @@
 #include "Scene/SceneManager.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/StringHelper.hpp"
 #include <SDL3/SDL.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -250,7 +251,7 @@ namespace Funke {
 			}
 			ImGui::Separator();
 			EditorMenu::Item(Icon::Profiler, "Profiler", EditorShortcuts::k_ProfilerLabel, &m_ShowProfiler);
-			ImGui::MenuItem("String Tables", nullptr, &m_ShowStringTables, ProjectManager::HasProject());
+			EditorMenu::Item(Icon::Localization, "String Tables", nullptr, &m_ShowStringTables, ProjectManager::HasProject());
 			EditorMenu::Item(Icon::Animation, "Animation", nullptr, &m_ShowAnimationWindow);
 			EditorMenu::Item(Icon::Animator, "Animator", nullptr, &m_ShowAnimatorWindow);
 			// Windows written in C# by the game or its packages (Funke.Editor.EditorWindow).
@@ -398,10 +399,10 @@ namespace Funke {
 		}
 		ImGui::Spacing();
 
-		const std::string filter = EditorScriptDiscovery::ToLowerCopy(m_CommandPaletteBuffer);
+		const std::string filter = StringHelper::ToLower(m_CommandPaletteBuffer);
 		std::vector<const Command*> matches;
 		for (const Command& command : commands) {
-			if (filter.empty() || EditorScriptDiscovery::ToLowerCopy(command.Label).find(filter) != std::string::npos) {
+			if (filter.empty() || StringHelper::ToLower(command.Label).find(filter) != std::string::npos) {
 				matches.push_back(&command);
 			}
 		}

@@ -52,6 +52,13 @@ namespace Funke {
 		// in editor mode aren't immediately considered idle.
 		static void WakeAllBodies();
 
+		// Render interpolation for Rigidbody2D bodies with Interpolate on. Present blends their
+		// Transform2D between the last two physics steps (alpha 0..1 into the current step); call it
+		// before scripts update so a follow camera reads the pose that gets drawn. RestoreStepPoses
+		// puts the exact physics pose back before fixed-step code runs.
+		static void PresentInterpolated(float alpha);
+		static void RestoreStepPoses();
+
 		void Initialize() override;
 		void Shutdown() override;
 

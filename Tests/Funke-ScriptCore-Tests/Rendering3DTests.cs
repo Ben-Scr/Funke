@@ -13,6 +13,9 @@ public class Rendering3DTests
         var settings = new GraphicsSettings();
         Assert.Equal(ShadowQualityLevel.Medium, settings.ShadowQuality);
         Assert.Equal(40.0f, settings.ShadowDistance);
+        Assert.Equal(1, settings.ShadowCascades);
+        Assert.Equal(1, GraphicsSettings.MinShadowCascades);
+        Assert.Equal(4, GraphicsSettings.MaxShadowCascades);
         Assert.Equal(16, settings.MaxLights);
         Assert.Equal(1.0f, settings.Exposure);
         Assert.Equal(ToneMappingMode.ACES, settings.ToneMapping);
@@ -20,6 +23,7 @@ public class Rendering3DTests
 
         var legacy = new GraphicsSettings(0.5f, UpscaleFilterMode.Point, false, PostProcessingQualityLevel.Low, ParticleQualityLevel.Off);
         Assert.Equal(ShadowQualityLevel.Medium, legacy.ShadowQuality);
+        Assert.Equal(1, legacy.ShadowCascades);
         Assert.Equal(16, legacy.MaxLights);
     }
 

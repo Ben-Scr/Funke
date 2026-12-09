@@ -16,7 +16,7 @@ import org.libsdl.app.FunkeTextEdit;
 import org.libsdl.app.SDLActivity;
 import org.libsdl.app.SDLSurface;
 
-/** Loads the Mono runtime before libmain.so, which links against it. */
+/** Loads the Mono runtime, when the game ships one, before libmain.so, which links against it. */
 public class FunkeActivity extends SDLActivity {
     @Override protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
@@ -35,7 +35,15 @@ public class FunkeActivity extends SDLActivity {
 
     @Override
     protected String[] getLibraries() {
-        return new String[] { "SDL3", "monosgen-2.0", "main" };
+        // A game with C# scripting switched off has no managed payload and no libmonosgen to load.
+        boolean mono = true;
+        try {
+            String[] managed = getAssets().list("payload/managed");
+            mono = managed != null && managed.length > 0;
+        } catch (java.io.IOException e) {
+            Log.w("Funke", "Could not list the managed payload; loading Mono", e);
+        }
+        return mono ? new String[] { "SDL3", "monosgen-2.0", "main" } : new String[] { "SDL3", "main" };
     }
 
     @Override

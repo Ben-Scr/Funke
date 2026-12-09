@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct SDL_Window;
@@ -27,6 +28,11 @@ namespace Funke::WebGPUBackend {
 	// True for formats whose views encode linear shader output to sRGB on write.
 	FUNKE_API bool      IsSrgbFormat(wgpu::TextureFormat format);
 	bool                IsInitialized();
+	// True once Dawn reports the device lost (driver reset, adapter removal, ForceDeviceLoss). The engine does not
+	// recreate the device: existing objects stay alive, but every later GPU command and upload is a silent no-op.
+	FUNKE_API bool      IsDeviceLost();
+	// Test hook: a real Dawn device loss (Device::ForceLoss) on the engine's device.
+	FUNKE_API void      ForceDeviceLoss(std::string_view message);
 
 	// False on Metal/older Vulkan; GpuTimer shows "N/A" when false.
 	bool                HasTimestampQuery();

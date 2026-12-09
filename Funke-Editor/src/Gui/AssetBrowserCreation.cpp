@@ -323,19 +323,10 @@ namespace Funke {
 		CreateAssetWithCollisionCheck(preferred,
 			[this](const std::filesystem::path& finalPath) {
 				const std::string sceneName = finalPath.stem().string();
-				const std::string content =
-					"{\n"
-					"  \"version\": 1,\n"
-					"  \"name\": \"" + sceneName + "\",\n"
-					"  \"systems\": [],\n"
-					"  \"entities\": [\n"
-					"    {\n"
-					"      \"name\": \"Camera\",\n"
-					"      \"Transform2D\": { \"posX\": 0, \"posY\": 0, \"rotation\": 0, \"scaleX\": 1, \"scaleY\": 1 },\n"
-					"      \"Camera2D\": { \"orthoSize\": 5, \"zoom\": 1 }\n"
-					"    }\n"
-					"  ]\n"
-					"}\n";
+				// A 3D-only project gets a 3D camera and a light; everything else starts with a 2D camera.
+				const FunkeProject* project = ProjectManager::GetCurrentProject();
+				const std::string content = Json::Stringify(
+					FunkeProject::BuildDefaultScene(sceneName, project && project->PrefersThreeD()), /*pretty*/ true) + "\n";
 
 				const std::string finalPathStr = finalPath.string();
 				if (!File::WriteAllText(finalPathStr, content)) {

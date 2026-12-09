@@ -7,6 +7,7 @@
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/Text/FontGlyphRaster.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
+#include "Graphics/Text/TextShaping.hpp"
 #include "Serialization/File.hpp"
 
 #include <webgpu/webgpu_cpp.h>
@@ -14,11 +15,16 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <stb_truetype.h>
 
+#include <hb.h>
+#include <SheenBidi/SheenBidi.h>
+
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <chrono>
 #include <cstring>
+#include <map>
 #include <thread>
 #include <unordered_map>
 #include <utility>
@@ -205,6 +211,8 @@ namespace Funke {
 			FontRaster::AtlasShelf Shelf;
 		};
 		std::unordered_map<uint32_t, GlyphMetrics> Glyphs;
+		// Glyphs shaping asked for by index (ligatures, contextual forms, marks) that have no codepoint of their own.
+		std::unordered_map<uint32_t, GlyphMetrics> GlyphsByIndex;
 		std::vector<Page> Pages;
 		size_t Bytes = 0;
 		bool AtCapacity = false;
@@ -215,12 +223,46 @@ namespace Funke {
 		}
 	};
 
+	namespace {
+		bool InitRasterFont(std::span<const uint8_t> bytes, float pixelSize, stbtt_fontinfo& font) {
+			if (bytes.size() < 12 || !std::isfinite(pixelSize) || pixelSize <= 0.0f || pixelSize > k_AtlasMaxSide) return false;
+			const int offset = stbtt_GetFontOffsetForIndex(bytes.data(), 0);
+			return offset >= 0 && static_cast<size_t>(offset) < bytes.size() && stbtt_InitFont(&font, bytes.data(), offset);
+		}
+
+		bool RasterizeLoadedGlyph(const stbtt_fontinfo& font, float pixelSize, int glyph, FontRaster::Glyph& out) {
+			const float scale = stbtt_ScaleForPixelHeight(&font, pixelSize);
+			int advance = 0;
+			stbtt_GetGlyphHMetrics(&font, glyph, &advance, nullptr);
+			out.Metrics.XAdvance = advance * scale;
+			int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+			stbtt_GetGlyphBitmapBox(&font, glyph, scale, scale, &x0, &y0, &x1, &y1);
+			out.Width = x1 - x0;
+			out.Height = y1 - y0;
+			if (out.Width < 0 || out.Height < 0 || out.Width > k_AtlasMaxSide - 2 || out.Height > k_AtlasMaxSide - 2) return false;
+			out.Metrics.Width = static_cast<float>(out.Width);
+			out.Metrics.Height = static_cast<float>(out.Height);
+			out.Metrics.XOffset = static_cast<float>(x0);
+			out.Metrics.YOffset = static_cast<float>(y0);
+			if (out.Width != 0 && out.Height != 0) {
+				out.Bitmap.resize(static_cast<size_t>(out.Width) * out.Height);
+				stbtt_MakeGlyphBitmap(&font, out.Bitmap.data(), out.Width, out.Height, out.Width, scale, scale, glyph);
+			}
+			return true;
+		}
+	}
+
+	bool FontRaster::RasterizeGlyphIndex(std::span<const uint8_t> bytes, float pixelSize, uint32_t glyphIndex, Glyph& out) {
+		out = {};
+		stbtt_fontinfo font{};
+		if (!InitRasterFont(bytes, pixelSize, font) || glyphIndex >= static_cast<uint32_t>(font.numGlyphs)) return false;
+		return RasterizeLoadedGlyph(font, pixelSize, static_cast<int>(glyphIndex), out);
+	}
+
 	bool FontRaster::Rasterize(std::span<const uint8_t> bytes, float pixelSize, uint32_t codepoint, Glyph& out) {
 		out = {};
-		if (bytes.size() < 12 || !std::isfinite(pixelSize) || pixelSize <= 0.0f || pixelSize > k_AtlasMaxSide) return false;
-		const int offset = stbtt_GetFontOffsetForIndex(bytes.data(), 0);
 		stbtt_fontinfo font{};
-		if (offset < 0 || static_cast<size_t>(offset) >= bytes.size() || !stbtt_InitFont(&font, bytes.data(), offset)) return false;
+		if (!InitRasterFont(bytes, pixelSize, font)) return false;
 		if (!TextEncoding::IsScalar(codepoint)) codepoint = TextEncoding::k_ReplacementCodepoint;
 		int glyph = stbtt_FindGlyphIndex(&font, static_cast<int>(codepoint));
 		if (glyph == 0) {
@@ -232,24 +274,7 @@ namespace Funke {
 			}
 		}
 		out.Codepoint = codepoint;
-		const float scale = stbtt_ScaleForPixelHeight(&font, pixelSize);
-		int advance = 0;
-		stbtt_GetGlyphHMetrics(&font, glyph, &advance, nullptr);
-		out.Metrics.XAdvance = advance * scale;
-		int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-		stbtt_GetGlyphBitmapBox(&font, glyph, scale, scale, &x0, &y0, &x1, &y1);
-		out.Width = x1 - x0;
-		out.Height = y1 - y0;
-		if (out.Width < 0 || out.Height < 0 || out.Width > k_AtlasMaxSide - 2 || out.Height > k_AtlasMaxSide - 2) return false;
-		out.Metrics.Width = static_cast<float>(out.Width);
-		out.Metrics.Height = static_cast<float>(out.Height);
-		out.Metrics.XOffset = static_cast<float>(x0);
-		out.Metrics.YOffset = static_cast<float>(y0);
-		if (out.Width != 0 && out.Height != 0) {
-			out.Bitmap.resize(static_cast<size_t>(out.Width) * out.Height);
-			stbtt_MakeGlyphBitmap(&font, out.Bitmap.data(), out.Width, out.Height, out.Width, scale, scale, glyph);
-		}
-		return true;
+		return RasterizeLoadedGlyph(font, pixelSize, glyph, out);
 	}
 
 	namespace WebGPUBackend {
@@ -283,6 +308,7 @@ namespace Funke {
 		, m_Filepath(std::move(other.m_Filepath))
 		, m_AsyncBake(std::move(other.m_AsyncBake))
 		, m_UnicodeCache(std::move(other.m_UnicodeCache))
+		, m_Shaping(std::move(other.m_Shaping))
 	{
 		other.m_AtlasTexture = 0;
 		other.m_AtlasWidth = 0;
@@ -316,6 +342,7 @@ namespace Funke {
 		m_Filepath = std::move(other.m_Filepath);
 		m_AsyncBake = std::move(other.m_AsyncBake);
 		m_UnicodeCache = std::move(other.m_UnicodeCache);
+		m_Shaping = std::move(other.m_Shaping);
 		other.m_AtlasTexture = 0;
 		other.m_AtlasWidth = 0;
 		other.m_AtlasHeight = 0;
@@ -470,6 +497,115 @@ namespace Funke {
 		}
 	}
 
+	namespace {
+		constexpr size_t k_MaxUnicodeAtlasBytes = 16 * 1024 * 1024;
+
+		// Places a rasterized glyph on a lazy atlas page and fills its UVs and page. False when the cache is full or the
+		// upload fails; glyphs without ink (spaces) need no page.
+		bool UploadToUnicodeCache(FontUnicodeCache& cache, FontRaster::Glyph& glyph, const std::string& filepath, float pixelSize) {
+			if (glyph.Bitmap.empty()) return true;
+			// Includes atlas allocation, row padding and CPU submission, even on early failure.
+			struct UploadTimer {
+				double& Total;
+				std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
+				~UploadTimer() { Total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count(); }
+			} uploadTimer{ cache.Stats.UploadSubmissionMs };
+			wgpu::Device device = WebGPUBackend::GetDevice();
+			wgpu::Queue queue = WebGPUBackend::GetQueue();
+			if (!device || !queue) return false;
+			FontUnicodeCache::Page* page = nullptr;
+			int x = 0, y = 0;
+			for (auto& candidate : cache.Pages) {
+				if (candidate.Shelf.Place(glyph.Width, glyph.Height, x, y)) {
+					page = &candidate;
+					break;
+				}
+			}
+			if (!page) {
+				int side = 512;
+				while (side < glyph.Width + 2 || side < glyph.Height + 2) side *= 2;
+				const size_t bytes = static_cast<size_t>(side) * side;
+				if (bytes > k_MaxUnicodeAtlasBytes - cache.Bytes) {
+					cache.AtCapacity = true;
+					FNK_CORE_WARN_TAG("Font", "Unicode atlas capacity reached for {} at {}px", filepath, pixelSize);
+					return false;
+				}
+				CpuBakeResult blank;
+				blank.Ok = true;
+				blank.Filepath = filepath;
+				blank.AtlasSide = side;
+				blank.Bitmap.assign(bytes, 0);
+				unsigned atlas = 0;
+				int publishedSide = 0;
+				if (!PublishAtlasGpu(blank, atlas, publishedSide)) return false;
+				cache.Pages.push_back({ atlas, FontRaster::AtlasShelf(publishedSide) });
+				cache.Bytes += bytes;
+				page = &cache.Pages.back();
+				if (!page->Shelf.Place(glyph.Width, glyph.Height, x, y)) return false;
+			}
+			auto* atlas = TryLookupAtlas(page->Atlas);
+			if (!atlas) return false;
+			const int pitch = (glyph.Width + 255) & ~255;
+			std::vector<uint8_t> upload(static_cast<size_t>(pitch) * glyph.Height, 0);
+			for (int row = 0; row < glyph.Height; ++row) {
+				std::memcpy(upload.data() + static_cast<size_t>(row) * pitch,
+					glyph.Bitmap.data() + static_cast<size_t>(row) * glyph.Width, glyph.Width);
+			}
+			wgpu::TexelCopyTextureInfo destination{};
+			destination.texture = atlas->Texture;
+			destination.origin = { static_cast<uint32_t>(x), static_cast<uint32_t>(y), 0 };
+			wgpu::TexelCopyBufferLayout layout{};
+			layout.bytesPerRow = static_cast<uint32_t>(pitch);
+			layout.rowsPerImage = static_cast<uint32_t>(glyph.Height);
+			wgpu::Extent3D size{ static_cast<uint32_t>(glyph.Width), static_cast<uint32_t>(glyph.Height), 1 };
+			queue.WriteTexture(&destination, upload.data(), upload.size(), &layout, &size);
+			++cache.Stats.UploadedGlyphs;
+			const float side = static_cast<float>(page->Shelf.GetSide());
+			glyph.Metrics.U0 = x / side;
+			glyph.Metrics.V0 = y / side;
+			glyph.Metrics.U1 = (x + glyph.Width) / side;
+			glyph.Metrics.V1 = (y + glyph.Height) / side;
+			glyph.Metrics.AtlasTexture = page->Atlas;
+			return true;
+		}
+
+		// Shaped results kept per font; text is re-shaped once this many strings have been seen since the last clear.
+		constexpr size_t k_MaxShapeCacheEntries = 512;
+
+		struct StringHash {
+			using is_transparent = void;
+			size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
+		};
+	}
+
+	struct FontShaping {
+		// The blob reads these bytes in place; holding them keeps that valid even if the Font drops its buffer first.
+		std::shared_ptr<const std::vector<uint8_t>> Bytes;
+		hb_blob_t* Blob = nullptr;
+		hb_face_t* Face = nullptr;
+		// Default scale (units per em): positions come back in font units and are scaled like stb's metrics.
+		hb_font_t* HbFont = nullptr;
+		hb_buffer_t* Buffer = nullptr;
+		// One cache per TextDirection: the same string shapes differently under another base direction.
+		std::array<std::unordered_map<std::string, ShapedText, StringHash, std::equal_to<>>, 3> Caches;
+		uint64_t FallbackRevision = 0;
+		// Fallback fonts' glyphs scaled to this font's size, by (fallback font, glyph index).
+		std::map<std::pair<const Font*, uint32_t>, GlyphMetrics> FallbackGlyphs;
+		// Glyph index -> codepoint of the initial atlas, so shaped glyphs reuse its entries.
+		std::unordered_map<uint32_t, uint32_t> BakedByGlyph;
+		bool BakedMapBuilt = false;
+
+		FontShaping() = default;
+		FontShaping(const FontShaping&) = delete;
+		FontShaping& operator=(const FontShaping&) = delete;
+		~FontShaping() {
+			if (Buffer) hb_buffer_destroy(Buffer);
+			if (HbFont) hb_font_destroy(HbFont);
+			if (Face) hb_face_destroy(Face);
+			if (Blob) hb_blob_destroy(Blob);
+		}
+	};
+
 	bool Font::BakeAtlas(float pixelSize) {
 		if (!m_TtfBuffer || m_TtfBuffer->empty() || pixelSize <= 0.0f) return false;
 		if (!WebGPUBackend::IsInitialized()) {
@@ -518,6 +654,30 @@ namespace Funke {
 		m_GlyphIndices       = result.GlyphIndices;
 		m_HasKerning         = result.HasKerning;
 		m_AtlasTexture       = atlasTexture;  // last: makes IsLoaded() flip true
+		return true;
+	}
+
+	bool Font::LoadWithoutAtlas(const std::string& sourcePath,
+		std::shared_ptr<const std::vector<uint8_t>> ttfBuffer, float pixelSize)
+	{
+		if (!ttfBuffer || ttfBuffer->empty()) return false;
+		Cleanup();
+		CpuBakeResult result;
+		result.Filepath = sourcePath;
+		if (!RasterizeAtlasCpu(*ttfBuffer, pixelSize, result)) return false;
+		m_TtfBuffer = std::move(ttfBuffer);
+		m_Filepath = sourcePath;
+		m_PixelSize = result.PixelSize;
+		m_Ascent = result.Ascent;
+		m_Descent = result.Descent;
+		m_LineHeight = result.LineHeight;
+		m_StbScale = result.StbScale;
+		// stb's font info points into *m_TtfBuffer, the buffer the bake read.
+		m_StbFontInfoStorage = result.StbFontInfoStorage;
+		PopulateGlyphTable(result.Packed, result.AtlasSide, 0, m_Glyphs);
+		m_AsciiKerning = result.AsciiKerning;
+		m_GlyphIndices = result.GlyphIndices;
+		m_HasKerning = result.HasKerning;
 		return true;
 	}
 
@@ -629,79 +789,285 @@ namespace Funke {
 		auto& cache = *m_UnicodeCache;
 		if (const auto found = cache.Glyphs.find(codepoint); found != cache.Glyphs.end()) return &found->second;
 		const GlyphMetrics* fallback = m_Glyphs.size() > '?' ? &m_Glyphs['?'] : nullptr;
-		constexpr size_t k_MaxUnicodeAtlasBytes = 16 * 1024 * 1024;
-		if (cache.AtCapacity || cache.Glyphs.size() >= k_MaxUnicodeCachedGlyphs || !m_TtfBuffer) return fallback;
+		if (cache.AtCapacity || cache.Glyphs.size() + cache.GlyphsByIndex.size() >= k_MaxUnicodeCachedGlyphs || !m_TtfBuffer) return fallback;
 		FontRaster::Glyph glyph;
 		const auto rasterStart = std::chrono::steady_clock::now();
 		const bool rasterized = FontRaster::Rasterize(*m_TtfBuffer, m_PixelSize, codepoint, glyph);
 		++cache.Stats.RasterizationAttempts;
 		cache.Stats.RasterizationMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
-		if (!rasterized) return fallback;
-		if (!glyph.Bitmap.empty()) {
-			// Includes atlas allocation, row padding and CPU submission, even on early failure.
-			struct UploadTimer {
-				double& Total;
-				std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
-				~UploadTimer() { Total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count(); }
-			} uploadTimer{ cache.Stats.UploadSubmissionMs };
-			wgpu::Device device = WebGPUBackend::GetDevice();
-			wgpu::Queue queue = WebGPUBackend::GetQueue();
-			if (!device || !queue) return fallback;
-			FontUnicodeCache::Page* page = nullptr;
-			int x = 0, y = 0;
-			for (auto& candidate : cache.Pages) {
-				if (candidate.Shelf.Place(glyph.Width, glyph.Height, x, y)) {
-					page = &candidate;
-					break;
-				}
-			}
-			if (!page) {
-				int side = 512;
-				while (side < glyph.Width + 2 || side < glyph.Height + 2) side *= 2;
-				const size_t bytes = static_cast<size_t>(side) * side;
-				if (bytes > k_MaxUnicodeAtlasBytes - cache.Bytes) {
-					cache.AtCapacity = true;
-					FNK_CORE_WARN_TAG("Font", "Unicode atlas capacity reached for {} at {}px", m_Filepath, m_PixelSize);
-					return fallback;
-				}
-				CpuBakeResult blank;
-				blank.Ok = true;
-				blank.Filepath = m_Filepath;
-				blank.AtlasSide = side;
-				blank.Bitmap.assign(bytes, 0);
-				unsigned atlas = 0;
-				int publishedSide = 0;
-				if (!PublishAtlasGpu(blank, atlas, publishedSide)) return fallback;
-				cache.Pages.push_back({ atlas, FontRaster::AtlasShelf(publishedSide) });
-				cache.Bytes += bytes;
-				page = &cache.Pages.back();
-				if (!page->Shelf.Place(glyph.Width, glyph.Height, x, y)) return fallback;
-			}
-			auto* atlas = TryLookupAtlas(page->Atlas);
-			if (!atlas) return fallback;
-			const int pitch = (glyph.Width + 255) & ~255;
-			std::vector<uint8_t> upload(static_cast<size_t>(pitch) * glyph.Height, 0);
-			for (int row = 0; row < glyph.Height; ++row) {
-				std::memcpy(upload.data() + static_cast<size_t>(row) * pitch,
-					glyph.Bitmap.data() + static_cast<size_t>(row) * glyph.Width, glyph.Width);
-			}
-			wgpu::TexelCopyTextureInfo destination{};
-			destination.texture = atlas->Texture;
-			destination.origin = { static_cast<uint32_t>(x), static_cast<uint32_t>(y), 0 };
-			wgpu::TexelCopyBufferLayout layout{};
-			layout.bytesPerRow = static_cast<uint32_t>(pitch);
-			layout.rowsPerImage = static_cast<uint32_t>(glyph.Height);
-			wgpu::Extent3D size{ static_cast<uint32_t>(glyph.Width), static_cast<uint32_t>(glyph.Height), 1 };
-			queue.WriteTexture(&destination, upload.data(), upload.size(), &layout, &size);
-			++cache.Stats.UploadedGlyphs;
-			const float side = static_cast<float>(page->Shelf.GetSide());
-			glyph.Metrics.U0 = x / side;
-			glyph.Metrics.V0 = y / side;
-			glyph.Metrics.U1 = (x + glyph.Width) / side;
-			glyph.Metrics.V1 = (y + glyph.Height) / side;
-			glyph.Metrics.AtlasTexture = page->Atlas;
-		}
+		if (!rasterized || !UploadToUnicodeCache(cache, glyph, m_Filepath, m_PixelSize)) return fallback;
 		return &cache.Glyphs.emplace(codepoint, glyph.Metrics).first->second;
+	}
+
+	// ── Shaping ──────────────────────────────────────────────────────
+
+	FontShaping& Font::GetShaping() const {
+		if (!m_Shaping) {
+			m_Shaping = std::make_unique<FontShaping>();
+			if (m_TtfBuffer && !m_TtfBuffer->empty()) {
+				FontShaping& shaping = *m_Shaping;
+				shaping.Bytes = m_TtfBuffer;
+				shaping.Blob = hb_blob_create(reinterpret_cast<const char*>(shaping.Bytes->data()),
+					static_cast<unsigned>(shaping.Bytes->size()), HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+				shaping.Face = hb_face_create(shaping.Blob, 0);
+				shaping.HbFont = hb_font_create(shaping.Face);
+				shaping.Buffer = hb_buffer_create();
+			}
+		}
+		return *m_Shaping;
+	}
+
+	uint32_t Font::GetGlyphIndex(uint32_t codepoint) const {
+		if (m_StbFontInfoStorage.empty() || !TextEncoding::IsScalar(codepoint)) return 0;
+		if (codepoint < m_GlyphIndices.size()) return static_cast<uint32_t>(m_GlyphIndices[codepoint]);
+		return static_cast<uint32_t>(stbtt_FindGlyphIndex(reinterpret_cast<const stbtt_fontinfo*>(m_StbFontInfoStorage.data()),
+			static_cast<int>(codepoint)));
+	}
+
+	std::string Font::GetGlyphName(uint32_t glyphIndex) const {
+		const FontShaping& shaping = GetShaping();
+		char name[128]{};
+		if (!shaping.HbFont || !hb_font_get_glyph_name(shaping.HbFont, glyphIndex, name, sizeof(name))) return {};
+		return name;
+	}
+
+	const GlyphMetrics* Font::GetGlyphByIndex(uint32_t glyphIndex) const {
+		if (m_StbFontInfoStorage.empty()) return nullptr;
+		FontShaping& shaping = GetShaping();
+		if (!shaping.BakedMapBuilt) {
+			for (const auto& range : k_BakedRanges) {
+				for (uint32_t cp = range.First; cp <= range.Last; ++cp) {
+					if (cp < m_GlyphIndices.size() && m_GlyphIndices[cp] != 0) shaping.BakedByGlyph.emplace(static_cast<uint32_t>(m_GlyphIndices[cp]), cp);
+				}
+			}
+			shaping.BakedMapBuilt = true;
+		}
+		if (const auto baked = shaping.BakedByGlyph.find(glyphIndex); baked != shaping.BakedByGlyph.end()) return &m_Glyphs[baked->second];
+		if (!m_UnicodeCache) m_UnicodeCache = std::make_unique<FontUnicodeCache>();
+		auto& cache = *m_UnicodeCache;
+		if (const auto found = cache.GlyphsByIndex.find(glyphIndex); found != cache.GlyphsByIndex.end()) return &found->second;
+		if (cache.AtCapacity || cache.Glyphs.size() + cache.GlyphsByIndex.size() >= k_MaxUnicodeCachedGlyphs || !m_TtfBuffer) return nullptr;
+		FontRaster::Glyph glyph;
+		const auto rasterStart = std::chrono::steady_clock::now();
+		const bool rasterized = FontRaster::RasterizeGlyphIndex(*m_TtfBuffer, m_PixelSize, glyphIndex, glyph);
+		++cache.Stats.RasterizationAttempts;
+		cache.Stats.RasterizationMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		if (!rasterized || !UploadToUnicodeCache(cache, glyph, m_Filepath, m_PixelSize)) return nullptr;
+		return &cache.GlyphsByIndex.emplace(glyphIndex, glyph.Metrics).first->second;
+	}
+
+	const ShapedText& Font::Shape(std::string_view text, TextDirection direction) const {
+		static const ShapedText s_Empty;
+		if (m_StbFontInfoStorage.empty()) return s_Empty;
+		FontShaping& shaping = GetShaping();
+		// A changed fallback list can move characters to other fonts.
+		if (const uint64_t revision = FontManager::GetFallbackRevision(); revision != shaping.FallbackRevision) {
+			for (auto& cache : shaping.Caches) cache.clear();
+			shaping.FallbackRevision = revision;
+		}
+		auto& cache = shaping.Caches[std::min<size_t>(static_cast<size_t>(direction), shaping.Caches.size() - 1)];
+		if (const auto found = cache.find(text); found != cache.end()) return found->second;
+		if (cache.size() >= k_MaxShapeCacheEntries) cache.clear();
+		ShapedText& out = cache.emplace(std::string(text), ShapedText{}).first->second;
+		ShapeText(text, direction, out);
+		return out;
+	}
+
+	void Font::ShapeText(std::string_view text, TextDirection direction, ShapedText& out) const {
+		out.Clusters.clear();
+		out.Glyphs.clear();
+		FontShaping& shaping = GetShaping();
+		hb_unicode_funcs_t* unicode = hb_unicode_funcs_get_default();
+
+		struct Item {
+			uint32_t Begin, End, Codepoint;
+		};
+		struct Run {
+			size_t First = 0, Last = 0;
+			const Font* Source = nullptr;
+			hb_script_t Script = HB_SCRIPT_COMMON;
+			bool Control = false;
+			uint8_t Level = 0;
+		};
+		thread_local std::vector<Item> t_Items;
+		thread_local std::vector<Run> t_Runs;
+		// Per byte: bidi embedding level and its paragraph's base level.
+		thread_local std::vector<uint8_t> t_Levels;
+		thread_local std::vector<uint8_t> t_BaseLevels;
+		t_Items.clear();
+		t_Runs.clear();
+		bool ascii = true;
+		for (size_t i = 0; i < text.size();) {
+			uint32_t codepoint = 0;
+			int length = 0;
+			if (!TextEncoding::DecodeUtf8(text, i, codepoint, length)) break;
+			t_Items.push_back({ static_cast<uint32_t>(i), static_cast<uint32_t>(i + static_cast<size_t>(length)), codepoint });
+			ascii = ascii && codepoint < 0x80;
+			i += static_cast<size_t>(length);
+		}
+
+		// Unicode Bidirectional Algorithm (SheenBidi), one paragraph per '\n'. ASCII has no right-to-left characters,
+		// so left-to-right or auto ASCII text is level 0 throughout without running it.
+		t_Levels.assign(text.size(), 0);
+		t_BaseLevels.assign(text.size(), 0);
+		if (!text.empty() && (!ascii || direction == TextDirection::RightToLeft)) {
+			const SBCodepointSequence sequence{ SBStringEncodingUTF8, text.data(), static_cast<SBUInteger>(text.size()) };
+			if (SBAlgorithmRef algorithm = SBAlgorithmCreate(&sequence)) {
+				const SBLevel base = direction == TextDirection::LeftToRight ? SBLevel(0)
+					: direction == TextDirection::RightToLeft ? SBLevel(1) : SBLevel(SBLevelDefaultLTR);
+				SBUInteger offset = 0;
+				while (offset < text.size()) {
+					SBParagraphRef paragraph = SBAlgorithmCreateParagraph(algorithm, offset, text.size() - offset, base);
+					if (!paragraph) break;
+					const SBUInteger length = SBParagraphGetLength(paragraph);
+					const SBLevel* levels = SBParagraphGetLevelsPtr(paragraph);
+					const SBLevel paragraphLevel = SBParagraphGetBaseLevel(paragraph);
+					for (SBUInteger i = 0; i < length && offset + i < text.size(); ++i) {
+						t_Levels[offset + i] = levels[i];
+						t_BaseLevels[offset + i] = paragraphLevel;
+					}
+					SBParagraphRelease(paragraph);
+					if (length == 0) break;
+					offset += length;
+				}
+				SBAlgorithmRelease(algorithm);
+			}
+		}
+
+		// Runs of one font, one script and one bidi level; spaces and punctuation (Common) and marks (Inherited) join
+		// the run around them, so "salaam alaykum" stays one right-to-left run while digits inside it, at a higher
+		// level, become their own left-to-right run.
+		auto neutral = [](hb_script_t script) {
+			return script == HB_SCRIPT_COMMON || script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_UNKNOWN;
+		};
+		for (size_t i = 0; i < t_Items.size(); ++i) {
+			const uint32_t codepoint = t_Items[i].Codepoint;
+			const uint8_t level = t_Levels[t_Items[i].Begin];
+			// Line breaks, tabs and other controls draw nothing, as before shaping.
+			if (codepoint < 32 || (codepoint >= 127 && codepoint < 160)) {
+				t_Runs.push_back({ i, i + 1, this, HB_SCRIPT_COMMON, true, t_BaseLevels[t_Items[i].Begin] });
+				continue;
+			}
+			const Font* source = GetGlyphSource(codepoint);
+			const hb_script_t script = hb_unicode_script(unicode, codepoint);
+			Run* current = t_Runs.empty() || t_Runs.back().Control ? nullptr : &t_Runs.back();
+			const bool sameScript = !current || neutral(script) || neutral(current->Script) || current->Script == script;
+			if (current && current->Source == source && sameScript && current->Level == level) {
+				if (neutral(current->Script) && !neutral(script)) current->Script = script;
+				current->Last = i + 1;
+				continue;
+			}
+			t_Runs.push_back({ i, i + 1, source, script, false, level });
+		}
+
+		for (size_t r = 0; r < t_Runs.size(); ++r) {
+			const Run& run = t_Runs[r];
+			const uint32_t runBegin = t_Items[run.First].Begin;
+			const uint32_t runEnd = t_Items[run.Last - 1].End;
+			const uint8_t baseLevel = t_BaseLevels[runBegin];
+			if (run.Control) {
+				ShapedCluster cluster;
+				cluster.Begin = runBegin;
+				cluster.End = runEnd;
+				cluster.FirstGlyph = static_cast<uint32_t>(out.Glyphs.size());
+				cluster.Run = static_cast<uint32_t>(r);
+				cluster.Level = run.Level;
+				cluster.BaseLevel = baseLevel;
+				cluster.LineBreak = t_Items[run.First].Codepoint == '\n';
+				out.Clusters.push_back(cluster);
+				continue;
+			}
+			const Font& source = *run.Source;
+			FontShaping& sourceShaping = source.GetShaping();
+			// The source's glyphs scaled to this font's size, as GetGlyph does for fallback characters.
+			const float ratio = source.m_PixelSize > 0.0f ? m_PixelSize / source.m_PixelSize : 1.0f;
+			const float scale = source.m_StbScale * ratio;
+			const size_t runFirstCluster = out.Clusters.size();
+			// The bidi level decides the direction (digits in Arabic text are an even, left-to-right level).
+			const bool rightToLeft = (run.Level & 1) != 0;
+
+			if (sourceShaping.HbFont && sourceShaping.Buffer) {
+				hb_buffer_t* buffer = sourceShaping.Buffer;
+				hb_buffer_clear_contents(buffer);
+				// The whole string as context, so shaping sees neighbours across run edges; clusters are byte offsets.
+				hb_buffer_add_utf8(buffer, text.data(), static_cast<int>(text.size()), runBegin, static_cast<int>(runEnd - runBegin));
+				hb_buffer_set_direction(buffer, rightToLeft ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+				if (neutral(run.Script)) {
+					hb_buffer_guess_segment_properties(buffer);
+				} else {
+					hb_buffer_set_script(buffer, run.Script);
+					hb_buffer_set_language(buffer, hb_language_get_default());
+				}
+				hb_shape(sourceShaping.HbFont, buffer, nullptr, 0);
+				unsigned count = 0;
+				const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer, &count);
+				const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer, &count);
+				for (unsigned g = 0; g < count; ++g) {
+					const uint32_t clusterByte = infos[g].cluster;
+					if (out.Clusters.size() == runFirstCluster || out.Clusters.back().Begin != clusterByte) {
+						ShapedCluster cluster;
+						cluster.Begin = clusterByte;
+						cluster.FirstGlyph = static_cast<uint32_t>(out.Glyphs.size());
+						cluster.Run = static_cast<uint32_t>(r);
+						cluster.Level = run.Level;
+						cluster.BaseLevel = baseLevel;
+						cluster.RightToLeft = rightToLeft;
+						out.Clusters.push_back(cluster);
+					}
+					ShapedGlyph shaped;
+					shaped.Advance = positions[g].x_advance * scale;
+					shaped.XOffset = positions[g].x_offset * scale;
+					shaped.YOffset = positions[g].y_offset * scale;
+					const uint32_t glyphIndex = infos[g].codepoint;
+					shaped.GlyphIndex = glyphIndex;
+					if (glyphIndex == 0) {
+						// No font has it: the same visible replacement as GetGlyph, with its advance.
+						uint32_t codepoint = 0;
+						int length = 0;
+						TextEncoding::DecodeUtf8(text, clusterByte, codepoint, length);
+						shaped.Metrics = GetGlyph(codepoint);
+						shaped.Advance = shaped.Metrics ? shaped.Metrics->XAdvance : 0.0f;
+						shaped.XOffset = shaped.YOffset = 0.0f;
+					} else if (&source == this) {
+						shaped.Metrics = GetGlyphByIndex(glyphIndex);
+					} else if (const GlyphMetrics* own = source.GetGlyphByIndex(glyphIndex)) {
+						// Refreshed on every shape, so a reloaded fallback font's new atlas is picked up.
+						GlyphMetrics& scaled = shaping.FallbackGlyphs[{ &source, glyphIndex }];
+						scaled = *own;
+						scaled.Width *= ratio; scaled.Height *= ratio;
+						scaled.XOffset *= ratio; scaled.YOffset *= ratio; scaled.XAdvance *= ratio;
+						shaped.Metrics = &scaled;
+					}
+					out.Clusters.back().Advance += shaped.Advance;
+					++out.Clusters.back().GlyphCount;
+					out.Glyphs.push_back(shaped);
+				}
+			}
+			else {
+				// Without a shaping face (no font bytes): one cluster per character, like the unshaped layout.
+				for (size_t i = run.First; i < run.Last; ++i) {
+					ShapedCluster cluster;
+					cluster.Begin = t_Items[i].Begin;
+					cluster.FirstGlyph = static_cast<uint32_t>(out.Glyphs.size());
+					cluster.Run = static_cast<uint32_t>(r);
+					cluster.Level = run.Level;
+					cluster.BaseLevel = baseLevel;
+					cluster.RightToLeft = rightToLeft;
+					if (const GlyphMetrics* metrics = GetGlyph(t_Items[i].Codepoint)) {
+						cluster.Advance = metrics->XAdvance;
+						cluster.GlyphCount = 1;
+						out.Glyphs.push_back({ metrics, metrics->XAdvance, 0.0f, 0.0f });
+					}
+					out.Clusters.push_back(cluster);
+				}
+			}
+
+			// HarfBuzz returns right-to-left runs in visual order; clusters are kept in logical order (glyphs stay put).
+			if (rightToLeft && sourceShaping.HbFont && sourceShaping.Buffer) std::reverse(out.Clusters.begin() + static_cast<std::ptrdiff_t>(runFirstCluster), out.Clusters.end());
+			for (size_t c = runFirstCluster; c < out.Clusters.size(); ++c) {
+				out.Clusters[c].End = c + 1 < out.Clusters.size() ? out.Clusters[c + 1].Begin : runEnd;
+			}
+		}
 	}
 
 	FontGlyphCacheStats Font::GetGlyphCacheStats() const {
@@ -754,6 +1120,8 @@ namespace Funke {
 			m_AtlasTexture = 0;
 		}
 		m_UnicodeCache.reset();
+		// Shaped results point into the glyph tables cleared here.
+		m_Shaping.reset();
 		m_TtfBuffer.reset();
 		m_Glyphs.clear();
 		m_AsciiKerning.clear();

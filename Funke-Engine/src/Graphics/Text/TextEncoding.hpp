@@ -40,6 +40,27 @@ namespace Funke::TextEncoding {
 		return true;
 	}
 
+	// Appends codepoint as UTF-8; non-scalars become U+FFFD.
+	template<class TString>
+	void AppendUtf8(TString& out, uint32_t codepoint) {
+		if (!IsScalar(codepoint)) codepoint = k_ReplacementCodepoint;
+		if (codepoint < 0x80) {
+			out.push_back(static_cast<char>(codepoint));
+		} else if (codepoint < 0x800) {
+			out.push_back(static_cast<char>(0xC0 | (codepoint >> 6)));
+			out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
+		} else if (codepoint < 0x10000) {
+			out.push_back(static_cast<char>(0xE0 | (codepoint >> 12)));
+			out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
+			out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
+		} else {
+			out.push_back(static_cast<char>(0xF0 | (codepoint >> 18)));
+			out.push_back(static_cast<char>(0x80 | ((codepoint >> 12) & 0x3F)));
+			out.push_back(static_cast<char>(0x80 | ((codepoint >> 6) & 0x3F)));
+			out.push_back(static_cast<char>(0x80 | (codepoint & 0x3F)));
+		}
+	}
+
 	inline size_t PreviousByte(std::string_view text, size_t index) {
 		if (index > text.size()) index = text.size();
 		if (index == 0) return 0;

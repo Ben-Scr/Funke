@@ -1,10 +1,12 @@
 #include "pch.hpp"
-#include "Scripting/BoltScriptHost.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #include <atomic>
+#include <charconv>
 #include <mutex>
 #include "Assets/AssetRegistry.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/SceneSerializerShared.hpp"
+#include "Serialization/SceneAssetReferences.hpp"
 #include "Serialization/EntityReferenceSerialization.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/FileStamp.hpp"
@@ -77,6 +79,36 @@ namespace Funke {
 		EntityHandle Root = entt::null;
 	};
 	using namespace SceneSerializerShared;
+
+#if FUNKE_WITH_RENDER
+	namespace SceneAssetReferences {
+		void CollectAssetIdCandidates(const Json::Value& value, std::vector<uint64_t>& ids, bool assetField) {
+			if (value.IsObject()) {
+				for (const auto& [key, child] : value.GetObject()) {
+					if (key == "uuid" || key == "parentUuid" || key == "sceneId" || key == "SceneGUID") continue;
+					const bool reference = key.find("Asset") != std::string::npos || key.find("asset") != std::string::npos
+						|| key.find("Guid") != std::string::npos || key.find("GUID") != std::string::npos
+						|| key.find("exture") != std::string::npos || key.find("prite") != std::string::npos
+						|| key.find("mage") != std::string::npos || key == "material";
+					CollectAssetIdCandidates(child, ids, reference);
+				}
+			}
+			else if (value.IsArray()) {
+				for (const auto& child : value.GetArray()) CollectAssetIdCandidates(child, ids, assetField);
+			}
+			else if (assetField) {
+				uint64_t id = 0;
+				if (value.IsString()) {
+					const std::string text = value.AsStringOr();
+					const auto result = std::from_chars(text.data(), text.data() + text.size(), id);
+					if (result.ec != std::errc{} || result.ptr != text.data() + text.size()) return;
+				}
+				else if (value.IsNumber() && value.GetNumberKind() != Json::Value::NumberKind::Double) id = value.AsUInt64Or(0);
+				if (id != 0) ids.push_back(id);
+			}
+		}
+	}
+#endif
 
 	namespace {
 		thread_local Scene* s_NewSceneLoadTarget = nullptr;
@@ -1589,6 +1621,19 @@ namespace Funke {
 				}
 			}
 
+#if FUNKE_WITH_RENDER
+			// Decode the scene's textures on job workers while entities deserialize; serial .meta reads and PNG
+			// decodes on this thread were most of a texture-heavy scene's load time.
+			struct PrefetchScope {
+				~PrefetchScope() { TextureManager::ClearPrefetched(); }
+			} prefetchScope;
+			{
+				FUNKE_PROFILE_SCOPE("SceneSerializer::PrefetchTextures");
+				std::vector<uint64_t> ids;
+				SceneAssetReferences::CollectAssetIdCandidates(root, ids);
+				TextureManager::PrefetchByUUID(ids);
+			}
+#endif
 			return DeserializeScene(scene, root, path);
 		}
 		catch (const std::exception& exception) {
@@ -2020,7 +2065,7 @@ namespace Funke {
 		const Json::Value& root,
 		std::string_view source,
 		bool logSuccess) {
-		BoltScriptHost::RegisterNativeStructs();
+		ScriptHosts::RegisterNativeStructs();
 		FUNKE_PROFILE_SCOPE("SceneSerializer::DeserializeScene");
 		if (!ValidateSceneRoot(root, source, true)) return false;
 
@@ -2098,7 +2143,7 @@ namespace Funke {
 		Scene& scene,
 		const std::vector<std::uint8_t>& bytes,
 		std::string_view source) {
-		BoltScriptHost::RegisterNativeStructs();
+		ScriptHosts::RegisterNativeStructs();
 		FUNKE_PROFILE_SCOPE("SceneSerializer::DeserializeSceneStreamingBinary");
 
 		Value header;
@@ -2340,6 +2385,7 @@ namespace Funke {
 			text.LetterSpacing = GetFloatMember(*textValue, "letterSpacing", text.LetterSpacing);
 			text.LineSpacing = GetFloatMember(*textValue, "lineSpacing", text.LineSpacing);
 			text.HAlign = static_cast<TextAlignment>(GetIntMember(*textValue, "alignment", static_cast<int>(text.HAlign)));
+			text.Direction = static_cast<TextDirection>(std::clamp(GetIntMember(*textValue, "direction", 0), 0, 2));
 			text.VAlign = static_cast<TextVerticalAlignment>(GetIntMember(*textValue, "valign", static_cast<int>(text.VAlign)));
 			text.WrapMode = static_cast<TextWrapMode>(GetIntMember(*textValue, "wrapMode", static_cast<int>(text.WrapMode)));
 			text.AutoSize = GetBoolMember(*textValue, "autoSize", false);
@@ -2377,6 +2423,7 @@ namespace Funke {
 			rigidbody.SetLinearDrag(GetFloatMember(*rigidbodyValue, "linearDamping", 0.1f));
 			rigidbody.SetAngularDrag(GetFloatMember(*rigidbodyValue, "angularDamping", 0.0f));
 			rigidbody.SetBullet(GetBoolMember(*rigidbodyValue, "bullet", false));
+			rigidbody.SetInterpolate(GetBoolMember(*rigidbodyValue, "interpolate", true));
 		}
 
 		if (const Value* colliderValue = GetObjectMember(entityValue, "BoxCollider2D")) {
@@ -2951,6 +2998,7 @@ namespace Funke {
 			text.LetterSpacing = GetFloatMember(componentValue, "letterSpacing", defaults.LetterSpacing);
 			text.LineSpacing = GetFloatMember(componentValue, "lineSpacing", defaults.LineSpacing);
 			text.HAlign = static_cast<TextAlignment>(GetIntMember(componentValue, "alignment", static_cast<int>(defaults.HAlign)));
+			text.Direction = static_cast<TextDirection>(std::clamp(GetIntMember(componentValue, "direction", 0), 0, 2));
 			text.VAlign = static_cast<TextVerticalAlignment>(GetIntMember(componentValue, "valign", static_cast<int>(defaults.VAlign)));
 			text.WrapMode = static_cast<TextWrapMode>(GetIntMember(componentValue, "wrapMode", static_cast<int>(defaults.WrapMode)));
 			text.AutoSize = GetBoolMember(componentValue, "autoSize", false);
@@ -2989,6 +3037,7 @@ namespace Funke {
 			rigidbody.SetLinearDrag(GetFloatMember(componentValue, "linearDamping", 0.1f));
 			rigidbody.SetAngularDrag(GetFloatMember(componentValue, "angularDamping", 0.0f));
 			rigidbody.SetBullet(GetBoolMember(componentValue, "bullet", false));
+			rigidbody.SetInterpolate(GetBoolMember(componentValue, "interpolate", true));
 			return true;
 		}
 

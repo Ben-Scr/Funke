@@ -112,7 +112,8 @@ namespace Funke {
 		style.ItemSpacing       = ImVec2(8, 7);
 		style.ItemInnerSpacing  = ImVec2(6, 4);
 		style.IndentSpacing     = 16.0f;
-		style.ScrollbarSize     = 10.0f;
+		style.ScrollbarSize     = 12.0f;
+		style.ScrollbarArrows   = true;
 		style.GrabMinSize       = 8.0f;
 
 		style.WindowRounding    = 8.0f;
@@ -176,7 +177,7 @@ namespace Funke {
 
 		c[ImGuiCol_MenuBarBg]            = dark ? ImVec4(0.14f, 0.14f, 0.16f, 1.00f) : ImVec4(0.90f, 0.92f, 0.95f, 1.00f);
 
-		c[ImGuiCol_ScrollbarBg]          = ImVec4(0, 0, 0, 0);
+		c[ImGuiCol_ScrollbarBg]          = dark ? ImVec4(1.0f, 1.0f, 1.0f, 0.045f) : ImVec4(0.0f, 0.0f, 0.0f, 0.055f);
 		c[ImGuiCol_ScrollbarGrab]        = dark ? ImVec4(0.28f, 0.28f, 0.32f, 1.00f) : ImVec4(0.66f, 0.70f, 0.76f, 1.00f);
 		c[ImGuiCol_ScrollbarGrabHovered] = dark ? ImVec4(0.35f, 0.35f, 0.40f, 1.00f) : ImVec4(0.56f, 0.61f, 0.68f, 1.00f);
 		c[ImGuiCol_ScrollbarGrabActive]  = dark ? ImVec4(0.42f, 0.42f, 0.48f, 1.00f) : ImVec4(0.48f, 0.54f, 0.62f, 1.00f);

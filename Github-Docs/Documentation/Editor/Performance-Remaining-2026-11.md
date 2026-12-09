@@ -88,7 +88,7 @@ Across the three phases (ordinary motion, 5% teleports, all teleports), normal f
 
 Publication remains nonpreemptible within one operation. A time budget is checked between publications; zero allowed publications prevents publishing, while a zero time budget with one allowed publication still permits progress. The finite-queue test now drains **24 requests with a zero-ms / one-publication-per-pump budget**, with more queued items than workers and no starvation. Existing cancel/error/registry/shutdown tests also pass. These results identify the soft budget's limits; they do not claim an exact hard frame deadline.
 
-Scene activation and texture publication now have [documented implementations and focused tests](../Engine-Core/Cooperative-Loading.md). The Windows editor passed the [cooperative scene-loading checks](../Engine-Core/Cooperative-Loading.md). GPU acceptance remains in [EDT-021](../../Funke_Agenten_Backlog.md#task-edt-021). This closes the performance investigation without creating duplicate implementation tasks.
+Scene activation and texture publication now have [documented implementations and focused tests](../Engine-Core/Cooperative-Loading.md). The Windows editor passed the [cooperative scene-loading checks](../Engine-Core/Cooperative-Loading.md). GPU acceptance, including a [real device loss during a partial transfer](../Engine-Core/Cooperative-Loading.md#device-loss-during-texture-publication-2026-12-08), was completed on 8 December 2026. This closes the performance investigation without creating duplicate implementation tasks.
 
 ## PERF-12: interactive Editor and cache boundaries
 

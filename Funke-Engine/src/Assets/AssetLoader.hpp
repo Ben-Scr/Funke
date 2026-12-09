@@ -37,9 +37,13 @@ namespace Funke {
 		static bool Cancel(uint64_t operationId);
 		// Release every request, including failures; releasing pending work cancels that observer.
 		static void Release(uint64_t operationId);
-		// Main thread: at most maxPublications steps per pump. Textures transfer <=1 MiB
-		// (at least one row) per step; allocation/mip generation and other asset types remain indivisible.
-		static void Pump(double budgetMs = 2.0, size_t maxPublications = 1);
+		// Main thread: publication steps until the budget is spent (at least one, at most maxPublications).
+		// Textures transfer <=1 MiB (at least one row) per step; allocation/mip generation and other asset
+		// types remain indivisible. A negative budget uses the frame budget below.
+		static void Pump(double budgetMs = -1.0, size_t maxPublications = SIZE_MAX);
+		// Budget Application uses per frame (default 2 ms); raised while a splash or loading screen covers the frame.
+		static void SetFrameBudget(double milliseconds);
+		static double GetFrameBudget();
 		static void Invalidate(AssetKind kind);
 		static void RetainAsset(uint64_t assetId);
 		static void ReleaseAsset(uint64_t assetId);

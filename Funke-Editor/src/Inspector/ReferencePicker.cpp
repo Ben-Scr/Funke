@@ -19,8 +19,10 @@
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <algorithm>
 #include <cctype>
@@ -36,6 +38,9 @@ namespace Funke::ReferencePicker {
 		struct PickerState {
 			bool IsOpen = false;
 			bool RequestOpen = false;
+			// Screen rect of the field the picker was opened from.
+			ImVec2 AnchorMin{};
+			ImVec2 AnchorMax{};
 			char Search[128] = {};
 			std::string Title;
 			std::string TargetFieldKey;
@@ -93,15 +98,8 @@ namespace Funke::ReferencePicker {
 			s_State.LoadedThumbnailPaths.clear();
 		}
 
-		std::string ToLowerCopy(std::string value) {
-			std::transform(value.begin(), value.end(), value.begin(), [](unsigned char ch) {
-				return static_cast<char>(std::tolower(ch));
-			});
-			return value;
-		}
-
 		void RebuildVisibleEntriesIfNeeded() {
-			const std::string filter = ToLowerCopy(std::string(s_State.Search));
+			const std::string filter = StringHelper::ToLower(s_State.Search);
 			if (!s_State.VisibleEntriesDirty
 				&& filter == s_State.LastFilter
 				&& s_State.IncludeBuiltIns == s_State.LastIncludeBuiltIns
@@ -241,7 +239,7 @@ namespace Funke::ReferencePicker {
 			Entry entry;
 			entry.Label = std::filesystem::path(record.Path).filename().string();
 			entry.Secondary = record.Path;
-			entry.SearchKey = ToLowerCopy(entry.Label + " " + entry.Secondary);
+			entry.SearchKey = StringHelper::ToLower(entry.Label + " " + entry.Secondary);
 			entry.Value = std::to_string(record.Id);
 			entry.UniqueId = entry.Value;
 			entry.IsBuiltIn = AssetRegistry::IsBuiltIn(record.Id);
@@ -255,7 +253,7 @@ namespace Funke::ReferencePicker {
 				Entry sliceEntry;
 				sliceEntry.Label = parentName + " > " + slice.Name;
 				sliceEntry.Secondary = record.Path;
-				sliceEntry.SearchKey = ToLowerCopy(sliceEntry.Label + " " + record.Path);
+				sliceEntry.SearchKey = StringHelper::ToLower(sliceEntry.Label + " " + record.Path);
 				sliceEntry.Value = std::to_string(record.Id) + "|slice|" + slice.Name;
 				sliceEntry.UniqueId = "slice:" + std::to_string(record.Id) + ":" + slice.Name;
 				sliceEntry.IsBuiltIn = AssetRegistry::IsBuiltIn(record.Id);
@@ -293,7 +291,7 @@ namespace Funke::ReferencePicker {
 				Entry entry;
 				entry.Label = GetEntityName(scene, handle, entityId);
 				entry.Secondary = scene.GetName();
-				entry.SearchKey = ToLowerCopy(entry.Label + " " + entry.Secondary);
+				entry.SearchKey = StringHelper::ToLower(entry.Label + " " + entry.Secondary);
 				entry.Value = std::to_string(entityId);
 				entry.UniqueId = scenePrefix + entry.Value;
 				entry.Group = EntryGroup::Scene;
@@ -307,7 +305,7 @@ namespace Funke::ReferencePicker {
 				Entry entry;
 				entry.Label = std::filesystem::path(record.Path).filename().string();
 				entry.Secondary = record.Path;
-				entry.SearchKey = ToLowerCopy(entry.Label + " prefab " + entry.Secondary);
+				entry.SearchKey = StringHelper::ToLower(entry.Label + " prefab " + entry.Secondary);
 				entry.Value = "prefab:" + std::to_string(record.Id);
 				entry.UniqueId = entry.Value;
 				entry.Group = EntryGroup::Assets;
@@ -364,7 +362,7 @@ namespace Funke::ReferencePicker {
 				const std::string entityName = GetEntityName(scene, handle, entityId);
 				Entry entry;
 				entry.Label = entityName + " (" + componentDisplayName + ")";
-				entry.SearchKey = ToLowerCopy(entityName + " " + componentDisplayName);
+				entry.SearchKey = StringHelper::ToLower(entityName + " " + componentDisplayName);
 				entry.Value = std::to_string(entityId) + ":" + componentDisplayName;
 				entry.UniqueId = scenePrefix + entry.Value;
 				entries.push_back(std::move(entry));
@@ -378,11 +376,38 @@ namespace Funke::ReferencePicker {
 		return entries;
 	}
 
+	namespace {
+		// Left of the field (the inspector sits at the right edge), else right of it; kept on the field's monitor.
+		ImVec2 PlaceBesideAnchor(const ImVec2& size) {
+			const float gap = ImGui::GetStyle().ItemSpacing.x;
+			const ImGuiViewport* mainViewport = ImGui::GetMainViewport();
+			ImRect work(mainViewport->WorkPos.x, mainViewport->WorkPos.y,
+				mainViewport->WorkPos.x + mainViewport->WorkSize.x, mainViewport->WorkPos.y + mainViewport->WorkSize.y);
+			for (const ImGuiPlatformMonitor& monitor : ImGui::GetPlatformIO().Monitors) {
+				const ImRect rect(monitor.WorkPos.x, monitor.WorkPos.y,
+					monitor.WorkPos.x + monitor.WorkSize.x, monitor.WorkPos.y + monitor.WorkSize.y);
+				if (rect.Contains(s_State.AnchorMin)) { work = rect; break; }
+			}
+			float x = s_State.AnchorMin.x - gap - size.x;
+			if (x < work.Min.x) x = s_State.AnchorMax.x + gap;
+			x = std::clamp(x, work.Min.x, std::max(work.Min.x, work.Max.x - size.x));
+			const float y = std::clamp(s_State.AnchorMin.y, work.Min.y, std::max(work.Min.y, work.Max.y - size.y));
+			return ImVec2(x, y);
+		}
+	}
+
 	void OpenForFieldKey(const std::string& fieldKey, const std::string& title,
 		std::vector<Entry> entries, Style style, bool useEntityTabs)
 	{
 		s_State.RequestOpen = true;
 		s_State.IsOpen = true;
+		// The clicked field is the last item; a caller that opens from elsewhere still gets the click point.
+		s_State.AnchorMin = ImGui::GetItemRectMin();
+		s_State.AnchorMax = ImGui::GetItemRectMax();
+		const ImVec2 mouse = ImGui::GetMousePos();
+		if (ImGui::IsMousePosValid(&mouse) && !ImRect(s_State.AnchorMin, s_State.AnchorMax).Contains(mouse)) {
+			s_State.AnchorMin = s_State.AnchorMax = mouse;
+		}
 		s_State.Title = title;
 		s_State.TargetFieldKey = fieldKey;
 		s_State.Entries = std::move(entries);
@@ -441,6 +466,8 @@ namespace Funke::ReferencePicker {
 			: ImVec2(440.0f, 430.0f);
 		if (s_State.RequestOpen) {
 			ImGui::SetNextWindowSize(size, ImGuiCond_Always);
+			// Every open starts beside the field it belongs to, wherever the user left the last picker.
+			ImGui::SetNextWindowPos(PlaceBesideAnchor(size), ImGuiCond_Always);
 			ImGui::SetNextWindowFocus();
 			s_State.RequestOpen = false;
 		}

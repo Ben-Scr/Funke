@@ -443,9 +443,7 @@ namespace Funke::PropertyDrawer {
 				: valueMax;
 			ImGui::PushID(d.Name.c_str());
 			ImGuiUtils::BeginInspectorFieldRow(d.DisplayName.c_str());
-			const float speed = d.Metadata.DragSpeed > 0 ? d.Metadata.DragSpeed : 1.0f;
-			const bool changed = ImGui::DragInt("##Value", &tmp, speed, clampMin, clampMax,
-				uniform ? "%d" : "-", ImGuiSliderFlags_AlwaysClamp);
+			const bool changed = ImGuiUtils::IntField("##Value", &tmp, clampMin, clampMax, uniform ? "%d" : "-");
 			ImGui::PopID();
 			if (changed) {
 				if (tmp < clampMin) tmp = clampMin;
@@ -472,9 +470,7 @@ namespace Funke::PropertyDrawer {
 				: static_cast<int>(std::min<uint32_t>(valueMax, INT_MAX));
 			ImGui::PushID(d.Name.c_str());
 			ImGuiUtils::BeginInspectorFieldRow(d.DisplayName.c_str());
-			const float speed = d.Metadata.DragSpeed > 0 ? d.Metadata.DragSpeed : 1.0f;
-			const bool changed = ImGui::DragInt("##Value", &tmp, speed, clampMin, clampMax,
-				uniform ? "%d" : "-");
+			const bool changed = ImGuiUtils::IntField("##Value", &tmp, clampMin, clampMax, uniform ? "%d" : "-");
 			ImGui::PopID();
 			if (changed) {
 				if (tmp < clampMin) tmp = clampMin;
@@ -566,21 +562,17 @@ namespace Funke::PropertyDrawer {
 			ImGuiUtils::BeginInspectorFieldRow(d.DisplayName.c_str());
 			bool changed = false;
 			if (d.Metadata.HasClamp && clampMax > clampMin) {
-				// [ClampValue] fields: one fill-bar drag (double-click to type); unbounded fields keep plain DragFloat.
-				changed = ImGuiUtils::FillDragFloat("##Value", &tmp, clampMin, clampMax, uniform ? "%.3f" : "-", d.Metadata.DragSpeed);
+				// [ClampValue] fields show the value as a fill bar behind the text.
+				changed = ImGuiUtils::RangeFloatField("##Value", &tmp, clampMin, clampMax, uniform ? "%.3f" : "-");
 			}
 			else {
-				const float speed = d.Metadata.DragSpeed > 0 ? d.Metadata.DragSpeed : 0.1f;
-				// Soft drag clamp keeps a normal DragFloat but bounds the value (no slider).
-				float dragMin = clampMin, dragMax = clampMax;
-				ImGuiSliderFlags dragFlags = 0;
+				// Soft clamp bounds the value without the fill bar.
+				float fieldMin = 0.0f, fieldMax = 0.0f;
 				if (d.Metadata.HasDragClamp) {
-					dragMin = static_cast<float>(d.Metadata.DragClampMin);
-					dragMax = static_cast<float>(d.Metadata.DragClampMax);
-					dragFlags = ImGuiSliderFlags_AlwaysClamp;
+					fieldMin = static_cast<float>(d.Metadata.DragClampMin);
+					fieldMax = static_cast<float>(d.Metadata.DragClampMax);
 				}
-				changed = ImGui::DragFloat("##Value", &tmp, speed, dragMin, dragMax,
-					uniform ? "%.3f" : "-", dragFlags);
+				changed = ImGuiUtils::FloatField("##Value", &tmp, fieldMin, fieldMax, uniform ? "%.3f" : "-");
 			}
 			ImGui::PopID();
 			if (changed) {
@@ -598,9 +590,7 @@ namespace Funke::PropertyDrawer {
 			double tmp = v.FloatValue;
 			ImGui::PushID(d.Name.c_str());
 			ImGuiUtils::BeginInspectorFieldRow(d.DisplayName.c_str());
-			const float speed = d.Metadata.DragSpeed > 0 ? d.Metadata.DragSpeed : 0.1f;
-			const bool changed = ImGui::DragScalar("##Value", ImGuiDataType_Double, &tmp,
-				speed, nullptr, nullptr, uniform ? "%.6f" : "-");
+			const bool changed = ImGuiUtils::DoubleField("##Value", &tmp, 0.0, 0.0, uniform ? "%.6f" : "-");
 			ImGui::PopID();
 			if (changed) {
 				PropertyValue out;
@@ -664,7 +654,6 @@ namespace Funke::PropertyDrawer {
 			SampleFloatChannels<N>(entities, d, values, mixed);
 			ImGui::PushID(d.Name.c_str());
 			ImGuiUtils::BeginInspectorFieldRow(d.DisplayName.c_str());
-			const float speed = d.Metadata.DragSpeed > 0 ? d.Metadata.DragSpeed : 0.1f;
 			const ImGuiStyle& style = ImGui::GetStyle();
 			const float fullWidth = ImGui::GetContentRegionAvail().x;
 			const float componentSpacing = style.ItemInnerSpacing.x;
@@ -679,8 +668,8 @@ namespace Funke::PropertyDrawer {
 				const float pre = values[c];
 				float channel = pre;
 				const char* fmt = mixed[c] ? "-" : "%.3f";
-				const bool channelChanged = ImGuiUtils::AxisDragFloat("##c", c, axisLabels[c], &channel,
-					componentWidth, speed, fmt);
+				const bool channelChanged = ImGuiUtils::AxisFloatField("##c", c, axisLabels[c], &channel,
+					componentWidth, fmt);
 				if (channelChanged && channel != pre) {
 					WriteFloatChannel(entities, d, static_cast<std::size_t>(c), channel);
 					any = true;
@@ -698,7 +687,6 @@ namespace Funke::PropertyDrawer {
 			SampleIntChannels<N>(entities, d, values, mixed);
 			ImGui::PushID(d.Name.c_str());
 			ImGuiUtils::BeginInspectorFieldRow(d.DisplayName.c_str());
-			const float speed = d.Metadata.DragSpeed > 0 ? d.Metadata.DragSpeed : 1.0f;
 			const ImGuiStyle& style = ImGui::GetStyle();
 			const float fullWidth = ImGui::GetContentRegionAvail().x;
 			const float componentSpacing = style.ItemInnerSpacing.x;
@@ -719,7 +707,7 @@ namespace Funke::PropertyDrawer {
 				int channel = pre;
 				const char* fmt = mixed[c] ? "-" : "%d";
 				ImGui::SetNextItemWidth(channelWidth);
-				const bool channelChanged = ImGui::DragInt("##c", &channel, speed, 0, 0, fmt);
+				const bool channelChanged = ImGuiUtils::IntField("##c", &channel, 0, 0, fmt);
 				if (channelChanged && channel != pre) {
 					WriteIntChannel(entities, d, static_cast<std::size_t>(c), channel);
 					any = true;
@@ -779,7 +767,7 @@ namespace Funke::PropertyDrawer {
 					const float pre = values[c];
 					float channel = pre;
 					const char* fmt = mixed[c] ? "-" : "%.3f";
-					const bool committed = ImGui::DragFloat("##c", &channel, 0.005f, 0.0f, 1.0f, fmt);
+					const bool committed = ImGuiUtils::FloatField("##c", &channel, 0.0f, 1.0f, fmt);
 					const bool changed = committed && channel != pre;
 					if (changed) WriteFloatChannel(entities, d, static_cast<std::size_t>(c), channel);
 					ImGui::PopID();
@@ -1482,16 +1470,14 @@ namespace Funke::PropertyDrawer {
 			case PropertyType::Int16:
 			case PropertyType::Int32: {
 				int tmp = static_cast<int>(item.IntValue);
-				const float speed = meta.DragSpeed > 0 ? meta.DragSpeed : 1.0f;
-				if (ImGui::DragInt("##v", &tmp, speed)) { item.IntValue = tmp; changed = true; }
+				if (ImGuiUtils::IntField("##v", &tmp)) { item.IntValue = tmp; changed = true; }
 				break;
 			}
 			case PropertyType::UInt8:
 			case PropertyType::UInt16:
 			case PropertyType::UInt32: {
 				int tmp = static_cast<int>(std::min<uint64_t>(item.UIntValue, INT_MAX));
-				const float speed = meta.DragSpeed > 0 ? meta.DragSpeed : 1.0f;
-				if (ImGui::DragInt("##v", &tmp, speed, 0, INT_MAX)) {
+				if (ImGuiUtils::IntField("##v", &tmp, 0, INT_MAX)) {
 					item.UIntValue = static_cast<uint64_t>(std::max(tmp, 0));
 					changed = true;
 				}
@@ -1499,39 +1485,37 @@ namespace Funke::PropertyDrawer {
 			}
 			case PropertyType::Int64: {
 				int64_t tmp = item.IntValue;
-				if (ImGui::InputScalar("##v", ImGuiDataType_S64, &tmp)) { item.IntValue = tmp; changed = true; }
+				if (ImGuiUtils::NumberField("##v", ImGuiDataType_S64, &tmp)) { item.IntValue = tmp; changed = true; }
 				break;
 			}
 			case PropertyType::UInt64: {
 				uint64_t tmp = item.UIntValue;
-				if (ImGui::InputScalar("##v", ImGuiDataType_U64, &tmp)) { item.UIntValue = tmp; changed = true; }
+				if (ImGuiUtils::NumberField("##v", ImGuiDataType_U64, &tmp)) { item.UIntValue = tmp; changed = true; }
 				break;
 			}
 			case PropertyType::IntVec2: {
 				int vec[2] = { item.IntVec[0], item.IntVec[1] };
-				if (ImGui::DragInt2("##v", vec)) { item.IntVec[0] = vec[0]; item.IntVec[1] = vec[1]; changed = true; }
+				if (ImGuiUtils::NumberFieldN("##v", ImGuiDataType_S32, vec, 2)) { item.IntVec[0] = vec[0]; item.IntVec[1] = vec[1]; changed = true; }
 				break;
 			}
 			case PropertyType::IntVec3: {
 				int vec[3] = { item.IntVec[0], item.IntVec[1], item.IntVec[2] };
-				if (ImGui::DragInt3("##v", vec)) { for (int c = 0; c < 3; ++c) item.IntVec[c] = vec[c]; changed = true; }
+				if (ImGuiUtils::NumberFieldN("##v", ImGuiDataType_S32, vec, 3)) { for (int c = 0; c < 3; ++c) item.IntVec[c] = vec[c]; changed = true; }
 				break;
 			}
 			case PropertyType::IntVec4: {
 				int vec[4] = { item.IntVec[0], item.IntVec[1], item.IntVec[2], item.IntVec[3] };
-				if (ImGui::DragInt4("##v", vec)) { for (int c = 0; c < 4; ++c) item.IntVec[c] = vec[c]; changed = true; }
+				if (ImGuiUtils::NumberFieldN("##v", ImGuiDataType_S32, vec, 4)) { for (int c = 0; c < 4; ++c) item.IntVec[c] = vec[c]; changed = true; }
 				break;
 			}
 			case PropertyType::Float: {
 				float tmp = static_cast<float>(item.FloatValue);
-				const float speed = meta.DragSpeed > 0 ? meta.DragSpeed : 0.1f;
-				if (ImGui::DragFloat("##v", &tmp, speed)) { item.FloatValue = static_cast<double>(tmp); changed = true; }
+				if (ImGuiUtils::FloatField("##v", &tmp)) { item.FloatValue = static_cast<double>(tmp); changed = true; }
 				break;
 			}
 			case PropertyType::Double: {
 				double tmp = item.FloatValue;
-				const float speed = meta.DragSpeed > 0 ? meta.DragSpeed : 0.1f;
-				if (ImGui::DragScalar("##v", ImGuiDataType_Double, &tmp, speed)) { item.FloatValue = tmp; changed = true; }
+				if (ImGuiUtils::DoubleField("##v", &tmp)) { item.FloatValue = tmp; changed = true; }
 				break;
 			}
 			case PropertyType::String: {
@@ -1548,19 +1532,19 @@ namespace Funke::PropertyDrawer {
 			}
 			case PropertyType::Vec2: {
 				float vec[2] = { item.FloatVec[0], item.FloatVec[1] };
-				if (ImGui::DragFloat2("##v", vec, 0.1f)) { item.FloatVec[0] = vec[0]; item.FloatVec[1] = vec[1]; changed = true; }
+				if (ImGuiUtils::NumberFieldN("##v", ImGuiDataType_Float, vec, 2, "%.3f")) { item.FloatVec[0] = vec[0]; item.FloatVec[1] = vec[1]; changed = true; }
 				break;
 			}
 			case PropertyType::Vec3: {
 				float vec[3] = { item.FloatVec[0], item.FloatVec[1], item.FloatVec[2] };
-				if (ImGui::DragFloat3("##v", vec, 0.1f)) {
+				if (ImGuiUtils::NumberFieldN("##v", ImGuiDataType_Float, vec, 3, "%.3f")) {
 					item.FloatVec[0] = vec[0]; item.FloatVec[1] = vec[1]; item.FloatVec[2] = vec[2]; changed = true;
 				}
 				break;
 			}
 			case PropertyType::Vec4: {
 				float vec[4] = { item.FloatVec[0], item.FloatVec[1], item.FloatVec[2], item.FloatVec[3] };
-				if (ImGui::DragFloat4("##v", vec, 0.1f)) { for (int c = 0; c < 4; ++c) item.FloatVec[c] = vec[c]; changed = true; }
+				if (ImGuiUtils::NumberFieldN("##v", ImGuiDataType_Float, vec, 4, "%.3f")) { for (int c = 0; c < 4; ++c) item.FloatVec[c] = vec[c]; changed = true; }
 				break;
 			}
 			case PropertyType::Color: {

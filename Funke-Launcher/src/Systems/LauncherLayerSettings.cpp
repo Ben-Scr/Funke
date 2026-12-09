@@ -1,7 +1,6 @@
 #include "Systems/LauncherLayer.hpp"
 #include "Gui/LauncherUI.hpp"
 #include "Gui/ImGuiDialog.hpp"
-#include "Gui/ImGuiImplWebGPU.hpp"
 #include "Localization/Localization.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
@@ -55,6 +54,7 @@ namespace Funke {
 	}
 
 	bool LauncherLayer::IsEffectiveThemeDark() const {
+		if (m_ThemeOverrideDark.has_value()) return *m_ThemeOverrideDark;
 		switch (m_Settings.Theme) {
 			case ThemeSetting::Auto:
 				return ImGuiContextLayer::GetSystemTheme() == ImGuiContextLayer::Theme::Dark;
@@ -81,7 +81,7 @@ namespace Funke {
 		ImGuiContextLayer::ApplyFunkeTheme(dark
 			? ImGuiContextLayer::Theme::Dark
 			: ImGuiContextLayer::Theme::Light);
-		if (m_Settings.Theme == ThemeSetting::Custom) {
+		if (m_Settings.Theme == ThemeSetting::Custom && !m_ThemeOverrideDark.has_value()) {
 			// Missing roles have deterministic defaults, including after ImGui adds colors.
 			ImGuiContextLayer::ConfigureFunkeThemeColors(ImGui::GetStyle(), true);
 			for (int i = 0; i < ImGuiCol_COUNT; ++i) {
@@ -103,32 +103,27 @@ namespace Funke {
 			m_OpenLanguageRestartPopup = false;
 		}
 
-		const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-		ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(440, 0), ImGuiCond_Appearing);
-
-		ImGuiImplWebGPU::SetNextWindowAsNativeDialog();
 		// English fallback throughout: this prompt only appears right after selecting a
 		// CJK language whose font isn't loaded until restart, so localized text would be boxes.
-		const std::string title = Localization::GetFallback("launcher.settings.language.restart_title") + std::string(k_RestartId);
-		if (!ImGuiDialog::BeginModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+		bool close = false;
+		if (!BeginDialog(k_RestartId, Localization::GetFallback("launcher.settings.language.restart_title"), 30.0f, &close)) {
 			return;
 		}
 
+		BeginDialogBody("##RestartBody");
 		ImGuiDialog::Message("##RestartRequired", Localization::GetFallback("launcher.settings.language.restart_required").c_str());
-		ImGui::Spacing();
-		ImGui::Separator();
-		ImGui::Spacing();
+		EndDialogBody();
 
-		if (ImGui::Button(Localization::GetFallback("launcher.settings.language.restart_now").c_str(), ImVec2(160, 0))) {
+		const int action = DialogFooter({ Localization::GetFallback("launcher.settings.language.restart_later"),
+			Localization::GetFallback("launcher.settings.language.restart_now") }, 1);
+		if (action == 1) {
 			RestartLauncherProcess();
 		}
-		ImGui::SameLine();
-		if (ImGui::Button(Localization::GetFallback("launcher.settings.language.restart_later").c_str(), ImVec2(120, 0))) {
+		else if (action == 0 || close) {
 			ImGui::CloseCurrentPopup();
 		}
 
-		ImGui::EndPopup();
+		EndDialog();
 	}
 
 	void LauncherLayer::SaveProjectDefaults() {
@@ -223,65 +218,29 @@ namespace Funke {
 		ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize() * 0.6f));
 		BeginSettingsSection("##SettingsAppearance", FNK_TR("launcher.settings.section.appearance"));
 
-		ImGui::TextUnformatted(FNK_TR("launcher.settings.theme").c_str());
-		static const ImGuiStyle light = [] { ImGuiStyle style; ImGuiContextLayer::ConfigureFunkeThemeColors(style, false); return style; }();
-		static const ImGuiStyle dark = [] { ImGuiStyle style; ImGuiContextLayer::ConfigureFunkeThemeColors(style, true); return style; }();
-		ImGuiStyle custom = dark;
-		for (int i = 0; i < ImGuiCol_COUNT; ++i) {
-			const auto it = m_Settings.CustomColors.find(ImGui::GetStyleColorName(i));
-			if (it == m_Settings.CustomColors.end()) continue;
-			const auto& c = it->second;
-			custom.Colors[i] = ImVec4(c[0], c[1], c[2], c[3]);
-		}
-		constexpr ThemeSetting modes[] = { ThemeSetting::Light, ThemeSetting::Dark, ThemeSetting::Auto, ThemeSetting::Custom };
-		const std::string labelStrings[] = { FNK_TR("launcher.settings.theme.light"), FNK_TR("launcher.settings.theme.dark"),
-			FNK_TR("launcher.settings.theme.system"), FNK_TR("launcher.settings.theme.custom") };
-		const std::string systemHelp = FNK_TR("launcher.settings.theme.system_help");
-		const std::string customHelp = FNK_TR("launcher.settings.theme.custom_help");
-		const char* labels[] = { labelStrings[0].c_str(), labelStrings[1].c_str(), labelStrings[2].c_str(), labelStrings[3].c_str() };
-		const char* tooltips[] = { labels[0], labels[1], systemHelp.c_str(), customHelp.c_str() };
-		int current = 0;
-		for (int i = 0; i < 4; ++i) if (modes[i] == m_Settings.Theme) current = i;
-		const auto chosen = ThemePicker::Draw(static_cast<ThemePicker::Mode>(current), light, dark, custom,
-			ImGui::ColorConvertU32ToFloat4(GetLauncherPalette().Accent), [](const char* name, int size) {
-				const Icons::Type icon = std::strcmp(name, "theme_light") == 0 ? Icons::Type::ThemeLight
-					: std::strcmp(name, "theme_dark") == 0 ? Icons::Type::ThemeDark
-					: std::strcmp(name, "monitor") == 0 ? Icons::Type::Monitor : Icons::Type::Pen;
-				return Icons::Get(icon, size);
-			}, labels, tooltips);
-		bool openCustomColors = false;
-		if (modes[static_cast<int>(chosen)] != m_Settings.Theme) {
-			m_Settings.Theme = modes[static_cast<int>(chosen)];
-			m_LastAppliedDarkTheme.reset();
-			m_Settings.Save();
-			openCustomColors = m_Settings.Theme == ThemeSetting::Custom;
-		}
-		ImGui::TextWrapped("%s", m_Settings.Theme == ThemeSetting::Auto ? systemHelp.c_str()
-			: m_Settings.Theme == ThemeSetting::Custom ? customHelp.c_str() : FNK_TR("launcher.settings.theme.immediate").c_str());
-		ImGui::Spacing();
-		const bool customActive = m_Settings.Theme == ThemeSetting::Custom;
-		if (openCustomColors) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
-		if (ImGui::CollapsingHeader(FNK_TR("launcher.settings.theme.custom_colors").c_str())) {
-			ImGui::BeginDisabled(!customActive);
-			ImGui::BeginChild("##CustomColorsScroll", ImVec2(0, ImGui::GetFontSize() * 18.0f), ImGuiChildFlags_Borders);
-			for (int i = 0; i < ImGuiCol_COUNT; ++i) {
-				const char* name = ImGui::GetStyleColorName(i);
-				ImVec4 color = custom.Colors[i];
-				ImGui::PushID(i);
-				BeginFormRow(name, {}, true);
-				if (ImGui::ColorEdit4("##Color", &color.x,
-					ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
-					m_Settings.CustomColors[name] = { color.x, color.y, color.z, color.w };
-					m_LastAppliedDarkTheme.reset();
-					m_Settings.Save();
-				}
-				EndFormRow();
-				ImGui::PopID();
+		BeginFormRow(FNK_TR("launcher.settings.theme"), {}, true);
+		{
+			constexpr ThemeSetting modes[] = { ThemeSetting::Light, ThemeSetting::Dark, ThemeSetting::Auto, ThemeSetting::Custom };
+			const std::string labelStrings[] = { FNK_TR("launcher.settings.theme.light"), FNK_TR("launcher.settings.theme.dark"),
+				FNK_TR("launcher.settings.theme.system"), FNK_TR("launcher.settings.theme.custom") };
+			const char* const labels[4] = { labelStrings[0].c_str(), labelStrings[1].c_str(), labelStrings[2].c_str(), labelStrings[3].c_str() };
+			int current = 0;
+			for (int i = 0; i < 4; ++i) if (modes[i] == m_Settings.Theme) current = i;
+			ImGui::SetNextItemWidth(-1.0f);
+			const auto chosen = ThemePicker::Dropdown("##LauncherTheme", static_cast<ThemePicker::Mode>(current),
+				[](const char* name, int size) {
+					const Icons::Type icon = std::strcmp(name, "theme_light") == 0 ? Icons::Type::ThemeLight
+						: std::strcmp(name, "theme_dark") == 0 ? Icons::Type::ThemeDark
+						: std::strcmp(name, "monitor") == 0 ? Icons::Type::Monitor : Icons::Type::Pen;
+					return Icons::Get(icon, size);
+				}, labels);
+			if (modes[static_cast<int>(chosen)] != m_Settings.Theme) {
+				m_Settings.Theme = modes[static_cast<int>(chosen)];
+				m_LastAppliedDarkTheme.reset();
+				m_Settings.Save();
 			}
-			ImGui::EndChild();
-			ImGui::EndDisabled();
 		}
-		ImGui::Spacing();
+		EndFormRow();
 
 		BeginFormRow(FNK_TR("launcher.settings.font_scale"), {}, true);
 		{

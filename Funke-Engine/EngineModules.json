@@ -91,5 +91,27 @@
         "src/Scripting/ScriptBindingsPhysics3D.cpp"
       ]
     }
+  ],
+  "//scripting": "Script languages (project.json modules Funke.Scripting.*). A build without one drops these sources and compiles with <define>=0; the script core reaches a language only through Scripting/ScriptLanguageHost.hpp. premake: --without-<option>; CMake: funke_add_engine(SCRIPTING <language>...).",
+  "scripting": [
+    {
+      "id": "Funke.Scripting.CSharp",
+      "language": "csharp",
+      "define": "FUNKE_WITH_CSHARP",
+      "option": "csharp",
+      "sources": [
+        "src/Scripting/DotNetHost.*"
+      ]
+    },
+    {
+      "id": "Funke.Scripting.Bolt",
+      "language": "bolt",
+      "define": "FUNKE_WITH_BOLT",
+      "option": "bolt",
+      "sources": [
+        "src/Scripting/BoltScriptHost.*",
+        "src/Scripting/Bolt/**"
+      ]
+    }
   ]
 }

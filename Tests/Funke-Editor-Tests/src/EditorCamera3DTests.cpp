@@ -94,6 +94,34 @@ TEST_CASE("EditorCamera3D orbit preserves its focus and fly look preserves its p
 	CHECK(SamePosition(camera.GetFocus(), flyFocus));
 }
 
+TEST_CASE("EditorCamera3D auto mode flies without a selection and orbits the selection otherwise") {
+	EditorCamera3DSettings settings;
+	settings.NavigationMode = EditorCamera3DNavigationMode::Auto;
+	EditorCamera3D camera;
+	camera.SetSettings(settings);
+	EditorCamera3D::Input look;
+	look.Look = true;
+	look.MouseDelta = { 80.0f, -40.0f };
+
+	CHECK(camera.ResolveNavigationMode(look) == EditorCamera3DNavigationMode::Fly);
+	const glm::vec3 flyPosition = camera.GetPosition();
+	camera.Update(0.016f, look);
+	CHECK(SamePosition(camera.GetPosition(), flyPosition));
+
+	// Off-centre pivot: it must keep its distance and its spot on screen while the eye swings around it.
+	const glm::vec3 pivot = camera.GetFocus() + glm::vec3(2.0f, 1.0f, -1.5f);
+	look.SelectionPivot = pivot;
+	CHECK(camera.ResolveNavigationMode(look) == EditorCamera3DNavigationMode::Orbit);
+	const glm::vec3 pivotNdc = ToNdc(camera.GetView(1.5f), pivot);
+	const float pivotDistance = glm::length(camera.GetPosition() - pivot);
+	const glm::vec3 orbitStart = camera.GetPosition();
+	camera.Update(0.016f, look);
+	CHECK_FALSE(SamePosition(camera.GetPosition(), orbitStart));
+	CHECK(glm::length(camera.GetPosition() - pivot) == doctest::Approx(pivotDistance).epsilon(1e-4));
+	CHECK(SamePosition(ToNdc(camera.GetView(1.5f), pivot), pivotNdc));
+	CHECK(glm::length(camera.GetPosition() - camera.GetFocus()) == doctest::Approx(camera.GetDistance()));
+}
+
 TEST_CASE("EditorCamera3D flight has constant diagonal speed and configurable boost") {
 	EditorCamera3DSettings settings;
 	settings.NavigationMode = EditorCamera3DNavigationMode::Fly;
@@ -224,6 +252,10 @@ TEST_CASE("EditorCamera3DSettings rejects nonfinite and out-of-range values") {
 	const EditorCamera3DSettings sanitized = settings;
 	settings.Sanitize();
 	CHECK(settings == sanitized);
+
+	settings.NavigationMode = EditorCamera3DNavigationMode::Auto;
+	settings.Sanitize();
+	CHECK(settings.NavigationMode == EditorCamera3DNavigationMode::Auto);
 }
 
 TEST_CASE("Transform3DEditCommand restores the transform by persistent id") {

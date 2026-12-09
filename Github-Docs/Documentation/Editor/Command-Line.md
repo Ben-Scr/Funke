@@ -47,7 +47,7 @@ To test in an editor that is already open instead, without restarting anything, 
 
 For structured authoring use `editor scenes`, `entities`, `inspect`, `schema`, `apply` and `apply-status`; query fresh session/instance/revision tokens before changing a scene. See [Editor Bridge](Editor-Bridge.md) for the batch format and [Testing](Testing.md#isolated-gameplay-suites) for `funke test`. Bridge exit codes are 0 success, 1 business failure, 2 usage, 3 busy/timeout and 4 unreachable editor, identically in text and JSON. `--no-wait` returns `completion: "accepted"` and does not certify completion.
 
-`funke create` starts an Empty 2D project. Use the [Launcher templates](Editor.md#project-templates) for a 3D project, a physics starter or a custom template. With the default options, the CLI performs these steps.
+`funke create` starts a 2D project whose scene contains a camera. Use the [Launcher templates](Editor.md#project-templates) for a 3D project, enabled physics or a custom template. With the default options, the CLI performs these steps.
 
 1. Writes an empty 2D project (a scene with no entities and no starter scripts). Add a camera and enable physics in Package Manager when needed.
 2. Compiles its scripts once.
@@ -109,6 +109,7 @@ funke validate --strict # warnings fail too
 - script fields that reference an entity (`"type": "entity"`) or a component (`"<uuid>:<Component>"`) the file doesn't contain, or a component that doesn't match the field's type; such fields load as `null`
 - missing build and startup scenes
 - physics components (`Rigidbody2D`, colliders, joints, `Rigidbody3D`, ...) in scenes and prefabs of a project whose `modules` leave out `Funke.Physics2D` or `Funke.Physics3D` (warning): they load but do nothing until the module is enabled, see [Engine Modules](../Engine-Core/Engine-Modules.md)
+- C# or Bolt source files under `Assets/` whose script language the project's `modules` leave out (error): they stay attached but never run, and exports refuse them; see [Script languages](../Engine-Core/Engine-Modules.md#script-languages)
 - invalid build profiles and sprite slices
 - `.wgsl` [custom shaders](../Engine-Core/Custom-Shaders.md) that don't parse or compile (with line numbers; compiled on a headless GPU device), and materials whose `"shader"` is not a `.wgsl` asset
 

@@ -9,6 +9,7 @@ namespace Funke.ScriptCompiler;
 sealed class ProjectEvaluation
 {
     public const string ProjectFilesChanged = "project files changed";
+    public const string SourcesAddedOrRemoved = "source files added or removed";
 
     static readonly string[] s_SkippedDirectories = ["bin", "bin-int", "obj", "build", "builds", "out", ".git", ".vs", ".idea", ".funke", "node_modules"];
 
@@ -127,7 +128,7 @@ sealed class ProjectEvaluation
             return $"{ProjectFilesChanged}: a project file was removed";
         }
         if (changedPaths == null)
-            return DiscoverSourceFiles(ProjectDirectory).SetEquals(SourceFiles) ? null : "source files added or removed";
+            return DiscoverSourceFiles(ProjectDirectory).SetEquals(SourceFiles) ? null : SourcesAddedOrRemoved;
 
         foreach (string changedPath in changedPaths)
         {
@@ -139,9 +140,48 @@ sealed class ProjectEvaluation
                 || Path.GetFileName(path).Equals("global.json", StringComparison.OrdinalIgnoreCase))
                 return $"{ProjectFilesChanged}: {Path.GetFileName(path)}";
             if (extension.Equals(".cs", StringComparison.OrdinalIgnoreCase) && SourceFiles.Contains(path) != File.Exists(path))
-                return "source files added or removed";
+                return SourcesAddedOrRemoved;
         }
         return null;
+    }
+
+    // Adopts .cs files added or removed since the evaluation without running MSBuild again (that took 3-6 s).
+    // Only for the default glob: every discovered file was a csc source and no project file mentions Compile items.
+    public ProjectEvaluation? WithCurrentSourceFiles()
+    {
+        foreach (string projectFile in ProjectFiles.Keys)
+        {
+            string text;
+            try { text = File.ReadAllText(projectFile); }
+            catch (IOException) { return null; }
+            catch (UnauthorizedAccessException) { return null; }
+            if (text.Contains("<Compile", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("EnableDefaultCompileItems", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("DefaultItemExcludes", StringComparison.OrdinalIgnoreCase))
+                return null;
+        }
+
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        static bool IsOption(string argument) => argument.StartsWith('/') || argument.StartsWith('-');
+        string SourcePath(string argument) => Path.GetFullPath(argument.Trim('"'), ProjectDirectory);
+        var evaluatedSources = new HashSet<string>(CscArguments.Where(a => !IsOption(a)).Select(SourcePath), comparer);
+        if (!SourceFiles.All(evaluatedSources.Contains)) return null;
+
+        var current = DiscoverSourceFiles(ProjectDirectory);
+        var arguments = CscArguments.Where(a => IsOption(a) || !SourceFiles.Contains(SourcePath(a)) || current.Contains(SourcePath(a))).ToList();
+        foreach (string added in current.Where(f => !SourceFiles.Contains(f)).OrderBy(f => f, comparer))
+            arguments.Add(added.Contains(' ') ? '"' + added + '"' : added);
+
+        return new ProjectEvaluation
+        {
+            ProjectDirectory = ProjectDirectory,
+            TargetPath = TargetPath,
+            RoslynDirectory = RoslynDirectory,
+            CscArguments = arguments,
+            CopyLocal = CopyLocal,
+            ProjectFiles = ProjectFiles,
+            SourceFiles = current,
+        };
     }
 
     // MSBuild copies these next to the output; a compile that skips that step must not run without them.
@@ -155,6 +195,25 @@ sealed class ProjectEvaluation
             }
         }
         return null;
+    }
+
+    // Does MSBuild's copy-local step itself (File.Copy keeps the write time). A stale Funke-ScriptCore.dll in bin
+    // otherwise sent the first compile of most editor sessions through a full dotnet build (3-4 s).
+    public bool TryDeployDependencies()
+    {
+        foreach (var (source, destination) in CopyLocal)
+        {
+            if (File.Exists(destination) && File.GetLastWriteTimeUtc(source) <= File.GetLastWriteTimeUtc(destination)) continue;
+            if (!File.Exists(source)) return false;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(source, destination, overwrite: true);
+            }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+        return FindMissingDependency() == null;
     }
 
     static Dictionary<string, DateTime> SnapshotProjectFiles(string projectDirectory)

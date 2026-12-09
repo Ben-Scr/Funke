@@ -4,6 +4,7 @@
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
 #include "Project/ProjectManager.hpp"
+#include "Utils/StringHelper.hpp"
 #include <imgui_internal.h>
 #include <algorithm>
 #include <array>
@@ -288,6 +289,7 @@ namespace Funke {
 
 		// Log console view state. File-static so the panel's look can evolve without touching the layer header.
 		std::string s_LogFilter;
+		float s_LogDetailHeight = 0.0f; // 0 = default; set by dragging the splitter
 		bool s_LogCollapse = false;
 
 		struct LogMessageParts {
@@ -345,12 +347,6 @@ namespace Funke {
 			const auto it = std::search(haystack.begin(), haystack.end(), needleLower.begin(), needleLower.end(),
 				[](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
 			return it != haystack.end();
-		}
-
-		std::string ToLowerAscii(std::string_view text) {
-			std::string out(text);
-			for (char& c : out) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-			return out;
 		}
 
 		EditorUI::Tone GetLogLevelTone(Log::Level level) {
@@ -548,7 +544,7 @@ namespace Funke {
 		}
 		EditorUI::EndToolbar();
 
-		const std::string filterLower = ToLowerAscii(s_LogFilter);
+		const std::string filterLower = StringHelper::ToLower(s_LogFilter);
 		auto passesFilters = [&](const LogEntry& entry) {
 			return IsLogEntryVisible(entry.Level, m_ShowLogInfo, m_ShowLogWarn, m_ShowLogError)
 				&& ContainsCaseInsensitive(entry.Message, filterLower);
@@ -577,8 +573,11 @@ namespace Funke {
 		const float availableHeight = ImGui::GetContentRegionAvail().y;
 		const float footerHeight = availableHeight > frameHeight * 4.0f
 			? fontSize + style.FramePadding.y * 2.0f + style.ItemSpacing.y : 0.0f;
+		// The details pane is as tall as the user dragged it; the list takes the rest.
+		const float expandedDetailHeight = std::clamp(s_LogDetailHeight > 0.0f ? s_LogDetailHeight : fontSize * 10.0f,
+			fontSize * 5.0f, std::max(fontSize * 5.0f, availableHeight * 0.70f));
 		const float detailHeight = hasSelection && availableHeight > frameHeight * 6.0f
-			? (m_LogDetailsExpanded ? std::min(fontSize * 10.0f, availableHeight * 0.50f)
+			? (m_LogDetailsExpanded ? expandedDetailHeight
 				: frameHeight + detailPadding.y * 2.0f + regionBorder * 2.0f)
 			: 0.0f;
 		const float listHeight = std::max(1.0f, availableHeight
@@ -587,31 +586,27 @@ namespace Funke {
 		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, style.FrameRounding);
 		ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, regionBorder);
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, listSurface);
-		ImGui::BeginChild("##LogListRegion", ImVec2(0.0f, listHeight), ImGuiChildFlags_Borders,
+		ImGui::BeginChild("##LogListRegion", ImVec2(0.0f, listHeight), ImGuiChildFlags_None,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		ImGui::PopStyleVar(3);
 		const float listWidth = ImGui::GetContentRegionAvail().x;
 		const float tableHeight = std::max(1.0f, ImGui::GetContentRegionAvail().y - footerHeight);
 		const bool showTime = listWidth >= fontSize * 24.0f;
 		const bool showSource = listWidth >= fontSize * 34.0f;
-		const ImGuiTableFlags tableFlags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_NoBordersInBody
-			| ImGuiTableFlags_Resizable | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp;
+		// Free-flowing rows: no header or grid, the message leads and source + time sit dimmed at the right edge.
+		const ImGuiTableFlags tableFlags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoBordersInBody
+			| ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp;
 		ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.4f, fontSize * 0.35f));
 		ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
-		ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, headerSurface);
 		ImGui::PushStyleColor(ImGuiCol_TableBorderLight, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, style.Colors[ImGuiCol_Border]);
-		if (ImGui::BeginTable("##LogEntries", 4, tableFlags, ImVec2(0.0f, tableHeight))) {
+		if (ImGui::BeginTable("##LogEntries", 3, tableFlags, ImVec2(0.0f, tableHeight))) {
 			ImGui::TableSetupColumn("##Severity", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, fontSize * 1.5f);
-			ImGui::TableSetupColumn("Time", ImGuiTableColumnFlags_WidthFixed | (showTime ? 0 : ImGuiTableColumnFlags_Disabled), fontSize * 5.0f);
-			ImGui::TableSetupColumn("Source", ImGuiTableColumnFlags_WidthFixed | (showSource ? 0 : ImGuiTableColumnFlags_Disabled), fontSize * 6.5f);
-			ImGui::TableSetupColumn("Message", ImGuiTableColumnFlags_WidthStretch);
-			ImGui::TableSetupScrollFreeze(0, 1);
-			ImGui::PushStyleColor(ImGuiCol_Text, muted);
-			ImGui::TableHeadersRow();
-			ImGui::PopStyleColor();
+			ImGui::TableSetupColumn("##Message", ImGuiTableColumnFlags_WidthStretch);
+			ImGui::TableSetupColumn("##Meta", ImGuiTableColumnFlags_WidthFixed | (showTime ? 0 : ImGuiTableColumnFlags_Disabled),
+				fontSize * (showSource ? 12.0f : 5.0f));
 			const bool wasAtBottom = ImGui::GetScrollY() >= ImGui::GetScrollMaxY() - style.CellPadding.y;
 			const bool scrollKey = ImGui::IsWindowFocused() && (ImGui::IsKeyPressed(ImGuiKey_PageUp)
 				|| ImGui::IsKeyPressed(ImGuiKey_Home) || ImGui::IsKeyPressed(ImGuiKey_UpArrow));
@@ -690,9 +685,18 @@ namespace Funke {
 					}
 					ImGui::SetCursorScreenPos(ImVec2(rowStart.x + iconOffset, rowStart.y));
 					DrawLogSeverity(entry.Level);
-					if (ImGui::TableSetColumnIndex(1)) DrawLogCell(entry.Timestamp, ImGui::GetContentRegionAvail().x, muted);
-					if (ImGui::TableSetColumnIndex(2)) DrawLogCell(parts.Source, ImGui::GetContentRegionAvail().x, muted);
-					ImGui::TableSetColumnIndex(3);
+					if (ImGui::TableSetColumnIndex(2)) {
+						std::string meta(showSource ? parts.Source : std::string_view());
+						if (!meta.empty() && !entry.Timestamp.empty()) meta += "   ";
+						meta += entry.Timestamp;
+						const float metaAvail = ImGui::GetContentRegionAvail().x - style.ScrollbarSize * 0.5f;
+						const float metaWidth = std::min(metaAvail, ImGui::CalcTextSize(meta.c_str()).x);
+						ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, metaAvail - metaWidth));
+						DrawLogCell(meta, metaWidth, muted);
+						// DrawLogCell only paints; the moved cursor needs an item behind it.
+						ImGui::Dummy(ImVec2(std::max(0.0f, metaWidth), ImGui::GetTextLineHeight()));
+					}
+					ImGui::TableSetColumnIndex(1);
 					const float messageWidth = ImGui::GetContentRegionAvail().x;
 					const std::string repeats = row.Count > 1 ? "x" + std::to_string(row.Count) : std::string();
 					const float repeatWidth = repeats.empty() ? 0.0f : ImGui::CalcTextSize(repeats.c_str()).x;
@@ -707,7 +711,7 @@ namespace Funke {
 			}
 			if (rows.empty()) {
 				ImGui::TableNextRow();
-				ImGui::TableSetColumnIndex(3);
+				ImGui::TableSetColumnIndex(1);
 				ImGui::TextColored(muted, "%s", m_LogEntries.empty() ? "No messages" : "No messages match the filter");
 			}
 			if (scrollToEnd || (m_LogAutoScroll && !scrollingAway)) ImGui::SetScrollY(ImGui::GetCursorPosY());
@@ -719,7 +723,7 @@ namespace Funke {
 			}
 			ImGui::EndTable();
 		}
-		ImGui::PopStyleColor(6);
+		ImGui::PopStyleColor(5);
 		ImGui::PopStyleVar();
 		if (footerHeight > 0.0f) {
 			const ImVec2 pos = ImGui::GetWindowPos();
@@ -740,6 +744,21 @@ namespace Funke {
 		ImGui::PopStyleColor();
 
 		if (detailHeight > 0.0f && m_SelectedLogIndex >= 0) {
+			if (m_LogDetailsExpanded) {
+				// Drag the gap between list and details to resize them.
+				ImGui::SetCursorPosY(ImGui::GetCursorPosY() - style.ItemSpacing.y);
+				const ImVec2 gripMin = ImGui::GetCursorScreenPos();
+				ImGui::InvisibleButton("##LogDetailSplitter", ImVec2(std::max(1.0f, ImGui::GetContentRegionAvail().x), style.ItemSpacing.y));
+				const bool gripActive = ImGui::IsItemActive();
+				if (gripActive) s_LogDetailHeight = expandedDetailHeight - ImGui::GetIO().MouseDelta.y;
+				if (gripActive || ImGui::IsItemHovered()) {
+					ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNS);
+					const float y = std::floor(gripMin.y + style.ItemSpacing.y * 0.5f);
+					ImGui::GetWindowDrawList()->AddLine(ImVec2(gripMin.x, y), ImVec2(gripMin.x + ImGui::GetItemRectSize().x, y),
+						ImGui::GetColorU32(gripActive ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered), 2.0f);
+				}
+				ImGui::SetCursorPosY(ImGui::GetCursorPosY() - style.ItemSpacing.y);
+			}
 			LogEntry& selected = m_LogEntries[m_SelectedLogIndex];
 			const LogMessageParts parts = SplitLogMessage(selected.Message);
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, detailPadding);

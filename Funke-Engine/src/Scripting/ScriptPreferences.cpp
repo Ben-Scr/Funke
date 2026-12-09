@@ -1,5 +1,8 @@
 #include "pch.hpp"
 #include "Scripting/ScriptPreferences.hpp"
+#include "Core/Platform.hpp"
+#include "Scripting/ScriptBindings.hpp"
+#include "Scripting/ScriptGlue.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -109,5 +112,68 @@ namespace Funke::ScriptPreferences {
                 if (!Flush(path, store)) FNK_CORE_ERROR_TAG("PlayerPrefs", "Could not save {}", path);
         } catch (...) { FNK_CORE_ERROR_TAG("PlayerPrefs", "Could not save pending preferences"); }
     }
-}
 
+    namespace {
+        // The application name, company and prefs profile come from the same bindings scripts read them through.
+        const NativeBindings& Bindings() {
+            static const NativeBindings bindings = [] {
+                NativeBindings table{};
+                ScriptBindings::PopulateNativeBindings(table);
+                return table;
+            }();
+            return bindings;
+        }
+    }
+
+    std::string DataPathSegment(std::string value, const char* fallback) {
+			const auto first = value.find_first_not_of(" \t\r\n");
+			if (first == value.npos) return fallback;
+			value = value.substr(first, value.find_last_not_of(" \t\r\n") - first + 1);
+			for (char& c : value) {
+				if (c == '/' || c == '\\'
+#ifdef FNK_PLATFORM_WINDOWS
+					|| static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"|?*").find(c) != std::string_view::npos
+#endif
+				) c = '_';
+			}
+			value.erase(value.find_last_not_of(". ") + 1);
+			return value.empty() ? fallback : value;
+		}
+
+
+    std::filesystem::path GameDataDirectory(bool temporary) {
+            const auto root = temporary ? std::filesystem::temp_directory_path() : Platform::GetUserDataRoot();
+            if (root.empty()) return {};
+            const NativeBindings& api = Bindings();
+            auto read = [](auto get) -> std::string {
+                if (!get) return {};
+                const int bytes = get(nullptr, 0);
+                if (bytes <= 0) return {};
+                std::string text(static_cast<size_t>(bytes) + 1, '\0');
+                get(text.data(), static_cast<int>(text.size()));
+                text.resize(std::strlen(text.c_str()));
+                return text;
+            };
+            auto directory = root / Path::FromUtf8(DataPathSegment(read(api.Application_GetCompanyBuffer), "DefaultCompany"))
+                / Path::FromUtf8(DataPathSegment(read(api.Application_GetNameBuffer), "UntitledGame"));
+            const auto profile = temporary ? std::string{} : read(api.Application_GetPrefsProfileBuffer);
+            if (profile.find_first_not_of(" \t\r\n") != profile.npos)
+                directory = directory / "Profiles" / Path::FromUtf8(DataPathSegment(profile, "Test"));
+            return directory;
+        }
+
+    std::string GetSavedLanguage() {
+        try {
+            const auto directory = GameDataDirectory(false);
+            if (directory.empty()) return {};
+            const auto path = Path::ToUtf8(directory / "prefs.json");
+            constexpr char key[] = "Funke.Language";
+            uint64_t unused = 0;
+            const int bytes = ScriptPreferences::Access(path.c_str(), ScriptPreferences::GetString, key, sizeof(key)-1, &unused, nullptr, 0);
+            if (bytes <= 0) return {};
+            std::string language(static_cast<size_t>(bytes), '\0');
+            if (ScriptPreferences::Access(path.c_str(), ScriptPreferences::GetString, key, sizeof(key)-1, &unused, language.data(), bytes) != bytes) return {};
+            return language;
+        } catch (...) { return {}; }
+    }
+}

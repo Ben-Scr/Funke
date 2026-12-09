@@ -27,8 +27,10 @@ namespace Funke::PlatformBuilder {
 		std::string Company;
 		std::filesystem::path IconPath;
 		int EntityBits = 20;
-		// project.json `modules`; the package compiles the engine without the others.
+		// project.json `modules` without the scripting ones; the package compiles the engine without the others.
 		std::vector<std::string> Modules;
+		// Enabled script languages ("csharp", "bolt"); the package leaves the others' runtimes out.
+		std::vector<std::string> Scripting;
 		std::vector<std::pair<std::string, std::string>> Options;
 	};
 

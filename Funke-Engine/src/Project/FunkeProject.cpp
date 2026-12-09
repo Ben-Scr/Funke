@@ -8,6 +8,7 @@
 #include "Project/ProjectManager.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
+#include "Utils/StringHelper.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -79,12 +80,6 @@ namespace Funke {
 #else
 			return {};
 #endif
-		}
-
-		std::string ToLowerAscii(std::string value) {
-			std::transform(value.begin(), value.end(), value.begin(),
-				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return value;
 		}
 
 		void ResolvePaths(FunkeProject& p) {
@@ -519,7 +514,7 @@ namespace Funke {
 				s_Root = root;
 				s_MountGeneration = AssetBundle::MountGeneration();
 				auto add = [](const std::filesystem::path& path) {
-					std::string name = ToLowerAscii(Path::ToUtf8(path.filename()));
+					std::string name = StringHelper::ToLower(Path::ToUtf8(path.filename()));
 					if (name.size() < 6 || name.compare(name.size() - 6, 6, ".scene") != 0) return;
 					s_Scenes[std::move(name)].push_back(path);
 				};
@@ -579,7 +574,7 @@ namespace Funke {
 		}
 
 		std::vector<std::filesystem::path> matches;
-		if (!SceneFileIndex::Lookup(assetsRoot, ToLowerAscii(sceneFileName), matches)) {
+		if (!SceneFileIndex::Lookup(assetsRoot, StringHelper::ToLower(sceneFileName), matches)) {
 			FNK_CORE_ERROR_TAG("FunkeProject", "Scene lookup for '{}' could not scan the full Assets tree", sceneName);
 			return {};
 		}

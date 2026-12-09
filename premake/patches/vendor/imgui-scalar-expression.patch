@@ -1,8 +1,17 @@
 diff --git a/imgui.cpp b/imgui.cpp
-index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..bf971d77b4a663369f84e29c3d75e30c3d9e0602 100644
+index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..7c268e06a853d4521839136a320f409f0b1da075 100644
 --- a/imgui.cpp
 +++ b/imgui.cpp
-@@ -7639,4 +7639,10 @@ void ImGui::RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar
+@@ -1520,6 +1520,7 @@ ImGuiStyle::ImGuiStyle()
+     ScrollbarSize               = 14.0f;            // Width of the vertical scrollbar, Height of the horizontal scrollbar
+     ScrollbarRounding           = 9.0f;             // Radius of grab corners rounding for scrollbar
+     ScrollbarPadding            = 2.0f;             // Padding of scrollbar grab within its frame (same for both axes)
++    ScrollbarArrows             = false;            // [Funke patch] Step buttons at both ends of every scrollbar.
+     GrabMinSize                 = 12.0f;            // Minimum width/height of a grab box for slider/scrollbar
+     GrabRounding                = 0.0f;             // Radius of grabs corners rounding. Set to 0.0f to have rectangular slider grabs.
+     LogSliderDeadzone           = 4.0f;             // The size in pixels of the dead-zone around zero on logarithmic sliders that cross zero.
+@@ -7638,6 +7639,12 @@ void ImGui::RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar
+     window->DC.NavLayerCurrent = ImGuiNavLayer_Main;
  }
  
 +float ImGui::WindowTitleIcon(const char* name, ImDrawList* draw_list, const ImVec2& pos)
@@ -13,7 +22,9 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..bf971d77b4a663369f84e29c3d75e30c
 +
  // When inside a dock node, this is handled in DockNodeCalcTabBarLayout() instead.
  // Render title text, collapse button, close button
-@@ -7700,5 +7706,6 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
+ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& title_bar_rect, const char* name, bool* p_open)
+@@ -7699,7 +7706,8 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
+     // Title bar text (with: horizontal alignment, avoiding collapse/close button, optional "unsaved document" marker)
      // FIXME: Refactor text alignment facilities along with RenderText helpers, this is WAY too much messy code..
      const float marker_size_x = (flags & ImGuiWindowFlags_UnsavedDocument) ? button_sz * 0.80f : 0.0f;
 -    const ImVec2 text_size = CalcTextSize(name, NULL, true) + ImVec2(marker_size_x, 0.0f);
@@ -21,7 +32,9 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..bf971d77b4a663369f84e29c3d75e30c
 +    const ImVec2 text_size = CalcTextSize(name, NULL, true) + ImVec2(marker_size_x + icon_width, 0.0f);
  
      // As a nice touch we try to ensure that centered title text doesn't get affected by visibility of Close/Collapse button,
-@@ -7731,5 +7738,19 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
+     // while uncentered title text will still reach edges correctly.
+@@ -7730,7 +7738,21 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
+     }
      //if (g.IO.KeyShift) window->DrawList->AddRect(layout_r.Min, layout_r.Max, IM_COL32(255, 128, 0, 255)); // [DEBUG]
      //if (g.IO.KeyCtrl) window->DrawList->AddRect(clip_r.Min, clip_r.Max, IM_COL32(255, 128, 0, 255)); // [DEBUG]
 -    RenderTextClipped(layout_r.Min, layout_r.Max, name, NULL, &text_size, style.WindowTitleAlign, &clip_r);
@@ -42,7 +55,9 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..bf971d77b4a663369f84e29c3d75e30c
 +        RenderTextClipped(layout_r.Min, layout_r.Max, name, NULL, &text_size, style.WindowTitleAlign, &clip_r);
  }
  
-@@ -17465,6 +17486,20 @@ void ImGui::UpdatePlatformWindows()
+ void ImGui::UpdateWindowParentAndRootLinks(ImGuiWindow* window, ImGuiWindowFlags flags, ImGuiWindow* parent_window)
+@@ -17464,8 +17486,22 @@ void ImGui::UpdatePlatformWindows()
+         {
              IMGUI_DEBUG_LOG_VIEWPORT("[viewport] Create Platform Window %08X '%s'\n", viewport->ID, viewport->Window ? viewport->Window->Name : "n/a");
              g.PlatformIO.Platform_CreateWindow(viewport);
 +            if (viewport->PlatformRequestClose || viewport->PlatformHandle == NULL)
@@ -63,25 +78,31 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..bf971d77b4a663369f84e29c3d75e30c
 +            }
              g.PlatformWindowsCreatedCount++;
              viewport->LastNameHash = 0;
-@@ -20073,5 +20108,5 @@ static void ImGui::DockNodePreviewDockRender(ImGuiWindow* host_window, ImGuiDock
+             viewport->LastPlatformPos = viewport->LastPlatformSize = ImVec2(FLT_MAX, FLT_MAX); // By clearing those we'll enforce a call to Platform_SetWindowPos/Size below, before Platform_ShowWindow (FIXME: Is that necessary?)
+@@ -20072,7 +20108,7 @@ static void ImGui::DockNodePreviewDockRender(ImGuiWindow* host_window, ImGuiDock
+                 if (!tab_bar_rect.Contains(tab_bb))
                      overlay_draw_lists[overlay_n]->PushClipRect(tab_bar_rect.Min, tab_bar_rect.Max);
                  TabItemBackground(overlay_draw_lists[overlay_n], tab_bb, tab_flags, overlay_col_tabs);
 -                TabItemLabelAndCloseButton(overlay_draw_lists[overlay_n], tab_bb, tab_flags, g.Style.FramePadding, payload_window->Name, 0, 0, false, NULL, NULL);
 +                TabItemLabelAndCloseButton(overlay_draw_lists[overlay_n], tab_bb, tab_flags, g.Style.FramePadding, payload_window->Name, 0, 0, false, NULL, NULL, true);
                  if (!tab_bar_rect.Contains(tab_bb))
                      overlay_draw_lists[overlay_n]->PopClipRect();
+             }
 diff --git a/imgui.h b/imgui.h
-index c32a6baf15dea7332cffda09721d272a4a23f673..9691841812f8623ad15fe570abfcfccda3a6615c 100644
+index c32a6baf15dea7332cffda09721d272a4a23f673..976a1bf1af4da3fbd0eae0e23c231e8e37811fda 100644
 --- a/imgui.h
 +++ b/imgui.h
-@@ -293,4 +293,6 @@ typedef void    (*ImGuiSizeCallback)(ImGuiSizeCallbackData* data);
+@@ -292,6 +292,8 @@ typedef int     (*ImGuiInputTextCallback)(ImGuiInputTextCallbackData* data);
+ typedef void    (*ImGuiSizeCallback)(ImGuiSizeCallbackData* data);              // Callback function for ImGui::SetNextWindowSizeConstraints()
  typedef void*   (*ImGuiMemAllocFunc)(size_t sz, void* user_data);               // Function signature for ImGui::SetAllocatorFunctions()
  typedef void    (*ImGuiMemFreeFunc)(void* ptr, void* user_data);                // Function signature for ImGui::SetAllocatorFunctions()
 +typedef bool    (*ImGuiScalarExpressionFn)(const char* buf, ImGuiDataType data_type, void* p_data); // [Funke patch] Signature for ImGui::SetScalarExpressionHook()
 +typedef bool    (*ImGuiColorPickerFooterFn)(float* col, ImGuiColorEditFlags flags); // [Funke patch] Return true when the footer changes the color; col is valid only during the callback.
  
  // ImVec2: 2D vector used to store positions, sizes etc. [Compile-time configurable type]
-@@ -1082,4 +1084,11 @@ namespace ImGui
+ // - This is a frequently used type in the API. Consider using IM_VEC2_CLASS_EXTRA to create implicit cast from/to our preferred type.
+@@ -1081,6 +1083,13 @@ namespace ImGui
+     IMGUI_API void          SetStateStorage(ImGuiStorage* storage);                             // replace current window storage with our own (if you want to manipulate it yourself, typically clear subsection of it)
      IMGUI_API ImGuiStorage* GetStateStorage();
  
 +    // [Funke patch] Scalar expression hook - see DataTypeApplyFromText() in imgui_widgets.cpp.
@@ -93,7 +114,17 @@ index c32a6baf15dea7332cffda09721d272a4a23f673..9691841812f8623ad15fe570abfcfccd
 +
      // Text Utilities
      IMGUI_API ImVec2        CalcTextSize(const char* text, const char* text_end = NULL, bool hide_text_after_double_hash = false, float wrap_width = -1.0f);
-@@ -4228,4 +4237,7 @@ struct ImGuiPlatformIO
+ 
+@@ -2396,6 +2405,7 @@ struct ImGuiStyle
+     float       ScrollbarSize;              // Width of the vertical scrollbar, Height of the horizontal scrollbar.
+     float       ScrollbarRounding;          // Radius of grab corners for scrollbar.
+     float       ScrollbarPadding;           // Padding of scrollbar grab within its frame (same for both axes).
++    bool        ScrollbarArrows;            // [Funke patch] Step buttons at both ends of every scrollbar.
+     float       GrabMinSize;                // Minimum width/height of a grab box for slider/scrollbar.
+     float       GrabRounding;               // Radius of grabs corners rounding. Set to 0.0f to have rectangular slider grabs.
+     float       LogSliderDeadzone;          // The size in pixels of the dead-zone around zero on logarithmic sliders that cross zero.
+@@ -4227,6 +4237,9 @@ struct ImGuiPlatformIO
+     // Written by some backends during ImGui_ImplXXXX_RenderDrawData() call to point backend_specific ImGui_ImplXXXX_RenderState* structure.
      void*       Renderer_RenderState;
  
 +    // [Funke] Return icon width including spacing; a NULL draw list measures without drawing. Window names/IDs stay unchanged.
@@ -101,11 +132,13 @@ index c32a6baf15dea7332cffda09721d272a4a23f673..9691841812f8623ad15fe570abfcfccd
 +
      // Standard draw callbacks
      ImDrawCallback  DrawCallback_ResetRenderState;      // Request to reset the graphics/render state.
+     ImDrawCallback  DrawCallback_SetSamplerLinear;      // Request to set current texture sampling to Linear
 diff --git a/imgui_internal.h b/imgui_internal.h
 index a9e2cb18736393a87301a211edef0addeccb3209..6b2d6dd35a6779126021fdbbdfc66cacad9cc855 100644
 --- a/imgui_internal.h
 +++ b/imgui_internal.h
-@@ -3904,8 +3904,9 @@ namespace ImGui
+@@ -3903,10 +3903,11 @@ namespace ImGui
+     IMGUI_API bool          TabBarProcessReorder(ImGuiTabBar* tab_bar);
      IMGUI_API bool          TabItemEx(ImGuiTabBar* tab_bar, const char* label, bool* p_open, ImGuiTabItemFlags flags, ImGuiWindow* docked_window);
      IMGUI_API void          TabItemSpacing(const char* str_id, ImGuiTabItemFlags flags, float width);
 -    IMGUI_API ImVec2        TabItemCalcSize(const char* label, bool has_close_button_or_unsaved_marker);
@@ -117,11 +150,78 @@ index a9e2cb18736393a87301a211edef0addeccb3209..6b2d6dd35a6779126021fdbbdfc66cac
 +    IMGUI_API float         WindowTitleIcon(const char* name, ImDrawList* draw_list = NULL, const ImVec2& pos = ImVec2(0, 0));
  
      // Render helpers
+     // AVOID USING OUTSIDE OF IMGUI.CPP! NOT FOR PUBLIC CONSUMPTION. THOSE FUNCTIONS ARE A MESS. THEIR SIGNATURE AND BEHAVIOR WILL CHANGE, THEY NEED TO BE REFACTORED INTO SOMETHING DECENT.
 diff --git a/imgui_widgets.cpp b/imgui_widgets.cpp
-index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97dcb6ba95 100644
+index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..ccb2a9c0cd86aac41c9f37af9ebef01723ac0941 100644
 --- a/imgui_widgets.cpp
 +++ b/imgui_widgets.cpp
-@@ -2360,4 +2360,9 @@ void ImGui::DataTypeApplyOp(ImGuiDataType data_type, int op, void* output, const
+@@ -1050,6 +1050,15 @@ bool ImGui::ScrollbarEx(const ImRect& bb_frame, ImGuiID id, ImGuiAxis axis, ImS6
+     float padding = IM_TRUNC(ImMin(style.ScrollbarPadding, ImMin(bb_frame_width, bb_frame_height) * 0.5f));
+     bb.Expand(-padding);
+ 
++    // [Funke patch] Optional step buttons: the track gives up one square at each end.
++    const float arrow_size = style.ScrollbarArrows ? ((axis == ImGuiAxis_X) ? bb_frame_height : bb_frame_width) : 0.0f;
++    const bool has_arrows = arrow_size > 0.0f && bb.GetSize()[axis] > arrow_size * 4.0f;
++    if (has_arrows)
++    {
++        bb.Min[axis] += arrow_size;
++        bb.Max[axis] -= arrow_size;
++    }
++
+     // V denote the main, longer axis of the scrollbar (= height for a vertical scrollbar)
+     const float scrollbar_size_v = (axis == ImGuiAxis_X) ? bb.GetWidth() : bb.GetHeight();
+     if (scrollbar_size_v < 1.0f)
+@@ -1076,7 +1085,20 @@ bool ImGui::ScrollbarEx(const ImRect& bb_frame, ImGuiID id, ImGuiAxis axis, ImS6
+     const ImS64 scroll_max = ImMax((ImS64)1, size_contents_v - size_visible_v);
+     float scroll_ratio = ImSaturate((float)*p_scroll_v / (float)scroll_max);
+     float grab_v_norm = scroll_ratio * (scrollbar_size_v - grab_h_pixels) / scrollbar_size_v; // Grab position in normalized space
+-    if (held && allow_interaction && grab_h_norm < 1.0f)
++    // [Funke patch] A press that started on a step button scrolls by a few lines and repeats while held.
++    int arrow_dir = 0;
++    if (has_arrows && held && allow_interaction)
++    {
++        const float click_v = g.IO.MouseClickedPos[0][axis];
++        arrow_dir = (click_v < bb.Min[axis]) ? -1 : (click_v >= bb.Max[axis]) ? +1 : 0;
++        if (arrow_dir != 0 && IsMouseClicked(ImGuiMouseButton_Left, ImGuiInputFlags_Repeat))
++        {
++            *p_scroll_v = ImClamp(*p_scroll_v + (ImS64)((float)arrow_dir * g.FontSize * 3.0f), (ImS64)0, scroll_max);
++            scroll_ratio = ImSaturate((float)*p_scroll_v / (float)scroll_max);
++            grab_v_norm = scroll_ratio * (scrollbar_size_v - grab_h_pixels) / scrollbar_size_v;
++        }
++    }
++    if (held && allow_interaction && grab_h_norm < 1.0f && arrow_dir == 0)
+     {
+         const float scrollbar_pos_v = bb.Min[axis];
+         const float mouse_pos_v = g.IO.MousePos[axis];
+@@ -1131,6 +1153,26 @@ bool ImGui::ScrollbarEx(const ImRect& bb_frame, ImGuiID id, ImGuiAxis axis, ImS6
+         grab_rect = ImRect(bb.Min.x, ImLerp(bb.Min.y, bb.Max.y, grab_v_norm), bb.Max.x, ImLerp(bb.Min.y, bb.Max.y, grab_v_norm) + grab_h_pixels);
+     window->DrawList->AddRectFilled(grab_rect.Min, grab_rect.Max, grab_col, style.ScrollbarRounding);
+ 
++    // [Funke patch] Step button glyphs.
++    if (has_arrows)
++    {
++        for (int end = 0; end < 2; end++)
++        {
++            ImRect arrow_bb = bb_frame;
++            if (end == 0) arrow_bb.Max[axis] = bb.Min[axis]; else arrow_bb.Min[axis] = bb.Max[axis];
++            const bool arrow_hovered = hovered && arrow_bb.Contains(g.IO.MousePos);
++            const bool arrow_held = held && arrow_dir == (end == 0 ? -1 : +1);
++            const ImU32 arrow_col = GetColorU32(arrow_held ? ImGuiCol_ScrollbarGrabActive : arrow_hovered ? ImGuiCol_ScrollbarGrabHovered : ImGuiCol_ScrollbarGrab, alpha);
++            const ImVec2 c = arrow_bb.GetCenter();
++            const float r = ImMax(2.0f, arrow_size * 0.24f);
++            const float tip = (end == 0) ? -r : +r;
++            if (axis == ImGuiAxis_Y)
++                window->DrawList->AddTriangleFilled(ImVec2(c.x, c.y + tip * 0.7f), ImVec2(c.x - r, c.y - tip * 0.7f), ImVec2(c.x + r, c.y - tip * 0.7f), arrow_col);
++            else
++                window->DrawList->AddTriangleFilled(ImVec2(c.x + tip * 0.7f, c.y), ImVec2(c.x - tip * 0.7f, c.y - r), ImVec2(c.x - tip * 0.7f, c.y + r), arrow_col);
++        }
++    }
++
+     return held;
+ }
+ 
+@@ -2359,6 +2401,11 @@ void ImGui::DataTypeApplyOp(ImGuiDataType data_type, int op, void* output, const
+     IM_ASSERT(0);
  }
  
 +// [Funke patch] Optional hook installed by the host (see ImGui::SetScalarExpressionHook).
@@ -131,7 +231,9 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +
  // User can input math operators (e.g. +100) to edit a numerical values.
  // NB: This is _not_ a full expression evaluator. We should probably add one and replace this dumb mess..
-@@ -2369,4 +2374,10 @@ bool ImGui::DataTypeApplyFromText(const char* buf, ImGuiDataType data_type, void
+ bool ImGui::DataTypeApplyFromText(const char* buf, ImGuiDataType data_type, void* p_data, const char* format, void* p_data_when_empty)
+@@ -2368,6 +2415,12 @@ bool ImGui::DataTypeApplyFromText(const char* buf, ImGuiDataType data_type, void
+     ImGuiDataTypeStorage data_backup;
      memcpy(&data_backup, p_data, type_info->Size);
  
 +    // [Funke patch] Give the host expression evaluator first crack at the text; it trims
@@ -142,7 +244,9 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +
      while (ImCharIsBlankA(*buf))
          buf++;
-@@ -6044,4 +6055,7 @@ bool ImGui::ColorEdit4(const char* label, float col[4], ImGuiColorEditFlags flag
+     if (!buf[0])
+@@ -6043,6 +6096,9 @@ bool ImGui::ColorEdit4(const char* label, float col[4], ImGuiColorEditFlags flag
+     return value_changed;
  }
  
 +static ImGuiColorPickerFooterFn GColorPickerFooterHook = NULL;
@@ -150,7 +254,9 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +
  bool ImGui::ColorPicker3(const char* label, float col[3], ImGuiColorEditFlags flags)
  {
-@@ -6313,4 +6327,13 @@ bool ImGui::ColorPicker4(const char* label, float col[4], ImGuiColorEditFlags fl
+     float col4[4] = { col[0], col[1], col[2], 1.0f };
+@@ -6312,6 +6368,15 @@ bool ImGui::ColorPicker4(const char* label, float col[4], ImGuiColorEditFlags fl
+         }
      }
  
 +    const ImGuiColorEditFlags preview_flags = ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoOptions;
@@ -164,7 +270,9 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +
      if (value_changed)
      {
-@@ -7491,4 +7514,7 @@ bool ImGui::Selectable(const char* label, bool selected, ImGuiSelectableFlags fl
+         if (flags & ImGuiColorEditFlags_InputRGB)
+@@ -7490,16 +7555,21 @@ bool ImGui::Selectable(const char* label, bool selected, ImGuiSelectableFlags fl
+     // Render
      if (is_visible)
      {
 +        // [Funke patch] Round popup highlights while keeping table and modal rows rectangular.
@@ -172,7 +280,7 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +        const float rounding = round_popup ? style.FrameRounding : 0.0f;
          const bool highlighted = hovered || (flags & ImGuiSelectableFlags_Highlight);
          if (highlighted || selected)
-@@ -7496,9 +7522,11 @@ bool ImGui::Selectable(const char* label, bool selected, ImGuiSelectableFlags fl
+         {
              // Between 1.91.0 and 1.91.4 we made selected Selectable use an arbitrary lerp between _Header and _HeaderHovered. Removed that now. (#8106)
              ImU32 col = GetColorU32((held && highlighted) ? ImGuiCol_HeaderActive : highlighted ? ImGuiCol_HeaderHovered : ImGuiCol_Header);
 -            RenderFrame(bb.Min, bb.Max, col, false, 0.0f);
@@ -186,28 +294,50 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +                nav_render_cursor_flags |= ImGuiNavRenderCursorFlags_NoRounding;
              if (is_multi_select)
                  nav_render_cursor_flags |= ImGuiNavRenderCursorFlags_AlwaysDraw; // Always show the nav rectangle
-@@ -10010,5 +10038,5 @@ static void ImGui::TabBarLayout(ImGuiTabBar* tab_bar)
+             RenderNavCursor(bb, id, nav_render_cursor_flags);
+@@ -7518,6 +7588,13 @@ bool ImGui::Selectable(const char* label, bool selected, ImGuiSelectableFlags fl
+     if (is_visible)
+         RenderTextClipped(pos, ImVec2(ImMin(pos.x + size.x, window->WorkRect.Max.x), pos.y + size.y), label, label_end, &label_size, style.SelectableTextAlign, &bb);
+ 
++    // [Funke patch] Check mark on the current item(s) of a combo dropdown.
++    if (is_visible && selected && g.BeginComboDepth > 0 && (window->Flags & ImGuiWindowFlags_Popup) && !g.CurrentTable && !span_all_columns)
++    {
++        const float check_sz = ImTrunc(g.FontSize * 0.70f);
++        RenderCheckMark(window->DrawList, ImVec2(bb.Max.x - style.FramePadding.x - check_sz, ImTrunc(bb.Min.y + (bb.GetHeight() - check_sz) * 0.5f)), GetColorU32(ImGuiCol_CheckMark), check_sz);
++    }
++
+ #ifdef IMGUI_DEBUG_BOXSELECT
+     if (g.BoxSelectState.UnclipMode) { GetForegroundDrawList()->AddText(pos, IM_COL32(255,255,0,200), label, label_end); }
+ #endif
+@@ -10009,7 +10086,7 @@ static void ImGui::TabBarLayout(ImGuiTabBar* tab_bar)
+         // and we cannot wait for the next BeginTabItem() call. We cannot compute this width within TabBarAddTab() because font size depends on the active window.
          const char* tab_name = TabBarGetTabName(tab_bar, tab);
          const bool has_close_button_or_unsaved_marker = (tab->Flags & ImGuiTabItemFlags_NoCloseButton) == 0 || (tab->Flags & ImGuiTabItemFlags_UnsavedDocument);
 -        tab->ContentWidth = (tab->RequestedWidth >= 0.0f) ? tab->RequestedWidth : TabItemCalcSize(tab_name, has_close_button_or_unsaved_marker).x;
 +        tab->ContentWidth = (tab->RequestedWidth >= 0.0f) ? tab->RequestedWidth : TabItemCalcSize(tab_name, has_close_button_or_unsaved_marker, tab->Window != NULL).x;
          if ((tab->Flags & ImGuiTabItemFlags_Button) == 0)
              tab->ContentWidth = ImMax(tab->ContentWidth, g.Style.TabMinWidthBase);
-@@ -10646,5 +10674,5 @@ bool    ImGui::TabItemEx(ImGuiTabBar* tab_bar, const char* label, bool* p_open,
+ 
+@@ -10645,7 +10722,7 @@ bool    ImGui::TabItemEx(ImGuiTabBar* tab_bar, const char* label, bool* p_open,
+     tab_bar->LastTabItemIdx = (ImS16)tab_bar->Tabs.index_from_ptr(tab);
  
      // Calculate tab contents size
 -    ImVec2 size = TabItemCalcSize(label, (p_open != NULL) || (flags & ImGuiTabItemFlags_UnsavedDocument));
 +    ImVec2 size = TabItemCalcSize(label, (p_open != NULL) || (flags & ImGuiTabItemFlags_UnsavedDocument), docked_window != NULL);
      tab->RequestedWidth = -1.0f;
      if (g.NextItemData.HasFlags & ImGuiNextItemDataFlags_HasWidth)
-@@ -10872,5 +10900,5 @@ bool    ImGui::TabItemEx(ImGuiTabBar* tab_bar, const char* label, bool* p_open,
+         size.x = tab->RequestedWidth = g.NextItemData.Width;
+@@ -10871,7 +10948,7 @@ bool    ImGui::TabItemEx(ImGuiTabBar* tab_bar, const char* label, bool* p_open,
+         const ImGuiID close_button_id = p_open ? GetIDWithSeed("#CLOSE", NULL, docked_window ? docked_window->ID : id) : 0;
          bool just_closed;
          bool text_clipped;
 -        TabItemLabelAndCloseButton(display_draw_list, bb, tab_just_unsaved ? (flags & ~ImGuiTabItemFlags_UnsavedDocument) : flags, tab_bar->FramePadding, label, id, close_button_id, tab_contents_visible, &just_closed, &text_clipped);
 +        TabItemLabelAndCloseButton(display_draw_list, bb, tab_just_unsaved ? (flags & ~ImGuiTabItemFlags_UnsavedDocument) : flags, tab_bar->FramePadding, label, id, close_button_id, tab_contents_visible, &just_closed, &text_clipped, docked_window != NULL);
          if (just_closed && p_open != NULL)
          {
-@@ -10931,8 +10959,10 @@ void    ImGui::SetTabItemClosed(const char* label)
+             *p_open = false;
+@@ -10930,10 +11007,12 @@ void    ImGui::SetTabItemClosed(const char* label)
+     }
  }
  
 -ImVec2 ImGui::TabItemCalcSize(const char* label, bool has_close_button_or_unsaved_marker)
@@ -219,21 +349,27 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +        label_size.x += WindowTitleIcon(label);
      ImVec2 size = ImVec2(label_size.x + g.Style.FramePadding.x, label_size.y + g.Style.FramePadding.y * 2.0f);
      if (has_close_button_or_unsaved_marker)
-@@ -10945,5 +10975,5 @@ ImVec2 ImGui::TabItemCalcSize(const char* label, bool has_close_button_or_unsave
+         size.x += g.Style.FramePadding.x + (g.Style.ItemInnerSpacing.x + g.FontSize); // We use Y intentionally to fit the close button circle.
+@@ -10944,7 +11023,7 @@ ImVec2 ImGui::TabItemCalcSize(const char* label, bool has_close_button_or_unsave
+ 
  ImVec2 ImGui::TabItemCalcSize(ImGuiWindow* window)
  {
 -    return TabItemCalcSize(window->Name, window->HasCloseButton || (window->Flags & ImGuiWindowFlags_UnsavedDocument));
 +    return TabItemCalcSize(window->Name, window->HasCloseButton || (window->Flags & ImGuiWindowFlags_UnsavedDocument), true);
  }
  
-@@ -10975,5 +11005,5 @@ void ImGui::TabItemBackground(ImDrawList* draw_list, const ImRect& bb, ImGuiTabI
+ void ImGui::TabItemBackground(ImDrawList* draw_list, const ImRect& bb, ImGuiTabItemFlags flags, ImU32 col)
+@@ -10974,7 +11053,7 @@ void ImGui::TabItemBackground(ImDrawList* draw_list, const ImRect& bb, ImGuiTabI
+ 
  // Render text label (with custom clipping) + Unsaved Document marker + Close Button logic
  // We tend to lock style.FramePadding for a given tab-bar, hence the 'frame_padding' parameter.
 -void ImGui::TabItemLabelAndCloseButton(ImDrawList* draw_list, const ImRect& bb, ImGuiTabItemFlags flags, ImVec2 frame_padding, const char* label, ImGuiID tab_id, ImGuiID close_button_id, bool is_contents_visible, bool* out_just_closed, bool* out_text_clipped)
 +void ImGui::TabItemLabelAndCloseButton(ImDrawList* draw_list, const ImRect& bb, ImGuiTabItemFlags flags, ImVec2 frame_padding, const char* label, ImGuiID tab_id, ImGuiID close_button_id, bool is_contents_visible, bool* out_just_closed, bool* out_text_clipped, bool is_window)
  {
      ImGuiContext& g = *GImGui;
-@@ -11000,8 +11030,10 @@ void ImGui::TabItemLabelAndCloseButton(ImDrawList* draw_list, const ImRect& bb,
+     const char* label_end = FindRenderedTextEnd(label);
+@@ -10999,10 +11078,12 @@ void ImGui::TabItemLabelAndCloseButton(ImDrawList* draw_list, const ImRect& bb,
+     // Render text label (with clipping + alpha gradient) + unsaved marker
      ImRect text_ellipsis_clip_bb(bb.Min.x + frame_padding.x, bb.Min.y + frame_padding.y, bb.Max.x - frame_padding.x, bb.Max.y);
  
 +    const float icon_width = is_window ? WindowTitleIcon(label) : 0.0f;
@@ -245,7 +381,9 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +        *out_text_clipped = (text_ellipsis_clip_bb.Min.x + icon_width + label_size.x) > text_ellipsis_clip_bb.Max.x;
          //draw_list->AddCircle(text_ellipsis_clip_bb.Min, 3.0f, *out_text_clipped ? IM_COL32(255, 0, 0, 255) : IM_COL32(0, 255, 0, 255));
      }
-@@ -11063,4 +11095,11 @@ void ImGui::TabItemLabelAndCloseButton(ImDrawList* draw_list, const ImRect& bb,
+ 
+@@ -11062,6 +11143,13 @@ void ImGui::TabItemLabelAndCloseButton(ImDrawList* draw_list, const ImRect& bb,
+             text_ellipsis_clip_bb.Max.x -= button_sz * 1.00f;
          }
      }
 +    if (icon_width > 0.0f && text_ellipsis_clip_bb.Max.x > text_ellipsis_clip_bb.Min.x)
@@ -257,3 +395,4 @@ index abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9..46c863375a996ec0d661265b55155b97
 +    }
      LogSetNextTextDecoration("/", "\\");
      RenderTextEllipsis(draw_list, text_ellipsis_clip_bb.Min, text_ellipsis_clip_bb.Max, ellipsis_max_x, label, label_end, &label_size);
+ 

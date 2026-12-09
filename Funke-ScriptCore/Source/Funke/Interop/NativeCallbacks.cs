@@ -1314,6 +1314,8 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<int> Graphics_PresentsSrgb;
     public delegate* unmanaged<ulong, int> Renderer3D_Prewarm;
     public delegate* unmanaged<byte*, int> Renderer3D_PrewarmScene;
+    public delegate* unmanaged<int> RenderSettings_GetShadowCascades;
+    public delegate* unmanaged<int, int> RenderSettings_ApplyShadowCascades;
 
 }
 

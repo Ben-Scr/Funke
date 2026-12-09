@@ -12,6 +12,10 @@
 #endif
 #include <spdlog/sinks/rotating_file_sink.h>
 #include <spdlog/sinks/stdout_color_sinks.h>
+#if defined(FNK_PLATFORM_WEB)
+#include <emscripten/console.h>
+#include <spdlog/sinks/base_sink.h>
+#endif
 
 #include <atomic>
 #include <filesystem>
@@ -23,6 +27,27 @@
 namespace Funke {
 
 	namespace {
+#if defined(FNK_PLATFORM_WEB)
+		// stdout reaches the browser as console.log whatever the level; errors and warnings need console.error/warn
+		// so DevTools, test harnesses and page error handlers see them as such.
+		class BrowserConsoleSink final : public spdlog::sinks::base_sink<std::mutex> {
+		protected:
+			void sink_it_(const spdlog::details::log_msg& msg) override {
+				spdlog::memory_buf_t formatted;
+				formatter_->format(msg, formatted);
+				std::string text(formatted.data(), formatted.size());
+				while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
+				switch (msg.level) {
+				case spdlog::level::err:
+				case spdlog::level::critical: emscripten_console_error(text.c_str()); break;
+				case spdlog::level::warn: emscripten_console_warn(text.c_str()); break;
+				default: emscripten_console_log(text.c_str()); break;
+				}
+			}
+			void flush_() override {}
+		};
+#endif
+
 		// Returns the running executable's stem ("Funke-Editor",
 		// "Funke-Runtime", etc.) for use in log/crashdump filenames.
 		// Falls back to "Funke" if the OS query fails.
@@ -90,7 +115,12 @@ namespace Funke {
 		}
 
 		std::vector<spdlog::sink_ptr> sinks;
+#if defined(FNK_PLATFORM_WEB)
+		auto consoleSink = std::make_shared<BrowserConsoleSink>();
+		sinks.emplace_back(consoleSink);
+#else
 		sinks.emplace_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
+#endif
 #if defined(FNK_PLATFORM_ANDROID)
 		// Android discards stdout; logcat (tag "Funke") is where adb and Android Studio show the log.
 		sinks.emplace_back(std::make_shared<spdlog::sinks::android_sink_mt>("Funke"));
@@ -164,6 +194,10 @@ namespace Funke {
 		if (fileSink) {
 			fileSink->set_pattern("[%T] [%n] [%l] %v");
 		}
+#if defined(FNK_PLATFORM_WEB)
+		// No colors in the browser console: the level goes into the text, like the desktop log file.
+		consoleSink->set_pattern("[%T] [%n] [%l] %v");
+#endif
 
 		spdlog::set_default_logger(s_CoreLogger);
 		s_Initialized = true;

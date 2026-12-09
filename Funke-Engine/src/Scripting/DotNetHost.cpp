@@ -115,6 +115,13 @@ namespace Funke {
 			Close();
 		}
 
+#ifdef FNK_PLATFORM_WINDOWS
+		// nethost.dll is delay-loaded; resolving it here turns a missing file into an error instead of a crash.
+		if (!::LoadLibraryW(L"nethost.dll")) {
+			FNK_CORE_ERROR_TAG("DotNetHost", "nethost.dll is missing next to the executable; C# scripts cannot run.");
+			return false;
+		}
+#endif
 		const auto root = ToHostFxrPath(privateRoot);
 		get_hostfxr_parameters parameters{ sizeof(get_hostfxr_parameters), nullptr, root.c_str() };
 		std::vector<char_t> hostfxrPath(1024);

@@ -1,10 +1,24 @@
 # Navigation and large-world capabilities
 
+## 3D navmeshes — 9 December 2026 (AIN-003)
+
+`packages/Funke.Navigation3D` in the `Funke-PackageRegistry` checkout adds triangle navmeshes built on Recast/Detour 1.6.0 (zlib license, vendored in the package). Use it where one walkable height per spot is not enough: bridges, stacked floors, ramps, caves.
+
+- **Bake and load:** `NavMesh3D.Bake(vertices, indices, settings)` turns world triangles into navmesh bytes for one agent size (radius, height, step height, slope). `NavMesh3D.Load` checks format, version and checksum.
+- **Queries:** `NavQuery3D.TryProject` finds the nearest navmesh point. `Begin` + `Step(budget)` search over several frames, with `Cancel` and an optional iteration limit. `CopyPath` returns corner points.
+- **Statuses:** `Found`, `Partial` (goal unreachable, path ends at the closest point), `NoPath` (start or goal off the navmesh), `LimitReached`, `Cancelled`, `MeshUnloaded`.
+- **Scene changes:** `NavMesh3D.LoadForScene` disposes the navmesh when the next scene unloads. Queries on a disposed navmesh report `MeshUnloaded` and hand out no path.
+- **Separation:** navigation never moves an entity and does not use physics. The game moves the agent along the corners.
+- **C++:** `include/Navigation3D.hpp` offers the same contract to native code.
+- **Editor bake (AIN-004):** **Tools › Navigation › NavMesh Bake** bakes the Mesh Renderers under a chosen root entity in the background, with Cancel, and saves a `NavMeshData` Data Asset. The window shows Up to date / Out of date and draws the navmesh and a test path. A cancelled or failed bake never replaces the saved one.
+- **In the scene:** the `NavMeshSurface` script loads the asset. If the scene no longer matches the bake it logs a warning and, by default, bakes again while loading (`When Stale`: Rebake, Use Anyway, Disable).
+
+Checked on Windows: 387 native checks and 32 C# checks without the engine, and `tests/Funke.Navigation3D.Demo/Run-NavDemo.ps1`: a bake in a real background editor, the out-of-date state after moving a wall, and two exported games (fresh bake; changed level with an old bake, which warns and bakes again). The Navigation window itself was not opened in that run; its buttons call the same code as the console commands used there. Not included: automatic dynamic obstacles, exact baking of imported meshes (they bake as their bounding box), off-mesh links, crowd avoidance, tiled or streamed navmeshes. Android, iOS and Web builds are untested. Install from disk; it is not a published registry release.
 ## Local pathfinding packages — 9 November 2026
 
 Two source packages now exist in the neighboring `Funke-PackageRegistry` checkout: `packages/Funke.Pathfinding` (native C++ A* with C# bindings, weighted 2D/3D grids and directed waypoint graphs) and `packages/Funke.Pathfinding3D` (ground heightfields, flight volumes, world coordinates, physics-ray sampling and conservative obstacle-box clearance). Install both from disk, base package first. They are not yet published registry releases.
 
-Maps are immutable and shareable; searches reuse their native heap/records, support incremental expansion budgets and can run independently on workers. The 3D package's README and `docs/Pathfinding-Validation.md` in the package repository describe integration, measured performance and acceptance limits. Ground maps are single-height surfaces, not general navmeshes. No automatic crowd avoidance or world-partition system is implied. The dated inventory below remains a historical baseline.
+Maps are immutable and shareable; searches reuse their native heap/records, support incremental expansion budgets and can run independently on workers. The 3D package's README and `docs/Pathfinding-Validation.md` in the package repository describe integration, measured performance and acceptance limits. Ground maps are single-height surfaces, not general navmeshes; for those see [3D navmeshes](#3d-navmeshes--9-december-2026-ain-003). No automatic crowd avoidance or world-partition system is implied. The dated inventory below remains a historical baseline.
 
 Source inventory, 3 November 2026 (AIN-001 / WLD-001). Engine reference: `ed9552a2`; Package Registry catalog: `0fa5a155`; Asset Library catalog: `555cc0fd`. This inventory makes no measured frame-time, world-size or device-capacity claim.
 
@@ -181,6 +195,16 @@ against the native package and checked both routes and stale-result rejection.
 
 The grid package above addresses AIN-002. The managed behavior-tree runtime addresses AIN-005. General navmesh integration, baking and a visual behavior-tree debugger remain separate proposals. Start with a target movement model (voxel, grid or polygon mesh), dynamic-obstacle rules, search concurrency and required agent count. For voxel games, assess extraction of `VillagerPath` behind a world-query interface first. A navmesh baker or behavior-tree editor is not a prerequisite for using the existing examples and is deferred until a game needs it.
 
+## Chunk streaming — 9 December 2026 (WLD-002)
+
+`packages/Funke.WorldStreaming` in the `Funke-PackageRegistry` checkout adds a general chunk streamer (C# only). `ChunkStreamer<TData>.Update(focus)` keeps the chunks within `LoadRadius` loaded and unloads those beyond `UnloadRadius`, with fixed limits: loads in flight, activations and unloads per update, and a memory budget.
+
+- **Additive scenes:** `SceneChunkSource` streams one scene per grid cell through the engine's loader (`PreloadSceneAsync`, activation, `UnloadScene`). No second loading system.
+- **Own data:** implement `IChunkSource<TData>` (load, size, activate, deactivate, can-unload, release) for generated or voxel worlds.
+- **Stale requests:** a load for a chunk that left the range is cancelled and forgotten; a late result is released and never activated. Teleports need nothing special.
+- **Memory:** new loads wait when the budget is reached; chunks kept only by the unload margin are evicted first; waiting chunks are reported (`Stats.OverBudget`, one `Warning`).
+
+Checked on Windows: 13,673 headless checks, including a drive across more than 170 chunk borders with randomly late results, and an exported game with 36 chunk scenes (41 activations, 35 unloads, at most 2 loads at once and 13 scenes loaded, only the start chunks left after a teleport back). Limits are counts and bytes, not frame-time guarantees; no frame-time claim is made. Not included: movement-direction priority, LOD, saving changed chunks, floating origin, several focus points. Install from disk; not a published registry release.
 ## Streaming, LOD, persistence and coordinates
 
 | Capability | Concrete implementation | Boundary / remaining evidence |

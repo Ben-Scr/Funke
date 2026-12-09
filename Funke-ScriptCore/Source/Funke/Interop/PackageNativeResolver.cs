@@ -61,6 +61,10 @@ internal static class PackageNativeResolver
 
         // Strip a single trailing dir-sep so GetParent() resolves predictably.
         baseDir = baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        // Root ("/" in the browser, where package code is linked into the player): nothing to probe, and
+        // Directory.GetParent("") would throw. Zero hands the name to the runtime's own lookup.
+        if (baseDir.Length == 0)
+            return IntPtr.Zero;
 
         string? parentDir = Directory.GetParent(baseDir)?.FullName;
         string fileName = libraryName + GetNativeLibraryExtension();

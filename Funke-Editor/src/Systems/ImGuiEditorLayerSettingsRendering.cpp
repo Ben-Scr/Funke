@@ -444,6 +444,12 @@ namespace Funke {
 				GraphicsSettings::MinShadowDistance, GraphicsSettings::MaxShadowDistance, "%.1f", ImGuiSliderFlags_AlwaysClamp);
 			EditorUI::Tooltip("World units from the camera that receive directional shadows; smaller is sharper.");
 
+			graphicsChanged |= SettingsSliderInt("Shadow Cascades", &project.Graphics.ShadowCascades,
+				GraphicsSettings::MinShadowCascades, GraphicsSettings::MaxShadowCascades, "%d", ImGuiSliderFlags_AlwaysClamp);
+			EditorUI::Tooltip("Shadow maps the Shadow Distance is split into. More keep nearby shadows sharp at long "
+				"distances and add shadow draws; with 2 or more, each map has half the Shadow Quality's resolution. "
+				"1 uses a single map.");
+
 			graphicsChanged |= SettingsSliderInt("Max Lights", &project.Graphics.MaxLights,
 				GraphicsSettings::MinMaxLights, GraphicsSettings::MaxMaxLights, "%d", ImGuiSliderFlags_AlwaysClamp);
 			EditorUI::Tooltip("Lights per frame: directional lights first, then the point and spot lights nearest the camera.");

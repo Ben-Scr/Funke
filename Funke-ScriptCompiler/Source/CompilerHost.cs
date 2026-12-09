@@ -79,6 +79,13 @@ public static unsafe class CompilerHost
             : state.Fingerprint != fingerprint ? "build settings changed"
             : state.Evaluation.FindStaleReason(request.ChangedPaths);
         bool fullBuild = staleReason != null && staleReason.StartsWith(ProjectEvaluation.ProjectFilesChanged, StringComparison.Ordinal);
+        if (state != null && staleReason == ProjectEvaluation.SourcesAddedOrRemoved
+            && state.Evaluation.WithCurrentSourceFiles() is ProjectEvaluation adopted)
+        {
+            state = new ProjectState(fingerprint, adopted);
+            s_Projects[projectPath] = state;
+            staleReason = null;
+        }
         if (state == null || staleReason != null)
         {
             var evaluation = ProjectEvaluation.Run(projectPath, request, fullBuild);
@@ -91,7 +98,7 @@ public static unsafe class CompilerHost
         {
             throw new FallbackException($"MSBuild output '{state.Evaluation.TargetPath}' differs from the editor's '{request.OutputPath}'");
         }
-        if (state.Evaluation.FindMissingDependency() is string missing)
+        if (state.Evaluation.FindMissingDependency() is string missing && !state.Evaluation.TryDeployDependencies())
         {
             throw new FallbackException($"dependency not deployed yet: {missing}");
         }

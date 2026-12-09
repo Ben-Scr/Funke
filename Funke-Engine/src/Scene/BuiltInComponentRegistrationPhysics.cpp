@@ -423,6 +423,10 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					[](const Entity& e) { return e.GetComponent<Rigidbody2DComponent>().IsBullet(); },
 					[](Entity& e, bool v) { e.GetComponent<Rigidbody2DComponent>().SetBullet(v); },
 					Properties::Meta::Tooltip("Continuous collision against other moving bodies, for fast objects.")),
+				Properties::MakeWith<bool>("Interpolate", "Interpolate",
+					[](const Entity& e) { return e.GetComponent<Rigidbody2DComponent>().GetInterpolate(); },
+					[](Entity& e, bool v) { e.GetComponent<Rigidbody2DComponent>().SetInterpolate(v); },
+					Properties::Meta::Tooltip("Draws the body between its last two physics steps so it moves smoothly at any frame rate (one step behind). Scripts read the exact physics pose in fixed updates.")),
 			});
 
 		RegisterComponent<BoxCollider2DComponent>(registry, "Box Collider 2D",

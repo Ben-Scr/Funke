@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,18 +11,16 @@ Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende A
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (6)
+### K2 · Mittel (4)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
-| [EDT-021](#task-edt-021) | Assets und Szenen | Gestückelte Textur-Publikation bei echtem Geräteverlust prüfen |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
-| [QAL-007](#task-qal-007) | CI und Tests | Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen |
-| [QAL-011](#task-qal-011) | Auslieferung | Vorbereiteten Installerentwurf für die erste Vorschau abgleichen |
+| [EDT-045](#task-edt-045) | Scripting | iOS-Exporte ohne C# vom Mono-Runtime befreien |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 
-### K3 · Hoch (43)
+### K3 · Hoch (44)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -31,6 +29,8 @@ Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende A
 | [EDT-012](#task-edt-012) | Scripting | Transaktionsgrenzen beim Managed-Assembly-Wechsel überprüfen |
 | [EDT-041](#task-edt-041) | Editor | Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen |
 | [EDT-043](#task-edt-043) | Game UI und Text | Glyphen-Vorwärmung und Erstbenutzung auf der GPU messen |
+| [EDT-046](#task-edt-046) | Scripting | ScriptEngine in C#-Host und sprachneutrale Fassade trennen |
+| [EDT-047](#task-edt-047) | Scripting | C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern |
 | [GFX-009](#task-gfx-009) | Beleuchtung 2D | Fullscreen-Lichtschleifen auf Zielgeräten vermessen und den größten Engpass reduzieren |
 | [GFX-010](#task-gfx-010) | Beleuchtung 2D | Polygonale 2D-Schattenwerfer ergänzen |
 | [GFX-011](#task-gfx-011) | Beleuchtung 2D | Weiche Schatten als optionale Qualitätsstufe implementieren |
@@ -47,7 +47,6 @@ Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende A
 | [INP-009](#task-inp-009) | Input | Visuellen Action-Map-Editor mit Rebindingvorschau bauen |
 | [MEM-003](#task-mem-003) | Architektur und Speicher | Speicherdiagnostik auf Linux und macOS als verifizierten Weg anbieten |
 | [MEM-004](#task-mem-004) | Architektur und Speicher | Beabsichtigte Allocator-Retention von wachsenden Leaks unterscheiden |
-| [NET-002](#task-net-002) | Networking | Transform-Guards bis zur nativen Spielwelt abnehmen |
 | [NET-011](#task-net-011) | Networking | Relay-Anbindung als austauschbaren Verbindungsweg vorbereiten |
 | [PERF-15](#task-perf-15) | Performance | Native Allokationen den gemessenen Frames zuordnen |
 | [PERF-16](#task-perf-16) | Performance | Regressionsschwellen auf kontrollierter CPU-/GPU-Hardware kalibrieren |
@@ -70,16 +69,11 @@ Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende A
 | [UTL-007](Backlog-CSharp-Utilities.md#task-utl-007) | Scripting | Kamera-Komfort |
 | [WLD-003](#task-wld-003) | Große Welten | Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten |
 
-### K4 · Sehr hoch (38)
+### K4 · Sehr hoch (30)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
-| [AIN-003](#task-ain-003) | KI und Navigation | 3D-Navmesh-Laufzeitintegration und begrenzte Pfadabfragen aufbauen |
-| [AIN-004](#task-ain-004) | KI und Navigation | Navmesh-Bake, Debugdarstellung und Aktualisierung in den Editor integrieren |
 | [AIN-006](#task-ain-006) | KI und Navigation | Behavior-Tree-Assets und visuellen Debugger ergänzen |
-| [EDT-024](#task-edt-024) | Plattformen | Definierten Ladepfad für threadlose Web-Builds anbieten |
-| [EDT-031](#task-edt-031) | Game UI und Text | Glyphen-Shaping für komplexe Schriften ergänzen |
-| [EDT-032](#task-edt-032) | Game UI und Text | Bidirektionales Layout einschließlich gemischter Textläufe ergänzen |
 | [EDT-033](#task-edt-033) | Game UI und Text | Graphemcluster, kombinierende Zeichen und Caret-Bewegung korrekt behandeln |
 | [EDT-034](#task-edt-034) | Game UI und Text | Optionales Rendering von Color-Font-/Emoji-Glyphen ergänzen |
 | [EDT-035](#task-edt-035) | Agentensteuerung | Restoration-Vertrag für Paketkomponenten in Editor-Transaktionen einführen |
@@ -89,7 +83,6 @@ Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende A
 | [GFX-018](#task-gfx-018) | Rendering 3D | FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen |
 | [GFX-019](#task-gfx-019) | Rendering 3D | Transparenzgrenzen reproduzieren und einen begrenzten verbesserten Renderpfad anbieten |
 | [GFX-020](#task-gfx-020) | Beleuchtung 3D | Punkt- und Spotlichtschatten mit begrenztem Schattenbudget implementieren |
-| [GFX-021](#task-gfx-021) | Beleuchtung 3D | Cascaded Shadow Maps für das Hauptlicht ergänzen |
 | [GFX-022](#task-gfx-022) | Beleuchtung 3D | Environment-Cubemap-Reflexionen mit vorgefilterten Roughness-Stufen ergänzen |
 | [GFX-023](#task-gfx-023) | Kameras | Mehrere Spielansichten und Split Screen mit getrennten Viewzuständen unterstützen |
 | [GFX-029](#task-gfx-029) | Physik | Compound-Collider für 2D mit eindeutigem Ownership-Vertrag ergänzen |
@@ -98,7 +91,6 @@ Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende A
 | [GFX-038](#task-gfx-038) | Animation | glTF-Morph-Targets einschließlich animierter Gewichte importieren und rendern |
 | [GFX-042](#task-gfx-042) | Partikel und VFX | Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen |
 | [GFX-043](#task-gfx-043) | Partikel und VFX | GPU-Partikelsimulation als zusätzlichen begrenzten Backendpfad bauen |
-| [NET-006](#task-net-006) | Networking | Versionierte Szenensynchronisierung und Late-Join-Bereitschaft ergänzen |
 | [NET-007](#task-net-007) | Networking | Interest Management für große Multiplayerwelten ergänzen |
 | [NET-008](#task-net-008) | Networking | Prediction und Reconciliation für einen begrenzten Bewegungstyp umsetzen |
 | [NET-009](#task-net-009) | Networking | Lag Compensation als getrennte serverseitige Erweiterung evaluieren |
@@ -110,7 +102,6 @@ Stand 7. Dezember 2026. **87 offene Aufgaben.** Bewertet wird die verbleibende A
 | [QAL-024](#task-qal-024) | Plattformen | Desktop-Crossexport über explizite Zielbuilder statt stiller Hostannahmen ermöglichen |
 | [QAL-026](#task-qal-026) | Pakete | Beta-Kompatibilität, ABI und Datenmigration als überprüfbare Releaseverträge definieren |
 | [UTL-008](Backlog-CSharp-Utilities.md#task-utl-008) | Scripting | 3D-Physikabfragen |
-| [WLD-002](#task-wld-002) | Große Welten | Begrenzten Chunk-Streaming-Scheduler mit Abbruch und Speicherbudget entwickeln |
 | [WLD-005](#task-wld-005) | Große Welten | Floating Origin konsistent über alle benötigten Subsysteme umsetzen |
 
 ## Arbeitsregeln
@@ -145,38 +136,30 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 - [ ] Linux-Editor und Development-Export mit Software-Vulkan sowie die Exporte auf dem Pixel 9a und im WebGPU-Browser sind für Mischtext, Umbruch und Ersatzzeichen belegt. Auf Linux wurden auch Caret-Eingabe und Font-Hot-Reload geprüft. Auswahl und Umordnen im Linux-Editor sind ebenfalls belegt. macOS und iOS mit passendem SDK und Backend prüfen. Das ältere beta.1-SDK 67e570bf verpackte die Assets, zeigte im Windows-Export aber Ersatzzeichen. [Prüfstand und Fontvertrag](Documentation/Assets/Font-Fallbacks.md).
 
 
-<a id="task-qal-007"></a>
+<a id="task-edt-045"></a>
 
-### QAL-007 – Geänderte Pflichtgates in einem vollständigen CI-Bericht abnehmen
+### EDT-045 – iOS-Exporte ohne C# vom Mono-Runtime befreien
 
-**Komplexität:** K2 · **Status:** verschärfte Prüfungen abgenommen; Lauf mit QAL-005-Gate offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** bestätigt
+**Komplexität:** K2 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** bestätigt
 
-**Prüfstand (7.12.2026):** Der vollständige Lauf [47024886199/1](https://github.com/Ben-Scr/Funke/actions/runs/47024886199) zu `2ef5fb6c` enthält den verschärften Evidenzprüfer. Alle sieben Pflichtgruppen und zwölf Lanes bestanden ohne Evidenzfehler; Einzelheiten stehen im [CI-Nachweis](Documentation/Editor/Testing.md#verified-desktop-ci-run). Der Lauf zu `e69530a0` am 7.12. ist kein Gesamtbericht: Beide macOS-Lanes wurden mangels gehosteter arm64-Runner abgebrochen.
+**Voraussetzungen:** Mac mit Xcode und ein iPhone; ohne beides bleibt die Aufgabe offen.
 
-**Abhängigkeiten:** QAL-005 (erledigt; [Coverage-Gate](Documentation/Editor/Testing.md#coverage-regression-gate), erster gehosteter Lauf [47880938466](https://github.com/Ben-Scr/Funke/actions/runs/47880938466) innerhalb der Toleranz)
+**Erledigt (9.12.2026):** Projekte wählen ihre Script-Sprachen über die Module `Funke.Scripting.CSharp` und `Funke.Scripting.Bolt` (Projektformat 3, ältere Projekte behalten beide). Ohne C# startet weder im Editor noch in Runtime und Export eine .NET-Runtime; Desktop-Exporte enthalten kein ScriptCore, kein .NET-Bundle und unter Windows kein `nethost.dll`, Android-Exporte linken kein Mono. Verbliebene Scripts und Pakete mit C#-Schicht werden gemeldet. Messwerte und Verhalten stehen unter [Script languages](Documentation/Engine-Core/Engine-Modules.md#script-languages). Geprüft auf Windows (Runtime, Editor-Play-Mode, Development- und Release-Export) und auf einem Pixel 9a (leeres Projekt und Bolt-only-Fixture).
 
-**Verbleibende Abnahme:**
+**Verbleibende Arbeit und Abnahme:**
 
-- [ ] Einen vollständigen gehosteten Gesamtbericht mit dem Coverage-Gate aus QAL-005 abnehmen.
+- [ ] `platforms/Funke.Platform.iOS`: Mono wie beim Android-Paket nur einbinden, wenn die Build-Anfrage `csharp` in `scripting` nennt (`BuildRequest.uses_scripting`), also `FUNKE_MONO_PACKAGE` optional machen, `iOSMain.mm` ohne `FunkeScriptRuntimeMono_Register` übersetzen und weder Framework-Assemblies noch Mono-Archive einbinden.
+- [ ] Ein Projekt ohne C# und das Bolt-only-Fixture für iOS bauen, auf einem iPhone starten und App-Größe sowie Speicher mit und ohne C# in die Dokumentation eintragen.
+- [ ] Danach den Satz „iOS exports still link Mono“ aus Engine-Modules.md, Platform-Packages.md und dem Changelog-Eintrag entfernen.
 
 **Dateien und Einstiegspunkte:**
 
-- `Funke:.github/workflows/ci.yml`
-- `Funke:.github/workflows/platform-smoke.yml`
-- `Funke:scripts/ci/test_release_scripts.py`
-- `Funke:Github-Docs/Documentation/Editor/Testing.md`
-
-<a id="task-qal-011"></a>
-
-### QAL-011 – Vorbereiteten Installerentwurf für die erste Vorschau abgleichen
-
-**Komplexität:** K2 · **Status:** Inventar und Entwurf abgeglichen; Symbolbackup offen · **Priorität:** P1
-
-Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. Für genau diese Vorschau gilt die dokumentierte Ausnahme für unsignierte Installer. [Releaseablauf](Documentation/Editor/Release-Operations.md).
-
-**Prüfstand (7.12.2026):** Der Entwurf enthält die Artefakte des Tag-Laufs [43692056238/1](https://github.com/Ben-Scr/Funke/actions/runs/43692056238) zu `67e570bf`. Alle Test-, Build- und Installer-Jobs sowie `ci-evidence` (12 Lanes, keine Fehler) bestanden; nur `publish-release` scheiterte nach dem Upload. Ursache: Die Nachprüfung fragte den Entwurf über `releases/tags/<tag>` ab, und GitHub beantwortet diese Abfrage für Entwürfe mit 404. `prepare_github_release.py` sucht Entwürfe jetzt über die Releaseliste; der Testdouble bildet das 404 nach. Die ausgefallene Nachprüfung wurde von Hand nachgeholt: Alle 17 Assets sind hochgeladen, ihre GitHub-Digests stimmen mit `SHA256SUMS` und dem Provenance-Eintrag überein, und es gibt weder fehlende noch zusätzliche Dateien. Die Manifeste von Linux-`.run` und macOS-`.dmg` sowie das Windows-ZIP enthalten nur Build-ID `2026.1.0-beta.1+67e570bf2940` und je 189 Lizenzdateien; das Windows-`BuildMetadata.json` ist `dirty: false`. Den Windows-Setup selbst hat 7-Zip nicht geöffnet; seinen Inhalt prüft der CI-Installer-Smoke-Test. Ziel-Commit und Release Notes des Entwurfs nennen jetzt `67e570bf` und den Tag-Lauf statt der älteren `7aea2fe3`-Kandidaten und weisen auf das bekannte Linux-Metadatum hin. Der private Symbolsatz `Funke-Editor-2026.1.0-beta.1+67e570bf2940-Windows-x64-symbols.zip` (12 Dateien, SHA-256 `79a3a7d79ff898f17862e93e32e50f6a1bdb6a6d2384f676e72e79858e61df2a`) besteht den Integritätstest. Er liegt nur als CI-Artefakt vor, das am 13.2.2027 abläuft.
-
-- [ ] Den Symbolsatz mit SHA-256 und Build-ID in dauerhaftem, zugriffsgeschütztem Speicher sichern und den Ablageort festhalten. Die öffentliche Downloadabnahme folgt in [QAL-031](#task-qal-031).
+- `Funke:platforms/Funke.Platform.iOS/Builder/build.py`
+- `Funke:platforms/Funke.Platform.iOS/Native/CMakeLists.txt`
+- `Funke:platforms/Funke.Platform.iOS/Native/iOSMain.mm`
+- `Funke:platforms/Funke.Platform.Android/Builder/build.py`
+- `Funke:scripts/platform/funke_platform_sdk/protocol.py`
+- `Funke:Github-Docs/Documentation/Engine-Core/Engine-Modules.md`
 
 <a id="task-qal-030"></a>
 
@@ -200,7 +183,7 @@ Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. F�
 
 **Stand (7.12.2026):** Der Entwurf ist nach QAL-011 abgeglichen. Der Projektinhaber hat die Veröffentlichung zurückgestellt: Die Installer stammen von `67e570bf` (15.11.) und liegen vor 63 Commits, darunter Sicherheitsfixes und die Härtung von glTF-Buffer-URIs. Die Ausnahme für unsignierte Installer gilt nur für beta.1. Für einen späteren Tag braucht es deshalb Signierung oder eine erneute Freigabe.
 
-**Abhängigkeiten:** [QAL-011](#task-qal-011)
+**Abhängigkeiten:** QAL-011 (erledigt; [Symbolablage](Documentation/Editor/Release-Operations.md#final-acceptance-and-symbol-retention))
 
 **Voraussetzungen:** Vorbereiteter Release aus QAL-011 und saubere Installation für die öffentliche Downloadprüfung.
 
@@ -280,18 +263,6 @@ Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. F�
 - `Funke:Funke-Engine/src/Scripting/ScriptSystem.cpp`
 - `Funke:Tests/Funke-ScriptCore-Tests/ScriptAssemblyReloadTests.cs`
 
-<a id="task-edt-021"></a>
-
-### EDT-021 – Gestückelte Textur-Publikation bei echtem Geräteverlust prüfen
-
-**Komplexität:** K2 · **Status:** Messung und Teilabbrüche abgenommen; Geräteverlust offen · **Priorität:** P1
-
-**Prüfstand (7.12.2026):** Allokation, 1-MiB-Transfers, Mips und Veröffentlichung wurden auf RX 7800 XT/D3D12 vermessen. Größter Hauptthreadblock: `TextureAllocate` mit 3,5 ms ([Messung](Documentation/Engine-Core/Cooperative-Loading.md#real-gpu-measurements-on-2026-12-07)). Die Ressourcenfälle des fokussierten Prüfprogramms laufen jetzt auf D3D12 und Vulkan (je 86 Assertions). Bei Cache-Invalidierung, gelöschter Quelle, simuliertem Backendausfall und Projektwechsel während eines Teiltransfers wurde nichts veröffentlicht, und es blieb kein Backendfehler zurück. Zwei 4096²-Sprites mit `Bilinear` und `Point` wurden vollständig sichtbar gerendert; die Samplerwahl ist im Bild messbar. Einen Pfad ohne Mips gibt es für Texturassets nicht; die Dokumentation ist korrigiert.
-
-**Verbleibende Abnahme:**
-
-- [ ] Einen echten Geräteverlust während eines Teiltransfers auslösen (z. B. Dawn `Device::ForceLoss` im Engine-Backend, nicht im Testbackend). Prüfen: keine veröffentlichte Teilressource, Freigabe der privaten Textur, gültige Cacheeinträge bleiben erhalten.
-
 <a id="task-edt-041"></a>
 
 ### EDT-041 – Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen
@@ -341,6 +312,68 @@ Für v2026.1.0-beta.1 existiert ein unveröffentlichter Vorbereitungsentwurf. F�
 - `Funke:Funke-Engine/src/Graphics/Text/Font.cpp`
 - `Funke:Funke-Engine/src/Graphics/Text/TextRenderer.cpp`
 - `Funke:Github-Docs/Documentation/Known-Limitations.md`
+
+<a id="task-edt-046"></a>
+
+### EDT-046 – ScriptEngine in C#-Host und sprachneutrale Fassade trennen
+
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** bestätigt
+
+**Erledigt (9.12.2026):** `ScriptSystem.cpp` plant nur noch und erreicht C#, Bolt und Native Scripts ausschließlich über `ScriptLanguageHost`/`ScriptHosts`; der C#- und der Native-Host stehen in `ScriptBuiltInHosts.cpp`, `ScriptHostRegistration.cpp` ist die einzige Kerndatei, die Hosts nennt. Der Rückfall für die gespeicherte Sprache liegt in `ScriptPreferences`. Compile-Schalter `FUNKE_WITH_CSHARP` und `FUNKE_WITH_BOLT` (Premake `--without-csharp`/`--without-bolt`, CMake `SCRIPTING`, Plattform-Exporte) bauen in allen vier Kombinationen. Der Umbau ist mit drei Prüfprojekten gegen die Runtime vor dem Umbau verglichen: Callback-Protokolle für C#-Lebenszyklus (81 Zeilen), Kollisionen (19) und Native Scripts (10) sind identisch; C#-Hot-Reload und Native-Build liefen im Editor. Einzelheiten und Messwerte: [Script language hosts](Documentation/Engine-Core/Engine-Modules.md#script-language-hosts).
+
+**Ausgangslage:** `ScriptEngine` ist weiterhin zugleich C#-Callback-Tabelle und Fassade für Szenen- und Global-Systeme, Data Assets und Editorfenster aller Sprachen (rund 420 Aufrufe außerhalb des Scripting-Ordners). Der Zustand der beiden eingebauten Hosts liegt in statischen Membern von `ScriptSystem`. Ohne C#-Host bleibt dieser Code übersetzt und spart deshalb nur etwa 10 KB.
+
+**Verbleibende Arbeit und Abnahme:**
+
+- [ ] `ScriptEngine` in den C#-Host und eine sprachneutrale Fassade teilen, sodass `FUNKE_WITH_CSHARP=0` den C#-Teil tatsächlich weglässt; `ScriptBuiltInHosts.cpp` in je eine Datei für C# und Native trennen und den Zustand aus `ScriptSystem` in die Hosts verlegen.
+- [ ] Vorher und nachher mit `bin-int/_agent/ScriptModules/lifecycle.ps1` (Projekte Lifecycle, Collide, NativeLife) vergleichen und die Prüfprojekte als Fixtures unter `Tests/Fixtures` aufnehmen.
+- [ ] Hot Reload bei laufendem Play-Modus für C#, Native und Bolt prüfen; die Editor-Bridge beendet den Play-Modus beim Recompile und deckt das nicht ab.
+- [ ] Die vier Kombinationen in eine CI-Matrix aufnehmen (analog `scripts/ci/physics_module_matrix.py`) und dort eine gültige Teilmenge der Engine-Suite ausführen.
+- [ ] Größe eines Web- und eines iOS-Builds ohne Hosts messen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Scripting/ScriptLanguageHost.hpp`
+- `Funke:Funke-Engine/src/Scripting/ScriptBuiltInHosts.cpp`
+- `Funke:Funke-Engine/src/Scripting/ScriptSystem.cpp`
+- `Funke:Funke-Engine/src/Scripting/ScriptEngine.cpp`
+- `Funke:Funke-Engine/EngineModules.json`
+- `Funke:scripts/ci/physics_module_matrix.py`
+- `Funke:Tests/Funke-Engine-Tests/src/ScriptLanguageHostTests.cpp`
+
+<a id="task-edt-047"></a>
+
+### EDT-047 – C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** bestätigt
+
+**Abhängigkeiten:** EDT-046 (Hosts hinter der Schnittstelle; `ScriptEngine` noch nicht geteilt)
+
+**Ausgangslage:** Beide Hosts werden mit der Engine gebaut und ausgeliefert. Das Bolt-SDK und das .NET SDK sind bereits getrennte Installationen, das Mono-Plattformpaket liefert die C#-Runtime für Android, iOS und Web. Die C#-Interop-Tabelle ändert sich mit fast jeder Engine-Funktion (Layout-Version 67 am 9.12.2026), und die Bindings greifen auf nicht exportierte Engine-Interna zu. Ein eigenständig versioniertes Registry-Paket würde deshalb für jede solche Änderung zwei abgestimmte Releases verlangen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:packages`
+- `Funke:Funke-Engine/src/Scripting`
+- `Funke:Funke-ScriptCore`
+- `Funke:Funke-BoltScriptCore`
+- `Funke:Funke-ScriptCompiler`
+- `Funke:installer`
+- `Funke:platforms/Funke.ScriptRuntime.Mono`
+
+**Anweisungen:**
+
+1. Verschiebe C#- und Bolt-Host samt Bindings in zwei Engine-Pakete unter `packages/`, die an die Engine-Version gebunden sind und mit ihr gebaut werden. Auf Android, iOS und Web linken ihre nativen Schichten statisch.
+2. Biete beide Pakete im Installer und Launcher als optionale Komponenten an. Fehlt die Komponente einer im Projekt aktiven Sprache, nennt der Editor sie und bietet die Installation an.
+3. Lehne ein Paket ab, dessen Engine-Version oder Interop-Layout nicht zur Engine passt.
+4. Bewerte eine Veröffentlichung in der Paket-Registry erst, wenn die Bindingtabelle aus einer einzigen Beschreibung erzeugt wird und die Host-Schnittstelle über mehrere Releases stabil war. Halte das Ergebnis fest.
+
+**Abnahme:**
+
+- [ ] Eine Installation ohne C#-Komponente öffnet und exportiert ein Bolt-only-Projekt.
+- [ ] Eine Installation ohne Bolt-Komponente öffnet und exportiert ein C#-Projekt.
+- [ ] Ein Projekt, dessen Sprache nicht installiert ist, erhält eine Meldung mit Installationsweg.
+- [ ] Ein Paket mit abweichender Engine-Version oder abweichendem Interop-Layout wird vor dem Laden abgelehnt.
 
 <a id="task-gfx-009"></a>
 
@@ -831,21 +864,6 @@ Windows Debug mit globaler Allocation-Interception und den neuen Lifecycle-Fäll
 - `Funke:Funke-Engine/src/Core/Memory.cpp`
 - `Funke:Tests/Funke-Engine-Tests/src/ApplicationLifecycleTests.cpp`
 
-<a id="task-net-002"></a>
-
-### NET-002 – Transform-Guards bis zur nativen Spielwelt abnehmen
-
-**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
-
-**Verbleibende Arbeit und Abnahme:**
-
-- [ ] Nativen Mehrprozesslauf einschließlich Entity-/Physik-/Renderer-Verarbeitung ungültiger Transformdaten ausführen. Managed Validierung und echte Transporttests sind vorhanden.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/NetworkObjects.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/Interpolation.cs`
-
 <a id="task-net-011"></a>
 
 ### NET-011 – Relay-Anbindung als austauschbaren Verbindungsweg vorbereiten
@@ -1236,13 +1254,13 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-018 – Echten WebAssembly-Export regelmäßig im Browser testen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
 
 **Abhängigkeiten:** [QAL-023](#task-qal-023)
 
 **Voraussetzungen:** Benötigt die echte .NET-/wasm-/Emscripten-Toolchain sowie Browser mit funktionierendem WebGPU. Software- und Hardware-GPU-Prüfungen getrennt; Builds/Browserinstallation zusätzlich. Ohne Adapter bleibt der Lauf fehlgeschlagen oder blockiert.
 
-**Ausgangslage:** Ein echter Browserharness existiert, wird aber opt-in mit bereits exportiertem Artefakt gestartet. Die regulären Buildertests ersetzen Compiler und beweisen keine ausführbare WebAssembly-Anwendung.
+**Ausgangslage:** Ein echter Browserharness existiert, wird aber opt-in mit bereits exportiertem Artefakt gestartet. Die regulären Buildertests ersetzen Compiler und beweisen keine ausführbare WebAssembly-Anwendung. Stand 8. Dezember 2026: Ein echter `funke build --platform Web --development` (Emscripten 5.0.6, Mono, emdawnwebgpu) einer Testszene mit C#-Marker und HarfBuzz/SheenBidi-Text lief manuell in Chrome 156 mit Hardware-WebGPU-Adapter (AMD, crossOriginIsolated): Marker `WEBSMOKE ready` erschienen, keine Konsolenfehler, Text korrekt geformt und bidi-geordnet. Dabei behoben: `ForceDeviceLoss` nutzte die Dawn-only-API `Device::ForceLoss` und brach den Webbuild. Seit 9. Dezember 2026 exportiert `scripts/dev/WebSmoke.ps1` die versionierte Testszene `Tests/WebSmoke` dreimal real und prüft sie über `platform_export_smoke.py` in Headless-Chrome 158 (AMD-Hardwareadapter): ein Positivfall und sechs Negativfälle (falscher Pixel, fehlender Marker, fehlende Assembly/HTTP 404, kein WebGPU, Script-Exception, fehlende Script-Runtime) enden wie erwartet; Web-Logs melden Fehler nun über `console.error`. Seit dem Abschluss von EDT-024 am selben Tag gehört ein zweiter Positivfall dazu (`async-loading`: asynchrones Laden ohne Threads), insgesamt acht Fälle. Offen bleiben die regelmäßige CI-Lane mit eigenem Webexport (Software-GPU), die Bindung an einen Build-Beleg (QAL-023) und ein gesonderter Hardware-GPU-Nachweis für Releases. Siehe [Platform export testing](Documentation/Editor/Platform-Export-Testing.md).
 
 **Dateien und Einstiegspunkte:**
 
@@ -1456,74 +1474,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ## Aufträge mit Komplexität K4
 
-<a id="task-ain-003"></a>
-
-### AIN-003 – 3D-Navmesh-Laufzeitintegration und begrenzte Pfadabfragen aufbauen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
-
-**Abhängigkeiten:** AIN-001 (erledigt; siehe Vertragsdokumentation)
-
-**Voraussetzungen:** Geeignete Navmesh-Bibliothek und Buildunterstützung für die gewählten Zielplattformen.
-
-**Ausgangslage:** Eine allgemeine 3D-Navigationslaufzeit wurde nicht nachgewiesen. Der Auftrag ist ein Ausbauprojekt für Spiele mit navigierenden Figuren.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3D.hpp`
-- `Funke:Funke-Engine/src/Jobs/JobSystem.hpp`
-- `Funke-PackageRegistry:packages/ (3D-Navigationspaket neu)`
-
-**Anweisungen:**
-
-1. Wähle nach Bestandsprüfung eine passende gepflegte Navmesh-Lösung oder bereits vorhandenen Projektcode mit geeigneter Lizenz; halte sie hinter einer Funke-API.
-2. Definiere Agentradius/-höhe, begehbare Flächen, Pfadstatus und Ergebnislebensdauer.
-3. Integriere zunächst Laden eines vorbereiteten Navmeshs, Punktprojektion und Pfadabfrage mit Abbruch und Budget.
-4. Trenne Navigation von Bewegung/Physikkollision und behandle veraltete Ergebnisse nach Szenenwechsel.
-5. Teste mehrere Agentengrößen, unerreichbare Ziele, schmale Durchgänge und das sichere Entladen der Szene.
-
-**Abnahme:**
-
-- [ ] Ein vorbereitetes Navmesh ist über C++ und die vorgesehene C#-Schicht nutzbar.
-- [ ] Keine ungültigen Ergebnisse nach Entladen/Wechsel der Szene.
-- [ ] Ein Headless-Test und eine sichtbare Debugszene prüfen den gleichen Pfadvertrag.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Physics-3D.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Packages/Writing-Packages.md)
-
-<a id="task-ain-004"></a>
-
-### AIN-004 – Navmesh-Bake, Debugdarstellung und Aktualisierung in den Editor integrieren
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
-
-**Abhängigkeiten:** [AIN-003](#task-ain-003)
-
-**Voraussetzungen:** Neue Engine-/Paketfunktionen benötigen zusätzlich passende native Builds und praktische Szenenprüfung.
-
-**Ausgangslage:** Eine Laufzeitbibliothek allein bietet noch keinen produktiven Navigationsworkflow.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Editor/src/Gui/ (Navigationspanel neu)`
-- `Funke:Funke-Engine/src/Graphics/GizmoRenderer.cpp`
-- `Funke-PackageRegistry:packages/ (Navigations-Editorerweiterung neu)`
-
-**Anweisungen:**
-
-1. Ergänze Bakeeinstellungen pro Szene/Asset und wähle ausdrücklich die Geometriequellen; rendere Debugflächen und Pfade.
-2. Führe teure Bakearbeit abbrechbar im Hintergrund aus und speichere Ergebnisse mit Geometrie-/Einstellungsfingerprint.
-3. Erkenne veraltete Daten und verhindere unbemerkte Nutzung eines Navmeshs zu einer anderen Geometrieversion.
-4. Definiere dynamische Hindernisse zunächst eng begrenzt; verspreche kein vollständiges Streaming-/Realtime-Rebake ohne Umsetzung.
-5. Prüfe Speichern/Neuladen, Assetumbenennung, Export und einen abgebrochenen Bake.
-
-**Abnahme:**
-
-- [ ] Ein Nutzer kann ohne externe Handarbeit eine Szene für die geprüften Agenttypen backen.
-- [ ] Veraltete Bakes werden sichtbar gemeldet.
-- [ ] Abbruch oder Fehler beschädigt keinen vorherigen gültigen Bake.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Editor.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/GizmoRenderer.cpp)
-
 <a id="task-ain-006"></a>
 
 ### AIN-006 – Behavior-Tree-Assets und visuellen Debugger ergänzen
@@ -1556,117 +1506,13 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Assets/Data-Assets.md)
 
-<a id="task-edt-024"></a>
-
-### EDT-024 – Definierten Ladepfad für threadlose Web-Builds anbieten
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** [QAL-018](#task-qal-018)
-
-**Voraussetzungen:** Threadloser Emscripten-/Mono-/WebGPU-Build und Browserrunner.
-
-**Ausgangslage:** Im aktuellen threadlosen Webpfad führt asynchrone Vorbereitung zu Unsupported bzw. Ladefehler. Die Funktion darf nicht als vorhanden gewertet werden, solange dieser Pfad nicht praktisch funktioniert.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Assets/AssetLoader.cpp`
-- `Funke:Funke-Engine/src/Scene/SceneManager.cpp`
-- `Funke:Funke-ScriptCore/Source/Funke/Core/AssetManager.cs`
-- `Funke:Github-Docs/Documentation/Known-Limitations.md`
-- `Funke:Funke-Engine/src/Scene/SceneManager.hpp`
-- `Funke:Funke-ScriptCore/Source/Funke/Scene/SceneManager.cs`
-- `Funke:Tests/Funke-Engine-Tests/src/SceneManagerAsyncTests.cpp`
-- `Funke:Tests/Funke-Engine-Tests/src/SceneManagerFailureTests.cpp`
-
-**Anweisungen:**
-
-1. Definiere für Web explizit entweder kooperative Hauptthreadvorbereitung mit möglicher Restblockzeit oder einen plattformeigenen asynchronen IO-/Decodepfad.
-2. Nutze dieselben Operation-IDs, Fortschritts-, Cancellation- und Fehlerverträge wie auf Desktop, ohne Threadunterstützung vorzutäuschen.
-3. Führe Asset- und Szenen-Ladephasen über die Browser-Eventloop fort; vermeide blockierendes Warten auf nie gestartete Worker.
-4. Prüfe in einem echten threadlosen Browserbuild Erfolg, Abbruch, fehlende Datei und Szenenwechsel mit einer überschaubaren Testszene.
-5. Prüfe auch PreloadSceneAsync und stelle sicher, dass nach einem fehlgeschlagenen Ladeversuch die zuvor aktive Szene weiterhin gültig ist.
-
-**Abnahme:**
-
-- [ ] LoadAsync/LoadSceneAsync besitzen im unterstützten Webmodus ein dokumentiertes funktionierendes Verhalten.
-- [ ] Der Browser bleibt während kooperativer Phasen bedienbar; verbleibende Decode-/GPU-Blockzeiten und Plattformgrenzen werden benannt.
-- [ ] Erfolg, Fehler, Abbruch und Fortschritt sind im echten threadlosen Browserbuild belegt; der Implementierungsauftrag enthält die frühere Plattformaufgabe QAL-019.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Assets/AssetLoader.cpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Scene/SceneManager.cpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-ScriptCore/Source/Funke/Core/AssetManager.cs) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 5](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-Engine-Tests/src/SceneManagerAsyncTests.cpp)
-
-<a id="task-edt-031"></a>
-
-### EDT-031 – Glyphen-Shaping für komplexe Schriften ergänzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** [EDT-030](#task-edt-030)
-
-**Voraussetzungen:** Für die gewählte Shapingbibliothek werden Plattformbuilds und geeignete Schrift- und Gerätefixtures benötigt.
-
-**Ausgangslage:** OpenType-Shaping fehlt laut Known Limitations. Einzelne Unicode-Glyphen oder Kerning ersetzen kein Shaping für komplexe Schriften; das ist eine neue größere Textlayoutfähigkeit. Für internationale Veröffentlichungen priorisieren; ein bewusst deutsch/englisch begrenztes Spiel kann diesen Ausbau zurückstellen.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Graphics/Text/TextRenderer.cpp`
-- `Funke:Funke-Engine/src/Graphics/Text/TextRenderer.hpp`
-- `Funke:Funke-Engine/src/Graphics/Text/Font.cpp`
-- `Funke:Funke-Engine/src/Systems/UIEventSystem.cpp`
-- `Funke:Github-Docs/Documentation/Known-Limitations.md`
-
-**Anweisungen:**
-
-1. Wähle anhand aktueller Primärdokumentation eine geeignete Shapingbibliothek und kläre Lizenz-/Buildintegration für die tatsächlich unterstützten Plattformen.
-2. Erzeuge Glyphenruns mit Clusterzuordnung, Font, Sprache, Schreibrichtung, Advances und Offsets statt rein codepointbasierter Positionierung.
-3. Verwende dieselben geformten Runs für Messung, Zeilenumbruch und Rendern und definiere Cacheinvalidierung bei Font-/Größen-/Textänderung.
-4. Prüfe Ligaturen und mindestens eine komplexe Schrift mit bekannten Referenzausgaben; dokumentiere Grenzen, die erst durch Bidi und Graphem-Caret-Aufgaben geschlossen werden.
-
-**Abnahme:**
-
-- [ ] Geformte Glyphen mit korrekten Advances/Offsets werden konsistent gemessen und gerendert.
-- [ ] Referenzfälle komplexer Schriften bestehen visuell und geometrisch; RTL-Reihenfolge und Editing gelten erst nach ihren separaten Tasks als vollständig.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Text/TextRenderer.cpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Text/TextRenderer.hpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Text/Font.cpp) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Systems/UIEventSystem.cpp) · [Beleg 5](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md)
-
-<a id="task-edt-032"></a>
-
-### EDT-032 – Bidirektionales Layout einschließlich gemischter Textläufe ergänzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** [EDT-031](#task-edt-031)
-
-**Ausgangslage:** Bidirektionale Textanordnung fehlt ausdrücklich. Eine einfache Umkehr der Zeichenfolge wäre inkorrekt, insbesondere bei Zahlen, Satzzeichen und gemischtem RTL/LTR. Für internationale Veröffentlichungen priorisieren; ein bewusst deutsch/englisch begrenztes Spiel kann diesen Ausbau zurückstellen.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Graphics/Text/TextRenderer.cpp`
-- `Funke:Funke-Engine/src/Systems/UIEventSystem.cpp`
-- `Funke:Funke-ScriptCore/Source/Funke/Utility/TextUtility.cs`
-- `Funke:Github-Docs/Documentation/Known-Limitations.md`
-
-**Anweisungen:**
-
-1. Nutze eine dokumentierte Unicode-Bidi-Implementierung und definiere Basisrichtung sowie Sprach-/Richtungsoptionen der Textkomponente.
-2. Trenne logische Stringreihenfolge von visuellen Runs und wende Shaping mit der richtigen Richtung auf jeden Run an.
-3. Integriere Bidi-Ergebnisse in Umbruch, Alignment, Auswahl und Hit-Testing mit einer nachvollziehbaren Mappingtabelle.
-4. Prüfe gemischte arabische/hebräische und lateinische Texte, Zahlen, Satzzeichen und mehrzeilige Eingaben anhand von Referenzfällen.
-
-**Abnahme:**
-
-- [ ] Gemischte RTL/LTR-Ausgabe erscheint korrekt, ohne den gespeicherten String umzuordnen.
-- [ ] Caret-/Auswahlpositionen lassen sich zwischen logischem Text und sichtbaren Runs eindeutig abbilden.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Text/TextRenderer.cpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Systems/UIEventSystem.cpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-ScriptCore/Source/Funke/Utility/TextUtility.cs) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md)
-
 <a id="task-edt-033"></a>
 
 ### EDT-033 – Graphemcluster, kombinierende Zeichen und Caret-Bewegung korrekt behandeln
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
 
-**Abhängigkeiten:** [EDT-031](#task-edt-031), [EDT-032](#task-edt-032)
+**Abhängigkeiten:** EDT-031 und EDT-032 (erledigt; siehe [Text shaping](Documentation/Assets/Text-Shaping.md))
 
 **Ausgangslage:** Kombinierende Zeichen werden laut Dokumentation nicht korrekt positioniert; der bestehende Textfeldcode arbeitet mit UTF-8-Bytepositionen und Codepoints. Darstellung und Editiergrenzen müssen gemeinsam weiterentwickelt werden. Für internationale Veröffentlichungen priorisieren; ein bewusst deutsch/englisch begrenztes Spiel kann diesen Ausbau zurückstellen.
 
@@ -1697,7 +1543,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** dokumentiert
 
-**Abhängigkeiten:** [EDT-030](#task-edt-030), [EDT-031](#task-edt-031), [EDT-033](#task-edt-033)
+**Abhängigkeiten:** [EDT-030](#task-edt-030), EDT-031 (erledigt; siehe [Text shaping](Documentation/Assets/Text-Shaping.md)), [EDT-033](#task-edt-033)
 
 **Ausgangslage:** Farbemoji-Rendering fehlt. Das ist für viele Spiele optional und soll nach den grundlegenden Font-/Shaping-/Eingabefähigkeiten priorisiert werden.
 
@@ -1947,36 +1793,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Leistungs- und Speichermehrkosten sind für den definierten Budgetfall gemessen.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L127-L134) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L269)
-
-<a id="task-gfx-021"></a>
-
-### GFX-021 – Cascaded Shadow Maps für das Hauptlicht ergänzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Ausgangslage:** Es existiert eine einzelne texelstabilisierte Directional-Shadowmap mit begrenzter Shadow Distance, aber keine Cascaded Shadow Maps.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Graphics/Lighting3D.hpp`
-- `Funke:Funke-Engine/src/Graphics/Renderer3D.cpp`
-- `Funke:Funke-Engine/src/Graphics/Shader.cpp`
-
-**Anweisungen:**
-
-1. Ergänze eine konfigurierbare kleine Cascade-Anzahl und einen klaren Split-/Blend-Vertrag.
-2. Berechne stabile texelgesnappte Lichtmatrizen pro Cascade und erhalte Offscreen-Caster.
-3. Erweitere GPU-Daten, Shaderauswahl, Bias und Cascade-Übergänge.
-4. Prüfe weite Kamerafahrten, große Koordinaten und nahe sowie ferne Details.
-5. Miss Draw- und GPU-Mehrkosten gegen die bestehende Ein-Map-Option.
-
-**Abnahme:**
-
-- [ ] Nahe Details bleiben bei großer Schattenreichweite sichtbar.
-- [ ] Cascade-Grenzen flackern nicht in der definierten Kamerafahrt.
-- [ ] Einzelmap-Modus bleibt als günstige Option verfügbar.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Lighting3D.hpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L269)
 
 <a id="task-gfx-022"></a>
 
@@ -2231,45 +2047,13 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Components/Graphics/ParticleSystem3DComponent.cpp#L90-L117) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L270)
 
-<a id="task-net-006"></a>
-
-### NET-006 – Versionierte Szenensynchronisierung und Late-Join-Bereitschaft ergänzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Voraussetzungen:** Pakettests und lokale Mehrprozessprüfung; reale Internet-/Browserläufe separat.
-
-**Ausgangslage:** Automatische Szenensynchronisierung fehlt. Entwickler müssen derzeit auf allen Peers selbst dieselbe Szene laden.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/NetSession.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/NetworkObjects.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/NetworkManager.cs`
-
-**Anweisungen:**
-
-1. Definiere serverautoritative Scene-IDs, Übergangsepochen, Inhalts-/Protokollversion und Ready-Bestätigungen.
-2. Verknüpfe Laden/Abbrechen mit dem vorhandenen Szenenloader und puffere oder verweigere Spawns bis zur passenden Szene.
-3. Behandle Late Join, fehlende Szene, Timeout, Disconnect und additive Szenen ausdrücklich.
-4. Verwerfe verspätete Nachrichten aus einer alten Szenenepoche und vermeide doppelte Spawns.
-5. Erstelle einen Mehrprozess-Test mit langsamem Client und einem Szenenwechsel während des Verbindungsaufbaus.
-
-**Abnahme:**
-
-- [ ] Kein Spawn wird auf die falsche Szene angewendet.
-- [ ] Ein nicht kompatibler Client erhält eine klare Fehlermeldung.
-- [ ] Host, Dedicated Server und Late Join werden geprüft.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/Source/Internal/NetSession.cs)
-
 <a id="task-net-007"></a>
 
 ### NET-007 – Interest Management für große Multiplayerwelten ergänzen
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
 
-**Abhängigkeiten:** [NET-006](#task-net-006)
+**Abhängigkeiten:** NET-006 (erledigt; siehe [Synchronisierte Szenen](Documentation/Packages/Input-Networking-Contracts.md#net-006--synchronisierte-szenen-und-late-join))
 
 **Voraussetzungen:** Pakettests und lokale Mehrprozessprüfung; reale Internet-/Browserläufe separat.
 
@@ -2615,47 +2399,13 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Version.props) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Core/EngineAbi.hpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/scripts/packages/WriteNativeAbi.py) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-Engine-Tests/src/EngineAbiTests.cpp)
 
-<a id="task-wld-002"></a>
-
-### WLD-002 – Begrenzten Chunk-Streaming-Scheduler mit Abbruch und Speicherbudget entwickeln
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
-
-**Abhängigkeiten:** WLD-001 (erledigt; siehe Vertragsdokumentation), PRF-003 (erledigt; [Messung](Documentation/Engine-Core/Cooperative-Loading.md#real-gpu-measurements-on-2026-12-07))
-
-**Voraussetzungen:** Neue Engine-/Paketfunktionen benötigen zusätzlich passende native Builds und praktische Szenenprüfung.
-
-**Ausgangslage:** Additive Szenen und Assetvorbereitung existieren. Für allgemeines Worldstreaming braucht es zusätzlich Lebenszyklen, Priorisierung und Budgets.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Assets/AssetLoader.cpp`
-- `Funke:Funke-Engine/src/Scene/SceneManager.hpp`
-- `Funke-PackageRegistry:packages/ (World-Streaming-Paket neu)`
-
-**Anweisungen:**
-
-1. Definiere Chunk-IDs, Zustände, Interessebereiche, maximale gleichzeitig laufende Requests und CPU-/GPU-Speicherbudgets.
-2. Trenne Datenlesen/-generierung, GPU-/Physikaktivierung und Freigabe; verwende vorhandene Loader statt parallele Konkurrenzsysteme.
-3. Implementiere Cancellation, Generationstokens und Prioritätswechsel bei Teleports und schnellem Richtungswechsel.
-4. Entlade erst, wenn Jobs, Renderer, Physik und Spiellogik keine gültigen Referenzen mehr benötigen.
-5. Prüfe eine Fahrt über viele Chunkgrenzen mit begrenztem Speicher und absichtlich verspäteten Ergebnissen.
-
-**Abnahme:**
-
-- [ ] Veraltete Requests aktivieren keine falschen Chunks.
-- [ ] Speicher-/Requestbudgets werden eingehalten oder nachvollziehbar gemeldet.
-- [ ] Keine pauschale Frametimespitzen-Freiheit ohne Nachweis wie die [PRF-003-Messung](Documentation/Engine-Core/Cooperative-Loading.md#real-gpu-measurements-on-2026-12-07).
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Scenes.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Assets/AssetLoader.cpp)
-
 <a id="task-wld-005"></a>
 
 ### WLD-005 – Floating Origin konsistent über alle benötigten Subsysteme umsetzen
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
 
-**Abhängigkeiten:** [WLD-002](#task-wld-002), WLD-004 (erledigt; siehe Vertragsdokumentation)
+**Abhängigkeiten:** WLD-002 (erledigt; siehe [Chunk streaming](Documentation/Engine-Core/Navigation-and-Worlds.md)), WLD-004 (erledigt; siehe Vertragsdokumentation)
 
 **Voraussetzungen:** Eine gemeinsame Referenzszene für Physik, Rendering, Streaming, Scripting und Paketkomponenten.
 

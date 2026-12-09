@@ -4,7 +4,6 @@
 
 ## K2 · Mittel
 
-- <a id="task-qal-011"></a>[QAL-011 – Vorbereiteten Installerentwurf für die erste Vorschau abgleichen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-011)
 - <a id="task-qal-031"></a>[QAL-031 – Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-031)
 
 ## K3 · Hoch

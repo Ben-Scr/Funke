@@ -12,6 +12,7 @@ IncludeDir["MagicEnum"] = "External/magic_enum/include"
 IncludeDir["MiniAudio"] = "External/miniaudio"
 IncludeDir["ConcurrentQueue"] = "External/concurrentqueue"
 IncludeDir["RapidXml"] = "External/rapidxml"
+IncludeDir["SheenBidi"] = "External/SheenBidi/Headers"
 IncludeDir["DotNet"] = "External/dotnet"
 IncludeDir["FunkeEngine"] = "Funke-Engine/src"
 IncludeDir["FunkeEngineLegacy"] = "Funke-Engine/src"
@@ -187,7 +188,8 @@ Dependency["EngineCore"] =
 Dependency["EngineCoreRender"] =
 {
     IncludeDirs = MergeListsForDep(
-        { "%{IncludeDir.SDL3}" },
+        -- SheenBidi: bidirectional text layout (premake/dependencies/sheenbidi.lua).
+        { "%{IncludeDir.SDL3}", "%{IncludeDir.SheenBidi}" },
         DawnLayout and DawnLayout.IncludeDirs or {}
     ),
 
@@ -205,9 +207,10 @@ Dependency["EngineCoreRender"] =
         DawnLayout and DawnLayout.Defines or {}
     ),
 
-    DependsOn = {},
+    DependsOn = { "SheenBidi" },
 
     Links = MergeListsForDep(
+        { "SheenBidi" },
         DawnLayout and DawnLayout.Links or {}
     )
 }
@@ -324,7 +327,11 @@ if FunkeProfiler and FunkeProfiler.Enabled then
         -- TRACY_ON_DEMAND must match the Tracy lib build (premake/dependencies/tracy.lua).
         -- Mismatched on/off across consumer + lib produces ABI drift in the SourceLocationData
         -- struct, which is hashed by Tracy at runtime — wrong size = corrupted zones.
-        Defines     = { "FUNKE_PROFILER_ENABLED", "TRACY_ENABLE", "TRACY_IMPORTS", "TRACY_ON_DEMAND" }
+        -- TRACY_DISALLOW_HW_TIMER: the TSC timer makes Tracy.dll's static init sleep 200 ms to calibrate,
+        -- on the main thread of every dev editor/launcher/runtime start; the OS clock needs no calibration.
+        -- TRACY_NO_CALLSTACK: callstack support made every dev process SymInitialize and hold all PDBs, so a
+        -- running editor, test or CLI failed other links with LNK1201. Funke never captures Tracy callstacks.
+        Defines     = { "FUNKE_PROFILER_ENABLED", "TRACY_ENABLE", "TRACY_IMPORTS", "TRACY_ON_DEMAND", "TRACY_DISALLOW_HW_TIMER", "TRACY_NO_CALLSTACK" }
     }
 else
     Dependency["Profiler"] = { IncludeDirs = {}, DependsOn = {}, Links = {}, Defines = {} }

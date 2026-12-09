@@ -5,6 +5,7 @@
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -13,11 +14,6 @@ namespace Funke {
 	namespace fs = std::filesystem;
 
 	namespace {
-		std::string ToLower(std::string text) {
-			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return text;
-		}
-
 		fs::path Canonical(const fs::path& path) {
 			std::error_code ec;
 			fs::path result = fs::weakly_canonical(path, ec);
@@ -28,7 +24,7 @@ namespace Funke {
 	void AssetSaveDialog::Open(const fs::path& suggestedPath, const std::string& typeName, const std::string& extension) {
 		if (IsOpen()) return;
 		m_TypeName = typeName;
-		m_Extension = ToLower(extension);
+		m_Extension = StringHelper::ToLower(extension);
 		Show(suggestedPath, "Save " + typeName);
 	}
 
@@ -74,7 +70,7 @@ namespace Funke {
 	}
 
 	fs::path AssetSaveDialog::WithExtension(const fs::path& picked, const std::string& extension) {
-		if (ToLower(Path::ToUtf8(picked.extension())) == ToLower(extension)) return picked;
+		if (StringHelper::ToLower(Path::ToUtf8(picked.extension())) == StringHelper::ToLower(extension)) return picked;
 		return UniquePath(picked.parent_path(), Path::ToUtf8(picked.filename()), extension);
 	}
 

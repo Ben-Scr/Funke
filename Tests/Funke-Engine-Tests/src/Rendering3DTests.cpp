@@ -54,6 +54,7 @@
 #include <glm/ext/matrix_clip_space.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <optional>
 #include <cmath>
@@ -392,6 +393,139 @@ namespace {
 		uint64_t m_Material;
 		bool m_WholeScene;
 		uint64_t m_ColdMaterial;
+	};
+
+	// Renders a ground plane under a far-reaching sun with one shadow map and with cascades.
+	class ShadowCascadeApplication final : public Application {
+	public:
+		explicit ShadowCascadeApplication(uint64_t slabMaterial) : m_SlabMaterial(slabMaterial) {}
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke shadow cascades", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		struct Luminance {
+			float Lit = 0.0f;      // brightest ground pixel
+			float Darkest = 1.0f;  // relative to Lit
+			int Shadowed = 0;      // pixels below 80 % of Lit; full shadow is about 56 % after tone mapping
+		};
+
+		static Luminance Measure(const std::vector<uint8_t>& pixels, int x0, int y0, int x1, int y1, int width) {
+			Luminance result;
+			auto at = [&](int x, int y) {
+				const uint8_t* p = &pixels[(static_cast<size_t>(y) * width + x) * 4];
+				return (0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]) / 255.0f;
+			};
+			for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) result.Lit = std::max(result.Lit, at(x, y));
+			if (result.Lit <= 0.0f) return result;
+			for (int y = y0; y < y1; ++y) {
+				for (int x = x0; x < x1; ++x) {
+					const float relative = at(x, y) / result.Lit;
+					result.Darkest = std::min(result.Darkest, relative);
+					if (relative < 0.8f) ++result.Shadowed;
+				}
+			}
+			return result;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("shadow-cascades");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup {
+				Renderer3D& Value;
+				~RendererCleanup() { Value.Shutdown(); }
+			} rendererCleanup{ renderer };
+			constexpr int k_Size = 256;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			auto scene = Scene::CreateDetachedScene("ShadowCascades");
+			auto box = [&](const glm::vec3& position, const glm::vec3& scale, bool castShadows, uint64_t material = 0) {
+				Entity entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				transform.Position = { position.x, position.y, position.z };
+				transform.Scale = { scale.x, scale.y, scale.z };
+				auto& mesh = entity.AddComponent<MeshRendererComponent>();
+				mesh.CastShadows = castShadows;
+				mesh.Material = material;
+				return entity;
+			};
+			box({ 0, -0.5f, 0 }, { 1200, 1, 1200 }, false);
+			// A 12 cm bar above the view: only its shadow is on screen.
+			box({ 0, 3, 0 }, { 2, 0.12f, 0.12f }, true);
+			// A custom-shaded slab 45 m out, whose shadow falls into a farther cascade.
+			box({ 0, 6, -45 }, { 12, 1, 12 }, true, m_SlabMaterial);
+			// Casters spread over the whole shadow distance for the cost comparison.
+			for (int z = 0; z < 24; ++z) {
+				for (int x = -12; x < 12; ++x) box({ x * 14.0f + 60.0f, 0.5f, -20.0f - z * 14.0f }, { 1, 1, 1 }, true);
+			}
+			Entity sun = scene->CreateEmptyEntity();
+			sun.AddComponent<Transform3DComponent>().Rotation = { -80.0f, 0.0f, 0.0f };
+			sun.AddComponent<DirectionalLightComponent>();
+
+			auto lookFrom = [](const glm::vec3& eye, const glm::vec3& target) {
+				Camera3DView view;
+				view.Position = eye;
+				view.View = glm::lookAtRH(eye, target, glm::vec3(0, 1, 0));
+				view.Projection = glm::perspectiveRH_ZO(glm::radians(50.0f), 1.0f, 0.1f, 1000.0f);
+				return view;
+			};
+			const Camera3DView nearView = lookFrom({ 0, 1.5f, 2.5f }, { 0, 0, -0.5f });
+			const Camera3DView farView = lookFrom({ 0, 6, 0 }, { 0, 0, -46 });
+
+			auto render = [&](const Camera3DView& view, int cascades, std::vector<uint8_t>& pixels) {
+				GraphicsSettings settings;
+				settings.ShadowQuality = ShadowQualityLevel::Medium;
+				settings.ShadowDistance = 400.0f;
+				settings.ShadowCascades = cascades;
+				renderer.SetGraphicsSettings(settings);
+				const uint64_t shadowTriangles = renderer.GetGeometryTotals().ShadowTriangles;
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.RenderScene(*scene, view);
+				const bool read = target.ReadPixelsRGBA8(pixels);
+				return read ? renderer.GetGeometryTotals().ShadowTriangles - shadowTriangles : 0;
+			};
+
+			std::vector<uint8_t> pixels;
+			for (int cascades : { 1, 2, 4 }) {
+				const uint64_t triangles = render(nearView, cascades, pixels);
+				if (pixels.size() != static_cast<size_t>(k_Size) * k_Size * 4) return;
+				// The lower half of the image is ground and the bar's shadow only.
+				const Luminance ground = Measure(pixels, 0, k_Size / 2, k_Size, k_Size, k_Size);
+				(cascades == 1 ? NearSingle : cascades == 2 ? NearTwo : NearFour) = ground;
+				(cascades == 1 ? TrianglesSingle : cascades == 2 ? TrianglesTwo : TrianglesFour) = triangles;
+			}
+			for (int cascades : { 1, 4 }) {
+				render(farView, cascades, pixels);
+				if (pixels.size() != static_cast<size_t>(k_Size) * k_Size * 4) return;
+				// The view centre looks at the middle of the slab's shadow; the image bottom is lit ground.
+				const Luminance lit = Measure(pixels, k_Size / 2 - 8, k_Size - 24, k_Size / 2 + 8, k_Size - 8, k_Size);
+				Luminance centre = Measure(pixels, k_Size / 2 - 4, k_Size / 2 - 4, k_Size / 2 + 4, k_Size / 2 + 4, k_Size);
+				(cascades == 1 ? SlabSingle : SlabFour) = lit.Lit > 0.0f ? centre.Lit / lit.Lit : 1.0f;
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		bool AdapterValid = false;
+		bool Completed = false;
+		Luminance NearSingle, NearTwo, NearFour;
+		uint64_t TrianglesSingle = 0, TrianglesTwo = 0, TrianglesFour = 0;
+		// Brightness in the slab's shadow relative to lit ground.
+		float SlabSingle = 1.0f, SlabFour = 1.0f;
+	private:
+		uint64_t m_SlabMaterial;
 	};
 
 	class GpuBaselineApplication final : public Application {
@@ -804,6 +938,49 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(application.UsesFallback);
 	CHECK(application.CompiledOnFirstVisibleDraw == 0);
 	CHECK(application.PipelinesOnFirstVisibleDraw == 0);
+}
+
+TEST_CASE("GPU shadow cascades keep nearby detail at a long shadow distance" * doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkeShadowCascades_");
+	// fn vertex routes the slab through the custom shadow pipeline, which reads the cascade's light matrix
+	// from its own copy of the frame uniforms.
+	const uint64_t material = RegisterProbeMaterial(files, "slab", R"WGSL(// @target Mesh3D
+fn vertex(v: VertexData) -> VertexData {
+ return v;
+}
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ return defaultSurface(in);
+}
+)WGSL");
+	ShadowCascadeApplication application(material);
+	char name[] = "Funke-ShadowCascades-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	MESSAGE("12 cm bar, 400 m shadow distance, 2048 map: darkest shadow pixel relative to lit ground "
+		<< application.NearSingle.Darkest << " (1 map), " << application.NearTwo.Darkest << " (2 cascades), "
+		<< application.NearFour.Darkest << " (4 cascades); pixels below 80 %: " << application.NearSingle.Shadowed << " / "
+		<< application.NearTwo.Shadowed << " / " << application.NearFour.Shadowed);
+	MESSAGE("shadow triangles per frame: " << application.TrianglesSingle << " (1 map), " << application.TrianglesTwo
+		<< " (2 cascades), " << application.TrianglesFour << " (4 cascades)");
+	MESSAGE("custom-shaded slab at 45 m, shadow brightness relative to lit ground: " << application.SlabSingle
+		<< " (1 map), " << application.SlabFour << " (4 cascades)");
+	// One 2048 map over 400 m has texels far wider than the bar: its shadow is lost or a faint smear. Two
+	// cascades still spread 1024 texels over the first 100 m, which is no better for a 12 cm bar.
+	CHECK(application.NearSingle.Shadowed == 0);
+	CHECK(application.NearSingle.Darkest > 0.9f);
+	CHECK(application.NearTwo.Darkest > 0.9f);
+	// Four cascades put a 1024 map over the first 27 m, which resolves the bar as a line close to full shadow.
+	CHECK(application.NearFour.Darkest < 0.7f);
+	CHECK(application.NearFour.Shadowed >= 100);
+	// The slab's shadow is selected from a cascade past the first and drawn by the custom shadow pipeline.
+	CHECK(application.SlabSingle < 0.6f);
+	CHECK(application.SlabFour == doctest::Approx(application.SlabSingle).epsilon(0.05));
+	// Cascades draw casters again, but each only the casters that reach its volume.
+	CHECK(application.TrianglesSingle > 0);
+	CHECK(application.TrianglesFour > application.TrianglesSingle);
+	CHECK(application.TrianglesFour < application.TrianglesSingle * 4);
 }
 
 TEST_CASE("Billboard bounds contain shader corners for every rotation and camera basis") {
@@ -1286,16 +1463,250 @@ TEST_CASE("Directional shadow matrix covers the camera frustum slice up to the s
 	CHECK(casterClip.z / casterClip.w < receiverClip.z / receiverClip.w);
 }
 
+TEST_CASE("Shadow cascades split the shadow distance by fixed shares and one cascade is the single map") {
+	using Fractions = std::array<float, Lighting3D::k_MaxShadowCascades>;
+	CHECK(Lighting3D::GetCascadeSplitFractions(1) == Fractions{ 1.0f, 1.0f, 1.0f, 1.0f });
+	CHECK(Lighting3D::GetCascadeSplitFractions(2) == Fractions{ 0.25f, 1.0f, 1.0f, 1.0f });
+	CHECK(Lighting3D::GetCascadeSplitFractions(3) == Fractions{ 0.1f, 0.3f, 1.0f, 1.0f });
+	CHECK(Lighting3D::GetCascadeSplitFractions(4) == Fractions{ 0.067f, 0.2f, 0.467f, 1.0f });
+	CHECK(Lighting3D::GetCascadeSplitFractions(0) == Lighting3D::GetCascadeSplitFractions(1));
+	CHECK(Lighting3D::GetCascadeSplitFractions(9) == Lighting3D::GetCascadeSplitFractions(4));
+
+	Camera3DComponent camera;
+	glm::mat4 cameraWorld(1.0f);
+	cameraWorld[3] = glm::vec4(3.0f, 2.0f, 8.0f, 1.0f);
+	const glm::mat4 view = Camera3DComponent::ViewFromWorld(cameraWorld);
+	const glm::mat4 projection = camera.GetProjectionMatrix(16.0f / 9.0f);
+	const glm::vec3 light = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+
+	float texel = 0.0f, depthRange = 0.0f;
+	const glm::mat4 single = Lighting3D::ComputeDirectionalShadowMatrix(view, projection, light, 30.0f, 2048, &texel, &depthRange);
+	const Lighting3D::ShadowCascadeSet one = Lighting3D::ComputeShadowCascades(view, projection, light, 30.0f, 1, 2048);
+	REQUIRE(one.Count == 1);
+	CHECK(one.Cascades[0].ViewProjection == single);
+	CHECK(one.Cascades[0].TexelWorldSize == texel);
+	CHECK(one.Cascades[0].DepthRange == depthRange);
+	CHECK(one.Cascades[0].FarDistance == doctest::Approx(30.0f));
+
+	const Lighting3D::ShadowCascadeSet four = Lighting3D::ComputeShadowCascades(view, projection, light, 200.0f, 4, 1024);
+	REQUIRE(four.Count == 4);
+	CHECK(four.Cascades[0].FarDistance == doctest::Approx(13.4f));
+	CHECK(four.Cascades[1].FarDistance == doctest::Approx(40.0f));
+	CHECK(four.Cascades[2].FarDistance == doctest::Approx(93.4f));
+	CHECK(four.Cascades[3].FarDistance == doctest::Approx(200.0f));
+	// Nearer cascades spend the same map on less ground.
+	for (int i = 1; i < 4; ++i) CHECK(four.Cascades[i - 1].TexelWorldSize < four.Cascades[i].TexelWorldSize);
+	CHECK(Lighting3D::ComputeShadowCascades(view, projection, light, 200.0f, 9, 1024).Count == 4);
+	CHECK(Lighting3D::ComputeShadowCascades(view, projection, light, 200.0f, 0, 1024).Count == 1);
+}
+
+TEST_CASE("Shadow cascade selection blends the last tenth of a cascade into the next") {
+	const std::array<float, Lighting3D::k_MaxShadowCascades> ends{ 10.0f, 30.0f, 100.0f, 100.0f };
+	auto select = [&](float distance, int count = 3) { return Lighting3D::SelectShadowCascade(distance, ends, count); };
+	CHECK(select(0.0f).Cascade == 0);
+	CHECK(select(8.9f).Next == -1);
+	CHECK(select(9.5f).Cascade == 0);
+	CHECK(select(9.5f).Next == 1);
+	CHECK(select(9.5f).Blend == doctest::Approx(0.5f));
+	// The weight of the next cascade reaches 1 exactly where it takes over, so the result is continuous.
+	CHECK(select(9.999f).Blend == doctest::Approx(1.0f).epsilon(0.01));
+	CHECK(select(10.0f).Cascade == 1);
+	CHECK(select(10.0f).Next == -1);
+	CHECK(select(28.5f).Cascade == 1);
+	CHECK(select(28.5f).Next == 2);
+	CHECK(select(28.5f).Blend == doctest::Approx(0.5f));
+	// The last cascade has nothing to blend into; the shader fades it out at the shadow distance.
+	CHECK(select(99.0f).Cascade == 2);
+	CHECK(select(99.0f).Next == -1);
+	CHECK(select(500.0f).Cascade == 2);
+	CHECK(select(9.5f, 1).Cascade == 0);
+	CHECK(select(9.5f, 1).Next == -1);
+}
+
+TEST_CASE("Every shadow cascade contains the visible points its distance selects") {
+	Camera3DComponent camera;
+	const glm::mat4 projection = camera.GetProjectionMatrix(16.0f / 9.0f);
+	const glm::mat4 inverseProjection = glm::inverse(projection);
+	const glm::vec3 lights[] = { glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f)), { 0.0f, -1.0f, 0.0f }, glm::normalize(glm::vec3(1.0f, -0.15f, 0.2f)) };
+	const glm::vec3 eyes[] = { { 3.0f, 2.0f, 8.0f }, { -410.25f, 37.5f, 912.0f } };
+	const glm::vec3 targets[] = { { 0.0f, 0.0f, 0.0f }, { -400.0f, 80.0f, 900.0f } };
+	const float shadowDistance = 150.0f;
+	int checked = 0;
+	for (const glm::vec3& light : lights) {
+		for (int pose = 0; pose < 2; ++pose) {
+			const glm::mat4 view = glm::lookAtRH(eyes[pose], targets[pose], glm::vec3(0, 1, 0));
+			const glm::mat4 inverseView = glm::inverse(view);
+			for (int count = 1; count <= Lighting3D::k_MaxShadowCascades; ++count) {
+				const Lighting3D::ShadowCascadeSet set = Lighting3D::ComputeShadowCascades(view, projection, light, shadowDistance, count, 1024);
+				std::array<float, Lighting3D::k_MaxShadowCascades> ends{};
+				for (int i = 0; i < Lighting3D::k_MaxShadowCascades; ++i) ends[i] = set.Cascades[i].FarDistance;
+				auto inside = [&](int cascade, const glm::vec3& world) {
+					const glm::vec4 clip = set.Cascades[cascade].ViewProjection * glm::vec4(world, 1.0f);
+					const float slack = 1e-3f;
+					return std::abs(clip.x) <= 1.0f + slack && std::abs(clip.y) <= 1.0f + slack && clip.z >= -slack && clip.z <= 1.0f + slack;
+				};
+				bool contained = true;
+				for (float y = -1.0f; y <= 1.0f; y += 0.5f) {
+					for (float x = -1.0f; x <= 1.0f; x += 0.5f) {
+						glm::vec4 farPoint = inverseProjection * glm::vec4(x, y, 1.0f, 1.0f);
+						const glm::vec3 direction = glm::normalize(glm::vec3(farPoint) / farPoint.w);
+						for (float distance = 0.2f; distance < shadowDistance; distance *= 1.13f) {
+							const glm::vec3 world = glm::vec3(inverseView * glm::vec4(direction * distance, 1.0f));
+							const Lighting3D::ShadowCascadeSelection selection = Lighting3D::SelectShadowCascade(distance, ends, count);
+							contained &= inside(selection.Cascade, world);
+							if (selection.Next >= 0) contained &= inside(selection.Next, world);
+							++checked;
+						}
+					}
+				}
+				CHECK(contained);
+			}
+		}
+	}
+	CHECK(checked > 10000);
+}
+
+TEST_CASE("Shadow cascades keep their texel grid in place through a camera drive at large coordinates") {
+	Camera3DComponent camera;
+	const glm::mat4 projection = camera.GetProjectionMatrix(16.0f / 9.0f);
+	const glm::vec3 light = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+	constexpr uint32_t k_Tile = 1024;
+	// A static point of the world; the camera starts next to it, 1500 km from the origin.
+	const glm::dvec3 start(1500000.0, 40.0, -900000.0);
+	const glm::dvec3 probe = start + glm::dvec3(3.0, -1.5, -6.0);
+
+	std::array<glm::dvec2, Lighting3D::k_MaxShadowCascades> reference{};
+	std::array<float, Lighting3D::k_MaxShadowCascades> texels{};
+	double worst = 0.0;
+	int originChanges = 0;
+	glm::dvec3 lastOrigin(0.0);
+	for (int step = 0; step < 400; ++step) {
+		// Forward, sideways and vertical travel with a turning and nodding camera: 110 m in total.
+		const glm::dvec3 position = start + glm::dvec3(0.137 * step, 0.021 * std::sin(step * 0.3), -0.211 * step);
+		const float yaw = glm::radians(1.7f * step);
+		const float pitch = glm::radians(20.0f * std::sin(step * 0.11f));
+		const glm::vec3 forward(std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch));
+		// The renderer's camera-relative origin (Camera3DView::RenderOrigin).
+		const glm::dvec3 origin = glm::floor(position / 16.0) * 16.0;
+		if (step > 0 && origin != lastOrigin) ++originChanges;
+		lastOrigin = origin;
+		const glm::vec3 relativeEye = glm::vec3(position - origin);
+		const glm::mat4 view = glm::lookAtRH(relativeEye, relativeEye + forward, glm::vec3(0, 1, 0));
+		const Lighting3D::ShadowCascadeSet set = Lighting3D::ComputeShadowCascades(view, projection, light, 120.0f, 4, k_Tile, origin);
+		for (int i = 0; i < set.Count; ++i) {
+			const Lighting3D::ShadowCascade& cascade = set.Cascades[i];
+			const glm::vec4 clip = cascade.ViewProjection * glm::vec4(glm::vec3(probe - origin), 1.0f);
+			// Position of the static point inside its shadow texel.
+			glm::dvec2 texel = (glm::dvec2(clip.x, clip.y) * 0.5 + 0.5) * static_cast<double>(k_Tile);
+			texel -= glm::floor(texel);
+			if (step == 0) {
+				reference[i] = texel;
+				texels[i] = cascade.TexelWorldSize;
+				continue;
+			}
+			CHECK(cascade.TexelWorldSize == texels[i]);
+			glm::dvec2 drift = glm::abs(texel - reference[i]);
+			drift = glm::min(drift, 1.0 - drift);
+			worst = std::max(worst, std::max(drift.x, drift.y));
+		}
+	}
+	// The render origin moved under the camera several times and the grid did not follow it.
+	CHECK(originChanges >= 5);
+	MESSAGE("largest drift of a static point inside its shadow texel over the drive: " << worst << " texels");
+	CHECK(worst < 0.02);
+}
+
+TEST_CASE("Shadow cascades start at one plane towards the light and share one atlas") {
+	Camera3DComponent camera;
+	const glm::vec3 eye(3.0f, 2.0f, 8.0f);
+	const glm::mat4 view = glm::lookAtRH(eye, glm::vec3(0.0f), glm::vec3(0, 1, 0));
+	const glm::mat4 projection = camera.GetProjectionMatrix(16.0f / 9.0f);
+	const glm::vec3 light = glm::normalize(glm::vec3(-0.4f, -1.0f, -0.3f));
+	const Lighting3D::ShadowCascadeSet set = Lighting3D::ComputeShadowCascades(view, projection, light, 300.0f, 4, 1024);
+	// A caster far towards the light that the farthest cascade still captures reaches the nearest one too.
+	const float farRadius = set.Cascades[3].TexelWorldSize * 512.0f;
+	const glm::vec3 caster = eye - light * (farRadius * 1.5f);
+	for (int i = 0; i < 4; ++i) {
+		const glm::vec4 clip = set.Cascades[i].ViewProjection * glm::vec4(caster, 1.0f);
+		CHECK(clip.z >= 0.0f);
+		CHECK(clip.z <= 1.0f);
+	}
+
+	const Lighting3D::ShadowAtlasLayout single = Lighting3D::GetShadowAtlasLayout(4096, 1);
+	CHECK(single.Width == 4096u);
+	CHECK(single.Height == 4096u);
+	CHECK(single.TileSize == 4096u);
+	const Lighting3D::ShadowAtlasLayout two = Lighting3D::GetShadowAtlasLayout(4096, 2);
+	CHECK(two.Width == 4096u);
+	CHECK(two.Height == 2048u);
+	CHECK(two.TileSize == 2048u);
+	for (int count : { 3, 4 }) {
+		const Lighting3D::ShadowAtlasLayout grid = Lighting3D::GetShadowAtlasLayout(4096, count);
+		CHECK(grid.Width == 4096u);
+		CHECK(grid.Height == 4096u);
+		CHECK(grid.TileSize == 2048u);
+	}
+	const Lighting3D::ShadowAtlasLayout atlas = Lighting3D::GetShadowAtlasLayout(2048, 4);
+	CHECK(Lighting3D::GetShadowAtlasTileOrigin(atlas, 0) == glm::uvec2(0, 0));
+	CHECK(Lighting3D::GetShadowAtlasTileOrigin(atlas, 1) == glm::uvec2(1024, 0));
+	CHECK(Lighting3D::GetShadowAtlasTileOrigin(atlas, 2) == glm::uvec2(0, 1024));
+	CHECK(Lighting3D::GetShadowAtlasTileOrigin(atlas, 3) == glm::uvec2(1024, 1024));
+	for (int i = 0; i < 4; ++i) {
+		const glm::vec2 origin = glm::vec2(Lighting3D::GetShadowAtlasTileOrigin(atlas, i)) / 2048.0f;
+		const glm::mat4 matrix = Lighting3D::ToShadowAtlasMatrix(glm::mat4(1.0f), atlas, i);
+		auto uv = [&](float x, float y) {
+			const glm::vec4 clip = matrix * glm::vec4(x, y, 0.5f, 1.0f);
+			return glm::vec2(clip.x * 0.5f + 0.5f, 0.5f - clip.y * 0.5f);
+		};
+		// Clip (-1, 1) is the top-left corner of the cascade's own map.
+		CHECK(uv(-1.0f, 1.0f).x == doctest::Approx(origin.x));
+		CHECK(uv(-1.0f, 1.0f).y == doctest::Approx(origin.y));
+		CHECK(uv(1.0f, -1.0f).x == doctest::Approx(origin.x + 0.5f));
+		CHECK(uv(1.0f, -1.0f).y == doctest::Approx(origin.y + 0.5f));
+		const glm::vec4 rect = Lighting3D::GetShadowAtlasTileRect(atlas, i);
+		CHECK(rect.x == doctest::Approx(origin.x + 0.5f / 2048.0f));
+		CHECK(rect.y == doctest::Approx(origin.y + 0.5f / 2048.0f));
+		CHECK(rect.z == doctest::Approx(origin.x + 0.5f - 0.5f / 2048.0f));
+		CHECK(rect.w == doctest::Approx(origin.y + 0.5f - 0.5f / 2048.0f));
+	}
+	// One cascade: the atlas matrix is the light matrix.
+	CHECK(Lighting3D::ToShadowAtlasMatrix(set.Cascades[0].ViewProjection, single, 0) == set.Cascades[0].ViewProjection);
+}
+
+TEST_CASE("Mesh visibility records the shadow cascades a caster reaches") {
+	const FrustumPlanes camera = ExtractFrustum(glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 20.0f));
+	const FrustumPlanes cascades[] = {
+		ExtractFrustum(glm::orthoRH_ZO(-2.0f, 2.0f, -2.0f, 2.0f, 1.0f, 20.0f)),
+		ExtractFrustum(glm::orthoRH_ZO(-10.0f, 10.0f, -10.0f, 10.0f, 1.0f, 20.0f)),
+	};
+	const glm::vec3 extent(0.25f);
+	CHECK(ClassifyMeshVisibility(camera, cascades, 2, { 0, 0, -5 }, extent, true, true).Cascades == 0b11);
+	const MeshVisibility outer = ClassifyMeshVisibility(camera, cascades, 2, { 5, 0, -5 }, extent, true, true);
+	CHECK_FALSE(outer.Visible);
+	CHECK(outer.CastsShadow);
+	CHECK(outer.Cascades == 0b10);
+	CHECK_FALSE(ClassifyMeshVisibility(camera, cascades, 2, { 20, 0, -5 }, extent, true, true).IsNeeded());
+	CHECK(ClassifyMeshVisibility(camera, cascades, 2, { 20, 0, -5 }, extent, false, true).Cascades == 0b11);
+	CHECK(ClassifyMeshVisibility(camera, cascades, 2, { 0, 0, -5 }, extent, true, false).Cascades == 0);
+	CHECK(ClassifyMeshVisibility(camera, nullptr, 2, { 0, 0, -5 }, extent, true, true).Cascades == 0);
+}
+
 TEST_CASE("Graphics settings clamp the 3D values") {
 	GraphicsSettings settings;
 	settings.ShadowQuality = static_cast<ShadowQualityLevel>(42);
 	settings.ShadowDistance = -5.0f;
+	settings.ShadowCascades = 9;
 	settings.MaxLights = 1000;
 	settings.Exposure = std::nanf("");
 	settings.ToneMapping = static_cast<ToneMappingMode>(9);
 	const GraphicsSettings clamped = ClampGraphicsSettings(settings);
 	CHECK(clamped.ShadowQuality == ShadowQualityLevel::High);
 	CHECK(clamped.ShadowDistance == doctest::Approx(GraphicsSettings::MinShadowDistance));
+	CHECK(clamped.ShadowCascades == GraphicsSettings::MaxShadowCascades);
+	settings.ShadowCascades = 0;
+	CHECK(ClampGraphicsSettings(settings).ShadowCascades == 1);
+	CHECK(GraphicsSettings{}.ShadowCascades == 1);
+	CHECK(GraphicsSettings::MaxShadowCascades == Lighting3D::k_MaxShadowCascades);
 	CHECK(clamped.MaxLights == GraphicsSettings::MaxMaxLights);
 	CHECK(clamped.Exposure == doctest::Approx(1.0f));
 	CHECK(clamped.ToneMapping == ToneMappingMode::ACES);
@@ -1312,6 +1723,7 @@ TEST_CASE("FunkeProject round-trips the 3D graphics settings through project.jso
 	project.ProjectFilePath = Path::Combine(dir.Root.string(), "project.json");
 	project.Graphics.ShadowQuality = ShadowQualityLevel::High;
 	project.Graphics.ShadowDistance = 75.5f;
+	project.Graphics.ShadowCascades = 3;
 	project.Graphics.MaxLights = 8;
 	project.Graphics.Exposure = 1.75f;
 	project.Graphics.ToneMapping = ToneMappingMode::Reinhard;
@@ -1320,6 +1732,7 @@ TEST_CASE("FunkeProject round-trips the 3D graphics settings through project.jso
 	const FunkeProject loaded = FunkeProject::Load(dir.Root.string());
 	CHECK(loaded.Graphics.ShadowQuality == ShadowQualityLevel::High);
 	CHECK(loaded.Graphics.ShadowDistance == doctest::Approx(75.5f));
+	CHECK(loaded.Graphics.ShadowCascades == 3);
 	CHECK(loaded.Graphics.MaxLights == 8);
 	CHECK(loaded.Graphics.Exposure == doctest::Approx(1.75f));
 	CHECK(loaded.Graphics.ToneMapping == ToneMappingMode::Reinhard);
@@ -1330,6 +1743,7 @@ TEST_CASE("FunkeProject round-trips the 3D graphics settings through project.jso
 	const FunkeProject legacy = FunkeProject::Load(dir.Root.string());
 	CHECK(legacy.Graphics.RenderScale == doctest::Approx(0.5f));
 	CHECK(legacy.Graphics.ShadowQuality == GraphicsSettings{}.ShadowQuality);
+	CHECK(legacy.Graphics.ShadowCascades == 1);
 	CHECK(legacy.Graphics.MaxLights == GraphicsSettings{}.MaxLights);
 }
 

@@ -31,6 +31,7 @@
 #include "Serialization/PrefabTemplateCache.hpp"
 #include "Undo/InspectorUndoRecorder.hpp"
 #include "Utils/Process.hpp"
+#include "Utils/StringHelper.hpp"
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -52,11 +53,6 @@ namespace Funke {
 			return std::string(buffer);
 		}
 
-		std::string ToLowerCopy(std::string value) {
-			std::transform(value.begin(), value.end(), value.begin(),
-				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return value;
-		}
 	}
 
 	void ImGuiEditorLayer::OnAttach(Application& app) {
@@ -368,7 +364,7 @@ namespace Funke {
 						bool registryChanged = false;
 						for (const std::string& changed : changedPaths) {
 							auto path = Path::FromUtf8(changed);
-							const bool metadata = ToLowerCopy(Path::ToUtf8(path.extension())) == ".meta";
+							const bool metadata = StringHelper::ToLower(Path::ToUtf8(path.extension())) == ".meta";
 							if (metadata) path.replace_extension();
 							registryChanged |= AssetRegistry::RefreshAssetPathIncremental(Path::ToUtf8(path), metadata);
 							if (ThumbnailCache::GetAssetType(Path::ToUtf8(path.extension())) != AssetType::Image) continue;
@@ -407,7 +403,7 @@ namespace Funke {
 					[this](const std::vector<std::string>& changedPaths) {
 						ReloadExternallyChangedContent();
 						for (const std::string& path : changedPaths) {
-							const std::string extension = ToLowerCopy(Path::ToUtf8(Path::FromUtf8(path).extension()));
+							const std::string extension = StringHelper::ToLower(Path::ToUtf8(Path::FromUtf8(path).extension()));
 							if (extension == ".material" || IsMeshFileExtension(extension) || extension == ".bin"
 								|| extension == ".anim" || extension == ".animctrl") {
 								// Inspector saves update the live cache before the watcher sees the file.

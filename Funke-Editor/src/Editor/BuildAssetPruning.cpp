@@ -7,6 +7,7 @@
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -22,16 +23,10 @@ namespace Funke::BuildAssetPruning {
 		constexpr std::uintmax_t k_MaxScannedFileSize = 256ull * 1024 * 1024;
 		constexpr std::string_view k_BuiltInPrefix = "funkeassets/";
 
-		std::string ToLower(std::string s) {
-			std::transform(s.begin(), s.end(), s.begin(),
-				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return s;
-		}
-
 		std::string RelKey(const std::filesystem::path& relative) {
 			std::string key = Path::ToUtf8(relative);
 			std::replace(key.begin(), key.end(), '\\', '/');
-			return ToLower(std::move(key));
+			return StringHelper::ToLower(std::move(key));
 		}
 
 		std::string_view ExtensionOf(std::string_view key) {
@@ -102,7 +97,7 @@ namespace Funke::BuildAssetPruning {
 				if (c == '/' && !s.empty() && s.back() == '/') continue;
 				s.push_back(c);
 			}
-			s = ToLower(std::move(s));
+			s = StringHelper::ToLower(std::move(s));
 			while (s.starts_with("./")) s.erase(0, 2);
 			while (s.starts_with("/")) s.erase(0, 1);
 			if (s.starts_with("funke:")) s = std::string(k_BuiltInPrefix) + s.substr(6);
@@ -264,7 +259,7 @@ namespace Funke::BuildAssetPruning {
 			}
 
 			bool KeepScene(std::string_view name) {
-				const auto it = m_ScenesByName.find(ToLower(std::string(name)));
+				const auto it = m_ScenesByName.find(StringHelper::ToLower(name));
 				if (it == m_ScenesByName.end()) return false;
 				for (size_t index : it->second) Keep(index);
 				return true;
@@ -577,7 +572,7 @@ namespace Funke::BuildAssetPruning {
 			static const std::unordered_set<std::string> k_SkippedNames{
 				"bin", "obj", ".funke", ".git", ".vs", "funkeassets",
 			};
-			const std::string name = ToLower(Path::ToUtf8(dir.filename()));
+			const std::string name = StringHelper::ToLower(Path::ToUtf8(dir.filename()));
 			if (k_SkippedNames.contains(name)) return true;
 			// Default build output root; old builds hold stale script copies.
 			if (name == "builds" && dir.parent_path() == projectRoot) return true;
@@ -624,7 +619,7 @@ namespace Funke::BuildAssetPruning {
 		// The game's string tables: GameLocalization scans the folder, nothing references them by GUID or path.
 		reach.KeepPrefix("localization/");
 		reach.KeepWhere(&IsLicenseNotice);
-		reach.KeepPrefix(ToLower(std::string(k_StreamingAssetsFolder)) + "/");
+		reach.KeepPrefix(StringHelper::ToLower(k_StreamingAssetsFolder) + "/");
 
 		for (const std::string& scene : inputs.BuildScenes) {
 			if (!reach.KeepScene(scene)) {
@@ -662,7 +657,7 @@ namespace Funke::BuildAssetPruning {
 				continue;
 			}
 			if (!it->is_regular_file(entryEc)) continue;
-			const std::string extension = ToLower(Path::ToUtf8(it->path().extension()));
+			const std::string extension = StringHelper::ToLower(Path::ToUtf8(it->path().extension()));
 			if (extension == ".cpp" || extension == ".cc" || extension == ".cxx" || extension == ".h" || extension == ".hpp"
 				|| it->path().filename() == "funke-package.lua") {
 				plan.Error = "native source or package dependencies require conservative asset retention";
@@ -718,7 +713,7 @@ namespace Funke::BuildAssetPruning {
 					cursor = tab + 1;
 				}
 				// Malformed lines are skipped by the runtime anyway.
-				keep = tabs < 4 || plan.ProjectFiles.contains(ToLower(std::string(line.substr(cursor))));
+				keep = tabs < 4 || plan.ProjectFiles.contains(StringHelper::ToLower(line.substr(cursor)));
 			}
 			if (keep) {
 				out.append(line);

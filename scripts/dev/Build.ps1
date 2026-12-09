@@ -209,6 +209,73 @@ function Get-ProjectForFile([string]$path) {
     return $best
 }
 
+# --- outputs held by running processes ---------------------------------------
+# Other sessions' editors, games, tests and funke.exe run straight from bin\ and keep their exe/dll/pdb open,
+# which failed links (LNK1104/LNK1201, a failed link even deletes its output) and deploys until they quit.
+# Windows lets an in-use file be renamed (the holder keeps its mapping), so a locked output is moved aside
+# and the new one written in its place. Anything moved aside but not rewritten is restored after the build.
+$script:MovedAside = New-Object System.Collections.Generic.List[object]
+
+function Test-FileLocked([string]$path) {
+    if (-not (Test-Path -LiteralPath $path)) { return $false }
+    try { $stream = [System.IO.File]::Open($path, "Open", "ReadWrite", "None"); $stream.Dispose(); return $false }
+    catch { return $true }
+}
+
+function Move-LockedAside([string]$path) {
+    if (-not (Test-FileLocked $path)) { return $false }
+    $aside = "$path.locked-$(Get-Date -Format 'yyyyMMddHHmmssfff')"
+    try { [System.IO.File]::Move($path, $aside) }
+    catch { return $false }
+    $script:MovedAside.Add([pscustomobject]@{ Path = $path; Aside = $aside })
+    Write-Host "[build] $(Get-RelativePath $path) is in use - moved aside so this build can replace it"
+    return $true
+}
+
+# Copy-Item that falls back to moving a locked target aside.
+function Install-File([string]$source, [string]$target) {
+    try { Copy-Item -LiteralPath $source -Destination $target -Force }
+    catch {
+        if (-not (Move-LockedAside $target)) { throw }
+        Copy-Item -LiteralPath $source -Destination $target -Force
+    }
+}
+
+# What linking/postbuild of a target writes that a running process may hold.
+function Get-TargetOutputs([string]$target) {
+    $outputs = New-Object System.Collections.Generic.List[string]
+    $exe = @{ Editor = "Funke-Editor\Funke-Editor"; Runtime = "Funke-Runtime\Funke-Runtime"; Launcher = "Funke-Launcher\Funke-Launcher";
+        CLI = "Funke-CLI\funke"; EngineTests = "Funke-Engine-Tests\Funke-Engine-Tests"; EditorTests = "Funke-Editor-Tests\Funke-Editor-Tests" }
+    if ($target -eq "Engine") {
+        foreach ($name in "Funke-Engine\Funke-Engine", "Tracy\Tracy") { foreach ($ext in ".dll", ".pdb") { $outputs.Add((Join-Path $binDir "$name$ext")) } }
+    }
+    elseif ($exe.ContainsKey($target)) {
+        $folder = Join-Path $binDir (Split-Path $exe[$target] -Parent)
+        foreach ($ext in ".exe", ".pdb") { $outputs.Add((Join-Path $binDir "$($exe[$target])$ext")) }
+        # The post-build step copies the engine, SDL, Tracy, nethost and ScriptCore next to the exe.
+        if (Test-Path -LiteralPath $folder) {
+            Get-ChildItem -LiteralPath $folder -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Extension -in ".dll", ".exe", ".pdb" } | ForEach-Object { $outputs.Add($_.FullName) }
+        }
+    }
+    return $outputs
+}
+
+function Restore-UnreplacedOutputs {
+    foreach ($moved in $script:MovedAside) {
+        if (-not (Test-Path -LiteralPath $moved.Path) -and (Test-Path -LiteralPath $moved.Aside)) {
+            Copy-Item -LiteralPath $moved.Aside -Destination $moved.Path -Force
+        }
+    }
+}
+
+# Earlier moved-aside files whose holder has exited.
+function Remove-FreedLeftovers {
+    if (-not (Test-Path -LiteralPath $binDir)) { return }
+    Get-ChildItem -LiteralPath $binDir -Recurse -File -Filter "*.locked-*" -ErrorAction SilentlyContinue |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+}
+
 # Same reason as Sync-EngineDll: only a relinking Editor/Runtime copies ScriptCore, so a C#-only change
 # would otherwise leave them (and every game build staged from them) on the old assembly.
 function Sync-ScriptCore {
@@ -223,7 +290,7 @@ function Sync-ScriptCore {
         try {
             foreach ($ext in ".dll", ".pdb", ".xml") {
                 $file = Join-Path $sourceDir "Funke-ScriptCore$ext"
-                if (Test-Path -LiteralPath $file) { Copy-Item -LiteralPath $file -Destination (Join-Path $binDir $consumer) -Force }
+                if (Test-Path -LiteralPath $file) { Install-File $file (Join-Path $binDir "$consumer\Funke-ScriptCore$ext") }
             }
             Write-Host "[build] deployed Funke-ScriptCore.dll -> $consumer"
             $script:DeployFailures.Remove("$consumer\Funke-ScriptCore.dll")
@@ -250,7 +317,7 @@ function Sync-ScriptCompiler {
             New-Item -ItemType Directory -Force -Path $targetDir | Out-Null
             foreach ($file in "Funke-ScriptCompiler.dll", "Funke-ScriptCompiler.pdb", "Funke-ScriptCompiler.deps.json") {
                 $path = Join-Path $sourceDir $file
-                if (Test-Path -LiteralPath $path) { Copy-Item -LiteralPath $path -Destination $targetDir -Force }
+                if (Test-Path -LiteralPath $path) { Install-File $path (Join-Path $targetDir $file) }
             }
             Write-Host "[build] deployed Funke-ScriptCompiler.dll -> $consumer\ScriptCompiler"
             $script:DeployFailures.Remove("$consumer\ScriptCompiler")
@@ -271,9 +338,11 @@ function Sync-EngineDll {
         if (-not (Test-Path -LiteralPath $target)) { continue }
         if ((Get-Item -LiteralPath $target).LastWriteTimeUtc -eq $srcTime) { continue }
         try {
-            Copy-Item -LiteralPath $source -Destination $target -Force
+            Install-File $source $target
             $pdb = [System.IO.Path]::ChangeExtension($source, ".pdb")
-            if (Test-Path -LiteralPath $pdb) { Copy-Item -LiteralPath $pdb -Destination (Join-Path $binDir $consumer) -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath $pdb) {
+                try { Install-File $pdb ([System.IO.Path]::ChangeExtension($target, ".pdb")) } catch { }
+            }
             Write-Host "[build] deployed Funke-Engine.dll -> $consumer"
             $script:DeployFailures.Remove("$consumer\Funke-Engine.dll")
         }
@@ -312,11 +381,7 @@ foreach ($p in $Project) {
 }
 $targets = $expanded | Select-Object -Unique
 
-$running = Get-Process -Name "Funke-Editor", "Funke-Launcher", "Funke-Runtime" -ErrorAction SilentlyContinue |
-    Where-Object { $_.Path -and $_.Path.StartsWith($binDir, [System.StringComparison]::OrdinalIgnoreCase) }
-foreach ($proc in $running) {
-    Write-Host "[build] note: $($proc.Name) ($Config) is running - its DLLs are locked; copy/postbuild steps may fail." -ForegroundColor Yellow
-}
+Remove-FreedLeftovers
 
 $baselinePath = Join-Path $logDir "premake-unlisted.txt"
 $doRegen = [bool]$Regen
@@ -369,13 +434,28 @@ foreach ($t in $targets) {
     }
     $msArgs = $common + @((Join-Path $repoRoot $nativeProjects[$t]))
     if ($Rebuild) { $msArgs += "-t:Rebuild" }
-    if (Invoke-Logged $t $msbuild $msArgs $changed) {
+    $built = Invoke-Logged $t $msbuild $msArgs $changed
+    if (-not $built -and (Select-String -LiteralPath (Join-Path $logDir "$t.log") -Pattern 'LNK1104|LNK1201|LNK1168|MSB3021|MSB3026|MSB3027|MSB3073' -Quiet)) {
+        # Moved only after a lock failure: a missing output would make MSBuild relink an up-to-date target.
+        # Engine outputs too: every native target relinks the engine first when its sources changed.
+        $moved = 0
+        foreach ($output in (@(Get-TargetOutputs "Engine") + @(Get-TargetOutputs $t) | Select-Object -Unique)) {
+            if (Move-LockedAside $output) { $moved++ }
+        }
+        if ($moved -gt 0) {
+            Write-Host "[build] retrying $t with the locked outputs moved aside"
+            $built = Invoke-Logged $t $msbuild $msArgs $changed
+        }
+    }
+    if ($built) {
         if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCompiler }
     }
     else {
         $ok = $false
     }
 }
+
+Restore-UnreplacedOutputs
 
 if ($script:DeployFailures.Count -gt 0) {
     Write-Host "[build] DEPLOY FAILED - these copies are stale, close the app using them and rerun:" -ForegroundColor Red

@@ -121,19 +121,13 @@ namespace Funke {
 		}
 
 		EditorThemeMode ThemeChoices(EditorThemeMode currentMode) {
-			static const ImGuiStyle light = [] { ImGuiStyle theme; ImGuiContextLayer::ConfigureFunkeThemeColors(theme, false); return theme; }();
-			static const ImGuiStyle dark = [] { ImGuiStyle theme; ImGuiContextLayer::ConfigureFunkeThemeColors(theme, true); return theme; }();
-			ImGuiStyle custom = ImGui::GetStyle();
-			for (int i = 0; i < ImGuiCol_COUNT; ++i) custom.Colors[i] = EditorPreferences::GetCustomColor(i);
 			constexpr EditorThemeMode modes[] = { EditorThemeMode::Light, EditorThemeMode::Dark,
 				EditorThemeMode::SystemDefault, EditorThemeMode::Custom };
-			const char* labels[] = { "Light", "Dark", "System", "Custom" };
-			const char* tooltips[] = { "Light", "Dark", "Follow the system light/dark appearance.",
-				"Use your saved palette and edit it in Custom Colors." };
+			const char* const labels[4] = { "Light", "Dark", "System", "Custom" };
 			int current = 0;
 			for (int i = 0; i < 4; ++i) if (modes[i] == currentMode) current = i;
-			const auto chosen = ThemePicker::Draw(static_cast<ThemePicker::Mode>(current), light, dark, custom,
-				EditorTheme::Colors::Accent(), [](const char* icon, int size) { return EditorIcons::Get(icon, size); }, labels, tooltips);
+			const auto chosen = ThemePicker::Dropdown("##EditorTheme", static_cast<ThemePicker::Mode>(current),
+				[](const char* icon, int size) { return EditorIcons::Get(icon, size); }, labels);
 			return modes[static_cast<int>(chosen)];
 		}
 
@@ -232,7 +226,7 @@ namespace Funke {
 					if (ImGui::BeginPopupContextItem("##ResetCategory")) {
 						ImGui::TextDisabled("%s", category.Label);
 						ImGui::Separator();
-						if (EditorUI::IconMenuItem("##Reset", "reset", category.ResetTooltip, true, "Reset"))
+						if (EditorUI::IconMenuItem("##Reset", "reset", category.ResetTooltip, true, "Restore Defaults"))
 							(this->*category.Reset)();
 						ImGui::EndPopup();
 					}
@@ -333,7 +327,7 @@ namespace Funke {
 	}
 
 	void EditorPreferencesPanel::RenderAppearanceTab() {
-		const bool showTheme = PreferenceSectionVisible("Theme", "appearance auto system dark light custom color colors palette");
+		const bool showTheme = PreferenceSectionVisible("Theme", "appearance auto system dark light color colors");
 		const bool showFont = PreferenceSectionVisible("Editor Font", "appearance editor font typeface ibm plex sans condensed size zoom text scale");
 		const bool showHierarchy = PreferenceSectionVisible("Entities Hierarchy",
 			"appearance entities hierarchy outliner row size scale height bigger larger smaller");
@@ -341,53 +335,18 @@ namespace Funke {
 
 		if (showTheme) {
 			EditorThemeMode currentMode = EditorPreferences::GetThemeMode();
-			bool openCustomColors = false;
 			if (EditorUI::BeginSection("Theme", ThemeModeLabel(currentMode), true, IsPreferenceSearchActive())) {
-				ImGui::TextUnformatted("Editor theme");
+				EditorUI::BeginSettingsRow("Editor theme", ImGui::GetFontSize() * 14.0f);
 				const EditorThemeMode chosen = ThemeChoices(currentMode);
+				EditorUI::EndSettingsRow();
 				if (chosen != currentMode) {
 					EditorPreferences::SetThemeMode(chosen);
 					currentMode = chosen;
-					openCustomColors = chosen == EditorThemeMode::Custom;
 				}
 				EditorUI::StatusText(EditorUI::Tone::Neutral, currentMode == EditorThemeMode::SystemDefault
 					? "Follows your system appearance." : currentMode == EditorThemeMode::Custom
-					? "Adjust your palette in Custom Colors." : "Applies immediately.");
-				EditorUI::EndSection();
-			}
-
-			const bool customActive = (currentMode == EditorThemeMode::Custom);
-			if (openCustomColors) ImGui::SetNextItemOpen(true, ImGuiCond_Always);
-			if (EditorUI::BeginSection("Custom Colors", customActive ? "Custom theme active" : "Custom theme only",
-				customActive, IsPreferenceSearchActive())) {
-				ImGui::BeginDisabled(!customActive);
-
-				// Keep the long palette list from displacing the remaining sections.
-				ImGui::BeginChild("##CustomColorsScroll",
-					ImVec2(0, ImGui::GetFontSize() * 18.0f),
-					ImGuiChildFlags_Borders,
-					ImGuiWindowFlags_None);
-
-				for (int i = 0; i < ImGuiCol_COUNT; i++) {
-					const char* name = ImGui::GetStyleColorName(i);
-					if (!name) continue;
-					ImVec4& color = EditorPreferences::CustomColor(i);
-					ImGui::PushID(i);
-					EditorUI::BeginSettingsRow(name, ImGui::GetFrameHeight());
-					if (ImGui::ColorEdit4("##Color", &color.x,
-							ImGuiColorEditFlags_AlphaBar |
-							ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_NoLabel)) {
-						if (customActive) {
-							ImGui::GetStyle().Colors[i] = color;
-							EditorPreferences::Save();
-						}
-					}
-					EditorUI::EndSettingsRow();
-					ImGui::PopID();
-				}
-
-				ImGui::EndChild();
-				ImGui::EndDisabled();
+					? "A custom palette set through EditorPreferences is active. Pick a theme to leave it."
+					: "Applies immediately.");
 				EditorUI::EndSection();
 			}
 		}
@@ -778,7 +737,7 @@ namespace Funke {
 
 	void EditorPreferencesPanel::RenderCameraTab() {
 		const bool showNavigation = PreferenceSectionVisible("Camera Navigation",
-			"editor camera 3d scene viewport navigation mode orbit fly fps focus controls");
+			"editor camera 3d scene viewport navigation mode orbit fly fps auto selection focus controls");
 		const bool showMovement = PreferenceSectionVisible("Camera Movement",
 			"editor camera 3d scene viewport movement speed fly boost shift distance scale pan world up vertical qe");
 		const bool showLook = PreferenceSectionVisible("Camera Look & Zoom",
@@ -798,16 +757,23 @@ namespace Funke {
 			EditorUI::Tooltip(tooltip);
 		};
 
-		const char* navigationLabel = settings.NavigationMode == EditorCamera3DNavigationMode::Fly ? "Fly (FPS)" : "Orbit";
+		auto navigationModeLabel = [](EditorCamera3DNavigationMode mode) {
+			switch (mode) {
+			case EditorCamera3DNavigationMode::Fly: return "Fly (FPS)";
+			case EditorCamera3DNavigationMode::Auto: return "Auto";
+			default: return "Orbit";
+			}
+		};
+		const char* navigationLabel = navigationModeLabel(settings.NavigationMode);
 		if (showNavigation && EditorUI::BeginSection("Camera Navigation", navigationLabel, true, searchActive)) {
 			EditorUI::BeginSettingsRow("Navigation mode");
 			if (EditorUI::BeginCombo("##NavigationMode", navigationLabel)) {
 				constexpr EditorCamera3DNavigationMode k_Modes[] = {
-					EditorCamera3DNavigationMode::Orbit, EditorCamera3DNavigationMode::Fly
+					EditorCamera3DNavigationMode::Orbit, EditorCamera3DNavigationMode::Fly, EditorCamera3DNavigationMode::Auto
 				};
 				for (EditorCamera3DNavigationMode mode : k_Modes) {
 					const bool selected = settings.NavigationMode == mode;
-					if (ImGui::Selectable(mode == EditorCamera3DNavigationMode::Fly ? "Fly (FPS)" : "Orbit", selected)) {
+					if (ImGui::Selectable(navigationModeLabel(mode), selected)) {
 						settings.NavigationMode = mode;
 						changed = true;
 					}
@@ -816,7 +782,8 @@ namespace Funke {
 				EditorUI::EndCombo();
 			}
 			EditorUI::EndSettingsRow();
-			EditorUI::Tooltip("Orbit rotates around the focus point. Fly looks around from the camera's position.");
+			EditorUI::Tooltip("Orbit rotates around the focus point. Fly looks around from the camera's position. "
+				"Auto orbits around the selected entity while something is selected and flies otherwise.");
 			EditorUI::StatusText(EditorUI::Tone::Neutral,
 				"Hold right mouse to look and move with WASD / Q E. Hold Shift to boost. "
 				"Middle mouse pans, the wheel moves closer or farther, and F frames the selection.");

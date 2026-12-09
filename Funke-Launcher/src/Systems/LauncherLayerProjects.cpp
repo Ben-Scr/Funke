@@ -1,7 +1,6 @@
 #include "Systems/LauncherLayer.hpp"
 #include "Gui/LauncherUI.hpp"
 #include "Gui/ImGuiDialog.hpp"
-#include "Gui/ImGuiImplWebGPU.hpp"
 #include "Localization/Localization.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
@@ -132,6 +131,35 @@ namespace Funke {
 		return total;
 	}
 
+	// Unix seconds the project folder was created; 0 when it can't be read.
+	static std::int64_t ProjectCreatedAtUnix(const std::string& projectPath) {
+#ifdef FNK_PLATFORM_WINDOWS
+		WIN32_FILE_ATTRIBUTE_DATA data{};
+		if (!GetFileAttributesExW(Path::FromUtf8(projectPath).c_str(), GetFileExInfoStandard, &data)) return 0;
+		ULARGE_INTEGER ticks{};
+		ticks.LowPart = data.ftCreationTime.dwLowDateTime;
+		ticks.HighPart = data.ftCreationTime.dwHighDateTime;
+		// FILETIME counts 100 ns steps from 1601; shift to the Unix epoch.
+		constexpr std::uint64_t k_UnixEpochTicks = 116444736000000000ULL;
+		return ticks.QuadPart > k_UnixEpochTicks ? static_cast<std::int64_t>((ticks.QuadPart - k_UnixEpochTicks) / 10000000ULL) : 0;
+#else
+		// No portable birth time; the folder's modification time is the closest stand-in.
+		std::error_code ec;
+		const auto fileTime = std::filesystem::last_write_time(Path::FromUtf8(projectPath), ec);
+		if (ec) return 0;
+		return std::chrono::duration_cast<std::chrono::seconds>(
+			std::chrono::file_clock::to_sys(fileTime).time_since_epoch()).count();
+#endif
+	}
+
+#if defined(FNK_PLATFORM_MACOS)
+	static constexpr const char* k_RevealKey = "launcher.context.reveal_in_finder";
+#elif defined(FNK_PLATFORM_LINUX)
+	static constexpr const char* k_RevealKey = "launcher.context.show_in_file_manager";
+#else
+	static constexpr const char* k_RevealKey = "launcher.context.open_in_explorer";
+#endif
+
 	void LauncherLayer::RenderMyProjectsTab() {
 		const LauncherPalette pal = GetLauncherPalette();
 		const ImGuiStyle& style = ImGui::GetStyle();
@@ -174,35 +202,7 @@ namespace Funke {
 		const float frameH = ImGui::GetFrameHeight();
 		const float sortW = std::round(em * 10.0f);
 		const float searchW = std::max(em * 8.0f, availW - sortW - frameH * 4.0f - style.ItemSpacing.x * 5.0f);
-		{
-			ImDrawList* dl = ImGui::GetWindowDrawList();
-			const ImVec2 sp = ImGui::GetCursorScreenPos();
-			dl->AddRectFilled(sp, ImVec2(sp.x + searchW, sp.y + frameH),
-				ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
-			const float iconSize = em * 0.9f;
-			Icons::Draw(dl, Icons::Type::Search,
-				ImVec2(sp.x + em * 0.7f, sp.y + (frameH - iconSize) * 0.5f), iconSize, pal.TextDim);
-
-			const float inset = em * 1.9f;
-			ImGui::SetCursorScreenPos(ImVec2(sp.x + inset, sp.y));
-			ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(0, 0, 0, 0));
-			ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(0, 0, 0, 0));
-			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, style.FramePadding.y));
-			char searchBuf[256];
-			std::snprintf(searchBuf, sizeof(searchBuf), "%s", m_LauncherSearch.c_str());
-			ImGui::SetNextItemWidth(searchW - inset - em * 0.5f);
-			if (ImGui::InputTextWithHint("##LauncherSearch",
-				FNK_TR("launcher.search.projects_placeholder").c_str(),
-				searchBuf, sizeof(searchBuf)))
-			{
-				m_LauncherSearch = searchBuf;
-			}
-			ImGui::PopStyleVar();
-			ImGui::PopStyleColor(3);
-			ImGui::SetCursorScreenPos(ImVec2(sp.x + searchW, sp.y));
-			ImGui::Dummy(ImVec2(0.0f, frameH));
-		}
+		SearchField("##LauncherSearch", FNK_TR("launcher.search.projects_placeholder"), m_LauncherSearch, searchW);
 
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(sortW);
@@ -311,13 +311,6 @@ namespace Funke {
 
 		ImGui::Separator();
 
-#if defined(FNK_PLATFORM_MACOS)
-		constexpr const char* k_RevealKey = "launcher.context.reveal_in_finder";
-#elif defined(FNK_PLATFORM_LINUX)
-		constexpr const char* k_RevealKey = "launcher.context.show_in_file_manager";
-#else
-		constexpr const char* k_RevealKey = "launcher.context.open_in_explorer";
-#endif
 		if (Icons::MenuItemWithIcon(Icons::Type::FileManager, FNK_TR(k_RevealKey).c_str()))
 		{
 			OpenProjectInExplorer(entry);
@@ -791,14 +784,7 @@ namespace Funke {
 		auto getCreatedAt = [&](const LauncherProjectEntry* e) -> std::int64_t {
 			auto it = m_CreatedAtCache.find(e->Path);
 			if (it != m_CreatedAtCache.end()) return it->second;
-			std::error_code ec;
-			std::int64_t ts = 0;
-			std::filesystem::path p(e->Path);
-			auto ftime = std::filesystem::last_write_time(p, ec);
-			if (!ec) {
-				ts = std::chrono::duration_cast<std::chrono::seconds>(
-					ftime.time_since_epoch()).count();
-			}
+			const std::int64_t ts = ProjectCreatedAtUnix(e->Path);
 			m_CreatedAtCache.emplace(e->Path, ts);
 			return ts;
 		};
@@ -869,21 +855,15 @@ namespace Funke {
 			m_OpenInfoPopup = false;
 		}
 
-		{
-			const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-			ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		}
-		ImGui::SetNextWindowSize(ImVec2(480, 0), ImGuiCond_Appearing);
-		ImGuiImplWebGPU::SetNextWindowAsNativeDialog();
-		const std::string infoTitle = FNK_TR("launcher.info.title") + k_InfoId;
-		if (!ImGuiDialog::BeginModal(infoTitle.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+		bool close = false;
+		if (!BeginDialog(k_InfoId, FNK_TR("launcher.info.title"), 34.0f, &close)) {
 			return;
 		}
 
 		if (!m_PendingInfoProject.has_value()) {
 			// Nothing to show — close defensively so the modal can't get stuck.
 			ImGui::CloseCurrentPopup();
-			ImGui::EndPopup();
+			EndDialog();
 			return;
 		}
 
@@ -903,98 +883,116 @@ namespace Funke {
 			// translation on next frame without invalidating the cache.
 			versionIt = m_EngineVersionCache.emplace(entry.Path, std::move(version)).first;
 		}
-		const std::string& engineVersionCached = versionIt->second;
-		const std::string engineVersion = engineVersionCached.empty()
-			? FNK_TR("launcher.info.unknown")
-			: engineVersionCached;
+		const std::string engineVersion = versionIt->second.empty() ? FNK_TR("launcher.info.unknown") : versionIt->second;
 
 		auto createdIt = m_CreatedAtCache.find(entry.Path);
 		if (createdIt == m_CreatedAtCache.end()) {
-			std::error_code ec;
-			std::int64_t ts = 0;
-			std::filesystem::path p(entry.Path);
-			auto ftime = std::filesystem::last_write_time(p, ec);
-			if (!ec) {
-				ts = std::chrono::duration_cast<std::chrono::seconds>(
-					ftime.time_since_epoch()).count();
-			}
-			createdIt = m_CreatedAtCache.emplace(entry.Path, ts).first;
+			createdIt = m_CreatedAtCache.emplace(entry.Path, ProjectCreatedAtUnix(entry.Path)).first;
 		}
-		const std::string createdStr = FormatLocalDateTime(createdIt->second);
+		const std::string createdStr = createdIt->second > 0 ? FormatLocalDateTime(createdIt->second) : FNK_TR("launcher.info.unknown");
 
-		const std::string sizeStr = GetProjectSizeDisplayText(entry);
-		const std::string relativeLastOpened = FormatRelativeTime(entry.LastOpened);
-
-		if (ImGuiDialog::BeginBody("##ProjectDetails")) {
-			// Header line: project name as the modal's title-ish content.
-			ImGui::TextUnformatted(entry.Name.c_str());
-			ImGui::Separator();
-			ImGui::Spacing();
-
-			// Two-column table: left column auto-sized to the longest label, right
-			// column stretches to fill. Horizontal inner borders give visual
-			// separation between rows without making it look like a heavy form.
-			if (ImGui::BeginTable("##ProjectInfoTable", 2,
-				ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerH)) {
-				ImGui::TableSetupColumn("##label", ImGuiTableColumnFlags_WidthFixed);
-				ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch);
-
-				auto labelValueRow = [](const char* label, const char* value) {
-					ImGui::TableNextRow();
-					ImGui::TableSetColumnIndex(0);
-					ImGui::TextUnformatted(label);
-					ImGui::TableSetColumnIndex(1);
-					ImGui::TextWrapped("%s", value && *value ? value : "—");
-				};
-
-				ImGui::TableNextRow();
-				ImGui::TableSetColumnIndex(0);
-				ImGui::TextUnformatted(FNK_TR("launcher.info.path").c_str());
-				ImGui::TableSetColumnIndex(1);
-				{
-					static char s_PathBuffer[1024];
-					std::snprintf(s_PathBuffer, sizeof(s_PathBuffer), "%s", entry.Path.c_str());
-					const float buttonWidth = 70.0f;
-					const float itemSpacing = ImGui::GetStyle().ItemSpacing.x;
-					const float pathInputWidth = std::max(120.0f,
-						ImGui::GetContentRegionAvail().x - buttonWidth - itemSpacing);
-					ImGui::SetNextItemWidth(pathInputWidth);
-					ImGui::InputText("##InfoPath", s_PathBuffer, sizeof(s_PathBuffer),
-						ImGuiInputTextFlags_ReadOnly);
-					ImGui::SameLine();
-					if (ImGui::Button(FNK_TR("launcher.info.open").c_str(), ImVec2(buttonWidth, 0))) {
-						OpenProjectInExplorer(entry);
-					}
-				}
-
-				labelValueRow(FNK_TR("launcher.info.created").c_str(), createdStr.c_str());
-
-				// Last opened: show the relative form ("3h ago") plus the raw ISO
-				// timestamp in parens so power users can see the exact moment.
-				std::string lastOpenedCombined;
-				if (!entry.LastOpened.empty()) {
-					if (!relativeLastOpened.empty()) {
-						lastOpenedCombined = relativeLastOpened + "  (" + entry.LastOpened + ")";
-					} else {
-						lastOpenedCombined = entry.LastOpened;
-					}
-				}
-				labelValueRow(FNK_TR("launcher.info.last_opened").c_str(),
-					lastOpenedCombined.empty() ? FNK_TR("launcher.info.never").c_str() : lastOpenedCombined.c_str());
-
-				labelValueRow(FNK_TR("launcher.info.size").c_str(), sizeStr.c_str());
-				labelValueRow(FNK_TR("launcher.info.engine_version").c_str(), engineVersion.c_str());
-
-				ImGui::EndTable();
-			}
+		// "3h ago · 2026-12-09 17:31": the relative form first, the exact minute for whoever needs it.
+		std::string lastOpened = FNK_TR("launcher.info.never");
+		if (!entry.LastOpened.empty()) {
+			std::string exact = entry.LastOpened.substr(0, 16);
+			std::replace(exact.begin(), exact.end(), 'T', ' ');
+			const std::string relative = FormatRelativeTime(entry.LastOpened);
+			lastOpened = relative.empty() ? exact : relative + "  \xC2\xB7  " + exact;
 		}
-		ImGuiDialog::EndBody();
 
-		if (DialogFooter({ FNK_TR("launcher.info.close") }, 0) == 0) {
+		const LauncherPalette pal = GetLauncherPalette();
+		const float em = ImGui::GetFontSize();
+		BeginDialogBody("##ProjectDetails");
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const float bodyW = ImGui::GetContentRegionAvail().x;
+
+		// Identity block: preview next to name and folder.
+		{
+			const float thumbH = std::round(em * 4.5f);
+			const float thumbW = std::round(thumbH * 16.0f / 9.0f);
+			const ImVec2 p0 = ImGui::GetCursorScreenPos();
+			DrawProjectThumbnail(dl, p0, ImVec2(p0.x + thumbW, p0.y + thumbH), entry,
+				GetProjectThumbnail(entry.Path), std::round(em * 0.45f), 1.4f);
+			dl->AddRect(p0, ImVec2(p0.x + thumbW, p0.y + thumbH), pal.CardBorder, std::round(em * 0.45f));
+
+			const float textX = p0.x + thumbW + em;
+			const float textW = p0.x + bodyW - textX;
+			ImGui::PushFont(nullptr, BaseFontSize() * 1.3f);
+			const float nameH = ImGui::GetTextLineHeight();
+			ImGui::PopFont();
+			// Same chips as the project list: size and how long ago it was opened.
+			std::vector<std::string> chips{ GetProjectSizeDisplayText(entry) };
+			if (const std::string relative = FormatRelativeTime(entry.LastOpened); !relative.empty()) chips.push_back(relative);
+			const float chipH = std::round(ImGui::GetTextLineHeight() * 0.9f + em * 0.36f);
+			const float blockH = nameH + em * 0.35f + chipH;
+			ImGui::SetCursorScreenPos(ImVec2(textX, p0.y + (thumbH - blockH) * 0.5f));
+			ImGui::PushFont(nullptr, BaseFontSize() * 1.3f);
+			TextTailEllipsis(entry.Name, textW, ImGui::GetColorU32(ImGuiCol_Text));
+			ImGui::PopFont();
+			ImGui::SetCursorScreenPos(ImVec2(textX, p0.y + (thumbH - blockH) * 0.5f + nameH + em * 0.35f));
+			ChipFlow(chips, textW, pal);
+			ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + thumbH));
+			ImGui::Dummy(ImVec2(bodyW, em * 0.5f));
+		}
+
+		// Label column sized to the longest label, so translations never wrap or collide with the values.
+		const std::string labels[] = { FNK_TR("launcher.info.path"), FNK_TR("launcher.info.created"),
+			FNK_TR("launcher.info.last_opened"), FNK_TR("launcher.info.size"), FNK_TR("launcher.info.engine_version") };
+		float labelW = 0.0f;
+		for (const std::string& label : labels) labelW = std::max(labelW, ImGui::CalcTextSize(label.c_str()).x);
+		labelW = std::min(labelW + em * 1.5f, bodyW * 0.45f);
+
+		auto separator = [&]() {
+			const ImVec2 p = ImGui::GetCursorScreenPos();
+			dl->AddLine(p, ImVec2(p.x + bodyW, p.y), ImGui::GetColorU32(ImGuiCol_Border));
+			ImGui::Dummy(ImVec2(0.0f, 1.0f));
+		};
+		auto row = [&](const std::string& label, const std::string& value) {
+			separator();
+			InfoRowLabel(label, labelW);
+			ImGui::AlignTextToFramePadding();
+			TextTailEllipsis(value, bodyW - labelW, ImGui::GetColorU32(ImGuiCol_Text));
+		};
+
+		// Path row carries its two actions: copy and reveal.
+		separator();
+		InfoRowLabel(labels[0], labelW);
+		{
+			const float buttonW = ImGui::GetFrameHeight();
+			const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+			ImGui::AlignTextToFramePadding();
+			TextTailEllipsis(entry.Path, bodyW - labelW - (buttonW + gap) * 2.0f, ImGui::GetColorU32(ImGuiCol_Text));
+			ImGui::SameLine(ImGui::GetCursorStartPos().x + bodyW - buttonW * 2.0f - gap);
+			if (Icons::IconButton("##InfoCopyPath", Icons::Type::Copy, ImVec2(buttonW, buttonW))) {
+				ImGui::SetClipboardText(entry.Path.c_str());
+			}
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", FNK_TR("launcher.context.copy_path").c_str());
+			ImGui::SameLine(0.0f, gap);
+			if (Icons::IconButton("##InfoReveal", Icons::Type::OpenFolder, ImVec2(buttonW, buttonW))) {
+				OpenProjectInExplorer(entry);
+			}
+			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", FNK_TR(k_RevealKey).c_str());
+		}
+		row(labels[1], createdStr);
+		row(labels[2], lastOpened);
+		row(labels[3], GetProjectSizeDisplayText(entry));
+		row(labels[4], engineVersion);
+		EndDialogBody();
+
+		const int action = DialogFooter({ FNK_TR("launcher.info.close"), FNK_TR("launcher.context.open_in_editor") }, 1);
+		if (action == 1) {
+			const LauncherProjectEntry opened = entry;
+			m_PendingInfoProject.reset();
+			ImGui::CloseCurrentPopup();
+			EndDialog();
+			OpenProject(opened);
+			return;
+		}
+		if (action == 0 || close) {
 			m_PendingInfoProject.reset();
 			ImGui::CloseCurrentPopup();
 		}
 
-		ImGui::EndPopup();
+		EndDialog();
 	}
 }

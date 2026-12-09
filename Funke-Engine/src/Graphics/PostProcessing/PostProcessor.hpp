@@ -6,6 +6,7 @@
 
 #include <webgpu/webgpu_cpp.h>
 
+#include <array>
 #include <memory>
 #include <glm/glm.hpp>
 
@@ -22,6 +23,10 @@ namespace Funke {
 		glm::vec3 Position{0.0f};
         glm::vec3 WorldOrigin{0.0f}; // View/Position are relative; custom shader world APIs retain absolute coordinates.
 		glm::vec4 SunDirection{0.0f}, SunRadiance{0.0f}, ShadowParams{0.0f};
+		// Shadow cascades of the sun, as in Renderer3D's frame uniforms.
+		std::array<glm::mat4, 4> ShadowMatrices{};
+		std::array<glm::vec4, 4> CascadeRects{};
+		std::array<glm::vec4, 4> CascadeParams{};
 		wgpu::TextureView Depth, Shadow;
 		uint32_t Samples = 1;
 	};

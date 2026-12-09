@@ -41,6 +41,7 @@
 #include "Core/Platform.hpp"
 #include "Core/Application.hpp"
 #include "Core/Engine.hpp"
+#include "Core/EngineModules.hpp"
 #if FUNKE_WITH_2D
 #include "Scripting/ScriptTransform2D.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
@@ -86,6 +87,11 @@ namespace Funke::BoltScriptHost {
 
 			bool Open(std::string& error) {
 				if (Library) return true;
+				if (!EngineModules::IsActive(EngineModule::Bolt)) {
+					error = "Bolt scripting is off for this project; enable " + std::string(EngineModules::k_IdBolt)
+						+ " in Package Manager > Engine Modules";
+					return false;
+				}
 				const auto path = FindCompilerLibrary();
 				if (path.empty()) {
 					error = "Install the Bolt desktop SDK or set BOLT_SDK_ROOT to its directory";
@@ -873,41 +879,8 @@ namespace Funke::BoltScriptHost {
             const auto name=s_Frame->Text.c_str();
             return NativeLayout(name, size) ? ScriptApi().Component_GetTypeId(name) : 0;
         }
-		std::string DataPathSegment(std::string value, const char* fallback) {
-			const auto first = value.find_first_not_of(" \t\r\n");
-			if (first == value.npos) return fallback;
-			value = value.substr(first, value.find_last_not_of(" \t\r\n") - first + 1);
-			for (char& c : value) {
-				if (c == '/' || c == '\\'
-#ifdef FNK_PLATFORM_WINDOWS
-					|| static_cast<unsigned char>(c) < 32 || std::string_view("<>:\"|?*").find(c) != std::string_view::npos
-#endif
-				) c = '_';
-			}
-			value.erase(value.find_last_not_of(". ") + 1);
-			return value.empty() ? fallback : value;
-		}
-
-        std::filesystem::path GameDataDirectory(bool temporary) {
-            const auto root = temporary ? std::filesystem::temp_directory_path() : Platform::GetUserDataRoot();
-            if (root.empty()) return {};
-            const auto& api = ScriptApi();
-            auto read = [](auto get) -> std::string {
-                if (!get) return {};
-                const int bytes = get(nullptr, 0);
-                if (bytes <= 0) return {};
-                std::string text(static_cast<size_t>(bytes) + 1, '\0');
-                get(text.data(), static_cast<int>(text.size()));
-                text.resize(std::strlen(text.c_str()));
-                return text;
-            };
-            auto directory = root / Path::FromUtf8(DataPathSegment(read(api.Application_GetCompanyBuffer), "DefaultCompany"))
-                / Path::FromUtf8(DataPathSegment(read(api.Application_GetNameBuffer), "UntitledGame"));
-            const auto profile = temporary ? std::string{} : read(api.Application_GetPrefsProfileBuffer);
-            if (profile.find_first_not_of(" \t\r\n") != profile.npos)
-                directory = directory / "Profiles" / Path::FromUtf8(DataPathSegment(profile, "Test"));
-            return directory;
-        }
+        using ScriptPreferences::DataPathSegment;
+        using ScriptPreferences::GameDataDirectory;
         uint64_t ApplicationDataDirectory(uint64_t temporary, uint64_t) noexcept {
             if (!s_Frame) return 0;
             try {
@@ -1587,20 +1560,6 @@ namespace Funke::BoltScriptHost {
     extern "C" uint64_t FkEcb(uint64_t a, void* b, void* c) { return Commands::Call(a, b, c); }
 #endif
 
-	std::string GetSavedLanguage() {
-        try {
-            const auto directory = GameDataDirectory(false);
-            if (directory.empty()) return {};
-            const auto path = Path::ToUtf8(directory / "prefs.json");
-            constexpr char key[] = "Funke.Language";
-            uint64_t unused = 0;
-            const int bytes = ScriptPreferences::Access(path.c_str(), ScriptPreferences::GetString, key, sizeof(key)-1, &unused, nullptr, 0);
-            if (bytes <= 0) return {};
-            std::string language(static_cast<size_t>(bytes), '\0');
-            if (ScriptPreferences::Access(path.c_str(), ScriptPreferences::GetString, key, sizeof(key)-1, &unused, language.data(), bytes) != bytes) return {};
-            return language;
-        } catch (...) { return {}; }
-    }
     namespace {
         struct CommandAsset {
             std::string Path;
@@ -2141,6 +2100,7 @@ roots = ["Assets", ".funke/Bolt"]
         if (!Application::IsMainThread()) return;
         const auto* app = Application::GetInstance();
         if (!app || !app->GetSceneManager()) return;
+        if (!EngineModules::IsActive(EngineModule::Bolt)) return;
         static uint64_t lastAssets=UINT64_MAX, lastRegistry=UINT64_MAX;
         auto& registry=SceneManager::GetComponentRegistry();
         const auto version=AssetRegistry::GetChangeVersion();
@@ -2182,14 +2142,17 @@ roots = ["Assets", ".funke/Bolt"]
 				{0, true, 0, event, 0, {}, {}, program.Path, identity, program.Fields}, source});
             s_Pending.back().Context.Notification = data;
 		}
-		std::unordered_set<SystemProgram*> modules;
-		std::vector<uint32_t> handles;
-		for (const auto& [handle, system] : s_Systems) {
-			if (sceneLoad && !system->Module->SceneLoads) continue;
-			if (event == Event::UiDispatch && (!system->Module->UiEvents || (!system->Global && system->Owner != source))) continue;
-			if (modules.insert(system->Module.get()).second) handles.push_back(handle);
+		// Runs several times per frame; without Bolt systems it must not allocate.
+		if (!s_Systems.empty()) {
+			std::unordered_set<SystemProgram*> modules;
+			std::vector<uint32_t> handles;
+			for (const auto& [handle, system] : s_Systems) {
+				if (sceneLoad && !system->Module->SceneLoads) continue;
+				if (event == Event::UiDispatch && (!system->Module->UiEvents || (!system->Global && system->Owner != source))) continue;
+				if (modules.insert(system->Module.get()).second) handles.push_back(handle);
+			}
+			for (const auto handle : handles) InvokeSystem(handle, event, source, data);
 		}
-		for (const auto handle : handles) InvokeSystem(handle, event, source, data);
 		if (!s_Frame) DrainPendingEntities();
 		if (event == Event::NotifyPlayModeExited) {
             s_PlayResetActive = false;
@@ -2553,6 +2516,7 @@ roots = ["Assets", ".funke/Bolt"]
 #elif defined(FNK_PLATFORM_WINDOWS)
         if (IsWindowsAotPlayer()) return false;
 #endif
+		if (!EngineModules::IsActive(EngineModule::Bolt)) return false;
 		const auto now = std::chrono::steady_clock::now();
 		if (!force && now < s_NextPoll) return !s_QueuedScripts.empty();
 		s_NextPoll = now + std::chrono::seconds(1);
@@ -2667,5 +2631,80 @@ roots = ["Assets", ".funke/Bolt"]
 		if (!s_Systems.empty()) return;
 		if (s_API.Library) Platform::UnloadSharedLibrary(s_API.Library);
 		s_API = {};
+	}
+
+	namespace {
+		// Lets the script core reach Bolt through ScriptHosts without naming it.
+		class BoltLanguageHost final : public ScriptLanguageHost {
+		public:
+			ScriptType GetScriptType() const override { return ScriptType::Bolt; }
+			std::optional<EngineModule> GetModule() const override { return EngineModule::Bolt; }
+			void Shutdown() override { BoltScriptHost::Shutdown(); }
+			void EnsureEditorProject(const std::filesystem::path& projectRoot) override { BoltScriptHost::EnsureEditorProject(projectRoot); }
+
+			void Dispatch(ScriptInstance& instance, EntityHandle entity, ScriptHostEvent event, const ScriptHostContact& contact) override {
+				BoltScriptHost::Dispatch(instance, entity, event, contact);
+			}
+			void BroadcastApplicationEvent(ScriptHostEvent event, Scene* source, const ScriptHostEventData& data) override {
+				BoltScriptHost::BroadcastApplicationEvent(event, source, data);
+			}
+			void PumpCoroutines(bool fixed, float deltaTime) override { BoltScriptHost::PumpCoroutines(fixed, deltaTime); }
+			bool ResetRegisteredPlayState() override { return BoltScriptHost::ResetRegisteredPlayState(); }
+			void RegisterNativeStructs() override { BoltScriptHost::RegisterNativeStructs(); }
+			void UpdateManagedComponents(const char* schema, ScriptManagedFieldAccess access, const std::filesystem::path& projectRoot) override {
+				BoltScriptHost::UpdateManagedComponents(schema, access, projectRoot);
+			}
+
+			bool IsSystemAsset(const std::string& identity, bool global) override { return BoltScriptHost::IsSystemAsset(identity, global); }
+			uint32_t CreateSystem(const std::string& identity, Scene* owner, bool global) override {
+				return BoltScriptHost::CreateSystem(identity, owner, global);
+			}
+			bool OwnsSystemHandle(uint32_t handle) const override { return s_Systems.contains(handle); }
+			void InvokeSystem(uint32_t handle, ScriptHostEvent event, Scene* source, const ScriptHostEventData& data) override {
+				BoltScriptHost::InvokeSystem(handle, event, source, data);
+			}
+			void ReleaseSystem(uint32_t handle) override { BoltScriptHost::ReleaseSystem(handle); }
+			void BroadcastSystems(ScriptHostEvent event) override { BoltScriptHost::BroadcastSystems(event); }
+			const char* SystemFields(uint32_t handle) override { return BoltScriptHost::SystemFields(handle); }
+			void SetSystemField(uint32_t handle, const char* name, const char* value) override {
+				BoltScriptHost::SetSystemField(handle, name, value);
+			}
+
+			bool OwnsTypeName(std::string_view typeName) const override { return typeName.starts_with(k_TypePrefix); }
+			bool HasDataAssetClass(const std::string& typeName) override { return BoltScriptHost::HasDataAssetClass(typeName); }
+			bool CreateDataAsset(const std::string& typeName, uint64_t guid) override { return BoltScriptHost::CreateDataAsset(typeName, guid); }
+			bool HasDataAsset(uint64_t guid) override { return BoltScriptHost::HasDataAsset(guid); }
+			void DestroyDataAsset(uint64_t guid) override { BoltScriptHost::DestroyDataAsset(guid); }
+			std::string GetDataAssetFields(uint64_t guid) override { return BoltScriptHost::GetDataAssetFields(guid); }
+			void SetDataAssetField(uint64_t guid, const char* key, const char* value) override {
+				BoltScriptHost::SetDataAssetField(guid, key, value);
+			}
+			std::string AppendDataAssetTypes(const std::string& types) override { return BoltScriptHost::AppendDataAssetTypes(types); }
+			std::string AppendEditorWindowTypes(const std::string& types) override { return BoltScriptHost::AppendEditorWindowTypes(types); }
+			// Editor windows are registered under the bare name.
+			int DrawEditorWindow(std::string_view typeName) override {
+				return BoltScriptHost::DrawEditorWindow(std::string(typeName.substr(k_TypePrefix.size())));
+			}
+			void CloseEditorWindow(std::string_view typeName) override {
+				BoltScriptHost::CloseEditorWindow(std::string(typeName.substr(k_TypePrefix.size())));
+			}
+
+			DevCommandResult ExecuteDevCommand(const std::string& name, const std::vector<std::string>& args) override {
+				return BoltScriptHost::ExecuteDevCommand(name, args);
+			}
+			void AppendDevCommands(std::vector<DevCommandInfo>& commands) override { BoltScriptHost::AppendDevCommands(commands); }
+
+			bool QueueChangedScripts(bool force) override { return BoltScriptHost::QueueChangedScripts(force); }
+			bool ReloadQueuedScripts() override { return BoltScriptHost::ReloadQueuedScripts(); }
+			std::string RebuildErrors() override { return BoltScriptHost::RebuildErrors(); }
+
+		private:
+			static constexpr std::string_view k_TypePrefix = "bolt:";
+		};
+	}
+
+	ScriptLanguageHost& GetLanguageHost() {
+		static BoltLanguageHost host;
+		return host;
 	}
 }

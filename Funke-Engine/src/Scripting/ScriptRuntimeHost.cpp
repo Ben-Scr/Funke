@@ -3,7 +3,8 @@
 
 #include "Core/Log.hpp"
 
-#if FNK_PLATFORM_DESKTOP
+// hostfxr is the desktop C# backend; a build without the C# host links no .NET hosting library.
+#if FNK_PLATFORM_DESKTOP && FUNKE_WITH_CSHARP
 #include "Scripting/DotNetHost.hpp"
 #endif
 
@@ -24,7 +25,7 @@ namespace Funke {
 			return s_Entries;
 		}
 
-#if FNK_PLATFORM_DESKTOP
+#if FNK_PLATFORM_DESKTOP && FUNKE_WITH_CSHARP
 		// CoreCLR through hostfxr: the shared .NET runtime installed on the player's machine.
 		class HostFxrScriptRuntime final : public ScriptRuntimeHost {
 		public:
@@ -78,7 +79,7 @@ namespace Funke {
 		std::vector<std::string> GetRegisteredNames() {
 			std::vector<std::string> names;
 			for (const Entry& e : Registry()) names.push_back(e.Name);
-#if FNK_PLATFORM_DESKTOP
+#if FNK_PLATFORM_DESKTOP && FUNKE_WITH_CSHARP
 			names.push_back("hostfxr");
 #endif
 			return names;
@@ -90,7 +91,7 @@ namespace Funke {
 				if (forced && *forced && e.Name != forced) continue;
 				if (auto host = e.Create()) return host;
 			}
-#if FNK_PLATFORM_DESKTOP
+#if FNK_PLATFORM_DESKTOP && FUNKE_WITH_CSHARP
 			if (!forced || !*forced || std::string_view(forced) == "hostfxr") {
 				return std::make_unique<HostFxrScriptRuntime>();
 			}

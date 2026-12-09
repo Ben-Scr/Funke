@@ -81,9 +81,38 @@ namespace Funke {
 					return result;
 				}
 
-				Hash::Sha256OfFile(
-					std::filesystem::path(pathBuffer.data(), pathBuffer.data() + pathLength),
-					result.Sha256, result.Error);
+				const std::filesystem::path enginePath(pathBuffer.data(), pathBuffer.data() + pathLength);
+				// Hashing the ~20 MB DLL took 70-90 ms of every start; remember it per path, size and write time.
+				std::error_code ec;
+				const auto size = std::filesystem::file_size(enginePath, ec);
+				const auto writeTime = ec ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(enginePath, ec);
+				std::string stamp;
+				std::filesystem::path cacheFile;
+				if (!ec) {
+					stamp = Path::ToUtf8(enginePath) + '\t' + std::to_string(size) + '\t'
+						+ std::to_string(writeTime.time_since_epoch().count());
+					if (const std::string base = Path::GetSpecialFolderPath(SpecialFolder::LocalAppData); !base.empty())
+						cacheFile = Path::FromUtf8(base) / "Funke" / "Cache" / "engine-sha256.txt";
+				}
+				if (!cacheFile.empty()) {
+					std::ifstream in(cacheFile);
+					std::string cachedStamp, cachedSha;
+					if (std::getline(in, cachedStamp) && std::getline(in, cachedSha) && cachedStamp == stamp && IsSha256(cachedSha)) {
+						result.Sha256 = cachedSha;
+						return result;
+					}
+				}
+				Hash::Sha256OfFile(enginePath, result.Sha256, result.Error);
+				if (!cacheFile.empty() && !result.Sha256.empty()) {
+					std::filesystem::create_directories(cacheFile.parent_path(), ec);
+					const std::filesystem::path temp = cacheFile.wstring() + L"." + std::to_wstring(::GetCurrentProcessId());
+					{
+						std::ofstream out(temp, std::ios::trunc);
+						out << stamp << '\n' << result.Sha256 << '\n';
+					}
+					std::filesystem::rename(temp, cacheFile, ec);
+					if (ec) std::filesystem::remove(temp, ec);
+				}
 				return result;
 			}();
 

@@ -9,7 +9,17 @@ namespace Funke {
 	enum class EditorCamera3DNavigationMode : uint8_t {
 		Orbit = 0,
 		Fly,
+		// Orbit around the selection while something is selected, fly otherwise.
+		Auto,
 	};
+
+	inline const char* GetNavigationModeName(EditorCamera3DNavigationMode mode) {
+		switch (mode) {
+		case EditorCamera3DNavigationMode::Fly: return "Fly";
+		case EditorCamera3DNavigationMode::Auto: return "Auto";
+		default: return "Orbit";
+		}
+	}
 
 	struct EditorCamera3DSettings {
 		static constexpr float k_MinMoveSpeed = 0.01f;
@@ -35,7 +45,7 @@ namespace Funke {
 
 		void Sanitize() {
 			const EditorCamera3DSettings defaults;
-			if (NavigationMode != EditorCamera3DNavigationMode::Orbit && NavigationMode != EditorCamera3DNavigationMode::Fly) {
+			if (NavigationMode > EditorCamera3DNavigationMode::Auto) {
 				NavigationMode = defaults.NavigationMode;
 			}
 			auto clampFinite = [](float value, float minimum, float maximum, float fallback) {

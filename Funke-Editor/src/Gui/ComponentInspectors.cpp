@@ -35,6 +35,7 @@
 #include "Inspector/ReferencePicker.hpp"
 #include "Undo/InspectorUndoRecorder.hpp"
 #include "Math/Trigonometry.hpp"
+#include "Project/ProjectManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
@@ -99,7 +100,7 @@ namespace Funke {
 			const char* (&columnLabels)[N],
 			std::span<const Entity> entities,
 			ChannelGet&& getChan, ChannelSet&& setChan,
-			float speed = 0.5f, const char* format = "%.3f",
+			float /*speed*/ = 0.5f, const char* format = "%.3f",
 			const bool* perColumnDisabled = nullptr)
 		{
 			float values[N];
@@ -132,7 +133,7 @@ namespace Funke {
 				if (disabled) ImGui::BeginDisabled();
 				float channelValue = values[c];
 				const char* fmt = mixed[c] ? "-" : format;
-				if (ImGui::DragFloat("##c", &channelValue, speed, 0.0f, 0.0f, fmt)) {
+				if (ImGuiUtils::FloatField("##c", &channelValue, 0.0f, 0.0f, fmt)) {
 					for (const Entity& e : entities) setChan(e, c, channelValue);
 					ImGuiUtils::MarkSelectionDirty(entities);
 					anyChanged = true;
@@ -150,7 +151,7 @@ namespace Funke {
 			const char* (&axisLabels)[N],
 			std::span<const Entity> entities,
 			ChannelGet&& getChan, ChannelSet&& setChan,
-			float speed = 0.01f, const char* format = "%.3f")
+			float /*speed*/ = 0.01f, const char* format = "%.3f")
 		{
 			float values[N];
 			bool  mixed[N];
@@ -171,7 +172,7 @@ namespace Funke {
 				ImGui::PushID(c);
 				float channelValue = values[c];
 				const char* fmt = mixed[c] ? "-" : format;
-				if (ImGuiUtils::AxisDragFloat("##c", c, axisLabels[c], &channelValue, fieldWidth, speed, fmt)) {
+				if (ImGuiUtils::AxisFloatField("##c", c, axisLabels[c], &channelValue, fieldWidth, fmt)) {
 					for (const Entity& e : entities) setChan(e, c, channelValue);
 					ImGuiUtils::MarkSelectionDirty(entities);
 					anyChanged = true;
@@ -265,13 +266,13 @@ namespace Funke {
 				if (open) {
 					int count = static_cast<int>(bursts[i].Count);
 					ImGui::SetNextItemWidth(120.0f);
-					if (ImGui::InputInt("Count", &count, 0, 0)) {
+					if (ImGuiUtils::IntField("Count", &count)) {
 						bursts[i].Count = static_cast<uint32_t>(std::max(0, count));
 						ImGuiUtils::MarkSelectionDirty(entities);
 					}
 					float interval = bursts[i].Interval;
 					ImGui::SetNextItemWidth(120.0f);
-					if (ImGui::InputFloat("Interval", &interval, 0.0f, 0.0f, "%.3f")) {
+					if (ImGuiUtils::FloatField("Interval", &interval)) {
 						bursts[i].Interval = std::max(0.0f, interval);
 						ImGuiUtils::MarkSelectionDirty(entities);
 					}
@@ -346,13 +347,13 @@ namespace Funke {
 			if (open) {
 				int count = static_cast<int>(bursts[i].Count);
 				ImGui::SetNextItemWidth(120.0f);
-				if (ImGui::InputInt("Count", &count, 0, 0)) {
+				if (ImGuiUtils::IntField("Count", &count)) {
 					bursts[i].Count = static_cast<uint32_t>(std::max(0, count));
 					ImGuiUtils::MarkSelectionDirty(entities);
 				}
 				float interval = bursts[i].Interval;
 				ImGui::SetNextItemWidth(120.0f);
-				if (ImGui::InputFloat("Interval", &interval, 0.0f, 0.0f, "%.3f")) {
+				if (ImGuiUtils::FloatField("Interval", &interval)) {
 					bursts[i].Interval = std::max(0.0f, interval);
 					ImGuiUtils::MarkSelectionDirty(entities);
 				}
@@ -1035,12 +1036,12 @@ namespace Funke {
 				}
 				case InspectorEventArgKind::Int: {
 					int v = DecodeInt(row.ArgumentValue);
-					if (ImGui::DragInt("##ArgInt", &v)) setValue(std::to_string(v));
+					if (ImGuiUtils::IntField("##ArgInt", &v)) setValue(std::to_string(v));
 					break;
 				}
 				case InspectorEventArgKind::Float: {
 					float v = DecodeFloat(row.ArgumentValue);
-					if (ImGui::DragFloat("##ArgFloat", &v, 0.1f)) {
+					if (ImGuiUtils::FloatField("##ArgFloat", &v)) {
 						char buf[32];
 						std::snprintf(buf, sizeof(buf), "%g", v);
 						setValue(std::string(buf));
@@ -1067,7 +1068,7 @@ namespace Funke {
 				case InspectorEventArgKind::Vec2: {
 					auto vv = DecodeVec2(row.ArgumentValue);
 					float v[2] = { vv[0], vv[1] };
-					if (ImGui::DragFloat2("##ArgVec2", v, 0.1f)) {
+					if (ImGuiUtils::NumberFieldN("##ArgVec2", ImGuiDataType_Float, v, 2, "%.3f")) {
 						char buf[64];
 						std::snprintf(buf, sizeof(buf), "%g,%g", v[0], v[1]);
 						setValue(std::string(buf));

@@ -157,7 +157,9 @@ namespace Funke::MaterialShaderInspector {
 			const PropertyDescriptor field = MakeField(materialGuid, property);
 			PropertyDrawer::Draw(entitySpan, field, keyPrefix + "prop." + field.Name);
 		}
-		if (EditorUI::IconButton("##ResetShaderDefaults", "reset", "Restore shader property defaults.", false, false, 0.0f, "Reset")) {
+		const bool resetShader = EditorUI::IconTextButton("reset", "Reset Properties");
+		EditorUI::Tooltip("Restore shader property defaults.");
+		if (resetShader) {
 			Edit(materialGuid, [description](Material& m) {
 				for (const ShaderProperty& property : description->Properties) m.Properties.erase(property.Name);
 			});

@@ -1,5 +1,6 @@
 #include <pch.hpp>
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Scene/EditorVisibility.hpp"
 #include "Core/EngineModules.hpp"
 
 #include "Components/General/HierarchyComponent.hpp"
@@ -216,9 +217,20 @@ namespace Funke {
 
 	void ImGuiEditorLayer::ResolveEditorViewMode() {
 		if (m_EditorViewModeResolved) return;
+		const FunkeProject* project = ProjectManager::GetCurrentProject();
+		// With both worlds enabled and no saved choice the scene decides, so wait until one is loaded.
+		const bool sceneDecides = project && !project->EditorView3D && !project->PrefersThreeD()
+			&& EngineModules::IsActive(EngineModule::TwoD) && EngineModules::IsActive(EngineModule::ThreeD);
+		Scene* activeScene = sceneDecides ? SceneManager::GetActiveScene() : nullptr;
+		if (sceneDecides && !activeScene) return;
 		m_EditorViewModeResolved = true;
-		if (const FunkeProject* project = ProjectManager::GetCurrentProject()) {
+		if (project) {
 			m_EditorView3D = project->EditorView3D.value_or(project->PrefersThreeD());
+		}
+		if (activeScene) {
+			// A scene that is filmed by a 3D camera and has no 2D camera is a 3D scene.
+			const auto& registry = activeScene->GetRegistry();
+			m_EditorView3D = !registry.view<Camera3DComponent>().empty() && registry.view<Camera2DComponent>().empty();
 		}
 		if (!EngineModules::IsActive(EngineModule::ThreeD)) {
 			m_EditorView3D = false;
@@ -256,7 +268,7 @@ namespace Funke {
 		glm::vec3 boundsMax(std::numeric_limits<float>::lowest());
 		bool any = false;
 		const auto& registry = scene.GetRegistry();
-		for (auto [entity, transform] : registry.view<const Transform3DComponent>().each()) {
+		for (auto [entity, transform] : registry.view<const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 			if (!registry.any_of<MeshRendererComponent, SkinnedMeshRendererComponent>(entity)) continue;
 			const LocalBounds3D bounds = EntityPicker3D::GetLocalBounds(scene, entity);
 			const glm::vec3& halfExtents = bounds.HalfExtents;
@@ -275,31 +287,30 @@ namespace Funke {
 		}
 	}
 
-	void ImGuiEditorLayer::FocusSelectedEntity3D(Scene& scene) {
-		// F is a fly key's neighbour; ignore it while RMB-flying.
-		if (s_LookActive || m_SelectedEntity == entt::null || !scene.IsValid(m_SelectedEntity)) return;
+	bool ImGuiEditorLayer::TryGetSelectionBounds3D(Scene& scene, glm::vec3& center, float& radius) {
+		if (m_SelectedEntity == entt::null || !scene.IsValid(m_SelectedEntity)) return false;
 		Transform3DHierarchySystem::Propagate(scene);
 		const EntityHandle canvas = WorldUI::FindRoot(scene.GetRegistry(), m_SelectedEntity);
 		if (canvas != entt::null && scene.HasComponent<RectTransform2DComponent>(m_SelectedEntity)) {
 			ComputeUILayout(scene);
 			const auto& rect = scene.GetComponent<RectTransform2DComponent>(m_SelectedEntity);
-			const Vec2 center = rect.GetCenter();
+			const Vec2 rectCenter = rect.GetCenter();
 			const Vec2 size = rect.GetSize();
 			const glm::mat4 world = WorldUI::CanvasToWorld(scene.GetRegistry(), canvas);
-			const float radius = 0.5f * (glm::length(glm::vec3(world[0])) * std::abs(size.x)
-				+ glm::length(glm::vec3(world[1])) * std::abs(size.y));
-			m_EditorCamera3D.Focus(glm::vec3(world * glm::vec4(center.x, center.y, 0.0f, 1.0f)), std::max(radius, 0.5f));
-			return;
+			radius = std::max(0.5f, 0.5f * (glm::length(glm::vec3(world[0])) * std::abs(size.x)
+				+ glm::length(glm::vec3(world[1])) * std::abs(size.y)));
+			center = glm::vec3(world * glm::vec4(rectCenter.x, rectCenter.y, 0.0f, 1.0f));
+			return true;
 		}
 		const auto* transform = scene.GetRegistry().try_get<Transform3DComponent>(m_SelectedEntity);
 		if (!transform) {
 			// Sprites and UI sit on the z = 0 plane in the 3D view.
 			AABB bounds;
-			if (!TryBuildEntityAABB(scene, m_SelectedEntity, true, bounds)) return;
+			if (!TryBuildEntityAABB(scene, m_SelectedEntity, true, bounds)) return false;
 			const Vec2 size = bounds.Scale();
-			m_EditorCamera3D.Focus({ (bounds.Min.x + bounds.Max.x) * 0.5f, (bounds.Min.y + bounds.Max.y) * 0.5f, 0.0f },
-				std::max(0.5f, glm::length(glm::vec2(size.x, size.y)) * 0.5f));
-			return;
+			center = { (bounds.Min.x + bounds.Max.x) * 0.5f, (bounds.Min.y + bounds.Max.y) * 0.5f, 0.0f };
+			radius = std::max(0.5f, glm::length(glm::vec2(size.x, size.y)) * 0.5f);
+			return true;
 		}
 		const LocalBounds3D bounds = EntityPicker3D::GetHierarchyBounds(scene, m_SelectedEntity);
 		const glm::vec3& halfExtents = bounds.HalfExtents;
@@ -307,7 +318,19 @@ namespace Funke {
 			glm::length(glm::vec3(transform->WorldMatrix[0])) * halfExtents.x,
 			glm::length(glm::vec3(transform->WorldMatrix[1])) * halfExtents.y,
 			glm::length(glm::vec3(transform->WorldMatrix[2])) * halfExtents.z);
-		m_EditorCamera3D.Focus(glm::vec3(transform->WorldMatrix * glm::vec4(bounds.Center, 1.0f)), glm::length(worldExtents));
+		center = glm::vec3(transform->WorldMatrix * glm::vec4(bounds.Center, 1.0f));
+		radius = glm::length(worldExtents);
+		return true;
+	}
+
+	void ImGuiEditorLayer::FocusSelectedEntity3D(Scene& scene) {
+		// F is a fly key's neighbour; ignore it while RMB-flying.
+		if (s_LookActive) return;
+		glm::vec3 center;
+		float radius = 0.0f;
+		if (TryGetSelectionBounds3D(scene, center, radius)) {
+			m_EditorCamera3D.Focus(center, radius);
+		}
 	}
 
 	void ImGuiEditorLayer::QueueEditorView3DOverlays(Scene& scene, Renderer3D& renderer) {
@@ -323,21 +346,21 @@ namespace Funke {
 				cameraAspect = static_cast<float>(m_GameViewFBO.GetWidth()) / static_cast<float>(m_GameViewFBO.GetHeight());
 			}
 			if (cameraAspect <= 0.0f) cameraAspect = 16.0f / 9.0f;
-			for (auto [entity, camera, transform] : registry.view<const Camera3DComponent, const Transform3DComponent>().each()) {
+			for (auto [entity, camera, transform] : registry.view<const Camera3DComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 				DrawCameraMarker(renderer, transform.WorldMatrix, camera, cameraAspect, IsEntitySelected(entity));
 			}
-			for (auto [entity, light, transform] : registry.view<const DirectionalLightComponent, const Transform3DComponent>().each()) {
+			for (auto [entity, light, transform] : registry.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 				(void)light;
 				DrawLightMarker(renderer, transform.WorldMatrix);
 			}
-			for (auto [entity, light, transform] : registry.view<const PointLightComponent, const Transform3DComponent>().each()) {
+			for (auto [entity, light, transform] : registry.view<const PointLightComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 				DrawPointLightMarker(renderer, transform.WorldMatrix, light, IsEntitySelected(entity));
 			}
-			for (auto [entity, light, transform] : registry.view<const SpotLightComponent, const Transform3DComponent>().each()) {
+			for (auto [entity, light, transform] : registry.view<const SpotLightComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 				DrawSpotLightMarker(renderer, transform.WorldMatrix, light, IsEntitySelected(entity));
 			}
 			// Idle emitters draw nothing in edit mode; a small marker keeps them findable.
-			for (auto [entity, particles, transform] : registry.view<const ParticleSystem3DComponent, const Transform3DComponent>().each()) {
+			for (auto [entity, particles, transform] : registry.view<const ParticleSystem3DComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 				(void)particles;
 				DrawWireSphere(renderer, glm::vec3(transform.WorldMatrix[3]), 0.15f, k_ParticleShapeColor);
 			}
@@ -413,7 +436,14 @@ namespace Funke {
 			};
 			cameraInput.Fast = io.KeyShift;
 		}
-		m_EditorCamera3D.SetSettings(EditorPreferences::GetCamera3DSettings());
+		const EditorCamera3DSettings& cameraSettings = EditorPreferences::GetCamera3DSettings();
+		m_EditorCamera3D.SetSettings(cameraSettings);
+		// Bounds only matter for Auto while looking; skip the hierarchy walk otherwise.
+		if (cameraInput.Look && cameraSettings.NavigationMode == EditorCamera3DNavigationMode::Auto) {
+			glm::vec3 pivot;
+			float radius = 0.0f;
+			if (TryGetSelectionBounds3D(scene, pivot, radius)) cameraInput.SelectionPivot = pivot;
+		}
 		m_EditorCamera3D.Update(Time::GetDeltaTimeUnscaled(), cameraInput);
 
 		// First look at a scene frames its meshes, like a 2D scene opening on its camera.
@@ -502,8 +532,10 @@ namespace Funke {
 					&& UIDrawOrder::HitTest(scene.GetRegistry(), entity, scene.GetComponent<RectTransform2DComponent>(entity), point))
 					stack.push_back(entity);
 			}
+			EditorVisibility::EraseHidden(scene.GetRegistry(), stack);
 			std::vector<EntityHandle> meshHits;
 			EntityPicker3D::PickAll(scene, rayOrigin, rayDirection, meshHits);
+			EditorVisibility::EraseHidden(scene.GetRegistry(), meshHits);
 			for (EntityHandle hit : meshHits) {
 				if (WorldUI::FindRoot(scene.GetRegistry(), hit) == entt::null) stack.push_back(hit);
 			}

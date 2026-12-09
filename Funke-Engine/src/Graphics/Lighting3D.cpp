@@ -91,62 +91,176 @@ namespace Funke::Lighting3D {
 		return { SrgbToLinear(color.r), SrgbToLinear(color.g), SrgbToLinear(color.b) };
 	}
 
+	namespace {
+		// Bounding spheres of the camera frustum from the near plane to a view depth. Fitted in view space, so
+		// their size depends on the projection alone and the texel grid never changes with the camera pose.
+		struct FrustumSlices {
+			glm::vec3 Near[4];
+			glm::vec3 Far[4];
+			float NearDepth = 0.0f;
+			float FarDepth = 1.0f;
+
+			explicit FrustumSlices(const glm::mat4& projection) {
+				const glm::mat4 inverseProjection = glm::inverse(projection);
+				auto unproject = [&](float x, float y, float z) {
+					const glm::vec4 p = inverseProjection * glm::vec4(x, y, z, 1.0f);
+					return glm::vec3(p) / p.w;
+				};
+				NearDepth = -unproject(0.0f, 0.0f, 0.0f).z;
+				FarDepth = -unproject(0.0f, 0.0f, 1.0f).z;
+				int count = 0;
+				for (float y : { -1.0f, 1.0f }) {
+					for (float x : { -1.0f, 1.0f }) {
+						Near[count] = unproject(x, y, 0.0f);
+						Far[count++] = unproject(x, y, 1.0f);
+					}
+				}
+			}
+
+			void Fit(float distance, glm::vec3& outViewCenter, float& outRadius) const {
+				// View-space depth is linear along each frustum edge for both projections, so the slice is a lerp.
+				const float sliceDepth = std::clamp(distance, NearDepth + 0.01f, std::max(FarDepth, NearDepth + 0.01f));
+				const float t = (sliceDepth - NearDepth) / std::max(FarDepth - NearDepth, 1e-4f);
+				glm::vec3 corners[8];
+				for (int i = 0; i < 4; ++i) {
+					corners[i * 2] = Near[i];
+					corners[i * 2 + 1] = glm::mix(Near[i], Far[i], t);
+				}
+				glm::vec3 center(0.0f);
+				for (const glm::vec3& corner : corners) center += corner;
+				center /= 8.0f;
+				float radius = 0.0f;
+				for (const glm::vec3& corner : corners) radius = std::max(radius, glm::length(corner - center));
+				// Quantized so the projection size, and with it the texel grid, only changes on large FOV/aspect edits.
+				outRadius = std::max(std::ceil(radius * 4.0f) / 4.0f, 0.5f);
+				outViewCenter = center;
+			}
+		};
+	}
+
+	std::array<float, k_MaxShadowCascades> GetCascadeSplitFractions(int count) {
+		switch (std::clamp(count, 1, k_MaxShadowCascades)) {
+			case 2: return { 0.25f, 1.0f, 1.0f, 1.0f };
+			case 3: return { 0.1f, 0.3f, 1.0f, 1.0f };
+			case 4: return { 0.067f, 0.2f, 0.467f, 1.0f };
+			default: return { 1.0f, 1.0f, 1.0f, 1.0f };
+		}
+	}
+
+	ShadowCascadeSet ComputeShadowCascades(const glm::mat4& cameraView, const glm::mat4& cameraProjection,
+		const glm::vec3& lightDirection, float shadowDistance, int cascadeCount, uint32_t tileResolution,
+		const glm::dvec3& worldOrigin) {
+		ShadowCascadeSet set;
+		set.Count = std::clamp(cascadeCount, 1, k_MaxShadowCascades);
+		const std::array<float, k_MaxShadowCascades> fractions = GetCascadeSplitFractions(set.Count);
+		const FrustumSlices slices(cameraProjection);
+		const glm::mat4 inverseView = glm::inverse(cameraView);
+
+		const glm::vec3 direction = glm::length(lightDirection) > 1e-6f ? glm::normalize(lightDirection) : glm::vec3(0.0f, -1.0f, 0.0f);
+		const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+		const glm::dmat3 rotation(glm::mat3(glm::lookAtRH(glm::vec3(0.0f), direction, up)));
+		const glm::dmat3 inverseRotation = glm::transpose(rotation);
+
+		// Plane towards the light where every cascade starts; set by the farthest cascade, which is fitted first.
+		float casterPlane = 0.0f;
+		for (int i = set.Count - 1; i >= 0; --i) {
+			ShadowCascade& cascade = set.Cascades[static_cast<size_t>(i)];
+			cascade.FarDistance = shadowDistance * fractions[static_cast<size_t>(i)];
+			glm::vec3 viewCenter;
+			float radius;
+			slices.Fit(cascade.FarDistance, viewCenter, radius);
+			const glm::vec3 center = glm::vec3(inverseView * glm::vec4(viewCenter, 1.0f));
+
+			const float texel = (2.0f * radius) / static_cast<float>(std::max(tileResolution, 1u));
+			glm::dvec3 lightSpaceCenter = rotation * (glm::dvec3(center) + worldOrigin);
+			lightSpaceCenter.x = std::floor(lightSpaceCenter.x / texel) * texel;
+			lightSpaceCenter.y = std::floor(lightSpaceCenter.y / texel) * texel;
+			const glm::vec3 snappedCenter = glm::vec3(inverseRotation * lightSpaceCenter - worldOrigin);
+
+			// Casters up to two radii beyond the slice (towards the light) still land in the map.
+			float eyeDistance = radius * 3.0f;
+			const float along = glm::dot(snappedCenter, direction);
+			if (i == set.Count - 1) casterPlane = along - eyeDistance;
+			else eyeDistance = std::max(eyeDistance, along - casterPlane);
+			const glm::vec3 eye = snappedCenter - direction * eyeDistance;
+			const glm::mat4 lightView = glm::lookAtRH(eye, snappedCenter, up);
+			cascade.DepthRange = eyeDistance + radius;
+			cascade.TexelWorldSize = texel;
+			cascade.ViewProjection = glm::orthoRH_ZO(-radius, radius, -radius, radius, 0.0f, cascade.DepthRange) * lightView;
+		}
+		return set;
+	}
+
 	glm::mat4 ComputeDirectionalShadowMatrix(const glm::mat4& cameraView, const glm::mat4& cameraProjection,
 		const glm::vec3& lightDirection, float shadowDistance, uint32_t resolution,
 		float* outTexelWorldSize, float* outDepthRange) {
-		const glm::mat4 inverseProjection = glm::inverse(cameraProjection);
-		const glm::mat4 inverseView = glm::inverse(cameraView);
+		const ShadowCascade cascade = ComputeShadowCascades(cameraView, cameraProjection, lightDirection,
+			shadowDistance, 1, resolution).Cascades[0];
+		if (outTexelWorldSize) *outTexelWorldSize = cascade.TexelWorldSize;
+		if (outDepthRange) *outDepthRange = cascade.DepthRange;
+		return cascade.ViewProjection;
+	}
 
-		auto unproject = [&](float x, float y, float z) {
-			const glm::vec4 p = inverseProjection * glm::vec4(x, y, z, 1.0f);
-			return glm::vec3(p) / p.w;
-		};
+	ShadowAtlasLayout GetShadowAtlasLayout(uint32_t qualityResolution, int cascadeCount) {
+		const int count = std::clamp(cascadeCount, 1, k_MaxShadowCascades);
+		ShadowAtlasLayout layout;
+		layout.Columns = count > 1 ? 2 : 1;
+		layout.Rows = count > 2 ? 2 : 1;
+		layout.TileSize = count > 1 ? std::max(qualityResolution / 2u, 1u) : qualityResolution;
+		layout.Width = layout.TileSize * static_cast<uint32_t>(layout.Columns);
+		layout.Height = layout.TileSize * static_cast<uint32_t>(layout.Rows);
+		return layout;
+	}
 
-		// View-space depth is linear along each frustum edge for both projections, so the slice is a lerp.
-		const float nearDepth = -unproject(0.0f, 0.0f, 0.0f).z;
-		const float farDepth = -unproject(0.0f, 0.0f, 1.0f).z;
-		const float sliceDepth = std::clamp(shadowDistance, nearDepth + 0.01f, std::max(farDepth, nearDepth + 0.01f));
-		const float t = (sliceDepth - nearDepth) / std::max(farDepth - nearDepth, 1e-4f);
+	glm::uvec2 GetShadowAtlasTileOrigin(const ShadowAtlasLayout& layout, int cascade) {
+		const int index = std::clamp(cascade, 0, layout.Columns * layout.Rows - 1);
+		return { static_cast<uint32_t>(index % layout.Columns) * layout.TileSize,
+			static_cast<uint32_t>(index / layout.Columns) * layout.TileSize };
+	}
 
-		glm::vec3 corners[8];
-		int count = 0;
-		for (float y : { -1.0f, 1.0f }) {
-			for (float x : { -1.0f, 1.0f }) {
-				const glm::vec3 nearCorner = unproject(x, y, 0.0f);
-				const glm::vec3 farCorner = unproject(x, y, 1.0f);
-				corners[count++] = glm::vec3(inverseView * glm::vec4(nearCorner, 1.0f));
-				corners[count++] = glm::vec3(inverseView * glm::vec4(glm::mix(nearCorner, farCorner, t), 1.0f));
+	glm::mat4 ToShadowAtlasMatrix(const glm::mat4& cascadeViewProjection, const ShadowAtlasLayout& layout, int cascade) {
+		const glm::vec2 origin = glm::vec2(GetShadowAtlasTileOrigin(layout, cascade));
+		const glm::vec2 size(static_cast<float>(layout.Width), static_cast<float>(layout.Height));
+		const glm::vec2 scale = glm::vec2(static_cast<float>(layout.TileSize)) / size;
+		const glm::vec2 min = origin / size;
+		glm::mat4 tile(1.0f);
+		tile[0][0] = scale.x;
+		tile[1][1] = scale.y;
+		tile[3][0] = 2.0f * min.x + scale.x - 1.0f;
+		// v grows downwards while clip y grows upwards.
+		tile[3][1] = 1.0f - 2.0f * min.y - scale.y;
+		return tile * cascadeViewProjection;
+	}
+
+	glm::vec4 GetShadowAtlasTileRect(const ShadowAtlasLayout& layout, int cascade) {
+		const glm::vec2 origin = glm::vec2(GetShadowAtlasTileOrigin(layout, cascade));
+		const glm::vec2 size(static_cast<float>(std::max(layout.Width, 1u)), static_cast<float>(std::max(layout.Height, 1u)));
+		const glm::vec2 min = (origin + 0.5f) / size;
+		const glm::vec2 max = (origin + static_cast<float>(layout.TileSize) - 0.5f) / size;
+		return { min, max };
+	}
+
+	ShadowCascadeSelection SelectShadowCascade(float cameraDistance,
+		const std::array<float, k_MaxShadowCascades>& farDistances, int count) {
+		count = std::clamp(count, 1, k_MaxShadowCascades);
+		ShadowCascadeSelection selection;
+		selection.Cascade = count - 1;
+		for (int i = 0; i < count - 1; ++i) {
+			if (cameraDistance < farDistances[static_cast<size_t>(i)]) {
+				selection.Cascade = i;
+				break;
 			}
 		}
-
-		glm::vec3 center(0.0f);
-		for (const glm::vec3& corner : corners) center += corner;
-		center /= 8.0f;
-		float radius = 0.0f;
-		for (const glm::vec3& corner : corners) radius = std::max(radius, glm::length(corner - center));
-		// Quantized so the projection size, and with it the texel grid, only changes on large FOV/aspect edits.
-		radius = std::max(std::ceil(radius * 4.0f) / 4.0f, 0.5f);
-
-		glm::vec3 direction = glm::length(lightDirection) > 1e-6f ? glm::normalize(lightDirection) : glm::vec3(0.0f, -1.0f, 0.0f);
-		const glm::vec3 up = std::abs(direction.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
-		const glm::mat4 rotation = glm::lookAtRH(glm::vec3(0.0f), direction, up);
-
-		const float texel = (2.0f * radius) / static_cast<float>(std::max(resolution, 1u));
-		glm::vec3 lightSpaceCenter = glm::vec3(rotation * glm::vec4(center, 1.0f));
-		lightSpaceCenter.x = std::floor(lightSpaceCenter.x / texel) * texel;
-		lightSpaceCenter.y = std::floor(lightSpaceCenter.y / texel) * texel;
-		const glm::vec3 snappedCenter = glm::vec3(glm::inverse(rotation) * glm::vec4(lightSpaceCenter, 1.0f));
-
-		// Casters up to two radii beyond the slice (towards the light) still land in the map.
-		const float casterMargin = radius * 2.0f;
-		const glm::vec3 eye = snappedCenter - direction * (radius + casterMargin);
-		const glm::mat4 lightView = glm::lookAtRH(eye, snappedCenter, up);
-		const float depthRange = 2.0f * radius + casterMargin;
-		const glm::mat4 lightProjection = glm::orthoRH_ZO(-radius, radius, -radius, radius, 0.0f, depthRange);
-
-		if (outTexelWorldSize) *outTexelWorldSize = texel;
-		if (outDepthRange) *outDepthRange = depthRange;
-		return lightProjection * lightView;
+		if (selection.Cascade < count - 1) {
+			const float end = farDistances[static_cast<size_t>(selection.Cascade)];
+			const float blend = std::clamp((cameraDistance - end * (1.0f - k_CascadeBlendFraction))
+				/ std::max(end * k_CascadeBlendFraction, 1e-6f), 0.0f, 1.0f);
+			if (blend > 0.0f) {
+				selection.Next = selection.Cascade + 1;
+				selection.Blend = blend;
+			}
+		}
+		return selection;
 	}
 
 }

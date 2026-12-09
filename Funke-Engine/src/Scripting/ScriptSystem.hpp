@@ -1,4 +1,5 @@
 #pragma once
+#include <span>
 #include "Scene/Entity.hpp"
 #include "Scene/SceneSystem.hpp"
 #include "Scripting/NativeScriptHost.hpp"
@@ -17,6 +18,8 @@ namespace Funke {
 	struct Collision2D;
 	struct Collision3D;
 	enum class CollisionPhase3D : int;
+
+	class ScriptLanguageHost;
 
 	class FUNKE_API ScriptSystem : public SceneSystem {
 	public:
@@ -69,6 +72,11 @@ namespace Funke {
 		float GetActiveRebuildElapsedSeconds() const;
 
 		static NativeScriptHost& GetNativeHost();
+
+		// For dispatch-style hosts (ScriptLanguageHost defaults): OnDestroy for every instance of `host` in the scene,
+		// and Enable for its instances on a freshly instantiated subtree.
+		static void DispatchSceneTeardown(ScriptLanguageHost& host, Scene& scene);
+		static void DispatchSubtreeEnable(ScriptLanguageHost& host, Scene& scene, std::span<const EntityHandle> entities);
 		static Process::Result BuildNativeScripts(const std::string& projectDirectory,
 			const std::string& targetName, const std::string& configuration,
 			const std::string& profile = "DEVELOPMENT", const std::string& buildFolder = "build",
@@ -80,7 +88,20 @@ namespace Funke {
 		// Editor: rebuilds when the C# defines change (another build profile platform, profile or custom defines).
 		void PollScriptDefines();
 		static void TeardownManagedScripts(Scene& scene);
-		void TeardownNativeScripts(Scene& scene);
+		static void TeardownNativeScripts(Scene& scene);
+
+		// The C# and native C++ hosts (ScriptBuiltInHosts.cpp) work on the state below; ScriptSystem.cpp reaches
+		// them only through ScriptHosts.
+		friend class ManagedScriptLanguageHost;
+		friend class NativeScriptLanguageHost;
+		static void StartManagedRuntime();
+		static void StartManagedProject(ScriptSystem* system);
+		static void AwakeManagedScene(Scene& scene, bool firstScene);
+		static void FinishManagedRebuild(ScriptSystem* system);
+		static void ShutdownManaged();
+		static void StartNativeProject(ScriptSystem* system);
+		static void FinishNativeRebuild(ScriptSystem* system);
+		static void ShutdownNative();
 
 		static inline bool m_SuppressRecompile = false;
 		static inline bool m_AutoRecompileEnabled = true;

@@ -265,7 +265,7 @@ foreach ($license in $licenseFiles) {
 $profilerDefines = ""
 $profilerLibraries = ""
 if ($profilerEnabled) {
-    $profilerDefines = "FUNKE_PROFILER_ENABLED;TRACY_ENABLE;TRACY_IMPORTS;TRACY_ON_DEMAND;"
+    $profilerDefines = "FUNKE_PROFILER_ENABLED;TRACY_ENABLE;TRACY_IMPORTS;TRACY_ON_DEMAND;TRACY_DISALLOW_HW_TIMER;TRACY_NO_CALLSTACK;"
     $profilerLibraries = "Tracy.lib;"
 }
 

@@ -79,6 +79,20 @@
 #error Physics modules require their dimension module
 #endif
 
+// Script languages (EngineModules.json "scripting"). Builds that don't name them get both whenever the engine
+// has scripting; a runtime without a language passes =0 and leaves its host out.
+#ifndef FUNKE_WITH_CSHARP
+#define FUNKE_WITH_CSHARP FUNKE_WITH_SCRIPTING
+#endif
+
+#ifndef FUNKE_WITH_BOLT
+#define FUNKE_WITH_BOLT FUNKE_WITH_SCRIPTING
+#endif
+
+#if (FUNKE_WITH_CSHARP || FUNKE_WITH_BOLT) && !FUNKE_WITH_SCRIPTING
+#error Script languages require the scripting module
+#endif
+
 #if !FUNKE_WITH_RENDER && !FUNKE_WITH_AUDIO && !FUNKE_WITH_PHYSICS && !FUNKE_WITH_SCRIPTING && !FUNKE_WITH_EDITOR
 #define FUNKE_CORE_ONLY 1
 #else

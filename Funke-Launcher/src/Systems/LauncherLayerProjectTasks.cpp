@@ -208,7 +208,6 @@ artifacts/
 		ResetCreateProjectTask();
 
 		m_CreateError.clear();
-		m_CloseCreatePopup = false;
 		m_IsCreating = true;
 
 		{
@@ -330,14 +329,10 @@ artifacts/
 
 		m_IsCreating = false;
 
-		if (!success) {
-			m_CreateError = error;
-			ResetCreateProjectTask(false);
-			return;
-		}
-
-		if (!createdProject.has_value()) {
-			m_CreateError = "Project creation finished without a project result.";
+		if (!success || !createdProject.has_value()) {
+			m_CreateError = success ? std::string("Project creation finished without a project result.") : error;
+			// The form shows its own error; anywhere else the failure would go unnoticed.
+			if (m_ActivePage != LauncherPage::NewProject) ShowError(m_CreateError);
 			ResetCreateProjectTask(false);
 			return;
 		}
@@ -349,7 +344,9 @@ artifacts/
 			FNK_WARN_TAG("Launcher", "Project created, but the initial script build failed (exit code {}).", buildExitCode);
 		}
 
-		m_CloseCreatePopup = true;
+		// Back to the project list with the new project selected; the panel opens it once this frame's page is drawn.
+		if (m_ActivePage == LauncherPage::NewProject) m_ActivePage = LauncherPage::Projects;
+		m_SelectedProjectPath = createdProject->RootDirectory;
 		m_PendingCreatedProjectOpen = LauncherProjectEntry{ createdProject->Name, createdProject->RootDirectory };
 		ResetCreateProjectTask(false);
 	}

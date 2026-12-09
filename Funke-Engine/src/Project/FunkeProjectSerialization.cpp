@@ -1,7 +1,7 @@
 #include "pch.hpp"
 #include "Project/FunkeProject.hpp"
 #if FUNKE_WITH_SCRIPTING
-#include "Scripting/BoltScriptHost.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #endif
 #include "Project/FunkeProjectInternal.hpp"
 #include "Collections/AspectRatio.hpp"
@@ -289,7 +289,7 @@ namespace Funke {
 
 	static bool ValidateProjectJsonStructure(const Json::Value& root, int formatVersion, std::string& outError) {
 		if (formatVersion >= 2 && !root.FindMember("modules")) {
-			outError = "Project format 2 requires an explicit 'modules' array (empty is allowed)";
+			outError = "Project format 2 and newer require an explicit 'modules' array (empty is allowed)";
 			return false;
 		}
 		auto require = [&](std::string_view name, auto predicate, std::string_view expected) {
@@ -685,6 +685,7 @@ namespace Funke {
 			graphics.AddMember("particleQuality", std::string(ParticleQualityToString(project.Graphics.ParticleQuality)));
 			graphics.AddMember("shadowQuality", std::string(ShadowQualityToString(project.Graphics.ShadowQuality)));
 			graphics.AddMember("shadowDistance", project.Graphics.ShadowDistance);
+			graphics.AddMember("shadowCascades", project.Graphics.ShadowCascades);
 			graphics.AddMember("maxLights", project.Graphics.MaxLights);
 			graphics.AddMember("exposure", project.Graphics.Exposure);
 			graphics.AddMember("toneMapping", std::string(ToneMappingToString(project.Graphics.ToneMapping)));
@@ -1234,6 +1235,8 @@ namespace Funke {
 						project.Graphics.ShadowQuality = ShadowQualityFromString(v->AsStringOr("Medium"));
 					if (const Json::Value* v = graphics->FindMember("shadowDistance"))
 						project.Graphics.ShadowDistance = static_cast<float>(v->AsDoubleOr(project.Graphics.ShadowDistance));
+					if (const Json::Value* v = graphics->FindMember("shadowCascades"))
+						project.Graphics.ShadowCascades = v->AsIntOr(project.Graphics.ShadowCascades);
 					if (const Json::Value* v = graphics->FindMember("maxLights"))
 						project.Graphics.MaxLights = v->AsIntOr(project.Graphics.MaxLights);
 					if (const Json::Value* v = graphics->FindMember("exposure"))
@@ -1415,6 +1418,9 @@ namespace Funke {
 		if (sourceFormatVersion < 2) {
 			project.Modules = EngineModules::ExpandLegacySelection(project.Modules);
 		}
+		if (sourceFormatVersion < 3) {
+			project.Modules = EngineModules::AddLegacyScripting(project.Modules);
+		}
 
 		if (performMigrations && sourceFormatVersion < FunkeProject::k_CurrentProjectFormatVersion) {
 			const std::filesystem::path backupPath = GetMigrationBackupPath(Path::FromUtf8(configPath), sourceFormatVersion);
@@ -1444,10 +1450,14 @@ namespace Funke {
 			}
 		}
 
+		// Tooling files only for the script languages the project uses.
 		if (performMigrations) {
 #if FUNKE_WITH_SCRIPTING
-			BoltScriptHost::EnsureEditorProject(Path::FromUtf8(project.RootDirectory));
+			ScriptHosts::EnsureEditorProjects(Path::FromUtf8(project.RootDirectory),
+				[&project](EngineModule module) { return project.HasModule(EngineModules::GetId(module)); });
 #endif
+		}
+		if (performMigrations && project.HasModule(EngineModules::k_IdCSharp)) {
 			std::string toolingError;
 			if (!EnsureManagedSdkGlobalJson(project, &toolingError)) return fail(toolingError);
 			if (!EnsureManagedSolutionHeader(project, &toolingError)) return fail(toolingError);

@@ -109,6 +109,25 @@ namespace Funke::GameBuilder {
 			return {};
 		}
 
+		// Share of the icon's width the Funke logo keeps on phones: it then sits inside the launcher's safe zone
+		// (a circle of 66 of the 72 visible dp).
+		constexpr float k_MobileDefaultIconScale = 0.66f;
+
+		// Same-size square with the image scaled down around the centre and a transparent margin.
+		std::unique_ptr<ImageData> PadIcon(const ImageData& square, float scale) {
+			const int size = square.Width;
+			const int inner = std::clamp(static_cast<int>(std::lround(size * scale)), 1, size);
+			std::unique_ptr<ImageData> scaled = ImageProcessing::FitSquare(square, inner);
+			if (!scaled) return nullptr;
+			std::vector<unsigned char> canvas(static_cast<size_t>(size) * size * 4, 0);
+			const int offset = (size - inner) / 2;
+			for (int y = 0; y < inner; ++y) {
+				std::memcpy(&canvas[(static_cast<size_t>(y + offset) * size + offset) * 4],
+					scaled->Pixels + static_cast<size_t>(y) * inner * 4, static_cast<size_t>(inner) * 4);
+			}
+			return std::make_unique<ImageData>(size, size, std::move(canvas));
+		}
+
 		bool WritePng(const std::filesystem::path& path, const ImageData& image) {
 			std::vector<std::uint8_t> bytes;
 			const auto append = [](void* context, void* data, int length) {
@@ -392,6 +411,8 @@ namespace Funke::GameBuilder {
 			RuntimeVariant variant;
 			for (EngineModule module : k_AllEngineModules) {
 				const std::string option(EngineModules::GetOption(module));
+				// No reduced runtime exists for it; the full one only skips loading it.
+				if (option.empty()) continue;
 				if (project.HasModule(EngineModules::GetId(module))) {
 					variant.Id += (variant.Id.empty() ? "" : "-") + option;
 				}
@@ -448,8 +469,54 @@ namespace Funke::GameBuilder {
 			return engineRoot / "premake" / "generated" / ("variant-" + variant.Id);
 		}
 
-		// Regenerated on every build: cheap, and it picks up engine sources added since the last one.
+		// What premake reads: its options, every *.lua, and the directories its globs walk (a directory's write time
+		// changes when a file inside is added, removed or renamed). Equal stamps mean regenerating would change nothing.
+		std::string ComputeVariantWorkspaceStamp(const std::filesystem::path& engineRoot, const RuntimeVariant& variant) {
+			std::string stamp = variant.Id;
+			for (const std::string& option : variant.PremakeOptions) stamp += '|' + option;
+			std::error_code ec;
+			auto addTime = [&](const std::filesystem::path& path) {
+				const auto time = std::filesystem::last_write_time(path, ec);
+				stamp += '\n' + Path::ToUtf8(path) + '=' + std::to_string(ec ? 0 : time.time_since_epoch().count());
+				ec.clear();
+			};
+			static constexpr std::string_view k_Skipped[] = { "bin", "bin-int", "obj", "generated", ".git", ".vs" };
+			auto walk = [&](const std::filesystem::path& root, bool directoriesToo) {
+				if (!std::filesystem::is_directory(root, ec)) { ec.clear(); return; }
+				if (directoriesToo) addTime(root);
+				std::filesystem::recursive_directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec), end;
+				for (; !ec && it != end; it.increment(ec)) {
+					const std::string name = Path::ToUtf8(it->path().filename());
+					if (it->is_directory(ec)) {
+						if (std::find(std::begin(k_Skipped), std::end(k_Skipped), name) != std::end(k_Skipped)) { it.disable_recursion_pending(); continue; }
+						if (directoriesToo) addTime(it->path());
+					}
+					else if (it->path().extension() == ".lua") addTime(it->path());
+				}
+				ec.clear();
+			};
+			for (std::filesystem::directory_iterator it(engineRoot, ec), end; !ec && it != end; it.increment(ec)) {
+				if (it->path().extension() == ".lua") addTime(it->path());
+				// Each premake project lives in a top-level folder with its own premake5.lua.
+				else if (it->is_directory(ec) && std::filesystem::exists(it->path() / "premake5.lua", ec)) walk(it->path(), true);
+				ec.clear();
+			}
+			walk(engineRoot / "premake", false);
+			return stamp;
+		}
+
+		// Skipped when nothing premake reads changed since the last generation (it cost ~2.5 s of every build).
 		bool GenerateRuntimeVariantWorkspace(const std::filesystem::path& engineRoot, const RuntimeVariant& variant) {
+			const std::filesystem::path workspace = GetRuntimeVariantWorkspace(engineRoot, variant);
+			const std::filesystem::path stampFile = workspace / "funke-variant.stamp";
+			const std::string stamp = ComputeVariantWorkspaceStamp(engineRoot, variant);
+			{
+				std::error_code ec;
+				std::ifstream in(stampFile, std::ios::binary);
+				const std::string previous((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+				if (!previous.empty() && previous == stamp
+					&& std::filesystem::exists(workspace / "Funke-Runtime" / "Funke-Runtime.vcxproj", ec)) return true;
+			}
 			const std::string premakePath = FunkeProject::GetPremakePath();
 			if (premakePath.empty()) {
 				FNK_WARN_TAG("Build", "premake5 was not found; cannot generate the '{}' runtime variant.", variant.Id);
@@ -468,6 +535,7 @@ namespace Funke::GameBuilder {
 					variant.Id, generation.ExitCode, generation.Output);
 				return false;
 			}
+			std::ofstream(stampFile, std::ios::binary | std::ios::trunc) << stamp;
 			return true;
 		}
 
@@ -1332,6 +1400,7 @@ namespace Funke::GameBuilder {
 		// wherever the source lived (outside Assets, funke:, absolute) and in any format (.ico included).
 		std::filesystem::path appIconSource;
 		std::unique_ptr<ImageData> appIcon;
+		bool usesDefaultIcon = false;
 		{
 			std::string resolved = SplashAssetResolve::Resolve(project->AppIconPath, &*project);
 			if (resolved.empty() && !project->AppIconPath.empty()) {
@@ -1343,7 +1412,10 @@ namespace Funke::GameBuilder {
 #else
 			const bool needsDefaultIcon = true;
 #endif
-			if (resolved.empty() && needsDefaultIcon) resolved = SplashAssetResolve::DefaultLogoPath();
+			if (resolved.empty() && needsDefaultIcon) {
+				resolved = SplashAssetResolve::DefaultLogoPath();
+				usesDefaultIcon = !resolved.empty();
+			}
 			if (!resolved.empty()) {
 				appIconSource = std::filesystem::path(resolved);
 				appIcon = ImageProcessing::LoadFile(appIconSource);
@@ -1356,6 +1428,10 @@ namespace Funke::GameBuilder {
 			// 1024 covers the largest store/dock size; smaller sources are not upscaled.
 			const int size = std::min(1024, std::max(appIcon->Width, appIcon->Height));
 			std::unique_ptr<ImageData> square = ImageProcessing::FitSquare(*appIcon, size);
+			// The Funke logo reaches the edge of its image; phone launchers mask icons to a circle or squircle and
+			// would cut its ears and muzzle. A game's own icon is staged as drawn.
+			const bool mobileTarget = targetPlatform == BuildPlatform::Android || targetPlatform == BuildPlatform::IOS;
+			if (square && usesDefaultIcon && mobileTarget) square = PadIcon(*square, k_MobileDefaultIconScale);
 			hasStagedAppIcon = square && WritePng(stagedAppIcon, *square)
 				&& PatchStagedProjectMember(contentDir / "project.json", "appIcon", "AppIcon.png");
 			if (!hasStagedAppIcon) FNK_WARN_TAG("Build", "Failed to stage the app icon.");
@@ -1417,6 +1493,16 @@ namespace Funke::GameBuilder {
 			failBuild("Scenes use disabled engine modules");
 			return result;
 		}
+		// Scripts of a language the project switched off would be attached but never run.
+		if (const std::vector<std::string> disabledScripts = project->FindDisabledLanguageScripts(); !disabledScripts.empty()) {
+			FNK_ERROR_TAG("Build", "The project has scripts of a language it does not enable. Enable {} or {} "
+				"(Package Manager > Engine Modules) or remove the scripts:", EngineModules::k_IdCSharp, EngineModules::k_IdBolt);
+			for (const std::string& script : disabledScripts) {
+				FNK_ERROR_TAG("Build", "  {}", script);
+			}
+			failBuild("Scripts of a disabled language");
+			return result;
+		}
 		const BuildOutputSafety::DirectoryFingerprint postCopyFingerprint =
 			BuildOutputSafety::CaptureDirectoryFingerprint(project->AssetsDirectory);
 		if (!(assetInputFingerprint == postCopyFingerprint)) {
@@ -1437,6 +1523,8 @@ namespace Funke::GameBuilder {
 			FunkePackageInstaller::EnumerateAll(project->RootDirectory);
 		std::vector<std::string> engineNativePackageTargets;
 		std::vector<const FunkePackageManifest*> projectLocalPackageManifests;
+		// Off: nothing of the C# runtime is compiled, staged or bundled.
+		const bool managedScripting = project->HasModule(EngineModules::k_IdCSharp);
 		bool hasManagedPackages = false;
 		bool hasNativePackages = false;
 		for (const std::string& packageName : project->Packages) {
@@ -1481,7 +1569,7 @@ namespace Funke::GameBuilder {
 		}
 
 #if FUNKE_WITH_SCRIPTING
-		if (!engineRoot.empty() && installation.SourceBuild) {
+		if (managedScripting && !engineRoot.empty() && installation.SourceBuild) {
 			const std::filesystem::path scriptCoreProject =
 				engineRoot / "Funke-ScriptCore" / "Funke-ScriptCore.csproj";
 			const std::filesystem::path scriptCoreSources = engineRoot / "Funke-ScriptCore" / "Source";
@@ -1566,7 +1654,21 @@ namespace Funke::GameBuilder {
 			FunkePackageInstaller::RegeneratePackageReferences(*project);
 		}
 
-		const bool hasManagedProject = std::filesystem::exists(project->CsprojPath);
+		const bool hasManagedProject = managedScripting && std::filesystem::exists(project->CsprojPath);
+		if (managedScripting && !hasManagedPackages && !project->HasScriptSources(".cs")) {
+			FNK_WARN_TAG("Build", "{} is enabled, but the project has no C# scripts and no package with a C# layer. "
+				"Disable it (Package Manager > Engine Modules) to leave the .NET runtime out of the export.", EngineModules::k_IdCSharp);
+		}
+		if (project->HasModule(EngineModules::k_IdBolt) && boltSources.empty()) {
+			// Desktop exports only skip loading the host; a platform package compiles it into the game.
+			if (platformPackageBuild) {
+				FNK_WARN_TAG("Build", "{} is enabled, but the export contains no Bolt scripts. Disable it "
+					"(Package Manager > Engine Modules) to compile the Bolt host out of this build.", EngineModules::k_IdBolt);
+			}
+			else {
+				FNK_INFO_TAG("Build", "{} is enabled, but the export contains no Bolt scripts.", EngineModules::k_IdBolt);
+			}
+		}
 		if (hasManagedProject) {
 			report(0.10f, "Compiling C# scripts");
 			FNK_INFO_TAG("Build", "Compiling C# scripts...");
@@ -1971,7 +2073,7 @@ namespace Funke::GameBuilder {
 		// Package builds do not rebuild Funke-Runtime, so its ScriptCore copy can predate the one this build just
 		// compiled; staging that copy breaks the interop layout check against the engine compiled from source.
 		const std::filesystem::path freshScriptCoreDir = runtimeOutputDirectory.parent_path() / "Funke-ScriptCore";
-		const std::filesystem::path scriptCoreDir =
+		const std::filesystem::path scriptCoreDir = !managedScripting ? std::filesystem::path{} :
 			BuildOutputSafety::FindFirstCompleteArtifactDirectory({
 				platformPackageBuild ? freshScriptCoreDir : runtimeOutputDirectory,
 				platformPackageBuild ? runtimeOutputDirectory : freshScriptCoreDir,
@@ -1981,11 +2083,15 @@ namespace Funke::GameBuilder {
 				"Funke-ScriptCore.runtimeconfig.json",
 				"Funke-ScriptCore.deps.json",
 			});
-		if (scriptCoreDir.empty()) {
+		if (!managedScripting) {
+			FNK_INFO_TAG("Build", "C# scripting is off: the export carries no .NET runtime files.");
+		}
+		else if (scriptCoreDir.empty()) {
 			FNK_ERROR_TAG("Build", "No complete Funke-ScriptCore artifact set is available.");
 			failBuild("Scripting runtime artifacts unavailable");
 			return result;
 		}
+		if (managedScripting) {
 		if (!copyRequiredFile(scriptCoreDir / "Funke-ScriptCore.dll",
 			contentDir / "Funke-ScriptCore.dll", "Funke-ScriptCore.dll")) return result;
 		if (!copyRequiredFile(scriptCoreDir / "Funke-ScriptCore.runtimeconfig.json",
@@ -1995,7 +2101,8 @@ namespace Funke::GameBuilder {
 		if (buildConfiguration == "Debug") {
 			copyFile(scriptCoreDir / "Funke-ScriptCore.pdb", contentDir / "Funke-ScriptCore.pdb", "Funke-ScriptCore.pdb", false);
 		}
-		if (!platformPackageBuild && request.BundleDotNetRuntime) {
+		}
+		if (managedScripting && !platformPackageBuild && request.BundleDotNetRuntime) {
 			report(0.68f, "Including .NET runtime");
 			std::string runtimeError;
 			if (!DotNetRuntimeBundle::StageInstalled(contentDir / "Funke-ScriptCore.runtimeconfig.json",
@@ -2006,7 +2113,12 @@ namespace Funke::GameBuilder {
 			}
 		}
 #if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
+		// Windows delay-loads nethost.dll; the macOS engine library links libnethost.dylib and cannot start without it.
+#if defined(FNK_PLATFORM_WINDOWS)
+		if (managedScripting && !platformPackageBuild) {
+#else
 		if (!platformPackageBuild) {
+#endif
 			const std::string netHostFilename = GetNetHostRuntimeFilename();
 			const std::filesystem::path netHostSource = runtimeOutputDirectory / netHostFilename;
 			if (!copyRequiredFile(netHostSource, outDir / netHostFilename, netHostFilename)) return result;
@@ -2035,6 +2147,11 @@ namespace Funke::GameBuilder {
 			FNK_ERROR_TAG("Build", "Failed to stage redistribution licenses: {}", licenseCopy.Error);
 			failBuild("License staging failed");
 			return result;
+		}
+		if (!managedScripting) {
+			// No .NET file ships, so its notices do not either.
+			std::error_code noticeError;
+			std::filesystem::remove_all(contentDir / "Licenses" / "DotNet", noticeError);
 		}
 		const auto lz4License = !engineRoot.empty() && std::filesystem::is_regular_file(engineRoot / "vendor/lz4/LICENSE")
 			? engineRoot / "vendor/lz4/LICENSE" : licenseSource / "LZ4/LICENSE";
@@ -2323,7 +2440,12 @@ namespace Funke::GameBuilder {
 			platformRequest.Version = project->BuildVersion.empty() ? std::string("1.0.0") : project->BuildVersion;
 			platformRequest.Company = project->BuildCompany;
 			platformRequest.EntityBits = project->EntityBits;
-			platformRequest.Modules = EngineModules::Resolve(project->Modules);
+			for (const std::string& id : EngineModules::Resolve(project->Modules)) {
+				const std::optional<EngineModule> module = EngineModules::FromId(id);
+				if (!module || !EngineModules::IsScriptingModule(*module)) platformRequest.Modules.push_back(id);
+			}
+			if (managedScripting) platformRequest.Scripting.emplace_back("csharp");
+			if (project->HasModule(EngineModules::k_IdBolt)) platformRequest.Scripting.emplace_back("bolt");
 			platformRequest.Options = std::move(request.PlatformOptions);
 			platformRequest.AppId = project->GetApplicationIdentifier();
 			if (hasStagedAppIcon) platformRequest.IconPath = stagedAppIcon;

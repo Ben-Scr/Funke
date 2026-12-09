@@ -8,7 +8,9 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#ifdef FUNKE_PLAYER_MONO
 #include "MonoScriptRuntime.hpp"
+#endif
 #include "Packages/StaticPackages.hpp"
 #include "Serialization/Path.hpp"
 
@@ -28,10 +30,12 @@ extern "C" void FunkeRegisterStaticPackages();
 namespace {
 	constexpr const char* k_Tag = "Funke";
 
+#ifdef FUNKE_PLAYER_MONO
 	// [DllImport("Pkg.<Name>.Native")] targets live in libmain.so; anything else falls back to dlopen.
 	const void* ResolveStaticPInvoke(const char* libraryName, const char* entryPoint) {
 		return Funke::StaticPackages::FindSymbol(libraryName, entryPoint);
 	}
+#endif
 
 	void LogError(const std::string& message) {
 		__android_log_write(ANDROID_LOG_ERROR, k_Tag, message.c_str());
@@ -104,11 +108,14 @@ int main(int argc, char** argv) {
 
 	FunkeRegisterStaticPackages();
 
+	// Absent when the project switched C# scripting off: the APK then carries no Mono runtime.
+#ifdef FUNKE_PLAYER_MONO
 	FunkeMonoConfig mono;
 	mono.AssembliesDir = (payloadDir / "managed").string();
 	mono.RuntimeIdentifier = "android-arm64";
 	mono.PInvokeResolver = &ResolveStaticPInvoke;
 	FunkeScriptRuntimeMono_Register(mono);
+#endif
 
 	std::vector<char*> args(argv, argv + argc);
 	if (args.empty()) {

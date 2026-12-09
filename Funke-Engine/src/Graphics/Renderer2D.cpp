@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Scene/EditorVisibility.hpp"
 #include "Diagnostics/DebugStats.hpp"
 #include "Graphics/Renderer2D.hpp"
 
@@ -373,6 +374,7 @@ namespace Funke {
 				scene.MarkStaticRenderDataDirty();
 				return;
 			}
+			if (EditorVisibility::IsHidden(registry, entry.Entity)) return;
 
 			const auto& transform = registry.get<Transform2DComponent>(entry.Entity);
 			const auto& sprite = registry.get<SpriteRendererComponent>(entry.Entity);
@@ -457,6 +459,7 @@ namespace Funke {
 			std::uint32_t drawIndex = k_TerrainDrawIndexBase;
 			auto view = scene.GetRegistry().view<TerrainRenderer2DComponent, Transform2DComponent>(entt::exclude<DisabledTag>);
 			for (auto entity : view) {
+				if (EditorVisibility::IsHidden(scene.GetRegistry(), entity)) continue;
 				auto& terrain = view.get<TerrainRenderer2DComponent>(entity);
 				const auto& transform = view.get<Transform2DComponent>(entity);
 				const std::vector<Vec2>& points = terrain.Points;
@@ -554,6 +557,7 @@ namespace Funke {
 			uint32_t dynamicDrawIndex = 0;
 			for (auto entity : group) {
 				uint32_t currentDrawIndex = dynamicDrawIndex++;
+				if (EditorVisibility::IsHidden(registry, entity)) continue;
 				if (staticGrid) {
 					auto drawIndexIt = staticGrid->DrawIndices.find(static_cast<uint32_t>(entity));
 					if (drawIndexIt != staticGrid->DrawIndices.end()) {
@@ -627,6 +631,7 @@ namespace Funke {
 			auto particleView = scene.GetRegistry().view<ParticleSystem2DComponent>(entt::exclude<DisabledTag>);
 			for (auto entity : particleView) {
 				if (particleQuality == ParticleQualityLevel::Off) break;
+				if (EditorVisibility::IsHidden(scene.GetRegistry(), entity)) continue;
 				const auto& particleSystem = particleView.get<ParticleSystem2DComponent>(entity);
 				const TextureHandle texture = particleSystem.GetTextureHandle();
 				const auto particles = particleSystem.GetParticles();

@@ -4,6 +4,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <cstdint>
 #include <vector>
 
@@ -56,5 +57,67 @@ namespace Funke::Lighting3D {
 	FUNKE_API glm::mat4 ComputeDirectionalShadowMatrix(const glm::mat4& cameraView, const glm::mat4& cameraProjection,
 		const glm::vec3& lightDirection, float shadowDistance, uint32_t resolution,
 		float* outTexelWorldSize = nullptr, float* outDepthRange = nullptr);
+
+	// Cascaded shadow maps for the main directional light. Cascade i covers every visible point up to its far
+	// distance from the camera, so a point is always inside the cascade its distance selects and inside the next
+	// one. The "mesh" WGSL and the custom-shader preludes mirror SelectShadowCascade.
+	inline constexpr int k_MaxShadowCascades = 4;
+	// The last tenth of a cascade's reach blends linearly into the next cascade.
+	inline constexpr float k_CascadeBlendFraction = 0.1f;
+
+	// Far distance of each cascade as a share of the shadow distance: 1 | 0.25, 1 | 0.1, 0.3, 1 |
+	// 0.067, 0.2, 0.467, 1. Unused entries are 1. count is clamped to [1, k_MaxShadowCascades].
+	FUNKE_API std::array<float, k_MaxShadowCascades> GetCascadeSplitFractions(int count);
+
+	struct ShadowCascade {
+		// Camera-relative world -> light clip space of this cascade's own map.
+		glm::mat4 ViewProjection{ 1.0f };
+		// Distance from the camera where the cascade ends.
+		float FarDistance = 0.0f;
+		float TexelWorldSize = 0.0f;
+		float DepthRange = 1.0f;
+	};
+
+	struct ShadowCascadeSet {
+		int Count = 0;
+		std::array<ShadowCascade, k_MaxShadowCascades> Cascades;
+	};
+
+	// Every cascade is a texel-snapped bounding sphere of the camera frustum from the near plane to its far
+	// distance. The texel grid is snapped in absolute world space (cameraView is relative to worldOrigin), so it
+	// stays put when the render origin moves. All cascades start at the same plane towards the light: a caster
+	// that reaches the farthest cascade also reaches the nearer ones. One cascade equals
+	// ComputeDirectionalShadowMatrix.
+	FUNKE_API ShadowCascadeSet ComputeShadowCascades(const glm::mat4& cameraView, const glm::mat4& cameraProjection,
+		const glm::vec3& lightDirection, float shadowDistance, int cascadeCount, uint32_t tileResolution,
+		const glm::dvec3& worldOrigin = glm::dvec3(0.0));
+
+	// All cascades share one depth texture. One cascade uses the whole map of the shadow quality; two sit side by
+	// side and three or four in a 2x2 grid, each at half that resolution, so cascades never need more memory
+	// than the single map.
+	struct ShadowAtlasLayout {
+		uint32_t Width = 0;
+		uint32_t Height = 0;
+		uint32_t TileSize = 0;
+		int Columns = 1;
+		int Rows = 1;
+	};
+	FUNKE_API ShadowAtlasLayout GetShadowAtlasLayout(uint32_t qualityResolution, int cascadeCount);
+	// Texel origin of a cascade's tile (x, y from the top-left corner).
+	FUNKE_API glm::uvec2 GetShadowAtlasTileOrigin(const ShadowAtlasLayout& layout, int cascade);
+	// Cascade matrix whose clip xy lands in the cascade's atlas tile (uv = ndc * 0.5 + 0.5, v flipped).
+	FUNKE_API glm::mat4 ToShadowAtlasMatrix(const glm::mat4& cascadeViewProjection, const ShadowAtlasLayout& layout, int cascade);
+	// Atlas uv bounds of a tile, half a texel inside it so filtering never reads the neighbor: min.xy, max.xy.
+	FUNKE_API glm::vec4 GetShadowAtlasTileRect(const ShadowAtlasLayout& layout, int cascade);
+
+	struct ShadowCascadeSelection {
+		int Cascade = 0;
+		// Second cascade to sample, or -1.
+		int Next = -1;
+		// Weight of Next.
+		float Blend = 0.0f;
+	};
+	FUNKE_API ShadowCascadeSelection SelectShadowCascade(float cameraDistance,
+		const std::array<float, k_MaxShadowCascades>& farDistances, int count);
 
 }

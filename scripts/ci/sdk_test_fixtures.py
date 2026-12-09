@@ -18,7 +18,7 @@ def make_sdk(sdk: Path, *, native: bool = False, platform: str = "windows") -> N
     write(sdk / ("premake5.exe" if platform == "windows" else "premake5"))
     for name in ("project-packages.lua", "package-loader.lua", "fix_csharp_platforms.lua", "architecture.lua", "compat.lua"):
         write(sdk / "premake" / name)
-    write(sdk / "templates/Funke.Empty2D/template.json", "{}")
+    write(sdk / "templates/Funke.2D/template.json", "{}")
     for directory in ("Runtime-Development", "Runtime-Dist"):
         for name in (*sdk_manifest.PLATFORMS[platform], *sdk_manifest.SCRIPT_CORE_FILES):
             write(sdk / directory / name)

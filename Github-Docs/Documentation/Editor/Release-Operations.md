@@ -74,6 +74,8 @@ CI covers the installer smoke paths documented in the platform installer guides.
 
 Store each private symbol ZIP and its SHA-256 with the exact build ID in durable, access-controlled backup storage for the full supported release lifetime. A local working copy and GitHub's expiring CI artifacts are not that backup. Repeat this for the final signed build; an earlier candidate's symbols do not substitute for a later build's symbols.
 
+Symbol record for `2026.1.0-beta.1+67e570bf2940` (8 December 2026): `Funke-Editor-2026.1.0-beta.1+67e570bf2940-Windows-x64-symbols.zip`, 12 files, SHA-256 `79a3a7d79ff898f17862e93e32e50f6a1bdb6a6d2384f676e72e79858e61df2a`, taken from artifact `Funke-Private-Symbols-2026.1.0-beta.1+67e570bf2940` of run 43692056238. The project owner chose to keep it in `%USERPROFILE%\Funke-Symbols\2026.1.0-beta.1+67e570bf2940\` on the release machine, together with a `MANIFEST.txt`. Only the owner's account, SYSTEM and Administrators can read it. It is a single copy on one disk, with no off-machine backup.
+
 Review the signed assets, changelog, included licenses, final acceptance and backup record before publishing the draft. No publication is performed by the CI helper.
 
 For the approved first preview, review the unsigned artifacts and their known limitations before publishing as a pre-release. Keep the unresolved clean-machine cases explicitly pending; do not present the preview as production-qualified. Preserve the corresponding private symbols under the exact build ID in either case.

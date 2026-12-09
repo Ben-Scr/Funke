@@ -98,12 +98,12 @@ PATCHES = (
             PatchedFile(
                 "imgui.cpp",
                 "cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f",
-                "bf971d77b4a663369f84e29c3d75e30c3d9e0602",
+                "7c268e06a853d4521839136a320f409f0b1da075",
             ),
             PatchedFile(
                 "imgui.h",
                 "c32a6baf15dea7332cffda09721d272a4a23f673",
-                "9691841812f8623ad15fe570abfcfccda3a6615c",
+                "976a1bf1af4da3fbd0eae0e23c231e8e37811fda",
             ),
             PatchedFile(
                 "imgui_internal.h",
@@ -113,7 +113,7 @@ PATCHES = (
             PatchedFile(
                 "imgui_widgets.cpp",
                 "abcb02f2bbc5c97e968b3ec30a6aeae8f4cd1df9",
-                "46c863375a996ec0d661265b55155b97dcb6ba95",
+                "ccb2a9c0cd86aac41c9f37af9ebef01723ac0941",
             ),
         ),
     ),

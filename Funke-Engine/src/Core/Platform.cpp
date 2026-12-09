@@ -815,6 +815,8 @@ namespace Funke::Platform {
 	namespace {
 		std::mutex s_JavaMessageMutex;
 		std::deque<std::pair<std::string, std::string>> s_JavaMessages;
+		// Polled every frame on every platform; skips the lock while nothing is queued.
+		std::atomic<size_t> s_JavaMessageCount{ 0 };
 		// A stalled main thread must not let a chatty Java plugin grow the queue without bound.
 		constexpr size_t k_MaxJavaMessages = 1024;
 
@@ -900,11 +902,13 @@ namespace Funke::Platform {
 	}
 
 	bool PollJavaMessage(std::string& channel, std::string& message) {
+		if (s_JavaMessageCount.load(std::memory_order_acquire) == 0) return false;
 		std::lock_guard lock(s_JavaMessageMutex);
 		if (s_JavaMessages.empty()) return false;
 		channel = std::move(s_JavaMessages.front().first);
 		message = std::move(s_JavaMessages.front().second);
 		s_JavaMessages.pop_front();
+		s_JavaMessageCount.store(s_JavaMessages.size(), std::memory_order_release);
 		return true;
 	}
 
@@ -912,6 +916,7 @@ namespace Funke::Platform {
 		std::lock_guard lock(s_JavaMessageMutex);
 		if (s_JavaMessages.size() >= k_MaxJavaMessages) s_JavaMessages.pop_front();
 		s_JavaMessages.emplace_back(std::move(channel), std::move(message));
+		s_JavaMessageCount.store(s_JavaMessages.size(), std::memory_order_release);
 	}
 
 	const char* SharedLibraryExtension() {

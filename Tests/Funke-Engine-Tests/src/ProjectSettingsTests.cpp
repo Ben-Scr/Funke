@@ -67,7 +67,7 @@ TEST_CASE("FunkeProject threading settings round-trip and validate project JSON"
 		}
 	}
 	SUBCASE("counts are clamped safely and unknown settings survive edits") {
-		REQUIRE(File::WriteAllText(projectFile, R"({"projectFormatVersion":2,"name":"Threading","engineVersion":"2026.1.0","modules":[],"threading":{"workerCount":1e30,"physics3DWorkerCount":-1e30,"parallelParticles":false,"futureSetting":"kept"}})"));
+		REQUIRE(File::WriteAllText(projectFile, R"({"projectFormatVersion":3,"name":"Threading","engineVersion":"2026.1.0","modules":[],"threading":{"workerCount":1e30,"physics3DWorkerCount":-1e30,"parallelParticles":false,"futureSetting":"kept"}})"));
 		REQUIRE_MESSAGE(FunkeProject::TryLoad(root.string(), loaded, &error, false), error);
 		CHECK(loaded.Threading.WorkerCount == 32);
 		CHECK(loaded.Threading.Physics3DWorkerCount == -1);
@@ -443,7 +443,7 @@ TEST_CASE("FunkeProject validates module IDs without enabling optional modules o
 	} cleanup{ root, EngineModules::GetActiveIds() };
 	EngineModules::Configure({});
 	const std::string projectFile = Path::ToUtf8(root / "project.json");
-	const std::string prefix = R"({"projectFormatVersion":2,"name":"ModuleValidation","engineVersion":"2026.1.0")";
+	const std::string prefix = R"({"projectFormatVersion":3,"name":"ModuleValidation","engineVersion":"2026.1.0")";
 	for (const std::string& modules : { R"("Funke.2D")", "null", "{}", "[42]", "[null]", R"(["Funke.3d"])", R"([""])" }) {
 		CAPTURE(modules);
 		const std::string source = prefix + ",\"modules\":" + modules + "}";
@@ -907,4 +907,91 @@ TEST_CASE("Physics layers: Default is reserved when loading and saving project s
     CHECK(reloaded.PhysicsLayers.Names[0] == "Default");
     CHECK(reloaded.PhysicsLayers.Names[1] == expectedSecondName);
     CHECK(reloaded.PhysicsLayers.CollisionMasks == loaded.PhysicsLayers.CollisionMasks);
+}
+
+TEST_CASE("FunkeProject format 3 selects the script languages and older projects keep both") {
+	namespace fs = std::filesystem;
+	const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+	const fs::path root = fs::temp_directory_path() / ("FunkeScriptingModules_" + std::to_string(suffix));
+	fs::create_directories(root / "Assets" / "Scripts");
+	struct Cleanup {
+		fs::path Root;
+		~Cleanup() { std::error_code error; fs::remove_all(Root, error); }
+	} cleanup{ root };
+	const std::string projectFile = Path::ToUtf8(root / "project.json");
+	const std::vector<std::string> both{ "Funke.2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt" };
+	std::string error;
+
+	const std::string formatTwo = R"({"projectFormatVersion":2,"name":"Scripting","engineVersion":"2026.1.0","modules":["Funke.2D"]})";
+	REQUIRE(File::WriteAllText(projectFile, formatTwo));
+	FunkeProject legacy;
+	REQUIRE_MESSAGE(FunkeProject::TryLoad(Path::ToUtf8(root), legacy, &error, false), error);
+	CHECK(legacy.Modules == both);
+	CHECK(File::ReadAllText(projectFile) == formatTwo);
+
+	FunkeProject migrated;
+	REQUIRE_MESSAGE(FunkeProject::TryLoad(Path::ToUtf8(root), migrated, &error), error);
+	CHECK(migrated.ProjectFormatVersion == 3);
+	CHECK(migrated.Modules == both);
+	CHECK(File::ReadAllText(Path::ToUtf8(root / "project.json.pre-v2.bak")) == formatTwo);
+	Json::Value saved;
+	REQUIRE(Json::TryParse(File::ReadAllText(projectFile), saved));
+	CHECK(saved.FindMember("projectFormatVersion")->AsIntOr(-1) == 3);
+	REQUIRE(saved.FindMember("modules"));
+	CHECK(saved.FindMember("modules")->GetArray().size() == 3);
+
+	REQUIRE(File::WriteAllText(projectFile,
+		R"({"projectFormatVersion":3,"name":"Scripting","engineVersion":"2026.1.0","modules":["Funke.2D","Funke.Scripting.Bolt"]})"));
+	FunkeProject boltOnly;
+	REQUIRE_MESSAGE(FunkeProject::TryLoad(Path::ToUtf8(root), boltOnly, &error, false), error);
+	CHECK(boltOnly.Modules == std::vector<std::string>{ "Funke.2D", "Funke.Scripting.Bolt" });
+	CHECK_FALSE(boltOnly.HasModule(EngineModules::k_IdCSharp));
+	CHECK(boltOnly.HasModule(EngineModules::k_IdBolt));
+
+	CHECK_FALSE(boltOnly.HasScriptSources(".cs"));
+	CHECK(boltOnly.FindDisabledLanguageScripts().empty());
+	REQUIRE(File::WriteAllText(Path::ToUtf8(root / "Assets" / "Scripts" / "Player.cs"), "class Player {}"));
+	REQUIRE(File::WriteAllText(Path::ToUtf8(root / "Assets" / "Scripts" / "Mover.BOLT"), "import Funke"));
+	REQUIRE(File::WriteAllText(Path::ToUtf8(root / "Assets" / "Notes.txt"), "not a script"));
+	CHECK(boltOnly.HasScriptSources(".cs"));
+	CHECK(boltOnly.HasScriptSources(".bolt"));
+	CHECK(boltOnly.FindDisabledLanguageScripts() == std::vector<std::string>{ "Assets/Scripts/Player.cs" });
+	boltOnly.Modules = { "Funke.2D" };
+	CHECK(boltOnly.FindDisabledLanguageScripts()
+		== std::vector<std::string>{ "Assets/Scripts/Mover.BOLT", "Assets/Scripts/Player.cs" });
+	CHECK(boltOnly.FindDisabledLanguageScripts(1).size() == 1);
+	boltOnly.Modules = both;
+	CHECK(boltOnly.FindDisabledLanguageScripts().empty());
+}
+
+TEST_CASE("Moving and removing physics layers keeps names, collision pairs and masks together") {
+	PhysicsLayerSettings layers;
+	layers.VisibleCount = 6; // Default, UI, Player, Enemy, World, Pickup
+	layers.SetCollision(2, 3, false); // Player / Enemy
+
+	PhysicsLayerSettings::IndexMap map{};
+	CHECK_FALSE(layers.Move(0, 2, map));
+	CHECK_FALSE(layers.Move(2, 6, map));
+	REQUIRE(layers.Move(2, 4, map)); // Player to the slot of World
+	CHECK(layers.Names[2] == "Enemy");
+	CHECK(layers.Names[3] == "World");
+	CHECK(layers.Names[4] == "Player");
+	CHECK_FALSE(layers.CanCollide(4, 2));
+	CHECK_FALSE(layers.CanCollide(2, 4));
+	CHECK(layers.CanCollide(3, 4));
+	// A mask of Player | Enemy still means Player | Enemy.
+	CHECK(PhysicsLayerSettings::RemapMask((1ull << 2) | (1ull << 3), map) == ((1ull << 4) | (1ull << 2)));
+
+	CHECK_FALSE(layers.Remove(0, map));
+	REQUIRE(layers.Remove(2, map)); // Enemy
+	CHECK(layers.VisibleCount == 5);
+	CHECK(layers.Names[2] == "World");
+	CHECK(layers.Names[3] == "Player");
+	CHECK(layers.FindIndex("Enemy") == -1);
+	CHECK(PhysicsLayerSettings::RemapMask((1ull << 2) | (1ull << 4), map) == (1ull << 3));
+	// The freed last slot is a fresh layer that collides with everything.
+	CHECK_FALSE(layers.Names[PhysicsLayerSettings::Count - 1].empty());
+	for (uint32_t other = 0; other < PhysicsLayerSettings::Count; ++other)
+		CHECK(layers.CanCollide(PhysicsLayerSettings::Count - 1, other));
+	CHECK(layers.CanCollide(3, 2));
 }

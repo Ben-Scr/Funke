@@ -221,6 +221,10 @@ namespace Funke::PlatformBuilder {
 		for (const std::string& module : request.Modules) modules.Append(module);
 		json.AddMember("modules", std::move(modules));
 		json.AddMember("moduleRequirementsVersion", 2);
+		// Separate from `modules`: installed packages from before this field reject module IDs they do not know.
+		Json::Value scripting = Json::Value::MakeArray();
+		for (const std::string& language : request.Scripting) scripting.Append(language);
+		json.AddMember("scripting", std::move(scripting));
 		Json::Value options = Json::Value::MakeObject();
 		for (const auto& [key, value] : request.Options) options.AddMember(key, value);
 		json.AddMember("options", std::move(options));

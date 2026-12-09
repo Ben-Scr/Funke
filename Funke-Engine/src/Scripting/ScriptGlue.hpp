@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 66;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 67;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1338,9 +1338,9 @@ namespace Funke {
 		void     (*TerrainRenderer2D_SetTexture)(uint64_t entityID, int which, uint64_t assetId);
 
 		// ── Rigidbody2D dynamics (appended for binary compat) ──
-		// values: linear damping, angular damping, bullet (0/1), inertia, local centre x y, world centre x y (8).
+		// values: linear damping, angular damping, bullet (0/1), inertia, local centre x y, world centre x y, interpolate (0/1) (9).
 		void     (*Rigidbody2D_GetDynamics)(uint64_t entityID, float* values, int count);
-		// values: linear damping, angular damping, bullet (0/1).
+		// values: linear damping, angular damping, bullet (0/1), optionally interpolate (0/1).
 		void     (*Rigidbody2D_SetDynamics)(uint64_t entityID, const float* values, int count);
 		// kind: 0 = force, 1 = impulse; at a world point.
 		void     (*Rigidbody2D_ApplyAtPoint)(uint64_t entityID, int kind, float x, float y, float pointX, float pointY, int wake);
@@ -1446,6 +1446,8 @@ namespace Funke {
 		int (*Renderer3D_Prewarm)(uint64_t entityID);
 		// Every renderer of the loaded scene with this name; 0 when it has none or is not loaded.
 		int (*Renderer3D_PrewarmScene)(const char* sceneName);
+		int (*RenderSettings_GetShadowCascades)();
+		int (*RenderSettings_ApplyShadowCascades)(int cascades);
 
 	};
 

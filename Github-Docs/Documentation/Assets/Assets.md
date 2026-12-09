@@ -228,7 +228,7 @@ The built-in default font is **IBM Plex Sans Condensed Regular**. Its stable ass
 
 Fonts are cached per **pixel size** — text at 16px and 48px has separate glyph atlases. ASCII and Latin-1 are baked initially; other Unicode glyphs are rasterized from the same font file and uploaded on first use, then reused from the cache. Additional atlas pages keep existing glyph positions stable and count toward the Font Manager's cache budget. Each size allows up to 16 MiB of additional pages and 65,536 dynamic glyph entries; exceeding those limits uses replacement glyphs.
 
-Assign a font that contains the characters you need. The engine does not automatically search other fonts: missing glyphs use the assigned font's U+FFFD replacement character or `?`. Glyphs are loaded synchronously on first use, so displaying a new language can incur rasterization and upload work. Unicode character coverage does not add complex-script shaping, bidirectional layout or color-emoji support.
+Assign a font that contains the characters you need, or add the fonts that do as project [fallback fonts](Font-Fallbacks.md); characters no font provides use the assigned font's U+FFFD replacement character or `?`. Glyphs are loaded synchronously on first use, so displaying a new language can incur rasterization and upload work. Text is [shaped](Text-Shaping.md) with the font's OpenType tables (ligatures, kerning, Arabic joining, mark positioning) and ordered with the Unicode bidi algorithm for mixed right-to-left text; color emoji are not supported.
 
 ### Hot-reload (editor)
 

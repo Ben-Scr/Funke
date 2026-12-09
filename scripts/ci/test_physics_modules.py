@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from scripts.platform.funke_platform_sdk.protocol import BuildRequest, BuilderError, MODULE_IDS, resolve_modules
+from scripts.platform.funke_platform_sdk.protocol import (
+    BuildRequest, BuilderError, MODULE_IDS, resolve_modules, resolve_scripting)
 
 
 class PhysicsModuleTests(unittest.TestCase):
@@ -28,6 +29,35 @@ class PhysicsModuleTests(unittest.TestCase):
             data["modules"] = []
             path.write_text(json.dumps(data), encoding="utf-8")
             self.assertEqual(BuildRequest.load(path).modules, [])
+
+    def test_script_languages_default_to_all_and_reject_unknown_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "request.json"
+            data = dict(protocol=1, engineRoot=directory, projectRoot=directory,
+                        projectName="Scripting", contentDir=directory, outputDir=directory)
+            path.write_text(json.dumps(data), encoding="utf-8")
+            legacy = BuildRequest.load(path)
+            self.assertIsNone(legacy.scripting)
+            self.assertTrue(legacy.uses_scripting("csharp") and legacy.uses_scripting("bolt"))
+            data["scripting"] = ["bolt"]
+            path.write_text(json.dumps(data), encoding="utf-8")
+            bolt_only = BuildRequest.load(path)
+            self.assertFalse(bolt_only.uses_scripting("csharp"))
+            self.assertTrue(bolt_only.uses_scripting("bolt"))
+            data["scripting"] = []
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertFalse(BuildRequest.load(path).uses_scripting("bolt"))
+            self.assertEqual(bolt_only.modules_key, "v2-all-nocsharp")
+            self.assertEqual(bolt_only.cmake_module_args(), ["-DFUNKE_SCRIPT_LANGUAGES=bolt"])
+            self.assertEqual(legacy.modules_key, "v2-all")
+            self.assertEqual(legacy.cmake_module_args(), [])
+            neither = BuildRequest.load(path)
+            self.assertEqual(neither.modules_key, "v2-all-nocsharp-nobolt")
+            self.assertEqual(neither.cmake_module_args(), ["-DFUNKE_SCRIPT_LANGUAGES=none"])
+        self.assertEqual(resolve_scripting(["bolt", "csharp"]), ["csharp", "bolt"])
+        for invalid in ("csharp", ["lua"], [1], None):
+            with self.assertRaises(BuilderError):
+                resolve_scripting(invalid)
 
     def test_nine_selections_have_distinct_versioned_caches(self):
         keys = set()

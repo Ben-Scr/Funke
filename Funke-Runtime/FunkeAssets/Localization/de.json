@@ -148,6 +148,10 @@
     "launcher.create.create_button": "Erstellen",
     "launcher.create.working": "Wird ausgeführt...",
     "launcher.create.cancel": "Abbrechen",
+    "launcher.create.subtitle": "Wähle eine Vorlage, benenne dein Projekt und leg los.",
+    "launcher.create.back": "Zurück",
+    "launcher.create.error.exists": "An diesem Speicherort gibt es bereits einen Ordner mit diesem Namen.",
+    "launcher.create.error.invalid_name": "Dieser Name kann nicht als Ordnername verwendet werden.",
     "launcher.create.init_git": "Git-Repository initialisieren",
     "launcher.create.init_git.tooltip": "Führt `git init` im neuen Projektordner aus und schreibt eine auf Funke zugeschnittene .gitignore. Erfordert git im PATH.",
 

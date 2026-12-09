@@ -1,9 +1,11 @@
 #pragma once
 #include "Core/Export.hpp"
+#include "Graphics/Text/TextShaping.hpp"
 
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -14,6 +16,8 @@ namespace Funke {
     struct FontAsyncBakeState;
     struct FontUnicodeCache;
     struct FontPreparedData;
+    // HarfBuzz face/font and the shaping cache; Font.cpp only, so no HarfBuzz header leaks out.
+    struct FontShaping;
 
     // Per-glyph metrics + UV rect into the font's atlas texture.
     // All measurements are in pixels at the font's baked size — callers
@@ -61,6 +65,11 @@ namespace Funke {
         bool LoadFromBuffer(const std::string& sourcePath,
             std::shared_ptr<const std::vector<uint8_t>> ttfBuffer, float pixelSize);
 
+        // CPU only: metrics, shaping and measuring without a GPU atlas (headless tools, tests). IsLoaded() stays false
+        // and glyphs have no atlas entry.
+        bool LoadWithoutAtlas(const std::string& sourcePath,
+            std::shared_ptr<const std::vector<uint8_t>> ttfBuffer, float pixelSize);
+
         // Worker-safe: reads and rasterizes without touching manager or GPU state.
         static std::shared_ptr<const FontPreparedData> PrepareFromFile(const std::string& path, float pixelSize = 32.0f);
         // Main thread only; the prepared data may be released after publication.
@@ -102,6 +111,18 @@ namespace Funke {
         // Optional kerning between two adjacent codepoints, in pixels.
         // Returns 0 when no kerning data is available for the pair.
         float GetKerning(uint32_t a, uint32_t b) const;
+
+        // Shapes UTF-8 text with HarfBuzz: ligatures, kerning, contextual (Arabic) forms and mark positioning, using
+        // the project's fallback fonts for characters this font lacks. Bidi levels (SheenBidi) split it into runs of
+        // one direction; each '\n' starts a paragraph with its own base direction. Main thread only, like GetGlyph.
+        // Cached by text and direction; the result stays valid until the next Shape call on this font.
+        const ShapedText& Shape(std::string_view text, TextDirection direction = TextDirection::Auto) const;
+        // Atlas entry of a glyph by its index in this font (what shaping produces); rasterized on first use.
+        const GlyphMetrics* GetGlyphByIndex(uint32_t glyphIndex) const;
+        // 0 when the font has no glyph for the codepoint.
+        uint32_t GetGlyphIndex(uint32_t codepoint) const;
+        // The glyph's name in the font (post/CFF table), for diagnostics and tests; empty when it has none.
+        std::string GetGlyphName(uint32_t glyphIndex) const;
 
     private:
         friend class FontManager;
@@ -146,6 +167,9 @@ namespace Funke {
 
         std::unique_ptr<FontAsyncBakeState> m_AsyncBake;
         mutable std::unique_ptr<FontUnicodeCache> m_UnicodeCache;
+        mutable std::unique_ptr<FontShaping> m_Shaping;
+        FontShaping& GetShaping() const;
+        void ShapeText(std::string_view text, TextDirection direction, ShapedText& out) const;
     };
 
 }

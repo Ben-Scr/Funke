@@ -201,9 +201,12 @@ The scene is saved in the format it already has. Close the scene in the editor f
 editor reload it when it notices the change.)", &RunPrefab },
 
 			Command{ "package", "Add, remove and list packages and engine modules",
-R"(funke package list [--json]                packages plus the engine modules (Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D)
-funke package add <name | path | git-url | nuget:Id[@version] | Funke.2D | Funke.3D | Funke.Physics2D | Funke.Physics3D>
-funke package remove <name | Funke.2D | Funke.3D | Funke.Physics2D | Funke.Physics3D> [--delete]     --delete also removes Packages/<name>/
+R"(funke package list [--json]                packages plus the engine modules
+funke package add <name | path | git-url | nuget:Id[@version] | module>
+funke package remove <name | module> [--delete]     --delete also removes Packages/<name>/
+                                           modules: Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D,
+                                           Funke.Scripting.CSharp, Funke.Scripting.Bolt (a script language
+                                           that is off never starts its runtime and stays out of exports)
 funke package refresh                      Regenerate Packages/FunkePackages.props from project.json)", &RunPackage },
 
 			Command{ "setup-path", "Add this tool's folder to your user PATH",

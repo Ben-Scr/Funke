@@ -524,3 +524,29 @@ TEST_CASE("PackageManifest version 2 separates rendering from physics and resolv
 	CHECK(manifest.Modules == std::vector<std::string>{ "Funke.3D", "Funke.Physics3D" });
 	CHECK_FALSE(PackageManifest::TryParse(R"(return { name="Game.Future", version="1.0.0", moduleRequirementsVersion=3 })", manifest, &error));
 }
+
+TEST_CASE("A package with a C# layer needs the C# scripting module") {
+	PackageManifest managed;
+	std::string error;
+	REQUIRE_MESSAGE(PackageManifest::TryParse(
+		R"(return { name="Game.Managed", version="1.0.0", moduleRequirementsVersion=2, modules={"Funke.2D"}, layers={ csharp={ sources={"src"} } } })",
+		managed, &error), error);
+	CHECK(managed.HasCSharpLayer);
+	CHECK(managed.Modules == std::vector<std::string>{ "Funke.2D", "Funke.Scripting.CSharp" });
+
+	PackageManifest native;
+	REQUIRE_MESSAGE(PackageManifest::TryParse(
+		R"(return { name="Game.Native", version="1.0.0", moduleRequirementsVersion=2, layers={ native={ sources={"src"} } } })",
+		native, &error), error);
+	CHECK(native.Modules.empty());
+
+	PackageManifest bolt;
+	REQUIRE_MESSAGE(PackageManifest::TryParse(
+		R"(return { name="Game.Bolt", version="1.0.0", moduleRequirementsVersion=2, modules={"Funke.Scripting.Bolt"} })", bolt, &error), error);
+	CHECK(bolt.Modules == std::vector<std::string>{ "Funke.Scripting.Bolt" });
+
+	const std::vector<PackageManifest> available{ managed, native };
+	CHECK(FindModuleDependents(available, { "Game.Managed", "Game.Native" }, "Funke.Scripting.CSharp")
+		== std::vector<std::string>{ "Game.Managed" });
+	CHECK(FindModuleDependents(available, { "Game.Native" }, "Funke.Scripting.CSharp").empty());
+}

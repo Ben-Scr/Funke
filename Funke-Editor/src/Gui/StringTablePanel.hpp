@@ -20,7 +20,7 @@ namespace Funke {
 		std::vector<std::string> m_Diagnostics;
 		std::string m_Selected, m_Status;
 		std::chrono::steady_clock::time_point m_NextScan{};
-		char m_Search[256]{}, m_NewKey[256]{}, m_NewCode[40]{}, m_NewName[128]{};
+		char m_Search[256]{}, m_NewKey[256]{}, m_RenameKey[256]{}, m_NewCode[40]{}, m_NewName[128]{};
 		std::vector<char> m_Text;
 		bool m_MissingOnly = false;
 	};

@@ -1062,6 +1062,13 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					[](Entity& e, TextAlignment v) {
 						e.GetComponent<TextRendererComponent>().HAlign = v;
 					}),
+				Properties::MakeWith<TextDirection>("Direction", "Direction",
+					[](const Entity& e) { return e.GetComponent<TextRendererComponent>().Direction; },
+					[](Entity& e, TextDirection v) {
+						e.GetComponent<TextRendererComponent>().Direction = v;
+					},
+					Properties::Meta::Tooltip("Paragraph base direction for mixed right-to-left and left-to-right text. "
+						"Auto uses each paragraph's first strong letter.")),
 				Properties::MakeWith<TextVerticalAlignment>("VerticalAlignment", "Vertical Alignment",
 					[](const Entity& e) { return e.GetComponent<TextRendererComponent>().VAlign; },
 					[](Entity& e, TextVerticalAlignment v) {

@@ -11,7 +11,7 @@ namespace Funke::EditorWindowIcons {
 		None, Entities, Inspector, Scene, Game, Project, Log, Animation, Animator,
 		Sprite, Build, BuildProfiles, Settings, Preferences, Package, Profiler, Script,
 		Save, Quit, Reload, Undo, Redo, Search, View, Layout, Add, Entity2D, UI, Camera, Audio, File, Data, SceneFile, Paste,
-		Json, Material, TextFile, BinaryFile, Bolt
+		Json, Material, TextFile, BinaryFile, Bolt, Localization
 	};
 
 	inline Type ForWindow(std::string_view name) {
@@ -31,6 +31,7 @@ namespace Funke::EditorWindowIcons {
 		if (name == "Project Settings") return Type::Settings;
 		if (name == "Editor Preferences") return Type::Preferences;
 		if (name == "Profiler") return Type::Profiler;
+		if (name == "String Tables") return Type::Localization;
 		if (name == "Package Manager" || name == "Create new package" ||
 			name == "Install package from git URL" || name == "Install package from NuGet") return Type::Package;
 		return Type::None;
@@ -62,6 +63,7 @@ namespace Funke::EditorWindowIcons {
 		case Type::Profiler: return "ui_profiler";
 		case Type::Script: return "ui_script";
 		case Type::Bolt: return "script_bolt";
+		case Type::Localization: return "translate";
 		case Type::Save: return "save";
 		case Type::Quit: return "ui_quit";
 		case Type::Reload: return "reset";

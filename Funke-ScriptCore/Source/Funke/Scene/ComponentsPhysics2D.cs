@@ -114,7 +114,7 @@ public class Rigidbody2D : Component
 
     private float Dynamic(int index)
     {
-        Span<float> values = stackalloc float[8];
+        Span<float> values = stackalloc float[9];
         InternalCalls.Rigidbody2D_GetDynamics(RequireComponent<Rigidbody2D>(), values);
         return values[index];
     }
@@ -122,10 +122,12 @@ public class Rigidbody2D : Component
     private void SetDynamic(int index, float value)
     {
         ulong id = RequireComponent<Rigidbody2D>();
-        Span<float> values = stackalloc float[8];
+        Span<float> values = stackalloc float[9];
         InternalCalls.Rigidbody2D_GetDynamics(id, values);
         values[index] = value;
-        InternalCalls.Rigidbody2D_SetDynamics(id, values.Slice(0, 3));
+        // The setter takes damping, angular damping, bullet, interpolate; the getter keeps interpolate last.
+        ReadOnlySpan<float> writable = stackalloc float[4] { values[0], values[1], values[2], values[8] };
+        InternalCalls.Rigidbody2D_SetDynamics(id, writable);
     }
 
     /// <summary>Velocity damping (default 0.1).</summary>
@@ -136,6 +138,11 @@ public class Rigidbody2D : Component
 
     /// <summary>Continuous collision against other moving bodies, for fast objects.</summary>
     public bool IsBullet { get => Dynamic(2) != 0f; set => SetDynamic(2, value ? 1f : 0f); }
+
+    /// <summary>Draws the body between its last two physics steps, so it moves smoothly at any frame rate (on by
+    /// default, one step behind). In OnUpdate the Transform2D holds the drawn pose, in OnFixedUpdate the exact
+    /// physics pose.</summary>
+    public bool Interpolate { get => Dynamic(8) != 0f; set => SetDynamic(8, value ? 1f : 0f); }
 
     /// <summary>Rotational inertia about the centre of mass (kg·m²); 0 before the body exists.</summary>
     public float Inertia => Dynamic(3);

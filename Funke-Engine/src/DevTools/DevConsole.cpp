@@ -17,9 +17,10 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Utils/CharConv.hpp"
+#include "Utils/StringHelper.hpp"
 #if FUNKE_WITH_SCRIPTING
 #include "Scripting/ScriptEngine.hpp"
-#include "Scripting/BoltScriptHost.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #endif
 
 #include <algorithm>
@@ -46,20 +47,6 @@ namespace Funke {
 		bool g_Enabled = false;
 		bool g_Open = false;
 		bool g_BuiltInsRegistered = false;
-
-		std::string ToLower(std::string_view value) {
-			std::string out(value);
-			std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return out;
-		}
-
-		std::string Trim(std::string_view value) {
-			size_t begin = 0;
-			size_t end = value.size();
-			while (begin < end && std::isspace(static_cast<unsigned char>(value[begin]))) ++begin;
-			while (end > begin && std::isspace(static_cast<unsigned char>(value[end - 1]))) --end;
-			return std::string(value.substr(begin, end - begin));
-		}
 
 		DevCommandResult RunManaged(const std::string& command) {
 #if FUNKE_WITH_SCRIPTING
@@ -94,7 +81,7 @@ namespace Funke {
 		DevCommandResult RunOne(const std::string& command) {
 			const std::vector<std::string> tokens = DevConsole::Tokenize(command);
 			if (tokens.empty()) return DevCommandResult::Ok();
-			const std::string name = ToLower(tokens.front());
+			const std::string name = StringHelper::ToLower(tokens.front());
 			if (auto it = g_Commands.find(name); it != g_Commands.end()) {
 				const std::vector<std::string> args(tokens.begin() + 1, tokens.end());
 				try {
@@ -105,8 +92,8 @@ namespace Funke {
 				}
 			}
 			#if FUNKE_WITH_SCRIPTING
-            auto bolt = BoltScriptHost::ExecuteDevCommand(name, {tokens.begin() + 1, tokens.end()});
-            if (bolt.Result != DevCommandResult::Status::NotFound) return bolt;
+            auto hosted = ScriptHosts::ExecuteDevCommand(name, {tokens.begin() + 1, tokens.end()});
+            if (hosted.Result != DevCommandResult::Status::NotFound) return hosted;
 #endif
             DevCommandResult managed = RunManaged(command);
 			if (managed.Result == DevCommandResult::Status::NotFound) {
@@ -135,15 +122,15 @@ namespace Funke {
 
 	void DevConsole::Register(const std::string& name, const std::string& usage, const std::string& description, Handler handler) {
 		if (name.empty() || !handler) return;
-		g_Commands[ToLower(name)] = NativeCommand{ usage, description, std::move(handler) };
+		g_Commands[StringHelper::ToLower(name)] = NativeCommand{ usage, description, std::move(handler) };
 	}
 
 	void DevConsole::Unregister(std::string_view name) {
-		if (auto it = g_Commands.find(ToLower(name)); it != g_Commands.end()) g_Commands.erase(it);
+		if (auto it = g_Commands.find(StringHelper::ToLower(name)); it != g_Commands.end()) g_Commands.erase(it);
 	}
 
 	bool DevConsole::HasNativeCommand(std::string_view name) {
-		return g_Commands.find(ToLower(name)) != g_Commands.end();
+		return g_Commands.find(StringHelper::ToLower(name)) != g_Commands.end();
 	}
 
 	std::vector<DevCommandInfo> DevConsole::ListCommands() {
@@ -152,7 +139,7 @@ namespace Funke {
 			commands.push_back({ name, command.Usage, command.Description, false });
 		}
 		#if FUNKE_WITH_SCRIPTING
-        BoltScriptHost::AppendDevCommands(commands);
+        ScriptHosts::AppendDevCommands(commands);
 #endif
         for (DevCommandInfo& managed : ListManaged()) {
 			if (std::none_of(commands.begin(), commands.end(), [&](const auto& info) { return info.Name == managed.Name; })) commands.push_back(std::move(managed));
@@ -227,18 +214,18 @@ namespace Funke {
 			}
 			if (c == '"') inQuotes = !inQuotes;
 			if (c == ';' && !inQuotes) {
-				if (std::string trimmed = Trim(current); !trimmed.empty()) commands.push_back(std::move(trimmed));
+				if (std::string trimmed = StringHelper::Trim(current); !trimmed.empty()) commands.push_back(std::move(trimmed));
 				current.clear();
 				continue;
 			}
 			current.push_back(c);
 		}
-		if (std::string trimmed = Trim(current); !trimmed.empty()) commands.push_back(std::move(trimmed));
+		if (std::string trimmed = StringHelper::Trim(current); !trimmed.empty()) commands.push_back(std::move(trimmed));
 		return commands;
 	}
 
 	bool DevConsole::ParseBool(std::string_view value, bool& outValue) {
-		const std::string lower = ToLower(value);
+		const std::string lower = StringHelper::ToLower(value);
 		if (lower == "1" || lower == "on" || lower == "true" || lower == "yes") { outValue = true; return true; }
 		if (lower == "0" || lower == "off" || lower == "false" || lower == "no") { outValue = false; return true; }
 		return false;
@@ -285,7 +272,7 @@ namespace Funke {
 
 		Register("help", "[filter]", "Lists the commands (native and the game's [DevCommand]s).",
 			[](const std::vector<std::string>& args) {
-				const std::string filter = args.empty() ? std::string() : ToLower(args[0]);
+				const std::string filter = args.empty() ? std::string() : StringHelper::ToLower(args[0]);
 				std::string out;
 				for (const DevCommandInfo& info : ListCommands()) {
 					if (!filter.empty() && info.Name.find(filter) == std::string::npos) continue;
@@ -386,7 +373,7 @@ namespace Funke {
 					if (ok && args.size() > 3) ok = ParseFloat(args[3], settings.MinDistance);
 					if (ok && args.size() > 4) ok = ParseFloat(args[4], settings.MaxDistance);
 					if (ok && args.size() > 5) {
-						const std::string rolloff = ToLower(args[5]);
+						const std::string rolloff = StringHelper::ToLower(args[5]);
 						if (rolloff == "linear" || rolloff == "1") settings.Rolloff = AudioRolloff::Linear;
 						else if (rolloff == "log" || rolloff == "logarithmic" || rolloff == "0") settings.Rolloff = AudioRolloff::Logarithmic;
 						else ok = false;

@@ -43,6 +43,10 @@ namespace Funke {
 		static float GetShadowDistance();
 		static GraphicsApplyStatus SetShadowDistance(float distance);
 
+		// Shadow maps the shadow distance is split into (cascades); clamped to [1, 4]. 1 keeps the single map.
+		static int32_t GetShadowCascades();
+		static GraphicsApplyStatus SetShadowCascades(int32_t cascades);
+
 		// Lights per frame in the 3D forward pass; clamped to [1, 64].
 		static int32_t GetMaxLights();
 		static GraphicsApplyStatus SetMaxLights(int32_t maxLights);

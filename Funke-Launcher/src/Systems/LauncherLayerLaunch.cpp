@@ -418,7 +418,8 @@ namespace Funke {
 			}
 		}
 
-		if (!show) {
+		// The New Project page shows creation progress inline; the OS window covers it only after the user left the page.
+		if (!show && m_ActivePage != LauncherPage::NewProject) {
 			std::scoped_lock lock(m_CreateTask.Mutex);
 			if (m_CreateTask.Running) {
 				show = true;

@@ -294,7 +294,7 @@ namespace Funke::ImGuiUtils {
 					changed = true;
 				}
 				ImGui::Separator();
-				if (EditorUI::IconMenuItem("##ResetCurve", "reset", "Restore the default curve.", true, "Reset")) {
+				if (EditorUI::IconMenuItem("##ResetCurve", "reset", "Restore the default curve.", true, "Restore Defaults")) {
 					curve.Keys = Curve::DefaultKeys();
 					s_Selected = -1;
 					s_CtxKey = -1;
@@ -554,7 +554,7 @@ namespace Funke::ImGuiUtils {
 					s_SelList = -1; s_SelIdx = -1; changed = true;
 				}
 				ImGui::Separator();
-				if (EditorUI::IconMenuItem("##ResetGradient", "reset", "Restore the default gradient.", true, "Reset")) {
+				if (EditorUI::IconMenuItem("##ResetGradient", "reset", "Restore the default gradient.", true, "Restore Defaults")) {
 					colorKeys = Gradient::DefaultColorKeys();
 					alphaKeys = Gradient::DefaultAlphaKeys();
 					s_SelList = -1; s_SelIdx = -1; changed = true;
@@ -955,6 +955,13 @@ namespace Funke::ImGuiUtils {
 		ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
 	}
 
+	float BeginCenteredAddButton() {
+		const float avail = ImGui::GetContentRegionAvail().x;
+		const float width = std::min(avail, std::max(ImGui::GetFontSize() * 12.0f, avail * 0.55f));
+		ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((avail - width) * 0.5f));
+		return width;
+	}
+
 	ImU32 AxisColor(int axis)
 	{
 		const bool dark = EditorTheme::IsDark();
@@ -966,51 +973,108 @@ namespace Funke::ImGuiUtils {
 		}
 	}
 
-	bool AxisDragFloat(const char* id, int axis, const char* axisLabel, float* value, float width,
-		float speed, const char* format, float vmin, float vmax)
-	{
-		// Left padding covers the axis letter so typed text (left-aligned in input mode) never overlaps it.
-		const ImVec2 basePad = ImGui::GetStyle().FramePadding;
-		const float letterW = ImGui::CalcTextSize(axisLabel).x;
-		// DragFloat centers its value over the whole frame and ignores the padding, so in narrow fields
-		// the number slid under the letter. Hide ImGui's text and center it in the space right of the letter.
-		const ImGuiID itemId = ImGui::GetID(id);
-		const bool wasTyping = ImGui::TempInputIsActive(itemId);
-		ImGui::SetNextItemWidth(width);
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(basePad.x * 2.0f + letterW, basePad.y));
-		if (!wasTyping) ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(0, 0, 0, 0));
-		const bool changed = ImGui::DragFloat(id, value, speed, vmin, vmax, format);
-		if (!wasTyping) ImGui::PopStyleColor();
-		ImGui::PopStyleVar();
+	namespace {
+		// Digits plus what the expression evaluator reads ("2*3", "/2"); everything else never reaches the field.
+		int NumberCharFilter(ImGuiInputTextCallbackData* data) {
+			const bool isFloat = data->UserData != nullptr;
+			const ImWchar c = data->EventChar;
+			if (c >= '0' && c <= '9') return 0;
+			if (c == '+' || c == '-' || c == '*' || c == '/' || c == '(' || c == ')' || c == ' ') return 0;
+			if (!isFloat) return 1;
+			if (c == '.' || c == 'e' || c == 'E') return 0;
+			// Numpad comma on German layouts.
+			if (c == ',') { data->EventChar = '.'; return 0; }
+			return 1;
+		}
+	}
 
-		const ImVec2 min = ImGui::GetItemRectMin();
-		const ImVec2 max = ImGui::GetItemRectMax();
-		ImGui::GetWindowDrawList()->AddText(ImVec2(min.x + basePad.x, min.y + basePad.y),
-			AxisColor(axis), axisLabel);
-		if (!ImGui::TempInputIsActive(itemId)) {
-			const ImVec2 textMin(min.x + basePad.x * 2.0f + letterW, min.y);
-			const ImVec2 textMax(max.x - basePad.x, max.y);
-			char text[64];
-			ImFormatString(text, IM_ARRAYSIZE(text), format, static_cast<double>(*value));
-			// Narrow fields drop decimals before clipping ("1.25" reads better than "1.250" cut to "1.25(").
+	bool NumberField(const char* label, ImGuiDataType type, void* value, const char* format,
+		const void* vmin, const void* vmax, ImGuiInputTextFlags flags)
+	{
+		const bool isFloat = type == ImGuiDataType_Float || type == ImGuiDataType_Double;
+		const ImGuiDataTypeInfo* info = ImGui::DataTypeGetInfo(type);
+		if (!format) format = info->PrintFmt;
+		// A format without a conversion marks mixed multi-selection values: empty field with a "-" hint.
+		const bool mixed = std::strchr(format, '%') == nullptr;
+		char text[64] = "";
+		if (!mixed) {
+			ImGui::DataTypeFormatString(text, IM_ARRAYSIZE(text), type, value, format);
+			// Narrow fields drop decimals before clipping ("1.25" reads better than "1.250" cut off).
 			int decimals = 0;
-			if (std::sscanf(format, "%%.%df", &decimals) == 1) {
-				while (decimals > 0 && ImGui::CalcTextSize(text).x > textMax.x - textMin.x) {
+			if (isFloat && ImGui::GetActiveID() != ImGui::GetID(label) && std::sscanf(format, "%%.%df", &decimals) == 1) {
+				const double number = type == ImGuiDataType_Float ? static_cast<double>(*static_cast<float*>(value)) : *static_cast<double*>(value);
+				const float room = ImGui::CalcItemWidth() - ImGui::GetStyle().FramePadding.x * 2.0f;
+				while (decimals > 0 && ImGui::CalcTextSize(text).x > room) {
 					--decimals;
-					ImFormatString(text, IM_ARRAYSIZE(text), "%.*f", decimals, static_cast<double>(*value));
+					ImFormatString(text, IM_ARRAYSIZE(text), "%.*f", decimals, number);
 				}
 			}
-			ImGui::RenderTextClipped(textMin, textMax, text, nullptr, nullptr, ImVec2(0.5f, 0.5f));
 		}
+
+		ImGuiDataTypeStorage before;
+		std::memcpy(&before, value, info->Size);
+		if (!ImGui::InputTextWithHint(label, mixed ? "-" : "", text, IM_ARRAYSIZE(text),
+			flags | ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CallbackCharFilter,
+			NumberCharFilter, isFloat ? value : nullptr)) return false;
+		if (!ImGui::DataTypeApplyFromText(text, type, value, mixed ? info->PrintFmt : format)) return false;
+		if (vmin && vmax && ImGui::DataTypeCompare(type, vmin, vmax) < 0) ImGui::DataTypeClamp(type, value, vmin, vmax);
+		return std::memcmp(&before, value, info->Size) != 0;
+	}
+
+	bool FloatField(const char* label, float* value, float vmin, float vmax, const char* format) {
+		return NumberField(label, ImGuiDataType_Float, value, format, &vmin, &vmax);
+	}
+
+	bool IntField(const char* label, int* value, int vmin, int vmax, const char* format) {
+		return NumberField(label, ImGuiDataType_S32, value, format, &vmin, &vmax);
+	}
+
+	bool DoubleField(const char* label, double* value, double vmin, double vmax, const char* format) {
+		return NumberField(label, ImGuiDataType_Double, value, format, &vmin, &vmax);
+	}
+
+	bool NumberFieldN(const char* label, ImGuiDataType type, void* values, int count, const char* format) {
+		const std::size_t stride = ImGui::DataTypeGetInfo(type)->Size;
+		bool changed = false;
+		ImGui::BeginGroup();
+		ImGui::PushID(label);
+		ImGui::PushMultiItemsWidths(count, ImGui::CalcItemWidth());
+		for (int i = 0; i < count; ++i) {
+			ImGui::PushID(i);
+			if (i > 0) ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+			changed |= NumberField("##v", type, static_cast<char*>(values) + stride * static_cast<std::size_t>(i), format);
+			ImGui::PopID();
+			ImGui::PopItemWidth();
+		}
+		ImGui::PopID();
+		const char* labelEnd = ImGui::FindRenderedTextEnd(label);
+		if (label != labelEnd) {
+			ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+			ImGui::TextUnformatted(label, labelEnd);
+		}
+		ImGui::EndGroup();
 		return changed;
 	}
 
-	bool FillDragFloat(const char* id, float* value, float vmin, float vmax, const char* format, float speed)
+	bool AxisFloatField(const char* id, int axis, const char* axisLabel, float* value, float width,
+		const char* format, float vmin, float vmax)
+	{
+		// Left padding keeps the value clear of the axis letter drawn inside the frame.
+		const ImVec2 basePad = ImGui::GetStyle().FramePadding;
+		const float letterW = ImGui::CalcTextSize(axisLabel).x;
+		ImGui::SetNextItemWidth(width);
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(basePad.x * 2.0f + letterW, basePad.y));
+		const bool changed = FloatField(id, value, vmin, vmax, format);
+		ImGui::PopStyleVar();
+		const ImVec2 min = ImGui::GetItemRectMin();
+		ImGui::GetWindowDrawList()->AddText(ImVec2(min.x + basePad.x, min.y + basePad.y), AxisColor(axis), axisLabel);
+		return changed;
+	}
+
+	bool RangeFloatField(const char* id, float* value, float vmin, float vmax, const char* format)
 	{
 		const float range = vmax - vmin;
-		if (!(speed > 0.0f))
-			speed = range > 0.0f ? std::min(range / 200.0f, 0.1f) : 0.1f;
-		const bool changed = ImGui::DragFloat(id, value, speed, vmin, vmax, format, ImGuiSliderFlags_AlwaysClamp);
+		const bool changed = FloatField(id, value, vmin, vmax, format);
 		if (range > 0.0f) {
 			const float t = std::clamp((*value - vmin) / range, 0.0f, 1.0f);
 			const ImVec2 min = ImGui::GetItemRectMin();

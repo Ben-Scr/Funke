@@ -13,10 +13,15 @@
 #include "Graphics/TextureEntry.hpp"
 #include "Graphics/TextureLoadKey.hpp"
 #include "Graphics/SceneTextureReferences.hpp"
+#include "Jobs/Job.hpp"
+#include "Jobs/JobSystem.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
@@ -80,14 +85,30 @@ namespace Funke {
 		// Pre-canonicalized key per slot; avoids N stat() syscalls per FileWatcher tick on hot-reload.
 		std::vector<std::string> g_CanonicalKeys;
 
-		std::string ToLower(std::string value) {
-			std::transform(value.begin(), value.end(), value.begin(),
-				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return value;
+		// Decoded on a job worker by PrefetchByUUID; the map itself is main-thread only.
+		struct PrefetchedImage {
+			JobHandle Handle;
+			std::unique_ptr<ImageData> Image;
+			uint64_t Bytes = 0;
+		};
+		std::unordered_map<std::string, std::shared_ptr<PrefetchedImage>> g_Prefetched;
+		std::atomic<uint64_t> g_PrefetchedBytes{ 0 };
+		// Above this many decoded bytes waiting for upload, further prefetches leave decoding to the loader.
+		constexpr uint64_t k_MaxPrefetchedBytes = 1ull << 30;
+
+		std::unique_ptr<ImageData> TakePrefetched(const std::string& path) {
+			const auto found = g_Prefetched.find(path);
+			if (found == g_Prefetched.end()) return {};
+			const std::shared_ptr<PrefetchedImage> entry = std::move(found->second);
+			g_Prefetched.erase(found);
+			// Work-steals while waiting, so the main thread decodes alongside the workers.
+			Job::Wait(entry->Handle);
+			g_PrefetchedBytes.fetch_sub(entry->Bytes, std::memory_order_relaxed);
+			return std::move(entry->Image);
 		}
 
 		bool IsReloadableImagePath(const std::filesystem::path& path) {
-			const std::string ext = ToLower(path.extension().string());
+			const std::string ext = StringHelper::ToLower(path.extension().string());
 			return ext == ".png" || ext == ".jpg" || ext == ".jpeg"
 				|| ext == ".bmp" || ext == ".tga";
 		}
@@ -147,6 +168,7 @@ namespace Funke {
 	}
 
 	void TextureManager::Shutdown() {
+		ClearPrefetched();
 		UnloadAll(true);
 		s_Textures.clear();
 		while (!s_FreeIndices.empty()) s_FreeIndices.pop();
@@ -180,7 +202,8 @@ namespace Funke {
 		// slot-0/generation-0 texture (the first one ever loaded), duplicating it.
 		if (IsValid(existing)) return existing;
 
-		auto image = Texture2D::DecodeFileToCpu(pathStr.c_str(), false);
+		auto image = TakePrefetched(pathStr);
+		if (!image) image = Texture2D::DecodeFileToCpu(pathStr.c_str(), false);
 		if (!image) {
 			FNK_CORE_WARN_TAG("TextureManager", "Failed to decode texture: {}", pathStr);
 			return TextureHandle{};
@@ -299,6 +322,45 @@ namespace Funke {
 		const TextureHandle handle = LoadTexture(path, filter, u, v);
 		if (IsValid(handle)) g_UuidLoadCache[cacheKey] = handle;
 		return handle;
+	}
+
+	size_t TextureManager::PrefetchByUUID(const std::vector<uint64_t>& assetIds) {
+		if (!s_IsInitialized || !JobSystem::IsInitialized() || JobSystem::GetWorkerCount() <= 0) return 0;
+		std::unordered_set<uint64_t> loaded;
+		for (const auto& [key, handle] : g_UuidLoadCache) if (IsValid(handle)) loaded.insert(key.AssetId);
+		size_t scheduled = 0;
+		std::unordered_set<uint64_t> seen;
+		for (const uint64_t id : assetIds) {
+			if (id == 0 || !seen.insert(id).second || loaded.contains(id) || g_RuntimeUuidToHandle.contains(id)) continue;
+			if (AssetRegistry::PeekKind(id) != AssetKind::Texture) continue;
+			std::string path = AssetRegistry::ResolvePath(id);
+			if (path.empty() || g_Prefetched.contains(path) || IsValid(FindTextureByPath(path))) continue;
+			auto entry = std::make_shared<PrefetchedImage>();
+			entry->Handle = Job::Schedule([entry, path] {
+				// Warms the .meta cache LoadTextureByUUID reads next; it is mutex-guarded.
+				(void)AssetRegistry::ReadTextureMeta(path);
+				auto image = Texture2D::DecodeFileToCpu(path.c_str(), false);
+				if (!image) return;
+				const uint64_t bytes = static_cast<uint64_t>(std::max(image->Width, 0)) * static_cast<uint64_t>(std::max(image->Height, 0)) * 4u;
+				if (g_PrefetchedBytes.fetch_add(bytes, std::memory_order_relaxed) + bytes > k_MaxPrefetchedBytes) {
+					g_PrefetchedBytes.fetch_sub(bytes, std::memory_order_relaxed);
+					return;
+				}
+				entry->Bytes = bytes;
+				entry->Image = std::move(image);
+			});
+			g_Prefetched.emplace(std::move(path), std::move(entry));
+			++scheduled;
+		}
+		return scheduled;
+	}
+
+	void TextureManager::ClearPrefetched() {
+		for (auto& [path, entry] : g_Prefetched) {
+			Job::Wait(entry->Handle);
+			g_PrefetchedBytes.fetch_sub(entry->Bytes, std::memory_order_relaxed);
+		}
+		g_Prefetched.clear();
 	}
 
 	size_t TextureManager::ApplyMetaSamplerToLoaded(const std::string& path) {

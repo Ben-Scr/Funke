@@ -4,6 +4,7 @@
 #include "Core/Application.hpp"
 #include "Core/Assert.hpp"
 #include "Core/Window.hpp"
+#include "DevTools/RunAutomation.hpp"
 #include "Editor/EditorPreferences.hpp"
 #include "Events/FunkeEvent.hpp"
 #include "Graphics/Text/FontHandle.hpp"
@@ -34,6 +35,7 @@ namespace Funke {
 
 	namespace {
 		constexpr const char* k_ImGuiIniFileName = "imgui.ini";
+		constexpr const char* k_AutomationIniFileName = "imgui.automation.ini";
 
 		// MUST be consumed at the start of OnPreRender BEFORE NewFrame: mid-frame ClearIniSettings+LoadIniSettingsFromDisk corrupts the dock context, leaving every dockable window floating.
 		std::string s_PendingLayoutReloadPath;
@@ -137,6 +139,14 @@ namespace Funke {
 
 			if (!userIniFile.parent_path().empty()) {
 				std::filesystem::create_directories(userIniFile.parent_path(), ec);
+			}
+
+			// Test and agent runs open windows the user never asked for; they start from the user's layout but save to a copy.
+			if (RunAutomation::IsAutomatedRun()) {
+				const std::filesystem::path automationIniFile = userIniFile.parent_path() / k_AutomationIniFileName;
+				std::filesystem::remove(automationIniFile, ec);
+				std::filesystem::copy_file(userIniFile, automationIniFile, ec);
+				return std::filesystem::path(automationIniFile).make_preferred().string();
 			}
 
 			return userIniFile.make_preferred().string();
@@ -518,7 +528,8 @@ namespace Funke {
 		style.ItemSpacing       = ImVec2(8, 5);
 		style.ItemInnerSpacing  = ImVec2(5, 4);
 		style.IndentSpacing     = 16.0f;
-		style.ScrollbarSize     = 11.0f;
+		style.ScrollbarSize     = 13.0f;
+		style.ScrollbarArrows   = true;
 		style.GrabMinSize       = 8.0f;
 
 		style.WindowRounding = 6.0f;
@@ -590,7 +601,8 @@ namespace Funke {
 
 		c[ImGuiCol_MenuBarBg]            = chrome;
 
-		c[ImGuiCol_ScrollbarBg]          = ImVec4(0, 0, 0, 0);
+		// Visible track so the scrollable area reads at a glance.
+		c[ImGuiCol_ScrollbarBg]          = pick(ImVec4(1.0f, 1.0f, 1.0f, 0.045f), ImVec4(0.0f, 0.0f, 0.0f, 0.055f));
 		c[ImGuiCol_ScrollbarGrab]        = pick(ImVec4(0.255f, 0.271f, 0.306f, 1.00f), ImVec4(0.722f, 0.745f, 0.784f, 1.00f));
 		c[ImGuiCol_ScrollbarGrabHovered] = pick(ImVec4(0.322f, 0.341f, 0.384f, 1.00f), ImVec4(0.631f, 0.659f, 0.710f, 1.00f));
 		c[ImGuiCol_ScrollbarGrabActive]  = pick(ImVec4(0.400f, 0.424f, 0.475f, 1.00f), ImVec4(0.545f, 0.576f, 0.635f, 1.00f));

@@ -369,6 +369,7 @@ namespace Funke {
 		void QueueEditorView3DOverlays(Scene& scene, Renderer3D& renderer);
 		void FrameEditorCamera3D(Scene& scene);
 		void FocusSelectedEntity3D(Scene& scene);
+		bool TryGetSelectionBounds3D(Scene& scene, glm::vec3& center, float& radius);
 		void ResolveEditorViewMode();
 		bool IsEditorView3D() const { return m_EditorView3D; }
 		// Remembered per project; ignored unless both the 2D and 3D modules are active.

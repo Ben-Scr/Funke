@@ -94,7 +94,7 @@ def describe() -> dict:
             "jdkPath": "JDK 17+ (defaults to JAVA_HOME / Android Studio's JBR)",
             "versionCode": "integer, derived from the version when empty",
             "aot": "true precompiles C# scripts ahead of time (Mono AOT); default: on for Release, off for Development",
-            "aotLlvm": "false skips LLVM optimization of the AOT code (faster first build, slower code); default true",
+            "aotLlvm": "true optimizes the AOT code with LLVM (faster code, but Mono miscompiles some float-struct calls on arm64); default false",
             "appBundle": "true also builds the .aab Google Play needs; default: on for Release, off for Development",
             "bundletoolPath": "bundletool-all.jar to use (downloaded once when empty)",
             "admobAppId": "Funke.Ads: the AdMob app ID (ca-app-pub-...~...); packages may read more options like this",
@@ -198,11 +198,12 @@ def _build_native(request: BuildRequest, tc: android_toolchain.AndroidToolchain,
     cmake = find_cmake(request.engine_root)
     engine_key = hashlib.sha256(str(request.engine_root.resolve()).encode()).hexdigest()[:10]
     api_suffix = f"-api{min_sdk}" if min_sdk != android_toolchain.MIN_SDK else ""
+    # modules_key separates the caches of builds with and without a script language host (and so without Mono).
     build_dir = platform_cache("Android", ABI, f"player-{engine_key}-{request.configuration}-{request.modules_key}{api_suffix}")
     args = [
         f"-DFUNKE_ROOT={request.engine_root.as_posix()}",
-        f"-DFUNKE_MONO_PACKAGE={mono_package.as_posix()}",
-        f"-DFUNKE_MONO_PACK_NATIVE={mono_pack.native_dir.as_posix()}",
+        f"-DFUNKE_MONO_PACKAGE={mono_package.as_posix() if mono_pack else ''}",
+        f"-DFUNKE_MONO_PACK_NATIVE={mono_pack.native_dir.as_posix() if mono_pack else ''}",
         f"-DFUNKE_SDL3_DIR={sdl3.as_posix()}",
         f"-DFUNKE_DAWN_LIBRARY={dawn.library.as_posix()}",
         "-DFUNKE_DAWN_INCLUDE_DIRS=" + ";".join(p.as_posix() for p in dawn.include_dirs),
@@ -219,6 +220,28 @@ def _build_native(request: BuildRequest, tc: android_toolchain.AndroidToolchain,
     if not lib.is_file():
         raise BuilderError(f"libmain.so was not produced in {build_dir}")
     return lib
+
+
+def _write_launcher_icon(tc: android_toolchain.AndroidToolchain, icon: Path, res: Path) -> None:
+    """Adaptive launcher icon. A plain bitmap icon makes Android 8+ launchers shrink it onto a white plate."""
+    res.mkdir(parents=True, exist_ok=True)
+    java = tc.jdk / "bin" / ("java.exe" if os.name == "nt" else "java")
+    output = run([str(java), "-Djava.awt.headless=true", str(Path(__file__).resolve().parent / "AdaptiveIcon.java"),
+                  str(icon), str(res)], label="adaptive icon")
+    match = re.search(r"^background=(#[0-9A-F]{8})$", output, re.MULTILINE)
+    if not match:
+        raise BuilderError("The adaptive icon tool reported no background colour.")
+    (res / "values").mkdir(exist_ok=True)
+    (res / "values" / "ic_launcher.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+        f'    <color name="ic_launcher_background">{match.group(1)}</color>\n</resources>\n', encoding="utf-8")
+    (res / "mipmap-anydpi-v26").mkdir(exist_ok=True)
+    (res / "mipmap-anydpi-v26" / "ic_launcher.xml").write_text(
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        '    <background android:drawable="@color/ic_launcher_background"/>\n'
+        '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
+        '</adaptive-icon>\n', encoding="utf-8")
 
 
 def _build_dex(tc: android_toolchain.AndroidToolchain, engine_root: Path, extra_sources: list[Path],
@@ -266,6 +289,8 @@ def _stage_payload(request: BuildRequest, mono_pack, assets_dir: Path) -> None:
     payload = assets_dir / "payload"
     shutil.rmtree(assets_dir, ignore_errors=True)
     shutil.copytree(request.content_dir, payload / "game", dirs_exist_ok=True)
+    if not mono_pack:
+        return
     managed = payload / "managed"
     managed.mkdir(parents=True, exist_ok=True)
     for assembly in mono_pack.framework_assemblies():
@@ -330,7 +355,14 @@ def _precompile_scripts(request: BuildRequest, tc: android_toolchain.AndroidTool
             label=f"link {output.name}")
         run([strip, "--strip-unneeded", output], label=f"strip {output.name}")
 
-    llvm = request.option("aotLlvm", "true").strip().lower() not in ("0", "false", "no", "off")
+    # LLVM stays opt-in: Mono's arm64 LLVM backend lays out stack-passed float structs (Vector3, Quaternion,
+    # Color once the 8 FP argument registers are used up) one float per 8-byte slot, while its own JIT/AOT
+    # code packs them as AAPCS64 requires. Every call between LLVM code and non-LLVM code (methods LLVM
+    # falls back on, JIT-compiled code, other images) then reads garbage arguments.
+    llvm = request.option("aotLlvm", "false").strip().lower() in ("1", "true", "yes", "on")
+    if llvm:
+        emit_log("AOT with LLVM (aotLlvm): calls that pass float structs on the stack can receive wrong "
+                 "arguments on arm64; test the game before shipping.")
     images = mono_aot.precompile(
         inputs, [p.stem for p in game_assemblies] + ["Funke-ScriptCore"], mono_runtime.fetch_aot_compiler(RID),
         triple="aarch64-linux-android", llvm=llvm, link=link,
@@ -379,16 +411,23 @@ def build(request: BuildRequest) -> Path:
     if not cmake_tc.make_program:
         raise BuilderError("Ninja not found (install the CMake package in the Android SDK Manager).")
 
-    mono_package = _find_mono_package(request.engine_root)
-    sys.path.insert(0, str(mono_package / "Builder"))
-    import mono_runtime  # noqa: E402
+    # C# scripting switched off in the project: no Mono runtime, framework assemblies or AOT images.
+    managed = request.uses_scripting("csharp")
+    mono_package = mono_pack = None
+    if managed:
+        mono_package = _find_mono_package(request.engine_root)
+        sys.path.insert(0, str(mono_package / "Builder"))
+        import mono_runtime  # noqa: E402
 
     emit_progress(0.05, "SDL3 for Android")
     sdl3 = build_sdl3(request.engine_root, cmake_tc, shared=True)
     emit_progress(0.15, "Dawn (WebGPU) for Android")
     dawn = build_dawn(request.engine_root, cmake_tc)
-    emit_progress(0.30, "Mono runtime pack")
-    mono_pack = mono_runtime.fetch_runtime_pack(RID)
+    if managed:
+        emit_progress(0.30, "Mono runtime pack")
+        mono_pack = mono_runtime.fetch_runtime_pack(RID)
+    else:
+        emit_log("C# scripting is off: the APK carries no Mono runtime.")
 
     emit_progress(0.35, "Compiling the engine for Android")
     native_packages = prepare_native_packages(request, work / "native-packages", symbol_table=True)
@@ -413,7 +452,8 @@ def build(request: BuildRequest) -> Path:
                          or ANDROID_SCREEN_ORIENTATION[project_orientation(request.content_dir)],
         "@PERMISSIONS@": _permission_lines(_permissions_option(request)),
         "@SERVICES@": _BACKGROUND_AUDIO_SERVICE if _background_audio(request) else "",
-        "@ICON_ATTRIBUTE@": 'android:icon="@mipmap/ic_launcher"' if request.icon_path and request.icon_path.is_file() else "",
+        "@ICON_ATTRIBUTE@": 'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"'
+                            if request.icon_path and request.icon_path.is_file() else "",
     }
     for key, value in replacements.items():
         manifest_text = manifest_text.replace(key, value)
@@ -428,11 +468,9 @@ def build(request: BuildRequest) -> Path:
 
     link = [str(tc.aapt2), "link", "-I", str(tc.platform_jar), "--manifest", str(manifest), "--auto-add-overlay"]
     if request.icon_path and request.icon_path.is_file():
-        res = work / "res" / "mipmap"
         shutil.rmtree(work / "res", ignore_errors=True)
         # A virus scanner can keep the old folder alive for a moment; it only ever holds the launcher icon.
-        res.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(request.icon_path, res / "ic_launcher.png")
+        _write_launcher_icon(tc, request.icon_path, work / "res")
         flat = work / "res.zip"
         run([str(tc.aapt2), "compile", "--dir", str(work / "res"), "-o", str(flat)], label="aapt2 compile")
         link.append(str(flat))
@@ -451,7 +489,7 @@ def build(request: BuildRequest) -> Path:
     assets = work / "assets"
     _stage_payload(request, mono_pack, assets)
     aot_images = {}
-    if _aot_enabled(request):
+    if managed and _aot_enabled(request):
         emit_progress(0.80, "Precompiling C# (Mono AOT)")
         aot_images = _precompile_scripts(request, tc, assets, work)
     _write_payload_listing(assets)
@@ -470,7 +508,7 @@ def build(request: BuildRequest) -> Path:
         "libSDL3.so": sdl3 / "lib" / "libSDL3.so",
     }
     for name in ("libmonosgen-2.0.so", "libSystem.Native.so", "libSystem.IO.Compression.Native.so",
-                 "libSystem.Globalization.Native.so", "libmono-component-marshal-ilgen.so"):
+                 "libSystem.Globalization.Native.so", "libmono-component-marshal-ilgen.so") if mono_pack else ():
         path = mono_pack.native_dir / name
         if path.is_file():
             native_libs[name] = path

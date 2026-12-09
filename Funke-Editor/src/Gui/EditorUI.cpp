@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <vector>
 
@@ -211,6 +212,55 @@ namespace Funke::EditorUI {
 		return clicked;
 	}
 
+	namespace {
+		float ButtonIconSize() { return std::round(ImGui::GetFontSize() * 0.95f); }
+		float ButtonIconGap() { return std::round(ImGui::GetFontSize() * 0.35f); }
+
+		// Glyph for the common dialog actions, so every footer gets the same one. Null keeps the button text-only.
+		const char* ActionIcon(const char* label) {
+			struct Entry { const char* Prefix; const char* Icon; };
+			constexpr Entry entries[] = {
+				{ "Delete", "delete" }, { "Remove", "delete" }, { "Uninstall", "delete" }, { "Create", "plus" }, { "Add", "plus" },
+				{ "Rename", "pen" }, { "Install", "download" }, { "Copy", "copy" }, { "Make Copy", "copy" },
+				{ "Reload", "reset" }, { "Restore", "reset" }, { "Reset", "reset" }, { "Revert", "reset" }, { "Discard", "reset" },
+				{ "Open", "open_folder" }, { "Build", "hammer" },
+			};
+			for (const Entry& entry : entries)
+				if (std::strncmp(label, entry.Prefix, std::strlen(entry.Prefix)) == 0) return entry.Icon;
+			return nullptr;
+		}
+	}
+
+	bool IconTextButton(const char* iconName, const char* label, ButtonVariant variant, const ImVec2& size) {
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float iconSize = ButtonIconSize();
+		const uint64_t texture = iconName ? EditorIcons::Get(iconName, static_cast<int>(iconSize)) : 0;
+		if (!texture) return Button(label, variant, size);
+		const char* labelEnd = ImGui::FindRenderedTextEnd(label);
+		const ImVec2 textSize = ImGui::CalcTextSize(label, labelEnd);
+		const float contentWidth = iconSize + ButtonIconGap() + textSize.x;
+		const ImVec2 buttonSize(size.x != 0.0f ? size.x : contentWidth + style.FramePadding.x * 2.0f, size.y);
+		PushButtonColors(variant);
+		ImGui::PushID(label);
+		const bool clicked = ImGui::Button("##IconText", buttonSize);
+		ImGui::PopID();
+		const ImVec2 min = ImGui::GetItemRectMin();
+		const ImVec2 max = ImGui::GetItemRectMax();
+		const ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
+		const float x = std::floor(min.x + std::max(style.FramePadding.x, (max.x - min.x - contentWidth) * 0.5f));
+		const float iconY = std::floor(min.y + (max.y - min.y - iconSize) * 0.5f);
+		ImDrawList* drawList = ImGui::GetWindowDrawList();
+		// Coloured glyphs (open_folder) keep their own colours; monochrome ones follow the label.
+		const bool coloured = std::strcmp(iconName, "open_folder") == 0;
+		drawList->PushClipRect(min, max, true);
+		drawList->AddImage(static_cast<ImTextureID>(texture), ImVec2(x, iconY), ImVec2(x + iconSize, iconY + iconSize),
+			ImVec2(0, 1), ImVec2(1, 0), coloured ? ImGui::GetColorU32(ImVec4(1, 1, 1, style.Alpha)) : color);
+		drawList->AddText(ImVec2(x + iconSize + ButtonIconGap(), std::floor(min.y + (max.y - min.y - textSize.y) * 0.5f)), color, label, labelEnd);
+		drawList->PopClipRect();
+		PopButtonColors(variant);
+		return clicked;
+	}
+
 	void PushButtonColors(ButtonVariant variant) {
 		switch (variant) {
 			case ButtonVariant::Primary: {
@@ -287,10 +337,22 @@ namespace Funke::EditorUI {
 		const uint64_t texture = EditorIcons::Get(iconName, static_cast<int>(iconSize));
 		ImGui::BeginDisabled(!enabled);
 		bool clicked;
-		if (!texture && fallbackLabel) {
+		if (fallbackLabel) {
+			// Labelled row: the glyph sits in the menu's icon column so it lines up with the text items around it.
+			ImGuiWindow* window = ImGui::GetCurrentWindow();
+			const float columnSize = ImGui::GetFontSize();
+			const bool column = !window->SkipItems && window->DC.LayoutType == ImGuiLayoutType_Vertical;
+			if (column) window->DC.MenuColumns.DeclColumns(columnSize, 0, 0, 0);
+			const ImVec2 position(window->DC.CursorPos.x + window->DC.MenuColumns.OffsetIcon,
+				window->DC.CursorPos.y + window->DC.CurrLineTextBaseOffset);
 			ImGui::PushID(id);
 			clicked = ImGui::MenuItem(fallbackLabel);
 			ImGui::PopID();
+			if (column && texture) {
+				window->DrawList->AddImage(static_cast<ImTextureID>(texture), position,
+					ImVec2(position.x + columnSize, position.y + columnSize), ImVec2(0, 1), ImVec2(1, 0),
+					ImGui::GetColorU32(ImGuiCol_Text));
+			}
 		}
 		else {
 			const auto flags = ImGuiSelectableFlags_NoHoldingActiveID | ImGuiSelectableFlags_SelectOnRelease
@@ -352,12 +414,16 @@ namespace Funke::EditorUI {
 		ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0, 0, 0, 0));
+		// The keyboard-focus ring would wrap only the inner input (right of the magnifier), a second,
+		// smaller frame inside ours. The accent outline below marks focus for the whole field instead.
+		ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, style.FramePadding.y));
 		ImGui::SetNextItemWidth(std::max(1.0f, fullW - inset - style.FramePadding.x));
 		const bool changed = ImGui::InputTextWithHint("##search", hint, buffer, bufferSize);
-		const bool active = ImGui::IsItemActive();
+		const bool active = ImGui::IsItemActive()
+			|| (ImGui::IsItemFocused() && GImGui->NavCursorVisible && ImGui::IsWindowFocused());
 		ImGui::PopStyleVar();
-		ImGui::PopStyleColor(3);
+		ImGui::PopStyleColor(4);
 		ImGui::PopID();
 
 		if (active) {
@@ -910,7 +976,8 @@ namespace Funke::EditorUI {
 		const ImGuiStyle& style = ImGui::GetStyle();
 		float buttonW = 96.0f;
 		for (const char* label : labels) {
-			buttonW = std::max(buttonW, ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 4.0f);
+			const float iconW = ActionIcon(label) ? ButtonIconSize() + ButtonIconGap() : 0.0f;
+			buttonW = std::max(buttonW, ImGui::CalcTextSize(label, nullptr, true).x + iconW + style.FramePadding.x * 4.0f);
 		}
 		const int count = static_cast<int>(labels.size());
 
@@ -926,7 +993,7 @@ namespace Funke::EditorUI {
 				: index == danger ? ButtonVariant::Danger : ButtonVariant::Default;
 			const bool disabled = (disabledMask >> index) & 1u;
 			if (disabled) ImGui::BeginDisabled();
-			if (Button(label, variant, ImVec2(width, 0.0f))) clicked = index;
+			if (IconTextButton(ActionIcon(label), label, variant, ImVec2(width, 0.0f))) clicked = index;
 			if (disabled) ImGui::EndDisabled();
 			++index;
 		}

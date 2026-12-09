@@ -15,6 +15,7 @@
 #include "Project/ProjectManager.hpp"
 #include "Serialization/FileStamp.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <imgui.h>
 #include <algorithm>
@@ -32,14 +33,6 @@ namespace Funke {
 			if (c >= 'A' && c <= 'Z') return true;
 			if (c >= '0' && c <= '9') return true;
 			return c == '_' || c == '-' || c == ' ' || c == '.';
-		}
-
-		std::string TrimCopy(std::string value) {
-			while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.pop_back();
-			std::size_t first = 0;
-			while (first < value.size() && std::isspace(static_cast<unsigned char>(value[first]))) ++first;
-			value.erase(0, first);
-			return value;
 		}
 
 		bool ProfileNamesMatch(const std::string& lhs, const std::string& rhs) {
@@ -173,7 +166,7 @@ namespace Funke {
 	}
 
 	bool BuildProfilesPanel::CreateProfile(const std::string& rawName) {
-		const std::string name = TrimCopy(rawName);
+		const std::string name = StringHelper::Trim(rawName);
 		if (!IsValidProfileName(name)) {
 			m_StatusMessage = "Invalid profile name. Use letters, digits, spaces, '_', '-', or '.'.";
 			m_StatusIsError = true;
@@ -289,7 +282,7 @@ namespace Funke {
 
 	bool BuildProfilesPanel::RenameSelected(const std::string& rawNewName) {
 		if (!HasSelection()) return false;
-		const std::string newName = TrimCopy(rawNewName);
+		const std::string newName = StringHelper::Trim(rawNewName);
 		FunkeBuildProfile& profile = m_Profiles[m_SelectedIndex];
 		if (newName == profile.Name) return true; // no-op
 		if (!IsValidProfileName(newName)) {

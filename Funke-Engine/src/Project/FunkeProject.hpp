@@ -52,7 +52,7 @@ namespace Funke {
 		std::string SlnPath;
 		std::string ProjectFilePath;
 		std::string EngineVersion;
-		static constexpr int k_CurrentProjectFormatVersion = 2;
+		static constexpr int k_CurrentProjectFormatVersion = 3;
 		int ProjectFormatVersion = k_CurrentProjectFormatVersion;
 		std::string PreservedProjectJson;
 
@@ -123,11 +123,13 @@ namespace Funke {
 		// Empty disables optional packages.
 		std::vector<std::string> Packages;
 
-		// Version 2 selects dimensions and physics independently. Legacy selections expand on load.
+		// Version 2 selects dimensions and physics independently; version 3 also selects the script
+		// languages. Legacy selections expand on load.
 		// Activation includes dependencies; an export may explicitly report a full-runtime fallback.
 		static constexpr std::string_view k_Module2D = "Funke.2D";
 		static constexpr std::string_view k_Module3D = "Funke.3D";
-		std::vector<std::string> Modules{ std::string(k_Module2D), std::string(k_Module3D) };
+		std::vector<std::string> Modules{ std::string(k_Module2D), std::string(k_Module3D),
+			std::string(EngineModules::k_IdCSharp), std::string(EngineModules::k_IdBolt) };
 		bool HasModule(std::string_view module) const {
 			for (const std::string& entry : EngineModules::Resolve(Modules)) {
 				if (entry == module) return true;
@@ -317,6 +319,11 @@ namespace Funke {
 		void EnsureNativeScriptBootstrapFiles() const;
 		void EnsureNativeScriptProjectFiles() const;
 		bool HasNativeScriptSources() const;
+		// True when Assets holds a source file with this extension (".cs" or ".bolt").
+		bool HasScriptSources(std::string_view extension) const;
+		// Sorted project-relative paths of C# and Bolt sources under Assets whose language module is off.
+		// They would never run, so validation and exports report them; at most maxResults are returned.
+		std::vector<std::string> FindDisabledLanguageScripts(size_t maxResults = 20) const;
 
 		// Returns true on a confirmed atomic write. Callers clearing dirty state MUST check the return value.
 		bool Save();
@@ -338,6 +345,8 @@ namespace Funke {
 
 		// Scene JSON written as the startup scene of a new project without a template: no entities or systems.
 		static Json::Value BuildStarterScene(const std::string& sceneName);
+		// Scene JSON for a scene the user creates: a camera to see through, plus a directional light in 3D.
+		static Json::Value BuildDefaultScene(const std::string& sceneName, bool threeD);
 		static FunkeProject Create(const std::string& name, const std::string& parentDir,
 			const CreateProgressCallback& progressCallback = {});
 		static FunkeProject Create(const std::string& name, const std::string& parentDir,

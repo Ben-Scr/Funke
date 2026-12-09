@@ -46,7 +46,11 @@ project "Tracy"
     {
         "TRACY_ENABLE",
         "TRACY_EXPORTS",
-        "TRACY_ON_DEMAND"
+        "TRACY_ON_DEMAND",
+        -- Must match consumers (Dependencies.lua): skips the 200 ms TSC calibration sleep at DLL load.
+        "TRACY_DISALLOW_HW_TIMER",
+        -- No DbgHelp init: it loaded and locked every PDB of the process (LNK1201 for parallel builds).
+        "TRACY_NO_CALLSTACK"
     }
 
     filter "system:windows"

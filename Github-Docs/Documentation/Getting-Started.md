@@ -1,10 +1,10 @@
 # Your First Game
 
-Create a desktop project, move a player into a collectible and export the game. The example uses the Empty 2D template and two C# scripts.
+Create a desktop project, move a player into a collectible and export the game. The example uses the 2D template and two C# scripts.
 
 For other scripting workflows, see [native C++ scripts](Scripting/Scripting.md#native-c-scripts), [Bolt scripts and desktop SDK setup](Scripting/Bolt.md) or the [C++ application guide](../../Funke-Engine/README.md).
 
-Prefer to explore an existing game? Open the Launcher's **Asset Library** for reference projects such as **NeonStack** and **Voxtau**, plus the **FunkeBench** benchmark sample. These are distributed through the separate [Funke Asset Library](https://github.com/Ben-Scr/Funke-AssetLibrary). The **2D** and **3D** templates include a camera, physics ground and a falling box (plus a directional light in 3D). Each includes `Assets/Help.md`. **Empty 2D** and **Empty 3D** contain a blank scene with no entities or physics module. None of these templates generates starter scripts.
+Prefer to explore an existing game? Open the Launcher's **Asset Library** for reference projects such as **NeonStack** and **Voxtau**, plus the **FunkeBench** benchmark sample. These are distributed through the separate [Funke Asset Library](https://github.com/Ben-Scr/Funke-AssetLibrary). The **2D** and **3D** templates are empty starting points: a scene with a camera (plus a directional light in 3D) and the matching physics module. Neither generates starter scripts.
 
 This tutorial uses built-in APIs to keep setup small. For tilemaps, install **Funke.Tilemap2D**; for input actions and saved rebinding, install **Funke.Input** through the editor's **Package Manager**. See the [package overview](README.md#packages) for links and installation guidance.
 
@@ -23,12 +23,10 @@ The Launcher checks for these on start and shows a **Download** button next to a
 ## 2. Create a project
 
 1. Start **Funke-Launcher.exe** from `bin/Release-windows-x86_64/Funke-Launcher` after a Windows source build. On Linux or macOS, use the Launcher path in the [platform build instructions](../../README.md#build-from-source); installed test builds can use their application shortcut.
-2. Click **New Project**, choose **Empty 2D**, enter a name, pick a folder, and confirm.
+2. Click **New Project**, choose **2D**, enter a name, pick a folder, and confirm.
 3. The Launcher creates the project, compiles its scripts once, and lists it under **Projects**. Double-click it to open the editor.
 
-Empty 2D creates `Assets/Scenes/SampleScene.scene` with no entities and leaves `Assets/Scripts` empty. Before continuing, enable **Funke.Physics2D** under **Package Manager > Engine Modules** and add a **Camera 2D** through the Hierarchy Create menu. Leave it at the origin. The next steps build a small game: a player you move into a coin.
-
-For a ready-to-run physics scene instead, choose **2D** or **3D** when creating a project and follow `Assets/Help.md`. These starters use built-in components and need no game script to simulate the falling box.
+The 2D template creates `Assets/Scenes/SampleScene.scene` with a **Camera** at the origin, enables **Funke.Physics2D** and leaves `Assets/Scripts` empty. The next steps build a small game: a player you move into a coin.
 
 ## 3. Build the scene
 

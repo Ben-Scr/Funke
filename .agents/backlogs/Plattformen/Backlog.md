@@ -14,7 +14,6 @@
 
 ## K4 · Sehr hoch
 
-- <a id="task-edt-024"></a>[EDT-024 – Definierten Ladepfad für threadlose Web-Builds anbieten](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-024)
 - <a id="task-qal-015"></a>[QAL-015 – Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-015)
 - <a id="task-qal-020"></a>[QAL-020 – Web-Jobausführung transparent machen und optionalen Threadmodus entwickeln](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-020)
 - <a id="task-qal-022"></a>[QAL-022 – Optionales Web-Trimming mit nachgewiesener Script-/Reflectionkompatibilität anbieten](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-022)

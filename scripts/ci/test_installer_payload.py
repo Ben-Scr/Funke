@@ -154,7 +154,7 @@ class InstallerPayloadTests(unittest.TestCase):
             target.parent.mkdir(parents=True, exist_ok=True)
             if not target.exists():
                 target.write_text("fixture", encoding="utf-8")
-        for name in ("EngineSDK/templates/Funke.Empty2D/template.json", "EngineSDK/packages/Unsafe/file.cs",
+        for name in ("EngineSDK/templates/Funke.2D/template.json", "EngineSDK/packages/Unsafe/file.cs",
                      "EngineSDK/platforms/Unreviewed/builder.py", "Funke-Engine.pdb", "Funke-Launcher.log",
                      "imgui.ini", "EngineSDK/.git/config"):
             target = bundle / name
@@ -163,7 +163,7 @@ class InstallerPayloadTests(unittest.TestCase):
         output = self.root / "payload"
         payload.copy_bundle(bundle, output)
         self.assertTrue((output / "CLI/funke.exe").is_file())
-        self.assertTrue((output / "Templates/EngineSDK/templates/Funke.Empty2D/template.json").is_file())
+        self.assertTrue((output / "Templates/EngineSDK/templates/Funke.2D/template.json").is_file())
         self.assertTrue((output / "Core/EngineSDK/Runtime-Dist/Funke-Runtime.exe").is_file())
         for name in ("funke.exe", "EngineSDK/templates", "EngineSDK/packages", "EngineSDK/platforms",
                      "Funke-Engine.pdb", "Funke-Launcher.log", "imgui.ini", "EngineSDK/.git",

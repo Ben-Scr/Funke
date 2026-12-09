@@ -4,6 +4,8 @@ For Development-only frame timings, geometry, memory, scene counters and loaded 
 
 Funke supports **C#, native C++ and Bolt** gameplay scripts in the same desktop project. New Bolt assets derive from `EntityScript` and attach to an entity by asset GUID. See [Bolt setup, scripting API and benchmarks](Bolt.md). Write scripts to move the player, spawn enemies, handle UI and manage game state in the language that fits your project. The native engine's C++20 implementation does not restrict game development to C++.
 
+A project chooses its script languages with the [engine modules](../Engine-Core/Engine-Modules.md#script-languages) `Funke.Scripting.CSharp` and `Funke.Scripting.Bolt`; both are on in a new project. A language that is off never starts its runtime and stays out of exports, which removes the .NET runtime from a game without C#. Native C++ scripts need neither.
+
 The first sections cover C# with `EntityScript`, `SceneSystem` and `GlobalSystem` (.NET 10 on desktop). For C++ gameplay in the editor, jump to [Native C++ scripts](#native-c-scripts), which covers `NativeScript`, Inspector fields and native compilation/reload. C++ is a supported gameplay workflow, not limited to performance optimizations. For a C++ application using the SDK directly, see the [native application guide](../../../Funke-Engine/README.md). Platform runtime differences are documented in [Known Limitations](../Known-Limitations.md).
 
 Visual Studio IntelliSense for Funke game projects requires Visual Studio 2026 (18.0+) because Visual Studio 2022 cannot evaluate `net10.0` projects. VS Code or Rider can use the installed .NET 10 SDK instead.
@@ -297,7 +299,7 @@ Camera2D.Main!.Shake(0.4f, 0.3f);
 
 The full API is in the package's [README](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Tween).
 
-**Multiplayer** — the **Funke.Networking** package (Package Manager) hosts and joins games on every platform: desktop, Android and iOS over UDP, browsers over WebSocket, all on the same server. Messages are structs implementing `INetMessage`; prefabs spawned by the server appear on every client, and a **NetworkTransform2D** / **NetworkTransform3D** script on them keeps their movement smooth on the other screens:
+**Multiplayer** — the **Funke.Networking** package (Package Manager) hosts and joins games on every platform: desktop, Android and iOS over UDP, browsers over WebSocket, all on the same server. Messages are structs implementing `INetMessage`; prefabs spawned by the server appear on every client, and a **NetworkTransform2D** / **NetworkTransform3D** script on them keeps their movement smooth on the other screens. `NetworkSceneManager.LoadScene` switches every player to the same scene, late joiners included:
 
 ```csharp
 using Funke.Networking;

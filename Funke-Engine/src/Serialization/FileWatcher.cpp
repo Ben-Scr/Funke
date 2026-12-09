@@ -3,6 +3,7 @@
 #include "Serialization/Path.hpp"
 #include "Core/Log.hpp"
 #include "Profiling/Profiler.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
 #include <array>
@@ -388,6 +389,7 @@ namespace Funke {
 	FileWatcher::Snapshot FileWatcher::BuildSnapshot() const {
 		Snapshot snapshot;
 		std::unordered_map<std::filesystem::path, std::filesystem::path> resolvedRoots;
+		std::unordered_map<std::filesystem::path, std::filesystem::path> resolvedDirectories;
 
 		auto recordFile = [&](const std::filesystem::directory_entry& entry,
 				const std::filesystem::path& watchRoot, std::error_code& ec) {
@@ -399,8 +401,28 @@ namespace Funke {
 			// Symlink-escape guard: a malicious or unintended symlink inside the
 			// watched tree could resolve to a file outside the asset root. Resolve
 			// the path canonically and reject if it sits outside `watchRoot`.
+			// Canonicalize once per directory (that resolves linked folders) and only file links on their own;
+			// a weakly_canonical per file was most of every snapshot.
 			std::error_code resolveEc;
-			std::filesystem::path resolved = std::filesystem::weakly_canonical(entry.path(), resolveEc);
+			std::filesystem::path resolved;
+			if (entry.is_symlink(resolveEc) || resolveEc) {
+				resolveEc.clear();
+				resolved = std::filesystem::weakly_canonical(entry.path(), resolveEc);
+			}
+			else {
+				const std::filesystem::path parent = entry.path().parent_path();
+				auto parentIt = resolvedDirectories.find(parent);
+				if (parentIt == resolvedDirectories.end()) {
+					std::filesystem::path canonicalParent = std::filesystem::weakly_canonical(parent, resolveEc);
+					if (resolveEc) {
+						canonicalParent.clear();
+						resolveEc.clear();
+					}
+					parentIt = resolvedDirectories.emplace(parent, std::move(canonicalParent)).first;
+				}
+				if (!parentIt->second.empty()) resolved = parentIt->second / entry.path().filename();
+				else resolveEc = std::make_error_code(std::errc::no_such_file_or_directory);
+			}
 			if (resolveEc) {
 				resolved = entry.path();
 				resolveEc.clear();
@@ -502,7 +524,7 @@ namespace Funke {
 				continue;
 			}
 
-			const std::string normalizedPattern = ToLowerCopy(pattern);
+			const std::string normalizedPattern = StringHelper::ToLower(pattern);
 			if (!normalizedPattern.empty() && normalizedPattern.front() == '.') {
 				m_Extensions.insert(normalizedPattern);
 			}
@@ -517,17 +539,17 @@ namespace Funke {
 			return true;
 		}
 
-		const std::string fileName = ToLowerCopy(Path::ToUtf8(filePath.filename()));
+		const std::string fileName = StringHelper::ToLower(Path::ToUtf8(filePath.filename()));
 		if (m_Filenames.contains(fileName)) {
 			return true;
 		}
 
-		const std::string extension = ToLowerCopy(Path::ToUtf8(filePath.extension()));
+		const std::string extension = StringHelper::ToLower(Path::ToUtf8(filePath.extension()));
 		return !extension.empty() && m_Extensions.contains(extension);
 	}
 
 	bool FileWatcher::ShouldIgnoreDirectory(const std::filesystem::path& directoryPath) const {
-		return kIgnoredDirectoryNames.contains(ToLowerCopy(Path::ToUtf8(directoryPath.filename())));
+		return kIgnoredDirectoryNames.contains(StringHelper::ToLower(Path::ToUtf8(directoryPath.filename())));
 	}
 
 	std::string FileWatcher::NormalizeKey(const std::filesystem::path& path) {
@@ -541,13 +563,6 @@ namespace Funke {
 		}
 
 		return Path::ToUtf8(normalized.make_preferred());
-	}
-
-	std::string FileWatcher::ToLowerCopy(std::string value) {
-		std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
-			return static_cast<char>(std::tolower(c));
-		});
-		return value;
 	}
 
 	bool FileWatcher::LooksLikeDirectory(const std::filesystem::path& path) {

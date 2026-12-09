@@ -236,6 +236,63 @@ TEST_CASE("Audit: sleeping Box2D bodies still read back direct teleports") {
 	CHECK(app.Run() == 0);
 }
 
+TEST_CASE("Rigidbody2D interpolation blends between physics steps and never over a teleport") {
+	bool interpolate = true;
+	SUBCASE("interpolating") {}
+	SUBCASE("interpolation off") { interpolate = false; }
+	PhysicsAuditApplication app([interpolate](Scene& scene) {
+		Entity body = scene.CreateEntity("Mover");
+		auto& rigidbody = body.AddComponent<Rigidbody2DComponent>();
+		rigidbody.SetBodyType(BodyType::Dynamic);
+		rigidbody.SetGravityScale(0.0f);
+		rigidbody.SetLinearDrag(0.0f);
+		rigidbody.SetInterpolate(interpolate);
+		body.AddComponent<BoxCollider2DComponent>();
+		TransformHierarchySystem::Propagate(scene);
+		PhysicsSystem2D physics;
+		const float dt = 1.0f / 50.0f;
+		physics.FixedUpdate(dt);
+		auto& live = body.GetComponent<Rigidbody2DComponent>();
+		REQUIRE(live.IsValid());
+		live.SetVelocity({ 5.0f, 0.0f });
+		auto& transform = body.GetComponent<Transform2DComponent>();
+
+		physics.FixedUpdate(dt);
+		const float first = transform.Position.x;
+		REQUIRE(first == doctest::Approx(0.1f).epsilon(0.02));
+		PhysicsSystem2D::PresentInterpolated(0.5f);
+		CHECK(transform.Position.x == doctest::Approx(interpolate ? first * 0.5f : first));
+
+		physics.FixedUpdate(dt);
+		const float second = transform.Position.x;
+		REQUIRE(second - first == doctest::Approx(0.1f).epsilon(0.02));
+		PhysicsSystem2D::PresentInterpolated(0.5f);
+		CHECK(transform.Position.x == doctest::Approx(interpolate ? (first + second) * 0.5f : second));
+		CHECK(transform.LocalPosition.x == doctest::Approx(transform.Position.x));
+		CHECK_FALSE(transform.IsDirty());
+		// Fixed-step code reads the exact physics pose again.
+		PhysicsSystem2D::RestoreStepPoses();
+		CHECK(transform.Position.x == doctest::Approx(second));
+
+		// A third step continues from the physics pose, not from the blend.
+		PhysicsSystem2D::PresentInterpolated(0.25f);
+		physics.FixedUpdate(dt);
+		CHECK(transform.Position.x - second == doctest::Approx(0.1f).epsilon(0.02));
+
+		// A teleport is shown as it is, and the step after it does not sweep in from the old place.
+		transform.SetPosition({ 50.0f, 0.0f });
+		TransformHierarchySystem::Propagate(scene);
+		PhysicsSystem2D::PresentInterpolated(0.5f);
+		CHECK(transform.LocalPosition.x == doctest::Approx(50.0f));
+		physics.FixedUpdate(dt);
+		const float afterTeleport = transform.Position.x;
+		CHECK(afterTeleport >= 50.0f);
+		PhysicsSystem2D::PresentInterpolated(0.5f);
+		CHECK(transform.Position.x == doctest::Approx(afterTeleport));
+	});
+	CHECK(app.Run() == 0);
+}
+
 TEST_CASE("Audit: cached physics prefabs preserve density and automatic mass") {
 	bool circle = false;
 	SUBCASE("box") {}

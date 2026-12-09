@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Graphics/CustomShader.hpp"
 #include "Utils/CharConv.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -58,6 +59,9 @@ struct FnkFrame {
 	fogParams: vec4<f32>,
     worldOrigin: vec4<f32>,
     relativeCameraPos: vec4<f32>,
+	shadowMatrices: array<mat4x4<f32>, 4>,
+	cascadeRects: array<vec4<f32>, 4>,
+	cascadeParams: array<vec4<f32>, 4>,
 };
 
 struct FnkLight {
@@ -267,28 +271,52 @@ fn fnk_pointAttenuation(distanceSq: f32, rangeSq: f32) -> f32 {
 	return (window * window) / (distanceSq + 1.0);
 }
 
-fn fnk_shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
-	let toCamera = worldPos - fnk_frame.relativeCameraPos.xyz;
-	let distanceSq = dot(toCamera, toCamera);
-	if (distanceSq >= fnk_frame.shadowParams.w * fnk_frame.shadowParams.w) {
-		return 1.0;
-	}
-	let lp = fnk_frame.lightViewProj * vec4<f32>(worldPos + normal * fnk_frame.shadowParams.z, 1.0);
+fn fnk_shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let params = fnk_frame.cascadeParams[index];
+	let rect = fnk_frame.cascadeRects[index];
+	let lp = fnk_frame.shadowMatrices[index] * vec4<f32>(worldPos + normal * params.y, 1.0);
 	let ndc = lp.xyz / lp.w;
 	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z > 1.0) {
+	if (uv.x < rect.x || uv.x > rect.z || uv.y < rect.y || uv.y > rect.w || ndc.z > 1.0) {
 		return 1.0;
 	}
-	let depth = ndc.z - fnk_frame.shadowParams.y;
-	let texel = fnk_frame.shadowParams.x;
+	let depth = ndc.z - params.x;
 	var sum = 0.0;
 	for (var y = -1; y <= 1; y++) {
 		for (var x = -1; x <= 1; x++) {
-			sum += textureSampleCompareLevel(fnk_shadowMap, fnk_shadowSampler, uv + vec2<f32>(f32(x), f32(y)) * texel, depth);
+			// Clamped so the filter never reads the neighboring cascade's tile.
+			let tap = clamp(uv + vec2<f32>(f32(x), f32(y)) * fnk_frame.shadowParams.xy, rect.xy, rect.zw);
+			sum += textureSampleCompareLevel(fnk_shadowMap, fnk_shadowSampler, tap, depth);
 		}
 	}
-	let fade = smoothstep(fnk_frame.shadowParams.w * 0.85, fnk_frame.shadowParams.w, sqrt(distanceSq));
-	return mix(sum / 9.0, 1.0, fade);
+	return sum / 9.0;
+}
+
+// Mirrors Lighting3D::SelectShadowCascade: the cascade ends at cascadeParams.z; its last tenth blends into the next.
+fn fnk_shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let range = length(worldPos - fnk_frame.relativeCameraPos.xyz);
+	let maxRange = fnk_frame.shadowParams.w;
+	if (range >= maxRange) {
+		return 1.0;
+	}
+	let last = max(i32(fnk_frame.shadowParams.z) - 1, 0);
+	var index = last;
+	for (var i = 0; i < last; i++) {
+		if (range < fnk_frame.cascadeParams[i].z) {
+			index = i;
+			break;
+		}
+	}
+	var visibility = fnk_shadowCascade(index, worldPos, normal);
+	if (index < last) {
+		let end = fnk_frame.cascadeParams[index].z;
+		let blend = clamp((range - end * 0.9) / (end * 0.1), 0.0, 1.0);
+		if (blend > 0.0) {
+			visibility = mix(visibility, fnk_shadowCascade(index + 1, worldPos, normal), blend);
+		}
+	}
+	let fade = smoothstep(maxRange * 0.85, maxRange, range);
+	return mix(visibility, 1.0, fade);
 }
 
 // Same distance fog as the standard material, blended over the display-range color.
@@ -530,6 +558,9 @@ struct FnkPostScene {
     invRelativeViewProj: mat4x4<f32>,
     worldOrigin: vec4<f32>,
     relativeCameraPos: vec4<f32>,
+	shadowMatrices: array<mat4x4<f32>, 4>,
+	cascadeRects: array<vec4<f32>, 4>,
+	cascadeParams: array<vec4<f32>, 4>,
 };
 @group(2) @binding(0) var<uniform> scene: FnkPostScene;
 @group(2) @binding(1) var fnk_sceneDepth: texture_depth_2d;
@@ -563,14 +594,36 @@ fn sceneWorldPosition(uv: vec2<f32>, depth: f32) -> vec3<f32> {
 }
 
 // Visibility of the main shadowed sun at a point in space. Outside the shadow volume is unknown/dark.
-fn sampleRelativeSunVisibility(p: vec3<f32>) -> f32 {
-	if (scene.flags.z < 0.5) { return 0.0; }
-	let light = scene.lightViewProj * vec4<f32>(p, 1.0);
+fn fnk_sunCascade(index: i32, p: vec3<f32>) -> f32 {
+	let rect = scene.cascadeRects[index];
+	let light = scene.shadowMatrices[index] * vec4<f32>(p, 1.0);
 	let ndc = light.xyz / light.w;
 	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-	if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z < 0.0 || ndc.z > 1.0) { return 0.0; }
-	let visible = textureSampleCompareLevel(fnk_sceneShadow, fnk_sceneShadowSampler, uv, ndc.z - scene.shadowParams.y * 0.15);
-	return visible * (1.0 - smoothstep(scene.shadowParams.w * 0.85, scene.shadowParams.w, distance(p, scene.relativeCameraPos.xyz)));
+	if (any(uv < rect.xy) || any(uv > rect.zw) || ndc.z < 0.0 || ndc.z > 1.0) { return 0.0; }
+	return textureSampleCompareLevel(fnk_sceneShadow, fnk_sceneShadowSampler, uv, ndc.z - scene.cascadeParams[index].x * 0.15);
+}
+
+// Same cascade choice and blend as the mesh shader's shadowFactor.
+fn sampleRelativeSunVisibility(p: vec3<f32>) -> f32 {
+	if (scene.flags.z < 0.5) { return 0.0; }
+	let range = distance(p, scene.relativeCameraPos.xyz);
+	let last = max(i32(scene.shadowParams.z) - 1, 0);
+	var index = last;
+	for (var i = 0; i < last; i++) {
+		if (range < scene.cascadeParams[i].z) {
+			index = i;
+			break;
+		}
+	}
+	var visible = fnk_sunCascade(index, p);
+	if (index < last) {
+		let end = scene.cascadeParams[index].z;
+		let blend = clamp((range - end * 0.9) / (end * 0.1), 0.0, 1.0);
+		if (blend > 0.0) {
+			visible = mix(visible, fnk_sunCascade(index + 1, p), blend);
+		}
+	}
+	return visible * (1.0 - smoothstep(scene.shadowParams.w * 0.85, scene.shadowParams.w, range));
 }
 
 fn sampleSunVisibility(p: vec3<f32>) -> f32 {
@@ -770,20 +823,6 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			return s_Names;
 		}
 
-		std::string_view Trim(std::string_view text) {
-			size_t begin = 0;
-			while (begin < text.size() && std::isspace(static_cast<unsigned char>(text[begin]))) ++begin;
-			size_t end = text.size();
-			while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1]))) --end;
-			return text.substr(begin, end - begin);
-		}
-
-		std::string ToLower(std::string_view text) {
-			std::string result(text);
-			std::transform(result.begin(), result.end(), result.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return result;
-		}
-
 		bool IsIdentifierStart(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
 		bool IsIdentifierChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
@@ -843,7 +882,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 
 		bool ParseFloat(std::string_view text, float& out) {
-			text = Trim(text);
+			text = StringHelper::TrimView(text);
 			if (!text.empty() && text.front() == '+') text.remove_prefix(1);
 			if (text.empty()) return false;
 			const auto result = CharConv::ParseFloat(text.data(), text.data() + text.size(), out);
@@ -866,7 +905,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 
 		// "1.5", "(1, 2, 3)" or "#RRGGBB[AA]" (colors). A single number fills every component.
 		bool ParseVector(std::string_view text, ShaderPropertyType type, glm::vec4& out, std::string& error) {
-			text = Trim(text);
+			text = StringHelper::TrimView(text);
 			const int count = type == ShaderPropertyType::Float ? 1
 				: type == ShaderPropertyType::Vec2 ? 2
 				: type == ShaderPropertyType::Vec3 ? 3 : 4;
@@ -891,7 +930,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				const size_t comma = inner.find(',');
 				float value = 0.0f;
 				if (!ParseFloat(inner.substr(0, comma), value)) {
-					error = "'" + std::string(Trim(inner.substr(0, comma))) + "' is not a number";
+					error = "'" + std::string(StringHelper::TrimView(inner.substr(0, comma))) + "' is not a number";
 					return false;
 				}
 				values.push_back(value);
@@ -910,7 +949,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 
 		bool ParsePropertyType(std::string_view text, ShaderPropertyType& out) {
-			const std::string lower = ToLower(text);
+			const std::string lower = StringHelper::ToLower(text);
 			if (lower == "float" || lower == "f32") out = ShaderPropertyType::Float;
 			else if (lower == "vec2") out = ShaderPropertyType::Vec2;
 			else if (lower == "vec3") out = ShaderPropertyType::Vec3;
@@ -923,7 +962,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 
 		// `<type> <name> [= <default>] [range(<min>, <max>)]`
 		bool ParseProperty(std::string_view text, int line, ShaderProperty& out, std::string& error) {
-			text = Trim(text);
+			text = StringHelper::TrimView(text);
 			size_t cursor = 0;
 			auto readWord = [&]() {
 				while (cursor < text.size() && std::isspace(static_cast<unsigned char>(text[cursor]))) ++cursor;
@@ -954,21 +993,21 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			out.Line = line;
 			out.Default = out.Type == ShaderPropertyType::Color ? glm::vec4(1.0f) : glm::vec4(0.0f);
 
-			std::string_view rest = Trim(text.substr(cursor));
+			std::string_view rest = StringHelper::TrimView(text.substr(cursor));
 			std::string_view rangeText;
-			const std::string lowerRest = ToLower(rest);
+			const std::string lowerRest = StringHelper::ToLower(rest);
 			if (const size_t range = lowerRest.find("range"); range != std::string::npos) {
-				rangeText = Trim(rest.substr(range + 5));
-				rest = Trim(rest.substr(0, range));
+				rangeText = StringHelper::TrimView(rest.substr(range + 5));
+				rest = StringHelper::TrimView(rest.substr(0, range));
 			}
 			if (!rest.empty()) {
 				if (rest.front() != '=') {
 					error = "unexpected '" + std::string(rest) + "' (expected '= <default>' or 'range(min, max)')";
 					return false;
 				}
-				const std::string_view value = Trim(rest.substr(1));
+				const std::string_view value = StringHelper::TrimView(rest.substr(1));
 				if (out.Type == ShaderPropertyType::Texture) {
-					const std::string lower = ToLower(value);
+					const std::string lower = StringHelper::ToLower(value);
 					if (lower == "white") out.DefaultTexture = ShaderDefaultTexture::White;
 					else if (lower == "black") out.DefaultTexture = ShaderDefaultTexture::Black;
 					else if (lower == "gray" || lower == "grey") out.DefaultTexture = ShaderDefaultTexture::Gray;
@@ -1006,7 +1045,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 
 		bool ParseBool(std::string_view text, bool& out) {
-			const std::string lower = ToLower(Trim(text));
+			const std::string lower = StringHelper::ToLower(StringHelper::TrimView(text));
 			if (lower == "true" || lower == "on" || lower == "yes" || lower == "1") { out = true; return true; }
 			if (lower == "false" || lower == "off" || lower == "no" || lower == "0") { out = false; return true; }
 			return false;
@@ -1074,25 +1113,25 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		size_t lineStart = 0;
 		while (lineStart <= source.size()) {
 			const size_t lineEnd = std::min(source.find('\n', lineStart), source.size());
-			const std::string_view line = Trim(source.substr(lineStart, lineEnd - lineStart));
+			const std::string_view line = StringHelper::TrimView(source.substr(lineStart, lineEnd - lineStart));
 			++lineNumber;
 			lineStart = lineEnd + 1;
 			if (line.size() < 3 || line.substr(0, 2) != "//") continue;
-			const std::string_view comment = Trim(line.substr(2));
+			const std::string_view comment = StringHelper::TrimView(line.substr(2));
 			if (comment.empty() || comment.front() != '@') continue;
 
 			size_t keyEnd = 1;
 			while (keyEnd < comment.size() && IsIdentifierChar(comment[keyEnd])) ++keyEnd;
-			const std::string key = ToLower(comment.substr(1, keyEnd - 1));
-			const std::string_view value = Trim(comment.substr(keyEnd));
+			const std::string key = StringHelper::ToLower(comment.substr(1, keyEnd - 1));
+			const std::string_view value = StringHelper::TrimView(comment.substr(keyEnd));
 
 			if (key == "name" || key == "shader") {
 				std::string_view name = value;
 				if (name.size() >= 2 && name.front() == '"' && name.back() == '"') name = name.substr(1, name.size() - 2);
-				description.Name = std::string(Trim(name));
+				description.Name = std::string(StringHelper::TrimView(name));
 			}
 			else if (key == "target") {
-				const std::string lower = ToLower(value);
+				const std::string lower = StringHelper::ToLower(value);
 				if (lower == "mesh3d" || lower == "mesh") description.Target = ShaderTarget::Mesh3D;
 				else if (lower == "sprite2d" || lower == "sprite") description.Target = ShaderTarget::Sprite2D;
 				else if (lower == "ui") description.Target = ShaderTarget::UI;
@@ -1101,7 +1140,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				else error(lineNumber, "unknown target '" + std::string(value) + "' (Mesh3D, Sprite2D, UI, PostProcess, Skybox)");
 			}
 			else if (key == "blend") {
-				const std::string lower = ToLower(value);
+				const std::string lower = StringHelper::ToLower(value);
 				blendSet = true;
 				if (lower == "opaque" || lower == "off") description.Blend = ShaderBlend::Opaque;
 				else if (lower == "alpha" || lower == "transparent") description.Blend = ShaderBlend::Alpha;
@@ -1109,7 +1148,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				else error(lineNumber, "unknown blend '" + std::string(value) + "' (Opaque, Alpha, Additive)");
 			}
 			else if (key == "cull") {
-				const std::string lower = ToLower(value);
+				const std::string lower = StringHelper::ToLower(value);
 				cullSet = true;
 				if (lower == "back") description.Cull = ShaderCull::Back;
 				else if (lower == "front") description.Cull = ShaderCull::Front;

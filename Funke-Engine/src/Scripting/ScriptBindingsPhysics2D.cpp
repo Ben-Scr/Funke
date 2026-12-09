@@ -726,9 +726,9 @@ namespace Funke {
 		GET_COMPONENT(Rigidbody2DComponent, entityID, );
 		const Vec2 local = comp.GetLocalCenterOfMass();
 		const Vec2 world = comp.GetWorldCenterOfMass();
-		const float v[8] = { comp.GetLinearDrag(), comp.GetAngularDrag(), comp.IsBullet() ? 1.0f : 0.0f, comp.GetInertia(),
-			local.x, local.y, world.x, world.y };
-		std::copy_n(v, std::min(count, 8), values);
+		const float v[9] = { comp.GetLinearDrag(), comp.GetAngularDrag(), comp.IsBullet() ? 1.0f : 0.0f, comp.GetInertia(),
+			local.x, local.y, world.x, world.y, comp.GetInterpolate() ? 1.0f : 0.0f };
+		std::copy_n(v, std::min(count, 9), values);
 	}
 
 	static void Funke_Rigidbody2D_SetDynamics(uint64_t entityID, const float* values, int count)
@@ -738,6 +738,7 @@ namespace Funke {
 		comp.SetLinearDrag(values[0]);
 		comp.SetAngularDrag(values[1]);
 		comp.SetBullet(values[2] != 0.0f);
+		if (count >= 4) comp.SetInterpolate(values[3] != 0.0f);
 	}
 
 	static void Funke_Rigidbody2D_ApplyAtPoint(uint64_t entityID, int kind, float x, float y, float pointX, float pointY, int wake)

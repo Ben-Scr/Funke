@@ -1,6 +1,6 @@
 # Funke Documentation
 
-[Your First Game](Getting-Started.md) walks through creating a project, scripting a moving player and exporting a desktop game. The **2D** and **3D** Launcher templates include a playable physics scene and `Assets/Help.md`. **Empty 2D** and **Empty 3D** provide a blank scene. To explore a larger project, open **Asset Library** in the Launcher for NeonStack, Voxtau and the FunkeBench benchmark. [Project templates](Editor/Editor.md#project-templates) · [Asset Library catalog](https://github.com/Ben-Scr/Funke-AssetLibrary)
+[Your First Game](Getting-Started.md) walks through creating a project, scripting a moving player and exporting a desktop game. The **2D** and **3D** Launcher templates start empty: a scene with a camera (and a light in 3D). To explore a larger project, open **Asset Library** in the Launcher for NeonStack, Voxtau and the FunkeBench benchmark. [Project templates](Editor/Editor.md#project-templates) · [Asset Library catalog](https://github.com/Ben-Scr/Funke-AssetLibrary)
 
 These guides follow the engine source in this checkout. Use the matching Git tag for an installed release. For support by platform and the scope of recorded tests, see [Known limitations](Known-Limitations.md) and [Verification and benchmarks](Editor/Verification.md).
 
@@ -28,7 +28,7 @@ These guides follow the engine source in this checkout. Use the matching Git tag
 
 ## Assets
 
-The [asset guide](Assets/Assets.md) explains discovery, GUIDs, import settings, live reload and runtime access. Use [Data Assets](Assets/Data-Assets.md) for shared game data, [resizable UI images](Assets/Resizable-UI-Images.md) for panels and sprite borders, and [font fallbacks](Assets/Font-Fallbacks.md) and [glyph prewarming](Engine-Core/Glyph-Prewarming.md) for text coverage and first-use costs. For animated models and material overrides, see the [3D guide](Engine-Core/3D.md) and [import and export verification](Engine-Core/3D-Asset-Workflow-Verification.md).
+The [asset guide](Assets/Assets.md) explains discovery, GUIDs, import settings, live reload and runtime access. Use [Data Assets](Assets/Data-Assets.md) for shared game data, [resizable UI images](Assets/Resizable-UI-Images.md) for panels and sprite borders, and [font fallbacks](Assets/Font-Fallbacks.md), [text shaping](Assets/Text-Shaping.md) and [glyph prewarming](Engine-Core/Glyph-Prewarming.md) for text coverage and first-use costs. For animated models and material overrides, see the [3D guide](Engine-Core/3D.md) and [import and export verification](Engine-Core/3D-Asset-Workflow-Verification.md).
 
 ## Scripting
 

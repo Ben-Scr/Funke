@@ -28,6 +28,10 @@ namespace Funke::EditorUI {
 
 	bool Button(const char* label, ButtonVariant variant = ButtonVariant::Default, const ImVec2& size = ImVec2(0.0f, 0.0f));
 
+	// Text button with an EditorIcons glyph left of the label. A null or missing icon gives a plain Button.
+	bool IconTextButton(const char* iconName, const char* label, ButtonVariant variant = ButtonVariant::Default,
+		const ImVec2& size = ImVec2(0.0f, 0.0f));
+
 	// Push/pop a variant's button colours for custom buttons (e.g. reference fields) that draw their own label.
 	void PushButtonColors(ButtonVariant variant);
 	void PopButtonColors(ButtonVariant variant);
@@ -39,8 +43,8 @@ namespace Funke::EditorUI {
 	bool IconButton(const char* id, const char* iconName, const char* tooltip = nullptr,
 		bool active = false, bool keepIconColors = false, float size = 0.0f, const char* fallbackLabel = nullptr);
 
-	// Icon-only menu action with normal keyboard navigation and popup closing.
-	// Uses the text fallback only when the icon is unavailable.
+	// Menu action with its glyph in the icon column and `fallbackLabel` as the row text, so it reads like the
+	// text items around it. Without a label it is an icon-only square.
 	bool IconMenuItem(const char* id, const char* iconName, const char* tooltip,
 		bool enabled = true, const char* fallbackLabel = nullptr);
 
@@ -121,6 +125,7 @@ namespace Funke::EditorUI {
 
 	// Right-aligned modal footer with equal-width buttons. `primary` gets the accent fill, `danger` the
 	// destructive style (-1 for none). Bit i of `disabledMask` greys out button i. Returns the clicked index or -1.
+	// Common actions (Delete, Create, Rename, Install, ...) get their glyph automatically.
 	int DialogFooter(std::initializer_list<const char*> labels, int primary = 0, int danger = -1, uint32_t disabledMask = 0);
 
 }

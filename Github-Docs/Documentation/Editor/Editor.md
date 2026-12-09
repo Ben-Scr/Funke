@@ -24,7 +24,7 @@ So the flow is: **Launcher → create/open a project → Editor → build your g
 
 You create and open projects from the **Launcher**:
 
-- **New Project** — pick a template, a name and a location; the launcher copies the template's scene and scripts, sets up the C# script project and compiles the scripts once.
+- **New Project** — switches the Launcher to the New Project page. Pick a template on the left (filter by category or search); the right side shows its preview, description and modules, and takes the project name, location and the Git option. **Create** (or Enter) copies the template's scene and scripts, sets up the C# script project and compiles the scripts once, with progress shown on the page; the project then opens in the editor. The back arrow, **Cancel** or Esc returns to the page you came from. A name that already exists as a folder at the location is reported before you create.
 
 New projects use the optional **Default company** from **Launcher > Settings > Projects**, including projects created from a custom template. Leave the default blank to create projects without a company. You can set or change the company for an individual project in the editor’s **Project Settings**.
 
@@ -32,12 +32,10 @@ New projects use the optional **Default company** from **Launcher > Settings > P
 
 | Template | Contents |
 |---|---|
-| **2D** | Camera, physics ground and falling box. Enables `Funke.2D` and `Funke.Physics2D`. |
-| **3D** | Camera, directional light, physics ground and falling box. Enables `Funke.3D` and `Funke.Physics3D`. |
-| **Empty 2D** | Blank scene with `Funke.2D` enabled. |
-| **Empty 3D** | Blank scene with `Funke.3D` enabled. |
+| **2D** | A scene with a camera. Enables `Funke.2D` and `Funke.Physics2D`. |
+| **3D** | A scene with a camera and a directional light. Enables `Funke.3D` and `Funke.Physics3D`. |
 
-Both physics starters include `Assets/Help.md`. All four create `Assets/Scenes/SampleScene.scene` and start without gameplay scripts. The empty scenes contain no entities.
+Both templates are empty starting points: they create `Assets/Scenes/SampleScene.scene` with nothing to delete first and start without gameplay scripts. Their Launcher previews are screenshots of that scene in the Editor View.
 
 A template is a folder in `templates/` (inside `EngineSDK/` for the packaged Launcher):
 
@@ -61,7 +59,7 @@ templates/MyStudio.Platformer/
 }
 ```
 
-Everything under `Assets/` is copied into the new project. Scenes are written as JSON and converted to the project's asset format. In `.cs`, `.json`, `.md`, `.txt`, `.meta` and `.dataasset` files, `{{ProjectName}}` becomes the project name and `{{ProjectIdentifier}}` a C#-safe version of it. `modules` is written to the project's `project.json` and selects the project's [engine modules](../Engine-Core/Engine-Modules.md); a project with only `"Funke.3D"` opens the Editor View in 3D mode ([3D](../Engine-Core/3D.md)). Each category in use becomes a filter tab in the dialog.
+Everything under `Assets/` is copied into the new project. Scenes are written as JSON and converted to the project's asset format. In `.cs`, `.json`, `.md`, `.txt`, `.meta` and `.dataasset` files, `{{ProjectName}}` becomes the project name and `{{ProjectIdentifier}}` a C#-safe version of it. `modules` is written to the project's `project.json` and selects the project's [engine modules](../Engine-Core/Engine-Modules.md); a project with only `"Funke.3D"` opens the Editor View in 3D mode ([3D](../Engine-Core/3D.md)). Each category in use becomes a filter tab on the New Project page.
 
 A template may also contain:
 
@@ -76,11 +74,11 @@ A template may also contain:
 
 Right-click a project in the Launcher and choose **Save as Template...**. Enter a name, an optional description and a category (prefilled with `2D` or `3D`). The Launcher copies the project's `Assets/` (folder structure, scenes, scripts, `.meta` files and all other assets), its `project.json`, `BuildProfiles/`, `NativeScripts/Source/`, project-local packages and the editor preview image (as `preview.png`) into `%LOCALAPPDATA%\Funke\Templates\<Name>\` and writes a `template.json` with the id `User.<Name>`. Build output (`bin`, `obj`, `build`) and `.git` are skipped. The template reflects what is saved on disk, so save the project in the editor first.
 
-The template then appears in **New Project** with a **Custom** chip. Right-click its card to show its folder or delete it; deleting a template does not affect projects created from it. **Open templates folder** in the dialog opens `%LOCALAPPDATA%\Funke\Templates`; folders copied in there by hand are picked up the next time the dialog opens.
+The template then appears in **New Project** with a **Custom** chip. Right-click its card to show its folder or delete it; deleting a template does not affect projects created from it. **Open templates folder** below the template cards opens `%LOCALAPPDATA%\Funke\Templates`; folders copied in there by hand are picked up the next time the page opens.
 
 #### The Templates page
 
-**Templates** in the Launcher sidebar shows built-in templates first, followed by any matching custom templates. Each built-in card shows its starting scene in the Editor. Use search or the category chips to narrow the list. Select a card and choose **New Project…**, or double-click the card to open the create dialog with that template selected. Use **Create template from project…** below the list to save an existing project as a template.
+**Templates** in the Launcher sidebar shows built-in templates first, followed by any matching custom templates. Each card shows the template's `preview.png`. Use search or the category chips to narrow the list. Select a card and choose **New Project…**, or double-click the card to open the New Project page with that template selected. Use **Create template from project…** below the list to save an existing project as a template.
 
 The `...` menu (or a right-click) of a custom template offers:
 
@@ -89,7 +87,7 @@ The `...` menu (or a right-click) of a custom template offers:
 | **Edit...** | Changes name, description, category and the source project. The content stays as it is. |
 | **Open Source Project** | Opens the project the template was saved from in the editor. |
 | **Update from Source Project...** | Replaces the template's content (assets, project settings, build profiles, native scripts, local packages, preview) with the source project's current state on disk. Id, name, description and category stay. |
-| **Show in Explorer** / **Delete Template** | As on the cards in the create dialog. |
+| **Show in Explorer** / **Delete Template** | As on the cards of the New Project page. |
 
 To change what a template contains: **Open Source Project**, edit and save the project, then **Update from Source Project...**. The source project is stored as `sourceProjectPath` in `template.json`; if the project has moved, set the new folder under **Edit...**.
 - **Open** — pick an existing project; the launcher prepares it and opens the editor.
@@ -137,7 +135,7 @@ Layout presets appear as responsive cards with miniatures of their saved docking
 
 Presets restore **tab groups**, their tab order and selected tab, and which tool windows are open. For example, open Project Settings and drag its title/tab onto the **centre docking target** of Inspector to make them clickable tabs sharing the same area. Animation can share a tab group with Project Assets in the same way. Dropping on an edge creates a split instead. Save the layout after arranging the tabs; loading it reopens the saved tools and closes tools saved as closed. This also applies to custom C# editor windows and to the layout restored at editor startup. Asset selections and tool contents are not part of a layout. Older presets without open-window state retain the current tool visibility; open the desired tools and save the preset again to include it.
 
-**Editor Preferences › Behavior › UI Editing** controls UI alignment guides and the snap distance shown while guides are enabled. Search for `UI Editing`, `alignment`, or `snap` to find it. The **Editor Camera** category configures the **3D editor camera**, including orbit/fly navigation, movement, zoom, and FOV; its tab context menu restores its defaults. Search accepts `editor camera`, `camera`, `orbit`, `fly`, and `fov`. Both groups persist across editor restarts; their existing `AlignmentGuidesEnabled`, `AlignmentSnapThreshold`, and `Camera3D` settings remain compatible.
+**Editor Preferences › Behavior › UI Editing** controls UI alignment guides and the snap distance shown while guides are enabled. Search for `UI Editing`, `alignment`, or `snap` to find it. The **Editor Camera** category configures the **3D editor camera**, including navigation mode, movement, zoom, and FOV; its tab context menu restores its defaults. **Navigation mode** is **Orbit** (right-drag rotates around the focus point), **Fly (FPS)** (right-drag looks around from the camera's position), or **Auto**: while an entity is selected, right-drag orbits around the selection's centre, which stays at its spot on screen; with nothing selected it flies. Search accepts `editor camera`, `camera`, `orbit`, `fly`, and `fov`. Both groups persist across editor restarts; their existing `AlignmentGuidesEnabled`, `AlignmentSnapThreshold`, and `Camera3D` settings remain compatible.
 
 **Editor Preferences > Gizmos > Gizmo Colors** customizes the color and opacity of built-in 2D physics colliders (box, circle, polygon), particle emitters and their direction indicators, camera frames, sprite outlines and halos, UI rect outlines, and text margins. Changes apply immediately and persist across projects and editor restarts in `EditorPreferences.json` under `GizmoColors`, independently of the editor theme. Existing preferences retain the previous default colors. Script and package gizmos retain their authored colors. Search for `gizmo`, `collider`, `particle`, or the corresponding overlay name to find these settings.
 

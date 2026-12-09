@@ -1,6 +1,6 @@
 # Engine Modules
 
-World rendering and physics are separate optional modules. A project's `modules` selection activates compiled features; it cannot add code missing from the installed engine.
+World rendering, physics and the two script languages are separate optional modules. A project's `modules` selection activates compiled features; it cannot add code missing from the installed engine.
 
 | Module | Features | Requires |
 | --- | --- | --- |
@@ -8,25 +8,31 @@ World rendering and physics are separate optional modules. A project's `modules`
 | `Funke.3D` | 3D transforms, cameras, meshes, materials, lights and particles | Core |
 | `Funke.Physics2D` | Box2D bodies, colliders, joints, queries, events and debug drawing | `Funke.2D` |
 | `Funke.Physics3D` | Jolt bodies, colliders, queries, events and interpolation | `Funke.3D` |
+| `Funke.Scripting.CSharp` | C# scripts, C# Data Assets and packages with a C# layer | Core |
+| `Funke.Scripting.Bolt` | [Bolt scripts](../Scripting/Bolt.md) | Core |
 
-UI, audio, input, scripting, assets and the general fixed-update lifecycle remain available without world physics. `modules: []` selects the Application/UI runtime, not the separate minimal `core` build profile. Each dimension can be absent, present without physics, or present with physics: nine combinations in total. Selecting physics automatically includes its dimension; selecting a dimension does not enable physics.
+UI, audio, input, assets, native C++ scripts and the general fixed-update lifecycle remain available without world physics or a script language. See [Script languages](#script-languages) for what the two scripting modules switch off. `modules: []` selects the Application/UI runtime, not the separate minimal `core` build profile. Each dimension can be absent, present without physics, or present with physics: nine combinations in total. Selecting physics automatically includes its dimension; selecting a dimension does not enable physics.
 
 ## Project selection and migration
 
-New projects use project format **2** and explicitly store `modules`. These are excerpts of `project.json`; each row describes a separate project:
+New projects use project format **3** and explicitly store `modules`, including the script languages. These are excerpts of `project.json`; each row describes a separate project:
 
 | Project | `projectFormatVersion` | `modules` |
 | --- | --- | --- |
-| 2D rendering | 2 | `["Funke.2D"]` |
-| 2D with physics | 2 | `["Funke.2D", "Funke.Physics2D"]` |
-| 3D rendering | 2 | `["Funke.3D"]` |
-| 3D with physics | 2 | `["Funke.3D", "Funke.Physics3D"]` |
+| 2D rendering with C# and Bolt | 3 | `["Funke.2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt"]` |
+| 2D with physics, C# only | 3 | `["Funke.2D", "Funke.Physics2D", "Funke.Scripting.CSharp"]` |
+| 3D rendering, Bolt only | 3 | `["Funke.3D", "Funke.Scripting.Bolt"]` |
+| 3D with physics, no script language | 3 | `["Funke.3D", "Funke.Physics3D"]` |
 
-Mixed worlds can enable both dimensions and either, both or neither physics module. IDs are case-sensitive; unknown IDs and malformed lists fail validation. Built-in Empty2D and Empty3D templates start without physics, entities or starter scripts. The **2D** (`Funke.2D`) and **3D** (`Funke.3D`) project templates enable the corresponding world and physics modules and include a camera, ground, a falling box, and `Assets/Help.md`; 3D also includes a directional light. All shipped templates are script-free.
+Mixed worlds can enable both dimensions and either, both or neither physics module. IDs are case-sensitive; unknown IDs and malformed lists fail validation. The **2D** (`Funke.2D`) and **3D** (`Funke.3D`) project templates enable the corresponding world and physics modules and contain only a camera; 3D also includes a directional light. All shipped templates are script-free.
 
-Loading an older project expands each selected dimension to include its physics. A missing legacy `modules` field becomes all four modules; an explicit empty list stays empty. Read-only loading performs the same interpretation in memory without rewriting files. The existing project migration backs up the original before saving version 2. Once migrated, removing physics is permanent until explicitly enabled again; subsequent loads do not add it back.
+Loading a project of format 2 or older adds both scripting modules, because those projects always ran both languages. The migration backs up the original as `project.json.pre-v2.bak` before saving version 3, and an older editor refuses a version 3 project. Remove a language afterwards if the project does not use it.
+
+Loading a project of format 1 or older also expands each selected dimension to include its physics. A missing legacy `modules` field becomes all four modules; an explicit empty list stays empty. Read-only loading performs the same interpretation in memory without rewriting files. The existing project migration backs up the original before saving version 2. Once migrated, removing physics is permanent until explicitly enabled again; subsequent loads do not add it back.
 
 Packages and templates independently declare `moduleRequirementsVersion = 2` (Lua) or `"moduleRequirementsVersion": 2` (JSON). Without it, or with version 1, dimensional requirements retain their legacy physics meaning, including transitive package dependencies. Version 2 separates them. An explicit empty template selection stays empty; it is not a missing recommendation. New package scaffolding writes version 2.
+
+Templates also accept version **3**, which lists the script languages explicitly. A template of version 1 or 2 starts its projects with both languages. The shipped templates and templates saved from a project use version 3. Package manifests stay at version 1 or 2: a package with a `csharp` layer needs `Funke.Scripting.CSharp` whether or not its `modules` list names it, and a package that only works with Bolt lists `Funke.Scripting.Bolt`.
 
 ## Editor and command line
 
@@ -44,11 +50,56 @@ Add Component and world creation menus hide unavailable components. In a full ed
 
 **Disabled and compiled out differ for data preservation.** A full build can load and save inactive physics data, including joints, polygon paths and mesh references. If a reduced build encounters a serialized physics component whose implementation was compiled out, scene/entity serialization is refused with a diagnostic. The original asset is left intact. This conservative scene-level restriction remains until the scene is reopened in a build containing the required module; deleting the offending entity alone does not clear it.
 
+## Script languages
+
+`Funke.Scripting.CSharp` and `Funke.Scripting.Bolt` choose which script languages a project runs. Both are on in new projects and in projects migrated from an older format. Switch one off in the Package Manager's **Engine Modules** section or with `funke package remove Funke.Scripting.CSharp`.
+
+With **C#** off:
+
+- The .NET runtime never starts, in the editor, in the runtime and in exported games. The editor does not compile or watch C# sources and writes no C# IntelliSense files.
+- Exports carry no `Funke-ScriptCore` files, no bundled `dotnet` folder, no `nethost.dll` on Windows and no .NET notices. macOS exports keep `libnethost.dylib`, which the engine library links.
+- Android exports link no Mono backend and carry no Mono runtime, framework assemblies or AOT images. Android, iOS and Web builds also compile the engine without the host of a language that is off. Web exports already leave Mono out when a game has no C# assemblies. iOS exports still link Mono.
+- **Create > C# Scripting** is hidden in the Asset Browser.
+- C# cannot be switched off while an installed package has a C# layer; the message names the package. Installing such a package switches C# on.
+
+With **Bolt** off:
+
+- The editor writes no `bolt.proj` and no `.funke/Bolt` declarations, does not watch `.bolt` files and never loads the Bolt compiler.
+- **Create > Bolt Script** is hidden and Bolt scripts are not offered under **Add Component**.
+
+Scripts of a language that is off stay in the project and stay attached to their entities, but never run. `funke validate` reports each such file as an error and an export stops with the list of files. A Bolt script that is still attached logs `Bolt scripting is off for this project` when its scene loads.
+
+An export also warns when C# is on but the project has no C# script and no package with a C# layer, because that game ships the .NET runtime without using it. Bolt costs nothing in an export that contains no Bolt script, so that case is only logged.
+
+**Measured on December 9, 2026** (Windows x64, Release runtime, RX 7800 XT, an otherwise empty 2D project, three runs each):
+
+| | C# on | C# off |
+| --- | --- | --- |
+| Private memory after 5 s | 351 MB | 329 MB |
+| Working set after 5 s | 134 MB | 113 MB |
+| Threads / loaded DLLs | 41 / 111 | 37 / 92 |
+| Development export with the bundled .NET runtime | 103 MB | 24 MB |
+
+The same project on a Pixel 9a (Android 16, arm64 Release APK, one run each):
+
+| | C# on | C# off |
+| --- | --- | --- |
+| APK | 31.7 MB | 14.7 MB |
+| Total PSS 12 s after launch | 199 MB | 173 MB |
+
+The C# APK held `libmonosgen-2.0.so`, ahead-of-time images and 174 managed assemblies (10 MB compressed); the other held none of them.
+
+A Bolt-only project ran its script in the runtime with the Fast-JIT compiler and as a Windows Release export (26 MB, ahead-of-time compiled), both without `coreclr.dll` in the process. In the Development runtime the Bolt compiler added about 80 MB of private memory.
+
+Native C++ scripts need neither module.
+
 ## One world per entity
 
 2D and 3D world components remain mutually exclusive, including physics components owned by their separate modules. Rect Transform 2D conflicts with world renderers, cameras and physics but can coexist with either world transform for a [world-space UI canvas](World-Space-UI.md). Transform 2D and Transform 3D cannot coexist. Supported add/paste/command-buffer APIs enforce these rules. Legacy mixed data remains loadable with diagnostics and without creating an incompatible body.
 
 ## Export and native compatibility
+
+The scripting modules have no reduced runtime: the full runtime skips loading a language that is off, and the exporter leaves its files out. Platform packages receive the enabled languages as `"scripting": ["csharp", "bolt"]` in the build request, separate from `modules`; a request without the field means both.
 
 Desktop source exports select a reduced runtime when possible. Android, iOS and Web forward the same resolved selection to CMake and use module-specific caches. Shipped scene/prefab data referencing disabled modules fails export validation.
 
@@ -59,6 +110,57 @@ Installed SDKs only offer variants whose payloads are declared and present. Curr
 The managed `NativeBindings` field order and signatures remain unchanged. Native script ABI version 7 reflects the added scene-extension callback; rebuild native script binaries. Package engine fingerprints remain required. A full-runtime fallback makes no backend-size or simulation-speed claim.
 
 ## Engine development and verification
+
+### Script language hosts
+
+`ScriptSystem.cpp` only schedules: which script gets which event, in which order. What a language does with it lives in its `ScriptLanguageHost` (`Scripting/ScriptLanguageHost.hpp`). `ScriptHosts` fans a call out to every host or routes it to the host that owns the script type, system handle, data asset or type name. Scene loading, the developer console and project loading reach the languages the same way. `Scripting/ScriptHostRegistration.cpp` is the only engine file that names the built-in hosts and registers them in this order:
+
+| Host | Runs | Where |
+| --- | --- | --- |
+| C# | `ScriptType::Managed`, and scripts of unknown language whose class it has | `ScriptBuiltInHosts.cpp` |
+| Bolt | `ScriptType::Bolt` | end of `BoltScriptHost.cpp` |
+| Native C++ | `ScriptType::Native`, and scripts of unknown language C# did not take | `ScriptBuiltInHosts.cpp` |
+
+A dispatch-style host such as Bolt keeps its own state per script and only implements `Dispatch`; the interface defaults cover it. C# and native C++ keep one object per `ScriptInstance` and also implement the instance hooks (`TryCreateInstance`, `OnInstanceCreated`, `SetInstanceEnabled`, `PrepareRemoval`, `CreateInstancesNow`), the scene hooks (`StartRuntime`, `StartProject`, `AwakeScene`, `TeardownScene`) and the rebuild hooks. The current scene for bindings is `ScriptContext`. A package can add a language with `ScriptHosts::Register` and remove it with `ScriptHosts::Unregister`.
+
+The split moved the C# and native code without changing it. On December 9, 2026 three probe projects logged every callback on the runtime built before the split and on the one after it, and the logs were identical: 81 lines for the C# lifecycle (awake, enable, start, update, disable, add and remove during play, instantiate, destroy, quit), 19 for 2D and 3D collisions and triggers, 10 for native C++ scripts. A changed C# script was recompiled, reloaded and run in the editor, and the editor built and loaded a native script library. Hot reload while Play mode is running was not exercised.
+
+`EngineModules.json` lists the languages under `scripting` with their compile guard and source list:
+
+| Language | Guard | Sources left out with the guard at 0 |
+| --- | --- | --- |
+| C# | `FUNKE_WITH_CSHARP` | `src/Scripting/DotNetHost.*`, and the engine links no `nethost` library |
+| Bolt | `FUNKE_WITH_BOLT` | `src/Scripting/BoltScriptHost.*`, `src/Scripting/Bolt/**` and the embedded Bolt script library |
+
+Both guards default to `FUNKE_WITH_SCRIPTING`. `EngineModules::IsCompiled` reads them, so a project that enables a language the build lacks gets the usual `not_compiled` diagnostic. `EngineModules::IsScriptingModule` tells the two apart from the world modules. The .NET runtime starts only in `ScriptEngine::GetCoreEntryPoint`, and the Bolt compiler loads only in `BoltScriptHost`'s `CompilerAPI::Open`; both check `EngineModules::IsActive`. On Windows the engine delay-loads `nethost.dll`.
+
+`ScriptEngine` is still two things in one class: the C# callback table, and a facade the editor and the bindings use for scene and global systems, data assets and editor windows of every language. `ScriptBuiltInHosts.cpp` holds the C# and the native host together, and `ScriptSystem` keeps their state as static members. With `FUNKE_WITH_CSHARP=0` that code stays compiled and never starts a runtime.
+
+Desktop builds select a host-less runtime with premake:
+
+```bat
+vendor\bin\premake5.exe --without-bolt vs2022
+vendor\bin\premake5.exe --without-csharp --without-bolt vs2022
+```
+
+The workspace id appends `-nocsharp` and `-nobolt` to the world part, for example `variant-v2-all-nobolt` or `variant-v2-2d-nocsharp-nobolt`; existing ids are unchanged. The editor always builds with both languages, and desktop exports never ask for such a variant.
+
+**Measured on December 9, 2026** (Windows x64 Release, all four world modules, `Funke-Engine.dll`):
+
+| Hosts compiled in | Engine DLL | Checked by running |
+| --- | --- | --- |
+| C# and Bolt | 23.35 MB | full test suites and the three test projects |
+| Bolt only (`--without-csharp`) | 23.33 MB | Bolt-only project ran its script; the DLL no longer references `nethost.dll` |
+| C# only (`--without-bolt`) | 21.37 MB | .NET runtime started; a Bolt script did not run |
+| Neither | 21.35 MB | an empty project and a script project started without either runtime |
+
+The table was measured before the script system was split into scheduler and hosts; the split added about 30 KB to each build (21.40 MB without Bolt, 21.38 MB without both).
+
+A project that enables a language the runtime lacks logs `Engine module '...' is not compiled into this engine` at startup. Leaving out the C# host saves almost nothing in the engine itself, because the binding layer is shared with Bolt and native scripts; the saving for C# is the runtime that is not shipped. The engine and editor suites run only against the full build.
+
+On Android the same empty project built without either host (arm64 Release) had a 24.7 MB `libmain.so` and a 13.9 MB APK, against 27.3 MB and 14.7 MB with the Bolt host compiled in and C# already off. It started on a Pixel 9a. No Web or iOS build was measured.
+
+CMake takes `funke_add_engine(... SCRIPTING csharp bolt)`, or `SCRIPTING none`; without the argument it reads the cache variable `FUNKE_SCRIPT_LANGUAGES`. Platform builders pass that variable from the build request through `BuildRequest.cmake_module_args()`, and `modules_key` gives a build without a language its own cache.
 
 `Funke-Engine/EngineModules.json` owns the four source lists and dependency metadata. Premake and CMake read it. Compile guards are `FUNKE_WITH_2D`, `FUNKE_WITH_3D`, `FUNKE_WITH_PHYSICS2D` and `FUNKE_WITH_PHYSICS3D`; runtime activation uses the corresponding `EngineModule` value. Physics requires its dimension in both graphs. Backend include paths, source projects and links belong to the physics selection.
 

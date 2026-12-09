@@ -1,7 +1,6 @@
 #include "Systems/LauncherLayer.hpp"
 #include "Gui/LauncherUI.hpp"
 #include "Gui/ImGuiDialog.hpp"
-#include "Gui/ImGuiImplWebGPU.hpp"
 #include "Localization/Localization.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
@@ -698,13 +697,8 @@ namespace Funke {
 			m_OpenAssetLibraryDetailPopup = false;
 		}
 
-		ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-		ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(640, 0), ImGuiCond_Appearing);
-
-		ImGuiImplWebGPU::SetNextWindowAsNativeDialog();
-		const std::string title = FNK_TR("launcher.asset_library.title") + std::string(k_DetailId);
-		if (!ImGuiDialog::BeginModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+		bool close = false;
+		if (!BeginDialog(k_DetailId, FNK_TR("launcher.asset_library.title"), 40.0f, &close)) {
 			return;
 		}
 
@@ -719,59 +713,48 @@ namespace Funke {
 		}
 		if (!found) {
 			ImGui::TextDisabled("%s", FNK_TR("launcher.asset_library.empty").c_str());
-			if (ImGui::Button(FNK_TR("launcher.asset_library.close").c_str())) {
+			if (DialogFooter({ FNK_TR("launcher.asset_library.close") }, 0) == 0 || close) {
 				ImGui::CloseCurrentPopup();
 			}
-			ImGui::EndPopup();
+			EndDialog();
 			return;
 		}
 
-		if (ImGuiDialog::BeginBody("##LibraryDetails")) {
-			ImGui::TextUnformatted(entry.Name.c_str());
-			if (!entry.Author.empty()) {
-				ImGui::SameLine();
-				ImGui::TextDisabled("by %s", entry.Author.c_str());
-			}
-			ImGui::Separator();
-
-			// Metadata column.
-			if (!entry.Version.empty()) ImGui::Text("v%s", entry.Version.c_str());
-			if (!entry.License.empty()) ImGui::TextDisabled("License: %s", entry.License.c_str());
-			if (!entry.EngineMinVersion.empty()) {
-				const bool engineOK = Version::IsAtLeast(FNK_VERSION, entry.EngineMinVersion);
-				if (!engineOK) {
-					ImGui::TextColored(GetLauncherPalette().Error,
-						"Requires Funke %s (you have %s)",
-						entry.EngineMinVersion.c_str(), FNK_VERSION);
-				}
-				else {
-					ImGui::TextDisabled("Engine: %s+", entry.EngineMinVersion.c_str());
-				}
-			}
-			if (!entry.RequiredPackages.empty()) {
-				std::string joined;
-				for (size_t i = 0; i < entry.RequiredPackages.size(); ++i) {
-					if (i) joined += ", ";
-					joined += entry.RequiredPackages[i];
-				}
-				ImGui::TextDisabled("Required packages: %s", joined.c_str());
-			}
-
-			ImGui::Spacing();
-			ImGui::Separator();
-
-			if (!entry.Description.empty()) {
-				ImGui::TextWrapped("%s", entry.Description.c_str());
-			}
-
-			ImGui::Spacing();
-			ImGui::Separator();
-		}
-		ImGuiDialog::EndBody();
-
-		// Bottom action row.
+		const LauncherPalette pal = GetLauncherPalette();
+		const float em = ImGui::GetFontSize();
 		const bool engineOK = entry.EngineMinVersion.empty()
 			|| Version::IsAtLeast(FNK_VERSION, entry.EngineMinVersion);
+
+		BeginDialogBody("##LibraryDetails");
+		ImGui::PushFont(nullptr, BaseFontSize() * 1.3f);
+		ImGui::TextUnformatted(entry.Name.c_str());
+		ImGui::PopFont();
+		if (!entry.Author.empty()) {
+			ImGui::TextDisabled("by %s", entry.Author.c_str());
+		}
+
+		// Facts as chips: version, license, engine requirement, packages.
+		std::vector<std::string> facts;
+		if (!entry.Version.empty()) facts.push_back("v" + entry.Version);
+		if (!entry.License.empty()) facts.push_back(entry.License);
+		if (!entry.EngineMinVersion.empty() && engineOK) facts.push_back("Funke " + entry.EngineMinVersion + "+");
+		for (const std::string& package : entry.RequiredPackages) facts.push_back(package);
+		if (!facts.empty()) {
+			ImGui::Dummy(ImVec2(0.0f, em * 0.1f));
+			ChipFlow(facts, ImGui::GetContentRegionAvail().x, pal);
+		}
+		if (!engineOK) {
+			ImGui::TextColored(pal.Error, "Requires Funke %s (you have %s)", entry.EngineMinVersion.c_str(), FNK_VERSION);
+		}
+
+		if (!entry.Description.empty()) {
+			ImGui::Dummy(ImVec2(0.0f, em * 0.3f));
+			const ImVec2 p = ImGui::GetCursorScreenPos();
+			ImGui::GetWindowDrawList()->AddLine(p, ImVec2(p.x + ImGui::GetContentRegionAvail().x, p.y), ImGui::GetColorU32(ImGuiCol_Border));
+			ImGui::Dummy(ImVec2(0.0f, em * 0.3f));
+			ImGui::TextUnformatted(entry.Description.c_str());
+		}
+		EndDialogBody();
 
 		bool downloadInFlight = false;
 		{
@@ -779,17 +762,17 @@ namespace Funke {
 			downloadInFlight = m_AssetLibraryTask.Running;
 		}
 
-		const int action = DialogFooter({ FNK_TR("launcher.asset_library.download"), FNK_TR("launcher.asset_library.close") }, 0, engineOK && !downloadInFlight);
-		if (action == 0) {
+		const int action = DialogFooter({ FNK_TR("launcher.asset_library.close"), FNK_TR("launcher.asset_library.download") },
+			1, engineOK && !downloadInFlight);
+		if (action == 1) {
 			StartAssetLibraryDownload(entry);
 			ImGui::CloseCurrentPopup();
 		}
-
-		if (action == 1) {
+		else if (action == 0 || close) {
 			ImGui::CloseCurrentPopup();
 		}
 
-		ImGui::EndPopup();
+		EndDialog();
 	}
 
 	void LauncherLayer::RenderAssetLibraryDoneModal() {
@@ -800,22 +783,19 @@ namespace Funke {
 			m_OpenAssetLibraryDonePopup = false;
 		}
 
-		const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-		ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(420, 0), ImGuiCond_Appearing);
-
-		ImGuiImplWebGPU::SetNextWindowAsNativeDialog();
-		const std::string title = FNK_TR("launcher.asset_library.done.title") + k_DoneId;
-		if (!ImGuiDialog::BeginModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+		bool close = false;
+		if (!BeginDialog(k_DoneId, FNK_TR("launcher.asset_library.done.title"), 28.0f, &close)) {
 			return;
 		}
 
+		BeginDialogBody("##DoneBody");
 		ImGuiDialog::Message("##Result", FNK_TR("launcher.asset_library.done.body").c_str());
-		if (DialogFooter({ FNK_TR("launcher.asset_library.done.ok") }, 0) == 0) {
+		EndDialogBody();
+		if (DialogFooter({ FNK_TR("launcher.asset_library.done.ok") }, 0) == 0 || close) {
 			ImGui::CloseCurrentPopup();
 		}
 
-		ImGui::EndPopup();
+		EndDialog();
 	}
 
 	void LauncherLayer::RenderAssetLibraryTrustModal() {
@@ -825,20 +805,17 @@ namespace Funke {
 			m_OpenAssetLibraryTrustPopup = false;
 		}
 
-		ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-		ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(480, 0), ImGuiCond_Appearing);
-
-		ImGuiImplWebGPU::SetNextWindowAsNativeDialog();
-		const std::string title = FNK_TR("launcher.asset_library.trust.title") + std::string(k_TrustId);
-		if (!ImGuiDialog::BeginModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings)) {
+		bool close = false;
+		if (!BeginDialog(k_TrustId, FNK_TR("launcher.asset_library.trust.title"), 32.0f, &close)) {
 			return;
 		}
 
+		BeginDialogBody("##TrustBody");
 		ImGuiDialog::Message("##TrustDetails", FNK_TR("launcher.asset_library.trust.body").c_str());
-		const int action = DialogFooter({ FNK_TR("launcher.asset_library.trust.acknowledge"),
-			FNK_TR("launcher.asset_library.trust.cancel") }, 0);
-		if (action == 0) {
+		EndDialogBody();
+		const int action = DialogFooter({ FNK_TR("launcher.asset_library.trust.cancel"),
+			FNK_TR("launcher.asset_library.trust.acknowledge") }, 1);
+		if (action == 1) {
 			m_Settings.AssetLibraryTrustAck[ResolveAssetLibraryUrl()] = true;
 			m_Settings.Save();
 
@@ -847,16 +824,16 @@ namespace Funke {
 				m_PendingTrustedDownload.reset();
 				ImGui::CloseCurrentPopup();
 				StartAssetLibraryDownload(entry);
-				ImGui::EndPopup();
+				EndDialog();
 				return;
 			}
 			ImGui::CloseCurrentPopup();
 		}
-		if (action == 1) {
+		else if (action == 0 || close) {
 			m_PendingTrustedDownload.reset();
 			ImGui::CloseCurrentPopup();
 		}
 
-		ImGui::EndPopup();
+		EndDialog();
 	}
 }

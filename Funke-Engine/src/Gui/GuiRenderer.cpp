@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Scene/EditorVisibility.hpp"
 #include "Gui/WidgetLocalization.hpp"
 #include "Profiling/GpuTimer.hpp"
 #include "Profiling/Profiler.hpp"
@@ -70,36 +71,6 @@ namespace Funke {
 			return TextEncoding::DecodeUtf8(s, static_cast<size_t>(idx), outCp, outLen);
 		}
 
-		float MeasureUpToByteUI(const Font& font, std::string_view text, int targetByte,
-			float letterSpacing, bool bold)
-		{
-			if (targetByte <= 0) return 0.0f;
-			const int n = static_cast<int>(text.size());
-			if (targetByte > n) targetByte = n;
-			float w = 0.0f;
-			uint32_t prev = 0;
-			int glyphCount = 0;
-			int idx = 0;
-			while (idx < targetByte) {
-				uint32_t cp; int len;
-				if (!Utf8DecodeAt(text, idx, cp, len)) break;
-				if (idx + len > targetByte) break;
-				const GlyphMetrics* g = font.GetGlyph(cp);
-				if (g) {
-					if (prev != 0) w += font.GetKerning(prev, cp);
-					w += g->XAdvance + (bold ? font.GetPixelSize() * 0.035f : 0.0f);
-					if (glyphCount > 0) w += letterSpacing;
-					++glyphCount;
-					prev = cp;
-				}
-				else {
-					prev = 0;
-				}
-				idx += len;
-			}
-			return w;
-		}
-
 		struct InputFieldOverlayLayout {
 			bool Valid = false;
 			float OriginX = 0.0f;
@@ -109,6 +80,7 @@ namespace Funke {
 			float LineSpacing = 0.0f;
 			Font* FontPtr = nullptr;
 			TextAlignment Align = TextAlignment::Left;
+			TextDirection Direction = TextDirection::Auto;
 			TextVerticalAlignment VAlign = TextVerticalAlignment::Middle;
 			Vec2 BL{};
 			Vec2 TR{};
@@ -150,6 +122,7 @@ namespace Funke {
 			out.LineSpacing = tc.LineSpacing;
 			out.FontPtr = font;
 			out.Align = tc.HAlign;
+			out.Direction = tc.Direction;
 			out.VAlign = tc.VAlign;
 			out.BL = bl;
 			out.TR = tr;
@@ -168,7 +141,7 @@ namespace Funke {
 		std::vector<std::pair<int, int>> InputVisualLines(const InputFieldOverlayLayout& layout, std::string_view text) {
 			std::vector<std::pair<size_t, size_t>> raw;
 			TextRenderer::ComputeVisualLines(*layout.FontPtr, text, layout.LetterSpacing,
-				layout.WrapMode, layout.WrapWidthPixels, raw, layout.Bold);
+				layout.WrapMode, layout.WrapWidthPixels, raw, layout.Bold, layout.Direction);
 			std::vector<std::pair<int, int>> lines;
 			lines.reserve(raw.size());
 			for (const auto& p : raw) lines.emplace_back(static_cast<int>(p.first), static_cast<int>(p.second));
@@ -675,10 +648,19 @@ namespace Funke {
 
 	void GuiRenderer::CollectAndDraw(const Scene& scene, const glm::mat4& mvp,
 		float halfW, float halfH, EntityHandle worldRoot,
-		const std::vector<std::pair<EntityHandle, int>>& drawOrder)
+		const std::vector<std::pair<EntityHandle, int>>& fullDrawOrder)
 	{
 		FUNKE_PROFILE_SCOPE("UI.CollectAndDraw");
 		entt::registry& registry = const_cast<entt::registry&>(scene.GetRegistry());
+		// Editor View only: drop what the Hierarchy's eye hid.
+		std::vector<std::pair<EntityHandle, int>> visibleDrawOrder;
+		const bool filterHidden = EditorVisibility::IsFilterActive() && !registry.view<EditorHiddenTag>().empty();
+		if (filterHidden) {
+			visibleDrawOrder.reserve(fullDrawOrder.size());
+			for (const auto& item : fullDrawOrder)
+				if (!registry.all_of<EditorHiddenTag>(item.first)) visibleDrawOrder.push_back(item);
+		}
+		const std::vector<std::pair<EntityHandle, int>>& drawOrder = filterHidden ? visibleDrawOrder : fullDrawOrder;
 
 		// ── 1. Build hierarchy draw order ────────────────────────────
 		s_OrderLookup.Rebuild(drawOrder);
@@ -911,6 +893,7 @@ namespace Funke {
 			cmd.LineSpacing = text.LineSpacing;
 			cmd.Tint = text.Color;
 			cmd.Align = text.HAlign;
+			cmd.Direction = text.Direction;
 			cmd.VAlign = text.VAlign;
 			cmd.Wrap = text.WrapMode;
 			if (text.WrapMode != TextWrapMode::None) {
@@ -1167,23 +1150,28 @@ namespace Funke {
 				auto lineCenterY = [&](int lineIdx) {
 					return firstCenterY - static_cast<float>(lineIdx) * lineHeight;
 				};
-				// Absolute X of a global byte offset that lies within `lineIdx`.
-				auto byteToAbsX = [&](int lineIdx, int byte) {
+				// Left edge of a line as drawn (after alignment and scroll).
+				auto lineLeftX = [&](int lineIdx) {
 					const auto [ls, le] = lines[lineIdx];
-					std::string_view lineView{ field.Text.data() + ls, static_cast<size_t>(le - ls) };
-					const float lineW = MeasureUpToByteUI(*layout.FontPtr, lineView,
-						le - ls, layout.LetterSpacing, layout.Bold) * layout.Scale;
+					const float lineW = TextShaping::MeasureRange(*layout.FontPtr, field.Text, static_cast<size_t>(ls),
+						static_cast<size_t>(le), layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 					float shift = 0.0f;
 					if (layout.Align == TextAlignment::Center) shift = -lineW * 0.5f;
 					else if (layout.Align == TextAlignment::Right) shift = -lineW;
-					const float w = MeasureUpToByteUI(*layout.FontPtr, lineView,
-						std::clamp(byte - ls, 0, le - ls), layout.LetterSpacing, layout.Bold) * layout.Scale;
-					return layout.OriginX + shift + w - field.ScrollOffsetX;
+					return layout.OriginX + shift - field.ScrollOffsetX;
+				};
+				// Absolute X of the caret at a global byte offset that lies within `lineIdx` (bidi-aware).
+				auto byteToAbsX = [&](int lineIdx, int byte) {
+					const auto [ls, le] = lines[lineIdx];
+					return lineLeftX(lineIdx) + TextShaping::CaretX(*layout.FontPtr, field.Text,
+						{ static_cast<size_t>(ls), static_cast<size_t>(le) }, static_cast<size_t>(std::clamp(byte, ls, le)),
+						layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 				};
 
 				if (hasSelection) {
 					const int lo = std::min(field.SelectionAnchorBytePos, field.CaretBytePos);
 					const int hi = std::max(field.SelectionAnchorBytePos, field.CaretBytePos);
+					std::vector<std::pair<float, float>> spans;
 					for (int li = 0; li < static_cast<int>(lines.size()); ++li) {
 						const auto [ls, le] = lines[li];
 						const int a = std::max(lo, ls);
@@ -1191,17 +1179,26 @@ namespace Funke {
 						const bool spansNewline = hi > le; // selection continues onto the next line
 						if (a > b) continue;
 						if (a == b && !spansNewline) continue;
-						const float xA = byteToAbsX(li, a);
-						float xB = byteToAbsX(li, b);
-						if (spansNewline) xB += std::max(2.0f, layout.FontSize * 0.25f);
-						const float selW = std::max(0.0f, xB - xA);
-						if (selW <= 0.0f) continue;
-						const Vec2 selCenter{ xA + selW * 0.5f, lineCenterY(li) };
-						const Vec2 selSize{ selW, halfHeight * 2.0f };
-						Instance44 selInst(selCenter, selSize, 0.0f, field.SelectionColor,
-							TextureHandle{}, selectionOrder, selectionLayer, fieldDI + 1u);
-						ApplyMaskClipToInstance(fieldClipRect, selInst);
-						m_InstancesScratch.push_back(selInst);
+						const float left = lineLeftX(li);
+						TextShaping::SelectionSpans(*layout.FontPtr, field.Text, { static_cast<size_t>(ls), static_cast<size_t>(le) },
+							static_cast<size_t>(a), static_cast<size_t>(b), layout.LetterSpacing, layout.Bold, layout.Direction, spans);
+						std::vector<std::pair<float, float>> rects;
+						for (const auto& [x0, x1] : spans) rects.emplace_back(left + x0 * layout.Scale, left + x1 * layout.Scale);
+						// The line break is selected too: a small nub where the line ends in reading order.
+						if (spansNewline) {
+							const float end = byteToAbsX(li, le);
+							rects.emplace_back(end, end + std::max(2.0f, layout.FontSize * 0.25f));
+						}
+						for (const auto& [xA, xB] : rects) {
+							const float selW = std::max(0.0f, xB - xA);
+							if (selW <= 0.0f) continue;
+							const Vec2 selCenter{ xA + selW * 0.5f, lineCenterY(li) };
+							const Vec2 selSize{ selW, halfHeight * 2.0f };
+							Instance44 selInst(selCenter, selSize, 0.0f, field.SelectionColor,
+								TextureHandle{}, selectionOrder, selectionLayer, fieldDI + 1u);
+							ApplyMaskClipToInstance(fieldClipRect, selInst);
+							m_InstancesScratch.push_back(selInst);
+						}
 					}
 				}
 
@@ -1257,26 +1254,30 @@ namespace Funke {
 			const float halfHeight = layout.FontSize * 0.5f + verticalPad;
 			const float centerY = firstLineCaretCenterY(1);
 
-			const float fullLineW = MeasureUpToByteUI(*layout.FontPtr, measureText,
-				static_cast<int>(measureText.size()), layout.LetterSpacing, layout.Bold) * layout.Scale;
+			const float fullLineW = TextShaping::MeasureRange(*layout.FontPtr, measureText, 0, measureText.size(),
+				layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 			float alignShift = 0.0f;
 			if (layout.Align == TextAlignment::Center) alignShift = -fullLineW * 0.5f;
 			else if (layout.Align == TextAlignment::Right) alignShift = -fullLineW;
 
+			const float lineLeft = layout.OriginX + alignShift - field.ScrollOffsetX;
+			// Visual caret position: bidi-aware, so it sits where the character is drawn in right-to-left runs.
 			auto byteToAbsX = [&](int byte) {
-				const float w = MeasureUpToByteUI(*layout.FontPtr, measureText,
-					convertByte(byte), layout.LetterSpacing, layout.Bold) * layout.Scale;
-				return layout.OriginX + alignShift + w - field.ScrollOffsetX;
+				return lineLeft + TextShaping::CaretX(*layout.FontPtr, measureText, {}, static_cast<size_t>(convertByte(byte)),
+					layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 			};
 
 			if (hasSelection) {
 				const int lo = std::min(field.SelectionAnchorBytePos, field.CaretBytePos);
 				const int hi = std::max(field.SelectionAnchorBytePos, field.CaretBytePos);
-				const float xLo = byteToAbsX(lo);
-				const float xHi = byteToAbsX(hi);
-				const float selW = std::max(0.0f, xHi - xLo);
-				if (selW > 0.0f) {
-					const Vec2 selCenter{ xLo + selW * 0.5f, centerY };
+				// Mixed-direction text can select several visual pieces; one rect each.
+				std::vector<std::pair<float, float>> spans;
+				TextShaping::SelectionSpans(*layout.FontPtr, measureText, {}, static_cast<size_t>(convertByte(lo)),
+					static_cast<size_t>(convertByte(hi)), layout.LetterSpacing, layout.Bold, layout.Direction, spans);
+				for (const auto& [x0, x1] : spans) {
+					const float selW = (x1 - x0) * layout.Scale;
+					if (selW <= 0.0f) continue;
+					const Vec2 selCenter{ lineLeft + x0 * layout.Scale + selW * 0.5f, centerY };
 					const Vec2 selSize{ selW, halfHeight * 2.0f };
 					Instance44 selInst(
 						selCenter, selSize, 0.0f,

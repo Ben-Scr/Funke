@@ -90,6 +90,8 @@ namespace Funke {
 		static constexpr float MaxRenderScale = 1.0f;
 		static constexpr float MinShadowDistance = 1.0f;
 		static constexpr float MaxShadowDistance = 1000.0f;
+		static constexpr int32_t MinShadowCascades = 1;
+		static constexpr int32_t MaxShadowCascades = 4;   // Lighting3D::k_MaxShadowCascades
 		static constexpr int32_t MinMaxLights = 1;
 		static constexpr int32_t MaxMaxLights = 64;   // Lighting3D::k_MaxLights
 		static constexpr float MinExposure = 0.01f;
@@ -105,6 +107,7 @@ namespace Funke {
 		// 3D (Renderer3D)
 		ShadowQualityLevel ShadowQuality = ShadowQualityLevel::Medium;
 		float ShadowDistance = 40.0f;   // world units from the camera covered by the directional shadow
+		int32_t ShadowCascades = 1;     // maps the shadow distance is split into; 1 = one map (cheapest)
 		int32_t MaxLights = 16;         // per frame, directional lights first, then the nearest point/spot lights
 		float Exposure = 1.0f;          // linear multiplier before tone mapping
 		ToneMappingMode ToneMapping = ToneMappingMode::ACES;
@@ -151,6 +154,8 @@ namespace Funke {
 		}
 		settings.ShadowDistance = std::clamp(settings.ShadowDistance,
 			GraphicsSettings::MinShadowDistance, GraphicsSettings::MaxShadowDistance);
+		settings.ShadowCascades = std::clamp(settings.ShadowCascades,
+			GraphicsSettings::MinShadowCascades, GraphicsSettings::MaxShadowCascades);
 		settings.MaxLights = std::clamp(settings.MaxLights, GraphicsSettings::MinMaxLights, GraphicsSettings::MaxMaxLights);
 		if (std::isnan(settings.Exposure)) {
 			settings.Exposure = 1.0f;

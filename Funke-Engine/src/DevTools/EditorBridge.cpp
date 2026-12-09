@@ -5,6 +5,7 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 #include "Utils/Process.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -18,12 +19,6 @@
 namespace Funke::EditorBridge {
 
 	namespace {
-		std::string ToLower(std::string_view value) {
-			std::string out(value);
-			std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return out;
-		}
-
 		// Case-insensitive on Windows, where C:\Game and c:\game are the same folder.
 		std::string ComparablePath(const std::filesystem::path& path) {
 			std::error_code ec;
@@ -33,7 +28,7 @@ namespace Funke::EditorBridge {
 			std::replace(text.begin(), text.end(), '\\', '/');
 			while (text.size() > 1 && text.back() == '/') text.pop_back();
 #if defined(FNK_PLATFORM_WINDOWS)
-			text = ToLower(text);
+			text = StringHelper::ToLower(text);
 #endif
 			return text;
 		}
@@ -60,7 +55,7 @@ namespace Funke::EditorBridge {
 			outError = "request has no 'command'";
 			return false;
 		}
-		out.Command = ToLower(command->AsStringOr());
+		out.Command = StringHelper::ToLower(command->AsStringOr());
 		if (const Json::Value* token = root.FindMember("token")) out.Token = token->AsStringOr();
 		if (const Json::Value* args = root.FindMember("args")) {
 			if (!args->IsObject() && !args->IsNull()) {

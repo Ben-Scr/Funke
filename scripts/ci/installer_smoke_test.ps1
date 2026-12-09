@@ -48,7 +48,7 @@ try {
     Invoke-Setup 'core,templates,packages\tween' 'selective-install.log'
     Assert-Installed 'Funke-Launcher.exe' $true
     Assert-Installed 'Funke-Editor.exe' $true
-    Assert-Installed 'EngineSDK/templates/Funke.Empty2D/template.json' $true
+    Assert-Installed 'EngineSDK/templates/Funke.2D/template.json' $true
     Assert-Installed 'EngineSDK/packages/Funke.Tween/funke-package.lua' $true
     Assert-Installed 'EngineSDK/packages/Funke.Networking' $false
     Assert-Installed 'EngineSDK/packages/Funke.AudioMixer' $false

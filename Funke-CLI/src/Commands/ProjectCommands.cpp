@@ -235,7 +235,7 @@ namespace Funke::Cli {
 			return Fail("no scene named '" + *scene + "' under Assets/");
 		}
 
-		if (!noCompile && std::filesystem::exists(Path::FromUtf8(project->CsprojPath))) {
+		if (!noCompile && project->HasModule(EngineModules::k_IdCSharp) && std::filesystem::exists(Path::FromUtf8(project->CsprojPath))) {
 			Note("Compiling scripts...");
 			std::string output;
 			if (!CompileScripts(*project, "FUNKE_BUILD", FunkeProject::GetActiveBuildConfiguration(), output)) {

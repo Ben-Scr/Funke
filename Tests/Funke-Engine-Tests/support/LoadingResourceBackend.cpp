@@ -72,4 +72,12 @@ namespace Funke::WebGPUBackend {
 	wgpu::Queue GetQueue() { return g_Available ? g_Queue : wgpu::Queue{}; }
 	bool IsInitialized() { return g_Available && bool(g_Device); }
 	uint32_t GetMaxTextureDimension2D() { return g_Limit; }
+	bool IsDeviceLost() {
+		if (!g_Available || !g_Device || !g_Instance) return false;
+		wgpu::FutureWaitInfo wait{ g_Device.GetLostFuture() };
+		return g_Instance.WaitAny(1, &wait, 0) == wgpu::WaitStatus::Success && wait.completed;
+	}
+	void ForceDeviceLoss(std::string_view message) {
+		if (g_Device) g_Device.ForceLoss(wgpu::DeviceLostReason::Unknown, wgpu::StringView{ message.data(), message.size() });
+	}
 }

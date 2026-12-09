@@ -45,11 +45,11 @@ Choose a matching desktop package from [Releases](https://github.com/Ben-Scr/Fun
 
 Once the Launcher is running:
 
-1. Choose **New Project** and select **Empty 2D** for the walkthrough below.
+1. Choose **New Project** and select **2D** for the walkthrough below.
 2. Open the project in the editor.
 3. Follow **[Your First Game](Github-Docs/Documentation/Getting-Started.md)** to add a moving player, collect a coin and export a desktop game. The walkthrough uses C#.
 
-Choose **2D** or **3D** for a playable physics scene with a camera, ground, a falling box and instructions in `Assets/Help.md`. **Empty 2D** and **Empty 3D** start with a blank scene. For meshes, materials and lighting, follow the [3D guide](Github-Docs/Documentation/Engine-Core/3D.md).
+**2D** and **3D** start with an empty scene: a camera, plus a directional light in 3D, and the matching physics module. For meshes, materials and lighting, follow the [3D guide](Github-Docs/Documentation/Engine-Core/3D.md).
 
 <a id="write-the-behavior-in-c-or-c"></a>
 
@@ -87,7 +87,7 @@ public class PlayerController : EntityScript
 }
 ```
 
-In **Empty 2D**, enable **Funke.Physics2D** in **Package Manager > Engine Modules** and add a **Camera 2D**. Create a **Dynamic Body**, attach the script, set **Gravity Scale** to `0` and enable **Freeze Rotation**. Press Play and move with WASD, the arrow keys or a gamepad’s left stick.
+Create a **Dynamic Body**, attach the script, set **Gravity Scale** to `0` and enable **Freeze Rotation**. Press Play and move with WASD, the arrow keys or a gamepad’s left stick.
 
 Stop, change **Speed** in the Inspector and play again. The [full walkthrough](Github-Docs/Documentation/Getting-Started.md) adds a collectible, shows how to turn it into a prefab and takes the project through a desktop build.
 

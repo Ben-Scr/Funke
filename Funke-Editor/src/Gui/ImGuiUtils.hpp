@@ -143,10 +143,10 @@ namespace Funke::ImGuiUtils {
 		DrawInspectorValue(id, [&values, &changed](const char*) {
 			const float componentWidth = std::max(45.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
 			ImGui::SetNextItemWidth(componentWidth);
-			changed |= ImGui::InputFloat("##X", &values[0], 0.0f, 0.0f, "%.3f");
+			changed |= FloatField("##X", &values[0]);
 			ImGui::SameLine();
 			ImGui::SetNextItemWidth(componentWidth);
-			changed |= ImGui::InputFloat("##Y", &values[1], 0.0f, 0.0f, "%.3f");
+			changed |= FloatField("##Y", &values[1]);
 		});
 
 		if (changed) {
@@ -247,13 +247,26 @@ namespace Funke::ImGuiUtils {
 	};
 	std::optional<ComponentSectionMove> TakeComponentSectionMove();
 
+	// Centres the next "Add ..." button at a comfortable width instead of spanning the panel; returns that width.
+	float BeginCenteredAddButton();
+
 	// X/Y/Z/W tint used for axis letters inside vector fields.
 	ImU32 AxisColor(int axis);
-	// DragFloat with a coloured axis letter drawn inside the frame (no separate label item).
-	bool AxisDragFloat(const char* id, int axis, const char* axisLabel, float* value, float width,
-		float speed, const char* format, float vmin = 0.0f, float vmax = 0.0f);
-	// Single-control ranged float: drag or double-click to type; the frame shows the value as a fill bar.
-	bool FillDragFloat(const char* id, float* value, float vmin, float vmax, const char* format, float speed = 0.0f);
+	// Typed number fields: left-aligned text inputs that only accept the characters a number or an
+	// expression ("2*3") can contain. Values apply while typing; min < max clamps. A format without
+	// a conversion ("-") shows an empty field for mixed multi-selection values.
+	bool NumberField(const char* label, ImGuiDataType type, void* value, const char* format = nullptr,
+		const void* vmin = nullptr, const void* vmax = nullptr, ImGuiInputTextFlags flags = 0);
+	bool FloatField(const char* label, float* value, float vmin = 0.0f, float vmax = 0.0f, const char* format = "%.3f");
+	bool IntField(const char* label, int* value, int vmin = 0, int vmax = 0, const char* format = "%d");
+	bool DoubleField(const char* label, double* value, double vmin = 0.0, double vmax = 0.0, const char* format = "%.6f");
+	// `count` fields of one type side by side sharing the item width.
+	bool NumberFieldN(const char* label, ImGuiDataType type, void* values, int count, const char* format = nullptr);
+	// FloatField with a coloured axis letter drawn inside the frame (no separate label item).
+	bool AxisFloatField(const char* id, int axis, const char* axisLabel, float* value, float width,
+		const char* format, float vmin = 0.0f, float vmax = 0.0f);
+	// Clamped FloatField whose frame shows the value as a fill bar.
+	bool RangeFloatField(const char* id, float* value, float vmin, float vmax, const char* format);
 	// Animated on/off switch, one frame-height tall. Returns true when clicked (value already toggled).
 	bool ToggleSwitch(const char* id, bool* value, bool mixed = false);
 	// Drop-in for ImGui::Checkbox: a ToggleSwitch followed by the visible part of `label` (also clickable).
@@ -334,7 +347,7 @@ namespace Funke::ImGuiUtils {
 		const bool uniform = MultiEdit::SampleUniform<float>(entities, get, v);
 		ImGui::PushID(label);
 		BeginInspectorFieldRow(label);
-		const bool changed = ImGui::DragFloat("##Value", &v, speed, vmin, vmax, uniform ? format : "-");
+		const bool changed = FloatField("##Value", &v, vmin, vmax, uniform ? format : "-");
 		if (changed) {
 			for (const Entity& e : entities) set(e, v);
 			MarkSelectionDirty(entities);
@@ -352,7 +365,7 @@ namespace Funke::ImGuiUtils {
 		const bool uniform = MultiEdit::SampleUniform<float>(entities, get, v);
 		ImGui::PushID(label);
 		BeginInspectorFieldRow(label);
-		const bool changed = FillDragFloat("##Value", &v, vmin, vmax, uniform ? format : "-");
+		const bool changed = RangeFloatField("##Value", &v, vmin, vmax, uniform ? format : "-");
 		if (changed) {
 			for (const Entity& e : entities) set(e, v);
 			MarkSelectionDirty(entities);
@@ -370,7 +383,7 @@ namespace Funke::ImGuiUtils {
 		const bool uniform = MultiEdit::SampleUniform<float>(entities, get, v);
 		ImGui::PushID(label);
 		BeginInspectorFieldRow(label);
-		const bool changed = ImGui::InputFloat("##Value", &v, step, stepFast, uniform ? format : "-");
+		const bool changed = FloatField("##Value", &v, 0.0f, 0.0f, uniform ? format : "-");
 		if (changed) {
 			for (const Entity& e : entities) set(e, v);
 			MarkSelectionDirty(entities);
@@ -389,7 +402,7 @@ namespace Funke::ImGuiUtils {
 		const bool uniform = MultiEdit::SampleUniform<int>(entities, get, v);
 		ImGui::PushID(label);
 		BeginInspectorFieldRow(label);
-		const bool changed = ImGui::DragInt("##Value", &v, speed, vmin, vmax, uniform ? format : "-");
+		const bool changed = IntField("##Value", &v, vmin, vmax, uniform ? format : "-");
 		if (changed) {
 			for (const Entity& e : entities) set(e, v);
 			MarkSelectionDirty(entities);
@@ -439,8 +452,7 @@ namespace Funke::ImGuiUtils {
 		const bool uniform = MultiEdit::SampleUniform<T>(entities, get, v);
 		ImGui::PushID(label);
 		BeginInspectorFieldRow(label);
-		const bool changed = ImGui::DragScalar("##Value", dataType, &v, speed,
-			vmin, vmax, uniform ? format : "-");
+		const bool changed = NumberField("##Value", dataType, &v, uniform ? format : "-", vmin, vmax);
 		if (changed) {
 			for (const Entity& e : entities) set(e, v);
 			MarkSelectionDirty(entities);
@@ -571,7 +583,7 @@ namespace Funke::ImGuiUtils {
 			const float pre = values[c];
 			float channelValue = pre;
 			const char* fmt = mixedMask[c] ? "-" : format;
-			const bool committed = ImGui::DragFloat("##c", &channelValue, speed, vmin, vmax, fmt);
+			const bool committed = FloatField("##c", &channelValue, vmin, vmax, fmt);
 			const bool changed = committed && channelValue != pre;
 			if (changed) {
 				for (const Entity& e : entities) setChan(e, c, channelValue);
@@ -617,7 +629,7 @@ namespace Funke::ImGuiUtils {
 				const float pre = values[c];
 				float channelValue = pre;
 				const char* fmt = mixedMask[c] ? "-" : "%.3f";
-				const bool committed = ImGui::DragFloat("##c", &channelValue, 0.005f, 0.0f, 1.0f, fmt);
+				const bool committed = FloatField("##c", &channelValue, 0.0f, 1.0f, fmt);
 				const bool changed = committed && channelValue != pre;
 				if (changed) {
 					for (const Entity& e : entities) setChan(e, c, channelValue);

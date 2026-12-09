@@ -6,9 +6,9 @@ Component keys: `scene-json.md` → "3D" and "Physics 3D". Engine side of the ph
 
 ## 1. Project setup
 
-- `project.json` → `"modules": ["Funke.3D", "Funke.Physics3D"]` (3D projects open the Editor View in 3D). `funke create` makes a 2D project without physics: `funke package add Funke.3D`, `funke package add Funke.Physics3D`, `funke package remove Funke.2D`. Without `Funke.Physics3D` every `Rigidbody3D`/collider is inert (`funke validate` warns).
+- `project.json` → `"modules"` holds `"Funke.3D"` and `"Funke.Physics3D"` next to the script languages (`"Funke.Scripting.CSharp"`, `"Funke.Scripting.Bolt"`; keep those, without them scripts never run). 3D projects open the Editor View in 3D. `funke create` makes a 2D project without physics: `funke package add Funke.3D`, `funke package add Funke.Physics3D`, `funke package remove Funke.2D`. Without `Funke.Physics3D` every `Rigidbody3D`/collider is inert (`funke validate` warns).
 - Scenes need a `Camera3D` (`"background": 0` for the procedural sky) and a `DirectionalLight` with `castShadows: true`. A scene without a light gets a default one, which looks flat.
-- Graphics for a good-looking 3D game, in `project.json` → `graphics`: `"shadowQuality": "High"`, `"shadowDistance": 60–80`, `"maxLights": 16`, `"toneMapping": "ACES"`, `"exposure": ~1.05`.
+- Graphics for a good-looking 3D game, in `project.json` → `graphics`: `"shadowQuality": "High"`, `"shadowDistance": 60–80`, `"maxLights": 16`, `"toneMapping": "ACES"`, `"exposure": ~1.05`. Large open levels that need shadows beyond ~100 units: raise `shadowDistance` and set `"shadowCascades": 3` or `4` (default 1 = one map), or nearby shadows blur away.
 
 ## 2. Build levels with a generator, never by hand
 

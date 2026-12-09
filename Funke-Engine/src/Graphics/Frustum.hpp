@@ -3,6 +3,8 @@
 #include <glm/glm.hpp>
 
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 
 namespace Funke {
 	struct FrustumPlanes { glm::vec4 Planes[6]; };
@@ -41,13 +43,26 @@ namespace Funke {
 	struct MeshVisibility {
 		bool Visible = false;
 		bool CastsShadow = false;
+		// Bit i: drawn into shadow cascade i.
+		uint8_t Cascades = 0;
 		bool IsNeeded() const { return Visible || CastsShadow; }
 	};
 
+	// shadows: one light frustum per cascade (at most 8), or null without a shadow pass.
+	inline MeshVisibility ClassifyMeshVisibility(const FrustumPlanes& camera, const FrustumPlanes* shadows, size_t shadowCount,
+		const glm::vec3& center, const glm::vec3& extent, bool cullable, bool castsShadow) {
+		MeshVisibility visibility{ !cullable || IntersectsFrustum(camera, center, extent) };
+		if (!shadows || !castsShadow) return visibility;
+		for (size_t i = 0; i < shadowCount && i < 8; ++i) {
+			if (!cullable || IntersectsFrustum(shadows[i], center, extent)) visibility.Cascades |= static_cast<uint8_t>(1u << i);
+		}
+		visibility.CastsShadow = visibility.Cascades != 0;
+		return visibility;
+	}
+
 	inline MeshVisibility ClassifyMeshVisibility(const FrustumPlanes& camera, const FrustumPlanes* shadow,
 		const glm::vec3& center, const glm::vec3& extent, bool cullable, bool castsShadow) {
-		return { !cullable || IntersectsFrustum(camera, center, extent),
-			shadow && castsShadow && (!cullable || IntersectsFrustum(*shadow, center, extent)) };
+		return ClassifyMeshVisibility(camera, shadow, 1, center, extent, cullable, castsShadow);
 	}
 
 	inline glm::vec3 BillboardBoundsExtent(const glm::vec3& cameraRight, const glm::vec3& cameraUp) {

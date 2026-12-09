@@ -141,6 +141,10 @@
     "launcher.create.create_button": "作成",
     "launcher.create.working": "処理中...",
     "launcher.create.cancel": "キャンセル",
+    "launcher.create.subtitle": "テンプレートを選び、プロジェクトに名前を付けて制作を始めましょう。",
+    "launcher.create.back": "戻る",
+    "launcher.create.error.exists": "この場所には同じ名前のフォルダーが既に存在します。",
+    "launcher.create.error.invalid_name": "この名前はフォルダー名として使用できません。",
     "launcher.create.init_git": "Gitリポジトリを初期化",
     "launcher.create.init_git.tooltip": "新規プロジェクトフォルダで `git init` を実行し、Funke向けの .gitignore を書き出します。PATH に git が必要です。",
 

@@ -29,6 +29,7 @@
 #include "Gui/Icons.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Undo/InspectorUndoRecorder.hpp"
+#include "Utils/StringHelper.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -280,8 +281,8 @@ namespace Funke {
 				}
 
 				if (!filter.empty()) {
-					std::string lowerClassName = EditorScriptDiscovery::ToLowerCopy(EditorScriptDiscovery::ClassDisplayName(scriptEntry.ClassName));
-					std::string lowerPath = EditorScriptDiscovery::ToLowerCopy(scriptEntry.Path.string());
+					std::string lowerClassName = StringHelper::ToLower(EditorScriptDiscovery::ClassDisplayName(scriptEntry.ClassName));
+					std::string lowerPath = StringHelper::ToLower(scriptEntry.Path.string());
 					if (lowerClassName.find(filter) == std::string::npos
 						&& lowerPath.find(filter) == std::string::npos) {
 						continue;
@@ -401,17 +402,17 @@ namespace Funke {
 				std::snprintf(nameBuf, sizeof(nameBuf), "%s", m_InspectorCache.FirstName.c_str());
 			}
 			const char* nameHint = nameUniform ? "Entity" : "-";
-			const float switchW = std::round(std::round(frameH * 0.62f) * 1.8f);
-			ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - switchW - frameH - style.ItemSpacing.x * 2.0f));
-			const bool nameEdited = ImGui::InputTextWithHint("##EntityName", nameHint, nameBuf, sizeof(nameBuf));
-			const bool nameActivated = ImGui::IsItemActivated();
-			const bool nameDeactivated = ImGui::IsItemDeactivated();
 
 			// Shows authored state, not effective in-hierarchy: InheritedDisabledTag doesn't flip the switch.
-			ImGui::SameLine();
 			bool isEnabled = m_InspectorCache.EnabledFirst;
 			const bool enabledChanged = ImGuiUtils::ToggleSwitch("##EntityEnabled", &isEnabled, !m_InspectorCache.EnabledUniform);
 			EditorUI::Tooltip("Enabled");
+			ImGui::SameLine();
+
+			ImGui::SetNextItemWidth(std::max(40.0f, ImGui::GetContentRegionAvail().x - frameH - style.ItemSpacing.x));
+			const bool nameEdited = ImGui::InputTextWithHint("##EntityName", nameHint, nameBuf, sizeof(nameBuf));
+			const bool nameActivated = ImGui::IsItemActivated();
+			const bool nameDeactivated = ImGui::IsItemDeactivated();
 
 			ImGui::SameLine();
 			if (EditorUI::IconButton("##EntityOptions", "settings", "Entity options")) {
@@ -712,7 +713,7 @@ namespace Funke {
 				if (ImGui::MenuItem("Paste Component", nullptr, false, canPasteComponent)) {
 					pasteRequested = true;
 				}
-				if (EditorUI::IconMenuItem("##ResetComponent", "reset", "Restore this component's defaults.", canSerializeComponent, "Reset")) {
+				if (EditorUI::IconMenuItem("##ResetComponent", "reset", "Restore this component's defaults.", canSerializeComponent, "Restore Defaults")) {
 					resetRequested = true;
 				}
 				// Prefab override actions — only meaningful when this entity is a
@@ -958,8 +959,8 @@ namespace Funke {
 		ImGui::Separator();
 		ImGui::Spacing();
 
-		float buttonWidth = ImGui::GetContentRegionAvail().x;
-		if (Icons::ButtonWithIcon(Icons::Type::Plus, "Add Component", ImVec2(buttonWidth, 0), true)) {
+		const float addWidth = ImGuiUtils::BeginCenteredAddButton();
+		if (Icons::ButtonWithIcon(Icons::Type::Plus, "Add Component", ImVec2(addWidth, 0), true)) {
 			ImGui::OpenPopup("AddComponentPopup");
 			m_ComponentSearchBuffer[0] = '\0';
 		}

@@ -1,7 +1,7 @@
 #include "pch.hpp"
 #include "Project/FunkeProject.hpp"
 #if FUNKE_WITH_SCRIPTING
-#include "Scripting/BoltScriptHost.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #endif
 #include "Project/FunkeProjectInternal.hpp"
 #include "Project/ManagedSdk.hpp"
@@ -75,13 +75,38 @@ namespace Funke {
 	}
 
 	Json::Value FunkeProject::BuildStarterScene(const std::string& sceneName) {
-		// No starter content: cameras and gameplay belong to the selected template or the user.
+		// Blank on purpose: tests and tools that need a scene without entities build on this.
 		Json::Value sceneRoot = Json::Value::MakeObject();
 		sceneRoot.AddMember("version", 1);
 		sceneRoot.AddMember("name", sceneName);
 		sceneRoot.AddMember("systems", Json::Value::MakeArray());
 
 		sceneRoot.AddMember("entities", Json::Value::MakeArray());
+		return sceneRoot;
+	}
+
+	Json::Value FunkeProject::BuildDefaultScene(const std::string& sceneName, bool threeD) {
+		// Same entities as templates/Funke.2D and templates/Funke.3D; ProjectTemplateTests loads both through the serializer.
+		static constexpr std::string_view k_Entities2D = R"([
+			{ "name": "Camera",
+			  "Transform2D": { "posX": 0.0, "posY": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0 },
+			  "Camera2D": { "orthoSize": 5.0, "zoom": 1.0 } }
+		])";
+		static constexpr std::string_view k_Entities3D = R"([
+			{ "name": "Camera",
+			  "Transform3D": { "posX": 0.0, "posY": 3.0, "posZ": 9.0, "rotX": -15.0, "rotY": 0.0, "rotZ": 0.0, "scaleX": 1.0, "scaleY": 1.0, "scaleZ": 1.0 },
+			  "Camera3D": { "projection": 0, "fov": 60.0, "orthoSize": 5.0, "near": 0.1, "far": 1000.0, "background": 0,
+				"clearColor": { "r": 0.19, "g": 0.3, "b": 0.47, "a": 1.0 } } },
+			{ "name": "Directional Light",
+			  "Transform3D": { "posX": 0.0, "posY": 3.0, "posZ": 0.0, "rotX": -50.0, "rotY": -30.0, "rotZ": 0.0, "scaleX": 1.0, "scaleY": 1.0, "scaleZ": 1.0 },
+			  "DirectionalLight": { "color": { "r": 1.0, "g": 0.96, "b": 0.9, "a": 1.0 }, "intensity": 1.0,
+				"ambient": { "r": 0.22, "g": 0.24, "b": 0.28, "a": 1.0 } } }
+		])";
+		Json::Value sceneRoot = Json::Value::MakeObject();
+		sceneRoot.AddMember("version", 1);
+		sceneRoot.AddMember("name", sceneName);
+		sceneRoot.AddMember("systems", Json::Value::MakeArray());
+		sceneRoot.AddMember("entities", Json::Parse(threeD ? k_Entities3D : k_Entities2D));
 		return sceneRoot;
 	}
 
@@ -209,7 +234,7 @@ namespace Funke {
 		}
 		else {
 			// The built-in starter scene is 2D.
-			project.Modules = { std::string(k_Module2D) };
+			project.Modules = EngineModules::AddLegacyScripting({ std::string(k_Module2D) });
 		}
 		ResolvePaths(project);
 
@@ -278,7 +303,7 @@ namespace Funke {
 		}
 		else {
 			ReportCreateProgress(progressCallback, 0.56f, "Generating starter scene...");
-			const Json::Value sceneRoot = BuildStarterScene(project.StartupScene);
+			const Json::Value sceneRoot = BuildDefaultScene(project.StartupScene, project.PrefersThreeD());
 			const std::string starterScenePath = project.GetSceneFilePath(project.StartupScene);
 			if (starterScenePath.empty()
 				|| !SceneSerializerStorage::WriteRootToFile(starterScenePath, sceneRoot, starterFormat)) {
@@ -411,8 +436,9 @@ EndGlobal
 })";
 		(void)File::WriteAllText(Path::Combine(project.RootDirectory, ".vscode", "settings.json"), vsCodeSettings);
 
-		#if FUNKE_WITH_SCRIPTING
-		BoltScriptHost::EnsureEditorProject(Path::FromUtf8(project.RootDirectory));
+#if FUNKE_WITH_SCRIPTING
+		ScriptHosts::EnsureEditorProjects(Path::FromUtf8(project.RootDirectory),
+			[&project](EngineModule module) { return project.HasModule(EngineModules::GetId(module)); });
 #endif
 		project.EnsureNativeScriptProjectFiles();
 

@@ -12,7 +12,9 @@
 #       SDL3_TARGET SDL3::SDL3               # imported target from the platform's SDL3 build
 #       WEBGPU_TARGET webgpu                 # Dawn library, or an interface target for emdawnwebgpu
 #       WEBGPU_INCLUDE_DIRS <dirs with webgpu/webgpu_cpp.h>
-#       MODULES Funke.2D Funke.3D)           # engine feature modules (Funke-Engine/EngineModules.json); default: all
+#       MODULES Funke.2D Funke.3D            # engine feature modules (Funke-Engine/EngineModules.json); default: all
+#       SCRIPTING csharp bolt)               # script language hosts to compile in ("none" = neither); default: all,
+#                                            # or the cache variable FUNKE_SCRIPT_LANGUAGES a platform builder passes
 #   funke_add_runtime(<target>)              # Funke-Runtime sources (FUNKE_CUSTOM_MAIN) onto an app target
 #   funke_add_native_packages(<target> JSON <native-packages.json>)   # game packages' native layers
 #
@@ -48,7 +50,7 @@ function(_funke_module_glob_to_regex glob out_var)
 endfunction()
 
 function(funke_add_engine)
-    cmake_parse_arguments(ARG "" "CONFIGURATION;ENTITY_BITS;SDL3_TARGET;WEBGPU_TARGET" "WEBGPU_INCLUDE_DIRS;MODULES" ${ARGN})
+    cmake_parse_arguments(ARG "" "CONFIGURATION;ENTITY_BITS;SDL3_TARGET;WEBGPU_TARGET" "WEBGPU_INCLUDE_DIRS;MODULES;SCRIPTING" ${ARGN})
     if(NOT ARG_CONFIGURATION)
         set(ARG_CONFIGURATION Release)
     endif()
@@ -114,6 +116,50 @@ function(funke_add_engine)
             set(_funke_with_physics3d ${_module_enabled})
         endif()
     endforeach()
+
+    # ── Script languages ────────────────────────────────────────────────
+    # A game that switched a language off (project.json modules) gets an engine without that language's host.
+    if(NOT DEFINED ARG_SCRIPTING AND DEFINED FUNKE_SCRIPT_LANGUAGES)
+        set(ARG_SCRIPTING ${FUNKE_SCRIPT_LANGUAGES})
+    endif()
+    string(JSON _language_count LENGTH "${_modules_json}" scripting)
+    math(EXPR _language_last "${_language_count} - 1")
+    set(_known_languages none)
+    foreach(_language_index RANGE ${_language_last})
+        string(JSON _language GET "${_modules_json}" scripting ${_language_index} language)
+        list(APPEND _known_languages "${_language}")
+    endforeach()
+    foreach(_requested IN LISTS ARG_SCRIPTING)
+        if(NOT "${_requested}" IN_LIST _known_languages)
+            message(FATAL_ERROR "funke_add_engine: unknown script language '${_requested}'")
+        endif()
+    endforeach()
+    set(_funke_with_bolt ON)
+    foreach(_language_index RANGE ${_language_last})
+        string(JSON _language GET "${_modules_json}" scripting ${_language_index} language)
+        string(JSON _language_define GET "${_modules_json}" scripting ${_language_index} define)
+        set(_language_enabled ON)
+        if(DEFINED ARG_SCRIPTING AND NOT "${_language}" IN_LIST ARG_SCRIPTING)
+            set(_language_enabled OFF)
+        endif()
+        if(_language_enabled)
+            list(APPEND _module_defines ${_language_define}=1)
+        else()
+            list(APPEND _module_defines ${_language_define}=0)
+            string(JSON _source_count LENGTH "${_modules_json}" scripting ${_language_index} sources)
+            if(_source_count GREATER 0)
+                math(EXPR _source_last "${_source_count} - 1")
+                foreach(_source_index RANGE ${_source_last})
+                    string(JSON _glob GET "${_modules_json}" scripting ${_language_index} sources ${_source_index})
+                    _funke_module_glob_to_regex("${_glob}" _regex)
+                    list(APPEND _module_excludes "${_regex}")
+                endforeach()
+            endif()
+        endif()
+        if(_language STREQUAL "bolt")
+            set(_funke_with_bolt ${_language_enabled})
+        endif()
+    endforeach()
     message(STATUS "Funke engine modules: ${_module_defines}")
 
     # ── Third-party static libraries ────────────────────────────────────
@@ -137,6 +183,12 @@ function(funke_add_engine)
         list(APPEND _physics_targets FunkeJolt)
     endif()
 
+    # Unicode bidi for text layout; same unity source and define as premake/dependencies/sheenbidi.lua.
+    add_library(FunkeSheenBidi STATIC "${FUNKE_EXTERNAL}/SheenBidi/Source/SheenBidi.c")
+    target_include_directories(FunkeSheenBidi PUBLIC "${FUNKE_EXTERNAL}/SheenBidi/Headers" PRIVATE "${FUNKE_EXTERNAL}/SheenBidi/Source")
+    target_compile_definitions(FunkeSheenBidi PRIVATE SB_CONFIG_UNITY)
+    target_compile_features(FunkeSheenBidi PRIVATE c_std_11)
+
     add_library(FunkeImGui STATIC
         "${FUNKE_EXTERNAL}/imgui/imgui.cpp"
         "${FUNKE_EXTERNAL}/imgui/imgui_draw.cpp"
@@ -159,15 +211,21 @@ function(funke_add_engine)
         list(FILTER _engine_sources EXCLUDE REGEX "${_regex}")
     endforeach()
 
-    find_package(Python3 REQUIRED COMPONENTS Interpreter)
-    set(_bolt_root "${FUNKE_ROOT}/Funke-BoltScriptCore")
-    set(_bolt_library "${CMAKE_CURRENT_BINARY_DIR}/BoltScriptLibrary.cpp")
-    file(GLOB_RECURSE _bolt_sources CONFIGURE_DEPENDS "${_bolt_root}/Source/*.bolt")
-    add_custom_command(OUTPUT "${_bolt_library}"
-        COMMAND "${Python3_EXECUTABLE}" "${_bolt_root}/embed.py" "${_bolt_library}"
-        DEPENDS "${_bolt_root}/embed.py" "${_bolt_root}/modules.json" ${_bolt_sources}
-        VERBATIM)
-    add_library(FunkeEngine STATIC ${_engine_sources} "${_bolt_library}")
+    # The Bolt script library is embedded only into an engine that has the Bolt host.
+    set(_bolt_library)
+    if(_funke_with_bolt)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        set(_bolt_root "${FUNKE_ROOT}/Funke-BoltScriptCore")
+        set(_bolt_library "${CMAKE_CURRENT_BINARY_DIR}/BoltScriptLibrary.cpp")
+        file(GLOB_RECURSE _bolt_sources CONFIGURE_DEPENDS "${_bolt_root}/Source/*.bolt")
+        add_custom_command(OUTPUT "${_bolt_library}"
+            COMMAND "${Python3_EXECUTABLE}" "${_bolt_root}/embed.py" "${_bolt_library}"
+            DEPENDS "${_bolt_root}/embed.py" "${_bolt_root}/modules.json" ${_bolt_sources}
+            VERBATIM)
+    elseif(FUNKE_BOLT_DIR)
+        message(FATAL_ERROR "funke_add_engine: FUNKE_BOLT_DIR holds Bolt modules, but the Bolt script language is not compiled in")
+    endif()
+    add_library(FunkeEngine STATIC ${_engine_sources} ${_bolt_library})
     if(FUNKE_BOLT_DIR)
         file(GLOB _bolt_modules "${FUNKE_BOLT_DIR}/Bolt*.cpp")
         target_sources(FunkeEngine PRIVATE ${_bolt_modules})
@@ -203,6 +261,13 @@ function(funke_add_engine)
         "${FUNKE_EXTERNAL}/dotnet"
         ${ARG_WEBGPU_INCLUDE_DIRS})
     target_precompile_headers(FunkeEngine PRIVATE "${FUNKE_ROOT}/Funke-Engine/src/pch.hpp")
+    # HarfBuzz builds as one amalgamated TU (harfbuzz.cc), without the engine PCH and without warnings, as in premake;
+    # the text code includes <hb.h>, so the include dir is project-wide like premake's.
+    target_include_directories(FunkeEngine PRIVATE "${FUNKE_EXTERNAL}/harfbuzz/src")
+    set(_harfbuzz_unit "${FUNKE_ROOT}/Funke-Engine/src/Graphics/Text/HarfBuzzBuild.cpp")
+    if(EXISTS "${_harfbuzz_unit}")
+        set_source_files_properties("${_harfbuzz_unit}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS "-w")
+    endif()
 
     if(ARG_CONFIGURATION STREQUAL "Release")
         set(_config_defines FNK_DIST NDEBUG FUNKE_WITH_EDITOR=0)
@@ -219,7 +284,7 @@ function(funke_add_engine)
         MAGIC_ENUM_RANGE_MAX=32
         ${_config_defines})
 
-    target_link_libraries(FunkeEngine PUBLIC FunkeImGui ${_physics_targets} ${ARG_SDL3_TARGET} ${ARG_WEBGPU_TARGET})
+    target_link_libraries(FunkeEngine PUBLIC FunkeImGui FunkeSheenBidi ${_physics_targets} ${ARG_SDL3_TARGET} ${ARG_WEBGPU_TARGET})
     if(NOT EMSCRIPTEN AND NOT APPLE)
         find_package(Threads REQUIRED)
         target_link_libraries(FunkeEngine PUBLIC Threads::Threads ${CMAKE_DL_LIBS})

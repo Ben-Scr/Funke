@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 
 namespace Funke {
@@ -58,14 +59,21 @@ namespace Funke {
 			for (const auto& [memory, allocation] : allocations)
 				totalLive += allocation.Size;
 
+			// Every dev process exits with a few static owners alive; one line is enough unless asked for detail.
+			// The per-allocation list cost agents ~35 lines of output on every test or CLI run.
+			const char* detailEnv = std::getenv("FUNKE_MEMORY_REPORT");
+			const bool detail = detailEnv && detailEnv[0] == '1';
 			char buffer[512];
 			std::snprintf(
 				buffer,
 				sizeof(buffer),
-				"[Memory] Detected %zu live allocation(s), %zu byte(s), during allocator shutdown.\n",
+				"[Memory] %zu live allocation(s), %zu byte(s) at allocator shutdown (static owners do not prove a leak%s).\n",
 				allocations.size(),
-				totalLive);
+				totalLive,
+				detail ? "" : "; FUNKE_MEMORY_REPORT=1 lists them");
 			WriteMemoryReportLine(buffer);
+			if (!detail)
+				return;
 
 			constexpr size_t k_MaxReportedAllocations = 32;
 			size_t reportedAllocations = 0;
@@ -126,7 +134,6 @@ namespace Funke {
 		if (s_IsShutdown.exchange(true, std::memory_order_acq_rel)) return;
 #ifndef FNK_DIST
 		WriteLiveAllocationReport(*data);
-		WriteMemoryReportLine("[Memory] Shutdown snapshot includes process/static owners; live does not prove leaked.\n");
 #endif
 		s_Data.store(nullptr, std::memory_order_release);
 		data->m_AllocationMap.clear();

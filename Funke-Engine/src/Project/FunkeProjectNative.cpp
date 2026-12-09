@@ -4,6 +4,7 @@
 #include "Project/NativeScriptSnippets.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
+#include "Utils/StringHelper.hpp"
 #include <algorithm>
 #include <cctype>
 #include <sstream>
@@ -423,16 +424,16 @@ endif())");
 			for (std::filesystem::recursive_directory_iterator it(assetsDirectory, std::filesystem::directory_options::skip_permission_denied, ec), end;
 				it != end; it.increment(ec)) {
 				if (ec) { ec.clear(); continue; }
-				if (it->is_regular_file(ec)) assets[ToLowerAscii(Path::ToUtf8(it->path().filename()))].push_back(it->path());
+				if (it->is_regular_file(ec)) assets[StringHelper::ToLower(Path::ToUtf8(it->path().filename()))].push_back(it->path());
 			}
 			for (std::filesystem::directory_iterator it(sourceDirectory, ec), end; it != end; it.increment(ec)) {
 				if (ec) { ec.clear(); continue; }
 				if (!it->is_regular_file(ec) || IsNativeScriptBootstrapFile(it->path())) continue;
-				const std::string extension = ToLowerAscii(Path::ToUtf8(it->path().extension()));
+				const std::string extension = StringHelper::ToLower(Path::ToUtf8(it->path().extension()));
 				if (!IsNativeScriptSourceExtension(it->path()) && extension != ".h" && extension != ".hh"
 					&& extension != ".hpp" && extension != ".hxx" && extension != ".inl" && extension != ".ipp") continue;
 				if (std::filesystem::is_symlink(it->symlink_status(ec))) continue;
-				const auto found = assets.find(ToLowerAscii(Path::ToUtf8(it->path().filename())));
+				const auto found = assets.find(StringHelper::ToLower(Path::ToUtf8(it->path().filename())));
 				if (found == assets.end()) continue;
 				if (found->second.size() != 1) {
 					FNK_WARN_TAG("NativeScripts", "Kept ambiguous legacy source '{}'; multiple assets share its filename.", Path::ToUtf8(it->path()));

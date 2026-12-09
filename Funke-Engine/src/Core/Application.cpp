@@ -49,6 +49,8 @@
 #include "Scripting/ScriptEngine.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/SceneSerializer.hpp"
+#include "Serialization/SceneAssetReferences.hpp"
+#include <future>
 #include "Utils/Process.hpp"
 
 #ifdef FNK_PLATFORM_WINDOWS
@@ -157,6 +159,39 @@ namespace Funke {
 	}
 
 	namespace {
+#if FUNKE_WITH_RENDER && FNK_PLATFORM_HAS_THREADS
+		// The runtime loads its startup scene only once the splash is gone; decode that scene's textures
+		// while the splash shows, so the load after it only uploads them. No scene or script is touched.
+		struct StartupTextureWarmup {
+			bool Started = false;
+			bool Applied = false;
+			std::future<std::vector<uint64_t>> Ids;
+		};
+		StartupTextureWarmup g_StartupTextureWarmup;
+
+		void PumpStartupTextureWarmup() {
+			auto& warmup = g_StartupTextureWarmup;
+			if (!warmup.Started) {
+				warmup.Started = true;
+				const FunkeProject* project = ProjectManager::GetCurrentProject();
+				if (!project) return;
+				const std::string& scene = !project->StartupScene.empty() ? project->StartupScene : project->LastOpenedScene;
+				const std::string path = scene.empty() ? std::string{} : project->GetSceneFilePath(scene);
+				if (path.empty()) return;
+				warmup.Ids = std::async(std::launch::async, [path] {
+					std::vector<uint64_t> ids;
+					Json::Value root;
+					if (SceneSerializer::PrepareFile(path, root)) SceneAssetReferences::CollectAssetIdCandidates(root, ids);
+					return ids;
+				});
+				return;
+			}
+			if (warmup.Applied || !warmup.Ids.valid() || warmup.Ids.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+			warmup.Applied = true;
+			TextureManager::PrefetchByUUID(warmup.Ids.get());
+		}
+#endif
+
 		// The browser paces frames with requestAnimationFrame; sleeping there would only add latency.
 #if defined(FNK_PLATFORM_WEB)
 		constexpr bool k_PaceFramesInLoop = false;
@@ -843,7 +878,12 @@ namespace Funke {
 		// Two triggers: legacy runtime splash loads once it detaches
 		// (m_SplashLayerActive flips false); editor/launcher splash opts in via
 		// RequestStartupLoad() so the load runs behind the still-visible splash.
-		if (m_SplashLayerActive && !m_StartupLoadRequested) return;
+		if (m_SplashLayerActive && !m_StartupLoadRequested) {
+#if FUNKE_WITH_RENDER && FNK_PLATFORM_HAS_THREADS
+			if (!IsEditor() && m_Configuration.EnableScenes) PumpStartupTextureWarmup();
+#endif
+			return;
+		}
 
 		m_DeferredStartupScenes = false;
 
@@ -855,7 +895,21 @@ namespace Funke {
 		};
 		if (m_SceneManager && m_Configuration.EnableScenes) {
 			FNK_INFO_TAG("Application", "Loading startup scenes...");
-			if (IsEditor()) m_SceneManager->InitializeStartupScenesAsync(std::move(complete));
+			if (IsEditor()) {
+				// The splash covers the window until this finishes: spend most of each frame loading instead of
+				// the interactive 2 ms (the main thread otherwise sat ~80% idle in vsync for seconds).
+				constexpr double k_SplashLoadBudgetMs = 24.0;
+				const double assetBudget = AssetLoader::GetFrameBudget();
+				const double sceneBudget = SceneManager::GetAsyncSceneLoadBudgetMs();
+				const size_t sceneEntities = SceneManager::GetAsyncSceneLoadMaxEntities();
+				AssetLoader::SetFrameBudget(std::max(assetBudget, k_SplashLoadBudgetMs));
+				SceneManager::SetAsyncSceneLoadBudget(std::max(sceneBudget, k_SplashLoadBudgetMs), std::max<size_t>(sceneEntities, 4096));
+				m_SceneManager->InitializeStartupScenesAsync([complete = std::move(complete), assetBudget, sceneBudget, sceneEntities]() mutable {
+					AssetLoader::SetFrameBudget(assetBudget);
+					SceneManager::SetAsyncSceneLoadBudget(sceneBudget, sceneEntities);
+					complete();
+				});
+			}
 			else { m_SceneManager->InitializeStartupScenes(); complete(); }
 		}
 		else complete();
@@ -915,6 +969,10 @@ namespace Funke {
 				ScriptEngine::PumpCoroutinesUpdate(Time::GetDeltaTime());
 				gameplayActive = m_IsPlaying && !m_IsGameplayPaused;
 			}
+#if FUNKE_WITH_PHYSICS2D
+			// Before the scene update: transform propagation and scripts read the pose that gets drawn.
+			if (gameplayActive && m_PhysicsSystem2D) PhysicsSystem2D::PresentInterpolated(GetFixedStepAlpha());
+#endif
 			if (gameplayActive && m_SceneManager) {
 				FUNKE_PROFILE_SCOPE("UpdateScenes");
 				m_SceneManager->UpdateScenes();
@@ -1144,6 +1202,10 @@ namespace Funke {
 
 		if (!m_IsPlaying || m_IsGameplayPaused) return;
 
+#if FUNKE_WITH_PHYSICS2D
+		// Fixed-step code sees the exact physics pose, not the blend the last frame showed.
+		if (m_PhysicsSystem2D) PhysicsSystem2D::RestoreStepPoses();
+#endif
 		ScriptEngine::SetScene(nullptr);
 		ScriptEngine::PumpCoroutinesFixedUpdate();
 		if (!m_IsPlaying || m_IsGameplayPaused) return;

@@ -187,6 +187,35 @@ return { name = "Game.Levels", version = "1.0.0", dependencies = { "Game.Tiles2D
 	CHECK(project.HasModule("Funke.3D"));
 }
 
+TEST_CASE("A package with a C# layer enables C# scripting and keeps it from being switched off") {
+	ScopedPackageProject fixture;
+	fixture.Write("Packages/Game.Managed/funke-package.lua", R"(
+return { name = "Game.Managed", version = "1.0.0", layers = { csharp = { sources = { "src" } } } }
+)");
+	fixture.Write("Demo.csproj", "<Project>\n</Project>\n");
+
+	Funke::FunkeProject project;
+	project.Name = "Demo";
+	project.RootDirectory = fixture.Root.string();
+	project.PackagesDirectory = (fixture.Root / "Packages").string();
+	project.CsprojPath = (fixture.Root / "Demo.csproj").string();
+	project.ProjectFilePath = (fixture.Root / "project.json").string();
+	project.Modules = { "Funke.2D", "Funke.Scripting.Bolt" };
+
+	REQUIRE(Funke::FunkePackageInstaller::DisableModule(project, "Funke.Scripting.Bolt").Success);
+	CHECK_FALSE(project.HasModule("Funke.Scripting.Bolt"));
+
+	const auto installed = Funke::FunkePackageInstaller::InstallToProject(project, "Game.Managed");
+	REQUIRE_MESSAGE(installed.Success, installed.Message);
+	CHECK(installed.EnabledModules == std::vector<std::string>{ "Funke.Scripting.CSharp" });
+	CHECK(project.HasModule("Funke.Scripting.CSharp"));
+
+	const auto refused = Funke::FunkePackageInstaller::DisableModule(project, "Funke.Scripting.CSharp");
+	CHECK_FALSE(refused.Success);
+	CHECK(refused.Message.find("Game.Managed") != std::string::npos);
+	CHECK(project.HasModule("Funke.Scripting.CSharp"));
+}
+
 TEST_CASE("Module enablement rejects unknown or uncompiled IDs without changing the project") {
 	ScopedPackageProject fixture;
 	Funke::FunkeProject project;

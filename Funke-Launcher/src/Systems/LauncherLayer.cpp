@@ -1,7 +1,6 @@
 #include "Systems/LauncherLayer.hpp"
 #include "Gui/LauncherUI.hpp"
 #include "Gui/ImGuiDialog.hpp"
-#include "Gui/ImGuiImplWebGPU.hpp"
 #include "Localization/Localization.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
@@ -31,6 +30,10 @@ namespace Funke {
 		// Settings drive the splash theme + UI defaults, so load them now; the
 		// heavier registry scan is deferred to OnUpdate (runs behind the splash).
 		m_Settings.Load();
+		if (const char* theme = std::getenv("FUNKE_LAUNCHER_THEME")) {
+			if (std::string_view(theme) == "dark") m_ThemeOverrideDark = true;
+			else if (std::string_view(theme) == "light") m_ThemeOverrideDark = false;
+		}
 		ApplyLauncherThemeIfNeeded();
 
 		if (m_Settings.LanguageAuto) {
@@ -57,6 +60,10 @@ namespace Funke {
 		else if (page && std::string_view(page) == "settings") {
 			m_ActivePage = LauncherPage::Settings;
 		}
+		else if (page && std::string_view(page) == "new-project") {
+			BeginCreateProject();
+		}
+		if (const char* dialog = std::getenv("FUNKE_LAUNCHER_DIALOG")) m_AutomationDialog = dialog;
 
 		m_Splash.Begin();
 		m_PrerequisiteProbe = std::async(std::launch::async, &ProbePrerequisites);
@@ -262,12 +269,22 @@ namespace Funke {
 			case LauncherPage::Settings:
 				RenderSettingsPage();
 				break;
+			case LauncherPage::NewProject:
+				RenderNewProjectPage();
+				break;
 		}
 
 		ImGui::EndChild();
 
+		// Deferred to here: the page that requested it has finished drawing.
+		if (m_PendingCreatedProjectOpen.has_value()) {
+			const LauncherProjectEntry created = std::move(*m_PendingCreatedProjectOpen);
+			m_PendingCreatedProjectOpen.reset();
+			OpenProject(created);
+		}
+		if (!m_AutomationDialog.empty() && m_StartupWorkDone) RunAutomationDialog();
+
 		// Modals live at panel scope — independent of the active page.
-		RenderCreateProjectPopup();
 		RenderDeleteProjectPopups();
 		RenderProjectInfoPopup();
 		RenderErrorPopup();
@@ -343,19 +360,21 @@ namespace Funke {
 
 		ImGui::SetCursorScreenPos(ImVec2(brandPos.x, brandPos.y + logoSize + em * 1.4f));
 
+		// The New Project page belongs to the page it was opened from.
+		const LauncherPage highlighted = m_ActivePage == LauncherPage::NewProject ? m_CreateReturnPage : m_ActivePage;
 		if (SidebarNavItem("##NavProjects", Icons::Type::FileManager, FNK_TR("launcher.nav.projects"),
-			m_ActivePage == LauncherPage::Projects, pal)) {
+			highlighted == LauncherPage::Projects, pal)) {
 			m_ActivePage = LauncherPage::Projects;
 		}
 		if (SidebarNavItem("##NavTemplates", Icons::Type::Templates, FNK_TR("launcher.nav.templates"),
-			m_ActivePage == LauncherPage::Templates, pal)) {
+			highlighted == LauncherPage::Templates, pal)) {
 			if (m_ActivePage != LauncherPage::Templates) {
 				RefreshProjectTemplates();
 			}
 			m_ActivePage = LauncherPage::Templates;
 		}
 		if (SidebarNavItem("##NavAssetLibrary", Icons::Type::Download, FNK_TR("launcher.nav.asset_library"),
-			m_ActivePage == LauncherPage::AssetLibrary, pal)) {
+			highlighted == LauncherPage::AssetLibrary, pal)) {
 			m_ActivePage = LauncherPage::AssetLibrary;
 		}
 
@@ -366,11 +385,69 @@ namespace Funke {
 			ImGui::SetCursorPosY(bottomY);
 		}
 		if (SidebarNavItem("##NavSettings", Icons::Type::Settings, FNK_TR("launcher.nav.settings"),
-			m_ActivePage == LauncherPage::Settings, pal)) {
+			highlighted == LauncherPage::Settings, pal)) {
 			m_ActivePage = LauncherPage::Settings;
 		}
 
 		ImGui::EndChild();
+	}
+
+	void LauncherLayer::RunAutomationDialog() {
+		const std::string dialog = std::move(m_AutomationDialog);
+		m_AutomationDialog.clear();
+		if (dialog == "error") {
+			ShowError("Project folder could not be checked: Access is denied.");
+			return;
+		}
+		if (dialog == "restart") {
+			m_OpenLanguageRestartPopup = true;
+			return;
+		}
+		if (dialog == "create") {
+			// End-to-end check of the New Project page; only with an explicit target so it can't land in real projects.
+			const char* location = std::getenv("FUNKE_LAUNCHER_CREATE_LOCATION");
+			if (!location || !*location) return;
+			BeginCreateProject();
+			std::snprintf(m_NewProjectLocation, sizeof(m_NewProjectLocation), "%s", location);
+			const ProjectTemplate* selected = GetSelectedTemplate();
+			StartCreateProjectAsync(m_NewProjectName, m_NewProjectLocation,
+				LauncherSettings::ApplyDirectoryNameConvention(m_NewProjectName, m_Settings.DirectoryConvention), false,
+				selected ? std::optional<ProjectTemplate>(*selected) : std::nullopt);
+			return;
+		}
+		if (dialog == "edit-template" || dialog == "delete-template" || dialog == "refresh-template") {
+			RefreshProjectTemplates();
+			if (m_ProjectTemplates.empty()) return;
+			// Custom templates sort last and are the only ones these dialogs are offered for.
+			const ProjectTemplate& projectTemplate = m_ProjectTemplates.back();
+			if (dialog == "edit-template") RequestEditTemplate(projectTemplate);
+			else if (dialog == "delete-template") {
+				m_PendingDeleteTemplate = projectTemplate;
+				m_OpenDeleteTemplatePopup = true;
+			}
+			else {
+				m_PendingRefreshTemplate = projectTemplate;
+				m_OpenRefreshTemplatePopup = true;
+			}
+			return;
+		}
+
+		const std::vector<const LauncherProjectEntry*> projects = GetSortedProjectsView();
+		if (projects.empty()) return;
+		const LauncherProjectEntry entry = *projects.front();
+		m_SelectedProjectPath = entry.Path;
+		if (dialog == "info") {
+			m_PendingInfoProject = entry;
+			m_OpenInfoPopup = true;
+		}
+		else if (dialog == "rename") RequestProjectRename(entry);
+		else if (dialog == "duplicate") RequestProjectDuplicate(entry);
+		else if (dialog == "delete") RequestProjectDelete(entry);
+		else if (dialog == "delete-final") {
+			m_PendingDeleteProject = entry;
+			m_OpenDeleteFinalConfirmPopup = true;
+		}
+		else if (dialog == "save-template") RequestSaveAsTemplate(entry);
 	}
 
 	void LauncherLayer::ShowError(std::string message) {
@@ -386,23 +463,20 @@ namespace Funke {
 			m_OpenErrorPopup = false;
 		}
 
-		const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-		ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGuiDialog::NextMessageWindow();
-
-		ImGuiImplWebGPU::SetNextWindowAsNativeDialog();
-		const std::string title = FNK_TR("launcher.error.title") + k_ErrorId;
-		if (!ImGuiDialog::BeginModal(title.c_str(), nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize)) {
+		bool close = false;
+		if (!BeginDialog(k_ErrorId, FNK_TR("launcher.error.title"), 32.0f, &close)) {
 			return;
 		}
+		BeginDialogBody("##ErrorBody");
 		ImGuiDialog::Message("##ErrorMessage", m_ErrorMessage.c_str());
+		EndDialogBody();
 		const int action = DialogFooter({ FNK_TR("common.copy_details"), FNK_TR("launcher.error.ok") }, 1);
 		if (action == 0) ImGui::SetClipboardText(m_ErrorMessage.c_str());
-		if (action == 1 || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+		if (action == 1 || close) {
 			m_ErrorMessage.clear();
 			ImGui::CloseCurrentPopup();
 		}
 
-		ImGui::EndPopup();
+		EndDialog();
 	}
 }

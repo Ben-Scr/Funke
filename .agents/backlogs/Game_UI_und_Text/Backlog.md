@@ -12,7 +12,5 @@
 
 ## K4 · Sehr hoch
 
-- <a id="task-edt-031"></a>[EDT-031 – Glyphen-Shaping für komplexe Schriften ergänzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-031)
-- <a id="task-edt-032"></a>[EDT-032 – Bidirektionales Layout einschließlich gemischter Textläufe ergänzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-032)
 - <a id="task-edt-033"></a>[EDT-033 – Graphemcluster, kombinierende Zeichen und Caret-Bewegung korrekt behandeln](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-033)
 - <a id="task-edt-034"></a>[EDT-034 – Optionales Rendering von Color-Font-/Emoji-Glyphen ergänzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-034)

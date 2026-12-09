@@ -114,6 +114,8 @@ namespace Funke {
 		// Cooperative limits, including individual prefab entities/parents. Preparation, fixups,
         // a single component decoder, user callback or lifecycle/teardown step may exceed the budget.
 		static void SetAsyncSceneLoadBudget(double milliseconds, size_t maxEntitiesPerFrame = 128);
+		static double GetAsyncSceneLoadBudgetMs();
+		static size_t GetAsyncSceneLoadMaxEntities();
 		static bool CancelSceneLoad(uint64_t operationId);
 		// Loads without scene notifications or system Awake/Start and never makes the instance active.
 		static SceneLoadResult TryLoadSceneAdditiveSuspended(const std::string& name);

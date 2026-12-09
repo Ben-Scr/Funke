@@ -229,5 +229,52 @@ class LibraryOutputTests(unittest.TestCase):
         self.assertEqual(files["META-INF/lib.kotlin_module"], b"0")
 
 
+def _write_png(path: Path, size: int, pixel) -> None:
+    import struct
+    import zlib
+    rows = b"".join(b"\0" + b"".join(bytes(pixel(x, y)) for x in range(size)) for y in range(size))
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    import struct
+    return struct.unpack(">II", path.read_bytes()[16:24])
+
+
+@unittest.skipUnless(__import__("android_toolchain").find_jdk(), "needs a JDK for the adaptive icon tool")
+class LauncherIconTests(unittest.TestCase):
+    """A plain bitmap launcher icon gets a white plate on Android 8+; the builder must emit an adaptive icon."""
+
+    def build_icon(self, root: Path, pixel) -> Path:
+        import types
+        import android_toolchain
+        import build
+        _write_png(root / "AppIcon.png", 64, pixel)
+        build._write_launcher_icon(types.SimpleNamespace(jdk=android_toolchain.find_jdk()), root / "AppIcon.png", root / "res")
+        return root / "res"
+
+    def test_opaque_icon_gets_layers_per_density_and_its_border_colour(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res = self.build_icon(Path(tmp), lambda x, y: (240, 140, 30, 255))
+            adaptive = ET.parse(res / "mipmap-anydpi-v26" / "ic_launcher.xml").getroot()
+            colour = ET.parse(res / "values" / "ic_launcher.xml").getroot().find("color").text
+            sizes = {bucket: _png_size(res / f"mipmap-{bucket}" / "ic_launcher_foreground.png")
+                     for bucket in ("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")}
+        self.assertEqual(adaptive.tag, "adaptive-icon")
+        self.assertEqual(adaptive.find("background").get(ANDROID + "drawable"), "@color/ic_launcher_background")
+        self.assertEqual(adaptive.find("foreground").get(ANDROID + "drawable"), "@mipmap/ic_launcher_foreground")
+        self.assertEqual(colour, "#FFF08C1E")
+        self.assertEqual(sizes, {"mdpi": (108, 108), "hdpi": (162, 162), "xhdpi": (216, 216),
+                                 "xxhdpi": (324, 324), "xxxhdpi": (432, 432)})
+
+    def test_transparent_icon_keeps_a_transparent_background(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res = self.build_icon(Path(tmp), lambda x, y: (220, 40, 40, 255) if 16 <= x < 48 and 16 <= y < 48 else (0, 0, 0, 0))
+            colour = ET.parse(res / "values" / "ic_launcher.xml").getroot().find("color").text
+        self.assertEqual(colour, "#00000000")
+
+
 if __name__ == "__main__":
     unittest.main()

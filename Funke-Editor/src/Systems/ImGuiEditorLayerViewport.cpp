@@ -5,6 +5,7 @@
 #include "Gui/EditorShortcuts.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Scene/EditorVisibility.hpp"
 #include "Core/EngineModules.hpp"
 
 #include <imgui.h>
@@ -160,7 +161,7 @@ namespace Funke {
 			ImGui::PopItemFlag();
 			ImGui::Separator();
 			if (EditorUI::IconMenuItem("##ResetEditorViewToolbar", "reset", "Restore the default Editor View toolbar.",
-				!EditorPreferences::IsEditorViewToolbarDefault(), "Reset")) {
+				!EditorPreferences::IsEditorViewToolbarDefault(), "Restore Defaults")) {
 				EditorPreferences::ResetEditorViewToolbar();
 			}
 			ImGui::TextDisabled("Hidden tools stay in the command palette (%s).", EditorShortcuts::k_CommandPaletteLabel);
@@ -205,7 +206,7 @@ namespace Funke {
 			ImGui::Unindent();
 			ImGui::PopItemFlag();
 			if (EditorUI::IconMenuItem("##ResetGameViewToolbar", "reset", "Restore the default Game View toolbar.",
-				!EditorPreferences::IsGameViewToolbarDefault(), "Reset")) {
+				!EditorPreferences::IsGameViewToolbarDefault(), "Restore Defaults")) {
 				EditorPreferences::ResetGameViewToolbar();
 			}
 		}
@@ -761,6 +762,8 @@ namespace Funke {
 	{
 		auto* app = Application::GetInstance();
 		if (!app) return;
+		// Only the Editor View passes its settings: the Hierarchy's eye never changes what the game camera shows.
+		const EditorVisibility::FilterScope hiddenFilter(editorSettings != nullptr);
 		// Null while the project leaves Funke.2D out; 3D, UI and gizmos still render.
 		auto* renderer = app->GetRenderer2D();
 		Renderer3D* renderer3D = view3D ? app->GetRenderer3D() : nullptr;
@@ -1546,6 +1549,7 @@ namespace Funke {
 		// Built-in: Camera viewport frame for every camera in the scene.
 		auto camView = scene.GetRegistry().view<Camera2DComponent, Transform2DComponent>();
 		for (auto entity : camView) {
+			if (scene.GetRegistry().all_of<EditorHiddenTag>(entity)) continue;
 			DrawCameraFrameGizmo(scene, entity);
 		}
 
@@ -1558,6 +1562,7 @@ namespace Funke {
 			[&](const std::type_index&, const ComponentInfo& info) {
 				if (!info.drawEditorGizmo || !info.drawEditorGizmoAlways || !info.has) return;
 				for (auto handle : allEntities) {
+					if (scene.GetRegistry().all_of<EditorHiddenTag>(handle)) continue;
 					Entity entity = scene.GetEntity(handle);
 					if (info.has(entity)) info.drawEditorGizmo(entity);
 				}
@@ -2161,7 +2166,7 @@ namespace Funke {
 		m_ShowPostProcessing = postProcessing;
 		ImGui::Separator();
 		if (EditorUI::IconMenuItem("##ResetViewRendering", "reset", "Restore rendering defaults for this view mode.",
-			settings != EditorViewSettings{} || !m_ShowPostProcessing, "Reset")) {
+			settings != EditorViewSettings{} || !m_ShowPostProcessing, "Restore Defaults")) {
 			settings = EditorViewSettings{};
 			m_ShowPostProcessing = true;
 			changed = true;
@@ -2824,6 +2829,7 @@ namespace Funke {
 						ComputeUILayout(*renderScene);
 						std::vector<EntityHandle> inBox;
 						EntityPicker::PickEntitiesInRect(*renderScene, worldRect, inBox);
+					EditorVisibility::EraseHidden(renderScene->GetRegistry(), inBox);
 						SelectEntitiesInBox(inBox, hasModifier);
 					}
 					else {
@@ -2837,6 +2843,7 @@ namespace Funke {
 							ComputeUILayout(*renderScene);
 							std::vector<EntityHandle> stack;
 							EntityPicker::PickEntitiesAtPoint(*renderScene, worldPoint, stack, /*pixelPrecise*/ true);
+						EditorVisibility::EraseHidden(renderScene->GetRegistry(), stack);
 
 							if (stack.empty()) {
 								if (!hasModifier) ClearEntitySelection();

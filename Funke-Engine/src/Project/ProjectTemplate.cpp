@@ -229,8 +229,9 @@ namespace Funke {
 		if (const Json::Value* v = root.FindMember("sourceProjectPath")) result.SourceProjectPath = v->AsStringOr("");
 		int requirementsVersion = 1;
 		if (const auto* version = root.FindMember("moduleRequirementsVersion")) {
-			if (!version->IsNumber() || (version->AsDoubleOr(0) != 1 && version->AsDoubleOr(0) != 2))
-				return fail("moduleRequirementsVersion must be 1 or 2");
+			const double number = version->AsDoubleOr(0);
+			if (!version->IsNumber() || (number != 1 && number != 2 && number != 3))
+				return fail("moduleRequirementsVersion must be 1, 2 or 3");
 			requirementsVersion = version->AsIntOr(0);
 		}
 		if (const Json::Value* v = root.FindMember("modules")) {
@@ -243,6 +244,8 @@ namespace Funke {
 			}
 			result.Modules = requirementsVersion < 2 ? EngineModules::ExpandLegacySelection(result.Modules)
 				: EngineModules::Resolve(result.Modules);
+			// Templates from before the scripting modules start with both languages, as their projects did.
+			if (requirementsVersion < 3) result.Modules = EngineModules::AddLegacyScripting(result.Modules);
 		}
 
 		if (result.Id.empty()) {
@@ -388,7 +391,7 @@ namespace Funke {
 			modules.Append(module);
 		}
 		manifest.AddMember("modules", std::move(modules));
-		manifest.AddMember("moduleRequirementsVersion", 2);
+		manifest.AddMember("moduleRequirementsVersion", 3);
 		manifest.AddMember("startupScene", project.StartupScene);
 		manifest.AddMember("sourceProject", project.Name);
 		manifest.AddMember("sourceProjectPath", project.RootDirectory);
@@ -534,7 +537,7 @@ namespace Funke {
 			modules.Append(module);
 		}
 		manifest.AddMember("modules", std::move(modules));
-		manifest.AddMember("moduleRequirementsVersion", 2);
+		manifest.AddMember("moduleRequirementsVersion", 3);
 		manifest.AddMember("startupScene", project.StartupScene);
 		manifest.AddMember("sourceProject", project.Name);
 		manifest.AddMember("engineVersion", std::string(FNK_VERSION));

@@ -1,11 +1,15 @@
 #pragma once
 #include "Components/Graphics/TextRendererComponent.hpp"
+#include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
+#include "Graphics/Text/TextShaping.hpp"
 #include "Utils/CharConv.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <concepts>
+#include <type_traits>
 #include <functional>
 #include <iterator>
 #include <list>
@@ -27,6 +31,8 @@ namespace Funke::TextLayout {
 		bool RichText = false;
 		float FontSize = 32.0f;
 		bool Bold = false, Italic = false;
+		// Base direction of each paragraph for bidi reordering.
+		TextDirection Direction = TextDirection::Auto;
 
 		bool operator==(const Settings&) const = default;
 	};
@@ -130,6 +136,272 @@ namespace Funke::TextLayout {
 		return characters;
 	}
 
+	// Fonts that shape with HarfBuzz (Font); simple test fonts without Shape keep the per-codepoint layout below.
+	template<class TFont>
+	concept ShapingFont = requires(const TFont& font, std::string_view text) {
+		{ font.Shape(text, TextDirection::Auto) } -> std::same_as<const ShapedText&>;
+	};
+
+	inline bool IsSkippedCluster(const ShapedCluster& cluster) {
+		return cluster.GlyphCount == 0 && cluster.Advance == 0.0f && !cluster.LineBreak;
+	}
+
+	inline bool IsSpaceCluster(std::string_view text, const ShapedCluster& cluster) {
+		return cluster.End == cluster.Begin + 1 && cluster.Begin < text.size() && text[cluster.Begin] == ' ';
+	}
+
+	// Line breaking over shaped clusters: never inside a ligature or between a letter and its marks.
+	template<class TFont>
+	void VisualLinesShaped(const TFont& font, const ShapedText& shaped, std::string_view text, float letterSpacing,
+		TextWrapMode wrapMode, float wrapWidth, std::vector<std::pair<size_t, size_t>>& out, bool bold) {
+		out.clear();
+		const bool autoWrap = wrapMode != TextWrapMode::None && wrapWidth > 0.0f;
+		size_t segmentStart = 0;
+		while (segmentStart <= text.size()) {
+			size_t segmentEnd = text.find('\n', segmentStart);
+			if (segmentEnd == std::string_view::npos) segmentEnd = text.size();
+			if (!autoWrap || segmentStart >= segmentEnd) out.emplace_back(segmentStart, segmentEnd);
+			else {
+				size_t lineStart = segmentStart;
+				size_t lastBreak = std::string_view::npos;
+				float width = 0.0f;
+				int count = 0;
+				for (size_t c = shaped.FirstClusterAt(segmentStart); c < shaped.Clusters.size() && shaped.Clusters[c].Begin < segmentEnd;) {
+					const ShapedCluster& cluster = shaped.Clusters[c];
+					if (cluster.GlyphCount == 0 && cluster.Advance == 0.0f) { ++c; continue; }
+					float advance = TextShaping::ClusterAdvance(font, cluster, bold);
+					if (count > 0) advance += letterSpacing;
+					if (width + advance > wrapWidth && count > 0) {
+						if (wrapMode == TextWrapMode::Word && lastBreak != std::string_view::npos && lastBreak > lineStart) {
+							out.emplace_back(lineStart, lastBreak);
+							lineStart = lastBreak + 1;
+						} else {
+							out.emplace_back(lineStart, cluster.Begin);
+							lineStart = cluster.Begin;
+						}
+						c = shaped.FirstClusterAt(lineStart);
+						width = 0.0f;
+						lastBreak = std::string_view::npos;
+						count = 0;
+						continue;
+					}
+					width += advance;
+					if (IsSpaceCluster(text, cluster)) lastBreak = cluster.Begin;
+					++count;
+					++c;
+				}
+				if (lineStart < segmentEnd) out.emplace_back(lineStart, segmentEnd);
+			}
+			if (segmentEnd == text.size()) break;
+			segmentStart = segmentEnd + 1;
+		}
+	}
+
+	template<class TFont>
+	void BuildShaped(const TFont& font, std::string_view text, const Settings& settings, Layout& out,
+		std::vector<std::pair<size_t, size_t>>& lines) {
+		out.Glyphs.clear();
+		out.Min = out.Max = Vec2{ 0.0f, 0.0f };
+		const ShapedText& shaped = font.Shape(text, settings.Direction);
+		VisualLinesShaped(font, shaped, text, settings.LetterSpacing, settings.Wrap, settings.WrapWidth, lines, settings.Bold);
+		const float boldWidth = settings.Bold ? font.GetPixelSize() * 0.035f : 0.0f;
+		const float lineHeight = font.GetLineHeight() + settings.LineSpacing;
+		const float height = lines.empty() ? 0.0f : static_cast<float>(lines.size() - 1) * lineHeight;
+		const float offsetY = settings.VAlign == TextVerticalAlignment::Middle ? height * 0.5f
+			: settings.VAlign == TextVerticalAlignment::Bottom ? height : 0.0f;
+		std::vector<uint32_t> order;
+		for (size_t lineIndex = 0; lineIndex < lines.size(); ++lineIndex) {
+			const auto [begin, end] = lines[lineIndex];
+			const size_t firstGlyph = out.Glyphs.size();
+			const float baseline = offsetY - static_cast<float>(lineIndex) * lineHeight;
+			TextShaping::VisualOrder(shaped, text, shaped.FirstClusterAt(begin), shaped.FirstClusterAt(end), order);
+			float penX = 0.0f;
+			int count = 0;
+			for (const uint32_t index : order) {
+				const ShapedCluster& cluster = shaped.Clusters[index];
+				if (cluster.GlyphCount == 0 && cluster.Advance == 0.0f) continue;
+				if (count > 0) penX += settings.LetterSpacing;
+				for (uint32_t g = cluster.FirstGlyph; g < cluster.FirstGlyph + cluster.GlyphCount; ++g) {
+					const ShapedGlyph& shapedGlyph = shaped.Glyphs[g];
+					const GlyphMetrics* metrics = shapedGlyph.Metrics;
+					if (metrics && metrics->Width > 0.0f && metrics->Height > 0.0f) {
+						const float x = penX + shapedGlyph.XOffset + metrics->XOffset;
+						const float rise = shapedGlyph.YOffset - metrics->YOffset;
+						const float y = baseline + rise;
+						Glyph rendered{ x, y, x + metrics->Width, y - metrics->Height,
+							metrics->U0, metrics->V0, metrics->U1, metrics->V1, metrics->AtlasTexture };
+						if (settings.Italic) {
+							rendered.ShearTop = rise * 0.2f;
+							rendered.ShearBottom = (rise - metrics->Height) * 0.2f;
+						}
+						out.Glyphs.push_back(rendered);
+						if (settings.Bold) {
+							rendered.X0 += boldWidth;
+							rendered.X1 += boldWidth;
+							out.Glyphs.push_back(rendered);
+						}
+					}
+					penX += shapedGlyph.Advance;
+				}
+				penX += boldWidth;
+				++count;
+			}
+			const float offsetX = settings.Align == TextAlignment::Center ? -penX * 0.5f
+				: settings.Align == TextAlignment::Right ? -penX : 0.0f;
+			for (size_t i = firstGlyph; i < out.Glyphs.size(); ++i) {
+				auto& glyph = out.Glyphs[i];
+				glyph.X0 += offsetX;
+				glyph.X1 += offsetX;
+				const float left = glyph.X0 + std::min(glyph.ShearTop, glyph.ShearBottom);
+				const float right = glyph.X1 + std::max(glyph.ShearTop, glyph.ShearBottom);
+				if (i == 0) {
+					out.Min = { left, glyph.Y1 };
+					out.Max = { right, glyph.Y0 };
+				} else {
+					out.Min.x = std::min(out.Min.x, left);
+					out.Min.y = std::min(out.Min.y, glyph.Y1);
+					out.Max.x = std::max(out.Max.x, right);
+					out.Max.y = std::max(out.Max.y, glyph.Y0);
+				}
+			}
+		}
+	}
+
+	template<class TFont>
+	void BuildRichShaped(const TFont& font, std::string_view text, const Settings& settings, Layout& out,
+		std::vector<std::pair<size_t, size_t>>& lines) {
+		const auto characters = ParseRichText(text, settings.FontSize, settings.Bold, settings.Italic);
+		// Shaped as plain text (tags removed), so a ligature or an Arabic word stays joined across style tags.
+		std::string plain;
+		std::vector<uint32_t> charStart;
+		charStart.reserve(characters.size());
+		for (const auto& c : characters) {
+			charStart.push_back(static_cast<uint32_t>(plain.size()));
+			TextEncoding::AppendUtf8(plain, c.Codepoint);
+		}
+		const ShapedText& shaped = font.Shape(plain, settings.Direction);
+		auto charAt = [&](uint32_t byte) {
+			return static_cast<size_t>(std::upper_bound(charStart.begin(), charStart.end(), byte) - charStart.begin()) - 1;
+		};
+		// A cluster's style is its first character's.
+		const size_t unitCount = shaped.Clusters.size();
+		std::vector<size_t> firstChar(unitCount), endChar(unitCount);
+		for (size_t u = 0; u < unitCount; ++u) {
+			const ShapedCluster& cluster = shaped.Clusters[u];
+			firstChar[u] = charAt(cluster.Begin);
+			endChar[u] = cluster.End > cluster.Begin ? charAt(cluster.End - 1) + 1 : firstChar[u] + 1;
+		}
+		auto styleOf = [&](size_t u) -> const RichStyle& { return characters[firstChar[u]].Style; };
+
+		struct Row { size_t Begin, End; float Width, Scale; };
+		std::vector<Row> rows;
+		const float boldWidth = font.GetPixelSize() * 0.035f;
+		auto advance = [&](size_t u, size_t begin) {
+			const ShapedCluster& cluster = shaped.Clusters[u];
+			if (cluster.GlyphCount == 0 && cluster.Advance == 0.0f) return 0.0f;
+			const RichStyle& style = styleOf(u);
+			float width = (cluster.Advance + (style.Bold ? boldWidth : 0.0f)) * style.Scale;
+			if (u > begin) width += settings.LetterSpacing;
+			return width;
+		};
+		auto addRow = [&](size_t begin, size_t end) {
+			float width = 0.0f, scale = 0.0f;
+			for (size_t u = begin; u < end; ++u) {
+				width += advance(u, begin);
+				scale = std::max(scale, styleOf(u).Scale);
+			}
+			if (scale == 0.0f) scale = begin < unitCount ? styleOf(begin).Scale : 1.0f;
+			rows.push_back({ begin, end, width, scale });
+		};
+		const bool wrap = settings.Wrap != TextWrapMode::None && settings.WrapWidth > 0.0f;
+		size_t begin = 0, lastBreak = std::string_view::npos;
+		float width = 0.0f;
+		for (size_t u = 0; u < unitCount;) {
+			if (shaped.Clusters[u].LineBreak) {
+				addRow(begin, u++);
+				begin = u; width = 0.0f; lastBreak = std::string_view::npos;
+				continue;
+			}
+			const float nextWidth = width + advance(u, begin);
+			if (wrap && nextWidth > settings.WrapWidth && u > begin) {
+				const bool word = settings.Wrap == TextWrapMode::Word && lastBreak != std::string_view::npos && lastBreak > begin;
+				addRow(begin, word ? lastBreak : u);
+				begin = word ? lastBreak + 1 : u;
+				u = begin; width = 0.0f; lastBreak = std::string_view::npos;
+				continue;
+			}
+			width = nextWidth;
+			if (IsSpaceCluster(plain, shaped.Clusters[u])) lastBreak = u;
+			++u;
+		}
+		addRow(begin, unitCount);
+		out = {};
+		lines.clear();
+		float baseline = 0.0f;
+		std::vector<uint32_t> order;
+		for (size_t rowIndex = 0; rowIndex < rows.size(); ++rowIndex) {
+			const auto& row = rows[rowIndex];
+			if (rowIndex > 0) {
+				const float previousScale = rows[rowIndex - 1].Scale;
+				baseline -= (font.GetLineHeight() - font.GetAscent()) * previousScale
+					+ font.GetAscent() * row.Scale + settings.LineSpacing;
+			}
+			const size_t lineBegin = row.Begin < unitCount ? characters[firstChar[row.Begin]].Begin : text.size();
+			lines.emplace_back(lineBegin, row.End > row.Begin ? characters[endChar[row.End - 1] - 1].End : lineBegin);
+			out.NaturalSize.x = std::max(out.NaturalSize.x, row.Width);
+			float pen = settings.Align == TextAlignment::Center ? -row.Width * 0.5f
+				: settings.Align == TextAlignment::Right ? -row.Width : 0.0f;
+			TextShaping::VisualOrder(shaped, plain, row.Begin, row.End, order);
+			int count = 0;
+			for (const uint32_t u : order) {
+				const ShapedCluster& cluster = shaped.Clusters[u];
+				if (cluster.GlyphCount == 0 && cluster.Advance == 0.0f) continue;
+				const RichStyle& style = styleOf(u);
+				const float scale = style.Scale;
+				const float bold = style.Bold ? boldWidth * scale : 0.0f;
+				if (count > 0) pen += settings.LetterSpacing;
+				for (uint32_t g = cluster.FirstGlyph; g < cluster.FirstGlyph + cluster.GlyphCount; ++g) {
+					const ShapedGlyph& shapedGlyph = shaped.Glyphs[g];
+					const GlyphMetrics* metrics = shapedGlyph.Metrics;
+					if (metrics && metrics->Width > 0.0f && metrics->Height > 0.0f) {
+						const float x = pen + (shapedGlyph.XOffset + metrics->XOffset) * scale;
+						const float y = baseline + (shapedGlyph.YOffset - metrics->YOffset) * scale;
+						Glyph glyph{ x, y, x + metrics->Width * scale, y - metrics->Height * scale,
+							metrics->U0, metrics->V0, metrics->U1, metrics->V1, metrics->AtlasTexture };
+						glyph.Tint = style.Tint;
+						glyph.HasColor = style.HasColor;
+						if (style.Italic) {
+							glyph.ShearTop = (glyph.Y0 - baseline) * 0.2f;
+							glyph.ShearBottom = (glyph.Y1 - baseline) * 0.2f;
+						}
+						out.Glyphs.push_back(glyph);
+						if (bold > 0.0f) { glyph.X0 += bold; glyph.X1 += bold; out.Glyphs.push_back(glyph); }
+					}
+					pen += shapedGlyph.Advance * scale;
+				}
+				pen += bold;
+				++count;
+			}
+		}
+		const float offset = settings.VAlign == TextVerticalAlignment::Middle ? -baseline * 0.5f
+			: settings.VAlign == TextVerticalAlignment::Bottom ? -baseline : 0.0f;
+		out.Top = font.GetAscent() * rows.front().Scale + offset;
+		out.Bottom = baseline + font.GetDescent() * rows.back().Scale + offset;
+		out.NaturalSize.y = -baseline + font.GetAscent() * rows.front().Scale
+			+ (font.GetLineHeight() - font.GetAscent()) * rows.back().Scale;
+		bool first = true;
+		for (auto& g : out.Glyphs) {
+			g.Y0 += offset; g.Y1 += offset;
+			const float left = g.X0 + std::min(g.ShearTop, g.ShearBottom);
+			const float right = g.X1 + std::max(g.ShearTop, g.ShearBottom);
+			if (first) { out.Min = { left, g.Y1 }; out.Max = { right, g.Y0 }; first = false; }
+			else {
+				out.Min.x = std::min(out.Min.x, left); out.Min.y = std::min(out.Min.y, g.Y1);
+				out.Max.x = std::max(out.Max.x, right); out.Max.y = std::max(out.Max.y, g.Y0);
+			}
+		}
+	}
+
 	inline float MaxRichTextScale(std::string_view text, float fontSize) {
 		float scale = 1.0f;
 		if (text.find("<size=") == std::string_view::npos) return scale;
@@ -141,6 +413,10 @@ namespace Funke::TextLayout {
 	template<class TFont>
 	void BuildRich(TFont& font, std::string_view text, const Settings& settings, Layout& out,
 		std::vector<std::pair<size_t, size_t>>& lines) {
+		if constexpr (ShapingFont<std::remove_cvref_t<TFont>>) {
+			BuildRichShaped(font, text, settings, out, lines);
+			return;
+		}
 		const auto characters = ParseRichText(text, settings.FontSize, settings.Bold, settings.Italic);
 		struct Row { size_t Begin, End; float Width, Scale; };
 		std::vector<Row> rows;
@@ -247,7 +523,12 @@ namespace Funke::TextLayout {
 
 	template<class TFont>
 	void VisualLines(TFont& font, std::string_view text, float letterSpacing,
-		TextWrapMode wrapMode, float wrapWidth, std::vector<std::pair<size_t, size_t>>& out, bool bold = false) {
+		TextWrapMode wrapMode, float wrapWidth, std::vector<std::pair<size_t, size_t>>& out, bool bold = false,
+		TextDirection direction = TextDirection::Auto) {
+		if constexpr (ShapingFont<std::remove_cvref_t<TFont>>) {
+			VisualLinesShaped(font, font.Shape(text, direction), text, letterSpacing, wrapMode, wrapWidth, out, bold);
+			return;
+		}
 		out.clear();
 		const bool autoWrap = wrapMode != TextWrapMode::None && wrapWidth > 0.0f;
 		size_t segmentStart = 0;
@@ -303,6 +584,10 @@ namespace Funke::TextLayout {
 	void Build(TFont& font, std::string_view text, const Settings& settings, Layout& out,
 		std::vector<std::pair<size_t, size_t>>& lines) {
 		if (settings.RichText) { BuildRich(font, text, settings, out, lines); return; }
+		if constexpr (ShapingFont<std::remove_cvref_t<TFont>>) {
+			BuildShaped(font, text, settings, out, lines);
+			return;
+		}
 		out.Glyphs.clear();
 		out.Min = out.Max = Vec2{ 0.0f, 0.0f };
 		VisualLines(font, text, settings.LetterSpacing, settings.Wrap, settings.WrapWidth, lines, settings.Bold);
@@ -389,6 +674,7 @@ namespace Funke::TextLayout {
 			combine(static_cast<size_t>(settings.Bold));
 			combine(static_cast<size_t>(settings.Italic));
 			combine(std::hash<float>{}(settings.FontSize));
+			combine(static_cast<size_t>(settings.Direction));
 			const auto [begin, end] = m_Lookup.equal_range(hash);
 			for (auto it = begin; it != end; ++it) {
 				auto entry = it->second;

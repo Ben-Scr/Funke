@@ -1,5 +1,6 @@
 #include <pch.hpp>
 #include "Gui/AddComponentPopup.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include "Gui/EditorUI.hpp"
 #include "Gui/ImGuiUtils.hpp"
@@ -302,8 +303,8 @@ namespace Funke {
 				if (scriptEntry.IsNativeComponent) {
 					continue;
 				}
-				std::string lowerClassName = EditorScriptDiscovery::ToLowerCopy(scriptEntry.ClassName);
-				std::string lowerPath = EditorScriptDiscovery::ToLowerCopy(scriptEntry.Path.string());
+				std::string lowerClassName = StringHelper::ToLower(scriptEntry.ClassName);
+				std::string lowerPath = StringHelper::ToLower(scriptEntry.Path.string());
 				if (lowerClassName.find(filter) == std::string::npos
 					&& lowerPath.find(filter) == std::string::npos) {
 					continue;

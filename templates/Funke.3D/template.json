@@ -1,13 +1,15 @@
 {
   "id": "Funke.3D",
   "displayName": "3D",
-  "description": "A ready-to-run 3D scene with physics, a camera, ground and a falling box. Includes Assets/Help.md.",
+  "description": "An empty 3D project: one scene with a camera and a directional light, 3D physics enabled.",
   "category": "3D",
-  "sortOrder": 20,
+  "sortOrder": 10,
   "modules": [
     "Funke.3D",
-    "Funke.Physics3D"
+    "Funke.Physics3D",
+    "Funke.Scripting.CSharp",
+    "Funke.Scripting.Bolt"
   ],
   "startupScene": "SampleScene",
-  "moduleRequirementsVersion": 2
+  "moduleRequirementsVersion": 3
 }

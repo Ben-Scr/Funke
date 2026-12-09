@@ -330,3 +330,28 @@ Binding. Aktionen innerhalb einer Map bleiben unabhängig. Globale Shortcuts
 können oberhalb mit `consume: false` stehen. Gamepad-Controls sind an den
 Spielerslot gebunden. Dispose/Remove lösen die Routerzugehörigkeit wieder auf.
 
+## NET-002 — Transform-Guards bis in die native Spielwelt abgenommen
+
+Zwei exportierte Windows-Spielprozesse (`funke build --development`, UDP über Loopback): Ein Client bewegt
+sein eigenes Objekt (Sprite, kinematischer Body, Collider) auf ±3,4e38, dreht es um 1e30 Grad, skaliert es auf
+1e30, 1e-30, 0 und -1 und sendet danach NaN und Unendlich. Der Host wendet jeden endlichen Zustand auf Entity,
+Box2D-Body und Sprite an, verwirft NaN/Unendlich, sechs dynamische Kisten bleiben durchgehend endlich, die Kopie
+kehrt mit dem nächsten gültigen Zustand zurück, beide Logs fehlerfrei. Ein auf 1e30 skaliertes Sprite wird nur
+teilweise gezeichnet (Float-Genauigkeit der GPU). Reproduktion:
+`tests/Funke.Networking.NativeGuard/Run-NativeGuard.ps1`, Beleg
+`packages/Funke.Networking/Tests/Evidence/2026-12-08-native-guards.json`.
+
+## NET-006 — Synchronisierte Szenen und Late Join
+
+`NetworkSceneManager.LoadScene` (nur Server/Host) startet eine neue Szenenepoche. Clients laden die Szene im
+Single-Modus, melden die Epoche zurück und erhalten erst danach die Objekte dieser Szene; Spawns, Owner,
+Transforms und Objektnachrichten anderer Epochen werden in beiden Richtungen verworfen. Spawns während des
+Server-Ladevorgangs werfen. Late Joiner erhalten die Szene im Handshake. Clients ohne die Szene trennen mit klarer
+Meldung, langsame Clients nach `NetworkSettings.SceneLoadTimeout`. Additive Szenen bleiben lokal.
+Das Drahtformat von Transforms und Objektnachrichten trägt nun die Epoche (Sourceversion 1.1.0, unveröffentlicht).
+
+Belege: **132/132 Networking-Tests** (u. a. `SceneSyncTests.cs`: langsamer/schneller Client, Late Join,
+Szenenwechsel während des Ladens, Timeout, fehlende Szene; UDP und WebSocket) und zwei Zwei-Prozess-Läufe
+exportierter Spiele (Host + Client, Dedicated Server + Client, Join nach dem Wechsel auf Arena, gemeinsamer
+Wechsel zurück auf Lobby, Spieler nur in der aktiven Szene): `tests/Funke.Networking.SceneSync/Run-SceneSync.ps1`,
+`packages/Funke.Networking/Tests/Evidence/2026-12-08-scene-sync.json`.

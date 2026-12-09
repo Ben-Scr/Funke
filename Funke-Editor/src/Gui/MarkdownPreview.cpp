@@ -2,6 +2,7 @@
 
 #include "Gui/EditorTheme.hpp"
 #include "Utils/CharConv.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -58,11 +59,6 @@ namespace Funke {
 			return result;
 		}
 
-		std::string Lowercase(std::string text) {
-			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return text;
-		}
-
 		struct HtmlTag {
 			std::string Name;
 			bool Closing = false;
@@ -77,13 +73,13 @@ namespace Funke {
 			if (i < text.size() && text[i] == '/') { tag.Closing = true; ++i; }
 			const size_t nameStart = i;
 			while (i < text.size() && std::isalnum(static_cast<unsigned char>(text[i]))) ++i;
-			tag.Name = Lowercase(std::string(text.substr(nameStart, i - nameStart)));
+			tag.Name = StringHelper::ToLower(text.substr(nameStart, i - nameStart));
 			while (i < text.size()) {
 				skipSpaces();
 				if (i == text.size() || text[i] == '/') break;
 				const size_t start = i;
 				while (i < text.size() && !std::isspace(static_cast<unsigned char>(text[i])) && text[i] != '=') ++i;
-				std::string name = Lowercase(std::string(text.substr(start, i - start)));
+				std::string name = StringHelper::ToLower(text.substr(start, i - start));
 				skipSpaces();
 				std::string value;
 				if (i < text.size() && text[i] == '=') {

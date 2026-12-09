@@ -6,6 +6,7 @@
 #include "Core/Log.hpp"
 #include "Core/Window.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/Backend/PipelineDiskCache.hpp"
 #include "Graphics/Backend/WebGPUSurfaceSource.hpp"
 #include "Graphics/Framebuffer.hpp"
 #include "Graphics/GLInitSpecifications.hpp"
@@ -592,6 +593,17 @@ namespace Funke {
 			}
 			desc.requiredFeatureCount = requestedFeatureCount;
 			desc.requiredFeatures     = requestedFeatureCount > 0 ? s_RequestedFeatures : nullptr;
+#if !defined(FNK_PLATFORM_WEB)
+			// Compiled shaders/pipelines persist across launches instead of recompiling every start.
+			static wgpu::DawnCacheDeviceDescriptor s_CacheDesc{};
+			if (PipelineDiskCache::Initialize()) {
+				s_CacheDesc.isolationKey = "Funke";
+				s_CacheDesc.loadDataFunction = &PipelineDiskCache::Load;
+				s_CacheDesc.storeDataFunction = &PipelineDiskCache::Store;
+				s_CacheDesc.nextInChain = desc.nextInChain;
+				desc.nextInChain = &s_CacheDesc;
+			}
+#endif
 
 			desc.SetUncapturedErrorCallback(
 				[](const wgpu::Device&, wgpu::ErrorType type, wgpu::StringView msg) {
@@ -942,6 +954,21 @@ namespace Funke {
 		bool HasTimestampQuery() { return g_HasTimestampQuery; }
 		bool HasBindlessTextures() { return g_HasBindlessTextures; }
 		bool IsInitialized() { return g_Initialized; }
+
+		bool IsDeviceLost() {
+			if (!g_Device || !g_Instance) return false;
+			wgpu::FutureWaitInfo wait{ g_Device.GetLostFuture() };
+			return g_Instance.WaitAny(1, &wait, 0) == wgpu::WaitStatus::Success && wait.completed;
+		}
+
+		void ForceDeviceLoss(std::string_view message) {
+#if defined(__EMSCRIPTEN__)
+			// Browsers' WebGPU has no forced loss (Dawn-only test hook).
+			(void)message;
+#else
+			if (g_Device) g_Device.ForceLoss(wgpu::DeviceLostReason::Unknown, wgpu::StringView{ message.data(), message.size() });
+#endif
+		}
 
 		uint32_t GetMaxTextureDimension2D() {
 			wgpu::Limits limits{};
@@ -1356,6 +1383,11 @@ namespace Funke {
 	}
 
 	void RenderApi::Shutdown() {
+		if (PipelineDiskCache::IsEnabled()) {
+			const auto stats = PipelineDiskCache::GetStats();
+			FNK_CORE_INFO_TAG("ShaderCache", "{} hits, {} misses, {} stored ({})",
+				stats.Hits, stats.Misses, stats.Stores, PipelineDiskCache::GetDirectory());
+		}
 		if (!g_Initialized && !g_Instance) return;
 		GpuPassTrace::Shutdown();
 

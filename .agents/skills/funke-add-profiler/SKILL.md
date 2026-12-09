@@ -12,7 +12,7 @@ Two layers fed by the same macros (`Funke-Engine/src/Profiling/Profiler.hpp`):
 
 ## Compile gate
 
-- `FUNKE_PROFILER_ENABLED` (+ `TRACY_ENABLE`, `TRACY_IMPORTS`, `TRACY_ON_DEMAND`) comes from `Dependency.Profiler` in `Dependencies.lua`, applied by `UseFunkeProfilerDependencies()` in `premake5.lua` to **Debug and Release only**. **Dist never has the profiler.**
+- `FUNKE_PROFILER_ENABLED` (+ `TRACY_ENABLE`, `TRACY_IMPORTS`, `TRACY_ON_DEMAND`, `TRACY_DISALLOW_HW_TIMER`) comes from `Dependency.Profiler` in `Dependencies.lua`, applied by `UseFunkeProfilerDependencies()` in `premake5.lua` to **Debug and Release only**. **Dist never has the profiler.**
 - `premake5 ... --no-profiler` strips it from every config (`FunkeProfiler.Enabled = false`): `src/Profiling/**` is removed from `Funke-Engine`, Tracy isn't built or copied, and `Tracy.dll` is deleted from outputs.
 - When stripped, the macros are `((void)0)` and `Profiler` becomes inline no-op stubs, so **macro call sites and plain `Profiler::` calls need no `#ifdef`**. Anything that names `GpuTimer`, `ProfilerScopedSample` or Tracy symbols directly must be inside `#ifdef FUNKE_PROFILER_ENABLED` (see `Renderer2D.hpp` / `Renderer2D.cpp`).
 - Native package layers get the same defines via `premake/package-loader.lua`, so packages can use the macros too.
@@ -83,4 +83,5 @@ Adding a module:
 ## Collection costs
 - `Profiler::AllModules()` deep-copies every ring buffer; in per-frame code use the `AllModules(std::vector<ProfilerModule>&)` overload.
 - Keep `TRACY_ON_DEMAND` consistent across Tracy and its consumers. Mixed definitions corrupt zones, and continuous recording can grow to gigabytes over a long editor session.
+- `TRACY_DISALLOW_HW_TIMER` makes Tracy use the OS clock (QPC, 100 ns resolution). The TSC timer made `Tracy.dll`'s load sleep 200 ms for calibration on every dev start. Keep it on both sides too: mismatches fail to link.
 - One-off timing that won't be committed: `Timer` / `ScopedTimer` (`funke-debug`).

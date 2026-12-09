@@ -6,6 +6,7 @@
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
+#include "Graphics/Text/TextShaping.hpp"
 #include <entt/entity/registry.hpp>
 #include <algorithm>
 #include <cctype>
@@ -339,67 +340,22 @@ namespace Funke::InputFieldEditing {
 
 		// ── Glyph metrics for caret/selection geometry ──────────────
 
-		// Mirrors EmitText's advance/kerning/letter-spacing so caret X aligns to the actual rendered glyph positions.
+		// Caret X from the same shaped clusters the text is drawn with (ligatures, kerning, marks).
 		float MeasureUpToByte(const Font& font, std::string_view text, int targetByte,
-			float letterSpacing, bool bold)
+			float letterSpacing, bool bold, TextDirection direction)
 		{
 			if (targetByte <= 0) return 0.0f;
-			const int n = static_cast<int>(text.size());
-			if (targetByte > n) targetByte = n;
-			float w = 0.0f;
-			uint32_t prev = 0;
-			int glyphCount = 0;
-			int idx = 0;
-			while (idx < targetByte) {
-				uint32_t cp; int len;
-				if (!Utf8Decode(text, idx, cp, len)) break;
-				if (idx + len > targetByte) break;
-				const GlyphMetrics* g = font.GetGlyph(cp);
-				if (g) {
-					if (prev != 0) w += font.GetKerning(prev, cp);
-					w += g->XAdvance + (bold ? font.GetPixelSize() * 0.035f : 0.0f);
-					if (glyphCount > 0) w += letterSpacing;
-					++glyphCount;
-					prev = cp;
-				}
-				else {
-					prev = 0;
-				}
-				idx += len;
-			}
-			return w;
+			return TextShaping::MeasureUpToByte(font, text, static_cast<size_t>(targetByte), letterSpacing, bold, direction);
 		}
 
-		// Inverse: byte index whose preceding glyph midpoint sits at or to
-		// the left of `relX` (screen pixels relative to text origin). Used
-		// for click-to-place-caret and drag-to-extend-selection.
+		// Inverse: the caret stop (a byte of text) nearest to `relX` (screen pixels from the line's left edge) on the
+		// line [lineBegin, lineEnd), in visual order so right-to-left runs map correctly. Used for click-to-place-caret
+		// and drag-to-extend-selection.
 		int ByteFromRelativeX(const Font& font, std::string_view text,
-			float relX, float scale, float letterSpacing, bool bold)
+			float relX, float scale, float letterSpacing, bool bold, TextDirection direction, size_t lineBegin, size_t lineEnd)
 		{
-			if (text.empty() || relX <= 0.0f) return 0;
-			float accX = 0.0f;
-			uint32_t prev = 0;
-			int glyphCount = 0;
-			int idx = 0;
-			const int n = static_cast<int>(text.size());
-			while (idx < n) {
-				uint32_t cp; int len;
-				if (!Utf8Decode(text, idx, cp, len)) break;
-				const GlyphMetrics* g = font.GetGlyph(cp);
-				float advance = 0.0f;
-				if (g) {
-					if (prev != 0) advance += font.GetKerning(prev, cp);
-					advance += g->XAdvance + (bold ? font.GetPixelSize() * 0.035f : 0.0f);
-					if (glyphCount > 0) advance += letterSpacing;
-				}
-				const float advanceScreen = advance * scale;
-				const float midX = accX + advanceScreen * 0.5f;
-				if (relX < midX) return idx;
-				accX += advanceScreen;
-				if (g) { ++glyphCount; prev = cp; } else { prev = 0; } // mirror MeasureUpToByte/EmitText kerning reset
-				idx += len;
-			}
-			return n;
+			if (text.empty() || !(scale > 0.0f)) return static_cast<int>(std::min(lineBegin, text.size()));
+			return static_cast<int>(TextShaping::ByteFromX(font, text, { lineBegin, lineEnd }, relX / scale, letterSpacing, bold, direction));
 		}
 
 		// Layout info for caret math — matches GuiRenderer's metrics; Valid=false when child/font unavailable.
@@ -455,7 +411,9 @@ namespace Funke::InputFieldEditing {
 			const float descentW = font->GetDescent() * out.Scale; // negative (below baseline)
 			const float capOffset = tc.FontSize * uniformScale * 0.35f;
 			std::vector<std::pair<size_t, size_t>> vlinesTmp;
-			TextRenderer::ComputeVisualLines(*font, field.Text, out.LetterSpacing, out.WrapMode, out.WrapWidthPixels, vlinesTmp, out.Bold);
+			out.Direction = tc.Direction;
+			TextRenderer::ComputeVisualLines(*font, field.Text, out.LetterSpacing, out.WrapMode, out.WrapWidthPixels, vlinesTmp, out.Bold,
+				out.Direction);
 			const float blockSpan = static_cast<float>(std::max<size_t>(1, vlinesTmp.size()) - 1) * lineHeightW;
 			switch (tc.VAlign) {
 			case TextVerticalAlignment::Top:
@@ -483,7 +441,7 @@ namespace Funke::InputFieldEditing {
 		std::vector<std::pair<int, int>> InputVisualLines(const InputTextLayout& layout, std::string_view text) {
 			std::vector<std::pair<size_t, size_t>> raw;
 			TextRenderer::ComputeVisualLines(*layout.FontPtr, text, layout.LetterSpacing,
-				layout.WrapMode, layout.WrapWidthPixels, raw, layout.Bold);
+				layout.WrapMode, layout.WrapWidthPixels, raw, layout.Bold, layout.Direction);
 			std::vector<std::pair<int, int>> lines;
 			lines.reserve(raw.size());
 			for (const auto& p : raw) lines.emplace_back(static_cast<int>(p.first), static_cast<int>(p.second));
@@ -543,10 +501,11 @@ namespace Funke::InputFieldEditing {
 				caretMeasureByte = cp;
 			}
 
-			const float caretX = MeasureUpToByte(*layout.FontPtr, measureView, caretMeasureByte,
-				layout.LetterSpacing, layout.Bold) * layout.Scale;
+			// Where the caret is drawn (bidi-aware), not how much text precedes it.
+			const float caretX = TextShaping::CaretX(*layout.FontPtr, measureView, {}, static_cast<size_t>(caretMeasureByte),
+				layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 			const float lineW = MeasureUpToByte(*layout.FontPtr, measureView,
-				static_cast<int>(measureView.size()), layout.LetterSpacing, layout.Bold) * layout.Scale;
+				static_cast<int>(measureView.size()), layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 
 			float scroll = field.ScrollOffsetX;
 			if (caretX - scroll > windowWidth) scroll = caretX - windowWidth; // caret past right edge
@@ -656,20 +615,14 @@ namespace Funke::InputFieldEditing {
 				int line = static_cast<int>(std::lround((layout.CenterY - mouseUi.y) / layout.LineHeight));
 				line = std::clamp(line, 0, static_cast<int>(lines.size()) - 1);
 				auto [ls, le] = lines[line];
-				std::string_view lineView{ field.Text.data() + ls, static_cast<size_t>(le - ls) };
 				float relX = mouseUi.x - layout.OriginX + field.ScrollOffsetX;
-				if (layout.Align == TextAlignment::Center) {
-					const float lineW = MeasureUpToByte(*layout.FontPtr, lineView,
-						static_cast<int>(lineView.size()), layout.LetterSpacing, layout.Bold) * layout.Scale;
-					relX += lineW * 0.5f;
-				}
-				else if (layout.Align == TextAlignment::Right) {
-					const float lineW = MeasureUpToByte(*layout.FontPtr, lineView,
-						static_cast<int>(lineView.size()), layout.LetterSpacing, layout.Bold) * layout.Scale;
-					relX += lineW;
-				}
-				return ls + ByteFromRelativeX(*layout.FontPtr, lineView, relX,
-					layout.Scale, layout.LetterSpacing, layout.Bold);
+				const float lineW = TextShaping::MeasureRange(*layout.FontPtr, field.Text, static_cast<size_t>(ls), static_cast<size_t>(le),
+					layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
+				if (layout.Align == TextAlignment::Center) relX += lineW * 0.5f;
+				else if (layout.Align == TextAlignment::Right) relX += lineW;
+				// The whole text, so the line keeps its paragraph's bidi levels.
+				return ByteFromRelativeX(*layout.FontPtr, field.Text, relX, layout.Scale, layout.LetterSpacing, layout.Bold,
+					layout.Direction, static_cast<size_t>(ls), static_cast<size_t>(le));
 			}
 
 			// Secret: measure the masked string (widths differ from real text), then map the mask byte back to a field.Text codepoint offset.
@@ -683,16 +636,16 @@ namespace Funke::InputFieldEditing {
 			float relX = mouseUi.x - layout.OriginX + field.ScrollOffsetX;
 			if (layout.Align == TextAlignment::Center) {
 				const float lineW = MeasureUpToByte(*layout.FontPtr, measureView,
-					static_cast<int>(measureView.size()), layout.LetterSpacing, layout.Bold) * layout.Scale;
+					static_cast<int>(measureView.size()), layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 				relX += lineW * 0.5f;
 			}
 			else if (layout.Align == TextAlignment::Right) {
 				const float lineW = MeasureUpToByte(*layout.FontPtr, measureView,
-					static_cast<int>(measureView.size()), layout.LetterSpacing, layout.Bold) * layout.Scale;
+					static_cast<int>(measureView.size()), layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 				relX += lineW;
 			}
 			const int byteInMeasure = ByteFromRelativeX(*layout.FontPtr, measureView, relX,
-				layout.Scale, layout.LetterSpacing, layout.Bold);
+				layout.Scale, layout.LetterSpacing, layout.Bold, layout.Direction, 0, measureView.size());
 
 			if (!field.IsSecret) return byteInMeasure;
 

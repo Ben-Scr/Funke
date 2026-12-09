@@ -83,6 +83,7 @@ GLYPHS = [
     "redo", "reset", "rotation", "save", "scale", "search", "settings", "settings_gear",
     "step_forward", "stop", "undo", "zoom_in", "zoom_out", "open_folder",
     "monitor", "image", "flag", "hammer", "systems", "multithreading", "physics", "templates", "bold", "italic",
+    "translate",
 ]
 COMPONENTS = [
     "animator", "audio_source", "camera", "collider_box_2d", "collider_box_3d", "collider_capsule_3d",
@@ -160,7 +161,12 @@ def chevron(c: Canvas, direction: str, color: str):
 
 def glyph(c: Canvas, name: str):
     q = GREY
-    if name == "monitor":
+    if name == "translate":
+        # Globe: outline, one meridian, equator.
+        c.circle((12, 12), 8.5, q)
+        c.arc((7.5, 3.5, 16.5, 20.5), 0, 360, q)
+        c.line([(4, 12), (20, 12)], q)
+    elif name == "monitor":
         c.rect((3, 4, 21, 16), q, radius=2)
         c.line([(12, 16), (12, 20)], q)
         c.line([(8, 20), (16, 20)], q)

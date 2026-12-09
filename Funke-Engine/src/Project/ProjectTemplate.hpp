@@ -45,7 +45,7 @@ namespace Funke {
 
 		static constexpr std::string_view k_ManifestFileName = "template.json";
 		static constexpr std::string_view k_ProjectSettingsFileName = "project.json";
-		static constexpr std::string_view k_DefaultTemplateId = "Funke.Empty2D";
+		static constexpr std::string_view k_DefaultTemplateId = "Funke.2D";
 		static constexpr std::string_view k_UserTemplateIdPrefix = "User.";
 		static constexpr int k_UserTemplateSortOrder = 1000;
 

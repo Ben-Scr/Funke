@@ -775,6 +775,13 @@ namespace Funke {
 					m_SelectedSettingsCategory = category;
 				}
 			}
+			// settingssearch:<text> opens Project Settings with that search, so automated captures reach rows below the fold.
+			if (const size_t at = windows.find(",settingssearch:"); at != std::string::npos) {
+				const size_t begin = at + std::string_view(",settingssearch:").size();
+				m_ShowProjectSettings = true;
+				std::snprintf(m_ProjectSettingsSearchBuffer, sizeof(m_ProjectSettingsSearchBuffer), "%s",
+					windows.substr(begin, windows.find(',', begin) - begin).c_str());
+			}
 			m_ShowEditorPreferences |= wants("preferences");
 			if (wants("preferences:layouts")) {
 				m_ShowEditorPreferences = true;

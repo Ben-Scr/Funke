@@ -1794,11 +1794,14 @@ namespace Funke {
 
 		// First pass: figure out which field (if any) was just clicked.
 		EntityHandle clickedField = entt::null;
+		// Soft-keyboard typing and deleting arrive as whole-field text edits, not as key presses.
+		bool keyboardEdited = false;
 		for (auto&& [entity, interact, field] : inputView.each()) {
 #if defined(FNK_PLATFORM_ANDROID)
 			if (field.IsFocused && !field.IsReadOnly) {
 				if (auto edit = Platform::PollKeyboardField(this, static_cast<uint32_t>(entity), field.Text,
 					field.SelectionAnchorBytePos, field.CaretBytePos)) {
+					keyboardEdited |= edit->Text != field.Text;
 					ApplyKeyboardSelection(field, edit->Text, edit->Anchor, edit->Caret);
 				}
 			}
@@ -2039,16 +2042,16 @@ namespace Funke {
 						return;
 					}
 					const auto [curStart, curEnd] = lines[li];
-					std::string_view curLine{ field.Text.data() + curStart, static_cast<size_t>(curEnd - curStart) };
 					const auto [tStart, tEnd] = lines[targetLine];
-					std::string_view targetView{ field.Text.data() + tStart, static_cast<size_t>(tEnd - tStart) };
-					// Establish the goal column on the first vertical move, then reuse it.
+					// Establish the goal column (where the caret is drawn, bidi-aware) on the first vertical move, then reuse it.
 					if (field.CaretDesiredX < 0.0f) {
-						const int withinCur = std::clamp(field.CaretBytePos - curStart, 0, curEnd - curStart);
-						field.CaretDesiredX = MeasureUpToByte(*layout.FontPtr, curLine, withinCur, layout.LetterSpacing, layout.Bold) * layout.Scale;
+						const int caret = std::clamp(field.CaretBytePos, curStart, curEnd);
+						field.CaretDesiredX = TextShaping::CaretX(*layout.FontPtr, field.Text,
+							{ static_cast<size_t>(curStart), static_cast<size_t>(curEnd) }, static_cast<size_t>(caret),
+							layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 					}
-					const int newCaret = tStart + ByteFromRelativeX(*layout.FontPtr, targetView,
-						field.CaretDesiredX, layout.Scale, layout.LetterSpacing, layout.Bold);
+					const int newCaret = ByteFromRelativeX(*layout.FontPtr, field.Text, field.CaretDesiredX, layout.Scale,
+						layout.LetterSpacing, layout.Bold, layout.Direction, static_cast<size_t>(tStart), static_cast<size_t>(tEnd));
 					field.CaretBytePos = std::clamp(newCaret, tStart, tEnd);
 					if (!shiftDown) field.SelectionAnchorBytePos = field.CaretBytePos;
 				};
@@ -2304,7 +2307,7 @@ namespace Funke {
 			}
 			// The text toolbar belongs to one field and one moment: a new tap, typing or losing focus closes it.
 			if (m_TextActionsField != entt::null
-				&& (editedEntity != m_TextActionsField || mouseDownThisFrame || !typedText.empty()
+				&& (editedEntity != m_TextActionsField || mouseDownThisFrame || !typedText.empty() || keyboardEdited
 					|| input.GetKeyDown(KeyCode::Backspace) || textAction != Platform::TextAction::None))
 			{
 				Platform::HideTextActions();

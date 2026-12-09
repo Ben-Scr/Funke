@@ -109,6 +109,16 @@ namespace Funke {
 		});
 	}
 
+	int32_t RenderSettings::GetShadowCascades() {
+		return Get().ShadowCascades;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetShadowCascades(int32_t cascades) {
+		return ModifyRequestedSettings([cascades](GraphicsSettings& settings) {
+			settings.ShadowCascades = cascades;
+		});
+	}
+
 	int32_t RenderSettings::GetMaxLights() {
 		return Get().MaxLights;
 	}

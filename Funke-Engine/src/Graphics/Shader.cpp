@@ -339,18 +339,21 @@ const MAX_LIGHTS: u32 = 64u;
 
 struct Frame {
 	viewProj:      mat4x4<f32>,
-	lightViewProj: mat4x4<f32>,
+	lightViewProj: mat4x4<f32>,  // matrix of the shadow cascade being drawn; shading uses shadowMatrices
 	cameraPos:     vec4<f32>,  // w = exposure
 	ambient:       vec4<f32>,  // linear flat ambient, w = sky ambient strength
 	skyTop:        vec4<f32>,  // linear
 	skyHorizon:    vec4<f32>,
 	skyGround:     vec4<f32>,
 	params:        vec4<f32>,  // x = light count, y = tone mapping, z = 1 encodes sRGB, w = shadowed light index or -1
-	shadowParams:  vec4<f32>,  // x = texel size in uv, y = depth bias, z = normal offset, w = shadow distance
+	shadowParams:  vec4<f32>,  // xy = shadow atlas texel size in uv, z = cascade count, w = shadow distance
 	fogColor:      vec4<f32>,  // linear, w = 1 when fog is on
 	fogParams:     vec4<f32>,  // x = start, y = end
     worldOrigin: vec4<f32>,
     relativeCameraPos: vec4<f32>,
+	shadowMatrices: array<mat4x4<f32>, 4>,  // camera-relative world -> shadow atlas clip, one per cascade
+	cascadeRects:   array<vec4<f32>, 4>,    // atlas uv bounds of each cascade: min.xy, max.xy
+	cascadeParams:  array<vec4<f32>, 4>,    // x = depth bias, y = normal offset, z = far distance from the camera
 };
 
 struct Light {
@@ -540,28 +543,52 @@ fn pointAttenuation(distanceSq: f32, rangeSq: f32) -> f32 {
 	return (window * window) / (distanceSq + 1.0);
 }
 
-fn shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
-	let toCamera = worldPos - frame.relativeCameraPos.xyz;
-	let distanceSq = dot(toCamera, toCamera);
-	if (distanceSq >= frame.shadowParams.w * frame.shadowParams.w) {
-		return 1.0;
-	}
-	let lp = frame.lightViewProj * vec4<f32>(worldPos + normal * frame.shadowParams.z, 1.0);
+fn shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let params = frame.cascadeParams[index];
+	let rect = frame.cascadeRects[index];
+	let lp = frame.shadowMatrices[index] * vec4<f32>(worldPos + normal * params.y, 1.0);
 	let ndc = lp.xyz / lp.w;
 	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-	if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || ndc.z > 1.0) {
+	if (uv.x < rect.x || uv.x > rect.z || uv.y < rect.y || uv.y > rect.w || ndc.z > 1.0) {
 		return 1.0;
 	}
-	let depth = ndc.z - frame.shadowParams.y;
-	let texel = frame.shadowParams.x;
+	let depth = ndc.z - params.x;
 	var sum = 0.0;
 	for (var y = -1; y <= 1; y++) {
 		for (var x = -1; x <= 1; x++) {
-			sum += textureSampleCompareLevel(shadowMap, shadowSampler, uv + vec2<f32>(f32(x), f32(y)) * texel, depth);
+			// Clamped so the filter never reads the neighboring cascade's tile.
+			let tap = clamp(uv + vec2<f32>(f32(x), f32(y)) * frame.shadowParams.xy, rect.xy, rect.zw);
+			sum += textureSampleCompareLevel(shadowMap, shadowSampler, tap, depth);
 		}
 	}
-	let fade = smoothstep(frame.shadowParams.w * 0.85, frame.shadowParams.w, sqrt(distanceSq));
-	return mix(sum / 9.0, 1.0, fade);
+	return sum / 9.0;
+}
+
+// Mirrors Lighting3D::SelectShadowCascade: the cascade ends at cascadeParams.z; its last tenth blends into the next.
+fn shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let range = length(worldPos - frame.relativeCameraPos.xyz);
+	let maxRange = frame.shadowParams.w;
+	if (range >= maxRange) {
+		return 1.0;
+	}
+	let last = max(i32(frame.shadowParams.z) - 1, 0);
+	var index = last;
+	for (var i = 0; i < last; i++) {
+		if (range < frame.cascadeParams[i].z) {
+			index = i;
+			break;
+		}
+	}
+	var visibility = shadowCascade(index, worldPos, normal);
+	if (index < last) {
+		let end = frame.cascadeParams[index].z;
+		let blend = clamp((range - end * 0.9) / (end * 0.1), 0.0, 1.0);
+		if (blend > 0.0) {
+			visibility = mix(visibility, shadowCascade(index + 1, worldPos, normal), blend);
+		}
+	}
+	let fade = smoothstep(maxRange * 0.85, maxRange, range);
+	return mix(visibility, 1.0, fade);
 }
 
 @fragment

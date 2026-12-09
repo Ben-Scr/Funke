@@ -20,6 +20,7 @@ namespace Funke::InputFieldEditing {
 			float LineSpacing = 0.0f;
 			Font* FontPtr = nullptr;
 			TextAlignment Align = TextAlignment::Left;
+			TextDirection Direction = TextDirection::Auto;
 			// Multiline geometry: line 0 is centred at CenterY; each subsequent line steps down by LineHeight.
 			float CenterY = 0.0f;
 			float LineHeight = 0.0f;
@@ -53,9 +54,10 @@ namespace Funke::InputFieldEditing {
 	FUNKE_API int LineCount(std::string_view text);
 	FUNKE_API std::pair<int, int> LineRange(std::string_view text, int lineIndex);
 	FUNKE_API float MeasureUpToByte(const Font& font, std::string_view text, int targetByte,
-			float letterSpacing, bool bold);
+			float letterSpacing, bool bold, TextDirection direction = TextDirection::Auto);
 	FUNKE_API int ByteFromRelativeX(const Font& font, std::string_view text,
-			float relX, float scale, float letterSpacing, bool bold);
+			float relX, float scale, float letterSpacing, bool bold, TextDirection direction = TextDirection::Auto,
+			size_t lineBegin = 0, size_t lineEnd = std::string_view::npos);
 	FUNKE_API InputTextLayout ResolveInputTextLayout(entt::registry& registry,
 			const InputFieldComponent& field);
 	FUNKE_API std::vector<std::pair<int, int>> InputVisualLines(const InputTextLayout& layout, std::string_view text);

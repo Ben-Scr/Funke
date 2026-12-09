@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Scripting/ScriptEngine.hpp"
-#include "Scripting/BoltScriptHost.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
+#include "Scripting/ScriptContext.hpp"
 #include "DevTools/DevConsole.hpp"
 #include "Scripting/InspectorEventDispatch.hpp"
 #include "Scripting/ScriptBindings.hpp"
@@ -9,6 +10,7 @@
 #include "Scripting/ScriptInstance.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Scripting/DataAssetManager.hpp"
+#include "Core/EngineModules.hpp"
 #if FUNKE_WITH_3D
 #include "Graphics/MeshAsset.hpp"
 #endif
@@ -84,7 +86,7 @@ namespace Funke {
 		GameLocalization::SetSavedLanguageProvider(nullptr);
 
 		ShutdownGlobalSystems();
-		BoltScriptHost::UpdateManagedComponents(nullptr, nullptr, {});
+		ScriptHosts::UpdateManagedComponents(nullptr, nullptr, {});
 
 		// A .NET runtime can only init once per process - never close host, only unload assemblies.
 		if (s_Callbacks.UnloadUserAssembly)
@@ -102,6 +104,7 @@ namespace Funke {
 	void ScriptEngine::LoadCoreAssembly(const std::string& path)
 	{
         Init();
+		if (!EngineModules::IsActive(EngineModule::CSharp)) return;
 		// Re-init is unsupported: Shutdown can't undo CoreCLR; re-populating s_Callbacks would leak prior GCHandles.
 		if (s_Initialized)
 		{
@@ -196,9 +199,9 @@ namespace Funke {
 
 	std::string ScriptEngine::GetSavedLanguage()
 	{
-		if (!s_Initialized || !s_Callbacks.GetSavedLanguage) return BoltScriptHost::GetSavedLanguage();
+		if (!s_Initialized || !s_Callbacks.GetSavedLanguage) return ScriptPreferences::GetSavedLanguage();
 		const int required = s_Callbacks.GetSavedLanguage(nullptr, 0);
-		if (required <= 1) return BoltScriptHost::GetSavedLanguage();
+		if (required <= 1) return ScriptPreferences::GetSavedLanguage();
 		std::string language(static_cast<size_t>(required), '\0');
 		s_Callbacks.GetSavedLanguage(language.data(), required);
 		language.resize(std::strlen(language.c_str()));
@@ -207,12 +210,14 @@ namespace Funke {
 
 	void ScriptEngine::RaiseLanguageChanged()
 	{
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::LanguageChanged);
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::LanguageChanged);
 		if (s_Initialized && s_Callbacks.RaiseLanguageChanged) s_Callbacks.RaiseLanguageChanged();
 	}
 
 	void* ScriptEngine::GetCoreEntryPoint(const std::filesystem::path& core, std::string_view typeName, std::string_view methodName)
 	{
+		// The only place a .NET runtime starts. IsActive is false in a build without the C# host.
+		if (!EngineModules::IsActive(EngineModule::CSharp)) return nullptr;
 		static std::mutex runtimeMutex;
 		std::scoped_lock lock(runtimeMutex);
 		if (!s_Host) s_Host = ScriptRuntimeHosts::CreatePreferred();
@@ -276,9 +281,9 @@ namespace Funke {
 				const auto* project = ProjectManager::GetCurrentProject();
 				const char* description = s_Callbacks.GetClassFieldDefs ? s_Callbacks.GetClassFieldDefs("bolt:components") : nullptr;
 				const std::string schema = description ? description : "[]";
-				auto access = schema == "[]" ? nullptr : reinterpret_cast<BoltScriptHost::ManagedFieldAccess>(GetUnmanagedEntryPoint(
+				auto access = schema == "[]" ? nullptr : reinterpret_cast<ScriptManagedFieldAccess>(GetUnmanagedEntryPoint(
 					Path::FromUtf8(s_CoreAssemblyPath), "Funke-ScriptCore", "Funke.Interop.ScriptInstanceManager", "AccessBoltComponentField"));
-				BoltScriptHost::UpdateManagedComponents(schema.c_str(), access, project ? Path::FromUtf8(project->RootDirectory) : std::filesystem::path{});
+				ScriptHosts::UpdateManagedComponents(schema.c_str(), access, project ? Path::FromUtf8(project->RootDirectory) : std::filesystem::path{});
 				FNK_CORE_INFO_TAG("ScriptEngine", "User assembly loaded: {}", path);
 
 				// Re-hydrate data-asset instances the assembly swap dropped (no-op on first load).
@@ -464,6 +469,16 @@ namespace Funke {
 		return s_CurrentScene;
 	}
 
+	void ScriptContext::SetScene(Scene* scene)
+	{
+		ScriptEngine::SetScene(scene);
+	}
+
+	Scene* ScriptContext::GetScene()
+	{
+		return ScriptEngine::GetScene();
+	}
+
 	namespace {
 		bool IsOwnedByOtherLoadedScene(const Scene& scene, uint64_t entityID, const std::string& className)
 		{
@@ -607,30 +622,30 @@ namespace Funke {
 
 	void ScriptEngine::RaiseApplicationStart()
 	{
-		BoltScriptHost::Broadcast(BoltScriptHost::Event::ApplicationStart);
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::NotifyStarted);
+		ScriptHosts::Broadcast(ScriptHostEvent::ApplicationStart);
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::NotifyStarted);
 		if (s_Initialized && s_Callbacks.RaiseApplicationStart) s_Callbacks.RaiseApplicationStart();
 	}
 
 	void ScriptEngine::RaiseApplicationPaused()
 	{
-		BoltScriptHost::Broadcast(BoltScriptHost::Event::ApplicationPaused);
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::NotifyPaused);
+		ScriptHosts::Broadcast(ScriptHostEvent::ApplicationPaused);
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::NotifyPaused);
 		if (s_Initialized && s_Callbacks.RaiseApplicationPaused) s_Callbacks.RaiseApplicationPaused();
 	}
 
 	void ScriptEngine::RaiseApplicationQuit()
 	{
-		BoltScriptHost::Broadcast(BoltScriptHost::Event::ApplicationQuit);
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::NotifyQuitting);
+		ScriptHosts::Broadcast(ScriptHostEvent::ApplicationQuit);
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::NotifyQuitting);
 		if (s_Initialized && s_Callbacks.RaiseApplicationQuit) s_Callbacks.RaiseApplicationQuit();
         ScriptPreferences::SavePending();
 	}
 
 	void ScriptEngine::RaiseFocusChanged(bool focused)
 	{
-		BoltScriptHost::Broadcast(focused ? BoltScriptHost::Event::FocusGained : BoltScriptHost::Event::FocusLost);
-		BoltScriptHost::BroadcastApplicationEvent(focused ? BoltScriptHost::Event::WindowFocusGained : BoltScriptHost::Event::WindowFocusLost);
+		ScriptHosts::Broadcast(focused ? ScriptHostEvent::FocusGained : ScriptHostEvent::FocusLost);
+		ScriptHosts::BroadcastApplicationEvent(focused ? ScriptHostEvent::WindowFocusGained : ScriptHostEvent::WindowFocusLost);
 		if (s_Initialized && s_Callbacks.RaiseFocusChanged) s_Callbacks.RaiseFocusChanged(focused ? 1 : 0);
 	}
 
@@ -638,13 +653,13 @@ namespace Funke {
 	{
 		// Typing in the dev console must not drive the game; releases still pass so held keys never stick.
 		if (DevConsole::IsOpen()) return;
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::InputKeyDown, nullptr, {uint32_t(key), {}});
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::InputKeyDown, nullptr, {uint32_t(key), {}});
 		if (s_Initialized && s_Callbacks.RaiseKeyDown) s_Callbacks.RaiseKeyDown(key);
 	}
 
 	void ScriptEngine::RaiseKeyUp(int key)
 	{
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::InputKeyUp, nullptr, {uint32_t(key), {}});
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::InputKeyUp, nullptr, {uint32_t(key), {}});
 		if (s_Initialized && s_Callbacks.RaiseKeyUp) s_Callbacks.RaiseKeyUp(key);
 	}
 
@@ -652,53 +667,53 @@ namespace Funke {
 	{
 		if (DevConsole::IsOpen()) return;
 		if (codepoint <= 65535 && codepoint >= 32 && !(codepoint >= 127 && codepoint <= 159))
-            BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::InputCharEntered, nullptr, {codepoint, {}});
+            ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::InputCharEntered, nullptr, {codepoint, {}});
 		if (s_Initialized && s_Callbacks.RaiseEnterChar) s_Callbacks.RaiseEnterChar(codepoint);
 	}
 
 	void ScriptEngine::RaiseMouseDown(int button)
 	{
 		if (DevConsole::IsOpen()) return;
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::InputMouseDown, nullptr, {uint32_t(button), {}});
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::InputMouseDown, nullptr, {uint32_t(button), {}});
 		if (s_Initialized && s_Callbacks.RaiseMouseDown) s_Callbacks.RaiseMouseDown(button);
 	}
 
 	void ScriptEngine::RaiseMouseUp(int button)
 	{
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::InputMouseUp, nullptr, {uint32_t(button), {}});
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::InputMouseUp, nullptr, {uint32_t(button), {}});
 		if (s_Initialized && s_Callbacks.RaiseMouseUp) s_Callbacks.RaiseMouseUp(button);
 	}
 
 	void ScriptEngine::RaiseMouseScroll(float delta)
 	{
 		if (DevConsole::IsOpen()) return;
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::InputMouseScroll, nullptr, {std::bit_cast<uint32_t>(delta), {}});
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::InputMouseScroll, nullptr, {std::bit_cast<uint32_t>(delta), {}});
 		if (s_Initialized && s_Callbacks.RaiseMouseScroll) s_Callbacks.RaiseMouseScroll(delta);
 	}
 
 	void ScriptEngine::RaiseMouseMove(float x, float y)
 	{
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::InputMouseMove, nullptr, {std::bit_cast<uint32_t>(x) | (uint64_t(std::bit_cast<uint32_t>(y)) << 32), {}});
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::InputMouseMove, nullptr, {std::bit_cast<uint32_t>(x) | (uint64_t(std::bit_cast<uint32_t>(y)) << 32), {}});
 		if (s_Initialized && s_Callbacks.RaiseMouseMove) s_Callbacks.RaiseMouseMove(x, y);
 	}
 
 	void ScriptEngine::RaiseBeforeSceneLoaded(const std::string& sceneName)
 	{
-		if (!sceneName.empty()) BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::BeforeSceneLoaded, nullptr, {0, sceneName});
+		if (!sceneName.empty()) ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::BeforeSceneLoaded, nullptr, {0, sceneName});
 		if (s_Initialized && s_Callbacks.RaiseBeforeSceneLoaded) s_Callbacks.RaiseBeforeSceneLoaded(sceneName.c_str());
 	}
 
 	void ScriptEngine::RaiseSceneLoaded(const std::string& sceneName)
 	{
-		if (!sceneName.empty()) BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::SceneLoaded, nullptr, {0, sceneName});
+		if (!sceneName.empty()) ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::SceneLoaded, nullptr, {0, sceneName});
 		if (s_Initialized && s_Callbacks.RaiseSceneLoaded) s_Callbacks.RaiseSceneLoaded(sceneName.c_str());
 	}
 
 	void ScriptEngine::RaiseSceneLoadCompleted(uint64_t operationId, int status, const std::string& sceneName, uint64_t sceneGuid)
 	{
-		using Event = BoltScriptHost::Event;
+		using Event = ScriptHostEvent;
         const auto event = status == 1 ? Event::SceneLoadSucceeded : status == -1 ? Event::SceneLoadCanceled : Event::SceneLoadFailed;
-        BoltScriptHost::BroadcastApplicationEvent(event, nullptr, {operationId, sceneName, sceneGuid});
+        ScriptHosts::BroadcastApplicationEvent(event, nullptr, {operationId, sceneName, sceneGuid});
 		if (s_Initialized && s_Callbacks.SceneLoadCompleted)
 			s_Callbacks.SceneLoadCompleted(operationId, status, sceneName.c_str(), sceneGuid);
 	}
@@ -709,7 +724,7 @@ namespace Funke {
 	}
 
 	void ScriptEngine::DispatchAndroidMessage(const std::string& channel, const std::string& message) {
-            BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::AndroidMessage, nullptr, {0, message, 0, channel});
+            ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::AndroidMessage, nullptr, {0, message, 0, channel});
             if (s_Initialized && s_Callbacks.PlatformEvent)
                 s_Callbacks.PlatformEvent(3, channel.data(), static_cast<int>(channel.size()), message.data(), static_cast<int>(message.size()));
     }
@@ -720,49 +735,49 @@ namespace Funke {
         for (int i = 0; i < 256 && Platform::PollJavaMessage(channel, message); ++i) {
             DispatchAndroidMessage(channel, message);
         }
-        BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::PumpSceneLoads);
+        ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::PumpSceneLoads);
 		if (s_Initialized && s_Callbacks.PumpSceneLoadRequests)
 			s_Callbacks.PumpSceneLoadRequests();
 	}
 
 	void ScriptEngine::RaiseBeforeSceneUnloaded(const std::string& sceneName)
 	{
-		if (!sceneName.empty()) BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::BeforeSceneUnloaded, nullptr, {0, sceneName});
+		if (!sceneName.empty()) ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::BeforeSceneUnloaded, nullptr, {0, sceneName});
 		if (s_Initialized && s_Callbacks.RaiseBeforeSceneUnloaded) s_Callbacks.RaiseBeforeSceneUnloaded(sceneName.c_str());
 	}
 
 	void ScriptEngine::RaiseSceneUnloaded(const std::string& sceneName)
 	{
-		if (!sceneName.empty()) BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::SceneUnloaded, nullptr, {0, sceneName});
+		if (!sceneName.empty()) ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::SceneUnloaded, nullptr, {0, sceneName});
 		if (s_Initialized && s_Callbacks.RaiseSceneUnloaded) s_Callbacks.RaiseSceneUnloaded(sceneName.c_str());
 	}
 
 	void ScriptEngine::RaiseUiEventDispatch(Scene& scene)
 	{
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::UiDispatch, &scene);
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::UiDispatch, &scene);
 		if (s_Initialized && s_Callbacks.RaiseUiEventDispatch) s_Callbacks.RaiseUiEventDispatch();
 	}
 
 	void ScriptEngine::RaiseWindowStateChange(WindowStateChange state)
 	{
-		using Event = BoltScriptHost::Event;
+		using Event = ScriptHostEvent;
         if (s_Initialized && s_Callbacks.PlatformEvent) s_Callbacks.PlatformEvent(static_cast<int>(state), nullptr, 0, nullptr, 0);
 		switch (state) {
-		case WindowStateChange::Maximized: BoltScriptHost::BroadcastApplicationEvent(Event::WindowMaximized); break;
-		case WindowStateChange::Minimized: BoltScriptHost::BroadcastApplicationEvent(Event::WindowMinimized); break;
-		case WindowStateChange::Restored: BoltScriptHost::BroadcastApplicationEvent(Event::WindowRestored); break;
+		case WindowStateChange::Maximized: ScriptHosts::BroadcastApplicationEvent(Event::WindowMaximized); break;
+		case WindowStateChange::Minimized: ScriptHosts::BroadcastApplicationEvent(Event::WindowMinimized); break;
+		case WindowStateChange::Restored: ScriptHosts::BroadcastApplicationEvent(Event::WindowRestored); break;
 		}
 	}
 
 	void ScriptEngine::RaiseWindowResize()
 	{
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::WindowResize);
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::WindowResize);
 		if (s_Initialized && s_Callbacks.RaiseWindowResize) s_Callbacks.RaiseWindowResize();
 	}
 
 	void ScriptEngine::OnPlayModeExited()
 	{
-		BoltScriptHost::BroadcastApplicationEvent(BoltScriptHost::Event::NotifyPlayModeExited);
+		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::NotifyPlayModeExited);
 		if (s_Initialized && s_Callbacks.OnPlayModeExited) s_Callbacks.OnPlayModeExited();
         ScriptPreferences::SavePending();
 		// Meshes scripts built during play would otherwise outlive the session that owns them.
@@ -800,7 +815,7 @@ namespace Funke {
 
 	bool ScriptEngine::ResetRegisteredPlayState()
 	{
-		if (!BoltScriptHost::ResetRegisteredPlayState()) return false;
+		if (!ScriptHosts::ResetRegisteredPlayState()) return false;
 		if (!s_HasUserAssembly) return true;
 		if (!s_Initialized || !s_Host) return false;
 		const auto reset = reinterpret_cast<int(*)()>(s_Host->GetUnmanagedEntryPoint(
@@ -856,56 +871,56 @@ namespace Funke {
 
 	uint32_t ScriptEngine::CreateSceneSystemInstance(const std::string& className, const std::string& sceneName, Scene* owner)
 	{
-		if (BoltScriptHost::IsSystemAsset(className, false)) return BoltScriptHost::CreateSystem(className, owner, false);
+		if (ScriptHosts::IsSystemAsset(className, false)) return ScriptHosts::CreateSystem(className, owner, false);
 		if (!s_Initialized || !s_Callbacks.CreateSceneSystemInstance) return 0;
 		return static_cast<uint32_t>(s_Callbacks.CreateSceneSystemInstance(className.c_str(), sceneName.c_str()));
 	}
 
 	void ScriptEngine::DestroySceneSystemInstance(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::ReleaseSystem(handle);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::ReleaseSystem(handle);
 		if (handle == 0 || !s_Callbacks.DestroySceneSystemInstance) return;
 		s_Callbacks.DestroySceneSystemInstance(static_cast<int32_t>(handle));
 	}
 
 	void ScriptEngine::InvokeSceneSystemStart(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::Start);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::InvokeSystem(handle, ScriptHostEvent::Start);
 		if (handle == 0 || !s_Callbacks.InvokeSceneSystemStart) return;
 		s_Callbacks.InvokeSceneSystemStart(static_cast<int32_t>(handle));
 	}
 
 	void ScriptEngine::InvokeSceneSystemUpdate(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::Update);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::InvokeSystem(handle, ScriptHostEvent::Update);
 		if (handle == 0 || !s_Callbacks.InvokeSceneSystemUpdate) return;
 		s_Callbacks.InvokeSceneSystemUpdate(static_cast<int32_t>(handle));
 	}
 
 	void ScriptEngine::InvokeSceneSystemEnable(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::Enable);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::InvokeSystem(handle, ScriptHostEvent::Enable);
 		if (handle == 0 || !s_Callbacks.InvokeSceneSystemEnable) return;
 		s_Callbacks.InvokeSceneSystemEnable(static_cast<int32_t>(handle));
 	}
 
 	void ScriptEngine::InvokeSceneSystemDisable(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::Disable);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::InvokeSystem(handle, ScriptHostEvent::Disable);
 		if (handle == 0 || !s_Callbacks.InvokeSceneSystemDisable) return;
 		s_Callbacks.InvokeSceneSystemDisable(static_cast<int32_t>(handle));
 	}
 
 	void ScriptEngine::InvokeSceneSystemDestroy(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::Destroy);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::InvokeSystem(handle, ScriptHostEvent::Destroy);
 		if (handle == 0 || !s_Callbacks.InvokeSceneSystemDestroy) return;
 		s_Callbacks.InvokeSceneSystemDestroy(static_cast<int32_t>(handle));
 	}
 
 	bool ScriptEngine::SceneSystemClassExists(const std::string& className)
 	{
-		if (BoltScriptHost::IsSystemAsset(className, false)) return true;
+		if (ScriptHosts::IsSystemAsset(className, false)) return true;
 		if (!s_Initialized || !s_Callbacks.SceneSystemClassExists) return false;
 		return s_Callbacks.SceneSystemClassExists(className.c_str()) != 0;
 	}
@@ -926,11 +941,11 @@ namespace Funke {
 				continue;
 			}
 
-			if (BoltScriptHost::IsSystemAsset(className, true)) {
-				if (auto handle = BoltScriptHost::CreateSystem(className, nullptr, true)) {
+			if (ScriptHosts::IsSystemAsset(className, true)) {
+				if (auto handle = ScriptHosts::CreateSystem(className, nullptr, true)) {
 					s_GlobalSystems.push_back({className, handle, true});
-					BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::Enable);
-					BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::Start);
+					ScriptHosts::InvokeSystem(handle, ScriptHostEvent::Enable);
+					ScriptHosts::InvokeSystem(handle, ScriptHostEvent::Start);
 				}
 				continue;
 			}
@@ -970,7 +985,7 @@ namespace Funke {
 		for (const auto& instance : s_GlobalSystems)
 		{
 			if (instance.Handle != 0 && instance.Enabled) {
-				if (BoltScriptHost::IsSystemHandle(instance.Handle)) BoltScriptHost::InvokeSystem(instance.Handle, BoltScriptHost::Event::Update);
+				if (ScriptHosts::IsSystemHandle(instance.Handle)) ScriptHosts::InvokeSystem(instance.Handle, ScriptHostEvent::Update);
 				else if (s_Initialized && s_Callbacks.InvokeGlobalSystemUpdate) s_Callbacks.InvokeGlobalSystemUpdate(static_cast<int32_t>(instance.Handle));
 			}
 		}
@@ -980,9 +995,9 @@ namespace Funke {
 	{
 		auto instances = std::exchange(s_GlobalSystems, {});
 		for (const auto& instance : instances) {
-			if (BoltScriptHost::IsSystemHandle(instance.Handle)) {
-				if (instance.Enabled) BoltScriptHost::InvokeSystem(instance.Handle, BoltScriptHost::Event::Disable);
-				BoltScriptHost::ReleaseSystem(instance.Handle);
+			if (ScriptHosts::IsSystemHandle(instance.Handle)) {
+				if (instance.Enabled) ScriptHosts::InvokeSystem(instance.Handle, ScriptHostEvent::Disable);
+				ScriptHosts::ReleaseSystem(instance.Handle);
 			} else if (instance.Handle && s_Callbacks.DestroyGlobalSystemInstance) {
 				if (s_Callbacks.InvokeGlobalSystemDisable) s_Callbacks.InvokeGlobalSystemDisable(static_cast<int32_t>(instance.Handle));
 				s_Callbacks.DestroyGlobalSystemInstance(static_cast<int32_t>(instance.Handle));
@@ -998,8 +1013,8 @@ namespace Funke {
 		if (it->Enabled == enabled) return;
 
 		it->Enabled = enabled;
-		if (BoltScriptHost::IsSystemHandle(it->Handle)) {
-			return BoltScriptHost::InvokeSystem(it->Handle, enabled ? BoltScriptHost::Event::Enable : BoltScriptHost::Event::Disable);
+		if (ScriptHosts::IsSystemHandle(it->Handle)) {
+			return ScriptHosts::InvokeSystem(it->Handle, enabled ? ScriptHostEvent::Enable : ScriptHostEvent::Disable);
 		}
 
 		if (enabled) {
@@ -1014,7 +1029,7 @@ namespace Funke {
 
 	bool ScriptEngine::GlobalSystemClassExists(const std::string& className)
 	{
-		if (BoltScriptHost::IsSystemAsset(className, true)) return true;
+		if (ScriptHosts::IsSystemAsset(className, true)) return true;
 		if (!s_Initialized || !s_Callbacks.GlobalSystemClassExists) return false;
 		return s_Callbacks.GlobalSystemClassExists(className.c_str()) != 0;
 	}
@@ -1033,14 +1048,14 @@ namespace Funke {
 
 	void ScriptEngine::InvokeSceneSystemAwake(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::Awake);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::InvokeSystem(handle, ScriptHostEvent::Awake);
 		if (handle == 0 || !s_Callbacks.InvokeSceneSystemAwake) return;
 		s_Callbacks.InvokeSceneSystemAwake(static_cast<int32_t>(handle));
 	}
 
 	void ScriptEngine::InvokeSceneSystemFixedUpdate(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::InvokeSystem(handle, BoltScriptHost::Event::FixedUpdate);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::InvokeSystem(handle, ScriptHostEvent::FixedUpdate);
 		if (handle == 0 || !s_Callbacks.InvokeSceneSystemFixedUpdate) return;
 		s_Callbacks.InvokeSceneSystemFixedUpdate(static_cast<int32_t>(handle));
 	}
@@ -1056,7 +1071,7 @@ namespace Funke {
 		for (const auto& instance : s_GlobalSystems)
 		{
 			if (instance.Handle != 0 && instance.Enabled) {
-				if (BoltScriptHost::IsSystemHandle(instance.Handle)) BoltScriptHost::InvokeSystem(instance.Handle, BoltScriptHost::Event::FixedUpdate);
+				if (ScriptHosts::IsSystemHandle(instance.Handle)) ScriptHosts::InvokeSystem(instance.Handle, ScriptHostEvent::FixedUpdate);
 				else if (s_Initialized && s_Callbacks.InvokeGlobalSystemFixedUpdate) s_Callbacks.InvokeGlobalSystemFixedUpdate(static_cast<int32_t>(instance.Handle));
 			}
 		}
@@ -1064,37 +1079,37 @@ namespace Funke {
 
 	const char* ScriptEngine::GetSceneSystemFields(uint32_t handle)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::SystemFields(handle);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::SystemFields(handle);
 		if (handle == 0 || !s_Callbacks.GetSceneSystemFields) return "[]";
 		return s_Callbacks.GetSceneSystemFields(static_cast<int32_t>(handle));
 	}
 
 	void ScriptEngine::SetSceneSystemField(uint32_t handle, const char* fieldName, const char* value)
 	{
-		if (BoltScriptHost::IsSystemHandle(handle)) return BoltScriptHost::SetSystemField(handle, fieldName, value);
+		if (ScriptHosts::IsSystemHandle(handle)) return ScriptHosts::SetSystemField(handle, fieldName, value);
 		if (handle == 0 || !s_Callbacks.SetSceneSystemField) return;
 		s_Callbacks.SetSceneSystemField(static_cast<int32_t>(handle), fieldName, value);
 	}
 
 	int ScriptEngine::CreateDataAssetInstance(const std::string& typeName, uint64_t guid)
 	{
-		if (typeName.starts_with("bolt:")) return BoltScriptHost::CreateDataAsset(typeName, guid);
+		if (ScriptHosts::OwnsTypeName(typeName)) return ScriptHosts::CreateDataAsset(typeName, guid);
 		if (!s_Initialized || !s_Callbacks.CreateDataAssetInstance) return 0;
 		return s_Callbacks.CreateDataAssetInstance(typeName.c_str(), guid);
 	}
 
 	void ScriptEngine::DestroyDataAssetInstance(uint64_t guid)
 	{
-		if (BoltScriptHost::HasDataAsset(guid)) return BoltScriptHost::DestroyDataAsset(guid);
+		if (ScriptHosts::HasDataAsset(guid)) return ScriptHosts::DestroyDataAsset(guid);
 		if (!s_Callbacks.DestroyDataAssetInstance) return;
 		s_Callbacks.DestroyDataAssetInstance(guid);
 	}
 
 	const char* ScriptEngine::GetDataAssetFields(uint64_t guid)
 	{
-		if (BoltScriptHost::HasDataAsset(guid)) {
+		if (ScriptHosts::HasDataAsset(guid)) {
             static thread_local std::string fields;
-            fields = BoltScriptHost::GetDataAssetFields(guid);
+            fields = ScriptHosts::GetDataAssetFields(guid);
             return fields.c_str();
         }
 		if (guid == 0 || !s_Callbacks.GetDataAssetFields) return "[]";
@@ -1103,14 +1118,14 @@ namespace Funke {
 
 	void ScriptEngine::SetDataAssetField(uint64_t guid, const char* fieldName, const char* value)
 	{
-		if (BoltScriptHost::HasDataAsset(guid)) return BoltScriptHost::SetDataAssetField(guid, fieldName, value);
+		if (ScriptHosts::HasDataAsset(guid)) return ScriptHosts::SetDataAssetField(guid, fieldName, value);
 		if (guid == 0 || !s_Callbacks.SetDataAssetField) return;
 		s_Callbacks.SetDataAssetField(guid, fieldName, value);
 	}
 
 	bool ScriptEngine::DataAssetClassExists(const std::string& typeName)
 	{
-		if (typeName.starts_with("bolt:")) return BoltScriptHost::HasDataAssetClass(typeName);
+		if (ScriptHosts::OwnsTypeName(typeName)) return ScriptHosts::HasDataAssetClass(typeName);
 		if (!s_Initialized || !s_Callbacks.DataAssetClassExists) return false;
 		return s_Callbacks.DataAssetClassExists(typeName.c_str()) != 0;
 	}
@@ -1126,7 +1141,7 @@ namespace Funke {
                 managed.resize(std::strlen(managed.c_str()));
             }
         }
-        const auto types = BoltScriptHost::AppendDataAssetTypes(managed);
+        const auto types = ScriptHosts::AppendDataAssetTypes(managed);
         const int size = static_cast<int>(types.size());
         if (!outBuffer || capacity <= size) {
             if (outBuffer && capacity > 0) outBuffer[0] = 0;
@@ -1138,7 +1153,7 @@ namespace Funke {
 
 	std::string ScriptEngine::GetEditorWindowTypes()
 	{
-		if (!s_Initialized || !s_Callbacks.GetEditorWindowTypes) return BoltScriptHost::AppendEditorWindowTypes("[]");
+		if (!s_Initialized || !s_Callbacks.GetEditorWindowTypes) return ScriptHosts::AppendEditorWindowTypes("[]");
 		std::string buffer(4096, '\0');
 		int needed = s_Callbacks.GetEditorWindowTypes(buffer.data(), static_cast<int>(buffer.size()));
 		if (needed > static_cast<int>(buffer.size())) {
@@ -1146,7 +1161,7 @@ namespace Funke {
 			needed = s_Callbacks.GetEditorWindowTypes(buffer.data(), static_cast<int>(buffer.size()));
 		}
 		buffer.resize(std::strlen(buffer.c_str()));
-		return BoltScriptHost::AppendEditorWindowTypes(buffer);
+		return ScriptHosts::AppendEditorWindowTypes(buffer);
 	}
 
 	std::string ScriptEngine::GetPackageScriptTypes()
@@ -1164,14 +1179,14 @@ namespace Funke {
 
 	int ScriptEngine::DrawEditorWindow(const char* typeName)
 	{
-		if (typeName && std::string_view(typeName).starts_with("bolt:")) return BoltScriptHost::DrawEditorWindow(typeName + 5);
+		if (typeName && ScriptHosts::OwnsTypeName(typeName)) return ScriptHosts::DrawEditorWindow(typeName);
 		if (!s_Initialized || !s_Callbacks.DrawEditorWindow || !typeName) return 0;
 		return s_Callbacks.DrawEditorWindow(typeName);
 	}
 
 	void ScriptEngine::CloseEditorWindow(const char* typeName)
 	{
-		if (typeName && std::string_view(typeName).starts_with("bolt:")) return BoltScriptHost::CloseEditorWindow(typeName + 5);
+		if (typeName && ScriptHosts::OwnsTypeName(typeName)) return ScriptHosts::CloseEditorWindow(typeName);
 		if (s_Initialized && s_Callbacks.CloseEditorWindow && typeName) s_Callbacks.CloseEditorWindow(typeName);
 	}
 
@@ -1201,13 +1216,13 @@ namespace Funke {
 
 	void ScriptEngine::PumpCoroutinesUpdate(float deltaTime)
 	{
-		BoltScriptHost::PumpCoroutines(false, deltaTime);
+		ScriptHosts::PumpCoroutines(false, deltaTime);
 		if (s_Initialized && s_Callbacks.PumpCoroutinesUpdate) s_Callbacks.PumpCoroutinesUpdate(deltaTime);
 	}
 
 	void ScriptEngine::PumpCoroutinesFixedUpdate()
 	{
-		BoltScriptHost::PumpCoroutines(true, 0.0f);
+		ScriptHosts::PumpCoroutines(true, 0.0f);
 		if (s_Initialized && s_Callbacks.PumpCoroutinesFixedUpdate) s_Callbacks.PumpCoroutinesFixedUpdate();
 	}
 

@@ -38,3 +38,9 @@
 [submodule "External/JoltPhysics"]
 	path = External/JoltPhysics
 	url = https://github.com/jrouwe/JoltPhysics.git
+[submodule "External/harfbuzz"]
+	path = External/harfbuzz
+	url = https://github.com/harfbuzz/harfbuzz.git
+[submodule "External/SheenBidi"]
+	path = External/SheenBidi
+	url = https://github.com/Tehreer/SheenBidi.git

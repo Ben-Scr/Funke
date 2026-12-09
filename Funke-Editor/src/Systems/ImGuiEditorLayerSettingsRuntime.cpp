@@ -5,10 +5,14 @@
 #include "Core/PlatformShortcuts.hpp"
 #include "Core/Time.hpp"
 #include "Jobs/JobSystem.hpp"
+#include "Gui/ImGuiUtils.hpp"
 #include "Project/ProjectManager.hpp"
+#include "Scene/ComponentRegistry.hpp"
+#include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
 #include "Scripting/ScriptSystem.hpp"
+#include "Utils/StringHelper.hpp"
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cstring>
@@ -17,22 +21,51 @@ namespace Funke {
 	using namespace EditorSettingsUI;
 
 	namespace {
+		// Same axis fields as the Transform position rows.
 		template<size_t N>
 		bool SettingsGravity(const char* label, float (&values)[N]) {
 			static_assert(N == 2 || N == 3);
-			constexpr const char* formats[] = { "X %.2f", "Y %.2f", "Z %.2f" };
+			constexpr const char* axisLabels[] = { "X", "Y", "Z" };
 			EditorUI::BeginSettingsRow(label, ImGui::GetFontSize() * 24.0f);
-			ImGui::PushMultiItemsWidths(static_cast<int>(N), ImGui::CalcItemWidth());
+			const float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+			const float width = std::max(1.0f, (ImGui::CalcItemWidth() - spacing * static_cast<float>(N - 1)) / static_cast<float>(N));
 			bool changed = false;
 			for (size_t axis = 0; axis < N; ++axis) {
-				if (axis > 0) ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+				if (axis > 0) ImGui::SameLine(0.0f, spacing);
 				ImGui::PushID(static_cast<int>(axis));
-				changed |= ImGui::DragFloat("##Value", &values[axis], 0.1f, 0.0f, 0.0f, formats[axis]);
+				changed |= ImGuiUtils::AxisFloatField("##Value", static_cast<int>(axis), axisLabels[axis], &values[axis], width, "%.2f");
 				ImGui::PopID();
-				ImGui::PopItemWidth();
 			}
 			EditorUI::EndSettingsRow();
 			return changed;
+		}
+
+		// Layer masks store indices, so a reorder has to follow through to the entities that are loaded.
+		void RemapLoadedSceneLayers(const PhysicsLayerSettings::IndexMap& map) {
+			const ComponentRegistry& registry = SceneManager::GetComponentRegistry();
+			SceneManager::ForeachLoadedScene([&](Scene& scene) {
+				bool touched = false;
+				for (EntityHandle handle : scene.GetRegistry().view<entt::entity>()) {
+					if (!scene.IsValid(handle)) continue;
+					Entity entity = scene.GetEntity(handle);
+					registry.ForEachComponentInfo([&](const std::type_index&, const ComponentInfo& info) {
+						if (!info.has || !info.has(entity)) return;
+						for (const PropertyDescriptor& property : info.properties) {
+							if (!property.Metadata.IsPhysicsLayerMask || !property.Get || !property.Set) continue;
+							PropertyValue value = property.Get(entity);
+							const uint64_t before = static_cast<uint64_t>(value.IntValue);
+							uint64_t after = PhysicsLayerSettings::RemapMask(before, map);
+							// An entity whose only layer was deleted falls back to Default.
+							if (after == 0 && before != 0 && property.Name != "CollisionMask") after = 1;
+							if (after == before) continue;
+							value.IntValue = static_cast<int64_t>(after);
+							property.Set(entity, value);
+							touched = true;
+						}
+					});
+				}
+				if (touched) scene.MarkDirty();
+			});
 		}
 	}
 
@@ -90,8 +123,14 @@ namespace Funke {
 		if (SectionVisible(SettingsCategory::Physics, "Layers", filterLower)) {
 		if (SettingsSection section{"Layers", filterLower}; section) {
 			ImGui::TextWrapped("Name your layers here, then select them on entities and colliders. Indices stay stable when renamed.");
+			ImGui::TextWrapped("Moving or deleting a layer changes indices: open scenes are updated, other scenes and prefabs keep the old index.");
 			ImGui::TextDisabled("Layer 0 (Default) is built in and cannot be renamed.");
 			static std::string nameError;
+			// Applied after the loop: both reshuffle the rows being drawn.
+			uint32_t moveFrom = 0, moveTo = 0, removeIndex = 0;
+			const float buttonSize = ImGui::GetFrameHeight();
+			const float buttonSpacing = ImGui::GetStyle().ItemInnerSpacing.x;
+			const float buttonsWidth = (buttonSize + buttonSpacing) * 3.0f;
 			for (uint32_t i = 0; i < layers.VisibleCount; ++i) {
 				ImGui::PushID(static_cast<int>(i));
 				char buffer[256];
@@ -99,7 +138,7 @@ namespace Funke {
 				ImGui::AlignTextToFramePadding();
 				ImGui::Text("%02u", i);
 				ImGui::SameLine();
-				ImGui::SetNextItemWidth(-1);
+				ImGui::SetNextItemWidth(-buttonsWidth);
 				ImGui::BeginDisabled(i == 0);
 				const bool enter = ImGui::InputText("##LayerName", buffer, sizeof(buffer), ImGuiInputTextFlags_EnterReturnsTrue);
 				if (enter || ImGui::IsItemDeactivatedAfterEdit()) {
@@ -107,7 +146,27 @@ namespace Funke {
 					else nameError = "Use a unique, non-empty name (up to 63 UTF-8 bytes; no line breaks, tabs or ##).";
 				}
 				ImGui::EndDisabled();
+				if (i > 0) {
+					ImGui::SameLine(0.0f, buttonSpacing);
+					ImGui::BeginDisabled(i <= 1);
+					if (EditorUI::IconButton("##MoveUp", "arrow_up", "Move up")) { moveFrom = i; moveTo = i - 1; }
+					ImGui::EndDisabled();
+					ImGui::SameLine(0.0f, buttonSpacing);
+					ImGui::BeginDisabled(i + 1 >= layers.VisibleCount);
+					if (EditorUI::IconButton("##MoveDown", "arrow_down", "Move down")) { moveFrom = i; moveTo = i + 1; }
+					ImGui::EndDisabled();
+					ImGui::SameLine(0.0f, buttonSpacing);
+					if (EditorUI::IconButton("##Remove", "delete", "Delete layer")) removeIndex = i;
+				}
 				ImGui::PopID();
+			}
+			PhysicsLayerSettings::IndexMap layerMap{};
+			if ((removeIndex > 0 && layers.Remove(removeIndex, layerMap))
+				|| (moveFrom > 0 && layers.Move(moveFrom, moveTo, layerMap))) {
+				RemapLoadedSceneLayers(layerMap);
+				ProjectManager::ApplyPhysicsDefaults();
+				nameError.clear();
+				changed = true;
 			}
 			if (!nameError.empty()) ImGui::TextWrapped("%s", nameError.c_str());
 			ImGui::BeginDisabled(layers.VisibleCount >= PhysicsLayerSettings::Count);
@@ -366,8 +425,8 @@ namespace Funke {
 				discoveredGlobalSystems.insert(scriptEntry.ClassName);
 				const std::string displayName = EditorScriptDiscovery::ClassDisplayName(scriptEntry.ClassName);
 				if (!filter.empty()) {
-					std::string lowerClassName = EditorScriptDiscovery::ToLowerCopy(displayName);
-					std::string lowerPath = EditorScriptDiscovery::ToLowerCopy(scriptEntry.Path.string());
+					std::string lowerClassName = StringHelper::ToLower(displayName);
+					std::string lowerPath = StringHelper::ToLower(scriptEntry.Path.string());
 					if (lowerClassName.find(filter) == std::string::npos
 						&& lowerPath.find(filter) == std::string::npos) {
 						continue;
@@ -390,6 +449,11 @@ namespace Funke {
 					changed = true;
 					outGlobalSystemsChanged = true;
 				}
+			}
+
+			if (discoveredGlobalSystems.empty() && project.GlobalSystems.empty()) {
+				EditorUI::EmptyState("No global systems yet",
+					"Scripts that derive from GlobalSystem show up here and can be switched on per project.");
 			}
 
 			for (auto& registration : project.GlobalSystems) {

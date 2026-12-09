@@ -86,6 +86,24 @@ TEST_CASE("StringHelper::Trim — strips leading/trailing whitespace") {
 	CHECK(StringHelper::Trim("") == "");
 }
 
+TEST_CASE("StringHelper::TrimView — views into the input, full isspace set") {
+	const std::string source = "\v\f key = value \t\r\n";
+	const std::string_view trimmed = StringHelper::TrimView(source);
+	CHECK(trimmed == "key = value");
+	// A view, not a copy: it points into the caller's buffer.
+	CHECK(trimmed.data() == source.data() + 3);
+
+	CHECK(StringHelper::TrimView(" \t ").empty());
+	CHECK(StringHelper::TrimView("").empty());
+}
+
+TEST_CASE("StringHelper::ToLower — accepts string_view and leaves non-ASCII bytes alone") {
+	const std::string_view view = std::string_view("PATH/File.PNG trailing").substr(0, 13);
+	CHECK(StringHelper::ToLower(view) == "path/file.png");
+	// UTF-8 "Ä" (0xC3 0x84) must pass through byte-for-byte.
+	CHECK(StringHelper::ToLower("\xC3\x84X") == "\xC3\x84x");
+}
+
 TEST_CASE("StringHelper::Remove — erases a substring range") {
 	CHECK(StringHelper::Remove("abcdef", 2, 3) == "abf");      // remove "cde"
 	CHECK(StringHelper::Remove("abcdef", 0, 2) == "cdef");     // remove from start

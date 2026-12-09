@@ -470,7 +470,7 @@ namespace Funke {
 			for (const LuaValue& value : modules->Table->Array) {
 				if (value.Kind != LuaValue::Type::String || !EngineModules::FromId(value.String)) {
 					return fail("package '" + manifest.Name + "': unknown engine module '" + value.String
-						+ "' in `modules` (known: Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D)");
+						+ "' in `modules` (known: " + EngineModules::GetKnownIds() + ")");
 				}
 				if (std::find(manifest.Modules.begin(), manifest.Modules.end(), value.String) == manifest.Modules.end()) {
 					manifest.Modules.push_back(value.String);
@@ -493,6 +493,11 @@ namespace Funke {
 					}
 				}
 			}
+		}
+		// A C# layer cannot run without the C# runtime, whether or not the manifest lists the module.
+		if (manifest.HasCSharpLayer) {
+			manifest.Modules.emplace_back(EngineModules::k_IdCSharp);
+			manifest.Modules = EngineModules::Resolve(manifest.Modules);
 		}
 
 		outManifest = std::move(manifest);

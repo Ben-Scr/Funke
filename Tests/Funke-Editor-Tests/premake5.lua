@@ -43,6 +43,7 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-Editor/src/Gui/EditorDockLayout.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Gui/SceneHierarchyState.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/ScriptWindowTypes.cpp"),
+        path.join(ROOT_DIR, "Funke-Editor/src/Scripting/ScriptDiscovery.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/EditorCamera.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/EditorCamera3D.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/Transform3DEditCommand.cpp"),
@@ -65,8 +66,7 @@ project "Funke-Editor-Tests"
 
     -- Link the engine SharedLib (same set the editor uses) so calls into
     -- Funke:: resolve, then add the editor's own src dir so editor headers
-    -- like "Editor/EditorCamera.hpp" and "Scripting/ScriptDiscovery.hpp"
-    -- (header-only) include cleanly.
+    -- like "Editor/EditorCamera.hpp" include cleanly.
     UseDependencySet(Dependency.EditorRuntimeCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())

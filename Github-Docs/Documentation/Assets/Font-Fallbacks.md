@@ -33,9 +33,10 @@ work. Prepare representative text before an interactive scene when needed; see
 [glyph prewarming](../Engine-Core/Glyph-Prewarming.md). Missing/unreadable font
 assets are skipped. Ship font files under licenses that permit distribution.
 
-This feature provides coverage selection. It does not implement bidirectional
-layout, grapheme-aware editing, combining-mark positioning, OpenType shaping or
-color emoji.
+This feature provides coverage selection. Characters taken from a fallback font
+are [shaped](Text-Shaping.md) with that font, so its ligatures, joining forms and
+mark positioning apply. Bidirectional ordering runs over the whole text, across
+fonts. Grapheme-aware editing and color emoji are not implemented.
 
 ## Verification boundary
 

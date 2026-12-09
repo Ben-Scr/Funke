@@ -390,6 +390,10 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		if (const wgpu::Queue queue = WebGPUBackend::GetQueue()) queue.Submit(1, &commands);
 	}
 
+	size_t Texture2D::GetLiveTextureCount() {
+		return g_Textures.size();
+	}
+
 	void Texture2D::ReleaseMipGenResources() {
 		g_MipUploadEncoder = nullptr;
 		g_UploadBatchDepth = 0;
@@ -607,7 +611,8 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		layout.rowsPerImage = static_cast<uint32_t>(rowCount);
 		wgpu::Extent3D size{ static_cast<uint32_t>(m_Width), static_cast<uint32_t>(rowCount), 1 };
 		const auto queue = WebGPUBackend::GetQueue();
-        if (!queue || !WebGPUBackend::IsInitialized()) return false;
+        // A lost device drops WriteTexture silently; the half-written texture must not count as uploaded.
+        if (!queue || !WebGPUBackend::IsInitialized() || WebGPUBackend::IsDeviceLost()) return false;
         queue.WriteTexture(&dst, rgba, byteCount, &layout, &size);
 		FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
 		if (firstRow == m_UploadedRows) m_UploadedRows += rowCount;
@@ -615,7 +620,8 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 	}
 
 	bool Texture2D::FinishUpload() {
-		if (!IsValid() || m_UploadedRows != m_Height || !WebGPUBackend::IsInitialized()) return false;
+		if (!IsValid() || m_UploadedRows != m_Height || !WebGPUBackend::IsInitialized()
+			|| WebGPUBackend::IsDeviceLost()) return false;
 		if (!m_UploadNeedsFinish) return true;
 		auto* slot = TryLookup(m_Tex);
 		if (!slot || !GenerateMipChain(slot->Texture, slot->Texture.GetFormat(), slot->MipLevelCount)) return false;
@@ -632,6 +638,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 			FNK_CORE_WARN_TAG("Texture2D", "CreateFromPixels called before WebGPU backend initialized");
 			return false;
 		}
+		if (WebGPUBackend::IsDeviceLost()) return false;
 
 		const uint32_t maxDimension = WebGPUBackend::GetMaxTextureDimension2D();
 		if (static_cast<uint32_t>(width) > maxDimension || static_cast<uint32_t>(height) > maxDimension) {

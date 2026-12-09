@@ -18,6 +18,12 @@ namespace Funke {
 		}
 	}
 
+	// Types a ScriptLanguageHost runs. ScriptSystem hands them to ScriptHosts and never treats them as managed or
+	// native, also in a build that leaves the host out.
+	inline constexpr bool RunsOnLanguageHost(ScriptType type) {
+		return type == ScriptType::Bolt;
+	}
+
 	inline constexpr bool CanBeManagedScript(ScriptType type) {
 		return type == ScriptType::Managed || type == ScriptType::Unknown;
 	}

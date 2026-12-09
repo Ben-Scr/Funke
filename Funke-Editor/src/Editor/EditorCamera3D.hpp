@@ -3,6 +3,7 @@
 #include "Graphics/Renderer3D.hpp"
 
 #include <glm/glm.hpp>
+#include <optional>
 
 namespace Funke {
 
@@ -16,11 +17,15 @@ namespace Funke {
 			// x = right, y = up, z = forward; settings select local or world up.
 			glm::vec3 Fly{ 0.0f };
 			bool Fast = false;
+			// World centre of the editor selection; Auto mode orbits around it, or flies without one.
+			std::optional<glm::vec3> SelectionPivot;
 		};
 
 		void SetSettings(const EditorCamera3DSettings& settings);
 		void Update(float deltaTime, const Input& input);
 		void Focus(const glm::vec3& target, float radius);
+		// Orbit or Fly; Auto picks one from the input's selection.
+		EditorCamera3DNavigationMode ResolveNavigationMode(const Input& input) const;
 
 		Camera3DView GetView(float aspect) const;
 		glm::mat4 GetWorldMatrix() const;

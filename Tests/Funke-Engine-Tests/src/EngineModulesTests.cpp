@@ -102,7 +102,8 @@ TEST_CASE("EngineModules: projects without a modules field keep both; PrefersThr
 TEST_CASE("EngineModules: diagnostics distinguish unknown disabled and unavailable without activating modules") {
 	ModuleStateRestore restore;
 	EngineModules::Configure({});
-	const std::vector<std::string> selected{ "Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D", "Funke.3d" };
+	const std::vector<std::string> selected{ "Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D",
+		"Funke.Scripting.CSharp", "Funke.Scripting.Bolt", "Funke.3d" };
 	CHECK(EngineModules::GetStatus("Funke.3d", selected) == EngineModules::Status::Unknown);
 	CHECK(EngineModules::GetStatus("", selected) == EngineModules::Status::Unknown);
 	CHECK(EngineModules::GetStatusMessage("Funke.3d", EngineModules::Status::Unknown).find("correct the ID") != std::string::npos);
@@ -603,4 +604,31 @@ TEST_CASE("EngineModules: inactive physics stubs clear outputs within caller cap
 	uint64_t entities[] { 43, 47, 53, 59 };
 	CHECK(bindings.Physics2D_OverlapCircleAll(0, 0, 1, entities + 1, 2) == 0);
 	CHECK(entities[0] == 43); CHECK(entities[1] == 0); CHECK(entities[2] == 0); CHECK(entities[3] == 59);
+}
+
+TEST_CASE("EngineModules: the scripting modules are known, have no runtime variant and expand for older selections") {
+	CHECK(EngineModules::FromId("Funke.Scripting.CSharp") == EngineModule::CSharp);
+	CHECK(EngineModules::FromId("Funke.Scripting.Bolt") == EngineModule::Bolt);
+	for (EngineModule module : { EngineModule::CSharp, EngineModule::Bolt }) {
+		CAPTURE(EngineModules::GetId(module));
+		CHECK(EngineModules::IsScriptingModule(module));
+		CHECK(EngineModules::GetOption(module).empty());
+		CHECK_FALSE(EngineModules::GetDependency(module));
+		CHECK_FALSE(EngineModules::GetDescription(module).empty());
+	}
+	CHECK_FALSE(EngineModules::IsScriptingModule(EngineModule::Physics2D));
+	CHECK(EngineModules::AddLegacyScripting({ "Funke.3D" })
+		== std::vector<std::string>{ "Funke.3D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt" });
+	CHECK(EngineModules::AddLegacyScripting({ "Funke.Scripting.Bolt" })
+		== std::vector<std::string>{ "Funke.Scripting.CSharp", "Funke.Scripting.Bolt" });
+	// The physics expansion of version 1 selections leaves the script languages alone.
+	CHECK(EngineModules::ExpandLegacySelection({ "Funke.2D" }) == std::vector<std::string>{ "Funke.2D", "Funke.Physics2D" });
+	CHECK(EngineModules::GetKnownIds()
+		== "Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D, Funke.Scripting.CSharp, Funke.Scripting.Bolt");
+
+	ModuleStateRestore restore;
+	EngineModules::Configure({ "Funke.Scripting.Bolt" });
+	CHECK(EngineModules::IsActive(EngineModule::Bolt) == EngineModules::IsCompiled(EngineModule::Bolt));
+	CHECK_FALSE(EngineModules::IsActive(EngineModule::CSharp));
+	CHECK_FALSE(EngineModules::IsActive(EngineModule::TwoD));
 }

@@ -5,6 +5,7 @@
 #include "Core/Export.hpp"
 #include "Core/UUID.hpp"
 #include "Graphics/Text/FontHandle.hpp"
+#include "Graphics/Text/TextShaping.hpp"
 
 #include <cstdint>
 #include <string>
@@ -69,6 +70,10 @@ namespace Funke {
         float LineSpacing = 0.0f;
 
         TextAlignment HAlign = TextAlignment::Left;
+
+        // Paragraph base direction for bidirectional text (Arabic, Hebrew mixed with Latin and numbers). Auto takes it
+        // from each paragraph's first strong letter. Alignment stays as set: use Right for right-to-left paragraphs.
+        TextDirection Direction = TextDirection::Auto;
 
         // Middle keeps existing scenes visually identical: single-line UI text was
         // already vertically centred in its rect and world text sat on its anchor.

@@ -127,6 +127,8 @@ namespace Funke {
 			bool flipVertical = false, size_t maxPixels = k_MaxDecodedPixels);
 		// Drops the cached mip-generation pipelines (and their device ref); called from RenderApi::Shutdown.
 		static void ReleaseMipGenResources();
+		// GPU texture slots alive in this module, including private uploads not yet published (leak checks).
+		static size_t GetLiveTextureCount();
 		// Returns the raw WGPUTextureView pointer cast to uint64_t — ImGui reinterpret-casts ImTextureID directly to WGPUTextureView, so this must not be a pool index.
 		uint64_t GetHandle() const { return m_Tex; }
 		Vec2 Size() const { return Vec2{ float(m_Width), float(m_Height) }; }

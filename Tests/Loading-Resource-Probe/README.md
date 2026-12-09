@@ -8,7 +8,8 @@ or an alternative engine/editor build. Normal `Build.ps1` integrity gates remain
 required before using/deploying new engine/editor binaries.
 
 Prerequisites: Visual Studio 2022 C++ tools, CMake 3.25+, existing Release outputs
-under `bin/Release-windows-x86_64`, and the existing Dawn static Release library.
+under `bin/Release-windows-x86_64` (including `SheenBidi`), and the existing Dawn static Release library.
+HarfBuzz builds from `External/harfbuzz` inside the probe, as in the engine.
 `FUNKE_BINARY_ROOT` can select another compatible dependency-output directory.
 Run from the repository root:
 

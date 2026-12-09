@@ -22,6 +22,7 @@
 
 #include <chrono>
 #include <future>
+#include <algorithm>
 #include <memory>
 #include <thread>
 #include <unordered_map>
@@ -30,7 +31,12 @@
 namespace Funke {
 
 	namespace {
-		constexpr size_t k_MaxPreparations = 2;
+		// Concurrent worker decodes. Two serialized PNG/mesh decoding behind a one-step-per-frame pump.
+		size_t MaxPreparations() {
+			static const size_t s_Count = std::clamp<size_t>(std::thread::hardware_concurrency() / 2, 2, 8);
+			return s_Count;
+		}
+		double g_FrameBudgetMs = 2.0;
 		constexpr size_t k_MaxRequests = 256;
 
 		struct PreparedAsset {
@@ -204,6 +210,11 @@ namespace Funke {
 #if FUNKE_WITH_RENDER
 			if (work.Kind == AssetKind::Texture) {
 				if (!prepared.Image) return Publication::Failed;
+				// Dawn turns every upload on a lost device into a silent no-op; never publish what it left behind.
+				if (WebGPUBackend::IsDeviceLost()) {
+					prepared.Error = "GPU device was lost during the texture upload";
+					return Publication::Failed;
+				}
 				const auto& image = *prepared.Image;
 				if (!work.Upload) {
 					LoadingScope timing("Assets.TextureAllocate", budget);
@@ -396,7 +407,16 @@ namespace Funke {
 		return std::this_thread::get_id() == g_MainThread && g_RetainedAssets.contains(assetId);
 	}
 
+	void AssetLoader::SetFrameBudget(double milliseconds) {
+		g_FrameBudgetMs = std::max(0.0, milliseconds);
+	}
+
+	double AssetLoader::GetFrameBudget() {
+		return g_FrameBudgetMs;
+	}
+
 	void AssetLoader::Pump(double budgetMs, size_t maxPublications) {
+		if (budgetMs < 0.0) budgetMs = g_FrameBudgetMs;
 		LoadingScope timing("Assets.Pump", std::max(0.0, budgetMs));
 		if (!IsMainThread()) return;
 #if FUNKE_WITH_RENDER
@@ -404,11 +424,23 @@ namespace Funke {
 #endif
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(std::max(0.0, budgetMs));
 		size_t publications = 0;
+#if !FNK_PLATFORM_HAS_THREADS
+		bool decodedInline = false;
+#endif
 		for (auto it = g_Work.begin(); it != g_Work.end();) {
 			const auto& work = *it;
 			Revalidate(work);
-			if (work->Future.valid() && work->Future.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-				++it; continue;
+			if (work->Future.valid()) {
+				const auto state = work->Future.wait_for(std::chrono::seconds(0));
+#if FNK_PLATFORM_HAS_THREADS
+				if (state != std::future_status::ready) { ++it; continue; }
+#else
+				// No threads: get() below decodes on this thread. One asset per pump, so frames keep coming in between.
+				if (state == std::future_status::deferred) {
+					if (decodedInline) { ++it; continue; }
+					decodedInline = true;
+				}
+#endif
 			}
 			if (!HasObservers(work)) { it = g_Work.erase(it); continue; }
 			if (!work->Future.valid() && !work->Prepared) { ++it; continue; }
@@ -419,7 +451,13 @@ namespace Funke {
 				if (!work->Prepared) work->Prepared = std::make_unique<PreparedAsset>(work->Future.get());
 				if (!Revalidate(work, work->Prepared.get())) { it = g_Work.erase(it); continue; }
 				++publications;
-				const auto result = PublishStep(*work, std::max(0.0, budgetMs));
+				auto result = PublishStep(*work, std::max(0.0, budgetMs));
+				// Keep advancing the same asset (e.g. its next 1 MiB row chunk) while the budget lasts.
+				while (result == Publication::Pending && publications < maxPublications
+					&& std::chrono::steady_clock::now() < deadline) {
+					++publications;
+					result = PublishStep(*work, std::max(0.0, budgetMs));
+				}
 				if (result == Publication::Pending) { ++it; continue; }
 				const bool loaded = result == Publication::Success;
 				Complete(work, loaded ? AssetLoadStatus::Success : AssetLoadStatus::Failed,
@@ -443,13 +481,12 @@ namespace Funke {
 					continue;
 				}
 #if FNK_PLATFORM_HAS_THREADS
-				if (active >= k_MaxPreparations) { ++it; continue; }
+				if (active >= MaxPreparations()) { ++it; continue; }
 				work->Future = std::async(std::launch::async, [preparation = work.get()] { return Prepare(*preparation); });
 				++active;
 #else
-				Complete(work, AssetLoadStatus::Unsupported, "Asynchronous asset loading requires thread support");
-				it = g_Work.erase(it);
-				continue;
+				// Cooperative: prepared by a later Pump on this thread (see the deferred check above).
+				work->Future = std::async(std::launch::deferred, [preparation = work.get()] { return Prepare(*preparation); });
 #endif
 			}
 			catch (const std::exception& error) {

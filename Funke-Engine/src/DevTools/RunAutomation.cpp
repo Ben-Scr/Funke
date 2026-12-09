@@ -14,6 +14,7 @@
 #include "Serialization/Path.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Utils/CharConv.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -141,12 +142,6 @@ namespace Funke {
 			bool WarnedHeadless = false;
 		};
 		State g_State;
-
-		std::string ToLower(std::string_view value) {
-			std::string out(value);
-			std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return out;
-		}
 
 		bool ParseDouble(std::string_view text, double& out) {
 			const char* begin = text.data();
@@ -365,7 +360,7 @@ namespace Funke {
 		bool ReadAction(const Json::Value& step, RunAutomation::Step::Action& out, bool allowMove) {
 			const Json::Value* value = step.FindMember("action");
 			if (!value) return true;
-			const std::string action = ToLower(value->AsStringOr());
+			const std::string action = StringHelper::ToLower(value->AsStringOr());
 			if (action == "press" || action == "click" || action == "tap") out = RunAutomation::Step::Action::Press;
 			else if (action == "down") out = RunAutomation::Step::Action::Down;
 			else if (action == "up") out = RunAutomation::Step::Action::Up;
@@ -383,7 +378,7 @@ namespace Funke {
 		}
 		if (trimmed.empty()) return false;
 		out.Text = trimmed;
-		const std::string lower = ToLower(trimmed);
+		const std::string lower = StringHelper::ToLower(trimmed);
 		double value = 0.0;
 		if (lower.back() == 'f') {
 			if (!ParseDouble(std::string_view(lower).substr(0, lower.size() - 1), value) || value < 0.0 || value > 1000000000 || std::floor(value) != value) return false;
@@ -423,7 +418,7 @@ namespace Funke {
 			{ "leftbracket", KeyCode::LeftBracket }, { "rightbracket", KeyCode::RightBracket }, { "backslash", KeyCode::Backslash },
 			{ "capslock", KeyCode::CapsLock }, { "pause", KeyCode::Pause },
 		};
-		const std::string lower = ToLower(name);
+		const std::string lower = StringHelper::ToLower(name);
 		if (lower.empty()) return -1;
 		for (const NamedKey& entry : k_Names) {
 			if (lower == entry.Name) return static_cast<int>(entry.Key);
@@ -447,7 +442,7 @@ namespace Funke {
 	}
 
 	int RunAutomation::ParseMouseButton(std::string_view name) {
-		const std::string lower = ToLower(name);
+		const std::string lower = StringHelper::ToLower(name);
 		if (lower == "left" || lower == "0") return 0;
 		if (lower == "right" || lower == "1") return 1;
 		if (lower == "middle" || lower == "2") return 2;
@@ -538,14 +533,14 @@ namespace Funke {
 					static constexpr std::string_view names[] = { "a", "b", "x", "y", "leftbumper", "rightbumper", "back", "start", "guide", "leftthumb", "rightthumb", "dpadup", "dpadright", "dpaddown", "dpadleft" };
 					step.Type = Step::Kind::GamepadButton;
 					step.Code = -1;
-					for (int i = 0; i < std::size(names); ++i) if (names[i] == ToLower(button->AsStringOr())) step.Code = i;
+					for (int i = 0; i < std::size(names); ++i) if (names[i] == StringHelper::ToLower(button->AsStringOr())) step.Code = i;
 					if (step.Code < 0 || !ReadAction(*pad, step.Act, false)) { outError = where + "unknown gamepad button/action"; return false; }
 				}
 				else if (const auto* axis = pad->FindMember("axis")) {
 					static constexpr std::string_view names[] = { "leftx", "lefty", "rightx", "righty", "lefttrigger", "righttrigger" };
 					step.Type = Step::Kind::GamepadAxis;
 					step.Code = -1;
-					for (int i = 0; i < std::size(names); ++i) if (names[i] == ToLower(axis->AsStringOr())) step.Code = i;
+					for (int i = 0; i < std::size(names); ++i) if (names[i] == StringHelper::ToLower(axis->AsStringOr())) step.Code = i;
 					const auto* value = pad->FindMember("value");
 					const double axisValue = value ? value->AsDoubleOr(NAN) : NAN;
 					if (step.Code < 0 || !std::isfinite(axisValue) || axisValue < -1 || axisValue > 1) { outError = where + "gamepad axis requires a value in [-1,1]"; return false; }

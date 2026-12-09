@@ -16,6 +16,8 @@ namespace Funke::FontRaster {
 	};
 
 	FUNKE_API bool Rasterize(std::span<const uint8_t> bytes, float pixelSize, uint32_t codepoint, Glyph& out);
+	// The same by glyph index (what shaping returns); out.Codepoint stays 0.
+	FUNKE_API bool RasterizeGlyphIndex(std::span<const uint8_t> bytes, float pixelSize, uint32_t glyphIndex, Glyph& out);
 
 	class AtlasShelf {
 	public:

@@ -68,7 +68,6 @@ namespace Funke {
 		bool ShouldIgnoreDirectory(const std::filesystem::path& directoryPath) const;
 
 		static std::string NormalizeKey(const std::filesystem::path& path);
-		static std::string ToLowerCopy(std::string value);
 		static bool LooksLikeDirectory(const std::filesystem::path& path);
 
 		std::vector<WatchTarget> m_Targets;

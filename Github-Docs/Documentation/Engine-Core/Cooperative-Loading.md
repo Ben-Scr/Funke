@@ -10,9 +10,15 @@ describe its queue-management benefit separately from decode/upload latency.
 
 ## Texture publication
 
-`AssetLoader::Pump(milliseconds, maxPublications)` advances at most
-`maxPublications` publication **steps**, with at most one step per pending asset
-in that pump. The default remains one step and 2 ms. A texture progresses through:
+`AssetLoader::Pump(milliseconds, maxPublications)` advances publication **steps**
+until the budget is spent: at least one step, at most `maxPublications`. An asset
+keeps advancing within one pump (a 4096² texture's 1 MiB transfers no longer need
+one frame each). Without arguments, `Pump` uses the frame budget from
+`AssetLoader::SetFrameBudget` (2 ms by default) and no step limit. Up to half the
+CPU threads (2–8) decode assets at once, and a loading scene keeps up to 64 asset
+requests in flight. While the editor's startup splash covers the window, the asset
+and scene budgets rise to 24 ms per frame and 4096 entities, then return to their
+previous values. A texture progresses through:
 
 1. Worker-side file decoding and metadata preparation.
 2. Main-thread creation of a private texture.
@@ -164,19 +170,60 @@ and the driver are in the
 
 Next optimizations, by measured cost: make `LoadAsync` requests cheaper or spread them across
 frames (about 0.4 ms each); split prefab instance fixups; instrument the remaining `Scene.Pump`
-sections before changing cold prefab loading; let cheap texture steps share a pump (a 4096²
-texture needs 75 frames at one step per frame although its steps use under 0.3 ms); and move
-texture allocation off the critical frame.
+sections before changing cold prefab loading; and move texture allocation off the critical frame.
+Cheap texture steps now share a pump (8 December); the figures above predate that change.
 
 **Resource cases on real devices:** with the DLL preloading that `WebGPUApi` performs, the
 [focused probe](../../../Tests/Loading-Resource-Probe/README.md) now creates real devices. On
 D3D12 (86 assertions) and Vulkan (AMD driver 26.11.2, 86 assertions) the three resource cases
 passed: chunked publication with cancellation, partial transfers interrupted by cache invalidation,
 source deletion, an unavailable backend or a project switch, and mixed-script fonts. In every
-interrupted case nothing was published and no backend error remained. Real driver failures
-(device loss) were not injected.
+interrupted case nothing was published and no backend error remained. A real device loss is
+covered [since 2026-12-08](#device-loss-during-texture-publication-2026-12-08).
 
 **Visible result:** an additive scene with two 4096² sprites, one imported with `Bilinear`
 (mipmapped) and one with `Point`, rendered completely in the editor's play view. In the same
 region the point-sampled checker kept a higher contrast (standard deviation 95.5 versus 79.7), so
 the import metadata reached the sampler.
+
+## Device loss during texture publication (2026-12-08)
+
+`WebGPUBackend::ForceDeviceLoss` causes a real Dawn device loss (`wgpu::Device::ForceLoss`) on the
+engine's own device; `WebGPUBackend::IsDeviceLost` polls the device's lost future. The GPU doctest
+`GPU device loss during a chunked texture upload publishes nothing partial`
+(`Tests/Funke-Engine-Tests/src/TextureDeviceLossTests.cpp`) publishes a small texture, starts a
+1024×1025 texture (five 1 MiB transfers), stops it after the first transfer, forces the loss and
+keeps pumping. Run it with `FUNKE_TEST_RENDER_GPU=1` and `FUNKE_TEST_GPU_BACKEND=Direct3D12` or
+`Vulkan`. On the RX 7800 XT both backends passed (30 assertions each).
+
+- **Before the fix:** after a loss Dawn turns every `WriteTexture` and mip pass into a silent no-op
+  and reports no error. The loader therefore "finished" the four missing transfers and published
+  the never-completed texture as `Success`; loads started later published textures that were never
+  written.
+- **Now:** `Texture2D::CreateForUpload`, `UploadRows` and `FinishUpload` fail on a lost device, and
+  the loader checks the device before every texture step. The pending load ends as `Failed`
+  ("GPU device was lost during the texture upload"), no transfer runs after the loss, no cache entry
+  is created, and the private texture is released in the same pump (the live GPU texture count
+  returns to its value before the load). Loads started after the loss fail the same way.
+- **Existing cache entries:** the engine does not recreate a lost device. Entries published before
+  the loss keep their handle, `Texture2D` object, GPU view and path lookup, and can still be
+  unloaded. Their GPU memory belongs to the lost device, though, so neither old nor new textures can
+  be drawn or read back until the application restarts. "Intact" means consistent bookkeeping, not
+  renderable content.
+- **Not covered:** device recreation with re-upload of the cache. Driver-initiated losses (TDR,
+  adapter removal) reach the same Dawn lost state but were not triggered from outside.
+
+## Platforms without threads (Web), 2026-12-09
+
+Browser builds have no worker threads. Until now, asynchronous scene and asset loading failed there ("requires thread support"). The same operation IDs, progress, cancellation and failure rules now apply, with the worker steps run cooperatively on the main thread:
+
+| Step | With threads | Without threads |
+|---|---|---|
+| Scene file parse | Worker | Deferred to the next pump, then run on the main thread: one scene load's files per pump |
+| Prefab preparation | Worker | The same, one batch of the scene's pending prefabs per pump |
+| Asset decode (texture, audio, font, mesh) | Up to the worker limit in parallel | One asset per pump on the main thread |
+| Entity construction, texture upload, activation | Cooperative batches (unchanged) | Unchanged |
+
+The frame loop runs between those steps, so the page stays responsive, but nothing is preempted: one large scene file, prefab batch or image blocks for its own parse or decode time. No frame-time figure is claimed for Web.
+
+Checked in headless Chrome 158 on a real export without threads (`scripts/dev/WebSmoke.ps1`, case `async-loading`): a 300-entity additive scene loaded over 9 frames with all progress phases reported, `AssetManager.LoadAsync<Texture>` succeeded, a missing scene returned null with the loaded scenes intact, a cancelled load was reported as cancelled and activated nothing, and `PreloadSceneAsync` followed by `ActivateAsync` worked. A game streaming 36 additive chunk scenes through `Funke.WorldStreaming` ran with the same counts as on Windows. Desktop behavior is unchanged (39 async and scene-loading engine tests pass).

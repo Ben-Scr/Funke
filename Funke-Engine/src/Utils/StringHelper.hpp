@@ -1,7 +1,10 @@
 #pragma once
+#include "Core/Export.hpp"
+
 #include <cstddef>
 #include <string>
 #include <algorithm>
+#include <cctype>
 #include <sstream>
 #include <iomanip>
 #include <cmath>
@@ -55,16 +58,17 @@ namespace Funke {
 			return oss.str();
 		}
 
-		static std::string ToLower(const std::string& str) {
-			std::string result = str;
+		// Byte-wise C-locale case mapping; UTF-8 multibyte sequences pass through unchanged.
+		static std::string ToLower(std::string_view str) {
+			std::string result(str);
 			std::transform(result.begin(), result.end(), result.begin(),
-				[](unsigned char c) { return std::tolower(c); });
+				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			return result;
 		}
-		static std::string ToUpper(const std::string& str) {
-			std::string result = str;
+		static std::string ToUpper(std::string_view str) {
+			std::string result(str);
 			std::transform(result.begin(), result.end(), result.begin(),
-				[](unsigned char c) { return std::toupper(c); });
+				[](unsigned char c) { return static_cast<char>(std::toupper(c)); });
 			return result;
 		}
 
@@ -92,13 +96,19 @@ namespace Funke {
 			return result;
 		}
 
-		static std::string Trim(const std::string& str) {
-			const std::string whitespace = " \n\r\t\f\v";
-			size_t start = str.find_first_not_of(whitespace);
-			if (start == std::string::npos)
-				return ""; // Info: All whitespace
-			size_t end = str.find_last_not_of(whitespace);
+		// Strips the std::isspace set (" \t\n\v\f\r") from both ends without copying.
+		static std::string_view TrimView(std::string_view str) {
+			constexpr std::string_view whitespace = " \n\r\t\f\v";
+			const size_t start = str.find_first_not_of(whitespace);
+			if (start == std::string_view::npos) {
+				return {};
+			}
+			const size_t end = str.find_last_not_of(whitespace);
 			return str.substr(start, end - start + 1);
+		}
+
+		static std::string Trim(std::string_view str) {
+			return std::string(TrimView(str));
 		}
 
 

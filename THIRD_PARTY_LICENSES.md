@@ -19,6 +19,8 @@ Inventory of the 2026.1.0-beta.1 artifacts and open license items: [License-Inve
 | EnTT | MIT | Copyright (c) 2017-2026 Michele Caini | [External/entt/LICENSE](External/entt/LICENSE) |
 | Jolt Physics | MIT | Copyright (c) 2021 Jorrit Rouwe | [External/JoltPhysics/LICENSE](External/JoltPhysics/LICENSE) |
 | GLM | MIT / "Happy Bunny" | Copyright (c) 2005 G-Truc Creation | [External/glm/copying.txt](External/glm/copying.txt) |
+| HarfBuzz 15.2.0 | "Old MIT" | Copyright © 2010-2022 Google, Inc. and the other contributors listed in COPYING | [External/harfbuzz/COPYING](External/harfbuzz/COPYING) |
+| SheenBidi 3.1.0 | Apache-2.0 | Copyright (C) 2014-2026 Muhammad Tayyab Akram (see NOTICE) | [External/SheenBidi/LICENSE](External/SheenBidi/LICENSE), [NOTICE](External/SheenBidi/NOTICE) |
 | Dear ImGui | MIT | Copyright (c) 2014-2026 Omar Cornut | [External/imgui/LICENSE.txt](External/imgui/LICENSE.txt) |
 | ImGuizmo | MIT | Copyright (c) 2016 Cedric Guillemet | [External/ImGuizmo/LICENSE](External/ImGuizmo/LICENSE) |
 | magic_enum | MIT | Copyright (c) 2019-2024 Daniil Goncharov | [External/magic_enum/LICENSE](External/magic_enum/LICENSE) |

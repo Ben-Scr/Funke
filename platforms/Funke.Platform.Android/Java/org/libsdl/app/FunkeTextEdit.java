@@ -3,6 +3,7 @@ package org.libsdl.app;
 import android.content.Context;
 import android.text.Editable;
 import android.text.Selection;
+import android.view.KeyEvent;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
@@ -83,6 +84,28 @@ public final class FunkeTextEdit extends SDLDummyEdit {
                 return true;
             }
             return super.commitText(value, newCursorPosition);
+        }
+
+        // Delete keys from the keyboard edit this text directly. As engine Backspace presses they came back
+        // through setField, and its restartInput ended the keyboard's key repeat after one character.
+        @Override public boolean sendKeyEvent(KeyEvent event) {
+            int code = event.getKeyCode();
+            if (code != KeyEvent.KEYCODE_DEL && code != KeyEvent.KEYCODE_FORWARD_DEL) return super.sendKeyEvent(event);
+            if (event.getAction() == KeyEvent.ACTION_DOWN) deleteAtCaret(code == KeyEvent.KEYCODE_DEL);
+            return true;
+        }
+
+        private void deleteAtCaret(boolean backward) {
+            beginBatchEdit();
+            Editable content = getEditable();
+            int start = Selection.getSelectionStart(content), end = Selection.getSelectionEnd(content);
+            if (start >= 0 && end >= 0) {
+                int from = Math.min(start, end), to = Math.max(start, end);
+                if (from == to && backward && from > 0) from = Character.offsetByCodePoints(content, from, -1);
+                else if (from == to && !backward && to < content.length()) to = Character.offsetByCodePoints(content, to, 1);
+                if (from < to) content.delete(from, to);
+            }
+            endBatchEdit();
         }
 
         @Override public boolean beginBatchEdit() { ++batchDepth; return true; }

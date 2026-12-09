@@ -22,6 +22,7 @@ The build request (written by the editor) is a JSON file:
       "company": "Company", "iconPath": "<png or empty>",
       "entityBits": 20,
       "modules": ["Funke.2D", "Funke.3D"],   // engine feature modules; absent = all
+      "scripting": ["csharp", "bolt"],       // enabled script languages; absent = all
       "options": { ... free-form, platform specific ... }
     }
 """
@@ -39,6 +40,7 @@ from typing import Any, Callable
 
 PROTOCOL_VERSION = 1
 MODULE_IDS = ("Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D")
+SCRIPT_LANGUAGES = ("csharp", "bolt")
 
 
 def resolve_modules(modules: list[str], version: int = 2) -> list[str]:
@@ -53,6 +55,12 @@ def resolve_modules(modules: list[str], version: int = 2) -> list[str]:
         if physics in selected:
             selected.add(dimension)
     return [m for m in MODULE_IDS if m in selected]
+
+
+def resolve_scripting(languages: Any) -> list[str]:
+    if not isinstance(languages, list) or any(language not in SCRIPT_LANGUAGES for language in languages):
+        raise BuilderError("Invalid script languages; expected a list of 'csharp' and 'bolt'.")
+    return [language for language in SCRIPT_LANGUAGES if language in languages]
 
 
 
@@ -94,6 +102,12 @@ class BuildRequest:
     options: dict[str, Any] = field(default_factory=dict)
     # Engine feature modules (Funke-Engine/EngineModules.json) the game uses; None = all of them.
     modules: list[str] | None = None
+    # Script languages the project enables; None = all (a request from before the field existed).
+    scripting: list[str] | None = None
+
+    def uses_scripting(self, language: str) -> bool:
+        """False when the project switched the language off: its runtime stays out of the build."""
+        return self.scripting is None or language in self.scripting
 
     @property
     def is_release(self) -> bool:
@@ -102,15 +116,22 @@ class BuildRequest:
     @property
     def modules_key(self) -> str:
         """Part of a build-cache directory name: one cache per engine-module combination."""
+        # A build without a script language host is a different engine: -nocsharp / -nobolt get their own cache.
+        scripting = getattr(self, "scripting", None)
+        languages = "".join(f"-no{language}" for language in SCRIPT_LANGUAGES if scripting is not None and language not in scripting)
         if self.modules is None:
-            return "v2-all"
-        return "v2-" + ("-".join(m.removeprefix("Funke.").lower() for m in resolve_modules(self.modules)) or "nomodules")
+            return "v2-all" + languages
+        return "v2-" + ("-".join(m.removeprefix("Funke.").lower() for m in resolve_modules(self.modules)) or "nomodules") + languages
 
     def cmake_module_args(self) -> list[str]:
-        """funke_add_engine(MODULES ...) input; "none" selects no module (an empty list would mean all)."""
-        if self.modules is None:
-            return []
-        return ["-DFUNKE_ENGINE_MODULES=" + (";".join(resolve_modules(self.modules)) if self.modules else "none")]
+        """funke_add_engine(MODULES ... SCRIPTING ...) input; "none" selects nothing (an empty list would mean all)."""
+        args = []
+        if self.modules is not None:
+            args.append("-DFUNKE_ENGINE_MODULES=" + (";".join(resolve_modules(self.modules)) if self.modules else "none"))
+        scripting = getattr(self, "scripting", None)
+        if scripting is not None:
+            args.append("-DFUNKE_SCRIPT_LANGUAGES=" + (";".join(scripting) if scripting else "none"))
+        return args
 
     def option(self, name: str, default: str = "") -> str:
         """A build option as text. "env:NAME" reads the environment, so secrets such as signing
@@ -147,6 +168,7 @@ class BuildRequest:
             entity_bits=int(data.get("entityBits", 20)),
             options=data.get("options") or {},
             modules=resolve_modules(data["modules"], data.get("moduleRequirementsVersion", 1)) if "modules" in data else None,
+            scripting=resolve_scripting(data["scripting"]) if "scripting" in data else None,
         )
 
 

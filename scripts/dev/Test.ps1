@@ -45,6 +45,23 @@ if (-not $NoBuild) {
 $failed = $false
 Push-Location $repoRoot
 try {
+    # The doctest suites are separate processes: start them all at once (the editor suite used to wait
+    # for the engine suite), then report them in order below.
+    $running = @{}
+    foreach ($s in $Suite) {
+        if ($s -eq "CSharp" -or $List) { continue }
+        $name = "Funke-$s-Tests"
+        $exe = Join-Path $repoRoot "bin\$Config-windows-x86_64\$name\$name.exe"
+        if (-not (Test-Path -LiteralPath $exe)) { continue }
+        $docArgs = @("--no-intro", "--no-version")
+        if ($Filter) { $docArgs += "--test-case=`"$Filter`"" }
+        $stdout = Join-Path $repoRoot "bin-int\_agent\test-$s.stdout.txt"
+        $stderr = Join-Path $repoRoot "bin-int\_agent\test-$s.stderr.txt"
+        $process = Start-Process -FilePath $exe -ArgumentList $docArgs -NoNewWindow -PassThru `
+            -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        [void]$process.Handle  # without a cached handle ExitCode stays empty after exit
+        $running[$s] = [pscustomobject]@{ Process = $process; Stdout = $stdout; Stderr = $stderr }
+    }
     foreach ($s in $Suite) {
         if ($s -eq "CSharp") {
             $csArgs = @("test", "Tests\Funke-ScriptCore-Tests\Funke-ScriptCore-Tests.csproj", "-c", $Config, "--nologo", "-v", "q")
@@ -67,14 +84,28 @@ try {
         $name = "Funke-$s-Tests"
         $exe = Join-Path $repoRoot "bin\$Config-windows-x86_64\$name\$name.exe"
         if (-not (Test-Path -LiteralPath $exe)) { Write-Host "[test] missing $exe" -ForegroundColor Red; $failed = $true; continue }
-        $docArgs = @("--no-intro", "--no-version")
-        if ($List) { $docArgs += "--list-test-cases" }
-        if ($Filter) { $docArgs += "--test-case=$Filter" }
-        $out = & $exe @docArgs 2>&1 | ForEach-Object { "$_" }
-        $code = $LASTEXITCODE
+        if ($running.ContainsKey($s)) {
+            $run = $running[$s]
+            $run.Process.WaitForExit()
+            $code = $run.Process.ExitCode
+            $out = @(Get-Content -LiteralPath $run.Stdout -ErrorAction SilentlyContinue) + @(Get-Content -LiteralPath $run.Stderr -ErrorAction SilentlyContinue)
+            Remove-Item -LiteralPath $run.Stdout, $run.Stderr -ErrorAction SilentlyContinue
+        }
+        else {
+            $docArgs = @("--no-intro", "--no-version")
+            if ($List) { $docArgs += "--list-test-cases" }
+            if ($Filter) { $docArgs += "--test-case=$Filter" }
+            $out = & $exe @docArgs 2>&1 | ForEach-Object { "$_" }
+            $code = $LASTEXITCODE
+        }
         $log = Join-Path $repoRoot "bin-int\_agent\test-$s.log"
-        [System.IO.File]::WriteAllLines($log, [string[]]$out)
+        # A suite that dies before main() prints nothing; still report its exit code below.
+        [System.IO.File]::WriteAllLines($log, [string[]]@($out))
         if ($VerboseOutput -or $List) { $out | Write-Host }
+        elseif ($code -eq 0) {
+            # Success: the totals only. Skip messages and probe printouts are in the log for -VerboseOutput.
+            $out | Where-Object { $_ -match '^\[doctest\] test cases:' } | Select-Object -Last 1 | Write-Host
+        }
         else {
             # The engine logs to stdout; keep only doctest's own lines (failures carry file:line).
             $out | Where-Object { $_ -notmatch '^\[\d\d:\d\d:\d\d\] \[' -and $_ -notmatch '^=+$' -and $_.Trim() } | Write-Host

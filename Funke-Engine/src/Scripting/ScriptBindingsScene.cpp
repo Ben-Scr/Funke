@@ -176,6 +176,14 @@ namespace Funke {
 		return static_cast<int>(RenderSettings::Apply(settings));
 	}
 
+	static int Funke_RenderSettings_GetShadowCascades() {
+		return RenderSettings::GetShadowCascades();
+	}
+
+	static int Funke_RenderSettings_ApplyShadowCascades(int cascades) {
+		return static_cast<int>(RenderSettings::SetShadowCascades(cascades));
+	}
+
 	static int Funke_RenderSettings_ResetToDefaults() {
 		return static_cast<int>(RenderSettings::ResetToDefaults());
 	}
@@ -1040,6 +1048,8 @@ namespace Funke {
 		b.Audio_SetMasterVolume = FNK_GUARDED_BINDING(Funke_Audio_SetMasterVolume);
 		b.RenderSettings_GetAnimation = FNK_GUARDED_BINDING(Funke_RenderSettings_GetAnimation);
 		b.RenderSettings_ApplyAnimation = FNK_GUARDED_BINDING(Funke_RenderSettings_ApplyAnimation);
+		b.RenderSettings_GetShadowCascades = FNK_GUARDED_BINDING(Funke_RenderSettings_GetShadowCascades);
+		b.RenderSettings_ApplyShadowCascades = FNK_GUARDED_BINDING(Funke_RenderSettings_ApplyShadowCascades);
 		b.Application_RequestPermission = FNK_GUARDED_BINDING(Funke_Application_RequestPermission);
 		b.Application_GetPermissionState = FNK_GUARDED_BINDING(Funke_Application_GetPermissionState);
 		b.AudioStream_Open = FNK_GUARDED_BINDING(Funke_AudioStream_Open);

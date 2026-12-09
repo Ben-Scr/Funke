@@ -57,6 +57,7 @@ namespace Funke {
         float LineSpacing = 0.0f;
         Color Tint{};
         TextAlignment Align = TextAlignment::Left;
+        TextDirection Direction = TextDirection::Auto;
         // Distributes a multi-line block above/below cmd.Y. Top is the natural
         // "Y is the first baseline" default that single-line callers (gizmos) assume.
         TextVerticalAlignment VAlign = TextVerticalAlignment::Top;
@@ -130,7 +131,8 @@ namespace Funke {
         // to split on '\n' only.
         static void ComputeVisualLines(Font& font, std::string_view text, float letterSpacing,
         	TextWrapMode wrapMode, float wrapWidthPixels,
-            std::vector<std::pair<size_t, size_t>>& out, bool bold = false);
+            std::vector<std::pair<size_t, size_t>>& out, bool bold = false,
+            TextDirection direction = TextDirection::Auto);
 
         // Drop GL state. Must run while the GL context is still alive.
         void Shutdown();

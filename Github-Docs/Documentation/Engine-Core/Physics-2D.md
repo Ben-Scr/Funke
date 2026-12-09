@@ -10,7 +10,7 @@ Enable `Funke.Physics2D` to use this simulation. It also enables `Funke.2D`; sel
 
 | Component | What it does |
 |---|---|
-| **Rigidbody 2D** | Body Type, Mass (pinned) or automatic mass from the colliders' density, Gravity Scale, Freeze Position X/Y, Freeze Rotation, Linear Damping (default 0.1), Angular Damping (both slow Dynamic bodies only; a Kinematic body keeps the velocity a script gives it), Continuous (Bullet) for fast bodies. C#: `Inertia`, `LocalCenterOfMass`, `WorldCenterOfMass`, `ApplyForceAtPoint`, `ApplyImpulseAtPoint`, `ApplyTorque`, `ApplyAngularImpulse`. |
+| **Rigidbody 2D** | Body Type, Mass (pinned) or automatic mass from the colliders' density, Gravity Scale, Freeze Position X/Y, Freeze Rotation, Linear Damping (default 0.1), Angular Damping (both slow Dynamic bodies only; a Kinematic body keeps the velocity a script gives it), Continuous (Bullet) for fast bodies, **Interpolate** (on by default, see below). C#: `Interpolate`, `Inertia`, `LocalCenterOfMass`, `WorldCenterOfMass`, `ApplyForceAtPoint`, `ApplyImpulseAtPoint`, `ApplyTorque`, `ApplyAngularImpulse`. |
 | **Box Collider 2D** | Box with **Offset** and **Size**. |
 | **Circle Collider 2D** | Circle with **Offset** and **Radius**. |
 | **Polygon Collider 2D** | One or more outlines (paths), see below. |
@@ -19,6 +19,15 @@ Enable `Funke.Physics2D` to use this simulation. It also enables `Funke.2D`; sel
 | **Weld Joint 2D** | Glues two bodies together, rigid or springy. |
 
 An entity has at most one collider. Every collider has **Sensor**, **Contact Events**, **Friction**, **Bounciness**, **Density** (mass per area, default 1), **Layer**, **Collides With** and **Group Index** (Box2D groups: colliders with the same negative group never touch, for example the parts of one ragdoll or vehicle; the same positive group always touches; 0 leaves it to the layers). A Rigidbody 2D whose mass was never set weighs the sum of its colliders' density × area; setting **Mass** pins it.
+
+### Interpolate
+
+Physics steps at the fixed tick rate (50 Hz by default), usually slower than the screen refreshes, so a body would move in visible steps and a camera following it would stutter. With **Interpolate** on, a dynamic or kinematic body's Transform 2D is blended between its last two physics steps every frame, before transforms propagate and scripts run: the body, its children and a camera that follows it in `OnUpdate` move smoothly. The cost is one physics step of visual delay.
+
+- In `OnFixedUpdate` (and in collision callbacks) the Transform 2D holds the exact physics pose; in `OnUpdate` it holds the drawn pose.
+- Setting the position or rotation from a script still teleports the body. That frame shows the new pose as it is, and the next step does not sweep in from the old place.
+- Move bodies with velocities or forces. A script that adds to `Transform2D.Position` of a dynamic body every `OnUpdate` builds on the drawn pose and loses part of each physics step; do that in `OnFixedUpdate`, or turn Interpolate off for that body.
+- Scene key `"interpolate": false` (written only when off); C# `Rigidbody2D.Interpolate`. Bodies of the Funke.Physics package are not interpolated.
 
 ## Polygon Collider 2D
 

@@ -2,6 +2,7 @@
 
 #include <doctest/doctest.h>
 #include "Core/Application.hpp"
+#include "Project/FunkeProject.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
 #include "Scripting/NativeScriptHost.hpp"
 #include "Scripting/ScriptSystem.hpp"

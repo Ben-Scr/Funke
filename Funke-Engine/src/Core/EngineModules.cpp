@@ -7,7 +7,8 @@
 namespace Funke {
 
 	namespace {
-		std::atomic<bool> s_Active[std::size(k_AllEngineModules)] = { FUNKE_WITH_2D != 0, FUNKE_WITH_3D != 0, FUNKE_WITH_PHYSICS2D != 0, FUNKE_WITH_PHYSICS3D != 0 };
+		std::atomic<bool> s_Active[std::size(k_AllEngineModules)] = { FUNKE_WITH_2D != 0, FUNKE_WITH_3D != 0, FUNKE_WITH_PHYSICS2D != 0, FUNKE_WITH_PHYSICS3D != 0,
+			FUNKE_WITH_CSHARP != 0, FUNKE_WITH_BOLT != 0 };
 
 		size_t IndexOf(EngineModule module) {
 			return static_cast<size_t>(module);
@@ -20,6 +21,8 @@ namespace Funke {
 			case EngineModule::ThreeD: return k_Id3D;
 			case EngineModule::Physics2D: return k_IdPhysics2D;
 			case EngineModule::Physics3D: return k_IdPhysics3D;
+			case EngineModule::CSharp: return k_IdCSharp;
+			case EngineModule::Bolt: return k_IdBolt;
 		}
 		return {};
 	}
@@ -30,6 +33,8 @@ namespace Funke {
 			case EngineModule::ThreeD: return "3d";
 			case EngineModule::Physics2D: return "physics2d";
 			case EngineModule::Physics3D: return "physics3d";
+			case EngineModule::CSharp:
+			case EngineModule::Bolt: return {};
 		}
 		return {};
 	}
@@ -42,6 +47,10 @@ namespace Funke {
 				return "3D worlds: Transform 3D, meshes and materials, lights and sky, 3D particles.";
 			case EngineModule::Physics2D: return "2D physics (Box2D): bodies, colliders, joints and queries. Requires Funke.2D.";
 			case EngineModule::Physics3D: return "3D physics (Jolt): bodies, colliders and queries. Requires Funke.3D.";
+			case EngineModule::CSharp:
+				return "C# scripts and packages with a C# layer. Off: the .NET runtime never starts and is left out of exports.";
+			case EngineModule::Bolt:
+				return "Bolt scripts. Off: the editor writes no Bolt project files and exports carry no Bolt code.";
 		}
 		return {};
 	}
@@ -51,6 +60,14 @@ namespace Funke {
 			if (GetId(module) == id) return module;
 		}
 		return std::nullopt;
+	}
+
+	std::string EngineModules::GetKnownIds() {
+		std::string ids;
+		for (EngineModule module : k_AllEngineModules) {
+			ids += (ids.empty() ? "" : ", ") + std::string(GetId(module));
+		}
+		return ids;
 	}
 
 	std::optional<EngineModule> EngineModules::GetSerializedPhysicsModule(std::string_view component) {
@@ -101,6 +118,13 @@ namespace Funke {
 		return Resolve(result);
 	}
 
+	std::vector<std::string> EngineModules::AddLegacyScripting(const std::vector<std::string>& moduleIds) {
+		auto result = moduleIds;
+		result.emplace_back(k_IdCSharp);
+		result.emplace_back(k_IdBolt);
+		return Resolve(result);
+	}
+
 	EngineModules::Status EngineModules::GetStatus(std::string_view id, const std::vector<std::string>& moduleIds) {
 		const std::optional<EngineModule> module = FromId(id);
 		if (!module) return Status::Unknown;
@@ -123,7 +147,7 @@ namespace Funke {
 		const std::string name(id);
 		switch (status) {
 			case Status::Unknown:
-				return "Unknown engine module '" + name + "'; correct the ID (known: Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D).";
+				return "Unknown engine module '" + name + "'; correct the ID (known: " + GetKnownIds() + ").";
 			case Status::NotCompiled:
 				return "Engine module '" + name + "' is not compiled into this engine; use a build containing it, "
 					"or remove it from project.json modules and dependent content/packages.";

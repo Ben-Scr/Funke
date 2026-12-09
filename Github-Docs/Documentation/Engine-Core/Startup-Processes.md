@@ -79,6 +79,17 @@ The runtime mounts any asset bundles before reading `project.json`. This file su
 
 Some of these can be turned off through the application's configuration (for example, a headless server build may disable the window and audio).
 
+### Caches that keep starts fast
+
+| Cache | Where | What it skips |
+|---|---|---|
+| Compiled shaders and pipelines | `%LOCALAPPDATA%\Funke\ShaderCache` (the platform's local app data elsewhere; not on Web) | WGSL translation and the D3D/Vulkan/Metal shader compiler on every launch, 0.4–0.9 s in a 3D game or the editor. Pruned to 256 MiB once it passes 512 MiB, at most once a day. `FUNKE_NO_SHADER_CACHE=1` turns it off. |
+| Engine DLL fingerprint | `%LOCALAPPDATA%\Funke\Cache\engine-sha256.txt` | Hashing `Funke-Engine.dll` for package compatibility, keyed by its path, size and write time. |
+| Scene file index | in memory | Finding a scene's `.scene` file by name walked the whole Assets tree per scene; the index is re-checked through directory write times and rescanned on a miss. |
+| Asset registry snapshot | `<project>/.funke/asset-registry.cache` | Reading every `.meta`; a directory walk supplies each `.meta`'s write time and size, so unchanged ones need no further file access. |
+
+Profiling builds (Debug/Release) use Tracy with the operating system's clock (`TRACY_DISALLOW_HW_TIMER`), which needs no 200 ms timer calibration when `Tracy.dll` loads.
+
 ---
 
 ## Stage 2 — Load
@@ -106,14 +117,14 @@ The runtime then calls `PackageHost::LoadAll()`. It discovers native package lib
 
 ### Splash screen (optional)
 
-If your project enables a splash screen, the runtime pushes a **splash layer** and defers startup-scene loading until that layer detaches. The host can also call `RequestStartupLoad()` to start loading while its splash remains visible, as the editor/launcher loading flow does. The load runs on the first eligible frame; game time is reset after it completes.
+If your project enables a splash screen, the runtime pushes a **splash layer** and defers startup-scene loading until that layer detaches. While the splash shows, the runtime already parses the startup scene on a worker and decodes its textures on the job system, so the load after the splash only uploads them; no scene, system or script runs early. The host can also call `RequestStartupLoad()` to start loading while its splash remains visible, as the editor/launcher loading flow does. The load runs on the first eligible frame; game time is reset after it completes.
 
 ### Load the startup scene
 
 Whether immediately or after the splash, the engine loads the startup scene. Loading a scene means:
 
 1. **Instantiate** the scene (create its systems and an empty entity world).
-2. **Deserialize** the `.scene` file — recreate every saved entity and its components.
+2. **Deserialize** the `.scene` file — recreate every saved entity and its components. The textures the file references are read (`.meta` and image) on job workers in parallel while entities are created; the main thread only uploads them.
 3. Set up the default camera when needed, then fire `ScenePreStartEvent`.
 4. **Awake** and **Start** enabled systems, commit the scene to the loaded set, and fire `ScenePostStartEvent`.
 

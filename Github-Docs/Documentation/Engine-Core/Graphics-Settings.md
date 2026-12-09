@@ -16,6 +16,7 @@ The editor writes the settings to the `graphics` object in `project.json`. Keys 
     "particleQuality": "High",
     "shadowQuality": "Medium",
     "shadowDistance": 40.0,
+    "shadowCascades": 1,
     "maxLights": 16,
     "exposure": 1.0,
     "toneMapping": "ACES",
@@ -41,6 +42,7 @@ Settings with a fixed set of values are stored by name. An unknown name falls ba
 | Particle Quality | Off, Low, Medium, **High** | share of 2D and 3D particles drawn |
 | Shadow Quality | Off, Low (1024), **Medium (2048)**, High (4096) | 3D shadow map size |
 | Shadow Distance | 1 – 1000, **40** | 3D shadow range in world units |
+| Shadow Cascades | **1** – 4 | 3D: shadow maps the Shadow Distance is split into; see [Shadow cascades](#shadow-cascades) |
 | Max Lights | 1 – 64, **16** | 3D lights per frame |
 | Exposure | 0.01 – 16, **1** | 3D brightness before tone mapping |
 | Tone Mapping | None, Reinhard, **ACES** | 3D |
@@ -51,6 +53,36 @@ Settings with a fixed set of values are stored by name. An unknown name falls ba
 | Animation › Distance Rate | **off**, on | Animators and Skinned Mesh Renderers whose Distance Rate is Project Setting |
 | Animation › Half Rate From | 0 – 100000, **20** | world units from the camera from which they update every 2nd frame |
 | Animation › Quarter Rate From | 0 – 100000, **40** | world units from the camera from which they update every 4th frame |
+
+## Shadow cascades
+
+One shadow map has to cover the whole **Shadow Distance**. At 40 units that is sharp enough. At a few hundred units its texels are larger than small objects, so nearby shadows turn into smears or disappear. **Shadow Cascades** splits the distance into 2 to 4 maps: the near ones cover little ground and are sharp, the far ones cover the rest.
+
+| Cascades | Each cascade ends at (share of Shadow Distance) | Map size per cascade |
+|---|---|---|
+| **1** | 100 % | the Shadow Quality's size (the single map) |
+| 2 | 25 %, 100 % | half the Shadow Quality's size |
+| 3 | 10 %, 30 %, 100 % | half the Shadow Quality's size |
+| 4 | 6.7 %, 20 %, 46.7 %, 100 % | half the Shadow Quality's size |
+
+- A cascade is chosen by the distance from the camera, not by view depth. The borders are spheres around the camera and do not move when the camera turns.
+- The last tenth of each cascade blends into the next one. The last cascade fades out at the Shadow Distance, like the single map.
+- All cascades share one texture: two sit side by side, three or four in a 2×2 grid. That texture is never larger than the single map, so cascades do not need more memory. The price is the far end: the last cascade covers the full distance at half the resolution.
+- Every cascade is snapped to its own texel grid in world space, so shadows do not shimmer while the camera moves or turns. This also holds far from the world origin.
+- Casters outside the camera view still cast into every cascade they reach, and all cascades capture casters equally far towards the light.
+- Custom mesh shaders and `sampleSunVisibility` in custom post effects use the cascades without changes.
+
+Cost: each cascade draws the shadow casters inside its volume again, so shadow draws and GPU time grow with the count, but by less than the count. Measured on 9 December 2026 (Radeon RX 7800 XT, Direct3D 12, a 2,673-entity scene with casters spread over a 300-unit Shadow Distance, 240 frames, two alternating runs each, 1440p):
+
+| Cascades | Shadow pass, GPU | Shadow pass, CPU | Mesh pass, GPU |
+|---|---|---|---|
+| 1 | 0.08 – 0.09 ms | 0.026 – 0.032 ms | 0.29 – 0.34 ms |
+| 2 | 0.09 – 0.14 ms | 0.038 – 0.043 ms | 0.27 – 0.33 ms |
+| 4 | 0.15 – 0.19 ms | 0.054 – 0.058 ms | 0.26 – 0.33 ms |
+
+The ranges cover Medium and High Shadow Quality, which did not differ measurably here. Four cascades roughly doubled the shadow pass; the extra sampling in the blend bands did not show in the mesh pass. In a second test scene with 578 casters, shadow triangles per frame went from 6,936 (one map) to 8,112 (two cascades) and 11,412 (four). The GPU timer resolves about 0.066 ms, so treat the GPU columns as approximate, and measure on your target device: phones pay more for extra passes than a desktop card.
+
+Keep 1 for small levels and short shadow distances. Use 3 or 4 when Shadow Distance is above roughly 100 units and small objects near the camera need shadows.
 
 ## Texture quality
 

@@ -32,6 +32,16 @@ namespace Funke {
 			return s_Extensions;
 		}
 
+		constexpr float k_Pi = 3.14159265358979323846f;
+
+		// Shortest way from one angle to another; body angles wrap at +/-pi.
+		float LerpAngle(float from, float to, float t) {
+			float delta = std::fmod(to - from, 2.0f * k_Pi);
+			if (delta > k_Pi) delta -= 2.0f * k_Pi;
+			else if (delta < -k_Pi) delta += 2.0f * k_Pi;
+			return from + delta * t;
+		}
+
 		bool OwnedByExtension(const entt::registry& registry, EntityHandle entity) {
 			for (const PhysicsExtension2D& extension : Extensions()) {
 				if (extension.BodyComponent == 0) continue;
@@ -252,6 +262,43 @@ namespace Funke {
 		});
 	}
 
+	void PhysicsSystem2D::PresentInterpolated(float alpha) {
+		if (!s_IsEnabled || !s_MainWorld) return;
+		FUNKE_PROFILE_SCOPE("Physics2D.Interpolate");
+		alpha = std::clamp(alpha, 0.0f, 1.0f);
+		SceneManager::ForeachLoadedScene([alpha](Scene& scene) {
+			auto& registry = scene.GetRegistry();
+			for (auto [ent, rb, tf] : registry.view<Rigidbody2DComponent, Transform2DComponent>(entt::exclude<DisabledTag>).each()) {
+				if (!rb.m_Interpolate || !rb.m_HasStepPose || rb.m_BodyType == BodyType::Static) continue;
+				// A script moved it since the last step: show that, don't blend over it.
+				if (rb.m_ResetInterpolation || tf.IsDirty()) continue;
+				if (!B2_ID_EQUALS(rb.m_PoseBodyId, rb.m_BodyId)) continue;
+				const bool moving = rb.m_PreviousPosition != rb.m_StepPosition || rb.m_PreviousRotation != rb.m_StepRotation;
+				if (!moving && !rb.m_Presented) continue;          // at rest on its physics pose
+				const bool blend = moving && alpha < 1.0f;
+				tf.Position = blend ? rb.m_PreviousPosition + (rb.m_StepPosition - rb.m_PreviousPosition) * alpha : rb.m_StepPosition;
+				tf.Rotation = blend ? LerpAngle(rb.m_PreviousRotation, rb.m_StepRotation, alpha) : rb.m_StepRotation;
+				DecomposeWorldToLocal(registry, ent, tf);
+				rb.m_Presented = blend;
+			}
+		});
+	}
+
+	void PhysicsSystem2D::RestoreStepPoses() {
+		if (!s_IsEnabled || !s_MainWorld) return;
+		SceneManager::ForeachLoadedScene([](Scene& scene) {
+			auto& registry = scene.GetRegistry();
+			for (auto [ent, rb, tf] : registry.view<Rigidbody2DComponent, Transform2DComponent>(entt::exclude<DisabledTag>).each()) {
+				if (!rb.m_Presented) continue;
+				rb.m_Presented = false;
+				if (tf.IsDirty() || !B2_ID_EQUALS(rb.m_PoseBodyId, rb.m_BodyId)) continue;
+				tf.Position = rb.m_StepPosition;
+				tf.Rotation = rb.m_StepRotation;
+				DecomposeWorldToLocal(registry, ent, tf);
+			}
+		});
+	}
+
 	void PhysicsSystem2D::FixedUpdate(float dt) {
 		FUNKE_PROFILE_SCOPE("Physics");
 		if (!s_IsEnabled) return;
@@ -276,6 +323,16 @@ namespace Funke {
 				const b2Transform pose = b2Body_GetTransform(body);
 				const Vec2 position{ pose.p.x, pose.p.y };
 				const float rotation = b2Rot_GetAngle(pose.q);
+				// Interpolation history: the pose before this step and the pose after it.
+				const bool restart = !rb.m_HasStepPose || rb.m_ResetInterpolation || !B2_ID_EQUALS(rb.m_PoseBodyId, body);
+				rb.m_PreviousPosition = restart ? position : rb.m_StepPosition;
+				rb.m_PreviousRotation = restart ? rotation : rb.m_StepRotation;
+				rb.m_StepPosition = position;
+				rb.m_StepRotation = rotation;
+				rb.m_PoseBodyId = body;
+				rb.m_HasStepPose = true;
+				rb.m_ResetInterpolation = false;
+				rb.m_Presented = false;
 				const auto* hierarchy = registry.try_get<HierarchyComponent>(ent);
 				if ((!hierarchy || !registry.valid(hierarchy->Parent))
 					&& tf.Position == position && tf.Rotation == rotation

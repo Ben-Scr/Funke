@@ -1292,6 +1292,7 @@ namespace Funke {
 				textValue.AddMember("b", Value(text.Color.b));
 				textValue.AddMember("a", Value(text.Color.a));
 				textValue.AddMember("alignment", Value(static_cast<int>(text.HAlign)));
+				if (text.Direction != TextDirection::Auto) textValue.AddMember("direction", Value(static_cast<int>(text.Direction)));
 				textValue.AddMember("valign", Value(static_cast<int>(text.VAlign)));
 				textValue.AddMember("letterSpacing", Value(text.LetterSpacing));
 				textValue.AddMember("lineSpacing", Value(text.LineSpacing));
@@ -1348,6 +1349,7 @@ namespace Funke {
 				if (std::abs(rigidbody.GetLinearDrag() - 0.1f) > 1e-6f) rigidbodyValue.AddMember("linearDamping", Value(rigidbody.GetLinearDrag()));
 				if (rigidbody.GetAngularDrag() != 0.0f) rigidbodyValue.AddMember("angularDamping", Value(rigidbody.GetAngularDrag()));
 				if (rigidbody.IsBullet()) rigidbodyValue.AddMember("bullet", Value(true));
+				if (!rigidbody.GetInterpolate()) rigidbodyValue.AddMember("interpolate", Value(false));
 				entityValue.AddMember("Rigidbody2D", std::move(rigidbodyValue));
 			}
 

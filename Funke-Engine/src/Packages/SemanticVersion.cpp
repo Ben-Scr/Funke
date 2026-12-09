@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Packages/SemanticVersion.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -34,12 +35,6 @@ namespace Funke {
 				start = end + 1;
 			}
 			return parts;
-		}
-
-		std::string_view Trim(std::string_view text) {
-			while (!text.empty() && std::isspace(static_cast<unsigned char>(text.front()))) text.remove_prefix(1);
-			while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) text.remove_suffix(1);
-			return text;
 		}
 
 		bool ParseIdentifiers(std::string_view text, bool numericNoLeadingZero, std::vector<std::string>& out) {
@@ -114,7 +109,7 @@ namespace Funke {
 	}
 
 	std::optional<SemanticVersion> SemanticVersion::Parse(std::string_view text) {
-		text = Trim(text);
+		text = StringHelper::TrimView(text);
 		if (!text.empty() && (text.front() == 'v' || text.front() == 'V')) text.remove_prefix(1);
 
 		SemanticVersion version;
@@ -183,7 +178,7 @@ namespace Funke {
 		};
 
 		VersionRange range;
-		range.m_Text = std::string(Trim(text));
+		range.m_Text = std::string(StringHelper::TrimView(text));
 		if (range.m_Text.empty() || range.m_Text == "*") {
 			VersionRange any = Any();
 			any.m_Text = range.m_Text.empty() ? "*" : range.m_Text;
@@ -194,7 +189,7 @@ namespace Funke {
 		const std::string& source = range.m_Text;
 		while (setStart <= source.size()) {
 			const size_t setEnd = source.find("||", setStart);
-			const std::string_view setText = Trim(std::string_view(source).substr(setStart,
+			const std::string_view setText = StringHelper::TrimView(std::string_view(source).substr(setStart,
 				setEnd == std::string::npos ? std::string::npos : setEnd - setStart));
 			setStart = setEnd == std::string::npos ? source.size() + 1 : setEnd + 2;
 

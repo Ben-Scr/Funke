@@ -25,9 +25,12 @@ async function main() {
     }, null, 2));
     page = await browser.newPage({ viewport: { width: options.width, height: options.height } });
     await page.route('**/favicon.ico', route => route.fulfill({ status: 204 }));
+    // Errors a test provokes on purpose (--allow-error) stay in the log but do not fail the run.
+    const allowed = text => (options.allowErrors || []).some(part => text.includes(part));
     page.on('console', message => {
-      messages.push(`[${message.type()}] ${message.text()}`);
-      if (message.type() === 'error') errors.push(message.text());
+      const expected = message.type() === 'error' && allowed(message.text());
+      messages.push(`[${expected ? 'expected-error' : message.type()}] ${expected ? message.text().replace(/\[(error|critical)\]/gi, '[expected]') : message.text()}`);
+      if (message.type() === 'error' && !expected) errors.push(message.text());
     });
     page.on('pageerror', error => errors.push(error.message));
     page.on('crash', () => errors.push('Browser renderer crashed.'));

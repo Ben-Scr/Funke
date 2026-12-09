@@ -13,7 +13,6 @@ namespace Funke::ProjectInternal {
 	std::filesystem::path ResolveEngineRoot();
 	std::string GetSharedLibraryFilename(const std::string& targetName);
 	std::string GetNativeBuildPlatformDirectory();
-	std::string ToLowerAscii(std::string value);
 	bool ConfigurePackages(const FunkeProject& project, std::string* outError);
 	bool EnsureManagedSdkGlobalJson(const FunkeProject& project, std::string* outError);
 	bool EnsureManagedSolutionHeader(const FunkeProject& project, std::string* outError);

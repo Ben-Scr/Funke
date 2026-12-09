@@ -177,7 +177,8 @@ def web(args: argparse.Namespace, output: Path) -> None:
 
             options = {"url": f"http://127.0.0.1:{server.server_port}/{quote(entry.name)}",
                        "output": str(output), "timeout": args.timeout, "settle": args.settle,
-                       "markers": args.expect_log, "executable": str(args.browser_executable) if args.browser_executable else None,
+                       "markers": args.expect_log, "allowErrors": args.allow_error,
+                       "executable": str(args.browser_executable) if args.browser_executable else None,
                        "channel": args.browser_channel, "headed": args.headed,
                        "browserArgs": args.browser_arg, "width": args.width, "height": args.height}
             result = run([node, str(Path(__file__).with_suffix(".cjs"))], input=json.dumps(options),
@@ -295,6 +296,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--output", type=Path, required=True, help="New evidence directory (must not exist).")
     parser.add_argument("--expect-log", action="append", required=True, help="Marker emitted by game code after successful startup; repeatable.")
     parser.add_argument("--expect-pixel", type=pixel, action="append", required=True, help="Render assertion: normalized x,y,R,G,B; repeatable.")
+    parser.add_argument("--allow-error", action="append", default=[],
+                        help="Web: text of an error line the game is expected to log; such lines do not fail the run. Repeatable.")
     parser.add_argument("--tolerance", type=int, default=12)
     parser.add_argument("--timeout", type=float, default=90)
     parser.add_argument("--settle", type=float, default=2, help="Keep checking for failures after the markers appear.")

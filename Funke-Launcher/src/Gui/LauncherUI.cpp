@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cctype>
+#include <cstdio>
 #include <functional>
 
 namespace Funke::LauncherUI {
@@ -36,7 +37,10 @@ namespace Funke::LauncherUI {
 		p.AccentSoft    = ImGui::GetColorU32(ImVec4(accent.x, accent.y, accent.z, dark ? 0.16f : 0.12f));
 		p.AccentText    = dark ? IM_COL32(157, 188, 247, 255) : ImGui::GetColorU32(accent);
 		p.TextDim       = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+		p.Danger        = IM_COL32(166, 31, 31, 255);
+		p.DangerHover   = IM_COL32(217, 46, 46, 255);
 		p.Error = dark ? ImVec4(0.949f, 0.420f, 0.400f, 1.0f) : ImVec4(0.769f, 0.200f, 0.220f, 1.0f);
+		p.Warning = dark ? ImVec4(0.973f, 0.749f, 0.333f, 1.0f) : ImVec4(0.690f, 0.447f, 0.020f, 1.0f);
 		return p;
 	}
 
@@ -200,19 +204,6 @@ namespace Funke::LauncherUI {
 	}
 
 
-	// Large dialog title (the OS caption already names the window; this is the in-content heading).
-	void DialogTitle(const std::string& title, const std::string& subtitle) {
-		ImGui::PushFont(nullptr, BaseFontSize() * 1.35f);
-		ImGui::TextUnformatted(title.c_str());
-		ImGui::PopFont();
-		if (!subtitle.empty()) {
-			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(ImGuiCol_TextDisabled));
-			ImGuiDialog::Message("##Subtitle", subtitle.c_str());
-			ImGui::PopStyleColor();
-		}
-		ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize() * 0.4f));
-	}
-
 	// Small muted group heading with a hairline underneath.
 	void FormSection(const std::string& title) {
 		ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize() * 0.5f));
@@ -318,20 +309,8 @@ namespace Funke::LauncherUI {
 		return std::round(ImGui::GetFrameHeight() + ImGui::GetFontSize() * 0.3f);
 	}
 
-	void BeginFormBody(const char* id, std::initializer_list<std::string> footerLabels) {
-		const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
-		const float available = std::max(1.0f, ImGui::GetContentRegionAvail().x);
-		const float width = std::min(DialogButtonWidth(footerLabels), available);
-		const int columns = std::max(1, static_cast<int>((available + spacing.x) / (width + spacing.x)));
-		const int rows = (static_cast<int>(footerLabels.size()) + columns - 1) / columns;
-		// Two spacer items around the separator, then one or more button rows.
-		const float footerHeight = ImGui::GetFontSize() * 0.8f + spacing.y * 2.0f
-			+ rows * DialogButtonHeight() + std::max(0, rows - 1) * spacing.y;
-		ImGuiDialog::BeginBody(id, footerHeight);
-	}
-
 	// Right-aligned equal-width footer buttons; `primary` gets the accent fill. Returns the clicked index or -1.
-	int DialogFooter(std::initializer_list<std::string> labels, int primary, bool primaryEnabled) {
+	int DialogFooter(std::initializer_list<std::string> labels, int primary, bool primaryEnabled, FooterTone tone) {
 		const float buttonW = DialogButtonWidth(labels);
 		const int count = static_cast<int>(labels.size());
 		const float buttonH = DialogButtonHeight();
@@ -349,9 +328,10 @@ namespace Funke::LauncherUI {
 			const float width = ImGuiDialog::FooterButton(index, count, buttonW);
 			const bool isPrimary = index == primary;
 			if (isPrimary) {
-				ImGui::PushStyleColor(ImGuiCol_Button, pal.Accent);
-				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.AccentHover);
-				ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.Accent);
+				const bool danger = tone == FooterTone::Danger;
+				ImGui::PushStyleColor(ImGuiCol_Button, danger ? pal.Danger : pal.Accent);
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, danger ? pal.DangerHover : pal.AccentHover);
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, danger ? pal.Danger : pal.Accent);
 				ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_WHITE);
 				if (!primaryEnabled) ImGui::BeginDisabled();
 			}
@@ -363,6 +343,224 @@ namespace Funke::LauncherUI {
 			++index;
 		}
 		return clicked;
+	}
+
+	bool BeginDialog(const char* popupId, const std::string& title, float widthEm, bool* closeRequested) {
+		if (closeRequested) *closeRequested = false;
+		const ImGuiViewport* viewport = ImGui::GetMainViewport();
+		const float em = ImGui::GetFontSize();
+		const float margin = em * 1.5f;
+		const float width = std::max(em * 12.0f, std::min(std::round(widthEm * em), viewport->Size.x - margin * 2.0f));
+		const float maxHeight = std::max(em * 8.0f, viewport->Size.y - margin * 2.0f);
+
+		// Pinned to the launcher's own viewport and re-centered every frame, so it follows window resizes.
+		ImGui::SetNextWindowViewport(viewport->ID);
+		ImGui::SetNextWindowPos(viewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, maxHeight));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(std::round(em * 1.4f), std::round(em * 1.2f)));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, std::round(em * 0.8f));
+		const bool open = ImGui::BeginPopupModal(popupId, nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove
+			| ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_AlwaysAutoResize);
+		ImGui::PopStyleVar(2);
+		if (!open) return false;
+
+		const float startX = ImGui::GetCursorPosX();
+		const float headerTop = ImGui::GetCursorPosY();
+		const float availW = ImGui::GetContentRegionAvail().x;
+		const float closeSize = std::round(em * 1.7f);
+
+		ImGui::PushFont(nullptr, BaseFontSize() * 1.25f);
+		const float titleH = ImGui::GetTextLineHeight();
+		ImGui::PushTextWrapPos(startX + availW - (closeRequested ? closeSize + em * 0.5f : 0.0f));
+		ImGui::TextUnformatted(title.c_str());
+		ImGui::PopTextWrapPos();
+		ImGui::PopFont();
+		const float afterTitle = ImGui::GetCursorPosY();
+
+		if (closeRequested) {
+			ImGui::SetCursorPos(ImVec2(startX + availW - closeSize, headerTop + (titleH - closeSize) * 0.5f));
+			const ImVec2 p0 = ImGui::GetCursorScreenPos();
+			if (ImGui::InvisibleButton("##DialogClose", ImVec2(closeSize, closeSize))) *closeRequested = true;
+			const bool hovered = ImGui::IsItemHovered();
+			ImDrawList* dl = ImGui::GetWindowDrawList();
+			const ImVec2 c(p0.x + closeSize * 0.5f, p0.y + closeSize * 0.5f);
+			if (hovered) dl->AddCircleFilled(c, closeSize * 0.5f, ImGui::GetColorU32(ImGuiCol_ButtonHovered));
+			const float r = closeSize * 0.17f;
+			const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.6f);
+			const float thickness = std::max(1.5f, em * 0.1f);
+			dl->AddLine(ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), col, thickness);
+			dl->AddLine(ImVec2(c.x - r, c.y + r), ImVec2(c.x + r, c.y - r), col, thickness);
+
+			if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive()
+				&& ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)) {
+				*closeRequested = true;
+			}
+		}
+
+		ImGui::SetCursorPos(ImVec2(startX, afterTitle));
+		ImGui::Dummy(ImVec2(0.0f, em * 0.35f));
+		return true;
+	}
+
+	void EndDialog() {
+		ImGui::EndPopup();
+	}
+
+	void BeginDialogBody(const char* id, int footerRows) {
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float em = ImGui::GetFontSize();
+		const float footer = footerRows > 0
+			? em * 0.8f + style.ItemSpacing.y * 3.0f + footerRows * DialogButtonHeight() + (footerRows - 1) * style.ItemSpacing.y
+			: 0.0f;
+		// The dialog latched its own padding at Begin; the cursor start still holds it.
+		const float bottomPadding = ImGui::GetCursorStartPos().y;
+		const float dialogMaxHeight = ImGui::GetMainViewport()->Size.y - em * 3.0f;
+		const float maxHeight = std::max(ImGui::GetTextLineHeight() * 2.0f,
+			dialogMaxHeight - ImGui::GetCursorPosY() - footer - bottomPadding);
+		ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, 0.0f), ImVec2(FLT_MAX, maxHeight));
+		const bool reset = ImGui::IsWindowAppearing();
+		ImGui::BeginChild(id, ImVec2(0.0f, 0.0f), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_NoBackground);
+		if (reset) ImGui::SetScrollY(0.0f);
+		ImGui::PushTextWrapPos(0.0f);
+		++ImGuiDialog::t_BodyDepth;
+	}
+
+	void EndDialogBody() {
+		ImGuiDialog::EndBody();
+	}
+
+	void FieldLabel(const std::string& label) {
+		// Form labels end with ":" for the side-by-side rows; above a field the colon is noise.
+		std::string_view text = label;
+		while (!text.empty() && (text.back() == ':' || text.back() == ' ')) text.remove_suffix(1);
+		ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
+		ImGui::PushStyleColor(ImGuiCol_Text, GetLauncherPalette().TextDim);
+		ImGui::TextUnformatted(text.data(), text.data() + text.size());
+		ImGui::PopStyleColor();
+		ImGui::PopFont();
+		ImGui::SetNextItemWidth(-FLT_MIN);
+	}
+
+	void InfoRowLabel(const std::string& label, float labelWidth) {
+		const float startX = ImGui::GetCursorPosX();
+		ImGui::AlignTextToFramePadding();
+		ImGui::PushStyleColor(ImGuiCol_Text, GetLauncherPalette().TextDim);
+		ImGui::TextUnformatted(label.c_str());
+		ImGui::PopStyleColor();
+		ImGui::SameLine(startX + labelWidth);
+	}
+
+	void TextTailEllipsis(const std::string& text, float maxWidth, ImU32 color) {
+		const char* shown = text.c_str();
+		std::string cut;
+		if (ImGui::CalcTextSize(shown).x > maxWidth) {
+			const float dotsW = ImGui::CalcTextSize("...").x;
+			size_t start = 0;
+			while (start < text.size()) {
+				++start;
+				while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xC0) == 0x80) ++start;
+				if (ImGui::CalcTextSize(text.c_str() + start).x + dotsW <= maxWidth) break;
+			}
+			cut = "..." + text.substr(start);
+			shown = cut.c_str();
+		}
+		ImGui::PushStyleColor(ImGuiCol_Text, color);
+		ImGui::TextUnformatted(shown);
+		ImGui::PopStyleColor();
+		if (!cut.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text.c_str());
+	}
+
+	void ChipFlow(const std::vector<std::string>& labels, float maxWidth, const LauncherPalette& pal) {
+		if (labels.empty()) return;
+		ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
+		const float em = ImGui::GetFontSize();
+		const float chipH = std::round(ImGui::GetTextLineHeight() + em * 0.4f);
+		const float gap = std::round(em * 0.4f);
+		const ImVec2 origin = ImGui::GetCursorScreenPos();
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		float x = 0.0f;
+		float y = 0.0f;
+		for (const std::string& label : labels) {
+			const ImVec2 textSize = ImGui::CalcTextSize(label.c_str());
+			const float chipW = std::round(textSize.x + em * 1.1f);
+			if (x > 0.0f && x + chipW > maxWidth) {
+				x = 0.0f;
+				y += chipH + gap;
+			}
+			const ImVec2 a(origin.x + x, origin.y + y);
+			dl->AddRectFilled(a, ImVec2(a.x + chipW, a.y + chipH), pal.Chip, chipH * 0.5f);
+			dl->AddText(ImVec2(a.x + (chipW - textSize.x) * 0.5f, a.y + (chipH - textSize.y) * 0.5f), pal.TextDim, label.c_str());
+			x += chipW + gap;
+		}
+		ImGui::PopFont();
+		ImGui::Dummy(ImVec2(maxWidth, y + chipH));
+	}
+
+	void PathWell(const std::string& path) {
+		const float em = ImGui::GetFontSize();
+		const ImVec2 pad(std::round(em * 0.7f), std::round(em * 0.45f));
+		const float width = ImGui::GetContentRegionAvail().x;
+		const float height = ImGui::GetTextLineHeight() + pad.y * 2.0f;
+		const ImVec2 p0 = ImGui::GetCursorScreenPos();
+		ImGui::GetWindowDrawList()->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height),
+			ImGui::GetColorU32(ImGuiCol_FrameBg, 0.6f), ImGui::GetStyle().FrameRounding);
+		ImGui::SetCursorScreenPos(ImVec2(p0.x + pad.x, p0.y + pad.y));
+		TextTailEllipsis(path, width - pad.x * 2.0f, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+		ImGui::SetCursorScreenPos(ImVec2(p0.x, p0.y + height));
+		ImGui::Dummy(ImVec2(width, 0.0f));
+	}
+
+	void ProgressLine(float progress, const std::string& stage) {
+		const float em = ImGui::GetFontSize();
+		const float width = ImGui::GetContentRegionAvail().x;
+		const float height = std::max(3.0f, std::round(em * 0.35f));
+		const ImVec2 p0 = ImGui::GetCursorScreenPos();
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		dl->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + height), ImGui::GetColorU32(ImGuiCol_FrameBg), height * 0.5f);
+		const float filled = std::max(height, width * std::clamp(progress, 0.0f, 1.0f));
+		dl->AddRectFilled(p0, ImVec2(p0.x + filled, p0.y + height), GetLauncherPalette().Accent, height * 0.5f);
+		ImGui::Dummy(ImVec2(width, height));
+		ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
+		TextTailEllipsis(stage.empty() ? std::string(" ") : stage, width, ImGui::GetColorU32(ImGuiCol_TextDisabled));
+		ImGui::PopFont();
+	}
+
+	bool BackButton(const char* id, const std::string& tooltip) {
+		const float size = std::round(ImGui::GetFrameHeight() + ImGui::GetFontSize() * 0.35f);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, size * 0.5f);
+		const bool clicked = Icons::IconButton(id, Icons::Type::ArrowLeft, ImVec2(size, size));
+		ImGui::PopStyleVar();
+		if (!tooltip.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip.c_str());
+		return clicked;
+	}
+
+	bool SearchField(const char* id, const std::string& hint, std::string& text, float width) {
+		const ImGuiStyle& style = ImGui::GetStyle();
+		const float em = ImGui::GetFontSize();
+		const float frameH = ImGui::GetFrameHeight();
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const ImVec2 p0 = ImGui::GetCursorScreenPos();
+		dl->AddRectFilled(p0, ImVec2(p0.x + width, p0.y + frameH), ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding);
+		const float iconSize = em * 0.9f;
+		Icons::Draw(dl, Icons::Type::Search, ImVec2(p0.x + em * 0.7f, p0.y + (frameH - iconSize) * 0.5f), iconSize,
+			ImGui::GetColorU32(ImGuiCol_TextDisabled));
+
+		const float inset = em * 1.9f;
+		ImGui::SetCursorScreenPos(ImVec2(p0.x + inset, p0.y));
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0, 0, 0, 0));
+		ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, IM_COL32(0, 0, 0, 0));
+		ImGui::PushStyleColor(ImGuiCol_FrameBgActive, IM_COL32(0, 0, 0, 0));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, style.FramePadding.y));
+		char buffer[256];
+		std::snprintf(buffer, sizeof(buffer), "%s", text.c_str());
+		ImGui::SetNextItemWidth(std::max(1.0f, width - inset - em * 0.5f));
+		const bool changed = ImGui::InputTextWithHint(id, hint.c_str(), buffer, sizeof(buffer));
+		if (changed) text = buffer;
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor(3);
+		ImGui::SetCursorScreenPos(ImVec2(p0.x + width, p0.y));
+		ImGui::Dummy(ImVec2(0.0f, frameH));
+		return changed;
 	}
 
 	void CenteredText(const char* text, ImU32 color) {

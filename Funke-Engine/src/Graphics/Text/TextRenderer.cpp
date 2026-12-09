@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Scene/EditorVisibility.hpp"
 #include "Profiling/GpuTimer.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
@@ -44,30 +45,9 @@ namespace Funke {
 
 		// CPU helpers.
 
-		bool DecodeUtf8(std::string_view s, size_t idx, uint32_t& outCp, int& outLen) {
-			return TextEncoding::DecodeUtf8(s, idx, outCp, outLen);
-		}
-
+		// Shaped like the drawn text, so ligatures and kerning measure the same.
 		float MeasureLineWidth(const Font& font, std::string_view line, float letterSpacing, bool bold) {
-			float width = 0.0f;
-			uint32_t prev = 0;
-			int glyphCount = 0;
-			size_t i = 0;
-			while (i < line.size()) {
-				uint32_t cp = 0;
-				int len = 0;
-				if (!DecodeUtf8(line, i, cp, len)) break;
-				i += static_cast<size_t>(len);
-
-				const GlyphMetrics* g = font.GetGlyph(cp);
-				if (!g) { prev = 0; continue; }
-				if (prev != 0) width += font.GetKerning(prev, cp);
-				width += g->XAdvance + (bold ? font.GetPixelSize() * 0.035f : 0.0f);
-				if (glyphCount > 0) width += letterSpacing;
-				++glyphCount;
-				prev = cp;
-			}
-			return width;
+			return TextShaping::MeasureRange(font, line, 0, line.size(), letterSpacing, bold);
 		}
 
 		// ── Process-shared global state (ref-counted) ───────────────────────
@@ -682,9 +662,10 @@ namespace Funke {
 	// Shared with EmitText (which renders the same rows) and the input-field caret/
 	// selection/hit-test code, so wrapped glyph rows and caret geometry never disagree.
 	void TextRenderer::ComputeVisualLines(Font& font, std::string_view text, float letterSpacing,
-		TextWrapMode wrapMode, float wrapWidthPixels, std::vector<std::pair<size_t, size_t>>& out, bool bold)
+		TextWrapMode wrapMode, float wrapWidthPixels, std::vector<std::pair<size_t, size_t>>& out, bool bold,
+		TextDirection direction)
 	{
-		TextLayout::VisualLines(font, text, letterSpacing, wrapMode, wrapWidthPixels, out, bold);
+		TextLayout::VisualLines(font, text, letterSpacing, wrapMode, wrapWidthPixels, out, bold, direction);
 	}
 
 	const TextLayout::Layout& TextRenderer::GetLayout(const TextDrawCmd& cmd) {
@@ -694,7 +675,7 @@ namespace Funke {
         const auto revision = FontManager::GetFallbackRevision();
         if (revision != lastFamilyRevision) { g_Layouts.Clear(); lastFamilyRevision = revision; }
         const TextLayout::Settings settings{ cmd.LetterSpacing, cmd.LineSpacing, cmd.WrapWidthPixels,
-			cmd.Wrap, cmd.Align, cmd.VAlign, cmd.RichText, cmd.FontSize, cmd.Bold, cmd.Italic };
+			cmd.Wrap, cmd.Align, cmd.VAlign, cmd.RichText, cmd.FontSize, cmd.Bold, cmd.Italic, cmd.Direction };
 		return g_Layouts.Get(cmd.FontPtr->GetAtlasTexture(), cmd.Text, settings,
 			[&](TextLayout::Layout& result) {
 				std::vector<std::pair<size_t, size_t>> lines;
@@ -1031,6 +1012,7 @@ namespace Funke {
 		auto view = registry.view<TextRendererComponent, Transform2DComponent>(entt::exclude<DisabledTag, RectTransform2DComponent>);
 		for (auto&& [entity, text, tr] : view.each()) {
 			if (text.GetDisplayText().empty()) continue;
+			if (EditorVisibility::IsHidden(registry, entity)) continue;
 
 			Font* font = ResolveFont(text);
 			if (!font || !font->IsLoaded()) continue;
@@ -1064,6 +1046,7 @@ namespace Funke {
 			cmd.LineSpacing = text.LineSpacing;
 			cmd.Tint = text.Color;
 			cmd.Align = text.HAlign;
+			cmd.Direction = text.Direction;
 			cmd.VAlign = text.VAlign;
 			cmd.Wrap = text.WrapMode;
 			cmd.WrapWidthPixels = 0.0f;

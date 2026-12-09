@@ -26,7 +26,7 @@ project "Funke-Engine"
         "src/**.cpp"
     }
 
-    if FunkeModules.Scripting then
+    if FunkeModules.Bolt then
         local boltRoot = path.join(ROOT_DIR, "Funke-BoltScriptCore")
         local manifest = path.join(boltRoot, "modules.json")
         local embed = path.join(boltRoot, "embed.py")
@@ -160,6 +160,9 @@ project "Funke-Engine"
     )
 
     -- Engine feature modules (Funke.2D / Funke.3D): source lists in EngineModules.json.
+    for _, language in ipairs(FunkeScriptLanguages) do
+        RemoveFilesIfModuleDisabled(FunkeModules.Scripting and language.Enabled, language.sources)
+    end
     for _, featureModule in ipairs(FunkeFeatureModules) do
         RemoveFilesIfModuleDisabled(FunkeModules.Render and featureModule.Enabled,
             featureModule.sources)
@@ -316,6 +319,11 @@ project "Funke-Engine"
         -- titlebar dark mode/colors. user32 / gdi32 come through SDL3.
         -- dbghelp: CrashReporter writes minidumps via MiniDumpWriteDump.
         links { "dwmapi.lib", "dbghelp.lib" }
+        if FunkeModules.CSharp then
+            -- nethost.dll loads when the .NET runtime first starts, so a game without C# scripting runs without the file.
+            linkoptions { "/DELAYLOAD:nethost.dll" }
+            links { "delayimp.lib" }
+        end
 
     filter "system:linux"
         pic "On"
@@ -359,6 +367,17 @@ project "Funke-Engine"
     filter { "files:**/BoltScriptHost.cpp", "system:windows" }
         buildoptions { "/bigobj" }
 
+    -- HarfBuzz (text shaping) builds from its single-file source inside the engine, so every platform that compiles
+    -- the engine gets it without a system library. Project-wide include path: per-file include dirs don't reach the
+    -- vcxproj (see above); only Graphics/Text includes <hb.h>, and no engine header exposes it.
+    filter {}
+    includedirs { "../External/harfbuzz/src" }
+    filter "files:src/Graphics/Text/HarfBuzzBuild.cpp"
+        FunkeNoPCH()
+        warnings "Off"
+    filter { "files:src/Graphics/Text/HarfBuzzBuild.cpp", "system:windows" }
+        buildoptions { "/bigobj" }
+
     filter "system:windows"
         systemversion "latest"
 
@@ -390,7 +409,7 @@ project "Funke-Engine"
     ApplyDawnLibDirs("../")
 
     if CopyDawnSharedLib ~= "" then postbuildcommands { CopyDawnSharedLib } end
-    if CopyNetHostSharedLib ~= "" then postbuildcommands { CopyNetHostSharedLib } end
+    if FunkeModules.CSharp and CopyNetHostSharedLib ~= "" then postbuildcommands { CopyNetHostSharedLib } end
     -- gmake2 gives consumers a RUNPATH to this folder, and RUNPATH only covers their direct dependencies:
     -- the engine library resolves SDL3 through its own $ORIGIN, so SDL3 has to sit next to it as well.
     if os.target() ~= "windows" then postbuildcommands { CopySDL3SharedLib } end

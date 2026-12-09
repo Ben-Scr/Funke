@@ -90,6 +90,10 @@ The restricted-PATH *agent* run, delayed-start/process-exit probes and intention
 
 The [full dev run at 2ef5fb6c](https://github.com/Ben-Scr/Funke/actions/runs/47024886199) on 3 December 2026 is the first complete report under the stricter parser, which checks sanitizer XML, skip identities and executed cases. On attempt 1, all seven required job groups and twelve lanes passed with no evidence errors (all platforms, core-only disabled). The sanitized Engine doctest XML recorded 1,065 unique cases, 1,030 of them executed. Skipped cases kept their names. The Python suites recorded 384 unique cases in 1,050 executions on three platforms, and ScriptCore 765 unique cases in 2,292 executions. Hardware GPU and physical-device qualification are reported as `not_run`.
 
+The [full dev run at ceb3ce20](https://github.com/Ben-Scr/Funke/actions/runs/48139841154) is the first complete report that includes the [coverage regression gate](#coverage-regression-gate). On attempt 4, on 9 December 2026, all seven required job groups and twelve lanes passed with no evidence errors (all platforms, core-only disabled). The coverage lane compared against baseline `e69530a095bd` (lines 46.46 %, functions 47.73 %, tolerance 0.25 points each) and stayed within tolerance. The sanitized Engine doctest XML recorded 1,098 unique cases, 1,060 of them executed; the Python suites 388 unique cases in 1,062 executions on three platforms; ScriptCore 766 unique cases in 2,295 executions.
+
+Attempts 1 to 3 of that run did not count. Attempt 1 failed on a Windows core-only link error, fixed in `ceb3ce20`, and on unavailable macOS runners; attempt 2 on a Linux dependency-install timeout. Attempt 3 reran only the failed Linux job and passed every lane, but the evidence gate rejected the other eleven lane reports as stale: it accepts a lane report only from its own attempt. After an infrastructure failure, rerun all jobs, not only the failed ones.
+
 ## C# scripting regression checks
 
 Use the managed suite for component helpers and nullable/ref contracts, type identities, compiler diagnostics, collection serialization and reload/reset behavior:

@@ -1,5 +1,5 @@
 #include "pch.hpp"
-#include "Scripting/BoltScriptHost.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #include "Scene/ComponentAccess.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Diagnostics/LoadingDiagnostics.hpp"
@@ -97,6 +97,10 @@ namespace Funke {
 	};
 
 	namespace {
+		// File and prefab preparation: a worker where threads exist; otherwise deferred to the next pump on the
+		// main thread (browser builds), so loading stays cooperative instead of failing.
+		constexpr std::launch k_PreparationLaunch = FNK_PLATFORM_HAS_THREADS ? std::launch::async : std::launch::deferred;
+
 		void CollectSceneAssetReferences(const Json::Value& value, std::vector<uint64_t>& references, bool assetField = false) {
 			if (value.IsObject()) {
 				for (const auto& [key, child] : value.GetObject()) {
@@ -475,6 +479,16 @@ namespace Funke {
 		}
 	}
 
+	double SceneManager::GetAsyncSceneLoadBudgetMs() {
+		const SceneManager* manager = TryGet();
+		return manager ? manager->m_AsyncSceneLoadBudgetMs : 2.0;
+	}
+
+	size_t SceneManager::GetAsyncSceneLoadMaxEntities() {
+		const SceneManager* manager = TryGet();
+		return manager ? manager->m_AsyncSceneLoadMaxEntities : 128;
+	}
+
 	void SceneManager::PumpAsyncSceneLoads() {
 		if (m_StartupQueueReady && !m_ShuttingDown && !m_LoadInProgress && m_ReleaseDepth == 0) {
 			m_StartupQueueReady = false;
@@ -508,7 +522,11 @@ namespace Funke {
 			}
 		};
 		// Keep an in-flight future alive until ready; its destructor would otherwise block this frame.
-		if (operation->Worker.valid() && operation->Worker.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+		// Without threads the work is deferred: it runs on this thread at Worker.get() below, one step per pump.
+		if (operation->Worker.valid()) {
+			const auto state = operation->Worker.wait_for(std::chrono::seconds(0));
+			if (state != std::future_status::ready && (FNK_PLATFORM_HAS_THREADS || state != std::future_status::deferred)) return;
+		}
 		if (operation->Cancelled) {
 			complete({ SceneLoadStatus::Cancelled, {}, "Scene loading was cancelled" });
 			return;
@@ -524,9 +542,8 @@ namespace Funke {
 				operation->Prepared.Roots.resize(paths.size());
 				return;
 			}
-#if FNK_PLATFORM_HAS_THREADS
 			try {
-				operation->Worker = std::async(std::launch::async, [paths = std::move(paths)] {
+				operation->Worker = std::async(k_PreparationLaunch, [paths = std::move(paths)] {
 					LoadingScope preparationTiming("Scene.PrepareWorker");
 						AsyncSceneLoad::PreparedFiles prepared;
 					prepared.Roots.resize(paths.size());
@@ -538,9 +555,6 @@ namespace Funke {
 				});
 			}
 			catch (const std::exception& e) { operation->Prepared.Error = e.what(); }
-#else
-			operation->Prepared.Error = "Asynchronous scene file loading requires thread support";
-#endif
 			return;
 		}
 		if (operation->Worker.valid()) {
@@ -577,7 +591,9 @@ namespace Funke {
 				while (operation->NextReference < operation->Prepared.References.size()) {
 					const uint64_t id = operation->Prepared.References[operation->NextReference++];
 					if (operation->SeenReferences.insert(id).second) {
-						const auto kind = AssetRegistry::GetKind(id);
+						// Peek: references are guessed from key names, and an unknown number would force a full
+						// Assets/ rescan; a real missing asset still recovers when deserialization loads it.
+						const auto kind = AssetRegistry::PeekKind(id);
 						if (kind == AssetKind::Prefab) operation->PendingPrefabs.emplace_back(id, AssetRegistry::ResolvePath(id));
 						else if (kind == AssetKind::Texture || kind == AssetKind::Audio || kind == AssetKind::Font || kind == AssetKind::Mesh)
 						{
@@ -585,11 +601,10 @@ namespace Funke {
 							AssetLoader::RetainAsset(id);
 						}
 					}
-					if (++scanned >= 64 || std::chrono::steady_clock::now() >= deadline) return;
+					if (++scanned >= 1024 || std::chrono::steady_clock::now() >= deadline) return;
 				}
-#if FNK_PLATFORM_HAS_THREADS
 				if (!operation->PendingPrefabs.empty()) {
-					operation->Worker = std::async(std::launch::async, [prefabs = std::move(operation->PendingPrefabs)] {
+					operation->Worker = std::async(k_PreparationLaunch, [prefabs = std::move(operation->PendingPrefabs)] {
 						LoadingScope preparationTiming("Scene.PrepareWorker");
 						AsyncSceneLoad::PreparedFiles prepared;
 						for (const auto& [id, path] : prefabs) {
@@ -606,7 +621,6 @@ namespace Funke {
 					operation->PendingPrefabs.clear();
 					return;
 				}
-#endif
 				operation->Progress.TotalAssets = operation->Assets.size();
 				for (auto it = operation->AssetRequests.begin(); it != operation->AssetRequests.end();) {
 					const auto result = AssetLoader::GetResult(*it);
@@ -619,7 +633,8 @@ namespace Funke {
 					}
 					++operation->Progress.CompletedAssets;
 				}
-				while (operation->NextAsset < operation->Assets.size() && operation->AssetRequests.size() < 8) {
+				// Enough requests in flight to keep every decode worker busy; completions are polled once per frame.
+				while (operation->NextAsset < operation->Assets.size() && operation->AssetRequests.size() < 64) {
 					const uint64_t request = AssetLoader::LoadAsync(operation->Assets[operation->NextAsset]);
 					if (request == 0) break;
 					++operation->NextAsset;
@@ -1879,7 +1894,7 @@ namespace Funke {
 	}
 
 	void SceneManager::InitializeStartupScenesAsync(std::function<void()> completion) {
-		BoltScriptHost::RegisterNativeStructs();
+		ScriptHosts::RegisterNativeStructs();
 		m_StartupSceneQueue.clear();
 		m_StartupSceneNext = 0;
 		m_StartupFallbackAttempted = false;
@@ -1925,7 +1940,7 @@ namespace Funke {
 	}
 
 	void SceneManager::InitializeStartupScenes() {
-		BoltScriptHost::RegisterNativeStructs();
+		ScriptHosts::RegisterNativeStructs();
 		if (!m_IsInitialized) {
 			FNK_CORE_ERROR_TAG("SceneManager", "InitializeStartupScenes called before Initialize");
 			return;

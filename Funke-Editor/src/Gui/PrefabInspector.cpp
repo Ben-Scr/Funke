@@ -156,7 +156,7 @@ namespace Funke {
 				EditorUI::Badge(overridden ? "Local override" : "Inherited", overridden ? EditorUI::Tone::Info : EditorUI::Tone::Neutral);
 				if (overridden) {
 					ImGui::SameLine(); ImGui::PushID(key.c_str());
-					if (Icons::ButtonWithIcon(Icons::Type::Reset, "", ImVec2(0, 0), true)) {
+					if (EditorUI::IconTextButton("reset", "Revert")) {
 						if (inherited) ResetPrefabVariantComponent(*m_PrefabScene, m_RootEntity, key);
 						else pendingRemoval = typeId;
 						m_PrefabScene->MarkDirty();
@@ -187,7 +187,7 @@ namespace Funke {
 			if (!inherited) return;
 			ImGui::PushID(key.c_str());
 			ImGui::Text("%s: removed locally", info.displayName.c_str()); ImGui::SameLine();
-			if (Icons::ButtonWithIcon(Icons::Type::Reset, "", ImVec2(0, 0), true)
+			if (EditorUI::IconTextButton("reset", "Restore")
 				&& ResetPrefabVariantComponent(*m_PrefabScene, m_RootEntity, key)) m_PrefabScene->MarkDirty();
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Restore inherited component");
 			ImGui::PopID();
@@ -197,8 +197,8 @@ namespace Funke {
 		ReferencePicker::RenderPopup();
 
 		ImGui::Separator();
-		const float buttonWidth = ImGui::GetContentRegionAvail().x;
-		if (Icons::ButtonWithIcon(Icons::Type::Plus, "Add Component", ImVec2(buttonWidth, 0), true)) {
+		const float addWidth = ImGuiUtils::BeginCenteredAddButton();
+		if (Icons::ButtonWithIcon(Icons::Type::Plus, "Add Component", ImVec2(addWidth, 0), true)) {
 			ImGui::OpenPopup("AddPrefabComponentPopup");
 			m_AddComponentSearchBuffer[0] = '\0';
 		}

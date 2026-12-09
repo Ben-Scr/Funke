@@ -184,6 +184,8 @@ namespace Funke {
 			AssetLibrary = 1,
 			Templates = 2,
 			Settings = 3,
+			// Sub-page of Projects/Templates: the sidebar keeps the page it was opened from highlighted.
+			NewProject = 4,
 		};
 
 		void RenderLauncherPanel();
@@ -200,7 +202,11 @@ namespace Funke {
 		void RenderProjectContextMenu(const LauncherProjectEntry& entry, std::string& removePath);
 		// Scene preview written by the editor to <project>/.funke/thumbnail.png; nullptr when absent.
 		const Texture2D* GetProjectThumbnail(const std::string& projectPath);
-		void RenderCreateProjectPopup();
+		void RenderNewProjectPage();
+		void RenderNewProjectForm(float width);
+		// Leaves the New Project page for the page it was opened from.
+		void EndCreateProject();
+		void RunAutomationDialog();
 		void RenderDeleteProjectPopups();
 		void RenderSettingsPage();
 		void SaveProjectDefaults();
@@ -231,7 +237,7 @@ namespace Funke {
 		void StartCreateProjectAsync(const std::string& name, const std::string& location,
 			const std::string& directoryName, bool initializeGit,
 			std::optional<ProjectTemplate> projectTemplate);
-		void RenderTemplatePicker(float contentWidth);
+		void RenderTemplatePicker();
 		const ProjectTemplate* GetSelectedTemplate() const;
 		void RefreshProjectTemplates();
 		void RequestSaveAsTemplate(const LauncherProjectEntry& entry);
@@ -243,8 +249,7 @@ namespace Funke {
 		// True once the worker finished; the task is reset and ready for the next run.
 		static bool PollTemplateTask(TemplateTaskState& task, std::optional<ProjectTemplate>& outResult, std::string& outError);
 		static void ResetTemplateTask(TemplateTaskState& task, bool clearWorker = true);
-		static void RenderTemplateTaskProgress(TemplateTaskState& task, float width);
-		// Rendered both inside the create dialog (its template cards) and at panel scope (Templates page).
+		static void RenderTemplateTaskProgress(TemplateTaskState& task);
 		void RenderDeleteTemplatePopup();
 		void OpenUserTemplatesFolder();
 		void BeginCreateProjectFromTemplate(const std::string& templateId);
@@ -295,6 +300,8 @@ namespace Funke {
 		mutable std::unordered_map<std::string, std::int64_t> m_CreatedAtCache;
 
 		std::optional<bool> m_LastAppliedDarkTheme;
+		// FUNKE_LAUNCHER_THEME=dark|light: shown for this run only, never saved.
+		std::optional<bool> m_ThemeOverrideDark;
 
 		char m_SettingsLocationBuffer[1024]{};
 		bool m_SettingsLocationDirty = false;
@@ -305,10 +312,17 @@ namespace Funke {
 		char m_NewProjectLocation[512]{};
 		bool m_NewProjectInitializeGit = true;
 		std::string m_CreateError;
-		// Re-discovered each time the create dialog opens so new template folders show up without a restart.
+		// Re-discovered each time the New Project page opens so new template folders show up without a restart.
 		std::vector<ProjectTemplate> m_ProjectTemplates;
 		std::string m_SelectedTemplateId;
 		std::string m_TemplateCategoryFilter;
+		std::string m_NewProjectTemplateSearch;
+		LauncherPage m_CreateReturnPage = LauncherPage::Projects;
+		bool m_FocusNewProjectName = false;
+		// "Folder already exists" is re-checked when the target path changes and about once a second.
+		std::string m_NewProjectCheckedPath;
+		bool m_NewProjectPathExists = false;
+		std::chrono::steady_clock::time_point m_NewProjectPathCheckedAt{};
 
 		std::optional<LauncherProjectEntry> m_PendingTemplateProject;
 		bool m_OpenSaveTemplatePopup = false;
@@ -347,8 +361,6 @@ namespace Funke {
 		TemplateTaskState m_RefreshTemplateTask;
 
 		bool m_IsCreating = false;
-		bool m_OpenCreatePopup = false;
-		bool m_CloseCreatePopup = false;
 		std::string m_DeferredUpdatePath;
 		CreateProjectTaskState m_CreateTask;
 		std::future<PrerequisiteStatus> m_PrerequisiteProbe;
@@ -440,6 +452,8 @@ namespace Funke {
 		// behind it, so the splash holds until the launcher is actually ready.
 		EditorRuntime::SplashScreen m_Splash;
 		bool m_StartupWorkDone = false;
+		// FUNKE_LAUNCHER_DIALOG: opens one dialog on the first project after startup, for screenshots.
+		std::string m_AutomationDialog;
 	};
 
 }
