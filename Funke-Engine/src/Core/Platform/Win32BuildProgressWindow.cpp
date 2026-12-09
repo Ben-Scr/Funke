@@ -119,17 +119,41 @@ namespace Funke::Win32BuildProgressWindow {
             // Progress-bar track + fill. The title is shown in the OS caption.
             const int barY = padTop;
             RECT barTrack{ padX, barY, w - padX, barY + barH };
-            HBRUSH trackBrush = CreateSolidBrush(k_ColBarTrack);
-            FillRect(memDc, &barTrack, trackBrush);
-            DeleteObject(trackBrush);
-
+            const int barW = barTrack.right - barTrack.left;
             const float progress = std::clamp(st.Progress, 0.0f, 1.0f);
-            const int   fillWidth = static_cast<int>((barTrack.right - barTrack.left) * progress);
-            if (fillWidth > 0) {
-                RECT barFill{ padX, barY, padX + fillWidth, barY + barH };
-                HBRUSH fillBrush = CreateSolidBrush(k_ColBarFill);
-                FillRect(memDc, &barFill, fillBrush);
-                DeleteObject(fillBrush);
+            if (barW > 0 && barH > 0) {
+                // GDI has no anti-aliased shapes: draw the pills at 4x and let a HALFTONE shrink smooth the ends.
+                constexpr int k_Supersample = 4;
+                const int bigW = barW * k_Supersample;
+                const int bigH = barH * k_Supersample;
+                HDC barDc = CreateCompatibleDC(hdc);
+                HBITMAP barBmp = CreateCompatibleBitmap(hdc, bigW, bigH);
+                HGDIOBJ oldBarBmp = SelectObject(barDc, barBmp);
+                const RECT bigRect{ 0, 0, bigW, bigH };
+                HBRUSH barBgBrush = CreateSolidBrush(k_ColBackground);
+                FillRect(barDc, &bigRect, barBgBrush);
+                DeleteObject(barBgBrush);
+
+                HGDIOBJ oldPen = SelectObject(barDc, GetStockObject(NULL_PEN));
+                const auto pill = [&](int width, COLORREF color) {
+                    HBRUSH brush = CreateSolidBrush(color);
+                    HGDIOBJ oldBrush = SelectObject(barDc, brush);
+                    // +1: with a null pen GDI stops one pixel short of the right and bottom edge.
+                    RoundRect(barDc, 0, 0, width + 1, bigH + 1, bigH, bigH);
+                    SelectObject(barDc, oldBrush);
+                    DeleteObject(brush);
+                };
+                pill(bigW, k_ColBarTrack);
+                // Never narrower than its height, so a small fill stays a round dot instead of a sliver.
+                if (progress > 0.0f) pill(std::max(bigH, static_cast<int>(bigW * progress)), k_ColBarFill);
+                SelectObject(barDc, oldPen);
+
+                SetStretchBltMode(memDc, HALFTONE);
+                SetBrushOrgEx(memDc, 0, 0, nullptr);
+                StretchBlt(memDc, barTrack.left, barTrack.top, barW, barH, barDc, 0, 0, bigW, bigH, SRCCOPY);
+                SelectObject(barDc, oldBarBmp);
+                DeleteObject(barBmp);
+                DeleteDC(barDc);
             }
 
             // Stage text under the bar.
