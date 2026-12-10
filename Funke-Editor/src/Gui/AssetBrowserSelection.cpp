@@ -10,7 +10,7 @@ namespace Funke {
 		m_SelectedPaths.clear();
 		m_LastSelectionIndex = -1;
 		m_PressedPath.clear();
-#ifdef FNK_PLATFORM_WINDOWS
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
 		ClearExternalFileDrag();
 #endif
 		m_SelectionActivated = false;

@@ -222,6 +222,8 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Voraussetzungen:** Passende Desktop-SDKs, Compiler und Editor-Binaries.
 
+**Lokaler macOS-Prüfstand (10.12.2026):** `native_scripting_test.py` bestand mit dem lokal gebauten Release-SDK und „Unix Makefiles" (macOS 27.2.1, Apple M5 Pro (arm64), Apple Clang 21.0.0 der Command Line Tools, CMake 4.4.4, .NET SDK 10.0.402, Deployment-Target 15.0, GNU Make 4 aus Homebrew). Feldänderung im Editor, verschobener nativer Development-Export und ABI-Diagnosen sind auf macOS weiterhin offen.
+
 **Ausgangslage:** Windows-/Linux-Prüfungen und ihre SDK-Stände sind [dokumentiert](Documentation/Scripting/Native-Scripting-Verification.md). Auf macOS die erweiterte Header-Matrix, PCH an/aus, Compilerfehler und Wiederherstellung abnehmen. Im Editor ein registriertes Feld ändern, speichern und erneut öffnen. Den nativen Development-Export verschieben und mit gebündelter .NET-Laufzeit auf Feldwert, Eingabe, Destroy, Exitcode und ABI-Diagnosen prüfen. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
 **Dateien und Einstiegspunkte:**
@@ -267,11 +269,13 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### EDT-041 – Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
 
 **Voraussetzungen:** Echte Desktopumgebungen/Dateimanager unter Linux und macOS erforderlich; Wayland/X11 unterscheiden und separat protokollieren.
 
 **Ausgangslage:** Laut Known Limitations funktioniert das Ziehen aus dem Asset Browser zu anderen Anwendungen nur auf Windows.
+
+**Stand (10.12.2026):** macOS ist umgesetzt (`Funke-Editor/src/Gui/MacFileDrag.mm`, AppKit-Dragging-Session mit Datei-URLs, nur Kopieren, kein Drop zurück in den Editor). Der Editor baut und startet damit auf macOS 27.2.1 arm64; die Editor-Tests bestehen. Der Projektinhaber hat am selben Tag von Hand eine Datei aus dem Asset Browser gezogen; sie kam beim Empfänger an. Known Limitations nennt macOS deshalb nicht mehr als Grenze. Nicht einzeln protokolliert sind eine zweite Anwendung, Umlaute und Leerzeichen, mehrere Dateien und ein abgebrochener Drag (der Agentenlauf durfte keine Mauseingabe senden). Linux ist nicht begonnen.
 
 **Dateien und Einstiegspunkte:**
 
@@ -924,6 +928,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K3 · **Status:** Restabnahme offen · **Priorität:** P0
 
+- [ ] Lokal auf macOS 27.2.1 arm64 bestanden am 10.12.2026 `physics_cmake_matrix.py` und `physics_module_matrix.py --build --variant v2-2d-3d` auf `f3490aac` mit den macOS-Buildkorrekturen dieses Tages. Linux und der CI-Lauf am Integrationsstand stehen aus.
 - [ ] Die Linux-/macOS-CI-Artefakte für Rendering-only und Vollbuild mit dem vorgesehenen Integrationsstand abgleichen. Die entsprechenden Jobs am veröffentlichten Stand bestanden. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 - [ ] Varianten mit und ohne Physik auf iOS bauen und ausführen. Die vorhandenen Android-APKs auf Gerät oder Emulator starten. Im Browser C#-Physikaufrufe einschließlich deaktivierter APIs und initialisierter Out-Parameter prüfen.
 - [ ] Im frisch gebauten Dist-Installer/Release-SDK deklarierte Varianten mit den Dateien vergleichen. Aus der Installation exportieren, Full-Runtime-Fallback und Ablehnung bei `--exact-modules` prüfen.
@@ -1007,6 +1012,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 **Abhängigkeiten:** [QAL-001](Documentation/Editor/Testing.md#windows-installed-package-under-reduced-path), [QAL-002](Documentation/Editor/Testing.md#linux-editor-startup-and-recovery-acceptance), [QAL-003](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
 **Voraussetzungen:** Windows-, Linux- und macOS-Systeme mit den jeweils geprüften GPUs und Treibern.
+
+**Lokaler macOS-Prüfstand (10.12.2026):** Erste Zeile für Apple Silicon außerhalb der CI: macOS 27.2.1, Apple M5 Pro (arm64), Apple Clang 21.0.0 der Command Line Tools, CMake 4.4.4, .NET SDK 10.0.402, Deployment-Target 15.0, GNU Make 4 aus Homebrew, Dawn auf Metal. Bestanden: Engine-Tests (1092 Fälle), Editor-Tests (302 Fälle), Runtime-Smoke für Release und Dist mit Scripting, Development-Export mit gebündelter .NET-Laufzeit nach Verschieben in einen Pfad mit Leerzeichen und Umlaut, Editor-Bridge und Agenten-Workflow. Der erste Bridge-Lauf scheiterte einmal an „editor is still loading" beim Kaltstart und bestand in der Wiederholung. Nicht geprüft: Input, Audioausgabe, Save/Load, Sleep/Resume, Langzeitsitzung, Intel-Macs, ältere macOS-Versionen. Der Stand ist ein lokaler Arbeitsbaum auf `f3490aac`, kein versionierter Export mit Prüfsumme.
 
 **Ausgangslage:** Die aktuellen Desktop-Builds, Release-Tests und mehrere Laufzeit-/Exportprüfungen sind belegt; Dokumentation nennt Linux/macOS deutlich weniger getestet. Einzelne Runner ersetzen keine bekannte Hardware-/Betriebssystemmatrix.
 

@@ -199,7 +199,7 @@ namespace Funke {
 				m_BoxSelection.InitialPath = m_SelectedPath;
 				m_BoxSelection.InitialIndex = m_LastSelectionIndex;
 				m_PressedPath.clear();
-#ifdef FNK_PLATFORM_WINDOWS
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
 				ClearExternalFileDrag();
 #endif
 				ImGui::SetActiveID(boxSelectionId, gridWindow);
@@ -597,7 +597,7 @@ namespace Funke {
 		if (!expanderHovered
 			&& ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
 			m_PressedPath = entry.Path;
-#ifdef FNK_PLATFORM_WINDOWS
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
 			PrepareExternalFileDrag(entry);
 #endif
 		}
@@ -623,7 +623,7 @@ namespace Funke {
 			}
 			if (m_PressedPath == entry.Path) {
 				m_PressedPath.clear();
-#ifdef FNK_PLATFORM_WINDOWS
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
 				ClearExternalFileDrag();
 #endif
 			}

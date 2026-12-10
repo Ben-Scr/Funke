@@ -1043,10 +1043,10 @@ jobs:
         id: coverage
         if: matrix.check == 'coverage'
         run: |
-          # HarfBuzz's generated state machines carry #line directives naming hb-*.rl/hb-*.hh relative to the compile
-          # directory, so gcov reports them as Funke-Engine/hb-* files that do not exist.
+          # HarfBuzz's generated state machines carry #line directives naming hb-*.rl/hb-*.hh or "NONE" relative to the
+          # compile directory, so gcov reports them as Funke-Engine/hb-* and Funke-Engine/NONE files that do not exist.
           lcov --capture --directory bin-int/Debug-linux-x86_64-coverage --output-file coverage-raw.info --ignore-errors mismatch,source 2>&1 | tee ci-logs/coverage-capture.log
-          lcov --remove coverage-raw.info '*/External/*' '*/Funke-Engine/hb-*' '*/vendor/*' '*/Tests/*' '/usr/*' --output-file coverage.info --ignore-errors unused 2>&1 | tee ci-logs/coverage-filter.log
+          lcov --remove coverage-raw.info '*/External/*' '*/Funke-Engine/hb-*' '*/Funke-Engine/NONE' '*/vendor/*' '*/Tests/*' '/usr/*' --output-file coverage.info --ignore-errors unused 2>&1 | tee ci-logs/coverage-filter.log
           python3 scripts/ci/coverage_report.py coverage.info --commit "$GITHUB_SHA" --output coverage-summary.json --summary "$GITHUB_STEP_SUMMARY"
           genhtml coverage.info --output-directory coverage-html 2>&1 | tee ci-logs/coverage-html.log
 

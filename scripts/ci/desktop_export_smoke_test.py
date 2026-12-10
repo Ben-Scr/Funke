@@ -30,7 +30,7 @@ def verify(cli: Path, root: Path, bolt_release: bool = False) -> None:
     project_file = project / "project.json"
     config = json.loads(project_file.read_text(encoding="utf-8-sig"))
     if not bolt_release:
-        config["modules"] = ["Funke.2D", "Funke.3D"]
+        config["modules"] = ["Funke.2D", "Funke.3D", "Funke.Scripting.CSharp"]
     config["buildScenes"] = ["SampleScene"]
     project_file.write_text(json.dumps(config, indent=2), encoding="utf-8")
     script = project / "Assets/Scripts/ExportProbe.cs"

@@ -6,6 +6,7 @@ Release notes describe user-visible compatibility, reliability, and workflow cha
 
 ### Added
 
+- **macOS:** assets can be dragged from the Asset Browser to Finder and other applications, which receive a copy. Several selected files travel together; dropping back onto the editor does nothing. Linux still lacks this.
 - **Hierarchy visibility eye:** hovering an entity row shows an eye at its left edge. Clicking it hides the entity and its children in the Editor View only (rendering, gizmos and picking); the Game View, Play mode and builds are unaffected, and the state is not saved with the scene.
 - **Physics layers can be deleted and reordered** in **Project Settings › Physics › Layers**. Collision pairs move with their layer and entities in open scenes are remapped; scenes and prefabs that are not open keep their stored layer index.
 - Every dropdown marks the current item with a check, and scrollbars have a visible track with step buttons at both ends (Editor and Launcher).
@@ -73,6 +74,8 @@ Measured on Windows (Ryzen 9 7900X, RX 7800 XT) with a sampling profiler; other 
 
 ### Fixed
 
+- **macOS:** the engine and editor build again with the current Apple SDK (Command Line Tools 27, Clang 21) for deployment targets below macOS 26. Floating-point `std::from_chars` is unavailable there, a file-time stamp in the game builder was ambiguous, and an inspector helper was used before its declaration.
+- **macOS and Linux:** the editor and `funke` find Homebrew and versioned Python installs (`python3.13`, `/opt/homebrew/bin`) for Web preview and platform builds. Before, a Mac whose `python3` is the system 3.9 reported "Python 3.10 or newer is required", as did an editor started from Finder.
 - Android games without their own **App Icon**: the Funke logo filled the whole launcher icon and its edges were cut by the launcher's shape. Mobile builds now use it at 66 % size with a transparent margin. A game's own icon is unchanged. [App icon](Github-Docs/Documentation/Editor/Building-and-Shipping.md#app-icon-and-cursors)
 - Launcher **Project Info**: labels no longer wrap one letter per line, and **Created** shows the folder's real creation date instead of a date in the year 2395. Sorting projects by **Created** uses the same date (it used the folder's last change).
 

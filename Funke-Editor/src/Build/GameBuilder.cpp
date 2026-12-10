@@ -477,7 +477,7 @@ namespace Funke::GameBuilder {
 			std::error_code ec;
 			auto addTime = [&](const std::filesystem::path& path) {
 				const auto time = std::filesystem::last_write_time(path, ec);
-				stamp += '\n' + Path::ToUtf8(path) + '=' + std::to_string(ec ? 0 : time.time_since_epoch().count());
+				stamp += '\n' + Path::ToUtf8(path) + '=' + std::to_string(ec ? 0ll : static_cast<long long>(time.time_since_epoch().count()));
 				ec.clear();
 			};
 			static constexpr std::string_view k_Skipped[] = { "bin", "bin-int", "obj", "generated", ".git", ".vs" };

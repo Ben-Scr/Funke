@@ -42,13 +42,27 @@ namespace Funke::PlatformBuilder {
 		std::scoped_lock lock(s_Mutex);
 		if (s_Probed) return s_Command;
 		s_Probed = true;
-		const std::vector<std::vector<std::string>> candidates = {
+		std::vector<std::vector<std::string>> candidates = {
 #if defined(FNK_PLATFORM_WINDOWS)
 			{ "py", "-3" }, { "python" }, { "python3" },
 #else
 			{ "python3" }, { "python" },
 #endif
 		};
+#if !defined(FNK_PLATFORM_WINDOWS)
+		// macOS' own python3 is 3.9 and Homebrew's versioned formulae install only python3.13 (scripts/Setup.sh
+		// searches the same names). An editor started from Finder has no Homebrew directory on PATH.
+		for (const char* name : { "python3.15", "python3.14", "python3.13", "python3.12", "python3.11", "python3.10" }) {
+			candidates.push_back({ name });
+		}
+#if defined(FNK_PLATFORM_MACOS)
+		for (const char* prefix : { "/opt/homebrew/bin/", "/usr/local/bin/" }) {
+			for (const char* name : { "python3", "python3.15", "python3.14", "python3.13", "python3.12", "python3.11", "python3.10" }) {
+				candidates.push_back({ std::string(prefix) + name });
+			}
+		}
+#endif
+#endif
 		for (const auto& candidate : candidates) {
 			if (IsUsablePython(candidate)) {
 				s_Command = candidate;

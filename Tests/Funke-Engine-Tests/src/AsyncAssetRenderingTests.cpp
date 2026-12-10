@@ -59,7 +59,9 @@ namespace {
 	}
 
 	struct RenderingAssetFiles {
-		std::filesystem::path Root = std::filesystem::temp_directory_path()
+		// Canonical, because the registry names loaded textures by their resolved path: macOS' temp
+		// directory sits behind the /var -> /private/var symlink.
+		std::filesystem::path Root = std::filesystem::weakly_canonical(std::filesystem::temp_directory_path())
 			/ ("funke_async_rendering_" + std::to_string(static_cast<uint64_t>(UUID())));
 		std::string TexturePath;
 		std::string AudioPath;

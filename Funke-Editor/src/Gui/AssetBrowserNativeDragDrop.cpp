@@ -1,6 +1,7 @@
 #include "Gui/AssetBrowser.hpp"
 #include "Gui/AssetBrowserInternal.hpp"
 #include "Core/Platform/Win32BuildProgressWindow.hpp"
+#include "Serialization/Path.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -15,6 +16,9 @@
 #ifdef _MSC_VER
 #pragma comment(lib, "Ole32.lib")
 #endif
+#endif
+#ifdef FNK_PLATFORM_MACOS
+#include "Gui/MacFileDrag.hpp"
 #endif
 
 namespace Funke {
@@ -31,6 +35,33 @@ namespace Funke {
 	}
 
 	namespace {
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
+		// Absolute paths of the entries that still exist; a file deleted since the press is left out.
+		std::vector<std::filesystem::path> ResolveExistingDragPaths(const std::vector<std::string>& paths)
+		{
+			std::vector<std::filesystem::path> resolved;
+			resolved.reserve(paths.size());
+			for (const std::string& pathString : paths) {
+				const std::filesystem::path path = Path::FromUtf8(pathString);
+				std::error_code ec;
+				if (!std::filesystem::exists(path, ec) || ec) {
+					continue;
+				}
+
+				std::filesystem::path absolute = std::filesystem::weakly_canonical(path, ec);
+				if (ec) {
+					ec.clear();
+					absolute = std::filesystem::absolute(path, ec);
+				}
+				if (ec) {
+					absolute = path;
+				}
+				resolved.push_back(std::move(absolute));
+			}
+			return resolved;
+		}
+#endif
+
 #ifdef FNK_PLATFORM_WINDOWS
 		FORMATETC MakeHGlobalFormat(CLIPFORMAT format)
 		{
@@ -441,23 +472,8 @@ namespace Funke {
 		bool StartNativeFileDrag(const std::vector<std::string>& paths)
 		{
 			std::vector<std::wstring> widePaths;
-			widePaths.reserve(paths.size());
-			for (const std::string& pathString : paths) {
-				std::filesystem::path path(pathString);
-				std::error_code ec;
-				if (!std::filesystem::exists(path, ec) || ec) {
-					continue;
-				}
-
-				std::filesystem::path absolute = std::filesystem::weakly_canonical(path, ec);
-				if (ec) {
-					ec.clear();
-					absolute = std::filesystem::absolute(path, ec);
-				}
-				if (ec) {
-					absolute = path;
-				}
-				widePaths.push_back(absolute.wstring());
+			for (const std::filesystem::path& path : ResolveExistingDragPaths(paths)) {
+				widePaths.push_back(path.wstring());
 			}
 
 			if (widePaths.empty()) {
@@ -553,6 +569,58 @@ namespace Funke {
 			m_ExternalDragCaptureWindow = nullptr;
 		}
 		StartNativeFileDrag(paths);
+	}
+#endif
+
+#ifdef FNK_PLATFORM_MACOS
+	void AssetBrowser::PrepareExternalFileDrag(const DirectoryEntry& entry) {
+		m_ExternalDragPaths = IsPathSelected(entry.Path)
+			? GetSelectedPaths()
+			: std::vector<std::string>{ entry.Path };
+		MacFileDrag::GetCursorScreenPosition(m_ExternalDragStartScreenX, m_ExternalDragStartScreenY);
+	}
+
+	void AssetBrowser::ClearExternalFileDrag() {
+		m_ExternalDragPaths.clear();
+	}
+
+	void AssetBrowser::MaybeStartExternalFileDrag() {
+		if (m_ExternalDragPaths.empty()) {
+			return;
+		}
+
+		if (!MacFileDrag::IsLeftMouseButtonDown()) {
+			ClearExternalFileDrag();
+			return;
+		}
+
+		int x = 0;
+		int y = 0;
+		MacFileDrag::GetCursorScreenPosition(x, y);
+		const float threshold = ImGui::GetIO().MouseDragThreshold;
+		const float dx = static_cast<float>(x - m_ExternalDragStartScreenX);
+		const float dy = static_cast<float>(y - m_ExternalDragStartScreenY);
+		// Inside the editor the ImGui payload stays in charge (move into folders, drop on fields).
+		if ((dx * dx + dy * dy) <= (threshold * threshold) || MacFileDrag::IsCursorOverOwnWindow()) {
+			return;
+		}
+
+		const std::vector<std::string> paths = std::move(m_ExternalDragPaths);
+		m_ExternalDragPaths.clear();
+
+		std::vector<std::string> absolutePaths;
+		for (const std::filesystem::path& path : ResolveExistingDragPaths(paths)) {
+			absolutePaths.push_back(Path::ToUtf8(path));
+		}
+		if (absolutePaths.empty()) {
+			FNK_CORE_WARN_TAG("AssetBrowser", "Native file drag skipped because none of the selected paths exist.");
+			return;
+		}
+		if (!MacFileDrag::Begin(absolutePaths)) {
+			FNK_CORE_WARN_TAG("AssetBrowser", "Native file drag could not start: no editor window accepted the dragging session.");
+			return;
+		}
+		FNK_CORE_INFO_TAG("AssetBrowser", "Dragging {} file(s) out of the editor", absolutePaths.size());
 	}
 #endif
 }

@@ -144,6 +144,14 @@ project "Funke-Editor"
     filter "system:macosx"
         defines { "FNK_PLATFORM_MACOS" }
         linkoptions { "-Wl,-rpath,@executable_path" }
+        -- AppKit glue (Asset Browser drag-out). Objective-C++ cannot reuse the C++ PCH.
+        files { "src/**.mm" }
+        links { "Cocoa.framework" }
+
+    filter { "system:macosx", "files:**.mm" }
+        FunkeNoPCH()
+        buildoptions { "-fobjc-arc" }
+        removeforceincludes { "EditorPch.hpp" }
 
     filter "configurations:Debug"
         runtime "Debug"

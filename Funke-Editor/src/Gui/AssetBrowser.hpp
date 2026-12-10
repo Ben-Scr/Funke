@@ -157,7 +157,7 @@ namespace Funke {
 
 		void HandleDragSource(const DirectoryEntry& entry);
 		void HandleDropTarget(const DirectoryEntry& entry);
-#ifdef FNK_PLATFORM_WINDOWS
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
 		void PrepareExternalFileDrag(const DirectoryEntry& entry);
 		void ClearExternalFileDrag();
 		void MaybeStartExternalFileDrag();
@@ -261,7 +261,7 @@ namespace Funke {
 		BoxSelection m_BoxSelection;
 		std::string m_PressedPath;
 		std::string m_PendingScrollToPath;
-#ifdef FNK_PLATFORM_WINDOWS
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
 		std::vector<std::string> m_ExternalDragPaths;
 		int m_ExternalDragStartScreenX = 0;
 		int m_ExternalDragStartScreenY = 0;

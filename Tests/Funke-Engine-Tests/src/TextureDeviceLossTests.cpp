@@ -73,7 +73,8 @@ namespace {
 
 	private:
 		void RunChecks() {
-			const auto root = std::filesystem::temp_directory_path()
+			// Canonical: loaded textures are named by their resolved path, and macOS' temp directory is a symlink.
+			const auto root = std::filesystem::weakly_canonical(std::filesystem::temp_directory_path())
 				/ ("FunkeDeviceLoss_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 			std::filesystem::create_directories(root);
 			struct Cleanup { std::filesystem::path Root; ~Cleanup() { std::error_code ec; std::filesystem::remove_all(Root, ec); } } cleanup{ root };

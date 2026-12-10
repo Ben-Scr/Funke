@@ -135,6 +135,9 @@ namespace Funke::ImGuiUtils {
 		});
 	}
 
+	// Declared ahead of DrawVec2: Clang and GCC resolve the non-dependent call at the template's definition.
+	bool FloatField(const char* label, float* value, float vmin = 0.0f, float vmax = 0.0f, const char* format = "%.3f");
+
 	template<typename TVec2>
 	bool DrawVec2(const char* id, TVec2& vec2)
 	{
@@ -257,7 +260,7 @@ namespace Funke::ImGuiUtils {
 	// a conversion ("-") shows an empty field for mixed multi-selection values.
 	bool NumberField(const char* label, ImGuiDataType type, void* value, const char* format = nullptr,
 		const void* vmin = nullptr, const void* vmax = nullptr, ImGuiInputTextFlags flags = 0);
-	bool FloatField(const char* label, float* value, float vmin = 0.0f, float vmax = 0.0f, const char* format = "%.3f");
+	bool FloatField(const char* label, float* value, float vmin, float vmax, const char* format);
 	bool IntField(const char* label, int* value, int vmin = 0, int vmax = 0, const char* format = "%d");
 	bool DoubleField(const char* label, double* value, double vmin = 0.0, double vmax = 0.0, const char* format = "%.6f");
 	// `count` fields of one type side by side sharing the item width.

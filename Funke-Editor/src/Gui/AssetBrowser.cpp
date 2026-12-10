@@ -69,7 +69,7 @@ namespace Funke {
 		PumpAssetDeletion();
 		PumpSearchRebuild();
 
-#ifdef FNK_PLATFORM_WINDOWS
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
 		MaybeStartExternalFileDrag();
 #endif
 
