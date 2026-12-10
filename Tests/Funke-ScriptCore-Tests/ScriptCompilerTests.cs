@@ -321,19 +321,19 @@ namespace Funke.Tests
         }
 
         [Fact]
-        public void MissingCopyLocalDependencyFallsBackUntilDeployed()
+        public void MissingCopyLocalDependencyIsDeployedByTheCompile()
         {
             string library = Path.Combine(m_Root, "Packages", "Lib", "Lib.dll");
             BuildLibrary(library);
             CreateProject(extraItems: $"<Reference Include=\"Lib\"><HintPath>{library}</HintPath><Private>true</Private></Reference>");
             WriteScript("UsesLib.cs", "public class UsesLib { public object Value = new Lib.Thing(); }");
+            string deployed = Path.Combine(Path.GetDirectoryName(OutputPath)!, "Lib.dll");
+            Assert.False(File.Exists(deployed));
 
-            var first = Compile();
-            AssertStatus("fallback", first);
-            Assert.Contains("Lib.dll", first.Message);
-
-            Directory.CreateDirectory(Path.GetDirectoryName(OutputPath)!);
-            File.Copy(library, Path.Combine(Path.GetDirectoryName(OutputPath)!, "Lib.dll"));
+            // The compiler does MSBuild's copy-local step itself instead of falling back to a full build.
+            AssertStatus("compiled", Compile());
+            Assert.True(File.Exists(deployed));
+            Assert.Equal(File.ReadAllBytes(library), File.ReadAllBytes(deployed));
             AssertStatus("compiled", Compile());
         }
 

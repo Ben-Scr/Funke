@@ -39,6 +39,10 @@ STORAGE_FALLBACK = REPO_ROOT / "Funke-Engine/src/Serialization/SceneSerializerSt
 FULL_SERIALIZER = REPO_ROOT / "Funke-Engine/src/Serialization/SceneSerializer.cpp"
 DATA_ASSET_MANAGER = REPO_ROOT / "Funke-Engine/src/Scripting/DataAssetManager.cpp"
 SCRIPT_SYSTEM = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptSystem.cpp"
+# The C# and native C++ hosts carry the build, watch and reload code ScriptSystem.cpp used to hold.
+SCRIPT_BUILT_IN_HOSTS = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptBuiltInHosts.cpp"
+SCRIPT_LANGUAGE_HOST = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptLanguageHost.cpp"
+BOLT_SCRIPT_HOST = REPO_ROOT / "Funke-Engine/src/Scripting/BoltScriptHost.cpp"
 SCRIPT_ENGINE_HEADER = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptEngine.hpp"
 SCRIPT_ENGINE_SOURCE = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptEngine.cpp"
 FILE_WATCHER_SOURCE = REPO_ROOT / "Funke-Engine/src/Serialization/FileWatcher.cpp"
@@ -46,16 +50,17 @@ FILE_WATCHER_SOURCE = REPO_ROOT / "Funke-Engine/src/Serialization/FileWatcher.cp
 
 class EditorScriptToolingSourceTests(unittest.TestCase):
     def test_dist_editor_tooling_uses_the_runtime_host_gate(self) -> None:
-        source = SCRIPT_SYSTEM.read_text(encoding="utf-8")
+        source = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
 
-        self.assertNotIn("kEnableHotReload", source)
-        self.assertNotIn("#if FUNKE_WITH_EDITOR", source)
+        for tooling_source in (source, SCRIPT_SYSTEM.read_text(encoding="utf-8")):
+            self.assertNotIn("kEnableHotReload", tooling_source)
+            self.assertNotIn("#if FUNKE_WITH_EDITOR", tooling_source)
         self.assertIn(
-            "if (Application::IsEditor() && std::filesystem::exists(csproj))",
+            "if (managedScripting && Application::IsEditor() && std::filesystem::exists(csproj))",
             source,
         )
         self.assertIn(
-            "if (Application::IsEditor() && std::filesystem::exists(sandboxCsproj))",
+            "if (managedScripting && Application::IsEditor() && std::filesystem::exists(sandboxCsproj))",
             source,
         )
         self.assertEqual(
@@ -66,7 +71,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         )
 
     def test_managed_reload_targets_the_just_built_configuration(self) -> None:
-        source = SCRIPT_SYSTEM.read_text(encoding="utf-8")
+        source = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
 
         self.assertIn(
             "m_ManagedBuildOutputPath = project->GetUserAssemblyOutputPath(buildConfig);",
@@ -82,7 +87,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
     def test_managed_assembly_load_failure_is_observable(self) -> None:
         header = SCRIPT_ENGINE_HEADER.read_text(encoding="utf-8")
         engine = SCRIPT_ENGINE_SOURCE.read_text(encoding="utf-8")
-        system = SCRIPT_SYSTEM.read_text(encoding="utf-8")
+        system = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
 
         self.assertIn("static bool LoadUserAssembly(const std::string& path);", header)
         self.assertIn("bool ScriptEngine::LoadUserAssembly(const std::string& path)", engine)
@@ -103,7 +108,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         )
 
     def test_missing_managed_project_blocks_play_rebuild(self) -> None:
-        source = SCRIPT_SYSTEM.read_text(encoding="utf-8")
+        source = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
 
         self.assertIn(
             "Cannot rebuild C# scripts: managed project path is not configured.",
@@ -115,9 +120,20 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         )
         header = SCRIPT_SYSTEM.with_suffix(".hpp").read_text(encoding="utf-8")
         self.assertIn("return GetLastRebuildOutput().empty();", header)
-        aggregate = source.split("ScriptSystem::GetLastRebuildOutput()", 1)[1].split("return output;", 1)[0]
-        for error_source in ("BoltScriptHost::RebuildErrors()", "&m_ManagedRebuildError", "&m_NativeRebuildError"):
-            self.assertIn(error_source, aggregate)
+        # Every language host reports its own rebuild error; the system joins them.
+        system = SCRIPT_SYSTEM.read_text(encoding="utf-8")
+        aggregate = system.split("ScriptSystem::GetLastRebuildOutput()", 1)[1].split("}", 1)[0]
+        self.assertIn("return ScriptHosts::RebuildErrors();", aggregate)
+        joined = SCRIPT_LANGUAGE_HOST.read_text(encoding="utf-8")
+        joined = joined.split("std::string ScriptHosts::RebuildErrors()", 1)[1].split("return errors;", 1)[0]
+        self.assertIn("for (ScriptLanguageHost* host : All())", joined)
+        self.assertIn("host->RebuildErrors()", joined)
+        for host_error in ("ScriptSystem::m_ManagedRebuildError", "ScriptSystem::m_NativeRebuildError"):
+            self.assertIn(f"std::string RebuildErrors() override {{ return {host_error}; }}", source)
+        self.assertIn(
+            "std::string RebuildErrors() override { return BoltScriptHost::RebuildErrors(); }",
+            BOLT_SCRIPT_HOST.read_text(encoding="utf-8"),
+        )
         editor = (REPO_ROOT / "Funke-Editor/src/Systems/ImGuiEditorLayerPlayMode.cpp").read_text(encoding="utf-8")
         self.assertRegex(
             editor,
@@ -125,7 +141,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         )
 
     def test_failed_dotnet_output_is_not_trace_only(self) -> None:
-        source = SCRIPT_SYSTEM.read_text(encoding="utf-8")
+        source = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
         start = source.index("if (TryTakeTaskResult(m_RebuildTask, result))")
         end = source.index("if (TryTakeTaskResult(m_NativeRebuildTask, result))", start)
         managed_completion = source[start:end]

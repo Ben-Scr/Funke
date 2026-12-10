@@ -129,6 +129,8 @@ public unsafe class RenderSettingsQualityBindingTests
             bindings.RenderSettings_ApplyQuality = &FakeApplyQuality;
             bindings.RenderSettings_GetAnimation = &FakeGetAnimation;
             bindings.RenderSettings_ApplyAnimation = &FakeApplyAnimation;
+            bindings.RenderSettings_GetShadowCascades = &FakeGetShadowCascades;
+            bindings.RenderSettings_ApplyShadowCascades = &FakeApplyShadowCascades;
             NativeCallbacks.Bindings = bindings;
             test();
         }
@@ -200,6 +202,12 @@ public unsafe class RenderSettingsQualityBindingTests
 
     [UnmanagedCallersOnly]
     private static int FakeApplyAnimation(float* values, int count) => (int)GraphicsApplyStatus.Unchanged;
+
+    [UnmanagedCallersOnly]
+    private static int FakeGetShadowCascades() => 1;
+
+    [UnmanagedCallersOnly]
+    private static int FakeApplyShadowCascades(int cascades) => (int)GraphicsApplyStatus.Unchanged;
 }
 
 [Collection(NativeCallbacksCollection.Name)]
