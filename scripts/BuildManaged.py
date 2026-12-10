@@ -81,6 +81,29 @@ def build(dotnet: str, name: str, csproj: Path, configuration: str, output_dir: 
     return subprocess.run(command, cwd=REPO_ROOT).returncode == 0
 
 
+def sync_consumers(name: str, output_dir: Path) -> None:
+    """Refresh the copies native consumers already hold of a rebuilt managed project.
+
+    Their post-build copy only runs when make relinks them. An editor left with an older Funke-ScriptCore.dll
+    than the one projects reference refuses every hot reload ("Funke-ScriptCore changed on disk").
+    """
+    source_dir = output_dir / f"Funke-{name}"
+    managed_dirs = {f"Funke-{project}" for project in PROJECTS}
+    if not source_dir.is_dir():
+        return
+    artifacts = [path for path in source_dir.glob(f"Funke-{name}.*") if path.is_file()]
+    for consumer in sorted(path for path in output_dir.iterdir() if path.is_dir() and path.name not in managed_dirs):
+        # The Development runtime staged in the SDK is this configuration's runtime; Runtime-Dist is not.
+        places = (consumer, consumer / "ScriptCompiler", consumer / "EngineSDK" / f"Funke-{name}",
+                  consumer / "EngineSDK" / "Runtime-Development")
+        for place in places:
+            for artifact in artifacts:
+                target = place / artifact.name
+                if target.is_file() and target.read_bytes() != artifact.read_bytes():
+                    shutil.copy2(artifact, target)
+                    print(f"[BuildManaged] refreshed {target.relative_to(output_dir)}", flush=True)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--configuration", required=True, choices=("Debug", "Release", "Dist"))
@@ -113,6 +136,7 @@ def main() -> int:
         if not build(dotnet, name, PROJECTS[name], args.configuration, output_dir, intermediate_dir):
             print(f"[BuildManaged] error: Funke-{name} failed to build.", file=sys.stderr)
             return 1
+        sync_consumers(name, output_dir)
     return 0
 
 

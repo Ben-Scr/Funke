@@ -20,8 +20,14 @@ def verify(cli: Path, editor_exe: Path, root: Path, fixture: Path, keep_open: bo
     editor = None
 
     def run(label, args):
-        result = subprocess.run(list(map(str, args)), cwd=root, env=env, capture_output=True, timeout=90,
-                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        # The bridge answers "busy" until the startup load and splash are over; that is not a failure.
+        deadline = time.monotonic() + 60
+        while True:
+            result = subprocess.run(list(map(str, args)), cwd=root, env=env, capture_output=True, timeout=90,
+                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            if result.returncode != 3 or b"editor is still loading" not in result.stdout or time.monotonic() >= deadline:
+                break
+            time.sleep(.1)
         index = len(steps)
         (root / f"{index:03d}-{label}.stdout").write_bytes(result.stdout)
         (root / f"{index:03d}-{label}.stderr").write_bytes(result.stderr)

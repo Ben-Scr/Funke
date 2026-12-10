@@ -15,7 +15,13 @@ import warnings
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOL = Path(os.environ.get('FUNKE_PACKAGE_TOOL_TEST', ROOT / 'bin/Release-windows-x86_64/Funke-PackageTool/Funke-PackageTool.dll'))
+def default_tool():
+    # Managed projects build into the host's own output folder (Release-macosx-arm64, Release-linux-x86_64, ...).
+    built = sorted((ROOT / 'bin').glob('Release-*/Funke-PackageTool/Funke-PackageTool.dll'),
+                   key=lambda path: path.stat().st_mtime, reverse=True)
+    return built[0] if built else ROOT / 'bin/Release-windows-x86_64/Funke-PackageTool/Funke-PackageTool.dll'
+
+TOOL = Path(os.environ.get('FUNKE_PACKAGE_TOOL_TEST') or default_tool())
 
 def archive(entries=None):
     output = io.BytesIO()

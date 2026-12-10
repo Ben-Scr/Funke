@@ -194,7 +194,7 @@ def verify(cli, root, project_runtime=None):
         run("create", [cli, "create", source.name, "--path", root, "--no-register", "--no-git", "--no-compile"])
         (source / "NativeScripts/Source/NativeScriptExports.cpp").unlink(missing_ok=True)
         config = json.loads((source / "project.json").read_text(encoding="utf-8-sig"))
-        config.update(modules=["Funke.2D", "Funke.3D"], buildScenes=["SampleScene"], buildFullscreen=False)
+        config.update(modules=["Funke.2D", "Funke.3D", "Funke.Scripting.CSharp"], buildScenes=["SampleScene"], buildFullscreen=False)
         write_json(source / "project.json", config)
         models = source / "Assets/Models"; models.mkdir(parents=True)
         for skin in (False, True): model_fixture(models, skin)

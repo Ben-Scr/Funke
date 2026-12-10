@@ -112,7 +112,7 @@ Browse the [package registry](https://github.com/Ben-Scr/Funke-PackageRegistry),
 Funke is in beta. The main things to know when planning a project are:
 
 - **Desktop exports target the editor's own platform.** Windows exports Windows games, Linux exports Linux games, and macOS exports macOS games. Cross-export between desktop platforms is not available.
-- **Linux and macOS have had less testing than Windows.** The editor targets Windows x64, Linux x64, and macOS on Apple Silicon and Intel.
+- **Linux and macOS have had less testing than Windows.** The editor targets Windows x64, Linux x64, and macOS on Apple Silicon and Intel. macOS has been [checked on Apple Silicon](Github-Docs/Documentation/Editor/macOS-Verification-2026-12.md); Intel Macs are untested.
 - **Android, iOS and Web exports use optional platform packages.** They require additional SDKs and have separate runtime and testing limits. Projects containing native C++ scripts cannot currently be exported to those targets.
 
 See [Known Limitations](Github-Docs/Documentation/Known-Limitations.md) for details, including animation, model import, materials and text rendering. The [platform package guide](Github-Docs/Documentation/Editor/Platform-Packages.md) covers mobile and Web requirements.

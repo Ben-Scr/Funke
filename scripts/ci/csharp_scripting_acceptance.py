@@ -21,8 +21,15 @@ def verify(cli: Path, editor_exe: Path, root: Path, fixture: Path) -> None:
 
     def run(label, args, expected=0):
         index = len(steps)
-        result = subprocess.run(list(map(str, args)), cwd=root, env=env, capture_output=True, timeout=90,
-                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        # The bridge answers "busy" until the startup load and splash are over; that is not a failure.
+        deadline = time.monotonic() + 60
+        while True:
+            result = subprocess.run(list(map(str, args)), cwd=root, env=env, capture_output=True, timeout=90,
+                                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            if (expected == 3 or result.returncode != 3 or b"editor is still loading" not in result.stdout
+                    or time.monotonic() >= deadline):
+                break
+            time.sleep(.1)
         (root / f"{index:03d}-{label}.stdout").write_bytes(result.stdout)
         (root / f"{index:03d}-{label}.stderr").write_bytes(result.stderr)
         steps.append({"name": label, "exitCode": result.returncode, "expected": expected})
@@ -36,7 +43,7 @@ def verify(cli: Path, editor_exe: Path, root: Path, fixture: Path) -> None:
         project = root / "CSharpAcceptance"
         project_file = project / "project.json"
         settings = json.loads(project_file.read_text(encoding="utf-8-sig"))
-        settings["modules"] = ["Funke.2D", "Funke.3D"]
+        settings["modules"] = ["Funke.2D", "Funke.3D", "Funke.Scripting.CSharp"]
         project_file.write_text(json.dumps(settings, indent=2), encoding="utf-8")
         source = project / "Assets/Scripts/ManyTypes.cs"
         source.parent.mkdir(parents=True, exist_ok=True)

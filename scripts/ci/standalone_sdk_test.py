@@ -499,7 +499,7 @@ def verify(harness: Harness, source: Path, dotnet: Path, forbidden: list[Path], 
         harness.run("managed-package", [cli, "package", "add", "Funke.Tween", "--project", str(project)])
     config_file = project / "project.json"
     config = json.loads(config_file.read_text(encoding="utf-8-sig"))
-    config.update(modules=["Funke.2D", "Funke.3D"], startupScene="SampleScene",
+    config.update(modules=["Funke.2D", "Funke.3D", "Funke.Scripting.CSharp"], startupScene="SampleScene",
                   lastOpenedScene="SampleScene", buildScenes=["SampleScene"])
     config_file.write_text(json.dumps(config, indent=2), encoding="utf-8")
     write_package(project)

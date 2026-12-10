@@ -705,9 +705,19 @@ async Task<long> DownloadBounded(string url, string destination)
     return copied;
 }
 
+// macOS keeps /var, /tmp and /etc as root-owned links into /private; the temp directory sits behind /var.
+string ResolveSystemLinks(string fullPath)
+{
+    if (!OperatingSystem.IsMacOS()) return fullPath;
+    foreach (string alias in new[] { "/var", "/tmp", "/etc" })
+        if (fullPath == alias || fullPath.StartsWith(alias + "/", StringComparison.Ordinal))
+            return "/private" + fullPath;
+    return fullPath;
+}
+
 void RejectLinkedPath(string path)
 {
-    for (var current = new DirectoryInfo(Path.GetFullPath(path)); current != null; current = current.Parent)
+    for (var current = new DirectoryInfo(ResolveSystemLinks(Path.GetFullPath(path))); current != null; current = current.Parent)
         if (current.LinkTarget != null || (current.Exists && (current.Attributes & FileAttributes.ReparsePoint) != 0))
             throw new InvalidDataException($"Linked extraction destination is not supported: {current.FullName}");
 }

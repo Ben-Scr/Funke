@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sys
 import struct
 
 from desktop_export_smoke_test import checked
@@ -17,7 +18,7 @@ def verify(cli, root, fixture):
     (project / "NativeScripts/Source/NativeScriptExports.cpp").unlink(missing_ok=True)
     config_path = project / "project.json"
     config = json.loads(config_path.read_text(encoding="utf-8-sig"))
-    config.update(modules=["Funke.2D", "Funke.3D"], buildScenes=["SampleScene"], buildFullscreen=False)
+    config.update(modules=["Funke.2D", "Funke.3D", "Funke.Scripting.CSharp"], buildScenes=["SampleScene"], buildFullscreen=False)
     config_path.write_text(json.dumps(config, indent=2), encoding="utf-8")
     models = project / "Assets/Models"
     models.mkdir(parents=True)
@@ -62,17 +63,21 @@ public class ExportProbe : EntityScript {
         build_log = checked([str(cli), "build", "--project", str(project), "--development", "--output", str(output)])
         (root / (name + "-build.log")).write_text(build_log, encoding="utf-8")
         relocated = root / ("Relocated " + name + " Grüße")
-        shutil.copytree(output, relocated)
-        if not (relocated / "Assets/Models/asymmetric external.bin").is_file():
+        shutil.copytree(output, relocated, symlinks=True)
+        # macOS exports an app bundle: content in Contents/Resources, the player in Contents/MacOS.
+        bundle = relocated / "BacklogExport.app/Contents"
+        content = bundle / "Resources" if sys.platform == "darwin" else relocated
+        if not (content / "Assets/Models/asymmetric external.bin").is_file():
             raise RuntimeError("External GLB buffer was pruned")
-        assert (relocated / "Assets/native-only.tga").is_file() == native
+        assert (content / "Assets/native-only.tga").is_file() == native
         exports.append((name, native, relocated))
     source_unavailable = root / "source-unavailable"
     project.rename(source_unavailable)
     report = {"status": "running", "exports": []}
     try:
         for name, native, relocated in exports:
-            executable = relocated / ("BacklogExport.exe" if os.name == "nt" else "BacklogExport")
+            executable = (relocated / "BacklogExport.app/Contents/MacOS/BacklogExport" if sys.platform == "darwin"
+                          else relocated / ("BacklogExport.exe" if os.name == "nt" else "BacklogExport"))
             environment = os.environ.copy()
             environment["FUNKE_BACKLOG_NATIVE_ASSET"] = str(native_guid) if native else ""
             required = smoke.REQUIRED_MARKERS + ("BACKLOG_EXPORT_ASSETS_PASS",)
