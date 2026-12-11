@@ -101,6 +101,12 @@ def verify(cli: Path, editor_exe: Path, root: Path, timeout: int) -> dict:
                     raise RuntimeError("Editor did not publish its bridge; see editor.log")
                 time.sleep(0.1)
             report["initialState"] = bridge("status")
+            # The bridge answers before the startup load and splash finish; every command but status is refused until then.
+            while report["initialState"].get("busy"):
+                if editor.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError(f"Editor stayed busy: {report['initialState']['busy']}; see editor.log")
+                time.sleep(0.2)
+                report["initialState"] = bridge("status")
             bridge("recompile")
             edit_scene = bridge("scenes")["scenes"][0]
             scene_id = edit_scene["sceneId"]
