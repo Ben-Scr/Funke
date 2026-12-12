@@ -9,6 +9,7 @@
 #include "Scene/SceneManager.hpp"
 #include "TransactionReference.hpp"
 #include "Undo/UndoStack.hpp"
+#include "Utils/Process.hpp"
 
 #include <string>
 
@@ -55,6 +56,7 @@ namespace {
 			Testing::FailRestores = 0;
 			Application::SetIsPlaying(false);
 			App.FinishRunCycle();
+			Process::ResetCancellation();  // Shutdown cancels every later Process::Run in this test process
 		}
 
 		static void Reload(uint32_t contractVersion) {

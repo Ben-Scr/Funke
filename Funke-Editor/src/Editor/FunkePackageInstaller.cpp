@@ -7,6 +7,7 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 #include "Utils/Process.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -27,22 +28,6 @@ namespace Funke {
 					c == '"' || c == '<' || c == '>' || c == '|') return false;
 			}
 			return value.find("..") == std::string_view::npos;
-		}
-
-		std::string XmlEscape(std::string_view value) {
-			std::string out;
-			out.reserve(value.size());
-			for (char c : value) {
-				switch (c) {
-					case '&':  out += "&amp;";  break;
-					case '<':  out += "&lt;";   break;
-					case '>':  out += "&gt;";   break;
-					case '"':  out += "&quot;"; break;
-					case '\'': out += "&apos;"; break;
-					default:   out.push_back(c); break;
-				}
-			}
-			return out;
 		}
 
 		std::optional<std::filesystem::path> ResolveContainedChildPath(
@@ -432,8 +417,8 @@ namespace Funke {
 					continue;
 				}
 				const std::string assemblyName = "Pkg." + packageName;
-				const std::string escapedAssemblyName = XmlEscape(assemblyName);
-				const std::string escapedPackageName = XmlEscape(packageName);
+				const std::string escapedAssemblyName = StringHelper::XmlEscape(assemblyName);
+				const std::string escapedPackageName = StringHelper::XmlEscape(packageName);
 				const std::string workspaceAssembly =
 					"$(MSBuildThisFileDirectory)../.funke/build/packages/bin/$(Configuration)-$(FunkePackageSystem)-$(FunkePackageArch)/"
 					+ escapedAssemblyName + "/" + escapedAssemblyName + ".dll";

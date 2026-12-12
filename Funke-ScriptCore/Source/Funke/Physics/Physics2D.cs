@@ -218,4 +218,105 @@ public static class Physics2D
     {
         return ContainsPoint(origin) != null;
     }
+
+    // ── Rigidbody batches ───────────────────────────────────────────
+    // One native call per batch instead of one per body. Use them on the main thread, for example after a parallel
+    // job filled a velocity array. Entities without a live Rigidbody 2D body (null, destroyed, disabled, outside
+    // Play) read zero and are skipped on write. Each returns how many entities had a live body.
+
+    /// <summary>Reads each body's position (the Box2D body origin as of the last physics step) into <paramref name="positions"/>.</summary>
+    public static int GetPositions(ReadOnlySpan<Entity> bodies, Span<Vector2> positions)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return GetPositions(batch.Ids, positions);
+    }
+
+    /// <inheritdoc cref="GetPositions(ReadOnlySpan{Entity}, Span{Vector2})"/>
+    public static int GetPositions(ReadOnlySpan<ulong> bodyIds, Span<Vector2> positions) => ReadBodies(bodyIds, positions, default);
+
+    /// <summary>Reads each body's linear velocity into <paramref name="velocities"/>.</summary>
+    public static int GetLinearVelocities(ReadOnlySpan<Entity> bodies, Span<Vector2> velocities)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return GetLinearVelocities(batch.Ids, velocities);
+    }
+
+    /// <inheritdoc cref="GetLinearVelocities(ReadOnlySpan{Entity}, Span{Vector2})"/>
+    public static int GetLinearVelocities(ReadOnlySpan<ulong> bodyIds, Span<Vector2> velocities) => ReadBodies(bodyIds, default, velocities);
+
+    /// <summary>
+    /// Reads positions and linear velocities in one pass, cheaper than <see cref="GetPositions(ReadOnlySpan{Entity}, Span{Vector2})"/>
+    /// plus <see cref="GetLinearVelocities(ReadOnlySpan{Entity}, Span{Vector2})"/> because each body is looked up once.
+    /// </summary>
+    public static int GetPositionsAndVelocities(ReadOnlySpan<Entity> bodies, Span<Vector2> positions, Span<Vector2> velocities)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return GetPositionsAndVelocities(batch.Ids, positions, velocities);
+    }
+
+    /// <inheritdoc cref="GetPositionsAndVelocities(ReadOnlySpan{Entity}, Span{Vector2}, Span{Vector2})"/>
+    public static int GetPositionsAndVelocities(ReadOnlySpan<ulong> bodyIds, Span<Vector2> positions, Span<Vector2> velocities)
+    {
+        BodyBatchIds.CheckLength(bodyIds.Length, positions.Length, nameof(positions));
+        BodyBatchIds.CheckLength(bodyIds.Length, velocities.Length, nameof(velocities));
+        return ReadBodies(bodyIds, positions, velocities);
+    }
+
+    /// <summary>Sets each body's linear velocity, like <see cref="Rigidbody2D.LinearVelocity"/>.</summary>
+    public static int SetLinearVelocities(ReadOnlySpan<Entity> bodies, ReadOnlySpan<Vector2> velocities)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return SetLinearVelocities(batch.Ids, velocities);
+    }
+
+    /// <inheritdoc cref="SetLinearVelocities(ReadOnlySpan{Entity}, ReadOnlySpan{Vector2})"/>
+    public static int SetLinearVelocities(ReadOnlySpan<ulong> bodyIds, ReadOnlySpan<Vector2> velocities)
+        => WriteBodies(bodyIds, 0, velocities, true);
+
+    /// <summary>Applies each impulse at the body's center of mass, like <see cref="Rigidbody2D.ApplyImpulse(Vector2, bool)"/>.</summary>
+    public static int ApplyImpulses(ReadOnlySpan<Entity> bodies, ReadOnlySpan<Vector2> impulses, bool wake = true)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return ApplyImpulses(batch.Ids, impulses, wake);
+    }
+
+    /// <inheritdoc cref="ApplyImpulses(ReadOnlySpan{Entity}, ReadOnlySpan{Vector2}, bool)"/>
+    public static int ApplyImpulses(ReadOnlySpan<ulong> bodyIds, ReadOnlySpan<Vector2> impulses, bool wake = true)
+        => WriteBodies(bodyIds, 1, impulses, wake);
+
+    /// <summary>Applies each force at the body's center of mass for the next step, like <see cref="Rigidbody2D.ApplyForce(Vector2, bool)"/>.</summary>
+    public static int ApplyForces(ReadOnlySpan<Entity> bodies, ReadOnlySpan<Vector2> forces, bool wake = true)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return ApplyForces(batch.Ids, forces, wake);
+    }
+
+    /// <inheritdoc cref="ApplyForces(ReadOnlySpan{Entity}, ReadOnlySpan{Vector2}, bool)"/>
+    public static int ApplyForces(ReadOnlySpan<ulong> bodyIds, ReadOnlySpan<Vector2> forces, bool wake = true)
+        => WriteBodies(bodyIds, 2, forces, wake);
+
+    // An empty output span is skipped (fixed yields null); a non-empty one must cover every body.
+    private static unsafe int ReadBodies(ReadOnlySpan<ulong> ids, Span<Vector2> positions, Span<Vector2> velocities)
+    {
+        if (positions.IsEmpty && velocities.IsEmpty)
+            BodyBatchIds.CheckLength(ids.Length, 0, nameof(positions));
+        if (!positions.IsEmpty) BodyBatchIds.CheckLength(ids.Length, positions.Length, nameof(positions));
+        if (!velocities.IsEmpty) BodyBatchIds.CheckLength(ids.Length, velocities.Length, nameof(velocities));
+        if (ids.IsEmpty)
+            return 0;
+        fixed (ulong* idPtr = ids)
+        fixed (Vector2* p = positions)
+        fixed (Vector2* v = velocities)
+            return NativeCallbacks.Bindings.Rigidbody2D_ReadBatch(idPtr, ids.Length, (float*)p, (float*)v);
+    }
+
+    private static unsafe int WriteBodies(ReadOnlySpan<ulong> ids, int op, ReadOnlySpan<Vector2> input, bool wake)
+    {
+        BodyBatchIds.CheckLength(ids.Length, input.Length, nameof(input));
+        if (ids.IsEmpty)
+            return 0;
+        fixed (ulong* idPtr = ids)
+        fixed (Vector2* values = input)
+            return NativeCallbacks.Bindings.Rigidbody2D_WriteBatch(idPtr, ids.Length, op, (float*)values, wake ? 1 : 0);
+    }
 }

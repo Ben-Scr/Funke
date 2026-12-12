@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 32,
+  "fields": [
+    {
+      "path": "Controller",
+      "type": "u64",
+      "offset": 0,
+      "size": 8
+    },
+    {
+      "path": "Clip",
+      "type": "u64",
+      "offset": 8,
+      "size": 8
+    },
+    {
+      "path": "Speed",
+      "type": "f32",
+      "offset": 16,
+      "size": 4
+    },
+    {
+      "path": "m_UpdateMode",
+      "type": "u8",
+      "offset": 20,
+      "size": 1
+    },
+    {
+      "path": "ApplyInEditMode",
+      "type": "bool",
+      "offset": 21,
+      "size": 1
+    },
+    {
+      "path": "m_CullingMode",
+      "type": "u8",
+      "offset": 22,
+      "size": 1
+    },
+    {
+      "path": "m_DistanceRate",
+      "type": "u8",
+      "offset": 23,
+      "size": 1
+    },
+    {
+      "path": "HalfRateDistance",
+      "type": "f32",
+      "offset": 24,
+      "size": 4
+    },
+    {
+      "path": "QuarterRateDistance",
+      "type": "f32",
+      "offset": 28,
+      "size": 4
+    }
+  ]
+}

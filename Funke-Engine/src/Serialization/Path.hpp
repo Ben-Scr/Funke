@@ -14,7 +14,8 @@ namespace Funke {
 		// Resolves existing ancestors while retaining virtual or deleted descendants.
 		static std::filesystem::path CanonicalIdentity(const std::filesystem::path& path);
 		static std::filesystem::path FromUtf8(std::string_view path) {
-			return std::filesystem::u8path(path.begin(), path.end());
+			// The char8_t constructor is C++20's replacement for the deprecated std::filesystem::u8path.
+			return std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(path.data()), path.size()));
 		}
 		static std::string ToUtf8(const std::filesystem::path& path) {
 			const auto utf8 = path.u8string();

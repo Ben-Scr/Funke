@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Export.hpp"
+#include "Serialization/Path.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -30,8 +31,7 @@ namespace Funke::Process {
 		std::enable_if_t<std::is_same_v<std::remove_cvref_t<String>, std::string>, int> = 0>
 	Result Run(const std::vector<std::string>& command, String&& workingDirectory,
 		std::chrono::milliseconds timeout = std::chrono::minutes(10)) {
-		const std::filesystem::path nativeWorkingDirectory = std::filesystem::u8path(
-			workingDirectory.begin(), workingDirectory.end());
+		const std::filesystem::path nativeWorkingDirectory = Path::FromUtf8(workingDirectory);
 		return Run(command, nativeWorkingDirectory, timeout);
 	}
 
@@ -61,8 +61,7 @@ namespace Funke::Process {
 	template <typename String,
 		std::enable_if_t<std::is_same_v<std::remove_cvref_t<String>, std::string>, int> = 0>
 	bool LaunchDetached(const std::vector<std::string>& command, String&& workingDirectory) {
-		const std::filesystem::path nativeWorkingDirectory = std::filesystem::u8path(
-			workingDirectory.begin(), workingDirectory.end());
+		const std::filesystem::path nativeWorkingDirectory = Path::FromUtf8(workingDirectory);
 		return LaunchDetached(command, nativeWorkingDirectory);
 	}
 	FUNKE_API void CancelAll();

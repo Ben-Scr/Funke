@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 24,
+  "fields": [
+    {
+      "path": "Color.R",
+      "type": "f32",
+      "offset": 0,
+      "size": 4
+    },
+    {
+      "path": "Color.G",
+      "type": "f32",
+      "offset": 4,
+      "size": 4
+    },
+    {
+      "path": "Color.B",
+      "type": "f32",
+      "offset": 8,
+      "size": 4
+    },
+    {
+      "path": "Color.A",
+      "type": "f32",
+      "offset": 12,
+      "size": 4
+    },
+    {
+      "path": "Intensity",
+      "type": "f32",
+      "offset": 16,
+      "size": 4
+    },
+    {
+      "path": "Range",
+      "type": "f32",
+      "offset": 20,
+      "size": 4
+    }
+  ]
+}

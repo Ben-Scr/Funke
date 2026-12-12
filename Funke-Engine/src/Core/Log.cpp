@@ -74,11 +74,7 @@ namespace Funke {
 				if (base.empty()) {
 					return {};
 				}
-#ifdef FNK_PLATFORM_WINDOWS
-				std::filesystem::path dir = std::filesystem::u8path(base) / L"Funke" / L"Logs";
-#else
-				std::filesystem::path dir = std::filesystem::path(base) / "Funke" / "Logs";
-#endif
+				std::filesystem::path dir = Path::FromUtf8(base) / "Funke" / "Logs";
 				std::error_code ec;
 				std::filesystem::create_directories(dir, ec);
 				if (ec) {

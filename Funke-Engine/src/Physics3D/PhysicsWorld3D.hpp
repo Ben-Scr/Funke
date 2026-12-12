@@ -136,7 +136,11 @@ namespace Funke {
 		EntityHandle FindBodyOwner(Scene& scene, EntityHandle entity) const;
 		// Creates or refreshes the entity's body now, so script calls before the first step aren't lost.
 		bool EnsureBody(Scene& scene, EntityHandle owner);
+		// Unlike EnsureBody never syncs, so batch callers can sync once and skip body-less entities cheaply.
+		bool HasBody(EntityHandle owner) const;
 
+		// Body origin in world space as of the last step or teleport; zero without a body.
+		Vec3 GetPosition(EntityHandle owner) const;
 		Vec3 GetLinearVelocity(EntityHandle owner) const;
 		void SetLinearVelocity(EntityHandle owner, const Vec3& velocity);
 		Vec3 GetAngularVelocity(EntityHandle owner) const;

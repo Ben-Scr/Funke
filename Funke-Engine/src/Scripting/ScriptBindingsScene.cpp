@@ -287,6 +287,16 @@ namespace Funke {
 		return static_cast<int>(Platform::GetPermissionState(permission ? permission : ""));
 	}
 
+	static int Funke_Application_OpenUrl(const char* url) {
+		if (!url || !*url) return 0;
+		// Tests and agent runs must not pop browsers or other apps on the machine.
+		if (RunAutomation::IsAutomatedRun()) {
+			FNK_CORE_INFO_TAG("Application", "OpenUrl skipped in an automated run: {}", url);
+			return 0;
+		}
+		return Platform::OpenUrl(url) ? 1 : 0;
+	}
+
 	// ── Audio Stream Bindings ───────────────────────────────────────────
 
 	static uint32_t Funke_AudioStream_Open(const char* path) {
@@ -1051,6 +1061,7 @@ namespace Funke {
 		b.RenderSettings_GetShadowCascades = FNK_GUARDED_BINDING(Funke_RenderSettings_GetShadowCascades);
 		b.RenderSettings_ApplyShadowCascades = FNK_GUARDED_BINDING(Funke_RenderSettings_ApplyShadowCascades);
 		b.Application_RequestPermission = FNK_GUARDED_BINDING(Funke_Application_RequestPermission);
+		b.Application_OpenUrl = FNK_GUARDED_BINDING(Funke_Application_OpenUrl);
 		b.Application_GetPermissionState = FNK_GUARDED_BINDING(Funke_Application_GetPermissionState);
 		b.AudioStream_Open = FNK_GUARDED_BINDING(Funke_AudioStream_Open);
 		b.AudioStream_Close = FNK_GUARDED_BINDING(Funke_AudioStream_Close);

@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Commands.hpp"
+#include "EditorBridgeClient.hpp"
 #include "EditorResult.hpp"
 
 #include "DevTools/EditorBridge.hpp"
@@ -19,9 +20,12 @@
 namespace Funke::Cli {
 
 	namespace {
-		// Beyond k_ExitFailure: the editor is there but can't take the command right now, or there is none.
-		constexpr int k_ExitBusy = 3;
-		constexpr int k_ExitNoEditor = 4;
+		using BridgeClient::k_ExitBusy;
+		using BridgeClient::k_ExitNoEditor;
+		using BridgeClient::Flag;
+		using BridgeClient::Num;
+		using BridgeClient::Outcome;
+		using BridgeClient::Str;
 
 		int FailEditor(std::string_view message, int exitCode = k_ExitFailure) {
 			if (Options().Json) {
@@ -85,83 +89,27 @@ namespace Funke::Cli {
 				projectDir = FindProjectRoot(std::filesystem::current_path());
 				if (projectDir.empty()) projectDir = std::filesystem::current_path();
 			}
-			const std::vector<EditorBridge::Instance> instances = EditorBridge::ListInstances();
 			std::string error;
-			const EditorBridge::Instance* chosen = EditorBridge::SelectInstance(instances, pid, projectDir, explicitProject, error);
-			if (!chosen) {
-				outExitCode = FailEditor(error, instances.empty() || pid != 0 ? k_ExitNoEditor : k_ExitFailure);
+			const BridgeClient::Target target{ pid, projectDir, explicitProject };
+			if (!BridgeClient::Resolve(target, out.Editor, error, outExitCode)) {
+				outExitCode = FailEditor(error, outExitCode);
 				return false;
 			}
-			if (chosen->Protocol != EditorBridge::k_ProtocolVersion) {
-				outExitCode = FailEditor("the editor (pid " + std::to_string(chosen->Pid) + ", " + chosen->Version + ") speaks bridge protocol "
-					+ std::to_string(chosen->Protocol) + ", this funke speaks " + std::to_string(EditorBridge::k_ProtocolVersion)
-					+ "; use the funke.exe next to that editor");
-				return false;
-			}
-			out.Editor = *chosen;
 			return true;
 		}
 
-		struct Outcome {
-			bool Ok = false;
-			bool Busy = false;
-			bool Unreachable = false;
-			std::string Error;
-			std::string Command;
-			Json::Value Result;
-		};
-
 		Outcome Send(const Connection& connection, const std::string& command, Json::Value requestArgs, int timeoutMs) {
-			Outcome outcome;
-			outcome.Command = command;
-			EditorBridge::Request request;
-			request.Id = "1";
-			request.Token = connection.Editor.Token;
-			request.Command = command;
-			request.Args = std::move(requestArgs);
-			request.TimeoutMs = timeoutMs;
-			std::string reply;
-			// The client waits a little longer than the editor, so the editor's own "timeout" answer arrives.
-			if (!EditorBridge::Exchange(connection.Editor.Endpoint, EditorBridge::FormatRequest(request), timeoutMs + 3000, reply, outcome.Error)) {
-				outcome.Busy = outcome.Error.find("timed out") != std::string::npos;
-				outcome.Unreachable = !outcome.Busy;
-				outcome.Error = "editor pid " + std::to_string(connection.Editor.Pid) + ": " + outcome.Error;
-				return outcome;
-			}
-			EditorBridge::Response response;
-			if (!EditorBridge::ParseResponse(reply, response, outcome.Error)) return outcome;
-			outcome.Ok = response.Ok;
-			outcome.Busy = response.Busy;
-			outcome.Error = response.Error;
-			outcome.Result = std::move(response.Result);
-			return outcome;
+			return BridgeClient::Send(connection.Editor, command, std::move(requestArgs), timeoutMs);
 		}
 
 		int Finish(const Outcome& outcome, const std::function<void(const Json::Value&)>& printHuman) {
-			if (!outcome.Ok) {
-				return FailEditor(outcome.Error, outcome.Unreachable ? k_ExitNoEditor : outcome.Busy ? k_ExitBusy : k_ExitFailure);
-			}
+			if (!outcome.Ok) return FailEditor(outcome.Error, BridgeClient::FailureExitCode(outcome));
 			const int exitCode = EvaluateEditorResult(outcome.Command, outcome.Result);
 			if (Options().Json) {
 				Out(Json::Stringify(outcome.Result, true));
 			}
 			else printHuman(outcome.Result);
 			return exitCode;
-		}
-
-		std::string Str(const Json::Value& value, std::string_view key) {
-			const Json::Value* member = value.FindMember(key);
-			return member ? member->AsStringOr() : std::string();
-		}
-
-		double Num(const Json::Value& value, std::string_view key) {
-			const Json::Value* member = value.FindMember(key);
-			return member ? member->AsDoubleOr(0.0) : 0.0;
-		}
-
-		bool Flag(const Json::Value& value, std::string_view key) {
-			const Json::Value* member = value.FindMember(key);
-			return member && member->AsBoolOr(false);
 		}
 
 		void PrintStatus(const Json::Value& status) {
@@ -224,24 +172,6 @@ namespace Funke::Cli {
 			Out(text);
 		}
 
-		// Step times as RunAutomation reads them ("0.25s").
-		std::string At(double seconds) {
-			return FormatNumber(std::max(0.0, seconds)) + "s";
-		}
-
-		Json::Value Position(double x, double y) {
-			Json::Value position = Json::Value::MakeArray();
-			position.Append(x);
-			position.Append(y);
-			return position;
-		}
-
-		Json::Value Step(double seconds) {
-			Json::Value step = Json::Value::MakeObject();
-			step.AddMember("at", At(seconds));
-			return step;
-		}
-
 		// Reads "<x> <y>" positionals; with --px they are surface pixels and get normalized with the editor's surface size.
 		bool ReadPoints(Args& args, int count, bool pixels, const Connection& connection, std::vector<double>& out, int& outExitCode) {
 			out.clear();
@@ -255,43 +185,24 @@ namespace Funke::Cli {
 				out.push_back(number);
 			}
 			if (!pixels) return true;
-			const Outcome status = Send(connection, "status", Json::Value::MakeObject(), 10000);
-			if (!status.Ok) {
-				outExitCode = FailEditor(status.Error, status.Unreachable ? k_ExitNoEditor : k_ExitFailure);
+			std::string error;
+			if (!BridgeClient::NormalizePixels(connection.Editor, out, error, outExitCode)) {
+				outExitCode = FailEditor(error, outExitCode);
 				return false;
 			}
-			const Json::Value* surface = status.Result.FindMember("surface");
-			const double width = surface ? Num(*surface, "width") : 0.0;
-			const double height = surface ? Num(*surface, "height") : 0.0;
-			if (width <= 0.0 || height <= 0.0) {
-				outExitCode = FailEditor("the editor reported no game surface size");
-				return false;
-			}
-			for (size_t i = 0; i < out.size(); ++i) out[i] /= (i % 2 == 0 ? width : height);
 			return true;
 		}
 
 		int RunInputScript(const Connection& connection, Json::Value script, const std::optional<std::string>& fixedStep,
 			const std::optional<std::string>& screenshotDir)
 		{
-			// Validated here too, so a broken script fails with its step number before reaching the editor.
-			RunAutomation::Script parsed;
+			BridgeClient::InputRequest request;
 			std::string error;
-			if (!RunAutomation::ParseScript(Json::Stringify(script), parsed, error)) return FailEditor("input script: " + error, k_ExitUsage);
-			double lastSeconds = 0.0;
-			int64_t lastFrame = 0;
-			for (const RunAutomation::Step& step : parsed.Steps) {
-				lastSeconds = std::max(lastSeconds, step.At.Seconds);
-				lastFrame = std::max(lastFrame, step.At.Frame);
+			if (!BridgeClient::PrepareInput(std::move(script), fixedStep.value_or(std::string()),
+					screenshotDir ? AbsoluteFromCwd(*screenshotDir) : std::filesystem::current_path(), request, error)) {
+				return FailEditor(error, k_ExitUsage);
 			}
-			Json::Value requestArgs = Json::Value::MakeObject();
-			requestArgs.AddMember("script", std::move(script));
-			if (fixedStep) requestArgs.AddMember("fixedStep", *fixedStep);
-			requestArgs.AddMember("screenshotDir", Path::ToUtf8(screenshotDir ? AbsoluteFromCwd(*screenshotDir) : std::filesystem::current_path()));
-			// Game time can run slower than the wall clock (fixed step on a slow machine, a hitch while compiling).
-			const double expectedSeconds = std::max(lastSeconds, static_cast<double>(lastFrame) / 30.0);
-			const int timeoutMs = static_cast<int>(std::min(3600.0, 30.0 + expectedSeconds * 4.0) * 1000.0);
-			return Finish(Send(connection, "input", std::move(requestArgs), timeoutMs), PrintInputResult);
+			return Finish(Send(connection, "input", std::move(request.Args), request.TimeoutMs), PrintInputResult);
 		}
 
 		void PrintLogLines(const Json::Value& result) {
@@ -497,6 +408,34 @@ namespace Funke::Cli {
 			});
 		}
 
+		if (*command == "quit") {
+			const bool save = args.Flag("save");
+			const bool discard = args.Flag("discard");
+			const bool noWait = args.Flag("no-wait");
+			if (!Connect(args, connection, exitCode)) return exitCode;
+			if (!args.Finish(error)) return FailEditor(error, k_ExitUsage);
+			if (save && discard) return FailEditor("give --save or --discard, not both", k_ExitUsage);
+			requestArgs.AddMember("save", save);
+			requestArgs.AddMember("discard", discard);
+			Outcome outcome = Send(connection, "quit", requestArgs, timeoutOr(60));
+			if (outcome.Ok && !noWait) {
+				const bool closed = BridgeClient::WaitForExit(connection.Editor.Pid, timeoutOr(60));
+				outcome.Result.AddMember("closed", closed);
+				if (!closed) return FailEditor("the editor accepted quit but is still running (pid " + std::to_string(connection.Editor.Pid) + ")", k_ExitBusy);
+			}
+			return Finish(outcome, [&](const Json::Value& result) {
+				std::string text = Flag(result, "closed") ? "editor closed" : "editor is closing";
+				for (const char* key : { "saved", "discarded" }) {
+					if (const Json::Value* items = result.FindMember(key); items && items->IsArray() && !items->GetArray().empty()) {
+						text += std::string(" (") + key;
+						for (const Json::Value& item : items->GetArray()) text += " " + item.AsStringOr();
+						text += ")";
+					}
+				}
+				Out(text);
+			});
+		}
+
 		if (*command == "exec") {
 			if (!Connect(args, connection, exitCode)) return exitCode;
 			const std::vector<std::string> words = args.RemainingPositionals();
@@ -608,84 +547,22 @@ namespace Funke::Cli {
 			double hold = 0.0;
 			if (holdOption && (!ParseNumber(*holdOption, hold) || hold < 0.0)) return FailEditor("--hold must be seconds", k_ExitUsage);
 
-			Json::Value steps = Json::Value::MakeArray();
+			Json::Value script;
 			if (*command == "key") {
 				if (!keyName) return FailEditor("key needs a key name, e.g. funke editor key Space", k_ExitUsage);
 				if (RunAutomation::ParseKeyName(*keyName) < 0) return FailEditor("unknown key '" + *keyName + "'", k_ExitUsage);
-				if (hold > 0.0) {
-					Json::Value down = Step(0.0);
-					down.AddMember("key", *keyName);
-					down.AddMember("action", "down");
-					Json::Value up = Step(hold);
-					up.AddMember("key", *keyName);
-					up.AddMember("action", "up");
-					steps.Append(std::move(down));
-					steps.Append(std::move(up));
-				}
-				else {
-					Json::Value press = Step(0.0);
-					press.AddMember("key", *keyName);
-					steps.Append(std::move(press));
-				}
+				script = BridgeClient::KeyScript(*keyName, hold);
 			}
 			else {
 				std::vector<double> points;
 				if (!ReadPoints(args, *command == "drag" ? 2 : 1, pixels, connection, points, exitCode)) return exitCode;
 				const std::string button = buttonOption.value_or("left");
 				if (*command == "click" && RunAutomation::ParseMouseButton(button) < 0) return FailEditor("--button must be left, right or middle", k_ExitUsage);
-				if (*command == "tap") {
-					Json::Value tap = Step(0.0);
-					tap.AddMember("touch", Position(points[0], points[1]));
-					tap.AddMember("action", hold > 0.0 ? "down" : "tap");
-					steps.Append(std::move(tap));
-					if (hold > 0.0) {
-						Json::Value up = Step(hold);
-						up.AddMember("touch", Position(points[0], points[1]));
-						up.AddMember("action", "up");
-						steps.Append(std::move(up));
-					}
-				}
-				else if (*command == "click") {
-					Json::Value click = Step(0.0);
-					click.AddMember("mouse", Position(points[0], points[1]));
-					click.AddMember("button", button);
-					click.AddMember("action", hold > 0.0 ? "down" : "press");
-					steps.Append(std::move(click));
-					if (hold > 0.0) {
-						Json::Value up = Step(hold);
-						up.AddMember("mouse", Position(points[0], points[1]));
-						up.AddMember("button", button);
-						up.AddMember("action", "up");
-						steps.Append(std::move(up));
-					}
-				}
-				else {
-					// Intermediate moves about every 1/60 s, so scroll views see a real drag with a velocity.
-					const int moves = std::max(1, static_cast<int>(std::round(duration * 60.0)));
-					auto point = [&](double t, const char* action) {
-						Json::Value step = Step(duration * t);
-						const Json::Value position = Position(points[0] + (points[2] - points[0]) * t, points[1] + (points[3] - points[1]) * t);
-						if (mouse) {
-							step.AddMember("mouse", position);
-							if (std::string_view(action) != "move") {
-								step.AddMember("button", "left");
-								step.AddMember("action", action);
-							}
-						}
-						else {
-							step.AddMember("touch", position);
-							step.AddMember("action", action);
-						}
-						return step;
-					};
-					steps.Append(point(0.0, "down"));
-					for (int i = 1; i <= moves; ++i) steps.Append(point(static_cast<double>(i) / moves, "move"));
-					steps.Append(point(1.0, "up"));
-				}
+				if (*command == "tap") script = BridgeClient::TapScript(points[0], points[1], hold);
+				else if (*command == "click") script = BridgeClient::ClickScript(points[0], points[1], button, hold);
+				else script = BridgeClient::DragScript(points[0], points[1], points[2], points[3], duration, mouse);
 			}
 			if (!args.Finish(error)) return FailEditor(error, k_ExitUsage);
-			Json::Value script = Json::Value::MakeObject();
-			script.AddMember("steps", std::move(steps));
 			return RunInputScript(connection, std::move(script), std::nullopt, std::nullopt);
 		}
 

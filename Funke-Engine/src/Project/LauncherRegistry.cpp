@@ -5,6 +5,7 @@
 #include "Serialization/Directory.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
+#include "Utils/LocalTime.hpp"
 #include "Core/Log.hpp"
 
 #include <algorithm>
@@ -17,14 +18,6 @@
 
 namespace Funke {
 	namespace {
-		bool ToLocalTime(std::time_t value, std::tm& outTime) {
-#if defined(_WIN32)
-			return localtime_s(&outTime, &value) == 0;
-#else
-			return localtime_r(&value, &outTime) != nullptr;
-#endif
-		}
-
 		// Pre-subfolder location: launcher.json once sat directly in LocalAppData/Funke.
 		std::string LegacyRegistryPath() {
 			return Path::Combine(
@@ -48,17 +41,6 @@ namespace Funke {
 				if (!ec) std::filesystem::remove(legacy, ec);
 			}
 		}
-	}
-
-	static std::string NowISO8601() {
-		auto t = std::time(nullptr);
-		std::tm tm{};
-		if (!ToLocalTime(t, tm)) {
-			return {};
-		}
-		std::stringstream ss;
-		ss << std::put_time(&tm, "%Y-%m-%dT%H:%M:%S");
-		return ss.str();
 	}
 
 	std::string LauncherRegistry::GetRegistryPath() {
@@ -138,7 +120,7 @@ namespace Funke {
 	void LauncherRegistry::AddProject(const std::string& name, const std::string& path) {
 		for (auto& p : m_Projects) {
 			if (p.Path == path) {
-				p.LastOpened = NowISO8601();
+				p.LastOpened = LocalTime::NowIso8601();
 				// Re-sort so the bumped entry surfaces in the recent-projects view
 				// without waiting for the next UpdateLastOpened call.
 				std::sort(m_Projects.begin(), m_Projects.end(),
@@ -150,7 +132,7 @@ namespace Funke {
 		LauncherProjectEntry entry;
 		entry.Name = name;
 		entry.Path = path;
-		entry.LastOpened = NowISO8601();
+		entry.LastOpened = LocalTime::NowIso8601();
 		m_Projects.insert(m_Projects.begin(), entry);
 	}
 
@@ -175,7 +157,7 @@ namespace Funke {
 	void LauncherRegistry::UpdateLastOpened(const std::string& path) {
 		for (auto& p : m_Projects) {
 			if (p.Path == path) {
-				p.LastOpened = NowISO8601();
+				p.LastOpened = LocalTime::NowIso8601();
 				break;
 			}
 		}

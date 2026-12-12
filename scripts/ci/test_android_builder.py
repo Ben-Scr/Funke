@@ -318,6 +318,34 @@ class ManifestOptionTests(unittest.TestCase):
         self.assertIn("android.permission.READ_MEDIA_AUDIO", names)
         self.assertIn("FunkeAudioService", self.build._services(self.request(notifications="true", backgroundAudio="true")))
 
+    def filters(self, option: str) -> list[ET.Element]:
+        text = self.build._deep_link_filters(option)
+        return list(ET.fromstring(f'<activity xmlns:android="http://schemas.android.com/apk/res/android">{text}</activity>'))
+
+    def test_deep_links_add_one_browsable_view_filter_each(self) -> None:
+        filters = self.filters("kompass, kompass://checkin, https://example.com/app/")
+        self.assertEqual(len(filters), 3)
+        for element in filters:
+            self.assertEqual([a.get(f"{ANDROID}name") for a in element.iter("action")], ["android.intent.action.VIEW"])
+            self.assertEqual([c.get(f"{ANDROID}name") for c in element.iter("category")],
+                             ["android.intent.category.DEFAULT", "android.intent.category.BROWSABLE"])
+        data = [element.find("data").attrib for element in filters]
+        self.assertEqual(data[0], {f"{ANDROID}scheme": "kompass"})
+        self.assertEqual(data[1], {f"{ANDROID}scheme": "kompass", f"{ANDROID}host": "checkin"})
+        self.assertEqual(data[2], {f"{ANDROID}scheme": "https", f"{ANDROID}host": "example.com", f"{ANDROID}pathPrefix": "/app/"})
+        # Only web links ask Android to verify them as App Links.
+        self.assertIsNone(filters[0].get(f"{ANDROID}autoVerify"))
+        self.assertEqual(filters[2].get(f"{ANDROID}autoVerify"), "true")
+
+    def test_no_deep_links_add_nothing(self) -> None:
+        self.assertEqual(self.build._deep_link_filters(""), "")
+        self.assertEqual(self.build._deep_link_filters(" , "), "")
+
+    def test_invalid_deep_links_fail_the_build(self) -> None:
+        for option in ("Kompass", "kompass://checkin?day=1", "https", "https://", "2fa://x", "kompass://host:80"):
+            with self.subTest(option=option), self.assertRaises(self.build.BuilderError):
+                self.build._deep_link_filters(option)
+
 
 if __name__ == "__main__":
     unittest.main()

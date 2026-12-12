@@ -6,6 +6,7 @@
 #include "Core/Platform.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/SpecialFolder.hpp"
+#include "Utils/LocalTime.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -88,11 +89,7 @@ namespace Funke {
 			using std::chrono::system_clock;
 			const auto now = system_clock::to_time_t(system_clock::now());
 			std::tm tm{};
-#ifdef FNK_PLATFORM_WINDOWS
-			localtime_s(&tm, &now);
-#else
-			localtime_r(&now, &tm);
-#endif
+			LocalTime::TryConvert(now, tm);  // on failure the zeroed tm still yields a valid file name
 			char buf[32];
 			std::strftime(buf, sizeof(buf), "%Y%m%d-%H%M%S", &tm);
 			return buf;
@@ -104,11 +101,7 @@ namespace Funke {
 				if (base.empty()) {
 					return {};
 				}
-#ifdef FNK_PLATFORM_WINDOWS
-				std::filesystem::path dir = std::filesystem::u8path(base) / L"Funke" / L"CrashDumps";
-#else
-				std::filesystem::path dir = std::filesystem::path(base) / "Funke" / "CrashDumps";
-#endif
+				std::filesystem::path dir = Path::FromUtf8(base) / "Funke" / "CrashDumps";
 				std::error_code ec;
 				std::filesystem::create_directories(dir, ec);
 				if (ec) {
@@ -140,8 +133,8 @@ namespace Funke {
 					g_DumpDirectory = ResolveDumpDirectory();
 				}
 				if (!g_DumpDirectory.empty()) {
-					const std::filesystem::path nativeDumpPath = std::filesystem::u8path(g_DumpDirectory)
-						/ std::filesystem::u8path(g_AppStem + "_" + FNK_BUILD_ID + "_" + FormatTimestamp() + ".dmp");
+					const std::filesystem::path nativeDumpPath = Path::FromUtf8(g_DumpDirectory)
+						/ Path::FromUtf8(g_AppStem + "_" + FNK_BUILD_ID + "_" + FormatTimestamp() + ".dmp");
 					dumpPath = PathToUtf8(nativeDumpPath);
 
 					file = CreateFileW(

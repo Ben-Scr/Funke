@@ -1,7 +1,8 @@
 #include "pch.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
 
-#if !(FUNKE_WITH_RENDER && FUNKE_WITH_AUDIO && FUNKE_WITH_SCRIPTING)
+// Scene/prefab file storage (JSON text or the FNKSCNB binary encoding). Every engine
+// profile compiles this file; the component-aware (de)serializers sit on top of it.
 
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
@@ -212,6 +213,8 @@ namespace Funke::SceneSerializerStorage {
 						std::string key;
 						Value memberValue;
 						if (!ReadString(key) || !ReadValue(memberValue, depth + 1)) return false;
+						// Keys were de-duplicated when the object was built before serialization,
+						// so a fresh decode can skip AddMember's per-insert dup scan (O(n^2) -> O(n)).
 						out.AddMemberUnchecked(std::move(key), std::move(memberValue));
 					}
 					return true;
@@ -247,6 +250,9 @@ namespace Funke::SceneSerializerStorage {
 				return ReadU32(size) && SkipBytes(size);
 			}
 
+			// Advances past one value without materializing it — used to walk over the
+			// "entities" array so the rest of the scene header can be decoded before the
+			// entities are streamed back one at a time.
 			bool SkipValue(int depth = 0) {
 				constexpr int k_MaxDepth = 256;
 				if (depth > k_MaxDepth) return false;
@@ -340,6 +346,12 @@ namespace Funke::SceneSerializerStorage {
 			&& std::equal(std::begin(k_BinaryMagic), std::end(k_BinaryMagic), bytes.begin());
 	}
 
+	// Streaming binary load: decode the scene header (every root member EXCEPT the
+	// "entities" array) into `outHeader`, and leave `outCursor` positioned at the first
+	// entity. The entities are then pulled one at a time via ReadNextBinaryEntity so the
+	// whole-file DOM (one fat Json::Value subtree per entity, all alive at once) never
+	// has to exist — only a single entity is materialized at a time. JSON scenes keep the
+	// plain whole-DOM path; this is binary-only.
 	bool BeginBinaryScene(
 		const std::vector<std::uint8_t>& bytes,
 		Value& outHeader,
@@ -387,6 +399,9 @@ namespace Funke::SceneSerializerStorage {
 		outHeader = Value::MakeObject();
 		// Untrusted count: cap the up-front reservation; real members still append past it.
 		outHeader.ReserveMembers(std::min<std::uint32_t>(memberCount, 256u));
+		// Decode every member except "entities" into the header. "entities" is recorded
+		// (offset + count) and skipped here, then streamed later — independent of whether
+		// it is the first, last, or a middle member of the root object.
 		for (std::uint32_t i = 0; i < memberCount; ++i) {
 			std::string key;
 			if (!reader.ReadString(key)) {
@@ -473,5 +488,3 @@ namespace Funke::SceneSerializerStorage {
 		return File::WriteAllText(path, Json::Stringify(root, true));
 	}
 }
-
-#endif

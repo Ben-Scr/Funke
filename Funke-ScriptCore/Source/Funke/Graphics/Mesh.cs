@@ -26,6 +26,54 @@ public sealed class Mesh : IEquatable<Mesh>
     /// </summary>
     public static Mesh Create() => new(InternalCalls.Mesh_CreateRuntime());
 
+    /// <summary>
+    /// Creates a runtime mesh holding a copy of <paramref name="source"/>'s geometry (all submeshes, tangents kept),
+    /// so an imported mesh can be changed with <see cref="SetData"/> without touching the asset.
+    /// </summary>
+    /// <exception cref="ArgumentException">The source can't be loaded or has no triangles.</exception>
+    public static Mesh CreateCopy(Mesh source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ulong guid = InternalCalls.Mesh_CreateRuntimeCopy(source.UUID);
+        if (guid == 0) throw new ArgumentException($"Mesh {source.UUID} can't be loaded or has no triangles.", nameof(source));
+        return new Mesh(guid);
+    }
+
+    /// <summary>
+    /// Copies the geometry into caller-owned buffers without allocating. Each non-empty span must hold exactly
+    /// <see cref="VertexCount"/> elements, and <paramref name="indices"/> exactly <c>TriangleCount * 3</c>; pass empty spans to skip a stream.
+    /// </summary>
+    /// <exception cref="ArgumentException">A span has the wrong length.</exception>
+    /// <exception cref="InvalidOperationException">The mesh can't be loaded.</exception>
+    public void GetData(Span<Vector3> positions, Span<int> indices, Span<Vector3> normals = default, Span<Vector2> uvs = default)
+    {
+        Span<float> info = stackalloc float[InternalCalls.MeshInfoValueCount];
+        if (!InternalCalls.Mesh_GetInfo(UUID, info))
+            throw new InvalidOperationException($"Mesh {UUID} can't be loaded.");
+        int vertexCount = (int)info[0];
+        int indexCount = (int)info[1] * 3;
+        RequireLength(positions.Length, vertexCount, nameof(positions));
+        RequireLength(normals.Length, vertexCount, nameof(normals));
+        RequireLength(uvs.Length, vertexCount, nameof(uvs));
+        RequireLength(indices.Length, indexCount, nameof(indices));
+        if (!InternalCalls.Mesh_GetData(UUID, MemoryMarshal.Cast<Vector3, float>(positions), MemoryMarshal.Cast<Vector3, float>(normals),
+                MemoryMarshal.Cast<Vector2, float>(uvs), vertexCount, MemoryMarshal.Cast<int, uint>(indices)))
+            throw new InvalidOperationException($"Mesh {UUID} can't be loaded.");
+    }
+
+    /// <summary>Vertex positions in object space (a new array per call).</summary>
+    public Vector3[] GetVertices() { var v = new Vector3[VertexCount]; GetData(v, Span<int>.Empty); return v; }
+    public Vector3[] GetNormals() { var n = new Vector3[VertexCount]; GetData(Span<Vector3>.Empty, Span<int>.Empty, n); return n; }
+    public Vector2[] GetUVs() { var uv = new Vector2[VertexCount]; GetData(Span<Vector3>.Empty, Span<int>.Empty, default, uv); return uv; }
+    /// <summary>Triangle list, three vertex indices per triangle, counter-clockwise front faces.</summary>
+    public int[] GetIndices() { var i = new int[TriangleCount * 3]; GetData(Span<Vector3>.Empty, i); return i; }
+
+    private static void RequireLength(int length, int expected, string name)
+    {
+        if (length != 0 && length != expected)
+            throw new ArgumentException($"Expected {expected} elements, got {length}.", name);
+    }
+
     /// <summary>False when the GUID does not resolve to a readable mesh file, or a runtime mesh has no triangles yet.</summary>
     public bool IsValid => UUID != 0 && InternalCalls.Mesh_GetInfo(UUID, Span<float>.Empty);
 

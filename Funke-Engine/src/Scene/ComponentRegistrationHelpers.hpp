@@ -41,11 +41,13 @@ namespace Funke::Codegen {
     // members), copy only the wire bytes into the prefix, then move-emplace.
     // `prefixSize` is offsetof(T, firstNonMirrorMember) so a future field
     // added past the mirror can't be clobbered.
+    // bakePrefix = false when authored data lives past the prefix (MeshRenderer's Color, material
+    // overrides): a prefix-only bake would drop it, so such prefabs stay on the regular spawn path.
     template <typename T>
-    void RegisterPrefixByteEmplacer(ComponentRegistry& registry, std::size_t prefixSize) {
+    void RegisterPrefixByteEmplacer(ComponentRegistry& registry, std::size_t prefixSize, bool bakePrefix) {
         const std::type_index targetId(typeid(T));
         registry.ForEachComponentInfo(
-            [targetId, prefixSize](const std::type_index& id, ComponentInfo& info) {
+            [targetId, prefixSize, bakePrefix](const std::type_index& id, ComponentInfo& info) {
                 if (id != targetId) return;
                 info.bytePayloadSize = prefixSize;
                 info.emplaceFromBytes.SetNative<T>([prefixSize](entt::registry& registry, EntityHandle entity,
@@ -61,6 +63,7 @@ namespace Funke::Codegen {
                     std::memcpy(&component, bytes, std::min(size, prefixSize));
                     registry.emplace_or_replace<T>(entity, std::move(component));
                 }, prefixSize);
+                if (!bakePrefix) return;
                 // Symmetric bake side. Without it the component has no writeBytes and every prefab
                 // containing it is rejected as unbakeable by PrefabTemplateCache. Capture only the POD
                 // prefix (never the trailing std::string's bytes — those are heap pointers that would

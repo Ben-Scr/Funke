@@ -27,6 +27,9 @@
 //   CharacterController3D_Get/Set: [radius, height, centerX, centerY, centerZ, maxSlope, stepHeight, skinWidth, gravityScale, interpolate]
 //   CharacterController3D_GetState: returns bit 0 grounded, bit 1 steep ground;
 //                         values = [velocityXYZ, groundNormalXYZ, moveVelocityXYZ]
+//   Rigidbody3D_ReadBatch/WriteBatch: arrays hold XYZ per id. Read fills every non-null output (position, linear,
+//                         angular velocity) in one pass; ids without a body read zero. Write op 0 = set linear,
+//                         1 = set angular velocity, 2 = AddForce with mode. Both return how many ids had a body.
 namespace Funke {
 	bool ResolveEntityReference(uint64_t entityID, Scene*& outScene, EntityHandle& outHandle);
 	uint64_t GetEntityScriptId(const Scene& scene, EntityHandle handle);
@@ -379,6 +382,78 @@ namespace Funke {
 				c->GroundNormal.x, c->GroundNormal.y, c->GroundNormal.z, c->MoveVelocity.x, c->MoveVelocity.y, c->MoveVelocity.z };
 			if (values && count > 0) std::copy_n(packed, std::min(count, k_CharacterStateCount), values);
 			return (c->IsGrounded ? 1 : 0) | (c->IsOnSteepGround ? 2 : 0);
+		}
+
+		// Resolves the bodies of one batch call. A world syncs at most once per batch, so ids whose entity
+		// has no body (disabled, or created after the step) don't rebuild the world for every id.
+		class BodyBatch3D {
+		public:
+			PhysicsWorld3D* Find(uint64_t id, EntityHandle& owner) {
+				Scene* scene = nullptr;
+				if (!Resolve<Rigidbody3DComponent>(id, &scene, &owner)) return nullptr;
+				if (scene != m_Scene) {
+					m_Scene = scene;
+					m_World = PhysicsSystem3D::FindWorld(*scene);
+					m_Synced = false;
+				}
+				if (!m_World) return nullptr;
+				if (m_World->HasBody(owner)) return m_World;
+				if (m_Synced) return nullptr;
+				m_Synced = true;
+				return m_World->EnsureBody(*scene, owner) ? m_World : nullptr;
+			}
+
+		private:
+			Scene* m_Scene = nullptr;
+			PhysicsWorld3D* m_World = nullptr;
+			bool m_Synced = false;
+		};
+
+		void StoreVec3(float* values, int index, const Vec3& value) {
+			if (!values) return;
+			values[3 * index] = value.x;
+			values[3 * index + 1] = value.y;
+			values[3 * index + 2] = value.z;
+		}
+
+		int Funke_Rigidbody3D_ReadBatch(const uint64_t* ids, int count, float* positions, float* linear, float* angular) {
+			if (!ids || count <= 0 || (!positions && !linear && !angular)) return 0;
+			BodyBatch3D batch;
+			int found = 0;
+			for (int i = 0; i < count; ++i) {
+				EntityHandle owner = entt::null;
+				Vec3 position(0.0f), linearVelocity(0.0f), angularVelocity(0.0f);
+				if (const PhysicsWorld3D* world = batch.Find(ids[i], owner)) {
+					if (positions) position = world->GetPosition(owner);
+					if (linear) linearVelocity = world->GetLinearVelocity(owner);
+					if (angular) angularVelocity = world->GetAngularVelocity(owner);
+					++found;
+				}
+				StoreVec3(positions, i, position);
+				StoreVec3(linear, i, linearVelocity);
+				StoreVec3(angular, i, angularVelocity);
+			}
+			return found;
+		}
+
+		int Funke_Rigidbody3D_WriteBatch(const uint64_t* ids, int count, int op, int mode, const float* values) {
+			if (!ids || !values || count <= 0 || op < 0 || op > 2) return 0;
+			if (op == 2 && (mode < 0 || mode > static_cast<int>(ForceMode3D::VelocityChange))) return 0;
+			BodyBatch3D batch;
+			int written = 0;
+			for (int i = 0; i < count; ++i) {
+				EntityHandle owner = entt::null;
+				PhysicsWorld3D* world = batch.Find(ids[i], owner);
+				if (!world) continue;
+				const Vec3 value(values[3 * i], values[3 * i + 1], values[3 * i + 2]);
+				switch (op) {
+				case 0: world->SetLinearVelocity(owner, value); break;
+				case 1: world->SetAngularVelocity(owner, value); break;
+				default: world->AddForce(owner, value, static_cast<ForceMode3D>(mode)); break;
+				}
+				++written;
+			}
+			return written;
 		}
 
 		int Funke_Physics3D_Overlap(int kind, const float* shape, uint64_t mask, int flags, uint64_t ignoreEntity,

@@ -11,7 +11,7 @@ These guides follow the engine source in this checkout. Use the matching Git tag
 | Install or build the tools | [Windows installer](Editor/Installer.md), [Linux installer](../../installer/linux/README.md), [macOS installer](../../installer/macos/README.md), [build from source](../../README.md#build-from-source) |
 | Work on a scene | [Editor panels and shortcuts](Editor/Editor.md), [viewport rendering controls](Editor/View-Rendering.md), [interface icons](Editor/Interface-Icons.md) |
 | Save changes and recover work | [Scene, asset and prefab history](Editor/Editor-State-Ownership.md), [prefab variants and overrides](Editor/Prefab-Variants.md) |
-| Work from a terminal | [CLI commands](Editor/Command-Line.md), [control an open Editor](Editor/Editor-Bridge.md) |
+| Work from a terminal or an AI agent | [CLI commands](Editor/Command-Line.md), [control an open Editor](Editor/Editor-Bridge.md), [MCP server for AI agents](Editor/MCP-Server.md) |
 | Export a game | [Build and ship](Editor/Building-and-Shipping.md), [validate assets before export](Editor/Build-Asset-Validation.md), [Android, iOS and Web packages](Editor/Platform-Packages.md) |
 | Diagnose a running game | [Test builds, console and scripted runs](Editor/Testing.md), [debug statistics](Engine-Core/Debug-Statistics.md) |
 
@@ -20,7 +20,7 @@ These guides follow the engine source in this checkout. Use the matching Git tag
 | Area | Guides |
 | --- | --- |
 | Project and scene lifecycle | [Engine modules](Engine-Core/Engine-Modules.md), [startup](Engine-Core/Startup-Processes.md), [scenes and prefabs](Engine-Core/Scenes.md), [ECS](Engine-Core/ECS.md), [cooperative loading](Engine-Core/Cooperative-Loading.md) |
-| Worlds and simulation | [Navigation and game AI](Engine-Core/Navigation-and-Worlds.md), [coordinate precision](Engine-Core/Coordinate-Precision.md), [camera follow](Engine-Core/Camera-Follow.md), [terrain in 2D](Engine-Core/Terrain-2D.md) |
+| Worlds and simulation | [Navigation and game AI](Engine-Core/Navigation-and-Worlds.md), [coordinate precision](Engine-Core/Coordinate-Precision.md), [camera follow](Engine-Core/Camera-Follow.md), [terrain in 2D](Engine-Core/Terrain-2D.md), [script-built 2D meshes](Engine-Core/Mesh-Renderer-2D.md) |
 | Physics | [Box2D bodies, colliders and joints](Engine-Core/Physics-2D.md), [Jolt 3D physics](Engine-Core/Physics-3D.md), [layers, masks and collision filtering](Engine-Core/Physics-Layers.md) |
 | Rendering and animation | [Meshes, lighting and materials in 3D](Engine-Core/3D.md), [animation clips and controllers](Engine-Core/Animation.md), [custom WGSL shaders](Engine-Core/Custom-Shaders.md), [graphics settings](Engine-Core/Graphics-Settings.md), [2D lighting package](Engine-Core/Lighting-2D.md) |
 | UI, text and sound | [World-space UI](Engine-Core/World-Space-UI.md), [keyboard and pointer focus](Engine-Core/UI-Focus-Order.md), [localization](Engine-Core/Localization.md), [String Tables editor](Editor/String-Tables.md), [spatial audio](Engine-Core/Spatial-Audio.md) |

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 8,
+  "fields": [
+    {
+      "path": "Mask",
+      "type": "u64",
+      "offset": 0,
+      "size": 8
+    }
+  ]
+}

@@ -43,7 +43,7 @@ funke test Tests\core-loop.test.json --json  # owned editor, compile, gameplay a
 
 `funke run` passes `--prefs-profile`, `--input-script`, `--screenshot-at`, `--screenshot-dir`, `--fixed-step`, `--quit-at` and `--exec` to the runtime. They are described in [Test Builds and Debug Tools](Testing.md).
 
-To test in an editor that is already open instead, without restarting anything, use `funke editor` ([Editor Bridge](Editor-Bridge.md)): `funke editor play --size 1080x2400`, `funke editor tap 0.5 0.4`, `funke editor screenshot shot.png`, `funke editor recompile`, `funke editor logs`.
+To test in an editor that is already open instead, without restarting anything, use `funke editor` ([Editor Bridge](Editor-Bridge.md)): `funke editor play --size 1080x2400`, `funke editor tap 0.5 0.4`, `funke editor screenshot shot.png`, `funke editor recompile`, `funke editor logs`. `funke mcp` offers the same to AI agents as an MCP server ([MCP Server](MCP-Server.md)).
 
 For structured authoring use `editor scenes`, `entities`, `inspect`, `schema`, `apply` and `apply-status`; query fresh session/instance/revision tokens before changing a scene. See [Editor Bridge](Editor-Bridge.md) for the batch format and [Testing](Testing.md#isolated-gameplay-suites) for `funke test`. Bridge exit codes are 0 success, 1 business failure, 2 usage, 3 busy/timeout and 4 unreachable editor, identically in text and JSON. `--no-wait` returns `completion: "accepted"` and does not certify completion.
 

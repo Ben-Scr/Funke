@@ -163,7 +163,7 @@ namespace Funke {
 	}
 
 	void EditorBridgeLayer::OnEnginePaused() {
-		if (m_Job || m_Server.HasRequests()) KeepAwake(true);
+		if (m_Job || m_Server.HasRequests() || m_QuitConfirmDelay >= 0.0f) KeepAwake(true);
 	}
 
 	void EditorBridgeLayer::KeepAwake(bool needed) {
@@ -185,6 +185,14 @@ namespace Funke {
 		if (m_ShutdownDelay >= 0.0f) {
 			m_ShutdownDelay -= dt;
 			if (m_ShutdownDelay <= 0.0f) { Application::RequestQuit(); return; }
+		}
+		if (m_QuitConfirmDelay >= 0.0f) {
+			m_QuitConfirmDelay -= dt;
+			if (m_QuitConfirmDelay <= 0.0f) {
+				m_QuitConfirmDelay = -1.0f;
+				m_QuitAwakeSeconds = 5.0f;
+				m_Editor.BridgeConfirmQuit();
+			}
 		}
 		const bool playing = Application::GetIsPlaying();
 		if (m_WasPlaying && !playing) EndPlaySession();
@@ -209,7 +217,9 @@ namespace Funke {
 			ApplicationEditorAccess::SetGameInputEnabled(true);
 			--m_InputGrantFrames;
 		}
-		KeepAwake(m_Job.has_value() || m_Server.HasRequests());
+		// A minimized editor would otherwise sleep before it gets to close.
+		if (m_QuitAwakeSeconds > 0.0f) m_QuitAwakeSeconds -= dt;
+		KeepAwake(m_Job.has_value() || m_Server.HasRequests() || m_QuitConfirmDelay >= 0.0f || m_QuitAwakeSeconds > 0.0f);
 		if (m_KeptAwake) {
 			// Nothing presents (and so nothing waits for vsync) while minimized; hold the loop near 60 fps.
 			const Clock::time_point next = m_LastAwakeFrame + std::chrono::microseconds(16667);
@@ -288,6 +298,21 @@ namespace Funke {
 		}
 
 		if (const std::string busy = m_Editor.GetBridgeBusyReason(); !busy.empty()) return fail("busy: " + busy, true);
+		if (command == "quit") {
+			if (playing) return fail("stop Play mode first, then quit");
+			std::vector<std::string> unsaved;
+			std::string error;
+			const bool save = ArgBool(args, "save");
+			if (!m_Editor.BridgePrepareQuit(save, ArgBool(args, "discard"), unsaved, error)) return fail(error);
+			m_QuitConfirmDelay = 0.2f;
+			Json::Value result = Json::Value::MakeObject();
+			result.AddMember("completion", "accepted");
+			result.AddMember("pid", static_cast<int64_t>(EditorBridge::GetCurrentProcessId()));
+			Json::Value items = Json::Value::MakeArray();
+			for (const std::string& item : unsaved) items.Append(item);
+			result.AddMember(save ? "saved" : "discarded", std::move(items));
+			return Reply(ticket, id, result);
+		}
 		if (command == "scenes" || command == "entities" || command == "inspect" || command == "schema" || command == "apply-status") {
 			try { return Reply(ticket, id, m_SceneQuery.Execute(command, args)); }
 			catch (const std::exception& error) { return fail(error.what()); }

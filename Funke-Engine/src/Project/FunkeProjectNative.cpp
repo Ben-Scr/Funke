@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/FunkeProjectInternal.hpp"
+#include "Project/NativeScriptSources.hpp"
 #include "Project/NativeScriptSnippets.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
@@ -90,51 +91,6 @@ FUNKE_NATIVE_SCRIPT_EXPORT uint32_t FunkeNativeScriptAbiVersion() {
 			}
 
 			WriteNativeScriptFileIfChanged(exportsPath, BuildNativeScriptExportsSource());
-		}
-
-		bool IsNativeScriptBootstrapFile(const std::filesystem::path& path) {
-			return Path::ToUtf8(path.filename()) == "NativeScriptExports.cpp";
-		}
-
-		bool IsNativeScriptSourceExtension(const std::filesystem::path& path) {
-			std::string extension = Path::ToUtf8(path.extension());
-			std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) {
-				return static_cast<char>(std::tolower(ch));
-			});
-
-			return extension == ".c" || extension == ".cc" || extension == ".cpp" || extension == ".cxx";
-		}
-
-		bool HasNativeScriptSourceFiles(const std::filesystem::path& sourceDirectory) {
-			std::error_code ec;
-			if (sourceDirectory.empty() || !std::filesystem::exists(sourceDirectory, ec) || ec) {
-				return false;
-			}
-
-			for (std::filesystem::recursive_directory_iterator it(sourceDirectory, std::filesystem::directory_options::skip_permission_denied, ec), end;
-				 it != end;
-				 it.increment(ec)) {
-				if (ec) {
-					ec.clear();
-					continue;
-				}
-
-				if (!it->is_regular_file(ec) || ec) {
-					ec.clear();
-					continue;
-				}
-
-				const std::filesystem::path path = it->path();
-				if (IsNativeScriptBootstrapFile(path)) {
-					continue;
-				}
-
-				if (IsNativeScriptSourceExtension(path)) {
-					return true;
-				}
-			}
-
-			return false;
 		}
 
 		// Retained verbatim to recognize the old generated file without replacing user CMake customizations.
@@ -428,9 +384,9 @@ endif())");
 			}
 			for (std::filesystem::directory_iterator it(sourceDirectory, ec), end; it != end; it.increment(ec)) {
 				if (ec) { ec.clear(); continue; }
-				if (!it->is_regular_file(ec) || IsNativeScriptBootstrapFile(it->path())) continue;
+				if (!it->is_regular_file(ec) || NativeScriptSources::IsBootstrapFile(it->path())) continue;
 				const std::string extension = StringHelper::ToLower(Path::ToUtf8(it->path().extension()));
-				if (!IsNativeScriptSourceExtension(it->path()) && extension != ".h" && extension != ".hh"
+				if (!NativeScriptSources::IsSourceFile(it->path()) && extension != ".h" && extension != ".hh"
 					&& extension != ".hpp" && extension != ".hxx" && extension != ".inl" && extension != ".ipp") continue;
 				if (std::filesystem::is_symlink(it->symlink_status(ec))) continue;
 				const auto found = assets.find(StringHelper::ToLower(Path::ToUtf8(it->path().filename())));
@@ -566,7 +522,7 @@ endif())");
 	}
 
 	bool FunkeProject::HasNativeScriptSources() const {
-		return HasNativeScriptSourceFiles(Path::FromUtf8(NativeSourceDir))
-			|| HasNativeScriptSourceFiles(Path::FromUtf8(AssetsDirectory));
+		return NativeScriptSources::HasSourceFiles(Path::FromUtf8(NativeSourceDir))
+			|| NativeScriptSources::HasSourceFiles(Path::FromUtf8(AssetsDirectory));
 	}
 }

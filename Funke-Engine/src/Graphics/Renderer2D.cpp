@@ -19,6 +19,7 @@
 #include "Graphics/CustomSpriteDrawer.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/Material.hpp"
+#include "Graphics/Mesh2DRenderer.hpp"
 #include "Graphics/DynamicRenderData.hpp"
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/ParticleQualityPolicy.hpp"
@@ -673,6 +674,7 @@ namespace Funke {
 			}
 
 			CollectTerrainInstances(scene, viewportAABB, outInstances);
+			Mesh2DRenderer::Collect(scene, viewportAABB, outInstances);
 
 			for (const auto& [token, contributor] : g_InstanceContributors) {
 				(void)token;
@@ -993,6 +995,7 @@ namespace Funke {
 
 		g_BindGroupCache.clear();
 		g_CustomSprites.reset();
+		Mesh2DRenderer::Shutdown();
 		CustomShaderLibrary::Clear();
 		g_StaticSpriteGrids.clear();
 		g_DynamicRenderDataObservedRegistries.clear();
@@ -1103,6 +1106,7 @@ namespace Funke {
 
 		g_CombinedInstancesScratch.clear();
 		g_CombinedTexturesScratch.clear();
+		Mesh2DRenderer::BeginCollect();
 		struct SceneDraw {
 			Scene* Value;
 			size_t Begin;
@@ -1369,14 +1373,21 @@ namespace Funke {
 			g_SpriteDraws.clear();
 			wgpu::BindGroup previousGroup;
 			TextureHandle previousTexture{}, previousMask{};
-			bool directSubmit = referenceSubmit;
+			// 2D meshes switch vertex buffers mid-pass, which the cached sprite bundles can't express.
+			const bool anyMesh = Mesh2DRenderer::HasDraws() && std::any_of(
+				g_InstancesScratch.begin() + static_cast<std::ptrdiff_t>(firstInstance),
+				g_InstancesScratch.begin() + static_cast<std::ptrdiff_t>(endInstance), [](const Instance44& instance) { return instance.Mesh2DDraw != 0; });
+			bool directSubmit = referenceSubmit || anyMesh;
+			bool quadBuffersBound = true;
 			size_t i = firstInstance;
 			while (i < endInstance) {
 				const TextureHandle runHandle = resolveHandle(g_TexturesScratch[i]);
 				const TextureHandle runMaskHandle = resolveMaskHandle(g_InstancesScratch[i]);
 				const uint64_t runMaterial = anyCustom ? g_InstancesScratch[i].Material : 0;
+				const uint32_t meshDraw = g_InstancesScratch[i].Mesh2DDraw;
 				size_t runEnd = i + 1;
-				while (runEnd < endInstance
+				while (meshDraw == 0 && runEnd < endInstance
+					&& g_InstancesScratch[runEnd].Mesh2DDraw == 0
 					&& (!anyCustom || g_InstancesScratch[runEnd].Material == runMaterial)
 					&& resolveHandle(g_TexturesScratch[runEnd]).index == runHandle.index
 					&& resolveHandle(g_TexturesScratch[runEnd]).generation == runHandle.generation
@@ -1412,6 +1423,26 @@ namespace Funke {
 					} else {
 						custom = g_CustomSprites->Resolve(runMaterial, ShaderTarget::Sprite2D, target.ColorFormat, target.HasDepth);
 					}
+				}
+				if (meshDraw != 0) {
+					wgpu::RenderPipeline meshPipeline = Mesh2DRenderer::GetPipeline(target.ColorFormat, target.HasDepth, wireframePass);
+					if (meshPipeline) {
+						if (meshPipeline.Get() != boundPipeline.Get()) {
+							pass.SetPipeline(meshPipeline);
+							boundPipeline = meshPipeline;
+						}
+						pass.SetBindGroup(0, bg);
+						Mesh2DRenderer::Draw(pass, meshDraw - 1);
+						quadBuffersBound = false;
+						++m_DrawCallsCount;
+					}
+					i = runEnd;
+					continue;
+				}
+				if (!quadBuffersBound) {
+					pass.SetVertexBuffer(0, WebGPUSpriteResources::GetQuadVertexBuffer());
+					pass.SetIndexBuffer(WebGPUSpriteResources::GetQuadIndexBuffer(pipelineMode), wgpu::IndexFormat::Uint16);
+					quadBuffersBound = true;
 				}
 				wgpu::RenderPipeline runPipeline = custom.Pipeline ? custom.Pipeline : pipeline;
 				if (directSubmit) {
@@ -1456,6 +1487,10 @@ namespace Funke {
 #endif
 		};
 
+		if (Mesh2DRenderer::HasDraws()) {
+			Mesh2DRenderer::Upload(WebGPUBackend::GetDevice(), WebGPUBackend::GetQueue(),
+				RenderApi::GetPolygonMode() == PolygonMode::Wireframe);
+		}
 		for (const SceneDraw& draw : sceneDraws) {
 			if (windowLimit == 0 && draw.Begin != draw.End) {
 				FNK_CORE_ERROR_TAG("Renderer2D", "GPU buffer limit cannot hold one sprite instance");

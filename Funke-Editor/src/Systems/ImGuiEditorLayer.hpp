@@ -112,6 +112,10 @@ namespace Funke {
 		void SetPlayModePaused(bool paused);
 		bool BridgeOpenScene(const std::string& sceneNameOrPath, bool saveFirst, bool discardChanges, std::string& outError);
 		bool BridgeSaveScenes(std::vector<std::string>& outSaved, std::string& outError);
+		// Quit without the 'unsaved changes' dialog: unsaved work is refused unless save or discard says what to do.
+		// The quit waits for BridgeConfirmQuit, so the answer reaches the client before the editor closes.
+		bool BridgePrepareQuit(bool save, bool discard, std::vector<std::string>& outUnsaved, std::string& outError);
+		void BridgeConfirmQuit();
 		UndoStack& GetBridgeUndoStack(Scene& scene);
 		void PrepareBridgeMutation(Scene& scene);
 		// Selects the first entity with this name (or persistent id) like a Hierarchy click; empty clears the selection.
@@ -596,6 +600,8 @@ namespace Funke {
 		bool m_GameViewHasRendered = false;
 		int m_BridgeSurfaceWidth = 0;
 		int m_BridgeSurfaceHeight = 0;
+		// A bridge quit is prepared and waits for BridgeConfirmQuit.
+		bool m_BridgeQuitPending = false;
 		Vec2 m_HiddenGameViewSize{ 0.0f, 0.0f };
 
 		// Top bar / status bar / command palette (ImGuiEditorLayer.cpp).

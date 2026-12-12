@@ -82,6 +82,12 @@ internal static unsafe class InternalCalls
         fixed (byte* ptr = buf) return NativeCallbacks.Bindings.Application_GetPermissionState(ptr);
     }
 
+    internal static bool Application_OpenUrl(string url)
+    {
+        byte[] buf = EncodeUtf8Z(url);
+        fixed (byte* ptr = buf) return NativeCallbacks.Bindings.Application_OpenUrl(ptr) != 0;
+    }
+
     // ── AudioStream ─────────────────────────────────────────────────
 
     internal static uint AudioStream_Open(string path)
@@ -2535,6 +2541,53 @@ internal static unsafe class InternalCalls
     }
     internal static bool Mesh_DestroyRuntime(ulong guid) => NativeCallbacks.Bindings.Mesh_DestroyRuntime(guid) != 0;
     internal static bool Mesh_IsRuntime(ulong guid) => NativeCallbacks.Bindings.Mesh_IsRuntime(guid) != 0;
+    internal static bool Mesh_GetData(ulong guid, Span<float> positions, Span<float> normals, Span<float> uvs, int vertexCapacity, Span<uint> indices)
+    {
+        fixed (float* pp = positions)
+        fixed (float* pn = normals)
+        fixed (float* pu = uvs)
+        fixed (uint* pi = indices)
+        {
+            // Empty spans pin to null, which native skips.
+            return NativeCallbacks.Bindings.Mesh_GetData(guid, positions.IsEmpty ? null : pp, normals.IsEmpty ? null : pn,
+                uvs.IsEmpty ? null : pu, vertexCapacity, indices.IsEmpty ? null : pi, indices.Length) != 0;
+        }
+    }
+    internal static ulong Mesh_CreateRuntimeCopy(ulong sourceGuid) => NativeCallbacks.Bindings.Mesh_CreateRuntimeCopy(sourceGuid);
+
+    // Mesh2D_GetInfo layout: vertexCount, triangleCount, boundsMin xy, boundsMax xy.
+    internal const int Mesh2DInfoValueCount = 6;
+    internal static ulong Mesh2D_Create() => NativeCallbacks.Bindings.Mesh2D_Create();
+    internal static bool Mesh2D_SetData(ulong id, ReadOnlySpan<float> positions, ReadOnlySpan<float> uvs, ReadOnlySpan<float> colors,
+        int vertexCount, ReadOnlySpan<uint> indices)
+    {
+        fixed (float* pp = positions)
+        fixed (float* pu = uvs)
+        fixed (float* pc = colors)
+        fixed (uint* pi = indices)
+        {
+            // Empty spans pin to null: zero UVs, white vertices.
+            return NativeCallbacks.Bindings.Mesh2D_SetData(id, pp, uvs.IsEmpty ? null : pu, colors.IsEmpty ? null : pc,
+                vertexCount, pi, indices.Length) != 0;
+        }
+    }
+    internal static bool Mesh2D_GetInfo(ulong id, Span<float> values)
+    {
+        fixed (float* p = values) return NativeCallbacks.Bindings.Mesh2D_GetInfo(id, values.IsEmpty ? null : p, values.Length) != 0;
+    }
+    internal static bool Mesh2D_GetData(ulong id, Span<float> positions, Span<float> uvs, Span<float> colors, int vertexCapacity, Span<uint> indices)
+    {
+        fixed (float* pp = positions)
+        fixed (float* pu = uvs)
+        fixed (float* pc = colors)
+        fixed (uint* pi = indices)
+        {
+            return NativeCallbacks.Bindings.Mesh2D_GetData(id, positions.IsEmpty ? null : pp, uvs.IsEmpty ? null : pu,
+                colors.IsEmpty ? null : pc, vertexCapacity, indices.IsEmpty ? null : pi, indices.Length) != 0;
+        }
+    }
+    internal static bool Mesh2D_Destroy(ulong id) => NativeCallbacks.Bindings.Mesh2D_Destroy(id) != 0;
+    internal static ulong Mesh2D_CreateCopy(ulong sourceId) => NativeCallbacks.Bindings.Mesh2D_CreateCopy(sourceId);
     internal static ulong Material_GetTexture(ulong guid) => NativeCallbacks.Bindings.Material_GetTexture(guid);
     internal static void Material_SetTexture(ulong guid, ulong textureGuid) => NativeCallbacks.Bindings.Material_SetTexture(guid, textureGuid);
     internal static ulong Material_GetShader(ulong guid) => NativeCallbacks.Bindings.Material_GetShader(guid);

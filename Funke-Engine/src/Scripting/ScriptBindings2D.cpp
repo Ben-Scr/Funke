@@ -17,6 +17,7 @@
 #include "Core/Application.hpp"
 #include "Core/Input.hpp"
 #include "Core/Window.hpp"
+#include "Graphics/Mesh2D.hpp"
 #include "Graphics/TextureManager.hpp"
 #include "Scene/EntityPicker.hpp"
 #include "Scene/Scene.hpp"
@@ -657,6 +658,79 @@ namespace Funke {
 	{
 		GET_COMPONENT(TerrainRenderer2DComponent, entityID, );
 		(which == 0 ? comp.FillTexture : comp.EdgeTexture) = assetId;
+	}
+
+	// ── Runtime 2D mesh ─────────────────────────────────────────────
+
+	static uint64_t Funke_Mesh2D_Create()
+	{
+		return Mesh2DLibrary::Create();
+	}
+
+	// positions/uvs: 2 floats per vertex, colors: rgba; null uvs = 0, null colors = white.
+	static int Funke_Mesh2D_SetData(uint64_t id, const float* positions, const float* uvs, const float* colors, int vertexCount,
+		const uint32_t* indices, int indexCount)
+	{
+		if (vertexCount < 0 || indexCount < 0 || (vertexCount > 0 && !positions) || (indexCount > 0 && !indices)) return 0;
+		if (!Mesh2DLibrary::IsLive(id)) return 0;
+		std::vector<Mesh2DVertex> vertices(static_cast<size_t>(vertexCount));
+		for (size_t i = 0; i < vertices.size(); ++i) {
+			Mesh2DVertex& v = vertices[i];
+			v.Position = Vec2{ positions[i * 2], positions[i * 2 + 1] };
+			if (uvs) v.UV = Vec2{ uvs[i * 2], uvs[i * 2 + 1] };
+			if (colors) v.Color = Color{ colors[i * 4], colors[i * 4 + 1], colors[i * 4 + 2], colors[i * 4 + 3] };
+		}
+		std::vector<uint32_t> triangles(indices, indices + indexCount);
+		return Mesh2DLibrary::SetData(id, std::move(vertices), std::move(triangles)) ? 1 : 0;
+	}
+
+	// Layout: vertexCount, triangleCount, boundsMin xy, boundsMax xy (6). Returns 0 for an id that is not live.
+	static int Funke_Mesh2D_GetInfo(uint64_t id, float* values, int count)
+	{
+		const Mesh2DData* mesh = Mesh2DLibrary::Get(id);
+		const float info[6] = {
+			mesh ? static_cast<float>(mesh->Vertices.size()) : 0.0f,
+			mesh ? static_cast<float>(mesh->Indices.size() / 3) : 0.0f,
+			mesh ? mesh->BoundsMin.x : 0.0f, mesh ? mesh->BoundsMin.y : 0.0f,
+			mesh ? mesh->BoundsMax.x : 0.0f, mesh ? mesh->BoundsMax.y : 0.0f,
+		};
+		if (values) std::memcpy(values, info, sizeof(float) * static_cast<size_t>(std::clamp(count, 0, 6)));
+		return mesh ? 1 : 0;
+	}
+
+	static int Funke_Mesh2D_GetData(uint64_t id, float* positions, float* uvs, float* colors, int vertexCapacity,
+		uint32_t* indices, int indexCapacity)
+	{
+		const Mesh2DData* mesh = Mesh2DLibrary::Get(id);
+		if (!mesh) return 0;
+		const size_t vertexCount = std::min(mesh->Vertices.size(), static_cast<size_t>(std::max(vertexCapacity, 0)));
+		for (size_t i = 0; i < vertexCount; ++i) {
+			const Mesh2DVertex& v = mesh->Vertices[i];
+			if (positions) { positions[i * 2] = v.Position.x; positions[i * 2 + 1] = v.Position.y; }
+			if (uvs) { uvs[i * 2] = v.UV.x; uvs[i * 2 + 1] = v.UV.y; }
+			if (colors) { colors[i * 4] = v.Color.r; colors[i * 4 + 1] = v.Color.g; colors[i * 4 + 2] = v.Color.b; colors[i * 4 + 3] = v.Color.a; }
+		}
+		if (indices) {
+			const size_t indexCount = std::min(mesh->Indices.size(), static_cast<size_t>(std::max(indexCapacity, 0)));
+			std::memcpy(indices, mesh->Indices.data(), indexCount * sizeof(uint32_t));
+		}
+		return 1;
+	}
+
+	static int Funke_Mesh2D_Destroy(uint64_t id)
+	{
+		return Mesh2DLibrary::Destroy(id) ? 1 : 0;
+	}
+
+	static uint64_t Funke_Mesh2D_CreateCopy(uint64_t sourceId)
+	{
+		const Mesh2DData* source = Mesh2DLibrary::Get(sourceId);
+		if (!source) return 0;
+		std::vector<Mesh2DVertex> vertices = source->Vertices;
+		std::vector<uint32_t> indices = source->Indices;
+		const uint64_t id = Mesh2DLibrary::Create();
+		Mesh2DLibrary::SetData(id, std::move(vertices), std::move(indices));
+		return id;
 	}
 
 	#undef GET_COMPONENT

@@ -23,6 +23,8 @@ namespace Funke {
         std::uint32_t DrawIndex{ 0 };
         // CPU-only: .material GUID with a custom Sprite2D shader; batches never mix materials.
         std::uint64_t Material{ 0 };
+        // CPU-only: 1-based Mesh2DRenderer draw this marker stands for (a MeshRenderer2D in sort order); 0 = a quad.
+        std::uint32_t Mesh2DDraw{ 0 };
 
         // CPU-only scissor rect for GuiRenderer UI masking; not read by any shader.
         bool HasClip{ false };

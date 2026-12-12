@@ -21,17 +21,19 @@ public class FunkeActivity extends SDLActivity {
     @Override protected void onCreate(android.os.Bundle state) {
         super.onCreate(state);
         FunkeNotifications.onActivityIntent(getIntent());
+        FunkeDeepLinks.onActivityIntent(getIntent());
         if (mLayout == null) return;
         mTextEdit = new FunkeTextEdit(this);
         mTextEdit.setVisibility(View.GONE);
         mLayout.addView(mTextEdit, 0, 0);
     }
 
-    // singleInstance: a notification tap while the game runs arrives here instead of onCreate.
+    // singleInstance: a notification tap or link while the game runs arrives here instead of onCreate.
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
         FunkeNotifications.onActivityIntent(intent);
+        FunkeDeepLinks.onActivityIntent(intent);
     }
 
     public void setTextField(final long revision, final byte[] text, final int anchor, final int caret) {

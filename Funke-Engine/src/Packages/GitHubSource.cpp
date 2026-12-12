@@ -5,7 +5,9 @@
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/Directory.hpp"
+#include "Utils/Hash.hpp"
 #include "Utils/Process.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -39,22 +41,6 @@ namespace Funke {
 			return false;
 		}
 
-		std::string XmlEscape(std::string_view value) {
-			std::string out;
-			out.reserve(value.size());
-			for (char c : value) {
-				switch (c) {
-					case '&':  out += "&amp;";  break;
-					case '<':  out += "&lt;";   break;
-					case '>':  out += "&gt;";   break;
-					case '"':  out += "&quot;"; break;
-					case '\'': out += "&apos;"; break;
-					default:   out.push_back(c); break;
-				}
-			}
-			return out;
-		}
-
 		bool IsSafePathComponent(std::string_view value) {
 			if (value.empty()) return false;
 			if (value == "." || value == "..") return false;
@@ -68,13 +54,6 @@ namespace Funke {
 			// isn't exactly "..".
 			if (value.find("..") != std::string_view::npos) return false;
 			return true;
-		}
-
-		bool IsSha256Hex(std::string_view value) {
-			return value.size() == 64
-				&& std::all_of(value.begin(), value.end(), [](unsigned char c) {
-					return std::isxdigit(c) != 0;
-				});
 		}
 
 		bool IsContainedPath(const std::filesystem::path& root,
@@ -112,8 +91,8 @@ namespace Funke {
 			const std::string stem = std::filesystem::path(dllPath).stem().string();
 			std::string refBlock =
 				"  <ItemGroup>\n"
-				"    <Reference Include=\"" + XmlEscape(stem) + "\">\n"
-				"      <HintPath>" + XmlEscape(hintPath) + "</HintPath>\n"
+				"    <Reference Include=\"" + StringHelper::XmlEscape(stem) + "\">\n"
+				"      <HintPath>" + StringHelper::XmlEscape(hintPath) + "</HintPath>\n"
 				"    </Reference>\n"
 				"  </ItemGroup>\n";
 
@@ -137,7 +116,7 @@ namespace Funke {
 			std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 			in.close();
 
-			const std::string includeFragment = "Include=\"" + XmlEscape(assemblyName) + "\"";
+			const std::string includeFragment = "Include=\"" + StringHelper::XmlEscape(assemblyName) + "\"";
 			size_t scanFrom = 0;
 			size_t refStart = std::string::npos;
 			while (scanFrom < content.size()) {
@@ -363,7 +342,7 @@ namespace Funke {
 		else if (distType == "dll") {
 			if (dllUrl.empty())
 				return { false, "Package '" + packageId + "' has no download URL" };
-			if (!IsSha256Hex(dllSha256))
+			if (!Hash::IsSha256Hex(dllSha256))
 				return { false, "Package '" + packageId + "' has no valid SHA-256 digest" };
 
 			FunkeProject* project = ProjectManager::GetCurrentProject();

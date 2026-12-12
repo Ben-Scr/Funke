@@ -68,7 +68,13 @@
 	X(TerrainRenderer2D_GetPoints) \
 	X(TerrainRenderer2D_SetPoints) \
 	X(TerrainRenderer2D_GetTexture) \
-	X(TerrainRenderer2D_SetTexture)
+	X(TerrainRenderer2D_SetTexture) \
+	X(Mesh2D_Create) \
+	X(Mesh2D_SetData) \
+	X(Mesh2D_GetInfo) \
+	X(Mesh2D_GetData) \
+	X(Mesh2D_Destroy) \
+	X(Mesh2D_CreateCopy)
 
 #define FNK_FOR_EACH_PHYSICS2D_BINDING(X) \
 	X(Rigidbody2D_ApplyForce) \
@@ -143,7 +149,9 @@
 	X(Rigidbody2D_ApplyAtPoint) \
 	X(Rigidbody2D_ApplyAngular) \
 	X(Collider2D_GetGroupIndex) \
-	X(Collider2D_SetGroupIndex)
+	X(Collider2D_SetGroupIndex) \
+	X(Rigidbody2D_ReadBatch) \
+	X(Rigidbody2D_WriteBatch)
 
 #define FNK_FOR_EACH_3D_BINDING(X) \
 	X(Transform3D_GetPosition) \
@@ -227,6 +235,8 @@
 	X(Mesh_SetData) \
 	X(Mesh_DestroyRuntime) \
 	X(Mesh_IsRuntime) \
+	X(Mesh_GetData) \
+	X(Mesh_CreateRuntimeCopy) \
 	X(ParticleSystem3D_Get) \
 	X(ParticleSystem3D_Set) \
 	X(ParticleSystem3D_Control) \
@@ -275,4 +285,6 @@
 	X(CharacterController3D_Set) \
 	X(CharacterController3D_Move) \
 	X(CharacterController3D_Jump) \
-	X(CharacterController3D_GetState)
+	X(CharacterController3D_GetState) \
+	X(Rigidbody3D_ReadBatch) \
+	X(Rigidbody3D_WriteBatch)

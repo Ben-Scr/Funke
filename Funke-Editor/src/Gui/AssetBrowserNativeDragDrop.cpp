@@ -1,5 +1,6 @@
 #include "Gui/AssetBrowser.hpp"
 #include "Gui/AssetBrowserInternal.hpp"
+#include "Gui/ImGuiUtils.hpp"
 #include "Core/Platform/Win32BuildProgressWindow.hpp"
 #include "Serialization/Path.hpp"
 #include <imgui.h>
@@ -23,16 +24,6 @@
 
 namespace Funke {
 	using namespace AssetBrowserInternal;
-
-	namespace AssetBrowserInternal {
-		bool IsLeftMouseDragPastClickThreshold()
-		{
-			const ImGuiIO& io = ImGui::GetIO();
-			const ImVec2 delta(io.MousePos.x - io.MouseClickedPos[ImGuiMouseButton_Left].x,
-				io.MousePos.y - io.MouseClickedPos[ImGuiMouseButton_Left].y);
-			return (delta.x * delta.x + delta.y * delta.y) > (io.MouseDragThreshold * io.MouseDragThreshold);
-		}
-	}
 
 	namespace {
 #if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
@@ -439,7 +430,7 @@ namespace Funke {
 		{
 			POINT point{};
 			if (!GetCursorPos(&point)) {
-				return IsLeftMouseDragPastClickThreshold();
+				return ImGuiUtils::IsLeftMouseDragPastClickThreshold();
 			}
 
 			const float threshold = ImGui::GetIO().MouseDragThreshold;

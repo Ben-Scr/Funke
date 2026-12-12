@@ -900,19 +900,6 @@ namespace Funke {
 			return resolved;
 		}
 
-		const Scene* ResolveHierarchyPayloadScene(const HierarchyDragData& data) {
-			const Scene* resolved = nullptr;
-			const uint64_t sourceSceneId = data.SourceSceneId;
-			if (sourceSceneId != 0) {
-				SceneManager::ForeachLoadedScene([&](const Scene& scene) {
-					if (!resolved && static_cast<uint64_t>(scene.GetSceneId()) == sourceSceneId) {
-						resolved = &scene;
-					}
-				});
-			}
-			return resolved ? resolved : SceneManager::GetActiveScene();
-		}
-
 		std::optional<uint64_t> AcceptEntityDrop() {
 			std::optional<uint64_t> result;
 			if (!ImGui::BeginDragDropTarget()) return result;

@@ -30,6 +30,7 @@ namespace Funke {
 		if (!Application::IsStartupLoadComplete() || m_Splash.IsCovering()) return "the editor is still loading";
 		if (m_BuildState != 0) return "a game build is running";
 		if (m_ReserializeState != 0) return "scenes and prefabs are being reserialized";
+		if (m_BridgeQuitPending && m_PendingEditorAction == PendingEditorAction::Quit) return "the editor is closing";
 		if (m_PendingEditorAction != PendingEditorAction::None || m_ShowUnsavedWorkDialog || m_UnsavedWorkDialogOpen) {
 			return "the editor is waiting for an answer in the 'unsaved changes' dialog";
 		}
@@ -208,6 +209,62 @@ namespace Funke {
 			return false;
 		}
 		return true;
+	}
+
+	bool ImGuiEditorLayer::BridgePrepareQuit(bool save, bool discard, std::vector<std::string>& outUnsaved, std::string& outError) {
+		if (Application::GetIsPlaying() || m_PlayModeRecompilePending) {
+			outError = "stop Play mode first";
+			return false;
+		}
+		if (save && discard) {
+			outError = "give save or discard, not both";
+			return false;
+		}
+		RequestEditorAction(PendingEditorAction::Quit);
+		if (m_PendingEditorAction != PendingEditorAction::Quit) {
+			outError = "the editor is busy with another action";
+			return false;
+		}
+		// The bridge answers in place of the dialog.
+		m_ShowUnsavedWorkDialog = false;
+		if (!m_PendingEditorActionApproved) {
+			for (const std::shared_ptr<Scene>& scene : GetDirtyScenesForPendingAction()) outUnsaved.push_back("scene " + scene->GetName());
+			if (m_PrefabEditScene && (m_PrefabEditScene->IsDirty() || m_PrefabEditDirty)) {
+				outUnsaved.push_back("prefab " + Path::ToUtf8(Path::FromUtf8(m_PrefabEditPath).filename()));
+			}
+			if (m_PrefabInspector.IsOpen() && m_PrefabInspector.HasUnsavedChanges()) {
+				outUnsaved.push_back("prefab " + Path::ToUtf8(Path::FromUtf8(m_PrefabInspector.GetCurrentPath()).filename()));
+			}
+			if (save) {
+				if (!SaveUnsavedWorkForPendingAction()) {
+					ClearPendingEditorAction();
+					outError = "saving failed (see the log); the editor stays open";
+					return false;
+				}
+				m_PendingEditorActionProjectSaveCompleted = true;
+			}
+			else if (discard) {
+				m_PendingEditorActionDiscardUnsavedWork = true;
+			}
+			else {
+				ClearPendingEditorAction();
+				std::string list;
+				for (const std::string& item : outUnsaved) list += (list.empty() ? "" : ", ") + item;
+				outError = "unsaved work (" + list + "); quit again with save or discard";
+				return false;
+			}
+		}
+		m_PendingEditorActionApproved = false;
+		m_BridgeQuitPending = true;
+		return true;
+	}
+
+	void ImGuiEditorLayer::BridgeConfirmQuit() {
+		// Only the quit this bridge prepared: a dialog shown meanwhile (the user changed something) keeps its say.
+		if (m_BridgeQuitPending && m_PendingEditorAction == PendingEditorAction::Quit && !m_ShowUnsavedWorkDialog && !m_UnsavedWorkDialogOpen) {
+			m_PendingEditorActionApproved = true;
+		}
+		m_BridgeQuitPending = false;
 	}
 
 	bool ImGuiEditorLayer::BridgeRenderGameView(int width, int height, std::vector<uint8_t>& outRgba, std::string& outError) {

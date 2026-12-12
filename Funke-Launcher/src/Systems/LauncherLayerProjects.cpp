@@ -5,6 +5,7 @@
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
 #include "Core/Platform.hpp"
+#include "Utils/LocalTime.hpp"
 #include "Utils/StringHelper.hpp"
 #include <algorithm>
 #include <cmath>
@@ -837,11 +838,7 @@ namespace Funke {
 		if (secondsSinceEpoch <= 0) return "unknown";
 		std::time_t t = static_cast<std::time_t>(secondsSinceEpoch);
 		std::tm tm{};
-#ifdef FNK_PLATFORM_WINDOWS
-		if (localtime_s(&tm, &t) != 0) return "unknown";
-#else
-		if (!localtime_r(&t, &tm)) return "unknown";
-#endif
+		if (!LocalTime::TryConvert(t, tm)) return "unknown";
 		std::ostringstream ss;
 		ss << std::put_time(&tm, "%Y-%m-%d %H:%M");
 		return ss.str();

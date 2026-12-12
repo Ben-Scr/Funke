@@ -212,7 +212,7 @@ namespace Funke {
 		ImRect selectionRect;
 		bool drawSelectionRect = false;
 		if (m_BoxSelection.ActiveId != 0) {
-			m_BoxSelection.Active |= IsLeftMouseDragPastClickThreshold();
+			m_BoxSelection.Active |= ImGuiUtils::IsLeftMouseDragPastClickThreshold();
 			if (m_BoxSelection.Active && ImGui::IsMousePosValid()) {
 				const ImVec2 mouse(
 					std::clamp(io.MousePos.x, clipRect.Min.x, clipRect.Max.x) - contentOrigin.x,
@@ -605,7 +605,7 @@ namespace Funke {
 		if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
 			if (!expanderHovered
 				&& ImGui::IsItemHovered() && m_PressedPath == entry.Path
-				&& !IsLeftMouseDragPastClickThreshold()) {
+				&& !ImGuiUtils::IsLeftMouseDragPastClickThreshold()) {
 				const ImGuiIO& io = ImGui::GetIO();
 				if (io.KeyShift) {
 					SelectRange(index);

@@ -30,6 +30,7 @@
 #include "Serialization/Path.hpp"
 #include "Serialization/PrefabTemplateCache.hpp"
 #include "Undo/InspectorUndoRecorder.hpp"
+#include "Utils/LocalTime.hpp"
 #include "Utils/Process.hpp"
 #include "Utils/StringHelper.hpp"
 #include <algorithm>
@@ -42,11 +43,7 @@ namespace Funke {
 		std::string FormatLogClockTimestamp() {
 			const std::time_t now = std::time(nullptr);
 			std::tm local{};
-#if defined(_WIN32)
-			if (localtime_s(&local, &now) != 0) return "--:--:--";
-#else
-			if (!localtime_r(&now, &local)) return "--:--:--";
-#endif
+			if (!LocalTime::TryConvert(now, local)) return "--:--:--";
 			char buffer[16];
 			std::snprintf(buffer, sizeof(buffer), "%02d:%02d:%02d",
 				local.tm_hour, local.tm_min, local.tm_sec);

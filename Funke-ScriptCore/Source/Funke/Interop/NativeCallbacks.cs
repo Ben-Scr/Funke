@@ -1071,6 +1071,8 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, float*, float*, float*, int, uint*, int, int> Mesh_SetData;
     public delegate* unmanaged<ulong, int> Mesh_DestroyRuntime;
     public delegate* unmanaged<ulong, int> Mesh_IsRuntime;
+    public delegate* unmanaged<ulong, float*, float*, float*, int, uint*, int, int> Mesh_GetData;
+    public delegate* unmanaged<ulong, ulong> Mesh_CreateRuntimeCopy;
 
     // ── Motion sensors (appended for binary compat) ──
     public delegate* unmanaged<float*, float*, float*, void> Input_GetAcceleration;
@@ -1323,6 +1325,17 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, float, float, float, void> CharacterController3D_Move;
     public delegate* unmanaged<ulong, float, int> CharacterController3D_Jump;
     public delegate* unmanaged<ulong, float*, int, int> CharacterController3D_GetState;
+    public delegate* unmanaged<byte*, int> Application_OpenUrl;
+    public delegate* unmanaged<ulong*, int, float*, float*, int> Rigidbody2D_ReadBatch;
+    public delegate* unmanaged<ulong*, int, int, float*, int, int> Rigidbody2D_WriteBatch;
+    public delegate* unmanaged<ulong*, int, float*, float*, float*, int> Rigidbody3D_ReadBatch;
+    public delegate* unmanaged<ulong*, int, int, int, float*, int> Rigidbody3D_WriteBatch;
+    public delegate* unmanaged<ulong> Mesh2D_Create;
+    public delegate* unmanaged<ulong, float*, float*, float*, int, uint*, int, int> Mesh2D_SetData;
+    public delegate* unmanaged<ulong, float*, int, int> Mesh2D_GetInfo;
+    public delegate* unmanaged<ulong, float*, float*, float*, int, uint*, int, int> Mesh2D_GetData;
+    public delegate* unmanaged<ulong, int> Mesh2D_Destroy;
+    public delegate* unmanaged<ulong, ulong> Mesh2D_CreateCopy;
 
 }
 

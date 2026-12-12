@@ -246,6 +246,7 @@ public class Entity : IEquatable<Entity>
         { typeof(PrismaticJoint2D),      "Prismatic Joint 2D" },
         { typeof(WeldJoint2D),           "Weld Joint 2D" },
         { typeof(TerrainRenderer2D),     "Terrain Renderer 2D" },
+        { typeof(MeshRenderer2D),        "Mesh Renderer 2D" },
         { typeof(AudioSource),           "Audio Source" },
         { typeof(ParticleSystem2D),      "Particle System 2D" },
         { typeof(Animator),              "Animator" },
@@ -889,6 +890,23 @@ public class Entity : IEquatable<Entity>
                 throw new InvalidOperationException(
                     $"Entity {ID} has no Transform 2D component.");
             return ref Unsafe.AsRef<Native.NativeTransform2D>(p);
+        }
+    }
+
+    /// <summary>Borrowed writable 3D transform; throws InvalidOperationException when absent.</summary>
+    /// <remarks>Expires on structural changes; reacquire each frame. Use Transform3DRefReadOnly for reading.</remarks>
+    public ref Native.NativeTransform3D Transform3DRef => ref GetRefOrThrow<Native.NativeTransform3D>();
+
+    /// <summary>Borrowed read-only 3D transform; throws InvalidOperationException when absent.</summary>
+    /// <remarks>Expires on structural changes; reacquire each frame. Ordinary assignment copies the struct.</remarks>
+    public unsafe ref readonly Native.NativeTransform3D Transform3DRefReadOnly
+    {
+        get
+        {
+            void* p = InternalCalls.Entity_GetComponentPtrReadOnly(ID, Native.NativeTransform3D.NativeName);
+            if (p == null)
+                throw new InvalidOperationException($"Entity {ID} has no Transform 3D component.");
+            return ref Unsafe.AsRef<Native.NativeTransform3D>(p);
         }
     }
 

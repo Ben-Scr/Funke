@@ -1,6 +1,6 @@
 # Editor Bridge (`funke editor`)
 
-`funke editor` drives an editor that is **already open**: enter and leave Play mode, tap buttons, press keys, run console commands, take screenshots at any resolution, rebuild the scripts and read the log. It is made for AI agents and test scripts that would otherwise loop through *build → start the runtime → test → close → rebuild*. With the bridge the editor stays open, scripts hot-reload, and every check is one command.
+`funke editor` drives an editor that is **already open**: enter and leave Play mode, tap buttons, press keys, run console commands, take screenshots at any resolution, rebuild the scripts and read the log. It is made for AI agents and test scripts that would otherwise loop through *build → start the runtime → test → close → rebuild*. With the bridge the editor stays open, scripts hot-reload, and every check is one command. AI agents that speak the Model Context Protocol can use the same commands as tools through [`funke mcp`](MCP-Server.md), with screenshots returned as images.
 
 Nothing on the desktop changes while it works:
 
@@ -109,6 +109,7 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 | `key <name> [--hold <s>]` | `Space`, `A`, `Enter`, `Esc`, `Left`, `LeftShift`, `F1`, ... |
 | `surface <WxH>`, `surface --clear` | Sets or clears the fixed game surface (also `play --size`) |
 | `open-scene <name \| path.scene> [--save \| --discard]`, `save-scene` | Edit mode only |
+| `quit [--save \| --discard] [--no-wait]` | Closes the editor (Edit mode only) and waits until the process has ended. Unsaved scenes or prefabs are refused and listed, without the editor's dialog, unless `--save` or `--discard` says what to do with them |
 | `select <entity name \| id>`, `select --clear` | Selects the first entity with that name (or persistent id) in the open scene, like a click in the Hierarchy, so the Inspector and selection gizmos show it |
 | `logs [--since <n>] [--level warning] [--tail <n>] [--contains <text>] [--follow]` | Editor and game log lines. Each answer ends with the number to pass to `--since` next time |
 

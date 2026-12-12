@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 16,
+  "fields": [
+    {
+      "path": "Model",
+      "type": "u64",
+      "offset": 0,
+      "size": 8
+    },
+    {
+      "path": "Material",
+      "type": "u64",
+      "offset": 8,
+      "size": 8
+    }
+  ]
+}

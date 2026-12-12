@@ -131,6 +131,9 @@ working directory's project) open, the only one running, or --pid <n>.
   select <entity name|id> | select --clear
                                 Selects an entity like a Hierarchy click (Inspector, gizmos)
   surface <WxH> | surface --clear
+  quit [--save | --discard] [--no-wait]
+                                Close the editor (Edit mode only). Unsaved scenes or prefabs are refused
+                                unless --save or --discard; waits until the process has ended
   logs [--since <n>] [--level warning] [--tail <n>] [--contains <text>] [--follow]
 
   --timeout <s>   Give up after s seconds (each command has a sensible default)
@@ -141,6 +144,20 @@ Queries accept --context edit|runtime, --session-id and --scene-instance-id.
 
 Exit codes: 0 ok, 1 failed, 2 usage, 3 busy (loading, building, a dialog is open) or timed out,
 4 no editor reachable.)", &RunEditor },
+
+			Command{ "mcp", "Serve the Editor Bridge to AI agents as an MCP server (stdio)",
+R"(funke mcp [--project <dir>] [--pid <n>]
+
+A Model Context Protocol server on stdin/stdout for AI agents (Claude Code, Claude Desktop, Cursor,
+VS Code, ...). Its tools drive an open editor like `funke editor`: play, stop, tap, click, drag,
+key, input scripts, screenshots (returned as images), console commands, recompile, logs, scene
+queries and undoable scene edits. open_editor starts the editor for a project in the background;
+close_editor closes it again (only editors this server opened).
+
+The editor is the one for --project <dir> (or the project containing the working directory), --pid,
+or the only one running; every tool also takes pid or project. Register it with your agent, e.g.
+  claude mcp add funke -- funke mcp --project C:\Games\MyGame
+Diagnostics go to stderr; stdout carries only the protocol.)", &RunMcp },
 
 			Command{ "convert", "Convert scenes, prefabs and data assets between JSON and binary",
 R"(funke convert --format json|binary [paths...] [options]

@@ -35,6 +35,6 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+@DEEP_LINKS@        </activity>
 @SERVICES@    </application>
 </manifest>

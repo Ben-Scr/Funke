@@ -6,6 +6,7 @@
 #include "Assets/AssetRegistry.hpp"
 #include "Assets/AssetLoader.hpp"
 #include "Scripting/ScriptBindings.hpp"
+#include "Scripting/ScriptComponentLayout.hpp"
 #include "Scripting/ScriptEntityReference.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/ScriptEditorGui.hpp"
@@ -77,74 +78,6 @@
 #include <utility>
 
 namespace Funke {
-	struct ScriptComponentLayoutAccess {
-		template <typename T>
-		static const char* PrimitiveType() {
-			if constexpr (std::is_enum_v<T>) return PrimitiveType<std::underlying_type_t<T>>();
-			else if constexpr (std::is_pointer_v<T>) return "ptr";
-			else if constexpr (std::is_same_v<T, bool>) return "bool";
-			else if constexpr (std::is_same_v<T, float>) return "f32";
-			else if constexpr (std::is_same_v<T, double>) return "f64";
-			else if constexpr (std::is_same_v<T, int8_t>) return "i8";
-			else if constexpr (std::is_same_v<T, uint8_t>) return "u8";
-			else if constexpr (std::is_same_v<T, int16_t>) return "i16";
-			else if constexpr (std::is_same_v<T, uint16_t>) return "u16";
-			else if constexpr (std::is_same_v<T, int32_t>) return "i32";
-			else if constexpr (std::is_same_v<T, uint32_t>) return "u32";
-			else if constexpr (std::is_same_v<T, int64_t>) return "i64";
-			else if constexpr (std::is_same_v<T, uint64_t> || std::is_same_v<T, UUID>) return "u64";
-			else return "unsupported";
-		}
-
-		template <typename T, typename F>
-		static void Add(std::vector<ComponentLayoutField>& fields, const T& component,
-			const F& field, const char* path) {
-			fields.push_back({ path, PrimitiveType<F>(), static_cast<size_t>(
-				reinterpret_cast<const char*>(&field) - reinterpret_cast<const char*>(&component)), sizeof(F) });
-		}
-
-		static void BuiltIn(const ComponentInfo& info, std::vector<ComponentLayoutField>& fields, size_t& size) {
-#if FUNKE_WITH_2D
-			if (info.typeId == typeid(Transform2DComponent)) {
-				const Transform2DComponent value;
-				size = sizeof(value);
-				Add(fields, value, value.Position.x, "m_Position.X");
-				Add(fields, value, value.Position.y, "m_Position.Y");
-				Add(fields, value, value.Scale.x, "m_Scale.X");
-				Add(fields, value, value.Scale.y, "m_Scale.Y");
-				Add(fields, value, value.Rotation, "m_RotationRadians");
-				Add(fields, value, value.LocalPosition.x, "m_LocalPosition.X");
-				Add(fields, value, value.LocalPosition.y, "m_LocalPosition.Y");
-				Add(fields, value, value.LocalScale.x, "m_LocalScale.X");
-				Add(fields, value, value.LocalScale.y, "m_LocalScale.Y");
-				Add(fields, value, value.LocalRotation, "m_LocalRotationRadians");
-				Add(fields, value, value.m_Dirty, "m_Dirty");
-				Add(fields, value, value.m_OwnerScene, "m_OwnerScene");
-				Add(fields, value, value.m_OwnerEntity, "m_OwnerEntity");
-			}
-			else if (info.typeId == typeid(SpriteRendererComponent)) {
-				const SpriteRendererComponent value;
-				size = static_cast<size_t>(reinterpret_cast<const char*>(&value.SpriteName) - reinterpret_cast<const char*>(&value));
-				Add(fields, value, value.SortingOrder, "SortingOrder");
-				Add(fields, value, value.SortingLayer, "SortingLayer");
-				// The managed prefix names this native padding byte explicitly.
-				fields.push_back({ "_pad", "u8", fields.back().Offset + 1, 1 });
-				Add(fields, value, value.TextureHandle.index, "TextureHandle.Index");
-				Add(fields, value, value.TextureHandle.generation, "TextureHandle.Generation");
-				Add(fields, value, value.TextureAssetId, "TextureAssetId");
-				Add(fields, value, value.Color.r, "Color.R");
-				Add(fields, value, value.Color.g, "Color.G");
-				Add(fields, value, value.Color.b, "Color.B");
-				Add(fields, value, value.Color.a, "Color.A");
-				Add(fields, value, value.FilterMode, "FilterMode");
-				Add(fields, value, value.Material, "Material");
-				Add(fields, value, value.PixelsPerUnit, "PixelsPerUnit");
-				Add(fields, value, value.FlipX, "FlipX");
-				Add(fields, value, value.FlipY, "FlipY");
-			}
-#endif
-		}
-	};
 
 	bool ScriptBindings::IsScriptInputEnabled()
 	{

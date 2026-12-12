@@ -118,19 +118,6 @@ namespace Funke::PropertyDrawer {
 			}
 		}
 
-		const Scene* ResolveHierarchyPayloadScene(const HierarchyDragData& data) {
-			const Scene* resolved = nullptr;
-			const uint64_t sourceSceneId = data.SourceSceneId;
-			if (sourceSceneId != 0) {
-				SceneManager::ForeachLoadedScene([&](const Scene& scene) {
-					if (!resolved && static_cast<uint64_t>(scene.GetSceneId()) == sourceSceneId) {
-						resolved = &scene;
-					}
-				});
-			}
-			return resolved ? resolved : SceneManager::GetActiveScene();
-		}
-
 		// Write a value to every entity in the span via the descriptor.
 		void WriteAll(std::span<const Entity> entities, const PropertyDescriptor& d,
 			const PropertyValue& value)

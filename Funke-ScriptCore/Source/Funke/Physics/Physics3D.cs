@@ -357,4 +357,127 @@ public static unsafe class Physics3D
             return new QueryResult3D(Math.Min(total, results.Length), total);
         }
     }
+
+    // ── Rigidbody batches ───────────────────────────────────────────
+    // One native call per batch instead of one per body. Use them on the main thread, for example after a parallel
+    // job filled a velocity array. Entities without a Rigidbody 3D body (null, destroyed, disabled, outside Play)
+    // read zero and are skipped on write. Each returns how many entities had a body.
+
+    /// <summary>Reads each body's position (the Jolt body origin as of the last physics step) into <paramref name="positions"/>.</summary>
+    public static int GetPositions(ReadOnlySpan<Entity> bodies, Span<Vector3> positions)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return GetPositions(batch.Ids, positions);
+    }
+
+    /// <inheritdoc cref="GetPositions(ReadOnlySpan{Entity}, Span{Vector3})"/>
+    public static int GetPositions(ReadOnlySpan<ulong> bodyIds, Span<Vector3> positions) => ReadBodies(bodyIds, positions, default, default);
+
+    /// <summary>Reads each body's linear velocity into <paramref name="velocities"/>.</summary>
+    public static int GetLinearVelocities(ReadOnlySpan<Entity> bodies, Span<Vector3> velocities)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return GetLinearVelocities(batch.Ids, velocities);
+    }
+
+    /// <inheritdoc cref="GetLinearVelocities(ReadOnlySpan{Entity}, Span{Vector3})"/>
+    public static int GetLinearVelocities(ReadOnlySpan<ulong> bodyIds, Span<Vector3> velocities) => ReadBodies(bodyIds, default, velocities, default);
+
+    /// <summary>Reads each body's angular velocity in radians per second into <paramref name="velocities"/>.</summary>
+    public static int GetAngularVelocities(ReadOnlySpan<Entity> bodies, Span<Vector3> velocities)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return GetAngularVelocities(batch.Ids, velocities);
+    }
+
+    /// <inheritdoc cref="GetAngularVelocities(ReadOnlySpan{Entity}, Span{Vector3})"/>
+    public static int GetAngularVelocities(ReadOnlySpan<ulong> bodyIds, Span<Vector3> velocities) => ReadBodies(bodyIds, default, default, velocities);
+
+    /// <summary>
+    /// Reads positions, linear and (unless <paramref name="angularVelocities"/> is empty) angular velocities in one pass,
+    /// cheaper than the single reads because each body is looked up once.
+    /// </summary>
+    public static int GetPositionsAndVelocities(ReadOnlySpan<Entity> bodies, Span<Vector3> positions, Span<Vector3> linearVelocities,
+        Span<Vector3> angularVelocities = default)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return GetPositionsAndVelocities(batch.Ids, positions, linearVelocities, angularVelocities);
+    }
+
+    /// <inheritdoc cref="GetPositionsAndVelocities(ReadOnlySpan{Entity}, Span{Vector3}, Span{Vector3}, Span{Vector3})"/>
+    public static int GetPositionsAndVelocities(ReadOnlySpan<ulong> bodyIds, Span<Vector3> positions, Span<Vector3> linearVelocities,
+        Span<Vector3> angularVelocities = default)
+    {
+        BodyBatchIds.CheckLength(bodyIds.Length, positions.Length, nameof(positions));
+        BodyBatchIds.CheckLength(bodyIds.Length, linearVelocities.Length, nameof(linearVelocities));
+        return ReadBodies(bodyIds, positions, linearVelocities, angularVelocities);
+    }
+
+    /// <summary>Sets each body's linear velocity, like <see cref="Rigidbody3D.LinearVelocity"/>. Static bodies ignore it.</summary>
+    public static int SetLinearVelocities(ReadOnlySpan<Entity> bodies, ReadOnlySpan<Vector3> velocities)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return SetLinearVelocities(batch.Ids, velocities);
+    }
+
+    /// <inheritdoc cref="SetLinearVelocities(ReadOnlySpan{Entity}, ReadOnlySpan{Vector3})"/>
+    public static int SetLinearVelocities(ReadOnlySpan<ulong> bodyIds, ReadOnlySpan<Vector3> velocities)
+        => WriteBodies(bodyIds, 0, 0, velocities);
+
+    /// <summary>Sets each body's angular velocity in radians per second. Static bodies ignore it.</summary>
+    public static int SetAngularVelocities(ReadOnlySpan<Entity> bodies, ReadOnlySpan<Vector3> velocities)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return SetAngularVelocities(batch.Ids, velocities);
+    }
+
+    /// <inheritdoc cref="SetAngularVelocities(ReadOnlySpan{Entity}, ReadOnlySpan{Vector3})"/>
+    public static int SetAngularVelocities(ReadOnlySpan<ulong> bodyIds, ReadOnlySpan<Vector3> velocities)
+        => WriteBodies(bodyIds, 1, 0, velocities);
+
+    /// <summary>Adds each force at the body's center of mass, like <see cref="Rigidbody3D.AddForce(Vector3, ForceMode3D)"/>. Only dynamic bodies react.</summary>
+    public static int AddForces(ReadOnlySpan<Entity> bodies, ReadOnlySpan<Vector3> forces, ForceMode3D mode = ForceMode3D.Force)
+    {
+        using var batch = new BodyBatchIds(bodies);
+        return AddForces(batch.Ids, forces, mode);
+    }
+
+    /// <inheritdoc cref="AddForces(ReadOnlySpan{Entity}, ReadOnlySpan{Vector3}, ForceMode3D)"/>
+    public static int AddForces(ReadOnlySpan<ulong> bodyIds, ReadOnlySpan<Vector3> forces, ForceMode3D mode = ForceMode3D.Force)
+        => WriteBodies(bodyIds, 2, (int)mode, forces);
+
+    /// <summary>Applies each impulse at the body's center of mass: <see cref="AddForces(ReadOnlySpan{Entity}, ReadOnlySpan{Vector3}, ForceMode3D)"/> with <see cref="ForceMode3D.Impulse"/>.</summary>
+    public static int ApplyImpulses(ReadOnlySpan<Entity> bodies, ReadOnlySpan<Vector3> impulses)
+        => AddForces(bodies, impulses, ForceMode3D.Impulse);
+
+    /// <inheritdoc cref="ApplyImpulses(ReadOnlySpan{Entity}, ReadOnlySpan{Vector3})"/>
+    public static int ApplyImpulses(ReadOnlySpan<ulong> bodyIds, ReadOnlySpan<Vector3> impulses)
+        => AddForces(bodyIds, impulses, ForceMode3D.Impulse);
+
+    // An empty output span is skipped (fixed yields null); a non-empty one must cover every body.
+    private static int ReadBodies(ReadOnlySpan<ulong> ids, Span<Vector3> positions, Span<Vector3> linear, Span<Vector3> angular)
+    {
+        if (positions.IsEmpty && linear.IsEmpty && angular.IsEmpty)
+            BodyBatchIds.CheckLength(ids.Length, 0, nameof(positions));
+        if (!positions.IsEmpty) BodyBatchIds.CheckLength(ids.Length, positions.Length, nameof(positions));
+        if (!linear.IsEmpty) BodyBatchIds.CheckLength(ids.Length, linear.Length, nameof(linear));
+        if (!angular.IsEmpty) BodyBatchIds.CheckLength(ids.Length, angular.Length, "angularVelocities");
+        if (ids.IsEmpty)
+            return 0;
+        fixed (ulong* idPtr = ids)
+        fixed (Vector3* p = positions)
+        fixed (Vector3* l = linear)
+        fixed (Vector3* a = angular)
+            return NativeCallbacks.Bindings.Rigidbody3D_ReadBatch(idPtr, ids.Length, (float*)p, (float*)l, (float*)a);
+    }
+
+    private static int WriteBodies(ReadOnlySpan<ulong> ids, int op, int mode, ReadOnlySpan<Vector3> input)
+    {
+        BodyBatchIds.CheckLength(ids.Length, input.Length, nameof(input));
+        if (ids.IsEmpty)
+            return 0;
+        fixed (ulong* idPtr = ids)
+        fixed (Vector3* values = input)
+            return NativeCallbacks.Bindings.Rigidbody3D_WriteBatch(idPtr, ids.Length, op, mode, (float*)values);
+    }
 }

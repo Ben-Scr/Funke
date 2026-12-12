@@ -1,6 +1,8 @@
 #include "pch.hpp"
 #include "Utils/Hash.hpp"
+#include "Utils/StringHelper.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstring>
@@ -111,11 +113,14 @@ namespace Funke::Hash {
 	}
 
 	std::string ToLowerHex(std::string_view s) {
-		std::string out;
-		out.reserve(s.size());
-		for (char c : s)
-			out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-		return out;
+		return StringHelper::ToLower(s);
+	}
+
+	bool IsSha256Hex(std::string_view value) {
+		return value.size() == 64
+			&& std::all_of(value.begin(), value.end(), [](unsigned char c) {
+				return std::isxdigit(c) != 0;
+			});
 	}
 
 	std::string Sha256OfBytes(const void* data, size_t size) {

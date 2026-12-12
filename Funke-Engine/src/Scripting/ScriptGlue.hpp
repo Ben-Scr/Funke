@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 68;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 72;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1147,6 +1147,11 @@ namespace Funke {
 			const uint32_t* indices, int indexCount);
 		int   (*Mesh_DestroyRuntime)(uint64_t meshGuid);
 		int   (*Mesh_IsRuntime)(uint64_t meshGuid);
+		// Copies up to the capacities (null arrays are skipped); 0 when the mesh can't be loaded.
+		int   (*Mesh_GetData)(uint64_t meshGuid, float* positions, float* normals, float* uvs, int vertexCapacity,
+			uint32_t* indices, int indexCapacity);
+		// New runtime mesh holding a copy of the source's geometry (all submeshes); 0 when the source can't be loaded.
+		uint64_t (*Mesh_CreateRuntimeCopy)(uint64_t sourceGuid);
 
 		// ── Motion sensors (appended for binary compat) ──
 		void  (*Input_GetAcceleration)(float* x, float* y, float* z);
@@ -1458,6 +1463,22 @@ namespace Funke {
 		void (*CharacterController3D_Move)(uint64_t entityID, float x, float y, float z);
 		int (*CharacterController3D_Jump)(uint64_t entityID, float speed);
 		int (*CharacterController3D_GetState)(uint64_t entityID, float* values, int count);
+		// 1 when the OS accepted the URL; automated runs only log it and return 0.
+		int (*Application_OpenUrl)(const char* url);
+		// Rigidbody batches over entity IDs, one call per batch; layouts in ScriptBindingsPhysics2D/3D.cpp. Return the bodies found.
+		int (*Rigidbody2D_ReadBatch)(const uint64_t* ids, int count, float* positions, float* velocities);
+		int (*Rigidbody2D_WriteBatch)(const uint64_t* ids, int count, int op, const float* values, int wake);
+		int (*Rigidbody3D_ReadBatch)(const uint64_t* ids, int count, float* positions, float* linearVelocities, float* angularVelocities);
+		int (*Rigidbody3D_WriteBatch)(const uint64_t* ids, int count, int op, int mode, const float* values);
+		// Runtime 2D meshes (MeshRenderer2D); layouts in ScriptBindings2D.cpp.
+		uint64_t (*Mesh2D_Create)();
+		int (*Mesh2D_SetData)(uint64_t id, const float* positions, const float* uvs, const float* colors, int vertexCount,
+			const uint32_t* indices, int indexCount);
+		int (*Mesh2D_GetInfo)(uint64_t id, float* values, int count);
+		int (*Mesh2D_GetData)(uint64_t id, float* positions, float* uvs, float* colors, int vertexCapacity,
+			uint32_t* indices, int indexCapacity);
+		int (*Mesh2D_Destroy)(uint64_t id);
+		uint64_t (*Mesh2D_CreateCopy)(uint64_t sourceId);
 
 	};
 

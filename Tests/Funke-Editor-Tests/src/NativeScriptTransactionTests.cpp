@@ -9,6 +9,7 @@
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Undo/UndoStack.hpp"
+#include "Utils/Process.hpp"
 
 #include <cstdlib>
 #include <string>
@@ -41,6 +42,7 @@ namespace {
 			Detached.reset();
 			Application::SetIsPlaying(false);
 			App.FinishRunCycle();
+			Process::ResetCancellation();  // Shutdown cancels every later Process::Run in this test process
 		}
 
 		Json::Value Run(const std::string& operations, const std::function<void()>& beforeApply = {}) {

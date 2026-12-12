@@ -14,6 +14,9 @@
 #if FUNKE_WITH_3D
 #include "Graphics/MeshAsset.hpp"
 #endif
+#if FUNKE_WITH_2D
+#include "Graphics/Mesh2D.hpp"
+#endif
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
@@ -783,6 +786,9 @@ namespace Funke {
 		// Meshes scripts built during play would otherwise outlive the session that owns them.
 #if FUNKE_WITH_3D
 		MeshLibrary::DestroyAllRuntime();
+#endif
+#if FUNKE_WITH_2D
+		Mesh2DLibrary::DestroyAll();
 #endif
 	}
 

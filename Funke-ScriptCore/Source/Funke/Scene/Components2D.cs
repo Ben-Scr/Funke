@@ -502,6 +502,58 @@ public enum TerrainFillMapping
     Draped = 1,
 }
 
+// ── MeshRenderer2D ──────────────────────────────────────────────────
+
+/// <summary>
+/// Draws a <see cref="Mesh2D"/> in the entity's frame (position, rotation and scale apply), sorted with sprites by
+/// <see cref="SortingLayer"/> and <see cref="SortingOrder"/>. The mesh is runtime data: assign it from a script.
+/// </summary>
+/// <remarks>Many renderers in a job: query <see cref="Native.NativeMeshRenderer2D"/> instead.</remarks>
+public sealed class MeshRenderer2D : Component
+{
+    private ref Native.NativeMeshRenderer2D Data
+    {
+        get
+        {
+            RequireComponent<MeshRenderer2D>();
+            return ref Entity.GetRefOrThrow<Native.NativeMeshRenderer2D>();
+        }
+    }
+
+    /// <summary>The drawn mesh; null draws nothing. Several renderers may share one mesh.</summary>
+    public Mesh2D? Mesh
+    {
+        get => Mesh2D.FromID(Data.Mesh);
+        set => Data.Mesh = value?.ID ?? 0;
+    }
+
+    /// <summary>Sampled with the vertex UVs (0,0 = top-left); null = white.</summary>
+    public Texture? Texture
+    {
+        get => Texture.FromAssetUUID(Data.Texture);
+        set => Data.Texture = value?.UUID ?? 0;
+    }
+
+    /// <summary>Multiplies the vertex colors.</summary>
+    public Color Color
+    {
+        get => Data.Color;
+        set => Data.Color = value;
+    }
+
+    public int SortingOrder
+    {
+        get => Data.SortingOrder;
+        set => Data.SortingOrder = (short)Math.Clamp(value, short.MinValue, short.MaxValue);
+    }
+
+    public int SortingLayer
+    {
+        get => Data.SortingLayer;
+        set => Data.SortingLayer = (byte)Math.Clamp(value, 0, 255);
+    }
+}
+
 /// <summary>
 /// Ground along a polyline: a fill texture below the surface and an edge texture along it. Each segment is one
 /// sheared quad. Points are in the entity's frame, left to right; textures that tile need Wrap Repeat.

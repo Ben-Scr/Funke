@@ -5,6 +5,7 @@
 #include "Scripting/ScriptSystem.hpp"
 #include "Scripting/ScriptLanguageHost.hpp"
 #include "Scripting/ScriptBuiltInHosts.hpp"
+#include "Project/NativeScriptSources.hpp"
 #include "Scripting/ScriptContext.hpp"
 #include "Scripting/ScriptSystemInternal.hpp"
 #include "Scripting/ScriptProcessTask.hpp"
@@ -329,54 +330,6 @@ namespace Funke {
 				".cmake",
 				"CMakeLists.txt"
 			};
-		}
-
-		bool IsNativeScriptBootstrapFile(const std::filesystem::path& path)
-		{
-			return Path::ToUtf8(path.filename()) == "NativeScriptExports.cpp";
-		}
-
-		bool IsNativeScriptSourceExtension(const std::filesystem::path& path)
-		{
-			std::string extension = Path::ToUtf8(path.extension());
-			std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) {
-				return static_cast<char>(std::tolower(ch));
-			});
-
-			return extension == ".c" || extension == ".cc" || extension == ".cpp" || extension == ".cxx";
-		}
-
-		bool HasNativeScriptSourceFiles(const std::filesystem::path& sourceDirectory)
-		{
-			std::error_code ec;
-			if (sourceDirectory.empty() || !std::filesystem::exists(sourceDirectory, ec) || ec) {
-				return false;
-			}
-
-			for (std::filesystem::recursive_directory_iterator it(sourceDirectory, std::filesystem::directory_options::skip_permission_denied, ec), end;
-				 it != end;
-				 it.increment(ec)) {
-				if (ec) {
-					ec.clear();
-					continue;
-				}
-
-				if (!it->is_regular_file(ec) || ec) {
-					ec.clear();
-					continue;
-				}
-
-				const std::filesystem::path path = it->path();
-				if (IsNativeScriptBootstrapFile(path)) {
-					continue;
-				}
-
-				if (IsNativeScriptSourceExtension(path)) {
-					return true;
-				}
-			}
-
-			return false;
 		}
 
 		std::vector<std::string> BuildNativeWatchTargets(
@@ -982,7 +935,7 @@ namespace Funke {
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		const bool hasNativeScriptSources = project
 			? project->HasNativeScriptSources()
-			: HasNativeScriptSourceFiles(Path::FromUtf8(m_NativeSourceDirectory));
+			: NativeScriptSources::HasSourceFiles(Path::FromUtf8(m_NativeSourceDirectory));
 
 		if (!hasNativeScriptSources) {
 			m_NativeRebuildError.clear();
@@ -1562,7 +1515,7 @@ namespace Funke {
 		{
 			auto nativeProjectDir = exeDir / ".." / ".." / ".." / "Funke-NativeScripts";
 			auto nativeSourceDir = nativeProjectDir / "Source";
-			const bool hasNativeScriptSources = HasNativeScriptSourceFiles(nativeSourceDir);
+			const bool hasNativeScriptSources = NativeScriptSources::HasSourceFiles(nativeSourceDir);
 			m_NativeProjectDirectory = Path::ToUtf8(NormalizeNativePath(nativeProjectDir));
 			m_NativeSourceDirectory = Path::ToUtf8(NormalizeNativePath(nativeSourceDir));
 

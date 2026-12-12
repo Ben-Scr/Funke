@@ -42,4 +42,8 @@ namespace Funke::EditorRuntime::ImGuiContextSetup {
 	// OS windows for multi-viewport.
 	void RenderAndPresent();
 
+	// Match the native titlebar to the current ImGui theme: dark or light
+	// chrome from the WindowBg luminance, default system caption colors.
+	void ApplyNativeTitlebarFromStyle();
+
 }

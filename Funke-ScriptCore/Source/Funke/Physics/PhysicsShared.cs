@@ -77,3 +77,26 @@ internal static class PhysicsShared
         }
     }
 }
+
+// Entity IDs of a rigidbody batch in a pooled buffer; null entities become 0, which the natives skip.
+internal readonly ref struct BodyBatchIds
+{
+    private readonly ulong[] m_Rented;
+    public readonly ReadOnlySpan<ulong> Ids;
+
+    public BodyBatchIds(ReadOnlySpan<Entity> bodies)
+    {
+        m_Rented = System.Buffers.ArrayPool<ulong>.Shared.Rent(Math.Max(bodies.Length, 1));
+        for (int i = 0; i < bodies.Length; ++i)
+            m_Rented[i] = bodies[i]?.ID ?? 0;
+        Ids = m_Rented.AsSpan(0, bodies.Length);
+    }
+
+    public void Dispose() => System.Buffers.ArrayPool<ulong>.Shared.Return(m_Rented);
+
+    internal static void CheckLength(int bodyCount, int valueCount, string paramName)
+    {
+        if (valueCount < bodyCount)
+            throw new ArgumentException($"{paramName} holds {valueCount} values for {bodyCount} bodies.", paramName);
+    }
+}

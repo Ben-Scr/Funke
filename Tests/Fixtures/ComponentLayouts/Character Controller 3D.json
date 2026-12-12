@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 84,
+  "fields": [
+    {
+      "path": "Radius",
+      "type": "f32",
+      "offset": 0,
+      "size": 4
+    },
+    {
+      "path": "Height",
+      "type": "f32",
+      "offset": 4,
+      "size": 4
+    },
+    {
+      "path": "Center.X",
+      "type": "f32",
+      "offset": 8,
+      "size": 4
+    },
+    {
+      "path": "Center.Y",
+      "type": "f32",
+      "offset": 12,
+      "size": 4
+    },
+    {
+      "path": "Center.Z",
+      "type": "f32",
+      "offset": 16,
+      "size": 4
+    },
+    {
+      "path": "MaxSlope",
+      "type": "f32",
+      "offset": 20,
+      "size": 4
+    },
+    {
+      "path": "StepHeight",
+      "type": "f32",
+      "offset": 24,
+      "size": 4
+    },
+    {
+      "path": "SkinWidth",
+      "type": "f32",
+      "offset": 28,
+      "size": 4
+    },
+    {
+      "path": "GravityScale",
+      "type": "f32",
+      "offset": 32,
+      "size": 4
+    },
+    {
+      "path": "Interpolate",
+      "type": "bool",
+      "offset": 36,
+      "size": 1
+    },
+    {
+      "path": "MoveVelocity.X",
+      "type": "f32",
+      "offset": 40,
+      "size": 4
+    },
+    {
+      "path": "MoveVelocity.Y",
+      "type": "f32",
+      "offset": 44,
+      "size": 4
+    },
+    {
+      "path": "MoveVelocity.Z",
+      "type": "f32",
+      "offset": 48,
+      "size": 4
+    },
+    {
+      "path": "m_PendingJumpSpeed",
+      "type": "f32",
+      "offset": 52,
+      "size": 4
+    },
+    {
+      "path": "m_IsGrounded",
+      "type": "bool",
+      "offset": 56,
+      "size": 1
+    },
+    {
+      "path": "m_IsOnSteepGround",
+      "type": "bool",
+      "offset": 57,
+      "size": 1
+    },
+    {
+      "path": "m_Velocity.X",
+      "type": "f32",
+      "offset": 60,
+      "size": 4
+    },
+    {
+      "path": "m_Velocity.Y",
+      "type": "f32",
+      "offset": 64,
+      "size": 4
+    },
+    {
+      "path": "m_Velocity.Z",
+      "type": "f32",
+      "offset": 68,
+      "size": 4
+    },
+    {
+      "path": "m_GroundNormal.X",
+      "type": "f32",
+      "offset": 72,
+      "size": 4
+    },
+    {
+      "path": "m_GroundNormal.Y",
+      "type": "f32",
+      "offset": 76,
+      "size": 4
+    },
+    {
+      "path": "m_GroundNormal.Z",
+      "type": "f32",
+      "offset": 80,
+      "size": 4
+    }
+  ]
+}

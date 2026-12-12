@@ -755,6 +755,56 @@ namespace Funke {
 		else comp.ApplyAngularImpulse(value, wake != 0);
 	}
 
+	// ── Rigidbody2D batches ─────────────────────────────────────────────
+	// Arrays hold 2 floats per id. Read fills every non-null output in one pass (each id resolves once); ids without
+	// a live body read zero. Write op 0 = set linear velocity, 1 = impulse, 2 = force (both at the center of mass).
+	// Both return the live bodies.
+
+	static Rigidbody2DComponent* ResolveLiveBody2D(uint64_t entityID)
+	{
+		Scene* scene = nullptr;
+		EntityHandle handle = entt::null;
+		if (!ResolveEntityReference(entityID, scene, handle) || !scene->IsValid(handle)) return nullptr;
+		Rigidbody2DComponent* body = nullptr;
+		return scene->TryGetComponent(handle, body) && body->IsValid() ? body : nullptr;
+	}
+
+	static int Funke_Rigidbody2D_ReadBatch(const uint64_t* ids, int count, float* positions, float* velocities)
+	{
+		if (!ids || count <= 0 || (!positions && !velocities)) return 0;
+		int found = 0;
+		for (int i = 0; i < count; ++i) {
+			Vec2 position{ 0.0f, 0.0f };
+			Vec2 velocity{ 0.0f, 0.0f };
+			if (const Rigidbody2DComponent* body = ResolveLiveBody2D(ids[i])) {
+				if (positions) position = body->GetPosition();
+				if (velocities) velocity = body->GetVelocity();
+				++found;
+			}
+			if (positions) { positions[2 * i] = position.x; positions[2 * i + 1] = position.y; }
+			if (velocities) { velocities[2 * i] = velocity.x; velocities[2 * i + 1] = velocity.y; }
+		}
+		return found;
+	}
+
+	static int Funke_Rigidbody2D_WriteBatch(const uint64_t* ids, int count, int op, const float* values, int wake)
+	{
+		if (!ids || !values || count <= 0 || op < 0 || op > 2) return 0;
+		int written = 0;
+		for (int i = 0; i < count; ++i) {
+			Rigidbody2DComponent* body = ResolveLiveBody2D(ids[i]);
+			if (!body) continue;
+			const b2Vec2 value{ values[2 * i], values[2 * i + 1] };
+			switch (op) {
+			case 0: b2Body_SetLinearVelocity(body->GetBodyHandle(), value); break;
+			case 1: b2Body_ApplyLinearImpulseToCenter(body->GetBodyHandle(), value, wake != 0); break;
+			default: b2Body_ApplyForceToCenter(body->GetBodyHandle(), value, wake != 0); break;
+			}
+			++written;
+		}
+		return written;
+	}
+
 	#undef GET_COMPONENT
 
 	void PopulatePhysics2DBindings(NativeBindings& b) {

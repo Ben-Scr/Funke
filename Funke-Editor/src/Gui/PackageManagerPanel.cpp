@@ -32,6 +32,7 @@
 #include "Core/Platform.hpp"
 #include "Serialization/Path.hpp"
 #include "Utils/StringHelper.hpp"
+#include "Utils/Hash.hpp"
 
 namespace Funke {
 
@@ -65,13 +66,6 @@ namespace Funke {
 				if (std::tolower(ca) != std::tolower(cb)) return false;
 			}
 			return true;
-		}
-
-		bool IsSha256Hex(std::string_view value) {
-			return value.size() == 64
-				&& std::all_of(value.begin(), value.end(), [](unsigned char c) {
-					return std::isxdigit(c) != 0;
-				});
 		}
 
 		constexpr float k_CardPadding = 10.0f;
@@ -1206,7 +1200,7 @@ namespace Funke {
 
 		size_t restorable = 0;
 		for (const PackageLockEntry& entry : m_MissingLockedPackages) {
-			const bool fromRegistry = entry.Source == "registry" && IsSha256Hex(entry.Sha256);
+			const bool fromRegistry = entry.Source == "registry" && Hash::IsSha256Hex(entry.Sha256);
 			restorable += fromRegistry ? 1 : 0;
 			if (fromRegistry) {
 				ImGui::BulletText("%s %s", entry.Name.c_str(), entry.Version.c_str());

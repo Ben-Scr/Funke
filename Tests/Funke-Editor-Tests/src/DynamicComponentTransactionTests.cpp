@@ -8,6 +8,7 @@
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/StructFieldBytes.hpp"
 #include "Undo/UndoStack.hpp"
+#include "Utils/Process.hpp"
 
 #include <string>
 
@@ -48,6 +49,7 @@ namespace {
 			SceneManager::GetComponentRegistry().UnregisterManagedDynamic();
 			Application::SetIsPlaying(false);
 			App.FinishRunCycle();
+			Process::ResetCancellation();  // Shutdown cancels every later Process::Run in this test process
 		}
 
 		static ComponentRegistry& Registry() { return SceneManager::GetComponentRegistry(); }

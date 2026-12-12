@@ -1,5 +1,6 @@
 #include "Gui/ImGuiContextSetup.hpp"
 
+#include "Core/Application.hpp"
 #include "Core/Assert.hpp"
 #include "Core/Window.hpp"
 #include "Core/PlatformDetection.hpp"
@@ -150,6 +151,19 @@ namespace Funke::EditorRuntime::ImGuiContextSetup {
 		// ordering across the shared ImGui_ImplWGPU FrameResources slot
 		// is correct — see ImGuiImplWebGPU.hpp for the full rationale.
 		ImGuiImplWebGPU::RenderPlatformWindowsDefault();
+	}
+
+	void ApplyNativeTitlebarFromStyle() {
+		Window* window = Application::GetWindow();
+		if (!window) return;
+
+		const ImVec4& background = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+		const float luminance = 0.2126f * background.x + 0.7152f * background.y + 0.0722f * background.z;
+		window->SetTitlebarDarkMode(luminance < 0.5f);
+		// Alpha 0 = DWMWA_COLOR_DEFAULT: Windows paints its standard caption and text.
+		window->SetTitlebarActiveColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
+		window->SetTitlebarInactiveColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
+		window->SetTitlebarTextColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
 	}
 
 }

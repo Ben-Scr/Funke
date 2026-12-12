@@ -21,7 +21,23 @@ internal static class ComponentTypes
     {
         { typeof(Native.NativeTransform2D),    Native.NativeTransform2D.NativeName },
         { typeof(Native.NativeSpriteRenderer), Native.NativeSpriteRenderer.NativeName },
+        { typeof(Native.NativeTransform3D),    Native.NativeTransform3D.NativeName },
+        { typeof(Native.NativeCamera3D),       Native.NativeCamera3D.NativeName },
+        { typeof(Native.NativeDirectionalLight), Native.NativeDirectionalLight.NativeName },
+        { typeof(Native.NativePointLight),     Native.NativePointLight.NativeName },
+        { typeof(Native.NativeSpotLight),      Native.NativeSpotLight.NativeName },
+        { typeof(Native.NativeMeshRenderer),   Native.NativeMeshRenderer.NativeName },
+        { typeof(Native.NativeSkinnedMeshRenderer), Native.NativeSkinnedMeshRenderer.NativeName },
+        { typeof(Native.NativeCharacterController3D), Native.NativeCharacterController3D.NativeName },
+        { typeof(Native.NativePhysicsLayer),   Native.NativePhysicsLayer.NativeName },
+        { typeof(Native.NativeAnimator),       Native.NativeAnimator.NativeName },
+        { typeof(Native.NativeRectTransform),  Native.NativeRectTransform.NativeName },
+        { typeof(Native.NativeImage),          Native.NativeImage.NativeName },
+        { typeof(Native.NativeMeshRenderer2D), Native.NativeMeshRenderer2D.NativeName },
     };
+
+    // Built-in Funke.Native mirrors and their native component names (tests check each against its layout fixture).
+    internal static IReadOnlyDictionary<Type, string> BuiltInMirrors => s_NativeNames;
 
     internal static string? TryGetNativeName(Type t)
     {

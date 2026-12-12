@@ -1,0 +1,109 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 72,
+  "fields": [
+    {
+      "path": "m_TextureHandle.Index",
+      "type": "u16",
+      "offset": 0,
+      "size": 2
+    },
+    {
+      "path": "m_TextureHandle.Generation",
+      "type": "u16",
+      "offset": 2,
+      "size": 2
+    },
+    {
+      "path": "m_TextureAssetId",
+      "type": "u64",
+      "offset": 8,
+      "size": 8
+    },
+    {
+      "path": "Color.R",
+      "type": "f32",
+      "offset": 16,
+      "size": 4
+    },
+    {
+      "path": "Color.G",
+      "type": "f32",
+      "offset": 20,
+      "size": 4
+    },
+    {
+      "path": "Color.B",
+      "type": "f32",
+      "offset": 24,
+      "size": 4
+    },
+    {
+      "path": "Color.A",
+      "type": "f32",
+      "offset": 28,
+      "size": 4
+    },
+    {
+      "path": "SortingOrder",
+      "type": "i16",
+      "offset": 32,
+      "size": 2
+    },
+    {
+      "path": "SortingLayer",
+      "type": "u8",
+      "offset": 34,
+      "size": 1
+    },
+    {
+      "path": "m_FilterMode",
+      "type": "i32",
+      "offset": 36,
+      "size": 4
+    },
+    {
+      "path": "m_Type",
+      "type": "u8",
+      "offset": 40,
+      "size": 1
+    },
+    {
+      "path": "BorderLeft",
+      "type": "f32",
+      "offset": 44,
+      "size": 4
+    },
+    {
+      "path": "BorderBottom",
+      "type": "f32",
+      "offset": 48,
+      "size": 4
+    },
+    {
+      "path": "BorderRight",
+      "type": "f32",
+      "offset": 52,
+      "size": 4
+    },
+    {
+      "path": "BorderTop",
+      "type": "f32",
+      "offset": 56,
+      "size": 4
+    },
+    {
+      "path": "BorderScale",
+      "type": "f32",
+      "offset": 60,
+      "size": 4
+    },
+    {
+      "path": "Material",
+      "type": "u64",
+      "offset": 64,
+      "size": 8
+    }
+  ]
+}

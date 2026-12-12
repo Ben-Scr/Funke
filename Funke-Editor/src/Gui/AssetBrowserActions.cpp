@@ -14,8 +14,12 @@
 #include <filesystem>
 
 namespace Funke {
-	using AssetBrowserInternal::MakeFolderTreeKey;
+	using AssetBrowserInternal::CollectRegistryAssetPaths;
+	using AssetBrowserInternal::ForgetRegistryAssetPaths;
+	using AssetBrowserInternal::FormatDuplicateAssetName;
 	using AssetBrowserInternal::IsFolderTreeAncestor;
+	using AssetBrowserInternal::MakeFolderTreeKey;
+	using AssetBrowserInternal::RegisterRegistryAssetTree;
 
 	namespace {
 		std::string GetDuplicateBaseName(const std::string& stem)
@@ -60,32 +64,6 @@ namespace Funke {
 			return stem;
 		}
 
-		FunkeProject::EditorEntityNameSuffixStyle GetAssetDuplicateSuffixStyle()
-		{
-			if (FunkeProject* project = ProjectManager::GetCurrentProject()) {
-				return project->EditorAssetDuplicateSuffix;
-			}
-			return FunkeProject::EditorEntityNameSuffixStyle::ParenthesizedNumber;
-		}
-
-		std::string FormatDuplicateAssetName(
-			const std::string& baseName,
-			int index,
-			FunkeProject::EditorEntityNameSuffixStyle style)
-		{
-			switch (style) {
-			case FunkeProject::EditorEntityNameSuffixStyle::SpaceNumber:
-				return baseName + " " + std::to_string(index);
-			case FunkeProject::EditorEntityNameSuffixStyle::HyphenNumber:
-				return baseName + "-" + std::to_string(index);
-			case FunkeProject::EditorEntityNameSuffixStyle::UnderscoreNumber:
-				return baseName + "_" + std::to_string(index);
-			case FunkeProject::EditorEntityNameSuffixStyle::ParenthesizedNumber:
-			default:
-				return baseName + " (" + std::to_string(index) + ")";
-			}
-		}
-
 		std::filesystem::path MakeUniqueAssetPath(
 			const std::filesystem::path& source,
 			const std::filesystem::path& destinationDirectory,
@@ -99,16 +77,15 @@ namespace Funke {
 
 			const std::string stem = GetDuplicateBaseName(source.stem().string());
 			const std::string extension = source.extension().string();
-			const auto suffixStyle = GetAssetDuplicateSuffixStyle();
 			for (int counter = 1; counter < 10000; ++counter) {
-				candidate = destinationDirectory / (FormatDuplicateAssetName(stem, counter, suffixStyle) + extension);
+				candidate = destinationDirectory / (FormatDuplicateAssetName(stem, counter) + extension);
 				ec.clear();
 				if (!std::filesystem::exists(candidate, ec)) {
 					return candidate;
 				}
 			}
 
-			return destinationDirectory / (FormatDuplicateAssetName(stem, static_cast<int>(std::time(nullptr)), suffixStyle) + extension);
+			return destinationDirectory / (FormatDuplicateAssetName(stem, static_cast<int>(std::time(nullptr))) + extension);
 		}
 
 		bool CopyEntryTo(const std::filesystem::path& source, const std::filesystem::path& destination) {
@@ -136,62 +113,6 @@ namespace Funke {
 			return true;
 		}
 
-		void CollectRegistryAssetPaths(const std::filesystem::path& path, std::vector<std::string>& paths)
-		{
-			std::error_code ec;
-			if (std::filesystem::is_regular_file(path, ec) && !ec) {
-				const std::string assetPath = path.string();
-				if (!AssetRegistry::IsMetaFilePath(assetPath)) {
-					paths.push_back(assetPath);
-				}
-				return;
-			}
-
-			ec.clear();
-			if (!std::filesystem::is_directory(path, ec) || ec) {
-				return;
-			}
-
-			for (std::filesystem::recursive_directory_iterator it(
-				 path,
-				 std::filesystem::directory_options::skip_permission_denied,
-				 ec), end;
-				 it != end;
-				 it.increment(ec))
-			{
-				if (ec) {
-					ec.clear();
-					continue;
-				}
-
-				std::error_code fileEc;
-				if (!it->is_regular_file(fileEc) || fileEc) {
-					continue;
-				}
-
-				const std::string assetPath = it->path().string();
-				if (!AssetRegistry::IsMetaFilePath(assetPath)) {
-					paths.push_back(assetPath);
-				}
-			}
-		}
-
-		void RegisterRegistryAssetTree(const std::filesystem::path& path)
-		{
-			std::vector<std::string> assetPaths;
-			CollectRegistryAssetPaths(path, assetPaths);
-			for (const std::string& assetPath : assetPaths) {
-				AssetRegistry::ImportAssetPathIncremental(assetPath);
-			}
-		}
-
-		void ForgetRegistryAssetPaths(const std::vector<std::string>& assetPaths)
-		{
-			for (const std::string& assetPath : assetPaths) {
-				AssetRegistry::ForgetAssetPathIncremental(assetPath);
-			}
-		}
-
 		bool MoveEntryTo(const std::filesystem::path& source, const std::filesystem::path& destination) {
 			return AssetFileHistory::MoveAsset(source, destination);
 		}
@@ -206,16 +127,8 @@ namespace Funke {
 		const auto* dragData = static_cast<const HierarchyDragData*>(payload->Data);
 		const entt::entity entityHandle = static_cast<entt::entity>(dragData->EntityHandle);
 
-		// Resolve via SourceSceneId so cross-scene drags find the right registry; falls back to the active scene for older producers.
-		Scene* scene = nullptr;
-		if (dragData->SourceSceneId != 0) {
-			SceneManager::ForeachLoadedScene([&](Scene& s) {
-				if (!scene && static_cast<uint64_t>(s.GetSceneId()) == dragData->SourceSceneId) {
-					scene = &s;
-				}
-			});
-		}
-		if (!scene) scene = SceneManager::GetActiveScene();
+		// Cross-scene drags must resolve the source scene's registry, not the active one.
+		Scene* scene = ResolveHierarchyPayloadScene(*dragData);
 		if (!scene || !scene->IsValid(entityHandle)) {
 			return false;
 		}

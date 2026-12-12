@@ -1428,4 +1428,12 @@ namespace Funke::ImGuiUtils {
 		FinishSectionDropLine();
 		ImGui::PopID();
 	}
+
+	bool IsLeftMouseDragPastClickThreshold()
+	{
+		const ImGuiIO& io = ImGui::GetIO();
+		const ImVec2 delta(io.MousePos.x - io.MouseClickedPos[ImGuiMouseButton_Left].x,
+			io.MousePos.y - io.MouseClickedPos[ImGuiMouseButton_Left].y);
+		return (delta.x * delta.x + delta.y * delta.y) > (io.MouseDragThreshold * io.MouseDragThreshold);
+	}
 }

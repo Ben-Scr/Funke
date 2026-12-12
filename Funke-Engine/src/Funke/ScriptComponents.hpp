@@ -21,6 +21,7 @@
 #include "Components/Graphics/Camera2DComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #include "Components/Graphics/TerrainRenderer2DComponent.hpp"
+#include "Components/Graphics/MeshRenderer2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
 #endif
 #if FUNKE_WITH_3D

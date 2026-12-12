@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Scene/BuiltInComponentRegistrationShared.hpp"
+#include "Scene/ComponentRegistrationHelpers.hpp"
 
 #include "Animation/AnimationClip.hpp"
 #include "Animation/AnimatorController.hpp"
@@ -116,5 +117,6 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			a.Runtime.Reset();
 		};
 		registry.Register<AnimatorComponent>(info);
+		Codegen::RegisterPrefixByteEmplacer<AnimatorComponent>(registry, offsetof(AnimatorComponent, Runtime), false);
 	}
 }

@@ -14,30 +14,6 @@ namespace Funke {
 
 	namespace {
 		float s_DpiScale = 1.0f;
-
-		float Luminance(const ImVec4& color) {
-			return 0.2126f * color.x + 0.7152f * color.y + 0.0722f * color.z;
-		}
-
-		Color ToColor(const ImVec4& color) {
-			return Color(color.x, color.y, color.z, color.w);
-		}
-
-		void ApplyNativeTitlebarFromStyle() {
-			Window* window = Application::GetWindow();
-			if (!window) return;
-
-			// Pick dark/light DWM titlebar chrome from the theme; leave the
-			// caption + text colors at their default (alpha = 0 ->
-			// DWMWA_COLOR_DEFAULT) so Windows paints the standard system
-			// titlebar — same look as a no-customization app like Godot.
-			const ImGuiStyle& style = ImGui::GetStyle();
-			const bool dark = Luminance(style.Colors[ImGuiCol_WindowBg]) < 0.5f;
-			window->SetTitlebarDarkMode(dark);
-			window->SetTitlebarActiveColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
-			window->SetTitlebarInactiveColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
-			window->SetTitlebarTextColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
-		}
 	}
 
 	void ImGuiContextLayer::OnAttach(Application& app) {
@@ -134,12 +110,12 @@ namespace Funke {
 
 		// ── Colors ──────────────────────────────────────────────────
 		ConfigureFunkeThemeColors(style, dark);
-		ApplyNativeTitlebarFromStyle();
+		EditorRuntime::ImGuiContextSetup::ApplyNativeTitlebarFromStyle();
 		style.ScaleAllSizes(s_DpiScale);
 	}
 
 	void ImGuiContextLayer::RefreshNativeTitlebar() {
-		ApplyNativeTitlebarFromStyle();
+		EditorRuntime::ImGuiContextSetup::ApplyNativeTitlebarFromStyle();
 	}
 
 	void ImGuiContextLayer::ConfigureFunkeThemeColors(ImGuiStyle& style, bool dark) {

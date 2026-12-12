@@ -18,6 +18,7 @@
 #include "Components/Graphics/Camera2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
 #include "Components/Graphics/TerrainRenderer2DComponent.hpp"
+#include "Components/Graphics/MeshRenderer2DComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #if FUNKE_WITH_PHYSICS2D
 #include "Components/Physics/BoxCollider2DComponent.hpp"
@@ -103,6 +104,7 @@ namespace Funke {
 			SetIcon<Camera2DComponent>(registry, "camera");
 			SetIcon<SpriteRendererComponent>(registry, "eye_open");
 			SetIcon<TerrainRenderer2DComponent>(registry, "eye_open");
+			SetIcon<MeshRenderer2DComponent>(registry, "eye_open");
 			SetIcon<ParticleSystem2DComponent>(registry, "particles");
 #if FUNKE_WITH_PHYSICS2D
 			SetIcon<Rigidbody2DComponent>(registry, "rigidbody_2d");

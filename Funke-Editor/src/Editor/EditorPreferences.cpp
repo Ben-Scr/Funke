@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "Core/Platform.hpp"
+#include "Gui/ImGuiContextSetup.hpp"
 
 namespace Funke {
 	namespace {
@@ -235,23 +236,6 @@ namespace Funke {
 		void MarkThemeApplied(EditorThemeMode resolved) {
 			S().HasAppliedTheme = true;
 			S().LastAppliedTheme = resolved;
-		}
-
-		float Luminance(const ImVec4& color) {
-			return 0.2126f * color.x + 0.7152f * color.y + 0.0722f * color.z;
-		}
-
-		void ApplyNativeTitlebarFromStyle() {
-			Window* window = Application::GetWindow();
-			if (!window) return;
-
-			const ImGuiStyle& style = ImGui::GetStyle();
-			const bool dark = Luminance(style.Colors[ImGuiCol_WindowBg]) < 0.5f;
-			window->SetTitlebarDarkMode(dark);
-			// Alpha 0 restores the OS default caption.
-			window->SetTitlebarActiveColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
-			window->SetTitlebarInactiveColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
-			window->SetTitlebarTextColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });
 		}
 
 		void SeedCustomColorsFromCurrent() {
@@ -605,13 +589,13 @@ namespace Funke {
 			case EditorThemeMode::Light:
 				ImGuiContextLayer::ApplyFunkeThemeColors(/*dark=*/false);
 				MarkThemeApplied(resolved);
-				ApplyNativeTitlebarFromStyle();
+				EditorRuntime::ImGuiContextSetup::ApplyNativeTitlebarFromStyle();
 				return;
 			case EditorThemeMode::Dark:
 			case EditorThemeMode::SystemDefault: // already resolved above
 				ImGuiContextLayer::ApplyFunkeThemeColors();
 				MarkThemeApplied(resolved);
-				ApplyNativeTitlebarFromStyle();
+				EditorRuntime::ImGuiContextSetup::ApplyNativeTitlebarFromStyle();
 				return;
 			case EditorThemeMode::Custom: {
 				if (!S().CustomColorsSeeded) {
@@ -620,7 +604,7 @@ namespace Funke {
 				ImGuiStyle& style = ImGui::GetStyle();
 				std::memcpy(style.Colors, S().CustomColors, sizeof(ImVec4) * ImGuiCol_COUNT);
 				MarkThemeApplied(resolved);
-				ApplyNativeTitlebarFromStyle();
+				EditorRuntime::ImGuiContextSetup::ApplyNativeTitlebarFromStyle();
 				return;
 			}
 		}

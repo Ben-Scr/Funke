@@ -1687,6 +1687,15 @@ namespace Funke {
 		return m_Impl->FindRecord(owner) != nullptr;
 	}
 
+	bool PhysicsWorld3D::HasBody(EntityHandle owner) const {
+		return m_Impl->FindRecord(owner) != nullptr;
+	}
+
+	Vec3 PhysicsWorld3D::GetPosition(EntityHandle owner) const {
+		const auto* record = m_Impl->FindRecord(owner);
+		return record ? FromJolt(JPH::Vec3(m_Impl->System.GetBodyInterface().GetPosition(record->Id))) : Vec3(0.0f);
+	}
+
 	Vec3 PhysicsWorld3D::GetLinearVelocity(EntityHandle owner) const {
 		const auto* record = m_Impl->FindRecord(owner);
 		return record ? FromJolt(m_Impl->System.GetBodyInterface().GetLinearVelocity(record->Id)) : Vec3(0.0f);

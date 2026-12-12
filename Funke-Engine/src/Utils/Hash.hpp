@@ -20,4 +20,7 @@ namespace Funke::Hash {
 	// expected-hash strings before equality compare.
 	FUNKE_API std::string ToLowerHex(std::string_view s);
 
+	// 64 hex digits (either case): the shape of a SHA-256 digest string.
+	FUNKE_API bool IsSha256Hex(std::string_view value);
+
 } // namespace Funke::Hash

@@ -184,7 +184,7 @@ For details on **systems** (the C++ side, with `Awake`/`Start`/`Update`) see [Sc
 
 `EntityCommandBuffer` records entity creation, destruction, and component additions/removals. Call `Playback()` on the **main thread** in the executing scene; it returns after the entire batch has finished. Supported native data operations can use workers during that call. Recording does not change the scene.
 
-Component operations use **unmanaged `IComponent` structs**: built-in types such as `Funke.Native.NativeTransform2D` and `NativeSpriteRenderer`, or registered custom structs. Managed wrapper classes such as `Transform2D` and `SpriteRenderer` do not satisfy this constraint.
+Component operations use **unmanaged `IComponent` structs**: built-in types such as `Funke.Native.NativeTransform2D`, `NativeSpriteRenderer`, `NativeTransform3D` and `NativeMeshRenderer` (all of them are listed under [Native component structs](../Scripting/Scripting.md#native-component-structs)), or your own structs. Managed wrapper classes such as `Transform2D` and `SpriteRenderer` do not satisfy this constraint.
 
 ```csharp
 using Funke;

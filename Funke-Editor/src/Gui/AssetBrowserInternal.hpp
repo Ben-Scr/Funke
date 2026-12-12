@@ -13,7 +13,6 @@ namespace Funke {
 	namespace AssetBrowserInternal {
 		inline constexpr float k_FolderTreeSplitterWidth = 6.0f;
 
-		bool IsLeftMouseDragPastClickThreshold();
 		std::string MakeFolderTreeKey(const std::string& path);
 		bool IsFolderTreeAncestor(const std::string& ancestorKey, const std::string& key);
 

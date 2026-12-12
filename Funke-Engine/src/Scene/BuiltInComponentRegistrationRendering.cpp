@@ -14,6 +14,8 @@
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #include "Components/Graphics/TerrainRenderer2DComponent.hpp"
+#include "Components/Graphics/MeshRenderer2DComponent.hpp"
+#include "Graphics/Mesh2D.hpp"
 #if FUNKE_WITH_PHYSICS2D
 #include "Physics/PhysicsTypes.hpp"
 #endif
@@ -1121,6 +1123,73 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 #if FUNKE_WITH_2D
 		DeclareConflict<SpriteRendererComponent, TextRendererComponent>(registry);
 		DeclareConflict<ParticleSystem2DComponent, TextRendererComponent>(registry);
+#endif
+
+#if FUNKE_WITH_2D
+		{
+			ModuleRegistrationScope module2D(registry, EngineModule::TwoD);
+			using T = MeshRenderer2DComponent;
+			const auto meshCount = [](const Entity& e, bool triangles) {
+				const Mesh2DData* mesh = Mesh2DLibrary::Get(e.GetComponent<T>().Mesh);
+				if (!mesh) return 0;
+				return static_cast<int>(triangles ? mesh->Indices.size() / 3 : mesh->Vertices.size());
+			};
+			PropertyMetadata textureMeta;
+			textureMeta.SuppressTextureSlices = true;
+			textureMeta.Tooltip = "Sampled with the vertex UVs (0,0 = top-left). Empty = white.";
+			ComponentInfo info{ "Mesh Renderer 2D", "Rendering", ComponentCategory::Component };
+			info.serializedName = "MeshRenderer2D";
+			info.properties = {
+				Properties::MakeWith<int>("VertexCount", "Vertices",
+					[meshCount](const Entity& e) { return meshCount(e, false); },
+					[](Entity&, int) {},
+					Properties::Meta::ReadOnly().WithTooltip("The mesh is built from C# (Mesh2D.Create, SetData) and is not saved with the scene.")),
+				Properties::MakeWith<int>("TriangleCount", "Triangles",
+					[meshCount](const Entity& e) { return meshCount(e, true); },
+					[](Entity&, int) {},
+					Properties::Meta::ReadOnly()),
+				Properties::MakeTextureRef("Texture", "Texture",
+					[](const Entity& e) { return e.GetComponent<T>().Texture; },
+					[](Entity& e, uint64_t id) { e.GetComponent<T>().Texture = id; },
+					std::move(textureMeta)),
+				Properties::Make("Color", "Color", &T::Color, Properties::Meta::Tooltip("Multiplies the vertex colors.")),
+				Properties::Make("SortingLayer", "Sorting Layer", &T::SortingLayer),
+				Properties::Make("SortingOrder", "Sorting Order", &T::SortingOrder),
+			};
+			info.serialize = [](Entity e) -> Json::Value {
+				const auto& c = e.GetComponent<T>();
+				Json::Value v = Json::Value::MakeObject();
+				v.AddMember("texture", Json::Value(std::to_string(c.Texture)));
+				v.AddMember("color", ColorToJsonArray(c.Color));
+				v.AddMember("sortLayer", Json::Value(static_cast<int>(c.SortingLayer)));
+				v.AddMember("sortOrder", Json::Value(static_cast<int>(c.SortingOrder)));
+				return v;
+			};
+			info.deserialize = [](Entity e, const Json::Value& v) {
+				auto& c = e.GetComponent<T>();
+				const T d{};
+				const auto num = [&v](const char* key, double fallback) {
+					const Json::Value* m = v.FindMember(key);
+					return m ? m->AsDoubleOr(fallback) : fallback;
+				};
+				c.Texture = 0;
+				if (const Json::Value* m = v.FindMember("texture")) {
+					if (m->IsString()) {
+						try { c.Texture = std::stoull(m->AsStringOr("0")); } catch (...) { c.Texture = 0; }
+					}
+					else {
+						c.Texture = static_cast<uint64_t>(m->AsDoubleOr(0.0));
+					}
+				}
+				c.Color = d.Color;
+				if (const Json::Value* m = v.FindMember("color")) c.Color = ColorFromJsonArray(*m, d.Color);
+				c.SortingLayer = static_cast<uint8_t>(std::clamp(static_cast<int>(num("sortLayer", d.SortingLayer)), 0, 255));
+				c.SortingOrder = static_cast<short>(std::clamp(static_cast<int>(num("sortOrder", d.SortingOrder)), -32768, 32767));
+				// The mesh is runtime data: a loaded or reset renderer keeps the one a script assigned.
+			};
+			registry.Register<T>(info);
+		}
+		DeclareConflict<MeshRenderer2DComponent, TextRendererComponent>(registry);
 #endif
 	}
 }

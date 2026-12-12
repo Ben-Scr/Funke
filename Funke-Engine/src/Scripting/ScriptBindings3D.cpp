@@ -397,6 +397,38 @@ namespace Funke {
 			return MeshLibrary::IsLiveRuntime(guid) ? 1 : 0;
 		}
 
+		int Funke_Mesh_GetData(uint64_t guid, float* positions, float* normals, float* uvs, int vertexCapacity,
+			uint32_t* indices, int indexCapacity) {
+			const MeshAsset* asset = MeshLibrary::Get(guid);
+			if (!asset) return 0;
+			const auto& vertices = asset->Data.Vertices;
+			const size_t vertexCount = std::min(vertices.size(), static_cast<size_t>(std::max(vertexCapacity, 0)));
+			for (size_t i = 0; i < vertexCount; ++i) {
+				const MeshVertex& v = vertices[i];
+				if (positions) std::memcpy(positions + i * 3, v.Position, sizeof(v.Position));
+				if (normals) std::memcpy(normals + i * 3, v.Normal, sizeof(v.Normal));
+				if (uvs) std::memcpy(uvs + i * 2, v.UV, sizeof(v.UV));
+			}
+			if (indices) {
+				const size_t indexCount = std::min(asset->Data.Indices.size(), static_cast<size_t>(std::max(indexCapacity, 0)));
+				std::memcpy(indices, asset->Data.Indices.data(), indexCount * sizeof(uint32_t));
+			}
+			return 1;
+		}
+
+		uint64_t Funke_Mesh_CreateRuntimeCopy(uint64_t sourceGuid) {
+			const MeshAsset* source = MeshLibrary::Get(sourceGuid);
+			if (!source) return 0;
+			// Copy before CreateRuntime: storing a new mesh may move the library entry `source` points into.
+			PrimitiveMeshData data = source->Data;
+			const uint64_t guid = MeshLibrary::CreateRuntime();
+			if (guid != 0 && !MeshLibrary::SetRuntimeData(guid, std::move(data))) {
+				MeshLibrary::DestroyRuntime(guid);
+				return 0;
+			}
+			return guid;
+		}
+
 		// ── Material (live shared instance; files are not written) ──────
 		// Layout: baseColor rgba, metallic, roughness, emissive rgb, emissiveIntensity, lit, tiling xy, offset xy, surface (16).
 

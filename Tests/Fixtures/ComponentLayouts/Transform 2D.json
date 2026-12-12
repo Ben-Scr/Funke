@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 64,
+  "fields": [
+    {
+      "path": "m_Position.X",
+      "type": "f32",
+      "offset": 0,
+      "size": 4
+    },
+    {
+      "path": "m_Position.Y",
+      "type": "f32",
+      "offset": 4,
+      "size": 4
+    },
+    {
+      "path": "m_Scale.X",
+      "type": "f32",
+      "offset": 8,
+      "size": 4
+    },
+    {
+      "path": "m_Scale.Y",
+      "type": "f32",
+      "offset": 12,
+      "size": 4
+    },
+    {
+      "path": "m_RotationRadians",
+      "type": "f32",
+      "offset": 16,
+      "size": 4
+    },
+    {
+      "path": "m_LocalPosition.X",
+      "type": "f32",
+      "offset": 20,
+      "size": 4
+    },
+    {
+      "path": "m_LocalPosition.Y",
+      "type": "f32",
+      "offset": 24,
+      "size": 4
+    },
+    {
+      "path": "m_LocalScale.X",
+      "type": "f32",
+      "offset": 28,
+      "size": 4
+    },
+    {
+      "path": "m_LocalScale.Y",
+      "type": "f32",
+      "offset": 32,
+      "size": 4
+    },
+    {
+      "path": "m_LocalRotationRadians",
+      "type": "f32",
+      "offset": 36,
+      "size": 4
+    },
+    {
+      "path": "m_Dirty",
+      "type": "bool",
+      "offset": 40,
+      "size": 1
+    },
+    {
+      "path": "m_OwnerScene",
+      "type": "ptr",
+      "offset": 48,
+      "size": 8
+    },
+    {
+      "path": "m_OwnerEntity",
+      "type": "u32",
+      "offset": 56,
+      "size": 4
+    }
+  ]
+}

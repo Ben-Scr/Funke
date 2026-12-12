@@ -33,7 +33,7 @@ namespace Funke {
 		size_t Size = 0;
 	};
 	namespace Codegen {
-		template <typename T> void RegisterPrefixByteEmplacer(ComponentRegistry&, std::size_t);
+		template <typename T> void RegisterPrefixByteEmplacer(ComponentRegistry&, std::size_t, bool bakePrefix = true);
 	}
 
 	template <typename Signature>
@@ -95,7 +95,7 @@ namespace Funke {
 
 	private:
 		friend class ComponentRegistry;
-		template <typename T> friend void Codegen::RegisterPrefixByteEmplacer(ComponentRegistry&, std::size_t);
+		template <typename T> friend void Codegen::RegisterPrefixByteEmplacer(ComponentRegistry&, std::size_t, bool);
 		template <typename T, typename F>
 		void SetNative(F&& callback, std::size_t prefixSize = 0, const DynamicComponentStorage* dynamicOwner = nullptr) {
 			m_Callback = std::forward<F>(callback);

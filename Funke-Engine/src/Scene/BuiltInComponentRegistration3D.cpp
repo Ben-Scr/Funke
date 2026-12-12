@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
+#include "Scene/ComponentRegistrationHelpers.hpp"
 #include "Scene/BuiltInComponentRegistrationShared.hpp"
 
 #include "Components/General/NameComponent.hpp"
@@ -166,6 +167,8 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 		// Before other components, so 2D construct hooks see the entity is 3D instead of adopting a Transform2D.
 		transformInfo.serializeFirst = true;
 		registry.Register<Transform3DComponent>(transformInfo);
+		// C# mirrors NativeTransform3D up to the local-matrix cache; payload adds rebuild the cache.
+		Codegen::RegisterPrefixByteEmplacer<Transform3DComponent>(registry, offsetof(Transform3DComponent, CachedLocalMatrix));
 
 		// ── Camera 3D ────────────────────────────────────────────────
 		ComponentInfo cameraInfo{ "Camera 3D", "3D", ComponentCategory::Component };
@@ -314,6 +317,8 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.CastShadows = ReadBool(v, "castShadows", d.CastShadows);
 		};
 		registry.Register<MeshRendererComponent>(meshInfo);
+		// NativeMeshRenderer covers the slots before MaterialOverrides; Color and overrides stay authored-only.
+		Codegen::RegisterPrefixByteEmplacer<MeshRendererComponent>(registry, offsetof(MeshRendererComponent, MaterialOverrides), false);
 
 		// ── Directional Light ────────────────────────────────────────
 		ComponentInfo lightInfo{ "Directional Light", "3D", ComponentCategory::Component };

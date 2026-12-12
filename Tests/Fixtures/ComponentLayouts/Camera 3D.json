@@ -1,0 +1,211 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 136,
+  "fields": [
+    {
+      "path": "m_Projection",
+      "type": "u8",
+      "offset": 0,
+      "size": 1
+    },
+    {
+      "path": "FieldOfView",
+      "type": "f32",
+      "offset": 4,
+      "size": 4
+    },
+    {
+      "path": "OrthographicSize",
+      "type": "f32",
+      "offset": 8,
+      "size": 4
+    },
+    {
+      "path": "NearClip",
+      "type": "f32",
+      "offset": 12,
+      "size": 4
+    },
+    {
+      "path": "FarClip",
+      "type": "f32",
+      "offset": 16,
+      "size": 4
+    },
+    {
+      "path": "PostProcessingEnabled",
+      "type": "bool",
+      "offset": 20,
+      "size": 1
+    },
+    {
+      "path": "m_Background",
+      "type": "u8",
+      "offset": 21,
+      "size": 1
+    },
+    {
+      "path": "ClearColor.R",
+      "type": "f32",
+      "offset": 24,
+      "size": 4
+    },
+    {
+      "path": "ClearColor.G",
+      "type": "f32",
+      "offset": 28,
+      "size": 4
+    },
+    {
+      "path": "ClearColor.B",
+      "type": "f32",
+      "offset": 32,
+      "size": 4
+    },
+    {
+      "path": "ClearColor.A",
+      "type": "f32",
+      "offset": 36,
+      "size": 4
+    },
+    {
+      "path": "SkyTopColor.R",
+      "type": "f32",
+      "offset": 40,
+      "size": 4
+    },
+    {
+      "path": "SkyTopColor.G",
+      "type": "f32",
+      "offset": 44,
+      "size": 4
+    },
+    {
+      "path": "SkyTopColor.B",
+      "type": "f32",
+      "offset": 48,
+      "size": 4
+    },
+    {
+      "path": "SkyTopColor.A",
+      "type": "f32",
+      "offset": 52,
+      "size": 4
+    },
+    {
+      "path": "SkyHorizonColor.R",
+      "type": "f32",
+      "offset": 56,
+      "size": 4
+    },
+    {
+      "path": "SkyHorizonColor.G",
+      "type": "f32",
+      "offset": 60,
+      "size": 4
+    },
+    {
+      "path": "SkyHorizonColor.B",
+      "type": "f32",
+      "offset": 64,
+      "size": 4
+    },
+    {
+      "path": "SkyHorizonColor.A",
+      "type": "f32",
+      "offset": 68,
+      "size": 4
+    },
+    {
+      "path": "SkyGroundColor.R",
+      "type": "f32",
+      "offset": 72,
+      "size": 4
+    },
+    {
+      "path": "SkyGroundColor.G",
+      "type": "f32",
+      "offset": 76,
+      "size": 4
+    },
+    {
+      "path": "SkyGroundColor.B",
+      "type": "f32",
+      "offset": 80,
+      "size": 4
+    },
+    {
+      "path": "SkyGroundColor.A",
+      "type": "f32",
+      "offset": 84,
+      "size": 4
+    },
+    {
+      "path": "SunSize",
+      "type": "f32",
+      "offset": 88,
+      "size": 4
+    },
+    {
+      "path": "SkyAmbient",
+      "type": "f32",
+      "offset": 92,
+      "size": 4
+    },
+    {
+      "path": "SkyboxMaterial",
+      "type": "u64",
+      "offset": 96,
+      "size": 8
+    },
+    {
+      "path": "AmbientFromSkybox",
+      "type": "bool",
+      "offset": 104,
+      "size": 1
+    },
+    {
+      "path": "FogEnabled",
+      "type": "bool",
+      "offset": 105,
+      "size": 1
+    },
+    {
+      "path": "FogColor.R",
+      "type": "f32",
+      "offset": 108,
+      "size": 4
+    },
+    {
+      "path": "FogColor.G",
+      "type": "f32",
+      "offset": 112,
+      "size": 4
+    },
+    {
+      "path": "FogColor.B",
+      "type": "f32",
+      "offset": 116,
+      "size": 4
+    },
+    {
+      "path": "FogColor.A",
+      "type": "f32",
+      "offset": 120,
+      "size": 4
+    },
+    {
+      "path": "FogStart",
+      "type": "f32",
+      "offset": 124,
+      "size": 4
+    },
+    {
+      "path": "FogEnd",
+      "type": "f32",
+      "offset": 128,
+      "size": 4
+    }
+  ]
+}

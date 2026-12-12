@@ -16,11 +16,11 @@
 namespace Funke::PlatformBuilder {
 
 	namespace {
-		bool IsUsablePython(const std::vector<std::string>& command) {
+		Process::Result ProbePython(const std::vector<std::string>& command) {
 			std::vector<std::string> probe = command;
 			probe.push_back("-c");
 			probe.push_back("import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)");
-			return Process::Run(probe, {}, std::chrono::seconds(20)).Succeeded();
+			return Process::Run(probe, {}, std::chrono::seconds(20));
 		}
 
 		std::vector<std::string> BuilderCommand(const PlatformPackageInfo& package, const std::vector<std::string>& python) {
@@ -41,7 +41,6 @@ namespace Funke::PlatformBuilder {
 		static std::vector<std::string> s_Command;
 		std::scoped_lock lock(s_Mutex);
 		if (s_Probed) return s_Command;
-		s_Probed = true;
 		std::vector<std::vector<std::string>> candidates = {
 #if defined(FNK_PLATFORM_WINDOWS)
 			{ "py", "-3" }, { "python" }, { "python3" },
@@ -64,11 +63,15 @@ namespace Funke::PlatformBuilder {
 #endif
 #endif
 		for (const auto& candidate : candidates) {
-			if (IsUsablePython(candidate)) {
+			const Process::Result probe = ProbePython(candidate);
+			// A cancelled probe (a quit in progress) says nothing about Python; caching it would hide Python for good.
+			if (probe.Cancelled) return {};
+			if (probe.Succeeded()) {
 				s_Command = candidate;
 				break;
 			}
 		}
+		s_Probed = true;
 		return s_Command;
 	}
 

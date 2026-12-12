@@ -51,9 +51,11 @@ namespace Funke::Detail {
 
 	// Strip identity / origin / asset-GUID fields from a serialized entity. Used by
 	// SceneSerializer (clipboard/prefab save) and SceneSerializerDeserialize (prefab
-	// override diff) to compare structurally. Previously duplicated across both TUs.
+	// override diff) to compare structurally; both TUs call these single definitions.
 	void RemoveObjectMember(Json::Value& value, std::string_view key);
 	void RemoveEntityIdentityMembers(Json::Value& value);
+	// Same as RemoveEntityIdentityMembers but keeps "uuid" (the template's source id).
+	void RemovePrefabRuntimeIdentityMembers(Json::Value& value);
 
 	// After a same-content rewrite (format conversion): keeps the cached prefab parse current
 	// unless an external edit was already pending (`before` no longer matches the cache).

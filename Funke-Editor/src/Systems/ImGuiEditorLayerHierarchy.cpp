@@ -37,16 +37,6 @@
 #include <unordered_set>
 
 namespace Funke {
-	namespace {
-		bool IsLeftMouseDragPastClickThreshold()
-		{
-			const ImGuiIO& io = ImGui::GetIO();
-			const ImVec2 delta(io.MousePos.x - io.MouseClickedPos[ImGuiMouseButton_Left].x,
-				io.MousePos.y - io.MouseClickedPos[ImGuiMouseButton_Left].y);
-			return (delta.x * delta.x + delta.y * delta.y) > (io.MouseDragThreshold * io.MouseDragThreshold);
-		}
-	}
-
 	// Editor View visibility for an entity and everything below it; the Game View ignores the tag.
 	static void SetEditorHidden(Scene& scene, EntityHandle handle, bool hidden) {
 		if (!scene.IsValid(handle)) return;
@@ -693,7 +683,7 @@ namespace Funke {
 							m_PressedEntity = entityHandle;
 						}
 						if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {
-							if (ImGui::IsItemHovered() && m_PressedEntity == entityHandle && !IsLeftMouseDragPastClickThreshold()) {
+							if (ImGui::IsItemHovered() && m_PressedEntity == entityHandle && !ImGuiUtils::IsLeftMouseDragPastClickThreshold()) {
 								const ImGuiIO& io = ImGui::GetIO();
 								if (io.KeyShift) {
 									SelectEntityRange(scene, visibleIndex);
@@ -1176,7 +1166,7 @@ namespace Funke {
 
 		if (ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows)
 			&& ImGui::IsMouseReleased(ImGuiMouseButton_Left)
-			&& !IsLeftMouseDragPastClickThreshold()
+			&& !ImGuiUtils::IsLeftMouseDragPastClickThreshold()
 			&& !ImGui::IsAnyItemHovered()) {
 			ClearEntitySelection();
 		}

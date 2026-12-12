@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
+#include "Scene/ComponentRegistrationHelpers.hpp"
 #include "Scene/BuiltInComponentRegistrationShared.hpp"
 
 #include "Assets/AssetKind.hpp"
@@ -136,5 +137,6 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 		info.serialize = Serialize;
 		info.deserialize = Deserialize;
 		registry.Register<SMR>(info);
+		Codegen::RegisterPrefixByteEmplacer<SMR>(registry, offsetof(SMR, MaterialOverrides), false);
 	}
 }

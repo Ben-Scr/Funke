@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 56,
+  "fields": [
+    {
+      "path": "SortingOrder",
+      "type": "i16",
+      "offset": 0,
+      "size": 2
+    },
+    {
+      "path": "SortingLayer",
+      "type": "u8",
+      "offset": 2,
+      "size": 1
+    },
+    {
+      "path": "_pad",
+      "type": "u8",
+      "offset": 3,
+      "size": 1
+    },
+    {
+      "path": "TextureHandle.Index",
+      "type": "u16",
+      "offset": 4,
+      "size": 2
+    },
+    {
+      "path": "TextureHandle.Generation",
+      "type": "u16",
+      "offset": 6,
+      "size": 2
+    },
+    {
+      "path": "TextureAssetId",
+      "type": "u64",
+      "offset": 8,
+      "size": 8
+    },
+    {
+      "path": "Color.R",
+      "type": "f32",
+      "offset": 16,
+      "size": 4
+    },
+    {
+      "path": "Color.G",
+      "type": "f32",
+      "offset": 20,
+      "size": 4
+    },
+    {
+      "path": "Color.B",
+      "type": "f32",
+      "offset": 24,
+      "size": 4
+    },
+    {
+      "path": "Color.A",
+      "type": "f32",
+      "offset": 28,
+      "size": 4
+    },
+    {
+      "path": "FilterMode",
+      "type": "i32",
+      "offset": 32,
+      "size": 4
+    },
+    {
+      "path": "Material",
+      "type": "u64",
+      "offset": 40,
+      "size": 8
+    },
+    {
+      "path": "PixelsPerUnit",
+      "type": "f32",
+      "offset": 48,
+      "size": 4
+    },
+    {
+      "path": "FlipX",
+      "type": "bool",
+      "offset": 52,
+      "size": 1
+    },
+    {
+      "path": "FlipY",
+      "type": "bool",
+      "offset": 53,
+      "size": 1
+    }
+  ]
+}

@@ -137,6 +137,23 @@ namespace Funke {
 			return FormatWithPrecision(s / 1e12, " TB");
 		}
 
+		// Escapes the five XML special characters; safe for both text content and quoted attributes.
+		static std::string XmlEscape(std::string_view value) {
+			std::string out;
+			out.reserve(value.size());
+			for (const char c : value) {
+				switch (c) {
+				case '&':  out += "&amp;";  break;
+				case '<':  out += "&lt;";   break;
+				case '>':  out += "&gt;";   break;
+				case '"':  out += "&quot;"; break;
+				case '\'': out += "&apos;"; break;
+				default:   out.push_back(c); break;
+				}
+			}
+			return out;
+		}
+
 		static std::string Remove(std::string s, size_t start, size_t count)
 		{
 			if (start >= s.size() || count == 0) return s;

@@ -476,6 +476,32 @@ Haptics.Play(HapticFeedback.ToggleOn);   // Tap, ToggleOn, ToggleOff, Confirm, R
 Haptics.Enabled = settings.Vibration;    // an app-level switch, on by default
 ```
 
+**Opening links** — `Application.OpenUrl(url)` hands a URL to the app the system picks: a web page to the browser, `mailto:` to the mail app, `tel:` to the dialer, another app's link to that app. It works on every platform (on Web it opens a new tab). It returns `false` for an empty URL, when the system refuses it, and in automated runs (`Application.IsAutomatedRun`), which only log the URL so tests never open a browser.
+
+```csharp
+Application.OpenUrl("https://example.com/help");
+Application.OpenUrl("mailto:support@example.com?subject=Feedback");
+```
+
+**Deep links** — links that open your app at a specific place, such as `kompass://checkin` from a home-screen shortcut, a calendar entry or a message. Android only: list the links in the Android build profile option `deepLinks`. A tap starts the app or brings it to the front, and `DeepLinks.TryTakeOpened` returns the link once.
+
+```csharp
+// In OnUpdate (not OnStart: pages may not be ready yet). Links can also arrive while the app runs.
+if (DeepLinks.TryTakeOpened(out string url) && DeepLinks.TryParse(url, out DeepLink link))
+{
+    // kompass://checkin?day=2026-12-10 -> Scheme "kompass", Host "checkin", GetQuery("day") "2026-12-10"
+    if (link.Host == "checkin") OpenCheckIn(link.GetQuery("day"));
+}
+DeepLinks.Simulate("kompass://checkin");   // test the handling in the editor or on desktop
+```
+
+- `deepLinks: "kompass"` claims every `kompass://` link; `kompass://checkin` only that host. Pick a scheme unlikely to clash with other apps. With several apps claiming one, Android asks the user which to use.
+- `https://example.com/app` makes web links open the app (Android App Links). Android only verifies them when the site serves `/.well-known/assetlinks.json` with the app id and the signing certificate's SHA-256 fingerprint. Unverified links open in the browser.
+- `DeepLink` splits a link into `Scheme` (lowercase), `Host`, `Path`, `Segments`, `Query` and `Fragment`. The parts are percent-decoded, and a `+` in the query becomes a space.
+- Treat links as user input: anyone can send one. Check the values before acting on them, and never delete or pay from a link without asking the user.
+- While the app runs, Java also sends each link on the `AndroidBridge` channel `funke.deeplinks`.
+- To try it on a phone: `adb shell am start -a android.intent.action.VIEW -d "kompass://checkin"`.
+
 **Images from bytes** — decode a PNG/JPEG you read yourself (a download, cover art embedded in an MP3) into a texture. Decoding is safe on a worker thread; create the texture on the main thread:
 
 ```csharp
@@ -632,6 +658,101 @@ public class SpinSystem : SceneSystem
 ```
 
 `QueryRef<T>` gives you a direct reference to each entity's component, so you can read and write it with no copying — ideal for hot loops.
+
+### Native component structs
+
+The `Funke.Native` structs are views of built-in component storage. Use them with `Scene.QueryRef`, `IJobQuery` jobs (`Scene.ScheduleParallel`), entity command buffers and `entity.GetRefOrThrow<T>()`. Reads and writes go straight to the engine's memory, without a call per property, so they are the fast path for logic over thousands of entities.
+
+| Struct | Component | Notes |
+|---|---|---|
+| `NativeTransform2D` | Transform 2D | |
+| `NativeSpriteRenderer` | Sprite Renderer | Sprite slice name stays on `SpriteRenderer`. |
+| `NativeMeshRenderer2D` | Mesh Renderer 2D | All settings. `Mesh` is a `Mesh2D.ID`, `Texture` an asset GUID. See [Mesh Renderer 2D](../Engine-Core/Mesh-Renderer-2D.md). |
+| `NativeTransform3D` | Transform 3D | `Position`, `Rotation` (Euler degrees), `Scale` are local. `WorldPosition`, `Right`/`Up`/`Forward`, `LossyScale`, `TransformPoint`, `TransformDirection` and `GetWorldMatrix` read the last transform update. `entity.Transform3DRef` / `Transform3DRefReadOnly` for one entity. |
+| `NativeMeshRenderer` | Mesh Renderer | `Mesh`, `CustomMesh`, `Material`. Color, Lit and Cast Shadows stay on `MeshRenderer`. |
+| `NativeSkinnedMeshRenderer` | Skinned Mesh Renderer | `Model`, `Material`. Playback stays on `SkinnedMeshRenderer`. |
+| `NativeCamera3D` | Camera 3D | All settings. |
+| `NativeDirectionalLight`, `NativePointLight`, `NativeSpotLight` | Lights | All settings. |
+| `NativeCharacterController3D` | Character Controller 3D | Set `MoveVelocity` every frame, `Jump(speed)`. `IsGrounded`, `Velocity`, `GroundNormal` are read-only. |
+| `NativeAnimator` | Animator | Controller, clip, speed, update and culling settings. Parameters stay on `Animator`. |
+| `NativePhysicsLayer` | Physics Layer | `Mask`. |
+| `NativeRectTransform` | Rect Transform 2D | Layout input. World rotation, scale and the resolved rectangle are read-only. |
+| `NativeImage` | Image | Color, sorting, slicing, material. The texture is read-only: set it on `Image`. |
+
+```csharp
+using Funke;
+using Funke.Jobs;
+using Funke.Native;
+
+public struct Swarm : Funke.Components.IComponent { public Vector3 Velocity; }
+
+public class SwarmSystem : SceneSystem
+{
+    struct Move : IJobQuery
+    {
+        public float Dt;
+        public void Execute(ref NativeTransform3D t, ref Swarm s)
+        {
+            t.Position += s.Velocity * Dt;
+            if (t.Position.Y < 0f) s.Velocity = new Vector3(s.Velocity.X, -s.Velocity.Y, s.Velocity.Z);
+        }
+    }
+
+    public override void OnUpdate()
+        => Scene.ScheduleParallel(new Move { Dt = Time.DeltaTime }, batchSize: 512).Complete();
+}
+```
+
+- Writes are not clamped, unlike the wrapper setters. Keep values in the Inspector's ranges, such as non-negative light ranges or spot angles up to 89.9°.
+- Writes skip some wrapper side effects: `CustomMesh` and `Model` keep the per-slot material overrides, which the wrapper setters clear. Use the wrapper when you need that.
+- Changing a Character Controller 3D's `Radius`, `Height`, `Center` or `SkinWidth` rebuilds its shape. Avoid doing that every frame.
+- 3D transform writes need no dirty flag; the transform pass compares the fields. World values follow at the next update.
+- The structs' `default` skips their constructors: `default(NativeTransform3D)` has scale 0. Write `new NativeTransform3D()` or use the `From…` helpers.
+- No struct exists for components whose state lives outside the component. Rigidbody 2D velocity and the 2D collider shapes live in Box2D, and audio playback lives in the audio engine, so writing a copy would change nothing. Rigidbody 3D and 3D collider settings would rebuild the Jolt body on every write. Use the wrappers for those: `Rigidbody2D.LinearVelocity`, `Rigidbody3D.LinearVelocity`, `AudioSource`. For many bodies at once use the [rigidbody batches](#many-rigidbodies-at-once). Text, Particle Systems, Terrain Renderer 2D and Camera 2D also stay wrapper-only.
+- Each struct's field layout is checked against the engine at startup. A mismatch stops script loading with a layout error and the rebuild steps.
+
+### Many rigidbodies at once
+
+Rigidbody state lives in Box2D and Jolt, not in component memory, so there is no `Funke.Native` struct for it. To read or drive thousands of bodies per frame, use the batch methods on `Physics2D` and `Physics3D`. Each makes one call into the engine for the whole list instead of one per body:
+
+| `Physics2D` (`Vector2`) | `Physics3D` (`Vector3`) |
+|---|---|
+| `GetPositions`, `GetLinearVelocities`, `GetPositionsAndVelocities` | `GetPositions`, `GetLinearVelocities`, `GetAngularVelocities`, `GetPositionsAndVelocities` |
+| `SetLinearVelocities` | `SetLinearVelocities`, `SetAngularVelocities` |
+| `ApplyImpulses(bodies, impulses, wake = true)`, `ApplyForces(...)` | `AddForces(bodies, forces, mode = ForceMode3D.Force)`, `ApplyImpulses` |
+
+The bodies are a `ReadOnlySpan<Entity>` or, without the copy of their IDs, a `ReadOnlySpan<ulong>` of `Entity.ID`s. The value span is index-aligned with the bodies and at least as long, or the method throws `ArgumentException`. Each method returns how many entities had a live body. Entities without one (null, destroyed, disabled, a missing Rigidbody, outside Play) read zero and are skipped on write. Positions are the body's origin as of the last physics step, not the interpolated pose that is drawn. Looking a body up costs more than reading it, so read everything you need in one call: `GetPositionsAndVelocities` fills both spans (in 3D optionally also angular velocities) for about the price of one read.
+
+The batch methods run on the main thread, as all other physics calls do. Let a parallel job compute the values into an array, then apply them:
+
+```csharp
+using Funke;
+using Funke.Physics;
+
+public class Flock : SceneSystem
+{
+    private ulong[] m_Bodies = System.Array.Empty<ulong>();   // filled with entity.ID when the boids spawn
+    private Vector2[] m_Positions = System.Array.Empty<Vector2>();
+    private Vector2[] m_Velocities = System.Array.Empty<Vector2>();
+
+    public override void OnUpdate()
+    {
+        Physics2D.GetPositionsAndVelocities(m_Bodies, m_Positions, m_Velocities);
+        Steer(m_Positions, m_Velocities);                     // plain loop or a parallel job over the arrays
+        Physics2D.SetLinearVelocities(m_Bodies, m_Velocities);
+    }
+
+    private static void Steer(Vector2[] positions, Vector2[] velocities)
+    {
+        for (int i = 0; i < positions.Length; ++i)
+            velocities[i] = velocities[i] * 0.9f + new Vector2(-positions[i].Y, positions[i].X) * 0.02f;
+    }
+}
+```
+
+The writes behave like the wrappers: `SetLinearVelocities` wakes a sleeping 2D body with a non-zero velocity, static 3D bodies ignore velocity writes and only dynamic 3D bodies react to forces.
+
+With 2,000 dynamic bodies, reading positions and velocities and writing velocities took about 0.17 ms of main-thread CPU per frame in 2D (0.48 ms with a loop over cached `Rigidbody2D` wrappers) and 0.47 ms in 3D (1.2 ms with `Transform3D` + `Rigidbody3D` wrappers), Release build, December 2026.
 
 ---
 
@@ -887,7 +1008,7 @@ Pause/resume and failed builds do not invoke these resets. Reload replaces regis
 
 Method changes in the game assembly remain hot reloadable. Ordinary user `IComponent` structs use dynamic native storage; their storage is recreated from the replacement schema, so field reorder/size changes can reload. Live arbitrary state is not preserved; exposed values follow the existing reload rules.
 
-A struct that mirrors a **compiled native component** has a stricter contract. Both initial load and reload compare the native mirror size and every primitive leaf's path, type, byte offset and size. Swapping two equally sized fields fails even though `sizeof` is unchanged. Native trailing fields are permitted only outside the explicitly declared mirror prefix. Transform2D and SpriteRenderer publish contracts from their compiled native members. An unsupported or missing native contract fails explicitly; a size-only match is never reported as proof of layout compatibility.
+A struct that mirrors a **compiled native component** has a stricter contract. Both initial load and reload compare the native mirror size and every primitive leaf's path, type, byte offset and size. Swapping two equally sized fields fails even though `sizeof` is unchanged. Native trailing fields are permitted only outside the explicitly declared mirror prefix. Every built-in with a `Funke.Native` struct publishes its contract from its compiled native members (`Funke-Engine/src/Scripting/ScriptComponentLayout.cpp`); `Tests/Fixtures/ComponentLayouts` pins them for both test suites. An unsupported or missing native contract fails explicitly; a size-only match is never reported as proof of layout compatibility.
 
 Native/package/codegen registrations can supply `ComponentInfo.managedSize` and `managedFields` (`Path`, `Type`, `Offset`, `Size`). These describe the full managed prefix, including private fields and explicit padding. Derive offsets and sizes from the compiled native type; do not copy numbers from the C# file. Paths use managed field names with dotted nested paths, and leaf types use `bool`, `i8/u8`, `i16/u16`, `i32/u32`, `i64/u64`, `f32/f64`, `char`, or pointer-width `ptr/uptr`. Enums use their underlying integer type. The managed mirror must have a supported sequential or explicit unmanaged layout; the computed layout is also checked against its runtime size. A custom native name must be a `const string NativeName` for metadata-only preflight, so validation does not execute user static initialization.
 

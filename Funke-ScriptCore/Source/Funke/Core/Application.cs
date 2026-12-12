@@ -162,6 +162,17 @@ public static class Application
     }
 
     /// <summary>
+    /// Opens <paramref name="url"/> with the app the OS picks for it: a web page in the browser, <c>mailto:</c> in the
+    /// mail app, <c>tel:</c> in the dialer, another app's deep link in that app. Returns false when the URL is empty,
+    /// the OS refused it, or the run is automated (<see cref="IsAutomatedRun"/>), which only logs it.
+    /// </summary>
+    public static bool OpenUrl(string url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        return InternalCalls.Application_OpenUrl(url.Trim());
+    }
+
+    /// <summary>
     /// Quits the application. Only works in build mode, ignored in the editor.
     /// </summary>
     public static void Quit() => InternalCalls.Application_Quit();

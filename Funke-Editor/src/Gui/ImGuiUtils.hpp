@@ -20,6 +20,9 @@
 namespace Funke { class Texture2D; struct Curve; struct Gradient; }
 
 namespace Funke::ImGuiUtils {
+	// True once the held left button moved past ImGui's drag threshold: separates a click from a drag.
+	bool IsLeftMouseDragPastClickThreshold();
+
 	float GetInspectorLabelColumnWidth();
 	void BeginInspectorFieldRow(const char* label);
 	void DrawInspectorLabel(const char* label);

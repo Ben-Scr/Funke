@@ -141,6 +141,9 @@ namespace Funke {
 		ImGuiEditorLayer& m_Editor;
 		EditorSceneQuery m_SceneQuery;
 		float m_ShutdownDelay = -1.0f;
+		// `quit` was answered; the editor closes once the answer had time to reach the client.
+		float m_QuitConfirmDelay = -1.0f;
+		float m_QuitAwakeSeconds = 0.0f;
 		EditorBridge::Server m_Server;
 		std::string m_Token;
 		std::string m_DiscoveryFile;

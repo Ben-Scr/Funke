@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 24,
+  "fields": [
+    {
+      "path": "m_Mesh",
+      "type": "u8",
+      "offset": 0,
+      "size": 1
+    },
+    {
+      "path": "CustomMesh",
+      "type": "u64",
+      "offset": 8,
+      "size": 8
+    },
+    {
+      "path": "Material",
+      "type": "u64",
+      "offset": 16,
+      "size": 8
+    }
+  ]
+}

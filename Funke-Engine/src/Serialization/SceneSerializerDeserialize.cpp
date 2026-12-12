@@ -619,66 +619,16 @@ namespace Funke {
 			return EntityOrigin::Runtime;
 		}
 
-		void RemoveObjectMember(Value& value, std::string_view key) {
-			if (!value.IsObject()) {
-				return;
-			}
-
-			auto& members = value.GetObject();
-			members.erase(
-				std::remove_if(members.begin(), members.end(), [key](const auto& member) {
-					return member.first == key;
-				}),
-				members.end());
-		}
-
-		void RemoveEntityIdentityMembers(Value& value) {
-			RemoveObjectMember(value, "Origin");
-			RemoveObjectMember(value, "RuntimeID");
-			RemoveObjectMember(value, "EntityID");
-			RemoveObjectMember(value, "SceneGUID");
-			RemoveObjectMember(value, "PrefabGUID");
-			RemoveObjectMember(value, "uuid");
-		}
-
-		void RemovePrefabRuntimeIdentityMembers(Value& value) {
-			RemoveObjectMember(value, "Origin");
-			RemoveObjectMember(value, "RuntimeID");
-			RemoveObjectMember(value, "EntityID");
-			RemoveObjectMember(value, "SceneGUID");
-			RemoveObjectMember(value, "PrefabGUID");
-		}
+		// One implementation shared with SceneSerializer.cpp (see SceneSerializerShared.hpp).
+		using Detail::BuildOverridePatch;
+		using Detail::JsonEquivalent;
+		using Detail::RemoveEntityIdentityMembers;
+		using Detail::RemoveObjectMember;
+		using Detail::RemovePrefabRuntimeIdentityMembers;
 
 		void RemoveEntityComparisonIdentityMembers(Value& value) {
 			RemoveEntityIdentityMembers(value);
 			RemoveObjectMember(value, "parentUuid");
-		}
-
-		bool JsonEquivalent(const Value& left, const Value& right) {
-			return left == right;
-		}
-
-		void BuildOverridePatch(const Value& prefabValue, const Value& instanceValue,
-			const std::string& prefix, Value& overrides) {
-			if (prefabValue.IsObject() && instanceValue.IsObject()) {
-				for (const auto& [key, instanceMember] : instanceValue.GetObject()) {
-					const Value* prefabMember = prefabValue.FindMember(key);
-					const std::string path = prefix.empty() ? key : prefix + "." + key;
-					if (prefabMember && prefabMember->IsObject() && instanceMember.IsObject()) {
-						BuildOverridePatch(*prefabMember, instanceMember, path, overrides);
-						continue;
-					}
-
-					if (!prefabMember || !JsonEquivalent(*prefabMember, instanceMember)) {
-						overrides.AddMember(path, instanceMember);
-					}
-				}
-				return;
-			}
-
-			if (!JsonEquivalent(prefabValue, instanceValue)) {
-				overrides.AddMember(prefix, instanceValue);
-			}
 		}
 
 		std::vector<std::string> SplitOverridePath(const std::string& path) {

@@ -86,6 +86,7 @@ def describe() -> dict:
             "orientation": "raw android:screenOrientation value; overrides the project's Mobile > Orientation setting",
             "backgroundAudio": "true declares the foreground media service Audio.PlayInBackground needs (keeps playing with the app closed)",
             "notifications": "true declares what Notifications.Schedule needs: the alarm receiver (also restores reminders after a reboot) and the POST_NOTIFICATIONS permission",
+            "deepLinks": "links that open the app, comma separated: kompass (any kompass:// link), kompass://checkin, https://example.com/app (https links are verified App Links and need the site's assetlinks.json); scripts read them with DeepLinks.TryTakeOpened",
             "permissions": "extra manifest permissions, comma separated (READ_MEDIA_AUDIO, READ_EXTERNAL_STORAGE:32 = maxSdkVersion 32)",
             "keystore": "path to a release keystore (debug key when empty)",
             "keystorePassword": "env:NAME reads it from the environment instead of the .build file",
@@ -159,6 +160,44 @@ _NOTIFICATION_RECEIVER = (
     '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n'
     '            </intent-filter>\n'
     '        </receiver>\n')
+
+
+_DEEP_LINK = re.compile(r"^(?P<scheme>[a-z][a-z0-9+.-]*)(?::(?://(?P<host>[^/:?#\s]*)(?P<path>/[^?#\s]*)?)?)?$")
+
+
+def _xml_attribute(value: str) -> str:
+    return value.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _deep_link_filters(option: str) -> str:
+    """"kompass, kompass://checkin, https://example.com/app" -> one VIEW/BROWSABLE intent-filter per entry.
+    http(s) entries ask Android to verify them as App Links, which needs the site's /.well-known/assetlinks.json."""
+    filters = []
+    for entry in (part.strip() for part in option.split(",")):
+        if not entry:
+            continue
+        match = _DEEP_LINK.match(entry)
+        if not match:
+            raise BuilderError(f"deepLinks: '{entry}' is not a link like kompass, kompass://checkin or https://example.com/app "
+                               "(lowercase scheme, no query).")
+        scheme, host, path = match.group("scheme"), match.group("host") or "", match.group("path") or ""
+        web = scheme in ("http", "https")
+        if web and not host:
+            raise BuilderError(f"deepLinks: '{entry}' needs a host; an http(s) filter without one would claim every web link.")
+        data = f'android:scheme="{_xml_attribute(scheme)}"'
+        if host:
+            data += f' android:host="{_xml_attribute(host)}"'
+        if path and path != "/":
+            data += f' android:pathPrefix="{_xml_attribute(path)}"'
+        verify = ' android:autoVerify="true"' if web else ""
+        filters.append(
+            f'            <intent-filter{verify}>\n'
+            '                <action android:name="android.intent.action.VIEW" />\n'
+            '                <category android:name="android.intent.category.DEFAULT" />\n'
+            '                <category android:name="android.intent.category.BROWSABLE" />\n'
+            f'                <data {data} />\n'
+            '            </intent-filter>\n')
+    return "".join(filters)
 
 
 def _enabled(request: BuildRequest, option: str) -> bool:
@@ -485,6 +524,7 @@ def build(request: BuildRequest) -> Path:
                          or ANDROID_SCREEN_ORIENTATION[project_orientation(request.content_dir)],
         "@PERMISSIONS@": _permission_lines(_permissions_option(request)),
         "@SERVICES@": _services(request),
+        "@DEEP_LINKS@": _deep_link_filters(request.option("deepLinks")),
         "@ICON_ATTRIBUTE@": 'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"'
                             if request.icon_path and request.icon_path.is_file() else "",
     }

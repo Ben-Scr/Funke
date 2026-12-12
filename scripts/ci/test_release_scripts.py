@@ -36,7 +36,7 @@ ENGINE_PREMAKE = REPO_ROOT / "Funke-Engine/premake5.lua"
 ENGINE_README = REPO_ROOT / "Funke-Engine/README.md"
 SETUP_SCRIPT = REPO_ROOT / "scripts/Setup.py"
 STORAGE_HEADER = REPO_ROOT / "Funke-Engine/src/Serialization/SceneSerializerStorage.hpp"
-STORAGE_FALLBACK = REPO_ROOT / "Funke-Engine/src/Serialization/SceneSerializerStorageCore.cpp"
+STORAGE_SOURCE = REPO_ROOT / "Funke-Engine/src/Serialization/SceneSerializerStorage.cpp"
 FULL_SERIALIZER = REPO_ROOT / "Funke-Engine/src/Serialization/SceneSerializer.cpp"
 DATA_ASSET_MANAGER = REPO_ROOT / "Funke-Engine/src/Scripting/DataAssetManager.cpp"
 SCRIPT_SYSTEM = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptSystem.cpp"
@@ -768,9 +768,9 @@ class ModuleProfileSourceTests(unittest.TestCase):
 
 
 class ModularStorageSourceTests(unittest.TestCase):
-    def test_fallback_defines_the_complete_storage_api(self) -> None:
+    def test_storage_api_has_exactly_one_definition(self) -> None:
         header = STORAGE_HEADER.read_text(encoding="utf-8")
-        fallback = STORAGE_FALLBACK.read_text(encoding="utf-8")
+        storage = STORAGE_SOURCE.read_text(encoding="utf-8")
         full = FULL_SERIALIZER.read_text(encoding="utf-8")
         declared = set(re.findall(r"FUNKE_API\s+bool\s+(\w+)\s*\(", header))
         self.assertEqual(
@@ -785,16 +785,16 @@ class ModularStorageSourceTests(unittest.TestCase):
         )
         for name in declared:
             definition = rf"(?m)^\s*(?:FUNKE_API\s+)?bool\s+{name}\s*\("
-            self.assertRegex(fallback, definition)
-            self.assertRegex(full, definition)
+            self.assertRegex(storage, definition)
+            # A second copy in the full serializer drifted before; keep the codec in one file.
+            self.assertNotRegex(full, definition)
+        self.assertNotIn("namespace SceneSerializerStorage", full)
 
-    def test_fallback_guard_matches_full_serializer_profile_gate(self) -> None:
-        fallback = STORAGE_FALLBACK.read_text(encoding="utf-8")
+    def test_storage_builds_in_every_profile(self) -> None:
+        storage = STORAGE_SOURCE.read_text(encoding="utf-8")
         premake = ENGINE_PREMAKE.read_text(encoding="utf-8")
-        self.assertIn(
-            "#if !(FUNKE_WITH_RENDER && FUNKE_WITH_AUDIO && FUNKE_WITH_SCRIPTING)",
-            fallback,
-        )
+        self.assertNotRegex(storage, r"(?m)^#if\b")
+        self.assertNotIn("SceneSerializerStorage.cpp", premake)
         gate = re.search(
             r'RemoveFilesUnlessModulesEnabled\(\{\s*"Render"\s*,\s*"Audio"\s*,\s*'
             r'"Scripting"\s*\}\s*,\s*\{(?P<files>.*?)\}\s*\)',
@@ -806,7 +806,7 @@ class ModularStorageSourceTests(unittest.TestCase):
 
     def test_scripting_data_assets_use_only_the_storage_surface(self) -> None:
         source = DATA_ASSET_MANAGER.read_text(encoding="utf-8")
-        fallback = STORAGE_FALLBACK.read_text(encoding="utf-8")
+        storage = STORAGE_SOURCE.read_text(encoding="utf-8")
         self.assertIn('#include "Serialization/SceneSerializerStorage.hpp"', source)
         self.assertNotIn("SceneSerializerShared.hpp", source)
         self.assertRegex(
@@ -818,9 +818,9 @@ class ModularStorageSourceTests(unittest.TestCase):
             source,
             r'#if !FUNKE_WITH_APPLICATION\s+return SceneSerializationFormat::Binary;\s+#else',
         )
-        self.assertNotIn("SceneSerializerShared.hpp", fallback)
-        self.assertNotIn('#include "Audio/', fallback)
-        self.assertNotIn('#include "Graphics/', fallback)
+        self.assertNotIn("SceneSerializerShared.hpp", storage)
+        self.assertNotIn('#include "Audio/', storage)
+        self.assertNotIn('#include "Graphics/', storage)
 
 
 if __name__ == "__main__":
