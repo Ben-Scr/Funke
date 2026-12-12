@@ -30,7 +30,9 @@ sealed class RoslynSession
     static readonly GeneratorAssemblyLoader s_GeneratorLoader = new();
 
     readonly CSharpCommandLineArguments m_Arguments;
-    readonly ImmutableArray<MetadataReference> m_References;
+    ImmutableArray<MetadataReference> m_References;
+    // Path, properties and file stamp of each reference: a package update rewrites a DLL behind an unchanged project.
+    readonly (string Path, MetadataReferenceProperties Properties, DateTime Stamp, long Length)[] m_ReferenceInputs;
     readonly CSharpCompilationOptions m_Options;
     readonly Dictionary<string, (DateTime Stamp, long Length, SyntaxTree Tree)> m_Trees = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     CSharpCompilation? m_Compilation;
@@ -47,12 +49,13 @@ sealed class RoslynSession
             throw new FallbackException("unsupported compiler arguments: " + string.Join("; ", errors.Select(e => e.GetMessage())));
         }
 
-        m_References = m_Arguments.MetadataReferences.Select(r =>
+        m_ReferenceInputs = m_Arguments.MetadataReferences.Select(r =>
         {
             string path = Path.GetFullPath(r.Reference, m_Arguments.BaseDirectory!);
-            var reference = GetReference(path);
-            return (MetadataReference)reference.WithProperties(r.Properties);
-        }).ToImmutableArray();
+            var info = new FileInfo(path);
+            return (path, r.Properties, info.Exists ? info.LastWriteTimeUtc : default, info.Exists ? info.Length : -1L);
+        }).ToArray();
+        m_References = m_ReferenceInputs.Select(r => (MetadataReference)GetReference(r.Path).WithProperties(r.Properties)).ToImmutableArray();
 
         var config = new ConfigOptions(m_Arguments.AnalyzerConfigPaths);
         m_Options = m_Arguments.CompilationOptions
@@ -104,11 +107,30 @@ sealed class RoslynSession
         }
     }
 
+    void RefreshChangedReferences()
+    {
+        bool changed = false;
+        for (int i = 0; i < m_ReferenceInputs.Length; ++i)
+        {
+            var input = m_ReferenceInputs[i];
+            var info = new FileInfo(input.Path);
+            DateTime stamp = info.Exists ? info.LastWriteTimeUtc : default;
+            long length = info.Exists ? info.Length : -1L;
+            if (stamp == input.Stamp && length == input.Length) continue;
+            m_ReferenceInputs[i] = (input.Path, input.Properties, stamp, length);
+            changed = true;
+        }
+        if (!changed) return;
+        m_References = m_ReferenceInputs.Select(r => (MetadataReference)GetReference(r.Path).WithProperties(r.Properties)).ToImmutableArray();
+        m_Compilation = m_Compilation?.WithReferences(m_References);
+    }
+
     public CompileResponse Compile(string outputPath, IReadOnlyList<string>? changedPaths = null)
     {
         var changed = changedPaths == null ? null : new HashSet<string>(
             changedPaths.Select(path => Path.GetFullPath(path, m_Arguments.BaseDirectory!)),
             OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        RefreshChangedReferences();
         if (m_Compilation == null)
         {
             m_Compilation = CSharpCompilation.Create(m_Arguments.CompilationName,

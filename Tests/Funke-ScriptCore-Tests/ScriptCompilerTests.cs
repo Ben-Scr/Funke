@@ -338,6 +338,23 @@ namespace Funke.Tests
         }
 
         [Fact]
+        public void DependencyRebuiltBehindAnUnchangedProjectIsCompiledAgainst()
+        {
+            // A package update rebuilds its assembly at the same path; the project files stay the same.
+            string library = Path.Combine(m_Root, "Packages", "Lib", "Lib.dll");
+            BuildLibrary(library);
+            CreateProject(extraItems: $"<Reference Include=\"Lib\"><HintPath>{library}</HintPath><Private>true</Private></Reference>");
+            WriteScript("UsesLib.cs", "public class UsesLib { public object Value = new Lib.Thing(); }");
+            AssertStatus("compiled", Compile());
+
+            BuildLibrary(library, "namespace Lib { public class Thing { } public class AddedByUpdate { } }");
+            WriteScript("UsesLib.cs", "public class UsesLib { public object Value = new Lib.AddedByUpdate(); }");
+            var updated = Compile();
+            AssertStatus("compiled", updated);
+            Assert.False(updated.Evaluated);
+        }
+
+        [Fact]
         public void OutputPathMismatchFallsBack()
         {
             CreateProject();
@@ -507,13 +524,13 @@ namespace Funke.Tests
             return reader.TypeDefinitions.Select(h => reader.GetString(reader.GetTypeDefinition(h).Name)).ToArray();
         }
 
-        void BuildLibrary(string outputPath)
+        void BuildLibrary(string outputPath, string source = "namespace Lib { public class Thing { } }")
         {
             string directory = Path.Combine(m_Root, "LibSource");
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "Lib.csproj"),
                 "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup></Project>");
-            File.WriteAllText(Path.Combine(directory, "Thing.cs"), "namespace Lib { public class Thing { } }");
+            File.WriteAllText(Path.Combine(directory, "Thing.cs"), source);
             var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             foreach (string arg in new[] { "build", Path.Combine(directory, "Lib.csproj"), "-c", "Release", "-o", Path.GetDirectoryName(outputPath)!, "--nologo", "-v", "q" })
             {

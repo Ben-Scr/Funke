@@ -48,6 +48,7 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/EditorCamera3D.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/Transform3DEditCommand.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/FunkePackageInstaller.cpp"),
+        path.join(ROOT_DIR, "Funke-Editor/src/Editor/PackageUpdateTransaction.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/ExternalEditor.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/EditorRestart.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Scripting/StructFieldBytes.cpp"),
@@ -61,8 +62,13 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/EditorToolEditCommand.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/InspectorUndoRecorder.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/StructureEditCommand.cpp"),
-        path.join(ROOT_DIR, "Funke-Editor/src/Undo/StructureReferenceSnapshot.cpp")
+        path.join(ROOT_DIR, "Funke-Editor/src/Undo/StructureReferenceSnapshot.cpp"),
+        path.join(ROOT_DIR, "Funke-Editor/src/Scripting/NativeScriptFieldProperties.cpp")
     }
+
+    -- Reference package for the editor transaction restore contract, linked as a static package.
+    files { path.join(ROOT_DIR, "Tests/Fixtures/TransactionReferencePackage/src/**.cpp") }
+    includedirs { path.join(ROOT_DIR, "Tests/Fixtures/TransactionReferencePackage/include") }
 
     -- Link the engine SharedLib (same set the editor uses) so calls into
     -- Funke:: resolve, then add the editor's own src dir so editor headers

@@ -109,11 +109,33 @@ class ArchiveCases:
 class PackageFilesystemLinkTests(PackageFixture):
     def test_unzip_destination_junction(self):
         if os.name!='nt': self.skipTest('Windows junction boundary')
+        # Junctions cannot be created through an SMB share; the UNC run covers the other cases.
+        if str(self.root).startswith('\\\\'): self.skipTest('junctions cannot be created on a UNC path')
         destination=self.root/'linked'; outside=self.root/'outside';outside.mkdir()
         command="New-Item -ItemType Junction -Path '"+str(destination)+"' -Target '"+str(outside)+"' | Out-Null"
         subprocess.run(['powershell','-NoProfile','-Command',command],check=True,capture_output=True)
         zipped=self.root/'input.zip';zipped.write_bytes(archive())
         self.run_tool('unzip',zipped,destination)
+        self.assertEqual(list(outside.iterdir()),[])
+    # POSIX counterparts of the junction boundary: a symlinked destination or destination ancestor.
+    def test_unzip_destination_symlink(self):
+        if os.name=='nt': self.skipTest('POSIX symlink boundary')
+        outside=self.root/'outside';outside.mkdir();destination=self.root/'linked';destination.symlink_to(outside,target_is_directory=True)
+        zipped=self.root/'input.zip';zipped.write_bytes(archive())
+        self.assertIn(b'Linked extraction destination',self.run_tool('unzip',zipped,destination).stderr)
+        self.assertEqual(list(outside.iterdir()),[])
+    def test_unzip_destination_symlinked_ancestor(self):
+        if os.name=='nt': self.skipTest('POSIX symlink boundary')
+        outside=self.root/'outside';outside.mkdir();link=self.root/'linked';link.symlink_to(outside,target_is_directory=True)
+        zipped=self.root/'input.zip';zipped.write_bytes(archive())
+        self.assertIn(b'Linked extraction destination',self.run_tool('unzip',zipped,link/'nested').stderr)
+        self.assertEqual(list(outside.iterdir()),[])
+    def test_registry_download_into_symlinked_packages(self):
+        if os.name=='nt': self.skipTest('POSIX symlink boundary')
+        outside=self.root/'outside';outside.mkdir();link=self.root/'LinkedPackages';link.symlink_to(outside,target_is_directory=True)
+        zipped=self.root/'input.zip';zipped.write_bytes(archive())
+        digest=hashlib.sha256(zipped.read_bytes()).hexdigest()
+        self.assertIn(b'Linked extraction destination',self.run_tool('registry-download',zipped.resolve().as_uri(),digest,link).stderr)
         self.assertEqual(list(outside.iterdir()),[])
 
 class PackageArchiveTests(ArchiveCases, PackageFixture):

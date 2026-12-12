@@ -27,6 +27,8 @@ Registry and file transfers enforce 512 MiB, 30 seconds of inactivity and a 15-m
 
 `scripts/ci/package_download_adversarial_test.py` runs after building `Funke-PackageTool` (`FUNKE_PACKAGE_TOOL_TEST` can select a private DLL). Twenty-two transfer/archive cases passed in 65.7 seconds; two additional CRC/declared-length cases and valid-archive regressions passed after adding checksum validation. These include actual 513-MiB streamed responses, absent Content-Length, wrong/malformed hashes, truncated transfers, 34-second stalls, 10,001 entries, oversized ZIP metadata, duplicate paths, traversal with either separator, symlink entries and a real Windows junction. Every fixture checks prior package bytes, project registration and an outside-destination sentinel. Rejected installs emit no success event and leave no handled-failure staging files.
 
+The Editor update-dialog rollback, the POSIX link cases and the UNC runs were checked in December: see [Package update rollback verification — December 2026](Update-Rollback-Verification-2026-12.md).
+
 Sixteen native package-registration/output-path cases passed with 74 assertions, including rejected registration preserving project JSON, references and C# project bytes. Fifteen existing installer-payload tests passed. No remote CI run was launched. The full Editor update-dialog rollback path, NuGet transport, archive packing, metadata-fetch limits, POSIX runtime behavior and malicious concurrent replacement of filesystem ancestors were not exercised by this focused run. Abrupt process termination cannot run managed cleanup; shorter parent deadlines can therefore leave private temporary files. This does not imply a completed installation.
 
 ## Dependency pins

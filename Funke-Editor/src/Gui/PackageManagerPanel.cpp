@@ -40,6 +40,17 @@ namespace Funke {
 		constexpr const char* k_FunkeRegistryUrl =
 			"https://raw.githubusercontent.com/Ben-Scr/Funke-PackageRegistry/main/index.json";
 
+		// FUNKE_PACKAGE_REGISTRY_URL points tests at a local registry.
+		const char* RegistryOverrideUrl() {
+			const char* url = std::getenv("FUNKE_PACKAGE_REGISTRY_URL");
+			return url && *url ? url : nullptr;
+		}
+
+		std::string RegistryUrl() {
+			const char* url = RegistryOverrideUrl();
+			return url ? url : k_FunkeRegistryUrl;
+		}
+
 		bool MatchesFilter(const std::string& haystack, const char* filter) {
 			if (!filter || filter[0] == '\0') return true;
 			return StringHelper::ToLower(haystack).find(StringHelper::ToLower(filter)) != std::string::npos;
@@ -116,6 +127,9 @@ namespace Funke {
 		if (m_NewPackageWorker.joinable()) {
 			m_NewPackageWorker.join();
 		}
+		// An update whose build never reported back returns the project to its earlier packages.
+		m_PendingTransaction.reset();
+		m_RollbackRebuildRunning = false;
 		// Drain futures explicitly before nulling m_Manager: std::async destructors block, which would stall the UI thread.
 		if (m_OperationFuture.valid()) {
 			m_OperationFuture.wait();
@@ -183,15 +197,7 @@ namespace Funke {
 			}
 		}
 
-		PollAutomationTask();
-		PollDiskInstallTask();
-		PollRegistryFetchTask();
-		PollCloudInstallTask();
-		PollGitInstallTask();
-		PollNewPackageTask();
-		PollPlatformPickTask();
-		RefreshManifestsIfDirty();
-		RefreshRegistryIfDirty();
+		Update();
 
 		// Same structure as Editor Preferences: tabs first, then the active page in its own scroll area.
 		int activeTab = -1;
@@ -234,6 +240,18 @@ namespace Funke {
 		RenderNuGetInstallWindow();
 		RenderNewPackageWindow();
 		RenderInstallErrorPopup();
+	}
+
+	void PackageManagerPanel::Update() {
+		PollAutomationTask();
+		PollDiskInstallTask();
+		PollRegistryFetchTask();
+		PollCloudInstallTask();
+		PollGitInstallTask();
+		PollNewPackageTask();
+		PollPlatformPickTask();
+		RefreshManifestsIfDirty();
+		RefreshRegistryIfDirty();
 	}
 
 	bool PackageManagerPanel::GetActiveLoadingPopup(std::string& outTitle,
@@ -1210,7 +1228,7 @@ namespace Funke {
 			}
 			if (busy) ImGui::EndDisabled();
 			EditorUI::Tooltip("Resolves each exact version through the Funke registry and requires its SHA-256 to match the lock");
-			ImGui::TextDisabled("Registry authority: %s", k_FunkeRegistryUrl);
+			ImGui::TextDisabled("Registry authority: %s", RegistryUrl().c_str());
 		}
 		EndPackageCard();
 		ImGui::PopID();
@@ -1398,12 +1416,12 @@ namespace Funke {
 		m_SearchFuture = m_Manager->SearchAsync(m_SelectedSource, m_LastNuGetQuery, 20);
 	}
 
-	void PackageManagerPanel::StartPostInstallAutomation(const std::string& justInstalledPackageName,
+	bool PackageManagerPanel::StartPostInstallAutomation(const std::string& justInstalledPackageName,
 		const std::string& removedPackageName) {
 		FunkeProject* project = ProjectManager::GetCurrentProject();
-		if (!project) return;
-		if (!m_AutomationTask) return;
-		if (m_AutomationTask->Running.load(std::memory_order_acquire)) return;
+		if (!project) return false;
+		if (!m_AutomationTask) return false;
+		if (m_AutomationTask->Running.load(std::memory_order_acquire)) return false;
 
 		// Track the package name so PollAutomationTask can roll back on load failure; empty = no rollback.
 		m_PendingPostInstallPackageName = justInstalledPackageName;
@@ -1411,7 +1429,8 @@ namespace Funke {
 
 		{
 			std::scoped_lock lock(m_AutomationTask->Mutex);
-			m_AutomationTask->Title = !justInstalledPackageName.empty() ? "Installing " + justInstalledPackageName + "..."
+			m_AutomationTask->Title = m_RollbackRebuildRunning ? std::string("Restoring Packages...")
+				: !justInstalledPackageName.empty() ? "Installing " + justInstalledPackageName + "..."
 				: !removedPackageName.empty() ? "Removing " + removedPackageName + "..."
 				: std::string("Refreshing Packages...");
 			m_AutomationTask->Stage = "Refreshing package state...";
@@ -1478,6 +1497,7 @@ namespace Funke {
 			}
 			state->Running.store(false, std::memory_order_release);
 		});
+		return true;
 	}
 
 	void PackageManagerPanel::PollAutomationTask() {
@@ -1513,8 +1533,25 @@ namespace Funke {
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		const bool originalProjectIsActive = project && project->RootDirectory == projectRoot;
 
+		if (m_RollbackRebuildRunning) {
+			m_RollbackRebuildRunning = false;
+			std::string report = std::move(m_RollbackReport);
+			m_RollbackReport.clear();
+			if (success && originalProjectIsActive) PackageHost::LoadInstalled();
+			report += success ? std::string("\n\nThe restored packages were rebuilt.")
+				: "\n\nThe restored packages could not be rebuilt:\n\n" + error;
+			m_StatusMessage.clear();
+			m_StatusIsError = false;
+			m_InstallErrorMessage = std::move(report);
+			m_OpenInstallErrorPopup = true;
+			m_ManifestsDirty = true;
+			return;
+		}
+
 		if (success) {
 			if (!originalProjectIsActive) {
+				if (m_PendingTransaction) m_PendingTransaction->Commit();
+				m_PendingTransaction.reset();
 				m_StatusMessage = "Package build complete for the original project. The active project changed, "
 					"so no package was loaded or modified; it will load when that project opens again.";
 				m_StatusIsError = false;
@@ -1523,25 +1560,51 @@ namespace Funke {
 			}
 
 			const size_t newlyLoaded = PackageHost::LoadInstalled();
-			bool shouldRollback = false;
+			// Just-added and replaced packages must load; replaced ones were moved aside by the registry update.
+			std::vector<std::string> mustLoad;
+			if (!pendingInstall.empty()) mustLoad.push_back(pendingInstall);
+			if (m_PendingTransaction) {
+				for (const std::string& name : m_PendingTransaction->GetReplacedPackageNames()) {
+					if (name != pendingInstall) mustLoad.push_back(name);
+				}
+			}
+			std::string failedToLoad;
 			bool waitsForReload = false;
-			if (!pendingInstall.empty()) {
+			if (!mustLoad.empty()) {
 				const std::vector<FunkePackageManifest> manifests =
 					FunkePackageInstaller::EnumerateAll(project->RootDirectory);
-				const auto manifest = std::find_if(manifests.begin(), manifests.end(),
-					[&](const FunkePackageManifest& candidate) {
-						return candidate.Name == pendingInstall;
-					});
-				// PackageHost resolves against the modules this editor session applied; one enabled by the
-				// install only becomes active on reload, so the package loads then rather than having failed.
-				for (const std::string& module : CollectRequiredModules(FunkePackageInstaller::ToPackageManifests(manifests), pendingInstall)) {
-					const std::optional<EngineModule> engineModule = EngineModules::FromId(module);
-					waitsForReload |= engineModule && !EngineModules::IsActive(*engineModule);
+				for (const std::string& name : mustLoad) {
+					const auto manifest = std::find_if(manifests.begin(), manifests.end(),
+						[&](const FunkePackageManifest& candidate) {
+							return candidate.Name == name;
+						});
+					// PackageHost resolves against the modules this editor session applied; one enabled by the
+					// install only becomes active on reload, so the package loads then rather than having failed.
+					bool waits = false;
+					for (const std::string& module : CollectRequiredModules(FunkePackageInstaller::ToPackageManifests(manifests), name)) {
+						const std::optional<EngineModule> engineModule = EngineModules::FromId(module);
+						waits |= engineModule && !EngineModules::IsActive(*engineModule);
+					}
+					if (name == pendingInstall) waitsForReload = waits;
+					if (!waits && (manifest == manifests.end()
+						|| FunkePackageInstaller::ShouldRollbackAfterLoad(*manifest, PackageHost::IsPackageLoaded(name)))) {
+						failedToLoad = name;
+						break;
+					}
 				}
-				shouldRollback = !waitsForReload && (manifest == manifests.end()
-					|| FunkePackageInstaller::ShouldRollbackAfterLoad(
-						*manifest, PackageHost::IsPackageLoaded(pendingInstall)));
 			}
+			const bool shouldRollback = !failedToLoad.empty();
+
+			if (shouldRollback && m_PendingTransaction) {
+				RollBackRegistryTransaction("The package '" + failedToLoad + "' was downloaded, verified and built, but failed to load "
+					"into the running editor. The most common cause is a binary-compatibility mismatch: the package's "
+					"DLL was built against a different version of Funke-Engine. See the editor's log (lines tagged [PackageHost]).",
+					pendingInstall);
+				return;
+			}
+			if (m_PendingTransaction) m_PendingTransaction->Commit();
+			m_PendingTransaction.reset();
+			m_PendingTransactionProjectRoot.clear();
 
 			// A failed native load would otherwise fail again on every project open.
 			bool didRollback = false;
@@ -1580,6 +1643,11 @@ namespace Funke {
 					"Reload the .csproj in your C# IDE if a new namespace doesn't resolve.";
 				m_StatusIsError = false;
 			}
+		}
+		else if (m_PendingTransaction) {
+			RollBackRegistryTransaction(error.empty() ? std::string("Package automation failed.") : error,
+				originalProjectIsActive ? pendingInstall : std::string());
+			return;
 		}
 		else {
 			if (!pendingInstall.empty()) {
@@ -1716,8 +1784,9 @@ namespace Funke {
 
 		std::filesystem::path RegistryCachePath() {
 			// The registry is a trust authority for lock restores, so its cache must not live in a project-controlled folder.
+			// An overridden registry gets its own cache so the real one is never replaced by test data.
 			return Path::FromUtf8(Path::GetSpecialFolderPath(SpecialFolder::LocalAppData))
-				/ "Funke" / "PackageRegistry" / "index.json";
+				/ "Funke" / "PackageRegistry" / (RegistryOverrideUrl() ? "index.override.json" : "index.json");
 		}
 
 		std::vector<std::string> BuildPackageToolBase(const std::filesystem::path& toolPath) {
@@ -1777,7 +1846,7 @@ namespace Funke {
 		m_RegistryStatusIsError = false;
 
 		auto state = m_RegistryFetchTask;
-		const std::string url = k_FunkeRegistryUrl;
+		const std::string url = RegistryUrl();
 		const std::string cachePathStr = cachePath.string();
 		m_RegistryFetchWorker = std::thread([state, toolPath, url, cachePathStr]() {
 			std::vector<std::string> command = BuildPackageToolBase(toolPath);
@@ -1868,14 +1937,6 @@ namespace Funke {
 	}
 
 	namespace {
-		// Folder that holds `name`'s manifest; archives may unpack under a folder name other than the package name.
-		std::filesystem::path FindPackageFolder(const std::string& packagesDir, const std::string& name) {
-			for (const FunkePackageManifest& manifest : FunkePackageInstaller::EnumeratePackages(packagesDir, false)) {
-				if (manifest.Name == name) return Path::FromUtf8(manifest.PackageDir);
-			}
-			return {};
-		}
-
 		std::string JoinLines(const std::vector<std::string>& lines) {
 			std::string text;
 			for (const std::string& line : lines) text += (text.empty() ? "" : "\n") + line;
@@ -1946,7 +2007,11 @@ namespace Funke {
 	void PackageManagerPanel::StartRegistrySteps(std::vector<PackageInstallStep> steps, std::string requestedName, std::string title) {
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (!project || !m_CloudInstallTask) return;
-		if (m_CloudInstallTask->Running.load(std::memory_order_acquire)) return;
+		if (IsBusy()) {
+			m_StatusMessage = "Another package operation is still running.";
+			m_StatusIsError = true;
+			return;
+		}
 
 		const std::filesystem::path toolPath = Funke::PackageTool::ResolveExecutable();
 		if (toolPath.empty()) {
@@ -1975,111 +2040,58 @@ namespace Funke {
 		m_CloudInstallTask->Running.store(true, std::memory_order_release);
 
 		auto state = m_CloudInstallTask;
-		const std::string packagesDir = project->PackagesDirectory;
-		const std::filesystem::path backupRoot = Path::FromUtf8(project->RootDirectory) / ".funke" / "package-backup";
-		m_CloudInstallWorker = std::thread([state, toolPath, packagesDir, backupRoot, steps = std::move(steps)]() {
-			struct Backup {
-				std::string Name;
-				std::filesystem::path Original;
-				std::filesystem::path Saved;
-			};
-			std::vector<Backup> backups;
-			std::vector<std::string> freshInstalls;
-			std::vector<PackageLockEntry> hints;
-
-			// A failed step must not leave a half-updated set: newer dependencies with an older dependent.
-			auto rollback = [&]() {
-				std::error_code ec;
-				for (const std::string& name : freshInstalls) {
-					const std::filesystem::path folder = FindPackageFolder(packagesDir, name);
-					if (!folder.empty()) std::filesystem::remove_all(folder, ec);
+		const std::filesystem::path packagesDir = Path::FromUtf8(project->PackagesDirectory);
+		auto transaction = std::make_shared<PackageUpdateTransaction>(packagesDir,
+			Path::FromUtf8(project->RootDirectory) / ".funke" / "package-backup");
+		// Everything the follow-up steps rewrite, so a later build or load failure can restore it byte for byte.
+		transaction->CaptureFile(Path::FromUtf8(PackageLock::GetPath(project->RootDirectory)));
+		transaction->CaptureFile(packagesDir / "FunkePackages.props");
+		if (!project->CsprojPath.empty()) transaction->CaptureFile(Path::FromUtf8(project->CsprojPath));
+		// Package build outputs too: a failed build or a rejected load must not leave the new release's binaries loadable.
+		const std::string buildConfiguration = FunkeProject::GetActiveBuildConfiguration();
+		for (const PackageInstallStep& step : steps) {
+			for (const std::string& target : { "Pkg." + step.Name, "Pkg." + step.Name + ".Native" }) {
+				const std::string output = FunkeProject::GetProjectPackageOutputDirectory(project->RootDirectory, target, buildConfiguration);
+				if (!output.empty() && !transaction->CaptureDirectory(Path::FromUtf8(output), 512ull * 1024 * 1024)) {
+					FNK_WARN_TAG("FunkePackages", "Build output {} is too large to keep for a rollback; a failed update rebuilds it instead.", output);
 				}
-				for (auto it = backups.rbegin(); it != backups.rend(); ++it) {
-					const std::filesystem::path replaced = FindPackageFolder(packagesDir, it->Name);
-					if (!replaced.empty()) std::filesystem::remove_all(replaced, ec);
-					std::filesystem::rename(it->Saved, it->Original, ec);
-				}
-			};
-			auto fail = [&](std::string error) {
-				rollback();
-				std::scoped_lock lock(state->Mutex);
-				state->Error = std::move(error);
-				state->Progress = 0.0f;
-				state->Finished = true;
-				state->Running.store(false, std::memory_order_release);
-			};
-
-			for (size_t i = 0; i < steps.size(); ++i) {
-				const PackageInstallStep& step = steps[i];
-				{
+			}
+		}
+		{
+			std::scoped_lock lock(state->Mutex);
+			state->Transaction = transaction;
+			state->ProjectRoot = project->RootDirectory;
+		}
+		m_CloudInstallWorker = std::thread([state, toolPath, packagesDir, transaction, steps = std::move(steps)]() {
+			const std::string packagesDirUtf8 = Path::ToUtf8(packagesDir);
+			const RegistryStepsResult result = RunRegistryInstallSteps(steps, packagesDir, *transaction,
+				[&](const PackageInstallStep& step, std::string& outError) {
+					std::vector<std::string> command = BuildPackageToolBase(toolPath);
+					command.push_back("registry-download");
+					command.push_back(step.DownloadUrl);
+					command.push_back(step.Sha256);
+					command.push_back(packagesDirUtf8);
+					// Bounded: Shutdown() joins this worker, so a stalled download must not hang the editor.
+					const Process::Result download = Process::Run(command, {}, std::chrono::milliseconds(180000));
+					if (download.Succeeded()) return true;
+					if (download.TimedOut && download.Output.empty()) outError = "download timed out.";
+					else if (download.Output.empty()) outError = "download failed (exit " + std::to_string(download.ExitCode) + ").";
+					else outError = download.Output;
+					return false;
+				},
+				[&](size_t index, const PackageInstallStep& step) {
 					std::scoped_lock lock(state->Mutex);
 					state->Stage = (step.Kind == PackageInstallStep::Action::Update ? "Updating " : "Downloading ")
-						+ step.Name + " " + step.Version + " (" + std::to_string(i + 1) + "/" + std::to_string(steps.size()) + ")...";
-					state->Progress = 0.1f + 0.8f * static_cast<float>(i) / static_cast<float>(steps.size());
-				}
+						+ step.Name + " " + step.Version + " (" + std::to_string(index + 1) + "/" + std::to_string(steps.size()) + ")...";
+					state->Progress = 0.1f + 0.8f * static_cast<float>(index) / static_cast<float>(steps.size());
+				});
 
-				if (step.Kind == PackageInstallStep::Action::Update) {
-					const std::filesystem::path folder = FindPackageFolder(packagesDir, step.Name);
-					if (folder.empty()) {
-						fail(step.Name + " is not in this project's Packages folder (engine packages update with the engine).");
-						return;
-					}
-					std::error_code ec;
-					std::filesystem::create_directories(backupRoot, ec);
-					const std::filesystem::path saved = backupRoot / step.Name;
-					std::filesystem::remove_all(saved, ec);
-					ec.clear();
-					std::filesystem::rename(folder, saved, ec);
-					if (ec) {
-						fail("Could not move " + step.Name + " aside for the update: " + ec.message() + ". Close programs using its files and retry.");
-						return;
-					}
-					backups.push_back({ step.Name, folder, saved });
-				}
-
-				std::vector<std::string> command = BuildPackageToolBase(toolPath);
-				command.push_back("registry-download");
-				command.push_back(step.DownloadUrl);
-				command.push_back(step.Sha256);
-				command.push_back(packagesDir);
-				// Bounded: Shutdown() joins this worker, so a stalled download must not hang the editor.
-				const Process::Result result = Process::Run(command, {}, std::chrono::milliseconds(180000));
-				if (!result.Succeeded()) {
-					std::string error = step.Name + " " + step.Version + ": ";
-					if (result.TimedOut && result.Output.empty()) error += "download timed out.";
-					else if (result.Output.empty()) error += "download failed (exit " + std::to_string(result.ExitCode) + ").";
-					else error += result.Output;
-					fail(std::move(error));
-					return;
-				}
-				if (step.Kind == PackageInstallStep::Action::Install) {
-					freshInstalls.push_back(step.Name);
-				}
-
-				const std::filesystem::path installed = FindPackageFolder(packagesDir, step.Name);
-				const auto manifest = installed.empty() ? std::nullopt : FunkePackageInstaller::ReadManifest(Path::ToUtf8(installed));
-				if (!manifest) {
-					fail("The archive for " + step.Name + " " + step.Version + " does not contain a valid " + step.Name + " package.");
-					return;
-				}
-				const auto expected = SemanticVersion::Parse(step.Version);
-				const auto actual = SemanticVersion::Parse(manifest->Version);
-				if (manifest->Version != step.Version && !(expected && actual && *expected == *actual)) {
-					fail("The registry lists " + step.Name + " " + step.Version + ", but the archive contains " + manifest->Version + ".");
-					return;
-				}
-				hints.push_back({ step.Name, manifest->Version, "registry", step.DownloadUrl, step.Sha256, {} });
-			}
-
-			std::error_code ec;
-			for (const Backup& backup : backups) {
-				std::filesystem::remove_all(backup.Saved, ec);
-			}
 			std::scoped_lock lock(state->Mutex);
-			state->Success = true;
-			state->Stage = "Downloaded and verified";
-			state->Progress = 0.9f;
-			state->LockHints = std::move(hints);
+			state->Success = result.Success;
+			state->Error = result.Error;
+			state->Stage = result.Success ? "Downloaded and verified" : "Failed";
+			state->Progress = result.Success ? 0.9f : 0.0f;
+			state->LockHints = result.LockHints;
 			state->Finished = true;
 			state->Running.store(false, std::memory_order_release);
 		});
@@ -2092,6 +2104,8 @@ namespace Funke {
 		std::string error;
 		std::string requestedName;
 		std::vector<PackageLockEntry> hints;
+		std::shared_ptr<PackageUpdateTransaction> transaction;
+		std::string projectRoot;
 		{
 			std::scoped_lock lock(m_CloudInstallTask->Mutex);
 			if (!m_CloudInstallTask->Finished) return;
@@ -2099,6 +2113,9 @@ namespace Funke {
 			error = m_CloudInstallTask->Error;
 			requestedName = m_CloudInstallTask->RequestedName;
 			hints = m_CloudInstallTask->LockHints;
+			transaction = std::move(m_CloudInstallTask->Transaction);
+			m_CloudInstallTask->Transaction.reset();
+			projectRoot = m_CloudInstallTask->ProjectRoot;
 			m_CloudInstallTask->Finished = false;
 		}
 
@@ -2117,29 +2134,147 @@ namespace Funke {
 		}
 
 		FunkeProject* project = ProjectManager::GetCurrentProject();
-		if (!project) {
-			m_StatusMessage = "Downloaded packages, but no project is open to install them into.";
+		if (!project || project->RootDirectory != projectRoot) {
+			std::string rollbackError;
+			const bool restored = !transaction || transaction->Rollback(rollbackError);
+			m_StatusMessage = restored
+				? "The project changed during the download; the downloaded packages were removed again."
+				: "The project changed during the download and its packages could not be restored: " + rollbackError;
 			m_StatusIsError = true;
 			return;
 		}
 
+		m_PendingTransaction = std::move(transaction);
+		m_PendingTransactionProjectRoot = projectRoot;
 		std::string addedToProject;
 		if (!requestedName.empty() && !IsPackageInstalled(requestedName)) {
 			const auto result = FunkePackageInstaller::InstallToProject(*project, requestedName);
 			if (!result.Success) {
-				m_StatusMessage = "Downloaded " + requestedName + " but could not add it to project.json: " + result.Message;
-				m_StatusIsError = true;
+				RollBackRegistryTransaction("Downloaded " + requestedName + " but could not add it to project.json: " + result.Message, {});
 				return;
 			}
 			addedToProject = requestedName;
 		}
-		FunkePackageInstaller::UpdateLock(*project, hints);
+		if (!FunkePackageInstaller::UpdateLock(*project, hints)) {
+			RollBackRegistryTransaction("Could not write " + PackageLock::GetPath(project->RootDirectory) + ".", addedToProject);
+			return;
+		}
 		FunkePackageInstaller::RegeneratePackageReferences(*project);
 
 		m_StatusMessage = "Downloaded and verified " + std::to_string(hints.size()) + " package(s).";
 		m_StatusIsError = false;
-		// A just-added package rolls back if its DLL then fails to load (ABI mismatch safety net).
-		StartPostInstallAutomation(addedToProject);
+		// A just-added or replaced package rolls back if it then fails to build or load (ABI mismatch safety net).
+		if (!StartPostInstallAutomation(addedToProject)) {
+			RollBackRegistryTransaction("Another package build is still running.", addedToProject);
+		}
+	}
+
+	void PackageManagerPanel::RollBackRegistryTransaction(std::string reason, const std::string& addedPackageName) {
+		const std::shared_ptr<PackageUpdateTransaction> transaction = std::move(m_PendingTransaction);
+		m_PendingTransaction.reset();
+		FunkeProject* project = ProjectManager::GetCurrentProject();
+		const bool projectIsActive = project && project->RootDirectory == m_PendingTransactionProjectRoot;
+		m_PendingTransactionProjectRoot.clear();
+
+		// The in-memory package list first; the captured files then return to their exact earlier bytes.
+		if (projectIsActive && !addedPackageName.empty()) {
+			FunkePackageInstaller::UninstallFromProject(*project, addedPackageName);
+		}
+		std::string rollbackError;
+		const bool restored = !transaction || transaction->Rollback(rollbackError);
+		std::string report = std::move(reason);
+		report += restored
+			? "\n\nThe project's packages, packages-lock.json and package references were restored to their state before the operation."
+			: "\n\nThe previous state could not be fully restored: " + rollbackError;
+		m_ManifestsDirty = true;
+
+		// The failed build may have replaced outputs of the restored packages.
+		if (restored && transaction && transaction->ReplacedPackages() && projectIsActive) {
+			m_RollbackReport = report;
+			m_RollbackRebuildRunning = true;
+			if (StartPostInstallAutomation()) return;
+			m_RollbackRebuildRunning = false;
+			m_RollbackReport.clear();
+			report += "\n\nThe restored packages were not rebuilt; use Refresh Packages.";
+		}
+		m_StatusMessage.clear();
+		m_StatusIsError = false;
+		m_InstallErrorMessage = std::move(report);
+		m_OpenInstallErrorPopup = true;
+	}
+
+	bool PackageManagerPanel::IsBusy() const {
+		auto active = [](const auto& state) {
+			if (!state) return false;
+			if (state->Running.load(std::memory_order_acquire)) return true;
+			std::scoped_lock lock(state->Mutex);
+			return state->Finished;
+		};
+		return active(m_CloudInstallTask) || active(m_AutomationTask) || active(m_GitInstallTask) || active(m_NewPackageTask)
+			|| m_PendingTransaction || m_RollbackRebuildRunning || m_IsOperating;
+	}
+
+	void PackageManagerPanel::RequestRegistryRefresh() {
+		m_RegistryDirty = true;
+		m_ManifestsDirty = true;
+	}
+
+	bool PackageManagerPanel::StartRegistryInstallCommand(const std::string& packageName, bool update, std::string& outMessage) {
+		if (!ProjectManager::GetCurrentProject()) {
+			outMessage = "no project is open";
+			return false;
+		}
+		if (IsBusy()) {
+			outMessage = "a package operation is still running";
+			return false;
+		}
+		if (m_RegistryDirty || (m_RegistryFetchTask && m_RegistryFetchTask->Running.load(std::memory_order_acquire))) {
+			outMessage = "the registry is still loading";
+			return false;
+		}
+		RefreshManifestsIfDirty();
+		m_InstallErrorMessage.clear();
+		m_OpenInstallErrorPopup = false;
+		m_StatusMessage.clear();
+		m_StatusIsError = false;
+
+		HandleRegistryInstall(packageName, update);
+
+		const bool failed = !m_InstallErrorMessage.empty() || m_StatusIsError;
+		outMessage = !m_InstallErrorMessage.empty() ? m_InstallErrorMessage : m_StatusMessage;
+		return !failed;
+	}
+
+	std::string PackageManagerPanel::DescribeStateJson(const std::string& packageName) const {
+		Json::Value state = Json::Value::MakeObject();
+		state.AddMember("busy", IsBusy());
+		state.AddMember("registryLoading", m_RegistryDirty
+			|| (m_RegistryFetchTask && m_RegistryFetchTask->Running.load(std::memory_order_acquire)));
+		state.AddMember("registryPackages", static_cast<int>(m_RegistryEntries.size()));
+		state.AddMember("registryStatus", m_RegistryStatusMessage);
+		state.AddMember("registryStatusIsError", m_RegistryStatusIsError);
+		state.AddMember("status", m_StatusMessage);
+		state.AddMember("statusIsError", m_StatusIsError);
+		state.AddMember("error", m_InstallErrorMessage);
+		if (!packageName.empty()) {
+			const FunkeProject* project = ProjectManager::GetCurrentProject();
+			std::string installedVersion;
+			for (const FunkePackageManifest& manifest : FunkePackageInstaller::EnumerateAll(project ? project->RootDirectory : std::string{})) {
+				if (manifest.Name == packageName && !manifest.IsEngine) installedVersion = manifest.Version;
+			}
+			state.AddMember("package", packageName);
+			state.AddMember("installedVersion", installedVersion);
+			state.AddMember("inProject", project && std::find(project->Packages.begin(), project->Packages.end(), packageName) != project->Packages.end());
+			std::string loadedVersion;
+			for (const LoadedPackage& loaded : PackageHost::GetLoaded()) {
+				if (loaded.Name == packageName) loadedVersion = loaded.Version.empty() ? std::string("loaded") : loaded.Version;
+			}
+			state.AddMember("loadedVersion", loadedVersion);
+		}
+		Json::Value loaded = Json::Value::MakeArray();
+		for (const LoadedPackage& package : PackageHost::GetLoaded()) loaded.Append(package.Name);
+		state.AddMember("loadedPackages", loaded);
+		return Json::Stringify(state);
 	}
 
 	// ── Platforms tab ──────────────────────────────────────────────────────────────

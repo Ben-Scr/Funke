@@ -1,5 +1,6 @@
 #pragma once
 #include "Editor/FunkePackageInstaller.hpp"
+#include "Editor/PackageUpdateTransaction.hpp"
 #include "Packages/PackageLock.hpp"
 #include "Packages/PackageManager.hpp"
 #include "Packages/PackageRegistryIndex.hpp"
@@ -24,10 +25,19 @@ namespace Funke {
 		void Initialize(PackageManager* manager);
 		void Shutdown();
 		void Render();
+		// Advances background package work; runs every frame, also while the window is closed.
+		void Update();
 
 		// True when a cloud-install or post-install automation is in flight; fills title/stage/progress
 		// for the shared Win32BuildProgressWindow (editor chrome owns that popup, not the panel).
 		bool GetActiveLoadingPopup(std::string& outTitle, std::string& outStage, float& outProgress);
+
+		// Console/bridge entry points (`package.*`): the same handlers as the panel's buttons.
+		bool IsBusy() const;
+		void RequestRegistryRefresh();
+		bool StartRegistryInstallCommand(const std::string& packageName, bool update, std::string& outMessage);
+		// One JSON object: busy, registry state, status/error text, installed version and load state of `packageName`.
+		std::string DescribeStateJson(const std::string& packageName) const;
 
 	private:
 		// ShowAll = Search tab (Install button for missing); InstalledOnly = Installed tab (skip missing).
@@ -83,13 +93,24 @@ namespace Funke {
 
 		// Native installs roll back when the built library cannot load; managed-only installs do not enter PackageHost.
 		// removedPackageName only titles the progress window ("Removing X...").
-		void StartPostInstallAutomation(const std::string& justInstalledPackageName = {},
+		bool StartPostInstallAutomation(const std::string& justInstalledPackageName = {},
 			const std::string& removedPackageName = {});
 
 		// Per-frame poll for the async automate worker; pulls completed results.
 		void PollAutomationTask();
 
+		// Restores the packages, lock and references from before the registry operation; replaced
+		// packages are rebuilt so their outputs match the restored sources again.
+		// `addedPackageName` leaves the project's package list again.
+		void RollBackRegistryTransaction(std::string reason, const std::string& addedPackageName);
+
 		std::string m_PendingPostInstallPackageName;
+		// Open from download until the package build and load succeed.
+		std::shared_ptr<PackageUpdateTransaction> m_PendingTransaction;
+		std::string m_PendingTransactionProjectRoot;
+		// The running automation rebuilds restored packages; m_RollbackReport is shown when it ends.
+		bool m_RollbackRebuildRunning = false;
+		std::string m_RollbackReport;
 
 		struct AutomationTaskState {
 			std::mutex Mutex;
@@ -146,6 +167,9 @@ namespace Funke {
 			std::string RequestedName;
 			// Lock entries for every release that was downloaded and verified.
 			std::vector<PackageLockEntry> LockHints;
+			// Already rolled back when the download failed.
+			std::shared_ptr<PackageUpdateTransaction> Transaction;
+			std::string ProjectRoot;
 		};
 		std::shared_ptr<CloudInstallTaskState> m_CloudInstallTask;
 		std::thread m_CloudInstallWorker;

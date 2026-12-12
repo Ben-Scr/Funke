@@ -163,7 +163,9 @@ own table from the package archives. See [Writing Packages](Writing-Packages.md#
 Inside `FunkePackage_OnLoad`, packages register their content through helpers:
 
 - `Funke-Engine/src/Packages/PackageApi.hpp` — defines `FUNKE_PACKAGE_API` (the cross-DLL export marker) and the entry-point signatures.
-- `Funke-Engine/src/Packages/PackageRegistration.hpp` — `Package::RegisterSerializableComponent<T>(...)` and `Package::DeclareComponentConflict<A, B>()`.
+- `Funke-Engine/src/Packages/PackageRegistration.hpp` — `Package::RegisterSerializableComponent<T>(...)`, `Package::DeclareComponentConflict<A, B>()` and `Package::SetRestoreContract<T>(...)`.
+
+Package components take part in Editor Bridge batches and their undo/redo only after `Package::SetRestoreContract<T>({ .Version = 1 })`, called after registering `T`. Its snapshot is the component's serialize output, so the component must round-trip through serialize/deserialize. Bump `Version` when older snapshot payloads can no longer be restored; `Validate` can refuse a payload before the scene changes (for example when an external resource it names is gone) and `OnRestored` reacquires such resources after a restore. Without a contract, batches that touch the component are rejected ([Editor Bridge](../Editor/Editor-Bridge.md)).
 
 A registered component behaves exactly like a built-in one: it shows up in the Add Component menu, draws in the Inspector, and round-trips through scene serialization.
 
@@ -181,7 +183,9 @@ Install flow:
 4. Add the requested package to the project's allow-list (dependencies load transitively) and update `packages-lock.json`.
 5. Regenerate project files, rebuild, and call `PackageHost::LoadInstalled()` to load the new DLLs live.
 
-**Updates** use the same plan: when the registry has a newer release that fits the engine and every installed dependent, the package shows **Update to x.y.z**. The old folder is moved to `.funke/package-backup/` and restored if any step fails, so a failed update leaves the previous set of packages in place.
+**Updates** use the same plan: when the registry has a newer release that fits the engine and every installed dependent, the package shows **Update to x.y.z**. The old folder is moved to `.funke/package-backup/` and kept until the new release has been built and loaded. If the download, extraction, the version check, the lock write, the package build or the native load fails, the editor puts the previous release back: package folders, `packages-lock.json`, `FunkePackages.props`, the `.csproj` and the package build outputs return to their earlier bytes, dependencies that the update added are removed, and the restored packages are rebuilt. The error dialog says what failed and whether everything was restored. An update the editor never finished (it was closed during the package build) is rolled back the same way when the editor shuts down.
+
+The Package Manager's buttons are also available as console commands, for scripted tests through the [Editor Bridge](../Editor/Editor-Bridge.md): `package.install <name>`, `package.update <name>`, `package.registry` (fetch again) and `package.status [name]` (JSON with busy state, last status and error, installed and loaded version). `FUNKE_PACKAGE_REGISTRY_URL` points the editor at another registry `index.json`, for example a loopback test registry; it is cached separately from the real one.
 
 To **publish**: zip your package folder (a single top-level folder containing `funke-package.lua`), host the zip somewhere fetchable, and add an entry to the registry's `index.json`:
 
