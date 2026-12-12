@@ -75,6 +75,34 @@ namespace Funke {
 		return result;
 	}
 
+	ComponentRestoreContract DynamicRestoreContract(uint32_t byteCount, std::string_view layout) {
+		ComponentRestoreContract contract;
+		if (layout.starts_with("unrestorable:")) {
+			contract.Unsupported = "field '" + std::string(layout.substr(13)) + "' holds a pointer-sized handle that means nothing after a restore";
+			return contract;
+		}
+		const std::string expectedSize = "size=" + std::to_string(byteCount) + ";";
+		if (!layout.starts_with(expectedSize)) {
+			contract.Unsupported = layout.empty() || layout == "[]"
+				? "its byte layout is unknown (rebuild Funke-ScriptCore together with the engine)"
+				: "its described layout does not match the registered size";
+			return contract;
+		}
+		uint32_t hash = 2166136261u;
+		for (const char c : layout) hash = (hash ^ static_cast<uint8_t>(c)) * 16777619u;
+		contract.Version = hash != 0 ? hash : 1;
+		// The registry's prefix-preserving load is for scenes; a transaction refuses any size mismatch instead.
+		contract.Validate = [byteCount](const Json::Value& payload, std::string& error) {
+			const auto* data = payload.FindMember("data");
+			if (!data || !data->IsString() || data->AsStringOr().size() != static_cast<std::size_t>(byteCount) * 2) {
+				error = "snapshot bytes do not match the component's " + std::to_string(byteCount) + "-byte layout";
+				return false;
+			}
+			return true;
+		};
+		return contract;
+	}
+
 	namespace {
 		enum class Scalar { None, F32, F64, I8, U8, I16, U16, I32, U32, I64, U64, Bool };
 

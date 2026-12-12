@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Built several times with different SWAP_* defines by ManagedAssemblySwapTests.cpp. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <SwapVariant Condition="'$(SwapVariant)' == ''">V1</SwapVariant>
+    <DefineConstants>$(DefineConstants);SWAP_$(SwapVariant)</DefineConstants>
+    <IntermediateOutputPath>obj\$(Configuration)\$(SwapVariant)\</IntermediateOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="SwapProbe.cs" />
+    <Reference Include="Funke-ScriptCore" HintPath="$(FunkeScriptCore)" Private="false" />
+  </ItemGroup>
+</Project>

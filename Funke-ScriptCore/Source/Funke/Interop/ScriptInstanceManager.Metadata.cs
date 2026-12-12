@@ -463,6 +463,11 @@ internal static partial class ScriptInstanceManager
                 Type? resolved = GetOrCacheClass(className[9..])?.Type;
                 return NullTerminated(resolved == null || resolved.Assembly != s_UserAssembly ? "" : TypeIdentity(resolved));
             }
+            if (className.StartsWith("layout:", StringComparison.Ordinal)) {
+                Type? component = GetOrCacheClass(className[7..])?.Type;
+                return NullTerminated(component != null && component.IsValueType && typeof(Funke.Components.IComponent).IsAssignableFrom(component)
+                    ? StructFieldLayout.Describe(component) ?? "" : "");
+            }
             if (className.StartsWith("status:", StringComparison.Ordinal))
                 return NullTerminated(s_InspectorStatusCache.GetOrAdd(className[7..],
                     name => DescribeInspectorType(GetOrCacheClass(name)?.Type)));

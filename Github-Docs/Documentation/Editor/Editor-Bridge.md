@@ -55,15 +55,22 @@ An apply file uses current tokens from a scene query:
 }
 ```
 
-Operations are `entity.create`, `entity.rename`, `entity.delete` (subtree), `entity.parent` (optional `parent` reference and `siblingIndex`), `component.add`, `component.remove`, and `property.set`. Existing entities use `{"id":"…"}`; new ones use an earlier `localId`. Reference values may use `localId` with the same kind/type qualifiers as persistent references. `history.undo` or `history.redo` must be the only operation. Managed script attachments use `script:Class` after compilation.
+Operations are `entity.create`, `entity.rename`, `entity.delete` (subtree), `entity.parent` (optional `parent` reference and `siblingIndex`), `component.add`, `component.remove`, and `property.set`. Existing entities use `{"id":"…"}`; new ones use an earlier `localId`. Reference values may use `localId` with the same kind/type qualifiers as persistent references. `history.undo` or `history.redo` must be the only operation. Script attachments use `script:Class`: a compiled C# class, or a C++ class of the loaded native script library.
 
-The whole batch is validated before application: exact types, finite values, bounds, enums, references, read-only/conditional fields, active variants, dependency closure, conflicts and hierarchy cycles. Conditional or nested variant writes following another change to that entity require a separate batch with fresh tokens. Native/package callbacks without a guaranteed restoration path are rejected before mutation, including affected subtrees that contain such components. Free commands, exports and imports are not batch operations.
+The whole batch is validated before application: exact types, finite values, bounds, enums, references, read-only/conditional fields, active variants, dependency closure, conflicts and hierarchy cycles. Conditional or nested variant writes following another change to that entity require a separate batch with fresh tokens. Free commands, exports and imports are not batch operations.
+
+A batch only touches what undo can restore exactly. Anything else is rejected before mutation with `unsupported_operation`, also when it merely sits in an affected subtree:
+
+- **Built-in components** are supported.
+- **Package components** need a restore contract, declared after registration with `Package::SetRestoreContract<T>` ([Package System](../Packages/Package-System.md#the-package-api-surface)). Undoing a step whose package has since been unloaded fails with `package_unloaded` and leaves the scene and the step unchanged.
+- **C# `IComponent` structs** are supported when their byte layout is known. The contract version is a fingerprint of that layout, so after a hot reload that reorders, retypes or resizes fields, older undo steps fail with `schema_conflict` instead of restoring bytes into the wrong fields. Structs with pointer-sized handle fields and Bolt struct components are rejected.
+- **C++ native scripts** are supported in edit mode: `component.add` attaches a class of the loaded native library and `property.set` writes its authored fields, the values the scene file saves. Undo and redo restore the script and these values, never instance memory or function pointers. An entity whose native script has a live instance (Play mode) is rejected, and loading or unloading the native library between validation and commit is a `revision_conflict`.
 
 Dry runs allocate no entity IDs, invoke no setters/component-add callbacks and create no history entry. A successful effective batch creates one undo entry; undo/redo restores persistent IDs, hierarchy, references and prefab instance data through the editor restoration path. Application failure rolls supported scene state back and preserves dirty state and existing history. Revisions remain monotonic. `rollback_failed` means restoration failed and requires inspecting/recovering the affected scene; it never claims an unchanged scene. Saving is explicit with `save-scene`.
 
 Batches allow 1–128 operations and at most 1 MiB JSON; affected subtree snapshots are capped at 16 MiB. Results include created IDs and before/after revisions. Identical request retries return the cached result for ten minutes, before checking the now-old revision. A changed payload with the same ID fails; expired IDs are not replayed. The session retains at most 4096 IDs / 32 MiB of cached payload/results and rejects further requests at capacity. Use a new ID after dry-run or any changed request.
 
-Failures include `revision_conflict`, `schema_changed`, `entity_not_found`, `component_conflict`, `read_only_property`, `invalid_reference`, `unsupported_operation`, `apply_failed` and `rollback_failed`, with an explanatory `error` and operation index where applicable. Transport/usage failures remain distinct from business failures.
+Failures include `revision_conflict`, `schema_changed`, `entity_not_found`, `component_conflict`, `read_only_property`, `invalid_reference`, `unsupported_operation`, `apply_failed` and `rollback_failed`, with an explanatory `error` and operation index where applicable. Undo and redo add `schema_conflict`, `package_unloaded` and `restore_failed`; a result with `recoveryRequired: true` names the next step, which is `history.recover` sent as the only operation. Transport/usage failures remain distinct from business failures.
 
 ## Quick start
 
@@ -107,7 +114,7 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 
 Positions are `0..1` of the game surface from the top-left, or pixels with `--px` (the pixels of a screenshot taken at the surface size).
 
-The editor adds console commands for authoring checks through `exec`: `editor.undo` and `editor.redo` act like Ctrl+Z / Ctrl+Y on the open scene or prefab, and `editor.brush ...` paints the selected tilemap with the same one-step-per-stroke undo as the Editor View ([Brush tools](Editor.md#brush-tools-tilemaps)). Example: `funke editor select Tilemap`, `funke editor exec "editor.brush stroke -3 0 2 0"`, `funke editor exec editor.undo`.
+The editor adds console commands for authoring checks through `exec`: `editor.undo` and `editor.redo` act like Ctrl+Z / Ctrl+Y on the open scene or prefab, and `editor.brush ...` paints the selected tilemap with the same one-step-per-stroke undo as the Editor View ([Brush tools](Editor.md#brush-tools-tilemaps)). Example: `funke editor select Tilemap`, `funke editor exec "editor.brush stroke -3 0 2 0"`, `funke editor exec editor.undo`. The Package Manager's Install and Update buttons are `package.install <name>` and `package.update <name>`; poll `package.status <name>` until `busy` is false ([Package System](../Packages/Package-System.md#cloud-registry)).
 
 **Options for every command:** `--json` prints the editor's answer as JSON on stdout (errors too). `--timeout <s>` overrides the command's own timeout.
 

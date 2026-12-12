@@ -115,6 +115,19 @@ namespace Funke::Package {
         if (info) info->editorTool = hooks;
     }
 
+    // Opts a component into editor transactions (agent batches, undo/redo); call AFTER RegisterComponent.
+    // The component must round-trip through serialize/deserialize; see ComponentRestoreContract.
+    template <typename TComponent>
+    void SetRestoreContract(ComponentRestoreContract contract) {
+        ComponentInfo* info = SceneManager::GetComponentRegistry().GetInfo<TComponent>();
+        FNK_CORE_ASSERT(info, FunkeErrorCode::InvalidValue,
+            "SetRestoreContract<T>: component type is not registered yet — "
+            "call RegisterComponent / RegisterSerializableComponent first.");
+        FNK_CORE_ASSERT(contract.Version != 0, FunkeErrorCode::InvalidValue,
+            "SetRestoreContract<T>: Version 0 means not opted in.");
+        if (info) info->restoreContract = std::move(contract);
+    }
+
     inline void RegisterEntityPreset(
         const char* menuPath,
         const char* label,

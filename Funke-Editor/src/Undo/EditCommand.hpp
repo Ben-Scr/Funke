@@ -1,9 +1,27 @@
 #pragma once
 #include <string>
 #include <memory>
+#include <stdexcept>
 
 namespace Funke {
 	class Scene;
+	class EditCommand;
+
+	// A command that refuses or fails to restore a state. Code is machine-readable (Editor Bridge):
+	// package_unloaded, package_version_mismatch and restore_rejected leave the scene untouched;
+	// restore_failed means the scene was rolled back to its state before the attempt; recovery_required
+	// means that rollback failed too and Recovery brings the scene back once its cause is fixed.
+	class RestoreError : public std::runtime_error {
+	public:
+		RestoreError(std::string code, const std::string& message, std::shared_ptr<EditCommand> recovery = nullptr)
+			: std::runtime_error(message), m_Code(std::move(code)), m_Recovery(std::move(recovery)) {}
+		const std::string& Code() const { return m_Code; }
+		const std::shared_ptr<EditCommand>& Recovery() const { return m_Recovery; }
+
+	private:
+		std::string m_Code;
+		std::shared_ptr<EditCommand> m_Recovery;
+	};
 
 	// One reversible editor action, pushed onto the UndoStack already applied
 	// (direct manipulations record after the fact, so there is no Execute — Redo

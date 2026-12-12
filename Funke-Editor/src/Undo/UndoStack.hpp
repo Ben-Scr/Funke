@@ -23,7 +23,7 @@ namespace Funke {
 		std::string Undo(Scene& scene);
 		std::string Redo(Scene& scene);
 		void Clear();
-		void RequireRecovery(std::unique_ptr<EditCommand> command, std::string reason);
+		void RequireRecovery(std::shared_ptr<EditCommand> command, std::string reason);
 		bool Recover(Scene& scene);
 		bool NeedsRecovery() const { return m_State && !m_State->RecoveryReason.empty(); }
 		const std::string& RecoveryReason() const { return m_State->RecoveryReason; }
@@ -32,6 +32,8 @@ namespace Funke {
 		bool CanRedo(std::string* reason = nullptr) const;
 		bool HasHistory() const { return m_State && (!m_State->Undo.empty() || !m_State->Redo.empty()); }
 		const std::string& GetLastError() const { return m_LastError; }
+		// RestoreError::Code() of the last failed Undo/Redo; empty for other failures.
+		const std::string& GetLastErrorCode() const { return m_LastErrorCode; }
 
 	private:
 		// Oldest entries drop past this depth; per-drag/per-edit churn would
@@ -48,7 +50,7 @@ namespace Funke {
 		struct State {
 			std::weak_ptr<Scene> Owner;
 			std::string OwnerName;
-			std::unique_ptr<EditCommand> RecoveryCommand;
+			std::shared_ptr<EditCommand> RecoveryCommand;
 			std::string RecoveryReason;
 			std::vector<Entry> Undo;
 			std::vector<Entry> Redo;
@@ -59,6 +61,7 @@ namespace Funke {
 		std::string Apply(Scene& scene, bool redo);
 		std::shared_ptr<State> m_State = std::make_shared<State>();
 		std::string m_LastError;
+		std::string m_LastErrorCode;
 	};
 
 	class SceneUndoHistory {

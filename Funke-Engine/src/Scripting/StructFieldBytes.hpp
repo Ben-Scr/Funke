@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/Export.hpp"
 #include "Inspector/PropertyDescriptor.hpp"
+#include "Scene/ComponentInfo.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -26,4 +27,9 @@ namespace Funke {
 
 	FUNKE_API bool IsSupportedStructField(std::size_t byteCount, const StructFieldSlot& slot);
 	FUNKE_API std::vector<PropertyDescriptor> BuildDynamicFieldProperties(uint32_t typeId, uint32_t byteCount, std::string_view fieldDefs);
+
+	// Editor transactions for a C# IComponent, from the managed "layout:" description (StructFieldLayout.Describe).
+	// Version fingerprints the full byte layout, so a snapshot never lands in a reordered or retyped struct;
+	// an empty or "unrestorable:" layout leaves Version 0 and explains why in Unsupported.
+	FUNKE_API ComponentRestoreContract DynamicRestoreContract(uint32_t byteCount, std::string_view layout);
 }

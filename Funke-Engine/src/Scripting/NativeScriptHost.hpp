@@ -46,6 +46,10 @@ namespace Funke {
 		bool SetFieldValue(NativeScript* script, const std::string& name, const std::string& value) const;
 		std::unordered_map<std::string, std::string> GetFieldValues(const NativeScript* script) const;
 		const std::string& GetDLLPath() const { return m_DllPath; }
+		// Changes with every load and unload, so a caller can tell that the classes and fields it validated may be gone.
+		uint64_t GetLoadGeneration() const { return m_LoadGeneration; }
+		// False for a pointer this host never created or already destroyed (e.g. by an unload); never dereference it then.
+		bool IsLiveInstance(const NativeScript* script) const;
 
 	private:
 		using CreateFn  = NativeScript* (*)(const char*);
@@ -63,6 +67,7 @@ namespace Funke {
 		std::vector<NativeScript*> m_LiveInstances;
 		std::unordered_map<std::string, std::vector<NativeScriptFieldInfo>> m_FieldDefinitions;
 		uint32_t m_CallbackDepth = 0;
+		uint64_t m_LoadGeneration = 0;
 		bool m_DestroyingAll = false;
 	};
 

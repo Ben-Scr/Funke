@@ -1012,27 +1012,35 @@ namespace Funke {
 	}
 
 
+	namespace {
+		// The refusal ReloadManagedAssemblies reported last. A later successful reload clears only that one,
+		// so a compiler error from the last build still blocks Play.
+		std::string s_ManagedReloadError;
+	}
+
 	bool ScriptSystem::ReloadManagedAssemblies()
 	{
 		if (!ScriptEngine::IsInitialized()) {
 			return false;
 		}
-		if (!ScriptEngine::PrepareUserAssembly()) {
-			m_ManagedRebuildError = ScriptEngine::GetLastAssemblyError();
+		const auto refuse = [](std::string error) {
+			s_ManagedReloadError = error;
+			m_ManagedRebuildError = std::move(error);
 			return false;
+		};
+		if (!ScriptEngine::PrepareUserAssembly()) {
+			return refuse(ScriptEngine::GetLastAssemblyError());
 		}
 
 		if (!ScriptEngine::CaptureReloadState()) {
 			ScriptEngine::DiscardPreparedAssembly();
-			m_ManagedRebuildError = "Hot reload capture failed; active instances retained.";
-			return false;
+			return refuse("Hot reload capture failed; active instances retained.");
 		}
 
 		if (!ScriptEngine::PrepareResourceRelease(false)) {
 			ScriptEngine::DiscardPreparedAssembly();
 			ScriptEngine::ClearReloadState();
-			m_ManagedRebuildError = "Hot reload refused: script jobs are still running.";
-			return false;
+			return refuse("Hot reload refused: script jobs are still running.");
 		}
 
 		struct ResumeScriptResources {
@@ -1045,16 +1053,17 @@ namespace Funke {
 		ForEachLoadedScene([](Scene& loadedScene) { TeardownManagedScripts(loadedScene); });
 		if (!ScriptEngine::ReloadAssemblies()) {
 			ScriptEngine::ClearReloadState();
-			if (ScriptEngine::HasUserAssembly()) {
-				InitializeRegisteredGlobalSystems();
-				FNK_ERROR_TAG("ScriptSystem", "User assembly could not be reloaded; scripts continue with the previous working assembly.");
-			}
-			else {
-				FNK_ERROR_TAG("ScriptSystem", "User assembly could not be reloaded; managed scripts are unavailable until the next successful build.");
-			}
-			return false;
+			const bool retained = ScriptEngine::HasUserAssembly();
+			if (retained) InitializeRegisteredGlobalSystems();
+			const char* error = retained
+				? "User assembly could not be reloaded; scripts continue with the previous working assembly."
+				: "User assembly could not be reloaded; managed scripts are unavailable until the next successful build.";
+			FNK_ERROR_TAG("ScriptSystem", "{}", error);
+			return refuse(error);
 		}
 
+		if (!s_ManagedReloadError.empty() && m_ManagedRebuildError == s_ManagedReloadError) m_ManagedRebuildError.clear();
+		s_ManagedReloadError.clear();
 		InitializeRegisteredGlobalSystems();
 		PrefabTemplateCache::Get().InvalidateAll();
 		FNK_INFO_TAG("ScriptSystem", "User assembly reloaded");

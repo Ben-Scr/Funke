@@ -106,6 +106,8 @@ def main() -> None:
             raise RuntimeError(f"Expected one script library, found {libraries}")
         run([exe, "--test-case=Native scripting convenience loads multiple scripts and reloads lifecycle", "--no-skip"],
             mode + "-load", {**os.environ, "FUNKE_NATIVE_TEST_DLL": str(libraries[0])})
+        run([exe, "--test-case=Agent batches add and edit C++ scripts and refuse live native instances", "--no-skip"],
+            mode + "-agent-batch", {**os.environ, "FUNKE_NATIVE_TEST_DLL": str(libraries[0])})
         source = project / "Assets/Gameplay.cpp"
         original = source.read_text(encoding="utf-8")
         try:

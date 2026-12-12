@@ -23,7 +23,20 @@ namespace Funke {
 		std::vector<Json::Value> Entities; // root first; the root carries no parent link
 		std::vector<uint64_t> EntityIds;
 
+		// Package and C# (dynamic) components in Entities. Their payload is restorable only while the same
+		// restore contract version is registered (0 = not opted in; for C# components a layout fingerprint).
+		struct ContractComponent {
+			std::string SerializedName;
+			std::string Owner; // "Package version" or "C# scripts", for messages
+			uint32_t ContractVersion = 0;
+			bool Dynamic = false;
+		};
+		std::vector<ContractComponent> ContractComponents;
+
 		static EntitySubtreeSnapshot Capture(Scene& scene, EntityHandle root);
+		// Throws RestoreError (package_unloaded, package_version_mismatch, schema_conflict, restore_rejected) when this
+		// snapshot cannot be restored now; never changes a scene.
+		void CheckRestorable() const;
 	};
 
 	// Undo step for edits that change which entities/components exist or where they
@@ -46,7 +59,10 @@ namespace Funke {
 		std::string Label() const override { return m_Label; }
 
 	private:
+		// Checks the target state first; a restore that throws rolls the scene back and throws RestoreError.
 		void Apply(Scene& scene, const std::vector<EntitySubtreeSnapshot>& state, const std::vector<uint64_t>& rootOrder,
+			const StructureReferenceState& references) const;
+		void Replace(Scene& scene, const std::vector<EntitySubtreeSnapshot>& state, const std::vector<uint64_t>& rootOrder,
 			const StructureReferenceState& references) const;
 
 		std::string m_Label;

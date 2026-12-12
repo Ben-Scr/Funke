@@ -109,6 +109,13 @@ namespace Funke {
         ++m_generation;
     }
 
+    void ComponentRegistry::SetDynamicRestoreContract(uint32_t typeId, ComponentRestoreContract contract) {
+        const auto found = m_dynamicMap.find(typeId);
+        if (found == m_dynamicMap.end()) throw std::invalid_argument("Unknown dynamic component");
+        found->second.restoreContract = std::move(contract);
+        ++m_generation;
+    }
+
     uint32_t ComponentRegistry::RegisterDynamic(
         const std::string& displayName,
         const std::string& serializedName,

@@ -51,6 +51,13 @@ namespace Funke {
 
 		UndoStack& history = GetUndoStack(scene);
 		InspectorUndoRecorder::Flush(history, true);
+		if (history.NeedsRecovery()) {
+			// A failed restore left the scene between two states; the next Undo/Redo retries the way back.
+			const std::string reason = history.RecoveryReason();
+			if (history.Recover(scene)) ShowHistoryStatus("Scene recovered", "Restored the state before: " + reason + "\nThis scene's undo history was cleared.");
+			else ShowHistoryStatus("Recovery failed", history.GetLastError() + "\nFix the cause (for example load the package again) and press Undo to retry.");
+			return;
+		}
 		const std::string action = redo ? history.Redo(scene) : history.Undo(scene);
 		if (action.empty()) {
 			if (!history.GetLastError().empty()) ShowHistoryStatus(redo ? "Redo blocked" : "Undo blocked",

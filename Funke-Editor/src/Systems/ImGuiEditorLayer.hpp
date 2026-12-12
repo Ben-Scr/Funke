@@ -201,6 +201,10 @@ namespace Funke {
 		void ExecuteReserializeAsync();
 		void ReportReserializeProgress(float progress, std::string_view stage);
 		void RenderPackageManagerPanel();
+		void EnsurePackageManagerInitialized();
+		// `package.*` console commands drive the Package Manager without its window (Editor Bridge `exec`).
+		void RegisterPackageCommands();
+		void UnregisterPackageCommands();
 		void RenderAssetInspector();
 		void RequestEditorAction(PendingEditorAction action, std::string payload = {});
 		bool ProcessPendingEditorAction();

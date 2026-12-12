@@ -262,6 +262,7 @@ namespace Funke {
 		m_HasFn = newHasFn;
 		m_DllPath = sourcePath.string();
 		m_LoadedDllPath = shadowPath;
+		++m_LoadGeneration;
 
 		FNK_CORE_INFO_TAG("NativeScriptHost", "Loaded native script DLL: {}", sourcePath.string());
 		return true;
@@ -280,6 +281,12 @@ namespace Funke {
 		m_DestroyFn = nullptr;
 		m_HasFn = nullptr;
 		m_LoadedDllPath.clear();
+		++m_LoadGeneration;
+	}
+
+	bool NativeScriptHost::IsLiveInstance(const NativeScript* script) const
+	{
+		return script && std::find(m_LiveInstances.begin(), m_LiveInstances.end(), script) != m_LiveInstances.end();
 	}
 
 	bool NativeScriptHost::Reload()

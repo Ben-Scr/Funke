@@ -3,8 +3,11 @@
 
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/PrefabInstanceComponent.hpp"
+#include "Core/PackageHost.hpp"
+#include "Scene/ComponentRegistry.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
+#include "Scene/SceneManager.hpp"
 #include "Serialization/SceneSerializer.hpp"
 
 #include <algorithm>
@@ -92,6 +95,28 @@ namespace Funke {
 			return snapshots;
 		}
 
+		std::string PackageLabel(uint32_t ownerId) {
+			for (const LoadedPackage& package : PackageHost::GetLoaded()) {
+				if (package.OwnerId == ownerId) return package.Version.empty() ? package.Name : package.Name + " " + package.Version;
+			}
+			return "#" + std::to_string(ownerId);
+		}
+
+		// Restored package components reacquire what their snapshot payload cannot carry.
+		void NotifyRestored(Scene& scene, const EntitySubtreeSnapshot& snapshot) {
+			const auto& registry = SceneManager::GetComponentRegistryOrBuiltIn();
+			for (const auto& component : snapshot.ContractComponents) {
+				const ComponentInfo* info = registry.FindBySerializedName(component.SerializedName);
+				if (!info || !info->restoreContract.OnRestored || !info->has) continue;
+				for (uint64_t id : snapshot.EntityIds) {
+					EntityHandle handle = entt::null;
+					if (!scene.TryResolveEntityRef(id, handle) || !scene.IsValid(handle)) continue;
+					const Entity entity = scene.GetEntity(handle);
+					if (info->has(entity)) info->restoreContract.OnRestored(entity);
+				}
+			}
+		}
+
 		void DestroyById(Scene& scene, uint64_t id) {
 			EntityHandle handle = entt::null;
 			if (id != 0 && scene.TryResolveEntityRef(id, handle) && scene.IsValid(handle)) {
@@ -162,8 +187,21 @@ namespace Funke {
 		std::vector<EntityHandle> subtree;
 		CollectSubtree(scene, root, subtree);
 		snapshot.Entities.reserve(subtree.size());
+		const auto& registry = SceneManager::GetComponentRegistryOrBuiltIn();
 		for (EntityHandle entity : subtree) {
 			snapshot.Entities.push_back(SceneSerializer::SerializeEntityFull(scene, entity));
+			if (snapshot.Entities.back().IsObject()) {
+				for (const auto& [name, value] : snapshot.Entities.back().GetObject()) {
+					(void)value;
+					const ComponentInfo* info = registry.FindBySerializedName(name);
+					if (!info || (info->ownerId == 0 && !info->isDynamic)) continue;
+					if (std::none_of(snapshot.ContractComponents.begin(), snapshot.ContractComponents.end(),
+						[&](const auto& known) { return known.SerializedName == name; })) {
+						snapshot.ContractComponents.push_back({ name, info->isDynamic ? std::string("C# scripts") : PackageLabel(info->ownerId),
+							info->restoreContract.Version, info->isDynamic });
+					}
+				}
+			}
 			if (scene.HasComponent<PrefabInstanceComponent>(entity)) {
 				snapshot.Entities.back().AddMember("SourceEntityId",
 					Json::Value(std::to_string(scene.GetComponent<PrefabInstanceComponent>(entity).SourceEntityId)));
@@ -183,6 +221,43 @@ namespace Funke {
 		return snapshot;
 	}
 
+	void EntitySubtreeSnapshot::CheckRestorable() const {
+		const auto& registry = SceneManager::GetComponentRegistryOrBuiltIn();
+		for (const auto& component : ContractComponents) {
+			const std::string& name = component.SerializedName;
+			const ComponentInfo* info = registry.FindBySerializedName(name);
+			if (component.Dynamic && (!info || info->restoreContract.Version != component.ContractVersion)) {
+				// Restoring these bytes into another layout would corrupt every field after the change.
+				throw RestoreError("schema_conflict", "C# component '" + name + (info
+					? "' changed its field layout since this step was recorded; restore the previous script version to restore it"
+					: "' is no longer registered (a hot reload removed it or its registration failed)"));
+			}
+			if (!info) {
+				// The scene loader would skip the payload silently and lose the component.
+				throw RestoreError("package_unloaded", "Component '" + name + "' of package " + component.Owner
+					+ " is no longer registered; load the package again to restore this step");
+			}
+			if (info->restoreContract.Version != component.ContractVersion) {
+				throw RestoreError("package_version_mismatch", "Component '" + name + "' was recorded with restore contract "
+					+ std::to_string(component.ContractVersion) + " of package " + component.Owner + "; the loaded package ("
+					+ PackageLabel(info->ownerId) + ") has contract " + std::to_string(info->restoreContract.Version));
+			}
+			if (!info->restoreContract.Validate) continue;
+			for (const Json::Value& entity : Entities) {
+				const Json::Value* payload = entity.FindMember(name);
+				if (!payload) continue;
+				std::string error;
+				bool valid = false;
+				try { valid = info->restoreContract.Validate(*payload, error); }
+				catch (const std::exception& thrown) { error = thrown.what(); }
+				if (!valid) {
+					throw RestoreError("restore_rejected", component.Owner + " refused to restore component '" + name
+						+ "': " + (error.empty() ? std::string("invalid snapshot") : error));
+				}
+			}
+		}
+	}
+
 	StructureEditCommand::StructureEditCommand(std::string label,
 		std::vector<EntitySubtreeSnapshot> before,
 		std::vector<EntitySubtreeSnapshot> after,
@@ -194,6 +269,45 @@ namespace Funke {
 
 	void StructureEditCommand::Apply(Scene& scene, const std::vector<EntitySubtreeSnapshot>& state, const std::vector<uint64_t>& rootOrder,
 		const StructureReferenceState& references) const {
+		for (const EntitySubtreeSnapshot& snapshot : state) snapshot.CheckRestorable();
+
+		// The scene as it is now, so a restore that throws halfway can be undone.
+		std::vector<EntityHandle> currentRoots;
+		for (const auto* side : { &m_Before, &m_After }) {
+			for (const EntitySubtreeSnapshot& snapshot : *side) {
+				EntityHandle handle = entt::null;
+				if (snapshot.RootId != 0 && scene.TryResolveEntityRef(snapshot.RootId, handle) && scene.IsValid(handle)) currentRoots.push_back(handle);
+			}
+		}
+		std::vector<EntitySubtreeSnapshot> current = CaptureTopLevel(scene, currentRoots);
+		std::vector<uint64_t> currentOrder = RootIds(scene);
+		StructureReferenceState currentReferences = CaptureStructureReferences(scene);
+		const bool wasDirty = scene.IsDirty();
+		const bool wasUiDirty = scene.IsUIDirty();
+		const auto fixupStart = scene.GetPendingEntityRefFixupCount();
+		try {
+			Replace(scene, state, rootOrder, references);
+		}
+		catch (const std::exception& error) {
+			scene.DiscardPendingEntityRefFixupsFrom(fixupStart);
+			try {
+				Replace(scene, current, currentOrder, currentReferences);
+				if (!wasDirty) scene.ClearDirty();
+				if (!wasUiDirty) scene.ClearUIDirty();
+			}
+			catch (const std::exception& rollbackError) {
+				scene.DiscardPendingEntityRefFixupsFrom(fixupStart);
+				auto recovery = std::make_shared<StructureEditCommand>(m_Label, std::move(current), state,
+					std::move(currentOrder), rootOrder, std::move(currentReferences), references);
+				throw RestoreError("recovery_required", std::string(error.what()) + "; rolling back failed too: " + rollbackError.what()
+					+ ". Recovery restores the state before this step once the cause is fixed", std::move(recovery));
+			}
+			throw RestoreError("restore_failed", std::string(error.what()) + "; the scene was rolled back to its state before this step");
+		}
+	}
+
+	void StructureEditCommand::Replace(Scene& scene, const std::vector<EntitySubtreeSnapshot>& state, const std::vector<uint64_t>& rootOrder,
+		const StructureReferenceState& references) const {
 		for (const EntitySubtreeSnapshot& snapshot : m_Before) DestroyById(scene, snapshot.RootId);
 		for (const EntitySubtreeSnapshot& snapshot : m_After) DestroyById(scene, snapshot.RootId);
 
@@ -202,6 +316,7 @@ namespace Funke {
 		RestoreRootOrder(scene, rootOrder);
 		scene.RunPendingEntityRefFixups();
 		RestoreStructureReferences(scene, references);
+		for (const EntitySubtreeSnapshot& snapshot : state) NotifyRestored(scene, snapshot);
 		scene.MarkDirty();
 	}
 
@@ -235,6 +350,7 @@ namespace Funke {
 			}
 		}
 		for (const auto& root : arriving.Roots) {
+			root.CheckRestorable();
 			for (uint64_t id : root.EntityIds) {
 				EntityHandle handle = entt::null;
 				if (to.TryResolveEntityRef(id, handle)) throw std::runtime_error("Target entity identity already exists");

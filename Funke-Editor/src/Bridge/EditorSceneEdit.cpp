@@ -8,8 +8,11 @@
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
+#include "Scripting/ScriptBindings.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptComponentInspector.hpp"
+#include "Scripting/NativeScriptFieldProperties.hpp"
+#include "Scripting/NativeScriptHost.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Undo/StructureEditCommand.hpp"
 #include "Undo/UndoStack.hpp"
@@ -34,6 +37,16 @@ namespace Funke::EditorSceneEdit {
 			result.AddMember("operationIndex", static_cast<uint64_t>(index));
 			return result;
 		}
+		// Package and C# (dynamic) components take part only through their ComponentRestoreContract.
+		std::string RestorationRefusal(const ComponentInfo& info) {
+			if (info.IsBoltStruct()) return "Bolt struct component '" + info.serializedName + "' has no transactional restoration path";
+			if (info.restoreContract.Version != 0) return {};
+			if (info.isDynamic) return "C# component '" + info.serializedName + "' cannot be restored: "
+				+ (info.restoreContract.Unsupported.empty() ? std::string("its byte layout is unknown") : info.restoreContract.Unsupported);
+			if (info.ownerId != 0)
+				return "Package component '" + info.serializedName + "' does not declare a restore contract (Package::SetRestoreContract)";
+			return {};
+		}
 		std::string Key(const Json::Value* reference) {
 			if (!reference || !reference->IsObject()) return {};
 			const std::string local = Text(*reference, "localId"), id = Text(*reference, "id");
@@ -51,6 +64,7 @@ namespace Funke::EditorSceneEdit {
 			std::string Kind, EntityKey, ParentKey, Name, Component, Property;
 			std::string ReferenceKey;
 			PropertyValue Value;
+			bool NativeScript = false;
 			int Sibling = -1;
 		};
 		std::vector<EntityHandle> Roots(Scene& scene) {
@@ -70,8 +84,17 @@ namespace Funke::EditorSceneEdit {
 			}
 			return nullptr;
 		}
+		bool HasNativeScript(const Entity& entity, const std::string& className) {
+			if (!entity.IsValid() || !entity.HasComponent<ScriptComponent>()) return false;
+			const auto& scripts = entity.GetComponent<ScriptComponent>().Scripts;
+			return std::any_of(scripts.begin(), scripts.end(), [&](const auto& script) { return script.GetType() == ScriptType::Native && script.GetClassName() == className; });
+		}
 		PropertyDescriptor ResolveProperty(Entity entity, const std::string& component, const std::string& path) {
-			if (component.starts_with("script:")) {
+			if (component.starts_with("script:") && HasNativeScript(entity, component.substr(7))) {
+				const auto properties = BuildNativeScriptFieldProperties(component.substr(7));
+				if (const auto* property = FindProperty(properties, path)) return *property;
+			}
+			else if (component.starts_with("script:")) {
 				for (const auto& section : GetScriptInspectionProperties(entity)) if (section.Name == component) {
 					if (const auto* property = FindProperty(section.Properties, path)) return *property;
 				}
@@ -119,6 +142,8 @@ namespace Funke::EditorSceneEdit {
 		if (history.NeedsRecovery()) return Fail("recovery_required", history.RecoveryReason(), 0);
 		const uint64_t validatedRevision = scene.GetRevision();
 		const uint64_t validatedSchema = SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration();
+		// Native field descriptors come from the loaded script DLL; a load or unload invalidates the plan.
+		const uint64_t validatedNative = ScriptSystem::GetNativeHost().GetLoadGeneration();
 		for (const auto& expected : {std::pair{"expectedRevision", validatedRevision}, std::pair{"expectedSchema", validatedSchema}}) {
 			if (const auto* value = request.FindMember(expected.first)) {
 				const bool matches = value->IsString() ? value->AsStringOr() == std::to_string(expected.second)
@@ -139,7 +164,15 @@ namespace Funke::EditorSceneEdit {
 				result.AddMember("dryRun", dryRun);
 				if (available && !dryRun) {
 					const std::string label = redo ? history.Redo(scene) : history.Undo(scene);
-					if (label.empty()) return Fail("history_failed", "History restoration failed; inspect the scene before continuing", 0);
+					if (label.empty()) {
+						const std::string& code = history.GetLastErrorCode();
+						auto failed = Fail(code.empty() ? "history_failed" : code, history.GetLastError().empty()
+							? "History restoration failed; inspect the scene before continuing" : history.GetLastError(), 0);
+						failed.AddMember("recoveryRequired", history.NeedsRecovery());
+						if (history.NeedsRecovery()) failed.AddMember("recovery", "Fix the cause, then send history.recover to restore the state before this step");
+						else if (!code.empty()) failed.AddMember("recovery", "The scene is unchanged and the step stays in the history; retry after fixing the cause (for a package: load it with the recorded restore contract)");
+						return failed;
+					}
 					result.AddMember("label", label);
 				}
 				return result;
@@ -201,7 +234,13 @@ namespace Funke::EditorSceneEdit {
 				else if (operation.Kind == "component.add" || operation.Kind == "component.remove") {
 					if (operation.Component.starts_with("script:")) {
 						if (operation.Kind == "component.add") {
-							if (GetScriptClassProperties(operation.Component.substr(7)).empty()) return Fail("unsupported_operation", "Expected an inspectable managed script class", index);
+							const std::string className = operation.Component.substr(7);
+							if (GetScriptClassProperties(className).empty()) {
+								// Only the class and its authored field text are restored; the loaded DLL must know the class.
+								auto& host = ScriptSystem::GetNativeHost();
+								if (!host.IsLoaded() || !host.HasClass(className)) return Fail("unsupported_operation", "Expected an inspectable managed script class or a C++ script class of the loaded native library", index);
+								operation.NativeScript = true;
+							}
 							entity.Scripts.insert(operation.Component);
 						}
 						else if (entity.Scripts.erase(operation.Component) == 0) return Fail("component_not_found", "Script is not attached", index);
@@ -213,7 +252,8 @@ namespace Funke::EditorSceneEdit {
 					if (!info) return Fail("component_not_found", "Unknown registered component", index);
 					static const std::set<std::string> legacyNames{ "RectTransform2D", "name", "TextRenderer", "Image", "AudioSource", "Rigidbody2D", "BoxCollider2D", "CircleCollider2D", "PolygonCollider2D" };
 					const bool legacySerialization = legacyNames.contains(operation.Component);
-					if (info->ownerId || info->isDynamic || (!legacySerialization && !info->serializeArchive && (!info->serialize || !info->deserialize))) return Fail("unsupported_operation", "Component does not have a supported built-in restoration path", index);
+					if (const auto refusal = RestorationRefusal(*info); !refusal.empty()) return Fail("unsupported_operation", refusal, index);
+					if (!legacySerialization && !info->serializeArchive && (!info->serialize || !info->deserialize)) return Fail("unsupported_operation", "Component does not have a supported built-in restoration path", index);
 					if (operation.Kind == "component.add") {
 						std::vector<uint32_t> additions;
 						std::string error;
@@ -237,7 +277,8 @@ namespace Funke::EditorSceneEdit {
 						try {
 							if (entity.Existing.IsValid() && entity.Existing.HasComponent<ScriptComponent>() && entity.Existing.GetComponent<ScriptComponent>().HasScript(operation.Component.substr(7))) descriptor = ResolveProperty(entity.Existing, operation.Component, operation.Property);
 							else {
-								const auto properties = GetScriptClassProperties(operation.Component.substr(7));
+								auto properties = GetScriptClassProperties(operation.Component.substr(7));
+								if (properties.empty()) properties = BuildNativeScriptFieldProperties(operation.Component.substr(7));
 								const auto* property = FindProperty(properties, operation.Property);
 								if (!property) return Fail("property_not_found", "Unknown script field", index);
 								descriptor = *property;
@@ -248,7 +289,7 @@ namespace Funke::EditorSceneEdit {
 					else {
 						const auto* info = registry.FindBySerializedName(operation.Component);
 						if (!info || std::find(entity.Components.begin(), entity.Components.end(), info) == entity.Components.end()) return Fail("component_not_found", "Component is not present in the planned state", index);
-						if (info->ownerId || info->isDynamic) return Fail("unsupported_operation", "Package callback restoration is not supported", index);
+						if (const auto refusal = RestorationRefusal(*info); !refusal.empty()) return Fail("unsupported_operation", refusal, index);
 						const bool nested = operation.Property.find('.') != std::string::npos;
 						if (nested && std::any_of(plan.begin(), plan.end(), [&](const auto& previous) { return previous.EntityKey == operation.EntityKey; })) return Fail("unsupported_operation", "Variant fields require a separate batch after earlier changes to this entity", index);
 						const auto* property = FindProperty(info->properties, operation.Property, &entity.Existing);
@@ -274,6 +315,7 @@ namespace Funke::EditorSceneEdit {
 						if (found == target.Components.end()) return Fail("invalid_reference", "Local target lacks the requested component", index);
 						if (!descriptor.Metadata.ComponentTypeName.empty() && descriptor.Metadata.ComponentTypeName != (*found)->serializedName && descriptor.Metadata.ComponentTypeName != (*found)->displayName) return Fail("invalid_reference_type", "Local target has the wrong component type", index);
 					}
+					if (!descriptor.Set || descriptor.Metadata.ReadOnly) return Fail("read_only", "Property is read-only", index);
 					if (!PropertyValidation::Validate(entity.Existing.IsValid() ? &entity.Existing : nullptr, descriptor, operation.Value, error)) return Fail(error, "Property validation failed", index);
 				}
 				else return Fail("unsupported_operation", "Unknown operation", index);
@@ -306,10 +348,15 @@ namespace Funke::EditorSceneEdit {
 			if (snapshotBytes > 16 * 1024 * 1024) return Fail("batch_limit_exceeded", "Affected subtrees exceed the 16 MiB transaction snapshot limit", 0);
 			for (const auto id : snapshot.EntityIds) {
 				const auto& entity = entities.at(std::to_string(id));
-				for (const auto* info : entity.Components) if (info->ownerId || info->isDynamic) return Fail("unsupported_operation", "An affected subtree contains a package component without guaranteed restoration", 0);
+				for (const auto* info : entity.Components) if (const auto refusal = RestorationRefusal(*info); !refusal.empty())
+					return Fail("unsupported_operation", "An affected subtree cannot be restored: " + refusal, 0);
 				if (entity.Existing.HasComponent<ScriptComponent>()) for (const auto& script : entity.Existing.GetComponent<ScriptComponent>().Scripts)
-					if (script.GetType() == ScriptType::Native) return Fail("unsupported_operation", "Native script callback restoration is not supported in an affected subtree", 0);
+					if (script.GetType() == ScriptType::Native && HasLiveNativeScript(entity.Existing, script.GetClassName()))
+						return Fail("unsupported_operation", "Native script '" + script.GetClassName() + "' has a live instance whose runtime state cannot be restored; edit it outside Play mode", 0);
 			}
+			// Rollback and undo restore this snapshot; refuse now rather than after the change.
+			try { snapshot.CheckRestorable(); }
+			catch (const RestoreError& error) { return Fail(error.Code(), error.what(), 0); }
 			roots.push_back(root);
 		}
 		result.AddMember("ok", true);
@@ -319,8 +366,9 @@ namespace Funke::EditorSceneEdit {
 		result.AddMember("validatedSchema", validatedSchema);
 		if (dryRun) return result;
 		if (beforeApply) beforeApply();
-		if (scene.GetRevision() != validatedRevision || SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration() != validatedSchema)
-			return Fail("revision_conflict", "Scene or component schema changed before commit", 0);
+		if (scene.GetRevision() != validatedRevision || SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration() != validatedSchema
+			|| ScriptSystem::GetNativeHost().GetLoadGeneration() != validatedNative)
+			return Fail("revision_conflict", "Scene, component schema or native script library changed before commit", 0);
 		const bool dirty = scene.IsDirty(), uiDirty = scene.IsUIDirty();
 		StructureEditRecorder recorder(scene, roots, "Agent scene batch");
 		std::map<std::string, Entity> actual;
@@ -352,11 +400,13 @@ namespace Funke::EditorSceneEdit {
 					else if (operation.Kind == "component.add") {
 						if (operation.Component.starts_with("script:")) {
 							if (!entity.HasComponent<ScriptComponent>()) entity.AddComponent<ScriptComponent>();
-							entity.GetComponent<ScriptComponent>().AddScript(operation.Component.substr(7));
+							entity.GetComponent<ScriptComponent>().AddScript(operation.Component.substr(7), operation.NativeScript ? ScriptType::Native : ScriptType::Managed);
 						}
 						else {
 							const auto* info = registry.FindBySerializedName(operation.Component);
-							if (!info || !registry.AddWithDependencies(entity, *info)) throw std::runtime_error("Component addition failed");
+							// A C# component also needs its entry in the script list, which scene files and snapshots save it from.
+							const bool added = info && (info->isDynamic ? ScriptBindings::AddComponent(entity, *info) : registry.AddWithDependencies(entity, *info));
+							if (!added) throw std::runtime_error("Component addition failed");
 						}
 					}
 					else if (operation.Kind == "component.remove") {
@@ -369,7 +419,8 @@ namespace Funke::EditorSceneEdit {
 						else {
 						const auto* info = registry.FindBySerializedName(operation.Component);
 						if (!info || !info->remove) throw std::runtime_error("Component descriptor disappeared");
-						info->remove(entity);
+						if (info->isDynamic) ScriptBindings::RemoveComponent(entity, *info, false);
+						else info->remove(entity);
 						if (info->has(entity)) throw std::runtime_error("Component removal failed");
 						}
 					}
@@ -406,7 +457,10 @@ namespace Funke::EditorSceneEdit {
 			}
 			catch (const std::exception& rollbackError) {
 				history.RequireRecovery(std::move(rollback), std::string("Apply failed: ") + error.what() + "; scene recovery required: " + rollbackError.what());
-				return Fail("rollback_failed", std::string(error.what()) + "; recovery failed: " + rollbackError.what(), index);
+				auto failed = Fail("rollback_failed", std::string(error.what()) + "; recovery failed: " + rollbackError.what(), index);
+				failed.AddMember("recoveryRequired", true);
+				failed.AddMember("recovery", "Fix the cause, then send history.recover to restore the state before this batch");
+				return failed;
 			}
 		}
 	}

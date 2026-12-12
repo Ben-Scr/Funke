@@ -186,6 +186,19 @@ namespace Funke {
 		const DynamicComponentStorage* m_DynamicOwner = nullptr;
 	};
 
+	// Opt-in that lets editor transactions (Editor Bridge batches, their undo and redo) snapshot and
+	// restore a package component. The snapshot is the component's serialize output.
+	struct ComponentRestoreContract {
+		// Zero = not opted in. Bump it when an older snapshot payload can no longer be restored.
+		uint32_t Version = 0;
+		// Refuses a snapshot payload before the scene changes, e.g. when an external resource it names is gone.
+		InlineFunction<bool(const Json::Value& payload, std::string& error)> Validate;
+		// Runs once the component was restored from a snapshot, to reacquire external resources.
+		InlineFunction<void(Entity)> OnRestored;
+		// Why Version is zero, when the engine decided it (C# components with unrestorable fields).
+		std::string Unsupported;
+	};
+
 	struct ComponentInfo {
 		std::string displayName;
 		std::string serializedName;
@@ -291,6 +304,8 @@ namespace Funke {
 
 		// Non-zero for native package registrations; ComponentRegistry::UnregisterOwner drops them before the package module unloads.
 		uint32_t ownerId = 0;
+		// Package components take part in editor transactions only with restoreContract.Version != 0.
+		ComponentRestoreContract restoreContract;
 
 		// Engine feature module that owns the component; the editor hides it while the module is inactive.
 		std::optional<EngineModule> engineModule;

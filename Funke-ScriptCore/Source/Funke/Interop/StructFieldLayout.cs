@@ -24,6 +24,35 @@ internal static class StructFieldLayout
         return size == RuntimeSize(type) ? slots : null;
     }
 
+    /// <summary>
+    /// Every field of the struct (hidden ones included) as "path:type@offset+size;", or null when the layout cannot be
+    /// computed. A field whose bytes mean nothing after a restore (nint, nuint) yields "unrestorable:path". Editor
+    /// transactions restore component bytes only while this description is unchanged.
+    /// </summary>
+    internal static string? Describe(Type type)
+    {
+        var slots = Compute(type);
+        if (slots == null) return null;
+        var text = new System.Text.StringBuilder();
+        text.Append("size=").Append(RuntimeSize(type)).Append(';');
+        return AppendFields(type, "", slots, text) is { } unrestorable ? "unrestorable:" + unrestorable : text.ToString();
+    }
+
+    private static string? AppendFields(Type type, string prefix, Dictionary<string, Slot> slots, System.Text.StringBuilder text)
+    {
+        foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                     .OrderBy(f => f.MetadataToken))
+        {
+            string path = prefix + field.Name;
+            Type fieldType = field.FieldType.IsEnum ? Enum.GetUnderlyingType(field.FieldType) : field.FieldType;
+            if (fieldType == typeof(nint) || fieldType == typeof(nuint)) return path;
+            Slot slot = slots[path];
+            text.Append(path).Append(':').Append(field.FieldType.FullName).Append('@').Append(slot.Offset).Append('+').Append(slot.Size).Append(';');
+            if (!fieldType.IsPrimitive && AppendFields(fieldType, path + ".", slots, text) is { } nested) return nested;
+        }
+        return null;
+    }
+
     internal static int RuntimeSize(Type type) =>
         (int)typeof(Unsafe).GetMethod(nameof(Unsafe.SizeOf))!.MakeGenericMethod(type).Invoke(null, null)!;
 

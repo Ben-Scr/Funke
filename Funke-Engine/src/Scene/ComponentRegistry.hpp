@@ -274,6 +274,7 @@ namespace Funke {
             uint32_t alignment);
 
         FUNKE_API void SetDynamicProperties(uint32_t typeId, std::vector<PropertyDescriptor> properties);
+        FUNKE_API void SetDynamicRestoreContract(uint32_t typeId, ComponentRestoreContract contract);
 
         // Dynamics live outside EnTT pools so on_destroy won't fire; call before m_Registry.destroy().
         FUNKE_API void ScrubEntity(const entt::registry& registry, EntityHandle e);

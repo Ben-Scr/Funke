@@ -72,6 +72,7 @@ namespace Funke {
 	bool UndoStack::CanRedo(std::string* reason) const { return CanApply(m_State, true, reason); }
 
 	std::string UndoStack::Apply(Scene& scene, bool redo) {
+		m_LastErrorCode.clear();
 		if (!CanApply(m_State, redo, &m_LastError)) return {};
 		auto& from = redo ? m_State->Redo : m_State->Undo;
 		auto& to = redo ? m_State->Undo : m_State->Redo;
@@ -89,6 +90,18 @@ namespace Funke {
 		try {
 			if (redo) entry.Command->Redo(scene);
 			else entry.Command->Undo(scene);
+		}
+		catch (const RestoreError& error) {
+			FNK_CORE_ERROR_TAG("Undo", "{} failed ({}): {}", label, error.Code(), error.what());
+			if (error.Recovery()) {
+				// The scene is between states; nothing else may be recorded until Recover() succeeds.
+				RequireRecovery(error.Recovery(), label + ": " + error.what());
+			}
+			else {
+				m_LastError = label + ": " + error.what();
+			}
+			m_LastErrorCode = error.Code();
+			return {};
 		}
 		catch (const std::exception& error) {
 			m_LastError = label + ": " + error.what();
@@ -109,7 +122,7 @@ namespace Funke {
 	std::string UndoStack::Undo(Scene& scene) { return Apply(scene, false); }
 	std::string UndoStack::Redo(Scene& scene) { return Apply(scene, true); }
 
-	void UndoStack::RequireRecovery(std::unique_ptr<EditCommand> command, std::string reason) {
+	void UndoStack::RequireRecovery(std::shared_ptr<EditCommand> command, std::string reason) {
 		m_State->RecoveryCommand = std::move(command);
 		m_State->RecoveryReason = std::move(reason);
 		m_LastError = m_State->RecoveryReason;
@@ -128,6 +141,7 @@ namespace Funke {
 
 	void UndoStack::Clear() {
 		m_LastError.clear();
+		m_LastErrorCode.clear();
 		if (!m_State) m_State = std::make_shared<State>();
 		m_State->Undo.clear();
 		m_State->Redo.clear();

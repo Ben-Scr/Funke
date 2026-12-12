@@ -47,6 +47,7 @@
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #if FUNKE_WITH_PHYSICS3D
+#include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #endif
 #if FUNKE_WITH_PHYSICS3D
@@ -127,6 +128,7 @@ namespace Funke {
 			SetIcon<SphereCollider3DComponent>(registry, "collider_sphere_3d");
 			SetIcon<CapsuleCollider3DComponent>(registry, "collider_capsule_3d");
 			SetIcon<MeshCollider3DComponent>(registry, "collider_mesh_3d");
+			SetIcon<CharacterController3DComponent>(registry, "collider_capsule_3d");
 #endif
 #endif
 		}
@@ -242,6 +244,13 @@ namespace Funke {
 		DeclareDependency<SphereCollider3DComponent,  Transform3DComponent>(registry);
 		DeclareDependency<CapsuleCollider3DComponent, Transform3DComponent>(registry);
 		DeclareDependency<MeshCollider3DComponent,    Transform3DComponent>(registry);
+		DeclareDependency<CharacterController3DComponent, Transform3DComponent>(registry);
+		// The controller moves its own capsule; a body or collider on the same entity would block it.
+		DeclareConflict<CharacterController3DComponent, Rigidbody3DComponent>(registry);
+		DeclareConflict<CharacterController3DComponent, BoxCollider3DComponent>(registry);
+		DeclareConflict<CharacterController3DComponent, SphereCollider3DComponent>(registry);
+		DeclareConflict<CharacterController3DComponent, CapsuleCollider3DComponent>(registry);
+		DeclareConflict<CharacterController3DComponent, MeshCollider3DComponent>(registry);
 #endif
 
 		// ── Particles 3D ────────────────────────────────────────────
