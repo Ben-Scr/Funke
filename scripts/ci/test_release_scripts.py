@@ -178,7 +178,7 @@ class DevelopmentRunnerTests(unittest.TestCase):
             with self.subTest(host=host):
                 result = subprocess.run(
                     [host, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
-                    capture_output=True, text=True, timeout=60,
+                    capture_output=True, text=True, errors="replace", timeout=60,
                 )
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -623,6 +623,11 @@ finally {
 """
 
 
+def powershell_environment() -> dict[str, str]:
+    # A pwsh 7 parent leaks its PSModulePath, so Windows PowerShell 5.1 cannot autoload Get-FileHash.
+    return {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+
+
 def find_signtool() -> Path | None:
     roots = [Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits/10/bin"]
     candidates = sorted((path for root in roots if root.is_dir() for path in root.glob("*/x64/signtool.exe")), reverse=True)
@@ -641,7 +646,8 @@ class ReleaseSignatureVerificationTests(unittest.TestCase):
         fixture.write_text(SIGNED_FIXTURE_SCRIPT, encoding="utf-8")
         result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                                  "-File", str(fixture), "-Root", str(cls.root), "-SignTool", str(find_signtool())],
-                                capture_output=True, text=True, errors="replace", timeout=120)
+                                capture_output=True, text=True, errors="replace", timeout=120,
+                                env=powershell_environment())
         if result.returncode:
             cls.temporary.cleanup()
             raise AssertionError(result.stdout + result.stderr)
@@ -659,7 +665,7 @@ class ReleaseSignatureVerificationTests(unittest.TestCase):
             results.append(subprocess.run(
                 [host, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(VERIFY_RELEASE_SCRIPT),
                  "-ArchivePath", str(path), "-ChecksumPath", checksum or f"{path}.sha256", *arguments],
-                capture_output=True, text=True, errors="replace", timeout=60))
+                capture_output=True, text=True, errors="replace", timeout=60, env=powershell_environment()))
         return results
 
     def assert_rejected(self, message: str, artifact: str, *arguments: str, checksum: str | None = None) -> None:

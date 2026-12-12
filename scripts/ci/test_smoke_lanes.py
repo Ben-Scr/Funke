@@ -21,7 +21,8 @@ class BoundLaneCaseTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        # resolve(): Windows runners hand out 8.3 temp paths (RUNNER~1) that the harness expands.
+        self.root = Path(temporary.name).resolve()
 
     def receipt(self, platform: str, artifact: dict) -> Path:
         path = self.root / "build-proof" / "build-evidence.json"

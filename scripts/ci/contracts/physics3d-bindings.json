@@ -64,13 +64,13 @@
     },
     {
       "name": "Physics3D_RaycastMasked",
-      "index": 1020,
+      "index": 1022,
       "native": "int(*Physics3D_RaycastMasked)(floatox,floatoy,floatoz,floatdx,floatdy,floatdz,floatmaxDistance,uint64_tmask,intincludeTriggers,uint64_t*hitEntityID,float*hitValues,intcount);",
       "managed": "publicdelegate*unmanaged<float,float,float,float,float,float,float,ulong,int,ulong*,float*,int,int>Physics3D_RaycastMasked;"
     },
     {
       "name": "Physics3D_CheckSphere",
-      "index": 1021,
+      "index": 1023,
       "native": "int(*Physics3D_CheckSphere)(floatx,floaty,floatz,floatradius,uint64_tmask,intincludeTriggers);",
       "managed": "publicdelegate*unmanaged<float,float,float,float,ulong,int,int>Physics3D_CheckSphere;"
     },
@@ -100,13 +100,13 @@
     },
     {
       "name": "Physics3D_Cast",
-      "index": 1064,
+      "index": 1066,
       "native": "int(*Physics3D_Cast)(intkind,constfloat*shape,floatdx,floatdy,floatdz,floatmaxDistance,uint64_tmask,intflags,uint64_tignoreEntity,void*hits,intcapacity);",
       "managed": "publicdelegate*unmanaged<int,float*,float,float,float,float,ulong,int,ulong,void*,int,int>Physics3D_Cast;"
     },
     {
       "name": "Physics3D_Overlap",
-      "index": 1065,
+      "index": 1067,
       "native": "int(*Physics3D_Overlap)(intkind,constfloat*shape,uint64_tmask,intflags,uint64_tignoreEntity,uint64_t*hitEntityIDs,intcapacity);",
       "managed": "publicdelegate*unmanaged<int,float*,ulong,int,ulong,ulong*,int,int>Physics3D_Overlap;"
     }

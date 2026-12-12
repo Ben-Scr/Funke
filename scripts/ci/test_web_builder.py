@@ -23,7 +23,8 @@ class WebBuilderTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="Funke Web Grüße ")
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        # resolve(): Windows runners hand out 8.3 temp paths (RUNNER~1) that the builder expands.
+        self.root = Path(self.temporary.name).resolve()
         self.content = self.root / "content"
         self.content.mkdir()
         self.request = web.BuildRequest(

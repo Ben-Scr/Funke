@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import json
 from pathlib import Path
+import re
 import struct
 import subprocess
 import tempfile
@@ -189,7 +190,8 @@ function Get-AuthenticodeSignature {{
             )
             if expected_error:
                 self.assertNotEqual(result.returncode, 0, result.stdout)
-                self.assertIn(expected_error, result.stderr)
+                # Windows PowerShell hard-wraps error records at the console width.
+                self.assertIn(expected_error, re.sub(r"\s+", " ", result.stderr))
                 self.assertIn("funke.exe", result.stderr)
             else:
                 self.assertEqual(result.returncode, 0, result.stderr)

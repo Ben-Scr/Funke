@@ -601,12 +601,13 @@ def main(argv=None) -> int:
         return 2
     result = evidence_result(args)
     try:
+        # Provenance first: a receipt for another export fails even where Pillow is missing.
+        result["artifact"] = artifact_identity(args)
+        provenance = build_provenance(args, result["artifact"])
         try:
             from PIL import Image  # noqa: F401
         except ImportError as error:
             raise UnavailableToolError("Pixel validation requires Pillow: python -m pip install Pillow") from error
-        result["artifact"] = artifact_identity(args)
-        provenance = build_provenance(args, result["artifact"])
         if provenance is not None:
             result.update(provenance)
             result["evidenceLevels"]["real_build"] = {

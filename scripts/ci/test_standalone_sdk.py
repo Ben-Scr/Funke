@@ -217,7 +217,8 @@ class StandaloneTests(unittest.TestCase):
         alias = self.root / "alias"
         if os.name == "nt":
             result = subprocess.run([os.environ.get("COMSPEC", "cmd.exe"), "/d", "/c", "mklink", "/J",
-                                     str(alias), str(repository)], capture_output=True, text=True, timeout=15)
+                                     str(alias), str(repository)], capture_output=True, text=True, errors="replace",
+                                    timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.addCleanup(os.rmdir, alias)
         else:

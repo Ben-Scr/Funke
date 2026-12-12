@@ -28,6 +28,16 @@ namespace {
 	};
 
 	std::filesystem::path FixtureDirectory() {
+		// gmake passes a relative __FILE__ ("src/..."), so walk up from it and from the working directory.
+		const std::filesystem::path relative = std::filesystem::path("Tests") / "Fixtures" / "ComponentLayouts";
+		for (auto directory : { std::filesystem::absolute(std::filesystem::path(__FILE__)).parent_path(), std::filesystem::current_path() }) {
+			while (!directory.empty()) {
+				if (std::filesystem::is_directory(directory / relative)) return directory / relative;
+				const auto parent = directory.parent_path();
+				if (parent == directory) break;
+				directory = parent;
+			}
+		}
 		return std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "Fixtures" / "ComponentLayouts";
 	}
 
