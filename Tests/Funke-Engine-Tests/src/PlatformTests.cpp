@@ -193,6 +193,32 @@ TEST_CASE("Platform shortcuts select native desktop defaults at compile time") {
 #endif
 }
 
+TEST_CASE("Process memory parses /proc/self/status the way Linux and Android write it") {
+	// Excerpt of a Pixel 9a status file (Android 17), tabs and padding included.
+	const std::string_view status =
+		"Name:\tfunkesmoke.androidsmoke\nVmPeak:\t  1234567 kB\nVmRSS:\t  331412 kB\n"
+		"RssAnon:\t  201000 kB\nRssFile:\t  120000 kB\nRssShmem:\t   10412 kB\nVmSwap:\t   12000 kB\n";
+	const Platform::ProcessMemory memory = Platform::ParseProcStatusMemory(status);
+	CHECK(memory.ResidentBytes == 331412ull * 1024);
+	CHECK(memory.PrivateBytes == (201000ull + 12000ull) * 1024);
+
+	// Kernels before 4.5 have no RssAnon: no private figure rather than a guess. VmRSSX must not match VmRSS.
+	const Platform::ProcessMemory old = Platform::ParseProcStatusMemory("VmRSSX:\t 1 kB\nVmRSS:\t 2048 kB\nVmSwap:\t 5 kB");
+	CHECK(old.ResidentBytes == 2048ull * 1024);
+	CHECK(old.PrivateBytes == 0);
+	CHECK(Platform::ParseProcStatusMemory("").ResidentBytes == 0);
+	CHECK(Platform::ParseProcStatusMemory("VmRSS:\t kB\n").ResidentBytes == 0);
+}
+
+TEST_CASE("Process memory of the test process is reported on desktop") {
+#if FNK_PLATFORM_DESKTOP
+	const Platform::ProcessMemory memory = Platform::QueryProcessMemory();
+	CHECK(memory.ResidentBytes > 1024ull * 1024);
+	CHECK(memory.PrivateBytes > 1024ull * 1024);
+	CHECK(Platform::GetProcessMemoryMiB() > 1.0f);
+#endif
+}
+
 TEST_CASE("SHA-256 matches the FIPS 180-4 test vectors") {
 	CHECK(Hash::Sha256OfBytes("", 0) ==
 		"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");

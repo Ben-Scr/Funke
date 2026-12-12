@@ -10,6 +10,7 @@
 #include "Components/Tags.hpp"
 #include "Core/Application.hpp"
 #include "Core/Memory.hpp"
+#include "Core/Platform.hpp"
 #include "Core/Time.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/Material.hpp"
@@ -36,10 +37,6 @@
 #include "Graphics/MeshAsset.hpp"
 #include "Graphics/SkeletalAnimation.hpp"
 #endif
-#ifdef FNK_PLATFORM_WINDOWS
-#include <psapi.h>
-#pragma comment(lib, "psapi.lib")
-#endif
 #include <algorithm>
 
 namespace Funke::Diagnostics {
@@ -62,14 +59,13 @@ namespace Funke::Diagnostics {
             // VirtualQuery walks the address map; never do it on every script property read.
             if (s_MemoryTime == Clock::time_point{} || now - s_MemoryTime >= std::chrono::milliseconds(250)) {
                 s_Memory = {};
-#ifdef FNK_PLATFORM_WINDOWS
-                PROCESS_MEMORY_COUNTERS_EX counters{};
-                counters.cb = sizeof(counters);
-                if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters))) {
-                    s_Memory.ProcessWorkingSetBytes = counters.WorkingSetSize;
-                    s_Memory.ProcessPrivateCommitBytes = counters.PrivateUsage;
+                const Platform::ProcessMemory process = Platform::QueryProcessMemory();
+                if (process.ResidentBytes != 0) {
+                    s_Memory.ProcessWorkingSetBytes = process.ResidentBytes;
+                    s_Memory.ProcessPrivateCommitBytes = process.PrivateBytes;
                     Enable(s_Memory, DebugMetric::ProcessMemory);
                 }
+#ifdef FNK_PLATFORM_WINDOWS
                 uintptr_t address = 0;
                 MEMORY_BASIC_INFORMATION region{};
                 while (VirtualQuery(reinterpret_cast<const void*>(address), &region, sizeof(region)) == sizeof(region)) {

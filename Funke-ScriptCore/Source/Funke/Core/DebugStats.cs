@@ -43,9 +43,16 @@ public readonly struct DebugSnapshot
     public readonly ulong Triangles;
     public readonly ulong Vertices;
     public readonly ulong ShadowTriangles;
-    /// <summary>Resident physical memory of the whole process, including libraries and drivers. Windows only.</summary>
+    /// <summary>
+    /// Resident physical memory of the whole process, including libraries and drivers: the working set on Windows,
+    /// VmRSS on Linux and Android, resident_size on macOS and iOS. Unset on Web.
+    /// </summary>
     public readonly ulong ProcessWorkingSetBytes;
-    /// <summary>Private committed memory of the process. This is not reserved address space or GPU memory.</summary>
+    /// <summary>
+    /// Memory only this process owns: private commit on Windows, resident anonymous plus swapped pages (RssAnon + VmSwap)
+    /// on Linux and Android, phys_footprint on macOS and iOS. Not reserved address space or GPU memory; 0 where the
+    /// kernel does not report it (Linux before 4.5).
+    /// </summary>
     public readonly ulong ProcessPrivateCommitBytes;
     /// <summary>Uncommitted reserved virtual address space (MEM_RESERVE); excludes committed pages. Windows only.</summary>
     public readonly ulong ReservedVirtualBytes;

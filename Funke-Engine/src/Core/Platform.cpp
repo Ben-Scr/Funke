@@ -487,29 +487,68 @@ namespace Funke::Platform {
 	}
 
 	float GetProcessMemoryMiB() {
-		constexpr float k_MiB = 1024.0f * 1024.0f;
+		return static_cast<float>(QueryProcessMemory().ResidentBytes) / (1024.0f * 1024.0f);
+	}
+
+	ProcessMemory ParseProcStatusMemory(std::string_view status) {
+		const auto kilobytes = [status](std::string_view key, uint64_t& out) {
+			for (size_t start = 0; start < status.size();) {
+				size_t end = status.find('\n', start);
+				if (end == std::string_view::npos) end = status.size();
+				const std::string_view line = status.substr(start, end - start);
+				start = end + 1;
+				if (line.size() <= key.size() || line.substr(0, key.size()) != key || line[key.size()] != ':') continue;
+				uint64_t value = 0;
+				bool digits = false;
+				for (char c : line.substr(key.size() + 1)) {
+					if (c >= '0' && c <= '9') { value = value * 10 + static_cast<uint64_t>(c - '0'); digits = true; }
+					else if (digits) break;
+				}
+				if (!digits) return false;
+				out = value * 1024;
+				return true;
+			}
+			return false;
+		};
+		ProcessMemory memory;
+		kilobytes("VmRSS", memory.ResidentBytes);
+		uint64_t anonymous = 0;
+		uint64_t swapped = 0;
+		// RssAnon exists since Linux 4.5; without it there is no cheap private figure.
+		if (kilobytes("RssAnon", anonymous)) {
+			kilobytes("VmSwap", swapped);
+			memory.PrivateBytes = anonymous + swapped;
+		}
+		return memory;
+	}
+
+	ProcessMemory QueryProcessMemory() {
+		ProcessMemory memory;
 #if defined(FNK_PLATFORM_WINDOWS)
-		PROCESS_MEMORY_COUNTERS counters{};
-		if (GetProcessMemoryInfo(GetCurrentProcess(), &counters, sizeof(counters))) {
-			return static_cast<float>(counters.WorkingSetSize) / k_MiB;
+		PROCESS_MEMORY_COUNTERS_EX counters{};
+		counters.cb = sizeof(counters);
+		if (GetProcessMemoryInfo(GetCurrentProcess(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&counters), sizeof(counters))) {
+			memory.ResidentBytes = counters.WorkingSetSize;
+			memory.PrivateBytes = counters.PrivateUsage;
 		}
 #elif defined(FNK_PLATFORM_MACOS) || defined(FNK_PLATFORM_IOS)
-		mach_task_basic_info_data_t info{};
-		mach_msg_type_number_t count = MACH_TASK_BASIC_INFO_COUNT;
-		if (task_info(mach_task_self(), MACH_TASK_BASIC_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) {
-			return static_cast<float>(info.resident_size) / k_MiB;
+		// phys_footprint is the figure Xcode and the iOS memory limit use: private, including compressed pages.
+		task_vm_info_data_t info{};
+		mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+		if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) == KERN_SUCCESS) {
+			memory.ResidentBytes = info.resident_size;
+			memory.PrivateBytes = info.phys_footprint;
 		}
 #elif defined(FNK_PLATFORM_LINUX) || defined(FNK_PLATFORM_ANDROID)
-		// statm: total and resident size in pages.
-		if (std::FILE* statm = std::fopen("/proc/self/statm", "r")) {
-			unsigned long totalPages = 0;
-			unsigned long residentPages = 0;
-			const int read = std::fscanf(statm, "%lu %lu", &totalPages, &residentPages);
-			std::fclose(statm);
-			if (read == 2) return static_cast<float>(residentPages) * static_cast<float>(sysconf(_SC_PAGESIZE)) / k_MiB;
+		// status comes from per-process counters (cheap); smaps_rollup would walk the page tables.
+		if (std::FILE* file = std::fopen("/proc/self/status", "r")) {
+			char buffer[4096];
+			const size_t read = std::fread(buffer, 1, sizeof(buffer), file);
+			std::fclose(file);
+			memory = ParseProcStatusMemory(std::string_view(buffer, read));
 		}
 #endif
-		return 0.0f;
+		return memory;
 	}
 
 	void ExtendToolSearchPath() {

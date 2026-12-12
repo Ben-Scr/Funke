@@ -4,6 +4,7 @@
 
 #include "Audio/AudioManager.hpp"
 #include "Core/Application.hpp"
+#include "Core/Platform.hpp"
 #include "Core/Time.hpp"
 #include "Core/Window.hpp"
 #if FUNKE_WITH_2D
@@ -17,19 +18,12 @@
 #include <iterator>
 #include <string>
 
-#ifdef FNK_PLATFORM_WINDOWS
-#  ifndef NOMINMAX
-#    define NOMINMAX
-#  endif
-#  include <windows.h>
-#  include <psapi.h>
-#  pragma comment(lib, "psapi.lib")
-#endif
-
 namespace Funke::Diagnostics {
 
 	namespace {
+		// 0 means the platform does not report the value, never an empty process.
 		std::string FormatBytesAsMb(std::size_t bytes) {
+			if (bytes == 0) return "n/a";
 			const double mb = static_cast<double>(bytes) / (1024.0 * 1024.0);
 			char buf[32];
 			std::snprintf(buf, sizeof(buf), "%.1f MB", mb);
@@ -110,20 +104,9 @@ namespace Funke::Diagnostics {
 		m_Cached.ScreenWidth  = screenWidth;
 		m_Cached.ScreenHeight = screenHeight;
 
-#ifdef FNK_PLATFORM_WINDOWS
-		PROCESS_MEMORY_COUNTERS_EX pmc{};
-		pmc.cb = sizeof(pmc);
-		if (GetProcessMemoryInfo(
-			GetCurrentProcess(),
-			reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&pmc),
-			sizeof(pmc))) {
-			m_Cached.ProcessWorkingSetBytes    = static_cast<std::size_t>(pmc.WorkingSetSize);
-			m_Cached.ProcessPrivateCommitBytes = static_cast<std::size_t>(pmc.PrivateUsage);
-		}
-#else
-		m_Cached.ProcessWorkingSetBytes    = 0;
-		m_Cached.ProcessPrivateCommitBytes = 0;
-#endif
+		const Platform::ProcessMemory memory = Platform::QueryProcessMemory();
+		m_Cached.ProcessWorkingSetBytes    = static_cast<std::size_t>(memory.ResidentBytes);
+		m_Cached.ProcessPrivateCommitBytes = static_cast<std::size_t>(memory.PrivateBytes);
 
 		m_Cached.AudioPlaying = AudioManager::IsInitialized()
 			? AudioManager::GetActiveSoundCount() : 0u;
@@ -147,8 +130,8 @@ namespace Funke::Diagnostics {
 		ImGui::Separator();
 		ImGui::Text("Screen:          %d x %d", s.ScreenWidth, s.ScreenHeight);
 		ImGui::Separator();
-		ImGui::Text("Working set:     %s", FormatBytesAsMb(s.ProcessWorkingSetBytes).c_str());
-		ImGui::Text("Private commit:  %s", FormatBytesAsMb(s.ProcessPrivateCommitBytes).c_str());
+		ImGui::Text("Resident:        %s", FormatBytesAsMb(s.ProcessWorkingSetBytes).c_str());
+		ImGui::Text("Private:         %s", FormatBytesAsMb(s.ProcessPrivateCommitBytes).c_str());
 		ImGui::Separator();
 		ImGui::Text("Audio Playing:   %u", s.AudioPlaying);
 		ImGui::Text("Entities:        %zu", s.Entities);

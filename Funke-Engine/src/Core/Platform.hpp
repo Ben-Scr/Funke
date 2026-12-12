@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/Export.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -77,6 +78,18 @@ namespace Funke::Platform {
 	FUNKE_API int GetSystemRamMiB();
 	// Resident memory (working set) of this process in MiB; 0 when the platform does not report it.
 	FUNKE_API float GetProcessMemoryMiB();
+
+	// Whole-process memory; a 0 field means the platform does not report it.
+	// Resident: physical pages in use now (Windows working set, Linux/Android VmRSS, Apple resident_size).
+	// Private: memory only this process owns (Windows private commit, Linux/Android resident anonymous plus
+	// swapped pages RssAnon + VmSwap, Apple phys_footprint). Web reports neither.
+	struct ProcessMemory {
+		uint64_t ResidentBytes = 0;
+		uint64_t PrivateBytes = 0;
+	};
+	FUNKE_API ProcessMemory QueryProcessMemory();
+	// Reads VmRSS, RssAnon and VmSwap ("kB" values) from Linux/Android /proc/self/status text.
+	FUNKE_API ProcessMemory ParseProcStatusMemory(std::string_view status);
 
 	// Finder, the Dock and desktop launchers start apps with a minimal PATH. Appends the usual install
 	// locations of dotnet, cmake, git and code editors (Homebrew, /usr/local, ~/.dotnet, snap) so child

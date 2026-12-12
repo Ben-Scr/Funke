@@ -45,8 +45,8 @@ Frame timing, geometry and active shaders describe the **last completed engine f
 | `RenderCpuMs` | Accumulated CPU wall time in instrumented 2D/3D scene rendering, 3D sky, world UI and postprocessing calls. A subset of main-thread time, not GPU time. Nested scopes count once. |
 | `PresentMs` | Application swap/present wall time, including waits inside that call. |
 | `RenderThreadMs` | Currently unavailable: rendering runs on the main thread. `RenderThreadTiming` remains unset. |
-| `ProcessWorkingSetBytes` | Whole-process resident memory, including native libraries, managed heaps and driver allocations resident in the process. |
-| `ProcessPrivateCommitBytes` | Whole-process private committed memory; may differ substantially from resident memory. |
+| `ProcessWorkingSetBytes` | Whole-process resident memory, including native libraries, managed heaps and driver allocations resident in the process: the working set on Windows, `VmRSS` on Linux and Android, `resident_size` on macOS and iOS. |
+| `ProcessPrivateCommitBytes` | Memory only this process owns: private commit on Windows, resident anonymous plus swapped pages (`RssAnon` + `VmSwap`) on Linux and Android, `phys_footprint` on macOS and iOS (the figure Xcode shows). The platforms count differently, so compare values only on the same platform. 0 on Linux kernels before 4.5. |
 | `ReservedVirtualBytes`, `CommittedVirtualBytes` | Windows address-map sums of `MEM_RESERVE` (uncommitted reservations only) and `MEM_COMMIT` (including images/shared mappings). Neither is a GPU-memory estimate. |
 | `CurrentThreadStackReservedBytes` | Total reservation for the calling native main-thread stack, including its committed portion. |
 | `CurrentThreadStackCommittedBytes`, `CurrentThreadStackUsedBytes` | Committed stack excluding guard region, and an approximate stack-cursor depth while collecting. Not all threads, a stack high-water mark, or managed heap usage. |
@@ -62,7 +62,7 @@ Frame timing, geometry and active shaders describe the **last completed engine f
 | `ActiveParticleSystems2D/3D`, `ActiveParticleSystems` | Enabled emitters with the matching transform, simulation enabled, and either emission enabled or remaining particles. Paused emitters and stopped/empty emitters are excluded. |
 | `LiveParticles` | Live particles in enabled transformed emitters, including paused but visible particles. |
 
-Process/address-map/stack measurements currently have a Windows implementation. Other platforms leave those flags unset. **Always check `AvailableMetrics`/`Has(...)` for optional measurements**: an unavailable zero must not be presented as a successful measurement.
+`ProcessMemory` is set on Windows, Linux, Android, macOS and iOS; Web leaves it unset. Address-map and stack measurements have only a Windows implementation; other platforms leave those flags unset. **Always check `AvailableMetrics`/`Has(...)` for optional measurements**: an unavailable zero must not be presented as a successful measurement.
 
 ## Loaded assets
 
