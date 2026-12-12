@@ -27,7 +27,7 @@ class EvidenceGateTests(unittest.TestCase):
 
     def test_platform_selection_only_exempts_unrequested_lanes(self):
         self.assertEqual(required_checks("linux", False),
-                         {"script-tests", "managed-tests", "linux-build", "linux-instrumentation"})
+                         {"script-tests", "managed-tests", "linux-build", "linux-instrumentation", "web-export-smoke"})
         self.assertEqual(required_checks("all", True), {"linux-build"})
         self.assertEqual(required_checks("macos", False), {"script-tests", "managed-tests", "macos-build"})
         self.assertEqual(required_checks("posix", False), required_checks("all", False) - {"windows-build", "windows-standalone"})

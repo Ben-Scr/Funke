@@ -80,7 +80,10 @@ class DotnetWasmSdk:
 
     def emscripten_cache(self) -> Path:
         """A writable copy of the workload's frozen cache; Dawn's port library is built into it."""
-        cache = platform_cache("Web", f"emscripten-cache-{self.emscripten_version}")
+        # One cache per SDK location: Emscripten wipes a cache whose sanity line names another LLVM path, and
+        # the seeded marker would then keep the other checkout from re-seeding it.
+        location = hashlib.sha256(str(self.emscripten_tools / "bin").encode("utf-8")).hexdigest()[:8]
+        cache = platform_cache("Web", f"emscripten-cache-{self.emscripten_version}-{location}")
         # Outside the cache: Emscripten deletes the cache's contents when its sanity line changes.
         marker = cache.parent / f".{cache.name}.seeded"
         if not marker.is_file():

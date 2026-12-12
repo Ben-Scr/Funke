@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 from platform_export_smoke import artifact_identity
 
@@ -22,18 +24,55 @@ def validate_source_run(run: dict, repository: str, expected_commit: str) -> Non
         raise ValueError("Export evidence requires a successful trusted push/dispatch run at the expected commit.")
 
 
-def source_identity(root: Path, expected: str) -> None:
+def _vendor_patch_specs(root: Path) -> dict:
+    """The checkout's own vendor patch manifest (scripts/vendor_patches.py), keyed by submodule path."""
+    script = root / "scripts" / "vendor_patches.py"
+    if not script.is_file():
+        return {}
+    spec = importlib.util.spec_from_file_location(f"_funke_vendor_patches_{abs(hash(str(root)))}", script)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses resolve their annotations through sys.modules
+    spec.loader.exec_module(module)
+    if Path(module.REPO_ROOT).resolve() != root.resolve():
+        raise ValueError("vendor_patches.py does not belong to the verified checkout.")
+    return {patch.submodule: (module, patch) for patch in module.PATCHES}
+
+
+def source_identity(root: Path, expected: str) -> list[str]:
+    """Require HEAD == expected and no changes except the pinned, byte-verified vendor patches.
+
+    Returns the submodules whose only change is their verified vendor patch (CI applies them before building).
+    """
     options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
     def git(*args):
         result = subprocess.run(["git", "-C", str(root), *args], capture_output=True,
                                 text=True, timeout=30, **options)
         if result.returncode:
             raise ValueError(f"Git {args[0]} failed ({result.returncode}): {result.stderr.strip()}")
-        return result.stdout.strip()
+        return result.stdout.rstrip()
     if git("rev-parse", "HEAD") != expected:
         raise ValueError("Source checkout does not match the expected commit.")
-    if git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"):
-        raise ValueError("Source checkout has modified or untracked build inputs.")
+    status = git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")
+    if not status:
+        return []
+    patches = None
+    patched = []
+    for line in status.splitlines():
+        path = line[3:].strip().strip('"')
+        # " M" / " m": the submodule's work tree differs, its checked-out commit (gitlink) does not.
+        if line[:2] in (" M", " m"):
+            patches = _vendor_patch_specs(root) if patches is None else patches
+            if path in patches:
+                module, patch = patches[path]
+                try:
+                    state = module.verify_one(patch, "verify", True)
+                except module.VendorPatchError as error:
+                    raise ValueError(f"Submodule {path} differs from its pinned vendor patch: {error}") from error
+                if state == "applied":
+                    patched.append(path)
+                    continue
+        raise ValueError("Source checkout has modified or untracked build inputs: " + line.strip())
+    return patched
 
 
 def platform_command(platform: str, source: Path, request: Path, artifact: Path) -> list[str]:
@@ -44,9 +83,27 @@ def platform_command(platform: str, source: Path, request: Path, artifact: Path)
     output = Path(data["outputDir"])
     if not output.is_absolute() or not artifact.resolve().is_relative_to(output.resolve()):
         raise ValueError("Expected artifact must be inside the build request's absolute outputDir.")
+    return [sys.executable, str(builder_path(platform, source)), "build", "--request", str(request.resolve())]
+
+
+def builder_path(platform: str, source: Path) -> Path:
     package = {"android": "Android", "ios": "iOS", "web": "Web"}[platform]
-    builder = source / "platforms" / f"Funke.Platform.{package}" / "Builder" / "build.py"
-    return [sys.executable, str(builder), "build", "--request", str(request.resolve())]
+    return source / "platforms" / f"Funke.Platform.{package}" / "Builder" / "build.py"
+
+
+def _sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def builder_identity(platform: str, source: Path, request: Path) -> dict:
+    """What the production builder was asked to build; the runtime check compares it with its own target."""
+    data = json.loads(request.read_text(encoding="utf-8-sig"))
+    builder = builder_path(platform, source)
+    return {"mode": "builder-request", "builder": builder.relative_to(source).as_posix(),
+            "builderSha256": _sha256(builder), "requestSha256": _sha256(request),
+            "target": {"platform": platform, "configuration": data.get("configuration", "Development"),
+                       "modules": data.get("modules"), "scripting": data.get("scripting"),
+                       "appName": data.get("appName") or data.get("projectName")}}
 
 
 def verify_builder_result(protocol: Path, artifact: Path) -> None:
@@ -72,7 +129,7 @@ def build(args: argparse.Namespace) -> dict:
     try:
         if output.is_relative_to(args.source_root.resolve()):
             raise ValueError("Evidence output must be outside the source checkout.")
-        source_identity(args.source_root, args.expected_commit)
+        receipt["vendorPatches"] = source_identity(args.source_root, args.expected_commit)
         identity_args = argparse.Namespace(platform=args.platform, output=output,
                                           entry=args.artifact, apk=args.artifact, app=args.artifact)
         export_root = args.artifact.parent if args.platform == "web" else args.artifact
@@ -84,16 +141,19 @@ def build(args: argparse.Namespace) -> dict:
             name, executable = specification.split("=", 1)
             if not name.strip() or not executable.strip() or name in receipt["buildToolchain"]:
                 raise ValueError("Tool names must be nonempty and unique.")
+            # Outside the checkout: its global.json would make an SDK other than the pinned one refuse --version.
             version = subprocess.run([executable, "--version"], check=True, capture_output=True,
-                                     text=True, timeout=30, **options)
+                                     text=True, timeout=30, cwd=tempfile.gettempdir(), **options)
             text = (version.stdout + version.stderr).strip()
             if not text:
                 raise ValueError(f"Tool {name} returned no version information.")
             receipt["buildToolchain"][name] = text
         command = args.command
         request = getattr(args, "builder_request", None)
+        receipt["builder"] = {"mode": "command"}
         if request:
             command = platform_command(args.platform, args.source_root, args.builder_request, args.artifact)
+            receipt["builder"] = builder_identity(args.platform, args.source_root, args.builder_request)
         with (output / "build.log").open("wb") as log:
             if request:
                 protocol = output / "builder-events.jsonl"
@@ -105,7 +165,10 @@ def build(args: argparse.Namespace) -> dict:
             else:
                 subprocess.run(command, cwd=args.source_root, stdout=log, stderr=subprocess.STDOUT,
                                check=True, timeout=args.timeout, **options)
-        source_identity(args.source_root, args.expected_commit)
+        if source_identity(args.source_root, args.expected_commit) != receipt["vendorPatches"]:
+            raise ValueError("Vendor patch state changed during the build.")
+        if request and receipt["builder"]["builderSha256"] != _sha256(builder_path(args.platform, args.source_root)):
+            raise ValueError("The production builder changed during the build.")
         identity = artifact_identity(identity_args)
         receipt.update(artifactSha256=identity["sha256"], artifact=identity,
                        buildLogSha256=hashlib.sha256((output / "build.log").read_bytes()).hexdigest(),

@@ -27,7 +27,7 @@ class BuildEvidenceTests(unittest.TestCase):
                 str(self.artifact)])
 
     def test_success_records_versions_log_and_consumer_compatible_hash(self):
-        with patch.object(evidence, "source_identity") as check:
+        with patch.object(evidence, "source_identity", return_value=[]) as check:
             result = evidence.build(self.args)
         self.assertTrue(result["passed"], result)
         self.assertEqual(check.call_count, 2)
@@ -54,7 +54,7 @@ class BuildEvidenceTests(unittest.TestCase):
 
     def test_failed_command_retains_log_but_never_passes(self):
         self.args.command = [sys.executable, "-c", "print('compile error'); raise SystemExit(7)"]
-        with patch.object(evidence, "source_identity"):
+        with patch.object(evidence, "source_identity", return_value=[]):
             result = evidence.build(self.args)
         self.assertFalse(result["passed"])
         self.assertNotIn("artifactSha256", result)
@@ -77,9 +77,59 @@ class BuildEvidenceTests(unittest.TestCase):
             "artifact.write_bytes(b'fixture')\n"
             "print(json.dumps(dict(event='result', ok=True, artifact=str(artifact)), ensure_ascii=False))\n",
             encoding="utf-8")
-        with patch.object(evidence, "source_identity"), patch.dict("os.environ", {"PYTHONIOENCODING": "ascii"}):
+        with patch.object(evidence, "source_identity", return_value=[]), patch.dict("os.environ", {"PYTHONIOENCODING": "ascii"}):
             result = evidence.build(self.args)
         self.assertTrue(result["passed"], result)
+        # The receipt names the production builder, its hash and the requested target for the runtime check.
+        self.assertEqual(result["builder"]["mode"], "builder-request")
+        self.assertEqual(result["builder"]["builder"], "platforms/Funke.Platform.Android/Builder/build.py")
+        self.assertRegex(result["builder"]["builderSha256"], r"^[0-9a-f]{64}$")
+        self.assertEqual(result["builder"]["target"]["platform"], "android")
+        args = argparse.Namespace(platform="android", apk=self.args.artifact, output=self.root / "runtime",
+            build_evidence=self.args.output / "build-evidence.json", expected_commit="a" * 40,
+            require_builder_request=True)
+        self.assertEqual(smoke.build_provenance(args, smoke.artifact_identity(args))["buildTarget"]["platform"], "android")
+        # The same receipt cannot vouch for a web runtime check or for a command-mode (mock) build.
+        args.platform = "web"
+        with self.assertRaises(ValueError):
+            smoke.build_provenance(args, smoke.artifact_identity(argparse.Namespace(
+                platform="android", apk=self.args.artifact, output=self.root / "runtime")))
+
+    def test_command_mode_receipt_does_not_satisfy_a_production_builder_check(self):
+        with patch.object(evidence, "source_identity", return_value=[]):
+            result = evidence.build(self.args)
+        self.assertTrue(result["passed"], result)
+        self.assertEqual(result["builder"], {"mode": "command"})
+        args = argparse.Namespace(platform="android", apk=self.artifact, output=self.root / "runtime",
+            build_evidence=self.args.output / "build-evidence.json", expected_commit="a" * 40,
+            require_builder_request=True)
+        with self.assertRaisesRegex(ValueError, "production platform builder"):
+            smoke.build_provenance(args, smoke.artifact_identity(args))
+
+    def test_only_verified_vendor_patches_may_differ_from_the_commit(self):
+        class VendorPatchError(Exception):
+            pass
+        verified = argparse.Namespace(VendorPatchError=VendorPatchError, verify_one=lambda *args: "applied")
+        drifted = argparse.Namespace(VendorPatchError=VendorPatchError,
+                                     verify_one=lambda *args: (_ for _ in ()).throw(VendorPatchError("drift")))
+        def git(*statuses):
+            return [subprocess.CompletedProcess([], 0, value, "") for value in ("a" * 40 + "\n",) + statuses]
+        cases = (
+            (verified, " M External/box2d\n", ["External/box2d"]),
+            (verified, " M External/box2d\n M External/glm\n", ValueError),
+            (verified, " M External/box2d\n?? External/box2d.orig\n", ValueError),
+            (drifted, " M External/box2d\n", ValueError),
+            (verified, "M  External/box2d\n", ValueError),
+        )
+        for module, status, expected in cases:
+            with self.subTest(status=status, module=module is verified), \
+                    patch.object(evidence.subprocess, "run", side_effect=git(status)), \
+                    patch.object(evidence, "_vendor_patch_specs", return_value={"External/box2d": (module, object())}):
+                if expected is ValueError:
+                    with self.assertRaises(ValueError):
+                        evidence.source_identity(self.source, "a" * 40)
+                else:
+                    self.assertEqual(evidence.source_identity(self.source, "a" * 40), expected)
 
     def test_builder_result_must_finish_with_the_requested_artifact(self):
         path = self.root / "events.jsonl"
@@ -94,13 +144,13 @@ class BuildEvidenceTests(unittest.TestCase):
 
     def test_success_without_export_is_not_a_build_pass(self):
         self.args.command = [sys.executable, "-c", "pass"]
-        with patch.object(evidence, "source_identity"):
+        with patch.object(evidence, "source_identity", return_value=[]):
             self.assertFalse(evidence.build(self.args)["passed"])
 
     def test_existing_export_is_rejected_before_build(self):
         self.artifact.parent.mkdir()
         self.artifact.write_bytes(b"old")
-        with patch.object(evidence, "source_identity"), patch.object(evidence.subprocess, "run") as run:
+        with patch.object(evidence, "source_identity", return_value=[]), patch.object(evidence.subprocess, "run") as run:
             result = evidence.build(self.args)
         self.assertFalse(result["passed"])
         run.assert_not_called()

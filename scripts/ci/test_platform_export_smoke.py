@@ -175,6 +175,38 @@ class PlatformExportSmokeTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 smoke.pixel(value)
 
+    def test_android_lifecycle_steps_need_their_assertions(self):
+        base = ["--output", "evidence", "--expect-log", "OK", "--expect-pixel", "0.5,0.5,255,0,255",
+                "android", "--apk", "game.apk", "--package", "dev.funke.test", "--serial", "test-device"]
+        tap = ["--tap", "0.5,0.25", "--expect-after-tap", "TOUCH", "--expect-pixel-after-tap", "0.5,0.25,0,255,255"]
+        args = smoke.parse_args(base + tap + ["--expect-on-exit", "QUIT", "--expect-after-relaunch", "LOADED"])
+        self.assertEqual(args.tap, (0.5, 0.25))
+        for invalid in (["--tap", "0.5,0.25"], tap[2:], ["--tap", "0.5,0.25", "--expect-after-tap", "TOUCH"],
+                        ["--expect-after-relaunch", "LOADED"], ["--expect-on-exit", " "], ["--tap", "2,0"]):
+            with self.subTest(arguments=invalid), contextlib.redirect_stderr(io.StringIO()), \
+                    self.assertRaises(SystemExit):
+                smoke.parse_args(base + invalid)
+
+    def test_android_exit_reason_is_read_for_the_quit_process_only(self):
+        dump = """ACTIVITY MANAGER PROCESS EXIT INFO (dumpsys activity exit-info)
+  package: dev.funke.test
+    Historical Process Exit for uid=10522
+        ApplicationExitInfo #0:
+          timestamp=2026-12-11 18:47:19.451 pid=18210 realUid=10522 packageUid=10522 definingUid=10522 user=0
+          process=dev.funke.test reason=1 (EXIT_SELF) subreason=0 (UNKNOWN) status=0
+        ApplicationExitInfo #1:
+          timestamp=2026-12-11 18:46:45.864 pid=17524 realUid=10522 packageUid=10522 definingUid=10522 user=0
+          process=dev.funke.test reason=5 (CRASH_NATIVE) subreason=0 (UNKNOWN) status=11
+"""
+        with tempfile.TemporaryDirectory() as temporary:
+            game = smoke.AndroidGame(argparse.Namespace(package="dev.funke.test"), ["adb"], "", Path(temporary))
+            with patch.object(game, "shell", return_value=dump):
+                self.assertEqual(game.exit_info("18210"), {"reason": "EXIT_SELF", "status": 0})
+                self.assertEqual(game.exit_info("17524"), {"reason": "CRASH_NATIVE", "status": 11})
+                self.assertEqual(game.exit_info("1821"), {"reason": None, "status": None})
+        self.assertIn("CRASH_NATIVE", smoke.ANDROID_CRASH_EXITS)
+        self.assertNotIn("EXIT_SELF", smoke.ANDROID_CRASH_EXITS)
+
     def test_android_install_only_replaces_when_explicitly_requested(self):
         with tempfile.TemporaryDirectory() as temporary:
             apk = Path(temporary) / "game.apk"
@@ -208,6 +240,106 @@ class PlatformExportSmokeTests(unittest.TestCase):
             Image.new("RGB", (1, 1)).save(screenshot)
             with self.assertRaises(RuntimeError):
                 smoke.check_pixels(screenshot, [(0, 0, 0, 0, 0)], 0)
+
+    def test_receipt_must_name_this_target_and_may_be_required_from_the_production_builder(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            receipt = Path(temporary) / "build.json"
+            args = argparse.Namespace(platform="web", build_evidence=receipt, expected_commit="a" * 40,
+                                      require_builder_request=True)
+            builder = {"mode": "builder-request", "builder": "platforms/Funke.Platform.Web/Builder/build.py",
+                       "builderSha256": "d" * 64, "requestSha256": "e" * 64,
+                       "target": {"platform": "web", "configuration": "Development", "modules": ["Funke.2D"]}}
+            valid = {"formatVersion": 1, "platform": "web", "sourceCommit": "a" * 40, "artifactSha256": "b" * 64,
+                     "evidenceLevel": "real_build", "passed": True, "buildToolchain": {"emcc": "4.0.0"},
+                     "builder": builder}
+            receipt.write_text(json.dumps(valid), encoding="utf-8")
+            bound = smoke.build_provenance(args, {"sha256": "b" * 64})
+            self.assertEqual(bound["buildTarget"]["configuration"], "Development")
+            for change in ({"builder": {"mode": "command"}}, {"builder": builder | {"builderSha256": "mock"}},
+                           {"builder": builder | {"target": builder["target"] | {"platform": "android"}}}):
+                receipt.write_text(json.dumps(valid | change), encoding="utf-8")
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    smoke.build_provenance(args, {"sha256": "b" * 64})
+            args.require_builder_request = False
+            receipt.write_text(json.dumps(valid | {"builder": builder | {"target": {"platform": "ios"}}}), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                smoke.build_provenance(args, {"sha256": "b" * 64})
+
+    def test_receipt_of_another_export_never_launches_the_browser(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            exports = {}
+            for name in ("built", "foreign"):
+                (root / name).mkdir()
+                (root / name / "index.html").write_text(name, encoding="utf-8")
+                exports[name] = smoke.artifact_identity(argparse.Namespace(
+                    platform="web", entry=root / name / "index.html", output=root / "evidence"))
+            receipt = root / "receipt.json"
+            receipt.write_text(json.dumps({"formatVersion": 1, "platform": "web", "sourceCommit": "a" * 40,
+                "artifactSha256": exports["built"]["sha256"], "evidenceLevel": "real_build", "passed": True,
+                "buildToolchain": {"emcc": "fixture"}}), encoding="utf-8")
+            with patch.object(smoke, "web") as web, contextlib.redirect_stderr(io.StringIO()):
+                code = smoke.main(["--output", str(root / "evidence"), "--expect-log", "OK", "--expect-pixel",
+                    "0,0,0,0,0", "--build-evidence", str(receipt), "--expected-commit", "a" * 40,
+                    "web", "--entry", str(root / "foreign" / "index.html")])
+            self.assertEqual(code, 1)
+            web.assert_not_called()
+            result = json.loads((root / "evidence" / "result.json").read_text(encoding="utf-8"))
+            self.assertEqual(result["evidenceLevels"]["real_runtime"]["status"], "failed")
+            self.assertIn("does not attest", result["error"])
+
+    def test_adapter_classes_never_count_a_fallback_adapter_as_hardware(self):
+        swiftshader = {"vendor": "google", "architecture": "swiftshader", "isFallbackAdapter": True}
+        self.assertEqual(smoke.classify_adapter(swiftshader), "software")
+        self.assertEqual(smoke.classify_adapter({"vendor": "amd", "isFallbackAdapter": True}), "software")
+        self.assertEqual(smoke.classify_adapter({"vendor": "microsoft", "description": "Microsoft Basic Render Driver"}), "software")
+        self.assertEqual(smoke.classify_adapter({"vendor": "mesa", "device": "llvmpipe (LLVM 17)"}), "software")
+        self.assertEqual(smoke.classify_adapter({"vendor": "amd", "architecture": "rdna-3"}), "hardware")
+        self.assertEqual(smoke.classify_adapter({"vendor": ""}), "unknown")
+        self.assertEqual(smoke.classify_adapter(None), "none")
+        software = {"browser": swiftshader, "class": "software", "engine": {"adapter": "", "vendor": "google"}}
+        smoke.check_adapter(software, "software")
+        smoke.check_adapter(software, "any")
+        with self.assertRaisesRegex(RuntimeError, "Expected a hardware"):
+            smoke.check_adapter(software, "hardware")
+        with self.assertRaisesRegex(RuntimeError, "cannot be attributed"):
+            smoke.check_adapter(software | {"engine": {"adapter": "", "vendor": "amd"}}, "any")
+
+    @unittest.skipIf(Image is None, "Pillow is needed for rendered-pixel assertions")
+    def test_web_software_adapter_pass_is_labelled_and_expected_class_enforced(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / "game").mkdir()
+            (root / "game" / "index.html").write_text("game", encoding="utf-8")
+
+            def browser(command, input, **kwargs):
+                options = json.loads(input)
+                output = Path(options["output"])
+                (output / "runtime.json").write_text(json.dumps({"browser": "158.0", "webgpuAdapter": {
+                    "vendor": "google", "architecture": "swiftshader", "isFallbackAdapter": True}}), encoding="utf-8")
+                (output / "game.log").write_text("[info] WebGPU initialized — adapter='' vendor='google' backend=WebGPU\n"
+                                                 "[log] READY", encoding="utf-8")
+                Image.new("RGB", (4, 4), (255, 0, 255)).save(output / "game.png")
+                return argparse.Namespace(returncode=0, stdout="", stderr="")
+
+            for expected, code in (("software", 0), ("hardware", 1)):
+                output = root / expected
+                with self.subTest(expected=expected), patch.object(smoke, "require_tool", return_value="node"), \
+                        patch.object(smoke, "run", side_effect=browser), \
+                        contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(code, smoke.main(["--output", str(output), "--expect-log", "READY",
+                        "--expect-pixel", "0.5,0.5,255,0,255", "--expect-adapter", expected,
+                        "web", "--entry", str(root / "game" / "index.html")]))
+                result = json.loads((output / "result.json").read_text(encoding="utf-8"))
+                self.assertEqual(result["gpu"]["class"], "software")
+                self.assertFalse(result["gpu"]["hardwareCompatibilityEvidence"])
+                self.assertEqual(result["target"]["expectedAdapter"], expected)
+                if code == 0:
+                    self.assertIn("not evidence of hardware", result["evidenceLevels"]["real_runtime"]["reason"])
+                    self.assertEqual(result["evidenceLevels"]["real_runtime"]["webgpuAdapterClass"], "software")
+                else:
+                    self.assertFalse(result["passed"])
+                    self.assertIn("Expected a hardware", result["error"])
 
     def test_browser_server_uses_wasm_mime_and_isolated_local_origin(self):
         with tempfile.TemporaryDirectory() as temporary:

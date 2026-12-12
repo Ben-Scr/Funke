@@ -24,6 +24,8 @@ CAPABILITIES = {
     "linux-instrumentation/coverage": {"coverage_tests": "native", "coverage": "coverage"},
     "macos-build": {"native_engine": "native", "native_editor": "native",
                     "runtime": "real_runtime", "installer": "installer"},
+    # QAL-018: real Web exports bound to their build receipt, run in Chrome on the SwiftShader adapter only.
+    "web-export-smoke": {"web": "real_runtime_software_gpu"},
 }
 
 
@@ -156,7 +158,8 @@ def aggregate(needs: dict, platforms: str, core_only: bool, directory: Path, run
             "lanes": lanes, "suites": groups, "errors": errors,
             "qualification": [
                 {"level": "hardware_gpu", "status": "not_run", "required": False,
-                 "reason": "This CI workflow runs software GPU checks only; hardware evidence is separate."},
+                 "reason": "This CI workflow runs software GPU checks only (the Web lane uses SwiftShader); "
+                           "hardware evidence is separate (WebSmoke.ps1 -Adapter hardware)."},
                 {"level": "physical_device", "status": "not_run", "required": False,
                  "reason": "No mobile device lane in this desktop workflow; platform qualification is unverified."}]}
 
@@ -189,7 +192,7 @@ def required_checks(platforms: str, core_only: bool) -> set[str]:
         return {"linux-build"}
     required = {"script-tests", "managed-tests"}
     if platforms in {"all", "posix", "linux"}:
-        required.update({"linux-build", "linux-instrumentation"})
+        required.update({"linux-build", "linux-instrumentation", "web-export-smoke"})
     if platforms in {"all", "posix", "macos"}:
         required.add("macos-build")
     if platforms == "all":

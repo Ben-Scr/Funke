@@ -39,7 +39,19 @@ async function main() {
         errors.push(`HTTP ${response.status()}: ${response.url()}`);
     });
     await page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: options.timeout * 1000 });
-    if (!await page.evaluate(async () => Boolean(navigator.gpu && await navigator.gpu.requestAdapter())))
+    // Recorded so a pass on SwiftShader/WARP is labelled software, never taken as hardware GPU evidence.
+    const adapter = await page.evaluate(async () => {
+      const found = navigator.gpu && await navigator.gpu.requestAdapter();
+      if (!found) return null;
+      const info = found.info || {};
+      return { vendor: info.vendor || '', architecture: info.architecture || '', device: info.device || '',
+               description: info.description || '', isFallbackAdapter: info.isFallbackAdapter === true };
+    });
+    fs.writeFileSync(path.join(options.output, 'runtime.json'), JSON.stringify({
+      node: process.version, browser: browser.version(), channel: options.channel,
+      executable: options.executable, arguments: options.browserArgs, webgpuAdapter: adapter,
+    }, null, 2));
+    if (!adapter)
       throw new Error('The selected browser cannot create a WebGPU adapter.');
     const deadline = Date.now() + options.timeout * 1000;
     let readySince = 0;

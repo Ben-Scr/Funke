@@ -121,16 +121,19 @@ jobs:
           provenance = (["--build-evidence", str(temporary / "funke-build-evidence/build-evidence.json"),
                          "--expected-commit", os.environ["EXPECTED_COMMIT"]]
                         if os.environ["EVIDENCE_ARTIFACT"] else [])
+          # SwiftShader WebGPU without a GPU (flags verified in Chrome 158, see web_smoke_lane.py); the run must
+          # report a software adapter and is labelled as such, never as hardware GPU evidence.
+          sys.path.insert(0, "scripts/ci")
+          from web_smoke_lane import SOFTWARE_ARGS
           subprocess.run([
               sys.executable, "scripts/ci/platform_export_smoke.py",
               "--output", "output/platform-web-smoke",
               "--expect-log", os.environ["SCRIPT_MARKER"],
               "--expect-pixel", os.environ["EXPECTED_PIXEL"],
+              "--expect-adapter", "software",
           ] + provenance + [
               "web", "--entry", str(entry),
-              "--browser-arg=--enable-unsafe-webgpu",
-              "--browser-arg=--use-angle=swiftshader",
-          ], check=True)
+          ] + [f"--browser-arg={flag}" for flag in SOFTWARE_ARGS], check=True)
       - name: Preserve verdict, console and rendered image
         if: always()
         uses: actions/upload-artifact@v4

@@ -2,7 +2,10 @@
 
 from contextlib import ExitStack
 import importlib.util
+import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -121,6 +124,33 @@ class WebBuilderTests(unittest.TestCase):
         self.assertIn(build_dir / "packages/Pkg.Game.Native.a", arguments["native_archives"])
         self.assertTrue(arguments["strip"])
         self.assertIn("-DFUNKE_WEB_MANAGED=ON", self.commands[0])
+
+    def test_stage_request_copies_inputs_for_a_later_attested_build_and_never_builds(self):
+        protocol = sys.modules["funke_platform_sdk.protocol"]
+        (self.content / "Assets").mkdir()
+        (self.content / "Assets/scene.scene").write_text("{}", encoding="utf-8")
+        (self.content / "AppIcon.png").write_bytes(b"icon")
+        request_file = self.root / "output/.funke-platform-request.json"
+        request_file.parent.mkdir()
+        request_file.write_text(json.dumps({
+            "protocol": 1, "engineRoot": str(self.root / "engine"), "projectRoot": str(self.root / "project"),
+            "projectName": "MyGame", "contentDir": str(self.content), "outputDir": str(self.root / "output"),
+            "iconPath": str(self.content / "AppIcon.png"), "modules": ["Funke.2D"]}), encoding="utf-8")
+        destination = self.root / "staged"
+        build = Mock()
+        with patch.dict(os.environ, {protocol.STAGE_REQUEST_ENV: str(destination)}), \
+                patch.object(sys, "argv", ["build.py", "build", "--request", str(request_file)]), \
+                patch.object(protocol, "emit_result") as result, patch.object(protocol, "emit_log"):
+            self.assertEqual(protocol.STAGED_EXIT_CODE, protocol.run_builder(Mock(), Mock(), build))
+        build.assert_not_called()
+        self.assertFalse(result.call_args.args[0])  # never reported as a successful build
+        staged = json.loads((destination / "request.json").read_text(encoding="utf-8"))
+        self.assertEqual(staged["contentDir"], str(destination / "content"))
+        self.assertEqual(staged["outputDir"], str(destination / "output"))
+        self.assertEqual(staged["iconPath"], str(destination / "content/AppIcon.png"))
+        self.assertEqual((destination / "content/Assets/scene.scene").read_text(encoding="utf-8"), "{}")
+        with self.assertRaises(web.BuilderError):  # an existing directory could mix two stagings
+            protocol.stage_request(request_file, web.BuildRequest.load(request_file), destination)
 
 
 if __name__ == "__main__":

@@ -743,6 +743,20 @@ jobs:
           make config=dist verbose=1 -j"$(nproc)" Funke-Runtime
           make config=release verbose=1 -j"$(nproc)" Funke-Engine Funke-Managed Funke-Runtime Funke-Editor Funke-CLI Funke-Launcher
 
+      # web-export-smoke stages its Web exports with this funke (tar keeps the executable bits).
+      - name: Pack funke CLI for the Web export lane
+        if: ${{ !inputs.linux_core_only }}
+        run: tar -C bin/Release-linux-x86_64 -czf "$RUNNER_TEMP/funke-cli-linux-x64.tar.gz" Funke-CLI
+
+      - name: Upload funke CLI for the Web export lane
+        if: ${{ !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CLI-Linux-x64-WebLane
+          path: ${{ runner.temp }}/funke-cli-linux-x64.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
       - name: Linux Native Scripting Convenience SDK Test
         if: ${{ !inputs.linux_core_only }}
         run: python3 scripts/ci/native_scripting_test.py --sdk bin/Release-linux-x86_64/Funke-Launcher/EngineSDK --test-exe bin/Release-linux-x86_64/Funke-Editor-Tests/Funke-Editor-Tests --output bin-int/native-scripting-ci --generator "Unix Makefiles"
@@ -1302,9 +1316,183 @@ jobs:
           path: ci-evidence/lane.json
           if-no-files-found: error
 
+  # QAL-018/QAL-023/PM-24: real Web exports of Tests/WebSmoke (C#, Mono, emdawnwebgpu) run in headless Chrome on
+  # the SwiftShader WebGPU adapter, so no GPU is needed. Evidence is software-adapter evidence only and is labelled
+  # so; the hardware-GPU browser check stays a separate release step (WebSmoke.ps1 -Adapter hardware). The ok export
+  # is built by the production Web builder under build_export_evidence.py and the runtime report is bound to it.
+  web-export-smoke:
+    name: Web export smoke (software WebGPU)
+    if: ${{ !cancelled() && !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'macos') && needs.linux-build.result == 'success' }}
+    needs: linux-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      # The .NET 11 SDK the Web export was verified with locally (Platform-Export-Testing.md); C# Web builds need 11+.
+      WEB_DOTNET_SDK_VERSION: 11.0.100-rc.1.26425.128
+      PLAYWRIGHT_VERSION: 1.62.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup .NET (ScriptCore and game scripts)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Lane paths
+        run: |
+          echo "FUNKE_PLATFORM_CACHE=$HOME/funke-platform-cache" >> "$GITHUB_ENV"
+          echo "FUNKE_DOTNET_WASM_SDK=$HOME/funke-dotnet-wasm" >> "$GITHUB_ENV"
+          echo "SDL_REVISION=$(git rev-parse HEAD:External/SDL)" >> "$GITHUB_ENV"
+
+      - name: Install build and browser tools
+        timeout-minutes: 15
+        run: |
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::Retries=2 install -y ninja-build
+          python -m pip install Pillow
+          npm install --prefix "$RUNNER_TEMP/funke-browser" "playwright-core@$PLAYWRIGHT_VERSION"
+          google-chrome --version
+          cmake --version
+          ninja --version
+
+      - name: Restore .NET WebAssembly SDK
+        id: cache-dotnet-wasm
+        uses: actions/cache@v4
+        with:
+          path: ~/funke-dotnet-wasm
+          key: web-dotnet-wasm-v1-${{ runner.os }}-${{ env.WEB_DOTNET_SDK_VERSION }}
+
+      - name: Install .NET 11 SDK with wasm-tools
+        if: steps.cache-dotnet-wasm.outputs.cache-hit != 'true'
+        # Outside the checkout: the repository's global.json pins the .NET 10 SDK.
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --proto '=https' https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh
+          bash dotnet-install.sh --version "$WEB_DOTNET_SDK_VERSION" --install-dir "$FUNKE_DOTNET_WASM_SDK" --no-path
+          "$FUNKE_DOTNET_WASM_SDK/dotnet" workload install wasm-tools
+
+      - name: Verify .NET WebAssembly SDK
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$FUNKE_DOTNET_WASM_SDK/dotnet" --version
+          "$FUNKE_DOTNET_WASM_SDK/dotnet" workload list
+
+      - name: Restore Web platform cache (SDL3, emdawnwebgpu, Emscripten cache)
+        id: cache-web-platform
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/funke-platform-cache/Web/dotnet-emscripten-*/sdl3-*
+            ~/funke-platform-cache/Web/dotnet-emscripten-*/emdawnwebgpu-*
+            ~/funke-platform-cache/Web/emscripten-cache-*
+            ~/funke-platform-cache/Web/.emscripten-cache-*.seeded
+          key: web-platform-v1-${{ runner.os }}-${{ env.WEB_DOTNET_SDK_VERSION }}-sdl-${{ env.SDL_REVISION }}-${{ hashFiles('scripts/dawn/dawn-revision.txt', 'scripts/dawn/patches/**', 'scripts/platform/funke_platform_sdk/deps.py') }}
+
+      # emdawnwebgpu is built from the engine's Dawn checkout on a cache miss; External/dawn is git-ignored.
+      - name: Fetch Dawn sources for emdawnwebgpu
+        if: steps.cache-web-platform.outputs.cache-hit != 'true'
+        run: python3 scripts/dawn/BootstrapDawn.py --revision "$(tr -d '[:space:]' < scripts/dawn/dawn-revision.txt)"
+
+      # build_export_evidence.py accepts these submodule changes only while they match the pinned patch blobs.
+      - name: Apply pinned vendor patches
+        run: |
+          python3 scripts/vendor_patches.py apply
+          python3 scripts/vendor_patches.py verify --require-applied
+
+      - name: Download funke CLI
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-CLI-Linux-x64-WebLane
+          path: ${{ runner.temp }}/funke-cli
+
+      - name: Unpack funke CLI
+        run: |
+          mkdir -p bin/Release-linux-x86_64
+          tar -C bin/Release-linux-x86_64 -xzf "$RUNNER_TEMP/funke-cli/funke-cli-linux-x64.tar.gz"
+          bin/Release-linux-x86_64/Funke-CLI/funke --version
+
+      - name: Web exports in headless Chrome on SwiftShader
+        id: web
+        timeout-minutes: 120
+        run: |
+          python3 scripts/ci/web_smoke_lane.py --work-dir "$RUNNER_TEMP/websmoke" --adapter software \
+            --browser-channel chrome --node-path "$RUNNER_TEMP/funke-browser/node_modules" \
+            --funke bin/Release-linux-x86_64/Funke-CLI/funke --build-evidence --expected-commit "$GITHUB_SHA"
+
+      - name: Save Web platform cache
+        if: always() && steps.cache-web-platform.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/funke-platform-cache/Web/dotnet-emscripten-*/sdl3-*
+            ~/funke-platform-cache/Web/dotnet-emscripten-*/emdawnwebgpu-*
+            ~/funke-platform-cache/Web/emscripten-cache-*
+            ~/funke-platform-cache/Web/.emscripten-cache-*.seeded
+          key: ${{ steps.cache-web-platform.outputs.cache-primary-key }}
+
+      - name: Upload Web smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Web-Export-Smoke-Software
+          path: |
+            ${{ runner.temp }}/websmoke/summary.json
+            ${{ runner.temp }}/websmoke/lane.log
+            ${{ runner.temp }}/websmoke/runs
+            ${{ runner.temp }}/websmoke/build-proof
+            ${{ runner.temp }}/websmoke/staged/ok/request.json
+          if-no-files-found: warn
+
+      - name: Summarize Web smoke evidence
+        if: always()
+        shell: python
+        run: |
+          import json, os
+          from pathlib import Path
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "websmoke" / "summary.json"
+          summary = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write("## Web export smoke (software WebGPU)\n\n| Case | Expected exit | Exit | Adapter | Result |\n|---|---|---|---|---|\n")
+              for case in summary.get("cases", []):
+                  out.write(f"| {case['case']} | {case['expectedExit']} | {case['exit']} | {case.get('adapterClass') or '-'} | "
+                            f"{'as expected' if case['asExpected'] else '**unexpected**'} |\n")
+              bound = summary.get("boundBuild") or {}
+              out.write(f"\nBound build: commit `{bound.get('expectedCommit')}`, export `{bound.get('artifactSha256')}`.\n")
+              out.write("\nSoftware WebGPU adapter (SwiftShader): this is **not** hardware GPU compatibility evidence; "
+                        "the hardware browser check is a separate release step.\n")
+
+      - name: Record per-lane CI evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+        run: python3 scripts/ci/check_ci_evidence.py --capture-lane "web-export-smoke" --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-web-export-smoke
+          path: ci-evidence/lane.json
+          if-no-files-found: error
+
   ci-evidence:
     if: always()
-    needs: [script-tests, managed-tests, windows-build, windows-standalone, linux-build, linux-instrumentation, macos-build]
+    needs: [script-tests, managed-tests, windows-build, windows-standalone, linux-build, linux-instrumentation, macos-build, web-export-smoke]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -239,9 +239,10 @@ Before tagging a public release:
 6. Create and verify the release-candidate artifacts with `.\scripts\BuildWindows.ps1 -PublishBundle`.
 7. Copy the Launcher bundle to a clean Windows VM, install the standalone editor prerequisites, and create, open, play, build, and run a small project containing both a C# and native package.
 8. Run the packaged Launcher, Editor, and Dist Runtime smoke tests and require their natural zero exit after the stable-frame marker.
-9. Review the bundled licenses and the matching `CHANGELOG.md` section.
-10. Move the private symbols artifact to durable, access-controlled storage under its build ID, and retain it for the release's full supported lifetime. Do not treat the 90-day CI artifact as the archive of record.
-11. Verify the archive checksum and detached signature:
+9. Run the exported-game checks on real targets, bound to the release commit: make a clean checkout of it with `.\scripts\dev\CleanCheckout.ps1 -Path <new folder> -Commit <tag commit>`, then run `.\scripts\dev\WebSmoke.ps1 -Adapter hardware -BuildEvidence -SourceRoot <folder>` on a machine with a GPU and `.\scripts\dev\AndroidSmoke.ps1 -Serial <test device> -BuildEvidence -SourceRoot <folder>`. Keep both `summary.json` files; the Web one must say `"hardwareCompatibilityEvidence": true`. The CI job `web-export-smoke` runs on SwiftShader and is no hardware GPU evidence. [Platform export testing](Platform-Export-Testing.md)
+10. Review the bundled licenses and the matching `CHANGELOG.md` section.
+11. Move the private symbols artifact to durable, access-controlled storage under its build ID, and retain it for the release's full supported lifetime. Do not treat the 90-day CI artifact as the archive of record.
+12. Verify the archive checksum and detached signature:
 
    ```powershell
    .\scripts\VerifyRelease.ps1 `
@@ -253,6 +254,6 @@ Before tagging a public release:
 
 CI runs on pushes, pull requests and manual dispatch. Python tooling tests and C# ScriptCore tests run independently on Windows, Linux and Apple Silicon macOS; the C# jobs use AnyCPU and upload TRX results without waiting for Dawn or native builds. Native jobs build and test the desktop engine, and runtime smoke tests cover Release/Dist on macOS, Release/Debug/Dist on Linux, and the packaged Windows applications and installer. The Windows standalone job downloads the public archive onto a fresh runner whose sparse checkout contains only the verification script. A draft release requires this gate, all desktop jobs and the managed-test matrix to pass.
 
-Android helper tests, iOS/Web export orchestration tests and Web preview tests run in the Python matrix. The export tests substitute external compilers and downloads: they do not compile APKs, sign iOS apps or execute WebAssembly in a browser. Device and browser export checks remain part of release validation. A public tag should be created only after the clean-machine engine and exported-game checks pass.
+Android helper tests, iOS/Web export orchestration tests and Web preview tests run in the Python matrix. The export tests substitute external compilers and downloads: they do not compile APKs, sign iOS apps or execute WebAssembly in a browser. The CI job `web-export-smoke` builds real Web exports of a test game with the production builder, binds them to the commit and runs them in headless Chrome on the SwiftShader WebGPU adapter. Hardware-GPU browser and device export checks remain part of release validation (step 9). A public tag should be created only after the clean-machine engine and exported-game checks pass.
 
 CI regenerates `--module-profile=core` into `premake/generated/core` and builds the isolated Engine on Windows and Linux. Linux CI also runs the Debug engine tests in separate `--sanitize` and `--coverage` variants. AddressSanitizer and UndefinedBehaviorSanitizer fail the job on runtime defects; lcov publishes the engine coverage report. The core, sanitizer, and coverage object directories are distinct, so none of these gates can reuse full-profile or uninstrumented objects.

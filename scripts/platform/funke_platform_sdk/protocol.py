@@ -172,6 +172,37 @@ class BuildRequest:
         )
 
 
+STAGE_REQUEST_ENV = "FUNKE_PLATFORM_STAGE_REQUEST"
+STAGED_EXIT_CODE = 3
+
+
+def stage_request(request_file: Path, request: "BuildRequest", destination: Path) -> Path:
+    """Copy a staged request and its content out of the editor's temporary output, without building.
+
+    The copy lets a trusted job run the same production builder later on exactly these inputs (QAL-023);
+    the editor deletes its own staged content after every build. outputDir becomes <destination>/output,
+    which must not exist when the builder runs.
+    """
+    import shutil
+
+    destination = destination.resolve()
+    if not destination.is_absolute() or destination.exists():
+        raise BuilderError(f"{STAGE_REQUEST_ENV} must name a new absolute directory: {destination}")
+    if (request.output_dir / ".funke-bolt").exists():
+        raise BuilderError("Staging a request with Bolt compiler inputs is not supported.")
+    data = json.loads(request_file.read_text(encoding="utf-8"))
+    content = destination / "content"
+    shutil.copytree(request.content_dir, content, symlinks=False)
+    icon = data.get("iconPath") or ""
+    if icon and Path(icon).resolve().is_relative_to(request.content_dir.resolve()):
+        data["iconPath"] = str(content / Path(icon).resolve().relative_to(request.content_dir.resolve()))
+    data["contentDir"] = str(content)
+    data["outputDir"] = str(destination / "output")
+    staged = destination / "request.json"
+    staged.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return staged
+
+
 def run_builder(
     describe: Callable[[], dict[str, Any]],
     check: Callable[[Path | None], dict[str, Any]],
@@ -198,6 +229,14 @@ def run_builder(
 
     try:
         request = BuildRequest.load(args.request)
+        stage = os.environ.get(STAGE_REQUEST_ENV)
+        if stage:
+            staged = stage_request(args.request, request, Path(stage))
+            message = (f"Staged the build request at {staged} ({STAGE_REQUEST_ENV}); the platform build was not run. "
+                       "Run the builder on that request, e.g. through scripts/ci/build_export_evidence.py --builder-request.")
+            emit_log(message)
+            emit_result(False, error=message)
+            return STAGED_EXIT_CODE
         artifact = build(request)
         emit_progress(1.0, "Done")
         emit_result(True, artifact=str(artifact))

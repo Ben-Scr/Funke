@@ -62,6 +62,16 @@ def pixel(value: str) -> tuple[float, float, int, int, int]:
         raise argparse.ArgumentTypeError("Expected normalized x,y and byte RGB: 0.5,0.5,255,0,255") from error
 
 
+def point(value: str) -> tuple[float, float]:
+    try:
+        x, y = (float(part) for part in value.split(","))
+        if not (0 <= x <= 1 and 0 <= y <= 1):
+            raise ValueError()
+        return x, y
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("Expected a normalized point: 0.5,0.25") from error
+
+
 def artifact_identity(args: argparse.Namespace) -> dict:
     source = {"web": getattr(args, "entry", None), "android": getattr(args, "apk", None),
               "ios": getattr(args, "app", None)}[args.platform].resolve()
@@ -94,7 +104,8 @@ def artifact_identity(args: argparse.Namespace) -> dict:
 def evidence_result(args: argparse.Namespace) -> dict:
     target = {"web": {"kind": "browser", "channel": getattr(args, "browser_channel", None),
                       "executable": str(getattr(args, "browser_executable", None)),
-                      "arguments": getattr(args, "browser_arg", [])},
+                      "arguments": getattr(args, "browser_arg", []),
+                      "expectedAdapter": getattr(args, "expect_adapter", "any")},
               "android": {"kind": "device-or-emulator", "serial": getattr(args, "serial", None)},
               "ios": {"kind": "simulator", "udid": getattr(args, "device", None)}}[args.platform]
     return {"formatVersion": 2, "platform": args.platform, "passed": False, "markers": args.expect_log,
@@ -124,8 +135,17 @@ def build_provenance(args: argparse.Namespace, artifact: dict) -> dict | None:
             or any(not isinstance(k, str) or not k.strip() or not isinstance(v, str) or not v.strip()
                    for k, v in toolchain.items())):
         raise ValueError("Build evidence requires compiler/toolchain names and versions.")
+    builder = receipt.get("builder")
+    target = builder.get("target") if isinstance(builder, dict) else None
+    if target is not None and (not isinstance(target, dict) or target.get("platform") != args.platform):
+        raise ValueError("Build evidence names a different build target than this runtime check.")
+    if getattr(args, "require_builder_request", False) and (
+            not isinstance(builder, dict) or builder.get("mode") != "builder-request" or not target
+            or not re.fullmatch(r"[0-9a-f]{64}", str(builder.get("builderSha256", "")))):
+        raise ValueError("Build evidence must come from the production platform builder (--builder-request).")
     return {"sourceCommit": args.expected_commit, "buildToolchain": toolchain,
-            "receiptSha256": hashlib.sha256(raw).hexdigest()}
+            "receiptSha256": hashlib.sha256(raw).hexdigest(),
+            "buildTarget": target, "builder": builder if isinstance(builder, dict) else None}
 
 
 def check_log(log: str, markers: list[str]) -> bool:
@@ -148,6 +168,46 @@ def check_pixels(screenshot: Path, probes: list[tuple[float, float, int, int, in
             actual = image.getpixel((round(x * (image.width - 1)), round(y * (image.height - 1))))
             if any(abs(a - e) > tolerance for a, e in zip(actual, expected)):
                 raise RuntimeError(f"Rendered pixel at ({x}, {y}) is {actual}; expected {tuple(expected)} ±{tolerance}.")
+
+
+SOFTWARE_ADAPTER = re.compile(r"swiftshader|llvmpipe|lavapipe|softpipe|\bwarp\b|basic render|software", re.I)
+ENGINE_ADAPTER = re.compile(r"WebGPU initialized .*?adapter='([^']*)' vendor='([^']*)'")
+
+
+def classify_adapter(info) -> str:
+    """software | hardware | unknown | none. A fallback/CPU adapter never counts as hardware."""
+    if not isinstance(info, dict):
+        return "none"
+    text = " ".join(str(info.get(key) or "") for key in ("vendor", "architecture", "device", "description"))
+    if info.get("isFallbackAdapter") is True or SOFTWARE_ADAPTER.search(text):
+        return "software"
+    return "hardware" if str(info.get("vendor") or "").strip() else "unknown"
+
+
+def record_adapter(output: Path) -> dict:
+    """Classify the browser's WebGPU adapter and the one the engine reported; stored in runtime.json."""
+    runtime_path = output / "runtime.json"
+    runtime = json.loads(runtime_path.read_text(encoding="utf-8")) if runtime_path.is_file() else {}
+    log_path = output / "game.log"
+    engine = ENGINE_ADAPTER.search(log_path.read_text(encoding="utf-8")) if log_path.is_file() else None
+    adapter = {"browser": runtime.get("webgpuAdapter"), "class": classify_adapter(runtime.get("webgpuAdapter")),
+               "engine": {"adapter": engine.group(1), "vendor": engine.group(2)} if engine else None}
+    adapter["hardwareCompatibilityEvidence"] = adapter["class"] == "hardware"
+    if runtime_path.is_file():
+        runtime["webgpuAdapterClass"] = adapter["class"]
+        runtime_path.write_text(json.dumps(runtime, indent=2), encoding="utf-8")
+    return adapter
+
+
+def check_adapter(adapter: dict, expected: str) -> None:
+    browser = adapter.get("browser") or {}
+    engine = adapter.get("engine") or {}
+    if engine.get("vendor") and browser.get("vendor") and engine["vendor"].lower() != str(browser["vendor"]).lower():
+        raise RuntimeError(f"The engine used adapter vendor '{engine['vendor']}', the browser offered "
+                           f"'{browser['vendor']}'; the adapter class cannot be attributed.")
+    if expected != "any" and adapter["class"] != expected:
+        raise RuntimeError(f"Expected a {expected} WebGPU adapter, the browser provided a {adapter['class']} one: "
+                           + json.dumps(browser))
 
 
 class WebHandler(http.server.SimpleHTTPRequestHandler):
@@ -184,13 +244,138 @@ def web(args: argparse.Namespace, output: Path) -> None:
             result = run([node, str(Path(__file__).with_suffix(".cjs"))], input=json.dumps(options),
                          timeout=args.timeout + args.settle + 30, check=False)
             (output / "browser-driver.log").write_text(result.stdout + result.stderr, encoding="utf-8")
+            adapter = record_adapter(output)
             if result.returncode:
                 raise RuntimeError("Browser execution failed: " + result.stderr.strip())
+            check_adapter(adapter, args.expect_adapter)
             if not check_log((output / "game.log").read_text(encoding="utf-8"), args.expect_log):
                 raise RuntimeError("The browser did not report every required script marker.")
         finally:
             server.shutdown()
             thread.join(timeout=5)
+
+
+# SDLActivity's log line once the game's main() returned (Application.Quit or a finished activity).
+ANDROID_MAIN_RETURNED = "Finished main function"
+ANDROID_CRASH_EXITS = {"CRASH", "CRASH_NATIVE", "ANR", "SIGNALED", "LOW_MEMORY", "INITIALIZATION_FAILURE",
+                       "EXCESSIVE_RESOURCE_USAGE", "DEPENDENCY_DIED"}
+
+
+def android_device(adb: list[str]) -> dict:
+    """Identity of the selected device; the GPU driver line comes from SurfaceFlinger, not from the game."""
+    def prop(name: str) -> str:
+        return run(adb + ["shell", "getprop", name]).stdout.strip()
+
+    flinger = run(adb + ["shell", "dumpsys", "SurfaceFlinger"], check=False, timeout=30).stdout
+    gles = re.search(r"^GLES: (.+)$", flinger, re.M)
+    # Newer releases render with Vulkan (SkiaVk/Graphite) and list the device instead of a GLES line.
+    vulkan = re.search(r"Vulkan device initialized.*?^\s*Name: (.+?)\s*$.*?^\s*Driver version: (\d+)", flinger, re.M | re.S)
+    emulated = bool(prop("ro.kernel.qemu")) or prop("ro.hardware") in ("ranchu", "goldfish", "cutf_cvm")
+    return {"adb": run([adb[0], "version"]).stdout.strip(), "serial": adb[-1],
+            "manufacturer": prop("ro.product.manufacturer"), "model": prop("ro.product.model"),
+            "device": prop("ro.product.device"), "soc": f"{prop('ro.soc.manufacturer')} {prop('ro.soc.model')}".strip(),
+            "android": prop("ro.build.version.release"), "sdk": prop("ro.build.version.sdk"),
+            "fingerprint": prop("ro.build.fingerprint"), "abis": prop("ro.product.cpu.abilist"),
+            "gles": gles.group(1).strip() if gles else None,
+            "vulkanDevice": {"name": vulkan.group(1), "driverVersion": int(vulkan.group(2))} if vulkan else None,
+            "gpuDriverProperties": {"egl": prop("ro.hardware.egl"), "vulkan": prop("ro.hardware.vulkan")},
+            "emulator": emulated}
+
+
+class AndroidGame:
+    """One launched process of the game under test; every wait fails on a crash, restart or engine error."""
+
+    def __init__(self, args: argparse.Namespace, adb: list[str], activity: str, output: Path):
+        self.args, self.adb, self.activity, self.output = args, adb, activity, output
+        self.pid = ""
+        self.log = ""
+        self.since = ""
+        self.first_since = ""
+        self.launches = 0
+
+    def shell(self, *command: str, check: bool = True, timeout: float = 30) -> str:
+        return run(self.adb + ["shell", *command], check=check, timeout=timeout).stdout
+
+    def pids(self) -> list[str]:
+        return self.shell("pidof", self.args.package, check=False).split()
+
+    def launch(self, previous: str = "") -> None:
+        """Start the activity and wait for its process; `previous` is a finished process that may linger."""
+        self.since = self.shell("date", "+%s").strip() + ".000"
+        self.first_since = self.first_since or self.since
+        self.launches += 1
+        launched = run(self.adb + ["shell", "am", "start", "-W", "-n", self.activity])
+        (self.output / f"launch-{self.launches}.log").write_text(launched.stdout + launched.stderr, encoding="utf-8")
+        self.log = ""
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            fresh = [pid for pid in self.pids() if pid != previous]
+            if fresh:
+                self.pid = fresh[0]
+                return
+            time.sleep(0.25)
+        raise RuntimeError("The exported Android game did not start a process.")
+
+    def read_log(self) -> str:
+        if self.pid:
+            text = run(self.adb + ["logcat", "-d", "-v", "brief", "-T", self.since, "--pid=" + self.pid]).stdout
+            # logcat keeps its buffer after the process ended; never shrink what was already seen.
+            if len(text) >= len(self.log):
+                self.log = text
+            suffix = "" if self.launches == 1 else f"-{self.launches}"
+            (self.output / f"game{suffix}.log").write_text(self.log, encoding="utf-8")
+        return self.log
+
+    def wait(self, markers: list[str], after: int, what: str, *, alive: bool = True) -> None:
+        """Wait until every marker appears in the log after offset `after`, then keep checking for --settle."""
+        deadline = time.monotonic() + self.args.timeout
+        ready_since = None
+        while time.monotonic() < deadline:
+            current = self.pids()
+            if alive and self.pid not in current:
+                self.read_log()
+                raise RuntimeError(f"The exported Android game {'restarted' if current else 'exited'} "
+                                   f"while waiting for {what}.")
+            log = self.read_log()
+            check_log(log, [])
+            if all(marker in log[after:] for marker in markers):
+                ready_since = ready_since or time.monotonic()
+                if time.monotonic() - ready_since >= (self.args.settle if alive else 0):
+                    return
+            time.sleep(0.25)
+        raise RuntimeError(f"Timed out waiting for {what}: {markers!r}")
+
+    def screenshot(self, name: str) -> Path:
+        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+        shot = subprocess.run(self.adb + ["exec-out", "screencap", "-p"], capture_output=True, timeout=15, **options)
+        if shot.returncode or not shot.stdout.startswith(b"\x89PNG"):
+            raise RuntimeError("Android screenshot capture failed.")
+        path = self.output / name
+        path.write_bytes(shot.stdout)
+        return path
+
+    def tap(self, screenshot: Path, x: float, y: float) -> None:
+        # Screenshot pixels are display pixels in the current rotation, the same space `input tap` uses.
+        from PIL import Image
+
+        with Image.open(screenshot) as image:
+            width, height = image.size
+        self.shell("input", "tap", str(round(x * (width - 1))), str(round(y * (height - 1))))
+
+    def resumed_activity(self) -> str:
+        text = self.shell("dumpsys", "activity", "activities", check=False, timeout=30)
+        found = re.search(r"^\s*topResumedActivity=(.*)$", text, re.M) or re.search(r"^\s*ResumedActivity: (.*)$", text, re.M)
+        return found.group(1) if found else ""
+
+    def exit_info(self, pid: str) -> dict:
+        text = self.shell("dumpsys", "activity", "exit-info", self.args.package, check=False, timeout=30)
+        (self.output / "exit-info.txt").write_text(text, encoding="utf-8")
+        for record in re.split(r"\n(?=\s*ApplicationExitInfo )", text):
+            if re.search(rf"\bpid={pid}\b", record):
+                reason = re.search(r"reason=\d+ \((\w+)\)", record)
+                status = re.search(r"status=(-?\d+)", record)
+                return {"reason": reason.group(1) if reason else None, "status": int(status.group(1)) if status else None}
+        return {"reason": None, "status": None}
 
 
 def android(args: argparse.Namespace, output: Path) -> None:
@@ -199,10 +384,7 @@ def android(args: argparse.Namespace, output: Path) -> None:
     adb = [require_tool(args.adb), "-s", args.serial]
     if run(adb + ["get-state"]).stdout.strip() != "device":
         raise UnavailableToolError("The selected Android device is not authorized and online.")
-    runtime = {"adb": run([adb[0], "version"]).stdout.strip(), "serial": args.serial,
-               "model": run(adb + ["shell", "getprop", "ro.product.model"]).stdout.strip(),
-               "android": run(adb + ["shell", "getprop", "ro.build.version.release"]).stdout.strip(),
-               "emulator": run(adb + ["shell", "getprop", "ro.kernel.qemu"]).stdout.strip()}
+    runtime = android_device(adb)
     (output / "runtime.json").write_text(json.dumps(runtime, indent=2), encoding="utf-8")
     existing = run(adb + ["shell", "pm", "path", args.package], check=False)
     if "package:" in existing.stdout and not args.replace:
@@ -213,36 +395,81 @@ def android(args: argparse.Namespace, output: Path) -> None:
     activity = run(adb + ["shell", "cmd", "package", "resolve-activity", "--brief", args.package]).stdout.strip().splitlines()[-1]
     if not re.fullmatch(re.escape(args.package) + r"/[A-Za-z0-9_.$]+", activity):
         raise RuntimeError("The APK does not provide a launchable activity for " + args.package)
+    package_dump = run(adb + ["shell", "pm", "dump", args.package], check=False, timeout=30).stdout
+    abi = re.search(r"primaryCpuAbi=(\S+)", package_dump)
+    runtime["packageAbi"] = abi.group(1) if abi else None
     run(adb + ["shell", "am", "force-stop", args.package])
-    since = run(adb + ["shell", "date", "+%s"]).stdout.strip() + ".000"
+    game = AndroidGame(args, adb, activity, output)
+    steps: list[str] = []
     try:
-        launched = run(adb + ["shell", "am", "start", "-W", "-n", activity])
-        (output / "launch.log").write_text(launched.stdout + launched.stderr, encoding="utf-8")
-        deadline = time.monotonic() + args.timeout
-        ready_since = None
-        pid = ""
-        while time.monotonic() < deadline:
-            current_pid = run(adb + ["shell", "pidof", args.package], check=False).stdout.strip().split()
-            if not current_pid:
-                raise RuntimeError("The exported Android game exited before validation completed.")
-            if pid and pid != current_pid[0]:
-                raise RuntimeError("The exported Android game restarted during validation.")
-            pid = current_pid[0]
-            log = run(adb + ["logcat", "-d", "-v", "brief", "-T", since, "--pid=" + pid]).stdout
-            (output / "game.log").write_text(log, encoding="utf-8")
-            if check_log(log, args.expect_log):
-                ready_since = ready_since or time.monotonic()
-                if time.monotonic() - ready_since >= args.settle:
+        game.launch()
+        game.wait(args.expect_log, 0, "the startup markers")
+        steps.append("start")
+        game.screenshot("game.png")
+        engine = ENGINE_ADAPTER.search(game.log)
+        runtime["engineAdapter"] = {"adapter": engine.group(1), "vendor": engine.group(2)} if engine else None
+
+        if args.tap:
+            check_pixels(output / "game.png", args.expect_pixel, args.tolerance)
+            mark = len(game.log)
+            game.tap(output / "game.png", *args.tap)
+            game.wait(args.expect_after_tap, mark, "the touch markers")
+            # The frame after the script reacted may not be presented yet.
+            time.sleep(0.5)
+            check_pixels(game.screenshot("game-after-tap.png"), args.expect_pixel_after_tap, args.tolerance)
+            steps.append("touch")
+
+        if args.expect_after_resume:
+            pid = game.pid
+            mark = len(game.log)
+            game.shell("input", "keyevent", "KEYCODE_HOME")
+            time.sleep(2)
+            if pid not in game.pids():
+                raise RuntimeError("The game process did not survive being sent to the background.")
+            run(adb + ["shell", "am", "start", "-n", activity])
+            game.wait(args.expect_after_resume, mark, "the resume markers")
+            steps.append("background-foreground")
+
+        quit_pid = ""
+        if args.expect_on_exit:
+            quit_pid = game.pid
+            mark = len(game.log)
+            game.shell("input", "keyevent", "KEYCODE_BACK")
+            # SDL logs when the game's main() returned; the process itself may stay cached until the OS reclaims
+            # it or the next launch ends it (SDLActivity.onCreate exits a process whose main() finished).
+            game.wait(args.expect_on_exit + [ANDROID_MAIN_RETURNED], mark, "the exit markers", alive=False)
+            deadline = time.monotonic() + args.timeout
+            while args.package in game.resumed_activity() and time.monotonic() < deadline:
+                time.sleep(0.25)
+            if args.package in game.resumed_activity():
+                raise RuntimeError("The game's activity stayed in the foreground after main() returned.")
+            check_log(game.read_log(), [])
+            steps.append("exit")
+
+        if args.expect_after_relaunch:
+            game.launch(previous=quit_pid)
+            game.wait(args.expect_after_relaunch, 0, "the relaunch markers")
+            steps.append("relaunch")
+        if quit_pid:
+            exit_info = {"reason": None}
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and quit_pid not in game.pids():
+                exit_info = game.exit_info(quit_pid)
+                if exit_info["reason"]:
                     break
-            time.sleep(0.25)
-        else:
-            raise RuntimeError("Timed out waiting for Android script markers: " + repr(args.expect_log))
-        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-        shot = subprocess.run(adb + ["exec-out", "screencap", "-p"], capture_output=True, timeout=15, **options)
-        if shot.returncode:
-            raise RuntimeError("Android screenshot capture failed.")
-        (output / "game.png").write_bytes(shot.stdout)
+                time.sleep(0.5)
+            runtime["exit"] = exit_info | {"pid": quit_pid}
+            if exit_info["reason"] in ANDROID_CRASH_EXITS:
+                raise RuntimeError(f"Android recorded the quit game's exit as {exit_info['reason']}.")
+            if args.expect_after_relaunch and exit_info["reason"] != "EXIT_SELF":
+                raise RuntimeError(f"The quit game process did not exit cleanly on relaunch: {exit_info}")
+        crashes = run(adb + ["logcat", "-d", "-b", "crash", "-v", "brief", "-T", game.first_since], check=False).stdout
+        if args.package in crashes:
+            (output / "crash.log").write_text(crashes, encoding="utf-8")
+            raise RuntimeError("The crash buffer recorded a crash of " + args.package)
     finally:
+        runtime["steps"] = steps
+        (output / "runtime.json").write_text(json.dumps(runtime, indent=2), encoding="utf-8")
         run(adb + ["shell", "am", "force-stop", args.package], check=False)
 
 
@@ -303,6 +530,10 @@ def parse_args(argv=None) -> argparse.Namespace:
     parser.add_argument("--settle", type=float, default=2, help="Keep checking for failures after the markers appear.")
     parser.add_argument("--build-evidence", type=Path, help="Trusted real-build job receipt for this export.")
     parser.add_argument("--expected-commit", help="Full source commit from the calling build job, not the receipt.")
+    parser.add_argument("--require-builder-request", action="store_true",
+                        help="Accept only build evidence from the production platform builder (--builder-request).")
+    parser.add_argument("--expect-adapter", choices=("any", "software", "hardware"), default="any",
+                        help="Web: require this WebGPU adapter class. A software pass is never hardware evidence.")
     commands = parser.add_subparsers(dest="platform", required=True)
     browser = commands.add_parser("web")
     browser.add_argument("--entry", type=Path, required=True)
@@ -319,6 +550,16 @@ def parse_args(argv=None) -> argparse.Namespace:
     device.add_argument("--serial", required=True)
     device.add_argument("--package", type=identifier, required=True)
     device.add_argument("--replace", action="store_true")
+    device.add_argument("--tap", type=point, help="After startup: tap this normalized display point (x,y).")
+    device.add_argument("--expect-after-tap", action="append", default=[], help="Marker the game logs after the tap.")
+    device.add_argument("--expect-pixel-after-tap", type=pixel, action="append", default=[],
+                        help="Render assertion on a screenshot taken after the tap; repeatable.")
+    device.add_argument("--expect-after-resume", action="append", default=[],
+                        help="Press Home, bring the game back and require this marker from the same process.")
+    device.add_argument("--expect-on-exit", action="append", default=[],
+                        help="Press Back and require this marker, a process exit and no crash exit reason.")
+    device.add_argument("--expect-after-relaunch", action="append", default=[],
+                        help="After the exit step: launch again and require this marker (for example loaded save data).")
     simulator = commands.add_parser("ios")
     simulator.add_argument("--app", type=Path, required=True)
     simulator.add_argument("--device", required=True, help="Exact UDID of an already booted simulator.")
@@ -327,6 +568,10 @@ def parse_args(argv=None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if bool(args.build_evidence) != bool(args.expected_commit):
         parser.error("--build-evidence and --expected-commit must be provided together.")
+    if args.require_builder_request and not args.build_evidence:
+        parser.error("--require-builder-request needs --build-evidence.")
+    if args.expect_adapter != "any" and args.platform != "web":
+        parser.error("--expect-adapter applies to the web platform only.")
     if args.expected_commit and not re.fullmatch(r"[0-9a-f]{40}", args.expected_commit):
         parser.error("--expected-commit must be a full lowercase Git commit hash.")
     if args.timeout <= 0 or args.settle < 0 or not 0 <= args.tolerance <= 255:
@@ -335,6 +580,14 @@ def parse_args(argv=None) -> argparse.Namespace:
         parser.error("Log markers must not be empty.")
     if args.platform == "web" and (args.width < 2 or args.height < 2):
         parser.error("Browser dimensions must be at least 2 pixels.")
+    if args.platform == "android":
+        if bool(args.tap) != bool(args.expect_after_tap) or bool(args.tap) != bool(args.expect_pixel_after_tap):
+            parser.error("--tap needs --expect-after-tap and --expect-pixel-after-tap, and they need --tap.")
+        if args.expect_after_relaunch and not args.expect_on_exit:
+            parser.error("--expect-after-relaunch needs the exit step (--expect-on-exit).")
+        if any(not marker.strip() for marker in args.expect_after_tap + args.expect_after_resume
+               + args.expect_on_exit + args.expect_after_relaunch):
+            parser.error("Log markers must not be empty.")
     return args
 
 
@@ -359,20 +612,36 @@ def main(argv=None) -> int:
             result["evidenceLevels"]["real_build"] = {
                 "status": "passed", "reason": "Bound trusted build-job receipt; compiler not rerun by this harness.",
                 "receiptSha256": provenance["receiptSha256"]}
-        {"web": web, "android": android, "ios": ios}[args.platform](args, output)
+        try:
+            {"web": web, "android": android, "ios": ios}[args.platform](args, output)
+        finally:
+            runtime = output / "runtime.json"
+            if runtime.is_file():
+                if args.platform == "web":
+                    result["gpu"] = record_adapter(output)
+                result["runtime"] = json.loads(runtime.read_text(encoding="utf-8"))
         check_pixels(output / "game.png", args.expect_pixel, args.tolerance)
         if artifact_identity(args) != result["artifact"]:
             raise RuntimeError("The exported artifact changed during runtime validation.")
-        runtime = output / "runtime.json"
-        if runtime.is_file():
-            result["runtime"] = json.loads(runtime.read_text(encoding="utf-8"))
         result["passed"] = True
+        reason = ("Runtime checks and build provenance verified." if provenance is not None else
+                  "Runtime smoke passed, but no trusted build provenance was supplied.")
+        gpu_class = (result.get("gpu") or {}).get("class") if args.platform == "web" else None
+        if gpu_class and gpu_class != "hardware":
+            reason += f" Ran on a {gpu_class} WebGPU adapter: not evidence of hardware GPU compatibility."
         result["evidenceLevels"]["real_runtime"] = {
-            "status": "passed" if provenance is not None else "unverified",
-            "reason": "Runtime checks and build provenance verified." if provenance is not None else
-                      "Runtime smoke passed, but no trusted build provenance was supplied.",
+            "status": "passed" if provenance is not None else "unverified", "reason": reason,
             "artifactSha256": result["artifact"]["sha256"]}
-        print(f"Runtime smoke passed; platform qualification remains unverified. Evidence: {output}")
+        if gpu_class:
+            result["evidenceLevels"]["real_runtime"]["webgpuAdapterClass"] = gpu_class
+        device = result.get("runtime") or {}
+        if args.platform == "android" and device.get("emulator") is False:
+            result["evidenceLevels"]["physical_device"] = {
+                "status": "passed", "reason": "Ran on the selected physical device (no emulator properties).",
+                "device": f"{device.get('manufacturer')} {device.get('model')} ({device.get('fingerprint')})",
+                "steps": device.get("steps"), "artifactSha256": result["artifact"]["sha256"]}
+        print(f"Runtime smoke passed{f' on a {gpu_class} WebGPU adapter' if gpu_class else ''}; "
+              f"platform qualification remains unverified. Evidence: {output}")
         return 0
     except Exception as error:
         result["error"] = str(error)
