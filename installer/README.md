@@ -93,6 +93,17 @@ Set the PFX password through `FUNKE_SIGNING_CERTIFICATE_PASSWORD`, or pass the n
 
 `BuildInstaller.ps1` passes the signing configuration to `SignInstaller.ps1` through process environment variables. Inno calls that helper for setup and the uninstaller. It locates Windows SDK `signtool.exe`, signs using SHA-256, verifies the signature and expected signer, and checks the timestamp when configured. The helper suppresses native diagnostics that could expose signing arguments.
 
+`-RequireSigning`, or a release tag whose policy requires signing, without a certificate path or thumbprint stops both scripts immediately with `Release signing is blocked`, before anything is built. Both scripts default to the timestamp service `http://timestamp.digicert.com`.
+
+To check a finished setup:
+
+```powershell
+scripts/VerifyRelease.ps1 -ArchivePath <setup.exe> -ChecksumPath <setup.exe>.sha256 -RequireSignature `
+    [-ExpectedPublisher '<certificate CN>'] [-ExpectedSignerThumbprint <thumbprint>]
+```
+
+For `.exe` files, the verifier also checks Authenticode. A file that was modified after signing always fails. With `-RequireSignature`, it requires a chain trusted by Windows and a timestamp, so self-signed test certificates are rejected. Without that switch, unsigned or test-signed setups pass as test artifacts, and the result line says so. The gates checked on 11 December 2026 are listed in [release operations](../Github-Docs/Documentation/Editor/Release-Operations.md#verified-signing-gates).
+
 The Windows CI job builds the installer after the publish bundle. Branches, pull requests and the approved `v2026.1.0-beta.1` preview produce unsigned installers. Other release tags must be protected and require the credentials in the `windows-release-signing` environment. CI uploads setup, checksum, payload inventory and dependency record. The tag release job adds them to the existing draft release. See [release operations](../Github-Docs/Documentation/Editor/Release-Operations.md#signing-setup) for the environment and tag rules.
 
 ## Release checks

@@ -39,7 +39,7 @@ RUNTIME_LICENSES = (
     "EnTT/LICENSE", "GLM/copying.txt", "HarfBuzz/COPYING", "SheenBidi/LICENSE", "SheenBidi/NOTICE","SDL3/LICENSE.txt", "Dear-ImGui/LICENSE.txt", "ImGuizmo/LICENSE",
     "magic_enum/LICENSE", "miniaudio/LICENSE", "spdlog/LICENSE", "stb/LICENSE", "Tracy/LICENSE",
     "Dawn/LICENSE", "concurrentqueue/LICENSE.md", "RapidXML/LICENSE.txt", "Fonts/LICENSES.md",
-    "DotNet/LICENSE.txt", "DotNet/ThirdPartyNotices.txt", "Dawn-Third-Party/abseil-cpp/LICENSE",
+    "DotNet/LICENSE.txt", "DotNet/ThirdPartyNotices.txt", "Premake/LICENSE.txt", "Dawn-Third-Party/abseil-cpp/LICENSE",
 )
 
 

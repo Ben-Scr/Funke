@@ -66,6 +66,24 @@ class ReleasePolicyTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertIn(error, result.stdout + result.stderr)
 
+    @unittest.skipUnless(sys.platform == "win32" and shutil.which("dotnet") and shutil.which("python"),
+                         "Windows bundle entrypoint checks python and dotnet first")
+    def test_signed_bundle_without_certificate_is_blocked_before_building(self):
+        host = shutil.which("pwsh") or shutil.which("powershell")
+        script = Path(release_policy.__file__).with_name("BuildWindows.ps1")
+        for arguments, environment in ((["-RequireSigning"], {}),
+                                       (["-ReleaseTag", "v2026.1.0"], {}),
+                                       ([], {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v2026.2.0"}),
+                                       (["-RequireSigning", "-SigningCertificatePath", "missing-funke-test.pfx"], {})):
+            with self.subTest(arguments=arguments, environment=environment):
+                result = subprocess.run([host, "-NoProfile", "-NonInteractive", "-File", str(script), "-PublishBundle",
+                                         *arguments], env={**os.environ, **environment}, capture_output=True,
+                                        text=True, errors="replace", timeout=60)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Release signing is blocked", result.stdout + result.stderr)
+                # No metadata generation, managed or native build step ran.
+                self.assertNotIn("[BuildWindows]", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

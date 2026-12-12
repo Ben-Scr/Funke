@@ -46,6 +46,38 @@ Two options to evaluate are [SignPath Foundation](https://signpath.org/apply) fo
 
 Base64 is an encoding, not encryption. Keep credential files and their encoded values outside the repository, release assets and logs. Configure all six together: partial configuration intentionally fails. `installer/macos/signing.py` prepares an isolated keychain and notarization profile; the build signs, notarizes, staples and verifies the app and DMG, and the cleanup step removes the temporary credentials. See [macOS installer development](../../../installer/macos/README.md).
 
+### Verified signing gates
+
+QAL-012, 11 December 2026, Windows 11 x64 with Windows PowerShell 5.1, at `9cad085a` with uncommitted changes. The test signer was a self-signed certificate created in memory. It was never imported into a certificate store, and its PFX was deleted after the run. Only its public certificate and the results were kept: `bin-int/_agent/release/qal-012/` (`run-gates.ps1`, `qal-012-evidence.json`).
+
+| Gate | Result |
+| --- | --- |
+| `BuildWindows.ps1 -PublishBundle -RequireSigning`, or a tag whose policy requires signing (`-ReleaseTag v2026.1.0`), without a certificate | Stops after about 1 s with `Release signing is blocked: a signing identity is required …`. No build step runs. Before this change, the check ran only at the signing step, after the complete Release and Dist build. A missing PFX path is also reported as blocked. |
+| `BuildInstaller.ps1 -RequireSigning`, or `GITHUB_REF_TYPE=tag` with `v2026.1.0`, without a certificate | Stops after about 1 s with the same blocked message, before the payload is prepared. |
+| Unsigned setup in `VerifyRelease.ps1` without `-RequireSignature` | Passes and reports `signature: UNSIGNED test artifact (checksum only)`. |
+| Unsigned setup with `-RequireSignature` | Rejected: `Authenticode signature is required but the release artifact is unsigned.` Previously, a setup could only be checked through a detached `.p7s`, which the installer build never creates. |
+| Setup signed by the test certificate with an RFC 3161 timestamp (`http://timestamp.digicert.com`) | Authenticode status `UnknownError`: the root is not trusted. The timestamp signer was `DigiCert SHA256 RSA4096 Timestamp Responder 2026 1`. `-RequireSignature` rejects it, even with `-ExpectedSignerThumbprint` set to the test certificate. Without `-RequireSignature` it passes as a test artifact with a warning. A wrong `-ExpectedPublisher` is rejected. |
+| `SignInstaller.ps1` with the test PFX | Fails at `signtool verify /pa`: an untrusted chain does not pass the installer signing step. |
+| Setup modified after signing (one byte at offset 0x400) | Status `HashMismatch`, and `signtool verify` also fails. `VerifyRelease.ps1` rejects it with `modified after signing`, with or without `-RequireSignature`, even when the checksum file was regenerated. With the original checksum file, it reports `SHA-256 mismatch`. |
+| The newly built, unsigned `FunkeSetup-2026.1.0-beta.1-Windows-x64.exe` (SHA-256 `4cea1d4b…`, see [PM-24](../Engine-Core/Physics-Modules-Verification.md#release-sdk-and-windows-installer-on-11-december-2026)) | Without `-RequireSignature`: OK, `UNSIGNED test artifact`. With it: rejected as unsigned. The fresh publish bundle failed `verify_windows_release.ps1` even earlier, on its mixed dirty build identity, because other sessions edited the tree during the build. The bundle's Authenticode gate was therefore exercised only with mocked signatures in `test_windows_pe_policy.py`. |
+| ZIP with a detached checksum signature from the test certificate | `-RequireSignature` without a signer pin validates the chain and rejects it. With `-ExpectedSignerThumbprint`, which BuildWindows uses to check its own output, it passes. A different pinned thumbprint is rejected. A modified ZIP fails the checksum. A rewritten checksum invalidates the `.p7s`. A missing `.p7s` with `-RequireSignature` is rejected. |
+
+Gates added or fixed in this pass:
+
+- `BuildWindows.ps1` checks for a missing signing identity before it builds anything.
+- `VerifyRelease.ps1` checks the Authenticode signature of `.exe`, `.msi` and `.dll` artifacts. A modified signed file always fails. `-RequireSignature` requires a trusted chain and a timestamp. `-ExpectedPublisher` checks the signer's common name. The result line states whether the artifact is unsigned.
+- `VerifyRelease.ps1` and `BuildWindows.ps1` loaded `System.Security.Cryptography.Pkcs`, which does not exist in Windows PowerShell 5.1. On that host, every detached checksum signature failed to verify, and a signed bundle could not be created locally. Both scripts now fall back to `System.Security`. CI uses PowerShell 7 and was not affected.
+- `verify_windows_release.ps1 -RequireSigned` also requires a timestamp on every first-party binary. When the signer is known, it also checks the signer thumbprint. `BuildWindows.ps1` now uses the same default timestamp URL as `BuildInstaller.ps1`. Before this change, signed engine binaries were not timestamped unless `FUNKE_SIGNING_TIMESTAMP_URL` was set, so their signatures would have become invalid when the certificate expired.
+- Regression tests: `scripts/ci/test_release_scripts.py` (`ReleaseSignatureVerificationTests`, which use real signtool signatures under both PowerShell hosts when available), `scripts/ci/test_release_policy.py` and `scripts/ci/test_windows_pe_policy.py`. For macOS, `scripts/ci/test_macos_installer.py` covers the fail-closed paths of `signing.py` and `BuildMacInstaller.py` with mocked tools. These paths are: required signing without secrets, identities other than Developer ID Application, invalid Base64 or missing `GITHUB_ENV` with cleanup, use outside macOS, notarization preconditions, hardened runtime with timestamp, and a missing or rejected notary status.
+
+**Still blocked:**
+
+- A trusted Windows publisher chain needs the owner's code-signing certificate, or a signing provider from the section above.
+- Developer ID signing, notarization, stapling and Gatekeeper on a real build need a Mac with Xcode and an Apple Developer account. Neither is available here.
+- A signed tag run needs the protected signing environments.
+
+Neither self-signed certificates nor mocked tools replace these checks.
+
 ## Preparation draft and signed tag handoff
 
 When comparing an editor bundle to its CI run, check the embedded `BuildMetadata.json`. The archive name follows the host platform and architecture. The Windows build also names its private symbol ZIP. The current Linux and macOS archive jobs produce no symbol archive and record `null` for that field. The archived Linux candidate at `67e570bf` carries the older Windows names in both fields. Verify that candidate using its actual filename, digest, commit and run identity.

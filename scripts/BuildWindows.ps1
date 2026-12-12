@@ -18,7 +18,7 @@ param(
 
     [string]$SigningPasswordEnvironmentVariable = "FUNKE_SIGNING_CERTIFICATE_PASSWORD",
 
-    [string]$SigningTimestampUrl,
+    [string]$SigningTimestampUrl = "http://timestamp.digicert.com",
 
     [switch]$RequireSigning
 )
@@ -460,11 +460,13 @@ function New-PrivateSymbolsArchive {
             Copy-Item -LiteralPath $source -Destination $destination
         }
 
+        # Path.GetRelativePath is unavailable in Windows PowerShell 5.1 (.NET Framework).
+        $publishRoot = [System.IO.Path]::GetFullPath($PublishDirectory).TrimEnd('\') + '\'
         $binaries = @(Get-ChildItem -LiteralPath $PublishDirectory -Recurse -File |
             Where-Object { $_.Name -match '^(Funke-.*\.(exe|dll)|funke\.exe)$' } |
             ForEach-Object {
                 [ordered]@{
-                    path = [System.IO.Path]::GetRelativePath($PublishDirectory, $_.FullName).Replace('\', '/')
+                    path = $_.FullName.Substring($publishRoot.Length).Replace('\', '/')
                     sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
                 }
             })
@@ -524,7 +526,9 @@ function New-DetachedChecksumSignature {
         throw "The signing certificate does not contain a private key."
     }
 
-    Add-Type -AssemblyName System.Security.Cryptography.Pkcs
+    # PowerShell 7 ships SignedCms in its own assembly; Windows PowerShell 5.1 in System.Security.
+    try { Add-Type -AssemblyName System.Security.Cryptography.Pkcs -ErrorAction Stop }
+    catch { Add-Type -AssemblyName System.Security }
     $content = [System.Security.Cryptography.Pkcs.ContentInfo]::new(
         [System.IO.File]::ReadAllBytes($ChecksumPath)
     )
@@ -629,6 +633,14 @@ try {
         $releasePolicy = $policyJson | ConvertFrom-Json
         if ($releasePolicy.requiresSigning) { $RequireSigning = $true }
     }
+    # Fail before the multi-hour build instead of at the signing step.
+    if ($RequireSigning -and -not ($SigningCertificatePath -or $SigningCertificateThumbprint)) {
+        throw "Release signing is blocked: a signing identity is required (pass -SigningCertificatePath or -SigningCertificateThumbprint). No bundle was built."
+    }
+    if ($RequireSigning -and $SigningCertificatePath -and
+        -not (Test-Path -LiteralPath $SigningCertificatePath -PathType Leaf)) {
+        throw "Release signing is blocked: the signing certificate file does not exist. No bundle was built."
+    }
 
     $metadata = Invoke-BuildMetadataGeneration -ForRelease:$PublishBundle
     New-ManagedVersionResource
@@ -690,6 +702,9 @@ try {
         }
         if ($RequireSigning) {
             $releaseVerificationArguments.RequireSigned = $true
+        }
+        if ($signingCertificate) {
+            $releaseVerificationArguments.ExpectedSignerThumbprint = $signingCertificate.Thumbprint
         }
         & "scripts\ci\verify_windows_release.ps1" @releaseVerificationArguments
         if ($LASTEXITCODE -ne 0) {

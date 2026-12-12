@@ -175,9 +175,13 @@ function Get-AuthenticodeSignature {{
     $status = if ([System.IO.Path]::GetFileName($LiteralPath) -eq 'funke.exe' -and $scenario -eq 'unsigned') {{
         [System.Management.Automation.SignatureStatus]::NotSigned
     }} else {{ [System.Management.Automation.SignatureStatus]::Valid }}
-    return [pscustomobject]@{{ Status = $status; StatusMessage = 'fixture' }}
+    $cli = [System.IO.Path]::GetFileName($LiteralPath) -eq 'funke.exe'
+    $timestamp = if ($cli -and $scenario -eq 'untimestamped') {{ $null }} else {{ 'fixture timestamp' }}
+    $signer = if ($cli -and $scenario -eq 'signer') {{ 'B' * 40 }} else {{ 'A' * 40 }}
+    return [pscustomobject]@{{ Status = $status; StatusMessage = 'fixture'; TimeStamperCertificate = $timestamp;
+        SignerCertificate = [pscustomobject]@{{ Thumbprint = $signer }} }}
 }}
-& {quote_powershell(VERIFY_SCRIPT)} -BundleDirectory {quote_powershell(root)} -MetadataPath {quote_powershell(root / "BuildMetadata.json")} -RequireReleaseIdentity -RequireSigned
+& {quote_powershell(VERIFY_SCRIPT)} -BundleDirectory {quote_powershell(root)} -MetadataPath {quote_powershell(root / "BuildMetadata.json")} -RequireReleaseIdentity -RequireSigned -ExpectedSignerThumbprint {'a' * 40}
 """
             result = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
@@ -204,6 +208,12 @@ function Get-AuthenticodeSignature {{
 
     def test_cli_signature_is_required(self):
         self.verify("unsigned", "Authenticode verification failed")
+
+    def test_cli_signature_needs_a_timestamp(self):
+        self.verify("untimestamped", "has no timestamp")
+
+    def test_cli_signature_needs_the_release_signer(self):
+        self.verify("signer", "is not the release signing certificate")
 
     def test_gui_cli_is_rejected(self):
         self.verify("gui", "PE platform/subsystem policy failed")

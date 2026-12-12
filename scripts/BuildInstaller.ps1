@@ -118,7 +118,9 @@ if ($isTagBuild) {
     if ($releasePolicy.requiresSigning) { $RequireSigning = $true }
 }
 $signingEnabled = [bool]($SigningCertificatePath -or $SigningCertificateThumbprint)
-if ($RequireSigning -and -not $signingEnabled) { throw 'A signing identity is required for a release installer.' }
+if ($RequireSigning -and -not $signingEnabled) {
+    throw 'Release signing is blocked: a signing identity is required for a release installer (pass -SigningCertificatePath or -SigningCertificateThumbprint). No installer was built.'
+}
 if ($SigningCertificatePath) { $SigningCertificatePath = (Resolve-Path -LiteralPath $SigningCertificatePath).Path }
 
 $metadata = Get-Content -LiteralPath (Join-Path $BundleDirectory 'BuildMetadata.json') -Raw | ConvertFrom-Json

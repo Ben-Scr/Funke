@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import importlib.util
 import json
 import os
@@ -564,6 +565,165 @@ class ReleaseSigningScriptTests(unittest.TestCase):
             script,
         )
         self.assertIn('$signedCms.CheckSignature($verifySignatureOnly)', script)
+
+
+# Throwaway, untrusted test signer: created in memory, never imported into a certificate store.
+SIGNED_FIXTURE_SCRIPT = r"""
+param([string]$Root, [string]$SignTool)
+$ErrorActionPreference = 'Stop'
+function Write-Checksum([string]$Path) {
+    $hash = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$Path.sha256", "$hash  $([IO.Path]::GetFileName($Path))`n", [Text.UTF8Encoding]::new($false))
+}
+$rsa = [System.Security.Cryptography.RSA]::Create(2048)
+$request = [System.Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=Funke Test Signer (untrusted)', $rsa,
+    [System.Security.Cryptography.HashAlgorithmName]::SHA256, [System.Security.Cryptography.RSASignaturePadding]::Pkcs1)
+$usage = [System.Security.Cryptography.OidCollection]::new()
+[void]$usage.Add([System.Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.3'))
+$request.CertificateExtensions.Add([System.Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension]::new($usage, $false))
+$certificate = $request.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-5), [DateTimeOffset]::UtcNow.AddHours(2))
+$password = [guid]::NewGuid().ToString('N')
+$pfx = Join-Path $Root 'signer.pfx'
+[IO.File]::WriteAllBytes($pfx, $certificate.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Pfx, $password))
+$signer = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($pfx, $password)
+try {
+    foreach ($name in 'unsigned', 'signed', 'tampered') {
+        New-Item -ItemType Directory (Join-Path $Root $name) | Out-Null
+    }
+    $unsigned = Join-Path $Root 'unsigned\FunkeSetup-0.0.0-Windows-x64.exe'
+    Add-Type -TypeDefinition 'public static class FixtureProgram { public static int Main() { return 0; } }' `
+        -OutputAssembly $unsigned -OutputType ConsoleApplication
+    $signed = Join-Path $Root 'signed\FunkeSetup-0.0.0-Windows-x64.exe'
+    Copy-Item $unsigned $signed
+    & $SignTool sign /q /fd SHA256 /f $pfx /p $password $signed | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "signtool failed: $LASTEXITCODE" }
+    $tampered = Join-Path $Root 'tampered\FunkeSetup-0.0.0-Windows-x64.exe'
+    $bytes = [IO.File]::ReadAllBytes($signed)
+    $bytes[0x400] = $bytes[0x400] -bxor 0xFF
+    [IO.File]::WriteAllBytes($tampered, $bytes)
+    foreach ($path in $unsigned, $signed, $tampered) { Write-Checksum $path }
+
+    $zip = Join-Path $Root 'Funke-Editor-0.0.0-Windows-x64.zip'
+    [byte[]]$emptyZip = @(80, 75, 5, 6) + @(0) * 18
+    [IO.File]::WriteAllBytes($zip, $emptyZip)
+    Write-Checksum $zip
+    try { Add-Type -AssemblyName System.Security.Cryptography.Pkcs -ErrorAction Stop } catch { Add-Type -AssemblyName System.Security }
+    $cms = [System.Security.Cryptography.Pkcs.SignedCms]::new(
+        [System.Security.Cryptography.Pkcs.ContentInfo]::new([IO.File]::ReadAllBytes("$zip.sha256")), $true)
+    $cmsSigner = [System.Security.Cryptography.Pkcs.CmsSigner]::new($signer)
+    $cmsSigner.IncludeOption = [System.Security.Cryptography.X509Certificates.X509IncludeOption]::EndCertOnly
+    $cms.ComputeSignature($cmsSigner)
+    [IO.File]::WriteAllBytes("$zip.sha256.p7s", $cms.Encode())
+    $certificate.Thumbprint
+}
+finally {
+    $signer.Dispose()
+    Remove-Item -LiteralPath $pfx -Force
+}
+"""
+
+
+def find_signtool() -> Path | None:
+    roots = [Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits/10/bin"]
+    candidates = sorted((path for root in roots if root.is_dir() for path in root.glob("*/x64/signtool.exe")), reverse=True)
+    return candidates[0] if candidates else (Path(shutil.which("signtool")) if shutil.which("signtool") else None)
+
+
+@unittest.skipUnless(sys.platform == "win32" and find_signtool(), "Authenticode checks need Windows and signtool")
+class ReleaseSignatureVerificationTests(unittest.TestCase):
+    """VerifyRelease.ps1 against real signatures from an untrusted test signer."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.temporary = tempfile.TemporaryDirectory(prefix="funke-release-signature-")
+        cls.root = Path(cls.temporary.name)
+        fixture = cls.root / "fixture.ps1"
+        fixture.write_text(SIGNED_FIXTURE_SCRIPT, encoding="utf-8")
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                                 "-File", str(fixture), "-Root", str(cls.root), "-SignTool", str(find_signtool())],
+                                capture_output=True, text=True, errors="replace", timeout=120)
+        if result.returncode:
+            cls.temporary.cleanup()
+            raise AssertionError(result.stdout + result.stderr)
+        cls.thumbprint = result.stdout.strip().splitlines()[-1]
+        cls.hosts = [host for host in ("powershell.exe", shutil.which("pwsh")) if host]
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.temporary.cleanup()
+
+    def verify(self, artifact: str, *arguments: str, checksum: str | None = None) -> list[subprocess.CompletedProcess]:
+        path = self.root / artifact
+        results = []
+        for host in self.hosts:
+            results.append(subprocess.run(
+                [host, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(VERIFY_RELEASE_SCRIPT),
+                 "-ArchivePath", str(path), "-ChecksumPath", checksum or f"{path}.sha256", *arguments],
+                capture_output=True, text=True, errors="replace", timeout=60))
+        return results
+
+    def assert_rejected(self, message: str, artifact: str, *arguments: str, checksum: str | None = None) -> None:
+        for result in self.verify(artifact, *arguments, checksum=checksum):
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn(message, re.sub(r"\s+", " ", result.stdout + result.stderr))
+
+    def assert_accepted(self, label: str, artifact: str, *arguments: str) -> None:
+        for result in self.verify(artifact, *arguments):
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn(label, result.stdout)
+
+    def test_unsigned_installer_stays_visibly_unsigned(self) -> None:
+        self.assert_accepted("UNSIGNED test artifact", "unsigned/FunkeSetup-0.0.0-Windows-x64.exe")
+
+    def test_unsigned_installer_cannot_pass_as_signed_release(self) -> None:
+        self.assert_rejected("release artifact is unsigned", "unsigned/FunkeSetup-0.0.0-Windows-x64.exe",
+                             "-RequireSignature")
+
+    def test_untrusted_test_signature_cannot_pass_as_public_release(self) -> None:
+        installer = "signed/FunkeSetup-0.0.0-Windows-x64.exe"
+        self.assert_rejected("not trusted for a public release", installer, "-RequireSignature")
+        self.assert_rejected("not trusted for a public release", installer, "-RequireSignature",
+                             "-ExpectedSignerThumbprint", self.thumbprint)
+        self.assert_accepted("untrusted Authenticode", installer)
+
+    def test_unexpected_publisher_is_rejected(self) -> None:
+        self.assert_rejected("is not the expected publisher", "signed/FunkeSetup-0.0.0-Windows-x64.exe",
+                             "-ExpectedPublisher", "Funke Release")
+
+    def test_modification_after_signing_is_detected(self) -> None:
+        installer = "tampered/FunkeSetup-0.0.0-Windows-x64.exe"
+        self.assert_rejected("modified after signing", installer)
+        self.assert_rejected("SHA-256 mismatch", installer,
+                             checksum=str(self.root / "signed/FunkeSetup-0.0.0-Windows-x64.exe.sha256"))
+
+    def test_detached_checksum_signature_needs_trust_or_the_pinned_signer(self) -> None:
+        archive = "Funke-Editor-0.0.0-Windows-x64.zip"
+        self.assert_accepted("checksum signature by CN=Funke Test Signer", archive, "-RequireSignature",
+                             "-ExpectedSignerThumbprint", self.thumbprint)
+        for result in self.verify(archive, "-RequireSignature"):
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+        self.assert_rejected("does not match the expected release signer", archive,
+                             "-ExpectedSignerThumbprint", "A" * 40)
+
+    def test_rewritten_checksum_breaks_the_detached_signature(self) -> None:
+        archive = self.root / "Funke-Editor-0.0.0-Windows-x64.zip"
+        forged = self.root / "forged.sha256"
+        copy = self.root / "forged" / archive.name
+        copy.parent.mkdir(exist_ok=True)
+        copy.write_bytes(archive.read_bytes() + b"tampered")
+        forged.write_text(hashlib.sha256(copy.read_bytes()).hexdigest() + "  " + archive.name + "\n", encoding="utf-8")
+        shutil.copyfile(f"{archive}.sha256.p7s", f"{forged}.p7s")
+        for result in self.verify(f"forged/{archive.name}", "-ExpectedSignerThumbprint", self.thumbprint,
+                                  checksum=str(forged)):
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+
+    def test_required_detached_signature_must_exist(self) -> None:
+        archive = self.root / "unsigned-zip" / "Funke-Editor-0.0.0-Windows-x64.zip"
+        archive.parent.mkdir(exist_ok=True)
+        shutil.copyfile(self.root / archive.name, archive)
+        shutil.copyfile(self.root / (archive.name + ".sha256"), str(archive) + ".sha256")
+        self.assert_rejected("Detached checksum signature is required but missing",
+                             "unsigned-zip/Funke-Editor-0.0.0-Windows-x64.zip", "-RequireSignature")
 
 
 class ModuleProfileSourceTests(unittest.TestCase):

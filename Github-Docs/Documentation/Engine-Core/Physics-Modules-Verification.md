@@ -99,10 +99,53 @@ Across the 14 workloads in each physics dimension, the median of the per-workloa
 
 **Result (closed 7 December 2026):** This comparison is the closing evidence for PM-26. None of the 55 workloads was more than 3% slower in all four pairs. Seven were faster in every pair: six dirty 2D hierarchies and the 100-body 2D sync with one changed transform. The largest physics median change, +4.4% for 2,048 moving 2D bodies with 100 changed transforms, ranges from −8.5% to +48.9% across pairs, so it is not a reproducible regression. The data rule out a consistent slowdown above 3% on this host and toolchain. They establish neither a speedup nor an overhead bound. Device and release acceptance remains with PM-24.
 
+## Release SDK and Windows installer on 11 December 2026
+
+Windows 11 x64, `9cad085a` with uncommitted changes. Five other agents were editing and building the same tree at the time. `scripts/BuildWindows.ps1 -PublishBundle` built Release and Dist fresh: Editor, Runtime, CLI, Dist Runtime without the profiler, and Launcher with SDK staging. Its final identity check, `verify_windows_release.ps1`, rejected the bundle because the dirty fingerprint had changed during the build. `Funke-Editor.exe` carries `….dirty.c9cbb9628809`, while the metadata says `….dirty.4c7a4d498590`. The bundle is therefore a fresh **test** SDK, not a release candidate. The release ZIP was created from it with `scripts/sdk_manifest.py --archive`, which includes the standalone check: SHA-256 `2211600b…`, 54.4 MB. `scripts/BuildInstaller.ps1 -DownloadCompiler` then built the unsigned `FunkeSetup-2026.1.0-beta.1-Windows-x64.exe` from it with Inno Setup 6.7.3: SHA-256 `4cea1d4b…`, 283 MB. Two layouts were checked:
+
+- the extracted ZIP;
+- a silent installation from the setup (`/CURRENTUSER`, components `core,templates,cli`) into a folder whose path contains spaces and `ü`. It was uninstalled afterwards, and no files or uninstall entry remained.
+
+Both layouts gave the same result. The checks ran from the layout's own `funke.exe`, outside the repository and without `FUNKE_*` variables.
+
+| Check | Result |
+| --- | --- |
+| Declared variants vs. files | `FunkeSDK.json` declares `runtimes` `Development` → `Runtime-Development` and `Release` → `Runtime-Dist`, and **no** `runtimeVariants`. Exactly these two runtime folders exist; nothing is undeclared or missing. `sdk_manifest.validate_sdk(require_binary=True)` passes. Both runtime `Funke-Engine.dll` files contain Box2D and Jolt, so they are full runtimes (Dist SHA-256 `ceebbba5…`). |
+| Export `["Funke.2D", "Funke.Scripting.CSharp"]` (`v2-2d`), `funke build --release --json` | Succeeds with `runtimeVariant: "full"` and `fullRuntimeFallback: true`. The log contains `Using installed Release runtime (full engine) from <installation>\EngineSDK\Runtime-Dist` and `Full runtime fallback: inactive modules stay compiled …`. The shipped `Funke-Engine.dll` is byte-identical to the SDK's `Runtime-Dist`. The exported game starts, loads its scene and C# assembly, and uses its bundled .NET runtime. |
+| The same export with `--exact-modules` | Exit 1: `Exact module export unavailable: this SDK does not include v2-2d for Release. A full runtime would retain disabled modules.` No executable is produced. |
+| `["Funke.2D", "Funke.3D", "Funke.Physics3D", "Funke.Scripting.CSharp"]` (`v2-2d-3d-physics3d`) | Without the flag: full-runtime fallback, as above. With `--exact-modules`: rejected with the same message for `v2-2d-3d-physics3d`. |
+| All four world and physics modules (`full`) | Succeeds with and without `--exact-modules`: `runtimeVariant: "full"`, `fullRuntimeFallback: false`. |
+| First attempt `["Funke.3D", "Funke.Physics3D", …]` on the 2D starter scene | Refused with `Scenes use disabled engine modules`. This is correct: the scene requires `Funke.2D`. The case was therefore repeated with `Funke.2D` included. |
+
+Exported games also carry the pinned `Licenses/DotNet/LICENSE.txt` (MIT), `Licenses/Premake/` and `Licenses/Fonts/OFL-NotoSansCJK.txt` from the [QAL-029 follow-up](../Editor/License-Inventory-2026-12.md#follow-up-of-11-december-2026). The bundled `dotnet/` folder keeps the exporting machine's ".NET Library" `LICENSE.txt` next to `coreclr.dll`.
+
+Two problems in the publish script, both on Windows PowerShell 5.1, were fixed along the way. `BuildWindows.ps1` used `[IO.Path]::GetRelativePath`, which does not exist on that host, so the private-symbol manifest failed there. It and `VerifyRelease.ps1` loaded `System.Security.Cryptography.Pkcs`, which also does not exist on that host. CI runs PowerShell 7. Locked outputs of editors that other sessions were running had to be moved aside, as `scripts/dev/Build.ps1` does, because `BuildWindows.ps1` does not do this itself.
+
+Evidence: `bin-int/_agent/release/pm-24/` contains `run_pm24.py`; `zip/` and `setup/` with `pm24-evidence.json` and per-build logs; and `setup-install.log`. The build logs are `bin-int/_agent/release/publish-bundle-5.log` and `installer-build.log`.
+
+## C# physics calls in the browser on 11 December 2026
+
+Windows 11 x64, `9cad085a` with uncommitted changes, Chrome 158.0.8127.108 headless, .NET 11.0.100-rc.1 with `wasm-tools` (Emscripten 6.0.3), Mono interpreter. `scripts/ci/web_smoke_lane.py` exported `Tests/WebSmoke` twice with the probe `Tests/WebSmoke/Variants/Physics/PhysicsProbe.cs`: once with the project default (`Funke.2D`, C#; no physics compiled into the WebAssembly engine) and once after `funke package add Funke.Physics2D` and `Funke.Physics3D` (Box2D and Jolt compiled in). Both ran on the SwiftShader adapter (software) and on the AMD RDNA 3 adapter (hardware). The probe calls the public API and, through the binding table, `Physics2D_GetGravity`, `Physics2D_Raycast`, `Rigidbody2D_GetLinearVelocity`, `Physics3D_GetGravity` and `Physics3D_Raycast` with NaN / `0xDEADBEEFDEADBEEF` in every out-parameter.
+
+| | Without physics modules | With both physics modules |
+| --- | --- | --- |
+| `AddComponent<Rigidbody2D>()` / `<BoxCollider2D>()` | `null`, `HasComponent` false (after the fix below) | component |
+| `Physics2D.Gravity`, `Physics3D.Gravity` | (0, 0), (0, 0, 0) | (0, −9.80), (0, −9.81, 0) |
+| 2D/3D raycast onto the floors, `OverlapCircle(All)`, `CheckSphere` | miss, distance 0, empty, `False` | hit `PhysGround`/`PhysGround3D` at 9.50, normal (0, 1), one overlap, `True` |
+| Dynamic box after 120 frames | no body | fell, `LinearVelocity.y` < −0.5 |
+| Out-parameters of the five bindings | every sentinel overwritten with 0, return 0 | real values (hit point (40, −19.5)) |
+| Log | one error per module: `A script used the Funke.Physics2D API, but this build was compiled without the Funke.Physics2D module. The call does nothing.` (same for 3D) | no error |
+
+No exception, crash or other console error in either export. The lane compares these lines exactly; the off case passes the two module errors with `--allow-error`.
+
+**Fixed on the way.** In an export compiled without Funke.Physics2D, `AddComponent<Rigidbody2D>()` returned a component and `HasComponent<Rigidbody2D>()` became true. ScriptCore found no native type id and sent the display name `Rigidbody 2D`; `Funke_Entity_AddComponent` (`Scripting/ScriptBindings.cpp`) did not know the name and stored a *managed* component under it. It now refuses names (display name or `type:Funke.<Name>` identity) of compiled-out physics components, so the call returns `null` as the [module contract](Engine-Modules.md) says. Full builds with the module merely disabled were not affected; they already rejected the add. Before the fix the probe logged `add=rb=ok,box=ok … velocity=still` and the case failed.
+
+Evidence: `bin-int/_agent/web-qal018/sw-final/` (software, all lane cases) and `hw-physics/` (hardware), each with `summary.json` and per-case `result.json`, `runtime.json`, `game.log` and `game.png`. The CI job `web-export-smoke` runs both cases on every push (prepared; it has not run on GitHub yet).
+
 ## Remaining acceptance work
 
-- **PM-24:** Linux/macOS representative native CI jobs are configured but have not run against these uncommitted changes. iOS needs an Apple/Xcode host. Android APKs have no device/emulator runtime result; the local ADB inventory contained zero available devices/emulators. Web checks used native-only content; managed Web calls still need a real WASM/Mono run. The graph harness and script tests do not substitute for these runs.
-- **PM-24:** Development SDK staging and native consumption passed. A newly built Dist installer/release bundle with this module contract was not produced or installed. Existing Dist payloads copied during staging are not fresh release verification. Default full-runtime packaging and documented fallback remain supported; native reduced SDK/runtime compatibility is not newly promised.
+- **PM-24:** Linux/macOS representative native CI jobs are configured but have not run against these uncommitted changes. iOS needs an Apple/Xcode host. Android APKs have no device/emulator runtime result; the local ADB inventory contained zero available devices/emulators. The managed Web calls now have a real WASM/Mono run ([11 December 2026](#c-physics-calls-in-the-browser-on-11-december-2026)). The graph harness and script tests do not substitute for these runs.
+- **PM-24:** The Windows release SDK and installer part passed [on 11 December 2026](#release-sdk-and-windows-installer-on-11-december-2026). Linux and macOS release SDKs were not built: there is no Linux or macOS host here. A clean-identity release bundle needs a tree that no one else edits during the build. Default full-runtime packaging and the documented fallback remain supported; reduced native SDK/runtime compatibility is not newly promised.
 
 Track [platform and release acceptance (PM-24)](../../Funke_Agenten_Backlog.md#task-pm-24) in the engine backlog. The later [desktop CI run](../Editor/Testing.md#verified-desktop-ci-run) passed the representative Linux and macOS module jobs at its recorded commit.
 

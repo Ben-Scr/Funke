@@ -88,7 +88,6 @@ class SdkStagingTests(unittest.TestCase):
     def run_python(self, *options: str) -> None:
         with (
             mock.patch.object(sys, "argv", [str(SCRIPTS / "CopyEngineSdk.py"), str(self.sdk), str(self.root), str(self.bin_dir), *options]),
-            mock.patch.object(sdk_script, "dotnet_license_dir", return_value=self.dotnet),
             redirect_stdout(StringIO()), redirect_stderr(StringIO()),
         ):
             self.assertEqual(sdk_script.main(), 0)
@@ -113,6 +112,17 @@ class SdkStagingTests(unittest.TestCase):
         self.assertFalse((self.sdk / "Funke-ScriptCore/Funke-ScriptCore.csproj").exists())
         manifest = json.loads((self.sdk / "FunkeSDK.json").read_text())
         self.assertFalse(manifest["capabilities"]["sourceBuild"])
+
+    def test_dotnet_and_premake_notices_come_from_the_repository_not_the_build_machine(self) -> None:
+        self.sources()
+        self.write(self.root / "vendor/licenses/DotNet/LICENSE.txt", "pinned MIT")
+        self.write(self.dotnet / "LICENSE.txt", "MICROSOFT .NET LIBRARY")
+        self.write(self.root / "vendor/licenses/Premake/LICENSE.txt", "pinned Premake")
+        with mock.patch.dict(os.environ, {"DOTNET_ROOT": str(self.dotnet)}):
+            self.run_python()
+        for licenses in (self.sdk / "Licenses", self.sdk / "Runtime-Development/Licenses"):
+            self.assertEqual((licenses / "DotNet/LICENSE.txt").read_text(encoding="utf-8"), "pinned MIT")
+            self.assertEqual((licenses / "Premake/LICENSE.txt").read_text(encoding="utf-8"), "pinned Premake")
 
     def test_python_staging_prunes_only_retired_dependencies_and_repeats(self) -> None:
         self.sources()

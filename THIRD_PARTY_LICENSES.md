@@ -64,7 +64,7 @@ exported games copy the runtime's `Licenses/` folder.
 | Component | License | Source |
 |---|---|---|
 | SDL3 (`SDL3.dll`, `libSDL3.so.0`, `libSDL3.0.dylib`) | zlib | [External/SDL/LICENSE.txt](External/SDL/LICENSE.txt) — Copyright (C) 1997-2026 Sam Lantinga |
-| .NET host (`nethost.dll`, `libnethost.dylib`; static `libnethost.a` on Linux) | MIT | The .NET Foundation. https://github.com/dotnet/runtime |
+| .NET host (`nethost.dll`, `libnethost.dylib`; static `libnethost.a` on Linux) | MIT | Copyright (c) .NET Foundation and Contributors. https://github.com/dotnet/runtime. The license and third-party notices are pinned in [vendor/licenses/DotNet](vendor/licenses/DotNet) and shipped as `Licenses/DotNet/`. A game export that bundles the .NET runtime also ships that runtime's own `LICENSE.txt` and `ThirdPartyNotices.txt` in its `dotnet/` folder. On Windows these are the Microsoft ".NET Library" terms, which Microsoft applies to `coreclr.dll` and `Microsoft.DiaSymReader.Native.*.dll`. See [vendor/licenses/README.md](vendor/licenses/README.md). |
 | Tracy (`Tracy.dll`, `libTracy.so`, `libTracy.dylib`) | 3-clause BSD | See Tracy entry above. Stripped from Dist builds when `--no-profiler` is passed. |
 | Dawn (`libwebgpu_dawn.so`, `libwebgpu_dawn.dylib`; Linux and macOS only) | BSD 3-clause | See Dawn entry above. |
 
@@ -72,7 +72,8 @@ exported games copy the runtime's `Licenses/` folder.
 
 | Component | License | Copyright | Source |
 |---|---|---|---|
-| Premake 5.0.0-beta5 (`EngineSDK/premake5.exe`, `EngineSDK/premake5`) | BSD 3-clause | Copyright (c) 2003-2022 Jess Perkins and individual contributors | [premake-core LICENSE.txt at v5.0.0-beta5](https://github.com/premake/premake-core/blob/v5.0.0-beta5/LICENSE.txt); binary in `vendor/bin/`. The license text is not yet staged into `EngineSDK/Licenses/`. |
+| Premake 5.0.0-beta5 (`EngineSDK/premake5.exe`, `EngineSDK/premake5`) | BSD 3-clause | Copyright (c) 2003-2022 Jess Perkins and individual contributors | [vendor/licenses/Premake/LICENSE.txt](vendor/licenses/Premake/LICENSE.txt) (from tag v5.0.0-beta5); binary in `vendor/bin/`. Staged as `Licenses/Premake/`. |
+| Libraries linked into Premake: Lua 5.3.5, libcurl 8.11.0-DEV, zlib 1.2.8, libzip; Mbed TLS (Linux build only) | MIT; curl; zlib; BSD 3-clause; Apache-2.0 or GPL-2.0-or-later | Lua.org, PUC-Rio; Daniel Stenberg and contributors; Jean-loup Gailly and Mark Adler; Dieter Baron and Thomas Klausner; The Mbed TLS Contributors | [vendor/licenses/Premake/](vendor/licenses/Premake/), with the sources and evidence in [README.md](vendor/licenses/README.md) |
 
 ## Other code in this repository
 
@@ -86,6 +87,8 @@ exported games copy the runtime's `Licenses/` folder.
 
 See [Funke-Runtime/FunkeAssets/Fonts/LICENSES.md](Funke-Runtime/FunkeAssets/Fonts/LICENSES.md)
 for the full per-font attribution.
+The CJK fallback font Noto Sans CJK (OFL-1.1, © 2014-2021 Adobe) is not bundled. The editor downloads it on demand. Its license text is
+[OFL-NotoSansCJK.txt](Funke-Runtime/FunkeAssets/Fonts/OFL-NotoSansCJK.txt). All font license texts are also staged as `Licenses/Fonts/`.
 
 ## Engine
 

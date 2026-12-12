@@ -354,6 +354,91 @@ class MacInstallerTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "requires all"):
                 signing.prepare(False)
 
+    def signing_environment(self, **overrides):
+        values = {"MACOS_CERTIFICATE_P12_BASE64": "cDEy", "MACOS_CERTIFICATE_PASSWORD": "certificate-secret",
+                  "MACOS_SIGNING_IDENTITY": "Developer ID Application: Example (TEAMID1234)",
+                  "APPLE_API_KEY_P8_BASE64": "cDg=", "APPLE_API_KEY_ID": "KEY", "APPLE_API_ISSUER_ID": "ISSUER",
+                  "GITHUB_ENV": str(self.root / "github-env")}
+        values.update(overrides)
+        return patch.dict(os.environ, {name: value for name, value in values.items() if value is not None}, clear=True)
+
+    def test_required_signing_without_any_secret_is_blocked(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(signing, "run") as run, \
+                self.assertRaisesRegex(ValueError, "requires all"):
+            signing.prepare(True)
+        run.assert_not_called()
+
+    def test_unrequired_signing_without_secrets_is_a_labelled_test_build(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(signing, "run") as run, \
+                patch("sys.stdout", new_callable=io.StringIO) as output:
+            signing.prepare(False)
+        run.assert_not_called()
+        self.assertIn("local test build only", output.getvalue())
+
+    def test_non_developer_id_identities_are_rejected_before_keychain_changes(self):
+        for identity in ("Apple Development: Example (TEAMID1234)", "-", "Developer ID Installer: Example",
+                         "Developer ID Application: Example\nInjected"):
+            with self.subTest(identity=identity), self.signing_environment(MACOS_SIGNING_IDENTITY=identity), \
+                    patch.object(signing, "workspace", return_value=self.root), \
+                    patch.object(signing, "run") as run, self.assertRaisesRegex(ValueError, "Developer ID Application"):
+                signing.prepare(True)
+            run.assert_not_called()
+        self.assertFalse(list(self.root.glob("funke-signing-*")))
+
+    def test_invalid_secret_encoding_or_missing_ci_environment_cleans_up(self):
+        for overrides, error in (({"MACOS_CERTIFICATE_P12_BASE64": "not base64!"}, ""),
+                                 ({"GITHUB_ENV": None}, "requires GITHUB_ENV")):
+            with self.subTest(overrides=overrides), self.signing_environment(**overrides), \
+                    patch.object(signing, "workspace", return_value=self.root), \
+                    patch.object(signing, "run", return_value="") as run, self.assertRaisesRegex(ValueError, error):
+                signing.prepare(True)
+            # The temporary keychain is deleted and the user's keychain search list restored.
+            self.assertFalse(list(self.root.glob("funke-signing-*")))
+            self.assertEqual(run.call_args_list[-1].args[0], ["security", "list-keychains", "-d", "user", "-s"])
+        self.assertFalse((self.root / "github-env").exists())
+
+    def test_signing_helper_refuses_to_run_outside_macos(self):
+        with patch.object(signing.platform, "system", return_value="Windows"), patch.object(signing, "prepare") as prepare, \
+                patch.object(signing.sys, "argv", ["signing.py", "prepare", "--require"]), \
+                patch("sys.stderr", new_callable=io.StringIO) as error:
+            self.assertEqual(signing.main(), 1)
+        prepare.assert_not_called()
+        self.assertIn("requires macOS", error.getvalue())
+
+    def test_notarization_and_identity_preconditions_fail_before_output(self):
+        output = self.root / "output"
+        for identity, profile, error in ((None, "profile", "Notarization requires"),
+                                         ("Apple Development: Example", None, "ad-hoc signing is test-only"),
+                                         ("Developer ID Application: Example", None, "Public installers require")):
+            args = argparse.Namespace(require_signing=identity == "Developer ID Application: Example", signing_identity=identity,
+                                      notary_keychain_profile=profile, signing_keychain=None, include_native_sdk=False,
+                                      bundle=self.bundle, output_dir=output)
+            with self.subTest(identity=identity, profile=profile), \
+                    patch.object(mac.platform, "system", return_value="Darwin"), \
+                    patch.object(mac, "run") as run, self.assertRaisesRegex(ValueError, error):
+                mac.build(args)
+            run.assert_not_called()
+        self.assertFalse(output.exists())
+
+    def test_public_signing_uses_hardened_runtime_timestamp_and_strict_verification(self):
+        app = self.root / "Funke.app"
+        binaries = [app / "Contents/Frameworks/libFunke-Engine.dylib", app / "Contents/MacOS/Funke-Editor"]
+        with patch.object(mac, "run") as run:
+            mac.sign_app(app, binaries, "Developer ID Application: Example", "keychain")
+        commands = [call.args[0] for call in run.call_args_list]
+        for command in commands[:-1]:
+            self.assertEqual(command[:4], ["codesign", "--force", "--sign", "Developer ID Application: Example"])
+            self.assertIn("--timestamp", command)
+            self.assertEqual(command[command.index("--options") + 1], "runtime")
+        self.assertEqual(commands[-1][:4], ["codesign", "--verify", "--deep", "--strict"])
+        self.assertEqual(commands[-2][-1], str(app))
+
+    def test_missing_or_rejected_notary_status_is_fatal(self):
+        for response in ('{}', '{"status":"In Progress"}', '{"status":"Rejected"}'):
+            with self.subTest(response=response), patch.object(mac, "run", return_value=response), \
+                    self.assertRaisesRegex(ValueError, "not accepted"):
+                mac.notarize(Path("Funke.dmg"), "profile")
+
     def test_cleanup_refuses_arbitrary_directory(self):
         with self.assertRaisesRegex(ValueError, "owned temporary directory"):
             signing.cleanup(self.root / "arbitrary/state.json")

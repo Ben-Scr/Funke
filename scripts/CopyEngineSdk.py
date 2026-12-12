@@ -82,6 +82,18 @@ LICENSES = (
     ("External/concurrentqueue", "concurrentqueue", "LICENSE.md"),
     ("External/rapidxml", "RapidXML", "LICENSE.txt"),
     ("Funke-Runtime/FunkeAssets/Fonts", "Fonts", "LICENSES.md"),
+    ("Funke-Runtime/FunkeAssets/Fonts", "Fonts", "OFL-1.1.txt"),
+    ("Funke-Runtime/FunkeAssets/Fonts", "Fonts", "OFL-Rubik.txt"),
+    ("Funke-Runtime/FunkeAssets/Fonts", "Fonts", "OFL-NotoSansCJK.txt"),
+    # Pinned instead of the build machine's .NET root, whose LICENSE.txt differs by OS (vendor/licenses/README.md).
+    ("vendor/licenses/DotNet", "DotNet", "LICENSE.txt"),
+    ("vendor/licenses/DotNet", "DotNet", "ThirdPartyNotices.txt"),
+    ("vendor/licenses/Premake", "Premake", "LICENSE.txt"),
+    ("vendor/licenses/Premake", "Premake", "Lua-LICENSE.txt"),
+    ("vendor/licenses/Premake", "Premake", "curl-COPYING.txt"),
+    ("vendor/licenses/Premake", "Premake", "zlib-LICENSE.txt"),
+    ("vendor/licenses/Premake", "Premake", "libzip-LICENSE.txt"),
+    ("vendor/licenses/Premake", "Premake", "mbedtls-LICENSE.txt"),
 )
 DAWN_LICENSE_PATTERNS = ("LICENSE*", "NOTICE*", "COPYING*", "ThirdPartyNotices.txt")
 
@@ -163,19 +175,6 @@ def stage_headers(source: Path, destination: Path) -> None:
             copy_file(path, destination / path.relative_to(source))
 
 
-def dotnet_license_dir() -> Path | None:
-    found = shutil.which("dotnet")
-    candidates = [Path(found).resolve().parent] if found else []
-    candidates += [Path(p) for p in ("/usr/local/share/dotnet", "/usr/share/dotnet", "/usr/lib/dotnet")]
-    root = os.environ.get("DOTNET_ROOT")
-    if root:
-        candidates.insert(0, Path(root))
-    for candidate in candidates:
-        if (candidate / "ThirdPartyNotices.txt").is_file():
-            return candidate
-    return None
-
-
 def stage_licenses(root: Path, licenses_dir: Path) -> None:
     if licenses_dir.exists():
         shutil.rmtree(licenses_dir)
@@ -191,12 +190,6 @@ def stage_licenses(root: Path, licenses_dir: Path) -> None:
             if any(fnmatch.fnmatch(name, pattern) for pattern in DAWN_LICENSE_PATTERNS):
                 source = Path(directory) / name
                 copy_file(source, licenses_dir / "Dawn-Third-Party" / source.relative_to(dawn_third_party))
-
-    dotnet_dir = dotnet_license_dir()
-    if not dotnet_dir:
-        raise SdkError(".NET license files not found (dotnet is not on PATH and DOTNET_ROOT is unset)")
-    copy_file(dotnet_dir / "LICENSE.txt", licenses_dir / "DotNet" / "LICENSE.txt")
-    copy_file(dotnet_dir / "ThirdPartyNotices.txt", licenses_dir / "DotNet" / "ThirdPartyNotices.txt")
 
 
 def stage_runtime(runtime_dir: Path, script_core_dir: Path, licenses_dir: Path, destination: Path) -> bool:

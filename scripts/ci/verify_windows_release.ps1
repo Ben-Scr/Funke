@@ -8,7 +8,9 @@ param(
 
     [switch]$RequireReleaseIdentity,
 
-    [switch]$RequireSigned
+    [switch]$RequireSigned,
+
+    [string]$ExpectedSignerThumbprint
 )
 
 $ErrorActionPreference = "Stop"
@@ -89,6 +91,14 @@ if ($RequireSigned) {
         $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
         if ($signature.Status -ne [System.Management.Automation.SignatureStatus]::Valid) {
             throw "Authenticode verification failed for $($file.FullName): $($signature.StatusMessage)"
+        }
+        # Untimestamped signatures stop validating when the certificate expires.
+        if (-not $signature.TimeStamperCertificate) {
+            throw "Authenticode signature has no timestamp: $($file.FullName)"
+        }
+        if ($ExpectedSignerThumbprint -and
+            $signature.SignerCertificate.Thumbprint -ne $ExpectedSignerThumbprint.Replace(" ", "").ToUpperInvariant()) {
+            throw "Authenticode signer of $($file.FullName) is not the release signing certificate."
         }
     }
 }
