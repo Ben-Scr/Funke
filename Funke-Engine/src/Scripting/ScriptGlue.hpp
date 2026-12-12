@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 67;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 68;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1448,6 +1448,16 @@ namespace Funke {
 		int (*Renderer3D_PrewarmScene)(const char* sceneName);
 		int (*RenderSettings_GetShadowCascades)();
 		int (*RenderSettings_ApplyShadowCascades)(int cascades);
+		// 3D ray/shape casts and overlaps. kind 0 ray, 1 sphere, 2 capsule, 3 box; shape layout in ScriptBindingsPhysics3D.cpp.
+		// flags bit 0 = include triggers, bit 1 = every hit. hits = PackedHit3D[capacity]; returns the total hit count.
+		int (*Physics3D_Cast)(int kind, const float* shape, float dx, float dy, float dz, float maxDistance, uint64_t mask, int flags, uint64_t ignoreEntity, void* hits, int capacity);
+		int (*Physics3D_Overlap)(int kind, const float* shape, uint64_t mask, int flags, uint64_t ignoreEntity, uint64_t* hitEntityIDs, int capacity);
+		// Character Controller 3D: packed settings and runtime state, layouts in ScriptBindingsPhysics3D.cpp.
+		void (*CharacterController3D_Get)(uint64_t entityID, float* values, int count);
+		void (*CharacterController3D_Set)(uint64_t entityID, const float* values, int count);
+		void (*CharacterController3D_Move)(uint64_t entityID, float x, float y, float z);
+		int (*CharacterController3D_Jump)(uint64_t entityID, float speed);
+		int (*CharacterController3D_GetState)(uint64_t entityID, float* values, int count);
 
 	};
 

@@ -268,4 +268,11 @@
 	X(Physics3D_GetGravity) \
 	X(Physics3D_SetGravity) \
 	X(MeshCollider3D_GetCustomMesh) \
-	X(MeshCollider3D_SetCustomMesh)
+	X(MeshCollider3D_SetCustomMesh) \
+	X(Physics3D_Cast) \
+	X(Physics3D_Overlap) \
+	X(CharacterController3D_Get) \
+	X(CharacterController3D_Set) \
+	X(CharacterController3D_Move) \
+	X(CharacterController3D_Jump) \
+	X(CharacterController3D_GetState)

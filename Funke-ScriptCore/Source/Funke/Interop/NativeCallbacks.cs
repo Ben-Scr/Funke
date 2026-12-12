@@ -1316,6 +1316,13 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<byte*, int> Renderer3D_PrewarmScene;
     public delegate* unmanaged<int> RenderSettings_GetShadowCascades;
     public delegate* unmanaged<int, int> RenderSettings_ApplyShadowCascades;
+    public delegate* unmanaged<int, float*, float, float, float, float, ulong, int, ulong, void*, int, int> Physics3D_Cast;
+    public delegate* unmanaged<int, float*, ulong, int, ulong, ulong*, int, int> Physics3D_Overlap;
+    public delegate* unmanaged<ulong, float*, int, void> CharacterController3D_Get;
+    public delegate* unmanaged<ulong, float*, int, void> CharacterController3D_Set;
+    public delegate* unmanaged<ulong, float, float, float, void> CharacterController3D_Move;
+    public delegate* unmanaged<ulong, float, int> CharacterController3D_Jump;
+    public delegate* unmanaged<ulong, float*, int, int> CharacterController3D_GetState;
 
 }
 

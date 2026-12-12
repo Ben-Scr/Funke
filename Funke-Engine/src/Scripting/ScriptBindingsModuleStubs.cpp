@@ -201,6 +201,15 @@ namespace Funke {
 				if (y) *y = {};
 				if (z) *z = {};
 			};
+			b.CharacterController3D_Get = [](uint64_t, float* values, int count) {
+				ReportInactiveModuleCall(EngineModule::Physics3D);
+				if (values && count > 0) std::fill_n(values, count, 0.0f);
+			};
+			b.CharacterController3D_GetState = [](uint64_t, float* values, int count) -> int {
+				ReportInactiveModuleCall(EngineModule::Physics3D);
+				if (values && count > 0) std::fill_n(values, count, 0.0f);
+				return 0;
+			};
 		}
 
 		constexpr size_t k_SlotCount = sizeof(NativeBindings) / sizeof(void*);

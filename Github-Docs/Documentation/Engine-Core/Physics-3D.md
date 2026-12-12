@@ -16,6 +16,7 @@ All of them need a **Transform 3D** and are listed under **Physics 3D** in the A
 | **Box Collider 3D** | Box with **Size** (local; the entity's scale applies on top). |
 | **Sphere Collider 3D** | Sphere with **Radius**. A non-uniform scale uses the largest axis. |
 | **Capsule Collider 3D** | Capsule with **Radius**, **Height** (end to end) and **Direction** (X/Y/Z). |
+| **Character Controller 3D** | An upright capsule for a walking player or NPC, moved by scripts with `Move`/`Jump` instead of forces: gravity, slopes, steps and moving platforms are handled in the fixed step. See [Character Controller 3D](#character-controller-3d). |
 | **Mesh Collider 3D** | Collides with a mesh: the entity's Mesh Renderer mesh, including its custom `.obj` mesh (**Use Mesh Renderer**), or its own **Custom Mesh** or primitive. **Convex** uses the convex hull. |
 
 Every collider also has **Center** (local offset), **Is Trigger**, **Friction** and **Bounciness**.
@@ -102,7 +103,7 @@ Jolt is compiled without any `JPH_*` feature defines (no debug renderer, profile
 ## Limitations
 
 - Non-convex mesh shapes are limited to static and kinematic bodies; dynamic bodies use a convex hull. Custom OBJ/glTF meshes and runtime meshes are supported as described in [3D](3D.md#custom-meshes).
-- The built-in 3D API does not expose joints or a character controller. Collision membership and the project layer matrix are supported; masked raycasts and sphere-overlap checks are supported. Collider outlines are available in the 3D Editor View.
+- The built-in 3D API does not expose joints. The [Character Controller 3D](#character-controller-3d) covers one basic walking player; its limits are listed there. Collision membership and the project layer matrix are supported, as are the masked ray/shape casts and overlaps described under [Shape casts and overlaps](#shape-casts-and-overlaps). Collider outlines are available in the 3D Editor View.
 
 ## Collision membership and query masks
 
@@ -139,3 +140,122 @@ For a compound, a ray returns the child collider while both query types filter
 using the owner's mask. Managed tests additionally cover bit 63 and hit decoding.
 See [binding contracts](../Scripting/Binding-Contracts.md) for the coordinated
 layout change and required engine/ScriptCore rebuild.
+
+## Shape casts and overlaps
+
+`Physics3D` also sweeps spheres, capsules and boxes, returns every hit along a ray or sweep, and lists overlapping colliders. All of them query the synchronized physics state of the active scene (bodies exist from the first fixed step of play mode; edit mode and a disabled `Funke.Physics3D` module return no hits, and the module stub logs one error, as for `Raycast`).
+
+```csharp
+using Funke;
+using Funke.Physics;
+
+public class Probe : EntityScript
+{
+    readonly RaycastHit3D[] m_Hits = new RaycastHit3D[16];      // reused, no allocation per query
+    readonly OverlapHit3D[] m_Near = new OverlapHit3D[32];
+
+    public override void OnFixedUpdate()
+    {
+        var self = new QueryFilter3D(PhysicsLayer.All, includeTriggers: false, ignore: Entity);
+        Vector3 feet = GetComponent<Transform3D>()!.Position;
+
+        if (Physics3D.SphereCast(feet + new Vector3(0, 0.5f, 0), 0.4f, new Vector3(0, -1, 0), out RaycastHit3D ground, 0.3f, self))
+            Log.Info($"Standing on {ground.Entity.Name}, slope normal {ground.Normal}");
+
+        QueryResult3D hits = Physics3D.RaycastAll(feet, new Vector3(0, 0, -1), m_Hits, 50f, self);
+        for (int i = 0; i < hits.Count; ++i) Log.Info($"{m_Hits[i].Entity.Name} at {m_Hits[i].Distance}");
+        if (hits.Overflowed) Log.Warn($"{hits.TotalHits} hits, only the nearest {hits.Count} fit");
+
+        QueryResult3D near = Physics3D.OverlapSphere(feet, 3f, m_Near, PhysicsLayer.FromName("Enemy"));
+    }
+}
+```
+
+| Method | Shape |
+|---|---|
+| `SphereCast` / `SphereCastAll` | sphere at `origin` with `radius` |
+| `CapsuleCast` / `CapsuleCastAll` | capsule whose end spheres are centred on `point1` and `point2` |
+| `BoxCast` / `BoxCastAll` | box at `center` with `halfExtents` along the axes of `orientation` |
+| `RaycastAll` | ray (also `RaycastAll(Ray, ...)`); `Raycast(origin, direction, out hit, maxDistance, QueryFilter3D)` is the single-hit form with a filter |
+| `OverlapSphere` / `OverlapCapsule` / `OverlapBox` | colliders touching the volume; `CheckCapsule` / `CheckBox` only test for any |
+
+The contract, for every cast and overlap:
+
+- **Filter.** `QueryFilter3D` holds the layer mask, trigger inclusion and an ignored entity. `default` (or `QueryFilter3D.Default`) means every layer, no triggers, nothing ignored; a `PhysicsLayer` converts to a filter implicitly. Layers match the **body owner's** membership (the Rigidbody 3D entity of a compound), like contacts and `Raycast`. A `PhysicsLayer.None` filter matches nothing.
+- **Triggers** are skipped unless `includeTriggers` is set (`filter.WithTriggers()`).
+- **Self/body exclusion.** `ignore` (or `filter.Ignoring(entity)`) skips every collider of the body that holds that entity: pass your own entity, a Rigidbody 3D or any of its child collider entities. An entity from another scene is ignored as a filter value.
+- **Hit entity.** `RaycastHit3D.Entity` / `OverlapHit3D.Entity` is the entity owning the collider (a compound child reports itself). `EntityID` reads the id without creating an `Entity` wrapper.
+- **Cast hits.** `Distance` is how far the shape's centre travelled before touching, `Point` lies on the hit collider and `Normal` points from that surface toward the cast shape (on a slope it is the slope normal, not `-direction`).
+- **Start overlap.** A collider the shape already overlaps at its start is a hit with `Distance` 0, whatever the direction (moving out of a wall still reports it). Its `Normal` is the direction that pushes the shape out (deepest penetration). Single-hit casts therefore return the deepest starting overlap first; pass `ignore` or start the cast outside the collider when you want the first surface *ahead*. A ray that starts inside a solid convex collider also hits it at 0; triangle meshes are hit from both sides.
+- **Ordering.** Multi-hit results hold at most one hit per collider (its nearest), sorted by ascending `Distance`; starting overlaps come first, deepest first; equal distances fall back to entity order. Overlap results are one entry per collider in a stable entity order with no spatial meaning.
+- **Buffers and overflow.** Multi-hit methods write into the caller's `Span<RaycastHit3D>` / `Span<OverlapHit3D>` and allocate nothing per call. They return `QueryResult3D`: `Count` results were written, `TotalHits` were found, and `Overflowed` is true when the span was too small, in which case the **nearest** hits are kept. `QueryResult3D` converts to `int` (`Count`). An empty span just counts.
+- **Invalid input** (zero or non-finite direction, non-positive or non-finite radius/extents/distance, non-finite positions) returns no hit. `maxDistance` is clamped to 1 000 000.
+
+C++ uses the same implementation on `PhysicsWorld3D`: `ShapeCast` / `ShapeCastAll` with `QueryShape3D::Sphere`, `::Capsule(point1, point2, radius)` or `::Box(center, halfExtents, rotation)`, `RaycastAll`, `Raycast(..., const PhysicsQueryFilter3D&)` and `Overlap`. The multi-hit forms take a `std::span` and return the total, so `total > span.size()` means overflow.
+
+Limits: queries see bodies as of the last physics sync (a Transform 3D moved in this fixed update is not visible until the next step). A shape cast against a box collider uses its rounded convex radius (≤ 0.05 m) at edges and corners, so a box swept corner-first stops up to about 2 cm later than a perfectly sharp box would. Casts and overlaps are available from C# and C++ only; Bolt scripts do not have them yet.
+
+Tests: `Tests/Funke-Engine-Tests/src/Physics3DQueryTests.cpp` (thin walls, long casts, slopes, start overlaps, ordering, overflow, compound children and owner filtering, triggers, double-sided mesh colliders, invalid input) and `Tests/Funke-ScriptCore-Tests/PhysicsShapeQueryTests.cs` (hit record layout, filter defaults, argument packing, overflow reporting).
+
+Live check (2026-12-11, Release Runtime, 60 FPS): a scene with a 0.2 m thin wall, a 30° ramp, a two-collider compound body (Rigidbody 3D with a box and a sphere child) and a trigger zone passed all ten C# probe checks: sphere and box casts stop at the wall at the expected distances, the slope normal is (-0.5, 0.866, 0), a capsule cast and `RaycastAll` report the compound's child colliders nearest first, ignoring the body skips both, a trigger is only found with `WithTriggers()`, a five-hit `OverlapBox` into a two-entry buffer reports `Overflowed` with `TotalHits` 5, and a sphere cast that starts inside the ground returns it at distance 0. With the `Funke.Physics3D` module disabled the same calls return no hits and log the one module error.
+
+## Character Controller 3D
+
+A **Character Controller 3D** moves an upright capsule through the level with Jolt's `CharacterVirtual`: it collides, slides along walls, walks up slopes and steps, snaps down onto descending ground and rides kinematic platforms. It is meant for one basic player (or NPC) that scripts steer; it is not a rigid body.
+
+| Field | Default | Meaning |
+|---|---|---|
+| Radius / Height | 0.4 / 1.8 | Capsule size in world units, Height end to end (at least 2 × Radius). The entity's scale does **not** apply. |
+| Center | (0, 0.9, 0) | Capsule centre relative to the entity origin; the default puts the origin at the feet. |
+| Max Slope | 45° | Steepest walkable ground. Steeper ground counts as a wall for walking and is slid down. |
+| Step Height | 0.3 | Highest step walked up without jumping, and how far the controller snaps down to stay on descending ground. 0 turns both off. |
+| Skin Width | 0.02 | Gap kept to geometry. |
+| Gravity Scale | 1 | Multiplies `Physics3D.Gravity`. |
+| Interpolate | on | Renders between the last two fixed steps, like Rigidbody 3D Interpolate. |
+
+It cannot share an entity with a Rigidbody 3D or a collider (Add Component refuses the combination); put visuals and extra colliders on children. Solid colliders on child entities never block their own controller.
+
+```csharp
+public class Player : EntityScript
+{
+    public override void OnUpdate()
+    {
+        var controller = GetComponent<CharacterController3D>()!;
+        float x = (Input.GetKey(KeyCode.D) ? 1 : 0) - (Input.GetKey(KeyCode.A) ? 1 : 0);
+        float z = (Input.GetKey(KeyCode.S) ? 1 : 0) - (Input.GetKey(KeyCode.W) ? 1 : 0);
+        controller.Move(new Vector3(x, 0, z) * 4f);          // m/s, persists until changed
+        if (Input.GetKeyDown(KeyCode.Space)) controller.Jump(5f);
+    }
+}
+```
+
+A complete walker with turning and running is in [Examples/CSharpScripting/CharacterController3DExample.cs](../../../Examples/CSharpScripting/CharacterController3DExample.cs).
+
+**Contract**
+
+- **Fixed step.** All movement happens in the physics fixed step, after bodies are synchronized and before the Jolt step, at the project tick rate. `Move`, `Jump` and the read-back properties can be used from `OnUpdate` or `OnFixedUpdate`; the result depends only on the inputs per fixed step, not on the render frame rate (covered by a doctest that runs the same course at 24, 50, 60, 144 and 240 FPS on a 50 Hz step and gets identical positions).
+- **`Move(velocity)`** sets the walking velocity in world space (m/s). It stays until changed, so a zero vector stops the character. Its vertical part is ignored.
+- **Gravity.** While not grounded the controller accelerates by `Physics3D.Gravity × GravityScale`. While grounded it takes the ground's velocity (zero on static ground) and does not accelerate. Up is world +Y.
+- **`Jump(speed)`** returns true and leaves the ground with `speed` m/s upward in the next fixed step when `IsGrounded` was true after the last step; otherwise it returns false and does nothing. Hitting a ceiling ends the rise at once.
+- **Grounded state** after each step: `IsGrounded` (on walkable ground), `IsOnSteepGround` (touching ground steeper than Max Slope), `GroundNormal` (zero in the air) and `Velocity` (the velocity it actually moved with, m/s).
+- **Moving platforms.** Standing on a kinematic Rigidbody 3D that moves through its Transform 3D carries the character with the platform's velocity, including up and down.
+- **Spawning in overlap.** A capsule that starts inside geometry is pushed out to the nearest free side during the next steps.
+- **Transform.** Only the entity's position is driven; rotate it yourself (the capsule stays upright). Setting the Transform 3D position from a script teleports the character there without a sweep (no collision on the way) and keeps its velocity. With Interpolate on, scripts read the blended pose, in `OnFixedUpdate` too, as for Rigidbody 3D; turn Interpolate off when a script needs the exact position of the last physics step.
+- **Layers.** It collides with bodies whose membership is in the collision-matrix row of the controller entity's own layer, and never with triggers.
+- **Lifecycle.** A controller exists only in play mode (and in the Runtime); disabling the entity or removing the component removes it, entities created at runtime and prefab instances get one on the next fixed step, and stopping play discards it with the rest of the physics world.
+
+**Not solved (documented limits)**
+
+- **Dynamic bodies:** the controller treats them as obstacles (it is blocked by them and can stand on them) but never pushes them, and dynamic bodies, raycasts, shape casts and triggers do not see the controller at all: it has no body in the physics world. Two controllers pass through each other. A later version can add Jolt's inner body (`mInnerBodyShape`) for presence in queries and `mMaxStrength` for pushing.
+- **Teleports** skip collision. A sweep-checked teleport would use `CapsuleCast` before moving.
+- **Rotating platforms** move the character with the point velocity under its feet, but do not turn it.
+- **Up direction** is fixed to +Y, also when gravity points elsewhere.
+- **Network replication** has no hooks yet. The state a replication layer would need is the entity position plus `Velocity`, `IsGrounded` and the last `Move` input (`MoveVelocity`); server-authoritative correction would set the position (a teleport) and re-apply inputs per fixed step.
+- Steep-slope sliding speed is whatever gravity yields along the surface; there is no friction or slide-speed setting.
+- Walking up stairs costs a little horizontal distance: in the live course below, five 0.2 m steps at 3 m/s cost about 0.34 m in total compared with flat ground.
+- The 3D Editor View draws no outline for the controller capsule yet.
+- Bolt scripts have no `CharacterController3D` API yet (C# and C++ only).
+
+Tests: `Tests/Funke-Engine-Tests/src/CharacterController3DTests.cpp` (falling and walking, jump height and flight time, 0.2 m stairs and a blocking 0.5 m ledge, tile seams and a drop, 20° versus 60° slopes, low ceilings, a kinematic platform, spawning inside the floor and a wall, render-rate independence, lifecycle/teleport/child colliders, serialization and cloning) and `Tests/Funke-ScriptCore-Tests/CharacterController3DTests.cs` (C# wrapper).
+
+Live check (2026-12-11, Release Runtime, 50 Hz physics): six controllers walked a course at 3 m/s, driven per fixed step. They climbed five 0.2 m stairs and dropped off a 1 m edge, walked up a 20° ramp onto a plateau and off its 2 m edge, and crossed twelve separate floor tiles. A controller walking diagonally into a wall slid along it and continued past its end. Others were blocked by a 60° ramp, did not climb it and walked back, and were blocked by a 0.5 m step until a jump got them on top. Rendering at 30, 60 and 144 FPS (`--fixed-step`, 288 to 1385 frames) gave identical logs for every lane and checkpoint. With Interpolate on at 144 FPS the final positions were the same. No lane got stuck: apart from the deliberately blocked phases (against the 60° ramp, and against the 0.5 m step until the jump cleared it), no fixed step moved less than half the commanded distance.

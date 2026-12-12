@@ -2,6 +2,7 @@
 #include "Core/EngineModules.hpp"
 #include "Physics3D/PhysicsSystem3D.hpp"
 
+#include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Core/Application.hpp"
@@ -20,7 +21,8 @@ namespace Funke {
 			|| !registry.view<BoxCollider3DComponent>().empty()
 			|| !registry.view<SphereCollider3DComponent>().empty()
 			|| !registry.view<CapsuleCollider3DComponent>().empty()
-			|| !registry.view<MeshCollider3DComponent>().empty();
+			|| !registry.view<MeshCollider3DComponent>().empty()
+			|| !registry.view<CharacterController3DComponent>().empty();
 	}
 
 	PhysicsWorld3D* PhysicsSystem3D::GetWorld(Scene& scene, bool create) {

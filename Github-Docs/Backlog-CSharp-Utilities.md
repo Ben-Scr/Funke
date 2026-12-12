@@ -1,6 +1,6 @@
 # Ausbauplan: C#-Utilities mit Schwerpunkt 3D
 
-Stand 26. November 2026. [Komplexitätsstufen und Gesamtübersicht](Funke_Agenten_Backlog.md). **2 offene nummerierte Aufgaben.** Die umgesetzten Bewegungs-, Orientierungs-, Geometrie-, Zufalls- und Gizmo-APIs sind in der [3D-Dokumentation](Documentation/Engine-Core/3D.md#c-movement-and-coordinate-utilities) beschrieben. Die Paketideen weiter unten sind Vorschläge.
+Stand 11. Dezember 2026. [Komplexitätsstufen und Gesamtübersicht](Funke_Agenten_Backlog.md). **Keine offenen nummerierten Aufgaben;** UTL-007 und UTL-008 sind seit 11.12.2026 erledigt und bleiben unten mit ihrem Nachweis stehen. Die umgesetzten Bewegungs-, Orientierungs-, Geometrie-, Zufalls- und Gizmo-APIs sind in der [3D-Dokumentation](Documentation/Engine-Core/3D.md#c-movement-and-coordinate-utilities) beschrieben. Die Paketideen weiter unten sind Vorschläge.
 
 ## API-Regeln vor der Umsetzung
 
@@ -16,21 +16,25 @@ Stand 26. November 2026. [Komplexitätsstufen und Gesamtübersicht](Funke_Agente
 
 ### UTL-007 – Kamera-Komfort
 
-**Komplexität:** K3 · **Priorität:** P1
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P1
 
-- [ ] Screen-/Viewport-Konvertierung, `ScreenToWorldPoint` mit explizit definierter Kameratiefe, `TryWorldToScreenPoint`-Komfort, World-to-UI-Anbindung.
+- [x] Screen-/Viewport-Konvertierung, `ScreenToWorldPoint` mit explizit definierter Kameratiefe, `TryWorldToScreenPoint`-Komfort, World-to-UI-Anbindung.
 
 **Abnahme:** Bestehende Projektion wiederverwenden, hinter Kamera von außerhalb Viewport unterscheiden; resize, orthografisch und Editor-Game-View testen. Bei der UI-Anbindung Canvas-/RectTransform-Raum beachten.
+
+**Stand 11.12.2026:** Umgesetzt in `CameraUtility` (`ScreenSize`, `ScreenToViewportPoint`/`ViewportToScreenPoint`, `ScreenPointStatus`), `Camera3D` (`TryWorldToScreenPoint` mit Status, `TryScreenToWorldPoint`/`ScreenToWorldPoint` mit Tiefe entlang der Blickachse, Viewport-Umrechnung), `Camera2D` (`TryWorldToScreenPoint`, `TryScreenToWorldPoint`, `ViewportSize`) und `RectTransformUtility` (`TryScreenPointToLocalPointInRectangle`, `TryScreenPointToAnchoredPosition`, `TryWorldToAnchoredPosition`, `TryWorldToLocalPointInRectangle`; die alte Variante mit fest angenommenen 1920×1080 ist ersetzt). Die 3D-Aufrufe verwenden die native Projektion (`Camera3D_WorldToScreenPoint`/`ScreenPointToRay`) und die aktuelle Bildschirmgröße. `BehindCamera` (false) und `OutsideViewport` (true) sind getrennte Status. Weltraum-Canvases liefern bewusst false. Nachweis: `CameraConvenienceTests`/`RectTransformMappingTests` (11 xUnit-Fälle gegen eine C#-Kopie der nativen Projektion und des `UILayoutSystem`; perspektivisch, orthografisch, Kameraebene, Resize, Rundreisen, skalierter Canvas, gedrehter Elternrect). Live im Release-Editor über `funke editor play --size 1600x900` und anschließend `surface 1080x2400`: Marker unter gedrehtem/skaliertem Panel, unter Canvas und als Root lagen in Perspektive, nach Resize, orthografisch und mit gedrehter, gezoomter `Camera2D` mit 0,00 px Abweichung auf dem projizierten Punkt; Rundreisefehler 0,0000; hinter der Kamera `BehindCamera`, seitlich `OutsideViewport`. Doku: [3D](Documentation/Engine-Core/3D.md#c-camera-conversions-and-world-to-ui), [Scripting](Documentation/Scripting/Scripting.md).
 
 <a id="task-utl-008"></a>
 
 ### UTL-008 – 3D-Physikabfragen
 
-**Komplexität:** K4 · **Priorität:** P1
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P1
 
-- [ ] Zuerst `SphereCast`, `CapsuleCast`, `OverlapSphere`; danach `BoxCast`, Box-/Capsule-Overlap, `RaycastAll`.
+- [x] Zuerst `SphereCast`, `CapsuleCast`, `OverlapSphere`; danach `BoxCast`, Box-/Capsule-Overlap, `RaycastAll`.
 
 **Abnahme:** Vorhandenes Physikbackend/Jolt anbinden. Layer, Trigger, Self-/Body-Ausschluss, Startüberlappung und Trefferreihenfolge definieren. Für Mehrfachtreffer wiederverwendbare Puffer/Span plus explizite Overflow-Meldung. Live-Szenen mit dünnen Wänden, Compound-Collidern und geneigten Flächen prüfen.
+
+**Stand 11.12.2026:** Umgesetzt auf dem Jolt-Backend: `PhysicsWorld3D::ShapeCast`/`ShapeCastAll` (Kugel, Kapsel, Box über `QueryShape3D`), `RaycastAll`, gefiltertes `Raycast` und `Overlap` mit `PhysicsQueryFilter3D`; in C# `Physics3D.SphereCast`/`CapsuleCast`/`BoxCast` samt `...All`, `RaycastAll`, `OverlapSphere`/`OverlapCapsule`/`OverlapBox`, `CheckCapsule`/`CheckBox`, `QueryFilter3D`, `QueryResult3D`, `OverlapHit3D` (Interop-Layout 68, Slots `Physics3D_Cast`/`Physics3D_Overlap` im Physics3D-Vertrag). Vertrag: Layer nach Body-Owner wie bei Kontakten, Trigger nur auf Wunsch, `ignore` schließt den ganzen Body aus, Startüberlappung = Treffer mit Distanz 0 (tiefste zuerst), höchstens ein Treffer pro Collider, aufsteigend nach Distanz, Gleichstand nach Entity; Mehrfachtreffer schreiben ohne Allokation in den `Span` des Aufrufers und melden `TotalHits`/`Overflowed` (die nächsten bleiben). Nachweis: 6 doctest-Fälle `Physics3D queries: *` (dünne Wand, Schräge, Startüberlappung, Reihenfolge/Overflow, Compound/Owner-Filter, Trigger, Mesh beidseitig, ungültige Eingaben) und `PhysicsShapeQueryTests` (Record-Layout, Filter, Packing, Overflow). Live-Runtime-Szene (dünne Wand, 30°-Rampe, Compound aus Box- und Kugel-Kind, Triggerzone): 10/10 Prüfungen bestanden; mit abgeschaltetem `Funke.Physics3D`-Modul keine Treffer und genau ein Modulfehler. Grenzen (Box-Kantenrundung ≤ 0,05 m bei Shape Casts, Stand der letzten Physiksynchronisierung, keine Bolt-API) stehen in [Physics 3D](Documentation/Engine-Core/Physics-3D.md#shape-casts-and-overlaps).
 
 ## Optionale Funke-Packages
 

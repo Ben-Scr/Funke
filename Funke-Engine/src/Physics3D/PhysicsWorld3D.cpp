@@ -5,6 +5,7 @@
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Components/Tags.hpp"
@@ -26,11 +27,13 @@
 #include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/CollideShape.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
@@ -492,6 +495,30 @@ namespace Funke {
 		std::unordered_map<uint64_t, ActivePair> ActivePairs;
 		std::vector<PendingEvent> PendingEvents;
 
+		struct CharacterRecord {
+			JPH::Ref<JPH::CharacterVirtual> Character;
+			// Shape inputs the capsule was built from; a change rebuilds it in place.
+			float Radius = 0.0f;
+			float Height = 0.0f;
+			Vec3 Center{ 0.0f };
+			float SkinWidth = 0.0f;
+			bool Interpolate = true;
+			// World position written after the last step; a different Transform3D means a script moved it.
+			Vec3 LastWorldPosition{ 0.0f };
+			bool Presented = false;
+			Vec3 PresentedPosition{ 0.0f };
+			Vec3 PreviousPosition{ 0.0f };
+			Vec3 CurrentPosition{ 0.0f };
+
+			void ResetInterpolation(const Vec3& position) {
+				LastWorldPosition = PreviousPosition = CurrentPosition = position;
+				Presented = false;
+			}
+		};
+		// Declared after System: characters reference it and must go first.
+		std::unordered_map<EntityHandle, CharacterRecord> Characters;
+		std::vector<JPH::BodyID> CharacterIgnoredBodies;
+
 		Impl() : Runtime(AcquireRuntime()) {
 			constexpr JPH::uint k_NumBodyMutexes = 0;
 			constexpr JPH::uint k_MaxBodyPairs = 65536;
@@ -505,6 +532,7 @@ namespace Funke {
 		}
 
 		~Impl() override {
+			Characters.clear();
 			System.SetContactListener(nullptr);
 			System.SetBodyActivationListener(nullptr);
 			JPH::BodyInterface& bodies = System.GetBodyInterface();
@@ -1193,13 +1221,169 @@ namespace Funke {
 			const float inverseMass = lock.GetBody().GetMotionProperties()->GetInverseMass();
 			return inverseMass > 0.0f ? 1.0f / inverseMass : 0.0f;
 		}
+
+		// ── Queries ─────────────────────────────────────────────────
+
+		class QueryBodyFilter final : public JPH::BodyFilter {
+		public:
+			QueryBodyFilter(const Impl& world, const PhysicsQueryFilter3D& filter) : m_World(world), m_Filter(filter) {
+				if (filter.IgnoreEntity == entt::null || !world.OwningScene) return;
+				const entt::registry& registry = world.OwningScene->GetRegistry();
+				if (!registry.valid(filter.IgnoreEntity)) return;
+				if (const BodyRecord* record = world.FindRecord(world.FindOwner(registry, filter.IgnoreEntity))) m_Ignored = record->Id;
+			}
+			bool ShouldCollide(const JPH::BodyID& id) const override { return id != m_Ignored; }
+			bool ShouldCollideLocked(const JPH::Body& body) const override {
+				return (m_Filter.IncludeTriggers || !body.IsSensor())
+					&& (m_World.BodyLayers[body.GetID().GetIndex()] & m_Filter.LayerMask) != 0;
+			}
+		private:
+			const Impl& m_World;
+			const PhysicsQueryFilter3D& m_Filter;
+			JPH::BodyID m_Ignored;
+		};
+
+		EntityHandle ColliderEntity(const JPH::Body& body, const JPH::SubShapeID& subShape) const {
+			const EntityHandle collider = UserDataToEntity(body.GetShape()->GetSubShapeUserData(subShape));
+			return collider != entt::null ? collider : UserDataToEntity(body.GetUserData());
+		}
+
+		struct QueryHit {
+			RaycastHit3D Hit;
+			float Depth = 0.0f;
+		};
+
+		// Appends converted shape-cast hits; allHits = false keeps only the closest. False for invalid input.
+		bool CastShapeInto(const QueryShape3D& shape, const Vec3& direction, float maxDistance,
+			const PhysicsQueryFilter3D& filter, bool allHits, std::vector<QueryHit>& outHits) const;
+
+		// ── Character controllers ───────────────────────────────────
+		void UpdateCharacters(Scene& scene, float dt);
+		void PresentCharacters(Scene& scene, float alpha);
+		bool BuildCharacter(EntityHandle entity, const CharacterController3DComponent& controller, const Vec3& position, CharacterRecord& record);
+		void CollectCharacterIgnoredBodies(const entt::registry& registry, EntityHandle character);
+
+		// One hit per collider, nearest first; returns the total and copies what fits.
+		static size_t FinishHits(std::vector<QueryHit>& hits, std::span<RaycastHit3D> out) {
+			const auto byEntity = [](const QueryHit& a, const QueryHit& b) { return entt::to_integral(a.Hit.Entity) < entt::to_integral(b.Hit.Entity); };
+			const auto nearer = [](const QueryHit& a, const QueryHit& b) {
+				if (a.Hit.Distance != b.Hit.Distance) return a.Hit.Distance < b.Hit.Distance;
+				return a.Depth > b.Depth;
+			};
+			std::sort(hits.begin(), hits.end(), [&](const QueryHit& a, const QueryHit& b) {
+				return byEntity(a, b) || (!byEntity(b, a) && nearer(a, b));
+			});
+			hits.erase(std::unique(hits.begin(), hits.end(), [](const QueryHit& a, const QueryHit& b) { return a.Hit.Entity == b.Hit.Entity; }), hits.end());
+			std::sort(hits.begin(), hits.end(), [&](const QueryHit& a, const QueryHit& b) {
+				return nearer(a, b) || (!nearer(b, a) && byEntity(a, b));
+			});
+			const size_t written = std::min(hits.size(), out.size());
+			for (size_t i = 0; i < written; ++i) out[i] = hits[i].Hit;
+			return hits.size();
+		}
 	};
+
+	namespace {
+		bool IsFinite(const Vec3& v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
+
+		// Unit direction and clamped distance, or false for a degenerate cast.
+		bool NormalizeCast(const Vec3& direction, float& maxDistance, Vec3& outDirection) {
+			const float length = glm::length(direction);
+			if (!std::isfinite(length) || length < 1e-8f || !(maxDistance > 0.0f) || std::isnan(maxDistance)) return false;
+			outDirection = direction / length;
+			maxDistance = std::min(maxDistance, 1e6f);
+			return true;
+		}
+
+		bool IsValidShape(const QueryShape3D& s) {
+			if (!IsFinite(s.Center) || !std::isfinite(s.Rotation.x) || !std::isfinite(s.Rotation.y)
+				|| !std::isfinite(s.Rotation.z) || !std::isfinite(s.Rotation.w) || glm::length(s.Rotation) < 1e-6f) return false;
+			switch (s.Type) {
+			case QueryShapeType3D::Sphere: return s.Radius > 0.0f && std::isfinite(s.Radius);
+			case QueryShapeType3D::Capsule: return s.Radius > 0.0f && std::isfinite(s.Radius) && s.HalfHeight >= 0.0f && std::isfinite(s.HalfHeight);
+			case QueryShapeType3D::Box: return IsFinite(s.HalfExtents) && s.HalfExtents.x > 0.0f && s.HalfExtents.y > 0.0f && s.HalfExtents.z > 0.0f;
+			}
+			return false;
+		}
+
+		// Builds the Jolt shape on the stack (embedded, never ref-counted away) and hands it to f.
+		template <typename F>
+		auto WithQueryShape(const QueryShape3D& s, F&& f) {
+			const JPH::RMat44 transform = JPH::RMat44::sRotationTranslation(ToJolt(s.Rotation), JPH::RVec3(ToJolt(s.Center)));
+			switch (s.Type) {
+			case QueryShapeType3D::Capsule:
+				if (s.HalfHeight > 1e-6f) {
+					JPH::CapsuleShape capsule(s.HalfHeight, s.Radius);
+					capsule.SetEmbedded();
+					return f(static_cast<const JPH::Shape&>(capsule), transform);
+				}
+				[[fallthrough]];
+			case QueryShapeType3D::Sphere: {
+				JPH::SphereShape sphere(s.Radius);
+				sphere.SetEmbedded();
+				return f(static_cast<const JPH::Shape&>(sphere), transform);
+			}
+			case QueryShapeType3D::Box:
+			default: {
+				const JPH::Vec3 half = ToJolt(s.HalfExtents);
+				JPH::BoxShape box(half, std::min(JPH::cDefaultConvexRadius, half.ReduceMin()));
+				box.SetEmbedded();
+				return f(static_cast<const JPH::Shape&>(box), transform);
+			}
+			}
+		}
+
+		template <typename TCollector>
+		class VectorCollector final : public TCollector {
+		public:
+			explicit VectorCollector(std::vector<typename TCollector::ResultType>& hits) : m_Hits(hits) { m_Hits.clear(); }
+			void AddHit(const typename TCollector::ResultType& result) override { m_Hits.push_back(result); }
+		private:
+			std::vector<typename TCollector::ResultType>& m_Hits;
+		};
+	}
+
+	QueryShape3D QueryShape3D::Sphere(const Vec3& center, float radius) {
+		QueryShape3D shape;
+		shape.Type = QueryShapeType3D::Sphere;
+		shape.Center = center;
+		shape.Radius = radius;
+		return shape;
+	}
+
+	QueryShape3D QueryShape3D::Capsule(const Vec3& point1, const Vec3& point2, float radius) {
+		QueryShape3D shape;
+		shape.Type = QueryShapeType3D::Capsule;
+		shape.Center = (point1 + point2) * 0.5f;
+		shape.Radius = radius;
+		const Vec3 axis = point2 - point1;
+		const float length = glm::length(axis);
+		shape.HalfHeight = std::isfinite(length) ? length * 0.5f : std::numeric_limits<float>::quiet_NaN();
+		if (length > 1e-6f) {
+			// Shortest rotation from +Y (Jolt's capsule axis) onto the segment.
+			const Vec3 to = axis / length;
+			const float d = to.y;
+			if (d < -0.999999f) shape.Rotation = glm::quat(0.0f, 1.0f, 0.0f, 0.0f);
+			else shape.Rotation = glm::normalize(glm::quat(1.0f + d, to.z, 0.0f, -to.x));
+		}
+		return shape;
+	}
+
+	QueryShape3D QueryShape3D::Box(const Vec3& center, const Vec3& halfExtents, const glm::quat& rotation) {
+		QueryShape3D shape;
+		shape.Type = QueryShapeType3D::Box;
+		shape.Center = center;
+		shape.HalfExtents = halfExtents;
+		shape.Rotation = rotation;
+		return shape;
+	}
 
 	PhysicsWorld3D::PhysicsWorld3D() : m_Impl(std::make_unique<Impl>()) {}
 	PhysicsWorld3D::~PhysicsWorld3D() = default;
 
 	void PhysicsWorld3D::Simulate(Scene& scene, float dt) {
 		SyncFromScene(scene, dt);
+		UpdateCharacters(scene, dt);
 		Step(dt);
 		WriteBackToScene(scene);
 	}
@@ -1231,7 +1415,14 @@ namespace Funke {
 
 	void PhysicsWorld3D::Present(Scene& scene, float alpha) {
 		m_Impl->Present(scene, alpha);
+		m_Impl->PresentCharacters(scene, alpha);
 	}
+
+	void PhysicsWorld3D::UpdateCharacters(Scene& scene, float dt) {
+		m_Impl->UpdateCharacters(scene, dt);
+	}
+
+	size_t PhysicsWorld3D::GetCharacterCount() const { return m_Impl->Characters.size(); }
 
 	void PhysicsWorld3D::DispatchContacts(const std::function<void(const Collision3D&, CollisionPhase3D)>& callback) {
 		std::vector<Impl::PendingEvent> events;
@@ -1333,6 +1524,146 @@ namespace Funke {
 		m_Impl->System.GetNarrowPhaseQuery().CollideShape(&sphere, JPH::Vec3::sReplicate(1),
 			JPH::RMat44::sTranslation(position), JPH::CollideShapeSettings{}, position, hits, {}, {}, filter);
 		return hits.HadHit();
+	}
+
+	bool PhysicsWorld3D::Raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RaycastHit3D& outHit,
+		const PhysicsQueryFilter3D& filter) const {
+		Vec3 dir;
+		if (filter.LayerMask == 0 || !IsFinite(origin) || !NormalizeCast(direction, maxDistance, dir)) return false;
+		const JPH::RRayCast ray{ JPH::RVec3(ToJolt(origin)), ToJolt(dir * maxDistance) };
+		JPH::RayCastResult result;
+		const Impl::QueryBodyFilter bodyFilter(*m_Impl, filter);
+		if (!m_Impl->System.GetNarrowPhaseQuery().CastRay(ray, result, {}, {}, bodyFilter)) return false;
+		JPH::BodyLockRead lock(m_Impl->System.GetBodyLockInterface(), result.mBodyID);
+		if (!lock.Succeeded()) return false;
+		const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
+		outHit.Entity = m_Impl->ColliderEntity(lock.GetBody(), result.mSubShapeID2);
+		outHit.Point = FromJolt(JPH::Vec3(point));
+		outHit.Normal = FromJolt(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
+		outHit.Distance = result.mFraction * maxDistance;
+		return true;
+	}
+
+	size_t PhysicsWorld3D::RaycastAll(const Vec3& origin, const Vec3& direction, float maxDistance, std::span<RaycastHit3D> outHits,
+		const PhysicsQueryFilter3D& filter) const {
+		Vec3 dir;
+		if (filter.LayerMask == 0 || !IsFinite(origin) || !NormalizeCast(direction, maxDistance, dir)) return 0;
+		const JPH::RRayCast ray{ JPH::RVec3(ToJolt(origin)), ToJolt(dir * maxDistance) };
+		JPH::RayCastSettings settings;
+		// Same surfaces as the single Raycast: both sides of mesh triangles, convex shapes solid from inside.
+		settings.mBackFaceModeTriangles = JPH::EBackFaceMode::CollideWithBackFaces;
+		settings.mBackFaceModeConvex = JPH::EBackFaceMode::IgnoreBackFaces;
+		settings.mTreatConvexAsSolid = true;
+		thread_local std::vector<JPH::RayCastResult> raw;
+		VectorCollector<JPH::CastRayCollector> collector(raw);
+		const Impl::QueryBodyFilter bodyFilter(*m_Impl, filter);
+		m_Impl->System.GetNarrowPhaseQuery().CastRay(ray, settings, collector, {}, {}, bodyFilter);
+
+		thread_local std::vector<Impl::QueryHit> hits;
+		hits.clear();
+		for (const JPH::RayCastResult& result : raw) {
+			JPH::BodyLockRead lock(m_Impl->System.GetBodyLockInterface(), result.mBodyID);
+			if (!lock.Succeeded()) continue;
+			const JPH::Body& body = lock.GetBody();
+			const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
+			Impl::QueryHit& hit = hits.emplace_back();
+			hit.Hit.Entity = m_Impl->ColliderEntity(body, result.mSubShapeID2);
+			hit.Hit.Point = FromJolt(JPH::Vec3(point));
+			hit.Hit.Normal = FromJolt(body.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
+			hit.Hit.Distance = result.mFraction * maxDistance;
+		}
+		return Impl::FinishHits(hits, outHits);
+	}
+
+	namespace {
+		JPH::ShapeCastSettings MakeShapeCastSettings() {
+			JPH::ShapeCastSettings settings;
+			// Report shapes that start inside a collider whatever the direction, and both sides of mesh triangles.
+			settings.SetBackFaceMode(JPH::EBackFaceMode::CollideWithBackFaces);
+			settings.mReturnDeepestPoint = true;
+			return settings;
+		}
+	}
+
+	bool PhysicsWorld3D::ShapeCast(const QueryShape3D& shape, const Vec3& direction, float maxDistance, RaycastHit3D& outHit,
+		const PhysicsQueryFilter3D& filter) const {
+		thread_local std::vector<Impl::QueryHit> hits;
+		hits.clear();
+		if (!m_Impl->CastShapeInto(shape, direction, maxDistance, filter, false, hits) || hits.empty()) return false;
+		outHit = hits.front().Hit;
+		return true;
+	}
+
+	size_t PhysicsWorld3D::ShapeCastAll(const QueryShape3D& shape, const Vec3& direction, float maxDistance,
+		std::span<RaycastHit3D> outHits, const PhysicsQueryFilter3D& filter) const {
+		thread_local std::vector<Impl::QueryHit> hits;
+		hits.clear();
+		if (!m_Impl->CastShapeInto(shape, direction, maxDistance, filter, true, hits)) return 0;
+		return Impl::FinishHits(hits, outHits);
+	}
+
+	bool PhysicsWorld3D::Impl::CastShapeInto(const QueryShape3D& shape, const Vec3& direction, float maxDistance,
+		const PhysicsQueryFilter3D& filter, bool allHits, std::vector<QueryHit>& outHits) const {
+		Vec3 dir;
+		if (filter.LayerMask == 0 || !IsValidShape(shape) || !NormalizeCast(direction, maxDistance, dir)) return false;
+		thread_local std::vector<JPH::ShapeCastResult> raw;
+		raw.clear();
+		const JPH::RVec3 base(ToJolt(shape.Center));
+		const QueryBodyFilter bodyFilter(*this, filter);
+		WithQueryShape(shape, [&](const JPH::Shape& joltShape, const JPH::RMat44& transform) {
+			const JPH::RShapeCast cast = JPH::RShapeCast::sFromWorldTransform(&joltShape, JPH::Vec3::sReplicate(1.0f), transform, ToJolt(dir * maxDistance));
+			const JPH::NarrowPhaseQuery& query = System.GetNarrowPhaseQuery();
+			if (allHits) {
+				VectorCollector<JPH::CastShapeCollector> collector(raw);
+				query.CastShape(cast, MakeShapeCastSettings(), base, collector, {}, {}, bodyFilter);
+			}
+			else {
+				// Early-out fraction is -depth for a starting overlap, so the deepest one wins, as in the sorted list.
+				JPH::ClosestHitCollisionCollector<JPH::CastShapeCollector> collector;
+				query.CastShape(cast, MakeShapeCastSettings(), base, collector, {}, {}, bodyFilter);
+				if (collector.HadHit()) raw.push_back(collector.mHit);
+			}
+			return 0;
+		});
+
+		for (const JPH::ShapeCastResult& result : raw) {
+			JPH::BodyLockRead lock(System.GetBodyLockInterface(), result.mBodyID2);
+			if (!lock.Succeeded()) continue;
+			QueryHit& hit = outHits.emplace_back();
+			hit.Hit.Entity = ColliderEntity(lock.GetBody(), result.mSubShapeID2);
+			hit.Hit.Point = FromJolt(JPH::Vec3(base + result.mContactPointOn2));
+			hit.Hit.Normal = FromJolt((-result.mPenetrationAxis).NormalizedOr(ToJolt(-dir)));
+			hit.Hit.Distance = result.mFraction * maxDistance;
+			hit.Depth = result.mFraction > 0.0f ? 0.0f : result.mPenetrationDepth;
+		}
+		return true;
+	}
+
+	size_t PhysicsWorld3D::Overlap(const QueryShape3D& shape, std::span<EntityHandle> outColliders, const PhysicsQueryFilter3D& filter) const {
+		if (filter.LayerMask == 0 || !IsValidShape(shape)) return 0;
+		thread_local std::vector<JPH::CollideShapeResult> raw;
+		const JPH::RVec3 base(ToJolt(shape.Center));
+		const Impl::QueryBodyFilter bodyFilter(*m_Impl, filter);
+		WithQueryShape(shape, [&](const JPH::Shape& joltShape, const JPH::RMat44& transform) {
+			JPH::CollideShapeSettings settings;
+			settings.mBackFaceMode = JPH::EBackFaceMode::CollideWithBackFaces;
+			VectorCollector<JPH::CollideShapeCollector> collector(raw);
+			m_Impl->System.GetNarrowPhaseQuery().CollideShape(&joltShape, JPH::Vec3::sReplicate(1.0f),
+				transform.PreTranslated(joltShape.GetCenterOfMass()), settings, base, collector, {}, {}, bodyFilter);
+			return 0;
+		});
+
+		thread_local std::vector<EntityHandle> colliders;
+		colliders.clear();
+		for (const JPH::CollideShapeResult& result : raw) {
+			JPH::BodyLockRead lock(m_Impl->System.GetBodyLockInterface(), result.mBodyID2);
+			if (lock.Succeeded()) colliders.push_back(m_Impl->ColliderEntity(lock.GetBody(), result.mSubShapeID2));
+		}
+		std::sort(colliders.begin(), colliders.end(), [](EntityHandle a, EntityHandle b) { return entt::to_integral(a) < entt::to_integral(b); });
+		colliders.erase(std::unique(colliders.begin(), colliders.end()), colliders.end());
+		const size_t written = std::min(colliders.size(), outColliders.size());
+		std::copy_n(colliders.begin(), written, outColliders.begin());
+		return colliders.size();
 	}
 
 	Vec3 PhysicsWorld3D::GetGravity() const { return FromJolt(m_Impl->System.GetGravity()); }
@@ -1439,4 +1770,211 @@ namespace Funke {
 		}
 	}
 
+	namespace {
+		// Moves only the position (rotation stays the script's), keeping the world matrix current.
+		void SetWorldPosition(entt::registry& registry, EntityHandle entity, Transform3DComponent& transform, const Vec3& world) {
+			const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
+			if (!hierarchy || !registry.valid(hierarchy->Parent)) {
+				transform.Position = world;
+				transform.WorldMatrix = transform.GetLocalMatrix();
+				return;
+			}
+			const glm::mat4 parentWorld = Transform3DHierarchySystem::ComputeWorldMatrix(registry, hierarchy->Parent);
+			transform.Position = Vec3(glm::inverse(parentWorld) * glm::vec4(world, 1.0f));
+			transform.WorldMatrix = parentWorld * transform.GetLocalMatrix();
+		}
+
+		struct CharacterShapeInputs {
+			float Radius;
+			float Height;
+			float HalfCylinder;
+			float SkinWidth;
+		};
+
+		CharacterShapeInputs SanitizeCharacter(const CharacterController3DComponent& c) {
+			CharacterShapeInputs inputs;
+			inputs.Radius = std::isfinite(c.Radius) ? std::clamp(c.Radius, 0.01f, 100.0f) : 0.4f;
+			inputs.Height = std::isfinite(c.Height) ? std::max(c.Height, 2.0f * inputs.Radius) : 2.0f * inputs.Radius;
+			inputs.HalfCylinder = 0.5f * inputs.Height - inputs.Radius;
+			inputs.SkinWidth = std::isfinite(c.SkinWidth) ? std::clamp(c.SkinWidth, 0.001f, 1.0f) : 0.02f;
+			return inputs;
+		}
+
+		class CharacterBodyFilter final : public JPH::BodyFilter {
+		public:
+			CharacterBodyFilter(const std::array<uint64_t, 65536>& layers, uint64_t collisionMask, const std::vector<JPH::BodyID>& ignored)
+				: m_Layers(layers), m_Mask(collisionMask), m_Ignored(ignored) {}
+			bool ShouldCollide(const JPH::BodyID& id) const override {
+				return std::find(m_Ignored.begin(), m_Ignored.end(), id) == m_Ignored.end();
+			}
+			bool ShouldCollideLocked(const JPH::Body& body) const override {
+				return !body.IsSensor() && (m_Layers[body.GetID().GetIndex()] & m_Mask) != 0;
+			}
+		private:
+			const std::array<uint64_t, 65536>& m_Layers;
+			uint64_t m_Mask;
+			const std::vector<JPH::BodyID>& m_Ignored;
+		};
+	}
+
+	bool PhysicsWorld3D::Impl::BuildCharacter(EntityHandle entity, const CharacterController3DComponent& controller,
+		const Vec3& position, CharacterRecord& record) {
+		const CharacterShapeInputs inputs = SanitizeCharacter(controller);
+		const Vec3 center = IsFinite(controller.Center) ? controller.Center : Vec3(0.0f, 0.5f * inputs.Height, 0.0f);
+		JPH::Ref<JPH::Shape> capsule = inputs.HalfCylinder > 1e-4f
+			? CreateOrNull(JPH::CapsuleShapeSettings(inputs.HalfCylinder, inputs.Radius), entity, "character capsule")
+			: CreateOrNull(JPH::SphereShapeSettings(inputs.Radius), entity, "character sphere");
+		if (!capsule) return false;
+		JPH::Ref<JPH::Shape> shape = CreateOrNull(JPH::RotatedTranslatedShapeSettings(ToJolt(center), JPH::Quat::sIdentity(), capsule), entity, "character");
+		if (!shape) return false;
+
+		JPH::CharacterVirtualSettings settings;
+		settings.mShape = shape;
+		settings.mUp = JPH::Vec3::sAxisY();
+		settings.mMaxSlopeAngle = glm::radians(std::clamp(controller.MaxSlope, 0.0f, 89.0f));
+		// Contacts below the centre of the bottom cap can support the character; higher ones only block it.
+		settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -(center.y - inputs.HalfCylinder));
+		settings.mCharacterPadding = inputs.SkinWidth;
+		// Pushing dynamic bodies is out of scope: they block the character like static geometry.
+		settings.mMass = 0.0f;
+		settings.mMaxStrength = 0.0f;
+		settings.mEnhancedInternalEdgeRemoval = true;
+		settings.mPenetrationRecoverySpeed = 1.0f;
+
+		const JPH::RVec3 start = record.Character ? record.Character->GetPosition() : JPH::RVec3(ToJolt(position));
+		const JPH::Vec3 velocity = record.Character ? record.Character->GetLinearVelocity() : JPH::Vec3::sZero();
+		record.Character = new JPH::CharacterVirtual(&settings, start, JPH::Quat::sIdentity(), EntityToUserData(entity), &System);
+		record.Character->SetLinearVelocity(velocity);
+		record.Radius = controller.Radius;
+		record.Height = controller.Height;
+		record.Center = controller.Center;
+		record.SkinWidth = controller.SkinWidth;
+		return true;
+	}
+
+	void PhysicsWorld3D::Impl::CollectCharacterIgnoredBodies(const entt::registry& registry, EntityHandle character) {
+		CharacterIgnoredBodies.clear();
+		const auto* hierarchy = registry.try_get<HierarchyComponent>(character);
+		if (!hierarchy || hierarchy->Children.empty()) return;
+		// Colliders below the character (held items, hit boxes) must not block its own capsule.
+		for (const auto& [owner, record] : Bodies) {
+			EntityHandle current = owner;
+			for (int depth = 0; depth < 1024 && registry.valid(current); ++depth) {
+				const auto* node = registry.try_get<HierarchyComponent>(current);
+				if (!node || !registry.valid(node->Parent)) break;
+				current = node->Parent;
+				if (current == character) {
+					CharacterIgnoredBodies.push_back(record.Id);
+					break;
+				}
+			}
+		}
+	}
+
+	void PhysicsWorld3D::Impl::UpdateCharacters(Scene& scene, float dt) {
+		entt::registry& registry = scene.GetRegistry();
+		for (auto it = Characters.begin(); it != Characters.end();) {
+			const bool keep = registry.valid(it->first)
+				&& registry.all_of<CharacterController3DComponent, Transform3DComponent>(it->first)
+				&& IsEnabled(registry, it->first);
+			it = keep ? std::next(it) : Characters.erase(it);
+		}
+		if (!(dt > 0.0f)) return;
+
+		const JPH::Vec3 up = JPH::Vec3::sAxisY();
+		auto view = registry.view<CharacterController3DComponent, Transform3DComponent>(entt::exclude<DisabledTag, InheritedDisabledTag>);
+		for (auto [entity, controller, transform] : view.each()) {
+			const Vec3 worldPosition = transform.GetWorldPosition();
+			CharacterRecord& record = Characters[entity];
+			const bool shapeChanged = !record.Character || !Near(record.Radius, controller.Radius) || !Near(record.Height, controller.Height)
+				|| !Near(record.Center, controller.Center) || !Near(record.SkinWidth, controller.SkinWidth);
+			const bool created = !record.Character;
+			if (shapeChanged && !BuildCharacter(entity, controller, worldPosition, record)) {
+				Characters.erase(entity);
+				continue;
+			}
+			if (created) {
+				record.ResetInterpolation(worldPosition);
+			}
+			else if (!Near(worldPosition, record.LastWorldPosition) && !(record.Presented && Near(worldPosition, record.PresentedPosition))) {
+				// Moved by a script, the inspector or a parent: teleport without a sweep.
+				record.Character->SetPosition(JPH::RVec3(ToJolt(worldPosition)));
+				record.ResetInterpolation(worldPosition);
+			}
+			record.Interpolate = controller.Interpolate;
+			JPH::CharacterVirtual& character = *record.Character;
+			character.SetMaxSlopeAngle(glm::radians(std::clamp(std::isfinite(controller.MaxSlope) ? controller.MaxSlope : 45.0f, 0.0f, 89.0f)));
+
+			const float gravityScale = std::isfinite(controller.GravityScale) ? controller.GravityScale : 1.0f;
+			const JPH::Vec3 gravity = System.GetGravity() * gravityScale;
+			// Same shape as Jolt's CharacterVirtual sample: ground velocity while standing, own vertical velocity in the air.
+			character.UpdateGroundVelocity();
+			const JPH::Vec3 vertical = character.GetLinearVelocity().Dot(up) * up;
+			const JPH::Vec3 groundVelocity = character.GetGroundVelocity();
+			const bool towardsGround = (vertical - groundVelocity).Dot(up) < 0.1f;
+			JPH::Vec3 velocity;
+			if (character.GetGroundState() == JPH::CharacterBase::EGroundState::OnGround && towardsGround) {
+				velocity = groundVelocity;
+				if (controller.PendingJumpSpeed > 0.0f && std::isfinite(controller.PendingJumpSpeed)) velocity += controller.PendingJumpSpeed * up;
+			}
+			else {
+				velocity = vertical;
+			}
+			controller.PendingJumpSpeed = 0.0f;
+			velocity += gravity * dt;
+			JPH::Vec3 move = IsFinite(controller.MoveVelocity) ? ToJolt(controller.MoveVelocity) : JPH::Vec3::sZero();
+			move -= move.Dot(up) * up;
+			velocity += move;
+			character.SetLinearVelocity(velocity);
+
+			JPH::CharacterVirtual::ExtendedUpdateSettings update;
+			const float step = std::isfinite(controller.StepHeight) ? std::clamp(controller.StepHeight, 0.0f, 10.0f) : 0.0f;
+			update.mWalkStairsStepUp = up * step;
+			update.mStickToFloorStepDown = -up * step;
+			CollectCharacterIgnoredBodies(registry, entity);
+			const CharacterBodyFilter bodyFilter(BodyLayers, LayerSettings.GetCollisionMask(GetEntityPhysicsLayer(registry, entity)), CharacterIgnoredBodies);
+			const Vec3 before = FromJolt(JPH::Vec3(character.GetPosition()));
+			character.ExtendedUpdate(dt, gravity, update, {}, {}, bodyFilter, {}, *Runtime.TempAllocator);
+			const Vec3 after = FromJolt(JPH::Vec3(character.GetPosition()));
+			const Vec3 moved = (after - before) / dt;
+
+			// A ceiling ends the rise at once instead of pinning the character until gravity wins.
+			const float risingSpeed = velocity.Dot(up);
+			if (risingSpeed > 0.0f && moved.y < risingSpeed - 1e-3f) {
+				JPH::Vec3 corrected = character.GetLinearVelocity();
+				corrected -= corrected.Dot(up) * up;
+				corrected += std::max(moved.y, 0.0f) * up;
+				character.SetLinearVelocity(corrected);
+			}
+
+			const auto state = character.GetGroundState();
+			controller.IsGrounded = state == JPH::CharacterBase::EGroundState::OnGround;
+			controller.IsOnSteepGround = state == JPH::CharacterBase::EGroundState::OnSteepGround;
+			controller.GroundNormal = character.IsSupported() ? FromJolt(character.GetGroundNormal()) : Vec3(0.0f);
+			controller.Velocity = moved;
+
+			SetWorldPosition(registry, entity, transform, after);
+			record.PreviousPosition = record.CurrentPosition;
+			record.CurrentPosition = after;
+			record.LastWorldPosition = transform.GetWorldPosition();
+			record.Presented = false;
+			if (!record.Interpolate) record.PreviousPosition = after;
+		}
+	}
+
+	void PhysicsWorld3D::Impl::PresentCharacters(Scene& scene, float alpha) {
+		entt::registry& registry = scene.GetRegistry();
+		alpha = std::clamp(alpha, 0.0f, 1.0f);
+		for (auto& [entity, record] : Characters) {
+			if (!record.Interpolate || !registry.valid(entity)) continue;
+			auto* transform = registry.try_get<Transform3DComponent>(entity);
+			if (!transform) continue;
+			const Vec3 world = transform->GetWorldPosition();
+			// A script moved it since the last step: show that, don't blend over it.
+			if (!Near(world, record.LastWorldPosition) && !(record.Presented && Near(world, record.PresentedPosition))) continue;
+			SetWorldPosition(registry, entity, *transform, glm::mix(record.PreviousPosition, record.CurrentPosition, alpha));
+			record.PresentedPosition = transform->GetWorldPosition();
+			record.Presented = true;
+		}
+	}
 }

@@ -294,3 +294,168 @@ public class MeshCollider3D : Collider3D
         set => Write(8, value ? 1.0f : 0.0f);
     }
 }
+
+// ── CharacterController3D ───────────────────────────────────────────
+
+/// <summary>
+/// Moves an upright capsule with collision, slopes and steps in the fixed physics step (Jolt CharacterVirtual).
+/// Call <see cref="Move"/> with the walking velocity (any frame, it persists) and <see cref="Jump"/>; the controller adds
+/// <see cref="Funke.Physics.Physics3D.Gravity"/> × <see cref="GravityScale"/> itself. It drives only the entity's
+/// position; rotate the entity yourself. Sizes are world units: the entity's scale does not apply.
+/// </summary>
+public unsafe class CharacterController3D : Component
+{
+    // Packed layouts documented in ScriptBindingsPhysics3D.cpp.
+    private const int k_ValueCount = 10;
+    private const int k_StateCount = 9;
+
+    private float Read(int index)
+    {
+        float* values = stackalloc float[k_ValueCount];
+        NativeCallbacks.Bindings.CharacterController3D_Get(RequireComponent<CharacterController3D>(), values, k_ValueCount);
+        return values[index];
+    }
+
+    private void Write(int index, float value)
+    {
+        ulong id = RequireComponent<CharacterController3D>();
+        float* values = stackalloc float[k_ValueCount];
+        NativeCallbacks.Bindings.CharacterController3D_Get(id, values, k_ValueCount);
+        values[index] = value;
+        NativeCallbacks.Bindings.CharacterController3D_Set(id, values, k_ValueCount);
+    }
+
+    private int ReadState(float* values) => NativeCallbacks.Bindings.CharacterController3D_GetState(RequireComponent<CharacterController3D>(), values, k_StateCount);
+
+    public float Radius
+    {
+        get => Read(0);
+        set => Write(0, value);
+    }
+
+    /// <summary>End to end, caps included (at least 2 × <see cref="Radius"/>).</summary>
+    public float Height
+    {
+        get => Read(1);
+        set => Write(1, value);
+    }
+
+    /// <summary>Capsule centre relative to the entity origin; the default (0, Height/2, 0) puts the origin at the feet.</summary>
+    public Vector3 Center
+    {
+        get
+        {
+            float* values = stackalloc float[k_ValueCount];
+            NativeCallbacks.Bindings.CharacterController3D_Get(RequireComponent<CharacterController3D>(), values, k_ValueCount);
+            return new Vector3(values[2], values[3], values[4]);
+        }
+        set
+        {
+            ulong id = RequireComponent<CharacterController3D>();
+            float* values = stackalloc float[k_ValueCount];
+            NativeCallbacks.Bindings.CharacterController3D_Get(id, values, k_ValueCount);
+            values[2] = value.X; values[3] = value.Y; values[4] = value.Z;
+            NativeCallbacks.Bindings.CharacterController3D_Set(id, values, k_ValueCount);
+        }
+    }
+
+    /// <summary>Steepest walkable slope in degrees; steeper ground blocks walking up and is slid down.</summary>
+    public float MaxSlope
+    {
+        get => Read(5);
+        set => Write(5, value);
+    }
+
+    /// <summary>Highest step walked up without jumping; also how far it snaps down to follow descending ground.</summary>
+    public float StepHeight
+    {
+        get => Read(6);
+        set => Write(6, value);
+    }
+
+    public float SkinWidth
+    {
+        get => Read(7);
+        set => Write(7, value);
+    }
+
+    public float GravityScale
+    {
+        get => Read(8);
+        set => Write(8, value);
+    }
+
+    /// <summary>Render between the last two physics steps (smooth at any frame rate, one step of latency).</summary>
+    public bool Interpolate
+    {
+        get => Read(9) != 0.0f;
+        set => Write(9, value ? 1.0f : 0.0f);
+    }
+
+    /// <summary>
+    /// Sets the walking velocity in world space (m/s) used from the next fixed step on, until changed. The vertical
+    /// part is ignored: gravity and <see cref="Jump"/> own it. Pass zero to stop.
+    /// </summary>
+    public void Move(Vector3 velocity)
+        => NativeCallbacks.Bindings.CharacterController3D_Move(RequireComponent<CharacterController3D>(), velocity.X, velocity.Y, velocity.Z);
+
+    /// <summary>The walking velocity last set with <see cref="Move"/>.</summary>
+    public Vector3 MoveVelocity
+    {
+        get
+        {
+            float* values = stackalloc float[k_StateCount];
+            ReadState(values);
+            return new Vector3(values[6], values[7], values[8]);
+        }
+    }
+
+    /// <summary>
+    /// Leaves the ground with <paramref name="speed"/> (m/s upward) in the next fixed step. Returns false, and does
+    /// nothing, when the controller was not grounded after the last step.
+    /// </summary>
+    public bool Jump(float speed)
+        => NativeCallbacks.Bindings.CharacterController3D_Jump(RequireComponent<CharacterController3D>(), speed) != 0;
+
+    /// <summary>Standing on walkable ground (not steeper than <see cref="MaxSlope"/>) after the last physics step.</summary>
+    public bool IsGrounded
+    {
+        get
+        {
+            float* values = stackalloc float[k_StateCount];
+            return (ReadState(values) & 1) != 0;
+        }
+    }
+
+    /// <summary>Touching ground steeper than <see cref="MaxSlope"/> (sliding) after the last physics step.</summary>
+    public bool IsOnSteepGround
+    {
+        get
+        {
+            float* values = stackalloc float[k_StateCount];
+            return (ReadState(values) & 2) != 0;
+        }
+    }
+
+    /// <summary>The velocity the controller actually moved with in the last physics step (m/s).</summary>
+    public Vector3 Velocity
+    {
+        get
+        {
+            float* values = stackalloc float[k_StateCount];
+            ReadState(values);
+            return new Vector3(values[0], values[1], values[2]);
+        }
+    }
+
+    /// <summary>Normal of the supporting ground, zero while in the air.</summary>
+    public Vector3 GroundNormal
+    {
+        get
+        {
+            float* values = stackalloc float[k_StateCount];
+            ReadState(values);
+            return new Vector3(values[3], values[4], values[5]);
+        }
+    }
+}

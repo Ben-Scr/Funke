@@ -3,8 +3,11 @@
 #include "Collections/Vec2.hpp"
 #include "Scene/EntityHandle.hpp"
 
+#include <glm/gtc/quaternion.hpp>
+
 #include <functional>
 #include <memory>
+#include <span>
 
 namespace Funke {
 	class Scene;
@@ -16,11 +19,39 @@ namespace Funke {
 		VelocityChange = 3  // like Impulse but ignores mass
 	};
 
+	// Ray and shape-cast hit. Entity is the collider's entity (a compound child, not its Rigidbody3D owner).
+	// For a shape cast, Distance is how far the shape travelled, Point lies on the hit collider and Normal
+	// points from that surface toward the cast shape. Distance 0 means the shape started overlapping it.
 	struct RaycastHit3D {
 		EntityHandle Entity = entt::null;
 		Vec3 Point{ 0.0f };
 		Vec3 Normal{ 0.0f };
 		float Distance = 0.0f;
+	};
+
+	enum class QueryShapeType3D : uint8_t { Sphere = 0, Capsule = 1, Box = 2 };
+
+	// A world-space query volume. A capsule runs along its local Y axis; HalfHeight excludes the caps.
+	struct FUNKE_API QueryShape3D {
+		QueryShapeType3D Type = QueryShapeType3D::Sphere;
+		Vec3 Center{ 0.0f };
+		glm::quat Rotation{ 1.0f, 0.0f, 0.0f, 0.0f };
+		float Radius = 0.5f;
+		float HalfHeight = 0.0f;
+		Vec3 HalfExtents{ 0.5f };
+
+		static QueryShape3D Sphere(const Vec3& center, float radius);
+		// The capsule whose cap spheres are centred on point1 and point2.
+		static QueryShape3D Capsule(const Vec3& point1, const Vec3& point2, float radius);
+		static QueryShape3D Box(const Vec3& center, const Vec3& halfExtents, const glm::quat& rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+	};
+
+	// Candidate filter shared by every query. Membership comes from the body owner, like contacts.
+	// IgnoreEntity excludes the whole body that holds it (pass the querying entity to skip itself).
+	struct PhysicsQueryFilter3D {
+		uint64_t LayerMask = ~uint64_t(0);
+		bool IncludeTriggers = false;
+		EntityHandle IgnoreEntity = entt::null;
 	};
 
 	struct Collision3D {
@@ -48,7 +79,7 @@ namespace Funke {
 
 	// One Jolt world per scene. Entities stay the source of truth: Simulate() rebuilds bodies whose
 	// Rigidbody3D/collider fields or scale changed, teleports bodies whose Transform3D was moved from
-	// outside, steps, and writes dynamic bodies back into Transform3D.
+	// outside, moves character controllers, steps, and writes dynamic bodies back into Transform3D.
 	class FUNKE_API PhysicsWorld3D {
 	public:
 		PhysicsWorld3D();
@@ -61,6 +92,9 @@ namespace Funke {
 
 		// Building blocks of Simulate, public for tests.
 		void SyncFromScene(Scene& scene, float dt);
+		// Moves every enabled CharacterController3D by one fixed step against the synced bodies, before Step
+		// (so a kinematic platform's velocity carries characters standing on it).
+		void UpdateCharacters(Scene& scene, float dt);
 		void Step(float dt);
 		void WriteBackToScene(Scene& scene);
 		// Per frame: moves interpolating bodies' Transform3D between their last two steps by alpha (0..1).
@@ -78,10 +112,25 @@ namespace Funke {
 
 		bool CheckSphere(const Vec3& center, float radius, uint64_t layerMask = ~uint64_t(0), bool includeTriggers = false) const;
 
+		// Multi-hit queries report at most one hit per collider, sorted by distance (start overlaps first,
+		// deepest first; ties by entity). They write the first min(total, outHits.size()) hits and return the
+		// total, so a return value above the span size means the buffer overflowed and the farthest were dropped.
+		bool Raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RaycastHit3D& outHit, const PhysicsQueryFilter3D& filter) const;
+		size_t RaycastAll(const Vec3& origin, const Vec3& direction, float maxDistance, std::span<RaycastHit3D> outHits,
+			const PhysicsQueryFilter3D& filter = {}) const;
+		// Sweeps the shape along direction; the closest hit, where a starting overlap counts as distance 0.
+		bool ShapeCast(const QueryShape3D& shape, const Vec3& direction, float maxDistance, RaycastHit3D& outHit,
+			const PhysicsQueryFilter3D& filter = {}) const;
+		size_t ShapeCastAll(const QueryShape3D& shape, const Vec3& direction, float maxDistance, std::span<RaycastHit3D> outHits,
+			const PhysicsQueryFilter3D& filter = {}) const;
+		// Colliders overlapping the shape, one entry per collider entity, in ascending entity order.
+		size_t Overlap(const QueryShape3D& shape, std::span<EntityHandle> outColliders, const PhysicsQueryFilter3D& filter = {}) const;
+
 		Vec3 GetGravity() const;
 		void SetGravity(const Vec3& gravity);
 
 		size_t GetBodyCount() const;
+		size_t GetCharacterCount() const;
 		PhysicsSyncStats3D GetLastSyncStats() const;
 		// The entity owning the body that holds `entity`'s colliders (itself or a Rigidbody3D ancestor).
 		EntityHandle FindBodyOwner(Scene& scene, EntityHandle entity) const;

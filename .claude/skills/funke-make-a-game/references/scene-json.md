@@ -105,6 +105,7 @@ Only **one renderer per entity**: `SpriteRenderer`, `Image`, `ParticleSystem2D`,
 - Shared collider keys: `center {x,y,z}` (local offset), `isTrigger` false, `friction` .5, `bounciness` 0. Sizes are local; the entity's scale applies on top.
 - **`BoxCollider3D`** — `size {x,y,z}` 1. **`SphereCollider3D`** — `radius` .5 (largest scale axis). **`CapsuleCollider3D`** — `radius` .5, `height` 2 (end to end), `direction` X=0/Y=1/Z=2.
 - **`MeshCollider3D`** — `useMeshRenderer` true (take the MeshRenderer's mesh), `mesh` 0–3 primitive otherwise, `customMesh` (mesh asset GUID string, 0 = primitive), `convex` false. Concave meshes only collide as static/kinematic; dynamic bodies fall back to the convex hull.
+- **`CharacterController3D`** — player capsule moved by scripts (`Move`/`Jump`), not by forces: `radius` .4, `height` 1.8, `center {x,y,z}` (0,.9,0) = origin at the feet, `maxSlope` 45 (degrees), `stepHeight` .3, `skinWidth` .02, `gravityScale` 1, `interpolate` true. World units (scale ignored); never on the same entity as a `Rigidbody3D` or collider.
 - No rigidbody on the entity or an ancestor → a static body. Colliders on children join the nearest `Rigidbody3D` ancestor. Recipes and pitfalls: `3d-games.md`.
 
 ### Physics (Box2D; needs project module `Funke.Physics2D`, else the components are inert)

@@ -3,12 +3,16 @@
 #include "Scripting/ScriptBindingGuard.hpp"
 #include "Scripting/ScriptGlue.hpp"
 
+#include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Physics3D/PhysicsSystem3D.hpp"
 #include "Scene/Scene.hpp"
 
 #include <algorithm>
+#include <cstddef>
+#include <limits>
+#include <vector>
 
 // C# bindings for Jolt 3D physics. Packed layouts:
 //   Rigidbody3D_Get/Set:  [type, mass, linearDrag, angularDrag, gravityScale, continuous, freezeMask]
@@ -19,6 +23,10 @@
 //                         Mesh p = useMeshRenderer, mesh, convex
 //   Rigidbody3D_AddForce: kind 0 = force, 1 = force at position (px,py,pz), 2 = torque; mode = ForceMode3D
 //   Physics3D_Raycast:    hitValues = [pointX, pointY, pointZ, normalX, normalY, normalZ, distance]
+//   Physics3D_Cast/Overlap: shape floats per kind at DecodeQueryShape; casts write PackedHit3D records
+//   CharacterController3D_Get/Set: [radius, height, centerX, centerY, centerZ, maxSlope, stepHeight, skinWidth, gravityScale, interpolate]
+//   CharacterController3D_GetState: returns bit 0 grounded, bit 1 steep ground;
+//                         values = [velocityXYZ, groundNormalXYZ, moveVelocityXYZ]
 namespace Funke {
 	bool ResolveEntityReference(uint64_t entityID, Scene*& outScene, EntityHandle& outHandle);
 	uint64_t GetEntityScriptId(const Scene& scene, EntityHandle handle);
@@ -253,6 +261,142 @@ namespace Funke {
 			if (PhysicsWorld3D* world = scene ? PhysicsSystem3D::FindWorld(*scene) : nullptr) {
 				world->SetGravity({ x, y, z });
 			}
+		}
+
+		// Mirrors C# RaycastHit3D (sequential: ulong, Vector3, Vector3, float), written in place into the caller's span.
+		struct PackedHit3D {
+			uint64_t Entity;
+			float Point[3];
+			float Normal[3];
+			float Distance;
+		};
+		static_assert(sizeof(PackedHit3D) == 40 && offsetof(PackedHit3D, Point) == 8 && offsetof(PackedHit3D, Normal) == 20
+			&& offsetof(PackedHit3D, Distance) == 32, "PackedHit3D must match C# RaycastHit3D");
+
+		constexpr int k_QueryRay = 0;
+
+		// kind 1 sphere [cx, cy, cz, radius]; 2 capsule [p1xyz, p2xyz, radius]; 3 box [cx, cy, cz, hx, hy, hz, qx, qy, qz, qw].
+		bool DecodeQueryShape(int kind, const float* s, QueryShape3D& out) {
+			switch (kind) {
+			case 1: out = QueryShape3D::Sphere({ s[0], s[1], s[2] }, s[3]); return true;
+			case 2: out = QueryShape3D::Capsule({ s[0], s[1], s[2] }, { s[3], s[4], s[5] }, s[6]); return true;
+			case 3: out = QueryShape3D::Box({ s[0], s[1], s[2] }, { s[3], s[4], s[5] }, glm::quat(s[9], s[6], s[7], s[8])); return true;
+			default: return false;
+			}
+		}
+
+		// The active scene's world plus the filter; the ignored entity only counts when it lives in that scene.
+		PhysicsWorld3D* ResolveQuery(Scene*& scene, uint64_t mask, int flags, uint64_t ignoreEntity, PhysicsQueryFilter3D& filter) {
+			scene = GetScene();
+			PhysicsWorld3D* world = scene ? PhysicsSystem3D::FindWorld(*scene) : nullptr;
+			if (!world) return nullptr;
+			filter.LayerMask = mask;
+			filter.IncludeTriggers = (flags & 1) != 0;
+			Scene* ignoreScene = nullptr;
+			EntityHandle ignore = entt::null;
+			if (ignoreEntity != 0 && ResolveEntityReference(ignoreEntity, ignoreScene, ignore) && ignoreScene == scene) filter.IgnoreEntity = ignore;
+			return world;
+		}
+
+		int Funke_Physics3D_Cast(int kind, const float* shape, float dx, float dy, float dz, float maxDistance,
+			uint64_t mask, int flags, uint64_t ignoreEntity, void* hits, int capacity) {
+			if (!shape || capacity < 0 || (capacity > 0 && !hits)) return 0;
+			Scene* scene = nullptr;
+			PhysicsQueryFilter3D filter;
+			PhysicsWorld3D* world = ResolveQuery(scene, mask, flags, ignoreEntity, filter);
+			if (!world) return 0;
+			const Vec3 direction(dx, dy, dz);
+			thread_local std::vector<RaycastHit3D> results;
+			size_t total = 0;
+			if ((flags & 2) == 0) {
+				results.resize(1);
+				RaycastHit3D& hit = results.front();
+				QueryShape3D query;
+				const bool found = kind == k_QueryRay
+					? world->Raycast({ shape[0], shape[1], shape[2] }, direction, maxDistance, hit, filter)
+					: DecodeQueryShape(kind, shape, query) && world->ShapeCast(query, direction, maxDistance, hit, filter);
+				total = found ? 1 : 0;
+			}
+			else {
+				results.resize(static_cast<size_t>(capacity));
+				QueryShape3D query;
+				if (kind == k_QueryRay) total = world->RaycastAll({ shape[0], shape[1], shape[2] }, direction, maxDistance, results, filter);
+				else if (DecodeQueryShape(kind, shape, query)) total = world->ShapeCastAll(query, direction, maxDistance, results, filter);
+			}
+			auto* out = static_cast<PackedHit3D*>(hits);
+			const size_t written = std::min(total, static_cast<size_t>(capacity));
+			for (size_t i = 0; i < written; ++i) {
+				const RaycastHit3D& hit = results[i];
+				out[i] = { scene->IsValid(hit.Entity) ? GetEntityScriptId(*scene, hit.Entity) : 0,
+					{ hit.Point.x, hit.Point.y, hit.Point.z }, { hit.Normal.x, hit.Normal.y, hit.Normal.z }, hit.Distance };
+			}
+			return static_cast<int>(std::min<size_t>(total, std::numeric_limits<int>::max()));
+		}
+
+		constexpr int k_CharacterValueCount = 10;
+		constexpr int k_CharacterStateCount = 9;
+
+		void Funke_CharacterController3D_Get(uint64_t id, float* values, int count) {
+			if (!values || count <= 0) return;
+			const CharacterController3DComponent c = [&] {
+				const auto* found = Resolve<CharacterController3DComponent>(id);
+				return found ? *found : CharacterController3DComponent{};
+			}();
+			const float packed[k_CharacterValueCount] = { c.Radius, c.Height, c.Center.x, c.Center.y, c.Center.z,
+				c.MaxSlope, c.StepHeight, c.SkinWidth, c.GravityScale, c.Interpolate ? 1.0f : 0.0f };
+			std::copy_n(packed, std::min(count, k_CharacterValueCount), values);
+		}
+
+		void Funke_CharacterController3D_Set(uint64_t id, const float* values, int count) {
+			auto* c = Resolve<CharacterController3DComponent>(id);
+			if (!c || !values || count < k_CharacterValueCount) return;
+			c->Radius = std::max(values[0], 0.01f);
+			c->Height = std::max(values[1], 0.02f);
+			c->Center = { values[2], values[3], values[4] };
+			c->MaxSlope = std::clamp(values[5], 0.0f, 89.0f);
+			c->StepHeight = std::max(values[6], 0.0f);
+			c->SkinWidth = std::clamp(values[7], 0.001f, 1.0f);
+			c->GravityScale = values[8];
+			c->Interpolate = values[9] != 0.0f;
+		}
+
+		void Funke_CharacterController3D_Move(uint64_t id, float x, float y, float z) {
+			if (auto* c = Resolve<CharacterController3DComponent>(id)) c->MoveVelocity = { x, y, z };
+		}
+
+		int Funke_CharacterController3D_Jump(uint64_t id, float speed) {
+			auto* c = Resolve<CharacterController3DComponent>(id);
+			if (!c || !c->IsGrounded || !(speed > 0.0f) || !std::isfinite(speed)) return 0;
+			c->PendingJumpSpeed = speed;
+			return 1;
+		}
+
+		int Funke_CharacterController3D_GetState(uint64_t id, float* values, int count) {
+			const auto* c = Resolve<CharacterController3DComponent>(id);
+			if (values && count > 0) std::fill_n(values, count, 0.0f);
+			if (!c) return 0;
+			const float packed[k_CharacterStateCount] = { c->Velocity.x, c->Velocity.y, c->Velocity.z,
+				c->GroundNormal.x, c->GroundNormal.y, c->GroundNormal.z, c->MoveVelocity.x, c->MoveVelocity.y, c->MoveVelocity.z };
+			if (values && count > 0) std::copy_n(packed, std::min(count, k_CharacterStateCount), values);
+			return (c->IsGrounded ? 1 : 0) | (c->IsOnSteepGround ? 2 : 0);
+		}
+
+		int Funke_Physics3D_Overlap(int kind, const float* shape, uint64_t mask, int flags, uint64_t ignoreEntity,
+			uint64_t* hitEntityIDs, int capacity) {
+			if (!shape || capacity < 0 || (capacity > 0 && !hitEntityIDs)) return 0;
+			Scene* scene = nullptr;
+			PhysicsQueryFilter3D filter;
+			PhysicsWorld3D* world = ResolveQuery(scene, mask, flags, ignoreEntity, filter);
+			QueryShape3D query;
+			if (!world || !DecodeQueryShape(kind, shape, query)) return 0;
+			thread_local std::vector<EntityHandle> colliders;
+			colliders.resize(static_cast<size_t>(capacity));
+			const size_t total = world->Overlap(query, colliders, filter);
+			const size_t written = std::min(total, colliders.size());
+			for (size_t i = 0; i < written; ++i) {
+				hitEntityIDs[i] = scene->IsValid(colliders[i]) ? GetEntityScriptId(*scene, colliders[i]) : 0;
+			}
+			return static_cast<int>(std::min<size_t>(total, std::numeric_limits<int>::max()));
 		}
 	}
 

@@ -2,11 +2,12 @@
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Scene/BuiltInComponentRegistrationShared.hpp"
 
+#include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Assets/AssetKind.hpp"
 
-// Jolt 3D physics: Rigidbody 3D and the four 3D colliders. Registered after Register3D so no
+// Jolt 3D physics: Rigidbody 3D, the four 3D colliders and the Character Controller 3D. Registered after Register3D so no
 // older typeIdU32 shifts (see BuiltInComponentRegistration.cpp).
 namespace Funke::BuiltInComponentRegistrationInternal {
 	namespace {
@@ -252,5 +253,50 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			ReadColliderBase(v, c);
 		};
 		registry.Register<MeshCollider3DComponent>(meshInfo);
+
+		// ── Character Controller 3D ──────────────────────────────────
+		ComponentInfo characterInfo{ "Character Controller 3D", k_Category, ComponentCategory::Component };
+		characterInfo.serializedName = "CharacterController3D";
+		characterInfo.properties = {
+			Properties::Make("Radius", "Radius", &CharacterController3DComponent::Radius, Properties::Meta::Clamp(0.01, 100.0, 0.01f)),
+			Properties::Make("Height", "Height", &CharacterController3DComponent::Height,
+				Properties::Meta::Clamp(0.02, 200.0, 0.01f).WithTooltip("End to end, caps included. World units: the entity's scale does not apply.")),
+			Properties::Make("Center", "Center", &CharacterController3DComponent::Center,
+				Properties::Meta::DragSpeed(0.01f).WithTooltip("Capsule centre relative to the entity origin; (0, Height/2, 0) puts the origin at the feet.")),
+			Properties::Make("MaxSlope", "Max Slope", &CharacterController3DComponent::MaxSlope,
+				Properties::Meta::Clamp(0.0, 89.0, 0.1f).WithTooltip("Steepest walkable slope in degrees. Steeper ground acts as a wall and is slid down.")),
+			Properties::Make("StepHeight", "Step Height", &CharacterController3DComponent::StepHeight,
+				Properties::Meta::Clamp(0.0, 10.0, 0.01f).WithTooltip("Highest step walked up without jumping; also how far it snaps down to stay on descending ground.")),
+			Properties::Make("SkinWidth", "Skin Width", &CharacterController3DComponent::SkinWidth, Properties::Meta::Clamp(0.001, 1.0, 0.001f)),
+			Properties::Make("GravityScale", "Gravity Scale", &CharacterController3DComponent::GravityScale, Properties::Meta::DragSpeed(0.01f)),
+			Properties::Make("Interpolate", "Interpolate", &CharacterController3DComponent::Interpolate,
+				Properties::Meta::Tooltip("Renders between the last two physics steps for smooth motion at any frame rate (one step of visual latency).")),
+		};
+		characterInfo.serialize = [](Entity e) -> Json::Value {
+			const auto& c = e.GetComponent<CharacterController3DComponent>();
+			Json::Value v = Json::Value::MakeObject();
+			v.AddMember("radius", Json::Value(c.Radius));
+			v.AddMember("height", Json::Value(c.Height));
+			v.AddMember("center", Vec3ToJson(c.Center));
+			v.AddMember("maxSlope", Json::Value(c.MaxSlope));
+			v.AddMember("stepHeight", Json::Value(c.StepHeight));
+			v.AddMember("skinWidth", Json::Value(c.SkinWidth));
+			v.AddMember("gravityScale", Json::Value(c.GravityScale));
+			v.AddMember("interpolate", Json::Value(c.Interpolate));
+			return v;
+		};
+		characterInfo.deserialize = [](Entity e, const Json::Value& v) {
+			auto& c = e.GetComponent<CharacterController3DComponent>();
+			const CharacterController3DComponent d{};
+			c.Radius = ReadFloat(v, "radius", d.Radius);
+			c.Height = ReadFloat(v, "height", d.Height);
+			c.Center = ReadVec3(v, "center", d.Center);
+			c.MaxSlope = ReadFloat(v, "maxSlope", d.MaxSlope);
+			c.StepHeight = ReadFloat(v, "stepHeight", d.StepHeight);
+			c.SkinWidth = ReadFloat(v, "skinWidth", d.SkinWidth);
+			c.GravityScale = ReadFloat(v, "gravityScale", d.GravityScale);
+			c.Interpolate = ReadBool(v, "interpolate", d.Interpolate);
+		};
+		registry.Register<CharacterController3DComponent>(characterInfo);
 	}
 }

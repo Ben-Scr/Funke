@@ -383,15 +383,61 @@ public class Camera2D : Component
         return new Vector2(x, y);
     }
 
-    public Vector2 WorldToScreen(Vector2 worldPos)
+    /// <summary>(0, 0) when the camera cannot project; <see cref="TryWorldToScreenPoint(Vector2, out Vector2)"/> tells that case apart.</summary>
+    public Vector2 WorldToScreen(Vector2 worldPos) => TryProject(worldPos, out Vector2 screen, out _) ? screen : Vector2.Zero;
+
+    /// <inheritdoc cref="TryWorldToScreenPoint(Vector2, out Vector2, out ScreenPointStatus)"/>
+    public bool TryWorldToScreenPoint(Vector2 worldPoint, out Vector2 screenPoint) => TryWorldToScreenPoint(worldPoint, out screenPoint, out _);
+
+    /// <summary>
+    /// Screen position (pixels, origin top-left) of a world point. True whenever the camera can project; <paramref name="status"/>
+    /// is then <see cref="ScreenPointStatus.Visible"/> or <see cref="ScreenPointStatus.OutsideViewport"/> (a 2D camera has no
+    /// behind). False with <see cref="ScreenPointStatus.Unavailable"/> for a zero-sized screen or a non-finite point.
+    /// </summary>
+    public bool TryWorldToScreenPoint(Vector2 worldPoint, out Vector2 screenPoint, out ScreenPointStatus status)
     {
+        status = ScreenPointStatus.Unavailable;
+        if (!float.IsFinite(worldPoint.X) || !float.IsFinite(worldPoint.Y) || !TryProject(worldPoint, out screenPoint, out Vector2 size))
+        {
+            screenPoint = default;
+            return false;
+        }
+        status = CameraUtility.Classify(screenPoint, 1.0f, size);
+        if (status != ScreenPointStatus.Unavailable) return true;
+        screenPoint = default;
+        return false;
+    }
+
+    /// <summary>The world point under a screen point (pixels, origin top-left); false for a zero-sized screen or a non-finite point.</summary>
+    public bool TryScreenToWorldPoint(Vector2 screenPoint, out Vector2 worldPoint)
+    {
+        worldPoint = default;
+        if (!float.IsFinite(screenPoint.X) || !float.IsFinite(screenPoint.Y)) return false;
         GetViewportSize(out float viewportWidth, out float viewportHeight);
+        if (!CameraUtility.HasArea(new Vector2(viewportWidth, viewportHeight))) return false;
+        Vector2 candidate = ScreenToWorld(screenPoint);
+        if (!float.IsFinite(candidate.X) || !float.IsFinite(candidate.Y)) return false;
+        worldPoint = candidate;
+        return true;
+    }
+
+    /// <summary>Screen pixels (origin top-left) to 0..1 of <see cref="ViewportSize"/>, also top-left; (0, 0) for a zero-sized screen.</summary>
+    public Vector2 ScreenToViewportPoint(Vector2 screenPoint) => CameraUtility.ScreenToViewportPoint(screenPoint, ViewportSize);
+
+    /// <summary>0..1 of <see cref="ViewportSize"/> (origin top-left) to screen pixels; (0, 0) for a zero-sized screen.</summary>
+    public Vector2 ViewportToScreenPoint(Vector2 viewportPoint) => CameraUtility.ViewportToScreenPoint(viewportPoint, ViewportSize);
+
+    private bool TryProject(Vector2 worldPos, out Vector2 screen, out Vector2 size)
+    {
+        screen = default;
+        GetViewportSize(out float viewportWidth, out float viewportHeight);
+        size = new Vector2(viewportWidth, viewportHeight);
         if (viewportWidth <= 0.0f || viewportHeight <= 0.0f)
-            return Vector2.Zero;
+            return false;
 
         GetCameraBasis(viewportWidth, viewportHeight, out Vector2 position, out float cos, out float sin, out float halfWidth, out float halfHeight);
         if (halfWidth <= Mathf.Epsilon || halfHeight <= Mathf.Epsilon)
-            return Vector2.Zero;
+            return false;
 
         Vector2 delta = worldPos - position;
         float localX = (cos * delta.X) + (sin * delta.Y);
@@ -400,14 +446,16 @@ public class Camera2D : Component
         float ndcX = localX / halfWidth;
         float ndcY = localY / halfHeight;
 
-        return new Vector2(
+        screen = new Vector2(
             (ndcX + 1.0f) * 0.5f * viewportWidth,
             (1.0f - ndcY) * 0.5f * viewportHeight);
+        return true;
     }
 
     /// <summary>Pixel size of the screen the camera draws to, the one <see cref="Input.MousePosition"/> refers to (the Game View in the editor).</summary>
     public float ViewportWidth => InternalCalls.Camera2D_GetViewportWidth(RequireComponent<Camera2D>());
     public float ViewportHeight => InternalCalls.Camera2D_GetViewportHeight(RequireComponent<Camera2D>());
+    public Vector2 ViewportSize => new(ViewportWidth, ViewportHeight);
 
     // World-space axis-aligned bounds the camera currently sees (refreshed on read).
     public AABB Frustum

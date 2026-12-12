@@ -684,6 +684,15 @@ namespace Funke {
 			if (!ResolveEntityReference(entityID, scene, handle)) return 0;
 
 			const ComponentInfo* info = FindComponentByName(componentName);
+			// A physics component compiled out of this build is unavailable, not a managed component of that name.
+			// ScriptCore sends the display name ("Rigidbody 2D") or its type identity ("type:Funke.Rigidbody2D") then.
+			if (!info && componentName) {
+				std::string_view name(componentName);
+				if (name.starts_with("type:Funke.")) name.remove_prefix(std::string_view("type:Funke.").size());
+				std::string serializedName;
+				for (const char c : name) if (c != ' ') serializedName += c;
+				if (EngineModules::GetSerializedPhysicsModule(serializedName)) return 0;
+			}
 			if (!info || !info->add) return AddManagedComponent(*scene, handle, componentName ? componentName : "") ? 1 : 0;
 
 			return ScriptBindings::AddComponent(scene->GetEntity(handle), *info) ? 1 : 0;
@@ -2099,6 +2108,10 @@ namespace Funke {
 			const auto query = ScriptEngine::GetCallbacks().GetClassFieldDefs;
 			const char* schema = query ? query(("schema:" + serial).c_str()) : nullptr;
 			if (schema) registry.SetDynamicProperties(id, BuildDynamicFieldProperties(id, size, schema));
+			// Copied before the next query reuses the managed buffer.
+			const char* layoutText = query ? query(("layout:" + serial).c_str()) : nullptr;
+			const std::string layout = layoutText ? layoutText : "";
+			registry.SetDynamicRestoreContract(id, DynamicRestoreContract(size, layout));
 		}
 		return id;
 	}

@@ -4,10 +4,13 @@ Native and managed bindings remain positional function-pointer tables. Layout
 version and table sizes are checked at startup; a signature or slot-order change
 requires coordinated definitions, a layout-version bump and rebuilding both sides.
 The Physics3D query additions use layout version 56; they append slots and retain
-all earlier slot indices. Restart the editor after rebuilding the engine and
+all earlier slot indices. Layout version 68 appends `Physics3D_Cast` and
+`Physics3D_Overlap` (shape casts, multi-hit and overlap queries); casts write the
+40-byte `PackedHit3D` record that mirrors C# `RaycastHit3D` directly into the
+caller's span. Restart the editor after rebuilding the engine and
 ScriptCore together. Native-script ABI 8 includes the per-attachment Bolt state in ScriptInstance. Rebuild existing native script libraries against the matching engine headers.
 
-The bounded pilot area is the 16 Physics3D slots in
+The bounded pilot area is the 18 Physics3D slots in
 `scripts/ci/contracts/physics3d-bindings.json`. Each declaration records its absolute
 index and exact C++/C# signature. Ownership is synchronous: output pointers belong
 to the caller and are never retained. The ordinary platform calling convention is

@@ -234,6 +234,73 @@ public class Camera3D : Component
     public bool WorldToScreenPoint(Vector3 worldPoint, out Vector3 screenPoint) =>
         InternalCalls.Camera3D_WorldToScreenPoint(RequireComponent<Camera3D>(), worldPoint, out screenPoint);
 
+    /// <inheritdoc cref="TryWorldToScreenPoint(Vector3, out Vector3, out ScreenPointStatus)"/>
+    public bool TryWorldToScreenPoint(Vector3 worldPoint, out Vector3 screenPoint) => TryWorldToScreenPoint(worldPoint, out screenPoint, out _);
+
+    /// <summary>
+    /// Screen position (pixels, origin top-left) of a world point, with its depth in front of the camera in Z. True when the
+    /// point is in front of the camera; <paramref name="status"/> then says whether it is <see cref="ScreenPointStatus.Visible"/>
+    /// or <see cref="ScreenPointStatus.OutsideViewport"/>. False for <see cref="ScreenPointStatus.BehindCamera"/> (the screen
+    /// point keeps the raw projection, Z ≤ 0) and <see cref="ScreenPointStatus.Unavailable"/> (screen point zero).
+    /// Near and far clip planes are not tested.
+    /// </summary>
+    public bool TryWorldToScreenPoint(Vector3 worldPoint, out Vector3 screenPoint, out ScreenPointStatus status)
+    {
+        screenPoint = default;
+        status = ScreenPointStatus.Unavailable;
+        ulong id = RequireComponent<Camera3D>();
+        // Same surface the native projection uses; zero means the native call has nothing to project onto.
+        Vector2 size = CameraUtility.ScreenSize;
+        if (!Vector3.IsFinite(worldPoint) || !CameraUtility.HasArea(size)) return false;
+        InternalCalls.Camera3D_WorldToScreenPoint(id, worldPoint, out Vector3 projected);
+        status = CameraUtility.Classify(new Vector2(projected.X, projected.Y), projected.Z, size);
+        if (status == ScreenPointStatus.Unavailable) return false;
+        screenPoint = projected;
+        return status != ScreenPointStatus.BehindCamera;
+    }
+
+    /// <summary>
+    /// The world point at a screen point (pixels, origin top-left) and <paramref name="depth"/>: the distance in front of
+    /// the camera along its view axis (local -Z), the Z that <see cref="WorldToScreenPoint"/> returns, not the distance
+    /// along the ray. Perspective cameras need a depth above 0; orthographic cameras take any finite depth.
+    /// </summary>
+    public bool TryScreenToWorldPoint(Vector2 screenPoint, float depth, out Vector3 worldPoint)
+    {
+        worldPoint = default;
+        if (!float.IsFinite(depth) || !TryScreenPointToRay(screenPoint, out Ray ray)) return false;
+        if (depth <= 0 && Projection == CameraProjection.Perspective) return false;
+        // Measure depth with the native projection so view conventions (rigid camera transform, clamped near plane) match.
+        ulong id = RequireComponent<Camera3D>();
+        InternalCalls.Camera3D_WorldToScreenPoint(id, ray.Origin, out Vector3 start);
+        InternalCalls.Camera3D_WorldToScreenPoint(id, ray.Origin + ray.Direction, out Vector3 step);
+        float depthPerUnit = step.Z - start.Z;
+        if (!float.IsFinite(start.Z) || !(depthPerUnit > 1e-6f)) return false;
+        Vector3 candidate = ray.GetPoint((depth - start.Z) / depthPerUnit);
+        if (!Vector3.IsFinite(candidate)) return false;
+        worldPoint = candidate;
+        return true;
+    }
+
+    /// <summary>Throws <see cref="ArgumentOutOfRangeException"/> for a non-finite or (perspective) non-positive depth and
+    /// <see cref="InvalidOperationException"/> when the camera cannot project; see <see cref="TryScreenToWorldPoint"/>.</summary>
+    public Vector3 ScreenToWorldPoint(Vector2 screenPoint, float depth)
+    {
+        if (!float.IsFinite(depth) || (depth <= 0 && Projection == CameraProjection.Perspective))
+            throw new ArgumentOutOfRangeException(nameof(depth), depth, "Depth must be finite, and above 0 for a perspective camera.");
+        return TryScreenToWorldPoint(screenPoint, depth, out Vector3 world)
+            ? world
+            : throw new InvalidOperationException("Camera cannot project the screen point.");
+    }
+
+    /// <summary>Uses Z as the depth, so it inverts <see cref="WorldToScreenPoint"/>.</summary>
+    public Vector3 ScreenToWorldPoint(Vector3 screenPoint) => ScreenToWorldPoint(new Vector2(screenPoint.X, screenPoint.Y), screenPoint.Z);
+
+    /// <inheritdoc cref="CameraUtility.ScreenToViewportPoint(Vector2)"/>
+    public Vector2 ScreenToViewportPoint(Vector2 screenPoint) => CameraUtility.ScreenToViewportPoint(screenPoint);
+
+    /// <inheritdoc cref="CameraUtility.ViewportToScreenPoint(Vector2)"/>
+    public Vector2 ViewportToScreenPoint(Vector2 viewportPoint) => CameraUtility.ViewportToScreenPoint(viewportPoint);
+
     public CameraProjection Projection
     {
         get => (CameraProjection)InternalCalls.Camera3D_GetProjection(RequireComponent<Camera3D>());

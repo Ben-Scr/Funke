@@ -97,6 +97,18 @@
       "index": 855,
       "native": "void(*MeshCollider3D_SetCustomMesh)(uint64_tentityID,uint64_tmeshGuid);",
       "managed": "publicdelegate*unmanaged<ulong,ulong,void>MeshCollider3D_SetCustomMesh;"
+    },
+    {
+      "name": "Physics3D_Cast",
+      "index": 1064,
+      "native": "int(*Physics3D_Cast)(intkind,constfloat*shape,floatdx,floatdy,floatdz,floatmaxDistance,uint64_tmask,intflags,uint64_tignoreEntity,void*hits,intcapacity);",
+      "managed": "publicdelegate*unmanaged<int,float*,float,float,float,float,ulong,int,ulong,void*,int,int>Physics3D_Cast;"
+    },
+    {
+      "name": "Physics3D_Overlap",
+      "index": 1065,
+      "native": "int(*Physics3D_Overlap)(intkind,constfloat*shape,uint64_tmask,intflags,uint64_tignoreEntity,uint64_t*hitEntityIDs,intcapacity);",
+      "managed": "publicdelegate*unmanaged<int,float*,ulong,int,ulong,ulong*,int,int>Physics3D_Overlap;"
     }
   ]
 }

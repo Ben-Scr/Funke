@@ -264,6 +264,7 @@ public class Entity : IEquatable<Entity>
         { typeof(SphereCollider3D),      "Sphere Collider 3D" },
         { typeof(CapsuleCollider3D),     "Capsule Collider 3D" },
         { typeof(MeshCollider3D),        "Mesh Collider 3D" },
+        { typeof(CharacterController3D), "Character Controller 3D" },
 
         // Strings must match native display names in BuiltInComponentRegistration.cpp; class names alone lack the "2D" suffix that RectTransform2DComponent uses on the C++ side.
         { typeof(Funke.UI.RectTransform),  "Rect Transform 2D" },

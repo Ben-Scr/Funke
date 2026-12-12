@@ -2,8 +2,50 @@ using Funke.Physics;
 
 namespace Funke;
 
+/// <summary>Where a projected world point lies relative to the screen.</summary>
+public enum ScreenPointStatus
+{
+    /// <summary>Nothing to project: no screen yet (zero size), a non-finite point, or a camera that cannot project.</summary>
+    Unavailable = 0,
+    /// <summary>In front of the camera and inside the screen rectangle, edges included.</summary>
+    Visible = 1,
+    /// <summary>In front of the camera but outside the screen rectangle; the screen point is still valid.</summary>
+    OutsideViewport = 2,
+    /// <summary>On or behind the camera plane (depth ≤ 0). A perspective screen point is mirrored through the screen center.</summary>
+    BehindCamera = 3,
+}
+
 public static class CameraUtility
 {
+    /// <summary>
+    /// Pixel size of the screen that screen points refer to (<see cref="Input.MousePosition"/>, touches, screen-space UI):
+    /// the Game View in the editor, the window otherwise. Zero while there is no surface; read it again after a resize.
+    /// </summary>
+    public static Vector2 ScreenSize => new(Application.ScreenWidth, Application.ScreenHeight);
+
+    /// <summary>Screen pixels (origin top-left) to 0..1 of the screen, also top-left; (0, 0) for a zero-sized screen.</summary>
+    public static Vector2 ScreenToViewportPoint(Vector2 screenPoint) => ScreenToViewportPoint(screenPoint, ScreenSize);
+
+    public static Vector2 ScreenToViewportPoint(Vector2 screenPoint, Vector2 screenSize)
+        => HasArea(screenSize) ? screenPoint / screenSize : Vector2.Zero;
+
+    /// <summary>0..1 of the screen (origin top-left) to screen pixels; (0, 0) for a zero-sized screen.</summary>
+    public static Vector2 ViewportToScreenPoint(Vector2 viewportPoint) => ViewportToScreenPoint(viewportPoint, ScreenSize);
+
+    public static Vector2 ViewportToScreenPoint(Vector2 viewportPoint, Vector2 screenSize)
+        => HasArea(screenSize) ? viewportPoint * screenSize : Vector2.Zero;
+
+    internal static bool HasArea(Vector2 size) => size.X > 0 && size.Y > 0 && float.IsFinite(size.X) && float.IsFinite(size.Y);
+
+    internal static ScreenPointStatus Classify(Vector2 screenPoint, float depth, Vector2 screenSize)
+    {
+        if (!HasArea(screenSize) || !float.IsFinite(screenPoint.X) || !float.IsFinite(screenPoint.Y) || !float.IsFinite(depth))
+            return ScreenPointStatus.Unavailable;
+        if (depth <= 0) return ScreenPointStatus.BehindCamera;
+        bool inside = screenPoint.X >= 0 && screenPoint.Y >= 0 && screenPoint.X <= screenSize.X && screenPoint.Y <= screenSize.Y;
+        return inside ? ScreenPointStatus.Visible : ScreenPointStatus.OutsideViewport;
+    }
+
     public static Vector2 GetWorldMousePosition2D()
     {
         Camera2D? mainCamera = Camera2D.Main;
