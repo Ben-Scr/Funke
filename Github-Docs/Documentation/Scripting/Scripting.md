@@ -215,7 +215,7 @@ Vector2 look = Input.GetMouseDelta();
 
 In the editor the game holds the mouse only while the focused Game View plays (Play focuses it). **Escape** or switching apps gives the editor its normal OS cursor back and stops mouse-look; `Cursor.Mode` and `Cursor.Visible` keep returning what the game set. Clicking into the Game View (or focusing it) applies the game's cursor mode and custom cursor again, as does a new lock from the game, e.g. when it closes its pause menu.
 
-`Input.MousePosition` and touch positions are pixels of the game's screen, origin top-left. `Application.ScreenWidth` and `ScreenHeight` are that screen's size: in the editor the Game View, not the editor window. To map the pointer onto UI, prefer a RectTransform's resolved `Position` (its centre on that screen) and `Scale` (reference points to pixels) over rebuilding the UI scaling yourself; they include the safe area and the scale mode.
+`Input.MousePosition` and touch positions are pixels of the game's screen, origin top-left. `Application.ScreenWidth` and `ScreenHeight` are that screen's size: in the editor the Game View, not the editor window. To map the pointer onto UI, prefer a RectTransform's resolved `Position` (its centre on that screen) and `Scale` (reference points to pixels) over rebuilding the UI scaling yourself; they include the safe area and the scale mode. `RectTransformUtility` does that mapping for you (screen or world point to a rect's local space or `AnchoredPosition`), and the cameras convert between world, screen and viewport points; see [Camera conversions and world-to-UI](../Engine-Core/3D.md#c-camera-conversions-and-world-to-ui).
 
 ```csharp
 // Gamepads (Xbox layout; other pads are mapped automatically). Index 0-3, default 0.
@@ -277,6 +277,25 @@ RaycastHit2D ground = Physics2D.Raycast(origin, Vector2.Down, 2f, PhysicsLayers.
 ```
 
 Each collider has a **Layer** (what it is) and **Collides With** (what it touches), both set in the Inspector or from code via `GetComponent<BoxCollider2D>().Layer` / `.CollisionMask`. Two colliders interact only when each one's Collides With includes the other's Layer. `IsSensor`, `Friction`, `Bounciness` and `Density` are available on every collider the same way. `Physics2D.Gravity` sets the world gravity; joints (`RevoluteJoint2D`, `PrismaticJoint2D`, `WeldJoint2D`) and multi-path polygon colliders are described in [Physics 2D](../Engine-Core/Physics-2D.md).
+
+**Physics 3D** - ray and shape casts, overlaps and a character controller:
+
+```csharp
+using Funke.Physics;
+
+readonly RaycastHit3D[] m_Hits = new RaycastHit3D[16];          // reused buffer, no allocation per query
+var self = new QueryFilter3D(PhysicsLayer.All, ignore: Entity);  // skip this entity's own body
+
+bool ahead = Physics3D.SphereCast(origin, 0.4f, forward, out RaycastHit3D hit, 10f, self);
+QueryResult3D all = Physics3D.RaycastAll(origin, forward, m_Hits, 50f, self);   // nearest first
+if (all.Overflowed) Log.Warn($"{all.TotalHits} hits, {all.Count} kept");
+
+var controller = GetComponent<CharacterController3D>()!;
+controller.Move(direction * 4f);                    // walking velocity in m/s, persists until changed
+if (Input.GetKeyDown(KeyCode.Space)) controller.Jump(5f);
+```
+
+`CapsuleCast`, `BoxCast`, their `...All` forms and `OverlapSphere`/`OverlapCapsule`/`OverlapBox` follow the same filter, ordering and overflow rules. [Physics 3D](../Engine-Core/Physics-3D.md#shape-casts-and-overlaps) defines them (triggers, starting overlaps, compound children). The Character Controller 3D's grounded state, slopes, steps, platforms and limits are described under [Character Controller 3D](../Engine-Core/Physics-3D.md#character-controller-3d).
 
 **Sprite animation** — add an **Animator** next to a Sprite Renderer, slice the texture in the Sprite Editor, and record the slices as discrete keys on the clip's **Sprite Renderer > Texture** track. Assign the looping clip to the Animator's **Clip** field. Scripts can change its playback speed:
 
@@ -431,6 +450,30 @@ The full API is in the package's [README](https://github.com/Ben-Scr/Funke-Packa
 MediaSession.SetNowPlaying(track.Title, track.Artist, track.Album, stream.Length, coverRgba, w, h); // on track change
 MediaSession.SetPlaybackState(isPlaying, stream.Time);                                            // on play / pause / seek
 while (MediaSession.TryGetCommand(out MediaCommand cmd, out float seek)) { /* Play, Pause, Next, Previous, Seek */ }
+```
+
+**Local notifications** — reminders that appear at a set time even while the app is closed — "evening check-in at 21:00", "weekly review on Sunday". Android only: turn on the Android build profile option `notifications`, and ask the user once (Android 13+). Elsewhere every call does nothing and returns `false`.
+
+```csharp
+Notifications.ChannelName = "Reminders";                                 // shown in the system's notification settings
+if (Notifications.PermissionState == PermissionState.Unknown) Notifications.RequestPermission();
+Notifications.Schedule(1, "Evening check-in", "One minute: how was your day?",
+    DateTime.Today.AddHours(21), NotificationRepeat.Daily);               // 21:00 has passed? then tomorrow 21:00
+Notifications.Cancel(1);                                                  // or CancelAll()
+if (Notifications.TryTakeOpened(out int id)) { /* the user tapped notification `id`: open its page */ }
+```
+
+- Scheduling an id again replaces it; scheduled notifications survive app restarts, reboots and updates. `Notifications.Scheduled` lists the ids.
+- `Daily` and `Weekly` keep their wall-clock time across daylight saving changes. A one-shot time in the past is refused (logged, returns `false`).
+- Times are inexact by a few minutes: the alarms are doze-safe but don't use Android's exact-alarm permission, which the user has to grant by hand.
+- A tap opens the app. Poll `TryTakeOpened` (for example twice a second) rather than reading it in `OnStart`, because pages may not be ready yet. While the app runs, Java also sends `fired:<id>` and `opened:<id>` on the `AndroidBridge` channel `funke.notifications`.
+- Without the permission, Android drops the notifications silently. Check `Notifications.PermissionState` and point the user to the system settings when it is `Denied`.
+
+**Haptic feedback** — a short vibration that confirms a touch. It uses the phone's own haptic effects, so it follows the user's "touch feedback" setting. No permission or build option is needed. On Android 11+ `Confirm` and `Reject` use dedicated effects, and on Android 14+ so do `ToggleOn` and `ToggleOff`; older versions fall back to similar ones. Elsewhere it does nothing.
+
+```csharp
+Haptics.Play(HapticFeedback.ToggleOn);   // Tap, ToggleOn, ToggleOff, Confirm, Reject, Tick, LongPress
+Haptics.Enabled = settings.Vibration;    // an app-level switch, on by default
 ```
 
 **Images from bytes** — decode a PNG/JPEG you read yourself (a download, cover art embedded in an MP3) into a texture. Decoding is safe on a worker thread; create the texture on the main thread:
@@ -882,7 +925,7 @@ Built-in C# component wrappers are grouped by area under `Funke-ScriptCore/Sourc
 | `Scene/Components2D.cs` | 2D transform, sprite/text/terrain rendering, camera and particles, with their related enums. |
 | `Scene/Components3D.cs` | 3D transform, mesh rendering, camera, lights and particles, with their related enums. |
 | `Scene/ComponentsPhysics2D.cs` | 2D rigidbody, colliders and joints, with their related enums. |
-| `Scene/ComponentsPhysics3D.cs` | 3D rigidbody and colliders, with their related enums. |
+| `Scene/ComponentsPhysics3D.cs` | 3D rigidbody, colliders and character controller, with their related enums. |
 | `Scene/ComponentsAudio.cs` | Audio source. |
 | `UI/UIComponents.cs` | UI components (`Funke.UI` namespace). |
 | `Animation/Animator.cs` | Animator and its animation API. |
@@ -940,9 +983,53 @@ failed, and a later assembly replacement can proceed.
 
 `ScriptAssemblyReloadTests` injects these failures into real generated assemblies
 and calls the unmanaged entry points directly. Together with handshake and query
-binding tests, 31 managed cases passed on 13 November 2026. This does not exercise
-the complete C++ ScriptEngine drain/teardown/recreate orchestration. EDT-012 keeps
-that native integration acceptance open.
+binding tests, 31 managed cases passed on 13 November 2026.
+
+### Native swap sequence in the full host
+
+The engine runs a swap in this order: preflight (`PrepareUserAssembly`), Play-only
+`IHotReloadState` capture, drain of running script jobs (5 s), teardown of every
+live instance (OnDisable, OnDestroy, handle release), assembly exchange, then
+recreation. Preflight, capture and drain refusals happen before teardown: every
+instance keeps its handle and state, the previous assembly keeps running, and the
+reason is in `ScriptSystem::GetLastRebuildOutput()`. After teardown starts, each
+instance is torn down exactly once and recreated against the new assembly; an
+exception in the old OnDestroy or the new OnStart is logged and does not stop the
+swap. The native side marks an instance as started before it calls OnStart, so a
+throwing OnStart is not called again, and its `IHotReloadState` restore is skipped.
+Field values follow the contract above: Edit mode copies the live values into the
+replacement, and Play mode reapplies the authored values (a Play-time change
+survives only through `IHotReloadState`).
+
+Two repeatable checks cover this with the real .NET runtime, `ScriptEngine` and
+`ScriptSystem` (EDT-012, 11 December 2026, Windows x64 Release):
+
+- The doctest `Managed assembly swap drains, tears down once and recreates in the
+  real host` (`Tests/Funke-Engine-Tests/src/ManagedAssemblySwapTests.cpp`, fixture
+  `Tests/Fixtures/ManagedAssemblySwap`) drives `ScriptSystem::ReloadManagedAssemblies`
+  in Edit and then Play mode on a loaded scene. Each cycle: a corrupt assembly
+  (preflight refusal), a running job (drain refusal), a retry into an assembly whose
+  OnStart and OnDestroy throw, and the fixed assembly. It checks handles, OnStart and
+  OnDestroy counts, the retirement of every old handle, unique new handles, field
+  values and the error state after every step (358 assertions). It starts .NET and
+  runs `dotnet build`, so it is opt-in:
+  ```powershell
+  $env:FUNKE_TEST_MANAGED_RELOAD = "1"   # or the path of a Funke-ScriptCore.dll
+  scripts\dev\Test.ps1 -Suite Engine -Filter "*assembly swap*"
+  ```
+- `scripts/ci/assembly_swap_editor_acceptance.py --cli <funke.exe> --editor <Funke-Editor.exe> --root <new dir>`
+  starts a private editor (own user data, **Exit Play Mode On Recompilation** off)
+  and drives the editor's own hot reload (`funke editor recompile`) during Play: a
+  compile error, a drain refusal, a retry into the throwing assembly and the fix.
+  It reads the counts through a `[DevCommand]` and requires exactly the two scene
+  instances to be live after each step.
+
+The doctest found that a successful `ReloadManagedAssemblies` (used after a package
+install) left the error of an earlier refused reload in place, so the editor kept
+refusing Play. A successful reload now clears the refusal it reported itself; a
+compiler error from the last build stays. A failure after teardown (assembly exchange
+failed) now also sets the error. No real-host test can reach that branch: preflight
+and the drain run first, and new jobs cannot start while the scope drains.
 
 Physics3D declaration validation is described in [Binding contracts](Binding-Contracts.md).
 

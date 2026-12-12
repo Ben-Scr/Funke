@@ -26,12 +26,12 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | --- | --- | --- |
 | [ASSET-01](Backlog-Build-Asset-Validation.md#task-asset-01) | Auslieferung | Fehlerdarstellung und Export auf Desktop und Web abnehmen |
 | [EDT-010](#task-edt-010) | Scripting | Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen |
-| [EDT-012](#task-edt-012) | Scripting | Transaktionsgrenzen beim Managed-Assembly-Wechsel überprüfen |
+| [EDT-012](#task-edt-012) | Scripting | Transaktionsgrenzen beim Managed-Assembly-Wechsel überprüfen (erledigt 11.12.2026) |
 | [EDT-041](#task-edt-041) | Editor | Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen |
 | [EDT-043](#task-edt-043) | Game UI und Text | Glyphen-Vorwärmung und Erstbenutzung auf der GPU messen |
 | [EDT-046](#task-edt-046) | Scripting | ScriptEngine in C#-Host und sprachneutrale Fassade trennen |
 | [EDT-047](#task-edt-047) | Scripting | C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern |
-| [GFX-009](#task-gfx-009) | Beleuchtung 2D | Fullscreen-Lichtschleifen auf Zielgeräten vermessen und den größten Engpass reduzieren |
+| [GFX-009](#task-gfx-009) | Beleuchtung 2D | Fullscreen-Lichtschleifen auf Zielgeräten vermessen und den größten Engpass reduzieren (erledigt 11.12.2026) |
 | [GFX-010](#task-gfx-010) | Beleuchtung 2D | Polygonale 2D-Schattenwerfer ergänzen |
 | [GFX-011](#task-gfx-011) | Beleuchtung 2D | Weiche Schatten als optionale Qualitätsstufe implementieren |
 | [GFX-012](#task-gfx-012) | Beleuchtung 2D | Normalmaps in den 2D-Beleuchtungspfad integrieren |
@@ -51,7 +51,7 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | [PERF-15](#task-perf-15) | Performance | Native Allokationen den gemessenen Frames zuordnen |
 | [PERF-16](#task-perf-16) | Performance | Regressionsschwellen auf kontrollierter CPU-/GPU-Hardware kalibrieren |
 | [PM-24](#task-pm-24) | Physik | Physikmodulvarianten auf Geräten und im Release-SDK abnehmen |
-| [PRF-002](#task-prf-002) | Performance | Drei reproduzierbare Lastszenen und einen belastbaren Ausgangswert erzeugen |
+| [PRF-002](#task-prf-002) | Performance | Drei reproduzierbare Lastszenen und einen belastbaren Ausgangswert erzeugen (erledigt 11.12.2026) |
 | [PRF-005](#task-prf-005) | Performance | Langzeittest für Szenen, Hot Reload und Ressourcenfreigabe einrichten |
 | [QAL-008](#task-qal-008) | Plattformen | Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen |
 | [QAL-009](#task-qal-009) | Auslieferung | Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen |
@@ -66,7 +66,7 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | [QAL-027](#task-qal-027) | Pakete | Gesperrte Git- und lokale Pakete reproduzierbar wiederherstellen |
 | [QAL-028](#task-qal-028) | Pakete | Paketupdate-Rollback und verbleibende Plattformpfade abnehmen |
 | [QAL-029](#task-qal-029) | Pakete | Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären |
-| [UTL-007](Backlog-CSharp-Utilities.md#task-utl-007) | Scripting | Kamera-Komfort |
+| [UTL-007](Backlog-CSharp-Utilities.md#task-utl-007) | Scripting | Kamera-Komfort (erledigt 11.12.2026) |
 | [WLD-003](#task-wld-003) | Große Welten | Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten |
 
 ### K4 · Sehr hoch (30)
@@ -76,9 +76,9 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | [AIN-006](#task-ain-006) | KI und Navigation | Behavior-Tree-Assets und visuellen Debugger ergänzen |
 | [EDT-033](#task-edt-033) | Game UI und Text | Graphemcluster, kombinierende Zeichen und Caret-Bewegung korrekt behandeln |
 | [EDT-034](#task-edt-034) | Game UI und Text | Optionales Rendering von Color-Font-/Emoji-Glyphen ergänzen |
-| [EDT-035](#task-edt-035) | Agentensteuerung | Restoration-Vertrag für Paketkomponenten in Editor-Transaktionen einführen |
-| [EDT-036](#task-edt-036) | Agentensteuerung | Dynamische Managed-Komponenten in Transaktionen kontrolliert unterstützen |
-| [EDT-037](#task-edt-037) | Agentensteuerung | Native-Script-Teilbäume für sichere Edit-Batches freischalten |
+| [EDT-035](#task-edt-035) | Agentensteuerung | Restoration-Vertrag für Paketkomponenten in Editor-Transaktionen einführen (erledigt 11.12.2026) |
+| [EDT-036](#task-edt-036) | Agentensteuerung | Dynamische Managed-Komponenten in Transaktionen kontrolliert unterstützen (erledigt 11.12.2026) |
+| [EDT-037](#task-edt-037) | Agentensteuerung | Native-Script-Teilbäume für sichere Edit-Batches freischalten (erledigt 11.12.2026) |
 | [GFX-003](#task-gfx-003) | Audio | Native Mixer-Busse und eine kleine DSP-Effektkette ergänzen |
 | [GFX-018](#task-gfx-018) | Rendering 3D | FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen |
 | [GFX-019](#task-gfx-019) | Rendering 3D | Transparenzgrenzen reproduzieren und einen begrenzten verbesserten Renderpfad anbieten |
@@ -86,7 +86,7 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | [GFX-022](#task-gfx-022) | Beleuchtung 3D | Environment-Cubemap-Reflexionen mit vorgefilterten Roughness-Stufen ergänzen |
 | [GFX-023](#task-gfx-023) | Kameras | Mehrere Spielansichten und Split Screen mit getrennten Viewzuständen unterstützen |
 | [GFX-029](#task-gfx-029) | Physik | Compound-Collider für 2D mit eindeutigem Ownership-Vertrag ergänzen |
-| [GFX-031](#task-gfx-031) | Physik | 3D-Character-Controller für einen definierten Basisspieler anbieten |
+| [GFX-031](#task-gfx-031) | Physik | 3D-Character-Controller für einen definierten Basisspieler anbieten (erledigt 11.12.2026) |
 | [GFX-037](#task-gfx-037) | Animation | Root Motion mit kontrollierter Physik-/Scriptübergabe implementieren |
 | [GFX-038](#task-gfx-038) | Animation | glTF-Morph-Targets einschließlich animierter Gewichte importieren und rendern |
 | [GFX-042](#task-gfx-042) | Partikel und VFX | Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen |
@@ -101,7 +101,7 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | [QAL-022](#task-qal-022) | Plattformen | Optionales Web-Trimming mit nachgewiesener Script-/Reflectionkompatibilität anbieten |
 | [QAL-024](#task-qal-024) | Plattformen | Desktop-Crossexport über explizite Zielbuilder statt stiller Hostannahmen ermöglichen |
 | [QAL-026](#task-qal-026) | Pakete | Beta-Kompatibilität, ABI und Datenmigration als überprüfbare Releaseverträge definieren |
-| [UTL-008](Backlog-CSharp-Utilities.md#task-utl-008) | Scripting | 3D-Physikabfragen |
+| [UTL-008](Backlog-CSharp-Utilities.md#task-utl-008) | Scripting | 3D-Physikabfragen (erledigt 11.12.2026) |
 | [WLD-005](#task-wld-005) | Große Welten | Floating Origin konsistent über alle benötigten Subsysteme umsetzen |
 
 ## Arbeitsregeln
@@ -148,9 +148,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Verbleibende Arbeit und Abnahme:**
 
-- [ ] `platforms/Funke.Platform.iOS`: Mono wie beim Android-Paket nur einbinden, wenn die Build-Anfrage `csharp` in `scripting` nennt (`BuildRequest.uses_scripting`), also `FUNKE_MONO_PACKAGE` optional machen, `iOSMain.mm` ohne `FunkeScriptRuntimeMono_Register` übersetzen und weder Framework-Assemblies noch Mono-Archive einbinden.
-- [ ] Ein Projekt ohne C# und das Bolt-only-Fixture für iOS bauen, auf einem iPhone starten und App-Größe sowie Speicher mit und ohne C# in die Dokumentation eintragen.
-- [ ] Danach den Satz „iOS exports still link Mono“ aus Engine-Modules.md, Platform-Packages.md und dem Changelog-Eintrag entfernen.
+- [x] `platforms/Funke.Platform.iOS`: Mono wie beim Android-Paket nur einbinden, wenn die Build-Anfrage `csharp` in `scripting` nennt (`BuildRequest.uses_scripting`), also `FUNKE_MONO_PACKAGE` optional machen, `iOSMain.mm` ohne `FunkeScriptRuntimeMono_Register` übersetzen und weder Framework-Assemblies noch Mono-Archive einbinden. **Umgesetzt am 11.12.2026 auf Windows**: `build.py` holt ohne C# kein Runtime-Pack und legt keinen `Managed`-Ordner an (ein früherer C#-Stand im selben Ausgabeordner wird entfernt), `CMakeLists.txt` bindet `FunkeMono.cmake` und `funke_link_mono` nur mit gesetztem `FUNKE_MONO_PACKAGE` ein und definiert dann `FUNKE_PLAYER_MONO`, `iOSMain.mm` übersetzt die Mono-Registrierung nur damit, `copy_content.sh` kopiert `managed` nur, wenn vorhanden. Belegt nur durch `scripts/ci/test_ios_builder.py` (7 Tests, darunter ohne C# und der Wechsel von C# zu ohne C#). Der CMake-/Xcode-Teil ist **nicht** auf einem Mac übersetzt.
+- [ ] Ein Projekt ohne C# und das Bolt-only-Fixture für iOS bauen, auf einem iPhone starten und App-Größe sowie Speicher mit und ohne C# in die Dokumentation eintragen. Dabei auch ein Projekt mit C# bauen, um zu bestätigen, dass dieser Weg unverändert läuft.
+- [x] Den Satz „iOS exports still link Mono“ ersetzt (Engine-Modules.md, Platform-Packages.md, Changelog, Skill `funke-build-and-ship`); dort steht jetzt, dass der iOS-Weg noch nicht auf Mac und iPhone geprüft ist. Diesen Zusatz nach der Geräteprüfung durch die Messwerte ersetzen.
 
 **Dateien und Einstiegspunkte:**
 
@@ -252,11 +252,11 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### EDT-012 – Transaktionsgrenzen beim Managed-Assembly-Wechsel überprüfen
 
-**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
 
 **Verbleibende Arbeit und Abnahme:**
 
-- [ ] Native Drain-/Teardown-/Recreate-Sequenz beim Managed-Assembly-Wechsel mit Fehlern und erfolgreichem Retry im vollständigen Host prüfen. Managed Registrierung sowie fehlschlagendes OnStart/OnDestroy über echte unmanaged Einstiegspunkte sind getestet; dies ersetzt den nativen Gesamtablauf nicht.
+- [x] Native Drain-/Teardown-/Recreate-Sequenz beim Managed-Assembly-Wechsel mit Fehlern und erfolgreichem Retry im vollständigen Host prüfen. Managed Registrierung sowie fehlschlagendes OnStart/OnDestroy über echte unmanaged Einstiegspunkte sind getestet; dies ersetzt den nativen Gesamtablauf nicht.
 
 **Dateien und Einstiegspunkte:**
 
@@ -264,6 +264,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 - `Funke:Funke-Engine/src/Scripting/ScriptEngine.cpp`
 - `Funke:Funke-Engine/src/Scripting/ScriptSystem.cpp`
 - `Funke:Tests/Funke-ScriptCore-Tests/ScriptAssemblyReloadTests.cs`
+- `Funke:Tests/Funke-Engine-Tests/src/ManagedAssemblySwapTests.cpp`
+
+**Stand 11.12.2026:** `ManagedAssemblySwapTests.cpp` prüft den Wechsel im vollständigen Host (hostfxr/CoreCLR, ScriptEngine, ScriptSystem, geladene Szene) mit der Fixture `Tests/Fixtures/ManagedAssemblySwap`: blockierter Drain lässt Szene und Assembly unverändert, fehlschlagendes OnDestroy beendet trotzdem genau einmal, fehlschlagendes OnStart nach Commit, erfolgreicher Retry, jeweils im Edit- und Play-Modus. Opt-in, weil .NET startet und `dotnet build` läuft: `FUNKE_TEST_MANAGED_RELOAD=1`, dann `Test.ps1 -Suite Engine -Filter "*assembly swap*"` (lokal bestanden). Nicht in CI verdrahtet.
 
 <a id="task-edt-041"></a>
 
@@ -383,11 +386,17 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### GFX-009 – Fullscreen-Lichtschleifen auf Zielgeräten vermessen und den größten Engpass reduzieren
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
+**Komplexität:** K3 · **Status:** erledigt (Desktop und Android; iOS/Web ungeprüft; Folgepunkt für den dichten Fall siehe unten) · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
 
 **Voraussetzungen:** Zusätzlich Gerätebereitstellung, native/mobile Builds und Benchmark-Läufe; ohne Gerätezugriff bleibt die betreffende Plattform offen.
 
 **Ausgangslage:** Der Fragmentshader läuft über sichtbare Lichter und für Schatten über Occluder. Frühe Distanz-/Opazitätsabbrüche existieren; die README nennt Zielgeräteperformance ausdrücklich ungemessen.
+
+**Stand 11.12.2026:** `Examples/create_showcase.py --bench` (Auflösung, Licht-/Occluderpool, Überlappung `sparse`/`dense`), `Examples/LightingBench.cs` (Matrix 0/1/8/32 Lichter × 0/8/64 Occluder, bricht ab, wenn das Paket andere Zahlen verwendet) und `Tests/benchmark_lighting.py` (Build, Desktop-A/B mit GPU-Zeit des Lichtpasses und Bildvergleich, Android-A/B mit Thermikstatus). Verbesserung: Occluder-Vorauswahl je Licht (64-Bit-Maske auf der CPU, `LightingView.hpp`; der Shader prüft nur erreichbare Occluder). Eine erste Variante mit `firstTrailingBit`-Schleife war unter D3D12 18× langsamer und wurde verworfen.
+Desktop (RX 7800 XT, D3D12, 1280×720, 120 Warmup-/300 Messframes, 3 Wiederholungen, 144 Läufe ohne Fehler): Lichtpass bei 32 × 64 `sparse` 0,663 → 0,325 ms, bei `dense` 4,696 → 4,727 ms (+1 %); alle 72 Bildpaare pixelgleich, Paket-Smoketest bestanden.
+Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je Konfiguration): **Der geplante Lauf mit 6 Durchgängen wurde nicht abgeschlossen, weil die USB-Verbindung zweimal abbrach.** Ausgewertet sind 4 vollständige Durchgänge (2 je Variante, Reihenfolge abwechselnd). Gemessen ist die Framezeit im Spielskript, keine GPU-Zeit (Android-Player haben keine GPU-Timestamps). 32 × 64 `sparse` 38,7 → 11,3 ms, 8 × 64 `sparse` 10,3 → 3,7 ms; im dichten Fall 5–8 % langsamer. Ergebnisse: [Performance-Load-Scenes-2026-12.md](Documentation/Editor/Performance-Load-Scenes-2026-12.md#gfx-009-funkelighting2d-fullscreen-lighting).
+
+**Offener Folgepunkt:** Wenn jedes Licht jeden Occluder erreicht, bleibt das Pixel 9a weit von interaktiv entfernt: 32 × 64 `dense` ≈ 360 ms pro Frame, 8 × 64 ≈ 90 ms. Das braucht eine andere Maßnahme (z. B. Beleuchtung in reduzierter Auflösung) und eine neue Messung, möglichst mit stabiler USB-Verbindung und allen 6 Durchgängen.
 
 **Dateien und Einstiegspunkte:**
 
@@ -404,9 +413,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Abnahme:**
 
-- [ ] Ergebnisse enthalten Hardware, Treiber/API, Auflösung, Commit und Warmup.
-- [ ] Die Verbesserung erhält Schatten- und UI-Ergebnis innerhalb einer beschriebenen Toleranz.
-- [ ] Mobile/Web werden nur als geprüft markiert, wenn dort tatsächlich ein Lauf stattfand.
+- [x] Ergebnisse enthalten Hardware, Treiber/API, Auflösung, Commit und Warmup. (Engine 9cad085a mit lokalen Änderungen, Paket-Basis 55b80a1 plus Änderung; Hashes der Paket-DLLs und APKs in den Rohdaten.)
+- [x] Die Verbesserung erhält Schatten- und UI-Ergebnis innerhalb einer beschriebenen Toleranz. (Toleranz 0: alle 72 Desktop-Bildpaare pixelgleich, inklusive unbeleuchtetem UI; auf dem Telefon kein Bildvergleich.)
+- [x] Mobile/Web werden nur als geprüft markiert, wenn dort tatsächlich ein Lauf stattfand. (Android geprüft mit 4 von 6 geplanten Durchgängen; iOS und Web ungeprüft.)
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/src/LightingShader.hpp#L21-L59) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/README.md)
 
@@ -939,13 +948,15 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### PRF-002 – Drei reproduzierbare Lastszenen und einen belastbaren Ausgangswert erzeugen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
+**Komplexität:** K3 · **Status:** erledigt (Desktop; ein kontrollierter Runner steht unter dem Folgepunkt weiter unten aus) · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
 
 **Abhängigkeiten:** PRF-001 (erledigt; siehe Vertragsdokumentation)
 
 **Voraussetzungen:** Reproduzierbare GPU-Lastfälle, Warmup und Wiederholungen auf identifizierter Hardware.
 
 **Ausgangslage:** Für Sprites, 3D-Views und animierte Modelle liegen [Messungen mit definierten Grenzen](Documentation/Editor/Performance-Remaining-2026-11.md) vor. Für die drei Lastszenen vorhandene Fixtures, Rohdaten und Geräteidentitäten zuerst abgleichen. Fehlende Laststufen und gemeinsame FunkeBench-Berichte ergänzen.
+
+**Stand 11.12.2026:** `scripts/benchmarks/performance/RunLoadScenes.py` (Fixture `load-scenes/`, Tests `scripts/ci/test_load_scenes.py`) erzeugt `Sprites2D` 1.000/10.000/40.000, `Lit3D` 250/1.000/4.000 (8 Punktlichter, mittlere Schatten) und `Animated3D` 16/64/256 (Worm.glb, Clip `Wiggle`); je Stufe ein Prozess, 120 Warmup- und 600 Messframes, 5 Wiederholungen in wechselnder Reihenfolge, FunkeBench-CSV plus v1-Sidecar, Speicher und Screenshot. Zwei vollständige Captures auf Ryzen 9 7900X / RX 7800 XT (D3D12, Treiber 32.0.32029.2010), gebunden an `CaptureBuild.py`-Manifest von 9cad085a (dirty); `Compare.py` A gegen B: `passed` für CPU und GPU. Dabei gefunden und behoben: Dawns `timestamp_quantization` rundete alle GPU-Zeiten auf 65,536 µs (`WebGPUApi.cpp`). Ergebnisse und Flaschenhälse: [Performance-Load-Scenes-2026-12.md](Documentation/Editor/Performance-Load-Scenes-2026-12.md). Lauf auf gemeinsam genutztem Entwicklungsrechner, kein kontrollierter Ausgangswert.
 
 **Dateien und Einstiegspunkte:**
 
@@ -964,9 +975,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Jeder Lauf ist mit Konfiguration und Rohdaten wiederholbar.
-- [ ] Median/P95/P99 und Speichermessung sind vorhanden oder ausdrücklich nicht verfügbar.
-- [ ] Leere oder falsch konfigurierte Szenen bestehen den Benchmark nicht unbemerkt.
+- [x] Jeder Lauf ist mit Konfiguration und Rohdaten wiederholbar. (Eingefrorene Player-Binärdateien, Build-Manifest, Projekt- und Szenenhashes, Roh-Frame-Traces je Wiederholung.)
+- [x] Median/P95/P99 und Speichermessung sind vorhanden oder ausdrücklich nicht verfügbar. (Private und Managed MB je Lauf; GPU-Zeit aus Timestamps.)
+- [x] Leere oder falsch konfigurierte Szenen bestehen den Benchmark nicht unbemerkt. (Szenen-Checkpoint, einfarbiger Screenshot, kurzer Trace, Fehlerlog; Negativlauf mit statischem Modell abgelehnt.)
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-AssetLibrary/blob/555cc0fdae1f015fba9517ee197260c11a7bf403/index.json) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Renderer3D.cpp)
 
@@ -1154,13 +1165,17 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-014 – Android-Export auf echtem arm64-Gerät end-to-end validieren
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
 
 **Abhängigkeiten:** [QAL-023](#task-qal-023)
 
 **Voraussetzungen:** Autorisiertes arm64-Ziel, Android-SDK/NDK und adb. Ein dediziertes Testpaket für die Installation verwenden.
 
 **Ausgangslage:** Androidexport existiert, zielt derzeit auf arm64-v8a und wurde laut Dokumentation wenig auf Geräten getestet. Builder-Unit-Tests ersetzen externe Compiler und belegen allein keine startende APK.
+
+**Stand 11.12.2026:** `scripts/dev/AndroidSmoke.ps1` (`scripts/ci/android_smoke_lane.py`) exportiert die versionierte Testszene `Tests/AndroidSmoke` mit `funke build --platform Android --development` als echte APK und prüft sie über `platform_export_smoke.py` auf dem explizit gewählten Gerät. Lauf auf Google Pixel 9a (`tegu`, Tensor G4, Mali-G715, Vulkan-Treiber 226504704, Android 17/API 37, Build `CP3A.261005.005`, ABI arm64-v8a); NDK 27.2.12479018, Build-Tools 36.0.0, android-36, JDK 21.0.8 (SDK/NDK aus Unity 6000.3.8f1), Commit `9cad085a` mit uncommitteten Änderungen im Arbeitsbaum. Der Positivfall bestand: Start, C#-Updates, PNG-Textur und WAV aus der APK geladen, stummer One-Shot spielt, Touch (Marker wechselt von Magenta auf Cyan, zweites Bildschirmfoto geprüft), Home und Rückkehr im selben Prozess (`OnApplicationPaused`, `OnFocusChanged`, 30 weitere Updates), Zurück-Taste → `Application.Quit` mit `OnApplicationQuit` und beendetem `main()`, Neustart lädt PlayerPrefs-Wert und Datei aus `PersistentDataPath` (`run=2 save=ok`), der beendete Prozess endete mit `EXIT_SELF`, kein Eintrag im Crash-Puffer. Die Negativfälle falscher Pixel, fehlender Marker und Script-Exception scheiterten wie verlangt. Nebenbefund (getrennter Fehler): Das Statistik-Overlay zeigt auf Android (ebenso Linux/macOS) Working Set und Private Commit als 0,0 MB, weil `StatsOverlay.cpp`/`DebugStats.cpp` sie nur unter Windows abfragten; am selben Tag behoben (`Platform::QueryProcessMemory`). **Offen:** dieselbe Prüfung mit einer APK, die `build_export_evidence.py --builder-request` aus einem sauberen Commit baut (nach QAL-023); erst dann gilt das erste Abnahmekriterium als erfüllt. Siehe [Platform export testing](Documentation/Editor/Platform-Export-Testing.md#local-android-device-run-on-11-december-2026-qal-014).
+
+**Stand 11.12.2026 (abends, gebundener Lauf):** `AndroidSmoke.ps1 -BuildEvidence -SourceRoot <sauberer Checkout>` hat das ok-APK mit dem Produktions-Android-Builder in einem sauberen, abgetrennten Checkout von Commit `9cad085a5c28c85e87dc9470dabc24dced55d699` gebaut (`build_export_evidence.py --builder-request`, Quittung `passed`). Toolchain: NDK 27.2.12479018 (clang 18.0.3), CMake 4.4.0-rc3, Ninja 1.10.2, javac 21.0.8, D8 8.10.9, apksigner 0.9. Inventar-Hash `cd158bbe…`, 27,4 MB. Auf demselben Pixel 9a bestand `bound-pass` alle vorbereiteten Assertions: Start, Textur/Audio, Touch, Home/Rückkehr, Zurück → Quit mit `EXIT_SELF`, Neustart mit `run=2 save=ok`. Dabei standen `real_build`, `real_runtime` und `physical_device` auf passed; in sechs Wiederholungen ebenso. Quittungen für ein fremdes APK, einen anderen Commit, ein anderes Ziel, einen beliebigen Build-Befehl oder einen Mock scheiterten vor der Installation. `wrong-pixel`, `missing-marker` und `script-exception` scheiterten wie verlangt. **Neuer, getrennter Befund (offen, nicht behoben):** Der ungebundene `pass`-Lauf mit demselben APK blieb einmal nach `Application.Quit` in `AAudioStream_close` beim Herunterfahren hängen; `Finished main function` erschien nie, und der Lauf scheiterte wie vorgesehen. Das war 1 von 8 Zurück-→-Quit-Abläufen dieses APKs; in sechs Wiederholungen mit Stack-Watcher (`debuggerd -b`) trat es nicht wieder auf, daher fehlen Native-Stacks. Er gehört als eigener Bug zur Audio-Abschaltung auf Android (miniaudio/AAudio), nicht zu QAL-014. Belege: `bin-int\_agent\q23\android-bound\` (`summary.json`, `build-proof\`, `runs\pass\game.log`), `bin-int\_agent\q23\android-repeat\`, `bin-int\_agent\q23\android-repeat-2\`. Siehe [Platform export testing](Documentation/Editor/Platform-Export-Testing.md#bound-export-runs-on-11-december-2026-qal-023).
 
 **Dateien und Einstiegspunkte:**
 
@@ -1180,9 +1195,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Eine aus dem geprüften Commit gebaute APK läuft auf dem angegebenen Gerät und erfüllt alle vorbereiteten Assertions.
-- [ ] Scriptabsturz, fehlender Marker oder falsches Bild führt zum Fehler.
-- [ ] Ohne verfügbares Gerät lautet der Status blockiert/unverifiziert, nicht bestanden.
+- [x] Eine aus dem geprüften Commit gebaute APK läuft auf dem angegebenen Gerät und erfüllt alle vorbereiteten Assertions. (11.12.2026: `bound-pass` auf Pixel 9a `55021JEBF04033`, Commit `9cad085a`, 7 von 7 vollständigen gebundenen Läufen bestanden; `bin-int\_agent\q23\android-bound\summary.json`)
+- [x] Scriptabsturz, fehlender Marker oder falsches Bild führt zum Fehler.
+- [x] Ohne verfügbares Gerät lautet der Status blockiert/unverifiziert, nicht bestanden.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Platform-Export-Testing.md) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/scripts/ci/platform_export_smoke.py) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.Platform.Android/Builder/build.py)
 
@@ -1261,7 +1276,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-018 – Echten WebAssembly-Export regelmäßig im Browser testen
 
-**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen (erster echter CI-Lauf von `web-export-smoke`) · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
 
 **Abhängigkeiten:** [QAL-023](#task-qal-023)
 
@@ -1269,8 +1284,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Ausgangslage:** Ein echter Browserharness existiert, wird aber opt-in mit bereits exportiertem Artefakt gestartet. Die regulären Buildertests ersetzen Compiler und beweisen keine ausführbare WebAssembly-Anwendung. Stand 8. Dezember 2026: Ein echter `funke build --platform Web --development` (Emscripten 5.0.6, Mono, emdawnwebgpu) einer Testszene mit C#-Marker und HarfBuzz/SheenBidi-Text lief manuell in Chrome 156 mit Hardware-WebGPU-Adapter (AMD, crossOriginIsolated): Marker `WEBSMOKE ready` erschienen, keine Konsolenfehler, Text korrekt geformt und bidi-geordnet. Dabei behoben: `ForceDeviceLoss` nutzte die Dawn-only-API `Device::ForceLoss` und brach den Webbuild. Seit 9. Dezember 2026 exportiert `scripts/dev/WebSmoke.ps1` die versionierte Testszene `Tests/WebSmoke` dreimal real und prüft sie über `platform_export_smoke.py` in Headless-Chrome 158 (AMD-Hardwareadapter): ein Positivfall und sechs Negativfälle (falscher Pixel, fehlender Marker, fehlende Assembly/HTTP 404, kein WebGPU, Script-Exception, fehlende Script-Runtime) enden wie erwartet; Web-Logs melden Fehler nun über `console.error`. Seit dem Abschluss von EDT-024 am selben Tag gehört ein zweiter Positivfall dazu (`async-loading`: asynchrones Laden ohne Threads), insgesamt acht Fälle. Offen bleiben die regelmäßige CI-Lane mit eigenem Webexport (Software-GPU), die Bindung an einen Build-Beleg (QAL-023) und ein gesonderter Hardware-GPU-Nachweis für Releases. Siehe [Platform export testing](Documentation/Editor/Platform-Export-Testing.md).
 
+**Stand 11.12.2026:** Die CI-Lane ist eingerichtet. Der Job `web-export-smoke` in `.github/workflows/ci.yml` läuft bei jedem Push und Pull Request nach `linux-build` (`ubuntu-24.04`, mit dem dort gebauten `funke`, .NET 11 mit `wasm-tools`, Chrome, SwiftShader-Flags). Er führt `web_smoke_lane.py --adapter software --build-evidence --expected-commit $GITHUB_SHA` aus: Der ok-Export kommt aus dem Produktionsbuilder im sauberen Job-Checkout, der Laufbericht ist an Commit und Export-Hash gebunden (QAL-023). Neu zählt sein Lane-Beleg (`real_runtime_software_gpu`) im `ci-evidence`-Aggregat (`check_ci_evidence.py`, Test angepasst). Damit lässt eine rote Web-Lane das Aggregat und ein Release scheitern, und `hardware_gpu` bleibt dort `not_run`. Lokal geprüft: YAML lädt, Lane-Erfassung und Aggregat-Tests bestehen. Dieselbe Lane lief in Chrome 158 auf einem sauberen Checkout von `9cad085a` (SwiftShader). `bound-pass` bestand, ebenso `pass` (der erste `pass`-Versuch scheiterte bei vollem Datenträger an verweigerten Loopback-Verbindungen, die Wiederholung bestand). Wie verlangt scheiterten `wrong-pixel`, `missing-marker`, `no-webgpu`, `script-exception`, `no-script-runtime` und `adapter-mismatch` sowie alle fünf falschen Quittungen. Nachdem wieder Platz frei war, lief die ganze gebundene Lane neu (Export-Hash `a6263740…`). Alle 17 Fälle verhielten sich wie erwartet, auch `broken-artifact`, `async-loading`, `physics-off` und `physics-on` (`bin-int\_agent\q23\web-software-3\summary.json`). Der Hardware-GPU-Nachweis ist ein getrennter, beschrifteter Release-Schritt: `WebSmoke.ps1 -Adapter hardware -BuildEvidence -SourceRoot <sauberer Checkout>`, aufgenommen in die Release-Checkliste in `Building-and-Shipping.md`. Auf dem AMD-Adapter (RDNA 3) bestand `bound-pass` mit `hardwareCompatibilityEvidence: true`; der Software-Lauf trägt `false`. Beenden/Reload der Seite prüft der Harness weiterhin nicht. Belege: `bin-int\_agent\q23\web-software-2\`, `bin-int\_agent\q23\web-software-3\`. **Offen:** Nur ein echter GitHub-Actions-Lauf belegt, dass der Job auf dem Runner baut und besteht (Dawn-Abruf, Caches, Chrome/SwiftShader unter Linux, Laufzeit unter 150 min). Lokal ist kein Linux-Lauf möglich, Push und Remote-CI waren nicht freigegeben.
+
 **Dateien und Einstiegspunkte:**
 
+- `Funke:.github/workflows/ci.yml`
 - `Funke:.github/workflows/platform-smoke.yml`
 - `Funke:platforms/Funke.Platform.Web/Builder/build.py`
 - `Funke:platforms/Funke.Platform.Web/Builder/preview.py`
@@ -1287,9 +1305,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Der Job führt die echten erzeugten WebAssembly-/C#-Artefakte aus.
-- [ ] Falsche Pixel, fehlende Marker und Browserfehler führen zuverlässig zum Fehler.
-- [ ] Ein bestandener Software-GPU-Test wird nicht als Hardwarekompatibilitätsbeweis ausgegeben.
+- [ ] Der Job führt die echten erzeugten WebAssembly-/C#-Artefakte aus. (Offen: Der Job ist eingerichtet und dieselbe Lane führt lokal echte, gebundene Exporte aus. Der Nachweis auf dem CI-Runner braucht einen echten GitHub-Actions-Lauf.)
+- [x] Falsche Pixel, fehlende Marker und Browserfehler führen zuverlässig zum Fehler. (11.12.2026: `wrong-pixel`, `missing-marker`, `no-webgpu`, `script-exception` und `no-script-runtime` und `broken-artifact` scheiterten im vollständigen gebundenen Lauf auf SwiftShader; `bin-int\_agent\q23\web-software-3\summary.json`)
+- [x] Ein bestandener Software-GPU-Test wird nicht als Hardwarekompatibilitätsbeweis ausgegeben. (`gpu.hardwareCompatibilityEvidence: false` im Software-Lauf, `true` nur im getrennten Hardware-Lauf; das CI-Aggregat führt `hardware_gpu` als `not_run`)
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Platform-Export-Testing.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/.github/workflows/platform-smoke.yml) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/scripts/ci/platform_export_smoke.py) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.Platform.Web/Builder/build.py)
 
@@ -1333,11 +1351,13 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-023 – Exportbelege bis zum tatsächlich ausgeführten Zielartefakt prüfen
 
-**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt (lokal auf echten Zielen belegt; der erste Lauf des CI-Jobs `web-export-smoke` steht unter QAL-018 aus) · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+
+**Stand 11.12.2026:** Der Produktionsbuilder lief über `build_export_evidence.py --builder-request` in einem sauberen, abgetrennten Checkout von Commit `9cad085a5c28c85e87dc9470dabc24dced55d699` (Worktree mit Submodulen aus dem lokalen Checkout, nur die gepinnten Vendor-Patches; neu: `scripts/dev/CleanCheckout.ps1` richtet ihn ein und prüft die Quellidentität). Beide Lanes haben dafür `--build-evidence`: `android_smoke_lane.py` neu, `web_smoke_lane.py` um `mock-receipt` und einen eigenen Plattform-Cache für fremde Checkouts ergänzt. Die Quittungen nennen Commit, Builder-Skript und SHA-256, Request-Hash, Ziel (Plattform, Development, Module, Skriptsprachen, App-Name), Toolchain mit Versionen (Android: NDK-clang 18.0.3 aus NDK r27c, CMake 4.4.0-rc3, Ninja 1.10.2, javac 21.0.8, D8 8.10.9, apksigner 0.9, Python 3.13.7; Web: .NET 11.0.100-rc.1, emcc 6.0.3 des wasm-tools-Workloads, CMake, Ninja, Python) und den Inventar-Hash des Exports. `platform_export_smoke.py --build-evidence --expected-commit --require-builder-request` hat diese Bindung auf echten Zielen abgenommen: **Android** auf dem Pixel 9a (`55021JEBF04033`), APK-Hash `cd158bbe…`: `bound-pass` bestand mit allen Schritten (`real_build`, `real_runtime` und `physical_device` = passed), sechs Wiederholungen ebenso (ein ungebundener Lauf desselben APKs hing einmal beim Beenden in `AAudioStream_close`, getrennter Befund unter QAL-014). **Web** in Chrome 158, Export-Hash `63f9be53…`: `bound-pass` bestand auf SwiftShader (`hardwareCompatibilityEvidence: false`) und getrennt auf dem AMD-Hardwareadapter (`hardwareCompatibilityEvidence: true`). Auf beiden Zielen scheiterten vor dem Start (nichts installiert, kein Browser geöffnet) die Quittung des ok-Exports an einem fremden Export (`foreign-artifact`), ein anderer Commit (`wrong-commit`), ein anderes Ziel (`wrong-target`), die Quittung eines beliebigen Build-Befehls (`command-receipt`) und eine als `unit_mock` markierte Quittung (`mock-receipt`). Neuer Test `scripts/ci/test_smoke_lanes.py` prüft die Verdrahtung dieser Fälle in beiden Lanes. Nebenbefund, behoben: Ein zweiter Checkout mit eigenem .NET-WebAssembly-SDK leerte den gemeinsamen Emscripten-Cache (Emscripten prüft den Compilerpfad), und der Seed-Marker verhinderte danach das erneute Befüllen; der Cache ist jetzt pro SDK-Pfad getrennt (`dotnet_wasm.py`). Belege: `bin-int\_agent\q23\android-bound\` (`summary.json`, `build-proof\`, `runs\`), `bin-int\_agent\q23\android-repeat\`, `bin-int\_agent\q23\android-repeat-2\`, `bin-int\_agent\q23\web-software-2\` (`build-proof\`, `summary-runs-software*.json`, `summary-runs-hardware.json`). Siehe [Platform export testing](Documentation/Editor/Platform-Export-Testing.md#bound-export-runs-on-11-december-2026-qal-023).
 
 **Verbleibende Arbeit und Abnahme:**
 
-- [ ] Produktionsbuilder mit `--builder-request` in einem sauberen Job ausführen. Commit, Toolchain, Ziel und Hash des Exports mit dem Runtime-Bericht verbinden. Auf echten Zielen abnehmen und belegen, dass ein Mock oder ein fremdes Artefakt die Prüfung nicht erfüllt.
+- [x] Produktionsbuilder mit `--builder-request` in einem sauberen Job ausführen. Commit, Toolchain, Ziel und Hash des Exports mit dem Runtime-Bericht verbinden. Auf echten Zielen abnehmen und belegen, dass ein Mock oder ein fremdes Artefakt die Prüfung nicht erfüllt. (11.12.2026, lokal in einem sauberen Checkout auf Pixel 9a und in Chrome; der CI-Job baut im eigenen sauberen Checkout, sein erster Lauf ist unter QAL-018 offen.)
 
 **Dateien und Einstiegspunkte:**
 
@@ -1579,7 +1599,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### EDT-035 – Restoration-Vertrag für Paketkomponenten in Editor-Transaktionen einführen
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt
 
 **Voraussetzungen:** Ein Referenzpaket für den Enginevertrag.
 
@@ -1602,8 +1622,10 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Die ausgewählte Paketkomponente kann per apply, Undo und Redo vollständig und identitätserhaltend verändert werden.
-- [ ] Nicht optierte Komponenten bleiben sicher abgewiesen; ein Restorefehler wird als eigener Status mit Recoveryinformation ausgegeben.
+- [x] Die ausgewählte Paketkomponente kann per apply, Undo und Redo vollständig und identitätserhaltend verändert werden.
+- [x] Nicht optierte Komponenten bleiben sicher abgewiesen; ein Restorefehler wird als eigener Status mit Recoveryinformation ausgegeben.
+
+**Stand 11.12.2026:** `ComponentRestoreContract` an `ComponentInfo` (Version, `Validate`, `OnRestored`), gesetzt mit `Package::SetRestoreContract<T>`. Paketkomponenten ohne Vertrag werden vor jeder Mutation mit `unsupported_operation` abgewiesen, auch in betroffenen Teilbäumen. Undo nach Paket-Unload meldet `package_unloaded`, ein Restorefehler `restore_failed` mit `recoveryRequired` und `history.recover`. Fixture `Tests/Fixtures/TransactionReferencePackage`, Editor-Tests bestanden. Doku: Editor-Bridge.md, Package-System.md.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Editor/src/Bridge/EditorSceneEdit.cpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Scene/ComponentInfo.hpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Packages/PackageRegistration.hpp) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Editor/src/Undo/StructureEditCommand.cpp) · [Beleg 5](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-Editor-Tests/src/EditorSceneEditTests.cpp)
 
@@ -1611,7 +1633,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### EDT-036 – Dynamische Managed-Komponenten in Transaktionen kontrolliert unterstützen
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt
 
 **Abhängigkeiten:** [EDT-012](#task-edt-012), [EDT-035](#task-edt-035)
 
@@ -1634,8 +1656,10 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Unterstützte dynamische Komponenten lassen sich verlässlich transaktional bearbeiten.
-- [ ] Ein Schemawechsel während der Operation erzeugt einen klaren Konflikt statt Restore in einen falschen Speicherlayoutstand.
+- [x] Unterstützte dynamische Komponenten lassen sich verlässlich transaktional bearbeiten.
+- [x] Ein Schemawechsel während der Operation erzeugt einen klaren Konflikt statt Restore in einen falschen Speicherlayoutstand.
+
+**Stand 11.12.2026:** C#-`IComponent`-Structs erhalten aus der verwalteten `layout:`-Beschreibung einen Restore-Vertrag (`DynamicRestoreContract`), dessen Version ein Fingerabdruck des Byte-Layouts ist; unbekannte Layouts und zeigergroße Handle-Felder bleiben abgewiesen. Ein Hot Reload mit geändertem Layout lässt ältere Undo-Schritte mit `schema_conflict` scheitern statt in das falsche Layout zu schreiben. Editor-Tests (`DynamicComponentTransactionTests.cpp`), xUnit `ComponentRestoreLayoutTests` und der echte Assembly-Wechsel (Feldtausch gleicher Größe ändert die Version) bestanden.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Editor/src/Bridge/EditorSceneEdit.cpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Scene/DynamicComponentStorage.hpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-ScriptCore/Source/Funke/Interop/DynamicComponentRegistrar.cs) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-ScriptCore-Tests/ManagedComponentStoreTests.cs) · [Beleg 5](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-Editor-Tests/src/EditorSceneEditTests.cpp)
 
@@ -1643,7 +1667,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### EDT-037 – Native-Script-Teilbäume für sichere Edit-Batches freischalten
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt
 
 **Abhängigkeiten:** EDT-011 (erledigt; siehe [Vertragsdokumentation](Documentation/Editor/Verified-Contracts-2026-11.md)), [EDT-035](#task-edt-035)
 
@@ -1666,8 +1690,10 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Ein klar definierter nativer Skripttyp ist in Edit-Batches mit stabiler Identität und authored Feldern unterstützt.
-- [ ] Kein Batch lädt alte Funktionspointer nach DLL-Unload wieder; nicht rekonstruierbarer nativer Zustand bleibt ausdrücklich nicht unterstützt.
+- [x] Ein klar definierter nativer Skripttyp ist in Edit-Batches mit stabiler Identität und authored Feldern unterstützt.
+- [x] Kein Batch lädt alte Funktionspointer nach DLL-Unload wieder; nicht rekonstruierbarer nativer Zustand bleibt ausdrücklich nicht unterstützt.
+
+**Stand 11.12.2026:** Edit-Mode-Vertrag: Batches setzen Klasse und authored Felder (Text in `ScriptComponent::PendingFieldValues`, wie die Szene sie speichert); Undo/Redo stellt Skripteintrag und Werte wieder her, nie Instanzspeicher oder Funktionszeiger. Entities mit lebender nativer Instanz (Play) bleiben abgewiesen; `NativeScriptHost::IsLiveInstance` erkennt veraltete Zeiger nach einem Unload. `NativeScriptHost::GetLoadGeneration` macht Laden/Entladen der DLL zwischen Validierung und Commit zum `revision_conflict`. Tests: `NativeScriptTransactionTests.cpp` (ohne DLL lokal bestanden; der DLL-Fall läuft in `scripts/ci/native_scripting_test.py` und hat lokal mit der echten Convenience-DLL bestanden). Native Konstruktor-/Destruktorfehler betreffen nur Play-Instanzen, die Batches nicht anfassen.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Editor/src/Bridge/EditorSceneEdit.cpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Scripting/NativeScriptHost.cpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Scripting/NativeScriptField.hpp) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Scripting/ScriptSystem.cpp) · [Beleg 5](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-Editor-Tests/src/EditorSceneEditTests.cpp)
 
@@ -1898,7 +1924,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### GFX-031 – 3D-Character-Controller für einen definierten Basisspieler anbieten
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
 
 **Abhängigkeiten:** GFX-030 (erledigt; siehe [Vertragsdokumentation](Documentation/Editor/Verified-Contracts-2026-11.md))
 
@@ -1920,9 +1946,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Die definierten Bewegungsfälle laufen bei unterschiedlichen Render-FPS stabil auf derselben Physikrate.
-- [ ] Kein dauerhaftes Festhängen an üblichen Treppen-/Kantenfixtures.
-- [ ] Plattform-/Slope-/Overlap-Grenzen sind dokumentiert statt als universell gelöst beworben.
+- [x] Die definierten Bewegungsfälle laufen bei unterschiedlichen Render-FPS stabil auf derselben Physikrate.
+- [x] Kein dauerhaftes Festhängen an üblichen Treppen-/Kantenfixtures.
+- [x] Plattform-/Slope-/Overlap-Grenzen sind dokumentiert statt als universell gelöst beworben.
+
+**Stand 11.12.2026:** Neue Komponente **Character Controller 3D** (`CharacterController3DComponent`, serialisiert als `CharacterController3D`, Konflikt mit Rigidbody 3D und Collidern am selben Entity) auf Jolts `CharacterVirtual`. Vertrag: aufrechte Kapsel in Weltgrößen (Radius, Höhe, Center), Max Slope, Step Height (Treppen hoch und Abwärts-Snap), Skin Width, Gravity Scale, Interpolate; Bewegung nur im FixedUpdate nach dem Body-Sync und vor dem Jolt-Schritt (`PhysicsWorld3D::UpdateCharacters`), getrieben wird nur die Position. C#: `CharacterController3D.Move(velocity)` (bleibt bis zur Änderung, vertikaler Anteil ignoriert), `Jump(speed)` (nur wenn nach dem letzten Schritt geerdet), `IsGrounded`, `IsOnSteepGround`, `GroundNormal`, `Velocity`, `MoveVelocity`; Beispiel `Examples/CSharpScripting/CharacterController3DExample.cs`. Kinematische Plattformen tragen den Charakter, Spawn in Geometrie wird herausgedrückt, Script-Teleports setzen die Position ohne Sweep, Kind-Collider blockieren den eigenen Controller nicht, Layer folgen der Kollisionsmatrix-Zeile des Controllers. Nachweis: 12 doctest-Fälle `Character controller 3D: *` (Fallen/Gehen, Sprunghöhe, 0,2-m-Treppe und blockierende 0,5-m-Kante, Kachelfugen und Abbruchkante, 20° gegen 60°, niedrige Decke, Plattform, Spawn in Boden und Wand, gleiche Bahn bei 24/50/60/144/240 FPS auf 50 Hz, Lebenszyklus/Teleport/Kind-Collider, Layer, Serialisierung/Klon) und `CharacterController3DTests` (C#). Live-Runtime-Parcours (`Run.ps1 -App Runtime -FixedStep 30|60|144`, 50 Hz Physik): Treppe mit Abbruchkante, 20°-Rampe mit Plateau und 2-m-Kante, 60°-Rampe (blockiert, kein Aufstieg, Rückweg frei), 0,5-m-Stufe (blockiert, per Sprung überwunden), 12 Bodenkacheln mit Fugen und schräges Entlanggleiten an einer Wand bis über ihr Ende; die Logs aller Bahnen und Prüfpunkte waren bei 30, 60 und 144 FPS identisch, mit Interpolation bei 144 FPS stimmten die Endpositionen überein, kein Festhängen außerhalb der absichtlich blockierten Phasen. Dokumentierte Grenzen statt universeller Lösung: dynamische Bodies werden nicht geschoben und sehen den Controller nicht (kein Inner Body), Controller durchdringen einander, Teleports ohne Kollisionsprüfung, rotierende Plattformen drehen den Charakter nicht, Oben fest +Y, kein Rutschreibungs-Setting, keine Netzwerk-Hooks (benötigter Zustand und Korrekturweg beschrieben), Treppen kosten etwas horizontale Strecke, keine Bolt-API und keine Editor-Kapselumrisse. Siehe [Physics 3D](Documentation/Engine-Core/Physics-3D.md#character-controller-3d).
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Physics-3D.md#L98-L101) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp)
 

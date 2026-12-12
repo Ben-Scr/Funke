@@ -2,7 +2,7 @@
 
 The editor builds for its host desktop platform: Windows, Linux or macOS. Other export targets — Android, iOS and Web — come from a **platform package**: a folder with a `funke-package.lua` and a builder script. Without a compatible package, the target is unavailable in **Build Profiles**.
 
-The Mono package supplies the C# runtime. A project with [C# switched off](../Engine-Core/Engine-Modules.md#script-languages) does not need it on Android or Web: those builds link and ship no Mono runtime. iOS builds still link it. Native C++ gameplay libraries use the desktop export path. The Web, Android and iOS builders support the [Bolt AOT export path](../Scripting/Bolt.md#platform-package-exports). See [desktop build requirements](Building-and-Shipping.md) and [Bolt export support](../Scripting/Bolt.md#desktop-exports).
+The Mono package supplies the C# runtime. A project with [C# switched off](../Engine-Core/Engine-Modules.md#script-languages) does not need it on Android, iOS or Web: those builds link and ship no Mono runtime. The iOS path has not yet been built on a Mac or run on an iPhone. Native C++ gameplay libraries use the desktop export path. The Web, Android and iOS builders support the [Bolt AOT export path](../Scripting/Bolt.md#platform-package-exports). See [desktop build requirements](Building-and-Shipping.md) and [Bolt export support](../Scripting/Bolt.md#desktop-exports).
 
 First-party packages live in the engine checkout under `platforms/`:
 
@@ -58,6 +58,7 @@ Requirements: Python 3.10+, CMake, Ninja, the Android SDK with build-tools and t
 | `keystore`, `keyAlias`, `keystorePassword`, `keyPassword` | Release signing. Without a keystore the APK is signed with a generated debug key — fine for testing, not for stores. |
 | `orientation` | Raw `android:screenOrientation` value that overrides the project's **Mobile > Orientation** setting; normally leave it empty. |
 | `backgroundAudio` | `true` declares the foreground media service (and its permissions) that `Audio.PlayInBackground` uses to keep playing with the app in the background. |
+| `notifications` | `true` declares what [`Notifications`](../Scripting/Scripting.md#what-scripts-can-do-the-api) needs: the alarm receiver, which also restores scheduled reminders after a reboot or an app update, and the `POST_NOTIFICATIONS` and `RECEIVE_BOOT_COMPLETED` permissions. |
 | `permissions` | Extra manifest permissions, comma separated. Bare names get the `android.permission.` prefix; `:N` adds `maxSdkVersion`. A music player reading the phone's songs uses `READ_MEDIA_AUDIO, READ_EXTERNAL_STORAGE:32` and asks at runtime with `Application.RequestPermission`. |
 | `versionCode` | Integer version for stores; derived from the project version when empty. |
 | `aot` | `true` / `false`: precompile C# scripts ahead of time (see below). Empty = on for Release, off for Development. |
