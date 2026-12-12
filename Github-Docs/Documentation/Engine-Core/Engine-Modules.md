@@ -58,7 +58,7 @@ With **C#** off:
 
 - The .NET runtime never starts, in the editor, in the runtime and in exported games. The editor does not compile or watch C# sources and writes no C# IntelliSense files.
 - Exports carry no `Funke-ScriptCore` files, no bundled `dotnet` folder, no `nethost.dll` on Windows and no .NET notices. macOS exports keep `libnethost.dylib`, which the engine library links.
-- Android exports link no Mono backend and carry no Mono runtime, framework assemblies or AOT images. Android, iOS and Web builds also compile the engine without the host of a language that is off. Web exports already leave Mono out when a game has no C# assemblies. iOS exports still link Mono.
+- Android and iOS exports link no Mono backend and carry no Mono runtime, framework assemblies or AOT images. Android, iOS and Web builds also compile the engine without the host of a language that is off. Web exports already leave Mono out when a game has no C# assemblies. The iOS path has not yet been built on a Mac or run on an iPhone, so its size and memory savings are not measured.
 - **Create > C# Scripting** is hidden in the Asset Browser.
 - C# cannot be switched off while an installed package has a C# layer; the message names the package. Installing such a package switches C# on.
 

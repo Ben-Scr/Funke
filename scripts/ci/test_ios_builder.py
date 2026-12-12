@@ -40,8 +40,9 @@ class IOSBuilderTests(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         pack = SimpleNamespace(native_dir=self.root / "mono-native", framework_assemblies=lambda: [framework])
+        self.mono_fetches = []
         self.stack.enter_context(patch.dict(sys.modules, {"mono_runtime": SimpleNamespace(
-            fetch_runtime_pack=lambda rid: pack)}))
+            fetch_runtime_pack=lambda rid: self.mono_fetches.append(rid) or pack)}))
         for name, value in {
             "find_ninja": self.root / "ninja", "find_cmake": self.root / "cmake",
             "_find_mono_package": ROOT / "platforms/Funke.ScriptRuntime.Mono",
@@ -60,7 +61,7 @@ class IOSBuilderTests(unittest.TestCase):
         self.commands.append(command)
         if "-G" in command:
             project = Path(command[command.index("-B") + 1])
-            (project / "FunkeIOSPlayer.xcodeproj").mkdir(parents=True)
+            (project / "FunkeIOSPlayer.xcodeproj").mkdir(parents=True, exist_ok=True)
 
     def test_unsigned_project_keeps_request_settings_and_stages_managed_runtime(self):
         result = ios.build(self.request)
@@ -87,6 +88,25 @@ class IOSBuilderTests(unittest.TestCase):
         self.assertTrue((exported / "Managed/System.Private.CoreLib.dll").is_file())
         self.assertIn("-DFUNKE_CONTENT_DIR=$(PROJECT_DIR)/Content", self.commands[0])
         self.assertIn("-DFUNKE_MANAGED_DIR=$(PROJECT_DIR)/Managed", self.commands[0])
+
+    def test_build_without_csharp_links_and_stages_no_mono(self):
+        self.request.scripting = ["bolt"]
+        project = ios.build(self.request)
+        self.assertEqual(self.mono_fetches, [])
+        command = self.commands[0]
+        self.assertIn("-DFUNKE_MONO_PACKAGE=", command)
+        self.assertIn("-DFUNKE_MONO_PACK_NATIVE=", command)
+        self.assertIn("-DFUNKE_SCRIPT_LANGUAGES=bolt", command)
+        self.assertFalse((self.root / "work/managed").exists())
+        self.assertFalse((project / "Managed").exists())
+
+    def test_build_without_csharp_drops_assemblies_of_an_earlier_csharp_build(self):
+        project = ios.build(self.request)
+        self.assertTrue((project / "Managed/System.Private.CoreLib.dll").is_file())
+        self.request.scripting = []
+        self.assertEqual(ios.build(self.request), project)
+        self.assertFalse((project / "Managed").exists())
+        self.assertIn("-DFUNKE_SCRIPT_LANGUAGES=none", self.commands[-1])
 
     def test_signed_build_rejects_missing_app_instead_of_reporting_success(self):
         self.request.options["developmentTeam"] = "TEAM123"

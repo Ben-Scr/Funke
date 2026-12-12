@@ -134,25 +134,33 @@ def build(request: BuildRequest) -> Path:
         make_program=ninja,
     )
 
-    mono_package = _find_mono_package(request.engine_root)
-    sys.path.insert(0, str(mono_package / "Builder"))
-    import mono_runtime  # noqa: E402
+    # C# scripting switched off in the project: no Mono runtime, framework assemblies or ScriptCore.
+    uses_csharp = request.uses_scripting("csharp")
+    mono_package = mono_pack = None
+    if uses_csharp:
+        mono_package = _find_mono_package(request.engine_root)
+        sys.path.insert(0, str(mono_package / "Builder"))
+        import mono_runtime  # noqa: E402
 
     emit_progress(0.05, "SDL3 for iOS")
     sdl3 = build_sdl3(request.engine_root, libs_toolchain, shared=False)
     emit_progress(0.15, "Dawn (Metal) for iOS")
     dawn = build_dawn(request.engine_root, libs_toolchain)
-    emit_progress(0.30, "Mono runtime pack")
-    mono_pack = mono_runtime.fetch_runtime_pack(RID)
+    if uses_csharp:
+        emit_progress(0.30, "Mono runtime pack")
+        mono_pack = mono_runtime.fetch_runtime_pack(RID)
+    else:
+        emit_log("C# scripting is off: the app carries no Mono runtime.")
 
-    emit_progress(0.35, "Staging managed assemblies")
     managed = work / "managed"
     shutil.rmtree(managed, ignore_errors=True)
-    managed.mkdir(parents=True)
-    for assembly in mono_pack.framework_assemblies():
-        shutil.copy2(assembly, managed / assembly.name)
-    for assembly in request.content_dir.glob("Funke-ScriptCore.dll"):
-        shutil.copy2(assembly, managed / assembly.name)
+    if mono_pack:
+        emit_progress(0.35, "Staging managed assemblies")
+        managed.mkdir(parents=True)
+        for assembly in mono_pack.framework_assemblies():
+            shutil.copy2(assembly, managed / assembly.name)
+        for assembly in request.content_dir.glob("Funke-ScriptCore.dll"):
+            shutil.copy2(assembly, managed / assembly.name)
 
     emit_progress(0.40, "Generating the Xcode project")
     bundle_id = str(request.options.get("bundleId") or request.app_id
@@ -161,7 +169,10 @@ def build(request: BuildRequest) -> Path:
     project_dir = request.output_dir / f"{re.sub(r'[^A-Za-z0-9._-]', '_', request.app_name)}-Xcode"
     project_dir.mkdir(parents=True, exist_ok=True)
     shutil.copytree(request.content_dir, project_dir / "Content", dirs_exist_ok=True)
-    shutil.copytree(managed, project_dir / "Managed", dirs_exist_ok=True)
+    # Replaced, not merged: assemblies of an earlier C# build must not stay in a build without C#.
+    shutil.rmtree(project_dir / "Managed", ignore_errors=True)
+    if mono_pack:
+        shutil.copytree(managed, project_dir / "Managed")
     cmake = find_cmake(request.engine_root)
     native_packages = prepare_native_packages(request, work / "native-packages", symbol_table=True)
     args = [
@@ -169,8 +180,8 @@ def build(request: BuildRequest) -> Path:
         f"-DFUNKE_NATIVE_PACKAGES={native_packages.json_path.as_posix()}",
         "-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_ARCHITECTURES=arm64", f"-DCMAKE_OSX_DEPLOYMENT_TARGET={DEPLOYMENT_TARGET}",
         f"-DFUNKE_ROOT={request.engine_root.as_posix()}",
-        f"-DFUNKE_MONO_PACKAGE={mono_package.as_posix()}",
-        f"-DFUNKE_MONO_PACK_NATIVE={mono_pack.native_dir.as_posix()}",
+        f"-DFUNKE_MONO_PACKAGE={mono_package.as_posix() if mono_pack else ''}",
+        f"-DFUNKE_MONO_PACK_NATIVE={mono_pack.native_dir.as_posix() if mono_pack else ''}",
         f"-DFUNKE_SDL3_DIR={sdl3.as_posix()}",
         f"-DFUNKE_DAWN_LIBRARY={dawn.library.as_posix()}",
         "-DFUNKE_DAWN_INCLUDE_DIRS=" + ";".join(p.as_posix() for p in dawn.include_dirs),

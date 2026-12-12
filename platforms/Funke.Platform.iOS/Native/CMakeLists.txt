@@ -2,7 +2,7 @@
 cmake_minimum_required(VERSION 3.24)
 project(FunkeIOSPlayer C CXX OBJC OBJCXX)
 
-foreach(required FUNKE_ROOT FUNKE_MONO_PACKAGE FUNKE_MONO_PACK_NATIVE FUNKE_SDL3_DIR FUNKE_DAWN_LIBRARY
+foreach(required FUNKE_ROOT FUNKE_SDL3_DIR FUNKE_DAWN_LIBRARY
                  FUNKE_DAWN_INCLUDE_DIRS FUNKE_CONTENT_DIR FUNKE_MANAGED_DIR FUNKE_BUNDLE_ID FUNKE_APP_NAME)
     if(NOT DEFINED ${required})
         message(FATAL_ERROR "${required} must be passed by the iOS builder")
@@ -10,7 +10,10 @@ foreach(required FUNKE_ROOT FUNKE_MONO_PACKAGE FUNKE_MONO_PACK_NATIVE FUNKE_SDL3
 endforeach()
 
 include("${FUNKE_ROOT}/cmake/FunkeEngine.cmake")
-include("${FUNKE_MONO_PACKAGE}/cmake/FunkeMono.cmake")
+# Empty FUNKE_MONO_PACKAGE: the game has C# scripting switched off and links no Mono backend.
+if(FUNKE_MONO_PACKAGE)
+    include("${FUNKE_MONO_PACKAGE}/cmake/FunkeMono.cmake")
+endif()
 
 add_library(SDL3::SDL3 STATIC IMPORTED)
 set_target_properties(SDL3::SDL3 PROPERTIES
@@ -41,7 +44,10 @@ add_executable(FunkeGame MACOSX_BUNDLE "${CMAKE_CURRENT_LIST_DIR}/iOSMain.mm")
 funke_add_runtime(FunkeGame)
 # The game packages' native layers (FUNKE_NATIVE_PACKAGES: native-packages.json from the builder).
 funke_add_native_packages(FunkeGame JSON "${FUNKE_NATIVE_PACKAGES}")
-funke_link_mono(FunkeGame PACK_NATIVE_DIR "${FUNKE_MONO_PACK_NATIVE}" MODE STATIC)
+if(FUNKE_MONO_PACKAGE)
+    funke_link_mono(FunkeGame PACK_NATIVE_DIR "${FUNKE_MONO_PACK_NATIVE}" MODE STATIC)
+    target_compile_definitions(FunkeGame PRIVATE FUNKE_PLAYER_MONO=1)
+endif()
 target_link_libraries(FunkeGame PRIVATE "-lz" "-liconv" "-lc++")
 
 set_target_properties(FunkeGame PROPERTIES
