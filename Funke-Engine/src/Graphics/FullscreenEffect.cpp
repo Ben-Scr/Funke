@@ -4,6 +4,7 @@
 #include "Core/Log.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/Framebuffer.hpp"
+#include "Profiling/GpuTimer.hpp"
 #include <cstring>
 #include <string>
 
@@ -146,11 +147,14 @@ namespace Funke {
 		passDesc.label = "package-fullscreen-effect";
 		passDesc.colorAttachmentCount = 1;
 		passDesc.colorAttachments = &color;
-		auto pass = WebGPUBackend::GetFrameEncoder().BeginRenderPass(&passDesc);
+		auto encoder = WebGPUBackend::GetFrameEncoder();
+		GpuPassTrace passTrace(encoder, passDesc);
+		auto pass = encoder.BeginRenderPass(&passDesc);
 		pass.SetPipeline(m_Impl->Pipeline);
 		pass.SetBindGroup(0, bindings);
 		pass.Draw(3);
 		pass.End();
+		passTrace.Resolve();
 		WebGPUBackend::FlushCommands();
 		return &m_Impl->Output;
 	}

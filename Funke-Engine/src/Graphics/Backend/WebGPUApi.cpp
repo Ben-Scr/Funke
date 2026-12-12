@@ -594,6 +594,14 @@ namespace Funke {
 			desc.requiredFeatureCount = requestedFeatureCount;
 			desc.requiredFeatures     = requestedFeatureCount > 0 ? s_RequestedFeatures : nullptr;
 #if !defined(FNK_PLATFORM_WEB)
+			// Dawn defaults to the browser's timer-privacy mitigation, which clears the low 16 bits of every GPU
+			// timestamp: pass timings would only move in 65.536 us steps and short passes read as 0.
+			static const char* const s_DisabledDeviceToggles[] = { "timestamp_quantization" };
+			static wgpu::DawnTogglesDescriptor s_DeviceToggles{};
+			s_DeviceToggles.disabledToggleCount = 1;
+			s_DeviceToggles.disabledToggles = s_DisabledDeviceToggles;
+			s_DeviceToggles.nextInChain = desc.nextInChain;
+			desc.nextInChain = &s_DeviceToggles;
 			// Compiled shaders/pipelines persist across launches instead of recompiling every start.
 			static wgpu::DawnCacheDeviceDescriptor s_CacheDesc{};
 			if (PipelineDiskCache::Initialize()) {

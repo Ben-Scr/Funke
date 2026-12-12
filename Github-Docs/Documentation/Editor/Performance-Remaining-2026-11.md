@@ -1,5 +1,7 @@
 # Performance follow-up — bounded checks, 10 November 2026
 
+> The three load scenes (sprites, lit 3D, animated characters) were measured again on 11 December 2026 with a dedicated runner; see [Load scenes and 2D lighting](Performance-Load-Scenes-2026-12.md). GPU times on this page were captured with Dawn's 65.536 µs timestamp quantization still active.
+
 This follow-up supersedes the remaining-work statements in [the earlier verification](Performance-Verification-2026-11.md). The target remains Windows, 120 FPS / 8.33 ms per complete frame. **It is not a general 120-FPS certification.** The measured Editor workload and some loading/resize transitions exceed the target.
 
 Evidence is retained in `artifacts/performance/remaining-20261110/`. `frame-analysis.json` contains distributions, sums and call counts; `reproduction/` preserves the final fixtures, scripts and hashes. Earlier attempts remain available with their actual failures. No new soak test was run. Runtime/Editor/test processes had 30-second external limits; successful Runtime captures generally took 1–5 seconds and the final Editor captures approximately 12–13 seconds. Compiling the tools and engine is separate from running a test.

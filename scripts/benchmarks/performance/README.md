@@ -80,7 +80,7 @@ Columns `interval_ms` and `work_ms` respectively measure begin-to-next-begin ela
 
 The normal panel still follows visibility, sampling, play and pause gates. Diagnostic collection continues during pause. Do not add nested scope sums as exclusive CPU time. A worker scope is recorded when it ends; it can span several frame intervals.
 
-Capture additionally enables `GPU.<pass-label>` timestamps for 3D, text, UI and postprocessing. Bounded timer pools resolve queries after each pass and poll after submission without waiting for GPU completion. Results can arrive in a later frame. Check `GPU.PassRequests`, `GPU.PassUnavailable` and `.calls`, retain unavailable results as unknown, and account for timer quantization. Main presentation/ImGui work is not fully represented by summing only these pass labels. Leave capture disabled in ordinary use.
+Capture additionally enables `GPU.<pass-label>` timestamps for 3D, text, UI, postprocessing and package fullscreen effects (`GPU.package-fullscreen-effect`, for example Funke.Lighting2D). Bounded timer pools resolve queries after each pass and poll after submission without waiting for GPU completion. Results can arrive in a later frame. Check `GPU.PassRequests`, `GPU.PassUnavailable` and `.calls` and retain unavailable results as unknown. Native builds turn off Dawn's `timestamp_quantization` (a browser timer-privacy measure); GPU times captured before 11 December 2026 move in 65.536 µs steps, so short passes read as 0 there. Main presentation/ImGui work is not fully represented by summing only these pass labels. Leave capture disabled in ordinary use.
 
 For the existing native physics probes, `FUNKE_CPU_PROFILE_COMPONENTS=1` adds per-repeat `.metrics.csv` files separating Sync and BodyTransforms. These sums include instrumentation overhead and are distinct from the uninstrumented baseline. All other workload and timeout rules still apply.
 
@@ -97,6 +97,19 @@ The numbers above illustrate the arguments; calibrate both tolerances from norma
 A median regression is reported only when the fastest candidate repetition exceeds the slowest baseline repetition by both tolerances. P95 values are included separately; passing this median rule does not certify tail latency or the absence of small regressions. Never apply strict timing gates to a noisy shared runner. Start with reports on controlled hardware, preserve old baselines, and record the reason for each replacement.
 
 Exit codes: `0` passed, `1` regression, `2` invalid evidence, `3` not run because required files are missing. Reports are written exclusively and cannot replace an existing result. `scripts/ci/test_performance_compare.py` exercises noise, injected slowdown, evidence corruption and invalid inputs through the existing Python test discovery.
+
+## Load scenes (PRF-002)
+
+```powershell
+python scripts/benchmarks/performance/CaptureBuild.py --output bin-int/_agent/prf002-build --binary bin/Release-windows-x86_64/Funke-Runtime/Funke-Runtime.exe --binary bin/Release-windows-x86_64/Funke-Runtime/Funke-Engine.dll -- powershell -NoProfile -File scripts/dev/Build.ps1 Engine,Runtime
+python scripts/benchmarks/performance/RunLoadScenes.py --output bin-int/_agent/prf002-capture --model artifacts/performance/remaining-20261110/reproduction/runtime/Assets/Meshes/Worm.glb --build-manifest bin-int/_agent/prf002-build/build.json
+```
+
+`RunLoadScenes.py` generates one Runtime project from `load-scenes/` with three deterministic scenes at three stages each: `Sprites2D` (1,000 / 10,000 / 40,000 sprites), `Lit3D` (250 / 1,000 / 4,000 cubes, 8 point lights, medium shadows) and `Animated3D` (16 / 64 / 256 skinned characters playing the `Wiggle` clip). Every stage runs in its own process at 1280×720 with vsync off: 120 warmup frames, 600 measured frames, 5 repetitions in alternating order (`--repeats`, `--warmup`, `--frames`, `--scene`). The player binaries are frozen into the output; `FunkeAssets` is frozen once per content hash under `--assets-cache` and linked.
+
+A run fails instead of reporting a time when the process errors, times out or logs an error, when the trace is short, when the screenshot is uniform, or when the in-scene checkpoint (`checks.json`) disagrees with the requested workload: instance count, drawn triangles (culled or missing meshes), point lights, shadow quality or playing animations. `scripts/ci/test_load_scenes.py` covers these rejections.
+
+`report.md` lists per stage the median of per-repetition medians with range, P95/P99, CPU work, the present call, GPU time, private and managed memory, and a limit: GPU/presentation when GPU time reaches 85% of the frame or the present call half of it, CPU when GPU time stays under half and present under a quarter, otherwise mixed. `results.metadata.json` and the FunkeBench CSV feed `Compare.py`. `--export-only` revalidates an existing capture.
 
 ## Material resolution A/B
 
