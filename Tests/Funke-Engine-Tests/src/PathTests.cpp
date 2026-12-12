@@ -103,6 +103,9 @@ TEST_CASE("Path filesystem conversion preserves Unicode UTF-8") {
 	const std::string unicode = "Pr\xC3\xBC" "fung";
 	CHECK(Path::ToUtf8(Path::FromUtf8(unicode)) == unicode);
 	CHECK(Path::Combine(unicode, "Assets") == unicode + kSep + "Assets");
+	// The native string must hold the decoded code point, not the two UTF-8 bytes.
+	CHECK(Path::FromUtf8(unicode).native() == fs::path(u8"Prüfung").native());
+	CHECK(Path::FromUtf8("").empty());
 }
 
 TEST_CASE("Path resolves relocated bundle resources from the content base independently of cwd") {

@@ -13,6 +13,8 @@
 #include "Core/Window.hpp"
 #include "Serialization/Path.hpp"
 #include "Utils/Hash.hpp"
+#include "Utils/LocalTime.hpp"
+#include "Utils/StringHelper.hpp"
 
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_mouse.h>
@@ -230,6 +232,31 @@ TEST_CASE("SHA-256 matches the FIPS 180-4 test vectors") {
 	const std::string million(1000000, 'a');
 	CHECK(Hash::Sha256OfBytes(million.data(), million.size()) ==
 		"cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+}
+
+TEST_CASE("LocalTime formats the same wall clock std::localtime reports") {
+	const std::time_t now = std::time(nullptr);
+	std::tm local{};
+	REQUIRE(LocalTime::TryConvert(now, local));
+	char expected[32];
+	std::strftime(expected, sizeof(expected), "%Y-%m-%dT%H:%M:%S", &local);
+	CHECK(LocalTime::Format(now, "%Y-%m-%dT%H:%M:%S") == expected);
+
+	const std::string iso = LocalTime::NowIso8601();
+	REQUIRE(iso.size() == 19);
+	CHECK(iso[4] == '-');
+	CHECK(iso[10] == 'T');
+	CHECK(iso[16] == ':');
+}
+
+TEST_CASE("Hash::IsSha256Hex accepts exactly 64 hex digits in either case") {
+	const std::string digest = Hash::Sha256OfBytes("abc", 3);
+	CHECK(Hash::IsSha256Hex(digest));
+	CHECK(Hash::IsSha256Hex(StringHelper::ToUpper(digest)));
+	CHECK_FALSE(Hash::IsSha256Hex(digest.substr(1)));
+	CHECK_FALSE(Hash::IsSha256Hex(digest + "0"));
+	CHECK_FALSE(Hash::IsSha256Hex(std::string(63, 'a') + "g"));
+	CHECK_FALSE(Hash::IsSha256Hex(""));
 }
 
 TEST_CASE("SHA-256 of a file matches the in-memory digest") {

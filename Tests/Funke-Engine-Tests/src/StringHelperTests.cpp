@@ -126,6 +126,15 @@ TEST_CASE("StringHelper::ToIEC — binary (1024-based) byte formatting") {
 	CHECK(StringHelper::ToIEC(static_cast<std::size_t>(1024) * 1024 * 1024) == "1.00 GiB");
 }
 
+TEST_CASE("StringHelper::XmlEscape — escapes the five XML specials only") {
+	CHECK(StringHelper::XmlEscape("Pkg.A&B") == "Pkg.A&amp;B");
+	CHECK(StringHelper::XmlEscape("<a href=\"x\" t='y'>") == "&lt;a href=&quot;x&quot; t=&apos;y&apos;&gt;");
+	CHECK(StringHelper::XmlEscape("plain_text 123") == "plain_text 123");
+	CHECK(StringHelper::XmlEscape("") == "");
+	// Already-escaped input is escaped again: callers pass raw values.
+	CHECK(StringHelper::XmlEscape("&amp;") == "&amp;amp;");
+}
+
 TEST_CASE("StringHelper::ToSI — decimal (1000-based) byte formatting") {
 	CHECK(StringHelper::ToSI(0) == "0 B");
 	CHECK(StringHelper::ToSI(999) == "999 B");
