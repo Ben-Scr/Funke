@@ -107,6 +107,8 @@
     <Compile Include="Source\Funke\Components\TextureHandle.cs" />
     <Compile Include="Source\Funke\Core\AndroidBridge.cs" />
     <Compile Include="Source\Funke\Core\Application.cs" />
+    <Compile Include="Source\Funke\Core\Haptics.cs" />
+    <Compile Include="Source\Funke\Core\Notifications.cs" />
     <Compile Include="Source\Funke\Core\AssetManager.cs" />
     <Compile Include="Source\Funke\Core\Cursor.cs" />
     <Compile Include="Source\Funke\Core\DataAssetRuntime.cs" />

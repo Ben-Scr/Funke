@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -274,6 +276,47 @@ class LauncherIconTests(unittest.TestCase):
             res = self.build_icon(Path(tmp), lambda x, y: (220, 40, 40, 255) if 16 <= x < 48 and 16 <= y < 48 else (0, 0, 0, 0))
             colour = ET.parse(res / "values" / "ic_launcher.xml").getroot().find("color").text
         self.assertEqual(colour, "#00000000")
+
+
+class ManifestOptionTests(unittest.TestCase):
+    """The build options that add manifest entries: notifications, backgroundAudio, permissions."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        spec = importlib.util.spec_from_file_location(
+            "funke_android_build_tests", REPO_ROOT / "platforms" / "Funke.Platform.Android" / "Builder" / "build.py")
+        cls.build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.build)
+
+    @staticmethod
+    def request(**options: str) -> SimpleNamespace:
+        return SimpleNamespace(option=lambda name: str(options.get(name, "")))
+
+    def permissions(self, **options: str) -> list[str]:
+        lines = self.build._permission_lines(self.build._permissions_option(self.request(**options)))
+        manifest = ET.fromstring(f'<manifest xmlns:android="http://schemas.android.com/apk/res/android">{lines}</manifest>')
+        return [element.get(f"{ANDROID}name") for element in manifest]
+
+    def test_notifications_declare_the_receiver_and_its_permissions(self) -> None:
+        self.assertEqual(self.permissions(notifications="true"),
+                         ["android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED"])
+        services = self.build._services(self.request(notifications="yes"))
+        receiver = ET.fromstring(f'<application xmlns:android="http://schemas.android.com/apk/res/android">{services}</application>')[0]
+        self.assertEqual(receiver.get(f"{ANDROID}name"), "dev.funke.player.FunkeNotificationReceiver")
+        self.assertEqual(receiver.get(f"{ANDROID}exported"), "false")
+        actions = [a.get(f"{ANDROID}name") for a in receiver.iter("action")]
+        self.assertEqual(actions, ["android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED"])
+
+    def test_no_option_adds_nothing(self) -> None:
+        self.assertEqual(self.permissions(), [])
+        self.assertEqual(self.build._services(self.request(notifications="false")), "")
+
+    def test_a_permission_named_twice_is_declared_once(self) -> None:
+        names = self.permissions(notifications="true", backgroundAudio="on", permissions="POST_NOTIFICATIONS, READ_MEDIA_AUDIO")
+        self.assertEqual(names.count("android.permission.POST_NOTIFICATIONS"), 1)
+        self.assertIn("android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK", names)
+        self.assertIn("android.permission.READ_MEDIA_AUDIO", names)
+        self.assertIn("FunkeAudioService", self.build._services(self.request(notifications="true", backgroundAudio="true")))
 
 
 if __name__ == "__main__":

@@ -85,6 +85,7 @@ def describe() -> dict:
         "options": {
             "orientation": "raw android:screenOrientation value; overrides the project's Mobile > Orientation setting",
             "backgroundAudio": "true declares the foreground media service Audio.PlayInBackground needs (keeps playing with the app closed)",
+            "notifications": "true declares what Notifications.Schedule needs: the alarm receiver (also restores reminders after a reboot) and the POST_NOTIFICATIONS permission",
             "permissions": "extra manifest permissions, comma separated (READ_MEDIA_AUDIO, READ_EXTERNAL_STORAGE:32 = maxSdkVersion 32)",
             "keystore": "path to a release keystore (debug key when empty)",
             "keystorePassword": "env:NAME reads it from the environment instead of the .build file",
@@ -148,20 +149,49 @@ _BACKGROUND_AUDIO_SERVICE = ('        <service android:name="dev.funke.player.Fu
                              'android:foregroundServiceType="mediaPlayback" android:exported="false" />\n')
 
 
+# Notifications.Schedule: alarms land in this receiver, which also restores them after a reboot or an app update.
+# System broadcasts reach non-exported receivers, so nothing outside the app can trigger it.
+_NOTIFICATION_PERMISSIONS = "POST_NOTIFICATIONS, RECEIVE_BOOT_COMPLETED"
+_NOTIFICATION_RECEIVER = (
+    '        <receiver android:name="dev.funke.player.FunkeNotificationReceiver" android:exported="false">\n'
+    '            <intent-filter>\n'
+    '                <action android:name="android.intent.action.BOOT_COMPLETED" />\n'
+    '                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n'
+    '            </intent-filter>\n'
+    '        </receiver>\n')
+
+
+def _enabled(request: BuildRequest, option: str) -> bool:
+    return request.option(option).strip().lower() in ("1", "true", "yes", "on")
+
+
 def _background_audio(request: BuildRequest) -> bool:
-    return request.option("backgroundAudio").strip().lower() in ("1", "true", "yes", "on")
+    return _enabled(request, "backgroundAudio")
+
+
+def _notifications(request: BuildRequest) -> bool:
+    return _enabled(request, "notifications")
 
 
 def _permissions_option(request: BuildRequest) -> str:
-    extra = request.option("permissions")
-    if not _background_audio(request):
-        return extra
-    return f"{extra}, {_BACKGROUND_AUDIO_PERMISSIONS}" if extra.strip() else _BACKGROUND_AUDIO_PERMISSIONS
+    parts = [request.option("permissions")]
+    if _background_audio(request):
+        parts.append(_BACKGROUND_AUDIO_PERMISSIONS)
+    if _notifications(request):
+        parts.append(_NOTIFICATION_PERMISSIONS)
+    return ", ".join(part for part in parts if part.strip())
+
+
+def _services(request: BuildRequest) -> str:
+    return (_BACKGROUND_AUDIO_SERVICE if _background_audio(request) else "") + \
+           (_NOTIFICATION_RECEIVER if _notifications(request) else "")
 
 
 def _permission_lines(option: str) -> str:
-    """"READ_MEDIA_AUDIO, READ_EXTERNAL_STORAGE:32" -> <uses-permission> lines; bare names get the android.permission. prefix."""
+    """"READ_MEDIA_AUDIO, READ_EXTERNAL_STORAGE:32" -> <uses-permission> lines; bare names get the android.permission. prefix.
+    A permission listed twice (by the user and by an option) is declared once."""
     lines = []
+    seen = set()
     for entry in (part.strip() for part in option.split(",")):
         if not entry:
             continue
@@ -171,6 +201,9 @@ def _permission_lines(option: str) -> str:
             raise BuilderError(f"Invalid Android permission '{entry}'.")
         if "." not in name:
             name = "android.permission." + name
+        if name in seen:
+            continue
+        seen.add(name)
         max_attribute = f' android:maxSdkVersion="{int(max_sdk)}"' if max_sdk.strip().isdigit() else ""
         lines.append(f'    <uses-permission android:name="{name}"{max_attribute} />\n')
     return "".join(lines)
@@ -451,7 +484,7 @@ def build(request: BuildRequest) -> Path:
         "@ORIENTATION@": request.option("orientation")
                          or ANDROID_SCREEN_ORIENTATION[project_orientation(request.content_dir)],
         "@PERMISSIONS@": _permission_lines(_permissions_option(request)),
-        "@SERVICES@": _BACKGROUND_AUDIO_SERVICE if _background_audio(request) else "",
+        "@SERVICES@": _services(request),
         "@ICON_ATTRIBUTE@": 'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"'
                             if request.icon_path and request.icon_path.is_file() else "",
     }
