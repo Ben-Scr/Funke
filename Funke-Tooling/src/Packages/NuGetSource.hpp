@@ -5,13 +5,12 @@
 
 namespace Funke {
 
-	class FUNKE_API GitHubSource : public PackageSource {
+	class NuGetSource : public PackageSource {
 	public:
-		GitHubSource(const std::string& toolExePath, const std::string& indexUrl,
-			const std::string& displayName = "Engine Packages");
+		explicit NuGetSource(const std::string& toolExePath);
 
-		std::string GetName() const override { return m_DisplayName; }
-		PackageSourceType GetType() const override { return PackageSourceType::GitHub; }
+		std::string GetName() const override { return "NuGet"; }
+		PackageSourceType GetType() const override { return PackageSourceType::NuGet; }
 
 		std::vector<PackageInfo> Search(const std::string& query, int take) override;
 
@@ -21,17 +20,9 @@ namespace Funke {
 		PackageOperationResult Remove(const std::string& packageId,
 			const std::string& csprojPath) override;
 
-		void InvalidateCache() { m_CachedIndex.clear(); }
-
 	private:
-		void EnsureIndex();
 		std::string RunTool(const std::vector<std::string>& args) const;
-
 		std::string m_ToolExePath;
-		std::string m_IndexUrl;
-		std::string m_DisplayName;
-		std::vector<PackageInfo> m_CachedIndex;
-		bool m_IndexLoaded = false;
 	};
 
 }

@@ -18,7 +18,7 @@ project "Funke-Engine-Tests"
 
     -- Link the engine SharedLib so we can call into Funke:: functions directly
     -- (e.g. ParseInstalledPackagesFromXml).
-    UseDependencySet(Dependency.EditorRuntimeCommon)
+    UseDependencySet(Dependency.ToolingCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()

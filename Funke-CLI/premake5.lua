@@ -31,7 +31,7 @@ project "Funke-CLI"
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/SpriteSlicing.cpp")
     }
 
-    UseDependencySet(Dependency.EditorRuntimeCommon)
+    UseDependencySet(Dependency.ToolingCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()

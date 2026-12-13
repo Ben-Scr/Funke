@@ -4,6 +4,7 @@
 
 #include "Core/Version.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -104,7 +105,7 @@ namespace Funke {
 				|| !CopyTree(Path::FromUtf8(project.NativeSourceDir), root / "NativeScripts" / "Source", true, outError)) {
 				return false;
 			}
-			for (const std::string& package : FunkeProject::EnumerateProjectLocalPackages(project.RootDirectory)) {
+			for (const std::string& package : ProjectTooling::EnumerateProjectLocalPackages(project.RootDirectory)) {
 				const std::filesystem::path packagePath = Path::FromUtf8(package);
 				if (!CopyTree(projectRoot / "Packages" / packagePath, root / "Packages" / packagePath, true, outError)) return false;
 			}

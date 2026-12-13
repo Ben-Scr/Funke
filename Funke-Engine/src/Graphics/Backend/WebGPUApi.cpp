@@ -371,11 +371,21 @@ namespace Funke {
 
 		std::vector<wgpu::BackendType> BackendCandidates() {
 			std::vector<wgpu::BackendType> candidates;
-			AppendBackend(candidates, PreferredBackendType());
+			const wgpu::BackendType preferred = PreferredBackendType();
+#if defined(FNK_DAWN_NO_VULKAN)
+			// Shipped Windows builds link Dawn without Vulkan (premake5.lua ApplyDawnLibDirs).
+			if (preferred == wgpu::BackendType::Vulkan) {
+				FNK_CORE_WARN_TAG("WebGPUApi", "This build has no Vulkan backend; using Direct3D instead.");
+			}
+			else
+#endif
+			AppendBackend(candidates, preferred);
 
 #if defined(FNK_PLATFORM_WINDOWS)
 			AppendBackend(candidates, wgpu::BackendType::D3D12);
+#if !defined(FNK_DAWN_NO_VULKAN)
 			AppendBackend(candidates, wgpu::BackendType::Vulkan);
+#endif
 			AppendBackend(candidates, wgpu::BackendType::D3D11);
 			AppendBackend(candidates, wgpu::BackendType::OpenGL);
 #elif defined(FNK_PLATFORM_MACOS) || defined(FNK_PLATFORM_IOS)

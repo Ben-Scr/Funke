@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/EngineSdk.hpp"
 #include "Packages/PackageManifest.hpp"
 #include "Packages/PackageResolver.hpp"
@@ -309,7 +310,7 @@ namespace Funke::PackageBuildCache {
 		files.Add(engineRoot / "build/BuildMetadata.props", true);
 		files.Add(engineRoot / "build/ManagedVersion.res");
 		files.Add(engineRoot / "scripts/packages/WriteNativeAbi.py", true);
-		files.Add(Path::FromUtf8(FunkeProject::GetPremakePath()), false, true);
+		files.Add(Path::FromUtf8(ProjectTooling::GetPremakePath()), false, true);
 		AddBuildSettings(files, engineRoot);
 		AddGeneratedBuildSettings(files, Path::FromUtf8(project.RootDirectory) / ".funke/build/packages/generated", snapshot);
 		for (const auto* config : { "Debug", "Release", "Dist" }) {
@@ -321,7 +322,7 @@ namespace Funke::PackageBuildCache {
 		files.Add(engineRoot / "Funke-ScriptCore/Funke-ScriptCore.dll");
 		if (!snapshot.NativeTargets.empty()) {
 			files.Tree(engineRoot / "Funke-Engine/src", false);
-			const auto msbuild = Path::FromUtf8(FunkeProject::GetMSBuildPath());
+			const auto msbuild = Path::FromUtf8(ProjectTooling::GetMSBuildPath());
 			files.Add(msbuild, false, true);
 			AddHostEngine(files, Path::FromUtf8(Path::ExecutableDir()) / "Funke-Engine.dll");
 #ifdef FNK_PLATFORM_WINDOWS

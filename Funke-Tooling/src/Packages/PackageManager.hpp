@@ -10,7 +10,7 @@
 
 namespace Funke {
 
-	class FUNKE_API PackageManager {
+	class PackageManager {
 	public:
 		void Initialize(const std::string& toolExePath = {});
 		void Shutdown();

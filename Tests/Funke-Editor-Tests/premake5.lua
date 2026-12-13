@@ -73,7 +73,7 @@ project "Funke-Editor-Tests"
     -- Link the engine SharedLib (same set the editor uses) so calls into
     -- Funke:: resolve, then add the editor's own src dir so editor headers
     -- like "Editor/EditorCamera.hpp" include cleanly.
-    UseDependencySet(Dependency.EditorRuntimeCommon)
+    UseDependencySet(Dependency.ToolingCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()

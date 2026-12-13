@@ -109,7 +109,7 @@ To show players another name than the project name, set `"productName"` in `proj
 
 A Windows player machine needs:
 
-- Windows x64 with a WebGPU-capable D3D12 or Vulkan graphics driver.
+- Windows x64 with a WebGPU-capable Direct3D 12 or Direct3D 11 graphics driver. Shipped (Dist) Windows builds have no Vulkan backend; a project whose render backend is **Vulkan** uses Direct3D there and logs a warning. Development builds made with the editor's own configuration keep Vulkan for testing.
 - The [.NET 10 x64 Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0), only when **Include .NET Runtime** is off in the build profile.
 - The [Microsoft Visual C++ 2015-2022 x64 Redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 

@@ -10,6 +10,7 @@
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/ProjectTemplate.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Scene/ComponentRegistry.hpp"
@@ -91,7 +92,7 @@ TEST_CASE("A template with an explicit empty module list creates a project witho
 	const auto directory = parent / "Template";
 	std::filesystem::create_directories(directory / "Assets" / "Scenes");
 	REQUIRE(SceneSerializerStorage::WriteRootToFile(Path::ToUtf8(directory / "Assets" / "Scenes" / "SampleScene.scene"),
-		FunkeProject::BuildStarterScene("SampleScene"), SceneSerializationFormat::Json));
+		ProjectTooling::BuildStarterScene("SampleScene"), SceneSerializationFormat::Json));
 	REQUIRE(File::WriteAllText(Path::ToUtf8(directory / "template.json"),
 		R"({"id":"Test.Empty","displayName":"Empty","moduleRequirementsVersion":2,"modules":[]})"));
 	ProjectTemplate projectTemplate;
@@ -104,7 +105,7 @@ TEST_CASE("A template with an explicit empty module list creates a project witho
 	REQUIRE_MESSAGE(ProjectTemplates::TryLoad(Path::ToUtf8(directory), projectTemplate, &error), error);
 	CHECK(projectTemplate.HasModuleSelection);
 	CHECK(projectTemplate.Modules.empty());
-	const auto created = FunkeProject::Create("Empty", Path::ToUtf8(parent / "Projects"), "Empty", &projectTemplate);
+	const auto created = ProjectTooling::Create("Empty", Path::ToUtf8(parent / "Projects"), "Empty", &projectTemplate);
 	CHECK(FunkeProject::Load(created.RootDirectory).Modules.empty());
 	std::filesystem::remove_all(parent);
 }
@@ -126,7 +127,7 @@ TEST_CASE("Every template creates a project whose startup scene only uses regist
 			std::filesystem::remove_all(parent, ec);
 			std::filesystem::create_directories(parent);
 		}
-		const FunkeProject created = FunkeProject::Create("TemplateGame", Path::ToUtf8(parent), "TemplateGame", &projectTemplate);
+		const FunkeProject created = ProjectTooling::Create("TemplateGame", Path::ToUtf8(parent), "TemplateGame", &projectTemplate);
 
 		const FunkeProject loaded = FunkeProject::Load(created.RootDirectory);
 		CHECK(loaded.Modules == projectTemplate.Modules);
@@ -180,7 +181,7 @@ TEST_CASE("A project saved as a template recreates its settings and asset layout
 	const std::filesystem::path workDirectory = MakeTempDirectory("funke-user-template-");
 	const std::string templatesDirectory = Path::ToUtf8(workDirectory / "Templates");
 
-	FunkeProject source = FunkeProject::Create("Source Game", Path::ToUtf8(workDirectory / "Projects"));
+	FunkeProject source = ProjectTooling::Create("Source Game", Path::ToUtf8(workDirectory / "Projects"));
 	source.BuildWidth = 1280;
 	source.BuildHeight = 720;
 	source.BuildCompany = "Acme";
@@ -193,7 +194,7 @@ TEST_CASE("A project saved as a template recreates its settings and asset layout
 
 	// Binary scene: templates saved from binary-format projects must still convert on create.
 	REQUIRE(SceneSerializerStorage::WriteRootToFile(source.GetSceneFilePath(source.StartupScene),
-		FunkeProject::BuildStarterScene(source.StartupScene), SceneSerializationFormat::Binary));
+		ProjectTooling::BuildStarterScene(source.StartupScene), SceneSerializationFormat::Binary));
 	std::filesystem::create_directories(Path::FromUtf8(source.AssetsDirectory) / "Art" / "Sprites");
 	REQUIRE(File::WriteAllText(Path::Combine(source.AssetsDirectory, "Art", "Sprites", "readme.txt"), "art"));
 	REQUIRE(File::WriteAllText(Path::Combine(source.GetBuildProfilesDirectory(), "Custom.json"), "{}"));
@@ -216,7 +217,7 @@ TEST_CASE("A project saved as a template recreates its settings and asset layout
 	CHECK(second.Category == "2D");
 	CHECK(ProjectTemplates::DiscoverIn({ templatesDirectory }).size() == 2);
 
-	const FunkeProject project = FunkeProject::Create("New Game", Path::ToUtf8(workDirectory / "Projects"), "New Game", &created);
+	const FunkeProject project = ProjectTooling::Create("New Game", Path::ToUtf8(workDirectory / "Projects"), "New Game", &created);
 	const FunkeProject loaded = FunkeProject::Load(project.RootDirectory);
 	CHECK(loaded.Name == "New Game");
 	CHECK(loaded.BuildWidth == 1280);
@@ -249,7 +250,7 @@ TEST_CASE("User templates can be edited, refreshed from their source project and
 	const ScopedEnvironmentVariable userTemplatesOverride("FUNKE_USER_TEMPLATES_DIR", userTemplates);
 	REQUIRE(ProjectTemplates::GetUserTemplatesDirectory() == userTemplates);
 
-	FunkeProject source = FunkeProject::Create("Edit Source", Path::ToUtf8(workDirectory / "Projects"));
+	FunkeProject source = ProjectTooling::Create("Edit Source", Path::ToUtf8(workDirectory / "Projects"));
 	ProjectTemplate created;
 	std::string error;
 	REQUIRE_MESSAGE(ProjectTemplates::CreateFromProject(source.RootDirectory, { "Editable", "", "" }, created, &error), error);
@@ -297,7 +298,7 @@ TEST_CASE("User templates can be edited, refreshed from their source project and
 
 TEST_CASE("Legacy projects without a modules field retain dimensions and physics") {
 	const std::filesystem::path parent = MakeTempDirectory("funke-legacy-modules-");
-	FunkeProject project = FunkeProject::Create("LegacyGame", Path::ToUtf8(parent));
+	FunkeProject project = ProjectTooling::Create("LegacyGame", Path::ToUtf8(parent));
 
 	Json::Value root = Json::Parse(File::ReadAllText(project.ProjectFilePath));
 	REQUIRE(root.IsObject());

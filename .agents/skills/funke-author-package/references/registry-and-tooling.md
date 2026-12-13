@@ -15,7 +15,7 @@ The registry is a separate GitHub repo whose `index.json` lists available packag
 1. Fetches `index.json` via `Funke-PackageTool registry-fetch <url> <cache.json>` (atomic write: stage to `.tmp`, rename).
 2. On install: `Funke-PackageTool registry-download <zipUrl> <expectedSha256> <project>/Packages/`. The tool streams the download with progress events, SHA-256 verifies, extracts (rejecting `..` path traversal and zip-bomb escapes), and moves the single top-level folder into `<project>/Packages/<PackageFolder>/`. The zip MUST contain exactly one top-level folder with `funke-package.lua` at its root.
 3. Adds the package name to `<project>/project.json` packages array (via the editor's normal allow-list write path).
-4. Regenerates and builds the project package workspace (`FunkeProject::AutomateForProject` → `project-packages.lua`, then `BuildProjectPackages`).
+4. Regenerates and builds the project package workspace (`ProjectTooling::AutomateForProject` → `project-packages.lua`, then `BuildProjectPackages`).
 5. Calls `PackageHost::LoadInstalled()` to load the new DLLs without restarting the editor.
 
 Install is atomic: download → verify → extract → move into place. Any failure cleans up the temp zip + extract dir AND rolls back a partially-installed package dir, so re-running install doesn't trip the "Package already installed" check.
@@ -46,7 +46,7 @@ When invoking the tool from C++, the path is resolved via `Utils/PackageToolPath
 | Loader / validator / Premake registration | `premake/package-loader.lua` | The single source of truth for the schema. Read first when in doubt. |
 | Project package workspace | `premake/project-packages.lua` | `--funke-project=<abs>` → `<project>/.funke/build/packages/` (allow-listed packages only). |
 | Runtime DLL discovery & lifecycle | `Funke-Engine/src/Core/PackageHost.{hpp,cpp}` | `LoadAll`, `LoadInstalled`, `UnloadAll`, OnLoad/OnUnload hooks. |
-| Editor-side NuGet + Funke registry management | `Funke-Engine/src/Packages/PackageManager.{hpp,cpp}` | Async install / remove / restore for NuGet sources. |
+| Editor-side NuGet + Funke registry management | `Funke-Tooling/src/Packages/PackageManager.{hpp,cpp}` | Async install / remove / restore for NuGet sources. |
 | Component registration API | `Funke-Engine/src/Packages/PackageRegistration.hpp` | `Package::RegisterSerializableComponent`, `DeclareComponentConflict`. |
 | Cross-DLL marker + macros | `Funke-Engine/src/Packages/PackageApi.hpp` | `FUNKE_PACKAGE_API`, `FunkePackage_OnLoad` signature. |
 | Editor UI | `Funke-Editor/src/Gui/PackageManagerPanel.{hpp,cpp}` | NuGet tab, disk-install tab, cloud-install tab (registry). |

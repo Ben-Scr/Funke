@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/FunkeProjectInternal.hpp"
 #include "Project/EngineSdk.hpp"
 #include "Project/PackageBuildCache.hpp"
@@ -19,15 +20,6 @@ namespace Funke {
 	using namespace ProjectInternal;
 
 	namespace {
-		bool IsSafeBuildPathToken(std::string_view value, bool allowDot) {
-			if (value.empty() || value == "." || value == "..") return false;
-			if (allowDot && (value.front() == '.' || value.back() == '.'
-				|| value.find("..") != std::string_view::npos)) return false;
-			return std::all_of(value.begin(), value.end(), [allowDot](unsigned char c) {
-				return std::isalnum(c) || c == '-' || c == '_' || (allowDot && c == '.');
-			});
-		}
-
 		// dotnet arguments for an engine-generated .csproj; those always carry the x64 platform label.
 		std::vector<std::string> ManagedPlatformArguments(const std::string& platform) {
 			std::vector<std::string> arguments{ "-p:Platform=" + platform };
@@ -37,15 +29,6 @@ namespace Funke {
 #endif
 			return arguments;
 		}
-	}
-
-	std::string FunkeProject::GetEngineRootDir() {
-		const std::filesystem::path root = ResolveEngineRoot();
-		return root.empty() ? std::string{} : Path::ToGenericUtf8(root);
-	}
-
-	EngineSdk::Installation FunkeProject::GetEngineInstallation() {
-		return EngineSdk::Resolve(Path::FromUtf8(Path::ExecutableDir()), EngineSdk::HostPlatform(), EngineSdk::HostArchitecture(), FNK_VERSION);
 	}
 
 #if !defined(_WIN32)
@@ -73,7 +56,7 @@ namespace Funke {
 	}
 #endif
 
-	std::string FunkeProject::GetPremakePath() {
+	std::string ProjectTooling::GetPremakePath() {
 		const std::filesystem::path engineRoot = ResolveEngineRoot();
 		if (engineRoot.empty()) {
 			return {};
@@ -107,7 +90,7 @@ namespace Funke {
 		return {};
 	}
 
-	std::string FunkeProject::GetMakeProgram() {
+	std::string ProjectTooling::GetMakeProgram() {
 #if defined(__APPLE__)
 		// Managed Macs can block the Command Line Tools' make ("Permission denied"); Homebrew's GNU make runs the same Makefiles.
 		if (const std::filesystem::path gmake = FindExecutableOnPath("gmake"); !gmake.empty()) {
@@ -117,7 +100,7 @@ namespace Funke {
 		return "make";
 	}
 
-	FunkeProject::RegenerateResult FunkeProject::RegenerateSolutionForProject(const std::string& projectRootDir) {
+	ProjectTooling::RegenerateResult ProjectTooling::RegenerateSolutionForProject(const std::string& projectRootDir) {
 		return RegeneratePackageWorkspaceForProject(projectRootDir);
 	}
 
@@ -176,7 +159,7 @@ namespace Funke {
 	}
 #endif
 
-	std::string FunkeProject::GetMSBuildPath() {
+	std::string ProjectTooling::GetMSBuildPath() {
 #if defined(_WIN32)
 		if (std::string msbuild = FindMSBuildWithVswhere("[18.0,)", false); !msbuild.empty()) return msbuild;
 		return FindMSBuildUnder({
@@ -190,7 +173,7 @@ namespace Funke {
 #endif
 	}
 
-	std::string FunkeProject::GetNativeMSBuildPath() {
+	std::string ProjectTooling::GetNativeMSBuildPath() {
 #if defined(_WIN32)
 		if (const char* overridePath = std::getenv("FUNKE_MSBUILD"); overridePath && *overridePath) {
 			std::error_code error;
@@ -221,16 +204,16 @@ namespace Funke {
 		return GetMSBuildPath();
 	}
 
-	FunkeProject::BuildResult FunkeProject::BuildSolution(const std::string& configuration,
+	ProjectTooling::BuildResult ProjectTooling::BuildSolution(const std::string& configuration,
 		const std::string& platform) {
 		BuildResult result;
-		const auto installation = GetEngineInstallation();
+		const auto installation = FunkeProject::GetEngineInstallation();
 		if (!installation.IsValid() || !installation.SourceBuild) {
 			result.Output = installation.IsValid() ? "This binary Funke installation cannot rebuild the engine. Use a source checkout." : installation.Error;
 			return result;
 		}
 
-		const std::string engineRoot = GetEngineRootDir();
+		const std::string engineRoot = FunkeProject::GetEngineRootDir();
 		if (engineRoot.empty()) {
 			result.Output = "Could not resolve engine root directory; skipping build.";
 			FNK_WARN_TAG("FunkeProject", "{}", result.Output);
@@ -277,7 +260,7 @@ namespace Funke {
 		return result;
 	}
 
-	FunkeProject::BuildResult FunkeProject::BuildSolutionTargets(const std::vector<std::string>& targets,
+	ProjectTooling::BuildResult ProjectTooling::BuildSolutionTargets(const std::vector<std::string>& targets,
 		const std::string& configuration, const std::string& platform) {
 		BuildResult result;
 
@@ -288,13 +271,13 @@ namespace Funke {
 			result.Output = "No targets to build.";
 			return result;
 		}
-		const auto installation = GetEngineInstallation();
+		const auto installation = FunkeProject::GetEngineInstallation();
 		if (!installation.IsValid() || !installation.SourceBuild) {
 			result.Output = installation.IsValid() ? "This binary Funke installation cannot build engine targets. Use a source checkout." : installation.Error;
 			return result;
 		}
 
-		const std::string engineRoot = GetEngineRootDir();
+		const std::string engineRoot = FunkeProject::GetEngineRootDir();
 		if (engineRoot.empty()) {
 			result.Output = "Could not resolve engine root directory; skipping build.";
 			FNK_WARN_TAG("FunkeProject", "{}", result.Output);
@@ -360,7 +343,7 @@ namespace Funke {
 		return result;
 	}
 
-	FunkeProject::RegenerateResult FunkeProject::RegeneratePackageWorkspaceForProject(
+	ProjectTooling::RegenerateResult ProjectTooling::RegeneratePackageWorkspaceForProject(
 		const std::string& projectRootDir) {
 		RegenerateResult result;
 		if (projectRootDir.empty()) {
@@ -368,7 +351,7 @@ namespace Funke {
 			return result;
 		}
 
-		const auto installation = GetEngineInstallation();
+		const auto installation = FunkeProject::GetEngineInstallation();
 		if (!installation.IsValid()) {
 			result.Output = installation.Error;
 			return result;
@@ -428,7 +411,7 @@ namespace Funke {
 		return result;
 	}
 
-	FunkeProject::BuildResult FunkeProject::PrepareProjectPackages(const FunkeProject& project,
+	ProjectTooling::BuildResult ProjectTooling::PrepareProjectPackages(const FunkeProject& project,
 		const std::string& configuration, const std::string& platform, const CreateProgressCallback& progressCallback) {
 		if (!IsSafeBuildPathToken(configuration, false) || !IsSafeBuildPathToken(platform, false)) {
 			return { false, -1, "Invalid package build configuration or platform." };
@@ -437,7 +420,7 @@ namespace Funke {
 			FNK_INFO_TAG("ProjectPackages", "No project packages; skipping workspace preparation.");
 			return { true, 0, {} };
 		}
-		const auto installation = GetEngineInstallation();
+		const auto installation = FunkeProject::GetEngineInstallation();
 		const auto cachePath = PackageBuildCache::CachePath(project, configuration, platform);
 		PackageBuildCache::Snapshot before;
 		try {
@@ -471,7 +454,7 @@ namespace Funke {
 		return built;
 	}
 
-	FunkeProject::BuildResult FunkeProject::BuildProjectPackages(const std::string& projectRootDir,
+	ProjectTooling::BuildResult ProjectTooling::BuildProjectPackages(const std::string& projectRootDir,
 		const std::string& configuration, const std::string& platform, const CreateProgressCallback& progressCallback) {
 		BuildResult result;
 		if (!IsSafeBuildPathToken(configuration, false) || !IsSafeBuildPathToken(platform, false)) {
@@ -520,7 +503,7 @@ namespace Funke {
 			return built.Succeeded();
 		};
 		if (!nativeProjects.empty()) {
-			const auto installation = GetEngineInstallation();
+			const auto installation = FunkeProject::GetEngineInstallation();
 			if (!installation.IsValid() || !installation.NativeDevelopment) {
 				result.Output = installation.IsValid()
 					? "This Funke installation cannot compile native packages. Install the matching Native SDK component."
@@ -589,33 +572,7 @@ namespace Funke {
 		return result;
 	}
 
-	std::string FunkeProject::GetProjectPackageOutputDirectory(const std::string& projectRootDir,
-		const std::string& packageTarget, const std::string& configuration) {
-		const std::string platformDirectory = GetNativeBuildPlatformDirectory();
-		if (projectRootDir.empty() || platformDirectory.empty()
-			|| !IsSafeBuildPathToken(packageTarget, true)
-			|| !IsSafeBuildPathToken(configuration, false)) {
-			return {};
-		}
-
-		return Path::ToGenericUtf8(Path::FromUtf8(projectRootDir)
-			/ ".funke" / "build" / "packages" / "bin"
-			/ (configuration + "-" + platformDirectory)
-			/ packageTarget);
-	}
-
-	std::string FunkeProject::GetProjectNativePackageLibraryPath(const std::string& projectRootDir,
-		const std::string& packageName, const std::string& configuration) {
-		if (!IsSafeBuildPathToken(packageName, true)) return {};
-		const std::string targetName = "Pkg." + packageName + ".Native";
-		const std::string outputDirectory =
-			GetProjectPackageOutputDirectory(projectRootDir, targetName, configuration);
-		if (outputDirectory.empty()) return {};
-		return Path::ToGenericUtf8(Path::FromUtf8(outputDirectory)
-			/ GetSharedLibraryFilename(targetName));
-	}
-
-	std::vector<std::string> FunkeProject::EnumerateProjectLocalPackages(const std::string& projectRoot) {
+	std::vector<std::string> ProjectTooling::EnumerateProjectLocalPackages(const std::string& projectRoot) {
 		// Returns directory names under <projectRoot>/Packages containing an funke-package.lua.
 		std::vector<std::string> names;
 		if (projectRoot.empty()) return names;
@@ -637,19 +594,19 @@ namespace Funke {
 		return names;
 	}
 
-	FunkeProject::AutomateResult FunkeProject::AutomateForProject(const std::string& projectRootDir,
+	ProjectTooling::AutomateResult ProjectTooling::AutomateForProject(const std::string& projectRootDir,
 		const std::string& configuration, const std::string& platform, const CreateProgressCallback& progressCallback) {
 		AutomateResult result;
 		if (!IsSafeBuildPathToken(configuration, false) || !IsSafeBuildPathToken(platform, false)) {
 			result.Regenerate.Output = "Invalid package build configuration or platform.";
 			return result;
 		}
-		const auto installation = GetEngineInstallation();
+		const auto installation = FunkeProject::GetEngineInstallation();
 		PackageBuildCache::Snapshot before;
 		std::filesystem::path cachePath;
 		try {
 			FunkeProject project;
-			if (TryLoad(projectRootDir, project, nullptr, false)) {
+			if (FunkeProject::TryLoad(projectRootDir, project, nullptr, false)) {
 				cachePath = PackageBuildCache::CachePath(project, configuration, platform);
 				std::error_code error;
 				std::filesystem::remove(cachePath, error);
@@ -676,7 +633,7 @@ namespace Funke {
 		result.RanBuild = true;
 		try {
 			FunkeProject project;
-			if (result.Build.Succeeded && !before.Inputs.empty() && TryLoad(projectRootDir, project, nullptr, false)) {
+			if (result.Build.Succeeded && !before.Inputs.empty() && FunkeProject::TryLoad(projectRootDir, project, nullptr, false)) {
 				const auto after = PackageBuildCache::Capture(project, installation.Root, configuration, platform);
 				if (before.Inputs == after.Inputs)
 					PackageBuildCache::Store(cachePath, project, after, configuration);

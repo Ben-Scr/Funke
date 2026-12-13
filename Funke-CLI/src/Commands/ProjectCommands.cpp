@@ -4,6 +4,7 @@
 
 #include "Build/GameBuilder.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/LauncherRegistry.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -59,7 +60,7 @@ namespace Funke::Cli {
 		const std::filesystem::path root = parent / Path::FromUtf8(directoryName);
 		if (std::filesystem::exists(root, fsError)) return Fail("directory already exists: " + Path::ToUtf8(root));
 
-		FunkeProject project = FunkeProject::Create(*name, Path::ToUtf8(parent), directoryName,
+		FunkeProject project = ProjectTooling::Create(*name, Path::ToUtf8(parent), directoryName,
 			[](float progress, std::string_view stage) { NoteProgress(progress, stage); });
 
 		if (format != project.AssetSerializationFormat) {
@@ -70,7 +71,7 @@ namespace Funke::Cli {
 		}
 
 		NoteProgress(0.84f, "Preparing package workspace...");
-		const FunkeProject::RegenerateResult workspace = FunkeProject::RegeneratePackageWorkspaceForProject(project.RootDirectory);
+		const ProjectTooling::RegenerateResult workspace = ProjectTooling::RegeneratePackageWorkspaceForProject(project.RootDirectory);
 		if (!workspace.Succeeded && workspace.ExitCode != -1) {
 			Warn("package workspace generation failed (exit code " + std::to_string(workspace.ExitCode) + "); continuing");
 		}

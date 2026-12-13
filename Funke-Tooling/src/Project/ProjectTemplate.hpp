@@ -10,7 +10,7 @@ namespace Funke {
 
 	// A project template folder: template.json plus an Assets/ tree copied into new projects.
 	// Optional: project.json (project settings), BuildProfiles/, NativeScripts/Source/ and Packages/<local package>/.
-	struct FUNKE_API ProjectTemplate {
+	struct ProjectTemplate {
 		std::string Id;
 		std::string DisplayName;
 		std::string Description;
@@ -39,7 +39,7 @@ namespace Funke {
 		std::string Category;
 	};
 
-	class FUNKE_API ProjectTemplates {
+	class ProjectTemplates {
 	public:
 		using ProgressCallback = std::function<void(float progress, std::string_view stage)>;
 

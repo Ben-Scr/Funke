@@ -6,6 +6,7 @@
 #include "Core/Version.hpp"
 #include "DevTools/EditorBridge.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
@@ -324,7 +325,7 @@ namespace Funke::Cli {
 			run.Report.AddMember("sdk", FunkeProject::GetEngineRootDir());
 			if (!loadedProject.Packages.empty()) {
 				auto packages = std::async(std::launch::async, [&loadedProject] {
-					return FunkeProject::PrepareProjectPackages(loadedProject, FunkeProject::GetActiveBuildConfiguration());
+					return ProjectTooling::PrepareProjectPackages(loadedProject, FunkeProject::GetActiveBuildConfiguration());
 				});
 				const bool expired = packages.wait_until(run.Deadline) != std::future_status::ready;
 				if (expired) Process::CancelAll();

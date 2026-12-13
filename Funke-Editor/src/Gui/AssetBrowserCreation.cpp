@@ -1,4 +1,5 @@
 #include "Gui/AssetBrowser.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Gui/AssetBrowserInternal.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/AnimatorController.hpp"
@@ -326,7 +327,7 @@ namespace Funke {
 				// A 3D-only project gets a 3D camera and a light; everything else starts with a 2D camera.
 				const FunkeProject* project = ProjectManager::GetCurrentProject();
 				const std::string content = Json::Stringify(
-					FunkeProject::BuildDefaultScene(sceneName, project && project->PrefersThreeD()), /*pretty*/ true) + "\n";
+					ProjectTooling::BuildDefaultScene(sceneName, project && project->PrefersThreeD()), /*pretty*/ true) + "\n";
 
 				const std::string finalPathStr = finalPath.string();
 				if (!File::WriteAllText(finalPathStr, content)) {

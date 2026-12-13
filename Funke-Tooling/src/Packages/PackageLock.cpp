@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Packages/PackageLock.hpp"
+#include "Packages/PackageLockRestore.hpp"
 
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
@@ -37,8 +38,12 @@ namespace Funke {
 				entry.Name = name;
 				if (const Json::Value* v = node.FindMember("version")) entry.Version = v->AsStringOr();
 				if (const Json::Value* v = node.FindMember("source")) entry.Source = v->AsStringOr("unknown");
-				if (const Json::Value* v = node.FindMember("url")) entry.Url = v->AsStringOr();
+				if (const Json::Value* v = node.FindMember("url")) entry.Url = PackageLockSources::StripCredentials(v->AsStringOr());
 				if (const Json::Value* v = node.FindMember("sha256")) entry.Sha256 = v->AsStringOr();
+				if (const Json::Value* v = node.FindMember("commit")) entry.Commit = v->AsStringOr();
+				if (const Json::Value* v = node.FindMember("ref")) entry.Ref = v->AsStringOr();
+				if (const Json::Value* v = node.FindMember("path")) entry.Path = v->AsStringOr();
+				if (const Json::Value* v = node.FindMember("contentSha256")) entry.ContentSha256 = v->AsStringOr();
 				if (const Json::Value* v = node.FindMember("dependencies"); v && v->IsArray()) {
 					for (const Json::Value& dependency : v->GetArray()) entry.Dependencies.push_back(dependency.AsStringOr());
 				}
@@ -59,8 +64,13 @@ namespace Funke {
 			Json::Value node = Json::Value::MakeObject();
 			node.AddMember("version", entry.Version);
 			node.AddMember("source", entry.Source);
-			if (!entry.Url.empty()) node.AddMember("url", entry.Url);
+			// Tokens pasted into an install URL must never reach a committed file.
+			if (!entry.Url.empty()) node.AddMember("url", PackageLockSources::StripCredentials(entry.Url));
 			if (!entry.Sha256.empty()) node.AddMember("sha256", entry.Sha256);
+			if (!entry.Commit.empty()) node.AddMember("commit", entry.Commit);
+			if (!entry.Ref.empty()) node.AddMember("ref", entry.Ref);
+			if (!entry.Path.empty()) node.AddMember("path", entry.Path);
+			if (!entry.ContentSha256.empty()) node.AddMember("contentSha256", entry.ContentSha256);
 			Json::Value dependencies = Json::Value::MakeArray();
 			for (const std::string& dependency : entry.Dependencies) dependencies.Append(dependency);
 			node.AddMember("dependencies", std::move(dependencies));
@@ -104,6 +114,10 @@ namespace Funke {
 				entry.Source = old->Source;
 				entry.Url = old->Url;
 				entry.Sha256 = old->Sha256;
+				entry.Commit = old->Commit;
+				entry.Ref = old->Ref;
+				entry.Path = old->Path;
+				entry.ContentSha256 = old->ContentSha256;
 			}
 			for (const PackageDependency& dependency : manifest->Dependencies) {
 				entry.Dependencies.push_back(dependency.Range == "*" ? dependency.Name : dependency.Name + "@" + dependency.Range);

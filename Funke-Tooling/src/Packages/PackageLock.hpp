@@ -13,16 +13,23 @@ namespace Funke {
 		std::string Version;
 		// "registry", "git", "local", "engine" or "unknown".
 		std::string Source = "unknown";
-		// Registry: download URL; git: repository URL.
+		// Registry: download URL; git: repository URL without credentials.
 		std::string Url;
 		// Registry archives only; restore refuses a download that does not match.
 		std::string Sha256;
 		std::vector<std::string> Dependencies;
+		// Git: full commit id restore checks out; Ref is the branch it came from (informational only).
+		std::string Commit;
+		std::string Ref;
+		// Local: source folder (project-relative when inside the project) and the SHA-256 of its contents.
+		std::string Path;
+		std::string ContentSha256;
 	};
 
 	// packages-lock.json in the project root: the exact package versions a project was last resolved with.
 	// Packages/ is not committed, so this file is what lets a fresh clone restore the same versions.
-	struct FUNKE_API PackageLock {
+	// commit/ref/path/contentSha256 were added without a lockVersion bump: older readers ignore them.
+	struct PackageLock {
 		static constexpr std::string_view k_FileName = "packages-lock.json";
 		static constexpr int k_FormatVersion = 1;
 

@@ -378,6 +378,16 @@ Dependency.EditorRuntimeCommon = MergeDependencySets(
     FunkeModules.Editor and Dependency.EngineCoreEditor or nil
 )
 
+-- Editor-side tools (project creation, package builds, Editor Bridge); Funke-Runtime stays on EditorRuntimeCommon.
+Dependency.ToolingCommon = MergeDependencySets(
+    {
+        IncludeDirs = { "%{IncludeDir.FunkeTooling}" },
+        DependsOn = { "Funke-Tooling" },
+        Links = { "Funke-Tooling" }
+    },
+    Dependency.EditorRuntimeCommon
+)
+
 -- Picks the EnTT entity/version bit-split from the active project's
 -- project.json. Default is 20 — matches EnTT's stock split, so
 -- existing projects pay no extra memory and behave identically to the
@@ -757,6 +767,14 @@ end
 -- subdirectories with /MDd vs /MD runtime selection respectively. Linking
 -- the wrong-config lib into an /MDd Debug engine produces LNK2038
 -- "RuntimeLibrary" + "_ITERATOR_DEBUG_LEVEL" mismatch errors.
+--
+-- Dist is what games ship. On Windows it links the Vulkan-free Dawn from
+-- External/dawn/build-lean (D3D12 + D3D11 + Null; scripts/dawn/SetupDawn.bat),
+-- ~1 MB less engine code in Dist; Debug/Release keep Vulkan so the editor can test it.
+-- Without that build Dist falls back to the full Dawn.
+FunkeDawnLeanDist = os.target() == "windows"
+    and os.isfile(path.join(ROOT_DIR, "External/dawn/build-lean/src/dawn/native/Release/webgpu_dawn.lib"))
+
 function ApplyDawnLibDirs(rootRelPrefix)
     local p = rootRelPrefix or "../"
     filter "configurations:Debug"
@@ -764,7 +782,8 @@ function ApplyDawnLibDirs(rootRelPrefix)
     filter "configurations:Release"
         libdirs { p .. "External/dawn/build/src/dawn/native/Release" }
     filter "configurations:Dist"
-        libdirs { p .. "External/dawn/build/src/dawn/native/Release" }
+        libdirs { p .. (FunkeDawnLeanDist and "External/dawn/build-lean" or "External/dawn/build") .. "/src/dawn/native/Release" }
+        if FunkeDawnLeanDist then defines { "FNK_DAWN_NO_VULKAN" } end
     filter {}
     -- Single-config generators (Make / Ninja — i.e. the Linux + macOS builds,
     -- and CI) emit the lib straight into .../native/ with no per-config
@@ -1055,6 +1074,9 @@ end
 -- resolution can see it.
 if FunkeModules.Editor or FunkeModules.FullCompatibility then
     include "Funke-EditorRuntime"
+    if not FunkeVariantRoot then
+        include "Funke-Tooling"
+    end
 end
 
 if FunkeModules.Editor and not FunkeVariantRoot then

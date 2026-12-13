@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #if FUNKE_WITH_SCRIPTING
 #include "Scripting/ScriptLanguageHost.hpp"
 #endif
@@ -53,7 +54,7 @@ namespace Funke {
 		Directory::Create(Path::Combine(project.RootDirectory, ".vscode"));
 	}
 
-	Json::Value FunkeProject::BuildStarterScene(const std::string& sceneName) {
+	Json::Value ProjectTooling::BuildStarterScene(const std::string& sceneName) {
 		// Blank on purpose: tests and tools that need a scene without entities build on this.
 		Json::Value sceneRoot = Json::Value::MakeObject();
 		sceneRoot.AddMember("version", 1);
@@ -64,7 +65,7 @@ namespace Funke {
 		return sceneRoot;
 	}
 
-	Json::Value FunkeProject::BuildDefaultScene(const std::string& sceneName, bool threeD) {
+	Json::Value ProjectTooling::BuildDefaultScene(const std::string& sceneName, bool threeD) {
 		// Same entities as templates/Funke.2D and templates/Funke.3D; ProjectTemplateTests loads both through the serializer.
 		static constexpr std::string_view k_Entities2D = R"([
 			{ "name": "Camera",
@@ -89,12 +90,12 @@ namespace Funke {
 		return sceneRoot;
 	}
 
-	FunkeProject FunkeProject::Create(const std::string& name, const std::string& parentDir,
+	FunkeProject ProjectTooling::Create(const std::string& name, const std::string& parentDir,
 		const CreateProgressCallback& progressCallback) {
 		return Create(name, parentDir, name, progressCallback);
 	}
 
-	FunkeProject FunkeProject::Create(const std::string& name, const std::string& parentDir,
+	FunkeProject ProjectTooling::Create(const std::string& name, const std::string& parentDir,
 		const std::string& directoryName, const CreateProgressCallback& progressCallback) {
 		return Create(name, parentDir, directoryName, nullptr, progressCallback);
 	}
@@ -192,7 +193,7 @@ namespace Funke {
 		}
 	}
 
-	FunkeProject FunkeProject::Create(const std::string& name, const std::string& parentDir,
+	FunkeProject ProjectTooling::Create(const std::string& name, const std::string& parentDir,
 		const std::string& directoryName, const ProjectTemplate* projectTemplate,
 		const CreateProgressCallback& progressCallback) {
 		const bool templateHasSettings = projectTemplate && !projectTemplate->GetProjectSettingsPath().empty();
@@ -202,7 +203,7 @@ namespace Funke {
 		project.EngineVersion = FNK_VERSION;
 		if (!templateHasSettings) {
 			// Text scenes/prefabs diff in git and stay editable by tools; builds still ship them as binary.
-			project.AssetSerializationFormat = ProjectAssetSerializationFormat::Json;
+			project.AssetSerializationFormat = FunkeProject::ProjectAssetSerializationFormat::Json;
 		}
 		if (projectTemplate) {
 			if (projectTemplate->HasModuleSelection || !projectTemplate->Modules.empty()) {
@@ -213,7 +214,7 @@ namespace Funke {
 		}
 		else {
 			// The built-in starter scene is 2D.
-			project.Modules = EngineModules::AddLegacyScripting({ std::string(k_Module2D) });
+			project.Modules = EngineModules::AddLegacyScripting({ std::string(FunkeProject::k_Module2D) });
 		}
 		ResolvePaths(project);
 
@@ -430,17 +431,17 @@ EndGlobal
 		return project;
 	}
 
-	FunkeProject FunkeProject::Duplicate(const std::string& sourceRootDir, const std::string& newName,
+	FunkeProject ProjectTooling::Duplicate(const std::string& sourceRootDir, const std::string& newName,
 		const std::string& parentDir, const std::string& directoryName,
 		const CreateProgressCallback& progressCallback) {
 
-		if (!Validate(sourceRootDir)) {
+		if (!FunkeProject::Validate(sourceRootDir)) {
 			throw std::runtime_error("Source is not a valid Funke project: " + sourceRootDir);
 		}
 
 		// Load the source so the duplicate inherits every setting (packages, build
 		// profiles, scene list, ...). Only the name and on-disk location change.
-		FunkeProject source = Load(sourceRootDir);
+		FunkeProject source = FunkeProject::Load(sourceRootDir);
 		const std::string oldName = source.Name;
 
 		const std::string targetDirName = directoryName.empty() ? newName : directoryName;

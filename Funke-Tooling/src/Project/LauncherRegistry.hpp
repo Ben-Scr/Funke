@@ -7,7 +7,7 @@
 
 namespace Funke {
 
-	class FUNKE_API LauncherRegistry {
+	class LauncherRegistry {
 	public:
 		void Load();
 		void Save();

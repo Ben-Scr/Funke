@@ -1,4 +1,5 @@
 #include "Systems/LauncherLayer.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
 #include "Utils/Process.hpp"
@@ -238,7 +239,7 @@ artifacts/
 				}
 
 				updateProgress(0.05f, "Creating project...");
-				FunkeProject project = FunkeProject::Create(name, location, directoryName,
+				FunkeProject project = ProjectTooling::Create(name, location, directoryName,
 					projectTemplate ? &*projectTemplate : nullptr, updateProgress);
 				project.BuildCompany = company;
 				if (!project.Save()) {
@@ -247,7 +248,7 @@ artifacts/
 
 				// Keep the isolated package workspace ready for source packages.
 				updateProgress(0.55f, "Preparing package workspace...");
-				FunkeProject::RegenerateResult regen = FunkeProject::RegeneratePackageWorkspaceForProject(project.RootDirectory);
+				ProjectTooling::RegenerateResult regen = ProjectTooling::RegeneratePackageWorkspaceForProject(project.RootDirectory);
 				if (!regen.Succeeded && regen.ExitCode != -1) {
 					FNK_WARN_TAG("Launcher", "Package workspace generation returned non-zero ({}); continuing anyway.", regen.ExitCode);
 				}
@@ -372,7 +373,7 @@ artifacts/
 
 			try {
 				FunkeProject duplicated =
-					FunkeProject::Duplicate(sourceRoot, newName, location, directoryName, updateProgress);
+					ProjectTooling::Duplicate(sourceRoot, newName, location, directoryName, updateProgress);
 
 				std::scoped_lock lock(m_DuplicateTask.Mutex);
 				m_DuplicateTask.Result = duplicated;

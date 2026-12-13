@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Build/GameBuilder.hpp"
 #include "Build/DotNetRuntimeBundle.hpp"
 #ifdef FNK_PLATFORM_WINDOWS
@@ -517,7 +518,7 @@ namespace Funke::GameBuilder {
 				if (!previous.empty() && previous == stamp
 					&& std::filesystem::exists(workspace / "Funke-Runtime" / "Funke-Runtime.vcxproj", ec)) return true;
 			}
-			const std::string premakePath = FunkeProject::GetPremakePath();
+			const std::string premakePath = ProjectTooling::GetPremakePath();
 			if (premakePath.empty()) {
 				FNK_WARN_TAG("Build", "premake5 was not found; cannot generate the '{}' runtime variant.", variant.Id);
 				return false;
@@ -546,7 +547,7 @@ namespace Funke::GameBuilder {
 			std::string config(configuration);
 			std::transform(config.begin(), config.end(), config.begin(),
 				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			std::vector<std::string> command{ FunkeProject::GetMakeProgram(), "-C", Path::ToUtf8(makeDirectory), "config=" + config,
+			std::vector<std::string> command{ ProjectTooling::GetMakeProgram(), "-C", Path::ToUtf8(makeDirectory), "config=" + config,
 				"-j" + std::to_string(std::max(1u, std::thread::hardware_concurrency() / 2)) };
 			command.insert(command.end(), targets.begin(), targets.end());
 			return Process::Run(command, makeDirectory, std::chrono::minutes(30));
@@ -1608,16 +1609,16 @@ namespace Funke::GameBuilder {
 		// Bundled C# packages also need workspace outputs for the export's configuration.
 		if (!projectLocalPackageManifests.empty() || hasManagedPackages) {
 			report(0.09f, "Compiling project packages");
-			const FunkeProject::RegenerateResult packageGeneration =
-				FunkeProject::RegeneratePackageWorkspaceForProject(project->RootDirectory);
+			const ProjectTooling::RegenerateResult packageGeneration =
+				ProjectTooling::RegeneratePackageWorkspaceForProject(project->RootDirectory);
 			if (!packageGeneration.Succeeded) {
 				FNK_ERROR_TAG("Build", "Project package generation failed: {}", packageGeneration.Output);
 				failBuild("Project package generation failed");
 				return result;
 			}
 
-			const FunkeProject::BuildResult packageBuild =
-				FunkeProject::BuildProjectPackages(project->RootDirectory, buildConfiguration, "x64");
+			const ProjectTooling::BuildResult packageBuild =
+				ProjectTooling::BuildProjectPackages(project->RootDirectory, buildConfiguration, "x64");
 			if (!packageBuild.Succeeded) {
 				FNK_ERROR_TAG("Build", "Project package compilation failed: {}", packageBuild.Output);
 				failBuild("Project package compilation failed");
@@ -1701,9 +1702,9 @@ namespace Funke::GameBuilder {
 #if defined(FNK_PLATFORM_WINDOWS)
 			const std::filesystem::path solutionPath =
 				std::filesystem::path(FunkeProject::GetEngineRootDir()) / "Funke.sln";
-			if (!FunkeProject::GetMSBuildPath().empty() && std::filesystem::exists(solutionPath)) {
+			if (!ProjectTooling::GetMSBuildPath().empty() && std::filesystem::exists(solutionPath)) {
 				report(0.40f, "Compiling native packages");
-				const FunkeProject::BuildResult packageBuild = FunkeProject::BuildSolutionTargets(
+				const ProjectTooling::BuildResult packageBuild = ProjectTooling::BuildSolutionTargets(
 					engineNativePackageTargets, buildConfiguration, "x64");
 				if (!packageBuild.Succeeded) {
 					FNK_ERROR_TAG("Build", "Native package compilation failed: {}", packageBuild.Output);
@@ -1794,7 +1795,7 @@ namespace Funke::GameBuilder {
 			const std::filesystem::path runtimeProject = engineRoot.empty()
 				? std::filesystem::path{}
 				: runtimeWorkspace / "Funke-Runtime" / "Funke-Runtime.vcxproj";
-			const std::string msbuildPath = FunkeProject::GetNativeMSBuildPath();
+			const std::string msbuildPath = ProjectTooling::GetNativeMSBuildPath();
 #if defined(FNK_PLATFORM_WINDOWS)
 			if (!runtimeProject.empty() && std::filesystem::exists(runtimeProject)) {
 				if (msbuildPath.empty()) {

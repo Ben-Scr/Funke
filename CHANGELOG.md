@@ -59,6 +59,8 @@ Release notes describe user-visible compatibility, reliability, and workflow cha
 
 ### Changed
 
+- **Smaller Windows games:** shipped (Dist) Windows builds use the graphics layer without its Vulkan backend: Direct3D 12 with Direct3D 11 as fallback. The engine DLL is about 1 MB smaller. A project set to **Vulkan** as render backend runs on Direct3D in a shipped Windows build and logs a warning; the editor and Development builds still offer Vulkan. [Player prerequisites](Github-Docs/Documentation/Editor/Building-and-Shipping.md#player-prerequisites)
+- **Editor tools left the engine DLL:** project creation, solution and package builds, the package manager with its registry and NuGet clients, and the Editor Bridge moved from `Funke-Engine.dll` into the new static library `Funke-Tooling`, which only the Editor, Launcher, CLI and tests link. Games no longer ship that code (about 0.5 MB).
 - **Project templates:** *Empty 2D* and *Empty 3D* are gone. **2D** and **3D** are now the empty starting points: a scene with a camera (plus a directional light in 3D), no sample objects and no `Assets/Help.md`. Their Launcher previews are editor screenshots. `funke create` and **New Scene** also start with a camera; a 3D-only project gets a 3D camera and a light.
 - With both world modules enabled and no saved choice, the Editor View opens in 3D when the startup scene has a 3D camera and no 2D camera.
 - `RectTransformUtility.ScreenPointToLocalPointInRectangle` and `GetMouseLocalPoint` used to assume a 1920×1080 screen and ignored the canvas scale, the anchors and the parent's rotation. They now map into the rect's real local space. Where the point cannot be mapped (no screen, world-space canvas, zero scale) they throw `InvalidOperationException`; the new `Try...` forms return false instead.
@@ -128,6 +130,7 @@ Measured on Windows (Ryzen 9 7900X, RX 7800 XT) with a sampling profiler; other 
 
 ### Agent development
 
+- Engine code that only tools use goes into `Funke-Tooling/` (static library, `Dependency.ToolingCommon`), not `Funke-Engine/`. `FunkeProject::Create`, `Duplicate`, `BuildStarterScene`, `BuildDefaultScene`, the solution / package build helpers and their `BuildResult` / `RegenerateResult` / `AutomateResult` are now `ProjectTooling::...` (`Project/ProjectTooling.hpp`). `scripts\dawn\SetupDawn.bat` also builds the Vulkan-free Dawn in `External/dawn/build-lean` (`DAWN_SKIP_LEAN=1` skips it); without it Dist links the full Dawn.
 - `scripts/benchmarks/performance/RunLoadScenes.py` measures three load scenes (sprites, lit 3D, animated characters) at three stages each, with warmup, repetitions and memory, and rejects runs whose scene is empty, culled or configured differently than requested. `Compare.py` accepts `--scope gpu`. [Load scenes](scripts/benchmarks/performance/README.md#load-scenes-prf-002)
 
 - `scripts\dev\Run.ps1 -App Launcher` can start on the New Project page (`-LauncherPage new-project`), open one dialog on the first project or the last template (`-LauncherDialog info|rename|duplicate|delete|delete-final|save-template|edit-template|delete-template|refresh-template|error|restart`) and show a theme without saving it (`-Theme dark|light`). Launcher dialogs are part of the main window now, so the normal screenshot shows them.

@@ -9,6 +9,7 @@
 #endif
 
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/EngineSdk.hpp"
 #include "Project/ManagedSdk.hpp"
 #include "Core/Version.hpp"
@@ -281,7 +282,7 @@ TEST_CASE("Package builds ignore the empty workspace utility but still require a
 		directory.Write(generated / "Pkg.Test.Native/Utility.vcxproj", "<Project />");
 		expectsNative = true;
 	}
-	const auto result = FunkeProject::BuildProjectPackages(Path::ToUtf8(project), "Release", "x64");
+	const auto result = ProjectTooling::BuildProjectPackages(Path::ToUtf8(project), "Release", "x64");
 	if (expectsNative) {
 		CHECK_FALSE(result.Succeeded);
 		CHECK(result.Output.find("Install the matching Native SDK component") != std::string::npos);
@@ -441,7 +442,7 @@ TEST_CASE("New project scaffold contains an empty scene and C# project without s
 			std::chrono::steady_clock::now().time_since_epoch().count()));
 	std::filesystem::create_directories(parent);
 
-	const FunkeProject project = FunkeProject::Create("StarterGame", Path::ToUtf8(parent));
+	const FunkeProject project = ProjectTooling::Create("StarterGame", Path::ToUtf8(parent));
 
 	CHECK(std::filesystem::is_regular_file(Path::FromUtf8(project.ProjectFilePath)));
 	CHECK(std::filesystem::is_regular_file(Path::FromUtf8(project.GetSceneFilePath(project.StartupScene))));

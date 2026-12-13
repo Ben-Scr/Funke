@@ -195,7 +195,7 @@ Minimum for the loader: `project.json` + `Assets/`. For scripts you also need th
 ```
 `engineVersion` is required whenever `projectFormatVersion` is set. Other keys get defaults.
 
-`<Name>.csproj` — copy exactly (from `FunkeProject::Create`):
+`<Name>.csproj` — copy exactly (from `ProjectTooling::Create`):
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>

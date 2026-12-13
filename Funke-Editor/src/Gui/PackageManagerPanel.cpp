@@ -9,6 +9,7 @@
 #include "Gui/ImGuiImplWebGPU.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/ScriptSystem.hpp"
@@ -1450,9 +1451,9 @@ namespace Funke {
 				state->Progress = 0.15f;
 			}
 
-			FunkeProject::AutomateResult automation;
+			ProjectTooling::AutomateResult automation;
 			try {
-				automation = FunkeProject::AutomateForProject(projectRoot, buildConfiguration, "x64",
+				automation = ProjectTooling::AutomateForProject(projectRoot, buildConfiguration, "x64",
 					[&state](float progress, std::string_view stage) {
 						std::scoped_lock lock(state->Mutex);
 						state->Progress = std::max(state->Progress, 0.05f + 0.9f * progress);
