@@ -51,7 +51,7 @@ namespace Funke {
 		std::string SlnPath;
 		std::string ProjectFilePath;
 		std::string EngineVersion;
-		static constexpr int k_CurrentProjectFormatVersion = 3;
+		static constexpr int k_CurrentProjectFormatVersion = 4;
 		int ProjectFormatVersion = k_CurrentProjectFormatVersion;
 		std::string PreservedProjectJson;
 
@@ -123,12 +123,13 @@ namespace Funke {
 		std::vector<std::string> Packages;
 
 		// Version 2 selects dimensions and physics independently; version 3 also selects the script
-		// languages. Legacy selections expand on load.
+		// languages; version 4 also selects Funke.TextShaping (older projects keep it). Legacy selections expand on load.
 		// Activation includes dependencies; an export may explicitly report a full-runtime fallback.
 		static constexpr std::string_view k_Module2D = "Funke.2D";
 		static constexpr std::string_view k_Module3D = "Funke.3D";
 		std::vector<std::string> Modules{ std::string(k_Module2D), std::string(k_Module3D),
-			std::string(EngineModules::k_IdCSharp), std::string(EngineModules::k_IdBolt) };
+			std::string(EngineModules::k_IdCSharp), std::string(EngineModules::k_IdBolt),
+			std::string(EngineModules::k_IdTextShaping) };
 		bool HasModule(std::string_view module) const {
 			for (const std::string& entry : EngineModules::Resolve(Modules)) {
 				if (entry == module) return true;

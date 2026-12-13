@@ -163,6 +163,9 @@ project "Funke-Engine"
     for _, language in ipairs(FunkeScriptLanguages) do
         RemoveFilesIfModuleDisabled(FunkeModules.Scripting and language.Enabled, language.sources)
     end
+    for _, feature in ipairs(FunkeRuntimeFeatures) do
+        RemoveFilesIfModuleDisabled(FunkeModules.Render and feature.Enabled, feature.sources)
+    end
     for _, featureModule in ipairs(FunkeFeatureModules) do
         RemoveFilesIfModuleDisabled(FunkeModules.Render and featureModule.Enabled,
             featureModule.sources)

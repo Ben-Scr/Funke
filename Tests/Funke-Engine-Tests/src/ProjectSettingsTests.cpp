@@ -67,7 +67,7 @@ TEST_CASE("FunkeProject threading settings round-trip and validate project JSON"
 		}
 	}
 	SUBCASE("counts are clamped safely and unknown settings survive edits") {
-		REQUIRE(File::WriteAllText(projectFile, R"({"projectFormatVersion":3,"name":"Threading","engineVersion":"2026.1.0","modules":[],"threading":{"workerCount":1e30,"physics3DWorkerCount":-1e30,"parallelParticles":false,"futureSetting":"kept"}})"));
+		REQUIRE(File::WriteAllText(projectFile, R"({"projectFormatVersion":4,"name":"Threading","engineVersion":"2026.1.0","modules":[],"threading":{"workerCount":1e30,"physics3DWorkerCount":-1e30,"parallelParticles":false,"futureSetting":"kept"}})"));
 		REQUIRE_MESSAGE(FunkeProject::TryLoad(root.string(), loaded, &error, false), error);
 		CHECK(loaded.Threading.WorkerCount == 32);
 		CHECK(loaded.Threading.Physics3DWorkerCount == -1);
@@ -443,7 +443,7 @@ TEST_CASE("FunkeProject validates module IDs without enabling optional modules o
 	} cleanup{ root, EngineModules::GetActiveIds() };
 	EngineModules::Configure({});
 	const std::string projectFile = Path::ToUtf8(root / "project.json");
-	const std::string prefix = R"({"projectFormatVersion":3,"name":"ModuleValidation","engineVersion":"2026.1.0")";
+	const std::string prefix = R"({"projectFormatVersion":4,"name":"ModuleValidation","engineVersion":"2026.1.0")";
 	for (const std::string& modules : { R"("Funke.2D")", "null", "{}", "[42]", "[null]", R"(["Funke.3d"])", R"([""])" }) {
 		CAPTURE(modules);
 		const std::string source = prefix + ",\"modules\":" + modules + "}";
@@ -920,33 +920,44 @@ TEST_CASE("FunkeProject format 3 selects the script languages and older projects
 	} cleanup{ root };
 	const std::string projectFile = Path::ToUtf8(root / "project.json");
 	const std::vector<std::string> both{ "Funke.2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt" };
+	// Formats before 4 also keep text shaping, which they always had.
+	const std::vector<std::string> legacyAll{ "Funke.2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt", "Funke.TextShaping" };
 	std::string error;
 
 	const std::string formatTwo = R"({"projectFormatVersion":2,"name":"Scripting","engineVersion":"2026.1.0","modules":["Funke.2D"]})";
 	REQUIRE(File::WriteAllText(projectFile, formatTwo));
 	FunkeProject legacy;
 	REQUIRE_MESSAGE(FunkeProject::TryLoad(Path::ToUtf8(root), legacy, &error, false), error);
-	CHECK(legacy.Modules == both);
+	CHECK(legacy.Modules == legacyAll);
 	CHECK(File::ReadAllText(projectFile) == formatTwo);
 
 	FunkeProject migrated;
 	REQUIRE_MESSAGE(FunkeProject::TryLoad(Path::ToUtf8(root), migrated, &error), error);
-	CHECK(migrated.ProjectFormatVersion == 3);
-	CHECK(migrated.Modules == both);
+	CHECK(migrated.ProjectFormatVersion == FunkeProject::k_CurrentProjectFormatVersion);
+	CHECK(migrated.Modules == legacyAll);
 	CHECK(File::ReadAllText(Path::ToUtf8(root / "project.json.pre-v2.bak")) == formatTwo);
 	Json::Value saved;
 	REQUIRE(Json::TryParse(File::ReadAllText(projectFile), saved));
-	CHECK(saved.FindMember("projectFormatVersion")->AsIntOr(-1) == 3);
+	CHECK(saved.FindMember("projectFormatVersion")->AsIntOr(-1) == FunkeProject::k_CurrentProjectFormatVersion);
 	REQUIRE(saved.FindMember("modules"));
-	CHECK(saved.FindMember("modules")->GetArray().size() == 3);
+	CHECK(saved.FindMember("modules")->GetArray().size() == 4);
 
 	REQUIRE(File::WriteAllText(projectFile,
 		R"({"projectFormatVersion":3,"name":"Scripting","engineVersion":"2026.1.0","modules":["Funke.2D","Funke.Scripting.Bolt"]})"));
 	FunkeProject boltOnly;
 	REQUIRE_MESSAGE(FunkeProject::TryLoad(Path::ToUtf8(root), boltOnly, &error, false), error);
-	CHECK(boltOnly.Modules == std::vector<std::string>{ "Funke.2D", "Funke.Scripting.Bolt" });
+	CHECK(boltOnly.Modules == std::vector<std::string>{ "Funke.2D", "Funke.Scripting.Bolt", "Funke.TextShaping" });
 	CHECK_FALSE(boltOnly.HasModule(EngineModules::k_IdCSharp));
 	CHECK(boltOnly.HasModule(EngineModules::k_IdBolt));
+
+	// From format 4 on, text shaping is only on when the project lists it.
+	REQUIRE(File::WriteAllText(projectFile,
+		R"({"projectFormatVersion":4,"name":"Scripting","engineVersion":"2026.1.0","modules":["Funke.2D","Funke.Scripting.Bolt"]})"));
+	FunkeProject current;
+	REQUIRE_MESSAGE(FunkeProject::TryLoad(Path::ToUtf8(root), current, &error, false), error);
+	CHECK_FALSE(current.HasModule(EngineModules::k_IdTextShaping));
+	REQUIRE(File::WriteAllText(projectFile,
+		R"({"projectFormatVersion":3,"name":"Scripting","engineVersion":"2026.1.0","modules":["Funke.2D","Funke.Scripting.Bolt"]})"));
 
 	CHECK_FALSE(boltOnly.HasScriptSources(".cs"));
 	CHECK(boltOnly.FindDisabledLanguageScripts().empty());

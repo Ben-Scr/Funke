@@ -103,7 +103,7 @@ TEST_CASE("EngineModules: diagnostics distinguish unknown disabled and unavailab
 	ModuleStateRestore restore;
 	EngineModules::Configure({});
 	const std::vector<std::string> selected{ "Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D",
-		"Funke.Scripting.CSharp", "Funke.Scripting.Bolt", "Funke.3d" };
+		"Funke.Scripting.CSharp", "Funke.Scripting.Bolt", "Funke.TextShaping", "Funke.3d" };
 	CHECK(EngineModules::GetStatus("Funke.3d", selected) == EngineModules::Status::Unknown);
 	CHECK(EngineModules::GetStatus("", selected) == EngineModules::Status::Unknown);
 	CHECK(EngineModules::GetStatusMessage("Funke.3d", EngineModules::Status::Unknown).find("correct the ID") != std::string::npos);
@@ -625,7 +625,12 @@ TEST_CASE("EngineModules: the scripting modules are known, name their variant su
 	// The physics expansion of version 1 selections leaves the script languages alone.
 	CHECK(EngineModules::ExpandLegacySelection({ "Funke.2D" }) == std::vector<std::string>{ "Funke.2D", "Funke.Physics2D" });
 	CHECK(EngineModules::GetKnownIds()
-		== "Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D, Funke.Scripting.CSharp, Funke.Scripting.Bolt");
+		== "Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D, Funke.Scripting.CSharp, Funke.Scripting.Bolt, Funke.TextShaping");
+	CHECK(EngineModules::FromId("Funke.TextShaping") == EngineModule::TextShaping);
+	CHECK(EngineModules::GetOption(EngineModule::TextShaping) == "textshaping");
+	CHECK(EngineModules::IsVariantSuffixModule(EngineModule::TextShaping));
+	CHECK_FALSE(EngineModules::IsScriptingModule(EngineModule::TextShaping));
+	CHECK(EngineModules::AddLegacyTextShaping({ "Funke.2D" }) == std::vector<std::string>{ "Funke.2D", "Funke.TextShaping" });
 
 	ModuleStateRestore restore;
 	EngineModules::Configure({ "Funke.Scripting.Bolt" });

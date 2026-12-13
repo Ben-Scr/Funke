@@ -46,7 +46,7 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
 ```jsonc
 {
   // Identity
-  "projectFormatVersion": 3,        // current schema; requires a valid engineVersion and an explicit "modules"
+  "projectFormatVersion": 4,        // current schema; requires a valid engineVersion and an explicit "modules"
   "name": "MyGame",
   "engineVersion": "…",              // FNK_VERSION at create time
 
@@ -102,10 +102,12 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
 
   // Engine modules ("Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D"; none = UI-only app). Physics is
   // separate: a dimension alone has no bodies/colliders. "Funke.Scripting.CSharp" and "Funke.Scripting.Bolt" switch
-  // the script languages on: in format 3 a project WITHOUT them runs no C# / Bolt scripts (no .NET runtime starts,
+  // the script languages on: a project WITHOUT them runs no C# / Bolt scripts (no .NET runtime starts,
   // exports ship none, `funke validate` errors on leftover .cs/.bolt files), so keep them when editing the list.
+  // "Funke.TextShaping" (off in new projects) shapes text with HarfBuzz: add it for Arabic/Hebrew/Indic/Thai text,
+  // right-to-left text or ligatures; without it text is one glyph per character, left to right.
   // Format 2+ requires the key; older projects expand on load (format 1: absent = all, dimension implies physics;
-  // format <= 2: both script languages added). See the modules table in Engine-Modules.md. The editor offers only these
+  // format <= 2: both script languages added; format <= 3: Funke.TextShaping added). See the modules table in Engine-Modules.md. The editor offers only these
   // modules' components; builds ship a runtime compiled without the others and refuse scenes that use them.
   // Only "Funke.3D" opens the Editor View in 3D mode. Edited via Package Manager > Engine Modules or
   // `funke package add|remove Funke.3D`; installing a package whose manifest lists `modules` adds them. See Github-Docs/Documentation/Engine-Core/Engine-Modules.md.

@@ -409,7 +409,7 @@ namespace Funke::GameBuilder {
 		};
 
 		// Same id as premake5.lua ResolveFunkeEngineVariant: v2-<world modules> when one is left out, else v2-all,
-		// then -no<language> for each script language the project does not use (v2-2d-nobolt).
+		// then -no<option> for each script language or runtime feature the project does not use (v2-2d-nobolt-notextshaping).
 		std::optional<RuntimeVariant> ResolveRuntimeVariant(const FunkeProject& project) {
 			RuntimeVariant variant;
 			std::string included;
@@ -419,7 +419,7 @@ namespace Funke::GameBuilder {
 				const std::string option(EngineModules::GetOption(module));
 				const bool used = project.HasModule(EngineModules::GetId(module));
 				if (!used) variant.PremakeOptions.push_back("--without-" + option);
-				if (EngineModules::IsScriptingModule(module)) {
+				if (EngineModules::IsVariantSuffixModule(module)) {
 					if (!used) languageSuffix += "-no" + option;
 				}
 				else if (used) included += (included.empty() ? "" : "-") + option;
@@ -431,10 +431,10 @@ namespace Funke::GameBuilder {
 			return variant;
 		}
 
-		// The variant id without its script language suffixes; empty when that leaves the full runtime (v2-all).
+		// The variant id without its script language and feature suffixes; empty when that leaves the full runtime (v2-all).
 		std::string WorldVariantId(std::string_view id) {
 			std::string world(id);
-			for (const std::string_view suffix : { "-nobolt", "-nocsharp" }) {
+			for (const std::string_view suffix : { "-nocsharp", "-nobolt", "-notextshaping" }) {
 				if (const size_t at = world.find(suffix); at != std::string::npos) world.erase(at, suffix.size());
 			}
 			return world == "v2-all" ? std::string{} : world;
@@ -2465,7 +2465,7 @@ namespace Funke::GameBuilder {
 			platformRequest.EntityBits = project->EntityBits;
 			for (const std::string& id : EngineModules::Resolve(project->Modules)) {
 				const std::optional<EngineModule> module = EngineModules::FromId(id);
-				if (!module || !EngineModules::IsScriptingModule(*module)) platformRequest.Modules.push_back(id);
+				if (!module || !EngineModules::IsVariantSuffixModule(*module)) platformRequest.Modules.push_back(id);
 			}
 			if (managedScripting) platformRequest.Scripting.emplace_back("csharp");
 			if (project->HasModule(EngineModules::k_IdBolt)) platformRequest.Scripting.emplace_back("bolt");

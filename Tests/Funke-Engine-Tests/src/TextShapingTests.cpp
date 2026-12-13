@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Core/EngineModules.hpp"
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/TextLayout.hpp"
 #include "Graphics/Text/TextShaping.hpp"
@@ -225,4 +226,50 @@ TEST_CASE("Bidi carets, clicks and selections follow where characters are drawn"
 	const std::string para = "\xD8\xA8\xD8\xA8 \xD8\xA8\xD8\xA8";
 	const float second = TextShaping::MeasureRange(*font, para, 5, para.size(), 0.0f, false);
 	CHECK(TextShaping::CaretX(*font, para, { 5, para.size() }, 5, 0.0f, false) == doctest::Approx(second));
+}
+
+TEST_CASE("Without Funke.TextShaping text is laid out one glyph per character, left to right") {
+	struct ShapingOff {
+		ShapingOff() {
+			std::vector<std::string> ids = EngineModules::GetActiveIds();
+			std::erase(ids, std::string(EngineModules::k_IdTextShaping));
+			EngineModules::Configure(ids);
+		}
+		~ShapingOff() { EngineModules::ActivateAllCompiled(); }
+	} off;
+	REQUIRE_FALSE(EngineModules::IsActive(EngineModule::TextShaping));
+
+	auto font = LoadShippedFont("IBMPlexSansCondensed-Regular.ttf");
+	// No ligature: two clusters with the plain letters' advances.
+	const ShapedText& fi = font->Shape("fi");
+	REQUIRE(fi.Clusters.size() == 2);
+	REQUIRE(fi.Glyphs.size() == 2);
+	CHECK(fi.Clusters[0].End == 1);
+	CHECK(fi.Clusters[1].Begin == 1);
+	CHECK(fi.Clusters[0].Advance == doctest::Approx(font->GetGlyph('f')->XAdvance + font->GetKerning('f', 'i')));
+	CHECK(fi.Clusters[1].Advance == doctest::Approx(font->GetGlyph('i')->XAdvance));
+	CHECK(font->GetGlyphName(178).empty());
+
+	// Kerning still applies, on the first character of the pair.
+	const ShapedText& av = font->Shape("AV");
+	REQUIRE(av.Clusters.size() == 2);
+	CHECK(av.Clusters[0].Advance == doctest::Approx(font->GetGlyph('A')->XAdvance + font->GetKerning('A', 'V')));
+
+	// Line breaks stay empty clusters that end a line.
+	const ShapedText& lines = font->Shape("a\nb");
+	REQUIRE(lines.Clusters.size() == 3);
+	CHECK(lines.Clusters[1].LineBreak);
+	CHECK(lines.Clusters[1].GlyphCount == 0);
+
+	// Arabic keeps logical order and isolated forms: three left-to-right clusters.
+	auto arabicFont = LoadShippedFont("Rubik-Variable.ttf");
+	const ShapedText& arabic = arabicFont->Shape("\xD8\xA8\xD8\xA8\xD8\xA8");
+	REQUIRE(arabic.Clusters.size() == 3);
+	for (const ShapedCluster& cluster : arabic.Clusters) {
+		CHECK(cluster.Level == 0);
+		CHECK_FALSE(cluster.RightToLeft);
+		CHECK(cluster.GlyphCount == 1);
+	}
+	CHECK(arabic.Clusters[0].Begin == 0);
+	CHECK(arabic.Clusters[2].Begin == 4);
 }

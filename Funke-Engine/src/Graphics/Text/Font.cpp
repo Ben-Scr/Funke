@@ -2,6 +2,7 @@
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/FontManager.hpp"
 
+#include "Core/EngineModules.hpp"
 #include "Core/Log.hpp"
 #include "Core/PlatformDetection.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
@@ -15,8 +16,10 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <stb_truetype.h>
 
+#if FUNKE_WITH_TEXTSHAPING
 #include <hb.h>
 #include <SheenBidi/SheenBidi.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -581,11 +584,16 @@ namespace Funke {
 	struct FontShaping {
 		// The blob reads these bytes in place; holding them keeps that valid even if the Font drops its buffer first.
 		std::shared_ptr<const std::vector<uint8_t>> Bytes;
+#if FUNKE_WITH_TEXTSHAPING
 		hb_blob_t* Blob = nullptr;
 		hb_face_t* Face = nullptr;
 		// Default scale (units per em): positions come back in font units and are scaled like stb's metrics.
 		hb_font_t* HbFont = nullptr;
 		hb_buffer_t* Buffer = nullptr;
+		bool HasFace() const { return HbFont != nullptr; }
+#else
+		bool HasFace() const { return false; }
+#endif
 		// One cache per TextDirection: the same string shapes differently under another base direction.
 		std::array<std::unordered_map<std::string, ShapedText, StringHash, std::equal_to<>>, 3> Caches;
 		uint64_t FallbackRevision = 0;
@@ -599,10 +607,12 @@ namespace Funke {
 		FontShaping(const FontShaping&) = delete;
 		FontShaping& operator=(const FontShaping&) = delete;
 		~FontShaping() {
+#if FUNKE_WITH_TEXTSHAPING
 			if (Buffer) hb_buffer_destroy(Buffer);
 			if (HbFont) hb_font_destroy(HbFont);
 			if (Face) hb_face_destroy(Face);
 			if (Blob) hb_blob_destroy(Blob);
+#endif
 		}
 	};
 
@@ -804,7 +814,9 @@ namespace Funke {
 	FontShaping& Font::GetShaping() const {
 		if (!m_Shaping) {
 			m_Shaping = std::make_unique<FontShaping>();
-			if (m_TtfBuffer && !m_TtfBuffer->empty()) {
+#if FUNKE_WITH_TEXTSHAPING
+			// A project without Funke.TextShaping never creates the HarfBuzz face.
+			if (m_TtfBuffer && !m_TtfBuffer->empty() && EngineModules::IsActive(EngineModule::TextShaping)) {
 				FontShaping& shaping = *m_Shaping;
 				shaping.Bytes = m_TtfBuffer;
 				shaping.Blob = hb_blob_create(reinterpret_cast<const char*>(shaping.Bytes->data()),
@@ -813,6 +825,7 @@ namespace Funke {
 				shaping.HbFont = hb_font_create(shaping.Face);
 				shaping.Buffer = hb_buffer_create();
 			}
+#endif
 		}
 		return *m_Shaping;
 	}
@@ -825,10 +838,15 @@ namespace Funke {
 	}
 
 	std::string Font::GetGlyphName(uint32_t glyphIndex) const {
+#if FUNKE_WITH_TEXTSHAPING
 		const FontShaping& shaping = GetShaping();
 		char name[128]{};
 		if (!shaping.HbFont || !hb_font_get_glyph_name(shaping.HbFont, glyphIndex, name, sizeof(name))) return {};
 		return name;
+#else
+		(void)glyphIndex;
+		return {};
+#endif
 	}
 
 	const GlyphMetrics* Font::GetGlyphByIndex(uint32_t glyphIndex) const {
@@ -874,6 +892,11 @@ namespace Funke {
 	}
 
 	void Font::ShapeText(std::string_view text, TextDirection direction, ShapedText& out) const {
+#if FUNKE_WITH_TEXTSHAPING
+		if (!EngineModules::IsActive(EngineModule::TextShaping)) {
+			ShapeTextSimple(text, direction, out);
+			return;
+		}
 		out.Clusters.clear();
 		out.Glyphs.clear();
 		FontShaping& shaping = GetShaping();
@@ -1067,6 +1090,84 @@ namespace Funke {
 			for (size_t c = runFirstCluster; c < out.Clusters.size(); ++c) {
 				out.Clusters[c].End = c + 1 < out.Clusters.size() ? out.Clusters[c + 1].Begin : runEnd;
 			}
+		}
+#else
+		ShapeTextSimple(text, direction, out);
+#endif
+	}
+
+	namespace {
+		// Scripts that only render correctly when shaped (joining, reordering, marks) or laid out right to left.
+		bool NeedsComplexShaping(uint32_t codepoint) {
+			return (codepoint >= 0x0590 && codepoint <= 0x08FF)      // Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic
+				|| (codepoint >= 0x0900 && codepoint <= 0x0DFF)      // Indic scripts, Sinhala
+				|| (codepoint >= 0x0E00 && codepoint <= 0x0FFF)      // Thai, Lao, Tibetan
+				|| (codepoint >= 0x1000 && codepoint <= 0x109F)      // Myanmar
+				|| (codepoint >= 0x1780 && codepoint <= 0x17FF)      // Khmer
+				|| (codepoint >= 0xFB1D && codepoint <= 0xFDFF)      // Hebrew and Arabic presentation forms
+				|| (codepoint >= 0xFE70 && codepoint <= 0xFEFF);     // Arabic presentation forms B
+		}
+	}
+
+	void Font::ShapeTextSimple(std::string_view text, TextDirection direction, ShapedText& out) const {
+		out.Clusters.clear();
+		out.Glyphs.clear();
+		bool needsShaping = direction == TextDirection::RightToLeft;
+		uint32_t run = 0;
+		uint32_t previous = 0;
+		for (size_t i = 0; i < text.size();) {
+			uint32_t codepoint = 0;
+			int length = 0;
+			if (!TextEncoding::DecodeUtf8(text, i, codepoint, length)) break;
+			ShapedCluster cluster;
+			cluster.Begin = static_cast<uint32_t>(i);
+			cluster.End = static_cast<uint32_t>(i + static_cast<size_t>(length));
+			cluster.FirstGlyph = static_cast<uint32_t>(out.Glyphs.size());
+			i += static_cast<size_t>(length);
+			// Line breaks, tabs and other controls draw nothing and end the kerning pair, as in the shaped layout.
+			if (codepoint < 32 || (codepoint >= 127 && codepoint < 160)) {
+				cluster.Run = ++run;
+				cluster.LineBreak = codepoint == '\n';
+				out.Clusters.push_back(cluster);
+				++run;
+				previous = 0;
+				continue;
+			}
+			needsShaping = needsShaping || NeedsComplexShaping(codepoint);
+			cluster.Run = run;
+			const Font& source = *GetGlyphSource(codepoint);
+			ShapedGlyph glyph;
+			glyph.GlyphIndex = source.GetGlyphIndex(codepoint);
+			glyph.Metrics = GetGlyph(codepoint);
+			if (glyph.Metrics) glyph.Advance = glyph.Metrics->XAdvance;
+			else if (glyph.GlyphIndex != 0 && !source.m_StbFontInfoStorage.empty()) {
+				// Not rasterized yet (no GPU, or a full cache): the advance comes from the font, as HarfBuzz's does.
+				int advance = 0;
+				stbtt_GetGlyphHMetrics(reinterpret_cast<const stbtt_fontinfo*>(source.m_StbFontInfoStorage.data()),
+					static_cast<int>(glyph.GlyphIndex), &advance, nullptr);
+				const float ratio = source.m_PixelSize > 0.0f ? m_PixelSize / source.m_PixelSize : 1.0f;
+				glyph.Advance = static_cast<float>(advance) * source.m_StbScale * ratio;
+			}
+			if (glyph.Metrics || glyph.Advance != 0.0f) {
+				// Kerning widens the previous character, where HarfBuzz puts it too.
+				if (previous != 0 && !out.Clusters.empty() && out.Clusters.back().GlyphCount > 0) {
+					if (const float kerning = GetKerning(previous, codepoint); kerning != 0.0f) {
+						out.Clusters.back().Advance += kerning;
+						out.Glyphs.back().Advance += kerning;
+					}
+				}
+				cluster.Advance = glyph.Advance;
+				cluster.GlyphCount = 1;
+				out.Glyphs.push_back(glyph);
+			}
+			out.Clusters.push_back(cluster);
+			previous = codepoint;
+		}
+		static std::atomic<bool> s_Warned{ false };
+		if (needsShaping && !s_Warned.exchange(true)) {
+			FNK_CORE_WARN_TAG("Text", "Text uses a script that needs shaping (Arabic, Hebrew, Indic, Thai, ...) or right-to-left "
+				"direction, but the project does not enable the Funke.TextShaping module, so it is drawn one glyph per "
+				"character, left to right. Enable it in Package Manager > Engine Modules or with 'funke package add Funke.TextShaping'.");
 		}
 	}
 

@@ -606,6 +606,8 @@ namespace Funke {
 		const std::optional<EngineModule> removed = EngineModules::FromId(moduleId);
 		result.Message = "Removed " + moduleId + (removed && EngineModules::IsScriptingModule(*removed)
 			? " (applies after an editor reload; its scripts stay in the project but no longer run)."
+			: removed == EngineModule::TextShaping
+			? " (applies after an editor reload; text is laid out one glyph per character, left to right)."
 			: " (applies after an editor reload; scenes keep its components).");
 		FNK_INFO_TAG("FunkePackages", "{}", result.Message);
 		return result;

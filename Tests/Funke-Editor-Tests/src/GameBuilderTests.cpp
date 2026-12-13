@@ -176,6 +176,8 @@ TEST_CASE("Installed export without a language-free runtime keeps the language, 
 	const auto world = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nobolt", true);
 	CHECK(world.Directory == reduced);
 	CHECK(world.Variant == "v2-2d");
+	const auto plain = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nobolt-notextshaping", true);
+	CHECK(plain.Variant == "v2-2d");
 	const auto all = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-all-nocsharp-nobolt", true);
 	CHECK(all.Succeeded());
 	CHECK(all.Directory == full);

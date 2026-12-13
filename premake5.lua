@@ -32,6 +32,16 @@ for _, language in ipairs(FunkeScriptLanguages) do
     }
 end
 
+-- Runtime features (Funke.TextShaping), key "features": left out like a language, by a -no<option> id suffix.
+FunkeRuntimeFeatures = json.decode(io.readfile(path.join(ROOT_DIR, "Funke-Engine/EngineModules.json"))).features
+for _, feature in ipairs(FunkeRuntimeFeatures) do
+    newoption
+    {
+        trigger = "without-" .. feature.option,
+        description = "Build a runtime variant without the " .. feature.id .. " runtime feature (isolated workspace under premake/generated/variant-*)."
+    }
+end
+
 local function ResolveFunkeEngineVariant()
     local byId = {}
     for _, featureModule in ipairs(FunkeFeatureModules) do
@@ -54,6 +64,10 @@ local function ResolveFunkeEngineVariant()
     for _, language in ipairs(FunkeScriptLanguages) do
         language.Enabled = not _OPTIONS["without-" .. language.option]
         if not language.Enabled then languageSuffix = languageSuffix .. "-no" .. language.option end
+    end
+    for _, feature in ipairs(FunkeRuntimeFeatures) do
+        feature.Enabled = not _OPTIONS["without-" .. feature.option]
+        if not feature.Enabled then languageSuffix = languageSuffix .. "-no" .. feature.option end
     end
     if languageSuffix == "" then return worldId end
     return (worldId or "v2-all") .. languageSuffix
@@ -85,6 +99,15 @@ function IsFunkeScriptLanguageEnabled(languageName)
         end
     end
     error("Unknown script language '" .. tostring(languageName) .. "'")
+end
+
+function IsFunkeRuntimeFeatureEnabled(featureId)
+    for _, feature in ipairs(FunkeRuntimeFeatures) do
+        if feature.id == featureId then
+            return feature.Enabled
+        end
+    end
+    error("Unknown runtime feature '" .. tostring(featureId) .. "'")
 end
 
 function IsFunkeFeatureModuleEnabled(moduleId)
@@ -336,6 +359,7 @@ local function ResolveFunkeModules()
     modules.Physics3D = modules.Physics and modules.ThreeD and IsFunkeFeatureModuleEnabled("Funke.Physics3D")
     modules.CSharp = modules.Scripting and IsFunkeScriptLanguageEnabled("csharp")
     modules.Bolt = modules.Scripting and IsFunkeScriptLanguageEnabled("bolt")
+    modules.TextShaping = modules.Render and IsFunkeRuntimeFeatureEnabled("Funke.TextShaping")
 
     return modules
 end
@@ -532,6 +556,7 @@ function GetFunkeModuleDefines()
         "FUNKE_WITH_PHYSICS3D=" .. (FunkeModules.Physics3D and "1" or "0"),
         "FUNKE_WITH_CSHARP=" .. (FunkeModules.CSharp and "1" or "0"),
         "FUNKE_WITH_BOLT=" .. (FunkeModules.Bolt and "1" or "0"),
+        "FUNKE_WITH_TEXTSHAPING=" .. (FunkeModules.TextShaping and "1" or "0"),
         "FUNKE_ENTITY_BITS=" .. tostring(GetFunkeEntityBits()),
         -- Shrink magic_enum's default reflection window [-128, 127] -> [-1, 64].
         -- All engine-side reflected enums are small `enum class : uint8_t`

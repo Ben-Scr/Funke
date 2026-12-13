@@ -89,6 +89,12 @@
 #define FUNKE_WITH_BOLT FUNKE_WITH_SCRIPTING
 #endif
 
+// Complex text shaping (EngineModules.json "features"): HarfBuzz + SheenBidi. Without it Font::Shape lays out one
+// glyph per codepoint, left to right.
+#ifndef FUNKE_WITH_TEXTSHAPING
+#define FUNKE_WITH_TEXTSHAPING FUNKE_WITH_RENDER
+#endif
+
 #if (FUNKE_WITH_CSHARP || FUNKE_WITH_BOLT) && !FUNKE_WITH_SCRIPTING
 #error Script languages require the scripting module
 #endif

@@ -116,5 +116,16 @@
         "src/Scripting/Bolt/**"
       ]
     }
+  ],
+  "//features": "Runtime features (project.json modules). A build without one drops these sources and compiles with <define>=0; the variant id gets -no<option> like a script language. premake: --without-<option>. CMake builds keep them compiled; an inactive one only stops being used.",
+  "features": [
+    {
+      "id": "Funke.TextShaping",
+      "define": "FUNKE_WITH_TEXTSHAPING",
+      "option": "textshaping",
+      "sources": [
+        "src/Graphics/Text/HarfBuzzBuild.cpp"
+      ]
+    }
   ]
 }

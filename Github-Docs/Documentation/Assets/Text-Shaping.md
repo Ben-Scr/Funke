@@ -7,7 +7,18 @@ Text Renderers, UI text and input fields shape their text with [HarfBuzz](https:
 - **Contextual forms:** Arabic letters join and take their initial, medial, final or isolated form; other scripts that need contextual forms get them too.
 - **Mark positioning:** combining accents (`e` + U+0301), Hebrew points and Arabic vowel marks sit on the letter they belong to.
 
-There is nothing to turn on. Every Text Renderer shapes its text, plain and rich text alike, with whatever features its font provides. A font without OpenType tables still lays out character by character, as before.
+Shaping is the engine module `Funke.TextShaping`. Projects created before December 13, 2026 (project format 3 and older) keep it on; **new projects start with it off**. Turn it on in **Package Manager › Engine Modules** or with `funke package add Funke.TextShaping` when the game shows Arabic, Hebrew, Indic, Thai or other scripts that need shaping, right-to-left text, or relies on ligatures. With it on, every Text Renderer shapes its text, plain and rich text alike, with whatever features its font provides. A font without OpenType tables still lays out character by character.
+
+## Without Funke.TextShaping
+
+Text is laid out one glyph per character, left to right, in the order it is written:
+
+- Kerning and [font fallbacks](Font-Fallbacks.md) still work.
+- There are no ligatures, no Arabic joining forms, no reordering for Indic scripts and no mark positioning.
+- The bidirectional algorithm does not run; **Direction › Right to Left** has no effect.
+- The first text that needs shaping logs a warning naming the module.
+
+Exports leave HarfBuzz and SheenBidi out of desktop builds (`-notextshaping` runtime variants), about 1.2 MB less engine code. Android, iOS and Web builds keep the code compiled but do not use it. The editor follows the project's setting, so the Game View shows what the game will show.
 
 ## What uses the shaped text
 

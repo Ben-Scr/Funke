@@ -1,6 +1,6 @@
 # Engine Modules
 
-World rendering, physics and the two script languages are separate optional modules. A project's `modules` selection activates compiled features; it cannot add code missing from the installed engine.
+World rendering, physics, the two script languages and complex text shaping are separate optional modules. A project's `modules` selection activates compiled features; it cannot add code missing from the installed engine.
 
 | Module | Features | Requires |
 | --- | --- | --- |
@@ -10,21 +10,24 @@ World rendering, physics and the two script languages are separate optional modu
 | `Funke.Physics3D` | Jolt bodies, colliders, queries, events and interpolation | `Funke.3D` |
 | `Funke.Scripting.CSharp` | C# scripts, C# Data Assets and packages with a C# layer | Core |
 | `Funke.Scripting.Bolt` | [Bolt scripts](../Scripting/Bolt.md) | Core |
+| `Funke.TextShaping` | [Text shaping](../Assets/Text-Shaping.md) with HarfBuzz and SheenBidi: ligatures, Arabic, Hebrew and Indic scripts, right-to-left text. Off in new projects | Core |
 
 UI, audio, input, assets, native C++ scripts and the general fixed-update lifecycle remain available without world physics or a script language. See [Script languages](#script-languages) for what the two scripting modules switch off. `modules: []` selects the Application/UI runtime, not the separate minimal `core` build profile. Each dimension can be absent, present without physics, or present with physics: nine combinations in total. Selecting physics automatically includes its dimension; selecting a dimension does not enable physics.
 
 ## Project selection and migration
 
-New projects use project format **3** and explicitly store `modules`, including the script languages. These are excerpts of `project.json`; each row describes a separate project:
+New projects use project format **4** and explicitly store `modules`, including the script languages and `Funke.TextShaping` when it is on. These are excerpts of `project.json`; each row describes a separate project:
 
 | Project | `projectFormatVersion` | `modules` |
 | --- | --- | --- |
-| 2D rendering with C# and Bolt | 3 | `["Funke.2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt"]` |
-| 2D with physics, C# only | 3 | `["Funke.2D", "Funke.Physics2D", "Funke.Scripting.CSharp"]` |
-| 3D rendering, Bolt only | 3 | `["Funke.3D", "Funke.Scripting.Bolt"]` |
-| 3D with physics, no script language | 3 | `["Funke.3D", "Funke.Physics3D"]` |
+| 2D rendering with C# and Bolt | 4 | `["Funke.2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt"]` |
+| 2D with physics, C# only, Arabic text | 4 | `["Funke.2D", "Funke.Physics2D", "Funke.Scripting.CSharp", "Funke.TextShaping"]` |
+| 3D rendering, Bolt only | 4 | `["Funke.3D", "Funke.Scripting.Bolt"]` |
+| 3D with physics, no script language | 4 | `["Funke.3D", "Funke.Physics3D"]` |
 
 Mixed worlds can enable both dimensions and either, both or neither physics module. IDs are case-sensitive; unknown IDs and malformed lists fail validation. The **2D** (`Funke.2D`) and **3D** (`Funke.3D`) project templates enable the corresponding world and physics modules and contain only a camera; 3D also includes a directional light. All shipped templates are script-free.
+
+Loading a project of format 3 or older adds `Funke.TextShaping`, because those projects always shaped their text. The migration backs up the original as `project.json.pre-v3.bak` before saving version 4, and an older editor refuses a version 4 project. Templates do not add it: a project created from a template has text shaping only when the template's `modules` list names it.
 
 Loading a project of format 2 or older adds both scripting modules, because those projects always ran both languages. The migration backs up the original as `project.json.pre-v2.bak` before saving version 3, and an older editor refuses a version 3 project. Remove a language afterwards if the project does not use it.
 

@@ -170,6 +170,8 @@ namespace Funke {
         mutable std::unique_ptr<FontShaping> m_Shaping;
         FontShaping& GetShaping() const;
         void ShapeText(std::string_view text, TextDirection direction, ShapedText& out) const;
+        // Without Funke.TextShaping: one cluster per character, left to right, kerned.
+        void ShapeTextSimple(std::string_view text, TextDirection direction, ShapedText& out) const;
     };
 
 }
