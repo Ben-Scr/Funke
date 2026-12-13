@@ -743,10 +743,13 @@ jobs:
           make config=dist verbose=1 -j"$(nproc)" Funke-Runtime
           make config=release verbose=1 -j"$(nproc)" Funke-Engine Funke-Managed Funke-Runtime Funke-Editor Funke-CLI Funke-Launcher
 
-      # web-export-smoke stages its Web exports with this funke (tar keeps the executable bits).
+      # web-export-smoke stages its Web exports with this funke (tar keeps the executable bits);
+      # `funke create` copies Funke-ScriptCore from the sibling bin folder into each project.
       - name: Pack funke CLI for the Web export lane
         if: ${{ !inputs.linux_core_only }}
-        run: tar -C bin/Release-linux-x86_64 -czf "$RUNNER_TEMP/funke-cli-linux-x64.tar.gz" Funke-CLI
+        run: |
+          test -f bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
+          tar -C bin/Release-linux-x86_64 -czf "$RUNNER_TEMP/funke-cli-linux-x64.tar.gz" Funke-CLI Funke-ScriptCore
 
       - name: Upload funke CLI for the Web export lane
         if: ${{ !inputs.linux_core_only }}
@@ -1423,6 +1426,7 @@ jobs:
           mkdir -p bin/Release-linux-x86_64
           tar -C bin/Release-linux-x86_64 -xzf "$RUNNER_TEMP/funke-cli/funke-cli-linux-x64.tar.gz"
           bin/Release-linux-x86_64/Funke-CLI/funke --version
+          test -f bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
 
       - name: Web exports in headless Chrome on SwiftShader
         id: web
