@@ -805,6 +805,14 @@ namespace Funke {
 			EditorUI::Tooltip("Includes the installed .NET runtime so players do not need to install .NET.\n"
 				"Turn off for smaller downloads when your installer provides .NET separately.");
 			ImGui::PopID();
+			if (profile.BundleDotNetRuntime) {
+				ImGui::PushID("TrimDotNetRuntime");
+				ImGuiUtils::BeginInspectorFieldRow("Trim .NET Runtime");
+				if (ImGuiUtils::Switch("##Value", &profile.TrimDotNetRuntime)) SaveSelected();
+				EditorUI::Tooltip("Leaves out the parts of .NET the game's scripts and packages never use (about 70 MB less).\n"
+					"Turn off if a script reaches .NET types only by name or reflection and fails in the export.");
+				ImGui::PopID();
+			}
 		}
 
 		ImGui::PushID("Configuration");

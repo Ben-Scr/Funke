@@ -212,20 +212,66 @@ TEST_CASE("Installed macOS export requires the shared .NET host") {
 }
 #endif
 
+namespace {
+	// A minimal PE32+ image: DOS header, PE signature, COFF header and an optional header whose CLI data directory
+	// (index 14) is set for a .NET assembly and empty for a native DLL.
+	void WriteFakePe(const std::filesystem::path& path, bool managed) {
+		std::vector<uint8_t> bytes(0x80 + 24 + 240, 0);
+		bytes[0] = 'M'; bytes[1] = 'Z';
+		bytes[60] = 0x80;
+		bytes[0x80] = 'P'; bytes[0x81] = 'E';
+		const size_t optional = 0x80 + 24;
+		bytes[optional] = 0x0b; bytes[optional + 1] = 0x02;
+		if (managed) bytes[optional + 112 + 14 * 8 + 1] = 0x20;
+		std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+	}
+}
+
+TEST_CASE("The .NET runtime trimmer tells assemblies from native DLLs and leaves the runtime alone when it cannot trim") {
+	TempProject temp;
+	WriteFakePe(temp.Root / "Game.dll", true);
+	WriteFakePe(temp.Root / "native.dll", false);
+	REQUIRE(File::WriteAllText(Path::ToUtf8(temp.Root / "notes.dll"), "not a PE file"));
+	CHECK(DotNetRuntimeBundle::IsManagedAssembly(temp.Root / "Game.dll"));
+	CHECK_FALSE(DotNetRuntimeBundle::IsManagedAssembly(temp.Root / "native.dll"));
+	CHECK_FALSE(DotNetRuntimeBundle::IsManagedAssembly(temp.Root / "notes.dll"));
+	CHECK_FALSE(DotNetRuntimeBundle::IsManagedAssembly(temp.Root / "missing.dll"));
+	const std::string rid = DotNetRuntimeBundle::HostRuntimeIdentifier();
+	CHECK((rid.ends_with("-x64") || rid.ends_with("-arm64")));
+
+	DotNetRuntimeBundle::TrimResult result;
+	std::string error;
+	// No staged framework.
+	CHECK_FALSE(DotNetRuntimeBundle::TrimFramework(temp.Root, temp.Root / "dotnet", temp.Root / "work", {}, result, error));
+	CHECK_FALSE(error.empty());
+
+	// A framework but no assemblies outside it: nothing to trim for, and the framework stays as it was.
+	TempProject empty;
+	const auto framework = empty.Root / "dotnet" / "shared" / "Microsoft.NETCore.App" / "10.0.1";
+	std::filesystem::create_directories(framework);
+	WriteFakePe(framework / "System.Runtime.dll", true);
+	CHECK_FALSE(DotNetRuntimeBundle::TrimFramework(empty.Root, empty.Root / "dotnet", empty.Root / "work", {}, result, error));
+	CHECK(error.find("no .NET assemblies") != std::string::npos);
+	CHECK(std::filesystem::is_regular_file(framework / "System.Runtime.dll"));
+}
+
 TEST_CASE("Build profiles include .NET by default and preserve the explicit opt out") {
 	TempProject temp;
 	const auto file = Path::ToUtf8(temp.Root / "BuildProfiles" / "Runtime.build");
 	REQUIRE(File::WriteAllText(file, R"({"name":"Runtime","platform":"Windows"})"));
 	auto profile = FunkeBuildProfile::Load(file);
 	CHECK(profile.BundleDotNetRuntime);
+	CHECK(profile.TrimDotNetRuntime);
 	CHECK_FALSE(profile.BundleAssets);
 	CHECK_FALSE(profile.CompressAssetBundles);
 	CHECK(profile.BundleCompression == AssetBundleCompression::LZ4);
 	profile.BundleDotNetRuntime = false;
+	profile.TrimDotNetRuntime = false;
 	profile.BundleAssets = true;
 	profile.CompressAssetBundles = true;
 	REQUIRE(profile.Save(file));
 	CHECK_FALSE(FunkeBuildProfile::Load(file).BundleDotNetRuntime);
+	CHECK_FALSE(FunkeBuildProfile::Load(file).TrimDotNetRuntime);
 	CHECK(FunkeBuildProfile::Load(file).BundleAssets);
 	CHECK(FunkeBuildProfile::Load(file).CompressAssetBundles);
 }

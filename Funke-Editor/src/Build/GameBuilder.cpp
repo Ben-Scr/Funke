@@ -1257,6 +1257,7 @@ namespace Funke::GameBuilder {
 		outRequest.PlatformPackage = BuildPlatformSupport::GetPackage(activeProfile.Platform);
 		outRequest.PlatformOptions = activeProfile.PlatformOptions;
 		outRequest.BundleDotNetRuntime = activeProfile.BundleDotNetRuntime;
+		outRequest.TrimDotNetRuntime = activeProfile.TrimDotNetRuntime;
 		outRequest.BundleAssets = activeProfile.BundleAssets;
 		outRequest.CompressAssetBundles = activeProfile.BundleAssets && activeProfile.CompressAssetBundles;
 		outRequest.BundleCompression = activeProfile.BundleCompression;
@@ -2370,6 +2371,24 @@ namespace Funke::GameBuilder {
 			}
 			if (copiedPackages > 0) {
 				FNK_INFO_TAG("Build", "Native packages: {} library file(s) staged under Packages/.", copiedPackages);
+			}
+		}
+
+		// After the game and package assemblies are staged: they are what the framework is trimmed for.
+		if (managedScripting && !platformPackageBuild && request.BundleDotNetRuntime && request.TrimDotNetRuntime
+			&& std::filesystem::is_directory(contentDir / "dotnet")) {
+			report(0.75f, "Trimming .NET runtime");
+			DotNetRuntimeBundle::TrimOptions trimOptions;
+			trimOptions.KeepDiagnostics = buildConfiguration == "Debug";
+			DotNetRuntimeBundle::TrimResult trim;
+			std::string trimError;
+			const std::filesystem::path trimDirectory = Path::FromUtf8(project->RootDirectory) / ".funke" / "build" / "dotnet-trim";
+			if (!DotNetRuntimeBundle::TrimFramework(contentDir, contentDir / "dotnet", trimDirectory, trimOptions, trim, trimError)) {
+				FNK_WARN_TAG("Build", "Shipping the full .NET runtime; trimming it failed: {}", trimError);
+			}
+			else {
+				FNK_INFO_TAG("Build", "Trimmed the .NET runtime for {} assemblies{}: {:.1f} MB -> {:.1f} MB", trim.RootAssemblies,
+					trim.FromCache ? " (cached)" : "", trim.BytesBefore / 1048576.0, trim.BytesAfter / 1048576.0);
 			}
 		}
 

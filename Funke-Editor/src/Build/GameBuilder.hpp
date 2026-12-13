@@ -29,6 +29,7 @@ namespace Funke::GameBuilder {
 		std::optional<PlatformPackageInfo> PlatformPackage;
 		std::vector<std::pair<std::string, std::string>> PlatformOptions;
 		bool BundleDotNetRuntime = true;
+		bool TrimDotNetRuntime = true;
 		bool RequireExactModules = false;
 		bool BundleAssets = false;
 		bool CompressAssetBundles = false;

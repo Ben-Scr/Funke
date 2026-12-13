@@ -117,6 +117,12 @@ A Linux player needs a Vulkan driver and the system libraries required by the en
 
 Desktop build profiles enable **Include .NET Runtime** by default (`"bundleDotNetRuntime": true` in the `.build` file). The exporter copies the newest installed stable patch of ScriptCore's required major/minor version, its matching hostfxr and license notices into `dotnet/` beside the game's ScriptCore files. It checks the native runtime architecture and refuses incomplete installations. The export uses the installed runtime offline; update .NET on the build machine and export again to ship security updates. The SDK and unrelated runtimes are not included.
 
+**Trim .NET Runtime** (on by default, `"trimDotNetRuntime"`) then leaves out the parts of .NET the game never uses. After the game's and its packages' assemblies are staged, the exporter runs the .NET SDK's trimmer (`dotnet publish` with `PublishTrimmed`, `TrimMode=partial`) on them: they stay whole, and only framework code none of them reaches is removed, together with the debugger and dump support (kept in Debug exports). An empty 2D game's runtime goes from 76 MB to 12 MB, and its whole Windows export from about 97 MB to 33 MB.
+
+- The first trimmed export needs the .NET SDK and downloads the runtime pack from NuGet once. The result is cached in `.funke/build/dotnet-trim`, so later exports of unchanged scripts take seconds.
+- If trimming fails, the export ships the full runtime and logs why.
+- Scripts that reach .NET types only by name or reflection (`Type.GetType("System...")`, `Activator.CreateInstance` on framework types the game never names) can find them missing. The common collections (`List`, `Dictionary`, `HashSet`, `Queue`, `Stack`) are always kept. If an export fails in such a way, turn the option off.
+
 The player explicitly loads that private runtime, including after moving the game folder or the macOS `.app`. A damaged private runtime fails instead of silently switching to a machine-wide version. Turn the option off for smaller downloads when an installer supplies .NET separately; without an installed runtime that build shows a download prompt. Windows still needs the Visual C++ Redistributable; this option bundles .NET only.
 
 Funke is MIT-licensed ([LICENSE.txt](../../../LICENSE.txt)): you may ship and sell games made with it freely. The license only asks that its notice travels with the engine, which the build already does by placing it, together with the third-party notices, in the output's `Licenses` folder. Keep that folder when you distribute the game.

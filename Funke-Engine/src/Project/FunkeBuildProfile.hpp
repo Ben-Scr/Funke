@@ -39,6 +39,8 @@ namespace Funke {
 		std::optional<bool> DevConsole;
 		bool IsolatedPrefs = false; // PlayerPrefs/SaveData under Profiles/<profile name>
 		bool BundleDotNetRuntime = true;
+		// Ships the bundled runtime trimmed to what the game's assemblies reach (about 70 MB less).
+		bool TrimDotNetRuntime = true;
 		bool BundleAssets = false;
 		bool CompressAssetBundles = false;
 		AssetBundleCompression BundleCompression = AssetBundleCompression::LZ4;
