@@ -606,16 +606,17 @@ TEST_CASE("EngineModules: inactive physics stubs clear outputs within caller cap
 	CHECK(entities[0] == 43); CHECK(entities[1] == 0); CHECK(entities[2] == 0); CHECK(entities[3] == 59);
 }
 
-TEST_CASE("EngineModules: the scripting modules are known, have no runtime variant and expand for older selections") {
+TEST_CASE("EngineModules: the scripting modules are known, name their variant suffix and expand for older selections") {
 	CHECK(EngineModules::FromId("Funke.Scripting.CSharp") == EngineModule::CSharp);
 	CHECK(EngineModules::FromId("Funke.Scripting.Bolt") == EngineModule::Bolt);
 	for (EngineModule module : { EngineModule::CSharp, EngineModule::Bolt }) {
 		CAPTURE(EngineModules::GetId(module));
 		CHECK(EngineModules::IsScriptingModule(module));
-		CHECK(EngineModules::GetOption(module).empty());
 		CHECK_FALSE(EngineModules::GetDependency(module));
 		CHECK_FALSE(EngineModules::GetDescription(module).empty());
 	}
+	CHECK(EngineModules::GetOption(EngineModule::CSharp) == "csharp");
+	CHECK(EngineModules::GetOption(EngineModule::Bolt) == "bolt");
 	CHECK_FALSE(EngineModules::IsScriptingModule(EngineModule::Physics2D));
 	CHECK(EngineModules::AddLegacyScripting({ "Funke.3D" })
 		== std::vector<std::string>{ "Funke.3D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt" });

@@ -33,8 +33,8 @@ namespace Funke {
 			case EngineModule::ThreeD: return "3d";
 			case EngineModule::Physics2D: return "physics2d";
 			case EngineModule::Physics3D: return "physics3d";
-			case EngineModule::CSharp:
-			case EngineModule::Bolt: return {};
+			case EngineModule::CSharp: return "csharp";
+			case EngineModule::Bolt: return "bolt";
 		}
 		return {};
 	}

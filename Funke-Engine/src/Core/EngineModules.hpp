@@ -56,8 +56,7 @@ namespace Funke {
 
 		FUNKE_API std::string_view GetId(EngineModule module);
 		// premake option suffix (--without-<option>) and runtime variant id part, as in EngineModules.json.
-		// Empty for the script languages: desktop exports keep the full runtime and only skip loading a
-		// language, so they select no variant by it.
+		// Script languages add a -no<option> suffix to the variant id instead (v2-all-nobolt).
 		FUNKE_API std::string_view GetOption(EngineModule module);
 		// One line for the Package Manager and the CLI.
 		FUNKE_API std::string_view GetDescription(EngineModule module);

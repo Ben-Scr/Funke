@@ -69,7 +69,7 @@ With **Bolt** off:
 
 Scripts of a language that is off stay in the project and stay attached to their entities, but never run. `funke validate` reports each such file as an error and an export stops with the list of files. A Bolt script that is still attached logs `Bolt scripting is off for this project` when its scene loads.
 
-An export also warns when C# is on but the project has no C# script and no package with a C# layer, because that game ships the .NET runtime without using it. Bolt costs nothing in an export that contains no Bolt script, so that case is only logged.
+An export also warns when C# is on but the project has no C# script and no package with a C# layer, because that game ships the .NET runtime without using it. Bolt on without a Bolt script is only logged; switching Bolt off removes about 2 MB of engine code from a desktop export (see [Export and native compatibility](#export-and-native-compatibility)).
 
 **Measured on December 9, 2026** (Windows x64, Release runtime, RX 7800 XT, an otherwise empty 2D project, three runs each):
 
@@ -99,7 +99,7 @@ Native C++ scripts need neither module.
 
 ## Export and native compatibility
 
-The scripting modules have no reduced runtime: the full runtime skips loading a language that is off, and the exporter leaves its files out. Platform packages receive the enabled languages as `"scripting": ["csharp", "bolt"]` in the build request, separate from `modules`; a request without the field means both.
+A desktop export of a project with a language off ships a runtime compiled without it (`v2-...-nobolt`, `v2-...-nocsharp`), and the exporter leaves the language's files out. An installed SDK without such a runtime uses the one with the language, which only skips loading it; that still counts as exact for `--exact-modules`. Platform packages receive the enabled languages as `"scripting": ["csharp", "bolt"]` in the build request, separate from `modules`; a request without the field means both.
 
 Desktop source exports select a reduced runtime when possible. Android, iOS and Web forward the same resolved selection to CMake and use module-specific caches. Shipped scene/prefab data referencing disabled modules fails export validation.
 
@@ -143,7 +143,7 @@ vendor\bin\premake5.exe --without-bolt vs2022
 vendor\bin\premake5.exe --without-csharp --without-bolt vs2022
 ```
 
-The workspace id appends `-nocsharp` and `-nobolt` to the world part, for example `variant-v2-all-nobolt` or `variant-v2-2d-nocsharp-nobolt`; existing ids are unchanged. The editor always builds with both languages, and desktop exports never ask for such a variant.
+The workspace id appends `-nocsharp` and `-nobolt` to the world part, for example `variant-v2-all-nobolt` or `variant-v2-2d-nocsharp-nobolt`; existing ids are unchanged. The editor always builds with both languages; desktop exports ask for the variant that matches the project (since December 13, 2026).
 
 **Measured on December 9, 2026** (Windows x64 Release, all four world modules, `Funke-Engine.dll`):
 

@@ -162,6 +162,31 @@ TEST_CASE("Installed export uses an available module variant and rejects a damag
 	CHECK(damaged.Error.find("Funke-ScriptCore.dll") != std::string::npos);
 }
 
+TEST_CASE("Installed export without a language-free runtime keeps the language, even for exact exports") {
+	TempProject temp;
+	auto installation = MakeInstalledSdk(temp.Root);
+	const auto full = temp.Root / "Runtime-Dist";
+	const auto reduced = temp.Root / "Runtime-Dist-2d";
+	const auto noBolt = temp.Root / "Runtime-Dist-2d-nobolt";
+	WriteInstalledRuntime(full);
+	WriteInstalledRuntime(reduced);
+	WriteInstalledRuntime(noBolt);
+	installation.Runtimes = { { "Release", full } };
+	installation.RuntimeVariants = { { "v2-2d", { { "Release", reduced } } } };
+	const auto world = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nobolt", true);
+	CHECK(world.Directory == reduced);
+	CHECK(world.Variant == "v2-2d");
+	const auto all = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-all-nocsharp-nobolt", true);
+	CHECK(all.Succeeded());
+	CHECK(all.Directory == full);
+	CHECK(all.Variant.empty());
+	installation.RuntimeVariants["v2-2d-nobolt"] = { { "Release", noBolt } };
+	const auto exact = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nobolt", true);
+	CHECK(exact.Directory == noBolt);
+	CHECK(exact.Variant == "v2-2d-nobolt");
+	CHECK_FALSE(GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-3d-nobolt", true).Succeeded());
+}
+
 TEST_CASE("Installed export preserves manifest errors instead of resolving unrelated artifacts") {
 	TempProject temp;
 	auto installation = MakeInstalledSdk(temp.Root);

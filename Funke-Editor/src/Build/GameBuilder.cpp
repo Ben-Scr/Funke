@@ -408,23 +408,36 @@ namespace Funke::GameBuilder {
 			std::vector<std::string> PremakeOptions;
 		};
 
+		// Same id as premake5.lua ResolveFunkeEngineVariant: v2-<world modules> when one is left out, else v2-all,
+		// then -no<language> for each script language the project does not use (v2-2d-nobolt).
 		std::optional<RuntimeVariant> ResolveRuntimeVariant(const FunkeProject& project) {
 			RuntimeVariant variant;
+			std::string included;
+			std::string languageSuffix;
+			bool excludedWorldModule = false;
 			for (EngineModule module : k_AllEngineModules) {
 				const std::string option(EngineModules::GetOption(module));
-				// No reduced runtime exists for it; the full one only skips loading it.
-				if (option.empty()) continue;
-				if (project.HasModule(EngineModules::GetId(module))) {
-					variant.Id += (variant.Id.empty() ? "" : "-") + option;
+				const bool used = project.HasModule(EngineModules::GetId(module));
+				if (!used) variant.PremakeOptions.push_back("--without-" + option);
+				if (EngineModules::IsScriptingModule(module)) {
+					if (!used) languageSuffix += "-no" + option;
 				}
-				else {
-					variant.PremakeOptions.push_back("--without-" + option);
-				}
+				else if (used) included += (included.empty() ? "" : "-") + option;
+				else excludedWorldModule = true;
 			}
 			if (variant.PremakeOptions.empty()) return std::nullopt;
-			if (variant.Id.empty()) variant.Id = "nomodules";
-			variant.Id = "v2-" + variant.Id;
+			variant.Id = excludedWorldModule ? "v2-" + (included.empty() ? std::string("nomodules") : included) : "v2-all";
+			variant.Id += languageSuffix;
 			return variant;
+		}
+
+		// The variant id without its script language suffixes; empty when that leaves the full runtime (v2-all).
+		std::string WorldVariantId(std::string_view id) {
+			std::string world(id);
+			for (const std::string_view suffix : { "-nobolt", "-nocsharp" }) {
+				if (const size_t at = world.find(suffix); at != std::string::npos) world.erase(at, suffix.size());
+			}
+			return world == "v2-all" ? std::string{} : world;
 		}
 
 		// The shipped runtime has no code for modules the project leaves out, so their components would load
@@ -1067,15 +1080,21 @@ namespace Funke::GameBuilder {
 			return result;
 		}
 		const std::string profileName = FunkeProject::BuildProfileToString(profile);
-		if (!preferredVariant.empty()) {
-			const auto variant = installation.RuntimeVariants.find(std::string(preferredVariant));
-			if (variant != installation.RuntimeVariants.end()) {
-				const auto runtime = variant->second.find(profileName);
-				if (runtime != variant->second.end()) {
-					result.Directory = runtime->second;
-					result.Variant = preferredVariant;
-				}
-			}
+		const auto findVariant = [&](std::string_view id) {
+			const auto variant = installation.RuntimeVariants.find(std::string(id));
+			if (variant == installation.RuntimeVariants.end()) return false;
+			const auto runtime = variant->second.find(profileName);
+			if (runtime == variant->second.end()) return false;
+			result.Directory = runtime->second;
+			result.Variant = id;
+			return true;
+		};
+		// Without a language-free runtime, one with the language only skips loading it, as exports did before
+		// script languages had variants; that still counts as exact.
+		const std::string worldVariant = WorldVariantId(preferredVariant);
+		if (!preferredVariant.empty() && !findVariant(preferredVariant)) {
+			preferredVariant = worldVariant;
+			if (!preferredVariant.empty()) findVariant(preferredVariant);
 		}
 		if (result.Directory.empty()) {
 			if (requireExactModules && !preferredVariant.empty()) {
@@ -1746,6 +1765,7 @@ namespace Funke::GameBuilder {
 			}
 			installedRuntimeDirectory = selected.Directory;
 			if (selected.Variant.empty()) runtimeVariant.reset();
+			else if (runtimeVariant) runtimeVariant->Id = selected.Variant;
 			FNK_INFO_TAG("Build", "Using installed {} runtime{} from {}", FunkeProject::BuildProfileToString(project->ActiveBuildProfile),
 				selected.Variant.empty() ? " (full engine)" : " (" + selected.Variant + ")", Path::ToUtf8(selected.Directory));
 		}
@@ -1766,7 +1786,9 @@ namespace Funke::GameBuilder {
 			}
 		}
 		if (!platformPackageBuild) {
-			result.FullRuntimeFallback = !runtimeVariant && ResolveRuntimeVariant(*project).has_value();
+			// A full runtime that only keeps an unused script language skips loading it; that is no fallback.
+			const auto wanted = ResolveRuntimeVariant(*project);
+			result.FullRuntimeFallback = !runtimeVariant && wanted && !WorldVariantId(wanted->Id).empty();
 			result.RuntimeVariant = runtimeVariant ? runtimeVariant->Id : "full";
 			if (result.FullRuntimeFallback) {
 				if (request.RequireExactModules) {
