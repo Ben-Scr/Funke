@@ -211,6 +211,8 @@ def check_adapter(adapter: dict, expected: str) -> None:
 
 
 class WebHandler(http.server.SimpleHTTPRequestHandler):
+    # Reuse connections across the game's parallel asset downloads.
+    protocol_version = "HTTP/1.1"
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm"}
 
     def end_headers(self) -> None:

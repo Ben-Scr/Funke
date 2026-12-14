@@ -5,8 +5,9 @@ Emscripten builds the engine, SDL3 and the runtime to WebAssembly; WebGPU comes 
 emdawnwebgpu port built from the engine's own Dawn checkout, so the browser API matches the
 webgpu_cpp.h the engine is written against.
 
-Games without C# link directly with emsdk: <output>/<Game>/index.html plus .js / .wasm / .data, the
-content preloaded at /game. Games with C# scripts need Funke.ScriptRuntime.Mono and the .NET 11 SDK
+Games without C# link directly with Emscripten (emsdk or the .NET workload if emsdk is absent).
+They produce <output>/<Game>/index.html plus .js / .wasm / .data with content preloaded at /game.
+Games with C# scripts need Funke.ScriptRuntime.Mono and the .NET 11 SDK
 with the wasm-tools workload: the engine is compiled with that SDK's Emscripten into FunkeWeb.a and
 `dotnet publish` links it with the Mono runtime (see Funke.ScriptRuntime.Mono/Builder/dotnet_wasm.py).
 """
@@ -161,10 +162,12 @@ def describe() -> dict:
 def check(engine_root: Path | None) -> dict:
     issues = []
     emsdk = find_emsdk(engine_root)
-    if not emsdk:
+    _, dotnet_wasm = _import_dotnet_wasm(engine_root)
+    dotnet_sdk = dotnet_wasm.find_dotnet_wasm_sdk(engine_root) if dotnet_wasm else None
+    if not emsdk and not dotnet_sdk:
         issues.append({"severity": "error", "message": "Emscripten SDK not found.",
                        "fix": "Install emsdk (https://emscripten.org) and set EMSDK, or place it at <engine>/vendor/emsdk."})
-    elif emscripten_version(emsdk) < MIN_EMSCRIPTEN:
+    elif emsdk and emscripten_version(emsdk) < MIN_EMSCRIPTEN:
         issues.append({"severity": "error", "message": f"Emscripten {'.'.join(map(str, emscripten_version(emsdk)))} is too old.",
                        "fix": "Install Emscripten 4.0.3 or newer (`emsdk install latest`)."})
     if not find_ninja():
@@ -173,8 +176,6 @@ def check(engine_root: Path | None) -> dict:
         find_cmake(engine_root)
     except BuilderError as error:
         issues.append({"severity": "error", "message": str(error), "fix": "Install CMake 3.22 or newer."})
-    _, dotnet_wasm = _import_dotnet_wasm(engine_root)
-    dotnet_sdk = dotnet_wasm.find_dotnet_wasm_sdk(engine_root) if dotnet_wasm else None
     if not dotnet_wasm:
         issues.append({"severity": "warning", "message": f"{MONO_PACKAGE} is not installed; games with C# scripts cannot be built.",
                        "fix": f"Install the {MONO_PACKAGE} package."})
@@ -247,20 +248,23 @@ def build(request: BuildRequest) -> Path:
         raise BuilderError("Ninja not found.")
     assemblies = _game_assemblies(request.content_dir)
     managed = bool(assemblies)
-    if managed:
+    emsdk = None if managed else find_emsdk(request.engine_root, request.options.get("emsdk"))
+    if not emsdk:
         emit_progress(0.02, "Checking the .NET WebAssembly SDK")
         mono_package, dotnet_wasm = _import_dotnet_wasm(request.engine_root)
-        if not dotnet_wasm:
+        if managed and not dotnet_wasm:
             raise BuilderError(f"This game has C# scripts; the Web build needs the {MONO_PACKAGE} package.")
-        sdk = dotnet_wasm.find_dotnet_wasm_sdk(request.engine_root, request.options.get("dotnetSdk"))
+        sdk = (dotnet_wasm.find_dotnet_wasm_sdk(request.engine_root, request.options.get("dotnetSdk"))
+               if dotnet_wasm else None)
         if not sdk:
-            raise BuilderError("This game has C# scripts. " + dotnet_wasm.missing_sdk_fix())
+            if managed:
+                raise BuilderError("This game has C# scripts. " + dotnet_wasm.missing_sdk_fix())
+            raise BuilderError("Emscripten SDK 4.0.3+ not found (set EMSDK or install it to <engine>/vendor/emsdk).")
         toolchain = _dotnet_toolchain(sdk, ninja)
         emit_log(f".NET SDK {sdk.sdk_version} at {sdk.root} (Emscripten {sdk.emscripten_version})")
     else:
         emit_progress(0.02, "Checking the Emscripten SDK")
-        emsdk = find_emsdk(request.engine_root, request.options.get("emsdk"))
-        if not emsdk or emscripten_version(emsdk) < MIN_EMSCRIPTEN:
+        if emscripten_version(emsdk) < MIN_EMSCRIPTEN:
             raise BuilderError("Emscripten SDK 4.0.3+ not found (set EMSDK or install it to <engine>/vendor/emsdk).")
         toolchain = _toolchain(emsdk, ninja)
         emit_log(f"Emscripten {'.'.join(map(str, emscripten_version(emsdk)))} at {emsdk}")
