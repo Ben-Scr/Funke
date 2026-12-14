@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-24.04"]' || inputs.platforms == 'macos' && '["macos-15"]' || inputs.platforms == 'posix' && '["ubuntu-24.04","macos-15"]' || '["windows-2022","ubuntu-24.04","macos-15"]') }}
+        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-24.04"]' || inputs.platforms == 'macos' && '["macos-26"]' || inputs.platforms == 'posix' && '["ubuntu-24.04","macos-26"]' || '["windows-2022","ubuntu-24.04","macos-26"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -103,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-24.04"]' || inputs.platforms == 'macos' && '["macos-15"]' || inputs.platforms == 'posix' && '["ubuntu-24.04","macos-15"]' || '["windows-2022","ubuntu-24.04","macos-15"]') }}
+        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-24.04"]' || inputs.platforms == 'macos' && '["macos-26"]' || inputs.platforms == 'posix' && '["ubuntu-24.04","macos-26"]' || '["windows-2022","ubuntu-24.04","macos-26"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -1106,8 +1106,8 @@ jobs:
       deployment: ${{ needs.release-policy.outputs.sign_release == 'true' }}
     # Apple Silicon. Builds the engine, editor, launcher and CLI natively (Dawn on Metal) and runs the
     # doctest suites. Public DMG installers require Developer ID signing and notarization.
-    # macOS 15 supplies Clang 17; Dawn's aggregate CTAD needs that compiler generation.
-    runs-on: macos-15
+    # Dawn needs Clang 17 or newer. Keep the deployment target independent of the runner image.
+    runs-on: macos-26
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
 
@@ -1147,7 +1147,7 @@ jobs:
             External/dawn/third_party/**/LICENSE*
             External/dawn/third_party/**/NOTICE*
             External/dawn/third_party/**/COPYING*
-          key: dawn-v5-macos-15-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
+          key: dawn-v5-macos-26-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
 
       - name: Validate Dawn artifacts
         id: validate-dawn

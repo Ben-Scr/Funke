@@ -36,9 +36,9 @@ def identity() -> dict:
 
 def expected_lanes(platforms: str, core_only: bool) -> dict[str, dict]:
     required = required_checks(platforms, core_only)
-    systems = {"all": ("windows-2022", "ubuntu-24.04", "macos-15"),
-               "posix": ("ubuntu-24.04", "macos-15"),
-               "linux": ("ubuntu-24.04",), "macos": ("macos-15",)}[platforms]
+    systems = {"all": ("windows-2022", "ubuntu-24.04", "macos-26"),
+               "posix": ("ubuntu-24.04", "macos-26"),
+               "linux": ("ubuntu-24.04",), "macos": ("macos-26",)}[platforms]
     result = {}
     for job in sorted(required):
         variants = systems if job in {"script-tests", "managed-tests"} else (

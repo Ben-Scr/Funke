@@ -135,10 +135,10 @@ class StructuredEvidenceTests(unittest.TestCase):
 
     def test_missing_successful_matrix_sibling_fails_gate(self):
         needs = self.prepare()
-        (self.root / "managed-tests/macos-15/lane.json").unlink()
+        (self.root / "managed-tests/macos-26/lane.json").unlink()
         report = aggregate(needs, "all", False, self.root, self.RUN)
         self.assertFalse(report["passed"])
-        self.assertEqual(next(r for r in report["lanes"] if r["lane"] == "managed-tests/macos-15")["status"], "not_run")
+        self.assertEqual(next(r for r in report["lanes"] if r["lane"] == "managed-tests/macos-26")["status"], "not_run")
 
     def test_job_failures_cannot_be_overridden_by_passing_evidence(self):
         needs = self.prepare("linux")
@@ -245,7 +245,7 @@ class StructuredEvidenceTests(unittest.TestCase):
                 read_python(path)
 
     def test_capture_missing_results_never_attests_managed_execution(self):
-        report = capture_lane("managed-tests/macos-15", {"managed": {"outcome": "success"}}, False, self.root)
+        report = capture_lane("managed-tests/macos-26", {"managed": {"outcome": "success"}}, False, self.root)
         self.assertEqual(report["checks"][0]["status"], "failed")
 
     def test_trx_keeps_skips_and_rejects_truncated_or_duplicate_runs(self):
