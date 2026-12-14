@@ -29,7 +29,9 @@ class EvidenceGateTests(unittest.TestCase):
         self.assertEqual(required_checks("linux", False),
                          {"script-tests", "managed-tests", "linux-build", "linux-instrumentation", "web-export-smoke"})
         self.assertEqual(required_checks("all", True), {"linux-build"})
-        self.assertEqual(required_checks("macos", False), {"script-tests", "managed-tests", "macos-build"})
+        self.assertEqual(required_checks("macos", False), {"macos-build"})
+        self.assertEqual(set(expected_lanes("macos", False)),
+                         {"script-tests/macos-26", "managed-tests/macos-26", "macos-build"})
         self.assertEqual(required_checks("posix", False), required_checks("all", False) - {"windows-build", "windows-standalone"})
         for platforms in ("all", "posix", "linux", "macos"):
             required = required_checks(platforms, False)
@@ -103,8 +105,8 @@ class StructuredEvidenceTests(unittest.TestCase):
             path = self.root / lane / "lane.json"
             path.parent.mkdir(parents=True)
             cases = [{"id": f"Test{i}", "status": "passed", "reason": ""} for i in range(589)]
-            suites = ([suite_report("ScriptCore" if spec["job"] == "managed-tests" else "CI scripts", cases)]
-                      if spec["job"] in {"script-tests", "managed-tests"} or lane == "linux-instrumentation/sanitize" else [])
+            suites = ([suite_report("ScriptCore" if lane.startswith("managed-tests/") else "CI scripts", cases)]
+                      if lane.startswith(("script-tests/", "managed-tests/")) or lane == "linux-instrumentation/sanitize" else [])
             path.write_text(json.dumps({"formatVersion": 1, **self.RUN, "lane": lane,
                                         "checks": [{"step": step, "level": level, "status": "passed", "reason": "success"}
                                                    for step, level in spec["capabilities"].items()],
@@ -139,6 +141,16 @@ class StructuredEvidenceTests(unittest.TestCase):
         report = aggregate(needs, "all", False, self.root, self.RUN)
         self.assertFalse(report["passed"])
         self.assertEqual(next(r for r in report["lanes"] if r["lane"] == "managed-tests/macos-26")["status"], "not_run")
+
+    def test_macos_job_requires_both_suites_even_when_native_checks_pass(self):
+        needs = self.prepare("macos")
+        self.assertTrue(aggregate(needs, "macos", False, self.root, self.RUN)["passed"])
+        for suite in ("managed-tests", "script-tests"):
+            path = self.root / suite / "macos-26/lane.json"
+            original = path.read_bytes()
+            self.change(f"{suite}/macos-26", lambda r: r["suites"].clear())
+            self.assertFalse(aggregate(needs, "macos", False, self.root, self.RUN)["passed"])
+            path.write_bytes(original)
 
     def test_job_failures_cannot_be_overridden_by_passing_evidence(self):
         needs = self.prepare("linux")

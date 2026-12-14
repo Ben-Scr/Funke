@@ -51,14 +51,14 @@ jobs:
           exit 1
 
   script-tests:
-    if: ${{ !inputs.linux_core_only }}
+    if: ${{ !inputs.linux_core_only && inputs.platforms != 'macos' }}
     name: Script tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-24.04"]' || inputs.platforms == 'macos' && '["macos-26"]' || inputs.platforms == 'posix' && '["ubuntu-24.04","macos-26"]' || '["windows-2022","ubuntu-24.04","macos-26"]') }}
+        os: ${{ fromJSON((inputs.platforms == 'linux' || inputs.platforms == 'posix') && '["ubuntu-24.04"]' || '["windows-2022","ubuntu-24.04"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -75,7 +75,7 @@ jobs:
 
       - name: Release, platform builder, packaging and Web preview tests
         id: scripts
-        run: python scripts/ci/run_script_tests.py --output test-results/python.json
+        run: &script-tests-command python scripts/ci/run_script_tests.py --output test-results/python.json
 
 
       - name: Record per-lane CI evidence
@@ -96,14 +96,14 @@ jobs:
           if-no-files-found: error
 
   managed-tests:
-    if: ${{ !inputs.linux_core_only }}
+    if: ${{ !inputs.linux_core_only && inputs.platforms != 'macos' }}
     name: C# tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-24.04"]' || inputs.platforms == 'macos' && '["macos-26"]' || inputs.platforms == 'posix' && '["ubuntu-24.04","macos-26"]' || '["windows-2022","ubuntu-24.04","macos-26"]') }}
+        os: ${{ fromJSON((inputs.platforms == 'linux' || inputs.platforms == 'posix') && '["ubuntu-24.04"]' || '["windows-2022","ubuntu-24.04"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -118,7 +118,7 @@ jobs:
       # ScriptCore's Release|x64 configuration properties.
       - name: C# ScriptCore Tests
         id: managed
-        run: dotnet test Tests/Funke-ScriptCore-Tests/Funke-ScriptCore-Tests.csproj -c Release -p:PlatformTarget=AnyCPU --nologo --logger trx --results-directory test-results
+        run: &managed-tests-command dotnet test Tests/Funke-ScriptCore-Tests/Funke-ScriptCore-Tests.csproj -c Release -p:PlatformTarget=AnyCPU --nologo --logger trx --results-directory test-results
 
       - name: Upload C# Test Results
         if: always()
@@ -1100,7 +1100,7 @@ jobs:
 
   macos-build:
     if: ${{ !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'linux') }}
-    needs: [script-tests, release-policy]
+    needs: [release-policy]
     environment:
       name: ${{ needs.release-policy.outputs.sign_release == 'true' && 'macos-release-signing' || 'unsigned-ci' }}
       deployment: ${{ needs.release-policy.outputs.sign_release == 'true' }}
@@ -1304,6 +1304,45 @@ jobs:
           path: dist-installer/*
           if-no-files-found: error
 
+      # Use one Apple Silicon runner. Keep the AnyCPU test build out of the packaged binaries.
+      - name: macOS script tests
+        if: ${{ !cancelled() }}
+        id: scripts
+        timeout-minutes: 10
+        run: *script-tests-command
+
+      - name: macOS C# ScriptCore tests
+        if: ${{ !cancelled() }}
+        id: managed
+        timeout-minutes: 15
+        run: *managed-tests-command
+
+      - name: Upload macOS C# test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CSharp-Tests-macos-26
+          path: test-results/*.trx
+          if-no-files-found: warn
+
+      - name: Record macOS script and managed test evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+        run: |
+          python scripts/ci/check_ci_evidence.py --capture-lane script-tests/macos-26 --results test-results/python.json --output ci-evidence/scripts/lane.json
+          python scripts/ci/check_ci_evidence.py --capture-lane managed-tests/macos-26 --results test-results --output ci-evidence/managed/lane.json
+
+      - name: Upload macOS script and managed test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-macos-tests
+          path: |
+            ci-evidence/scripts/lane.json
+            ci-evidence/managed/lane.json
+            test-results/python.json
+          if-no-files-found: error
 
       - name: Record per-lane CI evidence
         if: always()
