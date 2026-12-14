@@ -23,7 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.platforms || 'all' }}-${{ inputs.linux_core_only && 'core' || 'full' }}
+  # A manual validation must not cancel the required push checks on the same ref.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.platforms || 'all' }}-${{ inputs.linux_core_only && 'core' || 'full' }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
@@ -1508,7 +1509,8 @@ jobs:
           if-no-files-found: error
 
   ci-evidence:
-    if: always()
+    # Report upstream failures, but a superseded run cannot supply complete evidence.
+    if: ${{ !cancelled() }}
     needs: [script-tests, managed-tests, windows-build, windows-standalone, linux-build, linux-instrumentation, macos-build, web-export-smoke]
     runs-on: ubuntu-latest
     steps:
