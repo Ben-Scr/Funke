@@ -46,10 +46,11 @@ SMOKE = REPO / "scripts" / "ci" / "platform_export_smoke.py"
 EVIDENCE = REPO / "scripts" / "ci" / "build_export_evidence.py"
 STAGE_ENV = "FUNKE_PLATFORM_STAGE_REQUEST"
 
-# Chrome/Chromium: a WebGPU adapter without a GPU. Verified in Chrome 158 (vendor google, architecture
-# swiftshader, isFallbackAdapter true); --enable-unsafe-webgpu is what exposes the SwiftShader adapter.
+# Linux Chrome needs ANGLE on Vulkan to composite the SwiftShader canvas in headless screenshots.
+# Keep the existing surface setting on other hosts, where forcing Vulkan can hide the adapter.
 SOFTWARE_ARGS = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader",
-                 "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader", "--disable-vulkan-surface"]
+                 "--use-webgpu-adapter=swiftshader", "--enable-unsafe-swiftshader",
+                 "--use-angle=vulkan" if platform.system() == "Linux" else "--disable-vulkan-surface"]
 HARDWARE_ARGS = {"Linux": ["--enable-unsafe-webgpu", "--enable-features=Vulkan"]}
 NO_WEBGPU_ARGS = ["--disable-features=WebGPU,Vulkan", "--disable-gpu"]
 
