@@ -1364,10 +1364,16 @@ jobs:
         timeout-minutes: 15
         run: |
           sudo apt-get -o Acquire::Retries=2 update
-          sudo apt-get -o Acquire::Retries=2 install -y ninja-build
+          sudo apt-get -o Acquire::Retries=2 install -y ninja-build libvulkan1
           python -m pip install Pillow
           npm install --prefix "$RUNNER_TEMP/funke-browser" "playwright-core@$PLAYWRIGHT_VERSION"
-          google-chrome --version
+          # Use the browser and SwiftShader shipped together for this Playwright revision.
+          export NODE_PATH="$RUNNER_TEMP/funke-browser/node_modules"
+          node "$NODE_PATH/playwright-core/cli.js" install --no-shell chromium
+          chrome=$(node -p "require('playwright-core').chromium.executablePath()")
+          "$chrome" --version
+          test -s "$(dirname "$chrome")/vk_swiftshader_icd.json"
+          echo "WEB_CHROME=$chrome" >> "$GITHUB_ENV"
           cmake --version
           ninja --version
 
@@ -1436,8 +1442,11 @@ jobs:
         id: web
         timeout-minutes: 120
         run: |
+          export VK_DRIVER_FILES="$(dirname "$WEB_CHROME")/vk_swiftshader_icd.json"
+          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+          export DEBUG=pw:browser
           python3 scripts/ci/web_smoke_lane.py --work-dir "$RUNNER_TEMP/websmoke" --adapter software \
-            --browser-channel chrome --node-path "$RUNNER_TEMP/funke-browser/node_modules" \
+            --browser-executable "$WEB_CHROME" --browser-arg=--use-gl=angle --node-path "$RUNNER_TEMP/funke-browser/node_modules" \
             --funke bin/Release-linux-x86_64/Funke-CLI/funke --build-evidence --expected-commit "$GITHUB_SHA"
 
       - name: Save Web platform cache
