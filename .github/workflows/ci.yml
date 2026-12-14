@@ -743,13 +743,13 @@ jobs:
           make config=dist verbose=1 -j"$(nproc)" Funke-Runtime
           make config=release verbose=1 -j"$(nproc)" Funke-Engine Funke-Managed Funke-Runtime Funke-Editor Funke-CLI Funke-Launcher
 
-      # web-export-smoke stages its Web exports with this funke (tar keeps the executable bits);
-      # `funke create` copies Funke-ScriptCore from the sibling bin folder into each project.
+      # Keep the sibling paths used by `funke create` for ScriptCore and `funke build` for SDK licenses.
       - name: Pack funke CLI for the Web export lane
         if: ${{ !inputs.linux_core_only }}
         run: |
           test -f bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
-          tar -C bin/Release-linux-x86_64 -czf "$RUNNER_TEMP/funke-cli-linux-x64.tar.gz" Funke-CLI Funke-ScriptCore
+          tar -C bin/Release-linux-x86_64 -czf "$RUNNER_TEMP/funke-cli-linux-x64.tar.gz" \
+            Funke-CLI Funke-ScriptCore Funke-Launcher/EngineSDK/Licenses
 
       - name: Upload funke CLI for the Web export lane
         if: ${{ !inputs.linux_core_only }}
@@ -1427,6 +1427,10 @@ jobs:
           tar -C bin/Release-linux-x86_64 -xzf "$RUNNER_TEMP/funke-cli/funke-cli-linux-x64.tar.gz"
           bin/Release-linux-x86_64/Funke-CLI/funke --version
           test -f bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
+          licenses=bin/Release-linux-x86_64/Funke-Launcher/EngineSDK/Licenses
+          test -s "$licenses/Funke/LICENSE.txt"
+          test -s "$licenses/Funke/THIRD_PARTY_LICENSES.md"
+          test -s "$licenses/DotNet/ThirdPartyNotices.txt"
 
       - name: Web exports in headless Chrome on SwiftShader
         id: web
