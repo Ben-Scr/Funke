@@ -17,7 +17,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <unordered_map>
@@ -28,6 +30,16 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#elif defined(FNK_PLATFORM_LINUX) || defined(FNK_PLATFORM_MACOS)
+#include <dlfcn.h>
+#include <unistd.h>
+#endif
+
+// Desktop players load engine_cpp packages from disk; mobile and Web link package layers statically.
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_LINUX) || defined(FNK_PLATFORM_MACOS)
+#define FNK_PACKAGE_HOST_ENGINE_FINGERPRINT 1
+#else
+#define FNK_PACKAGE_HOST_ENGINE_FINGERPRINT 0
 #endif
 
 namespace Funke {
@@ -51,6 +63,96 @@ namespace Funke {
 			return std::string(value);
 		}
 
+		enum class BinaryFormat : uint8_t { Unknown, Pe, Elf, MachO };
+
+		struct BinaryIdentity {
+			BinaryFormat Format = BinaryFormat::Unknown;
+			std::string Arch; // Empty when the header is truncated.
+		};
+
+		uint16_t ReadLe16(const unsigned char* bytes) {
+			return static_cast<uint16_t>(bytes[0] | (bytes[1] << 8));
+		}
+
+		uint32_t ReadLe32(const unsigned char* bytes) {
+			return static_cast<uint32_t>(bytes[0]) | (static_cast<uint32_t>(bytes[1]) << 8)
+				| (static_cast<uint32_t>(bytes[2]) << 16) | (static_cast<uint32_t>(bytes[3]) << 24);
+		}
+
+		std::string UnknownMachine(uint32_t machine) {
+			char text[32];
+			std::snprintf(text, sizeof(text), "machine 0x%X", machine);
+			return text;
+		}
+
+		BinaryIdentity ReadBinaryIdentity(const std::filesystem::path& path) {
+			std::ifstream in(path, std::ios::binary);
+			unsigned char header[64]{};
+			in.read(reinterpret_cast<char*>(header), sizeof(header));
+			const size_t size = static_cast<size_t>(in.gcount());
+			BinaryIdentity identity;
+			if (size >= sizeof(header) && header[0] == 'M' && header[1] == 'Z') {
+				unsigned char signature[6]{};
+				in.clear();
+				in.seekg(ReadLe32(header + 0x3C));
+				in.read(reinterpret_cast<char*>(signature), sizeof(signature));
+				if (in.gcount() != sizeof(signature) || std::memcmp(signature, "PE\0\0", 4) != 0) {
+					return identity;
+				}
+				identity.Format = BinaryFormat::Pe;
+				switch (const uint16_t machine = ReadLe16(signature + 4)) {
+				case 0x014C: identity.Arch = "x86"; break;
+				case 0x8664: identity.Arch = "x64"; break;
+				case 0xAA64: identity.Arch = "arm64"; break;
+				case 0x01C4: identity.Arch = "arm"; break;
+				default: identity.Arch = UnknownMachine(machine); break;
+				}
+				return identity;
+			}
+			if (size >= 20 && header[0] == 0x7F && header[1] == 'E' && header[2] == 'L' && header[3] == 'F') {
+				identity.Format = BinaryFormat::Elf;
+				if (header[5] != 1) { identity.Arch = "big-endian"; return identity; }
+				switch (const uint16_t machine = ReadLe16(header + 18)) {
+				case 3: identity.Arch = "x86"; break;
+				case 62: identity.Arch = "x64"; break;
+				case 183: identity.Arch = "arm64"; break;
+				case 40: identity.Arch = "arm"; break;
+				default: identity.Arch = UnknownMachine(machine); break;
+				}
+				return identity;
+			}
+			// Thin little-endian Mach-O only; a universal binary may contain this architecture.
+			if (size >= 8 && (ReadLe32(header) == 0xFEEDFACFu || ReadLe32(header) == 0xFEEDFACEu)) {
+				identity.Format = BinaryFormat::MachO;
+				switch (const uint32_t cpu = ReadLe32(header + 4)) {
+				case 0x01000007u: identity.Arch = "x64"; break;
+				case 0x00000007u: identity.Arch = "x86"; break;
+				case 0x0100000Cu: identity.Arch = "arm64"; break;
+				case 0x0000000Cu: identity.Arch = "arm"; break;
+				default: identity.Arch = UnknownMachine(cpu); break;
+				}
+			}
+			return identity;
+		}
+
+		const char* DescribeBinaryFormat(BinaryFormat format) {
+			switch (format) {
+			case BinaryFormat::Pe: return "Windows (PE)";
+			case BinaryFormat::Elf: return "Linux/Android (ELF)";
+			case BinaryFormat::MachO: return "macOS/iOS (Mach-O)";
+			default: return "unknown";
+			}
+		}
+
+		constexpr BinaryFormat k_HostBinaryFormat =
+#if defined(FNK_PLATFORM_WINDOWS)
+			BinaryFormat::Pe;
+#elif defined(FNK_PLATFORM_MACOS) || defined(FNK_PLATFORM_IOS)
+			BinaryFormat::MachO;
+#else
+			BinaryFormat::Elf;
+#endif
+
 		bool IsSha256(std::string_view value) {
 			if (value.size() != 64) return false;
 			return std::all_of(value.begin(), value.end(), [](unsigned char c) {
@@ -58,31 +160,53 @@ namespace Funke {
 			});
 		}
 
+#if FNK_PACKAGE_HOST_ENGINE_FINGERPRINT
+		std::filesystem::path FindRunningEngineLibrary(std::string& outError) {
 #ifdef FNK_PLATFORM_WINDOWS
-		bool GetRunningEngineSha256(std::string& outSha256, std::string& outError) {
-			struct CachedFingerprint {
-				std::string Sha256;
-				std::string Error;
-			};
+			const HMODULE engineModule = ::GetModuleHandleW(L"Funke-Engine.dll");
+			if (!engineModule) {
+				outError = "running Funke-Engine.dll module was not found";
+				return {};
+			}
+			std::vector<wchar_t> pathBuffer(32768);
+			const DWORD pathLength = ::GetModuleFileNameW(
+				engineModule, pathBuffer.data(), static_cast<DWORD>(pathBuffer.size()));
+			if (pathLength == 0 || pathLength >= pathBuffer.size()) {
+				outError = "running Funke-Engine.dll path could not be resolved";
+				return {};
+			}
+			return std::filesystem::path(pathBuffer.data(), pathBuffer.data() + pathLength);
+#else
+			// Any address inside this TU names the loaded engine image, wherever the rpath found it.
+			Dl_info info{};
+			if (::dladdr(reinterpret_cast<const void*>(&FindRunningEngineLibrary), &info) == 0
+				|| !info.dli_fname || !*info.dli_fname) {
+				outError = "running " + Platform::SharedLibraryFileName("Funke-Engine") + " path could not be resolved";
+				return {};
+			}
+			std::error_code ec;
+			std::filesystem::path enginePath = std::filesystem::canonical(info.dli_fname, ec);
+			if (ec) {
+				outError = std::string("running engine library '") + info.dli_fname + "' could not be resolved: " + ec.message();
+				return {};
+			}
+			return enginePath;
+#endif
+		}
 
-			static const CachedFingerprint fingerprint = [] {
-				CachedFingerprint result;
-				const HMODULE engineModule = ::GetModuleHandleW(L"Funke-Engine.dll");
-				if (!engineModule) {
-					result.Error = "running Funke-Engine.dll module was not found";
-					return result;
-				}
+		struct EngineFingerprint {
+			std::filesystem::path Library;
+			std::string Sha256;
+			std::string Error;
+		};
 
-				std::vector<wchar_t> pathBuffer(32768);
-				const DWORD pathLength = ::GetModuleFileNameW(
-					engineModule, pathBuffer.data(), static_cast<DWORD>(pathBuffer.size()));
-				if (pathLength == 0 || pathLength >= pathBuffer.size()) {
-					result.Error = "running Funke-Engine.dll path could not be resolved";
-					return result;
-				}
-
-				const std::filesystem::path enginePath(pathBuffer.data(), pathBuffer.data() + pathLength);
-				// Hashing the ~20 MB DLL took 70-90 ms of every start; remember it per path, size and write time.
+		const EngineFingerprint& GetRunningEngineFingerprint() {
+			static const EngineFingerprint fingerprint = [] {
+				EngineFingerprint result;
+				result.Library = FindRunningEngineLibrary(result.Error);
+				if (result.Library.empty()) return result;
+				const std::filesystem::path& enginePath = result.Library;
+				// Hashing the ~20 MB library took 70-90 ms of every start; remember it per path, size and write time.
 				std::error_code ec;
 				const auto size = std::filesystem::file_size(enginePath, ec);
 				const auto writeTime = ec ? std::filesystem::file_time_type{} : std::filesystem::last_write_time(enginePath, ec);
@@ -105,7 +229,13 @@ namespace Funke {
 				Hash::Sha256OfFile(enginePath, result.Sha256, result.Error);
 				if (!cacheFile.empty() && !result.Sha256.empty()) {
 					std::filesystem::create_directories(cacheFile.parent_path(), ec);
-					const std::filesystem::path temp = cacheFile.wstring() + L"." + std::to_wstring(::GetCurrentProcessId());
+#ifdef FNK_PLATFORM_WINDOWS
+					const unsigned long processId = ::GetCurrentProcessId();
+#else
+					const long processId = static_cast<long>(::getpid());
+#endif
+					std::filesystem::path temp = cacheFile;
+					temp += "." + std::to_string(processId);
 					{
 						std::ofstream out(temp, std::ios::trunc);
 						out << stamp << '\n' << result.Sha256 << '\n';
@@ -115,7 +245,11 @@ namespace Funke {
 				}
 				return result;
 			}();
+			return fingerprint;
+		}
 
+		bool GetRunningEngineSha256(std::string& outSha256, std::string& outError) {
+			const EngineFingerprint& fingerprint = GetRunningEngineFingerprint();
 			outSha256 = fingerprint.Sha256;
 			outError = fingerprint.Error;
 			return !outSha256.empty();
@@ -278,11 +412,52 @@ namespace Funke {
 			return metadataPath;
 		}
 
+		std::vector<std::filesystem::path> GetShippedPackageDirectories(const std::filesystem::path& executableDir) {
+			std::filesystem::path exeDir = executableDir;
+			if (exeDir.filename().empty()) exeDir = exeDir.parent_path();
+			std::vector<std::filesystem::path> directories;
+			const std::filesystem::path contents = exeDir.parent_path();
+			if (exeDir.filename() == "MacOS" && contents.filename() == "Contents"
+				&& contents.parent_path().extension() == ".app") {
+				directories.push_back(contents / "Resources" / "Packages");
+			}
+			directories.push_back(exeDir / "Packages");
+			return directories;
+		}
+
+		std::string DescribeNativeLibraryArchitectureMismatch(const std::filesystem::path& library) {
+			const BinaryIdentity identity = ReadBinaryIdentity(library);
+			if (identity.Format == BinaryFormat::Unknown) return {};
+			const std::string host = std::string(FNK_PLATFORM_NAME) + " " + FNK_ARCH_NAME;
+			if (identity.Format != k_HostBinaryFormat) {
+				return std::string("package library is a ") + DescribeBinaryFormat(identity.Format)
+					+ " binary, but this engine runs on " + host + "; install the package's " + FNK_PLATFORM_NAME
+					+ "-" + FNK_ARCH_NAME + " build";
+			}
+			if (identity.Arch.empty() || identity.Arch == FNK_ARCH_NAME) return {};
+			return "package library is built for " + identity.Arch + ", but this engine runs on " + host
+				+ "; install the package's " + FNK_PLATFORM_NAME + "-" + FNK_ARCH_NAME + " build";
+		}
+
+		std::filesystem::path GetRunningEngineLibraryPath(std::string* outSha256, std::string* outError) {
+#if FNK_PACKAGE_HOST_ENGINE_FINGERPRINT
+			const EngineFingerprint& fingerprint = GetRunningEngineFingerprint();
+			if (outSha256) *outSha256 = fingerprint.Sha256;
+			if (outError) *outError = fingerprint.Error;
+			return fingerprint.Library;
+#else
+			if (outSha256) outSha256->clear();
+			if (outError) *outError = std::string("native packages link statically on ") + FNK_PLATFORM_NAME;
+			return {};
+#endif
+		}
+
 		bool ValidateNativePackageCompatibility(
 			const std::filesystem::path& packageLibrary,
 			std::string_view runningEngineSha256,
 			std::string& outReason) {
-			outReason.clear();
+			outReason = DescribeNativeLibraryArchitectureMismatch(packageLibrary);
+			if (!outReason.empty()) return false;
 			const std::filesystem::path metadataPath =
 				GetNativePackageAbiMetadataPath(packageLibrary);
 			std::ifstream metadata(metadataPath, std::ios::binary);
@@ -547,8 +722,10 @@ namespace Funke {
 			std::filesystem::path searchRoot = exeDir.parent_path();
 			DiscoverIn(searchRoot, candidates);
 
-			// Distribution layout (future): packages alongside the exe in a Packages/ folder.
-			DiscoverIn(exeDir / "Packages", candidates);
+			// Shipped games: Packages/ next to the exe, or Contents/Resources/Packages in a macOS bundle.
+			for (const std::filesystem::path& directory : PackageHostDetail::GetShippedPackageDirectories(exeDir)) {
+				DiscoverIn(directory, candidates);
+			}
 
 			// FUNKE_LOAD_ALL_PACKAGES is an engine-development escape hatch for the project allow-list.
 			std::unordered_map<std::string, size_t> allowList;
@@ -584,7 +761,7 @@ namespace Funke {
 				return 0;
 			}
 
-#ifdef FNK_PLATFORM_WINDOWS
+#if FNK_PACKAGE_HOST_ENGINE_FINGERPRINT
 			std::string runningEngineSha256;
 			std::string engineFingerprintError;
 			GetRunningEngineSha256(runningEngineSha256, engineFingerprintError);
@@ -627,7 +804,7 @@ namespace Funke {
 					continue;
 				}
 
-#ifdef FNK_PLATFORM_WINDOWS
+#if FNK_PACKAGE_HOST_ENGINE_FINGERPRINT
 				std::string compatibilityReason;
 				if (!PackageHostDetail::ValidateNativePackageCompatibility(
 					candidate, runningEngineSha256, compatibilityReason)) {
@@ -636,8 +813,16 @@ namespace Funke {
 						compatibilityReason += ": " + engineFingerprintError;
 					}
 					FNK_CORE_WARN_TAG("PackageHost",
-						"Skipping native package '{}' from '{}': {}. Rebuild the package against "
+						"Skipping native package '{}' from '{}' before loading it: {}. Rebuild the package against "
 						"this engine version.", packageName, pathStr, compatibilityReason);
+					continue;
+				}
+#else
+				// Static package layers have no engine library to fingerprint; a foreign binary is still refused unloaded.
+				if (const std::string mismatch = PackageHostDetail::DescribeNativeLibraryArchitectureMismatch(candidate);
+					!mismatch.empty()) {
+					FNK_CORE_WARN_TAG("PackageHost", "Skipping native package '{}' from '{}' before loading it: {}.",
+						packageName, pathStr, mismatch);
 					continue;
 				}
 #endif
@@ -778,7 +963,7 @@ namespace Funke {
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (!project) return {};
 		std::string runningEngineSha256;
-#ifdef FNK_PLATFORM_WINDOWS
+#if FNK_PACKAGE_HOST_ENGINE_FINGERPRINT
 		std::string fingerprintError;
 		GetRunningEngineSha256(runningEngineSha256, fingerprintError);
 #endif
@@ -786,4 +971,4 @@ namespace Funke {
 			*project, FunkeProject::GetActiveBuildConfiguration(), runningEngineSha256);
 	}
 
-}			
+}

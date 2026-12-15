@@ -2,6 +2,7 @@
 #include "Graphics/Text/TextShaping.hpp"
 
 #include "Graphics/Text/Font.hpp"
+#include "Graphics/Text/GraphemeBreak.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
 
 #include <algorithm>
@@ -20,19 +21,17 @@ namespace Funke {
 			return cluster.End == cluster.Begin + 1 && cluster.Begin < text.size() && text[cluster.Begin] == ' ';
 		}
 
-		size_t CodepointCount(std::string_view text, size_t begin, size_t end) {
-			size_t count = 0;
-			for (size_t i = begin; i < end && i < text.size();) {
-				uint32_t codepoint = 0;
-				int length = 0;
-				if (!TextEncoding::DecodeUtf8(text, i, codepoint, length)) break;
-				i += static_cast<size_t>(length);
-				++count;
-			}
-			return std::max<size_t>(count, 1);
+		// Visible characters (grapheme clusters) in a shaping cluster: a ligature of "fi" has two, "e" + accent one.
+		size_t GraphemeCount(std::string_view text, size_t begin, size_t end) {
+			return std::max<size_t>(Graphemes::Count(text, begin, end), 1);
 		}
 
-		// One character of a one-line text where it is drawn: [X0, X1] from the line's left edge.
+		bool IsBoundary(const std::vector<uint32_t>& boundaries, size_t byte) {
+			return std::binary_search(boundaries.begin(), boundaries.end(), static_cast<uint32_t>(byte));
+		}
+
+		// One visible character (grapheme cluster) of a one-line text where it is drawn: [X0, X1] from the line's
+		// left edge. Its Begin and End are the caret stops on either side.
 		struct Piece {
 			size_t Begin = 0;
 			size_t End = 0;
@@ -41,12 +40,15 @@ namespace Funke {
 			bool RightToLeft = false;
 		};
 
-		// The characters of text in drawing order, each with its share of its cluster's width (ligatures split
-		// evenly), placed exactly as layout places the clusters (letter spacing before every cluster but the first).
+		// The grapheme clusters of text in drawing order, each with its share of its shaping cluster's width (ligatures
+		// split evenly), placed exactly as layout places the clusters (letter spacing before every cluster but the
+		// first). A grapheme that shaping split over several clusters (a mark from another font) becomes one piece.
 		void VisualPieces(const Font& font, std::string_view text, TextShaping::LineRange line, float letterSpacing, bool bold,
 			TextDirection direction, std::vector<Piece>& out) {
 			out.clear();
 			const ShapedText& shaped = font.Shape(text, direction);
+			thread_local std::vector<uint32_t> t_Boundaries;
+			Graphemes::Boundaries(text, t_Boundaries);
 			const size_t lineEnd = std::min(line.End, text.size());
 			thread_local std::vector<uint32_t> t_Order;
 			TextShaping::VisualOrder(shaped, text, shaped.FirstClusterAt(line.Begin), shaped.FirstClusterAt(lineEnd), t_Order);
@@ -57,22 +59,33 @@ namespace Funke {
 				const bool skipped = IsSkipped(cluster);
 				if (!skipped && count > 0) pen += letterSpacing;
 				const float advance = skipped ? 0.0f : TextShaping::ClusterAdvance(font, cluster, bold);
-				const size_t characters = CodepointCount(text, cluster.Begin, cluster.End);
+				// Grapheme boundaries inside the cluster split it; the cluster's own edges always do.
+				const auto first = std::upper_bound(t_Boundaries.begin(), t_Boundaries.end(), cluster.Begin);
+				const auto last = std::lower_bound(first, t_Boundaries.end(), cluster.End);
+				const size_t characters = static_cast<size_t>(last - first) + 1;
 				const float share = advance / static_cast<float>(characters);
 				size_t begin = cluster.Begin;
-				for (size_t k = 0; k < characters && begin < cluster.End; ++k) {
-					uint32_t codepoint = 0;
-					int length = 0;
-					if (!TextEncoding::DecodeUtf8(text, begin, codepoint, length)) break;
+				for (size_t k = 0; k < characters; ++k) {
 					Piece piece;
 					piece.Begin = begin;
-					piece.End = std::min<size_t>(begin + static_cast<size_t>(length), cluster.End);
+					piece.End = k + 1 < characters ? first[static_cast<std::ptrdiff_t>(k)] : cluster.End;
 					piece.RightToLeft = cluster.RightToLeft;
 					// Within a right-to-left cluster the first character is the rightmost one.
 					const float offset = static_cast<float>(cluster.RightToLeft ? characters - 1 - k : k) * share;
 					piece.X0 = pen + offset;
 					piece.X1 = piece.X0 + share;
-					out.push_back(piece);
+					// Continues the grapheme of the piece drawn just before it: one piece, one pair of caret stops.
+					Piece* previous = out.empty() ? nullptr : &out.back();
+					if (previous && previous->RightToLeft == piece.RightToLeft
+						&& ((previous->End == piece.Begin && !IsBoundary(t_Boundaries, piece.Begin))
+							|| (piece.End == previous->Begin && !IsBoundary(t_Boundaries, previous->Begin)))) {
+						previous->Begin = std::min(previous->Begin, piece.Begin);
+						previous->End = std::max(previous->End, piece.End);
+						previous->X0 = std::min(previous->X0, piece.X0);
+						previous->X1 = std::max(previous->X1, piece.X1);
+					} else {
+						out.push_back(piece);
+					}
 					begin = piece.End;
 				}
 				pen += advance;
@@ -123,9 +136,9 @@ namespace Funke {
 				if (cluster.End <= byte) {
 					width += spacing + advance;
 				} else {
-					// Inside a ligature: its characters share the width evenly.
-					const float share = static_cast<float>(CodepointCount(text, cluster.Begin, byte))
-						/ static_cast<float>(CodepointCount(text, cluster.Begin, cluster.End));
+					// Inside a ligature: its visible characters (grapheme clusters) share the width evenly.
+					const float share = static_cast<float>(Graphemes::Count(text, cluster.Begin, byte))
+						/ static_cast<float>(GraphemeCount(text, cluster.Begin, cluster.End));
 					width += spacing + advance * share;
 				}
 				++count;

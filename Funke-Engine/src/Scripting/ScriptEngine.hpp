@@ -46,10 +46,10 @@ namespace Funke {
 		static void InvokeOnDestroy(uint32_t handle);
 		static void InvokeOnEnable(uint32_t handle);
 		static void InvokeOnDisable(uint32_t handle);
-		static void InvokeCollisionEnter2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY);
-		static void InvokeCollisionStay2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY);
-		static void InvokeCollisionExit2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY);
-		static void InvokeTrigger2D(uint32_t handle, int32_t phase, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID);
+		static void InvokeCollisionEnter2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
+		static void InvokeCollisionStay2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
+		static void InvokeCollisionExit2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
+		static void InvokeTrigger2D(uint32_t handle, int32_t phase, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, uint64_t selfColliderID, uint64_t otherColliderID);
 		static void InvokeCollision3D(uint32_t handle, int32_t phase, bool isTrigger, uint64_t selfEntityID, uint64_t otherEntityID, const Vec3& contactPoint, const Vec3& normal);
 		static bool ClassExists(const std::string& className);
 		static bool ManagedTypeNamesMatch(const std::string& left, const std::string& right);
@@ -66,6 +66,7 @@ namespace Funke {
 		static void RaiseMouseUp(int button);
 		static void RaiseMouseScroll(float delta);
 		static void RaiseMouseMove(float x, float y);
+		static void RaiseGamepadConnection(bool connected, uint32_t instanceId, int slot);
 		static void RaiseBeforeSceneLoaded(const std::string& sceneName);
 		static void RaiseSceneLoaded(const std::string& sceneName);
 		static void RaiseSceneLoadCompleted(uint64_t operationId, int status, const std::string& sceneName, uint64_t sceneGuid);

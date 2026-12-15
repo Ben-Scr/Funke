@@ -88,13 +88,23 @@ namespace Funke {
 		LensDistortionSettings      LensDistortion{};
 		PixelatedSettings           Pixelated{};
 		GaussianBlurSettings        GaussianBlur{};
-		// .material GUIDs with a PostProcess shader, run in slot order after the built-in effects; 0 = empty slot.
-		std::array<uint64_t, 4>     CustomEffects{};
+		static constexpr size_t MaxCustomEffects = 16;
+		std::array<uint64_t, MaxCustomEffects> CustomEffects{};
+		uint32_t CustomCount = 0;
+		uint32_t DisabledEffects = 0;
+
+		// Native callers predating the list write material IDs directly into the first four slots.
+		size_t EffectCount() const {
+			if (CustomCount > MaxCustomEffects) return 0;
+			for (size_t i = MaxCustomEffects; i > CustomCount; --i)
+				if (CustomEffects[i - 1]) return i;
+			return CustomCount;
+		}
 
 		bool HasCustomEffect() const {
-			for (uint64_t material : CustomEffects) {
-				if (material != 0) return true;
-			}
+			const auto count = EffectCount();
+			for (size_t i = 0; i < count; ++i)
+				if (CustomEffects[i] && !(DisabledEffects & (1u << i))) return true;
 			return false;
 		}
 

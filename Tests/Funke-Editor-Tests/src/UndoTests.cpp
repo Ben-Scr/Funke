@@ -721,7 +721,7 @@ namespace {
 		std::filesystem::path Assets;
 		AssetFileHistory History;
 		AssetHistoryFixture(std::filesystem::path root = Path::CanonicalIdentity(std::filesystem::temp_directory_path())
-			/ ("FunkeAssetUndo-" + std::to_string(static_cast<uint64_t>(UUID()))))
+			/ ("FunkeAssetUndo-" + std::to_string(static_cast<uint64_t>(Funke::UUID()))))
 			: Root(std::move(root)), Assets(Root / "Assets") {
 			std::filesystem::create_directories(Assets);
 			auto project = std::make_unique<FunkeProject>();
@@ -824,7 +824,7 @@ TEST_CASE("Asset history: deleting a folder restores nested assets and empty dir
 #ifdef FNK_PLATFORM_WINDOWS
 TEST_CASE("Asset history: long recovery paths preserve folder contents metadata and repeated undo redo") {
 	const auto base = Path::CanonicalIdentity(std::filesystem::temp_directory_path())
-		/ ("FunkeLongUndo-" + std::to_string(static_cast<uint64_t>(UUID())));
+		/ ("FunkeLongUndo-" + std::to_string(static_cast<uint64_t>(Funke::UUID())));
 	REQUIRE(base.native().size() < 214);
 	struct Cleanup {
 		std::filesystem::path Root;
@@ -1038,7 +1038,7 @@ TEST_CASE("Asset history: initial move refuses a destination sidecar collision")
 
 #if defined(FNK_PLATFORM_MACOS)
 TEST_CASE("Asset history: macOS system aliases support move and undo") {
-	AssetHistoryFixture f(std::filesystem::path("/tmp") / ("FunkeAssetUndo-" + std::to_string(static_cast<uint64_t>(UUID()))));
+	AssetHistoryFixture f(std::filesystem::path("/tmp") / ("FunkeAssetUndo-" + std::to_string(static_cast<uint64_t>(Funke::UUID()))));
 	const auto from = f.Assets / "asset.txt", to = f.Assets / "renamed.txt";
 	f.Create(from);
 	auto edit = f.History.Begin({ Path::ToUtf8(from), Path::ToUtf8(to) }, "Rename Asset");

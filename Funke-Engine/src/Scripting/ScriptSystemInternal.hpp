@@ -6,6 +6,7 @@
 #include "Core/Application.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Scene/Scene.hpp"
+#include "Scene/ComponentRegistry.hpp"
 #include "Scene/SceneExecutionContext.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scripting/ScriptComponent.hpp"
@@ -94,6 +95,33 @@ namespace Funke {
 			FUNKE_PROFILE_VALUE("Scripts.SnapshotBytes", float(result.capacity() * sizeof(EntityHandle)));
 			for (auto entity : view) {
 				result.push_back(entity);
+			}
+			return result;
+		}
+
+		// True for an entry that only lists a C# IComponent in the Inspector (seeded for every entity that gets one,
+		// e.g. thousands of pooled swarm entities): no host can ever create an instance for it.
+		inline bool IsDataComponentEntry(ScriptInstance& script)
+		{
+			if (script.HasAnyInstance()) return false;
+			int8_t cached = script.GetDataComponentEntryCache();
+			if (cached < 0) {
+				const ComponentInfo* info = SceneManager::GetComponentRegistry().FindBySerializedName(script.GetClassName());
+				cached = info && info->isDynamic ? 1 : 0;
+				script.SetDataComponentEntryCache(cached);
+			}
+			return cached == 1;
+		}
+
+		// Entities with at least one entry that is not a data component, disabled ones included (callers filter).
+		inline std::vector<EntityHandle> CollectScriptEntitiesWithScripts(Scene& scene)
+		{
+			FUNKE_PROFILE_SCOPE("Scripts.RunnableRebuild");
+			std::vector<EntityHandle> result;
+			for (auto [entity, scripts] : scene.GetRegistry().view<ScriptComponent>().each()) {
+				for (ScriptInstance& script : scripts.Scripts) {
+					if (!IsDataComponentEntry(script)) { result.push_back(entity); break; }
+				}
 			}
 			return result;
 		}

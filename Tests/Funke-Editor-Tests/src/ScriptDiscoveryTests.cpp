@@ -188,6 +188,27 @@ REGISTER_SCRIPT(Game::Enemy)
 	CHECK(classes[1] == "Game::Enemy");
 }
 
+TEST_CASE("EditorScriptDiscovery separates native systems and data assets from entity attachments") {
+	ScopedTempDir dir;
+	dir.Write("Zone.cpp", BuildNativeScriptSource("Zone", NativeTemplate::SceneSystem));
+	dir.Write("Game.cpp", BuildNativeScriptSource("Game", NativeTemplate::GlobalSystem));
+	dir.Write("Stats.cpp", BuildNativeScriptSource("Stats", NativeTemplate::DataAsset));
+	dir.Write("Health.cpp", BuildNativeScriptSource("Health", NativeTemplate::Component));
+	dir.Write("Empty.cpp", BuildNativeScriptSource("Empty", NativeTemplate::Empty));
+	std::vector<ScriptEntry> entries;
+	CollectScriptFiles(dir.Root, entries);
+	REQUIRE(entries.size() == 3);
+	for (const auto& entry : entries) {
+		CHECK(entry.Type == ScriptType::Native);
+		CHECK(ClassDisplayName(entry.ClassName) == entry.Path.stem().string());
+		CHECK(entry.IsSceneSystem == (entry.ClassName == "cpp:scene:Zone"));
+		CHECK(entry.IsGlobalSystem == (entry.ClassName == "cpp:global:Game"));
+	}
+	CHECK(ContainsScriptEntry(entries, "cpp:scene:Zone", ScriptType::Native));
+	CHECK(ContainsScriptEntry(entries, "cpp:global:Game", ScriptType::Native));
+	CHECK(ContainsScriptEntry(entries, "Health", ScriptType::Native));
+}
+
 TEST_CASE("EditorScriptDiscovery native asset rename preserves registered script identity") {
 	ScopedTempDir dir;
 	const auto source = dir.Write("Player.cpp", BuildNativeScriptSource("Player"));

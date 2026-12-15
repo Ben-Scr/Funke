@@ -42,9 +42,7 @@ namespace Funke {
 			if (m_SelectedPath == path) {
 				m_SelectedPath.clear();
 			}
-			m_SelectedPaths.erase(
-				std::remove(m_SelectedPaths.begin(), m_SelectedPaths.end(), path),
-				m_SelectedPaths.end());
+			m_SelectedPaths.Remove(path);
 			if (m_PressedPath == path) {
 				m_PressedPath.clear();
 			}
@@ -415,9 +413,7 @@ namespace Funke {
 			if (m_SelectedPath == info.Path) {
 				m_SelectedPath.clear();
 			}
-			m_SelectedPaths.erase(
-				std::remove(m_SelectedPaths.begin(), m_SelectedPaths.end(), info.Path),
-				m_SelectedPaths.end());
+			m_SelectedPaths.Remove(info.Path);
 			if (m_PressedPath == info.Path) {
 				m_PressedPath.clear();
 			}

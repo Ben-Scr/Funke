@@ -1,4 +1,5 @@
 #include "Editor/FunkePackageInstaller.hpp"
+#include "Packages/PackageLockRestore.hpp"
 
 #include "Core/EngineModules.hpp"
 #include "Core/Log.hpp"
@@ -812,6 +813,7 @@ namespace Funke {
 				[&](const FunkePackageManifest& candidate) { return candidate.Name == entry.Name; });
 			if (manifest != manifests.end() && manifest->IsEngine) entry.Source = "engine";
 		}
+		PackageLockSources::RefreshFromDisk(lock, ToPackageManifests(manifests));
 
 		// An empty lock only matters once the project has used packages; don't litter fresh projects.
 		if (lock.Packages.empty() && !File::Exists(PackageLock::GetPath(project.RootDirectory))) {

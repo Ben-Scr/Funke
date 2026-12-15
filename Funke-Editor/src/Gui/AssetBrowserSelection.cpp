@@ -7,7 +7,7 @@ namespace Funke {
 	void AssetBrowser::ClearAssetSelection() {
 		ResetBoxSelection();
 		m_SelectedPath.clear();
-		m_SelectedPaths.clear();
+		m_SelectedPaths.Set({});
 		m_LastSelectionIndex = -1;
 		m_PressedPath.clear();
 #if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
@@ -20,7 +20,7 @@ namespace Funke {
 	void AssetBrowser::ResetBoxSelection(bool restoreSelection) {
 		if (m_BoxSelection.ActiveId == 0) return;
 		if (restoreSelection) {
-			m_SelectedPaths = std::move(m_BoxSelection.InitialPaths);
+			m_SelectedPaths.Set(std::move(m_BoxSelection.InitialPaths));
 			m_SelectedPath = std::move(m_BoxSelection.InitialPath);
 			m_LastSelectionIndex = m_BoxSelection.InitialIndex;
 			m_SelectionActivated = true;
@@ -32,20 +32,20 @@ namespace Funke {
 	}
 
 	bool AssetBrowser::IsPathSelected(const std::string& path) const {
-		if (m_SelectedPaths.empty()) {
+		if (m_SelectedPaths.Empty()) {
 			return m_SelectedPath == path;
 		}
-		return std::find(m_SelectedPaths.begin(), m_SelectedPaths.end(), path) != m_SelectedPaths.end();
+		return m_SelectedPaths.Contains(path);
 	}
 
 	bool AssetBrowser::IsPathInCutClipboard(const std::string& path) const {
 		if (!m_AssetClipboardCut) return false;
-		return std::find(m_AssetClipboardPaths.begin(), m_AssetClipboardPaths.end(), path) != m_AssetClipboardPaths.end();
+		return m_AssetClipboardPaths.Contains(path);
 	}
 
 	std::vector<std::string> AssetBrowser::GetSelectedPaths() const {
-		if (!m_SelectedPaths.empty()) {
-			return m_SelectedPaths;
+		if (!m_SelectedPaths.Empty()) {
+			return m_SelectedPaths.Values();
 		}
 
 		if (!m_SelectedPath.empty()) {
@@ -57,20 +57,18 @@ namespace Funke {
 
 	void AssetBrowser::SetSingleSelection(const std::string& path, int index) {
 		m_SelectedPath = path;
-		m_SelectedPaths = { path };
+		m_SelectedPaths.Set({ path });
 		m_LastSelectionIndex = index;
 	}
 
 	void AssetBrowser::ToggleSelection(const std::string& path, int index) {
-		auto it = std::find(m_SelectedPaths.begin(), m_SelectedPaths.end(), path);
-		if (it != m_SelectedPaths.end()) {
-			m_SelectedPaths.erase(it);
+		if (m_SelectedPaths.Remove(path)) {
 			if (m_SelectedPath == path) {
-				m_SelectedPath = m_SelectedPaths.empty() ? std::string() : m_SelectedPaths.back();
+				m_SelectedPath = m_SelectedPaths.Empty() ? std::string() : m_SelectedPaths.Values().back();
 			}
 		}
 		else {
-			m_SelectedPaths.push_back(path);
+			m_SelectedPaths.Append(path);
 			m_SelectedPath = path;
 		}
 
@@ -89,10 +87,7 @@ namespace Funke {
 
 		const int first = std::min(m_LastSelectionIndex, index);
 		const int last = std::max(m_LastSelectionIndex, index);
-		m_SelectedPaths.clear();
-		for (int i = first; i <= last; ++i) {
-			m_SelectedPaths.push_back(m_VisibleEntryPaths[static_cast<std::size_t>(i)]);
-		}
+		m_SelectedPaths.Set({m_VisibleEntryPaths.begin() + first, m_VisibleEntryPaths.begin() + last + 1});
 		m_SelectedPath = m_VisibleEntryPaths[static_cast<std::size_t>(index)];
 	}
 
@@ -130,15 +125,12 @@ namespace Funke {
 		if (!io.KeyCtrl && !io.KeyShift && !io.KeyAlt && !io.KeySuper
 			&& !m_VisibleEntryPaths.empty()) {
 			const int count = static_cast<int>(m_VisibleEntryPaths.size());
-			int currentIndex = -1;
-			if (!m_SelectedPath.empty()) {
-				for (int i = 0; i < count; ++i) {
-					if (m_VisibleEntryPaths[static_cast<std::size_t>(i)] == m_SelectedPath) {
-						currentIndex = i;
-						break;
-					}
-				}
-			}
+			const bool left = ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true);
+			const bool right = ImGui::IsKeyPressed(ImGuiKey_RightArrow, true);
+			if (!left && !right) return;
+			const auto tile = m_GridPathToTile.find(m_SelectedPath);
+			const int currentIndex = tile == m_GridPathToTile.end() ? -1
+				: m_GridTiles[static_cast<std::size_t>(tile->second)].EntryIndex;
 
 			auto select = [&](int index) {
 				if (index < 0) index = 0;
@@ -147,14 +139,8 @@ namespace Funke {
 				m_SelectionActivated = true;
 			};
 
-			if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true)) {
-				select(currentIndex < 0 ? 0 : currentIndex - 1);
-				return;
-			}
-			if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true)) {
-				select(currentIndex < 0 ? 0 : currentIndex + 1);
-				return;
-			}
+			select(currentIndex < 0 ? 0 : currentIndex + (left ? -1 : 1));
+			return;
 		}
 
 		if (!io.KeyCtrl) {

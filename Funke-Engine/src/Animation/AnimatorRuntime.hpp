@@ -32,8 +32,9 @@ namespace Funke {
 		bool Sync(const AnimatorComponent& component);
 
 		// Advances by dt (already scaled by the component speed) and writes the animated values; without writePose only
-		// the state machine and events advance (culled off screen).
-		void Update(Scene& scene, Entity owner, float dt, bool fireEvents, bool writePose = true);
+		// the state machine and events advance (culled off screen). The base layer's root motion is queued on the rig
+		// as covering playbackSeconds of game time (negative: |dt|).
+		void Update(Scene& scene, Entity owner, float dt, bool fireEvents, bool writePose = true, float playbackSeconds = -1.0f);
 		// Writes the pose of the current state without advancing (after Play from script, editor preview).
 		void Apply(Scene& scene, Entity owner);
 		// Writes one state's clip at clipTime (clamped to the clip, no looping): the Animation window's scrubbing.
@@ -147,6 +148,8 @@ namespace Funke {
 		void ResolveModelSlots();
 		void BuildNodeMasks();
 		void WriteRigPose(Scene& scene, Entity owner);
+		// The base layer's root motion over its last Update; nextFadeBefore = its crossfade progress before that Update.
+		void QueueRootMotion(Scene& scene, float nextFadeBefore, float seconds);
 		void ReportModelClipProblems(const std::string& ownerName);
 		void ReportLayerProblems(Entity owner);
 		// Blend tree weights, clock rates and layer weights from the current parameter values.

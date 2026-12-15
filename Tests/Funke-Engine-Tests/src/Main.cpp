@@ -1,3 +1,6 @@
+// The forced test PCH already included doctest's interface; DOCTEST_CONFIG_IMPLEMENT makes this second
+// include emit the implementation, which doctest keeps outside its include guard for this case.
+#define DOCTEST_CONFIG_IMPLEMENT
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include <doctest/doctest.h>
 
@@ -11,11 +14,32 @@
 
 TEST_CASE("AllocatorShutdownProbe" * doctest::skip()) {
 	Funke::Allocator::Init();
-	std::vector<void*> late;
-	for (int i = 0; i < 1000; ++i) {
-		void* block = Funke::Allocator::Allocate(64, "probe");
-		Funke::Allocator::Free(block);
+	const Funke::AllocatorRetention empty = Funke::Memory::GetAllocatorRetention();
+	REQUIRE(empty.TrackingActive);
+	CHECK(empty.ControlBlockBytes == sizeof(Funke::AllocatorData));
+	const size_t baseline = empty.LiveAllocations;
+
+	// Balanced cycles return the bookkeeping to its category-sized plateau; a dropped block shows up as live.
+	Funke::AllocatorRetention plateau;
+	for (int cycle = 0; cycle < 8; ++cycle) {
+		std::vector<void*> blocks;
+		for (int i = 0; i < 1000; ++i) blocks.push_back(Funke::Allocator::Allocate(64, "probe"));
+		CHECK(Funke::Memory::GetAllocatorRetention().LiveAllocations == baseline + 1000);
+		for (void* block : blocks) Funke::Allocator::Free(block);
+		const Funke::AllocatorRetention sample = Funke::Memory::GetAllocatorRetention();
+		CHECK(sample.LiveAllocations == baseline);
+		CHECK(sample.Categories == empty.Categories + 1);
+		if (cycle == 0) plateau = sample;
+		CHECK(sample.BookkeepingHeapBytes == plateau.BookkeepingHeapBytes);
 	}
+	void* leaked = Funke::Allocator::Allocate(48, "leak");
+	const Funke::AllocatorRetention withLeak = Funke::Memory::GetAllocatorRetention();
+	CHECK(withLeak.LiveAllocations == baseline + 1);
+	CHECK(withLeak.LiveBytes == plateau.LiveBytes + 48);
+	CHECK(withLeak.BookkeepingHeapBytes > plateau.BookkeepingHeapBytes);
+	Funke::Allocator::Free(leaked);
+
+	std::vector<void*> late;
 	for (int i = 0; i < 32; ++i) late.push_back(Funke::Allocator::Allocate(32, "late"));
 	std::atomic<bool> start{ false };
 	std::vector<std::thread> racers;
@@ -31,13 +55,21 @@ TEST_CASE("AllocatorShutdownProbe" * doctest::skip()) {
 	Funke::Allocator::Shutdown();
 	for (auto& racer : racers) racer.join();
 	for (void* block : late) Funke::Allocator::Free(block);
+	const Funke::AllocatorRetention retained = Funke::Memory::GetAllocatorRetention();
+	CHECK_FALSE(retained.TrackingActive);
+	CHECK(retained.LiveAllocations == 0);
+	CHECK(retained.BookkeepingHeapBytes == empty.BookkeepingHeapBytes);
 	for (int i = 0; i < 50; ++i) {
 		Funke::Allocator::Init();
 		Funke::Allocator::Free(Funke::Allocator::Allocate(64));
 		Funke::Allocator::Shutdown();
 		CHECK(Funke::Allocator::GetAllocationStats().empty());
+		CHECK(Funke::Memory::GetAllocatorRetention().RetainedBookkeepingBytes() == retained.RetainedBookkeepingBytes());
 	}
-	MESSAGE("Static process-lifetime allocator storage: ", sizeof(Funke::AllocatorData), " bytes; tracking maps cleared");
+	MESSAGE("Allocator retention after shutdown: ", retained.RetainedBookkeepingBytes(), " bytes (control block ",
+		retained.ControlBlockBytes, ", map sentinels ", retained.BookkeepingHeapBytes, "); plateau with 1 category ",
+		plateau.BookkeepingHeapBytes, " bytes, +1 live block ", withLeak.BookkeepingHeapBytes - plateau.BookkeepingHeapBytes,
+		" bytes of tracking");
 }
 
 TEST_CASE("Allocator lifecycle runs in an isolated process") {

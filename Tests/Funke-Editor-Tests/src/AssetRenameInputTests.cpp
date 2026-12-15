@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Gui/AssetBrowserInternal.hpp"
 #include "Gui/AssetRenameInput.hpp"
 
 #include <functional>
@@ -212,4 +213,37 @@ TEST_CASE("AssetRenameInput reset waits for a fresh activation") {
 		[] { ImGui::GetCurrentContext()->MovingWindow = nullptr; }) == RenameResult::Editing);
 	CHECK_FALSE(fixture.Active);
 	fixture.Activate();
+}
+
+TEST_CASE("Asset folder tree leaves room for the grid and disappears before labels are squeezed out") {
+	using namespace AssetBrowserInternal;
+	for (float font : { 15.0f, 19.0f, 30.0f }) {
+		CAPTURE(font);
+		const float preferred = 12.0f * font;
+		const float wide = 40.0f * font + k_FolderTreeSplitterWidth;
+		const float compact = 28.0f * font + k_FolderTreeSplitterWidth;
+		CHECK(FolderTreeWidth(wide, font, 80.0f) >= 10.0f * font);
+		CHECK(FolderTreeWidth(compact, font, preferred) == 11.0f * font);
+		CHECK(FolderTreeWidth(20.0f * font, font, preferred) == 0.0f);
+		CHECK(FolderTreeWidth(0.0f, font, preferred) == 0.0f);
+		CHECK(FolderTreeWidth(wide, font, preferred) == preferred);
+	}
+}
+
+TEST_CASE("Asset grid hit testing keeps boundary rows and clips the partial last row") {
+	using AssetBrowserInternal::CandidateTiles;
+	constexpr float height = 100.25f;
+	for (int count : { 0, 1, 7, 8, 23, 10003 }) {
+		for (float y : { -100.0f, 0.0f, 100.24f, height, 201.0f, 125312.5f, 200000.0f }) {
+			for (float span : { 0.0f, 320.0f, 200000.0f }) {
+				const auto range = CandidateTiles(y, y + span, height, 8, count);
+				REQUIRE(range.Begin >= 0);
+				REQUIRE(range.Begin <= range.End);
+				REQUIRE(range.End <= count);
+				if (span == 0) CHECK(range.End - range.Begin <= 24);
+				if (range.Begin > 0) CHECK(((range.Begin - 1) / 8 + 1) * height <= y);
+				if (range.End < count) CHECK((range.End / 8) * height > y + span);
+			}
+		}
+	}
 }

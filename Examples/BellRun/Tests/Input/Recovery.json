@@ -1,0 +1,49 @@
+{
+  "fixedStep": 60,
+  "steps": [
+    {
+      "at": 0.5,
+      "key": "W",
+      "action": "down"
+    },
+    {
+      "at": 0.6,
+      "key": "A",
+      "action": "down"
+    },
+    {
+      "at": 1.2,
+      "key": "A",
+      "action": "up"
+    },
+    {
+      "at": 3.6,
+      "command": "bell.state"
+    },
+    {
+      "at": 3.8,
+      "key": "Backspace"
+    },
+    {
+      "at": 4,
+      "command": "bell.state"
+    },
+    {
+      "at": 6,
+      "command": "bell.state"
+    },
+    {
+      "at": 7,
+      "key": "W",
+      "action": "up"
+    },
+    {
+      "at": 7.2,
+      "key": "R"
+    },
+    {
+      "at": 8,
+      "command": "bell.state"
+    }
+  ]
+}

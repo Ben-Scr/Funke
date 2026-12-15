@@ -29,6 +29,18 @@ namespace Funke::EditorScriptDiscovery {
 	// Presentation only: keep the canonical identity for lookups and saved data.
 	std::string ClassDisplayName(const std::string& className);
 
+	// C# IComponent structs register with their "type:" identity as display name; strip it for presentation only.
+	inline std::string TypeDisplayName(std::string_view name)
+	{
+		return std::string(name.starts_with("type:") ? name.substr(5) : name);
+	}
+
+	// ImGui label showing TypeDisplayName while keeping the identity as the ID.
+	inline std::string TypeDisplayLabel(const std::string& name)
+	{
+		return name.starts_with("type:") ? TypeDisplayName(name) + "##" + name : name;
+	}
+
 	inline constexpr const char* ScriptIconName(ScriptType type)
 	{
 		if (type == ScriptType::Bolt) return "script_bolt";
@@ -47,7 +59,8 @@ namespace Funke::EditorScriptDiscovery {
 	bool IsNativeScriptSourceExtension(const std::string& extension);
 	bool IsValidRegisteredScriptToken(const std::string& token);
 	std::string BuildBoltScriptSource(const std::string& className);
-	std::string BuildNativeScriptSource(const std::string& className);
+	enum class NativeTemplate { Entity, SceneSystem, GlobalSystem, DataAsset, Component, EditorWindow, Empty };
+	std::string BuildNativeScriptSource(const std::string& className, NativeTemplate kind = NativeTemplate::Entity);
 	std::string SanitizeIdentifier(const std::string& input, const std::string& fallback);
 	bool ContainsScriptEntry(
 		const std::vector<ScriptEntry>& entries,

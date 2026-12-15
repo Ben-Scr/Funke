@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include <array>
+#include <vector>
 #include <cstdint>
 
 namespace Funke {
@@ -23,7 +24,13 @@ namespace Funke {
 		Vec2 Position2D{ 0.0f, 0.0f };
 		AABB View2D;
 
-		// The main Camera3D of the loaded scenes (the one Renderer3D draws the game through) and the main Camera2D.
+		// The primary planes/box above stay allocation-free for a single camera.
+		struct Extra3D { glm::vec3 Position; std::array<glm::vec4, 6> Planes; };
+		struct Extra2D { Vec2 Position; AABB Box; };
+		std::vector<Extra3D> Other3D;
+		std::vector<Extra2D> Other2D;
+
+		// Explicit views share animation sampling. A pose is visible in the union of their frusta.
 		static AnimationViewer Find(Scene& scene);
 		// viewProjection maps to a [0, 1] depth range (Camera3DComponent's projections).
 		void Set3D(const glm::mat4& viewProjection, const glm::vec3& position);
@@ -31,6 +38,7 @@ namespace Funke {
 
 		// From the camera of the entity's dimension to its world position; 0 without a transform or camera.
 		float DistanceTo(const Scene& scene, EntityHandle entity) const;
+		float Distance3D(glm::vec3 point) const;
 	};
 
 	// Where an animation draws, grown by a margin for the motion between two refreshes and for poses held back.

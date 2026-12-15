@@ -700,7 +700,9 @@ namespace Funke::Cli::Mcp {
 
 		tools.push_back(Make("apply_changes", "Apply scene changes",
 			"Applies a validated, undoable batch of scene edits as one undo step: entity.create (localId, name), entity.rename, entity.delete, "
-			"entity.parent, component.add, component.remove, property.set; or history.undo / history.redo alone. "
+			"entity.parent, component.add, component.remove, property.set, prefab.instantiate (localId, prefab: GUID or project path, optional name), "
+			"prefab.revert (entity; optional path from inspect_entity's prefab.overrides, else all overrides), prefab.unpack (entity); "
+			"or history.undo / history.redo alone. "
 			"Batch: {\"schemaVersion\":1,\"requestId\":\"unique-id\",\"target\":{\"editorSessionId\":\"..\",\"context\":\"edit\",\"sceneId\":\"..\",\"sceneInstanceId\":\"..\"},"
 			"\"expectedRevision\":\"..\",\"expectedSchemaRevision\":\"..\",\"dryRun\":false,\"operations\":[{\"op\":\"entity.create\",\"localId\":\"p\",\"name\":\"Player\"},"
 			"{\"op\":\"component.add\",\"entity\":{\"localId\":\"p\"},\"component\":\"Transform2D\"},"
@@ -712,6 +714,20 @@ namespace Funke::Cli::Mcp {
 				const Json::Value* batch = args.Object("batch");
 				if (!args.Ok() || !batch) return {};
 				return server.Call(*editor, "apply", *batch, 60000);
+			}));
+
+		tools.push_back(Make("apply_prefab", "Apply overrides to a prefab",
+			"Writes the overrides of the prefab instance containing entityId into its .prefab file and refreshes every open instance, "
+			"like the Inspector's Apply All. Not undoable; changed is false when the instance has no overrides. Edit mode only.",
+			R"({"properties":{"sceneId":{"type":"string"},"entityId":{"type":"string"},"editorSessionId":{"type":"string"},
+				"sceneInstanceId":{"type":"string"},"expectedRevision":{"type":"string"}},"required":["sceneId","entityId"]})",
+			false, [](Server& server, ArgReader& args, const Instance* editor) -> ToolOutput {
+				args.Require("sceneId");
+				args.Require("entityId");
+				Json::Value request = Json::Value::MakeObject();
+				for (const char* key : { "sceneId", "entityId", "editorSessionId", "sceneInstanceId", "expectedRevision" }) AddMemberIf(request, key, args.String(key));
+				if (!args.Ok()) return {};
+				return server.Call(*editor, "prefab-apply", std::move(request), 60000);
 			}));
 
 		tools.push_back(Make("apply_status", "Status of a batch",

@@ -43,19 +43,26 @@ namespace Funke {
 		const Transform2DComponent* tr = TryGetTransform(scene, m_EntityHandle, "SetScale");
 		if (!tr) return;
 
-		Vec2 center = this->GetCenter();
-		b2Polygon polygon = b2MakeOffsetBox(SafeHalfExtent(tr->Scale.x * scale.x * 0.5f), SafeHalfExtent(tr->Scale.y * scale.y * 0.5f), b2Vec2(center.x, center.y), b2Rot_identity);
+		ApplyBox(*tr, this->GetCenter(), scene);
+	}
+
+	void BoxCollider2DComponent::ApplyBox(const Transform2DComponent& tr, const Vec2& center, const Scene& scene) {
+		const Vec2 scale = GetShapeScale(tr);
+		b2Polygon polygon = b2MakeOffsetBox(
+			SafeHalfExtent(scale.x * m_LocalSize.x * 0.5f),
+			SafeHalfExtent(scale.y * m_LocalSize.y * 0.5f),
+			ToBodyFrame(center),
+			GetFrameRot());
 		b2Shape_SetPolygon(m_ShapeId, &polygon);
 		b2Body_ApplyMassFromShapes(m_BodyId);
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			const_cast<Rigidbody2DComponent&>(scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle)).ApplyMassFromState();
-		}
-		m_LastAppliedScale = tr->Scale;
+		ApplyBodyMass(scene);
+		m_LastAppliedScale = scale;
 		m_LastAppliedLocalSize = m_LocalSize;
 	}
 
 	void BoxCollider2DComponent::SetEnabled(bool enabled) {
-		if (!b2Body_IsValid(m_BodyId)) return;
+		// A compound part shares the owner's body; the part follows its entity's enabled state instead.
+		if (!b2Body_IsValid(m_BodyId) || IsCompoundPart()) return;
 		if (enabled)
 			b2Body_Enable(m_BodyId);
 		else
@@ -81,6 +88,7 @@ namespace Funke {
 		auto savedCallbacks = dispatcher.SnapshotCallbacks(m_ShapeId);
 		DestroyShape(false);
 		m_ShapeId = PhysicsSystem2D::GetMainPhysicsWorld().CreateShape(m_EntityHandle, scene, m_BodyId, ShapeType::Square, sensor);
+		m_LastAppliedScale = Vec2{ 0.0f, 0.0f };
 		dispatcher.RestoreCallbacks(m_ShapeId, std::move(savedCallbacks));
 		SetCenter(center, scene);
 		SetScale(localScale, scene);
@@ -92,13 +100,16 @@ namespace Funke {
 		SetEnabled(enabled);
 
 		// Recreating the shape recomputed mass from density*area; restore a pinned mass.
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle).ApplyMassFromState();
-		}
+		ApplyBodyMass(scene);
 	}
 
 	Vec2 BoxCollider2DComponent::GetScale() const {
 		if (!b2Shape_IsValid(m_ShapeId)) return Vec2{ 0.0f, 0.0f };
+		// A compound part's box is rotated in the body frame; its size in the entity frame is the authored one.
+		if (IsCompoundPart()) {
+			return Vec2{ std::max(std::abs(m_FrameScale.x * m_LocalSize.x), 2.0f * k_MinBoxHalfExtent),
+						 std::max(std::abs(m_FrameScale.y * m_LocalSize.y), 2.0f * k_MinBoxHalfExtent) };
+		}
 		b2ShapeType shapeType = b2Shape_GetType(m_ShapeId);
 
 		FNK_ASSERT(shapeType == b2_polygonShape, FunkeErrorCode::Undefined, "This b2shape type isn't type of b2_polygonShape");
@@ -125,22 +136,10 @@ namespace Funke {
 		// Re-sync when either the entity's transform scale OR the inspector-edited
 		// local size has changed — checking only Scale missed inspector tweaks to
 		// m_LocalSize, leaving the b2Polygon visibly out of sync with the rendered box.
-		if (tr->Scale == m_LastAppliedScale && m_LocalSize == m_LastAppliedLocalSize) return;
+		if (GetShapeScale(*tr) == m_LastAppliedScale && m_LocalSize == m_LastAppliedLocalSize) return;
 		if (!b2Shape_IsValid(m_ShapeId)) return;
 
-		Vec2 center = this->GetCenter();
-		b2Polygon polygon = b2MakeOffsetBox(
-			SafeHalfExtent(tr->Scale.x * m_LocalSize.x * 0.5f),
-			SafeHalfExtent(tr->Scale.y * m_LocalSize.y * 0.5f),
-			b2Vec2(center.x, center.y),
-			b2Rot_identity);
-		b2Shape_SetPolygon(m_ShapeId, &polygon);
-		b2Body_ApplyMassFromShapes(m_BodyId);
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			const_cast<Rigidbody2DComponent&>(scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle)).ApplyMassFromState();
-		}
-		m_LastAppliedScale = tr->Scale;
-		m_LastAppliedLocalSize = m_LocalSize;
+		ApplyBox(*tr, this->GetCenter(), scene);
 	}
 
 	void BoxCollider2DComponent::SetCenter(const Vec2& center, const Scene& scene) {
@@ -149,22 +148,11 @@ namespace Funke {
 		const Transform2DComponent* tr = TryGetTransform(scene, m_EntityHandle, "SetCenter");
 		if (!tr) return;
 
-		b2Polygon polygon = b2MakeOffsetBox(
-			SafeHalfExtent(tr->Scale.x * m_LocalSize.x * 0.5f),
-			SafeHalfExtent(tr->Scale.y * m_LocalSize.y * 0.5f),
-			b2Vec2(center.x, center.y),
-			b2Rot_identity);
-		b2Shape_SetPolygon(m_ShapeId, &polygon);
-		b2Body_ApplyMassFromShapes(m_BodyId);
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			const_cast<Rigidbody2DComponent&>(scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle)).ApplyMassFromState();
-		}
-		m_LastAppliedScale = tr->Scale;
-		m_LastAppliedLocalSize = m_LocalSize;
+		ApplyBox(*tr, center, scene);
 	}
 
 	Vec2 BoxCollider2DComponent::GetCenter() const {
-		if (!b2Shape_IsValid(m_ShapeId)) return m_Center;
+		if (!b2Shape_IsValid(m_ShapeId) || IsCompoundPart()) return m_Center;
 		b2Polygon polygon = b2Shape_GetPolygon(m_ShapeId);
 		return Vec2(polygon.centroid.x, polygon.centroid.y);
 	}
@@ -186,6 +174,10 @@ namespace Funke {
 
 	// Idempotent: destroy hooks fire from both Rigidbody2D and this component.
 	void BoxCollider2DComponent::Destroy() {
+		if (IsCompoundPart()) {
+			ReleaseCompoundPart();
+			return;
+		}
 		if (b2Shape_IsValid(m_ShapeId)) {
 			DestroyShape(true);
 		}

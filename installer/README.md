@@ -99,10 +99,10 @@ To check a finished setup:
 
 ```powershell
 scripts/VerifyRelease.ps1 -ArchivePath <setup.exe> -ChecksumPath <setup.exe>.sha256 -RequireSignature `
-    [-ExpectedPublisher '<certificate CN>'] [-ExpectedSignerThumbprint <thumbprint>]
+    -ExpectedPublisher '<certificate CN>' [-ExpectedSignerThumbprint <thumbprint>]
 ```
 
-For `.exe` files, the verifier also checks Authenticode. A file that was modified after signing always fails. With `-RequireSignature`, it requires a chain trusted by Windows and a timestamp, so self-signed test certificates are rejected. Without that switch, unsigned or test-signed setups pass as test artifacts, and the result line says so. The gates checked on 11 December 2026 are listed in [release operations](../Github-Docs/Documentation/Editor/Release-Operations.md#verified-signing-gates).
+For `.exe` files, the verifier also checks Authenticode. A file that was modified after signing always fails. With `-RequireSignature`, it requires a chain trusted by Windows and a timestamp, so self-signed test certificates are rejected. `-RequireSignature` also needs `-ExpectedPublisher` or `-ExpectedSignerThumbprint`; without a pinned signer it stops with `Release signing is blocked`, so a test artifact signed by some other locally trusted certificate cannot pass. Without that switch, unsigned or test-signed setups pass as test artifacts, and the result line says so. The gates checked on 11 and 14 December 2026 are listed in [release operations](../Github-Docs/Documentation/Editor/Release-Operations.md#verified-signing-gates).
 
 The Windows CI job builds the installer after the publish bundle. Branches, pull requests and the approved `v2026.1.0-beta.1` preview produce unsigned installers. Other release tags must be protected and require the credentials in the `windows-release-signing` environment. CI uploads setup, checksum, payload inventory and dependency record. The tag release job adds them to the existing draft release. See [release operations](../Github-Docs/Documentation/Editor/Release-Operations.md#signing-setup) for the environment and tag rules.
 

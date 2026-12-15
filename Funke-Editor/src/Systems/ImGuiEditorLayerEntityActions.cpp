@@ -1,4 +1,5 @@
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Bridge/EditorSceneEdit.hpp"
 #include "Components/General/General.hpp"
 #include "Core/Application.hpp"
 #include "Editor/EditorPreferences.hpp"
@@ -146,42 +147,12 @@ namespace Funke {
 		}
 		StructureEditRecorder recorder(scene, instanceRoots, "Unpack Prefab");
 
+		// The whole instance is unpacked, whichever of its entities is selected (shared with the Editor Bridge).
 		bool anyUnpacked = false;
 		for (EntityHandle selected : selectedEntities) {
-			if (!scene.IsValid(selected)) continue;
-			if (!scene.HasComponent<PrefabInstanceComponent>(selected)) continue;
-
-			// Unpack the whole instance, not just the selected node: every entity in the
-			// subtree carries Origin::Prefab + the same GUID, so clearing only the root left
-			// children rendering as prefab instances. Resolve to the instance root so it works
-			// regardless of which node is selected; stop at a different GUID so a nested,
-			// separately-instanced child prefab stays an instance (matches GetPrefabInstanceRoot).
-			const EntityHandle root = SceneSerializer::GetPrefabInstanceRoot(scene, selected);
-			const EntityHandle start = (root != entt::null) ? root : selected;
-			const uint64_t prefabGuid = static_cast<uint64_t>(scene.GetPrefabGUID(start));
-
-			std::vector<EntityHandle> stack{ start };
-			while (!stack.empty()) {
-				const EntityHandle current = stack.back();
-				stack.pop_back();
-				if (!scene.IsValid(current)) continue;
-				if (scene.GetEntityOrigin(current) != EntityOrigin::Prefab) continue;
-				if (static_cast<uint64_t>(scene.GetPrefabGUID(current)) != prefabGuid) continue;
-
-				if (scene.HasComponent<HierarchyComponent>(current)) {
-					for (EntityHandle child : scene.GetComponent<HierarchyComponent>(current).Children) {
-						stack.push_back(child);
-					}
-				}
-
-				scene.SetEntityMetaData(current, EntityOrigin::Scene);
-				anyUnpacked = true;
-			}
+			if (EditorSceneEdit::UnpackPrefabInstance(scene, selected)) anyUnpacked = true;
 		}
-		if (anyUnpacked) {
-			scene.MarkDirty();
-			PushStructureUndo(scene, recorder.Finish(scene, instanceRoots));
-		}
+		if (anyUnpacked) PushStructureUndo(scene, recorder.Finish(scene, instanceRoots));
 	}
 
 	void ImGuiEditorLayer::CopySelectedEntities(Scene& scene) {

@@ -10,6 +10,7 @@
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
+#include "Components/Graphics/TextRendererComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Core/Application.hpp"
 #include "Core/Engine.hpp"
@@ -36,6 +37,12 @@
 #include "Systems/TransformHierarchySystem.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
 
+#ifdef FNK_PLATFORM_WINDOWS
+#include <windows.h>
+#include <psapi.h>
+#include "Core/Platform/Win32FramePriority.hpp"
+#endif
+
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -48,6 +55,7 @@
 #include <fstream>
 #include <iomanip>
 #include <locale>
+#include <optional>
 #include <string>
 #include <stdexcept>
 #include <thread>
@@ -58,6 +66,28 @@ namespace {
 
 	using namespace Funke;
 	using BenchmarkClock = std::chrono::steady_clock;
+
+#ifdef FNK_PLATFORM_WINDOWS
+	class DispatchTrace {
+	public:
+		DispatchTrace() {
+			if (EnableThreadProfiling(GetCurrentThread(), THREAD_PROFILING_FLAG_DISPATCH, 0, &m_Handle) != ERROR_SUCCESS)
+				m_Handle = nullptr;
+		}
+		~DispatchTrace() { if (m_Handle) DisableThreadProfiling(m_Handle); }
+		DispatchTrace(const DispatchTrace&) = delete;
+		DispatchTrace& operator=(const DispatchTrace&) = delete;
+
+		bool Read(PERFORMANCE_DATA& data) const {
+			data.Size = sizeof(data);
+			data.Version = PERFORMANCE_DATA_VERSION;
+			return m_Handle && ReadThreadProfilingData(m_Handle, READ_THREAD_PROFILING_FLAG_DISPATCHING, &data) == ERROR_SUCCESS;
+		}
+
+	private:
+		HANDLE m_Handle = nullptr;
+	};
+#endif
 	constexpr int k_Sprites = 10000;
 	constexpr int k_Width = 1280;
 	constexpr int k_Height = 720;
@@ -87,6 +117,11 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 		const int value = std::stoi(Environment(name, std::to_string(fallback).c_str()));
 		Require(value > 0 && value <= 10000, "Invalid material benchmark sample setting");
 		return value;
+	}
+
+	size_t SpriteWindowCount(size_t instances) {
+		static const auto limit = std::strtoull(Environment("FUNKE_TEST_SPRITE_BUFFER_INSTANCES").c_str(), nullptr, 10);
+		return instances == 0 ? 0 : limit ? 1 + (instances - 1) / limit : 1;
 	}
 
 	double Milliseconds(BenchmarkClock::time_point begin) {
@@ -149,8 +184,10 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 			renderer.RenderSceneWithVP(scene, glm::orthoRH_ZO(-1.0f + cameraShift, 1.0f + cameraShift, -1.0f, 1.0f, -1.0f, 1.0f),
 				AABB({ -1, -1 }, { 1, 1 }));
 			const auto* cpu = Profiler::Find("Renderer2D.Submit");
-			Require(cpu && cpu->Count == 1, "Expected exactly one CPU submit sample; enable the profiler");
-			const double cpuMs = cpu->CurrentValue;
+			// A forced tiny buffer splits the three-sprite transparency check into multiple passes.
+			const size_t expected = SpriteWindowCount(renderer.GetRenderedInstancesCount());
+			Require(cpu && cpu->Count == expected, "Expected one CPU submit sample per sprite window");
+			const double cpuMs = cpu->RunningSum;
 			RenderApi::BindDefaultFramebuffer();
 			// Mapping is legal only after the sprite pass and its query resolve have been submitted.
 			renderer.OnAfterPresent();
@@ -160,7 +197,7 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 				while (true) {
 					renderer.EndFrame();
 					const auto* gpu = Profiler::Find("GPU");
-					if (gpu && gpu->Count == 1) { gpuMs = gpu->CurrentValue; break; }
+					if (gpu && gpu->Count == expected) { gpuMs = gpu->RunningSum; break; }
 					Require(BenchmarkClock::now() < deadline, "GPU timestamp readback timed out");
 					std::this_thread::sleep_for(std::chrono::milliseconds(1));
 				}
@@ -325,7 +362,10 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 			Framebuffer secondTarget(k_Width, k_Height);
 			Require(secondTarget.IsValid(), "No second view framebuffer");
 			constexpr std::array scopes{ "Renderer2D.Collect", "Renderer2D.Sort", "Renderer2D.Upload", "Renderer2D.Submit" };
+			constexpr std::array uploadScopes{ "Renderer2D.UploadSetup", "Renderer2D.Encode",
+				"Renderer2D.WriteBuffer", "Renderer2D.UploadBytes" };
 			for (const auto* scope : scopes) Profiler::Register(scope);
+			for (const auto* scope : uploadScopes) Profiler::Register(scope);
 			Profiler::SetTrackingSpan(128);
 			const int warmups = Setting("FUNKE_BATCH_WARMUPS", 20);
 			const int samples = Setting("FUNKE_BATCH_SAMPLES", 60);
@@ -337,12 +377,24 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 					matrix.push_back({ count, visible, order, isStatic, 1, 1 });
 			for (int scenes : { 1, 4, 16 }) for (int views : { 1, 2 })
 				matrix.push_back({ 8192, 100, 2, false, scenes, views });
+			const auto requestedCase = Environment("FUNKE_SPRITE_CASE");
+			Require(requestedCase.find_first_not_of("0123456789") == std::string::npos, "Invalid sprite matrix case");
+			const size_t selected = requestedCase.empty() ? matrix.size() : std::stoul(requestedCase);
+			Require(requestedCase.empty() || selected < matrix.size(), "Invalid sprite matrix case");
+#ifdef FNK_PLATFORM_WINDOWS
+			DispatchTrace dispatch;
+			FramePriorityPacing pacing;
+			const auto scheduling = Environment("FUNKE_SPRITE_FOREGROUND");
+			Require(scheduling.empty() || scheduling == "0" || scheduling == "1" || scheduling == "paced" || scheduling == "alternate",
+				"Invalid sprite scheduling mode");
+#endif
 			std::ofstream raw(m_Output / "sprite-matrix.csv");
 			raw.imbue(std::locale::classic());
-			raw << "case,repeat,sample,entities,visible,order,is_static,scenes,views,cpu_render_ms,collect_ms,sort_ms,upload_ms,submit_ms,collect_calls,sort_calls,upload_calls,submit_calls,draw_calls\n" << std::setprecision(10);
+			raw << "case,repeat,sample,entities,visible,order,is_static,scenes,views,cpu_render_ms,collect_ms,sort_ms,upload_ms,submit_ms,collect_calls,sort_calls,upload_calls,submit_calls,draw_calls,setup_ms,encode_ms,write_ms,upload_bytes,render_thread_cycles,process_page_faults,render_thread_switches,render_wait_reason_mask,sample_wall_ms,thread_priority,sample_start_ns\n" << std::setprecision(10);
 			SetTint(k_FirstMaterial, { 0.25f, 0.75f, 0.5f, 1 });
 			for (int repeat = 0; repeat < repeats; ++repeat) for (size_t index = 0; index < matrix.size(); ++index) {
 				const size_t caseIndex = (index + repeat * 43) % matrix.size();
+				if (selected != matrix.size() && selected != caseIndex) continue;
 				const auto& work = matrix[caseIndex];
 				std::vector<std::unique_ptr<Scene>> scenes;
 				for (int i = 0; i < work.Scenes; ++i) scenes.push_back(Scene::CreateDetachedScene("Sprite matrix " + std::to_string(i)));
@@ -359,18 +411,57 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 					if (work.Static) entity.AddComponent<StaticTag>();
 				}
 				const auto draw = [&](int sample) {
+					const auto sampleStart = BenchmarkClock::now();
+#ifdef FNK_PLATFORM_WINDOWS
+					// Match RunFrame's scope through presentation. Alternate ABBA within
+					// one process so changing background load affects both settings.
+					const bool foreground = scheduling == "1" || scheduling == "paced"
+						|| (scheduling == "alternate" && (sample % 4 == 1 || sample % 4 == 2));
+					const int initialPriority = GetThreadPriority(GetCurrentThread());
+					std::optional<ScopedFramePriority> priority(std::in_place, foreground,
+						scheduling == "paced" ? &pacing : nullptr);
+					const int threadPriority = GetThreadPriority(GetCurrentThread());
+#endif
 					for (const auto* scope : scopes) ClearSamples(scope);
+					for (const auto* scope : uploadScopes) ClearSamples(scope);
 					renderer.BeginFrame();
 					double cpu = 0;
+#ifdef FNK_PLATFORM_WINDOWS
+					uint64_t renderCycles = 0;
+					DWORD faults = 0;
+					bool cyclesValid = true, faultsValid = true, dispatchValid = true;
+					DWORD switches = 0;
+					DWORD64 reasons = 0;
+#endif
 					for (int view = 0; view < work.Views; ++view) {
 						RenderApi::BindFramebuffer(view == 0 ? target : secondTarget);
 						RenderApi::SetViewport(0, 0, k_Width, k_Height);
 						RenderApi::SetClearColor(Color::Black());
 						RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+						// Wall time includes descheduling. Compare it with cycles on the
+						// calling thread only. Page faults cover the whole process.
+#ifdef FNK_PLATFORM_WINDOWS
+						PROCESS_MEMORY_COUNTERS before{}, after{};
+						faultsValid &= K32GetProcessMemoryInfo(GetCurrentProcess(), &before, sizeof(before)) != FALSE;
+						PERFORMANCE_DATA startDispatch{}, endDispatch{};
+						dispatchValid &= dispatch.Read(startDispatch);
+						ULONG64 firstCycle = 0, lastCycle = 0;
+						cyclesValid &= QueryThreadCycleTime(GetCurrentThread(), &firstCycle) != FALSE;
+#endif
 						const auto begin = BenchmarkClock::now();
 						renderer.RenderScenesWithVP([&](const auto& render) { for (const auto& scene : scenes) render(*scene); },
 							glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f), AABB({ -1, -1 }, { 1, 1 }));
 						cpu += Milliseconds(begin);
+#ifdef FNK_PLATFORM_WINDOWS
+						cyclesValid &= QueryThreadCycleTime(GetCurrentThread(), &lastCycle) != FALSE;
+						dispatchValid &= dispatch.Read(endDispatch);
+						// Switch counts accumulate, but reading the wait mask clears it.
+						switches += endDispatch.ContextSwitchCount - startDispatch.ContextSwitchCount;
+						reasons |= endDispatch.WaitReasonBitMap;
+						faultsValid &= K32GetProcessMemoryInfo(GetCurrentProcess(), &after, sizeof(after)) != FALSE;
+						renderCycles += lastCycle - firstCycle;
+						faults += after.PageFaultCount - before.PageFaultCount;
+#endif
 						Require(renderer.GetRenderedInstancesCount() == static_cast<size_t>(visible), "Sprite matrix visible count changed");
 					}
 					RenderApi::BindDefaultFramebuffer();
@@ -378,6 +469,11 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 					const auto pixels = Pixels(target);
 					if (work.Views == 2) Require(Pixels(secondTarget) == pixels, "Equal views disagree after target switching");
 					renderer.EndFrame();
+#ifdef FNK_PLATFORM_WINDOWS
+					priority.reset();
+					Require(GetThreadPriority(GetCurrentThread()) == initialPriority, "Frame priority was not restored");
+#endif
+					const double sampleWall = Milliseconds(sampleStart);
 					const auto* collect = Profiler::Find(scopes[0]);
 					Require(collect && collect->Count == static_cast<size_t>(work.Scenes * work.Views), "Missing scene/view collect samples");
 					Require(renderer.GetDrawCallsCount() == static_cast<size_t>(visible == 0 ? 0 : work.Scenes * work.Views), "Missing sprite matrix draw calls");
@@ -386,7 +482,25 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 							<< work.Order << ',' << work.Static << ',' << work.Scenes << ',' << work.Views << ',' << cpu;
 						for (const auto* scope : scopes) raw << ',' << Profiler::Find(scope)->RunningSum;
 						for (const auto* scope : scopes) raw << ',' << Profiler::Find(scope)->Count;
-						raw << ',' << renderer.GetDrawCallsCount() << '\n';
+						raw << ',' << renderer.GetDrawCallsCount();
+						for (const auto* scope : uploadScopes) raw << ',' << Profiler::Find(scope)->RunningSum;
+#ifdef FNK_PLATFORM_WINDOWS
+						raw << ',';
+						if (cyclesValid) raw << renderCycles;
+						raw << ',';
+						if (faultsValid) raw << faults;
+						raw << ',';
+						if (dispatchValid) raw << switches;
+						raw << ',';
+						if (dispatchValid) raw << reasons;
+#else
+						raw << ",,,,";
+#endif
+						raw << ',' << sampleWall << ',';
+#ifdef FNK_PLATFORM_WINDOWS
+						raw << threadPriority;
+#endif
+						raw << ',' << std::chrono::duration_cast<std::chrono::nanoseconds>(sampleStart.time_since_epoch()).count() << '\n';
 					}
 					if (sample == -1) {
 						SaveImage(pixels, "sprite-" + std::to_string(caseIndex) + "-r" + std::to_string(repeat) + ".ppm");
@@ -435,6 +549,42 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 			};
 			SetTint(k_FirstMaterial, { 1, 1, 1, 1 });
 			const size_t center = (k_Height / 2 * k_Width + k_Width / 2) * 4;
+			{
+				auto rear = Scene::CreateDetachedScene("Earlier sprite");
+				auto empty = Scene::CreateDetachedScene("Empty scene");
+				auto front = Scene::CreateDetachedScene("Later sprite");
+				const auto addSprite = [&](Scene& scene, Color color, short order) {
+					auto entity = scene.CreateEmptyEntity();
+					entity.AddComponent<Transform2DComponent>();
+					auto& sprite = entity.AddComponent<SpriteRendererComponent>();
+					sprite.TextureHandle = texture;
+					sprite.Color = color;
+					sprite.SortingOrder = order;
+				};
+				addSprite(*rear, Color(1, 0, 0, 1), 100);
+				addSprite(*front, Color(0, 1, 0, 1), -100);
+				const auto checkPasses = [&](size_t expected) {
+					ClearSamples("Renderer2D.Submit");
+					renderer.BeginFrame();
+					RenderApi::BindFramebuffer(target);
+					RenderApi::SetViewport(0, 0, k_Width, k_Height);
+					RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+					renderer.RenderScenesWithVP([&](const auto& draw) { draw(*rear); draw(*empty); draw(*front); },
+						glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, -1.0f, 1.0f), AABB({ -1, -1 }, { 1, 1 }));
+					RenderApi::BindDefaultFramebuffer();
+					renderer.OnAfterPresent();
+					const auto image = Pixels(target);
+					renderer.EndFrame();
+					Require(image[center] == 0 && image[center + 1] == 255, "Scene-local sort order crossed a scene boundary");
+					Require(renderer.GetDrawCallsCount() == 2, "Scene draw ranges changed");
+					Require(Profiler::Find("Renderer2D.Submit")->Count == expected, "Unexpected scene pass count");
+				};
+				checkPasses(SpriteWindowCount(2));
+				auto text = empty->CreateEmptyEntity();
+				text.AddComponent<Transform2DComponent>();
+				text.AddComponent<TextRendererComponent>().Text.clear();
+				checkPasses(2);
+			}
 			for (float halfExtent : { 1.0f, 10000.0f }) {
 				auto scene = Scene::CreateDetachedScene("Oversized sprite and static grid viewport");
 				auto entity = scene->CreateEmptyEntity();
@@ -486,6 +636,17 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 				sprite.TextureHandle = texture;
 				sprite.Material = k_FirstMaterial;
 				const auto initial = render(*scene, 1);
+				constexpr auto bytes = "Renderer2D.UploadBytes";
+				ClearSamples(bytes);
+				Require(render(*scene, 1) == initial, "An unchanged sprite lost its vertex data");
+				Require(Profiler::Find(bytes)->Count == 1 && Profiler::Find(bytes)->CurrentValue == 0,
+					"An identical sprite window was uploaded again");
+				sprite.Color = Color(0, 1, 0, 1);
+				const auto changed = render(*scene, 1);
+				Require(changed[center] == 0 && changed[center + 1] == 255 && Profiler::Find(bytes)->CurrentValue > 0,
+					"Changed vertex colors reused a stale upload");
+				sprite.Color = Color(1, 1, 1, 1);
+				Require(render(*scene, 1) == initial, "Restoring the original sprite reused the changed window");
 				entity.AddComponent<StaticTag>();
 				Require(render(*scene, 1) == initial, "Static tag changed sprite image");
 				entity.GetComponent<Transform2DComponent>().SetPosition({ 4, 0 });
@@ -1018,3 +1179,40 @@ TEST_CASE("GPU material batching benchmark preserves visible work and transparen
 	INFO(application.Error);
 	CHECK(application.Completed);
 }
+
+#ifdef FNK_PLATFORM_WINDOWS
+TEST_CASE("Foreground scheduling lets busy frames run normally until a gap or retry") {
+	using namespace std::chrono_literals;
+	Funke::FramePriorityPacing pacing;
+	const Funke::FramePriorityPacing::Clock::time_point start{};
+	CHECK(pacing.Begin(start));
+	pacing.Finish(start + 4ms, true);
+	CHECK(pacing.Begin(start + 5ms));
+	pacing.Finish(start + 10ms, true);
+	CHECK_FALSE(pacing.Begin(start + 11ms));
+	pacing.Finish(start + 57ms, false);
+	CHECK_FALSE(pacing.Begin(start + 57ms));
+	CHECK(pacing.Begin(start + 58ms));
+	pacing.Finish(start + 70ms, true);
+	CHECK(pacing.Begin(start + 72ms));
+}
+
+TEST_CASE("Foreground scheduling leaves idle frames and host priorities unchanged") {
+	using Funke::ScopedFramePriority;
+	const auto thread = GetCurrentThread();
+	const int initial = GetThreadPriority(thread);
+	REQUIRE(initial != THREAD_PRIORITY_ERROR_RETURN);
+	{
+		ScopedFramePriority idle(false);
+		CHECK(GetThreadPriority(thread) == initial);
+	}
+	{
+		ScopedFramePriority active(true);
+		const int expected = initial == THREAD_PRIORITY_NORMAL ? THREAD_PRIORITY_ABOVE_NORMAL : initial;
+		CHECK(GetThreadPriority(thread) == expected);
+		ScopedFramePriority nested(true);
+		CHECK(GetThreadPriority(thread) == expected);
+	}
+	CHECK(GetThreadPriority(thread) == initial);
+}
+#endif

@@ -57,20 +57,44 @@ namespace Funke {
 	}
 
 	LocalBounds3D EntityPicker3D::GetLocalBounds(const Scene& scene, EntityHandle entity) {
+		LocalBounds3D bounds = GetMeshBounds(scene, entity);
+		// A shader's fn vertex moves the drawn surface by up to its @displacement.
+		if (const ShaderDescription* description = GetVertexShader(scene, entity); description && description->Displacement > 0.0f) {
+			bounds.HalfExtents += glm::vec3(description->Displacement);
+		}
+		return bounds;
+	}
+
+	LocalBounds3D EntityPicker3D::GetMeshBounds(const Scene& scene, EntityHandle entity) {
 		const auto* mesh = scene.GetRegistry().try_get<MeshRendererComponent>(entity);
 		const auto* skinned = mesh ? nullptr : scene.GetRegistry().try_get<SkinnedMeshRendererComponent>(entity);
 		if (!mesh && !skinned) {
 			return { glm::vec3(0.0f), k_ProxyHalfExtents };
 		}
-		LocalBounds3D bounds = mesh ? MeshBounds(mesh) : SkinnedBounds(*skinned);
-		// A shader's fn vertex moves the drawn surface by up to its @displacement.
-		if (const Material* material = MaterialLibrary::Get(mesh ? mesh->Material : skinned->Material); material && material->Shader != 0) {
-			if (const ShaderDescription* description = CustomShaderLibrary::GetDescription(material->Shader);
-				description && description->HasVertexFunction && description->Displacement > 0.0f) {
-				bounds.HalfExtents += glm::vec3(description->Displacement);
-			}
-		}
-		return bounds;
+		return mesh ? MeshBounds(mesh) : SkinnedBounds(*skinned);
+	}
+
+	const ShaderDescription* EntityPicker3D::GetVertexShader(const Scene& scene, EntityHandle entity, uint64_t* outShaderGuid) {
+		const auto& registry = scene.GetRegistry();
+		const auto* mesh = registry.try_get<MeshRendererComponent>(entity);
+		const auto* skinned = mesh ? nullptr : registry.try_get<SkinnedMeshRendererComponent>(entity);
+		if (!mesh && !skinned) return nullptr;
+		const Material* material = MaterialLibrary::Get(mesh ? mesh->Material : skinned->Material);
+		if (!material || material->Shader == 0) return nullptr;
+		const ShaderDescription* description = CustomShaderLibrary::GetDescription(material->Shader);
+		if (!description || !description->HasVertexFunction || description->Target != ShaderTarget::Mesh3D) return nullptr;
+		if (outShaderGuid) *outShaderGuid = material->Shader;
+		return description;
+	}
+
+	float EntityPicker3D::MeasureDisplacement(const Scene& scene, EntityHandle entity, const glm::vec3& worldPoint) {
+		const auto* transform = scene.GetRegistry().try_get<Transform3DComponent>(entity);
+		if (!transform || std::abs(glm::determinant(transform->WorldMatrix)) < 1e-12f) return 0.0f;
+		const glm::vec3 local(glm::inverse(transform->WorldMatrix) * glm::vec4(worldPoint, 1.0f));
+		const LocalBounds3D bounds = GetMeshBounds(scene, entity);
+		// Per axis, matching how @displacement widens the box.
+		const glm::vec3 outside = glm::max(glm::abs(local - bounds.Center) - bounds.HalfExtents, glm::vec3(0.0f));
+		return std::max({ outside.x, outside.y, outside.z });
 	}
 
 	LocalBounds3D EntityPicker3D::GetHierarchyBounds(const Scene& scene, EntityHandle entity) {
@@ -187,13 +211,23 @@ namespace Funke {
 		return best;
 	}
 
-	void EntityPicker3D::PickAll(const Scene& scene, const glm::vec3& origin, const glm::vec3& direction, std::vector<EntityHandle>& outEntities) {
-		std::vector<std::pair<float, EntityHandle>> hits;
-		ForEachRayHit(scene, origin, direction, [&](EntityHandle entity, float t) { hits.emplace_back(t, entity); });
+	void EntityPicker3D::SortHits(std::vector<std::pair<float, EntityHandle>>& hits) {
 		std::stable_sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) {
 			if (a.first != b.first) return a.first < b.first;
 			return static_cast<uint32_t>(a.second) > static_cast<uint32_t>(b.second);
 		});
+	}
+
+	void EntityPicker3D::PickAllHits(const Scene& scene, const glm::vec3& origin, const glm::vec3& direction,
+		std::vector<std::pair<float, EntityHandle>>& outHits) {
+		outHits.clear();
+		ForEachRayHit(scene, origin, direction, [&](EntityHandle entity, float t) { outHits.emplace_back(t, entity); });
+		SortHits(outHits);
+	}
+
+	void EntityPicker3D::PickAll(const Scene& scene, const glm::vec3& origin, const glm::vec3& direction, std::vector<EntityHandle>& outEntities) {
+		std::vector<std::pair<float, EntityHandle>> hits;
+		PickAllHits(scene, origin, direction, hits);
 		outEntities.clear();
 		outEntities.reserve(hits.size());
 		for (const auto& hit : hits) outEntities.push_back(hit.second);

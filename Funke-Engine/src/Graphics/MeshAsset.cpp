@@ -588,6 +588,43 @@ namespace Funke {
 		return true;
 	}
 
+	bool MeshLibrary::WriteRuntimeData(uint64_t guid, const float* positions, const float* normals, const float* uvs, size_t vertexCount,
+		const uint32_t* indices, size_t indexCount) {
+		auto it = Entries().find(guid);
+		if (it == Entries().end() || !it->second.Runtime) return false;
+		if ((vertexCount > 0 && !positions) || (indexCount > 0 && !indices)) return false;
+		uint32_t maxIndex = 0;
+		for (size_t i = 0; i < indexCount; ++i) maxIndex = std::max(maxIndex, indices[i]);
+		if (indexCount > 0 && maxIndex >= vertexCount) return false;
+
+		Entry& entry = it->second;
+		PrimitiveMeshData& data = entry.Value.Data;
+		// resize/assign keep the capacity, so a mesh rewritten every frame or every world rebuild stops allocating.
+		data.Vertices.resize(vertexCount);
+		glm::vec3 minPoint(std::numeric_limits<float>::max());
+		glm::vec3 maxPoint(std::numeric_limits<float>::lowest());
+		MeshVertex* out = data.Vertices.data();
+		for (size_t i = 0; i < vertexCount; ++i) {
+			MeshVertex& v = out[i];
+			const float* p = positions + i * 3;
+			v.Position[0] = p[0]; v.Position[1] = p[1]; v.Position[2] = p[2];
+			minPoint = glm::min(minPoint, glm::vec3(p[0], p[1], p[2]));
+			maxPoint = glm::max(maxPoint, glm::vec3(p[0], p[1], p[2]));
+			if (normals) { v.Normal[0] = normals[i * 3]; v.Normal[1] = normals[i * 3 + 1]; v.Normal[2] = normals[i * 3 + 2]; }
+			else { v.Normal[0] = v.Normal[1] = v.Normal[2] = 0.0f; }
+			if (uvs) { v.UV[0] = uvs[i * 2]; v.UV[1] = uvs[i * 2 + 1]; }
+			else { v.UV[0] = v.UV[1] = 0.0f; }
+			v.Tangent[0] = v.Tangent[1] = v.Tangent[2] = v.Tangent[3] = 0.0f;
+		}
+		data.Indices.assign(indices, indices + indexCount / 3 * 3);
+		if (!normals) RecalculateNormals(data);
+		entry.Value.BoundsMin = vertexCount ? minPoint : glm::vec3(0.0f);
+		entry.Value.BoundsMax = vertexCount ? maxPoint : glm::vec3(0.0f);
+		entry.Value.Revision = NextRevision();
+		entry.Valid = !data.Indices.empty();
+		return true;
+	}
+
 	bool MeshLibrary::DestroyRuntime(uint64_t guid) {
 		auto it = Entries().find(guid);
 		if (it == Entries().end() || !it->second.Runtime) return false;

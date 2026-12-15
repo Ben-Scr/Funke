@@ -35,7 +35,6 @@ project "Funke-Runtime"
             path.join(ROOT_DIR, "Funke-Editor/src/Gui/ProfilerPanel.cpp"),
             path.join(ROOT_DIR, "Funke-Editor/src/Gui/EditorUI.cpp"),
             path.join(ROOT_DIR, "Funke-Editor/src/Gui/ImGuiUtils.cpp"),
-            path.join(ROOT_DIR, "Funke-Editor/src/Gui/GrabCursor.cpp"),
             path.join(ROOT_DIR, "Funke-Editor/src/Gui/EditorIcons.cpp")
         }
         includedirs { path.join(ROOT_DIR, "Funke-Editor/src") }
@@ -115,6 +114,12 @@ project "Funke-Runtime"
         optimize "Full"
         symbols "On"
         defines { "FNK_DIST", "NDEBUG" }
+
+    if FunkeEngineVariant and not IsFunkeFeatureModuleEnabled("Funke.3D") then
+        filter { "system:windows", "configurations:Dist" }
+            optimize "Size"
+            linktimeoptimization "On"
+    end
 
     filter { "system:windows", "configurations:Release or Dist" }
         kind "WindowedApp"

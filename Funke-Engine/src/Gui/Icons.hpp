@@ -46,6 +46,8 @@ namespace Funke::Icons {
 		ThemeLight,
 		ThemeDark,
 		Monitor,
+		Link,
+		PlayOutline,
 	};
 
 	namespace Detail {
@@ -69,6 +71,7 @@ namespace Funke::Icons {
 			case Type::Reset:       return "reset";
 			case Type::AspectRatio: return "aspect_ratio";
 			case Type::Play:        return "play";
+			case Type::PlayOutline: return "play_outline";
 			case Type::OpenFolder:  return "open_folder";
 			case Type::FileManager: return "file_manager";
 			case Type::Copy:        return "copy";
@@ -78,6 +81,7 @@ namespace Funke::Icons {
 			case Type::ThemeLight:  return "theme_light";
 			case Type::ThemeDark:   return "theme_dark";
 			case Type::Monitor:     return "monitor";
+			case Type::Link:        return "link";
 			}
 			return "";
 		}

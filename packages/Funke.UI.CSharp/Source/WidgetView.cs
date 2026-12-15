@@ -1,0 +1,73 @@
+using System;
+using System.Collections.Generic;
+
+namespace Funke.UI.Widgets;
+
+public abstract class WidgetView : IDisposable
+{
+    private readonly WidgetTree tree = new();
+    private bool dirty = true;
+    private bool disposed;
+
+    protected WidgetView(WidgetCanvas canvas) => Canvas = canvas;
+    public WidgetCanvas Canvas { get; }
+
+    protected abstract void Build(WidgetTree widgets);
+    protected virtual void OnEvent(WidgetEvent input) { }
+
+    protected void Invalidate() => dirty = true;
+
+    protected State<T> CreateState<T>(T initial) => new(initial, Invalidate);
+
+    public void Update()
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        Span<WidgetEvent> events = stackalloc WidgetEvent[32];
+        int count;
+        do
+        {
+            count = Canvas.Poll(events);
+            for (int i = 0; i < count; ++i)
+            {
+                OnEvent(events[i]);
+                if (disposed) return;
+            }
+        } while (count == events.Length);
+
+        if (!dirty) return;
+        tree.Clear();
+        Build(tree);
+        Canvas.Submit(tree);
+        dirty = false;
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        Canvas.Dispose();
+    }
+}
+
+public sealed class State<T>
+{
+    private readonly Action invalidate;
+    private T value;
+
+    internal State(T initial, Action invalidate)
+    {
+        value = initial;
+        this.invalidate = invalidate;
+    }
+
+    public T Value
+    {
+        get => value;
+        set
+        {
+            if (EqualityComparer<T>.Default.Equals(this.value, value)) return;
+            this.value = value;
+            invalidate();
+        }
+    }
+}

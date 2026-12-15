@@ -44,8 +44,13 @@ public sealed class ManagedEcsBenchmark : SceneSystem
             for (int i = 0; i < 3; ++i) await new WaitForNextFrame();
 
             foreach (string mode in new[] { "ManagedDirect", "ManagedECBParallel" })
+            {
                 foreach (string operation in new[] { "Create2", "AddSprite", "RemoveSprite", "Destroy" })
                     await RunCase(operation, mode);
+                if (mode == "ManagedDirect")
+                    foreach (string operation in new[] { "Create", "Move", "MoveQuery" })
+                        await RunCase(operation, mode);
+            }
 
             Require(m_CompletedCases > 0, "No benchmark cases match ECS_NATIVE_FILTER");
             Require(Scene.EntityCount == m_Baseline, "Final scene count changed");
@@ -65,7 +70,11 @@ public sealed class ManagedEcsBenchmark : SceneSystem
         string? filter = Environment.GetEnvironmentVariable("ECS_NATIVE_FILTER");
         if (!string.IsNullOrEmpty(filter) && !Regex.IsMatch(operation + "/" + mode, filter)) return;
         Log.Info($"[ECSNATIVE] START {operation}/{mode} N={m_Count}");
-        bool create = operation == "Create2";
+        bool create = operation is "Create" or "Create2";
+        bool addSprite = operation == "AddSprite";
+        bool removeSprite = operation == "RemoveSprite";
+        bool moved = operation is "Move" or "MoveQuery";
+        Vector2 delta = new(1f, 2f);
         bool direct = mode == "ManagedDirect";
         Entity[] entities = new Entity[m_Count];
         EntityRef[] refs = new EntityRef[m_Count];
@@ -82,8 +91,8 @@ public sealed class ManagedEcsBenchmark : SceneSystem
             Require(Scene.EntityCount == m_Baseline, "Pre-sample scene count changed");
             if (!create)
             {
-                CreateFixture(fixture, entities, operation != "AddSprite");
-                ValidateEntities(entities, operation != "AddSprite");
+                CreateFixture(fixture, entities, !addSprite);
+                ValidateEntities(entities, !addSprite);
                 for (int i = 0; i < m_Count; ++i)
                 {
                     refs[i] = entities[i].ToCommandBufferRef();
@@ -96,16 +105,36 @@ public sealed class ManagedEcsBenchmark : SceneSystem
             long start = Stopwatch.GetTimestamp();
             if (direct)
             {
-                for (int i = 0; i < m_Count; ++i)
+                switch (operation)
                 {
-                    if (create)
-                    {
-                        entities[i] = Entity.Create();
-                        successful &= entities[i].AddNativeComponent<NativeSpriteRenderer>();
-                    }
-                    else if (operation == "AddSprite") successful &= entities[i].AddNativeComponent<NativeSpriteRenderer>();
-                    else if (operation == "RemoveSprite") successful &= entities[i].RemoveNativeComponent<NativeSpriteRenderer>();
-                    else entities[i].Destroy();
+                    case "Create":
+                        for (int i = 0; i < m_Count; ++i) entities[i] = Entity.Create();
+                        break;
+                    case "Create2":
+                        for (int i = 0; i < m_Count; ++i)
+                        {
+                            entities[i] = Entity.Create();
+                            successful &= entities[i].AddNativeComponent<NativeSpriteRenderer>();
+                        }
+                        break;
+                    case "AddSprite":
+                        foreach (Entity entity in entities) successful &= entity.AddNativeComponent<NativeSpriteRenderer>();
+                        break;
+                    case "RemoveSprite":
+                        foreach (Entity entity in entities) successful &= entity.RemoveNativeComponent<NativeSpriteRenderer>();
+                        break;
+                    case "Destroy":
+                        foreach (Entity entity in entities) entity.Destroy();
+                        break;
+                    case "Move":
+                        foreach (Entity entity in entities)
+                            entity.GetNativeComponent<NativeTransform2D>().LocalPosition += delta;
+                        break;
+                    case "MoveQuery":
+                        foreach (var row in Scene.QueryRef<NativeTransform2D>().Readonly<NativeSpriteRenderer>())
+                            row.W.LocalPosition += delta;
+                        break;
+                    default: throw new InvalidOperationException(operation);
                 }
             }
             else
@@ -114,8 +143,8 @@ public sealed class ManagedEcsBenchmark : SceneSystem
                 for (int i = 0; i < m_Count; ++i)
                 {
                     if (create) commands.CreateWith<NativeTransform2D, NativeSpriteRenderer>();
-                    else if (operation == "AddSprite") commands.AddComponent<NativeSpriteRenderer>(refs[i]);
-                    else if (operation == "RemoveSprite") commands.RemoveComponent<NativeSpriteRenderer>(refs[i]);
+                    else if (addSprite) commands.AddComponent<NativeSpriteRenderer>(refs[i]);
+                    else if (removeSprite) commands.RemoveComponent<NativeSpriteRenderer>(refs[i]);
                     else commands.Destroy(refs[i]);
                 }
             }
@@ -139,7 +168,7 @@ public sealed class ManagedEcsBenchmark : SceneSystem
             }
             else
             {
-                ValidateEntities(entities, operation != "RemoveSprite");
+                ValidateEntities(entities, !removeSprite && operation != "Create", moved);
                 if (!create)
                     for (int i = 0; i < m_Count; ++i) Require(entities[i].ID == ids[i], "Mutation changed entity identity");
                 cleanup.Clear();
@@ -174,7 +203,7 @@ public sealed class ManagedEcsBenchmark : SceneSystem
         for (int i = 0; i < m_Count; ++i) entities[i] = fixture.GetCreatedEntity(i);
     }
 
-    private void ValidateEntities(Entity[] entities, bool sprite)
+    private void ValidateEntities(Entity[] entities, bool sprite, bool moved = false)
     {
         Require(Scene.EntityCount == m_Baseline + m_Count, "Entity count differs");
         m_SeenIds.Clear();
@@ -184,11 +213,11 @@ public sealed class ManagedEcsBenchmark : SceneSystem
             Require(entity.Origin == EntityOrigin.Runtime, "Created entity has incorrect origin");
             Require(entity.HasNativeComponent<NativeTransform2D>(), "Transform component absent");
             ref readonly NativeTransform2D transform = ref entity.GetNativeComponentReadOnly<NativeTransform2D>();
-            Require(transform.Position.X == 0 && transform.Position.Y == 0 &&
-                transform.LocalPosition.X == 0 && transform.LocalPosition.Y == 0 &&
+            Require(transform.Position == transform.LocalPosition &&
+                transform.LocalPosition.X == (moved ? 1 : 0) && transform.LocalPosition.Y == (moved ? 2 : 0) &&
                 transform.Scale.X == 1 && transform.Scale.Y == 1 &&
                 transform.LocalScale.X == 1 && transform.LocalScale.Y == 1 &&
-                transform.Rotation == 0 && transform.LocalRotation == 0, "Default transform differs");
+                transform.Rotation == 0 && transform.LocalRotation == 0, "Transform differs");
             Require(entity.HasNativeComponent<NativeSpriteRenderer>() == sprite, "Sprite presence differs");
             if (!sprite) continue;
             ref readonly NativeSpriteRenderer renderer = ref entity.GetNativeComponentReadOnly<NativeSpriteRenderer>();

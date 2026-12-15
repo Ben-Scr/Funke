@@ -26,13 +26,19 @@
 #include <utility>
 #include <vector>
 
+// Third-party headers that never change with engine edits, so precompiling them costs no extra rebuilds.
+// Together they were ~15% of the engine's frontend time: glm.hpp reaches 112 of 255 TUs and the
+// registry 110 (mostly transitively through Scene.hpp / ComponentUtils.hpp).
+#include <glm/glm.hpp>
+#include <entt/entity/registry.hpp>
+
 #include <Core/Version.hpp>
 #include <Core/Assert.hpp>
 #include <Core/Base.hpp>
 #include <Core/Log.hpp>
 #include <Core/Exceptions.hpp>
 
-// Deliberately stops here, at the STL + Core/ boundary.
+// Deliberately stops here, at the STL + third-party + Core/ boundary.
 //
 // Adding Core/Application.hpp + Scene/SceneManager.hpp was measured: it cuts
 // the transitive parse volume of the 127 engine TUs roughly in half

@@ -186,6 +186,7 @@ namespace Funke {
 		shapeDef.enableSensorEvents = true;
 		shapeDef.enableCustomFiltering = true;
 		shapeDef.filter.categoryBits = GetEntityPhysicsLayer(scene.GetRegistry(), nativeEntity);
+		shapeDef.userData = EncodeColliderEntity(nativeEntity);
 
 		if (shapeType == ShapeType::Square) {
 			// Never build a zero-area box: a degenerate polygon makes Box2D's
@@ -249,10 +250,23 @@ namespace Funke {
 			return {};
 		}
 
+		const EntityHandle collider = DecodeColliderEntity(b2Shape_GetUserData(shapeId));
 		return CollisionBodyRef{
 			.Entity = it->second.Entity,
-			.OwningScene = it->second.OwningScene
+			.OwningScene = it->second.OwningScene,
+			.Collider = collider != entt::null ? collider : it->second.Entity
 		};
+	}
+
+	void* Box2DWorld::EncodeColliderEntity(EntityHandle entity) {
+		if (entity == entt::null) return nullptr;
+		return reinterpret_cast<void*>(static_cast<uintptr_t>(entt::to_integral(entity)) + 1u);
+	}
+
+	EntityHandle Box2DWorld::DecodeColliderEntity(void* userData) {
+		const uintptr_t value = reinterpret_cast<uintptr_t>(userData);
+		if (value == 0) return entt::null;
+		return static_cast<EntityHandle>(static_cast<std::underlying_type_t<EntityHandle>>(value - 1u));
 	}
 
 	void Box2DWorld::UnregisterBodyBinding(b2BodyId bodyId) {

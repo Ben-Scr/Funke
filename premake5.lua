@@ -273,7 +273,7 @@ newoption
 
 -- The engine has exactly one graphics backend (WebGPU via Dawn); the
 -- runtime D3D12/Vulkan/Metal choice underneath Dawn is selected by Dawn
--- itself based on the adapter request in WebGPUApi.cpp::RequestAdapterSync.
+-- itself based on the adapter request in WebGPUApiDevice.cpp::RequestAdapterSync.
 
 -- Controls whether development configurations offer profiler support; Dist is always stripped.
 FunkeProfiler = {}

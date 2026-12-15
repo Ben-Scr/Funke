@@ -102,7 +102,7 @@ namespace {
 		std::vector<uint8_t> m_Bytes;
 	};
 
-	enum class Operation { Create2, AddSprite, RemoveSprite, Destroy };
+	enum class Operation { Create2, AddSprite, RemoveSprite, Destroy, Create, Move, MoveQuery };
 	enum class Mode { NativeDirect, NativeECB, NativeWireParallel, NativeECBParallel, NativeParallelRecordECB };
 
 	struct BenchmarkCase {
@@ -147,8 +147,8 @@ private:
 		m_Warmups = PositiveEnvironment("ECS_NATIVE_WARMUPS", 3, true);
 		m_Samples = PositiveEnvironment("ECS_NATIVE_SAMPLES", 9);
 		Require(m_Count <= 10000000, "Benchmark size exceeds supported safety bound");
-		Require(m_Scene != nullptr && m_Scene->IsValid(GetEntityHandle()), "Native benchmark has no live owning scene");
-		m_Baseline = m_Scene->GetEntityCount();
+		Require(GetScene() != nullptr && GetScene()->IsValid(GetEntityHandle()), "Native benchmark has no live owning scene");
+		m_Baseline = GetScene()->GetEntityCount();
 		Require(m_Baseline == 1, "Benchmark scene must contain only its controller entity");
 		Funke::ScriptBindings::PopulateNativeBindings(m_Bindings);
 		m_TransformType = m_Bindings.Component_GetTypeId("Transform2D");
@@ -166,10 +166,13 @@ private:
 		const std::string filter = Environment("ECS_NATIVE_FILTER");
 		const std::regex selected(filter);
 		for (const auto execution : { Mode::NativeDirect, Mode::NativeECB, Mode::NativeWireParallel, Mode::NativeECBParallel, Mode::NativeParallelRecordECB }) {
-			for (const auto action : { Operation::Create2, Operation::AddSprite, Operation::RemoveSprite, Operation::Destroy }) {
+			for (const auto action : { Operation::Create2, Operation::AddSprite, Operation::RemoveSprite, Operation::Destroy,
+				Operation::Create, Operation::Move, Operation::MoveQuery }) {
+				if (execution != Mode::NativeDirect && (action == Operation::Create || action == Operation::Move || action == Operation::MoveQuery)) continue;
 				if (execution == Mode::NativeECB && action != Operation::Create2) continue;
 				const char* operationName = action == Operation::Create2 ? "Create2" : action == Operation::AddSprite ? "AddSprite"
-					: action == Operation::RemoveSprite ? "RemoveSprite" : "Destroy";
+					: action == Operation::RemoveSprite ? "RemoveSprite" : action == Operation::Destroy ? "Destroy"
+					: action == Operation::Create ? "Create" : action == Operation::Move ? "Move" : "MoveQuery";
 				const char* modeName = execution == Mode::NativeDirect ? "NativeDirect" : execution == Mode::NativeECB ? "NativeECB"
 					: execution == Mode::NativeWireParallel ? "NativeWireParallel" : execution == Mode::NativeECBParallel ? "NativeECBParallel" : "NativeParallelRecordECB";
 				if (filter.empty() || std::regex_search(std::string(operationName) + "/" + modeName, selected)) {
@@ -203,34 +206,35 @@ private:
 
 	void ResolveCreated() {
 		for (int i = 0; i < m_Count; ++i) {
-			Require(m_Identities[i] != 0 && m_Scene->TryResolveEntityRef(m_Identities[i], m_Handles[i]), "Created identity does not resolve");
+			Require(m_Identities[i] != 0 && GetScene()->TryResolveEntityRef(m_Identities[i], m_Handles[i]), "Created identity does not resolve");
 			Require(m_Handles[i] != GetEntityHandle(), "Benchmark created controller alias");
-			m_Entities[i] = m_Scene->GetEntity(m_Handles[i]);
+			m_Entities[i] = GetScene()->GetEntity(m_Handles[i]);
 		}
 	}
 
 	void CaptureCreated() {
 		for (int i = 0; i < m_Count; ++i) {
 			m_Handles[i] = m_Entities[i].GetHandle();
-			m_Identities[i] = m_Scene->GetEntityPersistentID(m_Handles[i]);
+			m_Identities[i] = GetScene()->GetEntityPersistentID(m_Handles[i]);
 		}
 	}
 
-	void ValidateLive(bool sprite) {
-		Require(m_Scene->GetEntityCount() == m_Baseline + m_Count, "Unexpected live entity count");
+	void ValidateLive(bool sprite, bool moved = false) {
+		Require(GetScene()->GetEntityCount() == m_Baseline + m_Count, "Unexpected live entity count");
 		m_SortedIds.assign(m_Identities.begin(), m_Identities.end());
 		std::sort(m_SortedIds.begin(), m_SortedIds.end());
 		Require(m_SortedIds.front() != 0 && std::adjacent_find(m_SortedIds.begin(), m_SortedIds.end()) == m_SortedIds.end(), "Nonunique or zero entity identities");
 		for (int i = 0; i < m_Count; ++i) {
 			Funke::EntityHandle resolved = entt::null;
-			Require(m_Scene->TryResolveEntityRef(m_Identities[i], resolved) && resolved == m_Handles[i], "Entity identity changed");
+			Require(GetScene()->TryResolveEntityRef(m_Identities[i], resolved) && resolved == m_Handles[i], "Entity identity changed");
 			Require(resolved != GetEntityHandle() && m_Entities[i].IsValid(), "Invalid fixture entity");
 			Require(m_Entities[i].IsRuntime(), "Created entity has incorrect origin");
 			Require(m_Entities[i].HasComponent<Funke::Transform2DComponent>(), "Missing Transform2D");
 			const auto& transform = m_Entities[i].GetComponent<Funke::Transform2DComponent>();
-			Require(transform.Position.x == 0 && transform.Position.y == 0 && transform.Scale.x == 1 && transform.Scale.y == 1
-				&& transform.LocalPosition.x == 0 && transform.LocalPosition.y == 0 && transform.LocalScale.x == 1 && transform.LocalScale.y == 1
-				&& transform.Rotation == 0 && transform.LocalRotation == 0, "Transform defaults differ");
+			Require(transform.Position == transform.LocalPosition && transform.Scale.x == 1 && transform.Scale.y == 1
+				&& transform.LocalPosition.x == (moved ? 1 : 0) && transform.LocalPosition.y == (moved ? 2 : 0)
+				&& transform.LocalScale.x == 1 && transform.LocalScale.y == 1
+				&& transform.Rotation == 0 && transform.LocalRotation == 0, "Transform differs");
 			Require(m_Entities[i].HasComponent<Funke::SpriteRendererComponent>() == sprite, "Sprite presence differs");
 			if (sprite) {
 				const auto& renderer = m_Entities[i].GetComponent<Funke::SpriteRendererComponent>();
@@ -243,11 +247,11 @@ private:
 	}
 
 	void ValidateDestroyed() {
-		Require(m_Scene->GetEntityCount() == m_Baseline, "Destroyed fixture left entities behind");
-		Require(m_Scene->IsValid(GetEntityHandle()), "Benchmark destroyed its controller");
+		Require(GetScene()->GetEntityCount() == m_Baseline, "Destroyed fixture left entities behind");
+		Require(GetScene()->IsValid(GetEntityHandle()), "Benchmark destroyed its controller");
 		for (int i = 0; i < m_Count; ++i) {
 			Funke::EntityHandle resolved = entt::null;
-			Require(!m_Scene->IsValid(m_Handles[i]) && !m_Scene->TryResolveEntityRef(m_Identities[i], resolved), "Destroyed identity or handle is still alive");
+			Require(!GetScene()->IsValid(m_Handles[i]) && !GetScene()->TryResolveEntityRef(m_Identities[i], resolved), "Destroyed identity or handle is still alive");
 		}
 	}
 
@@ -257,12 +261,14 @@ private:
 		case Operation::AddSprite: writer.AddComponent<Funke::SpriteRendererComponent>(m_LiveRefs[index]); break;
 		case Operation::RemoveSprite: writer.RemoveComponent<Funke::SpriteRendererComponent>(m_LiveRefs[index]); break;
 		case Operation::Destroy: writer.Destroy(m_LiveRefs[index]); break;
+		default: throw std::logic_error("Invalid command buffer operation");
 		}
 	}
 
 	void RunSample(const BenchmarkCase& sample) {
-		Require(m_Scene->GetEntityCount() == m_Baseline, "Sample started with leftover entities");
-		if (sample.Action != Operation::Create2) {
+		Require(GetScene()->GetEntityCount() == m_Baseline, "Sample started with leftover entities");
+		const bool create = sample.Action == Operation::Create || sample.Action == Operation::Create2;
+		if (!create) {
 			const bool sprite = sample.Action != Operation::AddSprite;
 			RecordCreate(m_SetupWire, sprite);
 			Require(m_SetupWire.Playback(m_Bindings, m_Identities) == m_Count, "Fixture creation failed");
@@ -278,28 +284,56 @@ private:
 		double totalMs = 0;
 		int result = 0;
 		if (sample.Execution == Mode::NativeDirect) {
+			const Funke::Vec2 delta{ 1.0f, 2.0f };
 			totalMs = Measure([&] {
-				for (int i = 0; i < m_Count; ++i) {
-					switch (sample.Action) {
-					case Operation::Create2:
-						m_Entities[i] = Funke::Entity::Create();
-						m_Entities[i].AddComponent<Funke::SpriteRendererComponent>();
-						break;
-					case Operation::AddSprite: m_Entities[i].AddComponent<Funke::SpriteRendererComponent>(); break;
-					case Operation::RemoveSprite: m_Entities[i].RemoveComponent<Funke::SpriteRendererComponent>(); break;
-					case Operation::Destroy: m_Entities[i].Destroy(); break;
+				switch (sample.Action) {
+				case Operation::Create:
+					for (auto& entity : m_Entities) entity = Funke::Entity::Create();
+					break;
+				case Operation::Create2:
+					for (auto& entity : m_Entities) {
+						entity = Funke::Entity::Create();
+						entity.AddComponent<Funke::SpriteRendererComponent>();
 					}
+					break;
+				case Operation::AddSprite:
+					for (auto& entity : m_Entities) entity.AddComponent<Funke::SpriteRendererComponent>();
+					break;
+				case Operation::RemoveSprite:
+					for (auto& entity : m_Entities) entity.RemoveComponent<Funke::SpriteRendererComponent>();
+					break;
+				case Operation::Destroy:
+					for (auto& entity : m_Entities) entity.Destroy();
+					break;
+				case Operation::Move:
+					for (auto& entity : m_Entities) {
+						auto& transform = entity.GetComponent<Funke::Transform2DComponent>();
+						transform.SetPosition(transform.LocalPosition + delta);
+						// All fixtures are roots. Match NativeTransform2D's immediate world position update.
+						transform.Position = transform.LocalPosition;
+					}
+					break;
+				case Operation::MoveQuery: {
+					GetScene()->MarkTransformDirty(entt::null);
+					auto view = GetScene()->GetRegistry().view<Funke::Transform2DComponent, const Funke::SpriteRendererComponent>();
+					for (auto handle : view) {
+						auto& transform = view.get<Funke::Transform2DComponent>(handle);
+						transform.LocalPosition += delta;
+						transform.Position = transform.LocalPosition;
+					}
+					break;
+				}
 				}
 			});
-			if (sample.Action == Operation::Create2) CaptureCreated();
+			if (create) CaptureCreated();
 		} else if (sample.Execution == Mode::NativeECB) {
 			recordMs = Measure([&] {
 				m_NativeEcb.Clear();
 				for (int i = 0; i < m_Count; ++i) m_NativeEcb.CreateWith<Funke::Transform2DComponent, Funke::SpriteRendererComponent>();
 			});
-			playbackMs = Measure([&] { result = m_NativeEcb.Playback(*m_Scene); });
+			playbackMs = Measure([&] { result = m_NativeEcb.Playback(*GetScene()); });
 			Require(result == m_Count, "Native public ECB playback failed");
-			for (int i = 0; i < m_Count; ++i) m_Entities[i] = m_Scene->GetEntity(m_NativeEcb.GetCreatedEntity(i));
+			for (int i = 0; i < m_Count; ++i) m_Entities[i] = GetScene()->GetEntity(m_NativeEcb.GetCreatedEntity(i));
 			CaptureCreated();
 			totalMs = recordMs + playbackMs;
 		} else if (sample.Execution == Mode::NativeECBParallel || sample.Execution == Mode::NativeParallelRecordECB) {
@@ -317,12 +351,12 @@ private:
 				}
 			});
 			playbackMs = Measure([&] {
-				result = parallelRecord ? m_ParallelEcb.Playback(*m_Scene, Funke::EntityCommandBufferPlaybackMode::Parallel)
-					: m_NativeEcb.Playback(*m_Scene, Funke::EntityCommandBufferPlaybackMode::Parallel);
+				result = parallelRecord ? m_ParallelEcb.Playback(*GetScene(), Funke::EntityCommandBufferPlaybackMode::Parallel)
+					: m_NativeEcb.Playback(*GetScene(), Funke::EntityCommandBufferPlaybackMode::Parallel);
 			});
 			Require(result == (sample.Action == Operation::Create2 ? m_Count : 0), "Public parallel ECB playback failed");
 			if (sample.Action == Operation::Create2) {
-				for (int i = 0; i < m_Count; ++i) m_Entities[i] = m_Scene->GetEntity(parallelRecord ? m_ParallelEcb.GetCreatedEntity(i) : m_NativeEcb.GetCreatedEntity(i));
+				for (int i = 0; i < m_Count; ++i) m_Entities[i] = GetScene()->GetEntity(parallelRecord ? m_ParallelEcb.GetCreatedEntity(i) : m_NativeEcb.GetCreatedEntity(i));
 				CaptureCreated();
 			}
 			totalMs = recordMs + playbackMs;
@@ -339,7 +373,8 @@ private:
 
 		if (sample.Action == Operation::Destroy) ValidateDestroyed();
 		else {
-			ValidateLive(sample.Action != Operation::RemoveSprite);
+			ValidateLive(sample.Action != Operation::RemoveSprite && sample.Action != Operation::Create,
+				sample.Action == Operation::Move || sample.Action == Operation::MoveQuery);
 			RecordMutation(m_CleanupWire, Operation::Destroy);
 			Require(m_CleanupWire.Playback(m_Bindings, m_Identities) == 0, "Fixture cleanup failed");
 			ValidateDestroyed();
@@ -353,7 +388,7 @@ private:
 	}
 
 	void Complete() {
-		Require(m_Scene->GetEntityCount() == m_Baseline, "Completion left benchmark entities alive");
+		Require(GetScene()->GetEntityCount() == m_Baseline, "Completion left benchmark entities alive");
 		m_Csv.close();
 		std::ofstream marker(m_Output + ".done");
 		marker << "PASS\n";

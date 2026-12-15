@@ -179,6 +179,8 @@ class InstallerPayloadTests(unittest.TestCase):
         manifest = sdk_manifest.validate_sdk(output / "Core/EngineSDK", require_templates=False)
         self.assertTrue(manifest["capabilities"]["nativeDevelopment"])
         self.assertTrue((output / "Core/EngineSDK/Funke-Engine/src/Funke.hpp").is_file())
+        self.assertTrue((output / "Core/EngineSDK" / sdk_manifest.NATIVE_CATALOG).is_file())
+        self.assertIsNone(payload.bundle_component(Path("EngineSDK/Funke-Engine/src/Other.cmake"), True))
 
     def test_retired_sdk_filter_only_matches_exact_retired_paths(self):
         for name in ("EngineSDK/External/glad/include/glad.h", "EngineSDK/External/Index-Physics/file.hpp",

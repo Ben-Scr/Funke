@@ -83,7 +83,8 @@ GLYPHS = [
     "redo", "reset", "rotation", "save", "scale", "search", "settings", "settings_gear",
     "step_forward", "stop", "undo", "zoom_in", "zoom_out", "open_folder",
     "monitor", "image", "flag", "hammer", "systems", "multithreading", "physics", "templates", "bold", "italic",
-    "translate",
+    "mist", "shader_graph", "particle_burst", "scene_effects",
+    "translate", "sprite_layers", "terrain", "mesh_2d", "render_controls", "view_mixed", "gamepad", "terminal", "pointer",
 ]
 COMPONENTS = [
     "animator", "audio_source", "camera", "collider_box_2d", "collider_box_3d", "collider_capsule_3d",
@@ -161,7 +162,56 @@ def chevron(c: Canvas, direction: str, color: str):
 
 def glyph(c: Canvas, name: str):
     q = GREY
-    if name == "translate":
+    if name == "sprite_layers":
+        c.poly([(3, 8), (12, 3), (21, 8), (12, 13)], WHITE)
+        c.line([(3, 12), (12, 17), (21, 12)], WHITE)
+        c.line([(3, 16), (12, 21), (21, 16)], WHITE)
+    elif name == "terrain":
+        c.poly([(2, 19), (10, 5), (15, 13), (18, 9), (22, 19)], WHITE)
+        c.line([(7, 11), (10, 13), (13, 10)], WHITE)
+    elif name == "mesh_2d":
+        c.poly([(3, 5), (20, 3), (17, 20), (5, 18)], WHITE)
+        c.line([(3, 5), (11, 12), (20, 3)], WHITE)
+        c.line([(5, 18), (11, 12), (17, 20)], WHITE)
+    elif name == "render_controls":
+        for x, y in [(5, 9), (12, 16), (19, 7)]:
+            c.line([(x, 4), (x, 20)], WHITE)
+            c.rect((x-2.7, y-2, x+2.7, y+2), WHITE, radius=1, fill=WHITE)
+    elif name == "view_mixed":
+        c.circle((12, 12), 10, WHITE)
+        c.draw.pieslice(c.p((2, 2)) + c.p((22, 22)), 90, 270, fill=WHITE)
+        c.arc((7, 3, 17, 21), 270, 450, WHITE)
+        c.line([(12, 12), (20, 12)], WHITE)
+    elif name == "mist":
+        for x1, x2, y in [(6, 18, 5), (3, 12, 10), (16, 21, 10), (5, 19, 15), (3, 8, 20), (12, 17, 20)]:
+            c.line([(x1, y), (x2, y)], WHITE, 1.8)
+    elif name == "shader_graph":
+        c.line([(8, 5.5), (11.5, 5.5), (11.5, 18.5), (8, 18.5)], WHITE, 1.7)
+        c.line([(11.5, 12), (16, 12)], WHITE, 1.7)
+        for x, y in [(2, 2.5), (2, 15.5), (15, 9)]:
+            c.rect((x, y, x + 7, y + 6), WHITE, 1.65, radius=1.5)
+    elif name == "particle_burst":
+        for x, y, r in [(4, 8, 1.6), (11, 4, 2), (19, 6, 1.5), (12, 12, 3.2),
+                        (20, 14, 2), (6, 17, 2.2), (15, 20, 1.6)]:
+            c.circle((x, y), r, WHITE, fill=WHITE)
+    elif name == "scene_effects":
+        c.line([(12, 6), (3, 11), (12, 16), (21, 11)], WHITE, 1.7)
+        c.line([(3, 16), (12, 21), (21, 16)], WHITE, 1.7)
+        c.line([(18, 2), (18, 8)], WHITE, 1.7)
+        c.line([(15, 5), (21, 5)], WHITE, 1.7)
+    elif name == "pointer":
+        c.poly([(4, 3), (20, 12), (13, 14), (10, 21)], WHITE, 2.2)
+    elif name == "gamepad":
+        c.poly([(3, 10), (5, 6), (19, 6), (21, 10), (22, 17), (20, 19),
+                (15, 15), (9, 15), (4, 19), (2, 17)], WHITE, 2.2)
+        c.line([(6, 11), (10, 11)], WHITE)
+        c.line([(8, 9), (8, 13)], WHITE)
+        for point in [(15, 12), (18, 10)]:
+            c.circle(point, 1.25, WHITE, fill=WHITE)
+    elif name == "terminal":
+        c.line([(4, 5), (11, 12), (4, 19)], WHITE, 2.5)
+        c.line([(13, 19), (21, 19)], WHITE, 2.5)
+    elif name == "translate":
         # Globe: outline, one meridian, equator.
         c.circle((12, 12), 8.5, q)
         c.arc((7.5, 3.5, 16.5, 20.5), 0, 360, q)

@@ -215,7 +215,7 @@ namespace Funke::DotNetRuntimeBundle {
 
 	namespace {
 		// Bump when the generated project or the file selection changes, so old cache entries are not reused.
-		constexpr std::string_view k_TrimRecipeVersion = "1";
+		constexpr std::string_view k_TrimRecipeVersion = "2";
 
 		std::string ToLower(std::string text) {
 			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -248,6 +248,8 @@ namespace Funke::DotNetRuntimeBundle {
 		// Debugger, dump and diagnostics-only natives, and runtime parts a game never selects: standalone GCs and
 		// msquic (HTTP/3, which the trimmed framework turns off).
 		bool IsDiagnosticsOnlyFile(const std::string& lowerName) {
+			// Windows event tracing messages are only needed for diagnostics.
+			if (lowerName == "clretwrc.dll") return true;
 			for (const std::string_view prefix : { "createdump", "mscordbi", "libmscordbi", "mscordaccore", "libmscordaccore",
 				"microsoft.diasymreader", "clrgc", "libclrgc", "msquic", "libmsquic" }) {
 				if (lowerName.starts_with(prefix)) return true;

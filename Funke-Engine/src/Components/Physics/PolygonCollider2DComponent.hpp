@@ -18,6 +18,7 @@ namespace Funke {
 		friend class PhysicsSystem2D;
 		friend class Scene;
 		friend class PhysicsScene2D;
+		friend class CompoundColliders2D;
 	public:
 		// Box2D limit for a single convex piece.
 		static constexpr int k_MaxVertices = 8;

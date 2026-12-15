@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Scripting/ScriptBindingModuleSlots.hpp"
+#include "Scripting/ManagedStringBuffer.hpp"
 #include "Scripting/ScriptBindingGuard.hpp"
 #include "Scripting/ScriptGlue.hpp"
 
@@ -373,20 +374,9 @@ namespace Funke {
 
 		int Funke_Mesh_SetData(uint64_t guid, const float* positions, const float* normals, const float* uvs, int vertexCount,
 			const uint32_t* indices, int indexCount) {
-			if (vertexCount < 0 || indexCount < 0 || (vertexCount > 0 && !positions) || (indexCount > 0 && !indices)) return 0;
-			if (!MeshLibrary::IsLiveRuntime(guid)) return 0;
-
-			PrimitiveMeshData data;
-			data.Vertices.resize(static_cast<size_t>(vertexCount));
-			for (size_t i = 0; i < data.Vertices.size(); ++i) {
-				MeshVertex& v = data.Vertices[i];
-				for (int k = 0; k < 3; ++k) v.Position[k] = positions[i * 3 + k];
-				for (int k = 0; k < 3; ++k) v.Normal[k] = normals ? normals[i * 3 + k] : 0.0f;
-				for (int k = 0; k < 2; ++k) v.UV[k] = uvs ? uvs[i * 2 + k] : 0.0f;
-			}
-			data.Indices.assign(indices, indices + indexCount);
-			if (!normals) RecalculateNormals(data);
-			return MeshLibrary::SetRuntimeData(guid, std::move(data)) ? 1 : 0;
+			if (vertexCount < 0 || indexCount < 0) return 0;
+			return MeshLibrary::WriteRuntimeData(guid, positions, normals, uvs, static_cast<size_t>(vertexCount), indices,
+				static_cast<size_t>(indexCount)) ? 1 : 0;
 		}
 
 		int Funke_Mesh_DestroyRuntime(uint64_t guid) {
@@ -478,13 +468,15 @@ namespace Funke {
 		}
 
 		// ── Point / Spot lights ─────────────────────────────────────────
-		// Point: color rgba, intensity, range (6). Spot: color rgba, intensity, range, innerAngle, outerAngle (8).
+		// Point: color rgba, intensity, range, castShadows, shadowBias, shadowNearPlane (9). Spot: color rgba, intensity,
+		// range, innerAngle, outerAngle, castShadows, shadowBias, shadowNearPlane (11). Shorter arrays keep the rest.
 
 		void Funke_PointLight_Get(uint64_t id, float* values, int count) {
 			const auto* c = Resolve<PointLightComponent>(id);
 			const PointLightComponent v = c ? *c : PointLightComponent{};
 			PackedWriter out{ values, count };
 			out.Put(v.Color); out.Put(v.Intensity); out.Put(v.Range);
+			out.Put(v.CastShadows ? 1.0f : 0.0f); out.Put(v.ShadowBias); out.Put(v.ShadowNearPlane);
 		}
 		void Funke_PointLight_Set(uint64_t id, const float* values, int count) {
 			auto* c = Resolve<PointLightComponent>(id);
@@ -493,12 +485,16 @@ namespace Funke {
 			c->Color = in.Get(c->Color);
 			c->Intensity = std::max(in.Get(c->Intensity), 0.0f);
 			c->Range = std::max(in.Get(c->Range), 0.0f);
+			c->CastShadows = in.Get(c->CastShadows ? 1.0f : 0.0f) != 0.0f;
+			c->ShadowBias = std::clamp(in.Get(c->ShadowBias), 0.0f, 10.0f);
+			c->ShadowNearPlane = std::clamp(in.Get(c->ShadowNearPlane), 0.01f, 100.0f);
 		}
 		void Funke_SpotLight_Get(uint64_t id, float* values, int count) {
 			const auto* c = Resolve<SpotLightComponent>(id);
 			const SpotLightComponent v = c ? *c : SpotLightComponent{};
 			PackedWriter out{ values, count };
 			out.Put(v.Color); out.Put(v.Intensity); out.Put(v.Range); out.Put(v.InnerAngle); out.Put(v.OuterAngle);
+			out.Put(v.CastShadows ? 1.0f : 0.0f); out.Put(v.ShadowBias); out.Put(v.ShadowNearPlane);
 		}
 		void Funke_SpotLight_Set(uint64_t id, const float* values, int count) {
 			auto* c = Resolve<SpotLightComponent>(id);
@@ -509,6 +505,9 @@ namespace Funke {
 			c->Range = std::max(in.Get(c->Range), 0.0f);
 			c->InnerAngle = std::clamp(in.Get(c->InnerAngle), 0.0f, 89.9f);
 			c->OuterAngle = std::clamp(in.Get(c->OuterAngle), 0.1f, 89.9f);
+			c->CastShadows = in.Get(c->CastShadows ? 1.0f : 0.0f) != 0.0f;
+			c->ShadowBias = std::clamp(in.Get(c->ShadowBias), 0.0f, 10.0f);
+			c->ShadowNearPlane = std::clamp(in.Get(c->ShadowNearPlane), 0.01f, 100.0f);
 		}
 
 		// ── Camera3D sky ────────────────────────────────────────────────
@@ -605,8 +604,9 @@ namespace Funke {
 
 	namespace {
 		// ── ParticleSystem3D ────────────────────────────────────────────
-		// Packed (21): lifeTime, speed, size, emitOverTime, color rgba, useGravity, gravity xyz, maxParticles,
-		// playOnAwake, blendMode, simulationSpace, shape, radius, coneAngle, drag, angularVelocity.
+		// Packed (23): lifeTime, speed, size, emitOverTime, color rgba, useGravity, gravity xyz, maxParticles,
+		// playOnAwake, blendMode, simulationSpace, shape, radius, coneAngle, drag, angularVelocity, lit, softFadeDistance.
+		// Shorter arrays from older callers leave the trailing fields unchanged.
 		// Control ops: 0 Play, 1 Pause, 2 Stop, 3 Restart, 4 Clear (stop and remove live particles).
 
 		void Funke_ParticleSystem3D_Get(uint64_t id, float* values, int count) {
@@ -619,6 +619,10 @@ namespace Funke {
 			out.Put(static_cast<float>(v.MaxParticles)); out.Put(v.PlayOnAwake ? 1.0f : 0.0f);
 			out.Put(static_cast<float>(v.BlendMode)); out.Put(static_cast<float>(v.SimulationSpace)); out.Put(static_cast<float>(v.Shape));
 			out.Put(v.Radius); out.Put(v.ConeAngle); out.Put(v.Drag); out.Put(v.AngularVelocity);
+			out.Put(v.Lit ? 1.0f : 0.0f); out.Put(v.SoftFadeDistance);
+			out.Put(static_cast<float>(v.RenderMode)); out.Put(v.StretchSeconds);
+			// Four exactly representable words preserve all 64 bits through the float binding.
+			for (int i = 0; i < 4; ++i) out.Put(static_cast<float>((v.ParticleMesh >> (16 * i)) & 0xffff));
 		}
 		void Funke_ParticleSystem3D_Set(uint64_t id, const float* values, int count) {
 			auto* c = Resolve<ParticleSystem3DComponent>(id);
@@ -647,6 +651,19 @@ namespace Funke {
 			c->ConeAngle = std::clamp(in.Get(c->ConeAngle), 0.0f, 89.9f);
 			c->Drag = std::max(in.Get(c->Drag), 0.0f);
 			c->AngularVelocity = in.Get(c->AngularVelocity);
+			c->Lit = in.Get(c->Lit ? 1.0f : 0.0f) != 0.0f;
+			c->SoftFadeDistance = std::max(in.Get(c->SoftFadeDistance), 0.0f);
+			c->RenderMode = readEnum(c->RenderMode, static_cast<int>(ParticleRenderMode3D::Mesh));
+			c->StretchSeconds = std::clamp(in.Get(c->StretchSeconds), 0.0f, 10.0f);
+			if (count >= 29 && values) {
+				uint64_t mesh = 0;
+				for (int i = 0; i < 4; ++i) {
+					const float word = in.Get(0.0f);
+					if (!(word >= 0 && word <= 65535)) return;
+					mesh |= static_cast<uint64_t>(word) << (16 * i);
+				}
+				c->ParticleMesh = mesh;
+			}
 		}
 		void Funke_ParticleSystem3D_Control(uint64_t id, int op) {
 			auto* c = Resolve<ParticleSystem3DComponent>(id);
@@ -686,23 +703,19 @@ namespace Funke {
 		}
 		// ── SkinnedMeshRenderer ─────────────────────────────────────────
 
+		// The selected axes, also while Root Motion is Off.
+		int RootMotionAxisBits(const SkinnedMeshRendererComponent& c) {
+			return (c.RootMotionXZ ? RootMotionAxis::XZ : 0) | (c.RootMotionY ? RootMotionAxis::Y : 0) | (c.RootMotionYaw ? RootMotionAxis::Yaw : 0);
+		}
+
 		const SkinnedMeshData* SkinOf(const SkinnedMeshRendererComponent& c) {
 			const MeshAsset* asset = MeshLibrary::Get(c.Model);
 			return asset ? asset->Skin.get() : nullptr;
 		}
 
-		int CopyToBuffer(std::string_view value, char* outBuffer, int capacity) {
-			const int required = static_cast<int>(value.size());
-			if (outBuffer && capacity > 0) {
-				const int count = std::min(required, capacity - 1);
-				if (count > 0) std::memcpy(outBuffer, value.data(), static_cast<size_t>(count));
-				outBuffer[count] = '\0';
-			}
-			return required;
-		}
-
 		// speed, loop, playOnAwake, time, playing, lit, castShadows, color rgba, cullingMode, distanceRate,
-		// halfRateDistance, quarterRateDistance
+		// halfRateDistance, quarterRateDistance, rootMotion, rootMotionAxes (1 XZ | 2 Y | 4 yaw),
+		// rootMotionDeltaPosition xyz, rootMotionDeltaYaw (degrees)
 		void Funke_SkinnedMeshRenderer_Get(uint64_t id, float* values, int count) {
 			const auto* c = Resolve<SkinnedMeshRendererComponent>(id);
 			const SkinnedMeshRendererComponent fallback;
@@ -712,8 +725,12 @@ namespace Funke {
 			out.Put(v.Playing ? 1.0f : 0.0f); out.Put(v.Lit ? 1.0f : 0.0f); out.Put(v.CastShadows ? 1.0f : 0.0f); out.Put(v.Color);
 			out.Put(static_cast<float>(v.CullingMode)); out.Put(static_cast<float>(v.DistanceRate));
 			out.Put(v.HalfRateDistance); out.Put(v.QuarterRateDistance);
+			out.Put(static_cast<float>(v.RootMotion));
+			out.Put(static_cast<float>(RootMotionAxisBits(v)));
+			out.Put(v.RootMotionDeltaPosition.x); out.Put(v.RootMotionDeltaPosition.y); out.Put(v.RootMotionDeltaPosition.z);
+			out.Put(glm::degrees(v.RootMotionDeltaYaw));
 		}
-		// Same layout; playing is read-only (Play / Control change it).
+		// Same layout; playing and the root motion delta are read-only.
 		void Funke_SkinnedMeshRenderer_Set(uint64_t id, const float* values, int count) {
 			auto* c = Resolve<SkinnedMeshRendererComponent>(id);
 			if (!c) return;
@@ -733,6 +750,11 @@ namespace Funke {
 			c->DistanceRate = static_cast<AnimationDistanceRate>(std::clamp(static_cast<int>(in.Get(static_cast<float>(c->DistanceRate))), 0, 2));
 			c->HalfRateDistance = std::max(in.Get(c->HalfRateDistance), 0.0f);
 			c->QuarterRateDistance = std::max(in.Get(c->QuarterRateDistance), 0.0f);
+			c->RootMotion = static_cast<RootMotionMode>(std::clamp(static_cast<int>(in.Get(static_cast<float>(c->RootMotion))), 0, 3));
+			const int axes = static_cast<int>(in.Get(static_cast<float>(RootMotionAxisBits(*c))));
+			c->RootMotionXZ = (axes & RootMotionAxis::XZ) != 0;
+			c->RootMotionY = (axes & RootMotionAxis::Y) != 0;
+			c->RootMotionYaw = (axes & RootMotionAxis::Yaw) != 0;
 		}
 		// which: 0 = model, 1 = material
 		uint64_t Funke_SkinnedMeshRenderer_GetAsset(uint64_t id, int which) {
@@ -776,7 +798,7 @@ namespace Funke {
 			const auto* c = Resolve<SkinnedMeshRendererComponent>(id);
 			const SkinnedMeshData* data = c ? SkinOf(*c) : nullptr;
 			const int clip = data ? SkinnedMeshAnimationSystem::ResolveClip(*c, *data) : -1;
-			return CopyToBuffer(clip >= 0 ? std::string_view(data->Clips[static_cast<size_t>(clip)].Name) : std::string_view{}, outBuffer, capacity);
+			return ScriptInterop::CopyStringToBuffer(clip >= 0 ? std::string_view(data->Clips[static_cast<size_t>(clip)].Name) : std::string_view{}, outBuffer, capacity);
 		}
 		int Funke_SkinnedMeshRenderer_GetClipCount(uint64_t id) {
 			const auto* c = Resolve<SkinnedMeshRendererComponent>(id);
@@ -787,7 +809,7 @@ namespace Funke {
 			const auto* c = Resolve<SkinnedMeshRendererComponent>(id);
 			const SkinnedMeshData* data = c ? SkinOf(*c) : nullptr;
 			const bool valid = data && index >= 0 && static_cast<size_t>(index) < data->Clips.size();
-			return CopyToBuffer(valid ? std::string_view(data->Clips[static_cast<size_t>(index)].Name) : std::string_view{}, outBuffer, capacity);
+			return ScriptInterop::CopyStringToBuffer(valid ? std::string_view(data->Clips[static_cast<size_t>(index)].Name) : std::string_view{}, outBuffer, capacity);
 		}
 		float Funke_SkinnedMeshRenderer_GetClipDuration(uint64_t id, int index) {
 			const auto* c = Resolve<SkinnedMeshRendererComponent>(id);
@@ -856,9 +878,9 @@ namespace Funke {
         }
         int Funke_MeshRenderer_GetMaterialSlotName(uint64_t id, int kind, int slot, char* buffer, int capacity) {
             const auto* material = ResolveRendererSlot(ResolveRendererSlots(id, kind), slot);
-            if (!material) return CopyToBuffer({}, buffer, capacity);
+            if (!material) return ScriptInterop::CopyStringToBuffer({}, buffer, capacity);
             const std::string name = !material->Name.empty() ? material->Name : material->Key == "default" ? "Default" : "Material " + std::to_string(slot);
-            return CopyToBuffer(name, buffer, capacity);
+            return ScriptInterop::CopyStringToBuffer(name, buffer, capacity);
         }
         uint64_t Funke_MeshRenderer_GetMaterialSlotOverride(uint64_t id, int kind, int slot) {
             const auto renderer = ResolveRendererSlots(id, kind);

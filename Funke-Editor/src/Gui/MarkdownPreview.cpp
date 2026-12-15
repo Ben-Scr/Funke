@@ -1,6 +1,7 @@
 #include "Gui/MarkdownPreview.hpp"
 
 #include "Gui/EditorTheme.hpp"
+#include "Gui/Foldout.hpp"
 #include "Utils/CharConv.hpp"
 #include "Utils/StringHelper.hpp"
 
@@ -409,13 +410,14 @@ namespace Funke {
 				separate();
 				ImGui::PushID(static_cast<int>(eventIndex));
 				const std::string label = (event.Text.empty() ? "Details" : event.Text) + "###Details";
-				const bool open = ImGui::CollapsingHeader(label.c_str(), event.Type ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+				const bool open = EditorUI::BeginFoldout(label.c_str(), ImGuiTreeNodeFlags_CollapsingHeader
+					| (event.Type ? ImGuiTreeNodeFlags_DefaultOpen : 0));
 				ImGui::PopID();
 				if (open) ImGui::Indent();
 				else eventIndex = event.Value;
 				continue;
 			}
-			if (event.Kind == EventKind::DetailsClose) { ImGui::Unindent(); separate(); continue; }
+			if (event.Kind == EventKind::DetailsClose) { ImGui::Unindent(); separate(); EditorUI::EndFoldout(); continue; }
 			if (event.Kind == EventKind::Break) { if (sameLine || imageRowUsed > 0) separate(); continue; }
 			if (event.Kind == EventKind::Text) {
 				imageRowUsed = 0;

@@ -2,6 +2,7 @@
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/BoltScriptHost.hpp"
 #include "Scripting/ScriptComponent.hpp"
+#include "Scripting/ScriptDiscovery.hpp"
 #include "Inspector/ReferencePicker.hpp"
 
 #include "Assets/AssetRegistry.hpp"
@@ -327,10 +328,14 @@ namespace Funke::ReferencePicker {
 	bool MatchesComponentTarget(Entity entity, const std::string& displayName) {
 		if (const ComponentInfo* info = FindComponentByDisplayName(displayName)) return info->has && info->has(entity);
 		if (!entity.HasComponent<ScriptComponent>()) return false;
+		if (displayName.starts_with("cpp:")) {
+			return entity.GetComponent<ScriptComponent>().HasScript(displayName.substr(4), ScriptType::Native);
+		}
 		if (displayName.starts_with("type:")) {
 			auto& scripts = entity.GetComponent<ScriptComponent>();
 			scripts.MigrateManagedIdentities(ScriptEngine::ResolveManagedTypeName);
-			return scripts.HasManagedComponent(displayName);
+			// C# fields can reference managed components and C# scripts (EntityScript) alike.
+			return scripts.HasManagedComponent(displayName) || scripts.HasScript(displayName, ScriptType::Managed);
 		}
 		const auto identity = BoltScriptHost::ComponentIdentity(displayName);
 		return !identity.empty() && entity.GetComponent<ScriptComponent>().HasScript(identity,ScriptType::Bolt);
@@ -341,8 +346,8 @@ namespace Funke::ReferencePicker {
 		entries.push_back({ k_NoneLabel, "", "(none)", "", "__none__" });
 		const ComponentInfo* info = FindComponentByDisplayName(componentDisplayName);
 		const auto bolt = info ? std::string{} : BoltScriptHost::ComponentIdentity(componentDisplayName);
-		const bool managed = componentDisplayName.starts_with("type:");
-		if (bolt.empty() && !managed && (!info || !info->has)) return entries;
+		const bool script = componentDisplayName.starts_with("type:") || componentDisplayName.starts_with("cpp:");
+		if (bolt.empty() && !script && (!info || !info->has)) return entries;
 
 		SceneManager::ForeachLoadedScene([&](const Scene& scene) {
 			const std::string scenePrefix =
@@ -354,15 +359,16 @@ namespace Funke::ReferencePicker {
 				if (entityId == 0) continue;
 
 				Entity entity = scene.GetEntity(handle);
-				if (managed) {
+				if (script) {
 					if (!MatchesComponentTarget(entity, componentDisplayName)) continue;
 				} else if (info ? !info->has(entity) : (!entity.HasComponent<ScriptComponent>()
 					|| !entity.GetComponent<ScriptComponent>().HasScript(bolt, ScriptType::Bolt))) continue;
 
 				const std::string entityName = GetEntityName(scene, handle, entityId);
 				Entry entry;
-				entry.Label = entityName + " (" + componentDisplayName + ")";
-				entry.SearchKey = StringHelper::ToLower(entityName + " " + componentDisplayName);
+				const std::string shownComponent = EditorScriptDiscovery::TypeDisplayName(componentDisplayName);
+				entry.Label = entityName + " (" + shownComponent + ")";
+				entry.SearchKey = StringHelper::ToLower(entityName + " " + shownComponent);
 				entry.Value = std::to_string(entityId) + ":" + componentDisplayName;
 				entry.UniqueId = scenePrefix + entry.Value;
 				entries.push_back(std::move(entry));
@@ -508,7 +514,7 @@ namespace Funke::ReferencePicker {
 		}
 		ImGui::Separator();
 		if (s_State.UseEntityTabs) {
-			if (EditorUI::BeginTabBar("##EntityReferenceTabs")) {
+			if (EditorUI::BeginTabBar("##EntityReferenceTabs", ImGuiTabBarFlags_None, /*tabListPopup=*/false)) {
 				if (EditorUI::BeginTabItem("Scene")) {
 					if (s_State.ActiveEntityTab != EntryGroup::Scene) {
 						s_State.ActiveEntityTab = EntryGroup::Scene;

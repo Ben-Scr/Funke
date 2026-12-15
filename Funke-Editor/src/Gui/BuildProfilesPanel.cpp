@@ -10,6 +10,7 @@
 #include "Gui/EditorUI.hpp"
 #include "Gui/ImGuiImplWebGPU.hpp"
 #include "Gui/ImGuiUtils.hpp"
+#include "Gui/NavigationIcon.hpp"
 #include "Project/BuildPlatformSupport.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
@@ -490,7 +491,6 @@ namespace Funke {
 		const float rowWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x);
 		const ImVec2 rowMax(rowMin.x + rowWidth, rowMin.y + rowHeight);
 
-		// The Selectable only takes input; the row is painted below to match the hierarchy.
 		ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
@@ -529,23 +529,14 @@ namespace Funke {
 
 		const ImVec2 nextRowCursor = ImGui::GetCursorScreenPos();
 		ImDrawList* drawList = ImGui::GetWindowDrawList();
-		if (selected || hovered) {
-			const bool pressed = hovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-			const ImU32 fill = (selected || pressed)
-				? ImGui::GetColorU32(EditorTheme::Colors::RowSelection(pressed))
-				: ImGui::GetColorU32(ImGuiCol_HeaderHovered);
-			drawList->AddRectFilled(rowMin, rowMax, fill, style.FrameRounding);
-			if (selected) {
-				const float inset = rowHeight * 0.2f;
-				drawList->AddRectFilled(ImVec2(rowMin.x, rowMin.y + inset), ImVec2(rowMin.x + 3.0f, rowMax.y - inset),
-					ImGui::GetColorU32(EditorTheme::Colors::Accent()), 1.5f);
-			}
-		}
+		const auto colors = NavigationColors::ForTheme(EditorTheme::IsDark());
+		colors.DrawBackground(drawList, rowMin, rowMax, ImGui::GetFontSize(), selected, hovered);
 
 		const float centerY = rowMin.y + rowHeight * 0.5f;
-		EditorIcons::DrawPlatform(drawList, profile.Platform, ImVec2(rowMin.x + padX, centerY - iconSize * 0.5f), iconSize);
+		EditorIcons::DrawPlatform(drawList, profile.Platform, ImVec2(rowMin.x + padX, centerY - iconSize * 0.5f),
+			iconSize, selected ? 1.0f : 0.65f);
 		drawList->AddText(ImVec2(textX, centerY - ImGui::GetTextLineHeight() * 0.5f),
-			ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+			colors.Label(selected), label.c_str());
 		if (isActive) {
 			BadgeAt("Active", EditorUI::Tone::Accent, rowMax.x - padX - badgeWidth, centerY);
 		}
@@ -653,7 +644,7 @@ namespace Funke {
 			if (!available) EditorUI::Tooltip(BuildPlatformSupport::UnavailableReason(platform));
 
 			ImU32 fill = ImGui::GetColorU32(ImGuiCol_FrameBg);
-			if (isSelected) fill = ImGui::GetColorU32(EditorTheme::Colors::AssetTileSelection());
+			if (isSelected) fill = ImGui::GetColorU32(EditorTheme::Colors::RowSelection());
 			else if (held) fill = ImGui::GetColorU32(ImGuiCol_FrameBgActive);
 			else if (hovered) fill = ImGui::GetColorU32(ImGuiCol_FrameBgHovered);
 			drawList->AddRectFilled(tileMin, tileMax, fill, rounding);
@@ -729,7 +720,7 @@ namespace Funke {
 		}
 
 		ImGui::Spacing();
-		if (EditorUI::SectionHeader("Target Platform")) {
+		if (EditorUI::SectionScope section{"Target Platform"}) {
 			ImGui::Spacing();
 			RenderPlatformTiles(profile);
 			if (!BuildPlatformSupport::IsAvailable(profile.Platform)) {
@@ -742,7 +733,7 @@ namespace Funke {
 
 		RenderPlatformPackage(profile);
 
-		if (EditorUI::SectionHeader("Rendering")) {
+		if (EditorUI::SectionScope section{"Rendering"}) {
 			// Backends are filtered by the current platform.
 			const auto allowed = FunkeBuildProfile::AllowedBackends(profile.Platform);
 			ImGui::PushID("RenderBackend");
@@ -763,7 +754,7 @@ namespace Funke {
 			ImGui::PopID();
 		}
 
-		if (EditorUI::SectionHeader("Asset Packaging")) {
+		if (EditorUI::SectionScope section{"Asset Packaging"}) {
 			ImGui::PushID("BundleAssets");
 			ImGuiUtils::BeginInspectorFieldRow("Bundle Assets");
 			if (ImGuiUtils::Switch("##Value", &profile.BundleAssets)) SaveSelected();
@@ -795,7 +786,8 @@ namespace Funke {
 	}
 
 	void BuildProfilesPanel::RenderTesting(FunkeBuildProfile& profile) {
-		if (!EditorUI::SectionHeader("Configuration & Testing")) return;
+		EditorUI::SectionScope section{"Configuration & Testing"};
+		if (!section) return;
 
 		if (profile.Platform == BuildPlatform::Windows || profile.Platform == BuildPlatform::Linux
 			|| profile.Platform == BuildPlatform::MacOS) {
@@ -916,7 +908,7 @@ namespace Funke {
 			state.CheckTask = std::async(std::launch::async, [info = *package] { return PlatformBuilder::Check(info); });
 		}
 
-		if (EditorUI::SectionHeader("Platform Package")) {
+		if (EditorUI::SectionScope section{"Platform Package"}) {
 			ImGui::Spacing();
 			ImGui::Text("%s %s", package->Name.c_str(), package->Version.c_str());
 			const std::string directory = Path::ToUtf8(package->Directory);
@@ -953,7 +945,7 @@ namespace Funke {
 			ImGui::Spacing();
 		}
 
-		if (EditorUI::SectionHeader("Platform Options")) {
+		if (EditorUI::SectionScope section{"Platform Options"}) {
 			// Options the builder describes first, then any extra keys already in the .build file.
 			std::vector<std::pair<std::string, std::string>> rows;
 			if (state.Described && state.Described->Ran) rows = state.Described->Options;

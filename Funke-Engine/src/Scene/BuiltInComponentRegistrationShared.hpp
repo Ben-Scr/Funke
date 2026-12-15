@@ -15,6 +15,7 @@
 #include "Serialization/Json.hpp"
 #include "Serialization/EntityReferenceSerialization.hpp"
 
+#include <charconv>
 #include <cstdint>
 #include <string>
 
@@ -88,6 +89,40 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 		if (const Json::Value* x = v.FindMember("b")) c.b = static_cast<float>(x->AsDoubleOr(c.b));
 		if (const Json::Value* x = v.FindMember("a")) c.a = static_cast<float>(x->AsDoubleOr(c.a));
 		return c;
+	}
+
+	// Component member readers: a missing member yields the fallback.
+	inline float ReadFloat(const Json::Value& v, const char* key, float fallback) {
+		const Json::Value* m = v.FindMember(key);
+		return m ? static_cast<float>(m->AsDoubleOr(fallback)) : fallback;
+	}
+
+	inline bool ReadBool(const Json::Value& v, const char* key, bool fallback) {
+		const Json::Value* m = v.FindMember(key);
+		return m ? m->AsBoolOr(fallback) : fallback;
+	}
+
+	// Stored values outside [0, maxValue] fall back too, so a file from a newer engine never yields an invalid enum.
+	template <typename TEnum>
+	TEnum ReadEnum(const Json::Value& v, const char* key, TEnum fallback, int maxValue) {
+		const Json::Value* m = v.FindMember(key);
+		if (!m) return fallback;
+		const int value = m->AsIntOr(static_cast<int>(fallback));
+		return (value < 0 || value > maxValue) ? fallback : static_cast<TEnum>(value);
+	}
+
+	// Asset GUIDs are written as decimal strings: JSON doubles cannot hold 64 bits, and build pruning finds digit runs.
+	inline uint64_t ReadGuid(const Json::Value* v) {
+		if (!v) return 0;
+		if (v->IsNumber()) return v->AsUInt64Or(0);
+		const std::string text = v->AsStringOr();
+		uint64_t guid = 0;
+		const auto result = std::from_chars(text.data(), text.data() + text.size(), guid);
+		return result.ec == std::errc() ? guid : 0;
+	}
+
+	inline uint64_t ReadGuid(const Json::Value& v, const char* key) {
+		return ReadGuid(v.FindMember(key));
 	}
 
 	// UUIDs encoded as strings to avoid JSON double precision loss.

@@ -1086,7 +1086,7 @@ namespace {
 				&& stable->IsLoaded() && !stable->IsLifecycleSuspended()
 				&& stable->GetName() == StableSceneName && stable->GetEntityCount() == 1;
 			const std::string stableName = stable->GetName();
-			const UUID stableSceneId = stable->GetSceneId();
+			const Funke::UUID stableSceneId = stable->GetSceneId();
 			const bool stableDirty = stable->IsDirty();
 			const bool stableUiDirty = stable->IsUIDirty();
 			const size_t stableEntityCount = stable->GetEntityCount();
@@ -1094,7 +1094,7 @@ namespace {
 			if (recoveryBegan) {
 				stable->CreateEntity("Transactional Mutation");
 				stable->SetName("Transactional Mutated Scene");
-				stable->SetSceneId(UUID(9001));
+				stable->SetSceneId(Funke::UUID(9001));
 				if (stableDirty) stable->ClearDirty(); else stable->MarkDirty();
 				if (stableUiDirty) stable->ClearUIDirty(); else stable->MarkUIDirty();
 			}
@@ -1520,7 +1520,7 @@ namespace {
 	public:
 		NewSceneLoadTestApplication(SceneSerializationFormat format, NewSceneScenario scenario)
 			: m_Format(format), m_Scenario(scenario), m_Path(std::filesystem::temp_directory_path()
-				/ ("funke_new_scene_" + std::to_string(static_cast<uint64_t>(UUID())) + ".scene")) {}
+				/ ("funke_new_scene_" + std::to_string(static_cast<uint64_t>(Funke::UUID())) + ".scene")) {}
 
 		~NewSceneLoadTestApplication() override {
 			SceneExtensions::Unregister("Tests.NewSceneLoad");
@@ -1580,7 +1580,7 @@ namespace {
 					probe.RuntimeReady = true;
 					++s_NewSceneTrace->LiveResources;
 					if (s_NewSceneTrace->ChangeIdentityOnRuntimeInitialization)
-						scene.GetComponent<UUIDComponent>(entity).Id = UUID(0);
+						scene.GetComponent<UUIDComponent>(entity).Id = Funke::UUID(0);
 					if (s_NewSceneTrace->ThrowOnRuntimeInitialization)
 						throw std::runtime_error("expected new scene runtime failure");
 				}

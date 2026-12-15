@@ -5,6 +5,7 @@
 #include "AudioManager.hpp"
 #include "Audio.hpp"
 #include "Audio/AudioStreams.hpp"
+#include "Video/VideoPlayers.hpp"
 #include  <Math/Common.hpp>
 
 #include "Serialization/FileStamp.hpp"
@@ -168,8 +169,9 @@ namespace Funke {
 			return;
 		}
 
-		// Streams hold ma_sounds on the backend's engine and must go before it.
+		// Streams and video players hold ma_sounds on the backend's engine and must go before it.
 		AudioStreams::CloseAll();
+		VideoPlayers::CloseAll();
 		UnloadAllAudio();
 
 		s_soundInstances.clear();
@@ -195,6 +197,9 @@ namespace Funke {
 			return;
 		}
 
+		if (s_Backend) {
+			s_Backend->UpdateOutput();
+		}
 		s_soundsPlayedThisFrame = 0;
 		CleanupFinishedSounds();
 		RecalculateActiveSoundCount();

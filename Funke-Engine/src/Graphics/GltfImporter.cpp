@@ -5,6 +5,19 @@
 #include "Graphics/ImageProcessing.hpp"
 #include "Graphics/SkeletalAnimation.hpp"
 #include "Serialization/Json.hpp"
+#include "Assets/AssetRegistry.hpp"
+#include "Components/General/NameComponent.hpp"
+#include "Components/General/Transform3DComponent.hpp"
+#include "Components/Graphics/Camera3DComponent.hpp"
+#include "Components/Graphics/DirectionalLightComponent.hpp"
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Graphics/PointLightComponent.hpp"
+#include "Components/Graphics/SpotLightComponent.hpp"
+#include "Scene/Scene.hpp"
+#include "Serialization/File.hpp"
+#include "Serialization/Path.hpp"
+#include "Serialization/SceneSerializer.hpp"
+#include <filesystem>
 
 #include <glm/gtc/type_ptr.hpp>
 
@@ -116,9 +129,8 @@ namespace Funke {
 		public:
 			Importer(const GltfExternalReader& readExternal, std::string& error) : m_ReadExternal(readExternal), m_Error(error) {}
 
-			bool Run(std::span<const uint8_t> bytes, MeshAsset& out) {
+			bool ReadDocument(std::span<const uint8_t> bytes, std::span<const uint8_t>& binChunk) {
 				std::string_view jsonText;
-				std::span<const uint8_t> binChunk;
 				if (bytes.size() >= 12 && ReadU32(bytes.data()) == k_GlbMagic) {
 					if (!SplitGlb(bytes, jsonText, binChunk)) return false;
 				}
@@ -132,6 +144,14 @@ namespace Funke {
 				if (const Value* asset = Member(m_Root, "asset"); !asset || !StringMember(*asset, "version").starts_with("2")) {
 					return Fail("only glTF 2.0 is supported");
 				}
+				return true;
+			}
+
+			bool BuildPrefab(std::span<const uint8_t> bytes, const std::string& destination, const GltfBeforeWrite& beforeWrite);
+
+			bool Run(std::span<const uint8_t> bytes, MeshAsset& out) {
+				std::span<const uint8_t> binChunk;
+				if (!ReadDocument(bytes, binChunk)) return false;
 				for (const auto& extension : ArrayMember(m_Root, "extensionsRequired")) {
 					if (extension.AsStringOr() != "KHR_materials_unlit")
 						return Fail("required glTF extension is not supported: " + extension.AsStringOr());
@@ -737,6 +757,213 @@ namespace Funke {
 			size_t m_DecodedAccessorBytes = 0;
 			size_t m_AnimationSamples = 0;
 		};
+
+		struct ImportedFiles {
+			std::vector<std::string> Paths;
+			bool Reserve(const std::string& path) {
+				auto available = [](const std::string& name) {
+					std::error_code ec;
+					return std::filesystem::symlink_status(Path::FromUtf8(name), ec).type() == std::filesystem::file_type::not_found;
+				};
+				if (!available(path) || !available(path + ".meta")) return false;
+				Paths.push_back(path);
+				return true;
+			}
+			~ImportedFiles() {
+				for (const auto& path : Paths) {
+					AssetRegistry::ForgetAssetPathIncremental(path);
+					std::error_code ec;
+					std::filesystem::remove(Path::FromUtf8(path + ".meta"), ec);
+					std::filesystem::remove(Path::FromUtf8(path), ec);
+				}
+			}
+		};
+
+		Entity SceneNode(Scene& scene, const std::string& name) {
+			auto node = scene.CreateEmptyEntity();
+			node.AddComponent<NameComponent>(name);
+			node.AddComponent<Transform3DComponent>();
+			return node;
+		}
+
+		float Number(const Value& object, const char* name, float fallback) {
+			const auto* member = Member(object, name);
+			return member ? static_cast<float>(member->AsDoubleOr(fallback)) : fallback;
+		}
+
+		bool AddCamera(Scene& scene, Entity parent, const Value& camera) {
+			const auto type = StringMember(camera, "type");
+			const auto* settings = Member(camera, type);
+			if (!settings || (type != "orthographic" && type != "perspective")) return false;
+			auto child = SceneNode(scene, "Camera");
+			child.SetParent(parent);
+			child.SetEnabled(false);
+			auto& component = child.AddComponent<Camera3DComponent>();
+			component.NearClip = Number(*settings, "znear", -1);
+			component.FarClip = Number(*settings, "zfar", 1000);
+			if (component.NearClip < 0 || !(component.FarClip > component.NearClip)) return false;
+			if (type == "orthographic") {
+				component.Projection = CameraProjection::Orthographic;
+				component.OrthographicSize = Number(*settings, "ymag", 0);
+				return component.OrthographicSize > 0;
+			}
+			component.FieldOfView = glm::degrees(Number(*settings, "yfov", 0));
+			return component.NearClip > 0 && component.FieldOfView > 0 && component.FieldOfView < 180;
+		}
+
+		bool AddLight(Scene& scene, Entity parent, const Value& light) {
+			auto child = SceneNode(scene, "Light");
+			child.SetParent(parent);
+			child.SetEnabled(false);
+			float rgb[] = { 1, 1, 1 };
+			ReadFloats(light, "color", rgb, 3);
+			auto configure = [&](auto& component) {
+				component.Intensity = Number(light, "intensity", 1);
+				const auto srgb = [](float x) { return x <= 0.0031308f ? 12.92f * x : 1.055f * std::pow(x, 1.0f / 2.4f) - 0.055f; };
+				component.Color = Color(srgb(rgb[0]), srgb(rgb[1]), srgb(rgb[2]), 1);
+				component.CastShadows = false;
+			};
+			const auto type = StringMember(light, "type");
+			if (type == "directional") {
+				auto& sun = child.AddComponent<DirectionalLightComponent>();
+				configure(sun);
+				sun.Ambient = Color::Black();
+			} else if (type == "point") {
+				auto& point = child.AddComponent<PointLightComponent>();
+				configure(point);
+				point.Range = Number(light, "range", point.Range);
+			} else if (type == "spot") {
+				auto& spot = child.AddComponent<SpotLightComponent>();
+				configure(spot);
+				spot.Range = Number(light, "range", spot.Range);
+				spot.InnerAngle = 0;
+				spot.OuterAngle = 45;
+				if (auto* cone = Member(light, "spot")) {
+					spot.InnerAngle = glm::degrees(Number(*cone, "innerConeAngle", 0));
+					spot.OuterAngle = glm::degrees(Number(*cone, "outerConeAngle", glm::radians(45.0f)));
+				}
+			} else return false;
+			return true;
+		}
+
+		bool Importer::BuildPrefab(std::span<const uint8_t> bytes, const std::string& destination, const GltfBeforeWrite& beforeWrite) {
+			std::span<const uint8_t> binary;
+			if (!ReadDocument(bytes, binary) || !LoadNodes()) return false;
+			for (const auto& ext : ArrayMember(m_Root, "extensionsRequired")) {
+				if (ext.AsStringOr() != "KHR_lights_punctual" && ext.AsStringOr() != "KHR_materials_unlit")
+					return Fail("Unsupported required extension " + ext.AsStringOr());
+			}
+			if (!ArrayMember(m_Root, "animations").empty() || !ArrayMember(m_Root, "skins").empty())
+				return Fail("Scene import supports static nodes. Use the animated mesh importer for skins and clips.");
+			const auto& nodes = ArrayMember(m_Root, "nodes");
+			const auto& scenes = ArrayMember(m_Root, "scenes");
+			const auto& cameras = ArrayMember(m_Root, "cameras");
+			const auto* extensions = Member(m_Root, "extensions");
+			const auto* punctual = extensions ? Member(*extensions, "KHR_lights_punctual") : nullptr;
+			std::vector<bool> included(nodes.size(), false);
+			if (!scenes.empty()) {
+				const auto index = static_cast<size_t>(IntMember(m_Root, "scene", 0));
+				if (index >= scenes.size()) return Fail("Invalid default scene");
+				for (const auto& node : ArrayMember(scenes[index], "nodes")) {
+					const auto i = static_cast<size_t>(node.AsInt64Or(-1));
+					if (i >= nodes.size() || m_Data->Nodes[i].Parent >= 0) return Fail("Invalid scene root");
+					included[i] = true;
+				}
+			}
+			auto scene = Scene::CreateDetachedScene("glTF import");
+			const auto path = Path::FromUtf8(destination);
+			const std::string stem = Path::ToUtf8(path.stem());
+			auto root = SceneNode(*scene, stem);
+			std::unordered_map<uint32_t, Entity> entities;
+			std::unordered_map<size_t, uint64_t> meshes;
+			std::vector<std::pair<Entity, size_t>> instances;
+			std::vector<std::string> paths{destination};
+			for (uint32_t i : m_Data->NodeOrder) {
+				const auto& local = m_Data->Nodes[i];
+				if (local.Parent >= 0 ? !entities.contains(local.Parent) : !scenes.empty() && !included[i]) continue;
+				auto entity = SceneNode(*scene, local.Name);
+				entities.emplace(i, entity);
+				entity.SetParent(local.Parent < 0 ? root : entities.at(local.Parent));
+				auto& transform = entity.GetComponent<Transform3DComponent>();
+				transform.Position = local.Translation;
+				transform.SetLocalRotationQuat(local.Rotation);
+				transform.Scale = local.Scale;
+				const auto& node = nodes[i];
+				if (Member(node, "camera")) {
+					const size_t c = static_cast<size_t>(IntMember(node, "camera", -1));
+					if (c >= cameras.size() || !AddCamera(*scene, entity, cameras[c])) return Fail("Invalid camera on " + local.Name);
+				}
+				const auto* ext = Member(node, "extensions");
+				if (const auto* ref = ext ? Member(*ext, "KHR_lights_punctual") : nullptr) {
+					const size_t l = static_cast<size_t>(IntMember(*ref, "light", -1));
+					if (!punctual || l >= ArrayMember(*punctual, "lights").size()
+						|| !AddLight(*scene, entity, ArrayMember(*punctual, "lights")[l])) return Fail("Invalid light on " + local.Name);
+				}
+				if (!Member(node, "mesh")) continue;
+				const size_t mesh = static_cast<size_t>(IntMember(node, "mesh", -1));
+				const auto& definitions = ArrayMember(m_Root, "meshes");
+				if (mesh >= definitions.size()) return Fail("Invalid mesh on " + local.Name);
+				instances.emplace_back(entity, mesh);
+				if (meshes.emplace(mesh, 0).second) {
+					paths.push_back(Path::ToUtf8(path.parent_path() / Path::FromUtf8(stem + ".mesh-" + std::to_string(mesh)
+						+ (binary.empty() ? ".gltf" : ".glb"))));
+				}
+			}
+			if (entities.empty()) return Fail("Cannot import an empty scene");
+			if (beforeWrite && !beforeWrite(paths)) return Fail("Cannot prepare the import destinations");
+			ImportedFiles created;
+			size_t remaining = 512u * 1024 * 1024;
+			size_t nextPath = 1;
+			for (auto& [entity, mesh] : instances) {
+				auto& meshId = meshes.at(mesh);
+				if (!meshId) {
+					const auto& definitions = ArrayMember(m_Root, "meshes");
+					// Keep the original buffers, texture URIs and material indices. Each shared mesh gets one identity node.
+					Value document = Value::MakeObject();
+					for (const auto& [key, value] : m_Root.GetMembers()) {
+						if (key == "asset" || key == "buffers" || key == "bufferViews" || key == "accessors"
+							|| key == "materials" || key == "textures" || key == "images" || key == "samplers")
+							document.AddMember(key, value);
+					}
+					Value single = Value::MakeArray();
+					single.Append(definitions[mesh]);
+					document.AddMember("meshes", std::move(single));
+					document.AddMember("nodes", Json::Parse(R"([{"mesh":0}])"));
+					document.AddMember("scenes", Json::Parse(R"([{"nodes":[0]}])"));
+					document.AddMember("scene", Value(0));
+					std::string json = Json::Stringify(document);
+					if (json.size() + binary.size() + 32 > remaining) return Fail("Scene mesh output exceeds 512 MiB");
+					std::vector<uint8_t> data;
+					if (!binary.empty()) {
+						while (json.size() % 4) json.push_back(' ');
+						auto word = [&](uint32_t n) {
+							for (unsigned shift = 0; shift < 32; shift += 8) data.push_back(static_cast<uint8_t>(n >> shift));
+						};
+						word(k_GlbMagic); word(2); word(static_cast<uint32_t>(28 + json.size() + binary.size()));
+						word(static_cast<uint32_t>(json.size())); word(k_GlbJsonChunk);
+						data.insert(data.end(), json.begin(), json.end());
+						word(static_cast<uint32_t>(binary.size())); word(k_GlbBinChunk);
+						data.insert(data.end(), binary.begin(), binary.end());
+					} else data.assign(json.begin(), json.end());
+					remaining -= data.size();
+					const auto& output = paths[nextPath++];
+					if (!created.Reserve(output)) return Fail("Mesh destination unavailable: " + output);
+					MeshAsset check;
+					if (!File::WriteAllBytes(output, data) || !MeshLibrary::LoadAssetFromFile(output, check))
+						return Fail("Failed to validate " + output);
+					const uint64_t guid = AssetRegistry::ImportAssetPathIncremental(output);
+					if (!guid) return Fail("Failed to register " + output);
+					meshId = guid;
+				}
+				entity.AddComponent<MeshRendererComponent>().CustomMesh = meshId;
+			}
+			if (!created.Reserve(destination)) return Fail("Prefab destination already exists or is inaccessible");
+			if (!SceneSerializer::SaveEntityToFile(*scene, root.GetHandle(), destination))
+				return Fail("Cannot save an empty or invalid scene");
+			created.Paths.clear();
+			return true;
+		}
+
 	}
 
 	bool DecodeBase64(std::string_view text, std::vector<uint8_t>& outBytes) {
@@ -765,6 +992,19 @@ namespace Funke {
 			}
 		}
 		return true;
+	}
+
+	bool ImportGltfPrefab(const std::string& source, const std::string& destination, std::string& error,
+		const GltfBeforeWrite& beforeWrite) {
+		error.clear();
+		const auto target = Path::FromUtf8(destination);
+		if (target.extension() != ".prefab" || target.parent_path() != Path::FromUtf8(source).parent_path()) {
+			error = "Choose a .prefab destination beside the source model";
+			return false;
+		}
+		const GltfExternalReader reader{};
+		Importer importer(reader, error);
+		return importer.BuildPrefab(File::ReadAllBytes(source), destination, beforeWrite);
 	}
 
 	bool ParseGltf(std::span<const uint8_t> bytes, const GltfExternalReader& readExternal, MeshAsset& outAsset, std::string* outError) {

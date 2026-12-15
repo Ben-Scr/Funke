@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "Gui/HierarchyGuides.hpp"
+#include "Gui/HierarchyRows.hpp"
 #include "Gui/HierarchyDropPreview.hpp"
 #include "Gui/SceneHierarchyState.hpp"
 #include "Components/General/NameComponent.hpp"
@@ -10,6 +11,20 @@
 #include <random>
 
 using namespace Funke;
+
+TEST_CASE("Hierarchy selection fallback follows selection order across filtered and stale rows") {
+	auto scene = Scene::CreateDetachedScene("Selection fallback");
+	std::vector<EntityHandle> selection;
+	for (int i = 0; i < 32; ++i) selection.push_back(scene->CreateEmptyEntity().GetHandle());
+	const std::vector<EntityHandle> order{ selection[23], selection[21], selection[28] };
+	CHECK(SceneHierarchyState::FindSelectionRow(*scene, order, selection[28], selection) == 2);
+	CHECK(SceneHierarchyState::FindSelectionRow(*scene, order, selection[0], selection) == 1);
+	scene->DestroyEntity(scene->GetEntity(selection[21]));
+	CHECK(SceneHierarchyState::FindSelectionRow(*scene, order, selection[0], selection) == 0);
+	selection.resize(5);
+	CHECK(SceneHierarchyState::FindSelectionRow(*scene, order, selection[0], selection) == -1);
+	CHECK(SceneHierarchyState::FindSelectionRow(*scene, {}, selection[0], selection) == -1);
+}
 
 TEST_CASE("Hierarchy drop markers follow expanded subtrees and retain sibling depth") {
 	using namespace HierarchyDropUI;
@@ -70,6 +85,167 @@ TEST_CASE("Hierarchy caches keep equal scene IDs and entity handles independent"
 	CHECK_FALSE(b.Update(*second, ""));
 	CHECK(a.VisibleEntityOrder == std::vector<EntityHandle>{ firstRoot.GetHandle() });
 	CHECK(b.VisibleEntityOrder == std::vector<EntityHandle>{ secondRoot.GetHandle(), secondChild.GetHandle() });
+}
+
+TEST_CASE("Folding and clearing search restore nested visibility without changing entity order") {
+	auto scene = Scene::CreateDetachedScene("Fold");
+	Entity root = scene->CreateEntity("Root");
+	Entity child = scene->CreateEntity("Child");
+	Entity leaf = scene->CreateEntity("Leaf");
+	Entity sibling = scene->CreateEntity("Sibling");
+	child.SetParent(root);
+	leaf.SetParent(child);
+	sibling.SetParent(root);
+	auto& state = SceneHierarchyState::Get(*scene);
+	REQUIRE(state.Update(*scene, ""));
+	const auto order = state.EntityOrder;
+	state.SetCollapsed(child.GetHandle(), true);
+	state.SetCollapsed(root.GetHandle(), true);
+	CHECK(state.Update(*scene, ""));
+	CHECK(state.VisibleEntityOrder == std::vector<EntityHandle>{ root.GetHandle() });
+	CHECK(state.Update(*scene, "leaf"));
+	CHECK(state.VisibleEntityOrder == std::vector<EntityHandle>{ leaf.GetHandle() });
+	state.SetCollapsed(root.GetHandle(), false);
+	CHECK(state.Update(*scene, ""));
+	CHECK(state.VisibleEntityOrder == std::vector<EntityHandle>{ root.GetHandle(), child.GetHandle(), sibling.GetHandle() });
+	CHECK(state.VisibleEntityDepths == std::vector<int>{ 0, 1, 1 });
+	state.SetCollapsed(child.GetHandle(), false);
+	CHECK(state.Update(*scene, ""));
+	CHECK(state.VisibleEntityOrder == order);
+	CHECK(state.VisibleEntityDepths == std::vector<int>{ 0, 1, 2, 1 });
+	CHECK_FALSE(state.Update(*scene, ""));
+}
+
+TEST_CASE("Hierarchy folds clip descendants and move the next sibling through a reversible transition") {
+	auto scene = Scene::CreateDetachedScene("Animated hierarchy");
+	Entity root = scene->CreateEntity("Root");
+	Entity child = scene->CreateEntity("Child");
+	Entity leaf = scene->CreateEntity("Leaf");
+	Entity next = scene->CreateEntity("Next");
+	child.SetParent(root);
+	leaf.SetParent(child);
+	auto& state = SceneHierarchyState::Get(*scene);
+	ImGuiContext* context = ImGui::CreateContext();
+	auto& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+	io.DisplaySize = ImVec2(640, 480);
+	io.DeltaTime = 0.02f;
+	auto frame = [&] {
+		state.Update(*scene, "", io.DeltaTime);
+		ImGui::NewFrame();
+		ImGui::SetNextWindowSize(io.DisplaySize);
+		ImGui::Begin("Entities");
+		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4, 1));
+		const float top = ImGui::GetCursorScreenPos().y;
+		const float clip = ImGui::GetCurrentWindow()->ClipRect.Max.y;
+		const HierarchyRows rows(state);
+		float nextY = -1;
+		rows.Draw([&](int row) {
+			const auto entity = state.VisibleEntityOrder[row];
+			if (entity == next.GetHandle()) {
+				nextY = ImGui::GetCursorScreenPos().y - top;
+				CHECK(nextY == rows.Height(0, row));
+				CHECK(ImGui::GetCurrentWindow()->ClipRect.Max.y == clip);
+				CHECK((context->CurrentItemFlags & ImGuiItemFlags_Disabled) == 0);
+			}
+			if (entity == leaf.GetHandle() && !state.ActiveFolds().empty()) {
+				CHECK(ImGui::GetCurrentWindow()->ClipRect.Max.y < clip);
+				CHECK((context->CurrentItemFlags & ImGuiItemFlags_Disabled) != 0);
+			}
+			ImGui::Dummy(ImVec2(80, ImGui::GetTextLineHeight()));
+		});
+		CHECK(nextY > 0);
+		CHECK(ImGui::GetCursorScreenPos().y - top == rows.Height(0, static_cast<int>(state.VisibleEntityOrder.size())));
+		ImGui::PopStyleVar();
+		ImGui::End();
+		ImGui::Render();
+		return nextY;
+	};
+	const float expanded = frame();
+	state.ToggleFold(root.GetHandle());
+	CHECK(frame() < expanded);
+	const float partial = frame();
+	state.ToggleFold(root.GetHandle());
+	CHECK(frame() > partial);
+	CHECK(frame() == expanded);
+	state.ToggleFold(child.GetHandle());
+	frame();
+	state.ToggleFold(root.GetHandle());
+	float last = frame();
+	for (int i = 0; i < 8; ++i) {
+		const float y = frame();
+		CHECK(y <= last);
+		last = y;
+	}
+	CHECK(state.ActiveFolds().empty());
+	CHECK(state.VisibleEntityOrder == std::vector<EntityHandle>{root.GetHandle(), next.GetHandle()});
+	CHECK(last * 3 == expanded);
+	state.ToggleFold(root.GetHandle());
+	CHECK(frame() > last);
+	for (int i = 0; i < 8; ++i) frame();
+	CHECK(frame() == last * 2);
+	CHECK(state.VisibleEntityOrder == std::vector<EntityHandle>{root.GetHandle(), child.GetHandle(), next.GetHandle()});
+	ImGui::DestroyContext(context);
+}
+
+TEST_CASE("Hierarchy folding keeps scrolled subtrees virtualized when their parent is offscreen") {
+	auto scene = Scene::CreateDetachedScene("Scrolled tree");
+	Entity root = scene->CreateEntity("Root");
+	for (int i = 0; i < 128; ++i) scene->CreateEntity("Child").SetParent(root);
+	auto& state = SceneHierarchyState::Get(*scene);
+	ImGuiContext* context = ImGui::CreateContext();
+	auto& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+	io.DisplaySize = ImVec2(640, 480);
+	for (int frame = 0; frame < 6; ++frame) {
+		if (frame == 1) state.ToggleFold(root.GetHandle());
+		state.Update(*scene, "", 0.02f);
+		ImGui::NewFrame();
+		ImGui::SetNextWindowSize(ImVec2(400, 180));
+		if (frame == 1) ImGui::SetNextWindowScroll(ImVec2(0, 250));
+		ImGui::Begin("Scrolled hierarchy");
+		const HierarchyRows rows(state);
+		const float top = ImGui::GetCursorScreenPos().y;
+		int submitted = 0;
+		int firstVisible = -1;
+		rows.Draw([&](int row) {
+			++submitted;
+			ImGui::Dummy(ImVec2(80, ImGui::GetTextLineHeight()));
+			if (firstVisible < 0 && ImGui::IsItemVisible()) firstVisible = row;
+		});
+		if (frame > 0) CHECK(firstVisible > 10);
+		CHECK(submitted > 0);
+		CHECK(submitted < 20);
+		CHECK(ImGui::GetCursorScreenPos().y - top == rows.Height(0, 129));
+		ImGui::End();
+		ImGui::Render();
+	}
+	ImGui::DestroyContext(context);
+}
+
+TEST_CASE("Hierarchy search and structural changes settle active folds") {
+	auto scene = Scene::CreateDetachedScene("Fold invalidation");
+	Entity root = scene->CreateEntity("Root");
+	Entity child = scene->CreateEntity("Child");
+	child.SetParent(root);
+	auto& state = SceneHierarchyState::Get(*scene);
+	state.Update(*scene, "");
+	state.ToggleFold(root.GetHandle());
+	state.Update(*scene, "", 0.01f);
+	CHECK_FALSE(state.ActiveFolds().empty());
+	state.Update(*scene, "child");
+	CHECK(state.ActiveFolds().empty());
+	CHECK(state.VisibleEntityOrder == std::vector<EntityHandle>{child.GetHandle()});
+	state.Update(*scene, "");
+	CHECK(state.VisibleEntityOrder == std::vector<EntityHandle>{root.GetHandle()});
+	state.ToggleFold(root.GetHandle());
+	state.Update(*scene, "", 0.01f);
+	scene->DestroyEntity(child.GetHandle());
+	state.Update(*scene, "", 0.01f);
+	CHECK(state.ActiveFolds().empty());
+	CHECK(state.VisibleEntityOrder == std::vector<EntityHandle>{root.GetHandle()});
 }
 
 TEST_CASE("Hierarchy cache invalidates same-count reparents and reused entity slots") {

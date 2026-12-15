@@ -25,7 +25,6 @@
 
 namespace Funke {
 	class Scene;
-	struct ScriptComponent;
 }
 
 namespace Funke::SceneSerializerInternal {
@@ -39,7 +38,6 @@ namespace Funke::Detail {
 	void RequireSerializableModules(const Scene& scene);
 
 	Json::Value SerializeEntity(Scene& scene, EntityHandle entity);
-	Json::Value SerializeScriptFields(const ScriptComponent& scriptComponent);
 	void RemapWrittenScriptEntityReferences(Json::Value& fieldsByClass);
 
 	bool JsonEquivalent(const Json::Value& a, const Json::Value& b);
@@ -50,7 +48,7 @@ namespace Funke::Detail {
 		Json::Value& overrides);
 
 	// Strip identity / origin / asset-GUID fields from a serialized entity. Used by
-	// SceneSerializer (clipboard/prefab save) and SceneSerializerDeserialize (prefab
+	// SceneSerializer (clipboard/prefab save) and SceneSerializerDeserializePrefab (prefab
 	// override diff) to compare structurally; both TUs call these single definitions.
 	void RemoveObjectMember(Json::Value& value, std::string_view key);
 	void RemoveEntityIdentityMembers(Json::Value& value);

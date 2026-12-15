@@ -3,9 +3,12 @@
 #include "Gui/ImGuiFonts.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Project/LauncherRegistry.hpp"
+#include "Project/ProjectTemplate.hpp"
+#include "Localization/Localization.hpp"
 #include "Core/Platform.hpp"
 #include "Serialization/Path.hpp"
 
+#include <imgui_internal.h>
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -20,22 +23,23 @@ namespace Funke::LauncherUI {
 
 	LauncherPalette GetLauncherPalette() {
 		const bool dark = IsLauncherStyleDark();
-		const ImVec4 accent = dark ? ImVec4(0.357f, 0.553f, 0.937f, 1.0f) : ImVec4(0.184f, 0.420f, 0.859f, 1.0f);
+		const ImVec4 accent = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);
 		LauncherPalette p{};
 		p.LogoTint      = dark ? IM_COL32_WHITE : IM_COL32_BLACK;
-		p.Sidebar       = dark ? IM_COL32(22, 23, 26, 255)   : IM_COL32(236, 238, 242, 255);
-		p.SidebarBorder = dark ? IM_COL32(255, 255, 255, 14) : IM_COL32(0, 0, 0, 20);
-		p.NavHover      = dark ? IM_COL32(255, 255, 255, 12) : IM_COL32(0, 0, 0, 12);
-		p.Card          = dark ? IM_COL32(34, 36, 41, 255)   : IM_COL32(255, 255, 255, 255);
-		p.CardHover     = dark ? IM_COL32(41, 43, 49, 255)   : IM_COL32(248, 249, 252, 255);
-		p.CardSelected  = dark ? IM_COL32(36, 44, 62, 255)   : IM_COL32(234, 240, 253, 255);
-		p.CardBorder    = dark ? IM_COL32(255, 255, 255, 16) : IM_COL32(0, 0, 0, 22);
+		p.Sidebar       = dark ? IM_COL32(19, 19, 19, 255)   : IM_COL32(252, 252, 252, 255);
+		p.SidebarBorder = dark ? IM_COL32(255, 255, 255, 22) : IM_COL32(0, 0, 0, 20);
+		p.Navigation    = NavigationColors::ForTheme(dark);
+		p.Card          = dark ? IM_COL32(33, 33, 33, 255)   : IM_COL32(255, 255, 255, 255);
+		p.CardHover     = dark ? IM_COL32(43, 43, 43, 255)   : IM_COL32(248, 249, 252, 255);
+		p.CardSelected  = dark ? IM_COL32(26, 26, 26, 255)   : IM_COL32(234, 240, 253, 255);
+		p.CardBorder    = dark ? IM_COL32(255, 255, 255, 36) : IM_COL32(0, 0, 0, 22);
 		p.Chip          = dark ? IM_COL32(255, 255, 255, 16) : IM_COL32(0, 0, 0, 13);
 		p.Accent        = ImGui::GetColorU32(accent);
-		p.AccentHover   = ImGui::GetColorU32(ImVec4(
+		p.Primary       = dark ? IM_COL32(8, 102, 171, 255) : p.Accent;
+		p.PrimaryHover  = dark ? IM_COL32(12, 115, 187, 255) : ImGui::GetColorU32(ImVec4(
 			std::min(accent.x + 0.08f, 1.0f), std::min(accent.y + 0.08f, 1.0f), std::min(accent.z + 0.06f, 1.0f), 1.0f));
 		p.AccentSoft    = ImGui::GetColorU32(ImVec4(accent.x, accent.y, accent.z, dark ? 0.16f : 0.12f));
-		p.AccentText    = dark ? IM_COL32(157, 188, 247, 255) : ImGui::GetColorU32(accent);
+		p.AccentText    = dark ? IM_COL32(131, 201, 255, 255) : p.Accent;
 		p.TextDim       = ImGui::GetColorU32(ImGuiCol_TextDisabled);
 		p.Danger        = IM_COL32(166, 31, 31, 255);
 		p.DangerHover   = IM_COL32(217, 46, 46, 255);
@@ -59,9 +63,9 @@ namespace Funke::LauncherUI {
 
 	bool AccentButtonWithIcon(Icons::Type icon, const std::string& label, ImVec2 size) {
 		const LauncherPalette pal = GetLauncherPalette();
-		ImGui::PushStyleColor(ImGuiCol_Button, pal.Accent);
-		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.AccentHover);
-		ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.Accent);
+		ImGui::PushStyleColor(ImGuiCol_Button, pal.Primary);
+		ImGui::PushStyleColor(ImGuiCol_ButtonHovered, pal.PrimaryHover);
+		ImGui::PushStyleColor(ImGuiCol_ButtonActive, pal.Primary);
 		ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_WHITE);
 		const bool clicked = Icons::ButtonWithIcon(icon, label.c_str(), size, true);
 		ImGui::PopStyleColor(4);
@@ -79,6 +83,89 @@ namespace Funke::LauncherUI {
 		for (int k = -1; k <= 1; ++k) {
 			dl->AddCircleFilled(ImVec2(c.x + k * size * 0.22f, c.y), r, col);
 		}
+		return clicked;
+	}
+
+	bool BeginContextMenu(const char* id) {
+		const float em = ImGui::GetFontSize();
+		const float pad = std::round(em * 0.4f);
+		ImGui::SetNextWindowSizeConstraints(ImVec2(std::round(em * 15.5f), 0), ImVec2(FLT_MAX, FLT_MAX));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+		const bool open = ImGui::BeginPopupContextItem(id);
+		ImGui::PopStyleVar();
+		if (open) ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 0));
+		return open;
+	}
+
+	void EndContextMenu() {
+		ImGui::PopStyleVar();
+		ImGui::EndPopup();
+	}
+
+	void ContextMenuSeparator() {
+		const float pad = std::round(ImGui::GetFontSize() * 0.3f);
+		const ImVec2 p = ImGui::GetCursorScreenPos();
+		const float width = ImGui::GetContentRegionAvail().x;
+		ImGui::GetWindowDrawList()->AddLine(ImVec2(p.x + pad, p.y + pad),
+			ImVec2(p.x + width - pad, p.y + pad), ImGui::GetColorU32(ImGuiCol_Separator));
+		ImGui::Dummy(ImVec2(0, 2 * pad + 1));
+	}
+
+	static bool ContextRow(const char* id, ImVec2 size, bool danger = false) {
+		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, IM_COL32(0, 0, 0, 0));
+		ImGui::PushStyleColor(ImGuiCol_HeaderActive, IM_COL32(0, 0, 0, 0));
+		const bool clicked = ImGui::Selectable(id, false, ImGuiSelectableFlags_SpanAvailWidth, size);
+		ImGui::PopStyleColor(2);
+		if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
+			const bool held = ImGui::IsItemActive();
+			const ImU32 fill = danger ? ImGui::GetColorU32(ImGui::ColorConvertFloat4ToU32(GetLauncherPalette().Error), held ? 0.24f : 0.14f)
+				: ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered);
+			ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
+				fill, ImGui::GetStyle().FrameRounding);
+		}
+		return clicked;
+	}
+
+	bool ContextAction(Icons::Type icon, const std::string& label) {
+		const float em = ImGui::GetFontSize();
+		const bool danger = icon == Icons::Type::Delete;
+		const float height = std::round(em * 1.85f);
+		const ImVec2 p = ImGui::GetCursorScreenPos();
+		ImGui::PushID(label.c_str());
+		const bool clicked = ContextRow("##action", ImVec2(ImGui::CalcTextSize(label.c_str()).x + em * 3.2f, height), danger);
+		ImGui::PopID();
+		const ImU32 text = danger ? ImGui::GetColorU32(GetLauncherPalette().Error) : ImGui::GetColorU32(ImGuiCol_Text);
+		const ImU32 tint = danger || ImGui::IsItemHovered() ? text : ImGui::GetColorU32(ImGuiCol_Text, 0.75f);
+		const float y = p.y + std::round((height - em) * 0.5f);
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		Icons::Draw(dl, icon, ImVec2(p.x + std::round(em * 0.65f), y), em, tint);
+		dl->AddText(ImVec2(p.x + std::round(em * 2.4f), y), text, label.c_str());
+		return clicked;
+	}
+
+	bool ProjectInfoAction(const LauncherProjectEntry& entry, const Texture2D* thumbnail) {
+		const float em = ImGui::GetFontSize();
+		const float pad = std::round(em * 0.55f);
+		const float side = std::round(em * 2.2f);
+		const float height = side + 2 * pad;
+		const bool clicked = ContextRow("##projectInfo", ImVec2(0, height));
+		const ImVec2 min = ImGui::GetItemRectMin();
+		const ImVec2 max = ImGui::GetItemRectMax();
+		ImGui::SetItemTooltip("%s\n%s", entry.Name.c_str(), entry.Path.c_str());
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const ImVec2 thumb(min.x + pad, min.y + pad);
+		DrawProjectThumbnail(dl, thumb, ImVec2(thumb.x + side, thumb.y + side), entry, thumbnail, em * 0.4f, 1.0f);
+		const ImVec2 title(thumb.x + side + pad, thumb.y);
+		const float right = max.x - pad - em * 1.3f;
+		ImGui::PushFont(nullptr, BaseFontSize() * 1.12f);
+		ImGui::RenderTextEllipsis(dl, title, ImVec2(right, max.y), right,
+			entry.Name.c_str(), entry.Name.c_str() + entry.Name.size(), nullptr);
+		ImGui::PopFont();
+		ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
+		const ImU32 dim = ImGui::GetColorU32(ImGuiCol_TextDisabled);
+		dl->AddText(ImVec2(title.x, thumb.y + side - ImGui::GetTextLineHeight()), dim, FNK_TR("launcher.context.info").c_str());
+		ImGui::PopFont();
+		Icons::Draw(dl, Icons::Type::ArrowRight, ImVec2(max.x - pad - em, min.y + (height - em) * 0.5f), em, dim);
 		return clicked;
 	}
 
@@ -140,7 +227,34 @@ namespace Funke::LauncherUI {
 		return a.x;
 	}
 
-	bool SidebarNavItem(const char* id, Icons::Type icon, const std::string& label, bool active, const LauncherPalette& pal) {
+	void DrawTemplateTitle(ImDrawList* dl, ImVec2 min, ImVec2 max, float fontScale,
+		const ProjectTemplate& projectTemplate, const LauncherPalette& pal) {
+		const float mid = (min.y + max.y) * 0.5f;
+		const float left = min.x;
+		float right = max.x;
+		ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
+		const float em = ImGui::GetFontSize();
+		auto chip = [&](const std::string& label) {
+			if (right - left >= ImGui::CalcTextSize(label.c_str()).x + em * 6.5f) {
+				right = DrawChipRightAligned(dl, right, mid, label.c_str(), pal) - em * 0.4f;
+			}
+		};
+		if (projectTemplate.IsUserTemplate) {
+			chip(FNK_TR("launcher.create.template.custom"));
+		}
+		if (!projectTemplate.Category.empty() && projectTemplate.Category != projectTemplate.DisplayName) {
+			chip(projectTemplate.Category);
+		}
+		ImGui::PopFont();
+
+		ImGui::PushFont(nullptr, BaseFontSize() * fontScale);
+		const ImVec2 pos(left, mid - ImGui::GetTextLineHeight() * 0.5f);
+		const std::string& name = projectTemplate.DisplayName;
+		ImGui::RenderTextEllipsis(dl, pos, ImVec2(right, max.y), right, name.c_str(), name.c_str() + name.size(), nullptr);
+		ImGui::PopFont();
+	}
+
+	bool SidebarNavItem(const char* id, NavigationIcon icon, const std::string& label, bool active, const LauncherPalette& pal) {
 		const float em = ImGui::GetFontSize();
 		const float h = std::round(em * 2.3f);
 		const ImVec2 p0 = ImGui::GetCursorScreenPos();
@@ -150,21 +264,10 @@ namespace Funke::LauncherUI {
 		const ImVec2 p1(p0.x + w, p0.y + h);
 
 		ImDrawList* dl = ImGui::GetWindowDrawList();
-		const float rounding = em * 0.45f;
-		if (active) {
-			dl->AddRectFilled(p0, p1, pal.AccentSoft, rounding);
-			dl->AddRectFilled(ImVec2(p0.x, p0.y + h * 0.28f), ImVec2(p0.x + 3.0f, p1.y - h * 0.28f), pal.Accent, 1.5f);
-		}
-		else if (hovered) {
-			dl->AddRectFilled(p0, p1, pal.NavHover, rounding);
-		}
-
-		const ImU32 col = active ? pal.AccentText
-			: ImGui::GetColorU32(ImGuiCol_Text, hovered ? 1.0f : 0.72f);
-		const float iconSize = em * 1.05f;
-		const float iconX = p0.x + em * 0.8f;
-		Icons::Draw(dl, icon, ImVec2(iconX, p0.y + (h - iconSize) * 0.5f), iconSize, col);
-		dl->AddText(ImVec2(iconX + iconSize + em * 0.7f, p0.y + (h - em) * 0.5f), col, label.c_str());
+		pal.Navigation.DrawBackground(dl, p0, p1, em, active, hovered);
+		const ImVec2 iconCenter(p0.x + em * 1.3f, p0.y + h * 0.5f);
+		DrawSidebarIcon(dl, icon, iconCenter, em, pal.Navigation, active);
+		dl->AddText(ImVec2(p0.x + em * 2.55f, p0.y + (h - em) * 0.5f), pal.Navigation.Label(active), label.c_str());
 		return clicked;
 	}
 
@@ -329,9 +432,9 @@ namespace Funke::LauncherUI {
 			const bool isPrimary = index == primary;
 			if (isPrimary) {
 				const bool danger = tone == FooterTone::Danger;
-				ImGui::PushStyleColor(ImGuiCol_Button, danger ? pal.Danger : pal.Accent);
-				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, danger ? pal.DangerHover : pal.AccentHover);
-				ImGui::PushStyleColor(ImGuiCol_ButtonActive, danger ? pal.Danger : pal.Accent);
+				ImGui::PushStyleColor(ImGuiCol_Button, danger ? pal.Danger : pal.Primary);
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, danger ? pal.DangerHover : pal.PrimaryHover);
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, danger ? pal.Danger : pal.Primary);
 				ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32_WHITE);
 				if (!primaryEnabled) ImGui::BeginDisabled();
 			}

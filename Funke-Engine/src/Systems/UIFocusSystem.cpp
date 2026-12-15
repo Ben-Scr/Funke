@@ -18,6 +18,8 @@
 #include "Core/Window.hpp"
 #include "Gui/UIDrawOrder.hpp"
 #include "Gui/SpatialNavigation.hpp"
+#include "Gui/ScreenOverlay.hpp"
+#include "Core/Time.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Scene/Scene.hpp"
 
@@ -79,15 +81,21 @@ namespace Funke {
 		}
 	}
 
-	std::vector<EntityHandle> UIFocusSystem::NavigationOrder(Scene& scene) {
+	static void BuildNavigationOrder(Scene& scene, std::vector<EntityHandle>& focusables) {
 		auto& registry = scene.GetRegistry();
-		std::vector<std::pair<EntityHandle, int>> drawOrder;
-		UIDrawOrder::Build(registry, drawOrder);
-		std::vector<EntityHandle> focusables;
-		for (const auto& [entity, index] : drawOrder) {
+		if (registry.view<InteractableComponent>().empty()) return;
+		thread_local std::vector<std::pair<EntityHandle, int>> t_DrawOrder;
+		t_DrawOrder.clear();
+		UIDrawOrder::Build(registry, t_DrawOrder);
+		for (const auto& [entity, index] : t_DrawOrder) {
 			const auto* interact = registry.try_get<InteractableComponent>(entity);
 			if (interact && interact->Focusable && interact->Interactable) focusables.push_back(entity);
 		}
+	}
+
+	std::vector<EntityHandle> UIFocusSystem::NavigationOrder(Scene& scene) {
+		std::vector<EntityHandle> focusables;
+		BuildNavigationOrder(scene, focusables);
 		return focusables;
 	}
 
@@ -158,12 +166,47 @@ namespace Funke {
 		navigation.Activate = input.GetKeyDown(KeyCode::Enter) || input.GetKeyDown(KeyCode::KpEnter)
 			|| input.GetKeyDown(KeyCode::Space) || AnyPadButtonDown(input, GamepadButton::A);
 		navigation.Cancel = input.GetKeyDown(KeyCode::Esc) || AnyPadButtonDown(input, GamepadButton::B);
+		const auto overlays = ScreenOverlay::All(scene);
+		if (!overlays.empty()) {
+			const auto region = Window::GetUIRegion();
+			auto* viewport = Window::GetMainViewport();
+			const float width = float(region.IsActive() ? region.Width : viewport ? viewport->GetWidth() : 0);
+			const float height = float(region.IsActive() ? region.Height : viewport ? viewport->GetHeight() : 0);
+			const Vec2 p = input.GetMousePosition();
+			ScreenInput frame{ width, height, p.x, p.y, input.ScrollValue(), Time::GetUnscaledDeltaTime(),
+				navigation.Enabled && (!Application::IsEditor() || region.IsActive()),
+				mouseDownThisFrame, input.GetMouse(MouseButton::Left), input.GetMouseUp(MouseButton::Left),
+				navigation.Down || (navigation.Tab && !navigation.Shift),
+				navigation.Up || (navigation.Tab && navigation.Shift),
+				navigation.Left, navigation.Right, navigation.Activate, navigation.Cancel };
+			bool keyboard = false;
+			for (auto* overlay : overlays) {
+				overlay->Update(frame);
+				if (overlay->PointerCaptured) {
+					navigation.PointerTarget = entt::null;
+					frame.X = frame.Y = -1;
+					frame.Down = false;
+					frame.Wheel = 0;
+				}
+				if (overlay->NavigationCaptured) {
+					keyboard = true;
+					frame.Next = frame.Previous = frame.Left = frame.Right = frame.Activate = frame.Cancel = false;
+				}
+			}
+			if (keyboard) {
+				navigation = {};
+				navigation.PointerPressed = true;
+			}
+		}
 		UpdateNavigation(scene, navigation);
 	}
 
 	void UIFocusSystem::UpdateNavigation(Scene& scene, const NavigationInput& navigation) {
 		auto& registry = scene.GetRegistry();
-		const auto focusables = NavigationOrder(scene);
+		thread_local std::vector<EntityHandle> t_Focusables;
+		std::vector<EntityHandle> focusables;
+		focusables.swap(t_Focusables);
+		BuildNavigationOrder(scene, focusables);
 
 		// ── 1. Validate the persisted focus target ──────────────────
 		auto IsValidFocusTarget = [&](EntityHandle e) {
@@ -361,6 +404,9 @@ namespace Funke {
 			}
 			m_FocusedEntity = focusables[nextIdx];
 		}
+
+		focusables.clear();
+		focusables.swap(t_Focusables);
 
 		if (wantCancel) {
 			m_FocusedEntity = entt::null;

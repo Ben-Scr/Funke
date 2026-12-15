@@ -502,10 +502,10 @@ packed("PointLight", "PointLight_Get", "PointLight_Set", 6, "Color:Color float:I
 packed("SpotLight", "SpotLight_Get", "SpotLight_Set", 8, "Color:Color float:Intensity float:Range float:InnerAngle float:OuterAngle")
 packed("TextRenderer", "TextRenderer_GetEffects", "TextRenderer_SetEffects", 11,
        "float:OutlineWidth Color:OutlineColor Vector2:ShadowOffset Color:ShadowColor")
-packed("ParticleSystem3D", "ParticleSystem3D_Get", "ParticleSystem3D_Set", 21,
+packed("ParticleSystem3D", "ParticleSystem3D_Get", "ParticleSystem3D_Set", 23,
        "float:LifeTime float:Speed float:Size float:EmitOverTime Color:Color bool:UseGravity Vector3:Gravity "
        "int:MaxParticles bool:PlayOnAwake ParticleBlendMode3D:BlendMode ParticleSpace3D:SimulationSpace "
-       "ParticleShape3D:Shape float:Radius float:ConeAngle float:Drag float:AngularVelocity")
+       "ParticleShape3D:Shape float:Radius float:ConeAngle float:Drag float:AngularVelocity bool:Lit float:SoftFadeDistance")
 packed("Rigidbody2D", "Rigidbody2D_GetDynamics", "Rigidbody2D_SetDynamics", 8,
        "float:LinearDamping float:AngularDamping bool:IsBullet float:Inertia? Vector2:LocalCenterOfMass? Vector2:WorldCenterOfMass?")
 packed("Rigidbody3D", "Rigidbody3D_Get", "Rigidbody3D_Set", 7,

@@ -4,32 +4,15 @@
 
 #include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
+#include "Components/Physics3D/Joint3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Assets/AssetKind.hpp"
 
-// Jolt 3D physics: Rigidbody 3D, the four 3D colliders and the Character Controller 3D. Registered after Register3D so no
+// Jolt 3D physics: Rigidbody 3D, the four 3D colliders, the Character Controller 3D and the three 3D joints. Registered after Register3D so no
 // older typeIdU32 shifts (see BuiltInComponentRegistration.cpp).
 namespace Funke::BuiltInComponentRegistrationInternal {
 	namespace {
 		constexpr const char* k_Category = "Physics 3D";
-
-		float ReadFloat(const Json::Value& v, const char* key, float fallback) {
-			const Json::Value* m = v.FindMember(key);
-			return m ? static_cast<float>(m->AsDoubleOr(fallback)) : fallback;
-		}
-
-		bool ReadBool(const Json::Value& v, const char* key, bool fallback) {
-			const Json::Value* m = v.FindMember(key);
-			return m ? m->AsBoolOr(fallback) : fallback;
-		}
-
-		template <typename TEnum>
-		TEnum ReadEnum(const Json::Value& v, const char* key, TEnum fallback, int maxValue) {
-			const Json::Value* m = v.FindMember(key);
-			if (!m) return fallback;
-			const int value = m->AsIntOr(static_cast<int>(fallback));
-			return (value < 0 || value > maxValue) ? fallback : static_cast<TEnum>(value);
-		}
 
 		Json::Value Vec3ToJson(const Vec3& value) {
 			Json::Value v = Json::Value::MakeObject();
@@ -87,6 +70,164 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.IsTrigger = ReadBool(v, "isTrigger", d.IsTrigger);
 			c.Friction = ReadFloat(v, "friction", d.Friction);
 			c.Bounciness = ReadFloat(v, "bounciness", d.Bounciness);
+		}
+
+		constexpr float k_RadToDeg = 57.29577951308232f;
+		constexpr float k_DegToRad = 0.017453292519943295f;
+
+		// Stored in radians, edited in degrees.
+		template <typename T>
+		PropertyDescriptor JointAngle(const std::string& name, const std::string& displayName, float T::* member, PropertyMetadata meta) {
+			return Properties::MakeWith<float>(name, displayName,
+				[member](const Entity& e) { return e.GetComponent<T>().*member * k_RadToDeg; },
+				[member](Entity& e, float degrees) { e.GetComponent<T>().*member = degrees * k_DegToRad; },
+				std::move(meta));
+		}
+
+		template <typename T>
+		std::vector<PropertyDescriptor> JointBaseProperties() {
+			return {
+				MakeUiEntityRef<T>("ConnectedBody", "Connected Body", static_cast<EntityHandle T::*>(&Joint3DBase::ConnectedBody)),
+				Properties::Make("Anchor", "Anchor", static_cast<Vec3 T::*>(&Joint3DBase::Anchor),
+					Properties::Meta::DragSpeed(0.01f).WithTooltip("Joint point in this entity's local frame, in meters (rotated with the entity, not scaled).")),
+				Properties::Make("AutoConfigureConnectedAnchor", "Auto Connected Anchor", static_cast<bool T::*>(&Joint3DBase::AutoConfigureConnectedAnchor),
+					Properties::Meta::Tooltip("Pins the connected anchor where Anchor is when the joint is built.")),
+				Properties::Make("ConnectedAnchor", "Connected Anchor", static_cast<Vec3 T::*>(&Joint3DBase::ConnectedAnchor),
+					Properties::Meta::EnabledIf<T>([](const T& j) { return !j.AutoConfigureConnectedAnchor; }).WithDragSpeed(0.01f)
+						.WithTooltip("In the Connected Body's local frame (meters, not scaled), or world space without a Connected Body.")),
+				Properties::Make("CollideConnected", "Collide Connected", static_cast<bool T::*>(&Joint3DBase::CollideConnected),
+					Properties::Meta::Tooltip("Lets the two jointed bodies collide with each other.")),
+			};
+		}
+
+		void WriteJointBase(const Entity& e, const Joint3DBase& j, Json::Value& v) {
+			v.AddMember("connectedBody", UIEntityHandleToJson(e, j.ConnectedBody));
+			v.AddMember("anchor", Vec3ToJson(j.Anchor));
+			v.AddMember("connectedAnchor", Vec3ToJson(j.ConnectedAnchor));
+			v.AddMember("autoConfigureConnectedAnchor", Json::Value(j.AutoConfigureConnectedAnchor));
+			v.AddMember("collideConnected", Json::Value(j.CollideConnected));
+		}
+
+		template <typename T>
+		void ReadJointBase(Entity& e, const Json::Value& v, T& j) {
+			const T d{};
+			j.ConnectedBody = entt::null;
+			if (const Json::Value* m = v.FindMember("connectedBody")) UIEntityHandleFromJson(e, *m, j.ConnectedBody);
+			j.Anchor = ReadVec3(v, "anchor", d.Anchor);
+			j.ConnectedAnchor = ReadVec3(v, "connectedAnchor", d.ConnectedAnchor);
+			j.AutoConfigureConnectedAnchor = ReadBool(v, "autoConfigureConnectedAnchor", d.AutoConfigureConnectedAnchor);
+			j.CollideConnected = ReadBool(v, "collideConnected", d.CollideConnected);
+		}
+
+		void RegisterJoints3D(ComponentRegistry& registry) {
+			// ── Fixed Joint 3D ───────────────────────────────────────────
+			{
+				using T = FixedJoint3DComponent;
+				ComponentInfo info{ "Fixed Joint 3D", k_Category, ComponentCategory::Component };
+				info.serializedName = "FixedJoint3D";
+				info.properties = JointBaseProperties<T>();
+				info.serialize = [](Entity e) -> Json::Value {
+					Json::Value v = Json::Value::MakeObject();
+					WriteJointBase(e, e.GetComponent<T>(), v);
+					return v;
+				};
+				info.deserialize = [](Entity e, const Json::Value& v) { ReadJointBase(e, v, e.GetComponent<T>()); };
+				registry.Register<T>(info);
+			}
+
+			// ── Hinge Joint 3D ───────────────────────────────────────────
+			{
+				using T = HingeJoint3DComponent;
+				ComponentInfo info{ "Hinge Joint 3D", k_Category, ComponentCategory::Component };
+				info.serializedName = "HingeJoint3D";
+				info.properties = JointBaseProperties<T>();
+				const auto limited = Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableLimit; });
+				const auto motorized = Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableMotor; });
+				const std::vector<PropertyDescriptor> own = {
+					Properties::Make("Axis", "Axis", &T::Axis,
+						Properties::Meta::DragSpeed(0.01f).WithTooltip("Hinge axis in this entity's local frame (normalized when the joint is built).")),
+					Properties::Make("EnableLimit", "Use Limits", &T::EnableLimit),
+					JointAngle<T>("LowerAngle", "Lower Angle (deg)", &T::LowerAngle,
+						PropertyMetadata(limited).WithClamp(-180.0, 0.0).WithDragSpeed(0.5f).WithTooltip("-180..0 degrees from the pose when the joint was built.")),
+					JointAngle<T>("UpperAngle", "Upper Angle (deg)", &T::UpperAngle,
+						PropertyMetadata(limited).WithClamp(0.0, 180.0).WithDragSpeed(0.5f).WithTooltip("0..180 degrees from the pose when the joint was built.")),
+					Properties::Make("EnableMotor", "Use Motor", &T::EnableMotor),
+					JointAngle<T>("MotorSpeed", "Motor Speed (deg/s)", &T::MotorSpeed,
+						PropertyMetadata(motorized).WithDragSpeed(1.0f).WithTooltip("Target speed of the connected body around Axis, relative to this body.")),
+					Properties::Make("MaxMotorTorque", "Max Motor Torque (Nm)", &T::MaxMotorTorque,
+						PropertyMetadata(motorized).WithClamp(0.0, 1000000.0).WithDragSpeed(0.1f).WithTooltip("0 leaves the motor without strength.")),
+				};
+				info.properties.insert(info.properties.end(), own.begin(), own.end());
+				info.serialize = [](Entity e) -> Json::Value {
+					const auto& j = e.GetComponent<T>();
+					Json::Value v = Json::Value::MakeObject();
+					WriteJointBase(e, j, v);
+					v.AddMember("axis", Vec3ToJson(j.Axis));
+					v.AddMember("enableLimit", Json::Value(j.EnableLimit));
+					v.AddMember("lowerAngle", Json::Value(j.LowerAngle));
+					v.AddMember("upperAngle", Json::Value(j.UpperAngle));
+					v.AddMember("enableMotor", Json::Value(j.EnableMotor));
+					v.AddMember("motorSpeed", Json::Value(j.MotorSpeed));
+					v.AddMember("maxMotorTorque", Json::Value(j.MaxMotorTorque));
+					return v;
+				};
+				info.deserialize = [](Entity e, const Json::Value& v) {
+					auto& j = e.GetComponent<T>();
+					const T d{};
+					ReadJointBase(e, v, j);
+					j.Axis = ReadVec3(v, "axis", d.Axis);
+					j.EnableLimit = ReadBool(v, "enableLimit", d.EnableLimit);
+					j.LowerAngle = ReadFloat(v, "lowerAngle", d.LowerAngle);
+					j.UpperAngle = ReadFloat(v, "upperAngle", d.UpperAngle);
+					j.EnableMotor = ReadBool(v, "enableMotor", d.EnableMotor);
+					j.MotorSpeed = ReadFloat(v, "motorSpeed", d.MotorSpeed);
+					j.MaxMotorTorque = ReadFloat(v, "maxMotorTorque", d.MaxMotorTorque);
+				};
+				registry.Register<T>(info);
+			}
+
+			// ── Distance Joint 3D ────────────────────────────────────────
+			{
+				using T = DistanceJoint3DComponent;
+				ComponentInfo info{ "Distance Joint 3D", k_Category, ComponentCategory::Component };
+				info.serializedName = "DistanceJoint3D";
+				info.properties = JointBaseProperties<T>();
+				const std::vector<PropertyDescriptor> own = {
+					Properties::Make("AutoConfigureDistance", "Auto Max Distance", &T::AutoConfigureDistance,
+						Properties::Meta::Tooltip("Takes Max Distance from the anchors' distance when the joint is built.")),
+					Properties::Make("MinDistance", "Min Distance (m)", &T::MinDistance,
+						Properties::Meta::Clamp(0.0, 1000000.0, 0.01f).WithTooltip("0 makes a rope; equal to Max Distance makes a rod.")),
+					Properties::Make("MaxDistance", "Max Distance (m)", &T::MaxDistance,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return !j.AutoConfigureDistance; }).WithClamp(0.0, 1000000.0).WithDragSpeed(0.01f)),
+					Properties::Make("SpringFrequency", "Spring Frequency (Hz)", &T::SpringFrequency,
+						Properties::Meta::Clamp(0.0, 1000.0, 0.01f).WithTooltip("0 keeps the limits hard; above 0 they act as a spring.")),
+					Properties::Make("SpringDamping", "Spring Damping", &T::SpringDamping,
+						Properties::Meta::Clamp(0.0, 100.0, 0.01f).WithTooltip("Damping ratio; 1 is critical damping.")),
+				};
+				info.properties.insert(info.properties.end(), own.begin(), own.end());
+				info.serialize = [](Entity e) -> Json::Value {
+					const auto& j = e.GetComponent<T>();
+					Json::Value v = Json::Value::MakeObject();
+					WriteJointBase(e, j, v);
+					v.AddMember("autoConfigureDistance", Json::Value(j.AutoConfigureDistance));
+					v.AddMember("minDistance", Json::Value(j.MinDistance));
+					v.AddMember("maxDistance", Json::Value(j.MaxDistance));
+					v.AddMember("springFrequency", Json::Value(j.SpringFrequency));
+					v.AddMember("springDamping", Json::Value(j.SpringDamping));
+					return v;
+				};
+				info.deserialize = [](Entity e, const Json::Value& v) {
+					auto& j = e.GetComponent<T>();
+					const T d{};
+					ReadJointBase(e, v, j);
+					j.AutoConfigureDistance = ReadBool(v, "autoConfigureDistance", d.AutoConfigureDistance);
+					j.MinDistance = ReadFloat(v, "minDistance", d.MinDistance);
+					j.MaxDistance = ReadFloat(v, "maxDistance", d.MaxDistance);
+					j.SpringFrequency = ReadFloat(v, "springFrequency", d.SpringFrequency);
+					j.SpringDamping = ReadFloat(v, "springDamping", d.SpringDamping);
+				};
+				registry.Register<T>(info);
+			}
 		}
 	}
 
@@ -298,5 +439,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.Interpolate = ReadBool(v, "interpolate", d.Interpolate);
 		};
 		registry.Register<CharacterController3DComponent>(characterInfo);
+
+		RegisterJoints3D(registry);
 	}
 }

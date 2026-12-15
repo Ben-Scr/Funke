@@ -27,7 +27,7 @@ What the build produces:
 
 From a source checkout the editor builds the export runtime incrementally (MSBuild on Windows, `make` on Linux and macOS). It can omit unused [engine modules](../Engine-Core/Engine-Modules.md), including Box2D/Jolt independently of rendering. The first export with a new module set compiles that variant once. Native scripts, native engine packages or unavailable variants can require the full runtime; the exporter reports that fallback explicitly. `funke build --exact-modules` rejects a fallback containing unselected modules. A build stops when shipped content uses a component from a disabled module. New reduced variants and platform caches use `v2-` IDs; old `2d`/`3d` binaries are not reused as physics-free builds.
 
-Desktop exports also compile native C++ scripts, when present, in `NativeScripts/build-export` and include the resulting library alongside the C# assemblies. Release exports use the Dist native configuration with the Release gameplay define. This requires a matching native SDK/source tree, CMake and a compatible C++ compiler. The desktop native-script library workflow is not supported by the mobile/Web exporters; native package layers have a separate static-link workflow.
+Desktop exports also compile native C++ scripts, when present, in `NativeScripts/build-export` and include the resulting library alongside the C# assemblies. Release exports use the Dist native configuration with the Release gameplay define. This requires a matching native SDK/source tree, CMake and a compatible C++ compiler. Android, Web, iOS and the experimental visionOS package statically link native scripts into the player. A platform package has to advertise `nativeScripts = "1"` in its manifest. Update older installed packages before exporting. The build request supplies the project root and validated project defines. The shared CMake helper compiles sources in `Assets` and `NativeScripts/Source`, skipping the desktop export shim. Each translation unit has a link anchor so the linker retains static script registrations even when the game also uses a managed Web host. Source files and headers are excluded from the shipped Assets folder. The source checkout and the target compiler are required. The experimental visionOS route depends on the iOS package and supports C++ games with C# disabled and no Bolt scripts. Xcode generation and signing require macOS.
 
 For projects with [Bolt scripts](../Scripting/Bolt.md#desktop-exports), the builder validates each retained `.bolt` source and stages the desktop compiler host and SDK notices with the player. Scene and prefab GUID references keep scripts through unused-asset pruning. For Web, Android and iOS, see the [AOT export requirements and verified limitations](../Scripting/Bolt.md#platform-package-exports).
 
@@ -51,6 +51,8 @@ The exporter builds a list of files reachable from the game. When it can determi
 - The engine's default font, default shape textures, splash logo and localization files.
 
 With a valid pruning plan, C# gameplay ships as compiled assemblies. An unlisted scene can still ship if another root references it. Unreachable assets and their `.meta` files are omitted. The build log records the skipped files and their total size.
+
+The generated `NativeScripts/Source/NativeScriptExports.cpp` file in a starter project does not prevent pruning. Editing its contents or adding your own native sources disables pruning because the exporter cannot trace native asset references.
 
 Built-in files always come from the engine you build with, so engine updates (a new splash logo, fixed default textures) reach older projects too. The project's own `FunkeAssets/` folder, a copy made when the project was created, only replaces an engine file when you changed that file in the project (it is newer than the engine's).
 
@@ -94,7 +96,7 @@ Turning bundling off restores loose assets on the next successful build.
 | Target | Where the icon appears |
 |---|---|
 | Windows | Embedded in the `.exe` at 16–256 px (Explorer, taskbar, title bar). An `.ico` source is embedded unchanged. The window also gets icons at the exact size for the monitor's DPI. |
-| Android | An adaptive launcher icon: the image fills the visible area of the launcher's shape (circle, squircle, rounded square) and the corners outside the shape are cut off, so keep important details away from them. The background layer takes the image's border color; an icon with a transparent border keeps a transparent background. Without an App Icon, the Funke logo is used at 66 % size with a transparent margin, so the shape does not cut it. |
+| Android | An adaptive launcher icon: the image fills the visible area of the launcher's shape (circle, squircle, rounded square) and the corners outside the shape are cut off, so keep important details away from them. The background layer takes the image's border color; an icon with a transparent border keeps a transparent background. Without an App Icon, the Funke logo is used at 66 % size with a transparent margin, so the shape does not cut it. Android's launch screen (shown until the first frame; on Android 12+ with this icon in the middle) uses the splash screen's background color, so it leads straight into the splash; with the splash screen off it stays black. An icon with a transparent border whose color is close to that background gets a dark or white round plate there, so it stays visible. |
 | iOS, Web | Passed to the platform package as a PNG, together with the app id. |
 | macOS | `AppIcon.icns` in the app bundle (Finder, Dock), made with `iconutil` from the PNG. |
 | Linux, macOS (runtime) | Set on the window at several sizes. GNOME on Wayland only shows icons from an installed `.desktop` file; there the window is grouped by the app id. |
@@ -117,7 +119,19 @@ A Linux player needs a Vulkan driver and the system libraries required by the en
 
 Desktop build profiles enable **Include .NET Runtime** by default (`"bundleDotNetRuntime": true` in the `.build` file). The exporter copies the newest installed stable patch of ScriptCore's required major/minor version, its matching hostfxr and license notices into `dotnet/` beside the game's ScriptCore files. It checks the native runtime architecture and refuses incomplete installations. The export uses the installed runtime offline; update .NET on the build machine and export again to ship security updates. The SDK and unrelated runtimes are not included.
 
-**Trim .NET Runtime** (on by default, `"trimDotNetRuntime"`) then leaves out the parts of .NET the game never uses. After the game's and its packages' assemblies are staged, the exporter runs the .NET SDK's trimmer (`dotnet publish` with `PublishTrimmed`, `TrimMode=partial`) on them: they stay whole, and only framework code none of them reaches is removed, together with the debugger and dump support (kept in Debug exports). An empty 2D game's runtime goes from 76 MB to 12 MB, and its whole Windows export from about 97 MB to 33 MB.
+**Trim .NET Runtime** (on by default, `"trimDotNetRuntime"`) runs the .NET SDK's trimmer (`dotnet publish` with `PublishTrimmed`, `TrimMode=partial`) after staging game and package assemblies. Those assemblies and ScriptCore stay whole. The exporter removes unreachable framework code. Debug exports retain debugger, dump and Windows event tracing resources.
+
+On December 14, 2026, an empty Windows x64 2D Release export with C# and no physics, Bolt or text shaping measured **29.86 MiB** including a private .NET 10.0.14 runtime. The shared framework shrank from 76.3 to 11.8 MiB. The same project without scripting measured **16.57 MiB**. These measurements use source-built runtime variants. Windows Dist variants without 3D favor smaller native code. An installed SDK can ship a larger runtime when it lacks the requested variant.
+
+Run [MeasureLeanExports.ps1](../../../scripts/benchmarks/MeasureLeanExports.ps1) with PowerShell 7 after building the Release CLI. The script creates isolated projects under `bin-int/`, runs 1280×720 windowed games without a splash screen and writes `results.json` alongside the exports. It checks size, variant selection, asset pruning, managed runtime inclusion and successful gameplay startup.
+
+```powershell
+scripts/benchmarks/MeasureLeanExports.ps1 -Runs 4 -MeasureMinimized
+scripts/benchmarks/MeasureLeanExports.ps1 -Runs 4 -MeasureMinimized -Backend Direct3D11
+scripts/benchmarks/MeasureLeanExports.ps1 -ProbeScript
+```
+
+Compare the first launch separately from repeat launches. The script leaves system and shader caches intact. `FrameMs` runs from process creation through submission of the first gameplay frame. `PrivateMiB` samples private committed memory about one second later. `MinimizedCorePercent` measures CPU time over two seconds as a percentage of one logical core. The script probe exercises C# scene dispatch and a reflection-based JSON round trip. Only size and functional checks gate CI because hardware and background load affect timing and memory.
 
 - The first trimmed export needs the .NET SDK and downloads the runtime pack from NuGet once. The result is cached in `.funke/build/dotnet-trim`, so later exports of unchanged scripts take seconds.
 - If trimming fails, the export ships the full runtime and logs why.
@@ -228,7 +242,7 @@ The explicitly approved first preview `v2026.1.0-beta.1` may be published unsign
 
 Before tagging a public release, update `Version.props`, add the exact version to `CHANGELOG.md`, and use the matching `v<version>` tag. Prerelease and final versions are distinct: for example, `v2026.1.0-rc.1` requires `FunkeVersion` to be `2026.1.0-rc.1`.
 
-For unsigned local candidates, the normal publish command is sufficient. Signed release tags require Authenticode signing and a detached CMS signature over the checksum. Store `FUNKE_SIGNING_CERTIFICATE_BASE64` and `FUNKE_SIGNING_CERTIFICATE_PASSWORD` in the protected `windows-release-signing` environment. Configure `FUNKE_SIGNING_TIMESTAMP_URL` as a repository variable when timestamping is required.
+For unsigned local candidates, the normal publish command is sufficient. Signed release tags require Authenticode signing and a detached CMS signature over the checksum. Store `FUNKE_SIGNING_CERTIFICATE_BASE64` and `FUNKE_SIGNING_CERTIFICATE_PASSWORD` in the protected `windows-release-signing` environment. Configure `FUNKE_SIGNING_TIMESTAMP_URL` as a repository variable when timestamping is required, and `FUNKE_SIGNING_PUBLISHER` (the certificate's common name) as a variable: signed tags are blocked without it, and CI verifies the final ZIP and setup against that publisher.
 
 Before tagging a public release:
 

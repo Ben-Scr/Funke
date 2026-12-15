@@ -166,6 +166,8 @@ namespace Funke {
 		root.AddMember("lit", Json::Value(material.Lit));
 		if (!material.Fog) root.AddMember("fog", Json::Value(false));
 		root.AddMember("surface", Json::Value(static_cast<int>(material.Surface)));
+		if (material.Transparency != MaterialTransparency::Sorted) root.AddMember("transparency", Json::Value(static_cast<int>(material.Transparency)));
+		if (material.TransparentShadows != TransparentShadowMode::Opaque) root.AddMember("transparentShadows", Json::Value(static_cast<int>(material.TransparentShadows)));
 		root.AddMember("baseColor", ColorToJson(material.BaseColor));
 		root.AddMember("baseColorTexture", Json::Value(std::to_string(material.BaseColorTexture)));
 		if (material.NormalTexture) root.AddMember("normalTexture", Json::Value(std::to_string(material.NormalTexture)));
@@ -234,6 +236,14 @@ namespace Funke {
 		const Json::Value* surface = value.FindMember("surface");
 		const int surfaceValue = surface ? surface->AsIntOr(static_cast<int>(d.Surface)) : static_cast<int>(d.Surface);
 		m.Surface = surfaceValue >= 0 && surfaceValue < k_MaterialSurfaceCount ? static_cast<MaterialSurface>(surfaceValue) : d.Surface;
+		if (const Json::Value* v = value.FindMember("transparency")) {
+			const int mode = v->AsIntOr(0);
+			if (mode >= 0 && mode < k_MaterialTransparencyCount) m.Transparency = static_cast<MaterialTransparency>(mode);
+		}
+		if (const Json::Value* v = value.FindMember("transparentShadows")) {
+			const int mode = v->AsIntOr(0);
+			if (mode >= 0 && mode < k_TransparentShadowModeCount) m.TransparentShadows = static_cast<TransparentShadowMode>(mode);
+		}
 		m.BaseColor = ColorFromJson(value.FindMember("baseColor"), d.BaseColor);
 		m.BaseColorTexture = ReadGuid(value.FindMember("baseColorTexture"));
 		m.NormalTexture = ReadGuid(value.FindMember("normalTexture"));
@@ -361,7 +371,8 @@ namespace Funke {
 #if FUNKE_WITH_3D
 		for (auto [entity, mesh] : registry.view<const MeshRendererComponent>().each()) {
             materials.insert(mesh.Material);
-            if (mesh.Material == 0 && mesh.MaterialOverrides.Model == mesh.CustomMesh)
+            if (mesh.Material == 0 && mesh.MaterialOverrides.Model != 0
+                && (mesh.MaterialOverrides.Model == mesh.CustomMesh || mesh.MaterialOverrides.Model == mesh.FarMesh))
                 for (const auto& [key, guid] : mesh.MaterialOverrides.Slots) materials.insert(guid);
         }
 		for (auto [entity, mesh] : registry.view<const SkinnedMeshRendererComponent>().each()) {

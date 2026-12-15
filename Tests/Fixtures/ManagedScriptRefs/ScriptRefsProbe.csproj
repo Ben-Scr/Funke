@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Built by ManagedScriptRefTests.cpp against the Funke-ScriptCore under test. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="ScriptRefs.cs" />
+    <Reference Include="Funke-ScriptCore" HintPath="$(FunkeScriptCore)" Private="false" />
+  </ItemGroup>
+</Project>

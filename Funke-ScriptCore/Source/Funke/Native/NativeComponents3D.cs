@@ -35,6 +35,29 @@ public struct NativeCamera3D : IComponent
     public Color FogColor = new(0.73f, 0.83f, 0.93f, 1f);
     public float FogStart = 40f;
     public float FogEnd = 160f;
+    private byte m_RenderTarget;
+    private byte m_ClearMode;
+    private int m_RenderOrder;
+    private float m_ViewportX;
+    private float m_ViewportY;
+    private float m_ViewportWidth = 1;
+    private float m_ViewportHeight = 1;
+
+    public CameraOutput Output
+    {
+        readonly get => new((CameraTarget)m_RenderTarget, m_ViewportX, m_ViewportY, m_ViewportWidth,
+            m_ViewportHeight, m_RenderOrder, (CameraClear)m_ClearMode);
+        set
+        {
+            m_RenderTarget = (byte)value.Target;
+            m_ClearMode = (byte)value.Clear;
+            m_RenderOrder = value.Order;
+            m_ViewportX = value.X;
+            m_ViewportY = value.Y;
+            m_ViewportWidth = value.Width;
+            m_ViewportHeight = value.Height;
+        }
+    }
 
     internal const string NativeName = "Camera 3D";
 
@@ -74,6 +97,12 @@ public struct NativePointLight : IComponent
     public float Intensity = 4f;
     /// <summary>World units; keep at 0 or above.</summary>
     public float Range = 10f;
+    /// <summary>Opt-in point/spot shadows; see <see cref="PointLight.CastShadows"/>.</summary>
+    public bool CastShadows;
+    /// <summary>Scales the shadow depth and normal offsets; 0 to 10.</summary>
+    public float ShadowBias = 1f;
+    /// <summary>Casters closer to the light than this cast no shadow; 0.01 to 100.</summary>
+    public float ShadowNearPlane = 0.1f;
 
     internal const string NativeName = "Point Light";
 }
@@ -90,6 +119,12 @@ public struct NativeSpotLight : IComponent
     public float InnerAngle = 20f;
     /// <summary>Half angle in degrees where the light ends; 0 to 89.9.</summary>
     public float OuterAngle = 30f;
+    /// <summary>Opt-in point/spot shadows; see <see cref="PointLight.CastShadows"/>.</summary>
+    public bool CastShadows;
+    /// <summary>Scales the shadow depth and normal offsets; 0 to 10.</summary>
+    public float ShadowBias = 1f;
+    /// <summary>Casters closer to the light than this cast no shadow; 0.01 to 100.</summary>
+    public float ShadowNearPlane = 0.1f;
 
     internal const string NativeName = "Spot Light";
 }

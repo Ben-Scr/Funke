@@ -5,6 +5,7 @@
 #include "Editor/EditorPreferences.hpp"
 #include "Editor/ExternalEditor.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/ImGuiImplWebGPU.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Inspector/PropertyDescriptor.hpp"
@@ -17,6 +18,8 @@
 #include "Scene/DynamicComponentStorage.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scripting/NativeScriptFieldProperties.hpp"
+#include "Scripting/ScriptFieldLists.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptComponentInspector.hpp"
 #include "Scripting/BoltScriptHost.hpp"
@@ -62,22 +65,22 @@ namespace Funke {
 				ImGui::TextWrapped("Script type '%s' is not available in the loaded assembly. Its attachment and saved values are retained.", EditorScriptDiscovery::ClassDisplayName(className).c_str());
 				if (ImGui::SmallButton("Open Console")) ImGui::SetWindowFocus("Log");
 				const std::string output = ScriptSystem::GetLastRebuildOutput();
-				if (!output.empty() && ImGui::TreeNode("Last build / reload failure")) {
+				if (!output.empty() && EditorUI::BeginFoldout("Last build / reload failure")) {
 					ImGui::TextWrapped("%s", output.c_str());
-					ImGui::TreePop();
+					EditorUI::EndFoldout();
 				}
 				return false;
 			}
 			const auto* warnings = status.FindMember("warnings");
 			if (warnings && warnings->IsArray() && !warnings->GetArray().empty()
-				&& ImGui::TreeNode("Unsupported Inspector fields")) {
+				&& EditorUI::BeginFoldout("Unsupported Inspector fields")) {
 				for (const auto& warning : warnings->GetArray()) {
 					const auto* path = warning.FindMember("path");
 					const auto* type = warning.FindMember("type");
 					const auto* reason = warning.FindMember("reason");
 					if (path && type && reason) ImGui::TextWrapped("%s (%s): %s", path->AsStringOr().c_str(), type->AsStringOr().c_str(), reason->AsStringOr().c_str());
 				}
-				ImGui::TreePop();
+				EditorUI::EndFoldout();
 			}
 			return true;
 		}
@@ -443,101 +446,7 @@ namespace Funke {
 			return PropertyTypeFromString(itemTag);
 		}
 
-		using ListItemSchema = std::vector<PropertyMetadata::ListItemField>;
-
-		// Raw container codec (leading-'\n' element marker + backslash/newline
-		// escaping). Used at the outer level (elements) and, for object lists, the
-		// inner level (each element's sub-fields) â€” the outer pass escapes the
-		// inner strings, so nesting is automatic.
-		std::string JoinListString(const std::vector<std::string>& parts) {
-			std::string out;
-			for (const std::string& p : parts) {
-				out.push_back('\n');
-				for (char c : p) {
-					if (c == '\\') out.append("\\\\");
-					else if (c == '\n') out.append("\\n");
-					else out.push_back(c);
-				}
-			}
-			return out;
-		}
-
-		std::vector<std::string> SplitListString(const std::string& text) {
-			std::vector<std::string> parts;
-			if (text.empty()) return parts;
-			std::size_t start = (text[0] == '\n') ? 1 : 0;  // skip the leading element marker
-			std::string current;
-			for (std::size_t i = start; i < text.size(); ++i) {
-				char c = text[i];
-				if (c == '\\' && i + 1 < text.size()) {
-					char next = text[i + 1];
-					if (next == 'n')  { current.push_back('\n'); ++i; continue; }
-					if (next == '\\') { current.push_back('\\'); ++i; continue; }
-				}
-				if (c == '\n') { parts.push_back(std::move(current)); current.clear(); continue; }
-				current.push_back(c);
-			}
-			parts.push_back(std::move(current));
-			return parts;
-		}
-
-		// schema empty => scalar/reference list (each element is itemType).
-		// schema non-empty => inline object list (each element's ListValue holds the
-		// sub-field PropertyValues, in schema order; itemType is unused).
-		std::string EncodeScriptList(const std::vector<PropertyValue>& items, const ListItemSchema& schema) {
-			std::vector<std::string> parts;
-			parts.reserve(items.size());
-			if (schema.empty()) {
-				for (const PropertyValue& item : items) parts.push_back(item.ToString());
-			}
-			else {
-				for (const PropertyValue& item : items) {
-					std::vector<std::string> fieldStrs;
-					fieldStrs.reserve(schema.size());
-					for (std::size_t k = 0; k < schema.size(); ++k) {
-						if (k < item.ListValue.size()) {
-							fieldStrs.push_back(item.ListValue[k].ToString());
-						}
-						else {
-							PropertyValue blank; blank.Type = schema[k].Type;
-							fieldStrs.push_back(blank.ToString());
-						}
-					}
-					parts.push_back(JoinListString(fieldStrs));
-				}
-			}
-			return JoinListString(parts);
-		}
-
-		std::vector<PropertyValue> DecodeScriptList(const std::string& text, PropertyType itemType, const ListItemSchema& schema) {
-			std::vector<PropertyValue> items;
-			const std::vector<std::string> parts = SplitListString(text);
-			items.reserve(parts.size());
-			if (schema.empty()) {
-				for (const std::string& p : parts) items.push_back(PropertyValue::FromString(itemType, p));
-			}
-			else {
-				for (const std::string& slotStr : parts) {
-					const std::vector<std::string> fieldStrs = SplitListString(slotStr);
-					PropertyValue element;
-					element.Type = PropertyType::List;  // object element: sub-fields live in ListValue
-					element.ListValue.reserve(schema.size());
-					for (std::size_t k = 0; k < schema.size(); ++k) {
-						const std::string fs = (k < fieldStrs.size()) ? fieldStrs[k] : std::string();
-						element.ListValue.push_back(PropertyValue::FromString(schema[k].Type, fs));
-					}
-					items.push_back(std::move(element));
-				}
-			}
-			return items;
-		}
-
-		PropertyValue MakeListPropertyValue(const std::string& encoded, PropertyType itemType, const ListItemSchema& schema) {
-			PropertyValue v;
-			v.Type = PropertyType::List;
-			v.ListValue = DecodeScriptList(encoded, itemType, schema);
-			return v;
-		}
+		using namespace ScriptFieldLists;
 
 		PropertyValue LookupPerEntityListValue(const std::shared_ptr<ScriptFieldValueMap>& perEntity,
 			const Entity& entity, const std::string& fieldName,
@@ -713,57 +622,6 @@ namespace Funke {
 			return className + "#" + std::to_string(scriptIndex) + "." + fieldName;
 		}
 
-		void RenderNativeScriptFields(const ScriptInstance& instance, std::size_t scriptIndex,
-			std::span<const Entity> entities)
-		{
-			const std::string className = instance.GetClassName();
-			auto& host = ScriptSystem::GetNativeHost();
-			if (!host.IsLoaded() || !host.HasClass(className)) {
-				ImGui::TextDisabled("Compile C++ scripts to show their fields.");
-				return;
-			}
-			for (const auto& field : host.GetFieldDefinitions(className)) {
-				PropertyDescriptor descriptor;
-				descriptor.Name = field.Name;
-				descriptor.DisplayName = field.DisplayName;
-				descriptor.Type = field.Type;
-				descriptor.Metadata.ReadOnly = field.ReadOnly;
-				descriptor.Metadata.Tooltip = field.Tooltip;
-				descriptor.Metadata.HasClamp = field.HasClamp;
-				descriptor.Metadata.ClampMin = field.ClampMin;
-				descriptor.Metadata.ClampMax = field.ClampMax;
-				descriptor.Metadata.Enum = field.Enum;
-				descriptor.Get = [className, scriptIndex, name = field.Name, fallback = field.DefaultValue, type = field.Type]
-					(const Entity& entity) -> PropertyValue {
-						std::string value = fallback;
-						if (entity.HasComponent<ScriptComponent>()) {
-							const auto& scripts = entity.GetComponent<ScriptComponent>();
-							if (scriptIndex < scripts.Scripts.size()) {
-								const auto& script = scripts.Scripts[scriptIndex];
-								if (script.GetClassName() == className && script.GetType() == ScriptType::Native) {
-									if (const auto saved = scripts.PendingFieldValues.find(className + "." + name);
-										saved != scripts.PendingFieldValues.end()) value = saved->second;
-									if (script.HasNativeInstance()) ScriptSystem::GetNativeHost().GetFieldValue(script.GetNativePtr(), name, value);
-								}
-							}
-						}
-						return PropertyValue::FromString(type, value);
-					};
-				descriptor.Set = [className, scriptIndex, name = field.Name](Entity& entity, const PropertyValue& value) {
-					if (!entity.HasComponent<ScriptComponent>()) return;
-					auto& scripts = entity.GetComponent<ScriptComponent>();
-					if (scriptIndex >= scripts.Scripts.size()) return;
-					const auto& script = scripts.Scripts[scriptIndex];
-					if (script.GetClassName() != className || script.GetType() != ScriptType::Native) return;
-					const std::string text = value.ToString();
-					if (script.HasNativeInstance() && !ScriptSystem::GetNativeHost().SetFieldValue(script.GetNativePtr(), name, text)) return;
-					scripts.PendingFieldValues[className + "." + name] = text;
-					if (Scene* scene = entity.GetScene()) scene->MarkDirty();
-				};
-				PropertyDrawer::Draw(entities, descriptor, MakeFieldKey(scriptIndex, className, field.Name));
-			}
-		}
-
 		// â”€â”€ Nested struct/class grouping â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 		// C# flattens a plain struct/class field into dotted records
 		// ("P" -> "P.X", "P.Y"). Rebuild that shape as collapsible groups;
@@ -806,8 +664,8 @@ namespace Funke {
 			}
 		}
 
-		template <typename DrawLeafFn>
-		void RenderFieldTree(const FieldTreeNode& node, const std::vector<EditorFieldRecord>& records,
+		template <typename Record, typename DrawLeafFn>
+		void RenderFieldTree(const FieldTreeNode& node, const std::vector<Record>& records,
 			const std::string& idPrefix, DrawLeafFn& drawLeaf)
 		{
 			for (const auto& child : node.Children) {
@@ -820,18 +678,18 @@ namespace Funke {
 				// Framed so the fill goes through RenderFrame with the theme's
 				// FrameRounding (rounded corners), matching component-section bars;
 				// a plain TreeNode highlight is hardcoded to sharp corners.
-				if (ImGui::TreeNodeEx(label.c_str(),
+				if (EditorUI::BeginFoldout(label.c_str(),
 					ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth)) {
 					RenderFieldTree(child, records, nodeId, drawLeaf);
-					ImGui::TreePop();
+					EditorUI::EndFoldout();
 				}
 			}
 		}
 
 		// Draws records as a nested tree when any field name is dotted, else a
 		// flat list. drawLeaf renders one row via PropertyDrawer.
-		template <typename DrawLeafFn>
-		void RenderRecordsGrouped(const std::vector<EditorFieldRecord>& records,
+		template <typename Record, typename DrawLeafFn>
+		void RenderRecordsGrouped(const std::vector<Record>& records,
 			const std::string& idPrefix, DrawLeafFn drawLeaf)
 		{
 			bool anyNested = false;
@@ -1190,23 +1048,7 @@ namespace Funke {
 			const std::string className = script.GetClassName();
 			ScriptInspectionProperties section{ "script:" + className, {} };
 			if (script.GetType() == ScriptType::Native) {
-				auto& host = ScriptSystem::GetNativeHost();
-				if (host.IsLoaded() && host.HasClass(className)) for (const auto& field : host.GetFieldDefinitions(className)) {
-					PropertyDescriptor descriptor;
-					descriptor.Name = field.Name;
-					descriptor.DisplayName = field.DisplayName;
-					descriptor.Type = field.Type;
-					descriptor.Metadata.ReadOnly = true;
-					descriptor.Metadata.HasClamp = field.HasClamp;
-					descriptor.Metadata.ClampMin = field.ClampMin;
-					descriptor.Metadata.ClampMax = field.ClampMax;
-					descriptor.Metadata.Enum = field.Enum;
-					std::string value = field.DefaultValue;
-					if (auto it = scripts.PendingFieldValues.find(className + "." + field.Name); it != scripts.PendingFieldValues.end()) value = it->second;
-					const bool readable = !script.HasNativeInstance() || host.GetFieldValue(script.GetNativePtr(), field.Name, value);
-					if (readable) descriptor.Get = [value, type = field.Type](const Entity&) { return PropertyValue::FromString(type, value); };
-					section.Properties.push_back(std::move(descriptor));
-				}
+				section.Properties = BuildNativeScriptFieldProperties(className);
 			}
 			else if (script.GetType() == ScriptType::Bolt) {
 				section.Properties = BoltFieldDescriptors(std::span(&entity, 1), className, index);
@@ -1297,7 +1139,7 @@ namespace Funke {
 
 			for (const auto& entry : s_PickerState.Entries) {
 				// Everything here is added as an EntityScript; package components and systems would not run as one.
-				if (entry.IsPackage() && (entry.IsManagedComponent || entry.IsSceneSystem || entry.IsGlobalSystem)) continue;
+				if (entry.IsSceneSystem || entry.IsGlobalSystem || (entry.IsPackage() && entry.IsManagedComponent)) continue;
 				if (!filter.empty()) {
 					std::string lowerName = StringHelper::ToLower(entry.ClassName);
 					std::string lowerPath = StringHelper::ToLower(entry.Path.string());
@@ -1459,7 +1301,13 @@ namespace Funke {
 					label);
 
 				if (instance.GetType() == ScriptType::Native) {
-					RenderNativeScriptFields(instance, i, pass.Propagation);
+					const auto& name = instance.GetClassName();
+					auto fields = BuildNativeScriptFieldProperties(name, i);
+					if (fields.empty() && !ScriptSystem::GetNativeHost().HasClass(name))
+						ImGui::TextDisabled("Compile C++ scripts to show their fields.");
+					RenderRecordsGrouped(fields, MakeFieldKey(i, name, ""), [&](const PropertyDescriptor& field) {
+						PropertyDrawer::Draw(pass.Propagation, field, MakeFieldKey(i, name, field.Name));
+					});
 				}
 				else if (instanceType == ScriptType::Bolt) {
 					for (auto& field : BoltFieldDescriptors(pass.Propagation, instance.GetClassName(), i))
@@ -1543,7 +1391,8 @@ namespace Funke {
 			EditorScriptDiscovery::ClassDisplayName(className));
 
 		const bool bolt = !BoltScriptHost::ResolveAsset(className).empty();
-		if (!bolt && !ScriptEngine::IsInitialized()) {
+		const bool native = className.starts_with("cpp:scene:");
+		if (!bolt && !native && !ScriptEngine::IsInitialized()) {
 			ImGui::TextDisabled("Script engine not initialized");
 			return;
 		}
@@ -1558,8 +1407,8 @@ namespace Funke {
 		if (hasLiveInstance) {
 			json = ScriptEngine::GetSceneSystemFields(handle);
 		}
-		else if (bolt) {
-			boltFields = BoltScriptHost::SystemFieldDefinitions(className);
+		else if (native || bolt) {
+			boltFields = native ? ScriptSystem::GetNativeHost().FieldJson(className) : BoltScriptHost::SystemFieldDefinitions(className);
 			json = boltFields.c_str();
 		}
 		else if (callbacks.GetClassFieldDefs) {
@@ -1594,10 +1443,6 @@ namespace Funke {
 
 	void DrawDataAssetFields(uint64_t assetGuid)
 	{
-		if (!ScriptEngine::IsInitialized()) {
-			ImGui::TextDisabled("Script engine not initialized");
-			return;
-		}
 		if (assetGuid == 0) {
 			ImGui::TextDisabled("Invalid data asset");
 			return;

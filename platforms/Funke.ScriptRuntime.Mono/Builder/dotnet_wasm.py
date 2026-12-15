@@ -100,7 +100,6 @@ class DotnetWasmSdk:
         """Environment the workload's Emscripten expects; its .emscripten reads these variables."""
         tools = self.emscripten_tools
         node = next(self._pack("Microsoft.NET.Runtime.Emscripten.*.Node.*").glob("tools/bin/node*"), None)
-        python_root = self._pack("Microsoft.NET.Runtime.Emscripten.*.Python.*") / "tools"
         env = {
             "DOTNET_EMSCRIPTEN_LLVM_ROOT": str(tools / "bin"),
             "DOTNET_EMSCRIPTEN_BINARYEN_ROOT": str(tools),
@@ -113,6 +112,7 @@ class DotnetWasmSdk:
             "PATH": os.pathsep.join([str(tools / "emscripten"), str(tools / "bin"), os.environ.get("PATH", "")]),
         }
         if IS_WINDOWS:
+            python_root = self._pack("Microsoft.NET.Runtime.Emscripten.*.Python.*") / "tools"
             env.update({"EMSDK_PYTHON": str(python_root / "python.exe"), "PYTHONPATH": str(python_root), "PYTHONHOME": ""})
         return env
 

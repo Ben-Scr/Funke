@@ -787,7 +787,8 @@ namespace Funke {
 				m_ShowEditorPreferences = true;
 				m_EditorPreferencesPanel.OpenLayouts();
 			}
-			m_ShowPackageManager |= wants("packages");
+			m_ShowPackageManager |= wants("packages") || wants("packages:installed");
+			if (wants("packages:installed")) m_PackageManagerPanel.SelectInstalledTab();
 			m_ShowProfiler |= wants("profiler");
 			m_ShowGameViewStats |= wants("gamestats");
 			m_ShowAnimationWindow |= wants("animation");
@@ -797,6 +798,18 @@ namespace Funke {
 				const size_t begin = at + std::string_view(",animator:").size();
 				m_ShowAnimatorWindow = true;
 				m_AnimatorWindow.SelectStateOnLoad(windows.substr(begin, windows.find(',', begin) - begin));
+			}
+		}
+		// script:<full type name> opens a C# or Bolt editor window, e.g. script:Funke.InputActions.Editor.InputActionEditorWindow.
+		// Waits until the project's script window list is loaded, which would otherwise replace it.
+		static bool s_AutoOpenScriptsPending = std::getenv("FUNKE_EDITOR_OPEN") != nullptr;
+		if (s_AutoOpenScriptsPending && Application::IsStartupLoadComplete() && !m_ScriptWindowsProjectRoot.empty()) {
+			s_AutoOpenScriptsPending = false;
+			const std::string windows = "," + std::string(std::getenv("FUNKE_EDITOR_OPEN")) + ",";
+			for (size_t at = windows.find(",script:"); at != std::string::npos; at = windows.find(",script:", at + 1)) {
+				const size_t begin = at + std::string_view(",script:").size();
+				const std::string type = windows.substr(begin, windows.find(',', begin) - begin);
+				if (!type.empty()) m_ScriptWindows.Open(type);
 			}
 		}
 		// FUNKE_EDITOR_SELECT=<entity name> selects and frames the first entity with that name once (Run.ps1 -Select).

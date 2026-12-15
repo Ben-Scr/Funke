@@ -13,6 +13,27 @@ public enum MaterialSurface
     Cutout = 2,
 }
 
+// Values must match the native MaterialTransparency (serialized as int).
+public enum MaterialTransparency
+{
+    /// <summary>One draw per object, objects back to front by bounds centre; double-sided faces in triangle order.</summary>
+    Sorted = 0,
+    /// <summary>As Sorted, but a double-sided mesh draws its back faces before its front faces (exact for convex meshes).</summary>
+    SortedBackFacesFirst = 1,
+    /// <summary>Order-independent weighted average of overlapping layers: no sorting or popping, but approximate.</summary>
+    WeightedBlended = 2,
+}
+
+// Values must match the native TransparentShadowMode (serialized as int).
+public enum TransparentShadowMode
+{
+    /// <summary>A full shadow, as if the surface were opaque.</summary>
+    Opaque = 0,
+    None = 1,
+    /// <summary>Shadow density follows the surface's alpha through a dither pattern.</summary>
+    Dithered = 2,
+}
+
 /// <summary>
 /// A .material asset. Every renderer that references it shares one live instance: property changes made
 /// here are seen by all of them on the next frame and are not written back to the file.
@@ -57,6 +78,10 @@ public sealed class Material : IEquatable<Material>
     public float OcclusionStrength { get => GetFloat("__funke.occlusionStrength"); set => SetFloat("__funke.occlusionStrength", value); }
     public float AlphaCutoff { get => GetFloat("__funke.alphaCutoff"); set => SetFloat("__funke.alphaCutoff", value); }
     public bool DoubleSided { get => GetFloat("__funke.doubleSided") != 0; set => SetFloat("__funke.doubleSided", value ? 1 : 0); }
+    /// <summary>How a Transparent surface composites with other transparent surfaces (standard shader only).</summary>
+    public MaterialTransparency Transparency { get => (MaterialTransparency)(int)GetFloat("__funke.transparency"); set => SetFloat("__funke.transparency", (int)value); }
+    /// <summary>Shadow of a Transparent surface whose renderer casts shadows (standard shader only).</summary>
+    public TransparentShadowMode TransparentShadows { get => (TransparentShadowMode)(int)GetFloat("__funke.transparentShadows"); set => SetFloat("__funke.transparentShadows", (int)value); }
 
     /// <summary>0 = dielectric, 1 = metal.</summary>
     public float Metallic

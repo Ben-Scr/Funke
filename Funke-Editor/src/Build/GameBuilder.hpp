@@ -67,6 +67,21 @@ namespace Funke::GameBuilder {
 	Result Build(Request request, const ProgressCallback& onProgress = {});
 	bool BundleStagedAssets(const std::filesystem::path& contentDirectory, AssetBundleCompression compression, std::string& error);
 
+	// Replaces engine_sha256 = fromSha256 with toSha256 in every engine_cpp .funkeabi sidecar under packagesDir.
+	// Sidecars naming another engine keep their hash so the runtime still refuses them. -1 on a write failure.
+	int RestampNativePackageEngineHash(const std::filesystem::path& packagesDir, std::string_view fromSha256,
+		std::string_view toSha256, std::string& outError);
+
+	// Runs codesign with the given arguments (no "codesign" prefix); false + output on failure.
+	using CodesignRunner = std::function<bool(const std::vector<std::string>& arguments, std::string& outOutput)>;
+
+	// Ad-hoc signs a macOS bundle without breaking the packages' engine fingerprint: --deep signing rewrites
+	// Contents/MacOS/libFunke-Engine.dylib, so the Contents/Resources/Packages sidecars are restamped with the signed
+	// engine's hash afterwards and a shallow re-sign seals them without touching nested code again.
+	// Signing failures are warnings (the bundle still runs on Intel); false only when a sidecar can't be written.
+	bool SignMacBundleAndStampPackages(const std::filesystem::path& bundle, const CodesignRunner& codesign,
+		std::string& outError);
+
 	struct InstalledRuntime {
 		std::filesystem::path Directory;
 		std::string Variant;

@@ -19,10 +19,12 @@
 #include "Inspector/ReferencePicker.hpp"
 #include "Editor/EditorPreferences.hpp"
 #include "Editor/EditorComponentRegistration.hpp"
+#include "Gui/WidgetCanvasInspector.hpp"
 #include "Core/Application.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Gui/AddComponentPopup.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorMenu.hpp"
 #include "Gui/EditorIcons.hpp"
@@ -190,8 +192,8 @@ namespace Funke {
 			const std::string className = systems[i];
 
 			// AllowOverlap lets trailing buttons hit-test over the header widget.
-			bool open = ImGui::CollapsingHeader((EditorScriptDiscovery::ClassDisplayName(className) + "##system_header").c_str(),
-				ImGuiTreeNodeFlags_AllowOverlap);
+			const auto header = EditorUI::DrawFoldoutHeader((EditorScriptDiscovery::ClassDisplayName(className) + "##system_header").c_str(),
+				ImGuiTreeNodeFlags_CollapsingHeader | ImGuiTreeNodeFlags_AllowOverlap);
 
 			const ImGuiStyle& style = ImGui::GetStyle();
 			const float btnW = ImGui::GetFrameHeight();
@@ -225,10 +227,11 @@ namespace Funke {
 				break;
 			}
 
-			if (open) {
+			if (header.BeginBody()) {
 				ImGui::Indent(8.0f);
 				DrawSceneSystemFields(scene, className);
 				ImGui::Unindent(8.0f);
+				EditorUI::EndFoldout();
 			}
 
 			ImGui::PopID();
@@ -376,18 +379,14 @@ namespace Funke {
 		{
 			const ImGuiStyle& style = ImGui::GetStyle();
 			const float frameH = ImGui::GetFrameHeight();
-			const float iconBox = std::round(frameH * 1.9f);
+			const float iconBox = frameH;
 			const ImVec2 boxMin = ImGui::GetCursorScreenPos();
 			ImDrawList* headerDraw = ImGui::GetWindowDrawList();
-			headerDraw->AddRectFilled(boxMin, ImVec2(boxMin.x + iconBox, boxMin.y + iconBox),
-				ImGui::GetColorU32(ImGuiCol_FrameBg), style.FrameRounding * 1.5f);
-			const float glyph = std::round(iconBox * 0.55f);
+			const float glyph = std::round(iconBox * 0.8f);
 			const char* headerIconName = EntityTypeIconName(scene, entity.GetHandle());
 			if (const uint64_t icon = EditorIcons::Get(headerIconName, static_cast<int>(glyph))) {
 				const ImVec2 g0(boxMin.x + (iconBox - glyph) * 0.5f, boxMin.y + (iconBox - glyph) * 0.5f);
-				// Monochrome entity and text glyphs follow the theme text colour.
-				const ImU32 tint = (std::string_view(headerIconName) == "entity" || std::string_view(headerIconName) == "text")
-					? ImGui::GetColorU32(ImGuiCol_Text) : IM_COL32_WHITE;
+				const ImU32 tint = ImGui::GetColorU32(EditorTheme::Colors::ComponentIcon(headerIconName));
 				headerDraw->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(icon)), g0, ImVec2(g0.x + glyph, g0.y + glyph),
 					ImVec2(0, 1), ImVec2(1, 0), tint);
 			}
@@ -415,17 +414,23 @@ namespace Funke {
 			const bool nameDeactivated = ImGui::IsItemDeactivated();
 
 			ImGui::SameLine();
+			EditorUI::PushButtonColors(EditorUI::ButtonVariant::Ghost);
 			if (EditorUI::IconButton("##EntityOptions", "settings", "Entity options")) {
 				ImGui::OpenPopup("EntityHeaderMenu");
 			}
+			EditorUI::PopButtonColors(EditorUI::ButtonVariant::Ghost);
 
 			const bool isStaticNow = m_InspectorCache.StaticFirst;
-			std::string summary = selectedEntities.size() > 1
-				? std::to_string(selectedEntities.size()) + " entities selected"
-				: std::string("Entity");
-			if (m_InspectorCache.StaticUniform && isStaticNow) summary += "  -  Static";
-			if (m_InspectorCache.EnabledUniform && !m_InspectorCache.EnabledFirst) summary += "  -  Disabled";
-			ImGui::TextDisabled("%s", summary.c_str());
+			const bool showStatic = m_InspectorCache.StaticUniform && isStaticNow;
+			const bool showDisabled = m_InspectorCache.EnabledUniform && !m_InspectorCache.EnabledFirst;
+			if (selectedEntities.size() > 1 || showStatic || showDisabled) {
+				std::string summary = selectedEntities.size() > 1
+					? std::to_string(selectedEntities.size()) + " entities selected"
+					: std::string("Entity");
+				if (showStatic) summary += "  -  Static";
+				if (showDisabled) summary += "  -  Disabled";
+				ImGui::TextDisabled("%s", summary.c_str());
+			}
 			ImGui::EndGroup();
 
 			bool staticChanged = false;
@@ -555,7 +560,7 @@ namespace Funke {
 
 		m_IsInspectorPanelFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 
-		ImGui::Separator();
+		ImGui::Spacing();
 
 		const auto& registry = SceneManager::GetComponentRegistry();
 
@@ -706,7 +711,7 @@ namespace Funke {
 			bool applyComponentRequested = false;
 			std::string revertFieldRequested; // empty = none
 
-			bool open = ImGuiUtils::BeginComponentSection(info.displayName.c_str(), removeRequested, [&]() {
+			bool open = ImGuiUtils::BeginComponentSection(EditorScriptDiscovery::TypeDisplayLabel(info.displayName).c_str(), removeRequested, [&]() {
 				if (ImGui::MenuItem("Copy Component", nullptr, false, canSerializeComponent)) {
 					copyRequested = true;
 				}
@@ -839,7 +844,23 @@ namespace Funke {
 			}
 
 			if (open) {
-				DispatchComponentInspector(info, entitySpan);
+				if (info.serializedName == "WidgetCanvas" && info.serialize && info.deserialize) {
+					if (entitySpan.size() == 1) {
+						auto layout = info.serialize(entitySpan.front());
+						const auto sceneId = uint64_t(scene.GetSceneId());
+						uint64_t key = m_WidgetEdit.SceneId == sceneId && m_WidgetEdit.Owner == selectedHandles.front()
+							? m_WidgetEdit.Key : 0;
+						const bool edited = WidgetCanvasInspector::Draw(layout, key, m_WidgetEdit.Enabled, Application::GetIsPlaying());
+						m_WidgetEdit.Select(sceneId, selectedHandles.front(), key);
+						if (edited) {
+							StructureEditRecorder recorder(scene, selectedHandles, "Edit Widget Canvas");
+							info.deserialize(entitySpan.front(), layout);
+							scene.MarkDirty();
+							scene.MarkUIDirty();
+							PushStructureUndo(scene, recorder.Finish(scene, selectedHandles));
+						}
+					} else ImGui::TextDisabled("Select one canvas to edit its widgets.");
+				} else DispatchComponentInspector(info, entitySpan);
 				ImGuiUtils::EndComponentSection();
 			}
 		};

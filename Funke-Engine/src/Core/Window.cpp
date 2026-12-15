@@ -757,6 +757,12 @@ namespace Funke {
 
 	void Window::SwapBuffers() const {
 		RenderApi::Present();
+#if defined(FNK_PLATFORM_ANDROID)
+		// The second present, not the first: by then the first frame has been latched, so removing the cover
+		// never uncovers an empty surface.
+		static int s_Presents = 0;
+		if (s_Presents < 2 && ++s_Presents == 2) Platform::NotifyFramesPresented();
+#endif
 	}
 
 	void* Window::GetPlatformHandle() const {

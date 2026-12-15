@@ -22,9 +22,11 @@ namespace Funke::Mesh2DRenderer {
 
 	// Writes the collected geometry (line indices for the wireframe view). False on a GPU failure.
 	bool Upload(wgpu::Device device, wgpu::Queue queue, bool wireframe);
-	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe);
-	// The caller has set GetPipeline() and bind group 0 (the sprite layout: view-projection + texture).
-	void Draw(wgpu::RenderPassEncoder& pass, uint32_t drawIndex);
+	// surface: the scene pass also writes the SceneSurface2D targets.
+	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe, bool surface = false);
+	// The caller has set GetPipeline() and bind group 0 (the sprite layout: view-projection + texture). Surface
+	// pipelines read the marker's encoded instance at markerInstance from vertex buffer 1 (the sprite instances).
+	void Draw(wgpu::RenderPassEncoder& pass, uint32_t drawIndex, uint32_t markerInstance = 0);
 
 	void Shutdown();
 

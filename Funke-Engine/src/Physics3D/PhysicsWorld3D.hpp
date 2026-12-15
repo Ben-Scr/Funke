@@ -67,6 +67,22 @@ namespace Funke {
 
 	enum class CollisionPhase3D : int { Enter = 0, Stay = 1, Exit = 2 };
 
+	enum class JointKind3D : int;
+
+	// A live joint as of the last step. Forces in N and torques in N·m are what the joint applied to body A,
+	// the entity holding the joint (world space).
+	struct JointState3D {
+		bool Created = false;
+		Vec3 ReactionForce{ 0.0f };
+		Vec3 ReactionTorque{ 0.0f };   // Fixed only
+		Vec3 AnchorA{ 0.0f };          // world positions of the two joint points
+		Vec3 AnchorB{ 0.0f };
+		float Angle = 0.0f;            // Hinge: radians from the built pose
+		float AngularSpeed = 0.0f;     // Hinge: radians per second of B relative to A around the axis
+		float MotorTorque = 0.0f;      // Hinge
+		float CurrentDistance = 0.0f;  // Distance: meters between the anchors
+	};
+
 	struct PhysicsSyncStats3D {
 		size_t OwnerSearches = 0;
 		size_t OwnerFramesRecomputed = 0;
@@ -131,6 +147,10 @@ namespace Funke {
 
 		size_t GetBodyCount() const;
 		size_t GetCharacterCount() const;
+		// Joints whose Jolt constraint exists (both bodies present and valid).
+		size_t GetJointCount() const;
+		// False (and a default state) when the entity's joint of that kind has no live constraint.
+		bool GetJointState(EntityHandle entity, JointKind3D kind, JointState3D& out) const;
 		PhysicsSyncStats3D GetLastSyncStats() const;
 		// The entity owning the body that holds `entity`'s colliders (itself or a Rigidbody3D ancestor).
 		EntityHandle FindBodyOwner(Scene& scene, EntityHandle entity) const;

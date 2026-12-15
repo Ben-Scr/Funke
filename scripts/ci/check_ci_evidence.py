@@ -36,9 +36,7 @@ def identity() -> dict:
 
 def expected_lanes(platforms: str, core_only: bool) -> dict[str, dict]:
     required = required_checks(platforms, core_only)
-    systems = {"all": ("windows-2022", "ubuntu-24.04", "macos-15"),
-               "posix": ("ubuntu-24.04", "macos-15"),
-               "linux": ("ubuntu-24.04",), "macos": ("macos-15",)}[platforms]
+    systems = ("windows-2022", "ubuntu-24.04") if platforms == "all" else ("ubuntu-24.04",)
     result = {}
     for job in sorted(required):
         variants = systems if job in {"script-tests", "managed-tests"} else (
@@ -49,6 +47,9 @@ def expected_lanes(platforms: str, core_only: bool) -> dict[str, dict]:
             if core_only:
                 capabilities = {"core": "native_core_only"}
             result[lane] = {"job": job, "capabilities": capabilities}
+    if "macos-build" in required:
+        for suite in ("script-tests", "managed-tests"):
+            result[f"{suite}/macos-26"] = {"job": "macos-build", "capabilities": CAPABILITIES[suite]}
     return result
 
 
@@ -130,7 +131,7 @@ def aggregate(needs: dict, platforms: str, core_only: bool, directory: Path, run
                 lane_suites = record["suites"]
                 if not isinstance(lane_suites, list) or any(not isinstance(s, dict) for s in lane_suites):
                     raise ValueError("Suites must be an array of objects")
-                suite_required = spec["job"] in {"script-tests", "managed-tests"} or lane == "linux-instrumentation/sanitize"
+                suite_required = lane.startswith(("script-tests/", "managed-tests/")) or lane == "linux-instrumentation/sanitize"
                 if suite_required and (len(lane_suites) > 1 or (not lane_suites and checks[0]["status"] == "passed")):
                     raise ValueError("Expected one test suite report")
                 for raw_suite in lane_suites:
@@ -190,9 +191,9 @@ def required_checks(platforms: str, core_only: bool) -> set[str]:
         raise ValueError(f"Unknown platform selection: {platforms}")
     if core_only:
         return {"linux-build"}
-    required = {"script-tests", "managed-tests"}
+    required = set()
     if platforms in {"all", "posix", "linux"}:
-        required.update({"linux-build", "linux-instrumentation", "web-export-smoke"})
+        required.update({"script-tests", "managed-tests", "linux-build", "linux-instrumentation", "web-export-smoke"})
     if platforms in {"all", "posix", "macos"}:
         required.add("macos-build")
     if platforms == "all":

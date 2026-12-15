@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Scripting/ScriptGlue.hpp"
+#include "Scripting/ManagedStringBuffer.hpp"
 #include "Scripting/ScriptBindingGuard.hpp"
 
 #include "Animation/AnimatorRuntime.hpp"
@@ -33,16 +34,6 @@ namespace Funke {
 			if (!runtime.Sync(*animator)) return nullptr;
 			if (!runtime.GetStateMachine().IsInitialized()) runtime.GetStateMachine().Reset(*runtime.GetController());
 			return &runtime;
-		}
-
-		int CopyToBuffer(const std::string& value, char* outBuffer, int capacity) {
-			const int required = static_cast<int>(value.size());
-			if (outBuffer && capacity > 0) {
-				const int count = std::min(required, capacity - 1);
-				if (count > 0) std::memcpy(outBuffer, value.data(), static_cast<size_t>(count));
-				outBuffer[count] = '\0';
-			}
-			return required;
 		}
 
 		int Funke_Animator_SetParameter(uint64_t entityID, const char* name, int op, float value) {
@@ -96,7 +87,7 @@ namespace Funke {
 					if (controller && next >= 0 && next < static_cast<int>(controller->States.size())) name = controller->States[static_cast<size_t>(next)].Name;
 				}
 			}
-			return CopyToBuffer(name, outBuffer, capacity);
+			return ScriptInterop::CopyStringToBuffer(name, outBuffer, capacity);
 		}
 
 		// values: normalizedTime, inTransition (0/1), transitionProgress.

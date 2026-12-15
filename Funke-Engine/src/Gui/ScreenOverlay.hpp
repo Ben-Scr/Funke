@@ -1,0 +1,48 @@
+#pragma once
+#include "Core/Export.hpp"
+#include "Scene/EntityHandle.hpp"
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace Funke {
+	class Scene;
+	struct Instance44;
+	struct TextDrawCmd;
+
+	struct ScreenInput {
+		float Width, Height, X, Y, Wheel, Seconds;
+		bool Enabled, Down, Held, Up;
+		bool Next, Previous, Left, Right, Activate, Cancel;
+	};
+
+	// Resolved widget geometry in top-left canvas pixels, independent of the UI package.
+	struct OverlayItem {
+		uint64_t Id = 0;
+		float X = 0, Y = 0, Width = 0, Height = 0;
+	};
+
+	// Main thread. The owner detaches before scene destruction or package unload.
+	struct ScreenOverlay {
+		FUNKE_API static bool Attach(const Scene& scene, ScreenOverlay& overlay);
+		FUNKE_API static void Detach(const Scene& scene, ScreenOverlay& overlay);
+		FUNKE_API static ScreenOverlay* Find(const Scene& scene, EntityHandle root = entt::null);
+		FUNKE_API static std::span<ScreenOverlay* const> All(const Scene& scene);
+		FUNKE_API static bool Project(Scene& scene, EntityHandle root, float width, float height, float& x, float& y);
+
+		EntityHandle WorldRoot = entt::null;
+		bool PointerCaptured = false;
+		bool NavigationCaptured = false;
+		virtual EntityHandle DesignOwner() const { return entt::null; }
+		virtual bool DesignSize(float&, float&) { return false; }
+		// Id zero picks the frontmost visible item under the cursor.
+		virtual bool DesignItem(float, float, OverlayItem&) { return false; }
+		virtual bool CapturesTouch(int64_t) const { return false; }
+		virtual void Update(const ScreenInput& input) = 0;
+		// Append in paint order above the scene. Text views must survive the render pass.
+		virtual void Paint(float width, float height, std::vector<Instance44>& images,
+			std::vector<TextDrawCmd>& labels) = 0;
+	protected:
+		~ScreenOverlay() = default;
+	};
+}

@@ -427,7 +427,7 @@ namespace Funke {
 
 		if (m_PendingImportRootCount > 0) {
 			if (m_CurrentDirectory == m_PendingImportDestinationDirectory) {
-				m_SelectedPaths = m_PendingImportRootPaths;
+				m_SelectedPaths.Set(m_PendingImportRootPaths);
 				m_SelectedPath = m_PendingImportRootPaths.empty() ? std::string{} : m_PendingImportRootPaths.back();
 				m_LastSelectionIndex = -1;
 			}

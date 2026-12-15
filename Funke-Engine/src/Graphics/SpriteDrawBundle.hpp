@@ -29,10 +29,13 @@ namespace Funke {
 			wgpu::TextureFormat ColorFormat = wgpu::TextureFormat::Undefined;
 			wgpu::TextureFormat DepthFormat = wgpu::TextureFormat::Undefined;
 			uint32_t SampleCount = 1;
+			// The pass also writes the SceneSurface2D targets (RGBA16F emission, RGBA8 groups).
+			bool Surface = false;
 			bool operator==(const PassKey& other) const {
 				return Vertices.Get() == other.Vertices.Get() && Instances.Get() == other.Instances.Get()
 					&& Indices.Get() == other.Indices.Get() && IndexCount == other.IndexCount
-					&& ColorFormat == other.ColorFormat && DepthFormat == other.DepthFormat && SampleCount == other.SampleCount;
+					&& ColorFormat == other.ColorFormat && DepthFormat == other.DepthFormat && SampleCount == other.SampleCount
+					&& Surface == other.Surface;
 			}
 		};
 
@@ -58,8 +61,10 @@ namespace Funke {
 				m_Attempted = true;
 				wgpu::RenderBundleEncoderDescriptor descriptor{};
 				descriptor.label = "renderer2d-stable-draws";
-				descriptor.colorFormatCount = 1;
-				descriptor.colorFormats = &key.ColorFormat;
+				const wgpu::TextureFormat colorFormats[3] = { key.ColorFormat, wgpu::TextureFormat::RGBA16Float,
+					wgpu::TextureFormat::RGBA8Unorm };
+				descriptor.colorFormatCount = key.Surface ? 3 : 1;
+				descriptor.colorFormats = colorFormats;
 				descriptor.depthStencilFormat = key.DepthFormat;
 				descriptor.sampleCount = key.SampleCount;
 				auto encoder = device.CreateRenderBundleEncoder(&descriptor);

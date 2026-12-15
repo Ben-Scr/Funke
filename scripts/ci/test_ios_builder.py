@@ -89,6 +89,25 @@ class IOSBuilderTests(unittest.TestCase):
         self.assertIn("-DFUNKE_CONTENT_DIR=$(PROJECT_DIR)/Content", self.commands[0])
         self.assertIn("-DFUNKE_MANAGED_DIR=$(PROJECT_DIR)/Managed", self.commands[0])
 
+    def test_native_apple_projects_select_the_target_sdk_and_script_sources(self):
+        self.request.native_scripts = True
+        self.request.native_defines = ["GAME_FEATURE"]
+        self.request.scripting = []
+        for vision, system, sdk in [(False, "iOS", "iphoneos"), (True, "visionOS", "xros")]:
+            self.request.output_dir = self.root / system
+            ios.build(self.request, vision=vision)
+            command = self.commands[-1]
+            self.assertIn(f"-DCMAKE_SYSTEM_NAME={system}", command)
+            self.assertIn(f"-DCMAKE_OSX_SYSROOT={sdk}", command)
+            self.assertIn("-DFUNKE_NATIVE_SCRIPT_ROOT=" + self.request.project_root.resolve().as_posix(), command)
+            self.assertIn("-DFUNKE_NATIVE_SCRIPT_DEFINES=GAME_FEATURE", command)
+            self.assertIn("-DFUNKE_MONO_PACKAGE=", command)
+
+    def test_visionos_rejects_managed_projects_without_a_runtime(self):
+        with self.assertRaisesRegex(ios.BuilderError, "C# module"):
+            ios.build(self.request, vision=True)
+        self.runner.assert_not_called()
+
     def test_build_without_csharp_links_and_stages_no_mono(self):
         self.request.scripting = ["bolt"]
         project = ios.build(self.request)

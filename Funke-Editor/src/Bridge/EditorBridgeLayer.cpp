@@ -321,6 +321,10 @@ namespace Funke {
 			try { return Reply(ticket, id, m_SceneQuery.Apply(args, m_Editor)); }
 			catch (const std::exception& error) { return fail(error.what()); }
 		}
+		if (command == "prefab-apply") {
+			try { return Reply(ticket, id, m_SceneQuery.PrefabApply(args, m_Editor)); }
+			catch (const std::exception& error) { return fail(error.what()); }
+		}
 
 		if (command == "play") {
 			int width = 0, height = 0;
@@ -630,16 +634,16 @@ namespace Funke {
 			break;
 		case Kind::Text: Window::InjectText(step.Text); break;
 		case Kind::GamepadConnect:
-			job.GamepadIndex = Window::ConnectAutomationGamepad();
+			job.GamepadIndex = Window::ConnectAutomationGamepad(static_cast<int>(step.Finger));
 			if (job.GamepadIndex < 0) inputError("Synthetic gamepad connection failed or all slots are occupied");
 			break;
-		case Kind::GamepadDisconnect: Window::DisconnectAutomationGamepad(); break;
+		case Kind::GamepadDisconnect: Window::DisconnectAutomationGamepad(static_cast<int>(step.Finger)); break;
 		case Kind::GamepadButton:
-			if (!Window::InjectGamepadButton(step.Code, step.Act != Action::Up)) inputError("Synthetic gamepad is not connected");
-			if (press) job.Releases.push_back({ Kind::GamepadButton, step.Code });
+			if (!Window::InjectGamepadButton(step.Code, step.Act != Action::Up, static_cast<int>(step.Finger))) inputError("Synthetic gamepad is not connected");
+			if (press) job.Releases.push_back({ Kind::GamepadButton, step.Code, Vec2{ -1.0f }, step.Finger });
 			break;
 		case Kind::GamepadAxis:
-			if (!Window::InjectGamepadAxis(step.Code, step.Value)) inputError("Synthetic gamepad is not connected");
+			if (!Window::InjectGamepadAxis(step.Code, step.Value, static_cast<int>(step.Finger))) inputError("Synthetic gamepad is not connected");
 			break;
 		case Kind::Key:
 			Window::InjectKey(step.Code, step.Act != Action::Up);
@@ -707,7 +711,7 @@ namespace Funke {
 		case Kind::Key: Window::InjectKey(held.Code, false); break;
 		case Kind::MouseButton: Window::InjectMouseButton(held.Code, false); break;
 		case Kind::Touch: InjectTouch(job, held.Finger, held.Position, 2); break;
-		case Kind::GamepadButton: Window::InjectGamepadButton(held.Code, false); Window::RefreshAutomationGamepad(); break;
+		case Kind::GamepadButton: Window::InjectGamepadButton(held.Code, false, static_cast<int>(held.Finger)); Window::RefreshAutomationGamepad(); break;
 		default: break;
 		}
 	}

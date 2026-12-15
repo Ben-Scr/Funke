@@ -26,6 +26,9 @@ namespace Funke {
 		// Default no-op for backends without a stoppable device.
 		virtual void SetSuspended(bool suspended) { (void)suspended; }
 
+		// Service device changes on the main thread, outside the audio callback.
+		virtual void UpdateOutput() {}
+
 		// Escape hatch: nullptr-safe; will be removed once all AudioManager ma_* calls are folded into virtual methods.
 		virtual ma_engine* GetMiniaudioEngine() { return nullptr; }
 	};

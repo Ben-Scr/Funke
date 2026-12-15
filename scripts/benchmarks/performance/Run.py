@@ -217,7 +217,7 @@ def main():
     try:
         with (output / "process.log").open("w", encoding="utf-8") as log:
             result = subprocess.run([str(binary), "--no-skip=true", "--test-case=CPU performance benchmark validates measured work",
-                "--reporters=xml", f"--out={output / 'tests.xml'}", "--no-breaks=true"], cwd=binary.parent,
+                "--reporters=xml", "--no-skipped-summary=true", f"--out={output / 'tests.xml'}", "--no-breaks=true"], cwd=binary.parent,
                 env=env, stdout=log, stderr=subprocess.STDOUT, timeout=args.timeout)
         context["exitCode"] = result.returncode
     except subprocess.TimeoutExpired:

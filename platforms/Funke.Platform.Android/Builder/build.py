@@ -10,6 +10,7 @@ javac + d8 build the dex files, then zipalign + apksigner finish the APK and bun
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -87,6 +88,8 @@ def describe() -> dict:
             "backgroundAudio": "true declares the foreground media service Audio.PlayInBackground needs (keeps playing with the app closed)",
             "notifications": "true declares what Notifications.Schedule needs: the alarm receiver (also restores reminders after a reboot) and the POST_NOTIFICATIONS permission",
             "deepLinks": "links that open the app, comma separated: kompass (any kompass:// link), kompass://checkin, https://example.com/app (https links are verified App Links and need the site's assetlinks.json); scripts read them with DeepLinks.TryTakeOpened",
+            "location": "precise (or true) declares fine + coarse location for GeoLocation, approximate only coarse",
+            "biometrics": "true declares USE_BIOMETRIC for Biometrics.Authenticate (fingerprint / face prompt)",
             "permissions": "extra manifest permissions, comma separated (READ_MEDIA_AUDIO, READ_EXTERNAL_STORAGE:32 = maxSdkVersion 32)",
             "keystore": "path to a release keystore (debug key when empty)",
             "keystorePassword": "env:NAME reads it from the environment instead of the .build file",
@@ -212,12 +215,26 @@ def _notifications(request: BuildRequest) -> bool:
     return _enabled(request, "notifications")
 
 
+def _location_permissions(request: BuildRequest) -> str:
+    value = request.option("location").strip().lower()
+    if value in ("", "0", "false", "no", "off", "none"):
+        return ""
+    if value in ("precise", "fine", "true", "1", "yes", "on"):
+        return "ACCESS_FINE_LOCATION, ACCESS_COARSE_LOCATION"
+    if value in ("approximate", "coarse"):
+        return "ACCESS_COARSE_LOCATION"
+    raise BuilderError(f"Invalid Android location option '{value}': use precise, approximate or false.")
+
+
 def _permissions_option(request: BuildRequest) -> str:
     parts = [request.option("permissions")]
     if _background_audio(request):
         parts.append(_BACKGROUND_AUDIO_PERMISSIONS)
     if _notifications(request):
         parts.append(_NOTIFICATION_PERMISSIONS)
+    parts.append(_location_permissions(request))
+    if _enabled(request, "biometrics"):
+        parts.append("USE_BIOMETRIC")
     return ", ".join(part for part in parts if part.strip())
 
 
@@ -294,14 +311,16 @@ def _build_native(request: BuildRequest, tc: android_toolchain.AndroidToolchain,
     return lib
 
 
-def _write_launcher_icon(tc: android_toolchain.AndroidToolchain, icon: Path, res: Path) -> None:
-    """Adaptive launcher icon. A plain bitmap icon makes Android 8+ launchers shrink it onto a white plate."""
+def _write_launcher_icon(tc: android_toolchain.AndroidToolchain, icon: Path, res: Path) -> tuple[str, str]:
+    """Adaptive launcher icon. A plain bitmap icon makes Android 8+ launchers shrink it onto a white plate.
+    Returns the background layer's #AARRGGBB and the icon's mean opaque colour."""
     res.mkdir(parents=True, exist_ok=True)
     java = tc.jdk / "bin" / ("java.exe" if os.name == "nt" else "java")
     output = run([str(java), "-Djava.awt.headless=true", str(Path(__file__).resolve().parent / "AdaptiveIcon.java"),
                   str(icon), str(res)], label="adaptive icon")
     match = re.search(r"^background=(#[0-9A-F]{8})$", output, re.MULTILINE)
-    if not match:
+    foreground = re.search(r"^foreground=(#[0-9A-F]{8})$", output, re.MULTILINE)
+    if not match or not foreground:
         raise BuilderError("The adaptive icon tool reported no background colour.")
     (res / "values").mkdir(exist_ok=True)
     (res / "values" / "ic_launcher.xml").write_text(
@@ -314,6 +333,80 @@ def _write_launcher_icon(tc: android_toolchain.AndroidToolchain, icon: Path, res
         '    <background android:drawable="@color/ic_launcher_background"/>\n'
         '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
         '</adaptive-icon>\n', encoding="utf-8")
+    return match.group(1), foreground.group(1)
+
+
+LAUNCH_THEME = "FunkeLaunch"
+
+
+def _launch_background(content_dir: Path) -> str | None:
+    """#AARRGGBB of the engine splash background, or None when the game shows no splash screen.
+    Without it Android's launch screen is black, which flashes before a light splash."""
+    try:
+        project = json.loads((content_dir / "project.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError):
+        return None
+    splash = project.get("splashScreen")
+    splash = splash if isinstance(splash, dict) else {}
+    if not splash.get("enabled", True):
+        return None
+    defaults = {"backgroundR": 0.05, "backgroundG": 0.05, "backgroundB": 0.07}
+
+    def channel(key: str) -> int:
+        value = splash.get(key, defaults[key])
+        value = float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else defaults[key]
+        return round(min(max(value, 0.0), 1.0) * 255)
+
+    return "#FF{:02X}{:02X}{:02X}".format(channel("backgroundR"), channel("backgroundG"), channel("backgroundB"))
+
+
+DARK_ICON_PLATE = "#FF1F2229"
+
+
+def _luminance(argb: str) -> float:
+    def linear(c: int) -> float:
+        c = c / 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(argb[i:i + 2], 16) for i in (3, 5, 7))
+    return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+
+
+def _contrast(a: str, b: str) -> float:
+    la, lb = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
+
+
+def _launch_icon_plate(icon_background: str, icon_foreground: str, launch_background: str) -> str | None:
+    """A plate behind the icon on Android 12+'s launch screen, or None. Only an icon without a background of its
+    own needs one, and only when it would almost vanish on the launch colour (the white default logo on white)."""
+    if icon_background[1:3] != "00" or icon_foreground[1:3] == "00":
+        return None
+    if _contrast(icon_foreground, launch_background) >= 2.0:
+        return None
+    return "#FFFFFFFF" if _contrast(icon_foreground, "#FFFFFFFF") > _contrast(icon_foreground, DARK_ICON_PLATE) \
+        else DARK_ICON_PLATE
+
+
+def _write_launch_theme(color: str, res: Path, icon_plate: str | None = None) -> None:
+    """Launch theme in the splash colour: the window background before the first frame, and on Android 12+
+    the background of the system launch screen (which shows the launcher icon on it)."""
+    v31 = '        <item name="android:windowSplashScreenBackground">@color/funke_launch_background</item>\n'
+    if icon_plate:
+        v31 += '        <item name="android:windowSplashScreenIconBackgroundColor">@color/funke_launch_icon_plate</item>\n'
+    for folder, extra in (("values", ""), ("values-v31", v31)):
+        (res / folder).mkdir(parents=True, exist_ok=True)
+        colors = ""
+        if folder == "values":
+            colors = f'    <color name="funke_launch_background">{color}</color>\n'
+            if icon_plate:
+                colors += f'    <color name="funke_launch_icon_plate">{icon_plate}</color>\n'
+        (res / folder / "funke_launch.xml").write_text(
+            '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+            + colors
+            + f'    <style name="{LAUNCH_THEME}" parent="@android:style/Theme.NoTitleBar.Fullscreen">\n'
+            '        <item name="android:windowBackground">@color/funke_launch_background</item>\n'
+            + extra
+            + '    </style>\n</resources>\n', encoding="utf-8")
 
 
 def _build_dex(tc: android_toolchain.AndroidToolchain, engine_root: Path, extra_sources: list[Path],
@@ -512,7 +605,8 @@ def build(request: BuildRequest) -> Path:
 
     emit_progress(0.72, "Linking resources")
     app_id = _app_id(request)
-    manifest_text = (PACKAGE_ROOT / "Template" / "AndroidManifest.xml").read_text(encoding="utf-8")
+    launch_background = _launch_background(request.content_dir)
+    manifest_text =(PACKAGE_ROOT / "Template" / "AndroidManifest.xml").read_text(encoding="utf-8")
     replacements = {
         "@APP_ID@": app_id,
         "@VERSION_CODE@": str(_version_code(request)),
@@ -527,6 +621,7 @@ def build(request: BuildRequest) -> Path:
         "@DEEP_LINKS@": _deep_link_filters(request.option("deepLinks")),
         "@ICON_ATTRIBUTE@": 'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher"'
                             if request.icon_path and request.icon_path.is_file() else "",
+        "@ACTIVITY_THEME@": f'android:theme="@style/{LAUNCH_THEME}"' if launch_background else "",
     }
     for key, value in replacements.items():
         manifest_text = manifest_text.replace(key, value)
@@ -540,10 +635,14 @@ def build(request: BuildRequest) -> Path:
     manifest.write_text(manifest_text, encoding="utf-8")
 
     link = [str(tc.aapt2), "link", "-I", str(tc.platform_jar), "--manifest", str(manifest), "--auto-add-overlay"]
-    if request.icon_path and request.icon_path.is_file():
+    has_icon = bool(request.icon_path and request.icon_path.is_file())
+    if has_icon or launch_background:
         shutil.rmtree(work / "res", ignore_errors=True)
-        # A virus scanner can keep the old folder alive for a moment; it only ever holds the launcher icon.
-        _write_launcher_icon(tc, request.icon_path, work / "res")
+        # A virus scanner can keep the old folder alive for a moment; it only holds the icon and the launch theme.
+        icon_colors = _write_launcher_icon(tc, request.icon_path, work / "res") if has_icon else None
+        if launch_background:
+            plate = _launch_icon_plate(*icon_colors, launch_background) if icon_colors else None
+            _write_launch_theme(launch_background, work / "res", plate)
         flat = work / "res.zip"
         run([str(tc.aapt2), "compile", "--dir", str(work / "res"), "-o", str(flat)], label="aapt2 compile")
         link.append(str(flat))

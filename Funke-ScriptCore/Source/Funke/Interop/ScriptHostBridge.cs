@@ -18,9 +18,9 @@ internal unsafe struct ManagedCallbacksStruct
     public delegate* unmanaged<int, void> InvokeOnDestroy;
     public delegate* unmanaged<int, void> InvokeOnEnable;
     public delegate* unmanaged<int, void> InvokeOnDisable;
-    public delegate* unmanaged<int, ulong, ulong, ulong, ulong, float, float, void> InvokeCollisionEnter2D;
-    public delegate* unmanaged<int, ulong, ulong, ulong, ulong, float, float, void> InvokeCollisionStay2D;
-    public delegate* unmanaged<int, ulong, ulong, ulong, ulong, float, float, void> InvokeCollisionExit2D;
+    public delegate* unmanaged<int, ulong, ulong, ulong, ulong, float, float, ulong, ulong, void> InvokeCollisionEnter2D;
+    public delegate* unmanaged<int, ulong, ulong, ulong, ulong, float, float, ulong, ulong, void> InvokeCollisionStay2D;
+    public delegate* unmanaged<int, ulong, ulong, ulong, ulong, float, float, ulong, ulong, void> InvokeCollisionExit2D;
     public delegate* unmanaged<byte*, int> ClassExists;
     public delegate* unmanaged<byte*, int> LoadUserAssembly; // 1 loaded, -1 previous retained, 0 unavailable.
     public delegate* unmanaged<void> UnloadUserAssembly;
@@ -104,7 +104,7 @@ internal unsafe struct ManagedCallbacksStruct
     public delegate* unmanaged<ulong, void> NotifyEntityDestroyed;
 
     // ── Sensor overlaps (appended for binary compat) ──
-    public delegate* unmanaged<int, int, ulong, ulong, ulong, ulong, void> InvokeTrigger2D;
+    public delegate* unmanaged<int, int, ulong, ulong, ulong, ulong, ulong, ulong, void> InvokeTrigger2D;
 
     // ── 3D contacts (appended for binary compat) ──
     public delegate* unmanaged<int, int, int, ulong, ulong, float, float, float, float, float, float, void> InvokeCollision3D;
@@ -134,13 +134,14 @@ internal unsafe struct ManagedCallbacksStruct
     public delegate* unmanaged<ulong*, int, uint, void> NotifyComponentsRemoved;
     public delegate* unmanaged<ulong*, ulong*, int*, int, void> AssetLoadsCompleted;
     public delegate* unmanaged<int, byte*, int, byte*, int, void> PlatformEvent;
+    public delegate* unmanaged<int, uint, int, void> RaiseGamepadConnection;
 }
 
 /// <summary>Guards the native/managed function-pointer tables against layout drift before either is touched.</summary>
 internal static class InteropHandshake
 {
     // Bump together with k_ScriptInteropLayoutVersion (ScriptGlue.hpp) on any add/remove/reorder in either table.
-    internal const int LayoutVersion = 72;
+    internal const int LayoutVersion = 77;
 
     // Codes are mirrored in ScriptEngine::LoadCoreAssembly.
     internal const int Ok = 0;
@@ -382,6 +383,7 @@ internal static class ScriptHostBridge
             managedCallbacks->NotifyComponentsRemoved = &ScriptInstanceManager.NotifyComponentsRemoved;
             managedCallbacks->PlatformEvent = &ScriptInstanceManager.PlatformEvent;
             managedCallbacks->AssetLoadsCompleted = &ScriptInstanceManager.AssetLoadsCompleted;
+            managedCallbacks->RaiseGamepadConnection = &ScriptInstanceManager.RaiseGamepadConnection;
 
             ScriptInstanceManager.SetCoreAssembly(typeof(ScriptHostBridge).Assembly);
 

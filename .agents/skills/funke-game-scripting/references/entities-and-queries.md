@@ -77,6 +77,8 @@ foreach (ref var t in Scene.QueryRef<NativeTransform2D>())
 foreach (var (tr, sr) in Scene.QueryRef<NativeTransform2D>().Readonly<NativeSpriteRenderer>()) { … }
 // also: .With<T>() / .Without<T>() / .EnabledOnly() / .IncludeDisabled() / .DisabledOnly()
 ```
+**Tens of thousands of sprites:** pool entities (park dead ones off-screen, alpha 0) instead of creating/destroying them; call `ecb.Clear()` after `Playback()` (it does not clear); keep `SortingOrder` fixed per kind instead of a per-frame y-sort (unchanged orders skip the renderer's sort); use a spatial grid rebuilt per frame for neighbour queries. Worked example with 100k enemies at ~13 ms a frame: the Swarmfall demo (`Assets/Scripts/Swarm/`).
+
 **Do not add/remove components or create/destroy entities while iterating a query** — structural changes invalidate the iteration; collect first, mutate after. Refs are valid only until the next structural change.
 
 ## Usage notes

@@ -1,30 +1,17 @@
 #include <doctest/doctest.h>
 #if defined(_WIN32) && defined(FNK_RHI_WEBGPU)
 #include <webgpu/webgpu_cpp.h>
+#include "Graphics/Renderer3DUniforms.hpp"
+#include "Graphics/Shaders/Mesh.hpp"
 #include "Graphics/SkinningCompute.hpp"
 #include <glm/gtc/matrix_transform.hpp>
 #include <chrono>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <thread>
 #include <iostream>
 #include <Windows.h>
 
 namespace {
-    std::string ShaderSource(const char* name) {
-        const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
-        std::ifstream stream(root / "Funke-Engine/src/Graphics/Shader.cpp");
-        std::ostringstream text; text << stream.rdbuf();
-        const std::string code = text.str();
-        auto start = code.find(std::string("const char* ") + name);
-        REQUIRE(start != std::string::npos);
-        start = code.find("R\"WGSL(", start) + 7;
-        const auto end = code.find(")WGSL\"", start);
-        REQUIRE(end != std::string::npos);
-        return code.substr(start, end - start);
-    }
     void Wait(const wgpu::Instance& instance, wgpu::Future future) {
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(15);
         while (instance.WaitAny(future, 0) != wgpu::WaitStatus::Success) {
@@ -119,22 +106,33 @@ namespace {
                                     float surface, float tintAlpha=1, bool lit=false,
                                     std::array<uint8_t,4> normal={128,128,255,255}, float normalScale=0,
                                     std::array<uint8_t,4> mr={255,255,255,255}, float metallic=0, int tangentMode=1) {
-            const float frame[76] = {1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
-                1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
-                0,0,3,1, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,0,
-                1,1,0,-1, 0,0,0,1, 0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,3,0};
-            float lights[1024]{}; lights[6]=-1; lights[8]=lights[9]=lights[10]=1;
-            auto frameBuffer=Buffer(frame, shadow?64:sizeof(frame), wgpu::BufferUsage::Uniform);
-            auto lightBuffer=Buffer(lights, sizeof(lights), wgpu::BufferUsage::Uniform);
+            Funke::Renderer3DDetail::FrameUniforms frame{};
+            frame.ViewProjection = frame.LightViewProjection = glm::mat4(1.0f);
+            frame.CameraPosition = {0, 0, 3, 1};
+            frame.RelativeCameraPosition = {0, 0, 3, 0};
+            frame.Params = {1, 1, 0, -1};
+            Funke::Renderer3DDetail::LightUniforms lights{};
+            lights[0].DirectionType.z = -1;
+            lights[0].Radiance = {1, 1, 1, 0};
+            lights[0].Spot.z = -1;
+            const Funke::Renderer3DDetail::LocalShadowUniforms localShadows{};
+            const auto frameSize = shadow ? sizeof(frame.LightViewProjection) : sizeof(frame);
+            auto frameBuffer = Buffer(shadow ? static_cast<const void*>(&frame.LightViewProjection) : &frame,
+                                      frameSize, wgpu::BufferUsage::Uniform);
+            auto lightBuffer = Buffer(lights.data(), sizeof(lights), wgpu::BufferUsage::Uniform);
             auto dummyShadow=Texture(wgpu::TextureFormat::Depth32Float, wgpu::TextureUsage::TextureBinding);
             wgpu::SamplerDescriptor comparison{}; comparison.compare=wgpu::CompareFunction::Less;
-            wgpu::BindGroupEntry frameEntries[4]{};
-            frameEntries[0].binding=0; frameEntries[0].buffer=frameBuffer; frameEntries[0].size=shadow?64:sizeof(frame);
+            wgpu::BindGroupEntry frameEntries[6]{};
+            frameEntries[0].binding=0; frameEntries[0].buffer=frameBuffer; frameEntries[0].size=frameSize;
             frameEntries[1].binding=1; frameEntries[1].buffer=lightBuffer; frameEntries[1].size=sizeof(lights);
             frameEntries[2].binding=2; frameEntries[2].textureView=dummyShadow.CreateView();
             frameEntries[3].binding=3; frameEntries[3].sampler=Device.CreateSampler(&comparison);
+            frameEntries[4].binding=4;
+            frameEntries[4].buffer=Buffer(&localShadows, sizeof(localShadows), wgpu::BufferUsage::Uniform);
+            frameEntries[4].size=sizeof(localShadows);
+            frameEntries[5].binding=5; frameEntries[5].textureView=dummyShadow.CreateView();
             wgpu::BindGroupDescriptor groupDesc{};
-            groupDesc.layout=pipeline.GetBindGroupLayout(0); groupDesc.entryCount=shadow?1:4; groupDesc.entries=frameEntries;
+            groupDesc.layout=pipeline.GetBindGroupLayout(0); groupDesc.entryCount=shadow?1:6; groupDesc.entries=frameEntries;
             auto frameGroup=Device.CreateBindGroup(&groupDesc);
             wgpu::Texture maps[5];
             const std::array<uint8_t,4> pixels[5]={{255,255,255,alpha},normal,mr,{255,255,255,255},{255,255,255,255}};
@@ -221,8 +219,8 @@ namespace {
 TEST_CASE("Standard cutout agrees in color and shadow depth and normal maps change lighting"
     * doctest::skip(std::getenv("FUNKE_TEST_MATERIAL_GPU") == nullptr)) {
     MaterialGpu gpu;
-    const auto mesh=gpu.Pipeline(gpu.Compile(ShaderSource("k_MeshWGSL")),false);
-    const auto shadow=gpu.Pipeline(gpu.Compile(ShaderSource("k_Shadow3DWGSL")),true);
+    const auto mesh=gpu.Pipeline(gpu.Compile(Funke::BuiltInShaders::k_MeshWGSL),false);
+    const auto shadow=gpu.Pipeline(gpu.Compile(Funke::BuiltInShaders::k_Shadow3DWGSL),true);
     for (uint8_t alpha : {uint8_t(64),uint8_t(192)}) {
         const auto color=gpu.Draw(mesh,false,alpha,2);
         const auto depth=gpu.Draw(shadow,true,alpha,2);
@@ -254,8 +252,8 @@ TEST_CASE("Standard cutout agrees in color and shadow depth and normal maps chan
 TEST_CASE("Standard material WGSL and cutout shadow pipelines compile on D3D12"
     * doctest::skip(std::getenv("FUNKE_TEST_MATERIAL_GPU") == nullptr)) {
     MaterialGpu gpu;
-    gpu.Pipeline(gpu.Compile(ShaderSource("k_MeshWGSL")), false);
-    gpu.Pipeline(gpu.Compile(ShaderSource("k_Shadow3DWGSL")), true);
+    gpu.Pipeline(gpu.Compile(Funke::BuiltInShaders::k_MeshWGSL), false);
+    gpu.Pipeline(gpu.Compile(Funke::BuiltInShaders::k_Shadow3DWGSL), true);
     auto skin = gpu.Compile(Funke::SkinningCompute::k_Shader);
     wgpu::ComputePipelineDescriptor descriptor{};
     descriptor.compute.module=skin; descriptor.compute.entryPoint="skin";

@@ -99,7 +99,14 @@ namespace Funke::EditorKeyboard {
 	}
 
 	inline bool BeginCombo(const char* label, const char* preview, ImGuiComboFlags flags = 0) {
-		if (!ImGui::BeginCombo(label, preview, flags)) return false;
+		const bool hasPreview = !(flags & ImGuiComboFlags_NoPreview);
+		if (hasPreview) {
+			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
+		}
+		const bool open = ImGui::BeginCombo(label, preview, flags);
+		if (hasPreview) ImGui::PopStyleColor(2);
+		if (!open) return false;
 		auto& g = *GImGui;
 		const auto& io = g.IO;
 		if (g.NavWindow == ImGui::GetCurrentWindow() && !io.WantTextInput && !io.KeyCtrl

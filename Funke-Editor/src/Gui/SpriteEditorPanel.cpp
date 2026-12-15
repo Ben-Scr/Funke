@@ -381,10 +381,13 @@ namespace Funke {
 			const ImVec2 minPx = TextureToScreen(ImVec2(static_cast<float>(slice.X), static_cast<float>(slice.Y)));
 			const ImVec2 maxPx = TextureToScreen(ImVec2(static_cast<float>(slice.X + slice.W), static_cast<float>(slice.Y + slice.H)));
 			const bool selected = IsSelected(static_cast<int>(i));
-			const ImU32 fillCol = selected ? RGBA(80, 160, 240, 60) : RGBA(240, 200, 60, 30);
-			const ImU32 borderCol = selected ? RGBA(80, 160, 240, 255) : RGBA(240, 200, 60, 255);
-			drawList->AddRectFilled(minPx, maxPx, fillCol);
-			drawList->AddRect(minPx, maxPx, borderCol, 0.0f, 0, selected ? 2.0f : 1.0f);
+			if (selected) {
+				EditorUI::DrawSelectionRect(drawList, minPx, maxPx, 2.0f);
+			}
+			else {
+				drawList->AddRectFilled(minPx, maxPx, RGBA(240, 200, 60, 30));
+				drawList->AddRect(minPx, maxPx, RGBA(240, 200, 60, 255));
+			}
 			if (!slice.Border.IsZero()) {
 				// 9-slice guides; slice Y grows downwards, so Top is measured from slice.Y.
 				const ImU32 guideCol = RGBA(80, 220, 120, selected ? 255 : 160);

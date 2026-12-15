@@ -21,6 +21,7 @@
 #include "Scene/SceneManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Core/Application.hpp"
+#include "Core/Input.hpp"
 #include "Core/Log.hpp"
 #include "Localization/GameLocalization.hpp"
 #include "Serialization/Json.hpp"
@@ -69,6 +70,7 @@ namespace Funke {
         static const auto callback = GameLocalization::RegisterChangeCallback([] { ScriptEngine::RaiseLanguageChanged(); });
         (void)callback;
         GameLocalization::SetSavedLanguageProvider([] { return ScriptEngine::GetSavedLanguage(); });
+        Input::SetGamepadConnectionListener(&ScriptEngine::RaiseGamepadConnection);
 
 		FNK_CORE_INFO_TAG("ScriptEngine", "ScriptEngine ready (deferred runtime init)");
 	}
@@ -237,6 +239,7 @@ namespace Funke {
 
 	bool ScriptEngine::LoadUserAssembly(const std::string& path)
 	{
+		BumpScriptListGeneration();   // data components may have become scripts or the other way round
 		if (!s_Initialized)
 		{
 			FNK_CORE_ERROR_TAG("ScriptEngine", "Cannot load user assembly: engine not initialized");
@@ -572,28 +575,28 @@ namespace Funke {
 		s_Callbacks.InvokeOnDisable(static_cast<int32_t>(handle));
 	}
 
-	void ScriptEngine::InvokeCollisionEnter2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY)
+	void ScriptEngine::InvokeCollisionEnter2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID)
 	{
 		if (handle == 0 || !s_Callbacks.InvokeCollisionEnter2D) return;
-		s_Callbacks.InvokeCollisionEnter2D(static_cast<int32_t>(handle), selfEntityID, otherEntityID, entityAID, entityBID, contactPointX, contactPointY);
+		s_Callbacks.InvokeCollisionEnter2D(static_cast<int32_t>(handle), selfEntityID, otherEntityID, entityAID, entityBID, contactPointX, contactPointY, selfColliderID, otherColliderID);
 	}
 
-	void ScriptEngine::InvokeCollisionStay2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY)
+	void ScriptEngine::InvokeCollisionStay2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID)
 	{
 		if (handle == 0 || !s_Callbacks.InvokeCollisionStay2D) return;
-		s_Callbacks.InvokeCollisionStay2D(static_cast<int32_t>(handle), selfEntityID, otherEntityID, entityAID, entityBID, contactPointX, contactPointY);
+		s_Callbacks.InvokeCollisionStay2D(static_cast<int32_t>(handle), selfEntityID, otherEntityID, entityAID, entityBID, contactPointX, contactPointY, selfColliderID, otherColliderID);
 	}
 
-	void ScriptEngine::InvokeCollisionExit2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY)
+	void ScriptEngine::InvokeCollisionExit2D(uint32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID)
 	{
 		if (handle == 0 || !s_Callbacks.InvokeCollisionExit2D) return;
-		s_Callbacks.InvokeCollisionExit2D(static_cast<int32_t>(handle), selfEntityID, otherEntityID, entityAID, entityBID, contactPointX, contactPointY);
+		s_Callbacks.InvokeCollisionExit2D(static_cast<int32_t>(handle), selfEntityID, otherEntityID, entityAID, entityBID, contactPointX, contactPointY, selfColliderID, otherColliderID);
 	}
 
-	void ScriptEngine::InvokeTrigger2D(uint32_t handle, int32_t phase, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID)
+	void ScriptEngine::InvokeTrigger2D(uint32_t handle, int32_t phase, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, uint64_t selfColliderID, uint64_t otherColliderID)
 	{
 		if (handle == 0 || !s_Callbacks.InvokeTrigger2D) return;
-		s_Callbacks.InvokeTrigger2D(static_cast<int32_t>(handle), phase, selfEntityID, otherEntityID, entityAID, entityBID);
+		s_Callbacks.InvokeTrigger2D(static_cast<int32_t>(handle), phase, selfEntityID, otherEntityID, entityAID, entityBID, selfColliderID, otherColliderID);
 	}
 
 	void ScriptEngine::InvokeCollision3D(uint32_t handle, int32_t phase, bool isTrigger, uint64_t selfEntityID, uint64_t otherEntityID, const Vec3& contactPoint, const Vec3& normal)
@@ -692,6 +695,11 @@ namespace Funke {
 		if (DevConsole::IsOpen()) return;
 		ScriptHosts::BroadcastApplicationEvent(ScriptHostEvent::InputMouseScroll, nullptr, {std::bit_cast<uint32_t>(delta), {}});
 		if (s_Initialized && s_Callbacks.RaiseMouseScroll) s_Callbacks.RaiseMouseScroll(delta);
+	}
+
+	void ScriptEngine::RaiseGamepadConnection(bool connected, uint32_t instanceId, int slot)
+	{
+		if (s_Initialized && s_Callbacks.RaiseGamepadConnection) s_Callbacks.RaiseGamepadConnection(connected ? 1 : 0, instanceId, slot);
 	}
 
 	void ScriptEngine::RaiseMouseMove(float x, float y)

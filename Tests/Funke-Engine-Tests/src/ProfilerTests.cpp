@@ -57,6 +57,32 @@ TEST_CASE("Profiler — ring buffer wraps and avg follows the window") {
 	CHECK(m->AvgValue == doctest::Approx(6.5f));
 }
 
+TEST_CASE("Profiler preserves extrema on repeated samples and reuses snapshot storage") {
+	ResetProfiler();
+	auto* module = Profiler::Find("Physics");
+	REQUIRE(module);
+	for (int i = 0; i < 32; ++i) Profiler::PushValue("Physics", 5.0f);
+	CHECK(module->MinValue == 5.0f);
+	CHECK(module->MaxValue == 5.0f);
+	Profiler::PushValue("Physics", -3.0f);
+	Profiler::PushValue("Physics", 7.0f);
+	for (int i = 0; i < 6; ++i) Profiler::PushValue("Physics", 5.0f);
+	CHECK(module->MinValue == -3.0f);
+	CHECK(module->MaxValue == 7.0f);
+	Profiler::PushValue("Physics", -3.0f);
+	Profiler::PushValue("Physics", 5.0f);
+	CHECK(module->MinValue == -3.0f);
+	CHECK(module->MaxValue == 5.0f);
+	std::vector<ProfilerModule> snapshot;
+	Profiler::AllModules(snapshot);
+	REQUIRE_FALSE(snapshot.empty());
+	const auto* samples = snapshot.front().Samples.data();
+	Profiler::PushFrameDelta(0.01f);
+	Profiler::AllModules(snapshot);
+	CHECK(snapshot.front().Samples.data() == samples);
+	CHECK(snapshot.front().CurrentValue == doctest::Approx(10.0f));
+}
+
 TEST_CASE("Profiler — disabling a module clears its ring buffer") {
 	ResetProfiler();
 

@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <unordered_set>
 #include <vector>
 
 namespace Funke {
@@ -41,12 +42,22 @@ namespace Funke {
 		static Camera3DEnvironment FromCamera(const Camera3DComponent& camera);
 	};
 
+	struct MeshOutline3D {
+		const Scene* Owner = nullptr;
+		std::unordered_set<EntityHandle> Entities;
+		Color Tint;
+		bool Wireframe = false;
+	};
+
 	struct Camera3DView {
 		glm::mat4 View{ 1.0f };
 		glm::mat4 Projection{ 1.0f };
 		glm::vec3 Position{ 0.0f };
         glm::dvec3 PositionRemainder{ 0.0 };
         Camera3DEnvironment Environment;
+		// Set a stable key when alternating independently controlled views on one renderer.
+		uint64_t LodViewId = 0;
+		const MeshOutline3D* Outline = nullptr;
 
         glm::vec3 RenderOrigin() const { return glm::vec3(glm::floor((glm::dvec3(Position) + PositionRemainder) / 16.0) * 16.0); }
         glm::vec3 RelativePosition(const glm::vec3& origin) const { return glm::vec3(glm::dvec3(Position) + PositionRemainder - glm::dvec3(origin)); }
@@ -57,8 +68,41 @@ namespace Funke {
         }
 	};
 
+	// Point/spot shadow budget use of the last view RenderMeshes drew (Lighting3D::k_LocalShadowTileBudget).
+	struct LocalShadowStats {
+		// Shadow-casting point/spot lights among the selected lights, those that got a map, and those over the budget.
+		uint32_t Requested = 0;
+		uint32_t Shadowed = 0;
+		uint32_t Dropped = 0;
+		uint32_t TilesUsed = 0;
+		uint32_t TileSize = 0;
+	};
+
+	enum class SurfacePickStatus : uint8_t { None, Pending, Ready, Failed };
+
+	struct SurfacePickHit {
+		EntityHandle Entity = entt::null;
+		// Nearest surface of one draw of the entity under the pixel, where the vertex stage put it.
+		glm::vec3 WorldPosition{ 0.0f };
+		// Depth-buffer value (0 near, 1 far) at the pixel.
+		float Depth = 1.0f;
+	};
+
+	struct SurfacePickResult {
+		// Drawn through their shader's fn vertex for the pick, whether they cover the pixel or not. Entities missing
+		// here (no fn vertex, standard shader in this view, over the draw limit) still need bounds picking.
+		std::vector<EntityHandle> Candidates;
+		// Candidates covering the pixel; fragments that discard or return zero alpha don't count. One per draw.
+		std::vector<SurfacePickHit> Hits;
+		// More meshes qualified than one pick draws; the rest were left out of Candidates.
+		bool Truncated = false;
+	};
+
+	class SurfacePick3D;
+
 	// Forward renderer for MeshRendererComponent: procedural sky, up to GraphicsSettings::MaxLights directional/point/spot
-	// lights, GGX shading with .material assets, one shadowed directional light. Draws are instanced per (mesh, texture).
+	// lights, GGX shading with .material assets, one shadowed directional light plus opt-in point/spot shadows within a
+	// per-view tile budget. Draws are instanced per (mesh, texture).
 	// ParticleSystem3D billboards follow the meshes in their own unlit, depth-tested pass.
 	// Draws into whatever target RenderApi has bound; the swap chain gets a renderer-owned depth buffer.
 	class FUNKE_API Renderer3D {
@@ -83,6 +127,7 @@ namespace Funke {
 		// Runtime path: clears the swap chain to the main Camera3D's background and draws every loaded scene through it.
 		// Returns false (and touches nothing) when no loaded scene has a Camera3D.
 		bool BeginFrame();
+		void ResetViewFrame(bool explicitViews);
 		bool HasRenderedThisFrame() const { return m_RenderedThisFrame; }
 		void SetSceneProvider(SceneProvider provider) { m_SceneProvider = std::move(provider); }
 		// The editor renders its own views from OnPreRender.
@@ -103,6 +148,15 @@ namespace Funke {
 		size_t Prewarm(Scene& scene, EntityHandle root);
 		// Render and compute pipelines created by any Renderer3D so far.
 		static size_t GetPipelineCreationCount();
+
+		// Editor View picking of meshes whose material shader has fn vertex, which bounds picking can only approximate.
+		// Arms a pick at ndc for the next RenderScene of `scene` (a filled, lit view): it draws those meshes once more,
+		// for the target pixel under ndc only, through their own vertex and fragment stages, and copies depth and alpha
+		// back. Nothing ever waits for the GPU; poll after the frame's RenderScene calls until Ready or Failed.
+		// A new request replaces one still in flight.
+		void RequestSurfacePick(const Scene& scene, const glm::vec2& ndc);
+		SurfacePickStatus PollSurfacePick(SurfacePickResult& outResult);
+		void CancelSurfacePick();
 
 		// Editor View toggle (also gates anti-aliasing); the Game View and the runtime keep it on.
 		void SetPostProcessingEnabled(bool enabled) { m_PostProcessingEnabled = enabled; }
@@ -131,6 +185,7 @@ namespace Funke {
 		uint32_t GetRenderedMeshCount() const { return m_RenderedMeshes; }
 		uint32_t GetLightCount() const { return m_LightCount; }
 		uint32_t GetRenderedParticleCount() const { return m_RenderedParticles; }
+		const LocalShadowStats& GetLocalShadowStats() const { return m_LocalShadowStats; }
 		// Running totals since startup, not reset per frame (see CaptureRenderGeometryTotals).
 		const RenderGeometryStats& GetGeometryTotals() const { return m_GeometryTotals; }
 
@@ -146,6 +201,8 @@ namespace Funke {
 
 		void RenderMeshes(Scene& scene, const Camera3DView& view);
 		void RenderParticles(Scene& scene, const Camera3DView& view);
+		struct SurfacePickFrame;
+		void RecordSurfacePick(const SurfacePickFrame& source);
 		void RunPrewarms(Scene& scene);
 
 		// Scene is only compared, never dereferenced: a request for an unloaded scene simply expires.
@@ -164,6 +221,7 @@ namespace Funke {
 
 		std::unique_ptr<GpuState> m_Gpu;
 		std::unique_ptr<PostProcessState> m_PostProcess;
+		std::unique_ptr<SurfacePick3D> m_SurfacePick;
 		std::unique_ptr<Shader> m_MeshShader;
 		std::unique_ptr<Shader> m_SkyShader;
 		std::unique_ptr<Shader> m_ShadowShader;
@@ -182,6 +240,9 @@ namespace Funke {
 		uint32_t m_LightCount = 0;
 		uint32_t m_RenderedParticles = 0;
 		RenderGeometryStats m_GeometryTotals;
+		LocalShadowStats m_LocalShadowStats;
+		// Dropped count last reported in the log; the warning repeats only when it changes.
+		uint32_t m_ReportedLocalShadowDrops = 0;
 		bool m_IsInitialized = false;
 		bool m_SkipBeginFrameRender = false;
 		bool m_LinesSeeThrough = false;

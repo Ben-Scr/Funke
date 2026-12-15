@@ -261,6 +261,11 @@ TEST_CASE("ParticleSystem3D round-trips through the component registry and reset
 	ps.Texture = 18446744073709551533ull;
 	ps.Color = Color(0.1f, 0.2f, 0.3f, 0.4f);
 	ps.BlendMode = ParticleBlendMode3D::Additive;
+	ps.Lit = true;
+	ps.SoftFadeDistance = 0.6f;
+	ps.RenderMode = ParticleRenderMode3D::Mesh;
+	ps.ParticleMesh = 18446744073709551557ull;
+	ps.StretchSeconds = 0.45f;
 	ps.MaxParticles = 321;
 	ps.AddBurst({ 7, 0.5f, 0.0f });
 
@@ -290,6 +295,11 @@ TEST_CASE("ParticleSystem3D round-trips through the component registry and reset
 	CHECK(loaded.Texture == ps.Texture);
 	CHECK(loaded.Color.b == doctest::Approx(0.3f));
 	CHECK(loaded.BlendMode == ParticleBlendMode3D::Additive);
+	CHECK(loaded.Lit);
+	CHECK(loaded.RenderMode == ParticleRenderMode3D::Mesh);
+	CHECK(loaded.ParticleMesh == 18446744073709551557ull);
+	CHECK(loaded.StretchSeconds == doctest::Approx(0.45f));
+	CHECK(loaded.SoftFadeDistance == doctest::Approx(0.6f));
 	CHECK(loaded.MaxParticles == 321);
 	REQUIRE(loaded.GetBursts().size() == 1);
 	CHECK(loaded.GetBursts()[0].Count == 7);
@@ -303,12 +313,18 @@ TEST_CASE("ParticleSystem3D round-trips through the component registry and reset
 	CHECK(reset.Shape == defaults.Shape);
 	CHECK(reset.Texture == 0);
 	CHECK(reset.MaxParticles == defaults.MaxParticles);
+	// Older scenes without the keys keep the plain unlit, hard path.
+	CHECK_FALSE(reset.Lit);
+	CHECK(reset.RenderMode == ParticleRenderMode3D::Billboard);
+	CHECK(reset.ParticleMesh == 0);
+	CHECK(reset.SoftFadeDistance == 0.0f);
 	CHECK(reset.GetBursts().empty());
 	CHECK(reset.ColorOverLifetime.AlphaKeys.size() == defaults.ColorOverLifetime.AlphaKeys.size());
 
 	// Out-of-range enums fall back instead of producing invalid values.
-	info->deserialize(target, Json::Parse(R"({"shape":99,"blendMode":-1})"));
+	info->deserialize(target, Json::Parse(R"({"shape":99,"blendMode":-1,"softFadeDistance":-2})"));
 	CHECK(target.GetComponent<ParticleSystem3DComponent>().Shape == defaults.Shape);
+	CHECK(target.GetComponent<ParticleSystem3DComponent>().SoftFadeDistance == 0.0f);
 	CHECK(target.GetComponent<ParticleSystem3DComponent>().BlendMode == defaults.BlendMode);
 }
 

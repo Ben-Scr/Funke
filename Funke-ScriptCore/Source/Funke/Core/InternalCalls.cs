@@ -5,6 +5,46 @@ using System.Text;
 namespace Funke.Interop;
 internal static unsafe class InternalCalls
 {
+    internal static ulong CameraAt(int dimension, Vector2 point)
+    {
+        var find = NativeCallbacks.Bindings.Camera_FindAt;
+        return find == null ? ulong.MaxValue : find(dimension, point.X, point.Y);
+    }
+
+    internal static CameraOutput GetCameraOutput(ulong id, int dimension, out CameraPixelRect pixels)
+    {
+        float* v = stackalloc float[11];
+        var exchange = NativeCallbacks.Bindings.Camera_ExchangeOutput;
+        if (exchange == null || exchange(id, dimension, 0, v, 11) == 0)
+        {
+            Vector2 size = Vector2.Zero;
+            if (dimension == 2 && NativeCallbacks.Bindings.Camera2D_GetViewportWidth != null && NativeCallbacks.Bindings.Camera2D_GetViewportHeight != null)
+                size = new(Camera2D_GetViewportWidth(id), Camera2D_GetViewportHeight(id));
+            if (dimension == 3 && NativeCallbacks.Bindings.Application_GetScreenWidth != null && NativeCallbacks.Bindings.Application_GetScreenHeight != null)
+                size = CameraUtility.ScreenSize;
+            pixels = new(Vector2.Zero, size);
+            return new CameraOutput();
+        }
+        pixels = new(new(v[7], v[8]), new(v[9], v[10]));
+        return new((CameraTarget)(int)v[0], v[3], v[4], v[5], v[6], (int)v[2], (CameraClear)(int)v[1]);
+    }
+
+    internal static void SetCameraOutput(ulong id, int dimension, CameraOutput output)
+    {
+        float* v = stackalloc float[11];
+        v[0] = (int)output.Target;
+        v[1] = (int)output.Clear;
+        v[2] = output.Order;
+        v[3] = output.X;
+        v[4] = output.Y;
+        v[5] = output.Width;
+        v[6] = output.Height;
+        var exchange = NativeCallbacks.Bindings.Camera_ExchangeOutput;
+        if (exchange == null) throw new NotSupportedException("Camera outputs require a matching engine.");
+        if (exchange(id, dimension, 1, v, 11) == 0)
+            throw new ArgumentOutOfRangeException(nameof(output), "Use a normalized rectangle and an order between -32768 and 32767.");
+    }
+
     internal static string PhysicsLayer_GetName(uint index)
         => ReadNativeString(NativeCallbacks.Bindings.PhysicsLayer_GetName, (ulong)index);
     internal static int PhysicsLayer_GetIndex(string name)
@@ -131,6 +171,48 @@ internal static unsafe class InternalCalls
     internal static void AudioStream_SetVolume(uint stream, float volume) => NativeCallbacks.Bindings.AudioStream_SetVolume(stream, volume);
     internal static bool AudioStream_GetLoop(uint stream) => NativeCallbacks.Bindings.AudioStream_GetLoop(stream) != 0;
     internal static void AudioStream_SetLoop(uint stream, bool loop) => NativeCallbacks.Bindings.AudioStream_SetLoop(stream, loop ? 1 : 0);
+
+    // ── VideoPlayer ─────────────────────────────────────────────────
+
+    internal static uint VideoPlayer_Open(string path)
+    {
+        byte[] buf = EncodeUtf8Z(path);
+        fixed (byte* ptr = buf) return NativeCallbacks.Bindings.VideoPlayer_Open(ptr);
+    }
+
+    internal static uint VideoPlayer_OpenAudio(string path)
+    {
+        byte[] buf = EncodeUtf8Z(path);
+        fixed (byte* ptr = buf) return NativeCallbacks.Bindings.VideoPlayer_OpenAudio(ptr);
+    }
+
+    internal static void VideoPlayer_Close(uint player) => NativeCallbacks.Bindings.VideoPlayer_Close(player);
+    internal static bool VideoPlayer_Play(uint player) => NativeCallbacks.Bindings.VideoPlayer_Play(player) != 0;
+    internal static void VideoPlayer_Pause(uint player) => NativeCallbacks.Bindings.VideoPlayer_Pause(player);
+    internal static void VideoPlayer_Stop(uint player) => NativeCallbacks.Bindings.VideoPlayer_Stop(player);
+
+    internal static bool VideoPlayer_GetInfo(uint player, out int width, out int height, out float length, out int flags)
+    {
+        int w = 0, h = 0, f = 0;
+        float l = 0;
+        bool ok = NativeCallbacks.Bindings.VideoPlayer_GetInfo(player, &w, &h, &l, &f) != 0;
+        width = w; height = h; length = l; flags = f;
+        return ok;
+    }
+
+    internal static int VideoPlayer_GetState(uint player, out float time)
+    {
+        float t = 0;
+        int flags = NativeCallbacks.Bindings.VideoPlayer_GetState(player, &t);
+        time = t;
+        return flags;
+    }
+
+    internal static void VideoPlayer_Seek(uint player, float seconds) => NativeCallbacks.Bindings.VideoPlayer_Seek(player, seconds);
+    internal static void VideoPlayer_SetVolume(uint player, float volume) => NativeCallbacks.Bindings.VideoPlayer_SetVolume(player, volume);
+    internal static float VideoPlayer_GetVolume(uint player) => NativeCallbacks.Bindings.VideoPlayer_GetVolume(player);
+    internal static void VideoPlayer_SetLoop(uint player, bool loop) => NativeCallbacks.Bindings.VideoPlayer_SetLoop(player, loop ? 1 : 0);
+    internal static ulong VideoPlayer_GetTexture(uint player) => NativeCallbacks.Bindings.VideoPlayer_GetTexture(player);
 
     internal static bool Application_GetVsyncEnabled() => NativeCallbacks.Bindings.Application_GetVsyncEnabled() != 0;
     internal static void Application_SetVsyncEnabled(bool enabled) => NativeCallbacks.Bindings.Application_SetVsyncEnabled(enabled ? 1 : 0);
@@ -427,7 +509,8 @@ internal static unsafe class InternalCalls
         byte[] buf = EncodeUtf8Z(id);
         fixed (byte* p = buf) NativeCallbacks.Bindings.EditorGUI_PushId(p);
     }
-    internal static float EditorGUI_Query(int what) => NativeCallbacks.Bindings.EditorGUI_Query(what);
+    internal static float EditorGUI_Query(int what)
+        => NativeCallbacks.Bindings.EditorGUI_Query != null ? NativeCallbacks.Bindings.EditorGUI_Query(what) : 0f;
 
     internal static int EditorGUI_Popup(string label, int selectedIndex, string[] options)
     {
@@ -583,6 +666,16 @@ internal static unsafe class InternalCalls
     internal static bool Input_GetGamepadButtonDown(int button, int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadButtonDown(button, gamepad) != 0;
     internal static bool Input_GetGamepadButtonUp(int button, int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadButtonUp(button, gamepad) != 0;
     internal static float Input_GetGamepadAxis(int axis, int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadAxis(axis, gamepad);
+    internal static uint Input_GetGamepadInstanceId(int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadInstanceId(gamepad);
+    internal static uint Input_GetGamepadVendorProduct(int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadVendorProduct(gamepad);
+    internal static string Input_GetGamepadDeviceString(int gamepad, int field)
+    {
+        var fn = NativeCallbacks.Bindings.Input_GetGamepadDeviceStringBuffer;
+        int required = fn(gamepad, field, null, 0);
+        if (required <= 0) return "";
+        byte[] buffer = new byte[required + 1];
+        fixed (byte* ptr = buffer) return DecodeNativeString(buffer, fn(gamepad, field, ptr, buffer.Length));
+    }
 
     internal static Vector3 Input_GetAcceleration()
     {
@@ -1549,6 +1642,16 @@ internal static unsafe class InternalCalls
         return result != 0;
     }
 
+    // ids: body entity, collider entity; values: point x/y, normal x/y, distance.
+    internal static bool Physics2D_RaycastCollider(float originX, float originY, float dirX, float dirY, float distance,
+        Span<ulong> ids, Span<float> values)
+    {
+        if (ids.Length < 2 || values.Length < 5) return false;
+        fixed (ulong* idPtr = ids)
+        fixed (float* valuePtr = values)
+            return NativeCallbacks.Bindings.Physics2D_RaycastCollider(originX, originY, dirX, dirY, distance, idPtr, valuePtr) != 0;
+    }
+
     internal static bool Physics2D_OverlapCircle(float originX, float originY, float radius, int mode, out ulong entityID)
     {
         ulong id;
@@ -2448,11 +2551,11 @@ internal static unsafe class InternalCalls
     // Packed layouts mirror ScriptBindings3D.cpp.
     internal const int MaterialValueCount = 16;
     internal const int MeshInfoValueCount = 8;
-    internal const int PointLightValueCount = 6;
-    internal const int SpotLightValueCount = 8;
+    internal const int PointLightValueCount = 9;
+    internal const int SpotLightValueCount = 11;
     internal const int CameraSkyValueCount = 23;
-    internal const int ParticleSystem3DValueCount = 21;
-    internal const int SkinnedMeshRendererValueCount = 15;
+    internal const int ParticleSystem3DValueCount = 29;
+    internal const int SkinnedMeshRendererValueCount = 21;
     internal const int SkinnedMeshBoneValueCount = 9;
 
     internal static void SkinnedMeshRenderer_Get(ulong id, Span<float> values)

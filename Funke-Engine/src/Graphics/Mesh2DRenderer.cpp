@@ -7,6 +7,8 @@
 #include "Core/Log.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/Mesh2D.hpp"
+#include "Graphics/Renderer2DCollection.hpp"
+#include "Graphics/SceneSurface2D.hpp"
 #include "Graphics/SpriteResources.hpp"
 #include "Graphics/TextureManager.hpp"
 #include "Scene/EditorVisibility.hpp"
@@ -63,6 +65,29 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 	return vec4<f32>(0.0, 0.0, 0.0, 1.0);
 }
+
+// Surface pass: the mesh's marker instance (bound as instance data) carries the surface tag in i_data2.w.
+struct SurfaceVertexOutput {
+	@builtin(position) clip_position: vec4<f32>,
+	@location(0) color: vec4<f32>,
+	@location(1) uv: vec2<f32>,
+	@location(2) @interpolate(flat) surface: f32,
+};
+
+@vertex
+fn vs_surface(in: VertexInput, @location(3) marker: vec4<f32>) -> SurfaceVertexOutput {
+	var out: SurfaceVertexOutput;
+	out.clip_position = u.viewProj * vec4<f32>(in.position, 0.0, 1.0);
+	out.color = in.color;
+	out.uv = in.uv;
+	out.surface = marker.w;
+	return out;
+}
+
+@fragment
+fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
+	return fnk_surfaceOutput(textureSample(t_albedo, s_albedo, in.uv) * in.color, in.surface, true);
+}
 )WGSL";
 
 		// Vertices are written in world space with the component color already applied.
@@ -102,7 +127,8 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		std::unordered_map<uint64_t, TextureHandle> g_Textures;
 
 		TextureHandle ResolveTexture(uint64_t assetId) {
-			if (assetId == 0) return TextureHandle{};
+			// No texture: plain white, so vertex colours show (an empty handle drew nothing at all).
+			if (assetId == 0) return TextureManager::GetDefaultTexture(DefaultTexture::Pixel);
 			TextureHandle& handle = g_Textures[assetId];
 			// The texture's .meta decides filter and wrap.
 			if (!TextureManager::IsValid(handle)) handle = TextureManager::LoadTextureByUUID(assetId, Filter::Default);
@@ -135,8 +161,9 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		bool EnsureModule(wgpu::Device device) {
 			if (g_Module) return true;
 			if (g_ModuleFailed) return false;
+			const std::string code = std::string(SceneSurface2D::k_SurfaceWGSL) + k_Mesh2DWGSL;
 			wgpu::ShaderSourceWGSL source{};
-			source.code = k_Mesh2DWGSL;
+			source.code = code.c_str();
 			wgpu::ShaderModuleDescriptor desc{};
 			desc.nextInChain = &source;
 			desc.label = "mesh2d-shader";
@@ -161,6 +188,7 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
 	void Collect(Scene& scene, const AABB& viewportAABB, std::vector<Instance44>& outInstances) {
 		auto& registry = scene.GetRegistry();
+		const Renderer2DDetail::SurfaceTagReader surfaceTags(scene);
 		auto view = registry.view<MeshRenderer2DComponent, Transform2DComponent>(entt::exclude<DisabledTag>);
 		for (auto entity : view) {
 			// Counted before culling so equal-order meshes keep their order as the camera moves.
@@ -207,6 +235,7 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 			Instance44 marker(0.5f * (bounds.Min + bounds.Max), Vec2{ 0.0f, 0.0f }, 0.0f, Color{ 0.0f, 0.0f, 0.0f, 0.0f },
 				ResolveTexture(renderer.Texture), renderer.SortingOrder, renderer.SortingLayer, drawIndex);
 			marker.Mesh2DDraw = static_cast<uint32_t>(g_Draws.size());
+			marker.SurfaceTag = surfaceTags(entity);
 			outInstances.push_back(marker);
 		}
 	}
@@ -242,8 +271,9 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		return true;
 	}
 
-	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe) {
-		const uint32_t key = (static_cast<uint32_t>(colorFormat) << 2) | (hasDepth ? 1u : 0u) | (wireframe ? 2u : 0u);
+	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe, bool surface) {
+		surface = surface && !wireframe;
+		const uint32_t key = (static_cast<uint32_t>(colorFormat) << 3) | (hasDepth ? 1u : 0u) | (wireframe ? 2u : 0u) | (surface ? 4u : 0u);
 		if (auto it = g_Pipelines.find(key); it != g_Pipelines.end()) return it->second;
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		wgpu::PipelineLayout layout = WebGPUSpriteResources::GetPipelineLayout();
@@ -259,11 +289,19 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		attributes[2].format = wgpu::VertexFormat::Float32x4;
 		attributes[2].offset = offsetof(GpuVertex, Color);
 		attributes[2].shaderLocation = 2;
-		wgpu::VertexBufferLayout buffer{};
-		buffer.arrayStride = sizeof(GpuVertex);
-		buffer.stepMode = wgpu::VertexStepMode::Vertex;
-		buffer.attributeCount = 3;
-		buffer.attributes = attributes;
+		wgpu::VertexBufferLayout buffers[2] = {};
+		buffers[0].arrayStride = sizeof(GpuVertex);
+		buffers[0].stepMode = wgpu::VertexStepMode::Vertex;
+		buffers[0].attributeCount = 3;
+		buffers[0].attributes = attributes;
+		wgpu::VertexAttribute markerAttribute{};
+		markerAttribute.format = wgpu::VertexFormat::Float32x4;
+		markerAttribute.offset = offsetof(WebGPUSpriteResources::SpriteInstance, Rot);
+		markerAttribute.shaderLocation = 3;
+		buffers[1].arrayStride = sizeof(WebGPUSpriteResources::SpriteInstance);
+		buffers[1].stepMode = wgpu::VertexStepMode::Instance;
+		buffers[1].attributeCount = 1;
+		buffers[1].attributes = &markerAttribute;
 
 		// Same blending and depth state as the sprite pipeline, so meshes layer exactly like sprites.
 		wgpu::BlendState blend{};
@@ -283,6 +321,14 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		fragment.entryPoint = wireframe ? "fs_wire_main" : "fs_main";
 		fragment.targetCount = 1;
 		fragment.targets = &colorTarget;
+		wgpu::ColorTargetState surfaceTargets[3];
+		if (surface) {
+			WebGPUSpriteResources::MakeSurfaceTargets(&blend, surfaceTargets);
+			surfaceTargets[0].format = colorFormat;
+			fragment.entryPoint = "fs_surface";
+			fragment.targetCount = 3;
+			fragment.targets = surfaceTargets;
+		}
 
 		wgpu::DepthStencilState depth{};
 		depth.format = wgpu::TextureFormat::Depth24PlusStencil8;
@@ -293,9 +339,9 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		desc.label = wireframe ? "mesh2d-wire-pipeline" : "mesh2d-pipeline";
 		desc.layout = layout;
 		desc.vertex.module = g_Module;
-		desc.vertex.entryPoint = "vs_main";
-		desc.vertex.bufferCount = 1;
-		desc.vertex.buffers = &buffer;
+		desc.vertex.entryPoint = surface ? "vs_surface" : "vs_main";
+		desc.vertex.bufferCount = surface ? 2 : 1;
+		desc.vertex.buffers = buffers;
 		desc.fragment = &fragment;
 		desc.primitive.topology = wireframe ? wgpu::PrimitiveTopology::LineList : wgpu::PrimitiveTopology::TriangleList;
 		desc.primitive.frontFace = wgpu::FrontFace::CCW;
@@ -313,7 +359,7 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		return pipeline;
 	}
 
-	void Draw(wgpu::RenderPassEncoder& pass, uint32_t drawIndex) {
+	void Draw(wgpu::RenderPassEncoder& pass, uint32_t drawIndex, uint32_t markerInstance) {
 		if (drawIndex >= g_Draws.size() || !g_VertexBuffer || !g_IndexBuffer) return;
 		const DrawRange& draw = g_Draws[drawIndex];
 		const uint32_t first = g_Wireframe ? draw.FirstWireIndex : draw.FirstIndex;
@@ -321,7 +367,7 @@ fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		if (count == 0) return;
 		pass.SetVertexBuffer(0, g_VertexBuffer);
 		pass.SetIndexBuffer(g_IndexBuffer, wgpu::IndexFormat::Uint32);
-		pass.DrawIndexed(count, 1, first, 0, 0);
+		pass.DrawIndexed(count, 1, first, 0, markerInstance);
 		g_UsedSubmitSerial = WebGPUBackend::GetFrameSubmitSerial();
 	}
 

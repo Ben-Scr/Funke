@@ -10,6 +10,9 @@
 #include "Core/Time.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Scene/Scene.hpp"
+#if FUNKE_WITH_3D
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
+#endif
 
 #include <optional>
 #include <utility>
@@ -24,13 +27,38 @@ namespace Funke {
 			const Application* application = Application::GetInstance();
 			return application ? application->GetEffectiveGraphicsSettings() : GraphicsSettings{};
 		}
+
+		// The rig hands root motion to the entity or scripts, so pausing it off screen would stop a walking character.
+		bool RigDeliversRootMotion(Scene& scene, EntityHandle entity, const AnimatorComponent& animator) {
+#if FUNKE_WITH_3D
+			auto& registry = scene.GetRegistry();
+			const AnimatorRuntime* runtime = animator.Runtime.Get();
+			if (runtime && runtime->GetRig() != entt::null) {
+				const auto* renderer = registry.try_get<SkinnedMeshRendererComponent>(runtime->GetRig());
+				return renderer && renderer->DeliversRootMotion();
+			}
+			// Not played yet (a paused animator never resolves its rig): any renderer it may drive.
+			std::vector<EntityHandle> pending{ entity };
+			for (size_t i = 0; i < pending.size() && i < 4096; ++i) {
+				const auto* renderer = registry.try_get<SkinnedMeshRendererComponent>(pending[i]);
+				if (renderer && renderer->DeliversRootMotion()) return true;
+				for (EntityHandle child : scene.GetEntity(pending[i]).GetChildren()) pending.push_back(child);
+			}
+			return false;
+#else
+			(void)scene;
+			(void)entity;
+			(void)animator;
+			return false;
+#endif
+		}
 	}
 
 	void AnimatorSystem::Step(Scene& scene, EntityHandle entity, AnimatorComponent& animator, float dt, bool fireEvents, bool writePose) {
 		// Shared: an event handler may remove the component and release the handle mid-update.
 		const std::shared_ptr<AnimatorRuntime> runtime = animator.Runtime.Share();
 		if (!runtime->Sync(animator)) return;
-		runtime->Update(scene, scene.GetEntity(entity), dt * animator.Speed, fireEvents, writePose);
+		runtime->Update(scene, scene.GetEntity(entity), dt * animator.Speed, fireEvents, writePose, std::abs(dt));
 	}
 
 	uint32_t AnimatorSystem::StepScene(Scene& scene, bool fixed, float dt, float unscaledDt, uint64_t frame, const GraphicsSettings& project) {
@@ -53,6 +81,9 @@ namespace Funke {
 			AnimationCullingSettings culling = animator->GetCulling();
 			// Fixed animators move physics bodies; fewer, larger steps would change the simulation.
 			if (fixed) culling.DistanceRate = AnimationDistanceRate::Off;
+			if (culling.CullingMode == AnimationCullingMode::CullCompletely && RigDeliversRootMotion(scene, entity, *animator)) {
+				culling.CullingMode = AnimationCullingMode::CullPose;
+			}
 			if (!AnimationCulling::NeedsCamera(culling, project)) {
 				// Time still owed from before culling was switched off at runtime.
 				float owed = 0.0f;

@@ -12,6 +12,9 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
+#ifdef FUNKE_PROFILER_ENABLED
+#include "Profiling/HeapTrace.hpp"
+#endif
 #include "Profiling/Profiler.hpp"
 #include "Utils/CharConv.hpp"
 #include "Utils/StringHelper.hpp"
@@ -296,15 +299,15 @@ namespace Funke {
 				break;
 			}
 			case Kind::GamepadConnect:
-				if (Window::ConnectAutomationGamepad() < 0) FNK_CORE_ERROR_TAG("Automation", "Synthetic gamepad connection failed");
+				if (Window::ConnectAutomationGamepad(static_cast<int>(step.Finger)) < 0) FNK_CORE_ERROR_TAG("Automation", "Synthetic gamepad connection failed");
 				break;
-			case Kind::GamepadDisconnect: Window::DisconnectAutomationGamepad(); break;
+			case Kind::GamepadDisconnect: Window::DisconnectAutomationGamepad(static_cast<int>(step.Finger)); break;
 			case Kind::GamepadButton:
-				if (!Window::InjectGamepadButton(step.Code, step.Act != Action::Up)) FNK_CORE_ERROR_TAG("Automation", "Synthetic gamepad is not connected");
-				if (press) g_State.Releases.push_back({ Kind::GamepadButton, step.Code });
+				if (!Window::InjectGamepadButton(step.Code, step.Act != Action::Up, static_cast<int>(step.Finger))) FNK_CORE_ERROR_TAG("Automation", "Synthetic gamepad is not connected");
+				if (press) g_State.Releases.push_back({ Kind::GamepadButton, step.Code, Vec2{ -1.0f }, step.Finger });
 				break;
 			case Kind::GamepadAxis:
-				if (!Window::InjectGamepadAxis(step.Code, step.Value)) FNK_CORE_ERROR_TAG("Automation", "Synthetic gamepad is not connected");
+				if (!Window::InjectGamepadAxis(step.Code, step.Value, static_cast<int>(step.Finger))) FNK_CORE_ERROR_TAG("Automation", "Synthetic gamepad is not connected");
 				break;
 			case Kind::Key:
 				PushKey(window, step.Code, step.Act != Action::Up);
@@ -525,6 +528,12 @@ namespace Funke {
 			else if (const auto* pad = entry.FindMember("gamepad")) {
 				const auto* device = pad->FindMember("device");
 				if (!pad->IsObject() || !device || device->AsStringOr() != "funke-test") { outError = where + "gamepad.device must be funke-test"; return false; }
+				// Several identical virtual controllers; Finger carries the device index.
+				if (const auto* deviceIndex = pad->FindMember("index")) {
+					const double value = deviceIndex->AsDoubleOr(NAN);
+					if (!std::isfinite(value) || value < 0 || value >= Input::k_MaxGamepads || value != std::floor(value)) { outError = where + "gamepad.index must be an integer in 0..3"; return false; }
+					step.Finger = static_cast<int64_t>(value);
+				}
 				const auto* action = pad->FindMember("action");
 				const std::string name = action ? action->AsStringOr() : std::string();
 				if (name == "connect") step.Type = Step::Kind::GamepadConnect;
@@ -625,13 +634,20 @@ namespace Funke {
 
 	RunAutomation::Options RunAutomation::ParseOptions(int argc, const char* const* argv) {
 		Options options;
-		auto valueOf = [](std::string_view arg, std::string_view flag, std::string& out) {
+		int i = 1;
+		// `--flag=value` or `--flag value`: the second form used to be dropped silently, so a run with
+		// `--quit-at 3s` never quit and looked like a hang.
+		auto valueOf = [&](std::string_view arg, std::string_view flag, std::string& out) {
+			if (arg == flag && i + 1 < argc && argv[i + 1] && argv[i + 1][0] != '-') {
+				out.assign(argv[++i]);
+				return true;
+			}
 			if (arg.size() <= flag.size() + 1 || arg.compare(0, flag.size(), flag) != 0 || arg[flag.size()] != '=') return false;
 			out.assign(arg.substr(flag.size() + 1));
 			if (out.size() >= 2 && out.front() == '"' && out.back() == '"') out = out.substr(1, out.size() - 2);
 			return true;
 		};
-		for (int i = 1; i < argc; ++i) {
+		for (; i < argc; ++i) {
 			if (!argv[i]) continue;
 			const std::string_view arg(argv[i]);
 			std::string value;
@@ -680,6 +696,9 @@ namespace Funke {
 			try { g_FrameTrace = std::make_unique<FrameTrace>(Path::FromUtf8(trace)); }
 			catch (const std::exception& error) { FNK_CORE_ERROR_TAG("FrameTrace", "{}", error.what()); }
 		}
+#ifdef FUNKE_PROFILER_ENABLED
+		HeapTrace::StartFromEnvironment();
+#endif
 		g_State.Options = options;
 		g_State.FixedStep = options.FixedStep;
 		if (!options.ScreenshotDirectory.empty()) ScreenCapture::SetDirectory(options.ScreenshotDirectory);
@@ -752,6 +771,10 @@ namespace Funke {
 
 	void RunAutomation::BeginFrame(bool gameStarted) {
 		g_QueuedText.clear();
+#ifdef FUNKE_PROFILER_ENABLED
+		// Frame trace rows carry the count after AdvanceFrameCount, so tag heap allocations with the same number.
+		HeapTrace::BeginFrame(static_cast<uint64_t>(Time::GetFrameCount()) + 1);
+#endif
 		if (g_FrameTrace) g_FrameTrace->Begin(gameStarted);
 		g_State.FrameActive = g_State.Active && gameStarted;
 		if (!g_State.FrameActive) return;
@@ -766,7 +789,7 @@ namespace Funke {
 					case Step::Kind::Key: PushKey(window, release.Code, false); break;
 					case Step::Kind::MouseButton: PushMouseButton(window, release.Code, release.Position, false); break;
 					case Step::Kind::Touch: PushTouch(window, release.Finger, release.Position, SDL_EVENT_FINGER_UP); break;
-					case Step::Kind::GamepadButton: Window::InjectGamepadButton(release.Code, false); break;
+					case Step::Kind::GamepadButton: Window::InjectGamepadButton(release.Code, false, static_cast<int>(release.Finger)); break;
 					default: break;
 					}
 				}
@@ -797,7 +820,12 @@ namespace Funke {
 		}
 	}
 
-	void RunAutomation::FinishFrameTrace() { g_FrameTrace.reset(); }
+	void RunAutomation::FinishFrameTrace() {
+		g_FrameTrace.reset();
+#ifdef FUNKE_PROFILER_ENABLED
+		HeapTrace::Finish();
+#endif
+	}
 
 	void RunAutomation::Reset() {
 		g_FrameTrace.reset();

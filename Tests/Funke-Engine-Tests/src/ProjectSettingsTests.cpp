@@ -5,6 +5,7 @@
 #include "Core/Time.hpp"
 #include "Core/Version.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/SplashAssetResolve.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -1005,4 +1006,18 @@ TEST_CASE("Moving and removing physics layers keeps names, collision pairs and m
 	for (uint32_t other = 0; other < PhysicsLayerSettings::Count; ++other)
 		CHECK(layers.CanCollide(PhysicsLayerSettings::Count - 1, other));
 	CHECK(layers.CanCollide(3, 2));
+}
+
+TEST_CASE("The default splash logo is drawn dark on a light background and white on a dark one") {
+	float tint[3] = {};
+	SplashAssetResolve::DefaultLogoTint(0.945f, 0.96f, 0.976f, tint);
+	CHECK(tint[0] < 0.3f);
+	SplashAssetResolve::DefaultLogoTint(1.0f, 1.0f, 1.0f, tint);
+	CHECK(tint[1] < 0.3f);
+	SplashAssetResolve::DefaultLogoTint(0.05f, 0.05f, 0.07f, tint);
+	CHECK(tint[0] == 1.0f);
+	CHECK(tint[2] == 1.0f);
+	// Saturated blue (Kompass style) stays white: white contrasts more than the dark tint.
+	SplashAssetResolve::DefaultLogoTint(0.15f, 0.4f, 0.92f, tint);
+	CHECK(tint[0] == 1.0f);
 }

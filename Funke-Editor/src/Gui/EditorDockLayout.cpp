@@ -77,6 +77,12 @@ namespace Funke::EditorDockLayout {
 		// sorts newly arriving tabs together, so restore the complete group once its tabs are present.
 		for (auto it = m_PendingTabs.begin(); it != m_PendingTabs.end();) {
 			ImGuiDockNode* node = ImGui::DockBuilderGetNode(it->first);
+			// Splash frames run the hook before the dockspace has ever submitted its panels.
+			// Keep their saved selection until the host has had a chance to populate the node.
+			if (node && node->Windows.empty() && ImGui::DockNodeGetRootNode(node)->LastFrameActive < 0) {
+				++it;
+				continue;
+			}
 			if (!node || node->Windows.empty() || node->IsHiddenTabBar() || node->IsNoTabBar()) {
 				it = m_PendingTabs.erase(it);
 				continue;

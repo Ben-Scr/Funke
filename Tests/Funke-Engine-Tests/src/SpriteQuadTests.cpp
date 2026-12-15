@@ -3,7 +3,9 @@
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #include "Graphics/SpriteQuad.hpp"
+#include "Graphics/SpriteResources.hpp"
 
+#include <array>
 #include <cmath>
 
 using namespace Funke;
@@ -16,6 +18,32 @@ namespace {
 		geometry.PivotOffset = { 0.0f, 0.25f };
 		return geometry;
 	}
+}
+
+TEST_CASE("Sprite encoding preserves packed attributes and clears a previous mask") {
+	Instance44 sprite;
+	sprite.Position = { 2, -3 };
+	sprite.Scale = { 4, -5 };
+	sprite.Color = { 0.25f, 0.5f, 0.75f, 1 };
+	sprite.UvRect = { 1, 0.75f, 0, 0.25f, false };
+	sprite.HasTextureMask = true;
+	sprite.MaskRectMin = { 1, 2 };
+	sprite.MaskRectMax = { 3, 6 };
+	sprite.MaskPivot = { 7, 8 };
+	sprite.MaskUvRect = { 0, 0.25f, 0.5f, 0.75f, false };
+	WebGPUSpriteResources::SpriteInstance gpu{};
+	WebGPUSpriteResources::EncodeInstance44(sprite, gpu);
+	CHECK(std::to_array(gpu.Pos) == std::array{ 2.0f, -3.0f });
+	CHECK(std::to_array(gpu.Scale) == std::array{ 4.0f, -5.0f });
+	CHECK(std::to_array(gpu.Color) == std::array{ 0.25f, 0.5f, 0.75f, 1.0f });
+	CHECK(std::to_array(gpu.Uv) == std::array{ 1.0f, 0.75f, 0.0f, 0.25f });
+	CHECK(std::to_array(gpu.MaskRect) == std::array{ 1.0f, 2.0f, 0.5f, 0.25f });
+	CHECK(std::to_array(gpu.MaskUv) == std::array{ 0.0f, 0.25f, 0.5f, 0.75f });
+	sprite.HasTextureMask = false;
+	WebGPUSpriteResources::EncodeInstance44(sprite, gpu);
+	CHECK(std::to_array(gpu.MaskRect) == std::array{ 0.0f, 0.0f, 0.0f, 0.0f });
+	CHECK(std::to_array(gpu.MaskRot) == std::array{ 0.0f, 0.0f, 1.0f, 0.0f });
+	CHECK(std::to_array(gpu.MaskUv) == std::array{ 0.0f, 0.0f, 1.0f, 1.0f });
 }
 
 TEST_CASE("Native-size sprites sit on their pivot and follow the transform scale") {
@@ -62,6 +90,12 @@ TEST_CASE("The geometry key changes with every input that changes the geometry")
 	SpriteRendererComponent sprite;
 	const uint64_t base = ComputeSpriteGeometryKey(sprite);
 	CHECK(base != 0);
+	auto alternateTexture = sprite;
+	++alternateTexture.TextureHandle.index;
+	CHECK(ComputeSpriteGeometryKey(alternateTexture) == base);
+	auto vertical = sprite;
+	vertical.FlipY = true;
+	CHECK(ComputeSpriteGeometryKey(vertical) != base);
 
 	SpriteRendererComponent named = sprite;
 	named.SpriteName = "walk_0";

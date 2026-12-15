@@ -2,13 +2,17 @@
 #include "Bridge/EditorSceneQuery.hpp"
 #include "Bridge/EditorSceneEdit.hpp"
 
+#include "Assets/AssetRegistry.hpp"
 #include "Core/Application.hpp"
 #include "Core/Time.hpp"
 #include "DevTools/EditorBridge.hpp"
 #include "Inspector/PropertyJson.hpp"
+#include "Project/ProjectManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Serialization/Path.hpp"
+#include "Serialization/SceneSerializer.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptComponentInspector.hpp"
 #include "Scripting/ScriptSystem.hpp"
@@ -17,6 +21,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <filesystem>
 #include <set>
 
 namespace Funke {
@@ -36,6 +41,36 @@ namespace Funke {
 			return result;
 		}
 
+		// Asset paths inside the project are returned as Assets/..., the form agents pass back to prefab.instantiate.
+		std::string ProjectRelative(std::string path) {
+			if (const FunkeProject* project = ProjectManager::GetCurrentProject(); project && !path.empty()) {
+				std::error_code error;
+				const auto relative = std::filesystem::relative(Path::FromUtf8(path), Path::FromUtf8(project->RootDirectory), error);
+				if (!error && !relative.empty() && *relative.begin() != "..") path = Path::ToUtf8(relative.generic_u8string());
+			}
+			return path;
+		}
+
+		// Null when the entity is not part of a prefab instance. Overrides are computed only on request (edit context).
+		Json::Value PrefabSummary(Scene& scene, EntityHandle handle, bool withOverrides) {
+			const uint64_t guid = static_cast<uint64_t>(scene.GetPrefabGUID(handle));
+			if (scene.GetEntityOrigin(handle) != EntityOrigin::Prefab || guid == 0) return Json::Value();
+			Json::Value result = Json::Value::MakeObject();
+			result.AddMember("guid", std::to_string(guid));
+			result.AddMember("path", ProjectRelative(AssetRegistry::ResolvePath(guid)));
+			const EntityHandle root = SceneSerializer::GetPrefabInstanceRoot(scene, handle);
+			result.AddMember("instanceRootId", std::to_string(scene.GetEntityPersistentID(root != entt::null ? root : handle)));
+			result.AddMember("isInstanceRoot", root == handle);
+			if (withOverrides) {
+				Json::Value overrides = Json::Value::MakeObject(), paths = Json::Value::MakeArray();
+				if (SceneSerializer::ComputeInstanceOverrides(scene, handle, overrides) && overrides.IsObject())
+					for (const auto& [overridePath, _] : overrides.GetMembers()) paths.Append(overridePath);
+				result.AddMember("overrides", std::move(paths));
+				result.AddMember("instanceHasOverrides", root != entt::null && SceneSerializer::HasPrefabInstanceOverrides(scene, root));
+			}
+			return result;
+		}
+
 		std::vector<const ComponentInfo*> Components() {
 			std::vector<const ComponentInfo*> result;
 			SceneManager::GetComponentRegistry().ForEachComponentInfo([&](auto, const ComponentInfo& info) {
@@ -50,7 +85,7 @@ namespace Funke {
 			result.AddMember("path", property.Name);
 			result.AddMember("displayName", property.DisplayName);
 			result.AddMember("type", std::string(ToString(property.Type)));
-			const bool supported = PropertyJson::IsSupported(property.Type);
+			const bool supported = PropertyJson::IsSupported(property);
 			result.AddMember("supported", supported);
 			result.AddMember("readable", supported && static_cast<bool>(property.Get));
 			result.AddMember("writable", supported && static_cast<bool>(property.Set) && !property.Metadata.ReadOnly);
@@ -74,6 +109,14 @@ namespace Funke {
 					options.Append(std::move(item));
 				}
 				result.AddMember("enumValues", std::move(options));
+			}
+			if (property.Metadata.ListItemType != PropertyType::None)
+				result.AddMember("itemType", std::string(ToString(property.Metadata.ListItemType)));
+			if (!property.Metadata.ListItemFields.empty()) {
+				auto columns = Json::Value::MakeObject();
+				for (const auto& column : property.Metadata.ListItemFields)
+					columns.AddMember(column.Name, std::string(ToString(column.Type)));
+				result.AddMember("itemFields", std::move(columns));
 			}
 			result.AddMember("componentType", property.Metadata.ComponentTypeName);
 			result.AddMember("assetKind", static_cast<int>(property.Metadata.AssetKindFilter));
@@ -125,11 +168,11 @@ namespace Funke {
 				Json::Value encoded;
 				bool readable = false;
 				if (include || !property.VariantBranches.empty()) {
-					if (!PropertyJson::IsSupported(property.Type)) error = "unsupported_field_type";
+					if (!PropertyJson::IsSupported(property)) error = "unsupported_field_type";
 					else if (!property.Get) error = "unreadable_property";
 					else {
 						value = property.Get(entity);
-						readable = PropertyJson::Encode(value, encoded, error);
+						readable = PropertyJson::Encode(property, value, encoded, error);
 					}
 				}
 				if (include) {
@@ -293,6 +336,7 @@ namespace Funke {
 					if (entity.HasComponent<ScriptComponent>()) for (const auto& script : entity.GetComponent<ScriptComponent>().Scripts) components.Append("script:" + script.GetClassName());
 					if (entity.HasComponent<ScriptComponent>()) for (const auto& name : entity.GetComponent<ScriptComponent>().ManagedComponents) components.Append("managed:" + name);
 					row.AddMember("components", std::move(components));
+					if (Json::Value prefab = PrefabSummary(*scene, entity.GetHandle(), false); !prefab.IsNull()) row.AddMember("prefab", std::move(prefab));
 					rows.Append(std::move(row));
 					last = id;
 				}
@@ -339,6 +383,9 @@ namespace Funke {
 						}
 					}
 					result.AddMember("components", std::move(components));
+					if (command == "inspect") {
+						if (Json::Value prefab = PrefabSummary(*scene, entity.GetHandle(), !m_Playing); !prefab.IsNull()) result.AddMember("prefab", std::move(prefab));
+					}
 					if (Json::Stringify(result).size() > 1024 * 1024) return Error("query_limit_exceeded", "Select one component or property");
 					return result;
 				}
@@ -382,5 +429,34 @@ namespace Funke {
 			return result;
 		}
 		return Error("scene_not_found", "Query scenes again");
+	}
+
+	Json::Value EditorSceneQuery::PrefabApply(const Json::Value& args, ImGuiEditorLayer& editor) {
+		Refresh();
+		if (!String(args, "editorSessionId").empty() && String(args, "editorSessionId") != m_SessionId) return Error("stale_editor_session", "Pass the current editorSessionId");
+		if (m_Playing || editor.IsPlayModeEntryPending()) return Error("read_only_context", "Applying to a prefab requires Edit mode");
+		for (const auto& [weak, instance] : m_Instances) {
+			if (instance.Id != String(args, "sceneId")) continue;
+			const auto scene = weak.lock();
+			if (!scene || (!String(args, "sceneInstanceId").empty() && String(args, "sceneInstanceId") != instance.Generation)) return Error("stale_scene_instance", "Query scenes again");
+			if (!String(args, "expectedRevision").empty() && String(args, "expectedRevision") != std::to_string(scene->GetRevision())) return Error("revision_conflict", "Scene changed since the query");
+			uint64_t id = 0;
+			const std::string text = String(args, "entityId");
+			const auto parsed = std::from_chars(text.data(), text.data() + text.size(), id);
+			EntityHandle handle = entt::null;
+			if (text.empty() || parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || !scene->TryResolveEntityRef(id, handle) || !scene->IsValid(handle))
+				return Error("entity_not_found", "Entity ID is not present in this scene");
+			bool changed = false;
+			std::string prefabPath, error;
+			if (!editor.BridgeApplyPrefab(*scene, handle, changed, prefabPath, error)) return Error("apply_failed", error);
+			Json::Value result = Json::Value::MakeObject();
+			result.AddMember("formatVersion", 1);
+			result.AddMember("ok", true);
+			result.AddMember("changed", changed);
+			result.AddMember("prefab", ProjectRelative(prefabPath));
+			result.AddMember("revisionAfter", std::to_string(scene->GetRevision()));
+			return result;
+		}
+		return Error("scene_not_found", "Pass an explicit sceneId from scenes");
 	}
 }

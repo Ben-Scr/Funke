@@ -346,6 +346,129 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				};
 				registry.Register<T>(info);
 			}
+			{
+				using T = DistanceJoint2DComponent;
+				ComponentInfo info{ "Distance Joint 2D", "Physics", ComponentCategory::Component };
+				info.serializedName = "DistanceJoint2D";
+				info.properties = JointBaseProperties<T>();
+				const auto springOn = [](const T& j) { return j.EnableSpring; };
+				AppendProperties(info.properties, {
+					JointField<T>("AutoConfigureLength", "Auto Length", &T::AutoConfigureLength, true,
+						Properties::Meta::Tooltip("Measures the length between the anchors when the joint is built.")),
+					JointField<T>("Length", "Length (m)", &T::Length, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return !j.AutoConfigureLength; }).WithDragSpeed(0.01f).WithDragMin(0.0)),
+					JointField<T>("EnableSpring", "Use Spring", &T::EnableSpring, false,
+						Properties::Meta::Tooltip("Off: a rigid rod that ignores limits and motor. On with 0 Hz: a slack rope within the limits.")),
+					JointField<T>("SpringHertz", "Spring Frequency (Hz)", &T::SpringHertz, false,
+						Properties::Meta::EnabledIf<T>(springOn).WithDragSpeed(0.05f).WithDragMin(0.0)),
+					JointField<T>("SpringDampingRatio", "Spring Damping", &T::SpringDampingRatio, false,
+						Properties::Meta::EnabledIf<T>(springOn).WithDragSpeed(0.01f).WithDragMin(0.0)),
+					JointField<T>("EnableLimit", "Use Limits", &T::EnableLimit, false,
+						Properties::Meta::EnabledIf<T>(springOn)),
+					JointField<T>("MinLength", "Min Length (m)", &T::MinLength, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableSpring && j.EnableLimit; }).WithDragSpeed(0.01f).WithDragMin(0.0)),
+					JointField<T>("MaxLength", "Max Length (m)", &T::MaxLength, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableSpring && j.EnableLimit; }).WithDragSpeed(0.01f).WithDragMin(0.0)),
+					JointField<T>("EnableMotor", "Use Motor", &T::EnableMotor, false,
+						Properties::Meta::EnabledIf<T>(springOn)),
+					JointField<T>("MotorSpeed", "Motor Speed (m/s)", &T::MotorSpeed, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableSpring && j.EnableMotor; }).WithDragSpeed(0.05f)),
+					JointField<T>("MaxMotorForce", "Max Motor Force (N)", &T::MaxMotorForce, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableSpring && j.EnableMotor; }).WithDragSpeed(0.1f).WithDragMin(0.0)),
+				});
+				info.serialize = [](Entity e) -> Json::Value {
+					const auto& j = e.GetComponent<T>();
+					Json::Value v = Json::Value::MakeObject();
+					WriteJointBase(e, j, v);
+					v.AddMember("autoConfigureLength", Json::Value(j.AutoConfigureLength));
+					v.AddMember("length", Json::Value(j.Length));
+					v.AddMember("enableSpring", Json::Value(j.EnableSpring));
+					v.AddMember("springHertz", Json::Value(j.SpringHertz));
+					v.AddMember("springDampingRatio", Json::Value(j.SpringDampingRatio));
+					v.AddMember("enableLimit", Json::Value(j.EnableLimit));
+					v.AddMember("minLength", Json::Value(j.MinLength));
+					v.AddMember("maxLength", Json::Value(j.MaxLength));
+					v.AddMember("enableMotor", Json::Value(j.EnableMotor));
+					v.AddMember("motorSpeed", Json::Value(j.MotorSpeed));
+					v.AddMember("maxMotorForce", Json::Value(j.MaxMotorForce));
+					return v;
+				};
+				info.deserialize = [](Entity e, const Json::Value& v) {
+					auto& j = e.GetComponent<T>();
+					const T d{};
+					ReadJointBase(e, v, j);
+					j.AutoConfigureLength = ReadJointBool(v, "autoConfigureLength", d.AutoConfigureLength);
+					j.Length = ReadJointFloat(v, "length", d.Length);
+					j.EnableSpring = ReadJointBool(v, "enableSpring", d.EnableSpring);
+					j.SpringHertz = ReadJointFloat(v, "springHertz", d.SpringHertz);
+					j.SpringDampingRatio = ReadJointFloat(v, "springDampingRatio", d.SpringDampingRatio);
+					j.EnableLimit = ReadJointBool(v, "enableLimit", d.EnableLimit);
+					j.MinLength = ReadJointFloat(v, "minLength", d.MinLength);
+					j.MaxLength = ReadJointFloat(v, "maxLength", d.MaxLength);
+					j.EnableMotor = ReadJointBool(v, "enableMotor", d.EnableMotor);
+					j.MotorSpeed = ReadJointFloat(v, "motorSpeed", d.MotorSpeed);
+					j.MaxMotorForce = ReadJointFloat(v, "maxMotorForce", d.MaxMotorForce);
+				};
+				registry.Register<T>(info);
+			}
+			{
+				using T = WheelJoint2DComponent;
+				ComponentInfo info{ "Wheel Joint 2D", "Physics", ComponentCategory::Component };
+				info.serializedName = "WheelJoint2D";
+				info.properties = JointBaseProperties<T>();
+				AppendProperties(info.properties, {
+					JointField<T>("Axis", "Suspension Axis", &T::Axis, true,
+						Properties::Meta::DragSpeed(0.01f).WithTooltip("Direction the wheel travels on its spring, in this body's frame.")),
+					JointField<T>("EnableSpring", "Use Spring", &T::EnableSpring, false),
+					JointField<T>("SpringHertz", "Spring Frequency (Hz)", &T::SpringHertz, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableSpring; }).WithDragSpeed(0.05f).WithDragMin(0.0)),
+					JointField<T>("SpringDampingRatio", "Spring Damping", &T::SpringDampingRatio, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableSpring; }).WithDragSpeed(0.01f).WithDragMin(0.0)),
+					JointField<T>("EnableLimit", "Use Limits", &T::EnableLimit, false),
+					JointField<T>("LowerTranslation", "Lower Translation (m)", &T::LowerTranslation, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableLimit; }).WithDragSpeed(0.01f)),
+					JointField<T>("UpperTranslation", "Upper Translation (m)", &T::UpperTranslation, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableLimit; }).WithDragSpeed(0.01f)),
+					JointField<T>("EnableMotor", "Use Motor", &T::EnableMotor, false),
+					JointAngle<T>("MotorSpeed", "Motor Speed (deg/s)", &T::MotorSpeed,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableMotor; }).WithDragSpeed(1.0f)),
+					JointField<T>("MaxMotorTorque", "Max Motor Torque (N m)", &T::MaxMotorTorque, false,
+						Properties::Meta::EnabledIf<T>([](const T& j) { return j.EnableMotor; }).WithDragSpeed(0.1f).WithDragMin(0.0)),
+				});
+				info.serialize = [](Entity e) -> Json::Value {
+					const auto& j = e.GetComponent<T>();
+					Json::Value v = Json::Value::MakeObject();
+					WriteJointBase(e, j, v);
+					v.AddMember("axisX", Json::Value(j.Axis.x));
+					v.AddMember("axisY", Json::Value(j.Axis.y));
+					v.AddMember("enableSpring", Json::Value(j.EnableSpring));
+					v.AddMember("springHertz", Json::Value(j.SpringHertz));
+					v.AddMember("springDampingRatio", Json::Value(j.SpringDampingRatio));
+					v.AddMember("enableLimit", Json::Value(j.EnableLimit));
+					v.AddMember("lowerTranslation", Json::Value(j.LowerTranslation));
+					v.AddMember("upperTranslation", Json::Value(j.UpperTranslation));
+					v.AddMember("enableMotor", Json::Value(j.EnableMotor));
+					v.AddMember("motorSpeed", Json::Value(j.MotorSpeed));
+					v.AddMember("maxMotorTorque", Json::Value(j.MaxMotorTorque));
+					return v;
+				};
+				info.deserialize = [](Entity e, const Json::Value& v) {
+					auto& j = e.GetComponent<T>();
+					const T d{};
+					ReadJointBase(e, v, j);
+					j.Axis = { ReadJointFloat(v, "axisX", d.Axis.x), ReadJointFloat(v, "axisY", d.Axis.y) };
+					j.EnableSpring = ReadJointBool(v, "enableSpring", d.EnableSpring);
+					j.SpringHertz = ReadJointFloat(v, "springHertz", d.SpringHertz);
+					j.SpringDampingRatio = ReadJointFloat(v, "springDampingRatio", d.SpringDampingRatio);
+					j.EnableLimit = ReadJointBool(v, "enableLimit", d.EnableLimit);
+					j.LowerTranslation = ReadJointFloat(v, "lowerTranslation", d.LowerTranslation);
+					j.UpperTranslation = ReadJointFloat(v, "upperTranslation", d.UpperTranslation);
+					j.EnableMotor = ReadJointBool(v, "enableMotor", d.EnableMotor);
+					j.MotorSpeed = ReadJointFloat(v, "motorSpeed", d.MotorSpeed);
+					j.MaxMotorTorque = ReadJointFloat(v, "maxMotorTorque", d.MaxMotorTorque);
+				};
+				registry.Register<T>(info);
+			}
 		}
 	}
 
@@ -427,6 +550,10 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					[](const Entity& e) { return e.GetComponent<Rigidbody2DComponent>().GetInterpolate(); },
 					[](Entity& e, bool v) { e.GetComponent<Rigidbody2DComponent>().SetInterpolate(v); },
 					Properties::Meta::Tooltip("Draws the body between its last two physics steps so it moves smoothly at any frame rate (one step behind). Scripts read the exact physics pose in fixed updates.")),
+				Properties::MakeWith<bool>("CompoundChildren", "Compound Children",
+					[](const Entity& e) { return e.GetComponent<Rigidbody2DComponent>().GetCompoundChildren(); },
+					[](Entity& e, bool v) { e.GetComponent<Rigidbody2DComponent>().SetCompoundChildren(v); },
+					Properties::Meta::Tooltip("Colliders on child entities without their own Rigidbody 2D become shapes of this body instead of separate static bodies.")),
 			});
 
 		RegisterComponent<BoxCollider2DComponent>(registry, "Box Collider 2D",
@@ -486,7 +613,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					[](Entity& e, float v) {
 						auto& col = e.GetComponent<BoxCollider2DComponent>();
 						col.SetDensity(v);
-						if (e.HasComponent<Rigidbody2DComponent>()) e.GetComponent<Rigidbody2DComponent>().ApplyMassFromState();
+						if (const Scene* s = e.GetScene()) col.ApplyBodyMass(*s);
 					},
 					Properties::Meta::DragSpeed(0.01f).WithDragMin(0.0)),
 				MakeColliderLayerMask<BoxCollider2DComponent>("LayerMask", "Layer", &Collider2D::GetLayer, &Collider2D::SetLayer),
@@ -553,7 +680,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					[](Entity& e, float v) {
 						auto& col = e.GetComponent<CircleCollider2DComponent>();
 						col.SetDensity(v);
-						if (e.HasComponent<Rigidbody2DComponent>()) e.GetComponent<Rigidbody2DComponent>().ApplyMassFromState();
+						if (const Scene* s = e.GetScene()) col.ApplyBodyMass(*s);
 					},
 					Properties::Meta::DragSpeed(0.01f).WithDragMin(0.0)),
 				MakeColliderLayerMask<CircleCollider2DComponent>("LayerMask", "Layer", &Collider2D::GetLayer, &Collider2D::SetLayer),
@@ -645,7 +772,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					[](Entity& e, float v) {
 						auto& col = e.GetComponent<PolygonCollider2DComponent>();
 						col.SetDensity(v);
-						if (e.HasComponent<Rigidbody2DComponent>()) e.GetComponent<Rigidbody2DComponent>().ApplyMassFromState();
+						if (const Scene* s = e.GetScene()) col.ApplyBodyMass(*s);
 					},
 					Properties::Meta::DragSpeed(0.01f).WithDragMin(0.0)),
 				MakeColliderLayerMask<PolygonCollider2DComponent>("LayerMask", "Layer", &Collider2D::GetLayer, &Collider2D::SetLayer),

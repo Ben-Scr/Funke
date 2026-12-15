@@ -46,6 +46,21 @@ namespace Funke {
         RightTrigger = 5,
     };
 
+    // Identity of the controller in one slot. InstanceId is unique for the whole run and never
+    // reused, but a replugged controller gets a new one. Guid only names the model (bus, vendor,
+    // product, version, name), so identical controllers share it. Serial survives restarts but
+    // most drivers (XInput, many Bluetooth pads) leave it empty. Path is driver-specific.
+    struct GamepadDeviceInfo {
+        uint32_t InstanceId = 0;
+        int Slot = -1;
+        std::string Name;
+        std::string Guid;
+        std::string Serial;
+        std::string Path;
+        uint16_t VendorId = 0;
+        uint16_t ProductId = 0;
+    };
+
     // Values are stable for C#.
     enum class TouchPhase : std::uint8_t {
         Began      = 0,
@@ -113,6 +128,14 @@ namespace Funke {
         // Apply your own deadzone — Input does no shaping here so the
         // raw values stay available for analog gameplay use.
         static float GetGamepadAxis(GamepadAxis axis, int gamepadIndex = 0);
+        // 0 when the slot is empty. A slot keeps its controller until it is removed; slots are not compacted.
+        static uint32_t GetGamepadInstanceId(int gamepadIndex);
+        static bool GetGamepadDeviceInfo(int gamepadIndex, GamepadDeviceInfo& outInfo);
+        // -1 when no slot holds the instance.
+        static int FindGamepadSlot(uint32_t instanceId);
+        // Called after a controller got a slot and before a removed one gives its slot up (info still readable).
+        using GamepadConnectionListener = void (*)(bool connected, uint32_t instanceId, int slot);
+        static void SetGamepadConnectionListener(GamepadConnectionListener listener);
 
 		// WASD/arrows; falls back to the first connected gamepad's D-pad or left stick (deadzoned).
 		static Vec2 GetAxis();
@@ -204,8 +227,10 @@ namespace Funke {
             std::array<bool, k_GamepadButtonCount> CurrentButtons{};
             std::array<bool, k_GamepadButtonCount> PreviousButtons{};
             std::array<float, k_GamepadAxisCount> Axes{};
+            GamepadDeviceInfo Info;
         };
         std::array<GamepadState, k_MaxGamepads> m_Gamepads{};
+        static GamepadConnectionListener s_GamepadConnectionListener;
 
         SDL_Sensor* m_Accelerometer = nullptr;
         SDL_Sensor* m_Gyroscope = nullptr;

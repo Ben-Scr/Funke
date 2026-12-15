@@ -23,7 +23,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && inputs.platforms || 'all' }}-${{ inputs.linux_core_only && 'core' || 'full' }}
+  # A manual validation must not cancel the required push checks on the same ref.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.platforms || 'all' }}-${{ inputs.linux_core_only && 'core' || 'full' }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
@@ -50,14 +51,14 @@ jobs:
           exit 1
 
   script-tests:
-    if: ${{ !inputs.linux_core_only }}
+    if: ${{ !inputs.linux_core_only && inputs.platforms != 'macos' }}
     name: Script tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-24.04"]' || inputs.platforms == 'macos' && '["macos-15"]' || inputs.platforms == 'posix' && '["ubuntu-24.04","macos-15"]' || '["windows-2022","ubuntu-24.04","macos-15"]') }}
+        os: ${{ fromJSON((inputs.platforms == 'linux' || inputs.platforms == 'posix') && '["ubuntu-24.04"]' || '["windows-2022","ubuntu-24.04"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -74,7 +75,7 @@ jobs:
 
       - name: Release, platform builder, packaging and Web preview tests
         id: scripts
-        run: python scripts/ci/run_script_tests.py --output test-results/python.json
+        run: &script-tests-command python scripts/ci/run_script_tests.py --output test-results/python.json
 
 
       - name: Record per-lane CI evidence
@@ -95,14 +96,14 @@ jobs:
           if-no-files-found: error
 
   managed-tests:
-    if: ${{ !inputs.linux_core_only }}
+    if: ${{ !inputs.linux_core_only && inputs.platforms != 'macos' }}
     name: C# tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.platforms == 'linux' && '["ubuntu-24.04"]' || inputs.platforms == 'macos' && '["macos-15"]' || inputs.platforms == 'posix' && '["ubuntu-24.04","macos-15"]' || '["windows-2022","ubuntu-24.04","macos-15"]') }}
+        os: ${{ fromJSON((inputs.platforms == 'linux' || inputs.platforms == 'posix') && '["ubuntu-24.04"]' || '["windows-2022","ubuntu-24.04"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -117,7 +118,7 @@ jobs:
       # ScriptCore's Release|x64 configuration properties.
       - name: C# ScriptCore Tests
         id: managed
-        run: dotnet test Tests/Funke-ScriptCore-Tests/Funke-ScriptCore-Tests.csproj -c Release -p:PlatformTarget=AnyCPU --nologo --logger trx --results-directory test-results
+        run: &managed-tests-command dotnet test Tests/Funke-ScriptCore-Tests/Funke-ScriptCore-Tests.csproj -c Release -p:PlatformTarget=AnyCPU --nologo --logger trx --results-directory test-results
 
       - name: Upload C# Test Results
         if: always()
@@ -198,12 +199,17 @@ jobs:
         env:
           FUNKE_SIGNING_CERTIFICATE_BASE64: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_BASE64 }}
           FUNKE_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_PASSWORD }}
+          FUNKE_SIGNING_PUBLISHER: ${{ vars.FUNKE_SIGNING_PUBLISHER }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_CERTIFICATE_BASE64)) {
-            throw 'Tagged releases require the FUNKE_SIGNING_CERTIFICATE_BASE64 secret.'
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_CERTIFICATE_BASE64 secret.'
           }
           if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_CERTIFICATE_PASSWORD)) {
-            throw 'Tagged releases require the FUNKE_SIGNING_CERTIFICATE_PASSWORD secret.'
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_CERTIFICATE_PASSWORD secret.'
+          }
+          # The final artifacts are verified against this certificate CN, not just any trusted signer.
+          if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_PUBLISHER)) {
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_PUBLISHER variable (signer CN).'
           }
           try {
             [Convert]::FromBase64String($env:FUNKE_SIGNING_CERTIFICATE_BASE64) | Out-Null
@@ -382,6 +388,11 @@ jobs:
       - name: Windows Export With Bundled .NET
         run: python scripts/ci/desktop_export_smoke_test.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe
 
+      - name: Windows 2D Release export size and startup
+        shell: pwsh
+        timeout-minutes: 45
+        run: scripts/benchmarks/MeasureLeanExports.ps1 -ProbeScript
+
       - name: Packaged Launcher + Editor Smoke Tests
         id: installed_apps
         shell: pwsh
@@ -420,6 +431,7 @@ jobs:
           $arguments = @{ ArchivePath = $archive; ChecksumPath = "$archive.sha256" }
           if ('${{ needs.release-policy.outputs.sign_release }}' -eq 'true') {
             $arguments.RequireSignature = $true
+            $arguments.ExpectedPublisher = '${{ vars.FUNKE_SIGNING_PUBLISHER }}'
           }
           scripts/VerifyRelease.ps1 @arguments
 
@@ -444,6 +456,18 @@ jobs:
       - name: Verify Installer Selection, Upgrade and Uninstall
         shell: pwsh
         run: scripts/ci/installer_smoke_test.ps1 -InstallerPath "bin/installer/FunkeSetup-${{ steps.build_metadata.outputs.version }}-Windows-x64.exe"
+
+      # The uploaded setup is the final packed artifact: check its checksum, chain, publisher and timestamp.
+      - name: Verify Installer Checksum and Signature
+        shell: pwsh
+        run: |
+          $installer = 'bin/installer/FunkeSetup-${{ steps.build_metadata.outputs.version }}-Windows-x64.exe'
+          $arguments = @{ ArchivePath = $installer; ChecksumPath = "$installer.sha256" }
+          if ('${{ needs.release-policy.outputs.sign_release }}' -eq 'true') {
+            $arguments.RequireSignature = $true
+            $arguments.ExpectedPublisher = '${{ vars.FUNKE_SIGNING_PUBLISHER }}'
+          }
+          scripts/VerifyRelease.ps1 @arguments
 
       - name: Upload Windows Installer
         uses: actions/upload-artifact@v4
@@ -701,6 +725,13 @@ jobs:
           ./bin/Release-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests
           ./bin/Release-linux-x86_64/Funke-Editor-Tests/Funke-Editor-Tests
 
+      # Evidence for the Linux-x64 `native-reject-before-load` matrix cases (.funkeabi fingerprint via dladdr).
+      - name: Linux native package rejection before load
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          ./bin/Release-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests --success \
+            --test-case="Release compatibility matrix cases hold,PackageHost fingerprints the loaded engine library file"
+
       - name: Managed and native job lifetime integration
         if: ${{ !inputs.linux_core_only }}
         run: |
@@ -743,13 +774,13 @@ jobs:
           make config=dist verbose=1 -j"$(nproc)" Funke-Runtime
           make config=release verbose=1 -j"$(nproc)" Funke-Engine Funke-Managed Funke-Runtime Funke-Editor Funke-CLI Funke-Launcher
 
-      # web-export-smoke stages its Web exports with this funke (tar keeps the executable bits);
-      # `funke create` copies Funke-ScriptCore from the sibling bin folder into each project.
+      # Keep the sibling paths used by `funke create` for ScriptCore and `funke build` for SDK licenses.
       - name: Pack funke CLI for the Web export lane
         if: ${{ !inputs.linux_core_only }}
         run: |
           test -f bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
-          tar -C bin/Release-linux-x86_64 -czf "$RUNNER_TEMP/funke-cli-linux-x64.tar.gz" Funke-CLI Funke-ScriptCore
+          tar -C bin/Release-linux-x86_64 -czf "$RUNNER_TEMP/funke-cli-linux-x64.tar.gz" \
+            Funke-CLI Funke-ScriptCore Funke-Launcher/EngineSDK/Licenses
 
       - name: Upload funke CLI for the Web export lane
         if: ${{ !inputs.linux_core_only }}
@@ -1099,14 +1130,14 @@ jobs:
 
   macos-build:
     if: ${{ !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'linux') }}
-    needs: [script-tests, release-policy]
+    needs: [release-policy]
     environment:
       name: ${{ needs.release-policy.outputs.sign_release == 'true' && 'macos-release-signing' || 'unsigned-ci' }}
       deployment: ${{ needs.release-policy.outputs.sign_release == 'true' }}
     # Apple Silicon. Builds the engine, editor, launcher and CLI natively (Dawn on Metal) and runs the
     # doctest suites. Public DMG installers require Developer ID signing and notarization.
-    # macOS 15 supplies Clang 17; Dawn's aggregate CTAD needs that compiler generation.
-    runs-on: macos-15
+    # Dawn needs Clang 17 or newer. Keep the deployment target independent of the runner image.
+    runs-on: macos-26
     env:
       MACOSX_DEPLOYMENT_TARGET: "15.0"
 
@@ -1146,7 +1177,7 @@ jobs:
             External/dawn/third_party/**/LICENSE*
             External/dawn/third_party/**/NOTICE*
             External/dawn/third_party/**/COPYING*
-          key: dawn-v5-macos-15-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
+          key: dawn-v5-macos-26-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
 
       - name: Validate Dawn artifacts
         id: validate-dawn
@@ -1198,6 +1229,15 @@ jobs:
         id: native_engine
         shell: bash
         run: ./bin/Release-macosx-arm64/Funke-Engine-Tests/Funke-Engine-Tests 2>&1 | tee ci-logs/macos-engine-tests.log
+
+      # Evidence for the macOS-arm64 `native-reject-before-load` matrix cases (.funkeabi fingerprint via dladdr).
+      - name: macOS native package rejection before load
+        shell: bash
+        run: |
+          set -o pipefail
+          ./bin/Release-macosx-arm64/Funke-Engine-Tests/Funke-Engine-Tests --success \
+            --test-case="Release compatibility matrix cases hold,PackageHost fingerprints the loaded engine library file" \
+            2>&1 | tee ci-logs/macos-native-package-rejection.log
 
       - name: macOS Editor Tests
         id: native_editor
@@ -1303,6 +1343,45 @@ jobs:
           path: dist-installer/*
           if-no-files-found: error
 
+      # Use one Apple Silicon runner. Keep the AnyCPU test build out of the packaged binaries.
+      - name: macOS script tests
+        if: ${{ !cancelled() }}
+        id: scripts
+        timeout-minutes: 10
+        run: *script-tests-command
+
+      - name: macOS C# ScriptCore tests
+        if: ${{ !cancelled() }}
+        id: managed
+        timeout-minutes: 15
+        run: *managed-tests-command
+
+      - name: Upload macOS C# test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CSharp-Tests-macos-26
+          path: test-results/*.trx
+          if-no-files-found: warn
+
+      - name: Record macOS script and managed test evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+        run: |
+          python scripts/ci/check_ci_evidence.py --capture-lane script-tests/macos-26 --results test-results/python.json --output ci-evidence/scripts/lane.json
+          python scripts/ci/check_ci_evidence.py --capture-lane managed-tests/macos-26 --results test-results --output ci-evidence/managed/lane.json
+
+      - name: Upload macOS script and managed test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-macos-tests
+          path: |
+            ci-evidence/scripts/lane.json
+            ci-evidence/managed/lane.json
+            test-results/python.json
+          if-no-files-found: error
 
       - name: Record per-lane CI evidence
         if: always()
@@ -1364,10 +1443,16 @@ jobs:
         timeout-minutes: 15
         run: |
           sudo apt-get -o Acquire::Retries=2 update
-          sudo apt-get -o Acquire::Retries=2 install -y ninja-build
+          sudo apt-get -o Acquire::Retries=2 install -y ninja-build libvulkan1
           python -m pip install Pillow
           npm install --prefix "$RUNNER_TEMP/funke-browser" "playwright-core@$PLAYWRIGHT_VERSION"
-          google-chrome --version
+          # Use the browser and SwiftShader shipped together for this Playwright revision.
+          export NODE_PATH="$RUNNER_TEMP/funke-browser/node_modules"
+          node "$NODE_PATH/playwright-core/cli.js" install --no-shell chromium
+          chrome=$(node -p "require('playwright-core').chromium.executablePath()")
+          "$chrome" --version
+          test -s "$(dirname "$chrome")/vk_swiftshader_icd.json"
+          echo "WEB_CHROME=$chrome" >> "$GITHUB_ENV"
           cmake --version
           ninja --version
 
@@ -1427,13 +1512,20 @@ jobs:
           tar -C bin/Release-linux-x86_64 -xzf "$RUNNER_TEMP/funke-cli/funke-cli-linux-x64.tar.gz"
           bin/Release-linux-x86_64/Funke-CLI/funke --version
           test -f bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
+          licenses=bin/Release-linux-x86_64/Funke-Launcher/EngineSDK/Licenses
+          test -s "$licenses/Funke/LICENSE.txt"
+          test -s "$licenses/Funke/THIRD_PARTY_LICENSES.md"
+          test -s "$licenses/DotNet/ThirdPartyNotices.txt"
 
       - name: Web exports in headless Chrome on SwiftShader
         id: web
         timeout-minutes: 120
         run: |
+          export VK_DRIVER_FILES="$(dirname "$WEB_CHROME")/vk_swiftshader_icd.json"
+          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+          export DEBUG=pw:browser
           python3 scripts/ci/web_smoke_lane.py --work-dir "$RUNNER_TEMP/websmoke" --adapter software \
-            --browser-channel chrome --node-path "$RUNNER_TEMP/funke-browser/node_modules" \
+            --browser-executable "$WEB_CHROME" --browser-arg=--use-gl=angle --node-path "$RUNNER_TEMP/funke-browser/node_modules" \
             --funke bin/Release-linux-x86_64/Funke-CLI/funke --build-evidence --expected-commit "$GITHUB_SHA"
 
       - name: Save Web platform cache
@@ -1495,7 +1587,8 @@ jobs:
           if-no-files-found: error
 
   ci-evidence:
-    if: always()
+    # Report upstream failures, but a superseded run cannot supply complete evidence.
+    if: ${{ !cancelled() }}
     needs: [script-tests, managed-tests, windows-build, windows-standalone, linux-build, linux-instrumentation, macos-build, web-export-smoke]
     runs-on: ubuntu-latest
     steps:

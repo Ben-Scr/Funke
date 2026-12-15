@@ -30,6 +30,24 @@ class PhysicsModuleTests(unittest.TestCase):
             path.write_text(json.dumps(data), encoding="utf-8")
             self.assertEqual(BuildRequest.load(path).modules, [])
 
+    def test_native_script_cache_isolation_and_defines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "request.json"
+            data = dict(protocol=1, engineRoot=directory, projectRoot=directory, projectName="Native",
+                        contentDir=directory, outputDir=directory, scripting=[], nativeScripts=True,
+                        nativeDefines=["GAME_BUILD"])
+            path.write_text(json.dumps(data), encoding="utf-8")
+            first = BuildRequest.load(path)
+            self.assertIn("-DFUNKE_NATIVE_SCRIPT_DEFINES=GAME_BUILD", first.cmake_module_args())
+            self.assertIn("-DFUNKE_NATIVE_SCRIPT_ROOT=" + Path(directory).resolve().as_posix(), first.cmake_module_args())
+            data["projectRoot"] = directory + "/another"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            self.assertNotEqual(first.modules_key, BuildRequest.load(path).modules_key)
+            data["nativeDefines"] = ["BAD;SECOND"]
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(BuilderError):
+                BuildRequest.load(path)
+
     def test_script_languages_default_to_all_and_reject_unknown_names(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "request.json"
@@ -58,6 +76,26 @@ class PhysicsModuleTests(unittest.TestCase):
         for invalid in ("csharp", ["lua"], [1], None):
             with self.assertRaises(BuilderError):
                 resolve_scripting(invalid)
+
+    def test_text_shaping_is_optional_and_has_its_own_player_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "request.json"
+            data = dict(protocol=1, engineRoot=directory, projectRoot=directory,
+                        projectName="Text", contentDir=directory, outputDir=directory,
+                        moduleRequirementsVersion=2, modules=["Funke.2D"], scripting=["csharp"])
+            path.write_text(json.dumps(data), encoding="utf-8")
+            legacy = BuildRequest.load(path)
+            self.assertTrue(legacy.text_shaping)
+            self.assertEqual(legacy.modules_key, "v2-2d-nobolt")
+            data["textShaping"] = False
+            path.write_text(json.dumps(data), encoding="utf-8")
+            lean = BuildRequest.load(path)
+            self.assertEqual(lean.modules_key, "v2-2d-nobolt-notextshaping")
+            self.assertEqual(lean.cmake_module_args(), legacy.cmake_module_args() + ["-DFUNKE_WITH_TEXTSHAPING=OFF"])
+            data["textShaping"] = "false"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaises(BuilderError):
+                BuildRequest.load(path)
 
     def test_nine_selections_have_distinct_versioned_caches(self):
         keys = set()

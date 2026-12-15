@@ -330,6 +330,102 @@ Binding. Aktionen innerhalb einer Map bleiben unabhängig. Globale Shortcuts
 können oberhalb mit `consume: false` stehen. Gamepad-Controls sind an den
 Spielerslot gebunden. Dispose/Remove lösen die Routerzugehörigkeit wieder auf.
 
+## INP-009 — Visueller Action-Map-Editor mit Test und Capture
+
+Stand 13. Dezember 2026, Paketquellstand **Funke.Input 0.2.0 (unveröffentlicht)**.
+Das vorhandene Fenster **Tools › Input › Input Actions** wurde erweitert: Anzeigenamen
+(`displayName`, Laufzeit `InputAction.DisplayName`), Chord-Modifier, Ansichtsauswahl
+**Maps and bindings / Problems / Test**, Problemliste (fehlende/unbekannte Controls,
+inkompatible Bindingarten, doppelte Namen/IDs, Aktionen ohne Bindings, Konflikte innerhalb
+einer Map; Konflikte über Maps als Hinweise), Rückfrage vor Typwechseln mit Liste der zu
+entfernenden Bindings, Reparaturöffnen ungültiger Dateien, Sitzungswiederherstellung nach
+Skript-Reload und die Konsolensteuerung `input.editor`. Der Test läuft auf einer eigenen
+Eingabequelle; Capture schlägt nur vor (`ApplyOnComplete = false`), **Apply** behält die
+Binding-ID. Neu in der Engine: `EditorGUI.IsWindowFocused`, `GetKey`, `GetMouseButton`,
+`IsGamepadConnected`, `GetGamepadButton`, `GetGamepadAxis`, `MouseDelta`, `MouseWheel`
+über neue Querycodes des bestehenden `EditorGUI_Query` (keine Interop-Layoutänderung);
+sie lesen nur bei Fensterfokus. `FUNKE_EDITOR_OPEN=script:<Typ>` öffnet Skriptfenster
+für automatisierte Läufe.
+
+Nachweise:
+
+- `tests/Funke.Input.Tests` (Paketrepo): **327/327 bestanden**, davon 10 neu in
+  `EditorMapAuthoringTests.cs` (WASD/Controller-Map erstellen, speichern, neu laden,
+  am FakeInputSource fahren; Undo/Redo/Reload erhalten IDs und Defaults; fehlende
+  Controls; Typwechsel; Konfliktdeduplizierung; Test-/Capture-Sitzung).
+- `Tests/Funke-ScriptCore-Tests` Filter `EditorGUIControlsTests`: 7/7, davon 2 neu.
+- Echter Editorlauf (Release, `Run.ps1 -OpenWindow script:…`, Wegwerfprojekt
+  `bin-int/_agent/InputMapEditor`): Map `Player` (Move: WASD + linker Stick, Jump: Space +
+  Gamepad A, Fire: Maus links + rechter Trigger) per `input.editor` erstellt, gespeichert und
+  als DataAsset exportiert. Im Play-Modus las ein Spielskript nur das exportierte Asset:
+  W → `Move=(0,1)`, Space → `Jump=True`, synthetisches Gamepad (`funke-test`) → `Move=(1,0)`,
+  `Jump=True`, `Fire=True`; danach Profil `agentprofile` gespeichert und geladen → Jump auf J.
+  Typwechsel Jump → Vector2 mit Rückfrage, Undo/Redo und Reload behielten die IDs.
+  Screenshots per PrintWindow: Typwechselrückfrage, Testansicht mit wartendem Capture,
+  Problemliste einer defekten Datei.
+
+Grenzen: Klicks und echte Tastatur-/Controllereingaben im Fenster wurden nicht ausgeführt
+(keine Computerbedienung). Die Bridge injiziert Eingaben nur im Play-Modus; dabei hatte die
+Game View den Fokus und das Fenster ignorierte die Taste (Capture blieb wartend). Die
+Fokusabgrenzung „Fenster liest, Spiel nicht" beruht auf der Codebedingung
+(`ScriptBindings::IsScriptInputEnabled` nur bei Game-View-Fokus) und Unit-Tests, nicht auf
+einem Bedienlauf mit echtem Controller.
+
+## INP-007 — Stabile Controllerzuordnung und Join-on-Press
+
+**Gerätekennungen (SDL3, geprüft im Quelltext von `External/SDL`):**
+
+| Kennung | Stabil | Grenze |
+|---|---|---|
+| `InstanceId` (`SDL_JoystickID`) | eindeutig für den ganzen Lauf, nie wiederverwendet | nach Abziehen/Anstecken neu |
+| `Guid` | über Neustarts | nur das Modell (Bus, Vendor, Product, Version, Namens-CRC); zwei gleiche Controller teilen ihn |
+| `Serial` | über Neustarts und Replugs | meist leer (XInput, viele Bluetooth-Pads); vorhanden u. a. bei einigen HIDAPI-Treibern |
+| `Path` | treiberabhängig | kann sich mit dem Port ändern; keine dauerhafte Identität |
+
+Eine dauerhafte Identität eines einzelnen Geräts gibt es nur über `Serial`. Gleicher Name oder GUID
+belegt kein bestimmtes Gerät.
+
+**Engine:** `Input::GetGamepadInstanceId`, `GetGamepadDeviceInfo`, `FindGamepadSlot` und ein
+Verbindungs-Listener; C# `Input.GetGamepadInstanceId`, `Input.GetGamepadDevice(slot)` (`GamepadDevice`:
+InstanceId, Slot, Name, Guid, Serial, Path, VendorId, ProductId) sowie die Ereignisse
+`Input.GamepadConnected`/`GamepadDisconnected` (Interop-Layout 77). Slots werden nicht verdichtet; ein neuer
+Controller belegt den ersten freien Slot. `--input-script`/Editor Bridge akzeptieren `"index": 0..3` für bis
+zu vier virtuelle Controller mit gleichem Namen und gleicher GUID.
+
+**Paket (Funke.Input, Quellstand):** `PlayerInputManager` legt pro Spieler eigene Maps über eine Factory an
+und ordnet Geräte oberhalb der Slots zu:
+
+- Join-on-Press (`JoinButtons` auf freien Controllern, `JoinKeys` für Tastatur/Maus), `Join`/`Leave`,
+  optionaler `LeaveButton`; Ereignisse `PlayerJoined`, `PlayerLeft`, `GamepadLost`, `GamepadAssigned`,
+  `ActiveDeviceChanged`, `UnclaimedGamepadPressed`, `GamepadConnected`/`GamepadDisconnected`.
+- Abziehen: Spielerindex, Maps und Profil bleiben; die Maps lesen keinen Controller mehr und ihr
+  Action-Zustand wird verworfen (kein `WasReleased`, Interaktionen und Rebinding abgebrochen).
+- Wiederanstecken: gleiche `Serial` → derselbe Spieler; ohne Serial nur bei `ReconnectPolicy.SameModel`
+  und genau einem wartenden Spieler mit gleicher GUID. Mehrdeutige Fälle werden nie geraten:
+  `UnclaimedGamepadPressed` liefert die Kandidaten, das Spiel ruft `AssignGamepad`. Wartet genau ein
+  Spieler, übernimmt ein Join-Knopfdruck den Controller (`ClaimOnPress`).
+- Maps sind an die Instanz-ID gepinnt (`InputActionMap.GamepadInstanceId`): belegt ein anderer Controller
+  den alten Slot, bevor `Update` lief, liest die Map keinen Controller.
+- Einzelspieler: `AutoSwitchDevices` (nur `maxPlayers: 1`) – Tastatur/Maus und alle Controller,
+  zuletzt benutztes Gerät als `ActiveDevice`.
+- Rebinding: jeder Spieler hat eigene Maps und das Profil `player-N` (`InputPlayer.Save/LoadBindingOverrides`);
+  geteilte Map-Instanzen werden abgelehnt, Captures lesen nur Geräte des Spielers.
+
+**Nachweise (14. Dezember 2026):** 333/333 `tests/Funke.Input.Tests` (16 neue Fälle in
+`PlayerAssignmentTests.cs`: Join-Reihenfolge zweier gleicher Controller, gehaltener Knopf beim Anstecken,
+Abziehen mit gehaltener Action, Replug, zwei wartende gleiche Controller, Serial-Zuordnung, `SerialOnly`,
+fremder Controller im alten Slot, Leave, Tastatur-Join, Einzelspieler-Wechsel, Rebinding pro Spieler,
+Abziehen während Rebinding, geteilte Maps). Engine-Doctests `*RunAutomation*` u. a. 51/51. Nativer
+Runtime-Lauf mit echtem SDL-Hotplug über zwei bzw. drei virtuelle Controller
+(`bin-int/_agent/InputJoin`, `join.input.json`): Join in Drückreihenfolge, Abziehen mit gehaltenem
+`Fire` → sofort `False`, Replug mit neuer Instanz-ID → derselbe Spieler, beide abgezogen → neuer
+Controller nicht automatisch zugeordnet, `UnclaimedGamepadPressed` mit zwei Kandidaten,
+Tastatur-Join als dritter Spieler.
+
+**Ausstehender Praxistest:** Beim Lauf meldete SDL keinen physischen Controller. Abziehen/Anstecken
+echter Geräte, zwei gleiche physische Controller und die Serial-Angaben realer Treiber sind noch nicht
+geprüft.
+
 ## NET-002 — Transform-Guards bis in die native Spielwelt abgenommen
 
 Zwei exportierte Windows-Spielprozesse (`funke build --development`, UDP über Loopback): Ein Client bewegt
@@ -355,3 +451,76 @@ Szenenwechsel während des Ladens, Timeout, fehlende Szene; UDP und WebSocket) u
 exportierter Spiele (Host + Client, Dedicated Server + Client, Join nach dem Wechsel auf Arena, gemeinsamer
 Wechsel zurück auf Lobby, Spieler nur in der aktiven Szene): `tests/Funke.Networking.SceneSync/Run-SceneSync.ps1`,
 `packages/Funke.Networking/Tests/Evidence/2026-12-08-scene-sync.json`.
+
+## NET-008 — Vorhersage auf einer Achse
+
+Der unveröffentlichte Paketquellstand von `Funke.Networking` enthält `Source/AxisPrediction.cs`. Pro Spieler
+und Verbindung gibt es einen `AxisServer` und eine `AxisPrediction`. Bei 30 Hz akzeptiert der Server nur
+Richtungen −1, 0 oder 1 vom zugeordneten Absender. Er bestätigt pro Tick höchstens einen Schritt von
+100 mm und kann ihn blockieren. Die jüngste zulässige Sequenz gewinnt, Lücken verfallen, fehlende Eingaben
+bedeuten Stillstand. Ein schnellerer Client kann keine weiteren Serverschritte erzwingen.
+
+Der Client setzt auf den bestätigten Stand zurück und wiederholt nur offene Eingaben. Bei 32 offenen
+Schritten wartet die Simulation und wiederholt die letzte Sendung. Alte Bestätigungen werden verworfen.
+Ein Teleport erhöht die Epoche und verwirft den bisherigen Verlauf. Nur die Anzeige glättet Korrekturen.
+Keine allgemeine Rücksimulation von Box2D, Jolt, Kollisionen oder anderen Spielern.
+
+Zweiprozessprüfung unter Windows x64 mit .NET 10 über UDP-Loopback. Je 180 Eingabeticks, jeder 23. Schritt
+serverseitig blockiert, anschließend 32 Ticks zum Abgleich. Der Test verzögert und verwirft dekodierte
+Nachrichten in beiden Richtungen unabhängig. Eine zuverlässige Taktbarriere hält die virtuelle Zeit synchron.
+Die Abweichung vergleicht Simulation und tatsächliche Serverposition desselben Ticks nach Verarbeitung
+der fälligen Nachrichten. Die Korrekturen zählen auch den abschließenden Abgleich.
+
+| Einwegverzögerung ± Jitter in Ticks | Verlust je Richtung | Offene Schritte max. | Korrekturen | Mittel / Maximum (mm) | Endabweichung (mm) |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0 % | 1 | 7 | 0 / 0 | 0 |
+| 2 ± 1 | 5 % | 7 | 54 | 249,4 / 400 | 0 |
+| 5 ± 3 | 25 % | 18 | 41 | 615,6 / 1500 | 0 |
+| 9 ± 2 | 40 % | 29 | 39 | 1003,3 / 1900 | 0 |
+
+## NET-009 — Historische Kreisabfragen
+
+`Source/CircleHistory.cs` kopiert pro Servertick aktive Kreise in einen Ring aus sieben Frames.
+`Contains` prüft einen serverseitig validierten Punkt gegen den damaligen Radius und Mittelpunkt,
+ohne die Physikwelt zu verändern. Der Server bestimmt die erwartete Einwegverzögerung unabhängig vom
+Client. Nur der dazu passende Tick wird akzeptiert, höchstens sechs Ticks (200 ms) zurück.
+Das begrenzt den Nachteil für andere Spieler, kann bei Jitter aber gültige Anfragen verwerfen.
+Der Test kennt die emulierte Verzögerung genau. Im Spiel muss der Server sie selbst schätzen.
+Ein fehlender Tick, ein Despawn oder eine geänderte Generation unterbrechen den Verlauf. Bei Teleports
+und Wiederverwendung einer ID muss das Spiel die Generation erhöhen. Pro Welt einen eigenen Ring verwenden.
+
+Bis zu sieben lineare Suchen pro Anfrage. Bei 32 Plätzen sind es 4508 Byte Array-Nutzdaten, zusätzlich
+fallen Objektköpfe und Felder an. Obergrenze 4096 Kreise je Frame. In den vier Profilen wurden
+180/175/104/0 gültige Punkte erkannt und 0/0/29/106 zu alte Anfragen verworfen. Alle 594 verschobenen
+Zeitangaben wurden abgelehnt. Keine Interpolation, Sichtprüfung oder kontinuierliche Kollisionserkennung.
+
+Reproduktion für NET-008 und NET-009 im Repository der Paketregistrierung mit
+`dotnet run -c Release --project tests/Funke.Networking.MotionTests`.
+Messwerte in `packages/Funke.Networking/Tests/Evidence/2026-12-14-motion.json`.
+Die Pakettests in `PredictionTests.cs` prüfen zusätzlich Überlauf, Teleports, Generationen und Größenwechsel.
+
+## NET-010 — Verschlüsselte Verbindungen
+
+Für private Spielrunden schützt die Verbindung Anmeldedaten, Chat, Eingaben und Spielzustand bis zum
+authentifizierten Endpunkt. `NetworkSettings.RequireEncryption` verlangt am Client eine explizite
+`quic://host:port`- oder `wss://`-Adresse. Keine automatische Rückkehr zu Klartext. Am Server benötigt
+diese Einstellung `QuicServerCertificate` mit privatem Schlüssel und `WebSocketPort = 0`.
+Schlüssel und kurzlebige Anmeldedaten außerhalb des Projekts aufbewahren. Spielzugang und Berechtigungen
+müssen nach der Transportprüfung separat geprüft werden.
+
+`Source/Internal/QuicTransport.cs` verwendet [System.Net.Quic](https://learn.microsoft.com/en-us/dotnet/fundamentals/networking/quic/quic-overview)
+an Stelle von LiteNetLib auf dem UDP-Port. TLS 1.3, Schlüssel und Schutz gegen doppelte Pakete liegen
+beim QUIC-Stack gemäß [RFC 9001](https://www.rfc-editor.org/rfc/rfc9001.html). Erst nach dem Handshake
+öffnet der Client einen geordneten bidirektionalen Stream. `SupportsUnreliable` ist falsch. Neue Verbindungen
+erhalten eigene Warteschlangen, IDs und eine neue Zulassungsprüfung. Spielaktionen über mehrere Sitzungen
+hinweg erfordern eigene Anforderungs-IDs. Keine LAN-Erkennung oder RTT-Messung für QUIC.
+
+Browser nutzen WebSocket. Für WSS terminiert ein TLS-Proxy auf demselben Rechner die Verbindung.
+Das Backend auf `127.0.0.1` bleibt unverschlüsselt und meldet das entsprechend. Zusammen mit QUIC setzt
+dieser Mischbetrieb am Server explizit `WebSocketLoopbackOnly = true` und `RequireEncryption = false` voraus.
+Der Client kann weiterhin Verschlüsselung verlangen. LiteNetLib und direktes WS bleiben Klartext.
+
+Lokale Abnahme in `SecureTransportTests.cs` mit echten Windows-Sockets und kurzlebigen Testzertifikaten.
+Geprüft wurden QUIC und WSS mit vertrauenswürdigem und unbekanntem Zertifikat, Verbindungsabbruch,
+Spielablehnung trotz TLS, veraltete Verbindung nach Wiederanmeldung und paralleler QUIC-/Proxybetrieb.
+145 Pakettests bestanden. Keine externe Bereitstellung, Browser-, Mobil- oder Internetmessung.

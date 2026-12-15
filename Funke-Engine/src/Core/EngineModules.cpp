@@ -77,10 +77,11 @@ namespace Funke {
 
 	std::optional<EngineModule> EngineModules::GetSerializedPhysicsModule(std::string_view component) {
 		for (const auto name : { "Rigidbody2D", "BoxCollider2D", "CircleCollider2D", "PolygonCollider2D",
-			"RevoluteJoint2D", "PrismaticJoint2D", "WeldJoint2D" }) {
+			"RevoluteJoint2D", "PrismaticJoint2D", "WeldJoint2D", "DistanceJoint2D", "WheelJoint2D" }) {
 			if (component == name) return EngineModule::Physics2D;
 		}
-		for (const auto name : { "Rigidbody3D", "BoxCollider3D", "SphereCollider3D", "CapsuleCollider3D", "MeshCollider3D" }) {
+		for (const auto name : { "Rigidbody3D", "BoxCollider3D", "SphereCollider3D", "CapsuleCollider3D", "MeshCollider3D",
+			"FixedJoint3D", "HingeJoint3D", "DistanceJoint3D" }) {
 			if (component == name) return EngineModule::Physics3D;
 		}
 		return std::nullopt;

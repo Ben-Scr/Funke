@@ -3,8 +3,10 @@
 #include "Gui/EditorIcons.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Core/Platform.hpp"
 #include "Project/ProjectManager.hpp"
-#include "Utils/StringHelper.hpp"
+#include "Serialization/Path.hpp"
+#include "Serialization/SpecialFolder.hpp"
 #include <imgui_internal.h>
 #include <algorithm>
 #include <array>
@@ -261,12 +263,6 @@ namespace Funke {
 			return std::nullopt;
 		}
 
-		bool IsLogEntryVisible(Log::Level level, bool showInfo, bool showWarn, bool showError) {
-			if (level <= Log::Level::Info) return showInfo;
-			if (level == Log::Level::Warn) return showWarn;
-			return showError;
-		}
-
 		const char* GetLogLevelPrefix(Log::Level level) {
 			if (level <= Log::Level::Info) return "[Info] ";
 			if (level == Log::Level::Warn) return "[Warn] ";
@@ -291,6 +287,20 @@ namespace Funke {
 		std::string s_LogFilter;
 		float s_LogDetailHeight = 0.0f; // 0 = default; set by dragging the splitter
 		bool s_LogCollapse = false;
+		// Clicking a row only selects it; the details pane opens on request (context menu, double-click).
+		bool s_LogDetailsOpen = false;
+		// Frame from which the list scrolls the selected row into view (-1 = none); one frame late so the
+		// list has its final height once the details pane appears.
+		int s_LogRevealSelectionFrame = -1;
+
+		// The editor's own rotating log file ("{LocalAppData}/Funke/Logs/{exe}.log"), as Log::Initialize names it.
+		std::filesystem::path GetEditorLogFilePath() {
+			const std::string base = Path::GetSpecialFolderPath(SpecialFolder::LocalAppData);
+			if (base.empty()) return {};
+			const std::filesystem::path executable = Platform::GetExecutablePath();
+			return Path::FromUtf8(base) / "Funke" / "Logs"
+				/ ((executable.empty() ? std::filesystem::path("Funke") : executable.stem()).native() + std::filesystem::path(".log").native());
+		}
 
 		struct LogMessageParts {
 			std::string_view Source;
@@ -338,15 +348,6 @@ namespace Funke {
 			else {
 				ImGui::TextColored(GetLogLevelColor(level), "%s", level <= Log::Level::Info ? "i" : "!");
 			}
-		}
-
-		// `needleLower` must already be lowercase; empty needle matches everything.
-		bool ContainsCaseInsensitive(std::string_view haystack, std::string_view needleLower) {
-			if (needleLower.empty()) return true;
-			if (needleLower.size() > haystack.size()) return false;
-			const auto it = std::search(haystack.begin(), haystack.end(), needleLower.begin(), needleLower.end(),
-				[](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == b; });
-			return it != haystack.end();
 		}
 
 		EditorUI::Tone GetLogLevelTone(Log::Level level) {
@@ -425,6 +426,7 @@ namespace Funke {
 		m_LogEntries.push_back(std::move(entry));
 		if (m_LogEntries.size() > 2000) {
 			m_LogEntries.erase(m_LogEntries.begin(), m_LogEntries.begin() + 500);
+			m_LogView.Reset();
 			// The erase shifts every surviving entry down by 500; re-pin the selection to the same
 			// log line (or drop it if that line was trimmed) so the highlight and Copy stay correct.
 			if (m_SelectedLogIndex >= 0) {
@@ -435,6 +437,7 @@ namespace Funke {
 
 	void ImGuiEditorLayer::ClearLogEntries() {
 		m_LogEntries.clear();
+		m_LogView.Reset();
 		m_SelectedLogIndex = -1;
 		if (m_LogDispatchState) {
 			std::scoped_lock lock(m_LogDispatchState->Mutex);
@@ -461,12 +464,7 @@ namespace Funke {
 		const ImVec4 headerSurface = ImLerp(style.Colors[ImGuiCol_WindowBg], style.Colors[ImGuiCol_FrameBg], 0.65f);
 		const float regionBorder = std::max(1.0f, style.ChildBorderSize);
 		const ImVec2 detailPadding(std::round(fontSize * 0.65f), std::round(fontSize * 0.45f));
-		int infoCount = 0, warnCount = 0, errorCount = 0;
-		for (const auto& entry : m_LogEntries) {
-			if (entry.Level <= Log::Level::Info) ++infoCount;
-			else if (entry.Level == Log::Level::Warn) ++warnCount;
-			else ++errorCount;
-		}
+		m_LogView.CountLevels(m_LogEntries);
 
 		auto copyText = [this](const std::string& text) {
 			if (text.empty()) return;
@@ -486,8 +484,8 @@ namespace Funke {
 		bool copyVisible = false;
 		EditorUI::BeginToolbar("##LogToolbar");
 		const float toolbarWidth = ImGui::GetContentRegionAvail().x;
-		const float levelsWidth = (fontSize + style.ItemInnerSpacing.x + style.FramePadding.x * 2.0f) * 3.0f + countWidth(infoCount)
-			+ countWidth(warnCount) + countWidth(errorCount) + gap * 3.0f;
+		const float levelsWidth = (fontSize + style.ItemInnerSpacing.x + style.FramePadding.x * 2.0f) * 3.0f + countWidth(m_LogView.InfoCount)
+			+ countWidth(m_LogView.WarnCount) + countWidth(m_LogView.ErrorCount) + gap * 3.0f;
 		const float actionsWidth = ImGui::CalcTextSize("Collapse").x + style.FramePadding.x * 2.0f
 			+ frameHeight + gap * 3.0f + 7.0f;
 		const bool showFollow = toolbarWidth > followWidth + frameHeight * 3.0f + gap * 2.0f;
@@ -501,11 +499,11 @@ namespace Funke {
 			std::max(frameHeight, toolbarWidth - reservedWidth));
 		if (showLevels) {
 			ImGui::SameLine();
-			LogLevelToggle("##FilterInfo", "info", "Info", infoCount, m_ShowLogInfo, Log::Level::Info);
+			LogLevelToggle("##FilterInfo", "info", "Info", m_LogView.InfoCount, m_ShowLogInfo, Log::Level::Info);
 			ImGui::SameLine();
-			LogLevelToggle("##FilterWarn", "warning", "Warnings", warnCount, m_ShowLogWarn, Log::Level::Warn);
+			LogLevelToggle("##FilterWarn", "warning", "Warnings", m_LogView.WarnCount, m_ShowLogWarn, Log::Level::Warn);
 			ImGui::SameLine();
-			LogLevelToggle("##FilterError", "error", "Errors", errorCount, m_ShowLogError, Log::Level::Error);
+			LogLevelToggle("##FilterError", "error", "Errors", m_LogView.ErrorCount, m_ShowLogError, Log::Level::Error);
 		}
 		if (showActions) {
 			EditorUI::ToolbarSeparator();
@@ -544,42 +542,23 @@ namespace Funke {
 		}
 		EditorUI::EndToolbar();
 
-		const std::string filterLower = StringHelper::ToLower(s_LogFilter);
-		auto passesFilters = [&](const LogEntry& entry) {
-			return IsLogEntryVisible(entry.Level, m_ShowLogInfo, m_ShowLogWarn, m_ShowLogError)
-				&& ContainsCaseInsensitive(entry.Message, filterLower);
-		};
-		struct VisibleLogRow { int Index; int LastIndex; int Count; };
-		std::vector<VisibleLogRow> rows;
-		rows.reserve(m_LogEntries.size());
-		for (int i = 0; i < static_cast<int>(m_LogEntries.size()); ++i) {
-			const LogEntry& entry = m_LogEntries[i];
-			if (!passesFilters(entry)) continue;
-			if (s_LogCollapse && !rows.empty()) {
-				VisibleLogRow& previous = rows.back();
-				const LogEntry& previousEntry = m_LogEntries[previous.Index];
-				if (entry.Level == previousEntry.Level && entry.Message == previousEntry.Message
-					&& entry.SourceIdentity == previousEntry.SourceIdentity && entry.SourceLine == previousEntry.SourceLine) {
-					previous.LastIndex = i;
-					++previous.Count;
-					continue;
-				}
-			}
-			rows.push_back({ i, i, 1 });
-		}
-
-		const bool hasSelection = m_SelectedLogIndex >= 0 && m_SelectedLogIndex < static_cast<int>(m_LogEntries.size())
-			&& passesFilters(m_LogEntries[m_SelectedLogIndex]);
+		const auto& rows = m_LogView.Update(m_LogEntries, s_LogFilter,
+			{ m_ShowLogInfo, m_ShowLogWarn, m_ShowLogError, s_LogCollapse });
+		const bool hasSelection = m_SelectedLogIndex >= 0 && m_LogView.Contains(m_SelectedLogIndex);
 		const float availableHeight = ImGui::GetContentRegionAvail().y;
 		const float footerHeight = availableHeight > frameHeight * 4.0f
 			? fontSize + style.FramePadding.y * 2.0f + style.ItemSpacing.y : 0.0f;
-		// The details pane is as tall as the user dragged it; the list takes the rest.
-		const float expandedDetailHeight = std::clamp(s_LogDetailHeight > 0.0f ? s_LogDetailHeight : fontSize * 10.0f,
-			fontSize * 5.0f, std::max(fontSize * 5.0f, availableHeight * 0.70f));
-		const float detailHeight = hasSelection && availableHeight > frameHeight * 6.0f
-			? (m_LogDetailsExpanded ? expandedDetailHeight
-				: frameHeight + detailPadding.y * 2.0f + regionBorder * 2.0f)
-			: 0.0f;
+		// The details pane is as tall as the user dragged it, at most half the panel; the list takes the rest.
+		// The list always keeps a few rows (plus its footer) visible so the selected row stays in sight.
+		const float rowHeight = fontSize + fontSize * 0.35f * 2.0f;
+		const float minListHeight = rowHeight * 4.0f + footerHeight + style.ItemSpacing.y;
+		const float compactDetailHeight = frameHeight + detailPadding.y * 2.0f + regionBorder * 2.0f;
+		const float maxDetailHeight = std::min(availableHeight * 0.5f, availableHeight - minListHeight);
+		const float expandedDetailHeight = std::min(std::max(fontSize * 4.0f,
+			s_LogDetailHeight > 0.0f ? s_LogDetailHeight : fontSize * 8.0f), maxDetailHeight);
+		const bool showDetails = hasSelection && s_LogDetailsOpen && maxDetailHeight >= compactDetailHeight;
+		const bool detailsExpanded = m_LogDetailsExpanded && expandedDetailHeight >= fontSize * 4.0f;
+		const float detailHeight = showDetails ? (detailsExpanded ? expandedDetailHeight : compactDetailHeight) : 0.0f;
 		const float listHeight = std::max(1.0f, availableHeight
 			- (detailHeight > 0.0f ? detailHeight + style.ItemSpacing.y : 0.0f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
@@ -616,11 +595,22 @@ namespace Funke {
 				|| (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
 					&& (ImGui::GetIO().MouseWheel > 0.0f || (scrollbarPressed && !wasAtBottom))));
 			if (scrollingAway) m_LogAutoScroll = false;
+			const bool revealSelection = hasSelection && s_LogRevealSelectionFrame >= 0
+				&& ImGui::GetFrameCount() >= s_LogRevealSelectionFrame;
+			bool revealedSelection = false;
 			ImGuiListClipper clipper;
 			clipper.Begin(static_cast<int>(rows.size()));
+			if (revealSelection) {
+				for (int rowIndex = 0; rowIndex < static_cast<int>(rows.size()); ++rowIndex) {
+					if (m_SelectedLogIndex >= rows[rowIndex].Index && m_SelectedLogIndex <= rows[rowIndex].LastIndex) {
+						clipper.IncludeItemByIndex(rowIndex);
+						break;
+					}
+				}
+			}
 			while (clipper.Step()) {
 				for (int rowIndex = clipper.DisplayStart; rowIndex < clipper.DisplayEnd; ++rowIndex) {
-					const VisibleLogRow& row = rows[rowIndex];
+					const auto& row = rows[rowIndex];
 					const LogEntry& entry = m_LogEntries[row.Index];
 					const LogMessageParts parts = SplitLogMessage(entry.Message);
 					const bool selected = hasSelection && m_SelectedLogIndex >= row.Index && m_SelectedLogIndex <= row.LastIndex;
@@ -633,14 +623,25 @@ namespace Funke {
 						| ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick,
 						ImVec2(0.0f, ImGui::GetTextLineHeight()))) {
 						m_SelectedLogIndex = row.Index;
-						if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !entry.SourceFilePath.empty()) {
-							ExternalEditor::OpenFile(entry.SourceFilePath, entry.SourceLine);
+						// Following new output would push the picked row out of view.
+						if (row.LastIndex + 1 < static_cast<int>(m_LogEntries.size())) m_LogAutoScroll = false;
+						if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+							if (!entry.SourceFilePath.empty()) ExternalEditor::OpenFile(entry.SourceFilePath, entry.SourceLine);
+							else {
+								s_LogDetailsOpen = true;
+								s_LogRevealSelectionFrame = ImGui::GetFrameCount() + 1;
+							}
 						}
 					}
 					if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) m_SelectedLogIndex = row.Index;
 					const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);
 					const bool focused = ImGui::IsItemFocused();
 					const bool rowSelected = m_SelectedLogIndex >= row.Index && m_SelectedLogIndex <= row.LastIndex;
+					if (revealSelection && rowSelected && !revealedSelection) {
+						ImGui::ScrollToRect(ImGui::GetCurrentWindow(), ImRect(ImVec2(rowStart.x, rowStart.y - style.CellPadding.y),
+							ImVec2(rowStart.x + 1.0f, rowStart.y + fontSize + style.CellPadding.y)), ImGuiScrollFlags_KeepVisibleEdgeY);
+						revealedSelection = true;
+					}
 					if (rowSelected || hovered || focused) {
 						const ImGuiTable* table = ImGui::GetCurrentTable();
 						const float inset = std::max(1.0f, fontSize * 0.1f);
@@ -662,7 +663,7 @@ namespace Funke {
 						const bool clipped = textSize.y > tooltipHeight;
 						if (ImGui::BeginTooltip()) {
 							if (clipped) {
-								const char* hint = "Preview truncated. Click the message for full details.";
+								const char* hint = "Preview truncated. Right-click > Open Details for the full message.";
 								const float hintHeight = ImGui::CalcTextSize(hint, nullptr, false, tooltipWidth).y;
 								const float previewHeight = std::max(1.0f, tooltipHeight - hintHeight - style.ItemSpacing.y);
 								ImGui::BeginChild("##LogTooltipPreview", ImVec2(tooltipWidth, previewHeight), ImGuiChildFlags_None,
@@ -714,11 +715,28 @@ namespace Funke {
 				ImGui::TableSetColumnIndex(1);
 				ImGui::TextColored(muted, "%s", m_LogEntries.empty() ? "No messages" : "No messages match the filter");
 			}
-			if (scrollToEnd || (m_LogAutoScroll && !scrollingAway)) ImGui::SetScrollY(ImGui::GetCursorPosY());
+			if (revealSelection) s_LogRevealSelectionFrame = -1;
+			if (!revealedSelection && (scrollToEnd || (m_LogAutoScroll && !scrollingAway))) ImGui::SetScrollY(ImGui::GetCursorPosY());
 			if (ImGui::BeginPopupContextWindow("##LogTextCtx")) {
-				const bool canCopy = m_SelectedLogIndex >= 0 && m_SelectedLogIndex < static_cast<int>(m_LogEntries.size());
-				if (ImGui::MenuItem("Copy Selected", nullptr, false, canCopy)) copyEntry(m_LogEntries[m_SelectedLogIndex]);
+				const bool canUseSelection = m_SelectedLogIndex >= 0 && m_SelectedLogIndex < static_cast<int>(m_LogEntries.size());
+				const LogEntry* contextEntry = canUseSelection ? &m_LogEntries[m_SelectedLogIndex] : nullptr;
+				if (ImGui::MenuItem("Open Details", nullptr, false, canUseSelection)) {
+					s_LogDetailsOpen = true;
+					m_LogDetailsExpanded = true;
+					s_LogRevealSelectionFrame = ImGui::GetFrameCount() + 1;
+				}
+				if (ImGui::MenuItem("Open Source File", nullptr, false, contextEntry && !contextEntry->SourceFilePath.empty())) {
+					ExternalEditor::OpenFile(contextEntry->SourceFilePath, contextEntry->SourceLine);
+				}
+				ImGui::Separator();
+				if (ImGui::MenuItem("Copy Selected", nullptr, false, canUseSelection)) copyEntry(*contextEntry);
 				if (ImGui::MenuItem("Copy All Visible")) copyVisible = true;
+				ImGui::Separator();
+				const std::filesystem::path logFile = GetEditorLogFilePath();
+				std::error_code ec;
+				const bool logFileExists = !logFile.empty() && std::filesystem::exists(logFile, ec);
+				if (ImGui::MenuItem("Open Log File", nullptr, false, logFileExists)) Platform::OpenPath(logFile);
+				if (ImGui::MenuItem(Platform::RevealInFileManagerLabel(), nullptr, false, logFileExists)) Platform::RevealInFileManager(logFile);
 				ImGui::EndPopup();
 			}
 			ImGui::EndTable();
@@ -732,8 +750,7 @@ namespace Funke {
 			ImGui::GetWindowDrawList()->AddLine(ImVec2(pos.x + regionBorder, pos.y + footerY),
 				ImVec2(pos.x + size.x - regionBorder, pos.y + footerY), ImGui::GetColorU32(ImGuiCol_Border));
 			ImGui::SetCursorPos(ImVec2(detailPadding.x, footerY + style.FramePadding.y));
-			int visibleCount = 0;
-			for (const VisibleLogRow& row : rows) visibleCount += row.Count;
+			const int visibleCount = static_cast<int>(m_LogView.VisibleIndices().size());
 			ImGui::TextColored(muted, "%d messages", visibleCount);
 			if (s_LogCollapse) {
 				ImGui::SameLine();
@@ -744,7 +761,7 @@ namespace Funke {
 		ImGui::PopStyleColor();
 
 		if (detailHeight > 0.0f && m_SelectedLogIndex >= 0) {
-			if (m_LogDetailsExpanded) {
+			if (detailsExpanded) {
 				// Drag the gap between list and details to resize them.
 				ImGui::SetCursorPosY(ImGui::GetCursorPosY() - style.ItemSpacing.y);
 				const ImVec2 gripMin = ImGui::GetCursorScreenPos();
@@ -781,8 +798,8 @@ namespace Funke {
 			const float detailActionsWidth = frameHeight * (hasSource ? 3.0f : 2.0f) + gap * (hasSource ? 2.0f : 1.0f);
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
 			if (EditorUI::IconButton("##ExpandLogDetails", GetLogLevelIconName(selected.Level),
-				m_LogDetailsExpanded ? "Collapse message details" : "Expand message details", true, true)) {
-				m_LogDetailsExpanded = !m_LogDetailsExpanded;
+				detailsExpanded ? "Collapse message details" : "Expand message details", true, true)) {
+				m_LogDetailsExpanded = !detailsExpanded;
 			}
 			ImGui::SameLine();
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + style.FramePadding.y);
@@ -809,7 +826,7 @@ namespace Funke {
 			ImGui::SameLine();
 			const bool closeDetails = EditorUI::IconButton("##CloseLogDetails", "clear", "Close message details");
 			ImGui::PopStyleColor();
-			if (m_LogDetailsExpanded) {
+			if (detailsExpanded) {
 				ImGui::GetWindowDrawList()->AddLine(ImVec2(detailPos.x + regionBorder, headerBottom),
 					ImVec2(detailPos.x + detailWidth - regionBorder, headerBottom), ImGui::GetColorU32(ImGuiCol_Border));
 				ImGui::SetCursorPosY(headerBottom - detailPos.y + detailPadding.y);
@@ -832,13 +849,13 @@ namespace Funke {
 				ImGui::PopID();
 			}
 			ImGui::EndChild();
-			if (closeDetails) m_SelectedLogIndex = -1;
+			if (closeDetails) s_LogDetailsOpen = false;
 		}
 
 		if (copyVisible) {
 			std::string text;
-			for (const LogEntry& entry : m_LogEntries) {
-				if (!passesFilters(entry)) continue;
+			for (int index : m_LogView.VisibleIndices()) {
+				const LogEntry& entry = m_LogEntries[index];
 				if (!entry.Timestamp.empty()) text += "[" + entry.Timestamp + "] ";
 				text += std::string(GetLogLevelPrefix(entry.Level)) + entry.Message + "\n";
 			}

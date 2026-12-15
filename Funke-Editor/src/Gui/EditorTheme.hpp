@@ -1,9 +1,11 @@
 #pragma once
+#include "Gui/NavigationIcon.hpp"
 #include <imgui.h>
+#include <string_view>
 
 namespace Funke::EditorTheme {
 
-	// Brand colors from the Funke pixel-diamond; functions (not constants) so they follow dark/light mode.
+	// Semantic colors follow the active canvas, including custom palettes.
 	inline bool IsDark() {
 		const ImVec4 bg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
 		return (0.2126f * bg.x + 0.7152f * bg.y + 0.0722f * bg.z) < 0.5f;
@@ -13,20 +15,46 @@ namespace Funke::EditorTheme {
 		return ImGui::GetStyleColorVec4(ImGuiCol_WindowBg).w < 0.99f;
 	}
 
+	// Keep package and registry identifiers stable while using line art in compact component rows.
+	inline std::string_view ComponentGlyph(std::string_view name) {
+		if (name == "camera") return "ui_camera";
+		if (name == "audio_source") return "ui_audio";
+		return name;
+	}
+
 	namespace Colors {
 
-		// Interactive accent (selection, active toggles, primary buttons). Blue reads as "active" and stays
-		// clearly apart from the warning/error tones; the warm logo colours are kept for branding only.
-		inline ImVec4 AccentFor(bool dark) {
-			return dark ? ImVec4(0.357f, 0.553f, 0.937f, 1.00f) : ImVec4(0.184f, 0.420f, 0.859f, 1.00f);
+		inline ImVec4 Gray(int level) {
+			const float value = level / 255.0f;
+			return ImVec4(value, value, value, 1.0f);
 		}
+
+		// Thin marks need more contrast than the selected surface behind them.
+		inline ImVec4 AccentFor(bool dark) { return Gray(dark ? 156 : 84); }
 		inline ImVec4 Accent() { return AccentFor(IsDark()); }
 
-		// Lighter accent for glyphs and thin marks on dark surfaces (active icons, tab overline, checkmarks).
 		inline ImVec4 HighlightFor(bool dark) {
-			return dark ? ImVec4(0.616f, 0.737f, 0.969f, 1.00f) : ImVec4(0.184f, 0.420f, 0.859f, 1.00f);
+			return ImGui::ColorConvertU32ToFloat4(NavigationColors::ForTheme(dark).SelectedText);
 		}
 		inline ImVec4 Highlight() { return HighlightFor(IsDark()); }
+
+		inline ImVec4 Primary() { return Gray(IsDark() ? 94 : 68); }
+		inline ImVec4 SwitchTrack() { return Gray(IsDark() ? 128 : 84); }
+
+		// Tint only line glyphs. Illustrated and package assets supply their own colours.
+		inline ImVec4 ComponentIcon(std::string_view name, bool muted = false) {
+			ImVec4 tint(1, 1, 1, 1);
+			if (name == "move" || name == "bounding_box" || name == "post_processing" || name == "ui_audio")
+				tint = IsDark() ? ImVec4(0.8f, 0.68f, 1, 1) : ImVec4(0.42f, 0.23f, 0.72f, 1);
+			else if (name == "text" || name == "caret" || name == "sprite_layers" || name == "image" || name == "ui_camera")
+				tint = IsDark() ? ImVec4(0.46f, 0.8f, 1, 1) : ImVec4(0.04f, 0.36f, 0.61f, 1);
+			else if (name == "grid" || name == "link" || name == "terrain" || name == "mesh_2d")
+				tint = IsDark() ? ImVec4(0.46f, 0.86f, 0.76f, 1) : ImVec4(0.02f, 0.40f, 0.35f, 1);
+			else if (name == "entity")
+				tint = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+			if (muted) tint.w *= ImGui::GetStyle().DisabledAlpha;
+			return tint;
+		}
 
 		// Semantic status colours (text strength). Panels use these instead of literal reds/greens/yellows.
 		inline ImVec4 Success() { return IsDark() ? ImVec4(0.482f, 0.788f, 0.435f, 1.00f) : ImVec4(0.212f, 0.533f, 0.188f, 1.00f); }
@@ -47,21 +75,9 @@ namespace Funke::EditorTheme {
 		// Marker next to a component header when any field differs from the source prefab.
 		inline ImVec4 OverrideMarker() { return Highlight(); }
 
-		// Selected row in the hierarchy (painted behind the row; alpha so guides and icons stay visible).
 		inline ImVec4 RowSelection(bool pressed = false) {
-			const ImVec4 a = Accent();
-			return ImVec4(a.x, a.y, a.z, pressed ? (IsDark() ? 0.36f : 0.28f) : (IsDark() ? 0.26f : 0.20f));
-		}
-
-		// Fill for toggle buttons that are switched on (gizmo mode, grid snap, stats...).
-		inline ImVec4 ActiveToggle() {
-			const ImVec4 a = Accent();
-			return ImVec4(a.x, a.y, a.z, IsDark() ? 0.32f : 0.24f);
-		}
-
-		inline ImVec4 AssetTileSelection() {
-			const ImVec4 a = Accent();
-			return ImVec4(a.x, a.y, a.z, IsDark() ? 0.22f : 0.18f);
+			if (pressed) return ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive);
+			return ImGui::ColorConvertU32ToFloat4(NavigationColors::ForTheme(IsDark()).SelectedBg);
 		}
 
 		inline ImVec4 AssetTileSelectionBorder() {

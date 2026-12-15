@@ -8,6 +8,7 @@
 namespace Funke {
 	class FUNKE_API BoxCollider2DComponent : public Collider2D {
 		friend class PhysicsSystem2D;
+		friend class CompoundColliders2D;
 	public:
 		BoxCollider2DComponent() = default;
 		explicit BoxCollider2DComponent(EntityHandle entity)
@@ -32,6 +33,8 @@ namespace Funke {
 
 		void Destroy() override;
 	private:
+		void ApplyBox(const Transform2DComponent& tr, const Vec2& center, const Scene& scene);
+
 		Vec2 m_LocalSize{ 1.0f, 1.0f };
 		Vec2 m_Center{ 0.0f, 0.0f };
 		Vec2 m_LastAppliedScale{ 0.0f, 0.0f };

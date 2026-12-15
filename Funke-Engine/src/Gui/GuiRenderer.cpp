@@ -4,6 +4,7 @@
 #include "Profiling/GpuTimer.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Gui/GuiRenderer.hpp"
+#include "Gui/ScreenOverlay.hpp"
 
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/RectTransform2DComponent.hpp"
@@ -38,6 +39,7 @@
 #include "Graphics/Text/TextRenderer.hpp"
 #include "Graphics/Text/TextLayout.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
+#include "Gui/InputFieldEditing.hpp"
 #include "Graphics/TextureManager.hpp"
 #include "Gui/UIDrawOrder.hpp"
 #include "Scene/Scene.hpp"
@@ -67,10 +69,40 @@
 namespace Funke {
 
 	namespace {
-		bool Utf8DecodeAt(std::string_view s, int idx, uint32_t& outCp, int& outLen) {
-			return TextEncoding::DecodeUtf8(s, static_cast<size_t>(idx), outCp, outLen);
-		}
+		std::unordered_map<const Scene*, std::vector<ScreenOverlay*>> s_Overlays;
+	}
 
+	bool ScreenOverlay::Attach(const Scene& scene, ScreenOverlay& overlay) {
+		if (Find(scene, overlay.WorldRoot)) return false;
+		auto& list = s_Overlays[&scene];
+		auto pos = std::find_if(list.begin(), list.end(), [&](auto* other) {
+			return entt::to_integral(other->WorldRoot) < entt::to_integral(overlay.WorldRoot);
+		});
+		list.insert(pos, &overlay);
+		return true;
+	}
+
+	void ScreenOverlay::Detach(const Scene& scene, ScreenOverlay& overlay) {
+		auto it = s_Overlays.find(&scene);
+		if (it == s_Overlays.end()) return;
+		std::erase(it->second, &overlay);
+		if (it->second.empty()) s_Overlays.erase(it);
+	}
+
+	std::span<ScreenOverlay* const> ScreenOverlay::All(const Scene& scene) {
+		if (s_Overlays.empty()) return {};
+		auto it = s_Overlays.find(&scene);
+		if (it == s_Overlays.end()) return {};
+		return it->second;
+	}
+
+	ScreenOverlay* ScreenOverlay::Find(const Scene& scene, EntityHandle root) {
+		for (auto* layer : All(scene))
+			if (layer->WorldRoot == root) return layer;
+		return nullptr;
+	}
+
+	namespace {
 		struct InputFieldOverlayLayout {
 			bool Valid = false;
 			float OriginX = 0.0f;
@@ -644,6 +676,8 @@ namespace Funke {
 		}
 		if (auto screen = canvases.find(entt::null); screen != canvases.end())
 			CollectAndDraw(scene, screenMVP, halfW, halfH, entt::null, screen->second);
+		else if (ScreenOverlay::Find(scene))
+			CollectAndDraw(scene, screenMVP, halfW, halfH, entt::null, {});
 	}
 
 	void GuiRenderer::CollectAndDraw(const Scene& scene, const glm::mat4& mvp,
@@ -665,7 +699,8 @@ namespace Funke {
 		// ── 1. Build hierarchy draw order ────────────────────────────
 		s_OrderLookup.Rebuild(drawOrder);
 		BuildClipTable(registry, drawOrder);
-		if (drawOrder.empty()) return;
+		auto* overlay = ScreenOverlay::Find(scene, worldRoot);
+		if (drawOrder.empty() && !overlay) return;
 		auto target = WebGPUBackend::BeginRenderToCurrentTarget();
 		if (!target.Valid) return;
 		uint32_t viewportX = 0, viewportY = 0, viewportWidth = target.Width, viewportHeight = target.Height;
@@ -1221,33 +1256,14 @@ namespace Funke {
 			}
 
 			const auto& tc = registry.get<TextRendererComponent>(field.TextEntity);
+			// Secret fields draw one '*' per grapheme cluster (same mask as InputFieldEditing).
 			std::string secretMaskBuffer;
-			if (field.IsSecret && !field.Text.empty()) {
-				secretMaskBuffer.reserve(field.Text.size());
-				int mIdx = 0;
-				const int mN = static_cast<int>(field.Text.size());
-				while (mIdx < mN) {
-					std::uint32_t cp; int len;
-					if (!Utf8DecodeAt(field.Text, mIdx, cp, len)) break;
-					secretMaskBuffer.push_back('*');
-					mIdx += len;
-				}
-			}
+			if (field.IsSecret && !field.Text.empty()) secretMaskBuffer = InputFieldEditing::MaskTextForSecret(field.Text);
 			const std::string& measureText = field.IsSecret ? secretMaskBuffer : field.Text;
 
 			auto convertByte = [&](int byteInOriginal) -> int {
 				if (!field.IsSecret) return byteInOriginal;
-				int idx = 0;
-				int count = 0;
-				const int n = static_cast<int>(field.Text.size());
-				if (byteInOriginal > n) byteInOriginal = n;
-				while (idx < byteInOriginal) {
-					std::uint32_t cp; int len;
-					if (!Utf8DecodeAt(field.Text, idx, cp, len)) break;
-					idx += len;
-					++count;
-				}
-				return count;
+				return InputFieldEditing::SecretMaskByte(field.Text, byteInOriginal);
 			};
 
 			const float verticalPad = 2.0f;
@@ -1329,6 +1345,7 @@ namespace Funke {
 				return a.DrawIndex < b.DrawIndex;
 			});
 
+		if (overlay) overlay->Paint(2 * halfW, 2 * halfH, m_InstancesScratch, m_TextScratch);
 		if (m_InstancesScratch.empty() && m_TextScratch.empty()) {
 			return;
 		}

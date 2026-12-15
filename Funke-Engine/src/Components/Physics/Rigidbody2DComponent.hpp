@@ -54,6 +54,10 @@ namespace Funke {
 		// Draw the body between its last two physics steps (dynamic and kinematic bodies, play mode).
 		void SetInterpolate(bool interpolate) { m_Interpolate = interpolate; }
 		bool GetInterpolate() const { return m_Interpolate; }
+		// Collider entities below this one that have no Rigidbody2D of their own become extra shapes of this body
+		// instead of separate static bodies (off by default: older scenes keep their separate child bodies).
+		void SetCompoundChildren(bool compound) { m_CompoundChildren = compound; }
+		bool GetCompoundChildren() const { return m_CompoundChildren; }
 
 		// Rotational inertia about the centre of mass (kg·m²) and the centre of mass in body and world space.
 		float GetInertia() const;
@@ -105,6 +109,7 @@ namespace Funke {
 		bool m_Bullet{ false };
 		float m_LinearDamping{ 0.1f };
 		float m_AngularDamping{ 0.0f };
+		bool m_CompoundChildren{ false };
 
 		// Render interpolation (PhysicsSystem2D). The poses belong to m_PoseBodyId: a copied component
 		// or a recreated body starts over instead of blending in from another body's position.
@@ -124,5 +129,6 @@ namespace Funke {
 		friend class Physics2D;
 		friend class Scene;
 		friend class PhysicsScene2D;
+		friend class CompoundColliders2D;
 	};
 }

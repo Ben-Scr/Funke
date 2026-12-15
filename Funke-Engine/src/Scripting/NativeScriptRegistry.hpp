@@ -1,15 +1,18 @@
 #pragma once
 
 #include <cstring>
+#include <cstdint>
 #include <typeindex>
 #include <typeinfo>
 
 namespace Funke {
 
 	class NativeScript;
+	struct NativeScriptField;
 
 	class NativeScriptRegistry {
 	public:
+		using Fields = const NativeScriptField* (*)(uint32_t*) noexcept;
 		using Factory = NativeScript* (*)();
 
 		struct Entry {
@@ -23,6 +26,7 @@ namespace Funke {
 			const std::type_info* type;
 			const char* name;
 			TypeEntry* next;
+			Fields fields;
 		};
 
 		inline static Entry* s_Head = nullptr;
@@ -48,20 +52,29 @@ namespace Funke {
 			}
 		}
 
-		static void RegisterType(const std::type_info& type, const char* name) {
+		static void RegisterType(const std::type_info& type, const char* name, Fields fields = nullptr) {
 			if (!name) return;
 			for (TypeEntry* e = s_TypeHead; e; e = e->next) {
 				if (*e->type == type) {
 					e->name = name;
+					e->fields = fields;
 					return;
 				}
 			}
 			static TypeEntry entries[256];
 			static int count = 0;
 			if (count < 256) {
-				entries[count] = { &type, name, s_TypeHead };
+				entries[count] = { &type, name, s_TypeHead, fields };
 				s_TypeHead = &entries[count++];
 			}
+		}
+
+		static const NativeScriptField* FieldsOf(const std::type_info& type, uint32_t* count) noexcept {
+			for (auto* e = s_TypeHead; e; e = e->next) {
+				if (*e->type == type && e->fields) return e->fields(count);
+			}
+			if (count) *count = 0;
+			return nullptr;
 		}
 
 		static const char* NameOfType(const std::type_info& type) {
@@ -82,6 +95,13 @@ namespace Funke {
 				}
 			}
 
+			return nullptr;
+		}
+
+		static const char* NameAt(uint32_t index) {
+			for (auto* e = s_Head; e; e = e->next) {
+				if (index-- == 0) return e->name;
+			}
 			return nullptr;
 		}
 

@@ -7,8 +7,10 @@
 #include "Core/PlatformDetection.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/Text/FontGlyphRaster.hpp"
+#include "Graphics/Text/GraphemeBreak.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
 #include "Graphics/Text/TextShaping.hpp"
+#include "Profiling/Profiler.hpp"
 #include "Serialization/File.hpp"
 
 #include <webgpu/webgpu_cpp.h>
@@ -54,6 +56,14 @@ namespace Funke {
 	};
 
 	namespace {
+		// Default-ignorable characters that continue a grapheme cluster (CGJ, ZWNJ, ZWJ, variation selectors, tags):
+		// HarfBuzz hides them, so any font's run can take them.
+		bool IsInvisibleJoiner(uint32_t codepoint) {
+			return codepoint == 0x034F || (codepoint >= 0x180B && codepoint <= 0x180F) || codepoint == 0x200C
+				|| codepoint == 0x200D || (codepoint >= 0xFE00 && codepoint <= 0xFE0F) || (codepoint >= 0xE0020 && codepoint <= 0xE007F)
+				|| (codepoint >= 0xE0100 && codepoint <= 0xE01EF);
+		}
+
 		struct CodepointRange { uint32_t First; uint32_t Last; };
 		constexpr CodepointRange k_BakedRanges[] = {
 			{ 32,  126 },  // ASCII printable
@@ -450,6 +460,8 @@ namespace Funke {
 				* static_cast<size_t>(result.AtlasSide);
 
 			queue.WriteTexture(&dst, result.Bitmap.data(), byteCount, &layout, &writeSize);
+			FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
+			FUNKE_PROFILE_VALUE("Text.AtlasUploadBytes", float(byteCount));
 
 			wgpu::TextureViewDescriptor viewDesc{};
 			viewDesc.format          = wgpu::TextureFormat::R8Unorm;
@@ -511,7 +523,11 @@ namespace Funke {
 			struct UploadTimer {
 				double& Total;
 				std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
-				~UploadTimer() { Total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count(); }
+				~UploadTimer() {
+					const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
+					Total += ms;
+					FUNKE_PROFILE_VALUE("Text.GlyphUpload", float(ms));
+				}
 			} uploadTimer{ cache.Stats.UploadSubmissionMs };
 			wgpu::Device device = WebGPUBackend::GetDevice();
 			wgpu::Queue queue = WebGPUBackend::GetQueue();
@@ -543,6 +559,7 @@ namespace Funke {
 				if (!PublishAtlasGpu(blank, atlas, publishedSide)) return false;
 				cache.Pages.push_back({ atlas, FontRaster::AtlasShelf(publishedSide) });
 				cache.Bytes += bytes;
+				cache.Stats.UploadedBytes += bytes;
 				page = &cache.Pages.back();
 				if (!page->Shelf.Place(glyph.Width, glyph.Height, x, y)) return false;
 			}
@@ -563,6 +580,10 @@ namespace Funke {
 			wgpu::Extent3D size{ static_cast<uint32_t>(glyph.Width), static_cast<uint32_t>(glyph.Height), 1 };
 			queue.WriteTexture(&destination, upload.data(), upload.size(), &layout, &size);
 			++cache.Stats.UploadedGlyphs;
+			cache.Stats.UploadedBytes += upload.size();
+			FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(upload.size()));
+			FUNKE_PROFILE_VALUE("Text.AtlasUploadBytes", float(upload.size()));
+			FUNKE_PROFILE_VALUE("Text.GlyphsUploaded", 1.0f);
 			const float side = static_cast<float>(page->Shelf.GetSide());
 			glyph.Metrics.U0 = x / side;
 			glyph.Metrics.V0 = y / side;
@@ -804,7 +825,9 @@ namespace Funke {
 		const auto rasterStart = std::chrono::steady_clock::now();
 		const bool rasterized = FontRaster::Rasterize(*m_TtfBuffer, m_PixelSize, codepoint, glyph);
 		++cache.Stats.RasterizationAttempts;
-		cache.Stats.RasterizationMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		const double rasterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		cache.Stats.RasterizationMs += rasterMs;
+		FUNKE_PROFILE_VALUE("Text.GlyphRaster", float(rasterMs));
 		if (!rasterized || !UploadToUnicodeCache(cache, glyph, m_Filepath, m_PixelSize)) return fallback;
 		return &cache.Glyphs.emplace(codepoint, glyph.Metrics).first->second;
 	}
@@ -869,9 +892,20 @@ namespace Funke {
 		const auto rasterStart = std::chrono::steady_clock::now();
 		const bool rasterized = FontRaster::RasterizeGlyphIndex(*m_TtfBuffer, m_PixelSize, glyphIndex, glyph);
 		++cache.Stats.RasterizationAttempts;
-		cache.Stats.RasterizationMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		const double rasterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		cache.Stats.RasterizationMs += rasterMs;
+		FUNKE_PROFILE_VALUE("Text.GlyphRaster", float(rasterMs));
 		if (!rasterized || !UploadToUnicodeCache(cache, glyph, m_Filepath, m_PixelSize)) return nullptr;
 		return &cache.GlyphsByIndex.emplace(glyphIndex, glyph.Metrics).first->second;
+	}
+
+	const GlyphMetrics* Font::PrewarmGlyph(uint32_t codepoint) const {
+		if (!TextEncoding::IsScalar(codepoint)) codepoint = TextEncoding::k_ReplacementCodepoint;
+		const Font* source = GetGlyphSource(codepoint);
+		const uint32_t glyphIndex = source->GetGlyphIndex(codepoint);
+		// ShapeText draws characters no font covers, and text without a shaping face, through GetGlyph.
+		if (glyphIndex == 0 || !source->GetShaping().HasFace()) return GetGlyph(codepoint);
+		return source->GetGlyphByIndex(glyphIndex);
 	}
 
 	const ShapedText& Font::Shape(std::string_view text, TextDirection direction) const {
@@ -963,17 +997,26 @@ namespace Funke {
 		auto neutral = [](hb_script_t script) {
 			return script == HB_SCRIPT_COMMON || script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_UNKNOWN;
 		};
+		Graphemes::Segmenter graphemes;
 		for (size_t i = 0; i < t_Items.size(); ++i) {
 			const uint32_t codepoint = t_Items[i].Codepoint;
 			const uint8_t level = t_Levels[t_Items[i].Begin];
+			const bool startsGrapheme = graphemes.BreakBefore(codepoint);
 			// Line breaks, tabs and other controls draw nothing, as before shaping.
 			if (codepoint < 32 || (codepoint >= 127 && codepoint < 160)) {
 				t_Runs.push_back({ i, i + 1, this, HB_SCRIPT_COMMON, true, t_BaseLevels[t_Items[i].Begin] });
 				continue;
 			}
-			const Font* source = GetGlyphSource(codepoint);
-			const hb_script_t script = hb_unicode_script(unicode, codepoint);
 			Run* current = t_Runs.empty() || t_Runs.back().Control ? nullptr : &t_Runs.back();
+			const Font* source = GetGlyphSource(codepoint);
+			// The rest of a grapheme cluster (marks, ZWJ, variation selectors) stays in its base's run when that font
+			// can draw or hide it, so the base font positions the mark and the cluster is not split over fonts.
+			if (current && !startsGrapheme && current->Level == level
+				&& (current->Source == source || current->Source->HasGlyph(codepoint) || IsInvisibleJoiner(codepoint))) {
+				current->Last = i + 1;
+				continue;
+			}
+			const hb_script_t script = hb_unicode_script(unicode, codepoint);
 			const bool sameScript = !current || neutral(script) || neutral(current->Script) || current->Script == script;
 			if (current && current->Source == source && sameScript && current->Level == level) {
 				if (neutral(current->Script) && !neutral(script)) current->Script = script;

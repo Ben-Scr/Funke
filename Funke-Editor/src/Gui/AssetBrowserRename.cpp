@@ -327,7 +327,18 @@ namespace Funke {
 				}
 			}
 			else {
-				const std::string boilerplate = EditorScriptDiscovery::BuildNativeScriptSource(className);
+				using Kind = EditorScriptDiscovery::NativeTemplate;
+				Kind kind = Kind::Entity;
+				switch (m_PendingScriptType) {
+				case PendingScriptType::CppSceneSystem: kind = Kind::SceneSystem; break;
+				case PendingScriptType::CppGlobalSystem: kind = Kind::GlobalSystem; break;
+				case PendingScriptType::CppDataAsset: kind = Kind::DataAsset; break;
+				case PendingScriptType::CppComponent: kind = Kind::Component; break;
+				case PendingScriptType::CppWindow: kind = Kind::EditorWindow; break;
+				case PendingScriptType::CppEmpty: kind = Kind::Empty; break;
+				default: break;
+				}
+				const std::string boilerplate = EditorScriptDiscovery::BuildNativeScriptSource(className, kind);
 
 				std::ofstream file(finalPath);
 				file << boilerplate;
@@ -471,11 +482,7 @@ namespace Funke {
 			if (m_SelectedPath == path) {
 				m_SelectedPath = newPath;
 			}
-			for (std::string& selectedPath : m_SelectedPaths) {
-				if (selectedPath == path) {
-					selectedPath = newPath;
-				}
-			}
+			m_SelectedPaths.Rename(path, newPath);
 
 			std::string ext = std::filesystem::path(newName).extension().string();
 			std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);

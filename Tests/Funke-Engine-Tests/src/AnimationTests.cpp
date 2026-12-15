@@ -1185,7 +1185,7 @@ TEST_CASE("Texture reference values keep the sprite slice through text and compa
 	auto scene = Scene::CreateDetachedScene("ImageSlice");
 	Entity image = scene->CreateEntity("Image");
 	ImageComponent& component = image.AddComponent<ImageComponent>();
-	component.TextureAssetId = UUID(4242);
+	component.TextureAssetId = Funke::UUID(4242);
 	component.SpriteName = "button_on";
 	CHECK(imageTexture->Get(image).ToString() == "4242|slice|button_on");
 }
@@ -1202,7 +1202,7 @@ TEST_CASE("Animator Texture tracks switch between slices of one sprite sheet") {
 	const std::string sheet = std::to_string(k_SheetGuid);
 
 	SpriteRendererComponent& authored = body.AddComponent<SpriteRendererComponent>();
-	authored.TextureAssetId = UUID(k_SheetGuid);
+	authored.TextureAssetId = Funke::UUID(k_SheetGuid);
 	authored.SpriteName = "run_0";
 
 	const ComponentInfo* info = SceneManager::GetComponentRegistryOrBuiltIn().FindBySerializedName("SpriteRenderer");
@@ -1240,7 +1240,7 @@ TEST_CASE("Animator Texture tracks switch between slices of one sprite sheet") {
 
 	AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.1f, false);
 	CHECK(body.GetComponent<SpriteRendererComponent>().SpriteName == "run_1");
-	CHECK(body.GetComponent<SpriteRendererComponent>().TextureAssetId == UUID(k_SheetGuid));
+	CHECK(body.GetComponent<SpriteRendererComponent>().TextureAssetId == Funke::UUID(k_SheetGuid));
 
 	AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.1f, false);
 	CHECK(body.GetComponent<SpriteRendererComponent>().SpriteName == "run_2");

@@ -25,7 +25,7 @@ namespace Funke {
 		Vec2 GetReactionForce() const;
 		float GetReactionTorque() const;
 
-		// Call after changing ConnectedBody, the anchors, Axis or CollideConnected from code.
+		// Call after changing ConnectedBody, the anchors, Axis, AutoConfigureLength or CollideConnected from code.
 		void MarkStructuralChange() { ++m_Revision; }
 		void DestroyJoint();
 
@@ -84,5 +84,52 @@ namespace Funke {
 		float AngularDampingRatio = 1.0f;
 
 		void ApplyLive();
+	};
+
+	// Keeps the anchors of body A and body B at Length apart (a rod), or within MinLength..MaxLength (a rope) once
+	// the spring is on. The connected anchor is given, not pinned: Auto Connected Anchor starts off, so with
+	// ConnectedAnchor (0, 0) the joint holds body B's origin (or the world origin without a Connected Body).
+	struct FUNKE_API DistanceJoint2DComponent : Joint2DBase {
+		DistanceJoint2DComponent() { AutoConfigureConnectedAnchor = false; }
+
+		// Measures Length from the anchors when the joint is built; Length is then ignored.
+		bool AutoConfigureLength = true;
+		float Length = 1.0f;              // meters, rest length
+		// Off: rigid rod at Length; limits and motor need the spring on (0 Hz = slack rope within the limits).
+		bool EnableSpring = false;
+		float SpringHertz = 0.0f;
+		float SpringDampingRatio = 0.0f;
+		bool EnableLimit = false;
+		float MinLength = 0.0f;           // meters
+		float MaxLength = 1.0f;           // meters
+		bool EnableMotor = false;
+		float MotorSpeed = 0.0f;          // meters per second, positive lengthens
+		float MaxMotorForce = 0.0f;       // N
+
+		void ApplyLive();
+		// Distance between the two anchors now, and the rest length the live joint uses (meters).
+		float GetCurrentLength() const;
+		float GetRestLength() const;
+		float GetMotorForce() const;
+	};
+
+	// Wheel on a suspension: body B (the wheel) slides along Axis (in body A's frame) on a spring and turns freely
+	// or driven by the motor. Translation counts from the pose the bodies had when the joint was built.
+	struct FUNKE_API WheelJoint2DComponent : Joint2DBase {
+		Vec2 Axis{ 0.0f, 1.0f };
+		bool EnableSpring = true;
+		float SpringHertz = 2.0f;
+		float SpringDampingRatio = 0.7f;
+		bool EnableLimit = false;
+		float LowerTranslation = 0.0f;    // meters along Axis
+		float UpperTranslation = 0.0f;
+		bool EnableMotor = false;
+		float MotorSpeed = 0.0f;          // radians per second of body B relative to A
+		float MaxMotorTorque = 0.0f;      // N·m
+
+		void ApplyLive();
+		float GetJointTranslation() const;   // meters along Axis
+		float GetJointAngularSpeed() const;  // radians per second of body B relative to A
+		float GetMotorTorque() const;
 	};
 }

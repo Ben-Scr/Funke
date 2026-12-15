@@ -26,6 +26,28 @@ namespace Funke {
 	};
 	inline constexpr int k_MaterialSurfaceCount = 3;
 
+	// How a Transparent surface composites with other transparent surfaces. Serialized as its integer value; append only.
+	enum class MaterialTransparency : uint8_t {
+		// One draw per object, objects back to front by bounds centre; a Double Sided mesh shows its faces in triangle order.
+		Sorted = 0,
+		// As Sorted, but a Double Sided mesh draws all its back faces before its front faces: exact for convex meshes.
+		SortedBackFacesFirst = 1,
+		// Weighted blended order-independent approximation (McGuire & Bavoil 2013): no sorting, so no popping while the
+		// camera moves; overlapping layers are averaged by a distance weight instead of composited in exact order.
+		WeightedBlended = 2
+	};
+	inline constexpr int k_MaterialTransparencyCount = 3;
+
+	// Shadow of a Transparent surface whose renderer casts shadows. Serialized as its integer value; append only.
+	enum class TransparentShadowMode : uint8_t {
+		// A full shadow, as if the surface were opaque.
+		Opaque = 0,
+		None = 1,
+		// Shadow density follows coverage (alpha) through an ordered dither that the shadow filter smooths.
+		Dithered = 2
+	};
+	inline constexpr int k_TransparentShadowModeCount = 3;
+
 	// Value of a custom shader property. Texture properties keep the texture asset GUID (0 = the shader's default).
 	struct FUNKE_API MaterialPropertyValue {
 		ShaderPropertyType Type = ShaderPropertyType::Float;
@@ -63,6 +85,9 @@ namespace Funke {
 		// Takes part in the camera's distance fog; off for things that are the backdrop themselves (a sky dome).
 		bool Fog = true;
 		MaterialSurface Surface = MaterialSurface::Opaque;
+		// Only for Surface == Transparent with the standard shader; user shaders always draw sorted.
+		MaterialTransparency Transparency = MaterialTransparency::Sorted;
+		TransparentShadowMode TransparentShadows = TransparentShadowMode::Opaque;
 		// User .wgsl shader asset GUID; 0 = the standard PBR shader (and the fields above).
 		uint64_t Shader = 0;
 		// Values for the shader's @property declarations by name. Properties the shader no longer declares are kept, so

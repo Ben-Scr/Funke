@@ -196,6 +196,11 @@ namespace Funke {
 #endif
 
 		spdlog::set_default_logger(s_CoreLogger);
+#if !defined(FNK_PLATFORM_WEB)
+		// Info lines otherwise sit in the file buffer until a warning: a hung process that gets killed
+		// left its log cut off at 8 KB, before the point it stopped. All loggers share these sinks.
+		spdlog::flush_every(std::chrono::seconds(1));
+#endif
 		s_Initialized = true;
 		s_InitializedFast.store(true, std::memory_order_release);
 	}

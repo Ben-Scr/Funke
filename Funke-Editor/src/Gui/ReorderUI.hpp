@@ -1,30 +1,33 @@
 #pragma once
 
 #include "Gui/EditorTheme.hpp"
-#include "Gui/GrabCursor.hpp"
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
 
 namespace Funke::ReorderUI {
 
-	// Opt-in affordance for ordered lists and component headers, not generic asset/reference drags.
-	inline void DragHandle(const char* id, const ImVec2& size) {
-		ImGui::InvisibleButton(id, size);
-		const bool hovered = ImGui::IsItemHovered();
-		const bool active = ImGui::IsItemActive();
+	inline void DrawGripOnLastItem(ImU32 color) {
 		const ImVec2 min = ImGui::GetItemRectMin();
+		const ImVec2 size = ImGui::GetItemRectSize();
 		const ImVec2 center(min.x + size.x * 0.5f, min.y + size.y * 0.5f);
 		const float radius = std::max(1.25f, ImGui::GetFontSize() * 0.09f);
 		const float offset = radius * 2.0f;
-		const ImU32 color = ImGui::GetColorU32(active || hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
 		for (int y : { -1, 1 }) {
 			for (int x : { -1, 1 }) {
 				ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(center.x + x * offset, center.y + y * offset), radius, color);
 			}
 		}
-		if (hovered || active) GrabCursor::Request(active);
-		if (hovered && !active) ImGui::SetTooltip("Drag to reorder");
+	}
+
+	// Opt-in affordance for ordered lists and component headers, not generic asset/reference drags.
+	inline void DragHandle(const char* id, const ImVec2& size, const char* tooltip = "Drag to reorder") {
+		ImGui::InvisibleButton(id, size);
+		const bool hovered = ImGui::IsItemHovered();
+		const bool active = ImGui::IsItemActive();
+		DrawGripOnLastItem(ImGui::GetColorU32(active || hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+		if (hovered || active) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+		if (hovered && !active) ImGui::SetTooltip("%s", tooltip);
 	}
 
 	// Apply after all panels so target widgets cannot replace the drag cursor.
@@ -35,7 +38,7 @@ namespace Funke::ReorderUI {
 			&& (payload->IsDataType("SCENE_LIST_ITEM")
 				|| payload->IsDataType("COMPONENT_REF")
 				|| payload->IsDataType("LIST_ITEM_REORDER"))) {
-			GrabCursor::Request(true);
+			ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
 		}
 	}
 

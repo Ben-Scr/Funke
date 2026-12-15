@@ -73,7 +73,7 @@ namespace Funke {
 			AntiAliasingQualityLevel quality,
 			bool finalTarget);
 
-		// Public only so anonymous-namespace pipeline-cache builders in PostProcessor.cpp can take Impl& params.
+		// Public so the pipeline builders in PostProcessorPasses.cpp can take Impl&.
 		struct Impl;
 
 	private:

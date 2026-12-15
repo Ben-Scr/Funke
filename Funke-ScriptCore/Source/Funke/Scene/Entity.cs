@@ -245,6 +245,8 @@ public class Entity : IEquatable<Entity>
         { typeof(RevoluteJoint2D),       "Revolute Joint 2D" },
         { typeof(PrismaticJoint2D),      "Prismatic Joint 2D" },
         { typeof(WeldJoint2D),           "Weld Joint 2D" },
+        { typeof(DistanceJoint2D),       "Distance Joint 2D" },
+        { typeof(WheelJoint2D),          "Wheel Joint 2D" },
         { typeof(TerrainRenderer2D),     "Terrain Renderer 2D" },
         { typeof(MeshRenderer2D),        "Mesh Renderer 2D" },
         { typeof(AudioSource),           "Audio Source" },
@@ -266,6 +268,9 @@ public class Entity : IEquatable<Entity>
         { typeof(CapsuleCollider3D),     "Capsule Collider 3D" },
         { typeof(MeshCollider3D),        "Mesh Collider 3D" },
         { typeof(CharacterController3D), "Character Controller 3D" },
+        { typeof(FixedJoint3D),          "Fixed Joint 3D" },
+        { typeof(HingeJoint3D),          "Hinge Joint 3D" },
+        { typeof(DistanceJoint3D),       "Distance Joint 3D" },
 
         // Strings must match native display names in BuiltInComponentRegistration.cpp; class names alone lack the "2D" suffix that RectTransform2DComponent uses on the C++ side.
         { typeof(Funke.UI.RectTransform),  "Rect Transform 2D" },

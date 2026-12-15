@@ -9,7 +9,7 @@ A shader is a `.wgsl` file in `Assets/`. A `.material` asset picks it and stores
 | `Mesh3D` | Mesh Renderer | **Material** slot of the Mesh Renderer |
 | `Sprite2D` | Sprite Renderer | **Material** slot of the Sprite Renderer |
 | `UI` | Image | **Material** slot of the Image (same inputs as `Sprite2D`) |
-| `PostProcess` | Post Processing (Camera 2D or Camera 3D) | **Custom Effects → Effect 1–4** of the camera's Post Processing component |
+| `PostProcess` | Post Processing (Camera 2D or Camera 3D) | **Custom Effects → Add Effect** of the camera's Post Processing component |
 | `Skybox` | Camera 3D background | **Skybox Material** of the Camera 3D (see [Skybox](#skybox)) |
 
 ## Quick start: animated water
@@ -99,7 +99,7 @@ The six-property layout limit applies to every target. Before GPU compilation th
 
 | Target | Reserved textures | Reserved samplers |
 |---|---:|---:|
-| Mesh3D | 1 (shadow) | 1 |
+| Mesh3D | 2 (directional and point/spot shadow maps) | 1 |
 | Sprite2D / UI | 2 (image and mask) | 2 |
 | PostProcess | 4 (screen, two depth representations, shadow) | 2 |
 | Skybox | 0 | 0 |
@@ -165,7 +165,7 @@ struct SurfaceOutput {
 };
 ```
 
-The result is lit like the standard material: every directional, point and spot light, the shadow of the main directional light, sky ambient, exposure, tone mapping and the camera's distance fog. Set the material's `"fog": false` for surfaces that fade on their own (clouds, a sky dome).
+The result is lit like the standard material: every directional, point and spot light, the shadow of the main directional light and of point/spot lights with Cast Shadows, sky ambient, exposure, tone mapping and the camera's distance fog. Set the material's `"fog": false` for surfaces that fade on their own (clouds, a sky dome).
 
 **Atlases and MSAA 4x.** With [MSAA 4x](Graphics-Settings.md#anti-aliasing) a pixel on a triangle's edge is shaded at its center, which can lie just outside the triangle, so `uv` runs a little past the edge there. A shader that derives an atlas tile from `uv` with `floor()` then picks the neighbouring tile on those pixels and draws dotted seams along the edges. Keep each face's UVs a few texels inside its tile (padded atlas cells) so the tile pick has a margin. Sampling a texture needs nothing extra: texels inside a surface stay exactly as without anti-aliasing.
 
@@ -184,7 +184,19 @@ struct VertexData {
 fn vertex(v: VertexData) -> VertexData
 ```
 
-The shadow moves with the vertex offset: the shadow pass runs `fn vertex` too. Picking in the Editor View and camera/shadow culling use the mesh's bounds; declare `// @displacement 0.5` (the farthest your `fn vertex` moves a vertex) so clicks on the moved surface and the selection box still match and the mesh can be culled. A mesh whose shader has `fn vertex` but no `@displacement` is never culled. Built-in primitives are coarse (a Plane is two triangles), so use a subdivided custom mesh for waves you want to see.
+The shadow moves with the vertex offset: the shadow pass runs `fn vertex` too. Built-in primitives are coarse (a Plane is two triangles), so use a subdivided custom mesh for waves you want to see.
+
+#### Picking and culling with fn vertex
+
+The engine cannot tell from WGSL how far `fn vertex` moves a vertex, so the CPU never runs it. Declare `// @displacement 0.5`, the farthest your `fn vertex` moves any vertex in local units. That value is a contract:
+
+- **Culling.** Camera and shadow culling test the mesh bounds grown by `@displacement` on every side. A mesh whose shader has `fn vertex` but no `@displacement` is never culled. A value that is too small lets culling drop a mesh whose moved surface is still on screen or still casts a shadow.
+- **Selection and bounds picking.** The orange outline follows the visible surface after vertex displacement and fragment discard. **F** and the bounds picker use the expanded bounds. A diagnostic box shows the undeformed mesh bounds in light blue when `@displacement` is declared and red when it is missing.
+- **Editor View clicks.** A click in the 3D Editor View on a scene with such meshes draws those meshes once more, for the clicked pixel only, through their own `fn vertex` and `fn surface`, and reads the depth back. The selection follows the surface you see: clicking the moved surface selects the mesh, and clicking where the mesh would be without the shader does not. Fragments that `discard` or return zero alpha are not a surface. The pixel is the one the view itself renders under the cursor, so a scaled or resized Editor View picks the same surface. The selection is applied a few frames after the click, once the GPU result arrives. The editor never waits for it.
+- **Fallback.** Bounds picking with the grown box remains the fallback: for meshes the pick could not draw, if the readback takes longer than 500 ms or fails, in the Triangle draw mode, with lighting off in the view, and beyond 256 such meshes in one pick. The Log then says `Selected '<name>' by its bounds grown by @displacement (<reason>)`, because the box can miss the visible surface or claim empty space.
+- **Diagnostics.** A Mesh3D shader with `fn vertex` and no `@displacement` gets a warning in the material's Inspector and in `funke validate` (`--strict` counts it). When a surface pick finds the moved surface farther outside the mesh bounds than the declared `@displacement`, the Log warns with the measured distance: `<shader>: fn vertex moves the surface at least 1.500 units outside the mesh bounds, more than its @displacement 0.250`. The measurement is one point under the cursor, so it only proves a value too small. It never proves that a declared value is large enough; the true maximum of your `fn vertex` can be larger.
+
+The surface pick runs `fn vertex` with the same time, material values and camera as the frame that drew the view. `in.screenUV` in `fn surface` does not match the view during the pick, so a `discard` that depends on it decides differently there. Games are not affected: the pick exists only in the Editor View. For gameplay picking use colliders ([C# mouse picking](3D.md#c-mouse-picking)).
 
 ### Sprite2D
 
@@ -240,7 +252,11 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 }
 ```
 
-Add a **Post Processing** component to the main camera (Camera 2D or Camera 3D) and assign up to four effect materials under **Custom Effects**. On a Camera 3D the effects process the 3D image; UI and 2D overlays are drawn on top afterwards. They run in slot order after the built-in effects (bloom, color grading, …). A slot whose material is missing or has no shader is skipped. `@blend`, `@cull` and `@depthWrite` don't apply to post effects.
+Add a **Post Processing** component to the main camera or to each [explicit camera view](3D.md#split-screen-and-camera-outputs) (Camera 2D or Camera 3D) and use **Custom Effects → Add Effect** to build a list of up to 16 materials. Use **Up**, **Down**, **Enabled** and **Remove** to edit individual passes. The Inspector flags materials without a valid PostProcess shader. In C# read the array from `PostProcessing2D.CustomEffects`, edit it and assign it back. Each entry holds a 64-bit material ID and an enabled flag.
+
+The serializer reads the old four GUIDs in their original order, including empty slots. Extended lists use `customEffectsVersion` 1 and `disabledEffects` as a bit mask. Invalid versions, malformed IDs and oversized lists log an error and leave the prior chain intact. The managed setter rejects more than 16 entries. Intermediate passes alternate between two reusable targets. The GPU regression draws five passes, then a different view with one pass disabled.
+
+On a Camera 3D the effects process the 3D image; UI and 2D overlays are drawn on top afterwards. They run in slot order after the built-in effects (bloom, color grading, …). A slot whose material is missing or has no shader is skipped. A shader targeting another pass produces the diagnostic fallback color. `@blend`, `@cull` and `@depthWrite` don't apply to post effects.
 
 Camera 3D post effects receive the camera matrices in `globals` and these scene helpers:
 
@@ -360,7 +376,7 @@ error: Assets/Materials/Lava.material: shader: GUID 123 matches no .meta; the ma
 
 ## Limits
 
-- Editor View picking doesn't run the vertex stage; it widens the mesh bounds by `@displacement` instead.
+- Culling, framing and bounds picking use the mesh bounds expanded by the `@displacement` you declare. Editor View clicks use a GPU surface pick for meshes moved by `fn vertex`, with the bounds as fallback ([Picking and culling](#picking-and-culling-with-fn-vertex)).
 - Shaders and their render pipelines compile on first use; a large shader can cause a short hitch the first time it appears. Call `Renderer3D.Prewarm(entity)` on a loading or title screen to compile them (and upload meshes and textures) for an entity tree that is not visible yet, disabled entities included. `Renderer3D.Prewarm(scene)` does the same for every renderer of a loaded scene. Spread big sets over several frames: the work runs synchronously during the scene's next rendered frames, and the log reports what it created and how long it took ([3D](3D.md#rendering)). Programs and pipelines are kept in memory for the current GPU device only; nothing is cached on disk between runs, and no compiled result is reused across devices or drivers.
 - Only `.wgsl` files are selectable shaders. Legacy `.vs`, `.fs`, `.vert`, `.frag`, `.glsl`, `.hlsl` and `.shader` files remain editable source files, marked **Source only** in the Asset Browser. Dropping them into a shader slot explains that they must be ported to WGSL; Funke does not modify or convert them automatically.
 

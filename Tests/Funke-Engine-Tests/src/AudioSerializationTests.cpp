@@ -15,7 +15,7 @@ TEST_CASE("AudioSource registry serialization agrees across entity paste and res
 	audio.SetLoop(true);
 	audio.SetPlayOnAwake(true);
 	audio.SetSpatial(true);
-	audio.SetAudioAssetId(UUID(18446744073709550000ull));
+	audio.SetAudioAssetId(Funke::UUID(18446744073709550000ull));
 	const auto component = SceneSerializer::SerializeComponent(*scene, source.GetHandle(), "AudioSource");
 	REQUIRE(component.FindMember("clipAsset"));
 	CHECK(component.FindMember("clipAsset")->AsStringOr() == "18446744073709550000");

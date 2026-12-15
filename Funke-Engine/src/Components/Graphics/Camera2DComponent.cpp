@@ -105,7 +105,9 @@ namespace Funke {
 
 	void Camera2DComponent::UpdateProj() {
 		if (!m_Viewport || m_Viewport->GetWidth() == 0 || m_Viewport->GetHeight() == 0) return;
-		const float aspect = m_Viewport->GetAspect();
+		const auto rect = Output.Pixels(m_Viewport->GetWidth(), m_Viewport->GetHeight());
+		if (rect.Width == 0 || rect.Height == 0) return;
+		const float aspect = static_cast<float>(rect.Width) / rect.Height;
 		const float halfH = m_OrthographicSize * m_Zoom;
 		const float halfW = halfH * aspect;
 
@@ -153,15 +155,17 @@ namespace Funke {
 		m_WorldViewportAABB = AABB::Create(transform->Position, worldViewport / 2.f);
 	}
 
-	Vec2 Camera2DComponent::WorldViewPort() const {
-		if (!m_Viewport) return { 0.0f, 0.0f };
+	CameraPixels Camera2DComponent::GetPixelRect() const {
+		const auto region = Window::GetUIRegion();
+		if (region.IsActive()) return Output.Pixels(region.Width, region.Height);
+		if (!m_Viewport) return {};
+		return Output.Pixels(m_Viewport->GetWidth(), m_Viewport->GetHeight());
+	}
 
-		// UIRegion preserves the editor Game View aspect after its shared viewport is restored.
-		float aspect = m_Viewport->GetAspect();
-		const Window::UIRegion uiRegion = Window::GetUIRegion();
-		if (uiRegion.IsActive() && uiRegion.Height > 0) {
-			aspect = static_cast<float>(uiRegion.Width) / static_cast<float>(uiRegion.Height);
-		}
+	Vec2 Camera2DComponent::WorldViewPort() const {
+		const auto rect = GetPixelRect();
+		if (!rect.Height) return {};
+		const float aspect = static_cast<float>(rect.Width) / rect.Height;
 
 		float worldHeight = 2.0f * (m_OrthographicSize * m_Zoom);
 		float worldWidth = worldHeight * aspect;
@@ -172,18 +176,10 @@ namespace Funke {
 	{
 		if (!m_Viewport) return { 0.0f, 0.0f };
 
-		// Input is already viewport-local; UIRegion supplies the effective game-surface dimensions.
-		const Window::UIRegion uiRegion = Window::GetUIRegion();
-		float vpW = 0.0f;
-		float vpH = 0.0f;
-		if (uiRegion.IsActive()) {
-			vpW = static_cast<float>(uiRegion.Width);
-			vpH = static_cast<float>(uiRegion.Height);
-		}
-		else {
-			vpW = static_cast<float>(m_Viewport->GetWidth());
-			vpH = static_cast<float>(m_Viewport->GetHeight());
-		}
+		const auto rect = GetPixelRect();
+		const float vpW = static_cast<float>(rect.Width), vpH = static_cast<float>(rect.Height);
+		pos.x -= rect.X;
+		pos.y -= rect.Y;
 		if (vpW <= 0.0f || vpH <= 0.0f) return { 0.0f, 0.0f };
 
 		const float xNdc = (2.0f * pos.x / vpW) - 1.0f;

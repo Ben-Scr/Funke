@@ -548,4 +548,21 @@ namespace Funke {
         for (const auto& slot : s_Slots) if (slot.InUse && slot.Font && slot.Font->IsLoaded()) ++count;
         return count;
     }
+
+    FontGlyphCacheStats FontManager::GetGlyphCacheTotals(size_t* outAtlasBytes) {
+        FontGlyphCacheStats total;
+        size_t atlasBytes = 0;
+        for (const auto& slot : s_Slots) {
+            if (!slot.InUse || !slot.Font || !slot.Font->IsLoaded()) continue;
+            const FontGlyphCacheStats stats = slot.Font->GetGlyphCacheStats();
+            total.RasterizationAttempts += stats.RasterizationAttempts;
+            total.UploadedGlyphs += stats.UploadedGlyphs;
+            total.RasterizationMs += stats.RasterizationMs;
+            total.UploadSubmissionMs += stats.UploadSubmissionMs;
+            total.UploadedBytes += stats.UploadedBytes;
+            atlasBytes += slot.Font->GetAtlasByteSize();
+        }
+        if (outAtlasBytes) *outAtlasBytes = atlasBytes;
+        return total;
+    }
 }

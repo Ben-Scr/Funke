@@ -12,7 +12,13 @@ namespace Funke {
 		headless.noDevice = MA_TRUE;
 		headless.channels = 2;
 		headless.sampleRate = 48000;
+#ifdef FNK_PLATFORM_ANDROID
+		// Android can disconnect a stopped AAudio stream. Keep sounds and their
+		// cursors on a persistent mixer and replace only the output device.
+		const ma_result result = ma_engine_init(&headless, &m_Engine);
+#else
 		const ma_result result = ma_engine_init(m_Headless ? &headless : nullptr, &m_Engine);
+#endif
 		if (result != MA_SUCCESS) {
 			FNK_CORE_ERROR("[{}] MiniaudioBackend: ma_engine_init failed. Error: {}",
 				ErrorCodeToString(FunkeErrorCode::LoadFailed), static_cast<int>(result));
@@ -20,6 +26,11 @@ namespace Funke {
 		}
 
 		m_Initialized = true;
+#ifdef FNK_PLATFORM_ANDROID
+		m_Suspended = false;
+		m_NextAttempt = {};
+		UpdateOutput();
+#endif
 		return true;
 	}
 
@@ -28,6 +39,9 @@ namespace Funke {
 			return;
 		}
 
+#ifdef FNK_PLATFORM_ANDROID
+		CloseOutput();
+#endif
 		ma_engine_uninit(&m_Engine);
 		m_Initialized = false;
 	}
@@ -55,6 +69,16 @@ namespace Funke {
 			return;
 		}
 
+#ifdef FNK_PLATFORM_ANDROID
+		m_Suspended = suspended;
+		if (suspended) {
+			CloseOutput();
+		}
+		else {
+			m_NextAttempt = {};
+			UpdateOutput();
+		}
+#else
 		// Stop/start the device thread so playback freezes in place and later resumes from the same cursor.
 		ma_device* device = ma_engine_get_device(&m_Engine);
 		if (!device) {
@@ -69,6 +93,47 @@ namespace Funke {
 		else if (!ma_device_is_started(device)) {
 			ma_device_start(device);
 		}
+#endif
 	}
+
+#ifdef FNK_PLATFORM_ANDROID
+	void MiniaudioBackend::CloseOutput() {
+		if (m_OutputOpen) {
+			ma_device_uninit(&m_Output);
+			m_OutputOpen = false;
+		}
+	}
+
+	void MiniaudioBackend::UpdateOutput() {
+		if (!m_Initialized || m_Headless || m_Suspended || (m_OutputOpen && ma_device_is_started(&m_Output))) {
+			return;
+		}
+
+		if (std::chrono::steady_clock::now() < m_NextAttempt) {
+			return;
+		}
+		CloseOutput();
+
+		ma_device_config config = ma_device_config_init(ma_device_type_playback);
+		config.playback.format = ma_format_f32;
+		config.playback.channels = ma_engine_get_channels(&m_Engine);
+		config.sampleRate = ma_engine_get_sample_rate(&m_Engine);
+		config.pUserData = &m_Engine;
+		config.dataCallback = [](ma_device* device, void* output, const void*, ma_uint32 frames) {
+			ma_engine_read_pcm_frames(static_cast<ma_engine*>(device->pUserData), output, frames, nullptr);
+		};
+
+		ma_result result = ma_device_init(nullptr, &config, &m_Output);
+		if (result == MA_SUCCESS) {
+			m_OutputOpen = true;
+			result = ma_device_start(&m_Output);
+		}
+		if (result != MA_SUCCESS) {
+			CloseOutput();
+			FNK_CORE_WARN("Android audio output unavailable ({}), retrying", static_cast<int>(result));
+			m_NextAttempt = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+		}
+	}
+#endif
 
 }

@@ -108,6 +108,9 @@ namespace Funke::Platform {
 	// Android: starts/stops the foreground media service that keeps a backgrounded app playing audio (and shows
 	// its "now playing" notification). No-op elsewhere. Use AudioManager::SetPlayInBackground instead of calling this.
 	FUNKE_API void SetBackgroundAudioService(bool enabled);
+	// Android: frames are on screen, so the activity removes the cover in the launch colour that hides the
+	// still-empty (black) game surface. No-op elsewhere; Window::SwapBuffers calls it.
+	FUNKE_API void NotifyFramesPresented();
 
 	// ── Media session (Android notification / lock screen / headset buttons) ─────
 

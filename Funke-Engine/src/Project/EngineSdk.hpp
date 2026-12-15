@@ -104,6 +104,19 @@ namespace Funke::EngineSdk {
 		return true;
 	}
 
+	inline bool IsRuntimeVariant(std::string_view id) {
+		if (id == "2d" || id == "3d" || id == "nomodules") return true;
+		// Consume optional flags once each, in reverse order of the exporter.
+		const auto original = id;
+		for (std::string_view suffix : { "-notextshaping", "-nobolt", "-nocsharp" }) {
+			if (id.ends_with(suffix)) id.remove_suffix(suffix.size());
+		}
+		return (id == "v2-all" && id != original)
+			|| id == "v2-nomodules" || id == "v2-2d" || id == "v2-3d" || id == "v2-2d-3d"
+			|| id == "v2-2d-physics2d" || id == "v2-3d-physics3d"
+			|| id == "v2-2d-3d-physics2d" || id == "v2-2d-3d-physics3d";
+	}
+
 	inline Installation ReadManifest(const std::filesystem::path& root,
 		std::string_view expectedPlatform = HostPlatform(), std::string_view expectedArchitecture = HostArchitecture(),
 		std::string_view expectedVersion = {}) {
@@ -162,10 +175,7 @@ namespace Funke::EngineSdk {
 		if (const auto* variants = document.FindMember("runtimeVariants")) {
 			if (!variants->IsObject()) return fail("runtimeVariants must be an object.");
 			for (const auto& [id, profiles] : variants->GetMembers()) {
-				if (id != "2d" && id != "3d" && id != "nomodules"
-					&& id != "v2-nomodules" && id != "v2-2d" && id != "v2-3d" && id != "v2-2d-3d"
-					&& id != "v2-2d-physics2d" && id != "v2-3d-physics3d"
-					&& id != "v2-2d-3d-physics2d" && id != "v2-2d-3d-physics3d") return fail("Unknown runtime variant: " + id);
+				if (!IsRuntimeVariant(id)) return fail("Unknown runtime variant: " + id);
 				if (!ReadRuntimePaths(profiles, result.Root, result.RuntimeVariants[id], runtimeError, false)) return fail(id + ": " + runtimeError);
 			}
 		}

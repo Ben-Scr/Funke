@@ -5,7 +5,11 @@ namespace Funke.Physics;
 
 public struct RaycastHit2D
 {
+    /// <summary>The body that was hit (the owner of a compound body).</summary>
     public Entity? Entity;
+    /// <summary>The entity whose collider was hit: <see cref="Entity"/> itself, or a child collider of a body with
+    /// <see cref="Rigidbody2D.CompoundChildren"/>.</summary>
+    public Entity? Collider;
     public Vector2 Point;
     public Vector2 Normal;
     public float Distance;
@@ -36,23 +40,21 @@ public static class Physics2D
         if (!IsValidDirection(direction) || !IsValidDistance(maxDistance))
             return result;
 
-        bool hit = InternalCalls.Physics2D_Raycast(
+        Span<ulong> ids = stackalloc ulong[2];
+        Span<float> values = stackalloc float[5];
+        bool hit = InternalCalls.Physics2D_RaycastCollider(
             origin.X, origin.Y,
             direction.X, direction.Y,
-            maxDistance,
-            out ulong hitEntityID,
-            out float hitX, out float hitY,
-            out float hitNormalX, out float hitNormalY,
-            out float distance
-        );
+            maxDistance, ids, values);
 
         result.Hit = hit;
         if (hit)
         {
-            result.Entity = ToEntity(hitEntityID);
-            result.Point = new Vector2(hitX, hitY);
-            result.Normal = new Vector2(hitNormalX, hitNormalY);
-            result.Distance = distance;
+            result.Entity = ToEntity(ids[0]);
+            result.Collider = ToEntity(ids[1]);
+            result.Point = new Vector2(values[0], values[1]);
+            result.Normal = new Vector2(values[2], values[3]);
+            result.Distance = values[4];
         }
 
         return result;

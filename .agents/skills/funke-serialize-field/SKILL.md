@@ -28,8 +28,8 @@ rg -n '"<SerializedName>"' Funke-Engine/src/Serialization Funke-Engine/src/Scene
 
 **B. Hand-written** (TextRenderer, Rigidbody2D, Box/Circle/Polygon colliders, AudioSource, RectTransform2D, Image, Scripts, tags `static`/`disabled`/`deadly`; the Fast* bodies moved to the Funke.Physics package and serialize via its registration): edit **all three** in the same change:
 1. `SerializeEntity` — `Funke-Engine/src/Serialization/SceneSerializer.cpp` (anonymous namespace, `if (registry.all_of<T>(entity)) { ... entityValue.AddMember("<Name>", ...) }`).
-2. `DeserializeFullEntity` — `SceneSerializerDeserialize.cpp` (scene load, binary streaming load, prefab instantiation, duplicate).
-3. `DeserializeComponent` — `SceneSerializerDeserialize.cpp` (inspector Paste, Reset = `ResetComponent` passes `{}`, prefab revert).
+2. `DeserializeFullEntity` — `SceneSerializerDeserializeEntity.cpp` (scene load, binary streaming load, prefab instantiation, duplicate).
+3. `DeserializeComponent` — `SceneSerializerDeserializeEntity.cpp` (inspector Paste, Reset = `ResetComponent` passes `{}`, prefab revert).
 The defaults used in 2 and 3 must be identical and equal the C++ member initializers. A field present in 1 but missing in 2 is lost on every save/load (the ParticleSystem2D bursts regression).
 
 Read helpers for B: `SceneSerializerShared::GetFloatMember/GetIntMember/GetUInt64Member/GetBoolMember/GetStringMember/GetObjectMember/GetArrayMember`, `LoadTextureFromValue`, `LoadAudioFromValue` (`Serialization/SceneSerializerShared.hpp`). For A in the UI/rendering slices: `UIColorToJson/UIColorFromJson`, `UIUuidToJson/UIUuidFromJson`, `UIEntityHandleToJson/UIEntityHandleFromJson`, `UIEventListToJson/FromJson` (`Scene/BuiltInComponentRegistrationShared.hpp`). There are no `SerializeVec2`-style helpers; vectors are flat keys (`posX`/`posY`) or `{r,g,b,a}` objects.
@@ -44,7 +44,7 @@ Read helpers for B: `SceneSerializerShared::GetFloatMember/GetIntMember/GetUInt6
 - **Entity references**: write `scene->GetEntityPersistentID(handle)` (never `RuntimeID`, never `entt` ids). On load resolve with `Scene::TryResolveEntityRef`; if not yet resolvable or `IsEntityRefRemapActive()` (duplicate/paste/prefab spawn), defer with `Scene::DeferEntityRefFixup` so clones retarget to their own children — copy `UIEntityHandleFromJson`. Store the ref in pointer-stable component storage only.
 - **Runtime-only state** (timers, play flags, cached pointers): don't serialize; comment it as such in the struct.
 - **Must be idempotent and side-effect-free**: one scene load runs serialize/deserialize several times (staged load into a detached scene, `SerializeScene`, `CommitStagedScene` re-deserialize, rollback snapshot), and `ReloadScene`/play-mode restore go through the same path. Deserialize code must not touch global systems (physics/audio) directly; that belongs in Scene construct hooks (see `funke-add-component`).
-- **Format version**: `SCENE_FORMAT_VERSION` is defined in both `SceneSerializer.cpp` and `SceneSerializerDeserialize.cpp`, plus `SceneSerializerInternal::k_SceneFormatVersion` in `SceneSerializerShared.hpp`; files with a newer version are rejected. Additive fields do **not** bump it; bump all three together only for breaking changes, with a migration branch.
+- **Format version** lives in `SceneSerializerInternal::k_SceneFormatVersion` in `SceneSerializerShared.hpp`. The loader rejects newer versions. Keep the version for additive fields. Bump it only for breaking changes and provide a migration path.
 
 ## Prefab consequences
 

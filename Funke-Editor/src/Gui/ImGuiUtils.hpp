@@ -272,6 +272,8 @@ namespace Funke::ImGuiUtils {
 	bool AxisFloatField(const char* id, int axis, const char* axisLabel, float* value, float width,
 		const char* format, float vmin = 0.0f, float vmax = 0.0f);
 	// Clamped FloatField whose frame shows the value as a fill bar.
+	// Draw the normalized value along the bottom of the last numeric field, excluding its label.
+	void DrawRangeIndicator(float t, float width);
 	bool RangeFloatField(const char* id, float* value, float vmin, float vmax, const char* format);
 	// Animated on/off switch, one frame-height tall. Returns true when clicked (value already toggled).
 	bool ToggleSwitch(const char* id, bool* value, bool mixed = false);

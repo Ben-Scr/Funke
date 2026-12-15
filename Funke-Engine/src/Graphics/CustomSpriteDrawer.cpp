@@ -18,8 +18,8 @@ namespace Funke {
 		m_Bindings.Shutdown();
 	}
 
-	wgpu::RenderPipeline CustomSpriteDrawer::GetPipeline(const CustomShaderProgram& program, wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount) {
-		const uint64_t key = (program.Id << 24) ^ (static_cast<uint64_t>(colorFormat) << 8) ^ (sampleCount << 2) ^ (depthTest ? 2u : 0u) ^ (hasDepth ? 1u : 0u);
+	wgpu::RenderPipeline CustomSpriteDrawer::GetPipeline(const CustomShaderProgram& program, wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface) {
+		const uint64_t key = (program.Id << 24) ^ (static_cast<uint64_t>(colorFormat) << 8) ^ (surface ? 128u : 0u) ^ (sampleCount << 2) ^ (depthTest ? 2u : 0u) ^ (hasDepth ? 1u : 0u);
 		if (auto it = m_Pipelines.find(key); it != m_Pipelines.end()) return it->second;
 		// Recompiles leave old ids behind; rebuilding the few live ones is cheap.
 		if (m_Pipelines.size() > 128) m_Pipelines.clear();
@@ -69,6 +69,14 @@ namespace Funke {
 		fragment.entryPoint = "fs_main";
 		fragment.targetCount = 1;
 		fragment.targets = &colorTarget;
+		wgpu::ColorTargetState surfaceTargets[3];
+		if (surface) {
+			WebGPUSpriteResources::MakeSurfaceTargets(colorTarget.blend, surfaceTargets);
+			surfaceTargets[0].format = colorFormat;
+			fragment.entryPoint = "fs_surface";
+			fragment.targetCount = 3;
+			fragment.targets = surfaceTargets;
+		}
 
 		wgpu::DepthStencilState depth{};
 		depth.format = wgpu::TextureFormat::Depth24PlusStencil8;
@@ -97,7 +105,7 @@ namespace Funke {
 	}
 
 	CustomSpriteDrawer::Draw CustomSpriteDrawer::Resolve(uint64_t materialGuid, ShaderTarget target,
-		wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount)
+		wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface)
 	{
 		if (materialGuid == 0 || !IsInitialized()) return {};
 		const Material* material = MaterialLibrary::Get(materialGuid);
@@ -105,7 +113,7 @@ namespace Funke {
 		const CustomShaderProgram* program = CustomShaderGpu::GetProgram(material->Shader, target);
 		for (int attempt = 0; attempt < 2 && program; ++attempt) {
 			Draw draw;
-			draw.Pipeline = GetPipeline(*program, colorFormat, hasDepth, depthTest, sampleCount);
+			draw.Pipeline = GetPipeline(*program, colorFormat, hasDepth, depthTest, sampleCount, surface);
 			draw.Group = draw.Pipeline ? m_Bindings.GetGroup(materialGuid, material, *program) : nullptr;
 			if (draw.Pipeline && draw.Group) return draw;
 			program = program->IsFallback ? nullptr : CustomShaderGpu::GetFallback(target);

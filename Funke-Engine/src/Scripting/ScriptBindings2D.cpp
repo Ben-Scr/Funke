@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Scripting/ScriptBindingModuleSlots.hpp"
+#include "Scripting/ManagedStringBuffer.hpp"
 #include "Scripting/ScriptBindingGuard.hpp"
 #include "Scripting/ScriptGlue.hpp"
 #include "Scripting/ScriptTransform2D.hpp"
@@ -61,24 +62,9 @@ namespace Funke {
 			FNK_CORE_ERROR_TAG("ScriptBinding", "unknown exception in {}", __func__);          \
 		}
 
-	static int CopyStringToBuffer(std::string_view value, char* outBuffer, int capacity)
-	{
-		const int requiredBytes = static_cast<int>(std::min(
-			value.size(),
-			static_cast<size_t>(std::numeric_limits<int>::max())));
-		if (outBuffer && capacity > 0) {
-			const int bytesToCopy = std::min(requiredBytes, capacity - 1);
-			if (bytesToCopy > 0) {
-				std::memcpy(outBuffer, value.data(), static_cast<size_t>(bytesToCopy));
-			}
-			outBuffer[bytesToCopy] = '\0';
-		}
-		return requiredBytes;
-	}
-
 	static int CopyCStringToBuffer(const char* value, char* outBuffer, int capacity)
 	{
-		return CopyStringToBuffer(value ? std::string_view(value) : std::string_view(), outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(value ? std::string_view(value) : std::string_view(), outBuffer, capacity);
 	}
 
 	#define GET_COMPONENT(Type, entityID, failReturn) \
@@ -382,7 +368,7 @@ namespace Funke {
 	static int Funke_SpriteRenderer_GetSpriteNameBuffer(uint64_t entityID, char* outBuffer, int capacity)
 	{
 		GET_COMPONENT(SpriteRendererComponent, entityID, CopyCStringToBuffer("", outBuffer, capacity));
-		return CopyStringToBuffer(comp.SpriteName, outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(comp.SpriteName, outBuffer, capacity);
 	}
 
 	static void Funke_SpriteRenderer_SetSpriteName(uint64_t entityID, const char* name)
@@ -452,15 +438,13 @@ namespace Funke {
 	static float Funke_Camera2D_GetViewportWidth(uint64_t entityID)
 	{
 		GET_COMPONENT(Camera2DComponent, entityID, 0.0f);
-		const Window::UIRegion region = Window::GetUIRegion();
-		return region.IsActive() ? static_cast<float>(region.Width) : comp.ViewportWidth();
+		return comp.ViewportWidth();
 	}
 
 	static float Funke_Camera2D_GetViewportHeight(uint64_t entityID)
 	{
 		GET_COMPONENT(Camera2DComponent, entityID, 0.0f);
-		const Window::UIRegion region = Window::GetUIRegion();
-		return region.IsActive() ? static_cast<float>(region.Height) : comp.ViewportHeight();
+		return comp.ViewportHeight();
 	}
 
 	static uint64_t Funke_Camera2D_GetMainEntity()

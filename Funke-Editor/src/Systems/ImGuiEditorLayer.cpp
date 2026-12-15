@@ -24,6 +24,7 @@
 #include "Localization/GameLocalization.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scene/SceneExtensions.hpp"
 #include "Scripting/ScriptComponentInspector.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Serialization/File.hpp"
@@ -56,6 +57,7 @@ namespace Funke {
 		m_UndoHistory.SetBoundaryCallbacks([](UndoStack& stack) { InspectorUndoRecorder::Flush(stack, true); },
 			[] { InspectorUndoRecorder::Reset(); });
 		RegisterEditorToolCommands();
+		RegisterEditorViewPickCommand();
 		RegisterPackageCommands();
 		m_SceneOpenLifetime = std::make_shared<int>(0);
 		// Start the splash first: SignalSplashAttached (inside Begin) must run
@@ -86,6 +88,7 @@ namespace Funke {
 
 		m_ProfilerPanel.Initialize();
 		m_SpriteEditorPanel.Initialize();
+		BindSceneEditing();
 		m_ScriptWindows.Initialize();
 
 		if (auto* settings = EditorDockLayout::WindowSettings::Get()) {
@@ -176,6 +179,7 @@ namespace Funke {
 	void ImGuiEditorLayer::OnDetach(Application& app) {
 		FinishEditorToolStroke(nullptr);
 		UnregisterEditorToolCommands();
+		UnregisterEditorViewPickCommand();
 		UnregisterPackageCommands();
 		if (auto* settings = EditorDockLayout::WindowSettings::Get()) settings->ClearCallbacks();
 		GameLocalization::SetPreviewLanguage({});
@@ -205,6 +209,7 @@ namespace Funke {
 		m_Splash.Shutdown();
 		m_ProfilerPanel.Shutdown();
 		m_StringTablePanel.Shutdown();
+		if (SceneExtensions::Editor().Host == this) SceneExtensions::Editor() = {};
 		m_ScriptWindows.Shutdown();
 		m_SpriteEditorPanel.Shutdown();
 		m_EditorPreferencesPanel.Shutdown();
@@ -515,7 +520,8 @@ namespace Funke {
 		const ImGuiIO& io = ImGui::GetIO();
 		// Shortcut handlers use the context scene so they work on prefab entities in prefab-edit mode.
 		Scene& shortcutScene = selectionScene;
-		const bool hasEntitySelection = !GetSelectedEntities(shortcutScene).empty();
+		// Stale handles were removed above, including the primary selection.
+		const bool hasEntitySelection = m_SelectedEntity != entt::null || !m_SelectedEntities.empty();
 
 		if (!io.WantTextInput && !ImGui::IsAnyItemActive()
 			&& ImGui::IsKeyChordPressed(ImGuiKey_F) && hasShortcutFocus && hasEntitySelection) {
@@ -542,26 +548,8 @@ namespace Funke {
 			const int direction = ImGui::IsKeyPressed(ImGuiKey_DownArrow, true) ? 1
 				: (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true) ? -1 : 0);
 			if (direction != 0) {
-				int currentIndex = -1;
-				for (int i = 0; i < static_cast<int>(visibleEntityOrder.size()); ++i) {
-					if (visibleEntityOrder[static_cast<std::size_t>(i)] == m_SelectedEntity) {
-						currentIndex = i;
-						break;
-					}
-				}
-
-				if (currentIndex < 0) {
-					for (EntityHandle selected : GetSelectedEntities(shortcutScene)) {
-						for (int i = 0; i < static_cast<int>(visibleEntityOrder.size()); ++i) {
-							if (visibleEntityOrder[static_cast<std::size_t>(i)] == selected) {
-								currentIndex = i;
-								break;
-							}
-						}
-						if (currentIndex >= 0) break;
-					}
-				}
-
+				const int currentIndex = SceneHierarchyState::FindSelectionRow(
+					shortcutScene, visibleEntityOrder, m_SelectedEntity, m_SelectedEntities);
 				if (currentIndex >= 0) {
 					const int targetIndex = std::clamp(
 						currentIndex + direction,

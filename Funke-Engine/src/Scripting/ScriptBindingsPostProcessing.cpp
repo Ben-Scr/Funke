@@ -204,6 +204,25 @@ namespace Funke {
 	{
 		GET_COMPONENT(PostProcessing2DComponent, entityID, 0);
 		switch (static_cast<PPI::Effect>(effect)) {
+		case PPI::Effect::Custom: {
+			static_assert(std::extent_v<decltype(PPI::Custom::Materials)> == PP2D::MaxCustomEffects);
+			if (!data || size != sizeof(PPI::Custom)) return 0;
+			PPI::Custom list{};
+			if (write) {
+				std::memcpy(&list, data, sizeof(list));
+				if (list.Count > PP2D::MaxCustomEffects || (list.Disabled >> list.Count)) return 0;
+				comp.CustomEffects = {};
+				std::copy_n(list.Materials, list.Count, comp.CustomEffects.begin());
+				comp.CustomCount = list.Count;
+				comp.DisabledEffects = list.Disabled;
+			} else {
+				list.Count = static_cast<uint32_t>(comp.EffectCount());
+				list.Disabled = comp.DisabledEffects;
+				std::copy_n(comp.CustomEffects.begin(), list.Count, list.Materials);
+				std::memcpy(data, &list, sizeof(list));
+			}
+			return 1;
+		}
 		case PPI::Effect::ColorGrading:        return PostProcessingExchange<PPI::ColorGrading>(comp.ColorGrading, data, size, write);
 		case PPI::Effect::Vignette:            return PostProcessingExchange<PPI::Vignette>(comp.Vignette, data, size, write);
 		case PPI::Effect::ChromaticAberration: return PostProcessingExchange<PPI::ChromaticAberration>(comp.ChromaticAberration, data, size, write);

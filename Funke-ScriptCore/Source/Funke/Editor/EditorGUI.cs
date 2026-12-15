@@ -10,7 +10,11 @@ public static class EditorGUI
     // Values match the native EditorGuiLayoutOp / EditorGuiQuery / EditorGuiTextStyle.
     private const int k_Separator = 0, k_SameLine = 1, k_Spacing = 2, k_BeginGroup = 3, k_EndGroup = 4, k_Indent = 5, k_Unindent = 6, k_PopId = 7,
         k_BeginDisabled = 8, k_EndDisabled = 9;
-    private const int k_QueryIsPlaying = 0, k_QueryAvailableWidth = 1, k_QueryLineHeight = 2;
+    private const int k_QueryIsPlaying = 0, k_QueryAvailableWidth = 1, k_QueryLineHeight = 2, k_QueryWindowFocused = 3,
+        k_QueryMouseDeltaX = 4, k_QueryMouseDeltaY = 5, k_QueryMouseWheel = 6;
+    // Native EditorGuiInputQuery: kind | argument.
+    private const int k_InputKey = 0x10000, k_InputMouseButton = 0x20000, k_InputGamepadConnected = 0x30000,
+        k_InputGamepadButton = 0x40000, k_InputGamepadAxis = 0x50000;
 
     /// <summary>True while the editor is in Play mode.</summary>
     public static bool IsPlaying => InternalCalls.EditorGUI_Query(k_QueryIsPlaying) != 0f;
@@ -81,4 +85,39 @@ public static class EditorGUI
     /// <summary>Scopes the IDs of the following controls, e.g. per list item; pair with <see cref="PopID"/>.</summary>
     public static void PushID(string id) => InternalCalls.EditorGUI_PushId(id);
     public static void PopID() => InternalCalls.EditorGUI_Layout(k_PopId, 0f);
+
+    /// <summary>True while the window being drawn has keyboard focus.</summary>
+    public static bool IsWindowFocused => InternalCalls.EditorGUI_Query(k_QueryWindowFocused) != 0f;
+
+    // Window input: for previews such as input-binding tests. It reads only while this window has focus; the Game View
+    // then has none, so the running game receives none of it. Unfocused, outside OnGUI and in built games it reads nothing.
+
+    /// <summary>True while <paramref name="key"/> is held and this window has focus.</summary>
+    public static bool GetKey(KeyCode key) => (uint)key <= 0xFFFF && Query(k_InputKey | (int)key) != 0f;
+
+    /// <summary>True while <paramref name="button"/> is held and this window has focus.</summary>
+    public static bool GetMouseButton(MouseButton button) => (uint)button <= 0xFFFF && Query(k_InputMouseButton | (int)button) != 0f;
+
+    /// <summary>Whether a controller is connected in <paramref name="gamepad"/> (0-3), regardless of focus.</summary>
+    public static bool IsGamepadConnected(int gamepad = 0) => (uint)gamepad < 4 && Query(k_InputGamepadConnected | gamepad) != 0f;
+
+    /// <summary>True while the controller button is held and this window has focus.</summary>
+    public static bool GetGamepadButton(GamepadButton button, int gamepad = 0)
+        => (uint)gamepad < 4 && (uint)button <= 0xFF && Query(k_InputGamepadButton | gamepad << 8 | (int)button) != 0f;
+
+    /// <summary>Raw axis -1..1 while this window has focus (triggers rest at -1, stick Y is down-positive), else 0.</summary>
+    public static float GetGamepadAxis(GamepadAxis axis, int gamepad = 0)
+        => (uint)gamepad < 4 && (uint)axis <= 0xFF ? Query(k_InputGamepadAxis | gamepad << 8 | (int)axis) : 0f;
+
+    /// <summary>Mouse movement this frame in pixels (Y down) while the pointer is over this focused window, else zero.</summary>
+    public static Vector2 MouseDelta => new(Query(k_QueryMouseDeltaX), Query(k_QueryMouseDeltaY));
+
+    /// <summary>Wheel steps this frame while the pointer is over this focused window, else 0.</summary>
+    public static float MouseWheel => Query(k_QueryMouseWheel);
+
+    private static float Query(int what)
+    {
+        float value = InternalCalls.EditorGUI_Query(what);
+        return float.IsFinite(value) ? value : 0f;
+    }
 }

@@ -18,52 +18,12 @@
 namespace Funke {
 	using namespace LauncherUI;
 
-	static std::string FormatRelativeTime(const std::string& iso8601) {
-		if (iso8601.empty()) return "";
-
-		std::tm tm{};
-		std::istringstream ss(iso8601);
-		ss >> std::get_time(&tm, "%Y-%m-%dT%H:%M:%S");
-		if (ss.fail()) return "";
-
-		std::time_t then = std::mktime(&tm);
-		std::time_t now = std::time(nullptr);
-		double seconds = std::difftime(now, then);
-
-		if (seconds < 0) return "Now";
-		if (seconds < 5) return "Now";
-		if (seconds < 60) return std::to_string(static_cast<int>(seconds)) + "s ago";
-
-		int minutes = static_cast<int>(seconds / 60);
-		if (minutes < 60) return std::to_string(minutes) + "m ago";
-
-		int hours = minutes / 60;
-		if (hours < 24) return std::to_string(hours) + "h ago";
-
-		int days = hours / 24;
-		if (days < 30) return std::to_string(days) + "d ago";
-
-		int months = days / 30;
-		int remainingDays = days % 30;
-		if (months < 12) {
-			if (remainingDays > 0)
-				return std::to_string(months) + "mo " + std::to_string(remainingDays) + "d ago";
-			return std::to_string(months) + "mo ago";
-		}
-
-		int years = months / 12;
-		int remainingMonths = months % 12;
-		if (remainingMonths > 0)
-			return std::to_string(years) + "y " + std::to_string(remainingMonths) + "mo ago";
-		return std::to_string(years) + "y ago";
-	}
-
 	static void AddSaturating(std::uintmax_t& total, std::uintmax_t value) {
 		const std::uintmax_t maxValue = std::numeric_limits<std::uintmax_t>::max();
 		total = value > maxValue - total ? maxValue : total + value;
 	}
 
-	static std::uintmax_t CalculateProjectDirectorySize(const std::filesystem::path& root, std::string& errorMessage) {
+	static std::uintmax_t CalculateProjectDirectorySize(const std::filesystem::path& root, std::string& errorMessage, const OwnedTask::StopToken& stop) {
 		std::error_code ec;
 		if (!std::filesystem::exists(root, ec) || ec) {
 			errorMessage = ec ? ec.message() : "Project folder not found.";
@@ -79,7 +39,7 @@ namespace Funke {
 		std::vector<std::filesystem::path> pendingDirectories;
 		pendingDirectories.push_back(root);
 
-		while (!pendingDirectories.empty()) {
+		while (!pendingDirectories.empty() && !stop.stop_requested()) {
 			std::filesystem::path current = std::move(pendingDirectories.back());
 			pendingDirectories.pop_back();
 
@@ -97,7 +57,7 @@ namespace Funke {
 			}
 
 			const std::filesystem::directory_iterator end;
-			while (it != end) {
+			while (it != end && !stop.stop_requested()) {
 				const std::filesystem::directory_entry& entry = *it;
 
 				std::error_code entryError;
@@ -261,26 +221,47 @@ namespace Funke {
 		ImGui::EndChild();
 
 		// Enter opens the selected project when nothing else wants the key.
-		const LauncherProjectEntry* selected = GetSelectedProject();
-		if (selected && !ImGui::IsAnyItemActive()
+		if (!m_SelectedProjectPath.empty() && !ImGui::IsAnyItemActive()
 			&& !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)
 			&& ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)
 			&& (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)))
 		{
-			OpenProject(*selected);
+			if (const auto* selected = GetSelectedProject()) OpenProject(*selected);
 		}
 	}
 
-	const Texture2D* LauncherLayer::GetProjectThumbnail(const std::string& projectPath) {
-		return GetCachedImage(Path::Combine(projectPath, ".funke", "thumbnail.png"));
+	const LauncherLayer::ProjectCard& LauncherLayer::GetProjectCard(const LauncherProjectEntry& entry) {
+		if (m_CardRevision != m_Registry.GetRevision()) {
+			m_ProjectCards.clear();
+			m_CardRevision = m_Registry.GetRevision();
+		}
+		auto [it, inserted] = m_ProjectCards.try_emplace(entry.Path);
+		auto& card = it->second;
+		if (inserted) {
+			card.ThumbnailPath = Path::Combine(entry.Path, ".funke", "thumbnail.png");
+			card.LastOpened = ParseProjectTime(entry.LastOpened);
+		}
+		if (!card.LastOpened) return card;
+		const auto now = std::time(nullptr);
+		if (card.UpdatedAt != now) {
+			card.RelativeTime = FormatRelativeTime(*card.LastOpened, now);
+			card.UpdatedAt = now;
+		}
+		return card;
 	}
 
 	const Texture2D* LauncherLayer::GetCachedImage(const std::string& filePath) {
 		ProjectThumbnail& slot = m_ProjectThumbnails[filePath];
 		const auto now = std::chrono::steady_clock::now();
-		// The editor rewrites thumbnails on save; re-stat at most every 2s instead of every frame.
-		if (slot.CheckedAt != std::chrono::steady_clock::time_point{} && now - slot.CheckedAt < std::chrono::seconds(2)) {
-			return slot.Texture.IsValid() ? &slot.Texture : nullptr;
+		// Load new cards immediately. Spread periodic filesystem checks over successive frames,
+		// with a grace period for slow frames or unusually large grids.
+		if (slot.CheckedAt != std::chrono::steady_clock::time_point{}) {
+			const auto age = now - slot.CheckedAt;
+			if (age < std::chrono::seconds(2) ||
+				(m_LastThumbnailRefreshFrame == ImGui::GetFrameCount() && age < std::chrono::milliseconds(2500))) {
+				return slot.Texture.IsValid() ? &slot.Texture : nullptr;
+			}
+			m_LastThumbnailRefreshFrame = ImGui::GetFrameCount();
 		}
 		slot.CheckedAt = now;
 
@@ -297,75 +278,49 @@ namespace Funke {
 		return slot.Texture.IsValid() ? &slot.Texture : nullptr;
 	}
 
-	void LauncherLayer::RenderProjectContextMenu(const LauncherProjectEntry& entry, std::string& removePath) {
-		if (Icons::MenuItemWithIcon(Icons::Type::Pen,
-			FNK_TR("launcher.context.open_in_editor").c_str()))
-		{
-			OpenProject(entry);
+	void LauncherLayer::RenderProjectContextMenu(const LauncherProjectEntry& entry, size_t index, std::string& removePath) {
+		if (m_AutomationDialog == "project-menu" && m_StartupWorkDone) {
+			m_AutomationDialog.clear();
+			m_SelectedProjectPath = entry.Path;
+			const ImVec2 origin = ImGui::GetItemRectMin();
+			const float em = ImGui::GetFontSize();
+			ImGui::SetNextWindowPos(ImVec2(origin.x + em * 5, origin.y + em * 2), ImGuiCond_Appearing);
+			ImGui::OpenPopup("##ProjectCtx");
 		}
-
-		if (Icons::MenuItemWithIcon(Icons::Type::Play,
-			FNK_TR("launcher.context.execute_project").c_str()))
-		{
-			ExecuteProject(entry);
+		const bool active = ImGui::IsItemActive();
+		const bool open = BeginContextMenu("##ProjectCtx");
+		if (active || open) {
+			m_ActiveCardIndex = index;
+			m_ActiveCardPath = entry.Path;
 		}
+		if (!open) return;
 
-		ImGui::Separator();
-
-		if (Icons::MenuItemWithIcon(Icons::Type::FileManager, FNK_TR(k_RevealKey).c_str()))
-		{
-			OpenProjectInExplorer(entry);
-		}
-
-		if (Icons::MenuItemWithIcon(Icons::Type::Copy,
-			FNK_TR("launcher.context.copy_path").c_str()))
-		{
-			ImGui::SetClipboardText(entry.Path.c_str());
-		}
-
-		ImGui::Separator();
-
-		if (Icons::MenuItemWithIcon(Icons::Type::Caret,
-			FNK_TR("launcher.context.rename").c_str()))
-		{
-			RequestProjectRename(entry);
-		}
-
-		if (Icons::MenuItemWithIcon(Icons::Type::Copy,
-			FNK_TR("launcher.context.duplicate").c_str()))
-		{
-			RequestProjectDuplicate(entry);
-		}
-
-		if (Icons::MenuItemWithIcon(Icons::Type::Plus,
-			FNK_TR("launcher.context.save_as_template").c_str()))
-		{
-			RequestSaveAsTemplate(entry);
-		}
-
-		if (Icons::MenuItemWithIcon(Icons::Type::Info,
-			FNK_TR("launcher.context.info").c_str()))
-		{
+		if (ProjectInfoAction(entry, GetCachedImage(GetProjectCard(entry).ThumbnailPath))) {
 			m_PendingInfoProject = entry;
 			m_OpenInfoPopup = true;
 		}
 
-		if (Icons::MenuItemWithIcon(Icons::Type::Minus,
-			FNK_TR("launcher.context.remove_from_list").c_str()))
-		{
-			removePath = entry.Path;
-		}
+		ContextMenuSeparator();
+		if (ContextAction(Icons::Type::Monitor, FNK_TR("launcher.context.open_in_editor"))) OpenProject(entry);
+		if (ContextAction(Icons::Type::PlayOutline, FNK_TR("launcher.context.execute_project"))) ExecuteProject(entry);
 
-		if (Icons::MenuItemWithIcon(Icons::Type::Delete,
-			FNK_TR("launcher.context.delete_project").c_str()))
-		{
-			RequestProjectDelete(entry);
-		}
+		ContextMenuSeparator();
+		if (ContextAction(Icons::Type::FileManager, FNK_TR(k_RevealKey))) OpenProjectInExplorer(entry);
+		if (ContextAction(Icons::Type::Link, FNK_TR("launcher.context.copy_path"))) ImGui::SetClipboardText(entry.Path.c_str());
+
+		ContextMenuSeparator();
+		if (ContextAction(Icons::Type::Pen, FNK_TR("launcher.context.rename"))) RequestProjectRename(entry);
+		if (ContextAction(Icons::Type::Copy, FNK_TR("launcher.context.duplicate"))) RequestProjectDuplicate(entry);
+		if (ContextAction(Icons::Type::Templates, FNK_TR("launcher.context.save_as_template"))) RequestSaveAsTemplate(entry);
+
+		ContextMenuSeparator();
+		if (ContextAction(Icons::Type::Minus, FNK_TR("launcher.context.remove_from_list"))) removePath = entry.Path;
+		if (ContextAction(Icons::Type::Delete, FNK_TR("launcher.context.delete_project"))) RequestProjectDelete(entry);
+		EndContextMenu();
 	}
 
-
 	void LauncherLayer::RenderProjectList() {
-		const auto sortedProjects = GetSortedProjectsView();
+		const auto& sortedProjects = GetSortedProjectsView();
 		const LauncherPalette pal = GetLauncherPalette();
 		const float em = ImGui::GetFontSize();
 
@@ -386,29 +341,7 @@ namespace Funke {
 			return;
 		}
 
-		const std::string lowerSearch = [&]() {
-			std::string s = m_LauncherSearch;
-			std::transform(s.begin(), s.end(), s.begin(),
-				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return s;
-		}();
-		auto matchesSearch = [&](const LauncherProjectEntry& e) {
-			if (lowerSearch.empty()) return true;
-			auto containsCI = [&](std::string_view hay) {
-				std::string h(hay);
-				std::transform(h.begin(), h.end(), h.begin(),
-					[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-				return h.find(lowerSearch) != std::string::npos;
-			};
-			return containsCI(e.Name) || containsCI(e.Path);
-		};
-
-		std::vector<const LauncherProjectEntry*> shown;
-		shown.reserve(sortedProjects.size());
-		for (const LauncherProjectEntry* entry : sortedProjects) {
-			if (matchesSearch(*entry)) shown.push_back(entry);
-		}
-
+		const auto& shown = m_ProjectView.Filter(m_LauncherSearch);
 		std::string removePath;
 		if (m_Settings.ProjectView == ProjectViewMode::Grid) {
 			RenderProjectGrid(shown, removePath);
@@ -417,7 +350,7 @@ namespace Funke {
 			RenderProjectRows(shown, removePath);
 		}
 
-		if (shown.empty() && !lowerSearch.empty()) {
+		if (shown.empty() && !m_LauncherSearch.empty()) {
 			ImGui::SetCursorPosY(ImGui::GetCursorPosY() + em * 2.0f);
 			CenteredText(FNK_TR("launcher.asset_library.empty").c_str(), pal.TextDim);
 		}
@@ -433,6 +366,27 @@ namespace Funke {
 		}
 	}
 
+	// Keep an active card or its context menu alive when scrolling. Other controls
+	// (including the search field) never need the entire project list submitted.
+	void LauncherLayer::BeginProjectRows(ImGuiListClipper& clipper, const LauncherProjectView::Entries& projects,
+		size_t columns, float stride) {
+		clipper.Begin(static_cast<int>((projects.size() + columns - 1) / columns), stride);
+		if (m_ActiveCardPath.empty()) return;
+		if (m_ActiveCardIndex >= projects.size() || projects[m_ActiveCardIndex]->Path != m_ActiveCardPath) {
+			const auto found = std::find_if(projects.begin(), projects.end(),
+				[&](const auto* project) { return project->Path == m_ActiveCardPath; });
+			m_ActiveCardIndex = static_cast<size_t>(found - projects.begin());
+		}
+		if (m_ActiveCardIndex < projects.size())
+			clipper.IncludeItemByIndex(static_cast<int>(m_ActiveCardIndex / columns));
+		m_ActiveCardPath.clear();
+	}
+
+	static float ProjectContentWidth() {
+		const float gutter = ImGui::GetScrollMaxY() > 0.0f ? std::round(ImGui::GetFontSize() * 0.8f) : 0.0f;
+		return std::max(1.0f, ImGui::GetContentRegionAvail().x - gutter);
+	}
+
 	void LauncherLayer::RenderProjectRows(const std::vector<const LauncherProjectEntry*>& projects, std::string& removePath) {
 		const LauncherPalette pal = GetLauncherPalette();
 		const float em = ImGui::GetFontSize();
@@ -444,20 +398,20 @@ namespace Funke {
 		const float rounding = std::round(em * 0.6f);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 
-		for (const LauncherProjectEntry* entryPtr : projects) {
-			const LauncherProjectEntry& entry = *entryPtr;
+		ImGuiListClipper clipper;
+		const float rowWidth = ProjectContentWidth();
+		BeginProjectRows(clipper, projects, 1, cardH + gap);
+		while (clipper.Step()) for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+			const LauncherProjectEntry& entry = *projects[i];
 			ImGui::PushID(entry.Path.c_str());
 
-			const std::string timeStr = FormatRelativeTime(entry.LastOpened);
-			const std::string sizeStr = GetProjectSizeDisplayText(entry);
-
 			const ImVec2 p0 = ImGui::GetCursorScreenPos();
-			const float rowWidth = ImGui::GetContentRegionAvail().x;
 			const ImVec2 p1(p0.x + rowWidth, p0.y + cardH);
 
 			// Overlap allowed so the per-card Open / Run / More buttons can sit on top of the row.
 			ImGui::SetNextItemAllowOverlap();
 			ImGui::InvisibleButton("##Row", ImVec2(rowWidth, cardH));
+			const bool visible = ImGui::IsItemVisible();
 			const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
 			// While Open / Run is held it is the active item and plain hover reports false; the buttons
 			// must stay submitted until release or an unselected row never registers the click.
@@ -470,18 +424,24 @@ namespace Funke {
 				m_SelectedProjectPath = entry.Path;
 				OpenProject(entry);
 			}
-			if (ImGui::BeginPopupContextItem("##RowCtx")) {
-				RenderProjectContextMenu(entry, removePath);
-				ImGui::EndPopup();
+			RenderProjectContextMenu(entry, i, removePath);
+
+			if (!visible && !showActions) {
+				ImGui::SetCursorScreenPos(ImVec2(p0.x, p1.y + gap));
+				ImGui::PopID();
+				continue;
 			}
 
+			const auto& card = GetProjectCard(entry);
+			const auto& timeStr = card.RelativeTime;
+			const std::string sizeStr = GetProjectSizeDisplayText(entry);
 			const bool selected = (m_SelectedProjectPath == entry.Path);
 			dl->AddRectFilled(p0, p1, selected ? pal.CardSelected : hovered ? pal.CardHover : pal.Card, rounding);
 			dl->AddRect(p0, p1, selected ? pal.Accent : pal.CardBorder, rounding, 0, selected ? 1.5f : 1.0f);
 
 			const ImVec2 t0(p0.x + pad, p0.y + pad);
 			DrawProjectThumbnail(dl, t0, ImVec2(t0.x + thumbW, t0.y + thumbH), entry,
-				GetProjectThumbnail(entry.Path), rounding * 0.8f, 1.2f);
+				GetCachedImage(card.ThumbnailPath), rounding * 0.8f, 1.2f);
 
 			// Right side: actions on hover/selection, then metadata chips.
 			const float centerY = p0.y + cardH * 0.5f;
@@ -494,7 +454,9 @@ namespace Funke {
 				ImGui::SetCursorScreenPos(ImVec2(right, by));
 				if (MoreButton("##More", bh)) {
 					m_SelectedProjectPath = entry.Path;
-					ImGui::OpenPopup("##RowCtx");
+					m_ActiveCardIndex = i;
+					m_ActiveCardPath = entry.Path;
+					ImGui::OpenPopup("##ProjectCtx");
 				}
 				if (ImGui::IsItemHovered()) {
 					ImGui::SetTooltip("%s", FNK_TR("launcher.list.more").c_str());
@@ -560,7 +522,7 @@ namespace Funke {
 		const LauncherPalette pal = GetLauncherPalette();
 		const float em = ImGui::GetFontSize();
 		const float gap = std::round(em * 0.8f);
-		const float listW = ImGui::GetContentRegionAvail().x;
+		const float listW = ProjectContentWidth();
 		const int columns = std::max(1, static_cast<int>((listW + gap) / (em * 14.0f + gap)));
 		const float tileW = std::floor((listW - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns));
 		const float previewH = std::round(tileW * 9.0f / 16.0f);
@@ -571,7 +533,11 @@ namespace Funke {
 
 		// Tiles are placed explicitly: the hover buttons drawn on top would otherwise become SameLine's anchor.
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
-		for (size_t i = 0; i < projects.size(); ++i) {
+		const size_t rows = (projects.size() + columns - 1) / static_cast<size_t>(columns);
+		ImGuiListClipper clipper;
+		BeginProjectRows(clipper, projects, columns, tileH + gap);
+		while (clipper.Step()) for (size_t i = size_t(clipper.DisplayStart) * columns;
+			i < std::min(projects.size(), size_t(clipper.DisplayEnd) * columns); ++i) {
 			const LauncherProjectEntry& entry = *projects[i];
 			const size_t col = i % static_cast<size_t>(columns);
 			const size_t row = i / static_cast<size_t>(columns);
@@ -582,6 +548,7 @@ namespace Funke {
 			ImGui::SetCursorScreenPos(p0);
 			ImGui::SetNextItemAllowOverlap();
 			ImGui::InvisibleButton("##Tile", ImVec2(tileW, tileH));
+			const bool visible = ImGui::IsItemVisible();
 			const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
 			// See RenderProjectRows: keep the actions submitted while one of them is held.
 			const bool showActions = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem
@@ -593,15 +560,18 @@ namespace Funke {
 				m_SelectedProjectPath = entry.Path;
 				OpenProject(entry);
 			}
-			if (ImGui::BeginPopupContextItem("##TileCtx")) {
-				RenderProjectContextMenu(entry, removePath);
-				ImGui::EndPopup();
+			RenderProjectContextMenu(entry, i, removePath);
+
+			if (!visible && !showActions) {
+				ImGui::PopID();
+				continue;
 			}
 
+			const auto& card = GetProjectCard(entry);
 			const bool selected = (m_SelectedProjectPath == entry.Path);
 			dl->AddRectFilled(p0, p1, selected ? pal.CardSelected : hovered ? pal.CardHover : pal.Card, rounding);
 			DrawProjectThumbnail(dl, p0, ImVec2(p1.x, p0.y + previewH), entry,
-				GetProjectThumbnail(entry.Path), rounding, 2.0f, ImDrawFlags_RoundCornersTop);
+				GetCachedImage(card.ThumbnailPath), rounding, 2.0f, ImDrawFlags_RoundCornersTop);
 			dl->AddRect(p0, p1, selected ? pal.Accent : pal.CardBorder, rounding, 0, selected ? 1.5f : 1.0f);
 
 			// Name, path and metadata under the preview.
@@ -614,7 +584,7 @@ namespace Funke {
 			dl->AddText(ImVec2(p0.x + pad, y), pal.TextDim, entry.Path.c_str());
 			dl->PopClipRect();
 
-			const std::string timeStr = FormatRelativeTime(entry.LastOpened);
+			const auto& timeStr = card.RelativeTime;
 			const std::string sizeStr = GetProjectSizeDisplayText(entry);
 			ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
 			{
@@ -637,7 +607,9 @@ namespace Funke {
 				ImGui::SetCursorScreenPos(ImVec2(right, by));
 				if (MoreButton("##More", bh)) {
 					m_SelectedProjectPath = entry.Path;
-					ImGui::OpenPopup("##TileCtx");
+					m_ActiveCardIndex = i;
+					m_ActiveCardPath = entry.Path;
+					ImGui::OpenPopup("##ProjectCtx");
 				}
 				if (ImGui::IsItemHovered()) {
 					ImGui::SetTooltip("%s", FNK_TR("launcher.list.more").c_str());
@@ -663,7 +635,6 @@ namespace Funke {
 
 			ImGui::PopID();
 		}
-		const size_t rows = (projects.size() + columns - 1) / static_cast<size_t>(columns);
 		ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + rows * (tileH + gap)));
 		ImGui::Dummy(ImVec2(0.0f, 0.0f));
 	}
@@ -674,39 +645,33 @@ namespace Funke {
 			return existing->second;
 		}
 
-		auto task = std::make_shared<ProjectSizeTaskState>();
-		m_ProjectSizeTasks.emplace(entry.Path, task);
-
-		task->Worker.Start([state = task.get(), path = entry.Path](OwnedTask::StopToken stop) {
-			std::string error;
-			const std::uintmax_t bytes = CalculateProjectDirectorySize(std::filesystem::path(path), error);
-			if (stop.stop_requested()) {
-				return;
-			}
-			std::scoped_lock lock(state->Mutex);
-			state->Bytes = bytes;
-			state->Error = std::move(error);
-			state->Failed = !state->Error.empty();
-			state->Finished = true;
+		auto slot = std::find_if(m_ActiveSizeScans.begin(), m_ActiveSizeScans.end(), [](const auto& weak) {
+			auto active = weak.lock();
+			return !active || active->Finished.load(std::memory_order_acquire);
 		});
+		if (slot == m_ActiveSizeScans.end()) return {};
 
+		auto task = std::make_shared<ProjectSizeTaskState>();
+		task->Worker.Start([state = task.get(), path = entry.Path](OwnedTask::StopToken stop) {
+			struct Publish {
+				ProjectSizeTaskState* State;
+				~Publish() { State->Finished.store(true, std::memory_order_release); }
+			} publish{state};
+			std::string error;
+			const auto bytes = CalculateProjectDirectorySize(Path::FromUtf8(path), error, stop);
+			if (stop.stop_requested() || !error.empty()) return;
+			const std::uintmax_t maxSize = std::numeric_limits<std::size_t>::max();
+			state->DisplayText = StringHelper::ToIEC(static_cast<std::size_t>(std::min(bytes, maxSize)));
+		});
+		*slot = task;
+		m_ProjectSizeTasks.emplace(entry.Path, task);
 		return task;
 	}
 
 	std::string LauncherLayer::GetProjectSizeDisplayText(const LauncherProjectEntry& entry) {
-		std::shared_ptr<ProjectSizeTaskState> task = GetOrStartProjectSizeTask(entry);
-
-		std::scoped_lock lock(task->Mutex);
-		if (!task->Finished) {
-			return "calculating...";
-		}
-		if (task->Failed) {
-			return "unavailable";
-		}
-
-		const std::uintmax_t maxSize = static_cast<std::uintmax_t>(std::numeric_limits<std::size_t>::max());
-		const std::size_t formattedSize = static_cast<std::size_t>(std::min(task->Bytes, maxSize));
-		return StringHelper::ToIEC(formattedSize);
+		const auto task = GetOrStartProjectSizeTask(entry);
+		if (!task || !task->Finished.load(std::memory_order_acquire)) return "calculating...";
+		return task->DisplayText;
 	}
 
 	void LauncherLayer::RequestProjectDelete(const LauncherProjectEntry& entry) {
@@ -776,12 +741,7 @@ namespace Funke {
 	}
 
 
-	std::vector<const LauncherProjectEntry*> LauncherLayer::GetSortedProjectsView() const {
-		const auto& projects = m_Registry.GetProjects();
-		std::vector<const LauncherProjectEntry*> view;
-		view.reserve(projects.size());
-		for (const auto& entry : projects) view.push_back(&entry);
-
+	const LauncherProjectView::Entries& LauncherLayer::GetSortedProjectsView() {
 		auto getCreatedAt = [&](const LauncherProjectEntry* e) -> std::int64_t {
 			auto it = m_CreatedAtCache.find(e->Path);
 			if (it != m_CreatedAtCache.end()) return it->second;
@@ -790,32 +750,7 @@ namespace Funke {
 			return ts;
 		};
 
-		switch (m_Settings.Sort) {
-			case SortMode::LastOpened:
-				std::sort(view.begin(), view.end(),
-					[](const auto* a, const auto* b) { return a->LastOpened > b->LastOpened; });
-				break;
-			case SortMode::Name:
-				std::sort(view.begin(), view.end(),
-					[](const auto* a, const auto* b) {
-						return std::lexicographical_compare(
-							a->Name.begin(), a->Name.end(),
-							b->Name.begin(), b->Name.end(),
-							[](unsigned char x, unsigned char y) {
-								return std::tolower(x) < std::tolower(y);
-							});
-					});
-				break;
-			case SortMode::CreatedAt:
-				std::sort(view.begin(), view.end(),
-					[&](const auto* a, const auto* b) { return getCreatedAt(a) > getCreatedAt(b); });
-				break;
-		}
-
-		if (m_Settings.SortReverse) {
-			std::reverse(view.begin(), view.end());
-		}
-		return view;
+		return m_ProjectView.Sorted(m_Registry, m_Settings, getCreatedAt);
 	}
 
 	void LauncherLayer::RefreshProjectsList() {
@@ -830,8 +765,7 @@ namespace Funke {
 		m_EngineVersionCache.clear();
 
 		m_Registry.Load();
-		m_Registry.ValidateAll();
-		m_Registry.Save();
+		if (m_Registry.ValidateAll()) m_Registry.Save();
 	}
 
 	static std::string FormatLocalDateTime(std::int64_t secondsSinceEpoch) {
@@ -865,6 +799,7 @@ namespace Funke {
 		}
 
 		const LauncherProjectEntry& entry = *m_PendingInfoProject;
+		const auto& card = GetProjectCard(entry);
 
 		auto versionIt = m_EngineVersionCache.find(entry.Path);
 		if (versionIt == m_EngineVersionCache.end()) {
@@ -893,7 +828,7 @@ namespace Funke {
 		if (!entry.LastOpened.empty()) {
 			std::string exact = entry.LastOpened.substr(0, 16);
 			std::replace(exact.begin(), exact.end(), 'T', ' ');
-			const std::string relative = FormatRelativeTime(entry.LastOpened);
+			const auto& relative = card.RelativeTime;
 			lastOpened = relative.empty() ? exact : relative + "  \xC2\xB7  " + exact;
 		}
 
@@ -909,7 +844,7 @@ namespace Funke {
 			const float thumbW = std::round(thumbH * 16.0f / 9.0f);
 			const ImVec2 p0 = ImGui::GetCursorScreenPos();
 			DrawProjectThumbnail(dl, p0, ImVec2(p0.x + thumbW, p0.y + thumbH), entry,
-				GetProjectThumbnail(entry.Path), std::round(em * 0.45f), 1.4f);
+				GetCachedImage(card.ThumbnailPath), std::round(em * 0.45f), 1.4f);
 			dl->AddRect(p0, ImVec2(p0.x + thumbW, p0.y + thumbH), pal.CardBorder, std::round(em * 0.45f));
 
 			const float textX = p0.x + thumbW + em;
@@ -919,7 +854,7 @@ namespace Funke {
 			ImGui::PopFont();
 			// Same chips as the project list: size and how long ago it was opened.
 			std::vector<std::string> chips{ GetProjectSizeDisplayText(entry) };
-			if (const std::string relative = FormatRelativeTime(entry.LastOpened); !relative.empty()) chips.push_back(relative);
+			if (!card.RelativeTime.empty()) chips.push_back(card.RelativeTime);
 			const float chipH = std::round(ImGui::GetTextLineHeight() * 0.9f + em * 0.36f);
 			const float blockH = nameH + em * 0.35f + chipH;
 			ImGui::SetCursorScreenPos(ImVec2(textX, p0.y + (thumbH - blockH) * 0.5f));

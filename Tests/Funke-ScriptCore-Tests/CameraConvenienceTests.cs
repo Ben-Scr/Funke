@@ -127,6 +127,43 @@ public unsafe class CameraConvenienceTests : IDisposable
         *outX = world.X; *outY = world.Y;
     }
 
+    [UnmanagedCallersOnly]
+    private static int ExchangeOutput(ulong id, int dimension, int write, float* values, int count)
+    {
+        if (count != 11 || id != k_Camera || (dimension != 2 && dimension != 3)) return 0;
+        if (write != 0)
+            return values[0] == 1 && values[1] == 1 && values[2] == -7 && values[3] == .5f
+                && values[4] == 0 && values[5] == .5f && values[6] == 1 ? 1 : 0;
+        values[0] = 1; values[1] = 1; values[2] = -7;
+        values[3] = .5f; values[4] = 0; values[5] = .5f; values[6] = 1;
+        values[7] = s_ScreenW; values[8] = 0; values[9] = s_ScreenW; values[10] = s_ScreenH;
+        return 1;
+    }
+
+    [Fact]
+    public void CameraOutputUsesGameCoordinatesAndRejectsMouseInputInOtherViews()
+    {
+        NativeCallbacks.Bindings.Camera_ExchangeOutput = &ExchangeOutput;
+        Camera2D two = Camera2D;
+        Camera3D three = Camera;
+        CameraOutput right = new(CameraTarget.Screen, .5f, 0, .5f, 1, -7, CameraClear.Transparent);
+        two.Output = right;
+        three.Output = right;
+        Assert.Equal(right, two.Output);
+        Assert.Equal(right, three.Output);
+        Assert.Throws<ArgumentOutOfRangeException>(() => two.Output = right with { Width = 2 });
+        Vector2 center = new(1200, 300);
+        Near(new Vector2(.5f, .5f), two.ScreenToViewportPoint(center));
+        Near(center, three.ViewportToScreenPoint(new(.5f, .5f)));
+        Near(center, two.WorldToScreen(new Vector2(3, -1)));
+        Assert.True(two.PixelRect.Contains(new Vector2(800, 0)));
+        Assert.False(two.PixelRect.Contains(new Vector2(1600, 0)));
+        Assert.False(two.TryScreenToWorldPoint(new Vector2(799, 200), out _));
+        Assert.False(three.TryScreenPointToRay(new Vector2(100, 300), out _));
+        s_ScreenW = 400;
+        Near(new Vector2(600, 300), two.WorldToScreen(new Vector2(3, -1)));
+    }
+
     private static Camera3D Camera => new Entity(k_Camera).GetComponent<Camera3D>()!;
     private static Camera2D Camera2D => new Entity(k_Camera).GetComponent<Camera2D>()!;
     private static void Near(Vector3 expected, Vector3 actual, float tolerance = 1e-3f)

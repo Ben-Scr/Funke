@@ -9,6 +9,7 @@ public class PostProcessing2DTests
 {
     // Byte sizes are pinned by static_asserts in Funke-Engine/src/Scripting/PostProcessingInterop.hpp.
     [Theory]
+    [InlineData(typeof(PostProcessingInterop.Custom), 136)]
     [InlineData(typeof(PostProcessingInterop.ColorGrading), 40)]
     [InlineData(typeof(PostProcessingInterop.Vignette), 40)]
     [InlineData(typeof(PostProcessingInterop.ChromaticAberration), 8)]

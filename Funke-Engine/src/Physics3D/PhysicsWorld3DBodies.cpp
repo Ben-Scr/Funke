@@ -1,0 +1,700 @@
+#include "pch.hpp"
+#include "Physics3D/PhysicsWorld3D.hpp"
+#include "Physics3D/PhysicsWorld3DInternal.hpp"
+#include "Components/General/HierarchyComponent.hpp"
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Core/Time.hpp"
+#include "Graphics/MeshAsset.hpp"
+#include "Systems/Transform3DHierarchySystem.hpp"
+#include "Project/ProjectManager.hpp"
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/EmptyShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <ranges>
+
+namespace Funke {
+	using namespace PhysicsWorldDetail;
+
+	namespace PhysicsWorldDetail {
+		JPH::Ref<JPH::Shape> CreateOrNull(const JPH::ShapeSettings& settings, EntityHandle entity, const char* what) {
+			JPH::ShapeSettings::ShapeResult result = settings.Create();
+			if (result.HasError()) {
+				FNK_CORE_WARN_TAG("Physics3D", "Entity {}: could not build {} shape ({})",
+					static_cast<uint32_t>(entt::to_integral(entity)), what, result.GetError().c_str());
+				return nullptr;
+			}
+			return result.Get();
+		}
+	}
+
+	namespace {
+		bool SameCollider(const ColliderDesc& a, const ColliderDesc& b) {
+			return a.Entity == b.Entity && a.Kind == b.Kind && Near(a.Size, b.Size) && Near(a.Radius, b.Radius)
+				&& Near(a.Height, b.Height) && a.Axis == b.Axis && a.Mesh == b.Mesh && a.CustomMesh == b.CustomMesh
+			&& a.CustomMeshRevision == b.CustomMeshRevision && a.Convex == b.Convex
+				&& Near(a.Center, b.Center) && a.IsTrigger == b.IsTrigger && Near(a.Friction, b.Friction)
+				&& Near(a.Bounciness, b.Bounciness) && Near(a.Scale, b.Scale)
+				&& Near(a.LocalPosition, b.LocalPosition) && Near(a.LocalRotation, b.LocalRotation);
+		}
+
+		bool SameRigidbody(const Rigidbody3DComponent& a, const Rigidbody3DComponent& b) {
+			return a.Type == b.Type && Near(a.Mass, b.Mass) && Near(a.LinearDrag, b.LinearDrag)
+				&& Near(a.AngularDrag, b.AngularDrag) && Near(a.GravityScale, b.GravityScale)
+				&& a.ContinuousCollision == b.ContinuousCollision && a.Interpolate == b.Interpolate
+				&& a.FreezePositionX == b.FreezePositionX && a.FreezePositionY == b.FreezePositionY
+				&& a.FreezePositionZ == b.FreezePositionZ && a.FreezeRotationX == b.FreezeRotationX
+				&& a.FreezeRotationY == b.FreezeRotationY && a.FreezeRotationZ == b.FreezeRotationZ;
+		}
+
+		bool SameBody(const BodyDesc& a, const BodyDesc& b) {
+			if (a.HasRigidbody != b.HasRigidbody || a.Colliders.size() != b.Colliders.size()) return false;
+			if (a.HasRigidbody && !SameRigidbody(a.Rigidbody, b.Rigidbody)) return false;
+			for (size_t i = 0; i < a.Colliders.size(); ++i) {
+				if (!SameCollider(a.Colliders[i], b.Colliders[i])) return false;
+			}
+			return true;
+		}
+
+		uint8_t AllowedDofMask(const Rigidbody3DComponent& rb) {
+			uint8_t mask = static_cast<uint8_t>(JPH::EAllowedDOFs::All);
+			if (rb.FreezePositionX) mask &= ~static_cast<uint8_t>(JPH::EAllowedDOFs::TranslationX);
+			if (rb.FreezePositionY) mask &= ~static_cast<uint8_t>(JPH::EAllowedDOFs::TranslationY);
+			if (rb.FreezePositionZ) mask &= ~static_cast<uint8_t>(JPH::EAllowedDOFs::TranslationZ);
+			if (rb.FreezeRotationX) mask &= ~static_cast<uint8_t>(JPH::EAllowedDOFs::RotationX);
+			if (rb.FreezeRotationY) mask &= ~static_cast<uint8_t>(JPH::EAllowedDOFs::RotationY);
+			if (rb.FreezeRotationZ) mask &= ~static_cast<uint8_t>(JPH::EAllowedDOFs::RotationZ);
+			return mask;
+		}
+
+		JPH::EMotionType MotionTypeFor(const BodyDesc& desc) {
+			if (!desc.HasRigidbody) return JPH::EMotionType::Static;
+			switch (desc.Rigidbody.Type) {
+			case BodyType::Static: return JPH::EMotionType::Static;
+			case BodyType::Kinematic: return JPH::EMotionType::Kinematic;
+			case BodyType::Dynamic:
+				// Jolt rejects a dynamic body with every degree of freedom locked; it can't move anyway.
+				return AllowedDofMask(desc.Rigidbody) == 0 ? JPH::EMotionType::Kinematic : JPH::EMotionType::Dynamic;
+			}
+			return JPH::EMotionType::Static;
+		}
+
+		const PrimitiveMeshData& CachedPrimitiveMesh(PrimitiveMeshType type) {
+			static std::array<PrimitiveMeshData, k_PrimitiveMeshTypeCount> s_Meshes;
+			static std::array<bool, k_PrimitiveMeshTypeCount> s_Built{};
+			const size_t index = std::min(static_cast<size_t>(type), k_PrimitiveMeshTypeCount - 1);
+			if (!s_Built[index]) {
+				s_Meshes[index] = BuildPrimitiveMesh(static_cast<PrimitiveMeshType>(index));
+				s_Built[index] = true;
+			}
+			return s_Meshes[index];
+		}
+
+		JPH::Ref<JPH::Shape> CreateBox(const Vec3& halfExtents, EntityHandle entity) {
+			const JPH::Vec3 half(std::max(halfExtents.x, 1e-3f), std::max(halfExtents.y, 1e-3f), std::max(halfExtents.z, 1e-3f));
+			const float convexRadius = std::min(JPH::cDefaultConvexRadius, half.ReduceMin());
+			return CreateOrNull(JPH::BoxShapeSettings(half, convexRadius), entity, "box");
+		}
+
+		JPH::Ref<JPH::Shape> CreateMeshShape(const ColliderDesc& c, const Vec3& scale, bool forceConvex) {
+			const MeshAsset* asset = c.CustomMesh != 0 ? MeshLibrary::Get(c.CustomMesh) : nullptr;
+			if (c.CustomMesh != 0 && !asset) return nullptr;
+			const PrimitiveMeshData& mesh = asset ? asset->Data : CachedPrimitiveMesh(c.Mesh);
+			if (c.Convex || forceConvex) {
+				JPH::Array<JPH::Vec3> points;
+				points.reserve(mesh.Vertices.size());
+				Vec3 minPoint(std::numeric_limits<float>::max()), maxPoint(std::numeric_limits<float>::lowest());
+				for (const MeshVertex& v : mesh.Vertices) {
+					const Vec3 p = Vec3(v.Position[0], v.Position[1], v.Position[2]) * scale;
+					points.push_back(ToJolt(p));
+					minPoint = glm::min(minPoint, p);
+					maxPoint = glm::max(maxPoint, p);
+				}
+				JPH::ConvexHullShapeSettings settings(points);
+				if (JPH::ShapeSettings::ShapeResult result = settings.Create(); !result.HasError()) {
+					return result.Get();
+				}
+				// Flat meshes (the Plane primitive) have no hull: approximate with a thin box.
+				const Vec3 half = glm::max((maxPoint - minPoint) * 0.5f, Vec3(0.01f));
+				JPH::Ref<JPH::Shape> box = CreateBox(half, c.Entity);
+				if (!box) return nullptr;
+				const Vec3 center = (maxPoint + minPoint) * 0.5f;
+				return CreateOrNull(JPH::RotatedTranslatedShapeSettings(ToJolt(center), JPH::Quat::sIdentity(), box), c.Entity, "convex mesh");
+			}
+
+			JPH::VertexList vertices;
+			vertices.reserve(mesh.Vertices.size());
+			for (const MeshVertex& v : mesh.Vertices) {
+				vertices.push_back(JPH::Float3(v.Position[0] * scale.x, v.Position[1] * scale.y, v.Position[2] * scale.z));
+			}
+			JPH::IndexedTriangleList triangles;
+			triangles.reserve(mesh.Indices.size() / 3);
+			for (size_t i = 0; i + 2 < mesh.Indices.size(); i += 3) {
+				const bool reflected = (scale.x < 0) ^ (scale.y < 0) ^ (scale.z < 0);
+				triangles.push_back(JPH::IndexedTriangle(mesh.Indices[i], mesh.Indices[i + (reflected ? 2 : 1)], mesh.Indices[i + (reflected ? 1 : 2)], 0));
+			}
+			return CreateOrNull(JPH::MeshShapeSettings(std::move(vertices), std::move(triangles)), c.Entity, "mesh");
+		}
+
+		// Leaf shape centred on the collider's own origin (Center is applied by the caller).
+		JPH::Ref<JPH::Shape> CreateColliderShape(const ColliderDesc& c, bool dynamic, glm::quat& outAxisRotation) {
+			outAxisRotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+			const Vec3 scale = glm::abs(c.Scale);
+			switch (c.Kind) {
+			case ColliderKind::Box:
+				return CreateBox(glm::abs(c.Size) * scale * 0.5f, c.Entity);
+			case ColliderKind::Sphere: {
+				const float radius = std::max(std::abs(c.Radius) * std::max({ scale.x, scale.y, scale.z }), 1e-3f);
+				return CreateOrNull(JPH::SphereShapeSettings(radius), c.Entity, "sphere");
+			}
+			case ColliderKind::Capsule: {
+				const int axis = static_cast<int>(c.Axis);
+				const float radiusScale = std::max(scale[(axis + 1) % 3], scale[(axis + 2) % 3]);
+				const float radius = std::max(std::abs(c.Radius) * radiusScale, 1e-3f);
+				const float halfCylinder = std::abs(c.Height) * scale[axis] * 0.5f - radius;
+				// Jolt capsules run along Y.
+				if (c.Axis == CapsuleAxis::X) outAxisRotation = glm::angleAxis(glm::radians(-90.0f), Vec3(0.0f, 0.0f, 1.0f));
+				else if (c.Axis == CapsuleAxis::Z) outAxisRotation = glm::angleAxis(glm::radians(90.0f), Vec3(1.0f, 0.0f, 0.0f));
+				if (halfCylinder <= 1e-4f) {
+					return CreateOrNull(JPH::SphereShapeSettings(radius), c.Entity, "capsule");
+				}
+				return CreateOrNull(JPH::CapsuleShapeSettings(halfCylinder, radius), c.Entity, "capsule");
+			}
+			case ColliderKind::Mesh:
+				return CreateMeshShape(c, c.Scale, dynamic);
+			}
+			return nullptr;
+		}
+	}
+
+	bool PhysicsWorld3D::Impl::CreateBody(EntityHandle owner, const BodyDesc& desc, const Pose& pose, BodyRecord& record) {
+		const JPH::EMotionType motion = MotionTypeFor(desc);
+		const bool dynamic = motion == JPH::EMotionType::Dynamic;
+
+		JPH::Ref<JPH::Shape> shape;
+		bool allTriggers = !desc.Colliders.empty();
+		float friction = 0.0f;
+		float restitution = 0.0f;
+		std::vector<std::pair<JPH::Ref<JPH::Shape>, std::pair<Vec3, glm::quat>>> parts;
+		for (const ColliderDesc& c : desc.Colliders) {
+			if (dynamic && c.Kind == ColliderKind::Mesh && !c.Convex) {
+				FNK_CORE_WARN_TAG("Physics3D", "Entity {}: a non-convex Mesh Collider 3D on a dynamic Rigidbody 3D uses its convex hull",
+					static_cast<uint32_t>(entt::to_integral(c.Entity)));
+			}
+			glm::quat axisRotation;
+			JPH::Ref<JPH::Shape> leaf = CreateColliderShape(c, dynamic, axisRotation);
+			if (!leaf) continue;
+			leaf->SetUserData(EntityToUserData(c.Entity));
+			const Vec3 position = c.LocalPosition + c.LocalRotation * (c.Center * c.Scale);
+			parts.push_back({ leaf, { position, c.LocalRotation * axisRotation } });
+			allTriggers = allTriggers && c.IsTrigger;
+			friction += c.Friction;
+			restitution = std::max(restitution, c.Bounciness);
+		}
+
+		if (parts.empty()) {
+			shape = CreateOrNull(JPH::EmptyShapeSettings(), owner, "empty");
+			allTriggers = false;
+		}
+		else {
+			friction /= static_cast<float>(parts.size());
+			const auto& [first, firstTransform] = parts.front();
+			const bool atOrigin = glm::length(firstTransform.first) < 1e-6f
+				&& std::abs(firstTransform.second.w) >= 1.0f - 1e-7f;
+			if (parts.size() == 1 && atOrigin) {
+				shape = first;
+			}
+			else if (parts.size() == 1) {
+				shape = CreateOrNull(JPH::RotatedTranslatedShapeSettings(ToJolt(firstTransform.first), ToJolt(firstTransform.second), first), owner, "offset");
+			}
+			else {
+				JPH::StaticCompoundShapeSettings compound;
+				for (const auto& [leaf, transform] : parts) {
+					compound.AddShape(ToJolt(transform.first), ToJolt(transform.second), leaf);
+				}
+				shape = CreateOrNull(compound, owner, "compound");
+			}
+		}
+		if (!shape) return false;
+
+		const JPH::ObjectLayer layer = motion == JPH::EMotionType::Static ? Layers::NonMoving : Layers::Moving;
+		JPH::BodyCreationSettings settings(shape, ToJolt(pose.Position), ToJolt(pose.Rotation), motion, layer);
+		settings.mUserData = EntityToUserData(owner);
+		settings.mIsSensor = allTriggers;
+		// Lets kinematic triggers see static geometry too.
+		settings.mCollideKinematicVsNonDynamic = allTriggers;
+		settings.mFriction = parts.empty() ? 0.5f : friction;
+		settings.mRestitution = restitution;
+		if (desc.HasRigidbody) {
+			const Rigidbody3DComponent& rb = desc.Rigidbody;
+			settings.mLinearDamping = std::max(rb.LinearDrag, 0.0f);
+			settings.mAngularDamping = std::max(rb.AngularDrag, 0.0f);
+			settings.mGravityFactor = rb.GravityScale;
+			settings.mMotionQuality = rb.ContinuousCollision ? JPH::EMotionQuality::LinearCast : JPH::EMotionQuality::Discrete;
+			// Levels are built from many separate boxes; without this, a body rolling across a seam between
+			// two flush surfaces catches on the internal edge and hops.
+			settings.mEnhancedInternalEdgeRemoval = dynamic;
+			if (dynamic) {
+				settings.mAllowedDOFs = static_cast<JPH::EAllowedDOFs>(AllowedDofMask(rb));
+			}
+		}
+		const float mass = desc.HasRigidbody ? std::max(desc.Rigidbody.Mass, 1e-4f) : 1.0f;
+		if (dynamic && !parts.empty()) {
+			settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
+			settings.mMassPropertiesOverride.mMass = mass;
+		}
+		else if (motion != JPH::EMotionType::Static) {
+			// Empty and triangle-mesh shapes have no volume to derive mass from.
+			settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+			settings.mMassPropertiesOverride.SetMassAndInertiaOfSolidBox(JPH::Vec3::sReplicate(1.0f), mass);
+		}
+
+		JPH::BodyInterface& bodies = System.GetBodyInterface();
+		const JPH::BodyID id = bodies.CreateAndAddBody(settings,
+			motion == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+		if (id.IsInvalid()) {
+			FNK_CORE_WARN_TAG("Physics3D", "Body limit reached; entity {} gets no physics body", static_cast<uint32_t>(entt::to_integral(owner)));
+			return false;
+		}
+		record.Id = id;
+		record.Motion = motion;
+		record.Desc = desc;
+		record.KinematicMoving = false;
+		record.Interpolate = dynamic && desc.HasRigidbody && desc.Rigidbody.Interpolate;
+		record.ResetInterpolation(pose.Position, pose.Rotation);
+		Owners[id.GetIndexAndSequenceNumber()] = owner;
+		return true;
+	}
+
+	bool PhysicsWorld3D::Impl::IsEnabled(const entt::registry& registry, EntityHandle entity) const {
+		return !registry.any_of<DisabledTag, InheritedDisabledTag>(entity);
+	}
+
+	EntityHandle PhysicsWorld3D::Impl::FindOwner(const entt::registry& registry, EntityHandle entity) const {
+		if (registry.all_of<Rigidbody3DComponent, Transform3DComponent>(entity)) return entity;
+		constexpr int k_MaxDepth = 1024;
+		const HierarchyComponent* hierarchy = registry.try_get<HierarchyComponent>(entity);
+		for (int depth = 0; hierarchy && hierarchy->Parent != entt::null && depth < k_MaxDepth; ++depth) {
+			const EntityHandle parent = hierarchy->Parent;
+			if (!registry.valid(parent)) break;
+			if (registry.all_of<Rigidbody3DComponent, Transform3DComponent>(parent) && IsEnabled(registry, parent)) {
+				return parent;
+			}
+			hierarchy = registry.try_get<HierarchyComponent>(parent);
+		}
+		return entity;
+	}
+
+	bool PhysicsWorld3D::Impl::RefreshOwnership(entt::registry& registry) {
+		bool changed = false;
+		size_t index = 0;
+		for (auto [entity, hierarchy] : registry.view<HierarchyComponent>().each()) {
+			const std::pair snapshot{ entity, hierarchy.Parent };
+			if (index == HierarchySnapshots.size()) {
+				HierarchySnapshots.push_back(snapshot);
+				changed = true;
+			} else if (HierarchySnapshots[index] != snapshot) {
+				HierarchySnapshots[index] = snapshot;
+				changed = true;
+			}
+			++index;
+		}
+		changed = changed || index != HierarchySnapshots.size();
+		HierarchySnapshots.resize(index);
+		index = 0;
+		for (auto entity : registry.view<Rigidbody3DComponent, Transform3DComponent>(entt::exclude<DisabledTag, InheritedDisabledTag>)) {
+			if (index == RigidbodyOwners.size()) {
+				RigidbodyOwners.push_back(entity);
+				changed = true;
+			} else if (RigidbodyOwners[index] != entity) {
+				RigidbodyOwners[index] = entity;
+				changed = true;
+			}
+			++index;
+		}
+		changed = changed || index != RigidbodyOwners.size();
+		RigidbodyOwners.resize(index);
+		return changed;
+	}
+
+	void PhysicsWorld3D::Impl::InvalidateOwner(EntityHandle owner) {
+		if (const auto found = Desired.find(owner); found != Desired.end()) found->second.Dirty = true;
+	}
+
+	const glm::mat4& PhysicsWorld3D::Impl::GetInverseFrame(BodyDesc& body, const glm::mat4& world) {
+		if (!body.FrameValid || body.FrameWorld != world) {
+			const Pose pose = DecomposePose(world);
+			body.InverseFrame = glm::inverse(glm::translate(glm::mat4(1.0f), pose.Position) * glm::mat4_cast(pose.Rotation));
+			body.FrameWorld = world;
+			body.FrameValid = true;
+			++SyncStats.OwnerFramesRecomputed;
+		}
+		return body.InverseFrame;
+	}
+
+	template <typename TCollider, typename TFill>
+	void PhysicsWorld3D::Impl::GatherColliders(entt::registry& registry, ColliderKind kind, bool ownershipChanged, TFill&& fill) {
+		auto& snapshots = ColliderSnapshots[static_cast<size_t>(kind)];
+		size_t index = 0;
+		auto view = registry.view<TCollider, Transform3DComponent>(entt::exclude<DisabledTag, InheritedDisabledTag>);
+		for (auto [entity, collider, transform] : view.each()) {
+			if (index == snapshots.size()) snapshots.emplace_back();
+			auto& cached = snapshots[index++];
+			const bool newEntity = cached.Entity != entity;
+			EntityHandle owner = cached.Owner;
+			if (newEntity || ownershipChanged) {
+				owner = FindOwner(registry, entity);
+				++SyncStats.OwnerSearches;
+			}
+			BodyDesc& body = TouchDesired(owner);
+			const bool newOwner = newEntity || cached.Owner != owner;
+			if (newOwner) {
+				InvalidateOwner(cached.Owner);
+				body.Dirty = true;
+			}
+			ColliderDesc desc;
+			desc.Entity = entity;
+			desc.Kind = kind;
+			desc.Center = collider.Center;
+			desc.IsTrigger = collider.IsTrigger;
+			desc.Friction = collider.Friction;
+			desc.Bounciness = collider.Bounciness;
+			fill(entity, collider, desc);
+			desc.Scale = cached.Desc.Scale;
+			desc.LocalPosition = cached.Desc.LocalPosition;
+			desc.LocalRotation = cached.Desc.LocalRotation;
+
+			const glm::mat4& ownerWorld = registry.get<Transform3DComponent>(owner).WorldMatrix;
+			if (owner == entity) {
+				if (newOwner || glm::mat3(cached.World) != glm::mat3(transform.WorldMatrix)) {
+					desc.Scale = DecomposeScale(transform.WorldMatrix);
+					desc.LocalPosition = Vec3(0.0f);
+					desc.LocalRotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+					++SyncStats.ColliderPosesRecomputed;
+				}
+			} else if (newOwner || cached.World != transform.WorldMatrix || cached.OwnerWorld != ownerWorld) {
+				const glm::mat4 relative = GetInverseFrame(body, ownerWorld) * transform.WorldMatrix;
+				// Rigid motion moves every child together and leaves its body-space shape unchanged.
+				if (newOwner || !Near(relative, cached.Relative)) {
+					const Pose pose = DecomposePose(relative);
+					desc.Scale = pose.Scale;
+					desc.LocalPosition = pose.Position;
+					desc.LocalRotation = pose.Rotation;
+					cached.Relative = relative;
+					++SyncStats.ColliderPosesRecomputed;
+				}
+			}
+			if (newOwner || !SameCollider(cached.Desc, desc)) {
+				cached.Desc = desc;
+				body.Dirty = true;
+			}
+			cached.Entity = entity;
+			cached.Owner = owner;
+			cached.Body = &body;
+			cached.World = transform.WorldMatrix;
+			cached.OwnerWorld = ownerWorld;
+		}
+		for (size_t removed = index; removed < snapshots.size(); ++removed) InvalidateOwner(snapshots[removed].Owner);
+		snapshots.resize(index);
+	}
+
+	BodyDesc& PhysicsWorld3D::Impl::TouchDesired(EntityHandle owner) {
+		BodyDesc& desc = Desired[owner];
+		desc.SyncStamp = DesiredStamp;
+		return desc;
+	}
+
+	void PhysicsWorld3D::Impl::BuildDesiredBodies(entt::registry& registry) {
+		++DesiredStamp;
+		const bool ownershipChanged = RefreshOwnership(registry);
+		for (EntityHandle entity : RigidbodyOwners) {
+			const auto& rb = registry.get<Rigidbody3DComponent>(entity);
+			BodyDesc& desc = TouchDesired(entity);
+			desc.RigidbodyStamp = DesiredStamp;
+			if (!desc.HasRigidbody || !SameRigidbody(desc.Rigidbody, rb)) {
+				desc.HasRigidbody = true;
+				desc.Rigidbody = rb;
+				desc.Dirty = true;
+			}
+		}
+		GatherColliders<BoxCollider3DComponent>(registry, ColliderKind::Box, ownershipChanged,
+			[](EntityHandle, const BoxCollider3DComponent& c, ColliderDesc& d) { d.Size = c.Size; });
+		GatherColliders<SphereCollider3DComponent>(registry, ColliderKind::Sphere, ownershipChanged,
+			[](EntityHandle, const SphereCollider3DComponent& c, ColliderDesc& d) { d.Radius = c.Radius; });
+		GatherColliders<CapsuleCollider3DComponent>(registry, ColliderKind::Capsule, ownershipChanged,
+			[](EntityHandle, const CapsuleCollider3DComponent& c, ColliderDesc& d) {
+				d.Radius = c.Radius;
+				d.Height = c.Height;
+				d.Axis = c.Direction;
+			});
+		GatherColliders<MeshCollider3DComponent>(registry, ColliderKind::Mesh, ownershipChanged,
+			[&registry](EntityHandle entity, const MeshCollider3DComponent& c, ColliderDesc& d) {
+				const MeshRendererComponent* renderer = c.UseMeshRenderer ? registry.try_get<MeshRendererComponent>(entity) : nullptr;
+				d.Mesh = renderer ? renderer->Mesh : c.Mesh;
+				d.CustomMesh = renderer ? renderer->CustomMesh : c.CustomMesh;
+				if (const MeshAsset* asset = MeshLibrary::Get(d.CustomMesh)) d.CustomMeshRevision = asset->Revision;
+				d.Convex = c.Convex;
+			});
+		std::erase_if(Desired, [this](const auto& pair) { return pair.second.SyncStamp != DesiredStamp; });
+		for (BodyDesc& desc : Desired | std::views::values) {
+			if (desc.HasRigidbody && desc.RigidbodyStamp != DesiredStamp) {
+				desc.HasRigidbody = false;
+				desc.Dirty = true;
+			}
+			if (desc.Dirty) desc.Colliders.clear();
+		}
+		for (const auto& snapshots : ColliderSnapshots) {
+			for (const auto& cached : snapshots) {
+				if (cached.Body->Dirty) cached.Body->Colliders.push_back(cached.Desc);
+			}
+		}
+		for (BodyDesc& desc : Desired | std::views::values) {
+			if (!desc.Dirty) continue;
+			desc.Dirty = false;
+			desc.Revision = DesiredStamp;
+			++SyncStats.BodyDescriptionsRebuilt;
+			if (desc.Colliders.size() < 2) continue;
+			std::sort(desc.Colliders.begin(), desc.Colliders.end(), [](const ColliderDesc& a, const ColliderDesc& b) {
+				if (a.Entity != b.Entity) return entt::to_integral(a.Entity) < entt::to_integral(b.Entity);
+				return a.Kind < b.Kind;
+			});
+			++SyncStats.CompoundSorts;
+		}
+	}
+
+	void PhysicsWorld3D::Impl::Sync(Scene& scene, float dt) {
+		SyncStats = {};
+		if (OwningScene != &scene) {
+			Desired.clear();
+			for (auto& snapshots : ColliderSnapshots) snapshots.clear();
+			HierarchySnapshots.clear();
+			RigidbodyOwners.clear();
+		}
+		OwningScene = &scene;
+		entt::registry& registry = scene.GetRegistry();
+		BuildDesiredBodies(registry);
+		const std::unordered_map<EntityHandle, BodyDesc>& desired = Desired;
+		JPH::BodyInterface& bodies = System.GetBodyInterface();
+
+		for (auto it = Bodies.begin(); it != Bodies.end();) {
+			if (!registry.valid(it->first) || !desired.contains(it->first)) {
+				DestroyBody(it->second, true);
+				it = Bodies.erase(it);
+			}
+			else {
+				++it;
+			}
+		}
+
+		size_t created = 0;
+		for (const auto& [owner, desc] : desired) {
+			const glm::mat4& world = registry.get<Transform3DComponent>(owner).WorldMatrix;
+			auto it = Bodies.find(owner);
+			if (it == Bodies.end() || (it->second.Desc.Revision != desc.Revision && !SameBody(it->second.Desc, desc))) {
+				JPH::Vec3 linear = JPH::Vec3::sZero();
+				JPH::Vec3 angular = JPH::Vec3::sZero();
+				bool hadBody = false;
+				if (it != Bodies.end()) {
+					bodies.GetLinearAndAngularVelocity(it->second.Id, linear, angular);
+					DestroyBody(it->second, false);
+					hadBody = true;
+				}
+				BodyRecord record;
+				if (!CreateBody(owner, desc, DecomposePose(world), record)) {
+					if (it != Bodies.end()) Bodies.erase(it);
+					continue;
+				}
+				record.LastWorld = world;
+				if (hadBody && record.Motion == JPH::EMotionType::Dynamic) {
+					bodies.SetLinearAndAngularVelocity(record.Id, linear, angular);
+				}
+				Bodies[owner] = std::move(record);
+				++created;
+				continue;
+			}
+
+			BodyRecord& record = it->second;
+			record.Desc.Revision = desc.Revision;
+			if (Near(record.LastWorld, world) || (record.Presented && Near(record.PresentedWorld, world))) {
+				if (record.KinematicMoving) {
+					bodies.SetLinearAndAngularVelocity(record.Id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+					record.KinematicMoving = false;
+				}
+				continue;
+			}
+			// Moved by a script, the inspector or a parent: follow the Transform3D.
+			const Pose pose = DecomposePose(world);
+			if (record.Motion == JPH::EMotionType::Kinematic && dt > 0.0f) {
+				bodies.MoveKinematic(record.Id, ToJolt(pose.Position), ToJolt(pose.Rotation), dt);
+				record.KinematicMoving = true;
+			}
+			else {
+				bodies.SetPositionAndRotation(record.Id, ToJolt(pose.Position), ToJolt(pose.Rotation),
+					record.Motion == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+			}
+			record.LastWorld = world;
+			record.ResetInterpolation(pose.Position, pose.Rotation);
+		}
+
+		const auto& layerSettings = GetPhysicsLayerSettings();
+		const bool matrixChanged = LayerSettings.CollisionMasks != layerSettings.CollisionMasks;
+		LayerSettings.CollisionMasks = layerSettings.CollisionMasks;
+		bool filtersChanged = matrixChanged;
+		for (const auto& [owner, record] : Bodies) {
+			const uint64_t layer = GetEntityPhysicsLayer(registry, owner);
+			auto& previous = BodyLayers[record.Id.GetIndex()];
+			filtersChanged |= previous != layer;
+			previous = layer;
+		}
+		if (filtersChanged) {
+			// A changed static body's layer must also recheck sleeping dynamic neighbours.
+			for (const auto& [owner, record] : Bodies) {
+				bodies.InvalidateContactCache(record.Id);
+				if (record.Motion != JPH::EMotionType::Static) bodies.ActivateBody(record.Id);
+			}
+		}
+
+		if (created > 16) {
+			System.OptimizeBroadPhase();
+		}
+
+		SyncJoints(registry);
+	}
+
+	// Physics ancestors must already have their new locals; intermediate nodes may still have stale world caches.
+	void PhysicsWorld3D::Impl::ApplyWorldPose(entt::registry& registry, EntityHandle owner, Transform3DComponent& transform,
+		const Vec3& worldPosition, const glm::quat& worldRotation) {
+		const HierarchyComponent* hierarchy = registry.try_get<HierarchyComponent>(owner);
+		if (!hierarchy || !registry.valid(hierarchy->Parent)) {
+			transform.Position = worldPosition;
+			transform.SetLocalRotationQuat(worldRotation);
+			transform.WorldMatrix = transform.GetCachedLocalMatrix();
+			return;
+		}
+		const glm::mat4 parentWorld = Transform3DHierarchySystem::ComputeWorldMatrix(registry, hierarchy->Parent);
+		const Vec3 worldScale = DecomposePose(transform.WorldMatrix).Scale;
+		const glm::mat4 world = glm::scale(glm::translate(glm::mat4(1.0f), worldPosition) * glm::mat4_cast(worldRotation), worldScale);
+		Vec3 localPosition, localRotation, localScale;
+		Transform3DComponent::Decompose(glm::inverse(parentWorld) * world, localPosition, localRotation, localScale);
+		transform.Position = localPosition;
+		transform.Rotation = localRotation;
+		transform.WorldMatrix = parentWorld * transform.GetLocalMatrix();
+	}
+
+	void PhysicsWorld3D::Impl::QueuePoseUpdate(const entt::registry& registry, EntityHandle owner, BodyRecord& record) {
+		int depth = 0;
+		EntityHandle ancestor = owner;
+		while (depth < 1024 && registry.valid(ancestor)) {
+			const auto* hierarchy = registry.try_get<HierarchyComponent>(ancestor);
+			if (!hierarchy || !registry.valid(hierarchy->Parent)) break;
+			ancestor = hierarchy->Parent;
+			++depth;
+		}
+		PoseUpdates.push_back({ owner, &record, depth });
+	}
+
+	bool PhysicsWorld3D::Impl::SettledRootPose(const entt::registry& registry, EntityHandle owner,
+		const Transform3DComponent& transform, const BodyRecord& record) {
+		const auto* hierarchy = registry.try_get<HierarchyComponent>(owner);
+		if (hierarchy && registry.valid(hierarchy->Parent)) return false;
+		return transform.WorldMatrix == record.LastWorld && transform.CachedLocalValid
+			&& transform.Position == transform.CachedPosition && transform.Rotation == transform.CachedRotation
+			&& transform.Scale == transform.CachedScale && transform.CachedLocalMatrix == transform.WorldMatrix;
+	}
+
+	void PhysicsWorld3D::Impl::ApplyPoseUpdates(entt::registry& registry, bool presenting, float alpha) {
+		std::sort(PoseUpdates.begin(), PoseUpdates.end(), [](const BodyPoseUpdate& a, const BodyPoseUpdate& b) {
+			return a.HierarchyDepth < b.HierarchyDepth;
+		});
+		for (const BodyPoseUpdate& update : PoseUpdates) {
+			BodyRecord& record = *update.Record;
+			auto& transform = registry.get<Transform3DComponent>(update.Owner);
+			const bool interpolate = presenting && record.Interpolate;
+			const Vec3 position = interpolate ? glm::mix(record.PreviousPosition, record.CurrentPosition, alpha) : record.CurrentPosition;
+			const glm::quat rotation = interpolate ? glm::slerp(record.PreviousRotation, record.CurrentRotation, alpha) : record.CurrentRotation;
+			ApplyWorldPose(registry, update.Owner, transform, position, rotation);
+			++SyncStats.PoseWrites;
+			if (presenting) {
+				record.PresentedWorld = transform.WorldMatrix;
+				record.Presented = true;
+			}
+			else {
+				record.LastWorld = transform.WorldMatrix;
+				record.Presented = false;
+			}
+		}
+	}
+
+	void PhysicsWorld3D::Impl::WriteBack(Scene& scene) {
+		entt::registry& registry = scene.GetRegistry();
+		const JPH::BodyInterface& bodies = System.GetBodyInterface();
+		PoseUpdates.clear();
+		for (auto& [owner, record] : Bodies) {
+			if (record.Motion != JPH::EMotionType::Dynamic || !registry.valid(owner)) continue;
+			auto* transform = registry.try_get<Transform3DComponent>(owner);
+			if (!transform) continue;
+			const bool active = bodies.IsActive(record.Id);
+			// A body can wake, move and sleep again between two writebacks.
+			auto& activation = ActivatedSinceWriteBack[record.Id.GetIndex()];
+			const bool activated = activation.load(std::memory_order_acquire)
+				&& activation.exchange(false, std::memory_order_acq_rel);
+			const bool unchangedSleeping = !active && !record.WasActive && !activated;
+			record.PreviousPosition = record.CurrentPosition;
+			record.PreviousRotation = record.CurrentRotation;
+			if (!unchangedSleeping) {
+				JPH::RVec3 position;
+				JPH::Quat rotation;
+				bodies.GetPositionAndRotation(record.Id, position, rotation);
+				record.CurrentPosition = FromJolt(JPH::Vec3(position));
+				record.CurrentRotation = glm::normalize(FromJolt(rotation));
+			}
+			else ++SyncStats.SleepingPoseReadsSkipped;
+			record.WasActive = active;
+			if (!active) {
+				// Asleep: settle the interpolation onto the final resting pose.
+				record.PreviousPosition = record.CurrentPosition;
+				record.PreviousRotation = record.CurrentRotation;
+			}
+			if (unchangedSleeping && SettledRootPose(registry, owner, *transform, record)) {
+				record.Presented = false;
+				continue;
+			}
+			QueuePoseUpdate(registry, owner, record);
+		}
+		ApplyPoseUpdates(registry, false);
+	}
+
+	void PhysicsWorld3D::Impl::Present(Scene& scene, float alpha) {
+		entt::registry& registry = scene.GetRegistry();
+		alpha = std::clamp(alpha, 0.0f, 1.0f);
+		PoseUpdates.clear();
+		for (auto& [owner, record] : Bodies) {
+			if (record.Motion != JPH::EMotionType::Dynamic || !registry.valid(owner)) continue;
+			auto* transform = registry.try_get<Transform3DComponent>(owner);
+			if (!transform) continue;
+			// A script moved it since the last step: show that, don't blend over it.
+			if (!Near(record.LastWorld, transform->WorldMatrix) && !(record.Presented && Near(record.PresentedWorld, transform->WorldMatrix))) continue;
+			if (!record.WasActive && SettledRootPose(registry, owner, *transform, record)) continue;
+			// Non-interpolating children must keep their physics pose while an ancestor interpolates.
+			QueuePoseUpdate(registry, owner, record);
+		}
+		ApplyPoseUpdates(registry, true, alpha);
+	}
+
+	const PhysicsWorld3D::Impl::BodyRecord* PhysicsWorld3D::Impl::FindRecord(EntityHandle owner) const {
+		auto it = Bodies.find(owner);
+		return it == Bodies.end() ? nullptr : &it->second;
+	}
+
+	float PhysicsWorld3D::Impl::GetMass(JPH::BodyID id) const {
+		JPH::BodyLockRead lock(System.GetBodyLockInterface(), id);
+		if (!lock.Succeeded() || !lock.GetBody().IsDynamic()) return 0.0f;
+		const float inverseMass = lock.GetBody().GetMotionProperties()->GetInverseMass();
+		return inverseMass > 0.0f ? 1.0f / inverseMass : 0.0f;
+	}
+} // namespace Funke

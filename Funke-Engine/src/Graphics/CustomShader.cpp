@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Graphics/CustomShader.hpp"
+#include "Graphics/SceneSurface2D.hpp"
 #include "Utils/CharConv.hpp"
 #include "Utils/StringHelper.hpp"
 
@@ -41,7 +42,7 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 }
 )WGSL";
 
-		// Mirrors the lighting of the built-in "mesh" WGSL in Shader.cpp; keep both in step.
+		// Mirrors the lighting of the built-in WGSL in Shaders/Mesh.hpp. Keep both in step.
 		constexpr const char* k_Mesh3DPrelude = R"WGSL(
 const FNK_PI: f32 = 3.14159265;
 
@@ -75,10 +76,19 @@ struct FnkLights {
 	items: array<FnkLight, 64>,
 };
 
+struct FnkLocalShadows {
+	matrices: array<mat4x4<f32>, 8>,
+	rects: array<vec4<f32>, 8>,
+	params: array<vec4<f32>, 8>,
+	atlas: vec4<f32>,
+};
+
 @group(0) @binding(0) var<uniform> fnk_frame: FnkFrame;
 @group(0) @binding(1) var<uniform> fnk_lights: FnkLights;
 @group(0) @binding(2) var fnk_shadowMap: texture_depth_2d;
 @group(0) @binding(3) var fnk_shadowSampler: sampler_comparison;
+@group(0) @binding(4) var<uniform> fnk_localShadows: FnkLocalShadows;
+@group(0) @binding(5) var fnk_localShadowMap: texture_depth_2d;
 
 struct VertexData {
     // Add small world-space motion here without rounding it into a large absolute coordinate.
@@ -319,6 +329,46 @@ fn fnk_shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
 	return mix(visibility, 1.0, fade);
 }
 
+// Mirrors localShadowFactor in the "mesh" WGSL (point/spot shadows; spot.z = first tile or -1).
+fn fnk_localShadowFactor(light: FnkLight, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let toLight = light.positionRange.xyz - worldPos;
+	var tile = i32(light.spot.z);
+	let params = fnk_localShadows.params[tile];
+	let distance = length(toLight);
+	let texel = params.x * distance;
+	let p = worldPos + normal * (texel * params.z) + toLight * (texel * params.y / max(distance, 1e-4));
+	if (light.directionType.w < 1.5) {
+		let d = p - light.positionRange.xyz;
+		let a = abs(d);
+		var face = select(5, 4, d.z >= 0.0);
+		if (a.x >= a.y && a.x >= a.z) {
+			face = select(1, 0, d.x >= 0.0);
+		}
+		else if (a.y >= a.z) {
+			face = select(3, 2, d.y >= 0.0);
+		}
+		tile += face;
+	}
+	let rect = fnk_localShadows.rects[tile];
+	let lp = fnk_localShadows.matrices[tile] * vec4<f32>(p, 1.0);
+	if (lp.w <= 0.0) {
+		return 1.0;
+	}
+	let ndc = lp.xyz / lp.w;
+	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+	if (uv.x < rect.x || uv.x > rect.z || uv.y < rect.y || uv.y > rect.w || ndc.z > 1.0) {
+		return 1.0;
+	}
+	var sum = 0.0;
+	for (var y = -1; y <= 1; y++) {
+		for (var x = -1; x <= 1; x++) {
+			let tap = clamp(uv + vec2<f32>(f32(x), f32(y)) * fnk_localShadows.atlas.xy, rect.xy, rect.zw);
+			sum += textureSampleCompareLevel(fnk_localShadowMap, fnk_shadowSampler, tap, ndc.z);
+		}
+	}
+	return sum / 9.0;
+}
+
 // Same distance fog as the standard material, blended over the display-range color.
 fn fnk_applyFog(color: vec3<f32>, worldPos: vec3<f32>, fogged: f32) -> vec3<f32> {
 	if (fnk_frame.fogColor.w < 0.5 || fogged < 0.5) {
@@ -385,6 +435,9 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 		if (i32(i) == shadowedLight) {
 			attenuation *= fnk_shadowFactor(s.relativePosition, n);
 		}
+		else if (light.spot.z >= 0.0) {
+			attenuation *= fnk_localShadowFactor(light, s.relativePosition, n);
+		}
 		let h = normalize(l + v);
 		let NoH = max(dot(n, h), 0.0);
 		let VoH = max(dot(v, h), 0.0);
@@ -404,8 +457,7 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 	return vec4<f32>(fnk_encodeOutput(fnk_applyFog(fnk_toneMap(color * fnk_frame.cameraPos.w), s.relativePosition, fogged)), alpha);
 }
 
-@fragment
-fn fs_main(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
+fn fnk_surfaceInput(in: FnkVaryings, frontFacing: bool) -> SurfaceInput {
 	var n = normalize(in.worldNormal);
 	if (!frontFacing) {
 		n = -n;
@@ -422,6 +474,19 @@ fn fs_main(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) -> @locati
 	s.screenUV = in.clip.xy * globals.screenSize.zw;
 	s.color = in.color;
 	s.frontFacing = frontFacing;
+	return s;
+}
+
+@fragment
+fn fs_outline(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) -> @location(0) f32 {
+	let s = fnk_surfaceInput(in, frontFacing);
+	if (fnk_outputAlpha(surface(s).alpha) == 0.0) { discard; }
+	return 1.0;
+}
+
+@fragment
+fn fs_main(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
+	let s = fnk_surfaceInput(in, frontFacing);
 	return fnk_shade(s, surface(s), in.fogged);
 }
 )WGSL";
@@ -485,6 +550,7 @@ struct FnkVaryings {
 	@location(4) maskRot: vec4<f32>,
 	@location(5) maskUv: vec4<f32>,
 	@location(6) quadUV: vec2<f32>,
+	@location(7) @interpolate(flat) fnk_surface: f32,
 };
 
 @vertex
@@ -510,11 +576,11 @@ fn vs_main(in: FnkVertexInput) -> FnkVaryings {
 	out.maskRot = in.i_data5;
 	out.maskUv = in.i_data6;
 	out.quadUV = v.quadUV;
+	out.fnk_surface = in.i_data2.w;
 	return out;
 }
 
-@fragment
-fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
+fn fnk_spriteColor(in: FnkVaryings) -> vec4<f32> {
 	var s: SurfaceInput;
 	s.worldPosition = in.worldPosition;
 	s.uv = in.uv;
@@ -542,6 +608,17 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		color.a = 1.0;
 	}
 	return color;
+}
+
+@fragment
+fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
+	return fnk_spriteColor(in);
+}
+
+// Scene pass with surface targets (SceneSurface2D); additive fragments never take over the pixel's light groups.
+@fragment
+fn fs_surface(in: FnkVaryings) -> FnkSurfaceOutput {
+	return fnk_surfaceOutput(fnk_spriteColor(in), in.fnk_surface, FNK_BLEND_MODE != 2u);
 }
 )WGSL";
 
@@ -811,6 +888,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			static const std::unordered_set<std::string_view> s_Names = {
 				"globals", "material", "Globals", "MaterialProperties", "VertexData", "SurfaceInput", "SurfaceOutput",
 				"defaultSurface", "surface", "vertex", "srgbToLinear", "linearToSrgb", "vs_main", "fs_main", "vs_shadow",
+				"fs_surface", "FnkSurfaceOutput", "fnk_surfaceOutput", "fnk_spriteColor",
 				"mainTexture", "mainSampler", "screenTexture", "screenSampler",
 				"scene", "sampleSceneDepth", "sceneWorldPosition", "sampleSunVisibility",
 				"directionToPanoramaUv", "rotateY", "addSun",
@@ -1237,6 +1315,11 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			}
 			else {
 				description.HasVertexFunction = true;
+				// The engine cannot bound what fn vertex does; only the author can.
+				if (description.Target == ShaderTarget::Mesh3D && description.Displacement <= 0.0f) {
+					warning(vertexLine, "fn vertex without `// @displacement <distance>`: meshes with this shader are never culled, "
+						"and their selection box and bounds picking ignore the motion");
+				}
 			}
 		}
 		for (const char* attribute : { "@group", "@binding" }) {
@@ -1309,6 +1392,9 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		composed.Wgsl += prelude;
 		composed.Wgsl.append(userSource.data(), userSource.size());
 		composed.Wgsl += "\n// ---- engine entry points ----\n";
+		if (description.Target == ShaderTarget::Sprite2D || description.Target == ShaderTarget::UI) {
+			composed.Wgsl += SceneSurface2D::k_SurfaceWGSL;
+		}
 		composed.Wgsl += entries;
 		return composed;
 	}
@@ -1441,7 +1527,8 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 		uint32_t maxTexturesPerStage, uint32_t maxSamplersPerStage) {
 		uint32_t reservedTextures = 0, reservedSamplers = 0;
 		switch (description.Target) {
-			case ShaderTarget::Mesh3D: reservedTextures = 1; reservedSamplers = 1; break;
+			// Directional and point/spot shadow maps share the comparison sampler.
+			case ShaderTarget::Mesh3D: reservedTextures = 2; reservedSamplers = 1; break;
 			case ShaderTarget::Sprite2D:
 			case ShaderTarget::UI: reservedTextures = 2; reservedSamplers = 2; break;
 			case ShaderTarget::PostProcess: reservedTextures = 4; reservedSamplers = 2; break;

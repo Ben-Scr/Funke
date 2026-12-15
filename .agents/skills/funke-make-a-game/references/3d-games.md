@@ -132,7 +132,7 @@ Rules that matter:
 - Size is in world units: 0.05–0.15 for sparks, 0.3–0.6 for flames, 0.5–2 for smoke (grow it with the scale curve).
 - One-shot effects from scripts: `GetComponent<ParticleSystem3D>()!.Emit(n)` works even while stopped; `Stop()` lets live particles finish, `Clear()` removes them.
 - **Shared burst emitters:** one `EffectsPlayer` entity per effect kind that a script moves to the event position and calls `Emit(n)` on (bursts at destroyed things, such as a collected coin, must come from such a shared emitter). `Emit` uses the emitter's current world pose (fixed 2026-10-15; older engines emitted at the previous position).
-- Particles are unlit and drawn after all meshes; very bright additive effects next to emissive materials read as "glowing" without bloom.
+- Particles are unlit by default and drawn after all meshes; very bright additive effects next to emissive materials read as "glowing" without bloom. Set `lit` true for smoke/dust that should darken at night or pick up a torch's color, and `softFadeDistance` (0.2–1) for smoke or fog lying on the ground or touching walls, so it doesn't cut hard lines into them.
 - **Seeing them:** in the Editor View particles only move while a selected system is previewed (Play overlay bottom right) or in play mode. For screenshots run the Runtime (`Run.ps1 -App Runtime … -ScreenshotAt 0.3s,2.5s`): the first shot catches the first burst, the second the steady state.
 
 ## 7. UI for PC and mobile (landscape + portrait)

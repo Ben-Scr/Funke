@@ -106,6 +106,8 @@ working directory's project) open, the only one running, or --pid <n>.
   apply --file <batch.json>     Validated Edit-mode batch, one undo entry; supports dryRun
   apply-status --session-id <id> --request-id <id>
                                 Retrieve a mutation result for up to ten minutes
+  prefab-apply --scene-id <id> --entity-id <id> [--expected-revision <rev>]
+                                Write a prefab instance's overrides into its .prefab (not undoable)
   play [--scene <name>]         Enter Play mode and wait until it runs (compiles scripts first if needed)
        [--size WxH]             Lay the game out for exactly this screen, e.g. 1080x2400 (until Play stops)
        [--fixed-step <fps>]     Every frame advances exactly 1/fps seconds (until Play stops)

@@ -151,7 +151,8 @@
 	X(Collider2D_GetGroupIndex) \
 	X(Collider2D_SetGroupIndex) \
 	X(Rigidbody2D_ReadBatch) \
-	X(Rigidbody2D_WriteBatch)
+	X(Rigidbody2D_WriteBatch) \
+	X(Physics2D_RaycastCollider)
 
 #define FNK_FOR_EACH_3D_BINDING(X) \
 	X(Transform3D_GetPosition) \
@@ -287,4 +288,9 @@
 	X(CharacterController3D_Jump) \
 	X(CharacterController3D_GetState) \
 	X(Rigidbody3D_ReadBatch) \
-	X(Rigidbody3D_WriteBatch)
+	X(Rigidbody3D_WriteBatch) \
+	X(Joint3D_Get) \
+	X(Joint3D_Set) \
+	X(Joint3D_GetConnectedBody) \
+	X(Joint3D_SetConnectedBody) \
+	X(Joint3D_GetState)

@@ -5,6 +5,7 @@
 
 #include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
+#include "Components/Physics3D/Joint3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Physics3D/PhysicsSystem3D.hpp"
 #include "Scene/Scene.hpp"
@@ -30,6 +31,11 @@
 //   Rigidbody3D_ReadBatch/WriteBatch: arrays hold XYZ per id. Read fills every non-null output (position, linear,
 //                         angular velocity) in one pass; ids without a body read zero. Write op 0 = set linear,
 //                         1 = set angular velocity, 2 = AddForce with mode. Both return how many ids had a body.
+//   Joint3D_Get/Set:      kind = JointKind3D (0 Fixed, 1 Hinge, 2 Distance)
+//                         [anchor xyz, connectedAnchor xyz, autoConnectedAnchor, collideConnected, own...]
+//                         Hinge own = axis xyz, enableLimit, lowerAngle, upperAngle, enableMotor, motorSpeed, maxMotorTorque
+//                         Distance own = autoDistance, minDistance, maxDistance, springFrequency, springDamping
+//   Joint3D_GetState:     see Funke_Joint3D_GetState
 namespace Funke {
 	bool ResolveEntityReference(uint64_t entityID, Scene*& outScene, EntityHandle& outHandle);
 	uint64_t GetEntityScriptId(const Scene& scene, EntityHandle handle);
@@ -472,6 +478,122 @@ namespace Funke {
 				hitEntityIDs[i] = scene->IsValid(colliders[i]) ? GetEntityScriptId(*scene, colliders[i]) : 0;
 			}
 			return static_cast<int>(std::min<size_t>(total, std::numeric_limits<int>::max()));
+		}
+
+		// ── 3D joints ───────────────────────────────────────────────
+		constexpr int k_JointSharedValues = 8;
+		constexpr int k_JointMaxValues = 17;
+		constexpr int k_JointStateValues = 11;
+
+		Joint3DBase* FindJoint(uint64_t id, int kind, Scene*& scene, EntityHandle& handle) {
+			if (!ResolveEntityReference(id, scene, handle) || !scene->IsValid(handle)) return nullptr;
+			auto& registry = scene->GetRegistry();
+			switch (static_cast<JointKind3D>(kind)) {
+			case JointKind3D::Fixed: return registry.try_get<FixedJoint3DComponent>(handle);
+			case JointKind3D::Hinge: return registry.try_get<HingeJoint3DComponent>(handle);
+			case JointKind3D::Distance: return registry.try_get<DistanceJoint3DComponent>(handle);
+			}
+			return nullptr;
+		}
+
+		int PackJoint(const Joint3DBase& joint, int kind, float* v) {
+			v[0] = joint.Anchor.x; v[1] = joint.Anchor.y; v[2] = joint.Anchor.z;
+			v[3] = joint.ConnectedAnchor.x; v[4] = joint.ConnectedAnchor.y; v[5] = joint.ConnectedAnchor.z;
+			v[6] = joint.AutoConfigureConnectedAnchor ? 1.0f : 0.0f;
+			v[7] = joint.CollideConnected ? 1.0f : 0.0f;
+			int n = k_JointSharedValues;
+			if (kind == static_cast<int>(JointKind3D::Hinge)) {
+				const auto& j = static_cast<const HingeJoint3DComponent&>(joint);
+				v[n++] = j.Axis.x; v[n++] = j.Axis.y; v[n++] = j.Axis.z;
+				v[n++] = j.EnableLimit ? 1.0f : 0.0f; v[n++] = j.LowerAngle; v[n++] = j.UpperAngle;
+				v[n++] = j.EnableMotor ? 1.0f : 0.0f; v[n++] = j.MotorSpeed; v[n++] = j.MaxMotorTorque;
+			}
+			else if (kind == static_cast<int>(JointKind3D::Distance)) {
+				const auto& j = static_cast<const DistanceJoint3DComponent&>(joint);
+				v[n++] = j.AutoConfigureDistance ? 1.0f : 0.0f; v[n++] = j.MinDistance; v[n++] = j.MaxDistance;
+				v[n++] = j.SpringFrequency; v[n++] = j.SpringDamping;
+			}
+			return n;
+		}
+
+		int Funke_Joint3D_Get(uint64_t id, int kind, float* values, int count) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			const Joint3DBase* joint = FindJoint(id, kind, scene, handle);
+			if (!joint || !values || count <= 0) return 0;
+			float packed[k_JointMaxValues] = {};
+			const int n = std::min(PackJoint(*joint, kind, packed), count);
+			std::copy_n(packed, n, values);
+			return n;
+		}
+
+		// Fields are plain data: the physics world rebuilds or updates the constraint on its next step.
+		void Funke_Joint3D_Set(uint64_t id, int kind, const float* values, int count) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			Joint3DBase* joint = FindJoint(id, kind, scene, handle);
+			if (!joint || !values || count <= 0) return;
+			float v[k_JointMaxValues] = {};
+			const int total = PackJoint(*joint, kind, v);
+			std::copy_n(values, std::min(count, total), v);
+			joint->Anchor = { v[0], v[1], v[2] };
+			joint->ConnectedAnchor = { v[3], v[4], v[5] };
+			joint->AutoConfigureConnectedAnchor = v[6] != 0.0f;
+			joint->CollideConnected = v[7] != 0.0f;
+			int n = k_JointSharedValues;
+			if (kind == static_cast<int>(JointKind3D::Hinge)) {
+				auto& j = static_cast<HingeJoint3DComponent&>(*joint);
+				j.Axis = { v[n], v[n + 1], v[n + 2] };
+				n += 3;
+				j.EnableLimit = v[n++] != 0.0f; j.LowerAngle = v[n++]; j.UpperAngle = v[n++];
+				j.EnableMotor = v[n++] != 0.0f; j.MotorSpeed = v[n++]; j.MaxMotorTorque = v[n++];
+			}
+			else if (kind == static_cast<int>(JointKind3D::Distance)) {
+				auto& j = static_cast<DistanceJoint3DComponent&>(*joint);
+				j.AutoConfigureDistance = v[n++] != 0.0f; j.MinDistance = v[n++]; j.MaxDistance = v[n++];
+				j.SpringFrequency = v[n++]; j.SpringDamping = v[n++];
+			}
+		}
+
+		uint64_t Funke_Joint3D_GetConnectedBody(uint64_t id, int kind) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			const Joint3DBase* joint = FindJoint(id, kind, scene, handle);
+			if (!joint || joint->ConnectedBody == entt::null || !scene->IsValid(joint->ConnectedBody)) return 0;
+			return GetEntityScriptId(*scene, joint->ConnectedBody);
+		}
+
+		void Funke_Joint3D_SetConnectedBody(uint64_t id, int kind, uint64_t connectedID) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			Joint3DBase* joint = FindJoint(id, kind, scene, handle);
+			if (!joint) return;
+			EntityHandle connected = entt::null;
+			if (connectedID != 0) {
+				Scene* otherScene = nullptr;
+				if (!ResolveEntityReference(connectedID, otherScene, connected) || otherScene != scene) {
+					FNK_CORE_WARN_TAG("Physics3D", "Joint ConnectedBody must be an entity of the same scene; keeping the old one");
+					return;
+				}
+			}
+			joint->ConnectedBody = connected;
+		}
+
+		// [created, reactionForce xyz, reactionTorque xyz, angle, angularSpeed, motorTorque, currentDistance]
+		void Funke_Joint3D_GetState(uint64_t id, int kind, float* values, int count) {
+			if (!values || count <= 0) return;
+			std::fill_n(values, count, 0.0f);
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			if (!FindJoint(id, kind, scene, handle)) return;
+			PhysicsWorld3D* world = PhysicsSystem3D::FindWorld(*scene, false);
+			JointState3D s;
+			if (!world || !world->GetJointState(handle, static_cast<JointKind3D>(kind), s)) return;
+			const float packed[k_JointStateValues] = { 1.0f,
+				s.ReactionForce.x, s.ReactionForce.y, s.ReactionForce.z,
+				s.ReactionTorque.x, s.ReactionTorque.y, s.ReactionTorque.z,
+				s.Angle, s.AngularSpeed, s.MotorTorque, s.CurrentDistance };
+			std::copy_n(packed, std::min(count, k_JointStateValues), values);
 		}
 	}
 

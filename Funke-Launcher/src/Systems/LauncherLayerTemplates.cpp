@@ -5,6 +5,7 @@
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
 #include "Core/Platform.hpp"
+#include "Utils/CaseInsensitiveSearch.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -37,6 +38,10 @@ namespace Funke {
 		return nullptr;
 	}
 
+	static void TemplateTooltip(const ProjectTemplate& projectTemplate) {
+		ImGui::SetItemTooltip("%s%s%s", projectTemplate.DisplayName.c_str(),
+			projectTemplate.Description.empty() ? "" : "\n", projectTemplate.Description.c_str());
+	}
 
 	void LauncherLayer::RenderTemplatePicker() {
 		const LauncherPalette pal = GetLauncherPalette();
@@ -69,9 +74,9 @@ namespace Funke {
 			const bool active = m_TemplateCategoryFilter == value;
 			ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetFrameHeight() * 0.5f);
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(em * 0.9f, style.FramePadding.y));
-			ImGui::PushStyleColor(ImGuiCol_Button, active ? pal.Accent : pal.Chip);
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? pal.AccentHover : pal.CardHover);
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, active ? pal.Accent : ImGui::GetColorU32(ImGuiCol_ButtonActive));
+			ImGui::PushStyleColor(ImGuiCol_Button, active ? pal.Primary : pal.Chip);
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? pal.PrimaryHover : pal.CardHover);
+			ImGui::PushStyleColor(ImGuiCol_ButtonActive, active ? pal.Primary : ImGui::GetColorU32(ImGuiCol_ButtonActive));
 			ImGui::PushStyleColor(ImGuiCol_Text, active ? IM_COL32_WHITE : ImGui::GetColorU32(ImGuiCol_Text));
 			if (ImGui::Button((label + "##TemplateCategory").c_str())) {
 				m_TemplateCategoryFilter = value;
@@ -99,16 +104,11 @@ namespace Funke {
 			std::min(searchW, ImGui::GetContentRegionAvail().x));
 		ImGui::Dummy(ImVec2(0.0f, em * 0.2f));
 
-		auto toLower = [](std::string text) {
-			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return text;
-		};
-		const std::string needle = toLower(m_NewProjectTemplateSearch);
+		const CaseInsensitiveSearch search(m_NewProjectTemplateSearch);
 		std::vector<const ProjectTemplate*> shown;
 		for (const ProjectTemplate& projectTemplate : m_ProjectTemplates) {
 			if (!m_TemplateCategoryFilter.empty() && projectTemplate.Category != m_TemplateCategoryFilter) continue;
-			if (!needle.empty() && toLower(projectTemplate.DisplayName).find(needle) == std::string::npos
-				&& toLower(projectTemplate.Description).find(needle) == std::string::npos) continue;
+			if (!search.Contains(projectTemplate.DisplayName) && !search.Contains(projectTemplate.Description)) continue;
 			shown.push_back(&projectTemplate);
 		}
 
@@ -120,7 +120,7 @@ namespace Funke {
 		const float previewH = std::round(tileW * 9.0f / 16.0f);
 		const float pad = std::round(em * 0.7f);
 		const float tileH = previewH + std::round(em * 2.5f);
-		const float rounding = std::round(em * 0.6f);
+		const float rounding = std::round(em * 0.3f);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -135,22 +135,23 @@ namespace Funke {
 			ImGui::SetCursorScreenPos(p0);
 			const bool activated = ImGui::InvisibleButton("##TemplateTile", ImVec2(tileW, tileH), ImGuiButtonFlags_EnableNav);
 			const bool focused = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
+			TemplateTooltip(projectTemplate);
 			const bool hovered = ImGui::IsItemHovered();
 			if (activated || ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
 				m_SelectedTemplateId = projectTemplate.Id;
 			}
-			if (projectTemplate.IsUserTemplate && ImGui::BeginPopupContextItem("##TemplateTileCtx")) {
-				if (Icons::MenuItemWithIcon(Icons::Type::FileManager, FNK_TR("launcher.context.open_in_explorer").c_str())) {
+			if (projectTemplate.IsUserTemplate && BeginContextMenu("##TemplateTileCtx")) {
+				if (ContextAction(Icons::Type::FileManager, FNK_TR("launcher.context.open_in_explorer"))) {
 					if (!Platform::OpenPath(Path::FromUtf8(projectTemplate.RootDirectory))) {
 						m_CreateError = "Failed to open the template folder";
 					}
 				}
-				if (Icons::MenuItemWithIcon(Icons::Type::Delete, FNK_TR("launcher.template_delete.menu").c_str())) {
+				if (ContextAction(Icons::Type::Delete, FNK_TR("launcher.template_delete.menu"))) {
 					m_PendingDeleteTemplate = projectTemplate;
 					m_DeleteTemplateError.clear();
 					m_OpenDeleteTemplatePopup = true;
 				}
-				ImGui::EndPopup();
+				EndContextMenu();
 			}
 
 			const bool selected = projectTemplate.Id == m_SelectedTemplateId;
@@ -168,27 +169,13 @@ namespace Funke {
 			if (selected) {
 				const float r = std::round(em * 0.75f);
 				const ImVec2 c(p1.x - pad - r, p0.y + pad + r);
-				dl->AddCircleFilled(c, r, pal.Accent);
+				dl->AddCircleFilled(c, r, pal.Primary);
 				const ImVec2 check[3] = { ImVec2(c.x - r * 0.42f, c.y + r * 0.02f), ImVec2(c.x - r * 0.1f, c.y + r * 0.34f),
 					ImVec2(c.x + r * 0.45f, c.y - r * 0.3f) };
 				dl->AddPolyline(check, 3, IM_COL32_WHITE, ImDrawFlags_None, std::max(1.5f, em * 0.13f));
 			}
 
-			// Footer: name on the left, category (and "Custom") chips on the right.
-			const float footerMid = p0.y + previewH + (tileH - previewH) * 0.5f;
-			float right = p1.x - pad;
-			ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
-			if (!projectTemplate.Category.empty()) {
-				right = DrawChipRightAligned(dl, right, footerMid, projectTemplate.Category.c_str(), pal) - em * 0.4f;
-			}
-			if (projectTemplate.IsUserTemplate) {
-				right = DrawChipRightAligned(dl, right, footerMid, FNK_TR("launcher.create.template.custom").c_str(), pal) - em * 0.4f;
-			}
-			ImGui::PopFont();
-			dl->PushClipRect(ImVec2(p0.x + pad, p0.y + previewH), ImVec2(std::max(p0.x + pad, right), p1.y), true);
-			dl->AddText(ImVec2(p0.x + pad, footerMid - ImGui::GetTextLineHeight() * 0.5f), ImGui::GetColorU32(ImGuiCol_Text),
-				projectTemplate.DisplayName.c_str());
-			dl->PopClipRect();
+			DrawTemplateTitle(dl, ImVec2(p0.x + pad, p0.y + previewH), ImVec2(p1.x - pad, p1.y), 1.1f, projectTemplate, pal);
 
 			ImGui::PopID();
 		}
@@ -522,9 +509,9 @@ namespace Funke {
 		}
 		auto categoryChip = [&](const std::string& label, const std::string& value) {
 			const bool active = m_TemplatePageCategory == value;
-			ImGui::PushStyleColor(ImGuiCol_Button, active ? pal.Accent : pal.Chip);
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? pal.AccentHover : pal.CardHover);
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, active ? pal.Accent : ImGui::GetColorU32(ImGuiCol_ButtonActive));
+			ImGui::PushStyleColor(ImGuiCol_Button, active ? pal.Primary : pal.Chip);
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? pal.PrimaryHover : pal.CardHover);
+			ImGui::PushStyleColor(ImGuiCol_ButtonActive, active ? pal.Primary : ImGui::GetColorU32(ImGuiCol_ButtonActive));
 			ImGui::PushStyleColor(ImGuiCol_Text, active ? IM_COL32_WHITE : ImGui::GetColorU32(ImGuiCol_Text));
 			if (ImGui::Button((label + "##TemplatePageCategory").c_str())) {
 				m_TemplatePageCategory = value;
@@ -538,17 +525,12 @@ namespace Funke {
 		}
 		ImGui::Dummy(ImVec2(0.0f, em * 0.2f));
 
-		auto toLower = [](std::string text) {
-			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			return text;
-		};
-		const std::string needle = toLower(m_TemplatePageSearch);
+		const CaseInsensitiveSearch search(m_TemplatePageSearch);
 		std::vector<const ProjectTemplate*> customTemplates;
 		std::vector<const ProjectTemplate*> builtInTemplates;
 		for (const ProjectTemplate& projectTemplate : m_ProjectTemplates) {
 			if (!m_TemplatePageCategory.empty() && projectTemplate.Category != m_TemplatePageCategory) continue;
-			if (!needle.empty() && toLower(projectTemplate.DisplayName).find(needle) == std::string::npos
-				&& toLower(projectTemplate.Description).find(needle) == std::string::npos) continue;
+			if (!search.Contains(projectTemplate.DisplayName) && !search.Contains(projectTemplate.Description)) continue;
 			(projectTemplate.IsUserTemplate ? customTemplates : builtInTemplates).push_back(&projectTemplate);
 		}
 
@@ -587,7 +569,7 @@ namespace Funke {
 		}
 		ImGui::SetNextWindowSizeConstraints(ImVec2(em * 16.0f, 0.0f), ImVec2(em * 28.0f, em * 22.0f));
 		if (ImGui::BeginPopup("##TemplateSourcePicker")) {
-			const std::vector<const LauncherProjectEntry*> projects = GetSortedProjectsView();
+			const auto& projects = GetSortedProjectsView();
 			if (projects.empty()) {
 				ImGui::TextDisabled("%s", FNK_TR("launcher.templates.no_projects").c_str());
 			}
@@ -635,8 +617,8 @@ namespace Funke {
 		const float tileW = std::floor((listW - gap * static_cast<float>(columns - 1)) / static_cast<float>(columns));
 		const float previewH = std::round(tileW * 9.0f / 16.0f);
 		const float pad = std::round(em * 0.75f);
-		const float tileH = previewH + std::round(em * 4.6f);
-		const float rounding = std::round(em * 0.6f);
+		const float tileH = previewH + std::round(em * 3.1f);
+		const float rounding = std::round(em * 0.3f);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 
 		const ImVec2 origin = ImGui::GetCursorScreenPos();
@@ -652,6 +634,7 @@ namespace Funke {
 			ImGui::SetNextItemAllowOverlap();
 			const bool activated = ImGui::InvisibleButton("##TemplateTile", ImVec2(tileW, tileH), ImGuiButtonFlags_EnableNav);
 			const bool focused = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
+			TemplateTooltip(projectTemplate);
 			const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem);
 			// Same as the project tiles: keep the actions submitted while one of them is held.
 			const bool showActions = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenOverlappedByItem
@@ -662,12 +645,9 @@ namespace Funke {
 			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
 				m_PendingNewProjectTemplateId = projectTemplate.Id;
 			}
-			if (ImGui::BeginPopupContextItem("##TemplateTileCtx")) {
+			if (BeginContextMenu("##TemplateTileCtx")) {
 				RenderTemplateContextMenu(projectTemplate);
-				ImGui::EndPopup();
-			}
-			if (hovered && !projectTemplate.Description.empty() && !ImGui::IsPopupOpen("##TemplateTileCtx")) {
-				ImGui::SetItemTooltip("%s", projectTemplate.Description.c_str());
+				EndContextMenu();
 			}
 
 			const bool selected = m_TemplatePageSelectedId == projectTemplate.Id;
@@ -682,29 +662,7 @@ namespace Funke {
 				dl->AddRect(p0, p1, ImGui::GetColorU32(ImGuiCol_NavCursor), rounding, 0, 3.0f);
 			}
 
-			dl->PushClipRect(ImVec2(p0.x + pad, p0.y + previewH), ImVec2(p1.x - pad, p1.y), true);
-			float y = p0.y + previewH + pad * 0.7f;
-			ImGui::PushFont(nullptr, BaseFontSize() * 1.1f);
-			dl->AddText(ImVec2(p0.x + pad, y), ImGui::GetColorU32(ImGuiCol_Text), projectTemplate.DisplayName.c_str());
-			y += ImGui::GetTextLineHeight();
-			ImGui::PopFont();
-			const std::string description = projectTemplate.Description.empty()
-				? FNK_TR("launcher.templates.no_description") : projectTemplate.Description;
-			dl->AddText(ImVec2(p0.x + pad, y), pal.TextDim, description.c_str());
-			dl->PopClipRect();
-
-			ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
-			{
-				const float chipY = p1.y - pad * 0.6f - ImGui::GetFontSize() * 0.75f;
-				float right = p1.x - pad;
-				if (!projectTemplate.Category.empty()) {
-					right = DrawChipRightAligned(dl, right, chipY, projectTemplate.Category.c_str(), pal) - em * 0.4f;
-				}
-				if (projectTemplate.IsUserTemplate) {
-					DrawChipRightAligned(dl, right, chipY, FNK_TR("launcher.create.template.custom").c_str(), pal);
-				}
-			}
-			ImGui::PopFont();
+			DrawTemplateTitle(dl, ImVec2(p0.x + pad, p0.y + previewH), ImVec2(p1.x - pad, p1.y), 1.1f, projectTemplate, pal);
 
 			if (showActions || selected) {
 				const float bh = ImGui::GetFrameHeight();
@@ -728,22 +686,22 @@ namespace Funke {
 	}
 
 	void LauncherLayer::RenderTemplateContextMenu(const ProjectTemplate& projectTemplate) {
-		if (Icons::MenuItemWithIcon(Icons::Type::Plus, FNK_TR("launcher.templates.new_project").c_str())) {
+		if (ContextAction(Icons::Type::Plus, FNK_TR("launcher.templates.new_project"))) {
 			m_PendingNewProjectTemplateId = projectTemplate.Id;
 		}
-		ImGui::Separator();
+		ContextMenuSeparator();
 
 		if (projectTemplate.IsUserTemplate) {
-			if (Icons::MenuItemWithIcon(Icons::Type::Pen, FNK_TR("launcher.templates.edit").c_str())) {
+			if (ContextAction(Icons::Type::Pen, FNK_TR("launcher.templates.edit"))) {
 				RequestEditTemplate(projectTemplate);
 			}
 			const bool hasSource = !projectTemplate.SourceProjectPath.empty()
 				&& FunkeProject::Validate(projectTemplate.SourceProjectPath);
 			if (!hasSource) ImGui::BeginDisabled();
-			if (Icons::MenuItemWithIcon(Icons::Type::Play, FNK_TR("launcher.templates.open_source").c_str())) {
+			if (ContextAction(Icons::Type::PlayOutline, FNK_TR("launcher.templates.open_source"))) {
 				OpenTemplateSourceProject(projectTemplate);
 			}
-			if (Icons::MenuItemWithIcon(Icons::Type::Refresh, FNK_TR("launcher.templates.refresh").c_str())) {
+			if (ContextAction(Icons::Type::Refresh, FNK_TR("launcher.templates.refresh"))) {
 				m_PendingRefreshTemplate = projectTemplate;
 				m_RefreshTemplateError.clear();
 				m_OpenRefreshTemplatePopup = true;
@@ -752,16 +710,16 @@ namespace Funke {
 			if (!hasSource && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
 				ImGui::SetTooltip("%s", FNK_TR("launcher.templates.refresh_unavailable").c_str());
 			}
-			ImGui::Separator();
+			ContextMenuSeparator();
 		}
 
-		if (Icons::MenuItemWithIcon(Icons::Type::FileManager, FNK_TR("launcher.context.open_in_explorer").c_str())) {
+		if (ContextAction(Icons::Type::FileManager, FNK_TR("launcher.context.open_in_explorer"))) {
 			if (!Platform::OpenPath(Path::FromUtf8(projectTemplate.RootDirectory))) {
 				ShowError("Failed to open the template folder");
 			}
 		}
 		if (projectTemplate.IsUserTemplate
-			&& Icons::MenuItemWithIcon(Icons::Type::Delete, FNK_TR("launcher.template_delete.menu").c_str())) {
+			&& ContextAction(Icons::Type::Delete, FNK_TR("launcher.template_delete.menu"))) {
 			m_PendingDeleteTemplate = projectTemplate;
 			m_DeleteTemplateError.clear();
 			m_OpenDeleteTemplatePopup = true;

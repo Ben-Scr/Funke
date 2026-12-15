@@ -2,6 +2,7 @@
 #include "Core/Export.hpp"
 #include "Scene/EntityHandle.hpp"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -25,6 +26,18 @@ namespace Funke {
 	};
 
 	namespace SceneExtensions {
+		enum class EditorAction { CanUndo, CanRedo, Undo, Redo, Save };
+
+		// Main-thread editor service. A swap exchanges staged data with one entity's component.
+		// The editor may call it again to roll back if recording the change fails.
+		struct EditorAccess {
+			void* Host = nullptr;
+			Scene* (*Context)(void*, EntityHandle& selected, uint64_t& widget) = nullptr;
+			bool (*Apply)(void*, Scene&, EntityHandle, const char* label, void (*swap)(void*), void* data) = nullptr;
+			bool (*Run)(void*, Scene&, EditorAction) = nullptr;
+		};
+		FUNKE_API EditorAccess& Editor();
+
 		// Replaces an extension with the same Name and applies OnSceneCreated and
 		// OnRuntimeStateInitialized to the scenes that are already loaded.
 		FUNKE_API void Register(SceneExtension extension);

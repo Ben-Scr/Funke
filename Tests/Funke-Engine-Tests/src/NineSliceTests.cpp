@@ -114,10 +114,10 @@ TEST_CASE("9-slice borders follow the UI scale across window sizes") {
 	const Vec2 large = cornerFraction(1920, 1080);
 	CHECK(large.x == doctest::Approx(24.0f / 500.0f));
 	CHECK(large.y == doctest::Approx(24.0f / 80.0f));
-	const Vec2 small = cornerFraction(768, 432);
+	const Vec2 smallFraction = cornerFraction(768, 432);
 	CHECK(rect.Scale.x == doctest::Approx(0.4f));
-	CHECK(small.x == doctest::Approx(large.x));
-	CHECK(small.y == doctest::Approx(large.y));
+	CHECK(smallFraction.x == doctest::Approx(large.x));
+	CHECK(smallFraction.y == doctest::Approx(large.y));
 
 	// A scaled rect scales its borders on that axis only.
 	const Vec2 stretched = ResolveBorderScale(2.0f, Vec2{ 0.5f, -3.0f });

@@ -119,9 +119,9 @@ The editor is a set of dockable panels. The main ones:
 | **Project Settings** | Display, graphics, branding (icon/splash), build, and system settings. |
 | **Build** | Configure and produce a runnable game. |
 
-A **toolbar** at the top has the playback controls (Play / Pause / Step / Stop), and a **menu bar** has Save, project tools, preferences, and more.
+The top bar combines the menus, playback controls and **Search commands** (Ctrl+K). On narrow windows the menus fold into **Menu**. The status bar shows the project and scene, with an asterisk for unsaved changes.
 
-The **Log** panel opens an available source location at every displayed severity, including Trace and Info. Double-click the row or select it and click **Open source file** in its details; both use the configured external editor and the same file/line. Expanded details show **No source location available** when the source is absent, missing locally, or malformed. Such messages remain selectable and copyable. The existing Core-log display filter is unchanged.
+The **Log** panel opens an available source location at every displayed severity, including Trace and Info. Double-click the row, or right-click it and choose **Open Source File**; both use the configured external editor and the same file/line. Clicking a row only selects it. Right-click → **Open Details** shows the full message below the list (at most half the panel; drag its top edge to resize, the **×** hides it again). The right-click menu also copies messages and has **Open Log File** and **Show in Explorer** for the editor's log file in `%LOCALAPPDATA%\Funke\Logs`. Expanded details show **No source location available** when the source is absent, missing locally, or malformed. Such messages remain selectable and copyable. The existing Core-log display filter is unchanged.
 
 Normal C# `Log` string/object overloads and script `Print`, native logging macros, and C++ script `Print`/`FNK_NATIVE_LOG_*` carry the caller's file and line. Exceptions keep the actual stack-trace throw site. Structured locations take precedence; compiler diagnostics and older text-only output use the text parser. Supported forms include Windows drive paths, quoted paths, project-relative paths with spaces, `file.cs(12,3)` and exception `file.cs:line 12`. Missing files are never replaced by a recursive same-filename match. Relative paths resolve against the working, project, script and asset directories.
 
@@ -220,7 +220,7 @@ During Play mode (including Pause), the command palette and Profiler shortcut ar
 2. The **Inspector** shows its components.
 3. Edit values — move it, change its sprite, tweak script fields, toggle it on/off.
 
-The Inspector's header (icon, name, enabled switch and options) stays at the top while the components below scroll. The name field renames as you type; the whole edit is one undo step, and **Esc** restores the old name.
+The Inspector's header (icon, name, enabled switch and options) stays at the top while the components below scroll. A thin blue line below a bounded value shows its position within the range. Mixed values show a dash. The name field renames as you type; the whole edit is one undo step, and **Esc** restores the old name.
 
 Components are listed with the transform first, then the built-in components in a fixed order, then scripts. To rearrange them, drag a component's **four-dot handle** or header onto the upper/lower half of another header to insert before/after its section, or use **Move Up** / **Move Down** in its **...** menu. A thick accent bar with round endpoints marks the insertion position. Scripts and C# components move like any other component. **Transform 2D, Rect Transform 2D and Transform 3D** stay on top and have no drag handle or drag operation. The order is saved with the entity (in scenes and prefabs, also as a prefab override), applies to every selected entity, and is one undo step. Components added later appear at the bottom. Dragging another component's header or handle can also drop a reference into reference fields.
 
@@ -275,9 +275,9 @@ For tests and agents, the developer console (also `funke editor exec`) has `edit
 
 #### View Settings
 
-The shaded-sphere **Rendering** popup provides separate 2D/3D preview settings for lighting, shadows, fog, skybox, custom material shaders (including individual shader exclusions), particles, UI, and grid visibility. See [Editor View Rendering](View-Rendering.md) for applicability and persistence. These switches affect the Editor View only.
+The **Rendering** button with three vertical sliders opens a popup with separate 2D/3D preview settings for lighting, shadows, fog, skybox, custom material shaders (including individual shader exclusions), particles, UI, and grid visibility. See [Editor View Rendering](View-Rendering.md) for applicability and persistence. These switches affect the Editor View only.
 
-The gizmo modes float over the top-left corner of the Editor View. The view options — 3D toggle, draw mode, Gizmos, Post Processing and Grid Snap (with its settings arrow) — float over its top-right corner. If you never use some of them, hide them:
+The gizmo modes float over the top-left corner of the Editor View. The view options — 3D toggle, draw mode, Rendering, Gizmos, Post Processing and Grid Snap (with its settings arrow) — float over its top-right corner. If you never use some of them, hide them:
 
 - Open **Edit › View**, or **right-click** either floating toolbar.
 - Untick any element to hide it. **Gizmo Modes** hides the left toolbar; **Show View Options** hides the whole right one.

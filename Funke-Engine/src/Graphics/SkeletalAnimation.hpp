@@ -115,8 +115,47 @@ namespace Funke {
 		std::array<SkeletalClipSample, k_MaxBlend> Blend{};
 		uint8_t LayerCount = 0;
 		std::array<SkeletalLayerRequest, k_MaxLayers> Layers{};
+		// Root motion: RootMotionAxes (RootMotionAxis bits) of RootMotionNode are taken out of the final pose.
+		int32_t RootMotionNode = -1;
+		uint8_t RootMotionAxes = 0;
 
 		bool operator==(const SkeletalPoseRequest&) const = default;
+	};
+
+	// Serialized as its integer value; append only.
+	enum class RootMotionMode : uint8_t {
+		// The root bone moves in the pose as authored.
+		Off = 0,
+		// Extracted from the pose and moves the entity: a Character Controller 3D or Rigidbody 3D on it or a parent,
+		// else the driving Animator's entity, else the renderer's own.
+		Apply = 1,
+		// Extracted and handed to scripts (RootMotionDelta each fixed step); nothing moves by itself.
+		Script = 2,
+		// Extracted and dropped: the clip plays on the spot.
+		InPlace = 3
+	};
+
+	namespace RootMotionAxis {
+		inline constexpr uint8_t XZ = 1;
+		inline constexpr uint8_t Y = 2;
+		inline constexpr uint8_t Yaw = 4;
+	}
+
+	// Root motion over some playback, in model space: Translation in the facing at its start, then Yaw (radians about +Y).
+	struct FUNKE_API RootMotionDelta {
+		glm::vec3 Translation{ 0.0f };
+		float Yaw = 0.0f;
+
+		// This motion followed by next.
+		void Append(const RootMotionDelta& next);
+		// The same motion played backwards.
+		RootMotionDelta Inverse() const;
+		// Removes and returns the first share (0..1) of this motion; what stays is the rest, from where that share ends.
+		RootMotionDelta TakeShare(float share);
+		// Weighted mix of two motions over the same time (a cross-fade).
+		static RootMotionDelta Mix(const RootMotionDelta& a, const RootMotionDelta& b, float weightB);
+		bool IsZero() const { return Yaw == 0.0f && Translation == glm::vec3(0.0f); }
+		bool operator==(const RootMotionDelta&) const = default;
 	};
 
 	namespace SkeletalAnimation {
@@ -140,6 +179,15 @@ namespace Funke {
 
 		// Advances a looping or clamped play head; returns false once a non-looping clip has reached its end.
 		FUNKE_API bool AdvanceTime(float& time, float delta, float duration, bool loop);
+
+		// The node whose motion is extracted: bone by name, empty = the skeleton's top joint (else the first node a clip
+		// moves). -1 when there is none.
+		FUNKE_API int ResolveRootMotionNode(const SkinnedMeshData& data, std::string_view bone);
+		// Root motion of clip over the unwrapped play head range from..to (to < from plays backwards). A looping clip
+		// adds whole cycles across its end instead of jumping back, a clamped one stops at its ends.
+		FUNKE_API RootMotionDelta ClipRootMotion(const SkinnedMeshData& data, int clip, int node, uint8_t axes, float from, float to, bool loop);
+		// Takes axes of node's motion out of pose (back to its rest position / facing), so the extracted motion isn't shown twice.
+		FUNKE_API void RemoveRootMotion(const SkinnedMeshData& data, std::vector<NodePose>& pose, int node, uint8_t axes);
 	}
 
 }

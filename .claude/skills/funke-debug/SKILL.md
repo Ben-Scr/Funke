@@ -72,7 +72,7 @@ FNK_ASSERT(ptr, FunkeErrorCode::NullReference, fmt::format("Widget {} was null",
 
 ## Memory
 
-- Global `new`/`delete` tracking only in **Debug on Windows** (`FNK_TRACK_MEMORY` + `FNK_DEBUG`, `Core/Memory.cpp`). `Allocator::GetAllocationStats()` returns `std::map<std::string, AllocationStats>` (per category; fields `TotalAllocated`, `TotalFreed`).
+- Global `new`/`delete` tracking only in **Debug on Windows** (`FNK_TRACK_MEMORY` + `FNK_DEBUG`, `Core/Memory.cpp`). `Allocator::GetAllocationStats()` returns `std::map<std::string, AllocationStats>` (per category; fields `TotalAllocated`, `TotalFreed`). `Memory::GetAllocatorRetention()` splits leak candidates (`LiveAllocations`/`LiveBytes`: compare equal cycles after a warm-up) from intended retention (`RetainedBookkeepingBytes()`: static control block + map sentinels, kept after shutdown by design).
 - Cheaper signals in any dev build: profiler modules `Total Memory` (working set MB), `Texture Memory` (`TextureManager::GetTotalTextureMemoryBytes()`), `Entity Count`; the stats overlay shows process working set and private commit.
 - Frame arenas (`Memory/FrameArenas`) reset every frame — spans built from them (e.g. gizmo geometry) must not be cached across frames.
 

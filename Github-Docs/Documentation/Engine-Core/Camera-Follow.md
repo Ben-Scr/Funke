@@ -55,7 +55,7 @@ do not replace runtime verification of the owning movement/physics schedule.
 With the 3D module active, add **Camera Follow Rig** to a Camera3D entity and pick a
 Transform3D target. The component depends on Camera3D. Its Inspector exposes Target,
 Offset, Damping, Orbit, Yaw, Pitch, Distance and Look At Target. It does not select
-which camera the renderer uses and does not implement split-screen or camera collision.
+which camera the renderer uses. Configure [split screen](3D.md#split-screen-and-camera-outputs) on the cameras themselves. The rig does not handle camera collision.
 Scripts can configure the native rig through `GetComponent<CameraFollowRig>()` or use the helpers above for script-owned cameras. See [Controlling the camera follow rig from C sharp](3D.md#controlling-the-camera-follow-rig-from-c-sharp).
 
 `CameraFollowRigSystem.OnPreRender` runs after gameplay Update and the 3D hierarchy

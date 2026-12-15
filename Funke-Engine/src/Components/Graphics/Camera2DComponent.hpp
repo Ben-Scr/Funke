@@ -1,4 +1,5 @@
 #pragma once
+#include "Components/Graphics/CameraOutput.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Collections/AABB.hpp"
 #include "Collections/Color.hpp"
@@ -48,8 +49,9 @@ namespace Funke {
 		const glm::mat4 GetViewMatrix() const { return m_ViewMat; }
 		const glm::mat4 GetProjectionMatrix() const { return m_ProjMat; }
 
-		float ViewportWidth() const { return m_Viewport ? static_cast<float>(m_Viewport->GetWidth()) : 0.0f; }
-		float ViewportHeight() const { return m_Viewport ? static_cast<float>(m_Viewport->GetHeight()) : 0.0f; }
+		CameraPixels GetPixelRect() const;
+		float ViewportWidth() const { return static_cast<float>(GetPixelRect().Width); }
+		float ViewportHeight() const { return static_cast<float>(GetPixelRect().Height); }
 
 		bool IsValid() const { return m_OwnerScene != nullptr; }
 
@@ -80,6 +82,9 @@ namespace Funke {
 		glm::mat4 m_ViewMat{};
 		glm::mat4 m_ProjMat{};
 		AABB m_WorldViewportAABB;
+
+	public:
+		CameraOutput Output;
 
 		friend class Scene;
 	};

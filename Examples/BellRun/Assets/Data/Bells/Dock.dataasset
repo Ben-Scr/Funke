@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "type": "BellSettings",
+  "fields": {
+    "Note": "2653132460846265639",
+    "SwingLimit": "85",
+    "Damping": "1.15"
+  }
+}

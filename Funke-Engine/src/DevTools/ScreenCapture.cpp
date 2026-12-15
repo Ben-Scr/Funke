@@ -6,6 +6,10 @@
 #include "Serialization/Path.hpp"
 #if FUNKE_WITH_RENDER
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Profiling/Profiler.hpp"
+#if FNK_PLATFORM_HAS_THREADS
+#include "Utils/OwnedTask.hpp"
+#endif
 #endif
 
 // Static: the editor and CLI link their own stb_image_write implementation.
@@ -13,7 +17,10 @@
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 
+#include <climits>
 #include <filesystem>
+#include <memory>
+#include <system_error>
 #include <fstream>
 
 namespace Funke {
@@ -47,23 +54,44 @@ namespace Funke {
 		return Path::ToUtf8(resolved.lexically_normal());
 	}
 
-	bool ScreenCapture::WritePng(const std::string& path, uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) {
-		if (width == 0 || height == 0 || rgba.size() < static_cast<size_t>(width) * height * 4) return false;
-		std::vector<uint8_t> bytes;
-		const auto append = [](void* context, void* data, int length) {
-			auto* out = static_cast<std::vector<uint8_t>*>(context);
-			out->insert(out->end(), static_cast<uint8_t*>(data), static_cast<uint8_t*>(data) + length);
-		};
-		if (!stbi_write_png_to_func(append, &bytes, static_cast<int>(width), static_cast<int>(height), 4,
-				rgba.data(), static_cast<int>(width * 4))) {
-			return false;
+	namespace {
+		std::vector<uint8_t> EncodePng(uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) {
+			if (!width || !height || width > INT_MAX / 4 || height > INT_MAX / (width * 4 + 1)
+				|| rgba.size() < static_cast<size_t>(width) * height * 4) return {};
+			std::vector<uint8_t> bytes;
+			const auto append = [](void* context, void* data, int length) {
+				auto* out = static_cast<std::vector<uint8_t>*>(context);
+				out->insert(out->end(), static_cast<uint8_t*>(data), static_cast<uint8_t*>(data) + length);
+			};
+			if (!stbi_write_png_to_func(append, &bytes, static_cast<int>(width), static_cast<int>(height), 4,
+					rgba.data(), static_cast<int>(width * 4))) return {};
+			return bytes;
 		}
-		const std::filesystem::path target = Path::FromUtf8(path);
-		std::error_code ec;
-		if (target.has_parent_path()) std::filesystem::create_directories(target.parent_path(), ec);
-		std::ofstream out(target, std::ios::binary | std::ios::trunc);
-		out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-		return out.good();
+
+		bool SavePng(const std::string& path, const std::vector<uint8_t>& bytes) {
+			if (bytes.empty()) return false;
+			const std::filesystem::path target = Path::FromUtf8(path);
+			std::error_code ec;
+			if (target.has_parent_path()) std::filesystem::create_directories(target.parent_path(), ec);
+			std::ofstream out(target, std::ios::binary | std::ios::trunc);
+			out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+			out.close();
+			return out.good();
+		}
+
+#if FUNKE_WITH_RENDER && FNK_PLATFORM_HAS_THREADS
+		OwnedTask g_Writer;
+#endif
+	}
+
+	bool ScreenCapture::WritePng(const std::string& path, uint32_t width, uint32_t height, const std::vector<uint8_t>& rgba) {
+		return SavePng(path, EncodePng(width, height, rgba));
+	}
+
+	void ScreenCapture::WaitForWrites() {
+#if FUNKE_WITH_RENDER && FNK_PLATFORM_HAS_THREADS
+		g_Writer.Join();
+#endif
 	}
 
 	void ScreenCapture::ProcessPending() {
@@ -71,6 +99,7 @@ namespace Funke {
 		std::vector<std::string> pending;
 		pending.swap(g_Pending);
 #if FUNKE_WITH_RENDER
+		FUNKE_PROFILE_SCOPE("Screenshot.Capture");
 		uint32_t width = 0;
 		uint32_t height = 0;
 		std::vector<uint8_t> rgba;
@@ -79,12 +108,29 @@ namespace Funke {
 			FNK_CORE_WARN_TAG("Screenshot", "Could not read the frame: {}.", reason);
 			return;
 		}
-		// The swap chain's alpha is meaningless (often 0 behind UI); screenshots are opaque.
-		for (size_t i = 3; i < rgba.size(); i += 4) rgba[i] = 255;
-		for (const std::string& path : pending) {
-			if (WritePng(path, width, height, rgba)) FNK_CORE_INFO_TAG("Screenshot", "Saved {} ({}x{})", path, width, height);
-			else FNK_CORE_WARN_TAG("Screenshot", "Could not write {}", path);
+		// Copy the frame on the render thread. Only owned CPU data crosses to the writer.
+		auto save = [width, height, pixels = std::move(rgba), paths = std::move(pending)]() mutable {
+			// Swap chain alpha is undefined behind UI. Screenshots are opaque.
+			for (size_t i = 3; i < pixels.size(); i += 4) pixels[i] = 255;
+			const auto bytes = EncodePng(width, height, pixels);
+			for (const auto& path : paths) {
+				if (SavePng(path, bytes)) FNK_CORE_INFO_TAG("Screenshot", "Saved {} ({}x{})", path, width, height);
+				else FNK_CORE_WARN_TAG("Screenshot", "Could not write {}", path);
+			}
+		};
+#if FNK_PLATFORM_HAS_THREADS
+		// A single writer bounds memory and preserves request order for repeated paths.
+		WaitForWrites();
+		auto work = std::make_shared<decltype(save)>(std::move(save));
+		try {
+			g_Writer.Start([work] { (*work)(); });
 		}
+		catch (const std::system_error&) {
+			(*work)();
+		}
+#else
+		save();
+#endif
 #else
 		FNK_CORE_WARN_TAG("Screenshot", "Screenshots need the render module.");
 #endif

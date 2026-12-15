@@ -1,6 +1,7 @@
 #include "Systems/ImGuiEditorLayer.hpp"
 #include "Systems/ImGuiEditorLayerSettingsShared.hpp"
 #include "Gui/ImGuiImplWebGPU.hpp"
+#include "Gui/NavigationIcon.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Inspector/ReferencePicker.hpp"
 #include "Scripting/ScriptEngine.hpp"
@@ -189,17 +190,17 @@ namespace Funke {
 		struct CategoryInfo {
 			const char* Label;
 			const char* Description;
-			const char* Icon;
+			NavigationIcon Icon;
 		};
 		constexpr CategoryInfo k_Categories[] = {
-			{ "Display", "Window size, orientation, and UI scaling.", "monitor" },
-			{ "Graphics", "Rendering quality, animation, and fonts.", "image" },
-			{ "Branding", "Splash screen, app icon, and cursors.", "flag" },
-			{ "Build", "Engine modules, executable, and diagnostics.", "hammer" },
-			{ "Editor", "Project editing, naming, serialization, and scripts.", "settings" },
-			{ "Systems", "Global systems enabled for this project.", "systems" },
-			{ "Physics", "Fixed timestep for physics and simulation.", "physics" },
-			{ "Multithreading", "CPU workers and parallel engine workloads.", "multithreading" },
+			{ "Display", "Window size, orientation, and UI scaling.", NavigationIcon::Monitor },
+			{ "Graphics", "Rendering quality, animation, and fonts.", NavigationIcon::Landscape },
+			{ "Branding", "Splash screen, app icon, and cursors.", NavigationIcon::Flag },
+			{ "Build", "Engine modules, executable, and diagnostics.", NavigationIcon::Hammer },
+			{ "Editor", "Project editing, naming, serialization, and scripts.", NavigationIcon::Sliders },
+			{ "Systems", "Global systems enabled for this project.", NavigationIcon::Servers },
+			{ "Physics", "Fixed timestep for physics and simulation.", NavigationIcon::Atom },
+			{ "Multithreading", "CPU workers and parallel engine workloads.", NavigationIcon::Processor },
 		};
 		static_assert(IM_ARRAYSIZE(k_Categories)
 			== static_cast<int>(SettingsCategory::Multithreading) + 1,

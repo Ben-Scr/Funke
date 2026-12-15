@@ -1,6 +1,6 @@
 # Editor View Rendering
 
-Open the **shaded sphere** in the Editor View's top-right toolbar, or **Edit > View > Rendering**. The popup controls the editing preview only. Game View, camera previews, scene assets, project graphics settings and builds retain their authored rendering. Renderer overrides are restored after each viewport pass.
+Click the **Rendering** button (three vertical sliders) in the Editor View's top-right toolbar, or **Edit > View > Rendering**. The popup controls the editing preview only. Game View, camera previews, scene assets, project graphics settings and builds retain their authored rendering. Renderer overrides are restored after each viewport pass.
 
 | Control | 2D view | 3D view | Behavior |
 |---|---|---|---|
@@ -16,7 +16,7 @@ Open the **shaded sphere** in the Editor View's top-right toolbar, or **Edit > V
 | Grid and Axes | Yes | Yes | Hides the editing grid/axes independently of grid snapping. The 2D snap grid otherwise appears while snapping is enabled or Ctrl is held. |
 | Post Processing | Yes | Yes | Shares the existing toolbar toggle for camera effects and anti-aliasing. |
 
-Rendering switches and grid/UI visibility are saved as separate **2D and 3D user preferences**, shared across projects. Individual shader exclusions last only for the editor session. Post Processing retains its existing shared session toggle. The reset icon restores the current view mode's rendering defaults and enables Post Processing. The toolbar sphere is highlighted when that mode has rendering overrides.
+Rendering switches and grid/UI visibility are saved as separate **2D and 3D user preferences**, shared across projects. Individual shader exclusions last only for the editor session. Post Processing retains its existing shared session toggle. The reset icon restores the current view mode's rendering defaults and enables Post Processing. The Rendering button is highlighted when that mode has rendering overrides.
 
 The existing Default, Triangle (wireframe), and Mixed drawing modes remain available. Wireframe rendering already omits some filled passes, so effects that depend on shaded geometry may not appear there. Turning an option on permits the authored feature; it does not add lights, fog, shadows, particles or a sky to the scene.
 

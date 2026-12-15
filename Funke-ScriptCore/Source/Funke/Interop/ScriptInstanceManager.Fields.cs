@@ -510,8 +510,12 @@ internal static partial class ScriptInstanceManager
 
         if (t.IsSubclassOf(typeof(Component)))
         {
-            return Entity.TryGetNativeComponentName(t, out string? nativeName)
-                ? "component:" + nativeName
+            if (Entity.TryGetNativeComponentName(t, out string? nativeName))
+                return "component:" + nativeName;
+            // A game or package script / managed component: referenced by its stored identity ("type:Ns.Player"),
+            // which the editor's picker and the "<entity id>:<type>" values already use.
+            return !t.IsAbstract && t.Assembly != typeof(Component).Assembly
+                ? "component:" + TypeIdentity(t)
                 : "unsupported";
         }
         if (t.IsValueType && typeof(Funke.Components.IComponent).IsAssignableFrom(t))

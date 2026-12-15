@@ -835,6 +835,14 @@ namespace Funke::Platform {
 #endif
 	}
 
+	void NotifyFramesPresented() {
+#if defined(FNK_PLATFORM_ANDROID)
+		WithActivityMethod("onFramesPresented", "()V", [](JNIEnv* env, jobject activity, jmethodID method) {
+			env->CallVoidMethod(activity, method);
+		});
+#endif
+	}
+
 	void HideTextActions() {
 #if defined(FNK_PLATFORM_ANDROID)
 		WithActivityMethod("hideTextActions", "()V", [](JNIEnv* env, jobject activity, jmethodID method) {

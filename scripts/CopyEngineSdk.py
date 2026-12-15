@@ -59,6 +59,7 @@ EXTERNAL_DIRS = (
 LICENSES = (
     ("", "Funke", "LICENSE.txt"),
     ("", "Funke", "THIRD_PARTY_LICENSES.md"),
+    ("scripts/unicode", "Unicode", "UNICODE-LICENSE.txt"),
     ("External/box2d", "Box2D", "LICENSE"),
     ("External/JoltPhysics", "JoltPhysics", "LICENSE"),
     ("External/entt", "EnTT", "LICENSE"),
@@ -135,14 +136,40 @@ def prune_retired_dependencies(sdk: Path) -> None:
         raise SdkError(f"could not remove retired SDK dependency: {error}") from error
 
 
+# Staging is incremental: unchanged files are left alone and every owned tree is pruned afterwards to exactly
+# what this run staged. Deleting and re-copying the whole SDK took ~14 s on every Launcher build.
+_staged_files: set[str] = set()
+_staged_dirs: set[str] = set()
+
+
+def _key(path) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _make_writable_and(action, path) -> None:
+    try:
+        action(path)
+    except PermissionError:
+        os.chmod(path, stat.S_IWRITE)
+        action(path)
+
+
 def copy_file(source: Path, destination: Path, required: bool = True) -> bool:
     if not source.is_file():
         if required:
             raise SdkError(f"required file missing at {source}")
         return False
+    _staged_files.add(_key(destination))
+    # copy2 keeps timestamps, so a matching size and mtime means the previous run already copied this file.
+    try:
+        current, wanted = destination.lstat(), source.stat()
+        if stat.S_ISREG(current.st_mode) and current.st_size == wanted.st_size and current.st_mtime_ns == wanted.st_mtime_ns:
+            return True
+    except FileNotFoundError:
+        pass
     destination.parent.mkdir(parents=True, exist_ok=True)
     # copy2 keeps the executable bit and timestamps.
-    shutil.copy2(source, destination)
+    _make_writable_and(lambda path: shutil.copy2(source, path), destination)
     return True
 
 
@@ -151,22 +178,53 @@ def copy_files(source_dir: Path, destination_dir: Path, names, required: bool = 
         copy_file(source_dir / name, destination_dir / name, required)
 
 
-def mirror(source: Path, destination: Path) -> None:
-    if destination.exists():
-        shutil.rmtree(destination)
-    shutil.copytree(source, destination, symlinks=False, ignore=shutil.ignore_patterns(".git"))
+def refuse_links(sdk: Path) -> None:
+    """Fails if anything below sdk is a symlink or reparse point (one walk; scandir caches the attributes)."""
+    pending = [str(sdk)]
+    while pending:
+        with os.scandir(pending.pop()) as entries:
+            for entry in entries:
+                info = entry.stat(follow_symlinks=False)
+                if entry.is_symlink() or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+                    relative = Path(entry.path).relative_to(sdk).as_posix()
+                    raise ValueError(f"SDK path contains a link or reparse point: {relative}")
+                if entry.is_dir(follow_symlinks=False):
+                    pending.append(entry.path)
 
 
-def remove_owned(sdk: Path, relative: str) -> None:
-    target = sdk_manifest.contained_path(sdk, relative)
-    if not target.exists():
+def prune(root: Path) -> None:
+    """Removes everything under root that this run did not stage, root included once it is empty."""
+    if not os.path.lexists(root):
         return
-    for path in target.rglob("*") if target.is_dir() else ():
-        sdk_manifest.contained_path(sdk, path.relative_to(sdk).as_posix())
-    if target.is_dir():
-        shutil.rmtree(target)
-    else:
-        target.unlink()
+    if sdk_manifest.is_link(root):
+        raise SdkError(f"refusing to prune linked SDK path: {root}")
+    if not root.is_dir():
+        if _key(root) not in _staged_files:
+            _make_writable_and(os.unlink, root)
+        return
+    # Links are refused before anything is deleted, so a junction can never lead the deletion outside the SDK.
+    for directory, subdirs, _ in os.walk(root):
+        for name in subdirs:
+            if sdk_manifest.is_link(Path(directory) / name):
+                raise SdkError(f"refusing to prune linked SDK path: {Path(directory) / name}")
+    for directory, _, files in os.walk(root, topdown=False):
+        for name in files:
+            path = os.path.join(directory, name)
+            if _key(path) not in _staged_files:
+                _make_writable_and(os.unlink, path)
+        if _key(directory) not in _staged_dirs and not os.listdir(directory):
+            os.rmdir(directory)
+
+
+def mirror(source: Path, destination: Path) -> None:
+    for directory, subdirs, files in os.walk(source):
+        subdirs[:] = [d for d in subdirs if d != ".git"]
+        target = destination / Path(directory).relative_to(source)
+        target.mkdir(parents=True, exist_ok=True)
+        _staged_dirs.add(_key(target))
+        for name in files:
+            copy_file(Path(directory) / name, target / name)
+    prune(destination)
 
 
 def stage_headers(source: Path, destination: Path) -> None:
@@ -176,8 +234,6 @@ def stage_headers(source: Path, destination: Path) -> None:
 
 
 def stage_licenses(root: Path, licenses_dir: Path) -> None:
-    if licenses_dir.exists():
-        shutil.rmtree(licenses_dir)
     for relative, folder, name in LICENSES:
         copy_file(root / relative / name, licenses_dir / folder / name)
 
@@ -190,13 +246,12 @@ def stage_licenses(root: Path, licenses_dir: Path) -> None:
             if any(fnmatch.fnmatch(name, pattern) for pattern in DAWN_LICENSE_PATTERNS):
                 source = Path(directory) / name
                 copy_file(source, licenses_dir / "Dawn-Third-Party" / source.relative_to(dawn_third_party))
+    prune(licenses_dir)
 
 
 def stage_runtime(runtime_dir: Path, script_core_dir: Path, licenses_dir: Path, destination: Path) -> bool:
     if not (runtime_dir / f"Funke-Runtime{EXE}").is_file():
         return False
-    if destination.exists():
-        shutil.rmtree(destination)
     # Named files plus FunkeAssets only, so files left by running a game from that folder never leak in.
     copy_files(runtime_dir, destination, [f"Funke-Runtime{EXE}", ENGINE_LIB, SDL_LIB])
     if DAWN_LIB:
@@ -208,6 +263,7 @@ def stage_runtime(runtime_dir: Path, script_core_dir: Path, licenses_dir: Path, 
     copy_files(script_core_dir, destination, SCRIPT_CORE_RUNTIME_FILES)
     mirror(runtime_dir / "FunkeAssets", destination / "FunkeAssets")
     mirror(licenses_dir, destination / "Licenses")
+    prune(destination)
     platform_name = "windows" if os.name == "nt" else ("macosx" if IS_MAC else "linux")
     sdk_manifest.validate_runtime(destination.parent, destination.name, platform_name)
     return True
@@ -220,6 +276,8 @@ def main() -> int:
     parser.add_argument("bin_dir", type=Path)
     parser.add_argument("--binary-only", action="store_true", help="Omit optional native headers and link libraries")
     args = parser.parse_args()
+    _staged_files.clear()
+    _staged_dirs.clear()
     sdk, root, bin_dir = args.sdk.absolute(), args.root.resolve(), args.bin_dir.resolve()
     if sdk.name != "EngineSDK" or sdk == root or root.is_relative_to(sdk) or sdk.is_relative_to(root / "Funke-Engine"):
         raise SdkError("SDK target must be a dedicated EngineSDK directory outside engine sources")
@@ -230,12 +288,13 @@ def main() -> int:
     prune_retired_dependencies(sdk)
     sdk.mkdir(parents=True, exist_ok=True)
     # Validate every destination before any mirror/delete follows an existing junction.
-    for path in sdk.rglob("*"):
-        sdk_manifest.contained_path(sdk, path.relative_to(sdk).as_posix())
-    for relative in ("Funke-Engine", "Funke-ScriptCore", "bin", "Runtime-Development", "Runtime-Dist", "Runtime-Debug"):
-        remove_owned(sdk, relative)
+    refuse_links(sdk)
+    # Trees this script owns end up holding exactly what this run stages; they are pruned at the end.
+    owned = ["Funke-Engine", "Funke-ScriptCore", "bin", "Runtime-Development", "Runtime-Dist", "Runtime-Debug"]
     if args.binary_only:
-        remove_owned(sdk, "External")
+        owned.append("External")
+    for relative in owned:
+        sdk_manifest.contained_path(sdk, relative)
 
     # --- Flat host applications next to the Launcher.
     copy_file(bin_dir / "Funke-Editor" / f"Funke-Editor{EXE}", launcher_dir / f"Funke-Editor{EXE}")
@@ -254,6 +313,8 @@ def main() -> int:
     # Native headers retain the include paths used by existing native projects.
     if not args.binary_only:
         stage_headers(root / "Funke-Engine" / "src", sdk / "Funke-Engine" / "src")
+        catalog = Path(sdk_manifest.NATIVE_CATALOG)
+        copy_file(root / catalog, sdk / catalog)
     mirror(root / "templates", sdk / "templates")
 
     # ScriptCore is consumed as an assembly; no source project is distributed.
@@ -273,8 +334,9 @@ def main() -> int:
         for relative in EXTERNAL_DIRS:
             source = root / "External" / relative
             if source.is_dir():
-                remove_owned(sdk, "External/" + relative)
+                sdk_manifest.contained_path(sdk, "External/" + relative)
                 stage_headers(source, sdk / "External" / relative)
+                prune(sdk / "External" / relative)
 
     # --- Engine library for the active config and Dist (native packages link it).
     cfg_plat = bin_dir.name
@@ -308,6 +370,8 @@ def main() -> int:
     if cfg_plat.startswith("Debug-"):
         stage_runtime(bin_dir / "Funke-Runtime", bin_dir / "Funke-ScriptCore", licenses_dir, sdk / "Runtime-Debug")
         runtimes["Debug"] = "Runtime-Debug"
+    for relative in owned:
+        prune(sdk / relative)
     metadata = json.loads((launcher_dir / "BuildMetadata.json").read_text(encoding="utf-8-sig"))
     sdk_manifest.write_manifest(sdk, metadata["version"], platform_name, architecture, not args.binary_only, runtimes)
     return 0

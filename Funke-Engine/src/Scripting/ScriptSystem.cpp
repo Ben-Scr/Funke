@@ -19,6 +19,8 @@
 #include "Profiling/Profiler.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <unordered_map>
 #include <chrono>
 #include <optional>
 #include <string>
@@ -42,6 +44,51 @@ namespace Funke {
 			}
 		}
 
+		// The per-frame walks used to visit every ScriptComponent, and every entity holding a C# IComponent has one
+		// (an Inspector entry): 100k pooled entities cost ~25 ms a frame. They now walk a cached list of entities
+		// with real scripts, rebuilt when a script entry is added, an assembly loads or ScriptComponents come or go.
+		struct RunnableCache {
+			uint64_t Generation = ~0ull;
+			size_t ComponentCount = ~size_t(0);
+			std::vector<EntityHandle> Entities;
+		};
+		std::unordered_map<const Scene*, RunnableCache> s_RunnableCaches;
+		std::atomic<uint64_t> s_ScriptListGeneration{ 0 };
+
+		// Each dispatch owns its snapshot through callbacks, including nested updates and scene teardown.
+		thread_local std::vector<EntityHandle> t_SpareSnapshot;
+		struct RunnableSnapshot {
+			std::vector<EntityHandle> Entities;
+
+			RunnableSnapshot() { Entities.swap(t_SpareSnapshot); }
+			~RunnableSnapshot() {
+				Entities.clear();
+				Entities.swap(t_SpareSnapshot);
+			}
+			RunnableSnapshot(const RunnableSnapshot&) = delete;
+			RunnableSnapshot& operator=(const RunnableSnapshot&) = delete;
+		};
+
+		// A snapshot (user callbacks may change the scene) of the enabled entities with real scripts.
+		void CollectRunnableScriptEntities(Scene& scene, std::vector<EntityHandle>& result)
+		{
+			FUNKE_PROFILE_SCOPE("Scripts.Snapshot");
+			RunnableCache& cache = s_RunnableCaches[&scene];
+			const uint64_t generation = GetScriptListGeneration();
+			const size_t count = scene.GetRegistry().storage<ScriptComponent>().size();
+			if (cache.Generation != generation || cache.ComponentCount != count) {
+				cache.Entities = CollectScriptEntitiesWithScripts(scene);
+				cache.Generation = generation;
+				cache.ComponentCount = count;
+			}
+			FUNKE_PROFILE_VALUE("Scripts.SnapshotAllocations", cache.Entities.size() > result.capacity() ? 1.0f : 0.0f);
+			result.reserve(cache.Entities.size());
+			FUNKE_PROFILE_VALUE("Scripts.SnapshotBytes", float(result.capacity() * sizeof(EntityHandle)));
+			for (EntityHandle entity : cache.Entities) {
+				if (scene.IsValid(entity) && !scene.HasComponent<DisabledTag>(entity)) result.push_back(entity);
+			}
+		}
+
 		// The host that runs this script, or for a script whose language is not known yet the first host that adopts such scripts.
 		ScriptLanguageHost* FindHostFor(const ScriptInstance& instance) {
 			if (ScriptLanguageHost* host = ScriptHosts::Find(instance.GetType())) return host;
@@ -53,13 +100,17 @@ namespace Funke {
 		}
 	}
 
-	// Sends an event to every script instance a dispatch-style host runs; C# and native instances get theirs elsewhere.
+	void BumpScriptListGeneration() { s_ScriptListGeneration.fetch_add(1, std::memory_order_relaxed); }
+	uint64_t GetScriptListGeneration() { return s_ScriptListGeneration.load(std::memory_order_relaxed); }
+
+	// Sends an event to every script instance a dispatch-style host runs; native instances receive application events here too.
 	static void DispatchHostSceneEvent(Scene& scene, ScriptHostEvent event)
 	{
 		ScriptSceneScope sceneScope(scene);
 		for (EntityHandle entity : CollectScriptEntities(scene)) {
 			ForEachScriptOnEntitySafe(scene, entity, [&](ScriptComponent&, ScriptInstance& instance, size_t) {
-				if (RunsOnLanguageHost(instance.GetType())) ScriptHosts::Dispatch(instance, entity, event);
+				if (RunsOnLanguageHost(instance.GetType()) || (instance.HasNativeInstance() && event != ScriptHostEvent::Enable))
+					ScriptHosts::Dispatch(instance, entity, event);
 				return true;
 			});
 		}
@@ -285,8 +336,12 @@ namespace Funke {
 
 		void DispatchCollision2D(const Collision2D& collision, CollisionDispatchPhase phase)
 		{
+			const auto toManagedID = [](Scene* scene, EntityHandle entity) -> uint64_t {
+				return scene && entity != entt::null && scene->IsValid(entity) ? ToManagedEntityID(*scene, entity) : 0;
+			};
 
-			const auto dispatchToEntity = [&](Scene* selfScene, EntityHandle self, Scene* otherScene, EntityHandle other) {
+			const auto dispatchToEntity = [&](Scene* selfScene, EntityHandle self, Scene* otherScene, EntityHandle other,
+				EntityHandle selfCollider, EntityHandle otherCollider) {
 				if (!selfScene || !selfScene->IsValid(self)
 					|| !selfScene->HasComponent<ScriptComponent>(self)
 					|| selfScene->HasComponent<DisabledTag>(self)) {
@@ -309,6 +364,8 @@ namespace Funke {
 				ScriptHostContact contact{ otherID, entityAID, entityBID,
 					collision.isTrigger ? 0.0f : collision.contactPoint.x, collision.isTrigger ? 0.0f : collision.contactPoint.y };
 				contact.Self = selfID;
+				contact.SelfCollider = selfCollider != entt::null ? toManagedID(selfScene, selfCollider) : selfID;
+				contact.OtherCollider = otherCollider != entt::null ? toManagedID(otherScene, otherCollider) : otherID;
 
 				// Funke-based walk with re-fetch — collision callbacks are
 				// user code that can AddScript (vector reallocation),
@@ -320,7 +377,17 @@ namespace Funke {
 					});
 			};
 
-			collision.ForEachParticipant(dispatchToEntity);
+			// Each body hears the contact; a child collider of a compound body hears it too, as Self.
+			const auto dispatchSide = [&](Scene* selfScene, EntityHandle self, Scene* otherScene, EntityHandle other) {
+				const bool sideA = selfScene == collision.sceneA && self == collision.entityA;
+				const EntityHandle selfCollider = sideA ? collision.colliderA : collision.colliderB;
+				const EntityHandle otherCollider = sideA ? collision.colliderB : collision.colliderA;
+				dispatchToEntity(selfScene, self, otherScene, other, selfCollider, otherCollider);
+				if (selfCollider != entt::null && selfCollider != self) {
+					dispatchToEntity(selfScene, selfCollider, otherScene, other, selfCollider, otherCollider);
+				}
+			};
+			collision.ForEachParticipant(dispatchSide);
 		}
 	}
 
@@ -409,9 +476,10 @@ namespace Funke {
 		ScriptSceneScope sceneScope(scene);
 
 		// Snapshot: user Update() may add/remove ScriptComponents and entities.
-		const auto entities = CollectScriptEntities(scene);
+		RunnableSnapshot snapshot;
+		CollectRunnableScriptEntities(scene, snapshot.Entities);
 
-		for (EntityHandle entity : entities)
+		for (EntityHandle entity : snapshot.Entities)
 		{
 			ForEachScriptOnEntitySafe(scene, entity,
 				[&, entity](ScriptComponent& scriptCompRef, ScriptInstance& instanceRef, size_t) -> bool {
@@ -459,8 +527,9 @@ namespace Funke {
 		// ScriptSceneScope required: GetScene() is read by every NativeBindings call; wrong scene with additive scenes would silently no-op or null-deref.
 		ScriptSceneScope sceneScope(scene);
 
-		const auto entities = CollectScriptEntities(scene);
-		for (EntityHandle entity : entities)
+		RunnableSnapshot snapshot;
+		CollectRunnableScriptEntities(scene, snapshot.Entities);
+		for (EntityHandle entity : snapshot.Entities)
 		{
 			ForEachScriptOnEntitySafe(scene, entity,
 				[&](ScriptComponent&, ScriptInstance& instance, size_t) -> bool {
@@ -473,6 +542,7 @@ namespace Funke {
 
 	void ScriptSystem::OnDestroy(Scene& scene)
 	{
+		s_RunnableCaches.erase(&scene);
 		if (m_PollingOwner == this) {
 			m_PollingOwner = nullptr;
 		}

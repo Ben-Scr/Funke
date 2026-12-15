@@ -47,6 +47,9 @@ namespace Funke {
 		float NormalX = 0, NormalY = 0, NormalZ = 0;
 		// The entity receiving the callback, as scripts see it. Last, so positional initializers keep their meaning.
 		uint64_t Self = 0;
+		// 2D: the entities whose colliders touched, on Self's side and on Other's (a child collider of a compound
+		// body, else Self/Other themselves).
+		uint64_t SelfCollider = 0, OtherCollider = 0;
 	};
 
 	// Reads one field of a managed component for a host that mirrors C# components (schema from ScriptCore).

@@ -66,6 +66,11 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			if (c.DistanceRate != d.DistanceRate) v.AddMember("distanceRate", Value(static_cast<int>(c.DistanceRate)));
 			if (c.HalfRateDistance != d.HalfRateDistance) v.AddMember("halfRateDistance", Value(c.HalfRateDistance));
 			if (c.QuarterRateDistance != d.QuarterRateDistance) v.AddMember("quarterRateDistance", Value(c.QuarterRateDistance));
+			if (c.RootMotion != d.RootMotion) v.AddMember("rootMotion", Value(static_cast<int>(c.RootMotion)));
+			if (c.RootMotionBone != d.RootMotionBone) v.AddMember("rootMotionBone", Value(c.RootMotionBone));
+			if (c.RootMotionXZ != d.RootMotionXZ) v.AddMember("rootMotionXZ", Value(c.RootMotionXZ));
+			if (c.RootMotionY != d.RootMotionY) v.AddMember("rootMotionY", Value(c.RootMotionY));
+			if (c.RootMotionYaw != d.RootMotionYaw) v.AddMember("rootMotionYaw", Value(c.RootMotionYaw));
 			return v;
 		}
 
@@ -92,7 +97,16 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				? static_cast<AnimationDistanceRate>(rate) : d.DistanceRate;
 			c.HalfRateDistance = std::max(GetFloatMember(v, "halfRateDistance", d.HalfRateDistance), 0.0f);
 			c.QuarterRateDistance = std::max(GetFloatMember(v, "quarterRateDistance", d.QuarterRateDistance), 0.0f);
+			const int rootMotion = GetIntMember(v, "rootMotion", static_cast<int>(d.RootMotion));
+			c.RootMotion = rootMotion >= 0 && rootMotion <= static_cast<int>(RootMotionMode::InPlace)
+				? static_cast<RootMotionMode>(rootMotion) : d.RootMotion;
+			c.RootMotionBone = GetStringMember(v, "rootMotionBone", d.RootMotionBone);
+			c.RootMotionXZ = GetBoolMember(v, "rootMotionXZ", d.RootMotionXZ);
+			c.RootMotionY = GetBoolMember(v, "rootMotionY", d.RootMotionY);
+			c.RootMotionYaw = GetBoolMember(v, "rootMotionYaw", d.RootMotionYaw);
 		}
+
+		bool UsesRootMotion(const Entity& e) { return e.GetComponent<SMR>().RootMotion != RootMotionMode::Off; }
 	}
 
 	void RegisterSkinnedMesh3D(ComponentRegistry& registry) {
@@ -118,6 +132,22 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			Properties::Make("PlayOnAwake", "Play On Awake", &SMR::PlayOnAwake),
 			Properties::Make("PreviewInEditMode", "Preview In Edit Mode", &SMR::PreviewInEditMode,
 				Properties::Meta::Tooltip("Plays the clip in the editor outside Play mode.")),
+
+			WithEnumLabels(Properties::Make("RootMotion", "Root Motion", &SMR::RootMotion,
+				Properties::Meta::Header("Root Motion").WithTooltip("The root bone's animated movement: Off shows it in the pose. "
+					"Apply moves the entity (a Character Controller 3D or Rigidbody 3D on it or a parent, else the Animator's entity, "
+					"else this one) in FixedUpdate. Script only hands it to scripts (RootMotionDeltaPosition / Yaw). "
+					"In Place drops it, so the clip plays on the spot. Also applies when an Animator plays the clips.")),
+				{ "Off", "Apply", "Script", "In Place" }),
+			Properties::Make("RootMotionBone", "Root Bone", &SMR::RootMotionBone,
+				Properties::Meta::EnabledIf(UsesRootMotion).WithTooltip("Model node whose motion is extracted; empty uses the skeleton's top joint.")),
+			Properties::Make("RootMotionXZ", "Horizontal (XZ)", &SMR::RootMotionXZ,
+				Properties::Meta::EnabledIf(UsesRootMotion).WithTooltip("Extracts movement along the ground.")),
+			Properties::Make("RootMotionY", "Vertical (Y)", &SMR::RootMotionY,
+				Properties::Meta::EnabledIf(UsesRootMotion).WithTooltip("Extracts up/down movement (jumps, stairs). "
+					"A Character Controller 3D ignores it: its gravity owns the height.")),
+			Properties::Make("RootMotionYaw", "Turning (Yaw)", &SMR::RootMotionYaw,
+				Properties::Meta::EnabledIf(UsesRootMotion).WithTooltip("Extracts turning about the up axis; the entity turns instead of the pose.")),
 
 			WithEnumLabels(Properties::Make("CullingMode", "Culling Mode", &SMR::CullingMode,
 				Properties::Meta::Header("Optimization").WithTooltip("Outside the game camera's view: Always Animate keeps going, "

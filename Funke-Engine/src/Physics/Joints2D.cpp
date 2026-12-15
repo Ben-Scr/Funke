@@ -93,6 +93,42 @@ namespace Funke::Joints2D {
 			return b2CreateWeldJoint(world, &def);
 		}
 
+		b2JointId Create(b2WorldId world, const DistanceJoint2DComponent& j, b2BodyId a, b2BodyId b) {
+			b2DistanceJointDef def = b2DefaultDistanceJointDef();
+			const Frames frames = BuildFrames(j, a, b, 0.0f);
+			FillBase(def.base, j, a, b, frames);
+			const b2Vec2 worldA = b2TransformPoint(b2Body_GetTransform(a), frames.A.p);
+			const b2Vec2 worldB = b2TransformPoint(b2Body_GetTransform(b), frames.B.p);
+			def.length = j.AutoConfigureLength ? b2Distance(worldA, worldB) : std::max(j.Length, 0.0f);
+			def.enableSpring = j.EnableSpring;
+			def.hertz = std::max(j.SpringHertz, 0.0f);
+			def.dampingRatio = std::max(j.SpringDampingRatio, 0.0f);
+			def.enableLimit = j.EnableLimit;
+			def.minLength = std::max(std::min(j.MinLength, j.MaxLength), 0.0f);
+			def.maxLength = std::max(std::max(j.MinLength, j.MaxLength), 0.0f);
+			def.enableMotor = j.EnableMotor;
+			def.motorSpeed = j.MotorSpeed;
+			def.maxMotorForce = std::max(j.MaxMotorForce, 0.0f);
+			return b2CreateDistanceJoint(world, &def);
+		}
+
+		b2JointId Create(b2WorldId world, const WheelJoint2DComponent& j, b2BodyId a, b2BodyId b) {
+			b2WheelJointDef def = b2DefaultWheelJointDef();
+			const bool hasAxis = j.Axis.x != 0.0f || j.Axis.y != 0.0f;
+			const float axisAngle = hasAxis ? std::atan2(j.Axis.y, j.Axis.x) : 1.5707963f;
+			FillBase(def.base, j, a, b, BuildFrames(j, a, b, axisAngle));
+			def.enableSpring = j.EnableSpring;
+			def.hertz = std::max(j.SpringHertz, 0.0f);
+			def.dampingRatio = std::max(j.SpringDampingRatio, 0.0f);
+			def.enableLimit = j.EnableLimit;
+			def.lowerTranslation = std::min(j.LowerTranslation, j.UpperTranslation);
+			def.upperTranslation = std::max(j.LowerTranslation, j.UpperTranslation);
+			def.enableMotor = j.EnableMotor;
+			def.motorSpeed = j.MotorSpeed;
+			def.maxMotorTorque = std::max(j.MaxMotorTorque, 0.0f);
+			return b2CreateWheelJoint(world, &def);
+		}
+
 		template <typename T>
 		void SyncType(Scene& scene, Box2DWorld& world) {
 			auto& registry = scene.GetRegistry();
@@ -116,7 +152,8 @@ namespace Funke::Joints2D {
 				}
 
 				if (!b2Body_IsValid(bodyA) || !b2Body_IsValid(bodyB) || B2_ID_EQUALS(bodyA, bodyB)) {
-					if (joint.IsCreated()) joint.DestroyJoint();
+					// Also clears the stale id Box2D leaves behind when it destroyed the joint with one of its bodies.
+					if (!B2_IS_NULL(joint.m_JointId)) joint.DestroyJoint();
 					continue;
 				}
 
@@ -146,11 +183,15 @@ namespace Funke::Joints2D {
 		SyncType<RevoluteJoint2DComponent>(scene, world);
 		SyncType<PrismaticJoint2DComponent>(scene, world);
 		SyncType<WeldJoint2DComponent>(scene, world);
+		SyncType<DistanceJoint2DComponent>(scene, world);
+		SyncType<WheelJoint2DComponent>(scene, world);
 	}
 
 	void DestroyAll(Scene& scene) {
 		DestroyType<RevoluteJoint2DComponent>(scene);
 		DestroyType<PrismaticJoint2DComponent>(scene);
 		DestroyType<WeldJoint2DComponent>(scene);
+		DestroyType<DistanceJoint2DComponent>(scene);
+		DestroyType<WheelJoint2DComponent>(scene);
 	}
 }

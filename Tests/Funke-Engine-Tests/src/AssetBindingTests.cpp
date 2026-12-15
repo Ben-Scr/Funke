@@ -234,3 +234,13 @@ TEST_CASE("Typed async asset bindings preserve Unsupported results when a module
 	CHECK(AssetLoader::GetResult(request).Status == AssetLoadStatus::NotFound);
 }
 #endif
+
+TEST_CASE("Asset metadata detection compares only complete case-insensitive sidecar suffixes") {
+	CHECK(AssetRegistry::IsMetaFilePath(".META"));
+	CHECK(AssetRegistry::IsMetaFilePath("Assets/image.png.MeTa"));
+	CHECK(AssetRegistry::IsMetaFilePath("Assets/image.png.META.CoRrUpT"));
+	CHECK_FALSE(AssetRegistry::IsMetaFilePath("Assets/folder.meta/file"));
+	CHECK_FALSE(AssetRegistry::IsMetaFilePath("image.meta.corrupt.bak"));
+	CHECK_FALSE(AssetRegistry::IsMetaFilePath("meta"));
+	CHECK_FALSE(AssetRegistry::IsMetaFilePath(""));
+}

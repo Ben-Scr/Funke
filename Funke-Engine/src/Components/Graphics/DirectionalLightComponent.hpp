@@ -5,7 +5,7 @@
 namespace Funke {
 
 	// Shines along the entity's Transform3D forward (-Z). The first enabled one is the scene's main light:
-	// it drives the sun disc of the sky and is the only light that casts shadows.
+	// it drives the sun disc of the sky and is the only directional light that casts shadows.
 	struct FUNKE_API DirectionalLightComponent {
 		Funke::Color Color{ 1.0f, 0.96f, 0.9f, 1.0f };
 		float Intensity = 1.0f;

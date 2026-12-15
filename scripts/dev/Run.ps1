@@ -74,6 +74,7 @@ param(
     # projectsettings:graphics (display, branding, build, ...) also picks the category; animator:<state> selects that
     # state of the selected Animator's controller (combine with -Select); settingssearch:<text> opens Project Settings
     # with that search (the window is its own OS window: capture it with PrintWindow, the screenshot shows the main one).
+    # script:<full type name> opens a C#/Bolt editor window, e.g. script:Funke.InputActions.Editor.InputActionEditorWindow.
     [string[]]$OpenWindow = @(),
     # Editor only: select the first entity with this name once loaded and frame it in the 3D Editor View (FUNKE_EDITOR_SELECT).
     [string]$Select = "",
@@ -88,7 +89,7 @@ param(
     [ValidateSet("", "templates", "assets", "settings", "new-project")]
     [string]$LauncherPage = "",
     # Launcher only: open one dialog once loaded, on the first project or the last template (FUNKE_LAUNCHER_DIALOG).
-    [ValidateSet("", "info", "rename", "duplicate", "delete", "delete-final", "save-template", "edit-template", "delete-template", "refresh-template", "error", "restart")]
+    [ValidateSet("", "project-menu", "info", "rename", "duplicate", "delete", "delete-final", "save-template", "edit-template", "delete-template", "refresh-template", "error", "restart")]
     [string]$LauncherDialog = "",
     # Runtime only: engine screenshots at game time ("2s", "2.5") or frame ("120f").
     [string[]]$ScreenshotAt = @(),

@@ -48,7 +48,11 @@ namespace Funke::WebGPUSpriteResources {
 		wgpu::TextureFormat colorFormat,
 		bool                hasDepth,
 		SpritePipelineMode  mode = SpritePipelineMode::Filled,
-		bool depthTest = false, uint32_t sampleCount = 1);
+		bool depthTest = false, uint32_t sampleCount = 1, bool surface = false);
+
+	// Color states for the surface targets after the scene color (SceneSurface2D): emission blends like `color`,
+	// groups replace or keep. `blend` is the color target's blend (null for opaque).
+	FUNKE_API void MakeSurfaceTargets(const wgpu::BlendState* blend, wgpu::ColorTargetState (&targets)[3]);
 
 	FUNKE_API void EncodeInstance44(const Instance44& src, SpriteInstance& dst);
 

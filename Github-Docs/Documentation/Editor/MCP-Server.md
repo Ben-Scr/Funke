@@ -59,7 +59,8 @@ A tool call uses the editor for the server's `--project` (or `--pid`), or else t
 | `logs` | Editor and game log lines. Pass the returned `next` as `since` to read only newer lines |
 | `set_surface`, `open_scene`, `save_scene`, `select` | Game surface size; open or save scenes; select an entity for the Inspector |
 | `list_scenes`, `list_entities`, `inspect_entity`, `component_schema` | Structured scene queries (format version 1) |
-| `apply_changes`, `apply_status` | Validated, undoable batches of scene edits; the batch format is in [Transactional scene changes](Editor-Bridge.md#transactional-scene-changes) |
+| `apply_changes`, `apply_status` | Validated, undoable batches of scene edits, including placing, reverting and unpacking prefab instances; the batch format is in [Transactional scene changes](Editor-Bridge.md#transactional-scene-changes) |
+| `apply_prefab` | Writes a prefab instance's overrides into its `.prefab` file, like the Inspector's Apply All (not undoable); see [Prefab instances](Editor-Bridge.md#prefab-instances) |
 
 The server sends the agent short instructions for the usual loop: status, play, screenshot, input, logs, then recompile after script changes.
 
@@ -79,4 +80,4 @@ The server has the same access as `funke editor`: the editor's local, user-only 
 
 ## Checking it
 
-`python scripts/dev/McpSmoke.py` (in the engine repository) starts `funke mcp` and creates a template project under `bin-int/_agent`. It opens that project in a background editor and checks the protocol and every tool: it adds a sprite with `apply_changes`, plays, checks the screenshot pixels, sends input and undoes the edit. Finally it closes the editor with `close_editor`, after checking that unsaved work and an editor the server didn't open are refused.
+`python scripts/dev/McpSmoke.py` (in the engine repository) starts `funke mcp` and creates a template project under `bin-int/_agent`. It opens that project in a background editor and checks the protocol and every tool: it adds a sprite with `apply_changes`, plays, checks the screenshot pixels, sends input and undoes the edit. It also places a prefab instance by path, overrides it, writes the override into the `.prefab` with `apply_prefab`, then reverts, unpacks and undoes. Finally it closes the editor with `close_editor`, after checking that unsaved work and an editor the server didn't open are refused.

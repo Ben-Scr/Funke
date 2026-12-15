@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Physics/PhysicsLayers.hpp"
+#include "Scripting/ManagedStringBuffer.hpp"
 #include "Diagnostics/DebugStats.hpp"
 #include "DevTools/RunAutomation.hpp"
 #include "Scripting/ScriptBindingGuard.hpp"
@@ -30,6 +31,7 @@
 #include "Components/Tags.hpp"
 #include "Audio/AudioManager.hpp"
 #include "Audio/AudioStreams.hpp"
+#include "Video/VideoPlayers.hpp"
 #include "Graphics/ImageProcessing.hpp"
 #include "Core/Platform.hpp"
 #include "Graphics/TextureManager.hpp"
@@ -51,9 +53,7 @@ namespace Funke {
 	bool TryResolveEntityByUUID(const Scene& scene, uint64_t entityID, EntityHandle& outHandle);
 	bool ResolveEntityReference(uint64_t entityID, Scene*& outScene, EntityHandle& outHandle);
 	Scene* GetScene();
-	extern thread_local std::string s_StringReturnBuffer;
 
-	// Thread-local buffer for returning strings to managed code
 	// ── Application Bindings ────────────────────────────────────────────
 
 	static float Funke_Application_GetDeltaTime()
@@ -351,6 +351,38 @@ namespace Funke {
 	static float Funke_AudioStream_GetCursor(uint32_t stream) { return AudioStreams::GetCursorSeconds(stream); }
 	static float Funke_AudioStream_GetLength(uint32_t stream) { return AudioStreams::GetLengthSeconds(stream); }
 	static void Funke_AudioStream_Seek(uint32_t stream, float seconds) { AudioStreams::Seek(stream, seconds); }
+
+	static uint32_t Funke_VideoPlayer_Open(const char* path) {
+		return path ? VideoPlayers::Open(path) : 0;
+	}
+	static uint32_t Funke_VideoPlayer_OpenAudio(const char* path) {
+		return path ? VideoPlayers::Open(path, true) : 0;
+	}
+	static void Funke_VideoPlayer_Close(uint32_t player) { VideoPlayers::Close(player); }
+	static int Funke_VideoPlayer_Play(uint32_t player) { return VideoPlayers::Play(player) ? 1 : 0; }
+	static void Funke_VideoPlayer_Pause(uint32_t player) { VideoPlayers::Pause(player); }
+	static void Funke_VideoPlayer_Stop(uint32_t player) { VideoPlayers::Stop(player); }
+	static int Funke_VideoPlayer_GetInfo(uint32_t player, int* width, int* height, float* length, int* flags) {
+		VideoPlayers::Info info;
+		if (!VideoPlayers::GetInfo(player, info)) {
+			return 0;
+		}
+		if (width) *width = info.Width;
+		if (height) *height = info.Height;
+		if (length) *length = info.Length;
+		if (flags) *flags = (info.HasVideo ? 1 : 0) | (info.HasAudio ? 2 : 0);
+		return 1;
+	}
+	static int Funke_VideoPlayer_GetState(uint32_t player, float* time) {
+		if (time) *time = VideoPlayers::GetTime(player);
+		return (VideoPlayers::IsPlaying(player) ? 1 : 0) | (VideoPlayers::IsAtEnd(player) ? 2 : 0)
+			| (VideoPlayers::HasFrame(player) ? 4 : 0);
+	}
+	static void Funke_VideoPlayer_Seek(uint32_t player, float seconds) { VideoPlayers::Seek(player, seconds); }
+	static void Funke_VideoPlayer_SetVolume(uint32_t player, float volume) { VideoPlayers::SetVolume(player, volume); }
+	static float Funke_VideoPlayer_GetVolume(uint32_t player) { return VideoPlayers::GetVolume(player); }
+	static void Funke_VideoPlayer_SetLoop(uint32_t player, int loop) { VideoPlayers::SetLooping(player, loop != 0); }
+	static uint64_t Funke_VideoPlayer_GetTexture(uint32_t player) { return VideoPlayers::GetTexture(player); }
 	static float Funke_AudioStream_GetVolume(uint32_t stream) { return AudioStreams::GetVolume(stream); }
 	static void Funke_AudioStream_SetVolume(uint32_t stream, float volume) { AudioStreams::SetVolume(stream, volume); }
 	static int Funke_AudioStream_GetLoop(uint32_t stream) { return AudioStreams::IsLooping(stream) ? 1 : 0; }
@@ -382,25 +414,11 @@ namespace Funke {
 		Time::SetTimeScale(scale);
 	}
 
-	// Two-call buffer pattern: C# calls once with outBuffer=null/capacity=0 to learn the
-	// required size, then again with a sized buffer. Stash into the thread-local so the
-	// reported size matches the bytes copied on the second call.
 	static int Funke_Application_GetClipboardStringBuffer(char* outBuffer, int capacity)
 	{
 		auto* window = Application::GetWindow();
-		s_StringReturnBuffer = window ? window->GetClipboardString() : std::string{};
-
-		const int requiredBytes = static_cast<int>(std::min(
-			s_StringReturnBuffer.size(),
-			static_cast<size_t>(std::numeric_limits<int>::max())));
-		if (outBuffer && capacity > 0) {
-			const int bytesToCopy = std::min(requiredBytes, capacity - 1);
-			if (bytesToCopy > 0) {
-				std::memcpy(outBuffer, s_StringReturnBuffer.data(), static_cast<size_t>(bytesToCopy));
-			}
-			outBuffer[bytesToCopy] = '\0';
-		}
-		return requiredBytes;
+		const std::string clipboard = window ? window->GetClipboardString() : std::string{};
+		return ScriptInterop::CopyStringToBuffer(clipboard, outBuffer, capacity);
 	}
 
 	static void Funke_Application_SetClipboardString(const char* value)
@@ -434,28 +452,11 @@ namespace Funke {
 
 	// ── Engine Bindings ─────────────────────────────────────────────────
 
-	// Same two-call buffer pattern as Application_GetClipboardStringBuffer.
-	static int CopyToManagedBuffer(std::string_view source, char* outBuffer, int capacity)
-	{
-		s_StringReturnBuffer.assign(source);
-		const int requiredBytes = static_cast<int>(std::min(
-			s_StringReturnBuffer.size(),
-			static_cast<size_t>(std::numeric_limits<int>::max())));
-		if (outBuffer && capacity > 0) {
-			const int bytesToCopy = std::min(requiredBytes, capacity - 1);
-			if (bytesToCopy > 0) {
-				std::memcpy(outBuffer, s_StringReturnBuffer.data(), static_cast<size_t>(bytesToCopy));
-			}
-			outBuffer[bytesToCopy] = '\0';
-		}
-		return requiredBytes;
-	}
-
 	// Application.DataPath → current project's absolute Assets directory ("<root>/Assets"); empty when no project is loaded.
 	static int Funke_Application_GetDataPathBuffer(char* outBuffer, int capacity)
 	{
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
-		return CopyToManagedBuffer(project ? std::string_view(project->AssetsDirectory) : std::string_view{}, outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(project ? std::string_view(project->AssetsDirectory) : std::string_view{}, outBuffer, capacity);
 	}
 
 	// Application.Name → build Output Name (ExecutableName), falling back to the project name when empty; empty when no project.
@@ -463,33 +464,33 @@ namespace Funke {
 	{
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (!project) {
-			return CopyToManagedBuffer(std::string_view{}, outBuffer, capacity);
+			return ScriptInterop::CopyStringToBuffer(std::string_view{}, outBuffer, capacity);
 		}
 		// Bind a reference (not a copy) so the string_view stays valid for the synchronous CopyToManagedBuffer call.
 		const std::string& name = project->ExecutableName.empty() ? project->Name : project->ExecutableName;
-		return CopyToManagedBuffer(std::string_view(name), outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(std::string_view(name), outBuffer, capacity);
 	}
 
 	// Application.Version → build settings Version; empty when no project.
 	static int Funke_Application_GetVersionBuffer(char* outBuffer, int capacity)
 	{
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
-		return CopyToManagedBuffer(project ? std::string_view(project->BuildVersion) : std::string_view{}, outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(project ? std::string_view(project->BuildVersion) : std::string_view{}, outBuffer, capacity);
 	}
 
 	// Application.Company → build settings Company; empty when no project.
 	static int Funke_Application_GetCompanyBuffer(char* outBuffer, int capacity)
 	{
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
-		return CopyToManagedBuffer(project ? std::string_view(project->BuildCompany) : std::string_view{}, outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(project ? std::string_view(project->BuildCompany) : std::string_view{}, outBuffer, capacity);
 	}
 
 	// Application.PrefsProfile → project.json "prefsProfile", overridden by the runtime's --prefs-profile.
 	static int Funke_Application_GetPrefsProfileBuffer(char* outBuffer, int capacity)
 	{
-		if (const auto& profile = RunAutomation::GetPrefsProfileOverride()) return CopyToManagedBuffer(*profile, outBuffer, capacity);
+		if (const auto& profile = RunAutomation::GetPrefsProfileOverride()) return ScriptInterop::CopyStringToBuffer(*profile, outBuffer, capacity);
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
-		return CopyToManagedBuffer(project ? std::string_view(project->PrefsProfile) : std::string_view{}, outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(project ? std::string_view(project->PrefsProfile) : std::string_view{}, outBuffer, capacity);
 	}
 
 	// No size-retry protocol here: a second call would run the command again, so the output is truncated instead.
@@ -557,7 +558,7 @@ namespace Funke {
 	{
 		auto* window = Application::GetWindow();
 		const std::string title = window ? window->GetTitle() : std::string{};
-		return CopyToManagedBuffer(title, outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(title, outBuffer, capacity);
 	}
 
 	// In the editor, scripts share the editor's own window; moving, resizing or fullscreening it would hijack the editor.
@@ -722,12 +723,12 @@ namespace Funke {
 
 	static int Funke_Engine_GetVersionBuffer(char* outBuffer, int capacity)
 	{
-		return CopyToManagedBuffer(FNK_VERSION, outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(FNK_VERSION, outBuffer, capacity);
 	}
 
 	static int Funke_Engine_GetVersionLongBuffer(char* outBuffer, int capacity)
 	{
-		return CopyToManagedBuffer(Engine::GetVersionLong(), outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(Engine::GetVersionLong(), outBuffer, capacity);
 	}
 
     static int Funke_DebugStats_GetSnapshot(void* buffer, int size) {
@@ -752,24 +753,24 @@ namespace Funke {
 
 	static int Funke_Engine_GetPlatformBuffer(char* outBuffer, int capacity)
 	{
-		return CopyToManagedBuffer(FNK_PLATFORM_NAME, outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(FNK_PLATFORM_NAME, outBuffer, capacity);
 	}
 
 	static int Funke_Engine_GetGraphicsApiBuffer(char* outBuffer, int capacity)
 	{
 		// Returns the version string set by the active backend.
 		// Empty until the renderer initializes.
-		return CopyToManagedBuffer(RenderApi::GetVersionString(), outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(RenderApi::GetVersionString(), outBuffer, capacity);
 	}
 
 	static int Funke_Engine_GetGpuVendorBuffer(char* outBuffer, int capacity)
 	{
-		return CopyToManagedBuffer(RenderApi::GetVendorString(), outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(RenderApi::GetVendorString(), outBuffer, capacity);
 	}
 
 	static int Funke_Engine_GetGpuRendererBuffer(char* outBuffer, int capacity)
 	{
-		return CopyToManagedBuffer(RenderApi::GetRendererString(), outBuffer, capacity);
+		return ScriptInterop::CopyStringToBuffer(RenderApi::GetRendererString(), outBuffer, capacity);
 	}
 
 	// ── Time Bindings ───────────────────────────────────────────────────
@@ -889,6 +890,20 @@ namespace Funke {
 	static float Funke_Input_GetGamepadAxis(int axis, int gamepadIndex) {
 		return CanReadScriptInput() ? Input::GetGamepadAxis(static_cast<GamepadAxis>(axis), gamepadIndex) : 0.0f;
 	}
+	// Identity stays readable while script input is gated (focus, console): it is not player input.
+	static uint32_t Funke_Input_GetGamepadInstanceId(int gamepadIndex) {
+		return Input::GetGamepadInstanceId(gamepadIndex);
+	}
+	static int Funke_Input_GetGamepadDeviceStringBuffer(int gamepadIndex, int field, char* outBuffer, int capacity) {
+		GamepadDeviceInfo info;
+		if (!Input::GetGamepadDeviceInfo(gamepadIndex, info)) return ScriptInterop::CopyStringToBuffer(std::string_view{}, outBuffer, capacity);
+		const std::string* value = field == 0 ? &info.Name : field == 1 ? &info.Guid : field == 2 ? &info.Serial : field == 3 ? &info.Path : nullptr;
+		return ScriptInterop::CopyStringToBuffer(value ? std::string_view(*value) : std::string_view{}, outBuffer, capacity);
+	}
+	static uint32_t Funke_Input_GetGamepadVendorProduct(int gamepadIndex) {
+		GamepadDeviceInfo info;
+		return Input::GetGamepadDeviceInfo(gamepadIndex, info) ? (uint32_t(info.VendorId) << 16) | info.ProductId : 0u;
+	}
 	static void Funke_Input_GetAcceleration(float* outX, float* outY, float* outZ) {
 		const Vec3 v = CanReadScriptInput() ? Input::GetAcceleration() : Vec3{ 0.0f };
 		*outX = v.x; *outY = v.y; *outZ = v.z;
@@ -967,7 +982,7 @@ namespace Funke {
 	}
 
 	static int Funke_PhysicsLayer_GetName(uint64_t index, char* buffer, int capacity) {
-		return CopyToManagedBuffer(index < PhysicsLayerSettings::Count
+		return ScriptInterop::CopyStringToBuffer(index < PhysicsLayerSettings::Count
 			? GetPhysicsLayerSettings().Names[index] : std::string{}, buffer, capacity);
 	}
 	static int Funke_PhysicsLayer_GetIndex(const char* name) {
@@ -1077,6 +1092,19 @@ namespace Funke {
 		b.AudioStream_SetVolume = FNK_GUARDED_BINDING(Funke_AudioStream_SetVolume);
 		b.AudioStream_GetLoop = FNK_GUARDED_BINDING(Funke_AudioStream_GetLoop);
 		b.AudioStream_SetLoop = FNK_GUARDED_BINDING(Funke_AudioStream_SetLoop);
+		b.VideoPlayer_Open = FNK_GUARDED_BINDING(Funke_VideoPlayer_Open);
+		b.VideoPlayer_Close = FNK_GUARDED_BINDING(Funke_VideoPlayer_Close);
+		b.VideoPlayer_Play = FNK_GUARDED_BINDING(Funke_VideoPlayer_Play);
+		b.VideoPlayer_Pause = FNK_GUARDED_BINDING(Funke_VideoPlayer_Pause);
+		b.VideoPlayer_Stop = FNK_GUARDED_BINDING(Funke_VideoPlayer_Stop);
+		b.VideoPlayer_GetInfo = FNK_GUARDED_BINDING(Funke_VideoPlayer_GetInfo);
+		b.VideoPlayer_GetState = FNK_GUARDED_BINDING(Funke_VideoPlayer_GetState);
+		b.VideoPlayer_Seek = FNK_GUARDED_BINDING(Funke_VideoPlayer_Seek);
+		b.VideoPlayer_SetVolume = FNK_GUARDED_BINDING(Funke_VideoPlayer_SetVolume);
+		b.VideoPlayer_GetVolume = FNK_GUARDED_BINDING(Funke_VideoPlayer_GetVolume);
+		b.VideoPlayer_SetLoop = FNK_GUARDED_BINDING(Funke_VideoPlayer_SetLoop);
+		b.VideoPlayer_GetTexture = FNK_GUARDED_BINDING(Funke_VideoPlayer_GetTexture);
+		b.VideoPlayer_OpenAudio = FNK_GUARDED_BINDING(Funke_VideoPlayer_OpenAudio);
 		b.Audio_SetPlayInBackground = FNK_GUARDED_BINDING(Funke_Audio_SetPlayInBackground);
 		b.Audio_GetPlayInBackground = FNK_GUARDED_BINDING(Funke_Audio_GetPlayInBackground);
 		b.Image_Decode = FNK_GUARDED_BINDING(Funke_Image_Decode);
@@ -1161,6 +1189,9 @@ namespace Funke {
 		b.Input_GetGamepadButtonDown = FNK_GUARDED_BINDING(Funke_Input_GetGamepadButtonDown);
 		b.Input_GetGamepadButtonUp = FNK_GUARDED_BINDING(Funke_Input_GetGamepadButtonUp);
 		b.Input_GetGamepadAxis = FNK_GUARDED_BINDING(Funke_Input_GetGamepadAxis);
+		b.Input_GetGamepadInstanceId = FNK_GUARDED_BINDING(Funke_Input_GetGamepadInstanceId);
+		b.Input_GetGamepadDeviceStringBuffer = FNK_GUARDED_BINDING(Funke_Input_GetGamepadDeviceStringBuffer);
+		b.Input_GetGamepadVendorProduct = FNK_GUARDED_BINDING(Funke_Input_GetGamepadVendorProduct);
 		b.Input_GetAcceleration = FNK_GUARDED_BINDING(Funke_Input_GetAcceleration);
 		b.Input_GetGyroscope = FNK_GUARDED_BINDING(Funke_Input_GetGyroscope);
 		b.Input_IsMotionSensorAvailable = FNK_GUARDED_BINDING(Funke_Input_IsMotionSensorAvailable);

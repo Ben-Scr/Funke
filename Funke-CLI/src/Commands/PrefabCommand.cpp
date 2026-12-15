@@ -113,7 +113,8 @@ namespace Funke::Cli {
 				if (const auto* hierarchy = scene.GetRegistry().try_get<HierarchyComponent>(current)) {
 					stack.insert(stack.end(), hierarchy->Children.begin(), hierarchy->Children.end());
 				}
-				scene.SetEntityMetaData(current, EntityOrigin::Scene);
+				// Keep the persistent ID so references to the entity still resolve after the scene reloads.
+				scene.SetEntityMetaData(current, EntityOrigin::Scene, AssetGUID(0), AssetGUID(scene.GetEntityPersistentID(current)));
 				++unpacked;
 			}
 			scene.MarkDirty();

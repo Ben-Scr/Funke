@@ -12,7 +12,7 @@
         "src/Components/Graphics/TerrainRenderer2DComponent.hpp",
         "src/Components/Graphics/MeshRenderer2DComponent.hpp",
         "src/Components/Graphics/ParticleSystem2DComponent.*",
-        "src/Graphics/Renderer2D.*",
+        "src/Graphics/Renderer2D*.*",
         "src/Graphics/Mesh2D.*",
         "src/Graphics/Mesh2DRenderer.*",
         "src/Graphics/DynamicRenderData.hpp",
@@ -39,7 +39,7 @@
         "src/Components/Graphics/MeshRendererComponent.hpp",
         "src/Components/Graphics/ParticleSystem3DComponent.*",
         "src/Components/Graphics/SkinnedMeshRendererComponent.hpp",
-        "src/Graphics/Renderer3D.*",
+        "src/Graphics/Renderer3D*.*",
         "src/Graphics/Lighting3D.*",
         "src/Graphics/MeshAsset.*",
         "src/Graphics/GltfImporter.*",
@@ -69,6 +69,7 @@
         "src/Physics/Joints2D.*",
         "src/Physics/Collision2D.hpp",
         "src/Physics/CollisionDispatcher.hpp",
+        "src/Physics/CompoundColliders2D.*",
         "src/Physics/OverlapMode.hpp",
         "src/Physics/PhysicsDebugDraw2D.*",
         "src/Physics/Physics2D.*",
@@ -117,7 +118,7 @@
       ]
     }
   ],
-  "//features": "Runtime features (project.json modules). A build without one drops these sources and compiles with <define>=0; the variant id gets -no<option> like a script language. premake: --without-<option>. CMake builds keep them compiled; an inactive one only stops being used.",
+  "//features": "Runtime features (project.json modules). A build without one drops these sources and compiles with <define>=0; the variant id gets -no<option> like a script language. premake: --without-<option>. CMake: -D<define>=OFF.",
   "features": [
     {
       "id": "Funke.TextShaping",

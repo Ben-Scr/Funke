@@ -4,6 +4,7 @@
 
 #include "Assets/AssetRegistry.hpp"
 #include "Graphics/Text/FontHandle.hpp"
+#include "Project/NativeScriptBootstrap.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
@@ -658,7 +659,15 @@ namespace Funke::BuildAssetPruning {
 			}
 			if (!it->is_regular_file(entryEc)) continue;
 			const std::string extension = StringHelper::ToLower(Path::ToUtf8(it->path().extension()));
-			if (extension == ".cpp" || extension == ".cc" || extension == ".cxx" || extension == ".h" || extension == ".hpp"
+			// New projects include this shim even when they have no native scripts.
+			if (it->path().lexically_relative(inputs.ProjectRoot) == "NativeScripts/Source/NativeScriptExports.cpp") {
+				std::string source;
+				if (ReadFile(it->path(), source)) {
+					std::erase(source, '\r');
+					if (source == NativeScriptSources::BootstrapSource() || source == NativeScriptSources::BootstrapSource(false) || source == NativeScriptSources::BootstrapSource(true, false)) continue;
+				}
+			}
+			if (extension == ".c" || extension == ".cpp" || extension == ".cc" || extension == ".cxx" || extension == ".h" || extension == ".hpp"
 				|| it->path().filename() == "funke-package.lua") {
 				plan.Error = "native source or package dependencies require conservative asset retention";
 				return plan;

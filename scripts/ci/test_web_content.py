@@ -1,4 +1,4 @@
-"""Evidence: unit. Web download packaging, without compiling the engine."""
+"""Evidence: unit. WebAssembly SDK setup and Web download packaging, without compiling the engine."""
 
 import importlib.util
 import json
@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/platform"))
@@ -14,6 +15,27 @@ SPEC = importlib.util.spec_from_file_location(
 web = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = web
 SPEC.loader.exec_module(web)
+
+
+class WebAssemblySdkTests(unittest.TestCase):
+    def test_only_windows_requires_bundled_python(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sdk = web.DotnetWasmSdk(root, "11.0.100")
+            for pack in ("Sdk", "Node"):
+                (root / f"packs/Microsoft.NET.Runtime.Emscripten.6.0.2.{pack}.test/11.0.0/tools").mkdir(parents=True)
+
+            with patch.object(sdk, "emscripten_cache", return_value=root / "cache"):
+                with patch.object(web, "IS_WINDOWS", False):
+                    env = sdk.emscripten_env()
+                    self.assertNotIn("EMSDK_PYTHON", env)
+                    self.assertNotIn("PYTHONPATH", env)
+                with patch.object(web, "IS_WINDOWS", True):
+                    with self.assertRaisesRegex(web.BuilderError, "Python"):
+                        sdk.emscripten_env()
+                    python = root / "packs/Microsoft.NET.Runtime.Emscripten.6.0.2.Python.win-x64/11.0.0/tools"
+                    python.mkdir(parents=True)
+                    self.assertEqual(sdk.emscripten_env()["EMSDK_PYTHON"], str(python / "python.exe"))
 
 
 class WebContentTests(unittest.TestCase):

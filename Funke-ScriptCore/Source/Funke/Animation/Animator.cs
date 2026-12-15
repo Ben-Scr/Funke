@@ -50,8 +50,42 @@ public enum AnimationCullingMode
     AlwaysAnimate = 0,
     /// <summary>The clock, transitions and events keep running, but no pose is written (no skinning).</summary>
     CullPose = 1,
-    /// <summary>Pauses until it is back in view.</summary>
+    /// <summary>
+    /// Pauses until it is back in view. A <see cref="SkinnedMeshRenderer"/> whose root motion moves the entity or goes to
+    /// scripts (<see cref="RootMotionMode.Apply"/> / <see cref="RootMotionMode.Script"/>) keeps its clock running instead,
+    /// like <see cref="CullPose"/>, so it doesn't stop walking off screen.
+    /// </summary>
     CullCompletely = 2,
+}
+
+/// <summary>What a <see cref="SkinnedMeshRenderer"/> does with its root bone's animated motion. Values must match the native RootMotionMode.</summary>
+public enum RootMotionMode
+{
+    /// <summary>The root bone moves in the pose as authored.</summary>
+    Off = 0,
+    /// <summary>
+    /// Taken out of the pose and moves the entity in FixedUpdate: a <see cref="CharacterController3D"/> (MoveVelocity) or
+    /// dynamic <see cref="Rigidbody3D"/> (velocity) on the renderer or a parent, else the driving Animator's entity, else the
+    /// renderer's own Transform3D.
+    /// </summary>
+    Apply = 1,
+    /// <summary>Taken out of the pose and only reported (<see cref="SkinnedMeshRenderer.RootMotionDeltaPosition"/>); a script moves the entity.</summary>
+    Script = 2,
+    /// <summary>Taken out of the pose and dropped: the clip plays on the spot.</summary>
+    InPlace = 3,
+}
+
+/// <summary>Which parts of the root bone's motion root motion extracts.</summary>
+[Flags]
+public enum RootMotionAxes
+{
+    None = 0,
+    /// <summary>Movement along the ground.</summary>
+    Horizontal = 1,
+    /// <summary>Up/down movement; a CharacterController3D ignores it.</summary>
+    Vertical = 2,
+    /// <summary>Turning about the up axis.</summary>
+    Yaw = 4,
 }
 
 /// <summary>Whether an animation updates less often far from the camera. Values must match the native AnimationDistanceRate.</summary>

@@ -98,6 +98,10 @@ scripts\dev\WebSmoke.ps1 -Adapter software          # what CI runs
 scripts\dev\WebSmoke.ps1 -Adapter hardware          # release check on a machine with a GPU
 ```
 
+### Script performance on the Web
+
+`scripts/ci/mono_bench_lane.py` (wrapper `scripts\dev\MonoBench.ps1`) exports the fixture `Tests/MonoBench` for Windows and Web and runs both exports in alternating rounds. It reuses the browser driver of this harness, which with its `collectMetrics` option also records the time from navigation to each marker, the WebAssembly memory size and Chrome's process CPU times. Results and method: [Mono interpreter measurements](../Scripting/Mono-Interpreter-Measurements-2026-12.md).
+
 The CI job **Web export smoke (software WebGPU)** (`web-export-smoke` in `.github/workflows/ci.yml`) runs the lane on `ubuntu-24.04` after `linux-build`, with the funke CLI that job built, the preinstalled Google Chrome, the .NET 11 SDK with `wasm-tools` (cached), Ninja and the pinned vendor patches applied. SDL3, emdawnwebgpu and the seeded Emscripten cache are cached; Dawn sources are fetched only on a cache miss. It uses `--build-evidence` (next section) with the job's own checkout as the clean source and `$GITHUB_SHA` as the expected commit, and uploads `summary.json`, every run's evidence, the build receipt and the staged request. Its per-lane record (`real_runtime_software_gpu`) is part of the `ci-evidence` aggregate on full and Linux/POSIX runs, so a failing Web lane fails the aggregate and a release. The aggregate keeps `hardware_gpu` as `not_run`: GitHub's runners have no GPU, and the hardware check stays a separate release step (`WebSmoke.ps1 -Adapter hardware -BuildEvidence`, see [Building and Shipping](Building-and-Shipping.md#engine-release-checklist)).
 
 ### PM-24 physics calls in the browser

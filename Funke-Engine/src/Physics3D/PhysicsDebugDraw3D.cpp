@@ -4,6 +4,7 @@
 #include "Components/General/Transform3DComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
+#include "Components/Physics3D/Joint3DComponents.hpp"
 #include "Graphics/MeshAsset.hpp"
 #include "Graphics/PrimitiveMesh.hpp"
 #include "Graphics/Renderer3D.hpp"
@@ -25,6 +26,8 @@ namespace Funke::PhysicsDebugDraw3D {
 		const Color k_TriggerColor{ 0.35f, 0.85f, 1.0f, 1.0f };
 		const Color k_ContactColor{ 1.0f, 0.35f, 0.20f, 1.0f };
 		const Color k_TriggerContactColor{ 1.0f, 0.85f, 0.25f, 1.0f };
+		const Color k_JointColor{ 1.0f, 0.55f, 0.95f, 1.0f };
+		const Color k_InactiveJointColor{ 0.6f, 0.6f, 0.6f, 1.0f };
 		// Larger meshes draw their bounds instead of every edge.
 		constexpr size_t k_MaxMeshGizmoTriangles = 20000;
 
@@ -152,6 +155,49 @@ namespace Funke::PhysicsDebugDraw3D {
 			// Both directions: whether it points into the ground depends on which body Jolt lists first.
 			if (glm::dot(n, n) > 1e-8f) renderer.DrawLine(p - glm::normalize(n) * 0.4f, p + glm::normalize(n) * 0.4f, color);
 		}
+
+		void DrawCross(Renderer3D& renderer, const glm::vec3& p, float size, const Color& color) {
+			renderer.DrawLine(p - glm::vec3(size, 0, 0), p + glm::vec3(size, 0, 0), color);
+			renderer.DrawLine(p - glm::vec3(0, size, 0), p + glm::vec3(0, size, 0), color);
+			renderer.DrawLine(p - glm::vec3(0, 0, size), p + glm::vec3(0, 0, size), color);
+		}
+
+		// Anchor A, the connected anchor and the line between them; the hinge axis through anchor A. Live
+		// joints use the bodies' current anchors, the rest the authored ones (grey while not built in play).
+		template <typename T>
+		void DrawJoint(Renderer3D& renderer, const Scene& scene, EntityHandle entity, const glm::mat4& world, JointKind3D kind) {
+			const auto& registry = scene.GetRegistry();
+			const T* joint = registry.try_get<T>(entity);
+			if (!joint) return;
+			glm::vec3 a = JointPointToWorld(world, joint->Anchor);
+			glm::vec3 b = a;
+			if (!joint->AutoConfigureConnectedAnchor) {
+				b = joint->ConnectedAnchor;
+				if (joint->ConnectedBody != entt::null && registry.valid(joint->ConnectedBody)) {
+					if (const auto* other = registry.try_get<Transform3DComponent>(joint->ConnectedBody)) b = JointPointToWorld(other->WorldMatrix, joint->ConnectedAnchor);
+				}
+			}
+			Color color = k_JointColor;
+			if (PhysicsWorld3D* physics = PhysicsSystem3D::FindWorld(const_cast<Scene&>(scene), false)) {
+				JointState3D state;
+				if (physics->GetJointState(entity, kind, state)) {
+					a = state.AnchorA;
+					b = state.AnchorB;
+				}
+				else {
+					color = k_InactiveJointColor;
+				}
+			}
+			DrawCross(renderer, a, 0.06f, color);
+			if (glm::dot(b - a, b - a) > 1e-8f) {
+				renderer.DrawLine(a, b, color);
+				DrawCross(renderer, b, 0.04f, color);
+			}
+			if constexpr (std::is_same_v<T, HingeJoint3DComponent>) {
+				const glm::vec3 axis = JointAxisToWorld(world, joint->Axis);
+				renderer.DrawLine(a - axis * 0.35f, a + axis * 0.35f, color);
+			}
+		}
 	}
 
 	void DrawColliders(Renderer3D& renderer, const Scene& scene, EntityHandle entity, const glm::mat4& world) {
@@ -177,6 +223,15 @@ namespace Funke::PhysicsDebugDraw3D {
 			color.a = 0.55f;
 			DrawMeshCollider(renderer, scene, entity, world, *mesh, color);
 		}
+		DrawJoints(renderer, scene, entity, world);
+		renderer.SetLinesSeeThrough(false);
+	}
+
+	void DrawJoints(Renderer3D& renderer, const Scene& scene, EntityHandle entity, const glm::mat4& world) {
+		renderer.SetLinesSeeThrough(true);
+		DrawJoint<FixedJoint3DComponent>(renderer, scene, entity, world, JointKind3D::Fixed);
+		DrawJoint<HingeJoint3DComponent>(renderer, scene, entity, world, JointKind3D::Hinge);
+		DrawJoint<DistanceJoint3DComponent>(renderer, scene, entity, world, JointKind3D::Distance);
 		renderer.SetLinesSeeThrough(false);
 	}
 
@@ -193,6 +248,9 @@ namespace Funke::PhysicsDebugDraw3D {
 		drawAll(registry.view<Transform3DComponent, SphereCollider3DComponent>());
 		drawAll(registry.view<Transform3DComponent, CapsuleCollider3DComponent>());
 		drawAll(registry.view<Transform3DComponent, MeshCollider3DComponent>());
+		drawAll(registry.view<Transform3DComponent, FixedJoint3DComponent>());
+		drawAll(registry.view<Transform3DComponent, HingeJoint3DComponent>());
+		drawAll(registry.view<Transform3DComponent, DistanceJoint3DComponent>());
 
 		if (!contacts) return;
 		if (PhysicsWorld3D* world = PhysicsSystem3D::FindWorld(scene, false)) {

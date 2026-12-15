@@ -97,7 +97,6 @@ namespace Funke {
 					+ (project.BuildFullscreen ? " · Fullscreen" : " · Windowed")}; section) {
 
 				ImGui::TextDisabled("Startup");
-				ImGui::Separator();
 
 				changed |= SettingsInt("Width", &project.BuildWidth);
 				changed |= SettingsInt("Height", &project.BuildHeight);
@@ -153,7 +152,6 @@ namespace Funke {
 
 				ImGui::Spacing();
 				ImGui::TextDisabled("Runtime");
-				ImGui::Separator();
 
 				changed |= EditorUI::SettingsSwitch("Resizable", &project.BuildResizable);
 				changed |= EditorUI::SettingsSwitch("Run in background", &project.BuildRunInBackground);

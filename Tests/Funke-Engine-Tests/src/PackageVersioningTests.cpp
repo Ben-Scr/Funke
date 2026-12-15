@@ -23,7 +23,7 @@ using namespace Funke;
 TEST_CASE("Backlog NuGet targets only the selected project including Unicode paths"
 	* doctest::skip(std::getenv("FUNKE_TEST_NUGET") == nullptr)) {
 	Process::ResetCancellation();
-	const auto root = std::filesystem::temp_directory_path() / Path::FromUtf8("Funke NuGet \xc3\x9c " + std::to_string(uint64_t(UUID())));
+	const auto root = std::filesystem::temp_directory_path() / Path::FromUtf8("Funke NuGet \xc3\x9c " + std::to_string(uint64_t(Funke::UUID())));
 	struct Cleanup { std::filesystem::path Root; ~Cleanup() { std::error_code error; std::filesystem::remove_all(Root, error); } } cleanup{root};
 	std::filesystem::create_directories(root / "package");
 	std::filesystem::create_directories(root / "game");

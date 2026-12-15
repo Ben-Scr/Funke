@@ -100,6 +100,10 @@ namespace Funke {
 		static uint64_t CreateRuntime();
 		// False for GUIDs that are not live runtime meshes, or indices pointing past the vertex array.
 		static bool SetRuntimeData(uint64_t guid, PrimitiveMeshData&& data);
+		// Same from flat streams (xyz, xyz, uv; normals/uvs may be null, missing normals are recalculated), written into the
+		// mesh's existing storage in one pass: no reallocation once it has grown. On false the mesh is unchanged.
+		static bool WriteRuntimeData(uint64_t guid, const float* positions, const float* normals, const float* uvs, size_t vertexCount,
+			const uint32_t* indices, size_t indexCount);
 		static bool DestroyRuntime(uint64_t guid);
 		static void DestroyAllRuntime();
 		static bool IsLiveRuntime(uint64_t guid);

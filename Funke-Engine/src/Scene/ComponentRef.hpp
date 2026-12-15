@@ -22,10 +22,13 @@ namespace Funke {
 		[[nodiscard]] TComponent* TryGet() const {
 			using Value = std::remove_const_t<TComponent>;
 			static_assert(!std::is_empty_v<Value>, "ComponentRef cannot refer to an empty tag; use HasComponent instead.");
-			static_assert(!std::is_base_of_v<NativeScript, Value>, "ComponentRef refers to ECS components, not native script instances.");
-			Value* component = nullptr;
-			m_Entity.TryGetComponent<Value>(component);
-			return component;
+			if constexpr (std::is_base_of_v<NativeScript, Value>) {
+				return m_Entity.IsValid() ? m_Entity.TryGetComponent<Value>() : nullptr;
+			} else {
+				Value* component = nullptr;
+				m_Entity.TryGetComponent<Value>(component);
+				return component;
+			}
 		}
 
 		[[nodiscard]] TComponent& Get() const {

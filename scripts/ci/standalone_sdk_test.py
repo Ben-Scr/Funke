@@ -101,6 +101,18 @@ def installation_inventory(install: Path) -> list[str]:
     return sorted(files)
 
 
+def export_sha256(root: Path) -> str:
+    """Hash a sorted UTF-8 manifest of relative paths and file content before first launch."""
+    digest = hashlib.sha256()
+    for relative in sorted(path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file()):
+        file_hash = hashlib.sha256()
+        with (root / relative).open("rb") as stream:
+            for block in iter(lambda: stream.read(1024 * 1024), b""):
+                file_hash.update(block)
+        digest.update(f"{file_hash.hexdigest()}  {relative}\n".encode("utf-8"))
+    return digest.hexdigest()
+
+
 def validate_installation(install: Path) -> tuple[dict, list[str]]:
     files = installation_inventory(install)
     sdk = install / "EngineSDK"
@@ -531,12 +543,18 @@ def verify(harness: Harness, source: Path, dotnet: Path, forbidden: list[Path], 
     require_external(relocated, forbidden + [install, project])
     harness.evidence["playerRoot"] = str(relocated)
     harness.evidence["players"] = []
+    harness.evidence["exportTreeSha256"] = {}
     for profile in ("Development", "Release"):
         output = harness.root / "Exports" / profile
         harness.run("export-" + profile, [cli, "build", "--project", str(project),
                     "--" + profile.lower(), "--output", str(output), "--verbose"])
         check_references(project, forbidden)
+        digest = export_sha256(output)
+        harness.evidence["exportTreeSha256"][profile] = digest
+        harness.save()
         shutil.copytree(output, relocated / profile)
+        if export_sha256(relocated / profile) != digest:
+            raise RuntimeError(f"{profile} export changed during relocation")
         if not list((relocated / profile).rglob("Pkg.Standalone.ManagedProbe.dll")):
             raise RuntimeError(f"{profile} export did not include the mandatory managed package")
         if tween and not list((relocated / profile).rglob("Pkg.Funke.Tween.dll")):

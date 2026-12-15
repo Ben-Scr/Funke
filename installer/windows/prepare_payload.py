@@ -232,7 +232,7 @@ def bundle_component(relative: Path, include_native_sdk: bool = False) -> str | 
     if lowered[:2] in (("enginesdk", "funke-engine"), ("enginesdk", "external"), ("enginesdk", "bin")):
         if not include_native_sdk:
             return None
-        if lowered[1] != "bin" and relative.suffix and relative.suffix.lower() not in sdk_manifest.HEADER_SUFFIXES:
+        if lowered[1] != "bin" and relative.suffix and not sdk_manifest.is_native_include(Path(*relative.parts[1:])):
             return None
     if lowered[:3] == ("enginesdk", "funke-scriptcore", "source") or relative.suffix.lower() in (".csproj", ".sln", ".vcxproj"):
         return None

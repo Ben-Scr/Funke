@@ -2,7 +2,9 @@
 // through undo/redo with the same persistent ids, children and sibling order.
 
 #include <doctest/doctest.h>
+#include <imgui_internal.h>
 
+#include "Gui/GameViewWidgetEditor.hpp"
 #include "Undo/StructureEditCommand.hpp"
 #include "Undo/UndoStack.hpp"
 
@@ -53,6 +55,131 @@ namespace {
 		REQUIRE(command);
 		stack.Push(std::move(command));
 	}
+}
+
+TEST_CASE("Game View widget drag and resize each commit one undoable edit") {
+	using Json::Value;
+	struct TestCanvas { Value Data; };
+	auto& registry = SceneManager::GetComponentRegistryOrBuiltIn();
+	const auto previous = registry.GetRegistrationOwner();
+	constexpr uint32_t owner = 0xff012312;
+	REQUIRE_FALSE(registry.FindBySerializedName("WidgetCanvas"));
+	registry.SetRegistrationOwner(owner);
+	ComponentInfo info("Widget Canvas", "UI", ComponentCategory::Component);
+	info.serializedName = "WidgetCanvas";
+	info.serialize = [](Entity e) { return e.GetComponent<TestCanvas>().Data; };
+	info.deserialize = [](Entity e, const Value& value) { e.GetComponent<TestCanvas>().Data = value; };
+	registry.Register<TestCanvas>(std::move(info));
+	registry.SetRegistrationOwner(previous);
+	struct Guard {
+		ImGuiContext* Context = ImGui::CreateContext();
+		~Guard() {
+			ImGui::DestroyContext(Context);
+			SceneManager::GetComponentRegistryOrBuiltIn().UnregisterOwner(owner);
+		}
+	} guard;
+	auto scene = Scene::CreateDetachedScene("Game View");
+	auto entity = scene->CreateEntity("Screen");
+	const auto uuid = scene->GetEntityPersistentID(entity.GetHandle());
+	Value item = Value::MakeObject();
+	item.AddMember("id", Value(1));
+	for (auto key : { "X", "Y", "AlignX", "AlignY" }) item.AddMember(key, Value(0));
+	item.AddMember("Width", Value(120));
+	item.AddMember("Height", Value(60));
+	Value rows = Value::MakeArray();
+	rows.Append(std::move(item));
+	auto& data = entity.AddComponent<TestCanvas>().Data;
+	data = Value::MakeObject();
+	data.AddMember("widgets", std::move(rows));
+
+	struct TestLayer final : ScreenOverlay {
+		EntityHandle Owner = entt::null;
+		EntityHandle DesignOwner() const override { return Owner; }
+		bool DesignSize(float&, float&) override { return true; }
+		bool DesignItem(float x, float y, OverlayItem& hit) override {
+			if (!hit.Id && (x < 0 || y < 0 || x >= 120 || y >= 60)) return false;
+			hit = { 1, 0, 0, 120, 60 };
+			return true;
+		}
+		void Update(const ScreenInput&) override {}
+		void Paint(float, float, std::vector<Instance44>&, std::vector<TextDrawCmd>&) override {}
+	} overlay;
+	overlay.Owner = entity.GetHandle();
+	REQUIRE(ScreenOverlay::Attach(*scene, overlay));
+	WidgetEditState edit;
+	UndoStack stack;
+	auto& io = ImGui::GetIO();
+	io.IniFilename = nullptr;
+	io.DisplaySize = { 800, 600 };
+	io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+	int commits = 0;
+	auto frame = [&](float x, float y, bool down) {
+		io.AddMousePosEvent(20 + x, 20 + y);
+		io.AddMouseButtonEvent(0, down);
+		ImGui::NewFrame();
+		ImGui::SetNextWindowPos({ 0, 0 });
+		ImGui::SetNextWindowSize({ 600, 400 });
+		ImGui::Begin("Game View", nullptr, ImGuiWindowFlags_NoTitleBar);
+		ImGui::SetCursorScreenPos({ 20, 20 });
+		ImGui::InvisibleButton("##canvas", { 400, 300 });
+		GameViewWidgetEditor::Draw(*scene, edit, { 20, 20 }, { 400, 300 }, 800, 600,
+			[&](EntityHandle h) { CHECK(h == overlay.Owner); },
+			[&](auto command) { ++commits; Push(stack, std::move(command)); });
+		ImGui::End();
+		ImGui::EndFrame();
+	};
+	frame(10, 10, false);
+	frame(10, 10, true);
+	frame(20, 15, true);
+	CHECK(commits == 0);
+	frame(30, 20, false);
+	CHECK(edit.Key == 1);
+	CHECK(commits == 1);
+	frame(60, 30, true);
+	frame(80, 40, true);
+	frame(80, 40, false);
+	CHECK(commits == 2);
+	frame(15, 10, true);
+	io.AddKeyEvent(ImGuiKey_Escape, true);
+	frame(30, 20, true);
+	io.AddKeyEvent(ImGuiKey_Escape, false);
+	frame(30, 20, false);
+	CHECK(commits == 2);
+	frame(45, 10, true);
+	frame(45, 10, false);
+	frame(45, 10, true);
+	frame(45, 10, false);
+	frame(45, 10, false);
+	io.AddInputCharactersUTF8("Line one\nLine two");
+	frame(45, 10, false);
+	CHECK(edit.Label == "Line one\nLine two");
+	auto& popups = ImGui::GetCurrentContext()->OpenPopupStack;
+	if (!popups.empty() && popups.back().Window) {
+		const auto pos = popups.back().Window->Pos;
+		const float x = pos.x + ImGui::GetStyle().WindowPadding.x + 10 - 20;
+		const float y = pos.y + ImGui::GetStyle().WindowPadding.y + 100 + ImGui::GetStyle().ItemSpacing.y + 6 - 20;
+		frame(x, y, true);
+		frame(x, y, false);
+	}
+	ScreenOverlay::Detach(*scene, overlay);
+	REQUIRE(commits == 3);
+	CHECK(data.FindMember("widgets")->GetArray().front().FindMember("text")->AsStringOr() == "Line one\nLine two");
+	REQUIRE_FALSE(stack.Undo(*scene).empty());
+	auto get = [&](const char* key) {
+		auto& canvas = scene->GetComponent<TestCanvas>(Resolve(*scene, uuid));
+		return canvas.Data.FindMember("widgets")->GetArray().front().FindMember(key)->AsDoubleOr(-1);
+	};
+	CHECK(get("X") == 40);
+	CHECK(get("Y") == 20);
+	CHECK(get("Width") == 160);
+	CHECK(get("Height") == 80);
+	REQUIRE_FALSE(stack.Undo(*scene).empty());
+	CHECK(get("Width") == 120);
+	CHECK(get("X") == 40);
+	REQUIRE_FALSE(stack.Undo(*scene).empty());
+	CHECK(get("X") == 0);
+	REQUIRE_FALSE(stack.Redo(*scene).empty());
+	CHECK(get("Y") == 20);
 }
 
 TEST_CASE("Deleting a subtree is undone with identical ids, components and child order") {

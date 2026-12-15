@@ -10,7 +10,10 @@
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
+#include "Components/Graphics/ImageComponent.hpp"
+#include "Components/Graphics/MeshRenderer2DComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
+#include "Components/Graphics/TerrainRenderer2DComponent.hpp"
 #include "Components/Graphics/TextRendererComponent.hpp"
 #include "Components/UI/UI.hpp"
 #include "Core/Application.hpp"
@@ -21,8 +24,10 @@
 #include "Gui/EditorShortcuts.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/HierarchyDragData.hpp"
 #include "Gui/HierarchyDropPreview.hpp"
+#include "Gui/HierarchyRows.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Scene/ComponentRegistry.hpp"
@@ -53,7 +58,7 @@ namespace Funke {
 	static bool TryComponentIcon(Scene& scene, EntityHandle handle, const char*& icon) {
 		if (!scene.HasComponent<T>(handle)) return false;
 		const ComponentInfo* info = SceneManager::GetComponentRegistry().GetInfo<T>();
-		if (info && !info->icon.empty()) icon = info->icon.c_str();
+		if (info && !info->icon.empty()) icon = EditorTheme::ComponentGlyph(info->icon).data();
 		return true;
 	}
 
@@ -69,6 +74,11 @@ namespace Funke {
 			|| TryComponentIcon<ParticleSystem3DComponent>(scene, handle, icon)
 			|| TryComponentIcon<AudioSourceComponent>(scene, handle, icon)
 			|| TryComponentIcon<TextRendererComponent>(scene, handle, icon)
+			|| TryComponentIcon<ImageComponent>(scene, handle, icon)
+			|| TryComponentIcon<SpriteRendererComponent>(scene, handle, icon)
+			|| TryComponentIcon<MeshRenderer2DComponent>(scene, handle, icon)
+			|| TryComponentIcon<TerrainRenderer2DComponent>(scene, handle, icon)
+			|| TryComponentIcon<InputFieldComponent>(scene, handle, icon)
 			|| TryComponentIcon<RectTransform2DComponent>(scene, handle, icon);
 		return icon;
 	}
@@ -125,18 +135,17 @@ namespace Funke {
 		const float addButtonW = ImGui::GetFrameHeight();
 		if (EditorUI::SearchField("##HierarchySearch", m_HierarchySearchBuffer, sizeof(m_HierarchySearchBuffer),
 			"Search entities...", ImGui::GetContentRegionAvail().x - addButtonW - ImGui::GetStyle().ItemSpacing.x)) {
-			// Clearing the query must restore the unfiltered (collapse-pruned)
-			// list, which only the rebuild produces — so force one this frame.
-			GetHierarchyState().Dirty = true;
 			// A new query changes the visible rows, so a stored
 			// range-select anchor (an index into it) is now meaningless — drop
 			// it so the next shift-click re-derives the anchor from m_SelectedEntity.
 			m_LastEntitySelectionIndex = -1;
 		}
 		ImGui::SameLine();
+		EditorUI::PushButtonColors(EditorUI::ButtonVariant::Ghost);
 		if (EditorUI::IconButton("##HierarchyAdd", "plus", "Create entity")) {
 			ImGui::OpenPopup("##HierarchyAddMenu");
 		}
+		EditorUI::PopButtonColors(EditorUI::ButtonVariant::Ghost);
 		if (ImGui::BeginPopup("##HierarchyAddMenu")) {
 			if (scaleHierarchyFont) ImGui::PushFont(nullptr, hierarchyBaseFontSize);
 			if (Scene* target = GetContextScene()) {
@@ -145,28 +154,7 @@ namespace Funke {
 			if (scaleHierarchyFont) ImGui::PopFont();
 			ImGui::EndPopup();
 		}
-		ImGui::Separator();
-
-		// Pin the header above (prefab breadcrumb + search bar) and scroll only the
-		// entity list: everything below lives in its own child so the search bar
-		// stays visible no matter how far the hierarchy is scrolled.
-		ImGui::BeginChild("##HierarchyScroll", ImVec2(0.0f, 0.0f),
-			ImGuiChildFlags_None, ImGuiWindowFlags_None);
-
-		Scene* activeScene = GetContextScene();
-
-		// Right-click on empty space: create entities in the active scene
-		if (activeScene && ImGui::BeginPopupContextWindow("EntityCreateContext", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
-		{
-			// Right-click menus stay at the normal size even when the rows are drawn scaled
-			// (the scaled font otherwise leaks into the popup); pop before EndPopup so the
-			// popup window's font stack stays balanced.
-			if (scaleHierarchyFont) ImGui::PushFont(nullptr, hierarchyBaseFontSize);
-			Scene& scene = *activeScene;
-			RenderCreateEntityMenu(scene, Entity::Null);
-			if (scaleHierarchyFont) ImGui::PopFont();
-			ImGui::EndPopup();
-		}
+		ImGui::Spacing();
 
 		std::vector<Scene*> scenesToShow;
 		if (IsInPrefabEditMode()) {
@@ -231,12 +219,10 @@ namespace Funke {
 			return payload;
 		};
 
-		for (size_t sceneIdx = 0; sceneIdx < scenesToShow.size(); ++sceneIdx) {
+		auto renderSceneHeader = [&](size_t sceneIdx) {
 			Scene* scenePtrRaw = scenesToShow[sceneIdx];
-			if (!scenePtrRaw) continue;
 			Scene& scene = *scenePtrRaw;
 			auto& hierarchy = SceneHierarchyState::Get(scene);
-
 			const uint64_t sceneIdValue = static_cast<uint64_t>(scene.GetSceneId());
 			// Scene* (not sceneId) for the ImGui scope: two scenes can collide on
 			// sceneId — duplicated .scene files keep their serialized id, and an
@@ -245,20 +231,30 @@ namespace Funke {
 			ImGui::PushID(scenePtrRaw);
 
 			// Prefab mode: skip scene header; drop target would create a second root in the single-rooted prefab.
-			bool sceneOpen = true;
+			EditorUI::FoldoutHeader header;
 			if (!IsInPrefabEditMode()) {
 				ImGuiTreeNodeFlags sceneFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow
-					| ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_Framed;
+					| ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_NoTreePushOnOpen;
 				const std::string fullSceneLabel = scene.IsDirty() ? scene.GetName() + " *" : scene.GetName();
-				const std::string sceneLabel = ImGuiUtils::Ellipsize(fullSceneLabel, ImGui::GetContentRegionAvail().x);
-				// Use stable str_id (not the label) so the fold state survives the
-				// dirty-asterisk toggle that flips on save. Label is supplied via fmt.
-				// Neutral frame: the accent Header color is reserved for entity selection.
-				ImGui::PushStyleColor(ImGuiCol_Header, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
-				ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
-				ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
-				sceneOpen = ImGui::TreeNodeEx("##scene_node", sceneFlags, "%s", sceneLabel.c_str());
-				ImGui::PopStyleColor(3);
+				const float framePadding = ImGui::GetStyle().FramePadding.x;
+				const float side = ImGui::GetFontSize();
+				const auto sceneIcon = EditorIcons::Get("ui_scene_file", static_cast<int>(std::ceil(side)));
+				const float space = std::max(1.0f, ImGui::CalcTextSize(" ").x);
+				const int spaces = sceneIcon ? static_cast<int>(std::ceil((side + ImGui::GetStyle().ItemInnerSpacing.x) / space)) : 0;
+				const float textOffset = side + framePadding * 3.0f;
+				const float available = ImGui::GetContentRegionAvail().x - textOffset - spaces * space - framePadding;
+				const std::string sceneLabel = ImGuiUtils::Ellipsize(fullSceneLabel, std::max(1.0f, available));
+				// The stable ID keeps the fold state when the dirty marker changes.
+				ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+				const std::string title = std::string(spaces, ' ') + sceneLabel;
+				header = EditorUI::DrawFoldoutHeader("##scene_node", sceneFlags, false, title.c_str());
+				ImGui::PopStyleColor();
+				if (sceneIcon) {
+					const ImVec2 min = ImGui::GetItemRectMin();
+					const ImVec2 pos(min.x + textOffset, min.y + ImGui::GetStyle().FramePadding.y);
+					ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(sceneIcon), pos, ImVec2(pos.x + side, pos.y + side),
+						ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(ImGuiCol_TextDisabled));
+				}
 				if (!ImGui::GetDragDropPayload() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
 					const size_t entityCount = scene.GetEntityCount();
 					ImGui::SetTooltip("%s\n%zu %s", fullSceneLabel.c_str(), entityCount, entityCount == 1 ? "entity" : "entities");
@@ -405,8 +401,48 @@ namespace Funke {
 				}
 			}
 
-			if (sceneOpen) {
-				hierarchy.Update(scene, m_HierarchySearchBuffer);
+			ImGui::PopID();
+			return header;
+		};
+
+		// Additive scenes scroll with their own headers so the first name never labels another scene's rows.
+		const bool pinSceneHeader = scenesToShow.size() == 1 && !IsInPrefabEditMode();
+		EditorUI::FoldoutHeader pinnedHeader;
+		if (pinSceneHeader) {
+			pinnedHeader = renderSceneHeader(0);
+			dropPreview.Draw();
+			dropPreview = {};
+		}
+
+		ImGui::BeginChild("##HierarchyScroll", ImVec2(0.0f, 0.0f),
+			ImGuiChildFlags_None, ImGuiWindowFlags_None);
+
+		Scene* activeScene = GetContextScene();
+
+		// Right-click on empty space: create entities in the active scene
+		if (activeScene && ImGui::BeginPopupContextWindow("EntityCreateContext", ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems))
+		{
+			// Right-click menus stay at the normal size even when the rows are drawn scaled
+			// (the scaled font otherwise leaks into the popup); pop before EndPopup so the
+			// popup window's font stack stays balanced.
+			if (scaleHierarchyFont) ImGui::PushFont(nullptr, hierarchyBaseFontSize);
+			Scene& scene = *activeScene;
+			RenderCreateEntityMenu(scene, Entity::Null);
+			if (scaleHierarchyFont) ImGui::PopFont();
+			ImGui::EndPopup();
+		}
+
+		for (size_t sceneIdx = 0; sceneIdx < scenesToShow.size(); ++sceneIdx) {
+			Scene* scenePtrRaw = scenesToShow[sceneIdx];
+			if (!scenePtrRaw) continue;
+			Scene& scene = *scenePtrRaw;
+			auto& hierarchy = SceneHierarchyState::Get(scene);
+
+			const bool prefab = IsInPrefabEditMode();
+			const auto header = pinSceneHeader ? pinnedHeader : renderSceneHeader(sceneIdx);
+			ImGui::PushID(scenePtrRaw);
+			if (prefab || header.BeginBody()) {
+				hierarchy.Update(scene, m_HierarchySearchBuffer, ImGui::GetIO().DeltaTime);
 				const bool hierarchySearchActive = m_HierarchySearchBuffer[0] != '\0';
 				if (hierarchySearchActive && hierarchy.VisibleEntityOrder.empty())
 					EditorUI::EmptyState("No matching entities");
@@ -415,19 +451,19 @@ namespace Funke {
 				ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(defaultItemSpacing.x, 1.0f));
 				// Left gutter for the per-row visibility eye.
 				const float eyeGutter = ImGui::GetTextLineHeight() + 4.0f;
-				ImGui::Indent(eyeGutter);
+				const float rowInset = eyeGutter + (IsInPrefabEditMode() ? 0.0f : ImGui::GetStyle().IndentSpacing);
+				ImGui::Indent(rowInset);
 
 				const auto& guideContinueMask = hierarchy.Guides.GetContinueMasks();
 				const auto& guideIsLastChild = hierarchy.Guides.GetLastChildren();
 
-				ImGuiListClipper clipper;
-				clipper.Begin(static_cast<int>(hierarchy.VisibleEntityOrder.size()));
-					// Gate selection on scene identity: the same entt handle value can exist in multiple loaded scenes.
-					Scene* const selectionScene = GetContextScene();
-				while (clipper.Step()) {
-				for (int entityIdx = clipper.DisplayStart; entityIdx < clipper.DisplayEnd; ++entityIdx) {
+				// Gate selection on scene identity: the same entt handle value can exist in multiple loaded scenes.
+				Scene* const selectionScene = GetContextScene();
+				const HierarchyRows rows(hierarchy);
+				EntityHandle toggle = entt::null;
+				rows.Draw([&](int entityIdx) {
 					const EntityHandle entityHandle = hierarchy.VisibleEntityOrder[static_cast<std::size_t>(entityIdx)];
-					if (!scene.IsValid(entityHandle)) continue;
+					if (!scene.IsValid(entityHandle)) return;
 					Entity entity = scene.GetEntity(entityHandle);
 					const bool selected = IsEntitySelected(entityHandle) && &scene == selectionScene;
 
@@ -436,7 +472,8 @@ namespace Funke {
 
 					const int visibleIndex = entityIdx;
 
-					const float rowIndent = static_cast<float>(targetDepth) * 14.0f;
+					const float indentStep = std::round(ImGui::GetFontSize() * 0.9f);
+					const float rowIndent = static_cast<float>(targetDepth) * indentStep;
 					const ImVec2 rowStart = ImGui::GetCursorScreenPos();
 					const ImVec2 dropRowMin(ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x * 0.5f, rowStart.y);
 					const ImVec2 dropRowMax(rowStart.x + ImGui::GetContentRegionAvail().x,
@@ -447,20 +484,14 @@ namespace Funke {
 						const ImVec2 rowPos = ImGui::GetCursorScreenPos();
 						const ImVec2 rMin(ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x * 0.5f, rowPos.y);
 						const ImVec2 rMax(rowPos.x + ImGui::GetContentRegionAvail().x, rowPos.y + ImGui::GetTextLineHeight());
-						const bool rowHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
+						const bool rowHovered = !(GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled)
+							&& ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
 							&& ImGui::IsMouseHoveringRect(rMin, rMax);
 						if (selected || (rowHovered && !ImGui::GetDragDropPayload())) {
 							const bool pressed = rowHovered && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-							const ImU32 col = (selected || pressed)
-								? ImGui::GetColorU32(EditorTheme::Colors::RowSelection(pressed))
-								: ImGui::GetColorU32(ImGuiCol_HeaderHovered);
-							ImDrawList* rowDraw = ImGui::GetWindowDrawList();
-							rowDraw->AddRectFilled(rMin, rMax, col, ImGui::GetStyle().FrameRounding);
-							if (selected) {
-								const float inset = (rMax.y - rMin.y) * 0.2f;
-								rowDraw->AddRectFilled(ImVec2(rMin.x, rMin.y + inset), ImVec2(rMin.x + 3.0f, rMax.y - inset),
-									ImGui::GetColorU32(EditorTheme::Colors::Accent()), 1.5f);
-							}
+							const float opacity = pressed ? 0.20f : (selected ? 0.125f : 0.08f);
+							ImGui::GetWindowDrawList()->AddRectFilled(rMin, rMax,
+								ImGui::GetColorU32(ImGuiCol_Text, opacity), ImGui::GetStyle().FrameRounding);
 						}
 
 						// Visibility eye in the gutter: shown while the row is hovered, and always once the entity is hidden.
@@ -488,10 +519,10 @@ namespace Funke {
 						const float half = lineH * 0.5f;
 						const float top = rowPos.y - ImGui::GetStyle().ItemSpacing.y;
 						const float midY = std::floor(rowPos.y + half) + 0.5f;
-						const ImU32 guideCol = ImGui::GetColorU32(ImGuiCol_Text, 0.35f);
+						const ImU32 guideCol = ImGui::GetColorU32(ImGuiCol_TextDisabled, 0.34f);
 						ImDrawList* guideDraw = ImGui::GetWindowDrawList();
 						// Line sits under the parent's fold arrow at each level.
-						auto levelX = [&](int level) { return std::floor(rowPos.x + (level - 1) * 14.0f + half) + 0.5f; };
+						auto levelX = [&](int level) { return std::floor(rowPos.x + (level - 1) * indentStep + half) + 0.5f; };
 
 						const uint64_t mask = guideContinueMask[static_cast<std::size_t>(entityIdx)];
 						for (int k = 1; k < targetDepth && k < 64; ++k) {
@@ -514,33 +545,25 @@ namespace Funke {
 
 					const bool hasChildren = scene.HasComponent<HierarchyComponent>(entityHandle)
 						&& !scene.GetComponent<HierarchyComponent>(entityHandle).Children.empty();
-					bool isCollapsed = hierarchy.CollapsedEntities.contains(static_cast<uint32_t>(entityHandle));
 					{
 						const float arrowSize = ImGui::GetTextLineHeight();
 						if (hasChildren && !hierarchySearchActive) {
 							const ImVec2 arrowTopLeft = ImGui::GetCursorScreenPos();
-							if (ImGui::InvisibleButton("##fold", ImVec2(arrowSize, arrowSize))) {
-								if (isCollapsed) {
-									hierarchy.CollapsedEntities.erase(static_cast<uint32_t>(entityHandle));
-								}
-								else {
-									hierarchy.CollapsedEntities.insert(static_cast<uint32_t>(entityHandle));
-								}
-								isCollapsed = !isCollapsed;
-								// Collapse state feeds into the visible-list
-								// pruning done by the DFS rebuild, so any
-								// toggle has to trigger a rebuild next frame.
-								hierarchy.Dirty = true;
-							}
+							if (ImGui::InvisibleButton("##fold", ImVec2(arrowSize, arrowSize))) toggle = entityHandle;
+							const bool isCollapsed = hierarchy.CollapsedEntities.contains(static_cast<uint32_t>(entityHandle));
+							const float fraction = rows.Fraction(entityIdx, isCollapsed);
 							const ImU32 arrowColor = ImGui::GetColorU32(
 								ImGui::IsItemHovered() ? EditorTheme::Colors::Highlight() : ImGui::GetStyleColorVec4(ImGuiCol_Text));
 							constexpr float k_ArrowScale = 0.7f;
 							const ImVec2 arrowPos(arrowTopLeft.x,
 								arrowTopLeft.y + (arrowSize - ImGui::GetFontSize() * k_ArrowScale) * 0.5f);
-							ImGui::RenderArrow(ImGui::GetWindowDrawList(), arrowPos,
-								arrowColor,
-								isCollapsed ? ImGuiDir_Right : ImGuiDir_Down,
-								k_ArrowScale);
+							ImDrawList* draw = ImGui::GetWindowDrawList();
+							const int firstVertex = draw->VtxBuffer.Size;
+							ImGui::RenderArrow(draw, arrowPos, arrowColor, fraction >= 1.0f ? ImGuiDir_Down : ImGuiDir_Right, k_ArrowScale);
+							if (fraction > 0.0f && fraction < 1.0f) {
+								const ImVec2 center(arrowTopLeft.x + arrowSize * 0.5f, arrowTopLeft.y + arrowSize * 0.5f);
+								EditorUI::FoldoutDetail::RotateArrow(firstVertex, center, fraction * IM_PI * 0.5f, false);
+							}
 						}
 						else {
 							ImGui::Dummy(ImVec2(arrowSize, arrowSize));
@@ -572,7 +595,7 @@ namespace Funke {
 						ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 
 					// Type icon at the left of every row: prefab / prefab_missing for prefab instances
-					// (by whether the source asset resolves), otherwise the generic entity icon.
+					// (by whether the source asset resolves), otherwise the dominant component.
 					{
 						const char* entityIconName = entityIsPrefab
 							? (entityPrefabResolvable ? "prefab" : "prefab_missing")
@@ -580,9 +603,7 @@ namespace Funke {
 						const float entityIconSize = ImGui::GetTextLineHeight();
 						const uint64_t entityIcon = EditorIcons::Get(entityIconName, static_cast<int>(entityIconSize));
 						if (entityIcon) {
-							// Monochrome entity and text glyphs follow the theme text color.
-							const ImVec4 entityIconTint = (std::string_view(entityIconName) == "entity" || std::string_view(entityIconName) == "text")
-								? ImGui::GetStyleColorVec4(ImGuiCol_Text) : ImVec4(1, 1, 1, 1);
+							const ImVec4 entityIconTint = EditorTheme::Colors::ComponentIcon(entityIconName, entityIsDisabled || entityIsCutMarked);
 							ImGui::ImageWithBg(static_cast<ImTextureID>(static_cast<intptr_t>(entityIcon)),
 								ImVec2(entityIconSize, entityIconSize), ImVec2(0, 1), ImVec2(1, 0),
 								ImVec4(0, 0, 0, 0), entityIconTint);
@@ -733,7 +754,8 @@ namespace Funke {
 
 					// Cover the icon, fold arrow and indentation too, including the one-pixel row gap.
 					const ImRect dropRect(ImVec2(dropRowMin.x, itemRectMin.y), ImVec2(dropRowMax.x, itemRectMax.y));
-					if (ImGui::BeginDragDropTargetCustom(dropRect, ImGui::GetID("##HierarchyRowDrop"))) {
+					if (!(GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled)
+						&& ImGui::BeginDragDropTargetCustom(dropRect, ImGui::GetID("##HierarchyRowDrop"))) {
 						const auto placement = HierarchyDropUI::RowPlacement(ImGui::GetMousePos().y,
 							itemRectMin.y, itemRectMax.y, suppressSiblingZones);
 						const bool inTopZone = placement == HierarchyDropUI::Placement::Before;
@@ -744,8 +766,7 @@ namespace Funke {
 							dropPreview.ShowInsertion = slot >= 0 && !hierarchySearchActive;
 							dropPreview.Left = rowStart.x + rowIndent + (placement == HierarchyDropUI::Placement::Child ? 14.0f : 0.0f);
 							dropPreview.Right = dropRowMax.x;
-							dropPreview.Y = rowStart.y + static_cast<float>(slot - entityIdx)
-								* (ImGui::GetTextLineHeight() + ImGui::GetStyle().ItemSpacing.y) - ImGui::GetStyle().ItemSpacing.y * 0.5f;
+							dropPreview.Y = rowStart.y + rows.Height(entityIdx, slot) - ImGui::GetStyle().ItemSpacing.y * 0.5f;
 						}
 
 						if (const ImGuiPayload* payload = entityPayload; payload && payload->IsDelivery()) {
@@ -972,18 +993,12 @@ namespace Funke {
 					ImGui::PopID();
 
 					if (rowIndent > 0.0f) ImGui::Unindent(rowIndent);
-				}
-				} // while (clipper.Step())
-				clipper.End();
-				ImGui::Unindent(eyeGutter);
+				});
+				if (toggle != entt::null) hierarchy.ToggleFold(toggle);
+				ImGui::Unindent(rowInset);
 
 				ImGui::PopStyleVar(); // ItemSpacing
-
-				// TreePop matches the TreeNodeEx above, which prefab-edit
-				// mode skips — balance the call accordingly.
-				if (!IsInPrefabEditMode()) {
-					ImGui::TreePop();
-				}
+				if (!prefab) EditorUI::EndFoldout();
 			}
 
 			ImGui::PopID();

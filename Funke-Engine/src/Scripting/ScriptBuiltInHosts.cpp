@@ -1,14 +1,10 @@
 #include "pch.hpp"
-// The C# and native C++ script hosts: everything the script system does for these two languages.
-// ScriptSystem.cpp only schedules and reaches this file through ScriptLanguageHost.
-#include <sstream>
 #include "Scripting/ScriptSystem.hpp"
+#include "Scripting/ScriptBuiltInHostsInternal.hpp"
 #include "Scripting/ScriptLanguageHost.hpp"
-#include "Scripting/ScriptBuiltInHosts.hpp"
 #include "Project/NativeScriptSources.hpp"
 #include "Scripting/ScriptContext.hpp"
 #include "Scripting/ScriptSystemInternal.hpp"
-#include "Scripting/ScriptProcessTask.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/ManagedScriptCompiler.hpp"
 #include "Scripting/ScriptCoreArtifact.hpp"
@@ -20,12 +16,6 @@
 #include "Scene/SceneManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Components/Tags.hpp"
-#if FUNKE_WITH_PHYSICS2D
-#include "Physics/Collision2D.hpp"
-#endif
-#if FUNKE_WITH_PHYSICS3D
-#include "Physics3D/PhysicsWorld3D.hpp"
-#endif
 #include "Core/Log.hpp"
 #include "Core/Application.hpp"
 #include "Core/Time.hpp"
@@ -37,7 +27,9 @@
 #include "Project/FunkeBuildProfile.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
-
+#include "Core/Platform.hpp"
+#include "Utils/StringHelper.hpp"
+#include <sstream>
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -47,45 +39,17 @@
 #include <optional>
 #include <string>
 
-#include "Core/Platform.hpp"
-#include "Utils/StringHelper.hpp"
-
-#if defined(FNK_PLATFORM_WINDOWS)
-#define WIN32_LEAN_AND_MEAN
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <Windows.h>
-#endif
-
 namespace Funke {
-	NativeScriptHost ScriptSystem::m_NativeHost;
-
-	NativeScriptHost& ScriptSystem::GetNativeHost() { return m_NativeHost; }
-
-
 	using namespace ScriptSystemInternal;
 
 	namespace {
 		using ProcessTaskState = ScriptSystemProcessTaskState;
 
+		using ScriptProcessTasks::TryTakeTaskResult;
 
 		std::string GetNativeLibraryFilename(const std::string& targetName)
 		{
 			return Platform::SharedLibraryFileName(targetName);
-		}
-
-		std::filesystem::path NormalizeNativePath(std::filesystem::path path)
-		{
-			std::error_code ec;
-			if (std::filesystem::exists(path)) {
-				const std::filesystem::path canonicalPath = std::filesystem::weakly_canonical(path, ec);
-				if (!ec) {
-					return canonicalPath;
-				}
-			}
-
-			return path.lexically_normal();
 		}
 
 		std::filesystem::path ResolveProjectNativeDLLPath(const FunkeProject& project)
@@ -98,184 +62,6 @@ namespace Funke {
 			return NormalizeNativePath(
 				executableDirectory / ".." / "Funke-NativeScripts" / GetNativeLibraryFilename("Funke-NativeScripts"));
 		}
-
-		std::string GetActiveNativeBuildConfig()
-		{
-			return FunkeProject::GetActiveBuildConfiguration();
-		}
-
-		std::string TrimWhitespace(std::string value)
-		{
-			const auto first = std::find_if_not(value.begin(), value.end(), [](unsigned char ch) {
-				return std::isspace(ch) != 0;
-			});
-			const auto last = std::find_if_not(value.rbegin(), value.rend(), [](unsigned char ch) {
-				return std::isspace(ch) != 0;
-			}).base();
-
-			if (first >= last) {
-				return {};
-			}
-
-			return std::string(first, last);
-		}
-
-#if defined(FNK_PLATFORM_WINDOWS)
-		std::optional<std::filesystem::path> NormalizeExecutablePath(std::filesystem::path candidate, const char* executableName)
-		{
-			if (candidate.empty()) {
-				return std::nullopt;
-			}
-
-			std::error_code ec;
-			if (std::filesystem::is_directory(candidate, ec) && !ec) {
-				candidate /= executableName;
-			}
-
-			ec.clear();
-			if (!std::filesystem::is_regular_file(candidate, ec) || ec) {
-				return std::nullopt;
-			}
-
-			ec.clear();
-			const std::filesystem::path canonical = std::filesystem::weakly_canonical(candidate, ec);
-			return ec ? candidate.lexically_normal() : canonical;
-		}
-
-		std::optional<std::filesystem::path> GetEnvironmentExecutablePath(const char* variableName, const char* executableName)
-		{
-			const char* value = std::getenv(variableName);
-			if (value == nullptr || value[0] == '\0') {
-				return std::nullopt;
-			}
-
-			return NormalizeExecutablePath(std::filesystem::path(value), executableName);
-		}
-
-		std::optional<std::filesystem::path> SearchExecutableOnPath(const char* executableName)
-		{
-			char stackBuffer[MAX_PATH]{};
-			char* filePart = nullptr;
-			DWORD length = SearchPathA(nullptr, executableName, nullptr, MAX_PATH, stackBuffer, &filePart);
-			if (length > 0 && length < MAX_PATH) {
-				return NormalizeExecutablePath(std::filesystem::path(stackBuffer), executableName);
-			}
-
-			if (length >= MAX_PATH) {
-				std::string dynamicBuffer(static_cast<size_t>(length) + 1, '\0');
-				length = SearchPathA(nullptr, executableName, nullptr,
-					static_cast<DWORD>(dynamicBuffer.size()), dynamicBuffer.data(), &filePart);
-				if (length > 0 && length < dynamicBuffer.size()) {
-					dynamicBuffer.resize(length);
-					return NormalizeExecutablePath(std::filesystem::path(dynamicBuffer), executableName);
-				}
-			}
-
-			return std::nullopt;
-		}
-
-		void AppendCMakeCandidate(std::vector<std::filesystem::path>& candidates,
-			const char* environmentVariable,
-			const std::filesystem::path& relativePath)
-		{
-			const char* root = std::getenv(environmentVariable);
-			if (root == nullptr || root[0] == '\0') {
-				return;
-			}
-
-			candidates.emplace_back(std::filesystem::path(root) / relativePath);
-		}
-
-		std::optional<std::filesystem::path> ResolveVisualStudioCMakeWithVswhere()
-		{
-			const char* programFilesX86 = std::getenv("ProgramFiles(x86)");
-			if (programFilesX86 == nullptr || programFilesX86[0] == '\0') {
-				return std::nullopt;
-			}
-
-			const std::filesystem::path vswherePath =
-				std::filesystem::path(programFilesX86) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe";
-			auto normalizedVswhere = NormalizeExecutablePath(vswherePath, "vswhere.exe");
-			if (!normalizedVswhere) {
-				return std::nullopt;
-			}
-
-			Process::Result result = Process::Run({
-				normalizedVswhere->string(),
-				"-latest",
-				"-requires", "Microsoft.VisualStudio.Component.VC.CMake.Project",
-				"-property", "installationPath"
-			});
-
-			if (!result.Succeeded()) {
-				return std::nullopt;
-			}
-
-			const std::string installPath = TrimWhitespace(result.Output);
-			if (installPath.empty()) {
-				return std::nullopt;
-			}
-
-			return NormalizeExecutablePath(
-				std::filesystem::path(installPath) / "Common7" / "IDE" / "CommonExtensions" /
-					"Microsoft" / "CMake" / "CMake" / "bin" / "cmake.exe",
-				"cmake.exe");
-		}
-
-		std::optional<std::string> ResolveCMakeExecutable()
-		{
-			static std::optional<std::string> cachedCMakeExecutable;
-			if (cachedCMakeExecutable) {
-				return cachedCMakeExecutable;
-			}
-
-			for (const char* variableName : { "FUNKE_CMAKE_PATH", "CMAKE_COMMAND", "CMAKE_EXE" }) {
-				if (auto path = GetEnvironmentExecutablePath(variableName, "cmake.exe")) {
-					cachedCMakeExecutable = Path::ToUtf8(*path);
-					return cachedCMakeExecutable;
-				}
-			}
-
-			if (auto path = SearchExecutableOnPath("cmake.exe")) {
-				cachedCMakeExecutable = Path::ToUtf8(*path);
-				return cachedCMakeExecutable;
-			}
-
-			if (auto path = ResolveVisualStudioCMakeWithVswhere()) {
-				cachedCMakeExecutable = Path::ToUtf8(*path);
-				return cachedCMakeExecutable;
-			}
-
-			std::vector<std::filesystem::path> candidates;
-			AppendCMakeCandidate(candidates, "ProgramFiles", std::filesystem::path("CMake") / "bin" / "cmake.exe");
-			AppendCMakeCandidate(candidates, "ProgramFiles(x86)", std::filesystem::path("CMake") / "bin" / "cmake.exe");
-
-			for (const char* version : { "2022", "2019" }) {
-				for (const char* edition : { "Enterprise", "Professional", "Community", "BuildTools" }) {
-					AppendCMakeCandidate(candidates, "ProgramFiles",
-						std::filesystem::path("Microsoft Visual Studio") / version / edition / "Common7" /
-							"IDE" / "CommonExtensions" / "Microsoft" / "CMake" / "CMake" / "bin" / "cmake.exe");
-					AppendCMakeCandidate(candidates, "ProgramFiles(x86)",
-						std::filesystem::path("Microsoft Visual Studio") / version / edition / "Common7" /
-							"IDE" / "CommonExtensions" / "Microsoft" / "CMake" / "CMake" / "bin" / "cmake.exe");
-				}
-			}
-
-			for (const std::filesystem::path& candidate : candidates) {
-				if (auto path = NormalizeExecutablePath(candidate, "cmake.exe")) {
-					cachedCMakeExecutable = Path::ToUtf8(*path);
-					return cachedCMakeExecutable;
-				}
-			}
-
-			return std::nullopt;
-		}
-#else
-		std::optional<std::string> ResolveCMakeExecutable()
-		{
-			return std::string("cmake");
-		}
-#endif
 
 		std::vector<std::string> GetManagedWatchPatterns()
 		{
@@ -491,6 +277,23 @@ namespace Funke {
 			return latestInputWriteTime > artifactWriteTime;
 		}
 
+		// The Funke-ScriptCore copied next to the game assembly is older than the project's package copy: the engine
+		// was rebuilt or updated since the game was last compiled. Loading that assembly is refused ("changed on
+		// disk"), and the editor used to stay without scripts until the first script edit; it recompiles instead.
+		bool ScriptCoreCopyIsStale(const std::filesystem::path& userAssembly)
+		{
+			const FunkeProject* project = ProjectManager::GetCurrentProject();
+			if (!project || project->PackagesDirectory.empty() || userAssembly.empty()) return false;
+			const std::filesystem::path packaged = Path::FromUtf8(project->PackagesDirectory) / "Funke-ScriptCore" / ScriptCoreArtifact::DllFilename;
+			const std::filesystem::path beside = userAssembly.parent_path() / ScriptCoreArtifact::DllFilename;
+			std::error_code ec;
+			if (!std::filesystem::exists(packaged, ec) || !std::filesystem::exists(beside, ec)) return false;
+			const auto packagedTime = std::filesystem::last_write_time(packaged, ec);
+			if (ec) return false;
+			const auto besideTime = std::filesystem::last_write_time(beside, ec);
+			return !ec && packagedTime > besideTime;
+		}
+
 		// "<assembly>.defines" holds the C# defines the editor built that assembly with.
 		std::string ReadScriptDefinesStamp(const std::string& assemblyPath)
 		{
@@ -529,128 +332,6 @@ namespace Funke {
 			ScriptEngine::InitializeGlobalSystems(GetActiveGlobalSystemClassNames());
 		}
 
-
-		struct ManagedScriptTeardownState {
-			uint32_t Handle = 0;
-			bool WasEnabled = false;
-		};
-
-		struct NativeScriptTeardownState {
-			NativeScript* Instance = nullptr;
-		};
-
-		ManagedScriptTeardownState CaptureManagedTeardownState(const ScriptInstance& instance)
-		{
-			return {
-				instance.GetGCHandle(),
-				instance.HasEnabled()
-			};
-		}
-
-		NativeScriptTeardownState CaptureNativeTeardownState(const ScriptInstance& instance)
-		{
-			return { instance.GetNativePtr() };
-		}
-
-		void InvokeManagedScriptTeardown(Scene& scene, const ManagedScriptTeardownState& state)
-		{
-			if (state.Handle == 0 || !ScriptEngine::IsInitialized()) {
-				return;
-			}
-
-			ScriptSceneScope sceneScope(scene);
-			if (state.WasEnabled) {
-				ScriptEngine::InvokeOnDisable(state.Handle);
-			}
-			ScriptEngine::InvokeOnDestroy(state.Handle);
-			ScriptEngine::DestroyScriptInstance(state.Handle);
-		}
-
-		void InvokeNativeScriptTeardown(Scene& scene, const NativeScriptTeardownState& state, NativeScriptHost& nativeHost)
-		{
-			if (!state.Instance) {
-				return;
-			}
-
-			ScriptSceneScope sceneScope(scene);
-			if (nativeHost.IsLoaded()) {
-				nativeHost.DestroyInstance(state.Instance);
-			}
-		}
-
-		void TeardownManagedScriptInstance(Scene& scene, ScriptInstance& instance)
-		{
-			if (!instance.HasManagedInstance()) {
-				return;
-			}
-
-			// Unbind() before callbacks so the GCHandle is dropped even if IsInitialized() flips during teardown.
-			const ManagedScriptTeardownState state = CaptureManagedTeardownState(instance);
-			instance.Unbind();
-			InvokeManagedScriptTeardown(scene, state);
-		}
-
-		void TeardownNativeScriptInstance(Scene& scene, ScriptInstance& instance, NativeScriptHost& nativeHost)
-		{
-			if (!instance.HasNativeInstance()) {
-				return;
-			}
-
-			const NativeScriptTeardownState state = CaptureNativeTeardownState(instance);
-			instance.Unbind();
-			InvokeNativeScriptTeardown(scene, state, nativeHost);
-		}
-
-		template<typename Fn>
-		bool TryInvokeNativeScript(const ScriptInstance& instance, const char* callbackName, Fn&& callback)
-		{
-			// Copy now: the callback may reallocate the entity's Scripts vector, leaving `instance` dangling.
-			const std::string className = instance.GetClassName();
-			try {
-				callback();
-				return true;
-			}
-			catch (const std::exception& e) {
-				FNK_CORE_ERROR_TAG("ScriptSystem", "Native script '{}' failed during {}: {}",
-					className, callbackName, e.what());
-			}
-			catch (...) {
-				FNK_CORE_ERROR_TAG("ScriptSystem", "Native script '{}' failed during {} with an unknown exception",
-					className, callbackName);
-			}
-
-			return false;
-		}
-
-		bool IsTaskRunning(const std::shared_ptr<ProcessTaskState>& task)
-		{
-			return task && !task->Completed.load(std::memory_order_acquire);
-		}
-
-		using ScriptProcessTasks::LaunchTask;
-		using ScriptProcessTasks::TryTakeTaskResult;
-
-		bool NativeBuildNeedsConfigure(const std::filesystem::path& nativeProjectDirectory, const std::filesystem::path& buildDirectory)
-		{
-			std::error_code ec;
-			const std::filesystem::path cachePath = buildDirectory / "CMakeCache.txt";
-			if (!std::filesystem::exists(cachePath, ec) || ec) {
-				return true;
-			}
-
-			const auto cacheWriteTime = std::filesystem::last_write_time(cachePath, ec);
-			if (ec) {
-				return true;
-			}
-
-			for (const char* name : { "CMakeLists.txt", "FunkeNativeScripts.cmake" }) {
-				ec.clear();
-				const auto writeTime = std::filesystem::last_write_time(nativeProjectDirectory / name, ec);
-				if (!ec && writeTime > cacheWriteTime) return true;
-			}
-			return false;
-		}
-
 		void AbandonTask(std::shared_ptr<ProcessTaskState>& task, std::string_view description)
 		{
 			if (!task) {
@@ -666,309 +347,12 @@ namespace Funke {
 			task.reset();
 		}
 
-
-		ScriptInstance* FindManagedScriptInstance(Scene& scene, EntityHandle entity, uint32_t handle)
-		{
-			if (handle == 0 || !scene.IsValid(entity) || !scene.HasComponent<ScriptComponent>(entity)) {
-				return nullptr;
-			}
-
-			auto& scripts = scene.GetComponent<ScriptComponent>(entity).Scripts;
-			auto it = std::find_if(scripts.begin(), scripts.end(),
-				[handle](const ScriptInstance& instance) { return instance.GetGCHandle() == handle; });
-			return it != scripts.end() ? &(*it) : nullptr;
-		}
-
-		ScriptInstance* FindNativeScriptInstance(Scene& scene, EntityHandle entity, NativeScript* nativePtr)
-		{
-			if (nativePtr == nullptr || !scene.IsValid(entity) || !scene.HasComponent<ScriptComponent>(entity)) {
-				return nullptr;
-			}
-
-			auto& scripts = scene.GetComponent<ScriptComponent>(entity).Scripts;
-			auto it = std::find_if(scripts.begin(), scripts.end(),
-				[nativePtr](const ScriptInstance& instance) { return instance.GetNativePtr() == nativePtr; });
-			return it != scripts.end() ? &(*it) : nullptr;
-		}
-
-		// Edit-mode instance values are authored state; gameplay changes must not overwrite it.
-		void SnapshotManagedFieldsToPending(ScriptComponent& scriptComp, const ScriptInstance& instance) {
-			if (!instance.HasManagedInstance()) return;
-			if (Application::GetIsPlaying()) return;
-			auto& callbacks = ScriptEngine::GetCallbacks();
-			if (!callbacks.GetScriptFields) return;
-
-			const char* rawJson = callbacks.GetScriptFields(static_cast<int32_t>(instance.GetGCHandle()));
-			if (!rawJson || !*rawJson) return;
-
-			Json::Value fields;
-			if (!Json::TryParse(rawJson, fields, nullptr) || !fields.IsArray()) return;
-
-			const std::string prefix = instance.GetClassName() + ".";
-			for (const Json::Value& field : fields.GetArray()) {
-				if (!field.IsObject()) continue;
-				const Json::Value* nameNode = field.FindMember("name");
-				const Json::Value* valueNode = field.FindMember("value");
-				if (!nameNode || !valueNode) continue;
-				const std::string name = nameNode->AsStringOr();
-				if (name.empty()) continue;
-				// Overwrite: the live instance is the freshest source — a stale
-				// pending value (from a value applied earlier this session)
-				// would otherwise shadow a runtime change.
-				scriptComp.PendingFieldValues[prefix + name] = valueNode->AsStringOr();
-			}
-		}
-
-		void ApplyPendingFieldValues(ScriptComponent& scriptComp, ScriptInstance& instance) {
-			if (instance.HasNativeInstance()) {
-				const std::string prefix = instance.GetClassName() + ".";
-				for (const auto& [key, value] : scriptComp.PendingFieldValues) {
-					if (key.size() > prefix.size() && key.rfind(prefix, 0) == 0) {
-						ScriptSystem::GetNativeHost().SetFieldValue(instance.GetNativePtr(), key.substr(prefix.size()), value);
-					}
-				}
-				return;
-			}
-			if (!instance.HasManagedInstance()) return;
-			auto& callbacks = ScriptEngine::GetCallbacks();
-			if (!callbacks.SetScriptField) return;
-
-			// Snapshot before invoking setters: user property setters can add/remove scripts or
-			// components, which invalidates scriptComp, its map, and instance.
-			const std::string className = instance.GetClassName();
-			const auto gcHandle = static_cast<int32_t>(instance.GetGCHandle());
-			const std::string prefix = className + ".";
-			std::vector<std::pair<std::string, std::string>> toApply;
-			// Retain authored values for replacement instances after a Play-mode reload.
-			for (const auto& [key, value] : scriptComp.PendingFieldValues) {
-				if (key.starts_with(prefix)) toApply.emplace_back(key.substr(prefix.size()), value);
-			}
-			for (const auto& [fieldName, value] : toApply) {
-				callbacks.SetScriptField(gcHandle, fieldName.c_str(), value.c_str());
-			}
-			if (!toApply.empty()) {
-				FNK_CORE_INFO_TAG("ScriptSystem",
-					"Applied {} pending field value(s) for {}", toApply.size(), className);
-			}
-		}
-	}
-
-
-
-	void ScriptSystem::PollScriptDefines()
-	{
-		if (!Application::IsEditor() || m_SandboxProjectPath.empty() || m_RebuildTask) return;
-		const auto now = std::chrono::steady_clock::now();
-		if (now - m_LastDefinesPoll < std::chrono::seconds(1)) return;
-		m_LastDefinesPoll = now;
-		const FunkeProject* project = ProjectManager::GetCurrentProject();
-		if (!project) return;
-		const std::string defines = FunkeProject::BuildManagedDefineConstants("FUNKE_EDITOR");
-		if (defines == m_ScriptDefines) return;
-
-		// IntelliSense follows too; a profile edited in the Build Profiles panel does not save project.json.
-		(void)project->WriteManagedDefinesProps();
-		const FunkeProject::EditorScriptTarget target = project->GetEditorScriptTarget();
-		FNK_INFO_TAG("ScriptSystem", "C# defines changed: scripts now compile as {}{}.",
-			FunkeBuildProfile::PlatformDisplayName(target.Platform),
-			target.ProfileName.empty() ? std::string() : " (build profile '" + target.ProfileName + "')");
-		RebuildAndReloadScripts();
-	}
-
-	void ScriptSystem::RebuildAndReloadScripts(const std::vector<std::string>* changedPaths)
-	{
-		// Drop rebuilds during shutdown — late watcher events would lock the .dll mid-teardown.
-		if (Application::IsShuttingDown()) {
-			m_RebuildQueued = false;
-			return;
-		}
-		if (changedPaths) {
-			m_ManagedChangedPaths.insert(m_ManagedChangedPaths.end(), changedPaths->begin(), changedPaths->end());
-		}
-		else {
-			m_ManagedSourceRescanRequired = true;
-		}
-		if (m_RebuildTask) {
-			m_RebuildQueued = true;
-			return;
-		}
-		if (m_SandboxProjectPath.empty()) {
-			m_RebuildQueued = false;
-			if (ProjectManager::GetCurrentProject()) {
-				m_ManagedRebuildError.clear();
-				return;
-			}
-			m_ManagedRebuildError = "Cannot rebuild C# scripts: managed project path is not configured.";
-			FNK_ERROR_TAG("ScriptSystem", "Cannot rebuild C# scripts: managed project path is not configured.");
-			return;
-		}
-
-		FNK_INFO_TAG("ScriptSystem", "Rebuilding C# scripts...");
-		m_ManagedRebuildError.clear();
-		const std::string sandboxProjectPath = m_SandboxProjectPath;
-		// Snapshot FunkeProject statics on the main thread so the worker
-		// can't race with a project reload that mutates them mid-build (M9).
-		const std::string buildConfig = FunkeProject::GetActiveBuildConfiguration();
-		if (FunkeProject* project = ProjectManager::GetCurrentProject()) {
-			m_ManagedBuildOutputPath = project->GetUserAssemblyOutputPath(buildConfig);
-		}
-		else {
-			m_ManagedBuildOutputPath = m_UserAssemblyPath;
-		}
-		const char* primarySymbol = Application::IsEditor() ? "FUNKE_EDITOR" : "FUNKE_BUILD";
-		const std::string defineConstants = FunkeProject::BuildManagedDefineConstants(primarySymbol);
-		m_ScriptDefines = defineConstants;
-		m_BuildingScriptDefines = defineConstants;
-		const std::string defineConstantsArg = "-p:DefineConstants=" + defineConstants;
-		// Codegen stays disabled: the running native layout cannot change during managed hot reload.
-		const char* codegenArg = "-p:FunkeCodegenEnabled=false";
-		const bool inProcess = ManagedScriptCompiler::EnsureLoaded();
-		ManagedScriptCompiler::Request compileRequest{
-			sandboxProjectPath, buildConfig, { codegenArg, defineConstantsArg }, m_ManagedBuildOutputPath };
-		compileRequest.ChangedPaths = std::move(m_ManagedChangedPaths);
-		compileRequest.RescanSources = m_ManagedSourceRescanRequired;
-		m_ManagedChangedPaths.clear();
-		m_ManagedSourceRescanRequired = false;
-		m_RebuildTask = LaunchTask([sandboxProjectPath, buildConfig, defineConstantsArg, codegenArg, inProcess, compileRequest]() {
-			if (inProcess) {
-				const ManagedScriptCompiler::Result compiled = ManagedScriptCompiler::Compile(compileRequest);
-				if (compiled.Status == ManagedScriptCompiler::Status::Compiled) {
-					FNK_INFO_TAG("ScriptSystem", "C# scripts compiled {} in {:.0f} ms{}", compiled.FullBuild ? "with MSBuild" : "in-process", compiled.ElapsedMs,
-						compiled.Evaluated ? " (project re-evaluated)" : "");
-					Process::Result result;
-					result.ExitCode = 0;
-					result.Output = compiled.Diagnostics;
-					return result;
-				}
-				if (compiled.Status == ManagedScriptCompiler::Status::Failed) {
-					Process::Result result;
-					result.ExitCode = 1;
-					result.Output = compiled.Diagnostics;
-					return result;
-				}
-				FNK_INFO_TAG("ScriptSystem", "Running dotnet build: {}", compiled.Message);
-			}
-			return Process::Run({
-				"dotnet",
-				"build",
-				sandboxProjectPath,
-				"-c", buildConfig,
-				"--nologo",
-				"-v", "q",
-				"-nodeReuse:false",
-				"-p:UseSharedCompilation=false",
-				codegenArg,
-				defineConstantsArg
-			}, {}, std::chrono::minutes(5));
-		});
-	}
-
-	Process::Result ScriptSystem::BuildNativeScripts(const std::string& projectDirectory,
-		const std::string& targetName, const std::string& configuration, const std::string& profile,
-		const std::string& buildFolder, const std::vector<std::string>& configureOptions)
-	{
-		const std::filesystem::path buildDirectory = Path::FromUtf8(projectDirectory) / buildFolder;
-		const auto cmake = ResolveCMakeExecutable();
-		if (!cmake) {
-			Process::Result result{};
-			result.Output = "CMake was not found. Install the Visual Studio C++ CMake tools, add cmake to PATH, or set FUNKE_CMAKE_PATH.";
-			return result;
-		}
-		Process::Result configureResult{};
-		if (!configureOptions.empty() || NativeBuildNeedsConfigure(Path::FromUtf8(projectDirectory), buildDirectory)) {
-			std::vector<std::string> command = {
-				*cmake, "-B", Path::ToUtf8(buildDirectory), "-S", projectDirectory,
-				"-DCMAKE_BUILD_TYPE=" + configuration, "-DFUNKE_BUILD_PROFILE=" + profile
-			};
-#ifdef FNK_PLATFORM_WINDOWS
-			if (!std::filesystem::exists(buildDirectory / "CMakeCache.txt") && !std::getenv("CMAKE_GENERATOR")) {
-				if (const char* programFiles = std::getenv("ProgramFiles(x86)")) {
-					const auto vswhere = Path::FromUtf8(programFiles) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe";
-					if (std::filesystem::exists(vswhere)) {
-						const auto visualStudio = Process::Run({ Path::ToUtf8(vswhere), "-latest", "-products", "*",
-							"-version", "[17.0,18.0)", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
-							"-property", "installationPath" }, {}, std::chrono::seconds(15));
-						if (visualStudio.Succeeded() && !TrimWhitespace(visualStudio.Output).empty()) {
-							command.insert(command.end(), { "-G", "Visual Studio 17 2022", "-T", "v143", "-A",
-#if defined(_M_ARM64)
-								"ARM64"
-#else
-								"x64"
-#endif
-							});
-						}
-					}
-				}
-			}
-#endif
-			command.insert(command.end(), configureOptions.begin(), configureOptions.end());
-			configureResult = Process::Run(command, projectDirectory, std::chrono::minutes(5));
-			if (!configureResult.Succeeded()) return configureResult;
-		}
-		std::vector<std::string> command = { *cmake, "--build", Path::ToUtf8(buildDirectory), "--config", configuration,
-			"--parallel", std::to_string(std::clamp(std::thread::hardware_concurrency(), 1u, 12u)) };
-		if (!targetName.empty()) {
-			command.push_back("--target");
-			command.push_back(targetName);
-		}
-		Process::Result result = Process::Run(command, projectDirectory, std::chrono::minutes(5));
-		result.Output = configureResult.Output + result.Output;
-		return result;
-	}
-
-	void ScriptSystem::RebuildAndReloadNativeScripts()
-	{
-		// See RebuildAndReloadScripts — same shutdown-window race.
-		if (Application::IsShuttingDown()) {
-			m_NativeRebuildQueued = false;
-			return;
-		}
-		if (m_NativeRebuildTask) {
-			m_NativeRebuildQueued = true;
-			return;
-		}
-		if (m_NativeProjectDirectory.empty()) {
-			m_NativeRebuildQueued = false;
-			return;
-		}
-
-		FunkeProject* project = ProjectManager::GetCurrentProject();
-		const bool hasNativeScriptSources = project
-			? project->HasNativeScriptSources()
-			: NativeScriptSources::HasSourceFiles(Path::FromUtf8(m_NativeSourceDirectory));
-
-		if (!hasNativeScriptSources) {
-			m_NativeRebuildError.clear();
-			if (m_NativeHost.IsLoaded()) {
-				ForEachLoadedScene([this](Scene& loadedScene) { TeardownNativeScripts(loadedScene); });
-				m_NativeHost.UnloadDLL();
-				FNK_INFO_TAG("ScriptSystem", "Native script sources removed; unloaded native script DLL");
-			}
-			return;
-		}
-
-		if (project) {
-			project->EnsureNativeScriptProjectFiles();
-			m_NativeProjectDirectory = Path::ToUtf8(NormalizeNativePath(Path::FromUtf8(project->NativeScriptsDir)));
-			m_NativeSourceDirectory = Path::ToUtf8(NormalizeNativePath(Path::FromUtf8(project->NativeSourceDir)));
-			m_NativeTargetName = project->GetNativeScriptTargetName();
-		}
-
-		FNK_INFO_TAG("ScriptSystem", "Rebuilding native scripts...");
-		m_NativeRebuildError.clear();
-		const std::string nativeProjectDirectory = m_NativeProjectDirectory;
-		const std::string buildConfig = GetActiveNativeBuildConfig();
-		const std::string nativeTargetName = m_NativeTargetName;
-		m_NativeRebuildTask = LaunchTask([nativeProjectDirectory, buildConfig, nativeTargetName]() {
-			return BuildNativeScripts(nativeProjectDirectory, nativeTargetName, buildConfig);
-		});
-	}
-
-
-	namespace {
 		// The refusal ReloadManagedAssemblies reported last. A later successful reload clears only that one,
 		// so a compiler error from the last build still blocks Play.
 		std::string s_ManagedReloadError;
+
+		// "Script system initialized" is logged once per process, after every host started.
+		bool s_ManagedEngineFreshlyInitialized = false;
 	}
 
 	bool ScriptSystem::ReloadManagedAssemblies()
@@ -1023,121 +407,6 @@ namespace Funke {
 		return true;
 	}
 
-	void ScriptSystem::TeardownManagedScripts(Scene& scene)
-	{
-		if (!ScriptEngine::IsInitialized()) {
-			return;
-		}
-
-		// RAII guard defers any watcher-triggered rebuild until teardown completes, preventing LoadUserAssembly while live GCHandles exist.
-		struct TeardownGuard {
-			TeardownGuard()  { ScriptSystem::m_TeardownInProgress.store(true,  std::memory_order_release); }
-			~TeardownGuard() { ScriptSystem::m_TeardownInProgress.store(false, std::memory_order_release); }
-		} guard;
-
-		std::vector<EntityHandle> entities;
-		auto view = scene.GetRegistry().view<ScriptComponent>();
-		entities.reserve(view.size()); // single-component view: size() is exact, not a hint
-		for (auto entity : view) entities.push_back(entity);
-
-		for (EntityHandle entity : entities) {
-			if (!scene.GetRegistry().valid(entity)) continue;
-			if (!scene.GetRegistry().all_of<ScriptComponent>(entity)) continue;
-
-			std::vector<ManagedScriptTeardownState> scripts;
-			auto& scriptComp = scene.GetRegistry().get<ScriptComponent>(entity);
-			scripts.reserve(scriptComp.Scripts.size());
-			for (const ScriptInstance& instance : scriptComp.Scripts) {
-				if (instance.HasManagedInstance()) {
-					// In Edit mode only, preserve authored instance values before teardown.
-					// In Play this is a no-op: PendingFieldValues must stay authored.
-					// Optional IHotReloadState uses a separate transient managed snapshot.
-					SnapshotManagedFieldsToPending(scriptComp, instance);
-					scripts.push_back(CaptureManagedTeardownState(instance));
-				}
-			}
-
-			for (const ManagedScriptTeardownState& script : scripts) {
-				if (script.Handle == 0) continue;
-				if (!scene.GetRegistry().valid(entity)) continue;
-				if (scene.GetRegistry().all_of<ScriptComponent>(entity)) {
-					auto& currentScripts = scene.GetRegistry().get<ScriptComponent>(entity).Scripts;
-					if (auto it = std::find_if(currentScripts.begin(), currentScripts.end(),
-						[handle = script.Handle](const ScriptInstance& instance) { return instance.GetGCHandle() == handle; });
-						it != currentScripts.end()) {
-						TeardownManagedScriptInstance(scene, *it);
-						continue;
-					}
-				}
-			}
-		}
-
-	}
-
-	void ScriptSystem::TeardownNativeScripts(Scene& scene)
-	{
-		// Mirror TeardownManagedScripts — same race surface, different language.
-		struct TeardownGuard {
-			TeardownGuard()  { ScriptSystem::m_TeardownInProgress.store(true,  std::memory_order_release); }
-			~TeardownGuard() { ScriptSystem::m_TeardownInProgress.store(false, std::memory_order_release); }
-		} guard;
-
-		std::vector<EntityHandle> entities;
-		auto view = scene.GetRegistry().view<ScriptComponent>();
-		entities.reserve(view.size()); // single-component view: size() is exact, not a hint
-		for (auto entity : view) entities.push_back(entity);
-
-		for (EntityHandle entity : entities) {
-			if (!scene.GetRegistry().valid(entity)) continue;
-			if (!scene.GetRegistry().all_of<ScriptComponent>(entity)) continue;
-
-			std::vector<NativeScriptTeardownState> scripts;
-			auto& scriptComp = scene.GetRegistry().get<ScriptComponent>(entity);
-			scripts.reserve(scriptComp.Scripts.size());
-			for (const ScriptInstance& instance : scriptComp.Scripts) {
-				if (instance.HasNativeInstance()) {
-					scripts.push_back(CaptureNativeTeardownState(instance));
-				}
-			}
-
-			for (const NativeScriptTeardownState& script : scripts) {
-				if (!script.Instance) continue;
-				if (!scene.GetRegistry().valid(entity)) continue;
-				if (scene.GetRegistry().all_of<ScriptComponent>(entity)) {
-					auto& currentScripts = scene.GetRegistry().get<ScriptComponent>(entity).Scripts;
-					if (auto it = std::find_if(currentScripts.begin(), currentScripts.end(),
-						[ptr = script.Instance](const ScriptInstance& instance) { return instance.GetNativePtr() == ptr; });
-						it != currentScripts.end()) {
-						TeardownNativeScriptInstance(scene, *it, m_NativeHost);
-						continue;
-					}
-				}
-			}
-		}
-
-	}
-
-
-	bool ScriptSystem::IsScriptRebuildRunning() const
-	{
-		return IsTaskRunning(m_RebuildTask);
-	}
-
-	bool ScriptSystem::IsNativeRebuildRunning() const
-	{
-		return IsTaskRunning(m_NativeRebuildTask);
-	}
-
-	// ── Script system hooks of the C# host ──────────────────────────────
-
-	namespace {
-		// "Script system initialized" is logged once per process, after every host started.
-		bool s_ManagedEngineFreshlyInitialized = false;
-		// Instances CreateInstancesNow made, until AwakeCreatedInstances wakes them.
-		struct CreatedManagedInstance { EntityHandle Entity; uint32_t Handle; };
-		std::vector<CreatedManagedInstance> s_CreatedManagedInstances;
-	}
-
 	void ScriptSystem::StartManagedRuntime()
 	{
 		auto exeDir = Path::FromUtf8(Path::ExecutableDir());
@@ -1165,8 +434,21 @@ namespace Funke {
 			}
 		}
 
-		if (managedScripting && !ScriptEngine::IsInitialized() && std::filesystem::exists(Path::FromUtf8(m_CoreAssemblyPath)))
-			ScriptEngine::LoadCoreAssembly(m_CoreAssemblyPath);
+		if (managedScripting && !ScriptEngine::IsInitialized()) {
+			if (!m_CoreAssemblyPath.empty() && std::filesystem::exists(Path::FromUtf8(m_CoreAssemblyPath))) {
+				ScriptEngine::LoadCoreAssembly(m_CoreAssemblyPath);
+			}
+			else {
+				// A damaged install used to start with every C# script silently missing.
+				static bool s_ReportedMissingCore = false;
+				if (!s_ReportedMissingCore) {
+					s_ReportedMissingCore = true;
+					FNK_ERROR_TAG("ScriptSystem", "C# scripts are disabled: Funke-ScriptCore is missing or incomplete ({}). "
+						"It needs Funke-ScriptCore.dll, .runtimeconfig.json and .deps.json; reinstall or re-export the game.",
+						m_CoreAssemblyPath.empty() ? Path::ToUtf8(exeDir) : m_CoreAssemblyPath);
+				}
+			}
+		}
 
 		if (managedScripting && m_UserAssemblyPath.empty())
 		{
@@ -1210,7 +492,23 @@ namespace Funke {
 
 		if (managedScripting && !ScriptEngine::HasUserAssembly() && !m_UserAssemblyPath.empty()
 			&& std::filesystem::exists(Path::FromUtf8(m_UserAssemblyPath))) {
-			ScriptEngine::LoadUserAssembly(m_UserAssemblyPath);
+			// The editor rebuilds an assembly built against an older core (StartManagedProject) instead of loading it.
+			if (Application::IsEditor() && ScriptCoreCopyIsStale(Path::FromUtf8(m_UserAssemblyPath))) {
+				FNK_INFO_TAG("ScriptSystem", "C# scripts were built against an older Funke-ScriptCore; rebuilding them");
+			}
+			else {
+				ScriptEngine::LoadUserAssembly(m_UserAssemblyPath);
+			}
+		}
+		else if (managedScripting && project && !Application::IsEditor() && !ScriptEngine::HasUserAssembly()) {
+			// Exports always ship the compiled game assembly; the editor compiles it after this point.
+			static std::string s_ReportedMissingUserAssembly;
+			if (s_ReportedMissingUserAssembly != m_UserAssemblyPath) {
+				s_ReportedMissingUserAssembly = m_UserAssemblyPath;
+				FNK_ERROR_TAG("ScriptSystem", "C# game scripts not found: {}. Scripts in the scenes will not run; "
+					"compile the project's scripts or re-export the game.",
+					m_UserAssemblyPath.empty() ? Path::ToUtf8(Path::FromUtf8(project->GetUserAssemblyOutputPath())) : m_UserAssemblyPath);
+			}
 		}
 		InitializeRegisteredGlobalSystems();
 		s_ManagedEngineFreshlyInitialized = engineWasFreshlyInitialized;
@@ -1231,7 +529,9 @@ namespace Funke {
 			{
 				std::vector<std::string> managedWatchTargets =
 					BuildManagedWatchTargets(scriptsDir, csproj, Path::FromUtf8(project->SlnPath));
-				m_SandboxProjectPath = Path::ToUtf8(std::filesystem::canonical(csproj));
+				// Not canonical(): it turns a mapped drive into its UNC path, while the output path the compiler
+				// must match keeps the drive letter, so every hot reload fell back to a full dotnet build.
+				m_SandboxProjectPath = Path::ToUtf8(std::filesystem::absolute(csproj).lexically_normal());
 				m_ScriptWatcher.Watch(
 					BuildManagedWatchTargets(csproj.parent_path(), csproj, Path::FromUtf8(project->SlnPath)),
 					GetManagedWatchPatterns(),
@@ -1240,7 +540,8 @@ namespace Funke {
 				// Without a stamp the assembly was built the old way, for the editor's own platform.
 				m_ScriptDefines = ReadScriptDefinesStamp(m_UserAssemblyPath);
 				if (m_ScriptDefines.empty()) m_ScriptDefines = FunkeProject::BuildManagedDefineConstants("FUNKE_EDITOR", false);
-				if (BuildArtifactIsStale(managedWatchTargets, GetManagedWatchPatterns(), Path::FromUtf8(m_UserAssemblyPath))) {
+				if (BuildArtifactIsStale(managedWatchTargets, GetManagedWatchPatterns(), Path::FromUtf8(m_UserAssemblyPath))
+					|| ScriptCoreCopyIsStale(Path::FromUtf8(m_UserAssemblyPath))) {
 					system->RebuildAndReloadScripts();
 				}
 				else {
@@ -1272,94 +573,20 @@ namespace Funke {
 
 	void ScriptSystem::AwakeManagedScene(Scene& scene, bool firstScene)
 	{
-		if (!firstScene) {
-			// First scene's Awake handles engine/assembly init; subsequent scenes still fire OnAwake.
-			if (ScriptEngine::IsInitialized())
-			{
-				const auto restoredCount = ScriptEngine::RestoreDynamicComponentsForScene(scene);
-				if (restoredCount > 0) {
-					FNK_INFO_TAG("ScriptSystem",
-						"Restored {} dynamic component row(s) for scene '{}' before script Awake.",
-						restoredCount, scene.GetName());
-				}
-
-				ScriptSceneScope sceneScope(scene);
-				const auto entities = CollectScriptEntities(scene);
-				for (EntityHandle entity : entities)
-				{
-					ForEachScriptOnEntitySafe(scene, entity,
-						[entity](ScriptComponent& scriptComp, ScriptInstance& instance, size_t) -> bool {
-							if (instance.GetClassName().empty()) return true;
-							if (!CanBeManagedScript(instance.GetType())) return true;
-
-							if (!instance.IsBound()) {
-								instance.Bind(entity);
-							}
-							if (!instance.HasManagedInstance()) scriptComp.MigrateManagedIdentities(ScriptEngine::ResolveManagedTypeName);
-						if (!instance.HasManagedInstance() && ScriptEngine::ClassExists(instance.GetClassName()))
-							{
-								uint32_t handle = ScriptEngine::CreateScriptInstance(instance.GetClassName(), entity);
-								if (handle != 0) {
-									instance.SetGCHandle(handle);
-								}
-							}
-							if (instance.HasManagedInstance()) {
-								// Capture handle before apply/invoke — re-entrant AddScript reallocates Scripts and dangles `instance`.
-								const uint32_t awakeHandle = instance.GetGCHandle();
-								ApplyPendingFieldValues(scriptComp, instance);
-								ScriptEngine::InvokeAwake(awakeHandle);
-							}
-							return true;
-						});
-				}
-			}
-			return;
-		}
-
-		if (s_ManagedEngineFreshlyInitialized) {
+		if (firstScene && s_ManagedEngineFreshlyInitialized) {
 			FNK_INFO_TAG("ScriptSystem", "Script system initialized");
 		}
-
-		// Eager OnAwake dispatch for first scene; C# side guards against double-fire on reload.
-		if (ScriptEngine::IsInitialized())
-		{
-			const auto restoredCount = ScriptEngine::RestoreDynamicComponentsForScene(scene);
-			if (restoredCount > 0) {
-				FNK_INFO_TAG("ScriptSystem",
-					"Restored {} dynamic component row(s) for scene '{}' before script Awake.",
-					restoredCount, scene.GetName());
-			}
-
-			ScriptSceneScope sceneScope(scene);
-			const auto entities = CollectScriptEntities(scene);
-			for (EntityHandle entity : entities)
-			{
-				ForEachScriptOnEntitySafe(scene, entity,
-					[entity](ScriptComponent& scriptComp, ScriptInstance& instance, size_t) -> bool {
-						if (instance.GetClassName().empty()) return true;
-						if (!CanBeManagedScript(instance.GetType())) return true;
-
-						if (!instance.IsBound()) {
-							instance.Bind(entity);
-						}
-						if (!instance.HasManagedInstance()) scriptComp.MigrateManagedIdentities(ScriptEngine::ResolveManagedTypeName);
-						if (!instance.HasManagedInstance() && ScriptEngine::ClassExists(instance.GetClassName()))
-						{
-							uint32_t handle = ScriptEngine::CreateScriptInstance(instance.GetClassName(), entity);
-							if (handle != 0) {
-								instance.SetGCHandle(handle);
-							}
-						}
-						if (instance.HasManagedInstance()) {
-							// Apply BEFORE InvokeAwake so OnAwake sees fields; capture handle first — AddScript in OnAwake reallocates Scripts and dangles `instance`.
-							const uint32_t awakeHandle = instance.GetGCHandle();
-							ApplyPendingFieldValues(scriptComp, instance);
-							ScriptEngine::InvokeAwake(awakeHandle);
-						}
-						return true;
-					});
-			}
+		// Every scene fires OnAwake here; the C# side guards against a double fire on reload.
+		if (!ScriptEngine::IsInitialized()) {
+			return;
 		}
+		const auto restoredCount = ScriptEngine::RestoreDynamicComponentsForScene(scene);
+		if (restoredCount > 0) {
+			FNK_INFO_TAG("ScriptSystem",
+				"Restored {} dynamic component row(s) for scene '{}' before script Awake.",
+				restoredCount, scene.GetName());
+		}
+		CreateAndAwakeManagedSceneScripts(scene);
 	}
 
 	void ScriptSystem::FinishManagedRebuild(ScriptSystem* system)
@@ -1471,13 +698,20 @@ namespace Funke {
 		m_SandboxProjectPath.clear();
 		m_ManagedBuildOutputPath.clear();
 		m_ManagedRebuildError.clear();
-		s_CreatedManagedInstances.clear();
+		ClearCreatedManagedInstances();
 	}
 
 	// ── Script system hooks of the native C++ host ──────────────────────
 
 	void ScriptSystem::StartNativeProject(ScriptSystem* system)
 	{
+#ifdef FUNKE_LINKED_NATIVE_SCRIPTS
+		extern void LinkNativeScriptObjects();
+		LinkNativeScriptObjects();
+		m_NativeHost.LoadLinkedScripts();
+		InitializeRegisteredGlobalSystems();
+		return;
+#endif
 		auto exeDir = Path::FromUtf8(Path::ExecutableDir());
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (project)
@@ -1494,7 +728,7 @@ namespace Funke {
 			m_NativeTargetName = project->GetNativeScriptTargetName();
 			if (std::filesystem::exists(nativeDll))
 			{
-				m_NativeHost.LoadDLL(m_NativeDLLPath);
+				if (m_NativeHost.LoadDLL(m_NativeDLLPath)) InitializeRegisteredGlobalSystems();
 			}
 			if (Application::IsEditor() && !m_NativeProjectDirectory.empty())
 			{
@@ -1506,7 +740,7 @@ namespace Funke {
 					GetNativeWatchPatterns(),
 					[system]() { system->RebuildAndReloadNativeScripts(); });
 
-				if (hasNativeScriptSources && BuildArtifactIsStale(nativeWatchTargets, GetNativeWatchPatterns(), Path::FromUtf8(m_NativeDLLPath))) {
+				if (hasNativeScriptSources && (!m_NativeHost.IsLoaded() || BuildArtifactIsStale(nativeWatchTargets, GetNativeWatchPatterns(), Path::FromUtf8(m_NativeDLLPath)))) {
 					system->RebuildAndReloadNativeScripts();
 				}
 			}
@@ -1524,7 +758,7 @@ namespace Funke {
 			m_NativeTargetName = "Funke-NativeScripts";
 			if (std::filesystem::exists(nativeDll))
 			{
-				m_NativeHost.LoadDLL(m_NativeDLLPath);
+				if (m_NativeHost.LoadDLL(m_NativeDLLPath)) InitializeRegisteredGlobalSystems();
 			}
 			if (Application::IsEditor() && !m_NativeProjectDirectory.empty())
 			{
@@ -1535,7 +769,7 @@ namespace Funke {
 					GetNativeWatchPatterns(),
 					[system]() { system->RebuildAndReloadNativeScripts(); });
 
-				if (hasNativeScriptSources && BuildArtifactIsStale(nativeWatchTargets, GetNativeWatchPatterns(), Path::FromUtf8(m_NativeDLLPath))) {
+				if (hasNativeScriptSources && (!m_NativeHost.IsLoaded() || BuildArtifactIsStale(nativeWatchTargets, GetNativeWatchPatterns(), Path::FromUtf8(m_NativeDLLPath)))) {
 					system->RebuildAndReloadNativeScripts();
 				}
 			}
@@ -1588,6 +822,7 @@ namespace Funke {
 						PrefabTemplateCache::Get().InvalidateAll();
 						FNK_INFO_TAG("ScriptSystem", "Native scripts rebuilt and reloaded");
 					}
+					InitializeRegisteredGlobalSystems();
 				}
 			}
 			else
@@ -1622,346 +857,4 @@ namespace Funke {
 		m_NativeTargetName.clear();
 		m_NativeRebuildError.clear();
 	}
-
-	// C# scripts: one managed object per ScriptInstance, addressed by its GC handle.
-	class ManagedScriptLanguageHost final : public ScriptLanguageHost {
-	public:
-		ScriptType GetScriptType() const override { return ScriptType::Managed; }
-		std::optional<EngineModule> GetModule() const override { return EngineModule::CSharp; }
-		bool AdoptsUnknownScripts() const override { return true; }
-
-		void StartRuntime(Scene&) override { ScriptSystem::StartManagedRuntime(); }
-		void StartProject(ScriptSystem& system) override { ScriptSystem::StartManagedProject(&system); }
-		void AwakeScene(Scene& scene, bool firstScene) override { ScriptSystem::AwakeManagedScene(scene, firstScene); }
-		void TeardownScene(Scene& scene) override {
-			if (ScriptEngine::IsInitialized()) ScriptSystem::TeardownManagedScripts(scene);
-		}
-		void Shutdown() override { ScriptSystem::ShutdownManaged(); }
-
-		void PollSourceChanges(ScriptSystem& system) override {
-			ScriptSystem::m_ScriptWatcher.Poll(1.0f);
-			system.PollScriptDefines();
-		}
-		void FinishRebuilds(ScriptSystem& system) override { ScriptSystem::FinishManagedRebuild(&system); }
-		void RequestRebuild(ScriptSystem& system) override { system.RebuildAndReloadScripts(); }
-		bool HasPendingRebuild() const override { return ScriptSystem::m_RebuildTask != nullptr; }
-		std::optional<std::chrono::steady_clock::time_point> GetRunningRebuildStart() const override {
-			if (!IsTaskRunning(ScriptSystem::m_RebuildTask)) return std::nullopt;
-			return ScriptSystem::m_RebuildTask->StartedAt;
-		}
-		std::string RebuildErrors() override { return ScriptSystem::m_ManagedRebuildError; }
-
-		bool TryCreateInstance(Scene&, EntityHandle entity, ScriptInstance& instance) override {
-			const ScriptType scriptType = instance.GetType();
-			if (scriptType != ScriptType::Managed && scriptType != ScriptType::Unknown) return false;
-			if (!ScriptEngine::IsInitialized() || !ScriptEngine::ClassExists(instance.GetClassName())) return false;
-			const uint32_t handle = ScriptEngine::CreateScriptInstance(instance.GetClassName(), entity);
-			if (handle != 0)
-				instance.SetGCHandle(handle);
-			return instance.HasAnyInstance();
-		}
-
-		void OnInstanceCreated(Scene& scene, EntityHandle entity, ScriptComponent& scriptComp, ScriptInstance*& instance) override {
-			// Capture before apply: property setters may AddScript, reallocating Scripts and dangling `instance`.
-			const bool isManaged = instance->GetType() == ScriptType::Managed && instance->HasManagedInstance();
-			const uint32_t awakeHandle = instance->GetGCHandle();
-			ApplyPendingFieldValues(scriptComp, *instance);
-			if (isManaged) {
-				instance = FindManagedScriptInstance(scene, entity, awakeHandle);
-				if (!instance) return;
-				ScriptEngine::InvokeAwake(awakeHandle);
-				// Rebind: user Awake may have AddScript'd, reallocating Scripts.
-				instance = FindManagedScriptInstance(scene, entity, awakeHandle);
-			}
-		}
-
-		void Dispatch(ScriptInstance& instanceRef, EntityHandle entity, ScriptHostEvent event, const ScriptHostContact& contact) override {
-			using Event = ScriptHostEvent;
-			ScriptInstance* instance = &instanceRef;
-			if (event == Event::Update) {
-				Scene* scene = ScriptContext::GetScene();
-				if (!scene || !ScriptEngine::IsInitialized() || !instance->HasManagedInstance()) {
-					return;
-				}
-
-				const uint32_t handle = instance->GetGCHandle();
-				if (!instance->HasEnabled())
-				{
-					instance->MarkEnabled();
-					ScriptEngine::InvokeOnEnable(handle);
-					instance = FindManagedScriptInstance(*scene, entity, handle);
-					if (!instance) return;
-				}
-
-				if (!instance->HasStarted())
-				{
-					instance->MarkStarted();
-					ScriptEngine::InvokeStart(handle);
-					instance = FindManagedScriptInstance(*scene, entity, handle);
-					if (!instance) return;
-				}
-				if (ScriptEngine::WantsCallback(*instance, ScriptCallback_Update)) ScriptEngine::InvokeUpdate(handle);
-				return;
-			}
-			if (event == Event::FixedUpdate) {
-				if (!ScriptEngine::IsInitialized() || !instance->HasManagedInstance()) return;
-				if (ScriptEngine::WantsCallback(*instance, ScriptCallback_FixedUpdate)) ScriptEngine::InvokeFixedUpdate(instance->GetGCHandle());
-				return;
-			}
-#if FUNKE_WITH_PHYSICS2D
-			if (event >= Event::CollisionEnter2D && event <= Event::TriggerExit2D) {
-				if (!instance->HasManagedInstance() || !instance->HasEnabled()) {
-					return;
-				}
-				const bool isTrigger = event >= Event::TriggerEnter2D;
-				const int phase = static_cast<int>(event) - static_cast<int>(isTrigger ? Event::TriggerEnter2D : Event::CollisionEnter2D);
-				if (phase == 1 && !ScriptEngine::WantsCallback(*instance,
-					isTrigger ? ScriptCallback_TriggerStay2D : ScriptCallback_CollisionStay2D)) {
-					return;
-				}
-
-				if (isTrigger) {
-					ScriptEngine::InvokeTrigger2D(instance->GetGCHandle(), static_cast<int32_t>(phase), contact.Self, contact.Other, contact.A, contact.B);
-					return;
-				}
-
-				switch (phase) {
-				case 0:
-					ScriptEngine::InvokeCollisionEnter2D(instance->GetGCHandle(), contact.Self, contact.Other, contact.A, contact.B, contact.X, contact.Y);
-					break;
-				case 1:
-					ScriptEngine::InvokeCollisionStay2D(instance->GetGCHandle(), contact.Self, contact.Other, contact.A, contact.B, contact.X, contact.Y);
-					break;
-				case 2:
-					ScriptEngine::InvokeCollisionExit2D(instance->GetGCHandle(), contact.Self, contact.Other, contact.A, contact.B, contact.X, contact.Y);
-					break;
-				}
-				return;
-			}
-#endif
-#if FUNKE_WITH_PHYSICS3D
-			if (event >= Event::CollisionEnter3D && event <= Event::TriggerExit3D) {
-				const bool isTrigger = event >= Event::TriggerEnter3D;
-				const int phase = static_cast<int>(event) - static_cast<int>(isTrigger ? Event::TriggerEnter3D : Event::CollisionEnter3D);
-				const bool skipStay = phase == static_cast<int>(CollisionPhase3D::Stay) && !ScriptEngine::WantsCallback(*instance,
-					isTrigger ? ScriptCallback_TriggerStay3D : ScriptCallback_CollisionStay3D);
-				if (instance->HasManagedInstance() && instance->HasEnabled() && !skipStay) {
-					ScriptEngine::InvokeCollision3D(instance->GetGCHandle(), static_cast<int32_t>(phase), isTrigger,
-						contact.Self, contact.Other, Vec3{ contact.X, contact.Y, contact.Z }, Vec3{ contact.NormalX, contact.NormalY, contact.NormalZ });
-				}
-				return;
-			}
-#endif
-			(void)entity;
-			(void)contact;
-		}
-
-		void SetInstanceEnabled(Scene& scene, EntityHandle entityHandle, ScriptComponent& scriptComp, ScriptInstance& instance,
-			bool enabled, bool createMissing) override
-		{
-			if (!ScriptEngine::IsInitialized()) return;
-			if (createMissing && !instance.HasAnyInstance()
-				&& (instance.GetType() == ScriptType::Managed || instance.GetType() == ScriptType::Unknown)
-				&& !instance.GetClassName().empty()
-				&& ScriptEngine::ClassExists(instance.GetClassName()))
-			{
-				if (!instance.IsBound()) {
-					instance.Bind(entityHandle);
-				}
-				const uint32_t created = ScriptEngine::CreateScriptInstance(instance.GetClassName(), entityHandle);
-				if (created == 0) {
-					return;
-				}
-				instance.SetGCHandle(created);
-				// Setters and OnAwake can add or remove scripts, which reallocates Scripts and dangles `instance`.
-				ApplyPendingFieldValues(scriptComp, instance);
-				ScriptEngine::InvokeAwake(created);
-				ScriptInstance* live = FindManagedScriptInstance(scene, entityHandle, created);
-				if (live && !live->HasEnabled()) {
-					live->MarkEnabled();
-					ScriptEngine::InvokeOnEnable(created);
-				}
-				return;
-			}
-			if (!instance.HasManagedInstance()) {
-				return;
-			}
-
-			const uint32_t handle = instance.GetGCHandle();
-			if (enabled && !instance.HasEnabled()) {
-				instance.MarkEnabled();
-				ScriptEngine::InvokeOnEnable(handle);
-			}
-			else if (!enabled && instance.HasEnabled()) {
-				instance.MarkDisabled();
-				ScriptEngine::InvokeOnDisable(handle);
-			}
-		}
-
-		std::function<void(Scene&, EntityHandle)> PrepareRemoval(const ScriptInstance& instance) override {
-			const ManagedScriptTeardownState state = CaptureManagedTeardownState(instance);
-			return [state](Scene& scene, EntityHandle) { InvokeManagedScriptTeardown(scene, state); };
-		}
-
-		void CreateInstancesNow(Scene& scene, std::span<const EntityHandle> entities) override {
-			s_CreatedManagedInstances.clear();
-			for (EntityHandle entity : entities) {
-				ForEachScriptOnEntitySafe(scene, entity,
-					[&](ScriptComponent&, ScriptInstance& instance, size_t) -> bool {
-					if (!ScriptEngine::IsInitialized() || instance.HasAnyInstance() || instance.GetClassName().empty()
-						|| (instance.GetType() != ScriptType::Managed && instance.GetType() != ScriptType::Unknown)
-						|| !ScriptEngine::ClassExists(instance.GetClassName())) {
-						return true;
-					}
-					if (!instance.IsBound()) {
-						instance.Bind(entity);
-					}
-					const uint32_t handle = ScriptEngine::CreateScriptInstance(instance.GetClassName(), entity);
-					if (handle != 0) {
-						instance.SetGCHandle(handle);
-						s_CreatedManagedInstances.push_back({ entity, handle });
-					}
-					return true;
-				});
-			}
-		}
-
-		void AwakeCreatedInstances(Scene& scene) override {
-			// User code below can instantiate again, which refills the list: work on this batch only.
-			const std::vector<CreatedManagedInstance> created = std::move(s_CreatedManagedInstances);
-			s_CreatedManagedInstances.clear();
-			// Re-find each instance after user code (setters, OnAwake) ran: it may have added scripts or destroyed entities.
-			for (const CreatedManagedInstance& c : created) {
-				if (ScriptInstance* instance = FindManagedScriptInstance(scene, c.Entity, c.Handle)) {
-					ApplyPendingFieldValues(scene.GetComponent<ScriptComponent>(c.Entity), *instance);
-				}
-			}
-			for (const CreatedManagedInstance& c : created) {
-				if (FindManagedScriptInstance(scene, c.Entity, c.Handle)) {
-					ScriptEngine::InvokeAwake(c.Handle);
-				}
-			}
-			for (const CreatedManagedInstance& c : created) {
-				if (!scene.IsValid(c.Entity) || scene.HasComponent<DisabledTag>(c.Entity)) continue;
-				ScriptInstance* live = FindManagedScriptInstance(scene, c.Entity, c.Handle);
-				if (live && !live->HasEnabled()) {
-					live->MarkEnabled();
-					ScriptEngine::InvokeOnEnable(c.Handle);
-				}
-			}
-		}
-	};
-
-	// Native C++ scripts: one NativeScript object per ScriptInstance, created by the project's script library.
-	class NativeScriptLanguageHost final : public ScriptLanguageHost {
-	public:
-		ScriptType GetScriptType() const override { return ScriptType::Native; }
-		// Native scripts need no script language module.
-		std::optional<EngineModule> GetModule() const override { return std::nullopt; }
-		bool AdoptsUnknownScripts() const override { return true; }
-
-		void StartProject(ScriptSystem& system) override { ScriptSystem::StartNativeProject(&system); }
-		void TeardownScene(Scene& scene) override { ScriptSystem::TeardownNativeScripts(scene); }
-		void Shutdown() override { ScriptSystem::ShutdownNative(); }
-
-		void PollSourceChanges(ScriptSystem&) override { ScriptSystem::m_NativeWatcher.Poll(1.0f); }
-		void FinishRebuilds(ScriptSystem& system) override { ScriptSystem::FinishNativeRebuild(&system); }
-		void RequestRebuild(ScriptSystem& system) override { system.RebuildAndReloadNativeScripts(); }
-		bool HasPendingRebuild() const override { return ScriptSystem::m_NativeRebuildTask != nullptr; }
-		std::optional<std::chrono::steady_clock::time_point> GetRunningRebuildStart() const override {
-			if (!IsTaskRunning(ScriptSystem::m_NativeRebuildTask)) return std::nullopt;
-			return ScriptSystem::m_NativeRebuildTask->StartedAt;
-		}
-		std::string RebuildErrors() override { return ScriptSystem::m_NativeRebuildError; }
-
-		bool TryCreateInstance(Scene& scene, EntityHandle entity, ScriptInstance& instance) override {
-			const ScriptType scriptType = instance.GetType();
-			if (scriptType != ScriptType::Native && scriptType != ScriptType::Unknown) return false;
-			if (IsTaskRunning(ScriptSystem::m_NativeRebuildTask) || !ScriptSystem::m_NativeHost.IsLoaded()) return false;
-			NativeScript* native = ScriptSystem::m_NativeHost.CreateInstance(instance.GetClassName(), entity, &scene);
-			if (native)
-				instance.SetNativePtr(native);
-			return instance.HasAnyInstance();
-		}
-
-		void OnInstanceCreated(Scene&, EntityHandle, ScriptComponent& scriptComp, ScriptInstance*& instance) override {
-			ApplyPendingFieldValues(scriptComp, *instance);
-		}
-
-		void Dispatch(ScriptInstance& instanceRef, EntityHandle entity, ScriptHostEvent event, const ScriptHostContact&) override {
-			ScriptInstance* instance = &instanceRef;
-			Scene* scenePointer = ScriptContext::GetScene();
-			if (!scenePointer) return;
-			Scene& scene = *scenePointer;
-			if (event == ScriptHostEvent::Update) {
-				if (IsTaskRunning(ScriptSystem::m_NativeRebuildTask) || !instance->HasNativeInstance()) {
-					return;
-				}
-
-				NativeScript* nativeInstance = instance->GetNativePtr();
-				if (!nativeInstance) {
-					instance->Unbind();
-					return;
-				}
-
-				if (!instance->HasStarted())
-				{
-					if (!TryInvokeNativeScript(*instance, "Start", [nativeInstance]() {
-						nativeInstance->Start();
-					})) {
-						ScriptSystem::m_NativeHost.DestroyInstance(nativeInstance);
-						// Rebind before Unbind — user Start may have realloc'd Scripts.
-						instance = FindNativeScriptInstance(scene, entity, nativeInstance);
-						if (instance) instance->Unbind();
-						return;
-					}
-					instance = FindNativeScriptInstance(scene, entity, nativeInstance);
-					if (!instance) return;
-					instance->MarkStarted();
-				}
-
-				if (!TryInvokeNativeScript(*instance, "Update", [nativeInstance]() {
-					nativeInstance->Update();
-				})) {
-					ScriptSystem::m_NativeHost.DestroyInstance(nativeInstance);
-					instance = FindNativeScriptInstance(scene, entity, nativeInstance);
-					if (instance) instance->Unbind();
-				}
-				return;
-			}
-			if (event == ScriptHostEvent::FixedUpdate) {
-				if (IsTaskRunning(ScriptSystem::m_NativeRebuildTask) || !instance->HasNativeInstance()) return;
-				NativeScript* nativeInstance = instance->GetNativePtr();
-				if (!nativeInstance) return;
-				if (!TryInvokeNativeScript(*instance, "FixedUpdate", [nativeInstance]() {
-					nativeInstance->FixedUpdate();
-				})) {
-					ScriptSystem::m_NativeHost.DestroyInstance(nativeInstance);
-					// Rebind before Unbind — user FixedUpdate may have realloc'd Scripts.
-					ScriptInstance* rebound = FindNativeScriptInstance(scene, entity, nativeInstance);
-					if (rebound) rebound->Unbind();
-				}
-			}
-		}
-
-		// Native scripts have no enable or instantiate-time hooks.
-		void SetInstanceEnabled(Scene&, EntityHandle, ScriptComponent&, ScriptInstance&, bool, bool) override {}
-		void CreateInstancesNow(Scene&, std::span<const EntityHandle>) override {}
-
-		std::function<void(Scene&, EntityHandle)> PrepareRemoval(const ScriptInstance& instance) override {
-			const NativeScriptTeardownState state = CaptureNativeTeardownState(instance);
-			return [state](Scene& scene, EntityHandle) { InvokeNativeScriptTeardown(scene, state, ScriptSystem::m_NativeHost); };
-		}
-	};
-
-	ScriptLanguageHost& GetManagedScriptLanguageHost() {
-		static ManagedScriptLanguageHost host;
-		return host;
-	}
-
-	ScriptLanguageHost& GetNativeScriptLanguageHost() {
-		static NativeScriptLanguageHost host;
-		return host;
-	}
-
 } // namespace Funke

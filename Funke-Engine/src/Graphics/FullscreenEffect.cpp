@@ -17,7 +17,11 @@ namespace Funke {
 		wgpu::Sampler Sampler;
 		Framebuffer Output;
 		uint32_t UniformBytes = 0;
+		uint32_t ExtraTextures = 0;
 	};
+	namespace {
+		constexpr uint32_t k_MaxExtraTextures = 4;
+	}
 
 	FullscreenEffect::FullscreenEffect() = default;
 	FullscreenEffect::~FullscreenEffect() = default;
@@ -31,8 +35,13 @@ namespace Funke {
 	}
 
 	bool FullscreenEffect::Initialize(std::string_view wgsl, uint32_t uniformBytes) {
+		return Initialize(wgsl, uniformBytes, 0);
+	}
+
+	bool FullscreenEffect::Initialize(std::string_view wgsl, uint32_t uniformBytes, uint32_t extraTextures) {
 		if (IsInitialized()) return true;
-		if (wgsl.empty() || uniformBytes == 0 || uniformBytes % 16 != 0 || uniformBytes > 16384) return false;
+		if (wgsl.empty() || uniformBytes == 0 || uniformBytes % 16 != 0 || uniformBytes > 16384
+			|| extraTextures > k_MaxExtraTextures) return false;
 		const auto device = WebGPUBackend::GetDevice();
 		if (!device) return false;
 		auto impl = std::make_unique<Impl>();
@@ -48,7 +57,7 @@ namespace Funke {
 			FNK_CORE_ERROR_TAG("FullscreenEffect", "{}", error);
 			return false;
 		}
-		wgpu::BindGroupLayoutEntry entries[3]{};
+		wgpu::BindGroupLayoutEntry entries[3 + k_MaxExtraTextures]{};
 		entries[0].binding = 0;
 		entries[0].visibility = wgpu::ShaderStage::Fragment;
 		entries[0].texture.sampleType = wgpu::TextureSampleType::Float;
@@ -60,8 +69,15 @@ namespace Funke {
 		entries[2].visibility = wgpu::ShaderStage::Fragment;
 		entries[2].buffer.type = wgpu::BufferBindingType::Uniform;
 		entries[2].buffer.minBindingSize = uniformBytes;
+		for (uint32_t i = 0; i < extraTextures; ++i) {
+			auto& entry = entries[3 + i];
+			entry.binding = 3 + i;
+			entry.visibility = wgpu::ShaderStage::Fragment;
+			entry.texture.sampleType = wgpu::TextureSampleType::Float;
+			entry.texture.viewDimension = wgpu::TextureViewDimension::e2D;
+		}
 		wgpu::BindGroupLayoutDescriptor layoutDesc{};
-		layoutDesc.entryCount = 3;
+		layoutDesc.entryCount = 3 + extraTextures;
 		layoutDesc.entries = entries;
 		impl->Layout = device.CreateBindGroupLayout(&layoutDesc);
 		wgpu::PipelineLayoutDescriptor pipelineLayoutDesc{};
@@ -110,13 +126,19 @@ namespace Funke {
 		samplerDesc.mipmapFilter = wgpu::MipmapFilterMode::Nearest;
 		impl->Sampler = device.CreateSampler(&samplerDesc);
 		impl->UniformBytes = uniformBytes;
+		impl->ExtraTextures = extraTextures;
 		m_Impl = std::move(impl);
 		return true;
 	}
 
 	const Framebuffer* FullscreenEffect::Render(const Framebuffer& source, const void* uniforms, size_t uniformBytes) {
+		return Render(source, {}, uniforms, uniformBytes);
+	}
+
+	const Framebuffer* FullscreenEffect::Render(const Framebuffer& source, std::span<const Framebuffer* const> extras,
+		const void* uniforms, size_t uniformBytes) {
 		if (!IsInitialized() || !uniforms || uniformBytes != m_Impl->UniformBytes || !source.IsValid()
-			|| source.GetSampleCount() != 1 || &source == &m_Impl->Output) return nullptr;
+			|| source.GetSampleCount() != 1 || &source == &m_Impl->Output || extras.size() > m_Impl->ExtraTextures) return nullptr;
 		if (!m_Impl->Output.Recreate(source.GetWidth(), source.GetHeight(), TextureFormat::RGBA16F)) return nullptr;
 		const auto input = WebGPUBackend::LookupFramebufferByFboId(source.GetBackendId());
 		const auto output = WebGPUBackend::LookupFramebufferByFboId(m_Impl->Output.GetBackendId());
@@ -125,7 +147,7 @@ namespace Funke {
 		WebGPUBackend::FlushCommands();
 		const auto device = WebGPUBackend::GetDevice();
 		WebGPUBackend::GetQueue().WriteBuffer(m_Impl->Uniforms, 0, uniforms, uniformBytes);
-		wgpu::BindGroupEntry entries[3]{};
+		wgpu::BindGroupEntry entries[3 + k_MaxExtraTextures]{};
 		entries[0].binding = 0;
 		entries[0].textureView = input.ColorView;
 		entries[1].binding = 1;
@@ -133,9 +155,18 @@ namespace Funke {
 		entries[2].binding = 2;
 		entries[2].buffer = m_Impl->Uniforms;
 		entries[2].size = uniformBytes;
+		for (uint32_t i = 0; i < m_Impl->ExtraTextures; ++i) {
+			const Framebuffer* extra = i < extras.size() ? extras[i] : nullptr;
+			if (extra && (!extra->IsValid() || extra == &m_Impl->Output || extra->GetSampleCount() != 1
+				|| extra->GetWidth() != source.GetWidth() || extra->GetHeight() != source.GetHeight())) return nullptr;
+			const auto view = extra ? WebGPUBackend::LookupFramebufferByFboId(extra->GetBackendId()) : input;
+			if (!view.Valid) return nullptr;
+			entries[3 + i].binding = 3 + i;
+			entries[3 + i].textureView = view.ColorView;
+		}
 		wgpu::BindGroupDescriptor bindDesc{};
 		bindDesc.layout = m_Impl->Layout;
-		bindDesc.entryCount = 3;
+		bindDesc.entryCount = 3 + m_Impl->ExtraTextures;
 		bindDesc.entries = entries;
 		const auto bindings = device.CreateBindGroup(&bindDesc);
 		wgpu::RenderPassColorAttachment color{};

@@ -117,14 +117,16 @@ namespace Funke {
 	}
 
 	std::vector<EntityHandle> ImGuiEditorLayer::GetSelectedEntities(const Scene& scene) const {
-		// Dedup via hash set; old std::find was O(N²) at 25k-entity selections.
+		// Selection mutations maintain the membership set. Only restored lists with
+		// duplicate or null entries need a second set to preserve first occurrence.
 		std::vector<EntityHandle> entities;
 		entities.reserve(m_SelectedEntities.size());
 		std::unordered_set<EntityHandle> seen;
-		seen.reserve(m_SelectedEntities.size());
+		const bool unique = m_SelectedEntitySet.size() == m_SelectedEntities.size();
+		if (!unique) seen.reserve(m_SelectedEntities.size());
 		for (EntityHandle entity : m_SelectedEntities) {
 			if (entity == entt::null || !scene.IsValid(entity)) continue;
-			if (seen.insert(entity).second) {
+			if (unique || seen.insert(entity).second) {
 				entities.push_back(entity);
 			}
 		}
@@ -212,26 +214,10 @@ namespace Funke {
 
 		int anchorIndex = m_LastEntitySelectionIndex;
 		if (anchorIndex < 0 || anchorIndex >= static_cast<int>(order.size())) {
-			for (int i = 0; i < static_cast<int>(order.size()); ++i) {
-				if (order[static_cast<std::size_t>(i)] == m_SelectedEntity) {
-					anchorIndex = i;
-					break;
-				}
-			}
-		}
-		if (anchorIndex < 0 || anchorIndex >= static_cast<int>(order.size())) {
-			for (EntityHandle selected : m_SelectedEntities) {
-				for (int i = 0; i < static_cast<int>(order.size()); ++i) {
-					if (order[static_cast<std::size_t>(i)] == selected) {
-						anchorIndex = i;
-						break;
-					}
-				}
-				if (anchorIndex >= 0) break;
-			}
+			anchorIndex = SceneHierarchyState::FindSelectionRow(scene, order, m_SelectedEntity, m_SelectedEntities);
 		}
 
-		if (anchorIndex < 0 || anchorIndex >= static_cast<int>(order.size())) {
+		if (anchorIndex < 0) {
 			SetSingleEntitySelection(order[static_cast<std::size_t>(index)], index);
 			return;
 		}

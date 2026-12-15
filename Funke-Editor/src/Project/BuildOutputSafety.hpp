@@ -11,6 +11,14 @@
 
 namespace Funke::BuildOutputSafety {
 
+	inline bool IsNativeScriptInput(std::filesystem::path path) {
+		auto extension = path.extension().string();
+		if (extension == ".meta") extension = path.stem().extension().string();
+		std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+		return extension == ".cpp" || extension == ".cc" || extension == ".cxx" || extension == ".c"
+			|| extension == ".hpp" || extension == ".h" || extension == ".hxx" || extension == ".hh" || extension == ".inl";
+	}
+
 	inline bool ShouldStageUserAssemblyArtifact(const std::filesystem::path& path, bool debugSymbols) {
 		const auto filename = path.filename().string();
 		// The runtime payload supplies ScriptCore; copy-local authoring binaries may use another configuration.

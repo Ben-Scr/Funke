@@ -10,6 +10,9 @@ async function main() {
   catch { playwright = require('playwright-core'); }
   const messages = [];
   const errors = [];
+  // Milliseconds from navigation start to the first console line containing each marker (QAL-021 cold start).
+  const markerSeenMs = {};
+  let navigationStart = 0;
   let browser;
   let page;
   try {
@@ -31,6 +34,8 @@ async function main() {
       const expected = message.type() === 'error' && allowed(message.text());
       messages.push(`[${expected ? 'expected-error' : message.type()}] ${expected ? message.text().replace(/\[(error|critical)\]/gi, '[expected]') : message.text()}`);
       if (message.type() === 'error' && !expected) errors.push(message.text());
+      for (const marker of options.markers)
+        if (!(marker in markerSeenMs) && message.text().includes(marker)) markerSeenMs[marker] = Date.now() - navigationStart;
     });
     page.on('pageerror', error => errors.push(error.message));
     page.on('crash', () => errors.push('Browser renderer crashed.'));
@@ -38,6 +43,7 @@ async function main() {
       if (response.status() >= 400 && !new URL(response.url()).pathname.endsWith('/favicon.ico'))
         errors.push(`HTTP ${response.status()}: ${response.url()}`);
     });
+    navigationStart = Date.now();
     await page.goto(options.url, { waitUntil: 'domcontentloaded', timeout: options.timeout * 1000 });
     // Recorded so a pass on SwiftShader/WARP is labelled software, never taken as hardware GPU evidence.
     const adapter = await page.evaluate(async () => {
@@ -62,6 +68,7 @@ async function main() {
       if (options.markers.every(marker => messages.some(message => message.includes(marker)))) {
         readySince ||= Date.now();
         if (Date.now() - readySince >= options.settle * 1000) {
+          if (options.collectMetrics) await collectMetrics(browser, page, options.output, markerSeenMs);
           await page.locator('#canvas').screenshot({ path: path.join(options.output, 'game.png') });
           if (errors.length) throw new Error(errors.join('\n'));
           return;
@@ -76,6 +83,31 @@ async function main() {
       await page.screenshot({ path: path.join(options.output, 'failure.png') }).catch(() => {});
     if (browser) await browser.close();
   }
+}
+
+// QAL-021: memory and CPU of the page once the markers appeared. The wasm heap only grows, so its size is the peak.
+async function collectMetrics(browser, page, output, markerSeenMs) {
+  const result = { markerSeenMs };
+  result.page = await page.evaluate(() => {
+    let wasmMemoryBytes = null;
+    for (let id = 0; id < 4 && wasmMemoryBytes === null; id++) {
+      try { wasmMemoryBytes = globalThis.getDotnetRuntime?.(id)?.Module?.HEAPU8?.length ?? null; } catch { }
+    }
+    const memory = performance.memory || {};
+    return { wasmMemoryBytes, jsHeapUsedBytes: memory.usedJSHeapSize ?? null, jsHeapTotalBytes: memory.totalJSHeapSize ?? null,
+             crossOriginIsolated: globalThis.crossOriginIsolated === true, userAgent: navigator.userAgent,
+             hardwareConcurrency: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory ?? null };
+  });
+  try {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Performance.enable');
+    result.cdp = Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
+  } catch (error) { result.cdpError = String(error); }
+  try {
+    const session = await browser.newBrowserCDPSession();
+    result.processes = (await session.send('SystemInfo.getProcessInfo')).processInfo;
+  } catch (error) { result.processError = String(error); }
+  fs.writeFileSync(path.join(output, 'metrics.json'), JSON.stringify(result, null, 2));
 }
 
 main().catch(error => { console.error(error.stack || String(error)); process.exitCode = 1; });

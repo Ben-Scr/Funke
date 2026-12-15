@@ -12,6 +12,7 @@
 
 namespace Funke {
 	struct Collision2D;
+	class Scene;
 
 	class FUNKE_API Collider2D {
 	public:
@@ -103,7 +104,29 @@ namespace Funke {
 		int m_GroupIndex{ 0 };
 		bool m_Sensor{ false };
 		bool m_RegisterContacts{ false };
+
+		// Compound part: the ancestor whose Rigidbody2D body (m_BodyId) holds this collider's shapes, and this entity's
+		// pose in that body's frame. Null owner = the collider is on its own entity's body.
+		EntityHandle m_CompoundOwner{ entt::null };
+		Vec2 m_FramePosition{ 0.0f, 0.0f };
+		float m_FrameRotation{ 0.0f };
+		Vec2 m_FrameScale{ 1.0f, 1.0f };   // the entity's world scale, which sizes the shapes
+
+		bool IsCompoundPart() const { return m_CompoundOwner != entt::null; }
+		// The Rigidbody2D of the body this collider sits on: its own entity's, or the compound owner's.
+		Rigidbody2DComponent* FindBodyRigidbody(const Scene& scene) const;
+		// Re-assert a pinned mass on that body after its shapes changed.
+		void ApplyBodyMass(const Scene& scene) const;
 	protected:
+		// Scale that sizes the shapes: the compound frame's, else the entity's world scale.
+		Vec2 GetShapeScale(const Transform2DComponent& tr) const;
+		// Entity-frame point/rotation to the body frame (identity unless this is a compound part).
+		b2Vec2 ToBodyFrame(const Vec2& point) const;
+		Vec2 FromBodyFrame(const b2Vec2& point) const;
+		b2Rot GetFrameRot() const;
+		// Destroys only this collider's shapes on the owner's body and forgets the owner.
+		void ReleaseCompoundPart();
+
 		// Shapes besides m_ShapeId that belong to this collider (a decomposed polygon); setters apply to them too.
 		virtual int GetExtraShapes(const b2ShapeId*& outShapes) const { outShapes = nullptr; return 0; }
 	private:
@@ -114,5 +137,6 @@ namespace Funke {
 
 		friend class Physics2D;
 		friend class PhysicsSystem2D;
+		friend class CompoundColliders2D;
 	};
 }

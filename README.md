@@ -16,6 +16,8 @@ Create a native C++ script in the Asset Browser, attach it to an entity, and exp
 
 ## Explore a game
 
+Open **[Bell Run](Examples/BellRun/README.md)** from this repository to try a small 3D physics game. Roll along a pier, ring three hinged bells and light the lighthouse. The sample includes the editable Blender source and a guide to the scene and scripts.
+
 The Launcher's **Asset Library** includes projects you can open in the editor and inspect:
 
 - **[NeonStack](https://github.com/Ben-Scr/Funke-AssetLibrary/releases/tag/neon-stack-1.0.0)** — a falling-block puzzle game presented as a 3D scene.

@@ -1336,6 +1336,32 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, float*, float*, float*, int, uint*, int, int> Mesh2D_GetData;
     public delegate* unmanaged<ulong, int> Mesh2D_Destroy;
     public delegate* unmanaged<ulong, ulong> Mesh2D_CreateCopy;
+    // Video files (VideoPlayers); flag layouts in ScriptGlue.hpp.
+    public delegate* unmanaged<byte*, uint> VideoPlayer_Open;
+    public delegate* unmanaged<uint, void> VideoPlayer_Close;
+    public delegate* unmanaged<uint, int> VideoPlayer_Play;
+    public delegate* unmanaged<uint, void> VideoPlayer_Pause;
+    public delegate* unmanaged<uint, void> VideoPlayer_Stop;
+    public delegate* unmanaged<uint, int*, int*, float*, int*, int> VideoPlayer_GetInfo;
+    public delegate* unmanaged<uint, float*, int> VideoPlayer_GetState;
+    public delegate* unmanaged<uint, float, void> VideoPlayer_Seek;
+    public delegate* unmanaged<uint, float, void> VideoPlayer_SetVolume;
+    public delegate* unmanaged<uint, float> VideoPlayer_GetVolume;
+    public delegate* unmanaged<uint, int, void> VideoPlayer_SetLoop;
+    public delegate* unmanaged<uint, ulong> VideoPlayer_GetTexture;
+    public delegate* unmanaged<byte*, uint> VideoPlayer_OpenAudio;
+    public delegate* unmanaged<ulong, int, float*, int, int> Joint3D_Get;
+    public delegate* unmanaged<ulong, int, float*, int, void> Joint3D_Set;
+    public delegate* unmanaged<ulong, int, ulong> Joint3D_GetConnectedBody;
+    public delegate* unmanaged<ulong, int, ulong, void> Joint3D_SetConnectedBody;
+    public delegate* unmanaged<ulong, int, float*, int, void> Joint3D_GetState;
+    public delegate* unmanaged<ulong, int, int, float*, int, int> Camera_ExchangeOutput;
+    public delegate* unmanaged<int, float, float, ulong> Camera_FindAt;
+    public delegate* unmanaged<float, float, float, float, float, ulong*, float*, int> Physics2D_RaycastCollider;
+    // Controller identity per slot; string fields in ScriptGlue.hpp.
+    public delegate* unmanaged<int, uint> Input_GetGamepadInstanceId;
+    public delegate* unmanaged<int, int, byte*, int, int> Input_GetGamepadDeviceStringBuffer;
+    public delegate* unmanaged<int, uint> Input_GetGamepadVendorProduct;
 
 }
 

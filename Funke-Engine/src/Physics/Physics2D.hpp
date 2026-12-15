@@ -16,8 +16,9 @@ namespace Funke {
 
 namespace Funke {
 	struct PhysicsBodyRef2D {
-		EntityHandle entity = entt::null;
+		EntityHandle entity = entt::null;       // the body's entity (the owner of a compound body)
 		Scene* scene = nullptr;
+		EntityHandle collider = entt::null;     // the entity whose collider matched
 	};
 
 	class FUNKE_API Physics2D {

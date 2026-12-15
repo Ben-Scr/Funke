@@ -52,6 +52,52 @@ The loopback administrative share `\\localhost\C$` was reachable from the agent 
 - Download and archive suite with its fixtures on the share: 32 passed and 4 skipped in 83 s. The skips are the three POSIX-only cases and the junction case, because a junction cannot be created through SMB.
 - Editor harness with the project on the share: **blocked**. Installing release A already fails at package workspace generation. `premake5` 5.0.0-beta5 cannot create folders under `//localhost/C$/...` (`unable to write file to .../FunkeProjectPackages.sln`). If that folder is created first, the next generated folder fails in the same way. As a result, no package with a build step can be installed or updated in a project on a UNC path. The install rollback restored the project: no package folder, no lock, an unchanged package list and no build outputs. Mapped network drive letters were not tested.
 
+## Recheck on 13 December 2026
+
+Windows x64 Release, `1761d7f6` plus the working changes. Editor, CLI, PackageTool, ScriptCore and ScriptCompiler were built before concurrent work began moving the package and project sources from `Funke-Engine` to `Funke-Tooling`. That move is not covered by this recheck.
+
+- `python scripts/ci/package_update_rollback_test.py`: passed (`bin-int/_agent/qal028/run-1213-win`, 67.3 s). All 8 failure scenarios restored release A, and game scripts still compiled after each one. The valid update then installed 2.0.0 and changed the assembly, with no backup left behind.
+- `scripts\dev\Test.ps1 -Suite Editor` with the build-output, package-installer and `PackageUpdateTransaction` cases: 42 of 42 passed.
+- `python -m unittest scripts.ci.package_download_adversarial_test`: 33 passed, 3 skipped (POSIX-only), 73.7 s.
+- UNC: `premake5 --file=premake/project-packages.lua --funke-project=<project on \\localhost\C$> vs2022` still fails with `unable to write file to '//localhost/C$/.../FunkeProjectPackages.sln'`. The result is the same for backslash and forward-slash input because premake normalizes both forms. The editor harness on a UNC project stays blocked.
+- POSIX editor rollback: **still blocked**. A Linux build of the current tree was attempted in WSL (a copy that reused `~/Index`'s Dawn and SDL artifacts, which have the same pins). It failed because the copy caught the package sources mid-move to `Funke-Tooling`. A second sync was aborted, and the host disk was too full to try again. The editor rollback has not run on Linux or macOS.
+
+## Recheck on 14 December 2026
+
+Windows x64 Release, `bd62b08e` plus the working changes, after editor-only code moved to `Funke-Tooling` (`ProjectTooling::`). `scripts\dev\Build.ps1 Editor,CLI,PackageTool,ScriptCore,ScriptCompiler`, then `Build.ps1 Editor` again after the fixes below. All registries were loopback fixtures.
+
+### Fixed
+
+- **Package workspaces could not be generated on a UNC path.** premake 5.0.0-beta5's `os.mkdir` drops the leading `//` of a UNC path. It creates `\\host\share\dir` as `<current drive>:\host\share\dir` and still returns true, so the next file write fails with `unable to write file`. Earlier runs had left an empty `C:\localhost\C$\...` tree this way; it has been removed. `os.isdir` and file writes handle UNC paths correctly. `premake/compat.lua` now replaces `os.mkdir` on Windows for UNC paths (`\\host\...` or `//host/...`, not `\\?\` or `\\.\`) with `cmd mkdir` and checks the result with `os.isdir`. Paths that contain `%` or `"` are refused. The workspace is still generated in place, so its paths are unchanged.
+- **On a mapped drive, every C# recompile fell back to a separate `dotnet build`.** The editor passed `std::filesystem::canonical(<game>.csproj)` to the in-process compiler. On Windows that resolves `Q:` to `\\localhost\C$`, while the output path kept `Q:`. `CompilerHost` refused every compile because the MSBuild output differed from the editor's (25 times in one harness run), and the extra build ran alongside package rollbacks. In that run the `lock-write-failure` scenario rebuilt release A with different bytes. `ScriptBuiltInHosts.cpp` now uses `absolute().lexically_normal()`, which is the form the output path already used.
+
+### Executed evidence
+
+| Run | Project location | Result |
+|---|---|---|
+| `run-1214-win4` | `bin-int/_agent/qal028/` (local) | 8 of 8 restored, valid update passed, 60.7 s |
+| `run-1214-unc2` | `\\localhost\C$\...\qal028\` | 8 of 8 restored, valid update passed, 83.7 s |
+| `run-1214-mapped` | `Q:` = `net use Q: \\localhost\C$ /persistent:no` | 7 of 8. `lock-write-failure` restored sources, lock and references, but rebuilt A's DLL with different bytes; 25 compiler fallbacks (before the `ScriptBuiltInHosts` fix) |
+| `run-1214-mapped2` | same mapping, after the fix | 8 of 8 restored, valid update passed, 98.6 s, no compiler fallback |
+| `run-1214-win5` | local, final harness and build | 8 of 8 restored, valid update passed, no compiler fallback, 95.2 s |
+
+Commands: `python scripts/ci/package_update_rollback_test.py --root <dir>` with `<dir>` local, `\\localhost\C$\Users\...\bin-int\_agent\qal028\run-1214-unc2` or `Q:\Users\...\run-1214-mapped2`. Neither the UNC share nor the drive mapping needed elevation. The mapping was removed afterwards with `net use Q: /delete`. `/persistent:no` also changes the user's sticky `net use` default, so it was set back with `net use /persistent:yes`.
+
+Earlier runs that day (`run-1214-win` to `run-1214-win3`, `run-1214-unc`) failed because concurrent sessions rebuilt `Funke-ScriptCore` during the run. Hot reload was then refused, or the rollback rebuilt A against the new ScriptCore. They show no rollback defect. If `bin/<cfg>/Funke-ScriptCore/Funke-ScriptCore.dll` differs from the copy in `Funke-Editor/`, run `Build.ps1 ScriptCore` before the harness.
+
+Harness changes: `--root` is no longer resolved (`Path.resolve()` turned a mapped or subst drive back into its target). A run now fails with `script-compiler-path-mismatch` if the editor log reports that the in-process compiler refused the project path.
+
+Tests:
+
+- `python -m unittest scripts.ci.test_premake_unc_paths` (new): generates a package workspace through `\\localhost\<drive>$` with backslash and forward-slash paths. It checks for the `.sln` and `.csproj` and that nothing was created under `<drive>:\localhost`. 2 of 2 passed. Both fail with the earlier `compat.lua`. The test is skipped if the share is unreachable.
+- `scripts.ci.test_native_abi_metadata` and `scripts.ci.test_macos_premake` (they use `compat.lua`): passed.
+- `scripts\dev\Test.ps1 -Suite Editor -Filter "*ackage*,Build output*,Game exports*"`: 33 of 33 passed.
+
+### Still open
+
+- **Linux and macOS editor rollback: not run.** The host had 6.5 GB free. A Linux build of the current tree in WSL needs a full engine build in the WSL disk on the same drive, which an earlier attempt filled. No macOS machine is available.
+- The mapped-drive check used a mapping of the local admin share, not a remote SMB server.
+
 ## Remaining risks
 
 - Updating a native package that is already loaded was not exercised. Its DLL stays locked while the editor runs, so the package build is expected to fail and roll back, and release B would only apply after a restart.

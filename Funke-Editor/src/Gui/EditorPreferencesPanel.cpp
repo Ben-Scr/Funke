@@ -62,7 +62,7 @@ namespace Funke {
 				const ImVec2 max(offset.x + (pane.Position.x + pane.Size.x) * extent.x - gap,
 					offset.y + (pane.Position.y + pane.Size.y) * extent.y - gap);
 				if (max.x <= min.x || max.y <= min.y) continue;
-				const ImU32 color = pane.Central ? ImGui::GetColorU32(EditorTheme::Colors::ActiveToggle())
+				const ImU32 color = pane.Central ? ImGui::GetColorU32(EditorTheme::Colors::RowSelection())
 					: ImGui::GetColorU32(ImGuiCol_FrameBg);
 				drawList->AddRectFilled(min, max, color, std::min(font * 0.1f, (max.x - min.x) * 0.2f));
 				if (max.x - min.x > font && max.y - min.y > font * 0.6f) {
@@ -126,8 +126,11 @@ namespace Funke {
 			const char* const labels[4] = { "Light", "Dark", "System", "Custom" };
 			int current = 0;
 			for (int i = 0; i < 4; ++i) if (modes[i] == currentMode) current = i;
+			ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
 			const auto chosen = ThemePicker::Dropdown("##EditorTheme", static_cast<ThemePicker::Mode>(current),
 				[](const char* icon, int size) { return EditorIcons::Get(icon, size); }, labels);
+			ImGui::PopStyleColor(2);
 			return modes[static_cast<int>(chosen)];
 		}
 
@@ -572,12 +575,8 @@ namespace Funke {
 				EditorUI::Tooltip(preset.Name);
 				const float actionsY = footerY + (stacked ? frame : 0.0f);
 				ImGui::SetCursorScreenPos(ImVec2(origin.x + width - padding - frame - style.ItemSpacing.x - loadWidth, actionsY));
-				if (active) {
-					ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Colors::ActiveToggle());
-					ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Colors::Highlight());
-				}
-				const bool load = EditorUI::Button(active ? "Active" : "Load", EditorUI::ButtonVariant::Default, ImVec2(loadWidth, frame));
-				if (active) ImGui::PopStyleColor(2);
+				const auto variant = active ? EditorUI::ButtonVariant::Selected : EditorUI::ButtonVariant::Default;
+				const bool load = EditorUI::Button(active ? "Active" : "Load", variant, ImVec2(loadWidth, frame));
 				EditorUI::Tooltip(active ? "Last saved or loaded preset. Click to restore its saved arrangement." : "Load this layout.");
 				if (load) m_LayoutError = ImGuiContextLayer::LoadLayoutPreset(preset.Name) ? "" : "Could not load layout preset.";
 				ImGui::SameLine(0, style.ItemSpacing.x);

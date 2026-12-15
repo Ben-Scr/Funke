@@ -76,6 +76,9 @@ namespace Funke {
 
 		// Drain the queue while waiting: blocking here with queued work risks fork-join deadlock when all workers wait on each other.
 		using namespace std::chrono_literals;
+#if defined(FNK_PLATFORM_WINDOWS)
+		int spins = 192;
+#endif
 		for (;;) {
 			if (block->Done.load(std::memory_order_acquire)) return;
 
@@ -83,6 +86,15 @@ namespace Funke {
 				continue;
 			}
 
+#if defined(FNK_PLATFORM_WINDOWS)
+			// A worker often already has the last partition. Give it a short chance to
+			// publish completion before paying for a kernel wait and wakeup.
+			while (spins > 0) {
+				--spins;
+				if (block->Done.load(std::memory_order_acquire)) return;
+				YieldProcessor();
+			}
+#endif
 			// Queue is empty but our handle isn't done yet. Brief
 			// timed-wait on the completion cv so we don't burn a core,
 			// then re-check (in case a job is enqueued during the wait).

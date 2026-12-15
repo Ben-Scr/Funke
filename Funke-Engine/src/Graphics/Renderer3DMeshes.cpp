@@ -1,0 +1,1185 @@
+#include "pch.hpp"
+#include "Graphics/Renderer3D.hpp"
+#include "Graphics/Renderer3DInternal.hpp"
+#include "Scene/EditorVisibility.hpp"
+#include "Diagnostics/DebugStats.hpp"
+#include "Components/General/HierarchyComponent.hpp"
+#include "Components/General/Transform3DComponent.hpp"
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Tags.hpp"
+#include "Core/Application.hpp"
+#include "Core/Time.hpp"
+#include "Graphics/CustomShaderLibrary.hpp"
+#include "Graphics/FramebufferCache.hpp"
+#include "Graphics/RenderApi.hpp"
+#include "Graphics/SurfacePick3D.hpp"
+#include "Graphics/TextureManager.hpp"
+#include "Jobs/ParallelFor.hpp"
+#include "Profiling/Profiler.hpp"
+#include "Profiling/GpuTimer.hpp"
+#include "Scene/EntityPicker3D.hpp"
+#include "Scene/Scene.hpp"
+#include "Systems/SkinnedMeshAnimationSystem.hpp"
+#include "Systems/Transform3DHierarchySystem.hpp"
+#include <glm/gtc/constants.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <cstdlib>
+#include <cstring>
+#include <bit>
+#include <limits>
+#include <optional>
+
+namespace Funke {
+	using namespace Renderer3DDetail;
+
+	namespace {
+		uint64_t MakeDrawKey(size_t mesh, bool castsShadow, uint32_t textureSlot) {
+			return (static_cast<uint64_t>(mesh) << 40) | (static_cast<uint64_t>(castsShadow ? 0 : 1) << 32) | textureSlot;
+		}
+		size_t KeyMesh(uint64_t key) { return static_cast<size_t>(key >> 40); }
+		bool KeyCastsShadow(uint64_t key) { return ((key >> 32) & 1) == 0; }
+		// Bit 33: outside the camera frustum, drawn only into the shadow map.
+		constexpr uint64_t k_KeyHiddenBit = uint64_t(1) << 33;
+		bool KeyHidden(uint64_t key) { return (key & k_KeyHiddenBit) != 0; }
+
+		uint32_t KeyTextureSlot(uint64_t key) { return static_cast<uint32_t>(key & 0xFFFFFFFFu); }
+	}
+
+	// What the surface pick reuses from the RenderMeshes call that just drew the view.
+	struct Renderer3D::SurfacePickFrame {
+		uint32_t TargetWidth;
+		uint32_t TargetHeight;
+		const FrameUniforms& Frame;
+		const wgpu::BindGroup& FrameGroup;
+		const Camera3DView& View;
+	};
+
+	void Renderer3D::RenderMeshes(Scene& scene, const Camera3DView& view) {
+		GpuState& gpu = *m_Gpu;
+		const entt::registry& registry = scene.GetRegistry();
+		const auto meshes = registry.view<const MeshRendererComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+		const auto skinned = registry.view<const SkinnedMeshRendererComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+		if (meshes.begin() == meshes.end() && skinned.begin() == skinned.end()) return;
+		if (gpu.MeshSubmitSerial == WebGPUBackend::GetFrameSubmitSerial()) WebGPUBackend::FlushCommands();
+		wgpu::Device device = WebGPUBackend::GetDevice();
+		if (!device) return;
+		// Editor Triangle/Mixed draw modes: black edges instead of shaded surfaces, depth tested against what is already drawn.
+		const bool wireframe = RenderApi::GetPolygonMode() == PolygonMode::Wireframe;
+		const glm::vec3 origin = view.RenderOrigin();
+        const glm::mat4 relativeView = view.RelativeView(origin);
+        const glm::vec3 cameraPosition = view.RelativePosition(origin);
+        const FrustumPlanes cameraFrustum = ExtractFrustum(view.Projection * relativeView);
+		const SceneLighting lighting = m_ViewOptions.Lighting
+			? CollectLights(registry, cameraPosition, cameraFrustum, m_Settings.MaxLights, origin) : SceneLighting{};
+		const uint32_t shadowResolution = m_ViewOptions.Shadows && m_ViewOptions.Lighting
+			? std::min(GetShadowMapResolution(m_Settings.ShadowQuality), WebGPUBackend::GetMaxTextureDimension2D()) : 0;
+		const bool shadowsEnabled = !wireframe && shadowResolution > 0 && lighting.ShadowedLight >= 0;
+		const Lighting3D::ShadowAtlasLayout shadowAtlas = Lighting3D::GetShadowAtlasLayout(shadowResolution, m_Settings.ShadowCascades);
+		const Lighting3D::ShadowCascadeSet cascades = shadowsEnabled
+			? Lighting3D::ComputeShadowCascades(relativeView, view.Projection,
+				lighting.Selected[static_cast<size_t>(lighting.ShadowedLight)].Direction, m_Settings.ShadowDistance,
+				m_Settings.ShadowCascades, shadowAtlas.TileSize, glm::dvec3(origin)) : Lighting3D::ShadowCascadeSet{};
+		const size_t cascadeCount = static_cast<size_t>(cascades.Count);
+		std::array<FrustumPlanes, Lighting3D::k_MaxShadowCascades> candidateShadowFrustums;
+		for (size_t i = 0; i < cascadeCount; ++i) candidateShadowFrustums[i] = ExtractFrustum(cascades.Cascades[i].ViewProjection);
+
+		// Point/spot shadows: the per-view tile budget of their own atlas, nearest lights first.
+		const Lighting3D::ShadowAtlasLayout localAtlas = Lighting3D::GetLocalShadowAtlasLayout(
+			wireframe ? 0u : shadowResolution, WebGPUBackend::GetMaxTextureDimension2D());
+		const Lighting3D::LocalShadowBudget localBudget = localAtlas.TileSize > 0
+			? Lighting3D::AllocateLocalShadows(lighting.Selected) : Lighting3D::LocalShadowBudget{};
+		const size_t localTileCount = static_cast<size_t>(localBudget.TilesUsed);
+		LocalShadowUniforms localShadows{};
+		std::array<glm::mat4, k_LocalShadowTiles> localTileMatrices{};
+		std::array<FrustumPlanes, k_LocalShadowTiles> localShadowFrustums;
+		for (const Lighting3D::LocalShadowAssignment& assignment : localBudget.Assigned) {
+			const Lighting3D::LightCandidate& light = lighting.Selected[static_cast<size_t>(assignment.Light)];
+			for (int face = 0; face < assignment.TileCount; ++face) {
+				const int tile = assignment.FirstTile + face;
+				const size_t slot = static_cast<size_t>(tile);
+				const Lighting3D::LocalShadowView tileView = light.Type == Lighting3D::LightType::Point
+					? Lighting3D::ComputePointShadowView(light.Position, face, light.ShadowNearPlane, light.Range, localAtlas.TileSize)
+					: Lighting3D::ComputeSpotShadowView(light.Position, light.Direction, light.CosOuter, light.ShadowNearPlane, light.Range, localAtlas.TileSize);
+				const float bias = std::max(light.ShadowBias, 0.0f);
+				localTileMatrices[slot] = tileView.ViewProjection;
+				localShadowFrustums[slot] = ExtractFrustum(tileView.ViewProjection);
+				localShadows.Matrices[slot] = Lighting3D::ToShadowAtlasMatrix(tileView.ViewProjection, localAtlas, tile);
+				localShadows.Rects[slot] = Lighting3D::GetShadowAtlasTileRect(localAtlas, tile);
+				localShadows.Params[slot] = glm::vec4(tileView.TexelSizePerDistance, bias, bias * 1.5f, 0.0f);
+			}
+		}
+		if (localAtlas.TileSize > 0) {
+			localShadows.Atlas = glm::vec4(1.0f / static_cast<float>(localAtlas.Width), 1.0f / static_cast<float>(localAtlas.Height),
+				static_cast<float>(localTileCount), 0.0f);
+		}
+		m_LocalShadowStats = { static_cast<uint32_t>(localBudget.Requested), static_cast<uint32_t>(localBudget.Assigned.size()),
+			static_cast<uint32_t>(localBudget.Dropped), static_cast<uint32_t>(localBudget.TilesUsed), localAtlas.TileSize };
+		FUNKE_PROFILE_VALUE("Renderer3D.LocalShadowTiles", float(localBudget.TilesUsed));
+		FUNKE_PROFILE_VALUE("Renderer3D.LocalShadowsDropped", float(localBudget.Dropped));
+		if (static_cast<uint32_t>(localBudget.Dropped) != m_ReportedLocalShadowDrops) {
+			m_ReportedLocalShadowDrops = static_cast<uint32_t>(localBudget.Dropped);
+			if (localBudget.Dropped > 0) {
+				FNK_CORE_WARN_TAG("Renderer3D", "{} of {} shadow-casting point/spot lights exceed the shadow budget ({} tiles: point light 6, spot light 1) and render without shadows; the nearest ones keep theirs",
+					localBudget.Dropped, localBudget.Requested, Lighting3D::k_LocalShadowTileBudget);
+			}
+		}
+
+		gpu.Instances.clear();
+		gpu.DrawItems.clear();
+		gpu.FrameTextures.clear();
+		ResetFrameLookup(gpu.FrameTextureSlots);
+		gpu.FrameMeshes.clear();
+		gpu.FrameSkinning.clear();
+		ResetFrameLookup(gpu.FrameMeshSlots);
+		gpu.FrameCustoms.clear();
+		ResetFrameLookup(gpu.FrameMaterials);
+		for (const auto& primitive : gpu.Meshes) gpu.FrameMeshes.push_back(&primitive);
+		// Shaded custom pipelines only: wireframe edges and the standard shader draw the undisplaced mesh.
+		const bool outline = view.Outline && view.Outline->Owner == &scene && view.Outline->Wireframe == wireframe;
+		bool hasOutline = false;
+		const bool surfacePick = !wireframe && m_SurfacePick && m_SurfacePick->IsArmedFor(scene);
+		gpu.PickCandidates.clear();
+		EntityHandle submitEntity = entt::null;
+		bool anyCaster = false;
+		bool anyLocalCaster = false;
+		bool hadCandidates = false;
+		gpu.FrameSubmeshes.clear();
+		gpu.FrameSubmeshSlots.clear();
+		auto textureSlot = [&](wgpu::BindGroup group, bool doubleSided, bool backFacesFirst = false) {
+			const uint64_t key = reinterpret_cast<uintptr_t>(group.Get());
+			auto [it, inserted] = gpu.FrameTextureSlots.emplace(key, static_cast<uint32_t>(gpu.FrameTextures.size()));
+			if (inserted) gpu.FrameTextures.push_back({ group, doubleSided, backFacesFirst });
+			return it->second;
+		};
+
+		// Frame slot of a mesh asset's shared GPU copy; nullopt when it cannot draw.
+		auto customMeshSlot = [&](uint64_t guid, const MeshAsset& asset) -> std::optional<size_t> {
+			auto slot = gpu.FrameMeshSlots.find(guid);
+			if (slot == gpu.FrameMeshSlots.end()) {
+				const auto* buffers = gpu.ResolveCustomMesh(device, guid, asset, wireframe);
+				if (!buffers) return std::nullopt;
+				slot = gpu.FrameMeshSlots.emplace(guid, static_cast<uint32_t>(gpu.FrameMeshes.size())).first;
+				gpu.FrameMeshes.push_back(buffers);
+			}
+			return slot->second;
+		};
+
+        auto relativeWorld = [&](EntityHandle entity) {
+            glm::dmat4 world = Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity);
+            world[3] -= glm::dvec4(origin, 0.0);
+            return glm::mat4(world);
+        };
+		const auto* hierarchy = registry.storage<HierarchyComponent>();
+		bool parallelTransforms = JobSystem::CanParallelize(ParallelWorkload::Rendering3D) && (meshes.size_hint() >= 32768
+			|| (meshes.size_hint() >= 8192 && hierarchy && hierarchy->size() >= 8192));
+		if (parallelTransforms) {
+			gpu.PreparedTransforms.resize(meshes.size_hint());
+			size_t count = 0;
+			size_t parented = 0;
+			for (EntityHandle entity : meshes) {
+				gpu.PreparedTransforms[count++].Entity = entity;
+				if (hierarchy && hierarchy->contains(entity) && hierarchy->get(entity).Parent != entt::null) ++parented;
+			}
+			gpu.PreparedTransforms.resize(count);
+			parallelTransforms = count >= 32768 || parented >= 8192;
+			if (parallelTransforms) ParallelFor(0, count, [&](size_t i) {
+				auto& item = gpu.PreparedTransforms[i];
+				item.World = relativeWorld(item.Entity);
+				item.Normal = glm::transpose(glm::inverse(glm::mat3(item.World)));
+			}, 512);
+		}
+		gpu.SkinnedCandidates.clear();
+		gpu.PendingPoses.clear();
+		const auto now = std::chrono::steady_clock::now();
+		for (EntityHandle entity : skinned) {
+			if (EditorVisibility::IsHidden(registry, entity)) continue;
+			const auto& renderer = skinned.get<const SkinnedMeshRendererComponent>(entity);
+			const MeshAsset* asset = MeshLibrary::Get(renderer.Model);
+			if (!asset) continue;
+			auto* entry = asset->Skin ? &gpu.ResolveSkinnedPose({ &scene, static_cast<uint32_t>(entity) }, renderer, *asset, now) : nullptr;
+			gpu.SkinnedCandidates.push_back({ entity, &renderer, asset, entry });
+		}
+		// Cache insertion and asset resolution finish before workers touch individual pose entries.
+		gpu.EvaluatePendingPoses();
+        static const Material k_FallbackMaterial;
+
+		auto submit = [&](const glm::vec3& localMin, const glm::vec3& localMax, const glm::mat4& world,
+			uint64_t materialGuid, const Color& color, bool lit, bool castShadows, bool cullable, auto&& resolveMesh, const ImportedMeshMaterial* imported = nullptr, const MeshAsset* model = nullptr, uint64_t modelGuid = 0, const glm::mat3* normal = nullptr) {
+			anyCaster |= castShadows;
+			hadCandidates = true;
+			const Material* selectedMaterial = imported ? &imported->Surface : MaterialLibrary::Get(materialGuid);
+			auto [memo, firstUse] = gpu.FrameMaterials.try_emplace(reinterpret_cast<uintptr_t>(selectedMaterial ? selectedMaterial : &k_FallbackMaterial));
+			auto& prepared = memo->second;
+			if (firstUse) {
+				prepared.Value = selectedMaterial;
+				const Material* material = prepared.Value ? prepared.Value : &k_FallbackMaterial;
+				// A user shader replaces the standard one; its color input is the renderer's Color alone.
+				prepared.Program = material->Shader != 0 && m_ViewOptions.Lighting && m_ViewOptions.AllowsShader(material->Shader) && gpu.CustomBindings.IsInitialized()
+					? CustomShaderGpu::GetProgram(material->Shader, ShaderTarget::Mesh3D) : nullptr;
+				prepared.Transparent = prepared.Program ? prepared.Program->Description.Blend != ShaderBlend::Opaque
+					: material->Surface == MaterialSurface::Transparent;
+				prepared.WeightedBlended = !prepared.Program && IsWeightedBlended(*material);
+				prepared.ShadowOff = !prepared.Program && material->Surface == MaterialSurface::Transparent
+					&& material->TransparentShadows == TransparentShadowMode::None;
+				if (prepared.Program) {
+					prepared.Emissive.w = material->Fog ? 1.0f : 0.0f;
+				}
+				else {
+					prepared.Color = ToVec4(material->BaseColor);
+					prepared.Emissive = glm::vec4((material->LinearColorFactors ? glm::vec3(ToVec4(material->EmissiveColor)) : Lighting3D::SrgbToLinear(material->EmissiveColor)) * std::max(material->EmissiveIntensity, 0.0f),
+						material->Fog ? 1.0f : 0.0f);
+					prepared.Surface = { material->Metallic, material->Roughness, material->Lit ? 1.0f : 0.0f, static_cast<float>(material->Surface) };
+					prepared.UvTransform = { material->Tiling.x, material->Tiling.y, material->Offset.x, material->Offset.y };
+				}
+			}
+			const CustomShaderProgram* program = prepared.Program;
+
+			// Arvo: the world AABB of a transformed local box.
+			glm::vec3 localExtent = (localMax - localMin) * 0.5f;
+			if (program && program->Description.HasVertexFunction) {
+				cullable &= program->Description.Displacement > 0.0f;
+				localExtent += glm::vec3(program->Description.Displacement);
+			}
+			const glm::vec3 worldCenter = glm::vec3(world * glm::vec4((localMin + localMax) * 0.5f, 1.0f));
+			const glm::mat3 basis(world);
+			const glm::vec3 worldExtent = glm::abs(basis[0]) * localExtent.x + glm::abs(basis[1]) * localExtent.y
+				+ glm::abs(basis[2]) * localExtent.z;
+			if (prepared.ShadowOff) castShadows = false;
+			const MeshVisibility visibility = ClassifyMeshVisibility(cameraFrustum,
+				shadowsEnabled ? candidateShadowFrustums.data() : nullptr, cascadeCount, worldCenter, worldExtent, cullable, castShadows);
+			uint8_t localTiles = 0;
+			if (castShadows) {
+				for (size_t tile = 0; tile < localTileCount; ++tile) {
+					if (!cullable || IntersectsFrustum(localShadowFrustums[tile], worldCenter, worldExtent)) localTiles |= static_cast<uint8_t>(1u << tile);
+				}
+			}
+			if (!visibility.IsNeeded() && localTiles == 0) return;
+			const std::optional<size_t> meshIndex = resolveMesh();
+			if (!meshIndex) return;
+			if (!prepared.ResourcesResolved) {
+				const Material* material = prepared.Value ? prepared.Value : &k_FallbackMaterial;
+				if (program) {
+					prepared.Custom = static_cast<uint32_t>(gpu.FrameCustoms.size()) + 1;
+					gpu.FrameCustoms.push_back({ materialGuid, material, program, nullptr, nullptr });
+				}
+				else {
+					std::array<uint64_t, 5> textures{};
+					if (imported && model) {
+						const auto& images = gpu.ResolveModelTextures(modelGuid, *model);
+						for (size_t i = 0; i < textures.size(); ++i) {
+							const int32_t image = imported->Textures[i];
+							if (image >= 0 && static_cast<size_t>(image) < images.size() && images[image]) textures[i] = images[image]->GetHandle();
+						}
+					}
+					else {
+						const uint64_t ids[] = { material->BaseColorTexture, material->NormalTexture, material->MetallicRoughnessTexture, material->EmissiveTexture, material->OcclusionTexture };
+						for (size_t i = 0; i < textures.size(); ++i) {
+							if (ids[i] == 0) continue;
+							auto* texture = TextureManager::GetTexture(gpu.ResolveMaterialTexture(ids[i]));
+							if (texture && texture->IsValid()) textures[i] = texture->GetHandle();
+						}
+					}
+					prepared.TextureSlot = textureSlot(gpu.GetMaterialBindGroup(device, textures, *material), material->DoubleSided, BackFacesFirst(*material));
+				}
+				prepared.ResourcesResolved = true;
+			}
+			MeshInstance instance{};
+			for (int i = 0; i < 4; ++i) instance.Model[i] = world[i];
+			const glm::mat3 normalMatrix = normal ? *normal : glm::transpose(glm::inverse(glm::mat3(world)));
+			for (int i = 0; i < 3; ++i) instance.Normal[i] = glm::vec4(normalMatrix[i], 0.0f);
+			instance.Color = prepared.Color * (prepared.Value && prepared.Value->LinearColorFactors
+				? glm::vec4(Lighting3D::SrgbToLinear(color), color.a) : ToVec4(color));
+			instance.Emissive = prepared.Emissive;
+			instance.Surface = prepared.Surface;
+			instance.UvTransform = prepared.UvTransform;
+			if (!prepared.Value) instance.Surface.z = lit ? 1.0f : 0.0f;
+			if (!m_ViewOptions.Lighting) instance.Surface.z = 0.0f;
+
+			const glm::vec3 toCamera = worldCenter - cameraPosition;
+			DrawItem item{ MakeDrawKey(*meshIndex, visibility.CastsShadow, prepared.TextureSlot), static_cast<uint32_t>(gpu.Instances.size()),
+				glm::dot(toCamera, toCamera), prepared.Transparent, prepared.Custom };
+			// Preserve the early camera test; the shadow map can still fail to initialize below.
+			if (!visibility.Visible) item.Key |= k_KeyHiddenBit;
+			item.Cascades = visibility.Cascades;
+			item.LocalTiles = localTiles;
+			item.WeightedBlended = prepared.WeightedBlended;
+			item.Outlined = outline && visibility.Visible && view.Outline->Entities.contains(submitEntity);
+			hasOutline |= item.Outlined;
+			if (surfacePick && visibility.Visible && program && program->Description.HasVertexFunction) {
+				gpu.PickCandidates.push_back({ item.Instance, submitEntity, worldCenter, worldExtent });
+			}
+			gpu.DrawItems.push_back(item);
+			gpu.Instances.push_back(instance);
+			anyCaster |= visibility.CastsShadow;
+			anyLocalCaster |= localTiles != 0;
+		};
+
+		auto submitParts = [&](const glm::vec3& localMin, const glm::vec3& localMax, const glm::mat4& world,
+			uint64_t material, const Color& color, bool lit, bool shadows, bool cullable,
+			const MeshAsset* asset, uint64_t modelGuid, const ModelMaterialOverrides& overrides, auto&& resolve, const glm::mat3* normal = nullptr) {
+			if (!asset || asset->Submeshes.empty() || material != 0 || wireframe) {
+				submit(localMin, localMax, world, material, color, lit, shadows, cullable, resolve, nullptr, nullptr, 0, normal);
+				return;
+			}
+			std::optional<size_t> base;
+			for (const auto& range : asset->Submeshes) {
+				if (range.MaterialIndex >= asset->Materials.size()) continue;
+				const uint64_t overrideGuid = overrides.Get(modelGuid, asset->Materials[range.MaterialIndex].Key);
+				submit(localMin, localMax, world, overrideGuid, color, lit, shadows, cullable, [&]() -> std::optional<size_t> {
+					if (!base) base = resolve();
+					if (!base) return std::nullopt;
+					const auto key = std::make_pair(*base, range.FirstIndex);
+					if (auto found = gpu.FrameSubmeshSlots.find(key); found != gpu.FrameSubmeshSlots.end()) return found->second;
+					const auto* source = gpu.FrameMeshes[*base];
+					auto& entry = gpu.FrameSubmeshes.emplace_back(GpuState::SubmeshBuffers{ *source, source });
+					entry.Buffers.FirstIndex = range.FirstIndex;
+					entry.Buffers.IndexCount = range.IndexCount;
+					const size_t slot = gpu.FrameMeshes.size();
+					gpu.FrameMeshes.push_back(&entry.Buffers);
+					gpu.FrameSkinning.resize(gpu.FrameMeshes.size());
+					gpu.FrameSkinning[slot] = gpu.FrameSkinning[*base];
+					gpu.FrameSubmeshSlots.emplace(key, slot);
+					return slot;
+				}, overrideGuid == 0 ? &asset->Materials[range.MaterialIndex] : nullptr, asset, modelGuid, normal);
+			}
+		};
+
+		size_t transformIndex = 0;
+		for (EntityHandle entity : meshes) {
+			const size_t preparedIndex = transformIndex++;
+			if (EditorVisibility::IsHidden(registry, entity)) continue;
+			const auto& renderer = meshes.get<const MeshRendererComponent>(entity);
+			size_t meshIndex = static_cast<size_t>(renderer.Mesh);
+			glm::vec3 localMin(0.0f);
+			glm::vec3 localMax(0.0f);
+			const MeshAsset* asset = nullptr;
+			const glm::mat4 world = parallelTransforms ? gpu.PreparedTransforms[preparedIndex].World : relativeWorld(entity);
+			uint64_t meshGuid = renderer.CustomMesh;
+			if (renderer.FarMesh) {
+				auto& state = gpu.LodHistory[{ static_cast<uint64_t>(scene.GetSceneId()), view.LodViewId, entity }];
+				const auto offset = glm::vec3(world[3]) - cameraPosition;
+				state.LastUsed = now;
+				state.Far = renderer.UseFarMesh(glm::dot(offset, offset), state.Far);
+				if (state.Far) {
+					const auto* farAsset = MeshLibrary::Get(renderer.FarMesh);
+					if (farAsset && glm::all(glm::lessThanEqual(farAsset->BoundsMin, farAsset->BoundsMax))
+						&& std::isfinite(glm::length(farAsset->BoundsMax - farAsset->BoundsMin))) {
+						asset = farAsset;
+						meshGuid = renderer.FarMesh;
+					}
+				}
+			}
+			const bool debug = renderer.DebugLod && renderer.FarMesh;
+			const Color tint = !debug ? renderer.Color : asset ? Color(1, 0.34f, 0.04f, 1) : Color(0.1f, 1, 0.2f, 1);
+			if (meshGuid != 0) {
+				if (!asset) asset = MeshLibrary::Get(meshGuid);
+				if (!asset) continue;
+				localMin = asset->BoundsMin;
+				localMax = asset->BoundsMax;
+			}
+			else if (meshIndex >= k_MeshTypeCount) {
+				continue;
+			}
+			else {
+				localMin = gpu.MeshBoundsMin[meshIndex];
+				localMax = gpu.MeshBoundsMax[meshIndex];
+			}
+			submitEntity = entity;
+			submitParts(localMin, localMax, world, debug ? 0 : renderer.Material, tint, !debug && renderer.Lit,
+				renderer.CastShadows, true, debug ? nullptr : asset, meshGuid, renderer.MaterialOverrides, [&]() -> std::optional<size_t> {
+					return asset ? customMeshSlot(meshGuid, *asset) : std::optional<size_t>(meshIndex);
+				}, parallelTransforms ? &gpu.PreparedTransforms[preparedIndex].Normal : nullptr);
+		}
+
+		for (const auto& candidate : gpu.SkinnedCandidates) {
+			const EntityHandle entity = candidate.Entity;
+			const auto& renderer = *candidate.Renderer;
+			const MeshAsset* asset = candidate.Asset;
+			GpuState::SkinnedEntry* skinnedEntry = candidate.Entry;
+			glm::vec3 localMin = asset->BoundsMin;
+			glm::vec3 localMax = asset->BoundsMax;
+			bool cullable = true;
+			if (skinnedEntry) {
+				const auto& entry = *skinnedEntry;
+				localMin = entry.BoundsMin;
+				localMax = entry.BoundsMax;
+				cullable = entry.Cullable;
+			}
+			submitEntity = entity;
+			submitParts(localMin, localMax, relativeWorld(entity),
+				renderer.Material, renderer.Color, renderer.Lit, renderer.CastShadows, cullable, asset, renderer.Model, renderer.MaterialOverrides, [&]() -> std::optional<size_t> {
+					const auto shared = customMeshSlot(renderer.Model, *asset);
+					if (!shared || !skinnedEntry) return shared;
+					const auto& sharedBuffers = *gpu.FrameMeshes[*shared];
+					skinnedEntry->Buffers.Indices = sharedBuffers.Indices;
+					skinnedEntry->Buffers.IndexCount = sharedBuffers.IndexCount;
+					skinnedEntry->Buffers.WireIndices = sharedBuffers.WireIndices;
+					skinnedEntry->Buffers.WireIndexCount = sharedBuffers.WireIndexCount;
+					const size_t meshIndex = gpu.FrameMeshes.size();
+					gpu.FrameMeshes.push_back(&skinnedEntry->Buffers);
+					gpu.FrameSkinning.resize(gpu.FrameMeshes.size());
+					gpu.FrameSkinning[meshIndex] = { asset, skinnedEntry };
+					return meshIndex;
+				});
+		}
+		if (gpu.Instances.empty() && (!hadCandidates || !(m_PostProcess && m_PostProcess->Active))) return;
+
+		const auto target = WebGPUBackend::BeginRenderToCurrentTarget();
+		if (!target.Valid) return;
+
+		wgpu::Queue queue = WebGPUBackend::GetQueue();
+		wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
+		if (!queue || !encoder) return;
+
+		m_LightCount = std::max(m_LightCount, static_cast<uint32_t>(lighting.Selected.size()));
+		for (size_t i = 0; i < lighting.Selected.size(); ++i) {
+			const Lighting3D::LightCandidate& light = lighting.Selected[i];
+			GpuLight& out = gpu.LightUpload[i];
+			out.PositionRange = glm::vec4(light.Position, light.Range);
+			out.DirectionType = glm::vec4(light.Direction, static_cast<float>(light.Type));
+			out.Radiance = glm::vec4(light.Radiance, 0.0f);
+			out.Spot = glm::vec4(light.CosInner, light.CosOuter, -1.0f, 0.0f);
+		}
+
+		const Camera3DEnvironment& environment = view.Environment;
+		const bool skyAmbient = environment.Background == CameraBackground::Skybox && environment.SkyAmbient > 0.0f;
+		FrameUniforms frame{};
+		frame.ViewProjection = view.Projection * relativeView;
+		frame.CameraPosition = glm::vec4(view.Position, m_Settings.Exposure);
+        frame.WorldOrigin = glm::vec4(origin, 0.0f);
+        frame.RelativeCameraPosition = glm::vec4(cameraPosition, 0.0f);
+		frame.Ambient = glm::vec4(lighting.FlatAmbient, skyAmbient ? environment.SkyAmbient : 0.0f);
+		frame.SkyTop = glm::vec4(Lighting3D::SrgbToLinear(environment.SkyTop), 1.0f);
+		frame.SkyHorizon = glm::vec4(Lighting3D::SrgbToLinear(environment.SkyHorizon), 1.0f);
+		frame.SkyGround = glm::vec4(Lighting3D::SrgbToLinear(environment.SkyGround), 1.0f);
+		frame.Params = glm::vec4(static_cast<float>(lighting.Selected.size()), static_cast<float>(m_Settings.ToneMapping),
+			IsSrgbFormat(target.ColorFormat) ? 0.0f : 1.0f, -1.0f);
+
+		// Shadow pass for the main directional light.
+		wgpu::TextureView shadowView = gpu.DummyShadowView;
+		if (!wireframe && shadowResolution > 0 && lighting.ShadowedLight >= 0 && anyCaster) {
+			wgpu::TextureView map = gpu.EnsureShadowMap(device, shadowAtlas.Width, shadowAtlas.Height);
+			wgpu::RenderPipeline shadowPipeline = gpu.GetShadowPipeline(device);
+			if (map && shadowPipeline) {
+				frame.LightViewProjection = cascades.Cascades[0].ViewProjection;
+				frame.Params.w = static_cast<float>(lighting.ShadowedLight);
+				frame.ShadowParams = glm::vec4(1.0f / static_cast<float>(shadowAtlas.Width), 1.0f / static_cast<float>(shadowAtlas.Height),
+					static_cast<float>(cascades.Count), m_Settings.ShadowDistance);
+				for (size_t i = 0; i < cascadeCount; ++i) {
+					const Lighting3D::ShadowCascade& cascade = cascades.Cascades[i];
+					frame.ShadowMatrices[i] = Lighting3D::ToShadowAtlasMatrix(cascade.ViewProjection, shadowAtlas, static_cast<int>(i));
+					frame.CascadeRects[i] = Lighting3D::GetShadowAtlasTileRect(shadowAtlas, static_cast<int>(i));
+					frame.CascadeParams[i] = glm::vec4(cascade.TexelWorldSize / std::max(cascade.DepthRange, 1e-4f),
+						cascade.TexelWorldSize * 1.5f, cascade.FarDistance, 0.0f);
+				}
+				shadowView = map;
+			}
+		}
+		else if (m_Settings.ShadowQuality == ShadowQualityLevel::Off && gpu.ShadowView) {
+			gpu.ReleaseShadowMap();
+		}
+		wgpu::TextureView localShadowView = gpu.DummyShadowView;
+		if (localTileCount > 0 && anyLocalCaster) {
+			wgpu::TextureView map = gpu.EnsureLocalShadowMap(device, localAtlas.Width, localAtlas.Height);
+			if (map && gpu.GetShadowPipeline(device)) localShadowView = map;
+		}
+		else if (m_Settings.ShadowQuality == ShadowQualityLevel::Off && gpu.LocalShadowView) {
+			gpu.ReleaseLocalShadowMap();
+		}
+		const bool localShadowPass = localShadowView.Get() != gpu.DummyShadowView.Get();
+		if (localShadowPass) {
+			for (const Lighting3D::LocalShadowAssignment& assignment : localBudget.Assigned) {
+				gpu.LightUpload[static_cast<size_t>(assignment.Light)].Spot.z = static_cast<float>(assignment.FirstTile);
+			}
+		}
+		{
+			FUNKE_PROFILE_SCOPE("Renderer3D.Cull");
+			const bool shadowPass = frame.Params.w >= 0.0f;
+			anyCaster = false;
+			std::erase_if(gpu.DrawItems, [&](DrawItem& item) {
+				// The early tests used these same camera/light matrices and displacement bounds.
+				// Only shadow-map/pipeline availability can invalidate an accepted caster now.
+				const MeshVisibility visibility{ !KeyHidden(item.Key), shadowPass && KeyCastsShadow(item.Key) };
+				if (!visibility.CastsShadow) {
+					item.Key |= uint64_t(1) << 32;
+					item.Cascades = 0;
+				}
+				anyCaster |= visibility.CastsShadow;
+				if (!localShadowPass) item.LocalTiles = 0;
+				return !visibility.IsNeeded() && item.LocalTiles == 0;
+			});
+			// Post effects can sample sun visibility even when the map contains no casters.
+			if (!anyCaster && !(m_PostProcess && m_PostProcess->Active)) {
+				frame.Params.w = -1.0f;
+				frame.ShadowParams = glm::vec4(0.0f);
+				shadowView = gpu.DummyShadowView;
+			}
+		}
+		if (m_PostProcess && m_PostProcess->Active) {
+			auto& inputs = m_PostProcess->SceneInputs;
+			inputs.View = relativeView;
+			inputs.Projection = view.Projection;
+			inputs.Position = cameraPosition;
+            inputs.WorldOrigin = origin;
+			// One cascade fills the whole map, so its atlas matrix is the plain light matrix.
+			inputs.LightViewProjection = frame.ShadowMatrices[0];
+			inputs.ShadowParams = frame.ShadowParams;
+			inputs.ShadowMatrices = frame.ShadowMatrices;
+			inputs.CascadeRects = frame.CascadeRects;
+			inputs.CascadeParams = frame.CascadeParams;
+			inputs.Shadow = shadowView;
+			if (frame.Params.w >= 0.0f) {
+				const auto& sun = lighting.Selected[static_cast<size_t>(lighting.ShadowedLight)];
+				inputs.SunDirection = glm::vec4(-sun.Direction, 1.0f);
+				inputs.SunRadiance = glm::vec4(sun.Radiance, 1.0f);
+			}
+		}
+
+		if (gpu.DrawItems.empty()) {
+			if (frame.Params.w >= 0.0f) {
+				wgpu::RenderPassDepthStencilAttachment depth{};
+				depth.view = shadowView;
+				depth.depthLoadOp = wgpu::LoadOp::Clear;
+				depth.depthClearValue = 1.0f;
+				depth.depthStoreOp = wgpu::StoreOp::Store;
+				wgpu::RenderPassDescriptor desc{};
+				desc.label = "renderer3d-empty-shadow-map";
+				desc.depthStencilAttachment = &depth;
+				encoder.BeginRenderPass(&desc).End();
+			}
+			return;
+		}
+
+		// Opaque items batch by key; transparent ones follow, farthest first, so blending composites correctly.
+		const auto firstTransparent = std::partition(gpu.DrawItems.begin(), gpu.DrawItems.end(),
+			[](const DrawItem& item) { return !item.Transparent; });
+		const size_t transparentBegin = static_cast<size_t>(firstTransparent - gpu.DrawItems.begin());
+		std::sort(gpu.DrawItems.begin(), firstTransparent, [](const DrawItem& a, const DrawItem& b) {
+			if (a.Custom != b.Custom) return a.Custom < b.Custom;
+			return a.Key < b.Key;
+		});
+		// Weighted blended items go last and batch by key: their order does not matter.
+		std::sort(firstTransparent, gpu.DrawItems.end(), [](const DrawItem& a, const DrawItem& b) {
+			if (a.WeightedBlended != b.WeightedBlended) return b.WeightedBlended;
+			if (a.WeightedBlended) return a.Key < b.Key;
+			if (a.ViewDistanceSq != b.ViewDistanceSq) return a.ViewDistanceSq > b.ViewDistanceSq;
+			if (a.Custom != b.Custom) return a.Custom < b.Custom;
+			return a.Key < b.Key;
+		});
+		const size_t oitBegin = static_cast<size_t>(std::find_if(firstTransparent, gpu.DrawItems.end(),
+			[](const DrawItem& item) { return item.WeightedBlended; }) - gpu.DrawItems.begin());
+
+		wgpu::TextureView depthView = target.HasDepth ? target.DepthView : gpu.EnsureOwnDepth(device, target.Width, target.Height);
+		wgpu::RenderPipeline pipeline = wireframe
+			? gpu.GetWirePipeline(device, target.ColorFormat, target.SampleCount)
+			: gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, false);
+		wgpu::RenderPipeline transparentPipeline = !wireframe && transparentBegin < gpu.DrawItems.size()
+			? gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, true) : nullptr;
+		if (!depthView || !pipeline) return;
+		if ((!wireframe || hasOutline) && !gpu.FrameCustoms.empty()) {
+			gpu.ResolveFrameCustoms(target.ColorFormat, target.SampleCount);
+			gpu.CustomBindings.WriteGlobals(CustomMaterialBindings::MakeGlobals(view.View, view.Projection, view.Position, target.Width, target.Height));
+		}
+		gpu.InstanceUpload.clear();
+		gpu.InstanceUpload.reserve(gpu.DrawItems.size());
+		for (const DrawItem& item : gpu.DrawItems) gpu.InstanceUpload.push_back(gpu.Instances[item.Instance]);
+
+		const uint64_t instanceBytes = gpu.InstanceUpload.size() * sizeof(MeshInstance);
+		FUNKE_PROFILE_VALUE("Renderer3D.InstanceUploadBytes", float(instanceBytes));
+		FUNKE_PROFILE_VALUE("Renderer3D.Lights", float(lighting.Selected.size()));
+		if (Profiler::IsFrameCaptureEnabled()) {
+			FUNKE_PROFILE_VALUE("Renderer3D.OffscreenCasters", float(std::count_if(gpu.DrawItems.begin(), gpu.DrawItems.end(),
+				[](const DrawItem& item) { return KeyHidden(item.Key) && KeyCastsShadow(item.Key); })));
+		}
+		if (!EnsureBuffer(device, gpu.InstanceBuffer, gpu.InstanceCapacity, instanceBytes, wgpu::BufferUsage::Vertex, "renderer3d-instances")) {
+			FNK_CORE_WARN_TAG("Renderer3D", "Instance buffer too large ({} bytes); meshes skipped", instanceBytes);
+			return;
+		}
+
+		wgpu::BindGroup frameGroup = gpu.GetFrameBindGroup(device, shadowView, localShadowView);
+		if (!frameGroup) return;
+		{
+			FUNKE_PROFILE_SCOPE("Renderer3D.SkinningDispatch");
+			wgpu::ComputePassEncoder skinPass;
+			for (const DrawItem& item : gpu.DrawItems) {
+				const size_t mesh = KeyMesh(item.Key);
+				if (mesh < gpu.FrameSkinning.size() && gpu.FrameSkinning[mesh].Entry) {
+					gpu.UpdateSkinnedVertices(device, encoder, skinPass, gpu.FrameSkinning[mesh]);
+				}
+			}
+			if (skinPass) {
+				skinPass.End();
+				if (gpu.SkinTrace) gpu.SkinTrace->Resolve();
+				gpu.SkinTrace.reset();
+			}
+		}
+
+		for (auto& range : gpu.FrameSubmeshes) range.Buffers.Vertices = range.Source->Vertices;
+
+		if (environment.FogEnabled && m_ViewOptions.Fog) {
+			frame.FogColor = glm::vec4(Lighting3D::SrgbToLinear(environment.FogColor), 1.0f);
+			frame.FogParams = glm::vec4(environment.FogStart, std::max(environment.FogEnd, environment.FogStart + 0.01f), 0.0f, 0.0f);
+		}
+		queue.WriteBuffer(gpu.FrameUniformBuffer, 0, &frame, sizeof(frame));
+		if (!lighting.Selected.empty()) {
+			queue.WriteBuffer(gpu.LightBuffer, 0, gpu.LightUpload.data(), lighting.Selected.size() * sizeof(GpuLight));
+		}
+		queue.WriteBuffer(gpu.InstanceBuffer, 0, gpu.InstanceUpload.data(), instanceBytes);
+		if (localShadowPass) queue.WriteBuffer(gpu.LocalShadowBuffer, 0, &localShadows, sizeof(localShadows));
+
+		const bool customShadows = std::any_of(gpu.FrameCustoms.begin(), gpu.FrameCustoms.end(),
+			[](const FrameCustom& custom) { return static_cast<bool>(custom.ShadowPipeline); });
+		const auto fallbackShadowGroup = (frame.Params.w >= 0.0f || localShadowPass)
+			? gpu.GetMaterialBindGroup(device, {}, k_FallbackMaterial) : wgpu::BindGroup{};
+		// Draws one shadow view (cascade or point/spot tile) into its atlas tile: the casters castsHere accepts, through the
+		// standard shadow pipeline or a custom shader's vs_shadow, batched like the color pass and kept in bundle.
+		auto drawShadowView = [&](wgpu::RenderPassEncoder& shadowPass, GpuState::DrawBundleCache& bundle, const glm::uvec2& tile, uint32_t tileSize,
+			wgpu::BindGroup standardGroup, wgpu::BindGroup customFrameGroup, auto&& castsHere) {
+			wgpu::RenderPipeline standardShadow = gpu.GetShadowPipeline(device);
+			shadowPass.SetViewport(static_cast<float>(tile.x), static_cast<float>(tile.y),
+				static_cast<float>(tileSize), static_cast<float>(tileSize), 0.0f, 1.0f);
+			shadowPass.SetScissorRect(tile.x, tile.y, tileSize, tileSize);
+			gpu.ShadowBundleDraws.clear();
+			gpu.ShadowBundleDraws.reserve(gpu.DrawItems.size());
+			// Custom slot whose fn vertex moves the shadow, or 0 for the standard shadow pipeline.
+			auto shadowSlot = [&](const DrawItem& item) -> uint32_t {
+				return item.Custom != 0 && gpu.FrameCustoms[item.Custom - 1].ShadowPipeline && customFrameGroup ? item.Custom : 0u;
+			};
+			for (size_t begin = 0; begin < gpu.DrawItems.size();) {
+				const size_t mesh = KeyMesh(gpu.DrawItems[begin].Key);
+				const bool casts = castsHere(gpu.DrawItems[begin]);
+				const uint32_t slot = shadowSlot(gpu.DrawItems[begin]);
+				const uint32_t materialSlot = KeyTextureSlot(gpu.DrawItems[begin].Key);
+				size_t end = begin + 1;
+				while (end < gpu.DrawItems.size() && KeyMesh(gpu.DrawItems[end].Key) == mesh
+					&& castsHere(gpu.DrawItems[end]) == casts && shadowSlot(gpu.DrawItems[end]) == slot
+					&& KeyTextureSlot(gpu.DrawItems[end].Key) == materialSlot
+					&& (gpu.DrawItems[end].Custom == 0) == (gpu.DrawItems[begin].Custom == 0)) {
+					++end;
+				}
+				const auto& buffers = *gpu.FrameMeshes[mesh];
+				if (casts && buffers.Vertices && buffers.Indices) {
+					gpu.ShadowBundleDraws.push_back({
+						slot != 0 ? gpu.FrameCustoms[slot - 1].ShadowPipeline.Get() : standardShadow.Get(),
+						slot != 0 ? customFrameGroup.Get() : standardGroup.Get(),
+						slot != 0 ? gpu.FrameCustoms[slot - 1].Group.Get() : (gpu.DrawItems[begin].Custom != 0 ? fallbackShadowGroup.Get() : gpu.FrameTextures[materialSlot].Group.Get()),
+						buffers.Vertices.Get(), buffers.Indices.Get(), buffers.IndexCount,
+						static_cast<uint32_t>(end - begin), static_cast<uint32_t>(begin), buffers.FirstIndex });
+					++m_DrawCalls;
+					m_GeometryTotals.AddShadowMesh(buffers.IndexCount, static_cast<uint32_t>(end - begin));
+				}
+				begin = end;
+			}
+			bundle.Submit(device, shadowPass, { gpu.InstanceBuffer.Get(), wgpu::TextureFormat::Undefined, k_ShadowFormat, 1 },
+				gpu.ShadowBundleDraws, Time::GetFrameCount());
+		};
+
+		if (frame.Params.w >= 0.0f) {
+			FUNKE_PROFILE_SCOPE("Renderer3D.Shadows");
+			const size_t drawnCascades = std::max<size_t>(cascadeCount, 1);
+			for (size_t i = 0; i < drawnCascades; ++i) {
+				const glm::mat4& lightMatrix = cascades.Cascades[i].ViewProjection;
+				queue.WriteBuffer(gpu.ShadowUniformBuffers[i], 0, glm::value_ptr(lightMatrix), sizeof(glm::mat4));
+				// Custom shadow vertex stages read the light matrix from their frame block.
+				if (i > 0 && customShadows && gpu.CascadeFrameBuffers[i]) {
+					FrameUniforms cascadeFrame = frame;
+					cascadeFrame.LightViewProjection = lightMatrix;
+					queue.WriteBuffer(gpu.CascadeFrameBuffers[i], 0, &cascadeFrame, sizeof(cascadeFrame));
+				}
+			}
+			wgpu::RenderPassDepthStencilAttachment shadowDepth{};
+			shadowDepth.view = shadowView;
+			shadowDepth.depthLoadOp = wgpu::LoadOp::Clear;
+			shadowDepth.depthClearValue = 1.0f;
+			shadowDepth.depthStoreOp = wgpu::StoreOp::Store;
+
+			wgpu::RenderPassDescriptor shadowPassDesc{};
+			shadowPassDesc.label = "renderer3d-shadows";
+			shadowPassDesc.depthStencilAttachment = &shadowDepth;
+
+			// Full map, not the cached viewport: the shadow map has its own resolution.
+			GpuPassTrace passTrace(encoder, shadowPassDesc);
+			wgpu::RenderPassEncoder shadowPass = encoder.BeginRenderPass(&shadowPassDesc);
+			for (size_t cascade = 0; cascade < gpu.ShadowDrawBundles.size(); ++cascade) {
+				if (cascade >= drawnCascades) {
+					gpu.ShadowDrawBundles[cascade].Reset();
+					continue;
+				}
+				// Each cascade owns one tile of the atlas and draws only the casters that reach its volume.
+				const uint8_t cascadeBit = static_cast<uint8_t>(1u << cascade);
+				drawShadowView(shadowPass, gpu.ShadowDrawBundles[cascade],
+					Lighting3D::GetShadowAtlasTileOrigin(shadowAtlas, static_cast<int>(cascade)), shadowAtlas.TileSize,
+					gpu.ShadowBindGroups[cascade], gpu.CustomShadowFrameGroups[cascade],
+					[&](const DrawItem& item) { return KeyCastsShadow(item.Key) && (item.Cascades & cascadeBit) != 0; });
+			}
+			shadowPass.End();
+			passTrace.Resolve();
+		}
+
+		if (localShadowPass) {
+			FUNKE_PROFILE_SCOPE("Renderer3D.LocalShadows");
+			for (size_t tile = 0; tile < localTileCount; ++tile) {
+				queue.WriteBuffer(gpu.LocalShadowUniformBuffers[tile], 0, glm::value_ptr(localTileMatrices[tile]), sizeof(glm::mat4));
+				if (customShadows && gpu.LocalFrameBuffers[tile]) {
+					FrameUniforms tileFrame = frame;
+					tileFrame.LightViewProjection = localTileMatrices[tile];
+					queue.WriteBuffer(gpu.LocalFrameBuffers[tile], 0, &tileFrame, sizeof(tileFrame));
+				}
+			}
+			wgpu::RenderPassDepthStencilAttachment localDepth{};
+			localDepth.view = localShadowView;
+			localDepth.depthLoadOp = wgpu::LoadOp::Clear;
+			localDepth.depthClearValue = 1.0f;
+			localDepth.depthStoreOp = wgpu::StoreOp::Store;
+			wgpu::RenderPassDescriptor localPassDesc{};
+			localPassDesc.label = "renderer3d-local-shadows";
+			localPassDesc.depthStencilAttachment = &localDepth;
+			GpuPassTrace localTrace(encoder, localPassDesc);
+			wgpu::RenderPassEncoder localPass = encoder.BeginRenderPass(&localPassDesc);
+			for (size_t tile = 0; tile < gpu.LocalShadowDrawBundles.size(); ++tile) {
+				if (tile >= localTileCount) {
+					gpu.LocalShadowDrawBundles[tile].Reset();
+					continue;
+				}
+				const uint8_t tileBit = static_cast<uint8_t>(1u << tile);
+				drawShadowView(localPass, gpu.LocalShadowDrawBundles[tile],
+					Lighting3D::GetShadowAtlasTileOrigin(localAtlas, static_cast<int>(tile)), localAtlas.TileSize,
+					gpu.LocalShadowBindGroups[tile], gpu.LocalCustomShadowFrameGroups[tile],
+					[&](const DrawItem& item) { return (item.LocalTiles & tileBit) != 0; });
+			}
+			localPass.End();
+			localTrace.Resolve();
+		}
+
+		const bool clearOwnDepth = !target.HasDepth && m_OwnDepthNeedsClear;
+		wgpu::RenderPassColorAttachment colorAttachment{};
+		colorAttachment.view = target.ColorView;
+		colorAttachment.loadOp = wgpu::LoadOp::Load;
+		colorAttachment.storeOp = wgpu::StoreOp::Store;
+		colorAttachment.depthSlice = wgpu::kDepthSliceUndefined;
+
+		wgpu::RenderPassDepthStencilAttachment depthAttachment{};
+		depthAttachment.view = depthView;
+		depthAttachment.depthLoadOp = clearOwnDepth ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
+		depthAttachment.depthClearValue = 1.0f;
+		depthAttachment.depthStoreOp = wgpu::StoreOp::Store;
+		depthAttachment.stencilLoadOp = clearOwnDepth ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
+		depthAttachment.stencilStoreOp = wgpu::StoreOp::Store;
+
+		wgpu::RenderPassDescriptor passDesc{};
+		passDesc.label = "renderer3d-meshes";
+		passDesc.colorAttachmentCount = 1;
+		passDesc.colorAttachments = &colorAttachment;
+		passDesc.depthStencilAttachment = &depthAttachment;
+		GpuPassTrace passTrace(encoder, passDesc);
+
+		wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&passDesc);
+		WebGPUBackend::ApplyCachedViewportToPass(pass);
+		uint32_t drawnInstances = 0;
+		if (wireframe) {
+			pass.SetBindGroup(0, frameGroup);
+			pass.SetVertexBuffer(1, gpu.InstanceBuffer);
+			// One pipeline and no material group, so batches only split per mesh.
+			pass.SetPipeline(pipeline);
+			for (size_t begin = 0; begin < gpu.DrawItems.size();) {
+				const size_t mesh = KeyMesh(gpu.DrawItems[begin].Key);
+				const bool hidden = KeyHidden(gpu.DrawItems[begin].Key);
+				size_t end = begin + 1;
+				while (end < gpu.DrawItems.size() && KeyMesh(gpu.DrawItems[end].Key) == mesh && KeyHidden(gpu.DrawItems[end].Key) == hidden) {
+					++end;
+				}
+				const auto& buffers = *gpu.FrameMeshes[mesh];
+				if (!hidden && buffers.Vertices && buffers.WireIndices && buffers.WireIndexCount > 0) {
+					pass.SetVertexBuffer(0, buffers.Vertices);
+					pass.SetIndexBuffer(buffers.WireIndices, wgpu::IndexFormat::Uint32);
+					pass.DrawIndexed(buffers.WireIndexCount, static_cast<uint32_t>(end - begin), 0, 0, static_cast<uint32_t>(begin));
+					drawnInstances += static_cast<uint32_t>(end - begin);
+					++m_DrawCalls;
+				}
+				begin = end;
+			}
+		}
+		else {
+			gpu.ColorBundleDraws.clear();
+			gpu.TransparentDirectDraws.clear();
+			gpu.OitDraws.clear();
+			gpu.ColorBundleDraws.reserve(transparentBegin);
+			gpu.TransparentDirectDraws.reserve(gpu.DrawItems.size() - transparentBegin);
+			for (size_t begin = 0; begin < gpu.DrawItems.size();) {
+				const uint64_t key = gpu.DrawItems[begin].Key;
+				const uint32_t custom = gpu.DrawItems[begin].Custom;
+				const size_t mesh = KeyMesh(key);
+				const uint32_t slot = KeyTextureSlot(key);
+				// Batches never straddle the opaque/sorted/weighted-blended boundaries: the pipeline switches there.
+				const size_t rangeEnd = begin < transparentBegin ? transparentBegin : begin < oitBegin ? oitBegin : gpu.DrawItems.size();
+				const bool oit = begin >= oitBegin;
+				// Back faces of every instance before any front face would be wrong across objects: one instance per draw.
+				const bool backFacesFirst = custom == 0 && begin >= transparentBegin && !oit && gpu.FrameTextures[slot].BackFacesFirst;
+				size_t end = begin + 1;
+				const bool hidden = KeyHidden(key);
+				while (!backFacesFirst && end < rangeEnd && gpu.DrawItems[end].Custom == custom && KeyMesh(gpu.DrawItems[end].Key) == mesh
+					&& KeyTextureSlot(gpu.DrawItems[end].Key) == slot && KeyHidden(gpu.DrawItems[end].Key) == hidden) {
+					++end;
+				}
+				if (hidden) {
+					begin = end;
+					continue;
+				}
+				drawnInstances += static_cast<uint32_t>(end - begin);
+				wgpu::RenderPipeline itemPipeline = begin < transparentBegin ? pipeline : transparentPipeline;
+				wgpu::BindGroup materialGroup;
+				if (custom != 0) {
+					const FrameCustom& frameCustom = gpu.FrameCustoms[custom - 1];
+					itemPipeline = frameCustom.Pipeline;
+					materialGroup = frameCustom.Group;
+				}
+				else {
+					materialGroup = gpu.FrameTextures[slot].Group;
+					if (oit) itemPipeline = gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, true, gpu.FrameTextures[slot].DoubleSided, MeshPass::WeightedBlended);
+					else if (backFacesFirst) itemPipeline = transparentPipeline;
+					else if (gpu.FrameTextures[slot].DoubleSided) itemPipeline = gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, begin >= transparentBegin, true);
+				}
+				const auto& buffers = *gpu.FrameMeshes[mesh];
+				if (backFacesFirst && itemPipeline && materialGroup && buffers.Vertices && buffers.Indices) {
+					wgpu::RenderPipeline backPipeline = gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, true, false, MeshPass::BackFaces);
+					if (backPipeline) {
+						gpu.TransparentDirectDraws.push_back({ backPipeline.Get(), frameGroup.Get(), materialGroup.Get(),
+							buffers.Vertices.Get(), buffers.Indices.Get(), buffers.IndexCount,
+							static_cast<uint32_t>(end - begin), static_cast<uint32_t>(begin), buffers.FirstIndex });
+						++m_DrawCalls;
+					}
+				}
+				if (itemPipeline && materialGroup && buffers.Vertices && buffers.Indices) {
+					auto& commands = oit ? gpu.OitDraws : begin >= transparentBegin ? gpu.TransparentDirectDraws : gpu.ColorBundleDraws;
+					commands.push_back({ itemPipeline.Get(), frameGroup.Get(), materialGroup.Get(),
+						buffers.Vertices.Get(), buffers.Indices.Get(), buffers.IndexCount,
+						static_cast<uint32_t>(end - begin), static_cast<uint32_t>(begin), buffers.FirstIndex });
+					++m_DrawCalls;
+					m_GeometryTotals.AddMesh(buffers.IndexCount, buffers.VertexCount, static_cast<uint32_t>(end - begin));
+				}
+				begin = end;
+			}
+			const GpuState::BundlePassKey colorKey{ gpu.InstanceBuffer.Get(), target.ColorFormat, k_DepthFormat, target.SampleCount };
+			gpu.ColorDrawBundle.Submit(device, pass, colorKey,
+				gpu.ColorBundleDraws, Time::GetFrameCount());
+			// ExecuteBundles resets bindings; a fresh encoder state binds every required resource again.
+			// Transparent draws keep their existing far-to-near sequence after the opaque prefix. With weighted
+			// blended surfaces they follow those in a pass of their own, below.
+			if (!gpu.TransparentDirectDraws.empty() && gpu.OitDraws.empty()) {
+				GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() }, colorKey, gpu.TransparentDirectDraws);
+			}
+		}
+		pass.End();
+		passTrace.Resolve();
+		// Weighted blended surfaces: accumulate against the opaque depth and composite over the opaque result; the
+		// sorted transparent surfaces then draw on top, as 3D particles do afterwards.
+		if (!gpu.OitDraws.empty()) {
+			FUNKE_PROFILE_SCOPE("Renderer3D.WeightedBlended");
+			if (const WeightedBlendedOit::Targets* oit = gpu.Oit.Acquire(device, target.Width, target.Height, target.SampleCount)) {
+				wgpu::RenderPassColorAttachment oitColors[2];
+				gpu.Oit.FillAttachments(*oit, oitColors);
+				wgpu::RenderPassDepthStencilAttachment oitDepth = depthAttachment;
+				oitDepth.depthLoadOp = wgpu::LoadOp::Load;
+				oitDepth.stencilLoadOp = wgpu::LoadOp::Load;
+				wgpu::RenderPassDescriptor oitDesc{};
+				oitDesc.label = "renderer3d-oit-accumulate";
+				oitDesc.colorAttachmentCount = 2;
+				oitDesc.colorAttachments = oitColors;
+				oitDesc.depthStencilAttachment = &oitDepth;
+				GpuPassTrace oitTrace(encoder, oitDesc);
+				wgpu::RenderPassEncoder oitPass = encoder.BeginRenderPass(&oitDesc);
+				WebGPUBackend::ApplyCachedViewportToPass(oitPass);
+				GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ oitPass.Get() },
+					{ gpu.InstanceBuffer.Get(), WeightedBlendedOit::k_AccumFormat, k_DepthFormat, target.SampleCount }, gpu.OitDraws);
+				oitPass.End();
+				oitTrace.Resolve();
+				gpu.Oit.Composite(device, encoder, *oit, target.ColorView, target.ColorFormat, target.SampleCount);
+				m_DrawCalls += 1;
+			}
+			FUNKE_PROFILE_VALUE("Renderer3D.OitTargetBytes", float(gpu.Oit.GetTargetBytes()));
+			if (!gpu.TransparentDirectDraws.empty()) {
+				wgpu::RenderPassDepthStencilAttachment sortedDepth = depthAttachment;
+				sortedDepth.depthLoadOp = wgpu::LoadOp::Load;
+				sortedDepth.stencilLoadOp = wgpu::LoadOp::Load;
+				wgpu::RenderPassDescriptor sortedDesc{};
+				sortedDesc.label = "renderer3d-meshes-sorted-transparent";
+				sortedDesc.colorAttachmentCount = 1;
+				sortedDesc.colorAttachments = &colorAttachment;
+				sortedDesc.depthStencilAttachment = &sortedDepth;
+				GpuPassTrace sortedTrace(encoder, sortedDesc);
+				wgpu::RenderPassEncoder sortedPass = encoder.BeginRenderPass(&sortedDesc);
+				WebGPUBackend::ApplyCachedViewportToPass(sortedPass);
+				GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ sortedPass.Get() },
+					{ gpu.InstanceBuffer.Get(), target.ColorFormat, k_DepthFormat, target.SampleCount }, gpu.TransparentDirectDraws);
+				sortedPass.End();
+				sortedTrace.Resolve();
+			}
+		}
+		if (hasOutline) m_DrawCalls += gpu.DrawOutline(device, encoder, target, depthView, frameGroup, *view.Outline);
+		m_RenderedMeshes += drawnInstances;
+		if (!target.HasDepth) m_OwnDepthNeedsClear = false;
+
+		gpu.MeshSubmitSerial = WebGPUBackend::GetFrameSubmitSerial();
+		if (!gpu.FrameCustoms.empty()) WebGPUBackend::FlushCommands();
+		if (target.IsSwapChain) {
+			WebGPUBackend::MarkSwapChainRendered();
+		}
+		if (surfacePick) RecordSurfacePick({ target.Width, target.Height, frame, frameGroup, view });
+	}
+
+	bool Renderer3D::GpuState::OutlineResources::Prepare(wgpu::Device device, const WebGPUBackend::CurrentTargetInfo& target) {
+		if (!Composite || Format != target.ColorFormat || Samples != target.SampleCount) {
+			*this = {};
+			static constexpr const char* k_Shader = R"WGSL(
+@group(0) @binding(0) var mask: texture_2d<f32>;
+
+@vertex
+fn vs_main(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
+	let uv = vec2<f32>(f32((index << 1u) & 2u), f32(index & 2u));
+	return vec4<f32>(uv * 2.0 - vec2<f32>(1.0), 0.0, 1.0);
+}
+
+fn coverage(p: vec2<i32>) -> f32 {
+	let limit = vec2<i32>(textureDimensions(mask)) - vec2<i32>(1);
+	return textureLoad(mask, clamp(p, vec2<i32>(0), limit), 0).r;
+}
+
+@fragment
+fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+	let p = vec2<i32>(position.xy);
+	let center = coverage(p);
+	if (center >= 1.0) { discard; }
+	var edge = 0.0;
+	for (var y = -1; y <= 1; y++) {
+		for (var x = -1; x <= 1; x++) {
+			let weight = select(1.0, 0.4142, x != 0 && y != 0);
+			edge = max(edge, coverage(p + vec2<i32>(x, y)) * weight);
+		}
+	}
+	return vec4<f32>(edge - center);
+}
+)WGSL";
+			wgpu::ShaderSourceWGSL source{};
+			source.code = k_Shader;
+			wgpu::ShaderModuleDescriptor moduleDesc{};
+			moduleDesc.nextInChain = &source;
+			moduleDesc.label = "renderer3d-outline";
+			const auto module = device.CreateShaderModule(&moduleDesc);
+			if (!WebGPUBackend::ShaderModuleCompiled(module)) return false;
+
+			wgpu::BlendState blend{};
+			blend.color = { wgpu::BlendOperation::Add, wgpu::BlendFactor::Constant, wgpu::BlendFactor::OneMinusSrcAlpha };
+			wgpu::ColorTargetState color{};
+			color.format = target.ColorFormat;
+			color.writeMask = wgpu::ColorWriteMask::Red | wgpu::ColorWriteMask::Green | wgpu::ColorWriteMask::Blue;
+			color.blend = &blend;
+			wgpu::FragmentState fragment{};
+			fragment.module = module;
+			fragment.entryPoint = "fs_main";
+			fragment.targetCount = 1;
+			fragment.targets = &color;
+			wgpu::RenderPipelineDescriptor pipeline{};
+			pipeline.label = "renderer3d-outline";
+			pipeline.vertex.module = module;
+			pipeline.vertex.entryPoint = "vs_main";
+			pipeline.fragment = &fragment;
+			pipeline.multisample.count = target.SampleCount;
+			Composite = device.CreateRenderPipeline(&pipeline);
+			++g_PipelineCreations;
+			if (!Composite) return false;
+			Format = target.ColorFormat;
+			Samples = target.SampleCount;
+		}
+		if (Group && Width == target.Width && Height == target.Height) return true;
+		Group = nullptr;
+		auto create = [&](uint32_t samples) {
+			wgpu::TextureDescriptor desc{};
+			desc.label = "renderer3d-outline-mask";
+			desc.size = { target.Width, target.Height, 1 };
+			desc.format = wgpu::TextureFormat::R8Unorm;
+			desc.sampleCount = samples;
+			desc.usage = wgpu::TextureUsage::RenderAttachment;
+			if (samples == 1) desc.usage |= wgpu::TextureUsage::TextureBinding;
+			auto texture = device.CreateTexture(&desc);
+			return texture ? texture.CreateView() : wgpu::TextureView{};
+		};
+		Mask = create(Samples);
+		if (Samples > 1) Resolve = create(1);
+		if (!Mask || (Samples > 1 && !Resolve)) return false;
+		wgpu::BindGroupEntry entry{};
+		entry.binding = 0;
+		entry.textureView = Resolve ? Resolve : Mask;
+		wgpu::BindGroupDescriptor desc{};
+		desc.layout = Composite.GetBindGroupLayout(0);
+		desc.entries = &entry;
+		desc.entryCount = 1;
+		Group = device.CreateBindGroup(&desc);
+		Width = target.Width;
+		Height = target.Height;
+		return static_cast<bool>(Group);
+	}
+
+	uint32_t Renderer3D::GpuState::DrawOutline(wgpu::Device device, wgpu::CommandEncoder encoder, const WebGPUBackend::CurrentTargetInfo& target,
+		wgpu::TextureView depthView, wgpu::BindGroup frameGroup, const MeshOutline3D& selection) {
+		if (!Outline.Prepare(device, target)) return 0;
+		// Replay the sorted instances against scene depth so LOD, skinning and material cutouts match the color pass.
+		wgpu::RenderPassColorAttachment color{};
+		color.view = Outline.Mask;
+		color.resolveTarget = Outline.Resolve;
+		color.loadOp = wgpu::LoadOp::Clear;
+		color.clearValue = { 0, 0, 0, 0 };
+		color.storeOp = Outline.Resolve ? wgpu::StoreOp::Discard : wgpu::StoreOp::Store;
+		color.depthSlice = wgpu::kDepthSliceUndefined;
+		wgpu::RenderPassDepthStencilAttachment depth{};
+		depth.view = depthView;
+		depth.depthReadOnly = true;
+		depth.stencilReadOnly = true;
+		wgpu::RenderPassDescriptor desc{};
+		desc.label = "renderer3d-outline-mask";
+		desc.colorAttachmentCount = 1;
+		desc.colorAttachments = &color;
+		desc.depthStencilAttachment = &depth;
+		auto pass = encoder.BeginRenderPass(&desc);
+		WebGPUBackend::ApplyCachedViewportToPass(pass);
+		pass.SetBindGroup(0, frameGroup);
+		pass.SetVertexBuffer(1, InstanceBuffer);
+		uint32_t draws = 0;
+		for (size_t i = 0; i < DrawItems.size(); ++i) {
+			const auto& item = DrawItems[i];
+			if (!item.Outlined || KeyHidden(item.Key)) continue;
+			const auto& buffers = *FrameMeshes[KeyMesh(item.Key)];
+			if (!buffers.Vertices || !buffers.Indices) continue;
+			wgpu::RenderPipeline pipeline;
+			wgpu::BindGroup group;
+			if (item.Custom != 0) {
+				const auto& custom = FrameCustoms[item.Custom - 1];
+				if (!custom.Program || !custom.Group) continue;
+				pipeline = GetCustomPipeline(wgpu::TextureFormat::R8Unorm, target.SampleCount, *custom.Program, true);
+				group = custom.Group;
+			}
+			else {
+				const auto& material = FrameTextures[KeyTextureSlot(item.Key)];
+				pipeline = GetMeshPipeline(device, wgpu::TextureFormat::R8Unorm, target.SampleCount, false,
+					material.DoubleSided || material.BackFacesFirst, MeshPass::Outline);
+				group = material.Group;
+			}
+			if (!pipeline || !group) continue;
+			pass.SetPipeline(pipeline);
+			pass.SetBindGroup(1, group);
+			pass.SetVertexBuffer(0, buffers.Vertices);
+			pass.SetIndexBuffer(buffers.Indices, wgpu::IndexFormat::Uint32);
+			pass.DrawIndexed(buffers.IndexCount, 1, buffers.FirstIndex, 0, static_cast<uint32_t>(i));
+			++draws;
+		}
+		pass.End();
+		if (!draws) return 0;
+
+		color.view = target.ColorView;
+		color.resolveTarget = nullptr;
+		color.loadOp = wgpu::LoadOp::Load;
+		color.storeOp = wgpu::StoreOp::Store;
+		desc.label = "renderer3d-outline-composite";
+		desc.depthStencilAttachment = nullptr;
+		auto composite = encoder.BeginRenderPass(&desc);
+		WebGPUBackend::ApplyCachedViewportToPass(composite);
+		composite.SetPipeline(Outline.Composite);
+		composite.SetBindGroup(0, Outline.Group);
+		const wgpu::Color tint{ selection.Tint.r, selection.Tint.g, selection.Tint.b, 1.0 };
+		composite.SetBlendConstant(&tint);
+		composite.Draw(3);
+		composite.End();
+		return draws + 1;
+	}
+
+	void Renderer3D::RecordSurfacePick(const SurfacePickFrame& source) {
+		GpuState& gpu = *m_Gpu;
+		SurfacePick3D& pick = *m_SurfacePick;
+		const glm::vec3 origin = source.View.RenderOrigin();
+		const glm::mat4 viewProjection = source.View.Projection * source.View.RelativeView(origin);
+		const glm::mat4 pixel = pick.PreparePixel(source.TargetWidth, source.TargetHeight);
+		const glm::mat4 inverseViewProjection = glm::inverse(viewProjection);
+
+		// Draw-list position of every candidate instance (the instance buffer follows DrawItems' order).
+		struct PickDraw { size_t Item; const GpuState::PickCandidate* Candidate; bool OnRay; };
+		std::vector<PickDraw> draws;
+		std::unordered_map<uint32_t, const GpuState::PickCandidate*> byInstance;
+		for (const auto& candidate : gpu.PickCandidates) byInstance.emplace(candidate.Instance, &candidate);
+		for (size_t i = 0; i < gpu.DrawItems.size() && !byInstance.empty(); ++i) {
+			const DrawItem& item = gpu.DrawItems[i];
+			const auto found = byInstance.find(item.Instance);
+			if (found == byInstance.end() || item.Custom == 0 || KeyHidden(item.Key)) continue;
+			const FrameCustom& custom = gpu.FrameCustoms[item.Custom - 1];
+			// A shader that failed to compile draws as the fallback, which has no fn vertex.
+			if (!custom.Program || !custom.Group || !custom.Program->Description.HasVertexFunction) continue;
+			draws.push_back({ i, found->second, false });
+		}
+		if (draws.empty()) {
+			pick.CompleteWithoutDraws();
+			return;
+		}
+		const bool truncated = draws.size() > SurfacePick3D::k_MaxDraws;
+		if (truncated) {
+			// Meshes whose declared envelope the ray crosses go first; without @displacement the envelope is unknown.
+			const glm::vec4 nearPoint = inverseViewProjection * glm::vec4(pick.GetNdc(), 0.0f, 1.0f);
+			const glm::vec4 farPoint = inverseViewProjection * glm::vec4(pick.GetNdc(), 1.0f, 1.0f);
+			const glm::vec3 rayOrigin = glm::vec3(nearPoint) / nearPoint.w;
+			const glm::vec3 rayDirection = glm::vec3(farPoint) / farPoint.w - rayOrigin;
+			for (PickDraw& draw : draws) {
+				float t = 0.0f;
+				draw.OnRay = EntityPicker3D::IntersectRayBox(rayOrigin - draw.Candidate->Center, rayDirection, draw.Candidate->Extent, t);
+			}
+			std::stable_partition(draws.begin(), draws.end(), [](const PickDraw& draw) { return draw.OnRay; });
+			draws.resize(SurfacePick3D::k_MaxDraws);
+		}
+
+		wgpu::Device device = WebGPUBackend::GetDevice();
+		wgpu::Queue queue = WebGPUBackend::GetQueue();
+		// The view's pass is submitted already, so the shared frame block can take the pixel's projection.
+		FrameUniforms frame = source.Frame;
+		frame.ViewProjection = pixel * frame.ViewProjection;
+		queue.WriteBuffer(gpu.FrameUniformBuffer, 0, &frame, sizeof(frame));
+		wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
+		wgpu::RenderPassEncoder pass = pick.Begin(device, encoder);
+		if (!pass) {
+			pick.CompleteWithoutDraws();
+			return;
+		}
+		std::vector<EntityHandle> entities;
+		entities.reserve(draws.size());
+		pass.SetBindGroup(0, source.FrameGroup);
+		pass.SetVertexBuffer(1, gpu.InstanceBuffer);
+		for (const PickDraw& draw : draws) {
+			const DrawItem& item = gpu.DrawItems[draw.Item];
+			const FrameCustom& custom = gpu.FrameCustoms[item.Custom - 1];
+			const auto& buffers = *gpu.FrameMeshes[KeyMesh(item.Key)];
+			wgpu::RenderPipeline pipeline = gpu.GetCustomPickPipeline(*custom.Program);
+			const uint32_t texel = static_cast<uint32_t>(entities.size());
+			entities.push_back(draw.Candidate->Entity);
+			if (!pipeline || !buffers.Vertices || !buffers.Indices) continue;
+			pass.SetViewport(static_cast<float>(texel), 0.0f, 1.0f, 1.0f, 0.0f, 1.0f);
+			pass.SetScissorRect(texel, 0, 1, 1);
+			pass.SetPipeline(pipeline);
+			pass.SetBindGroup(1, custom.Group);
+			pass.SetVertexBuffer(0, buffers.Vertices);
+			pass.SetIndexBuffer(buffers.Indices, wgpu::IndexFormat::Uint32);
+			pass.DrawIndexed(buffers.IndexCount, 1, buffers.FirstIndex, 0, static_cast<uint32_t>(draw.Item));
+			++m_DrawCalls;
+		}
+		pick.End(device, encoder, pass, std::move(entities), truncated, inverseViewProjection, origin, WebGPUBackend::GetFrameSubmitSerial());
+		WebGPUBackend::FlushCommands();
+		pick.OnSubmitted(WebGPUBackend::GetFrameSubmitSerial());
+	}
+
+	void Renderer3D::RequestSurfacePick(const Scene& scene, const glm::vec2& ndc) {
+		if (!m_SurfacePick) m_SurfacePick = std::make_unique<SurfacePick3D>();
+		m_SurfacePick->Arm(scene, ndc);
+	}
+
+	SurfacePickStatus Renderer3D::PollSurfacePick(SurfacePickResult& outResult) {
+		return m_SurfacePick ? m_SurfacePick->Poll(outResult) : SurfacePickStatus::None;
+	}
+
+	void Renderer3D::CancelSurfacePick() {
+		if (m_SurfacePick) m_SurfacePick->Cancel();
+	}
+} // namespace Funke

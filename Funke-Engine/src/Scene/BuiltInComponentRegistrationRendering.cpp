@@ -21,6 +21,7 @@
 #endif
 #endif
 
+#include <charconv>
 #include <cmath>
 #include <string>
 #include <type_traits>
@@ -804,31 +805,6 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				[](Entity& e, float v) { e.GetComponent<PP>().GaussianBlur.Radius = v; },
 				PropertyMetadata{ gbEnabled }.WithClamp(0.0, 1.0).WithDragSpeed(0.005f)));
 
-			// Custom effects
-			for (size_t slot = 0; slot < PP{}.CustomEffects.size(); ++slot) {
-				PropertyDescriptor effect;
-				effect.Name = "Custom_" + std::to_string(slot);
-				effect.DisplayName = "Effect " + std::to_string(slot + 1);
-				effect.Type = PropertyType::AssetRef;
-				effect.Metadata.AssetKindFilter = AssetKind::Material;
-				effect.Metadata.Tooltip = "A .material whose shader targets PostProcess. Effects run in this order, after the built-in ones.";
-				if (slot == 0) {
-					effect.Metadata.HeaderContent = "Custom Effects";
-					effect.Metadata.HeaderSize = 5;
-				}
-				effect.Get = [slot](const Entity& e) -> PropertyValue {
-					PropertyValue v;
-					v.Type = PropertyType::AssetRef;
-					v.UIntValue = e.GetComponent<PP>().CustomEffects[slot];
-					return v;
-				};
-				effect.Set = [slot](Entity& e, const PropertyValue& v) {
-					MaterialLibrary::Invalidate(v.UIntValue);
-					e.GetComponent<PP>().CustomEffects[slot] = v.UIntValue;
-				};
-				ppProps.push_back(std::move(effect));
-			}
-
 			ComponentInfo ppInfo{ "Post Processing", "Rendering", ComponentCategory::Component };
 			ppInfo.serializedName = "PostProcessing2D";
 			ppInfo.properties = std::move(ppProps);
@@ -900,9 +876,11 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				v.AddMember("gaussianBlur", std::move(gb));
 
 				// Only when used, so prefabs saved before custom effects existed don't diff against every instance.
-				if (p.HasCustomEffect()) {
+				if (const size_t count = p.EffectCount()) {
 					Json::Value custom = Json::Value::MakeArray();
-					for (uint64_t material : p.CustomEffects) custom.Append(Json::Value(std::to_string(material)));
+					for (size_t i = 0; i < count; ++i) custom.Append(Json::Value(std::to_string(p.CustomEffects[i])));
+					if (count != 4 || p.DisabledEffects) v.AddMember("customEffectsVersion", 1);
+					if (p.DisabledEffects) v.AddMember("disabledEffects", static_cast<int>(p.DisabledEffects));
 					v.AddMember("customEffects", std::move(custom));
 				}
 
@@ -922,7 +900,9 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					&& !v.FindMember("lensDistortion")
 					&& !v.FindMember("pixelated")
 					&& !v.FindMember("gaussianBlur")
-					&& !v.FindMember("customEffects");
+					&& !v.FindMember("customEffects")
+					&& !v.FindMember("customEffectsVersion")
+					&& !v.FindMember("disabledEffects");
 				if (isEmptyReset) {
 					p = PP{};
 					return;
@@ -1004,13 +984,31 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 					}
 				}
 
-				p.CustomEffects = {};
-				if (const Json::Value* custom = v.FindMember("customEffects"); custom && custom->IsArray()) {
-					const auto& items = custom->GetArray();
-					for (size_t i = 0; i < items.size() && i < p.CustomEffects.size(); ++i) {
-						p.CustomEffects[i] = items[i].IsNumber() ? items[i].AsUInt64Or(0) : std::strtoull(items[i].AsStringOr().c_str(), nullptr, 10);
+				const Json::Value* custom = v.FindMember("customEffects");
+				const Json::Value* version = v.FindMember("customEffectsVersion");
+				const Json::Value* disabled = v.FindMember("disabledEffects");
+				const int mask = disabled ? disabled->AsIntOr(-1) : 0;
+				const size_t count = custom && custom->IsArray() ? custom->GetArray().size() : 0;
+				if ((!custom && (version || disabled)) || (custom && !custom->IsArray()) || count > PP::MaxCustomEffects
+					|| (version && version->AsDoubleOr(0) != 1.0) || (disabled && disabled->AsDoubleOr(-1) != mask)
+					|| mask < 0 || (static_cast<uint32_t>(mask) >> count)) {
+					FNK_CORE_ERROR_TAG("PostProcessing", "Invalid custom effect list or version (maximum {} effects)", PP::MaxCustomEffects);
+					return;
+				}
+				decltype(p.CustomEffects) materials{};
+				for (size_t i = 0; i < count; ++i) {
+					const auto& item = custom->GetArray()[i];
+					const auto text = item.IsNumber() ? Json::Stringify(item) : item.AsStringOr();
+					const auto end = text.data() + text.size();
+					const auto parsed = std::from_chars(text.data(), end, materials[i]);
+					if (parsed.ec != std::errc{} || parsed.ptr != end) {
+						FNK_CORE_ERROR_TAG("PostProcessing", "Invalid material ID at effect {}", i + 1);
+						return;
 					}
 				}
+				p.CustomEffects = materials;
+				p.CustomCount = static_cast<uint32_t>(count);
+				p.DisabledEffects = static_cast<uint32_t>(mask);
 			};
 
 			registry.Register<PostProcessing2DComponent>(ppInfo);

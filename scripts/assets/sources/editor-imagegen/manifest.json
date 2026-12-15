@@ -125,14 +125,20 @@
       "id": "copy",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: two overlapping upright rectangular document outlines, offset slightly diagonally.",
+      "prompt": "Create a production-ready square transparent PNG sprite atlas for a desktop application context menu. Exactly FOUR distinct glyphs, arranged as a regular 2 by 2 grid. One isolated glyph centered in each quadrant with generous empty space around each, same optical size and weight. Minimalist professional bold line icons designed to read perfectly at only 14 pixels. Mathematically straight lines, very slightly rounded corners, no perspective, no shadows. Completely uniform solid black strokes, thickness about 11 percent of each symbol's overall width, matching across all four icons. Interiors are empty transparent holes. The silhouettes should fill about 72 percent of each grid cell. Top LEFT: a desktop computer monitor, wide rectangular empty screen with a short centered vertical support and one broad horizontal foot. No extra lines on screen. Top RIGHT: standard open file folder with a raised tab at upper left and front flap leaning slightly to the right, no other symbols or arrow. Bottom LEFT: duplicate, exactly two simple overlapping rounded square outlines, diagonally offset, front square at lower right and partially occluded rear square at upper left, with clear breathing space between the outlines. No folded paper corners. Bottom RIGHT: template, a single simple rectangular window outline divided by a strong horizontal line near the top and one short vertical divider below it on the left forming three open transparent areas: a header strip, a small sidebar, and large workspace. No secondary shape or page. Keep all four symbols exceptionally simple, uncluttered and visually balanced. No text, no dots, no labels, no color, no grid lines, no background. Flat single ink silhouette on genuine transparency.",
       "sizes": [
         16,
         32,
         64,
         128
       ],
-      "source": "copy.png"
+      "source": "project_actions_sheet.png",
+      "source_box": [
+        0,
+        627,
+        627,
+        1254
+      ]
     },
     {
       "id": "delete",
@@ -190,7 +196,7 @@
       "id": "eye_open",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: a simple almond-shaped eye outline and one central circular pupil.",
+      "prompt": "A single minimalist VISIBILITY ON user interface glyph. Bold compact dark graphite (#404040) open eye symbol, transparent background. An extra thick smooth solid dark graphite (#404040) outline of a wide open eye, two symmetric curved arcs meeting at soft points on left and right, and one solid dark graphite (#404040) circular pupil perfectly centered inside, with wide transparent gaps. Outer silhouette is almost round, only 1.4 times wider than tall. Chunky outline as thick as half the diameter of the pupil. Strictly flat dark graphite opaque vector shapes with transparent negative space. Designed for very small 16px size display. Symmetrical, no lashes, no highlight on pupil, no iris, no other features. Center this single icon, fill 80% of the square image width. No light effects, no shadows or gradients, no pattern, no text, no surrounding frame.",
       "sizes": [
         16,
         32,
@@ -203,14 +209,20 @@
       "id": "file_manager",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: a small folder outline with one arrow pointing out towards the upper right.",
+      "prompt": "Create a production-ready square transparent PNG sprite atlas for a desktop application context menu. Exactly FOUR distinct glyphs, arranged as a regular 2 by 2 grid. One isolated glyph centered in each quadrant with generous empty space around each, same optical size and weight. Minimalist professional bold line icons designed to read perfectly at only 14 pixels. Mathematically straight lines, very slightly rounded corners, no perspective, no shadows. Completely uniform solid black strokes, thickness about 11 percent of each symbol's overall width, matching across all four icons. Interiors are empty transparent holes. The silhouettes should fill about 72 percent of each grid cell. Top LEFT: a desktop computer monitor, wide rectangular empty screen with a short centered vertical support and one broad horizontal foot. No extra lines on screen. Top RIGHT: standard open file folder with a raised tab at upper left and front flap leaning slightly to the right, no other symbols or arrow. Bottom LEFT: duplicate, exactly two simple overlapping rounded square outlines, diagonally offset, front square at lower right and partially occluded rear square at upper left, with clear breathing space between the outlines. No folded paper corners. Bottom RIGHT: template, a single simple rectangular window outline divided by a strong horizontal line near the top and one short vertical divider below it on the left forming three open transparent areas: a header strip, a small sidebar, and large workspace. No secondary shape or page. Keep all four symbols exceptionally simple, uncluttered and visually balanced. No text, no dots, no labels, no color, no grid lines, no background. Flat single ink silhouette on genuine transparency.",
       "sizes": [
         16,
         32,
         64,
         128
       ],
-      "source": "file_manager.png"
+      "source": "project_actions_sheet.png",
+      "source_box": [
+        627,
+        0,
+        1254,
+        627
+      ]
     },
     {
       "id": "grid",
@@ -281,7 +293,7 @@
       "id": "minus",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: one short centered horizontal line with rounded ends.",
+      "prompt": "Edit the supplied plus icon into its matching MINUS sign by erasing ONLY the vertical arms above and below its horizontal stroke. Preserve the existing horizontal bar as precisely as possible, including its original substantial thickness, identical length, placement, fully rounded semicircular ends and solid opaque dark graphite fill. Close up the center so the top and bottom edges form perfectly straight continuous lines. The result is a single horizontal capsule exactly 6.5 times as wide as it is high, centered in a square transparent PNG, the bar occupying 64% of canvas width and 9.85% of canvas height. No other marks, no shadow, no outline, no lettering or texture. Keep the rest completely transparent.",
       "sizes": [
         16,
         32,
@@ -294,14 +306,20 @@
       "id": "monitor",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: a wide desktop monitor outline, empty screen, short centered stem and short horizontal base.",
+      "prompt": "Create a production-ready square transparent PNG sprite atlas for a desktop application context menu. Exactly FOUR distinct glyphs, arranged as a regular 2 by 2 grid. One isolated glyph centered in each quadrant with generous empty space around each, same optical size and weight. Minimalist professional bold line icons designed to read perfectly at only 14 pixels. Mathematically straight lines, very slightly rounded corners, no perspective, no shadows. Completely uniform solid black strokes, thickness about 11 percent of each symbol's overall width, matching across all four icons. Interiors are empty transparent holes. The silhouettes should fill about 72 percent of each grid cell. Top LEFT: a desktop computer monitor, wide rectangular empty screen with a short centered vertical support and one broad horizontal foot. No extra lines on screen. Top RIGHT: standard open file folder with a raised tab at upper left and front flap leaning slightly to the right, no other symbols or arrow. Bottom LEFT: duplicate, exactly two simple overlapping rounded square outlines, diagonally offset, front square at lower right and partially occluded rear square at upper left, with clear breathing space between the outlines. No folded paper corners. Bottom RIGHT: template, a single simple rectangular window outline divided by a strong horizontal line near the top and one short vertical divider below it on the left forming three open transparent areas: a header strip, a small sidebar, and large workspace. No secondary shape or page. Keep all four symbols exceptionally simple, uncluttered and visually balanced. No text, no dots, no labels, no color, no grid lines, no background. Flat single ink silhouette on genuine transparency.",
       "sizes": [
         16,
         32,
         64,
         128
       ],
-      "source": "monitor.png"
+      "source": "project_actions_sheet.png",
+      "source_box": [
+        0,
+        0,
+        627,
+        627
+      ]
     },
     {
       "id": "move",
@@ -367,6 +385,19 @@
         128
       ],
       "source": "play.png"
+    },
+    {
+      "id": "play_outline",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "A single medium-bold outlined PLAY icon on transparent background. One hollow right-pointing equilateral triangle, one thick solid dark graphite stroke, blank transparent inner triangle. Use a uniform line width of TWO units on a 20-unit tall triangle, like a Lucide play icon at stroke weight 2. Crisp straight lines, small rounded line joins. Vertical left side, tip on the right, exactly symmetric top and bottom. Total outer triangle height 75 percent of square canvas, centered. For a professional desktop app toolbar. The outline must be clearly legible at 16 pixels. No circle, no enclosing shape, no inner decoration, no shadow, no gradient, no labels, no texture, only this one simple flat monochromatic glyph on full transparency.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "play_outline.png"
     },
     {
       "id": "plus",
@@ -632,14 +663,20 @@
       "id": "templates",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: two overlapping page outlines, the front page containing a simple two-panel layout.",
+      "prompt": "Create a production-ready square transparent PNG sprite atlas for a desktop application context menu. Exactly FOUR distinct glyphs, arranged as a regular 2 by 2 grid. One isolated glyph centered in each quadrant with generous empty space around each, same optical size and weight. Minimalist professional bold line icons designed to read perfectly at only 14 pixels. Mathematically straight lines, very slightly rounded corners, no perspective, no shadows. Completely uniform solid black strokes, thickness about 11 percent of each symbol's overall width, matching across all four icons. Interiors are empty transparent holes. The silhouettes should fill about 72 percent of each grid cell. Top LEFT: a desktop computer monitor, wide rectangular empty screen with a short centered vertical support and one broad horizontal foot. No extra lines on screen. Top RIGHT: standard open file folder with a raised tab at upper left and front flap leaning slightly to the right, no other symbols or arrow. Bottom LEFT: duplicate, exactly two simple overlapping rounded square outlines, diagonally offset, front square at lower right and partially occluded rear square at upper left, with clear breathing space between the outlines. No folded paper corners. Bottom RIGHT: template, a single simple rectangular window outline divided by a strong horizontal line near the top and one short vertical divider below it on the left forming three open transparent areas: a header strip, a small sidebar, and large workspace. No secondary shape or page. Keep all four symbols exceptionally simple, uncluttered and visually balanced. No text, no dots, no labels, no color, no grid lines, no background. Flat single ink silhouette on genuine transparency.",
       "sizes": [
         16,
         32,
         64,
         128
       ],
-      "source": "templates.png"
+      "source": "project_actions_sheet.png",
+      "source_box": [
+        627,
+        627,
+        1254,
+        1254
+      ]
     },
     {
       "id": "theme_light",
@@ -1105,6 +1142,18 @@
         1536,
         1024
       ]
+    },
+    {
+      "id": "shader_code",
+      "group": "General",
+      "prompt": "A single production UI glyph for Individual Shaders in the Funke game editor, square transparent canvas. A code symbol formed by exactly three distinct marks: an open angle bracket pointing left, a forward slash tilted slightly to the right, and an open angle bracket pointing right, arranged as </>. Geometric symmetric chevrons, all three marks separated with generous negative space. Uniform solid pure black monoline strokes with round caps and round joins, stroke thickness 9% of the symbol width, simple bold readable silhouette at 18 pixels. The slash is a little taller than the chevrons. Icon centered, occupies about 76% of square width. Flat opaque black shapes, holes fully transparent, no container, no border, no background, no lettering or captions, no logo, no shadow, no glow, no 3D, no gradient. Exactly one isolated icon.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "shader_code.png"
     }
   ],
   "preservedGroups": [

@@ -1,0 +1,123 @@
+{
+  "fixedStep": 60,
+  "steps": [
+    {
+      "at": 0.5,
+      "key": "W",
+      "action": "down"
+    },
+    {
+      "at": 1,
+      "command": "bell.state"
+    },
+    {
+      "at": 3,
+      "command": "bell.state"
+    },
+    {
+      "at": 5,
+      "command": "bell.state"
+    },
+    {
+      "at": 7,
+      "command": "bell.state"
+    },
+    {
+      "at": 9,
+      "command": "bell.state"
+    },
+    {
+      "at": 11,
+      "command": "bell.state"
+    },
+    {
+      "at": 13,
+      "command": "bell.state"
+    },
+    {
+      "at": 14,
+      "key": "D",
+      "action": "down"
+    },
+    {
+      "at": 14.9,
+      "key": "D",
+      "action": "up"
+    },
+    {
+      "at": 15,
+      "command": "bell.state"
+    },
+    {
+      "at": 17,
+      "command": "bell.state"
+    },
+    {
+      "at": 19,
+      "command": "bell.state"
+    },
+    {
+      "at": 21,
+      "command": "bell.state"
+    },
+    {
+      "at": 23,
+      "command": "bell.state"
+    },
+    {
+      "at": 25,
+      "command": "bell.state"
+    },
+    {
+      "at": 27,
+      "command": "bell.state"
+    },
+    {
+      "at": 29,
+      "command": "bell.state"
+    },
+    {
+      "at": 29.55,
+      "key": "D",
+      "action": "down"
+    },
+    {
+      "at": 30.8,
+      "key": "D",
+      "action": "up"
+    },
+    {
+      "at": 31,
+      "command": "bell.state"
+    },
+    {
+      "at": 33,
+      "command": "bell.state"
+    },
+    {
+      "at": 35,
+      "command": "bell.state"
+    },
+    {
+      "at": 37,
+      "key": "W",
+      "action": "up"
+    },
+    {
+      "at": 37,
+      "command": "bell.state"
+    },
+    {
+      "at": 38,
+      "mouse": [
+        0.5,
+        0.87
+      ],
+      "button": "left"
+    },
+    {
+      "at": 40,
+      "command": "bell.state"
+    }
+  ]
+}

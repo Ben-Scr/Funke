@@ -70,6 +70,10 @@ namespace Funke {
 			std::vector<FingerPress>& presses, std::vector<EntityHandle>& clicked);
 
 	private:
+		struct WidgetFrame;
+		void UpdateControls(const WidgetFrame& frame);
+		void UpdateInputFields(const WidgetFrame& frame);
+
 		EntityHandle m_PressedEntity = entt::null;
 		int64_t m_MouseFinger = k_NoFinger;
 		std::vector<FingerPress> m_FingerPresses;

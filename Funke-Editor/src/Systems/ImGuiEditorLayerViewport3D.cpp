@@ -17,8 +17,12 @@
 #include "Components/Graphics/PointLightComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
+#include "Assets/AssetRegistry.hpp"
+#include "Components/Tags.hpp"
 #include "Core/Application.hpp"
 #include "Core/Time.hpp"
+#include "DevTools/DevConsole.hpp"
+#include "Graphics/CustomShader.hpp"
 #include "Editor/EditorPreferences.hpp"
 #include "Graphics/MeshAsset.hpp"
 #include "Graphics/PrimitiveMesh.hpp"
@@ -44,6 +48,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <sstream>
 #include <unordered_set>
 
 // Editor View in 3D mode: orbit camera, mesh rendering through Renderer3D, ray picking and a full 3-axis gizmo.
@@ -51,6 +56,8 @@ namespace Funke {
 	namespace {
 		const Color k_GridColor{ 0.55f, 0.55f, 0.60f, 0.35f };
 		const Color k_SelectionColor{ 1.0f, 0.62f, 0.15f, 1.0f };
+		const Color k_DisplacementBoundsColor{ 0.35f, 0.8f, 1.0f, 0.85f };
+		const Color k_UnboundedDisplacementColor{ 1.0f, 0.3f, 0.25f, 0.9f };
 		const Color k_CameraColor{ 0.85f, 0.85f, 0.85f, 0.9f };
 		const Color k_LightColor{ 1.0f, 0.86f, 0.35f, 0.9f };
 
@@ -333,7 +340,7 @@ namespace Funke {
 		}
 	}
 
-	void ImGuiEditorLayer::QueueEditorView3DOverlays(Scene& scene, Renderer3D& renderer) {
+	void ImGuiEditorLayer::QueueEditorView3DOverlays(Scene& scene, Renderer3D& renderer, MeshOutline3D& outline) {
 		const glm::vec3 focus = m_EditorCamera3D.GetFocus();
 		const int extent = static_cast<int>(std::ceil(std::max(100.0f, m_EditorCamera3D.GetDistance() * 8.0f)));
 		if (EditorPreferences::GetViewSettings(true).ShowGrid)
@@ -381,8 +388,30 @@ namespace Funke {
 				continue;
 			}
 			if (const auto* transform = registry.try_get<Transform3DComponent>(selected)) {
-				const LocalBounds3D bounds = EntityPicker3D::GetHierarchyBounds(scene, selected);
-				renderer.DrawWireBox(transform->WorldMatrix * glm::translate(glm::mat4(1.0f), bounds.Center), bounds.HalfExtents * 1.02f, k_SelectionColor);
+				bool hasMesh = false;
+				std::vector<EntityHandle> pending{ selected };
+				while (!pending.empty()) {
+					const EntityHandle entity = pending.back();
+					pending.pop_back();
+					if (!registry.valid(entity) || registry.all_of<DisabledTag>(entity) || EditorVisibility::IsHidden(registry, entity)) continue;
+					if (registry.all_of<Transform3DComponent>(entity) && registry.any_of<MeshRendererComponent, SkinnedMeshRendererComponent>(entity)) {
+						outline.Entities.insert(entity);
+						hasMesh = true;
+					}
+					if (const auto* hierarchy = registry.try_get<HierarchyComponent>(entity)) {
+						pending.insert(pending.end(), hierarchy->Children.begin(), hierarchy->Children.end());
+					}
+				}
+				if (!hasMesh) {
+					const LocalBounds3D bounds = EntityPicker3D::GetHierarchyBounds(scene, selected);
+					renderer.DrawWireBox(transform->WorldMatrix * glm::translate(glm::mat4(1.0f), bounds.Center), bounds.HalfExtents, k_SelectionColor);
+				}
+				// Keep the undeformed mesh bounds as a vertex displacement diagnostic.
+				if (const ShaderDescription* shader = EntityPicker3D::GetVertexShader(scene, selected)) {
+					const LocalBounds3D mesh = EntityPicker3D::GetMeshBounds(scene, selected);
+					renderer.DrawWireBox(transform->WorldMatrix * glm::translate(glm::mat4(1.0f), mesh.Center), mesh.HalfExtents,
+						shader->Displacement > 0.0f ? k_DisplacementBoundsColor : k_UnboundedDisplacementColor);
+				}
 				if (EngineModules::IsActive(EngineModule::Physics3D)) {
 #if FUNKE_WITH_PHYSICS3D
 					PhysicsDebugDraw3D::DrawColliders(renderer, scene, selected, transform->WorldMatrix);
@@ -466,14 +495,23 @@ namespace Funke {
 		else {
 			view.Environment.Background = CameraBackground::SolidColor;
 		}
-		QueueEditorView3DOverlays(scene, *renderer3D);
+		MeshOutline3D outline{ &scene, {}, k_SelectionColor, m_EditorViewDrawMode == EditorViewDrawMode::Triangle };
+		QueueEditorView3DOverlays(scene, *renderer3D, outline);
+		if (!outline.Entities.empty()) view.Outline = &outline;
 
 		static const Color k_EditorClearColor(0.18f, 0.18f, 0.20f, 1.0f);
 		const Color prefabClearColor(k_PrefabEditClearR, k_PrefabEditClearG, k_PrefabEditClearB, 1.0f);
 		const AABB everything{ Vec2{ -1.0e9f, -1.0e9f }, Vec2{ 1.0e9f, 1.0e9f } };
+		// A click from an earlier frame is drawn for its pixel along with this frame's view (same vertex animation time).
+		if (m_EditorViewPick.Active && !m_EditorViewPick.Requested) {
+			renderer3D->RequestSurfacePick(scene, m_EditorViewPick.Ndc);
+			m_EditorViewPick.Requested = true;
+			m_EditorViewPick.RequestedAt = std::chrono::steady_clock::now();
+		}
 		RenderSceneIntoFBO(m_EditorViewFBO, scene, view.Projection * view.View, everything,
 			false, false, IsInPrefabEditMode() ? prefabClearColor : k_EditorClearColor, IsInPrefabEditMode(), true,
 			m_EditorViewDrawMode, GizmoLayerMask::EditorOnly, &view, &EditorPreferences::GetViewSettings(true));
+		if (m_EditorViewPick.Active && m_EditorViewPick.Requested) ResolveEditorViewPick(scene, *renderer3D);
 
 		ImGui::Image(static_cast<ImTextureID>(static_cast<intptr_t>(m_EditorViewFBO.GetColorTextureBackendId())),
 			ImVec2(viewportSize.x, viewportSize.y));
@@ -495,78 +533,216 @@ namespace Funke {
 
 		if (imageHovered && !overlayHovered && !gizmoActive && !ImGui::IsAnyItemActive() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
 			const ImVec2 mouse = ImGui::GetMousePos();
-			const float ndcX = (mouse.x - imageTopLeft.x) / viewportSize.x * 2.0f - 1.0f;
-			const float ndcY = 1.0f - (mouse.y - imageTopLeft.y) / viewportSize.y * 2.0f;
-			const glm::mat4 inverseViewProjection = glm::inverse(view.Projection * view.View);
-			glm::vec4 nearPoint = inverseViewProjection * glm::vec4(ndcX, ndcY, 0.0f, 1.0f);
-			glm::vec4 farPoint = inverseViewProjection * glm::vec4(ndcX, ndcY, 1.0f, 1.0f);
-			nearPoint /= nearPoint.w;
-			farPoint /= farPoint.w;
-
-			const glm::vec3 rayOrigin(nearPoint);
-			const glm::vec3 rayDirection = glm::normalize(glm::vec3(farPoint - nearPoint));
-			// Sprites and UI are drawn over the meshes on the z = 0 plane, so their hits come first.
-			std::vector<EntityHandle> stack;
-			if (EngineModules::IsActive(EngineModule::TwoD) && std::abs(rayDirection.z) > 1e-6f) {
-				const float t = -rayOrigin.z / rayDirection.z;
-				if (t > 0.0f) {
-					const glm::vec3 onPlane = rayOrigin + rayDirection * t;
-					TransformHierarchySystem::Propagate(scene);
-					ComputeUILayout(scene);
-					EntityPicker::PickEntitiesAtPoint(scene, Vec2{ onPlane.x, onPlane.y }, stack, /*pixelPrecise*/ true);
-				}
-			}
-			std::erase_if(stack, [&](EntityHandle entity) {
-				return WorldUI::FindRoot(scene.GetRegistry(), entity) != entt::null;
-			});
-			ComputeUILayout(scene);
-			std::vector<std::pair<EntityHandle, int>> uiOrder;
-			UIDrawOrder::Build(scene.GetRegistry(), uiOrder);
-			for (auto it = uiOrder.rbegin(); it != uiOrder.rend(); ++it) {
-				const EntityHandle entity = it->first;
-				const EntityHandle root = WorldUI::FindRoot(scene.GetRegistry(), entity);
-				if (root == entt::null) continue;
-				Vec2 point;
-				if (WorldUI::ProjectPointer(view.Projection * view.View * WorldUI::CanvasToWorld(scene.GetRegistry(), root),
-					{ ndcX, ndcY }, point)
-					&& UIDrawOrder::HitTest(scene.GetRegistry(), entity, scene.GetComponent<RectTransform2DComponent>(entity), point))
-					stack.push_back(entity);
-			}
-			EditorVisibility::EraseHidden(scene.GetRegistry(), stack);
-			std::vector<EntityHandle> meshHits;
-			EntityPicker3D::PickAll(scene, rayOrigin, rayDirection, meshHits);
-			EditorVisibility::EraseHidden(scene.GetRegistry(), meshHits);
-			for (EntityHandle hit : meshHits) {
-				if (WorldUI::FindRoot(scene.GetRegistry(), hit) == entt::null) stack.push_back(hit);
-			}
-			const bool hasModifier = io.KeyCtrl || io.KeyShift;
-			if (stack.empty()) {
-				if (!hasModifier) ClearEntitySelection();
-				m_PickCycleStack.clear();
-			}
-			else if (hasModifier) {
-				ToggleEntitySelection(stack.front(), -1);
-				m_PickCycleStack.clear();
-			}
-			else {
-				// Same cycling as the 2D view: a repeat click on the same spot steps to the next entity behind.
-				EntityHandle pick = stack.front();
-				const float dx = mouse.x - m_PickCycleScreenPos.x;
-				const float dy = mouse.y - m_PickCycleScreenPos.y;
-				constexpr float k_PickCycleTolPx = 3.0f;
-				if (dx * dx + dy * dy <= k_PickCycleTolPx * k_PickCycleTolPx && stack == m_PickCycleStack) {
-					const auto it = std::find(stack.begin(), stack.end(), m_SelectedEntity);
-					if (it != stack.end()) {
-						pick = stack[(static_cast<size_t>(it - stack.begin()) + 1) % stack.size()];
-					}
-				}
-				SetSingleEntitySelection(pick, -1);
-				m_PickCycleScreenPos = Vec2{ mouse.x, mouse.y };
-				m_PickCycleStack = std::move(stack);
-			}
+			const glm::vec2 ndc((mouse.x - imageTopLeft.x) / viewportSize.x * 2.0f - 1.0f, 1.0f - (mouse.y - imageTopLeft.y) / viewportSize.y * 2.0f);
+			BeginEditorViewPick(scene, view.Projection * view.View, ndc, Vec2{ mouse.x, mouse.y }, io.KeyCtrl || io.KeyShift);
+		}
+		else if (m_CommandPickPending) {
+			m_CommandPickPending = false;
+			const glm::vec2 ndc(m_CommandPickPoint.x * 2.0f - 1.0f, 1.0f - m_CommandPickPoint.y * 2.0f);
+			BeginEditorViewPick(scene, view.Projection * view.View, ndc,
+				Vec2{ imageTopLeft.x + m_CommandPickPoint.x * viewportSize.x, imageTopLeft.y + m_CommandPickPoint.y * viewportSize.y }, false);
 		}
 
 		return topLeft;
+	}
+
+	void ImGuiEditorLayer::BeginEditorViewPick(Scene& scene, const glm::mat4& viewProjection, const glm::vec2& ndc, const Vec2& mouse, bool modifier) {
+		const glm::mat4 inverseViewProjection = glm::inverse(viewProjection);
+		glm::vec4 nearPoint = inverseViewProjection * glm::vec4(ndc, 0.0f, 1.0f);
+		glm::vec4 farPoint = inverseViewProjection * glm::vec4(ndc, 1.0f, 1.0f);
+		nearPoint /= nearPoint.w;
+		farPoint /= farPoint.w;
+
+		const glm::vec3 rayOrigin(nearPoint);
+		const glm::vec3 rayDirection = glm::normalize(glm::vec3(farPoint - nearPoint));
+		// Sprites and UI are drawn over the meshes on the z = 0 plane, so their hits come first.
+		std::vector<EntityHandle> stack;
+		if (EngineModules::IsActive(EngineModule::TwoD) && std::abs(rayDirection.z) > 1e-6f) {
+			const float t = -rayOrigin.z / rayDirection.z;
+			if (t > 0.0f) {
+				const glm::vec3 onPlane = rayOrigin + rayDirection * t;
+				TransformHierarchySystem::Propagate(scene);
+				ComputeUILayout(scene);
+				EntityPicker::PickEntitiesAtPoint(scene, Vec2{ onPlane.x, onPlane.y }, stack, /*pixelPrecise*/ true);
+			}
+		}
+		std::erase_if(stack, [&](EntityHandle entity) {
+			return WorldUI::FindRoot(scene.GetRegistry(), entity) != entt::null;
+		});
+		ComputeUILayout(scene);
+		std::vector<std::pair<EntityHandle, int>> uiOrder;
+		UIDrawOrder::Build(scene.GetRegistry(), uiOrder);
+		for (auto it = uiOrder.rbegin(); it != uiOrder.rend(); ++it) {
+			const EntityHandle entity = it->first;
+			const EntityHandle root = WorldUI::FindRoot(scene.GetRegistry(), entity);
+			if (root == entt::null) continue;
+			Vec2 point;
+			if (WorldUI::ProjectPointer(viewProjection * WorldUI::CanvasToWorld(scene.GetRegistry(), root),
+				{ ndc.x, ndc.y }, point)
+				&& UIDrawOrder::HitTest(scene.GetRegistry(), entity, scene.GetComponent<RectTransform2DComponent>(entity), point))
+				stack.push_back(entity);
+		}
+		EditorVisibility::EraseHidden(scene.GetRegistry(), stack);
+
+		EditorViewPick pick;
+		pick.Ndc = ndc;
+		pick.RayOrigin = rayOrigin;
+		pick.RayDirection = rayDirection;
+		pick.Mouse = mouse;
+		pick.Modifier = modifier;
+		pick.Front = std::move(stack);
+		EntityPicker3D::PickAllHits(scene, rayOrigin, rayDirection, pick.MeshHits);
+
+		// Only a shader's fn vertex moves the drawn surface away from what the bounds describe.
+		const auto& registry = scene.GetRegistry();
+		bool displaced = false;
+		auto check = [&](EntityHandle entity) {
+			displaced = displaced || (!EditorVisibility::IsHidden(registry, entity) && EntityPicker3D::GetVertexShader(scene, entity));
+		};
+		for (EntityHandle entity : registry.view<const MeshRendererComponent, const Transform3DComponent>(entt::exclude<DisabledTag>)) check(entity);
+		for (EntityHandle entity : registry.view<const SkinnedMeshRendererComponent, const Transform3DComponent>(entt::exclude<DisabledTag>)) check(entity);
+		m_EditorViewPick = std::move(pick);
+		if (displaced) {
+			m_EditorViewPick.Active = true;
+			return;
+		}
+		std::vector<EntityHandle> result = std::move(m_EditorViewPick.Front);
+		for (const auto& [t, entity] : m_EditorViewPick.MeshHits) {
+			if (!EditorVisibility::IsHidden(registry, entity) && WorldUI::FindRoot(registry, entity) == entt::null) result.push_back(entity);
+		}
+		m_EditorViewPick = {};
+		m_LastEditorViewPick = "bounds";
+		ApplyEditorViewPick(std::move(result), mouse, modifier);
+	}
+
+	void ImGuiEditorLayer::ResolveEditorViewPick(Scene& scene, Renderer3D& renderer) {
+		EditorViewPick& pick = m_EditorViewPick;
+		SurfacePickResult surface;
+		const SurfacePickStatus status = renderer.PollSurfacePick(surface);
+		// Picking must never hold the editor: past this, the bounds approximation decides.
+		constexpr auto k_SurfacePickTimeout = std::chrono::milliseconds(500);
+		const bool timedOut = status == SurfacePickStatus::Pending && std::chrono::steady_clock::now() - pick.RequestedAt > k_SurfacePickTimeout;
+		if (status == SurfacePickStatus::Pending && !timedOut) return;
+		if (timedOut) renderer.CancelSurfacePick();
+
+		const auto& registry = scene.GetRegistry();
+		std::vector<std::pair<float, EntityHandle>> meshHits = std::move(pick.MeshHits);
+		const bool surfaceReady = status == SurfacePickStatus::Ready;
+		if (surfaceReady) {
+			// Drawn candidates are decided by what the GPU saw, not by their box.
+			std::erase_if(meshHits, [&](const auto& hit) {
+				return std::find(surface.Candidates.begin(), surface.Candidates.end(), hit.second) != surface.Candidates.end();
+			});
+			for (const SurfacePickHit& hit : surface.Hits) {
+				if (!registry.valid(hit.Entity)) continue;
+				const float t = glm::dot(hit.WorldPosition - pick.RayOrigin, pick.RayDirection);
+				auto existing = std::find_if(meshHits.begin(), meshHits.end(), [&](const auto& entry) { return entry.second == hit.Entity; });
+				if (existing == meshHits.end()) meshHits.emplace_back(t, hit.Entity);
+				else existing->first = std::min(existing->first, t);
+			}
+			EntityPicker3D::SortHits(meshHits);
+			ReportDisplacement(scene, surface);
+		}
+		std::string approximated;
+		std::vector<EntityHandle> stack = std::move(pick.Front);
+		for (const auto& [t, entity] : meshHits) {
+			if (!registry.valid(entity) || EditorVisibility::IsHidden(registry, entity) || WorldUI::FindRoot(registry, entity) != entt::null) continue;
+			stack.push_back(entity);
+			const bool fromBounds = !surfaceReady
+				|| std::find(surface.Candidates.begin(), surface.Candidates.end(), entity) == surface.Candidates.end();
+			if (fromBounds && approximated.empty() && EntityPicker3D::GetVertexShader(scene, entity)) {
+				const auto* name = registry.try_get<NameComponent>(entity);
+				approximated = name ? name->Name : std::to_string(static_cast<uint32_t>(entity));
+			}
+		}
+		const char* reason = surfaceReady ? (surface.Truncated ? "too many moved meshes for one pick" : "drawn without its vertex stage in this view")
+			: timedOut ? "the GPU readback took longer than 500 ms" : "the GPU readback failed";
+		if (!approximated.empty()) {
+			FNK_INFO_TAG("Picking", "Selected '{}' by its bounds grown by @displacement ({}); the visible surface may lie elsewhere", approximated, reason);
+		}
+		m_LastEditorViewPick = surfaceReady ? "surface, " + std::to_string(surface.Candidates.size()) + " candidate(s), "
+			+ std::to_string(surface.Hits.size()) + " hit(s)" : std::string("bounds (") + reason + ")";
+		const Vec2 mouse = pick.Mouse;
+		const bool modifier = pick.Modifier;
+		m_EditorViewPick = {};
+		ApplyEditorViewPick(std::move(stack), mouse, modifier);
+	}
+
+	void ImGuiEditorLayer::ReportDisplacement(Scene& scene, const SurfacePickResult& result) {
+		for (const SurfacePickHit& hit : result.Hits) {
+			uint64_t shader = 0;
+			const ShaderDescription* description = EntityPicker3D::GetVertexShader(scene, hit.Entity, &shader);
+			if (!description) continue;
+			// One point of the surface: proof that the declared value is too small, never that it is large enough.
+			const float measured = EntityPicker3D::MeasureDisplacement(scene, hit.Entity, hit.WorldPosition);
+			const float tolerance = 1e-3f + description->Displacement * 0.02f;
+			if (measured <= description->Displacement + tolerance) continue;
+			auto [reported, inserted] = m_ReportedDisplacement.try_emplace(shader, 0.0f);
+			if (!inserted && measured <= reported->second * 1.25f) continue;
+			reported->second = measured;
+			const std::string path = AssetRegistry::ResolvePath(shader);
+			const std::string name = path.empty() ? description->Name : path;
+			if (description->Displacement <= 0.0f) {
+				FNK_WARN_TAG("Picking", "{}: fn vertex moves the surface at least {:.3f} units outside the mesh bounds and declares no "
+					"@displacement, so meshes with it are never culled and their box misses the motion. Declare at least "
+					"`// @displacement {:.3f}` (measured at one clicked point; the real maximum can be larger)", name, measured, measured);
+			}
+			else {
+				FNK_WARN_TAG("Picking", "{}: fn vertex moves the surface at least {:.3f} units outside the mesh bounds, more than its "
+					"@displacement {:.3f}; culling can drop the visible mesh and bounds picking misses it. Raise it to at least {:.3f} "
+					"(measured at one clicked point; the real maximum can be larger)", name, measured, description->Displacement, measured);
+			}
+		}
+	}
+
+	void ImGuiEditorLayer::ApplyEditorViewPick(std::vector<EntityHandle> stack, const Vec2& mouse, bool modifier) {
+		if (stack.empty()) {
+			if (!modifier) ClearEntitySelection();
+			m_PickCycleStack.clear();
+		}
+		else if (modifier) {
+			ToggleEntitySelection(stack.front(), -1);
+			m_PickCycleStack.clear();
+		}
+		else {
+			// Same cycling as the 2D view: a repeat click on the same spot steps to the next entity behind.
+			EntityHandle pick = stack.front();
+			const float dx = mouse.x - m_PickCycleScreenPos.x;
+			const float dy = mouse.y - m_PickCycleScreenPos.y;
+			constexpr float k_PickCycleTolPx = 3.0f;
+			if (dx * dx + dy * dy <= k_PickCycleTolPx * k_PickCycleTolPx && stack == m_PickCycleStack) {
+				const auto it = std::find(stack.begin(), stack.end(), m_SelectedEntity);
+				if (it != stack.end()) {
+					pick = stack[(static_cast<size_t>(it - stack.begin()) + 1) % stack.size()];
+				}
+			}
+			SetSingleEntitySelection(pick, -1);
+			m_PickCycleScreenPos = mouse;
+			m_PickCycleStack = std::move(stack);
+		}
+	}
+
+	void ImGuiEditorLayer::RegisterEditorViewPickCommand() {
+		DevConsole::Register("editor.pick", "editor.pick <x> <y> | status",
+			"Clicks the 3D Editor View at normalized coordinates (0..1 from the top left), surface pick included; status shows how the last click was decided.",
+			[this](const std::vector<std::string>& args) -> DevCommandResult {
+				if (args.size() == 1 && args[0] == "status") {
+					const std::string selected = m_SelectedEntity != entt::null ? std::to_string(static_cast<uint32_t>(m_SelectedEntity)) : "none";
+					return DevCommandResult::Ok((m_EditorViewPick.Active ? std::string("pending; ") : std::string())
+						+ "last: " + (m_LastEditorViewPick.empty() ? "none" : m_LastEditorViewPick) + "; selected entity " + selected);
+				}
+				float x = 0.0f, y = 0.0f;
+				if (args.size() != 2 || !(std::istringstream(args[0]) >> x) || !(std::istringstream(args[1]) >> y) || x < 0.0f || x > 1.0f || y < 0.0f || y > 1.0f) {
+					return DevCommandResult::Error("pick needs <x> <y> in 0..1, or status");
+				}
+				m_CommandPickPoint = { x, y };
+				m_CommandPickPending = true;
+				return DevCommandResult::Ok("queued for the next Editor View frame");
+			});
+	}
+
+	void ImGuiEditorLayer::UnregisterEditorViewPickCommand() {
+		DevConsole::Unregister("editor.pick");
 	}
 
 	bool ImGuiEditorLayer::DrawTransform3DGizmo(Scene& scene, const Camera3DView& view, const Vec2& imageTopLeft, const Vec2& viewportSize) {

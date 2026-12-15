@@ -22,6 +22,7 @@ namespace Funke {
     namespace QuadVisibility { struct Clip; }
 
     class Scene;
+    class Framebuffer;
     class Shader;
     class Font;
     struct TextRendererComponent;
@@ -38,6 +39,7 @@ namespace Funke {
         float MaskRect[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
         float MaskRot[4]{ 0.0f, 0.0f, 1.0f, 0.0f };
         float MaskUv[4]{ 0.0f, 0.0f, 1.0f, 1.0f };
+        // Without a texture mask (MaskRect[2] == 0) MaskRect[0] carries -SurfaceTag for surface passes.
     };
 
     // Scale = (FontSize / atlasBakedSize) / k_TextPixelsPerWorldUnit for entity text; (desiredPixelHeight / atlasBakedSize) for screen-space.
@@ -79,6 +81,8 @@ namespace Funke {
         Vec2 MaskRectMax{};
         Vec2 MaskPivot{};
         float MaskRotation = 0.0f;
+        // World text: light groups and emission (Instance44::SurfaceTag); ignored with a texture mask.
+        std::uint32_t SurfaceTag = 0;
 
         // EmitText short-circuits the rotation step when zero, keeping the common axis-aligned path fast.
         float Rotation = 0.0f;
@@ -105,7 +109,9 @@ namespace Funke {
         // GL setup. Safe to call once a GL context is alive.
         void Initialize();
 
-        void RenderScene(Scene& scene, const glm::mat4& vp, const AABB& viewportAABB);
+        // emission/groups: the Renderer2D surface targets (SceneSurface2D) when the scene pass writes them.
+        void RenderScene(Scene& scene, const glm::mat4& vp, const AABB& viewportAABB,
+            const Framebuffer* emission = nullptr, const Framebuffer* groups = nullptr);
 
         // viewId routes text onto the caller's framebuffer (0xFFFF = current view); scissorCache re-applies clip across multi-atlas Mask spans (0xFFFF = no scissor).
         void RenderInstances(std::span<const TextDrawCmd> commands, const glm::mat4& mvp,
@@ -170,6 +176,9 @@ namespace Funke {
         std::vector<GlyphRun> m_Runs;
         std::vector<TextDrawCmd> m_PendingDrawCmds; // capacity persists across frames
         std::vector<size_t> m_Order;
+        // Set only while RenderScene draws into a surface pass.
+        const Framebuffer* m_SurfaceEmission = nullptr;
+        const Framebuffer* m_SurfaceGroups = nullptr;
 
         std::unique_ptr<Shader> m_Shader;
         int m_uMVP = -1;

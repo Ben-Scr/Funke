@@ -154,5 +154,6 @@ endforeach()
 # Opt in only when scripts do not configure SDK headers with per-source macros.
 option(FUNKE_NATIVE_USE_PCH "Precompile the common native script SDK header" OFF)
 if(FUNKE_NATIVE_USE_PCH)
-    target_precompile_headers(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${FUNKE_DIR}/Funke-Engine/src/Funke/Scripting.hpp>")
+    # Keep non-ASCII installation paths out of CMake's generated PCH source.
+    target_precompile_headers(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:<Funke/Scripting.hpp$<ANGLE-R>>")
 endif()

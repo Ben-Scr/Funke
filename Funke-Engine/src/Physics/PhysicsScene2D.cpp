@@ -2,6 +2,7 @@
 #include "Physics/PhysicsScene2D.hpp"
 #include "Physics/PhysicsSystem2D.hpp"
 #include "Physics/Box2DWorld.hpp"
+#include "Physics/CompoundColliders2D.hpp"
 #include "Core/EngineModules.hpp"
 #include "Scene/Scene.hpp"
 #include "Systems/TransformHierarchySystem.hpp"
@@ -74,6 +75,16 @@ namespace Funke {
 		}
 
 		rb2D.SetEnabled(isEnabled);
+
+		// A collider that was a compound part of an ancestor now belongs to this body.
+		const auto isPart = [&]<typename TCollider>() {
+			const TCollider* collider = registry.try_get<TCollider>(entity);
+			return collider && collider->IsCompoundPart();
+		};
+		if (isPart.operator()<BoxCollider2DComponent>() || isPart.operator()<CircleCollider2DComponent>()
+			|| isPart.operator()<PolygonCollider2DComponent>()) {
+			CompoundColliders2D::Rehome(m_Scene, entity);
+		}
 	}
 
 	void PhysicsScene2D::OnRigidBody2DComponentDestroy(entt::registry& registry, EntityHandle entity) {
@@ -81,6 +92,8 @@ namespace Funke {
 		auto& rb2D = m_Scene.GetComponent<Rigidbody2DComponent>(entity);
 
 		if (!rb2D.IsValid()) return;
+		// Child colliders on this body lose their shapes with it; the next physics sync re-homes them.
+		CompoundColliders2D::ReleaseParts(m_Scene, entity);
 
 		const bool hasAnyCollider =
 			registry.all_of<BoxCollider2DComponent>(entity) ||
@@ -125,22 +138,27 @@ namespace Funke {
 		boxCollider.m_EntityHandle = entity;
 
 		// Reuse existing rigidbody if present, else spawn a static body.
+		// Component bytes copied from a compound part name another entity's shapes.
+		if (boxCollider.IsCompoundPart()) CompoundColliders2D::ForgetForeignIds(boxCollider);
+		const EntityHandle compoundOwner = CompoundColliders2D::FindOwner(m_Scene, entity);
 		if (m_Scene.HasComponent<Rigidbody2DComponent>(entity)) {
 			auto& rb = m_Scene.GetComponent<Rigidbody2DComponent>(entity);
 			boxCollider.m_BodyId = rb.GetBodyHandle();
+		}
+		else if (compoundOwner != entt::null) {
+			CompoundColliders2D::AttachNew(m_Scene, boxCollider, entity, compoundOwner);
 		}
 		else if (!PhysicsSystem2D::GetMainPhysicsWorld().OwnsBody(boxCollider.m_BodyId, m_Scene, entity)) {
 			boxCollider.m_BodyId = PhysicsSystem2D::GetMainPhysicsWorld().CreateBody(entity, m_Scene, BodyType::Static);
 		}
 
 		boxCollider.m_ShapeId = PhysicsSystem2D::GetMainPhysicsWorld().CreateShape(entity, m_Scene, boxCollider.m_BodyId, ShapeType::Square);
+		if (boxCollider.IsCompoundPart()) CompoundColliders2D::RebuildGeometry(m_Scene, entity);
 		boxCollider.SetEnabled(isEnabled);
 
 		// The shape attach made Box2D recompute mass from density*area; restore an
 		// explicit mass if the rigidbody pinned one.
-		if (m_Scene.HasComponent<Rigidbody2DComponent>(entity)) {
-			m_Scene.GetComponent<Rigidbody2DComponent>(entity).ApplyMassFromState();
-		}
+		boxCollider.ApplyBodyMass(m_Scene);
 	}
 
 	void PhysicsScene2D::OnBoxCollider2DComponentDestroy(entt::registry& registry, EntityHandle entity) {
@@ -149,6 +167,13 @@ namespace Funke {
 		// Rigidbody2D owns body lifetime when present; collider must NOT call b2DestroyBody or both hooks double-free on ID recycle.
 		if (registry.all_of<Rigidbody2DComponent>(entity)) {
 			boxCollider2D.DestroyShape(false);
+		}
+		else if (boxCollider2D.IsCompoundPart()) {
+			const EntityHandle owner = boxCollider2D.m_CompoundOwner;
+			boxCollider2D.Destroy();
+			if (registry.valid(owner) && !m_Scene.IsEntityBeingDestroyed(owner)) {
+				if (auto* ownerBody = registry.try_get<Rigidbody2DComponent>(owner)) ownerBody->ApplyMassFromState();
+			}
 		}
 		else {
 			boxCollider2D.Destroy();
@@ -171,20 +196,25 @@ namespace Funke {
 
 		// Reuse existing rigidbody body if present, else spawn a static body —
 		// mirrors BoxCollider2D's body-sharing rules.
+		// Component bytes copied from a compound part name another entity's shapes.
+		if (circleCollider.IsCompoundPart()) CompoundColliders2D::ForgetForeignIds(circleCollider);
+		const EntityHandle compoundOwner = CompoundColliders2D::FindOwner(m_Scene, entity);
 		if (m_Scene.HasComponent<Rigidbody2DComponent>(entity)) {
 			auto& rb = m_Scene.GetComponent<Rigidbody2DComponent>(entity);
 			circleCollider.m_BodyId = rb.GetBodyHandle();
+		}
+		else if (compoundOwner != entt::null) {
+			CompoundColliders2D::AttachNew(m_Scene, circleCollider, entity, compoundOwner);
 		}
 		else if (!PhysicsSystem2D::GetMainPhysicsWorld().OwnsBody(circleCollider.m_BodyId, m_Scene, entity)) {
 			circleCollider.m_BodyId = PhysicsSystem2D::GetMainPhysicsWorld().CreateBody(entity, m_Scene, BodyType::Static);
 		}
 
 		circleCollider.m_ShapeId = PhysicsSystem2D::GetMainPhysicsWorld().CreateShape(entity, m_Scene, circleCollider.m_BodyId, ShapeType::Circle);
+		if (circleCollider.IsCompoundPart()) CompoundColliders2D::RebuildGeometry(m_Scene, entity);
 		circleCollider.SetEnabled(isEnabled);
 
-		if (m_Scene.HasComponent<Rigidbody2DComponent>(entity)) {
-			m_Scene.GetComponent<Rigidbody2DComponent>(entity).ApplyMassFromState();
-		}
+		circleCollider.ApplyBodyMass(m_Scene);
 	}
 
 	void PhysicsScene2D::OnCircleCollider2DComponentDestroy(entt::registry& registry, EntityHandle entity) {
@@ -194,6 +224,13 @@ namespace Funke {
 		// a Rigidbody2D is present.
 		if (registry.all_of<Rigidbody2DComponent>(entity)) {
 			circleCollider.DestroyShape(false);
+		}
+		else if (circleCollider.IsCompoundPart()) {
+			const EntityHandle owner = circleCollider.m_CompoundOwner;
+			circleCollider.Destroy();
+			if (registry.valid(owner) && !m_Scene.IsEntityBeingDestroyed(owner)) {
+				if (auto* ownerBody = registry.try_get<Rigidbody2DComponent>(owner)) ownerBody->ApplyMassFromState();
+			}
 		}
 		else {
 			circleCollider.Destroy();
@@ -214,20 +251,25 @@ namespace Funke {
 		PolygonCollider2DComponent& polygonCollider = m_Scene.GetComponent<PolygonCollider2DComponent>(entity);
 		polygonCollider.m_EntityHandle = entity;
 
+		// Component bytes copied from a compound part name another entity's shapes.
+		if (polygonCollider.IsCompoundPart()) CompoundColliders2D::ForgetForeignIds(polygonCollider);
+		const EntityHandle compoundOwner = CompoundColliders2D::FindOwner(m_Scene, entity);
 		if (m_Scene.HasComponent<Rigidbody2DComponent>(entity)) {
 			auto& rb = m_Scene.GetComponent<Rigidbody2DComponent>(entity);
 			polygonCollider.m_BodyId = rb.GetBodyHandle();
+		}
+		else if (compoundOwner != entt::null) {
+			CompoundColliders2D::AttachNew(m_Scene, polygonCollider, entity, compoundOwner);
 		}
 		else if (!PhysicsSystem2D::GetMainPhysicsWorld().OwnsBody(polygonCollider.m_BodyId, m_Scene, entity)) {
 			polygonCollider.m_BodyId = PhysicsSystem2D::GetMainPhysicsWorld().CreateBody(entity, m_Scene, BodyType::Static);
 		}
 
 		polygonCollider.m_ShapeId = PhysicsSystem2D::GetMainPhysicsWorld().CreateShape(entity, m_Scene, polygonCollider.m_BodyId, ShapeType::Polygon);
+		if (polygonCollider.IsCompoundPart()) CompoundColliders2D::RebuildGeometry(m_Scene, entity);
 		polygonCollider.SetEnabled(isEnabled);
 
-		if (m_Scene.HasComponent<Rigidbody2DComponent>(entity)) {
-			m_Scene.GetComponent<Rigidbody2DComponent>(entity).ApplyMassFromState();
-		}
+		polygonCollider.ApplyBodyMass(m_Scene);
 	}
 
 	void PhysicsScene2D::OnPolygonCollider2DComponentDestroy(entt::registry& registry, EntityHandle entity) {
@@ -237,6 +279,13 @@ namespace Funke {
 		// a Rigidbody2D is present.
 		if (registry.all_of<Rigidbody2DComponent>(entity)) {
 			polygonCollider.DestroyShape(false);
+		}
+		else if (polygonCollider.IsCompoundPart()) {
+			const EntityHandle owner = polygonCollider.m_CompoundOwner;
+			polygonCollider.Destroy();
+			if (registry.valid(owner) && !m_Scene.IsEntityBeingDestroyed(owner)) {
+				if (auto* ownerBody = registry.try_get<Rigidbody2DComponent>(owner)) ownerBody->ApplyMassFromState();
+			}
 		}
 		else {
 			polygonCollider.Destroy();
@@ -269,11 +318,17 @@ namespace Funke {
 			}
 			auto initializeCollider = [&]<typename TCollider>(auto construct) {
 				for (auto&& [entity, collider] : m_Scene.m_Registry.view<TCollider>().each()) {
-					const bool ownedBody = world.OwnsBody(collider.m_BodyId, m_Scene, entity);
-					if (!ownedBody) collider.m_BodyId = b2_nullBodyId;
+					// A compound part's body belongs to its owner; its shapes name this entity.
+					const EntityHandle bodyEntity = collider.IsCompoundPart() ? collider.m_CompoundOwner : entity;
+					const bool ownedBody = world.OwnsBody(collider.m_BodyId, m_Scene, bodyEntity);
+					if (!ownedBody) {
+						if (collider.IsCompoundPart()) CompoundColliders2D::ForgetForeignIds(collider);
+						collider.m_BodyId = b2_nullBodyId;
+					}
 					auto ownsShape = [&](b2ShapeId shape) {
 						return ownedBody && b2Shape_IsValid(shape)
-							&& B2_ID_EQUALS(b2Shape_GetBody(shape), collider.m_BodyId);
+							&& B2_ID_EQUALS(b2Shape_GetBody(shape), collider.m_BodyId)
+							&& world.ResolveShape(shape).Collider == entity;
 					};
 					bool complete = ownsShape(collider.m_ShapeId);
 					if (!complete) collider.m_ShapeId = b2_nullShapeId;
@@ -334,6 +389,8 @@ namespace Funke {
 		registry.on_destroy<RevoluteJoint2DComponent>().connect<&PhysicsScene2D::OnJoint2DComponentDestroy<RevoluteJoint2DComponent>>(this);
 		registry.on_destroy<PrismaticJoint2DComponent>().connect<&PhysicsScene2D::OnJoint2DComponentDestroy<PrismaticJoint2DComponent>>(this);
 		registry.on_destroy<WeldJoint2DComponent>().connect<&PhysicsScene2D::OnJoint2DComponentDestroy<WeldJoint2DComponent>>(this);
+		registry.on_destroy<DistanceJoint2DComponent>().connect<&PhysicsScene2D::OnJoint2DComponentDestroy<DistanceJoint2DComponent>>(this);
+		registry.on_destroy<WheelJoint2DComponent>().connect<&PhysicsScene2D::OnJoint2DComponentDestroy<WheelJoint2DComponent>>(this);
 	}
 
 	void PhysicsScene2D::Disconnect() {
@@ -349,6 +406,8 @@ namespace Funke {
 		registry.on_destroy<RevoluteJoint2DComponent>().disconnect<&PhysicsScene2D::OnJoint2DComponentDestroy<RevoluteJoint2DComponent>>(this);
 		registry.on_destroy<PrismaticJoint2DComponent>().disconnect<&PhysicsScene2D::OnJoint2DComponentDestroy<PrismaticJoint2DComponent>>(this);
 		registry.on_destroy<WeldJoint2DComponent>().disconnect<&PhysicsScene2D::OnJoint2DComponentDestroy<WeldJoint2DComponent>>(this);
+		registry.on_destroy<DistanceJoint2DComponent>().disconnect<&PhysicsScene2D::OnJoint2DComponentDestroy<DistanceJoint2DComponent>>(this);
+		registry.on_destroy<WheelJoint2DComponent>().disconnect<&PhysicsScene2D::OnJoint2DComponentDestroy<WheelJoint2DComponent>>(this);
 	}
 
 	SceneExtension PhysicsScene2D::Extension() {

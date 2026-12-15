@@ -170,6 +170,18 @@ The native allocation tracker has process lifetime. Its final `Allocator::Shutdo
 
 Native diagnostics should read `Memory::GetAllocationStatsSnapshot()` once and use both counters from that value. The legacy reference-returning `Memory::GetAllocationStats()` is deprecated because it races with allocation updates; its symbol remains available for compatibility. The snapshot describes tracked allocations, not total process or GPU memory.
 
+`Memory::GetAllocatorRetention()` separates intended retention from leak candidates, read under the tracker lock and valid after shutdown:
+
+| Field | Meaning |
+| --- | --- |
+| `LiveAllocations`, `LiveBytes` | Tracked blocks not yet freed. Growth between equal cycles (after a warm-up cycle) points to a leak. |
+| `Categories` | Per-category statistics entries; bounded by the distinct category strings. |
+| `BookkeepingHeapBytes` | Heap bytes of the tracker's own map nodes, including the empty maps' sentinels. Returns to the same plateau after balanced cycles. |
+| `ControlBlockBytes` | The static `AllocatorData` storage; 0 before the first `Init()`. |
+| `RetainedBookkeepingBytes()` | Control block plus remaining map nodes: what the tracker keeps after shutdown by design. |
+
+After `ShutdownCore()` the live counts and categories are 0, and only the control block and the map sentinels remain. With `FUNKE_MEMORY_REPORT=1` the shutdown prints that byte count. The measured values are in [Memory and resource lifetime verification](../Editor/Memory-Lifecycle-Verification.md#allocator-retention-after-shutdown-13-december-2026).
+
 ---
 
 ## Quick reference: the boot order

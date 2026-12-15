@@ -26,6 +26,32 @@ public class FunkeActivity extends SDLActivity {
         mTextEdit = new FunkeTextEdit(this);
         mTextEdit.setVisibility(View.GONE);
         mLayout.addView(mTextEdit, 0, 0);
+        addLaunchCover();
+    }
+
+    // The game surface stays black until the engine presents, which would flash between Android's launch screen
+    // and the splash. A view in the launch colour (the builder's funke_launch_background) covers it until then.
+    private static volatile boolean sFramesPresented;
+    private View mLaunchCover;
+
+    private void addLaunchCover() {
+        if (sFramesPresented) return;
+        int id = getResources().getIdentifier("funke_launch_background", "color", getPackageName());
+        if (id == 0) return;
+        mLaunchCover = new View(this);
+        mLaunchCover.setBackgroundColor(getResources().getColor(id, getTheme()));
+        mLayout.addView(mLaunchCover, new android.widget.RelativeLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    /** Called once from native code (Window::SwapBuffers) on the SDL main thread. */
+    public void onFramesPresented() {
+        sFramesPresented = true;
+        runOnUiThread(new Runnable() { @Override public void run() {
+            if (mLaunchCover == null) return;
+            if (mLaunchCover.getParent() != null) mLayout.removeView(mLaunchCover);
+            mLaunchCover = null;
+        }});
     }
 
     // singleInstance: a notification tap or link while the game runs arrives here instead of onCreate.
@@ -34,6 +60,15 @@ public class FunkeActivity extends SDLActivity {
         setIntent(intent);
         FunkeNotifications.onActivityIntent(intent);
         FunkeDeepLinks.onActivityIntent(intent);
+    }
+
+    // GeoLocation asks for precise and approximate location together, which SDL's one-permission requests cannot.
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == FunkeLocation.PERMISSION_REQUEST) {
+            FunkeLocation.onPermissionResult(this);
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     public void setTextField(final long revision, final byte[] text, final int anchor, final int caret) {

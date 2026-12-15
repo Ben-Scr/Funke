@@ -46,20 +46,37 @@
 namespace Funke {
 
 	namespace WorldUI {
-		static bool IsRoot(const entt::registry& registry, EntityHandle entity) {
-			if (!registry.all_of<RectTransform2DComponent>(entity)) return false;
+		// These pools can be absent, including in builds without one of the transform modules.
+		// Resolve them for this layout pass only. All callers have already found a rect.
+		struct RectPools {
+			const entt::registry& Registry;
+			const entt::storage_for_t<DisabledTag>* Disabled = Registry.storage<DisabledTag>();
 #if FUNKE_WITH_2D
-			if (registry.all_of<Transform2DComponent>(entity)) return true;
+			const entt::storage_for_t<Transform2DComponent>* Transforms2D = Registry.storage<Transform2DComponent>();
 #endif
 #if FUNKE_WITH_3D
-			if (registry.all_of<Transform3DComponent>(entity)) return true;
+			const entt::storage_for_t<Transform3DComponent>* Transforms3D = Registry.storage<Transform3DComponent>();
 #endif
-			return false;
-		}
+
+			bool IsWorldRoot(EntityHandle entity) const {
+#if FUNKE_WITH_2D
+				if (Transforms2D && Transforms2D->contains(entity)) return true;
+#endif
+#if FUNKE_WITH_3D
+				if (Transforms3D && Transforms3D->contains(entity)) return true;
+#endif
+				return false;
+			}
+
+			uint8_t Flags(EntityHandle entity) const {
+				return (IsWorldRoot(entity) ? 1 : 0) | (Disabled && Disabled->contains(entity) ? 2 : 0);
+			}
+		};
 
 		EntityHandle FindRoot(const entt::registry& registry, EntityHandle entity) {
+			const RectPools pools{ registry };
 			for (int depth = 0; depth < 1024 && registry.valid(entity); ++depth) {
-				if (IsRoot(registry, entity)) return entity;
+				if (registry.all_of<RectTransform2DComponent>(entity) && pools.IsWorldRoot(entity)) return entity;
 				const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
 				if (!hierarchy) break;
 				entity = hierarchy->Parent;
@@ -568,7 +585,7 @@ namespace Funke {
 			}
 		}
 
-		void ResolveHierarchy(entt::registry& registry, EntityHandle entity,
+		void ResolveHierarchy(entt::registry& registry, const WorldUI::RectPools& pools, EntityHandle entity,
 			const Vec2& parentMin, const Vec2& parentMax,
 			float parentRotation, const Vec2& parentScale,
 			const Vec2& parentPivot, bool inWorldCanvas)
@@ -582,7 +599,7 @@ namespace Funke {
 			Vec2 childParentPivot = parentPivot;
 
 			if (rect) {
-				const bool worldRoot = WorldUI::IsRoot(registry, entity);
+				const bool worldRoot = pools.IsWorldRoot(entity);
 				inWorldCanvas = inWorldCanvas || worldRoot;
 				Vec2 resolveMin = parentMin;
 				Vec2 resolveMax = parentMax;
@@ -617,7 +634,7 @@ namespace Funke {
 			if (auto* hierarchy = registry.try_get<HierarchyComponent>(entity)) {
 				for (EntityHandle child : hierarchy->Children) {
 					if (registry.valid(child)) {
-						ResolveHierarchy(registry, child,
+						ResolveHierarchy(registry, pools, child,
 							childParentMin, childParentMax,
 							childParentRotation, childParentScale,
 							childParentPivot, inWorldCanvas);
@@ -718,18 +735,15 @@ namespace Funke {
 			std::vector<HierarchyInput> Hierarchies;
 			std::vector<uint8_t> RectFlags;
 			entt::dense_set<EntityHandle> Visited;
+			std::vector<uint8_t> VisitedSlots;
 			uint64_t Revision = 0;
 			bool Settled = false;
 
-			static uint8_t Flags(entt::registry& registry, EntityHandle entity) {
-				return (WorldUI::IsRoot(registry, entity) ? 1 : 0) | (registry.all_of<DisabledTag>(entity) ? 2 : 0);
-			}
-
-			bool Matches(entt::registry& registry) const {
+			bool Matches(entt::registry& registry, const WorldUI::RectPools& pools) const {
 				if (!Rects.Matches(registry) || !Fitters.Matches(registry) || !Horizontal.Matches(registry)
 					|| !Vertical.Matches(registry) || !Grid.Matches(registry) || !Widths.Matches(registry) || !Text.Matches(registry)) return false;
 				for (size_t i = 0; i < Rects.Items.size(); ++i)
-					if (RectFlags[i] != Flags(registry, Rects.Items[i].first)) return false;
+					if (RectFlags[i] != pools.Flags(Rects.Items[i].first)) return false;
 				for (const auto& previous : Hierarchies) {
 					if (!registry.valid(previous.Entity)) return false;
 					const auto* current = registry.try_get<HierarchyComponent>(previous.Entity);
@@ -739,7 +753,7 @@ namespace Funke {
 				return true;
 			}
 
-			void Capture(entt::registry& registry) {
+			void Capture(entt::registry& registry, const WorldUI::RectPools& pools) {
 				Rects.Capture(registry);
 				Fitters.Capture(registry);
 				Horizontal.Capture(registry);
@@ -749,12 +763,11 @@ namespace Funke {
 				Text.Capture(registry);
 				RectFlags.resize(Rects.Items.size());
 				size_t hierarchyCount = 0;
-				const auto captureHierarchy = [&](auto& visited) {
-					visited.reserve(Rects.Items.size());
+				const auto captureHierarchy = [&](auto visit) {
 					for (size_t i = 0; i < Rects.Items.size(); ++i) {
 						EntityHandle entity = Rects.Items[i].first;
-						RectFlags[i] = Flags(registry, entity);
-						for (int depth = 0; depth < 1024 && registry.valid(entity) && visited.insert(entity).second; ++depth) {
+						RectFlags[i] = pools.Flags(entity);
+						for (int depth = 0; depth < 1024 && registry.valid(entity) && visit(entity); ++depth) {
 							if (hierarchyCount == Hierarchies.size()) Hierarchies.emplace_back();
 							auto& input = Hierarchies[hierarchyCount++];
 							input.Entity = entity;
@@ -771,13 +784,28 @@ namespace Funke {
 					const char* reference = std::getenv("FUNKE_REFERENCE_LAYOUT_VISITS");
 					return !reference || std::string_view(reference) != "1";
 				}();
-				if (reuseVisits) {
+				// Index live entities directly when the UI is dense. Keep sparse scenes
+				// proportional to the UI size even if they contain many unrelated entities.
+				const auto live = registry.view<entt::entity>().size();
+				if (reuseVisits && live <= 4 * Rects.Items.size()) {
+					const auto& entities = registry.storage<entt::entity>();
+					VisitedSlots.assign(live, 0);
+					captureHierarchy([&](EntityHandle entity) {
+						auto& slot = VisitedSlots[entities.index(entity)];
+						if (slot) return false;
+						slot = 1;
+						return true;
+					});
+				}
+				else if (reuseVisits) {
 					Visited.clear();
-					captureHierarchy(Visited);
+					Visited.reserve(Rects.Items.size());
+					captureHierarchy([&](EntityHandle entity) { return Visited.insert(entity).second; });
 				}
 				else {
 					std::unordered_set<EntityHandle> visited;
-					captureHierarchy(visited);
+					visited.reserve(Rects.Items.size());
+					captureHierarchy([&](EntityHandle entity) { return visited.insert(entity).second; });
 				}
 				Hierarchies.resize(hierarchyCount);
 				++Revision;
@@ -863,15 +891,12 @@ namespace Funke {
 			insets.Left, insets.Right, insets.Top, insets.Bottom, uiScale };
 		auto* inputs = registry.ctx().find<LayoutInputs>();
 		const auto* last = registry.ctx().find<UILayoutStamp>();
-		const bool inputsMatch = last && *last == stamp && inputs && inputs->Matches(registry);
+		const WorldUI::RectPools pools{ registry };
+		const bool inputsMatch = last && *last == stamp && inputs && inputs->Matches(registry, pools);
 		if (inputsMatch && inputs->Settled) return;
 		registry.ctx().insert_or_assign(stamp);
 
 		auto rectView = registry.view<RectTransform2DComponent>();
-		for (auto entity : rectView) {
-			rectView.get<RectTransform2DComponent>(entity).ResolvedValid = false;
-		}
-
 		// Root = no RectTransform anywhere above. ResolveHierarchy recurses through plain (rect-less) entities,
 		// so a rect under a plain child of a UI rect is already resolved there; treating it as a root too laid it
 		// out twice, with the EnTT pool order deciding which result won.
@@ -888,12 +913,17 @@ namespace Funke {
 
 		thread_local std::vector<EntityHandle> t_Roots;
 		t_Roots.clear();
-		for (auto entity : rectView) {
+		for (auto [entity, rect] : rectView.each()) {
+			rect.ResolvedValid = false;
 			if (isUIRoot(entity)) t_Roots.push_back(entity);
 		}
 
-		for (EntityHandle entity : t_Roots) {
-			FitContentSize(registry, entity);
+		// Only these three component types can write SizeDelta in the bottom-up pass.
+		if (!registry.view<ContentSizeFitterComponent>().empty() || !registry.view<WidthConstraintComponent>().empty()
+			|| !registry.view<TextRendererComponent>().empty()) {
+			for (EntityHandle entity : t_Roots) {
+				FitContentSize(registry, entity);
+			}
 		}
 
 		const Vec2 windowCenter{
@@ -902,13 +932,13 @@ namespace Funke {
 		};
 		for (EntityHandle entity : t_Roots) {
 			// parentPivot=windowCenter so root rotation pivots at screen center; parentScale=uiScale propagates reference-res scaling.
-			ResolveHierarchy(registry, entity, s_SafeMin, s_SafeMax, 0.0f, Vec2{ uiScale, uiScale }, windowCenter, false);
+			ResolveHierarchy(registry, pools, entity, s_SafeMin, s_SafeMax, 0.0f, Vec2{ uiScale, uiScale }, windowCenter, false);
 		}
 		if (!inputs) inputs = &registry.ctx().emplace<LayoutInputs>();
 		// Fitters can feed layout-written child positions back into the next pass.
-		const bool settled = inputsMatch && inputs->Matches(registry);
+		const bool settled = inputsMatch && inputs->Matches(registry, pools);
 		// Layout groups rewrite authored rect fields; snapshot the resulting state, not the inputs before layout.
-		inputs->Capture(registry);
+		inputs->Capture(registry, pools);
 		inputs->Settled = settled || inputs->Fitters.Items.empty()
 			|| (inputs->Horizontal.Items.empty() && inputs->Vertical.Items.empty() && inputs->Grid.Items.empty());
 	}

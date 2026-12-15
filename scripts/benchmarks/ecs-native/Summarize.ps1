@@ -18,8 +18,27 @@ foreach ($tag in $Tags) {
     $machines += $machine
     $samples = @(Import-Csv "$results/$tag.csv" | Where-Object Warmup -eq '0')
     $cases = @($samples | Group-Object Operation,Mode)
-    $expectedCases = if ($machine.Language -ne 'Native') {8} elseif ($samples.Mode -contains 'NativeParallelRecordECB') {17} else {9}
-    if ($cases.Count -ne $expectedCases) { throw "Incomplete case matrix: $tag" }
+    $operations = @('Create2', 'AddSprite', 'RemoveSprite', 'Destroy')
+    $modes = @('ManagedDirect', 'ManagedECBParallel')
+    if ($machine.Language -eq 'Native') {
+        $modes = @('NativeDirect', 'NativeECB', 'NativeWireParallel')
+        if ($machine.Filter -or $samples.Mode -contains 'NativeParallelRecordECB') {
+            $modes += @('NativeECBParallel', 'NativeParallelRecordECB')
+        }
+    }
+    $expected = foreach ($mode in $modes) {
+        $actions = $operations
+        if ($mode -eq 'NativeECB') { $actions = @('Create2') }
+        # Older fixtures have no transform-only creation or movement cases.
+        if ($mode.EndsWith('Direct') -and ($samples.Operation -match '^(Create|Move|MoveQuery)$')) {
+            $actions += @('Create', 'Move', 'MoveQuery')
+        }
+        foreach ($action in $actions) {
+            if (!$machine.Filter -or "$action/$mode" -cmatch $machine.Filter) { "$action/$mode" }
+        }
+    }
+    $actual = @($cases | ForEach-Object { "$($_.Group[0].Operation)/$($_.Group[0].Mode)" })
+    if (!$expected -or !$actual -or (Compare-Object @($expected) $actual)) { throw "Incomplete case matrix: $tag" }
     foreach ($case in $cases) {
         if ($case.Count -ne $machine.Samples -or @($case.Group.Sample | Select-Object -Unique).Count -ne $machine.Samples) { throw "Incomplete samples: $tag/$($case.Name)" }
     }

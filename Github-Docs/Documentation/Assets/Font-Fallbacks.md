@@ -36,7 +36,9 @@ assets are skipped. Ship font files under licenses that permit distribution.
 This feature provides coverage selection. With the `Funke.TextShaping` module on,
 characters taken from a fallback font are [shaped](Text-Shaping.md) with that font, so its ligatures, joining forms and
 mark positioning apply. Bidirectional ordering runs over the whole text, across
-fonts. Grapheme-aware editing and color emoji are not implemented.
+fonts. Marks and joiners stay with their base letter's font when it has them, and
+input fields edit [whole visible characters](Text-Shaping.md#characters-caret-and-deleting).
+Color emoji are not implemented.
 
 ## Verification boundary
 

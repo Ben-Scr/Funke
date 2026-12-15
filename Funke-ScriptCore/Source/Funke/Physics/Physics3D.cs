@@ -174,12 +174,12 @@ public static unsafe class Physics3D
 
     /// <summary>
     /// What is under a screen point (viewport pixels, origin top-left: <c>Input.MousePosition</c>, a touch position), seen
-    /// through <c>Camera3D.Main</c>. False without a main camera or when nothing is hit.
+    /// through the camera at the screen point. False without a visible camera or hit.
     /// </summary>
     public static bool RaycastFromScreen(Vector2 screenPoint, out RaycastHit3D hit, float maxDistance = 1000.0f)
     {
         hit = default;
-        Camera3D? camera = Camera3D.Main;
+        Camera3D? camera = Camera3D.AtScreenPoint(screenPoint);
         return camera != null && Raycast(camera.ScreenPointToRay(screenPoint), out hit, maxDistance);
     }
 

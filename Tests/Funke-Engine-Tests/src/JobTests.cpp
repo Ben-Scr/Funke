@@ -164,6 +164,41 @@ TEST_CASE("ParallelFor completion releases its shared callback before Wait retur
 	}
 }
 
+TEST_CASE("Synchronous ParallelFor runs a single partition inline and preserves job exception handling") {
+	for (int workers : { 0, 2 }) {
+		ScopedJobSystem jobs(workers);
+		const auto caller = std::this_thread::get_id();
+		int calls = 0;
+		ParallelFor(7, 7, [&](size_t) { ++calls; });
+		ParallelFor(7, 10, [&, capture = std::make_unique<int>(3)](size_t lo, size_t hi) {
+			CHECK(std::this_thread::get_id() == caller);
+			CHECK(lo == 7);
+			CHECK(hi - lo == *capture);
+			++calls;
+			throw std::runtime_error("expected inline failure");
+		}, 3);
+		CHECK(calls == 1);
+	}
+}
+
+TEST_CASE("ParallelFor preserves all grain boundaries and keeps draining after a partition throws") {
+	ScopedJobSystem jobs(3);
+	const size_t end = std::numeric_limits<size_t>::max();
+	const size_t begin = end - 1025;
+	std::vector<std::atomic<int>> visits(1025);
+	std::atomic<int> wrongBounds{0};
+	ParallelFor(begin, end, [&](size_t lo, size_t hi) {
+		if (lo < begin || (lo - begin) % 7 != 0 || hi - lo != std::min<size_t>(7, end - lo)) {
+			++wrongBounds;
+			return;
+		}
+		for (size_t i = lo; i < hi; ++i) ++visits[i - begin];
+		if (lo == begin) throw std::runtime_error("expected first partition failure");
+	}, 7);
+	CHECK(wrongBounds == 0);
+	for (const auto& count : visits) CHECK(count.load() == 1);
+}
+
 TEST_CASE("ParallelFor handles complete when a chunk throws") {
 	ScopedJobSystem jobs;
 

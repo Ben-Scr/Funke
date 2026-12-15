@@ -337,6 +337,21 @@ public class TextRenderer : Component
 
 public class Camera2D : Component
 {
+    public CameraOutput Output
+    {
+        get => InternalCalls.GetCameraOutput(RequireComponent<Camera2D>(), 2, out _);
+        set => InternalCalls.SetCameraOutput(RequireComponent<Camera2D>(), 2, value);
+    }
+
+    public CameraPixelRect PixelRect
+    {
+        get
+        {
+            InternalCalls.GetCameraOutput(RequireComponent<Camera2D>(), 2, out var rect);
+            return rect;
+        }
+    }
+
     /// <summary>Enables this camera's Post Processing effects; global graphics settings must also allow them.</summary>
     public bool PostProcessingEnabled
     {
@@ -354,6 +369,14 @@ public class Camera2D : Component
     {
         get => InternalCalls.Camera2D_GetZoom(RequireComponent<Camera2D>());
         set => InternalCalls.Camera2D_SetZoom(RequireComponent<Camera2D>(), value);
+    }
+
+    /// <summary>Topmost camera of this kind at a game-surface point. A transparent layer of another kind passes input through.</summary>
+    public static Camera2D? AtScreenPoint(Vector2 point)
+    {
+        ulong id = InternalCalls.CameraAt(2, point);
+        if (id == ulong.MaxValue) return Main;
+        return id == 0 ? null : new Entity(id).GetComponent<Camera2D>();
     }
 
     public static Camera2D? Main
@@ -402,7 +425,7 @@ public class Camera2D : Component
             screenPoint = default;
             return false;
         }
-        status = CameraUtility.Classify(screenPoint, 1.0f, size);
+        status = CameraUtility.Classify(screenPoint - PixelRect.Origin, 1.0f, size);
         if (status != ScreenPointStatus.Unavailable) return true;
         screenPoint = default;
         return false;
@@ -413,8 +436,8 @@ public class Camera2D : Component
     {
         worldPoint = default;
         if (!float.IsFinite(screenPoint.X) || !float.IsFinite(screenPoint.Y)) return false;
-        GetViewportSize(out float viewportWidth, out float viewportHeight);
-        if (!CameraUtility.HasArea(new Vector2(viewportWidth, viewportHeight))) return false;
+        CameraOutput output = InternalCalls.GetCameraOutput(RequireComponent<Camera2D>(), 2, out var rect);
+        if (!CameraUtility.HasArea(rect.Size) || (output.Target != CameraTarget.Automatic && !rect.Contains(screenPoint))) return false;
         Vector2 candidate = ScreenToWorld(screenPoint);
         if (!float.IsFinite(candidate.X) || !float.IsFinite(candidate.Y)) return false;
         worldPoint = candidate;
@@ -422,10 +445,10 @@ public class Camera2D : Component
     }
 
     /// <summary>Screen pixels (origin top-left) to 0..1 of <see cref="ViewportSize"/>, also top-left; (0, 0) for a zero-sized screen.</summary>
-    public Vector2 ScreenToViewportPoint(Vector2 screenPoint) => CameraUtility.ScreenToViewportPoint(screenPoint, ViewportSize);
+    public Vector2 ScreenToViewportPoint(Vector2 screenPoint) => PixelRect.ToViewport(screenPoint);
 
     /// <summary>0..1 of <see cref="ViewportSize"/> (origin top-left) to screen pixels; (0, 0) for a zero-sized screen.</summary>
-    public Vector2 ViewportToScreenPoint(Vector2 viewportPoint) => CameraUtility.ViewportToScreenPoint(viewportPoint, ViewportSize);
+    public Vector2 ViewportToScreenPoint(Vector2 viewportPoint) => PixelRect.ToScreen(viewportPoint);
 
     private bool TryProject(Vector2 worldPos, out Vector2 screen, out Vector2 size)
     {
@@ -446,7 +469,7 @@ public class Camera2D : Component
         float ndcX = localX / halfWidth;
         float ndcY = localY / halfHeight;
 
-        screen = new Vector2(
+        screen = PixelRect.Origin + new Vector2(
             (ndcX + 1.0f) * 0.5f * viewportWidth,
             (1.0f - ndcY) * 0.5f * viewportHeight);
         return true;

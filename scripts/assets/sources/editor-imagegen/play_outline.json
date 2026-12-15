@@ -1,0 +1,5 @@
+{
+  "tool": "image_gen.imagegen",
+  "prompt": "A single medium-bold outlined PLAY icon on transparent background. One hollow right-pointing equilateral triangle, one thick solid dark graphite stroke, blank transparent inner triangle. Use a uniform line width of TWO units on a 20-unit tall triangle, like a Lucide play icon at stroke weight 2. Crisp straight lines, small rounded line joins. Vertical left side, tip on the right, exactly symmetric top and bottom. Total outer triangle height 75 percent of square canvas, centered. For a professional desktop app toolbar. The outline must be clearly legible at 16 pixels. No circle, no enclosing shape, no inner decoration, no shadow, no gradient, no labels, no texture, only this one simple flat monochromatic glyph on full transparency.",
+  "source": "play_outline.png"
+}

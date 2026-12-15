@@ -36,6 +36,8 @@ namespace Funke::EditorScriptDiscovery {
 			auto path = BoltScriptHost::ResolveAsset(className);
 			if (!path.empty()) return Path::ToUtf8(Path::FromUtf8(path).stem());
 		}
+		if (className.starts_with("cpp:scene:") || className.starts_with("cpp:global:") || className.starts_with("cpp:data:"))
+			return className.substr(className.find(':', 4) + 1);
 		return className.starts_with("type:") ? className.substr(5) : className;
 	}
 
@@ -110,32 +112,30 @@ namespace Funke::EditorScriptDiscovery {
 			"}\n";
 	}
 
-	std::string BuildNativeScriptSource(const std::string& className)
+	std::string BuildNativeScriptSource(const std::string& className, NativeTemplate kind)
 	{
-		return "#include <Funke/Scripting.hpp>\n"
-			"\n"
-			"using namespace Funke;\n"
-			"\n"
-			"class " + className + " : public NativeScript {\n"
-			"public:\n"
-			"    void Start() override\n"
-			"    {\n"
-			"    }\n"
-			"\n"
-			"    void Update() override\n"
-			"    {\n"
-			"    }\n"
-			"\n"
-			"    void FixedUpdate() override\n"
-			"    {\n"
-			"    }\n"
-			"\n"
-			"    void OnDestroy() override\n"
-			"    {\n"
-			"    }\n"
-			"};\n"
-			"\n"
-			"REGISTER_SCRIPT(" + className + ")\n";
+		std::string source = "#include <Funke/Scripting.hpp>\n\nusing namespace Funke;\n\n";
+		if (kind == NativeTemplate::Empty) return source;
+		if (kind == NativeTemplate::EditorWindow) {
+			return source + "#include <Scripting/NativeEditorWindow.hpp>\n\n"
+				"class " + className + " : public NativeEditorWindow {\npublic:\n"
+				"    void OnGUI(const EditorGuiBackend& gui) override {\n"
+				"        gui.Text(\"" + className + "\", int(EditorGuiTextStyle::Heading));\n"
+				"    }\n};\n\nREGISTER_EDITOR_WINDOW(" + className + ")\n";
+		}
+		source += "class " + className + " : public NativeScript {\npublic:\n";
+		const char* registration = "REGISTER_SCRIPT";
+		if (kind == NativeTemplate::SceneSystem) registration = "REGISTER_SCENE_SYSTEM";
+		if (kind == NativeTemplate::GlobalSystem) registration = "REGISTER_GLOBAL_SYSTEM";
+		if (kind == NativeTemplate::DataAsset) registration = "REGISTER_DATA_ASSET";
+		if (kind == NativeTemplate::DataAsset || kind == NativeTemplate::Component) {
+			source += "    float Value = 0.0f;\n";
+		}
+		else {
+			for (const char* callback : { "OnAwake", "OnEnable", "Start", "Update", "FixedUpdate", "OnDisable", "OnDestroy" })
+				source += std::string("    void ") + callback + "() override\n    {\n    }\n\n";
+		}
+		return source + "};\n\n" + registration + "(" + className + ")\n";
 	}
 
 	std::string SanitizeIdentifier(const std::string& input, const std::string& fallback)
@@ -323,16 +323,8 @@ namespace Funke::EditorScriptDiscovery {
 		return code;
 	}
 
-	std::vector<std::string> ExtractRegisteredNativeScriptClasses(const std::filesystem::path& filePath)
+	static std::vector<std::string> ExtractRegistrations(const std::string& source, std::string_view token)
 	{
-		std::ifstream input(filePath, std::ios::binary);
-		if (!input) {
-			return {};
-		}
-
-		const std::string source = NativeSourceWithoutCommentsAndLiterals(
-			std::string((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>()));
-		constexpr std::string_view token = "REGISTER_SCRIPT";
 		const auto isIdentifierChar = [](char ch) {
 			return std::isalnum(static_cast<unsigned char>(ch)) != 0 || ch == '_';
 		};
@@ -373,6 +365,18 @@ namespace Funke::EditorScriptDiscovery {
 		return classes;
 	}
 
+	static std::string ReadNativeSource(const std::filesystem::path& filePath)
+	{
+		std::ifstream input(filePath, std::ios::binary);
+		if (!input) return {};
+		return NativeSourceWithoutCommentsAndLiterals(std::string(std::istreambuf_iterator<char>(input), {}));
+	}
+
+	std::vector<std::string> ExtractRegisteredNativeScriptClasses(const std::filesystem::path& filePath)
+	{
+		return ExtractRegistrations(ReadNativeSource(filePath), "REGISTER_SCRIPT");
+	}
+
 	void CollectScriptFile(const std::filesystem::path& filePath, std::vector<ScriptEntry>& entries)
 	{
 		std::string extension = StringHelper::ToLower(filePath.extension().string());
@@ -411,9 +415,13 @@ namespace Funke::EditorScriptDiscovery {
 			return;
 		}
 
-		for (const std::string& className : ExtractRegisteredNativeScriptClasses(filePath)) {
-			AppendScriptEntry(entries, className, filePath, extension, ScriptType::Native);
-		}
+		const auto source = ReadNativeSource(filePath);
+		for (const auto& name : ExtractRegistrations(source, "REGISTER_SCRIPT"))
+			AppendScriptEntry(entries, name, filePath, extension, ScriptType::Native);
+		for (const auto& name : ExtractRegistrations(source, "REGISTER_SCENE_SYSTEM"))
+			AppendScriptEntry(entries, "cpp:scene:" + name, filePath, extension, ScriptType::Native, false, false, {}, true, false);
+		for (const auto& name : ExtractRegistrations(source, "REGISTER_GLOBAL_SYSTEM"))
+			AppendScriptEntry(entries, "cpp:global:" + name, filePath, extension, ScriptType::Native, false, false, {}, false, true);
 	}
 
 	void CollectScriptFiles(const std::filesystem::path& directory, std::vector<ScriptEntry>& entries)

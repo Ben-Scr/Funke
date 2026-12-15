@@ -195,7 +195,7 @@ TEST_CASE("Texture preview GPU upload spans frames and retains native sprite pix
 		return;
 	}
 	const auto path = std::filesystem::temp_directory_path()
-		/ ("funke_preview_" + std::to_string(static_cast<uint64_t>(UUID())) + ".tga");
+		/ ("funke_preview_" + std::to_string(static_cast<uint64_t>(Funke::UUID())) + ".tga");
 	struct Cleanup {
 		std::filesystem::path Path;
 		~Cleanup() {

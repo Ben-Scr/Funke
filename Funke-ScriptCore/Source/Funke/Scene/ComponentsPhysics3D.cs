@@ -459,3 +459,152 @@ public unsafe class CharacterController3D : Component
         }
     }
 }
+
+/// <summary>
+/// Shared part of the 3D joints. Body A is the body holding this entity (its Rigidbody3D or collider, or a Rigidbody3D
+/// ancestor); <see cref="ConnectedBody"/> is body B, or the world when null. The joint is built during play once both bodies
+/// exist and rebuilt on the next physics step when a body is recreated or <see cref="ConnectedBody"/>, the anchors,
+/// <see cref="CollideConnected"/>, the hinge axis or <see cref="DistanceJoint3D.AutoConfigureDistance"/> change.
+/// Lengths in meters, angles in radians.
+/// </summary>
+public abstract unsafe class Joint3D : Component
+{
+    // Matches the kind argument of the native Joint3D_* bindings (JointKind3D).
+    private protected abstract int Kind { get; }
+    private protected abstract int ValueCount { get; }
+    private protected abstract ulong RequireSelf();
+
+    private const int k_MaxValues = 17;
+    private const int k_StateCount = 11;
+
+    private protected float Get(int index)
+    {
+        float* values = stackalloc float[k_MaxValues];
+        NativeCallbacks.Bindings.Joint3D_Get(RequireSelf(), Kind, values, ValueCount);
+        return values[index];
+    }
+
+    private protected void Set(int index, float a) => Set(index, 1, a, 0, 0);
+    private protected void Set(int index, Vector3 v) => Set(index, 3, v.X, v.Y, v.Z);
+
+    private void Set(int index, int count, float a, float b, float c)
+    {
+        ulong id = RequireSelf();
+        float* values = stackalloc float[k_MaxValues];
+        NativeCallbacks.Bindings.Joint3D_Get(id, Kind, values, ValueCount);
+        values[index] = a;
+        if (count > 1) { values[index + 1] = b; values[index + 2] = c; }
+        NativeCallbacks.Bindings.Joint3D_Set(id, Kind, values, ValueCount);
+    }
+
+    private protected Vector3 GetVector(int index) => new(Get(index), Get(index + 1), Get(index + 2));
+
+    private protected float State(int index)
+    {
+        float* state = stackalloc float[k_StateCount];
+        NativeCallbacks.Bindings.Joint3D_GetState(RequireSelf(), Kind, state, k_StateCount);
+        return state[index];
+    }
+
+    private protected Vector3 StateVector(int index)
+    {
+        float* state = stackalloc float[k_StateCount];
+        NativeCallbacks.Bindings.Joint3D_GetState(RequireSelf(), Kind, state, k_StateCount);
+        return new Vector3(state[index], state[index + 1], state[index + 2]);
+    }
+
+    /// <summary>Body B. Null attaches the joint to the world.</summary>
+    public Entity? ConnectedBody
+    {
+        get
+        {
+            ulong id = NativeCallbacks.Bindings.Joint3D_GetConnectedBody(RequireSelf(), Kind);
+            return id != 0 ? Entity.FromID(id) : null;
+        }
+        set => NativeCallbacks.Bindings.Joint3D_SetConnectedBody(RequireSelf(), Kind, value?.ID ?? 0);
+    }
+
+    /// <summary>Joint point in this entity's local frame, in meters (rotated with the entity, not scaled).</summary>
+    public Vector3 Anchor { get => GetVector(0); set => Set(0, value); }
+
+    /// <summary>Joint point in <see cref="ConnectedBody"/>'s local frame (world space without one). Used only when <see cref="AutoConfigureConnectedAnchor"/> is off.</summary>
+    public Vector3 ConnectedAnchor { get => GetVector(3); set => Set(3, value); }
+
+    /// <summary>Pins the connected anchor where <see cref="Anchor"/> is when the joint is built.</summary>
+    public bool AutoConfigureConnectedAnchor { get => Get(6) != 0f; set => Set(6, value ? 1f : 0f); }
+
+    /// <summary>Lets the two jointed bodies collide with each other (off by default).</summary>
+    public bool CollideConnected { get => Get(7) != 0f; set => Set(7, value ? 1f : 0f); }
+
+    /// <summary>True once the Jolt constraint exists (during play, with both bodies present).</summary>
+    public bool IsCreated => State(0) != 0f;
+
+    /// <summary>World-space force in newtons the joint applied to this entity's body (body A) in the last physics step.</summary>
+    public Vector3 ReactionForce => StateVector(1);
+}
+
+/// <summary>Glues body B to body A in their relative pose when the joint is built.</summary>
+public sealed class FixedJoint3D : Joint3D
+{
+    private protected override int Kind => 0;
+    private protected override int ValueCount => 8;
+    private protected override ulong RequireSelf() => RequireComponent<FixedJoint3D>();
+
+    /// <summary>World-space torque in newton-meters the joint applied to this entity's body (body A) in the last physics step.</summary>
+    public Vector3 ReactionTorque => StateVector(4);
+}
+
+/// <summary>
+/// Body B turns around <see cref="Axis"/> through the anchor, e.g. a door on its frame. Angles in radians, counted from the
+/// pose the bodies had when the joint was built; the limits stay within -π..0 and 0..π.
+/// </summary>
+public sealed class HingeJoint3D : Joint3D
+{
+    private protected override int Kind => 1;
+    private protected override int ValueCount => 17;
+    private protected override ulong RequireSelf() => RequireComponent<HingeJoint3D>();
+
+    /// <summary>Hinge axis in this entity's local frame.</summary>
+    public Vector3 Axis { get => GetVector(8); set => Set(8, value); }
+    public bool EnableLimit { get => Get(11) != 0f; set => Set(11, value ? 1f : 0f); }
+    /// <summary>Radians, clamped to -π..0.</summary>
+    public float LowerAngle { get => Get(12); set => Set(12, value); }
+    /// <summary>Radians, clamped to 0..π.</summary>
+    public float UpperAngle { get => Get(13); set => Set(13, value); }
+    public bool EnableMotor { get => Get(14) != 0f; set => Set(14, value ? 1f : 0f); }
+    /// <summary>Target speed of body B relative to body A around <see cref="Axis"/>, in radians per second.</summary>
+    public float MotorSpeed { get => Get(15); set => Set(15, value); }
+    /// <summary>Newton-meters; 0 leaves the motor without strength.</summary>
+    public float MaxMotorTorque { get => Get(16); set => Set(16, value); }
+
+    /// <summary>Current angle in radians from the built pose.</summary>
+    public float JointAngle => State(7);
+    /// <summary>Radians per second of body B relative to body A around the axis.</summary>
+    public float JointSpeed => State(8);
+    /// <summary>Newton-meters the motor applied in the last physics step.</summary>
+    public float MotorTorque => State(9);
+}
+
+/// <summary>
+/// Keeps the anchors of body A and body B between <see cref="MinDistance"/> and <see cref="MaxDistance"/> meters apart: a rod
+/// when they are equal, a rope when <see cref="MinDistance"/> is 0. <see cref="Joint3D.AutoConfigureConnectedAnchor"/> starts
+/// off, so the connected anchor is used as given.
+/// </summary>
+public sealed class DistanceJoint3D : Joint3D
+{
+    private protected override int Kind => 2;
+    private protected override int ValueCount => 13;
+    private protected override ulong RequireSelf() => RequireComponent<DistanceJoint3D>();
+
+    /// <summary>Takes <see cref="MaxDistance"/> from the anchors' distance when the joint is built; <see cref="MaxDistance"/> is then ignored.</summary>
+    public bool AutoConfigureDistance { get => Get(8) != 0f; set => Set(8, value ? 1f : 0f); }
+    public float MinDistance { get => Get(9); set => Set(9, value); }
+    public float MaxDistance { get => Get(10); set => Set(10, value); }
+    /// <summary>Hertz; 0 keeps the limits hard, above 0 they act as a spring.</summary>
+    public float SpringFrequency { get => Get(11); set => Set(11, value); }
+    /// <summary>Damping ratio of the spring; 1 is critical damping.</summary>
+    public float SpringDamping { get => Get(12); set => Set(12, value); }
+
+    /// <summary>Distance between the two anchors after the last physics step, in meters.</summary>
+    public float CurrentDistance => State(10);
+}

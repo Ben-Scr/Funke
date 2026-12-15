@@ -1,6 +1,8 @@
 #pragma once
 #include "Inspector/InspectorSelectionCache.hpp"
 #include "Gui/SceneHierarchyState.hpp"
+#include "Gui/WidgetEditState.hpp"
+#include "Gui/EditorLogView.hpp"
 #include "Gui/AsyncTexturePreview.hpp"
 #include "Core/Layer.hpp"
 #include "Core/Export.hpp"
@@ -118,6 +120,8 @@ namespace Funke {
 		void BridgeConfirmQuit();
 		UndoStack& GetBridgeUndoStack(Scene& scene);
 		void PrepareBridgeMutation(Scene& scene);
+		// The Inspector's Apply All for the instance containing entity; outChanged is false when it has no overrides.
+		bool BridgeApplyPrefab(Scene& scene, EntityHandle entity, bool& outChanged, std::string& outPrefabPath, std::string& outError);
 		// Selects the first entity with this name (or persistent id) like a Hierarchy click; empty clears the selection.
 		bool BridgeSelectEntity(const std::string& nameOrId, std::string& outSelected, std::string& outError);
 		// The game camera rendered offscreen at width x height with the UI laid out for that size; RGBA8, top row first.
@@ -285,7 +289,8 @@ namespace Funke {
 		void DuplicateSelectedEntity(Scene& scene);
 		// Structural undo: only the context scene owns history, edits elsewhere stay unrecorded.
 		void PushStructureUndo(Scene& scene, std::unique_ptr<EditCommand> command);
-		void PerformUndoRedo(Scene& scene, bool redo);
+		bool PerformUndoRedo(Scene& scene, bool redo);
+		void BindSceneEditing();
 		void PerformHistoryAction(bool redo);
 		void ProcessUndoRedoShortcuts();
 		UndoStack& GetUndoStack(Scene& scene);
@@ -374,7 +379,12 @@ namespace Funke {
 		bool DrawTransform2DGizmos(Scene& scene, const glm::mat4& vp, const Vec2& imageTopLeft,
 			const Vec2& viewportSize, const Camera3DView* view3D = nullptr);
 		bool DrawTransform3DGizmo(Scene& scene, const Camera3DView& view, const Vec2& imageTopLeft, const Vec2& viewportSize);
-		void QueueEditorView3DOverlays(Scene& scene, Renderer3D& renderer);
+		void QueueEditorView3DOverlays(Scene& scene, Renderer3D& renderer, struct MeshOutline3D& outline);
+		// Ray from ndc through viewProjection; picks immediately unless a mesh moved by fn vertex needs the surface pick.
+		void BeginEditorViewPick(Scene& scene, const glm::mat4& viewProjection, const glm::vec2& ndc, const Vec2& mouse, bool modifier);
+		void ResolveEditorViewPick(Scene& scene, Renderer3D& renderer);
+		void ApplyEditorViewPick(std::vector<EntityHandle> stack, const Vec2& mouse, bool modifier);
+		void ReportDisplacement(Scene& scene, const SurfacePickResult& result);
 		void FrameEditorCamera3D(Scene& scene);
 		void FocusSelectedEntity3D(Scene& scene);
 		bool TryGetSelectionBounds3D(Scene& scene, glm::vec3& center, float& radius);
@@ -402,6 +412,29 @@ namespace Funke {
 		// the spot or the overlap set changes.
 		Vec2 m_PickCycleScreenPos{ 0.0f, 0.0f };
 		std::vector<EntityHandle> m_PickCycleStack;
+		// 3D Editor View click on a scene with meshes moved by a shader's fn vertex: the selection waits (a few frames,
+		// never blocking) for Renderer3D's surface pick; the bounds hits stay the fallback.
+		struct EditorViewPick {
+			bool Active = false;
+			bool Requested = false;
+			bool Modifier = false;
+			glm::vec2 Ndc{ 0.0f };
+			glm::vec3 RayOrigin{ 0.0f };
+			glm::vec3 RayDirection{ 0.0f, 0.0f, -1.0f };
+			Vec2 Mouse{ 0.0f, 0.0f };
+			// Sprite and UI hits, drawn over the meshes.
+			std::vector<EntityHandle> Front;
+			// Bounds hits along the ray (t, entity), nearest first.
+			std::vector<std::pair<float, EntityHandle>> MeshHits;
+			std::chrono::steady_clock::time_point RequestedAt{};
+		};
+		EditorViewPick m_EditorViewPick;
+		// editor.pick: a click at normalized viewport coordinates queued for the next Editor View frame.
+		bool m_CommandPickPending = false;
+		glm::vec2 m_CommandPickPoint{ 0.0f };
+		std::string m_LastEditorViewPick;
+		// Shaders whose too-small @displacement was already reported, with the largest excess reported.
+		std::unordered_map<uint64_t, float> m_ReportedDisplacement;
 		// Bumped every time the selection mutates. Inspector / future
 		// consumers compare against their own cached snapshot to decide
 		// whether their derived state is still valid.
@@ -421,6 +454,7 @@ namespace Funke {
 		std::optional<InspectorRenameEdit> m_InspectorRename;
 		EventId m_LogSubscriptionId{};
 		std::vector<LogEntry> m_LogEntries;
+		EditorLogView m_LogView;
 		double m_LogCopiedAt = -1.0;
 		std::shared_ptr<LogDispatchState> m_LogDispatchState;
 		bool m_ShowLogInfo = true;
@@ -528,6 +562,8 @@ namespace Funke {
 		std::string FinishEditorToolStroke(const Vec2* world);
 		void RegisterEditorToolCommands();
 		void UnregisterEditorToolCommands();
+		void RegisterEditorViewPickCommand();
+		void UnregisterEditorViewPickCommand();
 
 		// Unreal-style transient toast: fades in/out over the editor view to show
 		// the last undone/redone action. Rect is captured during RenderEditorView.
@@ -606,7 +642,8 @@ namespace Funke {
 
 		// Top bar / status bar / command palette (ImGuiEditorLayer.cpp).
 		void SaveScenesFromMenu(Scene& scene);
-		void RenderToolbarLeft();
+		void RenderCommandMenus(Scene& scene, bool canUseEditorCommands);
+		void RenderScenePath(float maxWidth);
 		// Editor View options (3D, draw mode, gizmos, ...) in the viewport's top-right pill and their visibility menu (ImGuiEditorLayerViewport.cpp).
 		bool RenderEditorViewToolbarOptions();
 		void RenderEditorViewRenderingMenu();
@@ -634,6 +671,7 @@ namespace Funke {
 		int m_LastGameViewFbH = 0;
 		std::chrono::steady_clock::time_point m_LastGameViewRenderTime{};
 
+		WidgetEditState m_WidgetEdit;
 		bool m_ShowGameViewStats = false;
 		bool m_ShowGameViewLogs  = false;
 		Funke::Diagnostics::StatsOverlay m_GameViewStatsOverlay;

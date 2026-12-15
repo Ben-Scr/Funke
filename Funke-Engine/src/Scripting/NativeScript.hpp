@@ -8,7 +8,9 @@
 #endif
 #include "Scene/Scene.hpp"
 #include "Scripting/NativeEngineAPI.hpp"
+#include "Scripting/NativeCoroutine.hpp"
 #include "Scripting/NativeScriptRegistry.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #include "Scripting/NativeScriptField.hpp"
 #include <Utils/StringHelper.hpp>
 
@@ -19,6 +21,9 @@
 #include <utility>
 
 namespace Funke {
+
+	// The returned object belongs to the project and expires on unload or script reload.
+	FUNKE_API NativeScript* LoadNativeDataAsset(uint64_t guid);
 
 	struct NativePrintValue {
 		std::string Text;
@@ -32,14 +37,36 @@ namespace Funke {
 	public:
 		virtual ~NativeScript() = default;
 
+		virtual void OnAwake() {}
+		virtual void OnEnable() {}
+		virtual void OnDisable() {}
+		virtual void OnApplicationStart() {}
+		virtual void OnApplicationPaused() {}
+		virtual void OnApplicationQuit() {}
+		virtual void OnApplicationFocus(bool) {}
+		virtual void OnCollisionEnter2D(const ScriptHostContact&) {}
+		virtual void OnCollisionStay2D(const ScriptHostContact&) {}
+		virtual void OnCollisionExit2D(const ScriptHostContact&) {}
+		virtual void OnTriggerEnter2D(const ScriptHostContact&) {}
+		virtual void OnTriggerStay2D(const ScriptHostContact&) {}
+		virtual void OnTriggerExit2D(const ScriptHostContact&) {}
+		virtual void OnCollisionEnter3D(const ScriptHostContact&) {}
+		virtual void OnCollisionStay3D(const ScriptHostContact&) {}
+		virtual void OnCollisionExit3D(const ScriptHostContact&) {}
+		virtual void OnTriggerEnter3D(const ScriptHostContact&) {}
+		virtual void OnTriggerStay3D(const ScriptHostContact&) {}
+		virtual void OnTriggerExit3D(const ScriptHostContact&) {}
 		virtual void Start() {}
 		virtual void Update() {}
 		virtual void FixedUpdate() {}
 		virtual void OnDestroy() {}
 		virtual const NativeScriptField* GetFields(uint32_t* count) const noexcept {
-			if (count) *count = 0;
-			return nullptr;
+			return NativeScriptRegistry::FieldsOf(typeid(*this), count);
 		}
+
+		uint64_t RunCoroutine(Coroutine routine) { return NativeCoroutines::Run(this, std::move(routine)); }
+		void StopCoroutine(uint64_t id) { if (id) NativeCoroutines::Cancel(this, id); }
+		void StopAllCoroutines() { NativeCoroutines::Cancel(this, 0); }
 
 		void Print(std::source_location location = std::source_location::current()) const {
 			if (g_EngineAPI && g_EngineAPI->LogInfo) g_EngineAPI->LogInfo("", location.file_name(), static_cast<int>(location.line()));
@@ -237,11 +264,14 @@ namespace Funke {
 
 #define FNK_NATIVE_JOIN_IMPL(a, b) a##b
 #define FNK_NATIVE_JOIN(a, b) FNK_NATIVE_JOIN_IMPL(a, b)
-#define FNK_REGISTER_SCRIPT_IMPL(ClassName, Id) \
+#define FNK_REGISTER_SCRIPT_IMPL(ClassName, Id, Prefix) \
 	namespace { struct FNK_NATIVE_JOIN(NativeAutoReg_, Id) { \
 		FNK_NATIVE_JOIN(NativeAutoReg_, Id)() { \
-			Funke::NativeScriptRegistry::Register(#ClassName, []() -> Funke::NativeScript* { return new ClassName(); }); \
-			Funke::NativeScriptRegistry::RegisterType(typeid(ClassName), #ClassName); \
+			Funke::NativeScriptRegistry::Register(Prefix #ClassName, []() -> Funke::NativeScript* { return new ClassName(); }); \
+			Funke::NativeScriptRegistry::RegisterType(typeid(ClassName), Prefix #ClassName, &Funke::NativeFields::Automatic<ClassName>); \
 		} \
 	} FNK_NATIVE_JOIN(s_NativeAutoReg_, Id); }
-#define REGISTER_SCRIPT(ClassName) FNK_REGISTER_SCRIPT_IMPL(ClassName, __COUNTER__)
+#define REGISTER_SCRIPT(ClassName) FNK_REGISTER_SCRIPT_IMPL(ClassName, __COUNTER__, "")
+#define REGISTER_SCENE_SYSTEM(ClassName) FNK_REGISTER_SCRIPT_IMPL(ClassName, __COUNTER__, "cpp:scene:")
+#define REGISTER_GLOBAL_SYSTEM(ClassName) FNK_REGISTER_SCRIPT_IMPL(ClassName, __COUNTER__, "cpp:global:")
+#define REGISTER_DATA_ASSET(ClassName) FNK_REGISTER_SCRIPT_IMPL(ClassName, __COUNTER__, "cpp:data:")

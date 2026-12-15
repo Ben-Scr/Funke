@@ -33,6 +33,7 @@ namespace Funke {
     }
 
     Input* Input::s_Current = nullptr;
+    Input::GamepadConnectionListener Input::s_GamepadConnectionListener = nullptr;
 
     Input* Input::TryGetCurrent() {
         return s_Current;
@@ -161,6 +162,35 @@ namespace Funke {
         if (!g.Connected) return 0.f;
         const int a = static_cast<int>(axis);
         return (a >= 0 && a < k_GamepadAxisCount) ? g.Axes[a] : 0.f;
+    }
+
+    uint32_t Input::GetGamepadInstanceId(int gamepadIndex) {
+        const Input* input = TryGetCurrent();
+        if (!input || gamepadIndex < 0 || gamepadIndex >= k_MaxGamepads) return 0;
+        const GamepadState& pad = input->m_Gamepads[gamepadIndex];
+        return pad.Handle ? pad.JoystickId : 0;
+    }
+
+    bool Input::GetGamepadDeviceInfo(int gamepadIndex, GamepadDeviceInfo& outInfo) {
+        const Input* input = TryGetCurrent();
+        if (!input || gamepadIndex < 0 || gamepadIndex >= k_MaxGamepads) return false;
+        const GamepadState& pad = input->m_Gamepads[gamepadIndex];
+        if (!pad.Handle) return false;
+        outInfo = pad.Info;
+        return true;
+    }
+
+    int Input::FindGamepadSlot(uint32_t instanceId) {
+        const Input* input = TryGetCurrent();
+        if (!input || instanceId == 0) return -1;
+        for (int i = 0; i < k_MaxGamepads; ++i) {
+            if (input->m_Gamepads[i].Handle && input->m_Gamepads[i].JoystickId == instanceId) return i;
+        }
+        return -1;
+    }
+
+    void Input::SetGamepadConnectionListener(GamepadConnectionListener listener) {
+        s_GamepadConnectionListener = listener;
     }
 
     Vec2 Input::GetAxis() {
@@ -447,7 +477,8 @@ namespace Funke {
         for (const GamepadState& pad : m_Gamepads) {
             if (pad.Handle && pad.JoystickId == joystickId) return;
         }
-        for (GamepadState& pad : m_Gamepads) {
+        for (int slot = 0; slot < k_MaxGamepads; ++slot) {
+            GamepadState& pad = m_Gamepads[slot];
             if (pad.Handle) continue;
             pad.Handle = SDL_OpenGamepad(joystickId);
             if (!pad.Handle) {
@@ -455,16 +486,25 @@ namespace Funke {
                 return;
             }
             pad.JoystickId = joystickId;
-            const char* name = SDL_GetGamepadName(pad.Handle);
-            FNK_CORE_INFO_TAG("Input", "Gamepad connected: {}", name ? name : "unknown");
+            const auto text = [](const char* value) { return value ? std::string(value) : std::string(); };
+            char guid[33]{};
+            SDL_GUIDToString(SDL_GetGamepadGUIDForID(joystickId), guid, static_cast<int>(sizeof(guid)));
+            pad.Info = GamepadDeviceInfo{ joystickId, slot, text(SDL_GetGamepadName(pad.Handle)), guid,
+                text(SDL_GetGamepadSerial(pad.Handle)), text(SDL_GetGamepadPath(pad.Handle)),
+                SDL_GetGamepadVendor(pad.Handle), SDL_GetGamepadProduct(pad.Handle) };
+            FNK_CORE_INFO_TAG("Input", "Gamepad connected: {} (id {}, slot {}, serial {})",
+                pad.Info.Name.empty() ? "unknown" : pad.Info.Name, joystickId, slot, pad.Info.Serial.empty() ? "none" : "yes");
+            if (s_GamepadConnectionListener) s_GamepadConnectionListener(true, joystickId, slot);
             return;
         }
         FNK_CORE_WARN_TAG("Input", "Ignoring gamepad {}: all {} slots are in use", joystickId, k_MaxGamepads);
     }
 
     void Input::OnGamepadRemoved(uint32_t joystickId) {
-        for (GamepadState& pad : m_Gamepads) {
+        for (int slot = 0; slot < k_MaxGamepads; ++slot) {
+            GamepadState& pad = m_Gamepads[slot];
             if (!pad.Handle || pad.JoystickId != joystickId) continue;
+            if (s_GamepadConnectionListener) s_GamepadConnectionListener(false, joystickId, slot);
             SDL_CloseGamepad(pad.Handle);
             pad = GamepadState{};
             FNK_CORE_INFO_TAG("Input", "Gamepad disconnected ({})", joystickId);

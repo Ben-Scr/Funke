@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <vector>
 
 using namespace Funke;
@@ -35,6 +36,34 @@ TEST_CASE("Moving Transform3D preserves rotation and signed scale in both matrix
 			CHECK(cached[col][row] == doctest::Approx(expected[col][row]));
 		}
 	}
+}
+
+TEST_CASE("Transform3D propagation restores every world matrix entry after direct edits") {
+	auto scene = Scene::CreateDetachedScene("World matrix repair");
+	auto parent = scene->CreateEmptyEntity();
+	auto child = scene->CreateEmptyEntity();
+	parent.AddComponent<Transform3DComponent>();
+	child.AddComponent<Transform3DComponent>();
+	child.SetParent(parent);
+	auto& root = parent.GetComponent<Transform3DComponent>();
+	auto& leaf = child.GetComponent<Transform3DComponent>();
+	root.Position = { 12, 4, -7 };
+	root.Rotation = { 17, -45, 28 };
+	root.Scale = { -2, 0, 3 };
+	leaf.Rotation = { -37, 19, 62 };
+	leaf.Position = { -3, 5, 1 };
+	Transform3DHierarchySystem::Propagate(*scene);
+	const auto expected = root.GetLocalMatrix() * leaf.GetLocalMatrix();
+	CHECK(Transform3DHierarchySystem::ComputeWorldMatrix(scene->GetRegistry(), child.GetHandle()) == expected);
+	for (int col = 0; col < 4; ++col) for (int row = 0; row < 4; ++row) {
+		leaf.WorldMatrix[col][row] = std::numeric_limits<float>::quiet_NaN();
+		Transform3DHierarchySystem::Propagate(*scene);
+		CHECK(Transform3DHierarchySystem::GetLastPropagationStats(*scene).WorldMatricesRecomputed == 1);
+		CHECK(leaf.WorldMatrix == expected);
+	}
+	leaf.WorldMatrix[0].w = -0.0f;
+	Transform3DHierarchySystem::Propagate(*scene);
+	CHECK(Transform3DHierarchySystem::GetLastPropagationStats(*scene).WorldMatricesRecomputed == 0);
 }
 
 TEST_CASE("Transform2D model matrix preserves mirrored and degenerate axes") {

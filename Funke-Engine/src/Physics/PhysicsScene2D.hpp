@@ -10,6 +10,8 @@ namespace Funke {
 		static SceneExtension Extension();
 
 	private:
+		friend class CompoundColliders2D;
+
 		void Connect();
 		void Disconnect();
 		void Initialize();

@@ -5,13 +5,13 @@ from __future__ import annotations
 import argparse
 import contextlib
 import functools
+import http.client
 import http.server
 import io
 import json
 import tempfile
 import threading
 import unittest
-import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
@@ -349,11 +349,19 @@ class PlatformExportSmokeTests(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                    with opener.open(f"http://127.0.0.1:{server.server_port}/game.wasm", timeout=5) as response:
+                    with contextlib.closing(http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)) as client:
+                        client.request("GET", "/game.wasm")
+                        response = client.getresponse()
+                        self.assertEqual(response.status, 200)
                         self.assertEqual(response.headers["Content-Type"], "application/wasm")
                         self.assertEqual(response.headers["Cross-Origin-Opener-Policy"], "same-origin")
                         self.assertEqual(response.headers["Cross-Origin-Embedder-Policy"], "require-corp")
+                        response.read()
+                        self.assertIsNotNone(client.sock)
+                        connection = client.sock
+                        client.request("GET", "/game.wasm")
+                        self.assertEqual(client.getresponse().read(), b"\x00asm\x01\x00\x00\x00")
+                        self.assertIs(client.sock, connection)
                 finally:
                     server.shutdown()
                     thread.join(timeout=5)

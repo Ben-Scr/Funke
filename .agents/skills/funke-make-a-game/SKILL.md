@@ -154,6 +154,8 @@ Copy only the templates the project needs. Adapt their names and behavior to the
 - **Control by target velocity:** ease the velocity toward `input · MaxSpeed` with a clamped acceleration and brake gently with no input. It caps speed on slopes and feels responsive.
 - **Juice is part of done:** hit flash, small screen shake, particles on impact and pickup, pop-in panels, sounds on every action. Put the values in the design language's motion section.
 - **Measure on the target phone.** Managed execution and allocation costs vary by device and runtime; do not assume a fixed slowdown factor. Keep measured hot loops allocation-free and use `IJobParallelFor` where profiling shows heavy per-entity work (`funke-game-scripting`).
+- **Check the full player journey.** See [CubeRush regression lessons](references/cuberush-regressions.md) for mistakes involving scene ownership, preview assets, live settings, roster changes, mobile overlays and scripted verification.
+
 ## Router
 
 | Need | Open |

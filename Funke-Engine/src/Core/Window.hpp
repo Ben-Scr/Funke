@@ -277,11 +277,13 @@ namespace Funke {
 		static void InjectTouch(int64_t fingerId, Vec2 windowPosition, int phase);
 		static void InjectScroll(Vec2 delta);
 		static void InjectText(std::string_view utf8);
-		static int ConnectAutomationGamepad();
-		static bool InjectGamepadButton(int button, bool pressed);
-		static bool InjectGamepadAxis(int axis, float value);
+		// device 0..3 picks one of the virtual controllers; they share name and GUID like identical physical pads.
+		static int ConnectAutomationGamepad(int device = 0);
+		static bool InjectGamepadButton(int button, bool pressed, int device = 0);
+		static bool InjectGamepadAxis(int axis, float value, int device = 0);
 		static void RefreshAutomationGamepad();
-		static void DisconnectAutomationGamepad();
+		// -1 detaches every virtual controller.
+		static void DisconnectAutomationGamepad(int device = -1);
 
 		static void SetTitlebarCaptionRect(int x, int y, int w, int h);
 		static void AddTitlebarNonClientRect(int x, int y, int w, int h);

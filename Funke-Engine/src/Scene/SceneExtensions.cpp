@@ -12,6 +12,11 @@
 #include <vector>
 
 namespace Funke::SceneExtensions {
+	EditorAccess& Editor() {
+		thread_local EditorAccess editor;
+		return editor;
+	}
+
 	namespace {
 		std::shared_ptr<const std::vector<SceneExtension>>& Extensions() {
 			static std::shared_ptr<const std::vector<SceneExtension>> s_Extensions = std::make_shared<const std::vector<SceneExtension>>(std::initializer_list<SceneExtension>{

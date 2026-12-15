@@ -197,6 +197,22 @@ A `csharp` layer can ship `EntityScript`s, `SceneSystem`s and `GlobalSystem`s li
 
 The editor lists them once the game's scripts are compiled: **Add Component › Packages › <package>** for scripts and components, the Inspector's script picker, the scene's **Add System** list and **Project Settings › Global Systems**. Only public, non-abstract classes with a parameterless constructor show up. Picking one saves its full class name; a plain `Component` (not an `EntityScript`) is saved by class name, because `GetComponent<T>()` looks it up that way.
 
+### Editor windows in a package
+
+A class derived from `Funke.Editor.EditorWindow` with `[EditorWindow("Title", Menu = "Group/Title")]` appears under **Tools** once the scripts are compiled. The editor calls `OnOpen`, then `OnGUI` every frame while the window is visible, and `OnClose`. Draw with `Funke.Editor.EditorGUI` (buttons, toggles, popups, sliders, text fields, progress bars, layout helpers). Windows that were open stay open after a script reload or an editor restart; keep unsaved work in a draft file if it matters, as the Input Actions window of `Funke.Input` does.
+
+A window can read input for previews, for example to test bindings:
+
+| Member | Reads |
+|---|---|
+| `EditorGUI.IsWindowFocused` | Whether the window being drawn has keyboard focus |
+| `EditorGUI.GetKey`, `GetMouseButton` | Held keys and mouse buttons |
+| `EditorGUI.GetGamepadButton`, `GetGamepadAxis` | Controller buttons and raw axes (-1..1, triggers rest at -1) for slots 0–3 |
+| `EditorGUI.IsGamepadConnected` | Whether a controller is in that slot, regardless of focus |
+| `EditorGUI.MouseDelta`, `MouseWheel` | Pointer movement and wheel steps while the pointer is over the focused window |
+
+They read only while the window has focus. The Game View then has no focus, so a running game receives none of that input; unfocused, they read nothing. In built games they always read nothing.
+
 ---
 
 ## Bridging C# to C++ (P/Invoke)

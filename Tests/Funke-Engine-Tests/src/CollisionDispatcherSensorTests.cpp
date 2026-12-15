@@ -40,8 +40,8 @@ namespace {
 
 			b2ShapeDef visitorShapeDef = b2DefaultShapeDef();
 			visitorShapeDef.enableSensorEvents = true;
-			const b2Polygon small = b2MakeBox(0.25f, 0.25f);
-			VisitorShape = b2CreatePolygonShape(VisitorBody, &visitorShapeDef, &small);
+			const b2Polygon smallBox = b2MakeBox(0.25f, 0.25f);
+			VisitorShape = b2CreatePolygonShape(VisitorBody, &visitorShapeDef, &smallBox);
 		}
 
 		~SensorWorld() { b2DestroyWorld(World); }
@@ -172,8 +172,8 @@ TEST_CASE("Begin contact point comes from the manifold, not the body centres") {
 	b2BodyDef dynamicDef = b2DefaultBodyDef();
 	dynamicDef.type = b2_dynamicBody;
 	dynamicDef.position = { 0.75f, 1.24f };
-	const b2Polygon small = b2MakeBox(0.25f, 0.25f);
-	b2CreatePolygonShape(b2CreateBody(world, &dynamicDef), &shapeDef, &small);
+	const b2Polygon smallBox = b2MakeBox(0.25f, 0.25f);
+	b2CreatePolygonShape(b2CreateBody(world, &dynamicDef), &shapeDef, &smallBox);
 
 	b2World_Step(world, 1.0f / 60.0f, 4);
 
@@ -205,8 +205,8 @@ TEST_CASE("Registering a hit callback enables hit events and dispatches them") {
 	dynamicDef.type = b2_dynamicBody;
 	dynamicDef.position = { 0.0f, 2.0f };
 	dynamicDef.linearVelocity = { 0.0f, -10.0f };
-	const b2Polygon small = b2MakeBox(0.25f, 0.25f);
-	const b2ShapeId fallingShape = b2CreatePolygonShape(b2CreateBody(world, &dynamicDef), &shapeDef, &small);
+	const b2Polygon smallBox = b2MakeBox(0.25f, 0.25f);
+	const b2ShapeId fallingShape = b2CreatePolygonShape(b2CreateBody(world, &dynamicDef), &shapeDef, &smallBox);
 
 	CollisionDispatcher dispatcher;
 	std::vector<Collision2D> hits;

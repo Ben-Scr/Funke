@@ -13,12 +13,12 @@ Shaping is the engine module `Funke.TextShaping`. Projects created before Decemb
 
 Text is laid out one glyph per character, left to right, in the order it is written:
 
-- Kerning and [font fallbacks](Font-Fallbacks.md) still work.
+- Kerning and [font fallbacks](Font-Fallbacks.md) still work, and so do grapheme-aware wrapping and caret movement.
 - There are no ligatures, no Arabic joining forms, no reordering for Indic scripts and no mark positioning.
 - The bidirectional algorithm does not run; **Direction › Right to Left** has no effect.
 - The first text that needs shaping logs a warning naming the module.
 
-Exports leave HarfBuzz and SheenBidi out of desktop builds (`-notextshaping` runtime variants), about 1.2 MB less engine code. Android, iOS and Web builds keep the code compiled but do not use it. The editor follows the project's setting, so the Game View shows what the game will show.
+With shaping disabled, desktop exports request a `-notextshaping` runtime variant. Android, iOS and Web builders also exclude HarfBuzz and SheenBidi from the player and keep separate build caches for the two settings. Older platform requests without `textShaping` keep both libraries. The editor follows the project's setting, so the Game View shows what the game will show.
 
 ## What uses the shaped text
 
@@ -26,8 +26,32 @@ Drawing, measuring, Auto Size, word and character wrapping, the input field's ca
 
 - **Clusters:** shaping groups characters that belong together into a cluster, for example a ligature or a letter with its marks. Wrapping never splits a cluster, and Letter Spacing goes between clusters, so a ligature counts as one character.
 - **Caret inside a ligature:** the caret can stop between the characters of a ligature. The ligature's width is shared evenly among its characters.
+- **Fallback fonts and marks:** a combining mark, ZWJ or variation selector is shaped with the font of the letter it belongs to whenever that font has it, so the font's own mark positioning places it.
 - **Rich text:** shaped as one plain string with the tags removed, so a ligature or an Arabic word stays joined across a `<color>` tag. A cluster takes the style (size, color, bold, italic) of its first character.
 - **Fallback fonts:** characters the Text Renderer's font lacks are shaped with the [fallback font](Font-Fallbacks.md) that has them. Text is split into runs of one font and one script, and each run is shaped on its own.
+
+## Characters, caret and deleting
+
+Input fields edit whole visible characters. A visible character is an extended grapheme cluster as defined by the Unicode text segmentation rules ([UAX #29](https://www.unicode.org/reports/tr29/), Unicode 17.0.0):
+
+| Text | Characters for the caret |
+|---|---|
+| `é` typed as one character, or `e` + combining acute (U+0301) | 1 |
+| A letter with several combining marks, such as `a` + acute + dot below | 1 |
+| An emoji outside the Basic Multilingual Plane, such as U+1F600 | 1 |
+| An emoji ZWJ sequence (man, ZWJ, woman, ZWJ, girl), also when it is drawn as separate glyphs | 1 |
+| A flag made of two regional indicators | 1 (two flags in a row are 2) |
+| A Hangul syllable written as conjoining jamo, a Devanagari conjunct such as क्षि | 1 |
+| `\r\n` | 1 |
+
+- Left and Right, Backspace and Delete move over or remove a whole character. Clicks, dragging and Up/Down never place the caret inside one.
+- Character wrapping never breaks a line inside one.
+- A ligature such as `fi` is two characters, so the caret can still stop inside it.
+- The stored text is never normalized: what is typed or pasted is kept byte for byte, decomposed accents included.
+- Secret input fields show one `*` per character.
+- **Character Limit** still counts Unicode code points, so a combining accent or each part of a ZWJ sequence counts towards it.
+
+The break rules come from a table generated from the Unicode Character Database with `scripts/unicode/generate_grapheme_break.py` and are checked against all of Unicode's `GraphemeBreakTest.txt` cases in the engine tests. To move to a newer Unicode version, download that version's files from unicode.org and rerun the script (usage in its header).
 
 ## Bidirectional text
 
@@ -64,7 +88,8 @@ In input fields the caret, the selection and click-to-place-caret follow the dra
 
 ## Limits
 
-- No grapheme-aware caret movement. A combining mark is still its own caret stop. Left and Right arrow keys move in string order, not visually, in right-to-left text.
+- Left and Right arrow keys move in string order (one visible character at a time), not visually, in right-to-left text.
+- Backspace always removes the whole character. There is no platform-style option to remove only the last accent of a decomposed character.
 - The C# `TextRenderer` has no `Direction` property yet. Set it in the Inspector or the scene file.
 - OpenType features can't be switched per text yet. Ligatures and other default features are always on when the font has them.
 - Color emoji are not drawn in color.

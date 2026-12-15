@@ -16,6 +16,8 @@ namespace Funke {
 	static thread_local bool s_InInit = false;
 	static std::atomic<bool> s_IsShutdown = false;
 	static std::once_flag s_InitOnce;
+	static std::atomic<size_t> s_BookkeepingHeapBytes = 0;
+	static std::atomic<bool> s_ControlBlockConstructed = false;
 
 	namespace {
 		size_t NormalizeAllocationSize(size_t size)
@@ -49,6 +51,30 @@ namespace Funke {
 #endif
 		}
 
+		bool IsDetailedReportRequested()
+		{
+			const char* detailEnv = std::getenv("FUNKE_MEMORY_REPORT");
+			return detailEnv && detailEnv[0] == '1';
+		}
+
+		// Only on request: every process would otherwise print the same constant.
+		void WriteRetentionReport()
+		{
+			if (!IsDetailedReportRequested())
+				return;
+
+			const AllocatorRetention retention = Memory::GetAllocatorRetention();
+			char buffer[256];
+			std::snprintf(
+				buffer,
+				sizeof(buffer),
+				"[Memory] Tracker keeps %zu byte(s) for process lifetime by design (control block %zu, map sentinels %zu).\n",
+				retention.RetainedBookkeepingBytes(),
+				retention.ControlBlockBytes,
+				retention.BookkeepingHeapBytes);
+			WriteMemoryReportLine(buffer);
+		}
+
 		void WriteLiveAllocationReport(const AllocatorData& data)
 		{
 			const auto& allocations = data.m_AllocationMap;
@@ -61,8 +87,7 @@ namespace Funke {
 
 			// Every dev process exits with a few static owners alive; one line is enough unless asked for detail.
 			// The per-allocation list cost agents ~35 lines of output on every test or CLI run.
-			const char* detailEnv = std::getenv("FUNKE_MEMORY_REPORT");
-			const bool detail = detailEnv && detailEnv[0] == '1';
+			const bool detail = IsDetailedReportRequested();
 			char buffer[512];
 			std::snprintf(
 				buffer,
@@ -118,6 +143,7 @@ namespace Funke {
 			// Keep the mutex alive for late lockers without orphaning a heap allocation.
 			alignas(AllocatorData) static std::byte storage[sizeof(AllocatorData)];
 			AllocatorData* data = new(storage) AllocatorData();
+			s_ControlBlockConstructed.store(true, std::memory_order_release);
 			s_Data.store(data, std::memory_order_release);
 		});
 	}
@@ -138,6 +164,9 @@ namespace Funke {
 		s_Data.store(nullptr, std::memory_order_release);
 		data->m_AllocationMap.clear();
 		data->m_AllocationStatsMap.clear();
+#ifndef FNK_DIST
+		WriteRetentionReport();
+#endif
 	}
 
 	void* Allocator::AllocateRaw(size_t size)
@@ -347,6 +376,44 @@ namespace Funke {
 			snapshot.TotalAllocated = s_GlobalStats.TotalAllocated;
 			snapshot.TotalFreed = s_GlobalStats.TotalFreed;
 			return snapshot;
+		}
+
+		AllocatorRetention GetAllocatorRetention() {
+			AllocatorRetention retention;
+			if (s_ControlBlockConstructed.load(std::memory_order_acquire))
+				retention.ControlBlockBytes = sizeof(AllocatorData);
+
+			if (AllocatorData* data = Allocator::s_Data.load(std::memory_order_acquire)) {
+				std::scoped_lock<std::mutex> lock(data->m_Mutex);
+				if (!s_IsShutdown.load(std::memory_order_acquire)) {
+					retention.TrackingActive = true;
+					retention.LiveAllocations = data->m_AllocationMap.size();
+					for (const auto& [memory, allocation] : data->m_AllocationMap)
+						retention.LiveBytes += allocation.Size;
+					retention.Categories = data->m_AllocationStatsMap.size();
+				}
+				retention.BookkeepingHeapBytes = s_BookkeepingHeapBytes.load(std::memory_order_relaxed);
+				return retention;
+			}
+
+			// Shutdown cleared the maps under the lock; only the sentinels remain counted.
+			retention.BookkeepingHeapBytes = s_BookkeepingHeapBytes.load(std::memory_order_acquire);
+			return retention;
+		}
+
+		namespace Detail {
+			void* AllocateBookkeeping(size_t bytes) {
+				void* memory = AllocateOrThrow(bytes);
+				s_BookkeepingHeapBytes.fetch_add(bytes, std::memory_order_relaxed);
+				return memory;
+			}
+
+			void FreeBookkeeping(void* memory, size_t bytes) noexcept {
+				if (!memory)
+					return;
+				s_BookkeepingHeapBytes.fetch_sub(bytes, std::memory_order_relaxed);
+				std::free(memory);
+			}
 		}
 	}
 }

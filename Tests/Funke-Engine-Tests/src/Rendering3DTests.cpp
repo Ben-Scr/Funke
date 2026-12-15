@@ -9,9 +9,13 @@
 #include "Components/General/HierarchyComponent.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
 #include "Components/Graphics/Camera3DComponent.hpp"
+#include "Components/Graphics/Camera2DComponent.hpp"
+#include "Graphics/GameViews.hpp"
+#include "Serialization/SceneSerializer.hpp"
 #include "Components/Graphics/DirectionalLightComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Components/Graphics/PointLightComponent.hpp"
+#include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/PostProcessing2DComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
@@ -226,6 +230,19 @@ namespace {
 				const bool secondMatches = GpuTestEvidence::Compare("postprocess-green", 128, 96, b,
 					GpuTestEvidence::Solid(128, 96, { 0, 255, 0, 255 }));
 				ConsecutiveCustomPassesRetainUniforms = firstMatches && secondMatches;
+				// Reset to the view color, rotate RGB, halve, rotate, halve. A later reset or a lost pass changes the result.
+				effects.CustomEffects = { m_Material, Rotate, Halve, Rotate, Halve };
+				processor.Run(source, firstView, wgpu::TextureFormat::RGBA8Unorm, 128, 96,
+					&effects, PostProcessingQualityLevel::High, true, &red);
+				effects.DisabledEffects = 1u << 3;
+				processor.Run(source, secondView, wgpu::TextureFormat::RGBA8Unorm, 128, 96,
+					&effects, PostProcessingQualityLevel::High, true, &green);
+				first.ReadPixelsRGBA8(a);
+				second.ReadPixelsRGBA8(b);
+				FiveEffects = GpuTestEvidence::Compare("five-effects", 128, 96, a,
+					GpuTestEvidence::Solid(128, 96, { 0, 64, 0, 255 }))
+					&& GpuTestEvidence::Compare("four-active", 128, 96, b,
+						GpuTestEvidence::Solid(128, 96, { 64, 0, 0, 255 }));
 			}
 			RenderApi::BindDefaultFramebuffer();
 			Completed = true;
@@ -235,6 +252,8 @@ namespace {
 		bool AdapterValid = false;
 		bool EmptyScenePreservesInputs = false;
 		bool ConsecutiveCustomPassesRetainUniforms = false;
+		bool FiveEffects = false;
+		uint64_t Rotate = 0, Halve = 0;
 	private:
 		uint64_t m_Material;
 	};
@@ -528,6 +547,222 @@ namespace {
 		uint64_t m_SlabMaterial;
 	};
 
+	// GFX-019: nested transparent cubes with one centre, so the sorted path falls back to submission order.
+	class TransparencyModeApplication final : public Application {
+	public:
+		struct Materials { uint64_t SortedShell, SortedCore, BlendedShell, BlendedCore, SortedSingle, BlendedSingle; };
+		explicit TransparencyModeApplication(const Materials& materials) : m_Materials(materials) {}
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke transparency modes", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		static int MaxDifference(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+			if (a.size() != b.size() || a.empty()) return 255;
+			int result = 0;
+			for (size_t i = 0; i < a.size(); ++i) result = std::max(result, std::abs(int(a[i]) - int(b[i])));
+			return result;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("transparency-modes");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 64;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			Camera3DView view;
+			view.Position = { 0, 0, 5 };
+			view.View = glm::lookAtRH(view.Position, glm::vec3(0), glm::vec3(0, 1, 0));
+			view.Projection = glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 0.1f, 10.0f);
+			// Cubes in the given order, all centred on the origin.
+			auto render = [&](std::initializer_list<std::pair<uint64_t, float>> cubes, std::vector<uint8_t>& pixels) {
+				auto scene = Scene::CreateDetachedScene("TransparencyModes");
+				for (const auto& [material, scale] : cubes) {
+					Entity cube = scene->CreateEmptyEntity();
+					cube.AddComponent<Transform3DComponent>().Scale = glm::vec3(scale);
+					auto& mesh = cube.AddComponent<MeshRendererComponent>();
+					mesh.Material = material;
+					mesh.CastShadows = false;
+				}
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 1, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.RenderScene(*scene, view);
+				return target.ReadPixelsRGBA8(pixels);
+			};
+			std::vector<uint8_t> a, b;
+			const Materials& m = m_Materials;
+			if (!render({ { m.SortedSingle, 1.0f } }, a) || !render({ { m.BlendedSingle, 1.0f } }, b)) return;
+			SingleLayerDifference = MaxDifference(a, b);
+			if (!render({ { m.SortedShell, 1.5f }, { m.SortedCore, 1.0f } }, a) || !render({ { m.SortedCore, 1.0f }, { m.SortedShell, 1.5f } }, b)) return;
+			SortedOrderDifference = MaxDifference(a, b);
+			if (!render({ { m.BlendedShell, 1.5f }, { m.BlendedCore, 1.0f } }, a) || !render({ { m.BlendedCore, 1.0f }, { m.BlendedShell, 1.5f } }, b)) return;
+			BlendedOrderDifference = MaxDifference(a, b);
+			// Centre pixel: both layers composited over the blue clear colour.
+			const uint8_t* centre = &a[(static_cast<size_t>(k_Size / 2) * k_Size + k_Size / 2) * 4];
+			BlendedCentre = { centre[0], centre[1], centre[2] };
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		bool AdapterValid = false;
+		bool Completed = false;
+		int SingleLayerDifference = 255;
+		int SortedOrderDifference = 0;
+		int BlendedOrderDifference = 255;
+		glm::ivec3 BlendedCentre{ 0 };
+	private:
+		Materials m_Materials;
+	};
+
+	// A spot and a point light over a ground plane, each with a slab between light and ground; shadows on and off.
+	class LocalShadowApplication final : public Application {
+	public:
+		explicit LocalShadowApplication(uint64_t slabMaterial) : m_SlabMaterial(slabMaterial) {}
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke local shadows", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("local-shadows");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup {
+				Renderer3D& Value;
+				~RendererCleanup() { Value.Shutdown(); }
+			} rendererCleanup{ renderer };
+			constexpr int k_Size = 256;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+			GraphicsSettings settings;
+			settings.ShadowQuality = ShadowQualityLevel::Medium;
+			renderer.SetGraphicsSettings(settings);
+
+			auto scene = Scene::CreateDetachedScene("LocalShadows");
+			auto box = [&](const glm::vec3& position, const glm::vec3& scale, bool castShadows, uint64_t material = 0) {
+				Entity entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				transform.Position = { position.x, position.y, position.z };
+				transform.Scale = { scale.x, scale.y, scale.z };
+				auto& mesh = entity.AddComponent<MeshRendererComponent>();
+				mesh.CastShadows = castShadows;
+				mesh.Material = material;
+				return entity;
+			};
+			box({ 0, -0.5f, 0 }, { 40, 1, 40 }, false);
+			// Slabs halfway between light and ground, 2 m towards +z: their shadows fall around z = 4.
+			box({ -4, 2.5f, 2 }, { 1.2f, 0.2f, 1.2f }, true, m_SlabMaterial);
+			box({ 4, 2.5f, 2 }, { 1.2f, 0.2f, 1.2f }, true);
+			Entity spotEntity = scene->CreateEmptyEntity();
+			auto& spotTransform = spotEntity.AddComponent<Transform3DComponent>();
+			spotTransform.Position = { -4, 5, 0 };
+			spotTransform.Rotation = { -90, 0, 0 };
+			auto& spot = spotEntity.AddComponent<SpotLightComponent>();
+			spot.Intensity = 40.0f;
+			spot.InnerAngle = 50.0f;
+			spot.OuterAngle = 60.0f;
+			spot.Range = 15.0f;
+			Entity pointEntity = scene->CreateEmptyEntity();
+			pointEntity.AddComponent<Transform3DComponent>().Position = { 4, 5, 0 };
+			auto& point = pointEntity.AddComponent<PointLightComponent>();
+			point.Intensity = 40.0f;
+			point.Range = 15.0f;
+			// Dim flat ambient only, so the local lights dominate the ground.
+			Entity sun = scene->CreateEmptyEntity();
+			sun.AddComponent<Transform3DComponent>().Rotation = { -90, 0, 0 };
+			auto& sunLight = sun.AddComponent<DirectionalLightComponent>();
+			sunLight.Intensity = 0.0f;
+			sunLight.CastShadows = false;
+			sunLight.Ambient = Color(0.05f, 0.05f, 0.05f, 1.0f);
+
+			Camera3DView view;
+			view.Position = { 0, 20, 0.01f };
+			view.View = glm::lookAtRH(view.Position, glm::vec3(0), glm::vec3(0, 1, 0));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(50.0f), 1.0f, 0.1f, 100.0f);
+			const glm::mat4 viewProjection = view.Projection * view.View;
+			auto luminanceAt = [&](const std::vector<uint8_t>& pixels, const glm::vec3& world) {
+				const glm::vec4 clip = viewProjection * glm::vec4(world, 1.0f);
+				const int x = std::clamp(static_cast<int>((clip.x / clip.w * 0.5f + 0.5f) * k_Size), 2, k_Size - 3);
+				const int y = std::clamp(static_cast<int>((0.5f - clip.y / clip.w * 0.5f) * k_Size), 2, k_Size - 3);
+				float sum = 0.0f;
+				for (int dy = -2; dy <= 2; ++dy) {
+					for (int dx = -2; dx <= 2; ++dx) {
+						const uint8_t* p = &pixels[(static_cast<size_t>(y + dy) * k_Size + (x + dx)) * 4];
+						sum += (0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]) / 255.0f;
+					}
+				}
+				return sum / 25.0f;
+			};
+			auto render = [&](Readings& probe) {
+				std::vector<uint8_t> pixels;
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.RenderScene(*scene, view);
+				if (!target.ReadPixelsRGBA8(pixels) || pixels.size() != static_cast<size_t>(k_Size) * k_Size * 4) return false;
+				probe.Spot = luminanceAt(pixels, { -4, 0, 4 });
+				probe.SpotLit = luminanceAt(pixels, { -4, 0, -2.5f });
+				probe.Point = luminanceAt(pixels, { 4, 0, 4 });
+				probe.PointLit = luminanceAt(pixels, { 4, 0, -2.5f });
+				return true;
+			};
+			if (!render(Off)) return;
+			spot.CastShadows = true;
+			point.CastShadows = true;
+			const uint64_t trianglesBefore = renderer.GetGeometryTotals().ShadowTriangles;
+			if (!render(On)) return;
+			ShadowTriangles = renderer.GetGeometryTotals().ShadowTriangles - trianglesBefore;
+			Stats = renderer.GetLocalShadowStats();
+			// Over budget: a second shadowed point light farther from the camera (in view, out of the probes' reach)
+			// keeps the nearer lights' maps.
+			Entity extra = scene->CreateEmptyEntity();
+			extra.AddComponent<Transform3DComponent>().Position = { 0, 3, -8 };
+			auto& extraLight = extra.AddComponent<PointLightComponent>();
+			extraLight.CastShadows = true;
+			extraLight.Range = 4.0f;
+			if (!render(OverBudget)) return;
+			OverBudgetStats = renderer.GetLocalShadowStats();
+			// Toggling and reusing lights across frames: maps and tiles are recycled.
+			extra.AddComponent<DisabledTag>();
+			pointEntity.AddComponent<DisabledTag>();
+			if (!render(Toggled)) return;
+			ToggledStats = renderer.GetLocalShadowStats();
+			pointEntity.RemoveComponent<DisabledTag>();
+			if (!render(Reenabled)) return;
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		bool AdapterValid = false;
+		bool Completed = false;
+		struct Readings { float Spot = 0, SpotLit = 0, Point = 0, PointLit = 0; };
+		Readings Off, On, OverBudget, Toggled, Reenabled;
+		LocalShadowStats Stats, OverBudgetStats, ToggledStats;
+		uint64_t ShadowTriangles = 0;
+	private:
+		uint64_t m_SlabMaterial;
+	};
+
 	class GpuBaselineApplication final : public Application {
 	public:
 		explicit GpuBaselineApplication(bool preflight, bool precision = false) : m_Preflight(preflight), m_Precision(precision) {}
@@ -610,6 +845,52 @@ namespace {
 				GpuTestEvidence::Rectangle(reference, 64, 8, 8, 56, 56, { 0, 255, 0, 255 });
 				GpuTestEvidence::Rectangle(reference, 64, 16, 16, 48, 48, { 255, 0, 0, 255 });
 				DepthCorrect = GpuTestEvidence::Compare("depth3d", 64, 64, pixels, reference);
+				if (!m_Precision) {
+					MeshOutline3D outline{ scene.get(), { cubes[1].GetHandle() }, Color(1, 1, 0, 1) };
+					view.Outline = &outline;
+					auto& rear = cubes[1].GetComponent<Transform3DComponent>();
+					rear.Scale = glm::vec3(0.5f);
+					clear();
+					renderer.RenderScene(*scene, view);
+					target.ReadPixelsRGBA8(pixels);
+					auto hidden = GpuTestEvidence::Solid(64, 64, { 0, 0, 255, 255 });
+					GpuTestEvidence::Rectangle(hidden, 64, 16, 16, 48, 48, { 255, 0, 0, 255 });
+					OutlineCorrect = GpuTestEvidence::Compare("outline-hidden", 64, 64, pixels, hidden);
+
+					// Two overlapping instances form a step. Only their combined perimeter should be outlined.
+					outline.Entities.insert(cubes[0].GetHandle());
+					rear.Position.x = 0.5f;
+					clear();
+					renderer.RenderScene(*scene, view);
+					target.ReadPixelsRGBA8(pixels);
+					auto expected = hidden;
+					GpuTestEvidence::Rectangle(expected, 64, 48, 24, 56, 40, { 0, 255, 0, 255 });
+					auto inside = [](int x, int y) {
+						return (x >= 16 && x < 48 && y >= 16 && y < 48) || (x >= 48 && x < 56 && y >= 24 && y < 40);
+					};
+					for (int y = 0; y < 64; ++y) {
+						for (int x = 0; x < 64; ++x) {
+							if (inside(x, y)) continue;
+							const bool edge = inside(x - 1, y) || inside(x + 1, y) || inside(x, y - 1) || inside(x, y + 1);
+							const bool corner = inside(x - 1, y - 1) || inside(x + 1, y - 1) || inside(x - 1, y + 1) || inside(x + 1, y + 1);
+							if (edge || corner) {
+								const uint8_t amount = edge ? 255 : 106;
+								GpuTestEvidence::Rectangle(expected, 64, x, y, x + 1, y + 1, { amount, amount, uint8_t(255 - amount), 255 });
+							}
+						}
+					}
+					OutlineCorrect &= GpuTestEvidence::Compare("outline-step", 64, 64, pixels, expected);
+					GraphicsSettings settings;
+					settings.AntiAliasing = AntiAliasingMode::MSAA4x;
+					renderer.SetGraphicsSettings(settings);
+					clear();
+					if (!renderer.BeginPostProcess(nullptr, Color(0, 0, 1, 1))) return;
+					renderer.RenderScene(*scene, view);
+					renderer.EndPostProcess();
+					target.ReadPixelsRGBA8(pixels);
+					OutlineCorrect &= GpuTestEvidence::Compare("outline-msaa", 64, 64, pixels, expected);
+					view.Outline = nullptr;
+				}
 				if (m_Precision) {
 					PrecisionCorrect = true;
 					for (float offset : { 1000.0f, 10000.0f, 1000000.0f, 10000000.0f }) {
@@ -637,6 +918,7 @@ namespace {
 		bool Completed = false;
 		bool SpriteCorrect = false;
 		bool DepthCorrect = false;
+		bool OutlineCorrect = false;
 		bool PrecisionCorrect = false;
 	private:
 		bool m_Preflight;
@@ -782,6 +1064,7 @@ TEST_CASE("GPU fixed sprite and mesh depth readbacks" * doctest::skip(!GpuTestEv
 	CHECK(application.Completed);
 	CHECK(application.SpriteCorrect);
 	CHECK(application.DepthCorrect);
+	CHECK(application.OutlineCorrect);
 }
 
 TEST_CASE("GPU sprite buffer windows preserve alpha masks and all instances" * doctest::skip(!GpuTestEvidence::Requested())) {
@@ -799,11 +1082,13 @@ TEST_CASE("GPU large-coordinate hierarchy preserves small relative motion" * doc
 	CHECK(application.PrecisionCorrect);
 }
 
+namespace { uint64_t RegisterProbeMaterial(const TempDirectory&, const char*, const char*); }
+
 TEST_CASE("GPU custom post processing preserves empty additive scenes and consecutive uniform uploads"
 	* doctest::skip(!GpuTestEvidence::Requested())) {
 	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
 	TempDirectory files("FunkePostProcessRegression_");
-	const uint64_t shaderId = UUID(), materialId = UUID();
+	const uint64_t shaderId = Funke::UUID(), materialId = Funke::UUID();
 	const std::string shader = Path::ToUtf8(files.Root / "probe.wgsl");
 	const std::string material = Path::ToUtf8(files.Root / "probe.material");
 	REQUIRE(File::WriteAllText(shader, R"WGSL(// @target PostProcess
@@ -828,16 +1113,31 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	char* arguments[] = { executable, background };
 	Application::SetCommandLineArgs(2, arguments);
 	PostProcessRegressionApplication application(materialId);
+	application.Rotate = RegisterProbeMaterial(files, "rotate", R"WGSL(// @target PostProcess
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out: SurfaceOutput;
+ out.color = in.screenColor.gbra;
+ return out;
+}
+)WGSL");
+	application.Halve = RegisterProbeMaterial(files, "halve", R"WGSL(// @target PostProcess
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out: SurfaceOutput;
+ out.color = vec4<f32>(in.screenColor.rgb * 0.5, 1.0);
+ return out;
+}
+)WGSL");
 	CHECK(application.Run() == 0);
 	CHECK(application.AdapterValid);
 	CHECK(application.Completed);
 	CHECK(application.EmptyScenePreservesInputs);
 	CHECK(application.ConsecutiveCustomPassesRetainUniforms);
+	CHECK(application.FiveEffects);
 }
 
 namespace {
 	uint64_t RegisterProbeMaterial(const TempDirectory& files, const char* name, const char* wgsl) {
-		const uint64_t shaderId = UUID(), materialId = UUID();
+		const uint64_t shaderId = Funke::UUID(), materialId = Funke::UUID();
 		const std::string shader = Path::ToUtf8(files.Root / (std::string(name) + ".wgsl"));
 		const std::string material = Path::ToUtf8(files.Root / (std::string(name) + ".material"));
 		REQUIRE(File::WriteAllText(shader, wgsl));
@@ -862,6 +1162,330 @@ namespace {
 	}
 }
 
+TEST_CASE("Camera outputs share rounded edges, serialize and project in game-surface pixels") {
+	CameraOutput left{ CameraTarget::Screen, CameraClear::Background, 2, 0, 0, 0.375f, 1 };
+	CameraOutput right{ CameraTarget::Screen, CameraClear::Transparent, 9, 0.375f, 0.25f, 0.625f, 0.75f };
+	const auto a = left.Pixels(801, 601), b = right.Pixels(801, 601);
+	CHECK(a.Width == b.X);
+	CHECK(a.Width + b.Width == 801);
+	CHECK_FALSE(a.Contains(b.X, 300));
+	CHECK(b.Contains(b.X, 300));
+	CHECK_FALSE(b.Contains(800, 0));
+	auto scene = Scene::CreateDetachedScene("Camera outputs");
+	Entity e2 = scene->CreateEmptyEntity(), e3 = scene->CreateEmptyEntity();
+	e2.AddComponent<Camera2DComponent>().Output = left;
+	auto& camera = e3.AddComponent<Camera3DComponent>();
+	camera.Output = right;
+	const auto two = SceneSerializer::SerializeComponent(*scene, e2.GetHandle(), "Camera2D");
+	const auto three = SceneSerializer::SerializeComponent(*scene, e3.GetHandle(), "Camera3D");
+	e2.GetComponent<Camera2DComponent>().Output = {};
+	camera.Output = {};
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, e2.GetHandle(), "Camera2D", two));
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, e3.GetHandle(), "Camera3D", three));
+	CHECK(e2.GetComponent<Camera2DComponent>().Output == left);
+	CHECK(camera.Output == right);
+	const glm::vec2 center(b.X + b.Width * 0.5f, b.Y + b.Height * 0.5f);
+	for (auto projection : { CameraProjection::Perspective, CameraProjection::Orthographic }) {
+		camera.Projection = projection;
+		glm::vec3 screen;
+		CHECK(Camera3DComponent::WorldToScreenPoint(glm::mat4(1), camera, {0, 0, -4}, {801, 601}, screen));
+		CHECK(glm::distance(glm::vec2(screen), center) < 0.001f);
+		const auto ray = Camera3DComponent::ScreenPointToRay(glm::mat4(1), camera, center, {801, 601});
+		CHECK(glm::length(ray.Direction - glm::vec3(0, 0, -1)) < 0.001f);
+		CHECK(glm::length(glm::vec2(ray.Origin)) < 0.001f);
+	}
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, e3.GetHandle(), "Camera3D", Json::Value::MakeObject()));
+	CHECK(camera.Output == CameraOutput{});
+	CHECK_FALSE(SceneSerializer::SerializeComponent(*scene, e3.GetHandle(), "Camera3D").FindMember("output"));
+}
+
+namespace {
+	class SplitViewApplication final : public Application {
+	public:
+		uint64_t Effect = 0;
+		bool Completed = false;
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Camera views", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			if (!GpuTestEvidence::Adapter("camera-views")) return;
+			Renderer2D sprites;
+			Renderer3D meshes;
+			GuiRenderer gui;
+			sprites.Initialize();
+			gui.Initialize();
+			struct Cleanup {
+				Renderer2D& Sprites;
+				Renderer3D& Meshes;
+				GuiRenderer& UI;
+				~Cleanup() {
+					RenderApi::BindDefaultFramebuffer();
+					Window::ClearUIRegion();
+					UI.Shutdown();
+					Meshes.Shutdown();
+					Sprites.Shutdown();
+				}
+			} cleanup{sprites, meshes, gui};
+			if (!meshes.Initialize()) return;
+			const uint8_t white[] = {255, 255, 255, 255};
+			const uint64_t texture = TextureManager::CreateRuntimeTexture(1, 1, white, Filter::Point);
+			if (!texture) return;
+			const auto handle = TextureManager::LoadTextureByUUID(texture);
+			Window::SetUIRegion(0, 0, 128, 80);
+			Framebuffer frame(128, 80);
+			auto scene = Scene::CreateDetachedScene("Split views");
+			auto add3D = [&](CameraOutput output, float x) {
+				auto entity = scene->CreateEmptyEntity();
+				entity.AddComponent<Transform3DComponent>().Position = { x, 0, 4 };
+				auto& camera = entity.AddComponent<Camera3DComponent>();
+				camera.Background = CameraBackground::SolidColor;
+				camera.ClearColor = Color(0, 0, 1, 1);
+				camera.Output = output;
+				return entity;
+			};
+			auto left = add3D({ CameraTarget::Screen, CameraClear::Background, 0, 0, 0, 0.375f, 1 }, 1);
+			left.AddComponent<PostProcessing2DComponent>().CustomEffects[0] = Effect;
+			auto right = add3D({ CameraTarget::Screen, CameraClear::Background, 1, 0.375f, 0, 0.625f, 1 }, 10);
+			auto monitor = add3D({ CameraTarget::Texture, CameraClear::Background, 3, 0, 0, 0.5f, 0.5f }, 0);
+			monitor.GetComponent<Camera3DComponent>().ClearColor = Color(1, 0, 1, 1);
+			auto overlay = scene->CreateEmptyEntity();
+			overlay.AddComponent<Transform2DComponent>();
+			auto& two = overlay.AddComponent<Camera2DComponent>();
+			two.SetOrthographicSize(2);
+			two.Output = { CameraTarget::Screen, CameraClear::Transparent, 2, 0.375f, 0, 0.625f, 1 };
+			auto dot = scene->CreateEmptyEntity();
+			dot.AddComponent<Transform2DComponent>();
+			auto& sprite = dot.AddComponent<SpriteRendererComponent>();
+			sprite.TextureHandle = handle;
+			sprite.Color = Color(0, 1, 0, 1);
+			auto hud = scene->CreateEmptyEntity();
+			hud.AddComponent<RectTransform2DComponent>().SizeDelta = { 8, 8 };
+			hud.AddComponent<ImageComponent>().TextureHandle = handle;
+			GameViews::Scenes scenes = [&](const auto& render) { render(*scene); };
+			if (!GameViews::Render(scenes, &sprites, &meshes, &gui, &frame)) return;
+			glm::mat4 worldVP;
+			Vec2 ndc;
+			CHECK(GameViews::WorldPointer(*scene, 128, 80, {88, 40}, worldVP, ndc) == GameViews::PointerView::Projected);
+			CHECK(ndc.x == doctest::Approx(0));
+			CHECK(ndc.y == doctest::Approx(0));
+			const auto projected = worldVP * glm::vec4(10, 0, 0, 1);
+			CHECK(std::abs(projected.x) < 0.0001f);
+			CHECK(GameViews::WorldPointer(*scene, 128, 80, {128, 10}, worldVP, ndc) == GameViews::PointerView::Miss);
+			std::vector<uint8_t> pixels;
+			if (!frame.ReadPixelsRGBA8(pixels)) return;
+			auto expected = GpuTestEvidence::Solid(128, 80, {0, 0, 255, 255});
+			GpuTestEvidence::Rectangle(expected, 128, 0, 0, 48, 80, {255, 0, 0, 255});
+			GpuTestEvidence::Rectangle(expected, 128, 78, 30, 98, 50, {0, 255, 0, 255});
+			GpuTestEvidence::Rectangle(expected, 128, 60, 36, 68, 44, {255, 255, 255, 255});
+			CHECK(GpuTestEvidence::Compare("split-views", 128, 80, pixels, expected));
+			const auto* target = GameViews::GetTarget(*scene, monitor.GetHandle());
+			if (!target || !target->ReadPixelsRGBA8(pixels)) return;
+			CHECK(GpuTestEvidence::Compare("camera-texture", 64, 40, pixels, GpuTestEvidence::Solid(64, 40, {255, 0, 255, 255})));
+			two.Output.Order = -1;
+			monitor.SetEnabled(false);
+			if (!GameViews::Render(scenes, &sprites, &meshes, nullptr, &frame)) return;
+			CHECK_FALSE(GameViews::GetTarget(*scene, monitor.GetHandle()));
+			if (!frame.ReadPixelsRGBA8(pixels)) return;
+			GpuTestEvidence::Rectangle(expected, 128, 48, 0, 128, 80, {0, 0, 255, 255});
+			CHECK(GpuTestEvidence::Compare("split-order", 128, 80, pixels, expected));
+			right.SetEnabled(false);
+			left.SetEnabled(false);
+			overlay.SetEnabled(false);
+			CHECK_FALSE(GameViews::Render(scenes, &sprites, &meshes, nullptr, &frame));
+			TextureManager::DestroyRuntimeTexture(texture);
+			Completed = true;
+		}
+	};
+}
+
+TEST_CASE("GPU split views isolate cameras, effects, screen UI and texture targets" * doctest::skip(!GpuTestEvidence::Requested())) {
+	TempDirectory files("FunkeSplitViews_");
+	SplitViewApplication application;
+	application.Effect = RegisterProbeMaterial(files, "camera", R"WGSL(// @target PostProcess
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out: SurfaceOutput;
+ out.color = vec4<f32>(globals.cameraPosition.x, 0.0, 0.0, 1.0);
+ return out;
+}
+)WGSL");
+	char name[] = "Funke-Split-Views";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.Completed);
+}
+
+TEST_CASE("Geometric LOD holds its level within the hysteresis band and follows teleports") {
+	MeshRendererComponent mesh;
+	mesh.LodDistance = 10;
+	mesh.LodHysteresis = 1;
+	CHECK_FALSE(mesh.UseFarMesh(10000, true));
+	mesh.FarMesh = 1;
+	bool useFar = false;
+	for (float d : { 10.1f, 9.9f, 10.9f, 10.0f }) {
+		useFar = mesh.UseFarMesh(d * d, useFar);
+		CHECK_FALSE(useFar);
+	}
+	CHECK(mesh.UseFarMesh(10000, false));
+	CHECK(mesh.UseFarMesh(90, true));
+	CHECK_FALSE(mesh.UseFarMesh(1, true));
+}
+
+namespace {
+	class GeometryModesApplication final : public Application {
+	public:
+		bool Completed = false;
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Geometry modes", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			if (!GpuTestEvidence::Adapter("geometry-modes")) return;
+			Renderer3D renderer;
+			if (!renderer.Initialize()) return;
+			const uint64_t cube = MeshLibrary::CreateRuntime();
+			struct Cleanup {
+				Renderer3D& Renderer;
+				uint64_t Cube;
+				~Cleanup() { Renderer.Shutdown(); MeshLibrary::DestroyRuntime(Cube); }
+			} cleanup{renderer, cube};
+			if (!MeshLibrary::SetRuntimeData(cube, BuildPrimitiveMesh(PrimitiveMeshType::Cube))) return;
+			Framebuffer frame(128, 128);
+			if (!frame.IsValid()) return;
+			Camera3DView view;
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 200.0f);
+			double submitUs = 0;
+			auto draw = [&](Scene& scene, float distance, uint64_t camera, float roll = 0.0f) {
+				view.LodViewId = camera;
+				view.Position = { 0, 0, distance };
+				view.View = glm::lookAtRH(view.Position, glm::vec3(0), glm::vec3(std::sin(roll), std::cos(roll), 0));
+				RenderApi::BindFramebuffer(frame);
+				RenderApi::SetViewport(0, 0, 128, 128);
+				RenderApi::SetClearColor(Color::Black());
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				const auto before = renderer.GetGeometryTotals().Triangles;
+				const auto calls = renderer.GetDrawCallsCount();
+				const auto start = std::chrono::steady_clock::now();
+				renderer.RenderScene(scene, view);
+				submitUs = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+				std::vector<uint8_t> pixels;
+				frame.ReadPixelsRGBA8(pixels);
+				return std::tuple(renderer.GetGeometryTotals().Triangles - before, renderer.GetDrawCallsCount() - calls, std::move(pixels));
+			};
+			auto scene = Scene::CreateDetachedScene("LOD");
+			constexpr unsigned count = 128;
+			for (unsigned i = 0; i < count; ++i) {
+				auto entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				transform.Position = { (static_cast<float>(i % 16) - 7.5f) * 0.2f, (static_cast<float>(i / 16) - 3.5f) * 0.2f, 0 };
+				transform.Scale = glm::vec3(0.18f);
+				auto& mesh = entity.AddComponent<MeshRendererComponent>();
+				mesh.Mesh = PrimitiveMeshType::Sphere;
+				mesh.FarMesh = cube;
+				mesh.LodDistance = 10;
+				mesh.LodHysteresis = 1;
+				mesh.DebugLod = true;
+				mesh.CastShadows = false;
+			}
+			const auto [nearTris, nearCalls, nearPixels] = draw(*scene, 5, 1);
+			const auto [farTris, farCalls, farPixels] = draw(*scene, 12, 1);
+			MESSAGE("LOD 128 instances: near ", nearTris, " triangles in ", nearCalls, " draws, far ", farTris, " in ", farCalls);
+			CHECK(nearTris > farTris);
+			CHECK(farTris == count * 12);
+			CHECK(nearCalls == 1);
+			CHECK(farCalls == 1);
+			CHECK(std::get<0>(draw(*scene, 10, 1)) == farTris);
+			CHECK(std::get<0>(draw(*scene, 10, 2)) == nearTris);
+			CHECK(std::get<0>(draw(*scene, 5, 1)) == nearTris);
+			// Compare the same far view with and without a level change. Each readback completes before the next sample.
+			std::array<double, 15> switching{}, steady{};
+			for (size_t sample = 0; sample < switching.size(); ++sample) {
+				draw(*scene, 5, 1);
+				CHECK(std::get<0>(draw(*scene, 12, 1)) == farTris);
+				switching[sample] = submitUs;
+				CHECK(std::get<0>(draw(*scene, 12, 1)) == farTris);
+				steady[sample] = submitUs;
+			}
+			std::sort(switching.begin(), switching.end());
+			std::sort(steady.begin(), steady.end());
+			MESSAGE("LOD 128 instances, median CPU submission (us): near to far ", switching[switching.size() / 2],
+				", steady far ", steady[steady.size() / 2]);
+			auto particles = Scene::CreateDetachedScene("Particles");
+			auto entity = particles->CreateEmptyEntity();
+			entity.AddComponent<Transform3DComponent>();
+			auto& ps = entity.AddComponent<ParticleSystem3DComponent>();
+			ps.Size = 1;
+			ps.Radius = ps.ConeAngle = 0;
+			ps.Speed = 10;
+			ps.SimulationSpace = ParticleSpace3D::Local;
+			ps.StretchSeconds = 0.2f;
+			ps.Emit(2);
+			const auto live = ps.GetParticles().size();
+			CHECK(live > 0);
+			const auto dot = draw(*particles, 5, 1);
+			ps.RenderMode = ParticleRenderMode3D::StretchedBillboard;
+			const auto stretch = draw(*particles, 5, 1);
+			const auto rolled = draw(*particles, 5, 1, glm::radians(90.0f));
+			auto visible = [](const auto& result) {
+				const auto& pixels = std::get<2>(result);
+				size_t n = 0;
+				for (size_t i = 0; i < pixels.size(); i += 4) n += pixels[i] > 16;
+				return n;
+			};
+			CHECK(visible(dot) > 0);
+			CHECK(visible(stretch) > visible(dot) * 2);
+			CHECK(visible(rolled) > visible(dot) * 2);
+			auto& emitter = entity.GetComponent<Transform3DComponent>();
+			emitter.Position = { 0, 3.8f, 0 };
+			CHECK(visible(draw(*particles, 5, 1)) > 0);
+			CHECK(visible(draw(*particles, 5, 1, glm::radians(90.0f))) > 0);
+			emitter.Position = { 0, 0, 0 };
+			ps.StopAndReset();
+			ps.Speed = 0;
+			ps.Emit(2);
+			CHECK(std::get<2>(draw(*particles, 5, 1)) == std::get<2>(dot));
+			ps.RenderMode = ParticleRenderMode3D::Mesh;
+			ps.ParticleMesh = cube;
+			const auto solid = draw(*particles, 5, 1);
+			CHECK(std::get<0>(solid) == 12 * live);
+			CHECK(std::get<1>(solid) == 1);
+			CHECK(visible(solid) > 0);
+			emitter.Position = { 4, 0, 0 };
+			CHECK(visible(draw(*particles, 5, 1)) == 0);
+			ps.StopAndReset();
+			ps.Size = 4;
+			ps.Emit(2);
+			CHECK(visible(draw(*particles, 5, 1)) > 0);
+			ps.Lit = true;
+			ps.SoftFadeDistance = 0.5f;
+			ps.BlendMode = ParticleBlendMode3D::Additive;
+			CHECK(std::get<0>(draw(*particles, 5, 1)) == 12 * live);
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+	};
+}
+
+TEST_CASE("GPU geometric LOD and particle render modes" * doctest::skip(!GpuTestEvidence::Requested())) {
+	GeometryModesApplication application;
+	char name[] = "Funke-Geometry-Modes";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.Completed);
+}
+
 TEST_CASE("GPU custom post effects write the same display colour to Unorm and sRGB targets"
 	* doctest::skip(!GpuTestEvidence::Requested())) {
 	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
@@ -876,6 +1500,7 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	SrgbPostProcessApplication application(material);
 	char name[] = "Funke-SrgbPostProcess-Test";
 	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(CustomShaderLibrary::GetCompiledCount() == 0);
 	CHECK(application.AdapterValid);
 	REQUIRE(application.Completed);
 	CHECK(std::abs(application.Stored[0] - 128) <= 1);
@@ -981,6 +1606,94 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(application.TrianglesSingle > 0);
 	CHECK(application.TrianglesFour > application.TrianglesSingle);
 	CHECK(application.TrianglesFour < application.TrianglesSingle * 4);
+}
+
+TEST_CASE("GPU weighted blended transparency is independent of submission order and exact for one layer"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkeTransparencyModes_");
+	auto material = [&](const char* name, const char* color, int transparency) {
+		const uint64_t id = Funke::UUID();
+		const std::string path = Path::ToUtf8(files.Root / (std::string(name) + ".material"));
+		REQUIRE(File::WriteAllText(path, std::string(R"({"surface":1,"lit":false,"baseColor":)") + color
+			+ R"(,"transparency":)" + std::to_string(transparency) + "}"));
+		AssetRegistry::RegisterBuiltInAsset(path, id, AssetKind::Material);
+		return id;
+	};
+	const char* green = R"({"r":0,"g":1,"b":0,"a":0.5})";
+	const char* red = R"({"r":1,"g":0,"b":0,"a":0.5})";
+	TransparencyModeApplication::Materials materials{
+		material("sortedShell", green, 0), material("sortedCore", red, 0),
+		material("blendedShell", green, 2), material("blendedCore", red, 2),
+		material("sortedSingle", red, 0), material("blendedSingle", red, 2) };
+	TransparencyModeApplication application(materials);
+	char name[] = "Funke-TransparencyModes-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	MESSAGE("max channel difference: one layer sorted vs weighted blended " << application.SingleLayerDifference
+		<< "; swapped submission order: sorted " << application.SortedOrderDifference << ", weighted blended "
+		<< application.BlendedOrderDifference << "; blended centre " << application.BlendedCentre.r << ","
+		<< application.BlendedCentre.g << "," << application.BlendedCentre.b);
+	// One layer reduces to plain alpha blending (RGBA16F/R8 targets round slightly differently).
+	CHECK(application.SingleLayerDifference <= 2);
+	// Equal centres: the sorted path composites in submission order, so swapping it changes the image.
+	CHECK(application.SortedOrderDifference > 20);
+	CHECK(application.BlendedOrderDifference <= 1);
+	// A weighted average of both layers (the nearer green weighs slightly more) over the 25 % blue that shows through.
+	CHECK(application.BlendedCentre.r > 60);
+	CHECK(application.BlendedCentre.g >= application.BlendedCentre.r);
+	CHECK(application.BlendedCentre.g - application.BlendedCentre.r <= 25);
+	CHECK(application.BlendedCentre.b > 40);
+}
+
+TEST_CASE("GPU point and spot lights cast shadows within the local shadow budget" * doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkeLocalShadows_");
+	// fn vertex routes the spot's slab through the custom shadow pipeline with the tile's own frame copy.
+	const uint64_t material = RegisterProbeMaterial(files, "slab", R"WGSL(// @target Mesh3D
+fn vertex(v: VertexData) -> VertexData {
+ return v;
+}
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ return defaultSurface(in);
+}
+)WGSL");
+	LocalShadowApplication application(material);
+	char name[] = "Funke-LocalShadows-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	const auto& off = application.Off;
+	const auto& on = application.On;
+	MESSAGE("ground luminance in the slab shadow / lit, shadows off: spot " << off.Spot << " / " << off.SpotLit
+		<< ", point " << off.Point << " / " << off.PointLit << "; shadows on: spot " << on.Spot << " / " << on.SpotLit
+		<< ", point " << on.Point << " / " << on.PointLit << "; shadow triangles " << application.ShadowTriangles);
+	// Without shadows both probes are lit by their light.
+	CHECK(off.Spot > 0.2f);
+	CHECK(off.Point > 0.2f);
+	// The slabs' shadows darken the ground behind them (the spot probe also gets the point light, which reaches
+	// it unblocked); ground outside the shadows stays as it was.
+	CHECK(on.Spot < off.Spot * 0.75f);
+	CHECK(on.Point < off.Point * 0.5f);
+	CHECK(on.SpotLit == doctest::Approx(off.SpotLit).epsilon(0.03));
+	CHECK(on.PointLit == doctest::Approx(off.PointLit).epsilon(0.03));
+	CHECK(application.ShadowTriangles > 0);
+	CHECK(application.Stats.Requested == 2u);
+	CHECK(application.Stats.Shadowed == 2u);
+	CHECK(application.Stats.Dropped == 0u);
+	CHECK(application.Stats.TilesUsed == 7u);
+	CHECK(application.Stats.TileSize == 512u);
+	// A third shadowed light past the budget is reported and leaves the others' shadows alone.
+	CHECK(application.OverBudgetStats.Requested == 3u);
+	CHECK(application.OverBudgetStats.Dropped == 1u);
+	CHECK(application.OverBudget.Spot == doctest::Approx(on.Spot).epsilon(0.03));
+	CHECK(application.OverBudget.Point == doctest::Approx(on.Point).epsilon(0.03));
+	// Turning the point light off and on again reuses the atlas without stale shadows.
+	CHECK(application.ToggledStats.TilesUsed == 1u);
+	CHECK(application.Toggled.PointLit < off.PointLit * 0.5f);
+	CHECK(application.Reenabled.Point == doctest::Approx(on.Point).epsilon(0.03));
+	CHECK(application.Reenabled.Spot == doctest::Approx(on.Spot).epsilon(0.03));
 }
 
 TEST_CASE("Billboard bounds contain shader corners for every rotation and camera basis") {
@@ -1130,6 +1843,30 @@ TEST_CASE("Material JSON falls back to defaults for missing keys and clamps rang
 	Material skyDome;
 	skyDome.Fog = false;
 	CHECK_FALSE(MaterialFromJson(Json::Parse(Json::Stringify(MaterialToJson(skyDome)))).Fog);
+}
+
+TEST_CASE("Material transparency mode and transparent shadows are opt-in, round-trip and reject unknown values") {
+	const Material defaults{};
+	CHECK(defaults.Transparency == MaterialTransparency::Sorted);
+	CHECK(defaults.TransparentShadows == TransparentShadowMode::Opaque);
+	// Existing files keep their bytes: the defaults are not written.
+	CHECK_FALSE(MaterialToJson(defaults).FindMember("transparency"));
+	CHECK_FALSE(MaterialToJson(defaults).FindMember("transparentShadows"));
+
+	Material glass;
+	glass.Surface = MaterialSurface::Transparent;
+	glass.DoubleSided = true;
+	for (MaterialTransparency mode : { MaterialTransparency::SortedBackFacesFirst, MaterialTransparency::WeightedBlended }) {
+		for (TransparentShadowMode shadows : { TransparentShadowMode::None, TransparentShadowMode::Dithered }) {
+			glass.Transparency = mode;
+			glass.TransparentShadows = shadows;
+			CHECK(MaterialFromJson(Json::Parse(Json::Stringify(MaterialToJson(glass)))) == glass);
+		}
+	}
+	CHECK(MaterialFromJson(Json::Parse(R"({"transparency": 2, "transparentShadows": 2})")).Transparency == MaterialTransparency::WeightedBlended);
+	const Material invalid = MaterialFromJson(Json::Parse(R"({"transparency": 9, "transparentShadows": -1})"));
+	CHECK(invalid.Transparency == MaterialTransparency::Sorted);
+	CHECK(invalid.TransparentShadows == TransparentShadowMode::Opaque);
 }
 
 TEST_CASE("OBJ material runs and named slots survive reordered MTL files") {
@@ -1315,6 +2052,45 @@ TEST_CASE("Mesh_SetData binding builds a runtime mesh from flat arrays and rejec
 
 	CHECK(bindings.Mesh_DestroyRuntime(guid) == 1);
 	CHECK(bindings.Mesh_IsRuntime(guid) == 0);
+}
+
+TEST_CASE("MeshLibrary::WriteRuntimeData rewrites a runtime mesh in place") {
+	const uint64_t guid = MeshLibrary::CreateRuntime();
+	std::vector<float> positions, normals;
+	std::vector<uint32_t> indices;
+	for (uint32_t q = 0; q < 64; ++q) {
+		const float x = static_cast<float>(q);
+		const float quad[] = { x, 0, 0, x + 1, 0, 0, x + 1, 0, -1, x, 0, -1 };
+		positions.insert(positions.end(), std::begin(quad), std::end(quad));
+		for (int k = 0; k < 4; ++k) normals.insert(normals.end(), { 0.0f, 1.0f, 0.0f });
+		const uint32_t v = q * 4;
+		indices.insert(indices.end(), { v, v + 1, v + 2, v, v + 2, v + 3 });
+	}
+	REQUIRE(MeshLibrary::WriteRuntimeData(guid, positions.data(), normals.data(), nullptr, 256, indices.data(), indices.size()));
+	const MeshAsset* asset = MeshLibrary::Get(guid);
+	REQUIRE(asset != nullptr);
+	const uint32_t firstRevision = asset->Revision;
+	const MeshVertex* storage = asset->Data.Vertices.data();
+	CHECK(asset->BoundsMax.x == doctest::Approx(64.0f));
+	CHECK(asset->BoundsMin.z == doctest::Approx(-1.0f));
+	CHECK(asset->Data.Vertices[5].Normal[1] == doctest::Approx(1.0f));
+
+	// A smaller rewrite reuses the storage, moves the bounds and bumps the revision.
+	REQUIRE(MeshLibrary::WriteRuntimeData(guid, positions.data(), normals.data(), nullptr, 8, indices.data(), 12));
+	asset = MeshLibrary::Get(guid);
+	REQUIRE(asset != nullptr);
+	CHECK(asset->Data.Vertices.data() == storage);
+	CHECK(asset->Data.Vertices.size() == 8);
+	CHECK(asset->Data.Indices.size() == 12);
+	CHECK(asset->BoundsMax.x == doctest::Approx(2.0f));
+	CHECK(asset->Revision != firstRevision);
+
+	// A rejected write (index past the vertices) leaves the mesh as it was.
+	const uint32_t bad[] = { 0, 1, 9 };
+	CHECK_FALSE(MeshLibrary::WriteRuntimeData(guid, positions.data(), nullptr, nullptr, 8, bad, 3));
+	CHECK(MeshLibrary::Get(guid)->Data.Vertices.size() == 8);
+	CHECK(MeshLibrary::Get(guid)->BoundsMax.x == doctest::Approx(2.0f));
+	CHECK(MeshLibrary::DestroyRuntime(guid));
 }
 
 TEST_CASE("MaterialLibrary saves and reloads .material files") {
@@ -1673,6 +2449,106 @@ TEST_CASE("Shadow cascades start at one plane towards the light and share one at
 	CHECK(Lighting3D::ToShadowAtlasMatrix(set.Cascades[0].ViewProjection, single, 0) == set.Cascades[0].ViewProjection);
 }
 
+TEST_CASE("Local shadow budget gives nearest point/spot lights their tiles in order and drops the rest") {
+	auto make = [](Lighting3D::LightType type, bool shadows) {
+		Lighting3D::LightCandidate light;
+		light.Type = type;
+		light.CastsShadows = shadows;
+		return light;
+	};
+	using Lighting3D::LightType;
+	// Selected order: directional first, then nearest first.
+	const std::vector<Lighting3D::LightCandidate> lights = {
+		make(LightType::Directional, true), make(LightType::Spot, true), make(LightType::Point, false),
+		make(LightType::Point, true), make(LightType::Point, true), make(LightType::Spot, true), make(LightType::Spot, true),
+	};
+	const Lighting3D::LocalShadowBudget budget = Lighting3D::AllocateLocalShadows(lights);
+	CHECK(budget.Requested == 5);
+	REQUIRE(budget.Assigned.size() == 3);
+	CHECK(budget.Assigned[0].Light == 1);
+	CHECK(budget.Assigned[0].FirstTile == 0);
+	CHECK(budget.Assigned[0].TileCount == 1);
+	CHECK(budget.Assigned[1].Light == 3);
+	CHECK(budget.Assigned[1].FirstTile == 1);
+	CHECK(budget.Assigned[1].TileCount == 6);
+	// The second point light does not fit, the next spot takes the last tile, the one after it is dropped too.
+	CHECK(budget.Assigned[2].Light == 5);
+	CHECK(budget.Assigned[2].FirstTile == 7);
+	CHECK(budget.TilesUsed == Lighting3D::k_LocalShadowTileBudget);
+	CHECK(budget.Dropped == 2);
+	// Deterministic: the same input gives the same tiles.
+	const Lighting3D::LocalShadowBudget again = Lighting3D::AllocateLocalShadows(lights);
+	REQUIRE(again.Assigned.size() == budget.Assigned.size());
+	for (size_t i = 0; i < again.Assigned.size(); ++i) {
+		CHECK(again.Assigned[i].Light == budget.Assigned[i].Light);
+		CHECK(again.Assigned[i].FirstTile == budget.Assigned[i].FirstTile);
+	}
+	CHECK(Lighting3D::AllocateLocalShadows(lights, 0).Dropped == 5);
+	CHECK(Lighting3D::AllocateLocalShadows({ make(LightType::Point, false), make(LightType::Spot, false) }).Requested == 0);
+}
+
+TEST_CASE("Local shadow atlas tiles follow the shadow quality and fit the device limit") {
+	const Lighting3D::ShadowAtlasLayout medium = Lighting3D::GetLocalShadowAtlasLayout(2048, 8192);
+	CHECK(medium.TileSize == 512u);
+	CHECK(medium.Columns * medium.Rows >= Lighting3D::k_LocalShadowTileBudget);
+	CHECK(medium.Width == 2048u);
+	CHECK(medium.Height == 1024u);
+	CHECK(Lighting3D::GetLocalShadowAtlasLayout(1024, 8192).TileSize == 256u);
+	CHECK(Lighting3D::GetLocalShadowAtlasLayout(4096, 8192).TileSize == 1024u);
+	// A 2048 texture limit halves High's tiles instead of failing.
+	const Lighting3D::ShadowAtlasLayout limited = Lighting3D::GetLocalShadowAtlasLayout(4096, 2048);
+	CHECK(limited.TileSize == 512u);
+	CHECK(limited.Width <= 2048u);
+	CHECK(Lighting3D::GetLocalShadowAtlasLayout(0, 8192).TileSize == 0u);
+}
+
+TEST_CASE("Point and spot shadow views cover their light and pick cube faces like the shader") {
+	const glm::vec3 light(2.0f, 5.0f, -1.0f);
+	const float range = 12.0f;
+	// Every direction lands inside the face SelectPointShadowFace picks, with depth inside [0, 1].
+	const glm::vec3 directions[] = { { 1, 0.2f, -0.3f }, { -1, 0.9f, 0.9f }, { 0.1f, 1, 0 }, { 0.5f, -1, 0.4f },
+		{ 0, 0, 1 }, { -0.7f, 0.2f, -0.71f }, { 0.99f, 0.99f, 0.98f } };
+	for (const glm::vec3& direction : directions) {
+		const glm::vec3 point = light + glm::normalize(direction) * 6.0f;
+		const int face = Lighting3D::SelectPointShadowFace(point - light);
+		const Lighting3D::LocalShadowView view = Lighting3D::ComputePointShadowView(light, face, 0.1f, range, 512);
+		const glm::vec4 clip = view.ViewProjection * glm::vec4(point, 1.0f);
+		REQUIRE(clip.w > 0.0f);
+		const glm::vec3 ndc = glm::vec3(clip) / clip.w;
+		// The two-texel border keeps 3x3 filter taps inside the face.
+		CHECK(std::abs(ndc.x) <= 1.0f - 2.0f * 2.0f / 512.0f + 1e-4f);
+		CHECK(std::abs(ndc.y) <= 1.0f - 2.0f * 2.0f / 512.0f + 1e-4f);
+		CHECK(ndc.z >= 0.0f);
+		CHECK(ndc.z <= 1.0f);
+	}
+	CHECK(Lighting3D::SelectPointShadowFace({ 3, 1, -2 }) == 0);
+	CHECK(Lighting3D::SelectPointShadowFace({ -3, 1, -2 }) == 1);
+	CHECK(Lighting3D::SelectPointShadowFace({ 0, 2, 1 }) == 2);
+	CHECK(Lighting3D::SelectPointShadowFace({ 0, -2, 1 }) == 3);
+	CHECK(Lighting3D::SelectPointShadowFace({ 0, 1, 2 }) == 4);
+	CHECK(Lighting3D::SelectPointShadowFace({ 0, 1, -2 }) == 5);
+
+	// A spot map covers the outer cone and nothing past the range.
+	float cosInner = 0.0f, cosOuter = 0.0f;
+	Lighting3D::SpotAnglesToCosines(20.0f, 35.0f, cosInner, cosOuter);
+	const glm::vec3 direction = glm::normalize(glm::vec3(0.3f, -1.0f, 0.2f));
+	const Lighting3D::LocalShadowView spot = Lighting3D::ComputeSpotShadowView(light, direction, cosOuter, 0.2f, range, 512);
+	const glm::vec3 side = glm::normalize(glm::cross(direction, glm::vec3(1, 0, 0)));
+	const glm::vec3 edge = glm::normalize(direction * std::cos(glm::radians(34.0f)) + side * std::sin(glm::radians(34.0f)));
+	const glm::vec4 inside = spot.ViewProjection * glm::vec4(light + edge * 8.0f, 1.0f);
+	CHECK(std::abs(inside.x / inside.w) < 1.0f);
+	CHECK(std::abs(inside.y / inside.w) < 1.0f);
+	CHECK(inside.z / inside.w <= 1.0f);
+	const glm::vec4 beyond = spot.ViewProjection * glm::vec4(light + direction * (range + 1.0f), 1.0f);
+	CHECK(beyond.z / beyond.w > 1.0f);
+	const glm::vec4 close = spot.ViewProjection * glm::vec4(light + direction * 0.1f, 1.0f);
+	CHECK(close.z / close.w < 0.0f);
+	// Texel size per distance: the map width at one unit from the light over its texels.
+	CHECK(spot.TexelSizePerDistance == doctest::Approx(2.0f * std::tan(glm::radians(35.0f)) / 508.0f).epsilon(0.01));
+	CHECK(Lighting3D::ClampShadowNearPlane(5.0f, 4.0f) == doctest::Approx(2.0f));
+	CHECK(Lighting3D::ClampShadowNearPlane(0.0f, 4.0f) == doctest::Approx(0.01f));
+}
+
 TEST_CASE("Mesh visibility records the shadow cascades a caster reaches") {
 	const FrustumPlanes camera = ExtractFrustum(glm::orthoRH_ZO(-1.0f, 1.0f, -1.0f, 1.0f, 1.0f, 20.0f));
 	const FrustumPlanes cascades[] = {
@@ -1759,6 +2635,10 @@ TEST_CASE("3D light, material and sky fields round-trip through the component re
 		auto& renderer = source.AddComponent<MeshRendererComponent>();
 		renderer.Mesh = PrimitiveMeshType::Sphere;
 		renderer.CustomMesh = 18446744073709551533ull;
+		renderer.FarMesh = 9734502394857263985ull;
+		renderer.LodDistance = 12;
+		renderer.LodHysteresis = 1;
+		renderer.DebugLod = true;
 		renderer.Material = 9223372036854775901ull;
 		renderer.CastShadows = false;
 		Entity target = scene->CreateEmptyEntity();
@@ -1769,6 +2649,10 @@ TEST_CASE("3D light, material and sky fields round-trip through the component re
 		const auto& loaded = target.GetComponent<MeshRendererComponent>();
 		CHECK(loaded.Mesh == PrimitiveMeshType::Sphere);
 		CHECK(loaded.CustomMesh == renderer.CustomMesh);
+		CHECK(loaded.FarMesh == renderer.FarMesh);
+		CHECK(loaded.LodDistance == 12);
+		CHECK(loaded.LodHysteresis == 1);
+		CHECK(loaded.DebugLod);
 		CHECK(loaded.Material == renderer.Material);
 		CHECK_FALSE(loaded.CastShadows);
 
@@ -1777,6 +2661,8 @@ TEST_CASE("3D light, material and sky fields round-trip through the component re
 		CHECK(loaded.Mesh == PrimitiveMeshType::Plane);
 		CHECK(loaded.Material == 0);
 		CHECK(loaded.CustomMesh == 0);
+		CHECK(loaded.FarMesh == 0);
+		CHECK_FALSE(loaded.DebugLod);
 		CHECK_FALSE(loaded.Lit);
 		CHECK(loaded.CastShadows);
 		CHECK(loaded.Color.g == doctest::Approx(0.0f));

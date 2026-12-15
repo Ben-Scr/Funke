@@ -3,6 +3,7 @@
 #include "Gui/EditorIcons.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Serialization/Path.hpp"
 #include <imgui.h>
@@ -349,7 +350,7 @@ namespace Funke {
 		}
 
 		// Empty label: the icon + name are drawn manually so the icon sits between arrow and text.
-		const bool open = ImGui::TreeNodeEx(path.c_str(), flags, "%s", "");
+		const auto header = EditorUI::DrawFoldoutHeader(path.c_str(), flags, m_FolderTreeRevealPending || children.empty(), "");
 		const ImVec2 itemMin = ImGui::GetItemRectMin();
 		const ImVec2 itemMax = ImGui::GetItemRectMax();
 
@@ -382,19 +383,24 @@ namespace Funke {
 		else {
 			ThumbnailCache::DrawAssetIcon(AssetType::Folder, iconPos, iconSize);
 		}
-		drawList->AddText(
-			ImVec2(iconPos.x + iconSize + 4.0f, itemMin.y + (itemMax.y - itemMin.y - lineHeight) * 0.5f),
-			ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+		const ImVec2 textPos(iconPos.x + iconSize + 4.0f, iconPos.y);
+		const ImVec2 textSize = ImGui::CalcTextSize(label.c_str());
+		if (textPos.x < itemMax.x) {
+			ImGui::RenderTextEllipsis(drawList, textPos, itemMax, itemMax.x, label.c_str(), label.c_str() + label.size(), &textSize);
+		}
+		if (textPos.x + textSize.x > itemMax.x) {
+			EditorUI::Tooltip(label.c_str());
+		}
 
-		if (open && !children.empty()) {
+		if (!children.empty() && header.BeginBody()) {
 			for (const FolderTreeEntry& child : children) {
 				RenderFolderTreeNode(child.Path, child.Name, child.Key, false);
 			}
-			ImGui::TreePop();
+			EditorUI::EndFoldout();
 		}
 	}
 
-	void AssetBrowser::RenderFolderTreeSplitter() {
+	void AssetBrowser::RenderFolderTreeSplitter(float treeWidth, float availableWidth) {
 		const float height = std::max(1.0f, ImGui::GetContentRegionAvail().y);
 		ImGui::InvisibleButton("##AssetFolderTreeSplitter", ImVec2(k_FolderTreeSplitterWidth, height));
 		const bool hovered = ImGui::IsItemHovered();
@@ -402,8 +408,10 @@ namespace Funke {
 		if (hovered || active) {
 			ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeEW);
 		}
-		if (active) {
-			m_FolderTreeWidth += ImGui::GetIO().MouseDelta.x; // clamped next frame in Render()
+		const float delta = ImGui::GetIO().MouseDelta.x;
+		if (active && !ImGui::IsItemActivated() && delta != 0.0f) {
+			const float fontSize = ImGui::GetFontSize();
+			m_PreferredTreeWidthEm = FolderTreeWidth(availableWidth, fontSize, treeWidth + delta) / fontSize;
 		}
 
 		const ImVec2 min = ImGui::GetItemRectMin();

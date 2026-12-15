@@ -85,6 +85,23 @@ class WebBuilderTests(unittest.TestCase):
                          "-DFUNKE_CONTENT_DIR=" + self.content.as_posix()):
             self.assertIn(argument, command)
 
+    def test_native_export_can_use_workload_emscripten_without_linking_mono(self):
+        sdk = SimpleNamespace(root=self.root / "dotnet", sdk_version="11.0.100", emscripten_version="6.0.3",
+                              emcmake=lambda: self.root / "dotnet/emcmake",
+                              emscripten_env=lambda: {"EM_CACHE": str(self.root / "cache")})
+        wasm = Mock()
+        wasm.find_dotnet_wasm_sdk.return_value = sdk
+        self.request.options.clear()
+        (self.request.engine_root / "External/dawn/src/emdawnwebgpu").mkdir(parents=True)
+        with patch.object(web, "find_emsdk", return_value=None), \
+                patch.object(web, "_import_dotnet_wasm", return_value=(self.root / "mono", wasm)):
+            self.assertTrue(web.check(self.request.engine_root)["ok"])
+            self.assertTrue(web.build(self.request).is_file())
+        self.assertEqual(self.commands[0][0], str(sdk.emcmake()))
+        self.assertNotIn("-DFUNKE_WEB_MANAGED=ON", self.commands[0])
+        self.assertIn("index", self.commands[1])
+        wasm.publish_browser_app.assert_not_called()
+
     def test_missing_wasm_does_not_report_a_successful_export(self):
         self.suffixes = (".html", ".js", ".data")
         with self.assertRaisesRegex(web.BuilderError, "did not produce index.wasm"):

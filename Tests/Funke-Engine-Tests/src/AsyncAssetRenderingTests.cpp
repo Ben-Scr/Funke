@@ -62,10 +62,10 @@ namespace {
 		// Canonical, because the registry names loaded textures by their resolved path: macOS' temp
 		// directory sits behind the /var -> /private/var symlink.
 		std::filesystem::path Root = std::filesystem::weakly_canonical(std::filesystem::temp_directory_path())
-			/ ("funke_async_rendering_" + std::to_string(static_cast<uint64_t>(UUID())));
+			/ ("funke_async_rendering_" + std::to_string(static_cast<uint64_t>(Funke::UUID())));
 		std::string TexturePath;
 		std::string AudioPath;
-		std::array<uint64_t, 3> Ids{ UUID(), UUID(), UUID() };
+		std::array<uint64_t, 3> Ids{ Funke::UUID(), Funke::UUID(), Funke::UUID() };
 
 		~RenderingAssetFiles() {
 			std::error_code error;

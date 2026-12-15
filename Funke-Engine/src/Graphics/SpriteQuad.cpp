@@ -49,6 +49,9 @@ namespace Funke {
 	}
 
 	uint64_t ComputeSpriteGeometryKey(const SpriteRendererComponent& sprite) {
+		const uint64_t flips = (sprite.FlipX ? 1ull : 0ull) | (sprite.FlipY ? 2ull : 0ull);
+		// Unsliced unit quads use normalized UVs regardless of texture dimensions or slice epochs.
+		if (sprite.PixelsPerUnit <= 0.0f && sprite.SpriteName.empty()) return 1 + flips;
 		const Texture2D* texture = TextureManager::GetTexture(sprite.TextureHandle);
 		uint64_t key = Mix(0x51ed270b27f3a1d3ull, static_cast<uint64_t>(sprite.TextureAssetId));
 		key = Mix(key, (static_cast<uint64_t>(sprite.TextureHandle.index) << 16) | sprite.TextureHandle.generation);
@@ -57,10 +60,10 @@ namespace Funke {
 		}
 		key = Mix(key, std::hash<std::string_view>{}(sprite.SpriteName));
 		key = Mix(key, std::bit_cast<uint32_t>(sprite.PixelsPerUnit));
-		key = Mix(key, (sprite.FlipX ? 1ull : 0ull) | (sprite.FlipY ? 2ull : 0ull));
+		key = Mix(key, flips);
 		key = Mix(key, GetSpriteSliceEpoch());
-		// 0 marks an empty cache slot.
-		return key == 0 ? 1 : key;
+		// Zero marks an empty cache slot and 1–4 are the unit quads above.
+		return key <= 4 ? key + 5 : key;
 	}
 
 	SpriteQuad PlaceSpriteQuad(const Transform2DComponent& transform, const SpriteGeometry& geometry) {

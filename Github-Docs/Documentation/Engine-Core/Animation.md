@@ -149,7 +149,7 @@ How it works:
 - **The renderer's own settings:** while the Animator drives it, the renderer's own **Clip**, **Speed**, **Play On Awake**, culling and distance rate don't apply, and `SkinnedMeshRenderer.Play`, `Pause` and `Stop` have no visible effect. The Animator's **Culling Mode** and **Distance Rate** apply instead. `TryGetBone` returns the bones of the pose the Animator wrote.
 - **Handing back:** if the Animator is removed or disabled, or its controller no longer names model clips, the renderer plays its own clip again (as on Play, with **Play On Awake**). In edit mode the Animator only poses the model while **Apply In Edit Mode** is on.
 - **Problems:** a model clip name the model doesn't have is listed together with the names it does have, and so is a controller that names model clips without any Skinned Mesh Renderer to drive. Both are logged once and appear among the Animator's binding problems. `funke validate` can't check these names, because the model is only known in the scene.
-- Model clips have no animation events, and root motion is not extracted: move the character from a script.
+- Model clips have no animation events. Their root motion moves the character when the renderer's **Root Motion** is on: see [Root motion](#root-motion).
 
 ## Scripting
 
@@ -197,7 +197,7 @@ Animated characters cost time every frame, also when they are off screen or far 
 | **Cull Pose** | The clock, transitions and animation events keep running (at most every 4th frame), but no pose is written and no bones are computed. Back in view, the current pose is written at once, as if it had played all along. |
 | **Cull Completely** | Pauses. Back in view it continues where it stopped. |
 
-"In view" means that a renderer on the Animator's entity or its children (Mesh Renderer, Skinned Mesh Renderer, Sprite Renderer) is inside the view of the main camera: the first Camera 3D of the loaded scenes for 3D entities, the main Camera 2D for 2D entities. The test uses the renderers' bounds plus a margin for limbs that swing out between two checks, and it is repeated every few frames. An Animator without such a renderer below it (UI, lights) always counts as visible.
+"In view" means that a renderer on the Animator's entity or its children (Mesh Renderer, Skinned Mesh Renderer, Sprite Renderer) is visible to the first Camera 3D of the loaded scenes for 3D entities or the main Camera 2D for 2D entities. With [explicit camera outputs](3D.md#split-screen-and-camera-outputs), visibility in any active view of the matching dimension counts. Distance checks use the nearest camera of that dimension. The test uses the renderers' bounds plus a margin for limbs that swing out between two checks, and it is repeated every few frames. An Animator without such a renderer below it (UI, lights) always counts as visible.
 
 **Distance Rate** updates animations less often the farther they are from the camera:
 
@@ -220,6 +220,82 @@ Tips:
 - The Profiler's **Animation** rows show the time of the Animators and Skinned Mesh Renderers and how many of them updated their pose in a frame.
 
 Sprite animations played by an Animator (Texture tracks) also use its culling and distance rate.
+
+## Root motion
+
+A walk cycle authored to travel (the hips move forward through the clip) can move the character instead of only the pose. That way the feet don't slide: the character covers exactly the ground the animation covers, also across crossfades and blend trees. Root motion is set on the **Skinned Mesh Renderer** and works for its own clip and for model clips an [Animator plays on it](#animating-gltf-characters).
+
+| Field | |
+|---|---|
+| **Root Motion** | **Off** (default): the root bone moves in the pose as authored, and a looping walk snaps back at its end. **Apply**: the motion is taken out of the pose and moves the entity in FixedUpdate. **Script**: taken out of the pose and only handed to scripts, which move the entity themselves. **In Place**: taken out of the pose and dropped, so the clip plays on the spot. |
+| **Root Bone** | The model node whose motion is extracted. Empty uses the skeleton's top joint (usually the hips or a root bone); **Pick Root Bone** lists the model's nodes. |
+| **Horizontal (XZ)** | Extracts movement along the ground (on by default). |
+| **Vertical (Y)** | Extracts up/down movement, e.g. a jump or climb authored in the clip. Off by default, so the hips' bob stays in the pose. |
+| **Turning (Yaw)** | Extracts turning about the up axis: the entity turns instead of the pose. Off by default, so a hip sway stays in the pose. |
+
+What **Apply** moves, nearest first:
+
+1. A **Character Controller 3D** on the renderer's entity or a parent: the horizontal motion becomes its `MoveVelocity` for that fixed step, so walls and slopes stop or deflect the character like any other move. Its gravity owns the height, so **Vertical (Y)** is ignored. Turning rotates its Transform 3D.
+2. A **Rigidbody 3D** on the renderer's entity or a parent: a dynamic body gets the motion as linear velocity (only the extracted axes; gravity keeps the rest) and turning as angular velocity about Y. A kinematic body is moved through its Transform 3D.
+3. Otherwise the entity of the Animator that drives the renderer, or else the renderer's own entity, through its Transform 3D.
+
+The motion is in the model's space: an entity rotated by 90 degrees walks sideways, and a scaled model moves by its scaled stride.
+
+How it works:
+
+- **Delivery:** the animation plays in Update; the motion it played is queued on the renderer and handed out in FixedUpdate, before the scripts' `OnFixedUpdate` and the physics step. Each fixed step gets the share of the queue that matches its length, so the speed stays even whatever the frame rate, and every bit of motion is handed out exactly once.
+- **Loops:** a looping clip adds whole cycles across its end instead of jumping back to its start, so there is no jump at the loop boundary. Playing backwards (negative **Speed**) walks backwards. A one-shot clip stops moving at its end.
+- **Pause and jumps:** a paused clip, **Speed** 0 or Animator **Speed** 0 moves nothing. Jumping the play head (`Play`, `Play(state, normalizedTime)`, setting `Time`) adds no motion; only playback does.
+- **Crossfades and blend trees** mix the motion of the clips by the same weights as the pose. States without model clips add no motion.
+- **Blocked moves:** when a wall stops a Character Controller 3D, that part of the motion is gone, not owed: the character doesn't shoot forward once the way is free.
+- **Teleports:** setting the entity's position from a script is kept; root motion goes on from the new place.
+- **No double movement:** the extracted axes are removed from the drawn pose (also for **In Place** and **Script**). With **Apply**, don't also move the entity from a script; use **Script** to combine root motion with your own movement.
+- **Layers:** only the base layer's model clips produce root motion; the [layers](#layers) above animate the pose only.
+
+**Culling:** root motion is gameplay, so it does not stop because the camera looks away.
+
+| Setting | With **Apply** or **Script** |
+|---|---|
+| **Cull Pose** | The clock runs on (an Animator steps every 4th frame off screen), so the motion keeps flowing; only the pose isn't computed. |
+| **Cull Completely** | Behaves like **Cull Pose**: pausing would freeze a walking character off screen. With **Off** or **In Place** it still pauses. |
+| **Distance Rate** | The motion of the skipped frames is part of the next update and is spread evenly over the fixed steps, so rate-limited characters move as smoothly and as far as full-rate ones. |
+
+From a script, with **Root Motion** set to **Script**:
+
+```csharp
+using Funke;
+
+public class Mover : EntityScript
+{
+    private SkinnedMeshRenderer? m_Model;
+    private CharacterController3D? m_Controller;
+
+    public override void OnStart()
+    {
+        // The model is the first child (Character > Model).
+        m_Model = Entity.GetChildren()[0].GetComponent<SkinnedMeshRenderer>();
+        m_Controller = GetComponent<CharacterController3D>();
+    }
+
+    public override void OnFixedUpdate()
+    {
+        // This fixed step's share of the root motion, in world space.
+        Vector3 move = m_Model!.RootMotionDeltaPosition;
+        m_Controller!.MoveVelocity = move / Time.FixedDeltaTime + ExtraPush();
+    }
+
+    private Vector3 ExtraPush() => Vector3.Zero;
+}
+```
+
+| Member | |
+|---|---|
+| `RootMotion` | `RootMotionMode.Off`, `Apply`, `Script`, `InPlace`. |
+| `RootMotionAxes` | `RootMotionAxes.Horizontal`, `Vertical`, `Yaw` (flags). |
+| `RootMotionDeltaPosition` | World-space movement handed to the current fixed step (read it in `OnFixedUpdate`); with **Apply** it was already applied. |
+| `RootMotionDeltaYaw` | The turn handed to the current fixed step, in degrees about the up axis. |
+
+The **Root Bone** is set in the Inspector (scene key `rootMotionBone`).
 
 ## Rotation interpolation
 
@@ -291,7 +367,7 @@ In a scene the component is written as `"Animator": { "controllerAsset": "<guid>
 
 ## Limits
 
-- Up to 4 [layers](#layers) above the base layer; masks are stored in the controller per layer (there is no separate mask asset to share between controllers). No root motion yet. Blend trees are 1D only (see [Blend trees](#blend-trees)). glTF model clips have no events.
+- Up to 4 [layers](#layers) above the base layer; masks are stored in the controller per layer (there is no separate mask asset to share between controllers). Root motion comes from glTF model clips of the base layer only (see [Root motion](#root-motion)). Blend trees are 1D only (see [Blend trees](#blend-trees)). glTF model clips have no events.
 - Dynamic C# `IComponent` animation supports writable scalar, vector and color fields; strings, enums and managed-reference fields are not exposed by the byte codec.
 - Euler Multi-turn deliberately preserves the numeric rotation path. Choose Shortest Angle or Quaternion explicitly for shortest-arc transitions; quaternion tracks require aligned Linear/Constant keys.
 

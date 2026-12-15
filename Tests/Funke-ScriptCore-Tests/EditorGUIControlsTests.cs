@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
+using Funke;
 using Funke.Editor;
 using Funke.Interop;
 using Xunit;
@@ -16,6 +17,7 @@ public sealed unsafe class EditorGUIControlsTests : IDisposable
     private static int s_Selected;
     private static int s_LayoutOp;
     private static float s_LayoutValue;
+    private static int s_Query;
 
     public EditorGUIControlsTests() => NativeCallbacks.Bindings = default;
     public void Dispose() => NativeCallbacks.Bindings = m_Previous;
@@ -69,6 +71,45 @@ public sealed unsafe class EditorGUIControlsTests : IDisposable
         Assert.Equal(0f, s_LayoutValue);
         EditorGUI.EndDisabled();
         Assert.Equal(9, s_LayoutOp);
+    }
+
+    [Fact]
+    public void WindowInputEncodesNativeQueryKinds()
+    {
+        NativeCallbacks.Bindings.EditorGUI_Query = &Query;
+        Assert.True(EditorGUI.GetKey(KeyCode.W));
+        Assert.Equal(0x10000 | (int)KeyCode.W, s_Query);
+        Assert.True(EditorGUI.GetMouseButton(MouseButton.Right));
+        Assert.Equal(0x20000 | (int)MouseButton.Right, s_Query);
+        Assert.True(EditorGUI.IsGamepadConnected(2));
+        Assert.Equal(0x30000 | 2, s_Query);
+        Assert.True(EditorGUI.GetGamepadButton(GamepadButton.Start, 3));
+        Assert.Equal(0x40000 | 3 << 8 | (int)GamepadButton.Start, s_Query);
+        Assert.Equal(1f, EditorGUI.GetGamepadAxis(GamepadAxis.LeftY, 1));
+        Assert.Equal(0x50000 | 1 << 8 | (int)GamepadAxis.LeftY, s_Query);
+        Assert.True(EditorGUI.IsWindowFocused);
+        Assert.Equal(3, s_Query);
+
+        s_Query = -1;
+        Assert.False(EditorGUI.IsGamepadConnected(4));
+        Assert.False(EditorGUI.GetGamepadButton(GamepadButton.A, -1));
+        Assert.Equal(0f, EditorGUI.GetGamepadAxis(GamepadAxis.LeftX, 9));
+        Assert.Equal(-1, s_Query);
+    }
+
+    [Fact]
+    public void WindowInputReadsNothingWithoutBackend()
+    {
+        Assert.False(EditorGUI.GetKey(KeyCode.Space));
+        Assert.False(EditorGUI.IsWindowFocused);
+        Assert.Equal(0f, EditorGUI.MouseWheel);
+    }
+
+    [UnmanagedCallersOnly]
+    private static float Query(int what)
+    {
+        s_Query = what;
+        return 1f;
     }
 
     [UnmanagedCallersOnly]

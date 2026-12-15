@@ -4,7 +4,9 @@
 #include "Scene/EntityHandle.hpp"
 #include <filesystem>
 #include <memory>
+#include <map>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 #include <cstdint>
@@ -12,6 +14,7 @@
 namespace Funke {
 
 	class NativeScript;
+	class Coroutine;
 	struct NativeEngineAPI;
 	class Scene;
 
@@ -21,6 +24,11 @@ namespace Funke {
 		std::string Tooltip;
 		std::string DefaultValue;
 		PropertyType Type = PropertyType::None;
+		PropertyType ItemType = PropertyType::None;
+		std::vector<std::pair<std::string, PropertyType>> ItemFields;
+		std::string Header, EnabledIfField, EnabledIfValue, ComponentType;
+		int HeaderSize = 0;
+		float Space = 0;
 		bool ReadOnly = false;
 		bool HasClamp = false;
 		double ClampMin = 0.0;
@@ -31,14 +39,20 @@ namespace Funke {
 	class FUNKE_API NativeScriptHost {
 	public:
 		static const NativeEngineAPI& GetEngineAPI();
+		void LoadLinkedScripts();
+		std::vector<std::string> RegisteredClasses(std::string_view prefix) const;
+		std::string FieldJson(const std::string& className, const NativeScript* instance = nullptr);
 		bool LoadDLL(const std::string& dllPath);
 		void UnloadDLL();
-		bool IsLoaded() const { return m_DllHandle != nullptr; }
+		bool IsLoaded() const { return m_CreateFn != nullptr; }
 		bool Reload();
 
 		NativeScript* CreateInstance(const std::string& className, EntityHandle entity, Scene* scene);
 		void DestroyInstance(NativeScript* script);
 		void DestroyAllInstances();
+		uint64_t RunCoroutine(NativeScript* owner, Coroutine routine);
+		void CancelCoroutines(NativeScript* owner, uint64_t id = 0);
+		void PumpCoroutines(bool fixed, float deltaTime);
 
 		bool HasClass(const std::string& className);
 		std::vector<NativeScriptFieldInfo> GetFieldDefinitions(const std::string& className);
@@ -55,6 +69,8 @@ namespace Funke {
 		using CreateFn  = NativeScript* (*)(const char*);
 		using DestroyFn = void (*)(NativeScript*);
 		using HasFn     = int (*)(const char*);
+		using NameFn = const char* (*)(uint32_t);
+		NameFn m_NameFn = nullptr;
 		using InitFn    = void (*)(void* engineAPI);
 
 		void* m_DllHandle = nullptr;
@@ -66,6 +82,10 @@ namespace Funke {
 
 		std::vector<NativeScript*> m_LiveInstances;
 		std::unordered_map<std::string, std::vector<NativeScriptFieldInfo>> m_FieldDefinitions;
+		struct Routine;
+		std::map<uint64_t, std::shared_ptr<Routine>> m_Routines;
+		uint64_t m_LastRoutine = 0;
+		void StepRoutine(uint64_t id, bool initial, bool fixed, float deltaTime);
 		uint32_t m_CallbackDepth = 0;
 		uint64_t m_LoadGeneration = 0;
 		bool m_DestroyingAll = false;

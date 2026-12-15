@@ -1,0 +1,750 @@
+#pragma once
+
+#include "Graphics/Renderer3D.hpp"
+#include "Components/Graphics/ParticleSystem3DComponent.hpp"
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
+#include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/CustomShaderGpu.hpp"
+#include "Graphics/Framebuffer.hpp"
+#include "Graphics/FramebufferCache.hpp"
+#include "Graphics/Frustum.hpp"
+#include "Graphics/Lighting3D.hpp"
+#include "Graphics/IdleCacheSweep.hpp"
+#include "Graphics/Renderer3DUniforms.hpp"
+#include "Graphics/Material.hpp"
+#include "Graphics/MeshAsset.hpp"
+#include "Graphics/PostProcessing/PostProcessor.hpp"
+#include "Graphics/PrimitiveMesh.hpp"
+#include "Graphics/Shader.hpp"
+#include "Graphics/SkeletalAnimation.hpp"
+#include "Graphics/SkinningCompute.hpp"
+#include "Graphics/Texture2D.hpp"
+#include "Graphics/TextureSampling.hpp"
+#include "Graphics/WeightedBlendedOit.hpp"
+#include "Profiling/GpuTimer.hpp"
+#include <entt/container/dense_map.hpp>
+#include <webgpu/webgpu_cpp.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstddef>
+#include <deque>
+#include <atomic>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace Funke {
+	namespace Renderer3DDetail {
+		extern std::atomic<size_t> g_PipelineCreations;
+
+		constexpr wgpu::TextureFormat k_DepthFormat = wgpu::TextureFormat::Depth24PlusStencil8;
+		constexpr wgpu::TextureFormat k_ShadowFormat = wgpu::TextureFormat::Depth32Float;
+		// Frame mesh slots: the primitives first, then each custom mesh asset drawn this frame.
+		constexpr size_t k_MeshTypeCount = k_PrimitiveMeshTypeCount;
+
+		// Dense frame lookups keep their storage across passes. Mix all 64 bits because
+		// texture handles pack the index in the high half and often share a generation.
+		struct FrameKeyHash {
+			size_t operator()(uint64_t value) const noexcept {
+				value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+				value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+				return static_cast<size_t>(value ^ (value >> 31));
+			}
+		};
+
+		template<typename Value>
+		using FrameLookup = entt::dense_map<uint64_t, Value, FrameKeyHash>;
+
+		template<typename Value>
+		void ResetFrameLookup(FrameLookup<Value>& lookup) {
+			const size_t previousSize = lookup.size();
+			lookup.clear();
+			// clear resets EnTT's bucket count; reserve restores it without reallocating.
+			lookup.reserve(previousSize);
+		}
+
+		struct SkyUniforms {
+			glm::mat4 InverseViewProjection;
+			glm::vec4 Top;
+			glm::vec4 Horizon;
+			glm::vec4 Ground;
+			glm::vec4 SunDirection;
+			glm::vec4 SunColor;
+			glm::vec4 Params;
+		};
+		static_assert(sizeof(SkyUniforms) == 160);
+
+		// Must match the instance attributes (locations 3..13) of the "mesh" WGSL; the first 64 bytes also feed "shadow3d".
+		struct MeshInstance {
+			glm::vec4 Model[4];
+			glm::vec4 Normal[3];
+			glm::vec4 Color;
+			glm::vec4 Emissive;
+			glm::vec4 Surface;
+			glm::vec4 UvTransform;
+		};
+		static_assert(sizeof(MeshInstance) == 176);
+		constexpr uint32_t k_InstanceVec4Count = 11;
+
+		struct ParticleFrameUniforms {
+			glm::mat4 ViewProjection;
+			glm::vec4 CameraRight;
+			glm::vec4 CameraUp;
+			glm::vec4 Params;
+		};
+		static_assert(sizeof(ParticleFrameUniforms) == 112);
+
+		// Group 2 of the lit/soft particle pipelines ("ParticleFx" in the "particle3d" WGSL).
+		struct ParticleFxUniforms {
+			glm::vec4 Ambient;
+			glm::vec4 DepthParams;
+			glm::vec4 Params;
+		};
+		static_assert(sizeof(ParticleFxUniforms) == 48);
+
+		// Must match the instance attributes of the "particle3d" WGSL.
+		struct ParticleInstance {
+			glm::vec4 PositionSize;
+			glm::vec4 Color;
+			glm::vec4 Params;  // rotation, soft dot, soft fade distance, lit
+			float Length;
+		};
+		static_assert(sizeof(ParticleInstance) == 52);
+
+		struct ParticleBatch {
+			uint32_t First;
+			uint32_t Count;
+			TextureHandle Texture;
+			ParticleBlendMode3D Blend;
+			float ViewDistanceSq;
+			bool Fx = false;
+			bool Soft = false;
+			wgpu::Buffer Vertices;
+			wgpu::Buffer Indices;
+			uint32_t IndexCount = 0;
+			uint32_t VertexCount = 0;
+		};
+
+		struct DrawItem {
+			uint64_t Key;          // frame mesh slot << 40 | noShadow << 32 | texture slot
+			uint32_t Instance;
+			float ViewDistanceSq;  // sorts transparent items back to front
+			bool Transparent;
+			uint32_t Custom = 0;   // frame custom-material slot + 1; 0 = the standard shader
+			uint8_t Cascades = 0;  // bit i: drawn into shadow cascade i
+			bool WeightedBlended = false;  // transparent, drawn through WeightedBlendedOit instead of sorted
+			uint8_t LocalTiles = 0;  // bit i: drawn into tile i of the point/spot shadow atlas
+			bool Outlined = false;
+		};
+
+		// One custom-shaded material drawn this frame.
+		struct FrameCustom {
+			uint64_t MaterialGuid = 0;
+			const Material* Material = nullptr;
+			const CustomShaderProgram* Program = nullptr;
+			wgpu::RenderPipeline Pipeline;
+			wgpu::BindGroup Group;
+			// Set when the shader has fn vertex: the shadow pass then draws through its vs_shadow.
+			wgpu::RenderPipeline ShadowPipeline;
+		};
+
+		// Mesh pipeline variants beyond opaque/transparent and culling.
+		enum class MeshPass : uint8_t {
+			Standard = 0,
+			// Transparent, front faces culled: the first half of a SortedBackFacesFirst draw.
+			BackFaces = 1,
+			// fs_oit into the WeightedBlendedOit accumulation targets.
+			WeightedBlended = 2,
+			Outline = 3
+		};
+
+		struct SceneLighting {
+			std::vector<Lighting3D::LightCandidate> Selected;
+			glm::vec3 FlatAmbient{ 0.0f };
+			int ShadowedLight = -1;
+		};
+
+		inline glm::vec4 ToVec4(const Color& c) { return { c.r, c.g, c.b, c.a }; }
+
+		inline bool IsSrgbFormat(wgpu::TextureFormat format) {
+			return format == wgpu::TextureFormat::BGRA8UnormSrgb || format == wgpu::TextureFormat::RGBA8UnormSrgb;
+		}
+
+		// GFX-019 transparency contracts of a standard-shader material (user shaders ignore them).
+		inline bool DitheredShadow(const Material& m) {
+			return m.Surface == MaterialSurface::Transparent && m.TransparentShadows == TransparentShadowMode::Dithered;
+		}
+		inline bool BackFacesFirst(const Material& m) {
+			return m.Surface == MaterialSurface::Transparent && m.DoubleSided && m.Transparency == MaterialTransparency::SortedBackFacesFirst;
+		}
+		inline bool IsWeightedBlended(const Material& m) {
+			return m.Surface == MaterialSurface::Transparent && m.Transparency == MaterialTransparency::WeightedBlended;
+		}
+
+		wgpu::Buffer CreateBufferWithData(wgpu::Device device, wgpu::BufferUsage usage, const void* data, size_t size, const char* label);
+		std::vector<uint32_t> BuildWireIndices(const std::vector<uint32_t>& triangles);
+		bool EnsureBuffer(wgpu::Device device, wgpu::Buffer& buffer, uint64_t& capacity, uint64_t needed, wgpu::BufferUsage usage, const char* label);
+		wgpu::Buffer CreateUniformBuffer(wgpu::Device device, uint64_t size, const char* label);
+		wgpu::BindGroupLayoutEntry UniformEntry(uint32_t binding, uint64_t size, wgpu::ShaderStage visibility);
+		wgpu::BindGroupLayout CreateLayout(wgpu::Device device, const wgpu::BindGroupLayoutEntry* entries, size_t count, const char* label);
+		wgpu::BindGroup CreateUniformBindGroup(wgpu::Device device, wgpu::BindGroupLayout layout, wgpu::Buffer buffer, uint64_t size, const char* label);
+		wgpu::PipelineLayout CreatePipelineLayout(wgpu::Device device, const wgpu::BindGroupLayout* layouts, size_t count, const char* label);
+		wgpu::Sampler CreateRepeatSampler(wgpu::Device device, wgpu::FilterMode filter, const char* label,
+			const TextureSamplingQuality& sampling = {});
+		SceneLighting CollectLights(const entt::registry& registry, const glm::vec3& cameraPosition,
+			const FrustumPlanes& cameraFrustum, int maxLights, const glm::vec3& origin);
+	}
+
+	struct Renderer3D::GpuState {
+		struct MeshBuffers {
+			wgpu::Buffer Vertices;
+			wgpu::Buffer Indices;
+			uint32_t IndexCount = 0;
+			uint32_t FirstIndex = 0;
+			uint32_t VertexCount = 0;  // for the Tris/Verts statistics
+			// LineList edges, built on the first wireframe draw.
+			wgpu::Buffer WireIndices;
+			uint32_t WireIndexCount = 0;
+		};
+
+		// Raw handles describe draw semantics without per-draw wrapper AddRef/Release traffic.
+		// A finished bundle owns the referenced Dawn resources; its signature is never hash-only.
+		struct BundleDraw {
+			WGPURenderPipeline Pipeline = nullptr;
+			WGPUBindGroup FrameGroup = nullptr;
+			WGPUBindGroup MaterialGroup = nullptr;
+			WGPUBuffer Vertices = nullptr;
+			WGPUBuffer Indices = nullptr;
+			uint32_t IndexCount = 0;
+			uint32_t InstanceCount = 0;
+			uint32_t FirstInstance = 0;
+			uint32_t FirstIndex = 0;
+			bool operator==(const BundleDraw&) const = default;
+		};
+
+		struct BundlePassKey {
+			WGPUBuffer Instances = nullptr;
+			wgpu::TextureFormat ColorFormat = wgpu::TextureFormat::Undefined;
+			wgpu::TextureFormat DepthFormat = wgpu::TextureFormat::Undefined;
+			uint32_t SampleCount = 1;
+			bool operator==(const BundlePassKey&) const = default;
+		};
+
+		struct DirectDrawEncoder {
+			WGPURenderPassEncoder Handle;
+			void Pipeline(WGPURenderPipeline value) const { wgpuRenderPassEncoderSetPipeline(Handle, value); }
+			void Group(uint32_t slot, WGPUBindGroup value) const { wgpuRenderPassEncoderSetBindGroup(Handle, slot, value, 0, nullptr); }
+			void Vertex(uint32_t slot, WGPUBuffer value) const { wgpuRenderPassEncoderSetVertexBuffer(Handle, slot, value, 0, WGPU_WHOLE_SIZE); }
+			void Index(WGPUBuffer value) const { wgpuRenderPassEncoderSetIndexBuffer(Handle, value, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE); }
+			void Draw(const BundleDraw& value) const { wgpuRenderPassEncoderDrawIndexed(Handle, value.IndexCount, value.InstanceCount, value.FirstIndex, 0, value.FirstInstance); }
+		};
+
+		struct RecordedDrawEncoder {
+			WGPURenderBundleEncoder Handle;
+			void Pipeline(WGPURenderPipeline value) const { wgpuRenderBundleEncoderSetPipeline(Handle, value); }
+			void Group(uint32_t slot, WGPUBindGroup value) const { wgpuRenderBundleEncoderSetBindGroup(Handle, slot, value, 0, nullptr); }
+			void Vertex(uint32_t slot, WGPUBuffer value) const { wgpuRenderBundleEncoderSetVertexBuffer(Handle, slot, value, 0, WGPU_WHOLE_SIZE); }
+			void Index(WGPUBuffer value) const { wgpuRenderBundleEncoderSetIndexBuffer(Handle, value, WGPUIndexFormat_Uint32, 0, WGPU_WHOLE_SIZE); }
+			void Draw(const BundleDraw& value) const { wgpuRenderBundleEncoderDrawIndexed(Handle, value.IndexCount, value.InstanceCount, value.FirstIndex, 0, value.FirstInstance); }
+		};
+
+		template<class Encoder>
+		static void EncodeBundleDraws(const Encoder& encoder, const BundlePassKey& key, const std::vector<BundleDraw>& draws) {
+			WGPURenderPipeline pipeline = nullptr;
+			WGPUBindGroup frameGroup = nullptr, materialGroup = nullptr;
+			WGPUBuffer vertices = nullptr, indices = nullptr;
+			encoder.Vertex(1, key.Instances);
+			for (const BundleDraw& draw : draws) {
+				if (pipeline != draw.Pipeline) {
+					encoder.Pipeline(draw.Pipeline);
+					pipeline = draw.Pipeline;
+					frameGroup = materialGroup = nullptr;
+				}
+				if (frameGroup != draw.FrameGroup) {
+					encoder.Group(0, draw.FrameGroup);
+					frameGroup = draw.FrameGroup;
+				}
+				// The standard shadow pipeline has no group 1. A later custom pipeline rebinds it.
+				if (draw.MaterialGroup && materialGroup != draw.MaterialGroup) {
+					encoder.Group(1, draw.MaterialGroup);
+					materialGroup = draw.MaterialGroup;
+				}
+				if (vertices != draw.Vertices) {
+					encoder.Vertex(0, draw.Vertices);
+					vertices = draw.Vertices;
+				}
+				if (indices != draw.Indices) {
+					encoder.Index(draw.Indices);
+					indices = draw.Indices;
+				}
+				encoder.Draw(draw);
+			}
+		}
+
+		struct DrawBundleCache {
+			static constexpr size_t k_MinDraws = 64;
+			wgpu::RenderBundle Bundle;
+			BundlePassKey Key;
+			std::vector<BundleDraw> Signature;
+			bool HaveSignature = false;
+			bool Attempted = false;
+			int64_t LastFrame = -1;
+
+			void Reset() {
+				Bundle = nullptr;
+				Signature.clear();
+				HaveSignature = false;
+				Attempted = false;
+				LastFrame = -1;
+			}
+
+			void Submit(wgpu::Device device, wgpu::RenderPassEncoder pass, const BundlePassKey& key,
+				std::vector<BundleDraw>& draws, int64_t frame) {
+				if (draws.size() < k_MinDraws) {
+					Reset();
+					if (!draws.empty()) EncodeBundleDraws(DirectDrawEncoder{ pass.Get() }, key, draws);
+					return;
+				}
+				// Keep the old bundle alive during comparison: its references prevent handle-address reuse.
+				const bool same = HaveSignature && Key == key && Signature == draws;
+				if (!same) {
+					Bundle = nullptr;
+					Attempted = false;
+				}
+				// Two equal signatures on consecutive frames before recording. Failed attempts wait for a change.
+				if (same && !Bundle && !Attempted && frame == LastFrame + 1) {
+					Attempted = true;
+					wgpu::RenderBundleEncoderDescriptor desc{};
+					desc.label = "renderer3d-stable-draws";
+					desc.colorFormatCount = key.ColorFormat == wgpu::TextureFormat::Undefined ? 0 : 1;
+					desc.colorFormats = desc.colorFormatCount ? &key.ColorFormat : nullptr;
+					desc.depthStencilFormat = key.DepthFormat;
+					desc.sampleCount = key.SampleCount;
+					wgpu::RenderBundleEncoder recorder = device.CreateRenderBundleEncoder(&desc);
+					if (recorder) {
+						EncodeBundleDraws(RecordedDrawEncoder{ recorder.Get() }, key, draws);
+						Bundle = recorder.Finish();
+					}
+				}
+				if (Bundle) pass.ExecuteBundles(1, &Bundle);
+				else EncodeBundleDraws(DirectDrawEncoder{ pass.Get() }, key, draws);
+				LastFrame = frame;
+				if (!same) {
+					Key = key;
+					Signature.swap(draws);
+					HaveSignature = true;
+				}
+			}
+		};
+
+		// One per shadow cascade: each draws its own subset with its own light matrix.
+		std::array<DrawBundleCache, Lighting3D::k_MaxShadowCascades> ShadowDrawBundles;
+		std::array<DrawBundleCache, Renderer3DDetail::k_LocalShadowTiles> LocalShadowDrawBundles;
+		void ResetShadowBundles() {
+			for (DrawBundleCache& bundle : ShadowDrawBundles) bundle.Reset();
+			for (DrawBundleCache& bundle : LocalShadowDrawBundles) bundle.Reset();
+		}
+		DrawBundleCache ColorDrawBundle;
+		std::vector<BundleDraw> ShadowBundleDraws;
+		std::vector<BundleDraw> ColorBundleDraws;
+		std::vector<BundleDraw> TransparentDirectDraws;
+		std::vector<BundleDraw> OitDraws;
+		WeightedBlendedOit Oit;
+
+		struct CustomMeshEntry {
+			MeshBuffers Buffers;
+			wgpu::Buffer SkinSource;
+			uint32_t SkinRevision = 0;
+			uint32_t Revision = 0;
+			uint32_t WireRevision = 0;
+			uint64_t VertexCapacity = 0;
+			uint64_t IndexCapacity = 0;
+			uint64_t WireIndexCapacity = 0;
+			std::chrono::steady_clock::time_point LastUsed{};
+			bool UsedSincePurge = false;
+		};
+
+		// One posed copy of an animated model per (scene, entity); re-skinned only when the pose or the model changed.
+		struct SkinnedKey {
+			const Scene* OwnerScene = nullptr;
+			uint32_t Entity = 0;
+			bool operator==(const SkinnedKey&) const = default;
+		};
+		struct SkinnedKeyHash {
+			size_t operator()(const SkinnedKey& key) const noexcept {
+				return std::hash<const void*>{}(key.OwnerScene) ^ (std::hash<uint32_t>{}(key.Entity) * 0x9e3779b97f4a7c15ULL);
+			}
+		};
+		struct SkinnedEntry {
+			MeshBuffers Buffers;
+			uint64_t VertexCapacity = 0;
+			wgpu::Buffer JointBuffer;
+			wgpu::Buffer SkinSource;
+			wgpu::BindGroup SkinGroup;
+			uint64_t JointCapacity = 0;
+			uint64_t GroupVertexBytes = 0;
+			uint64_t GroupJointBytes = 0;
+			std::vector<glm::mat4> Joints;
+			std::vector<MeshVertex> Vertices;
+			SkeletalPoseRequest Pose;
+			uint64_t Model = 0;
+			uint32_t Revision = 0;
+			glm::vec3 BoundsMin{ 0.0f };
+			glm::vec3 BoundsMax{ 0.0f };
+			bool Cullable = false;
+			bool PoseValid = false;
+			bool VerticesDirty = true;
+			bool StorageOutput = false;
+			std::chrono::steady_clock::time_point LastUsed{};
+			bool UsedSincePurge = false;
+		};
+		struct SkinnedWork {
+			const MeshAsset* Asset = nullptr;
+			SkinnedEntry* Entry = nullptr;
+		};
+		struct PoseScratchData {
+			std::vector<glm::mat4> Nodes;
+			std::vector<NodePose> Current;
+			std::vector<NodePose> Previous;
+		};
+		struct PoseWork {
+			SkinnedEntry* Entry;
+			const MeshAsset* Asset;
+			uint64_t Model;
+			SkeletalPoseRequest Pose;
+		};
+		struct SkinnedCandidate {
+			EntityHandle Entity;
+			const SkinnedMeshRendererComponent* Renderer;
+			const MeshAsset* Asset;
+			SkinnedEntry* Entry;
+		};
+		struct PreparedTransform {
+			EntityHandle Entity;
+			glm::mat4 World;
+			glm::mat3 Normal;
+		};
+
+		struct CachedMaterialGroup {
+			wgpu::BindGroup Group;
+			std::chrono::steady_clock::time_point LastUse{};
+		};
+		struct MaterialUniforms { glm::vec4 Params; glm::vec4 Flags; };
+		struct ImportedTextures {
+			uint32_t Revision = 0;
+			std::vector<std::unique_ptr<Texture2D>> Values;
+			std::chrono::steady_clock::time_point LastUse{};
+		};
+		struct TextureEntry {
+			TextureHandle Handle;
+			std::chrono::steady_clock::time_point LastAttempt{};
+		};
+
+		wgpu::ShaderModule MeshModule;
+		wgpu::ShaderModule SkyModule;
+		wgpu::ShaderModule ShadowModule;
+		wgpu::ShaderModule LineModule;
+		std::unique_ptr<Shader> GridShader;
+		wgpu::ShaderModule GridModule;
+		struct GridInstance {
+			glm::vec4 CenterSpacing;
+			glm::vec4 Color;
+			glm::vec4 OriginExtent;
+		};
+		std::vector<GridInstance> Grids;
+		wgpu::Buffer GridInstanceBuffer;
+		uint64_t GridInstanceCapacity = 0;
+		wgpu::ShaderModule ParticleModule;
+
+		wgpu::BindGroupLayout FrameLayout;
+		wgpu::BindGroupLayout MaterialLayout;
+		wgpu::BindGroupLayout SkyLayout;
+		wgpu::BindGroupLayout ShadowLayout;
+		// Group 0 of custom shadow pipelines: the frame uniform only (the shadow map is the pass's attachment).
+		wgpu::BindGroupLayout CustomShadowFrameLayout;
+		// Per cascade. Cascade 0 reads the frame uniform; the others read a copy with their light matrix.
+		std::array<wgpu::BindGroup, Lighting3D::k_MaxShadowCascades> CustomShadowFrameGroups;
+		std::array<wgpu::Buffer, Lighting3D::k_MaxShadowCascades> CascadeFrameBuffers;
+		// The same per point/spot shadow tile.
+		std::array<wgpu::BindGroup, Renderer3DDetail::k_LocalShadowTiles> LocalCustomShadowFrameGroups;
+		std::array<wgpu::Buffer, Renderer3DDetail::k_LocalShadowTiles> LocalFrameBuffers;
+		wgpu::BindGroupLayout LineLayout;
+		wgpu::PipelineLayout MeshPipelineLayout;
+		wgpu::PipelineLayout SkyPipelineLayout;
+		wgpu::PipelineLayout ShadowPipelineLayout;
+		wgpu::PipelineLayout LinePipelineLayout;
+		wgpu::PipelineLayout WirePipelineLayout;
+		wgpu::BindGroupLayout ParticleLayout;
+		wgpu::PipelineLayout ParticlePipelineLayout;
+		wgpu::Buffer ParticleUniformBuffer;
+		wgpu::BindGroup ParticleBindGroup;
+		wgpu::Buffer ParticleInstanceBuffer;
+		uint64_t ParticleInstanceCapacity = 0;
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> ParticlePipelines;
+		std::vector<Renderer3DDetail::ParticleInstance> ParticleInstances;
+		std::vector<Renderer3DDetail::ParticleBatch> ParticleBatches;
+		std::vector<std::pair<float, uint32_t>> ParticleOrder;
+		// Lit/soft particles: own light buffer (the mesh pass may not have run for this camera) and the scene depth.
+		wgpu::BindGroupLayout ParticleFxLayout;
+		wgpu::PipelineLayout ParticleFxPipelineLayout;
+		wgpu::Buffer ParticleFxUniformBuffer;
+		wgpu::Buffer ParticleLightBuffer;
+		Renderer3DDetail::LightUniforms ParticleLightUpload{};
+		wgpu::Texture ParticleDummyDepth;
+		wgpu::Texture ParticleDummyDepthMs;
+		wgpu::TextureView ParticleDummyDepthView;
+		wgpu::TextureView ParticleDummyDepthMsView;
+		wgpu::BindGroup ParticleFxBindGroup;
+		wgpu::TextureView ParticleFxBindGroupDepth;
+		bool ParticleFxBindGroupMs = false;
+		wgpu::TextureView OwnDepthSampleView;
+
+		wgpu::Buffer FrameUniformBuffer;
+		wgpu::Buffer LightBuffer;
+		wgpu::Buffer SkyUniformBuffer;
+		std::array<wgpu::Buffer, Lighting3D::k_MaxShadowCascades> ShadowUniformBuffers;
+		wgpu::Buffer LineUniformBuffer;
+		wgpu::BindGroup FrameBindGroup;
+		wgpu::TextureView FrameBindGroupShadowView;
+		wgpu::BindGroup SkyBindGroup;
+		std::array<wgpu::BindGroup, Lighting3D::k_MaxShadowCascades> ShadowBindGroups;
+		std::array<wgpu::Buffer, Renderer3DDetail::k_LocalShadowTiles> LocalShadowUniformBuffers;
+		std::array<wgpu::BindGroup, Renderer3DDetail::k_LocalShadowTiles> LocalShadowBindGroups;
+		wgpu::Buffer LocalShadowBuffer;
+		wgpu::TextureView FrameBindGroupLocalView;
+		wgpu::BindGroup LineBindGroup;
+
+		wgpu::Sampler ShadowSampler;
+		// Bilinear textures; Trilinear and Anisotropic ones also get the anisotropy setting. Both follow the texture quality.
+		wgpu::Sampler LinearRepeatSampler;
+		wgpu::Sampler AnisotropicRepeatSampler;
+		wgpu::Sampler PointRepeatSampler;
+		TextureQualityLevel SamplerTextureQuality = TextureQualityLevel::Full;
+		AnisotropicFilteringLevel SamplerAnisotropy = AnisotropicFilteringLevel::Off;
+		wgpu::Texture ShadowTexture;
+		wgpu::TextureView ShadowView;
+		uint32_t ShadowWidth = 0;
+		uint32_t ShadowHeight = 0;
+		wgpu::Texture DummyShadowTexture;
+		wgpu::TextureView DummyShadowView;
+		wgpu::Texture LocalShadowTexture;
+		wgpu::TextureView LocalShadowView;
+		uint32_t LocalShadowWidth = 0;
+		uint32_t LocalShadowHeight = 0;
+
+		wgpu::Buffer InstanceBuffer;
+		uint64_t InstanceCapacity = 0;
+		wgpu::Buffer LineVertexBuffer;
+		uint64_t LineVertexCapacity = 0;
+
+		std::array<MeshBuffers, Renderer3DDetail::k_MeshTypeCount> Meshes;
+		std::array<glm::vec3, Renderer3DDetail::k_MeshTypeCount> MeshBoundsMin{};
+		std::array<glm::vec3, Renderer3DDetail::k_MeshTypeCount> MeshBoundsMax{};
+		struct LodKey {
+			uint64_t SceneId, Camera;
+			EntityHandle Entity;
+			bool operator==(const LodKey&) const = default;
+		};
+		struct LodHash {
+			size_t operator()(const LodKey& key) const noexcept {
+				return std::hash<uint64_t>{}(key.SceneId ^ (key.Camera * 0x9e3779b97f4a7c15ULL) ^ static_cast<uint64_t>(key.Entity));
+			}
+		};
+		struct LodState {
+			bool Far = false;
+			std::chrono::steady_clock::time_point LastUsed;
+		};
+		std::unordered_map<LodKey, LodState, LodHash> LodHistory;
+		IdleCacheSweep LodSweep, MaterialSweep, TextureSweep;
+		std::unordered_map<uint64_t, CustomMeshEntry> CustomMeshes;
+		std::unordered_map<SkinnedKey, SkinnedEntry, SkinnedKeyHash> SkinnedMeshes;
+		std::vector<PoseScratchData> PoseScratch;
+		std::vector<PoseWork> PendingPoses;
+		std::vector<SkinnedCandidate> SkinnedCandidates;
+		std::vector<PreparedTransform> PreparedTransforms;
+		std::vector<SkinnedWork> FrameSkinning;
+		std::vector<SkinningCompute::Vertex> SkinSourceUpload;
+		wgpu::BindGroupLayout SkinLayout;
+		wgpu::ComputePipeline SkinPipeline;
+		wgpu::Limits SkinLimits{};
+		bool SkinPipelineAttempted = false;
+		bool SkinDispatchLogged = false;
+		std::optional<GpuPassTrace> SkinTrace;
+		std::vector<const MeshBuffers*> FrameMeshes;
+		Renderer3DDetail::FrameLookup<uint32_t> FrameMeshSlots;
+		// Keyed by ScenePipelineKey: the MSAA scene target needs its own variants.
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> MeshPipelines;
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> SkyPipelines;
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> LinePipelines;
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> WirePipelines;
+		struct OutlineResources {
+			wgpu::TextureView Mask;
+			wgpu::TextureView Resolve;
+			wgpu::BindGroup Group;
+			wgpu::RenderPipeline Composite;
+			uint32_t Width = 0, Height = 0, Samples = 0;
+			wgpu::TextureFormat Format = wgpu::TextureFormat::Undefined;
+			bool Prepare(wgpu::Device device, const WebGPUBackend::CurrentTargetInfo& target);
+		} Outline;
+		uint32_t DrawOutline(wgpu::Device device, wgpu::CommandEncoder encoder, const WebGPUBackend::CurrentTargetInfo& target,
+			wgpu::TextureView depthView, wgpu::BindGroup frameGroup, const MeshOutline3D& selection);
+		wgpu::RenderPipeline ShadowPipeline;
+		std::map<std::array<uint64_t, 14>, CachedMaterialGroup> MaterialGroups;
+		std::unordered_map<uint64_t, ImportedTextures> ModelTextures;
+		struct SubmeshBuffers { MeshBuffers Buffers; const MeshBuffers* Source; };
+		std::deque<SubmeshBuffers> FrameSubmeshes;
+		std::map<std::pair<size_t, uint32_t>, size_t> FrameSubmeshSlots;
+
+		CustomMaterialBindings CustomBindings;
+		std::vector<Renderer3DDetail::FrameCustom> FrameCustoms;
+		// Material inputs are shared by all instances in this pass and refreshed on the next one.
+		struct FrameMaterial {
+			const Material* Value = nullptr;
+			const CustomShaderProgram* Program = nullptr;
+			glm::vec4 Color{ 1.0f };
+			glm::vec4 Emissive{ 0.0f };
+			glm::vec4 Surface{ 0.0f };
+			glm::vec4 UvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
+			uint32_t TextureSlot = 0;
+			uint32_t Custom = 0;
+			bool Transparent = false;
+			bool WeightedBlended = false;
+			bool ShadowOff = false;  // TransparentShadowMode::None
+			bool ResourcesResolved = false;
+		};
+		Renderer3DDetail::FrameLookup<FrameMaterial> FrameMaterials;
+		// By program id, color format and sample count; failed creations stay cached as null.
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> CustomPipelines;
+		std::unordered_map<uint32_t, wgpu::PipelineLayout> CustomPipelineLayouts;
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> CustomShadowPipelines;
+		std::unordered_map<uint32_t, wgpu::PipelineLayout> CustomShadowPipelineLayouts;
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> CustomPickPipelines;
+		// Surface-pick candidates of the current RenderMeshes call: instance index (into Instances), entity, and the
+		// world box (with @displacement) that ranks them when there are more than one pick draws.
+		struct PickCandidate { uint32_t Instance; EntityHandle Entity; glm::vec3 Center; glm::vec3 Extent; };
+		std::vector<PickCandidate> PickCandidates;
+
+		// Swap-chain passes have no depth attachment of their own.
+		wgpu::Texture OwnDepthTexture;
+		wgpu::TextureView OwnDepthView;
+		uint32_t OwnDepthWidth = 0;
+		uint32_t OwnDepthHeight = 0;
+
+		// Loaded scene materials own these textures; cached handles can expire on a purge.
+		std::unordered_map<uint64_t, TextureEntry> MaterialTextures;
+		uint32_t TextureDestroyToken = 0;
+
+		std::vector<Renderer3DDetail::MeshInstance> Instances;
+		std::vector<Renderer3DDetail::DrawItem> DrawItems;
+		uint64_t MeshSubmitSerial = UINT64_MAX;
+		uint64_t SkySubmitSerial = UINT64_MAX;
+		uint64_t ParticleSubmitSerial = UINT64_MAX;
+		uint64_t LineSubmitSerial = UINT64_MAX;
+		std::vector<Renderer3DDetail::MeshInstance> InstanceUpload;
+		// BackFacesFirst: a double-sided MaterialTransparency::SortedBackFacesFirst surface, drawn in two culled passes.
+		struct StandardBinding { wgpu::BindGroup Group; bool DoubleSided = false; bool BackFacesFirst = false; };
+		std::vector<StandardBinding> FrameTextures;
+		Renderer3DDetail::FrameLookup<uint32_t> FrameTextureSlots;
+		Renderer3DDetail::LightUniforms LightUpload{};
+
+		// Skybox-target material shaders: group 0 is the gradient sky's block, group 1 the material's.
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> CustomSkyPipelines;
+		std::unordered_map<uint32_t, wgpu::PipelineLayout> CustomSkyPipelineLayouts;
+
+		wgpu::TextureView EnsureOwnDepth(wgpu::Device device, uint32_t width, uint32_t height);
+		wgpu::TextureView GetOwnDepthSampleView();
+		bool InitializeParticleFx(wgpu::Device device);
+		wgpu::BindGroup GetParticleFxBindGroup(wgpu::Device device, const wgpu::TextureView& sceneDepth, bool multisampled);
+		wgpu::Texture CreateShadowTexture(wgpu::Device device, uint32_t width, uint32_t height, const char* label);
+		wgpu::TextureView EnsureShadowMap(wgpu::Device device, uint32_t width, uint32_t height);
+		wgpu::TextureView EnsureLocalShadowMap(wgpu::Device device, uint32_t width, uint32_t height);
+		void ReleaseLocalShadowMap();
+		void ReleaseShadowMap();
+		wgpu::BindGroup GetFrameBindGroup(wgpu::Device device, wgpu::TextureView shadowView, wgpu::TextureView localShadowView);
+		void ApplyTextureSampling(wgpu::Device device, TextureQualityLevel quality, AnisotropicFilteringLevel anisotropy);
+		const std::vector<std::unique_ptr<Texture2D>>& ResolveModelTextures(uint64_t guid, const MeshAsset& asset);
+		wgpu::BindGroup GetMaterialBindGroup(wgpu::Device device, const std::array<uint64_t, 5>& textures, const Material& material);
+		const MeshBuffers* ResolveCustomMesh(wgpu::Device device, uint64_t guid, const MeshAsset& asset, bool wireframe);
+		SkinnedEntry& ResolveSkinnedPose(const SkinnedKey& key, const SkinnedMeshRendererComponent& renderer,
+			const MeshAsset& asset, std::chrono::steady_clock::time_point now);
+		void EvaluatePendingPoses();
+		bool EnsureSkinPipeline(wgpu::Device device);
+		bool SkinOnGpu(wgpu::Device device, wgpu::CommandEncoder encoder, wgpu::ComputePassEncoder& pass,
+			SkinnedEntry& entry, const SkinnedMeshData& data);
+		void UpdateSkinnedVertices(wgpu::Device device, wgpu::CommandEncoder encoder, wgpu::ComputePassEncoder& pass, const SkinnedWork& work);
+		TextureHandle ResolveMaterialTexture(uint64_t textureGuid);
+
+		wgpu::RenderPipeline GetMeshPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool transparent, bool doubleSided = false,
+			Renderer3DDetail::MeshPass meshPass = Renderer3DDetail::MeshPass::Standard);
+		wgpu::RenderPipeline GetWirePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount);
+		wgpu::RenderPipeline GetCustomPipeline(wgpu::TextureFormat colorFormat, uint32_t sampleCount, const CustomShaderProgram& program, bool outline = false);
+		wgpu::RenderPipeline GetCustomShadowPipeline(const CustomShaderProgram& program);
+		wgpu::RenderPipeline GetCustomPickPipeline(const CustomShaderProgram& program);
+		void ResolveFrameCustoms(wgpu::TextureFormat colorFormat, uint32_t sampleCount);
+		wgpu::RenderPipeline GetParticlePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount,
+			ParticleBlendMode3D blendMode, bool fx, bool mesh);
+		wgpu::RenderPipeline GetShadowPipeline(wgpu::Device device);
+		wgpu::RenderPipeline GetSkyPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount);
+		wgpu::RenderPipeline GetCustomSkyPipeline(wgpu::TextureFormat colorFormat, uint32_t sampleCount, const CustomShaderProgram& program);
+		wgpu::RenderPipeline GetLinePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool depthTested, bool grid = false);
+	};
+
+	struct Renderer3D::PostProcessState {
+		struct MsaaTarget {
+			Framebuffer Fbo;
+			uint64_t LastUse = 0;
+		};
+
+		PostProcessor Processor;
+		PostProcessScene SceneInputs;
+		FramebufferCache<> SceneTargets;
+		Framebuffer* SceneFbo = nullptr;
+		// FXAA result when camera effects still follow it.
+		FramebufferCache<> AntiAliasTargets;
+		FramebufferCache<> EffectTargets;
+		// MSAA4x draws into one of these; the editor's Editor View and Game View each keep theirs instead of resizing one.
+		std::array<MsaaTarget, 2> MsaaTargets;
+		uint64_t MsaaUseCounter = 0;
+		WebGPUBackend::BoundTargetSnapshot Caller;
+		// The snapshot has no view for the swap chain (acquired lazily); the effects write here.
+		WebGPUBackend::CurrentTargetInfo CallerTarget;
+		// Null when only anti-aliasing runs.
+		const PostProcessing2DComponent* Settings = nullptr;
+		// The multisampled target of this pass, resolved into SceneFbo (Intermediate) or straight into the caller.
+		Framebuffer* Msaa = nullptr;
+		// SceneFbo holds the scene for FXAA and the effects.
+		bool Intermediate = false;
+		bool AntiAlias = false;
+		bool Active = false;
+		bool InitFailed = false;
+		uint32_t ViewportX = 0, ViewportY = 0, ViewportWidth = 0, ViewportHeight = 0;
+
+		Framebuffer* AcquireMsaaTarget(int width, int height, TextureFormat format) {
+			MsaaTarget* pick = nullptr;
+			for (MsaaTarget& target : MsaaTargets) {
+				if (target.Fbo.IsValid() && target.Fbo.GetWidth() == width && target.Fbo.GetHeight() == height
+					&& target.Fbo.GetColorFormat() == format) {
+					pick = &target;
+					break;
+				}
+			}
+			if (!pick) {
+				pick = &*std::min_element(MsaaTargets.begin(), MsaaTargets.end(),
+					[](const MsaaTarget& a, const MsaaTarget& b) { return a.LastUse < b.LastUse; });
+				if (!pick->Fbo.Recreate(width, height, format, TextureFilter::Linear, GetMultisampleCount(AntiAliasingMode::MSAA4x))) {
+					return nullptr;
+				}
+			}
+			pick->LastUse = ++MsaaUseCounter;
+			return &pick->Fbo;
+		}
+
+		void ReleaseMsaaTargets() {
+			for (MsaaTarget& target : MsaaTargets) {
+				target.Fbo.Destroy();
+				target.LastUse = 0;
+			}
+		}
+	};
+} // namespace Funke

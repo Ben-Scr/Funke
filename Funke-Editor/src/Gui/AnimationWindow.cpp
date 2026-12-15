@@ -9,6 +9,7 @@
 #include "Editor/AnimationPreview.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Inspector/PropertyDescriptor.hpp"
 #include "Project/ProjectManager.hpp"
@@ -17,6 +18,7 @@
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scripting/ScriptComponent.hpp"
+#include "Scripting/ScriptDiscovery.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -37,7 +39,7 @@ namespace Funke {
 			return ImGui::GetColorU32(color);
 		}
 
-		ImU32 TextColor(float alpha = 1.0f) { return WithAlpha(ImGui::GetStyleColorVec4(ImGuiCol_Text), alpha); }
+		ImU32 MarkerColor(bool selected) { return ImGui::GetColorU32(selected ? EditorTheme::Colors::Highlight() : EditorTheme::Colors::Accent()); }
 		ImU32 DimColor(float alpha = 1.0f) { return WithAlpha(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), alpha); }
 
 		bool IsSteppedType(PropertyType type) {
@@ -340,7 +342,7 @@ namespace Funke {
 			const std::string group = track.Path + "\x1f" + track.Component;
 			if (group != lastGroup || m_Rows.empty()) {
 				const ComponentInfo* info = registry.FindBySerializedName(track.Component);
-				const std::string componentName = info ? info->displayName : track.Component;
+				const std::string componentName = EditorScriptDiscovery::TypeDisplayName(info ? info->displayName : track.Component);
 				const std::string entityName = track.Path.empty() ? (m_RootName.empty() ? std::string("Root") : m_RootName) : track.Path;
 				m_Rows.push_back({ -1, entityName + " : " + componentName, track.Path, track.Component });
 				lastGroup = group;
@@ -659,7 +661,7 @@ namespace Funke {
 				EditorUI::EmptyState("Clip could not be read", "Check the .anim file for JSON errors.");
 			}
 			else if (m_Root == entt::null) {
-				EditorUI::EmptyState("Nothing selected", "Select an entity with an Animator to edit its clips.");
+				EditorUI::EmptyState("Nothing selected", "Select an entity with an Animator to edit its clips.", "sprite_layers");
 			}
 			else {
 				EditorUI::EmptyState(m_RootHasAnimator ? "No clip" : "No Animator",
@@ -712,9 +714,8 @@ namespace Funke {
 		// Record: a dot in the error colour, filled while recording.
 		{
 			const float size = ImGui::GetFrameHeight();
-			if (m_Recording) ImGui::PushStyleColor(ImGuiCol_Button, EditorTheme::Colors::ActiveToggle());
-			if (ImGui::Button("##Record", ImVec2(size, size))) m_Recording = !m_Recording;
-			if (m_Recording) ImGui::PopStyleColor();
+			const auto variant = m_Recording ? EditorUI::ButtonVariant::Selected : EditorUI::ButtonVariant::Default;
+			if (EditorUI::Button("##Record", variant, ImVec2(size, size))) m_Recording = !m_Recording;
 			const ImVec2 min = ImGui::GetItemRectMin();
 			const ImVec2 max = ImGui::GetItemRectMax();
 			const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
@@ -1068,14 +1069,14 @@ namespace Funke {
 		for (const std::string& path : pathOrder) {
 			const std::string label = path.empty() ? m_RootName : path;
 			ImGui::SetNextItemOpen(path.empty(), ImGuiCond_Appearing);
-			if (!ImGui::TreeNode(label.c_str())) continue;
+			if (!EditorUI::BeginFoldout(label.c_str())) continue;
 			const ComponentInfo* lastInfo = nullptr;
 			bool componentOpen = false;
 			for (const AnimatableProperty* p : byPath[path]) {
 				if (p->Info != lastInfo) {
-					if (componentOpen) ImGui::TreePop();
+					if (componentOpen) EditorUI::EndFoldout();
 					lastInfo = p->Info;
-					componentOpen = ImGui::TreeNode(p->Info->displayName.c_str());
+					componentOpen = EditorUI::BeginFoldout(EditorScriptDiscovery::TypeDisplayLabel(p->Info->displayName).c_str());
 				}
 				if (!componentOpen) continue;
 				const bool exists = hasTrack(path, p->Info->serializedName, p->Descriptor->Name);
@@ -1087,7 +1088,7 @@ namespace Funke {
 				}
 				ImGui::EndDisabled();
 			}
-			if (componentOpen) ImGui::TreePop();
+			if (componentOpen) EditorUI::EndFoldout();
 
 			// C# script fields of this entity.
 			Entity target = ResolveAnimationPath(scene->GetEntity(m_Root), path);
@@ -1096,9 +1097,9 @@ namespace Funke {
 				bool classOpen = false;
 				for (const ScriptField& field : CollectScriptFields(*scene, target.GetHandle())) {
 					if (field.Class != lastClass) {
-						if (classOpen) ImGui::TreePop();
+						if (classOpen) EditorUI::EndFoldout();
 						lastClass = field.Class;
-						classOpen = ImGui::TreeNode((field.Class + " (script)").c_str());
+						classOpen = EditorUI::BeginFoldout((field.Class + " (script)").c_str());
 					}
 					if (!classOpen) continue;
 					const bool exists = hasTrack(path, field.Class, field.Name);
@@ -1110,9 +1111,9 @@ namespace Funke {
 					}
 					ImGui::EndDisabled();
 				}
-				if (classOpen) ImGui::TreePop();
+				if (classOpen) EditorUI::EndFoldout();
 			}
-			ImGui::TreePop();
+			EditorUI::EndFoldout();
 		}
 		ImGui::EndPopup();
 	}
@@ -1174,7 +1175,7 @@ namespace Funke {
 		for (size_t i = 0; i < m_Clip.Events.size(); ++i) {
 			const float x = TimeToX(m_Clip.Events[i].Time);
 			const bool selected = static_cast<int>(i) == m_SelectedEvent;
-			const ImU32 color = selected ? ImGui::GetColorU32(EditorTheme::Colors::Accent()) : TextColor(0.8f);
+			const ImU32 color = MarkerColor(selected);
 			const float w = height * 0.28f;
 			draw->AddRectFilled(ImVec2(x - w, origin.y + 3.0f), ImVec2(x + w, max.y - height * 0.35f), color, 2.0f);
 			draw->AddTriangleFilled(ImVec2(x - w, max.y - height * 0.35f), ImVec2(x + w, max.y - height * 0.35f), ImVec2(x, max.y - 2.0f), color);
@@ -1347,7 +1348,7 @@ namespace Funke {
 				const float t = track.IsDiscrete() ? track.DiscreteKeys[static_cast<size_t>(k)].Time : track.Curve.Keys[static_cast<size_t>(k)].Time;
 				const ImVec2 center(TimeToX(t), yc);
 				const bool selected = IsKeySelected(row.Track, k);
-				const ImU32 fill = selected ? ImGui::GetColorU32(EditorTheme::Colors::Accent()) : TextColor(0.85f);
+				const ImU32 fill = MarkerColor(selected);
 				if (track.IsDiscrete()) {
 					draw->AddRectFilled(ImVec2(center.x - radius * 0.75f, center.y - radius * 0.75f), ImVec2(center.x + radius * 0.75f, center.y + radius * 0.75f), fill, 1.0f);
 				}
@@ -1363,8 +1364,7 @@ namespace Funke {
 		if (m_Drag == DragKind::Box) {
 			const ImVec2 a(std::min(m_DragStart.x, mouse.x), std::min(m_DragStart.y, mouse.y));
 			const ImVec2 b(std::max(m_DragStart.x, mouse.x), std::max(m_DragStart.y, mouse.y));
-			draw->AddRectFilled(a, b, WithAlpha(EditorTheme::Colors::Accent(), 0.15f));
-			draw->AddRect(a, b, WithAlpha(EditorTheme::Colors::Accent(), 0.8f));
+			EditorUI::DrawSelectionRect(draw, a, b);
 		}
 		draw->PopClipRect();
 

@@ -237,6 +237,27 @@ TEST_CASE("2D animation bounds are culled against the camera's view rectangle") 
 }
 
 #if FUNKE_WITH_3D
+TEST_CASE("Split camera animation uses both frusta and the nearest camera") {
+	auto scene = Scene::CreateDetachedScene("Split animation");
+	for (int i = 0; i < 2; ++i) {
+		auto entity = scene->CreateEmptyEntity();
+		entity.AddComponent<Transform3DComponent>().Position.x = i * 100.0f;
+		auto& camera = entity.AddComponent<Camera3DComponent>();
+		camera.Output = { CameraTarget::Screen, CameraClear::Background, i, 0.5f * i, 0, 0.5f, 1 };
+	}
+	const auto viewer = AnimationViewer::Find(*scene);
+	const auto visible = [&](float x) {
+		const auto box = AnimationBounds::FromLocalBox(glm::vec3(-0.5f), glm::vec3(0.5f),
+			glm::translate(glm::mat4(1), glm::vec3(x, 0, -5)));
+		return box.IsVisible(viewer);
+	};
+	CHECK(visible(0));
+	CHECK(visible(100));
+	CHECK_FALSE(visible(50));
+	CHECK(viewer.Distance3D({ 1, 0, 0 }) == doctest::Approx(1));
+	CHECK(viewer.Distance3D({ 98, 0, 0 }) == doctest::Approx(2));
+}
+
 TEST_CASE("3D animation bounds are culled against the camera frustum") {
 	Camera3DComponent camera;
 	AnimationViewer viewer;

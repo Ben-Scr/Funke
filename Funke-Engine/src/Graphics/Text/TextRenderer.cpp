@@ -18,6 +18,10 @@
 #include "Graphics/Text/TextEncoding.hpp"
 #include "Graphics/Text/TextLayout.hpp"
 #include "Graphics/QuadVisibility.hpp"
+#include "Graphics/Framebuffer.hpp"
+#include "Graphics/Renderer2DCollection.hpp"
+#include "Graphics/SceneSurface2D.hpp"
+#include "Graphics/SpriteResources.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Graphics/TextureManager.hpp"
 #include "Project/FunkeProject.hpp"
@@ -68,8 +72,8 @@ namespace Funke {
 			return s;
 		}
 
-		uint32_t MakePipelineKey(wgpu::TextureFormat fmt, bool hasDepth, bool depthTest, uint32_t sampleCount) {
-			return (static_cast<uint32_t>(fmt) << 8) | (sampleCount << 2) | (depthTest ? 2u : 0u) | (hasDepth ? 1u : 0u);
+		uint32_t MakePipelineKey(wgpu::TextureFormat fmt, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface) {
+			return (static_cast<uint32_t>(fmt) << 8) | (surface ? 128u : 0u) | (sampleCount << 2) | (depthTest ? 2u : 0u) | (hasDepth ? 1u : 0u);
 		}
 
 		wgpu::BindGroupLayout BuildBindGroupLayout(wgpu::Device device) {
@@ -132,7 +136,7 @@ namespace Funke {
 
 		wgpu::RenderPipeline BuildTextPipeline(wgpu::Device device,
 			wgpu::ShaderModule module, wgpu::PipelineLayout layout,
-			wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount)
+			wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface)
 		{
 			// Vertex layout: 1 buffer × 3 attributes (per-vertex).
 			wgpu::VertexAttribute attrs[6] = {};
@@ -179,6 +183,14 @@ namespace Funke {
 			fragState.entryPoint  = "fs_main";
 			fragState.targetCount = 1;
 			fragState.targets     = &colorTarget;
+			wgpu::ColorTargetState surfaceTargets[3];
+			if (surface) {
+				WebGPUSpriteResources::MakeSurfaceTargets(&blend, surfaceTargets);
+				surfaceTargets[0].format = colorFormat;
+				fragState.entryPoint  = "fs_surface";
+				fragState.targetCount = 3;
+				fragState.targets     = surfaceTargets;
+			}
 
 			wgpu::PrimitiveState prim{};
 			prim.topology         = wgpu::PrimitiveTopology::TriangleList;
@@ -273,18 +285,18 @@ namespace Funke {
 			g.ShaderObj.reset();
 		}
 
-		wgpu::RenderPipeline GetOrBuildPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount) {
+		wgpu::RenderPipeline GetOrBuildPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface) {
 			GlobalTextState& g = Globals();
 			if (!g.Module || !g.PipelineLayout) return nullptr;
 
-			const uint32_t key = MakePipelineKey(colorFormat, hasDepth, depthTest, sampleCount);
+			const uint32_t key = MakePipelineKey(colorFormat, hasDepth, depthTest, sampleCount, surface);
 			auto it = g.PipelineCache.find(key);
 			if (it != g.PipelineCache.end()) return it->second;
 
 			wgpu::Device device = WebGPUBackend::GetDevice();
 			if (!device) return nullptr;
 			wgpu::RenderPipeline pipeline = BuildTextPipeline(
-				device, g.Module, g.PipelineLayout, colorFormat, hasDepth, depthTest, sampleCount);
+				device, g.Module, g.PipelineLayout, colorFormat, hasDepth, depthTest, sampleCount, surface);
 			if (!pipeline) return nullptr;
 			g.PipelineCache.emplace(key, pipeline);
 			return pipeline;
@@ -729,6 +741,7 @@ namespace Funke {
 				prototype.MaskRot[3] = std::sin(-command.MaskRotation);
 			}
 		}
+		if (prototype.MaskRect[2] == 0.0f) prototype.MaskRect[0] = -static_cast<float>(command.SurfaceTag & SceneSurface2D::k_MaxTag);
 		for (const TextLayout::Glyph& glyph : layout.Glyphs) {
 			prototype.R = useTextColors && glyph.HasColor ? glyph.Tint.r : color.r;
 			prototype.G = useTextColors && glyph.HasColor ? glyph.Tint.g : color.g;
@@ -784,7 +797,13 @@ namespace Funke {
 		wgpu::Queue  queue  = WebGPUBackend::GetQueue();
 		if (!device || !queue) return;
 
-		wgpu::RenderPipeline pipeline = GetOrBuildPipeline(target.ColorFormat, target.HasDepth, depthTest, target.SampleCount);
+		wgpu::TextureView surfaceViews[2];
+		if (m_SurfaceEmission && m_SurfaceGroups) {
+			surfaceViews[0] = WebGPUBackend::LookupFramebufferByFboId(m_SurfaceEmission->GetBackendId()).ColorView;
+			surfaceViews[1] = WebGPUBackend::LookupFramebufferByFboId(m_SurfaceGroups->GetBackendId()).ColorView;
+		}
+		const bool surface = surfaceViews[0] && surfaceViews[1];
+		wgpu::RenderPipeline pipeline = GetOrBuildPipeline(target.ColorFormat, target.HasDepth, depthTest, target.SampleCount, surface);
 		if (!pipeline) return;
 
 		PerInstance& inst = GetPerInstance(this);
@@ -948,9 +967,13 @@ namespace Funke {
 		}
 
 		wgpu::RenderPassDescriptor passDesc{};
+		wgpu::RenderPassColorAttachment colorAtts[3] = { colorAtt, colorAtt, colorAtt };
+		colorAtts[1].view = surfaceViews[0];
+		colorAtts[2].view = surfaceViews[1];
+
 		passDesc.label                  = "text-pass";
-		passDesc.colorAttachmentCount   = 1;
-		passDesc.colorAttachments       = &colorAtt;
+		passDesc.colorAttachmentCount   = surface ? 3 : 1;
+		passDesc.colorAttachments       = colorAtts;
 		passDesc.depthStencilAttachment = target.HasDepth ? &depthAtt : nullptr;
 
 		GpuPassTrace passTrace(encoder, passDesc);
@@ -996,7 +1019,8 @@ namespace Funke {
 
 #if FUNKE_WITH_2D
 	// World-space text sits on Transform2D entities and is drawn by Renderer2D (Funke.2D).
-	void TextRenderer::RenderScene(Scene& scene, const glm::mat4& vp, const AABB& viewportAABB) {
+	void TextRenderer::RenderScene(Scene& scene, const glm::mat4& vp, const AABB& viewportAABB,
+		const Framebuffer* emission, const Framebuffer* groups) {
 		m_LastFrameGlyphCount = 0;
 		m_LastFrameDrawCalls = 0;
 		if (!m_IsInitialized) return;
@@ -1009,6 +1033,7 @@ namespace Funke {
 		m_PendingDrawCmds.clear();
 
 		entt::registry& registry = scene.GetRegistry();
+		const Renderer2DDetail::SurfaceTagReader surfaceTags(scene);
 		auto view = registry.view<TextRendererComponent, Transform2DComponent>(entt::exclude<DisabledTag, RectTransform2DComponent>);
 		for (auto&& [entity, text, tr] : view.each()) {
 			if (text.GetDisplayText().empty()) continue;
@@ -1055,10 +1080,15 @@ namespace Funke {
 			cmd.Rotation = tr.Rotation;
 			cmd.Pivot = tr.Position;
 			cmd.SetEffects(text, tr.Scale.x / k_TextPixelsPerWorldUnit);
+			cmd.SurfaceTag = surfaceTags(entity);
 			m_PendingDrawCmds.push_back(cmd);
 		}
 
+		m_SurfaceEmission = emission;
+		m_SurfaceGroups = groups;
 		RenderInstances(m_PendingDrawCmds, vp);
+		m_SurfaceEmission = nullptr;
+		m_SurfaceGroups = nullptr;
 	}
 #endif
 

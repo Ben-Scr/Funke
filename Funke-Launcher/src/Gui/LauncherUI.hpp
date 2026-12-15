@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Gui/Icons.hpp"
+#include "Gui/NavigationIcon.hpp"
 #include <imgui.h>
 #include <initializer_list>
 #include <string>
@@ -10,6 +11,7 @@
 namespace Funke {
 	class Texture2D;
 	struct LauncherProjectEntry;
+	struct ProjectTemplate;
 }
 
 namespace Funke::LauncherUI {
@@ -17,14 +19,15 @@ namespace Funke::LauncherUI {
 		ImU32 LogoTint;
 		ImU32 Sidebar;
 		ImU32 SidebarBorder;
-		ImU32 NavHover;
+		NavigationColors Navigation;
 		ImU32 Card;
 		ImU32 CardHover;
 		ImU32 CardSelected;
 		ImU32 CardBorder;
 		ImU32 Chip;
 		ImU32 Accent;
-		ImU32 AccentHover;
+		ImU32 Primary;
+		ImU32 PrimaryHover;
 		ImU32 AccentSoft;
 		ImU32 AccentText;
 		ImU32 TextDim;
@@ -41,10 +44,17 @@ namespace Funke::LauncherUI {
 	float IconButtonWidth(const std::string& label);
 	bool AccentButtonWithIcon(Icons::Type icon, const std::string& label, ImVec2 size);
 	bool MoreButton(const char* id, float size);
+	bool BeginContextMenu(const char* id);
+	void EndContextMenu();
+	void ContextMenuSeparator();
+	bool ContextAction(Icons::Type icon, const std::string& label);
+	bool ProjectInfoAction(const LauncherProjectEntry& entry, const Texture2D* thumbnail);
 	ImU32 ProjectThumbColor(std::string_view name);
 	std::string ProjectInitials(std::string_view name);
+	void DrawTemplateTitle(ImDrawList* dl, ImVec2 min, ImVec2 max, float fontScale,
+		const ProjectTemplate& projectTemplate, const LauncherPalette& pal);
 	float DrawChipRightAligned(ImDrawList* dl, float right, float centerY, const char* text, const LauncherPalette& pal);
-	bool SidebarNavItem(const char* id, Icons::Type icon, const std::string& label, bool active, const LauncherPalette& pal);
+	bool SidebarNavItem(const char* id, NavigationIcon icon, const std::string& label, bool active, const LauncherPalette& pal);
 	bool ViewModeButton(const char* id, bool grid, bool active, const LauncherPalette& pal);
 	void FormSection(const std::string& title);
 	void BeginFormRow(const std::string& label, const std::string& description = {}, bool responsive = false);

@@ -31,6 +31,9 @@ namespace Funke::Lighting3D {
 		float CosInner = 1.0f;
 		float CosOuter = 0.0f;
 		bool CastsShadows = false;
+		// Point/spot shadows only: scale of the automatic depth and normal offsets, and the light's near plane.
+		float ShadowBias = 1.0f;
+		float ShadowNearPlane = 0.1f;
 	};
 
 	// Directional lights first (in input order), then point/spot lights by how close their range sphere is to
@@ -119,5 +122,58 @@ namespace Funke::Lighting3D {
 	};
 	FUNKE_API ShadowCascadeSelection SelectShadowCascade(float cameraDistance,
 		const std::array<float, k_MaxShadowCascades>& farDistances, int count);
+
+	// Point and spot light shadows share one local shadow atlas per view, separate from the cascade atlas. A spot
+	// light takes one tile (a perspective map), a point light six (cube faces +X, -X, +Y, -Y, +Z, -Z). The budget
+	// fits one point light and two spot lights. The "mesh" WGSL and the Mesh3D prelude mirror the lookup.
+	inline constexpr int k_LocalShadowTileBudget = 8;
+	inline constexpr int k_PointShadowFaces = 6;
+	inline constexpr int k_LocalShadowAtlasColumns = 4;
+	// Highest spot cone a shadow map covers (half angle in degrees); wider cones get shadows only inside it.
+	inline constexpr float k_MaxSpotShadowHalfAngle = 80.0f;
+
+	// 4 x 2 tiles of a quarter of the shadow quality's resolution (Low 256, Medium 512, High 1024 per tile), shrunk
+	// until the atlas fits maxTextureDimension. TileSize 0 when qualityResolution is 0 (shadows off).
+	FUNKE_API ShadowAtlasLayout GetLocalShadowAtlasLayout(uint32_t qualityResolution, uint32_t maxTextureDimension);
+
+	struct LocalShadowAssignment {
+		// Index into the selected light list.
+		int Light = -1;
+		int FirstTile = 0;
+		int TileCount = 0;
+	};
+
+	struct LocalShadowBudget {
+		std::vector<LocalShadowAssignment> Assigned;
+		int TilesUsed = 0;
+		// Shadow-casting point/spot lights that wanted a map, and those left without one.
+		int Requested = 0;
+		int Dropped = 0;
+	};
+
+	// Walks the selected lights in their order (directional first, then nearest range sphere first) and gives each
+	// shadow-casting point/spot light its tiles while they fit. A light that does not fit is dropped; a later spot
+	// light can still take a remaining tile. Same input, same result.
+	FUNKE_API LocalShadowBudget AllocateLocalShadows(const std::vector<LightCandidate>& selected,
+		int tileBudget = k_LocalShadowTileBudget);
+
+	struct LocalShadowView {
+		glm::mat4 ViewProjection{ 1.0f };
+		// World size of one texel at one world unit from the light; grows linearly with distance.
+		float TexelSizePerDistance = 0.0f;
+	};
+
+	// Perspective map along the spot's direction covering its outer cone (capped at k_MaxSpotShadowHalfAngle) plus a
+	// border of two texels for the filter, from the near plane to the range.
+	FUNKE_API LocalShadowView ComputeSpotShadowView(const glm::vec3& position, const glm::vec3& direction,
+		float cosOuter, float nearPlane, float range, uint32_t tileSize);
+	// One face of a point light's cube; the field of view is a little over 90 degrees for the same filter border.
+	FUNKE_API LocalShadowView ComputePointShadowView(const glm::vec3& position, int face, float nearPlane,
+		float range, uint32_t tileSize);
+	// Cube face that holds a point seen from the light (fromLight = point - light position). The shaders pass the
+	// bias-offset receiver, so the offsets never push a lookup past the face border.
+	FUNKE_API int SelectPointShadowFace(const glm::vec3& fromLight);
+	// Near plane actually used: at least 0.01 and at most half the range.
+	FUNKE_API float ClampShadowNearPlane(float nearPlane, float range);
 
 }

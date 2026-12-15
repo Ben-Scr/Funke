@@ -89,6 +89,8 @@ namespace Funke {
 		// How far the frame is into the next fixed step (0..1): blend factor for rendering fixed-step state.
 		static float GetFixedStepAlpha();
 
+		// Native UI hosts can wait for input before the next capped frame. Main thread only.
+		void RequestIdleWait(int timeoutMs) { m_RunLoop.IdleWaitMs = timeoutMs; }
 		void SetName(const std::string& s) { m_Name = s; }
 		static void SetTargetFramerate(float framerate) { Time::SetTargetFramerate(framerate); }
 		static void SetForceSingleInstance(bool value) { if (s_Instance) s_Instance->m_ForceSingleInstance = value; }
@@ -316,6 +318,7 @@ namespace Funke {
 			int SmokeFramesRemaining = 3;
 			bool SmokeQuitRequested = false;
 			bool HasQuitAfterStart = false;
+			int IdleWaitMs = 0;
 			std::chrono::steady_clock::time_point QuitAfterStart{};
 			bool QuitAfterRequested = false;
 			std::chrono::steady_clock::time_point FrameDeadline{};

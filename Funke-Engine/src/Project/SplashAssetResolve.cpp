@@ -6,6 +6,8 @@
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 
 namespace Funke::SplashAssetResolve {
@@ -140,6 +142,23 @@ namespace Funke::SplashAssetResolve {
 			if (File::Exists(Path::ToUtf8(candidate))) return Path::ToUtf8(candidate);
 		}
 		return {};
+	}
+
+	void DefaultLogoTint(float backgroundR, float backgroundG, float backgroundB, float outRgb[3]) {
+		constexpr float k_Dark[3] = { 0.12f, 0.13f, 0.16f };
+		auto linear = [](float c) {
+			c = std::clamp(c, 0.0f, 1.0f);
+			return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f);
+		};
+		auto luminance = [&](float r, float g, float b) {
+			return 0.2126f * linear(r) + 0.7152f * linear(g) + 0.0722f * linear(b);
+		};
+		// WCAG contrast ratios of white and of the dark tint against the background; the larger one wins.
+		const float background = luminance(backgroundR, backgroundG, backgroundB);
+		const float whiteContrast = 1.05f / (background + 0.05f);
+		const float darkContrast = (background + 0.05f) / (luminance(k_Dark[0], k_Dark[1], k_Dark[2]) + 0.05f);
+		const bool dark = darkContrast > whiteContrast;
+		for (int i = 0; i < 3; ++i) outRgb[i] = dark ? k_Dark[i] : 1.0f;
 	}
 
 	std::string DefaultSubtitleLine() {

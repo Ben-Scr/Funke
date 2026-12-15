@@ -678,7 +678,7 @@ namespace Funke {
 			if (!TransitionSegment(static_cast<int>(i), a, b)) continue;
 			const bool selected = static_cast<int>(i) == m_SelectedTransition;
 			const bool running = liveMachine && liveMachine->IsInTransition() && t.To == liveNext && (t.From == liveState || t.From == k_AnyNode);
-			const ImU32 color = selected || running ? ImGui::GetColorU32(EditorTheme::Colors::Accent()) : ImGui::GetColorU32(ImGuiCol_Text, 0.75f);
+			const ImU32 color = ImGui::GetColorU32(selected || running ? EditorTheme::Colors::Highlight() : EditorTheme::Colors::Accent());
 			drawSegment(a, b, color, selected ? 2.5f : 1.6f);
 		}
 
@@ -975,7 +975,7 @@ namespace Funke {
 		ImGui::SetNextItemWidth(-1.0f);
 		float weight = layer.Weight;
 		ImGui::BeginDisabled(!layer.WeightParameter.empty());
-		if (ImGui::SliderFloat("##LayerWeight", &weight, 0.0f, 1.0f, "%.2f")) {
+		if (EditorUI::SliderFloat("##LayerWeight", &weight, 0.0f, 1.0f, "%.2f")) {
 			if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
 			m_Controller.Layers[layerIndex - 1].Weight = std::clamp(weight, 0.0f, 1.0f);
 			LiveEdit();

@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 14. Dezember 2026. **45 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -20,7 +20,7 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 
-### K3 · Hoch (44)
+### K3 · Hoch (25 offen, 44 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -28,27 +28,27 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | [EDT-010](#task-edt-010) | Scripting | Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen |
 | [EDT-012](#task-edt-012) | Scripting | Transaktionsgrenzen beim Managed-Assembly-Wechsel überprüfen (erledigt 11.12.2026) |
 | [EDT-041](#task-edt-041) | Editor | Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen |
-| [EDT-043](#task-edt-043) | Game UI und Text | Glyphen-Vorwärmung und Erstbenutzung auf der GPU messen |
+| [EDT-043](#task-edt-043) | Game UI und Text | Glyphen-Vorwärmung und Erstbenutzung auf der GPU messen (erledigt 13.12.2026) |
 | [EDT-046](#task-edt-046) | Scripting | ScriptEngine in C#-Host und sprachneutrale Fassade trennen |
 | [EDT-047](#task-edt-047) | Scripting | C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern |
 | [GFX-009](#task-gfx-009) | Beleuchtung 2D | Fullscreen-Lichtschleifen auf Zielgeräten vermessen und den größten Engpass reduzieren (erledigt 11.12.2026) |
-| [GFX-010](#task-gfx-010) | Beleuchtung 2D | Polygonale 2D-Schattenwerfer ergänzen |
+| [GFX-010](#task-gfx-010) | Beleuchtung 2D | Polygonale 2D-Schattenwerfer ergänzen (erledigt 13.12.2026) |
 | [GFX-011](#task-gfx-011) | Beleuchtung 2D | Weiche Schatten als optionale Qualitätsstufe implementieren |
 | [GFX-012](#task-gfx-012) | Beleuchtung 2D | Normalmaps in den 2D-Beleuchtungspfad integrieren |
 | [GFX-013](#task-gfx-013) | Beleuchtung 2D | Lichtmasken und selbstleuchtende Ausschlüsse für 2D einführen |
-| [GFX-028](#task-gfx-028) | Physik | Weitere Box2D-Jointtypen als klar abgegrenzte Komponenten exponieren |
-| [GFX-032](#task-gfx-032) | Physik | Fixed-, Hinge- und Distance-Joints für 3D exponieren |
-| [GFX-040](#task-gfx-040) | Partikel und VFX | Beleuchtete und depth-weiche 3D-Billboard-Partikel ergänzen |
-| [GFX-041](#task-gfx-041) | Partikel und VFX | Stretched-Billboards und Mesh-Partikel als explizite Rendermodi ergänzen |
-| [GFX-048](#task-gfx-048) | Rendering 3D | glTF-Szenenstruktur, Kameras und unterstützte Lichter optional als Prefab importieren |
-| [GFX-050](#task-gfx-050) | Shader und Postprocessing | Picking bei Vertex-Displacement präzisieren und die Bounds-Approximation sichtbar machen |
-| [GFX-051](#task-gfx-051) | Shader und Postprocessing | Vier feste Custom-Effect-Slots zu einer validierten geordneten Effektliste erweitern |
+| [GFX-028](#task-gfx-028) | Physik | Weitere Box2D-Jointtypen als klar abgegrenzte Komponenten exponieren (erledigt 13.12.2026) |
+| [GFX-032](#task-gfx-032) | Physik | Fixed-, Hinge- und Distance-Joints für 3D exponieren (erledigt 13.12.2026) |
+| [GFX-040](#task-gfx-040) | Partikel und VFX | Beleuchtete und depth-weiche 3D-Billboard-Partikel ergänzen (erledigt 13.12.2026) |
+| [GFX-041](#task-gfx-041) | Partikel und VFX | Stretched-Billboards und Mesh-Partikel als explizite Rendermodi ergänzen (erledigt 14.12.2026) |
+| [GFX-048](#task-gfx-048) | Rendering 3D | glTF-Szenenstruktur, Kameras und unterstützte Lichter optional als Prefab importieren (erledigt 14.12.2026) |
+| [GFX-050](#task-gfx-050) | Shader und Postprocessing | Picking bei Vertex-Displacement präzisieren und die Bounds-Approximation sichtbar machen (erledigt 13.12.2026) |
+| [GFX-051](#task-gfx-051) | Shader und Postprocessing | Vier feste Custom-Effect-Slots zu einer validierten geordneten Effektliste erweitern (erledigt 14.12.2026) |
 | [INP-007](#task-inp-007) | Input | Stabile Controllerzuordnung und Join-on-Press ergänzen |
 | [INP-009](#task-inp-009) | Input | Visuellen Action-Map-Editor mit Rebindingvorschau bauen |
 | [MEM-003](#task-mem-003) | Architektur und Speicher | Speicherdiagnostik auf Linux und macOS als verifizierten Weg anbieten |
-| [MEM-004](#task-mem-004) | Architektur und Speicher | Beabsichtigte Allocator-Retention von wachsenden Leaks unterscheiden |
+| [MEM-004](#task-mem-004) | Architektur und Speicher | Beabsichtigte Allocator-Retention von wachsenden Leaks unterscheiden (erledigt 14.12.2026) |
 | [NET-011](#task-net-011) | Networking | Relay-Anbindung als austauschbaren Verbindungsweg vorbereiten |
-| [PERF-15](#task-perf-15) | Performance | Native Allokationen den gemessenen Frames zuordnen |
+| [PERF-15](#task-perf-15) | Performance | Native Allokationen den gemessenen Frames zuordnen (erledigt 13.12.2026) |
 | [PERF-16](#task-perf-16) | Performance | Regressionsschwellen auf kontrollierter CPU-/GPU-Hardware kalibrieren |
 | [PM-24](#task-pm-24) | Physik | Physikmodulvarianten auf Geräten und im Release-SDK abnehmen |
 | [PRF-002](#task-prf-002) | Performance | Drei reproduzierbare Lastszenen und einen belastbaren Ausgangswert erzeugen (erledigt 11.12.2026) |
@@ -57,44 +57,39 @@ Stand 9. Dezember 2026. **78 offene Aufgaben.** Bewertet wird die verbleibende A
 | [QAL-009](#task-qal-009) | Auslieferung | Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen |
 | [QAL-012](#task-qal-012) | Auslieferung | Vorhandene Release-Signiergates tatsächlich verifizieren |
 | [QAL-013](#task-qal-013) | Plattformen | Notarisierung exportierter macOS-Spiele als optionalen Ablauf ergänzen |
-| [QAL-014](#task-qal-014) | Plattformen | Android-Export auf echtem arm64-Gerät end-to-end validieren |
+| [QAL-014](#task-qal-014) | Plattformen | Android-Export auf echtem arm64-Gerät end-to-end validieren (erledigt) |
 | [QAL-016](#task-qal-016) | Plattformen | iOS-Export auf einem physischen Gerät beweisen |
 | [QAL-017](#task-qal-017) | Plattformen | iOS-Simulator als getrenntes, tatsächlich baubares Exportziel ergänzen |
 | [QAL-018](#task-qal-018) | Plattformen | Echten WebAssembly-Export regelmäßig im Browser testen |
 | [QAL-021](#task-qal-021) | Plattformen | Mono-Interpretergrenzen mit Messungen und Kompatibilitätstests quantifizieren |
-| [QAL-023](#task-qal-023) | CI und Tests | Exportbelege bis zum tatsächlich ausgeführten Zielartefakt prüfen |
-| [QAL-027](#task-qal-027) | Pakete | Gesperrte Git- und lokale Pakete reproduzierbar wiederherstellen |
+| [QAL-023](#task-qal-023) | CI und Tests | Exportbelege bis zum tatsächlich ausgeführten Zielartefakt prüfen (erledigt) |
+| [QAL-027](#task-qal-027) | Pakete | Gesperrte Git- und lokale Pakete reproduzierbar wiederherstellen (erledigt 14.12.2026) |
 | [QAL-028](#task-qal-028) | Pakete | Paketupdate-Rollback und verbleibende Plattformpfade abnehmen |
 | [QAL-029](#task-qal-029) | Pakete | Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären |
 | [UTL-007](Backlog-CSharp-Utilities.md#task-utl-007) | Scripting | Kamera-Komfort (erledigt 11.12.2026) |
-| [WLD-003](#task-wld-003) | Große Welten | Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten |
+| [WLD-003](#task-wld-003) | Große Welten | Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten (erledigt 14.12.2026) |
 
-### K4 · Sehr hoch (30)
+### K4 · Sehr hoch (16 offen, 25 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [AIN-006](#task-ain-006) | KI und Navigation | Behavior-Tree-Assets und visuellen Debugger ergänzen |
-| [EDT-033](#task-edt-033) | Game UI und Text | Graphemcluster, kombinierende Zeichen und Caret-Bewegung korrekt behandeln |
+| [EDT-033](#task-edt-033) | Game UI und Text | Graphemcluster, kombinierende Zeichen und Caret-Bewegung korrekt behandeln (erledigt 13.12.2026) |
 | [EDT-034](#task-edt-034) | Game UI und Text | Optionales Rendering von Color-Font-/Emoji-Glyphen ergänzen |
 | [EDT-035](#task-edt-035) | Agentensteuerung | Restoration-Vertrag für Paketkomponenten in Editor-Transaktionen einführen (erledigt 11.12.2026) |
 | [EDT-036](#task-edt-036) | Agentensteuerung | Dynamische Managed-Komponenten in Transaktionen kontrolliert unterstützen (erledigt 11.12.2026) |
 | [EDT-037](#task-edt-037) | Agentensteuerung | Native-Script-Teilbäume für sichere Edit-Batches freischalten (erledigt 11.12.2026) |
 | [GFX-003](#task-gfx-003) | Audio | Native Mixer-Busse und eine kleine DSP-Effektkette ergänzen |
 | [GFX-018](#task-gfx-018) | Rendering 3D | FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen |
-| [GFX-019](#task-gfx-019) | Rendering 3D | Transparenzgrenzen reproduzieren und einen begrenzten verbesserten Renderpfad anbieten |
-| [GFX-020](#task-gfx-020) | Beleuchtung 3D | Punkt- und Spotlichtschatten mit begrenztem Schattenbudget implementieren |
+| [GFX-019](#task-gfx-019) | Rendering 3D | Transparenzgrenzen reproduzieren und einen begrenzten verbesserten Renderpfad anbieten (erledigt 13.12.2026) |
+| [GFX-020](#task-gfx-020) | Beleuchtung 3D | Punkt- und Spotlichtschatten mit begrenztem Schattenbudget implementieren (erledigt 13.12.2026) |
 | [GFX-022](#task-gfx-022) | Beleuchtung 3D | Environment-Cubemap-Reflexionen mit vorgefilterten Roughness-Stufen ergänzen |
-| [GFX-023](#task-gfx-023) | Kameras | Mehrere Spielansichten und Split Screen mit getrennten Viewzuständen unterstützen |
-| [GFX-029](#task-gfx-029) | Physik | Compound-Collider für 2D mit eindeutigem Ownership-Vertrag ergänzen |
+| [GFX-023](#task-gfx-023) | Kameras | Mehrere Spielansichten und Split Screen mit getrennten Viewzuständen unterstützen (erledigt 14.12.2026) |
 | [GFX-031](#task-gfx-031) | Physik | 3D-Character-Controller für einen definierten Basisspieler anbieten (erledigt 11.12.2026) |
-| [GFX-037](#task-gfx-037) | Animation | Root Motion mit kontrollierter Physik-/Scriptübergabe implementieren |
 | [GFX-038](#task-gfx-038) | Animation | glTF-Morph-Targets einschließlich animierter Gewichte importieren und rendern |
 | [GFX-042](#task-gfx-042) | Partikel und VFX | Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen |
 | [GFX-043](#task-gfx-043) | Partikel und VFX | GPU-Partikelsimulation als zusätzlichen begrenzten Backendpfad bauen |
 | [NET-007](#task-net-007) | Networking | Interest Management für große Multiplayerwelten ergänzen |
-| [NET-008](#task-net-008) | Networking | Prediction und Reconciliation für einen begrenzten Bewegungstyp umsetzen |
-| [NET-009](#task-net-009) | Networking | Lag Compensation als getrennte serverseitige Erweiterung evaluieren |
-| [NET-010](#task-net-010) | Networking | Sicheren Transportpfad mit ehrlicher TLS-/UDP-Abgrenzung bereitstellen |
 | [NET-012](#task-net-012) | Networking | NAT-Punchthrough mit definiertem Fallback prüfen und integrieren |
 | [QAL-015](#task-qal-015) | Plattformen | Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen |
 | [QAL-020](#task-qal-020) | Plattformen | Web-Jobausführung transparent machen und optionalen Threadmodus entwickeln |
@@ -218,7 +213,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### EDT-010 – Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restabnahme offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+
+**Stand 14.12.2026:** [Windows-SDK mit Umlaut im Pfad](Documentation/Scripting/Native-Scripting-Verification.md#relocated-windows-native-sdk-on-14-december-2026) geprüft. Der Installer übernimmt den benötigten CMake-Katalog. Beide PCH-Modi, DLL-Reload, Compilerfehler mit Wiederaufnahme und Header-Matrix bestanden. Offen bleiben die Abnahme auf sauberen Systemen und der macOS-Inspector samt PCH-Wechsel.
 
 **Voraussetzungen:** Passende Desktop-SDKs, Compiler und Editor-Binaries.
 
@@ -306,13 +303,15 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### EDT-043 – Glyphen-Vorwärmung und Erstbenutzung auf der GPU messen
 
-**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Der Prewarm-Fehler ist behoben: `FontPrewarm` füllte einen Glyph-Cache, den geshapter Text nicht liest. Erstbenutzungsspitzen vorher/nachher, Cache-, Fallback- und Sprachwechselfälle sind gemessen (D3D12, RX 7800 XT). [Glyph-Vorwärmung](Documentation/Engine-Core/Glyph-Prewarming.md)
 
 **Abhängigkeiten:** PRF-001 (erledigt; siehe Vertragsdokumentation)
 
 **Verbleibende Arbeit und Abnahme:**
 
-- [ ] Vollständigen Engine-Link, GPU-Ersttext-Spike vorher/nachher sowie reale Cache-, Fallback- und Sprachwechsel prüfen.
+- [x] Vollständigen Engine-Link, GPU-Ersttext-Spike vorher/nachher sowie reale Cache-, Fallback- und Sprachwechsel prüfen.
 
 **Dateien und Einstiegspunkte:**
 
@@ -423,7 +422,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-010 – Polygonale 2D-Schattenwerfer ergänzen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Polygon-Occluder mit 3–16 Punkten in Funke.Lighting2D; einfache konkave Polygone werden unterstützt, selbstschneidende mit Diagnose abgelehnt, Rechtecke bleiben unverändert lesbar. Bildvergleich gegen eine unabhängige Referenz ohne Abweichung. Paketquelle in Funke-PackageRegistry, noch nicht veröffentlicht. [2D-Beleuchtung](Documentation/Engine-Core/Lighting-2D.md)
 
 **Ausgangslage:** Der bestehende Occluder ist rechteckig. Freie Polygone sind ausdrücklich nicht unterstützt.
 
@@ -442,9 +443,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 **Abnahme:**
 
-- [ ] Unterstützte Polygone erzeugen reproduzierbare passende Schatten.
-- [ ] Nicht unterstützte Polygonformen führen zu einer Diagnose statt zu Absturz oder unklarer Darstellung.
-- [ ] Alte rechteckige Occluder bleiben lesbar und funktionsfähig.
+- [x] Unterstützte Polygone erzeugen reproduzierbare passende Schatten.
+- [x] Nicht unterstützte Polygonformen führen zu einer Diagnose statt zu Absturz oder unklarer Darstellung.
+- [x] Alte rechteckige Occluder bleiben lesbar und funktionsfähig.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/src/LightingShader.hpp)
 
@@ -514,7 +515,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-013 – Lichtmasken und selbstleuchtende Ausschlüsse für 2D einführen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** implementiert unter Windows; Mobil/Web und Release offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
+
+**Stand 14.12.2026:** 16 Lichtlayer (`Light2D.Layers`) und die neue Paketkomponente `LightReceiver2D` (Layer, Emission 0–1) für Sprites, Tilemaps, Terrain, Welttext, Partikel und 2D-Meshes. Die Engine trägt je Instanz einen 24-Bit-Surface-Tag und schreibt nur auf Anforderung eines Szeneneffekts (`WantsSurface`) zwei zusätzliche Ziele (Emission, Lichtgruppen); ohne abweichende Receiver entstehen keine Kosten. Der Lichtpass rechnet `(Farbe − Emission)·Beleuchtung + Emission`. Ambient und Occluder ignorieren Layer. Alte Szenen rendern pixelgleich (Vergleich alter/neuer Paketstand). Belege: Engine 1192, Editor 339, Paket-Harness 11/11, Showcase-Lauf mit Screenshotprüfung (überlappende Receiver, halbtransparentes Glas, gleiche Ergebnisse bei umgekehrter Zeichenreihenfolge, UI unverändert). Paket im Registry-Klon, uncommittet; `Funke.Tilemap2D` braucht jetzt die neue Engine-API, Versionssprung offen. Offen: Android/iOS/Web, GPU-Kosten der Zusatzziele, Welt-UI-Canvases schreiben keine Surface-Ziele.
 
 **Abhängigkeiten:** [GFX-012](#task-gfx-012)
 
@@ -546,7 +549,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-028 – Weitere Box2D-Jointtypen als klar abgegrenzte Komponenten exponieren
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Distance Joint 2D und Wheel Joint 2D mit Inspector, Serialisierung und C#-API; Spawn, Save/Load, Body-Rebuild und Destroy sind getestet. Weiterhin fehlende Jointtypen sind dokumentiert. Bolt-Wrapper fehlen noch. [Physik 2D](Documentation/Engine-Core/Physics-2D.md)
 
 **Ausgangslage:** Revolute, Prismatic und Weld sind bereits vorhanden. Andere Jointtypen werden nicht über die eingebauten Komponenten angeboten.
 
@@ -566,9 +571,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 **Abnahme:**
 
-- [ ] Die ausgewählten Jointtypen funktionieren nach Spawn, Save/Load und Body-Rebuild.
-- [ ] Destroy eines beteiligten Bodys hinterlässt keinen ungültigen Joint.
-- [ ] Weitere weiterhin fehlende Jointtypen werden konkret dokumentiert.
+- [x] Die ausgewählten Jointtypen funktionieren nach Spawn, Save/Load und Body-Rebuild.
+- [x] Destroy eines beteiligten Bodys hinterlässt keinen ungültigen Joint.
+- [x] Weitere weiterhin fehlende Jointtypen werden konkret dokumentiert.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Physics-2D.md#L39-L72) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics/Joints2D.cpp)
 
@@ -576,7 +581,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-032 – Fixed-, Hinge- und Distance-Joints für 3D exponieren
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Fixed Joint 3D, Hinge Joint 3D und Distance Joint 3D auf Jolt mit Inspector, Serialisierung, C#-API (Interop 75) und Gizmos; ungültige Partner erzeugen eine Warnung. Bruchkräfte und Ragdolls bleiben als nicht vorhanden dokumentiert. [Physik 3D](Documentation/Engine-Core/Physics-3D.md)
 
 **Ausgangslage:** Die 3D-Integration stellt bislang keine Joints bereit, obwohl der verwendete Physikbackend entsprechende Funktionen besitzt.
 
@@ -596,9 +603,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 **Abnahme:**
 
-- [ ] Alle drei Joints reagieren nach Save/Load und Body-Rebuild korrekt.
-- [ ] Ungültige Partner verursachen Diagnose statt Crash.
-- [ ] Break-/Motor-/Ragdollfunktionen werden nur dann als vorhanden markiert, wenn sie tatsächlich umgesetzt wurden.
+- [x] Alle drei Joints reagieren nach Save/Load und Body-Rebuild korrekt.
+- [x] Ungültige Partner verursachen Diagnose statt Crash.
+- [x] Break-/Motor-/Ragdollfunktionen werden nur dann als vorhanden markiert, wenn sie tatsächlich umgesetzt wurden.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Physics-3D.md#L98-L101) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp)
 
@@ -606,7 +613,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-040 – Beleuchtete und depth-weiche 3D-Billboard-Partikel ergänzen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Particle System 3D hat die Optionen Lit und Soft Fade Distance (MSAA und Render Scale geprüft); ohne beide bleibt der bisherige Pfad. [3D](Documentation/Engine-Core/3D.md)
 
 **Ausgangslage:** 3D-Partikel sind derzeit unbeleuchtete Billboards. Lit- und Soft-Depth-Fade-Modi fehlen ausdrücklich.
 
@@ -626,9 +635,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 **Abnahme:**
 
-- [ ] Soft-Partikel blenden an Opaque-Geometrie weich aus.
-- [ ] Lit-Partikel reagieren auf die dokumentierten Lichttypen.
-- [ ] Unlit ohne Soft Fade bleibt optisch und leistungsseitig nahe dem bisherigen Pfad.
+- [x] Soft-Partikel blenden an Opaque-Geometrie weich aus.
+- [x] Lit-Partikel reagieren auf die dokumentierten Lichttypen.
+- [x] Unlit ohne Soft Fade bleibt optisch und leistungsseitig nahe dem bisherigen Pfad.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L179-L179) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L270) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Renderer3D.cpp#L2773-L2834)
 
@@ -636,7 +645,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-041 – Stretched-Billboards und Mesh-Partikel als explizite Rendermodi ergänzen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
+
+**Ergebnis 14.12.2026:** Billboard bleibt Standard. Stretched Billboard und instanzierte Mesh-Partikel sind versioniert. Die GPU-Prüfung deckt Kamerarollung, Stillstand, schnelle Partikel, unterschiedliche Größen, Rand-Culling sowie Alpha und Additive ab. [3D-Partikel](Documentation/Engine-Core/3D.md#particles)
 
 **Ausgangslage:** Partikel werden kameraorientiert als Billboards gezeichnet; Stretched- und Mesh-Partikel sind nicht vorhanden.
 
@@ -655,9 +666,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 **Abnahme:**
 
-- [ ] Die drei Rendermodi sind klar getrennt und serialisieren korrekt.
-- [ ] Partikel verschwinden bei Stretch/Rotation nicht durch zu kleine Bounds.
-- [ ] Alte Partikelsysteme behalten Billboard als Default.
+- [x] Die drei Rendermodi sind klar getrennt und serialisieren korrekt.
+- [x] Partikel verschwinden bei Stretch/Rotation nicht durch zu kleine Bounds.
+- [x] Alte Partikelsysteme behalten Billboard als Default.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Components/Graphics/ParticleSystem3DComponent.hpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L270)
 
@@ -665,7 +676,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-048 – glTF-Szenenstruktur, Kameras und unterstützte Lichter optional als Prefab importieren
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
+
+**Ergebnis 14.12.2026:** Separater Prefabimport für statische glTF- und GLB-Szenen mit lokalen Transformationen, geteilten Meshes und inaktiven Kameras und Lichtern. Native Tests sowie Bildprüfung mit zwei Instanzen im Windows-Editor und in der Projekt-Runtime bestanden. [Szenenimport](Documentation/Engine-Core/3D.md#static-gltf-scenes)
 
 **Abhängigkeiten:** [GFX-017 (erledigt)](Documentation/Engine-Core/3D-Asset-Workflow-Verification.md)
 
@@ -688,9 +701,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 **Abnahme:**
 
-- [ ] Das importierte Prefab erhält die dokumentierte glTF-Hierarchie und Transformationen.
-- [ ] Kameras und unterstützte Lichter können anschließend gezielt aktiviert werden.
-- [ ] Der bestehende einfache Meshimport bleibt verfügbar.
+- [x] Das importierte Prefab erhält die dokumentierte glTF-Hierarchie und Transformationen.
+- [x] Kameras und unterstützte Lichter können anschließend gezielt aktiviert werden.
+- [x] Der bestehende einfache Meshimport bleibt verfügbar.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L61-L65) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/MeshAsset.cpp)
 
@@ -698,7 +711,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-050 – Picking bei Vertex-Displacement präzisieren und die Bounds-Approximation sichtbar machen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Editor-Klicks auf `fn vertex`-Meshes nutzen einen nicht blockierenden GPU-Oberflächenpick; Bounds bleiben gekennzeichneter Fallback, fehlendes oder zu kleines `@displacement` wird gewarnt. [Custom Shaders](Documentation/Engine-Core/Custom-Shaders.md)
 
 **Abhängigkeiten:** [QAL-006](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
@@ -722,9 +737,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 **Abnahme:**
 
-- [ ] Der neue Pfad wählt im Referenzfall die tatsächlich sichtbare deformierte Oberfläche.
-- [ ] GPU-Readback blockiert nicht unbeschränkt den Editor.
-- [ ] Fallback und Cullingvertrag bleiben ausdrücklich dokumentiert.
+- [x] Der neue Pfad wählt im Referenzfall die tatsächlich sichtbare deformierte Oberfläche.
+- [x] GPU-Readback blockiert nicht unbeschränkt den Editor.
+- [x] Fallback und Cullingvertrag bleiben ausdrücklich dokumentiert.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Custom-Shaders.md#L159-L176) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Custom-Shaders.md#L326-L330)
 
@@ -732,7 +747,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### GFX-051 – Vier feste Custom-Effect-Slots zu einer validierten geordneten Effektliste erweitern
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** bestätigt
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
+
+**Ergebnis 14.12.2026:** Versionierte Liste mit bis zu 16 Einträgen, Aktivierung und Reihenfolge im Inspector und in C#. Alte Viererlisten, ungültige Daten und das Limit sind getestet. Zwei GPU-Ansichten bestätigen fünf bzw. vier aktive Pässe. Auch der eigenständige sRGB-Test beendet sich nach Freigabe der Shader mit Exitcode 0. [Postprocessing](Documentation/Engine-Core/Custom-Shaders.md#postprocess)
 
 **Abhängigkeiten:** [QAL-006](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
@@ -756,9 +773,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 **Abnahme:**
 
-- [ ] Fünf unterstützte Effekte laufen nachweislich in der angegebenen Reihenfolge.
-- [ ] Alte Szenen rendern nach Migration identisch.
-- [ ] Ungültige/zu große Ketten werden kontrolliert behandelt und nicht still abgeschnitten.
+- [x] Fünf unterstützte Effekte laufen nachweislich in der angegebenen Reihenfolge.
+- [x] Alte Szenen rendern nach Migration identisch.
+- [x] Ungültige/zu große Ketten werden kontrolliert behandelt und nicht still abgeschnitten.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Components/Graphics/PostProcessing2DComponent.hpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/PostProcessing/PostProcessor.cpp)
 
@@ -766,7 +783,9 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### INP-007 – Stabile Controllerzuordnung und Join-on-Press ergänzen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** implementiert; Praxistest mit physischen Controllern offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
+
+**Stand 14.12.2026:** Engine: `Input` führt je Slot Instanz-ID, Name, GUID, Seriennummer, Pfad und Vendor/Product; C# `Input.GetGamepadDevice`, `GamepadConnected`/`GamepadDisconnected` (Interop-Layout 77). Stabil sind nur die Instanz-ID innerhalb eines Laufs und die Seriennummer, sofern ein Treiber sie meldet; die GUID benennt nur das Modell. `--input-script` und Editor Bridge steuern bis zu vier gleiche virtuelle Controller (`"index"`). Funke.Input (Registry-Klon `C:\Users\benso\source\repos\Funke-PackageRegistry`, uncommittet): `PlayerInputManager`/`InputPlayer` mit Join-on-Press, Leave, Abziehen ohne hängende Actions (Abbruch statt Release), Wiederanstecken zum selben Spieler (Seriennummer, sonst nur bei eindeutigem Modell; bei mehreren Kandidaten entscheidet das Spiel), an Instanz-IDs gepinnte Maps, Einzelspieler-Gerätewechsel und Rebinding-Profile je Spieler. Belege: 333/333 Pakettests (16 neu; `dotnet test tests/Funke.Input.Tests -p:FunkeEngineRoot=<Engine-Checkout>`), Engine-Filter 51/51, Runtime-Lauf mit echtem SDL-Hotplug virtueller Controller. Offen: physische Controller, zwei gleiche echte Pads, von echten Treibern gemeldete Seriennummern.
 
 **Voraussetzungen:** Reale Controller für Hotplug und Mehrspielerzuordnung.
 
@@ -798,7 +817,11 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 
 ### INP-009 – Visuellen Action-Map-Editor mit Rebindingvorschau bauen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Stand 13.12.2026:** Das Input-Actions-Fenster von Funke.Input hat Anzeigenamen, Chords, eine Problemansicht, eine Bestätigung bei Typwechseln und eine Testansicht mit Capture; per Editor Bridge und Unit-Tests geprüft. Funke.Input 0.2.0 ist nicht veröffentlicht. [Verträge](Documentation/Packages/Input-Networking-Contracts.md)
+
+- [ ] Manuelle Bedienprüfung im Input-Actions-Fenster mit echter Maus/Tastatur und physischem Controller: Klickbedienung, Live-Werte in der Testansicht, Capture inklusive Apply sowie Bestätigung, dass das laufende Spiel währenddessen keine Eingaben erhält.
 
 **Abhängigkeiten:** INP-002 (erledigt; siehe Vertragsdokumentation), INP-008 (erledigt; siehe Vertragsdokumentation)
 
@@ -866,11 +889,15 @@ Windows Debug mit globaler Allocation-Interception und den neuen Lifecycle-Fäll
 
 ### MEM-004 – Beabsichtigte Allocator-Retention von wachsenden Leaks unterscheiden
 
-**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** belegt
 
-**Verbleibende Arbeit und Abnahme:**
+**Ergebnis 14.12.2026:** Windows Debug hatte in Zyklus 2 und 6 jeweils 2.083 Blöcke mit 106.582 Bytes. Nach Shutdown blieben 0 Live-Blöcke und 280 Bytes Verwaltung. Unter Linux blieben 136 Bytes. Die vollständige Linux-Engine-Suite mit LeakSanitizer bestand alle 1.151 aktivierten Tests ohne Befund. [Speicherprüfungen](Documentation/Editor/Memory-Lifecycle-Verification.md)
 
-- [ ] Verbleibende Verwaltungsdaten nach vollständigem Engine-/Projekt-Shutdown in Bytes quantifizieren. Wiederholte Lebenszyklen und späte konkurrierende Zugriffe unter Linux-LeakSanitizer prüfen. Der Windows-Editor-Mischlauf mit 120 Zyklen erfüllte bereits das Speicherbudget. [Speicherprüfungen](Documentation/Editor/Memory-Lifecycle-Verification.md).
+- [x] `EngineShutdownRetentionProbe` in einem Windows-Debug-Build (`FNK_TRACK_MEMORY`) ausführen und prüfen, dass `LiveAllocations`/`LiveBytes` nach dem Warm-up nicht wachsen. Die vollständige Engine-Testsuite unter Linux-LeakSanitizer mit einem aktuellen Linux-Build ausführen.
+
+**Abnahme:**
+
+- [x] Verbleibende Verwaltungsdaten nach vollständigem Engine-/Projekt-Shutdown in Bytes quantifizieren. Wiederholte Lebenszyklen und späte konkurrierende Zugriffe unter Linux-LeakSanitizer prüfen. Der Windows-Editor-Mischlauf mit 120 Zyklen erfüllte bereits das Speicherbudget. [Speicherprüfungen](Documentation/Editor/Memory-Lifecycle-Verification.md).
 
 **Dateien und Einstiegspunkte:**
 
@@ -883,7 +910,7 @@ Windows Debug mit globaler Allocation-Interception und den neuen Lifecycle-Fäll
 
 **Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
 
-**Abhängigkeiten:** NET-004 (erledigt; siehe Vertragsdokumentation), [NET-010](#task-net-010)
+**Abhängigkeiten:** NET-004 (erledigt; siehe Vertragsdokumentation), NET-010 (erledigt, siehe [Verschlüsselte Verbindungen](Documentation/Packages/Input-Networking-Contracts.md#net-010--verschlüsselte-verbindungen))
 
 **Voraussetzungen:** Providerzugang und Testdienst für die tatsächliche Relay-Verbindung.
 
@@ -914,10 +941,12 @@ Windows Debug mit globaler Allocation-Interception und den neuen Lifecycle-Fäll
 
 ### PERF-15 – Native Allokationen den gemessenen Frames zuordnen
 
-**Komplexität:** K3 · **Status:** Restabnahme offen · **Priorität:** P2
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2
 
-- [ ] Für Material, UI, Dispatch und Laden kurze native Heap-Profile mit Anzahl, Bytes und Aufrufstellen aufnehmen. Spitzen mit vorhandenen Frames und Phasen korrelieren, Managed-/GC-Daten getrennt ausweisen. Der frühere Windows-Aufnahmeversuch endete mit 0x80070005. [Messungen und Erfassungsgrenzen](Documentation/Editor/Performance-Remaining-2026-11.md#perf-15-and-perf-16-evidence-still-unavailable).
-- [ ] Für die abschließende Allocator-Retention [MEM-004](#task-mem-004) verwenden.
+**Ergebnis 13.12.2026:** Native Heap-Profile für Material, UI, Dispatch und Laden mit Anzahl, Bytes, Aufrufstellen und Frame-Zuordnung über `FUNKE_HEAP_TRACE` (ohne Adminrechte); Managed-/GC-Daten getrennt. Ursache von 0x80070005 dokumentiert. Die Allocator-Retention liegt bei MEM-004. [Messungen](Documentation/Editor/Performance-Remaining-2026-11.md#perf-15-and-perf-16-evidence-still-unavailable)
+
+- [x] Für Material, UI, Dispatch und Laden kurze native Heap-Profile mit Anzahl, Bytes und Aufrufstellen aufnehmen. Spitzen mit vorhandenen Frames und Phasen korrelieren, Managed-/GC-Daten getrennt ausweisen. Der frühere Windows-Aufnahmeversuch endete mit 0x80070005. [Messungen und Erfassungsgrenzen](Documentation/Editor/Performance-Remaining-2026-11.md#perf-15-and-perf-16-evidence-still-unavailable).
+- [x] Für die abschließende Allocator-Retention [MEM-004](#task-mem-004) verwenden.
 
 <a id="task-prf-004"></a>
 <a id="task-perf-16"></a>
@@ -935,12 +964,13 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### PM-24 – Physikmodulvarianten auf Geräten und im Release-SDK abnehmen
 
-**Komplexität:** K3 · **Status:** Restabnahme offen · **Priorität:** P0
+**Komplexität:** K3 · **Status:** teilweise erledigt (Release-SDK/Installer unter Windows); Restabnahme offen · **Priorität:** P0
+
+**Stand 14.12.2026:** [Windows-SDK und Modulprüfungen](Documentation/Engine-Core/Physics-Modules-Verification.md#additional-sdk-and-module-checks-on-14-december-2026) auf dem Arbeitsbaum zu `bd62b08e`. ZIP und Setup bestanden den Fallback und die Ablehnung bei exakter Modulauswahl. Das Test-SDK ist wegen abweichender Build-Stempel nicht freigabefähig. Der native CMake-Katalog und die Varianten mit Sprach- und Textsuffixen sind korrigiert. Ein exakter 2D-Export ohne Physik und Scriptsprachen lief mit der deklarierten Dist-Variante. Unter WSL bestanden neun Premake- und neun CMake-Konfigurationen. Die C#-Browserfälle sind [seit dem 11.12. belegt](Documentation/Engine-Core/Physics-Modules-Verification.md#c-physics-calls-in-the-browser-on-11-december-2026).
 
 - [ ] Lokal auf macOS 27.2.1 arm64 bestanden am 10.12.2026 `physics_cmake_matrix.py` und `physics_module_matrix.py --build --variant v2-2d-3d` auf `f3490aac` mit den macOS-Buildkorrekturen dieses Tages. Linux und der CI-Lauf am Integrationsstand stehen aus.
 - [ ] Die Linux-/macOS-CI-Artefakte für Rendering-only und Vollbuild mit dem vorgesehenen Integrationsstand abgleichen. Die entsprechenden Jobs am veröffentlichten Stand bestanden. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
-- [ ] Varianten mit und ohne Physik auf iOS bauen und ausführen. Die vorhandenen Android-APKs auf Gerät oder Emulator starten. Im Browser C#-Physikaufrufe einschließlich deaktivierter APIs und initialisierter Out-Parameter prüfen.
-- [ ] Im frisch gebauten Dist-Installer/Release-SDK deklarierte Varianten mit den Dateien vergleichen. Aus der Installation exportieren, Full-Runtime-Fallback und Ablehnung bei `--exact-modules` prüfen.
+- [ ] Varianten mit und ohne Physik auf iOS bauen und ausführen. Die vorhandenen Android-APKs auf Gerät oder Emulator starten.
 
 [Modulverträge](Documentation/Engine-Core/Engine-Modules.md) · [Prüfbericht und Vergleichsgrenzen](Documentation/Engine-Core/Physics-Modules-Verification.md).
 
@@ -1018,7 +1048,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-008 – Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** vorgeschlagen
+**Komplexität:** K3 · **Status:** teilweise erledigt (Windows-Zeile); Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+
+**Stand 14.12.2026:** [Matrixreport](Documentation/Editor/Desktop-Runtime-Matrix-2026-12.md) mit Pass/Fail/Unbestätigt je Feld angelegt. Windows-Zeile (Windows 11 26300, Ryzen 9 7900X, D3D12 auf RX 7800 XT, Treiber 32.0.32029.2010, gebündeltes .NET 10.0.14): ein verschobener Development-Export (Baum-SHA-256 `cc81aa29…`, Pfad mit Umlauten, fremdes cwd) bestand Assetload, Scriptupdate, Input, Audioinitialisierung, PlayerPrefs/SaveData über zwei Läufe, Exitcode 0, Minimieren/Größenänderung ohne Fokus und eine 600-s-Sitzung. Fehlerfälle (kein Grafikbackend, fehlende Assets, .NET, ScriptCore, Spielassembly) melden sich klar im Log; zwei stille Fälle behoben und in `desktop_export_smoke_test.py` abgesichert. macOS-Zeile aus dem Bericht vom 10.12. übernommen. Offen: Linux-Zeile, hörbare Ausgabe, Fokuswechsel, Sleep/Resume, echter fehlender D3D12-Treiber, Kaltstartvergleich der reduzierten Variante. [Zwei Exporte aus dem Windows-Test-ZIP](Documentation/Editor/Desktop-Runtime-Matrix-2026-12.md#repeated-windows-exports-on-14-december-2026) mit voller Runtime waren bei warmem Cache bytegleich (152 Dateien). Der verschobene Player bestand beide Läufe. Startfehler erscheinen nur im Log, ohne Dialog.
 
 **Abhängigkeiten:** [QAL-001](Documentation/Editor/Testing.md#windows-installed-package-under-reduced-path), [QAL-002](Documentation/Editor/Testing.md#linux-editor-startup-and-recovery-acceptance), [QAL-003](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
@@ -1055,7 +1087,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-009 – Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restabnahme offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
+
+**Stand 14.12.2026:** [Windows-Test-ZIP unter reduziertem PATH](Documentation/Editor/Standalone-Verification.md#windows-host-check-on-14-december-2026) bestanden, einschließlich Launcher, lokalem Paket, zwei Scriptrevisionen und beiden verschobenen Playern. Der Harness vergleicht die Export-Hashes vor und nach dem Kopieren. Das Testsystem enthielt weiterhin eine Toolchain. Installation, Upgrade und Deinstallation auf einem sauberen Zielsystem stehen aus.
 
 **Abhängigkeiten:** [QAL-001](Documentation/Editor/Testing.md#windows-installed-package-under-reduced-path), [QAL-002](Documentation/Editor/Testing.md#linux-editor-startup-and-recovery-acceptance), [QAL-003](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
@@ -1093,7 +1127,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-012 – Vorhandene Release-Signiergates tatsächlich verifizieren
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
+**Komplexität:** K3 · **Status:** teilweise erledigt; echte Signaturen blockiert · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+
+**Stand 14.12.2026:** Die drei Abnahmepunkte sind ohne echtes Zertifikat belegt ([Nachprüfung](Documentation/Editor/Release-Operations.md)): Der unsignierte lokale Setup besteht nur als Testartefakt, `-RequireSignature` lehnt ihn ab. Eine mit einem Wegwerfzertifikat (nur `CurrentUser\My`, danach gelöscht) signierte Kopie wird als nicht vertrauenswürdig abgelehnt, nach Byte-Manipulation als „modified after signing". `SignInstaller.ps1` verweigert ohne Zertifikat eindeutig. Behoben: `-RequireSignature` verlangt jetzt `-ExpectedPublisher` oder `-ExpectedSignerThumbprint` („Release signing is blocked"), CI prüft zusätzlich den finalen Setup gegen den festgelegten Herausgeber; signierte Tags brauchen die Repository-Variable `FUNKE_SIGNING_PUBLISHER`. Tests: `test_release_scripts` (45), macOS-/Policy-/Release-Tests (53). **Blockiert:** echte Windows-Signaturkette mit Zeitstempel, Developer ID/Notarisierung/Gatekeeper, signierter Tag-Lauf in CI.
 
 **Abhängigkeiten:** [QAL-003](Documentation/Editor/Testing.md#verified-desktop-ci-run)
 
@@ -1315,7 +1351,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-021 – Mono-Interpretergrenzen mit Messungen und Kompatibilitätstests quantifizieren
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** teilweise erledigt (Desktop-JIT und Web gemessen); Android/iOS offen · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+
+**Stand 14.12.2026:** Fixture `Tests/MonoBench` und Lane `scripts/dev/MonoBench.ps1` (`mono_bench_lane.py`, 4 Tests). 10 frische Läufe je Ziel, abwechselnd, auf Ryzen 9 7900X / RX 7800 XT: Desktop-CoreCLR (Dist, .NET 10.0.14) gegen Web-Mono-Interpreter in Headless-Chrome 158. Web/Desktop: Rechnen und Engine-Aufrufe etwa 5×, Allokation 17×, System.Text.Json 28× langsamer; ein Update mit Transform-Zugriff kostet auf Web etwa 1,1 µs je Entity (Desktop 0,27 µs). Kulturprüfungen mit festen Sollwerten bestanden auf beiden Zielen in allen 20 Läufen; auf Web ergibt `double.TryParse("1,5")` 15, benannte Kulturen werfen. Web-AOT baut nach Rooting, stürzt aber in `ScriptEngine::LoadCoreAssembly` ab; nichts ausgeliefert. Rohdaten unter `Tests/MonoBench/results/`, Bericht [Mono-Interpreter-Messungen](Documentation/Scripting/Mono-Interpreter-Measurements-2026-12.md). Offen: Android (kein Gerät verbunden), iOS, weitere Browser und Telefone.
 
 **Abhängigkeiten:** [QAL-016](#task-qal-016), [QAL-018](#task-qal-018)
 
@@ -1372,7 +1410,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-027 – Gesperrte Git- und lokale Pakete reproduzierbar wiederherstellen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
+
+**Ergebnis 14.12.2026:** Im Windows-Editor zeigten die Sandboxprojekte den gesperrten Commit und den Handlungstext zum fehlenden lokalen Ordner. Git stellte 1.0.0 trotz Branchstand 1.1.0 wieder her. Ein geänderter lokaler Inhalt brach die gesamte Transaktion ab. Der Editor bewahrt die Sperrdatei auch nach dem Paketbuild. [Paketsystem](Documentation/Packages/Package-System.md)
+
+- [x] Restore-Banner des Package Managers in einem Sandboxprojekt sichtbar prüfen (Lock mit Git-Eintrag aus lokalem Bare-Repository und fehlendem lokalem Ordner): fehlende Einträge zeigen ihren Handlungstext, Restore installiert den Git-Commit und rollt bei geändertem lokalem Ordner alles zurück.
 
 **Voraussetzungen:** Gitrestore benötigt erlaubten Zugang zum referenzierten Repository; lokale Pfade müssen bewusst vom Nutzer verfügbar gemacht werden. Private Credentials nicht ins Lockfile schreiben. Netzwerkdownloads zusätzlich.
 
@@ -1396,9 +1438,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Ein Git-Lockfile stellt denselben Commit wieder her und driftet nicht auf einen neueren Branchstand.
-- [ ] Lokale Pakete sind entweder reproduzierbar verfügbar oder mit konkreter Handlungsanweisung als fehlend markiert.
-- [ ] Fehlgeschlagener Restore lässt keine halb aktualisierte Paketmenge als erfolgreich installiert erscheinen.
+- [x] Ein Git-Lockfile stellt denselben Commit wieder her und driftet nicht auf einen neueren Branchstand.
+- [x] Lokale Pakete sind entweder reproduzierbar verfügbar oder mit konkreter Handlungsanweisung als fehlend markiert.
+- [x] Fehlgeschlagener Restore lässt keine halb aktualisierte Paketmenge als erfolgreich installiert erscheinen.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Packages/PackageLock.cpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Packages/Package-System.md)
 
@@ -1407,6 +1449,12 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 ### QAL-028 – Paketupdate-Rollback und verbleibende Plattformpfade abnehmen
 
 **Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
+
+**Stand 14.12.2026:** Windows nach dem Umzug nach `Funke-Tooling` erneut bestanden: 8/8 Fehlerfälle plus gültiges Update lokal, auf `\\localhost\C$` und auf einem gemappten Laufwerk. Behoben: premake beta5 legte UNC-Ordner auf dem lokalen Laufwerk an (`premake/compat.lua`, Test `test_premake_unc_paths.py`), und der In-Process-Compiler fiel auf gemappten Laufwerken bei jedem Recompile auf `dotnet build` zurück (`ScriptBuiltInHosts.cpp`; der Harness meldet das jetzt als `script-compiler-path-mismatch`). Offen bleiben Linux/macOS und ein echter entfernter SMB-Server.
+
+**Stand 13.12.2026:** Der vollständige Rollback über den Editor-Updatedialog besteht unter Windows erneut für alle 8 Fehlerfälle. [Stand](Documentation/Packages/Update-Rollback-Verification-2026-12.md)
+
+- [ ] Editor-Update-Rollback (`scripts/ci/package_update_rollback_test.py`) auf Linux/macOS mit einem Build des aktuellen Stands ausführen; unter Windows nach dem Umzug nach `Funke-Tooling` erneut ausführen. Netzwerkpfad: premake 5.0.0-beta5 kann unter `\\localhost\C$` keine Paket-Workspaces erzeugen – Workaround (lokal generieren) oder premake-Fix entscheiden, dann den Harness auf UNC/gemapptem Laufwerk wiederholen.
 
 **Verbleibende Arbeit und Abnahme:**
 
@@ -1428,14 +1476,16 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K3 · **Status:** Inventar erstellt; Entscheidungen offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
 
+**Stand 14.12.2026:** [Lizenzinventar](Documentation/Editor/License-Inventory-2026-12.md#follow-up-of-14-december-2026) und [SDK-Prüfung](Documentation/Editor/License-Inventory-2026-12.md#sdk-notice-verification-on-14-december-2026). Die Unicode-Lizenz ist in SDK, ZIP, Installer-Payload, beiden Runtimes und einem Windows-Export belegt. Der Validator verlangt sämtliche fest hinterlegten Lizenztexte. Premake und die mitgelieferten Bibliotheken wurden für Windows und Linux geprüft. Die Dokumentation verzeichnet den Austausch der Standardtexturen und den Herkunftsnachweis für Noto Sans CJK.
+
 **Prüfstand (7.12.2026):** Das [Lizenzinventar](Documentation/Editor/License-Inventory-2026-12.md) erfasst die beta.1-Artefakte zu `67e570bf`: Windows-Editor-ZIP und macOS-Archiv entpackt, Linux-`.run` und macOS-`.dmg` über ihre Manifeste. Den Windows-Setup konnte 7-Zip nicht öffnen. Es enthält 25 Komponenten mit Versionen und Pins, dazu die Datei-Hashes der Lizenztexte als [JSON](Documentation/Editor/Evidence/license-inventory-beta1-67e570bf.json). In `THIRD_PARTY_LICENSES.md` wurden belegte Lücken korrigiert: das LZ4-Copyright, die Dateinamen für Linux und macOS, Premake (ausgeliefert, bisher nicht aufgeführt) und die Angabe zu den Dawn-Drittanbieterlizenzen.
 
 **Offene Entscheidungen und Restarbeit:**
 
-- [ ] Windows liefert unter `Licenses/DotNet/LICENSE.txt` die Microsoft-Bedingungen „.NET Library“ des CI-Rechners aus, Linux und macOS dagegen MIT. Exportierte Spiele kopieren die Dateien des exportierenden Rechners. Die maßgebliche Grundlage festlegen und die Bereitstellung vereinheitlichen.
-- [ ] Den Lizenztext von Premake (BSD-3, Tag v5.0.0-beta5) in die bereitgestellten `Licenses` aufnehmen und die darin enthaltenen curl, libzip, Lua, mbedtls und zlib prüfen.
+- [ ] Die offenen .NET-Lizenzentscheidungen für gebündelte Laufzeiten klären und die tatsächlich exportierten Texte gegen das jeweilige Runtime-Pack prüfen.
+- [ ] Die Premake-Nachweise um die macOS-Binärdatei ergänzen und die Lizenztexte der nächsten Release-Artefakte abgleichen.
 - [ ] Weitergabebedingungen der mitgelieferten .NET-SDK- und VC++-Installer sowie die Lizenz von Inno Setup prüfen; die fünf mitgelieferten Pakete erhalten eigene Lizenztexte.
-- [ ] Herkunft für Plattformsymbole, Standardtexturen und Noto Sans CJK belegen (OFL im Releasetext, keine Lizenzdatei).
+- [ ] Herkunft und Nutzungsbedingungen der Plattformsymbole dokumentieren.
 - [ ] Aetherwild 1.0.1 steht in der Asset Library weiterhin auf NOASSERTION und lässt sich importieren. Bis der Rechteinhaber eine Lizenz dokumentiert, bleibt das Paket ungeklärt und von jeder Freigabe ausgenommen.
 
 **Voraussetzungen:** Fehlende Rechte-/Lizenzentscheidungen des jeweiligen Rechteinhabers blockieren eine öffentliche Weiterverteilung; der Agent darf keine fremde Lizenz erfinden. Prüfung des fertigen Artefakts benötigt dessen Build.
@@ -1470,7 +1520,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### WLD-003 – Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** belegt
+
+**Ergebnis 14.12.2026:** Zwei explizite Geometriestufen mit Hysterese je Kamera, eigenen Bounds und Debugfarben. Bei 128 Instanzen sank die Dreieckszahl von 131.072 auf 1.536 bei jeweils einem Draw. Kamerasprung und Wechselkosten sind geprüft. [Messung](Documentation/Engine-Core/Navigation-and-Worlds.md#geometric-lod-measurement)
 
 **Abhängigkeiten:** WLD-001 (erledigt; siehe Vertragsdokumentation), [PRF-002](#task-prf-002)
 
@@ -1493,9 +1545,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] LOD-Wechsel flackern nicht an einer festen Grenze.
-- [ ] Bounds/Culling passen zu allen Stufen.
-- [ ] Die Szene zeigt einen messbaren Nutzen unter dokumentierter Last.
+- [x] LOD-Wechsel flackern nicht an einer festen Grenze.
+- [x] Bounds/Culling passen zu allen Stufen.
+- [x] Die Szene zeigt einen messbaren Nutzen unter dokumentierter Last.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Renderer3D.cpp)
 
@@ -1537,7 +1589,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### EDT-033 – Graphemcluster, kombinierende Zeichen und Caret-Bewegung korrekt behandeln
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Caret, Backspace/Delete, Klicks, Auswahl und Zeichenumbruch arbeiten auf erweiterten Graphemclustern nach UAX #29 (Unicode 17.0, alle 766 offiziellen Testfälle); gespeicherter Text bleibt unverändert. [Text shaping](Documentation/Assets/Text-Shaping.md)
 
 **Abhängigkeiten:** EDT-031 und EDT-032 (erledigt; siehe [Text shaping](Documentation/Assets/Text-Shaping.md))
 
@@ -1559,8 +1613,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Caret und Löschen zerlegen keine sichtbaren Graphemcluster unabsichtlich.
-- [ ] Akzentposition und gemessene Breite stimmen mit dem Shapingrun überein; gespeicherter Unicode-Text bleibt unverfälscht.
+- [x] Caret und Löschen zerlegen keine sichtbaren Graphemcluster unabsichtlich.
+- [x] Akzentposition und gemessene Breite stimmen mit dem Shapingrun überein; gespeicherter Unicode-Text bleibt unverfälscht.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Systems/UIEventSystem.cpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Text/TextRenderer.cpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-ScriptCore/Source/Funke/Utility/TextUtility.cs) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md)
 
@@ -1767,7 +1821,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### GFX-019 – Transparenzgrenzen reproduzieren und einen begrenzten verbesserten Renderpfad anbieten
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Transparenzgrenzen sind in einer Referenzszene reproduziert; Materialien können Weighted Blended, Sorted Back Faces First und Transparent Shadows (Opaque/None/Dithered) wählen. Die Standardausgabe ist pixelgleich. [Prüfbericht](Documentation/Engine-Core/3D-Transparency-Verification.md)
 
 **Abhängigkeiten:** [GFX-016 (erledigt)](Documentation/Engine-Core/3D-Asset-Workflow-Verification.md)
 
@@ -1789,9 +1845,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Unterstützte Problemfälle verbessern sich reproduzierbar und bleiben bei Kamerabewegung stabil.
-- [ ] Rückseiten- und Schattenverhalten sind explizit einstellbar statt zufällig.
-- [ ] Unvermeidbare Grenzen des gewählten Verfahrens sind dokumentiert.
+- [x] Unterstützte Problemfälle verbessern sich reproduzierbar und bleiben bei Kamerabewegung stabil.
+- [x] Rückseiten- und Schattenverhalten sind explizit einstellbar statt zufällig.
+- [x] Unvermeidbare Grenzen des gewählten Verfahrens sind dokumentiert.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L55-L57) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Renderer3D.cpp#L2551)
 
@@ -1799,7 +1855,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### GFX-020 – Punkt- und Spotlichtschatten mit begrenztem Schattenbudget implementieren
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+
+**Ergebnis 13.12.2026:** Punkt- und Spotlichter werfen optional Schatten mit einem Budget von 8 Kacheln pro Ansicht; Überschreitungen erzeugen eine Warnung. GPU-Test, Bildbelege und Kosten liegen vor. [3D](Documentation/Engine-Core/3D.md)
 
 **Abhängigkeiten:** [GFX-016 (erledigt)](Documentation/Engine-Core/3D-Asset-Workflow-Verification.md)
 
@@ -1821,9 +1879,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Ein Punkt- und ein Spotlicht werfen in Referenzszenen korrekte Schatten.
-- [ ] Keine ungültige Ressourcennutzung beim Ein-/Ausschalten oder Wiederverwenden von Lichtern.
-- [ ] Leistungs- und Speichermehrkosten sind für den definierten Budgetfall gemessen.
+- [x] Ein Punkt- und ein Spotlicht werfen in Referenzszenen korrekte Schatten.
+- [x] Keine ungültige Ressourcennutzung beim Ein-/Ausschalten oder Wiederverwenden von Lichtern.
+- [x] Leistungs- und Speichermehrkosten sind für den definierten Budgetfall gemessen.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L127-L134) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L269)
 
@@ -1863,9 +1921,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### GFX-023 – Mehrere Spielansichten und Split Screen mit getrennten Viewzuständen unterstützen
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
 
-**Ausgangslage:** Mehrere Kameras können existieren, aber Runtime wählt eine Haupt-2D-Kamera bzw. die erste aktivierte 3D-Kamera. Split Screen ist nicht unterstützt.
+**Ergebnis 14.12.2026:** [Kameraausgaben](Documentation/Engine-Core/3D.md#split-screen-and-camera-outputs) unterstützen bis zu acht geordnete 2D- und 3D-Ansichten mit eigenen Viewports, Tiefenpuffern und Effekten. Screen-UI und Audio-Listener bleiben gemeinsam. World-UI und Zeigereingaben berücksichtigen die jeweilige Ansicht. Texturziele sind nativ abrufbar.
+
+**Prüfung:** Unter Windows ungleich große Ansichten mit einseitiger Vignette im Editor und in der Runtime geprüft. Der GPU-Test prüft zusätzlich Sprite-Overlay, Screen-UI, Texturziel und Reihenfolge per Pixelvergleich. Ein C#-Laufzeittest prüft Kameraauswahl, Projektion und Strahlen.
 
 **Dateien und Einstiegspunkte:**
 
@@ -1884,41 +1944,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Zwei aktive Kameras erzeugen gleichzeitig die definierten Ansichten.
-- [ ] Uniforms und Posteffekte einer Ansicht beeinflussen die andere nicht.
-- [ ] Mouse-/Screen-to-World-Abfragen verwenden den richtigen Viewport.
+- [x] Zwei aktive Kameras erzeugen gleichzeitig die definierten Ansichten.
+- [x] Uniforms und Posteffekte einer Ansicht beeinflussen die andere nicht.
+- [x] Mouse-/Screen-to-World-Abfragen verwenden den richtigen Viewport.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Known-Limitations.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/Renderer3D.hpp)
-
-<a id="task-gfx-029"></a>
-
-### GFX-029 – Compound-Collider für 2D mit eindeutigem Ownership-Vertrag ergänzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Ausgangslage:** Dokumentiert ist ein Collider pro Entity; Collider auf Kind-Entities bilden separate Bodies. 2D-Compound-Verhalten wie mehrere Shapes eines gemeinsamen Rigidbody fehlt.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Physics/PhysicsSystem2D.cpp`
-- `Funke:Funke-Engine/src/Components/Physics/Collider2D.cpp`
-- `Funke:Funke-Engine/src/Components/Physics/Rigidbody2DComponent.cpp`
-
-**Anweisungen:**
-
-1. Definiere eine Rigidbody-Owner-Auflösung und eine explizite Regel für Kind-Entities mit eigenem Rigidbody.
-2. Fasse Kind-Collidershapes unter einem Body zusammen und berechne lokale Pose, Masse, Sensor-/Materialparameter korrekt.
-3. Leite Kontakt-/Raycastresultate auf Owner und konkreten Collider zurück.
-4. Behandle Reparenting, Scaleänderungen, Shapeänderungen und Entfernen einzelner Collider.
-5. Migriere das Verhalten opt-in oder versioniert, damit bestehende separate Child-Bodies nicht still zusammengelegt werden.
-
-**Abnahme:**
-
-- [ ] Ein zusammengesetzter Körper verhält sich als ein Body mit mehreren Shapes.
-- [ ] Kontakte identifizieren den beteiligten Collider eindeutig.
-- [ ] Alte Szenen ändern ihr Physikverhalten nicht ohne definierte Migration.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Physics-2D.md#L1-L17) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics/PhysicsSystem2D.cpp)
 
 <a id="task-gfx-031"></a>
 
@@ -1953,38 +1983,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 **Stand 11.12.2026:** Neue Komponente **Character Controller 3D** (`CharacterController3DComponent`, serialisiert als `CharacterController3D`, Konflikt mit Rigidbody 3D und Collidern am selben Entity) auf Jolts `CharacterVirtual`. Vertrag: aufrechte Kapsel in Weltgrößen (Radius, Höhe, Center), Max Slope, Step Height (Treppen hoch und Abwärts-Snap), Skin Width, Gravity Scale, Interpolate; Bewegung nur im FixedUpdate nach dem Body-Sync und vor dem Jolt-Schritt (`PhysicsWorld3D::UpdateCharacters`), getrieben wird nur die Position. C#: `CharacterController3D.Move(velocity)` (bleibt bis zur Änderung, vertikaler Anteil ignoriert), `Jump(speed)` (nur wenn nach dem letzten Schritt geerdet), `IsGrounded`, `IsOnSteepGround`, `GroundNormal`, `Velocity`, `MoveVelocity`; Beispiel `Examples/CSharpScripting/CharacterController3DExample.cs`. Kinematische Plattformen tragen den Charakter, Spawn in Geometrie wird herausgedrückt, Script-Teleports setzen die Position ohne Sweep, Kind-Collider blockieren den eigenen Controller nicht, Layer folgen der Kollisionsmatrix-Zeile des Controllers. Nachweis: 12 doctest-Fälle `Character controller 3D: *` (Fallen/Gehen, Sprunghöhe, 0,2-m-Treppe und blockierende 0,5-m-Kante, Kachelfugen und Abbruchkante, 20° gegen 60°, niedrige Decke, Plattform, Spawn in Boden und Wand, gleiche Bahn bei 24/50/60/144/240 FPS auf 50 Hz, Lebenszyklus/Teleport/Kind-Collider, Layer, Serialisierung/Klon) und `CharacterController3DTests` (C#). Live-Runtime-Parcours (`Run.ps1 -App Runtime -FixedStep 30|60|144`, 50 Hz Physik): Treppe mit Abbruchkante, 20°-Rampe mit Plateau und 2-m-Kante, 60°-Rampe (blockiert, kein Aufstieg, Rückweg frei), 0,5-m-Stufe (blockiert, per Sprung überwunden), 12 Bodenkacheln mit Fugen und schräges Entlanggleiten an einer Wand bis über ihr Ende; die Logs aller Bahnen und Prüfpunkte waren bei 30, 60 und 144 FPS identisch, mit Interpolation bei 144 FPS stimmten die Endpositionen überein, kein Festhängen außerhalb der absichtlich blockierten Phasen. Dokumentierte Grenzen statt universeller Lösung: dynamische Bodies werden nicht geschoben und sehen den Controller nicht (kein Inner Body), Controller durchdringen einander, Teleports ohne Kollisionsprüfung, rotierende Plattformen drehen den Charakter nicht, Oben fest +Y, kein Rutschreibungs-Setting, keine Netzwerk-Hooks (benötigter Zustand und Korrekturweg beschrieben), Treppen kosten etwas horizontale Strecke, keine Bolt-API und keine Editor-Kapselumrisse. Siehe [Physics 3D](Documentation/Engine-Core/Physics-3D.md#character-controller-3d).
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Physics-3D.md#L98-L101) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp)
-
-<a id="task-gfx-037"></a>
-
-### GFX-037 – Root Motion mit kontrollierter Physik-/Scriptübergabe implementieren
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** GFX-034 (erledigt; siehe Vertragsdokumentation)
-
-**Ausgangslage:** Root Motion fehlt. Bewegung kann bisher aus Scripts kommen; Skinning und Clip-Crossfades sind bereits vorhanden.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Graphics/SkeletalAnimation.cpp`
-- `Funke:Funke-Engine/src/Systems/SkinnedMeshAnimationSystem.cpp`
-- `Funke:Funke-Engine/src/Animation/AnimatorRuntime.cpp`
-
-**Anweisungen:**
-
-1. Definiere Root-Bone/-Node, extrahierbare Translations-/Rotationsachsen und In-Place-Fallback.
-2. Berechne Root-Deltas über Loopgrenzen, negative Playbackgeschwindigkeit und Crossfades.
-3. Stelle die Deltas einem Script/Controller in FixedUpdate zur Verfügung und vermeide doppelte Transformbewegung.
-4. Lege Verhalten bei Cull Pose, Cull Completely und Distance Rate fest.
-5. Teste Loopübergang, Pause, Clipwechsel, Teleport und vom Controller blockierte Bewegung.
-
-**Abnahme:**
-
-- [ ] Ein Loop erzeugt keinen Positionssprung an seiner Grenze.
-- [ ] Physik-/Controllerkonflikte sind explizit geregelt.
-- [ ] Culling verursacht keine verlorenen oder nachträglich explodierenden Bewegungsdeltas.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Animation.md#L211-L215) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Systems/SkinnedMeshAnimationSystem.cpp)
 
 <a id="task-gfx-038"></a>
 
@@ -2114,109 +2112,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Die gewählte Last zeigt nachvollziehbare Einsparungen oder die Optimierung wird entsprechend eingegrenzt.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/Source/Internal/NetworkObjects.cs)
-
-<a id="task-net-008"></a>
-
-### NET-008 – Prediction und Reconciliation für einen begrenzten Bewegungstyp umsetzen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** NET-003 (erledigt; siehe Vertragsdokumentation), NET-004 (erledigt; siehe Vertragsdokumentation)
-
-**Voraussetzungen:** Mehrprozess-/Netzemulationsläufe zusätzlich; diese Aufgabe ist eine erste begrenzte Prediction-Implementierung, kein komplettes kompetitives Netcode-System.
-
-**Ausgangslage:** Client Prediction und Rollback fehlen. Owner-authoritative Bewegung ist kein Ersatz für serverautoritative Reconciliation.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/NetworkTransform.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/NetClock.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/ (Prediction-Modul neu)`
-
-**Anweisungen:**
-
-1. Wähle einen klar begrenzten Beispielcontroller mit definiertem Tick und Inputformat; beginne nicht mit allgemeinem deterministischem Physik-Rollback.
-2. Führe Sequenznummern, Eingabebestätigung, begrenzte Clienthistorie und serverautoritative Zustände ein.
-3. Rekonstruiere beim Client ab bestätigtem Zustand und wiederhole nur noch offene Eingaben; glätte die visuelle Korrektur getrennt von der Simulation.
-4. Definiere Verhalten bei Paketverlust, Jitter, Historyüberlauf, Teleport und Tickdrift.
-5. Prüfe mehrere Latenz-/Verlustprofile und messe Abweichung sowie Korrekturhäufigkeit.
-6. Dokumentiere, welche Physik-/Gameplayfälle nicht deterministisch unterstützt werden.
-
-**Abnahme:**
-
-- [ ] Der Server entscheidet über den bestätigten Bewegungszustand.
-- [ ] Bei schlechten Netzbedingungen bleibt die Historie begrenzt und die Bewegung korrigierbar.
-- [ ] Es wird kein universelles Rollback für Box2D/Jolt behauptet.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/Source/NetworkTransform.cs)
-
-<a id="task-net-009"></a>
-
-### NET-009 – Lag Compensation als getrennte serverseitige Erweiterung evaluieren
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
-
-**Abhängigkeiten:** [NET-008](#task-net-008)
-
-**Voraussetzungen:** Pakettests und lokale Mehrprozessprüfung; reale Internet-/Browserläufe separat.
-
-**Ausgangslage:** Für schnelle serverautoritative Spiele ist aus dem aktuellen Funktionsstand kein fertiger Rewind-/Lag-Compensation-Pfad nachgewiesen. Dieser Ausbau ist spielzielabhängig.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/NetClock.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/ (Lag-Compensation-Modul neu)`
-
-**Anweisungen:**
-
-1. Definiere zunächst das unterstützte Treffer-/Abfragemodell und den maximal akzeptierten Rückblick.
-2. Speichere eine begrenzte serverseitige Transform-/Hitboxhistorie und validiere Clientzeitangaben gegen Serverwissen.
-3. Führe Abfragen gegen historische Daten aus, ohne den laufenden Physikzustand unkontrolliert zurückzusetzen.
-4. Teste Despawn, wechselnde Hitboxen, Teleports, hohe Latenz und manipulierte Zeitstempel.
-5. Dokumentiere Fairness- und Ressourcenabwägungen sowie die Grenzen der Lösung.
-
-**Abnahme:**
-
-- [ ] Historische Abfragen verändern die aktuelle Welt nicht.
-- [ ] Clients können keinen beliebigen Zeitpunkt erzwingen.
-- [ ] Speicher und Rückblick sind begrenzt und messbar.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/Source/Internal/NetClock.cs)
-
-<a id="task-net-010"></a>
-
-### NET-010 – Sicheren Transportpfad mit ehrlicher TLS-/UDP-Abgrenzung bereitstellen
-
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** NET-004 (erledigt; siehe Vertragsdokumentation), NET-005 (erledigt; siehe Vertragsdokumentation)
-
-**Voraussetzungen:** Eine geeignete Transportbibliothek und Testziele für die tatsächlich unterstützten Protokolle.
-
-**Ausgangslage:** UDP und ws:// sind unverschlüsselt. Die README beschreibt für wss:// bereits einen TLS-Reverse-Proxy; dieser schützt nicht automatisch den parallelen UDP-Pfad.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/UdpTransport.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/WebSocketClientTransport.cs`
-- `Funke-PackageRegistry:packages/Funke.Networking/Source/Internal/WebSocketServerTransport.cs`
-
-**Anweisungen:**
-
-1. Definiere anhand des vorgesehenen Spiels, welche Daten und Identitäten geschützt werden müssen; erfasse Plattform- und Browsergrenzen.
-2. Biete einen getesteten wss://-Pfad mit Zertifikatsprüfung und klarer Serverkonfiguration an; deaktiviere Zertifikatsprüfung nicht zur Fehlerbehebung.
-3. Wähle für einen verschlüsselten UDP-Pfad ein etabliertes, kompatibles Protokoll beziehungsweise eine gepflegte Bibliothek statt selbst entworfener Kryptografie.
-4. Implementiere Schlüssel-/Session-/Replay-Verhalten entsprechend dem gewählten Protokoll und trenne Verschlüsselung von Spielautorisierung.
-5. Teste falsche Zertifikate, abgebrochene Handshakes, Replay/alte Sessions und gemischte Transportverbindungen.
-6. Veröffentliche im Task keine echten Zertifikate, Tokens oder einen ungefragten externen Server.
-
-**Abnahme:**
-
-- [ ] Die Sicherheitsanzeige entspricht dem tatsächlich verwendeten Transport.
-- [ ] Keine Klartext-Fallbacks ohne ausdrückliche Konfiguration.
-- [ ] Ein geprüfter Negativfall wird korrekt abgelehnt.
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Networking/Source/Internal/UdpTransport.cs)
 
 <a id="task-net-012"></a>
 
@@ -2399,7 +2294,13 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-026 – Beta-Kompatibilität, ABI und Datenmigration als überprüfbare Releaseverträge definieren
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** prüfen
+**Komplexität:** K4 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** prüfen
+
+**Stand 13.12.2026:** Native Pakete für ein anderes Betriebssystem oder eine andere CPU werden vor dem Laden abgewiesen; [Kompatibilitätsvertrag](Documentation/Reference/Release-Compatibility.md) und maschinenlesbare Matrix werden von einem Enginetest gegen echte Altstände geprüft.
+
+**Stand 14.12.2026:** Umgesetzt, aber noch nicht auf Linux/macOS ausgeführt: `PackageHost.cpp` ermittelt die geladene Engine per `dladdr`, hasht sie wie `WriteNativeAbi.py` und weist abweichende Pakete auf allen Desktopplattformen vor dem Laden ab. Neue Matrixfälle für Linux-x64 und macOS-arm64 (alter Engine-Hash, fremde Architektur), ein Wächter gegen stilles Überspringen (mindestens 2 Fälle je Plattform) und eigene CI-Schritte in beiden Lanes. Windows: Engine-Suite 1175/1175; Linux-TU per WSL-g++ syntaktisch geprüft. Abnahme erst nach einem echten CI-Lauf. Nebenbefund: exportierte macOS-Bundles finden native Pakete nicht (`CreateMacAppBundle` legt `Packages/` unter `Contents/Resources`, PackageHost sucht in `Contents/MacOS/Packages`), und `codesign --force --deep` ändert danach den Engine-Hash.
+
+- [ ] Die `.funkeabi`-Engine-Fingerprintprüfung (engine_sha256) unter Linux/macOS-Desktop durchsetzen; dort wird bisher nur die Architektur geprüft. Den laufenden Engine-Pfad per dladdr ermitteln und an WriteNativeAbi.py angleichen. Danach die Matrixfälle `native-reject-before-load` auf Linux-x64/macOS-arm64 in CI ausführen.
 
 **Abhängigkeiten:** EDT-011 (erledigt; siehe [Vertragsdokumentation](Documentation/Editor/Verified-Contracts-2026-11.md)), EDT-019 (erledigt; siehe Vertragsdokumentation)
 

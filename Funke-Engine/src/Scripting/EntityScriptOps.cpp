@@ -7,6 +7,7 @@
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/ScriptInstance.hpp"
+#include "Scripting/ScriptLanguageHost.hpp"
 #include "Scripting/ScriptSystem.hpp"
 
 namespace Funke::EntityScriptOps::detail {
@@ -57,10 +58,15 @@ namespace Funke::EntityScriptOps::detail {
 			return nullptr;
 		}
 		added->SetNativePtr(native);
-		const std::string prefix = className + ".";
-		for (const auto& [key, value] : scene->GetComponent<ScriptComponent>(entity).PendingFieldValues) {
-			if (key.size() > prefix.size() && key.rfind(prefix, 0) == 0) host.SetFieldValue(native, key.substr(prefix.size()), value);
+		auto* language = ScriptHosts::Find(ScriptType::Native);
+		if (!language) {
+			added->Unbind();
+			host.DestroyInstance(native);
+			return nullptr;
 		}
+		language->OnInstanceCreated(*scene, entity, sc, added);
+		if (!added) return nullptr;
+		if (!added->HasEnabled()) return native;
 		added->MarkStarted();
 
 		// Start can add scripts or remove this entity; never retain a vector element across user code.

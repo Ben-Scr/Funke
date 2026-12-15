@@ -7,6 +7,8 @@
 #include "Scripting/Bolt/InspectorSource.hpp"
 #include "Scripting/Bolt/EmbeddedSources.hpp"
 #include "Scripting/ScriptType.hpp"
+#include <map>
+#include <unordered_set>
 
 namespace Funke::BoltScriptHost {
 	struct ComponentUnit {

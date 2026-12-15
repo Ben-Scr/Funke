@@ -25,6 +25,21 @@ namespace Funke {
 		IsPlaying = 0,
 		AvailableWidth = 1,
 		LineHeight = 2,
+		WindowFocused = 3,
+		MouseDeltaX = 4,
+		MouseDeltaY = 5,
+		MouseWheel = 6,
+	};
+
+	// Input queries for the drawing window, encoded as kind | argument in EditorGuiQuery's int. They read only while
+	// that window has focus, when the Game View does not, so scripts in the running game see none of this input.
+	enum class EditorGuiInputQuery : int {
+		Key = 0x10000,              // | KeyCode
+		MouseButton = 0x20000,      // | MouseButton
+		GamepadConnected = 0x30000, // | slot (not focus-gated)
+		GamepadButton = 0x40000,    // | slot << 8 | GamepadButton
+		GamepadAxis = 0x50000,      // | slot << 8 | GamepadAxis, raw -1..1
+		KindMask = 0x7FFF0000,
 	};
 
 	// EditorGUI.Label styles.

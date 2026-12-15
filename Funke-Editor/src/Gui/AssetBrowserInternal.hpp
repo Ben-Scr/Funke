@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/PlatformDetection.hpp"
+#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -12,6 +13,27 @@ namespace Funke {
 
 	namespace AssetBrowserInternal {
 		inline constexpr float k_FolderTreeSplitterWidth = 6.0f;
+
+		inline float FolderTreeWidth(float availableWidth, float fontSize, float preferredWidth) {
+			const float minTreeWidth = 10.5f * fontSize;
+			const float minContentWidth = 17.0f * fontSize;
+			const float maxTreeWidth = availableWidth - k_FolderTreeSplitterWidth - minContentWidth;
+			if (maxTreeWidth < minTreeWidth) return 0.0f;
+			return std::clamp(preferredWidth, minTreeWidth, maxTreeWidth);
+		}
+
+		struct TileRange {
+			int Begin;
+			int End;
+		};
+
+		// Keep adjacent rows for fractional cell boundaries. Exact hit tests still exclude padding.
+		inline TileRange CandidateTiles(float minY, float maxY, float rowHeight, int columns, int tileCount) {
+			const auto row = [&](float y) {
+				return static_cast<int>(std::clamp(y / rowHeight, 0.0f, static_cast<float>(tileCount / columns)));
+			};
+			return { std::max(0, row(minY) - 1) * columns, std::min(tileCount, (row(maxY) + 2) * columns) };
+		}
 
 		std::string MakeFolderTreeKey(const std::string& path);
 		bool IsFolderTreeAncestor(const std::string& ancestorKey, const std::string& key);

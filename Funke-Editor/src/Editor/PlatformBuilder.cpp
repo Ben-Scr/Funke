@@ -242,6 +242,13 @@ namespace Funke::PlatformBuilder {
 		Json::Value scripting = Json::Value::MakeArray();
 		for (const std::string& language : request.Scripting) scripting.Append(language);
 		json.AddMember("scripting", std::move(scripting));
+		json.AddMember("textShaping", request.TextShaping);
+		if (request.NativeScripts) {
+			json.AddMember("nativeScripts", true);
+			auto defines = Json::Value::MakeArray();
+			for (const auto& define : request.NativeDefines) defines.Append(define);
+			json.AddMember("nativeDefines", std::move(defines));
+		}
 		Json::Value options = Json::Value::MakeObject();
 		for (const auto& [key, value] : request.Options) options.AddMember(key, value);
 		json.AddMember("options", std::move(options));

@@ -328,11 +328,11 @@ TEST_CASE("UI keyboard circular slider events and handle visuals work outside th
 	events.Update(*ui.ScenePtr);
 	CHECK(image.Color == slider.FocusedColor);
 	slider.TransitionMode = UITransitionMode::SpriteSwap;
-	slider.HoveredSprite = UUID{ 90001 };
-	slider.FocusedSprite = UUID{ 90002 };
+	slider.HoveredSprite = Funke::UUID{ 90001 };
+	slider.FocusedSprite = Funke::UUID{ 90002 };
 	events.Update(*ui.ScenePtr);
 	CHECK(image.TextureAssetId == slider.FocusedSprite);
-	slider.FocusedSprite = UUID{ 0 };
+	slider.FocusedSprite = Funke::UUID{ 0 };
 	events.Update(*ui.ScenePtr);
 	CHECK(image.TextureAssetId == slider.HoveredSprite);
 	slider.TransitionMode = UITransitionMode::ColorSwap;

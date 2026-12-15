@@ -50,6 +50,7 @@ namespace Funke {
 	}
 
 	void LauncherRegistry::Load() {
+		++m_Revision;
 		m_Projects.clear();
 		std::string path = GetRegistryPath();
 		MigrateLegacyRegistry(path);
@@ -118,6 +119,7 @@ namespace Funke {
 	}
 
 	void LauncherRegistry::AddProject(const std::string& name, const std::string& path) {
+		++m_Revision;
 		for (auto& p : m_Projects) {
 			if (p.Path == path) {
 				p.LastOpened = LocalTime::NowIso8601();
@@ -137,6 +139,7 @@ namespace Funke {
 	}
 
 	void LauncherRegistry::RemoveProject(const std::string& path) {
+		++m_Revision;
 		m_Projects.erase(
 			std::remove_if(m_Projects.begin(), m_Projects.end(),
 				[&](const auto& e) { return e.Path == path; }),
@@ -148,6 +151,7 @@ namespace Funke {
 		for (auto& p : m_Projects) {
 			if (p.Path == path) {
 				p.Name = newName;
+				++m_Revision;
 				return true;
 			}
 		}
@@ -155,6 +159,7 @@ namespace Funke {
 	}
 
 	void LauncherRegistry::UpdateLastOpened(const std::string& path) {
+		++m_Revision;
 		for (auto& p : m_Projects) {
 			if (p.Path == path) {
 				p.LastOpened = LocalTime::NowIso8601();
@@ -165,11 +170,12 @@ namespace Funke {
 			[](const auto& a, const auto& b) { return a.LastOpened > b.LastOpened; });
 	}
 
-	void LauncherRegistry::ValidateAll() {
-		m_Projects.erase(
-			std::remove_if(m_Projects.begin(), m_Projects.end(),
-				[](const auto& e) { return !FunkeProject::Validate(e.Path); }),
-			m_Projects.end());
+	bool LauncherRegistry::ValidateAll() {
+		const auto removed = std::erase_if(m_Projects, [](const auto& entry) {
+			return !FunkeProject::Validate(entry.Path);
+		});
+		if (removed) ++m_Revision;
+		return removed != 0;
 	}
 
 } // namespace Funke

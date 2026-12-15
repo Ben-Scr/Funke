@@ -45,6 +45,8 @@ namespace Funke {
         uint64_t UploadedGlyphs = 0;
         double RasterizationMs = 0;
         double UploadSubmissionMs = 0;
+        // Bytes handed to the queue: glyph rows (padded to 256) plus the blank page each new atlas page starts as.
+        uint64_t UploadedBytes = 0;
     };
 
     class FUNKE_API Font {
@@ -90,6 +92,9 @@ namespace Funke {
         // Main thread only: first use rasterizes missing atlas entries; unavailable characters use a visible fallback.
         const GlyphMetrics* GetGlyph(uint32_t codepoint) const;
         bool HasGlyph(uint32_t codepoint) const;
+        // Main thread only: caches the atlas entry shaped text will draw for the codepoint (by glyph index, in the
+        // fallback font that covers it). GetGlyph fills a separate per-codepoint cache that shaping does not read.
+        const GlyphMetrics* PrewarmGlyph(uint32_t codepoint) const;
 
         // Vertical metrics in pixels, scaled to the baked size.
         float GetAscent() const;

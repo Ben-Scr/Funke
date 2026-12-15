@@ -776,11 +776,11 @@ namespace Funke {
 	}
 
 	bool AssetRegistry::IsMetaFilePath(std::string_view path) {
-		const std::string normalized = StringHelper::ToLower(path);
 		// The .meta.corrupt backups LoadMetaJson leaves behind are not assets either.
 		for (const std::string_view extension : { MetaExtension, CorruptMetaExtension }) {
-			if (normalized.size() >= extension.size()
-				&& normalized.compare(normalized.size() - extension.size(), extension.size(), extension) == 0) {
+			if (path.size() >= extension.size()
+				&& std::equal(extension.rbegin(), extension.rend(), path.rbegin(),
+					[](char expected, unsigned char c) { return expected == std::tolower(c); })) {
 				return true;
 			}
 		}

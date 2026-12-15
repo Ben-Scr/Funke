@@ -56,6 +56,144 @@ namespace Funke {
 			m[3] = glm::vec4(pose.Translation, 1.0f);
 			return m;
 		}
+
+		// ── Root motion ──────────────────────────────────────────────
+
+		constexpr float k_Pi = 3.14159265358979f;
+		// A clip is integrated in pieces of at most this share of its length: each piece turns less than half a turn and
+		// a curved path follows its facing.
+		constexpr int k_RootPiecesPerClip = 8;
+		// More whole cycles than this in one step are clamped (a stalled frame must not run away).
+		constexpr int k_MaxRootCycles = 64;
+
+		glm::vec3 RotateYaw(const glm::vec3& v, float yaw) {
+			const float c = std::cos(yaw);
+			const float s = std::sin(yaw);
+			return { c * v.x + s * v.z, v.y, -s * v.x + c * v.z };
+		}
+
+		float WrapAngle(float angle) {
+			angle = std::fmod(angle + k_Pi, 2.0f * k_Pi);
+			if (angle < 0.0f) angle += 2.0f * k_Pi;
+			return angle - k_Pi;
+		}
+
+		// Twist of rotation about +Y (swing-twist split).
+		float YawOf(const glm::quat& rotation) {
+			return WrapAngle(2.0f * std::atan2(rotation.y, rotation.w));
+		}
+
+		glm::quat RotationOf(const glm::mat4& m) {
+			const glm::vec3 x(m[0]), y(m[1]), z(m[2]);
+			const float lx = glm::length(x), ly = glm::length(y), lz = glm::length(z);
+			if (lx < 1e-12f || ly < 1e-12f || lz < 1e-12f) return glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+			return glm::normalize(glm::quat_cast(glm::mat3(x / lx, y / ly, z / lz)));
+		}
+
+		// node and its ancestors, node first.
+		void RootChain(const SkinnedMeshData& data, int node, std::vector<int>& out) {
+			out.clear();
+			for (int n = node; n >= 0 && static_cast<size_t>(n) < data.Nodes.size() && out.size() < data.Nodes.size(); n = data.Nodes[static_cast<size_t>(n)].Parent) {
+				out.push_back(n);
+			}
+		}
+
+		// Model matrix of chain[0] from the rest pose, overridden by the clip's channels at time (clip may be null).
+		struct RootSampler {
+			const SkinnedMeshData& Data;
+			const SkeletalClip* Clip = nullptr;
+			std::vector<int> Chain;
+			std::vector<const SkeletalChannel*> Channels;
+
+			RootSampler(const SkinnedMeshData& data, const SkeletalClip* clip, int node) : Data(data), Clip(clip) {
+				RootChain(data, node, Chain);
+				if (!clip) return;
+				for (const SkeletalChannel& channel : clip->Channels) {
+					if (channel.Times.empty()) continue;
+					if (std::find(Chain.begin(), Chain.end(), static_cast<int>(channel.Node)) != Chain.end()) Channels.push_back(&channel);
+				}
+			}
+
+			glm::mat4 Model(float time) const {
+				if (Clip) time = std::clamp(time, 0.0f, std::max(Clip->Duration, 0.0f));
+				glm::mat4 model(1.0f);
+				for (auto it = Chain.rbegin(); it != Chain.rend(); ++it) {
+					const SkeletonNode& node = Data.Nodes[static_cast<size_t>(*it)];
+					NodePose local{ node.Translation, node.Rotation, node.Scale };
+					for (const SkeletalChannel* channel : Channels) {
+						if (static_cast<int>(channel->Node) != *it) continue;
+						const glm::vec4 v = SampleChannel(*channel, time);
+						switch (channel->Property) {
+						case AnimatedProperty::Translation: local.Translation = glm::vec3(v); break;
+						case AnimatedProperty::Rotation: local.Rotation = glm::normalize(ToQuat(v)); break;
+						case AnimatedProperty::Scale: local.Scale = glm::vec3(v); break;
+						}
+					}
+					model = model * LocalMatrix(local);
+				}
+				return model;
+			}
+		};
+
+		// Motion between two play head times of one cycle, integrated piece by piece.
+		RootMotionDelta SegmentMotion(const RootSampler& sampler, const glm::quat& restRotation, uint8_t axes, float a, float b, float duration) {
+			RootMotionDelta total;
+			if (a == b) return total;
+			const float maxPiece = duration > 0.0f ? duration / static_cast<float>(k_RootPiecesPerClip) : std::abs(b - a);
+			const int pieces = std::max(1, static_cast<int>(std::ceil(std::abs(b - a) / maxPiece - 1e-4f)));
+			const glm::quat inverseRest = glm::inverse(restRotation);
+			glm::mat4 previous = sampler.Model(a);
+			for (int i = 1; i <= pieces; ++i) {
+				const float t = i == pieces ? b : a + (b - a) * static_cast<float>(i) / static_cast<float>(pieces);
+				const glm::mat4 current = sampler.Model(t);
+				RootMotionDelta piece;
+				glm::vec3 move = glm::vec3(current[3]) - glm::vec3(previous[3]);
+				if (axes & RootMotionAxis::Yaw) {
+					const float fromYaw = YawOf(RotationOf(previous) * inverseRest);
+					const float toYaw = YawOf(RotationOf(current) * inverseRest);
+					piece.Yaw = WrapAngle(toYaw - fromYaw);
+					// In the facing at the piece's start, which the entity has taken over.
+					move = RotateYaw(move, -fromYaw);
+				}
+				if (!(axes & RootMotionAxis::XZ)) move.x = move.z = 0.0f;
+				if (!(axes & RootMotionAxis::Y)) move.y = 0.0f;
+				piece.Translation = move;
+				total.Append(piece);
+				previous = current;
+			}
+			return total;
+		}
+	}
+
+	void RootMotionDelta::Append(const RootMotionDelta& next) {
+		Translation += RotateYaw(next.Translation, Yaw);
+		Yaw += next.Yaw;
+	}
+
+	RootMotionDelta RootMotionDelta::Inverse() const {
+		RootMotionDelta inverse;
+		inverse.Yaw = -Yaw;
+		inverse.Translation = -RotateYaw(Translation, -Yaw);
+		return inverse;
+	}
+
+	RootMotionDelta RootMotionDelta::TakeShare(float share) {
+		share = std::clamp(share, 0.0f, 1.0f);
+		RootMotionDelta first;
+		first.Translation = Translation * share;
+		first.Yaw = Yaw * share;
+		Translation = RotateYaw(Translation * (1.0f - share), -first.Yaw);
+		Yaw -= first.Yaw;
+		if (share >= 1.0f) *this = {};
+		return first;
+	}
+
+	RootMotionDelta RootMotionDelta::Mix(const RootMotionDelta& a, const RootMotionDelta& b, float weightB) {
+		weightB = std::clamp(weightB, 0.0f, 1.0f);
+		RootMotionDelta mixed;
+		mixed.Translation = glm::mix(a.Translation, b.Translation, weightB);
+		mixed.Yaw = a.Yaw + (b.Yaw - a.Yaw) * weightB;
+		return mixed;
 	}
 
 	int SkinnedMeshData::FindClip(std::string_view name) const {
@@ -307,6 +445,7 @@ namespace Funke {
 						}
 					}
 				}
+				RemoveRootMotion(data, pose, request.RootMotionNode, request.RootMotionAxes);
 				ComputeNodeMatrices(data, pose, outNodeModel);
 				return;
 			}
@@ -318,6 +457,7 @@ namespace Funke {
 				Blend(previous, pose, request.Fade);
 				pose.swap(previous);
 			}
+			RemoveRootMotion(data, pose, request.RootMotionNode, request.RootMotionAxes);
 			ComputeNodeMatrices(data, pose, outNodeModel);
 		}
 
@@ -341,6 +481,99 @@ namespace Funke {
 				return delta >= 0.0f;
 			}
 			return true;
+		}
+
+		int ResolveRootMotionNode(const SkinnedMeshData& data, std::string_view bone) {
+			if (!bone.empty()) return data.FindNode(bone);
+			auto depthOf = [&](uint32_t node) {
+				int depth = 0;
+				for (int32_t n = data.Nodes[node].Parent; n >= 0 && depth <= static_cast<int>(data.Nodes.size()); n = data.Nodes[static_cast<size_t>(n)].Parent) ++depth;
+				return depth;
+			};
+			int best = -1;
+			int bestDepth = std::numeric_limits<int>::max();
+			for (const SkinJoint& joint : data.Joints) {
+				if (joint.Node >= data.Nodes.size()) continue;
+				const int depth = depthOf(joint.Node);
+				if (depth < bestDepth) {
+					best = static_cast<int>(joint.Node);
+					bestDepth = depth;
+				}
+			}
+			if (best >= 0) return best;
+			// Node animation without a skin: the topmost node a clip translates or turns.
+			for (uint32_t node : data.NodeOrder) {
+				for (const SkeletalClip& clip : data.Clips) {
+					for (const SkeletalChannel& channel : clip.Channels) {
+						if (channel.Node == node && channel.Property != AnimatedProperty::Scale) return static_cast<int>(node);
+					}
+				}
+			}
+			return -1;
+		}
+
+		RootMotionDelta ClipRootMotion(const SkinnedMeshData& data, int clip, int node, uint8_t axes, float from, float to, bool loop) {
+			if (clip < 0 || static_cast<size_t>(clip) >= data.Clips.size() || node < 0 || static_cast<size_t>(node) >= data.Nodes.size()
+				|| axes == 0 || !(from != to) || !std::isfinite(from) || !std::isfinite(to)) {
+				return {};
+			}
+			if (to < from) return ClipRootMotion(data, clip, node, axes, to, from, loop).Inverse();
+			const SkeletalClip& source = data.Clips[static_cast<size_t>(clip)];
+			const float duration = source.Duration;
+			if (!(duration > 0.0f)) return {};
+			const RootSampler sampler(data, &source, node);
+			const glm::quat restRotation = RotationOf(RootSampler(data, nullptr, node).Model(0.0f));
+			if (!loop) {
+				return SegmentMotion(sampler, restRotation, axes, std::clamp(from, 0.0f, duration), std::clamp(to, 0.0f, duration), duration);
+			}
+
+			const double firstCycle = std::floor(static_cast<double>(from) / duration);
+			const double lastCycle = std::floor(static_cast<double>(to) / duration);
+			const float a = static_cast<float>(from - firstCycle * duration);
+			const float b = static_cast<float>(to - lastCycle * duration);
+			if (firstCycle == lastCycle) return SegmentMotion(sampler, restRotation, axes, a, b, duration);
+			// To the clip's end, whole cycles, then on from its start: the end and start poses are never subtracted.
+			RootMotionDelta total = SegmentMotion(sampler, restRotation, axes, a, duration, duration);
+			const int cycles = static_cast<int>(std::min(lastCycle - firstCycle - 1.0, static_cast<double>(k_MaxRootCycles)));
+			if (cycles > 0) {
+				const RootMotionDelta cycle = SegmentMotion(sampler, restRotation, axes, 0.0f, duration, duration);
+				for (int i = 0; i < cycles; ++i) total.Append(cycle);
+			}
+			total.Append(SegmentMotion(sampler, restRotation, axes, 0.0f, b, duration));
+			return total;
+		}
+
+		void RemoveRootMotion(const SkinnedMeshData& data, std::vector<NodePose>& pose, int node, uint8_t axes) {
+			if (node < 0 || static_cast<size_t>(node) >= pose.size() || static_cast<size_t>(node) >= data.Nodes.size() || axes == 0) return;
+			thread_local std::vector<int> t_Chain;
+			RootChain(data, node, t_Chain);
+			glm::mat4 parent(1.0f);
+			glm::mat4 rest(1.0f);
+			for (auto it = t_Chain.rbegin(); it != t_Chain.rend(); ++it) {
+				const size_t n = static_cast<size_t>(*it);
+				const SkeletonNode& restNode = data.Nodes[n];
+				rest = rest * LocalMatrix({ restNode.Translation, restNode.Rotation, restNode.Scale });
+				if (*it != node) parent = parent * (n < pose.size() ? LocalMatrix(pose[n]) : glm::mat4(1.0f));
+			}
+			NodePose& local = pose[static_cast<size_t>(node)];
+			const glm::mat4 model = parent * LocalMatrix(local);
+			glm::mat3 basis(model);
+			glm::vec3 position(model[3]);
+			const glm::vec3 restPosition(rest[3]);
+			if (axes & RootMotionAxis::Yaw) {
+				const float yaw = YawOf(RotationOf(model) * glm::inverse(RotationOf(rest)));
+				basis = glm::mat3_cast(glm::angleAxis(-yaw, glm::vec3(0.0f, 1.0f, 0.0f))) * basis;
+			}
+			if (axes & RootMotionAxis::XZ) {
+				position.x = restPosition.x;
+				position.z = restPosition.z;
+			}
+			if (axes & RootMotionAxis::Y) position.y = restPosition.y;
+			glm::mat4 extracted(basis);
+			extracted[3] = glm::vec4(position, 1.0f);
+			const glm::mat4 result = glm::inverse(parent) * extracted;
+			local.Translation = glm::vec3(result[3]);
+			local.Rotation = RotationOf(result);
 		}
 	}
 

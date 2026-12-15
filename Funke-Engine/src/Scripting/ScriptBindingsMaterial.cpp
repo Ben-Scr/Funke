@@ -59,6 +59,8 @@ namespace Funke {
 			}
 			else if (auto field = StandardScalar(name)) value.Value.x = material->*field;
 			else if (std::string_view(name) == "__funke.doubleSided") value.Value.x = material->DoubleSided ? 1.0f : 0.0f;
+			else if (std::string_view(name) == "__funke.transparency") value.Value.x = static_cast<float>(material->Transparency);
+			else if (std::string_view(name) == "__funke.transparentShadows") value.Value.x = static_cast<float>(material->TransparentShadows);
 			else if (const ShaderProperty* declared = FindDeclared(*material, name)) {
 				value = ResolveMaterialProperty(*material, *declared);
 			}
@@ -97,6 +99,18 @@ namespace Funke {
 				if (type != static_cast<int>(ShaderPropertyType::Float) || !values) return 0;
 				Material updated = *current;
 				updated.DoubleSided = values[0] != 0.0f;
+				MaterialLibrary::Set(guid, updated);
+				return 1;
+			}
+			if (std::string_view(name) == "__funke.transparency" || std::string_view(name) == "__funke.transparentShadows") {
+				const bool transparency = std::string_view(name) == "__funke.transparency";
+				const int count = transparency ? k_MaterialTransparencyCount : k_TransparentShadowModeCount;
+				if (type != static_cast<int>(ShaderPropertyType::Float) || !values || !std::isfinite(values[0])) return 0;
+				const int mode = static_cast<int>(values[0]);
+				if (mode < 0 || mode >= count) return 0;
+				Material updated = *current;
+				if (transparency) updated.Transparency = static_cast<MaterialTransparency>(mode);
+				else updated.TransparentShadows = static_cast<TransparentShadowMode>(mode);
 				MaterialLibrary::Set(guid, updated);
 				return 1;
 			}

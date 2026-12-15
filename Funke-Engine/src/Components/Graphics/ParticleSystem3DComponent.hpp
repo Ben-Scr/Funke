@@ -33,7 +33,7 @@ namespace Funke {
 		Additive
 	};
 
-	// Camera-facing billboard particles emitted around the entity's Transform3D and drawn by Renderer3D.
+	enum class ParticleRenderMode3D : uint8_t { Billboard, StretchedBillboard, Mesh };
 	// Holds no scene pointers: the caller passes the emitter's world matrix to Simulate, so value copies stay valid.
 	class FUNKE_API ParticleSystem3DComponent {
 	public:
@@ -99,6 +99,13 @@ namespace Funke {
 		uint64_t Texture = 0;
 		Funke::Color Color{ Funke::Color::White() };
 		ParticleBlendMode3D BlendMode = ParticleBlendMode3D::Alpha;
+		// Shades with the scene's ambient, directional, point and spot lights (per billboard corner, no shadows).
+		bool Lit = false;
+		// World distance in front of opaque geometry over which particles fade out; 0 keeps hard intersections.
+		float SoftFadeDistance = 0.0f;
+		ParticleRenderMode3D RenderMode = ParticleRenderMode3D::Billboard;
+		float StretchSeconds = 0.1f;
+		uint64_t ParticleMesh = 0;
 		uint32_t MaxParticles = 1000;
 
 		void Play() { m_IsEmitting = true; m_IsSimulating = true; }

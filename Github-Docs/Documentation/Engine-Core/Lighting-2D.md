@@ -1,8 +1,8 @@
 # Lighting 2D
 
-`Funke.Lighting2D` is an optional external package for world lighting. It adds colored point lights, ambient illumination and rectangular shadow occluders to sprites, tilemaps, terrain, particles and world text. Screen-space UI stays unaffected.
+`Funke.Lighting2D` is an optional external package for world lighting. It adds colored point lights, ambient illumination and rectangular or polygon shadow occluders to sprites, tilemaps, terrain, particles and world text. Screen-space UI stays unaffected.
 
-Use an engine build with `Renderer2D::RegisterSceneEffect` and `FullscreenEffect`; older beta binaries need updating. In **Package Manager > Search Packages**, click **Refresh registry**, search for `Funke.Lighting2D` and click **Install**. The editor enables the required `Funke.2D` module and compiles the package against your engine. A native C++ toolchain and matching Native SDK or source checkout are required. For manual installation, use the release linked by the [package registry](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/main/index.json).
+Use an engine build with `Renderer2D::RegisterSceneEffect`, `FullscreenEffect` and the scene surface targets (`SceneSurface2D`, light layers and emission); older beta binaries need updating. In **Package Manager > Search Packages**, click **Refresh registry**, search for `Funke.Lighting2D` and click **Install**. The editor enables the required `Funke.2D` module and compiles the package against your engine. A native C++ toolchain and matching Native SDK or source checkout are required. For manual installation, use the release linked by the [package registry](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/main/index.json).
 
 ## Add lighting
 
@@ -12,15 +12,32 @@ Use **Create > 2D Entity > Lighting** or **Add Component > Lighting 2D**:
 |---|---|
 | Light 2D | Color, intensity, radius in world units, falloff and shadow casting. |
 | Ambient Light 2D | Base illumination; enabled ambient components add together. |
-| Shadow Occluder 2D | A local rectangle with size, offset and opacity, transformed by its entity. |
+| Shadow Occluder 2D | A local rectangle (Shape Box) or outline of 3-16 points (Shape Polygon) with offset and opacity, transformed by its entity. |
+| Light Receiver 2D | On a renderer's entity: its light layers and emission. Without it a renderer is in every layer and fully lit. |
 
-Lights use their entity's world position; their radius does not inherit transform scale. Occluders follow position, rotation and scale. Add a sprite separately to make an occluder visible. Selecting a component shows its radius or rectangle in the Editor View.
+Lights use their entity's world position; their radius does not inherit transform scale. Occluders follow position, rotation and scale. Add a sprite separately to make an occluder visible. Selecting a component shows its radius or outline in the Editor View.
 
 With point lights and no ambient component, base illumination is 10%. Add an ambient component with zero intensity for complete darkness. Without any enabled point or ambient light, rendering bypasses the lighting pass. Disabled entities and components do not contribute.
 
+## Light layers and emission
+
+There are 16 light layers. **Light 2D > Light Layers** chooses the layers a light reaches (default: all). Add **Light Receiver 2D** to an entity with a sprite, tilemap, terrain, world text, particle system or 2D mesh to choose its **Light Layers** and **Emission**. A light affects a pixel only where its layers overlap the receiver's layers. Ambient light affects every receiver. A receiver with no layers gets ambient light only.
+
+**Emission** is the share of the color that ignores lighting: 0 is fully lit and 1 is unlit, so the color stays visible in complete darkness. 0.5 keeps half of the color unlit and lights the other half. Emission is exact for semi-transparent and additive renderers: only the renderer's own contribution stays unlit, and anything drawn over it covers it normally. A fragment takes over the pixel's light layers when it is at least half opaque. Fainter fragments, such as soft particle edges, keep the layers of whatever is below them, and additive custom shaders never take them over. Changing the draw order of overlapping receivers of the same kind does not change their lighting.
+
+Scenes, prefabs and C# scripts keep working unchanged: without receivers every pixel is in every layer and fully lit, and no extra render targets are allocated. Only receivers that differ from the default make the 2D pass write two extra targets: emission (RGBA16F) and layers (RGBA8). Additive scenes share a single set of targets, so a light in one scene reaches matching receivers in every rendered scene. Normal maps do not exist yet. When they are added, they will affect only the lit share of the color.
+
+C#: `Light2D.Layers` and `LightReceiver2D.Layers` are `LightLayers` flags (`Layer1` … `Layer16`, `All`, `None`), `LightReceiver2D.Emission` is a float clamped to [0, 1].
+
+## Polygon occluders
+
+Set **Shape** to **Polygon** and edit **Points** (local, relative to **Offset**, in order; switching starts from the current rectangle). Supported are simple polygons with 3 to 16 points, convex or concave, in either winding; rotation and negative scale are applied like for rectangles. Self-intersecting or touching edges, repeated consecutive points, zero area, non-finite points and more than 16 points are rejected: the occluder casts no shadow, the Inspector's **Polygon Status** names the problem and the offending edges, the gizmo turns red and the log gets one warning per edit. The points are kept so the outline can be fixed.
+
+Occluders are solid: a ray is blocked when it crosses the outline or either end lies inside it. Pixels inside an occluder are therefore shadowed, and a light placed inside an occluder is blocked in every direction; a light in a concave notch (outside the polygon) lights the notch. Rectangle data keeps the original layout, so existing scenes and prefabs load and save unchanged; polygons are stored with `"version": 2`, `"shape": "polygon"` and a `"points"` array.
+
 ## Script access
 
-The wrappers are in `Funke.Lighting2D`: `Light2D`, `AmbientLight2D` and `ShadowOccluder2D`. Obtain them through `GetComponent<T>()` or `Entity.AddComponent<T>()`. Their properties match the Inspector and update native state directly. For example, a `Light2D` exposes `Color`, `Intensity`, `Radius`, `Falloff` and `CastShadows`. Non-finite numeric values throw; finite values clamp to the Inspector ranges. Access after removal throws `InvalidOperationException`.
+The wrappers are in `Funke.Lighting2D`: `Light2D`, `AmbientLight2D`, `ShadowOccluder2D` and `LightReceiver2D`. Obtain them through `GetComponent<T>()` or `Entity.AddComponent<T>()`. Their properties match the Inspector and update native state directly. For example, a `Light2D` exposes `Color`, `Intensity`, `Radius`, `Falloff` and `CastShadows`. `ShadowOccluder2D` adds `Shape`, `GetPoints()`, `SetPoints()`, `SetPolygon()` and the read-only `PolygonStatus`; `SetPoints` throws above 16 points or for non-finite values. Non-finite numeric values throw; finite values clamp to the Inspector ranges. Access after removal throws `InvalidOperationException`.
 
 The package owns component registration, serialization, C# bindings, gizmos and shaders. Scene/prefab saving, duplication and Play/Stop use the ordinary component workflow. See the package's `README.md` for a complete script example and reproducible showcase tests.
 
@@ -28,4 +45,4 @@ The package owns component registration, serialization, C# bindings, gizmos and 
 
 Each view supports 32 visible point lights and 64 occluders; excess components are selected by distance to the view center and produce a warning. Lighting affects one shared 2D plane before FXAA and camera effects. It leaves alpha unchanged and uses nearest filtering at the scene resolution. Wireframe mode bypasses lighting.
 
-This version has hard rectangular shadows, no polygon occluders, normal maps, per-layer masks, soft shadows or emissive exclusions. It does not light 3D geometry. Keep light and occluder counts modest: the shader tests their intersections per pixel. Windows Editor and Runtime rendering are tested; Android/iOS/Web device validation and performance measurements remain outstanding.
+This version has hard shadows from rectangles and simple polygons (up to 16 points), 16 light layers and per-renderer emission, and no normal maps or soft shadows. Shadow occluders block every layer, and ambient light ignores layers. It does not light 3D geometry. Keep light and occluder counts modest: the shader tests their intersections per pixel. Windows Editor and Runtime rendering are tested; Android/iOS/Web device validation and performance measurements remain outstanding.

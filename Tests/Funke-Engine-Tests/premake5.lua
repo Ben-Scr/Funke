@@ -28,6 +28,13 @@ project "Funke-Engine-Tests"
     -- Include path "External/doctest" gives the conventional `#include <doctest/doctest.h>`.
     includedirs { path.join(ROOT_DIR, "External/doctest") }
 
+    -- Precompiled doctest + STL + scene headers, forced into every TU (src/EngineTestsPch.hpp).
+    -- Main.cpp therefore sees doctest's interface first; see the note there.
+    includedirs { "src" }
+    pchheader "EngineTestsPch.hpp"
+    pchsource "src/EngineTestsPch.cpp"
+    forceincludes { "EngineTestsPch.hpp" }
+
     -- Same DLL-copying postbuild as Runtime so the test exe finds Funke-Engine.dll
     -- next to it at run time.
     postbuildcommands
