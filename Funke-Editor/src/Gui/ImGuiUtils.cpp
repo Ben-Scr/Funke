@@ -7,6 +7,7 @@
 #include "Gui/EditorIcons.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/ReorderUI.hpp"
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -1071,20 +1072,32 @@ namespace Funke::ImGuiUtils {
 		return changed;
 	}
 
+	void DrawRangeIndicator(float t, float width)
+	{
+		if (!ImGui::IsItemVisible()) return;
+		const ImVec2 min = ImGui::GetItemRectMin();
+		const ImVec2 max(min.x + width, ImGui::GetItemRectMax().y);
+		const float thickness = std::max(1.0f, std::round(ImGui::GetFontSize() * 0.10f));
+		const float left = min.x + ImGui::GetStyle().FrameRounding;
+		const float right = max.x - ImGui::GetStyle().FrameRounding;
+		if (right > left) {
+			ImDrawList* draw = ImGui::GetWindowDrawList();
+			const ImVec2 start(left, max.y - thickness);
+			draw->AddRectFilled(start, ImVec2(right, max.y), ImGui::GetColorU32(ImGuiCol_Border));
+			if (t > 0.0f) {
+				const auto mark = ImGui::IsItemActive() ? EditorTheme::Colors::Highlight() : EditorTheme::Colors::Accent();
+				draw->AddRectFilled(start, ImVec2(left + (right - left) * t, max.y), ImGui::GetColorU32(mark));
+			}
+		}
+	}
+
 	bool RangeFloatField(const char* id, float* value, float vmin, float vmax, const char* format)
 	{
 		const float range = vmax - vmin;
 		const bool changed = FloatField(id, value, vmin, vmax, format);
-		if (range > 0.0f) {
+		if (range > 0.0f && (!format || std::string_view(format) != "-")) {
 			const float t = std::clamp((*value - vmin) / range, 0.0f, 1.0f);
-			const ImVec2 min = ImGui::GetItemRectMin();
-			const ImVec2 max = ImGui::GetItemRectMax();
-			if (t > 0.0f) {
-				const ImVec4 a = EditorTheme::Colors::Accent();
-				ImGui::GetWindowDrawList()->AddRectFilled(min, ImVec2(min.x + (max.x - min.x) * t, max.y),
-					ImGui::GetColorU32(ImVec4(a.x, a.y, a.z, 0.28f)), ImGui::GetStyle().FrameRounding,
-					t >= 0.99f ? ImDrawFlags_RoundCornersAll : ImDrawFlags_RoundCornersLeft);
-			}
+			DrawRangeIndicator(t, ImGui::GetItemRectSize().x);
 		}
 		return changed;
 	}
@@ -1108,7 +1121,7 @@ namespace Funke::ImGuiUtils {
 		storage->SetFloat(animId, t);
 
 		const ImVec4 off = ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive);
-		const ImVec4 on = EditorTheme::Colors::Accent();
+		const ImVec4 on = EditorTheme::Colors::SwitchTrack();
 		const float mix = mixed ? 0.5f : t;
 		ImVec4 track(off.x + (on.x - off.x) * mix, off.y + (on.y - off.y) * mix, off.z + (on.z - off.z) * mix, 1.0f);
 		if (ImGui::IsItemHovered()) {
@@ -1172,7 +1185,10 @@ namespace Funke::ImGuiUtils {
 			if (has("Collider")) return "collider_box_2d";
 			if (has("Rigidbody 3D")) return "rigidbody_3d";
 			if (has("Rigidbody")) return "rigidbody_2d";
-			if (has("Sprite") || has("Image")) return "eye_open";
+			if (has("Sprite")) return "sprite_layers";
+			if (has("Image")) return "image";
+			if (has("Terrain")) return "terrain";
+			if (has("Mesh Renderer 2D")) return "mesh_2d";
 			if (has("Tilemap") || has("Layout")) return "grid";
 			if (has("Input")) return "caret";
 			if (has("Text") || has("Label")) return "text";
@@ -1205,12 +1221,10 @@ namespace Funke::ImGuiUtils {
 			ImGui::SetTooltip("%s", text.c_str());
 		}
 
-		const std::string iconName = icon.empty() ? std::string(ComponentIconName(text)) : std::string(icon);
+		const std::string iconName(EditorTheme::ComponentGlyph(icon.empty() ? ComponentIconName(text) : icon));
 		if (const uint64_t iconTexture = EditorIcons::Get(iconName, static_cast<int>(iconSize))) {
 			const ImVec2 iconPos(textPos.x, itemMin.y + (itemMax.y - itemMin.y - iconSize) * 0.5f);
-			ImVec4 iconTint = iconName == "text" ? ImGui::GetStyleColorVec4(ImGuiCol_Text) : ImVec4(1, 1, 1, 1);
-			if (!enabled) iconTint.w *= ImGui::GetStyle().DisabledAlpha;
-			const ImU32 tint = ImGui::GetColorU32(iconTint);
+			const ImU32 tint = ImGui::GetColorU32(EditorTheme::Colors::ComponentIcon(iconName, !enabled));
 			ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(iconTexture)), iconPos,
 				ImVec2(iconPos.x + iconSize, iconPos.y + iconSize), ImVec2(0, 1), ImVec2(1, 0), tint);
 		}
@@ -1259,17 +1273,17 @@ namespace Funke::ImGuiUtils {
 		const bool canDrag = drag && !drag->Payload.empty();
 
 		ImGui::PushID(label);
+		// "Shown##id": everything from "##" on only feeds the ID.
+		const char* hiddenId = std::strstr(label, "##");
+		const std::string shownLabel(label, hiddenId ? static_cast<size_t>(hiddenId - label) : std::strlen(label));
 
-		EditorUI::BeginCard("##card");
+		ImGui::Separator();
 
 		const ImGuiStyle& style = ImGui::GetStyle();
 		ImGui::PushFont(nullptr, style.FontSizeBase * 1.12f);
 		const float titleSize = ImGui::GetFontSize();
-		ImGui::PushStyleColor(ImGuiCol_Header, ImLerp(style.Colors[ImGuiCol_FrameBg], style.Colors[ImGuiCol_FrameBgHovered], 0.8f));
-		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImLerp(style.Colors[ImGuiCol_FrameBgHovered], style.Colors[ImGuiCol_FrameBgActive], 0.6f));
-		ImGui::PushStyleColor(ImGuiCol_HeaderActive, style.Colors[ImGuiCol_FrameBgActive]);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, style.WindowRounding);
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(style.FramePadding.x + 2.0f, style.FramePadding.y + 2.0f));
+		ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(std::round(titleSize * 0.28f), style.FramePadding.y + 2.0f));
 
 		// Leading spaces reserve room for the type icon painted between the fold arrow and the label.
 		const float iconSize = std::round(ImGui::GetFontSize() * 0.95f);
@@ -1285,15 +1299,16 @@ namespace Funke::ImGuiUtils {
 		const float textOffsetX = titleSize + style.FramePadding.x * 3.0f;
 		const float headerWidth = std::max(1.0f, ImGui::GetContentRegionAvail().x - textOffsetX
 			- iconSpaces * spaceW - moreW - gripW - style.ItemInnerSpacing.x - markerW);
-		const std::string displayLabel = Ellipsize(label, headerWidth, &truncated);
+		const std::string displayLabel = Ellipsize(shownLabel, headerWidth, &truncated);
 		const std::string visibleLabel = std::string(static_cast<size_t>(iconSpaces), ' ') + displayLabel;
 		const float visibleLabelWidth = ImGui::CalcTextSize(visibleLabel.c_str(), nullptr, true).x;
 		const std::string headerLabel = visibleLabel + "###ComponentHeader";
-		bool open = ImGui::CollapsingHeader(headerLabel.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
+		const auto header = EditorUI::DrawFoldoutHeader(headerLabel.c_str(), ImGuiTreeNodeFlags_CollapsingHeader
+			| ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_AllowOverlap);
 		const ImVec2 headerMin = ImGui::GetItemRectMin();
 		const ImVec2 headerMax = ImGui::GetItemRectMax();
-		ImGui::PopStyleVar(2);
-		ImGui::PopStyleColor(3);
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor();
 		ImGui::PopFont();
 
 		bool dropLineAtEnd = false;
@@ -1301,7 +1316,7 @@ namespace Funke::ImGuiUtils {
 			if (!canDrag) return;
 			if (ImGui::BeginDragDropSource()) {
 				ImGui::SetDragDropPayload("COMPONENT_REF", drag->Payload.c_str(), drag->Payload.size() + 1);
-				ImGui::TextUnformatted(drag->Tooltip.empty() ? label : drag->Tooltip.c_str());
+				ImGui::TextUnformatted(drag->Tooltip.empty() ? shownLabel.c_str() : drag->Tooltip.c_str());
 				ImGui::EndDragDropSource();
 			}
 		};
@@ -1341,7 +1356,7 @@ namespace Funke::ImGuiUtils {
 			ImGui::SetTooltip("Overrides the source prefab");
 		}
 		else if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", label);
+			ImGui::SetTooltip("%s", shownLabel.c_str());
 		}
 
 		if (ImGui::BeginPopupContextItem("ComponentContext")) {
@@ -1364,10 +1379,10 @@ namespace Funke::ImGuiUtils {
 			ImGui::EndPopup();
 		}
 
-		const std::string iconName = icon.empty() ? std::string(ComponentIconName(label)) : std::string(icon);
+		const std::string iconName(EditorTheme::ComponentGlyph(icon.empty() ? ComponentIconName(shownLabel) : icon));
 		if (const uint64_t iconTexture = EditorIcons::Get(iconName, static_cast<int>(iconSize))) {
 			const ImVec2 iconPos(headerMin.x + textOffsetX, headerMin.y + (headerH - iconSize) * 0.5f);
-			const ImU32 tint = iconName == "text" ? ImGui::GetColorU32(ImGuiCol_Text) : IM_COL32_WHITE;
+			const ImU32 tint = ImGui::GetColorU32(EditorTheme::Colors::ComponentIcon(iconName));
 			headerDraw->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(iconTexture)), iconPos,
 				ImVec2(iconPos.x + iconSize, iconPos.y + iconSize), ImVec2(0, 1), ImVec2(1, 0), tint);
 		}
@@ -1405,12 +1420,15 @@ namespace Funke::ImGuiUtils {
 		}
 
 		s_DrawDropLineAtSectionEnd = dropLineAtEnd;
+		const bool open = header.BeginBody();
 		if (open) {
-			ImGui::Dummy(ImVec2(0.0f, 2.0f));
-			ImGui::Indent();
+			const float padding = ImGui::GetStyle().FramePadding.x;
+			ImGui::Indent(padding);
+			ImGuiWindow* window = ImGui::GetCurrentWindow();
+			window->WorkRect.Max.x -= padding;
+			window->ContentRegionRect.Max.x -= padding;
 		}
 		else {
-			EditorUI::EndCard(headerMax.y);
 			ImGui::Dummy(ImVec2(0.0f, 2.0f));
 			FinishSectionDropLine();
 			ImGui::PopID();
@@ -1421,10 +1439,14 @@ namespace Funke::ImGuiUtils {
 
 	void EndComponentSection()
 	{
-		ImGui::Unindent();
+		const float padding = ImGui::GetStyle().FramePadding.x;
+		ImGuiWindow* window = ImGui::GetCurrentWindow();
+		window->WorkRect.Max.x += padding;
+		window->ContentRegionRect.Max.x += padding;
+		ImGui::Unindent(padding);
 		ImGui::Dummy(ImVec2(0.0f, 2.0f));
-		EditorUI::EndCard();
 		ImGui::Spacing();
+		EditorUI::EndFoldout();
 		FinishSectionDropLine();
 		ImGui::PopID();
 	}

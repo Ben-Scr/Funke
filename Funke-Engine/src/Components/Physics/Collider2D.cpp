@@ -23,6 +23,43 @@ namespace Funke {
 		}
 	}
 
+	Vec2 Collider2D::GetShapeScale(const Transform2DComponent& tr) const {
+		return IsCompoundPart() ? m_FrameScale : tr.Scale;
+	}
+
+	b2Rot Collider2D::GetFrameRot() const {
+		return IsCompoundPart() ? b2MakeRot(m_FrameRotation) : b2Rot_identity;
+	}
+
+	b2Vec2 Collider2D::ToBodyFrame(const Vec2& point) const {
+		if (!IsCompoundPart()) return b2Vec2{ point.x, point.y };
+		const Vec2 rotated = Rotate(point, m_FrameRotation);
+		return b2Vec2{ m_FramePosition.x + rotated.x, m_FramePosition.y + rotated.y };
+	}
+
+	Vec2 Collider2D::FromBodyFrame(const b2Vec2& point) const {
+		if (!IsCompoundPart()) return Vec2{ point.x, point.y };
+		return Rotate(Vec2{ point.x - m_FramePosition.x, point.y - m_FramePosition.y }, -m_FrameRotation);
+	}
+
+	Rigidbody2DComponent* Collider2D::FindBodyRigidbody(const Scene& scene) const {
+		const EntityHandle bodyEntity = IsCompoundPart() ? m_CompoundOwner : m_EntityHandle;
+		if (bodyEntity == entt::null || !scene.IsValid(bodyEntity)) return nullptr;
+		auto& registry = const_cast<Scene&>(scene).GetRegistry();
+		return registry.try_get<Rigidbody2DComponent>(bodyEntity);
+	}
+
+	void Collider2D::ApplyBodyMass(const Scene& scene) const {
+		if (Rigidbody2DComponent* rigidbody = FindBodyRigidbody(scene)) rigidbody->ApplyMassFromState();
+	}
+
+	void Collider2D::ReleaseCompoundPart() {
+		DestroyShape(true);
+		m_ShapeId = b2_nullShapeId;
+		m_BodyId = b2_nullBodyId;
+		m_CompoundOwner = entt::null;
+	}
+
 	void Collider2D::SetFriction(float friction) {
 		m_Friction = friction;
 		FNK_COLLIDER_SHAPE_GUARD();
@@ -66,7 +103,7 @@ namespace Funke {
 		b2Filter filter = b2Shape_GetFilter(m_ShapeId);
 		const auto ref = PhysicsSystem2D::GetMainPhysicsWorld().ResolveShape(m_ShapeId);
 		filter.categoryBits = ref.OwningScene
-			? GetEntityPhysicsLayer(ref.OwningScene->GetRegistry(), ref.Entity, layer) : layer;
+			? GetEntityPhysicsLayer(ref.OwningScene->GetRegistry(), ref.Collider, layer) : layer;
 		filter.maskBits = m_CollisionMask;
 		filter.groupIndex = m_GroupIndex;
 		b2Shape_SetFilter(m_ShapeId, filter);
@@ -165,6 +202,10 @@ namespace Funke {
 	}
 
 	void Collider2D::Destroy() {
+		if (IsCompoundPart()) {
+			ReleaseCompoundPart();
+			return;
+		}
 		DestroyShape(true);
 		if (b2Body_IsValid(m_BodyId)) {
 			if (PhysicsSystem2D::IsInitialized()) {
@@ -178,20 +219,24 @@ namespace Funke {
 
 	void Collider2D::SetRotation(float radiant) {
 		FNK_COLLIDER_BODY_GUARD();
+		if (IsCompoundPart()) return;
 		// Standard CCW-positive b2Rot(cos, sin) — matches Rigidbody2DComponent::SetRotation
 		// and Transform2DComponent::GetB2Rotation after the rotation-handedness fix.
 		b2Body_SetTransform(m_BodyId, b2Body_GetPosition(m_BodyId), b2Rot(std::cos(radiant), std::sin(radiant)));
 	}
 	void Collider2D::SetPositionRotation(const Vec2& position, float radiant) {
 		FNK_COLLIDER_BODY_GUARD();
+		if (IsCompoundPart()) return;
 		b2Body_SetTransform(m_BodyId, b2Vec2(position.x, position.y), b2Rot(std::cos(radiant), std::sin(radiant)));
 	}
 	void Collider2D::SetPosition(const Vec2& position) {
 		FNK_COLLIDER_BODY_GUARD();
+		if (IsCompoundPart()) return;
 		b2Body_SetTransform(m_BodyId, b2Vec2(position.x, position.y), b2Body_GetRotation(m_BodyId));
 	}
 	void Collider2D::SetTransform(const Transform2DComponent& tr) {
 		FNK_COLLIDER_BODY_GUARD();
+		if (IsCompoundPart()) return;
 		b2Body_SetTransform(m_BodyId, b2Vec2(tr.Position.x, tr.Position.y), tr.GetB2Rotation());
 	}
 }

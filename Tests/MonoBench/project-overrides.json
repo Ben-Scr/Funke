@@ -1,0 +1,7 @@
+{
+  "buildFullscreen": false,
+  "buildWidth": 960,
+  "buildHeight": 540,
+  "splashScreen": { "enabled": false },
+  "modules": ["Funke.2D", "Funke.Physics2D", "Funke.Scripting.CSharp"]
+}

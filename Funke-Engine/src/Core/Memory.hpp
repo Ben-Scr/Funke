@@ -34,11 +34,36 @@ namespace Funke {
 		const char* Category = 0;
 	};
 
+	// Splits what the tracker holds into intended retention and leak candidates.
+	// Live blocks that grow across equal cycles are leaks; the control block and
+	// map sentinels stay for process lifetime by design (late lockers need them).
+	struct AllocatorRetention
+	{
+		bool TrackingActive = false;
+		size_t LiveAllocations = 0;
+		size_t LiveBytes = 0;
+		size_t Categories = 0;
+		// Heap bytes of the tracker's own map nodes, sentinels included.
+		size_t BookkeepingHeapBytes = 0;
+		// Static AllocatorData storage; 0 until the first Init().
+		size_t ControlBlockBytes = 0;
+
+		size_t RetainedBookkeepingBytes() const { return BookkeepingHeapBytes + ControlBlockBytes; }
+	};
+
 	namespace Memory
 	{
 		[[deprecated("Races with concurrent allocations; use GetAllocationStatsSnapshot().")]]
 		FUNKE_API const AllocationStats& GetAllocationStats();
 		FUNKE_API AllocationStatsSnapshot GetAllocationStatsSnapshot();
+		// Consistent under the tracker lock; also valid after Shutdown().
+		FUNKE_API AllocatorRetention GetAllocatorRetention();
+
+		namespace Detail
+		{
+			FUNKE_API void* AllocateBookkeeping(size_t bytes);
+			FUNKE_API void FreeBookkeeping(void* memory, size_t bytes) noexcept;
+		}
 	}
 
 	template <class T>
@@ -67,10 +92,32 @@ namespace Funke {
 		}
 	};
 
+	// Counts the tracker's own nodes so retention is measured in bytes, not inferred.
+	template <class T>
+	struct BookkeepingAllocator
+	{
+		typedef T value_type;
+
+		BookkeepingAllocator() = default;
+		template <class U> constexpr BookkeepingAllocator(const BookkeepingAllocator<U>&) noexcept {}
+
+		T* allocate(std::size_t n)
+		{
+			if (n > std::numeric_limits<std::size_t>::max() / sizeof(T))
+				throw std::bad_array_new_length();
+			return static_cast<T*>(Memory::Detail::AllocateBookkeeping(n * sizeof(T)));
+		}
+
+		void deallocate(T* p, std::size_t n) noexcept { Memory::Detail::FreeBookkeeping(p, n * sizeof(T)); }
+
+		template <class U> bool operator==(const BookkeepingAllocator<U>&) const noexcept { return true; }
+		template <class U> bool operator!=(const BookkeepingAllocator<U>&) const noexcept { return false; }
+	};
+
 	struct AllocatorData
 	{
-		using MapAlloc = Mallocator<std::pair<const void* const, Allocation>>;
-		using StatsMapAlloc = Mallocator<std::pair<const char* const, AllocationStats>>;
+		using MapAlloc = BookkeepingAllocator<std::pair<const void* const, Allocation>>;
+		using StatsMapAlloc = BookkeepingAllocator<std::pair<const char* const, AllocationStats>>;
 
 		using AllocationStatsMap = std::map<const char*, AllocationStats, std::less<const char*>, StatsMapAlloc>;
 
@@ -96,6 +143,7 @@ namespace Funke {
 
 		static std::map<std::string, AllocationStats> GetAllocationStats();
 	private:
+		friend AllocatorRetention Memory::GetAllocatorRetention();
 		inline static std::atomic<AllocatorData*> s_Data{ nullptr };
 	};
 

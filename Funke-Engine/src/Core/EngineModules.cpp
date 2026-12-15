@@ -8,7 +8,7 @@ namespace Funke {
 
 	namespace {
 		std::atomic<bool> s_Active[std::size(k_AllEngineModules)] = { FUNKE_WITH_2D != 0, FUNKE_WITH_3D != 0, FUNKE_WITH_PHYSICS2D != 0, FUNKE_WITH_PHYSICS3D != 0,
-			FUNKE_WITH_CSHARP != 0, FUNKE_WITH_BOLT != 0 };
+			FUNKE_WITH_CSHARP != 0, FUNKE_WITH_BOLT != 0, FUNKE_WITH_TEXTSHAPING != 0 };
 
 		size_t IndexOf(EngineModule module) {
 			return static_cast<size_t>(module);
@@ -23,6 +23,7 @@ namespace Funke {
 			case EngineModule::Physics3D: return k_IdPhysics3D;
 			case EngineModule::CSharp: return k_IdCSharp;
 			case EngineModule::Bolt: return k_IdBolt;
+			case EngineModule::TextShaping: return k_IdTextShaping;
 		}
 		return {};
 	}
@@ -33,8 +34,9 @@ namespace Funke {
 			case EngineModule::ThreeD: return "3d";
 			case EngineModule::Physics2D: return "physics2d";
 			case EngineModule::Physics3D: return "physics3d";
-			case EngineModule::CSharp:
-			case EngineModule::Bolt: return {};
+			case EngineModule::CSharp: return "csharp";
+			case EngineModule::Bolt: return "bolt";
+			case EngineModule::TextShaping: return "textshaping";
 		}
 		return {};
 	}
@@ -51,6 +53,9 @@ namespace Funke {
 				return "C# scripts and packages with a C# layer. Off: the .NET runtime never starts and is left out of exports.";
 			case EngineModule::Bolt:
 				return "Bolt scripts. Off: the editor writes no Bolt project files and exports carry no Bolt code.";
+			case EngineModule::TextShaping:
+				return "Complex text shaping (HarfBuzz): ligatures, Arabic, Hebrew and Indic scripts, right-to-left text. "
+					"Off: one glyph per character, left to right, about 1.2 MB less in exports.";
 		}
 		return {};
 	}
@@ -72,10 +77,11 @@ namespace Funke {
 
 	std::optional<EngineModule> EngineModules::GetSerializedPhysicsModule(std::string_view component) {
 		for (const auto name : { "Rigidbody2D", "BoxCollider2D", "CircleCollider2D", "PolygonCollider2D",
-			"RevoluteJoint2D", "PrismaticJoint2D", "WeldJoint2D" }) {
+			"RevoluteJoint2D", "PrismaticJoint2D", "WeldJoint2D", "DistanceJoint2D", "WheelJoint2D" }) {
 			if (component == name) return EngineModule::Physics2D;
 		}
-		for (const auto name : { "Rigidbody3D", "BoxCollider3D", "SphereCollider3D", "CapsuleCollider3D", "MeshCollider3D" }) {
+		for (const auto name : { "Rigidbody3D", "BoxCollider3D", "SphereCollider3D", "CapsuleCollider3D", "MeshCollider3D",
+			"FixedJoint3D", "HingeJoint3D", "DistanceJoint3D" }) {
 			if (component == name) return EngineModule::Physics3D;
 		}
 		return std::nullopt;
@@ -122,6 +128,12 @@ namespace Funke {
 		auto result = moduleIds;
 		result.emplace_back(k_IdCSharp);
 		result.emplace_back(k_IdBolt);
+		return Resolve(result);
+	}
+
+	std::vector<std::string> EngineModules::AddLegacyTextShaping(const std::vector<std::string>& moduleIds) {
+		auto result = moduleIds;
+		result.emplace_back(k_IdTextShaping);
 		return Resolve(result);
 	}
 

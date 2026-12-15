@@ -40,7 +40,7 @@ Settings with a fixed set of values are stored by name. An unknown name falls ba
 | Post-Processing | **on**, off | the camera's Post Processing effects (bloom, color grading, …) |
 | Post-Processing Quality | Low, Medium, **High** | blur and bloom sample counts |
 | Particle Quality | Off, Low, Medium, **High** | share of 2D and 3D particles drawn |
-| Shadow Quality | Off, Low (1024), **Medium (2048)**, High (4096) | 3D shadow map size |
+| Shadow Quality | Off, Low (1024), **Medium (2048)**, High (4096) | 3D shadow map size; point/spot light shadow tiles are a quarter of it ([Point and spot light shadows](3D.md#point-and-spot-light-shadows)) |
 | Shadow Distance | 1 – 1000, **40** | 3D shadow range in world units |
 | Shadow Cascades | **1** – 4 | 3D: shadow maps the Shadow Distance is split into; see [Shadow cascades](#shadow-cascades) |
 | Max Lights | 1 – 64, **16** | 3D lights per frame |

@@ -142,7 +142,7 @@ namespace Funke {
 			}
 
 			bool removeRequested = false;
-			bool open = ImGuiUtils::BeginComponentSection(info.displayName.c_str(), removeRequested,
+			bool open = ImGuiUtils::BeginComponentSection(EditorScriptDiscovery::TypeDisplayLabel(info.displayName).c_str(), removeRequested,
 				[]() {}, info.icon);
 			if (removeRequested) {
 				pendingRemoval = typeId;
@@ -186,7 +186,7 @@ namespace Funke {
 			const auto* inherited = baseEntity->FindMember(key);
 			if (!inherited) return;
 			ImGui::PushID(key.c_str());
-			ImGui::Text("%s: removed locally", info.displayName.c_str()); ImGui::SameLine();
+			ImGui::Text("%s: removed locally", EditorScriptDiscovery::TypeDisplayName(info.displayName).c_str()); ImGui::SameLine();
 			if (EditorUI::IconTextButton("reset", "Restore")
 				&& ResetPrefabVariantComponent(*m_PrefabScene, m_RootEntity, key)) m_PrefabScene->MarkDirty();
 			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Restore inherited component");

@@ -16,8 +16,8 @@ namespace Funke {
 			return &scene.GetComponent<Transform2DComponent>(entity);
 		}
 
-		float ComputeWorldRadius(const Transform2DComponent& tr, float localRadius) {
-			return localRadius * std::max(std::abs(tr.Scale.x), std::abs(tr.Scale.y));
+		float ComputeWorldRadius(const Vec2& scale, float localRadius) {
+			return localRadius * std::max(std::abs(scale.x), std::abs(scale.y));
 		}
 	}
 
@@ -28,19 +28,22 @@ namespace Funke {
 		const Transform2DComponent* tr = TryGetTransform(scene, m_EntityHandle, "SetRadius");
 		if (!tr) return;
 
-		const Vec2 center = this->GetCenter();
-		b2Circle circle{ b2Vec2{ center.x, center.y }, ComputeWorldRadius(*tr, radius) };
+		ApplyCircle(*tr, this->GetCenter(), scene);
+	}
+
+	void CircleCollider2DComponent::ApplyCircle(const Transform2DComponent& tr, const Vec2& center, const Scene& scene) {
+		const Vec2 scale = GetShapeScale(tr);
+		b2Circle circle{ ToBodyFrame(center), ComputeWorldRadius(scale, m_LocalRadius) };
 		b2Shape_SetCircle(m_ShapeId, &circle);
 		b2Body_ApplyMassFromShapes(m_BodyId);
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			const_cast<Rigidbody2DComponent&>(scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle)).ApplyMassFromState();
-		}
-		m_LastAppliedScale = tr->Scale;
+		ApplyBodyMass(scene);
+		m_LastAppliedScale = scale;
 		m_LastAppliedLocalRadius = m_LocalRadius;
 	}
 
 	void CircleCollider2DComponent::SetEnabled(bool enabled) {
-		if (!b2Body_IsValid(m_BodyId)) return;
+		// A compound part shares the owner's body; the part follows its entity's enabled state instead.
+		if (!b2Body_IsValid(m_BodyId) || IsCompoundPart()) return;
 		if (enabled)
 			b2Body_Enable(m_BodyId);
 		else
@@ -77,9 +80,7 @@ namespace Funke {
 		SetEnabled(enabled);
 
 		// Recreating the shape recomputed mass from density*area; restore a pinned mass.
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle).ApplyMassFromState();
-		}
+		ApplyBodyMass(scene);
 	}
 
 	float CircleCollider2DComponent::GetRadius() const {
@@ -100,18 +101,10 @@ namespace Funke {
 	void CircleCollider2DComponent::SyncWithTransform(const Scene& scene) {
 		const Transform2DComponent* tr = TryGetTransform(scene, m_EntityHandle, "SyncWithTransform");
 		if (!tr) return;
-		if (tr->Scale == m_LastAppliedScale && m_LocalRadius == m_LastAppliedLocalRadius) return;
+		if (GetShapeScale(*tr) == m_LastAppliedScale && m_LocalRadius == m_LastAppliedLocalRadius) return;
 		if (!b2Shape_IsValid(m_ShapeId)) return;
 
-		const Vec2 center = this->GetCenter();
-		b2Circle circle{ b2Vec2{ center.x, center.y }, ComputeWorldRadius(*tr, m_LocalRadius) };
-		b2Shape_SetCircle(m_ShapeId, &circle);
-		b2Body_ApplyMassFromShapes(m_BodyId);
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			const_cast<Rigidbody2DComponent&>(scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle)).ApplyMassFromState();
-		}
-		m_LastAppliedScale = tr->Scale;
-		m_LastAppliedLocalRadius = m_LocalRadius;
+		ApplyCircle(*tr, this->GetCenter(), scene);
 	}
 
 	void CircleCollider2DComponent::SetCenter(const Vec2& center, const Scene& scene) {
@@ -120,18 +113,11 @@ namespace Funke {
 		const Transform2DComponent* tr = TryGetTransform(scene, m_EntityHandle, "SetCenter");
 		if (!tr) return;
 
-		b2Circle circle{ b2Vec2{ center.x, center.y }, ComputeWorldRadius(*tr, m_LocalRadius) };
-		b2Shape_SetCircle(m_ShapeId, &circle);
-		b2Body_ApplyMassFromShapes(m_BodyId);
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			const_cast<Rigidbody2DComponent&>(scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle)).ApplyMassFromState();
-		}
-		m_LastAppliedScale = tr->Scale;
-		m_LastAppliedLocalRadius = m_LocalRadius;
+		ApplyCircle(*tr, center, scene);
 	}
 
 	Vec2 CircleCollider2DComponent::GetCenter() const {
-		if (!b2Shape_IsValid(m_ShapeId)) return m_Center;
+		if (!b2Shape_IsValid(m_ShapeId) || IsCompoundPart()) return m_Center;
 		b2Circle circle = b2Shape_GetCircle(m_ShapeId);
 		return Vec2(circle.center.x, circle.center.y);
 	}
@@ -153,6 +139,10 @@ namespace Funke {
 
 	// Idempotent: destroy hooks fire from both Rigidbody2D and this component.
 	void CircleCollider2DComponent::Destroy() {
+		if (IsCompoundPart()) {
+			ReleaseCompoundPart();
+			return;
+		}
 		if (b2Shape_IsValid(m_ShapeId)) {
 			DestroyShape(true);
 		}

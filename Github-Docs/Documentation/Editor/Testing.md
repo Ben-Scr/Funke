@@ -180,7 +180,7 @@ These steps work in runtime input scripts and editor bridge input jobs through t
 ] }
 ```
 
-Wheel values must be finite and within ±10000 per axis. Text is UTF-8, at most 4096 bytes, without NUL; empty text is allowed. Focus a real input field first. Text content is independent of whether its font contains every glyph. Gamepad buttons/axes use the engine's names; axes are in [-1, 1], including triggers (-1 released). `press` releases on the following frame; `down` holds until `up` or cleanup. The named virtual device uses a free engine slot, reports that index, and fails if unavailable; it never replaces a physical controller. Input completion/cancellation releases held controls and detaches the owned virtual device. Scripts allow at most 10000 steps and frames through 1000000000.
+Wheel values must be finite and within ±10000 per axis. Text is UTF-8, at most 4096 bytes, without NUL; empty text is allowed. Focus a real input field first. Text content is independent of whether its font contains every glyph. Gamepad buttons/axes use the engine's names; axes are in [-1, 1], including triggers (-1 released). `press` releases on the following frame; `down` holds until `up` or cleanup. The named virtual device uses a free engine slot, reports that index, and fails if unavailable; it never replaces a physical controller. Add `"index": 0..3` to drive up to four virtual controllers (default 0); they share one name and GUID like identical physical pads, each `connect` gets a new instance ID, and `disconnect` of one index unplugs only that controller. Use them for hotplug and local-multiplayer tests. Input completion/cancellation releases held controls and detaches the owned virtual device. Scripts allow at most 10000 steps and frames through 1000000000.
 
 ## Configurations
 
@@ -288,6 +288,8 @@ While the console is open, it takes the game's keyboard and mouse input. **Tab**
 | `stats [on\|off]`, `logs [on\|off]` | The stats/log overlays, even in builds that start without them |
 | `screenshot [file]` | Saves the next frame as PNG |
 | `audio.spatial [x y z ...]` | The audio listener and every playing 3D sound (distance, gain, pan, left/right volume); with a position, how a sound there would be heard. See *Scripting › 3D sound* |
+| `language [code]` | Lists the game's languages, or switches to one without saving the choice |
+| `text.prewarm [text]`, `text.glyphs` | Prepares glyphs for every Text Renderer in the loaded scenes (its own text, or the given one), and shows the glyph work done so far. See [Glyph prewarming](../Engine-Core/Glyph-Prewarming.md) |
 | `prefs.clear`, `prefs.path` | Deletes the PlayerPrefs, or shows the data folder in use |
 | `echo <text>`, `clear`, `quit` | Prints text, clears the console, quits |
 
@@ -361,7 +363,7 @@ A player-data profile moves `Application.PersistentDataPath` to `…/<Company>/<
 
 ## Automated test runs
 
-The runtime and every built game read these command-line options:
+The runtime and every built game read these command-line options. Options with a value take it after `=` or as the next argument (`--quit-at=6s` or `--quit-at 6s`):
 
 | Option | Effect |
 |---|---|

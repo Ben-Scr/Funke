@@ -1,0 +1,20 @@
+{
+  "type": "Material",
+  "version": 1,
+  "lit": true,
+  "baseColor": {
+    "r": 0.4045,
+    "g": 1.0,
+    "b": 0.9323,
+    "a": 1.0
+  },
+  "roughness": 0.3,
+  "metallic": 0,
+  "emissiveColor": {
+    "r": 0.4045,
+    "g": 1.0,
+    "b": 0.9323,
+    "a": 1.0
+  },
+  "emissiveIntensity": 0.29
+}

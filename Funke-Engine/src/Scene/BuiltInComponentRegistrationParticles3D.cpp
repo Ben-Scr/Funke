@@ -136,6 +136,14 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			}
 			v.AddMember("color", UIColorToJson(c.Color));
 			v.AddMember("blendMode", Value(static_cast<int>(c.BlendMode)));
+			v.AddMember("lit", Value(c.Lit));
+			v.AddMember("softFadeDistance", Value(c.SoftFadeDistance));
+			if (c.RenderMode != ParticleRenderMode3D::Billboard || c.ParticleMesh || c.StretchSeconds != 0.1f) {
+				v.AddMember("renderVersion", Value(1));
+				v.AddMember("renderMode", Value(static_cast<int>(c.RenderMode)));
+				v.AddMember("stretchSeconds", Value(c.StretchSeconds));
+				v.AddMember("particleMesh", Value(std::to_string(c.ParticleMesh)));
+			}
 			v.AddMember("maxParticles", Value(static_cast<int64_t>(c.MaxParticles)));
 			Value bursts = Value::MakeArray();
 			for (const PS::Burst& burst : c.GetBursts()) {
@@ -179,6 +187,12 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			const Value* color = v.FindMember("color");
 			c.Color = color ? UIColorFromJson(*color, d.Color) : d.Color;
 			c.BlendMode = ReadEnum(v, "blendMode", d.BlendMode, ParticleBlendMode3D::Additive);
+			c.Lit = GetBoolMember(v, "lit", d.Lit);
+			c.RenderMode = GetIntMember(v, "renderVersion", 1) == 1
+				? ReadEnum(v, "renderMode", d.RenderMode, ParticleRenderMode3D::Mesh) : d.RenderMode;
+			c.ParticleMesh = GetUInt64Member(v, "particleMesh", 0);
+			c.StretchSeconds = std::clamp(GetFloatMember(v, "stretchSeconds", d.StretchSeconds), 0.0f, 10.0f);
+			c.SoftFadeDistance = std::max(GetFloatMember(v, "softFadeDistance", d.SoftFadeDistance), 0.0f);
 			c.MaxParticles = static_cast<uint32_t>(std::clamp<uint64_t>(GetUInt64Member(v, "maxParticles", d.MaxParticles), 1, 1000000));
 			c.ClearBursts();
 			if (const Value* bursts = GetArrayMember(v, "bursts")) {
@@ -241,13 +255,41 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				Properties::Meta::EnabledIf([](const Entity& e) { return !ShapeIs(e, { ParticleShape3D::Box }); })
 					.WithTooltip("Sphere/Hemisphere: only the shell. Cone: only the base circle's edge.")),
 
+			Properties::Make("RenderMode", "Render Mode", &PS::RenderMode, Properties::Meta::Header("Rendering")),
+			Properties::Make("StretchSeconds", "Stretch (seconds)", &PS::StretchSeconds,
+				Properties::Meta::Clamp(0.0, 10.0, 0.01f).WithEnabledIf([](const Entity& e) {
+					return e.GetComponent<PS>().RenderMode == ParticleRenderMode3D::StretchedBillboard;
+				})),
+			[] {
+				PropertyDescriptor mesh;
+				mesh.Name = "ParticleMesh";
+				mesh.DisplayName = "Particle Mesh";
+				mesh.Type = PropertyType::AssetRef;
+				mesh.Metadata = Properties::Meta::EnabledIf([](const Entity& e) {
+					return e.GetComponent<PS>().RenderMode == ParticleRenderMode3D::Mesh;
+				});
+				mesh.Metadata.AssetKindFilter = AssetKind::Mesh;
+				mesh.Get = [](const Entity& e) {
+					PropertyValue value;
+					value.Type = PropertyType::AssetRef;
+					value.UIntValue = e.GetComponent<PS>().ParticleMesh;
+					return value;
+				};
+				mesh.Set = [](Entity& e, const PropertyValue& v) { e.GetComponent<PS>().ParticleMesh = v.UIntValue; };
+				return mesh;
+			}(),
 			Properties::MakeTextureRef("Texture", "Texture",
 				[](const Entity& e) { return e.GetComponent<PS>().Texture; },
 				[](Entity& e, uint64_t guid) { e.GetComponent<PS>().Texture = guid; },
-				Properties::Meta::Header("Rendering").WithTooltip("None draws soft round dots.")),
+				Properties::Meta::Tooltip("None draws soft dots for billboards and solid color for meshes.")),
 			Properties::Make("Color", "Color", &PS::Color),
 			Properties::Make("BlendMode", "Blend Mode", &PS::BlendMode,
 				Properties::Meta::Tooltip("Additive suits fire, sparks and magic; Alpha suits smoke and dust.")),
+			Properties::Make("Lit", "Lit", &PS::Lit,
+				Properties::Meta::Tooltip("Shade the particles with the scene's ambient, directional, point and spot lights. They receive no shadows.")),
+			Properties::Make("SoftFadeDistance", "Soft Fade Distance", &PS::SoftFadeDistance,
+				Properties::Meta::Clamp(0.0, 1000.0, 0.01f).WithTooltip("Fades particles out within this distance (world units) in front of opaque geometry, "
+					"so they don't cut hard lines into floors and walls. 0 = off.")),
 			Properties::MakeWith<int32_t>("MaxParticles", "Max Particles",
 				[](const Entity& e) { return static_cast<int32_t>(e.GetComponent<PS>().MaxParticles); },
 				[](Entity& e, int32_t v) { e.GetComponent<PS>().MaxParticles = static_cast<uint32_t>(std::clamp(v, 1, 1000000)); },

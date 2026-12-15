@@ -16,7 +16,8 @@ namespace Funke {
             if (IsDone()) return 0;
             Font* font = FontManager::GetFont(font_);
             if (!font || !font->IsLoaded()) { invalidated_ = true; Cancel(); return 0; }
-            const size_t requested = queue_.Step([font](uint32_t cp) { font->GetGlyph(cp); }, maxCodepoints, milliseconds);
+            // PrewarmGlyph, not GetGlyph: shaped rendering reads glyphs by index, GetGlyph caches by codepoint.
+            const size_t requested = queue_.Step([font](uint32_t cp) { font->PrewarmGlyph(cp); }, maxCodepoints, milliseconds);
             FontManager::EnforceMemoryBudget();
             return requested;
         }

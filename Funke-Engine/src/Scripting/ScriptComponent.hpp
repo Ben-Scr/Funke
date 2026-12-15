@@ -9,6 +9,11 @@
 
 namespace Funke {
 
+	// Bumped whenever an entity gains a script entry or a script assembly loads: the per-frame script walks keep
+	// a cached list of entities with real scripts and rebuild it only then (ScriptSystem.cpp).
+	FUNKE_API void BumpScriptListGeneration();
+	FUNKE_API uint64_t GetScriptListGeneration();
+
 	struct ScriptComponent {
 		std::vector<ScriptInstance> Scripts;
 		std::vector<std::string> ManagedComponents;
@@ -86,6 +91,7 @@ namespace Funke {
 			}
 
 			Scripts.emplace_back(className, type);
+			BumpScriptListGeneration();
 			return true;
 		}
 

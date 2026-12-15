@@ -29,7 +29,7 @@ sanitizer suite does not establish a byte budget for retained allocator metadata
 or a stable multi-hour application lifecycle. Unknown measurement domains must
 remain explicitly unavailable rather than reported as zero.
 
-Open work is tracked under [native diagnostics](../../Funke_Agenten_Backlog.md#task-mem-003), [allocator retention](../../Funke_Agenten_Backlog.md#task-mem-004), [native allocation profiles](../../Funke_Agenten_Backlog.md#task-perf-15) and [long-running performance](../../Funke_Agenten_Backlog.md#task-prf-005). The [CI evidence record](Testing.md#verified-desktop-ci-run) identifies the sanitizer and coverage runs.
+Open work is tracked under [native diagnostics](../../Funke_Agenten_Backlog.md#task-mem-003), [native allocation profiles](../../Funke_Agenten_Backlog.md#task-perf-15) and [long-running performance](../../Funke_Agenten_Backlog.md#task-prf-005). The [CI evidence record](Testing.md#verified-desktop-ci-run) identifies the sanitizer and coverage runs.
 
 ## Windows investigation, 13 November 2026
 
@@ -377,3 +377,64 @@ plot is `Speicherverlauf.png`. Raw data and window/CPU observations are in
 `artifacts/acceptance-20261120/offline/mixed120-hidden-sdk/`. Earlier attempts
 ended after 63, 85 and 54 cycles. The separate minimized-window diagnostic
 ended after 20. None contributed samples to this result.
+
+## Allocator retention after shutdown, 13 December 2026
+
+`Memory::GetAllocatorRetention()` now reports the tracker's own bytes separately
+from live tracked blocks. The tracker counts its map nodes as they are allocated,
+so these figures are measured, not estimated from type sizes. Field meanings are
+listed in [Startup processes](../Engine-Core/Startup-Processes.md).
+
+| Measurement | Windows Release (MSVC) | Linux (clang 21 / GCC 15, libstdc++) |
+| --- | ---: | ---: |
+| Static control block (`AllocatorData`) | 112 bytes | 136 bytes |
+| Map sentinels on the heap after shutdown | 120 bytes | 0 bytes |
+| Retained after shutdown, total | **232 bytes** | **136 bytes** |
+| Bookkeeping plateau after balanced cycles | 176 bytes (1 category) | 168 bytes (3 categories) |
+| Tracking cost of one extra live block in a new category | +120 bytes | +120 bytes |
+
+The retained bytes are the same after one shutdown and after 50 (Windows) or
+100 (Linux) further `Init`/`Shutdown` cycles. Balanced allocate/free cycles return
+the bookkeeping to the same plateau: 8 cycles of 1,000 blocks on Windows, 200
+cycles of 500 blocks with four worker threads on Linux. A block that is not freed
+appears as one live allocation, separate from the retained bookkeeping.
+
+**Full engine shutdown (Windows Release).** The isolated
+`EngineShutdownRetentionProbe` calls `InitializeCore()`, runs six headless
+application lifecycles with a reload each (12 starts), then `ShutdownCore()`.
+Afterwards the tracker holds 0 live blocks, 0 categories and the same 232 bytes.
+Release builds do not intercept global `new`, so live counts there cover only
+explicit `Allocator::Allocate` calls (0 blocks after cycles 2 and 6). The Windows Debug run on 14 December 2026 with `FNK_TRACK_MEMORY` reported
+2,083 live allocations and 106,582 bytes on both cycles 2 and 6. All 28 child
+assertions passed. After ShutdownCore the tracker held no live blocks and
+280 bytes of bookkeeping (128-byte control block and 152 bytes of sentinels).
+The separate parent test runner has its own static owners.
+
+**Linux LeakSanitizer.** The unchanged `Funke-Engine/src/Core/Memory.cpp` was
+compiled with `-fsanitize=address,undefined` into a standalone harness under WSL
+Ubuntu, using both clang++ 21.1.8 and g++ 15.2.0. In the harness, eight threads
+allocate, free and read statistics, retention and snapshots while `Shutdown()`
+runs. Blocks allocated before shutdown are freed afterwards, and 100
+re-initialisation cycles follow. Both compilers exit with 0 and report no
+ASan/UBSan/LSan findings. The retained control block is static storage and is not
+a leak report. As a negative control, the same harness without one `Free`
+fails: LSan reports exactly `48 byte(s) leaked in 1 allocation(s)`. This negative control covers the allocator in isolation.
+
+**Engine suite, 14 December 2026.** A separate WSL Ubuntu Debug build of the
+working tree for MEM-004 used `--sanitize --no-profiler`, GCC, ASan and UBSan.
+With `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1` and
+`UBSAN_OPTIONS=halt_on_error=1`, all 1,151 enabled engine tests passed
+(4,950,493 assertions, 47 skipped, process exit 0). There were no sanitizer
+findings. Both shutdown probes ran in child processes. The engine reported
+zero tracked live blocks on cycles 2 and 6 and 136 bytes of control storage
+after shutdown. The first run lacked the template and release matrix fixtures
+and flagged a truncated library as a Windows binary on Linux. Restoring those
+fixtures and requiring a complete architecture field for identification
+resolved the three test failures. This snapshot preceded the same-day rendering
+changes, which were tested separately on Windows.
+
+Regression tests: `AllocatorShutdownProbe` (`Tests/Funke-Engine-Tests/src/Main.cpp`)
+and `EngineShutdownRetentionProbe` (`ApplicationLifecycleTests.cpp`). Each runs
+in its own child process, started by the `... runs in an isolated process` cases,
+because allocator shutdown is permanent for the process. With
+`FUNKE_MEMORY_REPORT=1`, shutdown prints the retained byte count.

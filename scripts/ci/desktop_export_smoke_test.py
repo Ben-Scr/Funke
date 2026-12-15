@@ -103,6 +103,27 @@ def verify(cli: Path, root: Path, bolt_release: bool = False) -> None:
                 raise RuntimeError(f"Missing Bolt library was not reported:\n{log}")
         finally:
             missing.rename(library)
+    # An unusable graphics backend (no driver) must end the game with a diagnostic, not a hang or crash.
+    unavailable = dict(environment, FUNKE_TEST_GPU_BACKEND="Direct3D12" if sys.platform == "darwin" else "Metal")
+    log_path, offset = smoke.log_snapshot(binary)
+    status, log = smoke.run_runtime(binary, 60, (), unavailable)
+    log += smoke.read_log_tail(log_path, offset)
+    if status != 1 or "Graphics backend failed to initialize" not in log:
+        raise RuntimeError(f"Unavailable graphics backend was not reported (status {status}):\n{log}")
+    # A damaged install must name what is missing instead of running without its scripts.
+    damaged = (("Funke-ScriptCore.dll", "Funke-ScriptCore is missing or incomplete"),
+               ("bin", "C# game scripts not found:"))
+    for name, diagnostic in damaged if not bolt_release else ():
+        part = content / name
+        part.rename(part.with_name(name + ".unavailable"))
+        try:
+            log_path, offset = smoke.log_snapshot(binary)
+            status, log = smoke.run_runtime(binary, 60, (), environment)
+            log += smoke.read_log_tail(log_path, offset)
+        finally:
+            part.with_name(name + ".unavailable").rename(part)
+        if status == 124 or "EXPORT_SMOKE_SCRIPT_STARTED" in log or diagnostic not in log:
+            raise RuntimeError(f"Missing {name} was not diagnosed (status {status}):\n{log}")
     # A damaged private install must never silently select a machine-wide runtime.
     framework = content / "dotnet/shared/Microsoft.NETCore.App"
     framework.rename(framework.with_name("unavailable"))

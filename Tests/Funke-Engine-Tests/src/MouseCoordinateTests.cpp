@@ -170,6 +170,16 @@ TEST_CASE("Managed Camera2D viewport size is the surface mouse positions refer t
 	Window::SetUIRegion(100, 50, 1331, 858);
 	CHECK(bindings.Camera2D_GetViewportWidth(cameraId) == doctest::Approx(1331.0f));
 	CHECK(bindings.Camera2D_GetViewportHeight(cameraId) == doctest::Approx(858.0f));
+	float output[11] = { 1, 0, 0, 0.5f, 0, 0.5f, 1 };
+	REQUIRE(bindings.Camera_ExchangeOutput(cameraId, 2, 1, output, 11) == 1);
+	CHECK(output[7] == 666);
+	CHECK(output[9] == 665);
+	CHECK(bindings.Camera2D_GetViewportWidth(cameraId) == 665);
+	CHECK(bindings.Camera_FindAt(2, 665, 100) == 0);
+	CHECK(bindings.Camera_FindAt(2, 666, 100) == cameraId);
+	output[5] = -1;
+	CHECK(bindings.Camera_ExchangeOutput(cameraId, 2, 1, output, 11) == 0);
+	CHECK(bindings.Camera2D_GetViewportWidth(cameraId) == 665);
 }
 
 TEST_CASE("Camera post processing bindings toggle each camera independently") {

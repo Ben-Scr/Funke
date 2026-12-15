@@ -282,12 +282,12 @@ namespace Funke::Cli {
 			return Finish(Send(connection, "apply", std::move(batch), timeoutOr(60)), [](const Json::Value& result) { Out(Json::Stringify(result, true)); });
 		}
 
-		if (*command == "scenes" || *command == "entities" || *command == "inspect" || *command == "schema" || *command == "apply-status") {
+		if (*command == "scenes" || *command == "entities" || *command == "inspect" || *command == "schema" || *command == "apply-status" || *command == "prefab-apply") {
 			for (const auto& [option, key] : std::initializer_list<std::pair<const char*, const char*>>{
 				{ "scene-id", "sceneId" }, { "entity-id", "entityId" }, { "component", "component" },
 				{ "property", "property" }, { "name", "name" }, { "parent-id", "parentId" },
 				{ "cursor", "cursor" }, { "context", "context" }, { "session-id", "editorSessionId" },
-				{ "scene-instance-id", "sceneInstanceId" }, { "request-id", "requestId" } }) {
+				{ "scene-instance-id", "sceneInstanceId" }, { "request-id", "requestId" }, { "expected-revision", "expectedRevision" } }) {
 				if (const auto value = args.Option(option)) requestArgs.AddMember(key, *value);
 			}
 			if (const auto limit = args.Option("limit")) {
@@ -296,11 +296,12 @@ namespace Funke::Cli {
 				requestArgs.AddMember("limit", static_cast<int>(number));
 			}
 			if ((*command == "entities" || *command == "inspect") && Str(requestArgs, "sceneId").empty()) return FailEditor("--scene-id is required", k_ExitUsage);
-			if (*command == "inspect" && Str(requestArgs, "entityId").empty()) return FailEditor("--entity-id is required", k_ExitUsage);
+			if ((*command == "inspect" || *command == "prefab-apply") && Str(requestArgs, "entityId").empty()) return FailEditor("--entity-id is required", k_ExitUsage);
+			if (*command == "prefab-apply" && Str(requestArgs, "sceneId").empty()) return FailEditor("--scene-id is required", k_ExitUsage);
 			if (*command == "schema" && Str(requestArgs, "component").empty()) return FailEditor("--component is required", k_ExitUsage);
 			if (!Connect(args, connection, exitCode)) return exitCode;
 			if (!args.Finish(error)) return FailEditor(error, k_ExitUsage);
-			return Finish(Send(connection, *command, requestArgs, timeoutOr(15)), [](const Json::Value& result) {
+			return Finish(Send(connection, *command, requestArgs, timeoutOr(*command == "prefab-apply" ? 60 : 15)), [](const Json::Value& result) {
 				Out(Json::Stringify(result, true));
 			});
 		}

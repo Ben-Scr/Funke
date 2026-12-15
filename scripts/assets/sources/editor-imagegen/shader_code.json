@@ -1,0 +1,6 @@
+{
+  "tool": "image_gen.imagegen",
+  "prompt": "A single production UI glyph for Individual Shaders in the Funke game editor, square transparent canvas. A code symbol formed by exactly three distinct marks: an open angle bracket pointing left, a forward slash tilted slightly to the right, and an open angle bracket pointing right, arranged as </>. Geometric symmetric chevrons, all three marks separated with generous negative space. Uniform solid pure black monoline strokes with round caps and round joins, stroke thickness 9% of the symbol width, simple bold readable silhouette at 18 pixels. The slash is a little taller than the chevrons. Icon centered, occupies about 76% of square width. Flat opaque black shapes, holes fully transparent, no container, no border, no background, no lettering or captions, no logo, no shadow, no glow, no 3D, no gradient. Exactly one isolated icon.",
+  "original": "C:\\Users\\benso\\.codex\\generated_images\\01a273b1-2b29-7641-8e48-5dddb236a7cd\\exec-7df73be2-9823-4ae3-a686-109f6d37b650.png",
+  "source": "shader_code.png"
+}

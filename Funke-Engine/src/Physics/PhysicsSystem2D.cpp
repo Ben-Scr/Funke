@@ -13,6 +13,7 @@
 #include "Physics/PhysicsLayers.hpp"
 #include "Physics/Collision2D.hpp"
 #include "Physics/Joints2D.hpp"
+#include "Physics/CompoundColliders2D.hpp"
 
 #include "Core/Application.hpp"
 #include "Profiling/Profiler.hpp"
@@ -167,6 +168,8 @@ namespace Funke {
 		// Collider shape rebuild FIRST: body loops clear the dirty flag, so shape sync must read it before they do.
 		SceneManager::ForeachLoadedScene([](Scene& scene) {
 			auto& registry = scene.GetRegistry();
+			// Owner changes first: the loops below must see each collider on the body it belongs to now.
+			CompoundColliders2D::Refresh(scene);
 			const bool anyExtension = !Extensions().empty();
 			const auto syncLayer = [&registry](EntityHandle entity, Collider2D& collider) {
 				const uint64_t layer = GetEntityPhysicsLayer(registry, entity, collider.m_Layer);
@@ -219,7 +222,8 @@ namespace Funke {
 			// position, moved parents, scripts), then the dirty flag is consumed.
 			const auto moveStaticBody = [&registry](EntityHandle ent, Collider2D& collider, Transform2DComponent& tf) {
 				if (!tf.IsDirty()) return;
-				if (collider.IsValid()) {
+				// A compound part rides on its owner's body; CompoundColliders2D::Refresh placed its shapes.
+				if (collider.IsValid() && !collider.IsCompoundPart()) {
 					ComposeWorldFromLocalChain(registry, ent, tf);
 					collider.SetTransform(tf);
 				}

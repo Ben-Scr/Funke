@@ -31,7 +31,7 @@ namespace Funke {
 
 		PhysicsBodyRef2D ResolveBodyRefFromShape(Box2DWorld& phys, b2ShapeId shapeId) {
 			const CollisionBodyRef body = phys.ResolveShape(shapeId);
-			PhysicsBodyRef2D ref{ body.Entity, body.OwningScene };
+			PhysicsBodyRef2D ref{ body.Entity, body.OwningScene, body.Collider };
 			return IsValidRef(ref) ? ref : PhysicsBodyRef2D{};
 		}
 
@@ -338,6 +338,7 @@ namespace Funke {
 		hit.point = { r.point.x, r.point.y };
 		hit.normal = { r.normal.x, r.normal.y };
 		hit.distance = r.fraction * maxDistance;
+		hit.collider = ref.collider;
 		return hit;
 	}
 

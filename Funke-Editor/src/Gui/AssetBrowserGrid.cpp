@@ -183,7 +183,8 @@ namespace Funke {
 			&& !(ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled)) {
 			const ImVec2 mouse(io.MousePos.x - contentOrigin.x, io.MousePos.y - contentOrigin.y);
 			bool overTile = false;
-			for (int i = 0; i < static_cast<int>(tiles.size()); ++i) {
+			const auto range = CandidateTiles(mouse.y, mouse.y, rowHeight, columns, static_cast<int>(tiles.size()));
+			for (int i = range.Begin; i < range.End; ++i) {
 				if (tileRect(i).Contains(mouse)) {
 					overTile = true;
 					break;
@@ -221,7 +222,8 @@ namespace Funke {
 					ImVec2(std::min(m_BoxSelection.StartX, mouse.x), std::min(m_BoxSelection.StartY, mouse.y)),
 					ImVec2(std::max(m_BoxSelection.StartX, mouse.x), std::max(m_BoxSelection.StartY, mouse.y)));
 				std::vector<std::string> hits;
-				for (int i = 0; i < static_cast<int>(tiles.size()); ++i) {
+				const auto range = CandidateTiles(selectionRect.Min.y, selectionRect.Max.y, rowHeight, columns, static_cast<int>(tiles.size()));
+				for (int i = range.Begin; i < range.End; ++i) {
 					const GridTile& tile = tiles[static_cast<std::size_t>(i)];
 					if (tile.SliceIndex < 0 && selectionRect.Overlaps(tileRect(i))) {
 						hits.push_back(visibleEntries[static_cast<std::size_t>(tile.EntryIndex)].Path);
@@ -229,8 +231,8 @@ namespace Funke {
 				}
 				std::vector<std::string> selection;
 				if (m_BoxSelection.Additive || m_BoxSelection.Toggle) {
-					const std::unordered_set<std::string> hitSet(hits.begin(), hits.end());
-					const std::unordered_set<std::string> initialSet(
+					const std::unordered_set<std::string_view> hitSet(hits.begin(), hits.end());
+					const std::unordered_set<std::string_view> initialSet(
 						m_BoxSelection.InitialPaths.begin(), m_BoxSelection.InitialPaths.end());
 					for (const std::string& path : m_BoxSelection.InitialPaths) {
 						if (!m_BoxSelection.Toggle || hitSet.find(path) == hitSet.end()) selection.push_back(path);
@@ -242,12 +244,11 @@ namespace Funke {
 				else {
 					selection = std::move(hits);
 				}
-				if (selection != m_SelectedPaths) {
-					m_SelectedPaths = std::move(selection);
-					m_SelectedPath = m_SelectedPaths.empty() ? std::string() : m_SelectedPaths.back();
-					const auto anchor = std::find(m_VisibleEntryPaths.begin(), m_VisibleEntryPaths.end(), m_SelectedPath);
-					m_LastSelectionIndex = anchor == m_VisibleEntryPaths.end()
-						? -1 : static_cast<int>(anchor - m_VisibleEntryPaths.begin());
+				if (selection != m_SelectedPaths.Values()) {
+					m_SelectedPaths.Set(std::move(selection));
+					m_SelectedPath = m_SelectedPaths.Empty() ? std::string() : m_SelectedPaths.Values().back();
+					const int anchor = findTile(m_SelectedPath);
+					m_LastSelectionIndex = anchor < 0 ? -1 : tiles[static_cast<size_t>(anchor)].EntryIndex;
 					m_SelectionActivated = true;
 				}
 
@@ -334,10 +335,7 @@ namespace Funke {
 		if (drawSelectionRect) {
 			ImDrawList* drawList = ImGui::GetWindowDrawList();
 			drawList->PushClipRect(clipRect.Min, clipRect.Max, true);
-			drawList->AddRectFilled(selectionRect.Min, selectionRect.Max,
-				ImGui::GetColorU32(EditorTheme::Colors::AssetTileSelection()));
-			drawList->AddRect(selectionRect.Min, selectionRect.Max,
-				ImGui::GetColorU32(EditorTheme::Colors::AssetTileSelectionBorder()));
+			EditorUI::DrawSelectionRect(drawList, selectionRect.Min, selectionRect.Max);
 			drawList->PopClipRect();
 		}
 
@@ -390,7 +388,7 @@ namespace Funke {
 			const float rounding = 2.0f;
 			const float thickness = 1.0f;
 
-			ImU32 fillColor = ImGui::GetColorU32(EditorTheme::Colors::AssetTileSelection());
+			ImU32 fillColor = ImGui::GetColorU32(EditorTheme::Colors::RowSelection());
 			ImU32 borderColor = ImGui::GetColorU32(EditorTheme::Colors::AssetTileSelectionBorder());
 
 			drawList->AddRectFilled(min, max, fillColor, rounding);

@@ -12,6 +12,7 @@ return {
     builder      = "Builder/build.py",
     hosts        = "windows,macos,linux",
     boltAot      = "1",
+    nativeScripts = "1",
     protocol     = "1",
     dependencies = { "Funke.ScriptRuntime.Mono" },
 }

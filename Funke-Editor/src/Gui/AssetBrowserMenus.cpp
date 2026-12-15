@@ -1,7 +1,10 @@
 #include "Gui/AssetBrowser.hpp"
+#include "Gui/AssetBrowserInternal.hpp"
 #include "Core/EngineModules.hpp"
 #include "Core/Platform.hpp"
 #include "Graphics/CustomShader.hpp"
+#include "Graphics/GltfImporter.hpp"
+#include "Serialization/Path.hpp"
 #include "Gui/EditorMenu.hpp"
 #include "Gui/EditorShortcuts.hpp"
 #include "Gui/Icons.hpp"
@@ -22,7 +25,7 @@ namespace Funke {
 
 
 		if (ImGui::BeginPopup("##AssetGridCtx")) {
-			if (!m_AssetClipboardPaths.empty()) {
+			if (!m_AssetClipboardPaths.Empty()) {
 				if (EditorMenu::Item(Icon::Paste, "Paste Asset", EditorShortcuts::k_PasteLabel)) {
 					PasteAssets();
 				}
@@ -42,7 +45,7 @@ namespace Funke {
 						CreateDefaultTexture(m_CurrentDirectory, "Square.png", "Square");
 					}
 					if (ImGui::MenuItem("Circle")) {
-						CreateDefaultTexture(m_CurrentDirectory, "circle.png", "Circle");
+						CreateDefaultTexture(m_CurrentDirectory, "Circle.png", "Circle");
 					}
 					if (ImGui::MenuItem("Capsule")) {
 						CreateDefaultTexture(m_CurrentDirectory, "Capsule.png", "Capsule");
@@ -98,12 +101,20 @@ namespace Funke {
 
 				if (EditorMenu::Begin(Icon::Script, "C++ Scripting")) {
 					const bool canCreateCppScript = ProjectManager::GetCurrentProject() != nullptr;
-					if (EditorMenu::Item(Icon::Script, "C++ Script", nullptr, false, canCreateCppScript)) {
-						CreateCppScript(m_CurrentDirectory);
-					}
-					if (!canCreateCppScript && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-						ImGui::SetTooltip("Open or create a project to add C++ scripts.");
-					}
+					auto item = [&](const char* label, PendingScriptType kind) {
+						if (EditorMenu::Item(Icon::Script, label, nullptr, false, canCreateCppScript))
+							CreateCppScript(m_CurrentDirectory, kind);
+						if (!canCreateCppScript && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+							ImGui::SetTooltip("Open or create a project to add C++ scripts.");
+					};
+					item("C++ Script", PendingScriptType::Cpp);
+					item("SceneSystem", PendingScriptType::CppSceneSystem);
+					item("GlobalSystem", PendingScriptType::CppGlobalSystem);
+					item("Empty C++ Script", PendingScriptType::CppEmpty);
+					ImGui::Separator();
+					item("Script Component", PendingScriptType::CppComponent);
+					item("DataAsset", PendingScriptType::CppDataAsset);
+					item("EditorWindow", PendingScriptType::CppWindow);
 					ImGui::EndMenu();
 				}
 
@@ -285,6 +296,28 @@ namespace Funke {
 			}
 			if (ImGui::MenuItem("Rename", EditorShortcuts::k_RenameLabel, false, GetSelectedPaths().size() == 1)) {
 				BeginRename(entry.Path, entry.Name);
+			}
+			const auto source = Path::FromUtf8(entry.Path);
+			if (!entry.IsDirectory && EngineModules::IsActive(EngineModule::ThreeD)
+				&& (source.extension() == ".gltf" || source.extension() == ".glb")
+				&& ImGui::MenuItem("Import Scene as Prefab")) {
+				const auto preferred = std::filesystem::path(source).replace_extension(".prefab");
+				ChooseCreationPath(preferred, [this, model = entry.Path](const std::filesystem::path& output) {
+					std::string error;
+					std::shared_ptr<AssetFileHistory::Change> change;
+					auto prepare = [&](const std::vector<std::string>& paths) {
+						change = BeginFileEdit(paths, "Import glTF Scene");
+						return change != nullptr;
+					};
+					if (!ImportGltfPrefab(model, Path::ToUtf8(output), error, prepare)) {
+						FNK_ERROR_TAG("AssetBrowser", "glTF scene import failed: {}", error);
+						return;
+					}
+					AssetBrowserInternal::RegisterRegistryAssetTree(output);
+					FinishFileEdit(change);
+					m_SelectedPath = Path::ToUtf8(output);
+					m_NeedsRefresh = true;
+				});
 			}
 			if (!entry.IsDirectory && std::filesystem::path(entry.Path).extension() == ".prefab"
 				&& ImGui::MenuItem("Create Variant")) CreatePrefabVariant(entry.Path);

@@ -855,6 +855,7 @@ namespace Funke {
 				if (rigidbody.GetAngularDrag() != 0.0f) rigidbodyValue.AddMember("angularDamping", Value(rigidbody.GetAngularDrag()));
 				if (rigidbody.IsBullet()) rigidbodyValue.AddMember("bullet", Value(true));
 				if (!rigidbody.GetInterpolate()) rigidbodyValue.AddMember("interpolate", Value(false));
+				if (rigidbody.GetCompoundChildren()) rigidbodyValue.AddMember("compoundChildren", Value(true));
 				entityValue.AddMember("Rigidbody2D", std::move(rigidbodyValue));
 			}
 

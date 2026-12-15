@@ -105,6 +105,13 @@ namespace Funke {
 			Add(fields, value, value.FogColor, "FogColor");
 			Add(fields, value, value.FogStart, "FogStart");
 			Add(fields, value, value.FogEnd, "FogEnd");
+			Add(fields, value, value.Output.Target, "m_RenderTarget");
+			Add(fields, value, value.Output.Clear, "m_ClearMode");
+			Add(fields, value, value.Output.Order, "m_RenderOrder");
+			Add(fields, value, value.Output.X, "m_ViewportX");
+			Add(fields, value, value.Output.Y, "m_ViewportY");
+			Add(fields, value, value.Output.Width, "m_ViewportWidth");
+			Add(fields, value, value.Output.Height, "m_ViewportHeight");
 			return;
 		}
 		if (info.typeId == typeid(DirectionalLightComponent)) {
@@ -122,6 +129,9 @@ namespace Funke {
 			Add(fields, value, value.Color, "Color");
 			Add(fields, value, value.Intensity, "Intensity");
 			Add(fields, value, value.Range, "Range");
+			Add(fields, value, value.CastShadows, "CastShadows");
+			Add(fields, value, value.ShadowBias, "ShadowBias");
+			Add(fields, value, value.ShadowNearPlane, "ShadowNearPlane");
 			return;
 		}
 		if (info.typeId == typeid(SpotLightComponent)) {
@@ -132,6 +142,9 @@ namespace Funke {
 			Add(fields, value, value.Range, "Range");
 			Add(fields, value, value.InnerAngle, "InnerAngle");
 			Add(fields, value, value.OuterAngle, "OuterAngle");
+			Add(fields, value, value.CastShadows, "CastShadows");
+			Add(fields, value, value.ShadowBias, "ShadowBias");
+			Add(fields, value, value.ShadowNearPlane, "ShadowNearPlane");
 			return;
 		}
 		if (info.typeId == typeid(MeshRendererComponent)) {

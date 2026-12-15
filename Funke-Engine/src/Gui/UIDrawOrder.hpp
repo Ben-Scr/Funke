@@ -39,6 +39,7 @@ namespace Funke::UIDrawOrder {
 	{
 		auto uiView = registry.view<RectTransform2DComponent>();
 		if (uiView.size() == 0) return;
+		outOrder.reserve(outOrder.size() + uiView.size());
 
 		// Top-most ancestor per entity, memoized by entity index so shared ancestor chains are walked once.
 		// t_Excluded marks chains with a disabled ancestor; a slot is valid only while its stamp is current.
@@ -72,9 +73,11 @@ namespace Funke::UIDrawOrder {
 			EntityHandle result = entt::null;
 			bool excluded = false;
 			bool resolved = false;
+			bool knownRoot = false;
 			for (int hop = 0; hop < 4096; ++hop) {
 				const size_t slot = memoSlot(cur);
 				if (t_Stamp[slot] == t_Serial) {
+					knownRoot = true;
 					result = t_RootOf[slot];
 					excluded = t_Excluded[slot] != 0;
 					resolved = true;
@@ -93,7 +96,9 @@ namespace Funke::UIDrawOrder {
 				t_RootOf[slot] = result;
 				t_Excluded[slot] = excluded ? 1 : 0;
 			}
-			if (!excluded) t_Roots.push_back(result);
+			// A resolved cache hit already contributed its root on the first walk.
+			if (!excluded && !knownRoot)
+				t_Roots.push_back(result);
 		}
 
 		if (t_Roots.empty()) return;

@@ -2,10 +2,16 @@
 #include "Scripting/NativeScriptHost.hpp"
 #include "Scripting/NativeScript.hpp"
 #include "Scripting/ScriptEngine.hpp"
+#include "Scripting/ScriptSystem.hpp"
+#include "Scripting/ScriptSystemInternal.hpp"
+#include "Scripting/ScriptBuiltInHostsInternal.hpp"
 #include "Core/Log.hpp"
+#include "Serialization/Json.hpp"
 #include "Core/Platform.hpp"
 #include "Core/Time.hpp"
 #include "Scene/Scene.hpp"
+#include "Scene/SceneManager.hpp"
+#include "Scene/ComponentRegistry.hpp"
 #if FUNKE_WITH_2D
 #include "Scripting/ScriptTransform2D.hpp"
 #endif
@@ -77,6 +83,33 @@ namespace Funke {
 		API_GetRotation, API_SetRotation
 	};
 
+	std::string NativeFields::detail::ComponentName(const std::type_info& type) {
+		std::string result;
+		SceneManager::GetComponentRegistryOrBuiltIn().ForEachComponentInfo([&](std::type_index id, const ComponentInfo& info) {
+			if (id == std::type_index(type)) result = info.displayName;
+		});
+		return result;
+	}
+
+	std::string NativeFields::detail::EntityId(const Entity& entity) {
+		if (!entity.IsValid() || !entity.GetScene()) return {};
+		const auto id = entity.GetScene()->GetEntityPersistentID(entity.GetHandle());
+		return id ? std::to_string(id) : std::string();
+	}
+
+	bool NativeFields::detail::ResolveEntity(const NativeScript& script, std::string_view text, Entity& result) {
+		if (text.empty() || text == "0") {
+			result = Entity::Null;
+			return true;
+		}
+		uint64_t id = 0;
+		auto* scene = script.GetScene();
+		EntityHandle handle = entt::null;
+		if (!scene || !ParseNumber(text, id) || !scene->TryResolveEntityRef(id, handle)) return false;
+		result = scene->GetEntity(handle);
+		return true;
+	}
+
 	const NativeEngineAPI& NativeScriptHost::GetEngineAPI() { return s_EngineAPI; }
 
 	namespace {
@@ -140,6 +173,9 @@ namespace Funke {
 
 			std::error_code ec;
 			std::filesystem::remove(shadowPath, ec);
+#ifdef _WIN32
+			std::filesystem::remove(std::filesystem::path(shadowPath).replace_extension(".pdb"), ec);
+#endif
 		}
 
 		// Renamed (was TryInvokeNativeHostCallback) to match what it actually does:
@@ -186,7 +222,7 @@ namespace Funke {
 					for (const auto& entry : std::filesystem::directory_iterator(shadowDirectory, sweepErr)) {
 						if (sweepErr) break;
 						const std::filesystem::path& entryPath = entry.path();
-						if (entryPath == m_LoadedDllPath) {
+						if (entryPath == m_LoadedDllPath || entryPath.extension() != sourcePath.extension()) {
 							continue; // never delete the currently-loaded DLL
 						}
 						const std::string entryStem = entryPath.stem().string();
@@ -195,7 +231,11 @@ namespace Funke {
 							continue;
 						}
 						std::error_code removeErr;
-						std::filesystem::remove(entryPath, removeErr);
+						if (std::filesystem::remove(entryPath, removeErr)) {
+#ifdef _WIN32
+							std::filesystem::remove(std::filesystem::path(entryPath).replace_extension(".pdb"), removeErr);
+#endif
+						}
 						// Best-effort: ignore failures (file still locked by another process).
 					}
 				}
@@ -211,6 +251,13 @@ namespace Funke {
 			return false;
 		}
 
+#ifdef _WIN32
+		const auto symbols = std::filesystem::path(sourcePath).replace_extension(".pdb");
+		if (std::filesystem::is_regular_file(symbols, copyError)) {
+			std::filesystem::copy_file(symbols, std::filesystem::path(shadowPath).replace_extension(".pdb"), copyError);
+			if (copyError) FNK_CORE_WARN_TAG("NativeScriptHost", "Could not stage debugger symbols: {}", copyError.message());
+		}
+#endif
 		void* newDllHandle = nullptr;
 
 		std::string loadError;
@@ -260,17 +307,100 @@ namespace Funke {
 		m_CreateFn = newCreateFn;
 		m_DestroyFn = newDestroyFn;
 		m_HasFn = newHasFn;
+		m_NameFn = reinterpret_cast<NameFn>(getSymbol("FunkeNativeScriptName"));
 		m_DllPath = sourcePath.string();
 		m_LoadedDllPath = shadowPath;
 		++m_LoadGeneration;
+		if (this == &ScriptSystem::GetNativeHost()) ScriptSystemInternal::RestoreNativeObjects();
 
 		FNK_CORE_INFO_TAG("NativeScriptHost", "Loaded native script DLL: {}", sourcePath.string());
 		return true;
 	}
 
+	void NativeScriptHost::LoadLinkedScripts()
+	{
+		if (m_CallbackDepth || m_DestroyingAll) return;
+		UnloadDLL();
+		g_EngineAPI = &s_EngineAPI;
+		m_CreateFn = NativeScriptRegistry::Create;
+		m_HasFn = [](const char* name) { return NativeScriptRegistry::Has(name) ? 1 : 0; };
+		m_DestroyFn = [](NativeScript* script) { delete script; };
+		m_NameFn = NativeScriptRegistry::NameAt;
+		m_DllPath.clear();
+		++m_LoadGeneration;
+		if (this == &ScriptSystem::GetNativeHost()) ScriptSystemInternal::RestoreNativeObjects();
+	}
+
+	std::vector<std::string> NativeScriptHost::RegisteredClasses(std::string_view prefix) const
+	{
+		std::vector<std::string> result;
+		if (m_NameFn) {
+			for (uint32_t i = 0; const char* name = m_NameFn(i); ++i) {
+				if (std::string_view(name).starts_with(prefix)) result.emplace_back(name);
+			}
+		}
+		return result;
+	}
+
+	std::string NativeScriptHost::FieldJson(const std::string& className, const NativeScript* instance)
+	{
+		auto rows = Json::Value::MakeArray();
+		for (const auto& field : GetFieldDefinitions(className)) {
+			auto row = Json::Value::MakeObject();
+			std::string value = field.DefaultValue;
+			if (instance) GetFieldValue(instance, field.Name, value);
+			row.AddMember("name", field.Name);
+			row.AddMember("type", field.Type == PropertyType::ComponentRef ? "component:" + field.ComponentType : std::string(ToString(field.Type)));
+			row.AddMember("displayName", field.DisplayName);
+			row.AddMember("value", value);
+			row.AddMember("tooltip", field.Tooltip);
+			row.AddMember("headerContent", field.Header);
+			row.AddMember("headerSize", field.HeaderSize);
+			row.AddMember("hasSpace", field.Space > 0);
+			row.AddMember("spaceHeight", field.Space);
+			row.AddMember("hasEnabledIf", !field.EnabledIfField.empty());
+			row.AddMember("enabledIfField", field.EnabledIfField);
+			row.AddMember("enabledIfValue", field.EnabledIfValue);
+			if (field.ItemType != PropertyType::None) row.AddMember("itemType", std::string(ToString(field.ItemType)));
+			if (!field.ItemFields.empty()) {
+				row.AddMember("itemType", "object");
+				auto items = Json::Value::MakeArray();
+				for (const auto& [name, type] : field.ItemFields) {
+					auto item = Json::Value::MakeObject();
+					item.AddMember("name", name);
+					item.AddMember("type", std::string(ToString(type)));
+					items.Append(std::move(item));
+				}
+				row.AddMember("itemFields", std::move(items));
+			}
+			row.AddMember("readOnly", field.ReadOnly);
+			row.AddMember("hasClamp", field.HasClamp);
+			row.AddMember("clampMin", field.ClampMin);
+			row.AddMember("clampMax", field.ClampMax);
+			if (field.Enum) {
+				auto options = Json::Value::MakeArray();
+				for (const auto& option : field.Enum->Options) {
+					auto item = Json::Value::MakeObject();
+					item.AddMember("name", option.Name);
+					item.AddMember("value", option.Value);
+					options.Append(std::move(item));
+				}
+				row.AddMember("enumOptions", std::move(options));
+				row.AddMember("enumIsFlags", field.Enum->IsFlags);
+			}
+			rows.Append(std::move(row));
+		}
+		return Json::Stringify(rows);
+	}
+
 	void NativeScriptHost::UnloadDLL()
 	{
 		if (m_CallbackDepth != 0 || m_DestroyingAll) return;
+		if (IsLoaded() && this == &ScriptSystem::GetNativeHost()) {
+			++m_CallbackDepth;
+			ScriptSystemInternal::PrepareNativeObjectReload();
+			--m_CallbackDepth;
+		}
 		DestroyAllInstances();
 		m_FieldDefinitions.clear();
 
@@ -280,6 +410,7 @@ namespace Funke {
 		m_CreateFn = nullptr;
 		m_DestroyFn = nullptr;
 		m_HasFn = nullptr;
+		m_NameFn = nullptr;
 		m_LoadedDllPath.clear();
 		++m_LoadGeneration;
 	}
@@ -327,6 +458,7 @@ namespace Funke {
 		m_LiveInstances.erase(it);
 		++m_CallbackDepth;
 
+		CancelCoroutines(script);
 		TryInvokeOnDestroy(script);
 
 		script->m_Entity = entt::null;
@@ -335,6 +467,86 @@ namespace Funke {
 		if (m_DestroyFn)
 			m_DestroyFn(script);
 		--m_CallbackDepth;
+	}
+
+	uint64_t NativeCoroutines::Run(NativeScript* owner, Coroutine routine) {
+		return ScriptSystem::GetNativeHost().RunCoroutine(owner, std::move(routine));
+	}
+
+	void NativeCoroutines::Cancel(NativeScript* owner, uint64_t id) {
+		ScriptSystem::GetNativeHost().CancelCoroutines(owner, id);
+	}
+
+	struct NativeScriptHost::Routine {
+		NativeScript* Owner;
+		Coroutine Task;
+		bool Running = false;
+	};
+
+	uint64_t NativeScriptHost::RunCoroutine(NativeScript* owner, Coroutine routine) {
+		if (!routine.m_Handle || !IsLiveInstance(owner) || m_DestroyingAll) return 0;
+		const auto id = ++m_LastRoutine;
+		m_Routines.emplace(id, std::make_shared<Routine>(Routine{owner, std::move(routine)}));
+		StepRoutine(id, true, false, 0);
+		return id;
+	}
+
+	void NativeScriptHost::CancelCoroutines(NativeScript* owner, uint64_t id) {
+		// Destructors of locals in a cancelled frame can themselves stop other coroutines.
+		for (auto it = id ? m_Routines.find(id) : m_Routines.begin(); it != m_Routines.end();) {
+			const auto key = it->first;
+			if (it->second->Owner == owner) {
+				auto removed = m_Routines.extract(it);
+			}
+			if (id) break;
+			it = m_Routines.upper_bound(key);
+		}
+	}
+
+	void NativeScriptHost::StepRoutine(uint64_t id, bool initial, bool fixed, float deltaTime) {
+		const auto it = m_Routines.find(id);
+		if (it == m_Routines.end() || it->second->Running) return;
+		// Keep the frame alive if the script stops itself while it is running.
+		struct CallbackGuard {
+			uint32_t& Depth;
+			~CallbackGuard() { --Depth; }
+		} guard{++m_CallbackDepth};
+		auto routine = it->second;
+		auto handle = routine->Task.m_Handle;
+		auto& promise = handle.promise();
+		using Phase = Coroutine::promise_type::Phase;
+		if (!initial && fixed != (promise.Next == Phase::Fixed)) return;
+		if (!initial && promise.Next == Phase::Update && promise.Frames > 1) { --promise.Frames; return; }
+		if (!initial && promise.Next == Phase::Time && (promise.Seconds -= deltaTime) > 0) return;
+		routine->Running = true;
+		try {
+			std::optional<ScriptSystemInternal::ScriptSceneScope> scope;
+			if (auto* scene = routine->Owner->GetScene()) scope.emplace(*scene);
+			if (initial || promise.Next != Phase::Predicate || promise.Predicate()) {
+				promise.Predicate = {};
+				if (m_Routines.contains(id)) handle.resume();
+				if (handle.done()) {
+					m_Routines.erase(id);
+					if (promise.Error) std::rethrow_exception(promise.Error);
+				}
+			}
+		} catch (const std::exception& e) {
+			m_Routines.erase(id);
+			FNK_CORE_ERROR_TAG("NativeScript", "Coroutine {} failed: {}", id, e.what());
+		} catch (...) {
+			m_Routines.erase(id);
+			FNK_CORE_ERROR_TAG("NativeScript", "Coroutine {} failed", id);
+		}
+		routine->Running = false;
+	}
+
+	void NativeScriptHost::PumpCoroutines(bool fixed, float deltaTime) {
+		const uint64_t last = m_LastRoutine;
+		for (auto it = m_Routines.begin(); it != m_Routines.end() && it->first <= last;) {
+			const auto id = it->first;
+			StepRoutine(id, false, fixed, deltaTime);
+			it = m_Routines.upper_bound(id);
+		}
 	}
 
 	void NativeScriptHost::DestroyAllInstances()
@@ -382,6 +594,21 @@ namespace Funke {
 					info.DisplayName = field.DisplayName && *field.DisplayName ? field.DisplayName : field.Name;
 					info.Tooltip = field.Tooltip ? field.Tooltip : "";
 					info.Type = field.Type;
+					info.ItemType = field.ItemType;
+					info.ComponentType = field.GetComponentType ? field.GetComponentType() : (field.ComponentType ? field.ComponentType : "");
+					if (field.Type == PropertyType::ComponentRef && info.ComponentType.empty()) continue;
+					info.Header = field.Header ? field.Header : "";
+					info.HeaderSize = field.HeaderSize;
+					info.Space = field.Space;
+					info.EnabledIfField = field.EnabledIfField ? field.EnabledIfField : "";
+					info.EnabledIfValue = field.EnabledIfValue ? field.EnabledIfValue : "";
+					if (field.GetItemFields) {
+						uint32_t size = 0;
+						const auto* items = field.GetItemFields(&size);
+						if (!items || size > k_MaxNativeFields) continue;
+						for (uint32_t j = 0; j < size; ++j)
+							info.ItemFields.emplace_back(items[j].Name, items[j].Type);
+					}
 					info.ReadOnly = field.ReadOnly || !field.Set;
 					info.HasClamp = field.HasClamp;
 					info.ClampMin = field.ClampMin;
@@ -413,7 +640,7 @@ namespace Funke {
 
 	bool NativeScriptHost::GetFieldValue(const NativeScript* script, const std::string& name, std::string& out) const
 	{
-		if (!script || !m_DllHandle) return false;
+		if (!script || !IsLoaded()) return false;
 		uint32_t count = 0;
 		const auto* fields = script->GetFields(&count);
 		if (!fields || count > k_MaxNativeFields) return false;
@@ -425,7 +652,7 @@ namespace Funke {
 
 	bool NativeScriptHost::SetFieldValue(NativeScript* script, const std::string& name, const std::string& value) const
 	{
-		if (!script || !m_DllHandle || value.size() >= k_MaxNativeFieldBytes) return false;
+		if (!script || !IsLoaded() || value.size() >= k_MaxNativeFieldBytes) return false;
 		uint32_t count = 0;
 		const auto* fields = script->GetFields(&count);
 		if (!fields || count > k_MaxNativeFields) return false;
@@ -440,7 +667,7 @@ namespace Funke {
 	std::unordered_map<std::string, std::string> NativeScriptHost::GetFieldValues(const NativeScript* script) const
 	{
 		std::unordered_map<std::string, std::string> values;
-		if (!script || !m_DllHandle) return values;
+		if (!script || !IsLoaded()) return values;
 		uint32_t count = 0;
 		const auto* fields = script->GetFields(&count);
 		if (!fields || count > k_MaxNativeFields) return values;

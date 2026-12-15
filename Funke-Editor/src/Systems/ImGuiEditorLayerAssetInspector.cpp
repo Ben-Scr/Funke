@@ -65,6 +65,17 @@ namespace Funke {
 					[edit](Entity&, MaterialSurface v) { edit([v](Material& m) { m.Surface = v; }); },
 					Properties::Meta::Tooltip("Transparent blends by the alpha of Base Color, texture and the renderer's Color, "
 						"sorted back to front per object; it does not write depth. Cutout discards alpha below Alpha Cutoff in color and shadows.")),
+				Properties::MakeWith<MaterialTransparency>("Transparency", "Transparency",
+					[current](const Entity&) { return current().Transparency; },
+					[edit](Entity&, MaterialTransparency v) { edit([v](Material& m) { m.Transparency = v; }); },
+					Properties::Meta::Tooltip("Transparent surfaces only. Sorted: one draw per object, back to front. "
+						"Sorted Back Faces First: a Double Sided mesh draws its back faces first (exact for convex meshes). "
+						"Weighted Blended: order independent, no popping for intersecting or nested meshes, but overlapping layers are averaged.")),
+				Properties::MakeWith<TransparentShadowMode>("TransparentShadows", "Transparent Shadows",
+					[current](const Entity&) { return current().TransparentShadows; },
+					[edit](Entity&, TransparentShadowMode v) { edit([v](Material& m) { m.TransparentShadows = v; }); },
+					Properties::Meta::Tooltip("Transparent surfaces only, when the renderer casts shadows. Opaque: a full shadow. "
+						"None: no shadow. Dithered: shadow density follows the alpha.")),
 				Properties::MakeWith<Color>("BaseColor", "Base Color",
 					[current](const Entity&) { return current().BaseColor; },
 					[edit](Entity&, Color v) { edit([v](Material& m) { m.BaseColor = v; }); }),
@@ -148,13 +159,13 @@ namespace Funke {
 				m_PrefabInspector.Close();
 				m_PrefabInspectorPath.clear();
 			}
-			EditorUI::EmptyState("No entity or asset selected", "Select an entity in the Hierarchy or an asset in the Project panel.");
+			EditorUI::EmptyState("No entity or asset selected", "Choose an entity in Entities or an asset in Project.", "pointer");
 			return;
 		}
 
 		std::filesystem::path path(selectedPath);
 		if (!std::filesystem::exists(path)) {
-			EditorUI::EmptyState("No entity or asset selected", "Select an entity in the Hierarchy or an asset in the Project panel.");
+			EditorUI::EmptyState("No entity or asset selected", "Choose an entity in Entities or an asset in Project.", "pointer");
 			return;
 		}
 

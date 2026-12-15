@@ -1,6 +1,7 @@
 #include <pch.hpp>
 #include "Systems/ImGuiEditorLayer.hpp"
 
+#include "Assets/AssetRegistry.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
 #include "Components/General/NameComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
@@ -103,6 +104,31 @@ namespace Funke {
 			outError = "Play mode did not start (script errors, duplicate entity ids or an unsaved project; see `funke editor logs --level warning`)";
 			return false;
 		}
+		return true;
+	}
+
+	bool ImGuiEditorLayer::BridgeApplyPrefab(Scene& scene, EntityHandle entity, bool& outChanged, std::string& outPrefabPath, std::string& outError) {
+		outChanged = false;
+		if (Application::GetIsPlaying()) {
+			outError = "stop Play mode first (`funke editor stop`)";
+			return false;
+		}
+		const EntityHandle root = SceneSerializer::GetPrefabInstanceRoot(scene, entity);
+		if (root == entt::null) {
+			outError = "the entity is not part of a prefab instance";
+			return false;
+		}
+		outPrefabPath = AssetRegistry::ResolvePath(static_cast<uint64_t>(scene.GetPrefabGUID(root)));
+		Json::Value rootOverrides = Json::Value::MakeObject();
+		// The Inspector disables Apply in this case; writing would still refresh every instance.
+		if (!SceneSerializer::HasPrefabInstanceOverrides(scene, root)
+			&& (!SceneSerializer::ComputeInstanceOverrides(scene, root, rootOverrides) || rootOverrides.GetMembers().empty())) return true;
+		PrepareBridgeMutation(scene);
+		if (!ApplyPrefabInstanceToSource(scene, root)) {
+			outError = "the prefab could not be saved (see `funke editor logs --level warning`)";
+			return false;
+		}
+		outChanged = true;
 		return true;
 	}
 
@@ -320,6 +346,7 @@ namespace Funke {
 			const auto& registry = scene->GetRegistry();
 			view3D = Renderer3D::MakePreciseView(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, camera3DEntity),
 				registry.get<Camera3DComponent>(camera3DEntity), static_cast<float>(width) / static_cast<float>(height));
+			view3D->LodViewId = scene->GetEntityPersistentID(camera3DEntity);
 		}
 		if (cameraViewport) {
 			cameraViewport->SetSize(width, height);

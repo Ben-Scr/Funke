@@ -1,4 +1,5 @@
 #include "Systems/LauncherLayer.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
 #include "Core/Application.hpp"
@@ -183,7 +184,7 @@ namespace Funke {
 		}
 
 		setStage("Checking project packages...", 0.10f);
-		const auto packageBuild = FunkeProject::PrepareProjectPackages(project,
+		const auto packageBuild = ProjectTooling::PrepareProjectPackages(project,
 			FunkeProject::GetActiveBuildConfiguration(), "x64", [&](float progress, std::string_view stage) {
 				setStage(std::string(stage), 0.10f + progress * 0.55f);
 			});

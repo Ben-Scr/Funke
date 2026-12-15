@@ -169,6 +169,8 @@ The main attributes:
 
 You can also expose **asset slots** (a texture, audio clip, etc.) using reference types — drag an asset onto the slot in the Inspector. See [Assets](../Assets/Assets.md#referencing-assets-from-c-scripts).
 
+A field can also point at a component or another script on some entity: `public TextRenderer? Label;`, `public PlayerController? Player;`. The Inspector shows a picker listing every entity that has it. When a scene loads, all its scripts are created first, then every saved field is applied, then `OnAwake` runs, so such a field is already set in `OnAwake` no matter which entity comes first. Scene files store it as `"<entity id>:<type>"`, for C# scripts with the identity `type:<Namespace.Class>`.
+
 ---
 
 ## What scripts can do (the API)
@@ -224,6 +226,17 @@ Input.GetGamepadButtonDown(GamepadButton.A);
 Vector2 move = Input.GetLeftStick();              // deadzone applied (Input.GamepadDeadzone)
 float throttle = Input.GetGamepadTrigger(GamepadAxis.RightTrigger); // 0..1
 
+// Which controller sits in a slot. A slot keeps its controller until it is unplugged; the next one takes the
+// first free slot, so a slot index alone does not follow a controller across replugs.
+GamepadDevice? pad = Input.GetGamepadDevice(0);  // InstanceId, Slot, Name, Guid, Serial, Path, VendorId, ProductId
+Input.GamepadConnected += device => Log.Info($"{device.Name} in slot {device.Slot}");
+Input.GamepadDisconnected += device => Log.Info($"slot {device.Slot} free");
+```
+
+Controller identity: `InstanceId` is unique for the whole run and never reused, but a replugged controller gets a new one. `Guid` names the model (bus, vendor, product, version, name), so two identical controllers share it. `Serial` survives replugs and restarts but is empty for most drivers (XInput, many Bluetooth pads); `Path` is driver-specific and can change with the port. Nothing else identifies one physical unit across restarts. Controllers present at startup can connect before scripts load, so read `GetGamepadDevice` for the current state instead of relying on the events alone. For local multiplayer (join on press, unplug/replug back to the same player), use `PlayerInputManager` from the Funke.Input package.
+
+```csharp
+
 // Touchscreens: every finger (the mouse only follows the first one). Track fingers by Id, not by index.
 for (int i = 0; i < Input.TouchCount; i++)
 {
@@ -276,7 +289,9 @@ Entity? hitEntity = Physics2D.OverlapCircle(center, radius);
 RaycastHit2D ground = Physics2D.Raycast(origin, Vector2.Down, 2f, PhysicsLayers.Mask(0, 3));
 ```
 
-Each collider has a **Layer** (what it is) and **Collides With** (what it touches), both set in the Inspector or from code via `GetComponent<BoxCollider2D>().Layer` / `.CollisionMask`. Two colliders interact only when each one's Collides With includes the other's Layer. `IsSensor`, `Friction`, `Bounciness` and `Density` are available on every collider the same way. `Physics2D.Gravity` sets the world gravity; joints (`RevoluteJoint2D`, `PrismaticJoint2D`, `WeldJoint2D`) and multi-path polygon colliders are described in [Physics 2D](../Engine-Core/Physics-2D.md).
+`RaycastHit2D.Entity` is the body that was hit and `RaycastHit2D.Collider` the entity whose collider was hit. They differ only for child colliders of a body with `Rigidbody2D.CompoundChildren`; `Collision2D.Collider`/`OtherCollider` do the same for contacts ([Compound bodies](../Engine-Core/Physics-2D.md#compound-bodies)).
+
+Each collider has a **Layer** (what it is) and **Collides With** (what it touches), both set in the Inspector or from code via `GetComponent<BoxCollider2D>().Layer` / `.CollisionMask`. Two colliders interact only when each one's Collides With includes the other's Layer. `IsSensor`, `Friction`, `Bounciness` and `Density` are available on every collider the same way. `Physics2D.Gravity` sets the world gravity; joints (`RevoluteJoint2D`, `PrismaticJoint2D`, `WeldJoint2D`, `DistanceJoint2D`, `WheelJoint2D`) and multi-path polygon colliders are described in [Physics 2D](../Engine-Core/Physics-2D.md).
 
 **Physics 3D** - ray and shape casts, overlaps and a character controller:
 
@@ -432,6 +447,23 @@ if (song != null) song.Time = 42f;                                 // seek; Leng
 song?.Dispose();                                  // e.g. in OnDestroy; leaving Play mode closes every stream
 ```
 
+**Video files** — `VideoPlayer` plays a video from any path into a texture that an `Image` or `SpriteRenderer` shows, with its sound in sync (the sound is the clock; without it the picture runs on its own). MP4 with H.264/AAC plays everywhere video is supported; other formats depend on the platform decoder: Media Foundation on Windows, MediaCodec on Android. Linux, macOS, iOS and Web have no decoder yet, so `Open` returns null there. Audio-only files (M4A, MP3) play without a texture:
+
+```csharp
+VideoPlayer? video = VideoPlayer.Open(path);     // null if missing or no decoder for the format
+if (video != null)
+{
+    image.Texture = video.Texture;               // updates in place; null for audio-only files
+    video.Play();                                // Pause(), Stop(), Time (seek), Length, Volume, Loop
+}
+// Width/Height/AspectRatio size the image; HasFrame turns true once a frame is in the texture (also after a seek)
+video?.Dispose();                                // e.g. in OnDestroy; leaving Play mode closes every player
+```
+
+`VideoPlayer.OpenAudio(path)` opens only the sound of a file, for example to listen to a downloaded video like a podcast: no picture is decoded and `Texture` is null. With `Audio.PlayInBackground = true` (and the Android build option `backgroundAudio`) players keep playing with the screen off and still report `IsAtEnd`, so a queue can move on to the next file; pair it with `MediaSession` for the notification and lock-screen controls.
+
+Decoding runs on a worker thread per player and keeps a few frames ahead; a seek lands on the key frame before the target and decodes up to it, so the picture follows within a few frames. Android decodes in hardware and converts to RGBA on the CPU, which is fine up to 1080p.
+
 **Music / SFX volume settings** — the **Funke.AudioMixer** package (Package Manager) adds volume groups (`Master` → `Music`, `SFX`, plus your own) with mute, fades, snapshots, saved settings and one-line slider binding:
 
 ```csharp
@@ -501,6 +533,38 @@ DeepLinks.Simulate("kompass://checkin");   // test the handling in the editor or
 - Treat links as user input: anyone can send one. Check the values before acting on them, and never delete or pay from a link without asking the user.
 - While the app runs, Java also sends each link on the `AndroidBridge` channel `funke.deeplinks`.
 - To try it on a phone: `adb shell am start -a android.intent.action.VIEW -d "kompass://checkin"`.
+
+**Phone features** — the system's own share sheet, pickers, camera, location, fingerprint prompt, speech and web view. Android only for now: elsewhere `IsSupported` is `false`, requests return `false` and never call back (`WebView.Open` falls back to the browser). Calls that wait for the user take a callback, which runs on the main thread; a `false` return means nothing opened and the reason is in the log.
+
+```csharp
+Share.Text("Meine Woche: 5 von 7 Tagen", subject: "Wochenrückblick");      // share sheet
+Share.File(csvPath, "text/csv");                                              // sends a copy of the file
+
+FilePicker.Pick(files => Import(files), new[] { "application/pdf" });        // document picker
+FilePicker.PickImages(files => SetAvatar(files[0].Path));                    // photo picker; empty list = canceled
+DeviceCamera.TakePhoto(photo => { if (photo != null) Attach(photo.Path); }, maxSize: 1600);
+
+GeoLocation.RequestPermission(access => { /* None, Approximate or Precise */ });
+GeoLocation.GetCurrent(r => { if (r.Succeeded) ShowNear(r.Position); else Log.Warn(r.Failure.ToString()); });
+
+if (Biometrics.Status == BiometricStatus.Available)
+    Biometrics.Authenticate("Tagebuch entsperren", result => { if (result == BiometricResult.Succeeded) Unlock(); });
+
+TextToSpeech.Speak("Guten Morgen", "de-DE", onDone: result => NextStep());
+WebView.Open("https://example.com/datenschutz", "Datenschutz", onClosed: () => Log.Info("closed"));
+```
+
+| Feature | Build option | Notes |
+|---|---|---|
+| `Share.Text` / `Share.File` | none | The receiving app gets a copy of the file. On desktop, put the text on `Application.ClipboardString` instead. |
+| `FilePicker.Pick` / `PickImages` | none | The user grants access to exactly the picked files; no storage permission. Picked files are copied into the app's cache and deleted after a day, so move what you keep into `Application.PersistentDataPath`. `PickImages` uses the system photo picker on Android 13+. |
+| `DeviceCamera.TakePhoto` | none | The phone's camera app takes the picture. You get an upright JPEG scaled to `maxSize` (0 = full size) in the cache. If you declare `CAMERA` yourself, the user has to grant it first. |
+| `GeoLocation` | `location`: `precise` or `approximate` | Gives one position at a time from the platform location service; no Google Play services and no background tracking. After the timeout the last known position is used (`IsStale`). `GeoPosition.DistanceTo` and `GeoLocation.Distance` return metres. |
+| `Biometrics` | `biometrics: true` | Fingerprint or face on Android 9+, with the device PIN, pattern or password as a fallback on Android 10+ (`allowDeviceCredential`). The app only learns whether the check passed. |
+| `TextToSpeech` | none | Uses the phone's voices; `LanguageMissing` means no voice is installed for that language. |
+| `WebView.Open` | `permissions: "INTERNET"` | Shows http and https pages only. Links to other apps (`mailto:`, `tel:`, store pages) open those apps. Back goes through the page's history and then closes the view. |
+
+These features open separate system screens (picker, camera, web view), so the game is paused until the user comes back.
 
 **Images from bytes** — decode a PNG/JPEG you read yourself (a download, cover art embedded in an MP3) into a texture. Decoding is safe on a worker thread; create the texture on the main thread:
 
@@ -760,9 +824,9 @@ With 2,000 dynamic bodies, reading positions and velocities and writing velociti
 
 On Windows, opening a C++ source or header in Visual Studio uses `NativeScripts/build/<target>-NativeScripts.sln`, separately from the C# solution. If the first native rebuild is still generating that solution, the editor waits in the background for up to 30 seconds before opening it. It never substitutes the C# solution for a missing native solution. If generation fails or takes longer, check the native compilation errors, rebuild scripts, and open the file again. Closing the editor cancels pending waits.
 
-Create a native script with **Asset Browser → Create → Scripting → C++ Script**. The `.cpp` file lives in the selected `Assets/` folder. Double-click it to edit that same file in your configured external editor. Save it, wait for the native compilation indicator to finish, then attach its class with **Add Component** or drag the file onto an entity's Inspector. Press Play to run it. Compiler errors appear in the Console.
+Create a native script with **Asset Browser → Create → C++ Scripting → C++ Script**. The `.cpp` file lives in the selected `Assets/` folder. Double-click it to edit that same file in your configured external editor. Save it, wait for the native compilation indicator to finish, then attach its class with **Add Component** or drag the file onto an entity's Inspector. Press Play to run it. Compiler errors appear in the Console.
 
-A native script inherits from `NativeScript` and registers its class with `REGISTER_SCRIPT`. New scripts include the gameplay umbrella and a source-local namespace directive; the generator supplies empty `Start`, `Update`, `FixedUpdate` and `OnDestroy` callbacks. For example, fill in `Update` like this (2D module):
+A native script inherits from `NativeScript` and registers its class with `REGISTER_SCRIPT`. The generated entity script includes the gameplay umbrella and empty lifecycle callbacks. For example, fill in `Update` like this (2D module):
 
 ```cpp
 #include <Funke/Scripting.hpp>
@@ -821,7 +885,7 @@ Native project setup also creates `.vscode/funke-cpp.code-snippets` if it is abs
 
 Field snippets keep the persistent key as a separate placeholder; retain that key when renaming the C++ member. They use the existing static descriptors, without introducing another reflection or serialization format.
 
-The convenience methods add no instance fields, virtual slots, automatic caches or per-frame work. Component helpers access the registry directly; only an explicit `GetEntity()` constructs an entity handle with its existing lifetime bookkeeping. Native script lookup retains its existing type/name lookup and cast costs. `python scripts/ci/native_convenience_codegen.py --output <directory>` compares 13 representative helpers with explicit operations using MSVC x64 `/O2 /Ob2`, without whole-program optimization. On the tested Windows build their normalized instruction streams match, and compile-time checks verify unchanged `NativeScript` size/alignment. This is evidence for those optimized paths, not a performance guarantee for every compiler, component type or Debug build. The manual `GetEntity` comparison shares the unbound-error diagnostic and spells out the successful scene lookup.
+The component convenience methods add no instance fields, virtual slots, automatic caches or per-frame work. Component helpers access the registry directly; only an explicit `GetEntity()` constructs an entity handle with its existing lifetime bookkeeping. Native script lookup retains its existing type/name lookup and cast costs. `python scripts/ci/native_convenience_codegen.py --output <directory>` compares 13 representative helpers with explicit operations using MSVC x64 `/O2 /Ob2`, without whole-program optimization. On the tested Windows build their normalized instruction streams match, and compile-time checks verify unchanged `NativeScript` size/alignment. This is evidence for those optimized paths, not a performance guarantee for every compiler, component type or Debug build. The manual `GetEntity` comparison shares the unbound-error diagnostic and spells out the successful scene lookup.
 
 The generated CMake target already exports a compile database with Ninja/Makefiles (`NativeScripts/build/compile_commands.json`); Visual Studio uses the generated native solution. Both source roots, `Assets/` and `NativeScripts/Source/`, share the target's includes, C++20 standard and module/ABI definitions. Reconfigure after adding files; the editor's native rebuild does this automatically. Point clangd at that build directory or use the IDE's CMake integration. Completion and definition navigation for `Input`, `KeyCode`, `SceneManager` and `Transform2DComponent` were verified with clangd and VS Code's Microsoft C/C++ extension against generated Windows build configurations. The VS Code checks also covered a new source file and switching between Debug and Release compile databases. Other IDE interfaces were not exercised.
 
@@ -833,22 +897,86 @@ See [native scripting verification](Native-Scripting-Verification.md) for the Ed
 
 Native replacement validates the exported `FunkeNativeScriptAbiVersion` and required create/destroy exports before unloading the current library. A mismatch reports the expected and supplied versions (or the missing export), and instructs you to rebuild the project's `NativeScripts` CMake target with the matching SDK and configuration. The same host diagnostic reaches Editor logs and command-line output. A failed replacement keeps the loaded library, its source path and class configuration; rebuilding a compatible library at that path allows the next reload to succeed without restarting the host. Each failed candidate's shadow copy is removed, and successful replacement/unload removes the prior shadow.
 
-`python scripts/ci/native_abi_boundary_test.py --test-exe <Funke-Engine-Tests> --output <fixture-directory>` builds actual shared libraries and tests old/future/missing ABI, each missing required export, retained configuration, recovery and shadow cleanup. This boundary test passed on Windows x64 Release with ABI 7; it does not replace the broader lifecycle, Inspector or export checks above. `FunkeHasScript` and `FunkeInitialize` retain their existing optional compatibility behavior.
+`python scripts/ci/native_abi_boundary_test.py --test-exe <Funke-Engine-Tests> --output <fixture-directory>` builds actual shared libraries and tests old/future/missing ABI, each missing required export, retained configuration, recovery and shadow cleanup. This boundary test passed on Windows x64 Release with ABI 10; it does not replace the broader lifecycle, Inspector or export checks above. `FunkeHasScript` and `FunkeInitialize` retain their existing optional compatibility behavior.
 
-Inspector fields are optional. Add members and `FNK_NATIVE_FIELDS(...)` inside the class when needed:
+### Inspector fields in C++
+
+Generated projects discover supported public data members automatically. CMake gathers candidate names from project sources and headers. The C++ compiler checks their type and accessibility. Private members, functions and static data stay out of the default Inspector. Const fields are read-only. Fields supplied only by macros or external libraries can require explicit descriptors. Recompile existing native projects against **ABI 10** before loading them.
 
 ```cpp
-float Speed = 1.0f;
-FNK_NATIVE_FIELDS(
-    Funke::NativeFields::Make<&MyScript::Speed>("Speed", "Movement Speed")
-        .WithClamp(0.0, 100.0).WithTooltip("Units per second"))
+struct Movement { float Gain = 2.5f; int Steps = 3; };
+struct Slot { int Rank = 1; std::string Label; };
+
+class Mover : public NativeScript {
+    int DebugLevel = 0;
+public:
+    bool Enabled = true;
+    Movement Config;
+    float Speed = 4;
+    std::vector<Slot> Slots;
+    std::vector<std::vector<int>> Levels;
+    std::map<std::string, float> Weights;
+    int Transient = 0;
+
+    FNK_NATIVE_OVERRIDES(
+        NativeFields::Make<&Mover::Speed>("Speed", "Movement speed")
+            .WithHeader("Movement").WithSpace(6).WithClamp(0, 100)
+            .WithTooltip("Units per second").EnabledIf("Enabled"),
+        FNK_NATIVE_FIELD(Mover, DebugLevel).AsReadOnly(),
+        NativeFields::Hide("Transient"))
+};
+REGISTER_SCRIPT(Mover)
 ```
 
-`FNK_NATIVE_FIELDS(...)` takes one or more `NativeFields::Make<&Class::Member>("stableName", "Display Name")` descriptors. Exposed values can be edited in the Inspector and saved with scenes and prefabs. Keep the stable name when renaming a C++ member to preserve saved values. Supported member types include booleans, integers, floating-point numbers, `std::string`, enums, GLM float/integer vectors and `Funke::Color`. Use `.AsReadOnly()` for a displayed value that should not be edited. Fields are registered explicitly; arbitrary C++ members are not reflected automatically.
+Use `FNK_NATIVE_OVERRIDES` in the public section to add a private member, adjust a field by its key or hide a public member. `FNK_NATIVE_FIELDS(...)` keeps its original behavior and defines the entire field list. With explicit fields, retain the stored key when renaming a member. Set `FUNKE_NATIVE_AUTO_FIELDS=OFF` for desktop projects that use only explicit declarations.
+
+Supported fields include booleans, integers, floats, doubles, strings, enums, GLM float and integer vectors and `Funke::Color`. Nested aggregate fields use dotted paths such as `Config.Gain` and appear in collapsible groups. Use `std::vector<T>` for scalar lists or rows of plain structs with scalar fields. Struct rows use alphabetical column order. Changing the row schema requires migrating saved rows. For nested lists and string-keyed dictionaries, use `std::vector<std::vector<T>>`, `std::map<std::string, T>` or `std::unordered_map<std::string, T>` with scalar values. C++ value containers represent null rows and strings as empty values.
+
+The Editor Bridge accepts JSON arrays for lists, objects for struct rows, arrays of arrays for nested lists and key/value pairs such as `[["blue",1.5],["green",0.125]]` for dictionaries. A malformed row or duplicate dictionary key rejects the edit.
+
+An `Entity Target = Entity::Null;` field shows an entity picker. `ComponentRef<Transform2DComponent> Location;` and `ComponentRef<OtherScript> Other;` filter the picker by component or registered C++ script. Check a reference before accessing it. It resolves the current instance on access, including after scripts have been recreated. For a string-backed component picker use `NativeFields::Component<&Mover::Target>("Target", "cpp:OtherScript")` with a string member named `Target`.
+
+### C++ coroutines and debugging
+
+A coroutine starts immediately and then resumes on the engine's Update or FixedUpdate pump. The owner can call `StopCoroutine(id)` or `StopAllCoroutines()`. Teardown and native reload discard suspended frames before unloading the library.
+
+```cpp
+Coroutine SpawnSequence() {
+    co_await WaitForNextFrame{};
+    co_await WaitForFrames{3};
+    co_await WaitForFixedUpdate{};
+    co_await WaitForSeconds{0.5f};  // scaled time
+    co_await WaitUntil{[this] { return Enabled; }};
+    Print("Ready");
+}
+void Start() override { RunCoroutine(SpawnSequence()); }
+```
+
+Use member coroutine functions so their arguments and object lifetime are clear. A coroutine does not extend the lifetime of references to local variables. External async operations and .NET cancellation tokens are separate from this scheduler.
+
+The generated desktop editor target emits debugger symbols by default. Windows stages the PDB alongside each loaded DLL copy. Use Visual Studio's native Attach to Process, or install the VS Code C/C++ extension and select **Funke C++: Attach to Editor** with the correct editor process. Existing `.vscode/launch.json` files are preserved, so projects with custom configurations need their own attach entry. Use `-DFUNKE_NATIVE_DEBUG_SYMBOLS=OFF` to restore the normal compiler optimization flags on editor builds. Export profiles retain their own optimization settings.
 
 Saving native source or header changes triggers an incremental CMake build and DLL reload when automatic recompilation is enabled. The Editor Bridge command `funke editor recompile --project <project>` also rebuilds both C# and C++ scripts. A successful reload recreates script instances; `Start()` runs again in Play mode. Registered field values can be restored, but other C++ object state is recreated. A failed build leaves the previous library available and reports the error. Renaming or moving a `.cpp` asset keeps its registered class name, so existing scene attachments remain valid.
 
-C++ scripts provide `Start`, `Update`, `FixedUpdate` and `OnDestroy`; C# collision, enable/disable and application callbacks are not part of this native lifecycle. Put scene access, resource acquisition and other game initialization in `Start()`. The editor may construct a temporary instance to inspect its fields without invoking lifecycle callbacks.
+Entity scripts receive `OnAwake`, `OnEnable`, `Start`, `Update`, `FixedUpdate`, `OnDisable` and `OnDestroy`. Saved fields are applied before `OnAwake`. Initialization code can use the scene in `OnAwake` or `Start`. The Inspector can construct a temporary instance to read field defaults, so keep constructors free of gameplay side effects. An enabled instance also receives `OnApplicationStart`, `OnApplicationPaused`, `OnApplicationQuit` and `OnApplicationFocus(bool)` when the engine broadcasts those events.
+
+For physics, override `OnCollisionEnter2D(const ScriptHostContact& contact)` or `OnTriggerStay3D(const ScriptHostContact& contact)`. Both dimensions support Enter, Stay and Exit for collisions and triggers. The contact carries the script-facing IDs `Self`, `Other`, `A` and `B` (2D also `SelfCollider` and `OtherCollider`, the colliders that touched), point coordinates `X/Y/Z` and available normal components. Copy needed values before the callback returns.
+
+### C++ editor templates
+
+| Asset Browser template | Registration | Where to use it |
+|---|---|---|
+| C++ Script | `REGISTER_SCRIPT(Player)` | Attach to an entity or prefab |
+| Script Component | `REGISTER_SCRIPT(Health)` | An attached script with an editable field and no generated callbacks |
+| SceneSystem | `REGISTER_SCENE_SYSTEM(Weather)` | Add to a scene's systems and edit its fields in the Inspector |
+| GlobalSystem | `REGISTER_GLOBAL_SYSTEM(Score)` | Enable in Project Settings under Global Systems |
+| DataAsset | `REGISTER_DATA_ASSET(EnemyStats)` | Compile, then create an instance from Create → Data Assets |
+| EditorWindow | `REGISTER_EDITOR_WINDOW(InspectorTool)` | Open from Tools. Derive from `NativeEditorWindow` and implement `OnGUI(const EditorGuiBackend&)` |
+| Empty C++ Script | None | Write a helper or a custom declaration |
+
+Scene systems have a scene and no entity. Global systems and data assets have neither. `LoadNativeDataAsset(guid)` loads the registered instance and returns a borrowed `NativeScript*`. Reacquire it after a reload or unload. An authored data asset or system field is replayed on replacement. Window instances are recreated on the next draw. Use the generated bootstrap or provide `FunkeNativeScriptName(uint32_t)` in a customized export shim to enumerate windows and data asset classes.
+
+Use `FNK_NATIVE_FIELD(Player, Speed)` inside `FNK_NATIVE_FIELDS` for a field whose key matches its member name. A `std::vector<std::string>` appears as a string list. Bind a string to a picker with `NativeFields::Reference<&Player::Target, PropertyType::EntityRef>("Target")`. Supported picker types are `EntityRef`, `PrefabRef`, `TextureRef`, `AudioRef`, `FontRef`, `SceneRef` and `AssetRef`. The string preserves the serialized reference, including prefab or texture-slice qualifiers. Use the same string-backed descriptor with `PropertyType::Graph` for the curve editor. A Script Component uses the native script lifecycle and storage, separate from a custom ECS component registered in engine code.
 
 For component access kept between calls, use `ComponentRef<T>`. Raw pointers and references returned by `GetComponent`, `TryGetComponent` or `AddComponent` can become invalid after structural changes. EnTT owning groups may move components when another component is added, even while the original entity remains alive. A cached transform pointer can then refer to a different entity's transform.
 
@@ -894,7 +1022,7 @@ Script and managed-component class names must be unique on each entity, includin
 
 Native builds require CMake, a compatible desktop C++ compiler and matching Funke engine headers/libraries. `FUNKE_DIR` selects the engine root when it cannot be found from the project. On Windows the editor can also find CMake bundled with Visual Studio's C++ tools; `FUNKE_CMAKE_PATH` can override its location. `NativeScripts/Source/` remains available for manually maintained sources, while newly created assets compile directly from `Assets/` without a second editable copy. The native library uses the same build configuration as its engine.
 
-Desktop game builds compile and include the native-script library. Mobile and Web exports with native scripts are currently rejected with an explicit error; they require a different static integration path.
+Desktop game builds compile the script library for the host desktop. Android, Web and Apple platform packages advertising `nativeScripts = "1"` compile the project's translation units into the player with the target toolchain. Static exports use the generated engine CMake integration, so custom desktop-only link directives in `NativeScripts/CMakeLists.txt` need equivalent platform integration. Use the Source SDK and current platform packages. The experimental visionOS package requires the iOS package, a Mac with the visionOS SDK, and C# disabled. It has no Bolt AOT backend. See [Building and Shipping](../Editor/Building-and-Shipping.md).
 
 ---
 
@@ -1046,7 +1174,7 @@ Built-in C# component wrappers are grouped by area under `Funke-ScriptCore/Sourc
 | `Scene/Components2D.cs` | 2D transform, sprite/text/terrain rendering, camera and particles, with their related enums. |
 | `Scene/Components3D.cs` | 3D transform, mesh rendering, camera, lights and particles, with their related enums. |
 | `Scene/ComponentsPhysics2D.cs` | 2D rigidbody, colliders and joints, with their related enums. |
-| `Scene/ComponentsPhysics3D.cs` | 3D rigidbody, colliders and character controller, with their related enums. |
+| `Scene/ComponentsPhysics3D.cs` | 3D rigidbody, colliders, character controller and joints, with their related enums. |
 | `Scene/ComponentsAudio.cs` | Audio source. |
 | `UI/UIComponents.cs` | UI components (`Funke.UI` namespace). |
 | `Animation/Animator.cs` | Animator and its animation API. |

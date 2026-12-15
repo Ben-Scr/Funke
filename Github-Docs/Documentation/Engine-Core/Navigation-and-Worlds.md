@@ -205,6 +205,13 @@ The grid package above addresses AIN-002. The managed behavior-tree runtime addr
 - **Memory:** new loads wait when the budget is reached; chunks kept only by the unload margin are evicted first; waiting chunks are reported (`Stats.OverBudget`, one `Warning`).
 
 Checked on Windows: 13,673 headless checks, including a drive across more than 170 chunk borders with randomly late results, and an exported game with 36 chunk scenes (41 activations, 35 unloads, at most 2 loads at once and 13 scenes loaded, only the start chunks left after a teleport back). Limits are counts and bytes, not frame-time guarantees; no frame-time claim is made. Not included: movement-direction priority, LOD, saving changed chunks, floating origin, several focus points. Install from disk; not a published registry release.
+
+## Geometric LOD measurement
+
+On 14 December 2026 the Windows Release GPU test `GPU geometric LOD and particle render modes` used 128 [Mesh Renderers](3D.md#geometric-lod) at 128 × 128 on a Radeon RX 7800 XT with D3D12. All objects were visible, with debug colors on and shadows off. A sphere at 5 units submitted 131,072 triangles across the group. A cube at 12 units submitted 1,536. Both levels used one instanced draw. Two cameras at 10 units kept different levels after approaching from opposite sides of the 9–11 unit band.
+
+In 15 warm trials the median CPU time inside `RenderScene` was 36.7 µs when all objects switched from near to far and 36.5 µs for the following steady far view. The test read back each frame outside that interval. The small difference is within timing noise. The measured benefit is the reduction in submitted triangles. Actual GPU time depends on the assets, materials and screen coverage.
+
 ## Streaming, LOD, persistence and coordinates
 
 | Capability | Concrete implementation | Boundary / remaining evidence |

@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 MANIFEST = "FunkeSDK.json"
 SCRIPT_CORE_FILES = ("Funke-ScriptCore.dll", "Funke-ScriptCore.deps.json", "Funke-ScriptCore.runtimeconfig.json")
 HEADER_SUFFIXES = {".h", ".hpp", ".hh", ".hxx", ".inl", ".ipp", ".tpp", ".inc"}
+NATIVE_CATALOG = "Funke-Engine/src/Scripting/NativeMembers.cmake"
 NATIVE_ROOTS = {"Funke-Engine", "External", "bin"}
 RUNTIME_VARIANTS = {
     "2d", "3d", "nomodules",
@@ -40,7 +41,22 @@ RUNTIME_LICENSES = (
     "magic_enum/LICENSE", "miniaudio/LICENSE", "spdlog/LICENSE", "stb/LICENSE", "Tracy/LICENSE",
     "Dawn/LICENSE", "concurrentqueue/LICENSE.md", "RapidXML/LICENSE.txt", "Fonts/LICENSES.md",
     "DotNet/LICENSE.txt", "DotNet/ThirdPartyNotices.txt", "Premake/LICENSE.txt", "Dawn-Third-Party/abseil-cpp/LICENSE",
+    "Unicode/UNICODE-LICENSE.txt", "MD4C/LICENSE.md", "LZ4/LICENSE",
+    "Fonts/OFL-1.1.txt", "Fonts/OFL-Rubik.txt", "Fonts/OFL-NotoSansCJK.txt",
+    "Premake/Lua-LICENSE.txt", "Premake/curl-COPYING.txt", "Premake/zlib-LICENSE.txt",
+    "Premake/libzip-LICENSE.txt", "Premake/mbedtls-LICENSE.txt",
 )
+
+
+def is_native_include(relative: Path) -> bool:
+    return relative.suffix.lower() in HEADER_SUFFIXES or relative.as_posix() == NATIVE_CATALOG
+
+
+def is_runtime_variant(variant: str) -> bool:
+    if not variant.startswith("v2-"):
+        return variant in RUNTIME_VARIANTS
+    world = variant.removesuffix("-notextshaping").removesuffix("-nobolt").removesuffix("-nocsharp")
+    return world in RUNTIME_VARIANTS or (world == "v2-all" and world != variant)
 
 
 def required_licenses(platform: str) -> tuple[str, ...]:
@@ -81,9 +97,12 @@ def require_directory(root: Path, relative: str) -> None:
         raise ValueError(f"SDK directory missing: {relative}")
 
 
-def validate_runtime(sdk: Path, relative: str, platform: str) -> None:
+def validate_runtime(sdk: Path, relative: str, platform: str, *, variant: str = "") -> None:
     runtime = contained_path(sdk, relative)
+    managed = "-nocsharp" not in variant
     for name in (*PLATFORMS[platform], *SCRIPT_CORE_FILES):
+        if not managed and (name in SCRIPT_CORE_FILES or name == "nethost.dll"):
+            continue
         require_file(runtime, name)
     require_directory(runtime, "FunkeAssets")
     for name in required_licenses(platform):
@@ -127,12 +146,12 @@ def validate_sdk(sdk: Path, *, require_runtimes: bool = True, require_binary: bo
     if not isinstance(variants, dict):
         raise ValueError("Invalid SDK runtimeVariants")
     for variant, configurations in variants.items():
-        if variant not in RUNTIME_VARIANTS or not isinstance(configurations, dict):
+        if not is_runtime_variant(variant) or not isinstance(configurations, dict):
             raise ValueError("Invalid SDK runtime variant")
         for configuration, relative in configurations.items():
             if configuration not in ("Development", "Release", "Debug"):
                 raise ValueError("Invalid SDK runtime variant configuration")
-            validate_runtime(sdk, relative, platform)
+            validate_runtime(sdk, relative, platform, variant=variant)
     for name in SCRIPT_CORE_FILES:
         require_file(sdk, "Funke-ScriptCore/" + name)
     if require_templates:
@@ -146,7 +165,7 @@ def validate_sdk(sdk: Path, *, require_runtimes: bool = True, require_binary: bo
         if os.path.lexists(sdk / forbidden):
             raise ValueError(f"Source-build dependency present in SDK: {forbidden}")
     if capabilities["nativeDevelopment"]:
-        for relative in NATIVE_HEADERS:
+        for relative in (*NATIVE_HEADERS, NATIVE_CATALOG):
             require_file(sdk, relative)
         libraries = list((sdk / "bin").glob(f"*-{platform}-{manifest['architecture']}/Funke-Engine"))
         library_name = "Funke-Engine.lib" if platform == "windows" else PLATFORMS[platform][1]
@@ -160,7 +179,7 @@ def validate_sdk(sdk: Path, *, require_runtimes: bool = True, require_binary: bo
     for owned in ("Funke-Engine", "External"):
         for path in (sdk / owned).rglob("*"):
             contained_path(sdk, path.relative_to(sdk).as_posix())
-            if path.is_file() and path.suffix.lower() not in HEADER_SUFFIXES:
+            if path.is_file() and not is_native_include(path.relative_to(sdk)):
                 raise ValueError(f"Native SDK contains a non-header source file: {path.relative_to(sdk)}")
     return manifest
 

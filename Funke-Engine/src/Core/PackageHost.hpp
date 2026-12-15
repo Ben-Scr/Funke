@@ -47,6 +47,14 @@ namespace Funke {
 		FUNKE_API void UnloadNativeModule(void* module);
 		FUNKE_API std::filesystem::path GetNativePackageAbiMetadataPath(
 			const std::filesystem::path& packageLibrary);
+		// Reads only the PE/ELF/Mach-O header. Empty when it matches this process or names no known format (the OS
+		// loader decides those); otherwise why the binary can never load here.
+		FUNKE_API std::string DescribeNativeLibraryArchitectureMismatch(const std::filesystem::path& library);
+		// The loaded Funke-Engine library whose SHA-256 engine_cpp sidecars must name (GetModuleFileName on Windows,
+		// dladdr on Linux/macOS). Empty on platforms that link packages statically.
+		FUNKE_API std::filesystem::path GetRunningEngineLibraryPath(std::string* outSha256 = nullptr,
+			std::string* outError = nullptr);
+		// Architecture first, then the .funkeabi sidecar; nothing from the library runs.
 		FUNKE_API bool ValidateNativePackageCompatibility(
 			const std::filesystem::path& packageLibrary,
 			std::string_view runningEngineSha256,
@@ -67,6 +75,10 @@ namespace Funke {
 		// (shipped games stage only the DLLs) in project.json order. Blocked packages are left out.
 		FUNKE_API std::vector<std::string> BuildNativeLoadOrder(const PackageResolution& resolution,
 			const std::vector<std::string>& requested, const std::vector<PackageManifest>& manifests);
+		// Where a shipped game keeps its native packages: <exe dir>/Packages, preceded inside a macOS app bundle
+		// (<Name>.app/Contents/MacOS) by Contents/Resources/Packages, where the macOS export puts them.
+		FUNKE_API std::vector<std::filesystem::path> GetShippedPackageDirectories(
+			const std::filesystem::path& executableDir);
 		// An empty runningEngineSha256 only reports packages without any native build.
 		FUNKE_API std::vector<std::string> FindStaleProjectNativePackages(const FunkeProject& project,
 			std::string_view configuration, std::string_view runningEngineSha256);

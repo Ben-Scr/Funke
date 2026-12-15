@@ -1,0 +1,201 @@
+{
+  "schema": 1,
+  "engineVersion": "2026.1.0-beta.1",
+  "contract": "Release-Compatibility.md",
+  "note": "Only the directions listed here are promised. Every case is executed or located by the engine doctest 'Release compatibility matrix cases hold' (Tests/Funke-Engine-Tests/src/ReleaseCompatibilityTests.cpp).",
+  "cases": [
+    {
+      "id": "project-format-1-upgrade",
+      "area": "project",
+      "direction": "allowed",
+      "from": "project.json format 1 written by the 2026.1.0-beta.1 editor",
+      "to": "current project format",
+      "check": "project-migrate",
+      "fixture": "Tests/Fixtures/ReleaseCompatibility/Projects/Format1",
+      "fromFormat": 1,
+      "source": "Generic Empty project created with the 2026.1.0-beta.1 editor (copied verbatim)"
+    },
+    {
+      "id": "project-unversioned-upgrade",
+      "area": "project",
+      "direction": "allowed",
+      "from": "unversioned project.json (format 0) from the Index-era editor",
+      "to": "current project format",
+      "check": "project-migrate",
+      "fixture": "Tests/Fixtures/ReleaseCompatibility/Projects/Unversioned",
+      "fromFormat": 0,
+      "source": "Generic test project created before projectFormatVersion existed (copied verbatim)"
+    },
+    {
+      "id": "project-newer-format",
+      "area": "project",
+      "direction": "forbidden",
+      "from": "project.json with a format newer than this editor",
+      "check": "project-reject",
+      "fixture": "Tests/Fixtures/ReleaseCompatibility/Projects/FutureFormat",
+      "expectReason": "newer than this Editor supports"
+    },
+    {
+      "id": "scene-prefab-documents",
+      "area": "scene",
+      "direction": "allowed",
+      "from": "unversioned, version 0 and version 1 scenes and prefabs; binary storage 0 and 1",
+      "check": "existing-test",
+      "tests": [ "Archived version one scene upgrades identities without changing its asset reference" ],
+      "evidence": "EDT-019, Engine-Core/Scenes.md#format-compatibility"
+    },
+    {
+      "id": "scene-prefab-newer-format",
+      "area": "scene",
+      "direction": "forbidden",
+      "from": "future, negative or malformed scene/prefab versions",
+      "check": "existing-test",
+      "tests": [
+        "Unsupported scene and prefab versions cannot replace existing files",
+        "Newer scene format is rejected without replacing current content",
+        "Newer binary scene format is rejected without replacing current content"
+      ],
+      "evidence": "EDT-019"
+    },
+    {
+      "id": "package-manifest-without-engine-range",
+      "area": "package-manifest",
+      "direction": "allowed",
+      "from": "published Funke.Tilemap2D 0.2.1 (no engine range)",
+      "check": "package-resolve",
+      "fixture": "Tests/Fixtures/ReleaseCompatibility/Manifests/Funke.Tilemap2D",
+      "package": "Funke.Tilemap2D",
+      "engine": "current"
+    },
+    {
+      "id": "package-manifest-engine-range-on-beta",
+      "area": "package-manifest",
+      "direction": "allowed",
+      "from": "published Funke.Lighting2D 0.1.1 (engine >=2026.1.0) on a 2026.1.0 prerelease engine",
+      "check": "package-resolve",
+      "fixture": "Tests/Fixtures/ReleaseCompatibility/Manifests/Funke.Lighting2D",
+      "package": "Funke.Lighting2D",
+      "engine": "2026.1.0-beta.1"
+    },
+    {
+      "id": "package-manifest-older-engine",
+      "area": "package-manifest",
+      "direction": "forbidden",
+      "from": "published Funke.Lighting2D 0.1.1 (engine >=2026.1.0) on an older engine",
+      "check": "package-resolve",
+      "fixture": "Tests/Fixtures/ReleaseCompatibility/Manifests/Funke.Lighting2D",
+      "package": "Funke.Lighting2D",
+      "engine": "2025.12.0",
+      "expectReason": "needs engine"
+    },
+    {
+      "id": "package-index-era-manifest",
+      "area": "package-manifest",
+      "direction": "forbidden",
+      "from": "published Index.Tilemap2D 0.2.0 (index-package.lua, before the Funke rename)",
+      "check": "package-not-discovered",
+      "fixture": "Tests/Fixtures/ReleaseCompatibility/Manifests/Index.Tilemap2D",
+      "migration": "Install the Funke-named release of the package (Funke.Tilemap2D) instead."
+    },
+    {
+      "id": "native-package-other-engine-binary",
+      "area": "native-package",
+      "direction": "forbidden",
+      "from": "registry prebuilt Pkg.Funke.Tilemap2D.Native.dll 0.2.2 (registry commit c0cd990) with its .funkeabi",
+      "check": "native-reject-before-load",
+      "fixture": "Tests/Fixtures/ReleaseCompatibility/Prebuilt/Funke.Tilemap2D",
+      "package": "Funke.Tilemap2D",
+      "platform": "Windows-x64",
+      "expectReason": "different Funke-Engine binary"
+    },
+    {
+      "id": "native-package-wrong-architecture",
+      "area": "native-package",
+      "direction": "forbidden",
+      "from": "32-bit x86 Windows DLL with a valid standalone_c sidecar",
+      "check": "native-reject-before-load",
+      "fixture": "system:SysWOW64/version.dll",
+      "package": "Game.WrongArchitecture",
+      "platform": "Windows-x64",
+      "expectReason": "built for x86"
+    },
+    {
+      "id": "native-package-other-engine-binary-linux",
+      "area": "native-package",
+      "direction": "forbidden",
+      "from": "Linux x64 package library whose .funkeabi names the engine binary of the archived registry Funke.Tilemap2D 0.2.2 build",
+      "check": "native-reject-before-load",
+      "fixture": "synthetic:x64",
+      "sidecar": [ "schema=1", "boundary=engine_cpp", "engine_sha256=c5af8fb1dfea92b4d44db2da1252e0d0896883bb367790e2395f6c2d55d9be21" ],
+      "package": "Game.OtherEngine",
+      "platform": "Linux-x64",
+      "expectReason": "different Funke-Engine binary"
+    },
+    {
+      "id": "native-package-wrong-architecture-linux",
+      "area": "native-package",
+      "direction": "forbidden",
+      "from": "Linux arm64 ELF library with a valid standalone_c sidecar on an x64 engine",
+      "check": "native-reject-before-load",
+      "fixture": "synthetic:arm64",
+      "sidecar": [ "schema=1", "boundary=standalone_c" ],
+      "package": "Game.WrongArchitecture",
+      "platform": "Linux-x64",
+      "expectReason": "built for arm64"
+    },
+    {
+      "id": "native-package-other-engine-binary-macos",
+      "area": "native-package",
+      "direction": "forbidden",
+      "from": "macOS arm64 package library whose .funkeabi names the engine binary of the archived registry Funke.Tilemap2D 0.2.2 build",
+      "check": "native-reject-before-load",
+      "fixture": "synthetic:arm64",
+      "sidecar": [ "schema=1", "boundary=engine_cpp", "engine_sha256=c5af8fb1dfea92b4d44db2da1252e0d0896883bb367790e2395f6c2d55d9be21" ],
+      "package": "Game.OtherEngine",
+      "platform": "macOS-arm64",
+      "expectReason": "different Funke-Engine binary"
+    },
+    {
+      "id": "native-package-wrong-architecture-macos",
+      "area": "native-package",
+      "direction": "forbidden",
+      "from": "macOS x64 Mach-O library with a valid standalone_c sidecar on an arm64 engine",
+      "check": "native-reject-before-load",
+      "fixture": "synthetic:x64",
+      "sidecar": [ "schema=1", "boundary=standalone_c" ],
+      "package": "Game.WrongArchitecture",
+      "platform": "macOS-arm64",
+      "expectReason": "built for x64"
+    },
+    {
+      "id": "native-package-same-engine-binary",
+      "area": "native-package",
+      "direction": "allowed",
+      "from": "native package whose .funkeabi names the running Funke-Engine binary, or a standalone_c package",
+      "check": "existing-test",
+      "tests": [
+        "PackageHost accepts native packages built against the running engine",
+        "PackageHost keeps standalone C packages independent from the engine fingerprint"
+      ]
+    },
+    {
+      "id": "native-script-abi",
+      "area": "native-script",
+      "direction": "forbidden",
+      "from": "native script DLL with an old, future or missing native-script ABI version",
+      "check": "existing-test",
+      "tests": [ "Native ABI rejects incompatible replacements and recovers in the same host" ],
+      "evidence": "EDT-011, Scripting/Scripting.md#native-c-scripts"
+    }
+  ],
+  "separateContracts": [
+    {
+      "id": "game-savedata",
+      "owner": "game",
+      "doc": "../Scripting/Scripting.md",
+      "evidence": "EDT-020",
+      "tests": [ "VersionedSaveMigratesInOrderAndPersistsOnlyOnRequest", "FailedMigrationPreservesSlotAndDoesNotPublishValue" ],
+      "note": "SaveData schemaVersion belongs to the game and is independent of engine, project and package versions."
+    }
+  ]
+}

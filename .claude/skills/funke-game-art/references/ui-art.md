@@ -1,6 +1,6 @@
 # UI art for Funke games
 
-Ground truth: `Funke-Engine/src/Gui/NineSlice.hpp`, `Gui/GuiRenderer.cpp` (9-slice/tiled drawing), `Serialization/SceneSerializerDeserialize.cpp` (Image keys), `Graphics/Text/Font.cpp` + `FontManager.cpp` (fonts), `Project/FunkeProject.cpp` (UI scale). Proven pipelines: MarbleSky (`Tools/generate_art.py`, `ui_kit.py`, `ui2.py`, `Planning/Style-Guide.md` → UI), Mindcraft (`Tools/pixel_ui.py`, `ui_kit.py`, `DesignLanguage.md` §4–5). Widget behaviour (events, layout groups): `funke-game-ui`.
+Ground truth: `Funke-Engine/src/Gui/NineSlice.hpp`, `Gui/GuiRenderer.cpp` (9-slice/tiled drawing), `Serialization/SceneSerializerDeserializeEntity.cpp` (Image keys), `Graphics/Text/Font.cpp` + `FontManager.cpp` (fonts), `Project/FunkeProject.cpp` (UI scale). Proven pipelines: MarbleSky (`Tools/generate_art.py`, `ui_kit.py`, `ui2.py`, `Planning/Style-Guide.md` → UI), Mindcraft (`Tools/pixel_ui.py`, `ui_kit.py`, `DesignLanguage.md` §4–5). Widget behaviour (events, layout groups): `funke-game-ui`.
 
 ## The kit: one generator, one family
 

@@ -1,6 +1,6 @@
 # Engine Modules
 
-World rendering, physics and the two script languages are separate optional modules. A project's `modules` selection activates compiled features; it cannot add code missing from the installed engine.
+World rendering, physics, the two script languages and complex text shaping are separate optional modules. A project's `modules` selection activates compiled features; it cannot add code missing from the installed engine.
 
 | Module | Features | Requires |
 | --- | --- | --- |
@@ -10,21 +10,24 @@ World rendering, physics and the two script languages are separate optional modu
 | `Funke.Physics3D` | Jolt bodies, colliders, queries, events and interpolation | `Funke.3D` |
 | `Funke.Scripting.CSharp` | C# scripts, C# Data Assets and packages with a C# layer | Core |
 | `Funke.Scripting.Bolt` | [Bolt scripts](../Scripting/Bolt.md) | Core |
+| `Funke.TextShaping` | [Text shaping](../Assets/Text-Shaping.md) with HarfBuzz and SheenBidi: ligatures, Arabic, Hebrew and Indic scripts, right-to-left text. Off in new projects | Core |
 
 UI, audio, input, assets, native C++ scripts and the general fixed-update lifecycle remain available without world physics or a script language. See [Script languages](#script-languages) for what the two scripting modules switch off. `modules: []` selects the Application/UI runtime, not the separate minimal `core` build profile. Each dimension can be absent, present without physics, or present with physics: nine combinations in total. Selecting physics automatically includes its dimension; selecting a dimension does not enable physics.
 
 ## Project selection and migration
 
-New projects use project format **3** and explicitly store `modules`, including the script languages. These are excerpts of `project.json`; each row describes a separate project:
+New projects use project format **4** and explicitly store `modules`, including the script languages and `Funke.TextShaping` when it is on. These are excerpts of `project.json`; each row describes a separate project:
 
 | Project | `projectFormatVersion` | `modules` |
 | --- | --- | --- |
-| 2D rendering with C# and Bolt | 3 | `["Funke.2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt"]` |
-| 2D with physics, C# only | 3 | `["Funke.2D", "Funke.Physics2D", "Funke.Scripting.CSharp"]` |
-| 3D rendering, Bolt only | 3 | `["Funke.3D", "Funke.Scripting.Bolt"]` |
-| 3D with physics, no script language | 3 | `["Funke.3D", "Funke.Physics3D"]` |
+| 2D rendering with C# and Bolt | 4 | `["Funke.2D", "Funke.Scripting.CSharp", "Funke.Scripting.Bolt"]` |
+| 2D with physics, C# only, Arabic text | 4 | `["Funke.2D", "Funke.Physics2D", "Funke.Scripting.CSharp", "Funke.TextShaping"]` |
+| 3D rendering, Bolt only | 4 | `["Funke.3D", "Funke.Scripting.Bolt"]` |
+| 3D with physics, no script language | 4 | `["Funke.3D", "Funke.Physics3D"]` |
 
 Mixed worlds can enable both dimensions and either, both or neither physics module. IDs are case-sensitive; unknown IDs and malformed lists fail validation. The **2D** (`Funke.2D`) and **3D** (`Funke.3D`) project templates enable the corresponding world and physics modules and contain only a camera; 3D also includes a directional light. All shipped templates are script-free.
+
+Loading a project of format 3 or older adds `Funke.TextShaping`, because those projects always shaped their text. The migration backs up the original as `project.json.pre-v3.bak` before saving version 4, and an older editor refuses a version 4 project. Templates do not add it: a project created from a template has text shaping only when the template's `modules` list names it.
 
 Loading a project of format 2 or older adds both scripting modules, because those projects always ran both languages. The migration backs up the original as `project.json.pre-v2.bak` before saving version 3, and an older editor refuses a version 3 project. Remove a language afterwards if the project does not use it.
 
@@ -69,7 +72,7 @@ With **Bolt** off:
 
 Scripts of a language that is off stay in the project and stay attached to their entities, but never run. `funke validate` reports each such file as an error and an export stops with the list of files. A Bolt script that is still attached logs `Bolt scripting is off for this project` when its scene loads.
 
-An export also warns when C# is on but the project has no C# script and no package with a C# layer, because that game ships the .NET runtime without using it. Bolt costs nothing in an export that contains no Bolt script, so that case is only logged.
+An export also warns when C# is on but the project has no C# script and no package with a C# layer, because that game ships the .NET runtime without using it. Bolt on without a Bolt script is only logged; switching Bolt off removes about 2 MB of engine code from a desktop export (see [Export and native compatibility](#export-and-native-compatibility)).
 
 **Measured on December 9, 2026** (Windows x64, Release runtime, RX 7800 XT, an otherwise empty 2D project, three runs each):
 
@@ -99,7 +102,7 @@ Native C++ scripts need neither module.
 
 ## Export and native compatibility
 
-The scripting modules have no reduced runtime: the full runtime skips loading a language that is off, and the exporter leaves its files out. Platform packages receive the enabled languages as `"scripting": ["csharp", "bolt"]` in the build request, separate from `modules`; a request without the field means both.
+A desktop export of a project with a language off ships a runtime compiled without it (`v2-...-nobolt`, `v2-...-nocsharp`), and the exporter leaves the language's files out. An installed SDK without such a runtime uses the one with the language, which only skips loading it; that still counts as exact for `--exact-modules`. Platform packages receive the enabled languages as `"scripting": ["csharp", "bolt"]` in the build request, separate from `modules`; a request without the field means both.
 
 Desktop source exports select a reduced runtime when possible. Android, iOS and Web forward the same resolved selection to CMake and use module-specific caches. Shipped scene/prefab data referencing disabled modules fails export validation.
 
@@ -143,7 +146,7 @@ vendor\bin\premake5.exe --without-bolt vs2022
 vendor\bin\premake5.exe --without-csharp --without-bolt vs2022
 ```
 
-The workspace id appends `-nocsharp` and `-nobolt` to the world part, for example `variant-v2-all-nobolt` or `variant-v2-2d-nocsharp-nobolt`; existing ids are unchanged. The editor always builds with both languages, and desktop exports never ask for such a variant.
+The workspace id appends `-nocsharp` and `-nobolt` to the world part, for example `variant-v2-all-nobolt` or `variant-v2-2d-nocsharp-nobolt`; existing ids are unchanged. The editor always builds with both languages; desktop exports ask for the variant that matches the project (since December 13, 2026).
 
 **Measured on December 9, 2026** (Windows x64 Release, all four world modules, `Funke-Engine.dll`):
 

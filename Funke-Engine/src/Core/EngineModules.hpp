@@ -22,11 +22,12 @@ namespace Funke {
 		Physics3D,
 		CSharp,
 		Bolt,
+		TextShaping,
 	};
 
 	inline constexpr EngineModule k_AllEngineModules[] = {
 		EngineModule::TwoD, EngineModule::ThreeD, EngineModule::Physics2D, EngineModule::Physics3D,
-		EngineModule::CSharp, EngineModule::Bolt };
+		EngineModule::CSharp, EngineModule::Bolt, EngineModule::TextShaping };
 
 	namespace EngineModules {
 		inline constexpr std::string_view k_Id2D = "Funke.2D";
@@ -35,6 +36,7 @@ namespace Funke {
 		inline constexpr std::string_view k_IdPhysics3D = "Funke.Physics3D";
 		inline constexpr std::string_view k_IdCSharp = "Funke.Scripting.CSharp";
 		inline constexpr std::string_view k_IdBolt = "Funke.Scripting.Bolt";
+		inline constexpr std::string_view k_IdTextShaping = "Funke.TextShaping";
 
 		enum class Status : uint8_t { Unknown, NotCompiled, Disabled, Enabled };
 
@@ -46,6 +48,7 @@ namespace Funke {
 				case EngineModule::Physics3D: return FUNKE_WITH_PHYSICS3D != 0;
 				case EngineModule::CSharp: return FUNKE_WITH_CSHARP != 0;
 				case EngineModule::Bolt: return FUNKE_WITH_BOLT != 0;
+				case EngineModule::TextShaping: return FUNKE_WITH_TEXTSHAPING != 0;
 			}
 			return false;
 		}
@@ -54,10 +57,15 @@ namespace Funke {
 			return module == EngineModule::CSharp || module == EngineModule::Bolt;
 		}
 
+		// Modules a runtime variant leaves out by a -no<option> id suffix (v2-2d-nobolt-notextshaping) rather
+		// than in its world part: the script languages and the runtime features such as text shaping.
+		constexpr bool IsVariantSuffixModule(EngineModule module) {
+			return IsScriptingModule(module) || module == EngineModule::TextShaping;
+		}
+
 		FUNKE_API std::string_view GetId(EngineModule module);
 		// premake option suffix (--without-<option>) and runtime variant id part, as in EngineModules.json.
-		// Empty for the script languages: desktop exports keep the full runtime and only skip loading a
-		// language, so they select no variant by it.
+		// Script languages add a -no<option> suffix to the variant id instead (v2-all-nobolt).
 		FUNKE_API std::string_view GetOption(EngineModule module);
 		// One line for the Package Manager and the CLI.
 		FUNKE_API std::string_view GetDescription(EngineModule module);
@@ -72,6 +80,8 @@ namespace Funke {
 		FUNKE_API std::vector<std::string> ExpandLegacySelection(const std::vector<std::string>& moduleIds);
 		// Selections written before the scripting modules existed ran both languages.
 		FUNKE_API std::vector<std::string> AddLegacyScripting(const std::vector<std::string>& moduleIds);
+		// Selections written before Funke.TextShaping existed always shaped text (project format 3 and older).
+		FUNKE_API std::vector<std::string> AddLegacyTextShaping(const std::vector<std::string>& moduleIds);
 		// Inspects a project selection without changing the running module state.
 		FUNKE_API Status GetStatus(std::string_view id, const std::vector<std::string>& moduleIds);
 		FUNKE_API std::string_view GetStatusName(Status status);

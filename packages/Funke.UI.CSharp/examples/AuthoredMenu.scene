@@ -1,0 +1,116 @@
+{
+  "version": 1,
+  "name": "AuthoredMenu",
+  "systems": [],
+  "entities": [
+    {
+      "uuid": "5459632293263028036",
+      "name": "Screen",
+      "WidgetCanvas": {
+        "widgets": [
+          {
+            "id": 1,
+            "kind": 2,
+            "Width": 310,
+            "Height": -1,
+            "X": 32,
+            "Y": 32,
+            "Padding": 16,
+            "Gap": 16,
+            "background": 657737471
+          },
+          {
+            "id": 2,
+            "parent": 1,
+            "kind": 12,
+            "Height": 44,
+            "FontSize": 25,
+            "text": "<b>Native</b> <color=#66DDAB>canvas</color>"
+          },
+          {
+            "id": 3,
+            "parent": 1,
+            "kind": 13,
+            "Height": 116,
+            "text": "Player one\nAdd a short bio.",
+            "options": 32
+          },
+          {
+            "id": 4,
+            "parent": 1,
+            "kind": 10,
+            "Height": 20,
+            "Value": 0.72
+          }
+        ]
+      },
+      "Scripts": [
+        {
+          "className": "AuthoredMenu",
+          "type": "Managed"
+        }
+      ]
+    },
+    {
+      "uuid": "9125660253677564626",
+      "name": "Camera",
+      "Transform2D": {
+        "posX": 0,
+        "posY": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "Camera2D": {
+        "orthoSize": 13,
+        "clearR": 0.02,
+        "clearG": 0.03,
+        "clearB": 0.05,
+        "zoom": 1
+      }
+    },
+    {
+      "uuid": "7156789575031894111",
+      "name": "World",
+      "Transform2D": {
+        "posX": 7,
+        "posY": 0,
+        "rotation": 0,
+        "scaleX": 2.5,
+        "scaleY": 2.5
+      },
+      "RectTransform2D": {
+        "sizeX": 460,
+        "sizeY": 250,
+        "pivotX": 0.5,
+        "pivotY": 0.5
+      },
+      "WidgetCanvas": {
+        "width": 460,
+        "height": 250,
+        "widgets": [
+          {
+            "id": 1,
+            "kind": 2,
+            "Padding": 18,
+            "Gap": 18,
+            "background": 640828671
+          },
+          {
+            "id": 2,
+            "parent": 1,
+            "kind": 5,
+            "FontSize": 44,
+            "text": "World canvas"
+          },
+          {
+            "id": 3,
+            "parent": 1,
+            "kind": 8,
+            "Height": 65
+          }
+        ]
+      }
+    }
+  ]
+}

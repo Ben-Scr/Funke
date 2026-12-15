@@ -7,12 +7,13 @@
 #include "Collections/Curve.hpp"
 #include "Gui/AssetBrowser.hpp"
 #include "Gui/EditorIcons.hpp"
-#include "Gui/GrabCursor.hpp"
 #include "Gui/HierarchyDragData.hpp"
 #include "Gui/ImGuiFonts.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/ImGuiUtils.hpp"
+#include "Gui/ReorderUI.hpp"
 #include "Gui/SpriteSliceDragPayload.hpp"
 #include "Inspector/PropertyType.hpp"
 #include "Inspector/PropertyValue.hpp"
@@ -1360,10 +1361,10 @@ namespace Funke::PropertyDrawer {
 		// true on click; greys out and swallows clicks when !enabled.
 		bool IconButton(const char* id, const char* iconName, float size, bool enabled) {
 			if (!enabled) ImGui::BeginDisabled();
-			const uint64_t icon = EditorIcons::Get(iconName, 16);
+			const float img = ImGui::GetFontSize();
+			const uint64_t icon = EditorIcons::Get(iconName, static_cast<int>(std::ceil(img)));
 			bool clicked = false;
 			if (icon) {
-				const float img = ImGui::GetFontSize();
 				clicked = ImGui::ImageButton(id,
 					static_cast<ImTextureID>(static_cast<intptr_t>(icon)),
 					ImVec2(img, img), ImVec2(0, 1), ImVec2(1, 0), ImVec4(0, 0, 0, 0), ImGui::GetStyleColorVec4(ImGuiCol_Text));
@@ -1379,13 +1380,10 @@ namespace Funke::PropertyDrawer {
 		// Shift selects a range from the anchor); dragging it reorders. Shared by
 		// scalar/reference rows and object-element headers.
 		void DrawListRowHandle(ImGuiID listId, int idx, ListSelectionState& sel, int count,
-			float handleW, float rowH, ImDrawList* dl, int& moveFrom, int& moveTo)
+			float size, int& moveFrom, int& moveTo)
 		{
 			struct ReorderPayload { ImGuiID Owner; int Index; };
-			ImGui::InvisibleButton("##handle", ImVec2(handleW, rowH));
-			if (ImGui::IsItemHovered() || ImGui::IsItemActive()) {
-				GrabCursor::Request(ImGui::IsItemActive());
-			}
+			ReorderUI::DragHandle("##handle", ImVec2(size, size), "Drag to reorder \xc2\xb7 click to select");
 			if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
 				const ImGuiIO& io = ImGui::GetIO();
 				if (io.KeyShift && sel.LastClicked >= 0 && sel.LastClicked < count) {
@@ -1407,11 +1405,11 @@ namespace Funke::PropertyDrawer {
 			if (ImGui::BeginDragDropSource(ImGuiDragDropFlags_None)) {
 				const ReorderPayload item{ listId, idx };
 				ImGui::SetDragDropPayload("LIST_ITEM_REORDER", &item, sizeof(item));
-				if (const uint64_t moveIcon = EditorIcons::Get("move", 16)) {
-						ImGui::Image(static_cast<ImTextureID>(static_cast<intptr_t>(moveIcon)), ImVec2(14, 14), ImVec2(0, 1), ImVec2(1, 0));
-						ImGui::SameLine();
-					}
-					ImGui::Text("Element %d", idx);
+				const float line = ImGui::GetTextLineHeight();
+				ImGui::Dummy(ImVec2(line, line));
+				ReorderUI::DrawGripOnLastItem(ImGui::GetColorU32(ImGuiCol_Text));
+				ImGui::SameLine();
+				ImGui::Text("Element %d", idx);
 				ImGui::EndDragDropSource();
 			}
 			if (ImGui::BeginDragDropTarget()) {
@@ -1422,18 +1420,6 @@ namespace Funke::PropertyDrawer {
 					}
 				}
 				ImGui::EndDragDropTarget();
-			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Drag to reorder \xc2\xb7 click to select");
-			if (const uint64_t gripIcon = EditorIcons::Get("move", 16)) {
-				const ImVec2 hMin = ImGui::GetItemRectMin();
-				const ImVec2 hMax = ImGui::GetItemRectMax();
-				const float gs = std::min(14.0f, rowH - 6.0f);
-				const ImVec2 c((hMin.x + hMax.x) * 0.5f, (hMin.y + hMax.y) * 0.5f);
-				dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(gripIcon)),
-					ImVec2(c.x - gs * 0.5f, c.y - gs * 0.5f),
-					ImVec2(c.x + gs * 0.5f, c.y + gs * 0.5f),
-					ImVec2(0, 1), ImVec2(1, 0),
-					ImGui::GetColorU32(ImGuiCol_TextDisabled));
 			}
 		}
 
@@ -1676,7 +1662,7 @@ namespace Funke::PropertyDrawer {
 				ImGui::PushStyleColor(ImGuiCol_Header,        ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
 				ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
 				ImGui::PushStyleColor(ImGuiCol_HeaderActive,  ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive));
-				const bool fieldOpen = ImGui::TreeNodeEx(headerLabel.c_str(),
+				const bool fieldOpen = EditorUI::BeginFoldout(headerLabel.c_str(),
 					ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen);
 				ImGui::PopStyleColor(3);
 
@@ -1722,7 +1708,6 @@ namespace Funke::PropertyDrawer {
 			const ImU32 colCardBorder = ImGui::GetColorU32(ImGuiCol_Border);   // crisp card edge vs the child bg
 			const float rounding = std::max(style.FrameRounding, 3.0f);
 			const float rowH = ImGui::GetFrameHeight();
-			const float handleW = ImGui::GetFrameHeight();
 			const bool isObjectList = !d.Metadata.ListItemFields.empty();
 			const ImGuiID listId = ImGui::GetID("##listOwner");
 
@@ -1750,15 +1735,15 @@ namespace Funke::PropertyDrawer {
 					const ImVec2 slotMin = ImGui::GetCursorScreenPos();
 					const float slotW = ImGui::GetContentRegionAvail().x;
 					ImGui::BeginGroup();
-					DrawListRowHandle(listId, idx, sel, static_cast<int>(items.size()), handleW, rowH, dl, moveFrom, moveTo);
+					DrawListRowHandle(listId, idx, sel, static_cast<int>(items.size()), rowH, moveFrom, moveTo);
 					ImGui::SameLine(0.0f, style.ItemSpacing.x);
 
 					const std::string header = "Element " + std::to_string(i) + "##el";
 					bool itemChanged = false;
-					const bool elemOpen = ImGui::TreeNodeEx(header.c_str(),
+					const auto element = EditorUI::DrawFoldoutHeader(header.c_str(),
 							ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_FramePadding);
 						DrawListElementContextMenu("##elemCtx", items, idx, itemType, d.Metadata, duplicateIdx, pasteIdx);
-						if (elemOpen) {
+						if (element.BeginBody()) {
 						for (std::size_t k = 0; k < d.Metadata.ListItemFields.size(); ++k) {
 							const PropertyMetadata::ListItemField& f = d.Metadata.ListItemFields[k];
 							ImGui::PushID(static_cast<int>(k));
@@ -1782,7 +1767,7 @@ namespace Funke::PropertyDrawer {
 								itemChanged = true;
 							ImGui::PopID();
 						}
-						ImGui::TreePop();
+						EditorUI::EndFoldout();
 					}
 					ImGui::EndGroup();
 
@@ -1818,7 +1803,7 @@ namespace Funke::PropertyDrawer {
 					dl->AddRect(rowMin, rowMax, colCardBorder, rounding, 0, 1.0f);
 				// (selection outline drawn AFTER the value widget below so it can't be clipped)
 
-				DrawListRowHandle(listId, idx, sel, static_cast<int>(items.size()), handleW, rowH, dl, moveFrom, moveTo);
+				DrawListRowHandle(listId, idx, sel, static_cast<int>(items.size()), rowH, moveFrom, moveTo);
 				DrawListElementContextMenu("##elemCtx", items, idx, itemType, d.Metadata, duplicateIdx, pasteIdx);
 
 				ImGui::SameLine(0.0f, style.ItemSpacing.x);
@@ -1917,7 +1902,7 @@ namespace Funke::PropertyDrawer {
 				ReferencePicker::CancelForPrefix(fieldKey + "/");
 			}
 
-			ImGui::TreePop();
+			EditorUI::EndFoldout();
 			ImGui::PopID();
 
 			if (changed) {
@@ -1934,7 +1919,7 @@ namespace Funke::PropertyDrawer {
 			PropertyValue original;
 			const bool uniform = SampleUniform(entities, d, original);
 			ImGui::PushID(d.Name.c_str());
-			if (!ImGui::TreeNodeEx(d.DisplayName.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed)) {
+			if (!EditorUI::BeginFoldout(d.DisplayName.c_str(), ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed)) {
 				ImGui::PopID();
 				return false;
 			}
@@ -1943,7 +1928,7 @@ namespace Funke::PropertyDrawer {
 			const PropertyType leaf = d.Metadata.ListItemType;
 			if (!uniform || !ScriptCollectionValue::Decode(d.Type, original.StringValue, leaf, root, error)) {
 				ImGui::TextWrapped("%s", uniform ? error.c_str() : "Mixed collections. Select one object to edit.");
-				ImGui::TreePop();
+				EditorUI::EndFoldout();
 				ImGui::PopID();
 				return false;
 			}
@@ -1968,8 +1953,8 @@ namespace Funke::PropertyDrawer {
 					ImGui::PushID(static_cast<int>(i));
 					const std::string rowKey = fieldKey + "/" + std::to_string(i);
 					if (d.Type == PropertyType::NestedList) {
-						DrawListRowHandle(listId, static_cast<int>(i), selection, static_cast<int>(rows.size()), buttonSize,
-							buttonSize, ImGui::GetWindowDrawList(), moveFrom, moveTo);
+						DrawListRowHandle(listId, static_cast<int>(i), selection, static_cast<int>(rows.size()),
+							buttonSize, moveFrom, moveTo);
 						ImGui::SameLine();
 						ImGui::Text("List %zu", i);
 						ImGui::SameLine();
@@ -2066,7 +2051,7 @@ namespace Funke::PropertyDrawer {
 				}
 				if (ImGui::IsItemHovered()) ImGui::SetTooltip(d.Type == PropertyType::NestedList ? "Add inner list" : "Add entry");
 			}
-			ImGui::TreePop();
+			EditorUI::EndFoldout();
 			ImGui::PopID();
 			if (changed) {
 				PropertyValue updated = PropertyValue::FromString(d.Type, ScriptCollectionValue::Encode(std::move(root)));
@@ -2330,6 +2315,7 @@ namespace Funke::PropertyDrawer {
 		// HeaderContent on a descriptor opens a CollapsingHeader; subsequent descriptors render inside it.
 		// Strip HeaderContent from the copy passed to Draw() to avoid the inline separator duplicating the header.
 		const float fieldIndent = std::round(ImGui::GetFontSize() * 0.5f);
+		std::optional<EditorUI::SectionScope> section;
 		bool sectionVisible = true;
 		bool fieldsIndented = false;
 		for (const PropertyDescriptor& desc : descriptors) {
@@ -2353,8 +2339,8 @@ namespace Funke::PropertyDrawer {
 					enabled = v.BoolValue;
 				}
 				bool enabledChanged = false;
-				sectionVisible = EditorUI::SectionHeader(headerLabel.c_str(), true,
-					sectionHasToggle ? &enabled : nullptr, &enabledChanged, enabledMixed);
+				sectionVisible = static_cast<bool>(section.emplace(headerLabel.c_str(), true,
+					sectionHasToggle ? &enabled : nullptr, &enabledChanged, enabledMixed));
 				if (enabledChanged) {
 					PropertyValue out;
 					out.Type = PropertyType::Bool;

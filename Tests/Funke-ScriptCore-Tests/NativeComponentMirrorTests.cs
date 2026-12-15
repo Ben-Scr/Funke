@@ -53,6 +53,11 @@ public class NativeComponentMirrorTests
         Assert.Equal(new Vector3(1f, 0f, 0f), transform.Right);
         Assert.Equal(new Vector3(0f, 0f, -1f), transform.Forward);
         Assert.Equal(60f, new NativeCamera3D().FieldOfView);
+        var camera = new NativeCamera3D();
+        Assert.Equal(new CameraOutput(), camera.Output);
+        var output = new CameraOutput(CameraTarget.Screen, .5f, 0, .5f, 1, 2, CameraClear.Transparent);
+        camera.Output = output;
+        Assert.Equal(output, camera.Output);
         Assert.Equal(10f, new NativePointLight().Range);
         Assert.Equal(1UL, new NativePhysicsLayer().Mask);
         Assert.Equal(1f, new NativeAnimator().Speed);

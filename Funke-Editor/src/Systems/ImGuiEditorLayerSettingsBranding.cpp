@@ -613,11 +613,17 @@ namespace Funke {
 				logoW *= scale; logoH *= scale;
 				const ImVec2 imgMin(centerX - logoW * 0.5f, centerY - logoH * 0.65f);
 				const ImVec2 imgMax(imgMin.x + logoW, imgMin.y + logoH);
+				// Same rule as RuntimeSplashLayer: only the default logo is tinted, and only if the custom path is unset.
+				float logoTint[3] = { 1.0f, 1.0f, 1.0f };
+				if (SplashAssetResolve::Resolve(project->SplashScreen.ImagePath, project).empty()) {
+					SplashAssetResolve::DefaultLogoTint(project->SplashScreen.BackgroundR,
+						project->SplashScreen.BackgroundG, project->SplashScreen.BackgroundB, logoTint);
+				}
 				ImGuiUtils::AddImageFiltered(draw,
 					static_cast<ImTextureID>(static_cast<intptr_t>(logo->GetHandle())),
 					imgMin, imgMax, logo->GetFilter(),
 					ImVec2(0, 0), ImVec2(1, 1),
-					packColor(1.0f, 1.0f, 1.0f, alpha));
+					packColor(logoTint[0], logoTint[1], logoTint[2], alpha));
 			}
 		}
 

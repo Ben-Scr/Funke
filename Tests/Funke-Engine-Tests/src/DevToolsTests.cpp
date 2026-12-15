@@ -235,6 +235,20 @@ TEST_CASE("RunAutomation pulls its flags out of the command line") {
 	CHECK(options.Exec == "physics.debug on; timescale 2");
 	CHECK(options.InputScriptPath == "run.json");
 	CHECK(options.ScreenshotDirectory == "out");
+
+	// The space-separated form used to be ignored, so `--quit-at 3s` never quit.
+	const char* spacedArgv[] = { "Game.exe", "--screenshot-at", "2s", "--quit-at", "3s", "--screenshot-dir", "shots", "--background" };
+	const RunAutomation::Options spaced = RunAutomation::ParseOptions(static_cast<int>(std::size(spacedArgv)), spacedArgv);
+	REQUIRE(spaced.ScreenshotAt.size() == 1);
+	CHECK(spaced.ScreenshotAt[0].Seconds == doctest::Approx(2.0));
+	REQUIRE(spaced.QuitAt.has_value());
+	CHECK(spaced.QuitAt->Seconds == doctest::Approx(3.0));
+	CHECK(spaced.ScreenshotDirectory == "shots");
+	CHECK(spaced.Background);
+	const char* missingValue[] = { "Game.exe", "--quit-at", "--background" };
+	const RunAutomation::Options flagAfterFlag = RunAutomation::ParseOptions(3, missingValue);
+	CHECK_FALSE(flagAfterFlag.QuitAt.has_value());
+	CHECK(flagAfterFlag.Background);
 }
 
 TEST_CASE("RunAutomation validates wheel UTF8 and named synthetic gamepad input") {
@@ -246,19 +260,24 @@ TEST_CASE("RunAutomation validates wheel UTF8 and named synthetic gamepad input"
 		{"frame":2,"gamepad":{"device":"funke-test","action":"connect"}},
 		{"frame":3,"gamepad":{"device":"funke-test","button":"A","action":"down"}},
 		{"frame":4,"gamepad":{"device":"funke-test","axis":"LeftTrigger","value":-1}},
-		{"frame":5,"gamepad":{"device":"funke-test","action":"disconnect"}}]})", script, error));
+		{"frame":5,"gamepad":{"device":"funke-test","action":"disconnect"}},
+		{"frame":6,"gamepad":{"device":"funke-test","index":3,"button":"X","action":"press"}}]})", script, error));
 	CHECK(script.Steps[0].Delta.x == -1);
 	CHECK(script.Steps[1].Text.empty());
 	CHECK(script.Steps[2].Text == "Grüße 世界");
 	CHECK(script.Steps[4].Type == RunAutomation::Step::Kind::GamepadButton);
 	CHECK(script.Steps[5].Value == -1);
+	CHECK(script.Steps[4].Finger == 0);
+	CHECK(script.Steps[7].Finger == 3);
 	for (const auto* step : {
 		R"({"frame":0,"scroll":[1]})", R"({"frame":0,"scroll":[1,10001]})",
 		R"({"frame":0,"scroll":[0,1],"mouse":[2,0]})", R"({"frame":0,"text":3})",
 		R"({"frame":0,"text":"\u0000"})", R"({"frame":1e20,"key":"A"})",
 		R"({"frame":0,"gamepad":{"device":"physical","action":"connect"}})",
 		R"({"frame":0,"gamepad":{"device":"funke-test","axis":"LeftX","value":1.1}})",
-		R"({"frame":0,"gamepad":{"device":"funke-test","button":"Invalid"}})" }) {
+		R"({"frame":0,"gamepad":{"device":"funke-test","button":"Invalid"}})",
+		R"({"frame":0,"gamepad":{"device":"funke-test","index":4,"action":"connect"}})",
+		R"({"frame":0,"gamepad":{"device":"funke-test","index":0.5,"action":"connect"}})" }) {
 		CHECK_FALSE(RunAutomation::ParseScript(std::string("{\"steps\":[") + step + "]}", script, error));
 		CHECK_FALSE(error.empty());
 	}
@@ -368,6 +387,7 @@ TEST_CASE("ScreenCapture resolves bare names into its folder and adds .png") {
 	CHECK(ScreenCapture::WritePng(absolute, 2, 2, pixels));
 	CHECK(std::filesystem::file_size(Path::FromUtf8(absolute)) > 8);
 	CHECK_FALSE(ScreenCapture::WritePng(absolute, 4, 4, pixels));
+	CHECK_FALSE(ScreenCapture::WritePng(absolute, 0x80000000u, 0x80000000u, pixels));
 	ScreenCapture::SetDirectory(previous);
 }
 

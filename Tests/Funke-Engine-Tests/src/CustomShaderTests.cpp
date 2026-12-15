@@ -147,7 +147,7 @@ TEST_CASE("Custom shader texture budgets identify the offending property and res
 			}
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, 16, 16).empty() == (count <= 6));
 			const uint32_t reservedTextures = target == ShaderTarget::PostProcess ? 4
-				: target == ShaderTarget::Skybox ? 0 : target == ShaderTarget::Mesh3D ? 1 : 2;
+				: target == ShaderTarget::Skybox ? 0 : 2;
 			const uint32_t reservedSamplers = target == ShaderTarget::Skybox ? 0 : target == ShaderTarget::Mesh3D ? 1 : 2;
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, reservedTextures + 6, reservedSamplers + 6).empty() == (count <= 6));
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, reservedTextures + 5, reservedSamplers + 6).empty() == (count == 0));
@@ -264,6 +264,33 @@ TEST_CASE("SpriteRenderer material and PostProcessing2D custom effects survive t
 	REQUIRE(SceneSerializer::DeserializeComponent(*scene, dst.GetHandle(), "PostProcessing2D", post));
 	CHECK(dst.GetComponent<SpriteRendererComponent>().Material == 18446744073709551557ull);
 	CHECK(dst.GetComponent<PostProcessing2DComponent>().CustomEffects == effects.CustomEffects);
+
+	auto& restored = dst.GetComponent<PostProcessing2DComponent>();
+	CHECK(restored.EffectCount() == 4);
+	CHECK_FALSE(post.FindMember("customEffectsVersion"));
+	effects.CustomEffects[4] = 55;
+	effects.DisabledEffects = 2;
+	const auto five = SceneSerializer::SerializeComponent(*scene, src.GetHandle(), "PostProcessing2D");
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, dst.GetHandle(), "PostProcessing2D", five));
+	CHECK(restored.EffectCount() == 5);
+	CHECK(restored.CustomEffects[4] == 55);
+	CHECK(restored.DisabledEffects == 2);
+	auto full = five;
+	for (size_t i = 5; i < PostProcessing2DComponent::MaxCustomEffects; ++i)
+		full.FindMember("customEffects")->Append(Json::Value("1"));
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, dst.GetHandle(), "PostProcessing2D", full));
+	CHECK(restored.EffectCount() == PostProcessing2DComponent::MaxCustomEffects);
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, dst.GetHandle(), "PostProcessing2D", five));
+	auto malformed = five;
+	malformed.FindMember("customEffects")->Append(Json::Value("1bad"));
+	SceneSerializer::DeserializeComponent(*scene, dst.GetHandle(), "PostProcessing2D", malformed);
+	CHECK(restored.EffectCount() == 5);
+	auto invalid = full;
+	invalid.FindMember("customEffects")->Append(Json::Value("1"));
+	SceneSerializer::DeserializeComponent(*scene, dst.GetHandle(), "PostProcessing2D", invalid);
+	CHECK(restored.EffectCount() == 5);
+	CHECK(restored.CustomEffects[4] == 55);
+	CHECK(restored.DisabledEffects == 2);
 
 	// Without materials no keys are written, so older prefabs don't diff against their instances.
 	Entity plain = scene->CreateEntity("Plain");

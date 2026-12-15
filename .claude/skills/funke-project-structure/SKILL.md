@@ -5,11 +5,11 @@ description: "Create or repair a Funke game project's on-disk structure, project
 
 # Funke Game Project Structure
 
-Everything here describes a **game project folder** (what the Launcher creates and the Editor opens), not the Funke engine source tree. The authority is `Funke-Engine/src/Project/FunkeProject.cpp` (`FunkeProject::Create`, `BuildProjectJson`, `Load`, `ResolvePaths`, `CreateDirectoryTree`).
+Everything here describes a **game project folder** (what the Launcher creates and the Editor opens), not the Funke engine source tree. The authority is `Funke-Engine/src/Project/FunkeProject*.cpp` (`BuildProjectJson`, `Load`, `ResolvePaths`) and `Funke-Tooling/src/Project/FunkeProjectScaffold.cpp` (`ProjectTooling::Create`, `CreateDirectoryTree`).
 
 ## The folder tree
 
-`FunkeProject::Create` scaffolds exactly this:
+`ProjectTooling::Create` scaffolds exactly this:
 
 ```
 <ProjectRoot>/
@@ -46,7 +46,7 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
 ```jsonc
 {
   // Identity
-  "projectFormatVersion": 3,        // current schema; requires a valid engineVersion and an explicit "modules"
+  "projectFormatVersion": 4,        // current schema; requires a valid engineVersion and an explicit "modules"
   "name": "MyGame",
   "engineVersion": "…",              // FNK_VERSION at create time
 
@@ -102,10 +102,12 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
 
   // Engine modules ("Funke.2D", "Funke.3D", "Funke.Physics2D", "Funke.Physics3D"; none = UI-only app). Physics is
   // separate: a dimension alone has no bodies/colliders. "Funke.Scripting.CSharp" and "Funke.Scripting.Bolt" switch
-  // the script languages on: in format 3 a project WITHOUT them runs no C# / Bolt scripts (no .NET runtime starts,
+  // the script languages on: a project WITHOUT them runs no C# / Bolt scripts (no .NET runtime starts,
   // exports ship none, `funke validate` errors on leftover .cs/.bolt files), so keep them when editing the list.
+  // "Funke.TextShaping" (off in new projects) shapes text with HarfBuzz: add it for Arabic/Hebrew/Indic/Thai text,
+  // right-to-left text or ligatures; without it text is one glyph per character, left to right.
   // Format 2+ requires the key; older projects expand on load (format 1: absent = all, dimension implies physics;
-  // format <= 2: both script languages added). See the modules table in Engine-Modules.md. The editor offers only these
+  // format <= 2: both script languages added; format <= 3: Funke.TextShaping added). See the modules table in Engine-Modules.md. The editor offers only these
   // modules' components; builds ship a runtime compiled without the others and refuse scenes that use them.
   // Only "Funke.3D" opens the Editor View in 3D mode. Edited via Package Manager > Engine Modules or
   // `funke package add|remove Funke.3D`; installing a package whose manifest lists `modules` adds them. See Github-Docs/Documentation/Engine-Core/Engine-Modules.md.
@@ -147,7 +149,7 @@ Scene/startup names are validated (`IsValidSceneName`): no leading `.`, no path 
 
 ## The game's C# script assembly
 
-`FunkeProject::Create` generates the SDK-style project. It enables unsafe blocks, dynamic loading, copying local lock-file assemblies and nullable annotations. Default Compile/None items and framework-suffixed output paths are disabled. `Private=true` copies ScriptCore locally. Preserve the generated settings when changing the project.
+`ProjectTooling::Create` generates the SDK-style project. It enables unsafe blocks, dynamic loading, copying local lock-file assemblies and nullable annotations. Default Compile/None items and framework-suffixed output paths are disabled. `Private=true` copies ScriptCore locally. Preserve the generated settings when changing the project.
 - **Target:** `net10.0`, output `Library`. Assembly = `<Name>.dll` in `bin/<Config>/`. Visual Studio IntelliSense requires Visual Studio 2026 (18.0+) for this target; VS2022 remains usable for the native v143 solution only.
 - **Compile glob is `Assets\**\*.cs`** — you can put scripts anywhere under `Assets/`, not only `Assets/Scripts/`. (Older projects globbed `Assets\Scripts\**` and are auto-migrated on open.)
 - **Scripting API reference** is a plain DLL `<Reference>` to `Packages\Funke-ScriptCore\Funke-ScriptCore.dll` (copied in on create/open by `ConfigurePackages`) — **not** a NuGet/ProjectReference. This is what gives you `EntityScript`, `SceneSystem`, `GlobalSystem`, `DataAsset`, `Input`, `Time`, etc.
@@ -156,7 +158,7 @@ Scene/startup names are validated (`IsValidSceneName`): no leading `.`, no path 
 
 ## Scene & prefab files
 
-`.scene` / `.prefab` / `.dataasset` are serialized as **JSON** in new projects (`FunkeProject::Create` writes `assetSerializationFormat: "Json"`), or **Binary** if the project uses that setting — a `project.json` without the key reads as Binary (older projects). `funke convert --format json|binary` switches a project. JSON is what you reason about; binary is the same data in a compact `FNKSCNB`-tagged container.
+`.scene` / `.prefab` / `.dataasset` are serialized as **JSON** in new projects (`ProjectTooling::Create` writes `assetSerializationFormat: "Json"`), or **Binary** if the project uses that setting — a `project.json` without the key reads as Binary (older projects). `funke convert --format json|binary` switches a project. JSON is what you reason about; binary is the same data in a compact `FNKSCNB`-tagged container.
 
 The starter `SampleScene.scene` contains a `Camera` entity with `Transform2D` and `Camera2D` (orthographic size 5, zoom 1). See [scene JSON](../funke-make-a-game/references/scene-json.md) for editable component examples.
 
@@ -182,7 +184,7 @@ The Runtime (`Funke-Runtime`, `RuntimeApplication::ConfigureScenes`) reads `proj
 
 ## Creating / duplicating a project
 
-`FunkeProject::Create(name, parentDir[, directoryName])` runs: create dir tree → copy `Funke-ScriptCore.dll/.pdb` into `Packages/Funke-ScriptCore/` → write default build profiles → copy engine `FunkeAssets/` → write `project.json` → write starter `SampleScene` → write `<Name>.csproj` + `.sln` → write starter `Assets/Scripts/GameScript.cs` → write `.vscode/settings.json` → generate native-script CMake files → write `.gitignore`. `Duplicate(...)` copies the project folder as-is (skipping `bin/`, `obj/`, `.vs/`, `.git/`, `Builds/`, `NativeScripts/build/`, `*.user`), renames the `.csproj`/`.sln` and rewrites `project.json` with the new name — asset GUIDs are **not** remapped, so references stay valid inside the copy. Humans normally trigger this from the **Launcher**.
+`ProjectTooling::Create(name, parentDir[, directoryName])` runs: create dir tree → copy `Funke-ScriptCore.dll/.pdb` into `Packages/Funke-ScriptCore/` → write default build profiles → copy engine `FunkeAssets/` → write `project.json` → write starter `SampleScene` → write `<Name>.csproj` + `.sln` → write starter `Assets/Scripts/GameScript.cs` → write `.vscode/settings.json` → generate native-script CMake files → write `.gitignore`. `Duplicate(...)` copies the project folder as-is (skipping `bin/`, `obj/`, `.vs/`, `.git/`, `Builds/`, `NativeScripts/build/`, `*.user`), renames the `.csproj`/`.sln` and rewrites `project.json` with the new name — asset GUIDs are **not** remapped, so references stay valid inside the copy. Humans normally trigger this from the **Launcher**.
 
 `Create(name, parentDir, directoryName, const ProjectTemplate*, progress)` uses a project template instead of the built-in starter: the template's `Assets/` replaces the starter scene and scripts (scenes converted to the project format, `{{ProjectName}}` / `{{ProjectIdentifier}}` expanded) and its `modules` go into `project.json`. Templates live in `<engine root>/templates/<Id>/template.json` (`Funke.2D`, `Funke.3D`: a camera-only scene, plus a light in 3D) and in `%LOCALAPPDATA%/Funke/Templates` (user templates from `ProjectTemplates::CreateFromProject`, the Launcher's **Save as Template...** / Templates page; `UpdateUserTemplate` and `RefreshFromSourceProject` edit them, `FUNKE_USER_TEMPLATES_DIR` overrides the folder for tests). A template's optional `project.json`, `BuildProfiles/`, `NativeScripts/Source/` and `Packages/<local>/` carry settings, profiles, native scripts and local packages into new projects; see `Project/ProjectTemplate.hpp`.
 

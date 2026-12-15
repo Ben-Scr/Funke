@@ -1,0 +1,15 @@
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+NativeScripts/build/
+Packages/
+
+.funke/
+FunkeAssets/
+__pycache__/
+*.blend1
+!Assets/Meshes/*.obj
+!Assets/**/*.meta
+!BellRun.sln

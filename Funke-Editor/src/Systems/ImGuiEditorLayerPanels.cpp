@@ -88,6 +88,15 @@ namespace Funke {
 				m_PackageManagerPanel.RequestRegistryRefresh();
 				return DevCommandResult::Ok("registry refresh requested; poll package.status");
 			});
+		DevConsole::Register("package.restore", "package.restore", "Restore available locked versions using the Package Manager.",
+			[this](const std::vector<std::string>& args) -> DevCommandResult {
+				if (!args.empty()) return DevCommandResult::Error("package.restore takes no arguments");
+				if (Application::GetIsPlaying()) return DevCommandResult::Error("stop Play mode first");
+				EnsurePackageManagerInitialized();
+				std::string message;
+				if (!m_PackageManagerPanel.StartRestoreCommand(message)) return DevCommandResult::Error(message);
+				return DevCommandResult::Ok(message);
+			});
 		auto install = [this](bool update) {
 			return [this, update](const std::vector<std::string>& args) -> DevCommandResult {
 				if (args.size() != 1) return DevCommandResult::Error(update ? "package.update needs a package name" : "package.install needs a package name");
@@ -107,7 +116,7 @@ namespace Funke {
 
 	void ImGuiEditorLayer::UnregisterPackageCommands() {
 #if !defined(FUNKE_WEB_EDITOR)
-		for (const char* name : { "package.status", "package.registry", "package.install", "package.update" }) {
+		for (const char* name : { "package.status", "package.registry", "package.install", "package.update", "package.restore" }) {
 			DevConsole::Unregister(name);
 		}
 #endif

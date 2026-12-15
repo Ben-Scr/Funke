@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "Core/Application.hpp"
+#include "Core/Base.hpp"
+#include "Core/Memory.hpp"
 #include "Core/Window.hpp"
 #include "Events/WindowResizeEvent.hpp"
 #include <SDL3/SDL.h>
@@ -15,7 +17,9 @@
 #include "Serialization/Path.hpp"
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
+#include <iterator>
 #include <string>
 
 using namespace Funke;
@@ -298,6 +302,55 @@ TEST_CASE("Application CI smoke mode fails gracefully when resources are missing
 	CHECK(application.Run() == 1);
 	CHECK(application.UpdateCount >= 3);
 	CHECK(application.QuitCount == 1);
+}
+
+// Allocator shutdown is permanent per process, so this only runs in its own child process.
+TEST_CASE("EngineShutdownRetentionProbe" * doctest::skip()) {
+	InitializeCore();
+	const AllocatorRetention initial = Memory::GetAllocatorRetention();
+	REQUIRE(initial.TrackingActive);
+	CHECK(initial.ControlBlockBytes == sizeof(AllocatorData));
+
+	// The first cycle warms lazily created owners; later equal cycles must not add live blocks.
+	AllocatorRetention afterCycle[6];
+	for (auto& sample : afterCycle) {
+		LifecycleTestApplication application(LifecycleRequest::Reload);
+		CHECK(application.Run() == 0);
+		CHECK(application.StartCount == 2);
+		sample = Memory::GetAllocatorRetention();
+	}
+	for (size_t cycle = 2; cycle < std::size(afterCycle); ++cycle) {
+		CHECK(afterCycle[cycle].LiveAllocations <= afterCycle[1].LiveAllocations);
+		CHECK(afterCycle[cycle].LiveBytes <= afterCycle[1].LiveBytes);
+	}
+
+	ShutdownCore();
+	const AllocatorRetention retained = Memory::GetAllocatorRetention();
+	CHECK_FALSE(retained.TrackingActive);
+	CHECK(retained.LiveAllocations == 0);
+	CHECK(retained.LiveBytes == 0);
+	CHECK(retained.Categories == 0);
+	// Only the control block and the two empty maps' sentinels survive.
+	CHECK(retained.BookkeepingHeapBytes <= initial.BookkeepingHeapBytes);
+	CHECK(retained.RetainedBookkeepingBytes() <= sizeof(AllocatorData) + 256);
+	MESSAGE("Engine allocator retention: live after cycle 2/6 = ", afterCycle[1].LiveAllocations, "/",
+		afterCycle[5].LiveAllocations, " block(s), ", afterCycle[1].LiveBytes, "/", afterCycle[5].LiveBytes,
+		" byte(s); retained after ShutdownCore = ", retained.RetainedBookkeepingBytes(), " byte(s) (control block ",
+		retained.ControlBlockBytes, ", sentinels ", retained.BookkeepingHeapBytes, ")");
+}
+
+TEST_CASE("Engine shutdown allocator retention runs in an isolated process") {
+#ifdef _WIN32
+	const auto name = "Funke-Engine-Tests.exe";
+#else
+	const auto name = "Funke-Engine-Tests";
+#endif
+	const auto executable = std::filesystem::path(Path::ExecutableDir()) / name;
+	std::string command = "\"" + executable.string() + "\" --no-skip=true --test-case=\"EngineShutdownRetentionProbe\"";
+#ifdef _WIN32
+	command = "\"" + command + "\"";
+#endif
+	CHECK(std::system(command.c_str()) == 0);
 }
 
 TEST_CASE("Backlog completed worker can release the final task owner without joining itself") {

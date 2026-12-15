@@ -171,9 +171,17 @@ namespace Funke {
 						{ "Renderer2D.Collect",  "  R2D: Collect",      "ms" },
 						{ "Renderer2D.Sort",     "  R2D: Sort",         "ms" },
 						{ "Renderer2D.Upload",   "  R2D: Upload",       "ms" },
+						{ "Renderer2D.UploadSetup", "    Setup / flush", "ms" },
+						{ "Renderer2D.Encode",   "    Encode",          "ms" },
+						{ "Renderer2D.WriteBuffer", "    Queue writes", "ms" },
+						{ "Renderer2D.UploadBytes", "    Bytes written", "B" },
 						{ "Renderer2D.Submit",   "  R2D: Submit",       "ms" },
 						{ "Layer.OnPostRender",  "Layers PostRender",   "ms" },
 						{ "SwapBuffers",         "Swap Buffers",        "ms" },
+						{ "GPU.SurfaceAcquire",  "Surface Acquire",     "ms" },
+						{ "GPU.FrameSubmit",     "Frame Submit (CPU)",  "ms" },
+						{ "GPU.SurfacePresent",  "Surface Present",     "ms" },
+						{ "Screenshot.Capture",  "Screenshot Capture",  "ms" },
 					}
 				},
 				{
@@ -255,14 +263,16 @@ namespace Funke {
 		ImGui::TextUnformatted(valueLabel);
 
 		// Scrolling line graph. PlotLines accepts a head offset, so we don't
-		// need to unwrap the ring buffer.
+		// need to unwrap the ring buffer. The profiler already tracks the
+		// extrema, so ImGui can skip scanning the complete history for scale.
 		if (m->Count > 0 && !unavailableReason) {
+			const bool validRange = m->MinValue <= m->MaxValue;
 			ImGui::PlotLines("##graph",
 				m->Samples.data(),
 				static_cast<int>(m->Count),
 				static_cast<int>(m->Head + m->Samples.size() - m->Count) % static_cast<int>(m->Samples.size()),
 				nullptr,
-				FLT_MAX, FLT_MAX,
+				validRange ? m->MinValue : FLT_MAX, validRange ? m->MaxValue : FLT_MAX,
 				ImVec2(-1.0f, 40.0f));
 		}
 		else {
@@ -326,7 +336,7 @@ namespace Funke {
 			SaveSettingsToProject();
 		}
 
-        if (EditorUI::SectionHeader("Loading capture", false)) {
+        if (EditorUI::SectionScope section{"Loading capture", false}) {
             bool enabled = LoadingDiagnostics::IsEnabled();
             if (ImGui::Checkbox("Capture every load step and frame", &enabled)) LoadingDiagnostics::SetEnabled(enabled);
             ImGui::SameLine();
@@ -357,7 +367,7 @@ namespace Funke {
         }
 
 		for (const auto& category : GetCategoryLayout()) {
-			if (EditorUI::SectionHeader(category.Header, true)) {
+			if (EditorUI::SectionScope section{category.Header, true}) {
 				ImGui::Indent();
 				for (const auto& mod : category.Modules) {
 					RenderModuleRowImpl(mod.RegisteredName, mod.DisplayLabel, mod.Unit);

@@ -8,6 +8,13 @@
 
 using namespace Funke::BuildOutputSafety;
 
+TEST_CASE("Game exports omit native script sources and their metadata") {
+	for (const auto* path : {"Scripts/Player.cpp", "Mover.CXX.meta", "Player.hpp", "Util.inl", "Source.c", "Actor.cc"})
+		CHECK(IsNativeScriptInput(path));
+	for (const auto* path : {"Player.scene", "Map.png.meta", "Source.cpp.png", "Actors.prefab"})
+		CHECK_FALSE(IsNativeScriptInput(path));
+}
+
 TEST_CASE("Game exports keep the runtime ScriptCore instead of the authoring copy") {
 	for (const bool debugSymbols : { false, true }) {
 		CHECK_FALSE(ShouldStageUserAssemblyArtifact("bin/Dist/Funke-ScriptCore.dll", debugSymbols));

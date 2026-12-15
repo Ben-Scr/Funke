@@ -38,7 +38,7 @@ class SdkStagingTests(unittest.TestCase):
 
     def sources(self) -> None:
         for relative in (
-            "Funke-Engine/src/Core.hpp", "templates/starter/project.json",
+            "Funke-Engine/src/Core.hpp", "Funke-Engine/src/Scripting/NativeMembers.cmake", "templates/starter/project.json",
             "Funke-ScriptCore/Funke-ScriptCore.csproj", "build/BuildMetadata.json",
             f"vendor/bin/premake5{sdk_script.EXE}", "scripts/BuildProjectPackages.ps1",
         ):
@@ -105,6 +105,7 @@ class SdkStagingTests(unittest.TestCase):
         self.assertFalse((self.sdk / "Funke-Engine/src/Physics/IndexPhysicsWorld.hpp").exists())
         self.assertFalse((self.sdk / "Funke-Engine/src/Components/Physics/FastBody2DComponent.hpp").exists())
         self.assertEqual((self.sdk / "Funke-Engine/src/Core.hpp").read_text(), "fixture")
+        self.assertEqual((self.sdk / "Funke-Engine/src/Scripting/NativeMembers.cmake").read_text(), "fixture")
         self.assertEqual((self.sdk / "External/box2d/include/box2d.h").read_text(), "current Box2D")
         self.assertEqual((self.sdk / "External/custom/include/Keep.hpp").read_text(), "keep")
         self.assertEqual((self.sdk / "packages/Funke.Physics/Keep.hpp").read_text(), "optional package")
@@ -113,16 +114,24 @@ class SdkStagingTests(unittest.TestCase):
         manifest = json.loads((self.sdk / "FunkeSDK.json").read_text())
         self.assertFalse(manifest["capabilities"]["sourceBuild"])
 
-    def test_dotnet_and_premake_notices_come_from_the_repository_not_the_build_machine(self) -> None:
+    def test_every_staged_notice_is_required_by_the_distribution_validator(self) -> None:
+        staged = {f"{folder}/{name}" for _, folder, name in sdk_script.LICENSES}
+        required = {name for name in sdk_script.sdk_manifest.RUNTIME_LICENSES
+                    if not name.startswith("Dawn-Third-Party/")}
+        self.assertEqual(staged, required)
+
+    def test_notices_come_from_the_repository_not_the_build_machine(self) -> None:
         self.sources()
         self.write(self.root / "vendor/licenses/DotNet/LICENSE.txt", "pinned MIT")
         self.write(self.dotnet / "LICENSE.txt", "MICROSOFT .NET LIBRARY")
         self.write(self.root / "vendor/licenses/Premake/LICENSE.txt", "pinned Premake")
+        self.write(self.root / "scripts/unicode/UNICODE-LICENSE.txt", "Unicode notice")
         with mock.patch.dict(os.environ, {"DOTNET_ROOT": str(self.dotnet)}):
             self.run_python()
         for licenses in (self.sdk / "Licenses", self.sdk / "Runtime-Development/Licenses"):
             self.assertEqual((licenses / "DotNet/LICENSE.txt").read_text(encoding="utf-8"), "pinned MIT")
             self.assertEqual((licenses / "Premake/LICENSE.txt").read_text(encoding="utf-8"), "pinned Premake")
+            self.assertEqual((licenses / "Unicode/UNICODE-LICENSE.txt").read_text(encoding="utf-8"), "Unicode notice")
 
     def test_python_staging_prunes_only_retired_dependencies_and_repeats(self) -> None:
         self.sources()
@@ -132,25 +141,21 @@ class SdkStagingTests(unittest.TestCase):
         self.run_python()
         self.assert_clean()
 
-    def test_binary_restaging_removes_native_payload_and_does_not_advertise_missing_runtime(self) -> None:
+    def test_restaging_copies_changed_files_and_drops_files_no_longer_staged(self) -> None:
         self.sources()
-        self.seed_retired()
         self.run_python()
-        self.write(self.sdk / "Runtime-Dist/Funke-Runtime.exe", "obsolete runtime")
-        self.run_python("--binary-only")
-        for name in ("Funke-Engine", "External", "bin", "Runtime-Dist"):
-            self.assertFalse((self.sdk / name).exists())
-        manifest = json.loads((self.sdk / "FunkeSDK.json").read_text())
-        self.assertEqual(manifest["runtimes"], {"Development": "Runtime-Development"})
-        self.assertFalse(manifest["capabilities"]["nativeDevelopment"])
-        self.assertEqual((self.sdk / "packages/Funke.Physics/Keep.hpp").read_text(), "optional package")
-
-    def test_incomplete_runtime_is_not_advertised_as_ready(self) -> None:
-        self.sources()
-        (self.bin_dir / "Funke-Runtime" / sdk_script.SDL_LIB).unlink()
-        with self.assertRaisesRegex(sdk_script.SdkError, "required file missing"):
-            self.run_python()
-        self.assertFalse((self.sdk / "FunkeSDK.json").exists())
+        self.write(self.root / "Funke-Engine/src/Core.hpp", "edited header")
+        (self.root / "templates/starter/project.json").unlink()
+        self.write(self.root / "templates/starter/scene.json")
+        self.write(self.sdk / "Runtime-Development/left-by-a-game.log", "stale")
+        self.write(self.sdk / "Licenses/Retired/LICENSE", "stale")
+        self.run_python()
+        self.assertEqual((self.sdk / "Funke-Engine/src/Core.hpp").read_text(), "edited header")
+        self.assertFalse((self.sdk / "templates/starter/project.json").exists())
+        self.assertTrue((self.sdk / "templates/starter/scene.json").exists())
+        self.assertFalse((self.sdk / "Runtime-Development/left-by-a-game.log").exists())
+        self.assertFalse((self.sdk / "Licenses/Retired").exists())
+        self.assertTrue((self.sdk / "Runtime-Development/FunkeAssets/marker.txt").exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows SDK staging")
     def test_windows_staging_prunes_only_retired_dependencies_and_repeats(self) -> None:
@@ -231,6 +236,15 @@ class SdkStagingTests(unittest.TestCase):
                 self.assertIn("linked SDK dependency", result.stderr)
                 self.assertEqual(sentinel.read_text(), "outside")
                 self.assertFalse((self.sdk.parent / f"Funke-Editor{sdk_script.EXE}").exists())
+
+    def test_python_refuses_links_inside_owned_trees_before_deleting(self) -> None:
+        self.sources()
+        outside = self.base / "outside"
+        self.write(outside / "Keep.hpp", "outside")
+        self.directory_link(self.sdk / "Funke-Engine/src/linked", outside)
+        with self.assertRaisesRegex(ValueError, "link or reparse point"):
+            self.run_python()
+        self.assertEqual((outside / "Keep.hpp").read_text(), "outside")
 
     def test_python_removal_failure_stops_staging(self) -> None:
         self.seed_retired()

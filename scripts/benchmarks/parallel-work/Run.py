@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SOURCES = [
     "Funke-Engine/src/Components/Graphics/ParticleSystem2DComponent.cpp",
     "Funke-Engine/src/Components/Graphics/ParticleSystem3DComponent.cpp",
-    "Funke-Engine/src/Graphics/Renderer3D.cpp",
+    *(p.relative_to(ROOT).as_posix() for p in sorted((ROOT / "Funke-Engine/src/Graphics").glob("Renderer3D*.*"))),
     "Tests/Funke-Engine-Tests/src/MaterialBatchingBenchmarkTests.cpp",
 ]
 
@@ -42,9 +42,9 @@ def freeze(destination, engine_reference=None):
         shutil.copy2(engine_reference / "Funke-Engine.dll", destination / "Funke-Engine.dll")
         manifest["binaries"]["Funke-Engine.dll"] = digest(destination / "Funke-Engine.dll")
         assert manifest["binaries"]["Funke-Engine.dll"] == reference["binaries"]["Funke-Engine.dll"]
-        for path in SOURCES:
-            if path.startswith("Funke-Engine/"):
-                manifest["sources"][path] = reference["sources"][path]
+        # Older frozen builds have a single Renderer3D.cpp instead of the current file set.
+        manifest["sources"] = {p: h for p, h in manifest["sources"].items() if not p.startswith("Funke-Engine/")}
+        manifest["sources"].update({p: h for p, h in reference["sources"].items() if p.startswith("Funke-Engine/")})
         manifest["engineReference"] = str(engine_reference)
     (destination / "manifest.json").write_text(json.dumps(manifest, indent=2))
 

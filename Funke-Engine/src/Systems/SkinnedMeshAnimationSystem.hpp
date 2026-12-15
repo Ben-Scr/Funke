@@ -10,16 +10,26 @@ namespace Funke {
 
 	// Advances every SkinnedMeshRenderer's clip in play mode; in edit mode (OnPreRender) only with PreviewInEditMode.
 	// Culling Mode and Distance Rate hold the drawn pose back (no re-skinning) off screen or far from the game camera,
-	// while the play head keeps its exact time.
+	// while the play head keeps its exact time. Root motion played since the last fixed step is handed out in FixedUpdate,
+	// before the scripts' OnFixedUpdate and the physics step.
 	class FUNKE_API SkinnedMeshAnimationSystem : public SceneSystem {
 	public:
 		void Update(Scene& scene) override;
+		void FixedUpdate(Scene& scene) override;
 		void OnPreRender(Scene& scene) override;
 
 		// The clip index the renderer's Clip name selects; empty = the first clip, -1 = none or unknown.
 		static int ResolveClip(const SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data);
 		// Advances playback and the cross-fade by dt (scaled by Speed). Exposed for tests.
 		static void Step(SkinnedMeshRendererComponent& renderer, const SkinnedMeshData* data, float dt);
+		// Step plus the root motion it played (cross-fades blended), queued for the next fixed steps.
+		static void Advance(SkinnedMeshRendererComponent& renderer, const SkinnedMeshData* data, float dt);
+		// The share of the queued root motion that belongs to one fixed step: queued motion is spread evenly over the
+		// playback time it covers, so batched (culled, rate-limited) frames don't arrive as one jump. Model space.
+		static RootMotionDelta TakeRootMotion(SkinnedMeshRendererComponent& renderer, float fixedDt);
+		// One fixed step of root motion for every renderer: sets RootMotionDelta* and, with Root Motion Apply, moves the
+		// entity (Character Controller 3D, Rigidbody 3D or Transform). Exposed for tests.
+		static void DeliverRootMotion(Scene& scene, float fixedDt);
 		// Switches to clip, fading from the current pose over crossFade seconds; replaying the running clip only restarts
 		// it when it has finished. data may be null (model not loaded yet): the switch then happens without a fade.
 		static void Play(SkinnedMeshRendererComponent& renderer, const SkinnedMeshData* data, const std::string& clip, float crossFade);

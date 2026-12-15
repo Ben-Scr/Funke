@@ -15,7 +15,14 @@ namespace Funke::PostProcessingInterop {
 		LensDistortion = 5,
 		Pixelated = 6,
 		GaussianBlur = 7,
+		Custom = 8,
 	};
+
+	struct Custom {
+		uint32_t Count, Disabled;
+		uint64_t Materials[16];
+	};
+	static_assert(sizeof(Custom) == 136);
 
 	struct ColorGrading {
 		int32_t Enabled;

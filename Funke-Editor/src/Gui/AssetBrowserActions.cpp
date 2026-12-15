@@ -162,19 +162,19 @@ namespace Funke {
 	}
 
 	void AssetBrowser::CopySelectedAssets(bool cut) {
-		m_AssetClipboardPaths = GetSelectedPaths();
-		m_AssetClipboardCut = cut && !m_AssetClipboardPaths.empty();
+		m_AssetClipboardPaths.Set(GetSelectedPaths());
+		m_AssetClipboardCut = cut && !m_AssetClipboardPaths.Empty();
 	}
 
 	void AssetBrowser::PasteAssets() {
-		if (m_AssetClipboardPaths.empty()) {
+		if (m_AssetClipboardPaths.Empty()) {
 			return;
 		}
 
 		std::vector<std::string> pastedPaths;
 		const std::filesystem::path targetDirectory(m_CurrentDirectory);
 
-		for (const std::string& sourcePathString : m_AssetClipboardPaths) {
+		for (const std::string& sourcePathString : m_AssetClipboardPaths.Values()) {
 			const std::filesystem::path sourcePath(sourcePathString);
 			std::error_code ec;
 			if (!std::filesystem::exists(sourcePath, ec) || ec) {
@@ -217,12 +217,12 @@ namespace Funke {
 		}
 
 		if (m_AssetClipboardCut) {
-			m_AssetClipboardPaths.clear();
+			m_AssetClipboardPaths.Set({});
 			m_AssetClipboardCut = false;
 		}
 
 		if (!pastedPaths.empty()) {
-			m_SelectedPaths = pastedPaths;
+			m_SelectedPaths.Set(pastedPaths);
 			m_SelectedPath = pastedPaths.back();
 			m_LastSelectionIndex = -1;
 			m_NeedsRefresh = true;
@@ -257,7 +257,7 @@ namespace Funke {
 		}
 
 		if (!duplicatedPaths.empty()) {
-			m_SelectedPaths = duplicatedPaths;
+			m_SelectedPaths.Set(duplicatedPaths);
 			m_SelectedPath = duplicatedPaths.back();
 			m_LastSelectionIndex = -1;
 			m_NeedsRefresh = true;
@@ -325,17 +325,15 @@ namespace Funke {
 						if (m_SelectedPath == sourcePath) {
 							m_SelectedPath.clear();
 						}
-						m_SelectedPaths.erase(
-							std::remove(m_SelectedPaths.begin(), m_SelectedPaths.end(), sourcePath),
-							m_SelectedPaths.end());
+						m_SelectedPaths.Remove(sourcePath);
 						if (m_PressedPath == sourcePath) {
 							m_PressedPath.clear();
 						}
 						m_NeedsRefresh = true;
 					}
 				}
-				if (m_SelectedPath.empty() && !m_SelectedPaths.empty()) {
-					m_SelectedPath = m_SelectedPaths.back();
+				if (m_SelectedPath.empty() && !m_SelectedPaths.Empty()) {
+					m_SelectedPath = m_SelectedPaths.Values().back();
 				}
 			}
 			// Hierarchy entity dropped directly onto a folder tile — save the

@@ -31,6 +31,8 @@ namespace Funke {
 	struct FUNKE_API RevoluteJoint2DComponent;
 	struct FUNKE_API PrismaticJoint2DComponent;
 	struct FUNKE_API WeldJoint2DComponent;
+	struct FUNKE_API DistanceJoint2DComponent;
+	struct FUNKE_API WheelJoint2DComponent;
 	class FUNKE_API Rigidbody2DComponent;
 
 	// Audio

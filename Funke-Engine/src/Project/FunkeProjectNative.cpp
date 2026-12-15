@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/FunkeProjectInternal.hpp"
+#include "Project/NativeScriptBootstrap.hpp"
 #include "Project/NativeScriptSources.hpp"
 #include "Project/NativeScriptSnippets.hpp"
 #include "Serialization/Path.hpp"
@@ -30,43 +31,6 @@ namespace Funke {
 			return text;
 		}
 
-		std::string BuildNativeScriptExportsSource(bool includeAbiVersion = true) {
-			std::string source = R"(#include <Scripting/NativeScript.hpp>
-
-#if defined(_WIN32)
-#define FUNKE_NATIVE_SCRIPT_EXPORT extern "C" __declspec(dllexport)
-#elif defined(__GNUC__)
-#define FUNKE_NATIVE_SCRIPT_EXPORT extern "C" __attribute__((visibility("default")))
-#else
-#define FUNKE_NATIVE_SCRIPT_EXPORT extern "C"
-#endif
-
-FUNKE_NATIVE_SCRIPT_EXPORT void FunkeInitialize(void* engineAPI) {
-	Funke::g_EngineAPI = static_cast<Funke::NativeEngineAPI*>(engineAPI);
-}
-
-FUNKE_NATIVE_SCRIPT_EXPORT Funke::NativeScript* FunkeCreateScript(const char* className) {
-	return Funke::NativeScriptRegistry::Create(className);
-}
-
-FUNKE_NATIVE_SCRIPT_EXPORT int FunkeHasScript(const char* className) {
-	return Funke::NativeScriptRegistry::Has(className) ? 1 : 0;
-}
-
-FUNKE_NATIVE_SCRIPT_EXPORT void FunkeDestroyScript(Funke::NativeScript* script) {
-	delete script;
-}
-)";
-			if (includeAbiVersion) {
-				source += R"(
-FUNKE_NATIVE_SCRIPT_EXPORT uint32_t FunkeNativeScriptAbiVersion() {
-	return Funke::k_NativeScriptAbiVersion;
-}
-)";
-			}
-			return source;
-		}
-
 		void WriteNativeScriptFileIfChanged(const std::filesystem::path& path, const std::string& content) {
 			const std::string pathString = Path::ToUtf8(path);
 			if (File::Exists(pathString) && File::ReadAllText(pathString) == content) return;
@@ -87,10 +51,11 @@ FUNKE_NATIVE_SCRIPT_EXPORT uint32_t FunkeNativeScriptAbiVersion() {
 			const std::filesystem::path exportsPath = sourceDirectory / "NativeScriptExports.cpp";
 			if (std::filesystem::exists(exportsPath, ec)) {
 				const std::string existing = File::ReadAllText(Path::ToUtf8(exportsPath));
-				if (NormalizeNativeProjectText(existing) != BuildNativeScriptExportsSource(false)) return;
+				if (NormalizeNativeProjectText(existing) != NativeScriptSources::BootstrapSource(false)
+					&& NormalizeNativeProjectText(existing) != NativeScriptSources::BootstrapSource(true, false)) return;
 			}
 
-			WriteNativeScriptFileIfChanged(exportsPath, BuildNativeScriptExportsSource());
+			WriteNativeScriptFileIfChanged(exportsPath, NativeScriptSources::BootstrapSource());
 		}
 
 		// Retained verbatim to recognize the old generated file without replacing user CMake customizations.
@@ -311,10 +276,30 @@ target_link_directories(${PROJECT_NAME} PRIVATE
     target_compile_options(${PROJECT_NAME} PRIVATE /utf-8 /MP${FUNKE_NATIVE_COMPILE_JOBS})
     set_property(TARGET ${PROJECT_NAME} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL"))");
 			output += R"(
+option(FUNKE_NATIVE_AUTO_FIELDS "Discover public script fields" ON)
+if(FUNKE_NATIVE_AUTO_FIELDS)
+    include("${FUNKE_DIR}/Funke-Engine/src/Scripting/NativeMembers.cmake")
+    funke_native_member_catalog("${CMAKE_CURRENT_BINARY_DIR}/funke-fields" ${NATIVE_SOURCES})
+    target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/funke-fields")
+    target_compile_definitions(${PROJECT_NAME} PRIVATE FUNKE_NATIVE_AUTO_FIELDS=1)
+endif()
+
+# Keep an editor attach session debuggable even when the editor itself uses Release.
+option(FUNKE_NATIVE_DEBUG_SYMBOLS "Generate debugger symbols for editor scripts" ON)
+if(FUNKE_NATIVE_DEBUG_SYMBOLS AND NOT FUNKE_NATIVE_OUTPUT_ROOT)
+    if(MSVC)
+        target_compile_options(${PROJECT_NAME} PRIVATE /Zi /Od)
+        target_link_options(${PROJECT_NAME} PRIVATE /DEBUG:FULL /INCREMENTAL:NO)
+    else()
+        target_compile_options(${PROJECT_NAME} PRIVATE -g -O0)
+    endif()
+endif()
+
 # Opt in only when scripts do not configure SDK headers with per-source macros.
 option(FUNKE_NATIVE_USE_PCH "Precompile the common native script SDK header" OFF)
 if(FUNKE_NATIVE_USE_PCH)
-    target_precompile_headers(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${FUNKE_DIR}/Funke-Engine/src/Funke/Scripting.hpp>")
+    # Keep non-ASCII installation paths out of CMake's generated PCH source.
+    target_precompile_headers(${PROJECT_NAME} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:<Funke/Scripting.hpp$<ANGLE-R>>")
 endif()
 )";
 			replace("set(NATIVE_OUTPUT_ROOT \"${CMAKE_CURRENT_SOURCE_DIR}/../bin\")", R"(if(FUNKE_NATIVE_OUTPUT_ROOT)
@@ -512,13 +497,37 @@ endif())");
 		if (RootDirectory.empty()) return;
 		const auto snippets = Path::FromUtf8(RootDirectory) / ".vscode" / "funke-cpp.code-snippets";
 		std::error_code error;
-		if (std::filesystem::exists(snippets, error) || error) return;
 		std::filesystem::create_directories(snippets.parent_path(), error);
 		if (error) {
 			FNK_CORE_WARN_TAG("NativeScripts", "Could not create snippets directory: {}", error.message());
 			return;
 		}
-		WriteNativeScriptFileIfChanged(snippets, k_NativeScriptSnippets);
+		if (!std::filesystem::exists(snippets, error) && !error) WriteNativeScriptFileIfChanged(snippets, k_NativeScriptSnippets);
+		const auto launch = snippets.parent_path() / "launch.json";
+		if (!std::filesystem::exists(launch, error) && !error) {
+#if defined(FNK_PLATFORM_WINDOWS)
+			const char* debugger = R"json("type": "cppvsdbg")json";
+#elif defined(FNK_PLATFORM_MACOS)
+			const char* debugger = R"json("type": "cppdbg", "MIMode": "lldb", "program": "${input:editorPath}")json";
+#else
+			const char* debugger = R"json("type": "cppdbg", "MIMode": "gdb", "program": "${input:editorPath}")json";
+#endif
+			WriteNativeScriptFileIfChanged(launch, std::string(R"json({
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Funke C++: Attach to Editor",
+            "request": "attach",
+            "processId": "${command:pickProcess}",
+            )json") + debugger + R"json(
+        }
+    ],
+    "inputs": [
+        { "id": "editorPath", "type": "promptString", "description": "Path to the Funke editor executable" }
+    ]
+}
+)json");
+		}
 	}
 
 	bool FunkeProject::HasNativeScriptSources() const {

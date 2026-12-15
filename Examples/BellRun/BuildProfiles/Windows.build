@@ -1,0 +1,10 @@
+{
+  "name": "Windows",
+  "platform": "Windows",
+  "renderBackend": "Direct3D12",
+  "bundleDotNetRuntime": true,
+  "trimDotNetRuntime": true,
+  "bundleAssets": false,
+  "compressAssetBundles": false,
+  "assetBundleCompression": "LZ4"
+}

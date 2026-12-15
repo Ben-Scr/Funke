@@ -2,11 +2,13 @@
 
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
+#include "Components/Physics/BoxCollider2DComponent.hpp"
 #include "Components/Physics/CircleCollider2DComponent.hpp"
 #include "Components/Physics/Rigidbody2DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Core/Application.hpp"
+#include "Physics/Physics2D.hpp"
 #include "Physics/PhysicsSystem2D.hpp"
 #include "Physics3D/PhysicsSystem3D.hpp"
 #include "Scene/Entity.hpp"
@@ -56,6 +58,42 @@ namespace {
 	private:
 		std::function<void(Scene&)> m_Test;
 	};
+}
+
+TEST_CASE("Ordered Rigidbody2D teleports keep the broad phase shallow and immediately queryable") {
+	PhysicsBatchApplication app([](Scene& scene) {
+		Application::SetIsPlaying(false);
+		PhysicsSystem2D physics;
+		std::vector<Entity> bodies;
+		for (int i = 0; i < 2048; ++i) {
+			auto entity = scene.CreateEntity("Box");
+			entity.GetComponent<Transform2DComponent>().SetPosition({ 2.0f * i, 0.0f });
+			entity.AddComponent<Rigidbody2DComponent>().SetGravityScale(0.0f);
+			entity.AddComponent<BoxCollider2DComponent>();
+			bodies.push_back(entity);
+		}
+		for (int i = 0; i < 120; ++i) physics.FixedUpdate(1.0f / 60);
+		const auto& world = PhysicsSystem2D::GetMainPhysicsWorld();
+		const int initialHeight = world.GetResourceCounts().treeHeight;
+		REQUIRE(initialHeight > 0);
+		for (int tick = 1; tick <= 15; ++tick) {
+			for (int i = 0; i < 2048; ++i)
+				bodies[i].GetComponent<Transform2DComponent>().SetPosition({ 2.0f * i, float(tick & 1) });
+			physics.Update();
+		}
+		// Check the index structure instead of depending on host timing.
+		CHECK(world.GetResourceCounts().treeHeight < 4 * initialHeight);
+		for (int i = 0; i < 2048; ++i) {
+			const auto hit = Physics2D::Raycast({ 2.0f * i, 2.0f }, { 0, -1 }, 1.0f);
+			REQUIRE(hit);
+			CHECK(hit->entity == bodies[i].GetHandle());
+			CHECK(hit->scene == &scene);
+			CHECK_FALSE(bodies[i].GetComponent<Rigidbody2DComponent>().IsAwake());
+		}
+		physics.FixedUpdate(1.0f / 60);
+		CHECK(world.GetResourceCounts().contactCount == 0);
+	});
+	CHECK(app.Run() == 0);
 }
 
 TEST_CASE("Rigidbody2D batch bindings read and drive many bodies in one call") {

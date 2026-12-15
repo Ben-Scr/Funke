@@ -218,7 +218,7 @@ namespace Funke {
 			ImDrawList* dl = ImGui::GetWindowDrawList();
 			dl->AddRectFilled(p0, p1, ImGui::GetColorU32(ImGuiCol_FrameBg, 0.6f), em * 0.5f);
 			DrawProjectThumbnail(dl, ImVec2(p0.x + pad, p0.y + pad), ImVec2(p0.x + pad + thumbW, p0.y + pad + thumbH),
-				entry, GetProjectThumbnail(entry.Path), em * 0.35f, 1.0f);
+				entry, GetCachedImage(GetProjectCard(entry).ThumbnailPath), em * 0.35f, 1.0f);
 			const float textX = p0.x + pad * 2.0f + thumbW;
 			const float lineH = ImGui::GetTextLineHeight();
 			ImGui::SetCursorScreenPos(ImVec2(textX, p0.y + (cardH - lineH * 2.0f) * 0.5f));
@@ -402,21 +402,7 @@ namespace Funke {
 			const float nameH = ImGui::GetTextLineHeight();
 			ImGui::PopFont();
 			const ImVec2 namePos = ImGui::GetCursorScreenPos();
-			float chipsLeft = namePos.x + bodyW;
-			ImGui::PushFont(nullptr, BaseFontSize() * 0.9f);
-			if (!selected->Category.empty()) {
-				chipsLeft = DrawChipRightAligned(dl, chipsLeft, namePos.y + nameH * 0.5f, selected->Category.c_str(), pal) - em * 0.4f;
-			}
-			if (selected->IsUserTemplate) {
-				chipsLeft = DrawChipRightAligned(dl, chipsLeft, namePos.y + nameH * 0.5f,
-					FNK_TR("launcher.create.template.custom").c_str(), pal) - em * 0.4f;
-			}
-			ImGui::PopFont();
-			dl->PushClipRect(namePos, ImVec2(std::max(namePos.x, chipsLeft), namePos.y + nameH), true);
-			ImGui::PushFont(nullptr, BaseFontSize() * 1.25f);
-			dl->AddText(namePos, ImGui::GetColorU32(ImGuiCol_Text), selected->DisplayName.c_str());
-			ImGui::PopFont();
-			dl->PopClipRect();
+			DrawTemplateTitle(dl, namePos, ImVec2(namePos.x + bodyW, namePos.y + nameH), 1.25f, *selected, pal);
 			ImGui::Dummy(ImVec2(bodyW, nameH));
 
 			if (!selected->Description.empty()) {

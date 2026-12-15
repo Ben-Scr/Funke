@@ -16,6 +16,8 @@ namespace Funke {
 		void Refresh();
 		Json::Value Execute(std::string_view command, const Json::Value& args);
 		Json::Value Apply(const Json::Value& args, ImGuiEditorLayer& editor);
+		// Writes a prefab instance's overrides into its .prefab and refreshes every loaded instance, like the Inspector's Apply All. Not undoable.
+		Json::Value PrefabApply(const Json::Value& args, ImGuiEditorLayer& editor);
 
 	private:
 		struct Instance {

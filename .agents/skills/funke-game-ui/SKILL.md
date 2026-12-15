@@ -55,6 +55,14 @@ Anchors are the core idea: anchor a HUD element to a screen corner so it tracks 
 
 **Layout groups** auto-arrange children: `HorizontalLayoutGroup`, `VerticalLayoutGroup`, `GridLayoutGroup` (`CellSize`, `Spacing`, `Constraint`, `ConstraintCount`, padding/alignment). Add one to a container entity and its child RectTransforms are positioned for you.
 
+### Camera overlays on phones
+
+Put overlays that track a full-screen camera under a separate screen-space rect with `fillParent: true` and `ignoreSafeArea: true`. Its parent must reach the safe edges for `UILayoutSystem::ExtendToScreenEdges` to extend it. Center the crosshair, scope dot and hit confirmation on that rect. Place edge damage and flash effects there too. Keep interactive controls inside the safe area. For a camera with a smaller viewport, map its actual viewport into UI space.
+
+When converting raw touch pixels for safe-area controls, use the resolved control rects or read `Application.SafeArea` and compute the same scale as the canvas. For Fit, subtract both insets from each screen dimension before calculating the scale. Account for the left and top offsets in pointer coordinates. Apply the same conversion to custom scroll tracks and 3D previews aligned to UI panels.
+
+**Regression check.** On a landscape Pixel 9a, CubeRush centered its crosshair in the safe area while testing hover at the camera center. The image turned red 76 pixels to the right of the target on a 2424 × 1080 screen. A desktop touch simulation missed this because its insets were zero. Before changing engine code, compare a screenshot's viewport center with the rendered marker and verify the hover state both on and off a target. Check the scope, hit marker and touch zones with an asymmetric cutout. Repeat with the cutout on the opposite edge when possible.
+
 ## World-space canvases
 
 Add `Transform2D` or `Transform3D` to the canvas root alongside `RectTransform2D` in scene JSON. At scale 1, 100 UI units equal one world unit. The root's world transform positions and rotates the canvas; child layout stays in UI units. Do not add a world transform to every child. 3D canvases are depth-tested against opaque meshes, do not write depth, and render before scene post-processing/MSAA resolve; screen-space UI renders above them. Pointer events project through the camera onto the canvas. See `Github-Docs/Documentation/Engine-Core/World-Space-UI.md` for limitations and JSON examples.

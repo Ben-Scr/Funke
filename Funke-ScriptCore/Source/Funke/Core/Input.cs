@@ -18,6 +18,12 @@ public static class Input
     public static event Action<float>? MouseScroll;
     public static event Action<Vector2>? MouseMove;
 
+    /// <summary>A controller got a slot. Raised while SDL events are polled, before this frame's input is sampled.</summary>
+    /// <remarks>Controllers present at startup can connect before scripts load; read <see cref="GetGamepadDevice"/> for the current state.</remarks>
+    public static event Action<GamepadDevice>? GamepadConnected;
+    /// <summary>A controller is about to give up its slot; the slot reads as disconnected afterwards.</summary>
+    public static event Action<GamepadDevice>? GamepadDisconnected;
+
     public static int KeyCount => 349;
     public static int MouseCount => 8;
 
@@ -38,6 +44,15 @@ public static class Input
     internal static void RaiseMouseUp(MouseButton button) => MouseUp?.Invoke(button);
     internal static void RaiseMouseScroll(float delta) => MouseScroll?.Invoke(delta);
     internal static void RaiseMouseMove(Vector2 position) => MouseMove?.Invoke(position);
+
+    internal static void RaiseGamepadConnection(bool connected, uint instanceId, int slot)
+    {
+        GamepadDevice device = GetGamepadDevice(slot) is { } current && current.InstanceId == instanceId
+            ? current
+            : new GamepadDevice(instanceId, slot, "", "", "", "", 0, 0);
+        if (connected) GamepadConnected?.Invoke(device);
+        else GamepadDisconnected?.Invoke(device);
+    }
 
     /// <summary>
     /// Movement axis from WASD/arrow keys, falling back to the first gamepad's left stick or D-pad
@@ -115,6 +130,21 @@ public static class Input
     public static float GamepadDeadzone { get; set; } = 0.2f;
 
     public static bool IsGamepadConnected(int gamepad = 0) => InternalCalls.Input_IsGamepadConnected(gamepad);
+
+    /// <summary>SDL instance ID of the controller in a slot, or 0 for an empty slot. Unique for the run, new after a replug.</summary>
+    public static uint GetGamepadInstanceId(int gamepad) => InternalCalls.Input_GetGamepadInstanceId(gamepad);
+
+    /// <summary>Identity of the controller in a slot, or null for an empty slot.</summary>
+    public static GamepadDevice? GetGamepadDevice(int gamepad)
+    {
+        uint id = GetGamepadInstanceId(gamepad);
+        if (id == 0) return null;
+        uint vendorProduct = InternalCalls.Input_GetGamepadVendorProduct(gamepad);
+        return new GamepadDevice(id, gamepad,
+            InternalCalls.Input_GetGamepadDeviceString(gamepad, 0), InternalCalls.Input_GetGamepadDeviceString(gamepad, 1),
+            InternalCalls.Input_GetGamepadDeviceString(gamepad, 2), InternalCalls.Input_GetGamepadDeviceString(gamepad, 3),
+            (ushort)(vendorProduct >> 16), (ushort)(vendorProduct & 0xFFFF));
+    }
 
     /// <summary>Returns true every frame the gamepad button is held down.</summary>
     public static bool GetGamepadButton(GamepadButton button, int gamepad = 0)
@@ -206,6 +236,22 @@ public static class Input
     /// Returns true only on the frame the mouse button was released.
     /// </summary>
     public static bool GetMouseButtonUp(MouseButton button) => InternalCalls.Input_GetMouseButtonUp((int)button);
+}
+
+/// <summary>Identity of a connected controller.</summary>
+/// <param name="InstanceId">Unique for the run and never reused; a replugged controller gets a new one.</param>
+/// <param name="Slot">Engine slot (0..<see cref="Input.MaxGamepads"/>-1) the controller occupies while connected.</param>
+/// <param name="Name">Display name from SDL's controller database.</param>
+/// <param name="Guid">Model identity (bus, vendor, product, version, name): identical controllers share it, so it never identifies one unit.</param>
+/// <param name="Serial">Survives restarts and replugs when present; many drivers (XInput, most Bluetooth pads) report none.</param>
+/// <param name="Path">Driver-specific device path; can change with the port and is not a persistent identity.</param>
+/// <param name="VendorId">USB vendor ID, 0 when unknown.</param>
+/// <param name="ProductId">USB product ID, 0 when unknown.</param>
+public readonly record struct GamepadDevice(uint InstanceId, int Slot, string Name, string Guid, string Serial, string Path,
+    ushort VendorId, ushort ProductId)
+{
+    /// <summary>True when <see cref="Serial"/> identifies this unit across replugs and restarts.</summary>
+    public bool HasSerial => !string.IsNullOrEmpty(Serial);
 }
 
 /// <summary>Xbox-style button names; other controllers are mapped to the same layout by SDL's controller database.</summary>

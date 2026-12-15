@@ -3,6 +3,9 @@
 #include "Audio/IAudioBackend.hpp"
 
 #include <miniaudio.h>
+#ifdef FNK_PLATFORM_ANDROID
+#include <chrono>
+#endif
 
 namespace Funke {
 
@@ -23,12 +26,22 @@ namespace Funke {
 		void Shutdown() override;
 		void SetMasterVolume(float volume) override;
 		void SetSuspended(bool suspended) override;
+#ifdef FNK_PLATFORM_ANDROID
+		void UpdateOutput() override;
+#endif
 		ma_engine* GetMiniaudioEngine() override { return m_Initialized ? &m_Engine : nullptr; }
 
 		// Headless only: mixes the next frames (interleaved stereo float) and returns how many were read.
 		uint64_t ReadFrames(float* interleaved, uint64_t frameCount);
 
 	private:
+#ifdef FNK_PLATFORM_ANDROID
+		void CloseOutput();
+		ma_device m_Output{};
+		bool m_OutputOpen = false;
+		bool m_Suspended = false;
+		std::chrono::steady_clock::time_point m_NextAttempt{};
+#endif
 		ma_engine m_Engine{};
 		bool m_Initialized = false;
 		bool m_Headless = false;

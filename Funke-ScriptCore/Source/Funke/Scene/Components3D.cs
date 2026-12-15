@@ -188,11 +188,34 @@ public sealed class CameraFollowRig : Component
 
 public class Camera3D : Component
 {
+    public CameraOutput Output
+    {
+        get => InternalCalls.GetCameraOutput(RequireComponent<Camera3D>(), 3, out _);
+        set => InternalCalls.SetCameraOutput(RequireComponent<Camera3D>(), 3, value);
+    }
+
+    public CameraPixelRect PixelRect
+    {
+        get
+        {
+            InternalCalls.GetCameraOutput(RequireComponent<Camera3D>(), 3, out var rect);
+            return rect;
+        }
+    }
+
     /// <summary>Enables this camera's Post Processing effects; global graphics settings must also allow them.</summary>
     public bool PostProcessingEnabled
     {
         get => InternalCalls.Camera3D_GetPostProcessingEnabled(RequireComponent<Camera3D>());
         set => InternalCalls.Camera3D_SetPostProcessingEnabled(RequireComponent<Camera3D>(), value);
+    }
+
+    /// <summary>Topmost camera of this kind at a game-surface point. A transparent layer of another kind passes input through.</summary>
+    public static Camera3D? AtScreenPoint(Vector2 point)
+    {
+        ulong id = InternalCalls.CameraAt(3, point);
+        if (id == ulong.MaxValue) return Main;
+        return id == 0 ? null : new Entity(id).GetComponent<Camera3D>();
     }
 
     public static Camera3D? Main
@@ -220,7 +243,10 @@ public class Camera3D : Component
     {
         ray = default;
         if (!float.IsFinite(screenPoint.X) || !float.IsFinite(screenPoint.Y)) return false;
-        if (!InternalCalls.Camera3D_ScreenPointToRay(RequireComponent<Camera3D>(), screenPoint, out Ray candidate)
+        ulong id = RequireComponent<Camera3D>();
+        CameraOutput output = InternalCalls.GetCameraOutput(id, 3, out var rect);
+        if (output.Target != CameraTarget.Automatic && !rect.Contains(screenPoint)) return false;
+        if (!InternalCalls.Camera3D_ScreenPointToRay(id, screenPoint, out Ray candidate)
             || !Vector3.IsFinite(candidate.Origin) || !Vector3.IsFinite(candidate.Direction)
             || candidate.Direction.LengthSquared() < 0.5f) return false;
         ray = candidate;
@@ -250,10 +276,11 @@ public class Camera3D : Component
         status = ScreenPointStatus.Unavailable;
         ulong id = RequireComponent<Camera3D>();
         // Same surface the native projection uses; zero means the native call has nothing to project onto.
-        Vector2 size = CameraUtility.ScreenSize;
+        CameraPixelRect rect = PixelRect;
+        Vector2 size = rect.Size;
         if (!Vector3.IsFinite(worldPoint) || !CameraUtility.HasArea(size)) return false;
         InternalCalls.Camera3D_WorldToScreenPoint(id, worldPoint, out Vector3 projected);
-        status = CameraUtility.Classify(new Vector2(projected.X, projected.Y), projected.Z, size);
+        status = CameraUtility.Classify(new Vector2(projected.X, projected.Y) - rect.Origin, projected.Z, size);
         if (status == ScreenPointStatus.Unavailable) return false;
         screenPoint = projected;
         return status != ScreenPointStatus.BehindCamera;
@@ -296,10 +323,10 @@ public class Camera3D : Component
     public Vector3 ScreenToWorldPoint(Vector3 screenPoint) => ScreenToWorldPoint(new Vector2(screenPoint.X, screenPoint.Y), screenPoint.Z);
 
     /// <inheritdoc cref="CameraUtility.ScreenToViewportPoint(Vector2)"/>
-    public Vector2 ScreenToViewportPoint(Vector2 screenPoint) => CameraUtility.ScreenToViewportPoint(screenPoint);
+    public Vector2 ScreenToViewportPoint(Vector2 screenPoint) => PixelRect.ToViewport(screenPoint);
 
     /// <inheritdoc cref="CameraUtility.ViewportToScreenPoint(Vector2)"/>
-    public Vector2 ViewportToScreenPoint(Vector2 viewportPoint) => CameraUtility.ViewportToScreenPoint(viewportPoint);
+    public Vector2 ViewportToScreenPoint(Vector2 viewportPoint) => PixelRect.ToScreen(viewportPoint);
 
     public CameraProjection Projection
     {
@@ -621,6 +648,30 @@ public class SkinnedMeshRenderer : Component
     /// <summary>With <see cref="AnimationDistanceRate.Custom"/>: world units from the camera from which the pose updates every 4th frame.</summary>
     public float QuarterRateDistance { get => Read()[14]; set => Write(v => v[14] = value); }
 
+    /// <summary>What happens with the root bone's animated motion, also while an <see cref="Animator"/> plays the clips.</summary>
+    public RootMotionMode RootMotion
+    {
+        get => (RootMotionMode)(int)Read()[15];
+        set => Write(v => v[15] = (float)value);
+    }
+
+    /// <summary>The parts of the root bone's motion that <see cref="RootMotion"/> extracts.</summary>
+    public RootMotionAxes RootMotionAxes
+    {
+        get => (RootMotionAxes)(int)Read()[16];
+        set => Write(v => v[16] = (float)value);
+    }
+
+    /// <summary>
+    /// World-space movement the root motion handed to the current fixed step (read it in <c>OnFixedUpdate</c>). With
+    /// <see cref="RootMotionMode.Script"/> moving the entity by it is up to the script; with <see cref="RootMotionMode.Apply"/>
+    /// it was already applied. Each frame's motion is handed out exactly once, spread evenly over the fixed steps.
+    /// </summary>
+    public Vector3 RootMotionDeltaPosition { get { var v = Read(); return new Vector3(v[17], v[18], v[19]); } }
+
+    /// <summary>Turn about the up axis in degrees handed to the current fixed step; see <see cref="RootMotionDeltaPosition"/>.</summary>
+    public float RootMotionDeltaYaw => Read()[20];
+
     /// <summary>Clip names of the model, in file order.</summary>
     public string[] ClipNames
     {
@@ -729,6 +780,30 @@ public class PointLight : Component
         set => Write(v => v[5] = value);
     }
 
+    /// <summary>
+    /// Opt-in shadows. Each view has 8 local shadow tiles: a point light takes 6, a spot light 1; lights past the
+    /// budget stay unshadowed, nearest lights first. Resolution follows the Shadow Quality setting.
+    /// </summary>
+    public bool CastShadows
+    {
+        get => Read()[6] != 0f;
+        set => Write(v => v[6] = value ? 1f : 0f);
+    }
+
+    /// <summary>Scales the shadow depth and normal offsets: raise against acne, lower against detached shadows.</summary>
+    public float ShadowBias
+    {
+        get => Read()[7];
+        set => Write(v => v[7] = value);
+    }
+
+    /// <summary>Casters closer to the light than this (world units) cast no shadow.</summary>
+    public float ShadowNearPlane
+    {
+        get => Read()[8];
+        set => Write(v => v[8] = value);
+    }
+
     private float[] Read()
     {
         var values = new float[InternalCalls.PointLightValueCount];
@@ -782,6 +857,30 @@ public class SpotLight : Component
         set => Write(v => v[7] = value);
     }
 
+    /// <summary>
+    /// Opt-in shadows. Each view has 8 local shadow tiles: a point light takes 6, a spot light 1; lights past the
+    /// budget stay unshadowed, nearest lights first. Resolution follows the Shadow Quality setting.
+    /// </summary>
+    public bool CastShadows
+    {
+        get => Read()[8] != 0f;
+        set => Write(v => v[8] = value ? 1f : 0f);
+    }
+
+    /// <summary>Scales the shadow depth and normal offsets: raise against acne, lower against detached shadows.</summary>
+    public float ShadowBias
+    {
+        get => Read()[9];
+        set => Write(v => v[9] = value);
+    }
+
+    /// <summary>Casters closer to the light than this (world units) cast no shadow.</summary>
+    public float ShadowNearPlane
+    {
+        get => Read()[10];
+        set => Write(v => v[10] = value);
+    }
+
     private float[] Read()
     {
         var values = new float[InternalCalls.SpotLightValueCount];
@@ -813,6 +912,8 @@ public enum ParticleSpace3D
     Local = 0,
     World = 1,
 }
+
+public enum ParticleRenderMode3D { Billboard, StretchedBillboard, Mesh }
 
 public enum ParticleBlendMode3D
 {
@@ -871,6 +972,27 @@ public class ParticleSystem3D : Component
     public float Drag { get => Read()[19]; set => Write(v => v[19] = value); }
     /// <summary>Degrees per second around the view axis.</summary>
     public float AngularVelocity { get => Read()[20]; set => Write(v => v[20] = value); }
+    /// <summary>Shades the particles with the scene's ambient, directional, point and spot lights (no shadows).</summary>
+    public bool Lit { get => Read()[21] != 0.0f; set => Write(v => v[21] = value ? 1.0f : 0.0f); }
+    /// <summary>World distance in front of opaque geometry over which particles fade out; 0 turns soft fading off.</summary>
+    public float SoftFadeDistance { get => Read()[22]; set => Write(v => v[22] = value); }
+    public ParticleRenderMode3D RenderMode { get => (ParticleRenderMode3D)(int)Read()[23]; set => Write(v => v[23] = (int)value); }
+    public float StretchSeconds { get => Read()[24]; set => Write(v => v[24] = value); }
+    public Mesh? ParticleMesh
+    {
+        get
+        {
+            var v = Read();
+            ulong guid = 0;
+            for (int i = 0; i < 4; ++i) guid |= (ulong)v[25 + i] << (16 * i);
+            return Mesh.FromAssetUUID(guid);
+        }
+        set => Write(v =>
+        {
+            ulong guid = value?.UUID ?? 0;
+            for (int i = 0; i < 4; ++i) v[25 + i] = (guid >> (16 * i)) & 0xffff;
+        });
+    }
 
     /// <summary>Null draws soft round dots.</summary>
     public Texture? Texture

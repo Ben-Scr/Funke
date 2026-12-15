@@ -1,6 +1,34 @@
 # Native C++ scripting verification
 
-The [native scripting guide](Scripting.md#native-c-scripts) describes the public headers, script template, feature boundaries, Inspector fields, CMake integration and IDE setup. This page describes their verification and records the local results from 9 November 2026. Those results apply to the tested snapshots, not to later working-tree changes or unexecuted CI jobs.
+The [native scripting guide](Scripting.md#native-c-scripts) describes the public headers, script template, feature boundaries, Inspector fields, CMake integration and IDE setup. This page describes their verification and records dated local results. Those results apply to the tested snapshots, not to later working-tree changes or unexecuted CI jobs.
+
+## Relocated Windows native SDK on 14 December 2026
+
+The Release SDK staged by `scripts/CopyEngineSdk.py` in a temporary directory named `Native Prüfung` passed the SDK validator. The native ZIP and opt-in Windows installer payload contained the same `Funke-Engine/src/Scripting/NativeMembers.cmake` as the source tree. The validator requires that exact catalog for native development and rejects other CMake files in the header trees. Binary-only distributions omit the native include tree.
+
+With Visual Studio 17 2022, MSVC 19.44.35228 and CMake 4.4.0-rc3, the former absolute include in `cmake_pch.hxx` produced C4828 and MSB8084 at the umlaut. The generated PCH now includes `<Funke/Scripting.hpp>` through the target include directories. Run `python scripts/ci/native_scripting_test.py --sdk "<bundle>/EngineSDK" --test-exe "<release>/Funke-Editor-Tests.exe" --output "<work>"`. Both PCH modes compiled the generated project, loaded the DLL, passed batch and lifecycle checks, preserved the working DLL on a deliberate compiler error and reloaded after repair. The final header matrix was interrupted by a full disk and passed separately with `cmake --build "<work>/matrix/build" --config Release`. Local evidence is in `bin-int/_agent/urgent14/native-logs/`, `header-matrix.log` and `payload.log`. This used a development host and test executable. The visible macOS Inspector and clean-machine workflows still require separate runs.
+
+## Editor field and coroutine checks on 14 December 2026
+
+ABI 10 changes the native field descriptor layout. Rebuild all project DLLs and use the matching SDK. The Windows Release ABI test rejected five incompatible test libraries and recovered without stale DLL copies.
+
+The generated DLL tests passed 145 assertions on each of three runs. They exercised public field discovery, private and static exclusions, explicit overrides, typed component and script pickers, collection parsing, the five coroutine waits, cancellation, reload and a deliberately failed compile. The focused Engine and Editor suites passed 66 cases with 930 assertions.
+
+A separate editor process saved seven edits through the Editor Bridge. The entity and script references, nested float, integer list, list of records with escaped strings, nested lists and string-keyed dictionary matched after a restart and during Play Mode. The native script successfully read its referenced script on the other entity. The coroutine completed after its frame, fixed, time and predicate waits. Adding another public field during the editor session triggered a rebuild. The new field appeared with its default value and all seven edited values remained intact. The same project compiled to WebAssembly, where the script resolved its reference and completed the coroutine in headless Chrome with C# and Bolt disabled.
+
+The Windows native build produced a PDB, which the editor copied alongside its loaded library. DbgHelp resolved `AutomaticProbe::Start` to the correct line in `Assets/Automatic.cpp`. Interactive breakpoints in Visual Studio, GDB and LLDB were not tested.
+
+## Native editor and player checks on 14 December 2026
+
+ABI 9 adds virtual callbacks. Recompile existing native libraries with the matching headers. The Windows Release ABI test rejected five incompatible libraries, retained the active library on rejection and loaded a repaired replacement.
+
+The generated project tests loaded real Windows libraries and exercised entity lifecycle, physics and application events, native system dispatch, data asset reload, an editor window with a test GUI backend, and field edits with undo and redo. The tests passed before a deliberate compile failure, against the preserved library during the failure, and after repair.
+
+An isolated Windows editor opened a project without C# or Bolt. Both entity scripts logged the original marker in Play Mode. Editing a source under `Assets` triggered automatic compilation, and both instances logged the updated marker on the next Play. The Editor Bridge reported the native float field `Speed` as writable in Edit Mode. After changing it from 12 to 37 and saving the scene, a fresh editor process read 37 in Edit Mode and on the live script in Play Mode. The Windows development player and the WebAssembly player in headless Chrome also ran the scripts. The project required a custom preprocessor definition and included a second native source under `NativeScripts/Source`.
+
+The Android development export built an arm64 APK. `apksigner verify` reported valid v2 and v3 signatures. The APK contained the scene and the native library with the updated script marker, entity class and data asset registration. The packaged game assets excluded the project's native sources and headers. No Android device was available for a launch test.
+
+Apple builder tests use mocked tools. Device launch, signing and rendering on Apple hardware still require Xcode and compatible devices. The visionOS package is experimental. Linux and macOS desktop players were not exercised in this check.
 
 ## Convenience API checks: 14 November 2026
 

@@ -1,4 +1,5 @@
 #include <Funke.hpp>
+#include "Project/ProjectTooling.hpp"
 
 #include "Core/Application.hpp"
 #include "Graphics/Renderer2D.hpp"
@@ -85,14 +86,14 @@ static void RebuildStaleProjectPackages(const FunkeProject& project) {
 
 	FNK_CORE_INFO_TAG("Editor", "Rebuilding native package(s) against the running engine: {}", JoinNames(stale));
 	// Exit code -1 means a missing tool (premake), not a failed run; an existing workspace still builds.
-	const FunkeProject::RegenerateResult regenerate =
-		FunkeProject::RegeneratePackageWorkspaceForProject(project.RootDirectory);
+	const ProjectTooling::RegenerateResult regenerate =
+		ProjectTooling::RegeneratePackageWorkspaceForProject(project.RootDirectory);
 	if (!regenerate.Succeeded && regenerate.ExitCode != -1) {
 		FNK_CORE_ERROR_TAG("Editor", "Package workspace generation failed; native packages stay unloaded:\n{}",
 			regenerate.Output);
 		return;
 	}
-	const FunkeProject::BuildResult build = FunkeProject::BuildProjectPackages(
+	const ProjectTooling::BuildResult build = ProjectTooling::BuildProjectPackages(
 		project.RootDirectory, FunkeProject::GetActiveBuildConfiguration(), "x64");
 	if (!build.Succeeded) {
 		FNK_CORE_ERROR_TAG("Editor", "Package build failed; native packages stay unloaded:\n{}", build.Output);

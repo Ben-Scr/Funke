@@ -23,6 +23,7 @@ The build request (written by the editor) is a JSON file:
       "entityBits": 20,
       "modules": ["Funke.2D", "Funke.3D"],   // engine feature modules; absent = all
       "scripting": ["csharp", "bolt"],       // enabled script languages; absent = all
+      "textShaping": false,                  // compile HarfBuzz and SheenBidi; absent = true
       "options": { ... free-form, platform specific ... }
     }
 """
@@ -30,8 +31,10 @@ The build request (written by the editor) is a JSON file:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import sys
 import traceback
 from dataclasses import dataclass, field
@@ -104,6 +107,9 @@ class BuildRequest:
     modules: list[str] | None = None
     # Script languages the project enables; None = all (a request from before the field existed).
     scripting: list[str] | None = None
+    text_shaping: bool = True
+    native_scripts: bool = False
+    native_defines: list[str] = field(default_factory=list)
 
     def uses_scripting(self, language: str) -> bool:
         """False when the project switched the language off: its runtime stays out of the build."""
@@ -119,9 +125,13 @@ class BuildRequest:
         # A build without a script language host is a different engine: -nocsharp / -nobolt get their own cache.
         scripting = getattr(self, "scripting", None)
         languages = "".join(f"-no{language}" for language in SCRIPT_LANGUAGES if scripting is not None and language not in scripting)
+        suffix = languages + ("" if self.text_shaping else "-notextshaping")
+        if getattr(self, "native_scripts", False):
+            root = self.project_root.resolve().as_posix()
+            suffix += "-cpp-" + hashlib.sha256(root.encode()).hexdigest()[:16]
         if self.modules is None:
-            return "v2-all" + languages
-        return "v2-" + ("-".join(m.removeprefix("Funke.").lower() for m in resolve_modules(self.modules)) or "nomodules") + languages
+            return "v2-all" + suffix
+        return "v2-" + ("-".join(m.removeprefix("Funke.").lower() for m in resolve_modules(self.modules)) or "nomodules") + suffix
 
     def cmake_module_args(self) -> list[str]:
         """funke_add_engine(MODULES ... SCRIPTING ...) input; "none" selects nothing (an empty list would mean all)."""
@@ -131,6 +141,11 @@ class BuildRequest:
         scripting = getattr(self, "scripting", None)
         if scripting is not None:
             args.append("-DFUNKE_SCRIPT_LANGUAGES=" + (";".join(scripting) if scripting else "none"))
+        if not self.text_shaping:
+            args.append("-DFUNKE_WITH_TEXTSHAPING=OFF")
+        if getattr(self, "native_scripts", False):
+            args.append("-DFUNKE_NATIVE_SCRIPT_ROOT=" + self.project_root.resolve().as_posix())
+            args.append("-DFUNKE_NATIVE_SCRIPT_DEFINES=" + ";".join(self.native_defines))
         return args
 
     def option(self, name: str, default: str = "") -> str:
@@ -153,6 +168,13 @@ class BuildRequest:
         if int(data.get("protocol", 0)) != PROTOCOL_VERSION:
             raise BuilderError(f"Unsupported build request protocol {data.get('protocol')} (builder speaks {PROTOCOL_VERSION}).")
         icon = data.get("iconPath") or ""
+        if not isinstance(data.get("textShaping", True), bool):
+            raise BuilderError("textShaping must be a boolean.")
+        if not isinstance(data.get("nativeScripts", False), bool):
+            raise BuilderError("nativeScripts must be a boolean.")
+        defines = data.get("nativeDefines", [])
+        if not isinstance(defines, list) or any(not isinstance(d, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]{0,126}", d) for d in defines):
+            raise BuilderError("Invalid native script defines.")
         return BuildRequest(
             engine_root=Path(data["engineRoot"]),
             project_root=Path(data["projectRoot"]),
@@ -169,6 +191,9 @@ class BuildRequest:
             options=data.get("options") or {},
             modules=resolve_modules(data["modules"], data.get("moduleRequirementsVersion", 1)) if "modules" in data else None,
             scripting=resolve_scripting(data["scripting"]) if "scripting" in data else None,
+            text_shaping=data.get("textShaping", True),
+            native_scripts=data.get("nativeScripts", False),
+            native_defines=defines,
         )
 
 

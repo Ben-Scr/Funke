@@ -1421,6 +1421,9 @@ namespace Funke {
 		if (sourceFormatVersion < 3) {
 			project.Modules = EngineModules::AddLegacyScripting(project.Modules);
 		}
+		if (sourceFormatVersion < 4) {
+			project.Modules = EngineModules::AddLegacyTextShaping(project.Modules);
+		}
 
 		if (performMigrations && sourceFormatVersion < FunkeProject::k_CurrentProjectFormatVersion) {
 			const std::filesystem::path backupPath = GetMigrationBackupPath(Path::FromUtf8(configPath), sourceFormatVersion);

@@ -40,12 +40,24 @@ public class Rendering3DTests
     public void PackedLayoutsMatchScriptBindings3D()
     {
         Assert.Equal(16, InternalCalls.MaterialValueCount);
-        Assert.Equal(6, InternalCalls.PointLightValueCount);
-        Assert.Equal(8, InternalCalls.SpotLightValueCount);
+        Assert.Equal(9, InternalCalls.PointLightValueCount);
+        Assert.Equal(11, InternalCalls.SpotLightValueCount);
         Assert.Equal(23, InternalCalls.CameraSkyValueCount);
-        Assert.Equal(21, InternalCalls.ParticleSystem3DValueCount);
-        Assert.Equal(15, InternalCalls.SkinnedMeshRendererValueCount);
+        Assert.Equal(29, InternalCalls.ParticleSystem3DValueCount);
+        Assert.Equal(21, InternalCalls.SkinnedMeshRendererValueCount);
         Assert.Equal(9, InternalCalls.SkinnedMeshBoneValueCount);
+    }
+
+    [Fact]
+    public void RootMotionEnumsMatchNative()
+    {
+        // RootMotionMode and RootMotionAxis in SkeletalAnimation.hpp.
+        Assert.Equal(1, (int)RootMotionMode.Apply);
+        Assert.Equal(2, (int)RootMotionMode.Script);
+        Assert.Equal(3, (int)RootMotionMode.InPlace);
+        Assert.Equal(1, (int)RootMotionAxes.Horizontal);
+        Assert.Equal(2, (int)RootMotionAxes.Vertical);
+        Assert.Equal(4, (int)RootMotionAxes.Yaw);
     }
 
     [Fact]

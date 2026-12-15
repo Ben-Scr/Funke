@@ -81,9 +81,8 @@ namespace Funke {
 				m.RunningSum = 0.0;
 			}
 
-			const float overwritten = (m.Count == m.Samples.size())
-				? m.Samples[m.Head]
-				: 0.0f;
+			const bool full = m.Count == m.Samples.size();
+			const float overwritten = full ? m.Samples[m.Head] : 0.0f;
 
 			m.Samples[m.Head] = value;
 			m.Head = (m.Head + 1) % m.Samples.size();
@@ -93,7 +92,8 @@ namespace Funke {
 			m.RunningSum += value - overwritten;
 			m.AvgValue = m.Count > 0 ? static_cast<float>(m.RunningSum / m.Count) : 0.0f;
 
-			const bool needRescan = (m.Count == m.Samples.size()) &&
+			// A repeated counter (often zero) can replace an extremum without losing it.
+			const bool needRescan = full && value != overwritten &&
 				(overwritten == m.MinValue || overwritten == m.MaxValue);
 			if (m.Count == 1) {
 				m.MinValue = value;
@@ -161,7 +161,8 @@ namespace Funke {
 			// GPU category
 			"GPU",
 			"GPU.QueueSubmits", "GPU.TextureUploadBytes",
-			"Text.GeometryAndSubmit", "UI.CollectAndDraw", "Physics2D.BodyTransforms",
+			"Text.GeometryAndSubmit", "Text.GlyphRaster", "Text.GlyphUpload", "Text.GlyphsUploaded", "Text.AtlasUploadBytes",
+			"UI.CollectAndDraw", "Physics2D.BodyTransforms",
 			"Renderer2D.InstanceCopyBytes", "Renderer2D.UploadBytes", "Renderer2D.SceneDrawGrowths",
 			"Scripts.Snapshot", "Scripts.SnapshotBytes", "Scripts.SnapshotAllocations",
 			"Scripts.FixedUpdate", "Physics2D.Sync", "Physics2D.Step", "Physics2D.Callbacks",
@@ -184,6 +185,9 @@ namespace Funke {
 			"Renderer2D.Collect",
 			"Renderer2D.Sort",
 			"Renderer2D.Upload",
+			"Renderer2D.UploadSetup",
+			"Renderer2D.Encode",
+			"Renderer2D.WriteBuffer",
 			"Renderer2D.Submit",
 			"Renderer3D.RenderScene",
 			"Renderer3D.JointUploadBytes", "Renderer3D.InstanceUploadBytes",
@@ -193,12 +197,17 @@ namespace Funke {
 			"Renderer3D.SkinningFallback",
 			"Renderer3D.SkinningDispatch",
 			"Renderer3D.Shadows",
+			"Renderer3D.LocalShadows", "Renderer3D.LocalShadowTiles", "Renderer3D.LocalShadowsDropped",
 			"Renderer3D.Sky",
 			"Renderer3D.Particles",
 			"Layer.OnUpdate",
 			"Layer.OnPreRender",
 			"Layer.OnPostRender",
 			"SwapBuffers",
+			"GPU.SurfaceAcquire",
+			"GPU.FrameSubmit",
+			"GPU.SurfacePresent",
+			"Screenshot.Capture",
 
 			"Editor.HierarchyRebuild",
 			"TransformHierarchy",
@@ -275,10 +284,9 @@ namespace Funke {
 		// instead of allocating a fresh vector + per-module sample buffers
 		// on every panel render.
 		std::scoped_lock lock(g_Mutex);
-		outBuffer.clear();
-		outBuffer.reserve(g_Modules.size());
-		for (const auto& mod : g_Modules) {
-			outBuffer.push_back(*mod);
+		outBuffer.resize(g_Modules.size());
+		for (size_t i = 0; i < g_Modules.size(); ++i) {
+			outBuffer[i] = *g_Modules[i];
 		}
 	}
 
@@ -315,12 +323,18 @@ namespace Funke {
 	void Profiler::PushValue(std::string_view name, float value) {
 		if (!g_Armed.load(std::memory_order_relaxed)) return;
 		std::scoped_lock lock(g_Mutex);
-		auto it = g_Index.find(name);
-		if (it == g_Index.end()) return;
-		ProfilerModule& m = *g_Modules[it->second];
+		// Adjacent draws often push the same counter. Check the name under the
+		// existing lock so a reset or a different registration order is safe.
+		static size_t lastIndex = 0;
+		if (lastIndex >= g_Modules.size() || g_Modules[lastIndex]->Name != name) {
+			const auto it = g_Index.find(name);
+			if (it == g_Index.end()) return;
+			lastIndex = it->second;
+		}
+		ProfilerModule& m = *g_Modules[lastIndex];
 		if (g_FrameCapture.load(std::memory_order_relaxed)) {
 			g_FrameTotals.resize(g_Modules.size());
-			auto& total = g_FrameTotals[it->second];
+			auto& total = g_FrameTotals[lastIndex];
 			total.Sum += value;
 			++total.Calls;
 		}

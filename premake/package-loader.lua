@@ -923,8 +923,10 @@ local function TopoSort(manifests, byName)
 
         visiting[name] = true
 
+        m.DependencyLayers = {}
         for _, spec in ipairs(m.DependencySpecs or {}) do
             Visit(spec.name, name)
+            m.DependencyLayers[spec.name] = byName[spec.name].layers
             if spec.range ~= "*" then
                 local dependency = byName[spec.name]
                 if not dependency.ParsedVersion then
@@ -1058,6 +1060,11 @@ local function RegisterNativeProject(manifest)
             -- include set transitively. `native_standalone` skips this — it's
             -- the explicit "no engine link" path.
             UseDependencySet(Dependency.EditorRuntimeCommon)
+            -- Project workspaces supply these through their SDK dependency set.
+            if GetFunkeModuleDefines then
+                defines(GetFunkeModuleDefines())
+                ApplyFunkeEditorModuleDefine()
+            end
             if UseFunkeProfilerDependencies then
                 UseFunkeProfilerDependencies(true)
             end
@@ -1091,9 +1098,12 @@ local function RegisterNativeProject(manifest)
 
         if manifest.dependencies then
             for _, depName in ipairs(manifest.dependencies) do
-                local depNativeName = "Pkg." .. depName .. ".Native"
-                links { depNativeName }
-                dependson { depNativeName }
+                local layers = manifest.DependencyLayers[depName]
+                if layers.native or layers.native_standalone then
+                    local depNativeName = "Pkg." .. depName .. ".Native"
+                    links { depNativeName }
+                    dependson { depNativeName }
+                end
             end
         end
 
@@ -1211,9 +1221,14 @@ local function RegisterCSharpProject(manifest)
 
         if manifest.dependencies then
             for _, depName in ipairs(manifest.dependencies) do
-                local depCsharpName = "Pkg." .. depName
-                links { depCsharpName }
-                dependson { depCsharpName }
+                local layers = manifest.DependencyLayers[depName]
+                if layers.csharp then
+                    local depCsharpName = "Pkg." .. depName
+                    links { depCsharpName }
+                    dependson { depCsharpName }
+                elseif layers.native or layers.native_standalone then
+                    dependson { "Pkg." .. depName .. ".Native" }
+                end
             end
         end
 

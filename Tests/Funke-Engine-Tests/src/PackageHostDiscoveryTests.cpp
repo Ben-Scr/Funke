@@ -6,6 +6,7 @@
 #include "Packages/PackageResolver.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Scene/ComponentRegistry.hpp"
+#include "Utils/Hash.hpp"
 
 #include <chrono>
 #include <filesystem>
@@ -98,6 +99,21 @@ TEST_CASE("PackageHost keeps standalone C packages independent from the engine f
 		library, {}, reason));
 	CHECK(reason.empty());
 }
+
+#if FNK_PLATFORM_DESKTOP
+// engine_cpp sidecars hash the engine library file itself (WriteNativeAbi.py, premake/package-loader.lua).
+TEST_CASE("PackageHost fingerprints the loaded engine library file") {
+	std::string sha256;
+	std::string error;
+	const std::filesystem::path engine = Funke::PackageHostDetail::GetRunningEngineLibraryPath(&sha256, &error);
+	REQUIRE_MESSAGE(!engine.empty(), error);
+	CHECK(engine.is_absolute());
+	CHECK(engine.filename().string() == Funke::Platform::SharedLibraryFileName("Funke-Engine"));
+	std::string fileSha256;
+	REQUIRE(Funke::Hash::Sha256OfFile(engine, fileSha256, error));
+	CHECK(sha256 == fileSha256);
+}
+#endif
 
 TEST_CASE("PackageHost discovers project workspace native outputs") {
 	ScopedTempDirectory temp;
@@ -344,4 +360,23 @@ TEST_CASE("ComponentRegistry UnregisterOwner drops package registrations and scr
 	CHECK(registry.UnregisterOwner(k_Owner) == 0);
 	CHECK(registry.UnregisterOwner(0) == 0);
 	CHECK(registry.All().size() == 1);
+}
+
+TEST_CASE("PackageHost finds shipped packages inside a macOS app bundle's Resources") {
+	const std::filesystem::path bundle = std::filesystem::path("Games") / "Demo.app";
+	const std::filesystem::path macos = bundle / "Contents" / "MacOS";
+	const std::vector<std::filesystem::path> inBundle = Funke::PackageHostDetail::GetShippedPackageDirectories(macos);
+	REQUIRE(inBundle.size() == 2);
+	CHECK(inBundle[0] == bundle / "Contents" / "Resources" / "Packages");
+	CHECK(inBundle[1] == macos / "Packages");
+	CHECK(Funke::PackageHostDetail::GetShippedPackageDirectories(macos / "").front()
+		== bundle / "Contents" / "Resources" / "Packages");
+
+	const std::filesystem::path flat = std::filesystem::path("Games") / "Demo";
+	const std::vector<std::filesystem::path> flatDirs = Funke::PackageHostDetail::GetShippedPackageDirectories(flat);
+	REQUIRE(flatDirs.size() == 1);
+	CHECK(flatDirs[0] == flat / "Packages");
+	// Only a real bundle layout counts.
+	CHECK(Funke::PackageHostDetail::GetShippedPackageDirectories(
+		std::filesystem::path("Games") / "Demo" / "Contents" / "MacOS").size() == 1);
 }

@@ -17,6 +17,7 @@
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #include "Components/Graphics/ImageComponent.hpp"
 #include "Components/Graphics/Camera2DComponent.hpp"
+#include "Components/Graphics/PostProcessing2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
@@ -78,6 +79,7 @@ namespace Funke {
 			Bind<SpriteRendererComponent>(DrawSpriteRendererInspector),
 			Bind<Transform2DComponent>(DrawTransform2DInspector),
 			Bind<Camera2DComponent>(DrawCamera2DInspector),
+			Bind<PostProcessing2DComponent>(DrawPostProcessingInspector),
 
 			Bind<ButtonComponent>(DrawButtonInspector),
 			Bind<SliderComponent>(DrawSliderInspector),

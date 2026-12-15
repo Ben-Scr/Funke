@@ -1,5 +1,7 @@
 #include "pch.hpp"
 #include "Inspector/PropertyJson.hpp"
+#include "Inspector/PropertyDescriptor.hpp"
+#include "Inspector/ScriptCollectionValue.hpp"
 
 #include <charconv>
 #include <cmath>
@@ -143,6 +145,134 @@ namespace Funke::PropertyJson {
 			break;
 		}
 		}
+		error.clear();
+		return true;
+	}
+
+	bool IsSupported(const PropertyDescriptor& field) {
+		const auto& meta = field.Metadata;
+		if (field.Type == PropertyType::StringList) return true;
+		if (field.Type == PropertyType::NestedList || field.Type == PropertyType::Dictionary)
+			return ScriptCollectionValue::IsScalar(meta.ListItemType);
+		if (field.Type != PropertyType::List) return IsSupported(field.Type);
+		if (meta.ListItemFields.empty()) return IsSupported(meta.ListItemType);
+		return std::all_of(meta.ListItemFields.begin(), meta.ListItemFields.end(), [](const auto& item) {
+			return !item.Name.empty() && IsSupported(item.Type);
+		});
+	}
+
+	bool Encode(const PropertyDescriptor& field, const PropertyValue& value, Json::Value& out, std::string& error) {
+		if (field.Type != value.Type) { error = "invalid_type"; return false; }
+		if (IsSupported(field.Type)) return Encode(value, out, error);
+		if (!IsSupported(field)) { error = "unsupported_field_type"; return false; }
+		const auto& meta = field.Metadata;
+		const auto& schema = meta.ListItemFields;
+		out = Json::Value::MakeArray();
+		if (field.Type == PropertyType::StringList) {
+			for (const auto& item : value.StringListValue) out.Append(item);
+		} else if (field.Type == PropertyType::List) {
+			for (const auto& item : value.ListValue) {
+				Json::Value row;
+				if (schema.empty()) {
+					if (item.Type != meta.ListItemType) { error = "invalid_type"; return false; }
+					if (!Encode(item, row, error)) return false;
+				} else {
+					if (item.ListValue.size() != schema.size()) { error = "invalid_row"; return false; }
+					row = Json::Value::MakeObject();
+					for (size_t i = 0; i < schema.size(); ++i) {
+						Json::Value part;
+						if (item.ListValue[i].Type != schema[i].Type) { error = "invalid_type"; return false; }
+						if (!Encode(item.ListValue[i], part, error)) return false;
+						row.AddMember(schema[i].Name, std::move(part));
+					}
+				}
+				out.Append(std::move(row));
+			}
+		} else {
+			Json::Value root;
+			if (!ScriptCollectionValue::Decode(field.Type, value.StringValue, meta.ListItemType, root, error)) {
+				error = "invalid_collection";
+				return false;
+			}
+			const auto& items = *root.FindMember("items");
+			if (items.IsNull()) { out = Json::Value(); error.clear(); return true; }
+			for (const auto& item : items.GetArray()) {
+				if (item.IsNull()) { out.Append(Json::Value()); continue; }
+				auto row = Json::Value::MakeArray();
+				for (const auto& part : item.GetArray()) {
+					if (part.IsNull() || (field.Type == PropertyType::Dictionary && row.GetArray().empty())) row.Append(part);
+					else {
+						Json::Value encoded;
+						if (!Encode(PropertyValue::FromString(meta.ListItemType, part.AsStringOr()), encoded, error)) return false;
+						row.Append(std::move(encoded));
+					}
+				}
+				out.Append(std::move(row));
+			}
+		}
+		error.clear();
+		return true;
+	}
+
+	bool Decode(const PropertyDescriptor& field, const Json::Value& value, PropertyValue& out, std::string& error) {
+		if (IsSupported(field.Type)) return Decode(field.Type, value, out, error);
+		if (!IsSupported(field)) { error = "unsupported_field_type"; return false; }
+		const auto& meta = field.Metadata;
+		const auto& schema = meta.ListItemFields;
+		const bool structured = field.Type == PropertyType::NestedList || field.Type == PropertyType::Dictionary;
+		auto invalid = [&]() { error = "invalid_collection"; return false; };
+		if (!value.IsArray() && !(structured && value.IsNull())) return invalid();
+		PropertyValue decoded;
+		decoded.Type = field.Type;
+		auto items = value.IsNull() ? Json::Value() : Json::Value::MakeArray();
+		if (value.IsArray()) for (const auto& item : value.GetArray()) {
+			if (field.Type == PropertyType::StringList) {
+				if (!item.IsString() || item.AsStringOr().size() > 65536) return invalid();
+				decoded.StringListValue.push_back(item.AsStringOr());
+			} else if (field.Type == PropertyType::List) {
+				auto& row = decoded.ListValue.emplace_back();
+				if (schema.empty()) {
+					if (!Decode(meta.ListItemType, item, row, error)) return false;
+				} else {
+					if (!item.IsObject() || item.GetMembers().size() != schema.size()) return invalid();
+					row.Type = PropertyType::List;
+					for (const auto& column : schema) {
+						const auto* part = item.FindMember(column.Name);
+						if (!part) return invalid();
+						if (!Decode(column.Type, *part, row.ListValue.emplace_back(), error)) return false;
+					}
+				}
+			} else {
+				if (item.IsNull() && field.Type == PropertyType::NestedList) { items.Append(Json::Value()); continue; }
+				if (!item.IsArray()) return invalid();
+				auto row = Json::Value::MakeArray();
+				for (const auto& part : item.GetArray()) {
+					if (field.Type == PropertyType::Dictionary && row.GetArray().empty()) {
+						if (!part.IsString()) return invalid();
+						row.Append(part);
+					} else if (part.IsNull() && meta.ListItemType == PropertyType::String) row.Append(Json::Value());
+					else {
+						PropertyValue scalar;
+						if (!Decode(meta.ListItemType, part, scalar, error)) return false;
+						row.Append(scalar.ToString());
+					}
+				}
+				items.Append(std::move(row));
+			}
+		}
+		if (structured) {
+			auto root = Json::Value::MakeObject();
+			root.AddMember("version", 1);
+			root.AddMember("kind", std::string(ToString(field.Type)));
+			root.AddMember("leaf", std::string(ToString(meta.ListItemType)));
+			if (field.Type == PropertyType::Dictionary) root.AddMember("comparer", "ordinal");
+			root.AddMember("items", std::move(items));
+			// Validate before canonical sorting, which requires well-formed key/value pairs.
+			decoded.StringValue = Json::Stringify(root);
+			if (!ScriptCollectionValue::Decode(field.Type, decoded.StringValue, meta.ListItemType, root, error)) return invalid();
+			decoded.StringValue = ScriptCollectionValue::Encode(std::move(root));
+		}
+		out = std::move(decoded);
 		error.clear();
 		return true;
 	}

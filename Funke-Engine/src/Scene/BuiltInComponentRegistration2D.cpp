@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Scene/CameraOutputRegistration.hpp"
 #include "Scene/BuiltInComponentRegistrationShared.hpp"
 
 #include "Components/General/Transform2DComponent.hpp"
@@ -151,6 +152,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			cameraValue.AddMember("clearB", Value(clearColor.b));
 			cameraValue.AddMember("clearA", Value(clearColor.a));
 			cameraValue.AddMember("postProcessing", Value(camera.IsPostProcessingEnabled()));
+			WriteCameraOutput(cameraValue, camera.Output);
 			return cameraValue;
 		}
 
@@ -164,6 +166,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				GetFloatMember(value, "clearB", 0.1f),
 				GetFloatMember(value, "clearA", 1.0f)));
 			camera.SetPostProcessingEnabled(GetBoolMember(value, "postProcessing", true));
+			camera.Output = ReadCameraOutput(value);
 		}
 
 		Value SerializeParticleSystem2D(Entity e) {
@@ -427,6 +430,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			info->deserialize = [](Entity e, const Value& value) { DeserializeSpriteRenderer(e, value); };
 		}
 		if (ComponentInfo* info = registry.GetInfo<Camera2DComponent>()) {
+			AddCameraOutputProperties<Camera2DComponent>(*info);
 			info->serialize = [](Entity e) { return SerializeCamera2D(e); };
 			info->deserialize = [](Entity e, const Value& value) { DeserializeCamera2D(e, value); };
 		}

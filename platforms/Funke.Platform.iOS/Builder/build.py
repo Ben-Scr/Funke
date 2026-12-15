@@ -82,10 +82,11 @@ def describe() -> dict:
     }
 
 
-def check(engine_root: Path | None) -> dict:
+def check(engine_root: Path | None, *, vision: bool = False) -> dict:
+    target = "visionOS" if vision else "iOS"
     issues = []
     if platform.system() != "Darwin":
-        issues.append({"severity": "error", "message": "iOS builds need a Mac.",
+        issues.append({"severity": "error", "message": f"{target} builds need a Mac.",
                        "fix": "Run the build on macOS with Xcode installed."})
     else:
         version = _xcode_version()
@@ -93,6 +94,8 @@ def check(engine_root: Path | None) -> dict:
             issues.append({"severity": "error", "message": "Xcode not found.", "fix": "Install Xcode and run `xcode-select -s`."})
         elif int(version.split(".")[0]) < 15:
             issues.append({"severity": "error", "message": f"Xcode {version} is too old.", "fix": "Install Xcode 15 or newer."})
+        if vision and subprocess.run(["xcrun", "--sdk", "xros", "--show-sdk-path"], capture_output=True).returncode:
+            issues.append({"severity": "error", "message": "visionOS SDK not found.", "fix": "Install the visionOS SDK in Xcode."})
         if not find_ninja():
             issues.append({"severity": "error", "message": "Ninja not found.", "fix": "brew install ninja"})
     try:
@@ -114,11 +117,18 @@ def _sanitize(text: str) -> str:
     return part or "app"
 
 
-def build(request: BuildRequest) -> Path:
+def build(request: BuildRequest, *, vision: bool = False) -> Path:
+    target = "visionOS" if vision else "iOS"
+    sdk = "xros" if vision else "iphoneos"
+    deployment = "1.0" if vision else DEPLOYMENT_TARGET
+    if vision and request.uses_scripting("csharp"):
+        raise BuilderError("The visionOS preview supports native C++ projects. Disable the C# module before exporting.")
+    if vision and (request.output_dir / ".funke-bolt").exists():
+        raise BuilderError("The visionOS preview has no Bolt AOT backend.")
     if platform.system() != "Darwin":
-        raise BuilderError("iOS builds need a Mac with Xcode.")
+        raise BuilderError(f"{target} builds need a Mac with Xcode.")
     request.output_dir.mkdir(parents=True, exist_ok=True)
-    work = platform_cache("iOS", "work", hashlib.sha256(str(request.project_root.resolve()).encode()).hexdigest()[:10],
+    work = platform_cache(target, "work", hashlib.sha256(str(request.project_root.resolve()).encode()).hexdigest()[:10],
                           request.configuration + "-" + request.modules_key)
     set_log_file(work / "build.log")
     bolt_args = prepare_bolt(request, work / "bolt", "ios-arm64")
@@ -127,9 +137,9 @@ def build(request: BuildRequest) -> Path:
     if not ninja:
         raise BuilderError("Ninja not found (brew install ninja).")
     libs_toolchain = CMakeToolchain(
-        key="iOS/arm64",
-        configure_args=["-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_ARCHITECTURES=arm64",
-                        f"-DCMAKE_OSX_DEPLOYMENT_TARGET={DEPLOYMENT_TARGET}", "-DCMAKE_OSX_SYSROOT=iphoneos"],
+        key=f"{target}/arm64",
+        configure_args=[f"-DCMAKE_SYSTEM_NAME={target}", "-DCMAKE_OSX_ARCHITECTURES=arm64",
+                        f"-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment}", f"-DCMAKE_OSX_SYSROOT={sdk}"],
         generator="Ninja",
         make_program=ninja,
     )
@@ -142,9 +152,9 @@ def build(request: BuildRequest) -> Path:
         sys.path.insert(0, str(mono_package / "Builder"))
         import mono_runtime  # noqa: E402
 
-    emit_progress(0.05, "SDL3 for iOS")
+    emit_progress(0.05, f"SDL3 for {target}")
     sdl3 = build_sdl3(request.engine_root, libs_toolchain, shared=False)
-    emit_progress(0.15, "Dawn (Metal) for iOS")
+    emit_progress(0.15, f"Dawn (Metal) for {target}")
     dawn = build_dawn(request.engine_root, libs_toolchain)
     if uses_csharp:
         emit_progress(0.30, "Mono runtime pack")
@@ -178,7 +188,7 @@ def build(request: BuildRequest) -> Path:
     args = [
         "-G", "Xcode",
         f"-DFUNKE_NATIVE_PACKAGES={native_packages.json_path.as_posix()}",
-        "-DCMAKE_SYSTEM_NAME=iOS", "-DCMAKE_OSX_ARCHITECTURES=arm64", f"-DCMAKE_OSX_DEPLOYMENT_TARGET={DEPLOYMENT_TARGET}",
+        f"-DCMAKE_SYSTEM_NAME={target}", "-DCMAKE_OSX_ARCHITECTURES=arm64", f"-DCMAKE_OSX_DEPLOYMENT_TARGET={deployment}", f"-DCMAKE_OSX_SYSROOT={sdk}",
         f"-DFUNKE_ROOT={request.engine_root.as_posix()}",
         f"-DFUNKE_MONO_PACKAGE={mono_package.as_posix() if mono_pack else ''}",
         f"-DFUNKE_MONO_PACK_NATIVE={mono_pack.native_dir.as_posix() if mono_pack else ''}",
@@ -210,16 +220,16 @@ def build(request: BuildRequest) -> Path:
     emit_progress(0.50, "Building the app (xcodebuild)")
     configuration = "Release" if request.is_release else "RelWithDebInfo"
     run(["xcodebuild", "-project", str(next(project_dir.glob("*.xcodeproj"))), "-scheme", "FunkeGame",
-         "-configuration", configuration, "-sdk", "iphoneos", "-allowProvisioningUpdates",
+         "-configuration", configuration, "-sdk", sdk, "-allowProvisioningUpdates",
          f"DEVELOPMENT_TEAM={team}", "build"], label="xcodebuild")
-    apps = list(project_dir.rglob(f"{configuration}-iphoneos/*.app"))
+    apps = list(project_dir.rglob(f"{configuration}-{sdk}/*.app"))
     if not apps:
         raise BuilderError("xcodebuild finished without producing an .app")
-    target = request.output_dir / apps[0].name
-    shutil.rmtree(target, ignore_errors=True)
-    shutil.copytree(apps[0], target, symlinks=True)
-    emit_log(f"iOS app: {target} (Xcode project: {project_dir})")
-    return target
+    app = request.output_dir / apps[0].name
+    shutil.rmtree(app, ignore_errors=True)
+    shutil.copytree(apps[0], app, symlinks=True)
+    emit_log(f"{target} app: {app} (Xcode project: {project_dir})")
+    return app
 
 
 if __name__ == "__main__":

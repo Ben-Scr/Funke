@@ -263,4 +263,80 @@ namespace Funke::Lighting3D {
 		return selection;
 	}
 
+	ShadowAtlasLayout GetLocalShadowAtlasLayout(uint32_t qualityResolution, uint32_t maxTextureDimension) {
+		ShadowAtlasLayout layout;
+		layout.Columns = k_LocalShadowAtlasColumns;
+		layout.Rows = (k_LocalShadowTileBudget + k_LocalShadowAtlasColumns - 1) / k_LocalShadowAtlasColumns;
+		uint32_t tile = qualityResolution / 4u;
+		const uint32_t limit = std::max(maxTextureDimension, 1u);
+		while (tile > 1u && tile * static_cast<uint32_t>(layout.Columns) > limit) tile /= 2u;
+		layout.TileSize = tile;
+		layout.Width = tile * static_cast<uint32_t>(layout.Columns);
+		layout.Height = tile * static_cast<uint32_t>(layout.Rows);
+		return layout;
+	}
+
+	LocalShadowBudget AllocateLocalShadows(const std::vector<LightCandidate>& selected, int tileBudget) {
+		LocalShadowBudget budget;
+		const int limit = std::clamp(tileBudget, 0, k_LocalShadowTileBudget);
+		for (size_t i = 0; i < selected.size(); ++i) {
+			const LightCandidate& light = selected[i];
+			if (light.Type == LightType::Directional || !light.CastsShadows) continue;
+			++budget.Requested;
+			const int tiles = light.Type == LightType::Point ? k_PointShadowFaces : 1;
+			if (budget.TilesUsed + tiles > limit) {
+				++budget.Dropped;
+				continue;
+			}
+			budget.Assigned.push_back({ static_cast<int>(i), budget.TilesUsed, tiles });
+			budget.TilesUsed += tiles;
+		}
+		return budget;
+	}
+
+	float ClampShadowNearPlane(float nearPlane, float range) {
+		const float maxNear = std::max(range * 0.5f, 0.01f);
+		return std::clamp(nearPlane, 0.01f, maxNear);
+	}
+
+	namespace {
+		LocalShadowView MakeLocalShadowView(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up,
+			float halfAngleTangent, float nearPlane, float range, uint32_t tileSize) {
+			const float tiles = static_cast<float>(std::max(tileSize, 4u));
+			// Two extra texels on each side keep the 3x3 filter inside the covered cone.
+			const float tangent = halfAngleTangent * tiles / (tiles - 4.0f);
+			const float zNear = ClampShadowNearPlane(nearPlane, range);
+			const float zFar = std::max(range, zNear * 2.0f);
+			LocalShadowView view;
+			view.ViewProjection = glm::perspectiveRH_ZO(2.0f * std::atan(tangent), 1.0f, zNear, zFar)
+				* glm::lookAtRH(position, position + forward, up);
+			view.TexelSizePerDistance = 2.0f * tangent / tiles;
+			return view;
+		}
+	}
+
+	LocalShadowView ComputeSpotShadowView(const glm::vec3& position, const glm::vec3& direction,
+		float cosOuter, float nearPlane, float range, uint32_t tileSize) {
+		const glm::vec3 forward = glm::length(direction) > 1e-6f ? glm::normalize(direction) : glm::vec3(0.0f, 0.0f, -1.0f);
+		const glm::vec3 up = std::abs(forward.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+		const float halfAngle = std::min(std::acos(std::clamp(cosOuter, -1.0f, 1.0f)), glm::radians(k_MaxSpotShadowHalfAngle));
+		return MakeLocalShadowView(position, forward, up, std::tan(std::max(halfAngle, glm::radians(0.5f))), nearPlane, range, tileSize);
+	}
+
+	LocalShadowView ComputePointShadowView(const glm::vec3& position, int face, float nearPlane, float range, uint32_t tileSize) {
+		static const glm::vec3 k_Forward[k_PointShadowFaces] = {
+			{ 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+		static const glm::vec3 k_Up[k_PointShadowFaces] = {
+			{ 0, 1, 0 }, { 0, 1, 0 }, { 0, 0, 1 }, { 0, 0, -1 }, { 0, 1, 0 }, { 0, 1, 0 } };
+		const int index = std::clamp(face, 0, k_PointShadowFaces - 1);
+		return MakeLocalShadowView(position, k_Forward[index], k_Up[index], 1.0f, nearPlane, range, tileSize);
+	}
+
+	int SelectPointShadowFace(const glm::vec3& fromLight) {
+		const glm::vec3 a = glm::abs(fromLight);
+		if (a.x >= a.y && a.x >= a.z) return fromLight.x >= 0.0f ? 0 : 1;
+		if (a.y >= a.z) return fromLight.y >= 0.0f ? 2 : 3;
+		return fromLight.z >= 0.0f ? 4 : 5;
+	}
+
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "Components/Graphics/TextRendererComponent.hpp"
 #include "Graphics/Text/Font.hpp"
+#include "Graphics/Text/GraphemeBreak.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
 #include "Graphics/Text/TextShaping.hpp"
 #include "Utils/CharConv.hpp"
@@ -150,7 +151,8 @@ namespace Funke::TextLayout {
 		return cluster.End == cluster.Begin + 1 && cluster.Begin < text.size() && text[cluster.Begin] == ' ';
 	}
 
-	// Line breaking over shaped clusters: never inside a ligature or between a letter and its marks.
+	// Line breaking over shaped clusters: never inside a ligature, between a letter and its marks, or inside any
+	// other grapheme cluster (a flag, an emoji ZWJ sequence) that shaping drew as several clusters.
 	template<class TFont>
 	void VisualLinesShaped(const TFont& font, const ShapedText& shaped, std::string_view text, float letterSpacing,
 		TextWrapMode wrapMode, float wrapWidth, std::vector<std::pair<size_t, size_t>>& out, bool bold) {
@@ -176,8 +178,13 @@ namespace Funke::TextLayout {
 							out.emplace_back(lineStart, lastBreak);
 							lineStart = lastBreak + 1;
 						} else {
-							out.emplace_back(lineStart, cluster.Begin);
-							lineStart = cluster.Begin;
+							size_t cut = cluster.Begin;
+							if (!Graphemes::IsBoundary(text, cut)) {
+								const size_t back = Graphemes::PreviousBoundary(text, cut);
+								cut = back > lineStart ? back : Graphemes::NextBoundary(text, cut);
+							}
+							out.emplace_back(lineStart, cut);
+							lineStart = cut;
 						}
 						c = shaped.FirstClusterAt(lineStart);
 						width = 0.0f;
@@ -325,10 +332,19 @@ namespace Funke::TextLayout {
 			const float nextWidth = width + advance(u, begin);
 			if (wrap && nextWidth > settings.WrapWidth && u > begin) {
 				const bool word = settings.Wrap == TextWrapMode::Word && lastBreak != std::string_view::npos && lastBreak > begin;
-				addRow(begin, word ? lastBreak : u);
-				begin = word ? lastBreak + 1 : u;
-				u = begin; width = 0.0f; lastBreak = std::string_view::npos;
-				continue;
+				// Character breaks stay on grapheme boundaries, backing off (or, if the line has none, moving on).
+				size_t cut = u;
+				if (!word) {
+					auto inside = [&](size_t k) { return !Graphemes::IsBoundary(plain, shaped.Clusters[k].Begin); };
+					while (cut > begin + 1 && inside(cut)) --cut;
+					while (cut < unitCount && inside(cut)) ++cut;
+				}
+				if (word || cut < unitCount) {
+					addRow(begin, word ? lastBreak : cut);
+					begin = word ? lastBreak + 1 : cut;
+					u = begin; width = 0.0f; lastBreak = std::string_view::npos;
+					continue;
+				}
 			}
 			width = nextWidth;
 			if (IsSpaceCluster(plain, shaped.Clusters[u])) lastBreak = u;

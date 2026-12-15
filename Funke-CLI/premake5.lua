@@ -31,12 +31,17 @@ project "Funke-CLI"
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/SpriteSlicing.cpp")
     }
 
-    UseDependencySet(Dependency.EditorRuntimeCommon)
+    UseDependencySet(Dependency.ToolingCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()
     defines { "FNK_IMPORT_DLL" }
     includedirs { "src", path.join(ROOT_DIR, "Funke-Editor/src") }
+
+    -- Precompiled engine core + project/JSON headers, forced into every TU (src/CliPch.hpp).
+    pchheader "CliPch.hpp"
+    pchsource "src/CliPch.cpp"
+    forceincludes { "CliPch.hpp" }
 
     -- FunkeAssets: `create` copies them into new projects and builds stage them. ScriptCore: `create`
     -- seeds Packages/Funke-ScriptCore from the copy next to the exe.

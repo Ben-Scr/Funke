@@ -9,6 +9,7 @@
     automatically when a .cpp exists on disk that a .vcxproj does not list.
     After building Funke-Engine it copies the DLL to every consumer output
     (Editor, Launcher, Runtime, tests) so nothing keeps running a stale engine.
+    Two or more native targets build in parallel in one MSBuild run.
 
 .EXAMPLE
     scripts\dev\Build.ps1 Engine
@@ -283,12 +284,16 @@ function Sync-ScriptCore {
     $source = Join-Path $sourceDir "Funke-ScriptCore.dll"
     if (-not (Test-Path -LiteralPath $source)) { return }
     $srcTime = (Get-Item -LiteralPath $source).LastWriteTimeUtc
-    foreach ($consumer in "Funke-Editor", "Funke-Launcher", "Funke-Runtime", "Funke-CLI") {
+    # The bundled editor loads the DLL beside its exe, but refreshes project references from the SDK.
+    # Check each copy independently so an already current host cannot mask a stale package.
+    $sdkCore = "Funke-Launcher\EngineSDK\Funke-ScriptCore"
+    foreach ($consumer in "Funke-Editor", "Funke-Launcher", $sdkCore, "Funke-Runtime", "Funke-CLI") {
         $target = Join-Path $binDir "$consumer\Funke-ScriptCore.dll"
         if (-not (Test-Path -LiteralPath $target)) { continue }
         if ((Get-Item -LiteralPath $target).LastWriteTimeUtc -eq $srcTime) { continue }
         try {
-            foreach ($ext in ".dll", ".pdb", ".xml") {
+            foreach ($ext in ".dll", ".pdb", ".xml", ".deps.json", ".runtimeconfig.json") {
+                if ($consumer -eq $sdkCore -and $ext -eq ".pdb") { continue }
                 $file = Join-Path $sourceDir "Funke-ScriptCore$ext"
                 if (Test-Path -LiteralPath $file) { Install-File $file (Join-Path $binDir "$consumer\Funke-ScriptCore$ext") }
             }
@@ -362,9 +367,6 @@ $script:DeployFailures = @{}
 # `powershell -File` passes "a,b" as one string; split it here.
 $Project = @($Project | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $File = @($File | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
-# `powershell -File` passes "a,b" as one string; split it here.
-$Project = @($Project | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
-$File = @($File | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 if ($Project.Count -eq 0 -and $File.Count -eq 0) { $Project = @("Engine") }
 $validProjects = @($nativeProjects.Keys) + @($managedProjects.Keys) + @("Tests", "All")
 foreach ($p in $Project) { if ($validProjects -notcontains $p) { throw "Unknown project '$p'. Valid: $($validProjects -join ', ')" } }
@@ -417,7 +419,52 @@ if ($File.Count -gt 0) {
     }
 }
 
+# Several native targets build in one MSBuild run: they all reference the engine, so it builds once and the
+# rest build side by side (Directory.Build.props still caps cl.exe machine-wide). Run one after another, an
+# `All` build spent ~170 s after the engine with most cores idle. Managed targets keep their order and go
+# first, because the Launcher's postbuild stages PackageTool's output.
+$nativeTargets = @($targets | Where-Object { $nativeProjects.Contains($_) })
+if ($nativeTargets.Count -ge 2) {
+    $targets = @($targets | Where-Object { $managedProjects.Contains($_) }) + @("<parallel>")
+}
+
+function Invoke-ParallelNative([string[]]$names) {
+    $proj = Join-Path $logDir "parallel-build.proj"
+    $items = ($names | ForEach-Object { "    <P Include=`"$([System.Security.SecurityElement]::Escape((Join-Path $repoRoot $nativeProjects[$_])))`" />" }) -join "`r`n"
+    $target = if ($Rebuild) { "Rebuild" } else { "Build" }
+    $xml = "<Project>`r`n  <ItemGroup>`r`n$items`r`n  </ItemGroup>`r`n  <Target Name=`"Build`">`r`n    <MSBuild Projects=`"@(P)`" Targets=`"$target`" BuildInParallel=`"true`" />`r`n  </Target>`r`n</Project>`r`n"
+    [System.IO.File]::WriteAllText($proj, $xml)
+    $label = $names -join ","
+    $built = Invoke-Logged $label $msbuild ($common + @($proj)) $changed
+    if (-not $built -and (Select-String -LiteralPath (Join-Path $logDir "$label.log") -Pattern 'LNK1104|LNK1201|LNK1168|MSB3021|MSB3026|MSB3027|MSB3073' -Quiet)) {
+        $moved = 0
+        foreach ($output in (@("Engine") + $names | ForEach-Object { Get-TargetOutputs $_ } | Select-Object -Unique)) {
+            if (Move-LockedAside $output) { $moved++ }
+        }
+        if ($moved -gt 0) {
+            Write-Host "[build] retrying $label with the locked outputs moved aside"
+            $built = Invoke-Logged $label $msbuild ($common + @($proj)) $changed
+        }
+    }
+    if (-not $built) {
+        # Name the projects that reported errors; MSBuild appends the project path to each diagnostic.
+        $log = [System.IO.File]::ReadAllText((Join-Path $logDir "$label.log"))
+        foreach ($n in $names) {
+            if ($log -match ("error [A-Z]+\d+:[^\r\n]*\[" + [regex]::Escape((Join-Path $repoRoot $nativeProjects[$n])) + "\]")) {
+                Write-Host "[build]   $n has errors" -ForegroundColor Red
+            }
+        }
+    }
+    # Copies only what changed, so this is also right after a partial failure.
+    if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCompiler }
+    return $built
+}
+
 foreach ($t in $targets) {
+    if ($t -eq "<parallel>") {
+        if (-not (Invoke-ParallelNative $nativeTargets)) { $ok = $false }
+        continue
+    }
     if ($managedProjects.Contains($t)) {
         $msArgs = @("build", (Join-Path $repoRoot $managedProjects[$t]), "-c", $Config, "-p:Platform=x64", "-nologo", "-v:q", "-clp:NoSummary")
         if ($Rebuild) { $msArgs += "--no-incremental" }

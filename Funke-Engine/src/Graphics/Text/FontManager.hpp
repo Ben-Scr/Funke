@@ -15,6 +15,9 @@ namespace Funke {
     public:
         // Successfully loaded entries only; never initiates a load.
         static size_t GetLoadedCount();
+        // Lazy glyph work summed over every loaded font (fallback fonts included), and their resident atlas bytes.
+        // Does not count as a use for LRU eviction.
+        static FontGlyphCacheStats GetGlyphCacheTotals(size_t* outAtlasBytes = nullptr);
         static bool Initialize();
         static void Shutdown();
         static bool IsInitialized() { return s_IsInitialized; }

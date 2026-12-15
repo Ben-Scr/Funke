@@ -86,6 +86,35 @@ namespace {
 	struct HierarchyTestBodyTag {};
 }
 
+TEST_CASE("Native script references and string lists round trip the inspector wire format")
+{
+	struct Links final : NativeScript {
+		std::string Target;
+		std::string Sprite;
+		std::vector<std::string> Labels;
+		FNK_NATIVE_FIELDS(
+			NativeFields::Reference<&Links::Target, PropertyType::EntityRef>("Target"),
+			NativeFields::Reference<&Links::Sprite, PropertyType::TextureRef>("Sprite"),
+			FNK_NATIVE_FIELD(Links, Labels))
+	} script;
+	uint32_t count = 0;
+	auto* fields = script.GetFields(&count);
+	REQUIRE(count == 3);
+	CHECK(fields[0].Type == PropertyType::EntityRef);
+	CHECK(fields[1].Type == PropertyType::TextureRef);
+	CHECK(fields[2].Type == PropertyType::StringList);
+	const std::string values[] = { "prefab:123", "88|slice|Idle", "first\\nline\nnext" };
+	for (uint32_t i = 0; i < count; ++i) {
+		const auto& text = values[i];
+		REQUIRE(fields[i].Set(&script, text.data(), static_cast<uint32_t>(text.size())));
+		char buffer[80]{};
+		CHECK(fields[i].Get(&script, buffer, sizeof(buffer)) == text.size() + 1);
+		CHECK(std::string(buffer) == text);
+	}
+	REQUIRE(script.Labels.size() == 2);
+	CHECK(script.Labels[0] == "first\nline");
+}
+
 TEST_CASE("Native script fields expose defaults and copy values into caller buffers")
 {
 	std::unique_ptr<NativeScript> script(NativeScriptRegistry::Create("NativeFieldTests::ReflectedScript"));
@@ -101,9 +130,9 @@ TEST_CASE("Native script fields expose defaults and copy values into caller buff
 	CHECK(std::string(fields[0].Tooltip) == "Units per second");
 	const uint32_t required = fields[0].Get(script.get(), nullptr, 0);
 	REQUIRE(required == 4);
-	std::array<char, 2> small{ 'x', 'x' };
-	CHECK(fields[0].Get(script.get(), small.data(), static_cast<uint32_t>(small.size())) == required);
-	CHECK(small[0] == 'x');
+	std::array<char, 2> smallBuffer{ 'x', 'x' };
+	CHECK(fields[0].Get(script.get(), smallBuffer.data(), static_cast<uint32_t>(smallBuffer.size())) == required);
+	CHECK(smallBuffer[0] == 'x');
 	std::vector<char> buffer(required);
 	CHECK(fields[0].Get(script.get(), buffer.data(), required) == required);
 	CHECK(std::string(buffer.data()) == "3.5");
@@ -1230,11 +1259,11 @@ TEST_CASE("Cloning copies authoring state without live component ownership")
 	audio.SetPitch(1.25f);
 	audio.SetLoop(true);
 	audio.SetPlayOnAwake(true);
-	audio.SetAudioAssetId(UUID(77));
+	audio.SetAudioAssetId(Funke::UUID(77));
 	audio.SetInstanceId(812);
 
 	auto& particles = source.AddComponent<ParticleSystem2DComponent>();
-	particles.SetTexture(TextureHandle::Invalid(), UUID(88));
+	particles.SetTexture(TextureHandle::Invalid(), Funke::UUID(88));
 
 	source.AddComponent<StaticTag>();
 	source.AddComponent<DisabledTag>();

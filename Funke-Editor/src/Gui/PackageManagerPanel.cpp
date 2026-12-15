@@ -4,11 +4,14 @@
 
 #include "Core/Log.hpp"
 #include "Core/PackageHost.hpp"
+#include "Gui/EditorIcons.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
 #include "Gui/ImGuiImplWebGPU.hpp"
 #include "Gui/ImGuiUtils.hpp"
+#include "Gui/NavigationIcon.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/ScriptSystem.hpp"
@@ -68,27 +71,97 @@ namespace Funke {
 			return true;
 		}
 
-		constexpr float k_CardPadding = 10.0f;
-
-		// Package rows sit in cards; callers must pair these inside the row's PushID scope.
-		void BeginPackageCard() {
-			EditorUI::BeginCard("##pkg");
-			ImGui::Dummy(ImVec2(0.0f, k_CardPadding * 0.5f));
-			ImGui::Indent(k_CardPadding);
-			ImGui::PushTextWrapPos(ImGui::GetContentRegionMax().x - k_CardPadding);
+		float ActionWidth() {
+			return std::max(ImGui::GetFontSize() * 5.2f,
+				ImGui::CalcTextSize("Uninstall").x + 2.0f * ImGui::GetStyle().FramePadding.x);
 		}
 
-		void EndPackageCard() {
+		void SameLineIfFits(float width) {
+			const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+			if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <= right)
+				ImGui::SameLine();
+		}
+
+		void PackageBadge(const char* label, EditorUI::Tone tone = EditorUI::Tone::Neutral) {
+			const float width = ImGui::CalcTextSize(label).x + 12.0f;
+			SameLineIfFits(width);
+			if (width <= ImGui::GetContentRegionAvail().x) EditorUI::Badge(label, tone);
+			else EditorUI::StatusText(tone, label);
+		}
+
+		void Requirement(EditorUI::Tone tone, const std::string& label) {
+			SameLineIfFits(ImGui::CalcTextSize(label.c_str()).x);
+			EditorUI::StatusText(tone, label.c_str());
+		}
+
+		void RowIcon(std::optional<EngineModule> module = std::nullopt) {
+			const char* name = nullptr;
+			NavigationIcon icon = NavigationIcon::Package;
+			if (module) {
+				switch (*module) {
+					case EngineModule::TwoD: name = "sprite_layers"; break;
+					case EngineModule::ThreeD: break;
+					case EngineModule::Physics2D:
+					case EngineModule::Physics3D: icon = NavigationIcon::Atom; break;
+					case EngineModule::CSharp: name = "shader_code"; break;
+					case EngineModule::Bolt: name = "terminal"; break;
+					case EngineModule::TextShaping: name = "text"; break;
+				}
+			}
+			const float side = std::round(ImGui::GetFontSize() * 1.25f);
+			const float frame = ImGui::GetFrameHeight();
+			const ImVec2 p = ImGui::GetCursorScreenPos();
+			const ImU32 color = ImGui::GetColorU32(EditorTheme::Colors::Highlight());
+			const auto texture = name ? EditorIcons::Get(name, static_cast<int>(side)) : 0;
+			if (!texture) {
+				DrawNavigationIcon(ImGui::GetWindowDrawList(), icon, ImVec2(p.x + frame * 0.5f, p.y + frame * 0.5f),
+					ImGui::GetFontSize(), color, false);
+			}
+			else {
+				const float inset = std::floor((frame - side) * 0.5f);
+				const ImVec2 min(p.x + inset, p.y + inset);
+				ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(texture), min,
+					ImVec2(min.x + side, min.y + side), ImVec2(0, 1), ImVec2(1, 0), color);
+			}
+			ImGui::Dummy(ImVec2(frame, frame));
+			ImGui::SameLine();
+		}
+
+		void BeginPackageRow(const std::string& name, const std::string& version) {
+			ImGui::BeginGroup();
+			ImGui::PushTextWrapPos(0.0f);
+			RowIcon();
+			ImGui::Indent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x);
+			ImGui::AlignTextToFramePadding();
+			ImGui::TextUnformatted(name.c_str());
+			if (!version.empty()) {
+				const std::string label = "v" + version;
+				SameLineIfFits(ImGui::CalcTextSize(label.c_str()).x);
+				ImGui::AlignTextToFramePadding();
+				ImGui::TextDisabled("%s", label.c_str());
+			}
+		}
+
+		void EndPackageRow() {
+			ImGui::Unindent(ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.x);
 			ImGui::PopTextWrapPos();
-			ImGui::Unindent(k_CardPadding);
-			ImGui::Dummy(ImVec2(0.0f, k_CardPadding * 0.5f));
-			EditorUI::EndCard();
+			ImGui::EndGroup();
+			ImGui::Spacing();
+			ImGui::Separator();
 			ImGui::Spacing();
 		}
 
-		// X for a right-aligned row button inside a package card.
-		float CardButtonX(float buttonWidth) {
-			return ImGui::GetContentRegionMax().x - buttonWidth - k_CardPadding;
+		void AlignActions(float width) {
+			const float x = ImGui::GetCursorPosX() + std::max(0.0f, ImGui::GetContentRegionAvail().x - width);
+			SameLineIfFits(width);
+			ImGui::SetCursorPosX(x);
+		}
+
+		bool PackageAction(const char* label, bool remove = false) {
+			if (!remove) ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Colors::Highlight());
+			const bool clicked = EditorUI::Button(label, EditorUI::ButtonVariant::Default, ImVec2(ActionWidth(), 0));
+			if (!remove) ImGui::PopStyleColor();
+			return clicked;
 		}
 
 	} // namespace
@@ -198,35 +271,30 @@ namespace Funke {
 		if (EditorUI::BeginTabBar("##PackageManagerTabs", ImGuiTabBarFlags_None, /*tabListPopup=*/false)) {
 			constexpr const char* tabs[] = { "Search Packages", "In Project", "Platforms" };
 			for (int i = 0; i < IM_ARRAYSIZE(tabs); ++i) {
-				if (EditorUI::BeginTabItem(tabs[i])) {
+				if (EditorUI::BeginTabItem(tabs[i], nullptr, i == 1 && m_SelectInstalled ? ImGuiTabItemFlags_SetSelected : 0)) {
 					activeTab = i;
 					EditorUI::EndTabItem();
 				}
 			}
+			m_SelectInstalled = false;
 			EditorUI::EndTabBar();
 		}
 		if (activeTab >= 0) {
 			if (activeTab == 2 && m_TabIndex != 2) m_PlatformPackagesDirty = true;
 			m_TabIndex = activeTab;
-			// One text line stays free below for the status strip.
-			const float statusHeight = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
-			if (ImGui::BeginChild("##PackageManagerPage", ImVec2(0.0f, -statusHeight), ImGuiChildFlags_NavFlattened)) {
-				if (activeTab == 0) RenderSearchPackagesTab();
-				else if (activeTab == 1) RenderInstalledPackagesTab();
-				else RenderPlatformPackagesTab();
-			}
-			ImGui::EndChild();
+			if (activeTab == 0) RenderSearchPackagesTab();
+			else if (activeTab == 1) RenderInstalledPackagesTab();
+			else RenderPlatformPackagesTab();
 		}
 
 		// Status strip — pinned to the bottom of the panel.
-		if (m_IsOperating) {
-			EditorUI::StatusText(EditorUI::Tone::Warning, m_StatusMessage.c_str());
-		}
-		else if (m_StatusIsError) {
-			EditorUI::StatusText(EditorUI::Tone::Error, m_StatusMessage.c_str());
-		}
-		else if (!m_StatusMessage.empty()) {
-			EditorUI::StatusText(EditorUI::Tone::Neutral, m_StatusMessage.c_str());
+		if (!m_StatusMessage.empty() && ImGui::GetContentRegionAvail().y > 0) {
+			if (ImGui::BeginChild("##PackageStatus")) {
+				const auto tone = m_IsOperating ? EditorUI::Tone::Warning :
+					m_StatusIsError ? EditorUI::Tone::Error : EditorUI::Tone::Neutral;
+				EditorUI::StatusText(tone, m_StatusMessage.c_str());
+			}
+			ImGui::EndChild();
 		}
 
 		// Floating install-windows opened from the "+" menu.
@@ -331,6 +399,7 @@ namespace Funke {
 
 		m_Lock = {};
 		m_MissingLockedPackages.clear();
+		m_MissingLockedAvailability.clear();
 		if (project) {
 			std::string lockError;
 			if (!PackageLock::TryLoad(project->RootDirectory, m_Lock, &lockError)) {
@@ -339,7 +408,10 @@ namespace Funke {
 			for (const PackageLockEntry& entry : m_Lock.Packages) {
 				const bool onDisk = std::any_of(m_AllManifests.begin(), m_AllManifests.end(),
 					[&](const FunkePackageManifest& manifest) { return manifest.Name == entry.Name; });
-				if (!onDisk) m_MissingLockedPackages.push_back(entry);
+				if (onDisk) continue;
+				m_MissingLockedPackages.push_back(entry);
+				m_MissingLockedAvailability.push_back(entry.Source == "registry" ? PackageLockSources::Availability{}
+					: PackageLockSources::Describe(entry, Path::FromUtf8(project->RootDirectory)));
 			}
 		}
 		m_ManifestsDirty = false;
@@ -347,15 +419,25 @@ namespace Funke {
 
 	// ── Search Packages tab ────────────────────────────────────────────────────────
 
+	bool PackageManagerPanel::BeginPackageList(const char* id, bool resetScroll) {
+		const float height = m_StatusMessage.empty() ? 0.0f : std::min(
+			ImGui::CalcTextSize(m_StatusMessage.c_str(), nullptr, false, ImGui::GetContentRegionAvail().x).y
+				+ ImGui::GetStyle().ItemSpacing.y, ImGui::GetContentRegionAvail().y * 0.3f);
+		if (resetScroll) ImGui::SetNextWindowScroll(ImVec2(-1, 0));
+		return ImGui::BeginChild(id, ImVec2(0, -height), ImGuiChildFlags_NavFlattened);
+	}
+
 	void PackageManagerPanel::RenderSearchPackagesTab() {
 		EditorUI::BeginToolbar("##PackageSearchToolbar");
 
-		// Filter fills the row minus the "+" button and the separator slot (two gaps + 7px hairline).
-		const float plusWidth = ImGui::GetFrameHeight();
-		const float trailingWidth = plusWidth + ImGui::GetStyle().ItemSpacing.x * 2.0f + 7.0f;
-		EditorUI::SearchField("##FunkeFilter", m_FunkeSearchFilterBuffer, sizeof(m_FunkeSearchFilterBuffer),
-			"Filter packages...", std::max(1.0f, ImGui::GetContentRegionAvail().x - trailingWidth));
-		EditorUI::ToolbarSeparator();
+		const float em = ImGui::GetFontSize();
+		const float width = ImGui::GetContentRegionAvail().x;
+		const float labelWidth = ImGui::CalcTextSize("Add package").x + 1.5f * em + 2 * ImGui::GetStyle().FramePadding.x;
+		const bool compact = width < labelWidth + 10 * em;
+		const float addWidth = compact ? ImGui::GetFrameHeight() : labelWidth;
+		const bool changed = EditorUI::SearchField("##FunkeFilter", m_FunkeSearchFilterBuffer, sizeof(m_FunkeSearchFilterBuffer),
+			"Filter packages...", std::max(1.0f, width - addWidth - ImGui::GetStyle().ItemSpacing.x));
+		ImGui::SameLine();
 
 		const bool automating = m_AutomationTask && m_AutomationTask->Running.load(std::memory_order_acquire);
 		// "Create new package" works without a project (engine-developer flow targeting
@@ -364,7 +446,8 @@ namespace Funke {
 		const bool canOpenMenu = !m_IsOperating && !automating;
 		const bool canInstallToProject = ProjectManager::GetCurrentProject() && canOpenMenu;
 		if (!canOpenMenu) ImGui::BeginDisabled();
-		if (EditorUI::IconButton("##AddPackage", "plus", nullptr, false, false, plusWidth)) {
+		if (compact ? EditorUI::IconButton("##AddPackage", "plus", nullptr, false, false, addWidth, "+")
+			: EditorUI::IconTextButton("plus", "Add package", EditorUI::ButtonVariant::Primary, ImVec2(addWidth, 0))) {
 			ImGui::OpenPopup("##AddPackageMenu");
 		}
 		if (!canOpenMenu) ImGui::EndDisabled();
@@ -400,13 +483,18 @@ namespace Funke {
 
 		EditorUI::EndToolbar();
 
-		if (EditorUI::SectionHeader("Engine Modules", true)) {
-			RenderEngineModulesSection(RowMode::ShowAll);
+		if (BeginPackageList("##SearchResults", changed)) {
+			const bool filtering = m_FunkeSearchFilterBuffer[0] != '\0';
+			if (EditorUI::BeginSection("Engine Modules", "Built into the engine", true, filtering)) {
+				RenderEngineModulesSection(RowMode::ShowAll);
+				EditorUI::EndSection();
+			}
+			if (EditorUI::BeginSection("Funke Registry", nullptr, true, filtering)) {
+				RenderFunkeRegistrySection();
+				EditorUI::EndSection();
+			}
 		}
-
-		if (EditorUI::SectionHeader("Funke Registry", true)) {
-			RenderFunkeRegistrySection();
-		}
+		ImGui::EndChild();
 	}
 
 	void PackageManagerPanel::RenderFunkeRegistrySection() {
@@ -420,16 +508,12 @@ namespace Funke {
 			m_RegistryDirty = true;
 		}
 		if (fetching) ImGui::EndDisabled();
-		ImGui::SameLine();
-		ImGui::AlignTextToFramePadding();
-		if (fetching) {
-			EditorUI::StatusText(EditorUI::Tone::Warning, "Fetching...");
-		}
-		else if (m_RegistryStatusIsError) {
-			EditorUI::StatusText(EditorUI::Tone::Error, m_RegistryStatusMessage.c_str());
-		}
-		else if (!m_RegistryStatusMessage.empty()) {
-			EditorUI::StatusText(EditorUI::Tone::Neutral, m_RegistryStatusMessage.c_str());
+		if (fetching || !m_RegistryStatusMessage.empty()) {
+			SameLineIfFits(10 * ImGui::GetFontSize());
+			ImGui::AlignTextToFramePadding();
+			EditorUI::StatusText(fetching ? EditorUI::Tone::Warning :
+				m_RegistryStatusIsError ? EditorUI::Tone::Error : EditorUI::Tone::Neutral,
+				fetching ? "Fetching..." : m_RegistryStatusMessage.c_str());
 		}
 		ImGui::Spacing();
 
@@ -472,50 +556,38 @@ namespace Funke {
 			if (!MatchesFilter(entry.Name, m_FunkeSearchFilterBuffer)) continue;
 
 			ImGui::PushID(("registry:" + entry.Name).c_str());
-			BeginPackageCard();
 
 			// Show the release that would actually be installed; fall back to the newest for context.
 			const RegistryPackageVersion* compatible = entry.FindBest(VersionRange::Any(), GetEngineCompatibilityVersion());
 			const RegistryPackageVersion* shownVersion = compatible ? compatible : entry.Latest();
 
-			ImGui::AlignTextToFramePadding();
-			ImGui::TextColored(EditorTheme::Colors::Info(), "%s", entry.Name.c_str());
-			ImGui::SameLine();
-			ImGui::TextDisabled("v%s", shownVersion->VersionText.c_str());
-
-			const float buttonWidth = 90.0f;
-			ImGui::SameLine(CardButtonX(buttonWidth));
+			BeginPackageRow(entry.Name, shownVersion ? shownVersion->VersionText : "");
+			FunkePackageManifest layers;
+			layers.HasNativeLayer = entry.HasNativeLayer;
+			layers.HasNativeStandaloneLayer = entry.HasNativeStandaloneLayer;
+			layers.HasCSharpLayer = entry.HasCSharpLayer;
+			RenderLayerBadges(layers);
+			AlignActions(ActionWidth());
 			const bool installable = canInstall && compatible != nullptr;
 			if (!installable) ImGui::BeginDisabled();
-			if (EditorUI::Button("Install", EditorUI::ButtonVariant::Primary, ImVec2(buttonWidth, 0))) {
+			if (PackageAction("Install")) {
 				HandleRegistryInstall(entry.Name, false);
 			}
 			if (!installable) ImGui::EndDisabled();
 			if (!compatible) {
 				EditorUI::Tooltip(("No release supports Funke " + GetEngineCompatibilityVersion().ToString()
-					+ (shownVersion->EngineRange.empty() ? std::string() : " (newest needs " + shownVersion->EngineRange + ")")).c_str());
+					+ (!shownVersion || shownVersion->EngineRange.empty() ? std::string() : " (newest needs " + shownVersion->EngineRange + ")")).c_str());
 			}
-
-			// Layer badges. We don't have an on-disk manifest yet, so synthesize
-			// one from the registry entry — RenderLayerBadges only reads the
-			// three Has*Layer bools (and Name for the imgui id), nothing else.
-			FunkePackageManifest pseudoManifest;
-			pseudoManifest.Name = entry.Name;
-			pseudoManifest.HasNativeLayer = entry.HasNativeLayer;
-			pseudoManifest.HasNativeStandaloneLayer = entry.HasNativeStandaloneLayer;
-			pseudoManifest.HasCSharpLayer = entry.HasCSharpLayer;
-			RenderLayerBadges(pseudoManifest);
 
 			if (!entry.Description.empty()) {
-				ImGui::TextWrapped("%s", entry.Description.c_str());
+				EditorUI::StatusText(EditorUI::Tone::Neutral, entry.Description.c_str());
 			}
-			if (!shownVersion->EngineRange.empty()) {
-				ImGui::TextDisabled("Engine: %s", shownVersion->EngineRange.c_str());
+			if (shownVersion) {
+				if (!shownVersion->EngineRange.empty()) ImGui::TextDisabled("Engine: %s", shownVersion->EngineRange.c_str());
+				RenderDependencyLine(shownVersion->Dependencies);
+				RenderModuleRequirementLine(shownVersion->Modules);
 			}
-			// Missing dependencies are installed along with the package.
-			RenderDependencyLine(shownVersion->Dependencies);
-			RenderModuleRequirementLine(shownVersion->Modules);
-			EndPackageCard();
+			EndPackageRow();
 			ImGui::PopID();
 			++shown;
 		}
@@ -610,8 +682,15 @@ namespace Funke {
 			for (const FunkePackageManifest& manifest : FunkePackageInstaller::EnumeratePackages(project->PackagesDirectory, false)) {
 				if (manifest.Name == result.PackageName) installedVersion = manifest.Version;
 			}
-			FunkePackageInstaller::UpdateLock(*project, { PackageLockEntry{ result.PackageName,
-				installedVersion, "local", {}, {}, {} } });
+			// Pinned by source path + content hash, so another machine restores the same bytes or is told what is missing.
+			PackageLockEntry pinned;
+			std::string pinError;
+			if (!PackageLockSources::MakeLocalEntry(result.PackageName, installedVersion, Path::FromUtf8(picked),
+				Path::FromUtf8(project->RootDirectory), pinned, &pinError)) {
+				FNK_WARN_TAG("FunkePackages", "Could not hash {} for packages-lock.json: {}", picked, pinError);
+				pinned = PackageLockEntry{ result.PackageName, installedVersion, "local", {}, {}, {} };
+			}
+			FunkePackageInstaller::UpdateLock(*project, { pinned });
 		}
 		m_ManifestsDirty = true;
 		StartPostInstallAutomation(result.PackageName);
@@ -890,14 +969,15 @@ namespace Funke {
 			// (the field deactivates on Enter this frame) submits the query.
 			const bool enterPressed = ImGui::IsWindowFocused() && ImGui::IsAnyItemActive()
 				&& (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+			const float searchWidth = ImGui::CalcTextSize("Search").x + 2 * ImGui::GetStyle().FramePadding.x;
 			EditorUI::SearchField("##NuGetSearch", m_NuGetSearchBuffer, sizeof(m_NuGetSearchBuffer),
-				"Search NuGet...", ImGui::GetContentRegionAvail().x - 70.0f);
+				"Search NuGet...", std::max(1.0f, ImGui::GetContentRegionAvail().x - searchWidth - ImGui::GetStyle().ItemSpacing.x));
 			ImGui::SameLine();
 
 			const bool automating = m_AutomationTask && m_AutomationTask->Running.load(std::memory_order_acquire);
 			bool canSearch = !m_IsSearching && !m_IsOperating && !automating && std::strlen(m_NuGetSearchBuffer) > 0;
 			if (!canSearch) ImGui::BeginDisabled();
-			if (ImGui::Button("Search", ImVec2(60, 0)) || (enterPressed && canSearch)) {
+			if (EditorUI::Button("Search", EditorUI::ButtonVariant::Primary) || (enterPressed && canSearch)) {
 				TriggerNuGetSearch();
 			}
 			if (!canSearch) ImGui::EndDisabled();
@@ -930,27 +1010,31 @@ namespace Funke {
 
 	void PackageManagerPanel::RenderInstalledPackagesTab() {
 		EditorUI::BeginToolbar("##InstalledPackagesToolbar");
-		EditorUI::SearchField("##InstalledFilter", m_InstalledFilterBuffer, sizeof(m_InstalledFilterBuffer),
+		const bool changed = EditorUI::SearchField("##InstalledFilter", m_InstalledFilterBuffer, sizeof(m_InstalledFilterBuffer),
 			"Filter installed packages...");
 		EditorUI::EndToolbar();
 
-		RenderLockRestoreBanner();
-
-		if (EditorUI::SectionHeader("Engine Modules##installed", true)) {
-			RenderEngineModulesSection(RowMode::InstalledOnly);
+		if (BeginPackageList("##InstalledPackages", changed)) {
+			RenderLockRestoreBanner();
+			const bool filtering = m_InstalledFilterBuffer[0] != '\0';
+			if (EditorUI::BeginSection("Engine Modules", nullptr, true, filtering)) {
+				RenderEngineModulesSection(RowMode::InstalledOnly);
+				EditorUI::EndSection();
+			}
+			if (EditorUI::BeginSection("Funke Packages", nullptr, true, filtering)) {
+				RenderInstalledFunkePackagesSection();
+				EditorUI::EndSection();
+			}
+			if (EditorUI::BeginSection("User Packages", nullptr, true, filtering)) {
+				RenderInstalledUserPackagesSection();
+				EditorUI::EndSection();
+			}
+			if (EditorUI::BeginSection("NuGet Packages", nullptr, true, filtering)) {
+				RenderInstalledNuGetPackagesSection();
+				EditorUI::EndSection();
+			}
 		}
-
-		if (EditorUI::SectionHeader("Funke Packages##installed", true)) {
-			RenderInstalledFunkePackagesSection();
-		}
-
-		if (EditorUI::SectionHeader("User Packages##installed", true)) {
-			RenderInstalledUserPackagesSection();
-		}
-
-		if (EditorUI::SectionHeader("NuGet Packages##installed", true)) {
-			RenderInstalledNuGetPackagesSection();
-		}
+		ImGui::EndChild();
 	}
 
 	void PackageManagerPanel::RenderInstalledFunkePackagesSection() {
@@ -974,7 +1058,7 @@ namespace Funke {
 			++shown;
 		}
 		if (shown == 0) {
-			EditorUI::EmptyState("No Funke packages installed.", "Use the Search tab to install one.");
+			ImGui::TextDisabled("%s", *m_InstalledFilterBuffer ? "No matching Funke packages." : "No Funke packages installed.");
 		}
 	}
 
@@ -998,7 +1082,7 @@ namespace Funke {
 			++shown;
 		}
 		if (shown == 0) {
-			EditorUI::EmptyState("No user packages installed.", "Add a package via the Search tab.");
+			ImGui::TextDisabled("%s", *m_InstalledFilterBuffer ? "No matching user packages." : "No user packages installed.");
 		}
 	}
 
@@ -1010,7 +1094,7 @@ namespace Funke {
 		}
 
 		if (!m_Manager || !m_Manager->IsReady()) {
-			EditorUI::EmptyState("NuGet source unavailable.");
+			ImGui::TextDisabled("NuGet source unavailable.");
 			return;
 		}
 
@@ -1027,7 +1111,7 @@ namespace Funke {
 			++shown;
 		}
 		if (shown == 0) {
-			EditorUI::EmptyState("No NuGet packages installed.", "Use the Search tab's '+' menu to install one.");
+			ImGui::TextDisabled("%s", *m_InstalledFilterBuffer ? "No matching NuGet packages." : "No NuGet packages installed.");
 		}
 	}
 
@@ -1066,30 +1150,22 @@ namespace Funke {
 	void PackageManagerPanel::RenderDependencyLine(const std::vector<PackageDependency>& dependencies) {
 		if (dependencies.empty()) return;
 		ImGui::TextDisabled("Requires:");
-		bool first = true;
 		for (const PackageDependency& dependency : dependencies) {
-			ImGui::SameLine(0.0f, first ? -1.0f : 2.0f);
-			if (!first) {
-				ImGui::TextDisabled(",");
-				ImGui::SameLine();
-			}
-			first = false;
-
 			const auto manifest = std::find_if(m_AllManifests.begin(), m_AllManifests.end(),
 				[&](const FunkePackageManifest& candidate) { return candidate.Name == dependency.Name; });
 			const std::string label = dependency.Range == "*" ? dependency.Name : dependency.Name + " " + dependency.Range;
 			if (manifest == m_AllManifests.end()) {
-				ImGui::TextColored(EditorTheme::Colors::Warning(), "%s (will be installed)", label.c_str());
+				Requirement(EditorUI::Tone::Warning, label + " (will be installed)");
 				continue;
 			}
 			const auto range = VersionRange::Parse(dependency.Range);
 			const auto version = SemanticVersion::Parse(manifest->Version);
 			const bool fits = range && (range->IsAny() || (version && range->IsSatisfiedBy(*version)));
 			if (fits) {
-				ImGui::TextColored(EditorTheme::Colors::Success(), "%s", label.c_str());
+				Requirement(EditorUI::Tone::Success, label);
 			}
 			else {
-				ImGui::TextColored(EditorTheme::Colors::Error(), "%s (have %s)", label.c_str(), manifest->Version.c_str());
+				Requirement(EditorUI::Tone::Error, label + " (have " + manifest->Version + ")");
 			}
 		}
 	}
@@ -1101,48 +1177,78 @@ namespace Funke {
 			return;
 		}
 		const char* filter = mode == RowMode::ShowAll ? m_FunkeSearchFilterBuffer : m_InstalledFilterBuffer;
+		const float em = ImGui::GetFontSize();
+		const float width = ImGui::GetContentRegionAvail().x;
+		const bool wide = width >= 55 * em;
+		const bool showState = mode == RowMode::ShowAll && width >= 31 * em;
+		ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(em * 0.4f, em * 0.48f));
+		if (!ImGui::BeginTable("##Modules", 2 + wide + showState,
+				ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_NoPadOuterX)) {
+			ImGui::PopStyleVar();
+			return;
+		}
+		ImGui::TableSetupColumn("Module", wide ? ImGuiTableColumnFlags_WidthFixed : ImGuiTableColumnFlags_WidthStretch,
+			wide ? 13.5f * em : 1.0f);
+		if (wide) ImGui::TableSetupColumn("Description", ImGuiTableColumnFlags_WidthStretch);
+		if (showState) ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, em * 6.0f);
+		ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, ActionWidth());
 		int shown = 0;
 		for (EngineModule module : k_AllEngineModules) {
 			const std::string id(EngineModules::GetId(module));
 			if (mode == RowMode::InstalledOnly && !project->HasModule(id)) continue;
 			if (!MatchesFilter(id, filter) && !MatchesFilter(std::string(EngineModules::GetDescription(module)), filter)) continue;
-			RenderEngineModuleRow(module, mode == RowMode::ShowAll ? "search-module" : "installed-module");
+			RenderEngineModuleRow(module, wide, showState);
 			++shown;
 		}
-		if (shown == 0 && mode == RowMode::InstalledOnly) {
-			EditorUI::EmptyState("No engine modules enabled.", "The project uses only UI and audio. Add Funke.2D, Funke.3D or a script language from the Search tab.");
+		ImGui::EndTable();
+		ImGui::PopStyleVar();
+		if (shown == 0) {
+			ImGui::TextDisabled("%s", *filter ? "No matching engine modules." : "No engine modules enabled.");
 		}
 	}
 
-	void PackageManagerPanel::RenderEngineModuleRow(EngineModule module, const char* idHint) {
+	void PackageManagerPanel::RenderEngineModuleRow(EngineModule module, bool wide, bool showState) {
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (!project) return;
 		const std::string id(EngineModules::GetId(module));
 		const bool enabled = project->HasModule(id);
 		const bool compiled = EngineModules::IsCompiled(module);
 
-		ImGui::PushID((std::string(idHint) + ":" + id).c_str());
-		BeginPackageCard();
-
+		ImGui::PushID(id.c_str());
+		ImGui::TableNextRow();
+		ImGui::TableNextColumn();
+		if (ImGui::GetContentRegionAvail().x >= 12.5f * ImGui::GetFontSize()) RowIcon(module);
 		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(EditorTheme::Colors::Info(), "%s", id.c_str());
-		ImGui::SameLine();
-		EditorUI::Badge("engine module");
+		ImGui::TextWrapped("%s", id.c_str());
 		EditorUI::Tooltip("Part of the engine, not a download. Game builds leave out the modules a project doesn't use.");
+		if (wide) {
+			ImGui::TableNextColumn();
+			ImGui::AlignTextToFramePadding();
+		}
+		EditorUI::StatusText(EditorUI::Tone::Neutral, std::string(EngineModules::GetDescription(module)).c_str());
 		if (enabled != EngineModules::IsActive(module) && compiled) {
-			ImGui::SameLine();
-			EditorUI::Badge(enabled ? "added, reload pending" : "removed, reload pending", EditorUI::Tone::Warning);
+			EditorUI::StatusText(EditorUI::Tone::Warning, enabled ? "Added, reload pending" : "Removed, reload pending");
+		}
+		const std::vector<std::string> dependents = FindModuleDependents(
+			FunkePackageInstaller::ToPackageManifests(m_AllManifests), project->Packages, id);
+		if (!dependents.empty()) {
+			std::string names;
+			for (const std::string& name : dependents) names += (names.empty() ? "" : ", ") + name;
+			ImGui::PushTextWrapPos(0.0f);
+			ImGui::TextDisabled("Needed by: %s", names.c_str());
+			ImGui::PopTextWrapPos();
 		}
 
-		const float buttonWidth = 90.0f;
+		if (showState) {
+			ImGui::TableNextColumn();
+			if (enabled) EditorUI::Badge("In project", EditorUI::Tone::Success);
+		}
+		ImGui::TableNextColumn();
 		const bool automating = m_AutomationTask && m_AutomationTask->Running.load(std::memory_order_acquire);
 		const bool cloudInstalling = m_CloudInstallTask && m_CloudInstallTask->Running.load(std::memory_order_acquire);
 		const bool canMutate = compiled && !m_IsOperating && !automating && !cloudInstalling;
-		ImGui::SameLine(CardButtonX(buttonWidth));
 		if (!canMutate) ImGui::BeginDisabled();
-		const bool clicked = enabled
-			? EditorUI::Button("Remove", EditorUI::ButtonVariant::Danger, ImVec2(buttonWidth, 0))
-			: EditorUI::Button("Add", EditorUI::ButtonVariant::Primary, ImVec2(buttonWidth, 0));
+		const bool clicked = PackageAction(enabled ? "Remove" : "Add", enabled);
 		if (!canMutate) ImGui::EndDisabled();
 		if (!compiled) EditorUI::Tooltip("This editor build was compiled without the module.");
 		if (clicked) {
@@ -1154,15 +1260,6 @@ namespace Funke {
 			m_ManifestsDirty = true;
 		}
 
-		ImGui::TextWrapped("%s", std::string(EngineModules::GetDescription(module)).c_str());
-		const std::vector<std::string> dependents = FindModuleDependents(
-			FunkePackageInstaller::ToPackageManifests(m_AllManifests), project->Packages, id);
-		if (!dependents.empty()) {
-			std::string names;
-			for (const std::string& name : dependents) names += (names.empty() ? "" : ", ") + name;
-			ImGui::TextDisabled("Needed by: %s", names.c_str());
-		}
-		EndPackageCard();
 		ImGui::PopID();
 	}
 
@@ -1170,23 +1267,16 @@ namespace Funke {
 		if (modules.empty()) return;
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
 		ImGui::TextDisabled("Engine modules:");
-		bool first = true;
 		for (const std::string& id : modules) {
-			ImGui::SameLine(0.0f, first ? -1.0f : 2.0f);
-			if (!first) {
-				ImGui::TextDisabled(",");
-				ImGui::SameLine();
-			}
-			first = false;
 			const std::optional<EngineModule> module = EngineModules::FromId(id);
 			if (!module || !EngineModules::IsCompiled(*module)) {
-				ImGui::TextColored(EditorTheme::Colors::Error(), "%s (not in this engine)", id.c_str());
+				Requirement(EditorUI::Tone::Error, id + " (not in this engine)");
 			}
 			else if (project && project->HasModule(id)) {
-				ImGui::TextColored(EditorTheme::Colors::Success(), "%s", id.c_str());
+				Requirement(EditorUI::Tone::Success, id);
 			}
 			else {
-				ImGui::TextColored(EditorTheme::Colors::Warning(), "%s (enabled on install)", id.c_str());
+				Requirement(EditorUI::Tone::Warning, id + " (enabled on install)");
 			}
 		}
 	}
@@ -1194,22 +1284,30 @@ namespace Funke {
 	void PackageManagerPanel::RenderLockRestoreBanner() {
 		if (m_MissingLockedPackages.empty()) return;
 		ImGui::PushID("lock-restore");
-		BeginPackageCard();
+		EditorUI::BeginCard("##LockRestore");
 		EditorUI::StatusText(EditorUI::Tone::Warning,
 			(std::to_string(m_MissingLockedPackages.size()) + " package(s) from packages-lock.json are not on disk").c_str());
 
 		size_t restorable = 0;
-		for (const PackageLockEntry& entry : m_MissingLockedPackages) {
-			const bool fromRegistry = entry.Source == "registry" && Hash::IsSha256Hex(entry.Sha256);
-			restorable += fromRegistry ? 1 : 0;
-			if (fromRegistry) {
-				ImGui::BulletText("%s %s", entry.Name.c_str(), entry.Version.c_str());
+		for (size_t i = 0; i < m_MissingLockedPackages.size(); ++i) {
+			const PackageLockEntry& entry = m_MissingLockedPackages[i];
+			if (entry.Source == "registry") {
+				const bool pinned = Hash::IsSha256Hex(entry.Sha256);
+				restorable += pinned ? 1 : 0;
+				if (pinned) ImGui::BulletText("%s %s", entry.Name.c_str(), entry.Version.c_str());
+				else ImGui::BulletText("%s %s: the lock has no SHA-256; install it again from the registry", entry.Name.c_str(), entry.Version.c_str());
+				continue;
 			}
-			else if (entry.Source == "git" && !entry.Url.empty()) {
-				ImGui::BulletText("%s %s: reinstall from %s", entry.Name.c_str(), entry.Version.c_str(), entry.Url.c_str());
+			const PackageLockSources::Availability& availability = m_MissingLockedAvailability[i];
+			restorable += availability.Restorable ? 1 : 0;
+			if (availability.Restorable) {
+				ImGui::BulletText("%s", availability.Text.c_str());
 			}
 			else {
-				ImGui::BulletText("%s %s: copy it into Packages/ by hand (source: %s)", entry.Name.c_str(), entry.Version.c_str(), entry.Source.c_str());
+				ImGui::Bullet();
+				ImGui::PushTextWrapPos(0.0f);
+				ImGui::TextColored(EditorTheme::Colors::Warning(), "Missing: %s", availability.Text.c_str());
+				ImGui::PopTextWrapPos();
 			}
 		}
 
@@ -1221,32 +1319,20 @@ namespace Funke {
 				HandleRestoreFromLock();
 			}
 			if (busy) ImGui::EndDisabled();
-			EditorUI::Tooltip("Resolves each exact version through the Funke registry and requires its SHA-256 to match the lock");
+			EditorUI::Tooltip("Registry packages: the exact version with the locked SHA-256. Git packages: the locked commit. "
+				"Local packages: copied only when their contents match the locked hash. All of them or none are installed.");
 			ImGui::TextDisabled("Registry authority: %s", RegistryUrl().c_str());
 		}
-		EndPackageCard();
+		EditorUI::EndCard();
 		ImGui::PopID();
 	}
 
 	void PackageManagerPanel::RenderLayerBadges(const FunkePackageManifest& manifest) {
-		bool any = false;
-		if (manifest.HasNativeLayer) {
-			EditorUI::Badge("native", EditorUI::Tone::Success);
-			any = true;
-		}
-		if (manifest.HasNativeStandaloneLayer) {
-			if (any) ImGui::SameLine();
-			EditorUI::Badge("native_standalone");
-			any = true;
-		}
-		if (manifest.HasCSharpLayer) {
-			if (any) ImGui::SameLine();
-			EditorUI::Badge("csharp", EditorUI::Tone::Info);
-			any = true;
-		}
-		if (!any) {
-			ImGui::TextDisabled("(no layers declared)");
-		}
+		if (manifest.HasNativeLayer) PackageBadge("Native");
+		if (manifest.HasNativeStandaloneLayer) PackageBadge("Standalone");
+		if (manifest.HasCSharpLayer) PackageBadge("C#");
+		if (!manifest.HasNativeLayer && !manifest.HasNativeStandaloneLayer && !manifest.HasCSharpLayer)
+			PackageBadge("No layers declared");
 	}
 
 	void PackageManagerPanel::RenderFunkePackageRow(const FunkePackageManifest& manifest, const char* idHint, RowMode mode) {
@@ -1257,32 +1343,38 @@ namespace Funke {
 		}
 
 		ImGui::PushID((std::string(idHint) + ":" + manifest.Name).c_str());
-		BeginPackageCard();
-
-		// Header line: name, version and layer badges on the left, the action on the right.
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextUnformatted(manifest.Name.c_str());
-		ImGui::SameLine();
-		ImGui::TextDisabled("v%s", manifest.Version.c_str());
-		ImGui::SameLine();
+		BeginPackageRow(manifest.Name, manifest.Version);
 		RenderLayerBadges(manifest);
 
 		FunkeProject* project = ProjectManager::GetCurrentProject();
-		const float buttonWidth = 90.0f;
 		const bool automating = m_AutomationTask && m_AutomationTask->Running.load(std::memory_order_acquire);
 		const bool cloudInstalling = m_CloudInstallTask && m_CloudInstallTask->Running.load(std::memory_order_acquire);
 		const bool canMutate = (project != nullptr) && !m_IsOperating && !automating && !cloudInstalling;
 		const RegistryPackageVersion* update = (installed || dependencyOnly) ? FindRegistryUpdate(manifest) : nullptr;
 
 		if (dependencyOnly) {
-			ImGui::SameLine(CardButtonX(buttonWidth));
-			EditorUI::Badge("dependency");
+			PackageBadge("Dependency", EditorUI::Tone::Info);
 			EditorUI::Tooltip("Loaded because another package needs it; it goes away with the last package that requires it.");
 		}
-		else if (installed) {
-			ImGui::SameLine(CardButtonX(buttonWidth));
+		else if (installed && mode == RowMode::ShowAll) {
+			PackageBadge("In project", EditorUI::Tone::Success);
+		}
+		if (update) {
+			const std::string updateLabel = "Update to " + update->VersionText;
+			const float updateWidth = ImGui::CalcTextSize(updateLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+			const float actionsWidth = updateWidth + (installed ? ActionWidth() + ImGui::GetStyle().ItemSpacing.x : 0.0f);
+			AlignActions(actionsWidth);
 			if (!canMutate) ImGui::BeginDisabled();
-			if (EditorUI::Button("Uninstall", EditorUI::ButtonVariant::Danger, ImVec2(buttonWidth, 0))) {
+			if (EditorUI::Button(updateLabel.c_str(), EditorUI::ButtonVariant::Primary, ImVec2(std::min(updateWidth, ImGui::GetContentRegionAvail().x), 0))) {
+				HandleRegistryInstall(manifest.Name, true);
+			}
+			if (!canMutate) ImGui::EndDisabled();
+			EditorUI::Tooltip(updateLabel.c_str());
+		}
+		if (installed) {
+			AlignActions(ActionWidth());
+			if (!canMutate) ImGui::BeginDisabled();
+			if (PackageAction("Uninstall", true)) {
 				auto check = FunkePackageInstaller::CheckCanUninstall(*project, manifest.Name);
 				auto result = check.Success ? FunkePackageInstaller::UninstallFromProject(*project, manifest.Name) : check;
 				m_StatusMessage = result.Message;
@@ -1295,20 +1387,10 @@ namespace Funke {
 			}
 			if (!canMutate) ImGui::EndDisabled();
 		}
-		if (update) {
-			const std::string updateLabel = "Update to " + update->VersionText;
-			const float updateWidth = ImGui::CalcTextSize(updateLabel.c_str()).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-			ImGui::SameLine(CardButtonX(buttonWidth) - updateWidth - ImGui::GetStyle().ItemSpacing.x);
+		else if (project && !dependencyOnly) {
+			AlignActions(ActionWidth());
 			if (!canMutate) ImGui::BeginDisabled();
-			if (EditorUI::Button(updateLabel.c_str(), EditorUI::ButtonVariant::Primary, ImVec2(updateWidth, 0))) {
-				HandleRegistryInstall(manifest.Name, true);
-			}
-			if (!canMutate) ImGui::EndDisabled();
-		}
-		else if (project && !installed && !dependencyOnly) {
-			ImGui::SameLine(CardButtonX(buttonWidth));
-			if (!canMutate) ImGui::BeginDisabled();
-			if (EditorUI::Button("Install", EditorUI::ButtonVariant::Primary, ImVec2(buttonWidth, 0))) {
+			if (PackageAction("Install")) {
 				auto result = FunkePackageInstaller::InstallToProject(*project, manifest.Name);
 				m_StatusMessage = result.Message;
 				m_StatusIsError = !result.Success;
@@ -1321,9 +1403,7 @@ namespace Funke {
 		}
 
 		if (!manifest.Description.empty()) {
-			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-			ImGui::TextWrapped("%s", manifest.Description.c_str());
-			ImGui::PopStyleColor();
+			EditorUI::StatusText(EditorUI::Tone::Neutral, manifest.Description.c_str());
 		}
 		if (!manifest.EngineRange.empty()) {
 			ImGui::TextDisabled("Engine: %s", manifest.EngineRange.c_str());
@@ -1335,32 +1415,21 @@ namespace Funke {
 				ImGui::TextColored(EditorTheme::Colors::Error(), "%s", message.c_str());
 			}
 		}
-		EndPackageCard();
+		EndPackageRow();
 		ImGui::PopID();
 	}
 
 	void PackageManagerPanel::RenderNugetPackageRow(const PackageInfo& pkg, int index) {
 		ImGui::PushID(index);
-		BeginPackageCard();
-
-		ImGui::AlignTextToFramePadding();
-		if (pkg.Verified) {
-			ImGui::TextColored(EditorTheme::Colors::Info(), "%s", pkg.Id.c_str());
-		}
-		else {
-			ImGui::TextUnformatted(pkg.Id.c_str());
-		}
-		ImGui::SameLine();
-		ImGui::TextDisabled("v%s", pkg.Version.c_str());
-
-		const float buttonWidth = 80.0f;
-		ImGui::SameLine(CardButtonX(buttonWidth));
+		BeginPackageRow(pkg.Id, pkg.Version);
+		if (pkg.Verified) PackageBadge("Verified", EditorUI::Tone::Info);
+		AlignActions(ActionWidth());
 
 		bool disabled = m_IsOperating;
 		if (disabled) ImGui::BeginDisabled();
 
 		if (pkg.IsInstalled) {
-			if (EditorUI::Button("Remove", EditorUI::ButtonVariant::Danger, ImVec2(buttonWidth, 0))) {
+			if (PackageAction("Remove", true)) {
 				m_IsOperating = true;
 				m_OperationWasInstall = false;
 				m_OperationTarget = pkg.Id;
@@ -1371,7 +1440,7 @@ namespace Funke {
 			}
 		}
 		else {
-			if (EditorUI::Button("Install", EditorUI::ButtonVariant::Primary, ImVec2(buttonWidth, 0))) {
+			if (PackageAction("Install")) {
 				m_IsOperating = true;
 				m_OperationWasInstall = true;
 				m_OperationTarget = pkg.Id;
@@ -1384,12 +1453,12 @@ namespace Funke {
 		if (disabled) ImGui::EndDisabled();
 
 		if (!pkg.Description.empty()) {
-			ImGui::TextWrapped("%s", pkg.Description.c_str());
+			EditorUI::StatusText(EditorUI::Tone::Neutral, pkg.Description.c_str());
 		}
 		if (!pkg.Authors.empty() || pkg.TotalDownloads > 0) {
 			ImGui::TextDisabled("%s", pkg.Authors.c_str());
 			if (pkg.TotalDownloads > 0) {
-				ImGui::SameLine();
+				SameLineIfFits(10 * ImGui::GetFontSize());
 				if (pkg.TotalDownloads >= 1000000)
 					ImGui::TextDisabled("| %.1fM downloads", pkg.TotalDownloads / 1000000.0);
 				else if (pkg.TotalDownloads >= 1000)
@@ -1398,7 +1467,7 @@ namespace Funke {
 					ImGui::TextDisabled("| %lld downloads", pkg.TotalDownloads);
 			}
 		}
-		EndPackageCard();
+		EndPackageRow();
 		ImGui::PopID();
 	}
 
@@ -1450,9 +1519,9 @@ namespace Funke {
 				state->Progress = 0.15f;
 			}
 
-			FunkeProject::AutomateResult automation;
+			ProjectTooling::AutomateResult automation;
 			try {
-				automation = FunkeProject::AutomateForProject(projectRoot, buildConfiguration, "x64",
+				automation = ProjectTooling::AutomateForProject(projectRoot, buildConfiguration, "x64",
 					[&state](float progress, std::string_view stage) {
 						std::scoped_lock lock(state->Mutex);
 						state->Progress = std::max(state->Progress, 0.05f + 0.9f * progress);
@@ -1596,6 +1665,7 @@ namespace Funke {
 					pendingInstall);
 				return;
 			}
+			const bool preserveLock = m_PendingTransaction && m_RestoringLock;
 			if (m_PendingTransaction) m_PendingTransaction->Commit();
 			m_PendingTransaction.reset();
 			m_PendingTransactionProjectRoot.clear();
@@ -1606,7 +1676,7 @@ namespace Funke {
 				FunkePackageInstaller::UninstallFromProject(*project, pendingInstall);
 				didRollback = true;
 			}
-			FunkePackageInstaller::UpdateLock(*project);
+			if (!preserveLock) FunkePackageInstaller::UpdateLock(*project);
 
 			if (didRollback) {
 				m_StatusMessage.clear();
@@ -1697,11 +1767,20 @@ namespace Funke {
 				FunkePackageInstaller::InstallToProject(*project, packageName);
 				// The clone folder is named after the repository, not the package.
 				std::string installedVersion;
+				std::string installedDir;
 				for (const FunkePackageManifest& manifest : FunkePackageInstaller::EnumeratePackages(project->PackagesDirectory, false)) {
-					if (manifest.Name == packageName) installedVersion = manifest.Version;
+					if (manifest.Name != packageName) continue;
+					installedVersion = manifest.Version;
+					installedDir = manifest.PackageDir;
 				}
-				FunkePackageInstaller::UpdateLock(*project, { PackageLockEntry{ packageName,
-					installedVersion, "git", std::string(m_GitHubUrlBuffer), {}, {} } });
+				// The commit, not the branch, is what a fresh checkout restores.
+				PackageLockEntry pinned;
+				std::string pinError;
+				if (!PackageLockSources::MakeGitEntry(packageName, installedVersion, m_GitHubUrlBuffer,
+					Path::FromUtf8(installedDir), pinned, &pinError)) {
+					FNK_WARN_TAG("FunkePackages", "Could not read the commit of {}: {}", installedDir, pinError);
+				}
+				FunkePackageInstaller::UpdateLock(*project, { pinned });
 			}
 			m_ManifestsDirty = true;
 			m_GitHubUrlBuffer[0] = '\0';
@@ -1992,13 +2071,22 @@ namespace Funke {
 			m_OpenInstallErrorPopup = true;
 			return;
 		}
-		if (plan.Steps.empty()) return;
-		m_StatusMessage = "Restoring " + std::to_string(plan.Steps.size()) + " package(s) from packages-lock.json...";
+		// Unavailable git/local entries stay listed as missing; they are never swapped for another source.
+		std::vector<PackageLockEntry> sourceRestores;
+		for (size_t i = 0; i < m_MissingLockedPackages.size(); ++i) {
+			if (m_MissingLockedPackages[i].Source != "registry" && m_MissingLockedAvailability[i].Restorable) {
+				sourceRestores.push_back(m_MissingLockedPackages[i]);
+			}
+		}
+		const size_t count = plan.Steps.size() + sourceRestores.size();
+		if (count == 0) return;
+		m_StatusMessage = "Restoring " + std::to_string(count) + " package(s) from packages-lock.json...";
 		m_StatusIsError = false;
-		StartRegistrySteps(std::move(plan.Steps), {}, "Restoring packages...");
+		StartRegistrySteps(std::move(plan.Steps), {}, "Restoring packages...", std::move(sourceRestores), true);
 	}
 
-	void PackageManagerPanel::StartRegistrySteps(std::vector<PackageInstallStep> steps, std::string requestedName, std::string title) {
+	void PackageManagerPanel::StartRegistrySteps(std::vector<PackageInstallStep> steps, std::string requestedName, std::string title,
+		std::vector<PackageLockEntry> sourceRestores, bool restoreLock) {
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (!project || !m_CloudInstallTask) return;
 		if (IsBusy()) {
@@ -2008,7 +2096,7 @@ namespace Funke {
 		}
 
 		const std::filesystem::path toolPath = Funke::PackageTool::ResolveExecutable();
-		if (toolPath.empty()) {
+		if (toolPath.empty() && !steps.empty()) {
 			m_StatusMessage = "Funke-PackageTool not found.";
 			m_StatusIsError = true;
 			return;
@@ -2028,6 +2116,7 @@ namespace Funke {
 			m_CloudInstallTask->Success = false;
 			m_CloudInstallTask->Error.clear();
 			m_CloudInstallTask->PackageName.clear();
+			m_RestoringLock = restoreLock;
 			m_CloudInstallTask->RequestedName = std::move(requestedName);
 			m_CloudInstallTask->LockHints.clear();
 		}
@@ -2043,8 +2132,11 @@ namespace Funke {
 		if (!project->CsprojPath.empty()) transaction->CaptureFile(Path::FromUtf8(project->CsprojPath));
 		// Package build outputs too: a failed build or a rejected load must not leave the new release's binaries loadable.
 		const std::string buildConfiguration = FunkeProject::GetActiveBuildConfiguration();
-		for (const PackageInstallStep& step : steps) {
-			for (const std::string& target : { "Pkg." + step.Name, "Pkg." + step.Name + ".Native" }) {
+		std::vector<std::string> outputNames;
+		for (const PackageInstallStep& step : steps) outputNames.push_back(step.Name);
+		for (const PackageLockEntry& entry : sourceRestores) outputNames.push_back(entry.Name);
+		for (const std::string& packageName : outputNames) {
+			for (const std::string& target : { "Pkg." + packageName, "Pkg." + packageName + ".Native" }) {
 				const std::string output = FunkeProject::GetProjectPackageOutputDirectory(project->RootDirectory, target, buildConfiguration);
 				if (!output.empty() && !transaction->CaptureDirectory(Path::FromUtf8(output), 512ull * 1024 * 1024)) {
 					FNK_WARN_TAG("FunkePackages", "Build output {} is too large to keep for a rollback; a failed update rebuilds it instead.", output);
@@ -2056,9 +2148,11 @@ namespace Funke {
 			state->Transaction = transaction;
 			state->ProjectRoot = project->RootDirectory;
 		}
-		m_CloudInstallWorker = std::thread([state, toolPath, packagesDir, transaction, steps = std::move(steps)]() {
+		const std::filesystem::path projectRoot = Path::FromUtf8(project->RootDirectory);
+		m_CloudInstallWorker = std::thread([state, toolPath, packagesDir, projectRoot, transaction, steps = std::move(steps),
+			sourceRestores = std::move(sourceRestores)]() {
 			const std::string packagesDirUtf8 = Path::ToUtf8(packagesDir);
-			const RegistryStepsResult result = RunRegistryInstallSteps(steps, packagesDir, *transaction,
+			RegistryStepsResult result = RunRegistryInstallSteps(steps, packagesDir, *transaction,
 				[&](const PackageInstallStep& step, std::string& outError) {
 					std::vector<std::string> command = BuildPackageToolBase(toolPath);
 					command.push_back("registry-download");
@@ -2079,6 +2173,31 @@ namespace Funke {
 						+ step.Name + " " + step.Version + " (" + std::to_string(index + 1) + "/" + std::to_string(steps.size()) + ")...";
 					state->Progress = 0.1f + 0.8f * static_cast<float>(index) / static_cast<float>(steps.size());
 				});
+
+			if (result.Success && !sourceRestores.empty()) {
+				// Staged and verified as a whole first; only then do the folders join the transaction.
+				const std::vector<std::filesystem::path> before = PackageUpdateTransaction::ListFolders(packagesDir);
+				LockedSourceRestoreOptions options;
+				options.Progress = [&](size_t index, const PackageLockEntry& entry) {
+					std::scoped_lock lock(state->Mutex);
+					state->Stage = "Restoring " + entry.Name + " " + entry.Version + " from " + entry.Source
+						+ " (" + std::to_string(index + 1) + "/" + std::to_string(sourceRestores.size()) + ")...";
+				};
+				const LockedSourceRestoreResult restored = RestoreLockedSources(sourceRestores, projectRoot, packagesDir, options);
+				transaction->RecordCreatedFolders(before);
+				if (restored.Success) {
+					result.LockHints.insert(result.LockHints.end(), restored.LockHints.begin(), restored.LockHints.end());
+				}
+				else {
+					std::string rollbackError;
+					result.Success = false;
+					result.Error = restored.Error;
+					if (!transaction->Rollback(rollbackError)) {
+						result.Error += "\n\nThe previous packages could not be fully restored: " + rollbackError;
+					}
+					result.LockHints.clear();
+				}
+			}
 
 			std::scoped_lock lock(state->Mutex);
 			state->Success = result.Success;
@@ -2149,7 +2268,8 @@ namespace Funke {
 			}
 			addedToProject = requestedName;
 		}
-		if (!FunkePackageInstaller::UpdateLock(*project, hints)) {
+		// Restore consumes the lock verbatim, including sources still unavailable on this machine.
+		if (!m_RestoringLock && !FunkePackageInstaller::UpdateLock(*project, hints)) {
 			RollBackRegistryTransaction("Could not write " + PackageLock::GetPath(project->RootDirectory) + ".", addedToProject);
 			return;
 		}
@@ -2211,6 +2331,23 @@ namespace Funke {
 	void PackageManagerPanel::RequestRegistryRefresh() {
 		m_RegistryDirty = true;
 		m_ManifestsDirty = true;
+	}
+
+	bool PackageManagerPanel::StartRestoreCommand(std::string& outMessage) {
+		if (!ProjectManager::GetCurrentProject() || IsBusy()) {
+			outMessage = "Open a project and wait for pending package operations.";
+			return false;
+		}
+		m_ManifestsDirty = true;
+		RefreshManifestsIfDirty();
+		m_InstallErrorMessage.clear();
+		m_OpenInstallErrorPopup = false;
+		m_StatusMessage.clear();
+		m_StatusIsError = false;
+		HandleRestoreFromLock();
+		outMessage = !m_InstallErrorMessage.empty() ? m_InstallErrorMessage : m_StatusMessage;
+		if (outMessage.empty()) outMessage = "No missing packages can be restored.";
+		return !m_StatusMessage.empty() && !m_StatusIsError && m_InstallErrorMessage.empty();
 	}
 
 	bool PackageManagerPanel::StartRegistryInstallCommand(const std::string& packageName, bool update, std::string& outMessage) {
@@ -2289,42 +2426,44 @@ namespace Funke {
 			m_PlatformPackagesDirty = false;
 		}
 
-		ImGui::TextWrapped("Platform packages add export targets (Android, iOS, Web, ...) to Build Profiles. "
-			"They belong to the editor, not to a project.");
 		const bool picking = m_PlatformPickTask && m_PlatformPickTask->Running.load(std::memory_order_acquire);
 		if (picking) ImGui::BeginDisabled();
-		if (EditorUI::Button("Install from Folder...", EditorUI::ButtonVariant::Primary)) {
+		if (EditorUI::IconTextButton("plus", "Install from folder", EditorUI::ButtonVariant::Primary)) {
 			HandlePlatformFolderInstall();
 		}
 		if (picking) ImGui::EndDisabled();
 		EditorUI::Tooltip("Copies a platform package folder into your Funke user data, where every project finds it.");
-		ImGui::SameLine();
-		if (ImGui::Button("Refresh")) {
+		SameLineIfFits(ImGui::CalcTextSize("Refresh").x + 2 * ImGui::GetStyle().FramePadding.x);
+		if (EditorUI::Button("Refresh")) {
 			m_PlatformPackagesDirty = true;
 		}
 		const std::filesystem::path userRoot = PlatformPackages::GetUserInstallRoot();
 		if (!userRoot.empty()) {
-			ImGui::SameLine();
-			if (ImGui::Button(Platform::RevealInFileManagerLabel())) {
+			SameLineIfFits(ImGui::CalcTextSize(Platform::RevealInFileManagerLabel()).x + 2 * ImGui::GetStyle().FramePadding.x);
+			if (EditorUI::Button(Platform::RevealInFileManagerLabel())) {
 				std::error_code ec;
 				std::filesystem::create_directories(userRoot, ec);
 				Platform::RevealInFileManager(userRoot);
 			}
 			EditorUI::Tooltip(("Install folder: " + Path::ToUtf8(userRoot)).c_str());
 		}
-		ImGui::Spacing();
-
-		if (m_PlatformPackages.empty()) {
-			std::string roots;
-			for (const std::filesystem::path& root : PlatformPackages::GetSearchRoots()) {
-				roots += "\n" + Path::ToUtf8(root);
+		if (BeginPackageList("##Platforms")) {
+			EditorUI::StatusText(EditorUI::Tone::Neutral, "Platform packages add export targets to Build Profiles for all projects.");
+			ImGui::Spacing();
+			if (m_PlatformPackages.empty()) {
+				std::string roots;
+				for (const std::filesystem::path& root : PlatformPackages::GetSearchRoots()) {
+					roots += "\n" + Path::ToUtf8(root);
+				}
+				EditorUI::EmptyState("No platform packages found.",
+					("Install one from a folder, or put it into one of these folders:" + roots).c_str());
 			}
-			EditorUI::EmptyState("No platform packages found.",
-				("Install one from a folder, or put it into one of these folders:" + roots).c_str());
+			else if (EditorUI::BeginSection("Platform Packages", nullptr, true)) {
+				for (const PlatformPackageInfo& package : m_PlatformPackages) RenderPlatformPackageRow(package);
+				EditorUI::EndSection();
+			}
 		}
-		for (const PlatformPackageInfo& package : m_PlatformPackages) {
-			RenderPlatformPackageRow(package);
-		}
+		ImGui::EndChild();
 
 		if (!m_PlatformRemoveCandidate.empty()) {
 			ImGui::OpenPopup("Remove platform package?");
@@ -2363,56 +2502,44 @@ namespace Funke {
 
 	void PackageManagerPanel::RenderPlatformPackageRow(const PlatformPackageInfo& package) {
 		ImGui::PushID(("platform:" + package.Name).c_str());
-		BeginPackageCard();
-
-		ImGui::AlignTextToFramePadding();
-		ImGui::TextColored(EditorTheme::Colors::Info(), "%s", package.Name.c_str());
-		ImGui::SameLine();
-		ImGui::TextDisabled("v%s", package.Version.c_str());
+		BeginPackageRow(package.Name, package.Version);
 
 		const std::filesystem::path userRoot = PlatformPackages::GetUserInstallRoot();
 		const bool userInstalled = IsInsideDirectory(package.Directory, userRoot);
-		if (userInstalled) {
-			const float buttonWidth = 90.0f;
-			ImGui::SameLine(CardButtonX(buttonWidth));
-			if (EditorUI::Button("Remove", EditorUI::ButtonVariant::Danger, ImVec2(buttonWidth, 0))) {
-				m_PlatformRemoveCandidate = Path::ToUtf8(package.Directory.filename());
-			}
-		}
-
 		if (package.Platform) {
-			EditorUI::Badge((std::string("platform: ") + FunkeBuildProfile::PlatformDisplayName(*package.Platform)).c_str(),
-				EditorUI::Tone::Info);
+			PackageBadge(FunkeBuildProfile::PlatformDisplayName(*package.Platform), EditorUI::Tone::Info);
 		}
 		else {
-			EditorUI::Badge("build component");
+			PackageBadge("Build component");
 		}
-		ImGui::SameLine();
 		const std::string engineRoot = FunkeProject::GetEngineRootDir();
 		const bool fromEngine = !engineRoot.empty()
 			&& IsInsideDirectory(package.Directory, Path::FromUtf8(engineRoot) / "platforms");
-		EditorUI::Badge(userInstalled ? "installed" : fromEngine ? "engine" : "FUNKE_PLATFORM_PACKAGES");
+		PackageBadge(userInstalled ? "Installed" : fromEngine ? "Engine" : "FUNKE_PLATFORM_PACKAGES");
 		const char* host = PlatformPackages::CurrentHostName();
 		if (package.Protocol != PlatformPackages::k_SupportedProtocol) {
-			ImGui::SameLine();
-			EditorUI::Badge(("builder protocol " + std::to_string(package.Protocol) + " not supported").c_str(),
+			PackageBadge(("Builder protocol " + std::to_string(package.Protocol) + " not supported").c_str(),
 				EditorUI::Tone::Error);
 		}
 		else if (!package.SupportsHost(host)) {
-			ImGui::SameLine();
-			EditorUI::Badge(("needs " + package.Hosts).c_str(), EditorUI::Tone::Warning);
+			PackageBadge(("Needs " + package.Hosts).c_str(), EditorUI::Tone::Warning);
 			EditorUI::Tooltip((std::string("The builder does not run on ") + host + ".").c_str());
 		}
 		else {
-			ImGui::SameLine();
-			EditorUI::Badge("ready", EditorUI::Tone::Success);
+			PackageBadge("Ready", EditorUI::Tone::Success);
+		}
+		if (userInstalled) {
+			AlignActions(ActionWidth());
+			if (PackageAction("Remove", true)) {
+				m_PlatformRemoveCandidate = Path::ToUtf8(package.Directory.filename());
+			}
 		}
 
 		if (!package.Description.empty()) {
 			ImGui::TextWrapped("%s", package.Description.c_str());
 		}
 		ImGui::TextDisabled("%s", Path::ToUtf8(package.Directory).c_str());
-		EndPackageCard();
+		EndPackageRow();
 		ImGui::PopID();
 	}
 

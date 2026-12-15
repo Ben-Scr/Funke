@@ -9,6 +9,7 @@ The user writes German; reason and reply in English anyway (saves tokens). Keep 
 |---|---|
 | `Funke-Engine/` | Engine DLL (`Funke-Engine.dll`), PCH `src/pch.hpp` |
 | `Funke-EditorRuntime/` | Static lib shared by editor/launcher/runtime |
+| `Funke-Tooling/` | Static lib for editor/launcher/CLI/tests only: project creation + solution/package builds (`ProjectTooling`), package manager + registry clients, Editor Bridge. Never in `Funke-Engine.dll` or shipped games |
 | `Funke-Editor/`, `Funke-Launcher/`, `Funke-Runtime/` | Executables; Runtime is the shipped game player |
 | `Funke-CLI/` | `funke.exe` command-line tool (create/build/validate/convert/prefab/sprite/package); compiles `Funke-Editor/src/Build/GameBuilder.cpp` and other UI-free editor sources directly |
 | `Funke-ScriptCore/` | C# API (`dotnet`, SDK-style csproj) |

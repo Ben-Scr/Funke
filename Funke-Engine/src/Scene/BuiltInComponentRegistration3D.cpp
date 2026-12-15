@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Scene/CameraOutputRegistration.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Scene/ComponentRegistrationHelpers.hpp"
 #include "Scene/BuiltInComponentRegistrationShared.hpp"
@@ -29,38 +30,9 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			target.AddMember(z, Json::Value(v.z));
 		}
 
-		float ReadFloat(const Json::Value& v, const char* key, float fallback) {
-			const Json::Value* m = v.FindMember(key);
-			return m ? static_cast<float>(m->AsDoubleOr(fallback)) : fallback;
-		}
-
 		Color ReadColor(const Json::Value& v, const char* key, const Color& fallback) {
 			const Json::Value* m = v.FindMember(key);
 			return m ? UIColorFromJson(*m, fallback) : fallback;
-		}
-
-		template <typename TEnum>
-		TEnum ReadEnum(const Json::Value& v, const char* key, TEnum fallback, int maxValue) {
-			const Json::Value* m = v.FindMember(key);
-			if (!m) return fallback;
-			const int value = m->AsIntOr(static_cast<int>(fallback));
-			return (value < 0 || value > maxValue) ? fallback : static_cast<TEnum>(value);
-		}
-
-		bool ReadBool(const Json::Value& v, const char* key, bool fallback) {
-			const Json::Value* m = v.FindMember(key);
-			return m ? m->AsBoolOr(fallback) : fallback;
-		}
-
-		// Asset GUIDs are written as decimal strings (64-bit safe, found by build asset pruning).
-		uint64_t ReadGuid(const Json::Value& v, const char* key) {
-			const Json::Value* m = v.FindMember(key);
-			if (!m) return 0;
-			if (m->IsNumber()) return m->AsUInt64Or(0);
-			const std::string text = m->AsStringOr();
-			uint64_t guid = 0;
-			const auto result = std::from_chars(text.data(), text.data() + text.size(), guid);
-			return result.ec == std::errc() ? guid : 0;
 		}
 
 		PropertyDescriptor MakeMaterialRef() {
@@ -108,24 +80,27 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			return desc;
 		}
 
-		PropertyDescriptor MakeCustomMeshRef() {
+		PropertyDescriptor MakeCustomMeshRef(bool useFar = false) {
 			PropertyDescriptor desc;
-			desc.Name = "CustomMesh";
-			desc.DisplayName = "Custom Mesh";
+			desc.Name = useFar ? "FarMesh" : "CustomMesh";
+			desc.DisplayName = useFar ? "Far Mesh" : "Custom Mesh";
 			desc.Type = PropertyType::AssetRef;
 			desc.Metadata.AssetKindFilter = AssetKind::Mesh;
 			desc.Metadata.Tooltip = "A mesh asset (.obj, .gltf, .glb) drawn instead of the primitive Mesh. None draws the primitive.";
-			desc.Get = [](const Entity& e) -> PropertyValue {
+			if (useFar) desc.Metadata.Tooltip = "Optional lower-detail mesh. None disables distance switching.";
+			desc.Get = [useFar](const Entity& e) -> PropertyValue {
 				PropertyValue v;
 				v.Type = PropertyType::AssetRef;
-				v.UIntValue = e.GetComponent<MeshRendererComponent>().CustomMesh;
+				const auto& renderer = e.GetComponent<MeshRendererComponent>();
+				v.UIntValue = useFar ? renderer.FarMesh : renderer.CustomMesh;
 				return v;
 			};
-			desc.Set = [](Entity& e, const PropertyValue& v) {
+			desc.Set = [useFar](Entity& e, const PropertyValue& v) {
 				// Re-read on assignment so a file replaced moments ago is picked up.
 				MeshLibrary::Invalidate(v.UIntValue);
 				auto& renderer = e.GetComponent<MeshRendererComponent>();
-				renderer.CustomMesh = v.UIntValue;
+				if (useFar) renderer.FarMesh = v.UIntValue;
+				else renderer.CustomMesh = v.UIntValue;
 			};
 			return desc;
 		}
@@ -217,9 +192,11 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			Properties::Make("FogEnd", "Fog End", &Camera3DComponent::FogEnd,
 				Properties::Meta::Clamp(0.0, 100000.0, 0.5f).WithEnabledIf(IsFogOn).WithTooltip("Distance where meshes are fully fogged.")),
 		};
+		AddCameraOutputProperties<Camera3DComponent>(cameraInfo);
 		cameraInfo.serialize = [](Entity e) -> Json::Value {
 			const auto& c = e.GetComponent<Camera3DComponent>();
 			Json::Value v = Json::Value::MakeObject();
+			WriteCameraOutput(v, c.Output);
 			v.AddMember("projection", Json::Value(static_cast<int>(c.Projection)));
 			if (!c.PostProcessingEnabled) v.AddMember("postProcessing", Json::Value(false));
 			v.AddMember("fov", Json::Value(c.FieldOfView));
@@ -248,6 +225,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 		cameraInfo.deserialize = [](Entity e, const Json::Value& v) {
 			auto& c = e.GetComponent<Camera3DComponent>();
 			const Camera3DComponent d{};
+			c.Output = ReadCameraOutput(v);
 			c.Projection = ReadEnum(v, "projection", d.Projection, static_cast<int>(CameraProjection::Orthographic));
 			c.PostProcessingEnabled = ReadBool(v, "postProcessing", d.PostProcessingEnabled);
 			c.FieldOfView = ReadFloat(v, "fov", d.FieldOfView);
@@ -288,6 +266,11 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				Properties::Meta::EnabledIf([](const Entity& e) { return e.GetComponent<MeshRendererComponent>().Material == 0; })
 					.WithTooltip("Only used without a material; a material's own Lit flag wins.")),
 			Properties::Make("CastShadows", "Cast Shadows", &MeshRendererComponent::CastShadows),
+			MakeCustomMeshRef(true),
+			Properties::Make("LodDistance", "LOD Distance", &MeshRendererComponent::LodDistance, Properties::Meta::Clamp(0.01, 1000000, 0.1f)),
+			Properties::Make("LodHysteresis", "LOD Hysteresis", &MeshRendererComponent::LodHysteresis, Properties::Meta::Clamp(0, 1000000, 0.1f)),
+			Properties::Make("DebugLod", "Show LOD Colors", &MeshRendererComponent::DebugLod,
+				Properties::Meta::Tooltip("Green for the base mesh, orange for the distant mesh.")),
 		};
 		meshInfo.serialize = [](Entity e) -> Json::Value {
 			const auto& c = e.GetComponent<MeshRendererComponent>();
@@ -300,6 +283,12 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				v.AddMember("material", Json::Value(std::to_string(c.Material)));
 			}
 			c.MaterialOverrides.Serialize(v);
+			if (c.FarMesh || c.LodDistance != 30.0f || c.LodHysteresis != 2.0f || c.DebugLod) {
+				v.AddMember("farMesh", Json::Value(std::to_string(c.FarMesh)));
+				v.AddMember("lodDistance", Json::Value(c.LodDistance));
+				v.AddMember("lodHysteresis", Json::Value(c.LodHysteresis));
+				v.AddMember("debugLod", Json::Value(c.DebugLod));
+			}
 			v.AddMember("color", UIColorToJson(c.Color));
 			v.AddMember("lit", Json::Value(c.Lit));
 			v.AddMember("castShadows", Json::Value(c.CastShadows));
@@ -310,6 +299,10 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			const MeshRendererComponent d{};
 			c.Mesh = ReadEnum(v, "mesh", d.Mesh, static_cast<int>(k_PrimitiveMeshTypeCount) - 1);
 			c.CustomMesh = ReadGuid(v, "customMesh");
+			c.FarMesh = ReadGuid(v, "farMesh");
+			c.LodDistance = std::clamp(ReadFloat(v, "lodDistance", d.LodDistance), 0.01f, 1000000.0f);
+			c.LodHysteresis = std::clamp(ReadFloat(v, "lodHysteresis", d.LodHysteresis), 0.0f, 1000000.0f);
+			c.DebugLod = ReadBool(v, "debugLod", false);
 			c.Color = ReadColor(v, "color", d.Color);
 			c.Material = ReadGuid(v, "material");
 			c.MaterialOverrides.Deserialize(v, c.CustomMesh);
@@ -329,7 +322,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			Properties::Make("Ambient", "Ambient", &DirectionalLightComponent::Ambient,
 				Properties::Meta::Tooltip("Flat light added everywhere; only the main (first) directional light's ambient is used.")),
 			Properties::Make("CastShadows", "Cast Shadows", &DirectionalLightComponent::CastShadows,
-				Properties::Meta::Tooltip("Only the main (first) directional light casts shadows; quality and distance are Graphics settings.")),
+				Properties::Meta::Tooltip("Only the main (first) directional light casts shadows; quality, distance and cascades are Graphics settings.")),
 		};
 		lightInfo.serialize = [](Entity e) -> Json::Value {
 			const auto& c = e.GetComponent<DirectionalLightComponent>();
@@ -358,6 +351,14 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			Properties::Make("Intensity", "Intensity", &PointLightComponent::Intensity, Properties::Meta::Clamp(0.0, 10000.0, 0.05f)),
 			Properties::Make("Range", "Range", &PointLightComponent::Range,
 				Properties::Meta::Clamp(0.01, 100000.0, 0.05f).WithTooltip("Distance in world units at which the light fades to zero.")),
+			Properties::Make("CastShadows", "Cast Shadows", &PointLightComponent::CastShadows,
+				Properties::Meta::Tooltip("Opt-in. Uses six of the view's 8 local shadow tiles; lights past the budget stay unshadowed (nearest first). Resolution follows the Shadow Quality setting.")),
+			Properties::Make("ShadowBias", "Shadow Bias", &PointLightComponent::ShadowBias,
+				Properties::Meta::Clamp(0.0, 10.0, 0.01f).WithTooltip("Scales the depth and normal offsets: raise against shadow acne, lower when shadows detach from their casters.")
+					.WithEnabledIf([](const Entity& e) { return e.GetComponent<PointLightComponent>().CastShadows; })),
+			Properties::Make("ShadowNearPlane", "Shadow Near Plane", &PointLightComponent::ShadowNearPlane,
+				Properties::Meta::Clamp(0.01, 100.0, 0.01f).WithTooltip("Casters closer to the light than this (world units) cast no shadow. Larger values give more depth precision.")
+					.WithEnabledIf([](const Entity& e) { return e.GetComponent<PointLightComponent>().CastShadows; })),
 		};
 		pointInfo.serialize = [](Entity e) -> Json::Value {
 			const auto& c = e.GetComponent<PointLightComponent>();
@@ -365,6 +366,9 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			v.AddMember("color", UIColorToJson(c.Color));
 			v.AddMember("intensity", Json::Value(c.Intensity));
 			v.AddMember("range", Json::Value(c.Range));
+			v.AddMember("castShadows", Json::Value(c.CastShadows));
+			v.AddMember("shadowBias", Json::Value(c.ShadowBias));
+			v.AddMember("shadowNearPlane", Json::Value(c.ShadowNearPlane));
 			return v;
 		};
 		pointInfo.deserialize = [](Entity e, const Json::Value& v) {
@@ -373,6 +377,9 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.Color = ReadColor(v, "color", d.Color);
 			c.Intensity = ReadFloat(v, "intensity", d.Intensity);
 			c.Range = ReadFloat(v, "range", d.Range);
+			c.CastShadows = ReadBool(v, "castShadows", d.CastShadows);
+			c.ShadowBias = std::clamp(ReadFloat(v, "shadowBias", d.ShadowBias), 0.0f, 10.0f);
+			c.ShadowNearPlane = std::clamp(ReadFloat(v, "shadowNearPlane", d.ShadowNearPlane), 0.01f, 100.0f);
 		};
 		registry.Register<PointLightComponent>(pointInfo);
 
@@ -388,6 +395,14 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				Properties::Meta::Clamp(0.0, 89.9, 0.1f).WithTooltip("Half angle in degrees with full intensity.")),
 			Properties::Make("OuterAngle", "Outer Angle", &SpotLightComponent::OuterAngle,
 				Properties::Meta::Clamp(0.1, 89.9, 0.1f).WithTooltip("Half angle in degrees where the cone fades to zero.")),
+			Properties::Make("CastShadows", "Cast Shadows", &SpotLightComponent::CastShadows,
+				Properties::Meta::Tooltip("Opt-in. Uses one of the view's 8 local shadow tiles; lights past the budget stay unshadowed (nearest first). Resolution follows the Shadow Quality setting.")),
+			Properties::Make("ShadowBias", "Shadow Bias", &SpotLightComponent::ShadowBias,
+				Properties::Meta::Clamp(0.0, 10.0, 0.01f).WithTooltip("Scales the depth and normal offsets: raise against shadow acne, lower when shadows detach from their casters.")
+					.WithEnabledIf([](const Entity& e) { return e.GetComponent<SpotLightComponent>().CastShadows; })),
+			Properties::Make("ShadowNearPlane", "Shadow Near Plane", &SpotLightComponent::ShadowNearPlane,
+				Properties::Meta::Clamp(0.01, 100.0, 0.01f).WithTooltip("Casters closer to the light than this (world units) cast no shadow. Larger values give more depth precision.")
+					.WithEnabledIf([](const Entity& e) { return e.GetComponent<SpotLightComponent>().CastShadows; })),
 		};
 		spotInfo.serialize = [](Entity e) -> Json::Value {
 			const auto& c = e.GetComponent<SpotLightComponent>();
@@ -397,6 +412,9 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			v.AddMember("range", Json::Value(c.Range));
 			v.AddMember("innerAngle", Json::Value(c.InnerAngle));
 			v.AddMember("outerAngle", Json::Value(c.OuterAngle));
+			v.AddMember("castShadows", Json::Value(c.CastShadows));
+			v.AddMember("shadowBias", Json::Value(c.ShadowBias));
+			v.AddMember("shadowNearPlane", Json::Value(c.ShadowNearPlane));
 			return v;
 		};
 		spotInfo.deserialize = [](Entity e, const Json::Value& v) {
@@ -407,6 +425,9 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.Range = ReadFloat(v, "range", d.Range);
 			c.InnerAngle = ReadFloat(v, "innerAngle", d.InnerAngle);
 			c.OuterAngle = ReadFloat(v, "outerAngle", d.OuterAngle);
+			c.CastShadows = ReadBool(v, "castShadows", d.CastShadows);
+			c.ShadowBias = std::clamp(ReadFloat(v, "shadowBias", d.ShadowBias), 0.0f, 10.0f);
+			c.ShadowNearPlane = std::clamp(ReadFloat(v, "shadowNearPlane", d.ShadowNearPlane), 0.01f, 100.0f);
 		};
 		registry.Register<SpotLightComponent>(spotInfo);
 	}

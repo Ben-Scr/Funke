@@ -1,4 +1,5 @@
 #include "Editor/FunkePackageInstaller.hpp"
+#include "Packages/PackageLockRestore.hpp"
 
 #include "Core/EngineModules.hpp"
 #include "Core/Log.hpp"
@@ -606,6 +607,8 @@ namespace Funke {
 		const std::optional<EngineModule> removed = EngineModules::FromId(moduleId);
 		result.Message = "Removed " + moduleId + (removed && EngineModules::IsScriptingModule(*removed)
 			? " (applies after an editor reload; its scripts stay in the project but no longer run)."
+			: removed == EngineModule::TextShaping
+			? " (applies after an editor reload; text is laid out one glyph per character, left to right)."
 			: " (applies after an editor reload; scenes keep its components).");
 		FNK_INFO_TAG("FunkePackages", "{}", result.Message);
 		return result;
@@ -810,6 +813,7 @@ namespace Funke {
 				[&](const FunkePackageManifest& candidate) { return candidate.Name == entry.Name; });
 			if (manifest != manifests.end() && manifest->IsEngine) entry.Source = "engine";
 		}
+		PackageLockSources::RefreshFromDisk(lock, ToPackageManifests(manifests));
 
 		// An empty lock only matters once the project has used packages; don't litter fresh projects.
 		if (lock.Packages.empty() && !File::Exists(PackageLock::GetPath(project.RootDirectory))) {

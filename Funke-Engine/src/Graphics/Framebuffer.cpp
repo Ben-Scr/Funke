@@ -71,6 +71,14 @@ namespace Funke {
 			return fb->DepthSampleView;
 		}
 
+		wgpu::TextureView LookupFramebufferDepthSampleViewForAttachment(const wgpu::TextureView& depthView) {
+			if (!depthView) return nullptr;
+			for (const auto& [id, fb] : g_Framebuffers) {
+				if (fb.DepthView.Get() == depthView.Get()) return LookupFramebufferDepthSampleView(id);
+			}
+			return nullptr;
+		}
+
 		FramebufferLookup LookupFramebufferByFboId(uint32_t fboBackendId) {
 			GpuFramebuffer* fb = TryLookupFb(fboBackendId);
 			if (!fb) return FramebufferLookup{};

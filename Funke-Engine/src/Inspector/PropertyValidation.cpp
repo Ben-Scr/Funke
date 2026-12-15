@@ -4,6 +4,7 @@
 #include "Assets/AssetRegistry.hpp"
 #include "Inspector/PropertyJson.hpp"
 #include "Scene/Scene.hpp"
+#include "Scripting/ScriptComponent.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
 
@@ -17,7 +18,7 @@ namespace Funke::PropertyValidation {
 		if (descriptor.Type != value.Type) return fail("invalid_type");
 		Json::Value encoded;
 		PropertyValue decoded;
-		if (!PropertyJson::Encode(value, encoded, error) || !PropertyJson::Decode(value.Type, encoded, decoded, error)) return false;
+		if (!PropertyJson::Encode(descriptor, value, encoded, error) || !PropertyJson::Decode(descriptor, encoded, decoded, error)) return false;
 		if (descriptor.Metadata.EnabledIfFn) {
 			if (!entity) return fail("unsupported_condition");
 			if (!descriptor.Metadata.EnabledIfFn(*entity)) return fail("condition_not_met");
@@ -47,11 +48,37 @@ namespace Funke::PropertyValidation {
 	bool Validate(const Entity* entity, const PropertyDescriptor& descriptor, const PropertyValue& value, std::string& error) {
 		if (!ValidateValue(entity, descriptor, value, error)) return false;
 		auto fail = [&](const char* code) { error = code; return false; };
+		if (value.Type == PropertyType::List) {
+			const auto& schema = descriptor.Metadata.ListItemFields;
+			PropertyDescriptor item;
+			item.Set = [](Entity&, const PropertyValue&) {};
+			for (const auto& row : value.ListValue) {
+				if (schema.empty()) {
+					item.Type = descriptor.Metadata.ListItemType;
+					item.Metadata = descriptor.Metadata;
+					item.Metadata.EnabledIfFn = {};
+					if (!Validate(entity, item, row, error)) return false;
+				} else for (size_t i = 0; i < schema.size(); ++i) {
+					item.Type = schema[i].Type;
+					item.Metadata.Enum = schema[i].Enum;
+					item.Metadata.ComponentTypeName = schema[i].ComponentTypeName;
+					item.Metadata.AssetKindFilter = schema[i].AssetKindFilter;
+					if (!Validate(entity, item, row.ListValue[i], error)) return false;
+				}
+			}
+		}
 		if ((value.Type == PropertyType::EntityRef && value.StringValue != "prefab") || value.Type == PropertyType::ComponentRef) {
 			if (value.UIntValue == 0) return true;
 			EntityHandle target = entt::null;
 			if (!entity || !entity->GetScene() || !entity->GetScene()->TryResolveEntityRef(value.UIntValue, target)) return fail("invalid_reference");
 			if (value.Type == PropertyType::ComponentRef) {
+				if (value.StringValue.starts_with("cpp:")) {
+					if (value.StringValue != descriptor.Metadata.ComponentTypeName) return fail("invalid_reference_type");
+					const auto* scene = entity->GetScene();
+					if (!scene->HasComponent<ScriptComponent>(target) || !scene->GetComponent<ScriptComponent>(target).HasScript(value.StringValue.substr(4), ScriptType::Native))
+						return fail("invalid_reference");
+					return true;
+				}
 				const ComponentInfo* info = nullptr;
 				SceneManager::GetComponentRegistryOrBuiltIn().ForEachComponentInfo([&](auto, const ComponentInfo& candidate) {
 					if (candidate.serializedName == value.StringValue || candidate.displayName == value.StringValue) info = &candidate;

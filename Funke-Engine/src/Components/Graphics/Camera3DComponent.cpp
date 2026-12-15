@@ -36,11 +36,12 @@ namespace Funke {
 
 	Camera3DRay Camera3DComponent::ScreenPointToRay(const glm::mat4& cameraWorld, const Camera3DComponent& camera, const glm::vec2& screenPoint,
 		const glm::vec2& screenSize) {
-		const float width = std::max(screenSize.x, 1.0f);
-		const float height = std::max(screenSize.y, 1.0f);
+		const auto rect = camera.Output.Pixels(static_cast<int>(screenSize.x), static_cast<int>(screenSize.y));
+		const float width = static_cast<float>(std::max(rect.Width, 1));
+		const float height = static_cast<float>(std::max(rect.Height, 1));
 		const glm::mat4 inverse = glm::inverse(camera.GetProjectionMatrix(width / height) * ViewFromWorld(cameraWorld));
-		const float x = screenPoint.x / width * 2.0f - 1.0f;
-		const float y = 1.0f - screenPoint.y / height * 2.0f;
+		const float x = (screenPoint.x - rect.X) / width * 2.0f - 1.0f;
+		const float y = 1.0f - (screenPoint.y - rect.Y) / height * 2.0f;
 		// Depth range [0, 1]: unproject the points on the near and far plane.
 		glm::vec4 nearPoint = inverse * glm::vec4(x, y, 0.0f, 1.0f);
 		glm::vec4 farPoint = inverse * glm::vec4(x, y, 1.0f, 1.0f);
@@ -56,8 +57,9 @@ namespace Funke {
 
 	bool Camera3DComponent::WorldToScreenPoint(const glm::mat4& cameraWorld, const Camera3DComponent& camera, const glm::vec3& worldPoint,
 		const glm::vec2& screenSize, glm::vec3& outScreen) {
-		const float width = std::max(screenSize.x, 1.0f);
-		const float height = std::max(screenSize.y, 1.0f);
+		const auto rect = camera.Output.Pixels(static_cast<int>(screenSize.x), static_cast<int>(screenSize.y));
+		const float width = static_cast<float>(std::max(rect.Width, 1));
+		const float height = static_cast<float>(std::max(rect.Height, 1));
 		const glm::vec4 viewPoint = ViewFromWorld(cameraWorld) * glm::vec4(worldPoint, 1.0f);
 		const glm::vec4 clip = camera.GetProjectionMatrix(width / height) * viewPoint;
 		const float depth = -viewPoint.z;
@@ -66,7 +68,7 @@ namespace Funke {
 			return false;
 		}
 		const glm::vec3 ndc = glm::vec3(clip) / clip.w;
-		outScreen = glm::vec3((ndc.x + 1.0f) * 0.5f * width, (1.0f - ndc.y) * 0.5f * height, depth);
+		outScreen = glm::vec3(rect.X + (ndc.x + 1.0f) * 0.5f * width, rect.Y + (1.0f - ndc.y) * 0.5f * height, depth);
 		return depth > 0.0f;
 	}
 

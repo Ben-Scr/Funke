@@ -41,7 +41,7 @@ FULL_SERIALIZER = REPO_ROOT / "Funke-Engine/src/Serialization/SceneSerializer.cp
 DATA_ASSET_MANAGER = REPO_ROOT / "Funke-Engine/src/Scripting/DataAssetManager.cpp"
 SCRIPT_SYSTEM = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptSystem.cpp"
 # The C# and native C++ hosts carry the build, watch and reload code ScriptSystem.cpp used to hold.
-SCRIPT_BUILT_IN_HOSTS = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptBuiltInHosts.cpp"
+SCRIPT_BUILT_IN_HOSTS = sorted((REPO_ROOT / "Funke-Engine/src/Scripting").glob("ScriptBuiltInHosts*.cpp"))
 SCRIPT_LANGUAGE_HOST = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptLanguageHost.cpp"
 BOLT_SCRIPT_HOST = REPO_ROOT / "Funke-Engine/src/Scripting/BoltScriptHost.cpp"
 SCRIPT_ENGINE_HEADER = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptEngine.hpp"
@@ -49,9 +49,13 @@ SCRIPT_ENGINE_SOURCE = REPO_ROOT / "Funke-Engine/src/Scripting/ScriptEngine.cpp"
 FILE_WATCHER_SOURCE = REPO_ROOT / "Funke-Engine/src/Serialization/FileWatcher.cpp"
 
 
+def script_built_in_host_source() -> str:
+    return "\n".join(path.read_text(encoding="utf-8") for path in SCRIPT_BUILT_IN_HOSTS)
+
+
 class EditorScriptToolingSourceTests(unittest.TestCase):
     def test_dist_editor_tooling_uses_the_runtime_host_gate(self) -> None:
-        source = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
+        source = script_built_in_host_source()
 
         for tooling_source in (source, SCRIPT_SYSTEM.read_text(encoding="utf-8")):
             self.assertNotIn("kEnableHotReload", tooling_source)
@@ -72,7 +76,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         )
 
     def test_managed_reload_targets_the_just_built_configuration(self) -> None:
-        source = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
+        source = script_built_in_host_source()
 
         self.assertIn(
             "m_ManagedBuildOutputPath = project->GetUserAssemblyOutputPath(buildConfig);",
@@ -88,7 +92,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
     def test_managed_assembly_load_failure_is_observable(self) -> None:
         header = SCRIPT_ENGINE_HEADER.read_text(encoding="utf-8")
         engine = SCRIPT_ENGINE_SOURCE.read_text(encoding="utf-8")
-        system = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
+        system = script_built_in_host_source()
 
         self.assertIn("static bool LoadUserAssembly(const std::string& path);", header)
         self.assertIn("bool ScriptEngine::LoadUserAssembly(const std::string& path)", engine)
@@ -109,7 +113,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         )
 
     def test_missing_managed_project_blocks_play_rebuild(self) -> None:
-        source = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
+        source = script_built_in_host_source()
 
         self.assertIn(
             "Cannot rebuild C# scripts: managed project path is not configured.",
@@ -142,7 +146,7 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
         )
 
     def test_failed_dotnet_output_is_not_trace_only(self) -> None:
-        source = SCRIPT_BUILT_IN_HOSTS.read_text(encoding="utf-8")
+        source = script_built_in_host_source()
         start = source.index("if (TryTakeTaskResult(m_RebuildTask, result))")
         end = source.index("if (TryTakeTaskResult(m_NativeRebuildTask, result))", start)
         managed_completion = source[start:end]
@@ -566,6 +570,21 @@ class ReleaseSigningScriptTests(unittest.TestCase):
         )
         self.assertIn('$signedCms.CheckSignature($verifySignatureOnly)', script)
 
+    def test_ci_verifies_the_final_bundle_and_installer_against_the_pinned_publisher(self) -> None:
+        workflow = (REPO_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("FUNKE_SIGNING_PUBLISHER variable", workflow)
+        for step in ("Verify Release Checksum and Signature", "Verify Installer Checksum and Signature"):
+            body = workflow[workflow.index(f"- name: {step}"):]
+            body = body[:body.index("\n      - name:", 1)]
+            self.assertIn("scripts/VerifyRelease.ps1 @arguments", body)
+            self.assertIn("$arguments.RequireSignature = $true", body)
+            self.assertIn("$arguments.ExpectedPublisher = '${{ vars.FUNKE_SIGNING_PUBLISHER }}'", body)
+        # The installer check runs after the last step that could touch the setup and before its upload.
+        self.assertLess(workflow.index("Verify Installer Selection, Upgrade and Uninstall"),
+                        workflow.index("Verify Installer Checksum and Signature"))
+        self.assertLess(workflow.index("Verify Installer Checksum and Signature"),
+                        workflow.index("- name: Upload Windows Installer"))
+
 
 # Throwaway, untrusted test signer: created in memory, never imported into a certificate store.
 SIGNED_FIXTURE_SCRIPT = r"""
@@ -683,11 +702,17 @@ class ReleaseSignatureVerificationTests(unittest.TestCase):
 
     def test_unsigned_installer_cannot_pass_as_signed_release(self) -> None:
         self.assert_rejected("release artifact is unsigned", "unsigned/FunkeSetup-0.0.0-Windows-x64.exe",
-                             "-RequireSignature")
+                             "-RequireSignature", "-ExpectedPublisher", "Funke Release")
+
+    def test_public_release_check_must_pin_the_signer(self) -> None:
+        # Otherwise any locally trusted test certificate would pass as the release signer.
+        for artifact in ("signed/FunkeSetup-0.0.0-Windows-x64.exe", "Funke-Editor-0.0.0-Windows-x64.zip"):
+            self.assert_rejected("Release signing is blocked", artifact, "-RequireSignature")
 
     def test_untrusted_test_signature_cannot_pass_as_public_release(self) -> None:
         installer = "signed/FunkeSetup-0.0.0-Windows-x64.exe"
-        self.assert_rejected("not trusted for a public release", installer, "-RequireSignature")
+        self.assert_rejected("not trusted for a public release", installer, "-RequireSignature",
+                             "-ExpectedPublisher", "Funke Test Signer (untrusted)")
         self.assert_rejected("not trusted for a public release", installer, "-RequireSignature",
                              "-ExpectedSignerThumbprint", self.thumbprint)
         self.assert_accepted("untrusted Authenticode", installer)
@@ -729,7 +754,8 @@ class ReleaseSignatureVerificationTests(unittest.TestCase):
         shutil.copyfile(self.root / archive.name, archive)
         shutil.copyfile(self.root / (archive.name + ".sha256"), str(archive) + ".sha256")
         self.assert_rejected("Detached checksum signature is required but missing",
-                             "unsigned-zip/Funke-Editor-0.0.0-Windows-x64.zip", "-RequireSignature")
+                             "unsigned-zip/Funke-Editor-0.0.0-Windows-x64.zip", "-RequireSignature",
+                             "-ExpectedPublisher", "Funke Release")
 
 
 class ModuleProfileSourceTests(unittest.TestCase):

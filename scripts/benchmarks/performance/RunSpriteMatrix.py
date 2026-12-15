@@ -165,7 +165,7 @@ def main():
     env = os.environ | {"FUNKE_BATCH_BENCH": "1", "FUNKE_SPRITE_MATRIX": "1", "FUNKE_BATCH_OUTPUT": str(output),
           "FUNKE_SPRITE_WORKERS": str(args.workers), "FUNKE_BATCH_SAMPLES": str(args.samples), "FUNKE_BATCH_REPEATS": str(args.repeats),
           "FUNKE_BATCH_WARMUPS": str(args.warmups), "FUNKE_USER_DATA_ROOT": str(output / "user-data")}
-    command = [str(binary), "--test-case=GPU material batching benchmark*", "--no-skip", "--reporters=xml", f"--out={output / 'tests.xml'}"]
+    command = [str(binary), "--test-case=GPU material batching benchmark*", "--no-skip", "--reporters=xml", "--no-skipped-summary=true", f"--out={output / 'tests.xml'}"]
     begin = time.monotonic()
     try:
         with (output / "run.log").open("wb") as log:

@@ -27,11 +27,14 @@ namespace Funke::PlatformBuilder {
 		std::string Company;
 		std::filesystem::path IconPath;
 		int EntityBits = 20;
-		// project.json `modules` without the scripting ones; the package compiles the engine without the others.
+		// World and physics modules. Script hosts and text shaping have separate request fields.
 		std::vector<std::string> Modules;
 		// Enabled script languages ("csharp", "bolt"); the package leaves the others' runtimes out.
 		std::vector<std::string> Scripting;
 		std::vector<std::pair<std::string, std::string>> Options;
+		bool TextShaping = true;
+		bool NativeScripts = false;
+		std::vector<std::string> NativeDefines;
 	};
 
 	struct BuildResult {

@@ -191,6 +191,13 @@ internal static partial class ScriptInstanceManager
     }
 
     [UnmanagedCallersOnly]
+    public static void RaiseGamepadConnection(int connected, uint instanceId, int slot)
+    {
+        try { Input.RaiseGamepadConnection(connected != 0, instanceId, slot); }
+        catch (Exception ex) { ScriptExceptionLog.Report(connected != 0 ? "Input.GamepadConnected handler" : "Input.GamepadDisconnected handler", ex); }
+    }
+
+    [UnmanagedCallersOnly]
     public static unsafe void RaiseBeforeSceneLoaded(byte* sceneName)
     {
         try { SceneManager.RaiseBeforeSceneLoaded(PtrToString(sceneName)); }

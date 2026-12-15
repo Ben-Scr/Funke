@@ -4,7 +4,6 @@
 #include "Profiling/Profiler.hpp"
 #include "Serialization/Path.hpp"
 #include <imgui.h>
-#include <algorithm>
 
 namespace Funke {
 	using namespace AssetBrowserInternal;
@@ -105,22 +104,21 @@ namespace Funke {
 			Refresh();
 		}
 
-		// Two panes: folder tree | splitter | toolbar + grid. Clamp keeps both panes usable when the panel shrinks.
-		constexpr float kMinTreeWidth = 80.0f;
-		constexpr float kMinContentWidth = 160.0f;
+		// Only a splitter drag changes the preferred width. Docking can temporarily leave no room for the tree.
 		const float availableWidth = ImGui::GetContentRegionAvail().x;
-		const float maxTreeWidth = std::max(kMinTreeWidth, availableWidth - k_FolderTreeSplitterWidth - kMinContentWidth);
-		m_FolderTreeWidth = std::clamp(m_FolderTreeWidth, kMinTreeWidth, maxTreeWidth);
+		const float fontSize = ImGui::GetFontSize();
+		const float treeWidth = FolderTreeWidth(availableWidth, fontSize, m_PreferredTreeWidthEm * fontSize);
+		if (treeWidth > 0.0f) {
+			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
+			ImGui::BeginChild("##AssetFolderTree", ImVec2(treeWidth, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
+			ImGui::PopStyleVar();
+			RenderFolderTree();
+			ImGui::EndChild();
 
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
-		ImGui::BeginChild("##AssetFolderTree", ImVec2(m_FolderTreeWidth, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
-		ImGui::PopStyleVar();
-		RenderFolderTree();
-		ImGui::EndChild();
-
-		ImGui::SameLine(0.0f, 0.0f);
-		RenderFolderTreeSplitter();
-		ImGui::SameLine(0.0f, 0.0f);
+			ImGui::SameLine(0.0f, 0.0f);
+			RenderFolderTreeSplitter(treeWidth, availableWidth);
+			ImGui::SameLine(0.0f, 0.0f);
+		}
 
 		// A tree click / drop only flags a refresh; apply it now so the grid never shows the old folder for a frame.
 		if (m_NeedsRefresh) {

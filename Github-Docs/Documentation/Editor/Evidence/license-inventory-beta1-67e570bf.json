@@ -1067,5 +1067,146 @@
     "otherFindings": [
       "fonts-v1 release (NotoSansCJK-Regular.ttc) states 'SIL Open Font License 1.1' in its release text but has no license file asset; the font file was not inspected."
     ]
+  },
+  "followUp20261214": {
+    "statement": "Re-check against local files and pinned upstream archives. Documentation only; no shipped file or artifact changed.",
+    "premake": {
+      "sourceArchive": {
+        "name": "premake-5.0.0-beta5-src.zip",
+        "sha256": "660ba0dd472c06be59da60b78c3abaf8cef10a0a4f3b9ad69d8e34fbd190126b",
+        "result": "LICENSE.txt and contrib/mbedtls/LICENSE identical to vendor/licenses/Premake; Lua/zlib/libzip texts occur line by line in lua.h, zlib.h, zip.h; Mbed TLS 3.6.2; curl 8.11.0-DEV"
+      },
+      "linuxBinaryArchive": {
+        "name": "premake-5.0.0-beta5-linux.tar.gz",
+        "sha256": "38b8e445aac28f8ef1d5b7e4faeb67ee7b7b650e0c3da0f2a9f99620256a5466",
+        "contains": [
+          "Lua 5.3.5",
+          "libcurl",
+          "Mbed TLS 3.6.2",
+          "zlib 1.2.8",
+          "libzip"
+        ],
+        "notFound": [
+          "OpenSSL",
+          "GnuTLS"
+        ]
+      },
+      "macosBinary": "not inspected"
+    },
+    "dotnet": {
+      "runtimePack": "Microsoft.NETCore.App.Runtime.win-x64 10.0.14",
+      "runtimePackLicense": "MIT (nuspec expression; LICENSE.TXT and THIRD-PARTY-NOTICES.TXT equal vendor/licenses/DotNet)",
+      "byteIdenticalToInstalledFramework": [
+        "coreclr.dll",
+        "Microsoft.DiaSymReader.Native.amd64.dll",
+        "clrjit.dll",
+        "hostpolicy.dll",
+        "hostfxr.dll",
+        "System.Private.CoreLib.dll"
+      ],
+      "installRootLicense": "Microsoft .NET Library terms",
+      "microsoftWindowsList": "names coreclr.dll and Microsoft.DiaSymReader.Native.*.dll under .NET Library terms; informative only",
+      "decision": "open"
+    },
+    "windowsSetup": {
+      "vcRedistLicenseReference": "https://aka.ms/VCRedistLicense",
+      "dotnetSdkLicenseReference": "https://aka.ms/dotnet-license-windows",
+      "prerequisiteSwitches": "/install /passive /norestart",
+      "innoSetupLicense": "bin-int/installer-tools/InnoSetup/license.txt matches bin-int/_agent/release/qal-029/InnoSetup-6.7.3-license.txt",
+      "packagesWithLicenseText": [],
+      "registryCommit": "55b80a11"
+    },
+    "notoSansCjk": {
+      "sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a",
+      "faces": 10,
+      "nameTable": {
+        "family": "Noto Sans CJK JP",
+        "version": "Version 2.004;hotconv 1.0.118;makeotfexe 2.5.65603",
+        "copyright": "© 2014-2021 Adobe (http://www.adobe.com/).",
+        "licenseUrl": "http://scripts.sil.org/OFL"
+      },
+      "licenseFileMatches": "notofonts/noto-cjk Sans/LICENSE at a99a4354"
+    },
+    "defaultTextures": {
+      "unityMatches": [
+        {
+          "file": "Square.png",
+          "sha256": "44f9592db7d11d11ed58c7cad12e35925d9974d6576fb0951b4fa0cd7c6eaf10",
+          "identicalTo": "com.unity.2d.sprite 1.0.0 Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/Square.png"
+        },
+        {
+          "file": "Circle.png",
+          "sha256": "105f430d925afebb96e01d8881b91e411091fdc8cd8cfb4d70a0bdf7ebb4ae3a",
+          "identicalTo": "com.unity.2d.sprite 1.0.0 Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/Circle.png"
+        },
+        {
+          "file": "Capsule.png",
+          "sha256": "be034d8a180d04449495388e504b75ae96c84d86ddec547734507c98c3197d04",
+          "identicalTo": "com.unity.2d.sprite 1.0.0 Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/Capsule.png"
+        },
+        {
+          "file": "IsometricDiamond.png",
+          "sha256": "a5f1974b84f18d6ef336ae2d3a3c77511ec146ce57e034e5b7efacefba027b42",
+          "identicalTo": "com.unity.2d.sprite 1.0.0 Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/IsometricDiamond.png"
+        },
+        {
+          "file": "HexagonFlatTop.png",
+          "sha256": "b007b3cf37c578f43daeffd6038088f1912dfbbfb7e330d4603f1012bd01880c",
+          "identicalTo": "com.unity.2d.sprite 1.0.0 Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/HexagonFlatTop.png"
+        },
+        {
+          "file": "HexagonPointedTop.png",
+          "sha256": "06a1ffa7c904a69a920cf3cf580cc28e668c2099f9bf5251ebf589e6bd6c3f42",
+          "identicalTo": "com.unity.2d.sprite 1.0.0 Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/HexagonPointTop.png"
+        },
+        {
+          "file": "9Sliced.png",
+          "sha256": "8fa82989f4cb8fe5f30a07b89871618ff3703bca8092aa9c0b23132362154107",
+          "identicalTo": "com.unity.2d.sprite 1.0.0 Editor/ObjectMenuCreation/DefaultAssets/Textures/v2/9Sliced.png"
+        }
+      ],
+      "unityPackageLicense": "com.unity.2d.sprite copyright © 2019 Unity Technologies; Unity Package Distribution License",
+      "canvaCreated": [
+        {
+          "file": "Spike.png",
+          "sha256": "0176deb2c7eb2c8aeb461d4c5e3a0739dec3c63e2864f977da04a1e84ebb94da"
+        },
+        {
+          "file": "SpikeBorder.png",
+          "sha256": "c8be6f422b7c170108e509521f332d7cdf83ac9381db9997a80e60a1e0fa30d4"
+        },
+        {
+          "file": "SquareBorder.png",
+          "sha256": "dfe123d5fe2954e2c050676a3bc5f2c84d3a84a612b79adce58a7639485174de"
+        }
+      ],
+      "trivial": [
+        "Pixel.png",
+        "Invisible.png"
+      ],
+      "decision": "open"
+    },
+    "platformIcons": {
+      "addedIn": {
+        "89937de4": [
+          "android",
+          "ios",
+          "linux",
+          "macos",
+          "windows"
+        ],
+        "e5481cc5": [
+          "web",
+          "visionos"
+        ]
+      },
+      "provenance": "unknown"
+    },
+    "aetherwild": {
+      "catalogCommit": "d89336de",
+      "version": "1.0.1",
+      "license": "NOASSERTION",
+      "status": "excluded from any release claim"
+    }
   }
 }

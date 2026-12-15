@@ -31,6 +31,8 @@
 
 namespace Funke {
 
+	void RegisterTextDevCommands(); // Graphics/Text/TextDevCommands.cpp
+
 	namespace {
 		struct NativeCommand {
 			std::string Usage;
@@ -358,6 +360,7 @@ namespace Funke {
 				}
 				return DevCommandResult::Error("Expected loading.capture on|off|reset|save <folder>");
 			});
+		RegisterTextDevCommands();
 #if FUNKE_WITH_AUDIO
 		Register("audio.spatial", "[x y z [min] [max] [log|linear] [panning]]",
 			"The listener and every playing spatial sound: distance, gain, pan and the left/right gains heard. With a position: how a sound there would be heard (nothing plays).",

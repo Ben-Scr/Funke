@@ -1,7 +1,7 @@
 #include "pch.hpp"
 
 #include "Jobs/JobSystem.hpp"
-#include "Jobs/Job.hpp"
+#include "Jobs/ParallelFor.hpp"
 #include "Core/Platform.hpp"
 
 #include "Profiling/Profiler.hpp"
@@ -72,6 +72,19 @@ namespace Funke {
 			FUNKE_PROFILE_THREAD_NAME(name);
 		}
 
+		template<class F>
+		void InvokeGuarded(F&& invoke) {
+			try {
+				invoke();
+			}
+			catch (const std::exception& e) {
+				FNK_CORE_ERROR_TAG("JobSystem", "Job failed: {}", e.what());
+			}
+			catch (...) {
+				FNK_CORE_ERROR_TAG("JobSystem", "Job failed: unknown exception");
+			}
+		}
+
 		void ExecuteJob(JobEntry&& job) {
 			FUNKE_PROFILE_SCOPE("JobSystem::Job");
 			struct CompletionGuard {
@@ -81,15 +94,7 @@ namespace Funke {
 			// Script DLLs may unload as soon as Wait returns; destroy their callable before signaling.
 			auto work = std::move(job.Work);
 			job.Work = nullptr;
-			try {
-				if (work) work();
-			}
-			catch (const std::exception& e) {
-				FNK_CORE_ERROR_TAG("JobSystem", "Job failed: {}", e.what());
-			}
-			catch (...) {
-				FNK_CORE_ERROR_TAG("JobSystem", "Job failed: unknown exception");
-			}
+			if (work) InvokeGuarded(work);
 		}
 
 		void WorkerMain(int workerIndex) {
@@ -125,6 +130,50 @@ namespace Funke {
 		}
 
 	} // namespace
+
+	void Detail::RunParallelChunks(size_t begin, size_t end, size_t grainSize, int workers,
+		void* context, ChunkCallback callback) {
+		FUNKE_PROFILE_SCOPE("JobSystem::ParallelFor");
+		if (grainSize == 0) {
+			grainSize = ComputeAutoGrainSize(end - begin, workers);
+			// Keep the logical partitions, but don't wake a large pool for a small automatic loop.
+			// Explicit grains (e.g. skinning batches) can use every worker even for tiny ranges.
+			const size_t budget = std::max<size_t>(2, (end - begin) / 2048);
+			workers = static_cast<int>(std::min<size_t>(workers, budget));
+		}
+		if (workers <= 0 || grainSize >= end - begin) {
+			InvokeGuarded([&] { callback(context, begin, end); });
+			return;
+		}
+
+		// Queue at most one participant per worker. The caller also drains partitions.
+		// Claim the next range dynamically so slow partitions don't stall a static group.
+		std::atomic<size_t> next{begin};
+		auto drain = [&] {
+			size_t lo = next.load(std::memory_order_relaxed);
+			while (lo < end) {
+				const size_t hi = lo + std::min(grainSize, end - lo);
+				if (!next.compare_exchange_weak(lo, hi, std::memory_order_relaxed)) continue;
+				InvokeGuarded([&] { callback(context, lo, hi); });
+				lo = next.load(std::memory_order_relaxed);
+			}
+		};
+
+		const int participants = static_cast<int>(std::min<size_t>(workers, (end - begin - 1) / grainSize));
+		auto block = JobInternal::CreateBlock(participants);
+		int submitted = 0;
+		try {
+			for (; submitted < participants; ++submitted) JobInternal::Enqueue(block, std::ref(drain));
+			drain();
+		}
+		catch (...) {
+			// Don't unwind the caller's stack until all accepted participants have released it.
+			for (; submitted < participants; ++submitted) JobInternal::NotifyOne(block);
+			Job::Wait(JobHandle(block));
+			throw;
+		}
+		Job::Wait(JobHandle(std::move(block)));
+	}
 
 	void JobSystem::Initialize(const JobSystemSpec& spec) {
 		std::lock_guard<std::recursive_mutex> lifecycle(s_LifecycleMutex);

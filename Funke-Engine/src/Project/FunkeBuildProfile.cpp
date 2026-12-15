@@ -172,6 +172,7 @@ namespace Funke {
 		if (DevConsole) root.AddMember("devConsole", *DevConsole);
 		if (IsolatedPrefs) root.AddMember("isolatedPrefs", true);
 		root.AddMember("bundleDotNetRuntime", BundleDotNetRuntime);
+		root.AddMember("trimDotNetRuntime", TrimDotNetRuntime);
 		root.AddMember("bundleAssets", BundleAssets);
 		root.AddMember("compressAssetBundles", CompressAssetBundles);
 		root.AddMember("assetBundleCompression", std::string(AssetBundle::CompressionName(BundleCompression)));
@@ -261,6 +262,9 @@ namespace Funke {
 		}
 		if (const Json::Value* v = root.FindMember("bundleDotNetRuntime"); v && v->IsBool()) {
 			profile.BundleDotNetRuntime = v->AsBoolOr(true);
+		}
+		if (const Json::Value* v = root.FindMember("trimDotNetRuntime"); v && v->IsBool()) {
+			profile.TrimDotNetRuntime = v->AsBoolOr(true);
 		}
 		if (const Json::Value* v = root.FindMember("bundleAssets"); v && v->IsBool()) {
 			profile.BundleAssets = v->AsBoolOr(false);

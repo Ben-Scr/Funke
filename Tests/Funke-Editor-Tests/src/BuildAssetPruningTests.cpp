@@ -2,6 +2,7 @@
 
 #include "Assets/AssetRegistry.hpp"
 #include "Editor/BuildAssetPruning.hpp"
+#include "Project/NativeScriptBootstrap.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
 
@@ -367,6 +368,25 @@ TEST_CASE("The registry manifest only lists shipped files") {
 
 	BuildAssetPruning::Plan invalid;
 	CHECK(BuildAssetPruning::FilterRegistryManifest(manifest, invalid) == manifest);
+}
+
+TEST_CASE("Only the generated native bootstrap permits pruning in starter projects") {
+	ScopedPruningFixture f;
+	f.AddAsset("Unused.png", 123456789);
+	const auto path = f.Project / "NativeScripts/Source/NativeScriptExports.cpp";
+	for (bool abi : { false, true }) {
+		auto source = NativeScriptSources::BootstrapSource(abi);
+		source.insert(source.find('\n'), "\r");
+		f.Write(path, source);
+		const auto plan = f.Compute();
+		REQUIRE(plan.Valid);
+		CHECK_FALSE(plan.KeepsProjectFile("Unused.png"));
+		CHECK_FALSE(plan.KeepsBuiltInFile("Fonts/Creepster-Regular.ttf"));
+	}
+	SUBCASE("Modified shim") { f.Write(path, NativeScriptSources::BootstrapSource() + "// custom"); }
+	SUBCASE("Another source with the same name") { f.Write(f.Assets / path.filename(), NativeScriptSources::BootstrapSource()); }
+	SUBCASE("C translation unit") { f.Write(f.Project / "NativeScripts/Source/Player.c", "int main(void);"); }
+	CHECK_FALSE(f.Compute().Valid);
 }
 
 TEST_CASE("Backlog native dependencies conservatively disable pruning") {

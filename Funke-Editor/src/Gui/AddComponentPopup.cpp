@@ -3,6 +3,7 @@
 #include "Utils/StringHelper.hpp"
 
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/Scene.hpp"
@@ -235,7 +236,7 @@ namespace Funke {
 						registry.ForEachComponentInfo([&](const std::type_index& id, const ComponentInfo& info) {
 							if (!outConflictName->empty()) return;
 							if (id == proposed || !info.has || !info.has(e)) return;
-							if (registry.TypesConflict(id, proposed)) *outConflictName = info.displayName;
+							if (registry.TypesConflict(id, proposed)) *outConflictName = EditorScriptDiscovery::TypeDisplayName(info.displayName);
 						});
 					}
 					return true;
@@ -252,7 +253,7 @@ namespace Funke {
 			std::string conflictName;
 			const bool conflicts = !alreadyAdded && componentConflictsWithSelection(typeId, &conflictName);
 			const bool enabled = !alreadyAdded && !conflicts;
-			if (ImGuiUtils::IconMenuItemEllipsis(info.displayName, info.displayName.c_str(), info.icon, enabled, 260.0f)) {
+			if (ImGuiUtils::IconMenuItemEllipsis(EditorScriptDiscovery::TypeDisplayName(info.displayName), info.displayName.c_str(), info.icon, enabled, 260.0f)) {
 				if (enabled) {
 					addComponentToAll(info);
 					ImGui::CloseCurrentPopup();
@@ -277,7 +278,7 @@ namespace Funke {
 				if (info.displayName == "Scripts") return;
 				if (isHandMirror(info)) return;
 
-				std::string lowerName = info.displayName;
+				std::string lowerName = EditorScriptDiscovery::TypeDisplayName(info.displayName);
 				std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
 				if (lowerName.find(filter) == std::string::npos) return;
 
@@ -289,7 +290,7 @@ namespace Funke {
 				if (info.displayName == "Scripts") return;
 				if (!isHandMirror(info)) return;
 
-				std::string lowerName = info.displayName;
+				std::string lowerName = EditorScriptDiscovery::TypeDisplayName(info.displayName);
 				std::transform(lowerName.begin(), lowerName.end(), lowerName.begin(), ::tolower);
 				if (lowerName.find(filter) == std::string::npos) return;
 
@@ -360,11 +361,11 @@ namespace Funke {
 			for (const auto& [subcategory, components] : categories) {
 				if (components.empty()) continue;
 
-				if (ImGui::TreeNode(subcategory.c_str())) {
+				if (EditorUI::BeginFoldout(subcategory.c_str())) {
 					for (const auto& entry : components) {
 						renderComponentItem(entry.TypeId, *entry.Info);
 					}
-					ImGui::TreePop();
+					EditorUI::EndFoldout();
 				}
 			}
 
@@ -379,11 +380,11 @@ namespace Funke {
 				nativeBackedComponents.push_back({ typeId, &info });
 			});
 			if (!nativeBackedComponents.empty()) {
-				if (ImGui::TreeNode("Native Components (C#)")) {
+				if (EditorUI::BeginFoldout("Native Components (C#)")) {
 					for (const auto& entry : nativeBackedComponents) {
 						renderComponentItem(entry.TypeId, *entry.Info);
 					}
-					ImGui::TreePop();
+					EditorUI::EndFoldout();
 				}
 			}
 
@@ -397,7 +398,7 @@ namespace Funke {
 				hasScripts |= !scriptEntry.IsManagedComponent && !scriptEntry.IsNativeComponent;
 			}
 			if (hasManagedComponents) {
-				if (ImGui::TreeNode("Components (C#)")) {
+				if (EditorUI::BeginFoldout("Components (C#)")) {
 					for (const auto& scriptEntry : scriptEntries) {
 						if (!scriptEntry.IsManagedComponent || scriptEntry.IsSceneSystem || scriptEntry.IsGlobalSystem
 							|| scriptEntry.IsPackage()) {
@@ -427,12 +428,12 @@ namespace Funke {
 							EditorUI::Tooltip("Already added");
 						}
 					}
-					ImGui::TreePop();
+					EditorUI::EndFoldout();
 				}
 			}
 
 			if (hasScripts) {
-				if (ImGui::TreeNode("Scripts")) {
+				if (EditorUI::BeginFoldout("Scripts")) {
 					for (const auto& scriptEntry : scriptEntries) {
 						if (scriptEntry.IsManagedComponent || scriptEntry.IsNativeComponent
 							|| scriptEntry.IsSceneSystem || scriptEntry.IsGlobalSystem || scriptEntry.IsPackage()) {
@@ -449,7 +450,7 @@ namespace Funke {
 							ImGui::CloseCurrentPopup();
 						}
 					}
-					ImGui::TreePop();
+					EditorUI::EndFoldout();
 				}
 			}
 
@@ -460,9 +461,10 @@ namespace Funke {
 					packages[scriptEntry.Package].push_back(&scriptEntry);
 				}
 			}
-			if (!packages.empty() && ImGui::TreeNode("Packages")) {
+			if (!packages.empty() && EditorUI::BeginFoldout("Packages")) {
 				for (const auto& [package, packageEntries] : packages) {
-					if (!ImGui::TreeNode(package.c_str(), "%s", EditorScriptDiscovery::PackageDisplayName(package).c_str())) {
+					if (!EditorUI::DrawFoldoutHeader(package.c_str(), 0, false,
+						EditorScriptDiscovery::PackageDisplayName(package).c_str()).BeginBody()) {
 						continue;
 					}
 					for (const EditorScriptDiscovery::ScriptEntry* scriptEntry : packageEntries) {
@@ -491,9 +493,9 @@ namespace Funke {
 						}
 						EditorUI::Tooltip(presentOnAll ? "Already added" : scriptEntry->ClassName.c_str());
 					}
-					ImGui::TreePop();
+					EditorUI::EndFoldout();
 				}
-				ImGui::TreePop();
+				EditorUI::EndFoldout();
 			}
 		}
 

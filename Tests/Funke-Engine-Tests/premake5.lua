@@ -18,7 +18,7 @@ project "Funke-Engine-Tests"
 
     -- Link the engine SharedLib so we can call into Funke:: functions directly
     -- (e.g. ParseInstalledPackagesFromXml).
-    UseDependencySet(Dependency.EditorRuntimeCommon)
+    UseDependencySet(Dependency.ToolingCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()
@@ -27,6 +27,13 @@ project "Funke-Engine-Tests"
     -- doctest is a single-header lib at External/doctest/doctest/doctest.h.
     -- Include path "External/doctest" gives the conventional `#include <doctest/doctest.h>`.
     includedirs { path.join(ROOT_DIR, "External/doctest") }
+
+    -- Precompiled doctest + STL + scene headers, forced into every TU (src/EngineTestsPch.hpp).
+    -- Main.cpp therefore sees doctest's interface first; see the note there.
+    includedirs { "src" }
+    pchheader "EngineTestsPch.hpp"
+    pchsource "src/EngineTestsPch.cpp"
+    forceincludes { "EngineTestsPch.hpp" }
 
     -- Same DLL-copying postbuild as Runtime so the test exe finds Funke-Engine.dll
     -- next to it at run time.

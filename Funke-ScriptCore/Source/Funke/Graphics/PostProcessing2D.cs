@@ -1,7 +1,7 @@
 namespace Funke;
 
 /// <summary>
-/// Screen effects of the main camera; only read from the entity that holds the main <see cref="Camera2D"/>.
+/// Screen effects on the active 2D or 3D camera.
 /// Each effect is a value struct: read it, change fields, assign it back. Out-of-range values are clamped like the Inspector.
 /// </summary>
 public class PostProcessing2D : Component
@@ -265,6 +265,35 @@ public class PostProcessing2D : Component
     {
         get => GaussianBlurSettings.FromInterop(Get<PostProcessingInterop.GaussianBlur>(PostProcessingInterop.Effect.GaussianBlur));
         set => Set(PostProcessingInterop.Effect.GaussianBlur, value.ToInterop());
+    }
+
+    public const int MaxCustomEffects = 16;
+    public readonly record struct CustomEffect(ulong MaterialId, bool Enabled = true);
+
+    /// <summary>Ordered PostProcess materials. Read a copy, edit it and assign it back.</summary>
+    public unsafe CustomEffect[] CustomEffects
+    {
+        get
+        {
+            var list = Get<PostProcessingInterop.Custom>(PostProcessingInterop.Effect.Custom);
+            var effects = new CustomEffect[list.Count];
+            for (int i = 0; i < effects.Length; ++i)
+                effects[i] = new(list.Materials[i], (list.Disabled & (1u << i)) == 0);
+            return effects;
+        }
+        set
+        {
+            System.ArgumentNullException.ThrowIfNull(value);
+            if (value.Length > MaxCustomEffects) throw new System.ArgumentOutOfRangeException(nameof(value));
+            PostProcessingInterop.Custom list = default;
+            list.Count = (uint)value.Length;
+            for (int i = 0; i < value.Length; ++i)
+            {
+                list.Materials[i] = value[i].MaterialId;
+                if (!value[i].Enabled) list.Disabled |= 1u << i;
+            }
+            Set(PostProcessingInterop.Effect.Custom, list);
+        }
     }
 
     private T Get<T>(PostProcessingInterop.Effect effect) where T : unmanaged

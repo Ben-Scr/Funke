@@ -17,8 +17,9 @@ namespace Funke {
 	using ContactHitCallback = std::function<void(const Collision2D&)>;
 
 	struct CollisionBodyRef {
-		EntityHandle Entity = entt::null;
+		EntityHandle Entity = entt::null;       // the body's entity (a compound owner for its child colliders)
 		Scene* OwningScene = nullptr;
+		EntityHandle Collider = entt::null;     // the entity whose collider made the shape
 	};
 
 	using ShapeResolver = std::function<CollisionBodyRef(b2ShapeId)>;
@@ -329,7 +330,9 @@ namespace Funke {
 				.entityB = bodyB.Entity,
 				.sceneA = bodyA.OwningScene,
 				.sceneB = bodyB.OwningScene,
-				.contactPoint = contactPoint.value_or(EstimateContactPoint(shapeA, shapeB))
+				.contactPoint = contactPoint.value_or(EstimateContactPoint(shapeA, shapeB)),
+				.colliderA = bodyA.Collider,
+				.colliderB = bodyB.Collider
 			};
 		}
 

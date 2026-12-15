@@ -1,4 +1,5 @@
 #pragma once
+#include "Components/Graphics/CameraOutput.hpp"
 #include "Core/Export.hpp"
 #include "Collections/Color.hpp"
 #include "Scene/EntityHandle.hpp"
@@ -56,6 +57,7 @@ namespace Funke {
 		Color FogColor{ 0.73f, 0.83f, 0.93f, 1.0f };
 		float FogStart = 40.0f;
 		float FogEnd = 160.0f;
+		CameraOutput Output;
 
 		// Depth range [0, 1] as WebGPU expects.
 		glm::mat4 GetProjectionMatrix(float aspect) const;

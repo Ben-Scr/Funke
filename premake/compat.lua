@@ -32,6 +32,31 @@ function FunkeNoPCH()
     end
 end
 
+-- premake 5.0.0-beta5's os.mkdir drops the leading "//" of a UNC path: \\host\share\dir becomes
+-- <current drive>:\host\share\dir and it still returns true, so every generated file under a project on a
+-- network share fails with "unable to write file". os.isdir and file writes handle UNC paths correctly.
+do
+    local nativeMkdir = os.mkdir
+    os.mkdir = function(directory)
+        if os.host() ~= "windows" or type(directory) ~= "string"
+            or not directory:match("^[/\\][/\\][^/\\%?%.]") then
+            return nativeMkdir(directory)
+        end
+        if os.isdir(directory) then
+            return true
+        end
+        local native = directory:gsub("/", "\\")
+        if native:find('[%%"]') then
+            return nil, "unsupported character in network path '" .. directory .. "'"
+        end
+        os.execute('mkdir "' .. native .. '" >nul 2>nul')
+        if os.isdir(directory) then
+            return true
+        end
+        return nil, "unable to create directory '" .. directory .. "'"
+    end
+end
+
 local function QuoteShellArgument(value)
     if os.host() == "windows" then
         return '"' .. value:gsub('"', '\\"') .. '"'

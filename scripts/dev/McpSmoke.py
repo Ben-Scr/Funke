@@ -23,8 +23,17 @@ EXPECTED_TOOLS = {
     "list_editors", "open_editor", "editor_status", "play", "stop", "pause", "resume", "step", "wait",
     "exec", "recompile", "screenshot", "tap", "click", "drag", "key", "run_input", "set_surface",
     "open_scene", "save_scene", "select", "logs", "list_scenes", "list_entities", "inspect_entity",
-    "component_schema", "apply_changes", "apply_status", "close_editor",
+    "component_schema", "apply_changes", "apply_status", "apply_prefab", "close_editor",
 }
+PREFAB_GUID = "7316204588129900417"
+
+
+def write_file(path, text):
+    # Temp file + replace, so a reader never sees a half-written file.
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8", newline="\n") as file:
+        file.write(text)
+    os.replace(temp, path)
 
 
 class Client:
@@ -139,6 +148,67 @@ def png_pixel(data, x, y):
     return tuple(previous[x * 4:x * 4 + 4])
 
 
+def prefab_checks(client, check, prefab_path):
+    """Instantiate, override, apply_prefab, revert and unpack McpCrate.prefab through the MCP tools."""
+    def apply(operations, label):
+        scene = client.call("list_scenes")["structuredContent"]["scenes"][0]
+        result = client.call("apply_changes", {"batch": {
+            "schemaVersion": 1, "requestId": f"mcp-smoke-prefab-{time.time_ns()}",
+            "target": {"editorSessionId": scene["editorSessionId"], "context": "edit",
+                       "sceneId": scene["sceneId"], "sceneInstanceId": scene["sceneInstanceId"]},
+            "expectedRevision": scene["revision"], "expectedSchemaRevision": scene["schemaRevision"],
+            "operations": operations}})
+        check(label, not result["isError"], text_of(result)[:400])
+        return scene, result.get("structuredContent", {})
+
+    def prefab_of(scene, entity_id):
+        inspected = client.call("inspect_entity", {"sceneId": scene["sceneId"], "entityId": entity_id})
+        return inspected.get("structuredContent", {}).get("prefab")
+
+    scene, created = apply([
+        {"op": "prefab.instantiate", "localId": "crate", "prefab": "Assets/McpCrate.prefab", "name": "McpCrateA"},
+        {"op": "property.set", "entity": {"localId": "crate"}, "component": "Transform2D", "property": "Position", "value": [3, 0]},
+    ], "prefab.instantiate by path with an edit in the same batch")
+    crate = (created.get("created") or {}).get("crate")
+    if not crate:
+        check("prefab.instantiate reports the new entity", False, json.dumps(created)[:300])
+        return
+    prefab = prefab_of(scene, crate) or {}
+    check("inspect reports the prefab", prefab.get("guid") == PREFAB_GUID and prefab.get("path") == "Assets/McpCrate.prefab"
+          and prefab.get("isInstanceRoot") is True, json.dumps(prefab))
+    check("inspect lists the overrides", prefab.get("instanceHasOverrides") is True and len(prefab.get("overrides") or []) > 0, json.dumps(prefab))
+
+    bad = client.call("apply_prefab", {"sceneId": scene["sceneId"], "entityId": "1"})
+    check("apply_prefab rejects an unknown entity", bad["isError"], text_of(bad)[:300])
+    applied = client.call("apply_prefab", {"sceneId": scene["sceneId"], "entityId": crate})
+    check("apply_prefab writes the overrides", not applied["isError"] and applied["structuredContent"].get("changed") is True
+          and applied["structuredContent"].get("prefab") == "Assets/McpCrate.prefab", text_of(applied)[:300])
+    with open(prefab_path, encoding="utf-8") as file:
+        saved = json.load(file)
+    root = next((e for e in saved.get("Entities", []) if not e.get("parentUuid")), {})
+    check("the .prefab has the applied position", abs(root.get("Transform2D", {}).get("posX", 0) - 3) < 1e-4, json.dumps(root)[:300])
+    prefab = prefab_of(scene, crate) or {}
+    check("no overrides after apply_prefab", not prefab.get("overrides") and prefab.get("instanceHasOverrides") is False, json.dumps(prefab))
+    again = client.call("apply_prefab", {"sceneId": scene["sceneId"], "entityId": crate})
+    check("apply_prefab without overrides changes nothing", not again["isError"] and again["structuredContent"].get("changed") is False, text_of(again)[:300])
+
+    apply([{"op": "property.set", "entity": {"id": crate}, "component": "Transform2D", "property": "Position", "value": [5, 0]}],
+          "override the instance again")
+    prefab = prefab_of(scene, crate) or {}
+    check("the new override is listed", len(prefab.get("overrides") or []) > 0, json.dumps(prefab))
+    apply([{"op": "prefab.revert", "entity": {"id": crate}}], "prefab.revert of the whole instance")
+    prefab = prefab_of(scene, crate) or {}
+    check("no overrides after prefab.revert", not prefab.get("overrides"), json.dumps(prefab))
+
+    entities = client.call("list_entities", {"sceneId": scene["sceneId"], "name": "Lid"})
+    lid = next((e["id"] for e in entities.get("structuredContent", {}).get("entities", []) if (e.get("prefab") or {}).get("instanceRootId") == crate), None)
+    check("list_entities reports the child's instance root", lid is not None, text_of(entities)[:400])
+    apply([{"op": "prefab.unpack", "entity": {"id": lid or crate}}], "prefab.unpack from a child")
+    check("the instance is unpacked", prefab_of(scene, crate) is None)
+    apply([{"op": "history.undo"}], "undo the unpack")
+    check("undo restores the instance", (prefab_of(scene, crate) or {}).get("guid") == PREFAB_GUID)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--funke", default=os.path.join(REPO, "bin", "Release-windows-x86_64", "Funke-CLI", "funke.exe"))
@@ -161,6 +231,16 @@ def main():
             if csproj:
                 subprocess.run(["dotnet", "build", os.path.join(options.project, csproj), "-c", "Release", "-nologo", "-v", "q"],
                                check=True, capture_output=True)
+
+    # A two-entity prefab for the prefab tools, rewritten each run because apply_prefab changes it. The .meta goes
+    # first so an open editor doesn't give the file a random GUID.
+    prefab_path = os.path.join(options.project, "Assets", "McpCrate.prefab")
+    write_file(prefab_path + ".meta", json.dumps({"AssetGUID": PREFAB_GUID, "uuid": PREFAB_GUID, "kind": "Prefab"}, indent=2))
+    write_file(prefab_path, json.dumps({"version": 1, "type": "Prefab", "Entities": [
+        {"uuid": "1001", "name": "McpCrate", "Transform2D": {"posX": 0.0, "posY": 0.0, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}},
+        {"uuid": "1002", "name": "Lid", "parentUuid": "1001",
+         "Transform2D": {"posX": 0.0, "posY": 0.5, "rotation": 0.0, "scaleX": 1.0, "scaleY": 1.0}},
+    ]}, indent=2))
 
     failures = []
 
@@ -295,6 +375,7 @@ def main():
             check("apply_changes undoes the sprite", not undo["isError"], text_of(undo)[:300])
             left = client.call("list_entities", {"sceneId": fresh["sceneId"], "name": "McpProbe"})
             check("the sprite is gone after undo", "McpProbe" not in text_of(left), text_of(left)[:300])
+            prefab_checks(client, check, prefab_path)
 
         if launched_pid and not options.keep_open:
             # Another server instance did not open this editor, so it must not close it.

@@ -48,9 +48,9 @@ public static class CameraUtility
 
     public static Vector2 GetWorldMousePosition2D()
     {
-        Camera2D? mainCamera = Camera2D.Main;
+        Camera2D? mainCamera = Camera2D.AtScreenPoint(Input.MousePosition);
 
-        if (mainCamera == null) throw new NullReferenceException("Main Camera 2D doesn't exist");
+        if (mainCamera == null) throw new NullReferenceException("No 2D camera at the pointer");
 
         return mainCamera.ScreenToWorld(Input.MousePosition);
     }
@@ -76,7 +76,7 @@ public static class CameraUtility
         return hit.Point;
     }
 
-    public static Ray GetMouseRay3D() => GetMouseRay3D(Camera3D.Main ?? throw new InvalidOperationException("Main Camera 3D doesn't exist."));
+    public static Ray GetMouseRay3D() => GetMouseRay3D(Camera3D.AtScreenPoint(Input.MousePosition) ?? throw new InvalidOperationException("No 3D camera at the pointer."));
 
     /// <summary>Starts on the near plane; throws if the camera cannot project the mouse position.</summary>
     public static Ray GetMouseRay3D(Camera3D camera)
@@ -87,7 +87,7 @@ public static class CameraUtility
     }
 
     public static bool TryGetMouseWorldPosition3D(Plane plane, out Vector3 point)
-        => TryGetMouseWorldPosition3D(Camera3D.Main, plane, out point);
+        => TryGetMouseWorldPosition3D(Camera3D.AtScreenPoint(Input.MousePosition), plane, out point);
 
     /// <summary>False without a camera or a forward plane intersection; a hit at the world origin is valid.</summary>
     public static bool TryGetMouseWorldPosition3D(Camera3D? camera, Plane plane, out Vector3 point)
@@ -107,7 +107,7 @@ public static class CameraUtility
     }
 
     public static bool TryPickMouse3D(out RaycastHit3D hit, float maxDistance = 1000, PhysicsLayer? layers = null, bool includeTriggers = false)
-        => TryPickMouse3D(Camera3D.Main, out hit, maxDistance, layers, includeTriggers);
+        => TryPickMouse3D(Camera3D.AtScreenPoint(Input.MousePosition), out hit, maxDistance, layers, includeTriggers);
 
     /// <summary>Play-mode query; distance starts at the near plane, and the mask filters collider body owners.</summary>
     public static bool TryPickMouse3D(Camera3D? camera, out RaycastHit3D hit, float maxDistance = 1000,

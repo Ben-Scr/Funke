@@ -1,4 +1,5 @@
 #include "Gui/AssetBrowser.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Gui/AssetBrowserInternal.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/AnimatorController.hpp"
@@ -41,7 +42,11 @@ namespace Funke {
 			RegisterRegistryAssetTree(path);
 			FinishFileEdit(edit);
 		};
-		std::error_code ec;
+		ChooseCreationPath(std::move(preferredPath), std::move(doCreate));
+	}
+
+	void AssetBrowser::ChooseCreationPath(std::filesystem::path preferredPath,
+		std::function<void(const std::filesystem::path&)> doCreate) {
 		const bool exists = !AssetFileHistory::DestinationAvailable(preferredPath);
 		if (!exists) {
 			doCreate(preferredPath);
@@ -170,15 +175,23 @@ namespace Funke {
 			});
 	}
 
-	void AssetBrowser::CreateCppScript(const std::string& parentDir) {
+	void AssetBrowser::CreateCppScript(const std::string& parentDir, PendingScriptType kind) {
 		if (!ProjectManager::GetCurrentProject()) {
 			FNK_WARN_TAG("AssetBrowser", "Open or create a project to add C++ scripts.");
 			return;
 		}
-		const std::filesystem::path preferred = std::filesystem::path(parentDir) / "NewNativeScript.cpp";
-		CreateAssetWithCollisionCheck(preferred,
-			[this, parentDir](const std::filesystem::path& finalPath) {
-				m_PendingScriptType = PendingScriptType::Cpp;
+		const char* filename = "NewNativeScript.cpp";
+		switch (kind) {
+		case PendingScriptType::CppSceneSystem: filename = "NewSceneSystem.cpp"; break;
+		case PendingScriptType::CppGlobalSystem: filename = "NewGlobalSystem.cpp"; break;
+		case PendingScriptType::CppWindow: filename = "NewEditorWindow.cpp"; break;
+		case PendingScriptType::CppDataAsset: filename = "NewDataAsset.cpp"; break;
+		case PendingScriptType::CppComponent: filename = "NewComponent.cpp"; break;
+		default: break;
+		}
+		CreateAssetWithCollisionCheck(std::filesystem::path(parentDir) / filename,
+			[this, parentDir, kind](const std::filesystem::path& finalPath) {
+				m_PendingScriptType = kind;
 				m_PendingScriptDir = parentDir;
 				m_NeedsRefresh = true;
 				Refresh();
@@ -326,7 +339,7 @@ namespace Funke {
 				// A 3D-only project gets a 3D camera and a light; everything else starts with a 2D camera.
 				const FunkeProject* project = ProjectManager::GetCurrentProject();
 				const std::string content = Json::Stringify(
-					FunkeProject::BuildDefaultScene(sceneName, project && project->PrefersThreeD()), /*pretty*/ true) + "\n";
+					ProjectTooling::BuildDefaultScene(sceneName, project && project->PrefersThreeD()), /*pretty*/ true) + "\n";
 
 				const std::string finalPathStr = finalPath.string();
 				if (!File::WriteAllText(finalPathStr, content)) {
@@ -343,7 +356,9 @@ namespace Funke {
 	}
 
 	void AssetBrowser::CreateDataAsset(const std::string& parentDir, const std::string& typeName) {
-		const std::string fileName = typeName.starts_with("type:") ? typeName.substr(5) : typeName;
+		std::string fileName = EditorScriptDiscovery::ClassDisplayName(typeName);
+		// Qualified C++ names and host prefixes contain colons, which Windows reserves.
+		if (auto pos = fileName.find_last_of(':'); pos != std::string::npos) fileName.erase(0, pos + 1);
 		const std::filesystem::path preferred =
 			std::filesystem::path(parentDir) / (fileName + ".dataasset");
 
@@ -452,7 +467,7 @@ namespace Funke {
 		AssetRegistry::ImportAssetPathIncremental(Path::ToUtf8(target));
 		FinishFileEdit(history);
 		m_NeedsRefresh = true; Refresh();
-		m_SelectedPaths = {Path::ToUtf8(target)}; m_SelectedPath = Path::ToUtf8(target);
+		m_SelectedPaths.Set({Path::ToUtf8(target)}); m_SelectedPath = Path::ToUtf8(target);
 		BeginRename(Path::ToUtf8(target), Path::ToUtf8(target.filename()));
 	}
 

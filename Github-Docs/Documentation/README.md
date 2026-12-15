@@ -45,6 +45,7 @@ Install optional packages through the Editor’s **Package Manager**. Check the 
 
 | Feature | Package and guide |
 | --- | --- |
+| Declarative game UI | [Funke.UI and its C# bridge](Packages/Funke-UI.md) |
 | Tilemaps | [Funke.Tilemap2D](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Tilemap2D), [tile traversal and counters](Packages/Tilemap-Traversal.md) |
 | Input actions and rebinding | [Funke.Input](https://github.com/Ben-Scr/Funke-PackageRegistry/tree/main/packages/Funke.Input), [input and networking package contracts](Packages/Input-Networking-Contracts.md) |
 | 2D lighting | [Funke.Lighting2D](Engine-Core/Lighting-2D.md) |
@@ -55,6 +56,7 @@ Install optional packages through the Editor’s **Package Manager**. Check the 
 - [Verification and benchmarks](Editor/Verification.md) links the platform runs, acceptance reports and performance measurements.
 - [Changelog](../../CHANGELOG.md) records user-facing changes. [Release operations](Editor/Release-Operations.md) covers packaging and release checks.
 - [Third-party libraries](Reference/Third-Party-Libraries.md) lists major dependencies and links their redistribution notices.
+- [Release compatibility](Reference/Release-Compatibility.md) lists the tested upgrade and refusal directions for projects, scenes, packages and native binaries ([matrix](Reference/Release-Compatibility-Matrix.json)).
 
 ## How the pieces fit together
 

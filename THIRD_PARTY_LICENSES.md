@@ -21,6 +21,7 @@ Inventory of the 2026.1.0-beta.1 artifacts and open license items: [License-Inve
 | GLM | MIT / "Happy Bunny" | Copyright (c) 2005 G-Truc Creation | [External/glm/copying.txt](External/glm/copying.txt) |
 | HarfBuzz 15.2.0 | "Old MIT" | Copyright © 2010-2022 Google, Inc. and the other contributors listed in COPYING | [External/harfbuzz/COPYING](External/harfbuzz/COPYING) |
 | SheenBidi 3.1.0 | Apache-2.0 | Copyright (C) 2014-2026 Muhammad Tayyab Akram (see NOTICE) | [External/SheenBidi/LICENSE](External/SheenBidi/LICENSE), [NOTICE](External/SheenBidi/NOTICE) |
+| Unicode Character Database 17.0.0 (grapheme break table) | Unicode-3.0 | Copyright © 1991-2026 Unicode, Inc. | [scripts/unicode/UNICODE-LICENSE.txt](scripts/unicode/UNICODE-LICENSE.txt); data generated into `Funke-Engine/src/Graphics/Text/GraphemeBreakTable.inl` |
 | Dear ImGui | MIT | Copyright (c) 2014-2026 Omar Cornut | [External/imgui/LICENSE.txt](External/imgui/LICENSE.txt) |
 | ImGuizmo | MIT | Copyright (c) 2016 Cedric Guillemet | [External/ImGuizmo/LICENSE](External/ImGuizmo/LICENSE) |
 | magic_enum | MIT | Copyright (c) 2019-2024 Daniil Goncharov | [External/magic_enum/LICENSE](External/magic_enum/LICENSE) |
@@ -73,7 +74,7 @@ exported games copy the runtime's `Licenses/` folder.
 | Component | License | Copyright | Source |
 |---|---|---|---|
 | Premake 5.0.0-beta5 (`EngineSDK/premake5.exe`, `EngineSDK/premake5`) | BSD 3-clause | Copyright (c) 2003-2022 Jess Perkins and individual contributors | [vendor/licenses/Premake/LICENSE.txt](vendor/licenses/Premake/LICENSE.txt) (from tag v5.0.0-beta5); binary in `vendor/bin/`. Staged as `Licenses/Premake/`. |
-| Libraries linked into Premake: Lua 5.3.5, libcurl 8.11.0-DEV, zlib 1.2.8, libzip; Mbed TLS (Linux build only) | MIT; curl; zlib; BSD 3-clause; Apache-2.0 or GPL-2.0-or-later | Lua.org, PUC-Rio; Daniel Stenberg and contributors; Jean-loup Gailly and Mark Adler; Dieter Baron and Thomas Klausner; The Mbed TLS Contributors | [vendor/licenses/Premake/](vendor/licenses/Premake/), with the sources and evidence in [README.md](vendor/licenses/README.md) |
+| Libraries linked into Premake: Lua 5.3.5, libcurl 8.11.0-DEV, zlib 1.2.8, libzip; Mbed TLS 3.6.2 (Linux build only) | MIT; curl; zlib; BSD 3-clause; Apache-2.0 or GPL-2.0-or-later | Lua.org, PUC-Rio; Daniel Stenberg and contributors; Jean-loup Gailly and Mark Adler; Dieter Baron and Thomas Klausner; The Mbed TLS Contributors | [vendor/licenses/Premake/](vendor/licenses/Premake/), with the sources and evidence in [README.md](vendor/licenses/README.md) |
 
 ## Other code in this repository
 
@@ -89,6 +90,20 @@ See [Funke-Runtime/FunkeAssets/Fonts/LICENSES.md](Funke-Runtime/FunkeAssets/Font
 for the full per-font attribution.
 The CJK fallback font Noto Sans CJK (OFL-1.1, © 2014-2021 Adobe) is not bundled. The editor downloads it on demand. Its license text is
 [OFL-NotoSansCJK.txt](Funke-Runtime/FunkeAssets/Fonts/OFL-NotoSansCJK.txt). All font license texts are also staged as `Licenses/Fonts/`.
+
+## Built-in images with unresolved provenance
+
+No license for the following shipped files is documented here. They are listed so that the gap stays visible; this is not a license statement. Details: [License-Inventory-2026-12.md](Github-Docs/Documentation/Editor/License-Inventory-2026-12.md#follow-up-of-14-december-2026).
+
+| Files | Finding |
+|---|---|
+| `FunkeAssets/Textures/Editor/PlatformIcons/*.png` | Logos of third parties (Android, Apple, Linux/Tux, Microsoft, web). Source and brand terms are not recorded. |
+
+The default sprite textures in `FunkeAssets/Textures/Default/` are no longer in this list. Until 14 December 2026, seven of them were byte-identical to files of Unity's `com.unity.2d.sprite` 1.0.0 and three were made in Canva. All ten were replaced with shapes drawn for Funke: [scripts/assets/generate_default_textures.py](scripts/assets/generate_default_textures.py) computes them from their geometry, and `--check` confirms that the shipped files match it pixel for pixel. They are part of Funke under its MIT License, like the 1×1 `Pixel` and `Invisible` images.
+
+## Windows setup
+
+The Windows setup is built with Inno Setup 6.7.3 (Inno Setup License, Copyright (C) 1997-2026 Jordan Russell, portions Copyright (C) 2000-2026 Martijn Laan; binary redistributions must keep the copyright notices already in place, and an acknowledgment in product documentation is "appreciated but is not required"). It contains the unmodified Microsoft installers `dotnet-sdk.exe` (10.0.403) and `vc_redist.x64.exe` / `vc_redist.x86.exe` (14.51.36247.0). Those installers remain under Microsoft's own terms: the bundles reference https://aka.ms/dotnet-license-windows and https://aka.ms/VCRedistLicense. The setup runs them with `/passive`, so they do not display those terms. Whether the setup meets Microsoft's redistribution conditions is an open item of the license inventory.
 
 ## Engine
 

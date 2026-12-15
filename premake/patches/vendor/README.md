@@ -8,6 +8,15 @@ submodule commit, file path, blob ID, staged change, or untracked file.
 CI first runs the non-mutating `verify` mode against a fresh checkout and checks
 the applied blob IDs again after Premake generation.
 
+The Box2D patch keeps the split-island tie-break and enables Box2D's existing
+insertion rotations on proxy moves when the tree is already at least 32 levels
+deep after removal. This is a trigger, not a height limit. Moving rows of
+colliders in spatial order can otherwise form long chains before the next
+simulation step. The regression in `PhysicsBatchBindingTests.cpp` checks tree
+height, immediate raycasts, sleep state and contacts. Checkouts with only the
+solver fix can upgrade in place. The patch script skips a file only when its
+contents already match the pinned patched blob.
+
 The Tracy patch enables rpmalloc's Windows FLS thread-exit callback. The pinned
 upstream build disables that callback with `BUILD_DYNAMIC_LINK=1` and supplies no
 replacement for application threads. Short-lived script/compiler/file-watcher

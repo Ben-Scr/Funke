@@ -121,16 +121,16 @@ namespace Funke {
 	void ImGuiContextLayer::ConfigureFunkeThemeColors(ImGuiStyle& style, bool dark) {
 		ImVec4* c = style.Colors;
 
-		const ImVec4 bg        = dark ? ImVec4(0.110f, 0.114f, 0.125f, 1.00f) : ImVec4(0.949f, 0.953f, 0.961f, 1.00f);
+		const ImVec4 bg        = dark ? ImVec4(0.094f, 0.094f, 0.094f, 1.00f) : ImVec4(0.949f, 0.953f, 0.961f, 1.00f);
 		const ImVec4 bgChild   = ImVec4(0, 0, 0, 0);
-		const ImVec4 bgPopup   = dark ? ImVec4(0.145f, 0.149f, 0.165f, 1.00f) : ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
-		const ImVec4 surface   = dark ? ImVec4(0.165f, 0.171f, 0.188f, 1.00f) : ImVec4(0.890f, 0.898f, 0.914f, 1.00f);
-		const ImVec4 surfaceHi = dark ? ImVec4(0.212f, 0.220f, 0.243f, 1.00f) : ImVec4(0.843f, 0.855f, 0.878f, 1.00f);
-		const ImVec4 surfaceAct= dark ? ImVec4(0.255f, 0.265f, 0.294f, 1.00f) : ImVec4(0.788f, 0.804f, 0.835f, 1.00f);
-		const ImVec4 border    = dark ? ImVec4(0.85f, 0.90f, 1.00f, 0.09f) : ImVec4(0.10f, 0.14f, 0.22f, 0.14f);
-		const ImVec4 accent    = dark ? ImVec4(0.357f, 0.553f, 0.937f, 1.00f) : ImVec4(0.184f, 0.420f, 0.859f, 1.00f);
-		const ImVec4 text      = dark ? ImVec4(0.922f, 0.925f, 0.937f, 1.00f) : ImVec4(0.118f, 0.125f, 0.145f, 1.00f);
-		const ImVec4 textDim   = dark ? ImVec4(0.545f, 0.557f, 0.592f, 1.00f) : ImVec4(0.447f, 0.463f, 0.502f, 1.00f);
+		const ImVec4 bgPopup   = dark ? ImVec4(0.137f, 0.137f, 0.137f, 1.00f) : ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
+		const ImVec4 surface   = dark ? ImVec4(0.161f, 0.161f, 0.161f, 1.00f) : ImVec4(0.890f, 0.898f, 0.914f, 1.00f);
+		const ImVec4 surfaceHi = dark ? ImVec4(0.208f, 0.208f, 0.208f, 1.00f) : ImVec4(0.843f, 0.855f, 0.878f, 1.00f);
+		const ImVec4 surfaceAct= dark ? ImVec4(0.251f, 0.251f, 0.251f, 1.00f) : ImVec4(0.788f, 0.804f, 0.835f, 1.00f);
+		const ImVec4 border    = dark ? ImVec4(1.00f, 1.00f, 1.00f, 0.11f) : ImVec4(0.10f, 0.14f, 0.22f, 0.14f);
+		const ImVec4 accent    = dark ? ImVec4(0.118f, 0.592f, 0.906f, 1.00f) : ImVec4(0.184f, 0.420f, 0.859f, 1.00f);
+		const ImVec4 text      = dark ? ImVec4(0.925f, 0.925f, 0.925f, 1.00f) : ImVec4(0.118f, 0.125f, 0.145f, 1.00f);
+		const ImVec4 textDim   = dark ? ImVec4(0.655f, 0.655f, 0.655f, 1.00f) : ImVec4(0.447f, 0.463f, 0.502f, 1.00f);
 
 		c[ImGuiCol_WindowBg]             = bg;
 		c[ImGuiCol_ChildBg]              = bgChild;
@@ -145,18 +145,18 @@ namespace Funke {
 
 		c[ImGuiCol_FrameBg]              = surface;
 		c[ImGuiCol_FrameBgHovered]       = surfaceHi;
-		c[ImGuiCol_FrameBgActive]        = dark ? ImVec4(0.25f, 0.25f, 0.30f, 1.00f) : ImVec4(0.78f, 0.82f, 0.88f, 1.00f);
+		c[ImGuiCol_FrameBgActive]        = dark ? surfaceAct : ImVec4(0.78f, 0.82f, 0.88f, 1.00f);
 
-		c[ImGuiCol_TitleBg]              = dark ? ImVec4(0.10f, 0.10f, 0.12f, 1.00f) : ImVec4(0.86f, 0.88f, 0.91f, 1.00f);
-		c[ImGuiCol_TitleBgActive]        = dark ? ImVec4(0.14f, 0.14f, 0.17f, 1.00f) : ImVec4(0.78f, 0.83f, 0.90f, 1.00f);
-		c[ImGuiCol_TitleBgCollapsed]     = dark ? ImVec4(0.10f, 0.10f, 0.12f, 0.75f) : ImVec4(0.86f, 0.88f, 0.91f, 0.75f);
+		c[ImGuiCol_TitleBg]              = dark ? ImVec4(0.075f, 0.075f, 0.075f, 1.00f) : ImVec4(0.86f, 0.88f, 0.91f, 1.00f);
+		c[ImGuiCol_TitleBgActive]        = dark ? ImVec4(0.094f, 0.094f, 0.094f, 1.00f) : ImVec4(0.78f, 0.83f, 0.90f, 1.00f);
+		c[ImGuiCol_TitleBgCollapsed]     = dark ? ImVec4(0.075f, 0.075f, 0.075f, 0.75f) : ImVec4(0.86f, 0.88f, 0.91f, 0.75f);
 
-		c[ImGuiCol_MenuBarBg]            = dark ? ImVec4(0.14f, 0.14f, 0.16f, 1.00f) : ImVec4(0.90f, 0.92f, 0.95f, 1.00f);
+		c[ImGuiCol_MenuBarBg]            = dark ? ImVec4(0.118f, 0.118f, 0.118f, 1.00f) : ImVec4(0.90f, 0.92f, 0.95f, 1.00f);
 
 		c[ImGuiCol_ScrollbarBg]          = dark ? ImVec4(1.0f, 1.0f, 1.0f, 0.045f) : ImVec4(0.0f, 0.0f, 0.0f, 0.055f);
-		c[ImGuiCol_ScrollbarGrab]        = dark ? ImVec4(0.28f, 0.28f, 0.32f, 1.00f) : ImVec4(0.66f, 0.70f, 0.76f, 1.00f);
-		c[ImGuiCol_ScrollbarGrabHovered] = dark ? ImVec4(0.35f, 0.35f, 0.40f, 1.00f) : ImVec4(0.56f, 0.61f, 0.68f, 1.00f);
-		c[ImGuiCol_ScrollbarGrabActive]  = dark ? ImVec4(0.42f, 0.42f, 0.48f, 1.00f) : ImVec4(0.48f, 0.54f, 0.62f, 1.00f);
+		c[ImGuiCol_ScrollbarGrab]        = dark ? ImVec4(0.275f, 0.275f, 0.275f, 1.00f) : ImVec4(0.66f, 0.70f, 0.76f, 1.00f);
+		c[ImGuiCol_ScrollbarGrabHovered] = dark ? ImVec4(0.353f, 0.353f, 0.353f, 1.00f) : ImVec4(0.56f, 0.61f, 0.68f, 1.00f);
+		c[ImGuiCol_ScrollbarGrabActive]  = dark ? ImVec4(0.431f, 0.431f, 0.431f, 1.00f) : ImVec4(0.48f, 0.54f, 0.62f, 1.00f);
 
 		c[ImGuiCol_Button]               = surface;
 		c[ImGuiCol_ButtonHovered]        = surfaceHi;
@@ -167,32 +167,32 @@ namespace Funke {
 		c[ImGuiCol_HeaderActive]         = ImVec4(accent.x, accent.y, accent.z, 0.30f);
 
 		c[ImGuiCol_Separator]            = border;
-		c[ImGuiCol_SeparatorHovered]     = dark ? ImVec4(0.36f, 0.36f, 0.42f, 1.00f) : ImVec4(0.54f, 0.60f, 0.68f, 1.00f);
-		c[ImGuiCol_SeparatorActive]      = dark ? ImVec4(0.44f, 0.44f, 0.50f, 1.00f) : ImVec4(0.46f, 0.52f, 0.62f, 1.00f);
+		c[ImGuiCol_SeparatorHovered]     = dark ? ImVec4(0.361f, 0.361f, 0.361f, 1.00f) : ImVec4(0.54f, 0.60f, 0.68f, 1.00f);
+		c[ImGuiCol_SeparatorActive]      = dark ? ImVec4(0.439f, 0.439f, 0.439f, 1.00f) : ImVec4(0.46f, 0.52f, 0.62f, 1.00f);
 
 		c[ImGuiCol_ResizeGrip]           = ImVec4(0, 0, 0, 0);
 		c[ImGuiCol_ResizeGripHovered]    = ImVec4(0, 0, 0, 0);
 		c[ImGuiCol_ResizeGripActive]     = ImVec4(0, 0, 0, 0);
 
-		c[ImGuiCol_Tab]                  = dark ? ImVec4(0.15f, 0.15f, 0.18f, 1.00f) : ImVec4(0.86f, 0.89f, 0.93f, 1.00f);
+		c[ImGuiCol_Tab]                  = dark ? bgPopup : ImVec4(0.86f, 0.89f, 0.93f, 1.00f);
 		c[ImGuiCol_TabHovered]           = surfaceHi;
-		c[ImGuiCol_TabSelected]          = dark ? ImVec4(0.20f, 0.20f, 0.24f, 1.00f) : ImVec4(0.78f, 0.84f, 0.91f, 1.00f);
+		c[ImGuiCol_TabSelected]          = dark ? surfaceHi : ImVec4(0.78f, 0.84f, 0.91f, 1.00f);
 		c[ImGuiCol_TabSelectedOverline]  = accent;
-		c[ImGuiCol_TabDimmed]            = dark ? ImVec4(0.12f, 0.12f, 0.14f, 1.00f) : ImVec4(0.91f, 0.93f, 0.96f, 1.00f);
-		c[ImGuiCol_TabDimmedSelected]    = dark ? ImVec4(0.17f, 0.17f, 0.20f, 1.00f) : ImVec4(0.84f, 0.88f, 0.93f, 1.00f);
+		c[ImGuiCol_TabDimmed]            = dark ? bg : ImVec4(0.91f, 0.93f, 0.96f, 1.00f);
+		c[ImGuiCol_TabDimmedSelected]    = dark ? surface : ImVec4(0.84f, 0.88f, 0.93f, 1.00f);
 
 		c[ImGuiCol_DockingPreview]       = ImVec4(accent.x, accent.y, accent.z, 0.40f);
-		c[ImGuiCol_DockingEmptyBg]       = dark ? ImVec4(0.10f, 0.10f, 0.10f, 1.00f) : ImVec4(0.93f, 0.94f, 0.96f, 1.00f);
+		c[ImGuiCol_DockingEmptyBg]       = dark ? bg : ImVec4(0.93f, 0.94f, 0.96f, 1.00f);
 
 		c[ImGuiCol_CheckMark]            = accent;
-		c[ImGuiCol_SliderGrab]           = dark ? ImVec4(0.40f, 0.40f, 0.46f, 1.00f) : ImVec4(0.55f, 0.62f, 0.72f, 1.00f);
-		c[ImGuiCol_SliderGrabActive]     = dark ? ImVec4(0.50f, 0.50f, 0.56f, 1.00f) : ImVec4(0.43f, 0.52f, 0.66f, 1.00f);
+		c[ImGuiCol_SliderGrab]           = dark ? ImVec4(0.400f, 0.400f, 0.400f, 1.00f) : ImVec4(0.55f, 0.62f, 0.72f, 1.00f);
+		c[ImGuiCol_SliderGrabActive]     = dark ? ImVec4(0.500f, 0.500f, 0.500f, 1.00f) : ImVec4(0.43f, 0.52f, 0.66f, 1.00f);
 
 		c[ImGuiCol_DragDropTarget]       = ImVec4(accent.x, accent.y, accent.z, 0.70f);
 
 		c[ImGuiCol_NavCursor]            = accent;
 
-		c[ImGuiCol_TableHeaderBg]        = dark ? ImVec4(0.15f, 0.15f, 0.18f, 1.00f) : ImVec4(0.86f, 0.89f, 0.93f, 1.00f);
+		c[ImGuiCol_TableHeaderBg]        = dark ? bgPopup : ImVec4(0.86f, 0.89f, 0.93f, 1.00f);
 		c[ImGuiCol_TableBorderStrong]    = border;
 		c[ImGuiCol_TableBorderLight]     = ImVec4(border.x, border.y, border.z, 0.40f);
 		c[ImGuiCol_TableRowBg]           = ImVec4(0, 0, 0, 0);

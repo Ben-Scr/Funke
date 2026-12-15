@@ -2,6 +2,7 @@
 #include "Assets/TextureMeta.hpp"
 #include "Undo/AssetFileHistory.hpp"
 #include "Gui/AssetRenameInput.hpp"
+#include "Gui/AssetPathList.hpp"
 #include "Gui/PrefabThumbnailCache.hpp"
 #include "Gui/AssetPreview3DCache.hpp"
 #include "Gui/ThumbnailCache.hpp"
@@ -143,7 +144,7 @@ namespace Funke {
 
 		void RenderFolderTree();
 		void RenderFolderTreeNode(const std::string& path, const std::string& label, const std::string& key, bool isRoot);
-		void RenderFolderTreeSplitter();
+		void RenderFolderTreeSplitter(float treeWidth, float availableWidth);
 		const std::vector<FolderTreeEntry>& GetFolderTreeChildren(const std::string& path);
 
 		void RenderBreadcrumb();
@@ -170,6 +171,8 @@ namespace Funke {
 		void RebuildSliceCache();
 		void PumpSliceCache();
 
+		void ChooseCreationPath(std::filesystem::path preferredPath,
+			std::function<void(const std::filesystem::path& finalPath)> doCreate);
 		void CreateAssetWithCollisionCheck(
 			std::filesystem::path preferredPath,
 			std::function<void(const std::filesystem::path& finalPath)> doCreate);
@@ -212,7 +215,8 @@ namespace Funke {
 		void CreateFolder(const std::string& parentDir);
 		void CreateScript(const std::string& parentDir);
 		void CreateBoltScript(const std::string& parentDir);
-		void CreateCppScript(const std::string& parentDir);
+		enum class PendingScriptType;
+		void CreateCppScript(const std::string& parentDir, PendingScriptType kind);
 		void CreateManagedCSharpComponent(const std::string& parentDir);
 		void CreateNativeCSharpComponent(const std::string& parentDir);
 		void CreateSceneSystem(const std::string& parentDir);
@@ -245,7 +249,7 @@ namespace Funke {
 		const std::vector<DirectoryEntry>* m_GridSource = nullptr;
 		bool m_GridDirty = true;
 		std::string m_SelectedPath;
-		std::vector<std::string> m_SelectedPaths;
+		AssetPathList m_SelectedPaths;
 		int m_LastSelectionIndex = -1;
 		struct BoxSelection {
 			uint32_t ActiveId = 0;
@@ -299,7 +303,7 @@ namespace Funke {
 
 		// Left folder tree. Subdirectory listings are cached per path and dropped on Refresh(),
 		// so the tree only touches the filesystem when the grid does.
-		float m_FolderTreeWidth = 180.0f;
+		float m_PreferredTreeWidthEm = 12.0f;
 		std::unordered_map<std::string, std::vector<FolderTreeEntry>> m_FolderTreeChildren;
 		bool m_FolderTreeDirty = true;
 		std::string m_FolderTreeCurrentKey;       // normalized m_CurrentDirectory, cached per frame
@@ -311,11 +315,11 @@ namespace Funke {
 		std::string m_PendingPrefabEdit;
 		std::string m_Pending3DPreview;
 		std::string m_PendingAnimationOpen;
-		std::vector<std::string> m_AssetClipboardPaths;
+		AssetPathList m_AssetClipboardPaths;
 		bool m_AssetClipboardCut = false;
 
 		// Deferred script creation - boilerplate/project script is written after rename is committed.
-		enum class PendingScriptType { None, CSharp, CSharpEmpty, CSharpComponent, CSharpNativeComponent, CSharpSceneSystem, CSharpGlobalSystem, CSharpDataAsset, Bolt, Cpp, EntityPrefab };
+		enum class PendingScriptType { None, CSharp, CSharpEmpty, CSharpComponent, CSharpNativeComponent, CSharpSceneSystem, CSharpGlobalSystem, CSharpDataAsset, Bolt, Cpp, CppSceneSystem, CppGlobalSystem, CppDataAsset, CppComponent, CppWindow, CppEmpty, EntityPrefab };
 		PendingScriptType m_PendingScriptType = PendingScriptType::None;
 		std::string m_PendingScriptDir;  // parent directory for the new script
 		EntityHandle m_PendingPrefabSourceEntity = entt::null;

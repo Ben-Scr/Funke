@@ -173,7 +173,7 @@ def run_case(args: argparse.Namespace, stage: str, summary: dict, negative: bool
     result = {"stage": directory.name, "status": "failed", "case": case}
     summary["stages"].append(result)
     env = child_environment(directory, args.adapter, args.backend, negative)
-    command = [str(args.binary), f"--test-case={case}", "--reporters=xml", f"--out={directory / 'doctest.xml'}",
+    command = [str(args.binary), f"--test-case={case}", "--reporters=xml", "--no-skipped-summary=true", f"--out={directory / 'doctest.xml'}",
                "--no-colors=true", "--no-breaks=true"]
     result["command"] = command
     started = time.monotonic()

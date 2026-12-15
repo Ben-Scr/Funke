@@ -156,6 +156,30 @@ TEST_CASE("UILayout cache observes hierarchy order disabled children and layout 
 	CHECK(first.GetComponent<RectTransform2DComponent>().SizeDelta.x == doctest::Approx(25.0f));
 }
 
+TEST_CASE("UILayout tracks rects across packed slot reuse and sparse scenes") {
+	WideSurfaceScope surface;
+	auto scene = Scene::CreateDetachedScene("Rect storage changes");
+	auto& registry = scene->GetRegistry();
+	const auto first = registry.create();
+	const auto panel = registry.create();
+	registry.emplace<RectTransform2DComponent>(panel).SizeDelta = { 400, 200 };
+	ComputeUILayout(*scene);
+	const auto revision = GetUILayoutRevision(*scene);
+	registry.destroy(first);
+	for (int i = 0; i < 32; ++i) (void)registry.create();
+	registry.emplace<WidthConstraintComponent>(panel).MaxWidth = 100.0f;
+	ComputeUILayout(*scene);
+	CHECK(GetUILayoutRevision(*scene) == revision + 1);
+	CHECK(registry.get<RectTransform2DComponent>(panel).GetSize().x == doctest::Approx(100.0f));
+	ComputeUILayout(*scene);
+	CHECK(GetUILayoutRevision(*scene) == revision + 1);
+	registry.destroy(panel);
+	const auto replacement = registry.create();
+	registry.emplace<RectTransform2DComponent>(replacement).SizeDelta = { 250, 200 };
+	ComputeUILayout(*scene);
+	CHECK(registry.get<RectTransform2DComponent>(replacement).GetSize().x == doctest::Approx(250.0f));
+}
+
 TEST_CASE("UILayout cache refreshes after direct project default font changes") {
 	WideSurfaceScope surface;
 	struct ProjectScope {

@@ -105,7 +105,9 @@ namespace Funke {
 		}
 
 		std::string filename = name + "_" + std::to_string(snapped) + ".png";
-		std::string fullpath = Path::Combine(editorDir, "Editor", GroupForName(name), name, filename);
+		const std::string fullpath = name == "funke_brand"
+			? Path::Combine(editorDir, "icon_128.png")
+			: Path::Combine(editorDir, "Editor", GroupForName(name), name, filename);
 
 		IconEntry entry;
 		entry.Texture = Texture2D(fullpath.c_str(), Filter::Bilinear, Wrap::Clamp, Wrap::Clamp);

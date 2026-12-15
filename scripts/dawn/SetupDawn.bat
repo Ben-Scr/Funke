@@ -104,6 +104,24 @@ for %%C in (!DAWN_BUILD_CONFIGS!) do (
     )
 )
 
+REM --- Shipping Dawn without Vulkan ---------------------------------------------
+REM Dist (shipped games) links this one: D3D12 + D3D11 + Null, no Vulkan backend
+REM or SPIR-V writer (~1 MB less engine code). premake5.lua ApplyDawnLibDirs
+REM falls back to the full build when it is missing. DAWN_SKIP_LEAN=1 skips it.
+if defined DAWN_SKIP_LEAN goto :lean_done
+echo [4b/5] Building webgpu_dawn without Vulkan for Dist...
+"!CMAKE_EXE!" -S "%DAWN_DIR%" -B "%DAWN_DIR%\build-lean" -A x64 -T v143 -DDAWN_FETCH_DEPENDENCIES=OFF -DDAWN_BUILD_MONOLITHIC_LIBRARY=STATIC -DDAWN_ENABLE_INSTALL=OFF -DDAWN_BUILD_SAMPLES=OFF -DDAWN_BUILD_TESTS=OFF -DDAWN_USE_GLFW=OFF -DTINT_BUILD_TESTS=OFF -DTINT_BUILD_CMD_TOOLS=OFF -DTINT_BUILD_SPV_READER=OFF -DDAWN_ENABLE_SPIRV_VALIDATION=OFF -DDAWN_ENABLE_VULKAN=OFF -DTINT_BUILD_SPV_WRITER=OFF -DTINT_BUILD_GLSL_VALIDATOR=OFF
+if errorlevel 1 (
+    echo [ERROR] CMake configure of the Vulkan-free Dawn failed.
+    goto :error
+)
+"!CMAKE_EXE!" --build "%DAWN_DIR%\build-lean" --config Release --target webgpu_dawn
+if errorlevel 1 (
+    echo [ERROR] Vulkan-free Dawn build failed.
+    goto :error
+)
+:lean_done
+
 REM --- Regenerate Funke.sln ---------------------------------------------------
 where python >nul 2>nul
 if not errorlevel 1 (

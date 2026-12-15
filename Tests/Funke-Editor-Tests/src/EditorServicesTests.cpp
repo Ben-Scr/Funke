@@ -9,6 +9,8 @@
 #include "Serialization/Path.hpp"
 #include "Scripting/StructFieldBytes.hpp"
 #include "Inspector/ListSelectionCache.hpp"
+#include "Gui/EditorLogView.hpp"
+#include "Gui/AssetPathList.hpp"
 
 #include <algorithm>
 #include <array>
@@ -257,4 +259,77 @@ TEST_CASE("Inspector list selection follows visible fields and releases abandone
 	cache.Get("final").Selected.insert(1);
 	cache.Clear();
 	CHECK(cache.Size() == 0);
+}
+
+TEST_CASE("Editor log appends filtered rows, collapses repeats and resets after trimming") {
+	using namespace Funke;
+	struct Entry { Log::Level Level; std::string Message; std::string SourceIdentity; int SourceLine; };
+	std::vector<Entry> entries{
+		{ Log::Level::Info, "ABCabc needle", "a", 1 },
+		{ Log::Level::Warn, "skip", "a", 2 }
+	};
+	EditorLogView view;
+	EditorLogView::Filters filters{ true, true, true, true };
+	view.CountLevels(entries);
+	REQUIRE(view.Update(entries, "cNe", filters).empty());
+	REQUIRE(view.Update(entries, "c NEedle", filters).size() == 1);
+	entries.push_back(entries.front());
+	entries.push_back({ Log::Level::Info, "ABCabc needle", "a", 3 });
+	entries.push_back({ Log::Level::Error, "needle", "b", 1 });
+	view.CountLevels(entries);
+	CHECK(view.InfoCount == 3);
+	CHECK(view.WarnCount == 1);
+	CHECK(view.ErrorCount == 1);
+	const auto& rows = view.Update(entries, "c NEedle", filters);
+	REQUIRE(rows.size() == 2);
+	CHECK(rows[0].Count == 2);
+	CHECK(rows[0].LastIndex == 2);
+	CHECK_FALSE(view.Contains(1));
+	CHECK(view.VisibleIndices() == std::vector<int>{ 0, 2, 3 });
+	CHECK(view.Update(entries, "c NEedle", filters).front().Count == 2);
+	filters.Collapse = false;
+	CHECK(view.Update(entries, "NEED", filters).size() == 4);
+	filters.Info = false;
+	CHECK(view.Update(entries, "", filters).size() == 2);
+	entries.erase(entries.begin(), entries.begin() + 4);
+	view.Reset();
+	view.CountLevels(entries);
+	REQUIRE(view.Update(entries, "", filters).size() == 1);
+	CHECK(view.Contains(0));
+	CHECK(view.InfoCount == 0);
+	CHECK(view.ErrorCount == 1);
+}
+
+TEST_CASE("Case-insensitive search handles repeated bytes, suffixes and short inputs") {
+	using Funke::CaseInsensitiveSearch;
+	CHECK(CaseInsensitiveSearch("").Contains(""));
+	CHECK(CaseInsensitiveSearch("aaaB").Contains("baaaaaab"));
+	CHECK(CaseInsensitiveSearch("abaBa").Contains("xabABaba"));
+	CHECK(CaseInsensitiveSearch("AB").Contains("baB"));
+	CHECK_FALSE(CaseInsensitiveSearch("longer").Contains("long"));
+	CHECK_FALSE(CaseInsensitiveSearch("aaaB").Contains("aaaaaaaa"));
+	CHECK(CaseInsensitiveSearch("Café").Contains("CAFé"));
+}
+
+TEST_CASE("Asset selection indexes follow edits and preserve clipboard order") {
+	Funke::AssetPathList paths;
+	std::vector<std::string> values;
+	for (int i = 0; i < 128; ++i) values.push_back("folder/item" + std::to_string(i));
+	paths.Set(values);
+	CHECK(paths.Contains("folder/item98"));
+	CHECK_FALSE(paths.Contains("folder/item"));
+	paths.Rename("folder/item98", "renamed");
+	CHECK_FALSE(paths.Contains("folder/item98"));
+	CHECK(paths.Contains("renamed"));
+	CHECK(paths.Values()[98] == "renamed");
+	CHECK(paths.Remove("renamed"));
+	CHECK_FALSE(paths.Contains("renamed"));
+	paths.Append("last");
+	CHECK(paths.Contains("last"));
+	CHECK(paths.Values().back() == "last");
+	paths.Set({"single"});
+	CHECK_FALSE(paths.Contains("last"));
+	CHECK(paths.Contains("single"));
+	paths.Set({});
+	CHECK(paths.Empty());
 }

@@ -9,6 +9,7 @@
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #include "Components/Graphics/ImageComponent.hpp"
 #include "Components/Graphics/Camera2DComponent.hpp"
+#include "Components/Graphics/PostProcessing2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
@@ -22,6 +23,8 @@
 #include "Components/UI/InspectorEventBinding.hpp"
 #include "Editor/EditorComponentRegistration.hpp"
 #include "Graphics/MeshAsset.hpp"
+#include "Graphics/Material.hpp"
+#include "Graphics/CustomShaderLibrary.hpp"
 #include "Editor/ImportedMaterialAssets.hpp"
 #include <unordered_set>
 #include "Components/Graphics/MeshRendererComponent.hpp"
@@ -29,6 +32,7 @@
 #include "Graphics/TextureManager.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/HierarchyDragData.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Inspector/PropertyDrawer.hpp"
@@ -226,6 +230,95 @@ namespace Funke {
 	}
 
 	// Camera2D properties flow through the auto-drawer.
+	void DrawPostProcessingInspector(std::span<const Entity> entities) {
+		using PP = PostProcessing2DComponent;
+		DrawPropertiesFor<PP>(entities);
+		ImGui::SeparatorText("Custom Effects");
+		if (entities.size() != 1) {
+			ImGui::TextDisabled("Select one camera to edit its effect list.");
+			return;
+		}
+		Entity entity = entities.front();
+		auto& pp = entity.GetComponent<PP>();
+		const auto count = pp.EffectCount();
+		auto change = [&](auto apply) {
+			PropertyDescriptor action;
+			action.Name = "CustomEffects";
+			action.DisplayName = "Custom Effects";
+			action.Type = PropertyType::String;
+			action.Get = [](const Entity& e) {
+				PropertyValue value;
+				value.Type = PropertyType::String;
+				value.StringValue = Json::Stringify(SceneManager::GetComponentRegistry().GetInfo<PP>()->serialize(e));
+				return value;
+			};
+			action.Set = [](Entity& e, const PropertyValue& value) {
+				SceneManager::GetComponentRegistry().GetInfo<PP>()->deserialize(e, Json::Parse(value.StringValue));
+			};
+			InspectorUndoRecorder::CaptureBefore(entities, action);
+			pp.CustomCount = static_cast<uint32_t>(count);
+			apply();
+			InspectorUndoRecorder::CaptureAfter(entities, action);
+			ImGuiUtils::MarkSelectionDirty(entities);
+		};
+		auto swapEffects = [&](size_t i, size_t j) {
+			std::swap(pp.CustomEffects[i], pp.CustomEffects[j]);
+			if (((pp.DisabledEffects >> i) ^ (pp.DisabledEffects >> j)) & 1u)
+				pp.DisabledEffects ^= (1u << i) | (1u << j);
+		};
+		for (size_t i = 0; i < count; ++i) {
+			ImGui::PushID(static_cast<int>(i));
+			PropertyDescriptor asset;
+			asset.Name = "Custom_" + std::to_string(i);
+			asset.DisplayName = "Effect " + std::to_string(i + 1);
+			asset.Type = PropertyType::AssetRef;
+			asset.Metadata.AssetKindFilter = AssetKind::Material;
+			asset.Get = [i](const Entity& e) {
+				PropertyValue value;
+				value.Type = PropertyType::AssetRef;
+				value.UIntValue = e.GetComponent<PP>().CustomEffects[i];
+				return value;
+			};
+			asset.Set = [i](Entity& e, const PropertyValue& value) {
+				MaterialLibrary::Invalidate(value.UIntValue);
+				e.GetComponent<PP>().CustomEffects[i] = value.UIntValue;
+			};
+			PropertyDrawer::Draw(entities, asset, asset.Name);
+			if (const auto id = pp.CustomEffects[i]) {
+				const auto* material = MaterialLibrary::Get(id);
+				const auto* shader = material ? CustomShaderLibrary::GetDescription(material->Shader) : nullptr;
+				if (!shader || shader->Target != ShaderTarget::PostProcess)
+					ImGui::TextWrapped("Invalid effect. Choose a material with a PostProcess shader.");
+			}
+			bool enabled = !(pp.DisabledEffects & (1u << i));
+			if (ImGui::Checkbox("Enabled", &enabled)) change([&] { pp.DisabledEffects ^= 1u << i; });
+			ImGui::SameLine();
+			ImGui::BeginDisabled(!i);
+			if (ImGui::SmallButton("Up")) change([&] { swapEffects(i, i - 1); });
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginDisabled(i + 1 == count);
+			if (ImGui::SmallButton("Down")) change([&] { swapEffects(i, i + 1); });
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			const bool remove = ImGui::SmallButton("Remove");
+			ImGui::PopID();
+			if (remove) {
+				change([&] {
+					for (size_t j = i + 1; j < count; ++j) swapEffects(j - 1, j);
+					pp.CustomEffects[--pp.CustomCount] = 0;
+					pp.DisabledEffects &= ~(1u << pp.CustomCount);
+				});
+				return;
+			}
+		}
+		ImGui::BeginDisabled(count == PP::MaxCustomEffects);
+		if (ImGui::Button("Add Effect")) change([&] { ++pp.CustomCount; });
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::TextDisabled("%zu / %zu", count, PP::MaxCustomEffects);
+	}
+
 	void DrawCamera2DInspector(std::span<const Entity> entities)
 	{
 		DrawPropertiesFor<Camera2DComponent>(entities);
@@ -258,12 +351,12 @@ namespace Funke {
 			for (std::size_t i = 0; i < bursts.size(); ++i) {
 				ImGui::PushID(static_cast<int>(i));
 				std::string label = "Burst " + std::to_string(i + 1);
-				const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+				const auto header = EditorUI::DrawFoldoutHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
 				ImGui::SameLine();
 				if (ImGui::SmallButton("-")) {
 					removeIndex = static_cast<int>(i);
 				}
-				if (open) {
+				if (header.BeginBody()) {
 					int count = static_cast<int>(bursts[i].Count);
 					ImGui::SetNextItemWidth(120.0f);
 					if (ImGuiUtils::IntField("Count", &count)) {
@@ -276,7 +369,7 @@ namespace Funke {
 						bursts[i].Interval = std::max(0.0f, interval);
 						ImGuiUtils::MarkSelectionDirty(entities);
 					}
-					ImGui::TreePop();
+					EditorUI::EndFoldout();
 				}
 				ImGui::PopID();
 			}
@@ -295,14 +388,16 @@ namespace Funke {
 			auto& sol = ps.ParticleSettings.ScaleOverLifetime;
 			bool solEnabled = sol.Enabled;
 			bool solChanged = false;
-			const bool solOpen = EditorUI::SectionHeader("Scale over Lifetime", false, &solEnabled, &solChanged);
-			if (solChanged) {
-				sol.Enabled = solEnabled;
-				ImGuiUtils::MarkSelectionDirty(entities);
-			}
-			if (solOpen) {
-				if (ImGuiUtils::DrawCurveEditor("ScaleOverLifetimeCurve", sol.Curve, sol.Enabled)) {
+			{
+				EditorUI::SectionScope solOpen{"Scale over Lifetime", false, &solEnabled, &solChanged};
+				if (solChanged) {
+					sol.Enabled = solEnabled;
 					ImGuiUtils::MarkSelectionDirty(entities);
+				}
+				if (solOpen) {
+					if (ImGuiUtils::DrawCurveEditor("ScaleOverLifetimeCurve", sol.Curve, sol.Enabled)) {
+						ImGuiUtils::MarkSelectionDirty(entities);
+					}
 				}
 			}
 
@@ -311,14 +406,16 @@ namespace Funke {
 			auto& col = ps.ParticleSettings.ColorOverLifetime;
 			bool colEnabled = col.Enabled;
 			bool colChanged = false;
-			const bool colOpen = EditorUI::SectionHeader("Color over Lifetime", false, &colEnabled, &colChanged);
-			if (colChanged) {
-				col.Enabled = colEnabled;
-				ImGuiUtils::MarkSelectionDirty(entities);
-			}
-			if (colOpen) {
-				if (ImGuiUtils::DrawGradientEditor("ColorOverLifetimeGradient", col.Gradient, col.Enabled)) {
+			{
+				EditorUI::SectionScope colOpen{"Color over Lifetime", false, &colEnabled, &colChanged};
+				if (colChanged) {
+					col.Enabled = colEnabled;
 					ImGuiUtils::MarkSelectionDirty(entities);
+				}
+				if (colOpen) {
+					if (ImGuiUtils::DrawGradientEditor("ColorOverLifetimeGradient", col.Gradient, col.Enabled)) {
+						ImGuiUtils::MarkSelectionDirty(entities);
+					}
 				}
 			}
 		}
@@ -339,12 +436,12 @@ namespace Funke {
 		for (std::size_t i = 0; i < bursts.size(); ++i) {
 			ImGui::PushID(static_cast<int>(i));
 			const std::string label = "Burst " + std::to_string(i + 1);
-			const bool open = ImGui::TreeNodeEx(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
+			const auto header = EditorUI::DrawFoldoutHeader(label.c_str(), ImGuiTreeNodeFlags_DefaultOpen);
 			ImGui::SameLine();
 			if (ImGui::SmallButton("-")) {
 				removeIndex = static_cast<int>(i);
 			}
-			if (open) {
+			if (header.BeginBody()) {
 				int count = static_cast<int>(bursts[i].Count);
 				ImGui::SetNextItemWidth(120.0f);
 				if (ImGuiUtils::IntField("Count", &count)) {
@@ -357,7 +454,7 @@ namespace Funke {
 					bursts[i].Interval = std::max(0.0f, interval);
 					ImGuiUtils::MarkSelectionDirty(entities);
 				}
-				ImGui::TreePop();
+				EditorUI::EndFoldout();
 			}
 			ImGui::PopID();
 		}
@@ -372,24 +469,28 @@ namespace Funke {
 
 		bool solEnabled = ps.ScaleOverLifetimeEnabled;
 		bool solChanged = false;
-		const bool solOpen = EditorUI::SectionHeader("Scale over Lifetime", false, &solEnabled, &solChanged);
-		if (solChanged) {
-			ps.ScaleOverLifetimeEnabled = solEnabled;
-			ImGuiUtils::MarkSelectionDirty(entities);
-		}
-		if (solOpen && ImGuiUtils::DrawCurveEditor("ScaleOverLifetimeCurve3D", ps.ScaleOverLifetime, ps.ScaleOverLifetimeEnabled)) {
-			ImGuiUtils::MarkSelectionDirty(entities);
+		{
+			EditorUI::SectionScope solOpen{"Scale over Lifetime", false, &solEnabled, &solChanged};
+			if (solChanged) {
+				ps.ScaleOverLifetimeEnabled = solEnabled;
+				ImGuiUtils::MarkSelectionDirty(entities);
+			}
+			if (solOpen && ImGuiUtils::DrawCurveEditor("ScaleOverLifetimeCurve3D", ps.ScaleOverLifetime, ps.ScaleOverLifetimeEnabled)) {
+				ImGuiUtils::MarkSelectionDirty(entities);
+			}
 		}
 
 		bool colEnabled = ps.ColorOverLifetimeEnabled;
 		bool colChanged = false;
-		const bool colOpen = EditorUI::SectionHeader("Color over Lifetime", false, &colEnabled, &colChanged);
-		if (colChanged) {
-			ps.ColorOverLifetimeEnabled = colEnabled;
-			ImGuiUtils::MarkSelectionDirty(entities);
-		}
-		if (colOpen && ImGuiUtils::DrawGradientEditor("ColorOverLifetimeGradient3D", ps.ColorOverLifetime, ps.ColorOverLifetimeEnabled)) {
-			ImGuiUtils::MarkSelectionDirty(entities);
+		{
+			EditorUI::SectionScope colOpen{"Color over Lifetime", false, &colEnabled, &colChanged};
+			if (colChanged) {
+				ps.ColorOverLifetimeEnabled = colEnabled;
+				ImGuiUtils::MarkSelectionDirty(entities);
+			}
+			if (colOpen && ImGuiUtils::DrawGradientEditor("ColorOverLifetimeGradient3D", ps.ColorOverLifetime, ps.ColorOverLifetimeEnabled)) {
+				ImGuiUtils::MarkSelectionDirty(entities);
+			}
 		}
 	}
 
@@ -432,6 +533,39 @@ namespace Funke {
 			ImGui::TextDisabled("%zu vertices, %zu nodes, %zu joints, %zu clip(s)", data->BindVertices.size(), data->Nodes.size(),
 				data->Joints.size(), data->Clips.size());
 		}
+
+		void DrawRootBonePicker(std::span<const Entity> entities)
+		{
+			if (entities.size() != 1) return;
+			auto& renderer = const_cast<Entity&>(entities[0]).GetComponent<SkinnedMeshRendererComponent>();
+			if (renderer.RootMotion == RootMotionMode::Off) return;
+			const MeshAsset* asset = MeshLibrary::Get(renderer.Model);
+			const SkinnedMeshData* data = asset ? asset->Skin.get() : nullptr;
+			if (!data || data->Nodes.empty()) return;
+			const int resolved = SkeletalAnimation::ResolveRootMotionNode(*data, renderer.RootMotionBone);
+			std::string preview = resolved >= 0 ? data->Nodes[static_cast<size_t>(resolved)].Name : std::string("(missing bone)");
+			if (renderer.RootMotionBone.empty()) preview = "Auto: " + (resolved >= 0 ? preview : std::string("none"));
+			if (EditorUI::BeginCombo("Pick Root Bone", preview.c_str())) {
+				if (ImGui::Selectable("Auto (top joint)", renderer.RootMotionBone.empty())) {
+					renderer.RootMotionBone.clear();
+					ImGuiUtils::MarkSelectionDirty(entities);
+				}
+				// Parents before children, indented by depth: the skeleton reads as a tree.
+				for (uint32_t node : data->NodeOrder) {
+					if (node >= data->Nodes.size()) continue;
+					int depth = 0;
+					for (int32_t parent = data->Nodes[node].Parent; parent >= 0 && depth < 64; parent = data->Nodes[static_cast<size_t>(parent)].Parent) ++depth;
+					const std::string& name = data->Nodes[node].Name;
+					char label[192];
+					std::snprintf(label, sizeof(label), "%*s%s##%u", depth * 2, "", name.c_str(), node);
+					if (ImGui::Selectable(label, !renderer.RootMotionBone.empty() && renderer.RootMotionBone == name)) {
+						renderer.RootMotionBone = name;
+						ImGuiUtils::MarkSelectionDirty(entities);
+					}
+				}
+				EditorUI::EndCombo();
+			}
+		}
 	} // namespace
 
     namespace {
@@ -442,7 +576,8 @@ namespace Funke {
             const uint64_t modelGuid = renderer.*modelField;
             const auto* asset = MeshLibrary::Get(modelGuid);
             if (!asset || asset->Materials.empty() || asset->Submeshes.empty()) return;
-            if (!EditorUI::SectionHeader("Model Materials", true)) return;
+            EditorUI::SectionScope section{"Model Materials", true};
+            if (!section) return;
             if (renderer.Material != 0) ImGui::TextDisabled("The Material field overrides all slots. Clear it to use these materials.");
             ImGui::BeginDisabled(renderer.Material != 0);
             std::unordered_set<uint32_t> used;
@@ -532,15 +667,20 @@ namespace Funke {
 	{
 		const auto* info = SceneManager::GetComponentRegistry().GetInfo<SkinnedMeshRendererComponent>();
 		if (!info || info->properties.empty()) return;
-		// The clip picker belongs to the Animation group, so the Optimization fields follow it.
+		// The clip picker belongs to the Animation group and the bone picker to Root Motion; Optimization follows them.
 		const std::span<const PropertyDescriptor> properties = info->properties;
-		const auto optimization = std::find_if(properties.begin(), properties.end(),
-			[](const PropertyDescriptor& descriptor) { return descriptor.Name == "CullingMode"; });
-		const size_t split = static_cast<size_t>(optimization - properties.begin());
-		PropertyDrawer::DrawAll(entities, properties.first(split), info->displayName);
+		auto indexOf = [&](const char* name) {
+			return static_cast<size_t>(std::find_if(properties.begin(), properties.end(),
+				[name](const PropertyDescriptor& descriptor) { return descriptor.Name == name; }) - properties.begin());
+		};
+		const size_t optimization = indexOf("CullingMode");
+		const size_t rootMotion = std::min(indexOf("RootMotion"), optimization);
+		PropertyDrawer::DrawAll(entities, properties.first(rootMotion), info->displayName);
 		DrawSkinnedClipPicker(entities);
+		PropertyDrawer::DrawAll(entities, properties.subspan(rootMotion, optimization - rootMotion), info->displayName);
+		DrawRootBonePicker(entities);
 		DrawModelMaterialSlots<SkinnedMeshRendererComponent>(entities, &SkinnedMeshRendererComponent::Model);
-		if (split < properties.size()) PropertyDrawer::DrawAll(entities, properties.subspan(split), info->displayName);
+		if (optimization < properties.size()) PropertyDrawer::DrawAll(entities, properties.subspan(optimization), info->displayName);
 	}
 
 	// MUST lock these fields: SliderComponent writes SizeDelta.x each frame and assumes fixed anchor/pivot geometry.
@@ -624,7 +764,7 @@ namespace Funke {
 		// AnchoredPosition + SizeDelta around the pivot in their head. Both
 		// AnchoredPosition and SizeDelta update so the authored representation
 		// stays self-consistent with whatever Position / Size shows above.
-		if (EditorUI::SectionHeader("Edges", false)) {
+		if (EditorUI::SectionScope section{"Edges", false}) {
 			ImGui::PushID("Edges");
 			ImGui::Indent(8.0f);
 
@@ -733,7 +873,7 @@ namespace Funke {
 				"Width alone suits a bar anchored to the top or bottom edge.");
 		}
 
-		if (EditorUI::SectionHeader("Anchors", true)) {
+		if (EditorUI::SectionScope section{"Anchors", true}) {
 			ImGui::PushID("Anchors");
 			ImGui::Indent(8.0f);
 
@@ -1091,7 +1231,8 @@ namespace Funke {
 		GetList&& getList, MutateAll&& mutate)
 	{
 		const std::string foldoutId = std::string(label) + "##" + idSuffix;
-		if (!EditorUI::SectionHeader(foldoutId.c_str(), true)) {
+		EditorUI::SectionScope section{foldoutId.c_str(), true};
+		if (!section) {
 			return;
 		}
 		if (entities.empty()) return;

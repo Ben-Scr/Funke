@@ -33,6 +33,9 @@ namespace Funke {
         b2BodyId CreateBody(EntityHandle nativeEntity, Scene& scene, BodyType bodyType);
         b2ShapeId CreateShape(EntityHandle nativeEntity, Scene& scene, b2BodyId bodyId, ShapeType shapeType, bool isSensor = false);
         CollisionBodyRef ResolveShape(b2ShapeId shapeId) const;
+        // Shape user data names the collider entity (+1, so entity 0 stays distinguishable from none).
+        static void* EncodeColliderEntity(EntityHandle entity);
+        static EntityHandle DecodeColliderEntity(void* userData);
 		bool OwnsBody(b2BodyId bodyId, const Scene& scene, EntityHandle entity) const;
 		FUNKE_API b2Counters GetResourceCounts() const;
         void UnregisterBodyBinding(b2BodyId bodyId);

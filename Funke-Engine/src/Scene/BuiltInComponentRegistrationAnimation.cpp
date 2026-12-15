@@ -13,15 +13,6 @@
 // Animator: keyframe clips and state machines over any component property.
 namespace Funke::BuiltInComponentRegistrationInternal {
 	namespace {
-		uint64_t ReadGuid(const Json::Value* v) {
-			if (!v) return 0;
-			if (v->IsNumber()) return v->AsUInt64Or(0);
-			const std::string text = v->AsStringOr();
-			uint64_t guid = 0;
-			const auto result = std::from_chars(text.data(), text.data() + text.size(), guid);
-			return result.ec == std::errc() ? guid : 0;
-		}
-
 		template <uint64_t AnimatorComponent::* Member>
 		PropertyDescriptor MakeAnimatorAssetRef(const char* name, const char* displayName, AssetKind kind, const char* tooltip) {
 			PropertyDescriptor desc;

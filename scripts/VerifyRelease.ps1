@@ -17,6 +17,10 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+# Any trusted signer is not enough: a test artifact signed by a locally trusted certificate must not pass.
+if ($RequireSignature -and -not $ExpectedPublisher -and -not $ExpectedSignerThumbprint) {
+    throw "Release signing is blocked: -RequireSignature needs -ExpectedPublisher or -ExpectedSignerThumbprint to pin the release signer."
+}
 $archive = (Resolve-Path -LiteralPath $ArchivePath).Path
 $checksum = (Resolve-Path -LiteralPath $ChecksumPath).Path
 

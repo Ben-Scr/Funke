@@ -44,11 +44,16 @@ PATCHES = (
         ),
     ),
     VendorPatch(
-        name="Box2D deterministic split-island candidate",
+        name="Box2D split-island tie-break and ordered proxy moves",
         submodule="External/box2d",
         pinned_commit="8c65dcb91a5e8fbce53492c169cb4460b53b0b54",
         patch_file="box2d-split-island-tie-break.patch",
         files=(
+            PatchedFile(
+                "src/dynamic_tree.c",
+                "07a1c7793dda7ccdedb3a0d8a66ec2e2add1f9c1",
+                "1af36ee09b793809179890b7e96508b06ddfc353",
+            ),
             PatchedFile(
                 "src/solver.c",
                 "03f0e80e71d6bf9d14b64b87e6bb39bfb466c8e6",
@@ -98,12 +103,17 @@ PATCHES = (
             PatchedFile(
                 "imgui.cpp",
                 "cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f",
-                "7c268e06a853d4521839136a320f409f0b1da075",
+                "698f395c6d2de91163ddf1285a7e04859b4c66dd",
             ),
             PatchedFile(
                 "imgui.h",
                 "c32a6baf15dea7332cffda09721d272a4a23f673",
-                "976a1bf1af4da3fbd0eae0e23c231e8e37811fda",
+                "8b503312ee76eee1b376c5c38d9ffa9e1d6df1d9",
+            ),
+            PatchedFile(
+                "imgui_draw.cpp",
+                "556fa795b8418b1d05ba8c0c40d05d67d1cb74ea",
+                "d7557a1be6fdc78a8c9af2649a195116b10d7d5a",
             ),
             PatchedFile(
                 "imgui_internal.h",
@@ -222,12 +232,13 @@ def validate_worktree_shape(
         )
 
 
-def check_apply(submodule: Path, patch_path: Path) -> None:
+def check_apply(submodule: Path, patch_path: Path, *filters: str) -> None:
     run_git(
         submodule,
         "apply",
         "--check",
         "--whitespace=error-all",
+        *filters,
         str(patch_path),
     )
 
@@ -257,7 +268,6 @@ def verify_one(spec: VendorPatch, mode: str, require_applied: bool) -> str:
         )
 
     actual_blobs = tuple(current_blob(submodule, file.path) for file in spec.files)
-    base_blobs = tuple(file.base_blob for file in spec.files)
     patched_blobs = tuple(file.patched_blob for file in spec.files)
     expected_paths = tuple(file.path for file in spec.files)
 
@@ -266,9 +276,13 @@ def verify_one(spec: VendorPatch, mode: str, require_applied: bool) -> str:
         run_git(submodule, "diff", "--check", "HEAD", "--")
         return "applied"
 
-    if actual_blobs == base_blobs:
-        validate_worktree_shape(spec, submodule, ())
-        check_apply(submodule, patch_path)
+    # Existing checkouts can already have an earlier, exact subset (e.g. Box2D's solver fix).
+    # Only skip whole files verified against their final blob. Any other edit still fails closed.
+    if all(actual in (file.base_blob, file.patched_blob) for actual, file in zip(actual_blobs, spec.files)):
+        applied = tuple(file.path for actual, file in zip(actual_blobs, spec.files) if actual == file.patched_blob)
+        validate_worktree_shape(spec, submodule, applied)
+        filters = [f"--exclude={path}" for path in applied]
+        check_apply(submodule, patch_path, *filters)
         if require_applied:
             raise VendorPatchError(
                 f"{spec.name} is reproducible but not applied in {spec.submodule}"
@@ -280,6 +294,7 @@ def verify_one(spec: VendorPatch, mode: str, require_applied: bool) -> str:
             submodule,
             "apply",
             "--whitespace=error-all",
+            *filters,
             str(patch_path),
         )
         applied_blobs = tuple(current_blob(submodule, file.path) for file in spec.files)

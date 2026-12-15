@@ -18,6 +18,7 @@ All of them need a **Transform 3D** and are listed under **Physics 3D** in the A
 | **Capsule Collider 3D** | Capsule with **Radius**, **Height** (end to end) and **Direction** (X/Y/Z). |
 | **Character Controller 3D** | An upright capsule for a walking player or NPC, moved by scripts with `Move`/`Jump` instead of forces: gravity, slopes, steps and moving platforms are handled in the fixed step. See [Character Controller 3D](#character-controller-3d). |
 | **Mesh Collider 3D** | Collides with a mesh: the entity's Mesh Renderer mesh, including its custom `.obj` mesh (**Use Mesh Renderer**), or its own **Custom Mesh** or primitive. **Convex** uses the convex hull. |
+| **Fixed Joint 3D** / **Hinge Joint 3D** / **Distance Joint 3D** | Connect this entity's body to another body or to the world. See [Joints](#joints). |
 
 Every collider also has **Center** (local offset), **Is Trigger**, **Friction** and **Bounciness**.
 
@@ -40,6 +41,39 @@ Dynamic bodies write their position and rotation back into the Transform 3D afte
 **Interpolate:** physics steps at the fixed tick rate (50 Hz by default), usually slower than the screen refreshes. With Interpolate on, a dynamic body's Transform 3D is blended between its last two physics steps every frame, before scripts run, so the body and a camera that follows it in `OnUpdate` move smoothly. The cost is one physics step of visual delay. Scripts read the blended pose; setting the position still teleports the body.
 
 Physics steps at the project's fixed tick rate (see `FunkeProject::PhysicsTickRate`). Steps longer than 1/60 s are split into several collision sub-steps.
+
+## Joints
+
+A joint connects **body A**, the body that holds the joint's entity (its Rigidbody 3D or collider, or a Rigidbody 3D ancestor), to **body B**, the body of **Connected Body**. An empty Connected Body attaches the joint to the world. Units: meters, radians in code (degrees in the inspector), newtons and newton-meters.
+
+| Component | What it does |
+|---|---|
+| **Fixed Joint 3D** | Glues body B to body A in the relative pose they have when the joint is built. |
+| **Hinge Joint 3D** | Body B turns around **Axis** (this entity's local frame) through the anchor, like a door. **Use Limits** with **Lower Angle** (-180..0°) and **Upper Angle** (0..180°), counted from the pose when the joint was built. **Use Motor** turns body B at **Motor Speed** (°/s in the inspector, rad/s in code) with at most **Max Motor Torque** (N·m; 0 leaves the motor without strength). |
+| **Distance Joint 3D** | Keeps the two anchors between **Min Distance** and **Max Distance** meters apart: a rope with Min 0, a rod with Min = Max. **Auto Max Distance** (on by default) measures Max Distance from the anchors when the joint is built. **Spring Frequency** (Hz, 0 = hard limits) and **Spring Damping** (ratio, 1 = critical) soften the limits. |
+
+Shared fields:
+
+- **Anchor**: the joint point in this entity's local frame, in meters. It is rotated with the entity but not scaled.
+- **Auto Connected Anchor**: pins body B's anchor where Anchor is when the joint is built. When it is off, **Connected Anchor** is given in Connected Body's local frame (meters, not scaled), or in world space without a Connected Body. Distance Joint 3D starts with it off, so with Connected Anchor (0, 0, 0) the rope ends at body B's origin (or the world origin).
+- **Collide Connected**: off by default, so the two jointed bodies pass through each other.
+
+Joints exist in play mode only. The physics world builds the Jolt constraint on the first fixed step where both bodies exist. Changing Connected Body, the anchors, Collide Connected, the hinge Axis or Auto Max Distance rebuilds it on the next step, from the bodies' poses at that moment. Limits, motor, distances and spring settings change the live joint without a rebuild. When a body is recreated (a collider or Rigidbody 3D field changed, the entity was disabled and enabled again), the joint is rebuilt on the new body. A joint whose entity has no physics body, whose Connected Body was destroyed, is disabled, has no physics body or belongs to the same body stays inactive and logs one `Physics3D` warning; it is built again once the partner is valid. Stopping play or changing scenes discards the world and all joints with it.
+
+In the 3D Editor View, the selected entity's joints are drawn in pink: a cross at each anchor, a line between them and the hinge axis. The runtime physics overlay draws every joint, grey while it is not built.
+
+```csharp
+var hinge = door.GetComponent<HingeJoint3D>()!;
+hinge.ConnectedBody = frame;
+hinge.Anchor = new Vector3(-0.5f, 0, 0);
+hinge.EnableLimit = true;
+hinge.UpperAngle = MathF.PI / 2;
+if (hinge.IsCreated) Log.Info($"Door at {hinge.JointAngle} rad, {hinge.JointSpeed} rad/s");
+```
+
+C#: `Joint3D` (`ConnectedBody`, `Anchor`, `ConnectedAnchor`, `AutoConfigureConnectedAnchor`, `CollideConnected`, read-only `IsCreated` and `ReactionForce`, the world-space force in N the joint applied to this entity's body in the last step), `FixedJoint3D` (+ `ReactionTorque`), `HingeJoint3D` (`Axis`, `EnableLimit`, `LowerAngle`, `UpperAngle`, `EnableMotor`, `MotorSpeed`, `MaxMotorTorque`, read-only `JointAngle`, `JointSpeed`, `MotorTorque`) and `DistanceJoint3D` (`AutoConfigureDistance`, `MinDistance`, `MaxDistance`, `SpringFrequency`, `SpringDamping`, read-only `CurrentDistance`).
+
+Not available: breakable joints (break force/torque), hinge springs or friction, position motors, slider, cone, six-DOF or ragdoll joints.
 
 ## Scripting
 
@@ -91,8 +125,8 @@ Velocity, forces and raycasts do nothing in edit mode. Scripts run their `OnFixe
 
 | Path | Contents |
 |---|---|
-| `Funke-Engine/src/Components/Physics3D/` | `Rigidbody3DComponent`, `Collider3DComponents` (plain data, no Jolt types) |
-| `Funke-Engine/src/Physics3D/PhysicsWorld3D.*` | One Jolt `PhysicsSystem` per scene: body sync, stepping, contact pairing, raycasts (Jolt is hidden behind a pimpl) |
+| `Funke-Engine/src/Components/Physics3D/` | `Rigidbody3DComponent`, `Collider3DComponents`, `Joint3DComponents` (plain data, no Jolt types) |
+| `Funke-Engine/src/Physics3D/PhysicsWorld3D.*` | One Jolt `PhysicsSystem` per scene: body sync, joint constraints, stepping, contact pairing, raycasts (Jolt is hidden behind a pimpl) |
 | `Funke-Engine/src/Physics3D/PhysicsSystem3D.*` | The scene system that owns the world in play mode (one of the standard scene systems) |
 | `Funke-Engine/src/Scene/BuiltInComponentRegistrationPhysics3D.cpp` | Inspector properties and JSON serialization |
 | `Funke-Engine/src/Scripting/ScriptBindingsPhysics3D.cpp` | C# bindings |
@@ -103,7 +137,7 @@ Jolt is compiled without any `JPH_*` feature defines (no debug renderer, profile
 ## Limitations
 
 - Non-convex mesh shapes are limited to static and kinematic bodies; dynamic bodies use a convex hull. Custom OBJ/glTF meshes and runtime meshes are supported as described in [3D](3D.md#custom-meshes).
-- The built-in 3D API does not expose joints. The [Character Controller 3D](#character-controller-3d) covers one basic walking player; its limits are listed there. Collision membership and the project layer matrix are supported, as are the masked ray/shape casts and overlaps described under [Shape casts and overlaps](#shape-casts-and-overlaps). Collider outlines are available in the 3D Editor View.
+- Only Fixed, Hinge and Distance joints exist, without break forces; see [Joints](#joints). The [Character Controller 3D](#character-controller-3d) covers one basic walking player; its limits are listed there. Collision membership and the project layer matrix are supported, as are the masked ray/shape casts and overlaps described under [Shape casts and overlaps](#shape-casts-and-overlaps). Collider outlines are available in the 3D Editor View.
 
 ## Collision membership and query masks
 

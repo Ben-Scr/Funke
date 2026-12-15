@@ -3,7 +3,7 @@
 namespace Funke {
 	class ScriptLanguageHost;
 
-	// Registered by ScriptHostRegistration.cpp; defined in ScriptBuiltInHosts.cpp.
+	// Registered by ScriptHostRegistration.cpp and defined in ScriptBuiltInHostsRuntime.cpp.
 	ScriptLanguageHost& GetManagedScriptLanguageHost();
 	ScriptLanguageHost& GetNativeScriptLanguageHost();
 }

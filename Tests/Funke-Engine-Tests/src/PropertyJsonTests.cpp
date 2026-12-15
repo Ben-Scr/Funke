@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "Inspector/PropertyJson.hpp"
+#include "Inspector/PropertyDescriptor.hpp"
 #include "Scene/Scene.hpp"
 
 #include <limits>
@@ -46,6 +47,42 @@ TEST_CASE("Property JSON rejects lossy types overflow and nonfinite values") {
 	out.Type = PropertyType::Graph;
 	CHECK_FALSE(PropertyJson::Encode(out, encoded, error));
 	CHECK(error == "unsupported_field_type");
+}
+
+TEST_CASE("Property JSON uses declared script collection types and rejects invalid rows atomically") {
+	PropertyDescriptor field;
+	PropertyValue decoded;
+	Json::Value encoded;
+	std::string error;
+	auto roundTrip = [&](const char* json) {
+		const auto input = Json::Parse(json);
+		REQUIRE(PropertyJson::Decode(field, input, decoded, error));
+		REQUIRE(PropertyJson::Encode(field, decoded, encoded, error));
+		CHECK(Json::Stringify(encoded) == Json::Stringify(input));
+	};
+	field.Type = PropertyType::StringList;
+	roundTrip(R"(["one","two\nthree"])");
+	field.Type = PropertyType::List;
+	field.Metadata.ListItemType = PropertyType::Int32;
+	roundTrip("[1,-3,14]");
+	CHECK_FALSE(PropertyJson::Decode(field, Json::Parse("[0,3.5]"), decoded, error));
+	CHECK(decoded.ListValue.size() == 3);
+	field.Metadata.ListItemType = PropertyType::None;
+	auto& column = field.Metadata.ListItemFields.emplace_back();
+	column.Name = "Health";
+	column.Type = PropertyType::UInt8;
+	roundTrip(R"([{"Health":4}])");
+	CHECK_FALSE(PropertyJson::Decode(field, Json::Parse(R"([{"Health":300}])"), decoded, error));
+	CHECK_FALSE(PropertyJson::Decode(field, Json::Parse(R"([{"Other":10}])"), decoded, error));
+	field.Metadata.ListItemFields.clear();
+	field.Metadata.ListItemType = PropertyType::Int32;
+	field.Type = PropertyType::NestedList;
+	roundTrip("[[1,2],[],[3]]");
+	CHECK_FALSE(PropertyJson::Decode(field, Json::Parse("[1,2]"), decoded, error));
+	field.Type = PropertyType::Dictionary;
+	roundTrip(R"([["a",3],["b",4]])");
+	CHECK_FALSE(PropertyJson::Decode(field, Json::Parse(R"([["a",2],["a",5]])"), decoded, error));
+	CHECK_FALSE(PropertyJson::Decode(field, Json::Parse("[[]]"), decoded, error));
 }
 
 TEST_CASE("Scene revisions advance for repeated dirty edits and never reset on save") {

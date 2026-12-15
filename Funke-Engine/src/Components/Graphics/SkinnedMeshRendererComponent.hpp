@@ -40,7 +40,23 @@ namespace Funke {
 		float HalfRateDistance = 20.0f;
 		float QuarterRateDistance = 40.0f;
 
+		// Moves the entity by the root bone's animated motion instead of showing it in the pose (also when an Animator
+		// plays the clips). Delivered in FixedUpdate.
+		RootMotionMode RootMotion = RootMotionMode::Off;
+		// Model node whose motion is extracted; empty = the skeleton's top joint.
+		std::string RootMotionBone;
+		// Extracted parts: horizontal movement, vertical movement, turning about +Y.
+		bool RootMotionXZ = true;
+		bool RootMotionY = false;
+		bool RootMotionYaw = false;
+
 		// Runtime state; not serialized, so every Play session starts fresh.
+		// Root motion played but not yet handed to a fixed step (model space), and the playback seconds it covers.
+		RootMotionDelta PendingRootMotion;
+		float PendingRootMotionTime = 0.0f;
+		// What the last fixed step handed out, in world space (Yaw in radians about +Y).
+		glm::vec3 RootMotionDeltaPosition{ 0.0f };
+		float RootMotionDeltaYaw = 0.0f;
 		float Time = 0.0f;
 		// Clip index being faded out, -1 = none.
 		int PreviousClip = -1;
@@ -67,6 +83,15 @@ namespace Funke {
 		bool AnimatorPoseValid = false;
 
 		AnimationCullingSettings GetCulling() const { return { CullingMode, DistanceRate, HalfRateDistance, QuarterRateDistance }; }
+		uint8_t GetRootMotionAxes() const {
+			if (RootMotion == RootMotionMode::Off) return 0;
+			return static_cast<uint8_t>((RootMotionXZ ? RootMotionAxis::XZ : 0) | (RootMotionY ? RootMotionAxis::Y : 0)
+				| (RootMotionYaw ? RootMotionAxis::Yaw : 0));
+		}
+		// The motion is extracted and someone gets it (Apply / Script), so it must keep flowing off screen.
+		bool DeliversRootMotion() const {
+			return (RootMotion == RootMotionMode::Apply || RootMotion == RootMotionMode::Script) && GetRootMotionAxes() != 0;
+		}
 	};
 
 }

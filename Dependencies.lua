@@ -17,6 +17,7 @@ IncludeDir["DotNet"] = "External/dotnet"
 IncludeDir["FunkeEngine"] = "Funke-Engine/src"
 IncludeDir["FunkeEngineLegacy"] = "Funke-Engine/src"
 IncludeDir["FunkeEditorRuntime"] = "Funke-EditorRuntime/src"
+IncludeDir["FunkeTooling"] = "Funke-Tooling/src"
 IncludeDir["Tracy"] = "External/tracy/public"
 
 local isWindowsTarget = os.target() == "windows"

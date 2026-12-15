@@ -1,6 +1,7 @@
 #include "Gui/ScriptEditorWindows.hpp"
 
 #include "Core/Application.hpp"
+#include "Core/Input.hpp"
 #include "Core/Log.hpp"
 #include "Gui/EditorUI.hpp"
 #include "Gui/EditorMenu.hpp"
@@ -133,13 +134,40 @@ namespace Funke {
 			ImGui::PushID(id);
 			++CurrentDepth().Ids;
 		}
+		float QueryWindowInput(int what) {
+			// Game scripts read input only while the Game View has focus, which this window's focus rules out.
+			const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+			const int argument = what & 0xFFFF;
+			const int slot = argument >> 8;
+			switch (static_cast<EditorGuiInputQuery>(what & static_cast<int>(EditorGuiInputQuery::KindMask))) {
+			case EditorGuiInputQuery::Key:
+				return focused && Input::GetKey(static_cast<KeyCode>(argument)) ? 1.0f : 0.0f;
+			case EditorGuiInputQuery::MouseButton:
+				return focused && Input::GetMouse(static_cast<MouseButton>(argument)) ? 1.0f : 0.0f;
+			case EditorGuiInputQuery::GamepadConnected:
+				return Input::IsGamepadConnected(argument) ? 1.0f : 0.0f;
+			case EditorGuiInputQuery::GamepadButton:
+				return focused && Input::GetGamepadButton(static_cast<GamepadButton>(argument & 0xFF), slot) ? 1.0f : 0.0f;
+			case EditorGuiInputQuery::GamepadAxis:
+				return focused ? Input::GetGamepadAxis(static_cast<GamepadAxis>(argument & 0xFF), slot) : 0.0f;
+			default:
+				return 0.0f;
+			}
+		}
+
 		float Query(int what) {
+			const bool pointerOver = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)
+				&& ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
 			switch (static_cast<EditorGuiQuery>(what)) {
 			case EditorGuiQuery::IsPlaying: return Application::GetIsPlaying() ? 1.0f : 0.0f;
 			case EditorGuiQuery::AvailableWidth: return ImGui::GetContentRegionAvail().x;
 			case EditorGuiQuery::LineHeight: return ImGui::GetFrameHeight();
+			case EditorGuiQuery::WindowFocused: return ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) ? 1.0f : 0.0f;
+			case EditorGuiQuery::MouseDeltaX: return pointerOver ? ImGui::GetIO().MouseDelta.x : 0.0f;
+			case EditorGuiQuery::MouseDeltaY: return pointerOver ? ImGui::GetIO().MouseDelta.y : 0.0f;
+			case EditorGuiQuery::MouseWheel: return pointerOver ? ImGui::GetIO().MouseWheel : 0.0f;
 			}
-			return 0.0f;
+			return QueryWindowInput(what);
 		}
 
 		const EditorGuiBackend k_Backend{ &Text, &Button, &Toggle, &Slider, &VerticalSlider, &FloatField, &TextField,
@@ -213,6 +241,10 @@ namespace Funke {
 			return;
 		}
 		m_Open.push_back(type);
+		// A layout restored in the same frame must not drop a window opened before it applies.
+		if (m_PendingLayoutOpen && std::find(m_PendingLayoutOpen->begin(), m_PendingLayoutOpen->end(), type) == m_PendingLayoutOpen->end()) {
+			m_PendingLayoutOpen->push_back(type);
+		}
 		Save();
 	}
 

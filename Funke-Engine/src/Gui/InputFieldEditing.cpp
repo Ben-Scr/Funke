@@ -4,6 +4,7 @@
 #include "Components/UI/ScrollbarComponent.hpp"
 #include "Core/Input.hpp"
 #include "Graphics/Text/Font.hpp"
+#include "Graphics/Text/GraphemeBreak.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
 #include "Graphics/Text/TextShaping.hpp"
@@ -48,18 +49,31 @@ namespace Funke::InputFieldEditing {
 			return n;
 		}
 
+		int PrevCaretStop(std::string_view s, int byteIdx) {
+			if (byteIdx <= 0) return 0;
+			return static_cast<int>(Graphemes::PreviousBoundary(s, static_cast<size_t>(byteIdx)));
+		}
+
+		int NextCaretStop(std::string_view s, int byteIdx) {
+			if (byteIdx < 0) return 0;
+			return static_cast<int>(Graphemes::NextBoundary(s, static_cast<size_t>(byteIdx)));
+		}
+
+		// One '*' per visible character (grapheme cluster), so "e" + accent or a ZWJ emoji is one star.
 		std::string MaskTextForSecret(std::string_view src) {
-			std::string out;
-			out.reserve(src.size());
+			return std::string(Graphemes::Count(src, 0, src.size()), '*');
+		}
+
+		int SecretMaskByte(std::string_view text, int byteIdx) {
+			if (byteIdx <= 0) return 0;
+			return static_cast<int>(Graphemes::Count(text, 0, std::min(static_cast<size_t>(byteIdx), text.size())));
+		}
+
+		int ByteFromSecretMaskByte(std::string_view text, int maskByte) {
 			int idx = 0;
-			const int n = static_cast<int>(src.size());
-			while (idx < n) {
-				int len = Utf8CodepointLength(src, idx);
-				if (len <= 0) break;
-				out.push_back('*');
-				idx += len;
-			}
-			return out;
+			const int n = static_cast<int>(text.size());
+			for (int count = 0; idx < n && count < maskByte; ++count) idx = NextCaretStop(text, idx);
+			return idx;
 		}
 
 		// ── ContentType filtering ───────────────────────────────────
@@ -188,6 +202,9 @@ namespace Funke::InputFieldEditing {
 			int hi = lo;
 			while (lo > 0 && isWord(lo - 1)) --lo;
 			while (hi < n && isWord(hi)) ++hi;
+			// A mark on a space or punctuation belongs to it: never end the selection inside a character.
+			if (!Graphemes::IsBoundary(field.Text, static_cast<size_t>(lo))) lo = PrevCaretStop(field.Text, lo);
+			if (!Graphemes::IsBoundary(field.Text, static_cast<size_t>(hi))) hi = NextCaretStop(field.Text, hi);
 			field.SelectionAnchorBytePos = lo;
 			field.CaretBytePos = hi;
 		}
@@ -280,22 +297,22 @@ namespace Funke::InputFieldEditing {
 			ClampCaret(field);
 		}
 
-		// Backspace = delete selection if any, else codepoint left of caret.
+		// Backspace = delete selection if any, else the whole character (grapheme cluster) left of the caret.
 		void BackspaceOnce(InputFieldComponent& field) {
 			if (HasSelection(field)) { DeleteSelection(field); return; }
 			if (field.CaretBytePos <= 0) return;
-			const int prev = Utf8PrevByte(field.Text, field.CaretBytePos);
+			const int prev = PrevCaretStop(field.Text, field.CaretBytePos);
 			field.Text.erase(prev, field.CaretBytePos - prev);
 			field.CaretBytePos = prev;
 			field.SelectionAnchorBytePos = prev;
 		}
 
-		// Forward delete = selection or codepoint right of caret.
+		// Forward delete = selection or the whole character (grapheme cluster) right of the caret.
 		void DeleteOnce(InputFieldComponent& field) {
 			if (HasSelection(field)) { DeleteSelection(field); return; }
 			const int n = static_cast<int>(field.Text.size());
 			if (field.CaretBytePos >= n) return;
-			const int next = Utf8NextByte(field.Text, field.CaretBytePos);
+			const int next = NextCaretStop(field.Text, field.CaretBytePos);
 			field.Text.erase(field.CaretBytePos, next - field.CaretBytePos);
 		}
 
@@ -482,7 +499,7 @@ namespace Funke::InputFieldEditing {
 			const int caretInLine = std::clamp(field.CaretBytePos, ls, le) - ls;
 			std::string_view lineView{ field.Text.data() + ls, static_cast<size_t>(le - ls) };
 
-			// Secret single-line fields render a 1-char-per-codepoint mask; measure that
+			// Secret single-line fields render one '*' per grapheme; measure that
 			// so the scroll matches the masked glyph advances.
 			std::string maskBuffer;
 			std::string_view measureView = lineView;
@@ -490,15 +507,7 @@ namespace Funke::InputFieldEditing {
 			if (field.IsSecret && !field.Multiline && !lineView.empty()) {
 				maskBuffer = MaskTextForSecret(lineView);
 				measureView = maskBuffer;
-				int idx = 0;
-				int cp = 0;
-				while (idx < caretInLine) {
-					int len = Utf8CodepointLength(field.Text, idx);
-					if (len <= 0) break;
-					idx += len;
-					++cp;
-				}
-				caretMeasureByte = cp;
+				caretMeasureByte = SecretMaskByte(lineView, caretInLine);
 			}
 
 			// Where the caret is drawn (bidi-aware), not how much text precedes it.
@@ -649,20 +658,8 @@ namespace Funke::InputFieldEditing {
 
 			if (!field.IsSecret) return byteInMeasure;
 
-			// Mask bytes correspond 1:1 to field.Text codepoints, so
-			// walk that many codepoints in field.Text to land on the
-			// matching byte offset.
-			int idx = 0;
-			int count = 0;
-			const int targetCount = byteInMeasure;
-			const int n = static_cast<int>(field.Text.size());
-			while (idx < n && count < targetCount) {
-				int len = Utf8CodepointLength(field.Text, idx);
-				if (len <= 0) break;
-				idx += len;
-				++count;
-			}
-			return idx;
+			// Mask bytes correspond 1:1 to field.Text grapheme clusters.
+			return ByteFromSecretMaskByte(field.Text, byteInMeasure);
 		}
 
 		void ApplyInputFieldVisuals(entt::registry& registry, const InputFieldComponent& field)

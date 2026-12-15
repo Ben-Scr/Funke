@@ -60,6 +60,8 @@ Requirements: Python 3.10+, CMake, Ninja, the Android SDK with build-tools and t
 | `backgroundAudio` | `true` declares the foreground media service (and its permissions) that `Audio.PlayInBackground` uses to keep playing with the app in the background. |
 | `notifications` | `true` declares what [`Notifications`](../Scripting/Scripting.md#what-scripts-can-do-the-api) needs: the alarm receiver, which also restores scheduled reminders after a reboot or an app update, and the `POST_NOTIFICATIONS` and `RECEIVE_BOOT_COMPLETED` permissions. |
 | `deepLinks` | Links that open the app, comma separated; scripts read them with [`DeepLinks.TryTakeOpened`](../Scripting/Scripting.md#what-scripts-can-do-the-api). `kompass` claims every `kompass://` link, `kompass://checkin` only that host, and a path narrows the match further (`android:pathPrefix`). `https://example.com/app` declares a verified App Link, which needs the site's `/.well-known/assetlinks.json`. A scheme must be lowercase; an entry with a query fails the build. |
+| `location` | `precise` (or `true`) declares `ACCESS_FINE_LOCATION` and `ACCESS_COARSE_LOCATION` for [`GeoLocation`](../Scripting/Scripting.md#what-scripts-can-do-the-api); `approximate` only the coarse one. |
+| `biometrics` | `true` declares `USE_BIOMETRIC` for `Biometrics.Authenticate` (fingerprint, face or device PIN prompt). |
 | `permissions` | Extra manifest permissions, comma separated. Bare names get the `android.permission.` prefix; `:N` adds `maxSdkVersion`. A music player reading the phone's songs uses `READ_MEDIA_AUDIO, READ_EXTERNAL_STORAGE:32` and asks at runtime with `Application.RequestPermission`. |
 | `versionCode` | Integer version for stores; derived from the project version when empty. |
 | `aot` | `true` / `false`: precompile C# scripts ahead of time (see below). Empty = on for Release, off for Development. |
@@ -216,8 +218,8 @@ The desktop player hosts .NET through `hostfxr`, which only exists on Windows, m
 
 Limitations on these platforms:
 
-- Culture-sensitive formatting uses invariant rules (no ICU data is shipped).
-- iOS and Web run scripts in the interpreter, which is slower than the desktop JIT. Android Release builds run precompiled (AOT) code, Development builds Mono's JIT, which produces noticeably slower code than the desktop runtime.
+- No ICU data is shipped, so the current culture is invariant: formatting and parsing use invariant rules (`double.Parse("1,5")` gives 15), string sorting and culture comparisons are ordinal, and `new CultureInfo("de-DE")` throws `CultureNotFoundException`. Use `CultureInfo.InvariantCulture` for anything that is saved, sent or parsed. `SaveData`, `PlayerPrefs` and System.Text.Json give the same data as on the desktop; `SaveData` writes LF line endings here and CRLF on Windows, and either form loads on every platform.
+- iOS and Web run scripts in the interpreter, which is slower than the desktop JIT. Android Release builds run precompiled (AOT) code, Development builds Mono's JIT, which produces noticeably slower code than the desktop runtime. On the Web, measured with Chrome on a desktop CPU, a script update that moves a transform costs about 1.1 µs per entity (desktop: 0.27 µs), arithmetic and engine calls take about 5 times as long as on the desktop, allocation about 17 times and System.Text.Json about 28 times. Android and iOS have not been measured yet. See [Mono interpreter measurements](../Scripting/Mono-Interpreter-Measurements-2026-12.md) for budgets and the benchmark fixture.
 - Hot reload is an editor feature and does not apply. On Android and iOS the game assembly is loaded into the default load context, because Mono only uses AOT code for non-collectible assemblies. Extra DLLs next to the game assembly (NuGet dependencies) are still found.
 
 ## Writing a platform package

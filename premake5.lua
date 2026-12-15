@@ -32,6 +32,16 @@ for _, language in ipairs(FunkeScriptLanguages) do
     }
 end
 
+-- Runtime features (Funke.TextShaping), key "features": left out like a language, by a -no<option> id suffix.
+FunkeRuntimeFeatures = json.decode(io.readfile(path.join(ROOT_DIR, "Funke-Engine/EngineModules.json"))).features
+for _, feature in ipairs(FunkeRuntimeFeatures) do
+    newoption
+    {
+        trigger = "without-" .. feature.option,
+        description = "Build a runtime variant without the " .. feature.id .. " runtime feature (isolated workspace under premake/generated/variant-*)."
+    }
+end
+
 local function ResolveFunkeEngineVariant()
     local byId = {}
     for _, featureModule in ipairs(FunkeFeatureModules) do
@@ -54,6 +64,10 @@ local function ResolveFunkeEngineVariant()
     for _, language in ipairs(FunkeScriptLanguages) do
         language.Enabled = not _OPTIONS["without-" .. language.option]
         if not language.Enabled then languageSuffix = languageSuffix .. "-no" .. language.option end
+    end
+    for _, feature in ipairs(FunkeRuntimeFeatures) do
+        feature.Enabled = not _OPTIONS["without-" .. feature.option]
+        if not feature.Enabled then languageSuffix = languageSuffix .. "-no" .. feature.option end
     end
     if languageSuffix == "" then return worldId end
     return (worldId or "v2-all") .. languageSuffix
@@ -85,6 +99,15 @@ function IsFunkeScriptLanguageEnabled(languageName)
         end
     end
     error("Unknown script language '" .. tostring(languageName) .. "'")
+end
+
+function IsFunkeRuntimeFeatureEnabled(featureId)
+    for _, feature in ipairs(FunkeRuntimeFeatures) do
+        if feature.id == featureId then
+            return feature.Enabled
+        end
+    end
+    error("Unknown runtime feature '" .. tostring(featureId) .. "'")
 end
 
 function IsFunkeFeatureModuleEnabled(moduleId)
@@ -250,7 +273,7 @@ newoption
 
 -- The engine has exactly one graphics backend (WebGPU via Dawn); the
 -- runtime D3D12/Vulkan/Metal choice underneath Dawn is selected by Dawn
--- itself based on the adapter request in WebGPUApi.cpp::RequestAdapterSync.
+-- itself based on the adapter request in WebGPUApiDevice.cpp::RequestAdapterSync.
 
 -- Controls whether development configurations offer profiler support; Dist is always stripped.
 FunkeProfiler = {}
@@ -336,6 +359,7 @@ local function ResolveFunkeModules()
     modules.Physics3D = modules.Physics and modules.ThreeD and IsFunkeFeatureModuleEnabled("Funke.Physics3D")
     modules.CSharp = modules.Scripting and IsFunkeScriptLanguageEnabled("csharp")
     modules.Bolt = modules.Scripting and IsFunkeScriptLanguageEnabled("bolt")
+    modules.TextShaping = modules.Render and IsFunkeRuntimeFeatureEnabled("Funke.TextShaping")
 
     return modules
 end
@@ -376,6 +400,16 @@ Dependency.EditorRuntimeCommon = MergeDependencySets(
     },
     Dependency.EngineSelectedModules,
     FunkeModules.Editor and Dependency.EngineCoreEditor or nil
+)
+
+-- Editor-side tools (project creation, package builds, Editor Bridge); Funke-Runtime stays on EditorRuntimeCommon.
+Dependency.ToolingCommon = MergeDependencySets(
+    {
+        IncludeDirs = { "%{IncludeDir.FunkeTooling}" },
+        DependsOn = { "Funke-Tooling" },
+        Links = { "Funke-Tooling" }
+    },
+    Dependency.EditorRuntimeCommon
 )
 
 -- Picks the EnTT entity/version bit-split from the active project's
@@ -522,6 +556,7 @@ function GetFunkeModuleDefines()
         "FUNKE_WITH_PHYSICS3D=" .. (FunkeModules.Physics3D and "1" or "0"),
         "FUNKE_WITH_CSHARP=" .. (FunkeModules.CSharp and "1" or "0"),
         "FUNKE_WITH_BOLT=" .. (FunkeModules.Bolt and "1" or "0"),
+        "FUNKE_WITH_TEXTSHAPING=" .. (FunkeModules.TextShaping and "1" or "0"),
         "FUNKE_ENTITY_BITS=" .. tostring(GetFunkeEntityBits()),
         -- Shrink magic_enum's default reflection window [-128, 127] -> [-1, 64].
         -- All engine-side reflected enums are small `enum class : uint8_t`
@@ -757,6 +792,14 @@ end
 -- subdirectories with /MDd vs /MD runtime selection respectively. Linking
 -- the wrong-config lib into an /MDd Debug engine produces LNK2038
 -- "RuntimeLibrary" + "_ITERATOR_DEBUG_LEVEL" mismatch errors.
+--
+-- Dist is what games ship. On Windows it links the Vulkan-free Dawn from
+-- External/dawn/build-lean (D3D12 + D3D11 + Null; scripts/dawn/SetupDawn.bat),
+-- ~1 MB less engine code in Dist; Debug/Release keep Vulkan so the editor can test it.
+-- Without that build Dist falls back to the full Dawn.
+FunkeDawnLeanDist = os.target() == "windows"
+    and os.isfile(path.join(ROOT_DIR, "External/dawn/build-lean/src/dawn/native/Release/webgpu_dawn.lib"))
+
 function ApplyDawnLibDirs(rootRelPrefix)
     local p = rootRelPrefix or "../"
     filter "configurations:Debug"
@@ -764,7 +807,8 @@ function ApplyDawnLibDirs(rootRelPrefix)
     filter "configurations:Release"
         libdirs { p .. "External/dawn/build/src/dawn/native/Release" }
     filter "configurations:Dist"
-        libdirs { p .. "External/dawn/build/src/dawn/native/Release" }
+        libdirs { p .. (FunkeDawnLeanDist and "External/dawn/build-lean" or "External/dawn/build") .. "/src/dawn/native/Release" }
+        if FunkeDawnLeanDist then defines { "FNK_DAWN_NO_VULKAN" } end
     filter {}
     -- Single-config generators (Make / Ninja — i.e. the Linux + macOS builds,
     -- and CI) emit the lib straight into .../native/ with no per-config
@@ -1055,6 +1099,9 @@ end
 -- resolution can see it.
 if FunkeModules.Editor or FunkeModules.FullCompatibility then
     include "Funke-EditorRuntime"
+    if not FunkeVariantRoot then
+        include "Funke-Tooling"
+    end
 end
 
 if FunkeModules.Editor and not FunkeVariantRoot then

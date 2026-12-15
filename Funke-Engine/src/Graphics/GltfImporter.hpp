@@ -23,5 +23,10 @@ namespace Funke {
 	FUNKE_API bool ParseGltf(std::span<const uint8_t> bytes, const GltfExternalReader& readExternal, MeshAsset& outAsset,
 		std::string* outError = nullptr);
 
+	// Static default scene. The prefab and per-mesh assets must live beside the source for relative URIs.
+	using GltfBeforeWrite = std::function<bool(const std::vector<std::string>& paths)>;
+	FUNKE_API bool ImportGltfPrefab(const std::string& source, const std::string& destination, std::string& error,
+		const GltfBeforeWrite& beforeWrite = {});
+
 	FUNKE_API bool DecodeBase64(std::string_view text, std::vector<uint8_t>& outBytes);
 }

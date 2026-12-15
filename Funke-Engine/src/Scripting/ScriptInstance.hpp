@@ -52,11 +52,16 @@ namespace Funke {
 			return shared ? *shared : empty;
 		}
 		void SetClassName(const std::string& name) {
-			if (&name != &GetClassName()) m_ClassName = name;
+			if (&name != &GetClassName()) { m_ClassName = name; m_DataComponentEntry = -1; }
 		}
 
+		// Cached by ScriptSystem: -1 unknown, 1 = this entry only lists a C# data component (IComponent) for the
+		// Inspector and never becomes a script, 0 = a script. Reset whenever the name or the bound state changes.
+		int8_t GetDataComponentEntryCache() const { return m_DataComponentEntry; }
+		void SetDataComponentEntryCache(int8_t value) { m_DataComponentEntry = value; }
+
 		void Bind(EntityHandle entity) { m_Entity = entity; m_IsBound = true; }
-		void Unbind() { m_Entity = entt::null; m_IsBound = false; m_HasStarted = false; m_HasEnabled = false; m_GCHandle = 0; m_BoltState = 0; m_NativePtr = nullptr; m_CallbackMask = k_CallbackMaskUnknown; }
+		void Unbind() { m_Entity = entt::null; m_IsBound = false; m_HasStarted = false; m_HasEnabled = false; m_GCHandle = 0; m_BoltState = 0; m_NativePtr = nullptr; m_CallbackMask = k_CallbackMaskUnknown; m_DataComponentEntry = -1; }
 		bool IsBound() const { return m_IsBound; }
 		EntityHandle GetEntity() const { return m_Entity; }
 
@@ -94,6 +99,7 @@ namespace Funke {
 		bool m_IsBound = false;
 		bool m_HasStarted = false;
 		bool m_HasEnabled = false;
+		int8_t m_DataComponentEntry = -1;
 		ScriptType m_Type = ScriptType::Unknown;
 		uint32_t m_GCHandle = 0;
 		uint32_t m_CallbackMask = k_CallbackMaskUnknown;

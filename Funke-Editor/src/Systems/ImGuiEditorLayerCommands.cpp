@@ -16,6 +16,7 @@
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
 #include "Gui/ImGuiContextLayer.hpp"
+#include "Gui/ImGuiUtils.hpp"
 #include "Project/BuildPlatformSupport.hpp"
 #include "Project/FunkeBuildProfile.hpp"
 #include "Project/ProjectManager.hpp"
@@ -44,32 +45,12 @@ namespace Funke {
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+		const float barPadding = ImGui::GetStyle().FramePadding.y + std::round(ImGui::GetFontSize() * 0.48f);
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, barPadding));
 		ImGui::Begin("EditorDockspace", nullptr, flags);
-		ImGui::PopStyleVar(3);
+		ImGui::PopStyleVar(4);
 
-		{
-			const float padY = 6.0f;
-			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
-			ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, padY));
-			ImGui::BeginChild("##EditorToolbar", ImVec2(0.0f, ImGui::GetFrameHeight() + padY * 2.0f),
-				ImGuiChildFlags_AlwaysUseWindowPadding,
-				ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
-			ImGui::PopStyleVar(2);
-			ImGui::PopStyleColor();
-			const ImVec2 wp = ImGui::GetWindowPos();
-			const ImVec2 ws = ImGui::GetWindowSize();
-			ImGui::GetWindowDrawList()->AddLine(ImVec2(wp.x, wp.y + ws.y - 1.0f), ImVec2(wp.x + ws.x, wp.y + ws.y - 1.0f),
-				ImGui::GetColorU32(ImGuiCol_Border));
-
-			ImGui::BeginDisabled(m_BuildState > 0 || m_ReserializeState > 0);
-			RenderToolbarLeft();
-			RenderToolbar();
-			ImGui::EndDisabled();
-			ImGui::EndChild();
-		}
-
-		const float statusBarH = std::round(ImGui::GetFrameHeight() + 6.0f);
+		const float statusBarH = std::round(ImGui::GetFrameHeight() + 4.0f);
 		ImGuiID dockspaceId = ImGui::GetID("FunkeEditorDockspace");
 		// The spacing before the status bar child counts too, or the bar is pushed below the window.
 		const float reservedBelow = statusBarH + ImGui::GetStyle().ItemSpacing.y;
@@ -127,7 +108,6 @@ namespace Funke {
 	}
 
 	void ImGuiEditorLayer::RenderMainMenu(Scene& scene) {
-		using Icon = EditorMenu::Icon;
 		const bool canUseEditorCommands = !Application::GetIsPlaying();
 		if (canUseEditorCommands && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_K)) {
 			m_OpenCommandPalette = true;
@@ -138,6 +118,47 @@ namespace Funke {
 			return;
 		}
 
+		const float font = ImGui::GetFontSize();
+		const float frameH = ImGui::GetFrameHeight();
+		const float y = std::floor((ImGui::GetCurrentWindow()->MenuBarHeight - frameH) * 0.5f);
+		ImGui::SetCursorPos(ImVec2(std::round(font * 0.8f), y));
+		const float side = std::round(ImGui::GetFontSize() * 1.2f);
+		if (const auto logo = EditorIcons::Get("funke_brand", 128)) {
+			const ImVec2 pos = ImGui::GetCursorScreenPos();
+			const float top = pos.y + std::floor((ImGui::GetFrameHeight() - side) * 0.5f);
+			ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(logo), ImVec2(pos.x, top),
+				ImVec2(pos.x + side, top + side), ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(ImGuiCol_Text));
+			ImGui::Dummy(ImVec2(side, ImGui::GetFrameHeight()));
+			ImGui::SameLine(0.0f, font);
+		}
+
+		const bool compact = ImGui::GetWindowWidth() < font * 31.0f;
+		if (!compact || ImGui::BeginMenu("Menu")) {
+			RenderCommandMenus(scene, canUseEditorCommands);
+			if (compact) ImGui::EndMenu();
+		}
+		RenderToolbar();
+
+		const float remaining = ImGui::GetWindowWidth() - ImGui::GetCursorPosX() - font;
+		if (canUseEditorCommands && remaining >= frameH) {
+			const char* label = "Search commands";
+			const float width = ImGui::CalcTextSize(label).x + font * 2.8f;
+			const bool full = remaining >= width;
+			ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - font - (full ? width : frameH), y));
+			if (full) {
+				if (EditorUI::IconTextButton("search", label, EditorUI::ButtonVariant::Ghost, ImVec2(width, frameH)))
+					m_OpenCommandPalette = true;
+			}
+			else if (EditorUI::IconButton("##SearchCommands", "search", nullptr)) {
+				m_OpenCommandPalette = true;
+			}
+			EditorUI::Tooltip(EditorShortcuts::k_CommandPaletteLabel);
+		}
+		ImGui::EndMenuBar();
+	}
+
+	void ImGuiEditorLayer::RenderCommandMenus(Scene& scene, bool canUseEditorCommands) {
+		using Icon = EditorMenu::Icon;
 
 		if (ImGui::BeginMenu("Application")) {
 			if (EditorMenu::Item(Icon::Save, "Save Scene", EditorShortcuts::k_SaveLabel, false, !Application::GetIsPlaying())) {
@@ -259,30 +280,35 @@ namespace Funke {
 			ImGui::EndDisabled();
 			ImGui::EndMenu();
 		}
-
-		ImGui::EndMenuBar();
 	}
 
-	void ImGuiEditorLayer::RenderToolbarLeft() {
-		ImGui::AlignTextToFramePadding();
+	void ImGuiEditorLayer::RenderScenePath(float maxWidth) {
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
 		Scene* scene = GetContextScene();
-		if (project) {
-			ImGui::TextDisabled("%s", project->Name.c_str());
+		if (!scene && !project) return;
+
+		const float font = ImGui::GetFontSize();
+		const float marker = scene && scene->IsDirty() ? font : 0.0f;
+		float room = std::max(1.0f, maxWidth - marker);
+		ImGui::AlignTextToFramePadding();
+		if (project && (!scene || room >= font * 10.0f)) {
+			const std::string name = ImGuiUtils::Ellipsize(project->Name, scene ? room * 0.4f : room);
+			ImGui::TextDisabled("%s", name.c_str());
 			if (scene) {
-				ImGui::SameLine(0.0f, 6.0f);
-				ImGui::TextDisabled("/");
-				ImGui::SameLine(0.0f, 6.0f);
+				ImGui::SameLine(0.0f, font * 0.3f);
+				const ImVec2 pos = ImGui::GetCursorScreenPos();
+				ImGui::RenderArrow(ImGui::GetWindowDrawList(), ImVec2(pos.x, pos.y + (ImGui::GetFrameHeight() - font) * 0.5f),
+					ImGui::GetColorU32(ImGuiCol_TextDisabled), ImGuiDir_Right);
+				ImGui::Dummy(ImVec2(font, font));
+				ImGui::SameLine(0.0f, font * 0.3f);
+				room -= ImGui::CalcTextSize(name.c_str()).x + font * 1.6f;
 			}
 		}
 		if (scene) {
-			const bool dirty = scene->IsDirty();
-			ImGui::TextUnformatted(scene->GetName().c_str());
-			if (dirty) {
+			ImGui::TextUnformatted(ImGuiUtils::Ellipsize(scene->GetName(), room).c_str());
+			if (scene->IsDirty()) {
 				ImGui::SameLine(0.0f, 4.0f);
-				ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Colors::Highlight());
-				ImGui::TextUnformatted("*");
-				ImGui::PopStyleColor();
+				ImGui::TextColored(EditorTheme::Colors::Highlight(), "*");
 				EditorUI::Tooltip("Unsaved changes");
 			}
 		}
@@ -450,7 +476,7 @@ namespace Funke {
 	void ImGuiEditorLayer::RenderStatusBar(float height) {
 		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
 		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 3.0f));
+		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f, 2.0f));
 		ImGui::BeginChild("##StatusBar", ImVec2(0.0f, height), ImGuiChildFlags_AlwaysUseWindowPadding,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
 		ImGui::PopStyleVar(2);
@@ -462,6 +488,13 @@ namespace Funke {
 		char frameRate[32];
 		std::snprintf(frameRate, sizeof(frameRate), "%.0f FPS", ImGui::GetIO().Framerate);
 		const float frameRateWidth = ImGui::CalcTextSize(frameRate).x;
+		const float historyWidth = m_HistoryStatusTitle.empty() ? 0.0f
+			: ImGui::CalcTextSize(m_HistoryStatusTitle.c_str()).x + 2.0f * ImGui::GetStyle().FramePadding.x + ImGui::GetStyle().ItemSpacing.x;
+		const float pathWidth = ImGui::GetContentRegionAvail().x - frameRateWidth - historyWidth - ImGui::GetFontSize();
+		if (pathWidth >= 3.0f * ImGui::GetFontSize()) {
+			RenderScenePath(pathWidth);
+			ImGui::SameLine();
+		}
 		if (!m_HistoryStatusTitle.empty()) {
 			if (ImGui::SmallButton((m_HistoryStatusTitle + "##HistoryStatus").c_str())) ImGui::OpenPopup("History details");
 			EditorUI::Tooltip(m_HistoryStatusDetail);
@@ -487,18 +520,13 @@ namespace Funke {
 	}
 
 	static bool IconButton(const char* id, const char* iconName, float iconSize, const ImVec2& btnSize, bool accent = false) {
-		if (accent) {
-			const ImVec4 a = EditorTheme::Colors::Accent();
-			ImGui::PushStyleColor(ImGuiCol_Button, a);
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(std::min(a.x + 0.06f, 1.0f), std::min(a.y + 0.06f, 1.0f), std::min(a.z + 0.06f, 1.0f), 1.0f));
-			ImGui::PushStyleColor(ImGuiCol_ButtonActive, a);
-		}
+		if (accent) EditorUI::PushButtonColors(EditorUI::ButtonVariant::Primary);
 		const ImVec4 tint = accent ? ImVec4(1, 1, 1, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
 		uint64_t tex = EditorIcons::Get(iconName, (int)iconSize);
 		const bool clicked = tex
 			? ImGui::ImageButton(id, (ImTextureID)(intptr_t)tex, btnSize, ImVec2(0, 1), ImVec2(1, 0), ImVec4(0, 0, 0, 0), tint)
 			: ImGui::Button(id + 2);
-		if (accent) ImGui::PopStyleColor(3);
+		if (accent) EditorUI::PopButtonColors(EditorUI::ButtonVariant::Primary);
 		return clicked;
 	}
 
@@ -510,22 +538,18 @@ namespace Funke {
 		const bool isPaused = ApplicationEditorAccess::IsPlaymodePaused();
 
 		// Frame-height buttons centred in the toolbar row: edit mode shows Play + Standalone, play mode four.
-		const ImVec2 framePad(12.0f, std::max(0.0f, (frameH - iconSize) * 0.5f));
+		const ImVec2 framePad(std::round(ImGui::GetFontSize() * 0.8f), std::max(0.0f, (frameH - iconSize) * 0.5f));
 		const float buttonW = iconSize + framePad.x * 2.0f;
 		const float gap = 2.0f;
 		const int buttonCount = isPlaying ? 4 : 2;
-		const float groupW = buttonW * buttonCount + gap * (buttonCount - 1);
+		const float font = ImGui::GetFontSize();
+		const float playWidth = ImGui::CalcTextSize("Play").x + font * 1.4f + framePad.x * 2.0f;
+		const float groupW = (isPlaying ? buttonW : playWidth) + (buttonW + gap) * (buttonCount - 1);
 		ImGui::SameLine();
 		const float centeredX = (ImGui::GetWindowWidth() - groupW) * 0.5f;
 		if (centeredX > ImGui::GetCursorPosX()) {
 			ImGui::SetCursorPosX(centeredX);
 		}
-
-		// One rounded well behind the group; buttons inside are flat until hovered.
-		const ImVec2 groupMin = ImGui::GetCursorScreenPos();
-		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(groupMin.x - 3.0f, groupMin.y - 2.0f),
-			ImVec2(groupMin.x + groupW + 3.0f, groupMin.y + frameH + 2.0f),
-			ImGui::GetColorU32(ImGuiCol_FrameBg), ImGui::GetStyle().FrameRounding + 2.0f);
 
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, framePad);
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetStyle().FrameRounding);
@@ -537,7 +561,7 @@ namespace Funke {
 			if (playButtonDisabled) {
 				ImGui::BeginDisabled();
 			}
-			if (IconButton("##Play", "play", iconSize, btnSize, /*accent=*/true)) {
+			if (EditorUI::IconTextButton("play", "Play", EditorUI::ButtonVariant::Primary, ImVec2(playWidth, frameH))) {
 				Scene* active = SceneManager::GetActiveScene();
 				if (active) {
 					BeginPlayModeRequest(*active);

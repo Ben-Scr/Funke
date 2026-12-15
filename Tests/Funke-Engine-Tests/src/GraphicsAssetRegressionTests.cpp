@@ -9,7 +9,13 @@
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Graphics/Material.hpp"
+#include "Graphics/IdleCacheSweep.hpp"
+#include <unordered_map>
 #include "Graphics/MeshAsset.hpp"
+#include "Graphics/GltfImporter.hpp"
+#include "Components/General/Transform3DComponent.hpp"
+#include "Components/Graphics/SpotLightComponent.hpp"
+#include "Serialization/SceneSerializer.hpp"
 #include "Graphics/SceneTextureReferences.hpp"
 #include "Graphics/TextureLoadKey.hpp"
 #include "Project/ProjectManager.hpp"
@@ -292,7 +298,7 @@ TEST_CASE("Built-in asset scanning keeps canonical path GUIDs and explicit overr
 	const std::string automaticPath = Path::ToUtf8(std::filesystem::canonical(automatic));
 	const std::string explicitPath = Path::ToUtf8(std::filesystem::canonical(explicitAsset));
 	const uint64_t automaticId = AssetRegistry::ComputeBuiltInPathGuid(uniqueName + "/automatic.png");
-	const uint64_t explicitId = static_cast<uint64_t>(UUID());
+	const uint64_t explicitId = static_cast<uint64_t>(Funke::UUID());
 	AssetRegistry::RegisterBuiltInAsset(explicitPath, explicitId, AssetKind::Texture);
 	AssetRegistry::RegisterBuiltInDirectory(Path::ToUtf8(builtInRoot / "."));
 	CHECK(AssetRegistry::GetOrCreateAssetUUID(automaticPath) == automaticId);
@@ -349,6 +355,14 @@ TEST_CASE("Material texture ownership follows live scene references instead of l
 		scene->CreateEmptyEntity().AddComponent<SpriteRendererComponent>().Material = materialId;
 		scene->CreateEmptyEntity().AddComponent<ImageComponent>().Material = unusedMaterialId;
 		CHECK(MaterialTextures(*scene) == std::unordered_set<uint64_t>{ 1001, 1002, 2001 });
+	}
+	SUBCASE("far mesh overrides keep their texture references until the level is removed") {
+		auto& renderer = scene->CreateEmptyEntity().AddComponent<MeshRendererComponent>();
+		renderer.FarMesh = 88;
+		renderer.MaterialOverrides.Set(88, "name:Leaves", materialId);
+		CHECK(MaterialTextures(*scene) == std::unordered_set<uint64_t>{ 1001, 1002 });
+		renderer.FarMesh = 0;
+		CHECK(MaterialTextures(*scene).empty());
 	}
 	SUBCASE("skinned meshes skyboxes and postprocess materials retain their textures") {
 		scene->CreateEmptyEntity().AddComponent<SkinnedMeshRendererComponent>().Material = materialId;
@@ -454,6 +468,96 @@ TEST_CASE("Material hot reload retries a transient failure without another watch
 	}
 	CHECK(MaterialLibrary::Get(guid) == live);
 	CHECK(*live == replacement);
+}
+
+TEST_CASE("glTF prefab keeps local hierarchy, shared geometry and inactive cameras and lights") {
+	GraphicsAssetProject project;
+	REQUIRE(project.WriteBuffer(2));
+	REQUIRE(project.WriteMesh("scene.gltf") != 0);
+	const auto source = project.PathTo("scene.gltf");
+	const auto output = project.PathTo("scene.prefab");
+	auto document = File::ReadAllText(source);
+	const std::string original = R"("nodes":[{"mesh":0}])";
+	document.replace(document.find(original), original.size(), R"(
+		"scenes":[{"nodes":[0]}],
+		"nodes":[{"translation":[2,0,0],"children":[1,2],"camera":0},
+			{"translation":[0,3,0],"mesh":0,"camera":1},
+			{"mesh":0,"extensions":{"KHR_lights_punctual":{"light":0}}},{"mesh":0}],
+		"cameras":[{"type":"perspective","perspective":{"yfov":1,"znear":0.1}},
+			{"type":"orthographic","orthographic":{"ymag":4,"xmag":5,"znear":0.2,"zfar":80}}],
+		"extensionsRequired":["KHR_lights_punctual"],
+		"extensions":{"KHR_lights_punctual":{"lights":[{"type":"spot","range":32}]}})");
+	REQUIRE(File::WriteAllText(source, document));
+	std::string error;
+	REQUIRE_MESSAGE(ImportGltfPrefab(source, output, error, [&](const std::vector<std::string>& paths) {
+		CHECK(paths.size() == 2);
+		for (const auto& path : paths) CHECK_FALSE(File::Exists(path));
+		return true;
+	}), error);
+	CHECK_FALSE(ImportGltfPrefab(source, output, error));
+	auto scene = Scene::CreateDetachedScene("import");
+	REQUIRE(SceneSerializer::LoadEntityFromFile(*scene, output) != entt::null);
+	auto& registry = scene->GetRegistry();
+	CHECK(Camera3DComponent::FindMain(*scene) == entt::null);
+	CHECK(registry.view<Camera3DComponent>().size() == 2);
+	REQUIRE(registry.view<SpotLightComponent>().size() == 1);
+	for (auto e : registry.view<SpotLightComponent>()) {
+		CHECK(registry.all_of<DisabledTag>(e));
+		CHECK(registry.get<SpotLightComponent>(e).Range == 32);
+	}
+	const auto mesh = AssetRegistry::GetOrCreateAssetUUID(project.PathTo("scene.mesh-0.gltf"));
+	REQUIRE(mesh != 0);
+	REQUIRE(MeshLibrary::Get(mesh) != nullptr);
+	CHECK(registry.view<MeshRendererComponent>().size() == 2);
+	bool local = false;
+	for (auto e : registry.view<MeshRendererComponent>()) {
+		CHECK(registry.get<MeshRendererComponent>(e).CustomMesh == mesh);
+		const auto& t = registry.get<Transform3DComponent>(e);
+		if (t.Position.y == 3 && t.Position.x == 0) local = true;
+	}
+	CHECK(local);
+	CHECK(File::ReadAllText(source) == document);
+	document.replace(document.find("KHR_lights_punctual", document.find("extensionsRequired")), 19, "Unknown");
+	REQUIRE(File::WriteAllText(source, document));
+	CHECK_FALSE(ImportGltfPrefab(source, project.PathTo("unsupported.prefab"), error));
+	CHECK(error.find("Unsupported required extension") != std::string::npos);
+}
+
+TEST_CASE("glTF prefab preserves embedded GLB geometry and rolls back a late collision") {
+	GraphicsAssetProject project;
+	REQUIRE(project.WriteBuffer(2));
+	REQUIRE(project.WriteMesh("scene.gltf") != 0);
+	auto document = File::ReadAllText(project.PathTo("scene.gltf"));
+	const std::string uri = R"(,"uri":"shared.bin")";
+	document.erase(document.find(uri), uri.size());
+	while (document.size() % 4) document.push_back(' ');
+	const auto binary = File::ReadAllBytes(project.PathTo("shared.bin"));
+	std::vector<uint8_t> glb;
+	auto word = [&](uint32_t n) {
+		for (unsigned s = 0; s < 32; s += 8) glb.push_back(static_cast<uint8_t>(n >> s));
+	};
+	word(0x46546C67); word(2); word(static_cast<uint32_t>(28 + document.size() + binary.size()));
+	word(static_cast<uint32_t>(document.size())); word(0x4E4F534A);
+	glb.insert(glb.end(), document.begin(), document.end());
+	word(static_cast<uint32_t>(binary.size())); word(0x004E4942);
+	glb.insert(glb.end(), binary.begin(), binary.end());
+	const auto input = project.PathTo("source.glb");
+	REQUIRE(File::WriteAllBytes(input, glb));
+	std::string error;
+	REQUIRE_MESSAGE(ImportGltfPrefab(input, project.PathTo("scene.prefab"), error), error);
+	MeshAsset mesh;
+	REQUIRE(MeshLibrary::LoadAssetFromFile(project.PathTo("scene.mesh-0.glb"), mesh));
+	REQUIRE(mesh.Data.Vertices.size() == 3);
+	CHECK(mesh.Data.Vertices[2].Position[1] == 2);
+	const auto* loaded = MeshLibrary::Get(AssetRegistry::GetOrCreateAssetUUID(project.PathTo("scene.mesh-0.glb")));
+	REQUIRE(loaded);
+	CHECK(loaded->BoundsMax.y == 2);
+	const auto conflict = project.PathTo("existing.prefab");
+	REQUIRE(File::WriteAllText(conflict, "preserve"));
+	CHECK_FALSE(ImportGltfPrefab(input, conflict, error));
+	CHECK(File::ReadAllText(conflict) == "preserve");
+	CHECK_FALSE(File::Exists(project.PathTo("existing.mesh-0.glb")));
+	CHECK_FALSE(File::Exists(project.PathTo("existing.mesh-0.glb.meta")));
 }
 
 TEST_CASE("glTF hot reload keeps usable geometry until all exported files are ready") {
@@ -632,4 +736,25 @@ TEST_CASE("Asset registry explicit invalidation refreshes metadata with an uncha
 	std::filesystem::last_write_time(Path::FromUtf8(metaPath), timestamp);
 	AssetRegistry::MarkDirty();
 	CHECK(AssetRegistry::ReadTextureMeta(path).Import.FilterMode != before);
+}
+
+TEST_CASE("Idle cache sweeps skip fresh frames and honor touches, inserts and forced expiry") {
+	using namespace std::chrono_literals;
+	using Sweep = Funke::IdleCacheSweep;
+	const Sweep::Clock::time_point start{};
+	Sweep sweep;
+	std::unordered_map<int, Sweep::Clock::time_point> cache{{1, start}, {2, start}};
+	int visits = 0;
+	auto timestamp = [&](auto used) { ++visits; return used; };
+	CHECK(sweep.Purge(cache, start, 2s, timestamp) == 0);
+	cache[1] = start + 1s;
+	cache[3] = start + 1s;
+	CHECK(sweep.Purge(cache, start + 1999ms, 2s, timestamp) == 0);
+	CHECK(visits == 2);
+	CHECK(sweep.Purge(cache, start + 2s, 2s, timestamp) == 1);
+	CHECK_FALSE(cache.contains(2));
+	CHECK(sweep.Purge(cache, start + 2s, 0ms, timestamp) == 2);
+	cache[4] = start + 3s;
+	CHECK(sweep.Purge(cache, start + 4s, 2s, timestamp) == 0);
+	CHECK(sweep.Purge(cache, start + 5s, 2s, timestamp) == 1);
 }

@@ -150,7 +150,7 @@ namespace {
 	struct SceneFileFixture {
 		SceneFileFixture()
 			: Path(std::filesystem::temp_directory_path()
-				/ ("funke_async_scene_" + std::to_string(static_cast<uint64_t>(UUID())) + ".scene")) {}
+				/ ("funke_async_scene_" + std::to_string(static_cast<uint64_t>(Funke::UUID())) + ".scene")) {}
 
 		~SceneFileFixture() {
 			std::error_code error;
@@ -407,7 +407,7 @@ namespace {
 
 TEST_CASE("Scene preload has no lifecycle and activation reuses prepared files") {
 	SceneFileFixture file;
-	const uint64_t meshGuid = static_cast<uint64_t>(UUID());
+	const uint64_t meshGuid = static_cast<uint64_t>(Funke::UUID());
 	REQUIRE(file.Write(SceneSerializationFormat::Json, meshGuid));
 	AsyncSceneTestApplication application(file.Path.string(), AsyncScenario::Preload);
 	application.ExpectedAsset = meshGuid;

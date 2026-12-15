@@ -199,12 +199,17 @@ jobs:
         env:
           FUNKE_SIGNING_CERTIFICATE_BASE64: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_BASE64 }}
           FUNKE_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_PASSWORD }}
+          FUNKE_SIGNING_PUBLISHER: ${{ vars.FUNKE_SIGNING_PUBLISHER }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_CERTIFICATE_BASE64)) {
-            throw 'Tagged releases require the FUNKE_SIGNING_CERTIFICATE_BASE64 secret.'
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_CERTIFICATE_BASE64 secret.'
           }
           if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_CERTIFICATE_PASSWORD)) {
-            throw 'Tagged releases require the FUNKE_SIGNING_CERTIFICATE_PASSWORD secret.'
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_CERTIFICATE_PASSWORD secret.'
+          }
+          # The final artifacts are verified against this certificate CN, not just any trusted signer.
+          if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_PUBLISHER)) {
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_PUBLISHER variable (signer CN).'
           }
           try {
             [Convert]::FromBase64String($env:FUNKE_SIGNING_CERTIFICATE_BASE64) | Out-Null
@@ -383,6 +388,11 @@ jobs:
       - name: Windows Export With Bundled .NET
         run: python scripts/ci/desktop_export_smoke_test.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe
 
+      - name: Windows 2D Release export size and startup
+        shell: pwsh
+        timeout-minutes: 45
+        run: scripts/benchmarks/MeasureLeanExports.ps1 -ProbeScript
+
       - name: Packaged Launcher + Editor Smoke Tests
         id: installed_apps
         shell: pwsh
@@ -421,6 +431,7 @@ jobs:
           $arguments = @{ ArchivePath = $archive; ChecksumPath = "$archive.sha256" }
           if ('${{ needs.release-policy.outputs.sign_release }}' -eq 'true') {
             $arguments.RequireSignature = $true
+            $arguments.ExpectedPublisher = '${{ vars.FUNKE_SIGNING_PUBLISHER }}'
           }
           scripts/VerifyRelease.ps1 @arguments
 
@@ -445,6 +456,18 @@ jobs:
       - name: Verify Installer Selection, Upgrade and Uninstall
         shell: pwsh
         run: scripts/ci/installer_smoke_test.ps1 -InstallerPath "bin/installer/FunkeSetup-${{ steps.build_metadata.outputs.version }}-Windows-x64.exe"
+
+      # The uploaded setup is the final packed artifact: check its checksum, chain, publisher and timestamp.
+      - name: Verify Installer Checksum and Signature
+        shell: pwsh
+        run: |
+          $installer = 'bin/installer/FunkeSetup-${{ steps.build_metadata.outputs.version }}-Windows-x64.exe'
+          $arguments = @{ ArchivePath = $installer; ChecksumPath = "$installer.sha256" }
+          if ('${{ needs.release-policy.outputs.sign_release }}' -eq 'true') {
+            $arguments.RequireSignature = $true
+            $arguments.ExpectedPublisher = '${{ vars.FUNKE_SIGNING_PUBLISHER }}'
+          }
+          scripts/VerifyRelease.ps1 @arguments
 
       - name: Upload Windows Installer
         uses: actions/upload-artifact@v4
@@ -701,6 +724,13 @@ jobs:
           make config=release verbose=1 -j"$(nproc)" Funke-Managed Funke-Engine-Tests Funke-Editor-Tests
           ./bin/Release-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests
           ./bin/Release-linux-x86_64/Funke-Editor-Tests/Funke-Editor-Tests
+
+      # Evidence for the Linux-x64 `native-reject-before-load` matrix cases (.funkeabi fingerprint via dladdr).
+      - name: Linux native package rejection before load
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          ./bin/Release-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests --success \
+            --test-case="Release compatibility matrix cases hold,PackageHost fingerprints the loaded engine library file"
 
       - name: Managed and native job lifetime integration
         if: ${{ !inputs.linux_core_only }}
@@ -1199,6 +1229,15 @@ jobs:
         id: native_engine
         shell: bash
         run: ./bin/Release-macosx-arm64/Funke-Engine-Tests/Funke-Engine-Tests 2>&1 | tee ci-logs/macos-engine-tests.log
+
+      # Evidence for the macOS-arm64 `native-reject-before-load` matrix cases (.funkeabi fingerprint via dladdr).
+      - name: macOS native package rejection before load
+        shell: bash
+        run: |
+          set -o pipefail
+          ./bin/Release-macosx-arm64/Funke-Engine-Tests/Funke-Engine-Tests --success \
+            --test-case="Release compatibility matrix cases hold,PackageHost fingerprints the loaded engine library file" \
+            2>&1 | tee ci-logs/macos-native-package-rejection.log
 
       - name: macOS Editor Tests
         id: native_editor

@@ -1,16 +1,17 @@
 diff --git a/imgui.cpp b/imgui.cpp
-index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..7c268e06a853d4521839136a320f409f0b1da075 100644
+index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..698f395c6d2de91163ddf1285a7e04859b4c66dd 100644
 --- a/imgui.cpp
 +++ b/imgui.cpp
-@@ -1520,6 +1520,7 @@ ImGuiStyle::ImGuiStyle()
+@@ -1520,6 +1520,8 @@ ImGuiStyle::ImGuiStyle()
      ScrollbarSize               = 14.0f;            // Width of the vertical scrollbar, Height of the horizontal scrollbar
      ScrollbarRounding           = 9.0f;             // Radius of grab corners rounding for scrollbar
      ScrollbarPadding            = 2.0f;             // Padding of scrollbar grab within its frame (same for both axes)
++    ChevronArrows               = false;
 +    ScrollbarArrows             = false;            // [Funke patch] Step buttons at both ends of every scrollbar.
      GrabMinSize                 = 12.0f;            // Minimum width/height of a grab box for slider/scrollbar
      GrabRounding                = 0.0f;             // Radius of grabs corners rounding. Set to 0.0f to have rectangular slider grabs.
      LogSliderDeadzone           = 4.0f;             // The size in pixels of the dead-zone around zero on logarithmic sliders that cross zero.
-@@ -7638,6 +7639,12 @@ void ImGui::RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar
+@@ -7638,6 +7640,12 @@ void ImGui::RenderWindowDecorations(ImGuiWindow* window, const ImRect& title_bar
      window->DC.NavLayerCurrent = ImGuiNavLayer_Main;
  }
  
@@ -23,7 +24,7 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..7c268e06a853d4521839136a320f409f
  // When inside a dock node, this is handled in DockNodeCalcTabBarLayout() instead.
  // Render title text, collapse button, close button
  void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& title_bar_rect, const char* name, bool* p_open)
-@@ -7699,7 +7706,8 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
+@@ -7699,7 +7707,8 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
      // Title bar text (with: horizontal alignment, avoiding collapse/close button, optional "unsaved document" marker)
      // FIXME: Refactor text alignment facilities along with RenderText helpers, this is WAY too much messy code..
      const float marker_size_x = (flags & ImGuiWindowFlags_UnsavedDocument) ? button_sz * 0.80f : 0.0f;
@@ -33,7 +34,7 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..7c268e06a853d4521839136a320f409f
  
      // As a nice touch we try to ensure that centered title text doesn't get affected by visibility of Close/Collapse button,
      // while uncentered title text will still reach edges correctly.
-@@ -7730,7 +7738,21 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
+@@ -7730,7 +7739,21 @@ void ImGui::RenderWindowTitleBarContents(ImGuiWindow* window, const ImRect& titl
      }
      //if (g.IO.KeyShift) window->DrawList->AddRect(layout_r.Min, layout_r.Max, IM_COL32(255, 128, 0, 255)); // [DEBUG]
      //if (g.IO.KeyCtrl) window->DrawList->AddRect(clip_r.Min, clip_r.Max, IM_COL32(255, 128, 0, 255)); // [DEBUG]
@@ -56,7 +57,22 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..7c268e06a853d4521839136a320f409f
  }
  
  void ImGui::UpdateWindowParentAndRootLinks(ImGuiWindow* window, ImGuiWindowFlags flags, ImGuiWindow* parent_window)
-@@ -17464,8 +17486,22 @@ void ImGui::UpdatePlatformWindows()
+@@ -17322,9 +17345,11 @@ static void ImGui::WindowSelectViewport(ImGuiWindow* window)
+     window->ViewportOwned = (window == window->Viewport->Window);
+     window->ViewportId = window->Viewport->ID;
+ 
+-    // If the OS window has a title bar, hide our imgui title bar
+-    //if (window->ViewportOwned && !(window->Viewport->Flags & ImGuiViewportFlags_NoDecoration))
+-    //    window->Flags |= ImGuiWindowFlags_NoTitleBar;
++    // [Funke patch] Explicit native dialogs have OS chrome. Keep draggable tabs on ordinary floating panels.
++    if (window->ViewportOwned && !window->DockIsActive
++        && (window->WindowClass.ViewportFlagsOverrideSet & ImGuiViewportFlags_NoAutoMerge)
++        && (window->WindowClass.ViewportFlagsOverrideClear & ImGuiViewportFlags_NoDecoration))
++        window->Flags |= ImGuiWindowFlags_NoTitleBar;
+ }
+ 
+ void ImGui::WindowSyncOwnedViewport(ImGuiWindow* window, ImGuiWindow* parent_window_in_stack)
+@@ -17464,8 +17489,22 @@ void ImGui::UpdatePlatformWindows()
          {
              IMGUI_DEBUG_LOG_VIEWPORT("[viewport] Create Platform Window %08X '%s'\n", viewport->ID, viewport->Window ? viewport->Window->Name : "n/a");
              g.PlatformIO.Platform_CreateWindow(viewport);
@@ -79,7 +95,7 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..7c268e06a853d4521839136a320f409f
              g.PlatformWindowsCreatedCount++;
              viewport->LastNameHash = 0;
              viewport->LastPlatformPos = viewport->LastPlatformSize = ImVec2(FLT_MAX, FLT_MAX); // By clearing those we'll enforce a call to Platform_SetWindowPos/Size below, before Platform_ShowWindow (FIXME: Is that necessary?)
-@@ -20072,7 +20108,7 @@ static void ImGui::DockNodePreviewDockRender(ImGuiWindow* host_window, ImGuiDock
+@@ -20072,7 +20111,7 @@ static void ImGui::DockNodePreviewDockRender(ImGuiWindow* host_window, ImGuiDock
                  if (!tab_bar_rect.Contains(tab_bb))
                      overlay_draw_lists[overlay_n]->PushClipRect(tab_bar_rect.Min, tab_bar_rect.Max);
                  TabItemBackground(overlay_draw_lists[overlay_n], tab_bb, tab_flags, overlay_col_tabs);
@@ -89,7 +105,7 @@ index cb73b8dcbbfa4f7dfcc91108561e3c84af08ce2f..7c268e06a853d4521839136a320f409f
                      overlay_draw_lists[overlay_n]->PopClipRect();
              }
 diff --git a/imgui.h b/imgui.h
-index c32a6baf15dea7332cffda09721d272a4a23f673..976a1bf1af4da3fbd0eae0e23c231e8e37811fda 100644
+index c32a6baf15dea7332cffda09721d272a4a23f673..8b503312ee76eee1b376c5c38d9ffa9e1d6df1d9 100644
 --- a/imgui.h
 +++ b/imgui.h
 @@ -292,6 +292,8 @@ typedef int     (*ImGuiInputTextCallback)(ImGuiInputTextCallbackData* data);
@@ -115,15 +131,16 @@ index c32a6baf15dea7332cffda09721d272a4a23f673..976a1bf1af4da3fbd0eae0e23c231e8e
      // Text Utilities
      IMGUI_API ImVec2        CalcTextSize(const char* text, const char* text_end = NULL, bool hide_text_after_double_hash = false, float wrap_width = -1.0f);
  
-@@ -2396,6 +2405,7 @@ struct ImGuiStyle
+@@ -2396,6 +2405,8 @@ struct ImGuiStyle
      float       ScrollbarSize;              // Width of the vertical scrollbar, Height of the horizontal scrollbar.
      float       ScrollbarRounding;          // Radius of grab corners for scrollbar.
      float       ScrollbarPadding;           // Padding of scrollbar grab within its frame (same for both axes).
++    bool        ChevronArrows;              // [Funke patch] Stroke disclosure arrows instead of filling triangles.
 +    bool        ScrollbarArrows;            // [Funke patch] Step buttons at both ends of every scrollbar.
      float       GrabMinSize;                // Minimum width/height of a grab box for slider/scrollbar.
      float       GrabRounding;               // Radius of grabs corners rounding. Set to 0.0f to have rectangular slider grabs.
      float       LogSliderDeadzone;          // The size in pixels of the dead-zone around zero on logarithmic sliders that cross zero.
-@@ -4227,6 +4237,9 @@ struct ImGuiPlatformIO
+@@ -4227,6 +4238,9 @@ struct ImGuiPlatformIO
      // Written by some backends during ImGui_ImplXXXX_RenderDrawData() call to point backend_specific ImGui_ImplXXXX_RenderState* structure.
      void*       Renderer_RenderState;
  
@@ -133,6 +150,25 @@ index c32a6baf15dea7332cffda09721d272a4a23f673..976a1bf1af4da3fbd0eae0e23c231e8e
      // Standard draw callbacks
      ImDrawCallback  DrawCallback_ResetRenderState;      // Request to reset the graphics/render state.
      ImDrawCallback  DrawCallback_SetSamplerLinear;      // Request to set current texture sampling to Linear
+diff --git a/imgui_draw.cpp b/imgui_draw.cpp
+index 556fa795b8418b1d05ba8c0c40d05d67d1cb74ea..d7557a1be6fdc78a8c9af2649a195116b10d7d5a 100644
+--- a/imgui_draw.cpp
++++ b/imgui_draw.cpp
+@@ -6004,6 +6004,14 @@ void ImGui::RenderArrow(ImDrawList* draw_list, ImVec2 pos, ImU32 col, ImGuiDir d
+         IM_ASSERT(0);
+         break;
+     }
++    if (GImGui && GImGui->Style.ChevronArrows)
++    {
++        const ImVec2 half_span = (b - c) * 0.42f;
++        const ImVec2 tip = a * 0.46f;
++        const ImVec2 points[] = { center - tip + half_span, center + tip, center - tip - half_span };
++        draw_list->AddPolyline(points, 3, col, ImDrawFlags_None, ImMax(1.25f, h * 0.095f));
++        return;
++    }
+     draw_list->AddTriangleFilled(center + a, center + b, center + c, col);
+ }
+ 
 diff --git a/imgui_internal.h b/imgui_internal.h
 index a9e2cb18736393a87301a211edef0addeccb3209..6b2d6dd35a6779126021fdbbdfc66cacad9cc855 100644
 --- a/imgui_internal.h

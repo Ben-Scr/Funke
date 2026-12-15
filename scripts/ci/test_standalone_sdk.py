@@ -1,4 +1,5 @@
 """Fast tests for the standalone gate; no engine, SDK or graphical session required."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -74,6 +75,23 @@ class StandaloneTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="Funke-Standalone-Unitprüfung-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
+
+    def test_export_hash_binds_relative_paths_and_bytes_across_relocation(self):
+        source = self.root / "Export"
+        source.mkdir()
+        (source / "ä").write_bytes(b"second")
+        (source / "A").write_bytes(b"first")
+        manifest = "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n"
+                           for name, data in [("A", b"first"), ("ä", b"second")])
+        expected = hashlib.sha256(manifest.encode("utf-8")).hexdigest()
+        self.assertEqual(gate.export_sha256(source), expected)
+        moved = source.rename(self.root / "Moved Ü")
+        self.assertEqual(gate.export_sha256(moved), expected)
+        (moved / "A").write_bytes(b"other")
+        self.assertNotEqual(gate.export_sha256(moved), expected)
+        (moved / "A").write_bytes(b"first")
+        (moved / "A").rename(moved / "B")
+        self.assertNotEqual(gate.export_sha256(moved), expected)
 
     def install(self):
         install = self.root / "installation"

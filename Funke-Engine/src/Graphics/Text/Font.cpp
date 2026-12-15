@@ -2,12 +2,15 @@
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/FontManager.hpp"
 
+#include "Core/EngineModules.hpp"
 #include "Core/Log.hpp"
 #include "Core/PlatformDetection.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/Text/FontGlyphRaster.hpp"
+#include "Graphics/Text/GraphemeBreak.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
 #include "Graphics/Text/TextShaping.hpp"
+#include "Profiling/Profiler.hpp"
 #include "Serialization/File.hpp"
 
 #include <webgpu/webgpu_cpp.h>
@@ -15,8 +18,10 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <stb_truetype.h>
 
+#if FUNKE_WITH_TEXTSHAPING
 #include <hb.h>
 #include <SheenBidi/SheenBidi.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -51,6 +56,14 @@ namespace Funke {
 	};
 
 	namespace {
+		// Default-ignorable characters that continue a grapheme cluster (CGJ, ZWNJ, ZWJ, variation selectors, tags):
+		// HarfBuzz hides them, so any font's run can take them.
+		bool IsInvisibleJoiner(uint32_t codepoint) {
+			return codepoint == 0x034F || (codepoint >= 0x180B && codepoint <= 0x180F) || codepoint == 0x200C
+				|| codepoint == 0x200D || (codepoint >= 0xFE00 && codepoint <= 0xFE0F) || (codepoint >= 0xE0020 && codepoint <= 0xE007F)
+				|| (codepoint >= 0xE0100 && codepoint <= 0xE01EF);
+		}
+
 		struct CodepointRange { uint32_t First; uint32_t Last; };
 		constexpr CodepointRange k_BakedRanges[] = {
 			{ 32,  126 },  // ASCII printable
@@ -447,6 +460,8 @@ namespace Funke {
 				* static_cast<size_t>(result.AtlasSide);
 
 			queue.WriteTexture(&dst, result.Bitmap.data(), byteCount, &layout, &writeSize);
+			FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
+			FUNKE_PROFILE_VALUE("Text.AtlasUploadBytes", float(byteCount));
 
 			wgpu::TextureViewDescriptor viewDesc{};
 			viewDesc.format          = wgpu::TextureFormat::R8Unorm;
@@ -508,7 +523,11 @@ namespace Funke {
 			struct UploadTimer {
 				double& Total;
 				std::chrono::steady_clock::time_point Start = std::chrono::steady_clock::now();
-				~UploadTimer() { Total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count(); }
+				~UploadTimer() {
+					const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - Start).count();
+					Total += ms;
+					FUNKE_PROFILE_VALUE("Text.GlyphUpload", float(ms));
+				}
 			} uploadTimer{ cache.Stats.UploadSubmissionMs };
 			wgpu::Device device = WebGPUBackend::GetDevice();
 			wgpu::Queue queue = WebGPUBackend::GetQueue();
@@ -540,6 +559,7 @@ namespace Funke {
 				if (!PublishAtlasGpu(blank, atlas, publishedSide)) return false;
 				cache.Pages.push_back({ atlas, FontRaster::AtlasShelf(publishedSide) });
 				cache.Bytes += bytes;
+				cache.Stats.UploadedBytes += bytes;
 				page = &cache.Pages.back();
 				if (!page->Shelf.Place(glyph.Width, glyph.Height, x, y)) return false;
 			}
@@ -560,6 +580,10 @@ namespace Funke {
 			wgpu::Extent3D size{ static_cast<uint32_t>(glyph.Width), static_cast<uint32_t>(glyph.Height), 1 };
 			queue.WriteTexture(&destination, upload.data(), upload.size(), &layout, &size);
 			++cache.Stats.UploadedGlyphs;
+			cache.Stats.UploadedBytes += upload.size();
+			FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(upload.size()));
+			FUNKE_PROFILE_VALUE("Text.AtlasUploadBytes", float(upload.size()));
+			FUNKE_PROFILE_VALUE("Text.GlyphsUploaded", 1.0f);
 			const float side = static_cast<float>(page->Shelf.GetSide());
 			glyph.Metrics.U0 = x / side;
 			glyph.Metrics.V0 = y / side;
@@ -581,11 +605,16 @@ namespace Funke {
 	struct FontShaping {
 		// The blob reads these bytes in place; holding them keeps that valid even if the Font drops its buffer first.
 		std::shared_ptr<const std::vector<uint8_t>> Bytes;
+#if FUNKE_WITH_TEXTSHAPING
 		hb_blob_t* Blob = nullptr;
 		hb_face_t* Face = nullptr;
 		// Default scale (units per em): positions come back in font units and are scaled like stb's metrics.
 		hb_font_t* HbFont = nullptr;
 		hb_buffer_t* Buffer = nullptr;
+		bool HasFace() const { return HbFont != nullptr; }
+#else
+		bool HasFace() const { return false; }
+#endif
 		// One cache per TextDirection: the same string shapes differently under another base direction.
 		std::array<std::unordered_map<std::string, ShapedText, StringHash, std::equal_to<>>, 3> Caches;
 		uint64_t FallbackRevision = 0;
@@ -599,10 +628,12 @@ namespace Funke {
 		FontShaping(const FontShaping&) = delete;
 		FontShaping& operator=(const FontShaping&) = delete;
 		~FontShaping() {
+#if FUNKE_WITH_TEXTSHAPING
 			if (Buffer) hb_buffer_destroy(Buffer);
 			if (HbFont) hb_font_destroy(HbFont);
 			if (Face) hb_face_destroy(Face);
 			if (Blob) hb_blob_destroy(Blob);
+#endif
 		}
 	};
 
@@ -794,7 +825,9 @@ namespace Funke {
 		const auto rasterStart = std::chrono::steady_clock::now();
 		const bool rasterized = FontRaster::Rasterize(*m_TtfBuffer, m_PixelSize, codepoint, glyph);
 		++cache.Stats.RasterizationAttempts;
-		cache.Stats.RasterizationMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		const double rasterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		cache.Stats.RasterizationMs += rasterMs;
+		FUNKE_PROFILE_VALUE("Text.GlyphRaster", float(rasterMs));
 		if (!rasterized || !UploadToUnicodeCache(cache, glyph, m_Filepath, m_PixelSize)) return fallback;
 		return &cache.Glyphs.emplace(codepoint, glyph.Metrics).first->second;
 	}
@@ -804,7 +837,9 @@ namespace Funke {
 	FontShaping& Font::GetShaping() const {
 		if (!m_Shaping) {
 			m_Shaping = std::make_unique<FontShaping>();
-			if (m_TtfBuffer && !m_TtfBuffer->empty()) {
+#if FUNKE_WITH_TEXTSHAPING
+			// A project without Funke.TextShaping never creates the HarfBuzz face.
+			if (m_TtfBuffer && !m_TtfBuffer->empty() && EngineModules::IsActive(EngineModule::TextShaping)) {
 				FontShaping& shaping = *m_Shaping;
 				shaping.Bytes = m_TtfBuffer;
 				shaping.Blob = hb_blob_create(reinterpret_cast<const char*>(shaping.Bytes->data()),
@@ -813,6 +848,7 @@ namespace Funke {
 				shaping.HbFont = hb_font_create(shaping.Face);
 				shaping.Buffer = hb_buffer_create();
 			}
+#endif
 		}
 		return *m_Shaping;
 	}
@@ -825,10 +861,15 @@ namespace Funke {
 	}
 
 	std::string Font::GetGlyphName(uint32_t glyphIndex) const {
+#if FUNKE_WITH_TEXTSHAPING
 		const FontShaping& shaping = GetShaping();
 		char name[128]{};
 		if (!shaping.HbFont || !hb_font_get_glyph_name(shaping.HbFont, glyphIndex, name, sizeof(name))) return {};
 		return name;
+#else
+		(void)glyphIndex;
+		return {};
+#endif
 	}
 
 	const GlyphMetrics* Font::GetGlyphByIndex(uint32_t glyphIndex) const {
@@ -851,9 +892,20 @@ namespace Funke {
 		const auto rasterStart = std::chrono::steady_clock::now();
 		const bool rasterized = FontRaster::RasterizeGlyphIndex(*m_TtfBuffer, m_PixelSize, glyphIndex, glyph);
 		++cache.Stats.RasterizationAttempts;
-		cache.Stats.RasterizationMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		const double rasterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+		cache.Stats.RasterizationMs += rasterMs;
+		FUNKE_PROFILE_VALUE("Text.GlyphRaster", float(rasterMs));
 		if (!rasterized || !UploadToUnicodeCache(cache, glyph, m_Filepath, m_PixelSize)) return nullptr;
 		return &cache.GlyphsByIndex.emplace(glyphIndex, glyph.Metrics).first->second;
+	}
+
+	const GlyphMetrics* Font::PrewarmGlyph(uint32_t codepoint) const {
+		if (!TextEncoding::IsScalar(codepoint)) codepoint = TextEncoding::k_ReplacementCodepoint;
+		const Font* source = GetGlyphSource(codepoint);
+		const uint32_t glyphIndex = source->GetGlyphIndex(codepoint);
+		// ShapeText draws characters no font covers, and text without a shaping face, through GetGlyph.
+		if (glyphIndex == 0 || !source->GetShaping().HasFace()) return GetGlyph(codepoint);
+		return source->GetGlyphByIndex(glyphIndex);
 	}
 
 	const ShapedText& Font::Shape(std::string_view text, TextDirection direction) const {
@@ -874,6 +926,11 @@ namespace Funke {
 	}
 
 	void Font::ShapeText(std::string_view text, TextDirection direction, ShapedText& out) const {
+#if FUNKE_WITH_TEXTSHAPING
+		if (!EngineModules::IsActive(EngineModule::TextShaping)) {
+			ShapeTextSimple(text, direction, out);
+			return;
+		}
 		out.Clusters.clear();
 		out.Glyphs.clear();
 		FontShaping& shaping = GetShaping();
@@ -940,17 +997,26 @@ namespace Funke {
 		auto neutral = [](hb_script_t script) {
 			return script == HB_SCRIPT_COMMON || script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_UNKNOWN;
 		};
+		Graphemes::Segmenter graphemes;
 		for (size_t i = 0; i < t_Items.size(); ++i) {
 			const uint32_t codepoint = t_Items[i].Codepoint;
 			const uint8_t level = t_Levels[t_Items[i].Begin];
+			const bool startsGrapheme = graphemes.BreakBefore(codepoint);
 			// Line breaks, tabs and other controls draw nothing, as before shaping.
 			if (codepoint < 32 || (codepoint >= 127 && codepoint < 160)) {
 				t_Runs.push_back({ i, i + 1, this, HB_SCRIPT_COMMON, true, t_BaseLevels[t_Items[i].Begin] });
 				continue;
 			}
-			const Font* source = GetGlyphSource(codepoint);
-			const hb_script_t script = hb_unicode_script(unicode, codepoint);
 			Run* current = t_Runs.empty() || t_Runs.back().Control ? nullptr : &t_Runs.back();
+			const Font* source = GetGlyphSource(codepoint);
+			// The rest of a grapheme cluster (marks, ZWJ, variation selectors) stays in its base's run when that font
+			// can draw or hide it, so the base font positions the mark and the cluster is not split over fonts.
+			if (current && !startsGrapheme && current->Level == level
+				&& (current->Source == source || current->Source->HasGlyph(codepoint) || IsInvisibleJoiner(codepoint))) {
+				current->Last = i + 1;
+				continue;
+			}
+			const hb_script_t script = hb_unicode_script(unicode, codepoint);
 			const bool sameScript = !current || neutral(script) || neutral(current->Script) || current->Script == script;
 			if (current && current->Source == source && sameScript && current->Level == level) {
 				if (neutral(current->Script) && !neutral(script)) current->Script = script;
@@ -1067,6 +1133,84 @@ namespace Funke {
 			for (size_t c = runFirstCluster; c < out.Clusters.size(); ++c) {
 				out.Clusters[c].End = c + 1 < out.Clusters.size() ? out.Clusters[c + 1].Begin : runEnd;
 			}
+		}
+#else
+		ShapeTextSimple(text, direction, out);
+#endif
+	}
+
+	namespace {
+		// Scripts that only render correctly when shaped (joining, reordering, marks) or laid out right to left.
+		bool NeedsComplexShaping(uint32_t codepoint) {
+			return (codepoint >= 0x0590 && codepoint <= 0x08FF)      // Hebrew, Arabic, Syriac, Thaana, NKo, Samaritan, Mandaic
+				|| (codepoint >= 0x0900 && codepoint <= 0x0DFF)      // Indic scripts, Sinhala
+				|| (codepoint >= 0x0E00 && codepoint <= 0x0FFF)      // Thai, Lao, Tibetan
+				|| (codepoint >= 0x1000 && codepoint <= 0x109F)      // Myanmar
+				|| (codepoint >= 0x1780 && codepoint <= 0x17FF)      // Khmer
+				|| (codepoint >= 0xFB1D && codepoint <= 0xFDFF)      // Hebrew and Arabic presentation forms
+				|| (codepoint >= 0xFE70 && codepoint <= 0xFEFF);     // Arabic presentation forms B
+		}
+	}
+
+	void Font::ShapeTextSimple(std::string_view text, TextDirection direction, ShapedText& out) const {
+		out.Clusters.clear();
+		out.Glyphs.clear();
+		bool needsShaping = direction == TextDirection::RightToLeft;
+		uint32_t run = 0;
+		uint32_t previous = 0;
+		for (size_t i = 0; i < text.size();) {
+			uint32_t codepoint = 0;
+			int length = 0;
+			if (!TextEncoding::DecodeUtf8(text, i, codepoint, length)) break;
+			ShapedCluster cluster;
+			cluster.Begin = static_cast<uint32_t>(i);
+			cluster.End = static_cast<uint32_t>(i + static_cast<size_t>(length));
+			cluster.FirstGlyph = static_cast<uint32_t>(out.Glyphs.size());
+			i += static_cast<size_t>(length);
+			// Line breaks, tabs and other controls draw nothing and end the kerning pair, as in the shaped layout.
+			if (codepoint < 32 || (codepoint >= 127 && codepoint < 160)) {
+				cluster.Run = ++run;
+				cluster.LineBreak = codepoint == '\n';
+				out.Clusters.push_back(cluster);
+				++run;
+				previous = 0;
+				continue;
+			}
+			needsShaping = needsShaping || NeedsComplexShaping(codepoint);
+			cluster.Run = run;
+			const Font& source = *GetGlyphSource(codepoint);
+			ShapedGlyph glyph;
+			glyph.GlyphIndex = source.GetGlyphIndex(codepoint);
+			glyph.Metrics = GetGlyph(codepoint);
+			if (glyph.Metrics) glyph.Advance = glyph.Metrics->XAdvance;
+			else if (glyph.GlyphIndex != 0 && !source.m_StbFontInfoStorage.empty()) {
+				// Not rasterized yet (no GPU, or a full cache): the advance comes from the font, as HarfBuzz's does.
+				int advance = 0;
+				stbtt_GetGlyphHMetrics(reinterpret_cast<const stbtt_fontinfo*>(source.m_StbFontInfoStorage.data()),
+					static_cast<int>(glyph.GlyphIndex), &advance, nullptr);
+				const float ratio = source.m_PixelSize > 0.0f ? m_PixelSize / source.m_PixelSize : 1.0f;
+				glyph.Advance = static_cast<float>(advance) * source.m_StbScale * ratio;
+			}
+			if (glyph.Metrics || glyph.Advance != 0.0f) {
+				// Kerning widens the previous character, where HarfBuzz puts it too.
+				if (previous != 0 && !out.Clusters.empty() && out.Clusters.back().GlyphCount > 0) {
+					if (const float kerning = GetKerning(previous, codepoint); kerning != 0.0f) {
+						out.Clusters.back().Advance += kerning;
+						out.Glyphs.back().Advance += kerning;
+					}
+				}
+				cluster.Advance = glyph.Advance;
+				cluster.GlyphCount = 1;
+				out.Glyphs.push_back(glyph);
+			}
+			out.Clusters.push_back(cluster);
+			previous = codepoint;
+		}
+		static std::atomic<bool> s_Warned{ false };
+		if (needsShaping && !s_Warned.exchange(true)) {
+			FNK_CORE_WARN_TAG("Text", "Text uses a script that needs shaping (Arabic, Hebrew, Indic, Thai, ...) or right-to-left "
+				"direction, but the project does not enable the Funke.TextShaping module, so it is drawn one glyph per "
+				"character, left to right. Enable it in Package Manager > Engine Modules or with 'funke package add Funke.TextShaping'.");
 		}
 	}
 

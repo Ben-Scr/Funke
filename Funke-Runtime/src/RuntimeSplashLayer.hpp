@@ -42,6 +42,7 @@ namespace Funke {
 		// m_Logo so the texture survives PurgeUnreferenced.
 		TextureHandle m_Background;
 		bool m_LogoLoadAttempted = false;
+		float m_LogoTint[3] = { 1.0f, 1.0f, 1.0f };
 		// PurgeUnreferenced during startup-scene load would free m_Logo (not in any ECS); OnAttach registers a provider to keep it alive through the purge sweep.
 		std::uint32_t m_TextureRefToken = 0;
 

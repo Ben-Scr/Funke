@@ -142,10 +142,60 @@ No exception, crash or other console error in either export. The lane compares t
 
 Evidence: `bin-int/_agent/web-qal018/sw-final/` (software, all lane cases) and `hw-physics/` (hardware), each with `summary.json` and per-case `result.json`, `runtime.json`, `game.log` and `game.png`. The CI job `web-export-smoke` runs both cases on every push (prepared; it has not run on GitHub yet).
 
+## Release SDK and Windows installer on 14 December 2026
+
+Windows 11 x64, `bd62b08e` with uncommitted changes (dirty tree; other agents were editing and building the same tree). This repeats the [11 December check](#release-sdk-and-windows-installer-on-11-december-2026) on a fresh build that includes the script-language runtime variants of 13 December, and adds projects without a script language and a short run of every exported game.
+
+**Build.** `BuildWindows.ps1 -PublishBundle` was not used: it deletes `bin\Release-windows-x86_64\Funke-Launcher` first, and the user's Launcher was running from that folder. Its steps were run separately instead: `scripts\dev\Build.ps1 ScriptCore,PackageTool,ScriptCompiler,Engine,Editor,Runtime,CLI,Launcher` (Release) and `scripts\dev\Build.ps1 ScriptCore,Engine,Runtime -Config Dist`; the Launcher folder copied without `*.pdb` and `*.locked-*` into `bin-int/_agent/release/pm-24-1214/bundle`; `scripts/CopyEngineSdk.py <bundle>\EngineSDK <repo> bin\Release-windows-x86_64 --binary-only`; `.git` removal and `PrepareBundledPremake.ps1` as in the publish script; `verify-standalone-zip.bat Release` and `sdk_manifest.py --binary-only` passed. The ZIP came from `sdk_manifest.py <bundle> --archive` (SHA-256 `b4379dba…`, 55.2 MB), the unsigned setup from `BuildInstaller.ps1 -BundleDirectory <bundle> -CompilerPath <Inno 6.7.3>` (SHA-256 `a72fbd81…`, 284 MB). `verify_windows_release.ps1` rejected the bundle as on 11 December: `Funke-Editor.exe` carries `….dirty.629ff0d5bdd5`, the bundle metadata `….dirty.e59544cd199d`. It is a **test** SDK, not a release candidate.
+
+Checked layouts: the extracted ZIP, and a silent installation (`/CURRENTUSER /NOICONS /TASKS= /COMPONENTS=core,templates,cli`) into a folder whose path contains a space and `ü`. The silent uninstall left no files and no uninstall entry. Both layouts gave identical results. Every command ran from the layout's own `funke.exe` without `FUNKE_*` variables; the projects lay in a folder named `Projekte mit Ümlaut`.
+
+| Check | Result |
+| --- | --- |
+| Declared variants vs. files | `FunkeSDK.json`: `runtimes` `Development` → `Runtime-Development`, `Release` → `Runtime-Dist`; no `runtimeVariants`; `nativeDevelopment: false`. Exactly these two runtime folders exist; nothing undeclared or missing. `validate_sdk(require_binary=True)` passes. Both `Funke-Engine.dll` contain Box2D and Jolt (full runtimes; Dist SHA-256 `fb97a382…`, Development `131c6189…`). The `bin\Dist-windows-x86_64-v2-*` folders of source-tree exports are not packaged. |
+| `v2-2d`, `v2-2d-physics2d`, `v2-2d-3d-physics3d` (each with C#), `funke build --release --json` | Exit 0, `runtimeVariant: "full"`, `fullRuntimeFallback: true`; the log has `Using installed Release runtime (full engine) from …\EngineSDK\Runtime-Dist` and `Full runtime fallback: …`. The shipped `Funke-Engine.dll` is byte-identical to `Runtime-Dist`. |
+| The same with `--exact-modules` | Exit 1 and no game: `Exact module export unavailable: this SDK does not include v2-2d for Release. A full runtime would retain disabled modules.` (likewise `v2-2d-physics2d`, `v2-2d-3d-physics3d`). |
+| `["Funke.2D"]` without a script language (`v2-2d-nocsharp-nobolt-notextshaping`) | Without the flag: fallback as above, and the export carries no `dotnet/`, `nethost.dll` or `Funke-ScriptCore*`; the game logs `C# scripting is off for this project`. With `--exact-modules`: rejected, naming `v2-2d`. |
+| All four world modules with C#, and without any script language | Exit 0 with and without `--exact-modules`, `runtimeVariant: "full"`, `fullRuntimeFallback: false`. A missing language-free runtime is not a fallback. The script-less export again ships no .NET files. |
+| Running every exported game (`--background --mute --prefs-profile agent --quit-at 5s --screenshot-at 3s`) | All 16 runs (8 per layout) exited 0 after 5 s, loaded `SampleScene`, wrote the screenshot (the starter scene holds only a camera) and logged no warning or error. C# games started the bundled .NET runtime and loaded the user assembly. |
+
+Also on 14 December:
+
+- `python scripts/ci/physics_cmake_matrix.py`: all nine graphs passed (CMake 4.4.0-rc3).
+- `python -m unittest scripts.ci.test_physics_modules scripts.ci.test_sdk_manifest`: 21 tests, OK (1 skipped).
+- `python scripts/ci/physics_module_matrix.py --build`: the first run stopped at `v2-nomodules` with LNK2019 for `Transform2DComponent::MarkDirty`, `Camera2DComponent::GetPixelRect` and `Camera2DComponent::UpdateProj` from `ScriptBindings.obj`. `ScriptBindings.cpp` included `Camera2DComponent.hpp` without a guard; the class is `FUNKE_API`, so its inline members were emitted into a DLL that has no 2D code. The include is now guarded by `FUNKE_WITH_2D` (`Camera3DComponent.hpp` by `FUNKE_WITH_3D`). After the fix, the second run built and passed `v2-nomodules`, `v2-3d`, `v2-3d-physics3d` and `v2-2d` (audit, build and module smoke test). `v2-2d-3d` then failed with LNK1318 and, on retry, LNK1201 while writing its PDB, because drive C: was full (59 MB free, then 935 MB after deleting this check's export copies). `v2-2d-3d`, `v2-2d-physics2d`, `v2-2d-3d-physics2d`, `v2-2d-3d-physics3d` and `full` were therefore not built on 14 December. The full Release `ScriptBindings.cpp` still compiles with the guard.
+
+### Additional SDK and module checks on 14 December 2026
+
+All five interrupted Windows x64 Release builds subsequently passed. The first three were `v2-2d-3d` (4 cases, 39 assertions), `v2-2d-physics2d` (4 cases, 35 assertions) and `full` (4 cases, 29 assertions).
+
+After clearing old build intermediates, the following command regenerated, audited, built and ran the two remaining variants on the working tree at `bd62b08e`.
+
+```powershell
+python scripts/ci/physics_module_matrix.py --build --variant v2-2d-3d-physics2d --variant v2-2d-3d-physics3d --output bin-int/_agent/pm24-final-1214
+```
+
+| Variant | Physics backend in the generated project | Cases passed | Assertions passed |
+|---|---|---:|---:|
+| `v2-2d-3d-physics2d` | Box2D only | 4 | 35 |
+| `v2-2d-3d-physics3d` | Jolt only | 4 | 33 |
+
+A separate rerun of all nine Windows Release test executables passed 33 cases and 312 assertions with no skips. It reused the seven earlier binaries. Local evidence in `bin-int/_agent/pm24-final-1214/` includes the two build records in `evidence.json` and the nine test results with executable and engine DLL hashes in `windows-recheck.json`.
+
+Under WSL Ubuntu x86-64, all nine Premake graphs and all nine CMake configurations passed the module checks using a temporary copy of the working sources with local Linux dependencies. This verifies build selection only. Linux binaries and CI artifacts remain unverified at this revision.
+
+The [native SDK packaging fix](../Scripting/Native-Scripting-Verification.md#relocated-windows-native-sdk-on-14-december-2026) covers the validator, ZIP and Windows installer payload. The earlier binary-only test did not exercise the native catalog.
+
+The Python validator and C++ resolver now recognize optional `-nocsharp`, `-nobolt` and `-notextshaping` suffixes once each in that order. `v2-all` requires at least one suffix. Only a selected `-nocsharp` runtime can omit ScriptCore and Windows nethost. A fallback to a runtime with C# support still requires its managed files. The macOS shared nethost dependency remains required.
+
+In a temporary Windows SDK we added a Release entry for `v2-2d-nocsharp-nobolt-notextshaping` using the existing Dist variant. With only `Funke.2D` enabled, `funke build --release --exact-modules --json` selected that exact engine (SHA-256 `bc9c16ae55b04e09ce41a8b779ec3c55ae1dc6a3957d76ee52a68a19483f92ec`). The game had no ScriptCore, nethost or dotnet folder, captured a screenshot and exited with 0. Removing the variant from the manifest made the same command reject the export with exit 1. This was an opt-in test configuration. The shipping SDK still defaults to full runtimes. See `bin-int/_agent/urgent14/pm.log`, `pm-exact.log`, `pm-no-variant.log`, `linux/evidence.json` and `linux/cmake.json`.
+
+Evidence: `bin-int/_agent/release/pm-24-1214/` with `run_pm24.py`, `zip/` and `setup/` (`pm24-evidence.json` with hashes and file lists, build and game logs, screenshots; the exported games and project copies were deleted to free disk space), the bundle, the ZIP, the setup and uninstall logs, `installer/` and the build logs `bin-int/_agent/release/pm24-1214-release-build.log(.dist)`; matrix evidence in `bin-int/_agent/pm24-1214/`.
+
 ## Remaining acceptance work
 
 - **PM-24:** Linux/macOS representative native CI jobs are configured but have not run against these uncommitted changes. iOS needs an Apple/Xcode host. Android APKs have no device/emulator runtime result; the local ADB inventory contained zero available devices/emulators. The managed Web calls now have a real WASM/Mono run ([11 December 2026](#c-physics-calls-in-the-browser-on-11-december-2026)). The graph harness and script tests do not substitute for these runs.
-- **PM-24:** The Windows release SDK and installer part passed [on 11 December 2026](#release-sdk-and-windows-installer-on-11-december-2026). Linux and macOS release SDKs were not built: there is no Linux or macOS host here. A clean-identity release bundle needs a tree that no one else edits during the build. Default full-runtime packaging and the documented fallback remain supported; reduced native SDK/runtime compatibility is not newly promised.
+- **PM-24:** The Windows release SDK and installer part passed [on 11 December 2026](#release-sdk-and-windows-installer-on-11-december-2026) and again on a fresh build [on 14 December 2026](#release-sdk-and-windows-installer-on-14-december-2026), both times as a dirty-tree test SDK. Linux and macOS release SDKs were not built: there is no Linux or macOS host here. A clean-identity release bundle needs a tree that no one else edits during the build. Default full-runtime packaging and the documented fallback remain supported; reduced native SDK/runtime compatibility is not newly promised.
 
 Track [platform and release acceptance (PM-24)](../../Funke_Agenten_Backlog.md#task-pm-24) in the engine backlog. The later [desktop CI run](../Editor/Testing.md#verified-desktop-ci-run) passed the representative Linux and macOS module jobs at its recorded commit.
 

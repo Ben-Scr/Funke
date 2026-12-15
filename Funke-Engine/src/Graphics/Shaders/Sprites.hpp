@@ -1,0 +1,280 @@
+#pragma once
+
+namespace Funke::BuiltInShaders {
+	inline constexpr const char* k_SpriteWGSL = R"WGSL(
+struct Uniforms {
+	viewProj: mat4x4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var t_albedo: texture_2d<f32>;
+@group(0) @binding(2) var s_albedo: sampler;
+@group(0) @binding(3) var t_mask: texture_2d<f32>;
+@group(0) @binding(4) var s_mask: sampler;
+
+struct VertexInput {
+	@location(0) position: vec3<f32>,
+	@location(1) i_data0: vec4<f32>,  // Pos.xy, Scale.xy
+	@location(2) i_data1: vec4<f32>,  // Color RGBA
+	@location(3) i_data2: vec4<f32>,  // rotation (radians), _, _, _
+	@location(4) i_data3: vec4<f32>,  // Sprite slice UV rect: (u0, v0, u1, v1)
+	@location(5) i_data4: vec4<f32>,  // Mask rect: (minX, minY, invW, invH), zero inv disables
+	@location(6) i_data5: vec4<f32>,  // Mask inverse rotation: (pivotX, pivotY, cos, sin)
+	@location(7) i_data6: vec4<f32>,  // Mask UV rect: (u0, v0, u1, v1)
+};
+
+struct VertexOutput {
+	@builtin(position) clip_position: vec4<f32>,
+	@location(0) color: vec4<f32>,
+	@location(1) uv: vec2<f32>,
+	@location(2) world: vec2<f32>,
+	@location(3) maskRect: vec4<f32>,
+	@location(4) maskRot: vec4<f32>,
+	@location(5) maskUv: vec4<f32>,
+	@location(6) @interpolate(flat) arc: vec4<f32>,
+	@location(7) @interpolate(flat) surface: f32,
+};
+
+@vertex
+fn vs_main(in: VertexInput) -> VertexOutput {
+	// Per-instance scale, then rotate by the rotation angle, then translate.
+	// sin/cos previously ran once per instance on the CPU during
+	// EncodeInstance44; doing it here parallelises it across the GPU and
+	// keeps the CPU encode path as branch-free struct stores.
+	let unsheared = in.position.xy * in.i_data0.zw;
+	// i_data2.y shears the quad vertically (terrain segments); 0 for every ordinary sprite.
+	let scaled = vec2<f32>(unsheared.x, unsheared.y + unsheared.x * in.i_data2.y);
+	let r = in.i_data2.x;
+	let c = cos(r);
+	let s = sin(r);
+	let rotated = vec2<f32>(
+		scaled.x * c - scaled.y * s,
+		scaled.x * s + scaled.y * c
+	);
+	let world = rotated + in.i_data0.xy;
+
+	var out: VertexOutput;
+	out.clip_position = u.viewProj * vec4<f32>(world, 0.0, 1.0);
+	out.color = in.i_data1;
+	out.world = world;
+	out.maskRect = in.i_data4;
+	out.maskRot = in.i_data5;
+	out.maskUv = in.i_data6;
+	// Unit-quad UV: [-0.5, 0.5] -> [0, 1] on X, Y flipped so texture top-left
+	// shows at the quad's visual top (engine has Y-up world space; textures
+	// are top-left origin per stb's load).
+	let baseUV = vec2<f32>(in.position.x + 0.5, 0.5 - in.position.y);
+	// Remap unit-quad UV into the sprite-slice rect via mix(). For the
+	// default full-texture case (UvRect = 0,0,1,1) this collapses to
+	// identity â€” every legacy SpriteRenderer renders exactly as before.
+	out.uv = vec2<f32>(
+		mix(in.i_data3.x, in.i_data3.z, baseUV.x),
+		mix(in.i_data3.y, in.i_data3.w, baseUV.y) + baseUV.x * in.i_data2.z
+	);
+	out.arc = vec4<f32>(0.0);
+	// Negative i_data2.w is a world sprite's surface tag (SceneSurface2D); 1 marks a UI arc.
+	out.surface = in.i_data2.w;
+	if (in.i_data2.w > 0.5) {
+		out.uv = in.position.xy * 2.0;
+		out.arc = in.i_data3; // Midline radius, half thickness, signed sweep; normalized to quad half-size.
+	}
+	return out;
+}
+
+fn spriteColor(in: VertexOutput) -> vec4<f32> {
+	let texel = textureSample(t_albedo, s_albedo, in.uv);
+	let pixelWidth = max(length(fwidth(in.uv)) * 0.70710678, 0.00001);
+	var color = texel * in.color;
+	if (in.arc.y > 0.0) {
+		let tau = 6.28318530718;
+		let sweep = abs(in.arc.z);
+		let p = vec2<f32>(in.uv.x, in.uv.y * sign(in.arc.z));
+		let rawAngle = atan2(p.y, p.x);
+		let angle = select(rawAngle, rawAngle + tau, rawAngle < 0.0);
+		var distance = abs(length(p) - in.arc.x) - in.arc.y;
+		if (sweep >= tau - 0.00001 && in.arc.x <= in.arc.y) {
+			distance = length(p) - in.arc.x - in.arc.y;
+		}
+		if (sweep < tau - 0.00001 && angle > sweep) {
+			let start = vec2<f32>(in.arc.x, 0.0);
+			let end = vec2<f32>(cos(sweep), sin(sweep)) * in.arc.x;
+			distance = min(length(p - start), length(p - end)) - in.arc.y;
+		}
+		let coverage = 1.0 - smoothstep(-pixelWidth * 0.5, pixelWidth * 0.5, distance);
+		color = vec4<f32>(in.color.rgb, in.color.a * coverage);
+	}
+
+	if (in.maskRect.z != 0.0 && in.maskRect.w != 0.0) {
+		let delta = in.world - in.maskRot.xy;
+		let local = vec2<f32>(
+			delta.x * in.maskRot.z - delta.y * in.maskRot.w,
+			delta.x * in.maskRot.w + delta.y * in.maskRot.z
+		) + in.maskRot.xy;
+
+		let mask01 = vec2<f32>(
+			(local.x - in.maskRect.x) * in.maskRect.z,
+			(local.y - in.maskRect.y) * in.maskRect.w
+		);
+		if (mask01.x < 0.0 || mask01.x > 1.0 || mask01.y < 0.0 || mask01.y > 1.0) {
+			discard;
+		}
+
+		let maskSampleUv = vec2<f32>(
+			mix(in.maskUv.x, in.maskUv.z, mask01.x),
+			mix(in.maskUv.y, in.maskUv.w, 1.0 - mask01.y)
+		);
+		let maskAlpha = textureSampleLevel(t_mask, s_mask, maskSampleUv, 0.0).a;
+		if (maskAlpha <= 0.001) {
+			discard;
+		}
+		color.a = color.a * maskAlpha;
+	}
+
+	return color;
+}
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+	return spriteColor(in);
+}
+
+// Scene pass with surface targets (Renderer2D::SceneEffect::WantsSurface).
+@fragment
+fn fs_surface(in: VertexOutput) -> FnkSurfaceOutput {
+	return fnk_surfaceOutput(spriteColor(in), in.surface, true);
+}
+
+// Wireframe-debug fragment entry point. Used by the Wireframe sprite
+// pipeline (LineList topology, blending disabled) â€” outputs solid opaque
+// black regardless of texture or instance colour so quad-edge lines render
+// as the Editor View's debug overlay. Keeping the black-write in the
+// shader (rather than mutating the shared instance buffer on the CPU)
+// avoids aliasing the filled-pass's instance data in Mixed draw mode.
+@fragment
+fn fs_wire_main(in: VertexOutput) -> @location(0) vec4<f32> {
+	return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+)WGSL";
+
+	inline constexpr const char* k_TextWGSL = R"WGSL(
+struct Uniforms {
+	viewProj: mat4x4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+@group(0) @binding(1) var t_atlas: texture_2d<f32>;
+@group(0) @binding(2) var s_atlas: sampler;
+@group(0) @binding(3) var t_text_mask: texture_2d<f32>;
+@group(0) @binding(4) var s_text_mask: sampler;
+
+struct VertexInput {
+	@location(0) position: vec2<f32>,
+	@location(1) uv:       vec2<f32>,
+	@location(2) color:    vec4<f32>,
+	@location(3) maskRect: vec4<f32>,
+	@location(4) maskRot:  vec4<f32>,
+	@location(5) maskUv:   vec4<f32>,
+};
+
+struct VertexOutput {
+	@builtin(position) clip_position: vec4<f32>,
+	@location(0) color: vec4<f32>,
+	@location(1) uv:    vec2<f32>,
+	@location(2) world: vec2<f32>,
+	@location(3) maskRect: vec4<f32>,
+	@location(4) maskRot: vec4<f32>,
+	@location(5) maskUv: vec4<f32>,
+	@location(6) @interpolate(flat) surface: f32,
+};
+
+@vertex
+fn vs_main(in: VertexInput) -> VertexOutput {
+	var out: VertexOutput;
+	out.clip_position = u.viewProj * vec4<f32>(in.position, 0.0, 1.0);
+	out.color = in.color;
+	out.uv = in.uv;
+	out.world = in.position;
+	out.maskRect = in.maskRect;
+	out.maskRot = in.maskRot;
+	out.maskUv = in.maskUv;
+	// Unmasked world text carries its surface tag in maskRect.x (see TextVertex).
+	out.surface = select(0.0, in.maskRect.x, in.maskRect.z == 0.0);
+	return out;
+}
+
+fn textColor(in: VertexOutput) -> vec4<f32> {
+	let alpha = textureSample(t_atlas, s_atlas, in.uv).r;
+	var outAlpha = in.color.a * alpha;
+
+	if (in.maskRect.z != 0.0 && in.maskRect.w != 0.0) {
+		let delta = in.world - in.maskRot.xy;
+		let local = vec2<f32>(
+			delta.x * in.maskRot.z - delta.y * in.maskRot.w,
+			delta.x * in.maskRot.w + delta.y * in.maskRot.z
+		) + in.maskRot.xy;
+
+		let mask01 = vec2<f32>(
+			(local.x - in.maskRect.x) * in.maskRect.z,
+			(local.y - in.maskRect.y) * in.maskRect.w
+		);
+		if (mask01.x < 0.0 || mask01.x > 1.0 || mask01.y < 0.0 || mask01.y > 1.0) {
+			discard;
+		}
+
+		let maskSampleUv = vec2<f32>(
+			mix(in.maskUv.x, in.maskUv.z, mask01.x),
+			mix(in.maskUv.y, in.maskUv.w, 1.0 - mask01.y)
+		);
+		let maskAlpha = textureSampleLevel(t_text_mask, s_text_mask, maskSampleUv, 0.0).a;
+		if (maskAlpha <= 0.001) {
+			discard;
+		}
+		outAlpha = outAlpha * maskAlpha;
+	}
+
+	return vec4<f32>(in.color.rgb, outAlpha);
+}
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+	return textColor(in);
+}
+
+// World text in a surface pass (Renderer2D::SceneEffect::WantsSurface).
+@fragment
+fn fs_surface(in: VertexOutput) -> FnkSurfaceOutput {
+	return fnk_surfaceOutput(textColor(in), in.surface, true);
+}
+)WGSL";
+
+	inline constexpr const char* k_GizmoWGSL = R"WGSL(
+struct Uniforms {
+	viewProj: mat4x4<f32>,
+};
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+struct VertexInput {
+	@location(0) position: vec3<f32>,
+	@location(1) color:    vec4<f32>,
+};
+
+struct VertexOutput {
+	@builtin(position) clip_position: vec4<f32>,
+	@location(0) color: vec4<f32>,
+};
+
+@vertex
+fn vs_main(in: VertexInput) -> VertexOutput {
+	var out: VertexOutput;
+	out.clip_position = u.viewProj * vec4<f32>(in.position, 1.0);
+	out.color = in.color;
+	return out;
+}
+
+@fragment
+fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
+	return in.color;
+}
+)WGSL";
+} // namespace Funke::BuiltInShaders

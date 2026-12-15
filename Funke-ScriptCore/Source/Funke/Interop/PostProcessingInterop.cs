@@ -15,6 +15,14 @@ internal static class PostProcessingInterop
         LensDistortion = 5,
         Pixelated = 6,
         GaussianBlur = 7,
+        Custom = 8,
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal unsafe struct Custom
+    {
+        public uint Count, Disabled;
+        public fixed ulong Materials[PostProcessing2D.MaxCustomEffects];
     }
 
     [StructLayout(LayoutKind.Sequential)]

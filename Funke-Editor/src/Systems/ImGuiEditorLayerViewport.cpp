@@ -1,5 +1,7 @@
 #include <pch.hpp>
 #include "Gui/EditorTheme.hpp"
+#include "Gui/GameViewWidgetEditor.hpp"
+#include "Gui/EditorMenu.hpp"
 #include "Gui/EditorUI.hpp"
 #include "Gui/EditorKeyboard.hpp"
 #include "Gui/EditorShortcuts.hpp"
@@ -53,6 +55,7 @@
 #include "Graphics/RenderStatistics.hpp"
 #include "Graphics/Renderer2D.hpp"
 #include "Graphics/Renderer3D.hpp"
+#include "Graphics/GameViews.hpp"
 #include "Graphics/Material.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
@@ -100,9 +103,7 @@ namespace Funke {
 		bool s_EditorViewPanBlocked = false;
 		void BeginViewportPill(const char* id, const ImVec2& screenPos) {
 			ImGui::SetCursorScreenPos(screenPos);
-			ImVec4 bg = ImGui::GetStyleColorVec4(ImGuiCol_PopupBg);
-			bg.w *= 0.9f;
-			ImGui::PushStyleColor(ImGuiCol_ChildBg, bg);
+			ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
 			ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f, 4.0f));
 			ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f);
 			ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1.0f);
@@ -111,6 +112,7 @@ namespace Funke {
 				ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
 			ImGui::PopStyleVar(3);
 			ImGui::PopStyleColor();
+			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
 		}
 
 		constexpr const char* k_EditorViewSettingsPopup = "##EditorViewSettings";
@@ -170,7 +172,7 @@ namespace Funke {
 		constexpr const char* k_GameViewSettingsPopup = "##GameViewSettings";
 
 		void DrawGameViewSettingsMenu() {
-			if (ImGui::BeginMenu("Language Preview", !Application::GetIsPlaying() && GameLocalization::IsLoaded())) {
+			if (EditorMenu::Begin(EditorMenu::Icon::Localization, "Language Preview", !Application::GetIsPlaying() && GameLocalization::IsLoaded())) {
 				const std::string preview = GameLocalization::GetPreviewLanguage();
 				if (ImGui::MenuItem("Off (authored text)", nullptr, preview.empty())) GameLocalization::SetPreviewLanguage({});
 				if (ImGui::MenuItem("Project / system language")) {
@@ -224,6 +226,7 @@ namespace Funke {
 
 		// Returns the pill's size (for placement next frame).
 		ImVec2 EndViewportPill() {
+			ImGui::PopStyleColor();
 			if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)) {
 				s_EditorViewOverlayHovered = true;
 			}
@@ -713,6 +716,7 @@ namespace Funke {
 			view3D = Renderer3D::MakePreciseView(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, camera3DEntity),
 				registry.get<Camera3DComponent>(camera3DEntity),
 				static_cast<float>(thumbWidth) / static_cast<float>(thumbHeight));
+			view3D->LodViewId = scene.GetEntityPersistentID(camera3DEntity);
 		}
 
 		const int savedW = cameraViewport ? cameraViewport->GetWidth() : 0;
@@ -822,6 +826,15 @@ namespace Funke {
 		// All immediate-mode state goes through RenderApi â€” no glXxx calls
 		// in editor code. Backend translation lives in
 		// `Graphics/Backend/WebGPUApi.cpp`.
+		if (!editorSettings && !uiInWorldSpace && GameViews::Render([&](const auto& render) {
+			if (onlyPassedScene) render(scene);
+			else SceneManager::ForeachLoadedScene(render);
+		}, renderer, app->GetRenderer3D(), app->GetGuiRenderer(), &fbo)) {
+			RenderApi::BindDefaultFramebuffer();
+			if (const auto* window = Application::GetWindow())
+				RenderApi::SetViewport(0, 0, window->GetWidth(), window->GetHeight());
+			return;
+		}
 		RenderApi::BindFramebuffer(fbo);
 		RenderApi::SetViewport(0, 0, w, h);
 		RenderApi::SetClearColor(clearColor);
@@ -2076,7 +2089,7 @@ namespace Funke {
 	}
 
 	void ImGuiEditorLayer::RenderEditorViewSettingsMenu() {
-		if (ImGui::BeginMenu("Rendering")) {
+		if (EditorMenu::Begin(EditorMenu::Icon::Rendering, "Rendering")) {
 			RenderEditorViewRenderingMenu();
 			ImGui::EndMenu();
 		}
@@ -2095,34 +2108,38 @@ namespace Funke {
 		ImGui::TextDisabled("%s rendering preview", m_EditorView3D ? "3D" : "2D");
 		auto toggle = [&](const char* label, const char* icon, bool& value, const char* tooltip, bool enabled = true) {
 			ImGui::BeginDisabled(!enabled);
-			const float size = ImGui::GetFrameHeight();
-			const auto texture = EditorIcons::Get(icon, static_cast<int>(size * ImGui::GetIO().DisplayFramebufferScale.x));
+			const float size = std::round(ImGui::GetFontSize() * 1.1f);
+			const float height = ImGui::GetFrameHeight();
+			const auto texture = EditorIcons::Get(icon, static_cast<int>(std::ceil(size * ImGui::GetIO().DisplayFramebufferScale.x)));
 			if (texture) {
-				ImGui::ImageWithBg(static_cast<ImTextureID>(texture), ImVec2(size, size), ImVec2(0, 0), ImVec2(1, 1),
-					ImVec4(0, 0, 0, 0), ImGui::GetStyleColorVec4(ImGuiCol_Text));
-				ImGui::SameLine();
+				const ImVec2 cursor = ImGui::GetCursorScreenPos();
+				const ImVec2 pos(cursor.x, cursor.y + std::floor((height - size) * 0.5f));
+				ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(texture), pos,
+					ImVec2(pos.x + size, pos.y + size), ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(ImGuiCol_Text));
 			}
+			ImGui::Dummy(ImVec2(size, height));
+			ImGui::SameLine();
 			changed |= ImGuiUtils::Switch(label, &value);
 			EditorUI::Tooltip(tooltip);
 			ImGui::EndDisabled();
 		};
 		if (m_EditorView3D) {
-			toggle("Lighting", "view_shaded", settings.Rendering.Lighting,
+			toggle("Lighting", "theme_light", settings.Rendering.Lighting,
 				"Off: unlit base colors and textures. Custom mesh shaders are temporarily bypassed so they cannot apply their own lighting.");
 			toggle("Shadows", "view_shadows", settings.Rendering.Shadows,
 				"Preview directional shadows when enabled by the project and light. Requires Lighting.", settings.Rendering.Lighting);
-			toggle("Fog", "view_fog", settings.Rendering.Fog, "Preview the main camera's distance fog. Does not enable fog on the camera.");
+			toggle("Fog", "mist", settings.Rendering.Fog, "Preview the main camera's distance fog. Does not enable fog on the camera.");
 			toggle("Skybox", "view_skybox", settings.Rendering.Skybox, "Show the camera's sky background. Hiding it preserves sky ambient lighting.");
 			ImGui::Separator();
 		}
 		if (EngineModules::IsActive(EngineModule::TwoD)) {
-			toggle("2D Scene Effects", "light_point", settings.Rendering.SceneEffects,
+			toggle("2D Scene Effects", "scene_effects", settings.Rendering.SceneEffects,
 				"Preview package effects on 2D content, including Funke.Lighting2D lighting and shadows. Separate from camera post-processing.");
 		}
-		toggle("Custom Material Shaders", "view_shaders", settings.Rendering.CustomShaders,
+		toggle("Custom Material Shaders", "shader_graph", settings.Rendering.CustomShaders,
 			"Off: use standard materials for meshes and sprites, and the procedural sky. Camera post-processing has its own toggle.");
 		ImGui::PushItemFlag(ImGuiItemFlags_AutoClosePopups, false);
-		if (ImGui::BeginMenu("Individual Shaders", settings.Rendering.CustomShaders)) {
+		if (EditorMenu::Begin(EditorMenu::Icon::ShaderCode, "Individual Shaders", settings.Rendering.CustomShaders)) {
 			std::map<uint64_t, std::string> shaders;
 			auto addMaterial = [&](uint64_t guid) {
 				const Material* material = MaterialLibrary::Get(guid);
@@ -2158,8 +2175,8 @@ namespace Funke {
 			ImGui::EndMenu();
 		}
 		ImGui::PopItemFlag();
-		toggle("Particles", "particles", settings.Rendering.Particles, "Hide particle rendering; simulation and preview playback continue.");
-		toggle("User Interface", "monitor", settings.ShowUI, "Show screen-space and world-space UI. Selection handles remain available.");
+		toggle("Particles", "particle_burst", settings.Rendering.Particles, "Hide particle rendering; simulation and preview playback continue.");
+		toggle("User Interface", "ui_layout", settings.ShowUI, "Show screen-space and world-space UI. Selection handles remain available.");
 		toggle("Grid and Axes", "grid", settings.ShowGrid, "Show the editing grid and axes. Grid snapping remains independent.");
 		bool postProcessing = m_ShowPostProcessing;
 		toggle("Post Processing", "post_processing", postProcessing, "Preview camera effects and anti-aliasing; shared with the toolbar toggle.");
@@ -2181,11 +2198,11 @@ namespace Funke {
 		const ImVec2 pillSpacing(4.0f, ImGui::GetStyle().ItemSpacing.y);
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, pillSpacing);
 
-		// Separators only between elements that are actually drawn, so hidden ones leave no gaps.
+		// Hidden tools leave no gaps.
 		bool anyDrawn = false;
 		auto beginElement = [&](EditorViewToolbarItem item) {
 			if (!IsToolbarItemVisible(item)) return false;
-			if (anyDrawn) EditorUI::ToolbarSeparator();
+			if (anyDrawn) ImGui::SameLine();
 			anyDrawn = true;
 			return true;
 		};
@@ -2202,12 +2219,18 @@ namespace Funke {
 
 		if (beginElement(EditorViewToolbarItem::DrawMode)) {
 			const int currentIndex = static_cast<int>(m_EditorViewDrawMode);
-			const float iconSize = ImGui::GetFrameHeight();
-			const auto icon = EditorIcons::Get(currentIndex == 0 ? "view_shaded" : "view_wireframe",
+			const float iconSize = std::round(ImGui::GetFontSize() * 0.95f);
+			constexpr const char* modeIcons[] = { "view_shaded", "view_wireframe", "view_mixed" };
+			static_assert(IM_ARRAYSIZE(modeIcons) == IM_ARRAYSIZE(k_EditorViewDrawModeLabels));
+			const auto icon = EditorIcons::Get(modeIcons[currentIndex],
 				static_cast<int>(iconSize * ImGui::GetIO().DisplayFramebufferScale.x));
 			if (icon) {
-				ImGui::ImageWithBg(static_cast<ImTextureID>(icon), ImVec2(iconSize, iconSize), ImVec2(0, 0), ImVec2(1, 1),
-					ImVec4(0, 0, 0, 0), ImGui::GetStyleColorVec4(ImGuiCol_Text));
+				const float pad = (ImGui::GetFrameHeight() - iconSize) * 0.5f;
+				const ImVec2 pos = ImGui::GetCursorScreenPos();
+				ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(icon),
+					ImVec2(pos.x, pos.y + pad), ImVec2(pos.x + iconSize, pos.y + pad + iconSize),
+					ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(ImGuiCol_Text));
+				ImGui::Dummy(ImVec2(iconSize, ImGui::GetFrameHeight()));
 				ImGui::SameLine();
 			}
 			// Fits the longest label ("Triangle") plus the arrow.
@@ -2229,7 +2252,7 @@ namespace Funke {
 
 		if (beginElement(EditorViewToolbarItem::Rendering)) {
 			const auto& settings = EditorPreferences::GetViewSettings(m_EditorView3D);
-			if (EditorUI::IconButton("##EditorRendering", "view_shaded", "Editor View rendering settings", settings != EditorViewSettings{}, false, 0.0f, "Rendering"))
+			if (EditorUI::IconButton("##EditorRendering", "render_controls", "Editor View rendering settings", settings != EditorViewSettings{}, false, 0.0f, "Rendering"))
 				ImGui::OpenPopup("##EditorRenderingPopup");
 			ImGui::PopStyleVar();
 			if (ImGui::BeginPopup("##EditorRenderingPopup")) {
@@ -2414,11 +2437,11 @@ namespace Funke {
 		auto drawToolsPill = [&](const ImVec2& pos) -> ImVec2 {
 			BeginViewportPill("##EditorViewToolsPill", pos);
 			ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2.0f, ImGui::GetStyle().ItemSpacing.y));
-			// Gizmo mode: None / Move / Rotate / Scale / Rect. "None" has no icon, so it stays a text toggle.
+			// Selection and transform tools.
 			{
 				struct GizmoModeButton { const char* Label; const char* Icon; const char* Tooltip; EditorGizmoMode Mode; };
 				const GizmoModeButton modeButtons[] = {
-					{ "None##GizmoMode",   nullptr,    "No gizmo",          EditorGizmoMode::None },
+					{ "None##GizmoMode",   "pointer",  "Select (no gizmo)",          EditorGizmoMode::None },
 					{ "Move##GizmoMode",   "move",     "Move (translate)",  EditorGizmoMode::Translate },
 					{ "Rotate##GizmoMode", "rotation", "Rotate",            EditorGizmoMode::Rotate },
 					{ "Scale##GizmoMode",  "scale",    "Scale",             EditorGizmoMode::Scale },
@@ -2431,14 +2454,7 @@ namespace Funke {
 					}
 					first = false;
 					const bool active = (m_GizmoMode == b.Mode);
-					bool clicked;
-					if (b.Icon) {
-						clicked = EditorUI::IconButton(b.Label, b.Icon, b.Tooltip, active);
-					} else {
-						clicked = EditorUI::ToggleButton(b.Label, active);
-						EditorUI::Tooltip(b.Tooltip);
-					}
-					if (clicked) {
+					if (EditorUI::IconButton(b.Label, b.Icon, b.Tooltip, active)) {
 						m_GizmoMode = b.Mode;
 					}
 				}
@@ -2807,9 +2823,7 @@ namespace Funke {
 					const ImVec2 cur = ImGui::GetMousePos();
 					const ImVec2 rMin{ std::min(m_BoxSelectStartScreen.x, cur.x), std::min(m_BoxSelectStartScreen.y, cur.y) };
 					const ImVec2 rMax{ std::max(m_BoxSelectStartScreen.x, cur.x), std::max(m_BoxSelectStartScreen.y, cur.y) };
-					ImDrawList* dl = ImGui::GetWindowDrawList();
-					dl->AddRectFilled(rMin, rMax, IM_COL32(90, 145, 230, 40));
-					dl->AddRect(rMin, rMax, IM_COL32(120, 170, 240, 220));
+					EditorUI::DrawSelectionRect(ImGui::GetWindowDrawList(), rMin, rMax);
 				}
 
 				// Resolve on release: box-select if dragged, else single-click select.
@@ -2915,6 +2929,7 @@ namespace Funke {
 		m_IsGameViewActive = ImGui::Begin("Game View", nullptr, ImGuiWindowFlags_NoNavInputs);
 		EditorKeyboard::ReserveGameNavigation();
 
+		if (Application::GetIsPlaying() || !m_IsGameViewActive || !m_WidgetEdit.Enabled) m_WidgetEdit.Dragging = false;
 		if (!m_IsGameViewActive) {
 			// A hidden tab keeps its dock size; the Editor Bridge sizes the unseen game from it.
 			m_HiddenGameViewSize = Vec2{ ImGui::GetWindowSize().x, ImGui::GetWindowSize().y };
@@ -2967,7 +2982,7 @@ namespace Funke {
 				return true;
 			};
 			if (beginElement(GameViewToolbarItem::Aspect, false)) {
-				ImGui::SetNextItemWidth(140.0f);
+				ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0f);
 				std::string projectAspectLabel = "Project (Free Aspect)";
 				if (const FunkeProject* project = ProjectManager::GetCurrentProject();
 					project && AspectRatioFromLabel(project->BuildAspect) > 0.0f) {
@@ -2998,7 +3013,7 @@ namespace Funke {
 				}
 			}
 			if (beginElement(GameViewToolbarItem::VSync, false)) {
-				if (ImGui::Checkbox("VSync##GameView", &m_GameViewVsync)) {
+				if (ImGuiUtils::Switch("VSync##GameView", &m_GameViewVsync)) {
 					m_GameViewHasRendered = false;
 					if (FunkeProject* project = ProjectManager::GetCurrentProject()) {
 						project->GameViewVsync = m_GameViewVsync;
@@ -3016,6 +3031,13 @@ namespace Funke {
 				if (EditorUI::ToggleButton("Logs##GameView", m_ShowGameViewLogs)) {
 					m_ShowGameViewLogs = !m_ShowGameViewLogs;
 				}
+			}
+			const auto overlays = ScreenOverlay::All(scene);
+			if (!Application::GetIsPlaying() && std::any_of(overlays.begin(), overlays.end(),
+				[](auto* overlay) { return overlay->DesignOwner() != entt::null; })) {
+				if (anyDrawn) ImGui::SameLine();
+				if (EditorUI::ToggleButton("Edit UI##GameView", m_WidgetEdit.Enabled)) m_WidgetEdit.Enabled = !m_WidgetEdit.Enabled;
+				EditorUI::Tooltip("Select and drag widgets. Resize from the bottom right. Double-click to edit text.");
 			}
 			if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
 				ImGui::OpenPopup(k_GameViewSettingsPopup);
@@ -3144,6 +3166,7 @@ namespace Funke {
 					const auto& registry = scene.GetRegistry();
 					gameView3D = Renderer3D::MakePreciseView(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, camera3DEntity),
 						registry.get<Camera3DComponent>(camera3DEntity), static_cast<float>(fbW) / static_cast<float>(fbH));
+					gameView3D->LodViewId = scene.GetEntityPersistentID(camera3DEntity);
 				}
 
 				if (hasCamera2D) {
@@ -3235,6 +3258,11 @@ namespace Funke {
 					imageMax);
 				drawList->AddRect(imageMin, imageMax, IM_COL32(255, 255, 255, 40));
 
+				if (m_WidgetEdit.Enabled && !Application::GetIsPlaying()) {
+					GameViewWidgetEditor::Draw(scene, m_WidgetEdit, imageMin, renderSize, fbW, fbH,
+						[this](EntityHandle owner) { SetSingleEntitySelection(owner, -1); },
+						[&](auto command) { PushStructureUndo(scene, std::move(command)); m_GameViewHasRendered = false; });
+				}
 				float statsRenderedHeight = 0.0f;
 				if (m_ShowGameViewStats) {
 					m_GameViewStatsOverlay.RefreshIfDue(fbW, fbH, &m_GameViewGeometry);

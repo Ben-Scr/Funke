@@ -107,7 +107,7 @@ TEST_CASE("Editor opens and saves a variant without flattening it; creation undo
 	auto child = source->CreateEntity("Graphic"); child.SetParent(root);
 	auto& button = root.AddComponent<ButtonComponent>(); button.TargetGraphic = child.GetHandle();
 	const auto childId = source->GetEntityPersistentID(child.GetHandle());
-	button.NormalSprite = UUID(childId); // An asset ID with the same number must never be remapped.
+	button.NormalSprite = Funke::UUID(childId); // An asset ID with the same number must never be remapped.
 	button.OnClick.Bindings.push_back({childId, "Example", "Click", true, InspectorEventArgKind::EntityRef, std::to_string(childId)});
 	auto& script = root.AddComponent<ScriptComponent>(); script.AddManagedComponent("Example");
 	script.PendingFieldValues["Example.Target"] = std::to_string(childId);

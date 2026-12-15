@@ -188,7 +188,16 @@ namespace Funke {
 		EditorWindowIcons::SetTextureProvider([](const char* name, int size) -> ImTextureID {
 			return static_cast<ImTextureID>(EditorIcons::Get(name, size));
 		});
-		ImGui::GetPlatformIO().WindowTitleIcon = &EditorWindowIcons::Draw;
+		ImGui::GetPlatformIO().WindowTitleIcon = [](const char* name, ImDrawList* draw, const ImVec2& pos, float size, ImU32 color) {
+			if (draw && name) {
+				const ImGuiWindow* panel = ImGui::FindWindowByName(name);
+				if (panel && panel->DockIsActive) {
+					const ImVec4 tint = panel->DockTabIsVisible ? EditorTheme::Colors::Highlight() : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+					color = (ImGui::GetColorU32(tint) & ~IM_COL32_A_MASK) | (color & IM_COL32_A_MASK);
+				}
+			}
+			return EditorWindowIcons::Draw(name, draw, pos, size, color);
+		};
 		ColorPickerEyedropper::Initialize();
 
 		EditorRuntime::ImGuiContextSetup::PublishImGuiContextToPackages();
@@ -279,7 +288,6 @@ namespace Funke {
 		// We flushed above (or kept a pending preset). DestroyContext must not overwrite that file again.
 		ImGui::GetIO().IniFilename = nullptr;
 		ColorPickerEyedropper::Shutdown();
-		GrabCursor::Shutdown();
 		EditorWindowIcons::SetTextureProvider(nullptr);
 		EditorRuntime::ImGuiContextSetup::ShutdownBackends();
 		m_IniFilePath.clear();
@@ -317,7 +325,6 @@ namespace Funke {
 			return;
 		}
 		ReorderUI::ApplyDragCursor();
-		GrabCursor::Apply();
 		EditorRuntime::ImGuiContextSetup::RenderAndPresent();
 
 		FlushSettingsIfDirtyOrPeriodic();
@@ -522,30 +529,32 @@ namespace Funke {
 		ImGuiStyle& style = ImGui::GetStyle();
 
 		// ── Sizing & Rounding ───────────────────────────────────────
-		style.WindowPadding     = ImVec2(10, 10);
-		style.FramePadding      = ImVec2(7, 4);
+		style.WindowPadding     = ImVec2(12, 9);
+		style.FramePadding      = ImVec2(8, 4);
 		style.CellPadding       = ImVec2(5, 3);
 		style.ItemSpacing       = ImVec2(8, 5);
 		style.ItemInnerSpacing  = ImVec2(5, 4);
 		style.IndentSpacing     = 16.0f;
-		style.ScrollbarSize     = 13.0f;
-		style.ScrollbarArrows   = true;
+		style.ScrollbarSize     = 9.0f;
+		style.ChevronArrows     = true;
+		style.DockingNodeHasCloseButton = false;
+		style.ScrollbarArrows   = false;
 		style.GrabMinSize       = 8.0f;
 
 		style.WindowRounding = 6.0f;
 		style.ChildRounding = 4.0f;
-		style.FrameRounding = 4.0f;
+		style.FrameRounding = 5.0f;
 		style.PopupRounding = 6.0f;
 		style.ScrollbarRounding = 8.0f;
 		style.GrabRounding = 3.0f;
-		style.TabRounding = 4.0f;
+		style.TabRounding = 0.0f;
 		style.DragDropTargetRounding = 4.0f;
 
 		style.WindowBorderSize  = 1.0f;
 		style.FrameBorderSize   = 0.0f;
 		style.PopupBorderSize   = 1.0f;
 		style.TabBorderSize     = 0.0f;
-		style.TabBarBorderSize  = 1.0f;
+		style.TabBarBorderSize  = 0.0f;
 		style.TabBarOverlineSize = 2.0f;
 
 		style.WindowMenuButtonPosition = ImGuiDir_None;
@@ -555,7 +564,7 @@ namespace Funke {
 		ApplyFunkeThemeColors();
 	}
 
-	// Neutral graphite with the blue interactive accent from EditorTheme (the only accent source).
+	// Charcoal and porcelain with the interactive accent from EditorTheme.
 	void ImGuiContextLayer::ApplyFunkeThemeColors(bool dark) {
 		ConfigureFunkeThemeColors(ImGui::GetStyle(), dark);
 	}
@@ -565,22 +574,23 @@ namespace Funke {
 
 		auto pick = [dark](ImVec4 d, ImVec4 l) { return dark ? d : l; };
 		auto withAlpha = [](ImVec4 v, float a) { return ImVec4(v.x, v.y, v.z, a); };
+		using EditorTheme::Colors::Gray;
 
-		const ImVec4 bg        = pick(ImVec4(0.110f, 0.114f, 0.125f, 1.00f), ImVec4(0.949f, 0.953f, 0.961f, 1.00f));
-		const ImVec4 bgChild   = pick(ImVec4(0.118f, 0.122f, 0.133f, 1.00f), ImVec4(0.965f, 0.969f, 0.976f, 1.00f));
-		const ImVec4 bgPopup   = pick(ImVec4(0.145f, 0.149f, 0.165f, 1.00f), ImVec4(1.000f, 1.000f, 1.000f, 1.00f));
-		const ImVec4 chrome    = pick(ImVec4(0.086f, 0.090f, 0.098f, 1.00f), ImVec4(0.890f, 0.898f, 0.914f, 1.00f));
-		const ImVec4 surface   = pick(ImVec4(0.165f, 0.171f, 0.188f, 1.00f), ImVec4(0.890f, 0.898f, 0.914f, 1.00f));
-		const ImVec4 surfaceHi = pick(ImVec4(0.212f, 0.220f, 0.243f, 1.00f), ImVec4(0.843f, 0.855f, 0.878f, 1.00f));
-		const ImVec4 surfaceAct= pick(ImVec4(0.255f, 0.265f, 0.294f, 1.00f), ImVec4(0.788f, 0.804f, 0.835f, 1.00f));
-		const ImVec4 border    = pick(ImVec4(0.85f, 0.90f, 1.00f, 0.09f),    ImVec4(0.10f, 0.14f, 0.22f, 0.14f));
+		const ImVec4 bg        = pick(Gray(22), ImVec4(0.965f, 0.969f, 0.978f, 1));
+		const ImVec4 bgPopup   = pick(Gray(30), ImVec4(1, 1, 1, 1));
+		const ImVec4 chrome    = pick(Gray(15), ImVec4(0.902f, 0.918f, 0.941f, 1));
+		const ImVec4 field     = pick(Gray(35), Gray(230));
+		const ImVec4 surface   = pick(Gray(40), Gray(221));
+		const ImVec4 surfaceHi = pick(Gray(51), Gray(213));
+		const ImVec4 surfaceAct= pick(Gray(65), Gray(198));
+		const ImVec4 border    = pick(ImVec4(1, 1, 1, 0.095f), ImVec4(0.10f, 0.14f, 0.22f, 0.15f));
 		const ImVec4 accent    = EditorTheme::Colors::AccentFor(dark);
 		const ImVec4 highlight = EditorTheme::Colors::HighlightFor(dark);
-		const ImVec4 text      = pick(ImVec4(0.922f, 0.925f, 0.937f, 1.00f), ImVec4(0.118f, 0.125f, 0.145f, 1.00f));
-		const ImVec4 textDim   = pick(ImVec4(0.545f, 0.557f, 0.592f, 1.00f), ImVec4(0.447f, 0.463f, 0.502f, 1.00f));
+		const ImVec4 text      = pick(Gray(235), ImVec4(0.086f, 0.118f, 0.176f, 1));
+		const ImVec4 textDim   = pick(Gray(164), ImVec4(0.306f, 0.361f, 0.443f, 1));
 
 		c[ImGuiCol_WindowBg]             = bg;
-		c[ImGuiCol_ChildBg]              = bgChild;
+		c[ImGuiCol_ChildBg]              = bg;
 		c[ImGuiCol_PopupBg]              = bgPopup;
 
 		c[ImGuiCol_Border]               = border;
@@ -589,23 +599,23 @@ namespace Funke {
 		c[ImGuiCol_Text]                 = text;
 		c[ImGuiCol_TextDisabled]         = textDim;
 		c[ImGuiCol_TextSelectedBg]       = withAlpha(accent, 0.35f);
-		c[ImGuiCol_TextLink]             = accent;
+		c[ImGuiCol_TextLink]             = highlight;
 
-		c[ImGuiCol_FrameBg]              = surface;
+		c[ImGuiCol_FrameBg]              = field;
 		c[ImGuiCol_FrameBgHovered]       = surfaceHi;
 		c[ImGuiCol_FrameBgActive]        = surfaceAct;
 
-		c[ImGuiCol_TitleBg]              = chrome;
-		c[ImGuiCol_TitleBgActive]        = chrome;
+		c[ImGuiCol_TitleBg]              = bg;
+		c[ImGuiCol_TitleBgActive]        = bg;
 		c[ImGuiCol_TitleBgCollapsed]     = withAlpha(chrome, 0.75f);
 
 		c[ImGuiCol_MenuBarBg]            = chrome;
 
-		// Visible track so the scrollable area reads at a glance.
-		c[ImGuiCol_ScrollbarBg]          = pick(ImVec4(1.0f, 1.0f, 1.0f, 0.045f), ImVec4(0.0f, 0.0f, 0.0f, 0.055f));
-		c[ImGuiCol_ScrollbarGrab]        = pick(ImVec4(0.255f, 0.271f, 0.306f, 1.00f), ImVec4(0.722f, 0.745f, 0.784f, 1.00f));
-		c[ImGuiCol_ScrollbarGrabHovered] = pick(ImVec4(0.322f, 0.341f, 0.384f, 1.00f), ImVec4(0.631f, 0.659f, 0.710f, 1.00f));
-		c[ImGuiCol_ScrollbarGrabActive]  = pick(ImVec4(0.400f, 0.424f, 0.475f, 1.00f), ImVec4(0.545f, 0.576f, 0.635f, 1.00f));
+		// Only the thumb needs contrast against the panel.
+		c[ImGuiCol_ScrollbarBg]          = ImVec4(0, 0, 0, 0);
+		c[ImGuiCol_ScrollbarGrab]        = pick(Gray(67), ImVec4(0.722f, 0.745f, 0.784f, 1.00f));
+		c[ImGuiCol_ScrollbarGrabHovered] = pick(Gray(86), ImVec4(0.631f, 0.659f, 0.710f, 1.00f));
+		c[ImGuiCol_ScrollbarGrabActive]  = pick(Gray(107), ImVec4(0.545f, 0.576f, 0.635f, 1.00f));
 
 		c[ImGuiCol_Button]               = surface;
 		c[ImGuiCol_ButtonHovered]        = surfaceHi;
@@ -627,16 +637,16 @@ namespace Funke {
 		c[ImGuiCol_InputTextCursor]      = text;
 
 		// Keep the selected panel identifiable after keyboard focus moves elsewhere.
-		c[ImGuiCol_Tab]                  = chrome;
+		c[ImGuiCol_Tab]                  = bg;
 		c[ImGuiCol_TabHovered]           = surfaceHi;
 		c[ImGuiCol_TabSelected]          = bg;
 		c[ImGuiCol_TabSelectedOverline]  = accent;
-		c[ImGuiCol_TabDimmed]            = chrome;
+		c[ImGuiCol_TabDimmed]            = bg;
 		c[ImGuiCol_TabDimmedSelected]    = bg;
-		c[ImGuiCol_TabDimmedSelectedOverline] = withAlpha(accent, 0.55f);
+		c[ImGuiCol_TabDimmedSelectedOverline] = withAlpha(accent, 0.36f);
 
 		c[ImGuiCol_DockingPreview]       = withAlpha(accent, 0.40f);
-		c[ImGuiCol_DockingEmptyBg]       = pick(ImVec4(0.070f, 0.075f, 0.086f, 1.00f), ImVec4(0.850f, 0.863f, 0.886f, 1.00f));
+		c[ImGuiCol_DockingEmptyBg]       = pick(Gray(12), ImVec4(0.850f, 0.863f, 0.886f, 1.00f));
 
 		c[ImGuiCol_PlotLines]            = accent;
 		c[ImGuiCol_PlotLinesHovered]     = highlight;

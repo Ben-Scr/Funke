@@ -9,6 +9,7 @@
 #endif
 
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/EngineSdk.hpp"
 #include "Project/ManagedSdk.hpp"
 #include "Core/Version.hpp"
@@ -150,6 +151,27 @@ TEST_CASE("Installed SDK wins over a checkout and accepts partial runtime varian
 	CHECK(installation.RuntimeVariants.at("2d").at("Release") == installation.Root / "variants/2d/Dist");
 }
 
+TEST_CASE("Installed SDK accepts only canonical script and text runtime suffixes") {
+	SdkResolverDirectory directory;
+	for (const char* id : { "v2-all-nocsharp", "v2-2d-physics2d-nobolt-notextshaping",
+		"v2-2d-3d-physics3d-nocsharp-nobolt-notextshaping" }) {
+		CAPTURE(id);
+		auto manifest = directory.CreateSdk();
+		auto variants = Json::Value::MakeObject();
+		variants.AddMember(id, Json::Parse(R"({"Release":"Runtime-Dist"})"));
+		manifest.AddMember("runtimeVariants", std::move(variants));
+		directory.Save(manifest);
+		const auto installation = directory.Resolve();
+		REQUIRE_MESSAGE(installation.IsValid(), installation.Error);
+		CHECK(installation.RuntimeVariants.at(id).at("Release") == installation.Root / "Runtime-Dist");
+	}
+	for (const char* id : { "v2-all", "2d-nobolt", "v2-physics2d-nobolt", "v2-2d-nobolt-nobolt",
+		"v2-2d-nobolt-nocsharp", "v2-2d-nocsharp-unknown" }) {
+		CAPTURE(id);
+		CHECK_FALSE(EngineSdk::IsRuntimeVariant(id));
+	}
+}
+
 TEST_CASE("Developer SDK resolves with a single installed runtime profile") {
 	SdkResolverDirectory directory;
 	auto manifest = directory.CreateSdk();
@@ -281,7 +303,7 @@ TEST_CASE("Package builds ignore the empty workspace utility but still require a
 		directory.Write(generated / "Pkg.Test.Native/Utility.vcxproj", "<Project />");
 		expectsNative = true;
 	}
-	const auto result = FunkeProject::BuildProjectPackages(Path::ToUtf8(project), "Release", "x64");
+	const auto result = ProjectTooling::BuildProjectPackages(Path::ToUtf8(project), "Release", "x64");
 	if (expectsNative) {
 		CHECK_FALSE(result.Succeeded);
 		CHECK(result.Output.find("Install the matching Native SDK component") != std::string::npos);
@@ -305,7 +327,7 @@ TEST_CASE("Native script scaffold compiles asset sources with matching engine AB
 	CHECK(cmake.find("FNK_IMPORT_DLL") != std::string::npos);
 	CHECK(cmake.find("Funke-Engine/src/Generated") != std::string::npos);
 	CHECK(cmake.find("MSVC_RUNTIME_LIBRARY") != std::string::npos);
-	CHECK(cmake.find("src/Funke/Scripting.hpp") != std::string::npos);
+	CHECK(cmake.find("<Funke/Scripting.hpp$<ANGLE-R>") != std::string::npos);
 	CHECK(cmake.find("FUNKE_NATIVE_USE_PCH") != std::string::npos);
 	CHECK(cmake.find("FUNKE_ENGINE_LIBRARY_DIR") != std::string::npos);
 	CHECK(cmake.find("FUNKE_NATIVE_OUTPUT_ROOT") != std::string::npos);
@@ -331,6 +353,11 @@ TEST_CASE("Native script scaffold preserves user CMake and avoids unchanged watc
 	const auto snippets = directory.Root / ".vscode/funke-cpp.code-snippets";
 	const auto snippetsTime = std::filesystem::last_write_time(snippets);
 	const auto snippetJson = Json::Parse(directory.Read(".vscode/funke-cpp.code-snippets"));
+	CHECK(directory.Read(".vscode/launch.json").find("command:pickProcess") != std::string::npos);
+	CHECK(directory.Read("NativeScripts/FunkeNativeScripts.cmake").find("FUNKE_NATIVE_AUTO_FIELDS") != std::string::npos);
+	directory.Write(".vscode/launch.json", "{\"configurations\":[]}");
+	directory.Project.EnsureNativeScriptProjectFiles();
+	CHECK(directory.Read(".vscode/launch.json") == "{\"configurations\":[]}");
 	CHECK(snippetJson.IsObject());
 	REQUIRE(snippetJson.FindMember("Funke C++ script") != nullptr);
 	CHECK(snippetJson.FindMember("Funke C++ script")->FindMember("prefix")->AsStringOr() == "fnkscript");
@@ -441,7 +468,7 @@ TEST_CASE("New project scaffold contains an empty scene and C# project without s
 			std::chrono::steady_clock::now().time_since_epoch().count()));
 	std::filesystem::create_directories(parent);
 
-	const FunkeProject project = FunkeProject::Create("StarterGame", Path::ToUtf8(parent));
+	const FunkeProject project = ProjectTooling::Create("StarterGame", Path::ToUtf8(parent));
 
 	CHECK(std::filesystem::is_regular_file(Path::FromUtf8(project.ProjectFilePath)));
 	CHECK(std::filesystem::is_regular_file(Path::FromUtf8(project.GetSceneFilePath(project.StartupScene))));

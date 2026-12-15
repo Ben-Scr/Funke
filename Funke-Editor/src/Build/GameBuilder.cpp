@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Build/GameBuilder.hpp"
 #include "Build/DotNetRuntimeBundle.hpp"
 #ifdef FNK_PLATFORM_WINDOWS
@@ -25,6 +26,7 @@
 #include "Scripting/ScriptSystem.hpp"
 #include "Scripting/BoltScriptHost.hpp"
 #include "Scripting/ScriptType.hpp"
+#include "Utils/Hash.hpp"
 #include "Utils/Process.hpp"
 
 #include <algorithm>
@@ -407,23 +409,36 @@ namespace Funke::GameBuilder {
 			std::vector<std::string> PremakeOptions;
 		};
 
+		// Same id as premake5.lua ResolveFunkeEngineVariant: v2-<world modules> when one is left out, else v2-all,
+		// then -no<option> for each script language or runtime feature the project does not use (v2-2d-nobolt-notextshaping).
 		std::optional<RuntimeVariant> ResolveRuntimeVariant(const FunkeProject& project) {
 			RuntimeVariant variant;
+			std::string included;
+			std::string languageSuffix;
+			bool excludedWorldModule = false;
 			for (EngineModule module : k_AllEngineModules) {
 				const std::string option(EngineModules::GetOption(module));
-				// No reduced runtime exists for it; the full one only skips loading it.
-				if (option.empty()) continue;
-				if (project.HasModule(EngineModules::GetId(module))) {
-					variant.Id += (variant.Id.empty() ? "" : "-") + option;
+				const bool used = project.HasModule(EngineModules::GetId(module));
+				if (!used) variant.PremakeOptions.push_back("--without-" + option);
+				if (EngineModules::IsVariantSuffixModule(module)) {
+					if (!used) languageSuffix += "-no" + option;
 				}
-				else {
-					variant.PremakeOptions.push_back("--without-" + option);
-				}
+				else if (used) included += (included.empty() ? "" : "-") + option;
+				else excludedWorldModule = true;
 			}
 			if (variant.PremakeOptions.empty()) return std::nullopt;
-			if (variant.Id.empty()) variant.Id = "nomodules";
-			variant.Id = "v2-" + variant.Id;
+			variant.Id = excludedWorldModule ? "v2-" + (included.empty() ? std::string("nomodules") : included) : "v2-all";
+			variant.Id += languageSuffix;
 			return variant;
+		}
+
+		// The variant id without its script language and feature suffixes; empty when that leaves the full runtime (v2-all).
+		std::string WorldVariantId(std::string_view id) {
+			std::string world(id);
+			for (const std::string_view suffix : { "-nocsharp", "-nobolt", "-notextshaping" }) {
+				if (const size_t at = world.find(suffix); at != std::string::npos) world.erase(at, suffix.size());
+			}
+			return world == "v2-all" ? std::string{} : world;
 		}
 
 		// The shipped runtime has no code for modules the project leaves out, so their components would load
@@ -517,7 +532,7 @@ namespace Funke::GameBuilder {
 				if (!previous.empty() && previous == stamp
 					&& std::filesystem::exists(workspace / "Funke-Runtime" / "Funke-Runtime.vcxproj", ec)) return true;
 			}
-			const std::string premakePath = FunkeProject::GetPremakePath();
+			const std::string premakePath = ProjectTooling::GetPremakePath();
 			if (premakePath.empty()) {
 				FNK_WARN_TAG("Build", "premake5 was not found; cannot generate the '{}' runtime variant.", variant.Id);
 				return false;
@@ -546,7 +561,7 @@ namespace Funke::GameBuilder {
 			std::string config(configuration);
 			std::transform(config.begin(), config.end(), config.begin(),
 				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			std::vector<std::string> command{ FunkeProject::GetMakeProgram(), "-C", Path::ToUtf8(makeDirectory), "config=" + config,
+			std::vector<std::string> command{ ProjectTooling::GetMakeProgram(), "-C", Path::ToUtf8(makeDirectory), "config=" + config,
 				"-j" + std::to_string(std::max(1u, std::thread::hardware_concurrency() / 2)) };
 			command.insert(command.end(), targets.begin(), targets.end());
 			return Process::Run(command, makeDirectory, std::chrono::minutes(30));
@@ -656,10 +671,15 @@ namespace Funke::GameBuilder {
 				return false;
 			}
 
-			// Apple Silicon refuses unsigned code; an ad-hoc signature seals the bundle after the moves.
-			const Process::Result sign = Process::Run({ "codesign", "--force", "--deep", "--sign", "-",
-				Path::ToUtf8(bundle) }, {}, std::chrono::minutes(2));
-			if (!sign.Succeeded()) FNK_WARN_TAG("Build", "Ad-hoc code signing failed: {}", sign.Output);
+			// An ad-hoc signature seals the bundle after the moves; package sidecars follow the signed engine.
+			const CodesignRunner codesign = [](const std::vector<std::string>& arguments, std::string& outOutput) {
+				std::vector<std::string> command{ "codesign" };
+				command.insert(command.end(), arguments.begin(), arguments.end());
+				const Process::Result result = Process::Run(command, {}, std::chrono::minutes(2));
+				outOutput = result.Output;
+				return result.Succeeded();
+			};
+			if (!SignMacBundleAndStampPackages(bundle, codesign, outError)) return false;
 
 			outBundleExecutable = macosDir / executableName;
 			return true;
@@ -1066,15 +1086,21 @@ namespace Funke::GameBuilder {
 			return result;
 		}
 		const std::string profileName = FunkeProject::BuildProfileToString(profile);
-		if (!preferredVariant.empty()) {
-			const auto variant = installation.RuntimeVariants.find(std::string(preferredVariant));
-			if (variant != installation.RuntimeVariants.end()) {
-				const auto runtime = variant->second.find(profileName);
-				if (runtime != variant->second.end()) {
-					result.Directory = runtime->second;
-					result.Variant = preferredVariant;
-				}
-			}
+		const auto findVariant = [&](std::string_view id) {
+			const auto variant = installation.RuntimeVariants.find(std::string(id));
+			if (variant == installation.RuntimeVariants.end()) return false;
+			const auto runtime = variant->second.find(profileName);
+			if (runtime == variant->second.end()) return false;
+			result.Directory = runtime->second;
+			result.Variant = id;
+			return true;
+		};
+		// Without a language-free runtime, one with the language only skips loading it, as exports did before
+		// script languages had variants; that still counts as exact.
+		const std::string worldVariant = WorldVariantId(preferredVariant);
+		if (!preferredVariant.empty() && !findVariant(preferredVariant)) {
+			preferredVariant = worldVariant;
+			if (!preferredVariant.empty()) findVariant(preferredVariant);
 		}
 		if (result.Directory.empty()) {
 			if (requireExactModules && !preferredVariant.empty()) {
@@ -1090,12 +1116,16 @@ namespace Funke::GameBuilder {
 			result.Directory = runtime->second;
 		}
 		std::vector<std::string> requiredFiles{ GetRuntimeExecutableFilename(), GetEngineRuntimeFilename(),
-			SDL3SharedLibraryFilename(), "Funke-ScriptCore.dll", "Funke-ScriptCore.runtimeconfig.json",
-			"Funke-ScriptCore.deps.json" };
+			SDL3SharedLibraryFilename() };
+		if (result.Variant.find("-nocsharp") == std::string::npos) {
+			requiredFiles.insert(requiredFiles.end(), { "Funke-ScriptCore.dll", "Funke-ScriptCore.runtimeconfig.json",
+				"Funke-ScriptCore.deps.json" });
+#if defined(FNK_PLATFORM_WINDOWS)
+			requiredFiles.push_back("nethost.dll");
+#endif
+		}
 #if !defined(FNK_PLATFORM_WINDOWS)
 		requiredFiles.push_back(SharedLibraryFilename("webgpu_dawn"));
-#else
-		requiredFiles.push_back("nethost.dll");
 #endif
 #if defined(FNK_PLATFORM_MACOS)
 		requiredFiles.push_back(GetNetHostRuntimeFilename());
@@ -1237,6 +1267,7 @@ namespace Funke::GameBuilder {
 		outRequest.PlatformPackage = BuildPlatformSupport::GetPackage(activeProfile.Platform);
 		outRequest.PlatformOptions = activeProfile.PlatformOptions;
 		outRequest.BundleDotNetRuntime = activeProfile.BundleDotNetRuntime;
+		outRequest.TrimDotNetRuntime = activeProfile.TrimDotNetRuntime;
 		outRequest.BundleAssets = activeProfile.BundleAssets;
 		outRequest.CompressAssetBundles = activeProfile.BundleAssets && activeProfile.CompressAssetBundles;
 		outRequest.BundleCompression = activeProfile.BundleCompression;
@@ -1245,6 +1276,123 @@ namespace Funke::GameBuilder {
 
 	std::string DefaultOutputDirectory(const FunkeProject& project, std::string_view profileName) {
 		return Path::Combine(project.RootDirectory, "Builds", std::string(profileName));
+	}
+
+	int RestampNativePackageEngineHash(const std::filesystem::path& packagesDir, std::string_view fromSha256,
+		std::string_view toSha256, std::string& outError) {
+		outError.clear();
+		const std::string from = Hash::ToLowerHex(fromSha256);
+		const std::string to = Hash::ToLowerHex(toSha256);
+		if (!Hash::IsSha256Hex(from) || !Hash::IsSha256Hex(to)) {
+			outError = "invalid engine hash";
+			return -1;
+		}
+		std::error_code ec;
+		if (!std::filesystem::is_directory(packagesDir, ec)) return 0;
+
+		const auto trim = [](std::string_view value) {
+			while (!value.empty() && std::isspace(static_cast<unsigned char>(value.front()))) value.remove_prefix(1);
+			while (!value.empty() && std::isspace(static_cast<unsigned char>(value.back()))) value.remove_suffix(1);
+			return std::string(value);
+		};
+		int restamped = 0;
+		for (const auto& entry : std::filesystem::recursive_directory_iterator(packagesDir, ec)) {
+			if (!entry.is_regular_file() || entry.path().extension() != ".funkeabi") continue;
+			std::string text;
+			{
+				std::ifstream in(entry.path(), std::ios::binary);
+				if (!in) {
+					outError = "cannot read " + Path::ToUtf8(entry.path());
+					return -1;
+				}
+				text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+			}
+			bool isEngineCpp = false;
+			bool matches = false;
+			size_t hashBegin = std::string::npos;
+			size_t hashEnd = std::string::npos;
+			for (size_t lineBegin = 0; lineBegin < text.size();) {
+				size_t lineEnd = text.find('\n', lineBegin);
+				if (lineEnd == std::string::npos) lineEnd = text.size();
+				const std::string_view line(text.data() + lineBegin, lineEnd - lineBegin);
+				const size_t separator = line.find('=');
+				if (separator != std::string_view::npos) {
+					const std::string key = trim(line.substr(0, separator));
+					const std::string value = trim(line.substr(separator + 1));
+					if (key == "boundary") isEngineCpp = value == "engine_cpp";
+					if (key == "engine_sha256") {
+						matches = Hash::ToLowerHex(value) == from;
+						hashBegin = lineBegin + separator + 1;
+						hashEnd = lineBegin + line.size() - (line.ends_with('\r') ? 1 : 0);
+					}
+				}
+				lineBegin = lineEnd + 1;
+			}
+			if (!isEngineCpp || hashBegin == std::string::npos) continue;
+			if (!matches) {
+				FNK_WARN_TAG("Build", "{} names another Funke-Engine build; left as is, the game will refuse that package.",
+					Path::ToUtf8(entry.path().filename()));
+				continue;
+			}
+			if (from == to) continue;
+			text.replace(hashBegin, hashEnd - hashBegin, to);
+			// Temp + rename: a half-written sidecar would turn into a refused package.
+			std::filesystem::path temp = entry.path();
+			temp += ".tmp";
+			{
+				std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+				out.write(text.data(), static_cast<std::streamsize>(text.size()));
+				if (!out) {
+					outError = "cannot write " + Path::ToUtf8(temp);
+					return -1;
+				}
+			}
+			std::filesystem::rename(temp, entry.path(), ec);
+			if (ec) {
+				outError = "cannot replace " + Path::ToUtf8(entry.path()) + ": " + ec.message();
+				return -1;
+			}
+			++restamped;
+		}
+		if (ec) {
+			outError = "cannot list " + Path::ToUtf8(packagesDir) + ": " + ec.message();
+			return -1;
+		}
+		return restamped;
+	}
+
+	bool SignMacBundleAndStampPackages(const std::filesystem::path& bundle, const CodesignRunner& codesign,
+		std::string& outError) {
+		outError.clear();
+		const std::filesystem::path engineLibrary = bundle / "Contents" / "MacOS" / "libFunke-Engine.dylib";
+		const std::filesystem::path packagesDir = bundle / "Contents" / "Resources" / "Packages";
+		std::string unsignedSha256;
+		std::string hashError;
+		const bool hasEngine = std::filesystem::exists(engineLibrary)
+			&& Hash::Sha256OfFile(engineLibrary, unsignedSha256, hashError);
+
+		// Apple Silicon refuses unsigned code; --deep signs the nested dylibs, the engine included.
+		std::string output;
+		if (!codesign({ "--force", "--deep", "--sign", "-", Path::ToUtf8(bundle) }, output)) {
+			FNK_WARN_TAG("Build", "Ad-hoc code signing failed: {}", output);
+		}
+		if (!hasEngine) return true;
+
+		std::string signedSha256;
+		if (!Hash::Sha256OfFile(engineLibrary, signedSha256, hashError)) {
+			outError = "cannot hash the signed engine: " + hashError;
+			return false;
+		}
+		const int restamped = RestampNativePackageEngineHash(packagesDir, unsignedSha256, signedSha256, outError);
+		if (restamped < 0) return false;
+		if (restamped == 0) return true;
+
+		// The sidecars are sealed resources: re-seal without --deep so the signed engine keeps its bytes.
+		FNK_INFO_TAG("Build", "Restamped {} native package sidecar(s) with the signed engine's hash.", restamped);
+		if (!codesign({ "--force", "--sign", "-", Path::ToUtf8(bundle) }, output)) {
+			FNK_WARN_TAG("Build", "Ad-hoc re-signing after the package restamp failed: {}", output);
+		}
+		return true;
 	}
 
 	bool BundleStagedAssets(const std::filesystem::path& contentDirectory, AssetBundleCompression compression, std::string& error) {
@@ -1283,1213 +1431,1419 @@ namespace Funke::GameBuilder {
 	}
 
 
-	Result Build(Request request, const ProgressCallback& onProgress) {
-		const auto buildStart = std::chrono::steady_clock::now();
-		Result result;
-		const auto report = [&](float progress, std::string_view stage) {
-			if (onProgress) onProgress(std::clamp(progress, 0.0f, 1.0f), stage);
-		};
-		auto failBuild = [&](std::string_view stage) {
-			result.Succeeded = false;
-			result.Stage.assign(stage);
-			report(1.0f, stage);
-		};
+	namespace {
+		// State the build phases below share; each phase reads what earlier phases filled in.
+		struct BuildContext {
+			BuildContext(Request& input, Result& outcome, const ProgressCallback& onProgress)
+				: Input(input), Outcome(outcome), OnProgress(onProgress), Project(&input.Project),
+				TargetPlatform(input.Platform), PlatformPackage(input.PlatformPackage) {}
 
-		FunkeProject* project = &request.Project;
-		const BuildPlatform targetPlatform = request.Platform;
-		std::optional<PlatformPackageInfo>& platformPackage = request.PlatformPackage;
+			Request& Input;
+			Result& Outcome;
+			const ProgressCallback& OnProgress;
+			FunkeProject* Project;
+			const BuildPlatform TargetPlatform;
+			std::optional<PlatformPackageInfo>& PlatformPackage;
 
-		result.OutputDirectory = std::move(request.OutputDirectory);
-		if (result.OutputDirectory.empty()) {
-			FNK_ERROR_TAG("Build", "No output directory specified.");
-			failBuild("No output directory");
-			return result;
-		}
+			// Output: the final folder, its staging sibling, and where platform-neutral content goes.
+			std::filesystem::path FinalOutDir;
+			std::optional<BuildStagingDirectory> Staging;
+			std::filesystem::path OutDir;
+			bool PlatformPackageBuild = false;
+			std::filesystem::path ContentDir;
 
-		const BuildOutputSafety::OutputPathValidation outputValidation =
-			BuildOutputSafety::ValidateOutputPath(
-				project->RootDirectory, project->AssetsDirectory, result.OutputDirectory);
-		if (!outputValidation.IsValid()) {
-			FNK_ERROR_TAG("Build", "Unsafe output directory '{}': {}",
-				result.OutputDirectory, BuildOutputSafety::GetErrorMessage(outputValidation.Error));
-			failBuild("Unsafe output directory");
-			return result;
-		}
+			bool HasNativeScripts = false;
+			EngineSdk::Installation Installation;
+			BuildOutputSafety::DirectoryFingerprint AssetInputFingerprint;
+			std::filesystem::path StagedProjectJson;
+			std::filesystem::path AppIconSource;
+			std::unique_ptr<ImageData> AppIcon;
+			std::filesystem::path StagedAppIcon;
+			bool HasStagedAppIcon = false;
+			std::string FunkeAssetsSource;
+			std::string FunkeAssetsOverrides;
+			BuildAssetPruning::Plan AssetPlan;
+			std::vector<std::string> BoltSources;
+			FilteredCopyResult InitialAssetsCopy;
 
-		const std::filesystem::path finalOutDir = outputValidation.CanonicalOutput;
-		result.OutputDirectory = finalOutDir.string();
-		BuildStagingDirectory stagedOutput(finalOutDir);
-		std::string stagingError;
-		if (!stagedOutput.Prepare(stagingError)) {
-			FNK_ERROR_TAG("Build", "Failed to prepare build staging directory: {}", stagingError);
-			failBuild("Output staging failed");
-			return result;
-		}
-		const std::filesystem::path& outDir = stagedOutput.GetPath();
-		// Platform packages get the platform-neutral content in a subfolder and write their artifact next to it.
-		const bool platformPackageBuild = platformPackage.has_value();
-		const std::filesystem::path contentDir = platformPackageBuild ? outDir / ".funke-content" : outDir;
-		if (platformPackageBuild) {
-			std::error_code contentError;
-			std::filesystem::create_directories(contentDir, contentError);
-			FNK_INFO_TAG("Build", "Target {} via {} {}", FunkeBuildProfile::PlatformDisplayName(targetPlatform),
-				platformPackage->Name, platformPackage->Version);
-		}
-		if (!std::filesystem::exists(project->AssetsDirectory)) {
-			FNK_ERROR_TAG("Build", "Project Assets directory not found at {}", project->AssetsDirectory);
-			failBuild("Project Assets missing");
-			return result;
-		}
-		const bool hasNativeScripts = project->HasNativeScriptSources();
-		const EngineSdk::Installation installation = FunkeProject::GetEngineInstallation();
-		if (installation.ManifestPresent && !installation.IsValid()) {
-			FNK_ERROR_TAG("Build", "Invalid Funke installation: {}", installation.Error);
-			failBuild("Invalid Funke installation");
-			return result;
-		}
-		if (installation.ManifestPresent && platformPackageBuild && !installation.SourceBuild) {
-			FNK_ERROR_TAG("Build", "This platform builder needs a complete Funke source checkout and its target toolchain. This installation includes desktop runtimes only.");
-			failBuild("Platform export requires the Source SDK");
-			return result;
-		}
-		if (installation.ManifestPresent && hasNativeScripts && !installation.NativeDevelopment) {
-			FNK_ERROR_TAG("Build", "C++ scripts require the matching Funke Native SDK and a native compiler.");
-			failBuild("C++ scripts require the Native SDK");
-			return result;
-		}
-		if (hasNativeScripts) {
-			if (platformPackageBuild || BuildPlatformSupport::HostDesktopPlatform() != targetPlatform) {
-				FNK_ERROR_TAG("Build", "Native C++ scripts currently require a build for the host desktop platform.");
-				failBuild("Native scripts need a host desktop target");
-				return result;
-			}
-			project->EnsureNativeScriptProjectFiles();
-		}
-		const BuildOutputSafety::DirectoryFingerprint assetInputFingerprint =
-			BuildOutputSafety::CaptureDirectoryFingerprint(project->AssetsDirectory);
-		if (!assetInputFingerprint.Succeeded()) {
-			FNK_ERROR_TAG("Build", "Failed to snapshot project Assets: {}", assetInputFingerprint.Error);
-			failBuild("Project asset snapshot failed");
-			return result;
-		}
-		try {
-			std::filesystem::copy_file(project->ProjectFilePath, contentDir / "project.json",
-				std::filesystem::copy_options::overwrite_existing);
-		}
-		catch (const std::exception& error) {
-			FNK_ERROR_TAG("Build", "Failed to snapshot project.json: {}", error.what());
-			failBuild("Project snapshot failed");
-			return result;
-		}
-		// The snapshot decides these, not the file on disk: the CLI overrides them without saving.
-		const std::filesystem::path stagedProjectJson = contentDir / "project.json";
-		if (!PatchStagedProjectMember(stagedProjectJson, "startupScene", project->StartupScene)
-			|| !PatchStagedProjectMember(stagedProjectJson, "buildProfile",
-				FunkeProject::BuildProfileToString(project->ActiveBuildProfile))
-			|| !PatchStagedProjectMember(stagedProjectJson, "renderBackend",
-				FunkeProject::RenderBackendToString(project->ActiveRenderBackend))
-			|| (project->ShowRuntimeStats && !PatchStagedProjectMember(stagedProjectJson, "showRuntimeStats", *project->ShowRuntimeStats))
-			|| (project->ShowRuntimeLogs && !PatchStagedProjectMember(stagedProjectJson, "showRuntimeLogs", *project->ShowRuntimeLogs))
-			|| (project->DevConsole && !PatchStagedProjectMember(stagedProjectJson, "devConsole", *project->DevConsole))
-			|| (!project->PrefsProfile.empty() && !PatchStagedProjectMember(stagedProjectJson, "prefsProfile", project->PrefsProfile))) {
-			failBuild("Project snapshot failed");
-			return result;
-		}
+			std::filesystem::path ExeDir;
+			std::string Configuration;
+			std::string RuntimeOutputFolder;
+			std::filesystem::path EngineRoot;
+			std::vector<FunkePackageManifest> PackageManifests;
+			std::vector<std::string> EngineNativePackageTargets;
+			std::vector<const FunkePackageManifest*> ProjectLocalPackageManifests;
+			bool ManagedScripting = false;
+			bool HasManagedPackages = false;
+			bool HasNativePackages = false;
+			bool HasManagedProject = false;
 
-		// Every target ships the icon as one normalised PNG next to project.json, so the runtime finds it
-		// wherever the source lived (outside Assets, funke:, absolute) and in any format (.ico included).
-		std::filesystem::path appIconSource;
-		std::unique_ptr<ImageData> appIcon;
-		bool usesDefaultIcon = false;
-		{
-			std::string resolved = SplashAssetResolve::Resolve(project->AppIconPath, &*project);
-			if (resolved.empty() && !project->AppIconPath.empty()) {
-				FNK_WARN_TAG("Build", "App icon not found: {}", project->AppIconPath);
-			}
-			// Windows keeps the runtime's embedded Funke icon; packaged platforms and macOS bundles would otherwise ship none.
-#if defined(FNK_PLATFORM_WINDOWS)
-			const bool needsDefaultIcon = platformPackageBuild;
-#else
-			const bool needsDefaultIcon = true;
-#endif
-			if (resolved.empty() && needsDefaultIcon) {
-				resolved = SplashAssetResolve::DefaultLogoPath();
-				usesDefaultIcon = !resolved.empty();
-			}
-			if (!resolved.empty()) {
-				appIconSource = std::filesystem::path(resolved);
-				appIcon = ImageProcessing::LoadFile(appIconSource);
-				if (!appIcon) FNK_WARN_TAG("Build", "App icon could not be decoded: {}", resolved);
-			}
-		}
-		const std::filesystem::path stagedAppIcon = contentDir / "AppIcon.png";
-		bool hasStagedAppIcon = false;
-		if (appIcon) {
-			// 1024 covers the largest store/dock size; smaller sources are not upscaled.
-			const int size = std::min(1024, std::max(appIcon->Width, appIcon->Height));
-			std::unique_ptr<ImageData> square = ImageProcessing::FitSquare(*appIcon, size);
-			// The Funke logo reaches the edge of its image; phone launchers mask icons to a circle or squircle and
-			// would cut its ears and muzzle. A game's own icon is staged as drawn.
-			const bool mobileTarget = targetPlatform == BuildPlatform::Android || targetPlatform == BuildPlatform::IOS;
-			if (square && usesDefaultIcon && mobileTarget) square = PadIcon(*square, k_MobileDefaultIconScale);
-			hasStagedAppIcon = square && WritePng(stagedAppIcon, *square)
-				&& PatchStagedProjectMember(contentDir / "project.json", "appIcon", "AppIcon.png");
-			if (!hasStagedAppIcon) FNK_WARN_TAG("Build", "Failed to stage the app icon.");
-		}
-		// The engine's built-in assets are staged first; the project's FunkeAssets copy (a snapshot taken when the
-		// project was created) only overrides files that are newer than the engine's. Shipping the snapshot as is
-		// kept old projects on outdated built-ins, e.g. the previous engine icon on the splash screen.
-		std::string funkeAssetsSrc = Path::ResolveFunkeAssets("");
-		std::string funkeAssetsOverrides;
-		{
-			std::error_code funkeAssetsError;
-			const bool hasProjectCopy = std::filesystem::exists(project->FunkeAssetsDirectory)
-				&& !std::filesystem::is_empty(project->FunkeAssetsDirectory, funkeAssetsError);
-			if (funkeAssetsSrc.empty()) {
-				if (hasProjectCopy) funkeAssetsSrc = project->FunkeAssetsDirectory;
-			}
-			else if (hasProjectCopy
-				&& !std::filesystem::equivalent(Path::FromUtf8(funkeAssetsSrc), Path::FromUtf8(project->FunkeAssetsDirectory), funkeAssetsError)) {
-				funkeAssetsOverrides = project->FunkeAssetsDirectory;
-			}
-		}
+			std::optional<RuntimeVariant> Variant;
+			std::filesystem::path InstalledRuntimeDirectory;
+			std::filesystem::path RuntimeOutputDirectory;
+			std::filesystem::path NativeScriptArtifact;
+			bool WindowsAot = false;
+			std::filesystem::path ReleaseLlvm;
+			std::string RuntimeExecutableFilename;
+			std::string OutputExecutableStem;
+			std::filesystem::path ScriptCoreDir;
 
-		// Planned between the two fingerprints so an edit during the scan also fails the snapshot check.
-		BuildAssetPruning::Plan assetPlan = BuildAssetPruning::ComputeShippedAssets({
-			Path::FromUtf8(project->RootDirectory),
-			Path::FromUtf8(project->AssetsDirectory),
-			Path::FromUtf8(funkeAssetsSrc),
-			project->GetEnabledBuildScenes(),
-			{ outDir, finalOutDir },
-		});
-		if (!assetPlan.Valid) {
-			FNK_WARN_TAG("Build", "Unused-asset stripping disabled, shipping all assets: {}", assetPlan.Error);
-		}
-		std::vector<std::string> boltSources;
-		const FilteredCopyResult initialAssetsCopy = CopyDirIncrementalFiltered(
-			project->AssetsDirectory, contentDir / "Assets",
-			[&](const std::filesystem::path& rel) {
-				if (assetPlan.Valid && !assetPlan.KeepsProjectFile(rel)) return false;
-				if (ScriptTypeEqualsIgnoreCase(rel.extension().string(), ".bolt"))
-					boltSources.push_back(Path::ToUtf8(contentDir / "Assets" / rel));
-				return true;
-			});
-		if (!initialAssetsCopy.Succeeded()) {
-			FNK_ERROR_TAG("Build", "Failed to snapshot project Assets: {}", initialAssetsCopy.Error);
-			failBuild("Project asset snapshot failed");
-			return result;
-		}
-		if (!boltSources.empty() && platformPackageBuild && !platformPackage->BoltAot) {
-			failBuild("Update the platform package to a version supporting Bolt AOT");
-			return result;
-		}
-		if (const std::vector<std::string> disabledModuleUse = FindDisabledModuleComponents(contentDir / "Assets", *project);
-			!disabledModuleUse.empty()) {
-			FNK_ERROR_TAG("Build", "Shipped scenes use components of engine modules the project does not enable. "
-				"Enable the module (Project Settings > Build > Engine Modules) or remove the components:");
-			for (const std::string& finding : disabledModuleUse) {
-				FNK_ERROR_TAG("Build", "  {}", finding);
-			}
-			failBuild("Scenes use disabled engine modules");
-			return result;
-		}
-		// Scripts of a language the project switched off would be attached but never run.
-		if (const std::vector<std::string> disabledScripts = project->FindDisabledLanguageScripts(); !disabledScripts.empty()) {
-			FNK_ERROR_TAG("Build", "The project has scripts of a language it does not enable. Enable {} or {} "
-				"(Package Manager > Engine Modules) or remove the scripts:", EngineModules::k_IdCSharp, EngineModules::k_IdBolt);
-			for (const std::string& script : disabledScripts) {
-				FNK_ERROR_TAG("Build", "  {}", script);
-			}
-			failBuild("Scripts of a disabled language");
-			return result;
-		}
-		const BuildOutputSafety::DirectoryFingerprint postCopyFingerprint =
-			BuildOutputSafety::CaptureDirectoryFingerprint(project->AssetsDirectory);
-		if (!(assetInputFingerprint == postCopyFingerprint)) {
-			FNK_ERROR_TAG("Build", "Project Assets changed while the build snapshot was being captured.");
-			failBuild("Project assets changed during snapshot");
-			return result;
-		}
-
-		FNK_INFO_TAG("Build", "Starting build for '{}'...", project->Name);
-		report(0.05f, "Preparing build");
-
-		const std::filesystem::path exeDir(Path::ExecutableDir());
-		const std::string buildConfiguration = FunkeProject::GetBuildConfigurationFor(project->ActiveBuildProfile);
-		const std::string runtimeOutputFolder = GetRuntimeOutputFolderName(buildConfiguration);
-		const std::string resolvedEngineRoot = FunkeProject::GetEngineRootDir();
-		const std::filesystem::path engineRoot(resolvedEngineRoot);
-		const std::vector<FunkePackageManifest> packageManifests =
-			FunkePackageInstaller::EnumerateAll(project->RootDirectory);
-		std::vector<std::string> engineNativePackageTargets;
-		std::vector<const FunkePackageManifest*> projectLocalPackageManifests;
-		// Off: nothing of the C# runtime is compiled, staged or bundled.
-		const bool managedScripting = project->HasModule(EngineModules::k_IdCSharp);
-		bool hasManagedPackages = false;
-		bool hasNativePackages = false;
-		for (const std::string& packageName : project->Packages) {
-			if (!BuildOutputSafety::IsSafePathSegment(packageName)) {
-				FNK_ERROR_TAG("Build", "Unsafe package identifier '{}'.", packageName);
-				failBuild("Invalid package identifier");
-				return result;
+			void Report(float progress, std::string_view stage) const {
+				if (OnProgress) OnProgress(std::clamp(progress, 0.0f, 1.0f), stage);
 			}
 
-			const auto manifest = std::find_if(packageManifests.begin(), packageManifests.end(),
-				[&](const FunkePackageManifest& candidate) { return candidate.Name == packageName; });
-			if (manifest == packageManifests.end()) {
-				FNK_ERROR_TAG("Build", "Package '{}' has no readable funke-package.lua.", packageName);
-				failBuild("Package manifest missing");
-				return result;
-			}
-			if (!manifest->IsEngine) {
-				projectLocalPackageManifests.push_back(&*manifest);
-			}
-			hasManagedPackages = hasManagedPackages || manifest->HasCSharpLayer;
-			hasNativePackages = hasNativePackages || manifest->HasNativeLayer || manifest->HasNativeStandaloneLayer;
-			if (manifest->IsEngine && (manifest->HasNativeLayer || manifest->HasNativeStandaloneLayer)) {
-				engineNativePackageTargets.push_back("Pkg." + packageName + ".Native");
-			}
-		}
-		// The runtime would refuse to load such a package; project.json edited by hand can get here.
-		{
-			const std::vector<PackageManifest> allManifests = FunkePackageInstaller::ToPackageManifests(packageManifests);
-			bool missingModule = false;
-			for (const std::string& packageName : project->Packages) {
-				for (const std::string& module : CollectRequiredModules(allManifests, packageName)) {
-					if (project->HasModule(module)) continue;
-					FNK_ERROR_TAG("Build", "Package '{}' needs the engine module {}, which the project does not enable "
-						"(Package Manager > Engine Modules).", packageName, module);
-					missingModule = true;
-				}
-			}
-			if (missingModule) {
-				failBuild("Packages need disabled engine modules");
-				return result;
-			}
-		}
-
-#if FUNKE_WITH_SCRIPTING
-		if (managedScripting && !engineRoot.empty() && installation.SourceBuild) {
-			const std::filesystem::path scriptCoreProject =
-				engineRoot / "Funke-ScriptCore" / "Funke-ScriptCore.csproj";
-			const std::filesystem::path scriptCoreSources = engineRoot / "Funke-ScriptCore" / "Source";
-			if (std::filesystem::is_regular_file(scriptCoreProject)
-				&& std::filesystem::is_directory(scriptCoreSources)) {
-				report(0.08f, "Building scripting runtime");
-				std::vector<std::string> scriptCoreCommand{
-					"dotnet", "build", scriptCoreProject.string(),
-					"-c", buildConfiguration,
-					"--nologo", "-v", "q", "-nodeReuse:false",
-					"-p:UseSharedCompilation=false"
-				};
-#if !defined(FNK_PLATFORM_WINDOWS)
-				// The checked-in project names Windows output folders; land next to this host's runtime instead.
-				const std::filesystem::path scriptCoreOutput = engineRoot / "bin" / runtimeOutputFolder / "Funke-ScriptCore";
-				const std::filesystem::path scriptCoreObjects = engineRoot / "bin-int" / runtimeOutputFolder / "Funke-ScriptCore";
-				scriptCoreCommand.push_back("-p:Platform=x64");
-				scriptCoreCommand.push_back("-p:OutputPath=" + Path::ToUtf8(scriptCoreOutput) + "/");
-				scriptCoreCommand.push_back("-p:IntermediateOutputPath=" + Path::ToUtf8(scriptCoreObjects) + "/");
-#if defined(__aarch64__)
-				scriptCoreCommand.push_back("-p:PlatformTarget=AnyCPU");
-#endif
-#endif
-				const Process::Result scriptCoreBuild = Process::Run(scriptCoreCommand, engineRoot.string(), std::chrono::minutes(5));
-				if (!scriptCoreBuild.Succeeded()) {
-					FNK_ERROR_TAG("Build", "Funke-ScriptCore build failed (exit code {}).",
-						scriptCoreBuild.ExitCode);
-					if (!scriptCoreBuild.Output.empty()) FNK_ERROR_TAG("Build", "{}", scriptCoreBuild.Output);
-					failBuild("Scripting runtime build failed");
-					return result;
-				}
-			}
-		}
-#endif
-
-		// Bundled C# packages also need workspace outputs for the export's configuration.
-		if (!projectLocalPackageManifests.empty() || hasManagedPackages) {
-			report(0.09f, "Compiling project packages");
-			const FunkeProject::RegenerateResult packageGeneration =
-				FunkeProject::RegeneratePackageWorkspaceForProject(project->RootDirectory);
-			if (!packageGeneration.Succeeded) {
-				FNK_ERROR_TAG("Build", "Project package generation failed: {}", packageGeneration.Output);
-				failBuild("Project package generation failed");
-				return result;
+			void Fail(std::string_view stage) {
+				Outcome.Succeeded = false;
+				Outcome.Stage.assign(stage);
+				Report(1.0f, stage);
 			}
 
-			const FunkeProject::BuildResult packageBuild =
-				FunkeProject::BuildProjectPackages(project->RootDirectory, buildConfiguration, "x64");
-			if (!packageBuild.Succeeded) {
-				FNK_ERROR_TAG("Build", "Project package compilation failed: {}", packageBuild.Output);
-				failBuild("Project package compilation failed");
-				return result;
-			}
-
-			for (const FunkePackageManifest* manifest : projectLocalPackageManifests) {
-				if (!manifest->HasCSharpLayer) continue;
-
-				const std::string targetName = "Pkg." + manifest->Name;
-				const std::filesystem::path sourceDirectory =
-					FunkeProject::GetProjectPackageOutputDirectory(
-						project->RootDirectory, targetName, buildConfiguration);
-				const std::filesystem::path assemblyPath = sourceDirectory / (targetName + ".dll");
-				std::error_code assemblyError;
-				if (!std::filesystem::is_regular_file(assemblyPath, assemblyError) || assemblyError) {
-					FNK_ERROR_TAG("Build", "Managed project package artifact is missing: {}",
-						assemblyPath.string());
-					failBuild("Project package artifact missing");
-					return result;
-				}
-
-				const std::filesystem::path destinationDirectory =
-					std::filesystem::path(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName();
-				const DirectoryCopyResult packageCopy =
-					CopyDirIncremental(sourceDirectory, destinationDirectory);
-				if (!packageCopy.Succeeded()) {
-					FNK_ERROR_TAG("Build", "Failed to stage managed project package '{}': {}",
-						manifest->Name, packageCopy.Error);
-					failBuild("Project package staging failed");
-					return result;
-				}
-			}
-			FunkePackageInstaller::RegeneratePackageReferences(*project);
-		}
-
-		const bool hasManagedProject = managedScripting && std::filesystem::exists(project->CsprojPath);
-		if (managedScripting && !hasManagedPackages && !project->HasScriptSources(".cs")) {
-			FNK_WARN_TAG("Build", "{} is enabled, but the project has no C# scripts and no package with a C# layer. "
-				"Disable it (Package Manager > Engine Modules) to leave the .NET runtime out of the export.", EngineModules::k_IdCSharp);
-		}
-		if (project->HasModule(EngineModules::k_IdBolt) && boltSources.empty()) {
-			// Desktop exports only skip loading the host; a platform package compiles it into the game.
-			if (platformPackageBuild) {
-				FNK_WARN_TAG("Build", "{} is enabled, but the export contains no Bolt scripts. Disable it "
-					"(Package Manager > Engine Modules) to compile the Bolt host out of this build.", EngineModules::k_IdBolt);
-			}
-			else {
-				FNK_INFO_TAG("Build", "{} is enabled, but the export contains no Bolt scripts.", EngineModules::k_IdBolt);
-			}
-		}
-		if (hasManagedProject) {
-			report(0.10f, "Compiling C# scripts");
-			FNK_INFO_TAG("Build", "Compiling C# scripts...");
-			Process::Result buildResult = Process::Run({
-				"dotnet",
-				"build",
-				project->CsprojPath,
-				"-c", buildConfiguration,
-				"--nologo",
-				"-v", "q",
-				"-nodeReuse:false",
-				"-p:UseSharedCompilation=false",
-				"-p:DefineConstants=" + BuildManagedDefinesForSnapshot(
-					*project, "FUNKE_BUILD", buildConfiguration, targetPlatform)
-			}, {}, std::chrono::minutes(5));
-			if (!buildResult.Succeeded()) {
-				FNK_ERROR_TAG("Build", "C# script compilation failed (exit code {}).", buildResult.ExitCode);
-				if (!buildResult.Output.empty()) {
-					FNK_ERROR_TAG("Build", "{}", buildResult.Output);
-				}
-				failBuild("C# compilation failed");
-				return result;
-			}
-			FNK_INFO_TAG("Build", "C# scripts compiled.");
-			report(0.30f, "C# scripts compiled");
-		}
-
-		// Platform packages (Android, iOS, Web) compile native package layers into the player themselves.
-		if (!platformPackageBuild && installation.SourceBuild && !engineNativePackageTargets.empty()) {
-#if defined(FNK_PLATFORM_WINDOWS)
-			const std::filesystem::path solutionPath =
-				std::filesystem::path(FunkeProject::GetEngineRootDir()) / "Funke.sln";
-			if (!FunkeProject::GetMSBuildPath().empty() && std::filesystem::exists(solutionPath)) {
-				report(0.40f, "Compiling native packages");
-				const FunkeProject::BuildResult packageBuild = FunkeProject::BuildSolutionTargets(
-					engineNativePackageTargets, buildConfiguration, "x64");
-				if (!packageBuild.Succeeded) {
-					FNK_ERROR_TAG("Build", "Native package compilation failed: {}", packageBuild.Output);
-					failBuild("Native package compilation failed");
-					return result;
-				}
-			}
-			else {
-				FNK_WARN_TAG("Build", "MSBuild is unavailable; staging existing native package binaries.");
-			}
-#else
-			if (HasEngineMakefile(engineRoot)) {
-				report(0.40f, "Compiling native packages");
-				const Process::Result packageBuild = RunEngineMake(engineRoot, buildConfiguration, engineNativePackageTargets);
-				if (!packageBuild.Succeeded()) {
-					FNK_ERROR_TAG("Build", "Native package compilation failed: {}", packageBuild.Output);
-					failBuild("Native package compilation failed");
-					return result;
-				}
-			}
-			else {
-				FNK_WARN_TAG("Build", "No engine Makefile (premake5 gmake); staging existing native package binaries.");
-			}
-#endif
-		}
-
-		// Desktop builds compile a runtime without the engine modules the project does not use.
-		std::optional<RuntimeVariant> runtimeVariant;
-		std::filesystem::path installedRuntimeDirectory;
-		if (!platformPackageBuild && installation.ManifestPresent) {
-			runtimeVariant = ResolveRuntimeVariant(*project);
-			if (hasNativePackages || hasNativeScripts) runtimeVariant.reset();
-			const auto selected = SelectInstalledRuntime(installation, project->ActiveBuildProfile,
-				runtimeVariant ? runtimeVariant->Id : std::string{}, request.RequireExactModules);
-			if (!selected.Succeeded()) {
-				FNK_ERROR_TAG("Build", "{}", selected.Error);
-				failBuild(selected.Error);
-				return result;
-			}
-			installedRuntimeDirectory = selected.Directory;
-			if (selected.Variant.empty()) runtimeVariant.reset();
-			FNK_INFO_TAG("Build", "Using installed {} runtime{} from {}", FunkeProject::BuildProfileToString(project->ActiveBuildProfile),
-				selected.Variant.empty() ? " (full engine)" : " (" + selected.Variant + ")", Path::ToUtf8(selected.Directory));
-		}
-		else if (!platformPackageBuild && !engineRoot.empty() && installation.SourceBuild) {
-			runtimeVariant = ResolveRuntimeVariant(*project);
-			if (runtimeVariant && (!engineNativePackageTargets.empty() || hasNativeScripts)) {
-				// Native packages are linked against the full engine binary; PackageHost would reject them.
-				FNK_WARN_TAG("Build", "The project uses native scripts or engine-linked packages, so the build ships the full engine instead of "
-					"the '{}' runtime variant.", runtimeVariant->Id);
-				runtimeVariant.reset();
-			}
-			if (runtimeVariant) {
-				report(0.43f, "Preparing runtime variant (" + runtimeVariant->Id + ")");
-				if (!GenerateRuntimeVariantWorkspace(engineRoot, *runtimeVariant)) {
-					FNK_WARN_TAG("Build", "Shipping the full engine instead of the '{}' runtime variant.", runtimeVariant->Id);
-					runtimeVariant.reset();
-				}
-			}
-		}
-		if (!platformPackageBuild) {
-			result.FullRuntimeFallback = !runtimeVariant && ResolveRuntimeVariant(*project).has_value();
-			result.RuntimeVariant = runtimeVariant ? runtimeVariant->Id : "full";
-			if (result.FullRuntimeFallback) {
-				if (request.RequireExactModules) {
-					failBuild("Exact module export unavailable: the required runtime variant cannot be used. A full runtime would retain disabled backends.");
-					return result;
-				}
-				FNK_WARN_TAG("Build", "Full runtime fallback: inactive modules stay compiled into the shipped binary. This export does not remove their physics backends.");
-			}
-		}
-		const std::filesystem::path runtimeWorkspace = runtimeVariant
-			? GetRuntimeVariantWorkspace(engineRoot, *runtimeVariant)
-			: engineRoot;
-		const std::string runtimeVariantFolder = runtimeVariant
-			? runtimeOutputFolder + "-" + runtimeVariant->Id
-			: runtimeOutputFolder;
-
-		const std::filesystem::path developmentRuntimeDirectory = engineRoot.empty()
-			? std::filesystem::path{}
-			: engineRoot / "bin" / runtimeVariantFolder / "Funke-Runtime";
-		std::filesystem::path runtimeOutputDirectory = installedRuntimeDirectory;
-		if (platformPackageBuild) {
-			// The package compiles its own runtime; this directory only serves the ScriptCore / license lookups.
-			runtimeOutputDirectory = developmentRuntimeDirectory;
-		}
-		else if (runtimeOutputDirectory.empty()) {
-			const std::filesystem::path runtimeProject = engineRoot.empty()
-				? std::filesystem::path{}
-				: runtimeWorkspace / "Funke-Runtime" / "Funke-Runtime.vcxproj";
-			const std::string msbuildPath = FunkeProject::GetNativeMSBuildPath();
-#if defined(FNK_PLATFORM_WINDOWS)
-			if (!runtimeProject.empty() && std::filesystem::exists(runtimeProject)) {
-				if (msbuildPath.empty()) {
-					FNK_ERROR_TAG("Build", "MSBuild is required to produce a fresh runtime artifact.");
-					failBuild("MSBuild unavailable");
-					return result;
-				}
-				report(0.45f, "Building runtime (" + buildConfiguration + ")");
-				FNK_INFO_TAG("Build", "Building Funke-Runtime ({}{}) via {}...", buildConfiguration,
-					runtimeVariant ? ", modules variant " + runtimeVariant->Id : std::string{}, msbuildPath);
-				std::vector<std::string> runtimeBuildCommand{
-					msbuildPath, runtimeProject.string(),
-					"/p:Configuration=" + buildConfiguration, "/p:Platform=x64",
-					"/nr:false", "/v:minimal", "/nologo"
-				};
-				if (runtimeVariant) {
-					// A variant's first build compiles the whole engine; serial compilation would take most of an hour.
-					runtimeBuildCommand.push_back("/m");
-				}
-				else {
-					runtimeBuildCommand.insert(runtimeBuildCommand.end(), { "/p:CL_MPCount=1", "/p:UseMultiToolTask=false", "/m:1" });
-				}
-				const Process::Result runtimeBuild = Process::Run(runtimeBuildCommand, engineRoot.string(),
-					std::chrono::minutes(runtimeVariant ? 60 : 15));
-				if (!runtimeBuild.Succeeded()) {
-					FNK_ERROR_TAG("Build", "Runtime build ({}) failed (exit code {}).", buildConfiguration, runtimeBuild.ExitCode);
-					if (!runtimeBuild.Output.empty()) FNK_ERROR_TAG("Build", "{}", runtimeBuild.Output);
-					failBuild("Runtime build failed");
-					return result;
-				}
-				runtimeOutputDirectory = developmentRuntimeDirectory;
-				FNK_INFO_TAG("Build", "Runtime ({}) ready; staging from {}", buildConfiguration,
-					runtimeOutputDirectory.string());
-			}
-#else
-			(void)runtimeProject;
-			(void)msbuildPath;
-			if (HasEngineMakefile(runtimeWorkspace)) {
-				report(0.45f, "Building runtime (" + buildConfiguration + ")");
-				FNK_INFO_TAG("Build", "Building Funke-Runtime ({}{})...", buildConfiguration,
-					runtimeVariant ? ", modules variant " + runtimeVariant->Id : std::string{});
-				const Process::Result runtimeBuild = RunEngineMake(runtimeWorkspace, buildConfiguration, { "Funke-Runtime" });
-				if (!runtimeBuild.Succeeded()) {
-					FNK_ERROR_TAG("Build", "Runtime build ({}) failed (exit code {}).", buildConfiguration, runtimeBuild.ExitCode);
-					if (!runtimeBuild.Output.empty()) FNK_ERROR_TAG("Build", "{}", runtimeBuild.Output);
-					failBuild("Runtime build failed");
-					return result;
-				}
-				runtimeOutputDirectory = developmentRuntimeDirectory;
-				FNK_INFO_TAG("Build", "Runtime ({}) ready; staging from {}", buildConfiguration,
-					runtimeOutputDirectory.string());
-			}
-#endif
-			if (runtimeOutputDirectory.empty()) {
-				const std::string runtimeExecutable = GetRuntimeExecutableFilename();
-				const std::string engineLibrary = GetEngineRuntimeFilename();
-				const std::string bundledRuntimeName =
-					project->ActiveBuildProfile == FunkeProject::BuildProfile::Release ? "Runtime-Dist"
-					: project->ActiveBuildProfile == FunkeProject::BuildProfile::Debug ? "Runtime-Debug"
-					: "Runtime-Development";
-				// A Debug build must not silently ship optimized binaries from the Dist fallbacks below.
-				if (project->ActiveBuildProfile == FunkeProject::BuildProfile::Debug || hasNativeScripts) {
-					runtimeOutputDirectory = BuildOutputSafety::FindFirstCompleteArtifactDirectory({
-						developmentRuntimeDirectory,
-						engineRoot.empty() ? std::filesystem::path{} : engineRoot / bundledRuntimeName,
-						exeDir / bundledRuntimeName,
-					}, { runtimeExecutable, engineLibrary });
-					if (runtimeOutputDirectory.empty()) {
-						FNK_ERROR_TAG("Build", "This build needs matching {} runtime artifacts; none were found.", buildConfiguration);
-						failBuild("Matching runtime unavailable");
-						return result;
+			bool Copy(const std::filesystem::path& src, const std::filesystem::path& dest,
+				const std::string& name, bool required) const
+			{
+				try {
+					if (!std::filesystem::exists(src)) {
+						if (required) FNK_ERROR_TAG("Build", "Required {} not found at {}", name, src.string());
+						else FNK_WARN_TAG("Build", "{} not found at {}", name, src.string());
+						return false;
 					}
+					auto canonical = std::filesystem::canonical(src);
+					if (NeedsCopy(canonical, dest)) {
+						std::filesystem::create_directories(dest.parent_path());
+						std::filesystem::copy_file(canonical, dest, std::filesystem::copy_options::overwrite_existing);
+						FNK_INFO_TAG("Build", "Copied {}", name);
+					}
+					return true;
 				}
-				if (runtimeOutputDirectory.empty()) runtimeOutputDirectory = BuildOutputSafety::FindFirstCompleteArtifactDirectory({
-					developmentRuntimeDirectory,
-					engineRoot.empty() ? std::filesystem::path{} : engineRoot / bundledRuntimeName,
-					engineRoot.empty() ? std::filesystem::path{} : engineRoot / "Runtime-Dist",
-					exeDir / bundledRuntimeName,
-					exeDir / "Runtime-Dist",
-					exeDir,
-					exeDir.parent_path() / "Funke-Runtime",
-				}, { runtimeExecutable, engineLibrary });
-				if (runtimeOutputDirectory.empty()) {
-					FNK_ERROR_TAG("Build", "No complete runtime artifact set is available for {}.",
-						buildConfiguration);
-					failBuild("Runtime artifacts unavailable");
-					return result;
-				}
-				FNK_INFO_TAG("Build", "Using prebuilt runtime artifacts from {}",
-					runtimeOutputDirectory.string());
-			}
-		}
-
-		std::filesystem::path nativeScriptArtifact;
-		if (hasNativeScripts) {
-			report(0.52f, "Compiling C++ scripts");
-			const std::filesystem::path nativeOutputRoot = Path::FromUtf8(project->NativeScriptsDir) / "build-export" / "artifacts";
-			std::vector<std::string> options = {
-				"-DFUNKE_NATIVE_OUTPUT_ROOT=" + Path::ToUtf8(nativeOutputRoot),
-				std::string("-DFUNKE_WITH_2D=") + (!runtimeVariant || project->HasModule("Funke.2D") ? "ON" : "OFF"),
-				std::string("-DFUNKE_WITH_3D=") + (!runtimeVariant || project->HasModule("Funke.3D") ? "ON" : "OFF"),
-				std::string("-DFUNKE_WITH_PHYSICS2D=") + (!runtimeVariant || project->HasModule("Funke.Physics2D") ? "ON" : "OFF"),
-				std::string("-DFUNKE_WITH_PHYSICS3D=") + (!runtimeVariant || project->HasModule("Funke.Physics3D") ? "ON" : "OFF")
-			};
-			const auto engineLinkDirectory = runtimeOutputDirectory.parent_path() / "Funke-Engine";
-			if (std::filesystem::is_directory(engineLinkDirectory)) {
-				options.push_back("-DFUNKE_ENGINE_LIBRARY_DIR=" + Path::ToUtf8(engineLinkDirectory));
-			}
-			const std::string nativeTarget = project->GetNativeScriptTargetName();
-			const Process::Result nativeBuild = ScriptSystem::BuildNativeScripts(
-				project->NativeScriptsDir, nativeTarget, buildConfiguration,
-				buildConfiguration == "Dist" ? "RELEASE" : "DEVELOPMENT", "build-export", options);
-			if (!nativeBuild.Succeeded()) {
-				FNK_ERROR_TAG("Build", "C++ script compilation failed: {}", nativeBuild.Output);
-				failBuild("C++ compilation failed");
-				return result;
-			}
-			nativeScriptArtifact = nativeOutputRoot / runtimeOutputFolder / nativeTarget / SharedLibraryFilename(nativeTarget);
-		}
-
-		report(0.55f, "Copying runtime binaries");
-
-		auto copyFile = [&](const std::filesystem::path& src, const std::filesystem::path& dest,
-			const std::string& name, bool required)
-		{
-			try {
-				if (!std::filesystem::exists(src)) {
-					if (required) FNK_ERROR_TAG("Build", "Required {} not found at {}", name, src.string());
-					else FNK_WARN_TAG("Build", "{} not found at {}", name, src.string());
+				catch (const std::exception& e) {
+					if (required) FNK_ERROR_TAG("Build", "Failed to copy {}: {}", name, e.what());
+					else FNK_WARN_TAG("Build", "Failed to copy {}: {}", name, e.what());
 					return false;
 				}
-				auto canonical = std::filesystem::canonical(src);
-				if (NeedsCopy(canonical, dest)) {
-					std::filesystem::create_directories(dest.parent_path());
-					std::filesystem::copy_file(canonical, dest, std::filesystem::copy_options::overwrite_existing);
-					FNK_INFO_TAG("Build", "Copied {}", name);
-				}
-				return true;
 			}
-			catch (const std::exception& e) {
-				if (required) FNK_ERROR_TAG("Build", "Failed to copy {}: {}", name, e.what());
-				else FNK_WARN_TAG("Build", "Failed to copy {}: {}", name, e.what());
+			bool CopyRequired(const std::filesystem::path& src,
+				const std::filesystem::path& dest, const std::string& name)
+			{
+				if (Copy(src, dest, name, true)) return true;
+				Fail("Required artifact staging failed");
 				return false;
 			}
 		};
-		auto copyRequiredFile = [&](const std::filesystem::path& src,
-			const std::filesystem::path& dest, const std::string& name)
-		{
-			if (copyFile(src, dest, name, true)) return true;
-			failBuild("Required artifact staging failed");
-			return false;
-		};
 
-		const bool windowsAot = !platformPackageBuild && targetPlatform == BuildPlatform::Windows
-            && project->ActiveBuildProfile == FunkeProject::BuildProfile::Release;
-		std::filesystem::path releaseLlvm;
-		if (!boltSources.empty()) {
-			const auto library = BoltScriptHost::FindCompilerLibrary();
-			if (!platformPackageBuild && !windowsAot && !copyRequiredFile(library, contentDir / library.filename(), "Bolt compiler host")) return result;
-			if (!platformPackageBuild && project->ActiveBuildProfile == FunkeProject::BuildProfile::Release) {
-				releaseLlvm = FindBoltLlvm(library);
-				if (releaseLlvm.empty()) {
-					failBuild("Bolt LLVM Release requires the platform LLVM shared library in the desktop Bolt SDK or LLVM installation");
-					return result;
-				}
+		bool PrepareOutputDirectory(BuildContext& c) {
+			c.Outcome.OutputDirectory = std::move(c.Input.OutputDirectory);
+			if (c.Outcome.OutputDirectory.empty()) {
+				FNK_ERROR_TAG("Build", "No output directory specified.");
+				c.Fail("No output directory");
+				return false;
 			}
-            if (!releaseLlvm.empty() && !windowsAot) {
-				const auto stagedBoltLlvm = contentDir / BoltScriptHost::DesktopLlvmRelativePath();
-				if (!copyRequiredFile(releaseLlvm, stagedBoltLlvm, "Bolt LLVM Release library")) return result;
-				const auto libDir = releaseLlvm.parent_path();
-				if (libDir.filename() == "lib" && libDir.parent_path().filename() == "llvm") {
-					for (const auto& entry : std::filesystem::directory_iterator(libDir)) {
-						const auto name = Path::ToUtf8(entry.path().filename());
-						if (!entry.is_regular_file() || name.starts_with("libLLVM")) continue;
-						if (entry.path().extension() != ".dylib" && name.find(".so") == std::string::npos) continue;
-						if (!copyRequiredFile(entry.path(), stagedBoltLlvm.parent_path() / entry.path().filename(), name)) return result;
+
+			const BuildOutputSafety::OutputPathValidation outputValidation =
+				BuildOutputSafety::ValidateOutputPath(
+					c.Project->RootDirectory, c.Project->AssetsDirectory, c.Outcome.OutputDirectory);
+			if (!outputValidation.IsValid()) {
+				FNK_ERROR_TAG("Build", "Unsafe output directory '{}': {}",
+					c.Outcome.OutputDirectory, BuildOutputSafety::GetErrorMessage(outputValidation.Error));
+				c.Fail("Unsafe output directory");
+				return false;
+			}
+
+			c.FinalOutDir = outputValidation.CanonicalOutput;
+			c.Outcome.OutputDirectory = c.FinalOutDir.string();
+			c.Staging.emplace(c.FinalOutDir);
+			std::string stagingError;
+			if (!c.Staging->Prepare(stagingError)) {
+				FNK_ERROR_TAG("Build", "Failed to prepare build staging directory: {}", stagingError);
+				c.Fail("Output staging failed");
+				return false;
+			}
+			c.OutDir = c.Staging->GetPath();
+			// Platform packages get the platform-neutral content in a subfolder and write their artifact next to it.
+			c.PlatformPackageBuild = c.PlatformPackage.has_value();
+			c.ContentDir = c.PlatformPackageBuild ? c.OutDir / ".funke-content" : c.OutDir;
+			if (c.PlatformPackageBuild) {
+				std::error_code contentError;
+				std::filesystem::create_directories(c.ContentDir, contentError);
+				FNK_INFO_TAG("Build", "Target {} via {} {}", FunkeBuildProfile::PlatformDisplayName(c.TargetPlatform),
+					c.PlatformPackage->Name, c.PlatformPackage->Version);
+			}
+			return true;
+		}
+
+		bool CheckPrerequisites(BuildContext& c) {
+			if (!std::filesystem::exists(c.Project->AssetsDirectory)) {
+				FNK_ERROR_TAG("Build", "Project Assets directory not found at {}", c.Project->AssetsDirectory);
+				c.Fail("Project Assets missing");
+				return false;
+			}
+			c.HasNativeScripts = c.Project->HasNativeScriptSources();
+			c.Installation = FunkeProject::GetEngineInstallation();
+			if (c.Installation.ManifestPresent && !c.Installation.IsValid()) {
+				FNK_ERROR_TAG("Build", "Invalid Funke installation: {}", c.Installation.Error);
+				c.Fail("Invalid Funke installation");
+				return false;
+			}
+			if (c.Installation.ManifestPresent && c.PlatformPackageBuild && !c.Installation.SourceBuild) {
+				FNK_ERROR_TAG("Build", "This platform builder needs a complete Funke source checkout and its target toolchain. This installation includes desktop runtimes only.");
+				c.Fail("Platform export requires the Source SDK");
+				return false;
+			}
+			if (c.Installation.ManifestPresent && c.HasNativeScripts && !c.PlatformPackageBuild && !c.Installation.NativeDevelopment) {
+				FNK_ERROR_TAG("Build", "C++ scripts require the matching Funke Native SDK and a native compiler.");
+				c.Fail("C++ scripts require the Native SDK");
+				return false;
+			}
+			// A user-installed older package can shadow the source checkout's matching builder.
+			if (c.HasNativeScripts && c.PlatformPackageBuild && !c.PlatformPackage->NativeScripts
+				&& !c.PlatformPackage->Directory.empty()
+				&& c.PlatformPackage->Directory.parent_path() == PlatformPackages::GetUserInstallRoot()) {
+				const auto engine = FunkeProject::GetEngineRootDir();
+				if (!engine.empty()) {
+					const auto bundled = PlatformPackages::ReadManifest(Path::FromUtf8(engine) / "platforms" / c.PlatformPackage->Directory.filename());
+					if (bundled && bundled->NativeScripts && bundled->Name == c.PlatformPackage->Name
+						&& bundled->Platform == c.TargetPlatform && bundled->Protocol == PlatformPackages::k_SupportedProtocol
+						&& bundled->SupportsHost(PlatformPackages::CurrentHostName())) {
+						FNK_INFO_TAG("Build", "Using the source SDK's {} builder for C++ scripts", bundled->Name);
+						c.PlatformPackage = bundled;
 					}
-					const auto share = libDir.parent_path() / "share";
-					for (const auto* folder : {"licenses", "sources"}) {
-						if (!std::filesystem::is_directory(share / folder)) continue;
-						const auto copied = CopyDirIncremental(share / folder, contentDir / "Licenses/Bolt/LLVM" / folder);
-						if (!copied.Succeeded()) { failBuild(copied.Error); return result; }
-					}
-				}
-				FNK_INFO_TAG("Build", "Staged Bolt LLVM Release library from {}", Path::ToUtf8(releaseLlvm));
-			}
-			const auto sdk = library.parent_path().parent_path();
-			const auto notices = BuildOutputSafety::FindFirstCompleteArtifactDirectory({
-				library.parent_path() / "Licenses/Bolt", sdk / "share/bolt", sdk / "share", sdk
-			}, { "LICENSE" });
-			if (notices.empty()) { failBuild("Bolt SDK license missing"); return result; }
-			if (!copyRequiredFile(notices / "LICENSE", contentDir / "Licenses/Bolt/LICENSE", "Bolt license")) return result;
-			for (const auto& thirdParty : {notices / "THIRD_PARTY_NOTICES.md", sdk / "THIRD_PARTY_NOTICES.md"}) {
-				if (!std::filesystem::is_regular_file(thirdParty)) continue;
-				if (!copyRequiredFile(thirdParty, contentDir / "Licenses/Bolt/THIRD_PARTY_NOTICES.md", "Bolt third-party notices")) return result;
-				break;
-			}
-			for (const auto& licenses : {sdk / "docs/licenses", notices / "docs/licenses", notices / "licenses"}) {
-				if (!std::filesystem::is_directory(licenses)) continue;
-				const auto copied = CopyDirIncremental(licenses, contentDir / "Licenses/Bolt/licenses");
-				if (!copied.Succeeded()) { failBuild(copied.Error); return result; }
-				break;
-			}
-		}
-
-		if (hasNativeScripts) {
-			const std::string nativeTarget = project->GetNativeScriptTargetName();
-			const auto destination = contentDir / "bin" / runtimeOutputFolder / nativeTarget / nativeScriptArtifact.filename();
-			if (!copyRequiredFile(nativeScriptArtifact, destination, "C++ script library")) return result;
-		}
-
-		const std::string runtimeExecutableFilename = GetRuntimeExecutableFilename();
-		const std::string outputExecutableStem = project->ExecutableName.empty()
-			? project->Name : project->ExecutableName;
-		if (!BuildOutputSafety::IsSafePathSegment(outputExecutableStem)) {
-			FNK_ERROR_TAG("Build", "Unsafe executable name '{}'.", outputExecutableStem);
-			failBuild("Invalid executable name");
-			return result;
-		}
-		if (!platformPackageBuild) {
-		result.ExecutablePath = (finalOutDir /
-			(outputExecutableStem + std::filesystem::path(runtimeExecutableFilename).extension().string())).string();
-		if (!copyRequiredFile(runtimeOutputDirectory / runtimeExecutableFilename,
-			outDir / (outputExecutableStem + std::filesystem::path(runtimeExecutableFilename).extension().string()),
-			"runtime executable")) return result;
-#if !defined(FNK_PLATFORM_WINDOWS)
-		{
-			std::error_code permissionError;
-			std::filesystem::permissions(outDir / outputExecutableStem,
-				std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec,
-				std::filesystem::perm_options::add, permissionError);
-		}
-#endif
-		if (!copyRequiredFile(runtimeOutputDirectory / GetEngineRuntimeFilename(),
-			outDir / GetEngineRuntimeFilename(),
-			GetEngineRuntimeFilename())) return result;
-
-		{
-			const std::string sdlFilename = SDL3SharedLibraryFilename();
-			if (!copyRequiredFile(runtimeOutputDirectory / sdlFilename,
-				outDir / sdlFilename, sdlFilename)) return result;
-		}
-		if (buildConfiguration != "Dist") {
-			const std::string tracyFilename = SharedLibraryFilename("Tracy");
-			const std::filesystem::path tracySource = runtimeOutputDirectory / tracyFilename;
-#if FUNKE_PROFILER_ENABLED
-			if (!copyRequiredFile(tracySource, outDir / tracyFilename, tracyFilename)) return result;
-#else
-			if (std::filesystem::exists(tracySource)) {
-				copyFile(tracySource, outDir / tracyFilename, tracyFilename, false);
-			}
-#endif
-		}
-
-#if FUNKE_WITH_RENDER && !defined(FNK_PLATFORM_WINDOWS)
-		{
-			const std::string dawnFilename = SharedLibraryFilename("webgpu_dawn");
-			if (!copyRequiredFile(runtimeOutputDirectory / dawnFilename,
-				outDir / dawnFilename, dawnFilename)) return result;
-		}
-#endif
-#if defined(FNK_PLATFORM_WINDOWS)
-		// Debuggers look up the PDB by its link-time name next to the module, so the renamed exe keeps Funke-Runtime.pdb.
-		if (buildConfiguration == "Debug") {
-			copyFile(runtimeOutputDirectory / "Funke-Runtime.pdb", outDir / "Funke-Runtime.pdb", "Funke-Runtime.pdb", false);
-			// The runtime's post-build copies only the engine DLL; its PDB stays in the engine's own output folder.
-			const std::filesystem::path enginePdb = std::filesystem::exists(runtimeOutputDirectory / "Funke-Engine.pdb")
-				? runtimeOutputDirectory / "Funke-Engine.pdb"
-				: runtimeOutputDirectory.parent_path() / "Funke-Engine" / "Funke-Engine.pdb";
-			copyFile(enginePdb, outDir / "Funke-Engine.pdb", "Funke-Engine.pdb", false);
-		}
-#endif
-		}
-
-#if FUNKE_WITH_SCRIPTING
-		// Package builds do not rebuild Funke-Runtime, so its ScriptCore copy can predate the one this build just
-		// compiled; staging that copy breaks the interop layout check against the engine compiled from source.
-		const std::filesystem::path freshScriptCoreDir = runtimeOutputDirectory.parent_path() / "Funke-ScriptCore";
-		const std::filesystem::path scriptCoreDir = !managedScripting ? std::filesystem::path{} :
-			BuildOutputSafety::FindFirstCompleteArtifactDirectory({
-				platformPackageBuild ? freshScriptCoreDir : runtimeOutputDirectory,
-				platformPackageBuild ? runtimeOutputDirectory : freshScriptCoreDir,
-				engineRoot.empty() ? std::filesystem::path{} : engineRoot / "Funke-ScriptCore",
-			}, {
-				"Funke-ScriptCore.dll",
-				"Funke-ScriptCore.runtimeconfig.json",
-				"Funke-ScriptCore.deps.json",
-			});
-		if (!managedScripting) {
-			FNK_INFO_TAG("Build", "C# scripting is off: the export carries no .NET runtime files.");
-		}
-		else if (scriptCoreDir.empty()) {
-			FNK_ERROR_TAG("Build", "No complete Funke-ScriptCore artifact set is available.");
-			failBuild("Scripting runtime artifacts unavailable");
-			return result;
-		}
-		if (managedScripting) {
-		if (!copyRequiredFile(scriptCoreDir / "Funke-ScriptCore.dll",
-			contentDir / "Funke-ScriptCore.dll", "Funke-ScriptCore.dll")) return result;
-		if (!copyRequiredFile(scriptCoreDir / "Funke-ScriptCore.runtimeconfig.json",
-			contentDir / "Funke-ScriptCore.runtimeconfig.json", "ScriptCore config")) return result;
-		if (!copyRequiredFile(scriptCoreDir / "Funke-ScriptCore.deps.json",
-			contentDir / "Funke-ScriptCore.deps.json", "ScriptCore deps")) return result;
-		if (buildConfiguration == "Debug") {
-			copyFile(scriptCoreDir / "Funke-ScriptCore.pdb", contentDir / "Funke-ScriptCore.pdb", "Funke-ScriptCore.pdb", false);
-		}
-		}
-		if (managedScripting && !platformPackageBuild && request.BundleDotNetRuntime) {
-			report(0.68f, "Including .NET runtime");
-			std::string runtimeError;
-			if (!DotNetRuntimeBundle::StageInstalled(contentDir / "Funke-ScriptCore.runtimeconfig.json",
-				contentDir / "dotnet", runtimeError)) {
-				FNK_ERROR_TAG("Build", "Cannot include .NET runtime: {}", runtimeError);
-				failBuild("Bundled .NET runtime unavailable");
-				return result;
-			}
-		}
-#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
-		// Windows delay-loads nethost.dll; the macOS engine library links libnethost.dylib and cannot start without it.
-#if defined(FNK_PLATFORM_WINDOWS)
-		if (managedScripting && !platformPackageBuild) {
-#else
-		if (!platformPackageBuild) {
-#endif
-			const std::string netHostFilename = GetNetHostRuntimeFilename();
-			const std::filesystem::path netHostSource = runtimeOutputDirectory / netHostFilename;
-			if (!copyRequiredFile(netHostSource, outDir / netHostFilename, netHostFilename)) return result;
-		}
-#endif
-#endif
-
-		const std::filesystem::path licenseSource =
-			BuildOutputSafety::FindFirstCompleteArtifactDirectory({
-				runtimeOutputDirectory / "Licenses",
-				engineRoot.empty() ? std::filesystem::path{} : engineRoot / "Licenses",
-				exeDir / "EngineSDK" / "Licenses",
-				exeDir.parent_path() / "Funke-Launcher" / "EngineSDK" / "Licenses",
-			}, {
-				std::filesystem::path("Funke") / "LICENSE.txt",
-				std::filesystem::path("Funke") / "THIRD_PARTY_LICENSES.md",
-				std::filesystem::path("DotNet") / "ThirdPartyNotices.txt",
-			});
-		if (licenseSource.empty()) {
-			FNK_ERROR_TAG("Build", "A complete redistribution license payload is unavailable.");
-			failBuild("Redistribution licenses unavailable");
-			return result;
-		}
-		const DirectoryCopyResult licenseCopy = CopyDirIncremental(licenseSource, contentDir / "Licenses");
-		if (!licenseCopy.Succeeded()) {
-			FNK_ERROR_TAG("Build", "Failed to stage redistribution licenses: {}", licenseCopy.Error);
-			failBuild("License staging failed");
-			return result;
-		}
-		if (!managedScripting) {
-			// No .NET file ships, so its notices do not either.
-			std::error_code noticeError;
-			std::filesystem::remove_all(contentDir / "Licenses" / "DotNet", noticeError);
-		}
-		const auto lz4License = !engineRoot.empty() && std::filesystem::is_regular_file(engineRoot / "vendor/lz4/LICENSE")
-			? engineRoot / "vendor/lz4/LICENSE" : licenseSource / "LZ4/LICENSE";
-		if (!copyRequiredFile(lz4License, contentDir / "Licenses/LZ4/LICENSE", "LZ4 license")) return result;
-		const auto zstdLicense = !engineRoot.empty() && std::filesystem::is_regular_file(engineRoot / "vendor/zstd/LICENSE")
-			? engineRoot / "vendor/zstd/LICENSE" : licenseSource / "Zstandard/LICENSE";
-		if (!copyRequiredFile(zstdLicense, contentDir / "Licenses/Zstandard/LICENSE", "Zstandard license")) return result;
-
-		report(0.75f, "Optimizing project assets");
-		{
-			FNK_INFO_TAG("Build", "Assets: {} file(s) snapshotted, {} unused skipped ({:.1f} MB)",
-				initialAssetsCopy.Copied, initialAssetsCopy.Skipped,
-				static_cast<double>(initialAssetsCopy.SkippedBytes) / (1024.0 * 1024.0));
-			report(0.78f, "Optimizing scene assets");
-			std::string conversionError;
-			const int convertedFiles = ConvertSerializedAssets(
-				contentDir / "Assets", SceneSerializationFormat::Binary, {}, &conversionError);
-			if (!conversionError.empty()) {
-				FNK_ERROR_TAG("Build", "Failed to optimize serialized assets: {}", conversionError);
-				if (!assetPlan.Valid) conversionError += "; asset pruning disabled: " + assetPlan.Error;
-				failBuild("Asset export failed: " + conversionError);
-				return result;
-			}
-			FNK_INFO_TAG("Build", "Serialized assets optimized to binary: {} file(s)", convertedFiles);
-		}
-
-		// Ship the asset-registry manifest (<project>/.funke/asset-registry.cache) so the runtime
-		// trusts it and skips the cold ~9k-.meta directory scan on launch. Copy-only — no registry
-		// calls from this build worker thread; a stale/absent manifest self-heals on first launch.
-		{
-			const std::filesystem::path manifestSrc =
-				std::filesystem::path(project->AssetsDirectory).parent_path() / ".funke" / "asset-registry.cache";
-			if (std::filesystem::exists(manifestSrc)) {
-				try {
-					const std::filesystem::path manifestDest = contentDir / ".funke" / "asset-registry.cache";
-					std::filesystem::create_directories(manifestDest.parent_path());
-					std::ifstream manifestIn(manifestSrc, std::ios::binary);
-					const std::string manifest((std::istreambuf_iterator<char>(manifestIn)), std::istreambuf_iterator<char>());
-					std::ofstream manifestOut(manifestDest, std::ios::binary | std::ios::trunc);
-					manifestOut << BuildAssetPruning::FilterRegistryManifest(manifest, assetPlan);
-					if (!manifestIn.is_open() || !manifestOut) throw std::runtime_error("could not copy the manifest");
-					FNK_INFO_TAG("Build", "Shipped asset-registry manifest");
-				}
-				catch (const std::exception& e) {
-					FNK_WARN_TAG("Build", "Failed to ship asset-registry manifest: {}", e.what());
 				}
 			}
-			else {
-				FNK_WARN_TAG("Build", "Asset-registry manifest not found at {}; runtime cold-scans on first launch", manifestSrc.string());
+			if (c.HasNativeScripts && c.PlatformPackageBuild && !c.PlatformPackage->NativeScripts) {
+				FNK_ERROR_TAG("Build", "Update {} to a version that links C++ scripts.", c.PlatformPackage->Name);
+				c.Fail("Platform builder lacks C++ script support");
+				return false;
 			}
+			if (c.HasNativeScripts) {
+				if (!c.PlatformPackageBuild && BuildPlatformSupport::HostDesktopPlatform() != c.TargetPlatform) {
+					FNK_ERROR_TAG("Build", "Native C++ scripts currently require a build for the host desktop platform.");
+					c.Fail("Native scripts need a host desktop target");
+					return false;
+				}
+				c.Project->EnsureNativeScriptProjectFiles();
+			}
+			c.AssetInputFingerprint =
+				BuildOutputSafety::CaptureDirectoryFingerprint(c.Project->AssetsDirectory);
+			if (!c.AssetInputFingerprint.Succeeded()) {
+				FNK_ERROR_TAG("Build", "Failed to snapshot project Assets: {}", c.AssetInputFingerprint.Error);
+				c.Fail("Project asset snapshot failed");
+				return false;
+			}
+			return true;
 		}
 
-		{
-			if (!funkeAssetsSrc.empty() && std::filesystem::exists(funkeAssetsSrc)) {
-				const auto shipsBuiltIn = [&](const std::filesystem::path& rel) {
-					return assetPlan.KeepsBuiltInFile(rel);
-				};
-				const FilteredCopyResult funkeAssetsCopy = CopyDirIncrementalFiltered(funkeAssetsSrc, contentDir / "FunkeAssets", shipsBuiltIn);
-				if (!funkeAssetsCopy.Succeeded()) {
-					FNK_ERROR_TAG("Build", "Failed to copy FunkeAssets: {}", funkeAssetsCopy.Error);
-					failBuild("FunkeAssets staging failed");
-					return result;
-				}
-				FNK_INFO_TAG("Build", "FunkeAssets: {} file(s) copied, {} unused skipped ({:.1f} MB)",
-					funkeAssetsCopy.Copied, funkeAssetsCopy.Skipped,
-					static_cast<double>(funkeAssetsCopy.SkippedBytes) / (1024.0 * 1024.0));
-				// Incremental copy: a project file replaces the staged engine file only when it is newer (edited).
-				if (!funkeAssetsOverrides.empty()) {
-					const FilteredCopyResult overrideCopy = CopyDirIncrementalFiltered(funkeAssetsOverrides, contentDir / "FunkeAssets", shipsBuiltIn);
-					if (!overrideCopy.Succeeded()) {
-						FNK_ERROR_TAG("Build", "Failed to copy the project's FunkeAssets overrides: {}", overrideCopy.Error);
-						failBuild("FunkeAssets staging failed");
-						return result;
-					}
-					if (overrideCopy.Copied > 0) FNK_INFO_TAG("Build", "FunkeAssets: {} project override(s)", overrideCopy.Copied);
-				}
-			}
-			else {
-				FNK_ERROR_TAG("Build", "FunkeAssets not found; build cannot be completed");
-				failBuild("FunkeAssets missing");
-				return result;
-			}
-		}
-
-		if (hasManagedProject) {
-			auto userBinDir = std::filesystem::path(
-				project->GetUserAssemblyOutputPath(buildConfiguration)).parent_path();
-			const std::filesystem::path userAssemblyPath =
-				project->GetUserAssemblyOutputPath(buildConfiguration);
-			if (!std::filesystem::exists(userAssemblyPath)) {
-				FNK_ERROR_TAG("Build", "Compiled user assembly not found at {}", userAssemblyPath.string());
-				failBuild("User assembly missing");
-				return result;
-			}
-			auto destBinDir = contentDir / "bin" / buildConfiguration;
-			int copied = 0;
+		bool SnapshotProjectFile(BuildContext& c) {
 			try {
-				for (const auto& entry : std::filesystem::directory_iterator(userBinDir)) {
-					if (!entry.is_regular_file()) continue;
-					if (BuildOutputSafety::ShouldStageUserAssemblyArtifact(entry.path(), buildConfiguration == "Debug")) {
-						if (!copyRequiredFile(entry.path(), destBinDir / entry.path().filename(),
-							entry.path().filename().string())) return result;
-						copied++;
-					}
+				std::filesystem::copy_file(c.Project->ProjectFilePath, c.ContentDir / "project.json",
+					std::filesystem::copy_options::overwrite_existing);
+			}
+			catch (const std::exception& error) {
+				FNK_ERROR_TAG("Build", "Failed to snapshot project.json: {}", error.what());
+				c.Fail("Project snapshot failed");
+				return false;
+			}
+			// The snapshot decides these, not the file on disk: the CLI overrides them without saving.
+			c.StagedProjectJson = c.ContentDir / "project.json";
+			if (!PatchStagedProjectMember(c.StagedProjectJson, "startupScene", c.Project->StartupScene)
+				|| !PatchStagedProjectMember(c.StagedProjectJson, "buildProfile",
+					FunkeProject::BuildProfileToString(c.Project->ActiveBuildProfile))
+				|| !PatchStagedProjectMember(c.StagedProjectJson, "renderBackend",
+					FunkeProject::RenderBackendToString(c.Project->ActiveRenderBackend))
+				|| (c.Project->ShowRuntimeStats && !PatchStagedProjectMember(c.StagedProjectJson, "showRuntimeStats", *c.Project->ShowRuntimeStats))
+				|| (c.Project->ShowRuntimeLogs && !PatchStagedProjectMember(c.StagedProjectJson, "showRuntimeLogs", *c.Project->ShowRuntimeLogs))
+				|| (c.Project->DevConsole && !PatchStagedProjectMember(c.StagedProjectJson, "devConsole", *c.Project->DevConsole))
+				|| (!c.Project->PrefsProfile.empty() && !PatchStagedProjectMember(c.StagedProjectJson, "prefsProfile", c.Project->PrefsProfile))) {
+				c.Fail("Project snapshot failed");
+				return false;
+			}
+			return true;
+		}
+
+		bool StageAppIcon(BuildContext& c) {
+			// Every target ships the icon as one normalised PNG next to project.json, so the runtime finds it
+			// wherever the source lived (outside Assets, funke:, absolute) and in any format (.ico included).
+			bool usesDefaultIcon = false;
+			{
+				std::string resolved = SplashAssetResolve::Resolve(c.Project->AppIconPath, &*c.Project);
+				if (resolved.empty() && !c.Project->AppIconPath.empty()) {
+					FNK_WARN_TAG("Build", "App icon not found: {}", c.Project->AppIconPath);
+				}
+				// Windows keeps the runtime's embedded Funke icon; packaged platforms and macOS bundles would otherwise ship none.
+#if defined(FNK_PLATFORM_WINDOWS)
+				const bool needsDefaultIcon = c.PlatformPackageBuild;
+#else
+				const bool needsDefaultIcon = true;
+#endif
+				if (resolved.empty() && needsDefaultIcon) {
+					resolved = SplashAssetResolve::DefaultLogoPath();
+					usesDefaultIcon = !resolved.empty();
+				}
+				if (!resolved.empty()) {
+					c.AppIconSource = std::filesystem::path(resolved);
+					c.AppIcon = ImageProcessing::LoadFile(c.AppIconSource);
+					if (!c.AppIcon) FNK_WARN_TAG("Build", "App icon could not be decoded: {}", resolved);
 				}
 			}
-			catch (const std::exception& e) {
-				FNK_ERROR_TAG("Build", "Failed to enumerate user assemblies: {}", e.what());
-				failBuild("User assembly staging failed");
-				return result;
+			c.StagedAppIcon = c.ContentDir / "AppIcon.png";
+			c.HasStagedAppIcon = false;
+			if (c.AppIcon) {
+				// 1024 covers the largest store/dock size; smaller sources are not upscaled.
+				const int size = std::min(1024, std::max(c.AppIcon->Width, c.AppIcon->Height));
+				std::unique_ptr<ImageData> square = ImageProcessing::FitSquare(*c.AppIcon, size);
+				// The Funke logo reaches the edge of its image; phone launchers mask icons to a circle or squircle and
+				// would cut its ears and muzzle. A game's own icon is staged as drawn.
+				const bool mobileTarget = c.TargetPlatform == BuildPlatform::Android || c.TargetPlatform == BuildPlatform::IOS;
+				if (square && usesDefaultIcon && mobileTarget) square = PadIcon(*square, k_MobileDefaultIconScale);
+				c.HasStagedAppIcon = square && WritePng(c.StagedAppIcon, *square)
+					&& PatchStagedProjectMember(c.ContentDir / "project.json", "appIcon", "AppIcon.png");
+				if (!c.HasStagedAppIcon) FNK_WARN_TAG("Build", "Failed to stage the app icon.");
 			}
-			FNK_INFO_TAG("Build", "User assemblies: {} file(s) copied", copied);
+			return true;
 		}
 
-		if (!boltSources.empty()) {
-			std::string error;
-			const auto aotDirectory = (platformPackageBuild || windowsAot) ? outDir / ".funke-bolt" : std::filesystem::path{};
-			const std::filesystem::path assembly = hasManagedProject
-				? Path::FromUtf8(project->GetUserAssemblyOutputPath(buildConfiguration)) : std::filesystem::path{};
-			const bool valid = BoltScriptHost::ValidateBuildFiles(boltSources, scriptCoreDir / "Funke-ScriptCore.dll",
-				assembly, aotDirectory, releaseLlvm, error);
-#ifdef FNK_PLATFORM_WINDOWS
-            if (valid && windowsAot) {
-                if (!WindowsBoltAot::Build(aotDirectory, contentDir, releaseLlvm, error)) {
-                    failBuild("Windows Bolt AOT export failed: " + error);
-                    return result;
-                }
-                if (!PatchStagedProjectMember(stagedProjectJson, "windowsBoltAot", true)) {
-                    failBuild("Cannot record Windows Bolt AOT in the exported project");
-                    return result;
-                }
-            }
-#endif
-			if (!valid) {
-				FNK_ERROR_TAG("Build", "Bolt compilation failed: {}", error);
-				failBuild("Bolt compilation failed: " + error);
-				return result;
+		bool SnapshotAssets(BuildContext& c) {
+			// The engine's built-in assets are staged first; the project's FunkeAssets copy (a snapshot taken when the
+			// project was created) only overrides files that are newer than the engine's. Shipping the snapshot as is
+			// kept old projects on outdated built-ins, e.g. the previous engine icon on the splash screen.
+			c.FunkeAssetsSource = Path::ResolveFunkeAssets("");
+			{
+				std::error_code funkeAssetsError;
+				const bool hasProjectCopy = std::filesystem::exists(c.Project->FunkeAssetsDirectory)
+					&& !std::filesystem::is_empty(c.Project->FunkeAssetsDirectory, funkeAssetsError);
+				if (c.FunkeAssetsSource.empty()) {
+					if (hasProjectCopy) c.FunkeAssetsSource = c.Project->FunkeAssetsDirectory;
+				}
+				else if (hasProjectCopy
+					&& !std::filesystem::equivalent(Path::FromUtf8(c.FunkeAssetsSource), Path::FromUtf8(c.Project->FunkeAssetsDirectory), funkeAssetsError)) {
+					c.FunkeAssetsOverrides = c.Project->FunkeAssetsDirectory;
+				}
 			}
+
+			// Planned between the two fingerprints so an edit during the scan also fails the snapshot check.
+			c.AssetPlan = BuildAssetPruning::ComputeShippedAssets({
+				Path::FromUtf8(c.Project->RootDirectory),
+				Path::FromUtf8(c.Project->AssetsDirectory),
+				Path::FromUtf8(c.FunkeAssetsSource),
+				c.Project->GetEnabledBuildScenes(),
+				{ c.OutDir, c.FinalOutDir },
+			});
+			if (!c.AssetPlan.Valid) {
+				FNK_WARN_TAG("Build", "Unused-asset stripping disabled, shipping all assets: {}", c.AssetPlan.Error);
+			}
+			c.InitialAssetsCopy = CopyDirIncrementalFiltered(
+				c.Project->AssetsDirectory, c.ContentDir / "Assets",
+				[&](const std::filesystem::path& rel) {
+					if (BuildOutputSafety::IsNativeScriptInput(rel)) return false;
+					if (c.AssetPlan.Valid && !c.AssetPlan.KeepsProjectFile(rel)) return false;
+					if (ScriptTypeEqualsIgnoreCase(rel.extension().string(), ".bolt"))
+						c.BoltSources.push_back(Path::ToUtf8(c.ContentDir / "Assets" / rel));
+					return true;
+				});
+			if (!c.InitialAssetsCopy.Succeeded()) {
+				FNK_ERROR_TAG("Build", "Failed to snapshot project Assets: {}", c.InitialAssetsCopy.Error);
+				c.Fail("Project asset snapshot failed");
+				return false;
+			}
+			if (!c.BoltSources.empty() && c.PlatformPackageBuild && !c.PlatformPackage->BoltAot) {
+				c.Fail("Update the platform package to a version supporting Bolt AOT");
+				return false;
+			}
+			if (const std::vector<std::string> disabledModuleUse = FindDisabledModuleComponents(c.ContentDir / "Assets", *c.Project);
+				!disabledModuleUse.empty()) {
+				FNK_ERROR_TAG("Build", "Shipped scenes use components of engine modules the project does not enable. "
+					"Enable the module (Project Settings > Build > Engine Modules) or remove the components:");
+				for (const std::string& finding : disabledModuleUse) {
+					FNK_ERROR_TAG("Build", "  {}", finding);
+				}
+				c.Fail("Scenes use disabled engine modules");
+				return false;
+			}
+			// Scripts of a language the project switched off would be attached but never run.
+			if (const std::vector<std::string> disabledScripts = c.Project->FindDisabledLanguageScripts(); !disabledScripts.empty()) {
+				FNK_ERROR_TAG("Build", "The project has scripts of a language it does not enable. Enable {} or {} "
+					"(Package Manager > Engine Modules) or remove the scripts:", EngineModules::k_IdCSharp, EngineModules::k_IdBolt);
+				for (const std::string& script : disabledScripts) {
+					FNK_ERROR_TAG("Build", "  {}", script);
+				}
+				c.Fail("Scripts of a disabled language");
+				return false;
+			}
+			const BuildOutputSafety::DirectoryFingerprint postCopyFingerprint =
+				BuildOutputSafety::CaptureDirectoryFingerprint(c.Project->AssetsDirectory);
+			if (!(c.AssetInputFingerprint == postCopyFingerprint)) {
+				FNK_ERROR_TAG("Build", "Project Assets changed while the build snapshot was being captured.");
+				c.Fail("Project assets changed during snapshot");
+				return false;
+			}
+			return true;
 		}
 
-		// Native siblings must be staged explicitly for managed P/Invoke package bridges.
-		if (!platformPackageBuild) {
-			int copiedPackages = 0;
-			for (const std::string& packageName : project->Packages) {
-				if (packageName.empty()) continue;
+		bool ResolvePackages(BuildContext& c) {
+			FNK_INFO_TAG("Build", "Starting build for '{}'...", c.Project->Name);
+			c.Report(0.05f, "Preparing build");
+
+			c.ExeDir = Path::ExecutableDir();
+			c.Configuration = FunkeProject::GetBuildConfigurationFor(c.Project->ActiveBuildProfile);
+			c.RuntimeOutputFolder = GetRuntimeOutputFolderName(c.Configuration);
+			c.EngineRoot = FunkeProject::GetEngineRootDir();
+			c.PackageManifests =
+				FunkePackageInstaller::EnumerateAll(c.Project->RootDirectory);
+			// Off: nothing of the C# runtime is compiled, staged or bundled.
+			c.ManagedScripting = c.Project->HasModule(EngineModules::k_IdCSharp);
+			c.HasManagedPackages = false;
+			c.HasNativePackages = false;
+			for (const std::string& packageName : c.Project->Packages) {
 				if (!BuildOutputSafety::IsSafePathSegment(packageName)) {
 					FNK_ERROR_TAG("Build", "Unsafe package identifier '{}'.", packageName);
-					failBuild("Invalid package identifier");
-					return result;
+					c.Fail("Invalid package identifier");
+					return false;
 				}
-				const auto manifest = std::find_if(packageManifests.begin(), packageManifests.end(),
+
+				const auto manifest = std::find_if(c.PackageManifests.begin(), c.PackageManifests.end(),
 					[&](const FunkePackageManifest& candidate) { return candidate.Name == packageName; });
-				if (manifest == packageManifests.end()) {
+				if (manifest == c.PackageManifests.end()) {
 					FNK_ERROR_TAG("Build", "Package '{}' has no readable funke-package.lua.", packageName);
-					failBuild("Package manifest missing");
-					return result;
+					c.Fail("Package manifest missing");
+					return false;
 				}
-				if (!manifest->HasNativeLayer && !manifest->HasNativeStandaloneLayer) {
-					FNK_INFO_TAG("Build", "Package '{}' is managed-only.", packageName);
-					continue;
-				}
-				const std::string nativeFolderName = "Pkg." + packageName + ".Native";
-				const std::string nativeFileName = SharedLibraryFilename(nativeFolderName);
-				const std::string nativeAbiFileName = nativeFileName + ".funkeabi";
-				std::vector<std::filesystem::path> candidateDirectories;
 				if (!manifest->IsEngine) {
-					candidateDirectories.emplace_back(
+					c.ProjectLocalPackageManifests.push_back(&*manifest);
+				}
+				c.HasManagedPackages = c.HasManagedPackages || manifest->HasCSharpLayer;
+				c.HasNativePackages = c.HasNativePackages || manifest->HasNativeLayer || manifest->HasNativeStandaloneLayer;
+				if (manifest->IsEngine && (manifest->HasNativeLayer || manifest->HasNativeStandaloneLayer)) {
+					c.EngineNativePackageTargets.push_back("Pkg." + packageName + ".Native");
+				}
+			}
+			// The runtime would refuse to load such a package; project.json edited by hand can get here.
+			{
+				const std::vector<PackageManifest> allManifests = FunkePackageInstaller::ToPackageManifests(c.PackageManifests);
+				bool missingModule = false;
+				for (const std::string& packageName : c.Project->Packages) {
+					for (const std::string& module : CollectRequiredModules(allManifests, packageName)) {
+						if (c.Project->HasModule(module)) continue;
+						FNK_ERROR_TAG("Build", "Package '{}' needs the engine module {}, which the project does not enable "
+							"(Package Manager > Engine Modules).", packageName, module);
+						missingModule = true;
+					}
+				}
+				if (missingModule) {
+					c.Fail("Packages need disabled engine modules");
+					return false;
+				}
+			}
+			return true;
+		}
+
+		bool BuildScriptCore([[maybe_unused]] BuildContext& c) {
+#if FUNKE_WITH_SCRIPTING
+			if (c.ManagedScripting && !c.EngineRoot.empty() && c.Installation.SourceBuild) {
+				const std::filesystem::path scriptCoreProject =
+					c.EngineRoot / "Funke-ScriptCore" / "Funke-ScriptCore.csproj";
+				const std::filesystem::path scriptCoreSources = c.EngineRoot / "Funke-ScriptCore" / "Source";
+				if (std::filesystem::is_regular_file(scriptCoreProject)
+					&& std::filesystem::is_directory(scriptCoreSources)) {
+					c.Report(0.08f, "Building scripting runtime");
+					std::vector<std::string> scriptCoreCommand{
+						"dotnet", "build", scriptCoreProject.string(),
+						"-c", c.Configuration,
+						"--nologo", "-v", "q", "-nodeReuse:false",
+						"-p:UseSharedCompilation=false"
+					};
+#if !defined(FNK_PLATFORM_WINDOWS)
+					// The checked-in project names Windows output folders; land next to this host's runtime instead.
+					const std::filesystem::path scriptCoreOutput = c.EngineRoot / "bin" / c.RuntimeOutputFolder / "Funke-ScriptCore";
+					const std::filesystem::path scriptCoreObjects = c.EngineRoot / "bin-int" / c.RuntimeOutputFolder / "Funke-ScriptCore";
+					scriptCoreCommand.push_back("-p:Platform=x64");
+					scriptCoreCommand.push_back("-p:OutputPath=" + Path::ToUtf8(scriptCoreOutput) + "/");
+					scriptCoreCommand.push_back("-p:IntermediateOutputPath=" + Path::ToUtf8(scriptCoreObjects) + "/");
+#if defined(__aarch64__)
+					scriptCoreCommand.push_back("-p:PlatformTarget=AnyCPU");
+#endif
+#endif
+					const Process::Result scriptCoreBuild = Process::Run(scriptCoreCommand, c.EngineRoot.string(), std::chrono::minutes(5));
+					if (!scriptCoreBuild.Succeeded()) {
+						FNK_ERROR_TAG("Build", "Funke-ScriptCore build failed (exit code {}).",
+							scriptCoreBuild.ExitCode);
+						if (!scriptCoreBuild.Output.empty()) FNK_ERROR_TAG("Build", "{}", scriptCoreBuild.Output);
+						c.Fail("Scripting runtime build failed");
+						return false;
+					}
+				}
+			}
+#endif
+			return true;
+		}
+
+		bool BuildProjectPackages(BuildContext& c) {
+			// Bundled C# packages also need workspace outputs for the export's configuration.
+			if (!c.ProjectLocalPackageManifests.empty() || c.HasManagedPackages) {
+				c.Report(0.09f, "Compiling project packages");
+				const ProjectTooling::RegenerateResult packageGeneration =
+					ProjectTooling::RegeneratePackageWorkspaceForProject(c.Project->RootDirectory);
+				if (!packageGeneration.Succeeded) {
+					FNK_ERROR_TAG("Build", "Project package generation failed: {}", packageGeneration.Output);
+					c.Fail("Project package generation failed");
+					return false;
+				}
+
+				const ProjectTooling::BuildResult packageBuild =
+					ProjectTooling::BuildProjectPackages(c.Project->RootDirectory, c.Configuration, "x64");
+				if (!packageBuild.Succeeded) {
+					FNK_ERROR_TAG("Build", "Project package compilation failed: {}", packageBuild.Output);
+					c.Fail("Project package compilation failed");
+					return false;
+				}
+
+				for (const FunkePackageManifest* manifest : c.ProjectLocalPackageManifests) {
+					if (!manifest->HasCSharpLayer) continue;
+
+					const std::string targetName = "Pkg." + manifest->Name;
+					const std::filesystem::path sourceDirectory =
 						FunkeProject::GetProjectPackageOutputDirectory(
-							project->RootDirectory, nativeFolderName, buildConfiguration));
+							c.Project->RootDirectory, targetName, c.Configuration);
+					const std::filesystem::path assemblyPath = sourceDirectory / (targetName + ".dll");
+					std::error_code assemblyError;
+					if (!std::filesystem::is_regular_file(assemblyPath, assemblyError) || assemblyError) {
+						FNK_ERROR_TAG("Build", "Managed project package artifact is missing: {}",
+							assemblyPath.string());
+						c.Fail("Project package artifact missing");
+						return false;
+					}
+
+					const std::filesystem::path destinationDirectory =
+						std::filesystem::path(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName();
+					const DirectoryCopyResult packageCopy =
+						CopyDirIncremental(sourceDirectory, destinationDirectory);
+					if (!packageCopy.Succeeded()) {
+						FNK_ERROR_TAG("Build", "Failed to stage managed project package '{}': {}",
+							manifest->Name, packageCopy.Error);
+						c.Fail("Project package staging failed");
+						return false;
+					}
+				}
+				FunkePackageInstaller::RegeneratePackageReferences(*c.Project);
+			}
+			return true;
+		}
+
+		bool CompileCSharpScripts(BuildContext& c) {
+			c.HasManagedProject = c.ManagedScripting && std::filesystem::exists(c.Project->CsprojPath);
+			if (c.ManagedScripting && !c.HasManagedPackages && !c.Project->HasScriptSources(".cs")) {
+				FNK_WARN_TAG("Build", "{} is enabled, but the project has no C# scripts and no package with a C# layer. "
+					"Disable it (Package Manager > Engine Modules) to leave the .NET runtime out of the export.", EngineModules::k_IdCSharp);
+			}
+			if (c.Project->HasModule(EngineModules::k_IdBolt) && c.BoltSources.empty()) {
+				// Desktop exports only skip loading the host; a platform package compiles it into the game.
+				if (c.PlatformPackageBuild) {
+					FNK_WARN_TAG("Build", "{} is enabled, but the export contains no Bolt scripts. Disable it "
+						"(Package Manager > Engine Modules) to compile the Bolt host out of this build.", EngineModules::k_IdBolt);
 				}
 				else {
-					candidateDirectories.emplace_back(
-						runtimeOutputDirectory.parent_path() / nativeFolderName);
+					FNK_INFO_TAG("Build", "{} is enabled, but the export contains no Bolt scripts.", EngineModules::k_IdBolt);
 				}
-				candidateDirectories.emplace_back(
-					std::filesystem::path(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName());
-				const std::filesystem::path sourceDirectory =
-					BuildOutputSafety::FindFirstCompleteArtifactDirectory(
-						candidateDirectories, { nativeFileName, nativeAbiFileName });
-				const std::filesystem::path src = sourceDirectory / nativeFileName;
-				const std::filesystem::path dst = outDir / "Packages" / nativeFolderName / nativeFileName;
-				if (!copyRequiredFile(src, dst, nativeFileName)) return result;
-				if (!copyRequiredFile(sourceDirectory / nativeAbiFileName,
-					dst.parent_path() / nativeAbiFileName, nativeAbiFileName)) return result;
-				copiedPackages++;
+			}
+			if (c.HasManagedProject) {
+				c.Report(0.10f, "Compiling C# scripts");
+				FNK_INFO_TAG("Build", "Compiling C# scripts...");
+				Process::Result buildResult = Process::Run({
+					"dotnet",
+					"build",
+					c.Project->CsprojPath,
+					"-c", c.Configuration,
+					"--nologo",
+					"-v", "q",
+					"-nodeReuse:false",
+					"-p:UseSharedCompilation=false",
+					"-p:DefineConstants=" + BuildManagedDefinesForSnapshot(
+						*c.Project, "FUNKE_BUILD", c.Configuration, c.TargetPlatform)
+				}, {}, std::chrono::minutes(5));
+				if (!buildResult.Succeeded()) {
+					FNK_ERROR_TAG("Build", "C# script compilation failed (exit code {}).", buildResult.ExitCode);
+					if (!buildResult.Output.empty()) {
+						FNK_ERROR_TAG("Build", "{}", buildResult.Output);
+					}
+					c.Fail("C# compilation failed");
+					return false;
+				}
+				FNK_INFO_TAG("Build", "C# scripts compiled.");
+				c.Report(0.30f, "C# scripts compiled");
+			}
+			return true;
+		}
 
+		bool BuildEngineNativePackages(BuildContext& c) {
+			// Platform packages (Android, iOS, Web) compile native package layers into the player themselves.
+			if (!c.PlatformPackageBuild && c.Installation.SourceBuild && !c.EngineNativePackageTargets.empty()) {
 #if defined(FNK_PLATFORM_WINDOWS)
-				const std::filesystem::path pdbSrc = sourceDirectory / (nativeFolderName + ".pdb");
-				if (std::filesystem::exists(pdbSrc)) {
-					copyFile(pdbSrc, dst.parent_path() / pdbSrc.filename(), pdbSrc.filename().string(), false);
+				const std::filesystem::path solutionPath =
+					std::filesystem::path(FunkeProject::GetEngineRootDir()) / "Funke.sln";
+				if (!ProjectTooling::GetMSBuildPath().empty() && std::filesystem::exists(solutionPath)) {
+					c.Report(0.40f, "Compiling native packages");
+					const ProjectTooling::BuildResult packageBuild = ProjectTooling::BuildSolutionTargets(
+						c.EngineNativePackageTargets, c.Configuration, "x64");
+					if (!packageBuild.Succeeded) {
+						FNK_ERROR_TAG("Build", "Native package compilation failed: {}", packageBuild.Output);
+						c.Fail("Native package compilation failed");
+						return false;
+					}
+				}
+				else {
+					FNK_WARN_TAG("Build", "MSBuild is unavailable; staging existing native package binaries.");
+				}
+#else
+				if (HasEngineMakefile(c.EngineRoot)) {
+					c.Report(0.40f, "Compiling native packages");
+					const Process::Result packageBuild = RunEngineMake(c.EngineRoot, c.Configuration, c.EngineNativePackageTargets);
+					if (!packageBuild.Succeeded()) {
+						FNK_ERROR_TAG("Build", "Native package compilation failed: {}", packageBuild.Output);
+						c.Fail("Native package compilation failed");
+						return false;
+					}
+				}
+				else {
+					FNK_WARN_TAG("Build", "No engine Makefile (premake5 gmake); staging existing native package binaries.");
 				}
 #endif
 			}
-			if (copiedPackages > 0) {
-				FNK_INFO_TAG("Build", "Native packages: {} library file(s) staged under Packages/.", copiedPackages);
-			}
+			return true;
 		}
 
-#ifdef FNK_PLATFORM_WINDOWS
-		if (!platformPackageBuild && appIcon) {
-			std::string iconExtLower = appIconSource.extension().string();
-			std::transform(iconExtLower.begin(), iconExtLower.end(),
-				iconExtLower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			const std::filesystem::path embedTargetExe = outDir
-				/ (outputExecutableStem + std::filesystem::path(runtimeExecutableFilename).extension().string());
-			if (!std::filesystem::exists(embedTargetExe)) {
-				FNK_WARN_TAG("Build", "Cannot embed icon — built executable not found at {}",
-					embedTargetExe.string());
+		bool SelectRuntimeVariant(BuildContext& c) {
+			// Desktop builds compile a runtime without the engine modules the project does not use.
+			if (!c.PlatformPackageBuild && c.Installation.ManifestPresent) {
+				c.Variant = ResolveRuntimeVariant(*c.Project);
+				if (c.HasNativePackages || c.HasNativeScripts) c.Variant.reset();
+				const auto selected = SelectInstalledRuntime(c.Installation, c.Project->ActiveBuildProfile,
+					c.Variant ? c.Variant->Id : std::string{}, c.Input.RequireExactModules);
+				if (!selected.Succeeded()) {
+					FNK_ERROR_TAG("Build", "{}", selected.Error);
+					c.Fail(selected.Error);
+					return false;
+				}
+				c.InstalledRuntimeDirectory = selected.Directory;
+				if (selected.Variant.empty()) c.Variant.reset();
+				else if (c.Variant) c.Variant->Id = selected.Variant;
+				FNK_INFO_TAG("Build", "Using installed {} runtime{} from {}", FunkeProject::BuildProfileToString(c.Project->ActiveBuildProfile),
+					selected.Variant.empty() ? " (full engine)" : " (" + selected.Variant + ")", Path::ToUtf8(selected.Directory));
 			}
-			else {
-				std::vector<std::uint8_t> icoBytes;
-				std::string buildErr;
-				// An authored .ico already carries hand-tuned sizes; embed it verbatim.
-				if (iconExtLower == ".ico") {
-					buildErr = ReadIcoFileBytes(appIconSource, icoBytes);
+			else if (!c.PlatformPackageBuild && !c.EngineRoot.empty() && c.Installation.SourceBuild) {
+				c.Variant = ResolveRuntimeVariant(*c.Project);
+				if (c.Variant && (!c.EngineNativePackageTargets.empty() || c.HasNativeScripts)) {
+					// Native packages are linked against the full engine binary; PackageHost would reject them.
+					FNK_WARN_TAG("Build", "The project uses native scripts or engine-linked packages, so the build ships the full engine instead of "
+						"the '{}' runtime variant.", c.Variant->Id);
+					c.Variant.reset();
 				}
-				else {
-					buildErr = BuildIcoBytesFromImage(*appIcon, icoBytes);
+				if (c.Variant) {
+					c.Report(0.43f, "Preparing runtime variant (" + c.Variant->Id + ")");
+					if (!GenerateRuntimeVariantWorkspace(c.EngineRoot, *c.Variant)) {
+						FNK_WARN_TAG("Build", "Shipping the full engine instead of the '{}' runtime variant.", c.Variant->Id);
+						c.Variant.reset();
+					}
 				}
-				if (!buildErr.empty()) {
-					FNK_WARN_TAG("Build", "Failed to prepare icon ({}): {}",
-						appIconSource.filename().string(), buildErr);
+			}
+			if (!c.PlatformPackageBuild) {
+				// A full runtime that only keeps an unused script language skips loading it; that is no fallback.
+				const auto wanted = ResolveRuntimeVariant(*c.Project);
+				c.Outcome.FullRuntimeFallback = !c.Variant && wanted && !WorldVariantId(wanted->Id).empty();
+				c.Outcome.RuntimeVariant = c.Variant ? c.Variant->Id : "full";
+				if (c.Outcome.FullRuntimeFallback) {
+					if (c.Input.RequireExactModules) {
+						c.Fail("Exact module export unavailable: the required runtime variant cannot be used. A full runtime would retain disabled backends.");
+						return false;
+					}
+					FNK_WARN_TAG("Build", "Full runtime fallback: inactive modules stay compiled into the shipped binary. This export does not remove their physics backends.");
 				}
-				else {
-					const std::string err = EmbedIconIntoExecutable(
-						embedTargetExe.string(), icoBytes);
-					if (err.empty()) {
-						FNK_INFO_TAG("Build", "Embedded icon: {}", appIconSource.filename().string());
+			}
+			return true;
+		}
+
+		bool ProvideRuntimeBinaries(BuildContext& c) {
+			const std::filesystem::path runtimeWorkspace = c.Variant
+				? GetRuntimeVariantWorkspace(c.EngineRoot, *c.Variant)
+				: c.EngineRoot;
+			const std::string runtimeVariantFolder = c.Variant
+				? c.RuntimeOutputFolder + "-" + c.Variant->Id
+				: c.RuntimeOutputFolder;
+
+			const std::filesystem::path developmentRuntimeDirectory = c.EngineRoot.empty()
+				? std::filesystem::path{}
+				: c.EngineRoot / "bin" / runtimeVariantFolder / "Funke-Runtime";
+			c.RuntimeOutputDirectory = c.InstalledRuntimeDirectory;
+			if (c.PlatformPackageBuild) {
+				// The package compiles its own runtime; this directory only serves the ScriptCore / license lookups.
+				c.RuntimeOutputDirectory = developmentRuntimeDirectory;
+			}
+			else if (c.RuntimeOutputDirectory.empty()) {
+				const std::filesystem::path runtimeProject = c.EngineRoot.empty()
+					? std::filesystem::path{}
+					: runtimeWorkspace / "Funke-Runtime" / "Funke-Runtime.vcxproj";
+				const std::string msbuildPath = ProjectTooling::GetNativeMSBuildPath();
+#if defined(FNK_PLATFORM_WINDOWS)
+				if (!runtimeProject.empty() && std::filesystem::exists(runtimeProject)) {
+					if (msbuildPath.empty()) {
+						FNK_ERROR_TAG("Build", "MSBuild is required to produce a fresh runtime artifact.");
+						c.Fail("MSBuild unavailable");
+						return false;
+					}
+					c.Report(0.45f, "Building runtime (" + c.Configuration + ")");
+					FNK_INFO_TAG("Build", "Building Funke-Runtime ({}{}) via {}...", c.Configuration,
+						c.Variant ? ", modules variant " + c.Variant->Id : std::string{}, msbuildPath);
+					std::vector<std::string> runtimeBuildCommand{
+						msbuildPath, runtimeProject.string(),
+						"/p:Configuration=" + c.Configuration, "/p:Platform=x64",
+						"/nr:false", "/v:minimal", "/nologo"
+					};
+					if (c.Variant) {
+						// A variant's first build compiles the whole engine; serial compilation would take most of an hour.
+						runtimeBuildCommand.push_back("/m");
 					}
 					else {
-						FNK_WARN_TAG("Build", "Failed to embed icon: {}", err);
+						runtimeBuildCommand.insert(runtimeBuildCommand.end(), { "/p:CL_MPCount=1", "/p:UseMultiToolTask=false", "/m:1" });
+					}
+					const Process::Result runtimeBuild = Process::Run(runtimeBuildCommand, c.EngineRoot.string(),
+						std::chrono::minutes(c.Variant ? 60 : 15));
+					if (!runtimeBuild.Succeeded()) {
+						FNK_ERROR_TAG("Build", "Runtime build ({}) failed (exit code {}).", c.Configuration, runtimeBuild.ExitCode);
+						if (!runtimeBuild.Output.empty()) FNK_ERROR_TAG("Build", "{}", runtimeBuild.Output);
+						c.Fail("Runtime build failed");
+						return false;
+					}
+					c.RuntimeOutputDirectory = developmentRuntimeDirectory;
+					FNK_INFO_TAG("Build", "Runtime ({}) ready; staging from {}", c.Configuration,
+						c.RuntimeOutputDirectory.string());
+				}
+#else
+				(void)runtimeProject;
+				(void)msbuildPath;
+				if (HasEngineMakefile(runtimeWorkspace)) {
+					c.Report(0.45f, "Building runtime (" + c.Configuration + ")");
+					FNK_INFO_TAG("Build", "Building Funke-Runtime ({}{})...", c.Configuration,
+						c.Variant ? ", modules variant " + c.Variant->Id : std::string{});
+					const Process::Result runtimeBuild = RunEngineMake(runtimeWorkspace, c.Configuration, { "Funke-Runtime" });
+					if (!runtimeBuild.Succeeded()) {
+						FNK_ERROR_TAG("Build", "Runtime build ({}) failed (exit code {}).", c.Configuration, runtimeBuild.ExitCode);
+						if (!runtimeBuild.Output.empty()) FNK_ERROR_TAG("Build", "{}", runtimeBuild.Output);
+						c.Fail("Runtime build failed");
+						return false;
+					}
+					c.RuntimeOutputDirectory = developmentRuntimeDirectory;
+					FNK_INFO_TAG("Build", "Runtime ({}) ready; staging from {}", c.Configuration,
+						c.RuntimeOutputDirectory.string());
+				}
+#endif
+				if (c.RuntimeOutputDirectory.empty()) {
+					const std::string runtimeExecutable = GetRuntimeExecutableFilename();
+					const std::string engineLibrary = GetEngineRuntimeFilename();
+					const std::string bundledRuntimeName =
+						c.Project->ActiveBuildProfile == FunkeProject::BuildProfile::Release ? "Runtime-Dist"
+						: c.Project->ActiveBuildProfile == FunkeProject::BuildProfile::Debug ? "Runtime-Debug"
+						: "Runtime-Development";
+					// A Debug build must not silently ship optimized binaries from the Dist fallbacks below.
+					if (c.Project->ActiveBuildProfile == FunkeProject::BuildProfile::Debug || c.HasNativeScripts) {
+						c.RuntimeOutputDirectory = BuildOutputSafety::FindFirstCompleteArtifactDirectory({
+							developmentRuntimeDirectory,
+							c.EngineRoot.empty() ? std::filesystem::path{} : c.EngineRoot / bundledRuntimeName,
+							c.ExeDir / bundledRuntimeName,
+						}, { runtimeExecutable, engineLibrary });
+						if (c.RuntimeOutputDirectory.empty()) {
+							FNK_ERROR_TAG("Build", "This build needs matching {} runtime artifacts; none were found.", c.Configuration);
+							c.Fail("Matching runtime unavailable");
+							return false;
+						}
+					}
+					if (c.RuntimeOutputDirectory.empty()) c.RuntimeOutputDirectory = BuildOutputSafety::FindFirstCompleteArtifactDirectory({
+						developmentRuntimeDirectory,
+						c.EngineRoot.empty() ? std::filesystem::path{} : c.EngineRoot / bundledRuntimeName,
+						c.EngineRoot.empty() ? std::filesystem::path{} : c.EngineRoot / "Runtime-Dist",
+						c.ExeDir / bundledRuntimeName,
+						c.ExeDir / "Runtime-Dist",
+						c.ExeDir,
+						c.ExeDir.parent_path() / "Funke-Runtime",
+					}, { runtimeExecutable, engineLibrary });
+					if (c.RuntimeOutputDirectory.empty()) {
+						FNK_ERROR_TAG("Build", "No complete runtime artifact set is available for {}.",
+							c.Configuration);
+						c.Fail("Runtime artifacts unavailable");
+						return false;
+					}
+					FNK_INFO_TAG("Build", "Using prebuilt runtime artifacts from {}",
+						c.RuntimeOutputDirectory.string());
+				}
+			}
+			return true;
+		}
+
+		bool CompileNativeScripts(BuildContext& c) {
+			if (c.HasNativeScripts && !c.PlatformPackageBuild) {
+				c.Report(0.52f, "Compiling C++ scripts");
+				const std::filesystem::path nativeOutputRoot = Path::FromUtf8(c.Project->NativeScriptsDir) / "build-export" / "artifacts";
+				std::vector<std::string> options = {
+					"-DFUNKE_NATIVE_OUTPUT_ROOT=" + Path::ToUtf8(nativeOutputRoot),
+					std::string("-DFUNKE_WITH_2D=") + (!c.Variant || c.Project->HasModule("Funke.2D") ? "ON" : "OFF"),
+					std::string("-DFUNKE_WITH_3D=") + (!c.Variant || c.Project->HasModule("Funke.3D") ? "ON" : "OFF"),
+					std::string("-DFUNKE_WITH_PHYSICS2D=") + (!c.Variant || c.Project->HasModule("Funke.Physics2D") ? "ON" : "OFF"),
+					std::string("-DFUNKE_WITH_PHYSICS3D=") + (!c.Variant || c.Project->HasModule("Funke.Physics3D") ? "ON" : "OFF")
+				};
+				const auto engineLinkDirectory = c.RuntimeOutputDirectory.parent_path() / "Funke-Engine";
+				if (std::filesystem::is_directory(engineLinkDirectory)) {
+					options.push_back("-DFUNKE_ENGINE_LIBRARY_DIR=" + Path::ToUtf8(engineLinkDirectory));
+				}
+				const std::string nativeTarget = c.Project->GetNativeScriptTargetName();
+				const Process::Result nativeBuild = ScriptSystem::BuildNativeScripts(
+					c.Project->NativeScriptsDir, nativeTarget, c.Configuration,
+					c.Configuration == "Dist" ? "RELEASE" : "DEVELOPMENT", "build-export", options);
+				if (!nativeBuild.Succeeded()) {
+					FNK_ERROR_TAG("Build", "C++ script compilation failed: {}", nativeBuild.Output);
+					c.Fail("C++ compilation failed");
+					return false;
+				}
+				c.NativeScriptArtifact = nativeOutputRoot / c.RuntimeOutputFolder / nativeTarget / SharedLibraryFilename(nativeTarget);
+			}
+			return true;
+		}
+
+		bool StageBoltRuntime(BuildContext& c) {
+			c.Report(0.55f, "Copying runtime binaries");
+
+			c.WindowsAot = !c.PlatformPackageBuild && c.TargetPlatform == BuildPlatform::Windows
+	            && c.Project->ActiveBuildProfile == FunkeProject::BuildProfile::Release;
+			if (!c.BoltSources.empty()) {
+				const auto library = BoltScriptHost::FindCompilerLibrary();
+				if (!c.PlatformPackageBuild && !c.WindowsAot && !c.CopyRequired(library, c.ContentDir / library.filename(), "Bolt compiler host")) return false;
+				if (!c.PlatformPackageBuild && c.Project->ActiveBuildProfile == FunkeProject::BuildProfile::Release) {
+					c.ReleaseLlvm = FindBoltLlvm(library);
+					if (c.ReleaseLlvm.empty()) {
+						c.Fail("Bolt LLVM Release requires the platform LLVM shared library in the desktop Bolt SDK or LLVM installation");
+						return false;
+					}
+				}
+	            if (!c.ReleaseLlvm.empty() && !c.WindowsAot) {
+					const auto stagedBoltLlvm = c.ContentDir / BoltScriptHost::DesktopLlvmRelativePath();
+					if (!c.CopyRequired(c.ReleaseLlvm, stagedBoltLlvm, "Bolt LLVM Release library")) return false;
+					const auto libDir = c.ReleaseLlvm.parent_path();
+					if (libDir.filename() == "lib" && libDir.parent_path().filename() == "llvm") {
+						for (const auto& entry : std::filesystem::directory_iterator(libDir)) {
+							const auto name = Path::ToUtf8(entry.path().filename());
+							if (!entry.is_regular_file() || name.starts_with("libLLVM")) continue;
+							if (entry.path().extension() != ".dylib" && name.find(".so") == std::string::npos) continue;
+							if (!c.CopyRequired(entry.path(), stagedBoltLlvm.parent_path() / entry.path().filename(), name)) return false;
+						}
+						const auto share = libDir.parent_path() / "share";
+						for (const auto* folder : {"licenses", "sources"}) {
+							if (!std::filesystem::is_directory(share / folder)) continue;
+							const auto copied = CopyDirIncremental(share / folder, c.ContentDir / "Licenses/Bolt/LLVM" / folder);
+							if (!copied.Succeeded()) { c.Fail(copied.Error); return false; }
+						}
+					}
+					FNK_INFO_TAG("Build", "Staged Bolt LLVM Release library from {}", Path::ToUtf8(c.ReleaseLlvm));
+				}
+				const auto sdk = library.parent_path().parent_path();
+				const auto notices = BuildOutputSafety::FindFirstCompleteArtifactDirectory({
+					library.parent_path() / "Licenses/Bolt", sdk / "share/bolt", sdk / "share", sdk
+				}, { "LICENSE" });
+				if (notices.empty()) { c.Fail("Bolt SDK license missing"); return false; }
+				if (!c.CopyRequired(notices / "LICENSE", c.ContentDir / "Licenses/Bolt/LICENSE", "Bolt license")) return false;
+				for (const auto& thirdParty : {notices / "THIRD_PARTY_NOTICES.md", sdk / "THIRD_PARTY_NOTICES.md"}) {
+					if (!std::filesystem::is_regular_file(thirdParty)) continue;
+					if (!c.CopyRequired(thirdParty, c.ContentDir / "Licenses/Bolt/THIRD_PARTY_NOTICES.md", "Bolt third-party notices")) return false;
+					break;
+				}
+				for (const auto& licenses : {sdk / "docs/licenses", notices / "docs/licenses", notices / "licenses"}) {
+					if (!std::filesystem::is_directory(licenses)) continue;
+					const auto copied = CopyDirIncremental(licenses, c.ContentDir / "Licenses/Bolt/licenses");
+					if (!copied.Succeeded()) { c.Fail(copied.Error); return false; }
+					break;
+				}
+			}
+			return true;
+		}
+
+		bool StageRuntimeBinaries(BuildContext& c) {
+			if (c.HasNativeScripts && !c.PlatformPackageBuild) {
+				const std::string nativeTarget = c.Project->GetNativeScriptTargetName();
+				const auto destination = c.ContentDir / "bin" / c.RuntimeOutputFolder / nativeTarget / c.NativeScriptArtifact.filename();
+				if (!c.CopyRequired(c.NativeScriptArtifact, destination, "C++ script library")) return false;
+#if defined(FNK_PLATFORM_WINDOWS)
+				if (c.Configuration == "Debug") {
+					auto pdb = c.NativeScriptArtifact;
+					pdb.replace_extension(".pdb");
+					c.Copy(pdb, destination.parent_path() / pdb.filename(), "C++ script symbols", false);
+				}
+#endif
+			}
+
+			c.RuntimeExecutableFilename = GetRuntimeExecutableFilename();
+			c.OutputExecutableStem = c.Project->ExecutableName.empty()
+				? c.Project->Name : c.Project->ExecutableName;
+			if (!BuildOutputSafety::IsSafePathSegment(c.OutputExecutableStem)) {
+				FNK_ERROR_TAG("Build", "Unsafe executable name '{}'.", c.OutputExecutableStem);
+				c.Fail("Invalid executable name");
+				return false;
+			}
+			if (!c.PlatformPackageBuild) {
+			c.Outcome.ExecutablePath = (c.FinalOutDir /
+				(c.OutputExecutableStem + std::filesystem::path(c.RuntimeExecutableFilename).extension().string())).string();
+			if (!c.CopyRequired(c.RuntimeOutputDirectory / c.RuntimeExecutableFilename,
+				c.OutDir / (c.OutputExecutableStem + std::filesystem::path(c.RuntimeExecutableFilename).extension().string()),
+				"runtime executable")) return false;
+#if !defined(FNK_PLATFORM_WINDOWS)
+			{
+				std::error_code permissionError;
+				std::filesystem::permissions(c.OutDir / c.OutputExecutableStem,
+					std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec,
+					std::filesystem::perm_options::add, permissionError);
+			}
+#endif
+			if (!c.CopyRequired(c.RuntimeOutputDirectory / GetEngineRuntimeFilename(),
+				c.OutDir / GetEngineRuntimeFilename(),
+				GetEngineRuntimeFilename())) return false;
+
+			{
+				const std::string sdlFilename = SDL3SharedLibraryFilename();
+				if (!c.CopyRequired(c.RuntimeOutputDirectory / sdlFilename,
+					c.OutDir / sdlFilename, sdlFilename)) return false;
+			}
+			if (c.Configuration != "Dist") {
+				const std::string tracyFilename = SharedLibraryFilename("Tracy");
+				const std::filesystem::path tracySource = c.RuntimeOutputDirectory / tracyFilename;
+#if FUNKE_PROFILER_ENABLED
+				if (!c.CopyRequired(tracySource, c.OutDir / tracyFilename, tracyFilename)) return false;
+#else
+				if (std::filesystem::exists(tracySource)) {
+					c.Copy(tracySource, c.OutDir / tracyFilename, tracyFilename, false);
+				}
+#endif
+			}
+
+#if FUNKE_WITH_RENDER && !defined(FNK_PLATFORM_WINDOWS)
+			{
+				const std::string dawnFilename = SharedLibraryFilename("webgpu_dawn");
+				if (!c.CopyRequired(c.RuntimeOutputDirectory / dawnFilename,
+					c.OutDir / dawnFilename, dawnFilename)) return false;
+			}
+#endif
+#if defined(FNK_PLATFORM_WINDOWS)
+			// Debuggers look up the PDB by its link-time name next to the module, so the renamed exe keeps Funke-Runtime.pdb.
+			if (c.Configuration == "Debug") {
+				c.Copy(c.RuntimeOutputDirectory / "Funke-Runtime.pdb", c.OutDir / "Funke-Runtime.pdb", "Funke-Runtime.pdb", false);
+				// The runtime's post-build copies only the engine DLL; its PDB stays in the engine's own output folder.
+				const std::filesystem::path enginePdb = std::filesystem::exists(c.RuntimeOutputDirectory / "Funke-Engine.pdb")
+					? c.RuntimeOutputDirectory / "Funke-Engine.pdb"
+					: c.RuntimeOutputDirectory.parent_path() / "Funke-Engine" / "Funke-Engine.pdb";
+				c.Copy(enginePdb, c.OutDir / "Funke-Engine.pdb", "Funke-Engine.pdb", false);
+			}
+#endif
+			}
+			return true;
+		}
+
+		bool StageScriptingRuntime(BuildContext& c) {
+#if FUNKE_WITH_SCRIPTING
+			// Package builds do not rebuild Funke-Runtime, so its ScriptCore copy can predate the one this build just
+			// compiled; staging that copy breaks the interop layout check against the engine compiled from source.
+			const std::filesystem::path freshScriptCoreDir = c.RuntimeOutputDirectory.parent_path() / "Funke-ScriptCore";
+			c.ScriptCoreDir = !c.ManagedScripting ? std::filesystem::path{} :
+				BuildOutputSafety::FindFirstCompleteArtifactDirectory({
+					c.PlatformPackageBuild ? freshScriptCoreDir : c.RuntimeOutputDirectory,
+					c.PlatformPackageBuild ? c.RuntimeOutputDirectory : freshScriptCoreDir,
+					c.EngineRoot.empty() ? std::filesystem::path{} : c.EngineRoot / "Funke-ScriptCore",
+				}, {
+					"Funke-ScriptCore.dll",
+					"Funke-ScriptCore.runtimeconfig.json",
+					"Funke-ScriptCore.deps.json",
+				});
+			if (!c.ManagedScripting) {
+				FNK_INFO_TAG("Build", "C# scripting is off: the export carries no .NET runtime files.");
+			}
+			else if (c.ScriptCoreDir.empty()) {
+				FNK_ERROR_TAG("Build", "No complete Funke-ScriptCore artifact set is available.");
+				c.Fail("Scripting runtime artifacts unavailable");
+				return false;
+			}
+			if (c.ManagedScripting) {
+			if (!c.CopyRequired(c.ScriptCoreDir / "Funke-ScriptCore.dll",
+				c.ContentDir / "Funke-ScriptCore.dll", "Funke-ScriptCore.dll")) return false;
+			if (!c.CopyRequired(c.ScriptCoreDir / "Funke-ScriptCore.runtimeconfig.json",
+				c.ContentDir / "Funke-ScriptCore.runtimeconfig.json", "ScriptCore config")) return false;
+			if (!c.CopyRequired(c.ScriptCoreDir / "Funke-ScriptCore.deps.json",
+				c.ContentDir / "Funke-ScriptCore.deps.json", "ScriptCore deps")) return false;
+			if (c.Configuration == "Debug") {
+				c.Copy(c.ScriptCoreDir / "Funke-ScriptCore.pdb", c.ContentDir / "Funke-ScriptCore.pdb", "Funke-ScriptCore.pdb", false);
+			}
+			}
+			if (c.ManagedScripting && !c.PlatformPackageBuild && c.Input.BundleDotNetRuntime) {
+				c.Report(0.68f, "Including .NET runtime");
+				std::string runtimeError;
+				if (!DotNetRuntimeBundle::StageInstalled(c.ContentDir / "Funke-ScriptCore.runtimeconfig.json",
+					c.ContentDir / "dotnet", runtimeError)) {
+					FNK_ERROR_TAG("Build", "Cannot include .NET runtime: {}", runtimeError);
+					c.Fail("Bundled .NET runtime unavailable");
+					return false;
+				}
+			}
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
+			// Windows delay-loads nethost.dll; the macOS engine library links libnethost.dylib and cannot start without it.
+#if defined(FNK_PLATFORM_WINDOWS)
+			if (c.ManagedScripting && !c.PlatformPackageBuild) {
+#else
+			if (!c.PlatformPackageBuild) {
+#endif
+				const std::string netHostFilename = GetNetHostRuntimeFilename();
+				const std::filesystem::path netHostSource = c.RuntimeOutputDirectory / netHostFilename;
+				if (!c.CopyRequired(netHostSource, c.OutDir / netHostFilename, netHostFilename)) return false;
+			}
+#endif
+#endif
+			return true;
+		}
+
+		bool StageLicenses(BuildContext& c) {
+			const std::filesystem::path licenseSource =
+				BuildOutputSafety::FindFirstCompleteArtifactDirectory({
+					c.RuntimeOutputDirectory / "Licenses",
+					c.EngineRoot.empty() ? std::filesystem::path{} : c.EngineRoot / "Licenses",
+					c.ExeDir / "EngineSDK" / "Licenses",
+					c.ExeDir.parent_path() / "Funke-Launcher" / "EngineSDK" / "Licenses",
+				}, {
+					std::filesystem::path("Funke") / "LICENSE.txt",
+					std::filesystem::path("Funke") / "THIRD_PARTY_LICENSES.md",
+					std::filesystem::path("DotNet") / "ThirdPartyNotices.txt",
+				});
+			if (licenseSource.empty()) {
+				FNK_ERROR_TAG("Build", "A complete redistribution license payload is unavailable.");
+				c.Fail("Redistribution licenses unavailable");
+				return false;
+			}
+			const DirectoryCopyResult licenseCopy = CopyDirIncremental(licenseSource, c.ContentDir / "Licenses");
+			if (!licenseCopy.Succeeded()) {
+				FNK_ERROR_TAG("Build", "Failed to stage redistribution licenses: {}", licenseCopy.Error);
+				c.Fail("License staging failed");
+				return false;
+			}
+			if (!c.ManagedScripting) {
+				// No .NET file ships, so its notices do not either.
+				std::error_code noticeError;
+				std::filesystem::remove_all(c.ContentDir / "Licenses" / "DotNet", noticeError);
+			}
+			const auto lz4License = !c.EngineRoot.empty() && std::filesystem::is_regular_file(c.EngineRoot / "vendor/lz4/LICENSE")
+				? c.EngineRoot / "vendor/lz4/LICENSE" : licenseSource / "LZ4/LICENSE";
+			if (!c.CopyRequired(lz4License, c.ContentDir / "Licenses/LZ4/LICENSE", "LZ4 license")) return false;
+			const auto zstdLicense = !c.EngineRoot.empty() && std::filesystem::is_regular_file(c.EngineRoot / "vendor/zstd/LICENSE")
+				? c.EngineRoot / "vendor/zstd/LICENSE" : licenseSource / "Zstandard/LICENSE";
+			if (!c.CopyRequired(zstdLicense, c.ContentDir / "Licenses/Zstandard/LICENSE", "Zstandard license")) return false;
+			return true;
+		}
+
+		bool OptimizeSerializedAssets(BuildContext& c) {
+			c.Report(0.75f, "Optimizing project assets");
+			{
+				FNK_INFO_TAG("Build", "Assets: {} file(s) snapshotted, {} unused skipped ({:.1f} MB)",
+					c.InitialAssetsCopy.Copied, c.InitialAssetsCopy.Skipped,
+					static_cast<double>(c.InitialAssetsCopy.SkippedBytes) / (1024.0 * 1024.0));
+				c.Report(0.78f, "Optimizing scene assets");
+				std::string conversionError;
+				const int convertedFiles = ConvertSerializedAssets(
+					c.ContentDir / "Assets", SceneSerializationFormat::Binary, {}, &conversionError);
+				if (!conversionError.empty()) {
+					FNK_ERROR_TAG("Build", "Failed to optimize serialized assets: {}", conversionError);
+					if (!c.AssetPlan.Valid) conversionError += "; asset pruning disabled: " + c.AssetPlan.Error;
+					c.Fail("Asset export failed: " + conversionError);
+					return false;
+				}
+				FNK_INFO_TAG("Build", "Serialized assets optimized to binary: {} file(s)", convertedFiles);
+			}
+
+			// Ship the asset-registry manifest (<project>/.funke/asset-registry.cache) so the runtime
+			// trusts it and skips the cold ~9k-.meta directory scan on launch. Copy-only — no registry
+			// calls from this build worker thread; a stale/absent manifest self-heals on first launch.
+			{
+				const std::filesystem::path manifestSrc =
+					std::filesystem::path(c.Project->AssetsDirectory).parent_path() / ".funke" / "asset-registry.cache";
+				if (std::filesystem::exists(manifestSrc)) {
+					try {
+						const std::filesystem::path manifestDest = c.ContentDir / ".funke" / "asset-registry.cache";
+						std::filesystem::create_directories(manifestDest.parent_path());
+						std::ifstream manifestIn(manifestSrc, std::ios::binary);
+						const std::string manifest((std::istreambuf_iterator<char>(manifestIn)), std::istreambuf_iterator<char>());
+						std::ofstream manifestOut(manifestDest, std::ios::binary | std::ios::trunc);
+						manifestOut << BuildAssetPruning::FilterRegistryManifest(manifest, c.AssetPlan);
+						if (!manifestIn.is_open() || !manifestOut) throw std::runtime_error("could not copy the manifest");
+						FNK_INFO_TAG("Build", "Shipped asset-registry manifest");
+					}
+					catch (const std::exception& e) {
+						FNK_WARN_TAG("Build", "Failed to ship asset-registry manifest: {}", e.what());
+					}
+				}
+				else {
+					FNK_WARN_TAG("Build", "Asset-registry manifest not found at {}; runtime cold-scans on first launch", manifestSrc.string());
+				}
+			}
+			return true;
+		}
+
+		bool StageFunkeAssets(BuildContext& c) {
+			{
+				if (!c.FunkeAssetsSource.empty() && std::filesystem::exists(c.FunkeAssetsSource)) {
+					const auto shipsBuiltIn = [&](const std::filesystem::path& rel) {
+						return c.AssetPlan.KeepsBuiltInFile(rel);
+					};
+					const FilteredCopyResult funkeAssetsCopy = CopyDirIncrementalFiltered(c.FunkeAssetsSource, c.ContentDir / "FunkeAssets", shipsBuiltIn);
+					if (!funkeAssetsCopy.Succeeded()) {
+						FNK_ERROR_TAG("Build", "Failed to copy FunkeAssets: {}", funkeAssetsCopy.Error);
+						c.Fail("FunkeAssets staging failed");
+						return false;
+					}
+					FNK_INFO_TAG("Build", "FunkeAssets: {} file(s) copied, {} unused skipped ({:.1f} MB)",
+						funkeAssetsCopy.Copied, funkeAssetsCopy.Skipped,
+						static_cast<double>(funkeAssetsCopy.SkippedBytes) / (1024.0 * 1024.0));
+					// Incremental copy: a project file replaces the staged engine file only when it is newer (edited).
+					if (!c.FunkeAssetsOverrides.empty()) {
+						const FilteredCopyResult overrideCopy = CopyDirIncrementalFiltered(c.FunkeAssetsOverrides, c.ContentDir / "FunkeAssets", shipsBuiltIn);
+						if (!overrideCopy.Succeeded()) {
+							FNK_ERROR_TAG("Build", "Failed to copy the project's FunkeAssets overrides: {}", overrideCopy.Error);
+							c.Fail("FunkeAssets staging failed");
+							return false;
+						}
+						if (overrideCopy.Copied > 0) FNK_INFO_TAG("Build", "FunkeAssets: {} project override(s)", overrideCopy.Copied);
+					}
+				}
+				else {
+					FNK_ERROR_TAG("Build", "FunkeAssets not found; build cannot be completed");
+					c.Fail("FunkeAssets missing");
+					return false;
+				}
+			}
+			return true;
+		}
+
+		bool StageUserAssemblies(BuildContext& c) {
+			if (c.HasManagedProject) {
+				auto userBinDir = std::filesystem::path(
+					c.Project->GetUserAssemblyOutputPath(c.Configuration)).parent_path();
+				const std::filesystem::path userAssemblyPath =
+					c.Project->GetUserAssemblyOutputPath(c.Configuration);
+				if (!std::filesystem::exists(userAssemblyPath)) {
+					FNK_ERROR_TAG("Build", "Compiled user assembly not found at {}", userAssemblyPath.string());
+					c.Fail("User assembly missing");
+					return false;
+				}
+				auto destBinDir = c.ContentDir / "bin" / c.Configuration;
+				int copied = 0;
+				try {
+					for (const auto& entry : std::filesystem::directory_iterator(userBinDir)) {
+						if (!entry.is_regular_file()) continue;
+						if (BuildOutputSafety::ShouldStageUserAssemblyArtifact(entry.path(), c.Configuration == "Debug")) {
+							if (!c.CopyRequired(entry.path(), destBinDir / entry.path().filename(),
+								entry.path().filename().string())) return false;
+							copied++;
+						}
+					}
+				}
+				catch (const std::exception& e) {
+					FNK_ERROR_TAG("Build", "Failed to enumerate user assemblies: {}", e.what());
+					c.Fail("User assembly staging failed");
+					return false;
+				}
+				FNK_INFO_TAG("Build", "User assemblies: {} file(s) copied", copied);
+			}
+			return true;
+		}
+
+		bool CompileBoltScripts(BuildContext& c) {
+			if (!c.BoltSources.empty()) {
+				std::string error;
+				const auto aotDirectory = (c.PlatformPackageBuild || c.WindowsAot) ? c.OutDir / ".funke-bolt" : std::filesystem::path{};
+				const std::filesystem::path assembly = c.HasManagedProject
+					? Path::FromUtf8(c.Project->GetUserAssemblyOutputPath(c.Configuration)) : std::filesystem::path{};
+				const bool valid = BoltScriptHost::ValidateBuildFiles(c.BoltSources, c.ScriptCoreDir / "Funke-ScriptCore.dll",
+					assembly, aotDirectory, c.ReleaseLlvm, error);
+#ifdef FNK_PLATFORM_WINDOWS
+	            if (valid && c.WindowsAot) {
+	                if (!WindowsBoltAot::Build(aotDirectory, c.ContentDir, c.ReleaseLlvm, error)) {
+	                    c.Fail("Windows Bolt AOT export failed: " + error);
+	                    return false;
+	                }
+	                if (!PatchStagedProjectMember(c.StagedProjectJson, "windowsBoltAot", true)) {
+	                    c.Fail("Cannot record Windows Bolt AOT in the exported project");
+	                    return false;
+	                }
+	            }
+#endif
+				if (!valid) {
+					FNK_ERROR_TAG("Build", "Bolt compilation failed: {}", error);
+					c.Fail("Bolt compilation failed: " + error);
+					return false;
+				}
+			}
+			return true;
+		}
+
+		// Runs after the game and package assemblies are staged: they are what the framework is trimmed for.
+		bool TrimBundledDotNetRuntime(BuildContext& c) {
+			if (!c.ManagedScripting || c.PlatformPackageBuild || !c.Input.BundleDotNetRuntime || !c.Input.TrimDotNetRuntime) return true;
+			if (!std::filesystem::is_directory(c.ContentDir / "dotnet")) return true;
+			c.Report(0.75f, "Trimming .NET runtime");
+			DotNetRuntimeBundle::TrimOptions options;
+			options.KeepDiagnostics = c.Configuration == "Debug";
+			DotNetRuntimeBundle::TrimResult trim;
+			std::string error;
+			const std::filesystem::path workDirectory = Path::FromUtf8(c.Project->RootDirectory) / ".funke" / "build" / "dotnet-trim";
+			if (!DotNetRuntimeBundle::TrimFramework(c.ContentDir, c.ContentDir / "dotnet", workDirectory, options, trim, error)) {
+				FNK_WARN_TAG("Build", "Shipping the full .NET runtime; trimming it failed: {}", error);
+				return true;
+			}
+			FNK_INFO_TAG("Build", "Trimmed the .NET runtime for {} assemblies{}: {:.1f} MB -> {:.1f} MB", trim.RootAssemblies,
+				trim.FromCache ? " (cached)" : "", trim.BytesBefore / 1048576.0, trim.BytesAfter / 1048576.0);
+			return true;
+		}
+
+		bool StageNativePackages(BuildContext& c) {
+			// Native siblings must be staged explicitly for managed P/Invoke package bridges.
+			if (!c.PlatformPackageBuild) {
+				int copiedPackages = 0;
+				for (const std::string& packageName : c.Project->Packages) {
+					if (packageName.empty()) continue;
+					if (!BuildOutputSafety::IsSafePathSegment(packageName)) {
+						FNK_ERROR_TAG("Build", "Unsafe package identifier '{}'.", packageName);
+						c.Fail("Invalid package identifier");
+						return false;
+					}
+					const auto manifest = std::find_if(c.PackageManifests.begin(), c.PackageManifests.end(),
+						[&](const FunkePackageManifest& candidate) { return candidate.Name == packageName; });
+					if (manifest == c.PackageManifests.end()) {
+						FNK_ERROR_TAG("Build", "Package '{}' has no readable funke-package.lua.", packageName);
+						c.Fail("Package manifest missing");
+						return false;
+					}
+					if (!manifest->HasNativeLayer && !manifest->HasNativeStandaloneLayer) {
+						FNK_INFO_TAG("Build", "Package '{}' is managed-only.", packageName);
+						continue;
+					}
+					const std::string nativeFolderName = "Pkg." + packageName + ".Native";
+					const std::string nativeFileName = SharedLibraryFilename(nativeFolderName);
+					const std::string nativeAbiFileName = nativeFileName + ".funkeabi";
+					std::vector<std::filesystem::path> candidateDirectories;
+					if (!manifest->IsEngine) {
+						candidateDirectories.emplace_back(
+							FunkeProject::GetProjectPackageOutputDirectory(
+								c.Project->RootDirectory, nativeFolderName, c.Configuration));
+					}
+					else {
+						candidateDirectories.emplace_back(
+							c.RuntimeOutputDirectory.parent_path() / nativeFolderName);
+					}
+					candidateDirectories.emplace_back(
+						std::filesystem::path(manifest->PackageDir) / "Bin" / GetPackageBinaryFolderName());
+					const std::filesystem::path sourceDirectory =
+						BuildOutputSafety::FindFirstCompleteArtifactDirectory(
+							candidateDirectories, { nativeFileName, nativeAbiFileName });
+					const std::filesystem::path src = sourceDirectory / nativeFileName;
+					const std::filesystem::path dst = c.OutDir / "Packages" / nativeFolderName / nativeFileName;
+					if (!c.CopyRequired(src, dst, nativeFileName)) return false;
+					if (!c.CopyRequired(sourceDirectory / nativeAbiFileName,
+						dst.parent_path() / nativeAbiFileName, nativeAbiFileName)) return false;
+					copiedPackages++;
+
+#if defined(FNK_PLATFORM_WINDOWS)
+					const std::filesystem::path pdbSrc = sourceDirectory / (nativeFolderName + ".pdb");
+					if (std::filesystem::exists(pdbSrc)) {
+						c.Copy(pdbSrc, dst.parent_path() / pdbSrc.filename(), pdbSrc.filename().string(), false);
+					}
+#endif
+				}
+				if (copiedPackages > 0) {
+					FNK_INFO_TAG("Build", "Native packages: {} library file(s) staged under Packages/.", copiedPackages);
+				}
+			}
+			return true;
+		}
+
+		bool EmbedWindowsIcon([[maybe_unused]] BuildContext& c) {
+#ifdef FNK_PLATFORM_WINDOWS
+			if (!c.PlatformPackageBuild && c.AppIcon) {
+				std::string iconExtLower = c.AppIconSource.extension().string();
+				std::transform(iconExtLower.begin(), iconExtLower.end(),
+					iconExtLower.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+				const std::filesystem::path embedTargetExe = c.OutDir
+					/ (c.OutputExecutableStem + std::filesystem::path(c.RuntimeExecutableFilename).extension().string());
+				if (!std::filesystem::exists(embedTargetExe)) {
+					FNK_WARN_TAG("Build", "Cannot embed icon — built executable not found at {}",
+						embedTargetExe.string());
+				}
+				else {
+					std::vector<std::uint8_t> icoBytes;
+					std::string buildErr;
+					// An authored .ico already carries hand-tuned sizes; embed it verbatim.
+					if (iconExtLower == ".ico") {
+						buildErr = ReadIcoFileBytes(c.AppIconSource, icoBytes);
+					}
+					else {
+						buildErr = BuildIcoBytesFromImage(*c.AppIcon, icoBytes);
+					}
+					if (!buildErr.empty()) {
+						FNK_WARN_TAG("Build", "Failed to prepare icon ({}): {}",
+							c.AppIconSource.filename().string(), buildErr);
+					}
+					else {
+						const std::string err = EmbedIconIntoExecutable(
+							embedTargetExe.string(), icoBytes);
+						if (err.empty()) {
+							FNK_INFO_TAG("Build", "Embedded icon: {}", c.AppIconSource.filename().string());
+						}
+						else {
+							FNK_WARN_TAG("Build", "Failed to embed icon: {}", err);
+						}
 					}
 				}
 			}
-		}
 #endif
-
-		if (request.BundleAssets) {
-			report(0.90f, request.CompressAssetBundles ? "Compressing asset bundles" : "Bundling assets");
-			std::string bundleError;
-			const auto compression = request.CompressAssetBundles ? request.BundleCompression : AssetBundleCompression::None;
-			if (!BundleStagedAssets(contentDir, compression, bundleError)) {
-				FNK_ERROR_TAG("Build", "Asset bundling failed: {}", bundleError);
-				failBuild("Asset bundling failed");
-				return result;
-			}
+			return true;
 		}
+
+		bool FinishStaging(BuildContext& c) {
+			if (c.Input.BundleAssets) {
+				c.Report(0.90f, c.Input.CompressAssetBundles ? "Compressing asset bundles" : "Bundling assets");
+				std::string bundleError;
+				const auto compression = c.Input.CompressAssetBundles ? c.Input.BundleCompression : AssetBundleCompression::None;
+				if (!BundleStagedAssets(c.ContentDir, compression, bundleError)) {
+					FNK_ERROR_TAG("Build", "Asset bundling failed: {}", bundleError);
+					c.Fail("Asset bundling failed");
+					return false;
+				}
+			}
 
 #if defined(FNK_PLATFORM_MACOS)
-		if (!platformPackageBuild) {
-			report(0.92f, "Creating app bundle");
-			std::filesystem::path bundleExecutable;
-			std::string bundleError;
-			if (!CreateMacAppBundle(outDir, outputExecutableStem, *project, appIcon.get(), bundleExecutable, bundleError)) {
-				FNK_ERROR_TAG("Build", "Failed to create the app bundle: {}", bundleError);
-				failBuild("App bundle creation failed");
-				return result;
+			if (!c.PlatformPackageBuild) {
+				c.Report(0.92f, "Creating app bundle");
+				std::filesystem::path bundleExecutable;
+				std::string bundleError;
+				if (!CreateMacAppBundle(c.OutDir, c.OutputExecutableStem, *c.Project, c.AppIcon.get(), bundleExecutable, bundleError)) {
+					FNK_ERROR_TAG("Build", "Failed to create the app bundle: {}", bundleError);
+					c.Fail("App bundle creation failed");
+					return false;
+				}
+				c.Outcome.ExecutablePath = Path::ToUtf8(c.FinalOutDir / bundleExecutable.lexically_relative(c.OutDir));
 			}
-			result.ExecutablePath = Path::ToUtf8(finalOutDir / bundleExecutable.lexically_relative(outDir));
-		}
 #endif
 
-		const BuildOutputSafety::DirectoryFingerprint finalAssetFingerprint =
-			BuildOutputSafety::CaptureDirectoryFingerprint(project->AssetsDirectory);
-		if (!(assetInputFingerprint == finalAssetFingerprint)) {
-			FNK_ERROR_TAG("Build", "Project Assets changed during the build; discarding mixed-version output.");
-			failBuild("Project assets changed during build");
-			return result;
+			const BuildOutputSafety::DirectoryFingerprint finalAssetFingerprint =
+				BuildOutputSafety::CaptureDirectoryFingerprint(c.Project->AssetsDirectory);
+			if (!(c.AssetInputFingerprint == finalAssetFingerprint)) {
+				FNK_ERROR_TAG("Build", "Project Assets changed during the build; discarding mixed-version output.");
+				c.Fail("Project assets changed during build");
+				return false;
+			}
+			return true;
 		}
 
-		if (platformPackageBuild) {
-			report(0.80f, "Building with " + platformPackage->Name);
-			PlatformBuilder::BuildRequest platformRequest;
-			platformRequest.EngineRoot = engineRoot;
-			platformRequest.ProjectRoot = Path::FromUtf8(project->RootDirectory);
-			platformRequest.ProjectName = project->Name;
-			platformRequest.ContentDir = contentDir;
-			platformRequest.OutputDir = outDir;
-			platformRequest.Configuration = project->ActiveBuildProfile == FunkeProject::BuildProfile::Release ? "Release" : "Development";
-			if (project->ActiveBuildProfile == FunkeProject::BuildProfile::Debug) {
-				// Platform runtimes have no debug engine build; scripts still compile as Debug.
-				FNK_INFO_TAG("Build", "{} has no Debug runtime; packaging the Development runtime with Debug scripts.",
-					FunkeBuildProfile::PlatformDisplayName(request.Platform));
+		bool RunPlatformBuilder(BuildContext& c) {
+			if (c.PlatformPackageBuild) {
+				c.Report(0.80f, "Building with " + c.PlatformPackage->Name);
+				PlatformBuilder::BuildRequest platformRequest;
+				platformRequest.EngineRoot = c.EngineRoot;
+				platformRequest.ProjectRoot = Path::FromUtf8(c.Project->RootDirectory);
+				platformRequest.ProjectName = c.Project->Name;
+				platformRequest.ContentDir = c.ContentDir;
+				platformRequest.OutputDir = c.OutDir;
+				platformRequest.Configuration = c.Project->ActiveBuildProfile == FunkeProject::BuildProfile::Release ? "Release" : "Development";
+				if (c.Project->ActiveBuildProfile == FunkeProject::BuildProfile::Debug) {
+					// Platform runtimes have no debug engine build; scripts still compile as Debug.
+					FNK_INFO_TAG("Build", "{} has no Debug runtime; packaging the Development runtime with Debug scripts.",
+						FunkeBuildProfile::PlatformDisplayName(c.Input.Platform));
+				}
+				platformRequest.AppName = c.Project->DisplayName();
+				platformRequest.Version = c.Project->BuildVersion.empty() ? std::string("1.0.0") : c.Project->BuildVersion;
+				platformRequest.Company = c.Project->BuildCompany;
+				platformRequest.EntityBits = c.Project->EntityBits;
+				for (const std::string& id : EngineModules::Resolve(c.Project->Modules)) {
+					const std::optional<EngineModule> module = EngineModules::FromId(id);
+					if (!module || !EngineModules::IsVariantSuffixModule(*module)) platformRequest.Modules.push_back(id);
+				}
+				if (c.ManagedScripting) platformRequest.Scripting.emplace_back("csharp");
+				if (c.Project->HasModule(EngineModules::k_IdBolt)) platformRequest.Scripting.emplace_back("bolt");
+				platformRequest.NativeScripts = c.HasNativeScripts;
+				platformRequest.NativeDefines = c.Project->CustomDefines;
+				platformRequest.TextShaping = c.Project->HasModule(EngineModules::k_IdTextShaping);
+				platformRequest.Options = std::move(c.Input.PlatformOptions);
+				platformRequest.AppId = c.Project->GetApplicationIdentifier();
+				if (c.HasStagedAppIcon) platformRequest.IconPath = c.StagedAppIcon;
+				const PlatformBuilder::BuildResult platformResult = PlatformBuilder::Build(*c.PlatformPackage, platformRequest,
+					[&](float progress, std::string_view stage) {
+						c.Report(0.80f + 0.15f * progress, stage);
+					});
+				if (!platformResult.Succeeded) {
+					FNK_ERROR_TAG("Build", "{} build failed: {}", FunkeBuildProfile::PlatformDisplayName(c.TargetPlatform),
+						platformResult.Error);
+					const auto summary = platformResult.Error.substr(0, platformResult.Error.find_first_of("\r\n"));
+	                c.Fail(std::string(FunkeBuildProfile::PlatformDisplayName(c.TargetPlatform)) + " build failed"
+	                    + (summary.empty() ? "" : ": " + summary));
+					return false;
+				}
+				std::error_code contentError;
+				std::filesystem::remove_all(c.ContentDir, contentError);
+				if (!c.BoltSources.empty()) {
+	                std::filesystem::remove_all(c.OutDir / ".funke-bolt", contentError);
+	                if (contentError) {
+	                    c.Fail("Could not remove staged Bolt compiler inputs: " + contentError.message());
+	                    return false;
+	                }
+	            }
+				std::filesystem::path artifactRelative = platformResult.Artifact.lexically_relative(c.OutDir);
+				if (artifactRelative.empty() || *artifactRelative.begin() == "..") artifactRelative = platformResult.Artifact.filename();
+				if (c.TargetPlatform == BuildPlatform::Web) {
+					c.Outcome.WebEntryPath = Path::ToUtf8(c.FinalOutDir / artifactRelative);
+					c.Outcome.WebPreviewScript = Path::ToUtf8(c.PlatformPackage->Builder.parent_path() / "preview.py");
+				}
+				FNK_INFO_TAG("Build", "{} artifact: {}", FunkeBuildProfile::PlatformDisplayName(c.TargetPlatform),
+					Path::ToUtf8(c.FinalOutDir / artifactRelative));
 			}
-			platformRequest.AppName = project->DisplayName();
-			platformRequest.Version = project->BuildVersion.empty() ? std::string("1.0.0") : project->BuildVersion;
-			platformRequest.Company = project->BuildCompany;
-			platformRequest.EntityBits = project->EntityBits;
-			for (const std::string& id : EngineModules::Resolve(project->Modules)) {
-				const std::optional<EngineModule> module = EngineModules::FromId(id);
-				if (!module || !EngineModules::IsScriptingModule(*module)) platformRequest.Modules.push_back(id);
-			}
-			if (managedScripting) platformRequest.Scripting.emplace_back("csharp");
-			if (project->HasModule(EngineModules::k_IdBolt)) platformRequest.Scripting.emplace_back("bolt");
-			platformRequest.Options = std::move(request.PlatformOptions);
-			platformRequest.AppId = project->GetApplicationIdentifier();
-			if (hasStagedAppIcon) platformRequest.IconPath = stagedAppIcon;
-			const PlatformBuilder::BuildResult platformResult = PlatformBuilder::Build(*platformPackage, platformRequest,
-				[&](float progress, std::string_view stage) {
-					report(0.80f + 0.15f * progress, stage);
-				});
-			if (!platformResult.Succeeded) {
-				FNK_ERROR_TAG("Build", "{} build failed: {}", FunkeBuildProfile::PlatformDisplayName(targetPlatform),
-					platformResult.Error);
-				const auto summary = platformResult.Error.substr(0, platformResult.Error.find_first_of("\r\n"));
-                failBuild(std::string(FunkeBuildProfile::PlatformDisplayName(targetPlatform)) + " build failed"
-                    + (summary.empty() ? "" : ": " + summary));
-				return result;
-			}
-			std::error_code contentError;
-			std::filesystem::remove_all(contentDir, contentError);
-			if (!boltSources.empty()) {
-                std::filesystem::remove_all(outDir / ".funke-bolt", contentError);
-                if (contentError) {
-                    failBuild("Could not remove staged Bolt compiler inputs: " + contentError.message());
-                    return result;
-                }
-            }
-			std::filesystem::path artifactRelative = platformResult.Artifact.lexically_relative(outDir);
-			if (artifactRelative.empty() || *artifactRelative.begin() == "..") artifactRelative = platformResult.Artifact.filename();
-			if (targetPlatform == BuildPlatform::Web) {
-				result.WebEntryPath = Path::ToUtf8(finalOutDir / artifactRelative);
-				result.WebPreviewScript = Path::ToUtf8(platformPackage->Builder.parent_path() / "preview.py");
-			}
-			FNK_INFO_TAG("Build", "{} artifact: {}", FunkeBuildProfile::PlatformDisplayName(targetPlatform),
-				Path::ToUtf8(finalOutDir / artifactRelative));
+			return true;
 		}
+	}
 
-		report(0.95f, "Finalizing");
+	Result Build(Request request, const ProgressCallback& onProgress) {
+		const auto buildStart = std::chrono::steady_clock::now();
+		Result result;
+		BuildContext c(request, result, onProgress);
+		const bool staged = PrepareOutputDirectory(c)
+			&& CheckPrerequisites(c)
+			&& SnapshotProjectFile(c)
+			&& StageAppIcon(c)
+			&& SnapshotAssets(c)
+			&& ResolvePackages(c)
+			&& BuildScriptCore(c)
+			&& BuildProjectPackages(c)
+			&& CompileCSharpScripts(c)
+			&& BuildEngineNativePackages(c)
+			&& SelectRuntimeVariant(c)
+			&& ProvideRuntimeBinaries(c)
+			&& CompileNativeScripts(c)
+			&& StageBoltRuntime(c)
+			&& StageRuntimeBinaries(c)
+			&& StageScriptingRuntime(c)
+			&& StageLicenses(c)
+			&& OptimizeSerializedAssets(c)
+			&& StageFunkeAssets(c)
+			&& StageUserAssemblies(c)
+			&& CompileBoltScripts(c)
+			&& StageNativePackages(c)
+			&& TrimBundledDotNetRuntime(c)
+			&& EmbedWindowsIcon(c)
+			&& FinishStaging(c)
+			&& RunPlatformBuilder(c);
+		if (!staged) return result;
+
+		c.Report(0.95f, "Finalizing");
 		std::string publishError;
-		if (!stagedOutput.Publish(publishError)) {
+		if (!c.Staging->Publish(publishError)) {
 			FNK_ERROR_TAG("Build", "Failed to publish staged output: {}", publishError);
-			failBuild("Build publish failed");
+			c.Fail("Build publish failed");
 			return result;
 		}
 		float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - buildStart).count();
 		FNK_INFO_TAG("Build", "Build completed in {:.2f}s -> {}", elapsed, result.OutputDirectory);
-		report(1.0f, "Build complete");
+		c.Report(1.0f, "Build complete");
 
 		result.Succeeded = true;
 		result.Stage = "Build complete";

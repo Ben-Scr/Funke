@@ -114,7 +114,7 @@ public class Rigidbody2D : Component
 
     private float Dynamic(int index)
     {
-        Span<float> values = stackalloc float[9];
+        Span<float> values = stackalloc float[10];
         InternalCalls.Rigidbody2D_GetDynamics(RequireComponent<Rigidbody2D>(), values);
         return values[index];
     }
@@ -122,11 +122,11 @@ public class Rigidbody2D : Component
     private void SetDynamic(int index, float value)
     {
         ulong id = RequireComponent<Rigidbody2D>();
-        Span<float> values = stackalloc float[9];
+        Span<float> values = stackalloc float[10];
         InternalCalls.Rigidbody2D_GetDynamics(id, values);
         values[index] = value;
-        // The setter takes damping, angular damping, bullet, interpolate; the getter keeps interpolate last.
-        ReadOnlySpan<float> writable = stackalloc float[4] { values[0], values[1], values[2], values[8] };
+        // The setter takes damping, angular damping, bullet, interpolate, compound children; the getter keeps those two last.
+        ReadOnlySpan<float> writable = stackalloc float[5] { values[0], values[1], values[2], values[8], values[9] };
         InternalCalls.Rigidbody2D_SetDynamics(id, writable);
     }
 
@@ -143,6 +143,12 @@ public class Rigidbody2D : Component
     /// default, one step behind). In OnUpdate the Transform2D holds the drawn pose, in OnFixedUpdate the exact
     /// physics pose.</summary>
     public bool Interpolate { get => Dynamic(8) != 0f; set => SetDynamic(8, value ? 1f : 0f); }
+
+    /// <summary>Colliders on child entities without a Rigidbody2D of their own become extra shapes of this body
+    /// (one body, several shapes) instead of separate static bodies. Off by default; takes effect at the next physics
+    /// step. Contacts and raycasts name the child in <see cref="Collision2D.Collider"/> and
+    /// <see cref="Funke.Physics.RaycastHit2D.Collider"/>.</summary>
+    public bool CompoundChildren { get => Dynamic(9) != 0f; set => SetDynamic(9, value ? 1f : 0f); }
 
     /// <summary>Rotational inertia about the centre of mass (kg·m²); 0 before the body exists.</summary>
     public float Inertia => Dynamic(3);
@@ -549,4 +555,70 @@ public sealed class WeldJoint2D : Joint2D
     public float AngularHertz { get => Get(7); set => Set(7, value); }
     public float LinearDampingRatio { get => Get(8); set => Set(8, value); }
     public float AngularDampingRatio { get => Get(9); set => Set(9, value); }
+}
+
+/// <summary>
+/// Keeps body A's <see cref="Joint2D.Anchor"/> and body B's <see cref="Joint2D.ConnectedAnchor"/> at <see cref="Length"/> apart:
+/// a rigid rod, or with <see cref="EnableSpring"/> a spring or a slack rope within <see cref="MinLength"/>..<see cref="MaxLength"/>.
+/// Lengths in meters. <see cref="Joint2D.AutoConfigureConnectedAnchor"/> starts off, so the connected anchor is used as given.
+/// </summary>
+public sealed class DistanceJoint2D : Joint2D
+{
+    private protected override int Kind => 3;
+    private protected override int ValueCount => 17;
+    private protected override ulong RequireSelf() => RequireComponent<DistanceJoint2D>();
+
+    /// <summary>Measures <see cref="Length"/> from the anchors when the joint is built; <see cref="Length"/> is then ignored.</summary>
+    public bool AutoConfigureLength { get => Get(6) != 0f; set => Set(6, value ? 1f : 0f); }
+    /// <summary>Rest length in meters.</summary>
+    public float Length { get => Get(7); set => Set(7, value); }
+    /// <summary>Off: a rigid rod that ignores limits and motor. On with 0 Hz: a slack rope within the limits.</summary>
+    public bool EnableSpring { get => Get(8) != 0f; set => Set(8, value ? 1f : 0f); }
+    public float SpringHertz { get => Get(9); set => Set(9, value); }
+    public float SpringDampingRatio { get => Get(10); set => Set(10, value); }
+    public bool EnableLimit { get => Get(11) != 0f; set => Set(11, value ? 1f : 0f); }
+    public float MinLength { get => Get(12); set => Set(12, value); }
+    public float MaxLength { get => Get(13); set => Set(13, value); }
+    public bool EnableMotor { get => Get(14) != 0f; set => Set(14, value ? 1f : 0f); }
+    /// <summary>Meters per second; positive lengthens the joint.</summary>
+    public float MotorSpeed { get => Get(15); set => Set(15, value); }
+    /// <summary>Newtons.</summary>
+    public float MaxMotorForce { get => Get(16); set => Set(16, value); }
+
+    /// <summary>Distance between the two anchors now, in meters.</summary>
+    public float CurrentLength => State(4);
+    /// <summary>Rest length the live joint uses (the measured one with <see cref="AutoConfigureLength"/>), in meters.</summary>
+    public float RestLength => State(5);
+    public float MotorForce => State(6);
+}
+
+/// <summary>
+/// Wheel on a suspension: body B slides along <see cref="Axis"/> (in body A's frame) on a spring and turns freely or driven by
+/// the motor. Put it on the chassis with the wheel as <see cref="Joint2D.ConnectedBody"/> and the wheel centre as anchor.
+/// Translations in meters, angular speeds in radians per second like <see cref="RevoluteJoint2D"/>.
+/// </summary>
+public sealed class WheelJoint2D : Joint2D
+{
+    private protected override int Kind => 4;
+    private protected override int ValueCount => 17;
+    private protected override ulong RequireSelf() => RequireComponent<WheelJoint2D>();
+
+    public Vector2 Axis { get => new(Get(6), Get(7)); set => Set(6, value.X, value.Y); }
+    public bool EnableLimit { get => Get(8) != 0f; set => Set(8, value ? 1f : 0f); }
+    public float LowerTranslation { get => Get(9); set => Set(9, value); }
+    public float UpperTranslation { get => Get(10); set => Set(10, value); }
+    public bool EnableMotor { get => Get(11) != 0f; set => Set(11, value ? 1f : 0f); }
+    /// <summary>Radians per second; positive turns body B counter-clockwise relative to body A.</summary>
+    public float MotorSpeed { get => Get(12); set => Set(12, value); }
+    /// <summary>Newton-meters.</summary>
+    public float MaxMotorTorque { get => Get(13); set => Set(13, value); }
+    public bool EnableSpring { get => Get(14) != 0f; set => Set(14, value ? 1f : 0f); }
+    public float SpringHertz { get => Get(15); set => Set(15, value); }
+    public float SpringDampingRatio { get => Get(16); set => Set(16, value); }
+
+    /// <summary>Suspension travel along <see cref="Axis"/> in meters, from the pose when the joint was built.</summary>
+    public float JointTranslation => State(4);
+    /// <summary>Spin of body B relative to body A, radians per second.</summary>
+    public float JointAngularSpeed => State(5);
+    public float MotorTorque => State(6);
 }

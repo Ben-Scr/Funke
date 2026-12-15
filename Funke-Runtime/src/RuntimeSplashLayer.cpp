@@ -112,6 +112,7 @@ namespace Funke {
 			}
 			if (logoPath.empty()) {
 				logoPath = SplashAssetResolve::DefaultLogoPath();
+				SplashAssetResolve::DefaultLogoTint(m_BackgroundR, m_BackgroundG, m_BackgroundB, m_LogoTint);
 			}
 			if (!logoPath.empty()) {
 				m_Logo = TextureManager::LoadTexture(logoPath);
@@ -184,6 +185,9 @@ namespace Funke {
 			alpha = 1.0f - (m_Elapsed - m_FadeIn - m_Hold) / m_FadeOut;
 		}
 		alpha = std::clamp(alpha, 0.0f, 1.0f);
+		// The background is there from the first frame (on Android the launch screen already shows its colour);
+		// only the logo and text fade in. It fades out with them.
+		const float backgroundAlpha = m_Elapsed <= m_FadeIn + m_Hold ? 1.0f : alpha;
 
 		ImGui::SetNextWindowPos(ImVec2(offsetX, offsetY));
 		ImGui::SetNextWindowSize(ImVec2(width, height));
@@ -204,7 +208,7 @@ namespace Funke {
 		const ImVec2 wMin = ImGui::GetWindowPos();
 		const ImVec2 wMax = ImVec2(wMin.x + width, wMin.y + height);
 		// Solid fill first as fallback/underlay; background image drawn cover-style (shorter side fills, centred) on top.
-		draw->AddRectFilled(wMin, wMax, PackColor(m_BackgroundR, m_BackgroundG, m_BackgroundB, alpha));
+		draw->AddRectFilled(wMin, wMax, PackColor(m_BackgroundR, m_BackgroundG, m_BackgroundB, backgroundAlpha));
 
 		Texture2D* background = TextureManager::GetTexture(m_Background);
 		if (background && background->IsValid()) {
@@ -226,7 +230,7 @@ namespace Funke {
 				const ImVec2 bgMin(wMin.x + (width  - drawW) * 0.5f,
 				                   wMin.y + (height - drawH) * 0.5f);
 				const ImVec2 bgMax(bgMin.x + drawW, bgMin.y + drawH);
-				const ImU32 bgTint = PackColor(1.0f, 1.0f, 1.0f, alpha);
+				const ImU32 bgTint = PackColor(1.0f, 1.0f, 1.0f, backgroundAlpha);
 				draw->AddImage(
 					static_cast<ImTextureID>(static_cast<intptr_t>(background->GetHandle())),
 					bgMin, bgMax,
@@ -249,7 +253,7 @@ namespace Funke {
 				logoH *= scale;
 				const ImVec2 imgMin(centerX - logoW * 0.5f, centerY - logoH * 0.65f);
 				const ImVec2 imgMax(imgMin.x + logoW, imgMin.y + logoH);
-				const ImU32 tint = PackColor(1.0f, 1.0f, 1.0f, alpha);
+				const ImU32 tint = PackColor(m_LogoTint[0], m_LogoTint[1], m_LogoTint[2], alpha);
 				draw->AddImage(
 					static_cast<ImTextureID>(static_cast<intptr_t>(logo->GetHandle())),
 					imgMin, imgMax,

@@ -5,6 +5,7 @@
 #include "Graphics/PrimitiveMesh.hpp"
 
 #include <cstdint>
+#include <algorithm>
 
 namespace Funke {
 
@@ -21,6 +22,19 @@ namespace Funke {
 		// Without a material: false draws the flat color and ignores lights. A material's own Lit flag wins.
 		bool Lit = true;
 		bool CastShadows = true;
+
+		// Optional second geometric level, measured from the entity pivot in world units.
+		uint64_t FarMesh = 0;
+		float LodDistance = 30.0f;
+		float LodHysteresis = 2.0f;
+		bool DebugLod = false;
+
+		bool UseFarMesh(float distanceSquared, bool wasFar) const {
+			if (!FarMesh || !(LodDistance > 0)) return false;
+			const float band = std::clamp(LodHysteresis, 0.0f, LodDistance * 0.99f);
+			const float threshold = LodDistance + (wasFar ? -band : band);
+			return distanceSquared >= threshold * threshold;
+		}
 	};
 
 }

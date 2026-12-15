@@ -102,7 +102,7 @@ namespace Funke {
 		}
 		m_SearchWorkerActive.store(false, std::memory_order_release);
 
-		if (std::string(m_SearchBuffer) == completedQuery) {
+		if (m_SearchBuffer == completedQuery) {
 			ResetBoxSelection();
 			m_SearchResults = std::move(results);
 			m_GridDirty = true;
@@ -156,6 +156,16 @@ namespace Funke {
 			if (!m_SearchWorkerActive.load(std::memory_order_acquire)) {
 				return;
 			}
+			// Don't finish a large tree walk after the user edits or clears the query.
+			if (examined % 64 == 0) {
+				std::scoped_lock lock(m_SearchMutex);
+				if (m_QueuedSearchQuery != queryText) {
+					// Force a restart even if the user types the original query again before the pump.
+					m_SearchWorkerQuery.clear();
+					m_SearchWorkerFinished = true;
+					return;
+				}
+			}
 			if (++examined > kMaxEntriesExamined) {
 				truncated = true;
 				break;
@@ -163,16 +173,13 @@ namespace Funke {
 			const std::filesystem::directory_entry& de = *it;
 
 			DirectoryEntry e;
-			e.Path = Path::ToUtf8(de.path());
 			e.Name = Path::ToUtf8(de.path().filename());
+			if (!matches(e.Name)) continue;
 			std::error_code dirEc;
 			e.IsDirectory = de.is_directory(dirEc) && !dirEc;
 
-			if (!e.IsDirectory && AssetRegistry::IsMetaFilePath(e.Path))
-				continue;
-			if (!matches(e.Name))
-				continue;
-
+			if (!e.IsDirectory && AssetRegistry::IsMetaFilePath(e.Name)) continue;
+			e.Path = Path::ToUtf8(de.path());
 			results.push_back(std::move(e));
 			if (results.size() >= kMaxSearchResults) {
 				truncated = true;

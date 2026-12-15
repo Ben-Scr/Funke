@@ -11,7 +11,7 @@ namespace Funke::EditorWindowIcons {
 		None, Entities, Inspector, Scene, Game, Project, Log, Animation, Animator,
 		Sprite, Build, BuildProfiles, Settings, Preferences, Package, Profiler, Script,
 		Save, Quit, Reload, Undo, Redo, Search, View, Layout, Add, Entity2D, UI, Camera, Audio, File, Data, SceneFile, Paste,
-		Json, Material, TextFile, BinaryFile, Bolt, Localization
+		Json, Material, TextFile, BinaryFile, Bolt, Localization, Rendering, ShaderCode
 	};
 
 	inline Type ForWindow(std::string_view name) {
@@ -49,9 +49,9 @@ namespace Funke::EditorWindowIcons {
 		case Type::Entities: return "ui_entities";
 		case Type::Inspector: return "ui_inspector";
 		case Type::Scene: return "entity";
-		case Type::Game: return "ui_game";
+		case Type::Game: return "gamepad";
 		case Type::Project: return "ui_folder";
-		case Type::Log: return "ui_log";
+		case Type::Log: return "terminal";
 		case Type::Animation: return "ui_animation";
 		case Type::Animator: return "ui_animator";
 		case Type::Sprite: return "image";
@@ -64,6 +64,8 @@ namespace Funke::EditorWindowIcons {
 		case Type::Script: return "ui_script";
 		case Type::Bolt: return "script_bolt";
 		case Type::Localization: return "translate";
+		case Type::Rendering: return "render_controls";
+		case Type::ShaderCode: return "shader_code";
 		case Type::Save: return "save";
 		case Type::Quit: return "ui_quit";
 		case Type::Reload: return "reset";

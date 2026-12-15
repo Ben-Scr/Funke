@@ -86,6 +86,17 @@ For the existing native physics probes, `FUNKE_CPU_PROFILE_COMPONENTS=1` adds pe
 
 The [bounded November follow-up](../../../Github-Docs/Documentation/Editor/Performance-Remaining-2026-11.md) records the actual visible fixtures, build manifests, full-frame A/B, Editor inputs, resize transitions and remaining native-heap/controlled-runner limitations.
 
+### Native heap profile (PERF-15)
+
+Set `FUNKE_HEAP_TRACE` to a new directory before launching Runtime or Editor (Windows, non-Dist). The engine then patches the `HeapAlloc`/`HeapReAlloc` import slots of every loaded module in-process and counts each call with its requested size, call stack (32 frames) and frame number; modules loaded later are patched at the next frame start. No admin rights, registry entry or ETW session is needed. Frees, live size, `VirtualAlloc`, GPU memory and the managed GC heap are not recorded; allocations that bypass the import table (a module's internal `RtlAllocateHeap` calls, delay-load slots) are not seen. Frame numbers match the `frame` column of `FUNKE_FRAME_TRACE`; frame 0 holds everything before the first frame (startup, scene load), and allocations between the end of one frame and the start of the next count towards the earlier frame. At normal shutdown the slots are restored, stacks are symbolized with DbgHelp (PDBs next to the binaries) and `heap-frames.csv`, `heap-sites.json`, `heap-site-frames.csv` and `heap-summary.json` are written. Recording is not free: every allocation captures a stack under one lock, so treat frame times of a heap-traced run as unusable.
+
+```powershell
+python scripts/benchmarks/performance/RunHeapTrace.py --output artifacts/performance/heap-current
+python scripts/benchmarks/performance/HeapTraceReport.py artifacts/performance/heap-current
+```
+
+`RunHeapTrace.py` copies the retained November fixture (`remaining-20261110/reproduction/runtime`) to `bin-int/_agent/perf15/project`, adds managed totals to its `LoadingBench` copy, builds it, runs a renamed Runtime copy (`Funke-PerfHeap.exe`, own log, `--prefs-profile=perf-heap`, background, muted) for `material` (10,000 sprites, ten materials), `ui`, `dispatch` (`Scripts`) and `loading`, and writes `report.md`/`report.json`. The report splits startup, traced frames and tail/shutdown, gives per-frame medians for the steady rows used above, top call sites by count and bytes (first frame outside the CRT/STL allocator plus the first `Funke::` frame), the five frames with the most bytes together with their frame-trace scopes and top sites, and the fixture's managed allocation/GC totals separately.
+
 ### Comparing compatible captures
 
 ```powershell

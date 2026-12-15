@@ -1,11 +1,13 @@
 #include <pch.hpp>
 #include "Gui/EditorUI.hpp"
+#include "Gui/Foldout.hpp"
 #include "Gui/EditorKeyboard.hpp"
 #include "Gui/ImGuiDialog.hpp"
 
 #include "Gui/EditorIcons.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/ImGuiUtils.hpp"
+#include "Gui/NavigationIcon.hpp"
 
 #include <Gui/Icons.hpp>
 #include <imgui_internal.h>
@@ -14,7 +16,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <memory>
 #include <vector>
 
 namespace Funke::EditorUI {
@@ -38,19 +39,14 @@ namespace Funke::EditorUI {
 
 		struct SectionFrame {
 			ImGuiWindow* Window = nullptr;
-			ImDrawListSplitter Splitter;
 			ImVec2 Min;
 			float Width = 0.0f;
 			float HeaderBottom = 0.0f;
 			float Padding = 0.0f;
-			float Rounding = 0.0f;
 			ImRect WorkRect;
 			ImRect ContentRect;
-			ImVec4 HeaderColor;
-			int Rows = 0;
 		};
-		std::vector<std::unique_ptr<SectionFrame>> s_Sections;
-		size_t s_SectionDepth = 0;
+		std::vector<SectionFrame> s_Sections;
 
 		struct SettingsRowFrame {
 			ImGuiWindow* Window;
@@ -84,7 +80,7 @@ namespace Funke::EditorUI {
 			float position = storage->GetFloat(itemId, target);
 			position += (target - position) * std::min(1.0f, ImGui::GetIO().DeltaTime * 18.0f);
 			storage->SetFloat(itemId, position);
-			ImVec4 track = Lerp(ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive), EditorTheme::Colors::Accent(), position);
+			ImVec4 track = Lerp(ImGui::GetStyleColorVec4(ImGuiCol_FrameBgActive), EditorTheme::Colors::SwitchTrack(), position);
 			if (ImGui::IsItemHovered()) track = Lighten(track, 0.05f);
 			const ImVec2 min(p.x, p.y + (frameHeight - height) * 0.5f);
 			ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -100,22 +96,17 @@ namespace Funke::EditorUI {
 		}
 
 		bool DrawSectionHeader(const char* label, const char* summary, bool defaultOpen, bool forceOpen,
-			bool grouped, bool* enabled, bool* enabledChanged, bool enabledMixed, ImVec4* headerColor) {
+			bool grouped, bool* enabled, bool* enabledChanged, bool enabledMixed) {
 			ImGuiWindow* window = ImGui::GetCurrentWindow();
 			const ImGuiStyle& style = ImGui::GetStyle();
 			const ImVec2 min = ImGui::GetCursorScreenPos();
 			const float width = ImGui::GetContentRegionAvail().x;
 			const float font = ImGui::GetFontSize();
-			const float paddingX = std::round(font * (grouped ? 0.65f : 0.45f));
-			const float paddingY = std::round(font * (grouped ? 0.65f : 0.40f));
+			const float paddingX = std::round(font * (grouped ? 0.45f : 0.25f));
+			const float paddingY = std::round(font * (grouped ? 0.54f : 0.31f));
 			const float height = font + paddingY * 2.0f;
 			const float switchWidth = enabled ? SwitchWidth() : 0.0f;
 			const float reserved = enabled ? switchWidth + paddingX * 2.0f : 0.0f;
-			const ImVec4 base = grouped ? Lerp(style.Colors[ImGuiCol_WindowBg], style.Colors[ImGuiCol_FrameBg], 0.75f)
-				: style.Colors[ImGuiCol_FrameBg];
-			if (!grouped) {
-				window->DrawList->AddRectFilled(min, ImVec2(min.x + width, min.y + height), ImGui::GetColorU32(base), style.FrameRounding);
-			}
 			const bool off = enabled && !*enabled && !enabledMixed;
 			const float workRight = window->WorkRect.Max.x;
 			const float windowPaddingX = window->WindowPadding.x;
@@ -123,9 +114,7 @@ namespace Funke::EditorUI {
 			window->WindowPadding.x = 0.0f;
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(paddingX, paddingY));
 			ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-			ImGui::PushStyleColor(ImGuiCol_Header, grouped ? ImVec4(0, 0, 0, 0) : base);
-			ImGui::PushStyleColor(ImGuiCol_HeaderHovered, grouped ? ImVec4(0, 0, 0, 0) : style.Colors[ImGuiCol_FrameBgHovered]);
-			ImGui::PushStyleColor(ImGuiCol_HeaderActive, grouped ? ImVec4(0, 0, 0, 0) : style.Colors[ImGuiCol_FrameBgActive]);
+			if (!grouped) ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
 			if (off) ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
 			if (forceOpen) {
 				ImGui::PushID(label);
@@ -138,18 +127,16 @@ namespace Funke::EditorUI {
 				| ImGuiTreeNodeFlags_NoTreePushOnOpen;
 			if (defaultOpen) flags |= ImGuiTreeNodeFlags_DefaultOpen;
 			if (forceOpen) ImGui::PushItemFlag(ImGuiItemFlags_Disabled, true);
-			const bool open = ImGui::TreeNodeEx(label, flags);
+			const FoldoutHeader header = DrawFoldoutHeader(label, flags, forceOpen);
 			if (forceOpen) ImGui::PopItemFlag();
 			const bool hovered = ImGui::IsItemHovered();
-			const bool held = ImGui::IsItemActive();
-			if (headerColor) *headerColor = hovered ? style.Colors[held ? ImGuiCol_FrameBgActive : ImGuiCol_FrameBgHovered] : base;
 			if (off) ImGui::PopStyleColor();
-			ImGui::PopStyleColor(3);
+			if (!grouped) ImGui::PopStyleColor();
 			ImGui::PopStyleVar(2);
 			window->WorkRect.Max.x = workRight;
 			window->WindowPadding.x = windowPaddingX;
 
-			if (!open && summary && *summary) {
+			if (header.Fraction < 1.0f && summary && *summary) {
 				const float titleEnd = min.x + font + paddingX * 3.0f + ImGui::CalcTextSize(label, nullptr, true).x;
 				const float right = min.x + width - reserved - paddingX;
 				const float left = std::max(titleEnd + font, min.x + width * 0.48f);
@@ -157,10 +144,12 @@ namespace Funke::EditorUI {
 					const ImVec2 size = ImGui::CalcTextSize(summary);
 					const float x = std::max(left, right - size.x);
 					const ImVec2 textMin(x, min.y + (height - font) * 0.5f);
-					ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
+					ImVec4 color = style.Colors[ImGuiCol_TextDisabled];
+					color.w *= 1.0f - header.Fraction;
+					ImGui::PushStyleColor(ImGuiCol_Text, color);
 					ImGui::RenderTextEllipsis(window->DrawList, textMin, ImVec2(right, min.y + height), right, summary, nullptr, &size);
 					ImGui::PopStyleColor();
-					if (hovered && size.x > right - left) ImGui::SetTooltip("%s", summary);
+					if (!header.Open && hovered && size.x > right - left) ImGui::SetTooltip("%s", summary);
 				}
 			}
 			if (enabled) {
@@ -171,7 +160,7 @@ namespace Funke::EditorUI {
 				ImGui::PopID();
 				ImGui::SetCursorScreenPos(resume);
 			}
-			return open;
+			return (!enabled || *enabled || enabledMixed) && header.BeginBody();
 		}
 	}
 
@@ -192,6 +181,7 @@ namespace Funke::EditorUI {
 	namespace {
 		int ButtonColorCount(ButtonVariant variant) {
 			switch (variant) {
+				case ButtonVariant::Selected:
 				case ButtonVariant::Primary:
 				case ButtonVariant::Danger:  return 4;
 				case ButtonVariant::Ghost:   return 1;
@@ -263,11 +253,20 @@ namespace Funke::EditorUI {
 
 	void PushButtonColors(ButtonVariant variant) {
 		switch (variant) {
+			case ButtonVariant::Selected: {
+				const ImVec4 fill = EditorTheme::Colors::RowSelection();
+				const float step = EditorTheme::IsDark() ? 0.045f : -0.065f;
+				ImGui::PushStyleColor(ImGuiCol_Button, fill);
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Lighten(fill, step));
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, Lighten(fill, step * 2.0f));
+				ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Colors::Highlight());
+				break;
+			}
 			case ButtonVariant::Primary: {
-				const ImVec4 a = EditorTheme::Colors::Accent();
+				const ImVec4 a = EditorTheme::Colors::Primary();
 				ImGui::PushStyleColor(ImGuiCol_Button, a);
-				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Lighten(a, 0.06f));
-				ImGui::PushStyleColor(ImGuiCol_ButtonActive, a);
+				ImGui::PushStyleColor(ImGuiCol_ButtonHovered, Lighten(a, 0.035f));
+				ImGui::PushStyleColor(ImGuiCol_ButtonActive, Lighten(a, -0.05f));
 				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
 				break;
 			}
@@ -295,15 +294,10 @@ namespace Funke::EditorUI {
 		const float pad = std::max(0.0f, (side - iconSize) * 0.5f);
 
 		const bool toggleFill = active && !keepIconColors;
-		if (toggleFill) {
-			const ImVec4 fill = EditorTheme::Colors::ActiveToggle();
-			ImGui::PushStyleColor(ImGuiCol_Button, fill);
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(fill, std::min(1.0f, fill.w + 0.10f)));
-		}
+		if (toggleFill) PushButtonColors(ButtonVariant::Selected);
 
 		ImVec4 tint = ImGui::GetStyleColorVec4(ImGuiCol_Text);
 		if (keepIconColors) tint = active ? ImVec4(1, 1, 1, 1) : ImVec4(1, 1, 1, 0.35f);
-		else if (active)    tint = EditorTheme::Colors::Highlight();
 
 		const uint64_t tex = EditorIcons::Get(iconName, static_cast<int>(iconSize));
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(pad, pad));
@@ -324,7 +318,7 @@ namespace Funke::EditorUI {
 				clicked = ImGui::Button(id, ImVec2(side, side));
 			}
 		}
-		if (toggleFill) ImGui::PopStyleColor(2);
+		if (toggleFill) PopButtonColors(ButtonVariant::Selected);
 
 		if (tooltip) Tooltip(tooltip);
 		return clicked;
@@ -374,13 +368,7 @@ namespace Funke::EditorUI {
 	}
 
 	bool ToggleButton(const char* label, bool active, const char* tooltip) {
-		if (active) {
-			const ImVec4 fill = EditorTheme::Colors::ActiveToggle();
-			ImGui::PushStyleColor(ImGuiCol_Button, fill);
-			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(fill, std::min(1.0f, fill.w + 0.10f)));
-		}
-		const bool clicked = ImGui::Button(label);
-		if (active) ImGui::PopStyleColor(2);
+		const bool clicked = Button(label, active ? ButtonVariant::Selected : ButtonVariant::Default);
 		if (tooltip) Tooltip(tooltip);
 		return clicked;
 	}
@@ -426,10 +414,8 @@ namespace Funke::EditorUI {
 		ImGui::PopStyleColor(4);
 		ImGui::PopID();
 
-		if (active) {
-			dl->AddRect(p, ImVec2(p.x + fullW, p.y + frameH),
-				ImGui::GetColorU32(WithAlpha(EditorTheme::Colors::Accent(), 0.8f)), style.FrameRounding);
-		}
+		if (active) dl->AddRect(p, ImVec2(p.x + fullW, p.y + frameH),
+			ImGui::GetColorU32(EditorTheme::Colors::Accent()), style.FrameRounding);
 		// Re-anchor layout to the full field so SameLine after it behaves like after a normal widget.
 		ImGui::SetCursorScreenPos(p);
 		ImGui::Dummy(ImVec2(fullW, frameH));
@@ -448,11 +434,26 @@ namespace Funke::EditorUI {
 		return false;
 	}
 
+	template<class T, class Slider>
+	static bool DrawSlider(Slider slider, const char* label, T* value, T minimum, T maximum, const char* format, ImGuiSliderFlags flags) {
+		if (maximum <= minimum || (flags & ImGuiSliderFlags_Logarithmic))
+			return slider(label, value, minimum, maximum, format, flags);
+
+		const float width = ImGui::CalcItemWidth();
+		ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0, 0, 0, 0));
+		ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0, 0, 0, 0));
+		const bool changed = slider(label, value, minimum, maximum, format, flags);
+		ImGui::PopStyleColor(2);
+		const double t = (static_cast<double>(*value) - minimum) / (static_cast<double>(maximum) - minimum);
+		ImGuiUtils::DrawRangeIndicator(static_cast<float>(std::clamp(t, 0.0, 1.0)), width);
+		return changed;
+	}
+
 	bool SliderFloat(const char* label, float* value, float minimum, float maximum, const char* format, ImGuiSliderFlags flags) {
-		return EditorKeyboard::SliderFloat(label, value, minimum, maximum, format, flags);
+		return DrawSlider(EditorKeyboard::SliderFloat, label, value, minimum, maximum, format, flags);
 	}
 	bool SliderInt(const char* label, int* value, int minimum, int maximum, const char* format, ImGuiSliderFlags flags) {
-		return EditorKeyboard::SliderInt(label, value, minimum, maximum, format, flags);
+		return DrawSlider(EditorKeyboard::SliderInt, label, value, minimum, maximum, format, flags);
 	}
 	void EndCombo() { EditorKeyboard::EndCombo(); }
 	bool BeginCombo(const char* label, const char* preview, ImGuiComboFlags flags) {
@@ -492,7 +493,7 @@ namespace Funke::EditorUI {
 			ImGui::PushStyleColor(color, ImVec4(0, 0, 0, 0));
 		}
 		// Keep ImGui's drag and navigation behavior while drawing the rail separately.
-		if (EditorUI::SliderFloat("##slider", value, minimum, maximum, "%.0f",
+		if (EditorKeyboard::SliderFloat("##slider", value, minimum, maximum, "%.0f",
 			ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput)) {
 			*value = std::round(*value);
 		}
@@ -567,7 +568,15 @@ namespace Funke::EditorUI {
 
 	// ── Layout ──────────────────────────────────────────────────────
 
-	bool NavigationItem(const char* label, bool selected, const char* iconName) {
+	void DrawSelectionRect(ImDrawList* draw, ImVec2 min, ImVec2 max, float thickness) {
+		const ImVec4 mark = EditorTheme::Colors::Highlight();
+		draw->AddRectFilled(min, max, ImGui::GetColorU32(WithAlpha(mark, 0.13f)));
+		// Keep the edge readable over artwork of either brightness.
+		draw->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_WindowBg, 0.65f), 0.0f, 0, thickness + 2.0f);
+		draw->AddRect(min, max, ImGui::GetColorU32(mark), 0.0f, 0, thickness);
+	}
+
+	bool NavigationItem(const char* label, bool selected, NavigationIcon icon) {
 		ImGuiWindow* window = ImGui::GetCurrentWindow();
 		if (window->SkipItems) return false;
 		const float font = ImGui::GetFontSize();
@@ -587,42 +596,21 @@ namespace Funke::EditorUI {
 
 		const ImRect rect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
 		const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_NoNavOverride);
-		const float rounding = font / 3.0f;
 		ImDrawList* dl = window->DrawList;
-		if (selected) {
-			dl->AddRectFilled(rect.Min, rect.Max,
-				ImGui::GetColorU32(WithAlpha(EditorTheme::Colors::Accent(), EditorTheme::IsDark() ? 0.14f : 0.10f)), rounding);
-		}
-		if (hovered) {
-			ImVec4 fill = ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered);
-			if (selected) fill.w *= 0.18f;
-			dl->AddRectFilled(rect.Min, rect.Max, ImGui::GetColorU32(fill), rounding);
-		}
-		if (selected) {
-			const float inset = std::round(font * 0.6f);
-			const float marker = std::max(1.0f, font * (2.0f / 15.0f));
-			dl->AddRectFilled(ImVec2(rect.Min.x, rect.Min.y + inset), ImVec2(rect.Min.x + marker, rect.Max.y - inset),
-				ImGui::GetColorU32(EditorTheme::Colors::Accent()), marker * 0.5f);
-		}
+		const auto colors = NavigationColors::ForTheme(EditorTheme::IsDark());
+		colors.DrawBackground(dl, rect.Min, rect.Max, font, selected, hovered);
 		const float padding = std::round(font * 0.8f);
-		float textX = rect.Min.x + padding;
+		const float textX = rect.Min.x + std::round(font * 2.55f);
 		dl->PushClipRect(rect.Min, rect.Max, true);
-		if (iconName && *iconName) {
-			const float iconSize = std::round(font);
-			const uint64_t texture = EditorIcons::Get(iconName, static_cast<int>(iconSize));
-			if (texture) {
-				const ImVec2 iconMin(textX, rect.Min.y + (height - iconSize) * 0.5f);
-				const ImVec4 tint = selected ? EditorTheme::Colors::Highlight() : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
-				dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(texture)), iconMin,
-					ImVec2(iconMin.x + iconSize, iconMin.y + iconSize), ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(tint));
-			}
-			textX += iconSize + std::round(font * 0.6f);
-		}
+		const ImVec2 iconCenter(rect.Min.x + padding + font * 0.5f, rect.GetCenter().y);
+		DrawSidebarIcon(dl, icon, iconCenter, font, colors, selected);
 		const char* labelEnd = ImGui::FindRenderedTextEnd(label);
 		const ImVec2 textSize = ImGui::CalcTextSize(label, labelEnd);
 		const float right = std::max(textX, rect.Max.x - padding);
 		const ImVec2 textMin(textX, rect.Min.y + (height - font) * 0.5f);
+		if (selected) ImGui::PushStyleColor(ImGuiCol_Text, colors.SelectedText);
 		ImGui::RenderTextEllipsis(dl, textMin, ImVec2(right, rect.Max.y), right, label, labelEnd, &textSize);
+		if (selected) ImGui::PopStyleColor();
 		dl->PopClipRect();
 		ImGui::RenderNavCursor(rect, ImGui::GetItemID(), ImGuiNavRenderCursorFlags_Compact);
 		if (textSize.x > right - textX && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
@@ -694,13 +682,12 @@ namespace Funke::EditorUI {
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		ImGui::PopStyleColor();
 		ImGui::PopStyleVar();
+		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
 	}
 
 	void EndToolbar() {
+		ImGui::PopStyleColor();
 		ImGui::EndChild();
-		const ImVec2 min = ImGui::GetItemRectMin();
-		const ImVec2 max = ImGui::GetItemRectMax();
-		ImGui::GetWindowDrawList()->AddLine(ImVec2(min.x, max.y), ImVec2(max.x, max.y), ImGui::GetColorU32(ImGuiCol_Border));
 	}
 
 	void ToolbarSeparator() {
@@ -714,45 +701,34 @@ namespace Funke::EditorUI {
 		ImGui::SameLine();
 	}
 
-	bool SectionHeader(const char* label, bool defaultOpen, bool* enabled, bool* enabledChanged, bool enabledMixed) {
+	SectionScope::SectionScope(const char* label, bool defaultOpen, bool* enabled, bool* enabledChanged, bool enabledMixed) {
 		if (enabledChanged) *enabledChanged = false;
-		if (ImGui::GetCurrentWindow()->SkipItems) return false;
+		if (ImGui::GetCurrentWindow()->SkipItems) return;
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetFontSize() * 0.15f);
-		const bool open = DrawSectionHeader(label, nullptr, defaultOpen, false, false, enabled, enabledChanged, enabledMixed, nullptr);
-		return open && (!enabled || *enabled || enabledMixed);
+		m_Visible = DrawSectionHeader(label, nullptr, defaultOpen, false, false, enabled, enabledChanged, enabledMixed);
+	}
+
+	SectionScope::~SectionScope() {
+		if (m_Visible) EndFoldout();
 	}
 
 	bool BeginSection(const char* label, const char* summary, bool defaultOpen, bool forceOpen) {
 		ImGuiWindow* window = ImGui::GetCurrentWindow();
 		if (window->SkipItems) return false;
-		if (s_SectionDepth == s_Sections.size()) s_Sections.push_back(std::make_unique<SectionFrame>());
-		SectionFrame& section = *s_Sections[s_SectionDepth++];
+		SectionFrame section;
 		section.Window = window;
 		section.Min = ImGui::GetCursorScreenPos();
 		section.Width = ImGui::GetContentRegionAvail().x;
-		section.Padding = std::round(ImGui::GetFontSize() * 0.8f);
-		section.Rounding = std::max(ImGui::GetStyle().FrameRounding, ImGui::GetFontSize() * 0.45f);
+		section.Padding = std::round(ImGui::GetFontSize() * 0.7f);
 		section.WorkRect = window->WorkRect;
 		section.ContentRect = window->ContentRegionRect;
-		section.Rows = 0;
-		section.Splitter.Split(window->DrawList, 2);
-		section.Splitter.SetCurrentChannel(window->DrawList, 1);
 		ImGui::BeginGroup();
-		const bool open = DrawSectionHeader(label, summary, defaultOpen, forceOpen, true, nullptr, nullptr, false, &section.HeaderColor);
-		section.HeaderBottom = ImGui::GetItemRectMax().y;
-		if (!open) {
-			ImGui::SetCursorScreenPos(ImVec2(section.Min.x, section.HeaderBottom + ImGui::GetFontSize() * 0.25f));
-			ImGui::Dummy(ImVec2(section.Width, 0.0f));
+		if (!DrawSectionHeader(label, summary, defaultOpen, forceOpen, true, nullptr, nullptr, false)) {
 			ImGui::EndGroup();
-			section.Splitter.SetCurrentChannel(window->DrawList, 0);
-			window->DrawList->AddRectFilled(section.Min, ImVec2(section.Min.x + section.Width, section.HeaderBottom),
-				ImGui::GetColorU32(section.HeaderColor), section.Rounding);
-			window->DrawList->AddRect(section.Min, ImVec2(section.Min.x + section.Width, section.HeaderBottom),
-				ImGui::GetColorU32(ImGuiCol_Border), section.Rounding);
-			section.Splitter.Merge(window->DrawList);
-			--s_SectionDepth;
 			return false;
 		}
+		section.HeaderBottom = ImGui::GetItemRectMax().y;
+		s_Sections.push_back(section);
 		ImGui::Indent(section.Padding);
 		window->WorkRect.Min.x = section.Min.x + section.Padding;
 		window->WorkRect.Max.x = section.Min.x + section.Width - section.Padding;
@@ -764,8 +740,9 @@ namespace Funke::EditorUI {
 	}
 
 	void EndSection() {
-		IM_ASSERT(s_SectionDepth > 0);
-		SectionFrame& section = *s_Sections[s_SectionDepth - 1];
+		IM_ASSERT(!s_Sections.empty());
+		const SectionFrame section = s_Sections.back();
+		s_Sections.pop_back();
 		ImGuiWindow* window = ImGui::GetCurrentWindow();
 		IM_ASSERT(section.Window == window);
 		const float bottom = std::max(section.HeaderBottom + section.Padding, window->DC.CursorMaxPos.y + section.Padding * 0.5f);
@@ -775,18 +752,8 @@ namespace Funke::EditorUI {
 		window->ContentRegionRect = section.ContentRect;
 		ImGui::SetCursorScreenPos(ImVec2(section.Min.x, bottom + ImGui::GetFontSize() * 0.25f));
 		ImGui::Dummy(ImVec2(section.Width, 0.0f));
+		EndFoldout();
 		ImGui::EndGroup();
-		section.Splitter.SetCurrentChannel(window->DrawList, 0);
-		const ImVec2 max(section.Min.x + section.Width, bottom);
-		const ImGuiStyle& style = ImGui::GetStyle();
-		window->DrawList->AddRectFilled(section.Min, max,
-			ImGui::GetColorU32(Lerp(style.Colors[ImGuiCol_WindowBg], style.Colors[ImGuiCol_FrameBg], 0.20f)), section.Rounding);
-		window->DrawList->AddRectFilled(section.Min, ImVec2(max.x, section.HeaderBottom),
-			ImGui::GetColorU32(section.HeaderColor), section.Rounding, ImDrawFlags_RoundCornersTop);
-		window->DrawList->AddLine(ImVec2(section.Min.x, section.HeaderBottom), ImVec2(max.x, section.HeaderBottom), ImGui::GetColorU32(ImGuiCol_Border));
-		window->DrawList->AddRect(section.Min, max, ImGui::GetColorU32(ImGuiCol_Border), section.Rounding);
-		section.Splitter.Merge(window->DrawList);
-		--s_SectionDepth;
 	}
 
 	void BeginSettingsRow(const char* label, float controlWidth) {
@@ -795,32 +762,26 @@ namespace Funke::EditorUI {
 		const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
 		const float font = ImGui::GetFontSize();
 		const float gap = font * 1.2f;
-		controlWidth = std::min(width, controlWidth > 0.0f ? controlWidth : std::min(font * 18.0f, width * 0.45f));
-		const bool stacked = width - controlWidth - gap < font * 8.0f && controlWidth > font * 5.0f;
-		SettingsRowFrame row{ window, min, width, font * 2.7f, font * 0.25f, window->WorkRect, window->ContentRegionRect };
-		if (s_SectionDepth > 0) {
-			SectionFrame& section = *s_Sections[s_SectionDepth - 1];
-			if (section.Window == window && section.Rows++ > 0) {
-				const float y = min.y - ImGui::GetStyle().ItemSpacing.y * 0.5f;
-				window->DrawList->AddLine(ImVec2(min.x, y), ImVec2(min.x + width, y),
-					ImGui::GetColorU32(ImGuiCol_Border));
-			}
-		}
+		const float column = std::round(std::min(font * 23.0f, width * 0.42f));
+		const bool stacked = column - gap < font * 8.0f || controlWidth > width - column;
+		const float available = stacked ? width : width - column;
+		controlWidth = std::min(available, controlWidth > 0.0f ? controlWidth : font * 24.0f);
+		SettingsRowFrame row{ window, min, width, font * 2.3f, font * 0.21f, window->WorkRect, window->ContentRegionRect };
 		ImGui::PushID(label);
 		ImGui::BeginGroup();
 		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + row.Padding);
-		const float labelWidth = std::max(1.0f, stacked ? width : width - controlWidth - gap);
+		const float labelWidth = std::max(1.0f, stacked ? width : column - gap);
 		ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + labelWidth);
 		ImGui::AlignTextToFramePadding();
 		ImGui::TextUnformatted(label, ImGui::FindRenderedTextEnd(label));
 		ImGui::PopTextWrapPos();
 		row.LabelClicked = ImGui::IsItemClicked() && !(GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled);
-		const float controlX = stacked ? min.x : min.x + width - controlWidth;
+		const float controlX = stacked ? min.x : min.x + column;
 		const float controlY = stacked ? ImGui::GetItemRectMax().y + row.Padding : min.y + row.Padding;
 		window->WorkRect.Min.x = controlX;
-		window->WorkRect.Max.x = min.x + width;
+		window->WorkRect.Max.x = controlX + controlWidth;
 		window->ContentRegionRect.Min.x = controlX;
-		window->ContentRegionRect.Max.x = min.x + width;
+		window->ContentRegionRect.Max.x = controlX + controlWidth;
 		if (controlX > min.x) ImGui::Indent(controlX - min.x);
 		ImGui::SetCursorScreenPos(ImVec2(controlX, controlY));
 		ImGui::PushItemWidth(-FLT_MIN);
@@ -870,7 +831,7 @@ namespace Funke::EditorUI {
 		if (height > 0.0f) {
 			const ImGuiStyle& style = ImGui::GetStyle();
 			const ImVec2 max(min.x + ImGui::GetContentRegionAvail().x, min.y + height);
-			const ImVec4 cardBg = Lerp(style.Colors[ImGuiCol_WindowBg], style.Colors[ImGuiCol_FrameBg], 0.35f);
+			const ImVec4 cardBg = Lerp(style.Colors[ImGuiCol_WindowBg], style.Colors[ImGuiCol_Header], 0.21f);
 			ImDrawList* dl = ImGui::GetWindowDrawList();
 			dl->AddRectFilled(min, max, ImGui::GetColorU32(cardBg), style.WindowRounding);
 			dl->AddRect(min, max, ImGui::GetColorU32(ImGuiCol_Border), style.WindowRounding);
@@ -907,9 +868,17 @@ namespace Funke::EditorUI {
 		ImGui::Dummy(ImVec2(b.x - a.x, lineH));
 	}
 
-	void EmptyState(const char* title, const char* hint) {
+	void EmptyState(const char* title, const char* hint, const char* iconName) {
 		const float avail = ImGui::GetContentRegionAvail().x;
 		ImGui::Dummy(ImVec2(0.0f, ImGui::GetFontSize()));
+		const float side = std::round(ImGui::GetFontSize() * 1.8f);
+		if (iconName && avail >= side && ImGui::GetContentRegionAvail().y >= side * 3.0f) {
+			if (const auto texture = EditorIcons::Get(iconName, static_cast<int>(side))) {
+				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((avail - side) * 0.5f));
+				ImGui::ImageWithBg(static_cast<ImTextureID>(texture), ImVec2(side, side), ImVec2(0, 1), ImVec2(1, 0),
+					ImVec4(0, 0, 0, 0), ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			}
+		}
 		auto centered = [&](const char* text, ImGuiCol col) {
 			const float w = std::min(ImGui::CalcTextSize(text).x, avail);
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, (avail - w) * 0.5f));
@@ -919,7 +888,7 @@ namespace Funke::EditorUI {
 			ImGui::PopTextWrapPos();
 			ImGui::PopStyleColor();
 		};
-		if (title) centered(title, ImGuiCol_TextDisabled);
+		if (title) centered(title, ImGuiCol_Text);
 		if (hint) centered(hint, ImGuiCol_TextDisabled);
 	}
 

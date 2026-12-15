@@ -26,7 +26,7 @@ def make_sdk(sdk: Path, *, native: bool = False, platform: str = "windows") -> N
         for name in sdk_manifest.required_licenses(platform):
             write(sdk / directory / "Licenses" / name)
     if native:
-        for name in sdk_manifest.NATIVE_HEADERS:
+        for name in (*sdk_manifest.NATIVE_HEADERS, sdk_manifest.NATIVE_CATALOG):
             write(sdk / name)
         for configuration in ("Release", "Dist"):
             directory = sdk / f"bin/{configuration}-{platform}-x86_64/Funke-Engine"

@@ -55,7 +55,32 @@ An apply file uses current tokens from a scene query:
 }
 ```
 
-Operations are `entity.create`, `entity.rename`, `entity.delete` (subtree), `entity.parent` (optional `parent` reference and `siblingIndex`), `component.add`, `component.remove`, and `property.set`. Existing entities use `{"id":"…"}`; new ones use an earlier `localId`. Reference values may use `localId` with the same kind/type qualifiers as persistent references. `history.undo` or `history.redo` must be the only operation. Script attachments use `script:Class`: a compiled C# class, or a C++ class of the loaded native script library.
+Operations are `entity.create`, `entity.rename`, `entity.delete` (subtree), `entity.parent` (optional `parent` reference and `siblingIndex`), `component.add`, `component.remove`, `property.set`, and the prefab operations below. Existing entities use `{"id":"…"}`; new ones use an earlier `localId`. Reference values may use `localId` with the same kind/type qualifiers as persistent references. `history.undo` or `history.redo` must be the only operation. Script attachments use `script:Class`: a compiled C# class, or a C++ class of the loaded native script library.
+
+### Prefab instances
+
+`entities` rows and `inspect` results of entities that belong to a prefab instance carry a `prefab` object: `guid`, `path` (`Assets/...`), `instanceRootId` and `isInstanceRoot`. In Edit mode `inspect` adds `overrides`, the override paths of that entity, and `instanceHasOverrides` for the whole instance.
+
+| Operation | Does |
+|---|---|
+| `prefab.instantiate` | `localId`, `prefab` (GUID or project path such as `Assets/Prefabs/Crate.prefab`), optional `name`. Places an instance at the scene root, like dropping the prefab into the Hierarchy. Later operations in the batch can parent it, rename it and set properties of the prefab root's components through its `localId` |
+| `prefab.revert` | `entity` (any entity of the instance). Without `path` it reverts the whole instance, like **Revert All**. With `path`, one of the entity's `overrides`, it reverts that field only. The reverted entities are rebuilt with the same persistent ID; later operations on that instance need a new batch |
+| `prefab.unpack` | `entity` (any entity of the instance). Turns the whole instance into scene entities, like **Unpack Prefab**. Entities keep their persistent IDs; nested instances of other prefabs stay instances |
+
+```json
+{ "op": "prefab.instantiate", "localId": "crate", "prefab": "Assets/Prefabs/Crate.prefab", "name": "Crate A" },
+{ "op": "property.set", "entity": { "localId": "crate" }, "component": "Transform2D", "property": "Position", "value": [3, 2] }
+```
+
+Failures add `prefab_not_found` (unknown GUID or path, or an unreadable prefab), `not_prefab_instance` and `override_not_found`. A prefab whose components cannot be restored exactly (see below) fails with `apply_failed` and leaves the scene unchanged.
+
+Writing an instance's overrides into the `.prefab` file is not a batch operation, because it changes a file and every open instance and cannot be undone (the Inspector's **Apply All** cannot be undone either):
+
+```powershell
+funke editor prefab-apply --scene-id 1 --entity-id 12345678901234567890 [--expected-revision <rev>]
+```
+
+The entity can be any entity of the instance. The result reports `changed: false` when the instance has no overrides. The refresh rebuilds the instance, so query child entity IDs again afterwards.
 
 The whole batch is validated before application: exact types, finite values, bounds, enums, references, read-only/conditional fields, active variants, dependency closure, conflicts and hierarchy cycles. Conditional or nested variant writes following another change to that entity require a separate batch with fresh tokens. Free commands, exports and imports are not batch operations.
 
@@ -101,7 +126,7 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 | `wait --seconds <s> \| --frames <n>` | In Play mode: game time; pauses don't count. In Edit mode: real time |
 | `exec "<line>"` | A [developer console](Testing.md#developer-console) line, including your `[DevCommand]`s. Exit code 1 when the command failed |
 | `recompile [--no-wait]` | Rebuilds C# and native C++ scripts and prints compiler errors. With **Exit Play Mode On Recompilation** on (the default), Play mode stops first, exactly as when you save a script |
-| `screenshot <out.png> [--width W --height H \| --size WxH]` | Renders the main camera (2D or 3D, with UI and post processing) offscreen. Without a size: the game's current surface |
+| `screenshot <out.png> [--width W --height H \| --size WxH]` | Renders the game surface (main camera or [explicit views](../Engine-Core/3D.md#split-screen-and-camera-outputs), with UI and post processing) offscreen. Without a size: the game's current surface |
 | `input <script.json> [--fixed-step <fps>] [--screenshot-dir <dir>]` | Runs an [input script](Testing.md#input-scripts) in Play mode and returns when it is done, with the console outputs and screenshot paths. Relative screenshot names land next to the script |
 | `tap <x> <y> [--hold <s>]` | Touch (first finger, which also drives the mouse like a real touch screen) |
 | `click <x> <y> [--button left\|right\|middle] [--hold <s>]` | Mouse click |
@@ -111,11 +136,12 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 | `open-scene <name \| path.scene> [--save \| --discard]`, `save-scene` | Edit mode only |
 | `quit [--save \| --discard] [--no-wait]` | Closes the editor (Edit mode only) and waits until the process has ended. Unsaved scenes or prefabs are refused and listed, without the editor's dialog, unless `--save` or `--discard` says what to do with them |
 | `select <entity name \| id>`, `select --clear` | Selects the first entity with that name (or persistent id) in the open scene, like a click in the Hierarchy, so the Inspector and selection gizmos show it |
+| `prefab-apply --scene-id <id> --entity-id <id>` | Writes a prefab instance's overrides into its `.prefab` (Edit mode only, not undoable); see [Prefab instances](#prefab-instances) |
 | `logs [--since <n>] [--level warning] [--tail <n>] [--contains <text>] [--follow]` | Editor and game log lines. Each answer ends with the number to pass to `--since` next time |
 
 Positions are `0..1` of the game surface from the top-left, or pixels with `--px` (the pixels of a screenshot taken at the surface size).
 
-The editor adds console commands for authoring checks through `exec`: `editor.undo` and `editor.redo` act like Ctrl+Z / Ctrl+Y on the open scene or prefab, and `editor.brush ...` paints the selected tilemap with the same one-step-per-stroke undo as the Editor View ([Brush tools](Editor.md#brush-tools-tilemaps)). Example: `funke editor select Tilemap`, `funke editor exec "editor.brush stroke -3 0 2 0"`, `funke editor exec editor.undo`. The Package Manager's Install and Update buttons are `package.install <name>` and `package.update <name>`; poll `package.status <name>` until `busy` is false ([Package System](../Packages/Package-System.md#cloud-registry)).
+The editor adds console commands for authoring checks through `exec`: `editor.undo` and `editor.redo` act like Ctrl+Z / Ctrl+Y on the open scene or prefab, and `editor.brush ...` paints the selected tilemap with the same one-step-per-stroke undo as the Editor View ([Brush tools](Editor.md#brush-tools-tilemaps)). Example: `funke editor select Tilemap`, `funke editor exec "editor.brush stroke -3 0 2 0"`, `funke editor exec editor.undo`. `editor.pick <x> <y>` clicks the 3D Editor View at normalized coordinates (0..1 from the top left), including the GPU surface pick for meshes moved by a shader's `fn vertex` ([Custom Shaders](../Engine-Core/Custom-Shaders.md#picking-and-culling-with-fn-vertex)); `editor.pick status` tells whether the last click was decided by the surface or by bounds, and the selected entity. The Package Manager's Install and Update buttons are `package.install <name>` and `package.update <name>`; poll `package.status <name>` until `busy` is false ([Package System](../Packages/Package-System.md#cloud-registry)).
 
 **Options for every command:** `--json` prints the editor's answer as JSON on stdout (errors too). `--timeout <s>` overrides the command's own timeout.
 

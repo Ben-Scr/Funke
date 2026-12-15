@@ -1,11 +1,16 @@
 #include <pch.hpp>
 #include "Bridge/EditorSceneEdit.hpp"
 
+#include "Assets/AssetRegistry.hpp"
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/NameComponent.hpp"
+#include "Components/General/PrefabInstanceComponent.hpp"
 #include "Inspector/PropertyJson.hpp"
 #include "Inspector/PropertyValidation.hpp"
+#include "Project/ProjectManager.hpp"
 #include "Scene/Scene.hpp"
+#include "Serialization/Path.hpp"
+#include "Serialization/SceneSerializer.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scripting/ScriptBindings.hpp"
@@ -18,7 +23,9 @@
 #include "Undo/UndoStack.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -59,14 +66,60 @@ namespace Funke::EditorSceneEdit {
 			std::vector<const ComponentInfo*> Components;
 			bool Deleted = false;
 			std::set<std::string> Scripts;
+			bool Instantiated = false;
 		};
 		struct Operation {
 			std::string Kind, EntityKey, ParentKey, Name, Component, Property;
 			std::string ReferenceKey;
+			// Prefab operations: the instance root's key and, for a field revert, the override path.
+			std::string InstanceKey, OverridePath;
+			uint64_t PrefabGuid = 0;
 			PropertyValue Value;
 			bool NativeScript = false;
 			int Sibling = -1;
 		};
+		// A decimal GUID or a project-relative (or absolute) .prefab path.
+		uint64_t ResolvePrefabGuid(const std::string& value) {
+			if (value.empty()) return 0;
+			uint64_t guid = 0;
+			if (std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+				try { guid = std::stoull(value); }
+				catch (...) { return 0; }
+			}
+			else {
+				std::filesystem::path path = Path::FromUtf8(value);
+				if (path.is_relative()) {
+					const FunkeProject* project = ProjectManager::GetCurrentProject();
+					if (!project) return 0;
+					path = Path::FromUtf8(project->RootDirectory) / path;
+				}
+				guid = AssetRegistry::GetGUID(Path::ToUtf8(path.lexically_normal()));
+			}
+			return guid != 0 && AssetRegistry::GetKind(guid) == AssetKind::Prefab ? guid : 0;
+		}
+		// Components of the prefab's root entity, so later operations in the batch can edit the new instance.
+		bool PrefabRootComponents(uint64_t guid, const ComponentRegistry& registry, std::vector<const ComponentInfo*>& out) {
+			Json::Value source;
+			if (!SceneSerializer::ResolvePrefabSource(guid, source) || !source.IsObject()) return false;
+			const Json::Value* root = nullptr;
+			if (const auto* list = source.FindMember("Entities"); list && list->IsArray() && !list->GetArray().empty()) root = &list->GetArray().front();
+			else if (const auto* single = source.FindMember("Entity"); single && single->IsObject()) root = single;
+			if (!root || !root->IsObject()) return false;
+			for (const auto& [name, _] : root->GetMembers()) {
+				if (const auto* info = registry.FindBySerializedName(name); info && std::find(out.begin(), out.end(), info) == out.end()) out.push_back(info);
+			}
+			return true;
+		}
+		// True when key is root or below it in the planned hierarchy.
+		bool IsWithin(const std::map<std::string, PlannedEntity>& entities, std::string key, const std::string& root) {
+			for (int depth = 0; !key.empty() && depth < 100000; ++depth) {
+				if (key == root) return true;
+				const auto found = entities.find(key);
+				if (found == entities.end()) return false;
+				key = found->second.Parent;
+			}
+			return false;
+		}
 		std::vector<EntityHandle> Roots(Scene& scene) {
 			std::vector<EntityHandle> result;
 			for (auto handle : scene.GetRegistry().view<EntityMetaDataComponent>()) if (!scene.GetEntity(handle).HasParent()) result.push_back(handle);
@@ -189,24 +242,61 @@ namespace Funke::EditorSceneEdit {
 			entities.emplace(std::to_string(scene.GetEntityPersistentID(handle)), std::move(planned));
 		}
 		std::vector<Operation> plan;
+		// A revert replaces the instance's entities, so later operations can't address them in this batch.
+		std::set<std::string> replacedInstances, unpackedInstances;
+		auto inReplaced = [&](const std::string& key) {
+			return !key.empty() && std::any_of(replacedInstances.begin(), replacedInstances.end(), [&](const std::string& root) { return IsWithin(entities, key, root); });
+		};
 		size_t index = 0;
 		for (const auto& raw : operations->GetArray()) {
 			Operation operation;
 			operation.Kind = Text(raw, "op");
 			operation.EntityKey = Key(raw.FindMember("entity"));
 			operation.Component = Text(raw, "component");
-			if (operation.Kind == "entity.create") {
+			if (operation.Kind == "entity.create" || operation.Kind == "prefab.instantiate") {
 				const std::string local = Text(raw, "localId");
 				operation.EntityKey = "@" + local;
 				operation.Name = Text(raw, "name");
 				if (local.empty() || local.size() > 128 || operation.Name.size() > 4096 || entities.contains(operation.EntityKey)) return Fail("invalid_local_id", "localId must be unique and nonempty", index);
-				entities.emplace(operation.EntityKey, PlannedEntity{});
+				PlannedEntity planned;
+				if (operation.Kind == "prefab.instantiate") {
+					operation.PrefabGuid = ResolvePrefabGuid(Text(raw, "prefab"));
+					if (operation.PrefabGuid == 0) return Fail("prefab_not_found", "Expected \"prefab\": the GUID or project path of a prefab asset", index);
+					if (!PrefabRootComponents(operation.PrefabGuid, registry, planned.Components)) return Fail("prefab_not_found", "The prefab could not be read", index);
+					planned.Instantiated = true;
+				}
+				entities.emplace(operation.EntityKey, std::move(planned));
 			}
 			else {
 				auto found = entities.find(operation.EntityKey);
 				if (found == entities.end() || found->second.Deleted) return Fail("entity_not_found", "Unknown or deleted entity in batch", index);
+				if (inReplaced(operation.EntityKey)) return Fail("unsupported_operation", "This prefab instance is reverted earlier in the batch; change it in a separate batch", index);
 				auto& entity = found->second;
-				if (operation.Kind == "entity.rename") {
+				if (operation.Kind == "prefab.revert" || operation.Kind == "prefab.unpack") {
+					if (entity.Instantiated) operation.InstanceKey = operation.EntityKey;
+					else if (entity.Existing.IsValid() && scene.GetEntityOrigin(entity.Existing.GetHandle()) == EntityOrigin::Prefab
+						&& static_cast<uint64_t>(scene.GetPrefabGUID(entity.Existing.GetHandle())) != 0) {
+						const EntityHandle root = SceneSerializer::GetPrefabInstanceRoot(scene, entity.Existing.GetHandle());
+						operation.InstanceKey = std::to_string(scene.GetEntityPersistentID(root != entt::null ? root : entity.Existing.GetHandle()));
+					}
+					if (operation.InstanceKey.empty() || unpackedInstances.contains(operation.InstanceKey)) return Fail("not_prefab_instance", "Entity is not part of a prefab instance", index);
+					if (operation.Kind == "prefab.unpack") unpackedInstances.insert(operation.InstanceKey);
+					else {
+						if (entity.Instantiated) return Fail("unsupported_operation", "An instance created in this batch has no overrides to revert", index);
+						if (const auto* path = raw.FindMember("path")) {
+							operation.OverridePath = path->AsStringOr();
+							if (!path->IsString() || operation.OverridePath.empty() || operation.OverridePath.size() > 4096) return Fail("invalid_arguments", "path must be an override path from inspect", index);
+							// The override list is read from the scene as it is now.
+							if (std::any_of(plan.begin(), plan.end(), [&](const auto& previous) { return IsWithin(entities, previous.EntityKey, operation.InstanceKey); }))
+								return Fail("unsupported_operation", "Reverting one override requires a separate batch after earlier changes to this prefab instance", index);
+							Json::Value overrides = Json::Value::MakeObject();
+							if (!SceneSerializer::ComputeInstanceOverrides(scene, entity.Existing.GetHandle(), overrides) || !overrides.FindMember(operation.OverridePath))
+								return Fail("override_not_found", "The entity has no override at this path; inspect lists them under prefab.overrides", index);
+						}
+						replacedInstances.insert(operation.InstanceKey);
+					}
+				}
+				else if (operation.Kind == "entity.rename") {
 					operation.Name = Text(raw, "name");
 					if (operation.Name.size() > 4096 || !raw.FindMember("name") || !raw.FindMember("name")->IsString()) return Fail("invalid_arguments", "Expected a name string of at most 4096 bytes", index);
 				}
@@ -308,7 +398,7 @@ namespace Funke::EditorSceneEdit {
 					}
 					if (descriptor.Metadata.EnabledIfFn && std::any_of(plan.begin(), plan.end(), [&](const auto& previous) { return previous.EntityKey == operation.EntityKey; })) return Fail("unsupported_operation", "Conditional fields require a separate batch after earlier changes to this entity", index);
 					std::string error;
-					if (!value || !PropertyJson::Decode(descriptor.Type, *value, operation.Value, error)) return Fail(error.empty() ? "invalid_value" : error, "Invalid property value", index);
+					if (!value || !PropertyJson::Decode(descriptor, *value, operation.Value, error)) return Fail(error.empty() ? "invalid_value" : error, "Invalid property value", index);
 					if (!operation.ReferenceKey.empty() && operation.Value.Type == PropertyType::ComponentRef) {
 						const auto& target = entities.at(operation.ReferenceKey);
 						const auto found = std::find_if(target.Components.begin(), target.Components.end(), [&](const auto* component) { return component->serializedName == operation.Value.StringValue || component->displayName == operation.Value.StringValue; });
@@ -320,6 +410,8 @@ namespace Funke::EditorSceneEdit {
 				}
 				else return Fail("unsupported_operation", "Unknown operation", index);
 			}
+			if (inReplaced(operation.ParentKey) || inReplaced(operation.ReferenceKey))
+				return Fail("unsupported_operation", "This prefab instance is reverted earlier in the batch; reference it in a separate batch", index);
 			plan.push_back(std::move(operation));
 			++index;
 		}
@@ -379,6 +471,7 @@ namespace Funke::EditorSceneEdit {
 			return handles;
 		};
 		Json::Value created = Json::Value::MakeObject();
+		std::vector<EntityHandle> instantiated;
 		index = 0;
 		try {
 			for (const auto& operation : plan) {
@@ -387,6 +480,18 @@ namespace Funke::EditorSceneEdit {
 					entity.AddComponent<NameComponent>(operation.Name);
 					actual.insert_or_assign(operation.EntityKey, entity);
 					created.AddMember(operation.EntityKey.substr(1), std::to_string(scene.GetEntityPersistentID(entity.GetHandle())));
+				}
+				else if (operation.Kind == "prefab.instantiate") {
+					const EntityHandle root = SceneSerializer::InstantiatePrefab(scene, operation.PrefabGuid);
+					if (root == entt::null || !scene.IsValid(root)) throw std::runtime_error("Prefab instantiation failed (see the editor log)");
+					Entity entity = scene.GetEntity(root);
+					actual.insert_or_assign(operation.EntityKey, entity);
+					instantiated.push_back(root);
+					if (!operation.Name.empty()) {
+						if (!entity.HasComponent<NameComponent>()) entity.AddComponent<NameComponent>(operation.Name);
+						else entity.GetComponent<NameComponent>().Name = operation.Name;
+					}
+					created.AddMember(operation.EntityKey.substr(1), std::to_string(scene.GetEntityPersistentID(root)));
 				}
 				else {
 					Entity entity = actual.at(operation.EntityKey);
@@ -397,6 +502,15 @@ namespace Funke::EditorSceneEdit {
 						else entity.GetComponent<NameComponent>().Name = operation.Name;
 					}
 					else if (operation.Kind == "entity.parent") Reorder(scene, entity, operation.ParentKey.empty() ? Entity::Null : actual.at(operation.ParentKey), operation.Sibling);
+					else if (operation.Kind == "prefab.revert") {
+						// Same engine path as the Inspector's Revert All / Revert field; the replacement keeps the persistent ID.
+						const EntityHandle replacement = SceneSerializer::RevertPrefabInstanceOverride(scene, entity.GetHandle(), operation.OverridePath);
+						if (replacement == entt::null || !scene.IsValid(replacement)) throw std::runtime_error("Prefab revert failed (see the editor log)");
+						actual.insert_or_assign(operation.OverridePath.empty() ? operation.InstanceKey : operation.EntityKey, scene.GetEntity(replacement));
+					}
+					else if (operation.Kind == "prefab.unpack") {
+						if (!UnpackPrefabInstance(scene, entity.GetHandle())) throw std::runtime_error("Prefab unpack failed");
+					}
 					else if (operation.Kind == "component.add") {
 						if (operation.Component.starts_with("script:")) {
 							if (!entity.HasComponent<ScriptComponent>()) entity.AddComponent<ScriptComponent>();
@@ -437,6 +551,22 @@ namespace Funke::EditorSceneEdit {
 				scene.MarkDirty();
 				++index;
 			}
+			// A prefab's contents are only known once instantiated; redo must be able to rebuild them exactly.
+			for (const EntityHandle root : instantiated) {
+				if (!scene.IsValid(root)) continue;
+				const auto snapshot = EntitySubtreeSnapshot::Capture(scene, root);
+				for (const auto id : snapshot.EntityIds) {
+					EntityHandle handle = entt::null;
+					if (!scene.TryResolveEntityRef(id, handle)) continue;
+					const Entity member = scene.GetEntity(handle);
+					std::string refusal;
+					registry.ForEachComponentInfo([&](auto, const ComponentInfo& info) {
+						if (refusal.empty() && info.has && info.has(member)) refusal = RestorationRefusal(info);
+					});
+					if (!refusal.empty()) throw std::runtime_error("The prefab cannot be instantiated undoably: " + refusal);
+				}
+				snapshot.CheckRestorable();
+			}
 			roots = afterRoots();
 			auto command = recorder.Finish(scene, roots);
 			result.AddMember("changed", command != nullptr);
@@ -463,5 +593,28 @@ namespace Funke::EditorSceneEdit {
 				return failed;
 			}
 		}
+	}
+
+	bool UnpackPrefabInstance(Scene& scene, EntityHandle entity) {
+		if (!scene.IsValid(entity) || !scene.HasComponent<PrefabInstanceComponent>(entity)) return false;
+		const EntityHandle root = SceneSerializer::GetPrefabInstanceRoot(scene, entity);
+		const EntityHandle start = root != entt::null ? root : entity;
+		const uint64_t prefabGuid = static_cast<uint64_t>(scene.GetPrefabGUID(start));
+		bool unpacked = false;
+		std::vector<EntityHandle> stack{ start };
+		while (!stack.empty()) {
+			const EntityHandle current = stack.back();
+			stack.pop_back();
+			// A child with another GUID is a nested instance of its own and stays one.
+			if (!scene.IsValid(current) || scene.GetEntityOrigin(current) != EntityOrigin::Prefab
+				|| static_cast<uint64_t>(scene.GetPrefabGUID(current)) != prefabGuid) continue;
+			if (scene.HasComponent<HierarchyComponent>(current))
+				for (EntityHandle child : scene.GetComponent<HierarchyComponent>(current).Children) stack.push_back(child);
+			// Keep the persistent ID: without a scene GUID each entity got a random one, and references saved with the old ID broke on reload.
+			scene.SetEntityMetaData(current, EntityOrigin::Scene, AssetGUID(0), AssetGUID(scene.GetEntityPersistentID(current)));
+			unpacked = true;
+		}
+		if (unpacked) scene.MarkDirty();
+		return unpacked;
 	}
 }

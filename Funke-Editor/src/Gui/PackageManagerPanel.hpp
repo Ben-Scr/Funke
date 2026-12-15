@@ -2,6 +2,7 @@
 #include "Editor/FunkePackageInstaller.hpp"
 #include "Editor/PackageUpdateTransaction.hpp"
 #include "Packages/PackageLock.hpp"
+#include "Packages/PackageLockRestore.hpp"
 #include "Packages/PackageManager.hpp"
 #include "Packages/PackageRegistryIndex.hpp"
 #include "Packages/PackageResolver.hpp"
@@ -35,6 +36,8 @@ namespace Funke {
 		// Console/bridge entry points (`package.*`): the same handlers as the panel's buttons.
 		bool IsBusy() const;
 		void RequestRegistryRefresh();
+		void SelectInstalledTab() { m_SelectInstalled = true; }
+		bool StartRestoreCommand(std::string& outMessage);
 		bool StartRegistryInstallCommand(const std::string& packageName, bool update, std::string& outMessage);
 		// One JSON object: busy, registry state, status/error text, installed version and load state of `packageName`.
 		std::string DescribeStateJson(const std::string& packageName) const;
@@ -44,8 +47,10 @@ namespace Funke {
 		enum class RowMode { ShowAll, InstalledOnly };
 
 		// ── Top-level tabs ──────────────────────────────────────────────────────────
+		bool BeginPackageList(const char* id, bool resetScroll = false);
 		void RenderSearchPackagesTab();
 		void RenderInstalledPackagesTab();
+		bool m_SelectInstalled = false;
 
 		// ── Search tab sections ────────────────────────────────────────────────────
 		void RenderFunkeRegistrySection();
@@ -53,14 +58,16 @@ namespace Funke {
 		void PollRegistryFetchTask();
 		// Plans the install/update (dependencies included) and starts the download worker.
 		void HandleRegistryInstall(const std::string& packageName, bool update);
-		void StartRegistrySteps(std::vector<PackageInstallStep> steps, std::string requestedName, std::string title);
+		// `sourceRestores`: locked git/local packages restored in the same transaction after the registry steps.
+		void StartRegistrySteps(std::vector<PackageInstallStep> steps, std::string requestedName, std::string title,
+			std::vector<PackageLockEntry> sourceRestores = {}, bool restoreLock = false);
 		void HandleRestoreFromLock();
 		void RenderLockRestoreBanner();
 		void RenderDependencyLine(const std::vector<PackageDependency>& dependencies);
 
 		// ── Engine modules (Funke.2D / Funke.3D, project.json `modules`) ──────────
 		void RenderEngineModulesSection(RowMode mode);
-		void RenderEngineModuleRow(EngineModule module, const char* idHint);
+		void RenderEngineModuleRow(EngineModule module, bool wide, bool showState);
 		void RenderModuleRequirementLine(const std::vector<std::string>& modules);
 		// Newest registry release that fits the engine and every installed dependent, if newer than `manifest`.
 		const RegistryPackageVersion* FindRegistryUpdate(const FunkePackageManifest& manifest) const;
@@ -108,6 +115,7 @@ namespace Funke {
 		// Open from download until the package build and load succeed.
 		std::shared_ptr<PackageUpdateTransaction> m_PendingTransaction;
 		std::string m_PendingTransactionProjectRoot;
+		bool m_RestoringLock = false;
 		// The running automation rebuilds restored packages; m_RollbackReport is shown when it ends.
 		bool m_RollbackRebuildRunning = false;
 		std::string m_RollbackReport;
@@ -262,6 +270,8 @@ namespace Funke {
 		PackageResolution m_Resolution;
 		PackageLock m_Lock;
 		std::vector<PackageLockEntry> m_MissingLockedPackages;
+		// Parallel to m_MissingLockedPackages for git/local entries; registry entries keep a default value.
+		std::vector<PackageLockSources::Availability> m_MissingLockedAvailability;
 
 		// NuGet installed cache (still useful for the Installed tab)
 		std::vector<PackageInfo> m_InstalledNuGetPackages;

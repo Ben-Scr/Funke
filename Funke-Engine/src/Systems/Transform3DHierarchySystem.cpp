@@ -5,6 +5,10 @@
 #include "Components/General/Transform3DComponent.hpp"
 #include "Scene/Scene.hpp"
 
+#if defined(__SSE2__) || defined(_M_X64)
+#include <emmintrin.h>
+#endif
+
 #include <algorithm>
 #include <limits>
 #include <unordered_map>
@@ -74,6 +78,43 @@ namespace Funke {
 			}
 		}
 
+		// Compare four columns without sixteen scalar branches. Keep float equality
+		// semantics for signed zero and NaNs, including direct writes to the world matrix.
+		inline bool SameWorld(const glm::mat4& a, const glm::mat4& b) {
+#if defined(__SSE2__) || defined(_M_X64)
+			auto equal = [&](int column) {
+				return _mm_cmpeq_ps(_mm_loadu_ps(&a[column].x), _mm_loadu_ps(&b[column].x));
+			};
+			const auto xy = _mm_and_ps(equal(0), equal(1));
+			const auto zw = _mm_and_ps(equal(2), equal(3));
+			return _mm_movemask_ps(_mm_and_ps(xy, zw)) == 15;
+#else
+			return a == b;
+#endif
+		}
+
+		// Match GLM's column accumulation order, including for mirrored or degenerate scales.
+		inline glm::mat4 ComposeWorld(const glm::mat4& parent, const glm::mat4& local) {
+#if defined(__SSE2__) || defined(_M_X64)
+			const auto x = _mm_loadu_ps(&parent[0].x);
+			const auto y = _mm_loadu_ps(&parent[1].x);
+			const auto z = _mm_loadu_ps(&parent[2].x);
+			const auto w = _mm_loadu_ps(&parent[3].x);
+			glm::mat4 result;
+			for (int i = 0; i < 4; ++i) {
+				const auto& column = local[i];
+				auto sum = _mm_mul_ps(x, _mm_set1_ps(column.x));
+				sum = _mm_add_ps(sum, _mm_mul_ps(y, _mm_set1_ps(column.y)));
+				sum = _mm_add_ps(sum, _mm_mul_ps(z, _mm_set1_ps(column.z)));
+				sum = _mm_add_ps(sum, _mm_mul_ps(w, _mm_set1_ps(column.w)));
+				_mm_storeu_ps(&result[i].x, sum);
+			}
+			return result;
+#else
+			return parent * local;
+#endif
+		}
+
 		bool ScanChanges(Scene& scene, PropagationCache& cache) {
 			auto& registry = scene.GetRegistry();
 			const auto transforms = registry.view<Transform3DComponent>();
@@ -105,7 +146,7 @@ namespace Funke {
 				// Keep separate snapshots: GetCachedLocalMatrix may already have consumed a direct field write.
 				if (snapshot.NodeIndex != k_InvalidIndex && (snapshot.Position != transform.Position ||
 					snapshot.Rotation != transform.Rotation || snapshot.Scale != transform.Scale ||
-					snapshot.World != transform.WorldMatrix)) {
+					!SameWorld(snapshot.World, transform.WorldMatrix))) {
 					cache.DirtyNodes.push_back(snapshot.NodeIndex);
 				}
 			}
@@ -153,14 +194,14 @@ namespace Funke {
 			}
 		}
 
-		void UpdateRange(entt::registry& registry, PropagationCache& cache, size_t begin, size_t end) {
+		void UpdateRange(entt::storage_for_t<Transform3DComponent>& transforms, PropagationCache& cache, size_t begin, size_t end) {
 			for (size_t i = begin; i < end; ++i) {
 				const auto& node = cache.Nodes[i];
 				auto& snapshot = cache.Transforms[node.SnapshotIndex];
-				auto& transform = registry.get<Transform3DComponent>(snapshot.Entity);
+				auto& transform = transforms.get(snapshot.Entity);
 				const auto& local = transform.GetCachedLocalMatrix();
 				const glm::mat4 world = node.ParentIndex == k_InvalidIndex ? local :
-					cache.Transforms[cache.Nodes[node.ParentIndex].SnapshotIndex].World * local;
+					ComposeWorld(cache.Transforms[cache.Nodes[node.ParentIndex].SnapshotIndex].World, local);
 				transform.WorldMatrix = world;
 				snapshot.Position = transform.Position;
 				snapshot.Rotation = transform.Rotation;
@@ -180,22 +221,24 @@ namespace Funke {
 		}
 		cache->Stats = {};
 		cache->DirtyNodes.clear();
+		auto& transforms = registry.storage<Transform3DComponent>();
 		if (!ScanChanges(scene, *cache)) {
 			RebuildTopology(scene, *cache);
-			UpdateRange(registry, *cache, 0, cache->Nodes.size());
+			UpdateRange(transforms, *cache, 0, cache->Nodes.size());
 			return;
 		}
 		if (cache->DirtyNodes.size() == cache->Nodes.size()) {
-			UpdateRange(registry, *cache, 0, cache->Nodes.size());
+			UpdateRange(transforms, *cache, 0, cache->Nodes.size());
 			return;
 		}
 
+		if (cache->DirtyNodes.empty()) return;
 		std::sort(cache->DirtyNodes.begin(), cache->DirtyNodes.end());
 		size_t subtreeEnd = 0;
 		for (size_t nodeIndex : cache->DirtyNodes) {
 			if (nodeIndex < subtreeEnd) continue;
 			subtreeEnd = cache->Nodes[nodeIndex].SubtreeEnd;
-			UpdateRange(registry, *cache, nodeIndex, subtreeEnd);
+			UpdateRange(transforms, *cache, nodeIndex, subtreeEnd);
 		}
 	}
 
@@ -208,7 +251,7 @@ namespace Funke {
 		glm::mat4 world(1.0f);
 		for (int depth = 0; depth <= k_MaxHierarchyDepth && registry.valid(entity); ++depth) {
 			if (const auto* transform = registry.try_get<Transform3DComponent>(entity)) {
-				world = transform->GetLocalMatrix() * world;
+				world = ComposeWorld(transform->GetLocalMatrix(), world);
 			}
 			const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
 			if (!hierarchy) break;

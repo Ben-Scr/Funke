@@ -1,7 +1,7 @@
 {
   "version": 1,
   "dynamic": false,
-  "managedSize": 24,
+  "managedSize": 36,
   "fields": [
     {
       "path": "Color.R",
@@ -37,6 +37,24 @@
       "path": "Range",
       "type": "f32",
       "offset": 20,
+      "size": 4
+    },
+    {
+      "path": "CastShadows",
+      "type": "bool",
+      "offset": 24,
+      "size": 1
+    },
+    {
+      "path": "ShadowBias",
+      "type": "f32",
+      "offset": 28,
+      "size": 4
+    },
+    {
+      "path": "ShadowNearPlane",
+      "type": "f32",
+      "offset": 32,
       "size": 4
     }
   ]

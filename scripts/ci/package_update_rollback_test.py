@@ -156,7 +156,8 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
 
-    root: Path = args.root.resolve()
+    # absolute(), not resolve(): resolve() maps subst and network drive letters back to their target.
+    root: Path = args.root.absolute()
     root.mkdir(parents=True, exist_ok=False)
     logs = root / "logs"
     logs.mkdir()
@@ -363,6 +364,11 @@ def main() -> int:
         failed = [s["name"] for s in report["scenarios"] if s["status"] != "passed"]
         if success["status"] != "passed":
             failed.append("valid-update")
+        # The in-process compiler refuses a project path whose form differs from the output path (a mapped
+        # drive resolved to its UNC path); every recompile then ran a separate dotnet build beside package work.
+        editor_log.flush()
+        if b"differs from the editor's" in (logs / "editor.log").read_bytes():
+            failed.append("script-compiler-path-mismatch")
         report["status"] = "failed" if failed else "passed"
         report["failed"] = failed
     except Exception as error:  # noqa: BLE001 - recorded in the report

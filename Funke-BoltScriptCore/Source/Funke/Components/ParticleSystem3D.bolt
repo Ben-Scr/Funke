@@ -33,4 +33,8 @@ public:
     float ConeAngle { get { return Reinterpret<float>((uint)FkGetParticleSystem3D_ConeAngle(ID, 0ul)); } set { FkSetParticleSystem3D_ConeAngle(ID, (ulong)Reinterpret<uint>(value)); } }
     float Drag { get { return Reinterpret<float>((uint)FkGetParticleSystem3D_Drag(ID, 0ul)); } set { FkSetParticleSystem3D_Drag(ID, (ulong)Reinterpret<uint>(value)); } }
     float AngularVelocity { get { return Reinterpret<float>((uint)FkGetParticleSystem3D_AngularVelocity(ID, 0ul)); } set { FkSetParticleSystem3D_AngularVelocity(ID, (ulong)Reinterpret<uint>(value)); } }
+    bool Lit { get { return Reinterpret<float>((uint)FkGetParticleSystem3D_Lit(ID, 0ul)) != 0.0f; } set { FkSetParticleSystem3D_Lit(ID, (ulong)Reinterpret<uint>((value ? 1.0f : 0.0f))); } }
+    float SoftFadeDistance { get { return Reinterpret<float>((uint)FkGetParticleSystem3D_SoftFadeDistance(ID, 0ul)); } set { FkSetParticleSystem3D_SoftFadeDistance(ID, (ulong)Reinterpret<uint>(value)); } }
+    int RenderMode { get { return (int)(int)Reinterpret<float>((uint)FkGetParticleSystem3D_RenderMode(ID, 0ul)); } set { FkSetParticleSystem3D_RenderMode(ID, (ulong)Reinterpret<uint>((float)(int)value)); } }
+    float StretchSeconds { get { return Reinterpret<float>((uint)FkGetParticleSystem3D_StretchSeconds(ID, 0ul)); } set { FkSetParticleSystem3D_StretchSeconds(ID, (ulong)Reinterpret<uint>(value)); } }
 }

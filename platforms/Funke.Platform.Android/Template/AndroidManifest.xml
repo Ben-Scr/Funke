@@ -25,6 +25,7 @@
         android:enableOnBackInvokedCallback="false">
         <activity android:name="dev.funke.player.FunkeActivity"
             android:label="@APP_NAME@"
+            @ACTIVITY_THEME@
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
             android:screenOrientation="@ORIENTATION@"
@@ -36,5 +37,27 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 @DEEP_LINKS@        </activity>
+        <!-- Pickers and the camera report back through this one; see FunkeRequestActivity. -->
+        <activity android:name="dev.funke.player.FunkeRequestActivity"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+        <activity android:name="dev.funke.player.FunkeWebActivity"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar"
+            android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false" />
+        <provider android:name="dev.funke.player.FunkeFileProvider"
+            android:authorities="@APP_ID@.funke.files"
+            android:grantUriPermissions="true"
+            android:exported="false" />
 @SERVICES@    </application>
+
+    <!-- Android 11+ hides other apps' services; TextToSpeech has to see the speech engine to bind it. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 </manifest>

@@ -15,6 +15,9 @@ namespace Funke {
 		Vec2 normal{ 0.0f, 0.0f };
 		// Sensor overlap: routed to OnTrigger* instead of OnCollision*.
 		bool isTrigger = false;
+		// The entities whose colliders touched: entityA/B themselves, or a child collider of a compound body.
+		EntityHandle colliderA = entt::null;
+		EntityHandle colliderB = entt::null;
 
 		template<typename Callback>
 		void ForEachParticipant(Callback&& callback) const {

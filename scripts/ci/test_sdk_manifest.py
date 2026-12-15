@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import unittest
 import tarfile
@@ -32,15 +33,29 @@ class SdkManifestTests(unittest.TestCase):
         self.assertFalse(list(self.sdk.rglob("*.csproj")))
 
     def test_only_known_module_variants_and_existing_payloads_are_accepted(self):
-        for variant in sdk_manifest.RUNTIME_VARIANTS:
+        for variant in (*sdk_manifest.RUNTIME_VARIANTS, "v2-all-nocsharp", "v2-2d-physics2d-nobolt-notextshaping",
+                        "v2-2d-3d-physics3d-nocsharp-nobolt-notextshaping"):
             with self.subTest(variant=variant):
                 self.change(lambda m: m.update(runtimeVariants={variant: {"Release": "Runtime-Dist"}}))
                 sdk_manifest.validate_sdk(self.sdk)
-        self.change(lambda m: m.update(runtimeVariants={"v2-physics2d": {"Release": "Runtime-Dist"}}))
-        with self.assertRaisesRegex(ValueError, "variant"):
-            sdk_manifest.validate_sdk(self.sdk)
+        for variant in ("v2-physics2d", "v2-all", "2d-nobolt", "v2-physics2d-nobolt", "v2-2d-nobolt-nobolt",
+                        "v2-2d-nobolt-nocsharp", "v2-2d-nocsharp-unknown"):
+            self.change(lambda m: m.update(runtimeVariants={variant: {"Release": "Runtime-Dist"}}))
+            with self.subTest(variant=variant), self.assertRaisesRegex(ValueError, "variant"):
+                sdk_manifest.validate_sdk(self.sdk)
         self.change(lambda m: m.update(runtimeVariants={"v2-2d": {"Release": "Missing-Variant"}}))
         with self.assertRaisesRegex(ValueError, "missing"):
+            sdk_manifest.validate_sdk(self.sdk)
+
+    def test_only_a_declared_no_csharp_runtime_can_omit_managed_files(self):
+        runtime = self.sdk / "Reduced"
+        shutil.copytree(self.sdk / "Runtime-Dist", runtime)
+        for name in (*sdk_manifest.SCRIPT_CORE_FILES, "nethost.dll"):
+            (runtime / name).unlink()
+        self.change(lambda m: m.update(runtimeVariants={"v2-2d-nocsharp": {"Release": "Reduced"}}))
+        sdk_manifest.validate_sdk(self.sdk)
+        self.change(lambda m: m.update(runtimeVariants={"v2-2d-nobolt": {"Release": "Reduced"}}))
+        with self.assertRaisesRegex(ValueError, "nethost"):
             sdk_manifest.validate_sdk(self.sdk)
 
     def test_all_desktop_runtime_payloads_are_checked(self):
@@ -94,6 +109,25 @@ class SdkManifestTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "non-header"):
             sdk_manifest.verify_bundle(self.bundle)
 
+    def test_native_catalog_is_required_only_at_the_generated_project_include_path(self):
+        make_bundle(self.bundle, native=True)
+        catalog = self.sdk / sdk_manifest.NATIVE_CATALOG
+        catalog.rename(catalog.with_name("Other.cmake"))
+        with self.assertRaisesRegex(ValueError, "NativeMembers"):
+            sdk_manifest.validate_sdk(self.sdk)
+        write(catalog)
+        with self.assertRaisesRegex(ValueError, "non-header"):
+            sdk_manifest.validate_sdk(self.sdk)
+
+    def test_unicode_notice_is_required_in_sdk_and_each_player(self):
+        for directory in ("", "Runtime-Development", "Runtime-Dist"):
+            with self.subTest(directory=directory):
+                notice = self.sdk / directory / "Licenses/Unicode/UNICODE-LICENSE.txt"
+                notice.unlink()
+                with self.assertRaisesRegex(ValueError, "UNICODE-LICENSE"):
+                    sdk_manifest.validate_sdk(self.sdk)
+                write(notice)
+
     def test_source_project_markers_and_version_mismatch_are_rejected(self):
         write(self.sdk / "Funke-ScriptCore/Funke-ScriptCore.csproj")
         with self.assertRaisesRegex(ValueError, "Source-build"):
@@ -119,6 +153,7 @@ class SdkManifestTests(unittest.TestCase):
                             names = packed.getnames()
                             manifest = json.load(packed.extractfile("EngineSDK/FunkeSDK.json"))
                     self.assertEqual("EngineSDK/Funke-Engine/src/Funke.hpp" in names, native)
+                    self.assertEqual("EngineSDK/" + sdk_manifest.NATIVE_CATALOG in names, native)
                     self.assertEqual(manifest["capabilities"]["nativeDevelopment"], native)
                     self.assertIn("EngineSDK/Runtime-Dist/Funke-Runtime.exe", names)
         self.assertTrue(sdk_manifest.validate_sdk(self.sdk)["capabilities"]["nativeDevelopment"])

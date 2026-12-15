@@ -36,7 +36,14 @@ namespace Funke::InputFieldEditing {
 	FUNKE_API int Utf8PrevByte(std::string_view s, int byteIdx);
 	FUNKE_API int Utf8NextByte(std::string_view s, int byteIdx);
 	FUNKE_API int Utf8CountCodepoints(std::string_view s);
+	// Caret stops are grapheme cluster boundaries (Graphemes): Left/Right, Backspace and Delete never split
+	// a visible character such as "e" + combining accent, a flag or an emoji ZWJ sequence.
+	FUNKE_API int PrevCaretStop(std::string_view s, int byteIdx);
+	FUNKE_API int NextCaretStop(std::string_view s, int byteIdx);
 	FUNKE_API std::string MaskTextForSecret(std::string_view src);
+	// Byte offsets between a secret field's text and its mask (one '*' per grapheme cluster).
+	FUNKE_API int SecretMaskByte(std::string_view text, int byteIdx);
+	FUNKE_API int ByteFromSecretMaskByte(std::string_view text, int maskByte);
 	FUNKE_API bool ContentTypeAllowsCodepoint(InputContentType type, std::uint32_t cp,
 			std::string_view existing, int caretByte, bool allowNewline);
 	FUNKE_API std::string FilterByContentType(InputContentType type, std::string_view src,

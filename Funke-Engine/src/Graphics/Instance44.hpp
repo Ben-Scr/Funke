@@ -25,6 +25,8 @@ namespace Funke {
         std::uint64_t Material{ 0 };
         // CPU-only: 1-based Mesh2DRenderer draw this marker stands for (a MeshRenderer2D in sort order); 0 = a quad.
         std::uint32_t Mesh2DDraw{ 0 };
+        // Light groups and emission for scene effects (SceneSurface2D::EncodeTag); 0 = every group, no emission.
+        std::uint32_t SurfaceTag{ 0 };
 
         // CPU-only scissor rect for GuiRenderer UI masking; not read by any shader.
         bool HasClip{ false };

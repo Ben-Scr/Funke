@@ -1,0 +1,42 @@
+{
+  "name": "TEst",
+  "engineVersion": "2026.1.0",
+  "startupScene": "SampleScene",
+  "lastOpenedScene": "SampleScene",
+  "gameViewAspect": "16:9",
+  "gameViewVsync": true,
+  "buildWidth": 320,
+  "buildHeight": 240,
+  "buildMinWidth": 0,
+  "buildMinHeight": 0,
+  "buildMaxWidth": 0,
+  "buildMaxHeight": 0,
+  "buildFullscreen": true,
+  "buildFullscreenMode": "Maximized",
+  "buildResizable": true,
+  "buildRunInBackground": true,
+  "buildAspect": "Free Aspect",
+  "uiReferenceWidth": 1920,
+  "uiReferenceHeight": 1080,
+  "uiScaleMatch": 0.5,
+  "buildVersion": "1.0.0",
+  "buildCompany": "",
+  "splashScreen": {
+    "enabled": true,
+    "durationSeconds": 0.699999988079071,
+    "fadeInSeconds": 0.5,
+    "fadeOutSeconds": 0,
+    "backgroundR": 0.05000000074505806,
+    "backgroundG": 0.05000000074505806,
+    "backgroundB": 0.07000000029802322,
+    "fontColorR": 1,
+    "fontColorG": 1,
+    "fontColorB": 1,
+    "fontSize": 16
+  },
+  "buildScenes": [
+    "SampleScene"
+  ],
+  "globalSystems": [],
+  "assetSerializationFormat": "Binary"
+}

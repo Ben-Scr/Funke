@@ -9,6 +9,7 @@
 #include "Core/Version.hpp"
 #include "Gui/BuildProgressOverlay.hpp"
 #include "Gui/CustomTitlebar.hpp"
+#include <imgui_internal.h>
 #include <algorithm>
 #include <cmath>
 
@@ -109,8 +110,7 @@ namespace Funke {
 			return;
 		}
 		m_Registry.Load();
-		m_Registry.ValidateAll();
-		m_Registry.Save();
+		if (m_Registry.ValidateAll()) m_Registry.Save();
 		FNK_INFO_TAG("Launcher", "Funke Launcher opened ({} project(s))", m_Registry.GetProjects().size());
 		m_StartupWorkDone = true;
 	}
@@ -129,6 +129,19 @@ namespace Funke {
 			if (m_Splash.IsCovering()) {
 				return;
 			}
+		}
+
+		// Stay responsive during interaction and the splash. An idle launcher wakes
+		// on native events with a 50 ms timeout for background polling.
+		const auto& context = *ImGui::GetCurrentContext();
+		// A focused text field can stay active indefinitely after typing stops.
+		const bool activeControl = ImGui::IsAnyItemActive() && !ImGui::GetInputTextState(context.ActiveId);
+		if (m_Splash.IsActive() || !context.InputEventsTrail.empty() || activeControl
+			|| ImGui::IsAnyMouseDown() || ImGui::GetDragDropPayload()) {
+			m_LastInteraction = ImGui::GetTime();
+		}
+		else if (ImGui::GetTime() - m_LastInteraction >= 1.25) {
+			app.RequestIdleWait(50);
 		}
 
 		Localization::Poll();
@@ -362,18 +375,18 @@ namespace Funke {
 
 		// The New Project page belongs to the page it was opened from.
 		const LauncherPage highlighted = m_ActivePage == LauncherPage::NewProject ? m_CreateReturnPage : m_ActivePage;
-		if (SidebarNavItem("##NavProjects", Icons::Type::FileManager, FNK_TR("launcher.nav.projects"),
+		if (SidebarNavItem("##NavProjects", NavigationIcon::Folder, FNK_TR("launcher.nav.projects"),
 			highlighted == LauncherPage::Projects, pal)) {
 			m_ActivePage = LauncherPage::Projects;
 		}
-		if (SidebarNavItem("##NavTemplates", Icons::Type::Templates, FNK_TR("launcher.nav.templates"),
+		if (SidebarNavItem("##NavTemplates", NavigationIcon::Layout, FNK_TR("launcher.nav.templates"),
 			highlighted == LauncherPage::Templates, pal)) {
 			if (m_ActivePage != LauncherPage::Templates) {
 				RefreshProjectTemplates();
 			}
 			m_ActivePage = LauncherPage::Templates;
 		}
-		if (SidebarNavItem("##NavAssetLibrary", Icons::Type::Download, FNK_TR("launcher.nav.asset_library"),
+		if (SidebarNavItem("##NavAssetLibrary", NavigationIcon::Package, FNK_TR("launcher.nav.asset_library"),
 			highlighted == LauncherPage::AssetLibrary, pal)) {
 			m_ActivePage = LauncherPage::AssetLibrary;
 		}
@@ -384,7 +397,7 @@ namespace Funke {
 		if (ImGui::GetCursorPosY() < bottomY) {
 			ImGui::SetCursorPosY(bottomY);
 		}
-		if (SidebarNavItem("##NavSettings", Icons::Type::Settings, FNK_TR("launcher.nav.settings"),
+		if (SidebarNavItem("##NavSettings", NavigationIcon::Sliders, FNK_TR("launcher.nav.settings"),
 			highlighted == LauncherPage::Settings, pal)) {
 			m_ActivePage = LauncherPage::Settings;
 		}
@@ -432,7 +445,7 @@ namespace Funke {
 			return;
 		}
 
-		const std::vector<const LauncherProjectEntry*> projects = GetSortedProjectsView();
+		const auto& projects = GetSortedProjectsView();
 		if (projects.empty()) return;
 		const LauncherProjectEntry entry = *projects.front();
 		m_SelectedProjectPath = entry.Path;

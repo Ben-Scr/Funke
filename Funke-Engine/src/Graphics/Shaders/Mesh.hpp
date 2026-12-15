@@ -1,0 +1,495 @@
+#pragma once
+
+namespace Funke::BuiltInShaders {
+	inline constexpr const char* k_MeshWGSL = R"WGSL(
+const PI: f32 = 3.14159265;
+const MAX_LIGHTS: u32 = 64u;
+
+struct Frame {
+	viewProj:      mat4x4<f32>,
+	lightViewProj: mat4x4<f32>,  // matrix of the shadow cascade being drawn; shading uses shadowMatrices
+	cameraPos:     vec4<f32>,  // w = exposure
+	ambient:       vec4<f32>,  // linear flat ambient, w = sky ambient strength
+	skyTop:        vec4<f32>,  // linear
+	skyHorizon:    vec4<f32>,
+	skyGround:     vec4<f32>,
+	params:        vec4<f32>,  // x = light count, y = tone mapping, z = 1 encodes sRGB, w = shadowed light index or -1
+	shadowParams:  vec4<f32>,  // xy = shadow atlas texel size in uv, z = cascade count, w = shadow distance
+	fogColor:      vec4<f32>,  // linear, w = 1 when fog is on
+	fogParams:     vec4<f32>,  // x = start, y = end
+    worldOrigin: vec4<f32>,
+    relativeCameraPos: vec4<f32>,
+	shadowMatrices: array<mat4x4<f32>, 4>,  // camera-relative world -> shadow atlas clip, one per cascade
+	cascadeRects:   array<vec4<f32>, 4>,    // atlas uv bounds of each cascade: min.xy, max.xy
+	cascadeParams:  array<vec4<f32>, 4>,    // x = depth bias, y = normal offset, z = far distance from the camera
+};
+
+struct Light {
+	positionRange: vec4<f32>,
+	directionType: vec4<f32>,  // xyz = direction the light travels, w = 0 directional / 1 point / 2 spot
+	radiance:      vec4<f32>,  // linear color * intensity
+	spot:          vec4<f32>,  // x = cos inner, y = cos outer, z = first point/spot shadow tile or -1
+};
+
+struct Lights {
+	items: array<Light, 64>,
+};
+
+// Point/spot shadow atlas (Lighting3D::GetLocalShadowAtlasLayout); point lights use six tiles in face order.
+struct LocalShadows {
+	matrices: array<mat4x4<f32>, 8>,  // camera-relative world -> local atlas clip, one per tile
+	rects:    array<vec4<f32>, 8>,    // atlas uv bounds: min.xy, max.xy
+	params:   array<vec4<f32>, 8>,    // x = texel size per unit of distance, y = depth bias, z = normal offset (texels)
+	atlas:    vec4<f32>,              // xy = atlas texel size in uv
+};
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var<uniform> lights: Lights;
+@group(0) @binding(2) var shadowMap: texture_depth_2d;
+@group(0) @binding(3) var shadowSampler: sampler_comparison;
+@group(0) @binding(4) var<uniform> localShadows: LocalShadows;
+@group(0) @binding(5) var localShadowMap: texture_depth_2d;
+@group(1) @binding(0) var baseTexture: texture_2d<f32>;
+@group(1) @binding(1) var baseSampler: sampler;
+@group(1) @binding(2) var normalTexture: texture_2d<f32>;
+@group(1) @binding(3) var normalSampler: sampler;
+@group(1) @binding(4) var metallicRoughnessTexture: texture_2d<f32>;
+@group(1) @binding(5) var metallicRoughnessSampler: sampler;
+@group(1) @binding(6) var emissiveTexture: texture_2d<f32>;
+@group(1) @binding(7) var emissiveSampler: sampler;
+@group(1) @binding(8) var occlusionTexture: texture_2d<f32>;
+@group(1) @binding(9) var occlusionSampler: sampler;
+struct MaterialParameters {
+    params: vec4<f32>, // cutoff, normal scale (zero without a map), occlusion strength
+    flags: vec4<f32>,  // linear color factors, double sided
+};
+@group(1) @binding(10) var<uniform> material: MaterialParameters;
+
+struct VertexInput {
+	@location(0)  position:    vec3<f32>,
+	@location(1)  normal:      vec3<f32>,
+	@location(2)  uv:          vec2<f32>,
+	@location(3)  model0:      vec4<f32>,
+	@location(4)  model1:      vec4<f32>,
+	@location(5)  model2:      vec4<f32>,
+	@location(6)  model3:      vec4<f32>,
+	@location(7)  normal0:     vec4<f32>,
+	@location(8)  normal1:     vec4<f32>,
+	@location(9)  normal2:     vec4<f32>,
+	@location(10) color:       vec4<f32>,  // sRGB base color * tint
+	@location(11) emissive:    vec4<f32>,  // linear, w = 1 when fog applies
+	@location(12) surface:     vec4<f32>,  // x = metallic, y = roughness, z = lit, w = transparent
+	@location(13) uvTransform: vec4<f32>,  // xy = tiling, zw = offset
+	@location(14) tangent: vec4<f32>,
+};
+
+struct VertexOutput {
+	@builtin(position) clip_position: vec4<f32>,
+	@location(0) worldPos: vec3<f32>,
+	@location(1) normal:   vec3<f32>,
+	@location(2) uv:       vec2<f32>,
+	@location(3) color:    vec4<f32>,
+	@location(4) emissive: vec3<f32>,
+	@location(5) @interpolate(flat) surface: vec4<f32>,
+	@location(6) @interpolate(flat) fogged: f32,
+	@location(7) tangent: vec4<f32>,
+};
+
+@vertex
+fn vs_main(in: VertexInput) -> VertexOutput {
+	let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+	let normalMatrix = mat3x3<f32>(in.normal0.xyz, in.normal1.xyz, in.normal2.xyz);
+	let world = model * vec4<f32>(in.position, 1.0);
+	var out: VertexOutput;
+	out.clip_position = frame.viewProj * world;
+	out.worldPos = world.xyz;
+	out.normal = normalMatrix * in.normal;
+    let basis = mat3x3<f32>(model[0].xyz, model[1].xyz, model[2].xyz);
+    out.tangent = vec4<f32>(basis * in.tangent.xyz,
+        in.tangent.w * select(1.0, -1.0, determinant(basis) < 0.0));
+	out.uv = in.uv * in.uvTransform.xy + in.uvTransform.zw;
+	out.color = in.color;
+	out.emissive = in.emissive.rgb;
+	out.surface = in.surface;
+	out.fogged = in.emissive.w;
+	return out;
+}
+
+// Editor wireframe (LineList). Edges are pulled slightly towards the camera so they pass the depth test against the
+// surfaces they outline in the Mixed draw mode.
+const WIRE_PULL: f32 = 0.003;
+
+@vertex
+fn vs_wire(in: VertexInput) -> @builtin(position) vec4<f32> {
+	let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+	let world = (model * vec4<f32>(in.position, 1.0)).xyz;
+	// An orthographic view-projection has (0, 0, 0, 1) as its last row; its rays are parallel, so pull in depth only.
+	if (abs(frame.viewProj[0].w) + abs(frame.viewProj[1].w) + abs(frame.viewProj[2].w) > 0.0) {
+		return frame.viewProj * vec4<f32>(mix(world, frame.relativeCameraPos.xyz, WIRE_PULL), 1.0);
+	}
+	var clip = frame.viewProj * vec4<f32>(world, 1.0);
+	clip.z = clip.z * (1.0 - WIRE_PULL);
+	return clip;
+}
+
+@fragment
+fn fs_wire() -> @location(0) vec4<f32> {
+	return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+}
+
+// Distance fog blended over the display-range color (after tone mapping), so FogColor shows as configured.
+fn applyFog(color: vec3<f32>, worldPos: vec3<f32>, fogged: f32) -> vec3<f32> {
+	if (frame.fogColor.w < 0.5 || fogged < 0.5) {
+		return color;
+	}
+	let dist = length(worldPos - frame.relativeCameraPos.xyz);
+	let t = clamp((dist - frame.fogParams.x) / max(frame.fogParams.y - frame.fogParams.x, 1e-3), 0.0, 1.0);
+	return mix(color, frame.fogColor.rgb, t * t * (3.0 - 2.0 * t));
+}
+
+fn srgbToLinear(c: vec3<f32>) -> vec3<f32> {
+	let lo = c / 12.92;
+	let hi = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+	return select(hi, lo, c <= vec3<f32>(0.04045));
+}
+
+fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
+	let x = max(c, vec3<f32>(0.0));
+	let lo = x * 12.92;
+	let hi = 1.055 * pow(x, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055);
+	return select(hi, lo, x <= vec3<f32>(0.0031308));
+}
+
+fn toneMap(c: vec3<f32>) -> vec3<f32> {
+	let mode = frame.params.y;
+	if (mode < 0.5) {
+		return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+	}
+	if (mode < 1.5) {
+		return c / (vec3<f32>(1.0) + c);
+	}
+	// ACES filmic fit (Narkowicz).
+	return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
+fn encodeOutput(c: vec3<f32>) -> vec3<f32> {
+	if (frame.params.z > 0.5) {
+		return linearToSrgb(c);
+	}
+	return c;
+}
+
+// Same gradient as the "sky" shader, evaluated in linear space.
+fn skyColor(dir: vec3<f32>) -> vec3<f32> {
+	let up = dir.y;
+	if (up >= 0.0) {
+		return mix(frame.skyHorizon.rgb, frame.skyTop.rgb, pow(up, 0.6));
+	}
+	return mix(frame.skyHorizon.rgb, frame.skyGround.rgb, smoothstep(0.0, 0.2, -up));
+}
+
+fn distributionGGX(NoH: f32, a: f32) -> f32 {
+	let a2 = a * a;
+	let f = (NoH * a2 - NoH) * NoH + 1.0;
+	return a2 / (PI * f * f);
+}
+
+fn visibilitySmithGGX(NoV: f32, NoL: f32, a: f32) -> f32 {
+	let a2 = a * a;
+	let ggxL = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
+	let ggxV = NoL * sqrt(NoV * NoV * (1.0 - a2) + a2);
+	return 0.5 / max(ggxV + ggxL, 1e-5);
+}
+
+fn fresnelSchlick(VoH: f32, f0: vec3<f32>) -> vec3<f32> {
+	return f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - VoH, 5.0);
+}
+
+// Karis' analytic fit of the split-sum environment BRDF.
+fn envBRDF(f0: vec3<f32>, roughness: f32, NoV: f32) -> vec3<f32> {
+	let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
+	let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+	let r = roughness * c0 + c1;
+	let a004 = min(r.x * r.x, exp2(-9.28 * NoV)) * r.x + r.y;
+	let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+	return f0 * ab.x + vec3<f32>(ab.y);
+}
+
+fn pointAttenuation(distanceSq: f32, rangeSq: f32) -> f32 {
+	let ratioSq = distanceSq / rangeSq;
+	let window = clamp(1.0 - ratioSq * ratioSq, 0.0, 1.0);
+	return (window * window) / (distanceSq + 1.0);
+}
+
+fn shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let params = frame.cascadeParams[index];
+	let rect = frame.cascadeRects[index];
+	let lp = frame.shadowMatrices[index] * vec4<f32>(worldPos + normal * params.y, 1.0);
+	let ndc = lp.xyz / lp.w;
+	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+	if (uv.x < rect.x || uv.x > rect.z || uv.y < rect.y || uv.y > rect.w || ndc.z > 1.0) {
+		return 1.0;
+	}
+	let depth = ndc.z - params.x;
+	var sum = 0.0;
+	for (var y = -1; y <= 1; y++) {
+		for (var x = -1; x <= 1; x++) {
+			// Clamped so the filter never reads the neighboring cascade's tile.
+			let tap = clamp(uv + vec2<f32>(f32(x), f32(y)) * frame.shadowParams.xy, rect.xy, rect.zw);
+			sum += textureSampleCompareLevel(shadowMap, shadowSampler, tap, depth);
+		}
+	}
+	return sum / 9.0;
+}
+
+// Mirrors Lighting3D::SelectShadowCascade: the cascade ends at cascadeParams.z; its last tenth blends into the next.
+fn shadowFactor(worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let range = length(worldPos - frame.relativeCameraPos.xyz);
+	let maxRange = frame.shadowParams.w;
+	if (range >= maxRange) {
+		return 1.0;
+	}
+	let last = max(i32(frame.shadowParams.z) - 1, 0);
+	var index = last;
+	for (var i = 0; i < last; i++) {
+		if (range < frame.cascadeParams[i].z) {
+			index = i;
+			break;
+		}
+	}
+	var visibility = shadowCascade(index, worldPos, normal);
+	if (index < last) {
+		let end = frame.cascadeParams[index].z;
+		let blend = clamp((range - end * 0.9) / (end * 0.1), 0.0, 1.0);
+		if (blend > 0.0) {
+			visibility = mix(visibility, shadowCascade(index + 1, worldPos, normal), blend);
+		}
+	}
+	let fade = smoothstep(maxRange * 0.85, maxRange, range);
+	return mix(visibility, 1.0, fade);
+}
+)WGSL" R"WGSL(
+// Mirrors Lighting3D::SelectPointShadowFace: +X, -X, +Y, -Y, +Z, -Z by the major axis seen from the light.
+fn pointShadowFace(d: vec3<f32>) -> i32 {
+	let a = abs(d);
+	if (a.x >= a.y && a.x >= a.z) { return select(1, 0, d.x >= 0.0); }
+	if (a.y >= a.z) { return select(3, 2, d.y >= 0.0); }
+	return select(5, 4, d.z >= 0.0);
+}
+
+// Point/spot shadow: offsets grow with the texel size at the receiver's distance from the light.
+fn localShadowFactor(light: Light, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
+	let toLight = light.positionRange.xyz - worldPos;
+	var tile = i32(light.spot.z);
+	// Every face of a point light has the same parameters.
+	let params = localShadows.params[tile];
+	let distance = length(toLight);
+	let texel = params.x * distance;
+	let p = worldPos + normal * (texel * params.z) + toLight * (texel * params.y / max(distance, 1e-4));
+	if (light.directionType.w < 1.5) {
+		// The offset point picks the face, so offsets near a cube edge never leave it.
+		tile += pointShadowFace(p - light.positionRange.xyz);
+	}
+	let rect = localShadows.rects[tile];
+	let lp = localShadows.matrices[tile] * vec4<f32>(p, 1.0);
+	if (lp.w <= 0.0) {
+		return 1.0;
+	}
+	let ndc = lp.xyz / lp.w;
+	let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+	if (uv.x < rect.x || uv.x > rect.z || uv.y < rect.y || uv.y > rect.w || ndc.z > 1.0) {
+		return 1.0;
+	}
+	var sum = 0.0;
+	for (var y = -1; y <= 1; y++) {
+		for (var x = -1; x <= 1; x++) {
+			let tap = clamp(uv + vec2<f32>(f32(x), f32(y)) * localShadows.atlas.xy, rect.xy, rect.zw);
+			sum += textureSampleCompareLevel(localShadowMap, shadowSampler, tap, ndc.z);
+		}
+	}
+	return sum / 9.0;
+}
+
+@fragment
+fn fs_outline(in: VertexOutput) -> @location(0) f32 {
+    let coverage = clamp(in.color.a * textureSample(baseTexture, baseSampler, in.uv).a, 0.0, 1.0);
+    if (in.surface.w > 1.5 && coverage < material.params.x) { discard; }
+    if (in.surface.w > 0.5 && in.surface.w < 1.5 && coverage == 0.0) { discard; }
+    return 1.0;
+}
+
+// Shared by fs_main and fs_oit: display-range color with straight alpha.
+fn shadeSurface(in: VertexOutput, front: bool) -> vec4<f32> {
+    // Sample and differentiate before discard/branches to keep derivative control flow uniform.
+    let texel = textureSample(baseTexture, baseSampler, in.uv);
+    let normalTexel = textureSample(normalTexture, normalSampler, in.uv).xyz * 2.0 - 1.0;
+    let mr = textureSample(metallicRoughnessTexture, metallicRoughnessSampler, in.uv);
+    let emissive = in.emissive * srgbToLinear(textureSample(emissiveTexture, emissiveSampler, in.uv).rgb);
+    let occlusion = mix(1.0, textureSample(occlusionTexture, occlusionSampler, in.uv).r, material.params.z);
+    let dp1 = dpdx(in.worldPos);
+    let dp2 = dpdy(in.worldPos);
+    let duv1 = dpdx(in.uv);
+    let duv2 = dpdy(in.uv);
+    let albedo = select(srgbToLinear(in.color.rgb * texel.rgb),
+        in.color.rgb * srgbToLinear(texel.rgb), material.flags.x > 0.5);
+    let coverage = clamp(in.color.a * texel.a, 0.0, 1.0);
+    let transparent = in.surface.w > 0.5 && in.surface.w < 1.5;
+    if (in.surface.w > 1.5 && coverage < material.params.x) { discard; }
+    let alpha = select(1.0, coverage, transparent);
+    if (in.surface.z < 0.5) {
+        return vec4<f32>(encodeOutput(applyFog(albedo + emissive, in.worldPos, in.fogged)), alpha);
+    }
+    let metallic = clamp(in.surface.x * mr.b, 0.0, 1.0);
+    let roughness = clamp(in.surface.y * mr.g, 0.045, 1.0);
+    let a = roughness * roughness;
+    var n = normalize(in.normal);
+    // Authored tangents survive node transforms and CPU/GPU skinning. Legacy/procedural
+    // meshes use UV derivatives, with a geometric-normal fallback for degenerate UVs.
+    var t = in.tangent.xyz - n * dot(n, in.tangent.xyz);
+    var b = cross(n, t) * in.tangent.w;
+    if (abs(in.tangent.w) < 0.5 || dot(t, t) < 1e-12) {
+        let uvDet = duv1.x * duv2.y - duv1.y * duv2.x;
+        let direction = select(1.0, -1.0, uvDet < 0.0);
+        t = (dp1 * duv2.y - dp2 * duv1.y) * direction;
+        t -= n * dot(n, t);
+        b = cross(n, t) * direction;
+        if (abs(uvDet) < 1e-12) { t = vec3<f32>(0.0); b = vec3<f32>(0.0); }
+    }
+    if (material.params.y > 0.0 && dot(t, t) > 1e-12 && dot(b, b) > 1e-12) {
+        let mapped = normalize(t) * normalTexel.x * material.params.y
+            + normalize(b) * normalTexel.y * material.params.y + n * normalTexel.z;
+        if (dot(mapped, mapped) > 1e-12) { n = normalize(mapped); }
+    }
+    if (material.flags.y > 0.5 && !front) { n = -n; }
+	let v = normalize(frame.relativeCameraPos.xyz - in.worldPos);
+	let NoV = max(dot(n, v), 1e-4);
+	let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+	let diffuseColor = albedo * (1.0 - metallic);
+
+	var color = vec3<f32>(0.0);
+	let count = min(u32(frame.params.x), MAX_LIGHTS);
+	let shadowedLight = i32(frame.params.w);
+	for (var i = 0u; i < count; i++) {
+		let light = lights.items[i];
+		let lightType = light.directionType.w;
+		var l = -light.directionType.xyz;
+		var attenuation = 1.0;
+		if (lightType > 0.5) {
+			let toLight = light.positionRange.xyz - in.worldPos;
+			let distanceSq = dot(toLight, toLight);
+			let rangeSq = light.positionRange.w * light.positionRange.w;
+			if (distanceSq >= rangeSq || dot(n, toLight) <= 0.0) {
+				continue;
+			}
+			l = toLight * inverseSqrt(max(distanceSq, 1e-8));
+			attenuation = pointAttenuation(distanceSq, rangeSq);
+			if (lightType > 1.5) {
+				let cosAngle = dot(-l, light.directionType.xyz);
+				let t = clamp((cosAngle - light.spot.y) / max(light.spot.x - light.spot.y, 1e-4), 0.0, 1.0);
+				attenuation *= t * t;
+			}
+		}
+		let NoL = dot(n, l);
+		if (NoL <= 0.0 || attenuation <= 0.0) {
+			continue;
+		}
+		if (i32(i) == shadowedLight) {
+			attenuation *= shadowFactor(in.worldPos, n);
+		}
+		else if (light.spot.z >= 0.0) {
+			attenuation *= localShadowFactor(light, in.worldPos, n);
+		}
+		let h = normalize(l + v);
+		let NoH = max(dot(n, h), 0.0);
+		let VoH = max(dot(v, h), 0.0);
+		let f = fresnelSchlick(VoH, f0);
+		let specular = distributionGGX(NoH, a) * visibilitySmithGGX(NoV, NoL, a) * f;
+		let diffuse = diffuseColor * (vec3<f32>(1.0) - f) / PI;
+		// Scaled by PI so a white light of intensity 1 lights a white surface head-on to 1.
+		color += (diffuse + specular) * light.radiance.rgb * (attenuation * NoL * PI);
+	}
+
+	let skyStrength = frame.ambient.w;
+	let r = reflect(-v, n);
+	let ambientDiffuse = frame.ambient.rgb + skyColor(n) * skyStrength;
+	let ambientSpecular = frame.ambient.rgb + skyColor(normalize(mix(r, n, a))) * skyStrength;
+	let reflectance = envBRDF(f0, roughness, NoV);
+	color += (diffuseColor * ambientDiffuse + reflectance * ambientSpecular) * occlusion;
+	color += emissive;
+
+	// Reflected light isn't filtered by the surface's transparency: glass and water turn mirror-like at grazing angles.
+	let fresnelAlpha = clamp(alpha + (1.0 - alpha) * max(reflectance.r, max(reflectance.g, reflectance.b)), 0.0, 1.0);
+	return vec4<f32>(encodeOutput(applyFog(toneMap(color * frame.cameraPos.w), in.worldPos, in.fogged)),
+		select(alpha, fresnelAlpha, transparent));
+}
+
+@fragment
+fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+	return shadeSurface(in, front);
+}
+
+struct OitOutput {
+	@location(0) accum:  vec4<f32>,  // sum of premultiplied color * weight, sum of alpha * weight (additive)
+	@location(1) reveal: vec4<f32>,  // r: product of (1 - alpha), applied by the blend state
+};
+
+// Weighted blended order-independent transparency (McGuire & Bavoil 2013, eq. 7 on the camera distance). The cap
+// stays far below the paper's 3e3 so dozens of near layers still fit RGBA16F.
+@fragment
+fn fs_oit(in: VertexOutput, @builtin(front_facing) front: bool) -> OitOutput {
+	let color = shadeSurface(in, front);
+	let alpha = clamp(color.a, 0.0, 1.0);
+	let z = length(in.worldPos - frame.relativeCameraPos.xyz);
+	let weight = alpha * clamp(10.0 / (1e-5 + pow(z / 5.0, 2.0) + pow(z / 200.0, 6.0)), 1e-2, 300.0);
+	var out: OitOutput;
+	out.accum = vec4<f32>(color.rgb * weight, weight);
+	out.reveal = vec4<f32>(alpha);
+	return out;
+}
+)WGSL";
+
+	inline constexpr const char* k_Shadow3DWGSL = R"WGSL(
+struct ShadowFrame { lightViewProj: mat4x4<f32>, };
+struct MaterialParameters { params: vec4<f32>, flags: vec4<f32>, };
+@group(0) @binding(0) var<uniform> shadowFrame: ShadowFrame;
+@group(1) @binding(0) var baseTexture: texture_2d<f32>;
+@group(1) @binding(1) var baseSampler: sampler;
+@group(1) @binding(10) var<uniform> material: MaterialParameters;
+struct VertexInput {
+    @location(0) position: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) model0: vec4<f32>,
+    @location(4) model1: vec4<f32>,
+    @location(5) model2: vec4<f32>,
+    @location(6) model3: vec4<f32>,
+    @location(10) color: vec4<f32>,
+    @location(12) surface: vec4<f32>,
+    @location(13) uvTransform: vec4<f32>,
+};
+struct VertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) @interpolate(flat) alphaSurface: vec2<f32>,
+};
+@vertex
+fn vs_main(in: VertexInput) -> VertexOutput {
+    let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+    var out: VertexOutput;
+    out.position = shadowFrame.lightViewProj * model * vec4<f32>(in.position, 1.0);
+    out.uv = in.uv * in.uvTransform.xy + in.uvTransform.zw;
+    out.alphaSurface = vec2<f32>(in.color.a, in.surface.w);
+    return out;
+}
+@fragment
+fn fs_main(in: VertexOutput) {
+    let coverage = clamp(textureSample(baseTexture, baseSampler, in.uv).a * in.alphaSurface.x, 0.0, 1.0);
+    if (in.alphaSurface.y > 1.5 && coverage < material.params.x) { discard; }
+    // Dithered transparent shadow (flags.z): a 4x4 ordered pattern keeps 'coverage' of the texels; the PCF filter averages it.
+    if (in.alphaSurface.y > 0.5 && in.alphaSurface.y < 1.5 && material.flags.z > 0.5) {
+        var bayer = array<f32, 16>(0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+        let cell = vec2<u32>(in.position.xy) % vec2<u32>(4u);
+        if (coverage <= (bayer[cell.y * 4u + cell.x] + 0.5) / 16.0) { discard; }
+    }
+}
+)WGSL";
+} // namespace Funke::BuiltInShaders

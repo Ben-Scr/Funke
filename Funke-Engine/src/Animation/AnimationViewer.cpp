@@ -4,6 +4,7 @@
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Core/Window.hpp"
+#include "Graphics/GameViewsInternal.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
 
@@ -88,6 +89,38 @@ namespace Funke {
 
 	AnimationViewer AnimationViewer::Find(Scene& scene) {
 		AnimationViewer viewer;
+#if FUNKE_WITH_RENDER
+		const auto views = GameViews::CollectForScene(scene);
+		if (!views.empty()) {
+			const auto region = Window::GetUIRegion();
+			const auto* viewport = Window::GetMainViewport();
+			const int width = region.IsActive() ? region.Width : viewport ? viewport->GetWidth() : 1920;
+			const int height = region.IsActive() ? region.Height : viewport ? viewport->GetHeight() : 1080;
+			size_t used = 0;
+			for (const auto& view : views) {
+				const auto rect = view.Output.Pixels(width, height);
+				if (!rect.Width || !rect.Height) continue;
+				if (used++ == GameViews::k_MaxViews) break;
+				const float aspect = static_cast<float>(rect.Width) / rect.Height;
+				const auto& registry = view.Owner->GetRegistry();
+#if FUNKE_WITH_3D
+				if (view.Is3D) {
+					const auto world = Transform3DHierarchySystem::ComputeWorldMatrix(registry, view.Entity);
+					const auto projection = registry.get<Camera3DComponent>(view.Entity).GetProjectionMatrix(aspect);
+					if (viewer.Has3D) viewer.Other3D.push_back({ viewer.Position3D, viewer.Planes });
+					viewer.Set3D(projection * Camera3DComponent::ViewFromWorld(world), glm::vec3(world[3]));
+				}
+#endif
+#if FUNKE_WITH_2D
+				if (!view.Is3D) {
+					if (viewer.Has2D) viewer.Other2D.push_back({ viewer.Position2D, viewer.View2D });
+					viewer.Set2D(GameViews::SpriteBounds(view, aspect), registry.get<Transform2DComponent>(view.Entity).Position);
+				}
+#endif
+			}
+			return viewer;
+		}
+#endif
 #if FUNKE_WITH_3D
 		// Renderer3D draws every loaded scene through the first loaded scene's camera.
 		Scene* cameraScene = nullptr;
@@ -145,16 +178,26 @@ namespace Funke {
 		Position2D = position;
 	}
 
+	float AnimationViewer::Distance3D(glm::vec3 point) const {
+		if (!Has3D) return 0;
+		float distance = glm::distance(Position3D, point);
+		for (const auto& other : Other3D) distance = std::min(distance, glm::distance(other.Position, point));
+		return distance;
+	}
+
 	float AnimationViewer::DistanceTo(const Scene& scene, EntityHandle entity) const {
 		const entt::registry& registry = scene.GetRegistry();
 #if FUNKE_WITH_3D
 		if (const auto* transform = registry.try_get<Transform3DComponent>(entity)) {
-			return Has3D ? glm::distance(Position3D, glm::vec3(transform->WorldMatrix[3])) : 0.0f;
+			return Distance3D(glm::vec3(transform->WorldMatrix[3]));
 		}
 #endif
 #if FUNKE_WITH_2D
 		if (const auto* transform = registry.try_get<Transform2DComponent>(entity)) {
-			return Has2D ? glm::distance(Position2D, transform->Position) : 0.0f;
+			if (!Has2D) return 0;
+			float distance = glm::distance(Position2D, transform->Position);
+			for (const auto& other : Other2D) distance = std::min(distance, glm::distance(other.Position, transform->Position));
+			return distance;
 		}
 #endif
 		(void)registry;
@@ -221,14 +264,20 @@ namespace Funke {
 
 	bool AnimationBounds::IsVisible(const AnimationViewer& viewer) const {
 		switch (Kind) {
-		case Space::World3D:
-			if (!viewer.Has3D) return true;
-			for (const glm::vec4& plane : viewer.Planes) {
-				if (glm::dot(glm::vec3(plane), Center) + plane.w < -Radius) return false;
-			}
-			return true;
+		case Space::World3D: {
+			auto inside = [&](const auto& planes) {
+				for (const glm::vec4& plane : planes)
+					if (glm::dot(glm::vec3(plane), Center) + plane.w < -Radius) return false;
+				return true;
+			};
+			if (!viewer.Has3D || inside(viewer.Planes)) return true;
+			for (const auto& other : viewer.Other3D) if (inside(other.Planes)) return true;
+			return false;
+		}
 		case Space::World2D:
-			return !viewer.Has2D || AABB::Intersects(viewer.View2D, Box);
+			if (!viewer.Has2D || AABB::Intersects(viewer.View2D, Box)) return true;
+			for (const auto& other : viewer.Other2D) if (AABB::Intersects(other.Box, Box)) return true;
+			return false;
 		case Space::None:
 		default:
 			return true;

@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 72;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 77;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1313,7 +1313,7 @@ namespace Funke {
 		void     (*TextRenderer_SetEffects)(uint64_t entityID, const float* values, int count);
 
 		// ── 2D joints, collider density, polygon paths, gravity (appended for binary compat) ──
-		// kind: 0 = Revolute, 1 = Prismatic, 2 = Weld. Packed field order: Joint2D.cs. Get returns the count written.
+		// kind: 0 = Revolute, 1 = Prismatic, 2 = Weld, 3 = Distance, 4 = Wheel. Packed field order: ComponentsPhysics2D.cs. Get returns the count written.
 		int      (*Joint2D_Get)(uint64_t entityID, int kind, float* values, int count);
 		void     (*Joint2D_Set)(uint64_t entityID, int kind, const float* values, int count);
 		uint64_t (*Joint2D_GetConnectedBody)(uint64_t entityID, int kind);
@@ -1479,6 +1479,34 @@ namespace Funke {
 			uint32_t* indices, int indexCapacity);
 		int (*Mesh2D_Destroy)(uint64_t id);
 		uint64_t (*Mesh2D_CreateCopy)(uint64_t sourceId);
+		// Video files (VideoPlayers); GetInfo flags: 1 video, 2 audio. GetState flags: 1 playing, 2 at end, 4 has frame.
+		uint32_t (*VideoPlayer_Open)(const char* path);
+		void (*VideoPlayer_Close)(uint32_t player);
+		int (*VideoPlayer_Play)(uint32_t player);
+		void (*VideoPlayer_Pause)(uint32_t player);
+		void (*VideoPlayer_Stop)(uint32_t player);
+		int (*VideoPlayer_GetInfo)(uint32_t player, int* width, int* height, float* length, int* flags);
+		int (*VideoPlayer_GetState)(uint32_t player, float* time);
+		void (*VideoPlayer_Seek)(uint32_t player, float seconds);
+		void (*VideoPlayer_SetVolume)(uint32_t player, float volume);
+		float (*VideoPlayer_GetVolume)(uint32_t player);
+		void (*VideoPlayer_SetLoop)(uint32_t player, int loop);
+		uint64_t (*VideoPlayer_GetTexture)(uint32_t player);
+		uint32_t (*VideoPlayer_OpenAudio)(const char* path);
+		// 3D joints (Fixed/Hinge/Distance Joint 3D); layouts in ScriptBindingsPhysics3D.cpp.
+		int (*Joint3D_Get)(uint64_t entityID, int kind, float* values, int count);
+		void (*Joint3D_Set)(uint64_t entityID, int kind, const float* values, int count);
+		uint64_t (*Joint3D_GetConnectedBody)(uint64_t entityID, int kind);
+		void (*Joint3D_SetConnectedBody)(uint64_t entityID, int kind, uint64_t connectedID);
+		void (*Joint3D_GetState)(uint64_t entityID, int kind, float* values, int count);
+		int (*Camera_ExchangeOutput)(uint64_t entityID, int dimension, int write, float* values, int count);
+		uint64_t (*Camera_FindAt)(int dimension, float x, float y);
+		// Raycast that also names the hit collider: ids[0] body entity, ids[1] collider entity; values: x, y, nx, ny, distance.
+		int (*Physics2D_RaycastCollider)(float originX, float originY, float dirX, float dirY, float distance, uint64_t* ids, float* values);
+		// Controller identity per slot (0 = empty slot); field: 0 name, 1 GUID, 2 serial, 3 path. VendorProduct = vendor << 16 | product.
+		uint32_t (*Input_GetGamepadInstanceId)(int gamepadIndex);
+		int (*Input_GetGamepadDeviceStringBuffer)(int gamepadIndex, int field, char* outBuffer, int capacity);
+		uint32_t (*Input_GetGamepadVendorProduct)(int gamepadIndex);
 
 	};
 
@@ -1492,9 +1520,9 @@ namespace Funke {
 		void    (*InvokeOnDestroy)(int32_t handle);
 		void    (*InvokeOnEnable)(int32_t handle);
 		void    (*InvokeOnDisable)(int32_t handle);
-		void    (*InvokeCollisionEnter2D)(int32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY);
-		void    (*InvokeCollisionStay2D)(int32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY);
-		void    (*InvokeCollisionExit2D)(int32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY);
+		void    (*InvokeCollisionEnter2D)(int32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
+		void    (*InvokeCollisionStay2D)(int32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
+		void    (*InvokeCollisionExit2D)(int32_t handle, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, float contactPointX, float contactPointY, uint64_t selfColliderID, uint64_t otherColliderID);
 		int     (*ClassExists)(const char* className);
 		int     (*LoadUserAssembly)(const char* path); // 1 loaded, -1 previous retained, 0 unavailable.
 		void    (*UnloadUserAssembly)();
@@ -1580,7 +1608,7 @@ namespace Funke {
 
 		// ── Sensor overlaps (appended for binary compat) ──
 		// phase: 0 = Enter, 1 = Stay, 2 = Exit.
-		void        (*InvokeTrigger2D)(int32_t handle, int32_t phase, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID);
+		void        (*InvokeTrigger2D)(int32_t handle, int32_t phase, uint64_t selfEntityID, uint64_t otherEntityID, uint64_t entityAID, uint64_t entityBID, uint64_t selfColliderID, uint64_t otherColliderID);
 
 		// ── 3D contacts (appended for binary compat) ──
 		// phase: 0 = Enter, 1 = Stay, 2 = Exit; isTrigger routes to OnTrigger*3D; the normal points from other toward self.
@@ -1626,6 +1654,7 @@ namespace Funke {
 		void        (*NotifyComponentsRemoved)(const uint64_t* entityIDs, int count, uint32_t typeId);
 		void        (*AssetLoadsCompleted)(const uint64_t* operationIds, const uint64_t* assetIds, const int* statuses, int count);
 		void (*PlatformEvent)(int event, const char* channel, int channelBytes, const char* message, int messageBytes);
+		void (*RaiseGamepadConnection)(int connected, uint32_t instanceId, int slot);
 
 	};
 

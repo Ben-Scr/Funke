@@ -41,4 +41,4 @@ scripts\dev\Editor.ps1 tap 0.5 0.4 ; ... key Space ; ... drag 0.5 0.7 0.5 0.4 ; 
 scripts\dev\Editor.ps1 exec "physics.debug on" ; ... recompile ; ... logs --level warning ; ... stop
 ```
 
-Nothing on the desktop changes (no focus/move, no OS input). Exit codes: 1 failed, 3 busy/timeout, 4 no editor. With several editors open, `--project`/`-Project` picks one; never drive the user's own editor unless asked (`funke editor list`). Source: `Funke-Engine/src/DevTools/EditorBridge*` (protocol, pipe), `Funke-Editor/src/Bridge/EditorBridgeLayer.*` (commands), `Funke-CLI/src/Commands/EditorCommand.cpp`. Doc: `Github-Docs/Documentation/Editor/Editor-Bridge.md`.
+Nothing on the desktop changes (no focus/move, no OS input). Exit codes: 1 failed, 3 busy/timeout, 4 no editor. With several editors open, `--project`/`-Project` picks one; never drive the user's own editor unless asked (`funke editor list`). Source: `Funke-Tooling/src/DevTools/EditorBridge*` (protocol, pipe), `Funke-Editor/src/Bridge/EditorBridgeLayer.*` (commands), `Funke-CLI/src/Commands/EditorCommand.cpp`. Doc: `Github-Docs/Documentation/Editor/Editor-Bridge.md`.

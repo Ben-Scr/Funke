@@ -19,7 +19,7 @@ namespace {
 
 	struct TextureDecodeFile {
 		std::filesystem::path Path = std::filesystem::temp_directory_path()
-			/ ("funke_async_texture_" + std::to_string(static_cast<uint64_t>(UUID())) + ".tga");
+			/ ("funke_async_texture_" + std::to_string(static_cast<uint64_t>(Funke::UUID())) + ".tga");
 
 		~TextureDecodeFile() {
 			std::error_code error;

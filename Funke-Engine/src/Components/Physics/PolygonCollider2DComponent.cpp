@@ -328,7 +328,7 @@ namespace Funke {
 	void PolygonCollider2DComponent::RebuildEdges(const Transform2DComponent& tr) {
 		std::vector<std::vector<b2Vec2>> chains;
 		const auto addPath = [&](const std::vector<Vec2>& path) {
-			std::vector<Vec2> local = LocalPath(path, tr.Scale);
+			std::vector<Vec2> local = LocalPath(path, GetShapeScale(tr));
 			local.erase(std::unique(local.begin(), local.end()), local.end());
 			if (local.size() < static_cast<size_t>(k_MinEdgePoints)) return;
 			// Box2D chains collide on the right of their direction: reverse, so a line drawn left to right is solid
@@ -338,9 +338,9 @@ namespace Funke {
 			points.reserve(local.size() + 2);
 			const Vec2 first = local.front() * 2.0f - local[1];
 			const Vec2 last = local.back() * 2.0f - local[local.size() - 2];
-			points.push_back(b2Vec2{ first.x, first.y });
-			for (const Vec2& p : local) points.push_back(b2Vec2{ p.x, p.y });
-			points.push_back(b2Vec2{ last.x, last.y });
+			points.push_back(ToBodyFrame(first));
+			for (const Vec2& p : local) points.push_back(ToBodyFrame(p));
+			points.push_back(ToBodyFrame(last));
 			chains.push_back(std::move(points));
 		};
 		addPath(m_LocalPoints);
@@ -385,6 +385,7 @@ namespace Funke {
 			def.filter = filter;
 			def.isLoop = false;
 			def.enableSensorEvents = true;
+			def.userData = Box2DWorld::EncodeColliderEntity(m_EntityHandle);
 			const b2ChainId chain = b2CreateChain(m_BodyId, &def);
 			m_ChainIds.push_back(chain);
 
@@ -398,7 +399,7 @@ namespace Funke {
 		}
 		dispatcher.RestoreCallbacks(m_ShapeId, std::move(savedCallbacks));
 
-		m_LastAppliedScale = tr.Scale;
+		m_LastAppliedScale = GetShapeScale(tr);
 		m_LastAppliedLocalSize = m_LocalSize;
 		m_LastAppliedCenter = m_Center;
 		m_LastAppliedPoints = m_LocalPoints;
@@ -453,7 +454,13 @@ namespace Funke {
 		}
 
 		std::vector<b2Polygon> polygons;
-		for (const std::vector<Vec2>& piece : ComputeLocalPieces(tr.Scale)) {
+		for (std::vector<Vec2>& piece : ComputeLocalPieces(GetShapeScale(tr))) {
+			if (IsCompoundPart()) {
+				for (Vec2& point : piece) {
+					const b2Vec2 bodyPoint = ToBodyFrame(point);
+					point = Vec2{ bodyPoint.x, bodyPoint.y };
+				}
+			}
 			b2Polygon polygon;
 			if (MakePolygon(piece, polygon)) polygons.push_back(polygon);
 		}
@@ -483,6 +490,7 @@ namespace Funke {
 			def.isSensor = b2Shape_IsSensor(m_ShapeId);
 			def.enableSensorEvents = true;
 			def.enableContactEvents = b2Shape_AreContactEventsEnabled(m_ShapeId);
+			def.userData = b2Shape_GetUserData(m_ShapeId);
 			def.updateBodyMass = false;
 			for (size_t i = 0; i < extraCount; ++i) {
 				if (i < m_ExtraShapeIds.size() && b2Shape_IsValid(m_ExtraShapeIds[i])) {
@@ -499,7 +507,7 @@ namespace Funke {
 		// SetPolygon keeps the old mass; recompute it from the new pieces.
 		b2Body_ApplyMassFromShapes(m_BodyId);
 
-		m_LastAppliedScale = tr.Scale;
+		m_LastAppliedScale = GetShapeScale(tr);
 		m_LastAppliedLocalSize = m_LocalSize;
 		m_LastAppliedCenter = m_Center;
 		m_LastAppliedPoints = m_LocalPoints;
@@ -511,9 +519,7 @@ namespace Funke {
 		const Transform2DComponent* tr = TryGetTransform(scene, m_EntityHandle, context);
 		if (!tr) return;
 		RebuildPolygon(*tr);
-		if (scene.HasComponent<Rigidbody2DComponent>(m_EntityHandle)) {
-			const_cast<Rigidbody2DComponent&>(scene.GetComponent<Rigidbody2DComponent>(m_EntityHandle)).ApplyMassFromState();
-		}
+		ApplyBodyMass(scene);
 	}
 
 	void PolygonCollider2DComponent::SetPoints(const std::vector<Vec2>& localPoints, const Scene& scene) {
@@ -568,7 +574,7 @@ namespace Funke {
 		b2Polygon polygon = b2Shape_GetPolygon(m_ShapeId);
 		result.reserve(static_cast<size_t>(polygon.count));
 		for (int i = 0; i < polygon.count; ++i) {
-			result.push_back(Vec2{ polygon.vertices[i].x, polygon.vertices[i].y });
+			result.push_back(FromBodyFrame(polygon.vertices[i]));
 		}
 		return result;
 	}
@@ -580,13 +586,13 @@ namespace Funke {
 			if (b2Shape_GetType(shape) == b2_chainSegmentShape) {
 				// Stored reversed (see RebuildEdges): report each segment in the authored direction.
 				const b2Segment segment = b2Shape_GetChainSegment(shape).segment;
-				result.push_back({ Vec2{ segment.point2.x, segment.point2.y }, Vec2{ segment.point1.x, segment.point1.y } });
+				result.push_back({ FromBodyFrame(segment.point2), FromBodyFrame(segment.point1) });
 				return;
 			}
 			const b2Polygon polygon = b2Shape_GetPolygon(shape);
 			std::vector<Vec2> points;
 			points.reserve(static_cast<size_t>(polygon.count));
-			for (int i = 0; i < polygon.count; ++i) points.push_back(Vec2{ polygon.vertices[i].x, polygon.vertices[i].y });
+			for (int i = 0; i < polygon.count; ++i) points.push_back(FromBodyFrame(polygon.vertices[i]));
 			result.push_back(std::move(points));
 		};
 		add(m_ShapeId);
@@ -616,7 +622,8 @@ namespace Funke {
 	}
 
 	void PolygonCollider2DComponent::SetEnabled(bool enabled) {
-		if (!b2Body_IsValid(m_BodyId)) return;
+		// A compound part shares the owner's body; the part follows its entity's enabled state instead.
+		if (!b2Body_IsValid(m_BodyId) || IsCompoundPart()) return;
 		if (enabled)
 			b2Body_Enable(m_BodyId);
 		else
@@ -667,7 +674,7 @@ namespace Funke {
 	void PolygonCollider2DComponent::SyncWithTransform(const Scene& scene) {
 		const Transform2DComponent* tr = TryGetTransform(scene, m_EntityHandle, "SyncWithTransform");
 		if (!tr) return;
-		if (tr->Scale == m_LastAppliedScale
+		if (GetShapeScale(*tr) == m_LastAppliedScale
 			&& m_LocalSize == m_LastAppliedLocalSize
 			&& m_Center == m_LastAppliedCenter
 			&& m_LocalPoints == m_LastAppliedPoints
@@ -690,6 +697,10 @@ namespace Funke {
 
 	// Idempotent: destroy hooks fire from both Rigidbody2D and this component.
 	void PolygonCollider2DComponent::Destroy() {
+		if (IsCompoundPart()) {
+			ReleaseCompoundPart();
+			return;
+		}
 		if (!m_ChainIds.empty()) DestroyChains();
 		DestroyExtraShapes(false);
 		if (b2Shape_IsValid(m_ShapeId)) {

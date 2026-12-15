@@ -96,7 +96,7 @@ namespace {
 
 TEST_CASE("Backlog thumbnail invalidation and copy paste retain submitted GPU images"
 	* doctest::skip(std::getenv("FUNKE_TEST_PREVIEW_GPU") == nullptr)) {
-	const auto directory = std::filesystem::temp_directory_path() / ("funke_thumbnails_" + std::to_string(static_cast<uint64_t>(UUID())));
+	const auto directory = std::filesystem::temp_directory_path() / ("funke_thumbnails_" + std::to_string(static_cast<uint64_t>(Funke::UUID())));
 	std::filesystem::create_directory(directory);
 	struct Cleanup {
 		std::filesystem::path Directory;

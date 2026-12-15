@@ -7,6 +7,7 @@
 #include <Windows.h>
 #endif
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Project/PackageBuildCache.hpp"
 
 #include <algorithm>
@@ -36,10 +37,10 @@ namespace {
 
 TEST_CASE("Project package preparation skips tools when there are no packages") {
 	PackageCacheFixture fixture;
-	const auto result = Funke::FunkeProject::PrepareProjectPackages(fixture.Project, "Release");
+	const auto result = Funke::ProjectTooling::PrepareProjectPackages(fixture.Project, "Release");
 	CHECK(result.Succeeded);
 	CHECK_FALSE(std::filesystem::exists(fixture.Root / ".funke"));
-	CHECK_FALSE(Funke::FunkeProject::PrepareProjectPackages(fixture.Project, "../Release").Succeeded);
+	CHECK_FALSE(Funke::ProjectTooling::PrepareProjectPackages(fixture.Project, "../Release").Succeeded);
 }
 
 TEST_CASE("Project package input inventory detects additions deletions and same-stamp edits") {
@@ -277,7 +278,7 @@ TEST_CASE("Project package automation primes the next open and clears failed bui
 	INFO(loadError);
 	REQUIRE(loaded);
 	const std::string configuration = FunkeProject::GetActiveBuildConfiguration();
-	const auto built = FunkeProject::AutomateForProject(fixture.Project.RootDirectory, configuration);
+	const auto built = ProjectTooling::AutomateForProject(fixture.Project.RootDirectory, configuration);
 	INFO(built.Regenerate.Output);
 	INFO(built.Build.Output);
 	REQUIRE(built.Regenerate.Succeeded);
@@ -285,12 +286,12 @@ TEST_CASE("Project package automation primes the next open and clears failed bui
 	const auto cache = PackageBuildCache::CachePath(fixture.Project, configuration, "x64");
 	REQUIRE(std::filesystem::exists(cache));
 	bool invokedBuild = false;
-	const auto opened = FunkeProject::PrepareProjectPackages(fixture.Project, configuration, "x64",
+	const auto opened = ProjectTooling::PrepareProjectPackages(fixture.Project, configuration, "x64",
 		[&](float, std::string_view) { invokedBuild = true; });
 	CHECK(opened.Succeeded);
 	CHECK_FALSE(invokedBuild);
 	fixture.Write(source, "#error Expected package cache regression build failure");
-	const auto failed = FunkeProject::AutomateForProject(fixture.Project.RootDirectory, configuration);
+	const auto failed = ProjectTooling::AutomateForProject(fixture.Project.RootDirectory, configuration);
 	CHECK_FALSE(failed.Build.Succeeded);
 	CHECK_FALSE(std::filesystem::exists(cache));
 }

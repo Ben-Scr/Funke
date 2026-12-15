@@ -105,7 +105,31 @@ A package can also need [engine modules](../Engine-Core/Engine-Modules.md). Use 
 
 ### packages-lock.json
 
-The editor writes `packages-lock.json` next to `project.json` whenever packages change. It records the exact version of every loaded package and where it came from (registry URL and SHA-256, git URL, local copy or engine). Commit it: `Packages/` is not committed, and on a fresh clone the Package Manager offers **Restore locked versions**, which downloads exactly those registry releases and checks their SHA-256.
+The editor writes `packages-lock.json` next to `project.json` whenever packages change. It records the exact version of every loaded package and where it came from. Commit it: `Packages/` is not committed, and on a fresh clone the Package Manager lists the locked packages that are missing and offers **Restore locked versions**.
+
+| Source | Recorded | Restore |
+|---|---|---|
+| `registry` | `url`, `sha256` | Resolves the exact version through the Funke registry and requires the registry's SHA-256 to match the lock. |
+| `git` | `url` (credentials removed), `commit` (full id), `ref` (branch, informational) | Fetches exactly that commit into a staging folder and checks it out detached. A newer branch head is never used. |
+| `local` | `path` (relative to the project when the folder is inside it, otherwise absolute), `contentSha256` | Copies the folder only when its contents still hash to `contentSha256`. |
+| `engine` | — | Ships with the engine; nothing to restore. |
+
+```json
+"Game.Tiles": { "version": "1.2.0", "source": "git", "url": "https://github.com/owner/tiles.git",
+  "commit": "3f1c…40 hex digits…", "ref": "main", "dependencies": [] },
+"Game.Shared": { "version": "0.4.0", "source": "local", "path": "../Shared/Game.Shared",
+  "contentSha256": "9b07…64 hex digits…", "dependencies": [] }
+```
+
+- The content hash covers every file's relative path and bytes; `.git`, `.vs`, `obj` and `bin-int` folders are skipped. Other build outputs (`Bin/`) count.
+- User names, passwords and tokens in an `https://` URL are never written to the lock. Private repositories need git access on the restoring machine (credential manager or SSH key); restore never prompts.
+- The lock follows what is installed: when a git package's checkout under `Packages/` moves to another commit (for example after `git pull` in that folder), the next lock write records the new commit.
+- Restore runs as one transaction with the registry downloads. Every git and local package is fetched or copied into `.funke/restore-staging/` and checked (commit, content hash, package name and version) before any of them moves into `Packages/`. If one fails — offline, no access, a commit that no longer exists, a version that does not match, changed local contents — nothing is installed, registry downloads of the same restore are removed again, and the error names the package and the cause. A later build or load failure rolls the restored packages back like a registry update. An existing folder in `Packages/` is never overwritten.
+- A package that cannot be restored stays listed as missing with the step to take, and is never replaced by another source: a local folder that is not on this machine (make it available at the recorded path or copy exactly that version into `Packages/<Name>`), a lock without a commit or hash (written by an older Funke: install the package again, which records them), or another source.
+- Restore keeps the original lockfile through the package rebuild. This preserves pins for local folders still unavailable on the restoring machine. The editor command `package.restore` invokes the same handler. Poll `package.status` for the result.
+- On 14 December 2026 a Windows editor sandbox displayed both the pinned Git commit and the recovery instructions for a missing local folder. Restore installed 1.0.0 even though the branch pointed to 1.1.0. A second sandbox with modified local contents rejected the transaction and left both packages uninstalled. Both retained the original lockfile.
+- Windows editor acceptance on 14 December 2026 used an isolated project and a bare Git repository. The In Project banner showed the pinned commit and the absent folder with recovery instructions. The editor restored 1.0.0 while the branch pointed at 1.1.0 and kept both pins. In a second project, changed local contents caused the two-package operation to fail with neither package installed.
+- The file keeps `lockVersion` 1. The new fields are optional: older editors still read the file, but drop them when they rewrite it.
 
 ---
 
@@ -133,11 +157,17 @@ The runtime side is `Funke-Engine/src/Core/PackageHost.{hpp,cpp}`:
 - Each loaded DLL is queried for **`FunkePackage_OnLoad`** (called now) and optionally **`FunkePackage_OnUnload`** (called at shutdown). Both are plain C entry points.
 - **`PackageHost::UnloadAll()`** — runs `FunkePackage_OnUnload` and frees modules in reverse order at shutdown.
 
-Before loading, PackageHost validates the adjacent `.funkeabi` file. A `native`
-package records the SHA-256 fingerprint of the exact `Funke-Engine.dll` it linked;
+Before loading, PackageHost reads the library's PE/ELF/Mach-O header and refuses a
+binary built for another OS or CPU (for example a 32-bit x86 DLL in the x64 editor),
+naming the platform build it expects. It then validates the adjacent `.funkeabi` file. A `native`
+package records the SHA-256 fingerprint of the exact engine library it linked
+(`Funke-Engine.dll`, `libFunke-Engine.so` or `libFunke-Engine.dylib`);
 a missing or different fingerprint is rejected with rebuild guidance before any
 package code can run. `native_standalone` records an engine-independent boundary.
 Keep the sidecar with the DLL whenever package binaries are copied or shipped.
+The fingerprint is enforced on Windows, Linux and macOS desktop; Android, iOS and Web
+link package layers statically and check only the architecture. Tested upgrade directions are listed in the
+[release compatibility contract](../Reference/Release-Compatibility.md).
 
 When the editor opens a project, it first checks every source package under
 `<project>/Packages/` that has a native layer. If none of its builds (workspace

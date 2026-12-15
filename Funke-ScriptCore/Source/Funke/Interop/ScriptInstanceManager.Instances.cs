@@ -260,35 +260,35 @@ internal static partial class ScriptInstanceManager
     }
 
     [UnmanagedCallersOnly]
-    public static void InvokeCollisionEnter2D(int handle, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, float contactPointX, float contactPointY)
+    public static void InvokeCollisionEnter2D(int handle, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, float contactPointX, float contactPointY, ulong selfColliderId, ulong otherColliderId)
     {
-        InvokeCollision2D(handle, selfEntityId, otherEntityId, entityAId, entityBId, new Vector2(contactPointX, contactPointY), CollisionPhase.Enter);
+        InvokeCollision2D(handle, selfEntityId, otherEntityId, entityAId, entityBId, new Vector2(contactPointX, contactPointY), CollisionPhase.Enter, selfColliderId, otherColliderId);
     }
 
     [UnmanagedCallersOnly]
-    public static void InvokeCollisionStay2D(int handle, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, float contactPointX, float contactPointY)
+    public static void InvokeCollisionStay2D(int handle, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, float contactPointX, float contactPointY, ulong selfColliderId, ulong otherColliderId)
     {
-        InvokeCollision2D(handle, selfEntityId, otherEntityId, entityAId, entityBId, new Vector2(contactPointX, contactPointY), CollisionPhase.Stay);
+        InvokeCollision2D(handle, selfEntityId, otherEntityId, entityAId, entityBId, new Vector2(contactPointX, contactPointY), CollisionPhase.Stay, selfColliderId, otherColliderId);
     }
 
     [UnmanagedCallersOnly]
-    public static void InvokeCollisionExit2D(int handle, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, float contactPointX, float contactPointY)
+    public static void InvokeCollisionExit2D(int handle, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, float contactPointX, float contactPointY, ulong selfColliderId, ulong otherColliderId)
     {
-        InvokeCollision2D(handle, selfEntityId, otherEntityId, entityAId, entityBId, new Vector2(contactPointX, contactPointY), CollisionPhase.Exit);
+        InvokeCollision2D(handle, selfEntityId, otherEntityId, entityAId, entityBId, new Vector2(contactPointX, contactPointY), CollisionPhase.Exit, selfColliderId, otherColliderId);
     }
 
     private enum CollisionPhase { Enter, Stay, Exit }
 
     // phase matches the native CollisionDispatchPhase: 0 = Enter, 1 = Stay, 2 = Exit.
     [UnmanagedCallersOnly]
-    public static void InvokeTrigger2D(int handle, int phase, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId)
+    public static void InvokeTrigger2D(int handle, int phase, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, ulong selfColliderId, ulong otherColliderId)
     {
         if (!s_Instances.TryGetValue(handle, out var data)) return;
 
         var collisionPhase = (CollisionPhase)phase;
         try
         {
-            var collision = new Collision2D(selfEntityId, otherEntityId, entityAId, entityBId, Vector2.Zero, isTrigger: true);
+            var collision = new Collision2D(selfEntityId, otherEntityId, entityAId, entityBId, Vector2.Zero, isTrigger: true, selfColliderId, otherColliderId);
             if (collisionPhase == CollisionPhase.Enter)
                 data.Instance.OnTriggerEnter2D(collision);
             else if (collisionPhase == CollisionPhase.Stay)
@@ -346,13 +346,14 @@ internal static partial class ScriptInstanceManager
         }
     }
 
-    private static void InvokeCollision2D(int handle, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, Vector2 contactPoint, CollisionPhase phase)
+    private static void InvokeCollision2D(int handle, ulong selfEntityId, ulong otherEntityId, ulong entityAId, ulong entityBId, Vector2 contactPoint, CollisionPhase phase,
+        ulong selfColliderId, ulong otherColliderId)
     {
         if (!s_Instances.TryGetValue(handle, out var data)) return;
 
         try
         {
-            var collision = new Collision2D(selfEntityId, otherEntityId, entityAId, entityBId, contactPoint);
+            var collision = new Collision2D(selfEntityId, otherEntityId, entityAId, entityBId, contactPoint, false, selfColliderId, otherColliderId);
             if (phase == CollisionPhase.Enter)
                 data.Instance.OnCollisionEnter2D(collision);
             else if (phase == CollisionPhase.Stay)

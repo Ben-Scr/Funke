@@ -504,6 +504,59 @@ namespace Funke {
 #endif
 	}
 
+	void AnimatorRuntime::QueueRootMotion(Scene& scene, float nextFadeBefore, float seconds) {
+#if FUNKE_WITH_3D
+		if (!m_HasModelClips || m_Rig == entt::null || !m_RigData || m_Layers.empty()) return;
+		auto* renderer = scene.GetRegistry().try_get<SkinnedMeshRendererComponent>(m_Rig);
+		if (!renderer || !renderer->DeliversRootMotion()) return;
+		const SkinnedMeshData& data = *m_RigData;
+		const int node = SkeletalAnimation::ResolveRootMotionNode(data, renderer->RootMotionBone);
+		const uint8_t axes = renderer->GetRootMotionAxes();
+		const Layer& base = m_Layers[0];
+		const AnimatorStateMachine& machine = MachineOf(base);
+		// The windows hold the unwrapped state time each state covered, so loops add cycles instead of jumping back and
+		// a Play / CrossFade from script (a jump of the play head) adds nothing.
+		const std::vector<AnimatorPlaybackWindow>& windows = machine.GetLastWindows();
+		// The crossfade target's weight over this step (it may have finished during it).
+		const float nextFadeAfter = machine.IsInTransition() ? machine.GetTransitionProgress() : 1.0f;
+		const float nextWeight = 0.5f * (nextFadeBefore + nextFadeAfter);
+		RootMotionDelta total;
+		float totalWeight = 0.0f;
+		for (size_t w = 0; w < windows.size(); ++w) {
+			const float windowWeight = windows.size() == 1 ? 1.0f : (w == 0 ? 1.0f - nextWeight : nextWeight);
+			const int state = windows[w].State;
+			if (!(windowWeight > 0.0f) || state < 0 || static_cast<size_t>(state) >= base.Slots.size() || static_cast<size_t>(state) >= base.Infos.size()) continue;
+			const StateSlots slots = base.Slots[static_cast<size_t>(state)];
+			const bool blendTree = IsBlendTree(base, state);
+			const uint32_t count = blendTree ? slots.Count : std::min<uint32_t>(slots.Count, 1u);
+			for (uint32_t m = 0; m < count; ++m) {
+				const size_t slot = slots.Begin + m;
+				if (slot >= m_SlotModelClip.size() || m_SlotModelClip[slot] < 0) continue;
+				const float weight = windowWeight * (blendTree ? m_SlotWeights[slot] : 1.0f);
+				if (!(weight > 0.0f)) continue;
+				// A blend tree's clock is normalized: each motion plays the same fraction of its own clip.
+				const float scale = blendTree ? std::max(m_SlotLength[slot], 0.0f) : 1.0f;
+				const RootMotionDelta motion = SkeletalAnimation::ClipRootMotion(data, m_SlotModelClip[slot], node, axes,
+					windows[w].From * scale, windows[w].To * scale, base.Infos[static_cast<size_t>(state)].Loop);
+				total.Translation += weight * motion.Translation;
+				total.Yaw += weight * motion.Yaw;
+				totalWeight += weight;
+			}
+		}
+		// Normalized like the rig pose: states without model clips don't slow the motion down.
+		if (totalWeight > 0.0f) {
+			total.Translation /= totalWeight;
+			total.Yaw /= totalWeight;
+			renderer->PendingRootMotion.Append(total);
+		}
+		renderer->PendingRootMotionTime += seconds;
+#else
+		(void)scene;
+		(void)nextFadeBefore;
+		(void)seconds;
+#endif
+	}
+
 	// ── Diagnostics ──────────────────────────────────────────────────
 
 	void AnimatorRuntime::ReportModelClipProblems(const std::string& ownerName) {
@@ -727,15 +780,17 @@ namespace Funke {
 
 	// ── Playback ─────────────────────────────────────────────────────
 
-	void AnimatorRuntime::Update(Scene& scene, Entity owner, float dt, bool fireEvents, bool writePose) {
+	void AnimatorRuntime::Update(Scene& scene, Entity owner, float dt, bool fireEvents, bool writePose, float playbackSeconds) {
 		if (!m_Controller) return;
 		// Model clip lengths (and so exit times) need the rig before the clocks advance.
 		SyncRig(scene, owner);
 		// Clock rates and layer weights follow the parameters the scripts set since the last frame.
 		RefreshLayerWeights();
 		if (m_HasBlendTrees) RefreshBlendTrees();
+		const float fadeBefore = m_Machine.IsInTransition() ? m_Machine.GetTransitionProgress() : 0.0f;
 		// The base layer first: a trigger it consumes is gone for the layers above.
 		for (Layer& layer : m_Layers) MachineOf(layer).Update(*layer.Graph, layer.Infos, dt);
+		QueueRootMotion(scene, fadeBefore, playbackSeconds < 0.0f ? std::abs(dt) : playbackSeconds);
 		if (writePose) Apply(scene, owner);
 		if (fireEvents) FireEvents(scene, owner);
 	}

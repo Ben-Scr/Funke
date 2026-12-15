@@ -53,7 +53,7 @@ project "Funke-Editor"
     -- ImGuiContextLayer.cpp `#includes "Gui/ImGuiImplWebGPU.hpp"` via
     -- the engine include path and links the FUNKE_API exports.
 
-    UseDependencySet(Dependency.EditorRuntimeCommon)
+    UseDependencySet(Dependency.ToolingCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()

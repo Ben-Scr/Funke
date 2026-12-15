@@ -8,6 +8,7 @@ namespace Funke {
 	// Hybrid inspectors: call PropertyDrawer::DrawAll first, then append extras (texture preview, runtime read-outs) that don't fit the declarative property model.
 	void DrawSpriteRendererInspector(std::span<const Entity> entities);
 	void DrawTransform2DInspector(std::span<const Entity> entities);
+	void DrawPostProcessingInspector(std::span<const Entity> entities);
 	void DrawCamera2DInspector(std::span<const Entity> entities);
 
 	// Hybrid inspector: declarative particle fields plus a texture preview.

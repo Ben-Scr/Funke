@@ -16,7 +16,7 @@ struct SDL_Window;
 
 namespace Funke::WebGPUBackend {
 
-	// ── Frame lifecycle (defined in Backend/WebGPUApi.cpp) ───────────────────
+	// ── Frame lifecycle (defined in WebGPUApiFrame.cpp) ───────────────────
 
 	// Submit the frame and present; issues a touch-clear when nothing was rendered so the swap chain still advances.
 	void Present();
@@ -88,6 +88,8 @@ namespace Funke::WebGPUBackend {
 	FramebufferLookup LookupFramebufferByFboId(uint32_t fboBackendId);
 	// Depth-only view for post effects; never sample the combined depth/stencil attachment view.
 	wgpu::TextureView LookupFramebufferDepthSampleView(uint32_t fboBackendId);
+	// Same view, found by the Framebuffer's depth attachment view (CurrentTargetInfo::DepthView); null for other views.
+	wgpu::TextureView LookupFramebufferDepthSampleViewForAttachment(const wgpu::TextureView& depthView);
 
 	// colorTextureViewPtr IS a WGPUTextureView pointer; non-ImGui consumers use this to get the wgpu wrapper back.
 	wgpu::TextureView LookupFramebufferColorViewByTextureId(uint64_t colorTextureViewPtr);
@@ -110,7 +112,7 @@ namespace Funke::WebGPUBackend {
 
 	wgpu::TextureView LookupFontAtlas(unsigned atlasId);
 
-	// ── Render-pass plumbing (defined in Backend/WebGPUApi.cpp) ──────────────
+	// ── Render-pass plumbing (defined in WebGPUApiFrame.cpp) ──────────────
 
 	struct CurrentTargetInfo {
 		wgpu::TextureView   ColorView;

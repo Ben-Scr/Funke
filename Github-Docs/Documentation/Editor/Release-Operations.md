@@ -10,6 +10,8 @@ Protect the default branch from deletion and force pushes. Require `windows-buil
 
 The version in `Version.props`, the exact `CHANGELOG.md` heading and the planned `v<version>` tag must agree. Use the full commit identity in release records. Local uncommitted changes are not part of a CI artifact.
 
+The release notes link the [release compatibility contract](../Reference/Release-Compatibility.md) and its machine-readable [matrix](../Reference/Release-Compatibility-Matrix.json). Review the matrix for every version bump: set its `engineVersion` to the new version only after its cases still hold (the engine test `Release compatibility matrix cases hold` fails until then), and add a case for every allowed or refused upgrade direction the notes mention.
+
 ## Signing setup
 
 In GitHub Settings → Environments, configure `windows-release-signing` and `macos-release-signing` before provisioning credentials. For each environment, choose **Selected branches and tags**, add a **Tag** rule for `v*`, and leave the branch allowlist empty. Require release-owner approval. Use an active tag creation ruleset to limit who may create `refs/tags/v*`, alongside the existing update and deletion rules.
@@ -20,7 +22,7 @@ CI checks the tag against the checked-out commit, `Version.props` and the change
 
 ### Windows: choose a supported signing provider first
 
-The current Windows CI imports `FUNKE_SIGNING_CERTIFICATE_BASE64` as a PFX and reads its password from `FUNKE_SIGNING_CERTIFICATE_PASSWORD`. `FUNKE_SIGNING_TIMESTAMP_URL` is a repository variable for an RFC 3161 timestamp endpoint. The packaging scripts also support `-SigningCertificateThumbprint` with an accessible private key in the Windows certificate store, but the hosted CI currently selects the PFX path only.
+The current Windows CI imports `FUNKE_SIGNING_CERTIFICATE_BASE64` as a PFX and reads its password from `FUNKE_SIGNING_CERTIFICATE_PASSWORD`. `FUNKE_SIGNING_TIMESTAMP_URL` is a repository variable for an RFC 3161 timestamp endpoint. `FUNKE_SIGNING_PUBLISHER` is a required variable holding the signing certificate's common name: a signed tag run stops with `Release signing is blocked` without it, and the final bundle ZIP and the final setup are verified against that publisher with `VerifyRelease.ps1 -RequireSignature`. The packaging scripts also support `-SigningCertificateThumbprint` with an accessible private key in the Windows certificate store, but the hosted CI currently selects the PFX path only.
 
 This is not a complete onboarding solution for a new public certificate. Public code-signing keys are normally held in hardware or by a remote signing service; a certificate-only `.cer` is not an exportable PFX private key. Provider integration must cover the engine binaries, setup, Inno's uninstaller and the detached CMS checksum signature. Do not replace these requirements with a self-signed certificate or disable the release verification gates. See [Microsoft's signing options](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) and [DigiCert's key storage requirements](https://knowledge.digicert.com/general-information/private-keys).
 
@@ -69,6 +71,33 @@ Gates added or fixed in this pass:
 - `VerifyRelease.ps1` and `BuildWindows.ps1` loaded `System.Security.Cryptography.Pkcs`, which does not exist in Windows PowerShell 5.1. On that host, every detached checksum signature failed to verify, and a signed bundle could not be created locally. Both scripts now fall back to `System.Security`. CI uses PowerShell 7 and was not affected.
 - `verify_windows_release.ps1 -RequireSigned` also requires a timestamp on every first-party binary. When the signer is known, it also checks the signer thumbprint. `BuildWindows.ps1` now uses the same default timestamp URL as `BuildInstaller.ps1`. Before this change, signed engine binaries were not timestamped unless `FUNKE_SIGNING_TIMESTAMP_URL` was set, so their signatures would have become invalid when the certificate expired.
 - Regression tests: `scripts/ci/test_release_scripts.py` (`ReleaseSignatureVerificationTests`, which use real signtool signatures under both PowerShell hosts when available), `scripts/ci/test_release_policy.py` and `scripts/ci/test_windows_pe_policy.py`. For macOS, `scripts/ci/test_macos_installer.py` covers the fail-closed paths of `signing.py` and `BuildMacInstaller.py` with mocked tools. These paths are: required signing without secrets, identities other than Developer ID Application, invalid Base64 or missing `GITHUB_ENV` with cleanup, use outside macOS, notarization preconditions, hardened runtime with timestamp, and a missing or rejected notary status.
+
+#### Re-verification on 14 December 2026
+
+Windows 11 x64, Windows PowerShell 5.1, signtool 10.0.26100.0, at `bd62b08e` with uncommitted changes. This run used a throwaway self-signed code-signing certificate created with `New-SelfSignedCertificate -Type CodeSigningCert -CertStoreLocation Cert:\CurrentUser\My -KeyExportPolicy NonExportable` (`CN=Funke QAL-012 Throwaway (untrusted)`, thumbprint `0A9DAF37D46ED0976A2E4E0A64BDAC6DDEF0ED4C`, valid two hours). Nothing was added to a Root or TrustedPublisher store. The cmdlet also placed a public copy in `CurrentUser\CA`; both copies and the key were deleted after the run, and a final check found the thumbprint in none of `My`, `CA`, `Root` or `TrustedPublisher`. The signed test file was a copy of `funke.exe` renamed to `FunkeSetup-0.0.0-Windows-x64.exe`.
+
+| Command | Result |
+| --- | --- |
+| `VerifyRelease.ps1` on the local `FunkeSetup-2026.1.0-beta.1-Windows-x64.exe` (SHA-256 `4cea1d4bb0363c779bf7d9468b4893f0543c5ba837b4677746f04b7f5dfffa8e`, Authenticode `NotSigned`) | Exit 0, `signature: UNSIGNED test artifact (checksum only)` |
+| Same, `-RequireSignature` | Exit 1, `Release signing is blocked: -RequireSignature needs -ExpectedPublisher or -ExpectedSignerThumbprint …` |
+| Same, `-RequireSignature -ExpectedPublisher 'Funke Release'` | Exit 1, `Authenticode signature is required but the release artifact is unsigned.` |
+| `SignInstaller.ps1` without `FUNKE_INSTALLER_SIGN_*` | Exit 1, `No installer signing certificate was configured.`; the file stays `NotSigned` |
+| `SignInstaller.ps1` with both a PFX path and a thumbprint, or an unknown thumbprint | Exit 1, `… path or thumbprint, not both.` / `… not found in the My certificate stores.` |
+| `SignInstaller.ps1` with the throwaway thumbprint, no timestamp | signtool signs, then `signtool verify /pa` fails: exit 1, `Installer signature verification failed (signtool exit code 1).` The file is left with Authenticode status `UnknownError` (untrusted root), SHA-256 `65649d32d70b0dac0b64396511d7f5fcb71ebbd4df0c23f12c0502ad6c774ebc` |
+| `VerifyRelease.ps1` on that copy | Exit 0 with a warning, `signature: untrusted Authenticode (UnknownError)` |
+| Same, `-RequireSignature` with `-ExpectedSignerThumbprint 0A9DAF37…` | Exit 1, `Authenticode signature is not trusted for a public release (UnknownError)` |
+| Same, `-ExpectedPublisher 'Funke Release'` | Exit 1, `Authenticode signer 'Funke QAL-012 Throwaway (untrusted)' is not the expected publisher 'Funke Release'.` |
+| Byte 0x1000 XOR 0xFF after signing, fresh `.sha256` (SHA-256 `0eeeb355fa2852a37d87beba8702156497b1e2f2a206acc0537e429085bbede5`) | Authenticode `HashMismatch`; `VerifyRelease.ps1` exit 1, `… the release artifact was modified after signing.`; `signtool verify /pa` exit 1 |
+| Same tampered file with the original `.sha256` | Exit 1, `Release archive SHA-256 mismatch.` |
+| `python -m unittest test_release_scripts` (in `scripts/ci`) | 45 tests OK, including `ReleaseSignatureVerificationTests` under both PowerShell hosts |
+| `python -m unittest scripts.ci.test_macos_installer scripts.ci.test_release_policy scripts.ci.test_github_release` (repo root) | 53 tests OK |
+
+Gates added in this pass:
+
+- `VerifyRelease.ps1 -RequireSignature` needs a pinned signer (`-ExpectedPublisher` or `-ExpectedSignerThumbprint`). Before, any certificate trusted on the verifying machine passed, including a developer's locally trusted test certificate.
+- CI ran `VerifyRelease.ps1` only on the bundle ZIP. The final setup was checked only by `BuildInstaller.ps1` for status `Valid`, without timestamp or publisher. The Windows job now runs `VerifyRelease.ps1` on the final setup after the installer smoke test and before the upload, with `-RequireSignature` and the publisher for signed tags. Both verify steps pin `FUNKE_SIGNING_PUBLISHER`, which signed tags now require. `test_ci_verifies_the_final_bundle_and_installer_against_the_pinned_publisher` keeps these steps in place.
+
+macOS was checked by reading `installer/macos/signing.py` and `scripts/BuildMacInstaller.py` and running their unit tests: required signing without secrets, partial secrets and non-Developer-ID identities fail before any keychain change; a tag that requires signing forces `--require-signing`, which fails before output without an identity and notary profile; every Mach-O is signed with `--options runtime --timestamp` and the app with `codesign --verify --deep --strict`; a notary status other than `Accepted` is fatal; the app is stapled, validated and assessed with `spctl --assess --type execute`; the DMG is signed, notarized, stapled and validated; `prepare_github_release.py` refuses a DMG manifest without `signed` and `notarized` for a tag that requires signing. `codesign`, `notarytool`, `stapler` and `spctl` could not run here. The DMG itself gets no `spctl --assess --type open` check; add one when a notarized DMG can be tested.
 
 **Still blocked:**
 

@@ -161,6 +161,44 @@ TEST_CASE("EditorDockLayout restores optional tabs order and selection when swit
 	verify(restarted);
 }
 
+TEST_CASE("EditorDockLayout preserves the selected tab after startup splash frames") {
+	const char* selected = nullptr;
+	SUBCASE("Project selected with Animation open") { selected = "Project"; }
+	SUBCASE("Animation deliberately selected") { selected = "Animation"; }
+	REQUIRE(selected != nullptr);
+
+	std::string saved;
+	{
+		HeadlessImGui imgui;
+		imgui.OptionalWindows["Animation"] = true;
+		imgui.Frame("Dockspace", BuildDefaultWhenUndocked);
+		imgui.Frame("Dockspace");
+		ImGui::SetWindowFocus(selected);
+		imgui.Frame("Dockspace");
+		imgui.Frame("Dockspace");
+		REQUIRE(NodeOf("Project") != nullptr);
+		REQUIRE(NodeOf("Project")->SelectedTabId == ImGui::FindWindowByName(selected)->TabId);
+		saved = ImGui::SaveIniSettingsToMemory();
+	}
+
+	HeadlessImGui restarted;
+	ImGui::LoadIniSettingsFromMemory(saved.c_str(), saved.size());
+	// The splash renders before the editor submits its dockspace and panels.
+	for (int i = 0; i < 5; ++i) {
+		ImGui::NewFrame();
+		ImGui::Begin("Splash", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+		ImGui::End();
+		ImGui::EndFrame();
+	}
+	for (int i = 0; i < 5; ++i) restarted.Frame("Dockspace", BuildDefaultWhenUndocked);
+	ImGuiDockNode* node = NodeOf("Project");
+	REQUIRE(node != nullptr);
+	REQUIRE(node == NodeOf("Animation"));
+	CHECK(node->SelectedTabId == ImGui::FindWindowByName(selected)->TabId);
+	REQUIRE(node->VisibleWindow != nullptr);
+	CHECK(node->VisibleWindow->TabId == ImGui::FindWindowByName(selected)->TabId);
+}
+
 TEST_CASE("EditorDockLayout visibility remains compatible with old presets and survives editor detach") {
 	HeadlessImGui imgui;
 	imgui.OptionalWindows = { { "Animation", true }, { "Project Settings", false }, { "ScriptWindow_My.Tool", true } };
@@ -373,7 +411,7 @@ TEST_CASE("Editor window icons use generated textures without loading during mea
 	const ImU32 tint = IM_COL32(80, 120, 160, 90);
 	EditorWindowIcons::Draw("Log", list, ImVec2(20, 30), 15.5f, tint);
 	CHECK(requests == 1);
-	CHECK(requested == "ui_log");
+	CHECK(requested == "terminal");
 	CHECK(requestedSize == 16);
 	REQUIRE(list->VtxBuffer.Size == firstVertex + 4);
 	CHECK(list->VtxBuffer[firstVertex].col == tint);

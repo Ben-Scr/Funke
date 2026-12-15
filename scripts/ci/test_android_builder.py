@@ -318,6 +318,34 @@ class ManifestOptionTests(unittest.TestCase):
         self.assertIn("android.permission.READ_MEDIA_AUDIO", names)
         self.assertIn("FunkeAudioService", self.build._services(self.request(notifications="true", backgroundAudio="true")))
 
+    def test_location_and_biometrics_declare_their_permissions(self) -> None:
+        self.assertEqual(self.permissions(location="precise"),
+                         ["android.permission.ACCESS_FINE_LOCATION", "android.permission.ACCESS_COARSE_LOCATION"])
+        self.assertEqual(self.permissions(location="true"), self.permissions(location="precise"))
+        self.assertEqual(self.permissions(location="approximate"), ["android.permission.ACCESS_COARSE_LOCATION"])
+        self.assertEqual(self.permissions(location="false", biometrics="true"), ["android.permission.USE_BIOMETRIC"])
+        with self.assertRaises(self.build.BuilderError):
+            self.permissions(location="everywhere")
+
+    def test_template_declares_the_request_activities_provider_and_speech_query(self) -> None:
+        template = (REPO_ROOT / "platforms" / "Funke.Platform.Android" / "Template" / "AndroidManifest.xml").read_text(encoding="utf-8")
+        for placeholder in ("@ICON_ATTRIBUTE@", "@ACTIVITY_THEME@", "@PERMISSIONS@", "@DEEP_LINKS@", "@SERVICES@"):
+            template = template.replace(placeholder, "")
+        for placeholder in ("@APP_ID@", "@VERSION_CODE@", "@VERSION_NAME@", "@MIN_SDK@", "@TARGET_SDK@", "@APP_NAME@", "@ORIENTATION@"):
+            template = template.replace(placeholder, "x")
+        manifest = ET.fromstring(template)
+        application = manifest.find("application")
+        activities = {a.get(f"{ANDROID}name"): a for a in application.findall("activity")}
+        for name in ("dev.funke.player.FunkeRequestActivity", "dev.funke.player.FunkeWebActivity"):
+            self.assertEqual(activities[name].get(f"{ANDROID}exported"), "false")
+        provider = application.find("provider")
+        self.assertEqual(provider.get(f"{ANDROID}name"), "dev.funke.player.FunkeFileProvider")
+        self.assertEqual(provider.get(f"{ANDROID}authorities"), "x.funke.files")
+        self.assertEqual(provider.get(f"{ANDROID}exported"), "false")
+        self.assertEqual(provider.get(f"{ANDROID}grantUriPermissions"), "true")
+        actions = [a.get(f"{ANDROID}name") for a in manifest.find("queries").iter("action")]
+        self.assertEqual(actions, ["android.intent.action.TTS_SERVICE"])
+
     def filters(self, option: str) -> list[ET.Element]:
         text = self.build._deep_link_filters(option)
         return list(ET.fromstring(f'<activity xmlns:android="http://schemas.android.com/apk/res/android">{text}</activity>'))
@@ -345,6 +373,57 @@ class ManifestOptionTests(unittest.TestCase):
         for option in ("Kompass", "kompass://checkin?day=1", "https", "https://", "2fa://x", "kompass://host:80"):
             with self.subTest(option=option), self.assertRaises(self.build.BuilderError):
                 self.build._deep_link_filters(option)
+
+    def launch_background(self, project: dict | str) -> str | None:
+        with tempfile.TemporaryDirectory() as tmp:
+            text = project if isinstance(project, str) else json.dumps(project)
+            (Path(tmp) / "project.json").write_text(text, encoding="utf-8")
+            return self.build._launch_background(Path(tmp))
+
+    def test_launch_screen_takes_the_splash_background(self) -> None:
+        light = {"splashScreen": {"enabled": True, "backgroundR": 0.945, "backgroundG": 0.96, "backgroundB": 0.976}}
+        self.assertEqual(self.launch_background(light), "#FFF1F5F9")
+        # project.json written before the splash fields existed: the engine's default splash colour.
+        self.assertEqual(self.launch_background({}), "#FF0D0D12")
+        self.assertIsNone(self.launch_background({"splashScreen": {"enabled": False, "backgroundR": 1}}))
+        self.assertIsNone(self.launch_background("not json"))
+
+    def test_launch_theme_sets_the_window_and_android_12_splash_background(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res = Path(tmp)
+            self.build._write_launch_theme("#FFFFFFFF", res)
+            base = ET.parse(res / "values" / "funke_launch.xml").getroot()
+            v31 = ET.parse(res / "values-v31" / "funke_launch.xml").getroot()
+        self.assertEqual(base.find("color").text, "#FFFFFFFF")
+        for root, items in ((base, {"android:windowBackground"}),
+                            (v31, {"android:windowBackground", "android:windowSplashScreenBackground"})):
+            style = root.find("style")
+            self.assertEqual(style.get("name"), self.build.LAUNCH_THEME)
+            self.assertEqual({item.get("name") for item in style}, items)
+            self.assertTrue(all(item.text == "@color/funke_launch_background" for item in style))
+
+    def test_a_transparent_icon_that_would_vanish_gets_a_plate_on_the_launch_screen(self) -> None:
+        plate = self.build._launch_icon_plate
+        # White default logo, transparent background, on a white or light launch screen: dark plate.
+        self.assertEqual(plate("#00000000", "#FFF4F4F4", "#FFFFFFFF"), self.build.DARK_ICON_PLATE)
+        self.assertEqual(plate("#00000000", "#FFF4F4F4", "#FFF1F5F9"), self.build.DARK_ICON_PLATE)
+        # Dark logo on a dark launch screen: white plate.
+        self.assertEqual(plate("#00000000", "#FF202020", "#FF0D0D12"), "#FFFFFFFF")
+        # Enough contrast already, or the icon brings its own background: no plate.
+        self.assertIsNone(plate("#00000000", "#FFF4F4F4", "#FF0D0D12"))
+        self.assertIsNone(plate("#FFFFFFFF", "#FFF4F4F4", "#FFFFFFFF"))
+
+    def test_launch_theme_sets_the_icon_plate_only_on_android_12(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            res = Path(tmp)
+            self.build._write_launch_theme("#FFFFFFFF", res, "#FF1F2229")
+            base = ET.parse(res / "values" / "funke_launch.xml").getroot()
+            v31 = ET.parse(res / "values-v31" / "funke_launch.xml").getroot()
+        colors = {c.get("name"): c.text for c in base.findall("color")}
+        self.assertEqual(colors["funke_launch_icon_plate"], "#FF1F2229")
+        self.assertNotIn("android:windowSplashScreenIconBackgroundColor", {i.get("name") for i in base.find("style")})
+        items = {i.get("name"): i.text for i in v31.find("style")}
+        self.assertEqual(items["android:windowSplashScreenIconBackgroundColor"], "@color/funke_launch_icon_plate")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 // Builds the adaptive launcher icon layers from the game's square app icon: AdaptiveIcon <icon.png> <res-dir>.
 // Runs as a single-file source program on the build's JDK, so the builder needs no Python imaging library.
-// Prints "background=#AARRGGBB": the icon's border colour when the border is opaque, else fully transparent.
+// Prints "background=#AARRGGBB": the icon's border colour when the border is opaque, else fully transparent;
+// and "foreground=#AARRGGBB": the mean colour of its opaque pixels.
 
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
@@ -38,7 +39,21 @@ public final class AdaptiveIcon {
             if (!dir.isDirectory() && !dir.mkdirs()) throw new IllegalStateException("cannot create " + dir);
             ImageIO.write(convert(canvas, BufferedImage.TYPE_INT_ARGB), "png", new File(dir, "ic_launcher_foreground.png"));
         }
-        System.out.println(String.format("background=#%08X", borderColor(convert(source, BufferedImage.TYPE_INT_ARGB))));
+        BufferedImage argb = convert(source, BufferedImage.TYPE_INT_ARGB);
+        System.out.println(String.format("background=#%08X", borderColor(argb)));
+        System.out.println(String.format("foreground=#%08X", averageColor(argb)));
+    }
+
+    // Mean colour of the mostly opaque pixels: what the icon looks like at a glance on the launch screen.
+    private static int averageColor(BufferedImage image) {
+        long r = 0, g = 0, b = 0, opaque = 0;
+        for (int y = 0; y < image.getHeight(); ++y) for (int x = 0; x < image.getWidth(); ++x) {
+            int argb = image.getRGB(x, y);
+            if ((argb >>> 24) < 128) continue;
+            r += (argb >> 16) & 0xFF; g += (argb >> 8) & 0xFF; b += argb & 0xFF; ++opaque;
+        }
+        if (opaque == 0) return 0;
+        return 0xFF000000 | (int) (r / opaque) << 16 | (int) (g / opaque) << 8 | (int) (b / opaque);
     }
 
     // Upscaling goes through whole-number nearest-neighbour first so pixel-art icons keep an even grid;

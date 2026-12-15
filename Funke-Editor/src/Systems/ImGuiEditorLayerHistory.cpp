@@ -3,6 +3,10 @@
 #include "Gui/EditorUI.hpp"
 #include "Gui/EditorShortcuts.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scene/SceneExtensions.hpp"
+#include "Project/ProjectManager.hpp"
+#include "Serialization/FileStamp.hpp"
+#include "Serialization/SceneSerializer.hpp"
 #include "Undo/InspectorUndoRecorder.hpp"
 
 namespace Funke {
@@ -39,7 +43,68 @@ namespace Funke {
 		ShowHistoryStatus("Undo/redo history ended", detail + "\nReopening starts a new history.");
 	}
 
-	void ImGuiEditorLayer::PerformUndoRedo(Scene& scene, bool redo) {
+	void ImGuiEditorLayer::BindSceneEditing() {
+		using namespace SceneExtensions;
+		auto& service = Editor();
+		service.Host = this;
+		service.Context = [](void* host, EntityHandle& selected, uint64_t& widget) -> Scene* {
+			auto& layer = *static_cast<ImGuiEditorLayer*>(host);
+			if (Application::GetIsPlaying() || layer.IsPlayModeEntryPending() || layer.IsInPrefabEditMode()
+				|| layer.m_ReserializeState != 0) return nullptr;
+			auto* scene = layer.GetContextScene();
+			if (!scene || !scene->IsLoaded() || scene->IsLifecycleSuspended()) return nullptr;
+			selected = scene->IsValid(layer.m_SelectedEntity) ? layer.m_SelectedEntity : entt::null;
+			const auto& edit = layer.m_WidgetEdit;
+			widget = edit.SceneId == uint64_t(scene->GetSceneId()) && edit.Owner == selected ? edit.Key : 0;
+			return scene;
+		};
+		service.Apply = [](void* host, Scene& scene, EntityHandle owner, const char* label, void (*swap)(void*), void* data) {
+			auto& layer = *static_cast<ImGuiEditorLayer*>(host);
+			layer.PrepareBridgeMutation(scene);
+			auto& history = layer.GetUndoStack(scene);
+			if (!scene.IsValid(owner) || history.NeedsRecovery()) return false;
+			const std::array roots{ owner };
+			StructureEditRecorder recorder(scene, roots, label);
+			swap(data);
+			try {
+				auto command = recorder.Finish(scene, roots);
+				if (!command) { swap(data); return false; }
+				history.Push(std::move(command));
+			} catch (...) {
+				swap(data);
+				throw;
+			}
+			scene.MarkDirty();
+			scene.MarkUIDirty();
+			layer.m_GameViewHasRendered = false;
+			return true;
+		};
+		service.Run = [](void* host, Scene& scene, EditorAction action) {
+			auto& layer = *static_cast<ImGuiEditorLayer*>(host);
+			auto& history = layer.GetUndoStack(scene);
+			if (history.NeedsRecovery()) return false;
+			switch (action) {
+			case EditorAction::CanUndo: return history.CanUndo();
+			case EditorAction::CanRedo: return history.CanRedo();
+			case EditorAction::Undo:
+			case EditorAction::Redo:
+				layer.FinishEditorToolStroke(nullptr);
+				return layer.PerformUndoRedo(scene, action == EditorAction::Redo);
+			case EditorAction::Save: {
+				auto* project = ProjectManager::GetCurrentProject();
+				if (!project) return false;
+				layer.FinishInspectorRename(scene);
+				layer.PrepareBridgeMutation(scene);
+				const auto path = project->GetSceneFilePath(scene.GetName());
+				if (path.empty() || KnownFileStamps::HasChangedOnDisk(path)) return false;
+				return SceneSerializer::SaveToFile(scene, path);
+			}
+			}
+			return false;
+		};
+	}
+
+	bool ImGuiEditorLayer::PerformUndoRedo(Scene& scene, bool redo) {
 		auto& hierarchyState = SceneHierarchyState::Get(scene);
 		FinishInspectorRename(scene);
 		std::vector<uint64_t> selectedIds;
@@ -49,6 +114,7 @@ namespace Funke {
 		const uint64_t prefabRootId = m_PrefabEditScene.get() == &scene && scene.IsValid(m_PrefabEditRootEntity)
 			? scene.GetEntityPersistentID(m_PrefabEditRootEntity) : 0;
 
+		const bool selectedWidget = m_WidgetEdit.SceneId == uint64_t(scene.GetSceneId()) && m_WidgetEdit.Owner == m_SelectedEntity;
 		UndoStack& history = GetUndoStack(scene);
 		InspectorUndoRecorder::Flush(history, true);
 		if (history.NeedsRecovery()) {
@@ -56,13 +122,13 @@ namespace Funke {
 			const std::string reason = history.RecoveryReason();
 			if (history.Recover(scene)) ShowHistoryStatus("Scene recovered", "Restored the state before: " + reason + "\nThis scene's undo history was cleared.");
 			else ShowHistoryStatus("Recovery failed", history.GetLastError() + "\nFix the cause (for example load the package again) and press Undo to retry.");
-			return;
+			return false;
 		}
 		const std::string action = redo ? history.Redo(scene) : history.Undo(scene);
 		if (action.empty()) {
 			if (!history.GetLastError().empty()) ShowHistoryStatus(redo ? "Redo blocked" : "Undo blocked",
 				history.GetLastError() + "\nThe step remains in this session's history; no other steps were automatically applied.");
-			return;
+			return false;
 		}
 		if (prefabRootId != 0) scene.TryResolveEntityRef(prefabRootId, m_PrefabEditRootEntity);
 
@@ -96,7 +162,13 @@ namespace Funke {
 		hierarchyState.EntityOrder.clear();
 		hierarchyState.Dirty = true;
 		++m_SelectionVersion;
+		m_GameViewHasRendered = false;
+		if (selectedWidget) {
+			m_WidgetEdit.Owner = m_SelectedEntity;
+			m_WidgetEdit.Dragging = false;
+		}
 		ShowUndoToast(action, redo);
+		return true;
 	}
 
 	void ImGuiEditorLayer::PerformHistoryAction(bool redo) {

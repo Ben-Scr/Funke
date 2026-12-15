@@ -1,0 +1,1912 @@
+{
+  "version": 1,
+  "name": "Harbor",
+  "systems": [],
+  "entities": [
+    {
+      "uuid": "5459632293263028036",
+      "name": "Bell Run",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Scripts": [
+        {
+          "className": "HarborRun",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "HarborRun": [
+          {
+            "name": "Player",
+            "type": "component:RollingBall",
+            "value": "227076196714216317:RollingBall"
+          },
+          {
+            "name": "Hud",
+            "type": "component:RunHud",
+            "value": "4415930050246377514:RunHud"
+          },
+          {
+            "name": "Beacon",
+            "type": "entity",
+            "value": "5019081115951963759"
+          },
+          {
+            "name": "Chord",
+            "type": "audio",
+            "value": "8284712345748919207"
+          },
+          {
+            "name": "Dock",
+            "type": "component:HarborBell",
+            "value": "1746286904135084417:HarborBell"
+          },
+          {
+            "name": "Bend",
+            "type": "component:HarborBell",
+            "value": "7281412477666126932:HarborBell"
+          },
+          {
+            "name": "Landing",
+            "type": "component:HarborBell",
+            "value": "4642742464413876011:HarborBell"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "5283056232775646832",
+      "name": "Sun",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": -48,
+        "rotY": -45,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "DirectionalLight": {
+        "intensity": 2.5,
+        "color": {
+          "r": 1,
+          "g": 0.93,
+          "b": 0.84,
+          "a": 1.0
+        },
+        "ambient": {
+          "r": 0.42,
+          "g": 0.51,
+          "b": 0.65,
+          "a": 1.0
+        },
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "8048743224657216771",
+      "name": "Pier",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "2416353591731354862",
+      "name": "Pier.Birch",
+      "parentUuid": "8048743224657216771",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7423923407992481578",
+        "material": "6197984158673996447",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "4135733439295034512",
+      "name": "Pier.Cedar",
+      "parentUuid": "8048743224657216771",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8175423020917871609",
+        "material": "5441674376697660732",
+        "castShadows": true
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": true,
+        "friction": 0.13,
+        "bounciness": 0.67,
+        "layer": 1
+      }
+    },
+    {
+      "uuid": "8302686660163088838",
+      "name": "Pier.Cream",
+      "parentUuid": "8048743224657216771",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3654217451765195118",
+        "material": "3957742803159074537",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "5521933451101867953",
+      "name": "Pier.Honey",
+      "parentUuid": "8048743224657216771",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "4072969449795354409",
+        "material": "5162827331877279451",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "7237024516413412255",
+      "name": "Pier.Oak",
+      "parentUuid": "8048743224657216771",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8006439662220788921",
+        "material": "6887390919739098965",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "8010193655759610155",
+      "name": "Pier.Walnut",
+      "parentUuid": "8048743224657216771",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "5912577090720336941",
+        "material": "3351955080604528893",
+        "castShadows": true
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": true,
+        "friction": 0.13,
+        "bounciness": 0.67,
+        "layer": 1
+      }
+    },
+    {
+      "uuid": "4007503728352889258",
+      "name": "Bay",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "7795583346337915252",
+      "name": "Bay.Cloud",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "1222735704699415404",
+        "material": "596409965686149842",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "2782536663919530191",
+      "name": "Bay.Cream",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7005041989631751039",
+        "material": "3957742803159074537",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "6204941696000671715",
+      "name": "Bay.Grass",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6656682946099818450",
+        "material": "4959095656684458262",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "2625825861931471204",
+      "name": "Bay.Lagoon",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "4998004999121740570",
+        "material": "2025401956712472223",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "2173067300303736135",
+      "name": "Bay.Pine",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7923674020413454341",
+        "material": "5568858587784819729",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "5535180921007779706",
+      "name": "Bay.Red",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "4216947389537501660",
+        "material": "9128495673365834490",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "6097552040443390076",
+      "name": "Bay.Rock",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "9203241490561198314",
+        "material": "9213695358225553813",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "6700505717576555980",
+      "name": "Bay.Sea",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3842568516365678515",
+        "material": "3459920494717221213",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "3757967195765419229",
+      "name": "Bay.Stone",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8158133674611770221",
+        "material": "7619163373349146095",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "3368733486746428580",
+      "name": "Bay.Surf",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "953925709739712170",
+        "material": "2794747502826106089",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "1592824742448951865",
+      "name": "Bay.Teal",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "444415580138530322",
+        "material": "283893953396249868",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "3156379181622242229",
+      "name": "Bay.Walnut",
+      "parentUuid": "4007503728352889258",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "2237347633350105311",
+        "material": "3351955080604528893",
+        "castShadows": false
+      }
+    },
+    {
+      "uuid": "1655825341070847104",
+      "name": "Headland",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "8665905946443867325",
+      "name": "Headland.Grass",
+      "parentUuid": "1655825341070847104",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "5548410332048637144",
+        "material": "4959095656684458262",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "7013932822579682132",
+      "name": "Headland.Stone",
+      "parentUuid": "1655825341070847104",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7582056656395118275",
+        "material": "7619163373349146095",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "3098744866799943754",
+      "name": "Tower",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "5492692420147472990",
+      "name": "Tower.Cream",
+      "parentUuid": "3098744866799943754",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "5210466911075681960",
+        "material": "3957742803159074537",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1377161257836107333",
+      "name": "Tower.Glass",
+      "parentUuid": "3098744866799943754",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3852483511679213522",
+        "material": "5838673060785696886",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "5244759614160963566",
+      "name": "Tower.Iron",
+      "parentUuid": "3098744866799943754",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "5472302823434947807",
+        "material": "8777085283876304231",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "7421555045838353477",
+      "name": "Tower.Red",
+      "parentUuid": "3098744866799943754",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "6474455378918738205",
+        "material": "9128495673365834490",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "6639161392174253117",
+      "name": "Continuous deck",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshCollider3D": {
+        "useMeshRenderer": false,
+        "customMesh": "641097030568477461",
+        "layer": 1,
+        "friction": 0.9
+      }
+    },
+    {
+      "uuid": "5019081115951963759",
+      "name": "Beacon",
+      "disabled": true,
+      "Transform3D": {
+        "posX": 28,
+        "posY": 14.18,
+        "posZ": -180,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "PointLight": {
+        "color": {
+          "r": 1.0,
+          "g": 0.8,
+          "b": 0.302,
+          "a": 1.0
+        },
+        "intensity": 36,
+        "range": 9
+      }
+    },
+    {
+      "uuid": "5348635648454097002",
+      "name": "Beacon.Light",
+      "parentUuid": "5019081115951963759",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "650185338175891701",
+        "material": "3603395132197936105",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "8955375744582429370",
+      "name": "Trail",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "ParticleSystem3D": {
+        "texture": "9002343593860310744",
+        "color": {
+          "r": 1.0,
+          "g": 0.9569,
+          "b": 0.851,
+          "a": 1.0
+        },
+        "size": 0.16,
+        "speed": 0.5,
+        "lifetime": 0.32,
+        "sizeVariation": 0.0512,
+        "speedVariation": 0.225,
+        "emitOverTime": 0,
+        "simulationSpace": 1,
+        "radius": 0.19,
+        "shape": 2,
+        "coneAngle": 58,
+        "playOnAwake": true,
+        "maxParticles": 100,
+        "useGravity": false,
+        "gravityY": -6,
+        "scaleOverLifetimeEnabled": true,
+        "scaleOverLifetimeKeys": [
+          {
+            "x": 0,
+            "y": 1
+          },
+          {
+            "x": 1,
+            "y": 0
+          }
+        ],
+        "colorOverLifetimeEnabled": true,
+        "colorOverLifetimeAlphaKeys": [
+          {
+            "t": 0,
+            "a": 1
+          },
+          {
+            "t": 1,
+            "a": 0
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "227076196714216317",
+      "name": "Harbor ball",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 0.59,
+        "posZ": 0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": -34,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Rigidbody3D": {
+        "type": 2,
+        "mass": 1,
+        "continuous": true,
+        "linearDrag": 0.06,
+        "angularDrag": 0.07
+      },
+      "SphereCollider3D": {
+        "layer": 1,
+        "radius": 0.58,
+        "friction": 0.85
+      },
+      "Scripts": [
+        {
+          "className": "RollingBall",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "RollingBall": [
+          {
+            "name": "Settings",
+            "type": "dataasset:BallSettings",
+            "value": "6250371052276296298"
+          },
+          {
+            "name": "Dust",
+            "type": "component:ParticleSystem3D",
+            "value": "8955375744582429370:ParticleSystem3D"
+          },
+          {
+            "name": "JumpSound",
+            "type": "audio",
+            "value": "4217378703932829171"
+          },
+          {
+            "name": "Splash",
+            "type": "audio",
+            "value": "4718211226463649059"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "7344225877398918646",
+      "name": "Ball.Cream",
+      "parentUuid": "227076196714216317",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "4910485155810885262",
+        "material": "3957742803159074537",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "2082501802241229887",
+      "name": "Ball.Red",
+      "parentUuid": "227076196714216317",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8538333624550944515",
+        "material": "9128495673365834490",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "1730775724543239815",
+      "name": "Chase camera",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 3.04,
+        "posZ": 4.8,
+        "rotX": -15,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "Camera3D": {
+        "background": 0,
+        "fov": 57,
+        "near": 0.07,
+        "far": 410,
+        "skyTop": {
+          "r": 0.04,
+          "g": 0.27,
+          "b": 0.87,
+          "a": 1.0
+        },
+        "skyHorizon": {
+          "r": 0.39,
+          "g": 0.8,
+          "b": 1,
+          "a": 1.0
+        },
+        "skyAmbient": 0.45,
+        "fog": true,
+        "fogColor": {
+          "r": 0.51,
+          "g": 0.85,
+          "b": 1,
+          "a": 1.0
+        },
+        "fogStart": 50,
+        "fogEnd": 310,
+        "sunSize": 0
+      },
+      "Scripts": [
+        {
+          "className": "PierCamera",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "PierCamera": [
+          {
+            "name": "Ball",
+            "type": "component:Transform3D",
+            "value": "227076196714216317:Transform3D"
+          },
+          {
+            "name": "Offset",
+            "type": "vector3",
+            "value": "0,2.45,4.8"
+          },
+          {
+            "name": "FinishView",
+            "type": "vector3",
+            "value": "11,7,-154"
+          },
+          {
+            "name": "FinishAngles",
+            "type": "vector3",
+            "value": "0,-31,0"
+          },
+          {
+            "name": "Follow",
+            "type": "float",
+            "value": "11"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "3949817665656936232",
+      "name": "Dock frame",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0,
+        "posZ": -12,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "290090390069575734",
+      "name": "Arch.Cedar",
+      "parentUuid": "3949817665656936232",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8334578808803783258",
+        "material": "5441674376697660732",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "2363119307661616911",
+      "name": "Arch.Cream",
+      "parentUuid": "3949817665656936232",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3026184464193096361",
+        "material": "3957742803159074537",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "4503985412040428238",
+      "name": "Arch.Iron",
+      "parentUuid": "3949817665656936232",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3330272591169352521",
+        "material": "8777085283876304231",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "4807320789282779823",
+      "name": "Arch.Walnut",
+      "parentUuid": "3949817665656936232",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8756813194307604337",
+        "material": "3351955080604528893",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "7882512746506913273",
+      "name": "Dock hinge",
+      "parentUuid": "3949817665656936232",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "4357913074200572254",
+      "name": "Pivot.Iron",
+      "parentUuid": "7882512746506913273",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7784515086129806655",
+        "material": "8777085283876304231",
+        "castShadows": true
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3100412517933004473",
+      "uuid": "1746286904135084417",
+      "name": "Dock bell",
+      "Overrides": {
+        "Transform3D.posX": 0.0,
+        "Transform3D.posY": 1.42,
+        "Transform3D.posZ": -12,
+        "HarborBell.Index": "0",
+        "HarborBell.Settings": "9147683005954452947",
+        "HarborBell.Frame": "3949817665656936232",
+        "HarborBell.Checkpoint": "0,0.62,-16",
+        "HarborBell.Approach": "0,0.62,-2"
+      }
+    },
+    {
+      "uuid": "3847024377080602032",
+      "name": "Bend frame",
+      "Transform3D": {
+        "posX": 16.405813207414514,
+        "posY": 0,
+        "posZ": -82,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "5046915864407410597",
+      "name": "Arch.Cedar",
+      "parentUuid": "3847024377080602032",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8334578808803783258",
+        "material": "5441674376697660732",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "8806393536871144659",
+      "name": "Arch.Cream",
+      "parentUuid": "3847024377080602032",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3026184464193096361",
+        "material": "3957742803159074537",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "3125641329422649515",
+      "name": "Arch.Iron",
+      "parentUuid": "3847024377080602032",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3330272591169352521",
+        "material": "8777085283876304231",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "906066385251654257",
+      "name": "Arch.Walnut",
+      "parentUuid": "3847024377080602032",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8756813194307604337",
+        "material": "3351955080604528893",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "5589499496882808172",
+      "name": "Bend hinge",
+      "parentUuid": "3847024377080602032",
+      "Transform3D": {
+        "posX": 1.65,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "1727672820632694489",
+      "name": "Pivot.Iron",
+      "parentUuid": "5589499496882808172",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7784515086129806655",
+        "material": "8777085283876304231",
+        "castShadows": true
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3100412517933004473",
+      "uuid": "7281412477666126932",
+      "name": "Bend bell",
+      "Overrides": {
+        "Transform3D.posX": 18.055813207414513,
+        "Transform3D.posY": 1.42,
+        "Transform3D.posZ": -82,
+        "HarborBell.Index": "1",
+        "HarborBell.Settings": "2852663126223496913",
+        "HarborBell.Frame": "3847024377080602032",
+        "HarborBell.Checkpoint": "15.146375893921189,0.62,-86",
+        "HarborBell.Approach": "18.055813207414513,0.62,-72"
+      }
+    },
+    {
+      "uuid": "1640494264303328723",
+      "name": "Landing frame",
+      "Transform3D": {
+        "posX": 20.0,
+        "posY": 2.17,
+        "posZ": -165,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "2399591660910711911",
+      "name": "Arch.Cedar",
+      "parentUuid": "1640494264303328723",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8334578808803783258",
+        "material": "5441674376697660732",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "6620565693914118211",
+      "name": "Arch.Cream",
+      "parentUuid": "1640494264303328723",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3026184464193096361",
+        "material": "3957742803159074537",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "8258455277466713720",
+      "name": "Arch.Iron",
+      "parentUuid": "1640494264303328723",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "3330272591169352521",
+        "material": "8777085283876304231",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "8875026683503577605",
+      "name": "Arch.Walnut",
+      "parentUuid": "1640494264303328723",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "8756813194307604337",
+        "material": "3351955080604528893",
+        "castShadows": true
+      }
+    },
+    {
+      "uuid": "5244706046890069858",
+      "name": "Landing hinge",
+      "parentUuid": "1640494264303328723",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      }
+    },
+    {
+      "uuid": "2480309042839473309",
+      "name": "Pivot.Iron",
+      "parentUuid": "5244706046890069858",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "mesh": 0,
+        "customMesh": "7784515086129806655",
+        "material": "8777085283876304231",
+        "castShadows": true
+      }
+    },
+    {
+      "Origin": "Prefab",
+      "PrefabGUID": "3100412517933004473",
+      "uuid": "4642742464413876011",
+      "name": "Landing bell",
+      "Overrides": {
+        "Transform3D.posX": 20.0,
+        "Transform3D.posY": 3.59,
+        "Transform3D.posZ": -165,
+        "HarborBell.Index": "2",
+        "HarborBell.Settings": "7171523916474024122",
+        "HarborBell.Frame": "1640494264303328723",
+        "HarborBell.Checkpoint": "20,2.42,-169",
+        "HarborBell.Approach": "20,0.62,-155"
+      }
+    },
+    {
+      "uuid": "4415930050246377514",
+      "name": "Bell progress",
+      "RectTransform2D": {
+        "anchorMinX": 0,
+        "anchorMinY": 1,
+        "anchorMaxX": 0,
+        "anchorMaxY": 1,
+        "pivotX": 0,
+        "pivotY": 1,
+        "posX": 40,
+        "posY": -38,
+        "sizeX": 264,
+        "sizeY": 84
+      },
+      "Image": {
+        "r": 0.0902,
+        "g": 0.2,
+        "b": 0.2902,
+        "a": 1.0,
+        "sortOrder": 0,
+        "textureAsset": "6156948560975962043",
+        "imageType": 1,
+        "border": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "borderScale": 0.8
+      },
+      "Scripts": [
+        {
+          "className": "RunHud",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "RunHud": [
+          {
+            "name": "First",
+            "type": "entity",
+            "value": "7132783918755188059"
+          },
+          {
+            "name": "Second",
+            "type": "entity",
+            "value": "5273086396332597808"
+          },
+          {
+            "name": "Third",
+            "type": "entity",
+            "value": "9130529478330716215"
+          },
+          {
+            "name": "Result",
+            "type": "entity",
+            "value": "4532140053216787724"
+          },
+          {
+            "name": "Hint",
+            "type": "entity",
+            "value": "2803296473101206043"
+          },
+          {
+            "name": "Missed",
+            "type": "entity",
+            "value": "9003972767473711837"
+          },
+          {
+            "name": "Lit",
+            "type": "texture",
+            "value": "3515106751173614681"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "7132783918755188059",
+      "name": "Dock icon",
+      "parentUuid": "4415930050246377514",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": -78,
+        "posY": 0,
+        "sizeX": 66,
+        "sizeY": 66
+      },
+      "Image": {
+        "r": 1.0,
+        "g": 1.0,
+        "b": 1.0,
+        "a": 1.0,
+        "sortOrder": 2,
+        "textureAsset": "1674097166993276873"
+      }
+    },
+    {
+      "uuid": "5273086396332597808",
+      "name": "Bend icon",
+      "parentUuid": "4415930050246377514",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": 0,
+        "posY": 0,
+        "sizeX": 66,
+        "sizeY": 66
+      },
+      "Image": {
+        "r": 1.0,
+        "g": 1.0,
+        "b": 1.0,
+        "a": 1.0,
+        "sortOrder": 2,
+        "textureAsset": "1674097166993276873"
+      }
+    },
+    {
+      "uuid": "9130529478330716215",
+      "name": "Landing icon",
+      "parentUuid": "4415930050246377514",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": 78,
+        "posY": 0,
+        "sizeX": 66,
+        "sizeY": 66
+      },
+      "Image": {
+        "r": 1.0,
+        "g": 1.0,
+        "b": 1.0,
+        "a": 1.0,
+        "sortOrder": 2,
+        "textureAsset": "1674097166993276873"
+      }
+    },
+    {
+      "uuid": "2803296473101206043",
+      "name": "Controls",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0,
+        "pivotX": 0.5,
+        "pivotY": 0,
+        "posX": 0,
+        "posY": 48,
+        "sizeX": 770,
+        "sizeY": 68
+      },
+      "Image": {
+        "r": 0.0902,
+        "g": 0.2,
+        "b": 0.2902,
+        "a": 1.0,
+        "sortOrder": 0,
+        "textureAsset": "6156948560975962043",
+        "imageType": 1,
+        "border": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "borderScale": 0.64
+      }
+    },
+    {
+      "uuid": "8831545538349535180",
+      "name": "Controls label",
+      "parentUuid": "2803296473101206043",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": 0,
+        "posY": 0,
+        "sizeX": 100,
+        "sizeY": 100,
+        "fillParent": true
+      },
+      "TextRenderer": {
+        "text": "WASD   Move      •      Space   Hop      •      R   Restart",
+        "fontSize": 29,
+        "alignment": 1,
+        "valign": 1,
+        "sortOrder": 3,
+        "r": 1.0,
+        "g": 0.9647,
+        "b": 0.8745,
+        "a": 1.0
+      }
+    },
+    {
+      "uuid": "9003972767473711837",
+      "name": "Missed bell",
+      "disabled": true,
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0,
+        "pivotX": 0.5,
+        "pivotY": 0,
+        "posX": 0,
+        "posY": 48,
+        "sizeX": 770,
+        "sizeY": 68
+      },
+      "Image": {
+        "r": 0.0902,
+        "g": 0.2,
+        "b": 0.2902,
+        "a": 1.0,
+        "sortOrder": 0,
+        "textureAsset": "6156948560975962043",
+        "imageType": 1,
+        "border": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "borderScale": 0.64
+      }
+    },
+    {
+      "uuid": "404383577160974673",
+      "name": "Missed bell label",
+      "parentUuid": "9003972767473711837",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": 0,
+        "posY": 0,
+        "sizeX": 100,
+        "sizeY": 100,
+        "fillParent": true
+      },
+      "TextRenderer": {
+        "text": "Missed a bell?    Backspace to try that bell again",
+        "fontSize": 29,
+        "alignment": 1,
+        "valign": 1,
+        "sortOrder": 3,
+        "r": 1.0,
+        "g": 0.9647,
+        "b": 0.8745,
+        "a": 1.0
+      }
+    },
+    {
+      "uuid": "4532140053216787724",
+      "name": "Finish",
+      "disabled": true,
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0,
+        "pivotX": 0.5,
+        "pivotY": 0,
+        "posX": 0,
+        "posY": 86,
+        "sizeX": 550,
+        "sizeY": 190
+      },
+      "Image": {
+        "r": 0.0902,
+        "g": 0.2,
+        "b": 0.2902,
+        "a": 1.0,
+        "sortOrder": 0,
+        "textureAsset": "6156948560975962043",
+        "imageType": 1,
+        "border": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "borderScale": 1.0
+      }
+    },
+    {
+      "uuid": "6034602557281970773",
+      "name": "Message",
+      "parentUuid": "4532140053216787724",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": 0,
+        "posY": 44,
+        "sizeX": 530,
+        "sizeY": 78
+      },
+      "TextRenderer": {
+        "text": "Lighthouse lit!",
+        "fontSize": 55,
+        "alignment": 1,
+        "valign": 1,
+        "sortOrder": 2,
+        "r": 1.0,
+        "g": 0.9647,
+        "b": 0.8745,
+        "a": 1.0
+      }
+    },
+    {
+      "uuid": "6916879655160213374",
+      "name": "Replay",
+      "parentUuid": "4532140053216787724",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": 0,
+        "posY": -42,
+        "sizeX": 320,
+        "sizeY": 68
+      },
+      "Image": {
+        "r": 1.0,
+        "g": 0.9647,
+        "b": 0.8745,
+        "a": 1.0,
+        "sortOrder": 2,
+        "textureAsset": "6156948560975962043",
+        "imageType": 1,
+        "border": [
+          50,
+          50,
+          50,
+          50
+        ],
+        "borderScale": 0.62
+      },
+      "Interactable": {
+        "interactable": true,
+        "focusable": true
+      },
+      "Button": {
+        "transitionMode": 0,
+        "normal": {
+          "r": 1.0,
+          "g": 1.0,
+          "b": 1.0,
+          "a": 1.0
+        },
+        "hovered": {
+          "r": 0.9412,
+          "g": 0.9412,
+          "b": 0.9412,
+          "a": 1.0
+        },
+        "pressed": {
+          "r": 0.7843,
+          "g": 0.7843,
+          "b": 0.7843,
+          "a": 1.0
+        },
+        "targetGraphic": "0",
+        "onClick": [
+          {
+            "entity": "5459632293263028036",
+            "class": "HarborRun",
+            "method": "Restart",
+            "enabled": true,
+            "argKind": 0,
+            "argValue": ""
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1607567732265991855",
+      "name": "Replay label",
+      "parentUuid": "6916879655160213374",
+      "RectTransform2D": {
+        "anchorMinX": 0.5,
+        "anchorMinY": 0.5,
+        "anchorMaxX": 0.5,
+        "anchorMaxY": 0.5,
+        "pivotX": 0.5,
+        "pivotY": 0.5,
+        "posX": 0,
+        "posY": 0,
+        "sizeX": 100,
+        "sizeY": 100,
+        "fillParent": true
+      },
+      "TextRenderer": {
+        "text": "Roll again",
+        "fontSize": 34,
+        "alignment": 1,
+        "valign": 1,
+        "sortOrder": 3,
+        "r": 0.0902,
+        "g": 0.2,
+        "b": 0.2902,
+        "a": 1.0
+      }
+    }
+  ]
+}

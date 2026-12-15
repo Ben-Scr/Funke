@@ -11,6 +11,7 @@
 #include "Graphics/IRenderer.hpp"
 #include "Graphics/RenderViewOptions.hpp"
 #include "Graphics/PostProcessing/PostProcessor.hpp"
+#include "Scene/EntityHandle.hpp"
 
 #include <glm/glm.hpp>
 #include <cstdint>
@@ -21,6 +22,7 @@
 
 namespace Funke {
 	class Scene;
+	class Camera2DComponent;
 	class TextRenderer;
 #ifdef FUNKE_PROFILER_ENABLED
 	class GpuTimer;
@@ -36,6 +38,7 @@ namespace Funke {
 
 		void Initialize() override;
 		void BeginFrame() override;
+		void ResetViewFrame();
 		void EndFrame() override;
 		void Shutdown() override;
 
@@ -67,7 +70,8 @@ namespace Funke {
 
 		void RenderScene(Scene& scene);
 		void RenderSceneWithVP(Scene& scene, const glm::mat4& vp, const AABB& viewportAABB);
-		void RenderScenesWithVP(const SceneProvider& scenes, const glm::mat4& vp, const AABB& viewportAABB);
+		void RenderScenesWithVP(const SceneProvider& scenes, const glm::mat4& vp, const AABB& viewportAABB,
+			Camera2DComponent* camera = nullptr);
 
 		void SetSkipBeginFrameRender(bool skip) { m_SkipBeginFrameRender = skip; }
 		// Set when 3D content already sits in the target: BeginFrame skips its clear and the
@@ -89,14 +93,36 @@ namespace Funke {
 		// No-op on an unknown / already-removed token.
 		static void UnregisterInstanceContributor(uint32_t token);
 
+		// What a scene effect reads. Emission and Groups are the surface targets (SceneSurface2D) of this view, null
+		// unless an active effect's WantsSurface returned true; they match Color in size.
+		struct SceneEffectInput {
+			const Framebuffer& Color;
+			const Framebuffer* Emission = nullptr;
+			const Framebuffer* Groups = nullptr;
+		};
 		struct SceneEffect {
 			std::function<bool(const SceneProvider&)> IsActive;
+			// Set Render or RenderInput; RenderInput wins when both are set.
 			std::function<const Framebuffer*(const SceneProvider&, const glm::mat4&, const AABB&, const Framebuffer&)> Render;
 			std::function<void()> Shutdown;
+			// Optional: true makes the scene pass write the surface targets (two extra render targets for this view).
+			std::function<bool(const SceneProvider&)> WantsSurface;
+			std::function<const Framebuffer*(const SceneProvider&, const glm::mat4&, const AABB&, const SceneEffectInput&)> RenderInput;
 		};
 		// Runs on world sprites/text before FXAA/post effects; screen-space UI is drawn afterwards.
 		static uint32_t RegisterSceneEffect(SceneEffect effect);
 		static void UnregisterSceneEffect(uint32_t token);
+
+		// Where world instances get their surface tag: the entity's component of this entt type, read by Read.
+		// Entities without it get tag 0. The latest registration is used.
+		struct SurfaceTagSource {
+			uint32_t ComponentType = 0;
+			uint32_t (*Read)(const void* component) = nullptr;
+		};
+		static uint32_t RegisterSurfaceTagSource(SurfaceTagSource source);
+		static void UnregisterSurfaceTagSource(uint32_t token);
+		// For instance contributors: the tag the entity's instances should carry (Instance44::SurfaceTag).
+		static uint32_t GetSurfaceTag(const Scene& scene, EntityHandle entity);
 
 	private:
 		void RenderScenes();
@@ -129,6 +155,9 @@ namespace Funke {
 		std::unique_ptr<TextRenderer> m_TextRenderer;
 
 		FramebufferCache<> m_SceneTargets;
+		// Surface targets (SceneSurface2D) for effects that ask for them.
+		FramebufferCache<> m_SurfaceEmissionTargets;
+		FramebufferCache<> m_SurfaceGroupTargets;
 		FramebufferCache<> m_PostProcessTargets;
 		// FXAA result when effects or upscaling still follow it.
 		FramebufferCache<> m_AntiAliasTargets;

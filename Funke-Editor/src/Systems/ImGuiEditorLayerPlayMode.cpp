@@ -1,5 +1,6 @@
 #include "Systems/ImGuiEditorLayer.hpp"
 #include "Audio/AudioStreams.hpp"
+#include "Video/VideoPlayers.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
 #include "Components/General/UUIDComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
@@ -251,6 +252,7 @@ namespace Funke {
 			return;
 		}
 		m_LogEntries.clear();
+		m_LogView.Reset();
 		m_SelectedLogIndex = -1;
 		m_LogScrollToEnd = m_LogAutoScroll;
 		m_PlayModeRecompilePending = false;
@@ -755,6 +757,7 @@ namespace Funke {
 		}
 		// Scripts own their streams; one that wasn't disposed would keep playing in edit mode.
 		AudioStreams::CloseAll();
+		VideoPlayers::CloseAll();
 		releaseMs = stageMs();
 
 		try {

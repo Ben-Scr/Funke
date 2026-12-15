@@ -50,6 +50,7 @@
 #if FUNKE_WITH_PHYSICS3D
 #include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
+#include "Components/Physics3D/Joint3DComponents.hpp"
 #endif
 #if FUNKE_WITH_PHYSICS3D
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
@@ -90,7 +91,7 @@ namespace Funke {
 			SetIcon<ScriptComponent>(registry, "script");
 			SetIcon<AnimatorComponent>(registry, "animator");
 			SetIcon<RectTransform2DComponent>(registry, "bounding_box");
-			SetIcon<ImageComponent>(registry, "eye_open");
+			SetIcon<ImageComponent>(registry, "image");
 			SetIcon<TextRendererComponent>(registry, "text");
 			SetIcon<InputFieldComponent>(registry, "caret");
 			SetIcon<LocalizedTextComponent>(registry, "text");
@@ -102,9 +103,9 @@ namespace Funke {
 #if FUNKE_WITH_2D
 			SetIcon<Transform2DComponent>(registry, "move");
 			SetIcon<Camera2DComponent>(registry, "camera");
-			SetIcon<SpriteRendererComponent>(registry, "eye_open");
-			SetIcon<TerrainRenderer2DComponent>(registry, "eye_open");
-			SetIcon<MeshRenderer2DComponent>(registry, "eye_open");
+			SetIcon<SpriteRendererComponent>(registry, "sprite_layers");
+			SetIcon<TerrainRenderer2DComponent>(registry, "terrain");
+			SetIcon<MeshRenderer2DComponent>(registry, "mesh_2d");
 			SetIcon<ParticleSystem2DComponent>(registry, "particles");
 #if FUNKE_WITH_PHYSICS2D
 			SetIcon<Rigidbody2DComponent>(registry, "rigidbody_2d");
@@ -114,6 +115,8 @@ namespace Funke {
 			SetIcon<RevoluteJoint2DComponent>(registry, "link");
 			SetIcon<PrismaticJoint2DComponent>(registry, "link");
 			SetIcon<WeldJoint2DComponent>(registry, "link");
+			SetIcon<DistanceJoint2DComponent>(registry, "link");
+			SetIcon<WheelJoint2DComponent>(registry, "link");
 #endif
 #endif
 #if FUNKE_WITH_3D
@@ -131,6 +134,9 @@ namespace Funke {
 			SetIcon<CapsuleCollider3DComponent>(registry, "collider_capsule_3d");
 			SetIcon<MeshCollider3DComponent>(registry, "collider_mesh_3d");
 			SetIcon<CharacterController3DComponent>(registry, "collider_capsule_3d");
+			SetIcon<FixedJoint3DComponent>(registry, "link");
+			SetIcon<HingeJoint3DComponent>(registry, "link");
+			SetIcon<DistanceJoint3DComponent>(registry, "link");
 #endif
 #endif
 		}
@@ -247,6 +253,9 @@ namespace Funke {
 		DeclareDependency<CapsuleCollider3DComponent, Transform3DComponent>(registry);
 		DeclareDependency<MeshCollider3DComponent,    Transform3DComponent>(registry);
 		DeclareDependency<CharacterController3DComponent, Transform3DComponent>(registry);
+		DeclareDependency<FixedJoint3DComponent,      Transform3DComponent>(registry);
+		DeclareDependency<HingeJoint3DComponent,      Transform3DComponent>(registry);
+		DeclareDependency<DistanceJoint3DComponent,   Transform3DComponent>(registry);
 		// The controller moves its own capsule; a body or collider on the same entity would block it.
 		DeclareConflict<CharacterController3DComponent, Rigidbody3DComponent>(registry);
 		DeclareConflict<CharacterController3DComponent, BoxCollider3DComponent>(registry);

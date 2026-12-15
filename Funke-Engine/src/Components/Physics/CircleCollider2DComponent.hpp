@@ -8,6 +8,7 @@
 namespace Funke {
 	class FUNKE_API CircleCollider2DComponent : public Collider2D {
 		friend class PhysicsSystem2D;
+		friend class CompoundColliders2D;
 	public:
 		CircleCollider2DComponent() = default;
 		explicit CircleCollider2DComponent(EntityHandle entity)
@@ -32,6 +33,8 @@ namespace Funke {
 
 		void Destroy() override;
 	private:
+		void ApplyCircle(const Transform2DComponent& tr, const Vec2& center, const Scene& scene);
+
 		float m_LocalRadius{ 0.5f };
 		Vec2 m_Center{ 0.0f, 0.0f };
 		Vec2 m_LastAppliedScale{ 0.0f, 0.0f };

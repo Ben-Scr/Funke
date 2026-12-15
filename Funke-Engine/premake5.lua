@@ -97,13 +97,16 @@ project "Funke-Engine"
             "src/Scene/Entity.cpp",
             "src/Scene/EntityHelper.cpp",
             "src/Scene/Scene.cpp",
+            "src/Scene/SceneComponentHooks.cpp",
+            "src/Scene/SceneEntity*.cpp",
+            "src/Scene/SceneSystems.cpp",
             "src/Scene/SceneDefinition.cpp",
             "src/Scene/SceneExecutionContext.cpp",
             "src/Scene/SceneExtensions.cpp",
-            "src/Scene/SceneManager.cpp",
+            "src/Scene/SceneManager*.cpp",
             "src/Scene/ProjectSceneLoader.cpp",
             "src/Serialization/SceneSerializer.cpp",
-            "src/Serialization/SceneSerializerDeserialize.cpp"
+            "src/Serialization/SceneSerializerDeserialize*.cpp"
         }
     )
 
@@ -128,7 +131,7 @@ project "Funke-Engine"
     -- ── Render-API backend ─────────────────────────────────────────
     -- WebGPU via Dawn. The engine has one graphics backend; the runtime
     -- D3D12 / Vulkan / Metal choice underneath is Dawn's call at adapter-
-    -- request time (see Backend/WebGPUApi.cpp::RequestAdapterSync).
+    -- request time (see Backend/WebGPUApiDevice.cpp::RequestAdapterSync).
     --
     -- FNK_RHI_WEBGPU is defined for compatibility with TUs that still
     -- check the macro.
@@ -162,6 +165,9 @@ project "Funke-Engine"
     -- Engine feature modules (Funke.2D / Funke.3D): source lists in EngineModules.json.
     for _, language in ipairs(FunkeScriptLanguages) do
         RemoveFilesIfModuleDisabled(FunkeModules.Scripting and language.Enabled, language.sources)
+    end
+    for _, feature in ipairs(FunkeRuntimeFeatures) do
+        RemoveFilesIfModuleDisabled(FunkeModules.Render and feature.Enabled, feature.sources)
     end
     for _, featureModule in ipairs(FunkeFeatureModules) do
         RemoveFilesIfModuleDisabled(FunkeModules.Render and featureModule.Enabled,
@@ -258,11 +264,11 @@ project "Funke-Engine"
             {
                 "src/Audio/**",
                 "src/Components/Audio/**",
-                "src/Scripting/ScriptBindings.cpp",
+                "src/Scripting/ScriptBindings*.cpp",
                 "src/Scripting/ScriptBindingsAssets.cpp",
                 "src/Scripting/ScriptBindingsScene.cpp",
                 "src/Serialization/SceneSerializer.cpp",
-                "src/Serialization/SceneSerializerDeserialize.cpp",
+                "src/Serialization/SceneSerializerDeserialize*.cpp",
                 "src/Serialization/SceneSerializerShared.hpp"
             },
             audioIncludes
@@ -277,10 +283,13 @@ project "Funke-Engine"
                 "src/Components/Physics/**",
                 "src/Physics/**",
                 "src/Scene/Scene.cpp",
-                "src/Scripting/ScriptBindings.cpp",
+                "src/Scene/SceneComponentHooks.cpp",
+                "src/Scene/SceneEntity*.cpp",
+                "src/Scene/SceneSystems.cpp",
+                "src/Scripting/ScriptBindings*.cpp",
                 "src/Scripting/ScriptBindingsScene.cpp",
                 "src/Serialization/SceneSerializer.cpp",
-                "src/Serialization/SceneSerializerDeserialize.cpp"
+                "src/Serialization/SceneSerializerDeserialize*.cpp"
             },
             physicsIncludes
         )
@@ -291,10 +300,13 @@ project "Funke-Engine"
             {
                 "src/Scene/BuiltInComponentRegistration*.cpp",
                 "src/Scene/Scene.cpp",
-                "src/Scene/SceneManager.cpp",
+                "src/Scene/SceneComponentHooks.cpp",
+                "src/Scene/SceneEntity*.cpp",
+                "src/Scene/SceneSystems.cpp",
+                "src/Scene/SceneManager*.cpp",
                 "src/Scripting/**",
                 "src/Serialization/SceneSerializer.cpp",
-                "src/Serialization/SceneSerializerDeserialize.cpp"
+                "src/Serialization/SceneSerializerDeserialize*.cpp"
             },
             scriptingIncludes
         )
@@ -357,11 +369,8 @@ project "Funke-Engine"
     filter { "files:**/BuiltInComponentRegistration*.cpp", "system:windows" }
         buildoptions { "/bigobj" }
 
-    -- ScriptBindings.cpp hosts every Funke_<Component>_<Member> binding for the
-    -- C#/native bridge. Each WIDGET_*_BINDING macro expands into a pair of free
-    -- functions, and with every UI widget covered the TU's section count exceeds
-    -- the COFF default limit (C1128). Same fix as BuiltInComponentRegistration.
-    filter { "files:**/ScriptBindings.cpp", "system:windows" }
+    -- Widget accessors and their guarded thunks can exceed the COFF section limit.
+    filter { "files:**/ScriptBindings*.cpp", "system:windows" }
         buildoptions { "/bigobj" }
 
     filter { "files:**/BoltScriptHost.cpp", "system:windows" }
@@ -403,6 +412,12 @@ project "Funke-Engine"
         -- LTCG lets the linker drop and fold engine code across TUs; this DLL ships in every game.
         linktimeoptimization "On"
         defines { "FNK_DIST", "NDEBUG" }
+
+    if FunkeEngineVariant and not IsFunkeFeatureModuleEnabled("Funke.3D") then
+        filter { "system:windows", "configurations:Dist" }
+            optimize "Size"
+        filter "configurations:Dist"
+    end
 
     -- Per-config libdirs for webgpu_dawn.lib. See ApplyDawnLibDirs in
     -- the root premake5.lua for the runtime-mismatch (LNK2038) rationale.

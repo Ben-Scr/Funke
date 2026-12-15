@@ -8,9 +8,13 @@
 #include "Graphics/Texture2D.hpp"
 #include "Systems/Prerequisites.hpp"
 #include "Systems/LauncherSettings.hpp"
+#include "Systems/LauncherProjectView.hpp"
 #include "Systems/LibraryThumbnails.hpp"
 #include "Utils/OwnedTask.hpp"
+#include <array>
+#include <atomic>
 #include <chrono>
+#include <ctime>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -30,6 +34,8 @@
 #endif
 #include <windows.h>
 #endif
+
+struct ImGuiListClipper;
 
 namespace Funke {
 
@@ -120,12 +126,9 @@ namespace Funke {
 		};
 
 		struct ProjectSizeTaskState {
-			std::mutex Mutex;
-			bool Finished = false;
-			bool Failed = false;
-			std::uintmax_t Bytes = 0;
-			std::string Error;
-			// Joins before the mutex and results are destroyed; the worker never owns this state.
+			std::atomic<bool> Finished{false};
+			std::string DisplayText = "unavailable";
+			// Joins before the results are destroyed. The worker never owns this state.
 			OwnedTask Worker;
 		};
 
@@ -197,11 +200,20 @@ namespace Funke {
 		void RenderAssetLibraryTrustModal();
 		void RenderAssetLibraryDoneModal();
 		void RenderProjectList();
+		void BeginProjectRows(ImGuiListClipper& clipper, const LauncherProjectView::Entries& projects,
+			size_t columns, float stride);
 		void RenderProjectRows(const std::vector<const LauncherProjectEntry*>& projects, std::string& removePath);
 		void RenderProjectGrid(const std::vector<const LauncherProjectEntry*>& projects, std::string& removePath);
-		void RenderProjectContextMenu(const LauncherProjectEntry& entry, std::string& removePath);
-		// Scene preview written by the editor to <project>/.funke/thumbnail.png; nullptr when absent.
-		const Texture2D* GetProjectThumbnail(const std::string& projectPath);
+		void RenderProjectContextMenu(const LauncherProjectEntry& entry, size_t index, std::string& removePath);
+		struct ProjectCard {
+			std::string ThumbnailPath;
+			std::string RelativeTime;
+			std::optional<std::time_t> LastOpened;
+			std::optional<std::time_t> UpdatedAt;
+		};
+		const ProjectCard& GetProjectCard(const LauncherProjectEntry& entry);
+		std::unordered_map<std::string, ProjectCard> m_ProjectCards;
+		uint64_t m_CardRevision = 0;
 		void RenderNewProjectPage();
 		void RenderNewProjectForm(float width);
 		// Leaves the New Project page for the page it was opened from.
@@ -286,7 +298,7 @@ namespace Funke {
 			std::string_view displayName) const;
 		std::shared_ptr<ProjectSizeTaskState> GetOrStartProjectSizeTask(const LauncherProjectEntry& entry);
 		std::string GetProjectSizeDisplayText(const LauncherProjectEntry& entry);
-		std::vector<const LauncherProjectEntry*> GetSortedProjectsView() const;
+		const LauncherProjectView::Entries& GetSortedProjectsView();
 		void RefreshProjectsList();
 		float GetEffectiveFontScale() const;
 		bool IsEffectiveThemeDark() const;
@@ -294,10 +306,13 @@ namespace Funke {
 
 		LauncherSettings m_Settings;
 		LauncherRegistry m_Registry;
+		LauncherProjectView m_ProjectView;
 		std::unordered_map<std::string, std::shared_ptr<ProjectSizeTaskState>> m_ProjectSizeTasks;
+		// Avoid starting a filesystem walk for every project on a fast scroll.
+		std::array<std::weak_ptr<ProjectSizeTaskState>, 2> m_ActiveSizeScans;
 		// Cached filesystem creation timestamps keyed by project path, so
 		// "Created" sort doesn't stat the disk every frame. Populated lazily.
-		mutable std::unordered_map<std::string, std::int64_t> m_CreatedAtCache;
+		std::unordered_map<std::string, std::int64_t> m_CreatedAtCache;
 
 		std::optional<bool> m_LastAppliedDarkTheme;
 		// FUNKE_LAUNCHER_THEME=dark|light: shown for this run only, never saved.
@@ -420,6 +435,8 @@ namespace Funke {
 		DuplicateProjectTaskState m_DuplicateTask;
 
 		std::string m_SelectedProjectPath;
+		std::string m_ActiveCardPath;
+		size_t m_ActiveCardIndex = 0;
 
 		LauncherPage m_ActivePage = LauncherPage::Projects;
 
@@ -431,6 +448,7 @@ namespace Funke {
 			std::chrono::steady_clock::time_point CheckedAt{};
 		};
 		std::unordered_map<std::string, ProjectThumbnail> m_ProjectThumbnails;
+		int m_LastThumbnailRefreshFrame = -1;
 		Texture2D m_LogoTexture;
 		bool m_LogoLoadAttempted = false;
 
@@ -452,6 +470,7 @@ namespace Funke {
 		// behind it, so the splash holds until the launcher is actually ready.
 		EditorRuntime::SplashScreen m_Splash;
 		bool m_StartupWorkDone = false;
+		double m_LastInteraction = 0.0;
 		// FUNKE_LAUNCHER_DIALOG: opens one dialog on the first project after startup, for screenshots.
 		std::string m_AutomationDialog;
 	};

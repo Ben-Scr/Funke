@@ -2,6 +2,7 @@
 
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/Physics/BoxCollider2DComponent.hpp"
+#include "Components/Physics/CircleCollider2DComponent.hpp"
 #include "Components/Physics/Joint2DComponents.hpp"
 #include "Components/Physics/PolygonCollider2DComponent.hpp"
 #include "Components/Physics/Rigidbody2DComponent.hpp"
@@ -10,9 +11,16 @@
 #include "Serialization/Json.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Physics/PhysicsSystem2D.hpp"
+#include "Core/Application.hpp"
+#include "Physics/Box2DWorld.hpp"
+#include "Scene/SceneDefinition.hpp"
+#include "Scene/SceneManager.hpp"
+#include "Systems/TransformHierarchySystem.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <utility>
 
 #include <box2d/box2d.h>
 #include <vector>
@@ -270,4 +278,329 @@ TEST_CASE("A reversed open chain with straight ghost points holds a body on top 
 		b2DestroyBody(ball);
 	}
 	b2DestroyWorld(world);
+}
+
+TEST_CASE("Distance and wheel joints round-trip their settings, connected body and defaults")
+{
+	auto scene = Scene::CreateDetachedScene("Joint RoundTrip 2");
+	Entity chassis = scene->CreateEntity("Chassis");
+	chassis.AddComponent<Rigidbody2DComponent>();
+	Entity wheel = scene->CreateEntity("Wheel");
+	wheel.AddComponent<Rigidbody2DComponent>();
+
+	auto& rope = wheel.AddComponent<DistanceJoint2DComponent>();
+	CHECK_FALSE(rope.AutoConfigureConnectedAnchor);   // distance joints use the connected anchor as given
+	rope.ConnectedBody = chassis.GetHandle();
+	rope.AutoConfigureLength = false;
+	rope.Length = 2.5f;
+	rope.EnableSpring = true;
+	rope.SpringHertz = 3.0f;
+	rope.EnableLimit = true;
+	rope.MinLength = 0.5f;
+	rope.MaxLength = 3.0f;
+	rope.EnableMotor = true;
+	rope.MotorSpeed = -0.75f;
+	rope.MaxMotorForce = 12.0f;
+
+	auto& axle = chassis.AddComponent<WheelJoint2DComponent>();
+	axle.ConnectedBody = wheel.GetHandle();
+	axle.Anchor = { 1.0f, -0.5f };
+	axle.Axis = { 0.2f, 1.0f };
+	axle.SpringHertz = 5.0f;
+	axle.EnableLimit = true;
+	axle.LowerTranslation = -0.3f;
+	axle.UpperTranslation = 0.1f;
+	axle.EnableMotor = true;
+	axle.MotorSpeed = 6.0f;
+	axle.MaxMotorTorque = 30.0f;
+
+	const Json::Value ropeValue = SceneSerializer::SerializeComponent(*scene, wheel.GetHandle(), "DistanceJoint2D");
+	REQUIRE(ropeValue.IsObject());
+	Entity wheel2 = scene->CreateEntity("Wheel2");
+	wheel2.AddComponent<DistanceJoint2DComponent>();
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, wheel2.GetHandle(), "DistanceJoint2D", ropeValue));
+	const auto& r = wheel2.GetComponent<DistanceJoint2DComponent>();
+	CHECK(r.ConnectedBody == chassis.GetHandle());
+	CHECK_FALSE(r.AutoConfigureLength);
+	CHECK(r.Length == doctest::Approx(2.5f));
+	CHECK(r.EnableSpring);
+	CHECK(r.SpringHertz == doctest::Approx(3.0f));
+	CHECK(r.EnableLimit);
+	CHECK(r.MinLength == doctest::Approx(0.5f));
+	CHECK(r.MaxLength == doctest::Approx(3.0f));
+	CHECK(r.EnableMotor);
+	CHECK(r.MotorSpeed == doctest::Approx(-0.75f));
+	CHECK(r.MaxMotorForce == doctest::Approx(12.0f));
+
+	const Json::Value chassisValue = SceneSerializer::SerializeEntityFull(*scene, chassis.GetHandle());
+	const EntityHandle chassisClone = SceneSerializer::DeserializeEntityFromValue(*scene, chassisValue);
+	REQUIRE(chassisClone != entt::null);
+	const auto& w = scene->GetComponent<WheelJoint2DComponent>(chassisClone);
+	CHECK(w.Anchor.x == doctest::Approx(1.0f));
+	CHECK(w.Axis.x == doctest::Approx(0.2f));
+	CHECK(w.EnableSpring);
+	CHECK(w.SpringHertz == doctest::Approx(5.0f));
+	CHECK(w.EnableLimit);
+	CHECK(w.LowerTranslation == doctest::Approx(-0.3f));
+	CHECK(w.UpperTranslation == doctest::Approx(0.1f));
+	CHECK(w.EnableMotor);
+	CHECK(w.MotorSpeed == doctest::Approx(6.0f));
+	CHECK(w.MaxMotorTorque == doctest::Approx(30.0f));
+	CHECK_FALSE(w.IsCreated());
+
+	// Missing keys (old files, Reset Component) give the type defaults.
+	const Json::Value empty = Json::Value::MakeObject();
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, wheel2.GetHandle(), "DistanceJoint2D", empty));
+	const DistanceJoint2DComponent distanceDefaults{};
+	CHECK(r.ConnectedBody == entt::null);
+	CHECK_FALSE(r.AutoConfigureConnectedAnchor);
+	CHECK(r.AutoConfigureLength == distanceDefaults.AutoConfigureLength);
+	CHECK(r.Length == doctest::Approx(distanceDefaults.Length));
+	CHECK_FALSE(r.EnableSpring);
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, chassis.GetHandle(), "WheelJoint2D", empty));
+	const WheelJoint2DComponent wheelDefaults{};
+	CHECK(axle.Axis.y == doctest::Approx(wheelDefaults.Axis.y));
+	CHECK(axle.EnableSpring == wheelDefaults.EnableSpring);
+	CHECK(axle.SpringHertz == doctest::Approx(wheelDefaults.SpringHertz));
+	CHECK(axle.SpringDampingRatio == doctest::Approx(wheelDefaults.SpringDampingRatio));
+	CHECK(axle.AutoConfigureConnectedAnchor);
+}
+
+namespace {
+	class JointPhysicsApplication final : public Application {
+	public:
+		explicit JointPhysicsApplication(std::function<void(Scene&)> test) : m_Test(std::move(test)) {}
+		ApplicationConfig GetConfiguration() const override {
+			ApplicationConfig config = ApplicationConfig::Headless();
+			config.EnablePhysics2D = true;
+			config.EnableAudio = false;
+			config.EnableScripting = false;
+			config.EnablePackageHost = false;
+			config.JobSystemWorkerCount = 1;
+			return config;
+		}
+		void ConfigureScenes() override {
+			SceneManager::RegisterScene("Joint Physics").WithoutDefaultCamera2D().SetAsStartupScene();
+		}
+		void Start() override {
+			struct QuitOnExit { ~QuitOnExit() { Application::SetIsPlaying(false); Application::Quit(); } } quit;
+			Scene* scene = SceneManager::GetActiveScene();
+			REQUIRE(scene != nullptr);
+			// Joints are built only during play.
+			Application::SetIsPlaying(true);
+			m_Test(*scene);
+		}
+	private:
+		std::function<void(Scene&)> m_Test;
+	};
+
+	constexpr float k_Step = 1.0f / 60.0f;
+
+	Entity MakeBall(Scene& scene, const char* name, Vec2 position) {
+		Entity e = scene.CreateEntity(name);
+		e.GetComponent<Transform2DComponent>().SetPosition(position);
+		TransformHierarchySystem::Propagate(scene);
+		e.AddComponent<Rigidbody2DComponent>();
+		e.AddComponent<CircleCollider2DComponent>();
+		return e;
+	}
+
+	Entity MakeStaticBox(Scene& scene, const char* name, Vec2 position) {
+		Entity e = scene.CreateEntity(name);
+		e.GetComponent<Transform2DComponent>().SetPosition(position);
+		TransformHierarchySystem::Propagate(scene);
+		e.AddComponent<BoxCollider2DComponent>();
+		return e;
+	}
+
+	void Steps(PhysicsSystem2D& physics, int count) {
+		for (int i = 0; i < count; ++i) physics.FixedUpdate(k_Step);
+	}
+
+	float DistanceTo(Entity e, Vec2 point) {
+		const Vec2 p = e.GetComponent<Rigidbody2DComponent>().GetPosition();
+		return std::hypot(p.x - point.x, p.y - point.y);
+	}
+
+	int JointCount() {
+		return PhysicsSystem2D::GetMainPhysicsWorld().GetResourceCounts().jointCount;
+	}
+}
+
+TEST_CASE("DistanceJoint2D swings a pendulum at its measured length and a slack rope only stops at MaxLength")
+{
+	JointPhysicsApplication app([](Scene& scene) {
+		PhysicsSystem2D physics;
+		const int baseline = JointCount();
+
+		// Pendulum: a world-attached rod from the origin (the default ConnectedAnchor) to a bob 3 m to the right.
+		Entity bob = MakeBall(scene, "Bob", { 3.0f, 0.0f });
+		auto& rod = bob.AddComponent<DistanceJoint2DComponent>();
+		Steps(physics, 1);
+		REQUIRE(rod.IsCreated());
+		CHECK(JointCount() == baseline + 1);
+		CHECK(rod.GetRestLength() == doctest::Approx(3.0f).epsilon(0.01));
+		Steps(physics, 90);
+		const Vec2 swung = bob.GetComponent<Rigidbody2DComponent>().GetPosition();
+		CHECK(swung.y < -1.5f);                                       // it fell along the arc...
+		CHECK(DistanceTo(bob, { 0.0f, 0.0f }) == doctest::Approx(3.0f).epsilon(0.02));   // ...at the rod length
+		CHECK(rod.GetCurrentLength() == doctest::Approx(3.0f).epsilon(0.02));
+
+		// Rope: spring on at 0 Hz gives no pull, the limit only holds the maximum length.
+		const Vec2 hook{ 20.0f, 0.0f };
+		Entity weight = MakeBall(scene, "Weight", { 20.0f, -1.0f });
+		auto& rope = weight.AddComponent<DistanceJoint2DComponent>();
+		rope.ConnectedAnchor = hook;
+		rope.EnableSpring = true;
+		rope.SpringHertz = 0.0f;
+		rope.EnableLimit = true;
+		rope.MinLength = 0.0f;
+		rope.MaxLength = 2.0f;
+		Steps(physics, 12);
+		REQUIRE(rope.IsCreated());
+		CHECK(DistanceTo(weight, hook) > 1.1f);                       // slack: free fall past the 1 m rest length
+		Steps(physics, 120);
+		CHECK(DistanceTo(weight, hook) == doctest::Approx(2.0f).epsilon(0.03));
+
+		// Live limit change: shortening the rope pulls the weight up without a rebuild.
+		rope.MaxLength = 1.5f;
+		rope.ApplyLive();
+		Steps(physics, 120);
+		CHECK(DistanceTo(weight, hook) == doctest::Approx(1.5f).epsilon(0.03));
+	});
+	CHECK(app.Run() == 0);
+}
+
+TEST_CASE("WheelJoint2D suspension sags by gravity over the spring stiffness, limits clamp it and the motor spins the wheel")
+{
+	JointPhysicsApplication app([](Scene& scene) {
+		PhysicsSystem2D physics;
+		Entity chassis = MakeStaticBox(scene, "Chassis", { 0.0f, 5.0f });
+		Entity wheel = MakeBall(scene, "Wheel", { 0.0f, 3.0f });
+		auto& axle = chassis.AddComponent<WheelJoint2DComponent>();
+		axle.ConnectedBody = wheel.GetHandle();
+		axle.Anchor = { 0.0f, -2.0f };
+		axle.SpringHertz = 1.0f;
+		axle.SpringDampingRatio = 1.0f;
+		Steps(physics, 1);
+		REQUIRE(axle.IsCreated());
+
+		// Static sag of a mass on a spring of frequency f: g / (2 pi f)^2.
+		Steps(physics, 300);
+		const float omega = 2.0f * 3.14159265f * axle.SpringHertz;
+		const float expectedSag = 9.8f / (omega * omega);
+		CHECK(axle.GetJointTranslation() == doctest::Approx(-expectedSag).epsilon(0.1));
+		const Vec2 rest = wheel.GetComponent<Rigidbody2DComponent>().GetPosition();
+		CHECK(rest.x == doctest::Approx(0.0f).epsilon(0.001));        // held on the axis
+		CHECK(rest.y == doctest::Approx(3.0f - expectedSag).epsilon(0.02));
+
+		// A stiffer spring sags less, applied live.
+		axle.SpringHertz = 3.0f;
+		axle.ApplyLive();
+		Steps(physics, 300);
+		CHECK(axle.GetJointTranslation() > -0.05f);
+
+		// Without the spring the wheel slides down the axis until the lower limit.
+		axle.EnableSpring = false;
+		axle.EnableLimit = true;
+		axle.LowerTranslation = -0.4f;
+		axle.UpperTranslation = 0.2f;
+		axle.ApplyLive();
+		Steps(physics, 120);
+		CHECK(axle.GetJointTranslation() == doctest::Approx(-0.4f).epsilon(0.05));
+
+		// Motor: angular speed in radians per second of the wheel relative to the chassis.
+		axle.EnableMotor = true;
+		axle.MotorSpeed = 6.2831853f;
+		axle.MaxMotorTorque = 1000.0f;
+		axle.ApplyLive();
+		Steps(physics, 60);
+		CHECK(axle.GetJointAngularSpeed() == doctest::Approx(6.2831853f).epsilon(0.02));
+		CHECK(wheel.GetComponent<Rigidbody2DComponent>().GetAngularVelocity() == doctest::Approx(6.2831853f).epsilon(0.02));
+	});
+	CHECK(app.Run() == 0);
+}
+
+TEST_CASE("Distance and wheel joints rebuild after spawn, save/load and body recreation and never outlive a body")
+{
+	JointPhysicsApplication app([](Scene& scene) {
+		PhysicsSystem2D physics;
+		const int baseline = JointCount();
+
+		Entity chassis = MakeStaticBox(scene, "Chassis", { 0.0f, 5.0f });
+		Entity wheel = MakeBall(scene, "Wheel", { 0.0f, 3.0f });
+		auto& axle = chassis.AddComponent<WheelJoint2DComponent>();
+		axle.ConnectedBody = wheel.GetHandle();
+		axle.Anchor = { 0.0f, -2.0f };
+		Entity bob = MakeBall(scene, "Bob", { 10.0f, 0.0f });
+		bob.AddComponent<DistanceJoint2DComponent>().ConnectedAnchor = { 10.0f, 2.0f };
+		Steps(physics, 1);
+		REQUIRE(axle.IsCreated());
+		REQUIRE(bob.GetComponent<DistanceJoint2DComponent>().IsCreated());
+		CHECK(JointCount() == baseline + 2);
+
+		SUBCASE("spawn: a clone gets its own joint, not the source's") {
+			const Json::Value value = SceneSerializer::SerializeEntityFull(scene, bob.GetHandle());
+			const EntityHandle clone = SceneSerializer::DeserializeEntityFromValue(scene, value);
+			REQUIRE(clone != entt::null);
+			Steps(physics, 1);
+			const auto& cloneJoint = scene.GetComponent<DistanceJoint2DComponent>(clone);
+			REQUIRE(cloneJoint.IsCreated());
+			CHECK_FALSE(B2_ID_EQUALS(cloneJoint.m_JointId, bob.GetComponent<DistanceJoint2DComponent>().m_JointId));
+			CHECK(cloneJoint.GetRestLength() == doctest::Approx(2.0f).epsilon(0.01));
+			CHECK(JointCount() == baseline + 3);
+			scene.DestroyEntity(clone);
+			CHECK(JointCount() == baseline + 2);
+		}
+
+		SUBCASE("save/load: a component restored from JSON reconnects to its body") {
+			const Json::Value saved = SceneSerializer::SerializeComponent(scene, chassis.GetHandle(), "WheelJoint2D");
+			chassis.RemoveComponent<WheelJoint2DComponent>();
+			CHECK(JointCount() == baseline + 1);
+			chassis.AddComponent<WheelJoint2DComponent>();
+			REQUIRE(SceneSerializer::DeserializeComponent(scene, chassis.GetHandle(), "WheelJoint2D", saved));
+			auto& restored = chassis.GetComponent<WheelJoint2DComponent>();
+			CHECK(restored.ConnectedBody == wheel.GetHandle());
+			Steps(physics, 1);
+			CHECK(restored.IsCreated());
+			CHECK(JointCount() == baseline + 2);
+			Steps(physics, 120);
+			CHECK(DistanceTo(wheel, { 0.0f, 3.0f }) < 0.3f);              // still held on the suspension
+		}
+
+		SUBCASE("body rebuild: recreating the wheel's body rebuilds the joint on the new body") {
+			wheel.RemoveComponent<Rigidbody2DComponent>();
+			wheel.RemoveComponent<CircleCollider2DComponent>();          // the last body owner: the body is gone
+			Steps(physics, 1);
+			CHECK_FALSE(axle.IsCreated());
+			CHECK(B2_IS_NULL(axle.m_JointId));
+			CHECK(JointCount() == baseline + 1);
+			wheel.AddComponent<Rigidbody2DComponent>();
+			wheel.AddComponent<CircleCollider2DComponent>();
+			Steps(physics, 1);
+			REQUIRE(axle.IsCreated());
+			CHECK(JointCount() == baseline + 2);
+			Steps(physics, 120);
+			CHECK(DistanceTo(wheel, { 0.0f, 3.0f }) < 0.3f);
+		}
+
+		SUBCASE("destroying the connected body removes the joint and leaves the owner valid") {
+			wheel.Destroy();
+			CHECK_FALSE(axle.IsCreated());
+			Steps(physics, 2);
+			CHECK_FALSE(axle.IsCreated());
+			CHECK(B2_IS_NULL(axle.m_JointId));
+			CHECK(JointCount() == baseline + 1);
+		}
+
+		SUBCASE("destroying the joint's own body removes the joint") {
+			bob.Destroy();
+			chassis.Destroy();
+			Steps(physics, 2);
+			CHECK(JointCount() == baseline);
+		}
+
+		Steps(physics, 10);   // the world keeps stepping with whatever is left
+	});
+	CHECK(app.Run() == 0);
 }

@@ -328,7 +328,7 @@ TEST_CASE("Audit: component reset restores text image and collider defaults") {
 	Entity textEntity = scene->CreateEntity("Text");
 	auto& text = textEntity.AddComponent<TextRendererComponent>();
 	text.Text = "Changed";
-	text.FontAssetId = UUID(1234);
+	text.FontAssetId = Funke::UUID(1234);
 	text.FontSize = 72.0f;
 	text.Color = { 0.1f, 0.2f, 0.3f, 0.4f };
 	text.HAlign = TextAlignment::Right;

@@ -10,8 +10,10 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/SceneSerializer.hpp"
+#include "Utils/Hash.hpp"
 #include "Utils/Process.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -162,6 +164,51 @@ TEST_CASE("Installed export uses an available module variant and rejects a damag
 	CHECK(damaged.Error.find("Funke-ScriptCore.dll") != std::string::npos);
 }
 
+TEST_CASE("Installed export without a language-free runtime keeps the language, even for exact exports") {
+	TempProject temp;
+	auto installation = MakeInstalledSdk(temp.Root);
+	const auto full = temp.Root / "Runtime-Dist";
+	const auto reduced = temp.Root / "Runtime-Dist-2d";
+	const auto noBolt = temp.Root / "Runtime-Dist-2d-nobolt";
+	WriteInstalledRuntime(full);
+	WriteInstalledRuntime(reduced);
+	WriteInstalledRuntime(noBolt);
+	installation.Runtimes = { { "Release", full } };
+	installation.RuntimeVariants = { { "v2-2d", { { "Release", reduced } } } };
+	const auto world = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nobolt", true);
+	CHECK(world.Directory == reduced);
+	CHECK(world.Variant == "v2-2d");
+	const auto plain = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nobolt-notextshaping", true);
+	CHECK(plain.Variant == "v2-2d");
+	const auto all = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-all-nocsharp-nobolt", true);
+	CHECK(all.Succeeded());
+	CHECK(all.Directory == full);
+	CHECK(all.Variant.empty());
+	installation.RuntimeVariants["v2-2d-nobolt"] = { { "Release", noBolt } };
+	const auto exact = GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nobolt", true);
+	CHECK(exact.Directory == noBolt);
+	CHECK(exact.Variant == "v2-2d-nobolt");
+	CHECK_FALSE(GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-3d-nobolt", true).Succeeded());
+}
+
+TEST_CASE("Installed export checks managed files against the selected runtime including fallback") {
+	TempProject temp;
+	auto installation = MakeInstalledSdk(temp.Root);
+	const auto reduced = temp.Root / "Runtime-Dist-2d-nocsharp";
+	WriteInstalledRuntime(reduced);
+	for (const char* name : { "Funke-ScriptCore.dll", "Funke-ScriptCore.runtimeconfig.json",
+		"Funke-ScriptCore.deps.json", "nethost.dll" }) std::filesystem::remove(reduced / name);
+	installation.RuntimeVariants["v2-2d-nocsharp"] = { { "Release", reduced } };
+	const auto select = [&]() {
+		return GameBuilder::SelectInstalledRuntime(installation, FunkeProject::BuildProfile::Release, "v2-2d-nocsharp", true);
+	};
+	CHECK(select().Directory == reduced);
+	installation.RuntimeVariants.clear();
+	installation.RuntimeVariants["v2-2d"] = { { "Release", reduced } };
+	CHECK_FALSE(select().Succeeded());
+	CHECK(select().Error.find("Funke-ScriptCore.dll") != std::string::npos);
+}
+
 TEST_CASE("Installed export preserves manifest errors instead of resolving unrelated artifacts") {
 	TempProject temp;
 	auto installation = MakeInstalledSdk(temp.Root);
@@ -185,20 +232,66 @@ TEST_CASE("Installed macOS export requires the shared .NET host") {
 }
 #endif
 
+namespace {
+	// A minimal PE32+ image: DOS header, PE signature, COFF header and an optional header whose CLI data directory
+	// (index 14) is set for a .NET assembly and empty for a native DLL.
+	void WriteFakePe(const std::filesystem::path& path, bool managed) {
+		std::vector<uint8_t> bytes(0x80 + 24 + 240, 0);
+		bytes[0] = 'M'; bytes[1] = 'Z';
+		bytes[60] = 0x80;
+		bytes[0x80] = 'P'; bytes[0x81] = 'E';
+		const size_t optional = 0x80 + 24;
+		bytes[optional] = 0x0b; bytes[optional + 1] = 0x02;
+		if (managed) bytes[optional + 112 + 14 * 8 + 1] = 0x20;
+		std::ofstream(path, std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+	}
+}
+
+TEST_CASE("The .NET runtime trimmer tells assemblies from native DLLs and leaves the runtime alone when it cannot trim") {
+	TempProject temp;
+	WriteFakePe(temp.Root / "Game.dll", true);
+	WriteFakePe(temp.Root / "native.dll", false);
+	REQUIRE(File::WriteAllText(Path::ToUtf8(temp.Root / "notes.dll"), "not a PE file"));
+	CHECK(DotNetRuntimeBundle::IsManagedAssembly(temp.Root / "Game.dll"));
+	CHECK_FALSE(DotNetRuntimeBundle::IsManagedAssembly(temp.Root / "native.dll"));
+	CHECK_FALSE(DotNetRuntimeBundle::IsManagedAssembly(temp.Root / "notes.dll"));
+	CHECK_FALSE(DotNetRuntimeBundle::IsManagedAssembly(temp.Root / "missing.dll"));
+	const std::string rid = DotNetRuntimeBundle::HostRuntimeIdentifier();
+	CHECK((rid.ends_with("-x64") || rid.ends_with("-arm64")));
+
+	DotNetRuntimeBundle::TrimResult result;
+	std::string error;
+	// No staged framework.
+	CHECK_FALSE(DotNetRuntimeBundle::TrimFramework(temp.Root, temp.Root / "dotnet", temp.Root / "work", {}, result, error));
+	CHECK_FALSE(error.empty());
+
+	// A framework but no assemblies outside it: nothing to trim for, and the framework stays as it was.
+	TempProject empty;
+	const auto framework = empty.Root / "dotnet" / "shared" / "Microsoft.NETCore.App" / "10.0.1";
+	std::filesystem::create_directories(framework);
+	WriteFakePe(framework / "System.Runtime.dll", true);
+	CHECK_FALSE(DotNetRuntimeBundle::TrimFramework(empty.Root, empty.Root / "dotnet", empty.Root / "work", {}, result, error));
+	CHECK(error.find("no .NET assemblies") != std::string::npos);
+	CHECK(std::filesystem::is_regular_file(framework / "System.Runtime.dll"));
+}
+
 TEST_CASE("Build profiles include .NET by default and preserve the explicit opt out") {
 	TempProject temp;
 	const auto file = Path::ToUtf8(temp.Root / "BuildProfiles" / "Runtime.build");
 	REQUIRE(File::WriteAllText(file, R"({"name":"Runtime","platform":"Windows"})"));
 	auto profile = FunkeBuildProfile::Load(file);
 	CHECK(profile.BundleDotNetRuntime);
+	CHECK(profile.TrimDotNetRuntime);
 	CHECK_FALSE(profile.BundleAssets);
 	CHECK_FALSE(profile.CompressAssetBundles);
 	CHECK(profile.BundleCompression == AssetBundleCompression::LZ4);
 	profile.BundleDotNetRuntime = false;
+	profile.TrimDotNetRuntime = false;
 	profile.BundleAssets = true;
 	profile.CompressAssetBundles = true;
 	REQUIRE(profile.Save(file));
 	CHECK_FALSE(FunkeBuildProfile::Load(file).BundleDotNetRuntime);
+	CHECK_FALSE(FunkeBuildProfile::Load(file).TrimDotNetRuntime);
 	CHECK(FunkeBuildProfile::Load(file).BundleAssets);
 	CHECK(FunkeBuildProfile::Load(file).CompressAssetBundles);
 }
@@ -375,7 +468,7 @@ TEST_CASE("GameBuilder resolves the requested, active or first matching build pr
 	CHECK(GameBuilder::ResolveProfileName(temp.Project, "", BuildPlatform::IOS, error).empty());
 }
 
-TEST_CASE("GameBuilder refuses unsupported native script targets instead of silently omitting their code") {
+TEST_CASE("GameBuilder refuses outdated platform builders instead of silently omitting native scripts") {
 	TempProject temp;
 	std::filesystem::create_directories(temp.Root / "Assets");
 	temp.Project.AssetsDirectory = Path::ToUtf8(temp.Root / "Assets");
@@ -385,10 +478,12 @@ TEST_CASE("GameBuilder refuses unsupported native script targets instead of sile
 	GameBuilder::Request request;
 	request.Project = temp.Project;
 	request.Platform = BuildPlatform::Android;
+	request.PlatformPackage.emplace();
+	request.PlatformPackage->Name = "OldAndroidBuilder";
 	request.OutputDirectory = Path::ToUtf8(temp.Root / "Builds" / "Android");
 	const auto result = GameBuilder::Build(std::move(request), {});
 	CHECK_FALSE(result.Succeeded);
-	CHECK(result.Stage == "Native scripts need a host desktop target");
+	CHECK(result.Stage == "Platform builder lacks C++ script support");
 	CHECK_FALSE(std::filesystem::exists(temp.Root / "Builds" / "Android"));
 }
 
@@ -466,4 +561,68 @@ TEST_CASE("Web preview reports a missing entry or platform helper") {
 	CHECK_FALSE(PlatformBuilder::StartWebPreview(helper, entry).Error.empty());
 	REQUIRE(File::WriteAllText(Path::ToUtf8(entry), "game"));
 	CHECK_FALSE(PlatformBuilder::StartWebPreview(helper, entry).Error.empty());
+}
+
+namespace {
+	std::string ReadFileText(const std::filesystem::path& path) {
+		std::ifstream in(path, std::ios::binary);
+		return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+	}
+
+	void WriteFileText(const std::filesystem::path& path, const std::string& text) {
+		std::filesystem::create_directories(path.parent_path());
+		std::ofstream(path, std::ios::binary) << text;
+	}
+}
+
+TEST_CASE("macOS bundle signing restamps package sidecars with the signed engine's hash") {
+	TempProject temp;
+	const std::filesystem::path bundle = temp.Root / "Demo.app";
+	const std::filesystem::path engine = bundle / "Contents" / "MacOS" / "libFunke-Engine.dylib";
+	const std::filesystem::path packages = bundle / "Contents" / "Resources" / "Packages";
+	WriteFileText(engine, "unsigned engine");
+	std::string unsignedSha, error;
+	REQUIRE(Hash::Sha256OfFile(engine, unsignedSha, error));
+	const std::string otherSha(64, 'b');
+	const auto matching = packages / "Pkg.A.Native" / "libPkg.A.Native.dylib.funkeabi";
+	const auto foreign = packages / "Pkg.B.Native" / "libPkg.B.Native.dylib.funkeabi";
+	const auto standalone = packages / "Pkg.C.Native" / "libPkg.C.Native.dylib.funkeabi";
+	WriteFileText(matching, "schema=1\r\nboundary=engine_cpp\r\nengine_sha256=" + unsignedSha + "\r\n");
+	WriteFileText(foreign, "schema=1\nboundary=engine_cpp\nengine_sha256=" + otherSha + "\n");
+	WriteFileText(standalone, "schema=1\nboundary=standalone_c\n");
+	const std::string foreignBefore = ReadFileText(foreign);
+	const std::string standaloneBefore = ReadFileText(standalone);
+
+	// The fake codesign rewrites the engine on --deep, like the real one; the shallow re-seal must come after the
+	// restamp and must not touch the engine again.
+	std::vector<std::string> calls;
+	std::string sidecarAtReseal;
+	const GameBuilder::CodesignRunner codesign = [&](const std::vector<std::string>& arguments, std::string&) {
+		const bool deep = std::find(arguments.begin(), arguments.end(), "--deep") != arguments.end();
+		calls.push_back(deep ? "deep" : "shallow");
+		if (deep) WriteFileText(engine, "signed engine");
+		else sidecarAtReseal = ReadFileText(matching);
+		return true;
+	};
+	REQUIRE(GameBuilder::SignMacBundleAndStampPackages(bundle, codesign, error));
+
+	std::string signedSha;
+	REQUIRE(Hash::Sha256OfFile(engine, signedSha, error));
+	REQUIRE(signedSha != unsignedSha);
+	CHECK(calls == std::vector<std::string>{ "deep", "shallow" });
+	CHECK(ReadFileText(matching) == "schema=1\r\nboundary=engine_cpp\r\nengine_sha256=" + signedSha + "\r\n");
+	CHECK(sidecarAtReseal == ReadFileText(matching));
+	CHECK(ReadFileText(foreign) == foreignBefore);
+	CHECK(ReadFileText(standalone) == standaloneBefore);
+	CHECK_FALSE(std::filesystem::exists(matching.string() + ".tmp"));
+
+	// Signing an already signed bundle leaves the engine and sidecars alone: no re-seal needed.
+	calls.clear();
+	const GameBuilder::CodesignRunner idempotent = [&](const std::vector<std::string>&, std::string&) {
+		calls.push_back("sign");
+		return true;
+	};
+	REQUIRE(GameBuilder::SignMacBundleAndStampPackages(bundle, idempotent, error));
+	CHECK(calls.size() == 1);
+	CHECK(ReadFileText(matching).find(signedSha) != std::string::npos);
 }

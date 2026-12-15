@@ -369,6 +369,23 @@ namespace Funke {
 		return 0;
 	}
 
+	static int Funke_Physics2D_RaycastCollider(float originX, float originY, float dirX, float dirY, float distance,
+		uint64_t* ids, float* values)
+	{
+		if (!ids || !values) return 0;
+		ids[0] = ids[1] = 0;
+		std::fill_n(values, 5, 0.0f);
+		const auto result = Physics2D::Raycast({ originX, originY }, { dirX, dirY }, distance);
+		if (!result) return 0;
+		if (result->scene && result->scene->IsValid(result->entity)) ids[0] = GetEntityScriptId(*result->scene, result->entity);
+		if (result->scene && result->collider != entt::null && result->scene->IsValid(result->collider)) {
+			ids[1] = GetEntityScriptId(*result->scene, result->collider);
+		}
+		const float hit[5] = { result->point.x, result->point.y, result->normal.x, result->normal.y, result->distance };
+		std::copy_n(hit, 5, values);
+		return 1;
+	}
+
 	static uint64_t ToScriptEntityId(const PhysicsBodyRef2D& ref) {
 		if (!ref.scene || ref.entity == entt::null || !ref.scene->IsValid(ref.entity)) {
 			return 0;
@@ -476,7 +493,7 @@ namespace Funke {
 	}
 
 	// ── 2D joints ───────────────────────────────────────────────────────
-	// kind: 0 = Revolute, 1 = Prismatic, 2 = Weld (matches C# Joint2D.Kind). Packed fields: the 6 shared ones
+	// kind: 0 = Revolute, 1 = Prismatic, 2 = Weld, 3 = Distance, 4 = Wheel (matches C# Joint2D.Kind). Packed fields: the 6 shared ones
 	// (anchor x/y, connected anchor x/y, auto connected anchor, collide connected), then the type's own in
 	// declaration order (see Joint2D.cs).
 
@@ -491,6 +508,8 @@ namespace Funke {
 		case 0: return registry.try_get<RevoluteJoint2DComponent>(handle);
 		case 1: return registry.try_get<PrismaticJoint2DComponent>(handle);
 		case 2: return registry.try_get<WeldJoint2DComponent>(handle);
+		case 3: return registry.try_get<DistanceJoint2DComponent>(handle);
+		case 4: return registry.try_get<WheelJoint2DComponent>(handle);
 		default: return nullptr;
 		}
 	}
@@ -520,6 +539,20 @@ namespace Funke {
 		else if (kind == 2) {
 			const auto& j = static_cast<const WeldJoint2DComponent&>(joint);
 			v[n++] = j.LinearHertz; v[n++] = j.AngularHertz; v[n++] = j.LinearDampingRatio; v[n++] = j.AngularDampingRatio;
+		}
+		else if (kind == 3) {
+			const auto& j = static_cast<const DistanceJoint2DComponent&>(joint);
+			v[n++] = j.AutoConfigureLength ? 1.0f : 0.0f; v[n++] = j.Length;
+			v[n++] = j.EnableSpring ? 1.0f : 0.0f; v[n++] = j.SpringHertz; v[n++] = j.SpringDampingRatio;
+			v[n++] = j.EnableLimit ? 1.0f : 0.0f; v[n++] = j.MinLength; v[n++] = j.MaxLength;
+			v[n++] = j.EnableMotor ? 1.0f : 0.0f; v[n++] = j.MotorSpeed; v[n++] = j.MaxMotorForce;
+		}
+		else if (kind == 4) {
+			const auto& j = static_cast<const WheelJoint2DComponent&>(joint);
+			v[n++] = j.Axis.x; v[n++] = j.Axis.y;
+			v[n++] = j.EnableLimit ? 1.0f : 0.0f; v[n++] = j.LowerTranslation; v[n++] = j.UpperTranslation;
+			v[n++] = j.EnableMotor ? 1.0f : 0.0f; v[n++] = j.MotorSpeed; v[n++] = j.MaxMotorTorque;
+			v[n++] = j.EnableSpring ? 1.0f : 0.0f; v[n++] = j.SpringHertz; v[n++] = j.SpringDampingRatio;
 		}
 		return n;
 	}
@@ -573,6 +606,24 @@ namespace Funke {
 			auto& j = static_cast<WeldJoint2DComponent&>(*joint);
 			j.LinearHertz = v[n++]; j.AngularHertz = v[n++]; j.LinearDampingRatio = v[n++]; j.AngularDampingRatio = v[n++];
 		}
+		else if (kind == 3) {
+			auto& j = static_cast<DistanceJoint2DComponent&>(*joint);
+			j.AutoConfigureLength = v[n++] != 0.0f;
+			structuralEnd = n;
+			j.Length = v[n++];
+			j.EnableSpring = v[n++] != 0.0f; j.SpringHertz = v[n++]; j.SpringDampingRatio = v[n++];
+			j.EnableLimit = v[n++] != 0.0f; j.MinLength = v[n++]; j.MaxLength = v[n++];
+			j.EnableMotor = v[n++] != 0.0f; j.MotorSpeed = v[n++]; j.MaxMotorForce = v[n++];
+		}
+		else if (kind == 4) {
+			auto& j = static_cast<WheelJoint2DComponent&>(*joint);
+			j.Axis = { v[n], v[n + 1] };
+			n += 2;
+			structuralEnd = n;
+			j.EnableLimit = v[n++] != 0.0f; j.LowerTranslation = v[n++]; j.UpperTranslation = v[n++];
+			j.EnableMotor = v[n++] != 0.0f; j.MotorSpeed = v[n++]; j.MaxMotorTorque = v[n++];
+			j.EnableSpring = v[n++] != 0.0f; j.SpringHertz = v[n++]; j.SpringDampingRatio = v[n++];
+		}
 
 		// Motor speed set every frame must not rebuild the joint; only anchor/axis/collide changes do.
 		if (!std::equal(before, before + structuralEnd, v)) joint->MarkStructuralChange();
@@ -580,6 +631,8 @@ namespace Funke {
 		case 0: static_cast<RevoluteJoint2DComponent&>(*joint).ApplyLive(); break;
 		case 1: static_cast<PrismaticJoint2DComponent&>(*joint).ApplyLive(); break;
 		case 2: static_cast<WeldJoint2DComponent&>(*joint).ApplyLive(); break;
+		case 3: static_cast<DistanceJoint2DComponent&>(*joint).ApplyLive(); break;
+		case 4: static_cast<WheelJoint2DComponent&>(*joint).ApplyLive(); break;
 		default: break;
 		}
 	}
@@ -633,6 +686,14 @@ namespace Funke {
 			const auto& j = static_cast<const PrismaticJoint2DComponent&>(*joint);
 			v[4] = j.GetJointTranslation(); v[5] = j.GetJointSpeed(); v[6] = j.GetMotorForce();
 		}
+		else if (kind == 3) {
+			const auto& j = static_cast<const DistanceJoint2DComponent&>(*joint);
+			v[4] = j.GetCurrentLength(); v[5] = j.GetRestLength(); v[6] = j.GetMotorForce();
+		}
+		else if (kind == 4) {
+			const auto& j = static_cast<const WheelJoint2DComponent&>(*joint);
+			v[4] = j.GetJointTranslation(); v[5] = j.GetJointAngularSpeed(); v[6] = j.GetMotorTorque();
+		}
 		std::copy_n(v, std::min(count, 7), values);
 	}
 
@@ -662,7 +723,7 @@ namespace Funke {
 		Collider2D* collider = FindCollider(entityID, colliderType, scene);
 		if (!collider) return;
 		collider->SetDensity(density);
-		if (auto* rb = scene->GetRegistry().try_get<Rigidbody2DComponent>(collider->m_EntityHandle)) rb->ApplyMassFromState();
+		collider->ApplyBodyMass(*scene);
 	}
 
 	static int Funke_PolygonCollider2D_GetPathCount(uint64_t entityID)
@@ -726,9 +787,9 @@ namespace Funke {
 		GET_COMPONENT(Rigidbody2DComponent, entityID, );
 		const Vec2 local = comp.GetLocalCenterOfMass();
 		const Vec2 world = comp.GetWorldCenterOfMass();
-		const float v[9] = { comp.GetLinearDrag(), comp.GetAngularDrag(), comp.IsBullet() ? 1.0f : 0.0f, comp.GetInertia(),
-			local.x, local.y, world.x, world.y, comp.GetInterpolate() ? 1.0f : 0.0f };
-		std::copy_n(v, std::min(count, 9), values);
+		const float v[10] = { comp.GetLinearDrag(), comp.GetAngularDrag(), comp.IsBullet() ? 1.0f : 0.0f, comp.GetInertia(),
+			local.x, local.y, world.x, world.y, comp.GetInterpolate() ? 1.0f : 0.0f, comp.GetCompoundChildren() ? 1.0f : 0.0f };
+		std::copy_n(v, std::min(count, 10), values);
 	}
 
 	static void Funke_Rigidbody2D_SetDynamics(uint64_t entityID, const float* values, int count)
@@ -739,6 +800,7 @@ namespace Funke {
 		comp.SetAngularDrag(values[1]);
 		comp.SetBullet(values[2] != 0.0f);
 		if (count >= 4) comp.SetInterpolate(values[3] != 0.0f);
+		if (count >= 5) comp.SetCompoundChildren(values[4] != 0.0f);
 	}
 
 	static void Funke_Rigidbody2D_ApplyAtPoint(uint64_t entityID, int kind, float x, float y, float pointX, float pointY, int wake)

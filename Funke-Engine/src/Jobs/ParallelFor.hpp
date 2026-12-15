@@ -14,6 +14,10 @@ namespace Funke {
 
 	namespace Detail {
 
+		using ChunkCallback = void (*)(void*, size_t, size_t);
+		FUNKE_API void RunParallelChunks(size_t begin, size_t end, size_t grainSize, int workers,
+			void* context, ChunkCallback callback);
+
 		template <typename F>
 		inline void InvokeParallelChunk(F& fn, size_t lo, size_t hi) {
 			if constexpr (std::is_invocable_v<F&, size_t, size_t>) {
@@ -48,7 +52,7 @@ namespace Funke {
 			grainSize = 1;
 		}
 
-		const size_t numChunks = (rangeLength + grainSize - 1) / grainSize;
+		const size_t numChunks = 1 + (rangeLength - 1) / grainSize;
 
 		// Degenerate cases (single chunk, or no pool available): run
 		// through the normal job path. If the pool is unavailable,
@@ -69,7 +73,7 @@ namespace Funke {
 		try {
 			for (; submitted < numChunks; ++submitted) {
 				const size_t lo = begin + submitted * grainSize;
-				const size_t hi = (lo + grainSize < end) ? (lo + grainSize) : end;
+				const size_t hi = grainSize < end - lo ? lo + grainSize : end;
 				JobInternal::Enqueue(block, [fnPtr, lo, hi]() {
 					Detail::InvokeParallelChunk(*fnPtr, lo, hi);
 				});
@@ -87,8 +91,15 @@ namespace Funke {
 
 	template <typename F>
 	void ParallelFor(size_t begin, size_t end, F&& fn, size_t grainSize = 0) {
-		JobHandle handle = ParallelForAsync(begin, end, std::forward<F>(fn), grainSize);
-		Job::Wait(handle);
+		if (begin >= end) return;
+
+		const int workers = JobSystem::GetWorkerCount();
+		// All participants finish before this call returns, so even move-only bodies can live on the stack.
+		using Body = std::decay_t<F>;
+		Body body(std::forward<F>(fn));
+		Detail::RunParallelChunks(begin, end, grainSize, workers, &body, [](void* context, size_t lo, size_t hi) {
+			Detail::InvokeParallelChunk(*static_cast<Body*>(context), lo, hi);
+		});
 	}
 
 } // namespace Funke

@@ -13,8 +13,10 @@ namespace Funke {
 		// Captures the next presented frame. A relative path (or bare file name) lands in GetDirectory().
 		static void Request(const std::string& path);
 		static bool HasPending();
-		// Application calls this before SwapBuffers; writes every pending request.
+		// Read the pending frame before SwapBuffers. Threaded builds write PNGs in the background.
 		static void ProcessPending();
+		// Wait for file output before teardown or reading the last capture from disk.
+		static void WaitForWrites();
 
 		// Default: %LOCALAPPDATA%/Funke/Screenshots (the platform's user data root elsewhere).
 		static std::string GetDirectory();

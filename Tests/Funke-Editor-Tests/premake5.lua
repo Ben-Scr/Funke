@@ -73,7 +73,7 @@ project "Funke-Editor-Tests"
     -- Link the engine SharedLib (same set the editor uses) so calls into
     -- Funke:: resolve, then add the editor's own src dir so editor headers
     -- like "Editor/EditorCamera.hpp" include cleanly.
-    UseDependencySet(Dependency.EditorRuntimeCommon)
+    UseDependencySet(Dependency.ToolingCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()
@@ -83,6 +83,13 @@ project "Funke-Editor-Tests"
     -- doctest is a single-header lib at External/doctest/doctest/doctest.h.
     includedirs { path.join(ROOT_DIR, "External/doctest") }
     includedirs { path.join(ROOT_DIR, "External/md4c") }
+
+    -- Precompiled doctest + STL + scene headers, forced into every TU (src/EditorTestsPch.hpp).
+    -- Main.cpp therefore sees doctest's interface first; see the note there.
+    includedirs { "src" }
+    pchheader "EditorTestsPch.hpp"
+    pchsource "src/EditorTestsPch.cpp"
+    forceincludes { "EditorTestsPch.hpp" }
     links { "MD4C" }
 
     -- Same DLL-copying postbuild as the engine tests so the exe finds

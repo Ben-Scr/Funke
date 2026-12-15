@@ -1,7 +1,7 @@
 {
   "version": 1,
   "dynamic": false,
-  "managedSize": 136,
+  "managedSize": 160,
   "fields": [
     {
       "path": "m_Projection",
@@ -205,6 +205,48 @@
       "path": "FogEnd",
       "type": "f32",
       "offset": 128,
+      "size": 4
+    },
+    {
+      "path": "m_RenderTarget",
+      "type": "u8",
+      "offset": 132,
+      "size": 1
+    },
+    {
+      "path": "m_ClearMode",
+      "type": "u8",
+      "offset": 133,
+      "size": 1
+    },
+    {
+      "path": "m_RenderOrder",
+      "type": "i32",
+      "offset": 136,
+      "size": 4
+    },
+    {
+      "path": "m_ViewportX",
+      "type": "f32",
+      "offset": 140,
+      "size": 4
+    },
+    {
+      "path": "m_ViewportY",
+      "type": "f32",
+      "offset": 144,
+      "size": 4
+    },
+    {
+      "path": "m_ViewportWidth",
+      "type": "f32",
+      "offset": 148,
+      "size": 4
+    },
+    {
+      "path": "m_ViewportHeight",
+      "type": "f32",
+      "offset": 152,
       "size": 4
     }
   ]

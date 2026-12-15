@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Graphics/GameViews.hpp"
 #include "Diagnostics/DebugStats.hpp"
 #include "Application.hpp"
 #include "Assets/AssetRegistry.hpp"
@@ -35,6 +36,7 @@
 #include "Math/Math.hpp"
 #include "Core/SingleInstance.hpp"
 #include "Audio/AudioManager.hpp"
+#include "Video/VideoPlayers.hpp"
 #include "Events/EventDispatcher.hpp"
 #include "Events/WindowEvents.hpp"
 #include "Graphics/Text/FontManager.hpp"
@@ -51,12 +53,15 @@
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/SceneAssetReferences.hpp"
 #include <future>
+#include <SDL3/SDL_events.h>
 #include "Utils/Process.hpp"
 
 #ifdef FNK_PLATFORM_WINDOWS
 // winmm: timeBeginPeriod for 1ms timer resolution (frame-cap accuracy).
 #  include <windows.h>
+#  include "Core/Platform/Win32FramePriority.hpp"
 #  include <timeapi.h>
+#  include <SDL3/SDL_timer.h>
 #  pragma comment(lib, "winmm.lib")
 #  ifdef FUNKE_PROFILER_ENABLED
 #    include <psapi.h>
@@ -92,6 +97,16 @@ namespace Funke {
 		Application::s_Instance = this;
 		Input::SetCurrent(&m_Input);
 		Time::SetCurrent(&m_Time);
+	}
+
+	static bool RenderGameViews(Application& app) {
+#if FUNKE_WITH_RENDER && (FUNKE_WITH_2D || FUNKE_WITH_3D)
+		if (!Application::IsEditor() && (app.GetRenderer2D() || app.GetRenderer3D())) {
+			return GameViews::Render([](const auto& render) { SceneManager::ForeachLoadedScene(render); },
+				app.GetRenderer2D(), app.GetRenderer3D(), app.GetGuiRenderer());
+		}
+#endif
+		return false;
 	}
 
 	Renderer2D* Application::GetRenderer2D() {
@@ -159,6 +174,9 @@ namespace Funke {
 	}
 
 	namespace {
+#ifdef FNK_PLATFORM_WINDOWS
+		thread_local FramePriorityPacing g_FramePriorityPacing;
+#endif
 #if FUNKE_WITH_RENDER && FNK_PLATFORM_HAS_THREADS
 		// The runtime loads its startup scene only once the splash is gone; decode that scene's textures
 		// while the splash shows, so the load after it only uploads them. No scene or script is touched.
@@ -305,6 +323,7 @@ namespace Funke {
 		// Headless has no swap-chain vsync so the cap runs unconditionally when UseTargetFrameRateForMainLoop is set.
 		const bool paceToTarget = m_Configuration.UseTargetFrameRateForMainLoop && targetFps > 0.0f
 			&& (!m_Window || !m_Window->IsVsync() || IsEnginePaused());
+		const int idleWaitMs = std::exchange(m_RunLoop.IdleWaitMs, 0);
 		if (paceToTarget && !k_PaceFramesInLoop)
 		{
 			// requestAnimationFrame cannot wait, so ticks that arrive before the next scheduled frame are skipped.
@@ -327,11 +346,30 @@ namespace Funke {
 				nextFrameTime = now;
 			}
 
-			// Sleep can wake ~1-2 ms late even at 1 ms timer resolution; sleep short and yield out the rest.
-			constexpr auto k_SpinMargin = std::chrono::microseconds(1500);
-			if (now + k_SpinMargin < nextFrameTime) {
-				std::this_thread::sleep_until(nextFrameTime - k_SpinMargin);
+			if (idleWaitMs > 0 && m_Window && !IsEnginePaused()) {
+				// Leave the event in SDL's queue for PollEvents. After a long idle wait
+				// restart the schedule at wakeup so input never triggers catch-up frames.
+				SDL_WaitEventTimeout(nullptr, idleWaitMs);
+				now = Clock::now();
+				nextFrameTime = std::max(nextFrameTime, now);
 			}
+
+#ifdef FNK_PLATFORM_WINDOWS
+			// Windows timer wakeups can be about half a millisecond late. Limit the
+			// yield window at high frame rates and avoid extending it for headless runs.
+			const auto spinMargin = IsEnginePaused() ? DurationChrono::zero() :
+				std::min(targetFrameTime / 12, std::chrono::duration_cast<DurationChrono>(
+					std::chrono::microseconds(m_Window ? 550 : 200)));
+			if (now + spinMargin < nextFrameTime) {
+				const auto delay = std::chrono::duration_cast<std::chrono::nanoseconds>(nextFrameTime - now - spinMargin);
+				SDL_DelayNS(static_cast<Uint64>(delay.count()));
+			}
+#else
+			const auto spinMargin = std::chrono::microseconds(IsEnginePaused() ? 0 : 1500);
+			if (now + spinMargin < nextFrameTime) {
+				std::this_thread::sleep_until(nextFrameTime - spinMargin);
+			}
+#endif
 			while (Clock::now() < nextFrameTime) {
 				std::this_thread::yield();
 			}
@@ -425,8 +463,13 @@ namespace Funke {
 				}
 			}
 
-			BeginFrame(enginePausedForFrame);
-			EndFrame(enginePausedForFrame);
+			{
+#ifdef FNK_PLATFORM_WINDOWS
+				ScopedFramePriority priority(!enginePausedForFrame && !idleWaitMs && m_Window && m_Window->IsFocused(), &g_FramePriorityPacing);
+#endif
+				BeginFrame(enginePausedForFrame);
+				EndFrame(enginePausedForFrame);
+			}
             Diagnostics::DebugStats::EndFrame();
 			TryCompleteQuitRequest();
 
@@ -451,6 +494,11 @@ namespace Funke {
 				if (!m_RunLoop.HasQuitAfterStart) {
 					m_RunLoop.QuitAfterStart = Clock::now();
 					m_RunLoop.HasQuitAfterStart = true;
+					if (m_Window && !enginePausedForFrame) {
+						const auto submitted = std::chrono::system_clock::now().time_since_epoch();
+						FNK_INFO_TAG("Application", "First gameplay frame submitted (Unix us) {}",
+							std::chrono::duration_cast<std::chrono::microseconds>(submitted).count());
+					}
 				}
 				else if (std::chrono::duration<float>(Clock::now() - m_RunLoop.QuitAfterStart).count() >= m_RunLoop.QuitAfterSeconds) {
 					FNK_INFO_TAG("Application", "--quit-after {}s elapsed; requesting graceful shutdown.", m_RunLoop.QuitAfterSeconds);
@@ -801,9 +849,11 @@ namespace Funke {
 		}
 		ConfigureLayers();
 
-		// Render twice before startup scenes load so the splash is visible immediately; first frame initialises ImGui resources, second actually paints.
-		RenderOnceForRefresh();
-		RenderOnceForRefresh();
+		// Splash layers need a warmup pass before they can paint. Games without layers would present two blank frames.
+		if (m_LayerStack.Size() != 0 || IsEditor()) {
+			RenderOnceForRefresh();
+			RenderOnceForRefresh();
+		}
 
 #if !FNK_PLATFORM_MOBILE
 		if (m_Window) {
@@ -942,6 +992,9 @@ namespace Funke {
 				AudioManager::Update();
 
 			if (gameplayActive)
+				VideoPlayers::Update(Time::GetUnscaledDeltaTime());
+
+			if (gameplayActive)
 				ScriptEngine::UpdateGlobalSystems();
 
 			Update();
@@ -998,15 +1051,17 @@ namespace Funke {
 			}
 			FUNKE_TRY_CATCH_LOG(PhysicsDebugOverlay::QueueFrame());
 
-			bool rendered3D = false;
+			bool explicitViews = false;
+			if (m_SceneManager) FUNKE_TRY_CATCH_LOG(explicitViews = RenderGameViews(*this));
+			bool rendered3D = explicitViews;
 #if FUNKE_WITH_3D
-			if (m_Renderer3D) {
+			if (!explicitViews && m_Renderer3D) {
 				FUNKE_PROFILE_SCOPE("Renderer3D.Begin");
 				FUNKE_TRY_CATCH_LOG(rendered3D = m_Renderer3D->BeginFrame());
 			}
 #endif
 
-			if (m_Renderer2D) {
+			if (!explicitViews && m_Renderer2D) {
 				FUNKE_PROFILE_SCOPE("Renderer2D.Begin");
 #if FUNKE_WITH_2D
 				if (Renderer2D* renderer2D = GetRenderer2D()) renderer2D->SetComposeOverTarget(rendered3D);
@@ -1020,7 +1075,7 @@ namespace Funke {
 				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
 			}
 
-			if (m_GuiRenderer) {
+			if (!explicitViews && m_GuiRenderer) {
 				FUNKE_PROFILE_SCOPE("GuiRenderer.Begin");
 				FUNKE_TRY_CATCH_LOG(m_GuiRenderer->BeginFrame());
 			}
@@ -1035,6 +1090,7 @@ namespace Funke {
 			// and audio keep ticking (at the paused frame rate) while nothing is rendered.
 			if (AudioManager::GetPlayInBackground() && !m_IsPaused && m_IsPlaying && !m_IsGameplayPaused) {
 				if (m_Configuration.EnableAudio) AudioManager::Update();
+				VideoPlayers::Update(Time::GetUnscaledDeltaTime(), false);
 				ScriptEngine::UpdateGlobalSystems();
 				if (m_IsPlaying && !m_IsGameplayPaused && !m_IsPaused) {
 					ScriptEngine::SetScene(nullptr);
@@ -1228,7 +1284,7 @@ namespace Funke {
 
 		// World gizmos before OnPostRender, so the runtime's ImGui overlays (dev console, logs) stay on top.
 #if FUNKE_WITH_2D
-		if (m_GizmoRenderer2D && Gizmo::GetShowInRuntime()) {
+		if (m_GizmoRenderer2D && Gizmo::GetShowInRuntime() && !GameViews::HasOutputs()) {
 			FUNKE_PROFILE_SCOPE("GizmoRenderer.Render");
 			if (Camera2DComponent* cam = Camera2DComponent::GetMain()) {
 				FUNKE_TRY_CATCH_LOG(m_GizmoRenderer2D->RenderWithVP(cam->GetViewProjectionMatrix(),
@@ -1293,6 +1349,9 @@ namespace Funke {
 		};
 
 		RefreshRenderGuard guard(*this);
+#ifdef FNK_PLATFORM_WINDOWS
+		ScopedFramePriority priority(m_Window->IsFocused() && !m_IsMinimized, &g_FramePriorityPacing);
+#endif
 		LayerDispatchGuard refreshGuard(m_LayerStack);
 
 		// The native modal resize loop cannot drain SDL's queued pixel-size events. Dispatch the
@@ -1306,9 +1365,11 @@ namespace Funke {
 			FUNKE_TRY_CATCH_LOG(layer->OnPreRender(*this));
 		}
 
+		if (m_Renderer2D || GetRenderer3D()) CommitGraphicsSettings();
+		bool explicitViews = false;
+		if (m_SceneManager) FUNKE_TRY_CATCH_LOG(explicitViews = RenderGameViews(*this));
 		if (m_Renderer2D) {
-			CommitGraphicsSettings();
-			FUNKE_TRY_CATCH_LOG(m_Renderer2D->BeginFrame());
+			if (!explicitViews) FUNKE_TRY_CATCH_LOG(m_Renderer2D->BeginFrame());
 			FUNKE_TRY_CATCH_LOG(m_Renderer2D->EndFrame());
 		}
 
@@ -1317,7 +1378,7 @@ namespace Funke {
 			FUNKE_TRY_CATCH_LOG(layer->OnPostRender(*this));
 		}
 
-		if (m_GuiRenderer && m_SceneManager) {
+		if (!explicitViews && m_GuiRenderer && m_SceneManager) {
 			FUNKE_TRY_CATCH_LOG(m_GuiRenderer->BeginFrame());
 			FUNKE_TRY_CATCH_LOG(m_GuiRenderer->EndFrame());
 		}
@@ -1325,7 +1386,7 @@ namespace Funke {
 		if (m_GizmoRenderer2D) {
 			FUNKE_TRY_CATCH_LOG(m_GizmoRenderer2D->BeginFrame());
 #if FUNKE_WITH_2D
-			if (Gizmo::GetShowInRuntime()) {
+			if (!explicitViews && Gizmo::GetShowInRuntime()) {
 				if (Camera2DComponent* cam = Camera2DComponent::GetMain()) {
 					FUNKE_TRY_CATCH_LOG(m_GizmoRenderer2D->RenderWithVP(cam->GetViewProjectionMatrix(),
 						GizmoLayerMask::Shared | GizmoLayerMask::Debug));
@@ -1402,6 +1463,7 @@ namespace Funke {
 	void Application::Shutdown(bool invokeOnQuit, bool forceWindowShutdown) {
         Diagnostics::DebugStats::Reset();
 		m_IsShuttingDown = true;
+		ScreenCapture::WaitForWrites();
 		// Workers may still use scenes and scripts; an exiting application cannot abandon the drain.
 		while (!ScriptEngine::PrepareResourceRelease(false, true)) {}
 

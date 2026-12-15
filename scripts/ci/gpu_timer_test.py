@@ -57,7 +57,7 @@ def main() -> int:
             env.update(FUNKE_TEST_GPU_TIMER="1", FUNKE_TEST_GPU_REQUIRED="1",
                        FUNKE_TEST_GPU_BACKEND=args.backend, FUNKE_TEST_GPU_ADAPTER=args.adapter,
                        FUNKE_TEST_GPU_EVIDENCE=str(directory))
-            command = [str(args.binary), f"--test-case={case}", "--reporters=xml",
+            command = [str(args.binary), f"--test-case={case}", "--reporters=xml", "--no-skipped-summary=true",
                        f"--out={directory / 'doctest.xml'}", "--no-colors=true", "--no-breaks=true"]
             result = {"stage": stage, "command": command, "status": "failed"}
             summary["stages"].append(result)

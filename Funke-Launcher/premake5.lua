@@ -24,7 +24,7 @@ project "Funke-Launcher"
         files { "icon.rc", path.join(ROOT_DIR, "premake/Utf8CodePage.manifest") }
     filter {}
 
-    UseDependencySet(Dependency.EditorRuntimeCommon)
+    UseDependencySet(Dependency.ToolingCommon)
     UseFunkeProfilerDependencies(true)
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()
