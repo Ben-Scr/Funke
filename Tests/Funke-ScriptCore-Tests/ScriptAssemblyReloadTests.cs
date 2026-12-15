@@ -153,7 +153,7 @@ public unsafe sealed class ScriptAssemblyReloadTests : IDisposable
     [Fact]
     public void Generic_component_type_cache_does_not_retain_unloaded_wrapper_assemblies()
     {
-        WeakReference context = CacheWrapperThenUnload(Path.Combine(m_Directory, "Wrapper.dll"));
+        WeakReference context = CacheWrapperThenUnload();
         for (int attempt = 0; attempt < 10 && context.IsAlive; ++attempt)
         {
             GC.Collect();
@@ -164,15 +164,17 @@ public unsafe sealed class ScriptAssemblyReloadTests : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference CacheWrapperThenUnload(string path)
+    private static WeakReference CacheWrapperThenUnload()
     {
         var assembly = new PersistedAssemblyBuilder(new AssemblyName("WrapperGame"), typeof(object).Assembly);
         var wrapper = assembly.DefineDynamicModule("WrapperGame").DefineType("ReloadWrapper", TypeAttributes.Public, typeof(Component));
         wrapper.DefineDefaultConstructor(MethodAttributes.Public);
         wrapper.CreateType();
-        assembly.Save(path);
+        using var image = new MemoryStream();
+        assembly.Save(image);
+        image.Position = 0;
         var context = new AssemblyLoadContext("Wrapper cache test", isCollectible: true);
-        Type type = context.LoadFromAssemblyPath(path).GetType("ReloadWrapper")!;
+        Type type = context.LoadFromStream(image).GetType("ReloadWrapper")!;
         NativeCallbacks.Bindings.Component_GetTypeId = &WrapperTypeId;
         NativeCallbacks.Bindings.Entity_HasComponentByTypeId = &WrapperPresent;
         Entity.ClearManagedComponentStore();

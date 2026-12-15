@@ -19,7 +19,7 @@ public sealed class AgentLoop : EntityScript
     public float TriggerPeak;
     public bool ThrowOnUpdate;
     public string Mode = "Playing";
-    public int[] Unsupported = new[] { 1, 2 };
+    public int[] Scores = new[] { 1, 2 };
 
     public override void OnStart()
     {
