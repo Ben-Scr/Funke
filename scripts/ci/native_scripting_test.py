@@ -73,6 +73,8 @@ def main() -> None:
         result = subprocess.run(list(map(str, command)), env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", timeout=600)
         (output / (label + ".log")).write_text(result.stdout, encoding="utf-8")
+        if result.returncode < 0 and os.sys.platform == "darwin" and command[0] == exe and os.environ.get("GITHUB_ACTIONS"):
+            subprocess.run(["lldb", "--batch", "-o", "run", "-k", "bt", "--", *result.args], env=env, timeout=120)
         if bool(result.returncode) != expect_failure:
             raise RuntimeError(f"{label} failed ({result.returncode}):\n{result.stdout[-12000:]}")
         return round(time.perf_counter() - started, 3)

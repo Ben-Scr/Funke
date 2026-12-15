@@ -151,6 +151,11 @@ foreach(config Debug Release Dist)
     )
 endforeach()
 
+if(APPLE)
+    # Keep inline registries and factories local to each dylib during hot reload.
+    set_target_properties(${PROJECT_NAME} PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN YES)
+endif()
+
 # Opt in only when scripts do not configure SDK headers with per-source macros.
 option(FUNKE_NATIVE_USE_PCH "Precompile the common native script SDK header" OFF)
 if(FUNKE_NATIVE_USE_PCH)

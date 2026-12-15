@@ -14,10 +14,10 @@
 
 TEST_CASE("AllocatorShutdownProbe" * doctest::skip()) {
 	Funke::Allocator::Init();
-	const Funke::AllocatorRetention empty = Funke::Memory::GetAllocatorRetention();
-	REQUIRE(empty.TrackingActive);
-	CHECK(empty.ControlBlockBytes == sizeof(Funke::AllocatorData));
-	const size_t baseline = empty.LiveAllocations;
+	const Funke::AllocatorRetention initial = Funke::Memory::GetAllocatorRetention();
+	REQUIRE(initial.TrackingActive);
+	CHECK(initial.ControlBlockBytes == sizeof(Funke::AllocatorData));
+	const size_t baseline = initial.LiveAllocations;
 
 	// Balanced cycles return the bookkeeping to its category-sized plateau; a dropped block shows up as live.
 	Funke::AllocatorRetention plateau;
@@ -28,7 +28,7 @@ TEST_CASE("AllocatorShutdownProbe" * doctest::skip()) {
 		for (void* block : blocks) Funke::Allocator::Free(block);
 		const Funke::AllocatorRetention sample = Funke::Memory::GetAllocatorRetention();
 		CHECK(sample.LiveAllocations == baseline);
-		CHECK(sample.Categories == empty.Categories + 1);
+		CHECK(sample.Categories == initial.Categories + 1);
 		if (cycle == 0) plateau = sample;
 		CHECK(sample.BookkeepingHeapBytes == plateau.BookkeepingHeapBytes);
 	}
@@ -58,7 +58,13 @@ TEST_CASE("AllocatorShutdownProbe" * doctest::skip()) {
 	const Funke::AllocatorRetention retained = Funke::Memory::GetAllocatorRetention();
 	CHECK_FALSE(retained.TrackingActive);
 	CHECK(retained.LiveAllocations == 0);
-	CHECK(retained.BookkeepingHeapBytes == empty.BookkeepingHeapBytes);
+	CHECK(retained.Categories == 0);
+	// Windows Debug tracks startup allocations. Measure just the empty maps' sentinels after shutdown.
+	{
+		[[maybe_unused]] Funke::AllocatorData emptyMaps;
+		const auto withEmptyMaps = Funke::Memory::GetAllocatorRetention();
+		CHECK(withEmptyMaps.BookkeepingHeapBytes - retained.BookkeepingHeapBytes == retained.BookkeepingHeapBytes);
+	}
 	for (int i = 0; i < 50; ++i) {
 		Funke::Allocator::Init();
 		Funke::Allocator::Free(Funke::Allocator::Allocate(64));
