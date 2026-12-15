@@ -214,7 +214,7 @@ namespace Funke {
 				std::filesystem::path cacheFile;
 				if (!ec) {
 					stamp = Path::ToUtf8(enginePath) + '\t' + std::to_string(size) + '\t'
-						+ std::to_string(writeTime.time_since_epoch().count());
+						+ std::to_string(static_cast<long long>(writeTime.time_since_epoch().count()));
 					if (const std::string base = Path::GetSpecialFolderPath(SpecialFolder::LocalAppData); !base.empty())
 						cacheFile = Path::FromUtf8(base) / "Funke" / "Cache" / "engine-sha256.txt";
 				}
@@ -341,13 +341,17 @@ namespace Funke {
 		}
 
 		std::string PackageNameFromFilename(const std::string& filename) {
-			// "Pkg.Funke.Hello.Native.dll"  ->  "Funke.Hello"
+			// Pkg.Funke.Hello.Native.dll and libPkg.Funke.Hello.Native.so both identify Funke.Hello.
 			std::string stem = filename;
 			const auto dot = stem.find_last_of('.');
 			if (dot != std::string::npos) {
 				stem = stem.substr(0, dot);
 			}
+#ifdef FNK_PLATFORM_WINDOWS
 			constexpr std::string_view k_Prefix = "Pkg.";
+#else
+			constexpr std::string_view k_Prefix = "libPkg.";
+#endif
 			constexpr std::string_view k_Suffix = ".Native";
 			if (stem.rfind(k_Prefix, 0) == 0) {
 				stem = stem.substr(k_Prefix.size());
