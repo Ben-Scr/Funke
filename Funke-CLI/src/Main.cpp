@@ -59,7 +59,7 @@ Exit 0 means something was found; 1 nothing matched or the index is missing; 2 i
 
 			Command{ "schema", "Print the JSON Schema of a file format: test suites, input scripts, ...",
 R"(funke schema list [--json]
-funke schema <kind> [--output <file>]
+funke schema <kind> [--output <file>] [--project <dir>]
 
 JSON Schemas (draft 2020-12) for the JSON files you write by hand. Validate a file against its
 schema before running it: unknown keys and wrong shapes are otherwise ignored or fail late.
@@ -72,6 +72,8 @@ schema before running it: unknown keys and wrong shapes are otherwise ignored or
   prefab         .prefab files in JSON (scene and prefab are generated from this engine's components)
 
   --output <file>   Write the schema to a file instead of stdout
+  --project <dir>   scene/prefab: also load the project's native packages and list their components
+                    with exact keys (otherwise package components are accepted as any object)
 
 Component and script property shapes are not static; query them from the open editor with
 `funke editor schema --component <type>`.)", &RunSchema },
@@ -220,7 +222,9 @@ R"(funke validate [--project <dir>] [--json] [--strict]
 Loads project.json, build profiles, every .meta and every scene, prefab and data asset the way the
 engine does and reports what it would reject or silently repair: unparsable files, duplicate or
 missing GUIDs, dangling asset references, entities without a uuid, duplicate entity uuids, missing
-build scenes. Read-only. Exit code 1 when errors were found (--strict: warnings too).)", &RunValidate },
+build scenes, component keys the engine never reads. The project's native packages are loaded so their
+components are checked too; a package without a build for this engine is named on stderr and its
+components stay unchecked. Read-only. Exit code 1 when errors were found (--strict: warnings too).)", &RunValidate },
 
 			Command{ "assets", "Asset registry maintenance",
 R"(funke assets refresh [--project <dir>]   Write a .meta (with a GUID) for every asset that lacks one

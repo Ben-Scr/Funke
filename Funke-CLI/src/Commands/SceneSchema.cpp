@@ -1,6 +1,7 @@
 #include "pch.hpp"
-#include "Commands/SceneSchema.hpp"
+#include "SceneSchema.hpp"
 
+#include "Core/PackageHost.hpp"
 #include "Scene/ComponentInfo.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/Entity.hpp"
@@ -141,6 +142,8 @@ namespace Funke::Cli::SceneSchema {
 
 		std::vector<ComponentSchema> CollectComponents(const std::set<std::string>& reserved) {
 			std::vector<ComponentSchema> components;
+			std::map<uint32_t, std::string> packageByOwner;
+			for (const LoadedPackage& package : PackageHost::GetLoaded()) packageByOwner.emplace(package.OwnerId, package.Name);
 			ComponentRegistry& registry = SceneManager::GetComponentRegistryOrBuiltIn();
 			std::vector<const ComponentInfo*> infos;
 			registry.ForEachComponentInfoInRegistrationOrder([&](const ComponentInfo& info) { infos.push_back(&info); });
@@ -182,6 +185,9 @@ namespace Funke::Cli::SceneSchema {
 				}
 				std::string description = info->displayName + " component";
 				if (!info->subcategory.empty()) description += " (" + info->subcategory + ")";
+				if (const auto package = packageByOwner.find(info->ownerId); info->ownerId != 0 && package != packageByOwner.end()) {
+					description += " from package " + package->second;
+				}
 				description += ". Keys and types as the engine writes them; omitted keys keep their defaults.";
 				component.Schema.AddMember("description", std::move(description));
 				components.push_back(std::move(component));
@@ -254,10 +260,18 @@ namespace Funke::Cli::SceneSchema {
 
 			Value schema = Typed("object");
 			schema.AddMember("properties", std::move(properties));
-			// Package components (Funke.Tween, Funke.Tilemap2D, ...) are not in the engine's own registry.
+			// Components of packages that were not loaded (no --project, or no loadable native build) stay open.
 			schema.AddMember("additionalProperties", Described(Typed("object"),
-				"A component of an optional package; built-in components are listed by name"));
+				"A component of an optional package that was not loaded; built-in and loaded package components are listed by name"));
 			return schema;
+		}
+
+		// Which package components the schema lists by name.
+		std::string PackageCoverage() {
+			std::string names;
+			for (const LoadedPackage& package : PackageHost::GetLoaded()) names += (names.empty() ? "" : ", ") + package.Name;
+			if (names.empty()) return "Components of optional packages are accepted as any object; `--project <dir>` lists the project's.";
+			return "Includes the components of the loaded packages " + names + "; other package components are accepted as any object.";
 		}
 
 		Value Envelope(std::string_view kind, std::string title, std::string description) {
@@ -323,8 +337,8 @@ namespace Funke::Cli::SceneSchema {
 
 		if (kind == "scene") {
 			Value schema = Envelope(kind, "Funke scene (.scene, JSON)",
-				"A scene file. Generated from the engine's component registry by `funke schema scene`. Components of "
-				"optional packages are accepted as any object. JSON only: binary scenes start with FNKSCNB.");
+				"A scene file. Generated from the engine's component registry by `funke schema scene`. " + PackageCoverage()
+				+ " JSON only: binary scenes start with FNKSCNB.");
 			Value properties = Value::MakeObject();
 			Value version = Described(Typed("integer"), "Format version; 2 and above are rejected");
 			version.AddMember("minimum", 0);
@@ -345,7 +359,7 @@ namespace Funke::Cli::SceneSchema {
 
 		Value schema = Envelope(kind, "Funke prefab (.prefab, JSON)",
 			"A prefab file. Generated from the engine's component registry by `funke schema prefab`. The first entity in "
-			"Entities is the root. Components of optional packages are accepted as any object.");
+			"Entities is the root. " + PackageCoverage());
 		Value properties = Value::MakeObject();
 		properties.AddMember("version", Typed("integer"));
 		Value type = Typed("string");

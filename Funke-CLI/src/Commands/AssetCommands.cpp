@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Commands.hpp"
 #include "Commands/SceneSchema.hpp"
+#include "Commands/ProjectPackages.hpp"
 #include "Commands/CommandHelpers.hpp"
 
 #include "Animation/AnimationClip.hpp"
@@ -428,7 +429,7 @@ namespace Funke::Cli {
 						std::string label = "entity[" + std::to_string(i) + "]";
 						if (const Json::Value* name = entity.FindMember("name"); name && name->IsString()) label += " '" + name->AsStringOr() + "'";
 						Warning(file, label + ": " + component + " has keys the engine never reads: " + unknown
-							+ ". They do nothing and are dropped on the next save (accepted keys: funke schema scene)");
+							+ ". They do nothing and are dropped on the next save (accepted keys: funke schema scene --project <dir>)");
 					}
 				}
 				if (suppressed > 0) Warning(file, std::to_string(suppressed) + " more component(s) with keys the engine ignores");
@@ -1082,6 +1083,9 @@ namespace Funke::Cli {
 		FunkeProject* project = OpenProject(args, error, false);
 		if (!project) return Fail(error);
 		RegisterBuiltInAssets();
+		// Package components get the same ignored-key checks as built-ins while their packages are loaded.
+		const ProjectPackages packages(*project);
+		packages.NoteSkipped();
 
 		const std::vector<Issue> issues = Validator(*project).Run();
 		const auto errors = std::count_if(issues.begin(), issues.end(), [](const Issue& issue) { return issue.IsError; });
@@ -1100,6 +1104,13 @@ namespace Funke::Cli {
 			root.AddMember("errors", static_cast<int>(errors));
 			root.AddMember("warnings", static_cast<int>(warnings));
 			root.AddMember("issues", std::move(list));
+			Json::Value unchecked = Json::Value::MakeArray();
+			for (const ProjectPackages::Skipped& skipped : packages.GetSkipped()) {
+				Json::Value& entry = unchecked.Append(Json::Value::MakeObject());
+				entry.AddMember("package", skipped.Name);
+				entry.AddMember("reason", skipped.Reason);
+			}
+			root.AddMember("uncheckedPackages", std::move(unchecked));
 			Out(Json::Stringify(root, true));
 		}
 		else {

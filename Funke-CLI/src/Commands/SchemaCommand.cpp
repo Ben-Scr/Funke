@@ -2,12 +2,14 @@
 #include "Commands.hpp"
 #include "Commands/SchemaCatalog.hpp"
 #include "Commands/SceneSchema.hpp"
+#include "Commands/ProjectPackages.hpp"
 
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
 
 #include <filesystem>
+#include <memory>
 
 namespace Funke::Cli {
 
@@ -74,6 +76,14 @@ namespace Funke::Cli {
 		}
 
 		if (SchemaCatalog::IsGenerated(*kind)) {
+			// Only an explicit --project adds package components: the schema of a bare call never depends on the cwd.
+			std::unique_ptr<ProjectPackages> packages;
+			if (Options().ProjectRoot) {
+				const FunkeProject* project = OpenProject(args, error, false);
+				if (!project) return Fail(error);
+				packages = std::make_unique<ProjectPackages>(*project);
+				packages->NoteSkipped();
+			}
 			return Emit(output, Json::Stringify(SceneSchema::Build(*kind), true) + "\n");
 		}
 		if (!SchemaCatalog::Find(*kind)) return Fail("unknown schema '" + *kind + "'; kinds: " + KindList(), k_ExitUsage);

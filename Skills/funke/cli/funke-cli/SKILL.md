@@ -54,11 +54,13 @@ funke api show Rigidbody2D
 | `funke api show <Type \| Type.Member> [--no-inherited] [--json]` | every public member of a type, enum values, inherited members |
 | `funke schema list` | the file formats that have a JSON Schema: `test-suite`, `input-script`, `editor-apply`, `material`, `scene`, `prefab` |
 | `funke schema <kind> [--output file]` | prints that schema (draft 2020-12) |
+| `funke schema scene\|prefab --project <root>` | also lists the components of the project's packages (`Tilemap2D`, `Light2D`, `WidgetCanvas`, ...) with exact keys |
 
 - `funke api` works offline from an index generated with ScriptCore; it needs no editor and no project. Exit code 1 means **the name does not exist in the API**: do not use it.
 - Search before writing any call you have not seen in a skill or in the source. It covers the core API only, not packages such as `Funke.Tween`.
 - Validate a hand-written test suite, input script, apply batch or material against its schema before running it. The schemas reject unknown keys, which the engine's parsers would silently ignore.
-- `funke schema scene` / `prefab` list every built-in component with exactly the keys its reader accepts and their types, generated from the engine. Look a component's keys up there instead of guessing; `funke validate` warns about any other key ("has keys the engine never reads").
+- `funke schema scene` / `prefab` list every built-in component with exactly the keys its reader accepts and their types, generated from the engine. Look a component's keys up there instead of guessing; `funke validate` warns about any other key ("has keys the engine never reads"). Package components are listed only with `--project`; without it they are accepted as any object.
+- Both load the project's native packages headlessly. A package without a build for the running engine prints `note: package X is not loaded (...); its components stay unchecked` on stderr: its keys are not checked, so open the project in the editor once (it rebuilds stale packages) and run the command again.
 
 ## Validate
 
@@ -66,7 +68,7 @@ funke api show Rigidbody2D
 funke validate --project <root>
 ```
 
-Read-only. Exit code 1 on errors; `--strict` also fails on warnings. It reports invalid JSON, broken, duplicated or missing `.meta` files, GUID references that match no asset, entities without or with duplicate `uuid`, dangling `parentUuid`, script fields that reference a missing entity or component, missing build and startup scenes, physics components in a project without the physics module, script files whose language module is off, invalid build profiles and sprite slices, and `.wgsl` shaders that do not compile. Finally it loads every scene and prefab through the engine's loader.
+Read-only. Exit code 1 on errors; `--strict` also fails on warnings. It reports invalid JSON, broken, duplicated or missing `.meta` files, GUID references that match no asset, entities without or with duplicate `uuid`, dangling `parentUuid`, script fields that reference a missing entity or component, missing build and startup scenes, component keys the engine never reads (built-in and package components), physics components in a project without the physics module, script files whose language module is off, invalid build profiles and sprite slices, and `.wgsl` shaders that do not compile. Finally it loads every scene and prefab through the engine's loader.
 
 Run it after every batch of file edits and before every build. It does not prove that gameplay works.
 
