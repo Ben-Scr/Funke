@@ -41,6 +41,7 @@ If the user already said something like "just do it", "entscheide selbst" or "ma
 2. **Palette and mood**: offer 3 named palettes that fit the pitch, each with 5–6 hex values in the option text (e.g. "Warm dusk: #2B1B2F #6B2E4F #E26D5C #F5B971 #FFF3D6"), plus "I'll give hex codes".
 3. **UI language**: rounded and soft (pills, thick outline, bottom lip) · sharp and minimal (thin lines, flat) · material frames that come from the game world (wood + stone, metal + rivets) · pixel frames (9-slice, 1 px outline). Name the font feeling with each option, e.g. "rounded sans", "pixel font for titles".
 4. **Feel / juice level**: calm and clean · punchy (screen shake, hit-stop, particles, pop-in) · cosy (gentle easing, soft sounds).
+5. **3D games: how models are built**, when the game has buildings, level pieces, vehicles or gear: modular kit on a grid (fast to build many levels, consistent, reusable; recommended for level geometry) · unique one-off models (more character, slower to extend) · mixed (kit for levels, unique hero props). Also which parts must move or be swapped (doors, turrets, weapons, damaged states). Write the answer into the brief's art direction; `game-blender-pipeline` → *Plan the parts*.
 
 Optional third round only when it matters for the game: audio mood, reference games ("like Celeste's dash, Hades' UI"), languages to ship, accessibility (colour-blind safe signals, big touch targets).
 

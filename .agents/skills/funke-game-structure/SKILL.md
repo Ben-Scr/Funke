@@ -20,6 +20,7 @@ Before you report a feature or a game as done, answer these questions in your ha
 | A new enemy, item, tower or level | a new Data Asset and a prefab or prefab variant; no code change |
 | Retune speed, damage, spawn rate, colours | Inspector values on a prefab or Data Asset |
 | Swap the player's or a prop's art | replacing the renderer on the `Visual` child; logic, colliders and effects untouched |
+| Open a door, turn a turret, swap a weapon, add a wall section | the part is already its own entity or kit module; no remodeling |
 | Change or remove an effect (sparks, glow, smoke, sound) | editing or deleting one child entity of the prefab |
 | Place ten more of something | ten prefab instances, each with only its position overridden |
 | A designer moves a level object in the Editor | the move survives the next build: the generator does not overwrite it |
@@ -73,6 +74,7 @@ The full component index is in `funke-components-guide`.
 ## Meshes, textures and other art
 
 - **One asset per reusable piece.** A torch, a crate, a tree: each its own model, placed through prefabs. Model in Blender and export glTF or OBJ; keep the `.blend` source (`game-blender-pipeline`).
+- **Plan the parts before modeling** (`game-blender-pipeline` → *Plan the parts*). For buildings, level pieces, vehicles, machines and characters with gear, ask the user whether they want a modular kit or reusable parts when the brief doesn't say, with a recommendation. Then list which parts are reused, which move (separate objects with their pivot at the hinge), which are swapped in play, and where sockets go for effects and held items. Kits use one grid; each module is one prefab, and levels and buildings are assembled from module instances. Don't split a simple prop that never moves or changes.
 - **Geometry by nature may be generated:** terrain height fields, roads along a path, track pieces, procedural levels. Everything *on* that geometry (props, pickups, lamps, effects, triggers) stays separate prefab instances.
 - **Merge meshes only for a reason you can name:** one static collision surface (a rolling course must be welded, `3d-games.md`) or a measured draw-call problem. Keep the pieces and the prefabs; merge in the generator, not by hand, and never merge effects, lights or interactive objects into the mesh.
 - **Textures carry surface colour, not state.** No light, glow, shadows of moving things or changing text painted in when a component does it.
