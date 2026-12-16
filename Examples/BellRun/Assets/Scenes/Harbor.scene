@@ -155,8 +155,7 @@
       "MeshCollider3D": {
         "useMeshRenderer": true,
         "friction": 0.13,
-        "bounciness": 0.67,
-        "layer": 1
+        "bounciness": 0.67
       }
     },
     {
@@ -249,8 +248,7 @@
       "MeshCollider3D": {
         "useMeshRenderer": true,
         "friction": 0.13,
-        "bounciness": 0.67,
-        "layer": 1
+        "bounciness": 0.67
       }
     },
     {
@@ -711,7 +709,6 @@
       "MeshCollider3D": {
         "useMeshRenderer": false,
         "customMesh": "641097030568477461",
-        "layer": 1,
         "friction": 0.9
       }
     },
@@ -845,7 +842,6 @@
         "angularDrag": 0.07
       },
       "SphereCollider3D": {
-        "layer": 1,
         "radius": 0.58,
         "friction": 0.85
       },

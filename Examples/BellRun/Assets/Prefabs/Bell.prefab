@@ -29,7 +29,6 @@
           "y": -0.14,
           "z": 0
         },
-        "layer": 1,
         "friction": 0.1
       },
       "HingeJoint3D": {
