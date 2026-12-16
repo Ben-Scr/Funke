@@ -37,7 +37,7 @@ funke editor stop
 |---|---|
 | `status` | project, open and unsaved scenes, state (`edit`, `starting`, `playing`, `paused`), script build result and compiler errors, surface size |
 | `list` | running editors |
-| `play [--scene <name>] [--size WxH] [--fixed-step <fps>] [--seconds <s> \| --frames <n>]` | enters Play mode; waits for a pending compile first |
+| `play [--scene <name>] [--size WxH] [--fixed-step <fps>] [--seconds <s> \| --frames <n>] [--pause]` | enters Play mode; waits for a pending compile first; `--pause` pauses in the last waited frame, for reproducible `step`s |
 | `stop`, `pause`, `resume` | toolbar buttons |
 | `step [--frames <n>]` | runs n frames, then pauses |
 | `wait --seconds <s> \| --frames <n>` | game time in Play mode, real time in Edit mode |
@@ -125,7 +125,7 @@ funke editor schema --component Transform2D --json
 - Attach scripts with `component.add` and `script:ClassName`; the class must be compiled.
 - C# list and dictionary script fields are set with `property.set` too: a JSON array for a list, an array of `[key, value]` pairs for a dictionary. Take the exact value shape from `inspect` or `schema`.
 - The batch format has a JSON Schema: `funke schema editor-apply`.
-- Writing overrides back into a prefab file is a separate command: `funke editor prefab apply --scene-id <id> --entity-id <id>` (also `prefab-apply`).
+- Writing overrides back into a prefab file is a separate command: `funke editor prefab apply --scene-id <id> --entity-id <id>` (also `prefab-apply`). The instance root's name, position and rotation (UI: also anchors and fill) stay per instance and are not applied, so other instances keep their place; `changed: false` means nothing else differed.
 - Save the scene with `funke editor save-scene`.
 
 ## Prefabs: create, Prefab Mode, variants

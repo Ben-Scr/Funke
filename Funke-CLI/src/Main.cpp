@@ -172,6 +172,7 @@ working directory's project) open, the only one running, or --pid <n>.
        [--size WxH]             Lay the game out for exactly this screen, e.g. 1080x2400 (until Play stops)
        [--fixed-step <fps>]     Every frame advances exactly 1/fps seconds (until Play stops)
        [--seconds <s> | --frames <n>]   Then let the game run that long before returning
+       [--pause]                Pause in the last of those frames (or at once), for step-by-step tests
        [--save | --discard]     With --scene: what to do with unsaved scene changes
        [--no-wait]
   stop | pause | resume

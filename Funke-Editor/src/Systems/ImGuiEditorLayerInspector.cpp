@@ -576,12 +576,18 @@ namespace Funke {
 		EntityHandle prefabInstanceRoot = entt::null;
 		// True iff ANY entity in the subtree has overrides; per-entity prefabOverrides only captures this entity's diff.
 		bool hasSubtreeOverrides = false;
+		// The root's name and placement stay per instance, so they alone leave nothing to apply.
+		bool hasApplicableOverrides = false;
 		if (isSinglePrefabInstance) {
 			prefabSourceResolvable = SceneSerializer::ComputeInstanceOverrides(
 				scene, entity.GetHandle(), prefabOverrides);
 			if (prefabSourceResolvable) {
 				prefabInstanceRoot = SceneSerializer::GetPrefabInstanceRoot(scene, entity.GetHandle());
-				hasSubtreeOverrides = !prefabOverrides.GetObject().empty()
+				hasApplicableOverrides = SceneSerializer::HasPrefabInstanceOverrides(scene, entity.GetHandle(), true);
+				if (!hasApplicableOverrides && entity.GetHandle() != prefabInstanceRoot) {
+					hasApplicableOverrides = !prefabOverrides.GetObject().empty();
+				}
+				hasSubtreeOverrides = hasApplicableOverrides || !prefabOverrides.GetObject().empty()
 					|| SceneSerializer::HasPrefabInstanceOverrides(scene, entity.GetHandle());
 			}
 		}
@@ -605,13 +611,17 @@ namespace Funke {
 				EditorUI::Tooltip("Show the source prefab in the Asset Browser");
 			}
 			ImGui::BeginDisabled(!hasSubtreeOverrides || Application::GetIsPlaying()); // play mode: Apply would bake runtime state, Revert would destroy the running instance
+			ImGui::BeginDisabled(!hasApplicableOverrides);
 			if (ImGui::SmallButton("Apply All")) {
 				ApplyPrefabInstanceToSource(scene, prefabInstanceRoot);
+				ImGui::EndDisabled();
 				ImGui::EndDisabled();
 				ImGui::Separator();
 				ImGui::End();
 				return;
 			}
+			EditorUI::Tooltip("Write this instance's changes to the prefab. The root's name, position and rotation stay with this instance; use Apply Component on its transform to apply those.");
+			ImGui::EndDisabled();
 			ImGui::SameLine();
 			if (ImGui::SmallButton("Revert All")) {
 				// RevertPrefabInstanceOverride destroys the root and returns a replacement; bail out of the inspector body this frame to avoid iterating destroyed handles.
@@ -838,7 +848,11 @@ namespace Funke {
 				return;
 			}
 			if (applyComponentRequested) {
-				ApplyPrefabInstanceToSource(scene, entity.GetHandle());
+				// Applying the root's transform component by hand is the one way its placement reaches the prefab.
+				const bool rootPlacement = entity.GetHandle() == prefabInstanceRoot
+					&& (componentSerializedName == "Transform2D" || componentSerializedName == "Transform3D"
+						|| componentSerializedName == "RectTransform2D");
+				ApplyPrefabInstanceToSource(scene, entity.GetHandle(), rootPlacement);
 				selectionInvalidatedByRevert = true;
 				if (open) ImGuiUtils::EndComponentSection();
 				return;

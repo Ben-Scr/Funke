@@ -349,9 +349,9 @@ namespace Funke::Cli {
 				else if (type == "input") {
 					auto args = Object(); args.AddMember("script", Required(step, "script"));
 					args.AddMember("screenshotDir", Path::ToUtf8(Directory));
-					Call("resume");
+					// The editor resumes and pauses at frame boundaries itself: no frames slip in between commands.
+					args.AddMember("pause", true);
 					result.AddMember("result", Call("input", args, static_cast<int>(Number(step, "timeoutSeconds", 30, 0.001, 3600) * 1000)));
-					Call("pause");
 				}
 				else if (type == "screenshot") {
 					const std::string name = "step-" + std::to_string(index);
@@ -477,10 +477,9 @@ namespace Funke::Cli {
 			const auto baseline = run.ExecJson("test.script-errors");
 			run.ErrorEpoch = Text(baseline, "epoch"); run.ErrorsBefore = Counter(baseline, "total");
 			run.Report.AddMember("scriptErrorBaseline", baseline);
-			auto play = Object(); play.AddMember("size", size); play.AddMember("fixedStep", std::to_string(run.Fps)); play.AddMember("frames", 1);
+			auto play = Object(); play.AddMember("size", size); play.AddMember("fixedStep", std::to_string(run.Fps)); play.AddMember("frames", 1); play.AddMember("pause", true);
 			play.AddMember("scene", Text(suite, "scene"));
 			run.Report.AddMember("play", run.Call("play", play));
-			run.Call("pause");
 			run.CheckScriptErrors();
 			for (size_t i = 0; i < steps.GetArray().size(); ++i) {
 				const auto start = Clock::now();

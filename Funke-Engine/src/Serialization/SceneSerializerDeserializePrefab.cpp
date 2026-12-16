@@ -13,8 +13,11 @@
 #include "Serialization/PrefabTemplateCache.hpp"
 #include "Serialization/EntityReferenceSerialization.hpp"
 
+#include <algorithm>
 #include <exception>
 #include <functional>
+#include <span>
+#include <string_view>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -200,6 +203,52 @@ namespace Funke {
 			return entityValue;
 		}
 
+		// The root's placement in whatever it is instanced into; like its name it belongs to the instance.
+		struct RootPlacementFields {
+			std::string_view Component;
+			std::span<const std::string_view> Keys;
+		};
+		constexpr std::string_view k_Transform2DPlacement[] = { "posX", "posY", "rotation" };
+		constexpr std::string_view k_Transform3DPlacement[] = { "posX", "posY", "posZ", "rotX", "rotY", "rotZ" };
+		constexpr std::string_view k_RectTransformPlacement[] = { "posX", "posY", "rotation",
+			"anchorMinX", "anchorMinY", "anchorMaxX", "anchorMaxY", "fillParent", "fillWidth", "fillHeight" };
+		constexpr RootPlacementFields k_RootPlacementFields[] = {
+			{ "Transform2D", k_Transform2DPlacement },
+			{ "Transform3D", k_Transform3DPlacement },
+			{ "RectTransform2D", k_RectTransformPlacement },
+		};
+		constexpr std::string_view k_RootNameKey = "name";
+
+		// Gives target's root name, and placement fields unless keepPlacement, the values (or absence) they have in source.
+		void CopyRootPlacement(const Value& source, Value& target, bool keepPlacement) {
+			if (!source.IsObject() || !target.IsObject()) return;
+			if (const Value* name = source.FindMember(k_RootNameKey)) {
+				if (Value* current = target.FindMember(k_RootNameKey)) *current = *name;
+				else target.AddMember(std::string(k_RootNameKey), *name);
+			}
+			else RemoveObjectMember(target, k_RootNameKey);
+			if (keepPlacement) return;
+			for (const RootPlacementFields& fields : k_RootPlacementFields) {
+				const Value* sourceComponent = source.FindMember(fields.Component);
+				Value* targetComponent = target.FindMember(fields.Component);
+				// A component only one side has is an added or removed component, not a placement change.
+				if (!sourceComponent || !targetComponent || !sourceComponent->IsObject() || !targetComponent->IsObject()) continue;
+				for (const std::string_view key : fields.Keys) {
+					if (const Value* value = sourceComponent->FindMember(key)) {
+						if (Value* current = targetComponent->FindMember(key)) *current = *value;
+						else targetComponent->AddMember(std::string(key), *value);
+					}
+					else RemoveObjectMember(*targetComponent, key);
+				}
+			}
+		}
+
+		void RemoveRootPlacementOverrides(Value& rootOverrides) {
+			if (!rootOverrides.IsObject()) return;
+			auto& members = rootOverrides.GetObject();
+			std::erase_if(members, [](const auto& member) { return SceneSerializer::IsPrefabRootPlacementOverride(member.first); });
+		}
+
 		void BuildPrefabInstanceOverrideSet(
 			Scene& scene,
 			EntityHandle root,
@@ -207,7 +256,8 @@ namespace Funke {
 			Value& outRootOverrides,
 			Value& outEntityOverrides,
 			bool stopAfterFirst = false,
-			const std::unordered_map<uint64_t, const Value*>* cachedSourceMap = nullptr) {
+			const std::unordered_map<uint64_t, const Value*>* cachedSourceMap = nullptr,
+			bool ignoreRootPlacement = false) {
 			outRootOverrides = Value::MakeObject();
 			outEntityOverrides = Value::MakeObject();
 			if (sourceDefinition.Entities.empty()) {
@@ -235,6 +285,7 @@ namespace Funke {
 			RemoveEntityComparisonIdentityMembers(sourceRoot);
 			NormalizeLegacyColliderKeysForDiff(sourceRoot, currentRoot);
 			BuildOverridePatch(sourceRoot, currentRoot, {}, outRootOverrides);
+			if (ignoreRootPlacement) RemoveRootPlacementOverrides(outRootOverrides);
 			if (stopAfterFirst && !outRootOverrides.GetObject().empty()) return;
 
 			const auto localSourceMap = cachedSourceMap
@@ -428,7 +479,12 @@ namespace Funke {
 		}
 
 		try {
-			if (!SaveEntityToFile(scene, entity, prefabPath)) {
+			const EntityHandle root = GetPrefabInstanceRoot(scene, entity);
+			if (root == entt::null) return false;
+			// Staged so the root's name and scene placement stay with this instance instead of moving every other one.
+			auto staged = Scene::CreateDetachedScene("##PrefabApply");
+			const EntityHandle stagedRoot = DeserializeEntityFromValue(*staged, SerializePrefabSourceForApply(scene, root));
+			if (stagedRoot == entt::null || !SaveEntityToFile(*staged, stagedRoot, prefabPath)) {
 				return false;
 			}
 			// Invalidate inline to close the TOCTOU window before the FileWatcher fires.
@@ -442,6 +498,36 @@ namespace Funke {
 			FNK_CORE_ERROR_TAG("SceneSerializer", "ApplyPrefabInstanceOverrides failed: {}", exception.what());
 			return false;
 		}
+	}
+
+	bool SceneSerializer::IsPrefabRootPlacementOverride(std::string_view overridePath) {
+		if (overridePath == k_RootNameKey) return true;
+		const std::size_t dot = overridePath.find('.');
+		if (dot == std::string_view::npos) return false;
+		const std::string_view component = overridePath.substr(0, dot);
+		const std::string_view key = overridePath.substr(dot + 1);
+		for (const RootPlacementFields& fields : k_RootPlacementFields) {
+			if (fields.Component != component) continue;
+			return std::find(fields.Keys.begin(), fields.Keys.end(), key) != fields.Keys.end();
+		}
+		return false;
+	}
+
+	Json::Value SceneSerializer::SerializePrefabSourceForApply(Scene& scene, EntityHandle instanceRoot, bool applyRootPlacement) {
+		if (instanceRoot == entt::null || !scene.IsValid(instanceRoot)) return Value::MakeObject();
+		const uint64_t prefabGuid = static_cast<uint64_t>(scene.GetPrefabGUID(instanceRoot));
+		Value source = SerializePrefabSource(scene, instanceRoot, prefabGuid);
+		Value previousRoot;
+		if (prefabGuid == 0 || !LoadPrefabEntityValue(scene, prefabGuid, previousRoot)) return source;
+
+		// The root is written three times: "Entity", the legacy "prefab" copy and the first "Entities" element.
+		for (const char* key : { "Entity", "prefab" }) {
+			if (Value* entity = source.FindMember(key)) CopyRootPlacement(previousRoot, *entity, applyRootPlacement);
+		}
+		if (Value* entities = source.FindMember("Entities"); entities && entities->IsArray() && !entities->GetArray().empty()) {
+			CopyRootPlacement(previousRoot, entities->GetArray().front(), applyRootPlacement);
+		}
+		return source;
 	}
 
 	EntityHandle SceneSerializer::RevertPrefabInstanceOverride(
@@ -638,7 +724,7 @@ namespace Funke {
 		return sourceId != 0 && sourceId == GetPrefabSourceIdOrZero(scene, top);
 	}
 
-	bool SceneSerializer::HasPrefabInstanceOverrides(Scene& scene, EntityHandle entity) {
+	bool SceneSerializer::HasPrefabInstanceOverrides(Scene& scene, EntityHandle entity, bool ignoreRootPlacement) {
 		const EntityHandle root = GetPrefabInstanceRoot(scene, entity);
 		if (root == entt::null) {
 			return false;
@@ -654,7 +740,7 @@ namespace Funke {
 		Value rootOverrides;
 		Value entityOverrides;
 		BuildPrefabInstanceOverrideSet(scene, root, snapshot->Definition, rootOverrides, entityOverrides,
-			true, &snapshot->SourceById);
+			true, &snapshot->SourceById, ignoreRootPlacement);
 		return !rootOverrides.GetObject().empty() || !entityOverrides.GetObject().empty();
 	}
 

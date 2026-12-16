@@ -77,6 +77,12 @@ namespace Funke {
 		static bool IsBinarySerializedFile(const std::string& path);
 		static EntityHandle InstantiatePrefab(Scene& scene, uint64_t prefabGuid);
 		static bool ApplyPrefabInstanceOverrides(Scene& scene, EntityHandle entity);
+		// The source an Apply writes for the instance rooted at instanceRoot: its whole tree, except that the root
+		// keeps the prefab's name and, unless applyRootPlacement, its scene placement (IsPrefabRootPlacementOverride).
+		static Json::Value SerializePrefabSourceForApply(Scene& scene, EntityHandle instanceRoot, bool applyRootPlacement = false);
+		// Root override paths that stay with the instance on Apply: "name", Transform2D/Transform3D position and
+		// rotation, RectTransform2D anchored position, anchors, fill flags and rotation. Scale is not one of them.
+		static bool IsPrefabRootPlacementOverride(std::string_view overridePath);
 		static EntityHandle RevertPrefabInstanceOverride(Scene& scene, EntityHandle entity, const std::string& overridePath);
 
 		// Accepts the prior prefab root or Entity block as the override baseline.
@@ -107,7 +113,8 @@ namespace Funke {
 		static bool IsPrefabInstanceRoot(Scene& scene, EntityHandle entity);
 
 		// Walks the entire subtree so a child-only edit still enables Apply/Revert All on the root. `entity` may be any member of the instance.
-		static bool HasPrefabInstanceOverrides(Scene& scene, EntityHandle entity);
+		// ignoreRootPlacement: only overrides an Apply would write count.
+		static bool HasPrefabInstanceOverrides(Scene& scene, EntityHandle entity, bool ignoreRootPlacement = false);
 
 	private:
 		friend class PrefabTemplateCache;

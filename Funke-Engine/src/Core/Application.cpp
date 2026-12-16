@@ -387,8 +387,14 @@ namespace Funke {
         LoadingDiagnostics::Record("Frame.Interval", static_cast<double>(deltaTime) * 1000.0);
 
 		// --fixed-step: identical game time per frame however long the frame really took (reproducible test runs).
+		const bool repeatDelta = std::exchange(m_RepeatDeltaNextFrame, false);
 		if (const float automationStep = RunAutomation::GetFixedStep(); automationStep > 0.0f) {
 			deltaTime = automationStep;
+		}
+		else if (repeatDelta) {
+			// The gap since the game-start frame holds its loading work (scene snapshot, Start callbacks).
+			deltaTime = m_Time.m_DeltaTime > 0.0f ? m_Time.m_DeltaTime : NominalFrameDelta();
+			m_DeltaSnapDebt = 0.0;
 		}
 		else if (deltaTime >= 0.25f) {
 			ResetTimePoints();
@@ -429,14 +435,16 @@ namespace Funke {
 			// MUST NOT TryCompleteQuitRequest here — must run AFTER OnPreRender so layers (save-before-quit dialog) can call CancelQuit before the request auto-completes.
 
 			// TimeScale controls step frequency via the accumulator; the step quantum stays unscaled so Box2D's solver gets a constant dt.
-			m_FixedUpdateAccumulator += Time::GetDeltaTime();
+			// A paused game holds its fixed-step phase instead of draining it, so the steps after a resume don't depend
+			// on how many frames the pause lasted.
+			if (!m_IsGameplayPaused) m_FixedUpdateAccumulator += Time::GetDeltaTime();
 			const double fixedDt = Time::GetUnscaledFixedDeltaTime();
 			if (fixedDt <= 0.0) {
 				// Misconfigured fixed-step: a zero/negative step would make the
 				// accumulator loop infinite. Drop accumulated time and skip the
 				// FixedUpdate dispatch this frame.
 				m_FixedUpdateAccumulator = 0.0;
-			} else {
+			} else if (!m_IsGameplayPaused) {
 				// Cap catch-up so a slow frame or high TimeScale can't spiral; excess simulated time is dropped.
 				// The time floor keeps high tick rates (240 Hz) from slowing down at ordinary low frame rates.
 				constexpr double k_MaxFixedStepsPerFrame = 8.0;
@@ -939,8 +947,8 @@ namespace Funke {
 
 		auto complete = [this]() {
 			ScriptEngine::RaiseApplicationStart();
-			m_Time.MarkGameStart();
 			ResetTimePoints();
+			StartGameClock();
 			m_StartupLoadComplete = true;
 		};
 		if (m_SceneManager && m_Configuration.EnableScenes) {
@@ -1407,6 +1415,23 @@ namespace Funke {
 		if (m_Configuration.EnableFullscreenToggle && PlatformShortcuts::IsPressed(PlatformShortcuts::k_Fullscreen)) {
 			if (m_Window) m_Window->SetFullScreen(!m_Window->IsFullScreen());
 		}
+	}
+
+	void Application::StartGameClock() {
+		Application* app = s_Instance;
+		if (!app) return;
+		app->m_Time.MarkGameStart();
+		app->m_FixedUpdateAccumulator = 0.0;
+		app->m_DeltaSnapDebt = 0.0;
+		// This frame's delta was measured before the game existed; with a fixed step the game must still see that step.
+		if (const float automationStep = RunAutomation::GetFixedStep(); automationStep > 0.0f) app->m_Time.m_DeltaTime = automationStep;
+		app->m_RepeatDeltaNextFrame = true;
+	}
+
+	float Application::NominalFrameDelta() const {
+		if (m_RefreshInterval > 0.0f) return m_RefreshInterval;
+		const float targetFps = m_Time.m_TargetFPS;
+		return targetFps > 0.0f ? 1.0f / targetFps : 1.0f / 60.0f;
 	}
 
 	void Application::ResetTimePoints() {

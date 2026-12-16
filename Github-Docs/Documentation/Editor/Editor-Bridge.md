@@ -84,7 +84,7 @@ Writing an instance's overrides into the `.prefab` file is not a batch operation
 funke editor prefab-apply --scene-id 1 --entity-id 12345678901234567890 [--expected-revision <rev>]
 ```
 
-The entity can be any entity of the instance. The result reports `changed: false` when the instance has no overrides. The refresh rebuilds the instance, so query child entity IDs again afterwards.
+The entity can be any entity of the instance. Like **Apply All**, it writes everything except the instance root's name and placement (position and rotation; for a UI root also anchors and fill), which stay overrides of this instance, so other instances keep their own names and positions. The result reports `changed: false` when the instance has no other overrides. The refresh rebuilds the instance, so query child entity IDs again afterwards.
 
 `funke editor prefab apply` is the same command. The other prefab commands also change files and are not batch operations:
 
@@ -152,9 +152,9 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 |---|---|
 | `status` | Project, open and unsaved scenes, state (`edit`, `starting`, `playing`, `paused`), script build (`compiling`, last result and compiler errors), `scripts.stoppedNative` (C++ scripts stopped after a thrown callback: scene, entity, script, error; up to 32), game surface size, editor version and pid |
 | `list` | Running editors (reads the discovery files only) |
-| `play [--scene <name>] [--size WxH] [--fixed-step <fps>] [--seconds <s> \| --frames <n>] [--no-wait]` | Enters Play mode and returns once the game runs. A pending script compile finishes first. With `--seconds`/`--frames` the game then runs that long before the command returns. `--scene` opens that scene first (`--save`/`--discard` decide about unsaved changes) |
+| `play [--scene <name>] [--size WxH] [--fixed-step <fps>] [--seconds <s> \| --frames <n>] [--pause] [--no-wait]` | Enters Play mode and returns once the game runs. A pending script compile finishes first. With `--seconds`/`--frames` the game then runs that long before the command returns. `--pause` pauses the game in the last of those frames (without them: before its first frame), so no frames run before your next command; then continue with `step`. With `--fixed-step` every played frame advances exactly that step, the first one included. `--scene` opens that scene first (`--save`/`--discard` decide about unsaved changes) |
 | `stop`, `pause`, `resume` | Same as the toolbar buttons |
-| `step [--frames <n>]` | Runs n game frames, then pauses |
+| `step [--frames <n>]` | Runs n game frames, then pauses. A paused game resumes at the next frame boundary, so every stepped frame is a whole frame, fixed updates and physics included |
 | `wait --seconds <s> \| --frames <n>` | In Play mode: game time; pauses don't count. In Edit mode: real time |
 | `exec "<line>"` | A [developer console](Testing.md#developer-console) line, including your `[DevCommand]`s. Exit code 1 when the command failed |
 | `recompile [--no-wait]` | Rebuilds C# and native C++ scripts and prints compiler errors, and the C# warnings, including the [script analyzer](../Scripting/Script-Analyzer.md)'s `FNK` findings (`--json`: `errors`, `warnings`). With **Exit Play Mode On Recompilation** on (the default), Play mode stops first, exactly as when you save a script |

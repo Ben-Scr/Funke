@@ -237,6 +237,11 @@ namespace Funke {
 		if (!m_Job) return;
 		Job& job = *m_Job;
 		ProcessCaptures(job);
+		if (job.ResumeAtFrameEnd) {
+			job.ResumeAtFrameEnd = false;
+			if (Application::GetIsPlaying()) m_Editor.SetPlayModePaused(false);
+			return;
+		}
 		if (job.Kind == JobKind::Wait || job.Kind == JobKind::Step) {
 			if (job.GameTime && (!Application::GetIsPlaying() || ApplicationEditorAccess::IsPlaymodePaused())) return;
 			++job.ElapsedFrames;
@@ -244,7 +249,7 @@ namespace Funke {
 			const bool framesDone = job.WaitFrames >= 0 && job.ElapsedFrames >= job.WaitFrames;
 			const bool secondsDone = job.WaitSeconds >= 0.0 && job.ElapsedSeconds + 5e-7 >= job.WaitSeconds;
 			if (!framesDone && !secondsDone) return;
-			if (job.Kind == JobKind::Step) m_Editor.SetPlayModePaused(true);
+			if (job.Kind == JobKind::Step || job.PauseWhenDone) m_Editor.SetPlayModePaused(true);
 			Json::Value result = BuildStatus();
 			result.AddMember("waitedFrames", job.ElapsedFrames);
 			result.AddMember("waitedSeconds", job.ElapsedSeconds);
@@ -261,6 +266,7 @@ namespace Funke {
 			return;
 		}
 		if (job.Kind == JobKind::Input && IsInputComplete(job)) {
+			if (job.PauseWhenDone && Application::GetIsPlaying()) m_Editor.SetPlayModePaused(true);
 			Json::Value result = Json::Value::MakeObject();
 			result.AddMember("steps", static_cast<int>(job.Steps.size()));
 			result.AddMember("frames", job.InputFrame);
@@ -366,6 +372,7 @@ namespace Funke {
 			Job& job = startJob(JobKind::Play);
 			job.WaitSeconds = ArgNumber(args, "seconds", -1.0);
 			job.WaitFrames = static_cast<int64_t>(ArgNumber(args, "frames", -1.0));
+			job.PauseWhenDone = ArgBool(args, "pause");
 			if (!ArgBool(args, "wait", true)) {
 				Json::Value result = BuildStatus();
 				result.AddMember("completion", "accepted");
@@ -390,7 +397,7 @@ namespace Funke {
 			m_SessionDriven = true;
 			Job& job = startJob(JobKind::Step);
 			job.WaitFrames = std::max<int64_t>(1, static_cast<int64_t>(ArgNumber(args, "frames", 1.0)));
-			m_Editor.SetPlayModePaused(false);
+			job.ResumeAtFrameEnd = ApplicationEditorAccess::IsPlaymodePaused();
 			return;
 		}
 		if (command == "wait") {
@@ -497,6 +504,11 @@ namespace Funke {
 				RunAutomation::SetFixedStepOverride(fixedStep);
 				job.RestoreFixedStep = true;
 			}
+			// Paused game: the script runs from the next whole frame and the game pauses again in its last one.
+			if (ArgBool(args, "pause")) {
+				job.ResumeAtFrameEnd = ApplicationEditorAccess::IsPlaymodePaused();
+				job.PauseWhenDone = true;
+			}
 			return;
 		}
 		if (command == "surface") {
@@ -526,6 +538,7 @@ namespace Funke {
 		case JobKind::Play:
 			if (playing) {
 				if (job.WaitSeconds < 0.0 && job.WaitFrames < 0) {
+					if (job.PauseWhenDone) m_Editor.SetPlayModePaused(true);
 					FinishJob(BuildStatus());
 					return;
 				}

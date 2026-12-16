@@ -82,6 +82,10 @@ namespace Funke {
 			double ElapsedSeconds = 0.0;
 			int64_t ElapsedFrames = 0;
 			bool GameTime = true;
+			// Unpause at the end of the dispatch frame, so the first game frame runs whole (fixed steps included).
+			bool ResumeAtFrameEnd = false;
+			// Pause in the frame the job completes, before a client's next command could let more frames run.
+			bool PauseWhenDone = false;
 			// Recompile
 			uint64_t RebuildsAtStart = 0;
 			bool WasPlaying = false;

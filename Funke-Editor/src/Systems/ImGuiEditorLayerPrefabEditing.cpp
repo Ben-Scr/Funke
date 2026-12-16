@@ -74,7 +74,7 @@ namespace Funke {
 		return saved;
 	}
 
-	bool ImGuiEditorLayer::ApplyPrefabInstanceToSource(Scene& scene, EntityHandle entity) {
+	bool ImGuiEditorLayer::ApplyPrefabInstanceToSource(Scene& scene, EntityHandle entity, bool applyRootPlacement) {
 		const EntityHandle root = SceneSerializer::GetPrefabInstanceRoot(scene, entity);
 		if (root == entt::null) return false;
 
@@ -82,7 +82,8 @@ namespace Funke {
 		const std::string prefabPath = AssetRegistry::ResolvePath(prefabGuid);
 		if (prefabGuid == 0 || prefabPath.empty()) return false;
 
-		Json::Value source = SceneSerializer::SerializePrefabSource(scene, root, prefabGuid);
+		// The root's name and placement stay per instance; writing them would move every other instance.
+		const Json::Value source = SceneSerializer::SerializePrefabSourceForApply(scene, root, applyRootPlacement);
 		auto stagedScene = Scene::CreateDetachedScene("##PrefabApply");
 		const EntityHandle stagedRoot = SceneSerializer::DeserializeEntityFromValue(*stagedScene, source);
 		if (stagedRoot == entt::null || !stagedScene->IsValid(stagedRoot)) return false;

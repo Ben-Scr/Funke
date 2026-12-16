@@ -352,7 +352,8 @@ namespace Funke {
 		bool SavePrefabEditChanges();
 		void ResolvePrefabEditRoot();
 		bool SavePrefabInspectorChanges();
-		bool ApplyPrefabInstanceToSource(Scene& scene, EntityHandle entity);
+		// applyRootPlacement: also write the root's scene placement (an explicit Apply of its transform).
+		bool ApplyPrefabInstanceToSource(Scene& scene, EntityHandle entity, bool applyRootPlacement = false);
 		struct LoadedSceneSelectionEntity {
 			uint64_t PersistentId = 0;
 			uint64_t PrefabRootPersistentId = 0;

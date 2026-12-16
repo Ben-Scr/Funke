@@ -64,7 +64,8 @@ namespace Funke::Cli {
 			if (prefabPath.empty()) return Fail("the prefab of " + DescribeEntity(scene, root) + " (GUID " + std::to_string(guid) + ") is missing");
 
 			// Same route as the editor's Apply: rebuild the source in a scratch scene so instance-only state stays behind.
-			const Json::Value source = SceneSerializer::SerializePrefabSource(scene, root, guid);
+			// The root's name and placement are such state; applying them would move every other instance.
+			const Json::Value source = SceneSerializer::SerializePrefabSourceForApply(scene, root);
 			auto staged = Scene::CreateDetachedScene("##PrefabApply");
 			const EntityHandle stagedRoot = SceneSerializer::DeserializeEntityFromValue(*staged, source);
 			if (stagedRoot == entt::null || !staged->IsValid(stagedRoot)) return Fail("could not stage the prefab source");

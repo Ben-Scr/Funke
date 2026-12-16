@@ -347,6 +347,7 @@ namespace Funke::Cli {
 			const std::optional<std::string> seconds = args.Option("seconds");
 			const std::optional<std::string> frames = args.Option("frames");
 			const bool noWait = args.Flag("no-wait");
+			const bool pause = args.Flag("pause");
 			const bool save = args.Flag("save");
 			const bool discard = args.Flag("discard");
 			if (!Connect(args, connection, exitCode)) return exitCode;
@@ -362,6 +363,7 @@ namespace Funke::Cli {
 			if (waitSeconds >= 0.0) requestArgs.AddMember("seconds", waitSeconds);
 			if (waitFrames >= 0.0) requestArgs.AddMember("frames", std::floor(waitFrames));
 			requestArgs.AddMember("wait", !noWait);
+			if (pause) requestArgs.AddMember("pause", true);
 			requestArgs.AddMember("save", save);
 			requestArgs.AddMember("discard", discard);
 			// Entering Play may wait for a script compile first.

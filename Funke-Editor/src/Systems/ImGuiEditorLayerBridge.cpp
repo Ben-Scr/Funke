@@ -121,8 +121,14 @@ namespace Funke {
 		outPrefabPath = AssetRegistry::ResolvePath(static_cast<uint64_t>(scene.GetPrefabGUID(root)));
 		Json::Value rootOverrides = Json::Value::MakeObject();
 		// The Inspector disables Apply in this case; writing would still refresh every instance.
-		if (!SceneSerializer::HasPrefabInstanceOverrides(scene, root)
-			&& (!SceneSerializer::ComputeInstanceOverrides(scene, root, rootOverrides) || rootOverrides.GetMembers().empty())) return true;
+		// The root's name and placement are never applied, so they alone change nothing.
+		const auto applicable = [](const Json::Value& overrides) {
+			for (const auto& [path, _] : overrides.GetMembers())
+				if (!SceneSerializer::IsPrefabRootPlacementOverride(path)) return true;
+			return false;
+		};
+		if (!SceneSerializer::HasPrefabInstanceOverrides(scene, root, true)
+			&& (!SceneSerializer::ComputeInstanceOverrides(scene, root, rootOverrides) || !applicable(rootOverrides))) return true;
 		PrepareBridgeMutation(scene);
 		if (!ApplyPrefabInstanceToSource(scene, root)) {
 			outError = "the prefab could not be saved (see `funke editor logs --level warning`)";

@@ -203,7 +203,7 @@ funke sprite border Assets/Textures/Ui.png --slice Ui_3 --border 8,8,12,8
 ```powershell
 funke prefab create SampleScene Player Assets/Prefabs/Player.prefab
 funke prefab list   SampleScene                 # instances and their overrides
-funke prefab apply  SampleScene Player          # write the instance's overrides into the prefab
+funke prefab apply  SampleScene Player          # write the instance's overrides into the prefab (root name/position/rotation stay per instance)
 funke prefab revert SampleScene Player          # drop all overrides
 funke prefab revert SampleScene Player --path Transform2D.posX
 funke prefab unpack SampleScene Enemy/Weapon

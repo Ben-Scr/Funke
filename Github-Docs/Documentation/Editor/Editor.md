@@ -332,6 +332,8 @@ A **prefab** is a reusable, saved entity. In the editor you can:
 
 Saving changes to a prefab updates every instance (except the parts an instance has overridden). See [Scenes › Prefabs](../Engine-Core/Scenes.md#prefabs).
 
+The Inspector of an instance has **Apply All** and **Revert All**. **Apply All** writes the instance's overrides into the `.prefab`, except the instance root's **name** and **placement**: its position and rotation (for a UI root also its anchors and fill), which stay overrides of this instance. Applying a change from one instance therefore never renames or moves the other instances. Root scale and everything else, including child transforms, is applied. To write the root's position or rotation into the prefab on purpose, use **Apply Component** in the **...** menu of the root's transform. **Apply All** stays disabled while the root's name and placement are the only overrides.
+
 ---
 
 ## Building your game

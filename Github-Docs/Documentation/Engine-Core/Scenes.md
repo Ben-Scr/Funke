@@ -247,6 +247,8 @@ A **prefab** is a saved entity (with its children and components) stored as a `.
 
 Editing the prefab asset updates every instance (except the parts an instance has deliberately overridden). The editor has dedicated support for creating, editing, and instantiating prefabs — see [Editor](../Editor/Editor.md#prefabs).
 
+The root's name and its placement (`Transform2D`/`Transform3D` position and rotation; `RectTransform2D` anchored position, anchors, fill flags and rotation) belong to each instance. Applying an instance to its prefab (Inspector **Apply All**, `funke prefab apply`, `funke editor prefab apply`) writes everything else, so the prefab's root keeps its own name and placement and other instances do not move. Root scale is applied like any other value. For a nested prefab the same holds for the outer instance's root; the nested instance's place inside the outer prefab is part of the outer prefab and is applied.
+
 Script fields that point at the prefab's own entities follow each instance: an `Entity` field, a component field (`Image`, `Transform2D`, …) and also lists and arrays of them (`List<Entity> Slots`, `Image[] Icons`, inline objects with such fields) refer to that instance's children, not to the template's or another instance's. The same happens when entities are duplicated, pasted or cloned with `Entity.Instantiate(entity)`.
 
 ### Nested prefabs

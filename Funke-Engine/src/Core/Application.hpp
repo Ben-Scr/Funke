@@ -88,6 +88,10 @@ namespace Funke {
 		static bool GetIsPlaying() { if (s_Instance) return s_Instance->m_IsPlaying; return false; }
 		// How far the frame is into the next fixed step (0..1): blend factor for rendering fixed-step state.
 		static float GetFixedStepAlpha();
+		// Game time starts now, mid-frame (Play mode entry, startup scenes loaded): resets Time.TimeSinceStartup and the
+		// fixed-step phase. This frame takes the fixed step when one is set (--fixed-step, bridge play), and the next
+		// frame repeats this frame's delta instead of a gap that includes the loading work.
+		static void StartGameClock();
 
 		// Native UI hosts can wait for input before the next capped frame. Main thread only.
 		void RequestIdleWait(int timeoutMs) { m_RunLoop.IdleWaitMs = timeoutMs; }
@@ -365,6 +369,9 @@ namespace Funke {
 		int m_RefreshQueryCountdown = 0;
 		double m_DeltaSnapDebt = 0.0;
 		float SnapVsyncDelta(float deltaTime);
+		// Set by StartGameClock: the next frame's measured gap holds the game-start work, so it is not used.
+		bool m_RepeatDeltaNextFrame = false;
+		float NominalFrameDelta() const;
 		Clock::time_point m_LastFrameTime = Clock::now();
 		// Stamped at end of frame; next frame reads it to compute the VSync bucket.
 		Clock::time_point m_LastFrameEndTime{};
