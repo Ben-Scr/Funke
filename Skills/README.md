@@ -23,4 +23,4 @@ Then check them against the engine:
 scripts\dev\Test.ps1 -Suite Skills
 ```
 
-It fails on wrong frontmatter, component keys the engine never reads, and C# examples that do not compile against the built ScriptCore; FNK analyzer warnings in examples are listed. Put `<!-- skill-check: skip -->` above a deliberately wrong example.
+It fails on wrong frontmatter, component keys the engine never reads, C# examples (package ones included) that do not compile against the built ScriptCore, WGSL shaders the engine rejects, Bolt examples `bolt check` rejects and native game scripts that do not build; FNK analyzer warnings in examples are listed. Put `<!-- skill-check: skip -->` above a deliberately wrong example.
