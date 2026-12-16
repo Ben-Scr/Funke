@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "Components/General/HierarchyComponent.hpp"
+#include "Components/General/NameComponent.hpp"
 #include "Components/General/RectTransform2DComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Components/UI/ButtonComponent.hpp"
@@ -9,6 +10,7 @@
 #include "Gui/InputFieldEditing.hpp"
 #include "Components/UI/MaskComponent.hpp"
 #include "Components/UI/ScrollRectComponent.hpp"
+#include "Components/UI/ScrollbarComponent.hpp"
 #include "Components/UI/SliderComponent.hpp"
 #include "Systems/UIEventSystem.hpp"
 
@@ -173,6 +175,82 @@ TEST_CASE("A long-press selects the word under the finger")
 	field.Text = "a  b";
 	UIEventSystem::SelectWordAt(field, 2);
 	CHECK(field.SelectionAnchorBytePos == field.CaretBytePos);
+}
+
+TEST_CASE("A scroll rect finds its content and viewport without explicit references")
+{
+	entt::registry registry;
+	const auto named = [&](EntityHandle parent, const char* name) {
+		const EntityHandle e = MakeChild(registry, parent);
+		registry.emplace<RectTransform2DComponent>(e);
+		registry.emplace<NameComponent>(e, NameComponent(name));
+		return e;
+	};
+
+	SUBCASE("ScrollRect > Viewport > Content") {
+		const EntityHandle list = named(entt::null, "List");
+		auto& sr = registry.emplace<ScrollRectComponent>(list);
+		const EntityHandle bar = named(list, "Scrollbar Vertical");
+		registry.emplace<ScrollbarComponent>(bar);
+		const EntityHandle viewport = named(list, "Viewport");
+		const EntityHandle content = named(viewport, "Content");
+		named(content, "Row");
+		UIEventSystem::ResolveScrollRectReferences(registry, list, sr);
+		CHECK(sr.Viewport == viewport);
+		CHECK(sr.Content == content);
+	}
+
+	SUBCASE("an unnamed masked child is the viewport, its first child the content") {
+		const EntityHandle list = named(entt::null, "List");
+		auto& sr = registry.emplace<ScrollRectComponent>(list);
+		const EntityHandle clip = named(list, "Clip");
+		registry.emplace<MaskComponent>(clip);
+		const EntityHandle items = named(clip, "Items");
+		UIEventSystem::ResolveScrollRectReferences(registry, list, sr);
+		CHECK(sr.Viewport == clip);
+		CHECK(sr.Content == items);
+	}
+
+	SUBCASE("ScrollRect > Content: the scroll rect is its own viewport") {
+		const EntityHandle list = named(entt::null, "List");
+		auto& sr = registry.emplace<ScrollRectComponent>(list);
+		const EntityHandle content = named(list, "Content");
+		named(content, "Row");
+		UIEventSystem::ResolveScrollRectReferences(registry, list, sr);
+		CHECK(sr.Viewport == entt::null);
+		CHECK(sr.Content == content);
+	}
+
+	SUBCASE("only the content set: its holder under the scroll rect becomes the viewport") {
+		const EntityHandle list = named(entt::null, "List");
+		auto& sr = registry.emplace<ScrollRectComponent>(list);
+		const EntityHandle viewport = named(list, "Frame");
+		const EntityHandle content = named(viewport, "Rows");
+		sr.Content = content;
+		UIEventSystem::ResolveScrollRectReferences(registry, list, sr);
+		CHECK(sr.Viewport == viewport);
+		CHECK(sr.Content == content);
+	}
+
+	SUBCASE("refs to the scroll rect itself or content == viewport are repaired") {
+		const EntityHandle list = named(entt::null, "List");
+		auto& sr = registry.emplace<ScrollRectComponent>(list);
+		const EntityHandle viewport = named(list, "Viewport");
+		const EntityHandle content = named(viewport, "Content");
+		sr.Content = list;
+		sr.Viewport = list;
+		UIEventSystem::ResolveScrollRectReferences(registry, list, sr);
+		CHECK(sr.Content == content);
+		CHECK(sr.Viewport == viewport);
+
+		// What the old first-child fallback saved: both pointing at the same rect.
+		sr.Content = viewport;
+		sr.Viewport = viewport;
+		UIEventSystem::ResolveScrollRectReferences(registry, list, sr);
+		CHECK(sr.Content == viewport);
+		CHECK(sr.Viewport == entt::null);
+		CHECK(sr.Content != sr.Viewport);
+	}
 }
 
 TEST_CASE("The mouse wheel scrolls the list around the row under the cursor")

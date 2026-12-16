@@ -31,6 +31,7 @@ public sealed class CameraFollow3D
     }
 
     /// <summary>Right-handed orbit: yaw/pitch in degrees, positive distance, local -Z looks at target.
+    /// Pitch is the camera's X rotation: negative places the camera above the target looking down.
     /// Pitch is clamped to +/-89 degrees; offset is replaced by the orbit offset.</summary>
     public Vector3 StepOrbit(Vector3 targetPosition, float yaw, float pitch, float distance, float deltaTime)
     {

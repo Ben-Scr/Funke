@@ -249,6 +249,25 @@ Editing the prefab asset updates every instance (except the parts an instance ha
 
 Script fields that point at the prefab's own entities follow each instance: an `Entity` field, a component field (`Image`, `Transform2D`, …) and also lists and arrays of them (`List<Entity> Slots`, `Image[] Icons`, inline objects with such fields) refer to that instance's children, not to the template's or another instance's. The same happens when entities are duplicated, pasted or cloned with `Entity.Instantiate(entity)`.
 
+### Nested prefabs
+
+A prefab can contain instances of other prefabs: a `Torch` prefab can hold a `Spark` effect prefab as a child instead of a copy of its entities. In the editor, drag the inner prefab into the outer one in Prefab Mode. In a hand-written `.prefab`, the entry looks like a scene instance with a `parentUuid`:
+
+```json
+{ "uuid": "2002", "parentUuid": "2001", "name": "Flame", "childIndex": 0,
+  "Origin": "Prefab", "PrefabGUID": "<Spark.prefab GUID>",
+  "Overrides": { "Transform2D.posY": 0.5 },
+  "EntityOverrides": { "<uuid of a child inside Spark>": { "Transform2D.posX": 3 } } }
+```
+
+- When the outer prefab is placed, spawned with `Entity.Instantiate` or opened in Prefab Mode, the entry becomes the inner prefab's entities and children with the entry's `name` and overrides applied. Inner prefabs can contain further prefabs.
+- The expanded entities belong to the outer instance: the Inspector shows and reverts their changes as overrides of the outer prefab, and a scene stores them in the outer instance's `EntityOverrides`.
+- Entity references inside the inner prefab point at each copy's own entities. References from the outer prefab to the inner root use the entry's `uuid`.
+- Saving the outer prefab writes each nested instance back as one entry holding only what differs from the inner prefab. Editing the inner prefab updates every outer prefab and its instances.
+- Give the entry only instance keys (`uuid`, `parentUuid`, `name`, `childIndex`, `Origin`, `PrefabGUID`, `Overrides`, `EntityOverrides`). An entry with component data loads as a plain entity, as before.
+- A prefab must not contain itself, directly or through other prefabs; nesting is also limited to 32 levels. Such an instance and an instance whose prefab is missing load as an empty placeholder, the log names the prefabs involved, and saving keeps the entry as written.
+- Deleting or reparenting an entity that comes from an inner prefab is not stored: after a reload it is back in its place. Entities you add under a nested entity are saved with the outer prefab.
+
 ---
 
 ## Play mode (in the editor)

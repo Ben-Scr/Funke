@@ -214,10 +214,12 @@ namespace Funke {
 			Vec2 MaskRectMax{};
 			Vec2 MaskPivot{};
 			float MaskRotation = 0.0f;
+			MaskSlice Slice{};
 		};
 
 		void ApplyMaskClipToInstance(const UIMaskClip& clip, Instance44& inst)
 		{
+			inst.MaskSlice = clip.Slice;
 			inst.HasClip = clip.HasClip;
 			inst.ClipMin = clip.ClipMin;
 			inst.ClipMax = clip.ClipMax;
@@ -232,6 +234,7 @@ namespace Funke {
 
 		void ApplyMaskClipToText(const UIMaskClip& clip, TextDrawCmd& cmd)
 		{
+			cmd.MaskSlice = clip.Slice;
 			cmd.HasClip = clip.HasClip;
 			cmd.ClipMin = clip.ClipMin;
 			cmd.ClipMax = clip.ClipMax;
@@ -256,11 +259,23 @@ namespace Funke {
 		}
 
 		// Sprite size in texture pixels, undoing ResolveSpriteUVRect's half-texel inset.
-		Vec2 SpritePixelSize(const Instance44& inst, const Texture2D& tex)
+		Vec2 SpritePixelSize(const SpriteUVRect& uv, const Texture2D& tex)
 		{
 			const Vec2 texSize{ static_cast<float>(tex.GetWidth()), static_cast<float>(tex.GetHeight()) };
-			if (inst.UvRect.IsFullTexture) return texSize;
-			return { (inst.UvRect.U1 - inst.UvRect.U0) * texSize.x + 1.0f, (inst.UvRect.V1 - inst.UvRect.V0) * texSize.y + 1.0f };
+			if (uv.IsFullTexture) return texSize;
+			return { (uv.U1 - uv.U0) * texSize.x + 1.0f, (uv.V1 - uv.V0) * texSize.y + 1.0f };
+		}
+
+		// The image's own border, else the sprite's border from its .meta.
+		NineSliceBorder ResolveImageBorder(const ImageComponent& image)
+		{
+			NineSliceBorder border{ image.BorderLeft, image.BorderBottom, image.BorderRight, image.BorderTop };
+			if (border.Left == 0.0f && border.Bottom == 0.0f && border.Right == 0.0f && border.Top == 0.0f) {
+				const SpriteBorder fromMeta = ResolveSpriteBorder(image.TextureAssetId, image.SpriteName);
+				border = { static_cast<float>(fromMeta.Left), static_cast<float>(fromMeta.Bottom),
+					static_cast<float>(fromMeta.Right), static_cast<float>(fromMeta.Top) };
+			}
+			return border;
 		}
 
 		// Narrows `clip` by mask entity `current`; its texture mask wins because callers go top-down, nearest last.
@@ -295,6 +310,14 @@ namespace Funke {
 					result.MaskRectMax = tr;
 					result.MaskPivot = rect.ResolvedPivot;
 					result.MaskRotation = rect.Rotation;
+					// A sliced mask clips by the image as drawn: corners keep their size instead of stretching.
+					result.Slice = {};
+					if (image->Type != ImageType::Simple) {
+						const Vec2 borderScale = ResolveBorderScale(image->BorderScale,
+							rect.ResolvedValid ? rect.Scale : rect.LocalScale);
+						result.Slice = BuildNineSliceMask(Vec2{ tr.x - bl.x, tr.y - bl.y },
+							SpritePixelSize(result.MaskUvRect, *tex), ResolveImageBorder(*image), borderScale);
+					}
 				}
 			}
 		}
@@ -755,13 +778,8 @@ namespace Funke {
 			if (!tex) return false;
 			const Vec2 borderScale = ResolveBorderScale(image.BorderScale,
 				rect.ResolvedValid ? rect.Scale : rect.LocalScale);
-			NineSliceBorder border{ image.BorderLeft, image.BorderBottom, image.BorderRight, image.BorderTop };
-			if (border.Left == 0.0f && border.Bottom == 0.0f && border.Right == 0.0f && border.Top == 0.0f) {
-				const SpriteBorder fromMeta = ResolveSpriteBorder(image.TextureAssetId, image.SpriteName);
-				border = { static_cast<float>(fromMeta.Left), static_cast<float>(fromMeta.Bottom),
-					static_cast<float>(fromMeta.Right), static_cast<float>(fromMeta.Top) };
-			}
-			const Vec2 spritePixels = SpritePixelSize(whole, *tex);
+			const NineSliceBorder border = ResolveImageBorder(image);
+			const Vec2 spritePixels = SpritePixelSize(whole.UvRect, *tex);
 			int count = 0;
 			const NineSliceQuad* quads = nullptr;
 			std::array<NineSliceQuad, 9> nine;

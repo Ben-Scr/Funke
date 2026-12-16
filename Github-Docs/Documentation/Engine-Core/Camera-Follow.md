@@ -54,7 +54,10 @@ do not replace runtime verification of the owning movement/physics schedule.
 
 With the 3D module active, add **Camera Follow Rig** to a Camera3D entity and pick a
 Transform3D target. The component depends on Camera3D. Its Inspector exposes Target,
-Offset, Damping, Orbit, Yaw, Pitch, Distance and Look At Target. It does not select
+Offset, Damping, Orbit, Yaw, Pitch, Distance and Look At Target. In Orbit mode the camera
+sits Distance away from the target at Yaw and Pitch degrees. Pitch is the camera's X rotation,
+as on Transform3D: negative values look down at the target from above (default −15), positive
+values look up from below. The same holds for `CameraFollow3D.StepOrbit`. It does not select
 which camera the renderer uses. Configure [split screen](3D.md#split-screen-and-camera-outputs) on the cameras themselves. The rig does not handle camera collision.
 Scripts can configure the native rig through `GetComponent<CameraFollowRig>()` or use the helpers above for script-owned cameras. See [Controlling the camera follow rig from C sharp](3D.md#controlling-the-camera-follow-rig-from-c-sharp).
 

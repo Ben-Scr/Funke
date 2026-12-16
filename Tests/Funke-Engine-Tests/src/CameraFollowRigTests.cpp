@@ -98,3 +98,13 @@ TEST_CASE("Follow rig tracks Jolt presentation at 30 50 and 120 fixed ticks per 
 	CHECK(std::abs(finalPositions.front() - finalPositions.back()) < 0.15f);
 }
 #endif
+
+TEST_CASE("A default orbit rig looks down at its target from above") {
+	auto scene = Scene::CreateDetachedScene("OrbitDefault");
+	auto target = scene->CreateEmptyEntity(); target.AddComponent<Transform3DComponent>();
+	auto camera = scene->CreateEmptyEntity(); camera.AddComponent<Transform3DComponent>(); camera.AddComponent<Camera3DComponent>();
+	auto& rig = camera.AddComponent<CameraFollowRigComponent>();
+	rig.Target = target.GetHandle(); rig.Orbit = true; rig.Damping = 0;
+	Transform3DHierarchySystem::Propagate(*scene); CameraFollowRigSystem::Step(*scene, 1.0f / 60);
+	CHECK(rig.FollowPosition.y > 0.0f);
+}

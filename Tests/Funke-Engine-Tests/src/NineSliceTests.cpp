@@ -71,6 +71,43 @@ TEST_CASE("9-slice shrinks borders that don't fit and honours the border scale")
 	CHECK(quads[0].Center.x == doctest::Approx(0.0f));
 }
 
+TEST_CASE("A sliced mask samples the same texels as the sliced image it masks with") {
+	const auto unpack = [](std::uint32_t packed, std::uint32_t uvPacked) {
+		const auto low = [](std::uint32_t v) { return static_cast<float>(v & 0xFFFFu) / 65535.0f; };
+		const auto high = [](std::uint32_t v) { return static_cast<float>(v >> 16) / 65535.0f; };
+		return MaskSliceAxis{ low(packed), high(packed), low(uvPacked), high(uvPacked) };
+	};
+	// Rounded panel: 64x64 sprite with 24 px corners on a 500x80 list, plus a rect too small for the borders.
+	for (const Vec2 rect : { Vec2(500.0f, 80.0f), Vec2(30.0f, 400.0f) }) {
+		CAPTURE(rect.x);
+		std::array<NineSliceQuad, 9> quads;
+		const int count = BuildNineSlice(rect, { 64.0f, 64.0f }, k_Border24, 1.0f, k_Full, quads);
+		REQUIRE(count > 0);
+		const MaskSlice slice = BuildNineSliceMask(rect, { 64.0f, 64.0f }, k_Border24, Vec2{ 1.0f, 1.0f });
+		REQUIRE(slice.IsActive());
+		const MaskSliceAxis x = unpack(slice.Packed[0], slice.Packed[1]);
+		const MaskSliceAxis yFromTop = unpack(slice.Packed[2], slice.Packed[3]);
+
+		// Every quad's centre and near-corner points must map to the UV the quad itself draws there.
+		for (int i = 0; i < count; ++i) {
+			const NineSliceQuad& q = quads[static_cast<size_t>(i)];
+			for (const Vec2 f : { Vec2(0.5f, 0.5f), Vec2(0.1f, 0.9f), Vec2(0.9f, 0.1f) }) {
+				const float px = q.Center.x + (f.x - 0.5f) * q.Size.x;
+				const float py = q.Center.y + (0.5f - f.y) * q.Size.y; // f.y runs down like V
+				const float expectedU = q.Uv.U0 + (q.Uv.U1 - q.Uv.U0) * f.x;
+				const float expectedV = q.Uv.V0 + (q.Uv.V1 - q.Uv.V0) * f.y;
+				const float tx = (px + rect.x * 0.5f) / rect.x;
+				const float tyFromTop = (rect.y * 0.5f - py) / rect.y;
+				CHECK(RemapMaskSliceAxis(tx, x) == doctest::Approx(expectedU).epsilon(0.001));
+				CHECK(RemapMaskSliceAxis(tyFromTop, yFromTop) == doctest::Approx(expectedV).epsilon(0.001));
+			}
+		}
+	}
+
+	// Without a border the mask stays a plain stretch.
+	CHECK_FALSE(BuildNineSliceMask({ 100.0f, 50.0f }, { 64.0f, 64.0f }, {}, Vec2{ 1.0f, 1.0f }).IsActive());
+}
+
 TEST_CASE("9-slice borders follow the UI scale across window sizes") {
 	struct Restore {
 		Window::UIRegion Previous = Window::GetUIRegion();

@@ -15,6 +15,7 @@
 
 namespace Funke {
 	class Scene;
+	class ScriptInstance;
 	struct AnimationTrack;
 	struct PropertyDescriptor;
 	struct ComponentInfo;
@@ -55,6 +56,15 @@ namespace Funke {
 	// (check with IsAncestorOf first).
 	FUNKE_API std::string MakeAnimationPath(Entity root, Entity target);
 
+	// A track's script name as written by hand ("Pulse", "Game.Pulse") or by the editor ("type:Game.Pulse") against
+	// the stored identity of an attached script ("type:Game.Pulse" once the script engine migrated it). A bare class
+	// name matches any namespace.
+	FUNKE_API bool AnimationScriptClassMatches(std::string_view stored, std::string_view requested);
+	// The attached C# script className names, if it has a managed instance. outAttached: a matching script is on
+	// the entity, with or without an instance (scripts under a disabled root, before start, during a hot reload).
+	FUNKE_API const ScriptInstance* FindAnimationScript(Scene& scene, EntityHandle entity, std::string_view className,
+		bool* outAttached = nullptr);
+
 	// Serialized name or C# script class plus property, resolved to something readable and writable.
 	struct FUNKE_API AnimationTarget {
 		enum class Kind : uint8_t { Property, ScriptField };
@@ -90,6 +100,15 @@ namespace Funke {
 			std::unordered_map<EntityHandle, Siblings> Children;
 			std::unordered_multimap<EntityHandle, size_t> Targets;
 		};
+
+		// Why a script field track did not bind: it may bind later, so the Animator retries instead of giving up.
+		enum class AnimationScriptWait : uint8_t {
+			None,
+			// The script is attached but has no managed instance yet.
+			Instance,
+			// No component or script of that name; a script added later binds it.
+			Attach,
+		};
 	}
 
 	// The targets one Animator writes to. Tracks of all its clips share targets, so a crossfade between clips that
@@ -116,7 +135,7 @@ namespace Funke {
 	private:
 		friend class AnimatorRuntime;
 		int Resolve(Scene& scene, Entity root, const AnimationTrack& track, int& outChannel, std::string& outError,
-			Detail::AnimationBindingIndex* index);
+			Detail::AnimationBindingIndex* index, Detail::AnimationScriptWait* outWait = nullptr, EntityHandle* outEntity = nullptr);
 		std::vector<AnimationTarget> m_Targets;
 	};
 

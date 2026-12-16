@@ -139,7 +139,7 @@ namespace Funke {
 			wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface)
 		{
 			// Vertex layout: 1 buffer × 3 attributes (per-vertex).
-			wgpu::VertexAttribute attrs[6] = {};
+			wgpu::VertexAttribute attrs[7] = {};
 			attrs[0].format         = wgpu::VertexFormat::Float32x2;
 			attrs[0].offset         = offsetof(TextVertex, X);
 			attrs[0].shaderLocation = 0;
@@ -158,11 +158,14 @@ namespace Funke {
 			attrs[5].format         = wgpu::VertexFormat::Float32x4;
 			attrs[5].offset         = offsetof(TextVertex, MaskUv);
 			attrs[5].shaderLocation = 5;
+			attrs[6].format         = wgpu::VertexFormat::Uint32x4;
+			attrs[6].offset         = offsetof(TextVertex, MaskSlice);
+			attrs[6].shaderLocation = 6;
 
 			wgpu::VertexBufferLayout vbl{};
 			vbl.arrayStride    = sizeof(TextVertex);
 			vbl.stepMode       = wgpu::VertexStepMode::Vertex;
-			vbl.attributeCount = 6;
+			vbl.attributeCount = 7;
 			vbl.attributes     = attrs;
 
 			wgpu::BlendState blend{};
@@ -739,6 +742,7 @@ namespace Funke {
 				prototype.MaskRot[1] = command.MaskPivot.y;
 				prototype.MaskRot[2] = std::cos(-command.MaskRotation);
 				prototype.MaskRot[3] = std::sin(-command.MaskRotation);
+				std::memcpy(prototype.MaskSlice, command.MaskSlice.Packed, sizeof(prototype.MaskSlice));
 			}
 		}
 		if (prototype.MaskRect[2] == 0.0f) prototype.MaskRect[0] = -static_cast<float>(command.SurfaceTag & SceneSurface2D::k_MaxTag);

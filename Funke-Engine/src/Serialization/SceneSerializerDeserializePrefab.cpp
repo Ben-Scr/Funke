@@ -11,6 +11,7 @@
 #include "Scene/Entity.hpp"
 #include "Core/Application.hpp"
 #include "Serialization/PrefabTemplateCache.hpp"
+#include "Serialization/EntityReferenceSerialization.hpp"
 
 #include <exception>
 #include <functional>
@@ -25,6 +26,9 @@ namespace Funke {
 	using namespace SceneSerializerShared;
 	using namespace SceneSerializerInternal;
 	using Detail::BuildOverridePatch;
+	// Prefab-instance children aren't written to the scene file, so their ids must be reproducible from
+	// (instance root id, source entity id); random ids broke parentUuid links and entity refs on reload.
+	using Detail::DerivePrefabChildPersistentId;
 	using Detail::RemoveEntityIdentityMembers;
 	using Detail::RemoveObjectMember;
 	using Detail::RemovePrefabRuntimeIdentityMembers;
@@ -161,16 +165,6 @@ namespace Funke {
 			return entities;
 		}
 
-		// Prefab-instance children aren't written to the scene file, so their ids must be reproducible from
-		// (instance root id, source entity id); random ids broke parentUuid links and entity refs on reload.
-		uint64_t DerivePrefabChildPersistentId(uint64_t instanceId, uint64_t sourceId) {
-			uint64_t z = instanceId ^ (sourceId * 0x9E3779B97F4A7C15ull);
-			z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-			z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-			z ^= z >> 31;
-			return z != 0 ? z : 1;
-		}
-
 		Value SerializePrefabComparableEntity(
 			Scene& scene,
 			EntityHandle entity,
@@ -220,8 +214,21 @@ namespace Funke {
 				return;
 			}
 
+			const uint64_t prefabGuid = static_cast<uint64_t>(scene.GetPrefabGUID(root));
+			const std::vector<EntityHandle> instanceEntities = CollectPrefabInstanceSubtree(scene, root, prefabGuid);
 			std::unordered_map<uint32_t, uint64_t> sourceIds;
+			std::unordered_map<uint64_t, uint64_t> referenceIds;
+			sourceIds.reserve(instanceEntities.size() + 1);
+			referenceIds.reserve(instanceEntities.size() + 1);
 			sourceIds[static_cast<uint32_t>(root)] = GetPrefabInstanceSourceId(scene, root);
+			for (EntityHandle entity : instanceEntities) {
+				const uint64_t sourceId = GetPrefabInstanceSourceId(scene, entity);
+				sourceIds[static_cast<uint32_t>(entity)] = sourceId;
+				referenceIds.emplace(scene.GetEntityPersistentID(entity), sourceId);
+			}
+			// Refs inside the instance are compared in source ids, as the prefab stores them.
+			const Detail::EntityReferenceWriteScope referenceScope(referenceIds);
+
 			Value currentRoot = SerializePrefabComparableEntity(scene, root, sourceIds);
 			Value sourceRoot = sourceDefinition.Entities.front();
 			RemoveEntityComparisonIdentityMembers(currentRoot);
@@ -229,13 +236,6 @@ namespace Funke {
 			NormalizeLegacyColliderKeysForDiff(sourceRoot, currentRoot);
 			BuildOverridePatch(sourceRoot, currentRoot, {}, outRootOverrides);
 			if (stopAfterFirst && !outRootOverrides.GetObject().empty()) return;
-
-			const uint64_t prefabGuid = static_cast<uint64_t>(scene.GetPrefabGUID(root));
-			const std::vector<EntityHandle> instanceEntities = CollectPrefabInstanceSubtree(scene, root, prefabGuid);
-			sourceIds.reserve(instanceEntities.size());
-			for (EntityHandle entity : instanceEntities) {
-				sourceIds[static_cast<uint32_t>(entity)] = GetPrefabInstanceSourceId(scene, entity);
-			}
 
 			const auto localSourceMap = cachedSourceMap
 				? std::unordered_map<uint64_t, const Value*>{} : BuildSourceEntityMap(sourceDefinition);
@@ -684,6 +684,8 @@ namespace Funke {
 		if (!ReadPrefabDefinitionFromRoot(previousSourceEntityValue, oldSource)) {
 			oldSource.Entities.push_back(previousSourceEntityValue);
 		}
+		// A raw previous file still holds nested instance entries; the live instance has them expanded.
+		if (!ExpandNestedPrefabInstances(oldSource, prefabGuid)) return existing;
 
 		Value overrides;
 		Value entityOverrides;
@@ -797,6 +799,13 @@ namespace Funke {
 
 		std::unordered_map<uint32_t, uint64_t> sourceIds;
 		sourceIds[static_cast<uint32_t>(entity)] = sourceId;
+		std::unordered_map<uint64_t, uint64_t> referenceIds;
+		if (const EntityHandle root = GetPrefabInstanceRoot(scene, entity); root != entt::null) {
+			for (EntityHandle member : CollectPrefabInstanceSubtree(scene, root, prefabGuid)) {
+				referenceIds.emplace(scene.GetEntityPersistentID(member), GetPrefabInstanceSourceId(scene, member));
+			}
+		}
+		const Detail::EntityReferenceWriteScope referenceScope(referenceIds);
 		Value currentInstance = SerializePrefabComparableEntity(scene, entity, sourceIds);
 		Value sourceComparable = *sourceValue;
 		RemoveEntityComparisonIdentityMembers(sourceComparable);
@@ -834,6 +843,7 @@ namespace Funke {
 				FNK_CORE_WARN_TAG("SceneSerializer", "No prefab block in file: {}", path);
 				return entt::null;
 			}
+			if (!ExpandNestedPrefabInstances(definition, prefabGuid)) return entt::null;
 
 			// Same self-ref retargeting as InstantiatePrefab, for the fallback path taken when the file
 			// isn't a tracked Prefab asset (e.g. a loose .prefab outside the project / headless load).

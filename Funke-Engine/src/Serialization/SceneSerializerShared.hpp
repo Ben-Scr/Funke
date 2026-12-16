@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -60,6 +61,21 @@ namespace Funke::Detail {
 	// After a same-content rewrite (format conversion): keeps the cached prefab parse current
 	// unless an external edit was already pending (`before` no longer matches the cache).
 	void RestampCachedPrefabRoot(const std::string& path, const FileStamp& before);
+
+	// Persistent id of a prefab instance's child, and the id a nested prefab's entity gets inside its owner
+	// prefab: both must be reproducible from (instance id, source id) so saves and reloads agree.
+	inline uint64_t DerivePrefabChildPersistentId(uint64_t instanceId, uint64_t sourceId) {
+		uint64_t z = instanceId ^ (sourceId * 0x9E3779B97F4A7C15ull);
+		z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+		z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+		z ^= z >> 31;
+		return z != 0 ? z : 1;
+	}
+
+	// Keys an expanded prefab definition uses to carry NestedPrefabLinkComponent; never written to files.
+	inline constexpr std::string_view k_NestedPrefabGuidKey = "NestedPrefabGUID";
+	inline constexpr std::string_view k_NestedSourceEntityIdKey = "NestedSourceEntityId";
+	inline constexpr std::string_view k_NestedInstanceIdKey = "NestedInstanceId";
 }
 
 namespace Funke::SceneSerializerShared {
@@ -315,5 +331,22 @@ namespace Funke::SceneSerializerShared {
 			return {};
 		}
 		return Json::Stringify(value, false);
+	}
+
+	// A prefab instance written into a prefab's Entities array: Origin Prefab plus a prefab reference and only
+	// instance keys. An entity that also carries component data is a plain entity tagged by hand and loads as one.
+	inline bool IsNestedPrefabInstanceEntry(const Value& entityValue) {
+		if (!entityValue.IsObject()) return false;
+		const std::string origin = GetStringMember(entityValue, "Origin");
+		if (origin != "Prefab" && origin != "prefab") return false;
+		if (!entityValue.FindMember("PrefabGUID") && !entityValue.FindMember("PrefabRef")) return false;
+		static constexpr std::string_view k_InstanceKeys[] = {
+			"uuid", "parentUuid", "name", "Origin", "PrefabGUID", "PrefabRef", "Overrides", "EntityOverrides",
+			"childIndex", "SourceEntityId", "sourceUuid", "SceneGUID", "RuntimeID", "EntityID" };
+		for (const auto& [key, member] : entityValue.GetObject()) {
+			(void)member;
+			if (std::find(std::begin(k_InstanceKeys), std::end(k_InstanceKeys), key) == std::end(k_InstanceKeys)) return false;
+		}
+		return true;
 	}
 }

@@ -67,7 +67,7 @@ The full component index is in `funke-components-guide`.
 
 - Anything that appears twice, or is spawned, is a prefab. Scenes hold prefab instances whose `Overrides` contain only what differs, usually the position. `funke_game_tool.py structure` flags groups of three or more identical non-instance entities.
 - Variants (`PrefabRef` + `Overrides`) for "the same thing, a bit different": `Slime.prefab` → `SlimeFire.prefab`.
-- **Prefab instances do not nest yet.** A prefab instance written inside another prefab's `Entities` loads as an empty entity, without its components or children (verified 2026-12-16). Write the child entities into the prefab itself; when many prefabs share one effect, give them a field `public Entity? EffectPrefab;` and spawn it as a child in `OnStart` with `Instantiate(EffectPrefab, Entity)` (2D) or `Instantiate3D(EffectPrefab, localOffset, parent: Entity)` (3D), or let your generator write the same child definition into each prefab from one helper.
+- **Prefabs nest.** A shared piece (a flame effect, a wheel, a button) is its own prefab, and other prefabs contain instances of it. Write the instance into the outer prefab's `Entities` exactly like a scene instance: `{ "uuid": "2002", "parentUuid": "2001", "name": "Flame", "Origin": "Prefab", "PrefabGUID": "<Spark GUID>", "Overrides": { "Transform2D.posY": 0.5 }, "EntityOverrides": { "<child uuid inside Spark>": { … } } }`. Only instance keys belong on that entry; put components into the nested prefab or into `Overrides`. Editing the inner prefab updates every outer prefab and its instances. A prefab must not contain itself, directly or through another prefab: that instance loads empty and the log names the cycle.
 - Spawned things come from prefab fields (`public Entity? BulletPrefab;`), never from `Entity.Create` plus `AddComponent` chains.
 
 ## Meshes, textures and other art
@@ -105,7 +105,7 @@ Generators (`Tools/*.py`) are welcome for levels, UI screens and data. They must
 | `if (type == EnemyType.Bat) speed = 4` | an `EnemyData` asset per type |
 | Generator rewrites every scene and Data Asset on each run | generator owns placement only; tuned files are created once |
 | Effects spawned as new entities per particle by a script | one particle system, `Emit(n)` |
-| A prefab instance inside a prefab | child entities in the prefab, or runtime `Instantiate(EffectPrefab, Entity)` |
+| The same flame or wheel entities copied into several prefabs | one prefab for the piece, nested as an instance in each prefab that uses it |
 
 ## Review before hand-off
 
@@ -116,7 +116,7 @@ funke validate --project <root>
 python <funke-make-a-game>/scripts/funke_game_tool.py structure <root>
 ```
 - `funke validate`: errors, ignored component keys, missing references.
-- `structure`: copied entities that should be prefabs, nested prefab instances, effects sharing an entity with a renderer, scripts over 400 lines, tuning constants, levels built in code.
+- `structure`: copied entities that should be prefabs, effects sharing an entity with a renderer, scripts over 400 lines, tuning constants, levels built in code.
 - Script build: zero `FNK` analyzer warnings (`funke-script-debugging`).
 - Write the extension-test answers into the hand-off message.
 

@@ -8,9 +8,12 @@
 #include "Scene/Scene.hpp"
 #include "Components/General/EntityMetaDataComponent.hpp"
 #include "Serialization/PrefabTemplateCache.hpp"
+#include "Serialization/EntityReferenceSerialization.hpp"
+#include "Components/General/PrefabInstanceComponent.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -23,6 +26,9 @@
 namespace Funke {
 	using namespace SceneSerializerShared;
 	using namespace SceneSerializerInternal;
+	using Detail::k_NestedPrefabGuidKey;
+	using Detail::k_NestedSourceEntityIdKey;
+	using Detail::k_NestedInstanceIdKey;
 
 	namespace {
 		struct CachedPrefabRoot {
@@ -116,13 +122,164 @@ namespace Funke {
 			return true;
 		}
 
+		constexpr std::size_t k_MaxPrefabChainDepth = 32;
+
 		bool LoadPrefabDefinitionRecursive(uint64_t prefabGuid, PrefabDefinition& outDefinition,
-			std::unordered_set<uint64_t>& inProgress, uint64_t previousGuid = 0, const Value* previousSource = nullptr) {
+			std::unordered_set<uint64_t>& inProgress, uint64_t previousGuid = 0, const Value* previousSource = nullptr);
+
+		std::string DescribePrefab(uint64_t prefabGuid) {
+			const std::string path = AssetRegistry::ResolvePath(prefabGuid);
+			return path.empty() ? std::to_string(prefabGuid) : path;
+		}
+
+		// Rewrites a string holding a nested-prefab entity id ("<id>" or "<id>:<Component>") to the owner's id.
+		void RemapNestedEntityRefString(Value& value, const std::unordered_map<uint64_t, uint64_t>& ids) {
+			const std::string text = value.AsStringOr();
+			std::size_t digits = 0;
+			while (digits < text.size() && std::isdigit(static_cast<unsigned char>(text[digits]))) ++digits;
+			if (digits == 0 || (digits < text.size() && text[digits] != ':')) return;
+			uint64_t id = 0;
+			const auto parsed = std::from_chars(text.data(), text.data() + digits, id);
+			if (parsed.ec != std::errc() || parsed.ptr != text.data() + digits) return;
+			const auto mapped = ids.find(id);
+			if (mapped == ids.end()) return;
+			value = Value(std::to_string(mapped->second) + text.substr(digits));
+		}
+
+		// Entity refs are stored as id strings; identity keys are rewritten by the caller.
+		void RemapNestedEntityRefs(Value& value, const std::unordered_map<uint64_t, uint64_t>& ids, int depth = 0) {
+			if (depth > 64) return;
+			if (value.IsString()) {
+				RemapNestedEntityRefString(value, ids);
+			}
+			else if (value.IsArray()) {
+				for (Value& item : value.GetArray()) RemapNestedEntityRefs(item, ids, depth + 1);
+			}
+			else if (value.IsObject()) {
+				for (auto& [key, member] : value.GetObject()) {
+					if (key == "uuid" || key == "parentUuid" || key == "name" || key == "text" || key == "ScriptFields"
+						|| key == "UnresolvedPrefabInstanceJson" || key == k_NestedPrefabGuidKey
+						|| key == k_NestedSourceEntityIdKey || key == k_NestedInstanceIdKey) continue;
+					RemapNestedEntityRefs(member, ids, depth + 1);
+				}
+			}
+		}
+
+		void SetNestedLinkMembers(Value& entityValue, uint64_t prefabGuid, uint64_t sourceId, uint64_t instanceId) {
+			Detail::RemoveObjectMember(entityValue, k_NestedPrefabGuidKey);
+			Detail::RemoveObjectMember(entityValue, k_NestedSourceEntityIdKey);
+			Detail::RemoveObjectMember(entityValue, k_NestedInstanceIdKey);
+			entityValue.AddMember(std::string(k_NestedPrefabGuidKey), Value(std::to_string(prefabGuid)));
+			entityValue.AddMember(std::string(k_NestedSourceEntityIdKey), Value(std::to_string(sourceId)));
+			entityValue.AddMember(std::string(k_NestedInstanceIdKey), Value(std::to_string(instanceId)));
+		}
+
+		// Keeps the entry's data so saving the owner writes it back unchanged.
+		Value MakeNestedPrefabPlaceholder(const Value& entry, uint64_t prefabGuid, uint64_t entryId, uint64_t parentId) {
+			Value placeholder = Value::MakeObject();
+			placeholder.AddMember("uuid", Value(std::to_string(entryId)));
+			if (parentId != 0) placeholder.AddMember("parentUuid", Value(std::to_string(parentId)));
+			const std::string name = GetStringMember(entry, "name");
+			placeholder.AddMember("name", Value(name.empty() ? "Missing Prefab (" + std::to_string(prefabGuid) + ")" : name));
+			placeholder.AddMember("UnresolvedPrefabInstanceJson", Value(Json::Stringify(entry, false)));
+			SetNestedLinkMembers(placeholder, prefabGuid, 0, entryId);
+			return placeholder;
+		}
+
+		bool ExpandNestedPrefabInstancesRecursive(PrefabDefinition& definition, uint64_t ownerGuid,
+			std::unordered_set<uint64_t>& inProgress, uint64_t previousGuid, const Value* previousSource) {
+			if (!HasNestedPrefabInstances(definition)) return true;
+
+			std::vector<Value> expanded;
+			expanded.reserve(definition.Entities.size());
+			for (Value& entry : definition.Entities) {
+				if (!IsNestedPrefabInstanceEntry(entry)) {
+					expanded.push_back(std::move(entry));
+					continue;
+				}
+				const uint64_t nestedGuid = ResolvePrefabGuid(entry);
+				const uint64_t entryId = GetPrefabSourceId(entry);
+				const uint64_t parentId = GetUInt64Member(entry, "parentUuid", 0);
+				if (entryId == 0) {
+					FNK_CORE_ERROR_TAG("SceneSerializer", "Prefab {} contains an instance of {} without a uuid; give the entry a unique uuid",
+						DescribePrefab(ownerGuid), DescribePrefab(nestedGuid));
+					return false;
+				}
+
+				PrefabDefinition nested;
+				bool loaded = false;
+				if (nestedGuid == 0) {
+					FNK_CORE_ERROR_TAG("SceneSerializer", "Prefab {} contains a prefab instance (uuid {}) whose prefab cannot be resolved",
+						DescribePrefab(ownerGuid), entryId);
+				}
+				else if (nestedGuid == ownerGuid || inProgress.contains(nestedGuid)) {
+					FNK_CORE_ERROR_TAG("SceneSerializer", "Prefab {} contains an instance of {} (uuid {}), which contains {} again; "
+						"circular prefab nesting is not allowed, so that instance is left empty", DescribePrefab(ownerGuid),
+						DescribePrefab(nestedGuid), entryId, DescribePrefab(nestedGuid));
+				}
+				else if (inProgress.size() >= k_MaxPrefabChainDepth) {
+					FNK_CORE_ERROR_TAG("SceneSerializer", "Prefab nesting in {} exceeds the maximum depth {}; the instance of {} is left empty",
+						DescribePrefab(ownerGuid), k_MaxPrefabChainDepth, DescribePrefab(nestedGuid));
+				}
+				else if (LoadPrefabDefinitionRecursive(nestedGuid, nested, inProgress, previousGuid, previousSource)
+					&& !nested.Entities.empty()) {
+					// Name and sibling position come from the entry; Overrides still win.
+					Value& nestedRoot = nested.Entities.front();
+					Detail::RemoveObjectMember(nestedRoot, "childIndex");
+					if (const Value* childIndex = entry.FindMember("childIndex")) nestedRoot.AddMember("childIndex", *childIndex);
+					if (const Value* name = entry.FindMember("name"); name && name->IsString()) {
+						Detail::RemoveObjectMember(nestedRoot, "name");
+						nestedRoot.AddMember("name", *name);
+					}
+					loaded = ApplyEntityOverrides(nested, entry);
+				}
+				else {
+					FNK_CORE_ERROR_TAG("SceneSerializer", "Prefab {} contains an instance of {} (uuid {}) that could not be loaded; it is left empty",
+						DescribePrefab(ownerGuid), DescribePrefab(nestedGuid), entryId);
+				}
+				if (!loaded) {
+					expanded.push_back(MakeNestedPrefabPlaceholder(entry, nestedGuid, entryId, parentId));
+					continue;
+				}
+
+				std::unordered_map<uint64_t, uint64_t> ids;
+				ids.reserve(nested.Entities.size());
+				for (std::size_t i = 0; i < nested.Entities.size(); ++i) {
+					const uint64_t sourceId = GetPrefabSourceId(nested.Entities[i]);
+					if (sourceId != 0) ids.emplace(sourceId, i == 0 ? entryId : Detail::DerivePrefabChildPersistentId(entryId, sourceId));
+				}
+				const Detail::EntityReferenceWriteScope scriptReferenceScope(ids);
+				for (std::size_t i = 0; i < nested.Entities.size(); ++i) {
+					Value& value = nested.Entities[i];
+					const uint64_t sourceId = GetPrefabSourceId(value);
+					const uint64_t nestedParent = GetUInt64Member(value, "parentUuid", 0);
+					const auto ownId = ids.find(sourceId);
+					if (i != 0 && ownId == ids.end()) return false;
+					RemapNestedEntityRefs(value, ids);
+					if (Value* scriptFields = value.FindMember("ScriptFields"); scriptFields && scriptFields->IsObject()) {
+						Detail::RemapWrittenScriptEntityReferences(*scriptFields);
+					}
+					for (std::string_view key : { "uuid", "parentUuid", "sourceUuid", "SourceEntityId" }) {
+						Detail::RemoveObjectMember(value, key);
+					}
+					value.AddMember("uuid", Value(std::to_string(i == 0 ? entryId : ownId->second)));
+					const uint64_t ownerParent = i == 0 ? parentId
+						: (ids.contains(nestedParent) ? ids.at(nestedParent) : 0);
+					if (ownerParent != 0) value.AddMember("parentUuid", Value(std::to_string(ownerParent)));
+					SetNestedLinkMembers(value, nestedGuid, sourceId, entryId);
+					expanded.push_back(std::move(value));
+				}
+			}
+			definition.Entities = std::move(expanded);
+			return true;
+		}
+
+		bool LoadPrefabDefinitionRecursive(uint64_t prefabGuid, PrefabDefinition& outDefinition,
+			std::unordered_set<uint64_t>& inProgress, uint64_t previousGuid, const Value* previousSource) {
 			if (!inProgress.insert(prefabGuid).second) {
-				FNK_CORE_WARN_TAG("SceneSerializer", "Circular prefab reference detected at GUID {}", prefabGuid);
+				FNK_CORE_ERROR_TAG("SceneSerializer", "Circular prefab reference detected at {}", DescribePrefab(prefabGuid));
 				return false;
 			}
-			constexpr std::size_t k_MaxPrefabChainDepth = 32;
 			if (inProgress.size() > k_MaxPrefabChainDepth) {
 				FNK_CORE_WARN_TAG("SceneSerializer", "Prefab inheritance chain exceeds max depth {}", k_MaxPrefabChainDepth);
 				inProgress.erase(prefabGuid);
@@ -139,7 +296,8 @@ namespace Funke {
 			const Value& root = usePrevious ? *previousSource : *cachedRoot;
 
 			if (ReadPrefabDefinitionFromRoot(root, outDefinition)) {
-				const bool valid = ValidateEntityTreeSourceIds(outDefinition.Entities, EntityOrigin::Prefab, true);
+				const bool valid = ExpandNestedPrefabInstancesRecursive(outDefinition, prefabGuid, inProgress, previousGuid, previousSource)
+					&& ValidateEntityTreeSourceIds(outDefinition.Entities, EntityOrigin::Prefab, true);
 				inProgress.erase(prefabGuid);
 				return valid;
 			}
@@ -186,6 +344,17 @@ namespace Funke {
 			return LoadPrefabDefinitionRecursive(prefabGuid, outDefinition, inProgress);
 		}
 
+		bool HasNestedPrefabInstances(const PrefabDefinition& definition) {
+			return std::any_of(definition.Entities.begin(), definition.Entities.end(),
+				[](const Value& entity) { return IsNestedPrefabInstanceEntry(entity); });
+		}
+
+		bool ExpandNestedPrefabInstances(PrefabDefinition& definition, uint64_t ownerGuid) {
+			std::unordered_set<uint64_t> inProgress;
+			if (ownerGuid != 0) inProgress.insert(ownerGuid);
+			return ExpandNestedPrefabInstancesRecursive(definition, ownerGuid, inProgress, 0, nullptr);
+		}
+
 		std::shared_ptr<const PrefabReadSnapshot> LoadPrefabReadSnapshot(Scene& scene, uint64_t prefabGuid) {
 			TrackPrefabCacheSceneOwner(scene);
 			const std::string path = AssetRegistry::ResolvePath(prefabGuid);
@@ -199,7 +368,12 @@ namespace Funke {
 					return found->second.ReadSnapshot;
 			}
 			auto snapshot = std::make_shared<PrefabReadSnapshot>();
-			const bool directSource = ReadPrefabDefinitionFromRoot(*root, snapshot->Definition);
+			bool directSource = ReadPrefabDefinitionFromRoot(*root, snapshot->Definition);
+			// Nested instances depend on other files, so like inherited sources they are expanded fresh.
+			if (directSource && HasNestedPrefabInstances(snapshot->Definition)) {
+				directSource = false;
+				snapshot->Definition.Entities.clear();
+			}
 			if (directSource) {
 				if (!ValidateEntityTreeSourceIds(snapshot->Definition.Entities, EntityOrigin::Prefab, true)) return {};
 			}
@@ -276,6 +450,10 @@ namespace Funke {
 					livePrefabGuids.insert(static_cast<uint64_t>(metadata.PrefabGUID));
 				}
 			}
+			// Nested prefabs stay cached as the refresh baseline of the instances they were expanded into.
+			for (const EntityHandle entity : registry.view<NestedPrefabLinkComponent>()) {
+				livePrefabGuids.insert(static_cast<uint64_t>(registry.get<NestedPrefabLinkComponent>(entity).PrefabGUID));
+			}
 			++it;
 		}
 
@@ -338,27 +516,49 @@ namespace Funke {
 		}
 	}
 
-	bool SceneSerializer::GetPrefabDependencies(uint64_t prefabGuid, std::vector<uint64_t>& dependencies) {
-		dependencies.clear();
-		std::unordered_set<uint64_t> seen;
-		for (size_t depth = 0; prefabGuid && depth <= 32; ++depth) {
-			if (!seen.insert(prefabGuid).second) return false;
+	namespace {
+		// Variant bases and nested prefab instances, depth first; false on a missing file or a cycle.
+		bool CollectPrefabDependencies(uint64_t prefabGuid, std::vector<uint64_t>& dependencies,
+			std::unordered_set<uint64_t>& onPath) {
+			if (onPath.size() > k_MaxPrefabChainDepth || !onPath.insert(prefabGuid).second) return false;
 			std::shared_ptr<const Value> root;
 			const auto path = AssetRegistry::ResolvePath(prefabGuid);
 			if (path.empty() || !ReadPrefabRootCached(prefabGuid, path, root)) return false;
-			if (!root->FindMember("PrefabRef")) return true;
-			const auto* reference = root->FindMember("PrefabRef");
-			prefabGuid = 0;
-			if (reference->IsString()) {
-				const auto text = reference->AsStringOr();
-				try { size_t used = 0; prefabGuid = std::stoull(text, &used); if (used != text.size()) prefabGuid = 0; } catch (...) {}
-				if (!prefabGuid) prefabGuid = AssetRegistry::GetOrCreateAssetUUID(text);
+
+			std::vector<uint64_t> direct;
+			if (const auto* reference = root->FindMember("PrefabRef")) {
+				uint64_t baseGuid = 0;
+				if (reference->IsString()) {
+					const auto text = reference->AsStringOr();
+					try { size_t used = 0; baseGuid = std::stoull(text, &used); if (used != text.size()) baseGuid = 0; } catch (...) {}
+					if (!baseGuid) baseGuid = AssetRegistry::GetOrCreateAssetUUID(text);
+				}
+				else baseGuid = reference->AsUInt64Or(0);
+				if (!baseGuid) return false;
+				direct.push_back(baseGuid);
 			}
-			else prefabGuid = reference->AsUInt64Or(0);
-			if (!prefabGuid) return false;
-			dependencies.push_back(prefabGuid);
+			else if (const Value* entities = GetArrayMember(*root, "Entities")) {
+				for (const Value& entity : entities->GetArray()) {
+					if (!IsNestedPrefabInstanceEntry(entity)) continue;
+					const uint64_t nestedGuid = ResolvePrefabGuid(entity);
+					if (!nestedGuid) return false;
+					direct.push_back(nestedGuid);
+				}
+			}
+			for (const uint64_t dependency : direct) {
+				const bool known = std::find(dependencies.begin(), dependencies.end(), dependency) != dependencies.end();
+				if (!known) dependencies.push_back(dependency);
+				if (!CollectPrefabDependencies(dependency, dependencies, onPath)) return false;
+			}
+			onPath.erase(prefabGuid);
+			return true;
 		}
-		return false;
+	}
+
+	bool SceneSerializer::GetPrefabDependencies(uint64_t prefabGuid, std::vector<uint64_t>& dependencies) {
+		dependencies.clear();
+		std::unordered_set<uint64_t> onPath;
+		return prefabGuid != 0 && CollectPrefabDependencies(prefabGuid, dependencies, onPath);
 	}
 
 	bool SceneSerializer::ResolvePrefabSource(uint64_t prefabGuid, Json::Value& source) {

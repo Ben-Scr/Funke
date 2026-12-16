@@ -177,6 +177,11 @@ namespace Funke {
 			slot.parentIndex = ordered[i].second;
 			slot.name = CaptureEntityName(scene, h);
 			slot.sourceEntityId = CapturePrefabSourceEntityId(scene, h);
+			if (const auto* link = scene.GetRegistry().try_get<NestedPrefabLinkComponent>(h)) {
+				slot.nestedPrefabGuid = static_cast<uint64_t>(link->PrefabGUID);
+				slot.nestedSourceEntityId = link->SourceEntityId;
+				slot.nestedInstanceId = link->InstanceId;
+			}
 			slot.componentRecordBegin = static_cast<uint32_t>(tmpl->components.size());
 
 			// Identity components must never be copied from the source entity. Hydrate stamps
@@ -339,6 +344,10 @@ namespace Funke {
 			registry.get<PrefabInstanceComponent>(preAllocated[i]).SourceEntityId =
 				tmpl->entities[i].sourceEntityId;
 			registry.emplace_or_replace<NameComponent>(preAllocated[i], tmpl->entities[i].name);
+			if (const auto& slot = tmpl->entities[i]; slot.nestedInstanceId != 0) {
+				registry.emplace_or_replace<NestedPrefabLinkComponent>(preAllocated[i], NestedPrefabLinkComponent{
+					AssetGUID(slot.nestedPrefabGuid), slot.nestedSourceEntityId, slot.nestedInstanceId });
+			}
 		}
 
 		for (uint32_t i = 0; i < entityCount; ++i) {

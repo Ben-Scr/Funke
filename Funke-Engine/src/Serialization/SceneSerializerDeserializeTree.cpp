@@ -18,6 +18,9 @@ namespace Funke {
 	using Detail::RemoveEntityIdentityMembers;
 	using Detail::RemoveObjectMember;
 	using Detail::RemovePrefabRuntimeIdentityMembers;
+	using Detail::k_NestedPrefabGuidKey;
+	using Detail::k_NestedSourceEntityIdKey;
+	using Detail::k_NestedInstanceIdKey;
 
 	namespace {
 		class EntityTreeRollbackGuard {
@@ -52,6 +55,20 @@ namespace Funke {
 			bool m_WasUiDirty = false;
 			bool m_Committed = false;
 		};
+	}
+
+	namespace SceneSerializerInternal {
+		void ReadNestedPrefabLink(Scene& scene, EntityHandle entity, const Value& sourceEntityValue) {
+			if (const auto* unresolved = sourceEntityValue.FindMember("UnresolvedPrefabInstanceJson"); unresolved && unresolved->IsString()) {
+				scene.GetRegistry().emplace_or_replace<UnresolvedPrefabInstanceComponent>(entity,
+					UnresolvedPrefabInstanceComponent{ unresolved->AsStringOr() });
+			}
+			const uint64_t prefabGuid = GetUInt64Member(sourceEntityValue, k_NestedPrefabGuidKey, 0);
+			const uint64_t instanceId = GetUInt64Member(sourceEntityValue, k_NestedInstanceIdKey, 0);
+			if (prefabGuid == 0 || instanceId == 0) return;
+			scene.GetRegistry().emplace_or_replace<NestedPrefabLinkComponent>(entity, NestedPrefabLinkComponent{
+				AssetGUID(prefabGuid), GetUInt64Member(sourceEntityValue, k_NestedSourceEntityIdKey, 0), instanceId });
+		}
 	}
 
 	EntityHandle SceneSerializer::DeserializeEntityTree(
@@ -126,10 +143,8 @@ namespace Funke {
 			rollback.Track(handle);
 			if (exactIdentity) {
 				if (!scene.SetEntityPersistentID(handle, GetUInt64Member(sourceEntityValue, "uuid", 0))) return entt::null;
-				if (const auto* unresolved = sourceEntityValue.FindMember("UnresolvedPrefabInstanceJson"); unresolved && unresolved->IsString()) {
-					scene.AddComponent<UnresolvedPrefabInstanceComponent>(handle).InstanceJson = unresolved->AsStringOr();
-				}
 			}
+			ReadNestedPrefabLink(scene, handle, sourceEntityValue);
 
 			// Map a serialized source id to the freshly-built copy's persistent id so in-component refs into
 			// the subtree retarget to THIS copy's children instead of the originals/template. Clone/paste
@@ -242,6 +257,10 @@ namespace Funke {
 		if (HasPrefabEntityPayload(entityValue) && ReadPrefabDefinitionFromRoot(entityValue, definition)) {
 			const bool isClipboardEntity = GetBoolMember(entityValue, "ClipboardEntity", false)
 				|| GetBoolMember(entityValue, "Clipboard", false);
+			// A prefab source opened for editing shows its nested prefab instances expanded, linked for saving.
+			if (!isClipboardEntity && !ExpandNestedPrefabInstances(definition, GetUInt64Member(entityValue, "AssetGUID", 0))) {
+				return entt::null;
+			}
 			root = DeserializeEntityTree(scene, definition.Entities, origin, 0, !isClipboardEntity);
 		}
 		else {

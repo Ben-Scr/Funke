@@ -23,7 +23,7 @@ These guides follow the engine source in this checkout. Use the matching Git tag
 | Worlds and simulation | [Navigation and game AI](Engine-Core/Navigation-and-Worlds.md), [coordinate precision](Engine-Core/Coordinate-Precision.md), [camera follow](Engine-Core/Camera-Follow.md), [terrain in 2D](Engine-Core/Terrain-2D.md), [script-built 2D meshes](Engine-Core/Mesh-Renderer-2D.md) |
 | Physics | [Box2D bodies, colliders and joints](Engine-Core/Physics-2D.md), [Jolt 3D physics](Engine-Core/Physics-3D.md), [layers, masks and collision filtering](Engine-Core/Physics-Layers.md) |
 | Rendering and animation | [Meshes, lighting and materials in 3D](Engine-Core/3D.md), [animation clips and controllers](Engine-Core/Animation.md), [custom WGSL shaders](Engine-Core/Custom-Shaders.md), [graphics settings](Engine-Core/Graphics-Settings.md), [2D lighting package](Engine-Core/Lighting-2D.md) |
-| UI, text and sound | [World-space UI](Engine-Core/World-Space-UI.md), [keyboard and pointer focus](Engine-Core/UI-Focus-Order.md), [localization](Engine-Core/Localization.md), [String Tables editor](Editor/String-Tables.md), [spatial audio](Engine-Core/Spatial-Audio.md) |
+| UI, text and sound | [World-space UI](Engine-Core/World-Space-UI.md), [keyboard and pointer focus](Engine-Core/UI-Focus-Order.md), [scroll views](Engine-Core/Scroll-Views.md), [localization](Engine-Core/Localization.md), [String Tables editor](Editor/String-Tables.md), [spatial audio](Engine-Core/Spatial-Audio.md) |
 | Threads and platforms | [Job system](Engine-Core/Job-System.md), [multithreading settings](Engine-Core/Multithreading-Settings.md), [platform layer](Engine-Core/Platform-Layer.md) |
 
 ## Assets

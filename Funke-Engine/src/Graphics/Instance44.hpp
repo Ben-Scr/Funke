@@ -1,6 +1,7 @@
 #pragma once
 #include "Collections/Vec2.hpp"
 #include "Collections/Color.hpp"
+#include "Graphics/MaskSlice.hpp"
 #include "Graphics/SpriteUVResolver.hpp"
 #include "Graphics/TextureHandle.hpp"
 #include <cstdint>
@@ -43,6 +44,7 @@ namespace Funke {
         Vec2 MaskRectMax{};
         Vec2 MaskPivot{};
         float MaskRotation{ 0.0f };
+        Funke::MaskSlice MaskSlice{};
 
         Instance44(Vec2 pos,
             Vec2 scale,

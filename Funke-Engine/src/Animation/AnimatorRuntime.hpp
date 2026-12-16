@@ -160,6 +160,8 @@ namespace Funke {
 		int DominantSlot(const Layer& layer, int state) const;
 		void ExpandSamples(const Layer& layer, const std::vector<AnimatorPlaybackSample>& states, std::vector<SlotSample>& out) const;
 		void Rebind(Scene& scene, Entity owner);
+		// Marks the bindings dirty once a script field track that did not bind could bind now.
+		void CheckWaitingScripts(Scene& scene);
 		void ReportBlendTreeProblems(const std::string& ownerName);
 		void WritePose(Scene& scene, Entity owner);
 		void WriteDirectTransform(Scene& scene);
@@ -220,6 +222,16 @@ namespace Funke {
 		std::unordered_set<std::string> m_Warned;
 		// Script class -> method name -> argument kind, from the managed side's invokable list.
 		std::unordered_map<std::string, std::unordered_map<std::string, uint8_t>> m_EventMethods;
+
+		// Script field tracks that did not bind yet. Instance waits are checked each pose (the instance appears without
+		// any other signal); attach waits only when the scene's script list changes.
+		struct WaitingScript {
+			EntityHandle Entity = entt::null;
+			std::string Class;
+			Detail::AnimationScriptWait Wait = Detail::AnimationScriptWait::None;
+		};
+		std::vector<WaitingScript> m_WaitingScripts;
+		uint64_t m_WaitingScriptListGeneration = 0;
 	};
 
 }

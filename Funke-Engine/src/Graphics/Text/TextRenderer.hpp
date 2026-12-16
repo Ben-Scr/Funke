@@ -4,6 +4,7 @@
 #include "Collections/Vec2.hpp"
 #include "Components/Graphics/TextRendererComponent.hpp"
 #include "Core/Export.hpp"
+#include "Graphics/MaskSlice.hpp"
 #include "Graphics/SpriteUVResolver.hpp"
 #include "Graphics/Text/FontHandle.hpp"
 #include "Graphics/TextureHandle.hpp"
@@ -39,6 +40,7 @@ namespace Funke {
         float MaskRect[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
         float MaskRot[4]{ 0.0f, 0.0f, 1.0f, 0.0f };
         float MaskUv[4]{ 0.0f, 0.0f, 1.0f, 1.0f };
+        std::uint32_t MaskSlice[4]{ 0u, 0u, 0u, 0u }; // MaskSlice::Packed
         // Without a texture mask (MaskRect[2] == 0) MaskRect[0] carries -SurfaceTag for surface passes.
     };
 
@@ -81,6 +83,7 @@ namespace Funke {
         Vec2 MaskRectMax{};
         Vec2 MaskPivot{};
         float MaskRotation = 0.0f;
+        Funke::MaskSlice MaskSlice{};
         // World text: light groups and emission (Instance44::SurfaceTag); ignored with a texture mask.
         std::uint32_t SurfaceTag = 0;
 

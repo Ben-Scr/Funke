@@ -112,7 +112,7 @@ Add the test hooks now, not at the end: `[DevCommand]`s for `level.load`, `game.
 ```bash
 funke validate --project <root>                                   # engine-truth load test of every file
 python <skill>/scripts/funke_game_tool.py validate <root>          # house-rule lint (script classes, fields, data, sizes)
-python <skill>/scripts/funke_game_tool.py structure <root>         # maintainability: copied entities, effects on renderers, nested prefabs, script size
+python <skill>/scripts/funke_game_tool.py structure <root>         # maintainability: copied entities, effects on renderers, script size
 python <skill>/scripts/funke_game_tool.py smoke <root> --seconds 5 --expect "[ScoreCounter] started"
 scripts\dev\Run.ps1 -App Runtime -Project <root> -InputScript Tests\Input\win-level1.json -ScreenshotAt 2s,6s
 ```

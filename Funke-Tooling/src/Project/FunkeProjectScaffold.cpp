@@ -484,7 +484,8 @@ editor.
   each particle system, light and sound is its own child entity. Never build particles or glow into a mesh
   or a texture.
 - Everything that appears twice or is spawned is a prefab; scenes hold prefab instances with overrides.
-  A prefab instance inside another prefab is not expanded: write the child entities into the prefab.
+  Prefabs nest: a shared piece (an effect, a wheel) is its own prefab, placed as an instance inside the
+  prefabs that use it (`Origin: "Prefab"`, `PrefabGUID`, `parentUuid`, `Overrides`), not copied into each.
 - Tuning lives in Inspector fields and Data Assets, not in code constants. Generators place prefab
   instances and do not overwrite what people tune.
 

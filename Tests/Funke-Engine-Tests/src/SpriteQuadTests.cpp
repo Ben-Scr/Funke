@@ -31,8 +31,11 @@ TEST_CASE("Sprite encoding preserves packed attributes and clears a previous mas
 	sprite.MaskRectMax = { 3, 6 };
 	sprite.MaskPivot = { 7, 8 };
 	sprite.MaskUvRect = { 0, 0.25f, 0.5f, 0.75f, false };
+	sprite.MaskSlice = PackMaskSlice({ 0.1f, 0.9f, 0.25f, 0.75f }, { 0.2f, 0.8f, 0.25f, 0.75f });
 	WebGPUSpriteResources::SpriteInstance gpu{};
 	WebGPUSpriteResources::EncodeInstance44(sprite, gpu);
+	CHECK(std::to_array(gpu.MaskSlice) == std::to_array(sprite.MaskSlice.Packed));
+	CHECK((gpu.MaskSlice[0] & 0xFFFFu) == 6554u); // 0.1 as unorm16, low half like WGSL unpack2x16unorm
 	CHECK(std::to_array(gpu.Pos) == std::array{ 2.0f, -3.0f });
 	CHECK(std::to_array(gpu.Scale) == std::array{ 4.0f, -5.0f });
 	CHECK(std::to_array(gpu.Color) == std::array{ 0.25f, 0.5f, 0.75f, 1.0f });
@@ -44,6 +47,7 @@ TEST_CASE("Sprite encoding preserves packed attributes and clears a previous mas
 	CHECK(std::to_array(gpu.MaskRect) == std::array{ 0.0f, 0.0f, 0.0f, 0.0f });
 	CHECK(std::to_array(gpu.MaskRot) == std::array{ 0.0f, 0.0f, 1.0f, 0.0f });
 	CHECK(std::to_array(gpu.MaskUv) == std::array{ 0.0f, 0.0f, 1.0f, 1.0f });
+	CHECK(std::to_array(gpu.MaskSlice) == std::array{ 0u, 0u, 0u, 0u });
 }
 
 TEST_CASE("Native-size sprites sit on their pivot and follow the transform scale") {

@@ -192,6 +192,84 @@ TEST_CASE("Animation script targets validate live fields and restore authored va
 	}
 }
 
+TEST_CASE("Animation script tracks match hand-written and stored script identities") {
+	CHECK(AnimationScriptClassMatches("Pulse", "Pulse"));
+	CHECK(AnimationScriptClassMatches("type:Pulse", "Pulse"));
+	CHECK(AnimationScriptClassMatches("type:Game.Pulse", "Pulse"));
+	CHECK(AnimationScriptClassMatches("type:Game.Pulse", "Game.Pulse"));
+	CHECK(AnimationScriptClassMatches("type:Game.Pulse", "type:Game.Pulse"));
+	CHECK(AnimationScriptClassMatches("Game.Pulse", "type:Pulse"));
+	CHECK(AnimationScriptClassMatches("type:Game.Outer+Pulse", "Pulse"));
+	CHECK_FALSE(AnimationScriptClassMatches("type:Game.Pulse", "Other.Pulse"));
+	CHECK_FALSE(AnimationScriptClassMatches("type:Game.Pulse", "Puls"));
+	CHECK_FALSE(AnimationScriptClassMatches("type:Game.Pulse", "Game"));
+	CHECK_FALSE(AnimationScriptClassMatches("type:", ""));
+}
+
+TEST_CASE("Animator script tracks bind once the script instance exists") {
+	ScriptFieldCallbacksScope fields;
+	auto scene = Scene::CreateDetachedScene("AnimatorLateScripts");
+	Entity root = scene->CreateEntity("Root");
+
+	constexpr uint64_t k_ClipGuid = 0xA11CE0005ull;
+	AnimationClip clip;
+	clip.Length = 1.0f;
+	AnimationTrack track;
+	track.Component = "AnimatedScript";
+	track.Property = "Value.x";
+	track.Curve = MakeCurve({ { 0.0f, 2.0f }, { 1.0f, 4.0f } });
+	clip.Tracks = { track };
+	AnimationClipLibrary::Set(k_ClipGuid, clip);
+	AnimatorComponent animator;
+	animator.Clip = k_ClipGuid;
+	AnimatorRuntime runtime;
+	REQUIRE(runtime.Sync(animator));
+
+	SUBCASE("An attached script binds when its managed instance is created, under its migrated identity") {
+		auto& scripts = root.AddComponent<ScriptComponent>();
+		scripts.AddScript("type:Game.AnimatedScript");
+		runtime.ApplyStatePose(*scene, root, 0, 0.0f);
+		REQUIRE(runtime.GetBindingErrors().size() == 1);
+		CHECK(runtime.GetBindingErrors()[0].find("no instance yet") != std::string::npos);
+		CHECK(fields.Value.FloatVec[0] == doctest::Approx(0.0f));
+
+		root.GetComponent<ScriptComponent>().Scripts.back().SetGCHandle(ScriptFieldCallbacksScope::k_Handle);
+		runtime.ApplyStatePose(*scene, root, 0, 0.5f);
+		CHECK(runtime.GetBindingErrors().empty());
+		CHECK(fields.Value.FloatVec[0] == doctest::Approx(3.0f));
+	}
+	SUBCASE("A script added after the Animator bound is picked up") {
+		runtime.ApplyStatePose(*scene, root, 0, 0.0f);
+		REQUIRE(runtime.GetBindingErrors().size() == 1);
+		auto& scripts = root.AddComponent<ScriptComponent>();
+		scripts.AddScript("AnimatedScript");
+		scripts.Scripts.back().SetGCHandle(ScriptFieldCallbacksScope::k_Handle);
+		runtime.ApplyStatePose(*scene, root, 0, 1.0f);
+		CHECK(runtime.GetBindingErrors().empty());
+		CHECK(fields.Value.FloatVec[0] == doctest::Approx(4.0f));
+	}
+	SUBCASE("A recreated instance (hot reload) rebinds after a gap without one") {
+		auto& scripts = root.AddComponent<ScriptComponent>();
+		scripts.AddScript("AnimatedScript");
+		scripts.Scripts.back().SetGCHandle(ScriptFieldCallbacksScope::k_Handle);
+		runtime.ApplyStatePose(*scene, root, 0, 0.0f);
+		CHECK(runtime.GetBindingErrors().empty());
+
+		// The reload tears the instance down first; the Animator waits instead of dropping the track.
+		root.GetComponent<ScriptComponent>().Scripts.back().Unbind();
+		runtime.ApplyStatePose(*scene, root, 0, 0.0f);
+		runtime.ApplyStatePose(*scene, root, 0, 0.0f);
+		CHECK(runtime.GetBindingErrors().size() == 1);
+
+		root.GetComponent<ScriptComponent>().Scripts.back().SetGCHandle(ScriptFieldCallbacksScope::k_Handle);
+		runtime.ApplyStatePose(*scene, root, 0, 0.5f);
+		CHECK(runtime.GetBindingErrors().empty());
+		CHECK(fields.Value.FloatVec[0] == doctest::Approx(3.0f));
+	}
+
+	AnimationClipLibrary::Invalidate(k_ClipGuid);
+}
+
 TEST_CASE("Animation curves interpolate linear, step and bezier segments and clamp outside the keys") {
 	const AnimationCurve linear = MakeCurve({ { 0.0f, 0.0f }, { 1.0f, 10.0f } });
 	CHECK(linear.Evaluate(-1.0f) == doctest::Approx(0.0f));

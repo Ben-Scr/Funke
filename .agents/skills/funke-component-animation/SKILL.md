@@ -18,7 +18,7 @@ description: "The Funke Animator component and its assets: .anim clips, .animctr
 | Fire, smoke, sparks, dust, trails, debris | particle systems (`funke-component-particles`), never frames baked into a mesh or texture |
 | Physical motion (falling, bouncing, swinging on a rope) | physics bodies and joints (`funke-component-physics`, `funke-component-joints`) |
 
-**`SpriteAnimator2D` no longer exists.** It was removed with its system and C# API (CHANGELOG, "Sprite animation cleanup"). Old scenes and prefabs that still contain a `"SpriteAnimator2D"` key load without an error, `funke validate` does not flag it, and nothing animates. Convert it to an `Animator` with a flip-book clip (below). Scripts that call `GetComponent<SpriteAnimator2D>()` no longer compile.
+**`SpriteAnimator2D` no longer exists.** It was removed with its system and C# API (CHANGELOG, "Sprite animation cleanup"). Old scenes and prefabs that still contain a `"SpriteAnimator2D"` key still load, but nothing animates; the loader logs one warning and `funke validate` lists every entity that has it. Convert it to an `Animator` with a flip-book clip (below). Scripts that call `GetComponent<SpriteAnimator2D>()` no longer compile.
 
 ## Composition
 
@@ -86,7 +86,7 @@ A curve clip with a child track and an event:
 - `interp`: `linear` (default), `step`, `bezier` (`in`/`out` tangents, default flat).
 - Assets, text and enums use `discrete` keys. A sprite slice is `"<texture GUID>|slice|<slice name>"` on the `Texture` property; there is no `SpriteName` property. Slice a sheet with `funke sprite slice <png> --count 4x1 --name walk`.
 - Events call a public method of that name on the scripts of the Animator's entity, with no parameter or one `string`/`int`/`float`/`bool`. They fire on every loop.
-- **C# script fields as tracks** (`"component": "MyScript", "property": "Glow"`) are documented, but in a game run on 2026-12-16 the Animator skipped them (`skips track Pulse.Glow (no component or C# script 'Pulse')`) although the script was on the entity. Until that is fixed, animate component properties and let the script read them.
+- **C# script fields as tracks:** `"component"` is the script class (`"Pulse"`, `"Game.Pulse"` or `"type:Game.Pulse"`; a bare name matches any namespace), `"property"` a public or `[ShowInEditor]` field (`float`, `int`, `bool`, `Vector2/3/4`, `Color`), e.g. `{ "path": "", "component": "Pulse", "property": "Glow", "keys": [...] }`. The track binds once the script instance exists (also children enabled later, spawned prefabs, hot reload). Before the 2026-12-16 fix these tracks were skipped with `no component or C# script 'Pulse'`; that warning now means the script really is not on that entity.
 
 ## Controller files (`.animctrl`)
 
@@ -143,7 +143,7 @@ public class Door : EntityScript
 
 | Symptom | Cause |
 |---|---|
-| Nothing animates, no warning | Component is the removed `SpriteAnimator2D`; or `clipAsset`/`controllerAsset` written as a number instead of a GUID string; or `speed` 0. |
+| Nothing animates, no warning | Component is the removed `SpriteAnimator2D` (warned since 2026-12-16); or `clipAsset`/`controllerAsset` written as a number instead of a GUID string; or `speed` 0. |
 | `[Animator] ... skips track X.Y` | Child renamed, wrong component name, property typo, or a C# script field track (see above). |
 | Flip-book shows the whole sheet | Discrete value is a bare texture GUID; use `<GUID>|slice|<name>`. |
 | Object barely rotates | Rotation keys written in radians (6.28 = 6.28 degrees); tracks are degrees. |

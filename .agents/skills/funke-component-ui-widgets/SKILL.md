@@ -21,7 +21,7 @@ Layout (anchors, layout groups, safe area): `funke-component-ui-layout`. Transla
 | Dial, radial timer | `CircularSlider` | `Handle` |
 | One of N | `Dropdown` | `Label` (TextRenderer showing the selection) |
 | Text entry | `InputField` | `Text` (TextRenderer) |
-| Scrolling list | `ScrollRect` | set `content`/`viewport` explicitly (below) |
+| Scrolling list | `ScrollRect` | `Viewport` (or the masked child) → `Content`; or `Content` directly (below) |
 | Scroll position bar | `Scrollbar` | `Handle` |
 | Clickable/focusable anything | `Interactable` alone | — |
 | Clip children | `Mask` | — |
@@ -104,8 +104,8 @@ Slider parts: the slider's own rect is the track. `Fill` is resized by the engin
 ## Scroll lists
 
 ```text
-LevelList  RectTransform2D, Image (frame), Interactable, ScrollRect {content, viewport, verticalScrollbar}
-├─ Viewport  RectTransform2D (inner size), Image (plain), Mask {showMaskGraphic: false}
+LevelList  RectTransform2D, Image (frame), Interactable, ScrollRect
+├─ Viewport  RectTransform2D (inner size), Image (plain or rounded 9-slice), Mask
 │  └─ Content  RectTransform2D {anchorMinY 1, anchorMaxY 1, pivotY 1}, VerticalLayoutGroup, ContentSizeFitter {verticalFit}
 │     └─ rows instantiated from LevelRow.prefab
 └─ Scrollbar Vertical  RectTransform2D, Image, Interactable, Scrollbar {direction 2}
@@ -113,14 +113,14 @@ LevelList  RectTransform2D, Image (frame), Interactable, ScrollRect {content, vi
 ```
 
 ```json
-"ScrollRect": { "content": "<Content uuid>", "viewport": "<Viewport uuid>", "horizontal": false, "vertical": true,
-                "movementType": 2, "verticalScrollbar": "<Scrollbar uuid>", "verticalScrollbarVisibility": 1 }
+"ScrollRect": { "horizontal": false, "vertical": true, "movementType": 2, "verticalScrollbarVisibility": 1 }
 ```
 
-- **Always set `content` and `viewport`.** Unset, the engine picks the first child with a RectTransform for both; then the list never scrolls (verified: content == viewport gives zero scroll range), and in one run the ScrollRect itself moved instead.
+- `content`, `viewport` and the scrollbars may stay unset when the children follow this structure (verified 2026-12-16 with wheel and touch drag). The engine looks for: viewport = the child named `Viewport`, else the first child with a `Mask`, else the ScrollRect itself; content = the viewport's child named `Content`, else its first RectTransform child. Short form: `Mask` on the ScrollRect and `Content` as its direct child. Setting `content` and `viewport` (uuid strings) still works and wins; with only `content` set, its holder under the ScrollRect becomes the viewport.
+- Content never resolves to the ScrollRect or the viewport; such refs (also old saved ones) are cleared and resolved again. C# `ScrollRect.Content`/`Viewport` return the resolved entities, already in `OnStart`.
 - Content is top-anchored with pivot top; its `sizeY` must be the list height: `ContentSizeFitter` `verticalFit` over a `VerticalLayoutGroup` does that. Scrolling moves its `posY` from 0 down to `height − viewport height`.
 - `movementType` 0 Unrestricted / 1 Elastic (default) / 2 Clamped; `inertia` true; `scrollSensitivity` 5 (wheel). Mouse drag, touch drag and the wheel all scroll; a drag that starts on a row button cancels that button's click.
-- Clip with a `Mask` on a plain `Viewport` (rectangular, or a Simple Image whose alpha is the shape). **A Mask on a 9-slice Image clips with the unsliced texture alpha**: the rounded corners stretch into big ovals that cut off the rows.
+- Clip with a `Mask` on the `Viewport`. A Mask on a sliced or tiled Image clips by the Image as drawn, so a rounded 9-slice panel keeps its corner size and the rows reach into the corners (verified 2026-12-16). A Simple Image clips with its texture stretched over the rect.
 - Hundreds of rows: keep a fixed pool of row entities and change their contents while scrolling (`funke-script-ui`).
 
 ## Images
@@ -140,8 +140,8 @@ LevelList  RectTransform2D, Image (frame), Interactable, ScrollRect {content, vi
 | Button `normalColor`, `hoverColor` | `normal`, `hovered` | ignored, stays white |
 | Image `color: {…}` | flat `r,g,b,a` | ignored |
 | `"targetGraphic": 5000…` (number) | `"5000…"` (string) | entity refs must be strings, a number is dropped silently (no validate warning) |
-| ScrollRect without `content`/`viewport` | set both | list does not scroll |
-| Mask on a 9-slice frame | Mask on a plain Viewport child | oval clipping |
+| ScrollRect whose rows sit directly under it next to a `Viewport` child | rows under `Viewport/Content` | content resolves inside the viewport only |
+| Content not top-anchored or `sizeY` 0 | top anchor, pivot top, ContentSizeFitter | nothing to scroll |
 | Image colour set, Button `normal` left white | colour in `normal` | widget turns white |
 | `onValueChanged` with `argKind` 0 to a `SetVolume(float)` | `argKind` 3 | method not found, no value |
 | Rows positioned with `posY` from code | layout group + prefab | breaks on resize and on every new row |

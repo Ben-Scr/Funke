@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Graphics/Shaders/MaskSliceWGSL.hpp"
+
 namespace Funke::BuiltInShaders {
 	inline constexpr const char* k_SpriteWGSL = R"WGSL(
 struct Uniforms {
@@ -21,6 +23,7 @@ struct VertexInput {
 	@location(5) i_data4: vec4<f32>,  // Mask rect: (minX, minY, invW, invH), zero inv disables
 	@location(6) i_data5: vec4<f32>,  // Mask inverse rotation: (pivotX, pivotY, cos, sin)
 	@location(7) i_data6: vec4<f32>,  // Mask UV rect: (u0, v0, u1, v1)
+	@location(8) i_data7: vec4<u32>,  // Mask 9-slice (MaskSlice), zero = stretched
 };
 
 struct VertexOutput {
@@ -33,7 +36,9 @@ struct VertexOutput {
 	@location(5) maskUv: vec4<f32>,
 	@location(6) @interpolate(flat) arc: vec4<f32>,
 	@location(7) @interpolate(flat) surface: f32,
+	@location(8) @interpolate(flat) maskSlice: vec4<u32>,
 };
+)WGSL" FUNKE_MASK_SLICE_WGSL R"WGSL(
 
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
@@ -60,6 +65,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 	out.maskRect = in.i_data4;
 	out.maskRot = in.i_data5;
 	out.maskUv = in.i_data6;
+	out.maskSlice = in.i_data7;
 	// Unit-quad UV: [-0.5, 0.5] -> [0, 1] on X, Y flipped so texture top-left
 	// shows at the quad's visual top (engine has Y-up world space; textures
 	// are top-left origin per stb's load).
@@ -119,10 +125,7 @@ fn spriteColor(in: VertexOutput) -> vec4<f32> {
 			discard;
 		}
 
-		let maskSampleUv = vec2<f32>(
-			mix(in.maskUv.x, in.maskUv.z, mask01.x),
-			mix(in.maskUv.y, in.maskUv.w, 1.0 - mask01.y)
-		);
+		let maskSampleUv = fnk_maskSampleUv(mask01, in.maskUv, in.maskSlice);
 		let maskAlpha = textureSampleLevel(t_mask, s_mask, maskSampleUv, 0.0).a;
 		if (maskAlpha <= 0.001) {
 			discard;
@@ -174,6 +177,7 @@ struct VertexInput {
 	@location(3) maskRect: vec4<f32>,
 	@location(4) maskRot:  vec4<f32>,
 	@location(5) maskUv:   vec4<f32>,
+	@location(6) maskSlice: vec4<u32>,
 };
 
 struct VertexOutput {
@@ -185,7 +189,9 @@ struct VertexOutput {
 	@location(4) maskRot: vec4<f32>,
 	@location(5) maskUv: vec4<f32>,
 	@location(6) @interpolate(flat) surface: f32,
+	@location(7) @interpolate(flat) maskSlice: vec4<u32>,
 };
+)WGSL" FUNKE_MASK_SLICE_WGSL R"WGSL(
 
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
@@ -197,6 +203,7 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 	out.maskRect = in.maskRect;
 	out.maskRot = in.maskRot;
 	out.maskUv = in.maskUv;
+	out.maskSlice = in.maskSlice;
 	// Unmasked world text carries its surface tag in maskRect.x (see TextVertex).
 	out.surface = select(0.0, in.maskRect.x, in.maskRect.z == 0.0);
 	return out;
@@ -221,10 +228,7 @@ fn textColor(in: VertexOutput) -> vec4<f32> {
 			discard;
 		}
 
-		let maskSampleUv = vec2<f32>(
-			mix(in.maskUv.x, in.maskUv.z, mask01.x),
-			mix(in.maskUv.y, in.maskUv.w, 1.0 - mask01.y)
-		);
+		let maskSampleUv = fnk_maskSampleUv(mask01, in.maskUv, in.maskSlice);
 		let maskAlpha = textureSampleLevel(t_text_mask, s_text_mask, maskSampleUv, 0.0).a;
 		if (maskAlpha <= 0.001) {
 			discard;

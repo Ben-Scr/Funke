@@ -88,15 +88,21 @@ namespace Funke {
 			return PropertyType::None;
 		}
 
-		const ScriptInstance* FindScript(Scene& scene, EntityHandle entity, const std::string& className) {
+		// The bound instance itself: a hot reload or re-creation gives the script a new handle, which needs a rebind.
+		bool HasScriptHandle(Scene& scene, EntityHandle entity, uint32_t handle) {
 			auto& registry = scene.GetRegistry();
-			if (!registry.valid(entity)) return nullptr;
+			if (!registry.valid(entity)) return false;
 			const ScriptComponent* scripts = registry.try_get<ScriptComponent>(entity);
-			if (!scripts) return nullptr;
+			if (!scripts) return false;
 			for (const ScriptInstance& script : scripts->Scripts) {
-				if (script.GetClassName() == className && script.HasManagedInstance()) return &script;
+				if (script.HasManagedInstance() && script.GetGCHandle() == handle) return true;
 			}
-			return nullptr;
+			return false;
+		}
+
+		std::string_view ShortClassName(std::string_view name) {
+			const size_t cut = name.find_last_of(".+");
+			return cut == std::string_view::npos ? name : name.substr(cut + 1);
 		}
 
 		// Text of the field as C# formats it (InvariantCulture, "x,y" vectors); empty when the field is not visible.
@@ -347,6 +353,32 @@ namespace Funke {
 		return ResolvePathImpl(root, path, nullptr);
 	}
 
+	bool AnimationScriptClassMatches(std::string_view stored, std::string_view requested) {
+		if (stored == requested) return true;
+		if (stored.starts_with("type:")) stored.remove_prefix(5);
+		if (requested.starts_with("type:")) requested.remove_prefix(5);
+		if (stored.empty() || requested.empty()) return false;
+		if (stored == requested) return true;
+		const bool storedQualified = stored.find_first_of(".+") != std::string_view::npos;
+		const bool requestedQualified = requested.find_first_of(".+") != std::string_view::npos;
+		if (storedQualified == requestedQualified) return false;
+		return storedQualified ? ShortClassName(stored) == requested : ShortClassName(requested) == stored;
+	}
+
+	const ScriptInstance* FindAnimationScript(Scene& scene, EntityHandle entity, std::string_view className, bool* outAttached) {
+		if (outAttached) *outAttached = false;
+		auto& registry = scene.GetRegistry();
+		if (!registry.valid(entity)) return nullptr;
+		const ScriptComponent* scripts = registry.try_get<ScriptComponent>(entity);
+		if (!scripts) return nullptr;
+		for (const ScriptInstance& script : scripts->Scripts) {
+			if (!CanBeManagedScript(script.GetType()) || !AnimationScriptClassMatches(script.GetClassName(), className)) continue;
+			if (outAttached) *outAttached = true;
+			if (script.HasManagedInstance()) return &script;
+		}
+		return nullptr;
+	}
+
 	Entity Detail::AnimationBindingIndex::ResolvePath(Entity root, std::string_view path) {
 		return ResolvePathImpl(root, path, this);
 	}
@@ -379,9 +411,10 @@ namespace Funke {
 	}
 
 	int AnimationTargetSet::Resolve(Scene& scene, Entity root, const AnimationTrack& track, int& outChannel, std::string& outError,
-		Detail::AnimationBindingIndex* index) {
+		Detail::AnimationBindingIndex* index, Detail::AnimationScriptWait* outWait, EntityHandle* outEntity) {
 		AnimationPropertyPath path = ParseAnimationProperty(track.Property);
 		outChannel = path.Channel;
+		if (outWait) *outWait = Detail::AnimationScriptWait::None;
 
 		Entity entity = ResolvePathImpl(root, track.Path, index);
 		if (!entity.IsValid()) {
@@ -389,6 +422,7 @@ namespace Funke {
 			return -1;
 		}
 		const EntityHandle handle = entity.GetHandle();
+		if (outEntity) *outEntity = handle;
 		const ComponentInfo* info = SceneManager::GetComponentRegistryOrBuiltIn().FindBySerializedName(track.Component);
 		// An exact nested scalar name wins over interpreting its last segment as a vector channel.
 		if (info && FindDescriptor(*info, track.Property)) { path.Base = track.Property; path.Channel = -1; outChannel = -1; }
@@ -432,9 +466,12 @@ namespace Funke {
 			target.IsUI = scene.GetRegistry().all_of<RectTransform2DComponent>(handle);
 		}
 		else {
-			const ScriptInstance* script = FindScript(scene, handle, track.Component);
+			bool attached = false;
+			const ScriptInstance* script = FindAnimationScript(scene, handle, track.Component, &attached);
 			if (!script) {
-				outError = "no component or C# script '" + track.Component + "'";
+				if (outWait) *outWait = attached ? Detail::AnimationScriptWait::Instance : Detail::AnimationScriptWait::Attach;
+				outError = attached ? "C# script '" + track.Component + "' has no instance yet"
+					: "no component or C# script '" + track.Component + "'";
 				return -1;
 			}
 			std::string tag, text;
@@ -485,8 +522,7 @@ namespace Funke {
 		if (t.RegistryGeneration != SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration()) return false;
 		if (!scene.GetRegistry().valid(t.EntityId)) return false;
 		if (t.TargetKind == AnimationTarget::Kind::ScriptField) {
-			const ScriptInstance* script = FindScript(scene, t.EntityId, t.ScriptClass);
-			if (!script || script->GetGCHandle() != t.ScriptHandle) return false;
+			if (!HasScriptHandle(scene, t.EntityId, t.ScriptHandle)) return false;
 			std::string tag, text;
 			if (!ReadScriptFieldText(t.ScriptHandle, t.Property, tag, text) || ScriptTagToType(tag) != t.ScriptType) return false;
 			t.Cached = PropertyValue::FromString(t.ScriptType, text);
@@ -508,8 +544,7 @@ namespace Funke {
 		if (!registry.valid(t.EntityId)) return false;
 
 		if (t.TargetKind == AnimationTarget::Kind::ScriptField) {
-			const ScriptInstance* script = FindScript(scene, t.EntityId, t.ScriptClass);
-			if (!script || script->GetGCHandle() != t.ScriptHandle) return false;
+			if (!HasScriptHandle(scene, t.EntityId, t.ScriptHandle)) return false;
 			const auto& callbacks = ScriptEngine::GetCallbacks();
 			if (!callbacks.SetScriptField) return false;
 			callbacks.SetScriptField(static_cast<int32_t>(t.ScriptHandle), t.Property.c_str(), value.ToString().c_str());

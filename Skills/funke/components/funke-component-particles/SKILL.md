@@ -89,7 +89,7 @@ This lets you move, swap or disable the flame without touching the stick or the 
 | Color | `colorR/G/B/A` 1, `useRandomColors`, `colorOverLifetime*` as in 3D |
 | Rendering | `textureAsset` "<GUID>" (Point filtered), `sortLayer` 0 (0–255), `sortOrder` 0 (int16) |
 
-`rateOverDistance` is saved and shown, but the simulation ignores it. For distance-based trails, set `EmitOverTime` from the script according to speed.
+`rateOverDistance` (2D) emits that many particles per world unit the emitter moves while playing, spread along the path it moved that frame (World space), on top of `emitOverTime`. Use it for trails behind moving things; set `emitOverTime 0` so a standing emitter stays quiet. Engines before 2026-12-16 ignored it.
 
 Curve keys are `{x, y, inX, inY, outX, outY}`, with tangents as offsets from the key. Use at least 2 keys, or the loader resets the curve. A straight line from `a` to `b`: `[{x:0,y:a,inX:-0.3,inY:-d,outX:0.3,outY:d},{x:1,y:b,inX:-0.3,inY:-d,outX:0.3,outY:d}]` with `d = (b-a)*0.3`.
 
@@ -148,7 +148,7 @@ public class Gun : EntityScript
 
 - **`ParticleSystem3D`**: `Play()`, `Pause()` (freezes; live particles stay visible), `Stop()` (stops emitting; live particles finish), `Restart()`, `Clear()` (stops and removes all), `Emit(int)` (works while stopped), `IsPlaying`, `IsEmitting`, `ParticleCount`. Properties: `LifeTime`, `Speed`, `Size`, `EmitOverTime`, `Color`, `UseGravity`, `Gravity`, `MaxParticles`, `PlayOnAwake`, `BlendMode`, `SimulationSpace`, `Shape`, `Radius`, `ConeAngle`, `Drag`, `AngularVelocity`, `Lit`, `SoftFadeDistance`, `RenderMode`, `StretchSeconds`, `ParticleMesh`, `Texture` (null = soft dots). Variations, box size, bursts and the over-lifetime curves have no C# accessors; set them in the scene or prefab.
 - **`ParticleSystem2D`**: `Play()`, `Pause()`, `Stop()`, `Emit(int)`, `IsPlaying`, `PlayOnAwake`, `Texture`, `Color` (a `Vector4`), `LifeTime`, `Speed`, `Scale` (`Vector2`), `EmitOverTime` (int). No `Clear`, sorting, shape or gravity from C#.
-- **2D `Emit` only works while the system is playing.** On a system with `playOnAwake false` that was never played, or after `Stop()`, `Emit` does nothing (tested). For 2D one-shots, use `playOnAwake true` with `emitOverTime 0`, or call `Play()` before `Emit`.
+- `Emit` works in both systems while emission is stopped (`playOnAwake false`, after `Stop()`), so a one-shot emitter can stay stopped and only burst on demand. Engines before 2026-12-16 ignored `Emit` on a stopped 2D system.
 - Continuous effects driven by state: set `EmitOverTime` (for example 0 while airborne) instead of starting and stopping systems every frame.
 - Quality: `RenderSettings.SetParticleQuality(ParticleQualityLevel.Low)`, or `"graphics": {"particleQuality": "High"}` in `project.json`. Low/Medium scale emission, bursts, `Emit` counts and `maxParticles` to 25%/50%; Off draws none. Author effects at High and check that they still read at Low.
 
@@ -167,7 +167,7 @@ public class Gun : EntityScript
 | 2D particles are hard white squares | No `textureAsset`. Assign a soft white PNG and tint it with the color |
 | 2D particles are giant tiles | `scaleX/scaleY` omitted (the loader uses 1). Write them: 0.1–0.5 |
 | 2D `useGravity` does nothing | `gravityX/Y` omitted (the loader uses 0/0). Write `gravityY`, for example −9.8 |
-| Script `Emit` on a 2D system shows nothing | The system is not playing. See the C# section |
+| Script `Emit` shows nothing | the emitter is disabled, `maxParticles` is full, particle quality is Off, or (engines before 2026-12-16) the 2D system was stopped |
 | Particles pop out of existence | No alpha fade. Add alpha keys ending at `a 0` |
 | Fire turns pink at the top against the sky | Additive red over blue. End the color gradient darker and fade alpha earlier (fade 1 → .5 at .7 → 0) |
 | Smoke glows or brightens the scene | Additive smoke. Smoke and dust use Alpha (`blendMode 0`); glow effects use Additive |

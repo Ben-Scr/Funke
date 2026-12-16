@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Graphics/CustomShader.hpp"
 #include "Graphics/SceneSurface2D.hpp"
+#include "Graphics/Shaders/MaskSliceWGSL.hpp"
 #include "Utils/CharConv.hpp"
 #include "Utils/StringHelper.hpp"
 
@@ -539,6 +540,7 @@ struct FnkVertexInput {
 	@location(5) i_data4: vec4<f32>,
 	@location(6) i_data5: vec4<f32>,
 	@location(7) i_data6: vec4<f32>,
+	@location(8) i_data7: vec4<u32>,
 };
 
 struct FnkVaryings {
@@ -551,7 +553,9 @@ struct FnkVaryings {
 	@location(5) maskUv: vec4<f32>,
 	@location(6) quadUV: vec2<f32>,
 	@location(7) @interpolate(flat) fnk_surface: f32,
+	@location(8) @interpolate(flat) maskSlice: vec4<u32>,
 };
+)WGSL" FUNKE_MASK_SLICE_WGSL R"WGSL(
 
 @vertex
 fn vs_main(in: FnkVertexInput) -> FnkVaryings {
@@ -575,6 +579,7 @@ fn vs_main(in: FnkVertexInput) -> FnkVaryings {
 	out.maskRect = in.i_data4;
 	out.maskRot = in.i_data5;
 	out.maskUv = in.i_data6;
+	out.maskSlice = in.i_data7;
 	out.quadUV = v.quadUV;
 	out.fnk_surface = in.i_data2.w;
 	return out;
@@ -597,7 +602,7 @@ fn fnk_spriteColor(in: FnkVaryings) -> vec4<f32> {
 		if (mask01.x < 0.0 || mask01.x > 1.0 || mask01.y < 0.0 || mask01.y > 1.0) {
 			discard;
 		}
-		let maskSampleUv = vec2<f32>(mix(in.maskUv.x, in.maskUv.z, mask01.x), mix(in.maskUv.y, in.maskUv.w, 1.0 - mask01.y));
+		let maskSampleUv = fnk_maskSampleUv(mask01, in.maskUv, in.maskSlice);
 		let maskAlpha = textureSampleLevel(fnk_maskTexture, fnk_maskSampler, maskSampleUv, 0.0).a;
 		if (maskAlpha <= 0.001) {
 			discard;

@@ -32,7 +32,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			if (const auto* v = value.FindMember("target")) UIEntityHandleFromJson(entity, *v, rig.Target);
 			auto number = [&](const char* key, float fallback) { const auto* v = value.FindMember(key); return v ? static_cast<float>(v->AsDoubleOr(fallback)) : fallback; };
 			rig.Offset = {number("offsetX", 0), number("offsetY", 2), number("offsetZ", 5)};
-			rig.Damping = number("damping", 8); rig.Yaw = number("yaw", 0); rig.Pitch = number("pitch", 15); rig.Distance = number("distance", 5);
+			rig.Damping = number("damping", 8); rig.Yaw = number("yaw", 0); rig.Pitch = number("pitch", -15); rig.Distance = number("distance", 5);
 			if (const auto* v = value.FindMember("orbit")) rig.Orbit = v->AsBoolOr(false);
 			if (const auto* v = value.FindMember("lookAtTarget")) rig.LookAtTarget = v->AsBoolOr(true);
 			rig.Initialized = false; rig.LastTarget = entt::null;

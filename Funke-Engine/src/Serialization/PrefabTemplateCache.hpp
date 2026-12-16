@@ -27,6 +27,10 @@ namespace Funke {
 			uint32_t parentIndex = UINT32_MAX;   // UINT32_MAX = root
 			std::string name;                     // captured separately from byte blob
 			uint64_t sourceEntityId = 0;
+			// NestedPrefabLinkComponent of entities expanded from a nested prefab; zero otherwise.
+			uint64_t nestedPrefabGuid = 0;
+			uint64_t nestedSourceEntityId = 0;
+			uint64_t nestedInstanceId = 0;
 			uint32_t componentRecordBegin = 0;    // index into `components`
 			uint32_t componentRecordEnd = 0;      // exclusive
 		};

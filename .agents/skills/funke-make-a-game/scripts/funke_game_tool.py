@@ -7,9 +7,9 @@ Subcommands:
   list      list every asset under Assets/ with its GUID
   builtin   compute the GUID of a file inside the engine's FunkeAssets/ folder
   validate  statically check project.json, metas, scenes, prefabs, data assets, scripts
-  structure maintainability review: copy-pasted entities that should be prefabs, nested prefab instances in
-            prefabs, effects sharing an entity with renderers, oversized scripts, tuning constants, levels
-            assembled in code (rules: funke-game-structure)
+  structure maintainability review: copy-pasted entities that should be prefabs, effects sharing an entity
+            with renderers, oversized scripts, tuning constants, levels assembled in code
+            (rules: funke-game-structure)
   smoke     run Funke-Runtime on the project in the background with an isolated prefs profile (--ci-smoke-test,
             --quit-after or an input script; optional --scene/--screenshot-at/--exec) and check the log
   build     run Funke-Editor --build (the real Build-panel pipeline) and report the result
@@ -909,10 +909,6 @@ def structure(project: Path) -> int:
             if not isinstance(ent, dict):
                 continue
             label = f"entity[{i}] '{ent.get('name', '')}'"
-            if in_prefab and (ent.get("Origin") == "Prefab" or ent.get("PrefabGUID")):
-                report.error(path, f"{label} is a prefab instance inside a prefab; the engine does not expand it "
-                                   "(it loads as an empty entity). Put the child entities into this prefab, or "
-                                   "spawn the other prefab as a child at runtime")
             effects = EFFECT_KEYS & ent.keys()
             renderers = RENDERER_KEYS & ent.keys()
             if effects and renderers:
@@ -921,7 +917,7 @@ def structure(project: Path) -> int:
         if not in_prefab:
             check_copies(path, ents)
 
-    # Scenes only: parts of one model inside a prefab are fine (prefab instances cannot nest yet).
+    # Scenes only: parts of one model inside a prefab are fine.
     def check_copies(path: Path, ents: list):
         by_id = {str(e.get("uuid")): e for e in ents if isinstance(e, dict) and e.get("uuid") is not None}
         children: dict[str, list[dict]] = {}

@@ -280,7 +280,7 @@ def pill(s, path, label, x, y, w, h, fill, label_color, target, cls, method, sor
 
 def scroll(s, path, horizontal=False):
     """ScrollRect + Mask + Interactable on a viewport whose child "<path>/Content" holds the items.
-    The viewport is set explicitly: left unset, the engine picks the first child (the content) as viewport."""
+    The scroll rect is its own viewport; both refs are written so the Inspector shows them."""
     return {"Mask": {"showMaskGraphic": False},
             "Interactable": {"interactable": True, "focusable": False},
             "ScrollRect": {"content": s.uid(f"{path}/Content"), "viewport": s.uid(path), "horizontal": horizontal,

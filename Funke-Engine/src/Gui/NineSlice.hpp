@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Collections/Vec2.hpp"
+#include "Graphics/MaskSlice.hpp"
 #include "Graphics/SpriteUVResolver.hpp"
 
 #include <algorithm>
@@ -85,6 +86,35 @@ namespace Funke {
 		const SpriteUVRect& uv, std::array<NineSliceQuad, 9>& out)
 	{
 		return BuildNineSlice(rectSize, spritePixels, border, Vec2{ scale, scale }, uv, out);
+	}
+
+	// The same borders as BuildNineSlice for a Mask on a sliced image. Tiled middles are treated as stretched.
+	inline MaskSlice BuildNineSliceMask(Vec2 rectSize, Vec2 spritePixels, const NineSliceBorder& border, Vec2 scale)
+	{
+		if (rectSize.x <= 0.0f || rectSize.y <= 0.0f || spritePixels.x <= 0.0f || spritePixels.y <= 0.0f) return {};
+		const float l = std::clamp(border.Left, 0.0f, spritePixels.x);
+		const float r = std::clamp(border.Right, 0.0f, spritePixels.x - l);
+		const float t = std::clamp(border.Top, 0.0f, spritePixels.y);
+		const float b = std::clamp(border.Bottom, 0.0f, spritePixels.y - t);
+		if (l == 0.0f && r == 0.0f && t == 0.0f && b == 0.0f) return {};
+
+		const float sx = std::max(scale.x, 0.0f);
+		const float sy = std::max(scale.y, 0.0f);
+		float screenL = l * sx, screenR = r * sx, screenT = t * sy, screenB = b * sy;
+		if (screenL + screenR > rectSize.x) {
+			const float f = rectSize.x / (screenL + screenR);
+			screenL *= f; screenR *= f;
+		}
+		if (screenT + screenB > rectSize.y) {
+			const float f = rectSize.y / (screenT + screenB);
+			screenT *= f; screenB *= f;
+		}
+
+		const MaskSliceAxis x{ screenL / rectSize.x, 1.0f - screenR / rectSize.x,
+			l / spritePixels.x, 1.0f - r / spritePixels.x };
+		const MaskSliceAxis yFromTop{ screenT / rectSize.y, 1.0f - screenB / rectSize.y,
+			t / spritePixels.y, 1.0f - b / spritePixels.y };
+		return PackMaskSlice(x, yFromTop);
 	}
 
 	// Tiled: the corners stay as in BuildNineSlice, the edges and the middle repeat their part of the sprite at

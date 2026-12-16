@@ -22,6 +22,10 @@ funke sprite border Assets/Textures/Panel.png --border 16
 funke sprite border Assets/Textures/Ui.png --slice Ui_3 --border 8,8,12,8
 ```
 
+## Masks
+
+A **Mask** on a Sliced or Tiled Image clips its children to the Image as it is drawn. Rounded corners keep their border size, so a rounded panel can clip a scrolling list without cutting into its rows. The middle of a Tiled mask stretches instead of repeating. Only the corners and edges affect clipping, so this matters only for patterned alpha. A Simple Image clips with its texture stretched over the rectangle.
+
 ## Set the mode from C#
 
 Attach this script to an entity with an Image and an assigned texture. It uses the border from the texture or named sprite.

@@ -33,6 +33,13 @@ namespace Funke::SceneSerializerInternal {
 	bool ApplyEntityOverrides(PrefabDefinition& definition, const Value& instanceValue);
 
 	bool LoadPrefabDefinition(Scene& scene, uint64_t prefabGuid, PrefabDefinition& outDefinition);
+	// True when the definition holds a prefab instance of another prefab that still needs expanding.
+	bool HasNestedPrefabInstances(const PrefabDefinition& definition);
+	// Replaces nested prefab instance entries with the nested prefab's entities (recursively, overrides
+	// applied, ids derived from the entry's uuid). A missing or circular one becomes a placeholder entity.
+	bool ExpandNestedPrefabInstances(PrefabDefinition& definition, uint64_t ownerGuid);
+	// Restores NestedPrefabLinkComponent / UnresolvedPrefabInstanceComponent from an expanded definition entity.
+	void ReadNestedPrefabLink(Scene& scene, EntityHandle entity, const Value& sourceEntityValue);
 	std::shared_ptr<const PrefabReadSnapshot> LoadPrefabReadSnapshot(Scene& scene, uint64_t prefabGuid);
 	void PinPrefabInstanceChildIds(Scene& scene, EntityHandle root);
 }

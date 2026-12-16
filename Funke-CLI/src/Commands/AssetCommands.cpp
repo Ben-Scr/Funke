@@ -406,6 +406,11 @@ namespace Funke::Cli {
 							else ++suppressed;
 							continue;
 						}
+						if (component == "SpriteAnimator2D") {
+							Warning(file, "entity[" + std::to_string(i) + "]: SpriteAnimator2D was removed from Funke and does "
+								"nothing; use an Animator with a looping .anim clip of SpriteRenderer.Texture keys");
+							continue;
+						}
 						const auto accepted = acceptedKeys.find(component);
 						if (accepted == acceptedKeys.end() || !value.IsObject()) continue;
 						std::string unknown;

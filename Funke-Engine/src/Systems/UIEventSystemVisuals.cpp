@@ -8,6 +8,7 @@
 #include "Components/Tags.hpp"
 #include "Components/UI/ButtonComponent.hpp"
 #include "Components/UI/InputFieldComponent.hpp"
+#include "Components/UI/MaskComponent.hpp"
 #include "Components/UI/ScrollRectComponent.hpp"
 #include "Components/UI/ToggleComponent.hpp"
 #include "Core/Application.hpp"
@@ -469,20 +470,10 @@ namespace Funke {
 			}
 		}
 
-		// Scroll Rects: Content (named "Content"), optional Viewport
-		// (named "Viewport"), optional scrollbars by name.
+		// Scroll Rects: Content and Viewport by structure, optional scrollbars by name.
 		auto scrollRectResolveView = registry.view<ScrollRectComponent>();
 		for (auto&& [entity, sr] : scrollRectResolveView.each()) {
-			if (sr.Content == entt::null || !registry.valid(sr.Content)) {
-				sr.Content = FindFirstChildByNameOrPredicate(
-					registry, entity, "Content",
-					[&](EntityHandle e) { return registry.all_of<RectTransform2DComponent>(e); });
-			}
-			if (sr.Viewport == entt::null || !registry.valid(sr.Viewport)) {
-				sr.Viewport = FindFirstChildByNameOrPredicate(
-					registry, entity, "Viewport",
-					[&](EntityHandle e) { return registry.all_of<RectTransform2DComponent>(e); });
-			}
+			UIEventSystem::ResolveScrollRectReferences(registry, entity, sr);
 			if (sr.HorizontalScrollbar == entt::null || !registry.valid(sr.HorizontalScrollbar)) {
 				sr.HorizontalScrollbar = FindFirstChildByNameOrPredicate(
 					registry, entity, "Scrollbar Horizontal",
@@ -748,5 +739,63 @@ namespace Funke {
 		}
 
 		scene.ClearUIDirty();
+	}
+
+	void UIEventSystem::ResolveScrollRectReferences(const entt::registry& registry, EntityHandle scrollRect,
+		ScrollRectComponent& sr)
+	{
+		const auto isRect = [&](EntityHandle e) {
+			return e != entt::null && registry.valid(e) && registry.all_of<RectTransform2DComponent>(e);
+		};
+		const auto parentOf = [&](EntityHandle e) {
+			const auto* h = registry.try_get<HierarchyComponent>(e);
+			return h ? h->Parent : EntityHandle{ entt::null };
+		};
+		// Named child first, else the first child the predicate accepts.
+		const auto findChild = [&](EntityHandle parent, std::string_view name, auto&& accept) {
+			const auto* h = registry.try_get<HierarchyComponent>(parent);
+			if (!h) return EntityHandle{ entt::null };
+			for (EntityHandle child : h->Children) {
+				const auto* n = registry.valid(child) ? registry.try_get<NameComponent>(child) : nullptr;
+				if (n && n->Name == name && accept(child)) return child;
+			}
+			for (EntityHandle child : h->Children) {
+				if (registry.valid(child) && accept(child)) return child;
+			}
+			return EntityHandle{ entt::null };
+		};
+
+		// Saved scenes can hold refs from the old first-child fallback (viewport == content); the scroll rect
+		// never scrolls itself, and content equal to its viewport has nothing to scroll in.
+		if (!isRect(sr.Content) || sr.Content == scrollRect) sr.Content = entt::null;
+		if (!isRect(sr.Viewport) || sr.Viewport == scrollRect || sr.Viewport == sr.Content) sr.Viewport = entt::null;
+
+		if (sr.Viewport == entt::null) {
+			if (sr.Content != entt::null) {
+				// The viewport is whatever holds the content directly under the scroll rect.
+				EntityHandle holder = sr.Content;
+				for (int hop = 0; hop < 64; ++hop) {
+					const EntityHandle parent = parentOf(holder);
+					if (parent == entt::null || !registry.valid(parent)) { holder = entt::null; break; }
+					if (parent == scrollRect) break;
+					holder = parent;
+				}
+				if (holder != sr.Content) sr.Viewport = holder;
+			}
+			else {
+				sr.Viewport = findChild(scrollRect, "Viewport", [&](EntityHandle e) {
+					const auto* n = registry.try_get<NameComponent>(e);
+					return isRect(e) && ((n && n->Name == "Viewport") || registry.all_of<MaskComponent>(e))
+						&& !registry.all_of<ScrollbarComponent>(e);
+				});
+			}
+		}
+
+		if (sr.Content == entt::null) {
+			const EntityHandle holder = sr.Viewport != entt::null ? sr.Viewport : scrollRect;
+			sr.Content = findChild(holder, "Content", [&](EntityHandle e) {
+				return isRect(e) && e != sr.Viewport && !registry.all_of<ScrollbarComponent>(e);
+			});
+		}
 	}
 } // namespace Funke

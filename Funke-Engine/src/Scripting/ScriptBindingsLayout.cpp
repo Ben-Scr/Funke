@@ -15,6 +15,7 @@
 #include "Components/UI/VerticalLayoutGroupComponent.hpp"
 #include "Components/UI/WidthConstraintComponent.hpp"
 #include "Graphics/TextureManager.hpp"
+#include "Systems/UIEventSystem.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -175,8 +176,22 @@ namespace Funke {
 	WIDGET_SPRITE_BINDING(ScrollbarComponent, FocusedSprite,  Funke_Scrollbar_GetFocusedSprite,  Funke_Scrollbar_SetFocusedSprite)
 
 	// ── ScrollRect ──────────────────────────────────────────────────────
-	WIDGET_ENTITYREF_BINDING(ScrollRectComponent, Content,             Funke_ScrollRect_GetContent,             Funke_ScrollRect_SetContent)
-	WIDGET_ENTITYREF_BINDING(ScrollRectComponent, Viewport,            Funke_ScrollRect_GetViewport,            Funke_ScrollRect_SetViewport)
+	// Content and Viewport resolve here too, so a script's Start sees them before the UI system's first update.
+	#define SCROLLRECT_RESOLVED_REF_BINDING(MEMBER, GETTER, SETTER) \
+		static uint64_t GETTER(uint64_t entityID) { \
+			GET_COMPONENT(ScrollRectComponent, entityID, 0ull); \
+			UIEventSystem::ResolveScrollRectReferences(scene->GetRegistry(), handle, comp); \
+			return comp.MEMBER == entt::null ? 0ull : scene->GetEntityPersistentID(comp.MEMBER); \
+		} \
+		static void SETTER(uint64_t entityID, uint64_t refUuid) { \
+			GET_COMPONENT(ScrollRectComponent, entityID, ); \
+			EntityHandle resolved = entt::null; \
+			if (refUuid != 0 && !scene->TryResolveEntityRef(refUuid, resolved)) return; \
+			comp.MEMBER = resolved; \
+		}
+	SCROLLRECT_RESOLVED_REF_BINDING(Content,  Funke_ScrollRect_GetContent,  Funke_ScrollRect_SetContent)
+	SCROLLRECT_RESOLVED_REF_BINDING(Viewport, Funke_ScrollRect_GetViewport, Funke_ScrollRect_SetViewport)
+	#undef SCROLLRECT_RESOLVED_REF_BINDING
 	WIDGET_ENTITYREF_BINDING(ScrollRectComponent, HorizontalScrollbar, Funke_ScrollRect_GetHorizontalScrollbar, Funke_ScrollRect_SetHorizontalScrollbar)
 	WIDGET_ENTITYREF_BINDING(ScrollRectComponent, VerticalScrollbar,   Funke_ScrollRect_GetVerticalScrollbar,   Funke_ScrollRect_SetVerticalScrollbar)
 	WIDGET_BOOL_BINDING (ScrollRectComponent, Horizontal,           Funke_ScrollRect_GetHorizontal,           Funke_ScrollRect_SetHorizontal)

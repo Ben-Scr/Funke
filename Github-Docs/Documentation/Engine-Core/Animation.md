@@ -34,7 +34,7 @@ The Animator runs after the scripts each frame, so parameters a script sets in `
 - **Assets, text and enums** (a sprite texture, a material, a text) use **discrete keys** that switch the value at each key time.
 - **Sprite-sheet slices:** the **Texture** property of a Sprite Renderer or Image holds the texture together with its slice, so a Texture track switches between slices of one sheet. With **Record** on, pick another slice in the Inspector's Texture field (it shows `Sheet > Slice`); each pick becomes a key.
 - **Rect Transform 2D:** Anchored Position, Size, Pivot, anchors, Rotation (degrees) and Scale.
-- **C# script fields:** the public or `[ShowInEditor]` fields of scripts on the animated entities (`float`, `int`, `bool`, `Vector2/3/4`, `Color`). The script must be on the entity when the Animator starts.
+- **C# script fields:** the public or `[ShowInEditor]` fields of scripts on the animated entities (`float`, `int`, `bool`, `Vector2/3/4`, `Color`). A track binds once the script has its instance, so scripts on children that are enabled later, prefab instances and scripts recreated by a hot reload are animated too. A script added at runtime is picked up as well.
 - **Rotations** use explicit Euler Multi-turn, Shortest Angle or Quaternion interpolation (see below).
 
 Tracks address their entity by a path of child names from the Animator's entity (`"Arm/Hand"`; empty for the Animator's own entity). Renaming a child breaks the path: the Animator then skips that track and logs one warning, and the Animation window shows the track in the warning color.
@@ -333,7 +333,7 @@ Both are JSON with a GUID in their `.meta`, like other assets, and can be writte
 }
 ```
 
-- `component` is the serialized component name (`Transform3D`, `Transform2D`, `RectTransform2D`, `SpriteRenderer`, `MeshRenderer`, `Image`, `PointLight` ...) or a C# script class name. `property` is the Inspector property name (case-insensitive), with `.x/.y/.z/.w` or `.r/.g/.b/.a` for one channel.
+- `component` is the serialized component name (`Transform3D`, `Transform2D`, `RectTransform2D`, `SpriteRenderer`, `MeshRenderer`, `Image`, `PointLight` ...) or a C# script class name: `Pulse`, `Game.Pulse` or `type:Game.Pulse` (the form the editor writes); a bare class name matches the script in any namespace. `property` is the Inspector property name (case-insensitive), with `.x/.y/.z/.w` or `.r/.g/.b/.a` for one channel.
 - `interp` is `linear` (default), `step` or `bezier`; `in` / `out` are the bezier tangents (value per second) and default to 0 (flat).
 - A numeric rotation track may add `"rotationMode": "shortestAngle"` or `"rotationMode": "quaternion"`. The default `"eulerMultiTurn"` is omitted when saving.
 - Discrete values are written as in the Inspector's text form: asset GUIDs as decimal strings, a sprite-sheet slice as `"<texture GUID>|slice|<slice name>"` (a bare GUID shows the whole texture), enum values as numbers, vectors as `"x,y"`. The value field next to a discrete track in the Animation window shows and edits the same text. Sprite Renderer and Image have no separate `SpriteName` property; the slice is part of `Texture`.

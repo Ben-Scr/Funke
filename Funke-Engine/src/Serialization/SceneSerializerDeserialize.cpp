@@ -466,6 +466,7 @@ namespace Funke {
 			const auto authoredId = GetUInt64Member(source, "SourceEntityId", 0);
 			if (authoredId && scene.HasComponent<PrefabInstanceComponent>(handle))
 				scene.GetComponent<PrefabInstanceComponent>(handle).SourceEntityId = authoredId;
+			ReadNestedPrefabLink(scene, handle, source);
 			return true;
 		}
 		if (load.NextParent < load.Parents.size()) {

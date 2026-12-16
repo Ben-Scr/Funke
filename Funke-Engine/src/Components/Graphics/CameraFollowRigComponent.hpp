@@ -9,7 +9,8 @@ namespace Funke {
 		float Damping = 8.0f;
 		bool Orbit = false;
 		float Yaw = 0.0f;
-		float Pitch = 15.0f;
+		// The camera's X rotation in degrees, as on Transform3D: negative looks down at the target from above.
+		float Pitch = -15.0f;
 		float Distance = 5.0f;
 		bool LookAtTarget = true;
 		// Runtime only. Changing or losing the target starts a fresh follow on reacquisition.

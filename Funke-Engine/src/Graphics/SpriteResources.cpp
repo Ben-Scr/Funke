@@ -142,7 +142,7 @@ namespace Funke::WebGPUSpriteResources {
 			vertexAttrs[0].offset         = 0;
 			vertexAttrs[0].shaderLocation = 0;
 
-			wgpu::VertexAttribute instanceAttrs[7] = {};
+			wgpu::VertexAttribute instanceAttrs[8] = {};
 			instanceAttrs[0].format         = wgpu::VertexFormat::Float32x4;
 			instanceAttrs[0].offset         = 0;
 			instanceAttrs[0].shaderLocation = 1;
@@ -164,6 +164,9 @@ namespace Funke::WebGPUSpriteResources {
 			instanceAttrs[6].format         = wgpu::VertexFormat::Float32x4;
 			instanceAttrs[6].offset         = 96;
 			instanceAttrs[6].shaderLocation = 7;
+			instanceAttrs[7].format         = wgpu::VertexFormat::Uint32x4;
+			instanceAttrs[7].offset         = offsetof(SpriteInstance, MaskSlice);
+			instanceAttrs[7].shaderLocation = 8;
 
 			wgpu::VertexBufferLayout buffers[2] = {};
 			buffers[0].arrayStride    = sizeof(QuadVertex);
@@ -173,7 +176,7 @@ namespace Funke::WebGPUSpriteResources {
 
 			buffers[1].arrayStride    = sizeof(SpriteInstance);
 			buffers[1].stepMode       = wgpu::VertexStepMode::Instance;
-			buffers[1].attributeCount = 7;
+			buffers[1].attributeCount = 8;
 			buffers[1].attributes     = instanceAttrs;
 
 			// Alpha-blended colour target — engine default for sprites and UI.
@@ -430,6 +433,7 @@ namespace Funke::WebGPUSpriteResources {
 				dst.MaskRot[2] = c;
 				dst.MaskRot[3] = s;
 				std::memcpy(dst.MaskUv, &src.MaskUvRect, sizeof(dst.MaskUv));
+				std::memcpy(dst.MaskSlice, src.MaskSlice.Packed, sizeof(dst.MaskSlice));
 				return;
 			}
 		}
@@ -439,6 +443,7 @@ namespace Funke::WebGPUSpriteResources {
 		std::memset(dst.MaskRect, 0, sizeof(dst.MaskRect));
 		std::memcpy(dst.MaskRot, identityRotation, sizeof(dst.MaskRot));
 		std::memcpy(dst.MaskUv, fullTexture, sizeof(dst.MaskUv));
+		std::memset(dst.MaskSlice, 0, sizeof(dst.MaskSlice));
 	}
 
 }  // namespace Funke::WebGPUSpriteResources

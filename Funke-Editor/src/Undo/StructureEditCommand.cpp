@@ -200,6 +200,12 @@ namespace Funke {
 				snapshot.Entities.back().AddMember("SourceEntityId",
 					Json::Value(std::to_string(scene.GetComponent<PrefabInstanceComponent>(entity).SourceEntityId)));
 			}
+			if (const auto* link = scene.GetRegistry().try_get<NestedPrefabLinkComponent>(entity)) {
+				auto& value = snapshot.Entities.back();
+				value.AddMember("NestedPrefabGUID", Json::Value(std::to_string(static_cast<uint64_t>(link->PrefabGUID))));
+				value.AddMember("NestedSourceEntityId", Json::Value(std::to_string(link->SourceEntityId)));
+				value.AddMember("NestedInstanceId", Json::Value(std::to_string(link->InstanceId)));
+			}
 			if (scene.HasComponent<UnresolvedPrefabInstanceComponent>(entity)) {
 				snapshot.Entities.back().AddMember("UnresolvedPrefabInstanceJson",
 					Json::Value(scene.GetComponent<UnresolvedPrefabInstanceComponent>(entity).InstanceJson));

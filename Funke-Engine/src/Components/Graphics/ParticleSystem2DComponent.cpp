@@ -60,6 +60,8 @@ namespace Funke {
 	void ParticleSystem2DComponent::ResetSimulation() {
 		m_Particles.clear();
 		m_EmitAccumulator = 0.0f;
+		m_DistanceAccumulator = 0.0f;
+		m_HasLastEmitterPosition = false;
 		for (auto& burst : m_Bursts) {
 			burst.TimeUntilNext = 0.0f;
 		}
@@ -90,6 +92,7 @@ namespace Funke {
 			int emitCount = static_cast<int>(toEmit);
 			m_EmitAccumulator = toEmit - emitCount;
 			Emit(static_cast<size_t>(emitCount), quality);
+			EmitOverDistance(quality);
 
 			for (auto& burst : m_Bursts) {
 				// Counts down from 0, so the burst fires on the first update after Play (instant
@@ -100,6 +103,10 @@ namespace Funke {
 					burst.TimeUntilNext = burst.Interval;
 				}
 			}
+		}
+		else {
+			// A teleport while stopped must not emit a trail on the next Play.
+			m_HasLastEmitterPosition = false;
 		}
 		if (m_IsSimulating) {
 			const bool scaleOverLife = ParticleSettings.ScaleOverLifetime.Enabled;
@@ -150,11 +157,46 @@ namespace Funke {
 
 	void ParticleSystem2DComponent::Emit(size_t count) {
 		const ParticleQualityLevel quality = GetActiveParticleQuality();
+		if (quality == ParticleQualityLevel::Off) return;
+		// Script bursts must move and expire even while the system is stopped (matches ParticleSystem3D).
+		m_IsSimulating = true;
 		Emit(ParticleQualityPolicy::ScaleCount(count, quality), quality);
 	}
 
+	void ParticleSystem2DComponent::EmitOverDistance(ParticleQualityLevel quality) {
+		const Transform2DComponent* emitter = TryGetEmitterTransform();
+		if (EmissionSettings.RateOverDistance == 0 || !emitter) {
+			m_HasLastEmitterPosition = false;
+			return;
+		}
+		const Vec2 current = emitter->Position;
+		if (!m_HasLastEmitterPosition) {
+			m_LastEmitterPosition = current;
+			m_HasLastEmitterPosition = true;
+			return;
+		}
+		const Vec2 previous = m_LastEmitterPosition;
+		m_LastEmitterPosition = current;
+		const float distance = glm::length(current - previous);
+		const float toEmit = distance * EmissionSettings.RateOverDistance
+			* ParticleQualityPolicy::Density(quality) + m_DistanceAccumulator;
+		const size_t count = static_cast<size_t>(toEmit);
+		m_DistanceAccumulator = toEmit - static_cast<float>(count);
+		if (count == 0) return;
+
+		const size_t first = m_Particles.size();
+		Emit(count, quality);
+		if (EmissionSettings.EmissionSpace != Space::World) return;
+		// Spread the new particles along the path moved this frame, so a fast emitter leaves an even trail.
+		const size_t emitted = m_Particles.size() - first;
+		for (size_t i = 0; i < emitted; ++i) {
+			const float t = static_cast<float>(i + 1) / static_cast<float>(emitted);
+			m_Particles[first + i].Transform.Position += (previous - current) * (1.0f - t);
+		}
+	}
+
 	void ParticleSystem2DComponent::Emit(size_t count, ParticleQualityLevel quality) {
-		if(!m_IsEmitting || count == 0)
+		if (count == 0)
 			return;
 
 		const uint32_t maxParticles = ParticleQualityPolicy::EffectiveLimit(

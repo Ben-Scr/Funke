@@ -2,6 +2,7 @@
 #include "Assets/AssetRegistry.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/SceneSerializerShared.hpp"
+#include "Serialization/SceneSerializerDeserializeInternal.hpp"
 #include "Serialization/PrefabTemplateCache.hpp"
 #include "Serialization/EntityReferenceSerialization.hpp"
 #include "Serialization/File.hpp"
@@ -103,6 +104,9 @@ namespace Funke {
 			RemoveObjectMember(value, "EntityID");
 			RemoveObjectMember(value, "SceneGUID");
 			RemoveObjectMember(value, "PrefabGUID");
+			RemoveObjectMember(value, Detail::k_NestedPrefabGuidKey);
+			RemoveObjectMember(value, Detail::k_NestedSourceEntityIdKey);
+			RemoveObjectMember(value, Detail::k_NestedInstanceIdKey);
 		}
 
 		void RemoveEntityIdentityMembers(Value& value) {
@@ -192,7 +196,8 @@ namespace Funke {
 				return false;
 			}
 
-			if (ReadPrefabEntityValuesFromRoot(root, outEntities)) return true;
+			if (ReadPrefabEntityValuesFromRoot(root, outEntities)
+				&& std::none_of(outEntities.begin(), outEntities.end(), IsNestedPrefabInstanceEntry)) return true;
 			Value expanded;
 			return SceneSerializer::ResolvePrefabSource(prefabGuid, expanded) && ReadPrefabEntityValuesFromRoot(expanded, outEntities);
 		}
@@ -208,7 +213,8 @@ namespace Funke {
 		}
 
 		Value SerializeEntity(Scene& scene, EntityHandle entity);
-		void SerializePrefabSourceTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value* outEntities);
+		void SerializePrefabSourceTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value* outEntities,
+			bool foldNestedPrefabs = false);
 		void SerializeClipboardEntityTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value& outEntities);
 
 		uint64_t GetPrefabSourceEntityId(Scene& scene, EntityHandle entity) {
@@ -347,28 +353,201 @@ namespace Funke {
 			}
 		}
 
-		void SerializePrefabSourceTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value* outEntities) {
+		// A nested prefab instance inside a prefab source: written back as one instance entry.
+		struct NestedPrefabGroup {
+			EntityHandle Root = entt::null;
+			uint64_t PrefabGuid = 0;
+			// The root's id in the owning prefab; member ids derive from it.
+			uint64_t InstanceId = 0;
+			// Members with their id inside the nested prefab, root first.
+			std::vector<std::pair<EntityHandle, uint64_t>> Members;
+		};
+
+		struct PrefabSourcePlan {
+			std::vector<EntityHandle> Entities;
+			std::unordered_map<uint32_t, uint64_t> SourceIds;
+			std::vector<NestedPrefabGroup> Groups;
+			std::unordered_map<uint32_t, std::size_t> GroupOf;
+		};
+
+		// Members are reached through matching entities only, like the instance subtree the loader rebuilds.
+		template <typename Matches>
+		void CollectNestedGroupMembers(Scene& scene, EntityHandle entity, NestedPrefabGroup& group,
+			const std::unordered_set<uint32_t>& inSubtree, const Matches& matches, int depth = 0) {
+			if (depth > 1024 || !inSubtree.contains(static_cast<uint32_t>(entity))) return;
+			if (entity != group.Root && !matches(entity)) return;
+			const auto* link = scene.GetRegistry().try_get<NestedPrefabLinkComponent>(entity);
+			uint64_t nestedId = 0;
+			if (link && static_cast<uint64_t>(link->PrefabGUID) == group.PrefabGuid && link->InstanceId == group.InstanceId) {
+				nestedId = link->SourceEntityId;
+			}
+			else if (const auto* instance = scene.GetRegistry().try_get<PrefabInstanceComponent>(entity)) {
+				nestedId = instance->SourceEntityId;
+			}
+			if (entity != group.Root && nestedId == 0) return;
+			group.Members.emplace_back(entity, nestedId);
+			if (const auto* hierarchy = scene.GetRegistry().try_get<HierarchyComponent>(entity)) {
+				const auto children = hierarchy->Children;
+				for (EntityHandle child : children) CollectNestedGroupMembers(scene, child, group, inSubtree, matches, depth + 1);
+			}
+		}
+
+		// Assigns every entity its id in the prefab source. With foldNested, entities expanded from a nested prefab
+		// (NestedPrefabLinkComponent) and instances of other prefabs dropped into it form groups saved as entries.
+		PrefabSourcePlan BuildPrefabSourcePlan(Scene& scene, EntityHandle root, bool foldNested) {
+			PrefabSourcePlan plan;
+			plan.Entities = CollectEntitySubtree(scene, root, /*excludeNestedSameInstances=*/true);
+			plan.SourceIds.reserve(plan.Entities.size());
+			std::unordered_set<uint32_t> inSubtree;
+			if (foldNested) {
+				inSubtree.reserve(plan.Entities.size());
+				for (EntityHandle entity : plan.Entities) inSubtree.insert(static_cast<uint32_t>(entity));
+			}
+			auto& registry = scene.GetRegistry();
+			const uint64_t ownerGuid = scene.GetEntityOrigin(root) == EntityOrigin::Prefab
+				? static_cast<uint64_t>(scene.GetPrefabGUID(root)) : 0;
+
+			for (EntityHandle entity : plan.Entities) {
+				const uint32_t key = static_cast<uint32_t>(entity);
+				if (foldNested && entity != root && !plan.GroupOf.contains(key)) {
+					NestedPrefabGroup group;
+					group.Root = entity;
+					if (const auto* link = registry.try_get<NestedPrefabLinkComponent>(entity);
+						link && link->PrefabGUID != AssetGUID(0) && link->InstanceId != 0) {
+						group.PrefabGuid = static_cast<uint64_t>(link->PrefabGUID);
+						group.InstanceId = link->InstanceId;
+						CollectNestedGroupMembers(scene, entity, group, inSubtree, [&](EntityHandle candidate) {
+							const auto* other = registry.try_get<NestedPrefabLinkComponent>(candidate);
+							return other && other->PrefabGUID == link->PrefabGUID && other->InstanceId == link->InstanceId;
+						});
+					}
+					else if (scene.GetEntityOrigin(entity) == EntityOrigin::Prefab) {
+						const uint64_t guid = static_cast<uint64_t>(scene.GetPrefabGUID(entity));
+						if (guid != 0 && guid != ownerGuid && SceneSerializer::IsPrefabInstanceRoot(scene, entity)) {
+							group.PrefabGuid = guid;
+							group.InstanceId = scene.GetEntityPersistentID(entity);
+							CollectNestedGroupMembers(scene, entity, group, inSubtree, [&](EntityHandle candidate) {
+								return scene.GetEntityOrigin(candidate) == EntityOrigin::Prefab
+									&& static_cast<uint64_t>(scene.GetPrefabGUID(candidate)) == guid
+									&& !SceneSerializer::IsPrefabInstanceRoot(scene, candidate);
+							});
+						}
+					}
+					if (group.PrefabGuid != 0 && group.InstanceId != 0) {
+						for (const auto& [member, nestedId] : group.Members) {
+							plan.GroupOf.emplace(static_cast<uint32_t>(member), plan.Groups.size());
+							plan.SourceIds.emplace(static_cast<uint32_t>(member), member == entity
+								? group.InstanceId : Detail::DerivePrefabChildPersistentId(group.InstanceId, nestedId));
+						}
+						plan.Groups.push_back(std::move(group));
+						continue;
+					}
+				}
+				if (!plan.SourceIds.contains(key)) plan.SourceIds.emplace(key, GetPrefabSourceEntityId(scene, entity));
+			}
+			return plan;
+		}
+
+		EntityHandle GetHierarchyParent(Scene& scene, EntityHandle entity) {
+			const auto* hierarchy = scene.GetRegistry().try_get<HierarchyComponent>(entity);
+			return hierarchy ? hierarchy->Parent : entt::null;
+		}
+
+		// Diffs the group against the nested prefab like a scene diffs an instance; refs inside the group are
+		// written in the nested prefab's ids, refs elsewhere in the owner's.
+		Value SerializeNestedPrefabEntry(Scene& scene, const NestedPrefabGroup& group, const PrefabSourcePlan& plan,
+			const std::unordered_map<uint64_t, uint64_t>& referenceIds) {
+			Value entry = Value::MakeObject();
+			entry.AddMember("uuid", Value(std::to_string(group.InstanceId)));
+			const auto parentIt = plan.SourceIds.find(static_cast<uint32_t>(GetHierarchyParent(scene, group.Root)));
+			if (parentIt != plan.SourceIds.end() && parentIt->second != 0) {
+				entry.AddMember("parentUuid", Value(std::to_string(parentIt->second)));
+			}
+
+			if (const auto* unresolved = scene.GetRegistry().try_get<UnresolvedPrefabInstanceComponent>(group.Root)) {
+				Value preserved;
+				if (Json::TryParse(unresolved->InstanceJson, preserved, nullptr) && preserved.IsObject()) {
+					RemoveObjectMember(preserved, "uuid");
+					RemoveObjectMember(preserved, "parentUuid");
+					if (const Value* uuid = entry.FindMember("uuid")) preserved.AddMember("uuid", *uuid);
+					if (const Value* parentUuid = entry.FindMember("parentUuid")) preserved.AddMember("parentUuid", *parentUuid);
+					return preserved;
+				}
+			}
+
+			entry.AddMember("Origin", Value("Prefab"));
+			entry.AddMember("PrefabGUID", Value(std::to_string(group.PrefabGuid)));
+			Value source;
+			std::vector<Value> sourceEntities;
+			if (!SceneSerializer::ResolvePrefabSource(group.PrefabGuid, source)
+				|| !ReadPrefabEntityValuesFromRoot(source, sourceEntities) || sourceEntities.empty()) {
+				FNK_CORE_WARN_TAG("SceneSerializer", "Nested prefab {} could not be read; its instance is saved without overrides",
+					group.PrefabGuid);
+				return entry;
+			}
+
+			std::unordered_map<uint64_t, uint64_t> nestedReferenceIds = referenceIds;
+			for (const auto& [member, nestedId] : group.Members) {
+				nestedReferenceIds[scene.GetEntityPersistentID(member)] = nestedId;
+			}
+			const Detail::EntityReferenceWriteScope referenceScope(nestedReferenceIds);
+			const auto sourceById = BuildSourceEntityMap(sourceEntities);
+			Value rootOverrides = Value::MakeObject();
+			Value entityOverrides = Value::MakeObject();
+			for (const auto& [member, nestedId] : group.Members) {
+				const Value* sourceValue = &sourceEntities.front();
+				if (member != group.Root) {
+					const auto found = sourceById.find(nestedId);
+					if (found == sourceById.end() || !found->second) continue;
+					sourceValue = found->second;
+				}
+				Value baseline = *sourceValue;
+				Value current = SerializeEntity(scene, member);
+				RemoveEntityComparisonIdentityMembers(baseline);
+				RemoveEntityComparisonIdentityMembers(current);
+				if (member == group.Root) {
+					// The root's sibling position belongs to the owner, so it is an entry key, not an override.
+					if (const Value* childIndex = current.FindMember("childIndex")) entry.AddMember("childIndex", *childIndex);
+					RemoveObjectMember(baseline, "childIndex");
+					RemoveObjectMember(current, "childIndex");
+				}
+				NormalizeLegacyColliderKeysForDiff(baseline, current);
+				Value changes = Value::MakeObject();
+				BuildOverridePatch(baseline, current, {}, changes);
+				if (member == group.Root) rootOverrides = std::move(changes);
+				else if (!changes.GetObject().empty()) entityOverrides.AddMember(std::to_string(nestedId), std::move(changes));
+			}
+			entry.AddMember("Overrides", std::move(rootOverrides));
+			if (!entityOverrides.GetObject().empty()) entry.AddMember("EntityOverrides", std::move(entityOverrides));
+			return entry;
+		}
+
+		void SerializePrefabSourceTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value* outEntities,
+			bool foldNestedPrefabs) {
 			outRootEntity = Value::MakeObject();
 			if (outEntities) *outEntities = Value::MakeArray();
 
-			const std::vector<EntityHandle> subtree = CollectEntitySubtree(scene, root, /*excludeNestedSameInstances=*/true);
+			const PrefabSourcePlan plan = BuildPrefabSourcePlan(scene, root, foldNestedPrefabs && outEntities);
+			const std::vector<EntityHandle>& subtree = plan.Entities;
 			if (subtree.empty()) {
 				return;
 			}
 
 			auto& registry = scene.GetRegistry();
-			std::unordered_map<uint32_t, uint64_t> sourceIds;
-			if (outEntities) sourceIds.reserve(subtree.size());
+			const auto& sourceIds = plan.SourceIds;
 			std::unordered_map<uint64_t, uint64_t> referenceIds;
 			referenceIds.reserve(subtree.size());
 			for (EntityHandle entity : subtree) {
-				const uint64_t id = GetPrefabSourceEntityId(scene, entity);
-				if (outEntities || entity == root) sourceIds.emplace(static_cast<uint32_t>(entity), id);
-				referenceIds.emplace(scene.GetEntityPersistentID(entity), id);
+				referenceIds.emplace(scene.GetEntityPersistentID(entity), sourceIds.at(static_cast<uint32_t>(entity)));
 			}
 
 			const Detail::EntityReferenceWriteScope referenceScope(referenceIds);
 			for (EntityHandle entity : subtree) {
+				if (const auto group = plan.GroupOf.find(static_cast<uint32_t>(entity)); group != plan.GroupOf.end()) {
+					const NestedPrefabGroup& nested = plan.Groups[group->second];
+					if (nested.Root == entity) outEntities->Append(SerializeNestedPrefabEntry(scene, nested, plan, referenceIds));
+					continue;
+				}
 				Value entityValue = SerializeEntity(scene, entity);
 				RemovePrefabRuntimeIdentityMembers(entityValue);
 				// SerializeEntity already stamped live uuid/parentUuid; drop them so the
@@ -377,7 +556,7 @@ namespace Funke {
 				RemoveObjectMember(entityValue, "uuid");
 				RemoveObjectMember(entityValue, "parentUuid");
 
-				const uint64_t sourceId = sourceIds[static_cast<uint32_t>(entity)];
+				const uint64_t sourceId = sourceIds.at(static_cast<uint32_t>(entity));
 				if (sourceId != 0) {
 					entityValue.AddMember("uuid", Value(std::to_string(sourceId)));
 				}
@@ -1275,7 +1454,7 @@ namespace Funke {
 
 		Value prefabEntity;
 		Value prefabEntities;
-		SerializePrefabSourceTree(scene, entity, prefabEntity, &prefabEntities);
+		SerializePrefabSourceTree(scene, entity, prefabEntity, &prefabEntities, /*foldNestedPrefabs=*/true);
 		if (!prefabEntity.IsObject() || !prefabEntities.IsArray()
 			|| prefabEntities.GetArray().empty()) return root;
 
@@ -1293,10 +1472,17 @@ namespace Funke {
 	Json::Value SceneSerializer::SerializePrefabVariant(Scene& scene, EntityHandle entity, uint64_t baseGuid,
 		uint64_t variantGuid, const Json::Value& baseSource) {
 		if (baseGuid == 0 || baseGuid == variantGuid || !scene.IsValid(entity)) return Value();
-		const Value current = SerializePrefabSource(scene, entity);
-		std::vector<Value> baseEntities, currentEntities;
-		if (!ReadPrefabEntityValuesFromRoot(baseSource, baseEntities) || !ReadPrefabEntityValuesFromRoot(current, currentEntities)
-			|| baseEntities.size() != currentEntities.size()) return Value();
+		// Variant overrides address the base's expanded entities, nested prefab instances included.
+		Value currentRoot, current;
+		SerializePrefabSourceTree(scene, entity, currentRoot, &current);
+		SceneSerializerInternal::PrefabDefinition base;
+		std::vector<Value> currentEntities;
+		if (!ReadPrefabEntityValuesFromRoot(baseSource, base.Entities)
+			|| !SceneSerializerInternal::ExpandNestedPrefabInstances(base, baseGuid)
+			|| !current.IsArray()) return Value();
+		std::vector<Value>& baseEntities = base.Entities;
+		for (const Value& value : current.GetArray()) currentEntities.push_back(value);
+		if (currentEntities.empty() || baseEntities.size() != currentEntities.size()) return Value();
 		Value result = Value::MakeObject(), rootOverrides = Value::MakeObject(), entityOverrides = Value::MakeObject();
 		// Match by source id once. Keep base order for the root and serialized overrides.
 		std::unordered_map<uint64_t, const Value*> currentById;
@@ -1398,11 +1584,27 @@ namespace Funke {
 		}
 
 		// Capture source ids BEFORE the loop: SetEntityMetaData overwrites UUIDComponent, severing the link to the on-disk "uuid".
+		// The plan is the one SaveEntityToFile wrote, so nested prefab instances get the ids and links of their entry.
 		const std::vector<EntityHandle> subtree = CollectEntitySubtree(scene, entity);
+		const PrefabSourcePlan plan = BuildPrefabSourcePlan(scene, entity, /*foldNested=*/true);
 		std::vector<uint64_t> sourceIds;
+		std::vector<NestedPrefabLinkComponent> links;
 		sourceIds.reserve(subtree.size());
+		links.reserve(subtree.size());
 		for (EntityHandle subtreeEntity : subtree) {
-			sourceIds.push_back(GetPrefabSourceEntityId(scene, subtreeEntity));
+			const uint32_t key = static_cast<uint32_t>(subtreeEntity);
+			const auto planned = plan.SourceIds.find(key);
+			sourceIds.push_back(planned != plan.SourceIds.end() ? planned->second : GetPrefabSourceEntityId(scene, subtreeEntity));
+			NestedPrefabLinkComponent link;
+			if (const auto group = plan.GroupOf.find(key); group != plan.GroupOf.end()) {
+				const NestedPrefabGroup& nested = plan.Groups[group->second];
+				link.PrefabGUID = AssetGUID(nested.PrefabGuid);
+				link.InstanceId = nested.InstanceId;
+				for (const auto& [member, nestedId] : nested.Members) {
+					if (member == subtreeEntity) link.SourceEntityId = nestedId;
+				}
+			}
+			links.push_back(link);
 		}
 
 		for (std::size_t i = 0; i < subtree.size(); ++i) {
@@ -1410,6 +1612,8 @@ namespace Funke {
 			if (scene.HasComponent<PrefabInstanceComponent>(subtree[i])) {
 				scene.GetComponent<PrefabInstanceComponent>(subtree[i]).SourceEntityId = sourceIds[i];
 			}
+			if (links[i].InstanceId != 0) scene.GetRegistry().emplace_or_replace<NestedPrefabLinkComponent>(subtree[i], links[i]);
+			else scene.GetRegistry().remove<NestedPrefabLinkComponent>(subtree[i]);
 		}
 
 		scene.MarkDirty();

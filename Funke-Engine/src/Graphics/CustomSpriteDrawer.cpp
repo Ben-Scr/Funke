@@ -37,17 +37,18 @@ namespace Funke {
 			layout = WebGPUBackend::GetDevice().CreatePipelineLayout(&layoutDesc);
 		}
 
-		// Same streams as the "sprite" pipeline: a 12-byte quad vertex and the SpriteInstance (7 vec4).
+		// Same streams as the "sprite" pipeline: a 12-byte quad vertex and the SpriteInstance (7 vec4 + the mask slice).
 		wgpu::VertexAttribute vertexAttribute{};
 		vertexAttribute.format = wgpu::VertexFormat::Float32x3;
 		vertexAttribute.offset = 0;
 		vertexAttribute.shaderLocation = 0;
-		wgpu::VertexAttribute instanceAttributes[7] = {};
-		for (uint32_t i = 0; i < 7; ++i) {
-			instanceAttributes[i].format = wgpu::VertexFormat::Float32x4;
+		wgpu::VertexAttribute instanceAttributes[8] = {};
+		for (uint32_t i = 0; i < 8; ++i) {
+			instanceAttributes[i].format = i == 7 ? wgpu::VertexFormat::Uint32x4 : wgpu::VertexFormat::Float32x4;
 			instanceAttributes[i].offset = static_cast<uint64_t>(i) * 16u;
 			instanceAttributes[i].shaderLocation = 1u + i;
 		}
+		static_assert(offsetof(WebGPUSpriteResources::SpriteInstance, MaskSlice) == 7u * 16u);
 		wgpu::VertexBufferLayout buffers[2] = {};
 		buffers[0].arrayStride = sizeof(float) * 3;
 		buffers[0].stepMode = wgpu::VertexStepMode::Vertex;
@@ -55,7 +56,7 @@ namespace Funke {
 		buffers[0].attributes = &vertexAttribute;
 		buffers[1].arrayStride = sizeof(WebGPUSpriteResources::SpriteInstance);
 		buffers[1].stepMode = wgpu::VertexStepMode::Instance;
-		buffers[1].attributeCount = 7;
+		buffers[1].attributeCount = 8;
 		buffers[1].attributes = instanceAttributes;
 
 		const wgpu::BlendState blend = CustomShaderGpu::MakeBlendState(description.Blend);

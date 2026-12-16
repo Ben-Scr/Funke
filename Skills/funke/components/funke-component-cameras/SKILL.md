@@ -75,7 +75,7 @@ Add `PostProcessing2D` to the camera entity (2D or 3D). It runs when the camera'
 | Damping (`damping`) | 8 | Convergence rate per second; 0 snaps |
 | Orbit (`orbit`) | false | Use Yaw/Pitch/Distance instead of Offset |
 | Yaw (`yaw`) | 0 | Degrees about +Y; 0 puts the camera on the target's +Z side looking toward -Z |
-| Pitch (`pitch`) | 15 | Degrees, clamped to +/-89. **Negative is above the target looking down.** The default 15 sits below it |
+| Pitch (`pitch`) | -15 | Degrees, clamped to +/-89; the camera's X rotation. **Negative is above the target looking down.** (Engines before 2026-12-16 defaulted to 15, below the target.) |
 | Distance (`distance`) | 5 | Orbit radius |
 | Look at target (`lookAtTarget`) | true | Aims -Z at the target's pivot |
 

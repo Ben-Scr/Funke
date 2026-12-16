@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 
+#include "Components/General/Transform2DComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/ParticleSystem2DComponent.hpp"
@@ -371,4 +372,55 @@ TEST_CASE("ParticleSystem3D Emit binding uses the emitter pose a script just set
 	REQUIRE(emitted.GetParticleCount() == 1);
 	CHECK(emitted.GetParticles()[0].Position.x == doctest::Approx(3.0f));
 	CHECK(emitted.GetParticles()[0].Position.y == doctest::Approx(5.0f));
+}
+
+TEST_CASE("ParticleSystem2D Emit spawns and simulates while emission is stopped") {
+	auto scene = Scene::CreateDetachedScene("Particles2DEmit");
+	Entity entity = scene->CreateEntity("Emitter");
+	auto& particles = entity.AddComponent<ParticleSystem2DComponent>();
+	particles.ParticleSettings.LifeTime = 2.0f;
+	particles.ParticleSettings.Speed = 5.0f;
+	REQUIRE_FALSE(particles.IsEmitting());
+
+	particles.Emit(5);
+	REQUIRE(particles.GetParticles().size() == 5);
+	const Vec2 before = particles.GetParticles()[0].Transform.Position;
+	particles.PreviewUpdate(0.1f);
+	CHECK(particles.GetParticles().size() == 5);
+	CHECK(glm::length(particles.GetParticles()[0].Transform.Position - before) > 0.4f);
+	CHECK_FALSE(particles.IsEmitting());
+}
+
+TEST_CASE("ParticleSystem2D rate over distance emits along the path the emitter moved") {
+	auto scene = Scene::CreateDetachedScene("Particles2DDistance");
+	Entity entity = scene->CreateEntity("Emitter");
+	auto& particles = entity.AddComponent<ParticleSystem2DComponent>();
+	particles.ParticleSettings.LifeTime = 5.0f;
+	particles.ParticleSettings.Speed = 0.0f;
+	particles.EmissionSettings.EmitOverTime = 0;
+	particles.EmissionSettings.RateOverDistance = 10;
+	particles.Shape = ParticleSystem2DComponent::CircleParams{ 0.0001f };
+	particles.Play();
+
+	particles.PreviewUpdate(0.016f);  // first update only records the position
+	CHECK(particles.GetParticles().empty());
+
+	entity.GetComponent<Transform2DComponent>().Position = Vec2(2.0f, 0.0f);
+	particles.PreviewUpdate(0.016f);
+	REQUIRE(particles.GetParticles().size() == 20);
+	float minX = 10.0f, maxX = -10.0f;
+	for (const auto& particle : particles.GetParticles()) {
+		minX = std::min(minX, particle.Transform.Position.x);
+		maxX = std::max(maxX, particle.Transform.Position.x);
+	}
+	CHECK(minX < 0.2f);
+	CHECK(maxX > 1.9f);
+
+	// Moving while stopped leaves no trail on the next Play.
+	particles.Stop();
+	particles.PreviewUpdate(0.016f);
+	entity.GetComponent<Transform2DComponent>().Position = Vec2(10.0f, 0.0f);
+	particles.Play();
+	particles.PreviewUpdate(0.016f);
+	CHECK(particles.GetParticles().size() == 20);
 }

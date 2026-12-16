@@ -392,13 +392,31 @@ namespace Funke {
 		}
 #endif
 
+		// Components the engine no longer has load as nothing; say so once instead of leaving the entity silently inert.
+		void WarnRemovedComponent(std::string_view memberName) {
+			struct Removed { std::string_view Name; std::string_view Replacement; };
+			static constexpr Removed k_Removed[] = {
+				{ "SpriteAnimator2D", "an Animator with a looping .anim clip of SpriteRenderer.Texture keys" },
+			};
+			static std::atomic<bool> s_Warned[std::size(k_Removed)];
+			for (size_t i = 0; i < std::size(k_Removed); ++i) {
+				if (k_Removed[i].Name != memberName || s_Warned[i].exchange(true)) continue;
+				FNK_CORE_WARN_TAG("SceneSerializer", "'{}' was removed from Funke and is ignored; use {} instead.",
+					k_Removed[i].Name, k_Removed[i].Replacement);
+			}
+		}
+
 		// Iterates the entity's members (O(1) lookup each) rather than every registered type.
 		void ReadRegistryComponents(Scene& scene, EntityHandle entity, const Json::Value& entityValue, bool first, bool strict) {
 			Entity entityWrapper = scene.GetEntity(entity);
 			const ComponentRegistry& componentRegistry = SceneManager::GetComponentRegistryOrBuiltIn();
 			for (const auto& [memberName, memberValue] : entityValue.GetObject()) {
 				const ComponentInfo* info = componentRegistry.FindBySerializedName(memberName);
-				if (!info || info->serializeFirst != first) continue;
+				if (!info) {
+					if (!first && memberValue.IsObject()) WarnRemovedComponent(memberName);
+					continue;
+				}
+				if (info->serializeFirst != first) continue;
 				if (!info->deserialize || !info->has || !info->add) continue;
 				if (!info->IsModuleActive()) WarnInactiveModuleComponent(*info);
 				try {

@@ -56,7 +56,7 @@ Generate the UI as an editable JSON scene, implement behavior in C# and test nav
 
 - **`VirtualList<T>`**: author a pool of ~20 rows (`Content/Row0..`) per list; the script recycles them for the visible range and sizes `Content` (`HeaderHeight + count × RowHeight`). Thousands of items cost one screen of entities. A header (big cover, title, buttons) placed in `Content` above the rows scrolls away with the list.
 - Rows are Buttons calling `OnRowClicked(slot)`; secondary row buttons ("…") pass their slot too and use `TryGetSlot`.
-- **ScrollRect viewport must be set explicitly** (`"viewport": <its own uuid>`); left unset, the engine takes the first child — the content — and clamps scrolling to zero.
+- The template's ScrollRect is its own viewport (Mask on it, `Content` a direct child). `content`/`viewport` may also stay unset: the engine finds `Content` (or `Viewport/Content`) by itself and never resolves content to the viewport (since 2026-12-16).
 - Buttons inside a ScrollRect still scroll by touch: a press becomes a drag after ~14 units and the button click is cancelled (engine behaviour). Sliders, input fields and nested scroll rects keep their own press.
 - Horizontal carousels: same pieces with `horizontal=True`, content anchored left, width = `left padding + count × stride`.
 - Text has no auto-ellipsis: `Ui.Ellipsize(text, maxChars)` per label.

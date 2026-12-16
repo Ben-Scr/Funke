@@ -14,6 +14,7 @@
 namespace Funke {
 
 	struct InputFieldComponent;
+	struct ScrollRectComponent;
 
 	class UIEventSystem : public SceneSystem {
 	public:
@@ -55,6 +56,10 @@ namespace Funke {
 		// The scroll rect the mouse wheel moves: the nearest vertical one around `hovered` (itself included),
 		// else the nearest horizontal one. Null over a multiline input field, which scrolls its own text.
 		FUNKE_API static EntityHandle WheelScrollTarget(const entt::registry& registry, EntityHandle hovered);
+		// Fills an unset Content / Viewport of the scroll rect on `scrollRect`: ScrollRect > Viewport > Content, or
+		// ScrollRect > Content with the scroll rect as viewport. Content is never the scroll rect or the viewport.
+		FUNKE_API static void ResolveScrollRectReferences(const entt::registry& registry, EntityHandle scrollRect,
+			ScrollRectComponent& sr);
 		// True when point is over the slider's thumb, which grabs the slider even outside the track
 		// and without an Interactable of its own.
 		FUNKE_API static bool SliderHandleContains(entt::registry& registry, EntityHandle slider, const Vec2& point);

@@ -112,6 +112,7 @@ namespace Funke {
 		void SetTexture(const TextureHandle& texture, UUID assetId = UUID(0)) { m_TextureHandle = texture; m_TextureAssetId = assetId; }
 		const TextureHandle& GetTextureHandle() const { return m_TextureHandle; }
 		UUID GetTextureAssetId() const { return m_TextureAssetId; }
+		// Spawns count particles now, also while emission is stopped (Stop or playOnAwake false), and keeps them simulating.
 		void Emit(size_t count);
 		void AddBurst(const Burst& burst) { m_Bursts.push_back(burst); }
 		void RemoveBurst(size_t index) { if (index < m_Bursts.size()) m_Bursts.erase(m_Bursts.begin() + static_cast<std::ptrdiff_t>(index)); }
@@ -170,6 +171,7 @@ namespace Funke {
 		void Update();
 		void Update(float deltaTime, ParticleQualityLevel quality = ParticleQualityLevel::High);
 		void Emit(size_t count, ParticleQualityLevel quality);
+		void EmitOverDistance(ParticleQualityLevel quality);
 		void ResetSimulation();
 		std::vector<Particle> m_Particles;
 		std::vector<Burst> m_Bursts;
@@ -178,6 +180,10 @@ namespace Funke {
 		Scene* m_EmitterScene{ nullptr };
 		EntityHandle m_EmitterEntity{ entt::null };
 		float m_EmitAccumulator{ 0.0f };
+		// Rate over distance: emitter position of the previous emitting update.
+		float m_DistanceAccumulator{ 0.0f };
+		Vec2 m_LastEmitterPosition{ 0.0f };
+		bool m_HasLastEmitterPosition{ false };
 		bool m_IsEmitting{ false };
 		bool m_IsSimulating{ false };
 		TextureHandle m_TextureHandle;

@@ -688,6 +688,8 @@ namespace Funke {
 		m_Targets.Clear();
 		m_Bindings.assign(m_SlotClips.size(), {});
 		m_BindingErrors.clear();
+		m_WaitingScripts.clear();
+		m_WaitingScriptListGeneration = GetScriptListGeneration();
 		for (size_t s = 0; s < m_SlotClips.size(); ++s) {
 			const AnimationClip* clip = m_SlotClips[s].get();
 			if (!clip) continue;
@@ -696,11 +698,20 @@ namespace Funke {
 				const AnimationTrack& track = clip->Tracks[t];
 				std::string error;
 				int channel = -1;
-				const int target = m_Targets.Resolve(scene, owner, track, channel, error, &index);
+				Detail::AnimationScriptWait wait = Detail::AnimationScriptWait::None;
+				EntityHandle entity = entt::null;
+				const int target = m_Targets.Resolve(scene, owner, track, channel, error, &index, &wait, &entity);
 				if (target < 0) {
 					const std::string where = (track.Path.empty() ? std::string{} : track.Path + ": ") + track.Component + "." + track.Property;
 					m_BindingErrors.push_back(where + " - " + error);
-					WarnOnce("Animator on '" + owner.GetName() + "' skips track " + where + " (" + error + ")");
+					if (wait != Detail::AnimationScriptWait::None) {
+						const bool known = std::any_of(m_WaitingScripts.begin(), m_WaitingScripts.end(),
+							[&](const WaitingScript& w) { return w.Entity == entity && w.Class == track.Component; });
+						if (!known) m_WaitingScripts.push_back({ entity, track.Component, wait });
+					}
+					// An attached script without an instance yet binds once it has one: not worth a warning.
+					if (wait != Detail::AnimationScriptWait::Instance)
+						WarnOnce("Animator on '" + owner.GetName() + "' skips track " + where + " (" + error + ")");
 					continue;
 				}
 				const PropertyType type = m_Targets.GetType(target);
@@ -789,7 +800,8 @@ namespace Funke {
 		ReportModelClipProblems(owner.GetName());
 		ReportLayerProblems(owner, index);
 		// A standalone clip driving one transform property needs no cross-layer accumulators.
-		m_DirectTransform = m_ControllerGuid == 0 && targetCount == 1 && m_Targets.GetTargets()[0].IsTransform
+		// The fast path skips EnsureBindings, which retries the waiting script tracks.
+		m_DirectTransform = m_WaitingScripts.empty() && m_ControllerGuid == 0 && targetCount == 1 && m_Targets.GetTargets()[0].IsTransform
 			&& m_Targets.GetRotation(0) == RotationProperty::None && m_SlotClips.size() == 1 && m_SlotClips[0];
 		if (m_DirectTransform) {
 			uint32_t channels = 0;
@@ -810,7 +822,23 @@ namespace Funke {
 		m_BindingsDirty = false;
 	}
 
+	void AnimatorRuntime::CheckWaitingScripts(Scene& scene) {
+		const uint64_t listGeneration = GetScriptListGeneration();
+		const bool listChanged = listGeneration != m_WaitingScriptListGeneration;
+		m_WaitingScriptListGeneration = listGeneration;
+		for (WaitingScript& waiting : m_WaitingScripts) {
+			if (waiting.Wait == Detail::AnimationScriptWait::Attach && !listChanged) continue;
+			bool attached = false;
+			if (FindAnimationScript(scene, waiting.Entity, waiting.Class, &attached)) {
+				m_BindingsDirty = true;
+				return;
+			}
+			if (attached) waiting.Wait = Detail::AnimationScriptWait::Instance;
+		}
+	}
+
 	void AnimatorRuntime::EnsureBindings(Scene& scene, Entity owner) {
+		if (!m_BindingsDirty && !m_WaitingScripts.empty()) CheckWaitingScripts(scene);
 		if (m_BindingsDirty || m_BoundOwner != owner.GetHandle()
 			|| m_RegistryGeneration != SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration()) {
 			Rebind(scene, owner);

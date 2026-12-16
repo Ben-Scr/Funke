@@ -159,6 +159,8 @@ public sealed class CameraFollowRig : Component
         }
     }
 
+    /// <summary>Orbit pitch in degrees (-89..89), the camera's X rotation: negative looks down at the target
+    /// from above (default -15), positive looks up from below.</summary>
     public float Pitch
     {
         get => InternalCalls.CameraFollowRig_GetPitch(ComponentId);
