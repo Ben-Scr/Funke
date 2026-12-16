@@ -17,7 +17,8 @@ The user writes German; reason and reply in English anyway (saves tokens). Keep 
 | `Tests/Funke-Engine-Tests`, `Tests/Funke-Editor-Tests` | doctest suites; `Tests/Funke-ScriptCore-Tests` is xUnit |
 | `packages/` | Engine packages (`funke-package.lua`) |
 | `premake5.lua`, `*/premake5.lua`, `Dependencies.lua` | Project generation; `.vcxproj` files are generated and git-ignored |
-| `Github-Docs/Documentation/` | User docs; `CHANGELOG.md` for user-visible changes |
+| `Github-Docs/Documentation/` | User docs |
+| `changes/<Section>/*.md` | Changelog fragments, merged into `CHANGELOG.md` at release (`scripts/dev/Changelog.py`) |
 | `Skills/` | Agent skills, source of truth (installed into `.claude/skills` and `.agents/skills` by `scripts\dev\SyncSkills.ps1`) |
 
 ## Inner loop — use these, not raw MSBuild
@@ -50,7 +51,7 @@ Full logs: `%LOCALAPPDATA%\Funke\Logs\<exe>.log` (format `[time] [logger] [level
 1. Documentation-only changes: check references and examples; no native build. For code, use `Build.ps1` for the smallest affected target and consumers of changed public headers.
 2. Select relevant tests with `Test.ps1 -Suite Engine|Editor|CSharp` and a test filter when useful. Add or extend a test for changed behavior when it adds evidence.
 3. Anything visible at runtime (rendering, editor UI, scene load, scripting): `Run.ps1` and look at the screenshot + reported warnings.
-4. User-visible change → `CHANGELOG.md` and `Github-Docs/Documentation`.
+4. User-visible change → a changelog fragment and `Github-Docs/Documentation`. Never edit `CHANGELOG.md` directly: write `changes/<Section>/<short-name>.md` (Section: `Added`, `Changed`, `Performance`, `Fixed`, `Agent development`, `Documentation`) holding the entry as it will appear in the changelog, starting with `- `. One file per change keeps parallel sessions' commits apart. `python scripts/dev/Changelog.py check` validates, `preview` shows the merged section, `assemble` merges before a release.
 
 ## Rules that bite
 

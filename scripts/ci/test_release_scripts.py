@@ -297,6 +297,14 @@ class BuildMetadataTests(unittest.TestCase):
     def test_final_tag_does_not_match_prerelease_version(self) -> None:
         self.assertEqual(self._run("--tag", "v2026.1.0"), 1)
 
+    def test_release_gate_rejects_unmerged_changelog_fragments(self) -> None:
+        fragment = self.root / "changes" / "Fixed" / "late-fix.md"
+        fragment.parent.mkdir(parents=True)
+        fragment.write_text("- **A fix that missed the changelog.**\n", encoding="utf-8")
+        self.assertEqual(self._run("--tag", "v2026.1.0-rc.1"), 1)
+        fragment.unlink()
+        self.assertEqual(self._run("--tag", "v2026.1.0-rc.1"), 0)
+
     def test_release_gate_rejects_dirty_checkout(self) -> None:
         (self.root / "dirty.txt").write_text("dirty\n", encoding="utf-8")
         self.assertEqual(self._run("--tag", "v2026.1.0-rc.1", "--require-clean"), 1)
@@ -811,6 +819,7 @@ class ModularStorageSourceTests(unittest.TestCase):
                 "BeginBinaryScene",
                 "IsBinaryData",
                 "ReadNextBinaryEntity",
+                "ReadRootFromBytes",
                 "ReadRootFromFile",
                 "WriteRootToFile",
             },

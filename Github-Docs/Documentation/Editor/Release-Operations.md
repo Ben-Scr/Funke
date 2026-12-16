@@ -8,7 +8,7 @@ The project owner explicitly approved **`v2026.1.0-beta.1` as an unsigned previe
 
 Protect the default branch from deletion and force pushes. Require `windows-build`, `linux-build` and `ci-evidence` from the GitHub Actions integration. Validate a commit on `dev` before promoting that same commit to `master`. Protect existing `refs/tags/v*` tags from updates and deletion. Rulesets are repository settings, not checkout files.
 
-The version in `Version.props`, the exact `CHANGELOG.md` heading and the planned `v<version>` tag must agree. Use the full commit identity in release records. Local uncommitted changes are not part of a CI artifact.
+The version in `Version.props`, the exact `CHANGELOG.md` heading and the planned `v<version>` tag must agree, and no changelog fragments may be left in `changes/` (merge them with `python scripts/dev/Changelog.py assemble` first). Use the full commit identity in release records. Local uncommitted changes are not part of a CI artifact.
 
 The release notes link the [release compatibility contract](../Reference/Release-Compatibility.md) and its machine-readable [matrix](../Reference/Release-Compatibility-Matrix.json). Review the matrix for every version bump: set its `engineVersion` to the new version only after its cases still hold (the engine test `Release compatibility matrix cases hold` fails until then), and add a case for every allowed or refused upgrade direction the notes mention.
 

@@ -257,6 +257,11 @@ def main() -> int:
             heading = re.compile(rf"^## \[{re.escape(version)}\](?:\s|$)", re.MULTILINE)
             if not heading.search(changelog):
                 raise RuntimeError(f"CHANGELOG.md has no release section for {version}.")
+            pending = sorted(p for p in (REPO_ROOT / "changes").rglob("*.md") if p.name.lower() != "readme.md")
+            if pending:
+                raise RuntimeError(
+                    f"{len(pending)} changelog fragment(s) in changes/ are not in CHANGELOG.md yet; "
+                    "run python scripts/dev/Changelog.py assemble before the release.")
 
         short_commit = commit[:12]
         separator = "." if "+" in version else "+"

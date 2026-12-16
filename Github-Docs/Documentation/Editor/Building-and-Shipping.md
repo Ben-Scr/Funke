@@ -240,7 +240,7 @@ For signing-account setup, repository protection and the handoff from a preparat
 
 The explicitly approved first preview `v2026.1.0-beta.1` may be published unsigned for early testers, with Windows/macOS restrictions and pending manual acceptance disclosed. This exact exception is defined in `scripts/release_policy.py`; all other release tags follow the signing and final-acceptance requirements below. CI, clean build identity and checksums remain mandatory for the preview.
 
-Before tagging a public release, update `Version.props`, add the exact version to `CHANGELOG.md`, and use the matching `v<version>` tag. Prerelease and final versions are distinct: for example, `v2026.1.0-rc.1` requires `FunkeVersion` to be `2026.1.0-rc.1`.
+Before tagging a public release, merge the changelog fragments (`python scripts/dev/Changelog.py assemble` moves every `changes/<Section>/*.md` into `[Unreleased]`), update `Version.props`, add the exact version to `CHANGELOG.md`, and use the matching `v<version>` tag. A release build fails while unmerged fragments are left. Prerelease and final versions are distinct: for example, `v2026.1.0-rc.1` requires `FunkeVersion` to be `2026.1.0-rc.1`.
 
 For unsigned local candidates, the normal publish command is sufficient. Signed release tags require Authenticode signing and a detached CMS signature over the checksum. Store `FUNKE_SIGNING_CERTIFICATE_BASE64` and `FUNKE_SIGNING_CERTIFICATE_PASSWORD` in the protected `windows-release-signing` environment. Configure `FUNKE_SIGNING_TIMESTAMP_URL` as a repository variable when timestamping is required, and `FUNKE_SIGNING_PUBLISHER` (the certificate's common name) as a variable: signed tags are blocked without it, and CI verifies the final ZIP and setup against that publisher.
 
