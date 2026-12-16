@@ -1,21 +1,38 @@
 #include "pch.hpp"
 #include "Commands.hpp"
 #include "Commands/CommandHelpers.hpp"
+#include "Commands/PackageBuild.hpp"
 
 #include "Core/EngineModules.hpp"
+#include "Core/PackageHost.hpp"
 #include "Editor/FunkePackageInstaller.hpp"
 #include "Editor/PackageUpdateTransaction.hpp"
 #include "Packages/PackageRegistryIndex.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/ProjectTooling.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/Hash.hpp"
 #include "Utils/PackageToolPath.hpp"
 #include "Utils/Process.hpp"
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
+#include <sstream>
+
+#ifdef FNK_PLATFORM_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
 
 namespace Funke::Cli {
 
@@ -172,20 +189,254 @@ namespace Funke::Cli {
 				text += "\n  " + std::string(step.Kind == PackageInstallStep::Action::Update ? "updated " : "installed ") + step.Name + " "
 					+ step.Version + (step.Requested ? "" : "  (dependency)");
 			}
-			Out(text + "\nThe package is built when the editor opens the project or by the next build.");
+			Out(text + "\nThe package is built by `funke package build`, when the editor opens the project or by the next build.");
 			return k_ExitOk;
+		}
+	}
+
+	namespace {
+		// Parallel runs on one project would build into the same package workspace; this serializes them across processes.
+		class ProjectBuildLock {
+		public:
+			explicit ProjectBuildLock(const std::string& projectRoot) {
+				std::uint64_t hash = 14695981039346656037ull;
+				for (const char character : ToLower(Path::ToGenericUtf8(Path::FromUtf8(projectRoot).lexically_normal()))) {
+					hash ^= static_cast<unsigned char>(character);
+					hash *= 1099511628211ull;
+				}
+				const std::string name = "Funke-PackageBuild-" + std::to_string(hash);
+#ifdef FNK_PLATFORM_WINDOWS
+				m_Handle = ::CreateMutexA(nullptr, FALSE, ("Local\\" + name).c_str());
+				if (!m_Handle) return;
+				DWORD wait = ::WaitForSingleObject(m_Handle, 0);
+				if (wait == WAIT_TIMEOUT) {
+					Note("Waiting for another package build of this project...");
+					wait = ::WaitForSingleObject(m_Handle, INFINITE);
+				}
+				m_Owned = wait == WAIT_OBJECT_0 || wait == WAIT_ABANDONED;
+#else
+				std::error_code error;
+				const std::filesystem::path path = std::filesystem::temp_directory_path(error) / (name + ".lock");
+				m_File = error ? -1 : ::open(path.c_str(), O_CREAT | O_RDWR, 0666);
+				if (m_File != -1 && ::flock(m_File, LOCK_EX | LOCK_NB) != 0) {
+					Note("Waiting for another package build of this project...");
+					::flock(m_File, LOCK_EX);
+				}
+#endif
+			}
+
+			~ProjectBuildLock() {
+#ifdef FNK_PLATFORM_WINDOWS
+				if (!m_Handle) return;
+				if (m_Owned) ::ReleaseMutex(m_Handle);
+				::CloseHandle(m_Handle);
+#else
+				if (m_File == -1) return;
+				::flock(m_File, LOCK_UN);
+				::close(m_File);
+#endif
+			}
+
+			ProjectBuildLock(const ProjectBuildLock&) = delete;
+			ProjectBuildLock& operator=(const ProjectBuildLock&) = delete;
+
+		private:
+#ifdef FNK_PLATFORM_WINDOWS
+			HANDLE m_Handle = nullptr;
+			bool m_Owned = false;
+#else
+			int m_File = -1;
+#endif
+		};
+
+		std::string FormatSeconds(double seconds) {
+			std::ostringstream text;
+			text.setf(std::ios::fixed);
+			text.precision(1);
+			text << seconds << " s";
+			return text.str();
+		}
+
+		bool AnyStale(const std::vector<PackageBuild::Entry>& entries) {
+			return std::any_of(entries.begin(), entries.end(), [](const PackageBuild::Entry& entry) { return entry.Stale; });
+		}
+
+		// The editor's rebuild on project open (regenerate the package workspace, then build it), without the editor.
+		int RunPackageBuild(Args& args) {
+			std::string error;
+			const bool force = args.Flag("force");
+			const std::optional<std::string> configurationArg = args.Option("config");
+			const std::optional<std::string> engineArg = args.Option("engine");
+			FunkeProject* project = OpenProject(args, error);
+			if (!args.Finish(error)) return Fail(error, k_ExitUsage);
+			if (!project) return Fail(error);
+			const std::string configuration = configurationArg.value_or(FunkeProject::GetActiveBuildConfiguration());
+			if (configuration != "Debug" && configuration != "Release" && configuration != "Dist") {
+				return Fail("--config must be Debug, Release or Dist", k_ExitUsage);
+			}
+
+			// Packages must load into this tool's own engine library, or into the one --engine names (a player snapshot).
+			std::string engineSha256;
+			std::filesystem::path enginePath;
+			if (engineArg) {
+				enginePath = std::filesystem::absolute(Path::FromUtf8(*engineArg));
+				if (!Hash::Sha256OfFile(enginePath, engineSha256, error)) {
+					return Fail("cannot fingerprint " + Path::ToUtf8(enginePath) + ": " + error);
+				}
+			}
+			else {
+				enginePath = PackageHostDetail::GetRunningEngineLibraryPath(&engineSha256, &error);
+				if (engineSha256.empty()) return Fail("the running Funke-Engine library could not be fingerprinted: " + error);
+			}
+
+			const auto started = std::chrono::steady_clock::now();
+			std::vector<PackageBuild::Entry> before = PackageBuild::Plan(*project, configuration, engineSha256);
+			std::vector<PackageBuild::Entry> after = before;
+			bool built = false;
+			bool buildFailed = false;
+			std::string buildOutput;
+			double buildSeconds = 0.0;
+			if (force ? !project->Packages.empty() : AnyStale(before)) {
+				ProjectBuildLock lock(project->RootDirectory);
+				// Another process may have built them while this one waited.
+				before = PackageBuild::Plan(*project, configuration, engineSha256);
+				if (force || AnyStale(before)) {
+					std::string names;
+					for (const PackageBuild::Entry& entry : before) {
+						if (force || entry.Stale) names += (names.empty() ? "" : ", ") + entry.Name;
+					}
+					Note("Building project packages (" + configuration + ")" + (names.empty() ? std::string() : ": " + names) + "...");
+					const auto buildStarted = std::chrono::steady_clock::now();
+					const ProjectTooling::RegenerateResult regenerate =
+						ProjectTooling::RegeneratePackageWorkspaceForProject(project->RootDirectory);
+					// Exit code -1 means a missing tool (premake), not a failed run; an existing workspace still builds.
+					if (!regenerate.Succeeded && regenerate.ExitCode != -1) {
+						buildFailed = true;
+						buildOutput = regenerate.Output;
+					}
+					else {
+						const ProjectTooling::BuildResult result =
+							ProjectTooling::BuildProjectPackages(project->RootDirectory, configuration, "x64");
+						buildFailed = !result.Succeeded;
+						buildOutput = result.Output;
+					}
+					built = true;
+					buildSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - buildStarted).count();
+					after = PackageBuild::Plan(*project, configuration, engineSha256);
+				}
+				else {
+					after = before;
+				}
+			}
+
+			struct Row {
+				std::string Name;
+				std::string Status;
+				std::string Reason;
+				std::vector<std::string> Errors;
+			};
+			std::vector<Row> rows;
+			bool anyFailed = buildFailed;
+			bool errorsShown = false;
+			for (const PackageBuild::Entry& entry : after) {
+				const auto previous = std::find_if(before.begin(), before.end(),
+					[&](const PackageBuild::Entry& candidate) { return candidate.Name == entry.Name; });
+				const bool targeted = built && (force || previous == before.end() || previous->Stale);
+				Row row{ entry.Name };
+				if (buildFailed && targeted) {
+					row.Errors = PackageBuild::FirstErrorLines(buildOutput, entry.Name, 8);
+					const bool ownErrors = !row.Errors.empty() && row.Errors.front().find("Pkg." + entry.Name + ".") != std::string::npos;
+					if (ownErrors || entry.Stale) {
+						row.Status = "failed";
+						// A failed rebuild leaves the previous library in place, which may still load.
+						row.Reason = entry.Stale ? entry.Reason : "build failed; the previous build still loads";
+						if (row.Errors.empty() && !buildOutput.empty()) row.Errors.push_back(buildOutput.substr(0, 2000));
+					}
+					else {
+						row.Status = "kept";
+						row.Reason = "the build failed at another package; this one's current build loads";
+						row.Errors.clear();
+					}
+					errorsShown = errorsShown || !row.Errors.empty();
+				}
+				else if (entry.Stale) {
+					anyFailed = true;
+					row.Status = "failed";
+					row.Reason = entry.Reason;
+					if (built) {
+						// The build records the engine in its own bin/ output; a player or tool copy that differs never matches.
+						row.Reason += "; the build succeeded, so " + Path::ToUtf8(enginePath)
+							+ " differs from the engine build output the packages link against (deploy the engine first)";
+					}
+				}
+				else {
+					row.Status = targeted ? "rebuilt" : "up to date";
+				}
+				rows.push_back(std::move(row));
+			}
+			// A failed build with nothing to attribute it to (managed-only packages, workspace generation).
+			std::vector<std::string> buildErrors;
+			if (buildFailed && !errorsShown) {
+				buildErrors = PackageBuild::FirstErrorLines(buildOutput, {}, 12);
+				if (buildErrors.empty() && !buildOutput.empty()) buildErrors.push_back(buildOutput.substr(0, 2000));
+			}
+			const double totalSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+
+			if (Options().Json) {
+				Json::Value root = Json::Value::MakeObject();
+				root.AddMember("configuration", configuration);
+				root.AddMember("engine", Path::ToUtf8(enginePath));
+				root.AddMember("engineSha256", engineSha256);
+				root.AddMember("built", built);
+				root.AddMember("buildSeconds", buildSeconds);
+				root.AddMember("seconds", totalSeconds);
+				root.AddMember("succeeded", !anyFailed);
+				Json::Value& list = root.AddMember("packages", Json::Value::MakeArray());
+				for (const Row& row : rows) {
+					Json::Value& item = list.Append(Json::Value::MakeObject());
+					item.AddMember("name", row.Name);
+					item.AddMember("status", row.Status);
+					if (!row.Reason.empty()) item.AddMember("reason", row.Reason);
+					Json::Value& errors = item.AddMember("errors", Json::Value::MakeArray());
+					for (const std::string& line : row.Errors) errors.Append(Json::Value(line));
+				}
+				Json::Value& errors = root.AddMember("buildErrors", Json::Value::MakeArray());
+				for (const std::string& line : buildErrors) errors.Append(Json::Value(line));
+				Out(Json::Stringify(root, true));
+				return anyFailed ? k_ExitFailure : k_ExitOk;
+			}
+
+			std::size_t width = 0;
+			for (const Row& row : rows) width = std::max(width, row.Name.size());
+			std::string text;
+			for (const Row& row : rows) {
+				text += row.Name + std::string(width - row.Name.size() + 2, ' ') + row.Status;
+				if (row.Status == "rebuilt") text += " (" + FormatSeconds(buildSeconds) + ")";
+				if (!row.Reason.empty()) text += ": " + row.Reason;
+				text += "\n";
+				for (const std::string& line : row.Errors) text += "    " + line + "\n";
+			}
+			if (rows.empty()) {
+				text += built ? "Package workspace " + std::string(buildFailed ? "failed to build" : "rebuilt") + " (" + FormatSeconds(buildSeconds) + ")\n"
+					: "No native project packages to build (engine packages build with the engine).\n";
+			}
+			for (const std::string& line : buildErrors) text += "    " + line + "\n";
+			if (!text.empty() && text.back() == '\n') text.pop_back();
+			Out(text);
+			return anyFailed ? k_ExitFailure : k_ExitOk;
 		}
 	}
 
 	int RunPackage(Args& args) {
 		const std::optional<std::string> action = args.Positional();
+		if (action && *action == "build") return RunPackageBuild(args);
 		const std::optional<std::string> target = args.Positional();
 		std::string error;
 		FunkeProject* project = OpenProject(args, error);
 		const bool deleteFiles = args.Flag("delete");
 		if (!args.Finish(error)) return Fail(error, k_ExitUsage);
 		if (!project) return Fail(error);
-		if (!action) return Fail("missing action: list, add, remove or refresh", k_ExitUsage);
+		if (!action) return Fail("missing action: list, add, remove, refresh or build", k_ExitUsage);
 
 		if (*action == "list") {
 			const std::vector<FunkePackageManifest> manifests = FunkePackageInstaller::EnumerateAll(project->RootDirectory);
@@ -297,7 +548,7 @@ namespace Funke::Cli {
 			Out(removed.Message);
 			return k_ExitOk;
 		}
-		return Fail("unknown action '" + *action + "' (list, add, remove, refresh)", k_ExitUsage);
+		return Fail("unknown action '" + *action + "' (list, add, remove, refresh, build)", k_ExitUsage);
 	}
 
 } // namespace Funke::Cli

@@ -86,7 +86,7 @@ namespace Funke::Cli {
 		bool Running = false;
 	};
 
-	ProjectPackages::ProjectPackages(const FunkeProject& project) {
+	ProjectPackages::ProjectPackages(const FunkeProject& project) : m_ProjectRoot(project.RootDirectory) {
 		// Listed packages and their dependencies (Funke.UI.CSharp brings Funke.UI), as PackageHost loads them.
 		const std::vector<PackageManifest> manifests = PackageHostDetail::DiscoverPackageManifests(project);
 		std::vector<std::string> wanted = project.Packages;
@@ -140,11 +140,13 @@ namespace Funke::Cli {
 	}
 
 	void ProjectPackages::NoteSkipped() const {
+		std::string projectArgument = m_ProjectRoot;
+		if (projectArgument.find(' ') != std::string::npos) projectArgument = "\"" + projectArgument + "\"";
 		for (const Skipped& skipped : m_Skipped) {
-			// The editor rebuilds stale project packages when it opens the project; engine packages build with the engine.
+			// Validation stays read-only; `funke package build` is the editor's rebuild on open without the editor.
 			const std::string fix = skipped.EnginePackage
 				? "Rebuild the engine package Pkg." + skipped.Name + ".Native with this engine."
-				: "Opening the project in the editor rebuilds its native layer against this engine.";
+				: "`funke package build --project " + projectArgument + "` rebuilds its native layer against this engine.";
 			Note("note: package " + skipped.Name + " is not loaded (" + skipped.Reason + "); its components stay unchecked. " + fix);
 		}
 	}

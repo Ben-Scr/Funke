@@ -22,7 +22,7 @@ To call it from any terminal, run it once with `setup-path`. On Windows this add
 
   | Option | Effect |
   |---|---|
-  | `--json` | Machine-readable output, for `info`, `build`, `validate`, `assets list`, `sprite`, `prefab list` and `package list` |
+  | `--json` | Machine-readable output, for `info`, `build`, `validate`, `assets list`, `sprite`, `prefab list`, `package list` and `package build` |
   | `--verbose` | Show the engine's full log |
   | `--quiet` | Hide progress lines |
 
@@ -136,7 +136,7 @@ funke schema scene --project Games\MyGame          # plus the components of that
 
 Components of optional packages (`Funke.Tilemap2D`, `Funke.Lighting2D`, `Funke.UI`, …) are covered the same way once their package is loaded. With `--project <dir>`, `funke schema scene|prefab` loads the native layers of the project's packages and their dependencies the way the editor and the player do, in a headless engine host (no window, graphics, audio, physics or scripts), and lists their components with exact keys; the component's description names its package. `funke validate` always does this for the project it checks. Without `--project` the schema covers the built-in components only, and package components are accepted as any object.
 
-A package loads only from a native build made against the running `Funke-Engine` binary, the same rule the editor applies. When there is none (never built, or built against another engine build), or its `FunkePackage_OnLoad` fails or crashes, `funke` prints one note on stderr naming the package and the reason, and that package's components stay unchecked (`validate --json` lists them under `uncheckedPackages`). Opening the project in the editor rebuilds stale project packages; packages from the engine's own `packages/` folder are rebuilt with the engine.
+A package loads only from a native build made against the running `Funke-Engine` binary, the same rule the editor applies. When there is none (never built, or built against another engine build), or its `FunkePackage_OnLoad` fails or crashes, `funke` prints one note on stderr naming the package and the reason, and that package's components stay unchecked (`validate --json` lists them under `uncheckedPackages`). `funke package build --project <dir>` (see [Building project packages](#building-project-packages)) or opening the project in the editor rebuilds stale project packages; `validate` and `schema` stay read-only and never build. Packages from the engine's own `packages/` folder are rebuilt with the engine.
 
 The schemas are plain files in a `schemas` folder next to `funke` (in a source checkout: [`Funke-CLI/schemas`](../../../Funke-CLI/schemas/)), so an editor or validator can also reference them directly. They follow the parsers: names the engine matches case-insensitively are accepted in any case, and value ranges are the ones the parser enforces. Property values of components and scripts are not static; ask the open editor with `funke editor schema --component <type>`. In a source checkout `python scripts/dev/CheckSchemas.py` validates every suite, input script and material of the repository, and `CheckSchemas.py scene|prefab <files>` checks scenes and prefabs with the schema of the built `funke` (needs the `jsonschema` package).
 
@@ -224,11 +224,34 @@ funke package add ..\Shared\MyPackage             # copy a local package into Pa
 funke package add nuget:Newtonsoft.Json@13.0.3
 funke package remove MyPackage --delete
 funke package refresh                             # regenerate Packages/FunkePackages.props
+funke package build                               # rebuild packages whose native build this engine cannot load
 ```
 
 `add` and `remove` update `project.json` **and** the generated `FunkePackages.props` that the C# project imports. Editing the `packages` list in `project.json` by hand needs an `funke package refresh` afterwards.
 
-`funke package add <Name>` resolves a bare name in this order: an engine module, a package already in `<project>/Packages/` or `<engine>/packages/`, then the [package registry](../Packages/Package-System.md). A registry install is the Package Manager's **Install** without the editor: it picks the newest release that fits this engine, adds the dependencies it needs, downloads every release through `Funke-PackageTool`, checks its SHA-256, extracts it into `Packages/`, adds the package to `project.json` and pins the releases in `packages-lock.json`. If a download, a checksum or a later step fails, the `Packages/` folder, `project.json`, the lock and the references are put back as they were and the command exits with 1. An unknown name lists similar registry names; an unreachable registry (offline) says so and names the URL. `--json` prints `{ "added", "source": "registry", "installed": [{ "name", "version", "dependency" }] }`. The packages are compiled when the editor next opens the project or by the next `funke build`, not by `add`. `FUNKE_PACKAGE_REGISTRY_URL` points the command at another registry `index.json`, for example a loopback test registry (`scripts/ci/cli_package_registry_test.py` uses one).
+`funke package add <Name>` resolves a bare name in this order: an engine module, a package already in `<project>/Packages/` or `<engine>/packages/`, then the [package registry](../Packages/Package-System.md). A registry install is the Package Manager's **Install** without the editor: it picks the newest release that fits this engine, adds the dependencies it needs, downloads every release through `Funke-PackageTool`, checks its SHA-256, extracts it into `Packages/`, adds the package to `project.json` and pins the releases in `packages-lock.json`. If a download, a checksum or a later step fails, the `Packages/` folder, `project.json`, the lock and the references are put back as they were and the command exits with 1. An unknown name lists similar registry names; an unreachable registry (offline) says so and names the URL. `--json` prints `{ "added", "source": "registry", "installed": [{ "name", "version", "dependency" }] }`. The packages are compiled by `funke package build`, when the editor next opens the project or by the next `funke build`, not by `add`. `FUNKE_PACKAGE_REGISTRY_URL` points the command at another registry `index.json`, for example a loopback test registry (`scripts/ci/cli_package_registry_test.py` uses one).
+
+### Building project packages
+
+```powershell
+funke package build --project Games\MyGame                 # rebuild what is missing or stale, else nothing
+funke package build --project Games\MyGame --force         # rebuild the whole package workspace
+funke package build --config Debug --json
+funke package build --engine Builds\Player\Funke-Engine.dll   # check against another copy of the engine
+```
+
+A package's native layer loads only into the `Funke-Engine` binary it was built against, so every engine rebuild makes the project's native packages unloadable ("package was built against a different Funke-Engine binary"). The editor rebuilds them when it opens the project; `funke package build` does the same without the editor: it checks every package in the project's `Packages/` folder that is listed in `project.json` (or a dependency of one) and has a native layer, and when any has no loadable build for this engine and configuration it regenerates the package workspace (`.funke/build/packages/`) and builds it, native and C# layers together. Packages from the engine's own `packages/` folder are built with the engine.
+
+It prints one line per package: `up to date`, `rebuilt (<time>)`, or `failed` with the reason and the first compiler or linker errors that name the package. `kept` means the build failed at another package while this one's current build still loads. The exit code is 1 when anything failed. When nothing is stale the check takes well under a second, so scripts can run it before every game start.
+
+| Option | Meaning |
+|---|---|
+| `--force` | Rebuild the package workspace even when every package is up to date |
+| `--config Debug\|Release\|Dist` | The configuration to check and build (default: the one `funke` was built in, which is what the matching player loads) |
+| `--engine <Funke-Engine.dll>` | Fingerprint this engine library instead of the one `funke` runs on, for example the copy a player folder uses |
+| `--json` | `{ "configuration", "engine", "engineSha256", "built", "buildSeconds", "seconds", "succeeded", "packages": [{ "name", "status", "reason", "errors" }], "buildErrors" }` |
+
+The build always records the engine in its build output (`bin/<config>-<platform>/Funke-Engine/`); if the library being checked is a different binary (an old player copy, an undeployed build), the packages stay stale after a successful build and the reason says so. Two `funke package build` runs on the same project wait for each other. A running editor or game of that project holds the package libraries, and the link fails until it closes.
 
 ## Editing files while the editor is open
 

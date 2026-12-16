@@ -34,6 +34,7 @@ namespace Funke::Cli {
 
 	private:
 		struct Host;
+		std::string m_ProjectRoot;
 		std::unique_ptr<Host> m_Host;
 		std::vector<std::string> m_Loaded;
 		std::vector<Skipped> m_Skipped;

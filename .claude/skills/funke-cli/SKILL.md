@@ -19,7 +19,7 @@ description: "Use the funke command-line tool: creating and inspecting projects,
 |---|---|
 | Project | the one containing the working directory (searches upward for `project.json`), or `--project <dir>` |
 | Output | results on stdout; progress, warnings and engine log on stderr |
-| `--json` | machine-readable output for `info`, `build`, `validate`, `assets list`, `sprite`, `prefab list`, `package list` and all `editor` commands |
+| `--json` | machine-readable output for `info`, `build`, `validate`, `assets list`, `sprite`, `prefab list`, `package list`, `package build` and all `editor` commands |
 | `--verbose`, `--quiet` | full engine log, or no progress lines |
 | Exit codes | 0 success, 1 failure, 2 usage error |
 
@@ -60,7 +60,7 @@ funke api show Rigidbody2D
 - Search before writing any call you have not seen in a skill or in the source. It covers the core API only, not packages such as `Funke.Tween`.
 - Validate a hand-written test suite, input script, apply batch or material against its schema before running it. The schemas reject unknown keys, which the engine's parsers would silently ignore.
 - `funke schema scene` / `prefab` list every built-in component with exactly the keys its reader accepts and their types, generated from the engine. Look a component's keys up there instead of guessing; `funke validate` warns about any other key ("has keys the engine never reads"). Package components are listed only with `--project`; without it they are accepted as any object.
-- Both load the project's native packages headlessly. A package without a build for the running engine prints `note: package X is not loaded (...); its components stay unchecked` on stderr: its keys are not checked, so open the project in the editor once (it rebuilds stale packages) and run the command again.
+- Both load the project's native packages headlessly. A package without a build for the running engine prints `note: package X is not loaded (...); its components stay unchecked` on stderr: its keys are not checked. Run `funke package build --project <root>` (it rebuilds stale packages like the editor does on open) and run the command again; `validate` and `schema` never build by themselves.
 
 ## Validate
 
@@ -134,6 +134,7 @@ funke package add Funke.Physics2D
 | `funke package add nuget:Newtonsoft.Json@13.0.3` | a NuGet package for C# scripts |
 | `funke package remove <Id> [--delete]` | removes it |
 | `funke package refresh` | regenerates `Packages/FunkePackages.props` |
+| `funke package build [--force] [--config Debug\|Release] [--json]` | rebuilds the project packages whose native layer is missing or was built against another `Funke-Engine` binary (every engine rebuild does that); prints `up to date`, `rebuilt` or `failed` with the first errors per package, exit 1 on a failure. A no-op check takes under 0.2 s. `scripts\dev\Run.ps1 -App Runtime` runs it before every run |
 
 Always change modules and packages with these commands. Editing the `packages` or `modules` list in `project.json` by hand leaves the C# project out of sync until `funke package refresh`. Never remove `Funke.Scripting.CSharp` from a project that has C# scripts.
 

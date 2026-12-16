@@ -11,8 +11,9 @@
     Every run is kept apart from parallel runs: screenshots go to
     bin-int/_agent/run/shots-<run id>/, the engine writes the run's own log to
     bin-int/_agent/run/logs/<app>-<run id>.log (FUNKE_LOG_FILE), copied to
-    run/<app>.log. Runtime runs start a private snapshot of the player folder
-    and build the game against its Funke-ScriptCore.
+    run/<app>.log. Runtime runs start a private snapshot of the player folder,
+    rebuild the project's stale native packages against its Funke-Engine.dll
+    (funke package build) and build the game against its Funke-ScriptCore.
 
 .EXAMPLE
     scripts\dev\Run.ps1                                  # Editor on the sandbox project
@@ -107,7 +108,8 @@ param(
     # Runtime only: player-data profile; -RealPrefs uses the player's real PlayerPrefs/SaveData.
     [string]$PrefsProfile = "agent",
     [switch]$RealPrefs,
-    # Runtime only: skip refreshing Packages/Funke-ScriptCore and compiling the game's scripts before the run.
+    # Runtime only: skip rebuilding stale project packages (funke package build), refreshing Packages/Funke-ScriptCore
+    # and compiling the game's scripts before the run.
     [switch]$NoCompile,
 
     # Runtime only: run the shared bin\...\Funke-Runtime folder instead of a private snapshot of it.
@@ -245,6 +247,32 @@ if ($App -ne "Launcher") {
     }
     if (-not $Project) { $Project = New-SandboxProject }
     $Project = (Resolve-Path -LiteralPath $Project).Path
+}
+
+# Every engine rebuild makes the project's native packages unloadable ("built against a different Funke-Engine
+# binary"); rebuild them against the engine the player runs. A no-op check costs about 0.2 s.
+if ($App -eq "Runtime" -and -not $NoCompile) {
+    $projectJson = Join-Path $Project "project.json"
+    $listsPackages = (Test-Path -LiteralPath $projectJson) -and
+        @((Get-Content -LiteralPath $projectJson -Raw | ConvertFrom-Json).packages | Where-Object { $_ }).Count -gt 0
+    $cli = Join-Path $repoRoot "bin\$outputFolder\Funke-CLI\funke.exe"
+    # Package workspaces always link the default bin\<Config>-windows-x86_64\Funke-Engine, never a module variant's.
+    if ($listsPackages -and $Variant) { Write-Host "[run] -Variant: project packages not checked (they build against the default engine)" }
+    elseif ($listsPackages -and (Test-Path -LiteralPath $cli)) {
+        $ErrorActionPreference = "Continue"
+        $packageOutput = & $cli package build --project $Project --config $Config --engine (Join-Path (Split-Path $exe -Parent) "Funke-Engine.dll") 2>&1
+        $packageExit = $LASTEXITCODE
+        $ErrorActionPreference = "Stop"
+        $packageLines = @($packageOutput | ForEach-Object { "$_" } | Where-Object { $_ -and $_ -notmatch '^(Building project packages|\[memory\])' })
+        if ($packageExit -ne 0) {
+            $packageLines | Select-Object -First 20 | ForEach-Object { Write-Host "[run] packages: $_" }
+            throw "Project packages failed to build (funke package build --project $Project; -NoCompile skips this step)"
+        }
+        $rebuilt = @($packageLines | Where-Object { $_ -match '\brebuilt\b' })
+        if ($rebuilt.Count -gt 0) { $rebuilt | ForEach-Object { Write-Host "[run] packages: $_" } }
+        else { Write-Host "[run] packages: $(@($packageLines | Where-Object { $_ -match 'up to date$' }).Count) native package(s) up to date" }
+    }
+    elseif ($listsPackages) { Write-Host "[run] no $cli; project packages not checked" }
 }
 
 # The runtime refuses a game whose scripts were built against an older Funke-ScriptCore, and an uncompiled edit

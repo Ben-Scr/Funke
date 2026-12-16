@@ -67,7 +67,9 @@ project "Funke-Editor-Tests"
         -- `funke schema scene` / `funke validate` key sets, checked against a loaded package's components.
         path.join(ROOT_DIR, "Funke-CLI/src/Commands/SceneSchema.cpp"),
         -- `funke test` screenshot baselines: pixel comparison and diff image.
-        path.join(ROOT_DIR, "Funke-CLI/src/Commands/ScreenshotCompare.cpp")
+        path.join(ROOT_DIR, "Funke-CLI/src/Commands/ScreenshotCompare.cpp"),
+        -- `funke package build`: which project packages are stale for an engine binary, build error extraction.
+        path.join(ROOT_DIR, "Funke-CLI/src/Commands/PackageBuild.cpp")
     }
 
     -- Reference package for the editor transaction restore contract, linked as a static package.

@@ -154,7 +154,7 @@ The runtime side is `Funke-Engine/src/Core/PackageHost.{hpp,cpp}`:
 
 - **`PackageHost::LoadAll()`** — resolves the project's package roots and dependencies, then discovers their native libraries in project package outputs, sibling development outputs and the shipped `Packages/` directory. It loads compatible libraries in dependency order and is idempotent. This runs during [startup](../Engine-Core/Startup-Processes.md), **before scene loading**, so package-defined components are registered for deserialization. Windows uses `.dll`; other desktop platforms use their shared-library extensions.
 - **`PackageHost::LoadInstalled()`** — the editor's "I just installed a package, pick it up without restarting" hook. Filters against the project allow-list first.
-- Each loaded DLL is queried for **`FunkePackage_OnLoad`** (called now) and optionally **`FunkePackage_OnUnload`** (called at shutdown). Both are plain C entry points.
+- Each loaded DLL is queried for **`FunkePackage_OnLoad`** (called now) and optionally **`FunkePackage_OnUnload`** (called at shutdown). Both are plain C entry points. A non-zero return, or a crash, in `FunkePackage_OnLoad` means the package did not initialize: its registrations are removed, `FunkePackage_OnUnload` runs (non-zero return only), the library is unloaded and `PackageHost::IsPackageLoaded` stays false. `PackageHost::GetLoadFailures()` lists such packages with the reason, as does `package.status` (`loadFailures`) in the editor.
 - **`PackageHost::UnloadAll()`** — runs `FunkePackage_OnUnload` and frees modules in reverse order at shutdown.
 
 Before loading, PackageHost reads the library's PE/ELF/Mach-O header and refuses a
@@ -175,6 +175,8 @@ output or `Bin/` prebuilt) passes this check for the running engine, the editor
 regenerates the package workspace and rebuilds it before `LoadAll()` runs. An
 engine rebuild therefore costs one package build on the next editor start
 instead of a manual rebuild (`PackageHost::FindStaleProjectNativePackages()`).
+Without an editor, `funke package build --project <dir>` runs the same check and
+rebuild ([Command-Line Tool](../Editor/Command-Line.md#building-project-packages)).
 
 This guard detects C++ ABI drift; it does not make the C++ boundary stable.
 Distribute `native` packages as source and rebuild them for each engine SDK/build.

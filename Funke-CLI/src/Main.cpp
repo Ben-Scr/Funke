@@ -281,7 +281,7 @@ funke prefab list   <scene>                        List the prefab instances and
 The scene is saved in the format it already has. Close the scene in the editor first, or let the
 editor reload it when it notices the change.)", &RunPrefab },
 
-			Command{ "package", "Add, remove and list packages and engine modules",
+			Command{ "package", "Add, remove, list and build packages and engine modules",
 R"(funke package list [--json]                packages plus the engine modules
 funke package add <name | path | git-url | nuget:Id[@version] | module>
                                            a name that is not on disk is downloaded from the package
@@ -290,7 +290,14 @@ funke package remove <name | module> [--delete]     --delete also removes Packag
                                            modules: Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D,
                                            Funke.Scripting.CSharp, Funke.Scripting.Bolt (a script language
                                            that is off never starts its runtime and stays out of exports)
-funke package refresh                      Regenerate Packages/FunkePackages.props from project.json)", &RunPackage },
+funke package refresh                      Regenerate Packages/FunkePackages.props from project.json
+funke package build [--force] [--config Release|Debug] [--engine <Funke-Engine.dll>] [--json]
+                                           rebuild the project's packages whose native layer is missing or
+                                           was built against another Funke-Engine binary (every engine
+                                           rebuild), as the editor does when it opens the project; prints
+                                           up to date / rebuilt / failed per package, exit 1 on a failure.
+                                           --force rebuilds the whole package workspace (native and C#);
+                                           --engine checks against that library instead of funke's own)", &RunPackage },
 
 			Command{ "setup-path", "Add this tool's folder to your user PATH",
 R"(funke setup-path [--remove]
