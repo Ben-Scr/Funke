@@ -118,6 +118,8 @@
 	X(Collider2D_SetFriction) \
 	X(Collider2D_GetBounciness) \
 	X(Collider2D_SetBounciness) \
+	X(Collider2D_GetContactEvents) \
+	X(Collider2D_SetContactEvents) \
 	X(Physics2D_OverlapCircle) \
 	X(Physics2D_OverlapBox) \
 	X(Physics2D_OverlapPolygon) \

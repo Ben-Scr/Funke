@@ -122,6 +122,8 @@ An over-budget property reports its name, source line, target and available budg
 
 A number is a `float`, an array of 2–4 numbers a `vec`, an `{r,g,b,a}` object a `color`, a string a texture GUID. A material without `"shader"` (or `"0"`) uses the standard PBR shader and its usual fields.
 
+The whole file format, including the standard PBR fields, is described by a JSON Schema: `funke schema material` ([material.schema.json](../../../Funke-CLI/schemas/material.schema.json)).
+
 ## What your functions get
 
 ### Built-ins (every target)

@@ -34,6 +34,9 @@ class CliBacklogTests(unittest.TestCase):
     def invoke(self, *args, expected=0):
         result = subprocess.run([str(CLI), *map(str, args)], capture_output=True,
                                 text=True, encoding="utf-8", errors="replace", timeout=90)
+        if result.returncode < 0 and SYSTEM == "macosx" and os.environ.get("GITHUB_ACTIONS"):
+            # Capture a stack trace in this temporary project before tearDown removes it.
+            subprocess.run(["lldb", "--batch", "-o", "run", "-k", "bt", "--", *result.args], timeout=120)
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result
 

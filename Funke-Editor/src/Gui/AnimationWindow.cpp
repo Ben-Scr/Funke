@@ -203,7 +203,7 @@ namespace Funke {
 			m_ClipName = ClipLabel(m_ClipGuid);
 			m_UndoStack.clear();
 			m_RedoStack.clear();
-			m_SelectedKeys.clear();
+			m_SelectedKeys.Clear();
 			m_SelectedTracks.clear();
 			m_SelectedEvent = -1;
 			m_Time = std::clamp(m_Time, 0.0f, std::max(m_Clip.Length, 0.0f));
@@ -213,7 +213,7 @@ namespace Funke {
 			// Changed outside this window (file edited, hot reload).
 			m_Clip = *clip;
 			m_LoadedPtr = clip;
-			m_SelectedKeys.clear();
+			m_SelectedKeys.Clear();
 		}
 		m_ClipLoaded = true;
 	}
@@ -241,7 +241,7 @@ namespace Funke {
 		m_RedoStack.push_back(m_Clip);
 		m_Clip = m_UndoStack.back();
 		m_UndoStack.pop_back();
-		m_SelectedKeys.clear();
+		m_SelectedKeys.Clear();
 		CommitEdit();
 	}
 
@@ -250,7 +250,7 @@ namespace Funke {
 		m_UndoStack.push_back(m_Clip);
 		m_Clip = m_RedoStack.back();
 		m_RedoStack.pop_back();
-		m_SelectedKeys.clear();
+		m_SelectedKeys.Clear();
 		CommitEdit();
 	}
 
@@ -362,7 +362,7 @@ namespace Funke {
 	}
 
 	bool AnimationWindow::IsKeySelected(int track, int key) const {
-		return std::find(m_SelectedKeys.begin(), m_SelectedKeys.end(), KeyRef{ track, key }) != m_SelectedKeys.end();
+		return m_SelectedKeys.Contains({ track, key });
 	}
 
 	bool AnimationWindow::IsTrackSelected(int track) const {
@@ -370,14 +370,7 @@ namespace Funke {
 	}
 
 	void AnimationWindow::SelectKey(int track, int key, bool additive) {
-		const KeyRef ref{ track, key };
-		const auto it = std::find(m_SelectedKeys.begin(), m_SelectedKeys.end(), ref);
-		if (additive) {
-			if (it != m_SelectedKeys.end()) m_SelectedKeys.erase(it);
-			else m_SelectedKeys.push_back(ref);
-			return;
-		}
-		if (it == m_SelectedKeys.end()) m_SelectedKeys = { ref };
+		m_SelectedKeys.Select({ track, key }, additive);
 	}
 
 	std::string AnimationWindow::TrackError(const AnimationTrack& track) const {
@@ -404,92 +397,36 @@ namespace Funke {
 	}
 
 	void AnimationWindow::SetCurveKey(AnimationTrack& track, float time, float value, PropertyType type) {
-		const bool existing = std::any_of(track.Curve.Keys.begin(), track.Curve.Keys.end(),
-			[time](const Keyframe& k) { return std::abs(k.Time - time) <= 0.0005f; });
+		const size_t previousSize = track.Curve.Keys.size();
 		const KeyInterpolation interpolation = IsSteppedType(type) ? KeyInterpolation::Step
 			: track.RotationMode == RotationInterpolation::Quaternion ? KeyInterpolation::Linear : KeyInterpolation::Bezier;
 		const int index = track.Curve.SetKey(time, value, interpolation);
-		if (!existing && track.Curve.Keys[static_cast<size_t>(index)].Interpolation == KeyInterpolation::Bezier) {
+		if (track.Curve.Keys.size() != previousSize && track.Curve.Keys[static_cast<size_t>(index)].Interpolation == KeyInterpolation::Bezier) {
 			track.Curve.SmoothTangents(index);
 		}
 	}
 
 	void AnimationWindow::SetDiscreteKey(AnimationTrack& track, float time, const std::string& value) {
-		for (DiscreteKeyframe& key : track.DiscreteKeys) {
-			if (std::abs(key.Time - time) <= 0.0005f) {
-				key.Value = value;
-				return;
-			}
+		const auto it = std::lower_bound(track.DiscreteKeys.begin(), track.DiscreteKeys.end(), time,
+			[](const DiscreteKeyframe& key, float t) { return key.Time - t < -0.0005f; });
+		if (it != track.DiscreteKeys.end() && std::abs(it->Time - time) <= 0.0005f) {
+			it->Value = value;
+			return;
 		}
-		const auto it = std::upper_bound(track.DiscreteKeys.begin(), track.DiscreteKeys.end(), time,
-			[](float t, const DiscreteKeyframe& k) { return t < k.Time; });
 		track.DiscreteKeys.insert(it, { time, value });
 	}
 
-	void AnimationWindow::SortTrackAndRemap(int trackIndex) {
-		AnimationTrack& track = m_Clip.Tracks[static_cast<size_t>(trackIndex)];
-		if (track.IsDiscrete()) {
-			std::vector<std::pair<float, bool>> marks;
-			for (size_t k = 0; k < track.DiscreteKeys.size(); ++k) marks.push_back({ track.DiscreteKeys[k].Time, IsKeySelected(trackIndex, static_cast<int>(k)) });
-			std::vector<size_t> order(track.DiscreteKeys.size());
-			for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-			std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return track.DiscreteKeys[a].Time < track.DiscreteKeys[b].Time; });
-			std::vector<DiscreteKeyframe> sorted;
-			std::erase_if(m_SelectedKeys, [trackIndex](const KeyRef& r) { return r.Track == trackIndex; });
-			for (size_t i = 0; i < order.size(); ++i) {
-				sorted.push_back(track.DiscreteKeys[order[i]]);
-				if (marks[order[i]].second) m_SelectedKeys.push_back({ trackIndex, static_cast<int>(i) });
-			}
-			track.DiscreteKeys = std::move(sorted);
-			return;
-		}
-		std::vector<size_t> order(track.Curve.Keys.size());
-		for (size_t i = 0; i < order.size(); ++i) order[i] = i;
-		std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return track.Curve.Keys[a].Time < track.Curve.Keys[b].Time; });
-		std::vector<bool> selected(order.size());
-		for (size_t i = 0; i < order.size(); ++i) selected[i] = IsKeySelected(trackIndex, static_cast<int>(i));
-		std::vector<Keyframe> sorted;
-		std::erase_if(m_SelectedKeys, [trackIndex](const KeyRef& r) { return r.Track == trackIndex; });
-		for (size_t i = 0; i < order.size(); ++i) {
-			sorted.push_back(track.Curve.Keys[order[i]]);
-			if (selected[order[i]]) m_SelectedKeys.push_back({ trackIndex, static_cast<int>(i) });
-		}
-		// Keys dragged onto the same frame merge; the moved one wins.
-		for (size_t i = 1; i < sorted.size();) {
-			if (std::abs(sorted[i].Time - sorted[i - 1].Time) <= 0.0005f) {
-				sorted.erase(sorted.begin() + static_cast<std::ptrdiff_t>(i - 1));
-				std::erase_if(m_SelectedKeys, [trackIndex](const KeyRef& r) { return r.Track == trackIndex; });
-			}
-			else {
-				++i;
-			}
-		}
-		track.Curve.Keys = std::move(sorted);
-	}
-
 	void AnimationWindow::DeleteSelection() {
-		if (m_SelectedEvent >= 0 && m_SelectedEvent < static_cast<int>(m_Clip.Events.size()) && m_SelectedKeys.empty()) {
+		if (m_SelectedEvent >= 0 && m_SelectedEvent < static_cast<int>(m_Clip.Events.size()) && m_SelectedKeys.Items().empty()) {
 			BeginEdit();
 			m_Clip.Events.erase(m_Clip.Events.begin() + m_SelectedEvent);
 			m_SelectedEvent = -1;
 			CommitEdit();
 			return;
 		}
-		if (m_SelectedKeys.empty()) return;
+		if (m_SelectedKeys.Items().empty()) return;
 		BeginEdit();
-		std::vector<KeyRef> keys = m_SelectedKeys;
-		std::sort(keys.begin(), keys.end(), [](const KeyRef& a, const KeyRef& b) { return a.Track != b.Track ? a.Track < b.Track : a.Key > b.Key; });
-		for (const KeyRef& ref : keys) {
-			if (ref.Track < 0 || ref.Track >= static_cast<int>(m_Clip.Tracks.size())) continue;
-			AnimationTrack& track = m_Clip.Tracks[static_cast<size_t>(ref.Track)];
-			if (track.IsDiscrete()) {
-				if (ref.Key < static_cast<int>(track.DiscreteKeys.size())) track.DiscreteKeys.erase(track.DiscreteKeys.begin() + ref.Key);
-			}
-			else {
-				track.Curve.RemoveKey(ref.Key);
-			}
-		}
-		m_SelectedKeys.clear();
+		m_SelectedKeys.DeleteFrom(m_Clip);
 		CommitEdit();
 	}
 
@@ -1016,7 +953,7 @@ namespace Funke {
 			else {
 				std::erase_if(m_Clip.Tracks, [&](const AnimationTrack& t) { return t.Path == removeGroupPath && t.Component == removeGroupComponent; });
 			}
-			m_SelectedKeys.clear();
+			m_SelectedKeys.Clear();
 			m_SelectedTracks.clear();
 			CommitEdit();
 		}
@@ -1194,7 +1131,7 @@ namespace Funke {
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
 			m_SelectedEvent = hovered;
 			if (hovered >= 0) {
-				m_SelectedKeys.clear();
+				m_SelectedKeys.Clear();
 				m_Drag = DragKind::Event;
 				m_DragEditStarted = false;
 				m_DragTimeOffset = m_Clip.Events[static_cast<size_t>(hovered)].Time - XToTime(mouse.x);
@@ -1390,14 +1327,14 @@ namespace Funke {
 						m_DragEditStarted = false;
 						m_DragStart = mouse;
 						m_DragOriginTimes.clear();
-						for (const KeyRef& ref : m_SelectedKeys) {
+						for (const KeyRef& ref : m_SelectedKeys.Items()) {
 							const AnimationTrack& t = m_Clip.Tracks[static_cast<size_t>(ref.Track)];
 							m_DragOriginTimes.push_back(t.IsDiscrete() ? t.DiscreteKeys[static_cast<size_t>(ref.Key)].Time : t.Curve.Keys[static_cast<size_t>(ref.Key)].Time);
 						}
 					}
 				}
 				else {
-					if (!io.KeyCtrl) m_SelectedKeys.clear();
+					if (!io.KeyCtrl) m_SelectedKeys.Clear();
 					m_Drag = DragKind::Box;
 					m_DragStart = mouse;
 				}
@@ -1426,19 +1363,17 @@ namespace Funke {
 				if (!io.KeyShift) delta = std::round(delta / FrameStep()) * FrameStep();
 				if (std::abs(mouse.x - m_DragStart.x) < 2.0f && !m_DragEditStarted) break;
 				if (!m_DragEditStarted) { BeginEdit(); m_DragEditStarted = true; }
-				for (size_t i = 0; i < m_SelectedKeys.size() && i < m_DragOriginTimes.size(); ++i) {
-					AnimationTrack& t = m_Clip.Tracks[static_cast<size_t>(m_SelectedKeys[i].Track)];
+				for (size_t i = 0; i < m_SelectedKeys.Items().size() && i < m_DragOriginTimes.size(); ++i) {
+					AnimationTrack& t = m_Clip.Tracks[static_cast<size_t>(m_SelectedKeys.Items()[i].Track)];
 					const float time = std::max(m_DragOriginTimes[i] + delta, 0.0f);
-					if (t.IsDiscrete()) t.DiscreteKeys[static_cast<size_t>(m_SelectedKeys[i].Key)].Time = time;
-					else t.Curve.Keys[static_cast<size_t>(m_SelectedKeys[i].Key)].Time = time;
+					if (t.IsDiscrete()) t.DiscreteKeys[static_cast<size_t>(m_SelectedKeys.Items()[i].Key)].Time = time;
+					else t.Curve.Keys[static_cast<size_t>(m_SelectedKeys.Items()[i].Key)].Time = time;
 				}
 				LiveEdit();
 			}
 			else {
 				if (m_DragEditStarted) {
-					std::vector<int> tracks;
-					for (const KeyRef& ref : m_SelectedKeys) if (std::find(tracks.begin(), tracks.end(), ref.Track) == tracks.end()) tracks.push_back(ref.Track);
-					for (int t : tracks) SortTrackAndRemap(t);
+					m_SelectedKeys.SortAndRemap(m_Clip);
 					CommitEdit();
 				}
 				m_Drag = DragKind::None;
@@ -1459,7 +1394,7 @@ namespace Funke {
 						const int keyCount = track.IsDiscrete() ? static_cast<int>(track.DiscreteKeys.size()) : static_cast<int>(track.Curve.Keys.size());
 						for (int k = 0; k < keyCount; ++k) {
 							const float x = TimeToX(track.IsDiscrete() ? track.DiscreteKeys[static_cast<size_t>(k)].Time : track.Curve.Keys[static_cast<size_t>(k)].Time);
-							if (x >= a.x && x <= b.x && !IsKeySelected(row.Track, k)) m_SelectedKeys.push_back({ row.Track, k });
+							if (x >= a.x && x <= b.x) m_SelectedKeys.Add({ row.Track, k });
 						}
 					}
 				}
@@ -1538,7 +1473,7 @@ namespace Funke {
 				// Tangent handles of a selected bezier key.
 				const bool outBezier = key.Interpolation == KeyInterpolation::Bezier && k + 1 < track.Curve.Keys.size();
 				const bool inBezier = k > 0 && track.Curve.Keys[k - 1].Interpolation == KeyInterpolation::Bezier;
-				if (!selected || m_SelectedKeys.size() != 1) continue;
+				if (!selected || m_SelectedKeys.Items().size() != 1) continue;
 				const ImU32 handleColor = ImGui::GetColorU32(EditorTheme::Colors::Warning());
 				if (outBezier) {
 					const ImVec2 d = tangentScreen(key.OutTangent, 1.0f);
@@ -1582,9 +1517,9 @@ namespace Funke {
 			}
 			if (ImGui::IsMouseClicked(ImGuiMouseButton_Middle)) m_Drag = DragKind::Pan;
 			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-				if (hoveredTangent != 0 && m_SelectedKeys.size() == 1) {
+				if (hoveredTangent != 0 && m_SelectedKeys.Items().size() == 1) {
 					m_Drag = hoveredTangent == 1 ? DragKind::InTangent : DragKind::OutTangent;
-					m_DragKey = m_SelectedKeys.front();
+					m_DragKey = m_SelectedKeys.Items().front();
 					m_DragEditStarted = false;
 				}
 				else if (hoveredKey.Track >= 0) {
@@ -1595,7 +1530,7 @@ namespace Funke {
 						m_DragStart = mouse;
 						m_DragOriginTimes.clear();
 						m_DragOriginValues.clear();
-						for (const KeyRef& ref : m_SelectedKeys) {
+						for (const KeyRef& ref : m_SelectedKeys.Items()) {
 							const Keyframe& key = m_Clip.Tracks[static_cast<size_t>(ref.Track)].Curve.Keys[static_cast<size_t>(ref.Key)];
 							m_DragOriginTimes.push_back(key.Time);
 							m_DragOriginValues.push_back(key.Value);
@@ -1603,7 +1538,7 @@ namespace Funke {
 					}
 				}
 				else if (!io.KeyCtrl) {
-					m_SelectedKeys.clear();
+					m_SelectedKeys.Clear();
 					m_Time = SnapTime(XToTime(mouse.x));
 				}
 			}
@@ -1633,8 +1568,8 @@ namespace Funke {
 				float dt = XToTime(mouse.x) - XToTime(m_DragStart.x);
 				if (!io.KeyShift) dt = std::round(dt / FrameStep()) * FrameStep();
 				const float dv = (m_DragStart.y - mouse.y) / pixelsPerValue;
-				for (size_t i = 0; i < m_SelectedKeys.size() && i < m_DragOriginTimes.size(); ++i) {
-					Keyframe& key = m_Clip.Tracks[static_cast<size_t>(m_SelectedKeys[i].Track)].Curve.Keys[static_cast<size_t>(m_SelectedKeys[i].Key)];
+				for (size_t i = 0; i < m_SelectedKeys.Items().size() && i < m_DragOriginTimes.size(); ++i) {
+					Keyframe& key = m_Clip.Tracks[static_cast<size_t>(m_SelectedKeys.Items()[i].Track)].Curve.Keys[static_cast<size_t>(m_SelectedKeys.Items()[i].Key)];
 					key.Time = std::max(m_DragOriginTimes[i] + dt, 0.0f);
 					key.Value = m_DragOriginValues[i] + dv;
 				}
@@ -1642,9 +1577,7 @@ namespace Funke {
 			}
 			else {
 				if (m_DragEditStarted) {
-					std::vector<int> tracks;
-					for (const KeyRef& ref : m_SelectedKeys) if (std::find(tracks.begin(), tracks.end(), ref.Track) == tracks.end()) tracks.push_back(ref.Track);
-					for (int t : tracks) SortTrackAndRemap(t);
+					m_SelectedKeys.SortAndRemap(m_Clip);
 					CommitEdit();
 				}
 				m_Drag = DragKind::None;
@@ -1692,7 +1625,7 @@ namespace Funke {
 		if (!ImGui::BeginPopup("##KeyMenu")) return;
 		auto setInterpolation = [this](KeyInterpolation interpolation, bool smooth, bool flat) {
 			BeginEdit();
-			for (const KeyRef& ref : m_SelectedKeys) {
+			for (const KeyRef& ref : m_SelectedKeys.Items()) {
 				AnimationTrack& track = m_Clip.Tracks[static_cast<size_t>(ref.Track)];
 				if (track.IsDiscrete() || ref.Key >= static_cast<int>(track.Curve.Keys.size())) continue;
 				Keyframe& key = track.Curve.Keys[static_cast<size_t>(ref.Key)];
@@ -1702,7 +1635,7 @@ namespace Funke {
 			}
 			CommitEdit();
 		};
-		ImGui::TextDisabled(m_SelectedKeys.size() == 1 ? "1 key" : "%zu keys", m_SelectedKeys.size());
+		ImGui::TextDisabled(m_SelectedKeys.Items().size() == 1 ? "1 key" : "%zu keys", m_SelectedKeys.Items().size());
 		if (ImGui::MenuItem("Smooth")) setInterpolation(KeyInterpolation::Bezier, true, false);
 		if (ImGui::MenuItem("Flat")) setInterpolation(KeyInterpolation::Bezier, false, true);
 		if (ImGui::MenuItem("Linear")) setInterpolation(KeyInterpolation::Linear, false, false);

@@ -22,7 +22,7 @@ namespace Funke::UI {
 
 	bool Canvas::Apply(Document& doc) const {
 		WidgetTree builder;
-		for (const auto& item : Items) builder.Add(item.Spec, item.Text);
+		for (const auto& item : Items) builder.Add(item.Spec, item.Text, item.AccessibleName);
 		return builder.Submit(doc) && doc.SetTheme(Palette);
 	}
 
@@ -33,7 +33,7 @@ namespace Funke::UI {
 			{ "Width", &Widget::Width }, { "Height", &Widget::Height }, { "X", &Widget::X }, { "Y", &Widget::Y },
 			{ "AlignX", &Widget::AlignX }, { "AlignY", &Widget::AlignY }, { "Padding", &Widget::Padding },
 			{ "Gap", &Widget::Gap }, { "Weight", &Widget::Weight }, { "Value", &Widget::Value },
-			{ "FontSize", &Widget::FontSize }, { "Duration", &Widget::Duration }
+			{ "FontSize", &Widget::FontSize }, { "Duration", &Widget::Duration }, { "RowHeight", &Widget::RowHeight }
 		};
 		struct ColorField { const char* Name; uint32_t Theme::* Member; };
 		constexpr ColorField k_Colors[] = {
@@ -63,6 +63,9 @@ namespace Funke::UI {
 				row.AddMember("foreground", Value(uint64_t(w.Foreground)));
 				row.AddMember("accent", Value(uint64_t(w.Accent)));
 				row.AddMember("text", Value(item.Text));
+				row.AddMember("accessibleName", Value(item.AccessibleName));
+				row.AddMember("columns", Value(uint64_t(w.Columns)));
+				row.AddMember("dragGroup", Value(uint64_t(w.DragGroup)));
 				for (const auto& f : k_Fields) row.AddMember(f.Name, Value(double(w.*f.Member)));
 				list.Append(std::move(row));
 			}
@@ -100,6 +103,9 @@ namespace Funke::UI {
 				w.Foreground = uint32_t(number("foreground"));
 				w.Accent = uint32_t(number("accent"));
 				if (auto* text = row.FindMember("text")) item.Text = text->AsStringOr();
+				if (auto* name = row.FindMember("accessibleName")) item.AccessibleName = name->AsStringOr();
+				if (row.FindMember("columns")) w.Columns = uint32_t(number("columns"));
+				w.DragGroup = uint32_t(number("dragGroup"));
 				for (const auto& f : k_Fields)
 					if (auto* v = row.FindMember(f.Name)) w.*f.Member = float(v->AsDoubleOr(w.*f.Member));
 			}
@@ -191,7 +197,7 @@ namespace Funke::UI {
 			settings.Width = canvas->Width;
 			settings.Height = canvas->Height;
 			settings.Palette = canvas->Palette;
-			for (const auto& item : canvas->Items) tree.Add(item.Spec, item.Text);
+			for (const auto& item : canvas->Items) tree.Add(item.Spec, item.Text, item.AccessibleName);
 		}
 		return EditResult::Applied;
 	}
@@ -223,8 +229,10 @@ namespace Funke::UI {
 			next.Items.reserve(widgets.size());
 			for (auto spec : widgets) {
 				auto text = labels.substr(spec.TextOffset, spec.TextLength);
+				auto name = labels.substr(spec.NameOffset, spec.NameLength);
+				spec.NameOffset = spec.NameLength = 0;
 				spec.TextOffset = spec.TextLength = 0;
-				next.Items.push_back({ spec, std::string(text) });
+				next.Items.push_back({ spec, std::string(text), std::string(name) });
 			}
 			if (current && current->Width == next.Width && current->Height == next.Height
 				&& current->Palette == next.Palette && current->Items == next.Items) return EditResult::Unchanged;

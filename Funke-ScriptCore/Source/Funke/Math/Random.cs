@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System;
 
 namespace Funke;
+/// <summary>A random sequence with its own state, for seeded or per-system randomness. <see cref="RandomHandler"/> is the shared generator for ordinary gameplay code and <see cref="ParallelRandom"/> the thread-safe one for jobs.</summary>
 public sealed class Random
 {
     private ulong state;

@@ -477,11 +477,11 @@ namespace {
 				mesh.Material = material;
 				return entity;
 			};
-			box({ 0, -0.5f, 0 }, { 1200, 1, 1200 }, false);
+			Entity receiver = box({ 0, -0.5f, 0 }, { 1200, 1, 1200 }, false);
 			// A 12 cm bar above the view: only its shadow is on screen.
 			box({ 0, 3, 0 }, { 2, 0.12f, 0.12f }, true);
 			// A custom-shaded slab 45 m out, whose shadow falls into a farther cascade.
-			box({ 0, 6, -45 }, { 12, 1, 12 }, true, m_SlabMaterial);
+			Entity slab = box({ 0, 6, -45 }, { 12, 1, 12 }, true, m_SlabMaterial);
 			// Casters spread over the whole shadow distance for the cost comparison.
 			for (int z = 0; z < 24; ++z) {
 				for (int x = -12; x < 12; ++x) box({ x * 14.0f + 60.0f, 0.5f, -20.0f - z * 14.0f }, { 1, 1, 1 }, true);
@@ -533,12 +533,39 @@ namespace {
 				Luminance centre = Measure(pixels, k_Size / 2 - 4, k_Size / 2 - 4, k_Size / 2 + 4, k_Size / 2 + 4, k_Size);
 				(cascades == 1 ? SlabSingle : SlabFour) = lit.Lit > 0.0f ? centre.Lit / lit.Lit : 1.0f;
 			}
+			// A custom vertex shader can depend on time. Once removed, the unchanged
+			// depth atlas should survive another draw, including off-camera casters.
+			CustomRedrawn = render(farView, 4, pixels) > 0;
+			auto& slabMesh = slab.GetComponent<MeshRendererComponent>();
+			slabMesh.Material = 0;
+			if (!render(farView, 4, pixels)) return;
+			const auto reference = pixels;
+			Reused = render(farView, 4, pixels) == 0 && pixels == reference;
+			receiver.GetComponent<Transform3DComponent>().Position.y -= 1.0f;
+			ReceiverReused = render(farView, 4, pixels) == 0 && pixels.size() == reference.size() && pixels != reference;
+			receiver.GetComponent<Transform3DComponent>().Position.y += 1.0f;
+			slabMesh.Color = Color(1, 0, 0, 1);
+			TintReused = render(farView, 4, pixels) == 0 && pixels.size() == reference.size() && pixels != reference;
+			slabMesh.Color = Color(1, 1, 1, 1);
+			EditsRestored = render(farView, 4, pixels) == 0 && pixels == reference;
+			slab.GetComponent<Transform3DComponent>().Position.x += 20.0f;
+			MovementUpdated = render(farView, 4, pixels) > 0 && pixels != reference;
+			slab.GetComponent<Transform3DComponent>().Position.x -= 20.0f;
+			Restored = render(farView, 4, pixels) > 0 && pixels == reference;
+			slabMesh.Mesh = PrimitiveMeshType::Sphere;
+			MeshUpdated = render(farView, 4, pixels) > 0 && pixels != reference;
+			sun.GetComponent<Transform3DComponent>().Rotation.x = -60.0f;
+			LightUpdated = render(farView, 4, pixels) > 0;
+			AtlasUpdated = render(farView, 1, pixels) > 0;
 			RenderApi::BindDefaultFramebuffer();
 			Completed = true;
 		}
 
 		bool AdapterValid = false;
 		bool Completed = false;
+		bool ReceiverReused = false, TintReused = false, EditsRestored = false;
+		bool CustomRedrawn = false, Reused = false, MovementUpdated = false, Restored = false;
+		bool MeshUpdated = false, LightUpdated = false, AtlasUpdated = false;
 		Luminance NearSingle, NearTwo, NearFour;
 		uint64_t TrianglesSingle = 0, TrianglesTwo = 0, TrianglesFour = 0;
 		// Brightness in the slab's shadow relative to lit ground.
@@ -670,7 +697,7 @@ namespace {
 			};
 			box({ 0, -0.5f, 0 }, { 40, 1, 40 }, false);
 			// Slabs halfway between light and ground, 2 m towards +z: their shadows fall around z = 4.
-			box({ -4, 2.5f, 2 }, { 1.2f, 0.2f, 1.2f }, true, m_SlabMaterial);
+			Entity spotSlab = box({ -4, 2.5f, 2 }, { 1.2f, 0.2f, 1.2f }, true, m_SlabMaterial);
 			box({ 4, 2.5f, 2 }, { 1.2f, 0.2f, 1.2f }, true);
 			Entity spotEntity = scene->CreateEmptyEntity();
 			auto& spotTransform = spotEntity.AddComponent<Transform3DComponent>();
@@ -749,6 +776,17 @@ namespace {
 			ToggledStats = renderer.GetLocalShadowStats();
 			pointEntity.RemoveComponent<DisabledTag>();
 			if (!render(Reenabled)) return;
+
+			spotSlab.GetComponent<MeshRendererComponent>().Material = 0;
+			Readings first, repeated, moved;
+			if (!render(first)) return;
+			const auto triangles = renderer.GetGeometryTotals().ShadowTriangles;
+			if (!render(repeated)) return;
+			Reused = renderer.GetGeometryTotals().ShadowTriangles == triangles
+				&& first.Spot == repeated.Spot && first.Point == repeated.Point;
+			pointEntity.GetComponent<Transform3DComponent>().Position.x += 2.0f;
+			if (!render(moved)) return;
+			LightUpdated = renderer.GetGeometryTotals().ShadowTriangles > triangles && moved.Point != first.Point;
 			RenderApi::BindDefaultFramebuffer();
 			Completed = true;
 		}
@@ -756,6 +794,7 @@ namespace {
 		bool AdapterValid = false;
 		bool Completed = false;
 		struct Readings { float Spot = 0, SpotLit = 0, Point = 0, PointLit = 0; };
+		bool Reused = false, LightUpdated = false;
 		Readings Off, On, OverBudget, Toggled, Reenabled;
 		LocalShadowStats Stats, OverBudgetStats, ToggledStats;
 		uint64_t ShadowTriangles = 0;
@@ -1583,6 +1622,16 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(RunBackgroundGpuApplication(application, name) == 0);
 	CHECK(application.AdapterValid);
 	REQUIRE(application.Completed);
+	CHECK(application.CustomRedrawn);
+	CHECK(application.ReceiverReused);
+	CHECK(application.TintReused);
+	CHECK(application.EditsRestored);
+	CHECK(application.Reused);
+	CHECK(application.MovementUpdated);
+	CHECK(application.Restored);
+	CHECK(application.MeshUpdated);
+	CHECK(application.LightUpdated);
+	CHECK(application.AtlasUpdated);
 	MESSAGE("12 cm bar, 400 m shadow distance, 2048 map: darkest shadow pixel relative to lit ground "
 		<< application.NearSingle.Darkest << " (1 map), " << application.NearTwo.Darkest << " (2 cascades), "
 		<< application.NearFour.Darkest << " (4 cascades); pixels below 80 %: " << application.NearSingle.Shadowed << " / "
@@ -1664,6 +1713,8 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(RunBackgroundGpuApplication(application, name) == 0);
 	CHECK(application.AdapterValid);
 	REQUIRE(application.Completed);
+	CHECK(application.Reused);
+	CHECK(application.LightUpdated);
 	const auto& off = application.Off;
 	const auto& on = application.On;
 	MESSAGE("ground luminance in the slab shadow / lit, shadows off: spot " << off.Spot << " / " << off.SpotLit

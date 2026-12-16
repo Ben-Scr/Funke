@@ -1,12 +1,11 @@
 #pragma once
 #include "Core/Export.hpp"
-#include "Graphics/SpriteShaderProgram.hpp"
-#include "Graphics/QuadMesh.hpp"
 #include "Graphics/Instance44.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
 #include "Gui/UICanvasDrawOrder.hpp"
 #include "Scene/EntityHandle.hpp"
 
+#include <glm/mat4x4.hpp>
 #include <cstdint>
 #include <memory>
 #include <unordered_map>
@@ -38,9 +37,6 @@ namespace Funke {
 			const std::vector<std::pair<EntityHandle, int>>& drawOrder);
 		void DrawCanvases(const Scene& scene, const glm::mat4& screenMVP,
 			const glm::mat4* worldVP, float halfW, float halfH);
-
-		SpriteShaderProgram m_SpriteShader;
-		QuadMesh m_QuadMesh;
 
 		// Owned text renderer so UI can render labels in screen-space
 		// without going through Renderer2D's world-space text pass.

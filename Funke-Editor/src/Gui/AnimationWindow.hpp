@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Animation/AnimationClip.hpp"
+#include "Gui/AnimationKeySelection.hpp"
 #include "Gui/AssetSaveDialog.hpp"
 #include "Scene/EntityHandle.hpp"
 
@@ -28,11 +29,7 @@ namespace Funke {
 		enum class ViewMode { Dopesheet, Curves };
 		enum class DragKind { None, Scrub, Keys, Box, Pan, Event, CurveKey, InTangent, OutTangent };
 
-		struct KeyRef {
-			int Track = -1;
-			int Key = -1;
-			bool operator==(const KeyRef&) const = default;
-		};
+		using KeyRef = AnimationKeySelection::KeyRef;
 
 		struct Row {
 			int Track = -1;
@@ -74,7 +71,6 @@ namespace Funke {
 		void SetDiscreteKey(AnimationTrack& track, float time, const std::string& value);
 		int FindOrAddTrack(const std::string& path, const std::string& component, const std::string& property);
 		void JumpToKey(int direction);
-		void SortTrackAndRemap(int track);
 		// Asks where to save the clip; CreateClipAt runs once the dialog answers.
 		void RequestNewClip();
 		void CreateClipAt(const std::filesystem::path& path);
@@ -134,7 +130,7 @@ namespace Funke {
 		bool m_FrameOnNextDraw = true;
 
 		// Selection and dragging
-		std::vector<KeyRef> m_SelectedKeys;
+		AnimationKeySelection m_SelectedKeys;
 		std::vector<int> m_SelectedTracks;
 		int m_SelectedEvent = -1;
 		DragKind m_Drag = DragKind::None;

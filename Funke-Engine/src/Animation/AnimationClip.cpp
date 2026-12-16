@@ -74,18 +74,17 @@ namespace Funke {
 	}
 
 	int AnimationCurve::SetKey(float time, float value, KeyInterpolation interpolation) {
-		for (size_t i = 0; i < Keys.size(); ++i) {
-			if (std::abs(Keys[i].Time - time) <= k_KeyTimeEpsilon) {
-				Keys[i].Value = value;
-				return static_cast<int>(i);
-			}
+		// Find the first key in the tolerance window, including when two keys overlap it.
+		const auto it = std::lower_bound(Keys.begin(), Keys.end(), time,
+			[](const Keyframe& key, float t) { return key.Time - t < -k_KeyTimeEpsilon; });
+		if (it != Keys.end() && std::abs(it->Time - time) <= k_KeyTimeEpsilon) {
+			it->Value = value;
+			return static_cast<int>(it - Keys.begin());
 		}
 		Keyframe key;
 		key.Time = time;
 		key.Value = value;
 		key.Interpolation = interpolation;
-		const auto it = std::upper_bound(Keys.begin(), Keys.end(), time,
-			[](float t, const Keyframe& k) { return t < k.Time; });
 		const auto inserted = Keys.insert(it, key);
 		return static_cast<int>(inserted - Keys.begin());
 	}
@@ -334,6 +333,7 @@ namespace Funke {
 	void AnimationClipLibrary::Invalidate(uint64_t guid) { Cache().Invalidate(guid); }
 	size_t AnimationClipLibrary::ReloadChangedFromDisk() { return Cache().ReloadChangedFromDisk(); }
 
+	uint64_t AnimationClipLibrary::GetRevision() { return Cache().GetRevision(); }
 	size_t AnimationClipLibrary::GetLoadedCount() { return Cache().GetLoadedCount(); }
 	void AnimationClipLibrary::Clear() { Cache().Clear(); }
 

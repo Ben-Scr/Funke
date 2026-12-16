@@ -28,8 +28,7 @@ namespace Funke {
 			if (const char* report = std::getenv("FUNKE_LAUNCHER_OPEN_REPORT")) m_AutomationOpenReport = report;
 		}
 
-		// Settings drive the splash theme + UI defaults, so load them now; the
-		// heavier registry scan is deferred to OnUpdate (runs behind the splash).
+		// Settings drive the splash theme and UI defaults.
 		m_Settings.Load();
 		if (const char* theme = std::getenv("FUNKE_LAUNCHER_THEME")) {
 			if (std::string_view(theme) == "dark") m_ThemeOverrideDark = true;
@@ -99,37 +98,67 @@ namespace Funke {
 		ImGui::Spacing();
 	}
 
-	void LauncherLayer::OnUpdate(Application& app, float dt) {
-		(void)app;
-		(void)dt;
-		// Heavy startup runs once, behind the visible splash. OnUpdate is NOT
-		// called during Initialize's pre-loop refresh passes, so by the time it
-		// fires the splash has already been presented. ValidateAll stats every
-		// project directory on disk — the bulk of launcher startup cost.
-		if (m_StartupWorkDone) {
+	void LauncherLayer::StartProjectValidation(bool reload) {
+		if (m_ProjectValidation.valid()) {
+			m_ReloadQueued |= reload;
 			return;
 		}
-		m_Registry.Load();
-		if (m_Registry.ValidateAll()) m_Registry.Save();
-		FNK_INFO_TAG("Launcher", "Funke Launcher opened ({} project(s))", m_Registry.GetProjects().size());
-		m_StartupWorkDone = true;
+		m_ValidationRevision = m_Registry.GetRevision();
+		// Copy the current revision as well as the entries. Load advances it, invalidating
+		// the view's entry pointers even if the registry file has identical contents.
+		m_ProjectValidation = std::async(std::launch::async, [registry = m_Registry, reload]() mutable {
+			if (reload) registry.Load();
+			const bool pruned = registry.ValidateAll();
+			return ProjectScan{ std::move(registry), pruned };
+		});
+	}
+
+	void LauncherLayer::OnUpdate(Application&, float) {
+		if (!m_StartupWorkDone && !m_ProjectValidation.valid()) StartProjectValidation();
+		if (!m_ProjectValidation.valid()
+			|| m_ProjectValidation.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+
+		auto scanned = m_ProjectValidation.get();
+		if (m_ReloadQueued || m_Registry.GetRevision() != m_ValidationRevision) {
+			// A later refresh needs a fresh read. Otherwise validate the newer in-memory edits.
+			const bool reload = m_ReloadQueued;
+			m_ReloadQueued = false;
+			StartProjectValidation(reload);
+			return;
+		}
+		if (scanned.Registry.GetRevision() != m_ValidationRevision) {
+			m_Registry = std::move(scanned.Registry);
+			if (scanned.Pruned) m_Registry.Save();
+			m_CreatedAtCache.clear();
+			m_EngineVersionCache.clear();
+			for (auto& [_, task] : m_ProjectSizeTasks) {
+				if (task) task->Worker.RequestStop();
+			}
+			m_ProjectSizeTasks.clear();
+		}
+		if (!m_StartupWorkDone) {
+			FNK_INFO_TAG("Launcher", "Funke Launcher opened ({} project(s))", m_Registry.GetProjects().size());
+			m_StartupWorkDone = true;
+		}
 	}
 
 	void LauncherLayer::OnPreRender(Application& app) {
+		PollProjectTemplates();
+		PumpThumbnailDecodes();
 		m_LibraryThumbnails.Pump();
 		ApplyLauncherThemeIfNeeded();
 		// MUST precede Begin/Text calls: NewFrame already ran, so scale takes effect immediately for this frame's metrics.
 		ImGui::GetIO().FontGlobalScale = GetEffectiveFontScale();
 
-		// Splash holds (static) until the deferred startup work is done, then
-		// fades. While opaque, skip building the launcher UI (registry not loaded
-		// yet); the fade draws on top via the foreground draw list.
+		// Keep the splash visible until project validation finishes.
 		if (m_Splash.IsActive()) {
 			m_Splash.Render(app, m_StartupWorkDone);
 			if (m_Splash.IsCovering()) {
 				return;
 			}
 		}
+
+		if (!m_StartupWorkDone) return;
 
 		// Stay responsive during interaction and the splash. An idle launcher wakes
 		// on native events with a 50 ms timeout for background polling.
@@ -180,6 +209,9 @@ namespace Funke {
 	}
 
 	void LauncherLayer::OnDetach(Application& app) {
+		if (m_ProjectValidation.valid()) m_ProjectValidation.wait();
+		if (m_CreationDates.valid()) m_CreationDates.wait();
+		if (m_TemplateDiscovery.valid()) m_TemplateDiscovery.wait();
 		m_LibraryThumbnails.Shutdown();
 		(void)app;
 		SaveProjectDefaults();
@@ -205,6 +237,10 @@ namespace Funke {
 		// MUST precede renderer teardown: Texture2D destructors access the WebGPU device.
 		m_Splash.Shutdown();
 		m_LogoTexture.Destroy();
+		for (auto& decode : m_ThumbnailDecodes) {
+			if (decode.Image.valid()) decode.Image.wait();
+		}
+		m_ThumbnailDecodes = {};
 		m_ProjectThumbnails.clear();
 		Icons::Shutdown();
 	}
@@ -421,6 +457,7 @@ namespace Funke {
 			const char* location = std::getenv("FUNKE_LAUNCHER_CREATE_LOCATION");
 			if (!location || !*location) return;
 			BeginCreateProject();
+			PollProjectTemplates(true);
 			std::snprintf(m_NewProjectLocation, sizeof(m_NewProjectLocation), "%s", location);
 			const ProjectTemplate* selected = GetSelectedTemplate();
 			StartCreateProjectAsync(m_NewProjectName, m_NewProjectLocation,
@@ -430,6 +467,7 @@ namespace Funke {
 		}
 		if (dialog == "edit-template" || dialog == "delete-template" || dialog == "refresh-template") {
 			RefreshProjectTemplates();
+			PollProjectTemplates(true);
 			if (m_ProjectTemplates.empty()) return;
 			// Custom templates sort last and are the only ones these dialogs are offered for.
 			const ProjectTemplate& projectTemplate = m_ProjectTemplates.back();

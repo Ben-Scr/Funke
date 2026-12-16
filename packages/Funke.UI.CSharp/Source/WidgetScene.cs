@@ -50,10 +50,11 @@ public static unsafe class WidgetScene
     }
 }
 
-public sealed class WidgetItem(Widget widget, string text = "")
+public sealed class WidgetItem(Widget widget, string text = "", string accessibleName = "")
 {
     public Widget Spec = widget;
     public string Text = text;
+    public string AccessibleName = accessibleName;
 }
 
 // No native pointers are retained. The scene and revision are checked on every commit.
@@ -106,8 +107,10 @@ public sealed unsafe class CanvasDraft
             {
                 var node = nodes[i];
                 var text = Encoding.UTF8.GetString(labels, (int)node.TextOffset, (int)node.TextLength);
+                var name = Encoding.UTF8.GetString(labels, (int)node.NameOffset, (int)node.NameLength);
                 node.TextOffset = node.TextLength = 0;
-                draft.Items.Add(new(node, text));
+                node.NameOffset = node.NameLength = 0;
+                draft.Items.Add(new(node, text, name));
             }
             return draft;
         }
@@ -116,7 +119,7 @@ public sealed unsafe class CanvasDraft
     public WidgetTree Build()
     {
         var tree = new WidgetTree();
-        foreach (var item in Items) tree.Add(item.Spec, item.Text);
+        foreach (var item in Items) tree.Add(item.Spec, item.Text, item.AccessibleName);
         return tree;
     }
 

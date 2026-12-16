@@ -1,0 +1,32 @@
+{
+  "materials": [
+    {
+      "name": "body",
+      "surface": "opaque",
+      "alpha_mode": "OPAQUE",
+      "depth_write": true,
+      "textures": [
+        { "role": "base_color", "path": "body.png", "color_space": "sRGB", "size": [1024, 1024] },
+        { "role": "normal", "path": "body_normal.png", "color_space": "linear", "size": [1024, 1024] }
+      ]
+    },
+    {
+      "name": "foliage",
+      "surface": "cutout",
+      "alpha_mode": "MASK",
+      "alpha_cutoff": 0.5,
+      "depth_write": true,
+      "textures": [
+        { "role": "base_color", "path": "foliage.png", "color_space": "sRGB", "requires_alpha": true }
+      ]
+    },
+    {
+      "name": "visor",
+      "surface": "blended",
+      "alpha_mode": "BLEND",
+      "alpha_encoding": "straight",
+      "depth_write": false,
+      "textures": []
+    }
+  ]
+}

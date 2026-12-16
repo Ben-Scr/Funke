@@ -26,6 +26,8 @@
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scripting/ScriptSystem.hpp"
+#include "Systems/TransformHierarchySystem.hpp"
+#include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -326,6 +328,55 @@ TEST_CASE("Bolt public scripting API resolves cameras and updates component sett
 	ScriptEngine::RaiseWindowResize();
 	scripts.Update(*scene);
 	CHECK(BoltScriptHost::GetFields(entity, identity).front().Value == "115");
+	scripts.OnDestroy(*scene);
+}
+#endif
+
+#if FUNKE_WITH_2D
+TEST_CASE("Bolt world writes through TransformRef keep a child under its rotated, scaled parent" * doctest::skip(std::getenv("FUNKE_TEST_BOLT_SDK") == nullptr)) {
+	struct TransformApplication : Application {
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Headless();
+			config.EnablePhysics2D = false;
+			config.EnableAudio = false;
+			config.EnablePackageHost = false;
+			config.EnableScripting = false;
+			return config;
+		}
+		void ConfigureScenes() override {
+			SceneManager::RegisterScene("Bolt transform ref").WithoutDefaultCamera2D().SetAsStartupScene();
+		}
+	} app;
+	REQUIRE(app.BeginRun());
+	const FinishHeadlessRun finish{app};
+	auto* scene = SceneManager::GetActiveScene();
+	REQUIRE(scene);
+	const auto path = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "Fixtures/BoltScripts/TransformRefParentProbe.bolt";
+	constexpr uint64_t guid = 0xAB04722026121601ull;
+	const auto identity = std::to_string(guid);
+	AssetRegistry::RegisterBuiltInAsset(Path::ToUtf8(path), guid, AssetKind::Script);
+	auto parent = scene->CreateEntity();
+	auto& parentTransform = parent.GetOrAddComponent<Transform2DComponent>();
+	parentTransform.LocalPosition = { 10.0f, 0.0f };
+	parentTransform.LocalRotation = 0.6f;
+	parentTransform.LocalScale = { 2.0f, 0.5f };
+	parentTransform.MarkDirty();
+	auto child = scene->CreateEntity();
+	child.GetOrAddComponent<Transform2DComponent>().SetPosition({ 1.0f, 0.0f });
+	child.SetParent(parent);
+	TransformHierarchySystem::Propagate(*scene);
+	child.AddComponent<ScriptComponent>().AddScript(identity, ScriptType::Bolt);
+	ScriptSystem scripts;
+	scripts.Update(*scene);
+	REQUIRE(BoltScriptHost::GetFields(child, identity).front().Value == "1");
+	TransformHierarchySystem::Propagate(*scene);
+	const auto& transform = child.GetComponent<Transform2DComponent>();
+	CHECK(transform.Position.x == doctest::Approx(12.0f).epsilon(1e-4));
+	CHECK(transform.Position.y == doctest::Approx(3.0f).epsilon(1e-4));
+	CHECK(transform.Rotation == doctest::Approx(glm::half_pi<float>()).epsilon(1e-4));
+	CHECK(transform.Scale.x == doctest::Approx(3.0f).epsilon(1e-4));
+	CHECK(transform.Scale.y == doctest::Approx(3.0f).epsilon(1e-4));
+	CHECK(transform.LocalScale.y == doctest::Approx(6.0f).epsilon(1e-4));
 	scripts.OnDestroy(*scene);
 }
 #endif

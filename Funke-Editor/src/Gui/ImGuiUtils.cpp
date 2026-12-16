@@ -1,4 +1,5 @@
 #include <pch.hpp>
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Scene/Scene.hpp"
@@ -649,7 +650,7 @@ namespace Funke::ImGuiUtils {
 		const std::string clippedLabel = Ellipsize(label ? label : "", availableLabelWidth, &truncated);
 		ImGui::TextUnformatted(clippedLabel.c_str());
 		if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", label);
+			EditorRuntime::ShowTooltip(label);
 		}
 	}
 
@@ -717,7 +718,7 @@ namespace Funke::ImGuiUtils {
 		const std::string displayText = Ellipsize(text, maxWidth, &truncated);
 		ImGui::TextUnformatted(displayText.c_str());
 		if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", text.c_str());
+			EditorRuntime::ShowTooltip(text.c_str());
 		}
 	}
 
@@ -731,7 +732,7 @@ namespace Funke::ImGuiUtils {
 		const std::string displayText = Ellipsize(text, maxWidth, &truncated);
 		ImGui::TextDisabled("%s", displayText.c_str());
 		if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", text.c_str());
+			EditorRuntime::ShowTooltip(text.c_str());
 		}
 	}
 
@@ -747,7 +748,7 @@ namespace Funke::ImGuiUtils {
 		const std::string label = displayText + "##" + (id ? std::string(id) : text);
 		const bool activated = ImGui::Selectable(label.c_str(), selected, flags, size);
 		if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", text.c_str());
+			EditorRuntime::ShowTooltip(text.c_str());
 		}
 		return activated;
 	}
@@ -764,7 +765,7 @@ namespace Funke::ImGuiUtils {
 		const std::string label = displayText + "##" + (id ? std::string(id) : text);
 		const bool activated = ImGui::MenuItem(label.c_str(), shortcut, selected, enabled);
 		if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", text.c_str());
+			EditorRuntime::ShowTooltip(text.c_str());
 		}
 		return activated;
 	}
@@ -1218,7 +1219,7 @@ namespace Funke::ImGuiUtils {
 		const ImVec2 itemMin = ImGui::GetItemRectMin();
 		const ImVec2 itemMax = ImGui::GetItemRectMax();
 		if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", text.c_str());
+			EditorRuntime::ShowTooltip(text.c_str());
 		}
 
 		const std::string iconName(EditorTheme::ComponentGlyph(icon.empty() ? ComponentIconName(text) : icon));
@@ -1353,10 +1354,10 @@ namespace Funke::ImGuiUtils {
 				&& ImGui::IsMouseHoveringRect(markerPos, ImVec2(markerPos.x + markerW, markerPos.y + titleSize));
 		}
 		if (markerHovered) {
-			ImGui::SetTooltip("Overrides the source prefab");
+			EditorRuntime::ShowTooltip("Overrides the source prefab");
 		}
 		else if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", shownLabel.c_str());
+			EditorRuntime::ShowTooltip(shownLabel.c_str());
 		}
 
 		if (ImGui::BeginPopupContextItem("ComponentContext")) {
@@ -1400,7 +1401,7 @@ namespace Funke::ImGuiUtils {
 			if (moreHovered) {
 				headerDraw->AddRectFilled(bMin, ImVec2(bMin.x + btn, bMin.y + btn),
 					ImGui::GetColorU32(ImGuiCol_ButtonHovered), ImGui::GetStyle().FrameRounding);
-				ImGui::SetTooltip("Component options");
+				EditorRuntime::ShowTooltip("Component options");
 			}
 			const ImU32 dotCol = ImGui::GetColorU32(moreHovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
 			const ImVec2 c(bMin.x + btn * 0.5f, bMin.y + btn * 0.5f);

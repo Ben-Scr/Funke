@@ -216,15 +216,42 @@ namespace Funke {
 		m_TransitionDuration = transition.Duration;
 	}
 
+	void AnimatorStateMachine::TransitionIndex::Build(const AnimatorGraph& graph) {
+		if (graph.Transitions.empty()) return;
+		// Slot zero is Any State. Prepending in reverse preserves authored priority within each source.
+		First.assign(graph.States.size() + 1, -1);
+		Next.resize(graph.Transitions.size());
+		for (size_t i = graph.Transitions.size(); i-- > 0;) {
+			const int from = graph.Transitions[i].From;
+			if (from < AnimatorTransition::k_AnyState || (from >= 0 && static_cast<size_t>(from) >= graph.States.size())) continue;
+			int& head = First[static_cast<size_t>(from + 1)];
+			Next[i] = head;
+			head = static_cast<int>(i);
+		}
+	}
+
 	void AnimatorStateMachine::Update(const AnimatorGraph& graph, std::span<const AnimatorStateClipInfo> clips, float dt) {
-		if (!m_Initialized) EnterDefault(graph);
+		UpdateInternal(graph, clips, dt, nullptr);
+	}
+
+	void AnimatorStateMachine::AdvanceCurrent(float delta) {
+		const float from = m_Current.Time;
+		m_Current.Time += delta;
 		m_Windows.clear();
-		if (m_Current.State < 0) return;
+		m_Windows.push_back({ m_Current.State, from, m_Current.Time, m_CurrentJustEntered });
+		m_CurrentJustEntered = false;
+	}
+
+	void AnimatorStateMachine::UpdateInternal(const AnimatorGraph& graph, std::span<const AnimatorStateClipInfo> clips,
+		float dt, const TransitionIndex* index) {
+		if (!m_Initialized) EnterDefault(graph);
+		if (m_Current.State < 0) {
+			m_Windows.clear();
+			return;
+		}
 
 		const float currentFrom = m_Current.Time;
-		m_Current.Time += dt * StateSpeed(graph, m_Current.State) * InfoFor(clips, m_Current.State).TimeScale;
-		m_Windows.push_back({ m_Current.State, currentFrom, m_Current.Time, m_CurrentJustEntered });
-		m_CurrentJustEntered = false;
+		AdvanceCurrent(dt * StateSpeed(graph, m_Current.State) * InfoFor(clips, m_Current.State).TimeScale);
 
 		if (m_InTransition) {
 			const float nextFrom = m_Next.Time;
@@ -241,16 +268,26 @@ namespace Funke {
 			return;
 		}
 
-		// Any State transitions win over the current state's own, as in Unity.
-		for (int pass = 0; pass < 2; ++pass) {
-			for (const AnimatorTransition& transition : graph.Transitions) {
-				const bool fromAny = transition.From == AnimatorTransition::k_AnyState;
-				if (pass == 0 ? !fromAny : transition.From != m_Current.State) continue;
-				if (transition.To < 0 || transition.To >= static_cast<int>(graph.States.size())) continue;
-				if (fromAny && transition.To == m_Current.State && !transition.CanTransitionToSelf) continue;
-				if (!TransitionReady(transition, clips, currentFrom)) continue;
-				StartTransition(transition);
-				return;
+		if (graph.Transitions.empty()) return;
+		auto tryStart = [&](const AnimatorTransition& transition) {
+			if (transition.To < 0 || transition.To >= static_cast<int>(graph.States.size())) return false;
+			if (transition.From == AnimatorTransition::k_AnyState && transition.To == m_Current.State && !transition.CanTransitionToSelf) return false;
+			if (!TransitionReady(transition, clips, currentFrom)) return false;
+			StartTransition(transition);
+			return true;
+		};
+		for (int source : { AnimatorTransition::k_AnyState, m_Current.State }) {
+			if (index) {
+				const size_t slot = source == AnimatorTransition::k_AnyState ? 0 : static_cast<size_t>(source) + 1;
+				if (slot >= index->First.size()) continue;
+				for (int i = index->First[slot]; i >= 0; i = index->Next[i]) {
+					if (tryStart(graph.Transitions[i])) return;
+				}
+			}
+			else {
+				for (const AnimatorTransition& transition : graph.Transitions) {
+					if (transition.From == source && tryStart(transition)) return;
+				}
 			}
 		}
 	}

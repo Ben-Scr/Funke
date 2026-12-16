@@ -505,7 +505,8 @@ namespace Funke {
 		EditorCamera3D m_EditorCamera3D;
 		// By name, not pointer: Play/Stop swap the Scene instance but must not reframe.
 		std::string m_EditorCamera3DFramedScene;
-		// Dev tooling (FUNKE_EDITOR_SELECT): frame the selection once the scene's own first framing is done.
+		bool m_FocusEditorViewOnSelection = false;
+		// Frame the selection after the scene's initial framing.
 		bool m_EditorCamera3DFocusSelectionPending = false;
 		// Initialised from the project's modules on first draw; the toolbar toggle flips it.
 		bool m_EditorView3D = false;
@@ -529,6 +530,7 @@ namespace Funke {
 		std::vector<SceneRecovery::PendingScene> m_PendingRecovery;
 		bool m_RecoveryChecked = false;
 		float m_RecoveryAccumulator = 0.0f;
+		bool m_RecoverySnapshotFailing = false;
 		std::string m_RecoveryError;
 		// Transforms captured on the gizmo-drag rising edge; one undo step covering
 		// the whole drag is committed on the falling edge.

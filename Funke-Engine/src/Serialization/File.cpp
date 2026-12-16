@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Serialization/StreamText.hpp"
 #include "File.hpp"
 #include "Assets/AssetBundle.hpp"
 #include <algorithm>
@@ -180,7 +181,7 @@ namespace Funke {
 			return {};
 		}
 
-		return std::string((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		return ReadStreamText(file);
 	}
 
 	std::vector<std::uint8_t> File::ReadAllBytes(const std::string& path) {

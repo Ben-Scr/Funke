@@ -1,0 +1,692 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:funke:schema:test-suite",
+  "title": "Funke test suite",
+  "description": "Suite for `funke test <suite.json>`: starts a private, muted editor, compiles the scripts, enters Play mode paused and runs the steps in order. Parsed by Funke-CLI/src/Commands/TestCommand.cpp.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "formatVersion": {
+      "const": 1
+    },
+    "project": {
+      "type": "string",
+      "description": "Project folder relative to the suite file. `--project` overrides it."
+    },
+    "scene": {
+      "type": "string",
+      "description": "Scene to play (default: the scene the editor opens)."
+    },
+    "size": {
+      "type": "string",
+      "pattern": "^[0-9]{1,5}[xX*][0-9]{1,5}$",
+      "default": "640x360",
+      "description": "Game surface WxH, each 1..16384."
+    },
+    "fixedStep": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 1000,
+      "default": 60,
+      "description": "Frames per second; every frame advances exactly 1/fixedStep seconds."
+    },
+    "timeoutSeconds": {
+      "type": "number",
+      "minimum": 1,
+      "maximum": 3600,
+      "default": 120,
+      "description": "Wall-clock budget of the whole run."
+    },
+    "strictScriptErrors": {
+      "type": "boolean",
+      "default": true,
+      "description": "Fail as soon as a script callback throws."
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    }
+  },
+  "required": [
+    "formatVersion",
+    "steps"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "inputScript": {
+      "description": "Timed keys, mouse, touch, text, gamepad, console commands, screenshots and quit for `funke run --input-script`, `Funke-Runtime --input-script=`, `funke editor input` and the `input` step of a `funke test` suite. Parsed by RunAutomation::ParseScript.",
+      "type": "object",
+      "properties": {
+        "$schema": {
+          "type": "string"
+        },
+        "fixedStep": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Frames per second (values below 1 are seconds per frame). Every frame then advances exactly that much game time."
+        },
+        "steps": {
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/inputStep"
+          }
+        }
+      },
+      "required": [
+        "steps"
+      ]
+    },
+    "inputStep": {
+      "type": "object",
+      "description": "One timed action. Needs 'frame' or 'at', and exactly one action: key, mouse (with or without button), button, touch, scroll, text, preedit, gamepad, command, screenshot, log or quit.",
+      "properties": {
+        "frame": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000000,
+          "description": "Frame at which the step fires, counted from the start of the script. Wins over 'at'."
+        },
+        "at": {
+          "description": "Game time: seconds as a number (2.5) or a string \"2.5s\", \"500ms\", or a frame \"120f\".",
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {
+              "type": "string",
+              "pattern": "^\\s*(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)\\s*(?:[sS]|[mM][sS]|[fF])?\\s*$"
+            }
+          ]
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Key name, case-insensitive: a letter or digit, F1..F12, Space, Enter, Esc, Tab, Backspace, Delete, Left, Right, Up, Down, Shift, Ctrl, Alt, Alpha0..Alpha9, KP0..KP9, PageUp, PageDown, Home, End, ..."
+        },
+        "action": {
+          "type": "string",
+          "pattern": "^(?:[pP][rR][eE][sS][sS]|[cC][lL][iI][cC][kK]|[tT][aA][pP]|[dD][oO][wW][nN]|[uU][pP]|[mM][oO][vV][eE])$",
+          "description": "press (alias click, tap; held for exactly one frame, the default), down or up. 'move' only for touch."
+        },
+        "mouse": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "[x, y] in 0..1 of the game surface, origin top-left. Without 'button' the pointer only moves."
+        },
+        "button": {
+          "type": "string",
+          "pattern": "^(?:[lL][eE][fF][tT]|[rR][iI][gG][hH][tT]|[mM][iI][dD][dD][lL][eE]|0|1|2)$",
+          "description": "Mouse button: left, right or middle. With 'mouse' it clicks there, alone it clicks at the current position."
+        },
+        "touch": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "[x, y] in 0..1 of the game surface. action: tap (default), down, move or up."
+        },
+        "finger": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Finger id for multi-touch (default 0)."
+        },
+        "scroll": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": -10000,
+              "maximum": 10000
+            },
+            {
+              "type": "number",
+              "minimum": -10000,
+              "maximum": 10000
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Mouse wheel delta [x, y]. Optional 'mouse' moves the pointer there first."
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "Committed text input (UTF-8, no NUL, at most 4096 bytes), delivered to the focused input field."
+        },
+        "preedit": {
+          "type": "string",
+          "maxLength": 4096,
+          "description": "IME composition text shown before it is committed."
+        },
+        "gamepad": {
+          "type": "object",
+          "description": "Virtual controller. Connect it first; then press buttons or set axes.",
+          "properties": {
+            "device": {
+              "const": "funke-test"
+            },
+            "index": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3,
+              "description": "Which of up to four virtual controllers (default 0)."
+            },
+            "action": {
+              "type": "string",
+              "pattern": "^(?:[cC][oO][nN][nN][eE][cC][tT]|[dD][iI][sS][cC][oO][nN][nN][eE][cC][tT]|[pP][rR][eE][sS][sS]|[cC][lL][iI][cC][kK]|[tT][aA][pP]|[dD][oO][wW][nN]|[uU][pP])$",
+              "description": "connect or disconnect; with 'button': press (default), down or up."
+            },
+            "button": {
+              "type": "string",
+              "pattern": "^(?:[aA]|[bB]|[xX]|[yY]|[lL][eE][fF][tT][bB][uU][mM][pP][eE][rR]|[rR][iI][gG][hH][tT][bB][uU][mM][pP][eE][rR]|[bB][aA][cC][kK]|[sS][tT][aA][rR][tT]|[gG][uU][iI][dD][eE]|[lL][eE][fF][tT][tT][hH][uU][mM][bB]|[rR][iI][gG][hH][tT][tT][hH][uU][mM][bB]|[dD][pP][aA][dD][uU][pP]|[dD][pP][aA][dD][rR][iI][gG][hH][tT]|[dD][pP][aA][dD][dD][oO][wW][nN]|[dD][pP][aA][dD][lL][eE][fF][tT])$",
+              "description": "Case-insensitive: A, B, X, Y, LeftBumper, RightBumper, Back, Start, Guide, LeftThumb, RightThumb, DpadUp, DpadRight, DpadDown, DpadLeft."
+            },
+            "axis": {
+              "type": "string",
+              "pattern": "^(?:[lL][eE][fF][tT][xX]|[lL][eE][fF][tT][yY]|[rR][iI][gG][hH][tT][xX]|[rR][iI][gG][hH][tT][yY]|[lL][eE][fF][tT][tT][rR][iI][gG][gG][eE][rR]|[rR][iI][gG][hH][tT][tT][rR][iI][gG][gG][eE][rR])$",
+              "description": "Case-insensitive: LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger. Needs 'value'."
+            },
+            "value": {
+              "type": "number",
+              "minimum": -1,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "device"
+          ],
+          "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "action"
+              ],
+              "properties": {
+                "action": {
+                  "pattern": "^(?:[cC][oO][nN][nN][eE][cC][tT]|[dD][iI][sS][cC][oO][nN][nN][eE][cC][tT])$"
+                }
+              }
+            },
+            {
+              "required": [
+                "button"
+              ]
+            },
+            {
+              "required": [
+                "axis",
+                "value"
+              ]
+            }
+          ]
+        },
+        "command": {
+          "type": "string",
+          "description": "Dev console line, including the project's [DevCommand]s."
+        },
+        "screenshot": {
+          "description": "File name of the PNG (without folder), or true for an automatic name.",
+          "type": [
+            "string",
+            "boolean",
+            "null"
+          ]
+        },
+        "log": {
+          "type": "string",
+          "description": "Line written to the log with the [Automation] tag."
+        },
+        "quit": {
+          "description": "Ends the run at this moment. Any value."
+        }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "frame"
+              ]
+            },
+            {
+              "required": [
+                "at"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "key"
+              ]
+            },
+            {
+              "required": [
+                "mouse"
+              ]
+            },
+            {
+              "required": [
+                "button"
+              ]
+            },
+            {
+              "required": [
+                "touch"
+              ]
+            },
+            {
+              "required": [
+                "scroll"
+              ]
+            },
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "preedit"
+              ]
+            },
+            {
+              "required": [
+                "gamepad"
+              ]
+            },
+            {
+              "required": [
+                "command"
+              ]
+            },
+            {
+              "required": [
+                "screenshot"
+              ]
+            },
+            {
+              "required": [
+                "log"
+              ]
+            },
+            {
+              "required": [
+                "quit"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "finger"
+            ]
+          },
+          "then": {
+            "required": [
+              "touch"
+            ]
+          }
+        }
+      ]
+    },
+    "condition": {
+      "type": "object",
+      "description": "What to read from the running game and what to compare it with.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "scene",
+            "scriptErrors",
+            "exists",
+            "component",
+            "property"
+          ],
+          "description": "scene: name of the open scene. scriptErrors: true while no script callback has thrown. exists: an entity exists. component: the entity has the component. property: a component or script field value."
+        },
+        "scene": {
+          "type": "string",
+          "description": "Runtime scene to look in (default: the open scene). For exists, component and property."
+        },
+        "entity": {
+          "type": "object",
+          "description": "Exactly one of id or name. A name must be unique in the scene.",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "id"
+              ]
+            },
+            {
+              "required": [
+                "name"
+              ]
+            }
+          ]
+        },
+        "component": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Serialized component name (Transform2D, TextRenderer, ...) or script:type:<ClassName> for a C# script."
+        },
+        "property": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Property path as `funke editor schema`/`inspect` report it."
+        },
+        "compare": {
+          "enum": [
+            "eq",
+            "ne",
+            "near",
+            "gt",
+            "ge",
+            "lt",
+            "le"
+          ],
+          "default": "eq"
+        },
+        "tolerance": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1000000000000.0,
+          "description": "Required for near."
+        },
+        "expected": {
+          "description": "Same JSON type as the inspected value: number, string, boolean or a numeric array for vectors. 64-bit integers and enums are decimal strings (eq/ne only)."
+        }
+      },
+      "required": [
+        "kind",
+        "expected"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "exists",
+                  "component",
+                  "property"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "entity"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "component",
+                  "property"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "component"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "property"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "required": [
+              "property"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "exists",
+                  "component",
+                  "scriptErrors"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "expected": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "scene"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "expected": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "compare": {
+                "const": "near"
+              }
+            },
+            "required": [
+              "compare"
+            ]
+          },
+          "then": {
+            "required": [
+              "tolerance"
+            ]
+          }
+        }
+      ]
+    },
+    "step": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "Checks the condition now, without advancing the game.",
+          "properties": {
+            "type": {
+              "const": "assert"
+            },
+            "condition": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "required": [
+            "type",
+            "condition"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Advances frame by frame until the condition holds. Needs exactly one game-time budget (frames or seconds) and the wall-clock timeoutSeconds.",
+          "properties": {
+            "type": {
+              "const": "waitUntil"
+            },
+            "condition": {
+              "$ref": "#/$defs/condition"
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000
+            },
+            "seconds": {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 3600
+            },
+            "timeoutSeconds": {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 3600
+            }
+          },
+          "required": [
+            "type",
+            "condition",
+            "timeoutSeconds"
+          ],
+          "additionalProperties": false,
+          "oneOf": [
+            {
+              "required": [
+                "frames"
+              ]
+            },
+            {
+              "required": [
+                "seconds"
+              ]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "description": "Runs an inline input script while the game runs, then pauses again.",
+          "properties": {
+            "type": {
+              "const": "input"
+            },
+            "script": {
+              "$ref": "#/$defs/inputScript"
+            },
+            "timeoutSeconds": {
+              "type": "number",
+              "minimum": 0.001,
+              "maximum": 3600,
+              "default": 30
+            }
+          },
+          "required": [
+            "type",
+            "script"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Saves step-<index>.png into the run folder.",
+          "properties": {
+            "type": {
+              "const": "screenshot"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Runs a dev console line, including the project's [DevCommand]s.",
+          "properties": {
+            "type": {
+              "const": "exec"
+            },
+            "command": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "type",
+            "command"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

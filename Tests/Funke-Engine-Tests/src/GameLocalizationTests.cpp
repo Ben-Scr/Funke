@@ -377,3 +377,32 @@ TEST_CASE("Localized Text key round-trips through the serializer; a missing key 
 	REQUIRE(SceneSerializer::DeserializeComponent(*scene, other.GetHandle(), "LocalizedText", Json::Value::MakeObject()));
 	CHECK(other.GetComponent<LocalizedTextComponent>().Key.empty());
 }
+
+TEST_CASE("Language discovery validates discarded translations and accepts metadata after strings") {
+	LanguageFolder folder;
+	folder.Write("first.json", R"({"strings":{"hello":"Hi","empty":"","key\"":"\uD83C\uDF0D"},"other":[{},null,-1.2e3],"m\u0065ta":{"code":"en","displayName":"English"}})");
+	folder.Write("bad-escape.json", R"({"meta":{"code":"a"},"strings":{"bad":"\uD800"}})");
+	folder.Write("bad-array.json", R"({"meta":{"code":"b"},"other":[1,]})");
+	folder.Write("trailing.json", R"({"meta":{"code":"c"},"strings":{}} trailing)");
+	folder.Write("wrong-type.json", R"([{"meta":{"code":"d"}}])");
+	folder.Write("second.json", R"({"meta":{"code":"old"},"strings":{"hello":"Bonjour"},"meta":{"code":"fr"}})");
+	REQUIRE(GameLocalization::Load(folder.Directory));
+	REQUIRE(GameLocalization::GetAvailableLanguages().size() == 2);
+	CHECK(GameLocalization::GetAvailableLanguages().front().DisplayName == "English");
+	REQUIRE(GameLocalization::SetLanguage("en"));
+	CHECK(GameLocalization::Get("hello") == "Hi");
+	CHECK(GameLocalization::Get("key\"") == "\xF0\x9F\x8C\x8D");
+	REQUIRE(GameLocalization::SetLanguage("fr"));
+	CHECK(GameLocalization::Get("hello") == "Bonjour");
+}
+
+TEST_CASE("Language metadata scans enforce member limits in discarded objects") {
+	LanguageFolder folder;
+	folder.WriteEnglishAndGerman();
+	std::string oversized = R"({"meta":{"code":"large"},"strings":{)";
+	for (int i = 0; i < 65536; ++i) oversized += R"("x":"",)";
+	oversized += R"("extra":""}})";
+	folder.Write("large.json", oversized);
+	REQUIRE(GameLocalization::Load(folder.Directory));
+	CHECK_FALSE(GameLocalization::IsLanguageAvailable("large"));
+}

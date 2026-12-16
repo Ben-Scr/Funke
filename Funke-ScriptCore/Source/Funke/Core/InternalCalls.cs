@@ -720,6 +720,8 @@ internal static unsafe class InternalCalls
     internal static void Collider2D_SetFriction(ulong id, int type, float v) => NativeCallbacks.Bindings.Collider2D_SetFriction(id, type, v);
     internal static float Collider2D_GetBounciness(ulong id, int type) => NativeCallbacks.Bindings.Collider2D_GetBounciness(id, type);
     internal static void Collider2D_SetBounciness(ulong id, int type, float v) => NativeCallbacks.Bindings.Collider2D_SetBounciness(id, type, v);
+    internal static bool Collider2D_GetContactEvents(ulong id, int type) => NativeCallbacks.Bindings.Collider2D_GetContactEvents(id, type) != 0;
+    internal static void Collider2D_SetContactEvents(ulong id, int type, bool enabled) => NativeCallbacks.Bindings.Collider2D_SetContactEvents(id, type, enabled ? 1 : 0);
 
     // ── PostProcessing2D ───────────────────────────────────────
 

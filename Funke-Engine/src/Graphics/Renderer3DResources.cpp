@@ -227,6 +227,7 @@ namespace Funke {
 	// The atlas of every cascade's map (Lighting3D::ShadowAtlasLayout).
 	wgpu::TextureView Renderer3D::GpuState::EnsureShadowMap(wgpu::Device device, uint32_t width, uint32_t height) {
 		if (ShadowView && ShadowWidth == width && ShadowHeight == height) return ShadowView;
+		PreviousShadows.Valid = false;
 		ShadowTexture = CreateShadowTexture(device, width, height, "renderer3d-shadow-map");
 		ShadowView = ShadowTexture ? ShadowTexture.CreateView() : nullptr;
 		ShadowWidth = ShadowView ? width : 0;
@@ -237,6 +238,7 @@ namespace Funke {
 	// The point/spot atlas (Lighting3D::GetLocalShadowAtlasLayout); kept while its size holds, so tiles are reused.
 	wgpu::TextureView Renderer3D::GpuState::EnsureLocalShadowMap(wgpu::Device device, uint32_t width, uint32_t height) {
 		if (LocalShadowView && LocalShadowWidth == width && LocalShadowHeight == height) return LocalShadowView;
+		PreviousShadows.Valid = false;
 		LocalShadowTexture = CreateShadowTexture(device, width, height, "renderer3d-local-shadow-map");
 		LocalShadowView = LocalShadowTexture ? LocalShadowTexture.CreateView() : nullptr;
 		LocalShadowWidth = LocalShadowView ? width : 0;
@@ -245,12 +247,14 @@ namespace Funke {
 	}
 
 	void Renderer3D::GpuState::ReleaseLocalShadowMap() {
+		PreviousShadows.Valid = false;
 		LocalShadowView = nullptr;
 		LocalShadowTexture = nullptr;
 		LocalShadowWidth = LocalShadowHeight = 0;
 	}
 
 	void Renderer3D::GpuState::ReleaseShadowMap() {
+		PreviousShadows.Valid = false;
 		ShadowView = nullptr;
 		ShadowTexture = nullptr;
 		ShadowWidth = ShadowHeight = 0;
@@ -325,11 +329,11 @@ namespace Funke {
 		if (!white) return nullptr;
 		std::array<WebGPUBackend::TextureLookup, 5> lookups;
 		std::array<uint64_t, 14> key{};
-		bool normalAvailable = false;
+		uint32_t textureMask = 0;
 		wgpu::BindGroupEntry entries[11] = {};
 		for (size_t i = 0; i < textures.size(); ++i) {
 			lookups[i] = WebGPUBackend::LookupTexture2D(textures[i]);
-			if (i == 1) normalAvailable = lookups[i].Valid;
+			if (lookups[i].Valid) textureMask |= 1u << i;
 			if (!lookups[i].Valid) lookups[i] = WebGPUBackend::LookupTexture2D(white->GetHandle());
 			if (!lookups[i].Valid) return nullptr;
 			const auto sampler = lookups[i].SceneSampler ? lookups[i].SceneSampler : lookups[i].Sampler;
@@ -341,14 +345,14 @@ namespace Funke {
 			entries[i * 2 + 1].sampler = sampler;
 		}
 		const MaterialUniforms uniforms{
-			{ material.AlphaCutoff, normalAvailable ? material.NormalScale : 0.0f, material.OcclusionStrength, 0.0f },
+			{ material.AlphaCutoff, (textureMask & 2u) ? material.NormalScale : 0.0f, material.OcclusionStrength, static_cast<float>(textureMask) },
 			{ material.LinearColorFactors ? 1.0f : 0.0f, material.DoubleSided ? 1.0f : 0.0f, DitheredShadow(material) ? 1.0f : 0.0f, 0.0f } };
 		key[10] = std::bit_cast<uint32_t>(uniforms.Params.x);
 		key[11] = std::bit_cast<uint32_t>(uniforms.Params.y);
 		key[12] = std::bit_cast<uint32_t>(uniforms.Params.z);
 		// Back-face order shares the group with StandardBinding, so it is part of the key too.
 		key[13] = (material.LinearColorFactors ? 1u : 0u) | (material.DoubleSided ? 2u : 0u)
-			| (DitheredShadow(material) ? 4u : 0u) | (BackFacesFirst(material) ? 8u : 0u);
+			| (DitheredShadow(material) ? 4u : 0u) | (BackFacesFirst(material) ? 8u : 0u) | (textureMask << 4);
 		const auto now = std::chrono::steady_clock::now();
 		if (auto it = MaterialGroups.find(key); it != MaterialGroups.end()) {
 			it->second.LastUse = now;
@@ -401,6 +405,8 @@ namespace Funke {
 				entry.Buffers.Vertices = CreateBufferWithData(device, wgpu::BufferUsage::Vertex, data.Vertices.data(), vertexBytes, "renderer3d-custom-mesh-vb");
 				entry.Buffers.Indices = CreateBufferWithData(device, wgpu::BufferUsage::Index, data.Indices.data(), indexBytes, "renderer3d-custom-mesh-ib");
 			}
+			// Runtime meshes can rewrite the same GPU buffers in place.
+			entry.Buffers.GeometryVersion = ++NextGeometryVersion;
 			entry.Buffers.IndexCount = static_cast<uint32_t>(data.Indices.size());
 			entry.Buffers.VertexCount = static_cast<uint32_t>(data.Vertices.size());
 			entry.Revision = asset.Revision;

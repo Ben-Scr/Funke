@@ -25,6 +25,7 @@ premake/generated/
 /Funke-Engine/Makefile
 /Funke-Editor/Makefile
 /Funke-EditorRuntime/Makefile
+/Funke-Tooling/Makefile
 /Funke-Launcher/Makefile
 /Funke-Runtime/Makefile
 /Funke-CLI/Makefile

@@ -89,6 +89,7 @@ namespace Funke {
 
 		bool m_Recording = false;
 		std::vector<Written> m_Written;
+		std::unordered_multimap<EntityHandle, size_t> m_WrittenByEntity;
 		std::vector<Watched> m_Watched;
 		std::vector<RecordedChange> m_Recorded;
 	};

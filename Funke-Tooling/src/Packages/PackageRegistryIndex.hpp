@@ -12,6 +12,12 @@
 
 namespace Funke {
 
+	inline constexpr const char* k_DefaultPackageRegistryUrl =
+		"https://raw.githubusercontent.com/Ben-Scr/Funke-PackageRegistry/main/index.json";
+	// The registry index the Package Manager and `funke package add` install from.
+	// FUNKE_PACKAGE_REGISTRY_URL points tests at a local registry.
+	std::string GetPackageRegistryUrl();
+
 	struct RegistryPackageVersion {
 		std::string VersionText;
 		std::optional<SemanticVersion> Version;

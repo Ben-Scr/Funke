@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include "Gui/StringTableDocument.hpp"
+#include "Gui/StringTableIndex.hpp"
 #include "Undo/AssetFileHistory.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
@@ -56,4 +57,64 @@ TEST_CASE("New language files reject traversal collisions and disappearing basel
 	CHECK_FALSE(doc.Create(files.Root / "Localization", "en", "English"));
 	REQUIRE(doc.Open(files.Path())); REQUIRE(doc.Set("key", "value")); std::filesystem::remove(files.Path());
 	CHECK_FALSE(doc.Save(files.History)); CHECK_FALSE(std::filesystem::exists(files.Path()));
+}
+
+TEST_CASE("String table rows track missing, empty, filtered and unsaved translations") {
+	Tables files;
+	const auto directory = files.Path().parent_path();
+	REQUIRE(File::WriteAllText(files.Path().string(), R"({"strings":{"play":"Play\nnow","empty":""}})"));
+	REQUIRE(File::WriteAllText((directory / "fr.json").string(), R"({"strings":{"other":"Autre","play":"Jouer"}})"));
+	StringTableDocument document;
+	REQUIRE(document.Open(files.Path()));
+	StringTableIndex index;
+	index.Scan(directory);
+	const auto& rows = index.Rows(document, "", false);
+	REQUIRE(rows.size() == 3);
+	CHECK(rows[0].Key == "empty");
+	CHECK_FALSE(rows[0].Missing);
+	CHECK(rows[1].Key == "other");
+	CHECK(rows[1].Missing);
+	CHECK(index.Total() == 3);
+	CHECK(index.Missing() == 1);
+	REQUIRE(index.Rows(document, "now", false).size() == 1);
+	CHECK(index.Rows(document, "now", true).empty());
+	REQUIRE(document.Set("other", ""));
+	CHECK(index.Rows(document, "", true).empty());
+	REQUIRE(document.Rename("play", "start"));
+	REQUIRE(index.Rows(document, "", true).size() == 1);
+	CHECK(index.Total() == 4);
+	CHECK(index.Rows(document, "", true).front().Key == "play");
+	REQUIRE(document.Remove("start"));
+	CHECK(index.Rows(document, "start", false).empty());
+	CHECK(index.Total() == 3);
+}
+
+TEST_CASE("String table scans notice preserved timestamps, diagnostics and removed languages") {
+	Tables files;
+	const auto directory = files.Path().parent_path();
+	const auto other = directory / "other.json";
+	REQUIRE(File::WriteAllText(files.Path().string(), R"({"strings":{"a":"One"}})"));
+	REQUIRE(File::WriteAllText(other.string(), R"({"meta":{"code":"en"},"strings":{"b":"Two"}})"));
+	StringTableDocument document;
+	REQUIRE(document.Open(files.Path()));
+	StringTableIndex index;
+	index.Scan(directory);
+	REQUIRE(index.Diagnostics().size() == 1);
+	REQUIRE(index.Rows(document, "", true).size() == 1);
+	CHECK(index.Rows(document, "", true).front().Key == "b");
+	const auto stamp = std::filesystem::last_write_time(other);
+	REQUIRE(File::WriteAllText(other.string(), R"({"meta":{"code":"de"},"strings":{"c":"Two"}})"));
+	std::filesystem::last_write_time(other, stamp);
+	index.Scan(directory);
+	CHECK(index.Diagnostics().empty());
+	REQUIRE(index.Rows(document, "", true).size() == 1);
+	CHECK(index.Rows(document, "", true).front().Key == "c");
+	REQUIRE(File::WriteAllText(other.string(), "{"));
+	index.Scan(directory);
+	CHECK_FALSE(index.Diagnostics().empty());
+	CHECK(index.Rows(document, "", true).empty());
+	std::filesystem::remove(other);
+	index.Scan(directory);
+	CHECK(index.Diagnostics().empty());
+	CHECK(index.Files().size() == 1);
 }

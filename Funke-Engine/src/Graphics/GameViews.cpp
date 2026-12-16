@@ -43,6 +43,7 @@ namespace Funke::GameViews {
 			std::array<Target, k_MaxViews> Targets;
 		};
 		std::unique_ptr<Resources> s_Resources;
+		const OutputMapping* s_Output = nullptr;
 
 		std::vector<View> Collect(const Scenes& scenes, bool include2D, bool include3D) {
 			std::vector<View> views;
@@ -103,6 +104,8 @@ namespace Funke::GameViews {
 		}
 #endif
 	}
+
+	const OutputMapping* CurrentOutput() { return s_Output; }
 
 	const Framebuffer* GetTarget(const Scene& scene, EntityHandle camera) {
 		if (s_Resources && camera != entt::null) {
@@ -238,7 +241,15 @@ namespace Funke::GameViews {
 			if (!view.Is3D) DrawSprites(scenes, *sprites, view, aspect);
 #endif
 #if FUNKE_WITH_3D
-			if (view.Is3D) DrawMeshes(scenes, *meshes, view, aspect, clear);
+			if (view.Is3D) {
+				const OutputMapping mapping{ view.CameraId, destination || view.Output.Target == CameraTarget::Texture
+					? CameraPixels{} : CameraPixels{ x + rect.X, y + rect.Y, rect.Width, rect.Height } };
+				struct RestoreOutput {
+					const OutputMapping* Previous;
+					~RestoreOutput() { s_Output = Previous; }
+				} restore{ std::exchange(s_Output, &mapping) };
+				DrawMeshes(scenes, *meshes, view, aspect, clear);
+			}
 #endif
 			// Submit before another camera can rewrite shared uniforms, shadow maps or effect intermediates.
 			WebGPUBackend::RestoreBoundTarget(caller);

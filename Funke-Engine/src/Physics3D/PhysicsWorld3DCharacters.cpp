@@ -138,8 +138,9 @@ namespace Funke {
 			if (created) {
 				record.ResetInterpolation(worldPosition);
 			}
-			else if (!Near(worldPosition, record.LastWorldPosition) && !(record.Presented && Near(worldPosition, record.PresentedPosition))) {
+			else if (!SamePosition(worldPosition, record.LastWorldPosition) && !(record.Presented && SamePosition(worldPosition, record.PresentedPosition))) {
 				// Moved by a script, the inspector or a parent: teleport without a sweep.
+				++SyncStats.ExternalPoseChanges;
 				record.Character->SetPosition(JPH::RVec3(ToJolt(worldPosition)));
 				record.ResetInterpolation(worldPosition);
 			}
@@ -213,7 +214,10 @@ namespace Funke {
 			if (!transform) continue;
 			const Vec3 world = transform->GetWorldPosition();
 			// A script moved it since the last step: show that, don't blend over it.
-			if (!Near(world, record.LastWorldPosition) && !(record.Presented && Near(world, record.PresentedPosition))) continue;
+			if (!SamePosition(world, record.LastWorldPosition) && !(record.Presented && SamePosition(world, record.PresentedPosition))) {
+				++SyncStats.PresentSkips;
+				continue;
+			}
 			SetWorldPosition(registry, entity, *transform, glm::mix(record.PreviousPosition, record.CurrentPosition, alpha));
 			record.PresentedPosition = transform->GetWorldPosition();
 			record.Presented = true;

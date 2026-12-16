@@ -1,4 +1,5 @@
 #include <pch.hpp>
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/PrefabInspector.hpp"
 #include "Scripting/ScriptAttachment.hpp"
 #include "Gui/PrefabVariantState.hpp"
@@ -99,8 +100,8 @@ namespace Funke {
 		// clipboard / copy / paste / reset (those can come in v2).
 		const auto* variant = m_PrefabScene->GetRegistry().ctx().find<VariantEditState>();
 		const Json::Value* baseEntity = variant ? variant->EditableBase.FindMember("Entity") : nullptr;
-		const Json::Value currentSource = variant ? SceneSerializer::SerializePrefabSource(*m_PrefabScene, m_RootEntity) : Json::Value();
-		const auto* currentEntity = currentSource.FindMember("Entity");
+		const Json::Value currentSource = variant ? Detail::SerializePrefabSourceRoot(*m_PrefabScene, m_RootEntity) : Json::Value();
+		const auto* currentEntity = variant ? &currentSource : nullptr;
 		if (variant) {
 			const std::string baseName = std::filesystem::path(AssetRegistry::ResolvePath(variant->BaseGuid)).filename().string();
 			ImGui::Text("Base: %s", baseName.c_str());
@@ -161,7 +162,7 @@ namespace Funke {
 						else pendingRemoval = typeId;
 						m_PrefabScene->MarkDirty();
 					}
-					if (ImGui::IsItemHovered()) ImGui::SetTooltip("Reset this component to the base prefab");
+					if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Reset this component to the base prefab");
 					ImGui::PopID();
 				}
 			}
@@ -189,7 +190,7 @@ namespace Funke {
 			ImGui::Text("%s: removed locally", EditorScriptDiscovery::TypeDisplayName(info.displayName).c_str()); ImGui::SameLine();
 			if (EditorUI::IconTextButton("reset", "Restore")
 				&& ResetPrefabVariantComponent(*m_PrefabScene, m_RootEntity, key)) m_PrefabScene->MarkDirty();
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Restore inherited component");
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Restore inherited component");
 			ImGui::PopID();
 		});
 

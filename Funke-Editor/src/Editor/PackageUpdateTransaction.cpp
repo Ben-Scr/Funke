@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <unordered_set>
 
 namespace Funke {
 
@@ -95,13 +96,14 @@ namespace Funke {
 			if (ec) problems.push_back("could not remove " + Path::ToUtf8(directory.Path) + ": " + ec.message());
 			return;
 		}
+		std::unordered_set<std::filesystem::path> original;
+		original.reserve(directory.Files.size());
+		for (const auto& file : directory.Files) original.insert(file.Path);
 		std::vector<std::filesystem::path> appeared;
 		for (const auto& entry : std::filesystem::recursive_directory_iterator(directory.Path, ec)) {
 			std::error_code typeError;
 			if (!entry.is_regular_file(typeError)) continue;
-			const bool known = std::any_of(directory.Files.begin(), directory.Files.end(),
-				[&](const CapturedFile& file) { return file.Path == entry.path(); });
-			if (!known) appeared.push_back(entry.path());
+			if (!original.contains(entry.path())) appeared.push_back(entry.path());
 		}
 		for (const std::filesystem::path& path : appeared) RestoreFile({ path, std::nullopt }, problems);
 		for (const CapturedFile& file : directory.Files) RestoreFile(file, problems);

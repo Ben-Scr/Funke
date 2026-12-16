@@ -4,6 +4,7 @@
 #include "Serialization/Path.hpp"
 #include "Utils/Process.hpp"
 #include <fstream>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
 
@@ -246,28 +247,33 @@ artifacts/
 					throw std::runtime_error("Could not save the project company: " + project.ProjectFilePath);
 				}
 
-				// Keep the isolated package workspace ready for source packages.
-				updateProgress(0.55f, "Preparing package workspace...");
-				ProjectTooling::RegenerateResult regen = ProjectTooling::RegeneratePackageWorkspaceForProject(project.RootDirectory);
-				if (!regen.Succeeded && regen.ExitCode != -1) {
-					FNK_WARN_TAG("Launcher", "Package workspace generation returned non-zero ({}); continuing anyway.", regen.ExitCode);
+				// With no packages Premake would generate only an empty utility target.
+				if (!project.Packages.empty()) {
+					updateProgress(0.55f, "Preparing package workspace...");
+					ProjectTooling::RegenerateResult regen = ProjectTooling::RegeneratePackageWorkspaceForProject(project.RootDirectory);
+					if (!regen.Succeeded && regen.ExitCode != -1) {
+						FNK_WARN_TAG("Launcher", "Package workspace generation returned non-zero ({}); continuing anyway.", regen.ExitCode);
+					}
 				}
 
-				// Package MSBuild step removed: Funke.sln is engine-only; cloud-installed packages arrive as prebuilt DLLs via FunkePackageInstaller.
-				updateProgress(0.86f, "Compiling starter scripts...");
-				const std::string buildConfiguration = FunkeProject::GetActiveBuildConfiguration();
-				Process::Result buildResult = Process::Run({
-					"dotnet",
-					"build",
-					project.CsprojPath,
-					"-c", buildConfiguration,
-					"--nologo",
-					"-v", "q",
-					"-nodeReuse:false",
-					"-p:UseSharedCompilation=false",
-					"-nowarn:CS8632",
-					"-p:DefineConstants=" + FunkeProject::BuildManagedDefineConstants("FUNKE_EDITOR")
-					}, {}, std::chrono::minutes(5));
+				// Even a Bolt-only template gets a generated .csproj.
+				std::optional<Process::Result> buildResult;
+				if (project.HasModule(EngineModules::k_IdCSharp)) {
+					updateProgress(0.86f, "Compiling starter scripts...");
+					const std::string buildConfiguration = FunkeProject::GetActiveBuildConfiguration();
+					buildResult = Process::Run({
+						"dotnet",
+						"build",
+						project.CsprojPath,
+						"-c", buildConfiguration,
+						"--nologo",
+						"-v", "q",
+						"-nodeReuse:false",
+						"-p:UseSharedCompilation=false",
+						"-nowarn:CS8632",
+						"-p:DefineConstants=" + FunkeProject::BuildManagedDefineConstants("FUNKE_EDITOR")
+						}, {}, std::chrono::minutes(5));
+				}
 
 				if (initializeGit) {
 					updateProgress(0.95f, "Initializing Git repository...");
@@ -281,10 +287,10 @@ artifacts/
 
 				std::scoped_lock lock(m_CreateTask.Mutex);
 				m_CreateTask.CreatedProject = project;
-				m_CreateTask.BuildExitCode = buildResult.ExitCode;
-				m_CreateTask.InitialBuildSucceeded = buildResult.Succeeded();
+				m_CreateTask.BuildExitCode = buildResult ? buildResult->ExitCode : 0;
+				m_CreateTask.InitialBuildSucceeded = !buildResult || buildResult->Succeeded();
 				m_CreateTask.Progress = 1.0f;
-				m_CreateTask.Stage = buildResult.Succeeded()
+				m_CreateTask.Stage = m_CreateTask.InitialBuildSucceeded
 					? "Project ready."
 					: "Project ready. Initial script build failed.";
 				m_CreateTask.Finished = true;

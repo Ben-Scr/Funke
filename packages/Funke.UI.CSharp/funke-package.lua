@@ -6,7 +6,7 @@
 
 return {
     name        = "Funke.UI.CSharp",
-    version     = "0.4.0",
+    version     = "0.8.0",
     description = "Declarative C# widgets and batched bindings for Funke.UI.",
     engine      = ">=2026.1.0",
     moduleRequirementsVersion = 2,
@@ -18,5 +18,5 @@ return {
         },
     },
 
-    dependencies = { "Funke.UI@^0.4.0" },
+    dependencies = { "Funke.UI@^0.8.0" },
 }

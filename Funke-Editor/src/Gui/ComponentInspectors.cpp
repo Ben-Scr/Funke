@@ -1,4 +1,5 @@
 #include <pch.hpp>
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/ComponentInspectors.hpp"
 
 #include "Assets/AssetRegistry.hpp"
@@ -654,7 +655,7 @@ namespace Funke {
                 InspectorUndoRecorder::CaptureAfter(entities, assignment);
                 ImGuiUtils::MarkSelectionDirty(entities);
             }
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Create editable material and PNG copies. Existing files and slot overrides are kept; clear a slot to return to the imported material.");
+            if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Create editable material and PNG copies. Existing files and slot overrides are kept; clear a slot to return to the imported material.");
         }
     }
 
@@ -1317,7 +1318,7 @@ namespace Funke {
 					});
 				}
 				if (truncatedTarget && ImGui::IsItemHovered()) {
-					ImGui::SetTooltip("%s", targetLabel.c_str());
+					EditorRuntime::ShowTooltip(targetLabel.c_str());
 				}
 				ImGui::SameLine(0.0f, spacing);
 
@@ -1432,7 +1433,7 @@ namespace Funke {
 						});
 					}
 					if (truncatedArg && ImGui::IsItemHovered()) {
-						ImGui::SetTooltip("%s", argLabel.c_str());
+						EditorRuntime::ShowTooltip(argLabel.c_str());
 					}
 				}
 				else {

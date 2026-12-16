@@ -581,17 +581,8 @@ namespace Funke {
 	void RenderApi::EnableScissorTest()  { g_ScissorActive = (g_ScissorW > 0 && g_ScissorH > 0); }
 	void RenderApi::DisableScissorTest() { g_ScissorActive = false; }
 
-	void RenderApi::EnableDepthTest()                            { /* per-pipeline via DepthStencilState; Stage 2 */ }
-	void RenderApi::DisableDepthTest()                           { /* per-pipeline via DepthStencilState; Stage 2 */ }
-	void RenderApi::SetCullMode(CullMode /*mode*/)               { /* per-pipeline via PrimitiveState::cullMode; Stage 2 */ }
-	void RenderApi::SetBlendMode(BlendMode /*mode*/)             { /* per-pipeline via BlendState; Stage 2 */ }
-	void RenderApi::SetBlendingEnabled(bool /*enabled*/)         { /* per-pipeline via ColorTargetState::blend; Stage 2 */ }
 	void RenderApi::SetPolygonMode(PolygonMode mode)             { g_PolygonMode = mode; }
 	PolygonMode RenderApi::GetPolygonMode()                     { return g_PolygonMode; }
-	void RenderApi::SetLineWidth(float /*width*/)                { /* WebGPU has no wide-lines feature — gpu-side wide lines or fat-line geometry shader in Stage 2 */ }
-	void RenderApi::SetColorMask(bool /*r*/, bool /*g*/, bool /*b*/, bool /*a*/) {
-		// Per-pipeline via ColorTargetState::writeMask; Stage 2.
-	}
 
 	void RenderApi::BindFramebuffer(const Framebuffer& fbo) {
 		const uint32_t backendId = fbo.GetBackendId();

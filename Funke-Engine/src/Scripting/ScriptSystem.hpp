@@ -73,6 +73,11 @@ namespace Funke {
 
 		static NativeScriptHost& GetNativeHost();
 
+		// The message of a native attachment that threw and stays down until the scripts are rebuilt; nullptr otherwise.
+		static const std::string* GetNativeScriptFault(const ScriptInstance& instance);
+		// Lifts that state so the next Update creates the instance again and runs Start once more.
+		static bool RetryNativeScript(Entity entity, size_t index);
+
 		// For dispatch-style hosts (ScriptLanguageHost defaults): OnDestroy for every instance of `host` in the scene,
 		// and Enable for its instances on a freshly instantiated subtree.
 		static void DispatchSceneTeardown(ScriptLanguageHost& host, Scene& scene);

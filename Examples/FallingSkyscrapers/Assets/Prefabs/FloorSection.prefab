@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "Floor section",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 90,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "customMesh": "7202343986980422809",
+        "castShadows": true
+      },
+      "Rigidbody3D": {
+        "type": 2,
+        "mass": 60,
+        "angularDrag": 0.07
+      },
+      "BoxCollider3D": {
+        "size": {
+          "x": 2.44,
+          "y": 2.77,
+          "z": 3.26
+        },
+        "friction": 0.18
+      },
+      "Scripts": [
+        {
+          "className": "SinkingFloors",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "SinkingFloors": [
+          {
+            "name": "WaterY",
+            "type": "float",
+            "value": "-4.25"
+          },
+          {
+            "name": "Plunge",
+            "type": "audio",
+            "value": "10623317098946112350"
+          },
+          {
+            "name": "Foam",
+            "type": "component:ParticleSystem3D",
+            "value": "1002:ParticleSystem3D"
+          }
+        ]
+      }
+    },
+    {
+      "uuid": "1002",
+      "name": "Foam",
+      "parentUuid": "1001",
+      "Transform3D": {
+        "posX": 0.0,
+        "posY": 0.0,
+        "posZ": 0.0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "ParticleSystem3D": {
+        "playOnAwake": false,
+        "emitOverTime": 0,
+        "simulationSpace": 1,
+        "maxParticles": 40,
+        "shape": 1,
+        "radius": 1.15,
+        "color": {
+          "r": 0.5373,
+          "g": 0.9176,
+          "b": 0.8627,
+          "a": 1.0
+        },
+        "speed": 5.8,
+        "size": 0.21,
+        "lifetime": 0.88,
+        "speedVariation": 0.32,
+        "sizeVariation": 0.6,
+        "useGravity": true,
+        "renderMode": 2,
+        "particleMesh": "16907016765183407914",
+        "colorOverLifetimeEnabled": true,
+        "colorOverLifetimeAlphaKeys": [
+          {
+            "t": 0,
+            "a": 1
+          },
+          {
+            "t": 1,
+            "a": 0
+          }
+        ]
+      }
+    }
+  ]
+}

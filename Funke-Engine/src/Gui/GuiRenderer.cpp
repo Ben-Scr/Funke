@@ -28,6 +28,7 @@
 #include "Core/Time.hpp"
 #include "Core/Window.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/GameViewsInternal.hpp"
 #include "Graphics/Instance44.hpp"
 #include "Graphics/QuadVisibility.hpp"
 #include "Graphics/SpriteResources.hpp"
@@ -38,6 +39,7 @@
 #include "Graphics/Text/FontManager.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
 #include "Graphics/Text/TextLayout.hpp"
+#include "Graphics/Text/TextSelection.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
 #include "Gui/InputFieldEditing.hpp"
 #include "Graphics/TextureManager.hpp"
@@ -70,6 +72,13 @@ namespace Funke {
 
 	namespace {
 		std::unordered_map<const Scene*, std::vector<ScreenOverlay*>> s_Overlays;
+		ScreenOverlay::PresentationCallback s_Present = nullptr;
+		std::vector<OverlayPresentation> s_Passes;
+	}
+
+	void ScreenOverlay::SetPresentationCallback(PresentationCallback callback) {
+		s_Passes.clear();
+		s_Present = callback;
 	}
 
 	bool ScreenOverlay::Attach(const Scene& scene, ScreenOverlay& overlay) {
@@ -83,6 +92,7 @@ namespace Funke {
 	}
 
 	void ScreenOverlay::Detach(const Scene& scene, ScreenOverlay& overlay) {
+		std::erase_if(s_Passes, [&](const auto& pass) { return pass.Layer == &overlay; });
 		auto it = s_Overlays.find(&scene);
 		if (it == s_Overlays.end()) return;
 		std::erase(it->second, &overlay);
@@ -583,7 +593,9 @@ namespace Funke {
 		SceneManager::ForeachLoadedScene([&](const Scene& scene) { RenderScene(scene, renderWorld); });
 	}
 	void GuiRenderer::EndFrame() {
-		// No-op — Present() flushes from Window::SwapBuffers.
+		if (!s_Present || Application::IsEditor()) return;
+		s_Present(s_Passes);
+		s_Passes.clear();
 	}
 
 	float GuiRenderer::ComputeWorldUIPixelScale() {
@@ -1186,10 +1198,7 @@ namespace Funke {
 					return firstCenterY - static_cast<float>(lineIdx) * lineHeight;
 				};
 				// Left edge of a line as drawn (after alignment and scroll).
-				auto lineLeftX = [&](int lineIdx) {
-					const auto [ls, le] = lines[lineIdx];
-					const float lineW = TextShaping::MeasureRange(*layout.FontPtr, field.Text, static_cast<size_t>(ls),
-						static_cast<size_t>(le), layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
+				auto lineLeftX = [&](float lineW) {
 					float shift = 0.0f;
 					if (layout.Align == TextAlignment::Center) shift = -lineW * 0.5f;
 					else if (layout.Align == TextAlignment::Right) shift = -lineW;
@@ -1198,7 +1207,9 @@ namespace Funke {
 				// Absolute X of the caret at a global byte offset that lies within `lineIdx` (bidi-aware).
 				auto byteToAbsX = [&](int lineIdx, int byte) {
 					const auto [ls, le] = lines[lineIdx];
-					return lineLeftX(lineIdx) + TextShaping::CaretX(*layout.FontPtr, field.Text,
+					const float width = TextShaping::MeasureRange(*layout.FontPtr, field.Text, static_cast<size_t>(ls),
+						static_cast<size_t>(le), layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
+					return lineLeftX(width) + TextShaping::CaretX(*layout.FontPtr, field.Text,
 						{ static_cast<size_t>(ls), static_cast<size_t>(le) }, static_cast<size_t>(std::clamp(byte, ls, le)),
 						layout.LetterSpacing, layout.Bold, layout.Direction) * layout.Scale;
 				};
@@ -1206,6 +1217,8 @@ namespace Funke {
 				if (hasSelection) {
 					const int lo = std::min(field.SelectionAnchorBytePos, field.CaretBytePos);
 					const int hi = std::max(field.SelectionAnchorBytePos, field.CaretBytePos);
+					const TextShaping::SelectionMetrics metrics(*layout.FontPtr, field.Text, layout.LetterSpacing,
+						layout.Bold, layout.Direction);
 					std::vector<std::pair<float, float>> spans;
 					for (int li = 0; li < static_cast<int>(lines.size()); ++li) {
 						const auto [ls, le] = lines[li];
@@ -1214,17 +1227,19 @@ namespace Funke {
 						const bool spansNewline = hi > le; // selection continues onto the next line
 						if (a > b) continue;
 						if (a == b && !spansNewline) continue;
-						const float left = lineLeftX(li);
-						TextShaping::SelectionSpans(*layout.FontPtr, field.Text, { static_cast<size_t>(ls), static_cast<size_t>(le) },
-							static_cast<size_t>(a), static_cast<size_t>(b), layout.LetterSpacing, layout.Bold, layout.Direction, spans);
-						std::vector<std::pair<float, float>> rects;
-						for (const auto& [x0, x1] : spans) rects.emplace_back(left + x0 * layout.Scale, left + x1 * layout.Scale);
+						const auto line = metrics.Measure({ static_cast<size_t>(ls), static_cast<size_t>(le) },
+							static_cast<size_t>(a), static_cast<size_t>(b), spans);
+						const float left = lineLeftX(line.Width * layout.Scale);
+						for (auto& [x0, x1] : spans) {
+							x0 = left + x0 * layout.Scale;
+							x1 = left + x1 * layout.Scale;
+						}
 						// The line break is selected too: a small nub where the line ends in reading order.
 						if (spansNewline) {
-							const float end = byteToAbsX(li, le);
-							rects.emplace_back(end, end + std::max(2.0f, layout.FontSize * 0.25f));
+							const float end = left + line.EndCaretX * layout.Scale;
+							spans.emplace_back(end, end + std::max(2.0f, layout.FontSize * 0.25f));
 						}
-						for (const auto& [xA, xB] : rects) {
+						for (const auto& [xA, xB] : spans) {
 							const float selW = std::max(0.0f, xB - xA);
 							if (selW <= 0.0f) continue;
 							const Vec2 selCenter{ xA + selW * 0.5f, lineCenterY(li) };
@@ -1345,7 +1360,16 @@ namespace Funke {
 				return a.DrawIndex < b.DrawIndex;
 			});
 
-		if (overlay) overlay->Paint(2 * halfW, 2 * halfH, m_InstancesScratch, m_TextScratch);
+		if (overlay) {
+			overlay->Paint(2 * halfW, 2 * halfH, m_InstancesScratch, m_TextScratch);
+			if (s_Present && !Application::IsEditor()) {
+				const auto* output = GameViews::CurrentOutput();
+				const auto area = output ? output->Window : CameraPixels{
+					int(viewportX), int(viewportY), int(viewportWidth), int(viewportHeight) };
+				if (area.Width > 0 && area.Height > 0)
+					s_Passes.push_back({ overlay, mvp, output ? output->Camera : 0, area.X, area.Y, area.Width, area.Height });
+			}
+		}
 		if (m_InstancesScratch.empty() && m_TextScratch.empty()) {
 			return;
 		}

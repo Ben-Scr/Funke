@@ -23,6 +23,7 @@
             "id": 2,
             "parent": 1,
             "kind": 12,
+            "accessibleName": "Player profile",
             "Height": 44,
             "FontSize": 25,
             "text": "<b>Native</b> <color=#66DDAB>canvas</color>"
@@ -31,6 +32,7 @@
             "id": 3,
             "parent": 1,
             "kind": 13,
+            "accessibleName": "Biography",
             "Height": 116,
             "text": "Player one\nAdd a short bio.",
             "options": 32
@@ -107,6 +109,7 @@
             "id": 3,
             "parent": 1,
             "kind": 8,
+            "accessibleName": "World toggle",
             "Height": 65
           }
         ]

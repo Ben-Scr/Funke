@@ -267,7 +267,6 @@ namespace Funke {
 
 			const PolygonMode previousPolygonMode = RenderApi::GetPolygonMode();
 			RenderApi::SetPolygonMode(PolygonMode::Filled);
-			RenderApi::SetColorMask(true, true, true, true);
 			RenderApi::BindFramebuffer(fbo);
 			RenderApi::SetViewport(0, 0, fbo.GetWidth(), fbo.GetHeight());
 			RenderApi::SetClearColor(Color{ 0.0f, 0.0f, 0.0f, 0.0f });

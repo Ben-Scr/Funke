@@ -441,6 +441,8 @@ namespace Funke {
 		void RegisterEntityRefRemap(uint64_t oldId, uint64_t newId);
 		// Repoints every remap entry targeting fromId at toId (an entity was re-keyed after its remap was recorded).
 		void RetargetEntityRefRemap(uint64_t fromId, uint64_t toId);
+		// Applies ordered re-keys to all aliases in one pass over the active remap.
+		void RetargetEntityRefRemaps(std::span<const std::pair<uint64_t, uint64_t>> changes);
 		uint64_t TranslateEntityRef(uint64_t id) const;
 		bool IsEntityRefRemapActive() const { return m_EntityRefRemapDepth > 0; }
 

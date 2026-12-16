@@ -93,7 +93,7 @@ Before wiring a textured button, slider, bar or panel, decide which parts may st
 
 Asset preparation and scene keys: `funke-game-art` → `references/ui-art.md`.
 
-**UI text:** labels use `Funke.TextRenderer` from the root `Funke` namespace (`using Funke;`). The same component renders world and UI text. Access it with `GetComponent<TextRenderer>()`; see `funke-game-scripting` for its properties.
+**UI text:** labels use `Funke.TextRenderer` from the root `Funke` namespace (`using Funke;`). The same component renders world and UI text. Access it with `GetComponent<TextRenderer>()`; see `funke-scripting-guide` for its properties.
 
 ## Interactivity: `Interactable` (the base)
 
@@ -171,7 +171,7 @@ Only enabled `Interactable` entities participate in hit testing. Before handling
 - **Pause menu:** a UI scene loaded additively (`SceneManager.LoadScene("Pause", LoadSceneMode.Additive)`); set `Time.TimeScale = 0` to freeze gameplay while the menu's own `OnUpdate` still runs on unscaled time.
 - **HUD that tracks resolution:** anchor each element to a screen corner via `RectTransform.AnchorMin/Max`; subscribe to `Window.Resized` only if you need manual relayout.
 - **Settings screen:** `Slider.ValueChanged` → apply audio/graphics; persist with a `GlobalSystem` or Data Asset (`funke-assets-and-content`).
-- **Modal popup (settings, pause, confirm):** root entity (disabled until opened) → a full-screen dim `Image` with an `Interactable` (`interactable: true`, `focusable: false`) and an explicit oversized `SizeDelta` → the panel and its widgets above it. Only `Interactable` entities hit-test, so a dim layer without one lets clicks fall through to the menu buttons behind it. Show the cursor while a popup is open and hide it again during gameplay (`Cursor` API, `funke-game-scripting`).
+- **Modal popup (settings, pause, confirm):** root entity (disabled until opened) → a full-screen dim `Image` with an `Interactable` (`interactable: true`, `focusable: false`) and an explicit oversized `SizeDelta` → the panel and its widgets above it. Only `Interactable` entities hit-test, so a dim layer without one lets clicks fall through to the menu buttons behind it. Show the cursor while a popup is open and hide it again during gameplay (`Cursor` API, `funke-scripting-guide`).
 - **Translated UI.** Put each locale in `Assets/Localization/<code>.json` (`en` is the fallback). Static `LocalizedText` labels refresh automatically. For button labels, dropdown options and placeholders, call `Localization.Get(key)` again on `LanguageChanged`. Populate the picker from `AvailableLanguages`. `SetLanguage(code)` saves the choice. Verify translated text against the shipped fonts.
 - **Slider fill inside a rounded frame:** the engine sizes `Fill` to the slider's own rect. Make the slider rect the *inner* track (inset from the artwork) and draw the background/frame as larger children, or the square fill pokes out at the ends.
 

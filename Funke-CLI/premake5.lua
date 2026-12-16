@@ -27,6 +27,7 @@ project "Funke-CLI"
         path.join(ROOT_DIR, "Funke-Editor/src/Build/DotNetRuntimeBundle.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/BuildAssetPruning.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/FunkePackageInstaller.cpp"),
+        path.join(ROOT_DIR, "Funke-Editor/src/Editor/PackageUpdateTransaction.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/PlatformBuilder.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/SpriteSlicing.cpp")
     }

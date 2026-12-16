@@ -10,6 +10,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 namespace Funke {
@@ -77,6 +78,20 @@ namespace Funke {
 		bool HasCached = false;
 	};
 
+	namespace Detail {
+		// Lives for one rebind. Sibling names and target indices can both change on the next bind.
+		struct AnimationBindingIndex {
+			Entity ResolvePath(Entity root, std::string_view path);
+			struct Siblings {
+				size_t Scanned = 0;
+				bool Indexed = false;
+				std::unordered_map<std::string, EntityHandle> Names;
+			};
+			std::unordered_map<EntityHandle, Siblings> Children;
+			std::unordered_multimap<EntityHandle, size_t> Targets;
+		};
+	}
+
 	// The targets one Animator writes to. Tracks of all its clips share targets, so a crossfade between clips that
 	// animate the same property blends one value.
 	class FUNKE_API AnimationTargetSet {
@@ -99,6 +114,9 @@ namespace Funke {
 		static const PropertyDescriptor* FindDescriptor(const ComponentInfo& info, std::string_view name);
 
 	private:
+		friend class AnimatorRuntime;
+		int Resolve(Scene& scene, Entity root, const AnimationTrack& track, int& outChannel, std::string& outError,
+			Detail::AnimationBindingIndex* index);
 		std::vector<AnimationTarget> m_Targets;
 	};
 

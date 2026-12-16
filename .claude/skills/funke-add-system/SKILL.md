@@ -12,7 +12,7 @@ Native systems derive from `Funke::SceneSystem` (`Funke-Engine/src/Scene/SceneSy
 | Need | Use |
 |---|---|
 | Per-scene engine behavior over components (animation, layout, audio sync) | Native `SceneSystem` (this skill) |
-| Gameplay logic for a project | C# `SceneSystem` / `GlobalSystem` / `EntityScript` (`funke-game-scripting`) — no engine rebuild |
+| Gameplay logic for a project | C# `SceneSystem` / `GlobalSystem` / `EntityScript` (`funke-scripting-guide`) — no engine rebuild |
 | App-wide, not scene-bound (overlays, tooling, frame hooks, input routing) | `Layer` (`Core/Layer.hpp`: `OnAttach/OnUpdate/OnFixedUpdate/OnPreRender/OnPostRender/OnEvent`), pushed in `ConfigureLayers()`. `GizmosDebugSystem` is a Layer on purpose |
 | ImGui / editor UI | Editor panel (`funke-add-editor-panel`). There is no `OnGui` hook on systems |
 | Physics stepping | 2D: owned by `Application` (`Physics/PhysicsSystem2D`), not a scene system. 3D: `PhysicsSystem3D` (steps in `FixedUpdate`) and `PhysicsInterpolationSystem3D` (`Update`) are standard scene systems (`Physics3D/PhysicsSystem3D.hpp`) |

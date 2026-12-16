@@ -122,6 +122,7 @@ namespace Funke {
 		struct Layer {
 			const AnimatorGraph* Graph = nullptr;
 			const AnimatorLayer* Settings = nullptr;
+			AnimatorStateMachine::TransitionIndex Transitions;
 			std::vector<StateSlots> Slots;
 			std::vector<AnimatorStateClipInfo> Infos;
 			// Null for the base layer, whose machine is m_Machine (it owns the parameters).
@@ -151,7 +152,7 @@ namespace Funke {
 		// The base layer's root motion over its last Update; nextFadeBefore = its crossfade progress before that Update.
 		void QueueRootMotion(Scene& scene, float nextFadeBefore, float seconds);
 		void ReportModelClipProblems(const std::string& ownerName);
-		void ReportLayerProblems(Entity owner);
+		void ReportLayerProblems(Entity owner, Detail::AnimationBindingIndex& index);
 		// Blend tree weights, clock rates and layer weights from the current parameter values.
 		void RefreshBlendTrees();
 		void RefreshLayerWeights();
@@ -161,12 +162,16 @@ namespace Funke {
 		void Rebind(Scene& scene, Entity owner);
 		void ReportBlendTreeProblems(const std::string& ownerName);
 		void WritePose(Scene& scene, Entity owner);
+		void WriteDirectTransform(Scene& scene);
 		void FireEvents(Scene& scene, Entity owner);
 		void WarnOnce(const std::string& message);
 		void WarnParameter(const std::string& name, const char* type);
 
 		uint64_t m_ControllerGuid = 0;
 		uint64_t m_ClipGuid = 0;
+		uint64_t m_ClipRevision = 0;
+		bool m_ClipsResolved = false;
+		bool m_HasStates = false;
 		std::shared_ptr<const AnimatorController> m_Controller;
 		std::vector<Layer> m_Layers;
 		std::vector<std::shared_ptr<const AnimationClip>> m_SlotClips;
@@ -192,6 +197,8 @@ namespace Funke {
 		std::vector<std::vector<AnimationRotationBinding>> m_RotationBindings;
 		std::vector<std::string> m_BindingErrors;
 		bool m_BindingsDirty = true;
+		bool m_DirectTransform = false;
+		std::array<uint8_t, 4> m_DirectChannels{};
 		uint64_t m_RegistryGeneration = 0;
 		EntityHandle m_BoundOwner = entt::null;
 

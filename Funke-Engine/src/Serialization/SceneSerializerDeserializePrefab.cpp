@@ -110,6 +110,20 @@ namespace Funke {
 			return instance ? instance->SourceEntityId : 0;
 		}
 
+		constexpr int k_MaxPrefabAncestors = 1024;
+
+		EntityHandle TopPrefabAncestor(Scene& scene, EntityHandle entity, uint64_t prefabGuid, bool& atTop) {
+			for (int i = 0; i < k_MaxPrefabAncestors; ++i) {
+				const EntityHandle parent = GetSamePrefabParent(scene, entity, prefabGuid);
+				if (parent == entt::null) {
+					atTop = true;
+					break;
+				}
+				entity = parent;
+			}
+			return entity;
+		}
+
 		std::vector<EntityHandle> CollectPrefabInstanceSubtree(Scene& scene, EntityHandle root, uint64_t prefabGuid) {
 			std::vector<EntityHandle> entities;
 			auto& registry = scene.GetRegistry();
@@ -271,18 +285,21 @@ namespace Funke {
 			const uint64_t prefabGuid = static_cast<uint64_t>(scene.GetPrefabGUID(root));
 			if (instanceId == 0 || prefabGuid == 0) return;
 
-			for (EntityHandle child : CollectPrefabInstanceSubtree(scene, root, prefabGuid)) {
+			const auto children = CollectPrefabInstanceSubtree(scene, root, prefabGuid);
+			std::vector<std::pair<uint64_t, uint64_t>> changes;
+			if (scene.IsEntityRefRemapActive()) changes.reserve(children.size());
+			for (EntityHandle child : children) {
 				if (child == root) continue;
 				const uint64_t sourceId = GetPrefabSourceIdOrZero(scene, child);
 				if (sourceId == 0) continue;
 				const uint64_t previousId = scene.GetEntityPersistentID(child);
 				const uint64_t derivedId = DerivePrefabChildPersistentId(instanceId, sourceId);
 				if (previousId == derivedId) continue;
-				if (scene.SetEntityPersistentID(child, derivedId)) {
-					// Template-internal refs were remapped to the old id; follow the re-key.
-					scene.RetargetEntityRefRemap(previousId, derivedId);
+				if (scene.SetEntityPersistentID(child, derivedId) && scene.IsEntityRefRemapActive()) {
+					changes.emplace_back(previousId, derivedId);
 				}
 			}
+			scene.RetargetEntityRefRemaps(changes);
 		}
 	}
 
@@ -586,21 +603,27 @@ namespace Funke {
 			return entt::null;
 		}
 
-		// Walk up while still inside this prefab (same Origin+GUID); every node in the tree has PrefabInstanceComponent,
-		// not just the root. Stop at a nested instance root so instance B parented under instance A stays its own instance.
-		constexpr int k_MaxAncestorWalk = 1024;
-		EntityHandle root = entity;
-		for (int i = 0; i < k_MaxAncestorWalk; ++i) {
-			if (IsPrefabInstanceRoot(scene, root)) {
-				break;
+		// Nested instances of the same prefab repeat the top root's source ID.
+		// Find that ID once, then return its nearest occurrence on the path.
+		bool atTop = false;
+		EntityHandle top = TopPrefabAncestor(scene, entity, prefabGuid, atTop);
+		uint64_t rootId = GetPrefabSourceIdOrZero(scene, top);
+		for (int i = 0; i < k_MaxPrefabAncestors; ++i) {
+			if ((atTop && entity == top) || (rootId && GetPrefabSourceIdOrZero(scene, entity) == rootId)) break;
+			const EntityHandle parent = GetSamePrefabParent(scene, entity, prefabGuid);
+			if (parent == entt::null) break;
+			entity = parent;
+			// For exceptionally deep trees, keep the same bounded lookahead as IsPrefabInstanceRoot.
+			if (!atTop) {
+				const auto next = GetSamePrefabParent(scene, top, prefabGuid);
+				if (next == entt::null) atTop = true;
+				else {
+					top = next;
+					rootId = GetPrefabSourceIdOrZero(scene, top);
+				}
 			}
-			const EntityHandle parent = GetSamePrefabParent(scene, root, prefabGuid);
-			if (parent == entt::null) {
-				break;
-			}
-			root = parent;
 		}
-		return root;
+		return entity;
 	}
 
 	bool SceneSerializer::IsPrefabInstanceRoot(Scene& scene, EntityHandle entity) {
@@ -608,20 +631,9 @@ namespace Funke {
 			return false;
 		}
 		const uint64_t prefabGuid = static_cast<uint64_t>(scene.GetPrefabGUID(entity));
-		if (GetSamePrefabParent(scene, entity, prefabGuid) == entt::null) {
-			return true;
-		}
-
-		// Parent is the same prefab: either an internal child, or a separate instance dropped under another
-		// instance. Every instance root carries the prefab root's source id, which the topmost same-prefab
-		// ancestor (always a root) also carries; internal children have their own distinct source ids.
-		constexpr int k_MaxAncestorWalk = 1024;
-		EntityHandle top = entity;
-		for (int i = 0; i < k_MaxAncestorWalk; ++i) {
-			const EntityHandle parent = GetSamePrefabParent(scene, top, prefabGuid);
-			if (parent == entt::null) break;
-			top = parent;
-		}
+		bool atTop = false;
+		const EntityHandle top = TopPrefabAncestor(scene, entity, prefabGuid, atTop);
+		if (atTop && top == entity) return true;
 		const uint64_t sourceId = GetPrefabSourceIdOrZero(scene, entity);
 		return sourceId != 0 && sourceId == GetPrefabSourceIdOrZero(scene, top);
 	}

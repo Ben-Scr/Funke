@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "type": "Prefab",
+  "Entities": [
+    {
+      "uuid": "1001",
+      "name": "Wheel",
+      "Transform3D": {
+        "posX": 0,
+        "posY": 0.31,
+        "posZ": 0,
+        "rotX": 0.0,
+        "rotY": 0.0,
+        "rotZ": 0.0,
+        "scaleX": 1.0,
+        "scaleY": 1.0,
+        "scaleZ": 1.0
+      },
+      "MeshRenderer": {
+        "customMesh": "850380308038044662",
+        "castShadows": true
+      },
+      "Scripts": [
+        {
+          "className": "WheelSpin",
+          "type": "Managed"
+        }
+      ],
+      "ScriptFields": {
+        "WheelSpin": [
+          {
+            "name": "Radius",
+            "type": "float",
+            "value": "0.31"
+          }
+        ]
+      }
+    }
+  ]
+}

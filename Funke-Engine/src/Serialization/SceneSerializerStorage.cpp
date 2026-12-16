@@ -468,7 +468,10 @@ namespace Funke::SceneSerializerStorage {
 	}
 
 	bool ReadRootFromFile(const std::string& path, Value& outRoot, std::string* outError) {
-		const std::vector<std::uint8_t> bytes = File::ReadAllBytes(path);
+		return ReadRootFromBytes(File::ReadAllBytes(path), outRoot, outError);
+	}
+
+	bool ReadRootFromBytes(const std::vector<std::uint8_t>& bytes, Value& outRoot, std::string* outError) {
 		if (bytes.empty()) {
 			if (outError) *outError = "File is empty";
 			return false;
@@ -476,7 +479,7 @@ namespace Funke::SceneSerializerStorage {
 
 		if (IsBinaryData(bytes)) return DecodeBinaryRoot(bytes, outRoot, outError);
 
-		const std::string text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+		const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 		return Json::TryParse(text, outRoot, outError);
 	}
 

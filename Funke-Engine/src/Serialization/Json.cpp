@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Serialization/Json.hpp"
+#include "Serialization/JsonProjection.hpp"
 #include "Core/Log.hpp"
 
 #include <cctype>
@@ -25,8 +26,8 @@ namespace Funke::Json {
 
 		class Parser {
 		public:
-			explicit Parser(std::string_view text, bool unique = false)
-				: m_Text(text), m_Unique(unique) {
+			explicit Parser(std::string_view text, bool unique = false, std::string_view member = {})
+				: m_Text(text), m_Unique(unique), m_Member(member) {
 			}
 
 			bool ParseValue(Value& outValue, std::string* outError) {
@@ -63,7 +64,7 @@ namespace Funke::Json {
 			}
 
 		private:
-			bool ParseAny(Value& outValue, std::string* outError, int depth) {
+			bool ParseAny(Value& outValue, std::string* outError, int depth, bool discard = false) {
 				if (m_TotalNodes >= kMaxTotalNodes) {
 					SetError(outError, "JSON exceeds maximum total node count");
 					return false;
@@ -92,11 +93,11 @@ namespace Funke::Json {
 				case 'f':
 					return ParseLiteral("false", Value(false), outValue, outError);
 				case '"':
-					return ParseStringValue(outValue, outError);
+					return ParseStringValue(outValue, outError, discard);
 				case '{':
-					return ParseObject(outValue, outError, depth);
+					return ParseObject(outValue, outError, depth, discard);
 				case '[':
-					return ParseArray(outValue, outError, depth);
+					return ParseArray(outValue, outError, depth, discard);
 				default:
 					if (Peek() == '-' || std::isdigit(static_cast<unsigned char>(Peek()))) {
 						return ParseNumber(outValue, outError);
@@ -118,23 +119,34 @@ namespace Funke::Json {
 				return true;
 			}
 
-			bool ParseStringValue(Value& outValue, std::string* outError) {
+			bool ParseStringValue(Value& outValue, std::string* outError, bool discard) {
 				std::string parsed;
-				if (!ParseString(parsed, outError)) {
+				if (!ParseString(parsed, outError, discard)) {
 					return false;
 				}
 
-				outValue = Value(std::move(parsed));
+				if (!discard) outValue = Value(std::move(parsed));
 				return true;
 			}
 
-			bool ParseString(std::string& outValue, std::string* outError) {
+			bool ParseString(std::string& outValue, std::string* outError, bool discard) {
 				if (!Consume('"')) {
 					SetError(outError, "Expected opening quote");
 					return false;
 				}
 
-				std::string result;
+				// Most strings contain no escapes. Charge their length once and copy them in one span.
+				const size_t begin = m_Position;
+				while (!IsAtEnd() && Peek() != '"' && Peek() != '\\') ++m_Position;
+				const size_t length = m_Position - begin;
+				if (!StringFitsBudget(length, outError)) return false;
+				if (Consume('"')) {
+					m_TotalStringBytes += length;
+					if (!discard) outValue.assign(m_Text.substr(begin, length));
+					return true;
+				}
+
+				std::string result(m_Text.substr(begin, length));
 				while (!IsAtEnd()) {
 					char ch = Advance();
 					if (ch == '"') {
@@ -369,7 +381,7 @@ namespace Funke::Json {
 				return true;
 			}
 
-			bool ParseObject(Value& outValue, std::string* outError, int depth) {
+			bool ParseObject(Value& outValue, std::string* outError, int depth, bool discard) {
 				if (!Consume('{')) {
 					SetError(outError, "Expected object start");
 					return false;
@@ -390,8 +402,9 @@ namespace Funke::Json {
 						return false;
 					}
 
+					const auto beforeKey = m_TotalStringBytes;
 					std::string key;
-					if (!ParseString(key, outError)) {
+					if (!ParseString(key, outError, discard)) {
 						return false;
 					}
 
@@ -401,24 +414,23 @@ namespace Funke::Json {
 						return false;
 					}
 
+					const size_t keySize = m_TotalStringBytes - beforeKey;
+					const bool skip = discard || (depth == 0 && !m_Member.empty() && key != m_Member);
 					Value childValue;
-					if (!ParseAny(childValue, outError, depth + 1)) {
-						return false;
-					}
-
-					if (!ChargeParseWork(key.size() + 1, outError)) {
-						return false;
-					}
-					const std::size_t newIndex = objectValue.GetObject().size();
-					auto [memberIt, inserted] = memberIndices.try_emplace(key, newIndex);
-					if (!inserted) {
-						if (m_Unique) { SetError(outError, "Duplicate JSON key: " + key); return false; }
-						FNK_CORE_WARN_TAG("Serialization",
-							"Duplicate JSON key '{}' encountered while parsing — last occurrence wins", key);
-						objectValue.GetObject()[memberIt->second].second = std::move(childValue);
-					}
-					else {
-						objectValue.AddMemberUnchecked(std::move(key), std::move(childValue));
+					if (!ParseAny(childValue, outError, depth + 1, skip)) return false;
+					if (!ChargeParseWork(keySize + 1, outError)) return false;
+					if (!skip) {
+						const std::size_t newIndex = objectValue.GetObject().size();
+						auto [memberIt, inserted] = memberIndices.try_emplace(key, newIndex);
+						if (!inserted) {
+							if (m_Unique) { SetError(outError, "Duplicate JSON key: " + key); return false; }
+							FNK_CORE_WARN_TAG("Serialization",
+								"Duplicate JSON key '{}' encountered while parsing — last occurrence wins", key);
+							objectValue.GetObject()[memberIt->second].second = std::move(childValue);
+						}
+						else {
+							objectValue.AddMemberUnchecked(std::move(key), std::move(childValue));
+						}
 					}
 					++memberCount;
 
@@ -440,7 +452,7 @@ namespace Funke::Json {
 				return false;
 			}
 
-			bool ParseArray(Value& outValue, std::string* outError, int depth) {
+			bool ParseArray(Value& outValue, std::string* outError, int depth, bool discard) {
 				if (!Consume('[')) {
 					SetError(outError, "Expected array start");
 					return false;
@@ -455,19 +467,20 @@ namespace Funke::Json {
 
 				// 16M-element hard cap guards against hostile/corrupt input that would otherwise OOM.
 				constexpr std::size_t k_MaxArrayElements = 16u * 1024u * 1024u;
+				std::size_t elementCount = 0;
 
 				while (!IsAtEnd()) {
-					if (arrayValue.GetArray().size() >= k_MaxArrayElements) {
+					if (elementCount++ >= k_MaxArrayElements) {
 						SetError(outError, "JSON array exceeds maximum element count");
 						return false;
 					}
 
 					Value childValue;
-					if (!ParseAny(childValue, outError, depth + 1)) {
+					if (!ParseAny(childValue, outError, depth + 1, discard)) {
 						return false;
 					}
 
-					arrayValue.Append(std::move(childValue));
+					if (!discard) arrayValue.Append(std::move(childValue));
 
 					SkipWhitespace();
 					if (Consume(']')) {
@@ -550,6 +563,7 @@ namespace Funke::Json {
 		private:
 			std::string_view m_Text;
 			bool m_Unique = false;
+			std::string_view m_Member;
 			size_t m_Position = 0;
 			std::size_t m_TotalNodes = 0;
 			std::size_t m_TotalStringBytes = 0;
@@ -988,6 +1002,17 @@ namespace Funke::Json {
 		}
 		case Value::Type::Object: {
 			if (a.m_Object.size() != b.m_Object.size()) return false;
+			// Small objects are common in scenes. Only build an index when repeated scans would dominate.
+			if (b.m_Object.size() >= 32) {
+				std::unordered_map<std::string_view, const Value*> members;
+				members.reserve(b.m_Object.size());
+				for (const auto& [key, value] : b.m_Object) members.try_emplace(key, &value);
+				for (const auto& [key, value] : a.m_Object) {
+					const auto it = members.find(key);
+					if (it == members.end() || !(value == *it->second)) return false;
+				}
+				return true;
+			}
 			for (const auto& [key, value] : a.m_Object) {
 				bool found = false;
 				for (const auto& [bKey, bValue] : b.m_Object) {
@@ -1008,6 +1033,11 @@ namespace Funke::Json {
 	bool TryParse(std::string_view text, Value& outValue, std::string* outError) {
 		Parser parser(text);
 		return parser.ParseValue(outValue, outError);
+	}
+
+	bool TryParseObjectMember(std::string_view text, std::string_view member, Value& out, std::string* error) {
+		Parser parser(text, false, member);
+		return parser.ParseValue(out, error);
 	}
 
 	bool TryParseUnique(std::string_view text, Value& outValue, std::string* outError) {

@@ -316,7 +316,7 @@ The **Asset Browser** has its own history for recorded file actions such as crea
 
 ### Crash recovery
 
-Every 30 seconds the editor keeps a private copy of scenes with unsaved changes in `<project>/.funke/Recovery`. If the editor closes unexpectedly, the next time you open the project it offers to **Restore** those changes (the current file is kept as `<scene>.scene.bak`) or **Discard** them. Your scene files are only touched when you choose Restore. If the last opened scene can't be read, the editor opens an empty unsaved scene instead and leaves the broken file alone.
+Every 30 seconds the editor keeps a private copy of scenes with unsaved changes in `<project>/.funke/Recovery`. If the editor closes unexpectedly, the next time you open the project it offers to **Restore** those changes (the current file is kept as `<scene>.scene.bak`) or **Discard** them. Your scene files are only touched when you choose Restore. When the editor closes after an unexpected error, its message lists which scenes got a fresh copy, which only have an older copy (if a write failed, the previous copy is kept and may miss the latest edits) and which changes are lost. No copy is written during Play mode, so a crash there offers the copy from the last edit-mode interval. If writing copies starts failing while you work, the log shows one warning until it works again. If the last opened scene can't be read, the editor opens an empty unsaved scene instead and leaves the broken file alone.
 
 Logs are written to `%LOCALAPPDATA%\Funke\Logs\<application>.log` and crash dumps to `%LOCALAPPDATA%\Funke\CrashDumps\`. Please attach both when reporting a bug.
 

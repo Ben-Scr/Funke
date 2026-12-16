@@ -330,6 +330,52 @@ TEST_CASE("Character controller 3D: the same physics rate gives the same path at
 	}
 }
 
+TEST_CASE("Character controller 3D: small transform edits teleport at any distance and walking never reads as one") {
+	for (float offset : { 0.0f, 1000.0f, 10000.0f }) {
+		for (float delta : { 0.01f, 0.5f }) {
+			CAPTURE(offset);
+			CAPTURE(delta);
+			auto scene = Scene::CreateDetachedScene("Character far away");
+			Box(*scene, { offset, -0.5f, 0 }, { 40, 1, 40 });
+			Entity player = Character(*scene, { offset, 0.05f, 0 });
+			PhysicsWorld3D world;
+			Steps(*scene, world, 40);
+			REQUIRE(Controller(player).IsGrounded);
+
+			// Walking with interpolation at a render rate above the tick rate.
+			Controller(player).MoveVelocity = { 2.0f, 0.0f, 1.0f };
+			size_t outsideEdits = 0;
+			size_t presentSkips = 0;
+			double accumulator = 0.0;
+			for (int done = 0; done < 100;) {
+				accumulator += 1.0 / 144.0;
+				while (accumulator >= k_Step && done < 100) {
+					FixedStep(*scene, world);
+					outsideEdits += world.GetLastSyncStats().ExternalPoseChanges;
+					accumulator -= k_Step;
+					++done;
+				}
+				world.Present(*scene, static_cast<float>(accumulator / k_Step));
+				Transform3DHierarchySystem::Propagate(*scene);
+			}
+			presentSkips = world.GetLastSyncStats().PresentSkips;
+			CHECK(outsideEdits == 0);
+			CHECK(presentSkips == 0);
+
+			Controller(player).MoveVelocity = Vec3(0.0f);
+			world.Present(*scene, 1.0f);
+			Steps(*scene, world, 5);
+			auto& transform = player.GetComponent<Transform3DComponent>();
+			const float target = transform.Position.x + delta;
+			transform.Position.x = target;
+			const float expected = transform.Position.x;
+			FixedStep(*scene, world);
+			CHECK(world.GetLastSyncStats().ExternalPoseChanges == 1);
+			CHECK(std::abs(Feet(player).x - expected) < 1e-3f);
+		}
+	}
+}
+
 TEST_CASE("Character controller 3D: lifecycle, teleports, own child colliders and layers") {
 	auto scene = Scene::CreateDetachedScene("Character lifecycle");
 	Box(*scene, { 0, -0.5f, 0 }, { 40, 1, 40 });

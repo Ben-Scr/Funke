@@ -131,6 +131,8 @@ These tools are for testing a game without changing its code. You can:
 
 `funke test suite.json --json` starts its own matching editor, prepares source packages, compiles scripts, plays a scene, runs input and checks state. It never attaches to a user's existing editor. Python is not needed by the shipped command. `--project <directory>` overrides the suite project; `--editor <executable>` selects the matching editor; `--output <directory>` selects the parent for unique `test-…` evidence directories.
 
+The suite format has a JSON Schema: `funke schema test-suite` prints it ([test-suite.schema.json](../../../Funke-CLI/schemas/test-suite.schema.json)). Validate a suite against it before a run; a misspelled key is otherwise ignored.
+
 ```json
 {
   "formatVersion": 1,
@@ -387,6 +389,8 @@ The runtime and every built game read these command-line options. Options with a
 - Screenshots and `quit` follow this clock, not the wall clock.
 
 ### Input scripts
+
+JSON Schema: `funke schema input-script` ([input-script.schema.json](../../../Funke-CLI/schemas/input-script.schema.json)). It also covers the `script` of a suite's `input` step and `funke editor input`.
 
 ```json
 {

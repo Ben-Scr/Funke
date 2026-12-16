@@ -15,17 +15,22 @@ public final class FunkeTextEdit extends SDLDummyEdit {
     private long revision;
     private String text = "";
     private int anchor, caret;
+    private int composingStart = -1, composingEnd = -1;
+    private boolean trackComposition;
     private FieldConnection connection;
 
     public FunkeTextEdit(Context context) { super(context); }
 
-    private static native void nativeFieldEdit(long revision, byte[] text, int anchor, int caret);
+    private static native void nativeFieldEdit(long revision, byte[] text, int anchor, int caret, int start, int end, boolean submit);
 
-    public void setField(long revision, byte[] bytes, int anchorBytes, int caretBytes) {
+    public void setField(long revision, byte[] bytes, int anchorBytes, int caretBytes, int markStart, int markEnd, boolean track) {
         this.revision = revision;
+        trackComposition = track;
         text = new String(bytes, StandardCharsets.UTF_8);
         anchor = utf16Offset(bytes, anchorBytes);
         caret = utf16Offset(bytes, caretBytes);
+        composingStart = markStart < 0 ? -1 : utf16Offset(bytes, markStart);
+        composingEnd = markEnd < 0 ? -1 : utf16Offset(bytes, markEnd);
         connection = null;
         if (hasFocus()) keyboard().restartInput(this);
     }
@@ -50,6 +55,8 @@ public final class FunkeTextEdit extends SDLDummyEdit {
         if (connection != null) connection.publish();
         attrs.inputType = input_type;
         attrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN;
+        if (trackComposition && (input_type & android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) == 0)
+            attrs.imeOptions |= EditorInfo.IME_ACTION_DONE;
         attrs.initialSelStart = anchor;
         attrs.initialSelEnd = caret;
         connection = new FieldConnection();
@@ -60,13 +67,13 @@ public final class FunkeTextEdit extends SDLDummyEdit {
     private final class FieldConnection extends BaseInputConnection implements Runnable {
         private int batchDepth;
         private boolean posted;
-        private int composingStart = -1, composingEnd = -1;
 
         FieldConnection() {
             super(FunkeTextEdit.this, true);
             Editable content = super.getEditable();
             content.replace(0, content.length(), text);
             Selection.setSelection(content, anchor, caret);
+            if (composingStart >= 0 && composingEnd > composingStart) setComposingRegion(composingStart, composingEnd);
         }
 
         // Every mutation, including newer IME operations, goes through this editable.
@@ -80,10 +87,20 @@ public final class FunkeTextEdit extends SDLDummyEdit {
         }
         @Override public boolean commitText(CharSequence value, int newCursorPosition) {
             if ("\n".contentEquals(value) && (input_type & android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) == 0) {
+                if (trackComposition) return performEditorAction(EditorInfo.IME_ACTION_DONE);
                 if (!SDLActivity.onNativeSoftReturnKey()) performEditorAction(EditorInfo.IME_ACTION_DONE);
                 return true;
             }
             return super.commitText(value, newCursorPosition);
+        }
+
+        @Override public boolean performEditorAction(int actionCode) {
+            if (connection != this) return false;
+            if (!trackComposition || (input_type & android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0)
+                return super.performEditorAction(actionCode);
+            finishComposingText();
+            publish(true);
+            return true;
         }
 
         // Delete keys from the keyboard edit this text directly. As engine Backspace presses they came back
@@ -118,7 +135,9 @@ public final class FunkeTextEdit extends SDLDummyEdit {
             if (batchDepth == 0) publish();
         }
 
-        void publish() {
+        void publish() { publish(false); }
+
+        private void publish(boolean submit) {
             if (connection != this) return;
             Editable content = super.getEditable();
             int start = Selection.getSelectionStart(content), end = Selection.getSelectionEnd(content);
@@ -126,15 +145,17 @@ public final class FunkeTextEdit extends SDLDummyEdit {
             String value = content.toString();
             int compStart = getComposingSpanStart(content), compEnd = getComposingSpanEnd(content);
             boolean changed = start != anchor || end != caret || !value.equals(text);
-            if (!changed && compStart == composingStart && compEnd == composingEnd) return;
+            if (!submit && !changed && compStart == composingStart && compEnd == composingEnd) return;
             text = value;
             anchor = start;
             caret = end;
             composingStart = compStart;
             composingEnd = compEnd;
             keyboard().updateSelection(FunkeTextEdit.this, start, end, compStart, compEnd);
-            if (changed) nativeFieldEdit(revision, value.getBytes(StandardCharsets.UTF_8),
-                byteOffset(value, start), byteOffset(value, end));
+            boolean marked = compStart >= 0 && compEnd > compStart;
+            nativeFieldEdit(revision, value.getBytes(StandardCharsets.UTF_8),
+                byteOffset(value, start), byteOffset(value, end),
+                marked ? byteOffset(value, compStart) : -1, marked ? byteOffset(value, compEnd) : -1, submit);
         }
     }
 }

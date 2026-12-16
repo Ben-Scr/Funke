@@ -34,7 +34,7 @@ The [asset guide](Assets/Assets.md) explains discovery, GUIDs, import settings, 
 
 | Workflow | Start here |
 | --- | --- |
-| C# gameplay | [Script types, lifecycle, Inspector fields and hot reload](Scripting/Scripting.md) |
+| C# gameplay | [Script types, lifecycle, Inspector fields and hot reload](Scripting/Scripting.md), [script analyzer warnings](Scripting/Script-Analyzer.md) |
 | Native C++ gameplay | [Create and attach a native script](Scripting/Scripting.md#native-c-scripts), [build a C++ application with the SDK](../../Funke-Engine/README.md) |
 | Bolt gameplay on desktop | [Compiler setup, EntityScript, scene and global systems, components and exports](Scripting/Bolt.md) |
 | Work across the managed/native boundary | [Component access lifetimes](Scripting/Component-Access-Lifetimes.md), [binding contracts](Scripting/Binding-Contracts.md), [script host lifecycle](Scripting/ScriptHost-Lifecycle.md) |

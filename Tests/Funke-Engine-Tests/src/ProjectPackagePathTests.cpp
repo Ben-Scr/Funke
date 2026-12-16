@@ -382,6 +382,19 @@ TEST_CASE("Project package cache reads native dependency logs from both compiler
 			std::filesystem::remove(header);
 			CHECK(Dependencies(paths).empty());
 		}
+		SUBCASE("logs are required independently for every requested target") {
+			snapshot.NativeTargets.push_back("Pkg.Other.Native");
+			const auto other = logs.parent_path().parent_path() / "Pkg.Other.Native-vs17.9" / "Other.tlog";
+			writeLog(other / compilerName, L"^SOURCE\r\n" + header.wstring() + L"\r\n");
+			writeLog(logs.parent_path().parent_path() / "Pkg.Other.Native-vsUnknown/link.read.1.tlog", L"^LINK\r\n");
+			CHECK_FALSE(ReadNativeDependencies(fixture.Project, snapshot, "Release", paths));
+			writeLog(other / "link.read.1.tlog", L"^LINK\r\n" + header.wstring() + L"\r\n");
+			REQUIRE(ReadNativeDependencies(fixture.Project, snapshot, "Release", paths));
+			CHECK(paths.size() == 5);
+			CHECK(std::is_sorted(paths.begin(), paths.end()));
+			fixture.Write(other / compilerName, "invalid");
+			CHECK_FALSE(ReadNativeDependencies(fixture.Project, snapshot, "Release", paths));
+		}
 		SUBCASE("missing compiler log is rejected") {
 			std::filesystem::remove(compiler);
 			CHECK_FALSE(ReadNativeDependencies(fixture.Project, snapshot, "Release", paths));

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Assets/TextureMeta.hpp"
+#include "Editor/SpriteSlicing.hpp"
 #include "Gui/AsyncTexturePreview.hpp"
 
 #include <cstdint>
@@ -81,12 +81,9 @@ namespace Funke {
 
 		// ── Staged-list helpers ────────────────────────────────────────
 		std::string MakeUniqueName(std::string baseName) const;
-		void        AppendUniqueSlice(SpriteSlice slice);
 		void        DeleteSelected();
 		void        DuplicateSelected();
 		void        SelectOnly(int index);
-		void        ToggleSelected(int index);
-		bool        IsSelected(int index) const;
 
 		// ── Persistence ────────────────────────────────────────────────
 		void Apply();   // commit m_Slices to disk via AssetRegistry::WriteTextureMeta
@@ -102,7 +99,7 @@ namespace Funke {
 		int           m_TexHeight    = 0;
 
 		std::vector<SpriteSlice> m_Slices;       // staged edits (not on disk)
-		std::vector<int>         m_Selection;    // indices into m_Slices
+		SpriteSlicing::Selection m_Selection;
 		bool                     m_Dirty = false;
 		bool                     m_SlicesApplied = false;  // set by Apply(), drained by TakeSlicesApplied()
 

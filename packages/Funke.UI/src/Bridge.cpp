@@ -26,12 +26,7 @@ namespace Funke::UI {
 			return std::isfinite(width) && width >= 0 ? width : 0;
 		}
 		int StepLabel(std::string_view text, int offset, bool forward) {
-			const int pos = s_Current.Step(s_Current.Handle, text.data(), int(text.size()), offset, forward);
-			if (pos >= 0 && pos <= int(text.size()) && (forward ? pos > offset : pos < offset)
-				&& (pos == int(text.size()) || (text[pos] & 0xc0) != 0x80)) return pos;
-			do { offset += forward ? 1 : -1; }
-			while (offset > 0 && offset < int(text.size()) && (text[offset] & 0xc0) == 0x80);
-			return offset;
+			return s_Current.Step(s_Current.Handle, text.data(), int(text.size()), offset, forward);
 		}
 		struct Binding {
 			Metrics Callbacks;
@@ -184,6 +179,32 @@ namespace Funke::UI {
 			return int(text.size());
 		});
 	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_Focused(uint64_t id, Key* key) noexcept {
+		return WithTree(id, [&](Document& tree) {
+			if (!key) return false;
+			*key = tree.Focused();
+			return true;
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_SetFocus(uint64_t id, Key key) noexcept {
+		return WithTree(id, [&](Document& tree) { return tree.SetFocus(key); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_GetSelection(uint64_t id, TextSelection* range, int size) noexcept {
+		return WithTree(id, [&](Document& tree) {
+			return range && size == sizeof(TextSelection) && tree.GetSelection(*range);
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_SetSelection(uint64_t id, int anchor, int caret) noexcept {
+		return WithTree(id, [&](Document& tree) { return tree.SetSelection(anchor, caret); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_GetScroll(uint64_t id, Key key, ScrollMetrics* metrics, int size) noexcept {
+		return WithTree(id, [&](Document& tree) {
+			return metrics && size == sizeof(ScrollMetrics) && tree.GetScroll(key, *metrics);
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_ScrollIntoView(uint64_t id, Key key) noexcept {
+		return WithTree(id, [&](Document& tree) { return tree.ScrollIntoView(key); });
+	}
 	extern "C" FUNKE_PACKAGE_API int Funke_UI_FocusedField(uint64_t id, Key* key) noexcept {
 		return WithTree(id, [&](Document& tree) {
 			if (!key) return false;
@@ -241,6 +262,128 @@ namespace Funke::UI {
 			if (!stats) return false;
 			*stats = tree.GetStats();
 			return true;
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_CanEdit(uint64_t id) noexcept {
+		return WithTree(id, [](Document& tree) { return tree.CanEdit(); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_ScreenReaderEnabled(uint64_t id) noexcept {
+		return WithTree(id, [](Document& tree) { return tree.ScreenReaderEnabled(); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_SetScreenReaderEnabled(uint64_t id, int enabled) noexcept {
+		return WithTree(id, [&](Document& tree) { tree.SetScreenReaderEnabled(enabled != 0); return true; });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_ScreenReaderAdapter(uint64_t id) noexcept {
+		return WithTree(id, [](Document& tree) { return int(GetScreenReaderAdapter(tree)); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_ScreenReaderBounds(uint64_t id, Key key, Rect* bounds, uint32_t view) noexcept {
+		return WithTree(id, [&](Document& tree) {
+			if (!bounds) return false;
+			*bounds = {};
+			return GetScreenReaderBounds(tree, key, *bounds, view);
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_ScreenReaderHitTest(uint64_t id, float x, float y, Key* key) noexcept {
+		return WithTree(id, [&](Document& tree) {
+			if (!key || !std::isfinite(x) || !std::isfinite(y)) return false;
+			*key = ScreenReaderHitTest(tree, x, y);
+			return true;
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_ApplyKeyboardEdit(uint64_t id, const char* text, int bytes,
+		int anchor, int caret, int start, int end) noexcept {
+		if (bytes < 0 || (bytes && !text)) return 0;
+		return WithTree(id, [&](Document& tree) {
+			return tree.ApplyKeyboardEdit({ { text ? text : "", size_t(bytes) }, anchor, caret, start, end });
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_GetKeyboardState(uint64_t id, char* dst, int capacity,
+		int* bytes, int* anchor, int* caret, int* start, int* end) noexcept {
+		if (capacity < 0 || !bytes || !anchor || !caret || !start || !end) return -1;
+		return WithTree(id, [&](Document& tree) {
+			KeyboardState field;
+			if (!tree.GetKeyboardState(field)) return false;
+			*bytes = int(field.Text.size());
+			*anchor = field.Anchor;
+			*caret = field.Caret;
+			*start = field.MarkStart;
+			*end = field.MarkEnd;
+			if (dst && capacity >= *bytes && *bytes) std::memcpy(dst, field.Text.data(), *bytes);
+			return true;
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_Compose(uint64_t id, const char* text, int bytes, int start, int length, int commit) noexcept {
+		if (bytes < 0 || (bytes && !text)) return 0;
+		return WithTree(id, [&](Document& tree) {
+			const std::string_view value(text ? text : "", size_t(bytes));
+			return commit ? tree.CommitComposition(value) : tree.SetComposition(value, start, length);
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_CancelComposition(uint64_t id) noexcept {
+		return WithTree(id, [](Document& tree) { return tree.CancelComposition(); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_GetComposition(uint64_t id, char* dst, int capacity, int* start, int* length) noexcept {
+		if (capacity < 0 || !start || !length) return -1;
+		return WithTree(id, [&](Document& tree) {
+			Composition c;
+			if (!tree.GetComposition(c)) return 0;
+			*start = c.Start;
+			*length = c.Length;
+			if (dst && size_t(capacity) >= c.Text.size()) std::memcpy(dst, c.Text.data(), c.Text.size());
+			return int(c.Text.size());
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_GetDropdown(uint64_t id, Key key, DropdownState* state, int size) noexcept {
+		return WithTree(id, [&](Document& tree) { return state && size == sizeof(DropdownState) && tree.GetDropdown(key, *state); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_SetDropdownOpen(uint64_t id, Key key, int open) noexcept {
+		return WithTree(id, [&](Document& tree) { return tree.SetDropdownOpen(key, open != 0); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_GetDrag(uint64_t id, DragState* state, int size) noexcept {
+		return WithTree(id, [&](Document& tree) {
+			if (!state || size != sizeof(DragState)) return false;
+			*state = tree.GetDrag();
+			return true;
+		});
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_CancelDrag(uint64_t id) noexcept {
+		return WithTree(id, [](Document& tree) { return tree.CancelDrag(); });
+	}
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_Perform(uint64_t id, Key key, Action action) noexcept {
+		return WithTree(id, [&](Document& tree) { return tree.Perform(key, action); });
+	}
+	struct SemanticRecord {
+		Key Id, Parent;
+		Rect Bounds;
+		Role Type;
+		uint32_t State, Actions;
+		float Value;
+		int Offset, NameLength, TextLength;
+	};
+	extern "C" FUNKE_PACKAGE_API int Funke_UI_Semantics(uint64_t id, SemanticRecord* records, int capacity,
+		char* utf8, int bytes, int* required, int stride) noexcept {
+		if (!required || stride != sizeof(SemanticRecord) || capacity < 0 || bytes < 0) return -1;
+		return WithTree(id, [&](Document& tree) {
+			auto nodes = tree.Semantics();
+			int length = 0;
+			for (const auto& n : nodes) {
+				if (n.Name.size() + n.Text.size() > size_t(INT32_MAX - length)) return -1;
+				length += int(n.Name.size() + n.Text.size());
+			}
+			*required = length;
+			const int count = int(nodes.size());
+			if (count > capacity || length > bytes) return count;
+			if ((count && !records) || (length && !utf8)) return -1;
+			int offset = 0;
+			for (const auto& n : nodes) {
+				*records++ = { n.Id, n.Parent, n.Bounds, n.Type, n.State, n.Actions, n.Value,
+					offset, int(n.Name.size()), int(n.Text.size()) };
+				for (auto value : { n.Name, n.Text }) {
+					if (!value.empty()) std::memcpy(utf8 + offset, value.data(), value.size());
+					offset += int(value.size());
+				}
+			}
+			return count;
 		});
 	}
 	struct DrawRecord {

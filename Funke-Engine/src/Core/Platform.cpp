@@ -752,31 +752,42 @@ namespace Funke::Platform {
 		std::atomic<int> s_PendingTextAction{ 0 };
 	}
 
-#if defined(FNK_PLATFORM_ANDROID)
+#if defined(FNK_PLATFORM_ANDROID) || defined(FNK_PLATFORM_IOS)
 	namespace {
 		const void* s_KeyboardOwner = nullptr;
-		uint32_t s_KeyboardEntity = 0;
+		uint64_t s_KeyboardEntity = 0;
+		bool s_Multiline = false;
+		bool s_TracksComposition = false;
 		KeyboardSelection s_KeyboardField;
 		std::mutex s_KeyboardMutex;
 		int64_t s_KeyboardRevision = 0;
 		std::optional<KeyboardSelection> s_KeyboardEdit;
 
 		void SetKeyboardField(int64_t revision, const KeyboardSelection& field) {
-			WithActivityMethod("setTextField", "(J[BII)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
+#if defined(FNK_PLATFORM_IOS)
+			SetUIKitKeyboard(revision, field, s_Multiline);
+#else
+			WithActivityMethod("setTextField", "(J[BIIIIZ)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
 				jbyteArray bytes = ToJavaBytes(env, field.Text);
-				env->CallVoidMethod(activity, method, static_cast<jlong>(revision), bytes, field.Anchor, field.Caret);
+				env->CallVoidMethod(activity, method, static_cast<jlong>(revision), bytes, field.Anchor, field.Caret,
+					field.MarkStart, field.MarkEnd, jboolean(s_TracksComposition));
 				env->DeleteLocalRef(bytes);
 			});
+#endif
 		}
 
-		bool MatchesKeyboardField(const void* owner, uint32_t entity, const std::string& text, int anchor, int caret) {
+		bool MatchesKeyboardField(const void* owner, uint64_t entity, std::string_view text, int anchor, int caret,
+			int markStart, int markEnd) {
 			return s_KeyboardOwner == owner && s_KeyboardEntity == entity &&
+				s_TracksComposition == (markStart != UntrackedMark) &&
+				(!s_TracksComposition || (s_KeyboardField.MarkStart == markStart && s_KeyboardField.MarkEnd == markEnd)) &&
 				s_KeyboardField.Anchor == anchor && s_KeyboardField.Caret == caret && s_KeyboardField.Text == text;
 		}
 	}
 
-	void SyncKeyboardField(const void* owner, uint32_t entity, const std::string& text, int anchor, int caret) {
-		if (MatchesKeyboardField(owner, entity, text, anchor, caret)) return;
+	void SyncKeyboardField(const void* owner, uint64_t entity, std::string_view text, int anchor, int caret,
+		bool multiline, int markStart, int markEnd) {
+		if (MatchesKeyboardField(owner, entity, text, anchor, caret, markStart, markEnd) && s_Multiline == multiline) return;
 		int64_t revision;
 		{
 			std::lock_guard lock(s_KeyboardMutex);
@@ -785,16 +796,20 @@ namespace Funke::Platform {
 		}
 		s_KeyboardOwner = owner;
 		s_KeyboardEntity = entity;
-		s_KeyboardField = {text, anchor, caret};
+		s_Multiline = multiline;
+		s_TracksComposition = markStart != UntrackedMark;
+		s_KeyboardField = {std::string(text), anchor, caret, std::max(markStart, -1), markEnd};
 		SetKeyboardField(revision, s_KeyboardField);
 	}
 
+#if defined(FNK_PLATFORM_ANDROID)
 	void MoveKeyboardArea(int x, int y, int width, int height) {
 		WithActivityMethod("moveKeyboardArea", "(IIII)V", [&](JNIEnv* env, jobject activity, jmethodID method) {
 			env->CallVoidMethod(activity, method, x, y, width, height);
 		});
 	}
 
+#endif
 	void EndKeyboardField(const void* owner) {
 		if (owner != s_KeyboardOwner) return;
 		{
@@ -807,9 +822,9 @@ namespace Funke::Platform {
 		SetKeyboardField(0, s_KeyboardField);
 	}
 
-	std::optional<KeyboardSelection> PollKeyboardField(const void* owner, uint32_t entity,
-		const std::string& text, int anchor, int caret) {
-		if (!MatchesKeyboardField(owner, entity, text, anchor, caret)) return {};
+	std::optional<KeyboardSelection> PollKeyboardField(const void* owner, uint64_t entity,
+		std::string_view text, int anchor, int caret, int markStart, int markEnd) {
+		if (!MatchesKeyboardField(owner, entity, text, anchor, caret, markStart, markEnd)) return {};
 		std::lock_guard lock(s_KeyboardMutex);
 		auto edit = std::exchange(s_KeyboardEdit, std::nullopt);
 		if (edit) s_KeyboardField = *edit;
@@ -818,7 +833,13 @@ namespace Funke::Platform {
 
 	void PushKeyboardField(int64_t revision, KeyboardSelection edit) {
 		std::lock_guard lock(s_KeyboardMutex);
-		if (revision == s_KeyboardRevision) s_KeyboardEdit = std::move(edit);
+		if (revision && revision == s_KeyboardRevision) {
+			if (s_KeyboardEdit) {
+				edit.Submit |= s_KeyboardEdit->Submit;
+				edit.Dismiss |= s_KeyboardEdit->Dismiss;
+			}
+			s_KeyboardEdit = std::move(edit);
+		}
 	}
 #endif
 
@@ -1037,8 +1058,9 @@ extern "C" JNIEXPORT void JNICALL Java_dev_funke_player_FunkeAudioService_native
 
 #if defined(FNK_PLATFORM_ANDROID)
 extern "C" JNIEXPORT void JNICALL Java_org_libsdl_app_FunkeTextEdit_nativeFieldEdit(JNIEnv* env, jclass,
-	jlong revision, jbyteArray text, jint anchor, jint caret) {
-	Funke::Platform::PushKeyboardField(revision, {Funke::Platform::FromJavaBytes(env, text), anchor, caret});
+	jlong revision, jbyteArray text, jint anchor, jint caret, jint start, jint end, jboolean submit) {
+	Funke::Platform::PushKeyboardField(revision, {Funke::Platform::FromJavaBytes(env, text), anchor, caret, start, end,
+		submit != JNI_FALSE, submit != JNI_FALSE});
 }
 
 // A Cut / Copy / Paste / Select all tap in the floating text toolbar, called on the Java UI thread.
@@ -1051,3 +1073,5 @@ extern "C" JNIEXPORT void JNICALL Java_dev_funke_player_FunkeBridge_nativeSend(J
 	Funke::Platform::PushJavaMessage(Funke::Platform::FromJavaBytes(env, channel), Funke::Platform::FromJavaBytes(env, message));
 }
 #endif
+
+#include "Core/Platform/Accessibility.inl"

@@ -1096,6 +1096,7 @@ public class Entity : IEquatable<Entity>
         ulong id = InternalCalls.Entity_Create(name);
         return id != 0 ? new Entity(id) : Invalid;
     }
+    /// <summary>Creates a 2D entity (adds Transform2D) at a world position; Z is ignored. Prefer Create2D or Create3D, which name the space and the unit.</summary>
     public static Entity Create(string? name, Vector3 position)
     {
         ulong id = InternalCalls.Entity_Create(name);
@@ -1108,6 +1109,7 @@ public class Entity : IEquatable<Entity>
 
         return id != 0 ? new Entity(id) : Invalid;
     }
+    /// <summary>Creates a 2D entity at a world position; Z is ignored. Prefer Create2D, which takes degrees. rotation is in radians, unlike Instantiate and Transform2D.Rotation, which use degrees.</summary>
     public static Entity Create(string? name, Vector3 position, float rotation)
     {
         ulong id = InternalCalls.Entity_Create(name);
@@ -1121,6 +1123,7 @@ public class Entity : IEquatable<Entity>
 
         return id != 0 ? new Entity(id) : Invalid;
     }
+    /// <summary>Creates a 2D entity under a parent; position and rotation are relative to the parent. Prefer Create2D, which takes degrees. rotation is in radians, unlike Instantiate and Transform2D.Rotation, which use degrees.</summary>
     public static Entity Create(string? name, Vector3 position, float rotation, Entity? parent)
     {
         ulong id = InternalCalls.Entity_Create(name);
@@ -1172,6 +1175,7 @@ public class Entity : IEquatable<Entity>
         return id != 0 ? Spawned(id) : Invalid;
     }
 
+    /// <summary>Clones a 2D entity or prefab under a parent and places it at a world position; Z is ignored. For 3D sources or parent-local values use Instantiate3D or Instantiate2D. rotation is the world rotation in degrees; Create(name, position, rotation) takes radians.</summary>
     public static Entity Instantiate(Entity source, Vector3 position, float rotation, Entity? parent)
     {
         if (source is null || source == Invalid)
@@ -1194,6 +1198,7 @@ public class Entity : IEquatable<Entity>
         return Spawned(id);
     }
 
+    /// <summary>Clones a 2D entity or prefab and places it at a world position; Z is ignored. For 3D sources use Instantiate3D. rotation is the world rotation in degrees; Create(name, position, rotation) takes radians.</summary>
     public static Entity Instantiate(Entity source, Vector3 position, float rotation)
     {
         if (source is null || source == Invalid)
@@ -1212,6 +1217,7 @@ public class Entity : IEquatable<Entity>
         return Spawned(id);
     }
 
+    /// <summary>Clones a 2D entity or prefab and places it at a world position; Z is ignored. For 3D sources use Instantiate3D.</summary>
     public static Entity Instantiate(Entity source, Vector3 position)
     {
         if (source is null || source == Invalid)
@@ -1229,6 +1235,7 @@ public class Entity : IEquatable<Entity>
         return Spawned(id);
     }
 
+    /// <summary>Clones a 2D entity or prefab and sets its world rotation in degrees.</summary>
     public static Entity Instantiate(Entity source, float rotation)
     {
         if (source is null || source == Invalid)

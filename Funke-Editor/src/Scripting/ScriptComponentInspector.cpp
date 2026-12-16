@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Components/General/NameComponent.hpp"
 #include "Core/Application.hpp"
@@ -1102,9 +1103,24 @@ namespace Funke {
 			bool Open = false;
 			char Search[128] = {};
 			std::vector<ScriptPickerEntry> Entries;
+			std::vector<size_t> Matches;
 			EntityHandle TargetEntity = entt::null;
 		};
 		ScriptPickerState s_PickerState;
+
+		void FilterScriptPicker() {
+			const auto filter = StringHelper::ToLower(s_PickerState.Search);
+			auto& matches = s_PickerState.Matches;
+			matches.clear();
+			for (size_t i = 0; i < s_PickerState.Entries.size(); ++i) {
+				const auto& entry = s_PickerState.Entries[i];
+				// Only scripts that can run as an EntityScript belong here.
+				if (entry.IsSceneSystem || entry.IsGlobalSystem || (entry.IsPackage() && entry.IsManagedComponent)) continue;
+				if (!filter.empty() && StringHelper::ToLower(entry.ClassName).find(filter) == std::string::npos
+					&& StringHelper::ToLower(entry.Path.string()).find(filter) == std::string::npos) continue;
+				matches.push_back(i);
+			}
+		}
 
 		void OpenScriptPicker(EntityHandle entity) {
 			s_PickerState.Open = true;
@@ -1112,6 +1128,7 @@ namespace Funke {
 			s_PickerState.TargetEntity = entity;
 			s_PickerState.Entries.clear();
 			EditorScriptDiscovery::CollectProjectScriptEntries(s_PickerState.Entries);
+			FilterScriptPicker();
 		}
 
 		void RenderScriptPicker() {
@@ -1126,7 +1143,8 @@ namespace Funke {
 
 			const float closeButtonSize = ImGui::GetFrameHeight();
 			const float searchWidth = std::max(ImGui::GetContentRegionAvail().x - closeButtonSize - ImGui::GetStyle().ItemSpacing.x, 1.0f);
-			EditorUI::SearchField("##ScriptSearch", s_PickerState.Search, sizeof(s_PickerState.Search), "Search...", searchWidth);
+			if (EditorUI::SearchField("##ScriptSearch", s_PickerState.Search, sizeof(s_PickerState.Search), "Search...", searchWidth))
+				FilterScriptPicker();
 			ImGui::SameLine();
 			if (EditorUI::IconButton("##ScriptPickerClose", "clear", "Close")) {
 				s_PickerState.Open = false;
@@ -1135,17 +1153,10 @@ namespace Funke {
 
 			ImGui::BeginChild("##ScriptList");
 
-			std::string filter = StringHelper::ToLower(s_PickerState.Search);
-
-			for (const auto& entry : s_PickerState.Entries) {
-				// Everything here is added as an EntityScript; package components and systems would not run as one.
-				if (entry.IsSceneSystem || entry.IsGlobalSystem || (entry.IsPackage() && entry.IsManagedComponent)) continue;
-				if (!filter.empty()) {
-					std::string lowerName = StringHelper::ToLower(entry.ClassName);
-					std::string lowerPath = StringHelper::ToLower(entry.Path.string());
-					if (lowerName.find(filter) == std::string::npos && lowerPath.find(filter) == std::string::npos) continue;
-				}
-
+			ImGuiListClipper clipper;
+			clipper.Begin(static_cast<int>(s_PickerState.Matches.size()));
+			while (clipper.Step()) for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+				const auto& entry = s_PickerState.Entries[s_PickerState.Matches[i]];
 				bool truncated = false;
 				const std::string displayLabel = ImGuiUtils::Ellipsize(
 					EditorScriptDiscovery::MenuLabel(entry),
@@ -1170,7 +1181,7 @@ namespace Funke {
 					const std::string where = entry.IsPackage()
 						? EditorScriptDiscovery::ClassDisplayName(entry.ClassName) + "  (" + EditorScriptDiscovery::PackageDisplayName(entry.Package) + " package)"
 						: Path::ToProjectRelativeDisplay(entry.Path.string());
-					ImGui::SetTooltip("%s", where.c_str());
+					EditorRuntime::ShowTooltip(where.c_str());
 				}
 			}
 
@@ -1301,6 +1312,11 @@ namespace Funke {
 					label);
 
 				if (instance.GetType() == ScriptType::Native) {
+					if (const std::string* fault = ScriptSystem::GetNativeScriptFault(instance)) {
+						const std::string text = "Stopped: " + *fault + ". It runs again after the next C++ build, or now with Retry.";
+						EditorUI::StatusText(EditorUI::Tone::Error, text.c_str());
+						if (ImGui::SmallButton("Retry")) ScriptSystem::RetryNativeScript(pass.Entities[0], i);
+					}
 					const auto& name = instance.GetClassName();
 					auto fields = BuildNativeScriptFieldProperties(name, i);
 					if (fields.empty() && !ScriptSystem::GetNativeHost().HasClass(name))

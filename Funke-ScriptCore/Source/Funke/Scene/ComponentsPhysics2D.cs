@@ -174,6 +174,18 @@ public abstract class Collider2D : Component
         set => InternalCalls.Collider2D_SetSensor(RequireSelf(), ColliderType, value);
     }
 
+    /// <summary>
+    /// Reports contacts of this collider so <see cref="EntityScript.OnCollisionEnter2D"/>, Stay2D and Exit2D run.
+    /// Off by default; a contact is reported when either of the two colliders has it on. Same setting as the
+    /// Inspector's Contact Events and the scene key "registerContacts". Applies to contacts that begin after it is set.
+    /// Sensors do not need it.
+    /// </summary>
+    public bool ContactEvents
+    {
+        get => InternalCalls.Collider2D_GetContactEvents(RequireSelf(), ColliderType);
+        set => InternalCalls.Collider2D_SetContactEvents(RequireSelf(), ColliderType, value);
+    }
+
     /// <summary>Layer bits this collider belongs to. Build values with <see cref="PhysicsLayers.Mask"/>.</summary>
     public ulong Layer
     {

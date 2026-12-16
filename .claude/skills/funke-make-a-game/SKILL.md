@@ -100,7 +100,7 @@ Write anything that appears more than once, or is spawned, as a prefab first, th
 More than a handful of placed objects (every 3D level, tile levels, generated UI): write generators in `Tools/` and re-run them instead of patching JSON. See *Generators* below. The Editor's prefab buttons are commands: `funke prefab create|apply|revert|unpack|list`.
 
 ### 6. Scripts (C#)
-Small classes in `Assets/Scripts/<Feature>/`. Every dependency is a public field filled from JSON `ScriptFields`: entity and component refs, prefabs, assets, **data assets**, numbers. Lifecycle, singletons, static events and what not to do: **`references/architecture.md`**. API: `funke-game-scripting`; UI: `funke-game-ui`. Keep classes in the global namespace, or use full names (`"MyGame.Player"`) in every `className`/`type` in JSON.
+Small classes in `Assets/Scripts/<Feature>/`. Every dependency is a public field filled from JSON `ScriptFields`: entity and component refs, prefabs, assets, **data assets**, numbers. Lifecycle, singletons, static events and what not to do: **`references/architecture.md`**. API: `funke-scripting-guide`; UI: `funke-game-ui`. Keep classes in the global namespace, or use full names (`"MyGame.Player"`) in every `className`/`type` in JSON.
 
 Add the test hooks now, not at the end: `[DevCommand]`s for `level.load`, `game.win`, `state` and whatever else a test needs to reach (`references/testing.md`). The engine automatically mutes automated runs.
 
@@ -153,7 +153,10 @@ Copy only the templates the project needs. Adapt their names and behavior to the
 - **Feel is measured, not guessed.** For "laggy", "jittery" or "floaty", log per-frame numbers (dt, positions, speed) from a dev-command-enabled probe, analyse them with a small script, fix, and measure again.
 - **Control by target velocity:** ease the velocity toward `input · MaxSpeed` with a clamped acceleration and brake gently with no input. It caps speed on slopes and feels responsive.
 - **Juice is part of done:** hit flash, small screen shake, particles on impact and pickup, pop-in panels, sounds on every action. Put the values in the design language's motion section.
-- **Measure on the target phone.** Managed execution and allocation costs vary by device and runtime; do not assume a fixed slowdown factor. Keep measured hot loops allocation-free and use `IJobParallelFor` where profiling shows heavy per-entity work (`funke-game-scripting`).
+- **Measure on the target phone.** Managed execution and allocation costs vary by device and runtime; do not assume a fixed slowdown factor. Keep measured hot loops allocation-free.
+- **Performance-critical code is native C++.** Simulation over thousands of entities, custom physics, pathfinding and generation are written as native scripts from the start (`funke-native-performance`), with C# for gameplay rules, UI and flow. C# on phones and the web runs on Mono and is several times slower than on desktop.
+- **Check the full player journey.** See [CubeRush regression lessons](references/cuberush-regressions.md) for mistakes involving scene ownership, preview assets, live settings, roster changes, mobile overlays and scripted verification.
+
 ## Router
 
 | Need | Open |
@@ -167,7 +170,7 @@ Copy only the templates the project needs. Adapt their names and behavior to the
 | 2D genre recipes: platformer, top-down, tiles, pixel-perfect camera | `references/2d-games.md` |
 | 3D: level generators, Jolt recipes, feel, looks, particles, PC + portrait UI | `references/3d-games.md` |
 | Pixel art, sprites, tiles, UI art, fonts, palettes | `funke-game-art` |
-| C# API (Input, Time, Physics, Audio, coroutines, queries, SceneManager) | `funke-game-scripting` |
+| C# API (Input, Time, Physics, Audio, coroutines, queries, SceneManager) | `funke-scripting-guide` |
 | UI that fits the game, visual HUD feedback, layouts and C# widget wiring | `funke-game-ui` |
 | Inspector attributes (`[ShowInEditor]`, `[ClampValue]`, `[Header]`) | `funke-inspector-ruleset` |
 | project.json fields, csproj, file formats | `funke-project-structure` |

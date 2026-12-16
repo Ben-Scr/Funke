@@ -124,18 +124,25 @@ namespace Funke::Platform {
 	// Called by the platform glue (any thread).
 	FUNKE_API void PushMediaCommand(MediaCommand command, float seekSeconds);
 
-	// ── Text selection toolbar (Android's floating Cut / Copy / Paste / Select all) ─────
-
-#if defined(FNK_PLATFORM_ANDROID)
+#if defined(FNK_PLATFORM_ANDROID) || defined(FNK_PLATFORM_IOS)
+	// Legacy entity fields consume the complete buffer and let SDL handle Return.
+	inline constexpr int UntrackedMark = -2;
 	struct KeyboardSelection {
 		std::string Text;
 		int Anchor = 0, Caret = 0; // UTF-8 byte offsets.
+		int MarkStart = -1, MarkEnd = -1;
+		bool Submit = false, Dismiss = false;
 	};
-	FUNKE_API void SyncKeyboardField(const void* owner, uint32_t entity, const std::string& text, int anchor, int caret);
-	FUNKE_API std::optional<KeyboardSelection> PollKeyboardField(const void* owner, uint32_t entity,
-		const std::string& text, int anchor, int caret);
+	FUNKE_API void SyncKeyboardField(const void* owner, uint64_t entity, std::string_view text, int anchor, int caret,
+		bool multiline = false, int markStart = UntrackedMark, int markEnd = -1);
+	FUNKE_API std::optional<KeyboardSelection> PollKeyboardField(const void* owner, uint64_t entity,
+		std::string_view text, int anchor, int caret, int markStart = UntrackedMark, int markEnd = -1);
 	FUNKE_API void MoveKeyboardArea(int x, int y, int width, int height);
 	FUNKE_API void EndKeyboardField(const void* owner);
+	void PushKeyboardField(int64_t revision, KeyboardSelection edit);
+#if defined(FNK_PLATFORM_IOS)
+	void SetUIKitKeyboard(int64_t revision, const KeyboardSelection& field, bool multiline);
+#endif
 #endif
 
 	enum class TextAction : int { None = 0, Cut = 1, Copy = 2, Paste = 3, SelectAll = 4 };

@@ -1,0 +1,10 @@
+<Project>
+  <!--
+    Shipped next to Funke-ScriptCore.dll in every game project (Packages/Funke-ScriptCore/) and imported by
+    the project's .csproj: adds the FNK script analyzer. Turn it off with <FunkeScriptAnalyzer>false</FunkeScriptAnalyzer>
+    in the .csproj, or silence single rules in .editorconfig (dotnet_diagnostic.FNK2003.severity = none).
+  -->
+  <ItemGroup Condition="'$(FunkeScriptAnalyzer)' != 'false' and Exists('$(MSBuildThisFileDirectory)Funke-ScriptCore.Analyzers.dll')">
+    <Analyzer Include="$(MSBuildThisFileDirectory)Funke-ScriptCore.Analyzers.dll" />
+  </ItemGroup>
+</Project>

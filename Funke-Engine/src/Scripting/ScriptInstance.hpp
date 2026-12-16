@@ -20,6 +20,8 @@ namespace Funke {
 		ScriptCallback_TriggerStay2D   = 1u << 3,
 		ScriptCallback_CollisionStay3D = 1u << 4,
 		ScriptCallback_TriggerStay3D   = 1u << 5,
+		// Any of OnCollisionEnter2D/Stay2D/Exit2D; only read for the missing-contact-events warning.
+		ScriptCallback_Collision2D     = 1u << 6,
 	};
 
 	class FUNKE_API ScriptInstance {
@@ -86,6 +88,20 @@ namespace Funke {
 		void SetNativePtr(NativeScript* ptr) { m_NativePtr = ptr; m_Type = ScriptType::Native; }
 		bool HasNativeInstance() const { return m_NativePtr != nullptr; }
 
+		// A native callback threw and the instance was destroyed. The attachment stays down while the native script
+		// build that failed is loaded (its load generation), so Start and its side effects do not repeat every frame.
+		// Survives Unbind; a rebuild, a fresh scene load or ClearFault lifts it.
+		bool IsFaultedAt(uint64_t nativeLoadGeneration) const { return m_Fault && m_FaultGeneration == nativeLoadGeneration; }
+		const std::string& GetFaultMessage() const {
+			static const std::string none;
+			return m_Fault ? *m_Fault : none;
+		}
+		void SetFault(std::string message, uint64_t nativeLoadGeneration) {
+			m_Fault = std::make_shared<const std::string>(std::move(message));
+			m_FaultGeneration = nativeLoadGeneration;
+		}
+		void ClearFault() { m_Fault.reset(); m_FaultGeneration = 0; }
+
 		uint64_t GetBoltState() const { return m_BoltState; }
 		void SetBoltState(uint64_t value) { m_BoltState = value; }
 
@@ -105,6 +121,8 @@ namespace Funke {
 		uint32_t m_CallbackMask = k_CallbackMaskUnknown;
 		uint64_t m_BoltState = 0;
 		NativeScript* m_NativePtr = nullptr;
+		std::shared_ptr<const std::string> m_Fault;
+		uint64_t m_FaultGeneration = 0;
 	};
 
 } // namespace Funke

@@ -47,6 +47,7 @@ namespace Funke::EntityScriptOps::detail {
 		ScriptInstance* added = FindInstance(*scene, entity, className);
 		if (!added) return nullptr;
 		if (added->HasNativeInstance()) return added->GetNativePtr();
+		if (ScriptSystem::GetNativeScriptFault(*added)) return nullptr;
 
 		added->Bind(entity);
 		auto& host = ScriptSystem::GetNativeHost();
@@ -71,21 +72,27 @@ namespace Funke::EntityScriptOps::detail {
 
 		// Start can add scripts or remove this entity; never retain a vector element across user code.
 		bool started = false;
+		std::string failure;
 		try {
 			native->Start();
 			started = true;
 		}
 		catch (const std::exception& error) {
-			FNK_CORE_ERROR_TAG("NativeScriptHost", "Native script '{}' failed during Start: {}", className, error.what());
+			failure = std::string("failed during Start: ") + error.what();
 		}
 		catch (...) {
-			FNK_CORE_ERROR_TAG("NativeScriptHost", "Native script '{}' failed during Start", className);
+			failure = "failed during Start with an unknown exception";
 		}
-		if (!started) host.DestroyInstance(native);
+		if (!started) {
+			FNK_CORE_ERROR_TAG("NativeScriptHost", "Native script '{}' {}. It stays stopped until the native scripts are rebuilt or it is retried.",
+				className, failure);
+			host.DestroyInstance(native);
+		}
 		added = FindInstance(*scene, entity, className);
 		if (!added || added->GetNativePtr() != native) return nullptr;
 		if (!started) {
 			added->Unbind();
+			added->SetFault(std::move(failure), host.GetLoadGeneration());
 			return nullptr;
 		}
 		return added->GetNativePtr();

@@ -36,6 +36,8 @@ namespace Funke::Graphemes {
 	FUNKE_API size_t PreviousBoundary(std::string_view text, size_t byte);
 	// Number of clusters in text[begin, end); begin and end are treated as boundaries.
 	FUNKE_API size_t Count(std::string_view text, size_t begin, size_t end);
+	// Byte offset after index complete clusters, clamped to text.size().
+	FUNKE_API size_t BoundaryAt(std::string_view text, size_t index);
 	// Every boundary of text in increasing order, including 0 and text.size() (only 0 for empty text).
 	FUNKE_API void Boundaries(std::string_view text, std::vector<uint32_t>& out);
 }

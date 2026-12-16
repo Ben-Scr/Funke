@@ -1,5 +1,6 @@
 #include "Build/DotNetRuntimeBundle.hpp"
 #include "Core/PlatformDetection.hpp"
+#include "Project/FileCopyBatch.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -170,13 +171,9 @@ namespace Funke::DotNetRuntimeBundle {
 				error = "The installed .NET runtime does not match the editor's architecture.";
 				return false;
 			}
-			std::filesystem::create_directories(destination / "shared" / "Microsoft.NETCore.App");
-			std::filesystem::create_directories(destination / "host" / "fxr");
-			std::filesystem::copy(runtime.FrameworkDirectory,
-				destination / "shared" / "Microsoft.NETCore.App" / runtime.Version,
-				std::filesystem::copy_options::recursive);
-			std::filesystem::copy(hostDirectory, destination / "host" / "fxr" / hostDirectory.filename(),
-				std::filesystem::copy_options::recursive);
+			FileCopyBatch::CopyDirectory(runtime.FrameworkDirectory,
+				destination / "shared" / "Microsoft.NETCore.App" / runtime.Version);
+			FileCopyBatch::CopyDirectory(hostDirectory, destination / "host" / "fxr" / hostDirectory.filename());
 			for (const char* file : { "LICENSE.txt", "ThirdPartyNotices.txt" }) {
 				std::filesystem::copy_file(runtime.Root / file, destination / file);
 			}
@@ -499,7 +496,7 @@ namespace Funke::DotNetRuntimeBundle {
 			}
 
 			std::filesystem::remove_all(frameworkDirectory);
-			std::filesystem::copy(cached, frameworkDirectory, std::filesystem::copy_options::recursive);
+			FileCopyBatch::CopyDirectory(cached, frameworkDirectory);
 			result.BytesAfter = DirectorySize(frameworkDirectory);
 			return true;
 		} catch (const std::exception& exception) {

@@ -1,4 +1,5 @@
 #include <pch.hpp>
+#include "Serialization/StreamText.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
 
 #include "Assets/AssetRegistry.hpp"
@@ -203,7 +204,7 @@ namespace Funke::EditorScriptDiscovery {
 			return {};
 		}
 
-		const std::string source((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+		const std::string source = ReadStreamText(input);
 		std::string compactSource;
 		compactSource.reserve(source.size());
 		for (char ch : source) {
@@ -243,7 +244,7 @@ namespace Funke::EditorScriptDiscovery {
 			return {};
 		}
 
-		const std::string source((std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>());
+		const std::string source = ReadStreamText(input);
 		constexpr std::string_view marker = "NativeComponent";
 		std::size_t pos = 0;
 		while ((pos = source.find(marker, pos)) != std::string::npos) {
@@ -369,7 +370,7 @@ namespace Funke::EditorScriptDiscovery {
 	{
 		std::ifstream input(filePath, std::ios::binary);
 		if (!input) return {};
-		return NativeSourceWithoutCommentsAndLiterals(std::string(std::istreambuf_iterator<char>(input), {}));
+		return NativeSourceWithoutCommentsAndLiterals(ReadStreamText(input));
 	}
 
 	std::vector<std::string> ExtractRegisteredNativeScriptClasses(const std::filesystem::path& filePath)
@@ -386,7 +387,7 @@ namespace Funke::EditorScriptDiscovery {
 			const uint64_t id = AssetRegistry::GetGUID(Path::ToUtf8(filePath));
 			if (id) {
 				std::ifstream file(filePath, std::ios::binary);
-				const std::string source{std::istreambuf_iterator<char>(file), {}};
+				const std::string source = ReadStreamText(file);
 				auto kind = BoltScriptHost::ScriptBase::Procedural;
 				BoltScriptHost::ScriptClass(source, kind);
 				for (const auto& declaration : BoltScriptHost::ScriptDeclarations(source)) {

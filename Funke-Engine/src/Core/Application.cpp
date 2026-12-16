@@ -1378,8 +1378,8 @@ namespace Funke {
 			FUNKE_TRY_CATCH_LOG(layer->OnPostRender(*this));
 		}
 
-		if (!explicitViews && m_GuiRenderer && m_SceneManager) {
-			FUNKE_TRY_CATCH_LOG(m_GuiRenderer->BeginFrame());
+		if (m_GuiRenderer && m_SceneManager) {
+			if (!explicitViews) FUNKE_TRY_CATCH_LOG(m_GuiRenderer->BeginFrame());
 			FUNKE_TRY_CATCH_LOG(m_GuiRenderer->EndFrame());
 		}
 

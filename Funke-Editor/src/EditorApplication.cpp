@@ -244,14 +244,18 @@ public:
 	}
 
 	void OnUnhandledFrameException(const std::string& message) override {
-		SceneRecovery::SnapshotDirtyScenes();
+		const SceneRecovery::SnapshotResult snapshot = SceneRecovery::SnapshotDirtyScenes();
+		// Keeps the folder on quit, including earlier copies of scenes whose write just failed.
 		m_RecoverySnapshotWritten = true;
+		const std::string recovery = SceneRecovery::DescribeCrashSnapshot(snapshot);
+		if (snapshot.HasFailures()) FNK_ERROR_TAG("SceneRecovery", "{}", recovery);
+		else FNK_INFO_TAG("SceneRecovery", "{}", recovery);
 		if (!m_CiSmokeTest && !m_CommandLineBuild) {
 			const std::string logDirectory = Path::ToUtf8(
 				Path::FromUtf8(Path::GetSpecialFolderPath(SpecialFolder::LocalAppData)) / "Funke" / "Logs");
 			Platform::ShowMessageBox(Platform::MessageBoxKind::Error, "Funke Editor - Unexpected Error",
 				"Funke Editor hit an unexpected error and has to close:\n\n" + message +
-				"\n\nUnsaved scene changes were kept and will be offered for recovery the next time you open this project."
+				"\n\n" + recovery +
 				"\n\nDetails are in the editor log (" + logDirectory + ").");
 		}
 	}

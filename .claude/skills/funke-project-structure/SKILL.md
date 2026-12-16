@@ -178,7 +178,7 @@ One JSON sidecar per asset, holding the stable `AssetGUID`/`uuid` and the asset 
 The Runtime (`Funke-Runtime`, `RuntimeApplication::ConfigureScenes`) reads `project.json` and:
 1. For each enabled name in `buildScenes`, calls `RegisterScene(name).OnLoadFromFile(path)` with the resolved `.scene` path (format auto-detected from the magic bytes). This file-backed definition also enables worker preparation for asynchronous loading.
 2. Marks the `startupScene` as the startup scene (falling back to `lastOpenedScene`, then `"SampleScene"`). If the startup scene isn't in `buildScenes`, it's registered anyway.
-3. Only the startup scene auto-loads; the rest load on demand via `SceneManager` (from C#: `SceneManager.LoadScene("Name")` — see `funke-game-scripting`).
+3. Only the startup scene auto-loads; the rest load on demand via `SceneManager` (from C#: `SceneManager.LoadScene("Name")` — see `funke-scripting-guide`).
 
 `SceneManager.LoadScene` also loads a shipped `.scene` that isn't listed (`ProjectSceneLoader` registers it on first use). Asset pruning starts with enabled build scenes and follows reachable GUID/path/name references in serialized assets and C# literals; these can retain additional scenes. Computed names alone cannot ensure inclusion, so list every intended shipping scene explicitly. Entries can be `{ "name": "…", "enabled": false }` objects; disabled entries are not build roots (`GetEnabledBuildScenes`) but another reachable reference may still retain them.
 
@@ -192,7 +192,7 @@ The generated `Assets/Scripts/GameScript.cs` is an `EntityScript` that logs a gr
 
 ## Related skills
 
-- `funke-game-scripting` — what goes in those `.cs` files.
+- `funke-scripting-guide` — what goes in those `.cs` files.
 - `funke-assets-and-content` — GUIDs, `.meta`, Data Assets, loading assets.
 - `funke-build-and-ship` — turning this project into a distributable game.
 - `funke-inspector-ruleset` — the attributes that expose script fields in the Editor.

@@ -318,23 +318,74 @@ fn fs_outline(in: VertexOutput) -> @location(0) f32 {
     return 1.0;
 }
 
-// Shared by fs_main and fs_oit: display-range color with straight alpha.
-fn shadeSurface(in: VertexOutput, front: bool) -> vec4<f32> {
-    // Sample and differentiate before discard/branches to keep derivative control flow uniform.
-    let texel = textureSample(baseTexture, baseSampler, in.uv);
-    let normalTexel = textureSample(normalTexture, normalSampler, in.uv).xyz * 2.0 - 1.0;
-    let mr = textureSample(metallicRoughnessTexture, metallicRoughnessSampler, in.uv);
-    let emissive = in.emissive * srgbToLinear(textureSample(emissiveTexture, emissiveSampler, in.uv).rgb);
-    let occlusion = mix(1.0, textureSample(occlusionTexture, occlusionSampler, in.uv).r, material.params.z);
-    let dp1 = dpdx(in.worldPos);
-    let dp2 = dpdy(in.worldPos);
-    let duv1 = dpdx(in.uv);
-    let duv2 = dpdy(in.uv);
-    let albedo = select(srgbToLinear(in.color.rgb * texel.rgb),
-        in.color.rgb * srgbToLinear(texel.rgb), material.flags.x > 0.5);
+struct SurfaceSample {
+    albedo: vec3<f32>,
+    emissive: vec3<f32>,
+    normal: vec3<f32>,
+    mr: vec4<f32>,
+    occlusion: f32,
+    coverage: f32,
+};
+
+fn sampleSurface(in: VertexOutput) -> SurfaceSample {
+    // Per-draw uniform branches keep derivatives valid. Missing maps used to sample
+    // the white fallback even when all five texture slots were empty.
+    let maps = u32(material.params.w);
+    var texel = vec4<f32>(1.0);
+    if ((maps & 1u) != 0u) { texel = textureSample(baseTexture, baseSampler, in.uv); }
+    var emissive = in.emissive;
+    if ((maps & 8u) != 0u) {
+        emissive *= srgbToLinear(textureSample(emissiveTexture, emissiveSampler, in.uv).rgb);
+    }
+    var mr = vec4<f32>(1.0);
+    if ((maps & 4u) != 0u) { mr = textureSample(metallicRoughnessTexture, metallicRoughnessSampler, in.uv); }
+    var occlusion = 1.0;
+    if ((maps & 16u) != 0u) {
+        occlusion = mix(1.0, textureSample(occlusionTexture, occlusionSampler, in.uv).r, material.params.z);
+    }
+    var n = normalize(in.normal);
+    if (material.params.y > 0.0) {
+        let normalTexel = textureSample(normalTexture, normalSampler, in.uv).xyz * 2.0 - 1.0;
+        let dp1 = dpdx(in.worldPos);
+        let dp2 = dpdy(in.worldPos);
+        let duv1 = dpdx(in.uv);
+        let duv2 = dpdy(in.uv);
+        // Authored tangents survive node transforms and CPU/GPU skinning. Legacy/procedural
+        // meshes use UV derivatives, with a geometric-normal fallback for degenerate UVs.
+        var t = in.tangent.xyz - n * dot(n, in.tangent.xyz);
+        var b = cross(n, t) * in.tangent.w;
+        if (abs(in.tangent.w) < 0.5 || dot(t, t) < 1e-12) {
+            let uvDet = duv1.x * duv2.y - duv1.y * duv2.x;
+            let direction = select(1.0, -1.0, uvDet < 0.0);
+            t = (dp1 * duv2.y - dp2 * duv1.y) * direction;
+            t -= n * dot(n, t);
+            b = cross(n, t) * direction;
+            if (abs(uvDet) < 1e-12) { t = vec3<f32>(0.0); b = vec3<f32>(0.0); }
+        }
+        if (dot(t, t) > 1e-12 && dot(b, b) > 1e-12) {
+            let mapped = normalize(t) * normalTexel.x * material.params.y
+                + normalize(b) * normalTexel.y * material.params.y + n * normalTexel.z;
+            if (dot(mapped, mapped) > 1e-12) { n = normalize(mapped); }
+        }
+    }
+    var albedo: vec3<f32>;
+    if (material.flags.x > 0.5) {
+        albedo = in.color.rgb * srgbToLinear(texel.rgb);
+    } else {
+        albedo = srgbToLinear(in.color.rgb * texel.rgb);
+    }
     let coverage = clamp(in.color.a * texel.a, 0.0, 1.0);
+    return SurfaceSample(albedo, emissive, n, mr, occlusion, coverage);
+}
+
+fn shadeSurface(in: VertexOutput, front: bool, surfaceSample: SurfaceSample) -> vec4<f32> {
+    let albedo = surfaceSample.albedo;
+    let emissive = surfaceSample.emissive;
+    var n = surfaceSample.normal;
+    let mr = surfaceSample.mr;
+    let occlusion = surfaceSample.occlusion;
+    let coverage = surfaceSample.coverage;
     let transparent = in.surface.w > 0.5 && in.surface.w < 1.5;
-    if (in.surface.w > 1.5 && coverage < material.params.x) { discard; }
     let alpha = select(1.0, coverage, transparent);
     if (in.surface.z < 0.5) {
         return vec4<f32>(encodeOutput(applyFog(albedo + emissive, in.worldPos, in.fogged)), alpha);
@@ -342,24 +393,6 @@ fn shadeSurface(in: VertexOutput, front: bool) -> vec4<f32> {
     let metallic = clamp(in.surface.x * mr.b, 0.0, 1.0);
     let roughness = clamp(in.surface.y * mr.g, 0.045, 1.0);
     let a = roughness * roughness;
-    var n = normalize(in.normal);
-    // Authored tangents survive node transforms and CPU/GPU skinning. Legacy/procedural
-    // meshes use UV derivatives, with a geometric-normal fallback for degenerate UVs.
-    var t = in.tangent.xyz - n * dot(n, in.tangent.xyz);
-    var b = cross(n, t) * in.tangent.w;
-    if (abs(in.tangent.w) < 0.5 || dot(t, t) < 1e-12) {
-        let uvDet = duv1.x * duv2.y - duv1.y * duv2.x;
-        let direction = select(1.0, -1.0, uvDet < 0.0);
-        t = (dp1 * duv2.y - dp2 * duv1.y) * direction;
-        t -= n * dot(n, t);
-        b = cross(n, t) * direction;
-        if (abs(uvDet) < 1e-12) { t = vec3<f32>(0.0); b = vec3<f32>(0.0); }
-    }
-    if (material.params.y > 0.0 && dot(t, t) > 1e-12 && dot(b, b) > 1e-12) {
-        let mapped = normalize(t) * normalTexel.x * material.params.y
-            + normalize(b) * normalTexel.y * material.params.y + n * normalTexel.z;
-        if (dot(mapped, mapped) > 1e-12) { n = normalize(mapped); }
-    }
     if (material.flags.y > 0.5 && !front) { n = -n; }
 	let v = normalize(frame.relativeCameraPos.xyz - in.worldPos);
 	let NoV = max(dot(n, v), 1e-4);
@@ -410,9 +443,13 @@ fn shadeSurface(in: VertexOutput, front: bool) -> vec4<f32> {
 	}
 
 	let skyStrength = frame.ambient.w;
-	let r = reflect(-v, n);
-	let ambientDiffuse = frame.ambient.rgb + skyColor(n) * skyStrength;
-	let ambientSpecular = frame.ambient.rgb + skyColor(normalize(mix(r, n, a))) * skyStrength;
+	var ambientDiffuse = frame.ambient.rgb;
+	var ambientSpecular = frame.ambient.rgb;
+	if (skyStrength > 0.0) {
+		let r = reflect(-v, n);
+		ambientDiffuse += skyColor(n) * skyStrength;
+		ambientSpecular += skyColor(normalize(mix(r, n, a))) * skyStrength;
+	}
 	let reflectance = envBRDF(f0, roughness, NoV);
 	color += (diffuseColor * ambientDiffuse + reflectance * ambientSpecular) * occlusion;
 	color += emissive;
@@ -423,9 +460,52 @@ fn shadeSurface(in: VertexOutput, front: bool) -> vec4<f32> {
 		select(alpha, fresnelAlpha, transparent));
 }
 
+// Keep discard out of opaque entry points so hidden fragments can fail depth early.
+@fragment
+fn fs_cutout(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    let s = sampleSurface(in);
+    if (s.coverage < material.params.x) { discard; }
+    return shadeSurface(in, front, s);
+}
+
+// Opaque materials without maps need no UV, tangent, or derivatives.
+struct SolidOutput {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) worldPos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) color: vec3<f32>,
+    @location(3) emissive: vec3<f32>,
+    @location(4) @interpolate(flat) surface: vec4<f32>,
+};
+
+@vertex
+fn vs_solid(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>,
+            @location(3) m0: vec4<f32>, @location(4) m1: vec4<f32>,
+            @location(5) m2: vec4<f32>, @location(6) m3: vec4<f32>,
+            @location(7) n0: vec4<f32>, @location(8) n1: vec4<f32>, @location(9) n2: vec4<f32>,
+            @location(10) color: vec4<f32>, @location(11) emissive: vec4<f32>,
+            @location(12) surface: vec4<f32>) -> SolidOutput {
+    let world = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(position, 1.0);
+    let n = mat3x3<f32>(n0.xyz, n1.xyz, n2.xyz) * normal;
+    return SolidOutput(frame.viewProj * world, world.xyz, n, color.rgb, emissive.rgb,
+        vec4<f32>(surface.xyz, emissive.w));
+}
+
+@fragment
+fn fs_solid(in: SolidOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+    var v: VertexOutput;
+    v.worldPos = in.worldPos;
+    v.surface = vec4<f32>(in.surface.xyz, 0.0);
+    v.fogged = in.surface.w;
+    var albedo = in.color;
+    if (material.flags.x <= 0.5) { albedo = srgbToLinear(in.color); }
+    let s = SurfaceSample(albedo, in.emissive, normalize(in.normal), vec4<f32>(1.0), 1.0, 1.0);
+    return shadeSurface(v, front, s);
+}
+
 @fragment
 fn fs_main(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
-	return shadeSurface(in, front);
+	return shadeSurface(in, front, sampleSurface(in));
 }
 
 struct OitOutput {
@@ -437,7 +517,7 @@ struct OitOutput {
 // stays far below the paper's 3e3 so dozens of near layers still fit RGBA16F.
 @fragment
 fn fs_oit(in: VertexOutput, @builtin(front_facing) front: bool) -> OitOutput {
-	let color = shadeSurface(in, front);
+	let color = shadeSurface(in, front, sampleSurface(in));
 	let alpha = clamp(color.a, 0.0, 1.0);
 	let z = length(in.worldPos - frame.relativeCameraPos.xyz);
 	let weight = alpha * clamp(10.0 / (1e-5 + pow(z / 5.0, 2.0) + pow(z / 200.0, 6.0)), 1e-2, 300.0);
@@ -471,6 +551,11 @@ struct VertexOutput {
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) alphaSurface: vec2<f32>,
 };
+@vertex
+fn vs_depth(@location(0) position: vec3<f32>, @location(3) m0: vec4<f32>, @location(4) m1: vec4<f32>,
+            @location(5) m2: vec4<f32>, @location(6) m3: vec4<f32>) -> @builtin(position) vec4<f32> {
+    return shadowFrame.lightViewProj * mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(position, 1.0);
+}
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
     let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);

@@ -36,7 +36,10 @@ public sealed class SceneProbe : EditorWindow
             File.AppendAllText(path, "scene mounts passed\n");
             if (Environment.GetEnvironmentVariable("FUNKE_WIDGET_VERIFY") == "1")
             {
-                Check(a[3].Text == "Saved from C#\n東京" && a[1].Spec.X == 52 && a.Theme.Accent == 0xee945aff && a.Items.Count == 5, "file reload failed");
+                Check(a[3].Text == "Saved from C#\n東京" && a[1].Spec.X == 52 && a.Theme.Accent == 0xee945aff && a.Items.Count == 16, "file reload failed");
+                Check(a[30].Spec.Columns == 2 && a[30].Spec.RowHeight == 40 && a[31].AccessibleName == "Quality"
+                    && a[31].Spec.Value == 1 && a[32].Spec.DragGroup == 7 && a[33].Spec.Options == Options.DropTarget, "interaction reload failed");
+                Check(a[10].Spec.Type == Kind.Wrap && a[20].Spec.Options == Options.Horizontal, "layout reload failed");
                 File.AppendAllText(path,"reload passed\n");
                 return;
             }
@@ -52,7 +55,18 @@ public sealed class SceneProbe : EditorWindow
             Check(WidgetScene.Open(id)[3].Text == prior, "Live changes persisted early");
             a.Capture(live);
             a.Theme.Accent = 0xee945aff;
-            a.Items.Add(new(new(99,Kind.Button,1){ Height = 38 }, "C# widget"));
+            a.Items.Add(new(new(10, Kind.Wrap, 1) { Height = -1, Gap = 6 }));
+            a.Items.Add(new(new(11, Kind.Button, 10) { Width = 112, Height = 32 }, "Profile"));
+            a.Items.Add(new(new(12, Kind.Button, 10) { Width = 112, Height = 32 }, "Appearance"));
+            a.Items.Add(new(new(13, Kind.Button, 10) { Width = 112, Height = 32 }, "Controls"));
+            a.Items.Add(new(new(20, Kind.Scroll, 1) { Height = 38, Options = Options.Horizontal, Gap = 6 }));
+            a.Items.Add(new(new(21, Kind.Button, 20) { Width = 126 }, "Previous"));
+            a.Items.Add(new(new(22, Kind.Button, 20) { Width = 126 }, "Next"));
+            a.Items.Add(new(new(99, Kind.Button, 20) { Width = 126 }, "Finish"));
+            a.Items.Add(new(new(30, Kind.Grid, 1) { Height = -1, Columns = 2, RowHeight = 40, Gap = 6 }));
+            a.Items.Add(new(new(31, Kind.Dropdown, 30) { Value = 1 }, "Low\nMedium\nHigh", "Quality"));
+            a.Items.Add(new(new(32, Kind.Button, 30) { Options = Options.Draggable, DragGroup = 7 }, "Drag card"));
+            a.Items.Add(new(new(33, Kind.Box, 30) { Options = Options.DropTarget, DragGroup = 7, Background = 0x37536aff }, "Drop here"));
             Check(a.Commit("Set profile") && WidgetScene.CanUndo, "commit");
             Check(WidgetScene.TryGetSelection(out var dirty) && dirty.IsDirty, "not dirty");
             try { b.Commit(); throw new Exception("Stale draft accepted"); }
@@ -63,21 +77,21 @@ public sealed class SceneProbe : EditorWindow
             Check(WidgetScene.Open(id)[3].Text == prior && WidgetScene.Open(id).Items.Count == 4, "undo content");
             Check(WidgetScene.Redo(), "redo failed");
             var restored = WidgetScene.Open(id);
-            Check(restored[3].Text == a[3].Text && restored.Items.Count == 5, "redo content");
+            Check(restored[3].Text == a[3].Text && restored.Items.Count == 16, "redo content");
             using (var rebound = WidgetCanvas.Authored(id))
                 Check(rebound.GetText(3) == a[3].Text && rebound.GetGeometry(1).X == 52, "live after redo");
             File.AppendAllText(path,"undo redo passed\n");
             restored.Items.Add(new(new(99,Kind.Text)));
             try { restored.Commit(); throw new Exception("invalid tree accepted"); }
             catch (ArgumentException) {}
-            Check(WidgetScene.Open(id).Items.Count == 5, "partial change");
+            Check(WidgetScene.Open(id).Items.Count == 16, "partial change");
             Check(WidgetScene.Open(id).Remove(), "remove");
             Check(!WidgetScene.Open(id).Exists, "still exists");
             var fresh = WidgetScene.Open(id);
             fresh.Items.Add(new(new(1, Kind.Text), "Created"));
             Check(fresh.Commit(), "create");
             Check(WidgetScene.Undo() && !WidgetScene.Open(id).Exists, "undo create");
-            Check(WidgetScene.Undo() && WidgetScene.Open(id).Items.Count == 5, "undo remove");
+            Check(WidgetScene.Undo() && WidgetScene.Open(id).Items.Count == 16, "undo remove");
             File.AppendAllText(path,"invalid, remove and add passed\n");
             Check(WidgetScene.Save(), "save");
             Check(WidgetScene.TryGetSelection(out var saved) && !saved.IsDirty, "still dirty");

@@ -10,31 +10,13 @@
 
 namespace Funke {
 	void StringTablePanel::Shutdown() {
-		m_History.Clear(); m_Directory.clear(); m_Document = {}; m_Selected.clear(); m_Text.clear();
+		m_History.Clear(); m_Index = {}; m_Directory.clear(); m_Document = {}; m_Selected.clear(); m_Text.clear();
 	}
 	void StringTablePanel::Scan() {
-		m_Files.clear(); m_Keys.clear(); m_Diagnostics.clear();
-		std::map<std::string, std::filesystem::path> codes;
-		std::error_code ec;
-		for (const auto& file : File::ListFiles(m_Directory, false, ec)) {
-			auto extension = Path::ToUtf8(file.extension());
-			std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			if (extension != ".json") continue;
-			m_Files.push_back(file);
-		}
-		std::sort(m_Files.begin(), m_Files.end());
-		for (const auto& file : m_Files) {
-			StringTableDocument doc;
-			if (!doc.Open(file)) { m_Diagnostics.push_back(Path::ToUtf8(file.filename()) + ": " + doc.Error()); continue; }
-			Json::Value root;
-			Json::TryParseUnique(File::ReadAllText(Path::ToUtf8(file)), root);
-			std::string code = Path::ToUtf8(file.stem());
-			if (const auto* meta = root.FindMember("meta"))
-				if (const auto* value = meta->FindMember("code"); value && !value->AsStringOr().empty()) code = value->AsStringOr();
-			if (!codes.emplace(code, file).second) m_Diagnostics.push_back("Duplicate language code: " + code);
-			for (const auto& [key, value] : doc.Strings()->GetObject()) m_Keys.insert(key);
-		}
+		const auto revision = m_Document.Revision();
+		m_Index.Scan(m_Directory);
 		m_Document.Refresh();
+		if (m_Document.Revision() != revision) m_Selected.clear();
 		m_NextScan = std::chrono::steady_clock::now() + std::chrono::seconds(1);
 	}
 	void StringTablePanel::Render(bool* open) {
@@ -47,11 +29,7 @@ namespace Funke {
 		if (directory != m_Directory) {
 			Shutdown(); m_Directory = directory; m_History.Initialize(directory.parent_path()); Scan();
 		}
-		if (std::chrono::steady_clock::now() >= m_NextScan) {
-			const auto before = m_Document.Strings() ? Json::Stringify(*m_Document.Strings()) : std::string{};
-			Scan();
-			if (!m_Document.IsDirty() && m_Document.Strings() && before != Json::Stringify(*m_Document.Strings())) m_Selected.clear();
-		}
+		if (std::chrono::steady_clock::now() >= m_NextScan) Scan();
 		const ImGuiStyle& style = ImGui::GetStyle();
 		const float em = ImGui::GetFontSize();
 		auto selectKey = [&](const std::string& key, const std::string& text) {
@@ -66,7 +44,7 @@ namespace Funke {
 		ImGui::BeginDisabled(m_Document.IsDirty());
 		ImGui::SetNextItemWidth(em * 11.0f);
 		if (EditorUI::BeginCombo("##Language", m_Document.Path().empty() ? "No language" : Path::ToUtf8(m_Document.Path().stem()).c_str())) {
-			for (const auto& file : m_Files) if (ImGui::Selectable(Path::ToUtf8(file.stem()).c_str(), file == m_Document.Path())) {
+			for (const auto& file : m_Index.Files()) if (ImGui::Selectable(Path::ToUtf8(file.stem()).c_str(), file == m_Document.Path())) {
 				m_Document.Open(file); m_Selected.clear();
 			}
 			EditorUI::EndCombo();
@@ -113,7 +91,7 @@ namespace Funke {
 
 		if (!m_Status.empty()) EditorUI::StatusText(EditorUI::Tone::Neutral, m_Status.c_str());
 		if (!m_Document.Error().empty()) EditorUI::StatusText(EditorUI::Tone::Error, m_Document.Error().c_str());
-		for (const auto& message : m_Diagnostics) EditorUI::StatusText(EditorUI::Tone::Warning, message.c_str());
+		for (const auto& message : m_Index.Diagnostics()) EditorUI::StatusText(EditorUI::Tone::Warning, message.c_str());
 
 		const auto* strings = m_Document.Strings();
 		if (!strings) {
@@ -121,9 +99,7 @@ namespace Funke {
 			ImGui::End();
 			return;
 		}
-		std::set<std::string> keys = m_Keys;
-		for (const auto& [key, value] : strings->GetObject()) keys.insert(key);
-		const auto missing = std::count_if(keys.begin(), keys.end(), [&](const auto& key) { return !strings->FindMember(key); });
+		const auto& rows = m_Index.Rows(m_Document, m_Search, m_MissingOnly);
 
 		// ── Body: key list left, editor for the selected key right ─────
 		const float footerHeight = ImGui::GetTextLineHeightWithSpacing();
@@ -141,17 +117,16 @@ namespace Funke {
 				ImGui::TableSetupColumn("Key", ImGuiTableColumnFlags_WidthStretch, 0.45f);
 				ImGui::TableSetupColumn("Translation", ImGuiTableColumnFlags_WidthStretch, 0.55f);
 				ImGui::TableHeadersRow();
-				for (const auto& key : keys) {
-					const auto* value = strings->FindMember(key);
-					const std::string text = value ? value->AsStringOr() : std::string{};
-					if (m_MissingOnly && value) continue;
-					if (*m_Search && key.find(m_Search) == std::string::npos && text.find(m_Search) == std::string::npos) continue;
+				ImGuiListClipper clipper;
+				clipper.Begin(static_cast<int>(rows.size()));
+				while (clipper.Step()) for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+					const auto& [key, text, missing] = rows[static_cast<size_t>(i)];
 					ImGui::PushID(key.c_str());
 					ImGui::TableNextRow();
 					ImGui::TableSetColumnIndex(0);
 					if (ImGui::Selectable(key.c_str(), m_Selected == key, ImGuiSelectableFlags_SpanAllColumns)) selectKey(key, text);
 					ImGui::TableSetColumnIndex(1);
-					if (!value) ImGui::TextColored(EditorUI::ToneColor(EditorUI::Tone::Warning), "Missing");
+					if (missing) ImGui::TextColored(EditorUI::ToneColor(EditorUI::Tone::Warning), "Missing");
 					else if (text.empty()) ImGui::TextDisabled("(empty)");
 					else {
 						// One line per row: a multi-line translation shows its first line.
@@ -208,7 +183,7 @@ namespace Funke {
 			}
 			ImGui::EndTable();
 		}
-		ImGui::TextDisabled("%zu keys  ·  %zu missing in this language%s", keys.size(), static_cast<size_t>(missing),
+		ImGui::TextDisabled("%zu keys  ·  %zu missing in this language%s", m_Index.Total(), m_Index.Missing(),
 			m_Document.IsDirty() ? "  ·  unsaved changes" : "");
 		ImGui::End();
 	}

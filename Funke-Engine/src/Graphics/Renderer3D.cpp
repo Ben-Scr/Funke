@@ -141,6 +141,7 @@ namespace Funke {
 		gpu.MeshPipelineLayout = CreatePipelineLayout(device, meshLayouts, 2, "renderer3d-mesh-layout");
 		gpu.SkyPipelineLayout = CreatePipelineLayout(device, &gpu.SkyLayout, 1, "renderer3d-sky-layout");
 		const wgpu::BindGroupLayout shadowLayouts[] = { gpu.ShadowLayout, gpu.MaterialLayout };
+		gpu.DepthShadowLayout = CreatePipelineLayout(device, shadowLayouts, 1, "renderer3d-shadow-depth-layout");
 		gpu.ShadowPipelineLayout = CreatePipelineLayout(device, shadowLayouts, 2, "renderer3d-shadow-layout");
 		gpu.LinePipelineLayout = CreatePipelineLayout(device, &gpu.LineLayout, 1, "renderer3d-line-layout");
 		gpu.WirePipelineLayout = CreatePipelineLayout(device, &gpu.FrameLayout, 1, "renderer3d-wire-layout");
@@ -175,7 +176,7 @@ namespace Funke {
 		gpu.DummyShadowTexture = gpu.CreateShadowTexture(device, 1, 1, "renderer3d-shadow-dummy");
 		gpu.DummyShadowView = gpu.DummyShadowTexture ? gpu.DummyShadowTexture.CreateView() : nullptr;
 
-		if (!gpu.MeshPipelineLayout || !gpu.SkyPipelineLayout || !gpu.ShadowPipelineLayout || !gpu.LinePipelineLayout
+		if (!gpu.MeshPipelineLayout || !gpu.SkyPipelineLayout || !gpu.ShadowPipelineLayout || !gpu.DepthShadowLayout || !gpu.LinePipelineLayout
 			|| !gpu.FrameUniformBuffer || !gpu.LightBuffer || !gpu.SkyUniformBuffer || !gpu.LineUniformBuffer || !gpu.LocalShadowBuffer
 			|| std::any_of(gpu.LocalShadowUniformBuffers.begin(), gpu.LocalShadowUniformBuffers.end(), [](const wgpu::Buffer& buffer) { return !buffer; })
 			|| std::any_of(gpu.ShadowUniformBuffers.begin(), gpu.ShadowUniformBuffers.end(), [](const wgpu::Buffer& buffer) { return !buffer; })
@@ -418,6 +419,7 @@ namespace Funke {
 			const bool wantsShader = material.Shader != 0 && m_ViewOptions.Lighting && m_ViewOptions.AllowsShader(material.Shader)
 				&& gpu.CustomBindings.IsInitialized();
 			const CustomShaderProgram* program = wantsShader ? CustomShaderGpu::GetProgram(material.Shader, ShaderTarget::Mesh3D) : nullptr;
+			if (castShadows) gpu.GetShadowPipeline(device, !program && material.Surface == MaterialSurface::Opaque);
 			// A shader that never compiled draws as the magenta fallback (a failed recompile keeps its last good version).
 			if (program && program->IsFallback && failedShaders
 				&& std::find(failedShaders->begin(), failedShaders->end(), material.Shader) == failedShaders->end()) {
@@ -455,7 +457,7 @@ namespace Funke {
 				gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, true, false);
 			}
 			else {
-				gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, material.Surface == MaterialSurface::Transparent, material.DoubleSided);
+				gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, material.Surface == MaterialSurface::Transparent, material.DoubleSided, ColorPass(material.Surface, textures));
 			}
 		};
 
@@ -465,7 +467,6 @@ namespace Funke {
 				gpu.ResolveCustomMesh(device, modelGuid, *asset, false);
 				if (asset->Skin) gpu.EnsureSkinPipeline(device);
 			}
-			if (castShadows) gpu.GetShadowPipeline(device);
 			if (!asset || asset->Submeshes.empty() || materialGuid != 0) {
 				warmMaterial(materialGuid, nullptr, nullptr, 0, castShadows);
 				return;

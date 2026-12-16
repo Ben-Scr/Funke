@@ -5,7 +5,7 @@ description: "Change the Funke .NET host, C++/C# bindings, interop ABI, script h
 
 # Funke Engine Scripting (host, bridge, bindings, hot reload)
 
-How the engine hosts .NET, how C++ and C# call each other, and how to add a binding end to end. The **game-author API** (`EntityScript`, `SceneSystem`, `GlobalSystem`, `Input`, `Physics2D`, …) is documented in `funke-game-scripting` — don't duplicate it here.
+How the engine hosts .NET, how C++ and C# call each other, and how to add a binding end to end. The **game-author API** (`EntityScript`, `SceneSystem`, `GlobalSystem`, `Input`, `Physics2D`, …) is documented in `funke-scripting-guide` — don't duplicate it here.
 
 ## File map
 
@@ -71,7 +71,7 @@ Worked example already in the tree: `Application.IsEditor`.
    internal static bool Application_IsEditor() => NativeCallbacks.Bindings.Application_IsEditor() != 0;
    ```
    Strings: `ReadNativeString(NativeCallbacks.Bindings.X_GetFooBuffer)`; string args: `byte[] buf = EncodeUtf8Z(value); fixed (byte* p = buf) …`.
-7. **Public API** — static class (`Core/Application.cs`: `public static bool IsEditor => InternalCalls.Application_IsEditor();`, `Engine.cs`, `Window.cs`, `Input.cs`, `Time.cs`, …) or component wrapper in the matching `Scene/Components*.cs` area file (`InternalCalls.X(RequireComponent<T>())` yields the entity id). See [component source organization](../../../Github-Docs/Documentation/Scripting/Scripting.md#component-source-organization) for the file map, including UI and animation. A **new** wrapper type also needs its display name in `Entity.s_NativeComponentNames` (`Scene/Entity.cs`) — full component pipeline in `funke-add-component`. XML-doc it (`GenerateDocumentationFile` is on) and update `funke-game-scripting` if it's game-facing.
+7. **Public API** — static class (`Core/Application.cs`: `public static bool IsEditor => InternalCalls.Application_IsEditor();`, `Engine.cs`, `Window.cs`, `Input.cs`, `Time.cs`, …) or component wrapper in the matching `Scene/Components*.cs` area file (`InternalCalls.X(RequireComponent<T>())` yields the entity id). See [component source organization](../../../Github-Docs/Documentation/Scripting/Scripting.md#component-source-organization) for the file map, including UI and animation. A **new** wrapper type also needs its display name in `Entity.s_NativeComponentNames` (`Scene/Entity.cs`) — full component pipeline in `funke-add-component`. XML-doc it (`GenerateDocumentationFile` is on) and update `funke-scripting-guide` if it's game-facing.
 8. **Rebuild Funke-Engine and Funke-ScriptCore together** and restart the editor (`funke-build-engine`; deploy the fresh `Funke-Engine.dll` to the editor). Tests that touch the bridge: `Tests/Funke-ScriptCore-Tests/InteropHandshakeTests.cs`, `Tests/Funke-Engine-Tests/src/MouseCoordinateTests.cpp` (calls `PopulateNativeBindings` and invokes a slot — a cheap pattern for a binding test).
 
 ## Add a C++ → C# callback

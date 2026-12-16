@@ -78,7 +78,7 @@ ulong UUID;  bool IsValid;  string Name;  string Path;
 static Audio? FromAssetUUID(ulong assetId);
 void PlayOneShot(float volume = 1.0f);     // fire-and-forget
 ```
-For looping/positional/controllable playback use the **`AudioSource`** component (`Play/Pause/Stop/Resume`, `Volume`, `Pitch`, `Loop`) — see `funke-game-scripting`.
+For looping/positional/controllable playback use the **`AudioSource`** component (`Play/Pause/Stop/Resume`, `Volume`, `Pitch`, `Loop`) — see `funke-scripting-guide`.
 
 ### `Font`
 ```csharp
@@ -111,7 +111,7 @@ public class ItemData : DataAsset
 ```
 - `OnValidate()` runs after Inspector edits and disk loads. See `Funke-ScriptCore/Source/Funke/Scene/DataAsset.cs`.
 - `[CreateDataAsset(menuPath)]` (`menuPath` is slash-separated; default `""`). Without it the class still works but won't appear in the create menu.
-- **Field types** = the same set as script fields: primitives, `string`, enums, `Vector2/3/4`, `Color`, `Graph`, `Texture`/`Audio`/`Material`/`Mesh`/`Scene`, prefabs (`Entity`), **other `DataAsset` subclasses**, lists of those and `List<PlainClass>` inline objects. `Font`, `Dictionary` and other generic types are silently not serialized. Inspector attributes apply (`[ClampValue]`, `[Header]`, `[ToolTip]`, …).
+- **Field types** = the same set as script fields: primitives, `string`, enums, `Vector2/3/4`, `Color`, `Graph`, `Texture`/`Audio`/`Material`/`Mesh`/`Scene`, prefabs (`Entity`), **other `DataAsset` subclasses**, lists of those and `List<PlainClass>` inline objects. `Font` and other unsupported types are silently not serialized (the build warns `FNK5001`); the full list of what is and is not supported, including `Dictionary<string, T>` and nested lists, is in `funke-script-fields`. Inspector attributes apply (`[ClampValue]`, `[Header]`, `[ToolTip]`, …).
 
 ### Create & reference
 
@@ -134,4 +134,4 @@ File format, list encodings, generator helpers and patterns (enemy types, waves,
 - **`SpriteRenderer.Color` is a `Vector4`**, but `Color` (struct, with presets like `Color.White`) is what most APIs and Data Asset fields use — convert deliberately.
 
 ## Related skills
-`funke-game-scripting` (using assets at runtime), `funke-inspector-ruleset` (asset-slot attributes), `funke-project-structure` (on-disk layout & formats), `funke-build-and-ship` (staging, pruning and platform packaging).
+`funke-scripting-guide` (using assets at runtime), `funke-inspector-ruleset` (asset-slot attributes), `funke-project-structure` (on-disk layout & formats), `funke-build-and-ship` (staging, pruning and platform packaging).

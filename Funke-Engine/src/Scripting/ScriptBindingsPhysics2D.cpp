@@ -233,6 +233,17 @@ namespace Funke {
 		Scene* scene = nullptr;
 		if (Collider2D* collider = FindCollider(entityID, colliderType, scene)) collider->SetBounciness(bounciness);
 	}
+	static int Funke_Collider2D_GetContactEvents(uint64_t entityID, int colliderType)
+	{
+		Scene* scene = nullptr;
+		Collider2D* collider = FindCollider(entityID, colliderType, scene);
+		return collider && collider->CanRegisterContacts() ? 1 : 0;
+	}
+	static void Funke_Collider2D_SetContactEvents(uint64_t entityID, int colliderType, int enabled)
+	{
+		Scene* scene = nullptr;
+		if (Collider2D* collider = FindCollider(entityID, colliderType, scene)) collider->SetRegisterContacts(enabled != 0);
+	}
 	static void Funke_Physics2D_SetQueryLayerMask(uint64_t layerMask)
 	{
 		Physics2D::SetQueryLayerMask(layerMask);

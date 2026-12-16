@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <unordered_set>
 
 namespace Funke {
 	namespace {
@@ -85,6 +86,7 @@ namespace Funke {
 		m_ClipRuntime.reset();
 		m_ClipRuntimeGuid = 0;
 		m_Written.clear();
+		m_WrittenByEntity.clear();
 		m_Watched.clear();
 		m_Scene = nullptr;
 	}
@@ -92,25 +94,28 @@ namespace Funke {
 	void AnimationPreview::CaptureTargets(Scene& scene, const AnimationTargetSet& targets) {
 		AnimationTargetSet reader;
 		for (const AnimationTarget& target : targets.GetTargets()) {
-			const bool known = std::any_of(m_Written.begin(), m_Written.end(), [&](const Written& w) { return SameTarget(w.Target, target); });
-			if (known) continue;
+			const auto [first, last] = m_WrittenByEntity.equal_range(target.EntityId);
+			if (std::any_of(first, last, [&](const auto& entry) {
+				return SameTarget(m_Written[entry.second].Target, target);
+			})) continue;
 			reader.Clear();
 			const int index = reader.Add(target);
 			PropertyValue authored;
 			if (!reader.Read(scene, index, authored)) continue;
-			m_Written.push_back({ target, authored, {} });
+			m_WrittenByEntity.emplace(target.EntityId, m_Written.size());
+			m_Written.push_back({ target, std::move(authored), {} });
 		}
 	}
 
 	void AnimationPreview::ApplyEditModeAnimators(Scene& scene) {
 		auto& registry = scene.GetRegistry();
 		const float dt = Time::GetDeltaTimeUnscaled();
-		std::vector<EntityHandle> active;
+		std::unordered_set<EntityHandle> active;
 		auto view = registry.view<AnimatorComponent>(entt::exclude<DisabledTag>);
 		for (EntityHandle entity : view) {
 			const AnimatorComponent& component = view.get<AnimatorComponent>(entity);
 			if (!component.ApplyInEditMode) continue;
-			active.push_back(entity);
+			active.insert(entity);
 			std::unique_ptr<AnimatorRuntime>& runtime = m_EditModeRuntimes[entity];
 			if (!runtime) runtime = std::make_unique<AnimatorRuntime>();
 			if (!runtime->Sync(component)) continue;
@@ -120,7 +125,7 @@ namespace Funke {
 			runtime->Update(scene, owner, dt * component.Speed, false);
 		}
 		std::erase_if(m_EditModeRuntimes, [&](const auto& entry) {
-			return std::find(active.begin(), active.end(), entry.first) == active.end();
+			return !active.contains(entry.first);
 		});
 	}
 
@@ -142,6 +147,7 @@ namespace Funke {
 
 	void AnimationPreview::BeginFrame(Scene* scene) {
 		m_Written.clear();
+		m_WrittenByEntity.clear();
 		m_Watched.clear();
 		const bool clipRequested = m_ClipRequested;
 		m_ClipRequested = false;
@@ -214,11 +220,11 @@ namespace Funke {
 			change.After = current;
 			m_Recorded.push_back(std::move(change));
 
-			const auto written = std::find_if(m_Written.begin(), m_Written.end(), [&](const Written& w) {
-				return w.Target.TargetKind == AnimationTarget::Kind::Property && w.Target.EntityId == watched.Property.EntityId
-					&& w.Target.Descriptor == watched.Property.Descriptor;
-			});
-			if (written == m_Written.end()) {
+			const auto [first, last] = m_WrittenByEntity.equal_range(watched.Property.EntityId);
+			if (std::none_of(first, last, [&](const auto& entry) {
+				const auto& target = m_Written[entry.second].Target;
+				return target.TargetKind == AnimationTarget::Kind::Property && target.Descriptor == watched.Property.Descriptor;
+			})) {
 				restores.push_back({ watched.Property.EntityId, watched.Property.Info, watched.Property.Descriptor, watched.Value });
 			}
 		}
@@ -240,6 +246,7 @@ namespace Funke {
 		}
 
 		m_Written.clear();
+		m_WrittenByEntity.clear();
 		m_Watched.clear();
 	}
 

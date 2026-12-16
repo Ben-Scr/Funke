@@ -30,6 +30,16 @@ namespace Funke {
 				|| property.Type == PropertyType::List;
 		}
 
+		bool HasReferenceProperties(const std::vector<PropertyDescriptor>& properties) {
+			for (const auto& property : properties) {
+				if (!property.Get) continue;
+				if (property.Set && CanContainReferences(property)) return true;
+				for (const auto& branch : property.VariantBranches)
+					if (HasReferenceProperties(branch.Properties)) return true;
+			}
+			return false;
+		}
+
 		void CaptureProperties(const Entity& entity, uint64_t ownerId, const std::string& componentName,
 			const std::vector<PropertyDescriptor>& properties, std::vector<std::string>& path,
 			StructureReferenceState& result) {
@@ -79,14 +89,20 @@ namespace Funke {
 
 	StructureReferenceState CaptureStructureReferences(Scene& scene) {
 		StructureReferenceState result;
-		const auto& components = SceneManager::GetComponentRegistryOrBuiltIn().All();
+		// Most registered components cannot store an entity reference. Inspect
+		// their descriptors once per capture, including inactive variant branches.
+		std::vector<const ComponentInfo*> candidates;
+		for (const auto& [type, info] : SceneManager::GetComponentRegistryOrBuiltIn().All()) {
+			if (info.has && HasReferenceProperties(info.properties)) candidates.push_back(&info);
+		}
+		if (candidates.empty()) return result;
 		std::vector<std::string> path;
 		for (EntityHandle handle : scene.GetRegistry().view<entt::entity>()) {
 			const Entity entity = scene.GetEntity(handle);
 			const uint64_t ownerId = scene.GetEntityPersistentID(handle);
-			for (const auto& [type, info] : components) {
-				if (info.properties.empty() || !info.has || !info.has(entity)) continue;
-				CaptureProperties(entity, ownerId, info.serializedName, info.properties, path, result);
+			for (const ComponentInfo* info : candidates) {
+				if (!info->has(entity)) continue;
+				CaptureProperties(entity, ownerId, info->serializedName, info->properties, path, result);
 			}
 		}
 		return result;

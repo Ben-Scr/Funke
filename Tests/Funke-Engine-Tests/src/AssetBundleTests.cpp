@@ -10,6 +10,7 @@
 #include "Project/ProjectManager.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/FileStamp.hpp"
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <fstream>
@@ -303,4 +304,72 @@ TEST_CASE("Asset bundles preserve the legacy boolean writer format") {
 			compress ? AssetBundleCompression::LZ4 : AssetBundleCompression::None, error));
 		CHECK(File::ReadAllBytes(Path::ToUtf8(legacy)) == File::ReadAllBytes(Path::ToUtf8(explicitCodec)));
 	}
+}
+
+TEST_CASE("Mounted directory queries respect path boundaries, spelling and mount lifetime") {
+	BundleFixture fixture;
+	fixture.Write("Art/Tree.bin", "a");
+	fixture.Write("Art/Props/Rock.bin", "b");
+	fixture.Write("Art2/Tree.bin", "c");
+	fixture.Write("Index.txt", "d");
+	fixture.Pack(AssetBundleCompression::None);
+	const auto project = Path::CanonicalIdentity(fixture.Root);
+	const auto assets = project / "Assets";
+	const auto art = assets / "Art";
+	CHECK(AssetBundle::IsMountedDirectory(art));
+	CHECK_FALSE(AssetBundle::IsMountedDirectory(assets / "Ar"));
+	CHECK_FALSE(AssetBundle::IsMountedDirectory(art / "Tree.bin"));
+	CHECK(AssetBundle::ListMounted(project, false).empty());
+	CHECK(AssetBundle::ListMounted(project, true).size() == 4);
+	CHECK(AssetBundle::ListMounted(assets, false).size() == 1);
+	CHECK(AssetBundle::ListMounted(art, true).size() == 2);
+	const auto direct = AssetBundle::ListMounted(art, false);
+	REQUIRE(direct.size() == 1);
+	CHECK(direct.front() == art / "Tree.bin");
+	CHECK_FALSE(AssetBundle::ContainsMounted(art / ".." / ".." / "Art" / "Tree.bin"));
+#ifdef FNK_PLATFORM_WINDOWS
+	CHECK(AssetBundle::ListMounted(assets / "art", false) == direct);
+#endif
+	std::filesystem::create_directories(art);
+	CHECK(AssetBundle::ListMounted(art, false) == direct);
+	CHECK(AssetBundle::ContainsMounted(art / "Tree.bin"));
+	AssetBundle::UnmountAll();
+	CHECK_FALSE(AssetBundle::IsMountedDirectory(art));
+	CHECK(AssetBundle::ListMounted(project, true).empty());
+}
+
+TEST_CASE("Bundle packing keeps sorted output across batches and cleans up after failed reads") {
+	BundleFixture fixture;
+	const auto root = fixture.Root / "Assets";
+	std::filesystem::create_directories(root / "Items");
+	std::vector<std::filesystem::path> names;
+	for (int i = 0; i < 260; ++i) {
+		const std::string name = "Items/" + std::to_string(i) + ".bin";
+		names.emplace_back(name);
+		std::ofstream out(root / names.back(), std::ios::binary);
+		REQUIRE(out.good());
+		out << std::string(i * 3, 'a') << i;
+	}
+	const auto first = fixture.Root / "first.fbundle";
+	const auto second = fixture.Root / "second.fbundle";
+	std::string error;
+	REQUIRE(AssetBundle::Write(root, first, names, AssetBundleCompression::Zstd, error));
+	std::reverse(names.begin(), names.end());
+	REQUIRE(AssetBundle::Write(root, second, names, AssetBundleCompression::Zstd, error));
+	const auto expected = File::ReadAllBytes(Path::ToUtf8(first));
+	CHECK(File::ReadAllBytes(Path::ToUtf8(second)) == expected);
+	AssetBundle bundle;
+	REQUIRE(bundle.Open(first, error));
+	CHECK(bundle.Files().size() == names.size());
+	for (int i : { 0, 7, 152, 259 }) {
+		std::vector<uint8_t> bytes;
+		REQUIRE(bundle.Read("Items/" + std::to_string(i) + ".bin", bytes, error));
+		CHECK(std::string(bytes.begin(), bytes.end()) == std::string(i * 3, 'a') + std::to_string(i));
+	}
+
+	names.emplace_back("Z-missing.bin");
+	CHECK_FALSE(AssetBundle::Write(root, second, names, AssetBundleCompression::Zstd, error));
+	CHECK_FALSE(error.empty());
+	CHECK_FALSE(std::filesystem::exists(fixture.Root / "second.fbundle.tmp"));
+	CHECK(File::ReadAllBytes(Path::ToUtf8(second)) == expected);
 }

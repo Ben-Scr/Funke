@@ -1,0 +1,61 @@
+<Project>
+  <!--
+    `funke api` reads Funke-ScriptCore.api.json next to the assembly. The XML doc file omits undocumented
+    members, so a reflection tool writes the index after every ScriptCore build. The nested build drops the
+    caller's output and platform properties, which would otherwise redirect the tool's own output.
+    -p:FunkeGenerateApiIndex=false skips it.
+
+    This file sits here and not in the repository's Directory.Build.targets because the project package
+    build cache only accepts a fixed set of targets there (PackageBuildCache.hpp). MSBuild imports the
+    nearest Directory.Build.targets only; the root one has nothing for this project.
+  -->
+  <PropertyGroup>
+    <FunkeApiIndexProject>$(MSBuildThisFileDirectory)..\scripts\ApiIndex\Funke-ApiIndex.csproj</FunkeApiIndexProject>
+    <FunkeDotNetExe Condition="'$(FunkeDotNetExe)' == '' and '$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</FunkeDotNetExe>
+    <FunkeDotNetExe Condition="'$(FunkeDotNetExe)' == ''">dotnet</FunkeDotNetExe>
+  </PropertyGroup>
+  <Target Name="GenerateFunkeApiIndex"
+          AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(FunkeGenerateApiIndex)' != 'false' and Exists('$(FunkeApiIndexProject)')"
+          Inputs="$(TargetPath);$(TargetDir)$(TargetName).xml;$(FunkeApiIndexProject);$(MSBuildThisFileDirectory)..\scripts\ApiIndex\Program.cs"
+          Outputs="$(TargetDir)$(TargetName).api.json">
+    <PropertyGroup>
+      <_FunkeApiIndexDropped>OutputPath;OutDir;IntermediateOutputPath;BaseIntermediateOutputPath;PlatformTarget;RuntimeIdentifier;TargetFramework;DebugType;DebugSymbols;DefineConstants</_FunkeApiIndexDropped>
+    </PropertyGroup>
+    <!-- Its own evaluation: a restore must not share one with the build that consumes it. -->
+    <MSBuild Projects="$(FunkeApiIndexProject)" Targets="Restore"
+             Properties="Configuration=Release;Platform=AnyCPU;FunkeApiIndexRestore=true"
+             RemoveProperties="$(_FunkeApiIndexDropped)" />
+    <MSBuild Projects="$(FunkeApiIndexProject)" Targets="Build"
+             Properties="Configuration=Release;Platform=AnyCPU"
+             RemoveProperties="$(_FunkeApiIndexDropped)">
+      <Output TaskParameter="TargetOutputs" ItemName="_FunkeApiIndexTool" />
+    </MSBuild>
+    <Exec Command="&quot;$(FunkeDotNetExe)&quot; &quot;@(_FunkeApiIndexTool)&quot; &quot;$(TargetPath)&quot; &quot;$(TargetDir)$(TargetName).xml&quot; &quot;$(TargetDir)$(TargetName).api.json&quot;" />
+  </Target>
+
+  <!--
+    The FNK script analyzer travels with ScriptCore: it is built here and copied next to the DLL together
+    with Funke-ScriptCore.props, which game projects import to load it. -p:FunkeBuildScriptAnalyzer=false skips it.
+  -->
+  <PropertyGroup>
+    <FunkeScriptAnalyzerProject>$(MSBuildThisFileDirectory)..\Funke-ScriptCore.Analyzers\Funke-ScriptCore.Analyzers.csproj</FunkeScriptAnalyzerProject>
+  </PropertyGroup>
+  <Target Name="BuildFunkeScriptAnalyzer"
+          AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(FunkeBuildScriptAnalyzer)' != 'false' and Exists('$(FunkeScriptAnalyzerProject)')">
+    <PropertyGroup>
+      <_FunkeAnalyzerDropped>OutputPath;OutDir;IntermediateOutputPath;BaseIntermediateOutputPath;PlatformTarget;RuntimeIdentifier;TargetFramework;DebugType;DebugSymbols;DefineConstants;Nullable;TreatWarningsAsErrors;NoWarn</_FunkeAnalyzerDropped>
+    </PropertyGroup>
+    <MSBuild Projects="$(FunkeScriptAnalyzerProject)" Targets="Restore"
+             Properties="Configuration=Release;Platform=AnyCPU;FunkeAnalyzerRestore=true"
+             RemoveProperties="$(_FunkeAnalyzerDropped)" />
+    <MSBuild Projects="$(FunkeScriptAnalyzerProject)" Targets="Build"
+             Properties="Configuration=Release;Platform=AnyCPU"
+             RemoveProperties="$(_FunkeAnalyzerDropped)">
+      <Output TaskParameter="TargetOutputs" ItemName="_FunkeScriptAnalyzer" />
+    </MSBuild>
+    <Copy SourceFiles="@(_FunkeScriptAnalyzer);$(MSBuildThisFileDirectory)..\Funke-ScriptCore.Analyzers\Funke-ScriptCore.props"
+          DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

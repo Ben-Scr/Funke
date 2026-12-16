@@ -13,6 +13,7 @@ Click the **Rendering** button (three vertical sliders) in the Editor View's top
 | Individual Shaders | Yes | Yes | Lists custom material shaders referenced by loaded scenes, or the prefab being edited. Uncheck a shader to use its standard fallback only in this preview. Hover for the full path. |
 | Particles | Yes | Yes | Hides particle draws. Simulation and particle preview playback continue. |
 | User Interface | Yes | Yes | Hides screen-space and world-space UI; selection tools remain available. |
+| Screen UI in Play Mode | — | Yes | During Play, the 3D Editor View skips screen-space menus and HUDs by default so they cannot cover the scene or intercept picks. Enable this with User Interface on to inspect them on the XY plane. World-space UI and Game View keep their normal behavior. |
 | Grid and Axes | Yes | Yes | Hides the editing grid/axes independently of grid snapping. The 2D snap grid otherwise appears while snapping is enabled or Ctrl is held. |
 | Post Processing | Yes | Yes | Shares the existing toolbar toggle for camera effects and anti-aliasing. |
 

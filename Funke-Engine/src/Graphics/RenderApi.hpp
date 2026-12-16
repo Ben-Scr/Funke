@@ -55,19 +55,9 @@ namespace Funke {
 		static void EnableScissorTest();
 		static void DisableScissorTest();
 
-		static void EnableDepthTest();
-		static void DisableDepthTest();
-
-		static void SetCullMode(CullMode mode);
-
-		static void SetBlendMode(BlendMode mode);
-		static void SetBlendingEnabled(bool enabled);
-
+		// Depth, cull, blend and colour-mask state belong to each pipeline (material/shader), not to this facade.
 		static void SetPolygonMode(PolygonMode mode);
 		static PolygonMode GetPolygonMode();
-		static void SetLineWidth(float width);
-
-		static void SetColorMask(bool r, bool g, bool b, bool a);
 
 		// ── Framebuffer binding ──────────────────────────────────────
 		// Bind one of the engine's Framebuffer wrappers as the current

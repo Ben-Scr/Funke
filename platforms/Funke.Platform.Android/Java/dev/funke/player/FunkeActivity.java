@@ -71,10 +71,17 @@ public class FunkeActivity extends SDLActivity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
-    public void setTextField(final long revision, final byte[] text, final int anchor, final int caret) {
+    public void updateAccessibility(final long session, final byte[] snapshot) {
+        runOnUiThread(new Runnable() { @Override public void run() {
+            if (mSurface instanceof FunkeSurface) ((FunkeSurface)mSurface).updateAccessibility(session, snapshot);
+        }});
+    }
+
+    public void setTextField(final long revision, final byte[] text, final int anchor, final int caret,
+                             final int markStart, final int markEnd, final boolean trackComposition) {
         runOnUiThread(new Runnable() { @Override public void run() {
             if (mTextEdit instanceof FunkeTextEdit)
-                ((FunkeTextEdit)mTextEdit).setField(revision, text, anchor, caret);
+                ((FunkeTextEdit)mTextEdit).setField(revision, text, anchor, caret, markStart, markEnd, trackComposition);
         }});
     }
 

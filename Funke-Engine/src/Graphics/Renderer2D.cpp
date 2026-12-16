@@ -1077,14 +1077,6 @@ namespace Funke {
 		finishTiming();
 	}
 
-	void Renderer2D::RenderScenes() {
-	}
-
-	void Renderer2D::CollectAndRenderInstances(Scene& /*scene*/,
-		const glm::mat4& /*vp*/, const AABB& /*viewportAABB*/)
-	{
-	}
-
 	uint32_t Renderer2D::RegisterSceneEffect(SceneEffect effect) {
 		if (!effect.IsActive || (!effect.Render && !effect.RenderInput)) return 0;
 		const uint32_t token = g_NextSceneEffectToken++;

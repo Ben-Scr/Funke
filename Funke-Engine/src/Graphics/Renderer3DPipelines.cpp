@@ -60,7 +60,12 @@ namespace Funke {
 			return it->second;
 		}
 
-		const MeshVertexStreams streams;
+		MeshVertexStreams streams;
+		const bool solid = meshPass == MeshPass::Solid;
+		if (solid) {
+			streams.Buffers[0].attributeCount = 2;  // position and normal
+			streams.Buffers[1].attributeCount = k_InstanceVec4Count - 1;  // no UV transform
+		}
 		const bool oit = meshPass == MeshPass::WeightedBlended;
 		const bool outline = meshPass == MeshPass::Outline;
 
@@ -95,7 +100,8 @@ namespace Funke {
 
 		wgpu::FragmentState fragment{};
 		fragment.module = MeshModule;
-		fragment.entryPoint = oit ? "fs_oit" : outline ? "fs_outline" : "fs_main";
+		fragment.entryPoint = oit ? "fs_oit" : outline ? "fs_outline" : solid ? "fs_solid"
+			: meshPass == MeshPass::Cutout ? "fs_cutout" : "fs_main";
 		fragment.targetCount = oit ? 2 : 1;
 		fragment.targets = oit ? oitTargets : &colorTarget;
 
@@ -110,7 +116,7 @@ namespace Funke {
 			: transparent ? "renderer3d-mesh-transparent-pipeline" : "renderer3d-mesh-pipeline";
 		desc.layout = MeshPipelineLayout;
 		desc.vertex.module = MeshModule;
-		desc.vertex.entryPoint = "vs_main";
+		desc.vertex.entryPoint = solid ? "vs_solid" : "vs_main";
 		desc.vertex.bufferCount = 2;
 		desc.vertex.buffers = streams.Buffers;
 		desc.fragment = &fragment;
@@ -421,10 +427,16 @@ namespace Funke {
 		return pipeline;
 	}
 
-	wgpu::RenderPipeline Renderer3D::GpuState::GetShadowPipeline(wgpu::Device device) {
-		if (ShadowPipeline) return ShadowPipeline;
+	wgpu::RenderPipeline Renderer3D::GpuState::GetShadowPipeline(wgpu::Device device, bool depthOnly) {
+		auto& pipeline = depthOnly ? DepthShadowPipeline : ShadowPipeline;
+		if (pipeline) return pipeline;
 
-		const MeshVertexStreams streams;
+		MeshVertexStreams streams;
+		if (depthOnly) {
+			// Opaque depth needs just the position and four model columns.
+			streams.Buffers[0].attributeCount = 1;
+			streams.Buffers[1].attributeCount = 4;
+		}
 
 		wgpu::DepthStencilState depth{};
 		depth.format = k_ShadowFormat;
@@ -433,15 +445,15 @@ namespace Funke {
 		depth.depthBiasSlopeScale = 1.5f;
 
 		wgpu::RenderPipelineDescriptor desc{};
-		desc.label = "renderer3d-shadow-pipeline";
-		desc.layout = ShadowPipelineLayout;
+		desc.label = depthOnly ? "renderer3d-shadow-depth" : "renderer3d-shadow-pipeline";
+		desc.layout = depthOnly ? DepthShadowLayout : ShadowPipelineLayout;
 		desc.vertex.module = ShadowModule;
-		desc.vertex.entryPoint = "vs_main";
+		desc.vertex.entryPoint = depthOnly ? "vs_depth" : "vs_main";
 		desc.vertex.bufferCount = 2;
 		desc.vertex.buffers = streams.Buffers;
 		wgpu::FragmentState fragment{};
 		fragment.module = ShadowModule; fragment.entryPoint = "fs_main";
-		desc.fragment = &fragment;
+		desc.fragment = depthOnly ? nullptr : &fragment;
 		desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
 		// Planes are single-sided; culling either face would drop them from the map.
 		desc.primitive.cullMode = wgpu::CullMode::None;
@@ -449,8 +461,8 @@ namespace Funke {
 		desc.multisample.count = 1;
 		desc.multisample.mask = 0xFFFFFFFF;
 
-		ShadowPipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
-		return ShadowPipeline;
+		pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
+		return pipeline;
 	}
 
 	wgpu::RenderPipeline Renderer3D::GpuState::GetSkyPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount) {

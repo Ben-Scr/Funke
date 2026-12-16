@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <deque>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -16,11 +17,15 @@ namespace Funke::UI {
 
 		float Unit(float x) { return std::clamp(x, 0.f, 1.f); }
 		bool Control(Kind type) {
-			return type == Kind::Button || type == Kind::Slider || type == Kind::Toggle || type == Kind::TextField;
+			return type == Kind::Button || type == Kind::Slider || type == Kind::Toggle || type == Kind::TextField || type == Kind::Dropdown;
 		}
 		bool Valid(const Widget& w, size_t bytes) {
 			auto size = [](float x) { return x == -1 || (x >= 0 && x <= 1e7f); };
-			return w.Id && w.Type <= Kind::TextField && !(w.Options & ~63u) && (!(w.Options & Multiline) || w.Type == Kind::TextField)
+			return w.Id && w.Type <= Kind::Dropdown && !(w.Options & ~1023u) && (!(w.Options & Multiline) || w.Type == Kind::TextField)
+				&& (w.Type != Kind::Grid || (w.Columns && w.Columns <= 1024))
+				&& w.RowHeight >= 0 && w.RowHeight <= 1e7f
+				&& w.NameOffset <= bytes && w.NameLength <= bytes - w.NameOffset
+				&& (!(w.Options & Horizontal) || w.Type == Kind::Scroll)
 				&& size(w.Width) && size(w.Height) && std::abs(w.X) <= 1e7f && std::abs(w.Y) <= 1e7f
 				&& w.AlignX >= 0 && w.AlignX <= 1 && w.AlignY >= 0 && w.AlignY <= 1
 				&& w.Padding >= 0 && w.Padding <= 1e6f && w.Gap >= 0 && w.Gap <= 1e6f
@@ -45,10 +50,62 @@ namespace Funke::UI {
 				return row;
 			}
 		};
+		struct TextEdit {
+			int At, Anchor, Caret;
+			std::string Removed, Inserted;
+			size_t Bytes() const { return Removed.size() + Inserted.size(); }
+		};
+		struct TextHistory {
+			std::deque<TextEdit> Edits;
+			size_t Cursor = 0, Bytes = 0;
+			void Record(int at, int anchor, int caret, std::string_view removed, const std::string& inserted) {
+				constexpr size_t budget = 1024 * 1024;
+				while (Edits.size() > Cursor) {
+					Bytes -= Edits.back().Bytes();
+					Edits.pop_back();
+				}
+				const size_t cost = removed.size() + inserted.size();
+				while (!Edits.empty() && (Edits.size() >= 128 || Bytes + cost > budget)) {
+					Bytes -= Edits.front().Bytes();
+					Edits.pop_front();
+				}
+				if (cost <= budget) {
+					Edits.push_back({ at, anchor, caret, std::string(removed), inserted });
+					Bytes += cost;
+				}
+				Cursor = Edits.size();
+			}
+		};
 		struct Node {
 			Widget Spec;
-			std::string Label;
+			std::string Label, Name;
+			std::unique_ptr<std::vector<Line>> Choices;
+			void ParseChoices() {
+				if (Spec.Type != Kind::Dropdown) return;
+				if (!Choices) Choices = std::make_unique<std::vector<Line>>();
+				Choices->clear();
+				for (size_t start = 0; start < Label.size();) {
+					const size_t newline = Label.find('\n', start);
+					size_t end = newline == Label.npos ? Label.size() : newline;
+					if (end > start && Label[end - 1] == '\r') --end;
+					Choices->push_back({ int(start), int(end) });
+					if (newline == Label.npos) break;
+					start = newline + 1;
+				}
+			}
+			float Value(float value) const {
+				if (!Choices) return Unit(value);
+				return std::clamp(std::floor(value), 0.f, float(std::max(0, int(Choices->size()) - 1)));
+			}
+			std::string_view Choice(int index) const {
+				if (index < 0 || size_t(index) >= Choices->size()) return {};
+				const auto line = (*Choices)[index];
+				return std::string_view(Label).substr(line.Start, line.End - line.Start);
+			}
 			std::unique_ptr<FieldLayout> Field;
+			std::unique_ptr<TextHistory> History;
+			bool Across() const { return Spec.Options & Horizontal; }
+			float Axis(float x, float y) const { return Across() ? x : y; }
 			float LineHeight() const { return Size * 1.3f; }
 			Rect Bounds, Clip;
 			Pose Transform;
@@ -59,13 +116,13 @@ namespace Funke::UI {
 			float Target = 0, Current = 0, Start = 0, Elapsed = 0;
 			float Offset = 0, Limit = 0;
 			uint32_t Ink = 0, Accent = 0;
-			bool Disabled = false, Animating = false;
+			bool Disabled = false, Animating = false, Reflow = false;
 		};
 	}
 
 	struct Document::Data {
 		struct Motion { Key Id; Pose From; Animation Track; float Time; };
-		struct Finger { int64_t Id; Key Press, Scroll; float StartY, Offset; bool Moved = false; };
+		struct Finger { int64_t Id; Key Press, Scroll; float Start, Offset; bool Moved = false; float X = 0, Y = 0; };
 		std::vector<Motion> Motions;
 		std::vector<Finger> Fingers;
 		Measure MeasureRich = nullptr;
@@ -75,8 +132,21 @@ namespace Funke::UI {
 		bool Trailing = false, Reveal = true;
 		std::vector<Node> Nodes;
 		std::unordered_map<Key, uint32_t> Index;
-		std::vector<uint32_t> Visible, Interactive, Animations;
+		std::vector<uint32_t> Visible, Interactive, Animations, TabOrder;
 		std::vector<Draw> Commands;
+		std::vector<SemanticNode> Accessible;
+		uint32_t Popup = k_None;
+		int Highlight = 0, FirstChoice = 0, PressedChoice = -1;
+		DragState Transfer;
+		uint32_t Candidate = k_None;
+		float OriginX = 0, OriginY = 0;
+		bool KeyboardDrag = false;
+		int64_t TransferFinger = 0;
+		bool TouchDrag = false;
+		std::string Preedit, Display;
+		bool ScreenReader = true;
+		int KeyboardAnchor = 0, KeyboardCaret = 0;
+		int PreeditStart = 0, PreeditLength = 0;
 		std::array<Event, 512> Events{};
 		size_t Head = 0, Count = 0;
 		Stats Counters;
@@ -86,7 +156,8 @@ namespace Funke::UI {
 		Rect Surface;
 		Insets Safe;
 		uint32_t Hover = k_None, Press = k_None, Focus = k_None, Drag = k_None;
-		float DragY = 0, DragOffset = 0;
+		float DragStart = 0, DragOffset = 0;
+		bool CompleteBounds = false;
 		bool Dragging = false, LayoutDirty = true, PaintDirty = true, MeasureDirty = true;
 		float LastX = -1, LastY = -1;
 		uint32_t Hit = k_None, WheelTarget = k_None;
@@ -96,7 +167,7 @@ namespace Funke::UI {
 			auto it = Index.find(id);
 			return it == Index.end() ? k_None : it->second;
 		}
-		void Emit(uint32_t index, EventType type, float value = 0) {
+		void Emit(uint32_t index, EventType type, float value = 0, Key related = 0) {
 			const Key id = index == k_None ? 0 : Nodes[index].Spec.Id;
 			if (Count && (type == EventType::Change || type == EventType::Scroll)) {
 				auto& last = Events[(Head + Count - 1) % Events.size()];
@@ -107,7 +178,7 @@ namespace Funke::UI {
 				--Count;
 				++Counters.DroppedEvents;
 			}
-			Events[(Head + Count++) % Events.size()] = { id, type, value };
+			Events[(Head + Count++) % Events.size()] = { id, type, value, related };
 		}
 		bool Editing() const { return Focus != k_None && Nodes[Focus].Spec.Type == Kind::TextField; }
 		float Width(std::string_view text, float size) const {
@@ -119,8 +190,37 @@ namespace Funke::UI {
 		int StepCaret(std::string_view text, int pos, bool forward) const {
 			const auto size = int(text.size());
 			if ((forward && pos >= size) || (!forward && pos <= 0)) return pos;
-			if (Step) return Step(text, pos, forward);
+			if (Step) {
+				const int at = Step(text, pos, forward);
+				if (at >= 0 && at <= size && (forward ? at > pos : at < pos)
+					&& (at == size || (text[at] & 0xc0) != 0x80)) return at;
+			}
 			do { pos += forward ? 1 : -1; } while (pos > 0 && pos < size && (text[pos] & 0xc0) == 0x80);
+			return pos;
+		}
+		int WordEdge(std::string_view text, int pos, bool forward) const {
+			auto group = [&](int at) {
+				const unsigned char c = text[at];
+				if (c <= 32) return 0;
+				if (c >= 128 || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')
+					|| (c >= 'a' && c <= 'z') || c == '_') return 1;
+				return 2;
+			};
+			if (forward) {
+				if (pos == int(text.size())) return pos;
+				const int kind = group(pos);
+				while (pos < int(text.size()) && group(pos) == kind) pos = StepCaret(text, pos, true);
+				while (pos < int(text.size()) && !group(pos)) pos = StepCaret(text, pos, true);
+			} else {
+				int kind = 0;
+				while (pos > 0) {
+					const int before = StepCaret(text, pos, false);
+					const int next = group(before);
+					if (kind && kind != next) break;
+					kind = next;
+					pos = before;
+				}
+			}
 			return pos;
 		}
 		int Nearest(const Node& n, std::string_view text, float target) const {
@@ -163,13 +263,15 @@ namespace Funke::UI {
 			const auto space = text.substr(start, low - start).find_last_of(" \t");
 			return space == text.npos ? low : StepCaret(text, start + int(space), true);
 		}
+		bool Composing(const Node& n) const { return !Preedit.empty() && Focus != k_None && &n == &Nodes[Focus]; }
+		std::string_view DisplayText(const Node& n) const { return Composing(n) ? Display : n.Label; }
 		void Wrap(Node& n, float width) {
 			auto& field = *n.Field;
 			const float limit = std::max(1.f, width - 14);
 			if (field.Wrap == limit) return;
 			field.Wrap = limit;
 			field.Lines.clear();
-			const std::string_view text = n.Label;
+			const auto text = DisplayText(n);
 			int start = 0;
 			for (;;) {
 				const size_t newline = text.find('\n', start);
@@ -185,6 +287,28 @@ namespace Funke::UI {
 				start = end + 1;
 			}
 			if (Focus != k_None && &n == &Nodes[Focus]) Reveal = true;
+		}
+		bool NeedsRemeasure(uint32_t index) const {
+			bool autoWidth = true, autoHeight = true;
+			for (auto j = index; j != k_None && (autoWidth || autoHeight); j = Nodes[j].Parent) {
+				const auto& node = Nodes[j];
+				const auto& w = node.Spec;
+				autoWidth &= w.Width <= 0;
+				autoHeight &= w.Height <= 0;
+				const auto* parent = node.Parent == k_None ? nullptr : &Nodes[node.Parent];
+				const bool scroll = parent && parent->Spec.Type == Kind::Scroll;
+				if ((parent && parent->Spec.Type == Kind::Wrap && (autoWidth || autoHeight))
+					|| (autoWidth && (w.Width < 0 || (scroll && parent->Across())))
+					|| (autoHeight && (w.Height < 0 || (scroll && !parent->Across())))) return true;
+			}
+			return false;
+		}
+		void FieldChanged(uint32_t index) {
+			auto& n = Nodes[index];
+			if (n.Field) n.Field->Wrap = -1;
+			if (NeedsRemeasure(index)) MeasureDirty = LayoutDirty = true;
+			else if (n.Field && !LayoutDirty && n.Clip.Width && n.Clip.Height) Wrap(n, n.Bounds.Width);
+			PaintDirty = true;
 		}
 		void SetCaret(int at, bool extend, bool trailing = false, bool vertical = false) {
 			Caret = at;
@@ -222,8 +346,24 @@ namespace Funke::UI {
 			const int at = dest.Start + Nearest(n, text.substr(dest.Start, dest.End - dest.Start), ColumnX);
 			SetCaret(at, extend, at == dest.End, true);
 		}
+		void ClearPreedit() {
+			if (Preedit.empty()) return;
+			Preedit.clear();
+			Display.clear();
+			Reveal = true;
+			if (Editing()) FieldChanged(Focus);
+		}
+		void ClosePopup() {
+			if (Popup == k_None) return;
+			Emit(Popup, EventType::Closed, Nodes[Popup].Target);
+			Popup = k_None;
+			PressedChoice = -1;
+			PaintDirty = HitDirty = true;
+		}
 		void Select(uint32_t index) {
 			if (Focus == index) return;
+			ClearPreedit();
+			ClosePopup();
 			if (Focus != k_None) Emit(Focus, EventType::Blur);
 			Focus = index;
 			Blink = TextScroll = 0;
@@ -233,6 +373,113 @@ namespace Funke::UI {
 			Caret = Anchor = Editing() ? int(Nodes[index].Label.size()) : 0;
 			if (Focus != k_None) Emit(Focus, EventType::Focus);
 			PaintDirty = true;
+		}
+		void CollectControls(uint32_t index) {
+			const auto& n = Nodes[index];
+			if (n.Disabled || (n.Spec.Options & Hidden)) return;
+			if (Control(n.Spec.Type) || (n.Spec.Options & (Draggable | DropTarget))) TabOrder.push_back(index);
+			for (auto c = n.First; c != k_None; c = Nodes[c].Next) CollectControls(c);
+		}
+		// Share line breaking between measurement and arrangement. Hidden items take no gap.
+		float WrapRows(Node& parent, Rect area, bool arrange) {
+			float x = 0, y = 0, line = 0;
+			const float gap = parent.Spec.Gap;
+			bool first = true;
+			for (auto c = parent.First; c != k_None; c = Nodes[c].Next) {
+				auto& child = Nodes[c];
+				const auto& spec = child.Spec;
+				if (spec.Options & Hidden) continue;
+				const float width = spec.Width > 0 ? spec.Width : std::min(area.Width, child.NaturalWidth);
+				if (!first && x + gap + width > area.Width) {
+					y += line + gap;
+					line = x = 0;
+				} else if (!first) x += gap;
+				first = false;
+				if (!arrange && child.Reflow) MeasureHeight(child, width);
+				const float height = spec.Height > 0 ? spec.Height : child.NaturalHeight;
+				if (arrange) Arrange(c, { area.X + x, area.Y + y, width, height }, parent.Clip, width, height);
+				line = std::max(line, height);
+				x += width;
+			}
+			return y + line;
+		}
+		float GridRows(Node& parent, Rect area, bool arrange) {
+			const auto& w = parent.Spec;
+			const float width = std::max(0.f, area.Width - (w.Columns - 1) * w.Gap) / w.Columns;
+			float y = 0;
+			for (auto start = parent.First; start != k_None;) {
+				auto end = start;
+				uint32_t count = 0;
+				float height = w.RowHeight;
+				for (; end != k_None && count < w.Columns; end = Nodes[end].Next) {
+					auto& child = Nodes[end];
+					if (child.Spec.Options & Hidden) continue;
+					++count;
+					if (!arrange && child.Reflow) MeasureHeight(child, width);
+					if (!w.RowHeight) height = std::max(height, child.Spec.Height > 0 ? child.Spec.Height : child.NaturalHeight);
+				}
+				if (!count) break;
+				if (start != parent.First) y += w.Gap;
+				if (arrange) {
+					float x = area.X;
+					for (auto c = start; c != end; c = Nodes[c].Next) {
+						if (Nodes[c].Spec.Options & Hidden) continue;
+						Arrange(c, { x, area.Y + y, width, height }, parent.Clip, width, height);
+						x += width + w.Gap;
+					}
+				}
+				y += height;
+				start = end;
+			}
+			return y;
+		}
+		// Widths are known after the intrinsic pass. Only revisit branches with wrapping content.
+		void MeasureHeight(Node& n, float width) {
+			const auto& w = n.Spec;
+			const float inner = std::max(0.f, width - 2 * w.Padding);
+			if (w.Type == Kind::Grid) {
+				n.NaturalHeight = GridRows(n, { 0, 0, inner, 0 }, false) + 2 * w.Padding;
+				return;
+			}
+			if (w.Type == Kind::Wrap) {
+				n.NaturalHeight = WrapRows(n, { 0, 0, inner, 0 }, false) + 2 * w.Padding;
+				return;
+			}
+			const bool row = w.Type == Kind::Row, column = w.Type == Kind::Column || (w.Type == Kind::Scroll && !n.Across());
+			float fixed = 0, weights = 0;
+			if (row) {
+				bool first = true;
+				for (auto c = n.First; c != k_None; c = Nodes[c].Next) {
+					const auto& child = Nodes[c];
+					if (child.Spec.Options & Hidden) continue;
+					if (!first) fixed += w.Gap;
+					first = false;
+					if (!child.Spec.Width) weights += child.Spec.Weight;
+					else fixed += child.Spec.Width > 0 ? child.Spec.Width : child.NaturalWidth;
+				}
+			}
+			float height = 0;
+			bool first = true;
+			for (auto c = n.First; c != k_None; c = Nodes[c].Next) {
+				auto& child = Nodes[c];
+				const auto& spec = child.Spec;
+				if (spec.Options & Hidden) continue;
+				if (child.Reflow) {
+					float cw = spec.Width;
+					if (cw < 0 || (!cw && n.Across())) cw = child.NaturalWidth;
+					else if (!cw) cw = row ? std::max(0.f, inner - fixed) / weights * spec.Weight : inner;
+					MeasureHeight(child, cw);
+				}
+				const float ch = spec.Height > 0 ? spec.Height : child.NaturalHeight;
+				height = column ? height + ch + (first ? 0 : w.Gap) : std::max(height, ch);
+				first = false;
+			}
+			if (n.Field && w.Height <= 0) {
+				Wrap(n, width);
+				height = std::max(height, 8 + n.LineHeight() * n.Field->Lines.size());
+			} else if (!n.Label.empty()) height = std::max(height, n.LineHeight());
+			if (Control(w.Type)) height = std::max(height, 36.f);
+			n.NaturalHeight = height + 2 * w.Padding;
 		}
 		void MeasureNodes() {
 			for (auto& n : Nodes) {
@@ -244,15 +491,21 @@ namespace Funke::UI {
 				n.Disabled = (w.Options & Flags::Disabled) || (parent && parent->Disabled);
 				n.Clip = {};
 			}
+			TabOrder.clear();
+			for (uint32_t i = 0; i < Nodes.size(); ++i)
+				if (Nodes[i].Parent == k_None) CollectControls(i);
 			for (size_t i = Nodes.size(); i-- > 0;) {
 				auto& n = Nodes[i];
 				const auto& w = n.Spec;
-				const bool row = w.Type == Kind::Row, column = w.Type == Kind::Column || w.Type == Kind::Scroll;
+				const bool row = w.Type == Kind::Row || n.Across() || w.Type == Kind::Wrap;
+				const bool column = w.Type == Kind::Column || (w.Type == Kind::Scroll && !row);
+				n.Reflow = w.Type == Kind::Wrap || w.Type == Kind::Grid || (n.Field && w.Height <= 0);
 				float width = 0, height = 0;
 				unsigned count = 0;
 				for (auto c = n.First; c != k_None; c = Nodes[c].Next) {
 					const auto& child = Nodes[c];
 					if (child.Spec.Options & Hidden) continue;
+					n.Reflow |= child.Reflow;
 					const float cw = child.Spec.Width > 0 ? child.Spec.Width : child.NaturalWidth;
 					const float ch = child.Spec.Height > 0 ? child.Spec.Height : child.NaturalHeight;
 					width = row ? width + cw : std::max(width, cw);
@@ -263,15 +516,18 @@ namespace Funke::UI {
 					if (row) width += (count - 1) * w.Gap;
 					if (column) height += (count - 1) * w.Gap;
 				}
-				if (n.Field) {
+				if (w.Type == Kind::Grid) width = width * w.Columns + (w.Columns - 1) * w.Gap;
+				if (n.Choices) {
+					for (int j = 0; j < int(n.Choices->size()); ++j)
+						width = std::max(width, Width(n.Choice(j), n.Size) + 36);
+					height = std::max(height, n.LineHeight() + 8);
+				} else if (n.Field) {
 					n.Field->Wrap = -1;
-					if (w.Height == -1 || w.Width == -1 || (w.Height == 0 && n.Parent != k_None && Nodes[n.Parent].Spec.Type == Kind::Scroll)) {
-						Wrap(n, w.Width > 0 ? w.Width : w.Width < 0 ? 1e7f : Surface.Width);
-						height = std::max(height, 8 + n.LineHeight() * n.Field->Lines.size());
-						if (w.Width == -1) {
-							for (const auto& line : n.Field->Lines)
-								width = std::max(width, 14 + Width(std::string_view(n.Label).substr(line.Start, line.End - line.Start), n.Size));
-						}
+					if (w.Width <= 0 && (w.Width < 0 || (n.Parent != k_None &&
+						(Nodes[n.Parent].Across() || Nodes[n.Parent].Spec.Type == Kind::Wrap)))) {
+						Wrap(n, 1e7f);
+						for (const auto& line : n.Field->Lines)
+							width = std::max(width, 14 + Width(DisplayText(n).substr(line.Start, line.End - line.Start), n.Size));
 					}
 				} else if (!n.Label.empty()) {
 					const float advance = w.Type == Kind::RichText && MeasureRich ?
@@ -285,6 +541,10 @@ namespace Funke::UI {
 				}
 				n.NaturalWidth = width + 2 * w.Padding;
 				n.NaturalHeight = height + 2 * w.Padding;
+				if (n.Parent == k_None && n.Reflow) {
+					const float available = Surface.Width - ((w.Options & SafeArea) ? Safe.Left + Safe.Right : 0);
+					MeasureHeight(n, w.Width < 0 ? n.NaturalWidth : w.Width ? w.Width : available);
+				}
 			}
 		}
 
@@ -306,14 +566,17 @@ namespace Funke::UI {
 			n.Bounds.Width *= pose.Scale;
 			n.Bounds.Height *= pose.Scale;
 			n.Clip = Intersect(clip, n.Bounds);
-			if (n.Clip.Width <= 0 || n.Clip.Height <= 0) return;
-			if (n.Field) Wrap(n, n.Bounds.Width);
-			Visible.push_back(index);
-			if (!n.Disabled && n.Alpha > 0 && (Control(w.Type) || w.Type == Kind::Scroll || (w.Options & BlockPointer)))
-				Interactive.push_back(index);
+			if (n.Clip.Width > 0 && n.Clip.Height > 0) {
+				if (n.Field) Wrap(n, n.Bounds.Width);
+				Visible.push_back(index);
+				if (!n.Disabled && n.Alpha > 0 && (Control(w.Type) || w.Type == Kind::Scroll || (w.Options & (BlockPointer | Draggable | DropTarget))))
+					Interactive.push_back(index);
+			} else if (!CompleteBounds) return;
 			Rect inner{ n.Bounds.X + w.Padding, n.Bounds.Y + w.Padding,
 				std::max(0.f, n.Bounds.Width - 2 * w.Padding), std::max(0.f, n.Bounds.Height - 2 * w.Padding) };
-			const bool row = w.Type == Kind::Row, scroll = w.Type == Kind::Scroll;
+			const bool row = w.Type == Kind::Row || n.Across(), scroll = w.Type == Kind::Scroll;
+			if (w.Type == Kind::Wrap) { WrapRows(n, inner, true); return; }
+			if (w.Type == Kind::Grid) { GridRows(n, inner, true); return; }
 			const bool flow = row || scroll || w.Type == Kind::Column;
 			if (!flow) {
 				for (auto c = n.First; c != k_None; c = Nodes[c].Next) Arrange(c, inner, n.Clip);
@@ -349,8 +612,9 @@ namespace Funke::UI {
 				cursor += length + w.Gap;
 			}
 		}
-		void Resolve() {
-			if (!LayoutDirty) return;
+		void Resolve(bool includeClipped = false) {
+			if (!LayoutDirty && (!includeClipped || CompleteBounds)) return;
+			CompleteBounds = includeClipped;
 			Visible.clear();
 			Interactive.clear();
 			if (MeasureDirty) MeasureNodes();
@@ -360,6 +624,7 @@ namespace Funke::UI {
 				if (Nodes[i].Parent == k_None) Arrange(i, Surface, Surface);
 			if (Focus != k_None && (!Nodes[Focus].Clip.Width || !Nodes[Focus].Clip.Height || !Nodes[Focus].Alpha))
 				Select(k_None);
+			if (Popup != k_None) HighlightChoice(Highlight);
 			LayoutDirty = false;
 			PaintDirty = HitDirty = true;
 			++Counters.Layouts;
@@ -377,10 +642,14 @@ namespace Funke::UI {
 		}
 		void Change(uint32_t index, float value, bool user) {
 			auto& n = Nodes[index];
-			value = Unit(value);
+			if (user && (n.Spec.Options & ReadOnly)) return;
+			value = n.Value(value);
 			if (n.Target == value) return;
 			n.Target = value;
-			if (n.Spec.Duration > 0 && !(user && n.Spec.Type == Kind::Slider)) {
+			if (n.Choices) {
+				n.Current = value;
+				PaintDirty = true;
+			} else if (n.Spec.Duration > 0 && !(user && n.Spec.Type == Kind::Slider)) {
 				n.Start = n.Current;
 				n.Elapsed = 0;
 				if (!n.Animating) Animations.push_back(index);
@@ -471,18 +740,169 @@ namespace Funke::UI {
 			}
 			if (Hover != Hit) { Hover = Hit; PaintDirty = true; }
 		}
+		bool BringIntoView(uint32_t index, bool user) {
+			if (index == k_None) return false;
+			Resolve();
+			for (auto i = index; i != k_None; i = Nodes[i].Parent)
+				if (Nodes[i].Spec.Options & Hidden) return false;
+			const auto& target = Nodes[index];
+			if (!target.Clip.Width || !target.Clip.Height) Resolve(true);
+			if (target.Alpha <= 0) return false;
+			Rect rect = target.Bounds;
+			// Compute inside out, then apply only if the target is reachable.
+			struct Adjustment { uint32_t Index; float Offset; };
+			std::array<Adjustment, k_MaxDepth> changes;
+			size_t count = 0;
+			for (auto i = target.Parent; i != k_None; i = Nodes[i].Parent) {
+				const auto& p = Nodes[i];
+				if (p.Spec.Type == Kind::Scroll && p.Limit > 0) {
+					const float start = p.Axis(rect.X - p.Bounds.X, rect.Y - p.Bounds.Y) - p.Spec.Padding;
+					const float end = start + p.Axis(rect.Width, rect.Height)
+						- (p.Axis(p.Bounds.Width, p.Bounds.Height) - 2 * p.Spec.Padding);
+					const float delta = start < 0 ? start : std::min(start, std::max(0.f, end));
+					const float offset = std::clamp(p.Offset + delta, 0.f, p.Limit);
+					if (offset != p.Offset) {
+						changes[count++] = { i, offset };
+						(p.Across() ? rect.X : rect.Y) += p.Offset - offset;
+					}
+				}
+				rect = Intersect(rect, p.Bounds);
+				if (!rect.Width || !rect.Height) return false;
+			}
+			rect = Intersect(rect, Surface);
+			if (!rect.Width || !rect.Height) return false;
+			for (size_t j = 0; j < count; ++j) ScrollTo(changes[j].Index, changes[j].Offset, user);
+			Resolve();
+			return target.Clip.Width > 0 && target.Clip.Height > 0;
+		}
 		void MoveFocus(bool backwards) {
-			const auto count = Interactive.size();
-			size_t pos = std::find(Interactive.begin(), Interactive.end(), Focus) - Interactive.begin();
+			const auto count = TabOrder.size();
+			size_t pos = std::find(TabOrder.begin(), TabOrder.end(), Focus) - TabOrder.begin();
 			if (pos == count && backwards) pos = 0;
 			for (size_t step = 0; step < count; ++step) {
 				pos = backwards ? (pos ? pos - 1 : count - 1) : (pos + 1 >= count ? 0 : pos + 1);
-				const auto i = Interactive[pos];
-				if (Control(Nodes[i].Spec.Type)) { Select(i); return; }
+				const auto i = TabOrder[pos];
+				if (BringIntoView(i, true)) { Select(i); return; }
 			}
+		}
+		struct Menu { Rect Box; float Step; int Rows; };
+		Menu PopupArea() const {
+			const auto& n = Nodes[Popup];
+			const Rect b = n.Clip;
+			const float bottom = b.Y + b.Height;
+			const float above = b.Y, below = Surface.Height - bottom;
+			const float step = std::min(Surface.Height, std::max(28.f, n.LineHeight() + 8));
+			const int want = std::min(8, int(n.Choices->size()));
+			const bool up = below < want * step && above > below;
+			const float space = up ? above : below;
+			const int rows = std::clamp(int(space / step), 1, want);
+			const float height = rows * step;
+			const float y = std::clamp(up ? b.Y - height : bottom, 0.f, Surface.Height - height);
+			return { { b.X, y, b.Width, height }, step, rows };
+		}
+		void HighlightChoice(int index) {
+			const int count = int(Nodes[Popup].Choices->size());
+			const int rows = PopupArea().Rows;
+			Highlight = std::clamp(index, 0, count - 1);
+			FirstChoice = std::clamp(FirstChoice, std::max(0, Highlight - rows + 1), std::min(Highlight, count - rows));
+			PaintDirty = true;
+		}
+		bool OpenPopup(uint32_t i) {
+			auto& n = Nodes[i];
+			if (n.Disabled || (n.Spec.Options & ReadOnly) || !n.Choices || n.Choices->empty() || !n.Clip.Height || !n.Clip.Width) return false;
+			if (Popup == i) return true;
+			Select(i);
+			Press = Drag = Candidate = k_None;
+			Fingers.clear();
+			Popup = i;
+			FirstChoice = 0;
+			HighlightChoice(int(n.Target));
+			Emit(i, EventType::Opened, n.Target);
+			return true;
+		}
+		void AcceptChoice(int index) {
+			Change(Popup, float(index), true);
+			ClosePopup();
+		}
+		void RoutePopup(const Input& input) {
+			const auto menu = PopupArea();
+			const bool inside = menu.Box.Contains(input.X, input.Y);
+			const int row = inside ? FirstChoice + std::min(menu.Rows - 1, int((input.Y - menu.Box.Y) / menu.Step)) : -1;
+			if (input.Cancel || (input.Down && !inside)) { ClosePopup(); return; }
+			if (input.Down) PressedChoice = row;
+			if (input.Up && PressedChoice >= 0) {
+				if (PressedChoice == row) AcceptChoice(row);
+				PressedChoice = -1;
+				return;
+			}
+			if (input.Activate) { AcceptChoice(Highlight); return; }
+			if (input.Wheel) {
+				const int count = int(Nodes[Popup].Choices->size());
+				FirstChoice = std::clamp(FirstChoice + (input.Wheel > 0 ? -1 : 1), 0, count - menu.Rows);
+				HighlightChoice(std::clamp(Highlight, FirstChoice, FirstChoice + menu.Rows - 1));
+			} else if (input.Previous || input.Left) HighlightChoice(Highlight - 1);
+			else if (input.Next || input.Right) HighlightChoice(Highlight + 1);
+			else if (inside && (input.Down || input.X != LastX || input.Y != LastY)) HighlightChoice(row);
+			LastX = input.X;
+			LastY = input.Y;
+		}
+		bool Accepts(uint32_t i) const {
+			if (i == k_None || !Transfer.Source) return false;
+			const auto& n = Nodes[i];
+			if (!(n.Spec.Options & DropTarget) || (n.Spec.Options & ReadOnly) || n.Disabled ||
+				n.Spec.DragGroup != Nodes[Find(Transfer.Source)].Spec.DragGroup) return false;
+			for (auto j = i; j != k_None; j = Nodes[j].Parent)
+				if (Nodes[j].Spec.Id == Transfer.Source) return false;
+			return true;
+		}
+		void BeginDrag(uint32_t i, float x, float y, bool keyboard) {
+			Transfer = { Nodes[i].Spec.Id, 0, x, y };
+			KeyboardDrag = keyboard;
+			Press = Drag = Candidate = k_None;
+			Emit(i, EventType::DragStart);
+			PaintDirty = true;
+		}
+		void SetTarget(uint32_t i) {
+			const Key target = i == k_None ? 0 : Nodes[i].Spec.Id;
+			if (Transfer.Target == target) return;
+			if (Transfer.Target) Emit(Find(Transfer.Target), EventType::DragLeave, 0, Transfer.Source);
+			Transfer.Target = target;
+			if (target) Emit(i, EventType::DragEnter, 0, Transfer.Source);
+			PaintDirty = true;
+		}
+		void MoveDrag(float x, float y) {
+			Transfer.X = x;
+			Transfer.Y = y;
+			PaintDirty = true;
+			for (auto it = Interactive.rbegin(); it != Interactive.rend(); ++it) {
+				const auto& n = Nodes[*it];
+				if (!n.Clip.Contains(x, y) || n.Spec.Id == Transfer.Source) continue;
+				if (Accepts(*it)) return SetTarget(*it);
+				if (n.Spec.Options & BlockPointer) break;
+			}
+			SetTarget(k_None);
+		}
+		void EndDrag(bool drop) {
+			const auto source = Find(Transfer.Source);
+			if (drop && Transfer.Target) {
+				Emit(Find(Transfer.Target), EventType::Drop, 0, Transfer.Source);
+				Emit(source, EventType::DragEnd, 0, Transfer.Target);
+			} else {
+				SetTarget(k_None);
+				Emit(source, EventType::DragCancel);
+			}
+			Transfer = {};
+			TouchDrag = false;
+			KeyboardDrag = false;
+			PaintDirty = HitDirty = true;
 		}
 		void Activate(uint32_t index) {
 			auto& n = Nodes[index];
+			if (n.Choices) {
+				if (Popup == index) AcceptChoice(Highlight);
+				else OpenPopup(index);
+				return;
+			}
 			if (n.Spec.Type == Kind::Toggle) Change(index, n.Target < .5f ? 1.f : 0.f, true);
 			if (n.Spec.Type == Kind::Button) Emit(index, EventType::Click);
 			if (n.Spec.Type == Kind::TextField) Emit(index, EventType::Submitted);
@@ -490,41 +910,86 @@ namespace Funke::UI {
 		Capture Route(const Input& input) {
 			Resolve();
 			if (!input.Enabled) {
+				ClosePopup();
+				ClearPreedit();
+				if (Transfer.Source) EndDrag(false);
+				Candidate = k_None;
 				if (Hover != k_None || Press != k_None) PaintDirty = true;
 				Hover = Press = Drag = k_None;
 				HitDirty = true;
 				return {};
 			}
+			if (Popup != k_None) {
+				RoutePopup(input);
+				return { true, true };
+			}
+			if (!Preedit.empty()) {
+				if (input.Down || input.Cancel) ClearPreedit();
+				if (!input.Down) return { false, true };
+			}
+			if (Transfer.Source && (input.Cancel || (KeyboardDrag && input.Down))) {
+				EndDrag(false);
+				return { true, true };
+			}
 			Pick(input.X, input.Y);
+			if (input.Down) {
+				Candidate = Hit;
+				while (Candidate != k_None && !(Nodes[Candidate].Spec.Options & Draggable)) Candidate = Nodes[Candidate].Parent;
+				if (Candidate != k_None && (Nodes[Candidate].Spec.Options & ReadOnly)) Candidate = k_None;
+				OriginX = input.X;
+				OriginY = input.Y;
+			}
+			if (Candidate != k_None && !input.Down) {
+				if ((input.Held || input.Up) && std::hypot(input.X - OriginX, input.Y - OriginY) > 5)
+					BeginDrag(Candidate, input.X, input.Y, false);
+				if (input.Up || !input.Held) Candidate = k_None;
+			}
+			if (TouchDrag) { Candidate = k_None; return { true, true }; }
+			if (Transfer.Source && !KeyboardDrag) {
+				MoveDrag(input.X, input.Y);
+				if (input.Up || !input.Held) EndDrag(input.Up);
+				return { true, true };
+			}
 			const bool captured = Hit != k_None || Press != k_None || Drag != k_None;
+			bool consumed = false;
 			if (Hit != k_None && Nodes[Hit].Field && input.Wheel != 0) {
 				auto& n = Nodes[Hit];
 				auto& f = *n.Field;
 				const float limit = std::max(0.f, f.Lines.size() * n.LineHeight() + 8 - n.Bounds.Height);
-				f.Scroll = std::clamp(f.Scroll - input.Wheel * 3 * n.LineHeight(), 0.f, limit);
-				PaintDirty = true;
-			} else if (WheelTarget != k_None && input.Wheel != 0) {
-				ScrollTo(WheelTarget, Nodes[WheelTarget].Offset - input.Wheel * 40, true);
-				Resolve();
-				Pick(input.X, input.Y);
+				const float offset = std::clamp(f.Scroll - input.Wheel * 3 * n.LineHeight(), 0.f, limit);
+				if (offset != f.Scroll) { f.Scroll = offset; consumed = PaintDirty = true; }
+			}
+			if (!consumed && input.Wheel != 0) {
+				for (auto i = WheelTarget; i != k_None; i = Nodes[i].Parent) {
+					if (Nodes[i].Spec.Type != Kind::Scroll) continue;
+					const float old = Nodes[i].Offset;
+					ScrollTo(i, old - input.Wheel * 40, true);
+					if (Nodes[i].Offset == old) continue;
+					Resolve();
+					Pick(input.X, input.Y);
+					break;
+				}
 			}
 			if (input.Down) {
 				Press = Hit;
 				Drag = Hit != k_None && Nodes[Hit].Spec.Type == Kind::TextField ? k_None : WheelTarget;
-				DragY = input.Y;
 				Dragging = false;
-				if (Drag != k_None) DragOffset = Nodes[Drag].Offset;
-				Select(Hit != k_None && Control(Nodes[Hit].Spec.Type) ? Hit : k_None);
+				if (Drag != k_None) {
+					DragStart = Nodes[Drag].Axis(input.X, input.Y);
+					DragOffset = Nodes[Drag].Offset;
+				}
+				Select(Hit != k_None && (Control(Nodes[Hit].Spec.Type) || (Nodes[Hit].Spec.Options & (Draggable | DropTarget))) ? Hit : k_None);
 				PaintDirty = true;
 			}
 			if (Editing() && Press == Focus && (input.Down || input.Held))
 				PlaceCaret(input.X, input.Y, !input.Down || input.Extend);
+			const float distance = Drag == k_None ? 0 : DragStart - Nodes[Drag].Axis(input.X, input.Y);
 			if (Drag != k_None && (Press == k_None || Nodes[Press].Spec.Type != Kind::Slider)
-				&& (Dragging || std::abs(input.Y - DragY) > 5)) {
+				&& (Dragging || std::abs(distance) > 5)) {
 				Dragging = true;
 				if (Press != k_None) PaintDirty = true;
 				Press = k_None;
-				ScrollTo(Drag, DragOffset + DragY - input.Y, true);
+				ScrollTo(Drag, DragOffset + distance, true);
 			}
 			if (Press != k_None && Nodes[Press].Spec.Type == Kind::Slider && (input.Down || input.Held || input.Up)) {
 				const Rect b = Nodes[Press].Bounds;
@@ -547,23 +1012,90 @@ namespace Funke::UI {
 				} else if (hadFocus && Nodes[Focus].Spec.Type == Kind::Slider)
 					Change(Focus, Nodes[Focus].Target + (input.Right ? .05f : -.05f), true);
 				else MoveFocus(input.Left);
-			} else if (input.Activate && hadFocus) Activate(Focus);
+			} else if (input.Activate && hadFocus) {
+				if (KeyboardDrag && Accepts(Focus)) { SetTarget(Focus); EndDrag(true); }
+				else if (!KeyboardDrag && (Nodes[Focus].Spec.Options & Draggable) && !(Nodes[Focus].Spec.Options & ReadOnly)) {
+					const auto& b = Nodes[Focus].Bounds;
+					BeginDrag(Focus, b.X + b.Width / 2, b.Y + b.Height / 2, true);
+				} else if (!KeyboardDrag) Activate(Focus);
+			}
+			if (KeyboardDrag) SetTarget(Accepts(Focus) ? Focus : k_None);
 			return { captured, hadFocus || Focus != k_None };
 		}
 
+		static Role SemanticRole(Kind kind) {
+			switch (kind) {
+				case Kind::Button: return Role::Button;
+				case Kind::Toggle: return Role::Toggle;
+				case Kind::Slider: return Role::Slider;
+				case Kind::Progress: return Role::Progress;
+				case Kind::TextField: return Role::TextField;
+				case Kind::Scroll: return Role::Scroll;
+				case Kind::Grid: return Role::Grid;
+				case Kind::Dropdown: return Role::Dropdown;
+				case Kind::Image: return Role::Image;
+				case Kind::Text: case Kind::RichText: return Role::Label;
+				default: return Role::Group;
+			}
+		}
+		uint32_t ActionsFor(uint32_t i) const {
+			const auto& n = Nodes[i];
+			const auto& w = n.Spec;
+			if (n.Disabled || !n.Alpha) return 0;
+			uint32_t actions = uint32_t(Action::Reveal);
+			if (Control(w.Type) || (w.Options & (Draggable | DropTarget))) actions |= uint32_t(Action::Focus);
+			if (i == Popup || Transfer.Source == w.Id || i == Focus) actions |= uint32_t(Action::Cancel);
+			if (w.Options & ReadOnly) return actions;
+			if (w.Type == Kind::Button || w.Type == Kind::Toggle || w.Type == Kind::TextField || (n.Choices && !n.Choices->empty()))
+				actions |= uint32_t(Action::Activate);
+			if (w.Type == Kind::Slider || w.Type == Kind::Scroll || (n.Choices && !n.Choices->empty()))
+				actions |= uint32_t(Action::Increment) | uint32_t(Action::Decrement);
+			if ((w.Options & Draggable) && !Transfer.Source) actions |= uint32_t(Action::PickUp);
+			if (Accepts(i)) actions |= uint32_t(Action::Drop);
+			return actions;
+		}
+		void CollectSemantics(uint32_t i, Key parent) {
+			const auto& n = Nodes[i];
+			const auto& w = n.Spec;
+			if ((w.Options & (Hidden | ExcludeSemantics)) || !n.Alpha) return;
+			if (w.Type != Kind::Spacer || !n.Name.empty() || (w.Options & (Draggable | DropTarget))) {
+				uint32_t state = 0;
+				if (n.Disabled) state |= IsDisabled;
+				if (i == Focus) state |= IsFocused;
+				if (w.Options & ReadOnly) state |= IsReadOnly;
+				if (w.Options & Multiline) state |= SemanticState::IsMultiline;
+				if (w.Options & Draggable) state |= IsDraggable;
+				if (w.Options & DropTarget) state |= IsDropTarget;
+				if (w.Type == Kind::Toggle && n.Target >= .5f) state |= IsChecked;
+				if (i == Popup) state |= IsExpanded;
+				if (!n.Clip.Width || !n.Clip.Height) state |= IsOffscreen;
+				std::string_view name = n.Name, text;
+				if (n.Choices) text = n.Choice(i == Popup ? Highlight : int(n.Target));
+				else if (w.Type == Kind::TextField) text = n.Label;
+				else if (name.empty()) name = n.Label;
+				Accessible.push_back({ w.Id, parent, n.Clip, SemanticRole(w.Type), state, ActionsFor(i),
+					w.Type == Kind::Scroll ? n.Offset : n.Target, name, text });
+				parent = w.Id;
+			}
+			for (auto c = n.First; c != k_None; c = Nodes[c].Next) CollectSemantics(c, parent);
+		}
 		void RenderField(Node& n, bool focused, auto& quad, uint32_t ink) {
 			auto& f = *n.Field;
 			const Rect b = n.Bounds;
 			const float step = n.LineHeight(), view = std::max(1.f, b.Height - 8);
-			const int current = focused ? f.Row(Caret, Trailing) : -1;
+			const bool composing = Composing(n);
+			const int start = std::min(Caret, Anchor);
+			const int anchor = composing ? start + PreeditStart : Anchor;
+			const int caret = composing ? anchor + PreeditLength : Caret;
+			const int current = focused ? f.Row(caret, !composing && Trailing) : -1;
 			if (focused && Reveal) {
 				const float top = current * step;
 				f.Scroll = std::clamp(f.Scroll, std::max(0.f, top - std::max(0.f, view - step)), top);
 				Reveal = false;
 			}
 			f.Scroll = std::clamp(f.Scroll, 0.f, std::max(0.f, step * f.Lines.size() - view));
-			const int lo = std::min(Caret, Anchor), hi = std::max(Caret, Anchor);
-			const std::string_view text = n.Label;
+			const int lo = std::min(caret, anchor), hi = std::max(caret, anchor);
+			const auto text = DisplayText(n);
 			for (int row = int(f.Scroll / step); row < int(f.Lines.size()); ++row) {
 				const float y = b.Y + 4 + row * step - f.Scroll;
 				if (y >= b.Y + b.Height) break;
@@ -579,7 +1111,11 @@ namespace Funke::UI {
 				}
 				if (!label.empty()) Commands.push_back({ { b.X + 6, y, b.Width, step }, n.Clip,
 					ink, 0, label, n.Size, 0, false, true });
-				if (row == current && Blink < .5f) quad({ x(Caret), y, 1.5f, step }, n.Ink);
+				if (composing) {
+					const float left = x(start), right = x(start + int(Preedit.size()));
+					if (right > left) quad({ left, y + step - 2, right - left, 2 }, n.Accent);
+				}
+				if (row == current && Blink < .5f) quad({ x(caret), y, 1.5f, step }, n.Ink);
 			}
 		}
 
@@ -601,9 +1137,9 @@ namespace Funke::UI {
 					Commands.back().Material = w.Material;
 					return index;
 				};
-				const bool control = Control(w.Type);
+				const bool control = Control(w.Type) || (w.Options & (Draggable | DropTarget));
 				uint32_t bg = w.Background;
-				if (!bg && (control || w.Type == Kind::Progress)) bg = Palette.Surface;
+				if (!bg && (Control(w.Type) || w.Type == Kind::Progress)) bg = Palette.Surface;
 				if (control && i == Hover) bg = Palette.Hover;
 				if (control && (i == Press || std::any_of(Fingers.begin(), Fingers.end(),
 					[&](const Finger& f) { return f.Press == w.Id; }))) bg = Palette.Pressed;
@@ -616,21 +1152,36 @@ namespace Funke::UI {
 						n.Thumb = quad({ b.X + (b.Width - thumb) * n.Current, b.Y, thumb, b.Height }, n.Ink);
 					}
 				}
-				if (n.Field) {
+				if (n.Choices) {
+					const auto label = n.Choice(int(n.Target));
+					const Rect box{ b.X + 8, b.Y, std::max(0.f, b.Width - 32), b.Height };
+					if (!label.empty()) Commands.push_back({ box, Intersect(box, n.Clip), color(n.Ink), 0, label, n.Size, 0, false, true });
+					for (int j = 0; j < 4; ++j)
+						quad({ b.X + b.Width - 18 + j, b.Y + b.Height / 2 + (Popup == i ? 3 - j * 2 : j * 2 - 3), 9.f - j * 2, 2 }, n.Ink);
+				} else if (n.Field) {
 					RenderField(n, i == Focus, quad, color(n.Ink));
 				} else if (w.Type == Kind::TextField) {
-					const auto text = std::string_view(n.Label);
+					const auto text = DisplayText(n);
 					const bool focused = i == Focus;
-					const float caret = focused ? Width(text.substr(0, Caret), n.Size) : 0;
+					const bool composing = Composing(n);
+					const int start = std::min(Caret, Anchor);
+					const int aPos = composing ? start + PreeditStart : Anchor;
+					const int cPos = composing ? aPos + PreeditLength : Caret;
+					const float caret = focused ? Width(text.substr(0, cPos), n.Size) : 0;
 					if (focused) TextScroll = std::clamp(TextScroll, std::max(0.f, caret - std::max(0.f, b.Width - 14)), caret);
 					const float x = b.X + 6 - (focused ? TextScroll : 0);
 					const float y = b.Y + (b.Height - n.Size) * .5f;
-					if (focused && Caret != Anchor) {
-						const float a = Width(text.substr(0, Anchor), n.Size);
+					if (focused && cPos != aPos) {
+						const float a = Width(text.substr(0, aPos), n.Size);
 						quad({ x + std::min(a, caret), y, std::abs(a - caret), n.Size }, (n.Accent & ~255u) | 100);
 					}
 					if (!text.empty()) Commands.push_back({ { x, b.Y, b.Width, b.Height }, n.Clip, color(n.Ink),
 						0, text, n.Size, 0, false, true });
+					if (composing) {
+						const float left = Width(text.substr(0, start), n.Size);
+						const float right = Width(text.substr(0, start + Preedit.size()), n.Size);
+						quad({ x + left, y + n.Size, right - left, 2 }, n.Accent);
+					}
 					if (focused && Blink < .5f) quad({ x + caret, y, 1.5f, n.Size }, n.Ink);
 				} else if (!n.Label.empty()) {
 					n.LabelDraw = uint32_t(Commands.size());
@@ -641,6 +1192,43 @@ namespace Funke::UI {
 					quad({ b.X, b.Y + b.Height - 2, b.Width, 2 }, Palette.Focus);
 					quad({ b.X, b.Y, 2, b.Height }, Palette.Focus);
 					quad({ b.X + b.Width - 2, b.Y, 2, b.Height }, Palette.Focus);
+				}
+			}
+			if (Popup != k_None) {
+				const auto& n = Nodes[Popup];
+				const auto menu = PopupArea();
+				for (int j = 0; j < menu.Rows; ++j) {
+					const int option = FirstChoice + j;
+					Rect b{ menu.Box.X, menu.Box.Y + j * menu.Step, menu.Box.Width, menu.Step };
+					Commands.push_back({ b, menu.Box, option == Highlight ? Palette.Hover : Palette.Surface });
+					if (option == int(n.Target)) Commands.push_back({ { b.X, b.Y, 3, b.Height }, menu.Box, n.Accent });
+					const auto label = n.Choice(option);
+					if (!label.empty()) Commands.push_back({ b, menu.Box, n.Ink, 0, label, n.Size });
+				}
+			}
+			if (Transfer.Source) {
+				if (Transfer.Target) {
+					const auto& target = Nodes[Find(Transfer.Target)];
+					Commands.push_back({ target.Bounds, target.Clip, (target.Accent & ~255u) | 100 });
+				}
+				if (!KeyboardDrag) {
+					const auto& source = Nodes[Find(Transfer.Source)];
+					const auto& b = source.Bounds;
+					const float left = std::clamp(Transfer.X - b.Width / 2, 0.f, std::max(0.f, Surface.Width - b.Width));
+					const float top = Transfer.Y > b.Height + 20 ? Transfer.Y - b.Height - 20 : Transfer.Y + 20;
+					Rect ghost{ left, std::clamp(top, 0.f, std::max(0.f, Surface.Height - b.Height)), b.Width, b.Height };
+					if (Transfer.Target) {
+						const Rect target = Nodes[Find(Transfer.Target)].Clip;
+						if (target.X + target.Width + 8 + b.Width <= Surface.Width || target.X >= b.Width + 8) {
+							ghost.X = target.X + target.Width + 8 + b.Width <= Surface.Width
+								? target.X + target.Width + 8 : target.X - b.Width - 8;
+							ghost.Y = std::clamp(Transfer.Y - b.Height / 2, 0.f, std::max(0.f, Surface.Height - b.Height));
+						}
+					}
+					Commands.push_back({ ghost, Surface, source.Spec.Texture ? 0xffffffde : Palette.Pressed, source.Spec.Texture });
+					Commands.push_back({ { ghost.X, ghost.Y, 3, ghost.Height }, Surface, source.Accent });
+					if (!source.Label.empty() && !source.Choices)
+						Commands.push_back({ ghost, Intersect(ghost, Surface), source.Ink, 0, source.Label, source.Size });
 				}
 			}
 			PaintDirty = false;
@@ -674,15 +1262,16 @@ namespace Funke::UI {
 			old.Value = w.Value;
 			old.TextOffset = w.TextOffset;
 			old.TextLength = w.TextLength;
-			same = old == w && Valid(w, utf8.size());
+			old.NameOffset = w.NameOffset;
+			same = old == w && Valid(w, utf8.size()) && d.Nodes[i].Name == utf8.substr(w.NameOffset, w.NameLength);
 		}
 		if (same) {
 			for (uint32_t i = 0; i < widgets.size(); ++i) {
 				const auto& w = widgets[i];
 				auto& n = d.Nodes[i];
-				d.Change(i, w.Value, false);
 				const auto label = utf8.substr(w.TextOffset, w.TextLength);
 				if (label != n.Label) SetText(w.Id, label);
+				d.Change(i, w.Value, false);
 				n.Spec = w;
 			}
 			return true;
@@ -697,8 +1286,10 @@ namespace Funke::UI {
 			auto& n = nodes.emplace_back();
 			n.Spec = w;
 			n.Label = utf8.substr(w.TextOffset, w.TextLength);
+			n.Name = utf8.substr(w.NameOffset, w.NameLength);
+			n.ParseChoices();
 			if (w.Options & Multiline) n.Field = std::make_unique<FieldLayout>();
-			n.Target = n.Current = Unit(w.Value);
+			n.Target = n.Current = n.Value(w.Value);
 			if (w.Parent) {
 				auto parent = index.find(w.Parent);
 				if (parent == index.end() || parent->second == i) return false;
@@ -716,7 +1307,7 @@ namespace Funke::UI {
 			n.Offset = old.Offset;
 			if (n.Field && old.Field) n.Field->Scroll = old.Field->Scroll;
 			n.Transform = old.Transform;
-			if (w.Duration && old.Current != n.Target) {
+			if (!n.Choices && w.Duration && old.Current != n.Target) {
 				n.Current = n.Start = old.Current;
 				n.Animating = true;
 				if (old.Animating && old.Target == n.Target && old.Spec.Duration == w.Duration) {
@@ -742,6 +1333,19 @@ namespace Funke::UI {
 			return (f.Press && remap(d.Find(f.Press)) == k_None) || (f.Scroll && remap(d.Find(f.Scroll)) == k_None);
 		});
 		auto focus = remap(d.Focus);
+		if (focus == k_None || nodes[focus].Label != d.Nodes[d.Focus].Label ||
+			((nodes[focus].Spec.Options ^ d.Nodes[d.Focus].Spec.Options) & (ReadOnly | Multiline))) d.ClearPreedit();
+		d.ClosePopup();
+		d.Candidate = k_None;
+		if (d.Transfer.Source) CancelDrag();
+		for (auto& n : nodes) {
+			if (n.Spec.Type != Kind::TextField) continue;
+			const auto previous = d.Find(n.Spec.Id);
+			if (previous == k_None) continue;
+			auto& old = d.Nodes[previous];
+			if (old.History && old.Label == n.Label && !((old.Spec.Options ^ n.Spec.Options) & Multiline))
+				n.History = std::move(old.History);
+		}
 		if (focus != k_None && d.Nodes[d.Focus].Label != nodes[focus].Label) d.Caret = d.Anchor = int(nodes[focus].Label.size());
 		d.Focus = focus;
 		d.Press = remap(d.Press);
@@ -762,7 +1366,7 @@ namespace Funke::UI {
 		for (const auto& n : m_Data->Nodes) {
 			auto spec = n.Spec;
 			spec.Value = n.Target;
-			output.Add(spec, n.Label);
+			output.Add(spec, n.Label, n.Name);
 		}
 		return m_Data->Palette;
 	}
@@ -788,22 +1392,22 @@ namespace Funke::UI {
 		if (i == k_None) return false;
 		auto& n = d.Nodes[i];
 		if (n.Label == text) return true;
-		bool layout = false, autoWidth = true, autoHeight = true;
-		for (auto j = i; j != k_None && (autoWidth || autoHeight); j = d.Nodes[j].Parent) {
-			const auto& node = d.Nodes[j];
-			const auto& w = node.Spec;
-			autoWidth &= w.Width <= 0;
-			autoHeight &= w.Height <= 0;
-			if ((autoWidth && w.Width < 0) || (autoHeight && (w.Height < 0 ||
-				(node.Parent != k_None && d.Nodes[node.Parent].Spec.Type == Kind::Scroll)))) {
-				layout = true;
-				break;
-			}
-		}
+		if (i == d.Focus) d.ClearPreedit();
+		if (i == d.Popup) d.ClosePopup();
 		n.Label = text;
-		if (d.Focus == i && d.Editing()) d.SetCaret(int(text.size()), false);
-		if (n.Field) n.Field->Wrap = -1;
-		if (layout || n.Field) d.MeasureDirty = d.LayoutDirty = true;
+		if (n.Choices) {
+			n.ParseChoices();
+			n.Target = n.Current = n.Value(n.Target);
+			d.MeasureDirty = d.LayoutDirty = true;
+			return true;
+		}
+		if (n.Spec.Type == Kind::TextField) {
+			n.History.reset();
+			if (d.Focus == i) d.SetCaret(int(text.size()), false);
+			d.FieldChanged(i);
+			return true;
+		}
+		if (d.NeedsRemeasure(i)) d.MeasureDirty = d.LayoutDirty = true;
 		else if (!n.Clip.Width || !n.Clip.Height) return true;
 		else if (!d.PaintDirty && !d.LayoutDirty && n.LabelDraw != k_None && !text.empty()) {
 			d.Commands[n.LabelDraw].Text = n.Label;
@@ -817,8 +1421,24 @@ namespace Funke::UI {
 		text = m_Data->Nodes[i].Label;
 		return true;
 	}
+	Key Document::Focused() const {
+		return m_Data->Focus == k_None ? 0 : m_Data->Nodes[m_Data->Focus].Spec.Id;
+	}
+	bool Document::SetFocus(Key id) {
+		auto& d = *m_Data;
+		if (!id) { d.Select(k_None); return true; }
+		const auto i = d.Find(id);
+		if (i == k_None || (!Control(d.Nodes[i].Spec.Type) && !(d.Nodes[i].Spec.Options & (Draggable | DropTarget)))) return false;
+		d.Resolve();
+		if (d.Nodes[i].Disabled || !d.BringIntoView(i, false)) return false;
+		d.Select(i);
+		return true;
+	}
 	Key Document::FocusedField() const {
 		return m_Data->Editing() ? m_Data->Nodes[m_Data->Focus].Spec.Id : 0;
+	}
+	bool Document::CanEdit() const {
+		return m_Data->Editing() && !(m_Data->Nodes[m_Data->Focus].Spec.Options & ReadOnly);
 	}
 	bool Document::IsMultiline() const {
 		return m_Data->Editing() && m_Data->Nodes[m_Data->Focus].Field != nullptr;
@@ -828,9 +1448,33 @@ namespace Funke::UI {
 		if (!d.Editing()) return {};
 		return std::string_view(d.Nodes[d.Focus].Label).substr(std::min(d.Anchor, d.Caret), std::abs(d.Anchor - d.Caret));
 	}
+	bool Document::GetSelection(TextSelection& range) const {
+		const auto& d = *m_Data;
+		if (!d.Editing()) return false;
+		const auto& n = d.Nodes[d.Focus];
+		const auto* history = n.Spec.Options & ReadOnly ? nullptr : n.History.get();
+		range = { d.Anchor, d.Caret, history && history->Cursor, history && history->Cursor < history->Edits.size() };
+		return true;
+	}
+	bool Document::SetSelection(int anchor, int caret) {
+		auto& d = *m_Data;
+		if (!d.Editing()) return false;
+		const auto& text = d.Nodes[d.Focus].Label;
+		auto boundary = [&](int pos) {
+			if (pos < 0 || pos > int(text.size())) return false;
+			if (pos == 0 || pos == int(text.size())) return true;
+			return (text[pos] & 0xc0) != 0x80 && d.StepCaret(text, d.StepCaret(text, pos, false), true) == pos;
+		};
+		if (!boundary(anchor) || !boundary(caret)) return false;
+		d.ClearPreedit();
+		d.Anchor = anchor;
+		d.SetCaret(caret, true);
+		return true;
+	}
 	bool Document::Edit(EditAction action, std::string_view text, bool extend) {
 		auto& d = *m_Data;
-		if (!d.Editing() || action > EditAction::DocumentEnd) return false;
+		if (!d.Editing() || action > EditAction::Redo) return false;
+		d.ClearPreedit();
 		auto& n = d.Nodes[d.Focus];
 		auto& label = n.Label;
 		const int end = int(label.size());
@@ -854,7 +1498,36 @@ namespace Funke::UI {
 			d.SetCaret(!extend && lo != hi ? (right ? hi : lo) : d.StepCaret(label, d.Caret, right), extend, !right);
 			return true;
 		}
+		if (action == EditAction::WordLeft || action == EditAction::WordRight) {
+			d.SetCaret(d.WordEdge(label, d.Caret, action == EditAction::WordRight), extend);
+			return true;
+		}
 		if (n.Spec.Options & ReadOnly) return false;
+		auto edited = [&] {
+			d.FieldChanged(d.Focus);
+			d.Emit(d.Focus, EventType::Edited);
+			return true;
+		};
+		if (action == EditAction::Undo || action == EditAction::Redo) {
+			if (!n.History) return false;
+			auto& h = *n.History;
+			const bool undo = action == EditAction::Undo;
+			if (undo ? h.Cursor == 0 : h.Cursor == h.Edits.size()) return false;
+			const auto& e = h.Edits[undo ? h.Cursor - 1 : h.Cursor];
+			if (undo) {
+				label.replace(e.At, e.Inserted.size(), e.Removed);
+				d.Anchor = e.Anchor;
+				d.SetCaret(e.Caret, true);
+				--h.Cursor;
+			} else {
+				label.replace(e.At, e.Removed.size(), e.Inserted);
+				d.SetCaret(e.At + int(e.Inserted.size()), false);
+				++h.Cursor;
+			}
+			return edited();
+		}
+		if (action == EditAction::DeleteWordLeft && lo == hi) lo = d.WordEdge(label, lo, false);
+		if (action == EditAction::DeleteWordRight && lo == hi) hi = d.WordEdge(label, hi, true);
 		if (action == EditAction::Backspace && lo == hi) lo = d.StepCaret(label, lo, false);
 		if (action == EditAction::Delete && lo == hi) hi = d.StepCaret(label, hi, true);
 		if (action == EditAction::NewLine) {
@@ -871,11 +1544,206 @@ namespace Funke::UI {
 			} else if (ch >= 32 && ch != 127) insert += char(ch);
 		}
 		if (insert.empty() && (action == EditAction::Insert || lo == hi)) return true;
+		const auto removed = std::string_view(label).substr(lo, hi - lo);
+		if (removed == insert) { d.SetCaret(hi, false); return true; }
+		if (!n.History) n.History = std::make_unique<TextHistory>();
+		n.History->Record(lo, d.Anchor, d.Caret, removed, insert);
 		label.replace(lo, hi - lo, insert);
-		if (n.Field) n.Field->Wrap = -1;
 		d.SetCaret(lo + int(insert.size()), false);
-		d.Emit(d.Focus, EventType::Edited);
-		d.MeasureDirty = d.LayoutDirty = true;
+		return edited();
+	}
+
+	std::span<const SemanticNode> Document::Semantics() {
+		auto& d = *m_Data;
+		d.Resolve(true);
+		d.Accessible.clear();
+		for (uint32_t i = 0; i < d.Nodes.size(); ++i)
+			if (d.Nodes[i].Parent == k_None) d.CollectSemantics(i, 0);
+		return d.Accessible;
+	}
+	bool Document::Perform(Key id, Action action) {
+		auto& d = *m_Data;
+		const auto i = d.Find(id);
+		if (i == k_None) return false;
+		d.Resolve(true);
+		for (auto j = i; j != k_None; j = d.Nodes[j].Parent)
+			if (d.Nodes[j].Spec.Options & (Hidden | ExcludeSemantics)) return false;
+		if (!(d.ActionsFor(i) & uint32_t(action))) return false;
+		const auto& n = d.Nodes[i];
+		switch (action) {
+			case Action::Reveal: return d.BringIntoView(i, true);
+			case Action::Focus: return SetFocus(id);
+			case Action::Activate:
+				if (!SetFocus(id)) return false;
+				d.Activate(i);
+				return true;
+			case Action::Increment: case Action::Decrement: {
+				const int step = action == Action::Increment ? 1 : -1;
+				if (i == d.Popup) d.HighlightChoice(d.Highlight + step);
+				else if (n.Spec.Type == Kind::Scroll) d.ScrollTo(i, n.Offset + 40 * step, true);
+				else d.Change(i, n.Target + (n.Choices ? 1.f : .05f) * step, true);
+				return true;
+			}
+			case Action::PickUp:
+				if (!SetFocus(id)) return false;
+				d.ClosePopup();
+				d.BeginDrag(i, n.Bounds.X + n.Bounds.Width / 2, n.Bounds.Y + n.Bounds.Height / 2, true);
+				return true;
+			case Action::Drop:
+				if (!SetFocus(id)) return false;
+				d.SetTarget(i);
+				d.EndDrag(true);
+				return true;
+			case Action::Cancel:
+				if (CancelDrag() || CancelComposition()) return true;
+				if (d.Popup == i) d.ClosePopup();
+				else { d.Emit(i, EventType::Cancel); d.Select(k_None); }
+				return true;
+		}
+		return false;
+	}
+	void Document::SetScreenReaderEnabled(bool enabled) { m_Data->ScreenReader = enabled; }
+	bool Document::ScreenReaderEnabled() const { return m_Data->ScreenReader; }
+
+	bool Document::GetKeyboardState(KeyboardState& state) const {
+		const auto& d = *m_Data;
+		if (!d.Editing()) return false;
+		if (d.Preedit.empty()) state = { d.Nodes[d.Focus].Label, d.Anchor, d.Caret };
+		else {
+			const int start = std::min(d.Anchor, d.Caret);
+			state = { d.Display, d.KeyboardAnchor, d.KeyboardCaret, start, start + int(d.Preedit.size()) };
+		}
+		return true;
+	}
+
+	bool Document::ApplyKeyboardEdit(KeyboardState state) {
+		if (!CanEdit() || state.Text.size() > INT32_MAX) return false;
+		auto& d = *m_Data;
+		auto& n = d.Nodes[d.Focus];
+		const auto text = state.Text;
+		const bool marked = state.MarkStart != -1 || state.MarkEnd != -1;
+		auto boundary = [&](int pos) {
+			return pos >= 0 && pos <= int(text.size()) && (pos == int(text.size()) || (text[pos] & 0xc0) != 0x80);
+		};
+		if (!boundary(state.Anchor) || !boundary(state.Caret)) return false;
+		if (marked && (!boundary(state.MarkStart) || !boundary(state.MarkEnd) || state.MarkStart >= state.MarkEnd)) return false;
+		for (size_t i = 0; i < text.size();) {
+			const unsigned char ch = text[i++];
+			if (ch < 32 || ch == 127) {
+				if (ch != '\n' || !n.Field) return false;
+			} else if (ch >= 128) {
+				const size_t count = ch < 224 ? 1 : ch < 240 ? 2 : 3;
+				if (ch < 194 || ch > 244 || text.size() - i < count) return false;
+				const unsigned char second = text[i];
+				if ((ch == 224 && second < 160) || (ch == 237 && second >= 160) ||
+					(ch == 240 && second < 144) || (ch == 244 && second >= 144)) return false;
+				for (size_t j = 0; j < count; ++j) if ((text[i++] & 0xc0) != 0x80) return false;
+			}
+		}
+		// Copy before clearing preedit. The caller can pass a view into this document.
+		std::string committed(text), preedit;
+		int first = state.Anchor, last = state.Caret;
+		if (marked) {
+			const int start = state.MarkStart, size = state.MarkEnd - start;
+			preedit = committed.substr(start, size);
+			if (preedit.find('\n') != preedit.npos) return false;
+			const auto suffix = text.substr(state.MarkEnd);
+			first = last = start;
+			// Reconversion can mark an existing word without committing its deletion.
+			if (n.Label.size() >= text.size() - size && n.Label.starts_with(text.substr(0, start)) && n.Label.ends_with(suffix)) {
+				if (size_t(size) > size_t(INT32_MAX) - n.Label.size()) return false;
+				last = int(n.Label.size() - suffix.size());
+				if (d.Anchor == last && d.Caret == first) std::swap(first, last);
+				committed = n.Label;
+			} else committed.erase(start, size);
+		}
+		d.ClearPreedit();
+		if (committed != n.Label) {
+			// Record only the changed span, even when the IME replaces the whole buffer.
+			size_t at = 0, tail = 0;
+			const size_t limit = std::min(committed.size(), n.Label.size());
+			while (at < limit && committed[at] == n.Label[at]) ++at;
+			while (at && at < committed.size() && (committed[at] & 0xc0) == 0x80) --at;
+			while (tail < limit - at && committed[committed.size()-1-tail] == n.Label[n.Label.size()-1-tail]) ++tail;
+			while (tail && (committed[committed.size()-tail] & 0xc0) == 0x80) --tail;
+			if (!n.History) n.History = std::make_unique<TextHistory>();
+			n.History->Record(int(at), d.Anchor, d.Caret, std::string_view(n.Label).substr(at, n.Label.size()-tail-at),
+				committed.substr(at, committed.size()-tail-at));
+			n.Label = std::move(committed);
+			d.FieldChanged(d.Focus);
+			d.Emit(d.Focus, EventType::Edited);
+		}
+		d.Anchor = first;
+		d.SetCaret(last, true);
+		if (!marked) return true;
+		const int a = std::clamp(std::min(state.Anchor, state.Caret), state.MarkStart, state.MarkEnd);
+		const int b = std::clamp(std::max(state.Anchor, state.Caret), state.MarkStart, state.MarkEnd);
+		if (!SetComposition(preedit, a - state.MarkStart, b - a)) return false;
+		d.KeyboardAnchor = state.Anchor;
+		d.KeyboardCaret = state.Caret;
+		return true;
+	}
+
+	bool Document::SetComposition(std::string_view text, int start, int length) {
+		auto& d = *m_Data;
+		if (!d.Editing() || (d.Nodes[d.Focus].Spec.Options & ReadOnly)) return false;
+		if (text.empty()) { d.ClearPreedit(); return true; }
+		const auto& label = d.Nodes[d.Focus].Label;
+		if (text.size() > size_t(INT32_MAX) - label.size() || text.find_first_of("\r\n") != text.npos) return false;
+		if (start == -1) start = int(text.size());
+		if (start < 0 || start > int(text.size()) || length < 0 || length > int(text.size()) - start) return false;
+		for (int pos : { start, start + length })
+			if (pos < int(text.size()) && (text[pos] & 0xc0) == 0x80) return false;
+		d.Preedit = text;
+		d.PreeditStart = start;
+		d.PreeditLength = length;
+		d.KeyboardAnchor = std::min(d.Anchor, d.Caret) + start;
+		d.KeyboardCaret = d.KeyboardAnchor + length;
+		d.Display = label;
+		d.Display.replace(std::min(d.Anchor, d.Caret), std::abs(d.Anchor - d.Caret), d.Preedit);
+		d.Blink = 0;
+		d.Reveal = true;
+		d.FieldChanged(d.Focus);
+		return true;
+	}
+	bool Document::GetComposition(Composition& composition) const {
+		const auto& d = *m_Data;
+		composition = { d.Preedit, d.PreeditStart, d.PreeditLength };
+		return !d.Preedit.empty();
+	}
+	bool Document::CommitComposition(std::string_view text) {
+		if (m_Data->Preedit.empty()) return false;
+		const std::string commit(text.empty() ? std::string_view(m_Data->Preedit) : text);
+		return Edit(EditAction::Insert, commit);
+	}
+	bool Document::CancelComposition() {
+		if (m_Data->Preedit.empty()) return false;
+		m_Data->ClearPreedit();
+		return true;
+	}
+	bool Document::GetDropdown(Key id, DropdownState& state) const {
+		const auto& d = *m_Data;
+		const auto i = d.Find(id);
+		if (i == k_None || !d.Nodes[i].Choices) return false;
+		const auto& n = d.Nodes[i];
+		state = { int(n.Choices->size()), n.Choices->empty() ? -1 : int(n.Target), d.Popup == i ? d.Highlight : -1 };
+		return true;
+	}
+	bool Document::SetDropdownOpen(Key id, bool open) {
+		auto& d = *m_Data;
+		const auto i = d.Find(id);
+		if (i == k_None || !d.Nodes[i].Choices) return false;
+		if (!open) {
+			if (d.Popup == i) d.ClosePopup();
+			return true;
+		}
+		if (d.Transfer.Source || d.Nodes[i].Choices->empty() || (d.Nodes[i].Spec.Options & ReadOnly)) return false;
+		return SetFocus(id) && d.OpenPopup(i);
+	}
+	DragState Document::GetDrag() const { return m_Data->Transfer; }
+	bool Document::CancelDrag() {
+		if (!m_Data->Transfer.Source) return false;
+		m_Data->EndDrag(false);
 		return true;
 	}
 
@@ -883,6 +1751,16 @@ namespace Funke::UI {
 		if (!std::isfinite(x) || !std::isfinite(y) || phase > Contact::Cancel) return false;
 		auto& d = *m_Data;
 		d.Resolve();
+		if (d.TouchDrag && finger == d.TransferFinger) {
+			d.MoveDrag(x, y);
+			if (phase == Contact::End || phase == Contact::Cancel) d.EndDrag(phase == Contact::End);
+			return true;
+		}
+		if (d.Popup != k_None) {
+			d.RoutePopup({ .X = x, .Y = y, .Down = phase == Contact::Begin, .Up = phase == Contact::End,
+				.Cancel = phase == Contact::Cancel });
+			return true;
+		}
 		auto it = std::find_if(d.Fingers.begin(), d.Fingers.end(), [&](auto& f) { return f.Id == finger; });
 		if (phase == Contact::Begin && it == d.Fingers.end()) {
 			uint32_t hit = k_None;
@@ -893,21 +1771,43 @@ namespace Funke::UI {
 			auto scroll = hit;
 			while (scroll != k_None && d.Nodes[scroll].Spec.Type != Kind::Scroll) scroll = d.Nodes[scroll].Parent;
 			d.Fingers.push_back({ finger, n.Spec.Id, scroll == k_None ? 0 : d.Nodes[scroll].Spec.Id,
-				y, scroll == k_None ? 0 : d.Nodes[scroll].Offset });
+				scroll == k_None ? 0 : d.Nodes[scroll].Axis(x, y), scroll == k_None ? 0 : d.Nodes[scroll].Offset });
 			it = d.Fingers.end() - 1;
+			it->X = x;
+			it->Y = y;
 			d.PaintDirty = true;
 		}
 		if (it == d.Fingers.end()) return false;
 		const auto index = d.Find(it->Press);
 		if (phase != Contact::Cancel && index != k_None) {
 			auto& n = d.Nodes[index];
+			if ((n.Spec.Options & Draggable) && !(n.Spec.Options & ReadOnly) && !d.Transfer.Source
+				&& std::hypot(x - it->X, y - it->Y) > 5) {
+				d.Fingers.erase(it);
+				d.BeginDrag(index, x, y, false);
+				d.TouchDrag = true;
+				d.TransferFinger = finger;
+				d.MoveDrag(x, y);
+				if (phase == Contact::End) d.EndDrag(true);
+				return true;
+			}
+			const auto scroll = d.Find(it->Scroll);
+			const float distance = scroll == k_None ? 0 : it->Start - d.Nodes[scroll].Axis(x, y);
 			if (n.Spec.Type == Kind::Slider && n.Bounds.Width > 0) d.Change(index, (x - n.Bounds.X) / n.Bounds.Width, true);
-			else if (it->Scroll && (it->Moved || std::abs(it->StartY - y) > 5)) {
+			else if (scroll != k_None && (it->Moved || std::abs(distance) > 5)) {
 				it->Moved = true;
-				d.ScrollTo(d.Find(it->Scroll), it->Offset + it->StartY - y, true);
+				d.ScrollTo(scroll, it->Offset + distance, true);
 			} else if (phase == Contact::End && n.Clip.Contains(x, y)) {
-				if (n.Spec.Type == Kind::TextField) { d.Select(index); d.PlaceCaret(x, y, false); }
-				else d.Activate(index);
+				if (n.Spec.Type == Kind::TextField) {
+					d.ClearPreedit();
+					d.Select(index);
+					d.PlaceCaret(x, y, false);
+				} else if (n.Choices) {
+					d.Fingers.erase(it);
+					d.PaintDirty = true;
+					d.OpenPopup(index);
+					return true;
+				} else d.Activate(index);
 			}
 		}
 		if (phase == Contact::End || phase == Contact::Cancel) { d.Fingers.erase(it); d.PaintDirty = true; }
@@ -950,8 +1850,24 @@ namespace Funke::UI {
 		auto i = m_Data->Find(id);
 		if (i == k_None || m_Data->Nodes[i].Spec.Type != Kind::Scroll || !std::isfinite(offset)) return false;
 		m_Data->Resolve();
+		if (!m_Data->Nodes[i].Clip.Width || !m_Data->Nodes[i].Clip.Height) m_Data->Resolve(true);
 		m_Data->ScrollTo(i, offset, false);
 		return true;
+	}
+	bool Document::GetScroll(Key id, ScrollMetrics& metrics) const {
+		auto& d = *m_Data;
+		const auto i = d.Find(id);
+		if (i == k_None || d.Nodes[i].Spec.Type != Kind::Scroll) return false;
+		for (auto j = i; j != k_None; j = d.Nodes[j].Parent)
+			if (d.Nodes[j].Spec.Options & Hidden) return false;
+		d.Resolve();
+		const auto& n = d.Nodes[i];
+		if (!n.Clip.Width || !n.Clip.Height) d.Resolve(true);
+		metrics = { n.Offset, n.Limit, std::max(0.f, n.Axis(n.Bounds.Width, n.Bounds.Height) - 2 * n.Spec.Padding), n.Across() };
+		return true;
+	}
+	bool Document::ScrollIntoView(Key id) {
+		return m_Data->BringIntoView(m_Data->Find(id), false);
 	}
 	void Document::SetMeasure(Measure measure, uint64_t revision, Measure rich, CaretStep step) {
 		auto& d = *m_Data;
@@ -966,7 +1882,7 @@ namespace Funke::UI {
 		auto& d = *m_Data;
 		Rect surface{ 0, 0, width, height };
 		if (surface != d.Surface || safe != d.Safe) {
-			if (surface.Width != d.Surface.Width) d.MeasureDirty = true;
+			if (surface.Width != d.Surface.Width || safe != d.Safe) d.MeasureDirty = true;
 			d.Surface = surface;
 			d.Safe = safe;
 			d.LayoutDirty = true;
@@ -992,6 +1908,7 @@ namespace Funke::UI {
 	Key Document::HitTest(float x, float y) const {
 		auto& d = *m_Data;
 		d.Resolve();
+		if (d.Popup != k_None && d.PopupArea().Box.Contains(x, y)) return d.Nodes[d.Popup].Spec.Id;
 		for (auto it = d.Visible.rbegin(); it != d.Visible.rend(); ++it) {
 			const auto& n = d.Nodes[*it];
 			if (n.Alpha > 0 && n.Clip.Contains(x, y)) return n.Spec.Id;

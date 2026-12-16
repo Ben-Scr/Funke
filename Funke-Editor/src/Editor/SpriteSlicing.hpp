@@ -1,6 +1,7 @@
 #pragma once
 #include "Assets/TextureMeta.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -13,6 +14,24 @@ namespace Funke::SpriteSlicing {
 
 	// "slice_3" collides into "slice_3_2", never overwriting an existing name.
 	std::string MakeUniqueName(const std::vector<SpriteSlice>& slices, std::string baseName);
+
+	// Preserve click order for the primary selection and for duplication.
+	class Selection {
+	public:
+		bool Empty() const { return m_Order.empty(); }
+		int Primary() const { return m_Order.empty() ? -1 : m_Order.front(); }
+		bool Contains(int index) const {
+			return index >= 0 && static_cast<size_t>(index) < m_Selected.size() && m_Selected[index];
+		}
+		void Clear();
+		void Toggle(int index);
+		void SelectAll(size_t count);
+		void DeleteFrom(std::vector<SpriteSlice>& slices);
+		void Duplicate(std::vector<SpriteSlice>& slices, int textureWidth, int textureHeight);
+	private:
+		std::vector<int> m_Order;
+		std::vector<uint8_t> m_Selected;
+	};
 
 	// Cells of cellW x cellH separated by padX/padY, starting at offsetX/offsetY; partial cells are skipped.
 	int ByGridSize(std::vector<SpriteSlice>& slices, std::string_view stem, int textureWidth, int textureHeight,

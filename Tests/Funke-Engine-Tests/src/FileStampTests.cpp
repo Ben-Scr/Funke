@@ -32,6 +32,18 @@ namespace {
 	};
 }
 
+TEST_CASE("ReadAllText preserves short reads, complete blocks and binary characters") {
+	TempDir dir("FunkeTextRead");
+	const auto path = dir.File("data.txt");
+	for (const int size : { 0, 1, 16383, 16384, 16385, 65536, 65539 }) {
+		CAPTURE(size);
+		std::string text(size, 'a');
+		if (size >= 4) text.replace(size - 4, 4, "\r\n\0z", 4);
+		REQUIRE(File::WriteAllText(path, text));
+		CHECK(File::ReadAllText(path) == text);
+	}
+}
+
 TEST_CASE("KnownFileStamps tells external edits apart from recorded state")
 {
 	TempDir dir("FunkeFileStampTest");

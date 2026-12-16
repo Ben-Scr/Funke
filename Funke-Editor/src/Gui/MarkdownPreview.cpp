@@ -1,4 +1,5 @@
 #include "Gui/MarkdownPreview.hpp"
+#include "Gui/ViewportTooltip.hpp"
 
 #include "Gui/EditorTheme.hpp"
 #include "Gui/Foldout.hpp"
@@ -167,7 +168,7 @@ namespace Funke {
 				if (!style.Link.empty()) {
 					draw->AddLine(ImVec2(pos.x, pos.y + size.y), ImVec2(pos.x + size.x, pos.y + size.y), color);
 					if (ImGui::IsItemHovered()) {
-						ImGui::SetTooltip("%s", style.Link.c_str());
+						EditorRuntime::ShowTooltip(style.Link.c_str());
 						if (IsWebLink(style.Link)) {
 							ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 							if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) SDL_OpenURL(style.Link.c_str());
@@ -402,7 +403,7 @@ namespace Funke {
 						: image.Failed ? "Image could not be loaded" : "Loading image...";
 					ImGui::RenderTextClipped(ImVec2(pos.x + 4, pos.y + 4), ImVec2(pos.x + size.x - 4, pos.y + size.y - 4), status, nullptr, nullptr);
 				}
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s\n%s", event.Alt.c_str(), event.Text.c_str());
+				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(event.Alt + "\n" + event.Text);
 				imageRowUsed += size.x;
 				continue;
 			}

@@ -799,6 +799,57 @@ TEST_CASE("Animation property rotation modes leave skeletal quaternion blending 
 	CHECK(std::abs(glm::dot(from[0].Rotation, glm::normalize(glm::slerp(a, b, 0.5f)))) == doctest::Approx(1.0f));
 }
 
+TEST_CASE("Standalone transform curves preserve live channels and rebind after replacing a clip") {
+	auto scene = Scene::CreateDetachedScene("StandaloneTransform");
+	Entity root = scene->CreateEmptyEntity();
+	root.AddComponent<NameComponent>("Root");
+	auto& transform = root.AddComponent<Transform3DComponent>();
+	transform.Position = { 0, 0, 17 };
+	constexpr uint64_t k_ClipGuid = 0xA11CE10A2ull;
+	AnimationClip clip;
+	clip.Length = 1.0f;
+	clip.Loop = true;
+	AnimationTrack track;
+	track.Component = "Transform3D";
+	track.Property = "Position.x";
+	track.Curve = MakeCurve({ { 0, 1 }, { 1, 5 } });
+	clip.Tracks.push_back(track);
+	track.Property = "Position.y";
+	track.Curve = MakeCurve({ { 0, 8 }, { 1, 4 } });
+	clip.Tracks.push_back(track);
+	AnimationClipLibrary::Set(k_ClipGuid, clip);
+	AnimatorComponent animator;
+	animator.Clip = k_ClipGuid;
+	AnimatorRuntime runtime;
+	REQUIRE(runtime.Sync(animator));
+	runtime.Update(*scene, root, 0.5f, false);
+	REQUIRE(runtime.GetBindingErrors().empty());
+	CHECK(transform.Position.x == doctest::Approx(3.0f));
+	CHECK(transform.Position.y == doctest::Approx(6.0f));
+	CHECK(transform.Position.z == doctest::Approx(17.0f));
+
+	transform.Position = { 99, 99, 31 };
+	runtime.Update(*scene, root, 0.25f, false, false);
+	CHECK(transform.Position.x == doctest::Approx(99.0f));
+	runtime.Update(*scene, root, 0.5f, false);
+	const auto& windows = runtime.GetStateMachine().GetLastWindows();
+	REQUIRE(windows.size() == 1);
+	CHECK(windows[0].From == doctest::Approx(0.75f));
+	CHECK(windows[0].To == doctest::Approx(1.25f));
+	CHECK(transform.Position.x == doctest::Approx(2.0f));
+	CHECK(transform.Position.y == doctest::Approx(7.0f));
+	CHECK(transform.Position.z == doctest::Approx(31.0f));
+
+	track.Property = "Scale.x";
+	clip.Tracks.push_back(track);
+	AnimationClipLibrary::Set(k_ClipGuid, clip);
+	REQUIRE(runtime.Sync(animator));
+	runtime.Update(*scene, root, 0.25f, false);
+	CHECK(transform.Position.y == doctest::Approx(6.0f));
+	CHECK(transform.Scale.x == doctest::Approx(6.0f));
+	AnimationClipLibrary::Invalidate(k_ClipGuid);
+}
+
 TEST_CASE("Animator drives child transforms through the component registry and blends a crossfade") {
 	auto scene = Scene::CreateDetachedScene("AnimatorBinding");
 	Entity root = scene->CreateEmptyEntity();
@@ -1029,7 +1080,7 @@ TEST_CASE("Animator layers override masked entities, add on top and keep their s
 	auto constantClip = [](float y, float armX) {
 		AnimationClip clip;
 		clip.Length = 1.0f;
-		for (const char* path : { "Arm", "Arm/Hand", "Leg" }) {
+		for (const char* path : { "", "Arm", "Arm/Hand", "Leg" }) {
 			AnimationTrack track;
 			track.Path = path;
 			track.Component = "Transform3D";
@@ -1097,6 +1148,15 @@ TEST_CASE("Animator layers override masked entities, add on top and keep their s
 	CHECK(y(leg) == doctest::Approx(1.0f));
 	CHECK(armX() == doctest::Approx(10.0f));
 
+	SUBCASE("An empty mask path adds only the owner to the named subtrees") {
+		CHECK(y(root) == doctest::Approx(1.0f));
+		controller.Layers[0].Mask.Paths = { "", "Arm", "Arm/Hand" };
+		AnimatorControllerLibrary::Set(k_ControllerGuid, controller);
+		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
+		CHECK(y(root) == doctest::Approx(5.0f));
+		CHECK(y(hand) == doctest::Approx(5.0f));
+		CHECK(y(leg) == doctest::Approx(1.0f));
+	}
 	SUBCASE("The weight parameter fades the layer") {
 		runtime->SetFloat("UpperWeight", 0.5f);
 		AnimatorSystem::Step(*scene, root.GetHandle(), animator, 0.0f, false);
@@ -1310,4 +1370,111 @@ TEST_CASE("Dynamic IComponent animation writes ECS bytes and rejects removed sto
     registry.UnregisterAllDynamic();
     CHECK_FALSE(targets.Write(*scene, target, value));
     CHECK(targets.GetType(target) == PropertyType::None);
+}
+
+TEST_CASE("Animation key insertion preserves sorted order and updates the first match within tolerance") {
+	AnimationCurve curve;
+	CHECK(curve.SetKey(2.0f, 20.0f) == 0);
+	CHECK(curve.SetKey(0.0f, 0.0f, KeyInterpolation::Bezier) == 0);
+	CHECK(curve.SetKey(0.0008f, 1.0f) == 1);
+	CHECK(curve.SetKey(1.0f, 10.0f) == 2);
+	curve.Keys.front().OutTangent = 3.0f;
+	CHECK(curve.SetKey(0.0004f, 4.0f, KeyInterpolation::Step) == 0);
+	CHECK(curve.SetKey(0.0005f, 5.0f) == 0);
+	REQUIRE(curve.Keys.size() == 4);
+	CHECK(curve.Keys[0].Time == 0.0f);
+	CHECK(curve.Keys[0].Value == 5.0f);
+	CHECK(curve.Keys[0].Interpolation == KeyInterpolation::Bezier);
+	CHECK(curve.Keys[0].OutTangent == 3.0f);
+	CHECK(curve.Keys[1].Value == 1.0f);
+	CHECK(curve.Keys[2].Time == 1.0f);
+	CHECK(curve.Keys[3].Time == 2.0f);
+}
+
+TEST_CASE("Animator synchronization follows clip replacement, removal and controller rebinding") {
+	constexpr uint64_t clipId = 0xA1170CC1001ull;
+	constexpr uint64_t controllerId = 0xA1170CC1002ull;
+	AnimationClip clip;
+	clip.Length = 2.0f;
+	AnimationClipLibrary::Set(clipId, clip);
+	AnimatorComponent component;
+	component.Clip = clipId;
+	AnimatorRuntime runtime;
+	REQUIRE(runtime.Sync(component));
+	REQUIRE(runtime.Sync(component));
+	REQUIRE(runtime.GetClipInfos().size() == 1);
+	CHECK(runtime.GetClipInfos()[0].Length == 2.0f);
+
+	clip.Length = 4.0f;
+	AnimationClipLibrary::Set(clipId, clip);
+	REQUIRE(runtime.Sync(component));
+	CHECK(runtime.GetClipInfos()[0].Length == 4.0f);
+	AnimationClipLibrary::Invalidate(clipId);
+	REQUIRE(runtime.Sync(component));
+	CHECK(runtime.GetClipInfos()[0].Length == 0.0f);
+	AnimationClipLibrary::Set(clipId, clip);
+	REQUIRE(runtime.Sync(component));
+	CHECK(runtime.GetClipInfos()[0].Length == 4.0f);
+
+	AnimatorController controller;
+	controller.States.resize(2);
+	controller.States[0].Name = "Idle";
+	controller.States[1].Name = "Run";
+	controller.States[1].Clip = clipId;
+	AnimatorControllerLibrary::Set(controllerId, controller);
+	component.Controller = controllerId;
+	REQUIRE(runtime.Sync(component));
+	REQUIRE(runtime.GetClipInfos().size() == 2);
+	CHECK(runtime.GetClipInfos()[0].Length == 0.0f);
+	CHECK(runtime.GetClipInfos()[1].Length == 4.0f);
+	AnimatorControllerLibrary::Invalidate(controllerId);
+	AnimationClipLibrary::Invalidate(clipId);
+}
+
+TEST_CASE("Runtime transition lookup preserves Any State priority and authored order after reload") {
+	constexpr uint64_t id = 0xA1170CC1003ull;
+	auto scene = Scene::CreateDetachedScene("TransitionOrder");
+	auto owner = scene->CreateEntity("Actor");
+	AnimatorController controller;
+	for (const char* name : { "Idle", "Run", "Jump" }) controller.States.emplace_back().Name = name;
+	auto edge = [](int from, int to) {
+		AnimatorTransition t;
+		t.From = from;
+		t.To = to;
+		t.Duration = 0.0f;
+		return t;
+	};
+	constexpr int any = AnimatorTransition::k_AnyState;
+	controller.Transitions = { edge(0, 1), edge(any, 0), edge(any, 2), edge(any, 1) };
+	AnimatorControllerLibrary::Set(id, controller);
+	AnimatorComponent component;
+	component.Controller = id;
+	AnimatorRuntime runtime;
+	REQUIRE(runtime.Sync(component));
+	runtime.Update(*scene, owner, 0.01f, false, false);
+	CHECK(runtime.GetStateMachine().GetCurrentState() == 2);
+	controller.Transitions = { edge(0, 2), edge(2, 1), edge(2, 0), edge(1, 0) };
+	AnimatorControllerLibrary::Set(id, controller);
+	REQUIRE(runtime.Sync(component));
+	runtime.Update(*scene, owner, 0.01f, false, false);
+	CHECK(runtime.GetStateMachine().GetCurrentState() == 1);
+	AnimatorControllerLibrary::Invalidate(id);
+}
+
+TEST_CASE("Controller lookup keeps the first named entries and drops unresolved edges") {
+	const auto graph = AnimatorControllerFromJson(Json::Parse(R"({
+		"parameters":[{"name":"p"},{"name":"p"}],
+		"states":[{"name":"A","speed":3},{"name":"A","speed":1},{"name":"B"}],
+		"defaultState":"B",
+		"transitions":[{"from":"A","to":"B"},{"from":"unknown","to":"A"},{"from":"A","to":"missing"}],
+		"layers":[{"name":"Upper"},{"name":"Upper"}]
+	})"));
+	REQUIRE(graph.States.size() == 2);
+	CHECK(graph.States[0].Speed == 3.0f);
+	CHECK(graph.DefaultState == 1);
+	CHECK(graph.Parameters.size() == 1);
+	CHECK(graph.Layers.size() == 1);
+	REQUIRE(graph.Transitions.size() == 1);
+	CHECK(graph.Transitions[0].From == 0);
+	CHECK(graph.Transitions[0].To == 1);
 }

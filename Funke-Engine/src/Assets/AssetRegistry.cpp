@@ -256,8 +256,13 @@ namespace Funke {
 				IndexAsset(asset.AssetPath, stamp != metaStamps.end() ? &stamp->second : nullptr);
 			}
 
-			for (const auto& path : AssetBundle::ListMounted(nativeRoot, true)) {
-				const auto assetPath = NormalizePath(Path::ToUtf8(path));
+			const auto mounted = AssetBundle::ListMounted(nativeRoot, true);
+			// ListMounted already joins validated relative names to the canonical mount root.
+			const bool virtualOnly = !mounted.empty()
+				&& std::filesystem::symlink_status(nativeRoot, ec).type() == std::filesystem::file_type::not_found;
+			for (const auto& path : mounted) {
+				const auto assetPath = virtualOnly ? Path::ToUtf8(std::filesystem::path(path).make_preferred())
+					: NormalizePath(Path::ToUtf8(path));
 				if (!AssetRegistry::IsMetaFilePath(assetPath) && !State().PathToId.contains(assetPath)) IndexAsset(assetPath);
 			}
 			State().Dirty = false;

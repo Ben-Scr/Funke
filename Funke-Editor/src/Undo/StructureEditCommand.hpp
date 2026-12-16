@@ -19,7 +19,7 @@ namespace Funke {
 	struct EntitySubtreeSnapshot {
 		uint64_t RootId = 0;
 		uint64_t ParentId = 0;   // 0 = scene root
-		int SiblingIndex = -1;   // position among scene roots or in the parent's child list; -1 = append
+		int SiblingIndex = -1;   // position in the parent's child list; roots use the command's separate order
 		std::vector<Json::Value> Entities; // root first; the root carries no parent link
 		std::vector<uint64_t> EntityIds;
 

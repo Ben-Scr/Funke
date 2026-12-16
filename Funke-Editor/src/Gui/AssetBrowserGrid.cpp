@@ -1,4 +1,5 @@
 #include "Gui/AssetBrowser.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/AssetBrowserInternal.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Editor/EditorPreferences.hpp"
@@ -531,7 +532,7 @@ namespace Funke {
 			ImGui::TextUnformatted(display.c_str());
 			if (ImGui::IsItemHovered()) {
 				if (truncated || label != fullName) {
-					ImGui::SetTooltip("%s", fullName.c_str());
+					EditorRuntime::ShowTooltip(fullName.c_str());
 				}
 			}
 		}
@@ -544,7 +545,7 @@ namespace Funke {
 		}
 		if (!entry.IsDirectory && ImGui::IsItemHovered()
 			&& ThumbnailCache::GetAssetType(std::filesystem::path(entry.Path).extension().string()) == AssetType::ShaderSource) {
-			ImGui::SetTooltip("%s\nSource only: Funke shader slots require .wgsl. Open this file to edit or port its source.", entry.Name.c_str());
+			EditorRuntime::ShowTooltip(entry.Name + "\nSource only: Funke shader slots require .wgsl. Open this file to edit or port its source.");
 		}
 
 		if (isCut) {
@@ -731,7 +732,7 @@ namespace Funke {
 		}
 		ImGui::TextUnformatted(display.c_str());
 		if (truncated && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", slice.Name.c_str());
+			EditorRuntime::ShowTooltip(slice.Name.c_str());
 		}
 
 		ImGui::EndGroup();

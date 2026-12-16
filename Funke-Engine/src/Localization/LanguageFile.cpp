@@ -4,7 +4,7 @@
 #include "Core/Log.hpp"
 #include "Core/Platform.hpp"
 #include "Serialization/File.hpp"
-#include "Serialization/Json.hpp"
+#include "Serialization/JsonProjection.hpp"
 #include "Serialization/Path.hpp"
 
 #include <cctype>
@@ -18,8 +18,10 @@ namespace Funke::LanguageFile {
 		if (text.empty()) return false;
 
 		std::string parseError;
-		Json::Value root = Json::Parse(text, &parseError);
-		if (!root.IsObject()) {
+		Json::Value root;
+		const bool parsed = outStrings ? Json::TryParse(text, root, &parseError)
+			: Json::TryParseObjectMember(text, "meta", root, &parseError);
+		if (!parsed || !root.IsObject()) {
 			FNK_CORE_WARN_TAG("Localization", "Failed to parse '{}': {}", pathText, parseError);
 			return false;
 		}

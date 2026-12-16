@@ -1,0 +1,16 @@
+{
+  "widgets": [
+    {
+      "id": "slider",
+      "type": "slider",
+      "assets": {
+        "track": { "file": "track.png", "size": [96, 16], "slice": [8, 0, 8, 0] },
+        "fill": { "file": "fill.png", "size": [96, 12], "slice": [6, 0, 6, 0] },
+        "thumb": { "file": "thumb.png", "size": [20, 28], "slice": [0, 0, 0, 0] }
+      },
+      "fill_mode": "clip",
+      "direction": "ltr",
+      "content_padding": [8, 4, 8, 4]
+    }
+  ]
+}

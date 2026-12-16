@@ -44,10 +44,12 @@ namespace Funke {
 				if (const char* value = std::getenv("FUNKE_FRAME_TRACE_FRAMES")) frames = std::stoi(value);
 				if (frames < 1 || frames > 3600) throw std::runtime_error("Frame trace limit must be 1..3600");
 				m_Rows.resize(static_cast<size_t>(frames));
+				if (const char* value = std::getenv("FUNKE_FRAME_TRACE_STARTUP"))
+					m_IncludeStartup = std::string_view(value) == "1";
 			}
 			~FrameTrace() { Finish(); }
 			void Begin(bool ready) {
-				if (m_Finished || (!m_Started && !ready)) return;
+				if (m_Finished || (!m_Started && !ready && !m_IncludeStartup)) return;
 				if (!m_Started) {
 					Profiler::SetFrameCaptureEnabled(true);
 					Profiler::ConsumeFrameSamples(m_Metrics);
@@ -114,6 +116,7 @@ namespace Funke {
 			std::vector<ProfilerFrameSample> m_Metrics;
 			Clock::time_point m_Start{};
 			size_t m_Count = 0;
+			bool m_IncludeStartup = false;
 			bool m_Started = false, m_FrameActive = false, m_Finished = false;
 		};
 		std::unique_ptr<FrameTrace> g_FrameTrace;
@@ -290,11 +293,21 @@ namespace Funke {
 					SDL_PushEvent(&event);
 				}
 				break;
+			case Kind::Preedit:
 			case Kind::Text: {
 				// SDL queues the pointer; TakeDueSteps' temporary strings die before PollEvents.
 				g_QueuedText.push_back(step.Text);
-				SDL_Event event{}; event.type = SDL_EVENT_TEXT_INPUT;
-				event.text.windowID = SDL_GetWindowID(window); event.text.text = g_QueuedText.back().c_str();
+				SDL_Event event{};
+				if (step.Type == Kind::Preedit) {
+					event.type = SDL_EVENT_TEXT_EDITING;
+					event.edit.windowID = SDL_GetWindowID(window);
+					event.edit.text = g_QueuedText.back().c_str();
+					event.edit.start = -1;
+				} else {
+					event.type = SDL_EVENT_TEXT_INPUT;
+					event.text.windowID = SDL_GetWindowID(window);
+					event.text.text = g_QueuedText.back().c_str();
+				}
 				SDL_PushEvent(&event);
 				break;
 			}
@@ -520,8 +533,10 @@ namespace Funke {
 				if (!ReadPosition(*scroll, step.Delta) || std::abs(step.Delta.x) > 10000 || std::abs(step.Delta.y) > 10000) { outError = where + "scroll requires two finite deltas within +/-10000"; return false; }
 				if (const auto* mouse = entry.FindMember("mouse"); mouse && (!ReadPosition(*mouse, step.Position) || step.Position.x < 0 || step.Position.x > 1 || step.Position.y < 0 || step.Position.y > 1)) { outError = where + "mouse position must be in 0..1"; return false; }
 			}
-			else if (const auto* text = entry.FindMember("text")) {
-				step.Type = Step::Kind::Text;
+			else if (entry.FindMember("text") || entry.FindMember("preedit")) {
+				const auto* text = entry.FindMember("text");
+				step.Type = text ? Step::Kind::Text : Step::Kind::Preedit;
+				if (!text) text = entry.FindMember("preedit");
 				if (!text->IsString() || text->AsStringOr().size() > 4096 || !ValidText(text->AsStringOr())) { outError = where + "text must be valid UTF-8 without NUL, at most 4096 bytes"; return false; }
 				step.Text = text->AsStringOr();
 			}
@@ -624,7 +639,7 @@ namespace Funke {
 				step.Type = Step::Kind::Quit;
 			}
 			else {
-				outError = where + "needs key, mouse, button, touch, scroll, text, gamepad, command, screenshot, log or quit";
+				outError = where + "needs key, mouse, button, touch, scroll, text, preedit, gamepad, command, screenshot, log or quit";
 				return false;
 			}
 			out.Steps.push_back(std::move(step));

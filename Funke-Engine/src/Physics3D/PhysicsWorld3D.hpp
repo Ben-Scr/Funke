@@ -91,6 +91,10 @@ namespace Funke {
 		size_t CompoundSorts = 0;
 		size_t SleepingPoseReadsSkipped = 0;
 		size_t PoseWrites = 0;
+		// Bodies and character controllers whose Transform3D was moved from outside since the last step.
+		size_t ExternalPoseChanges = 0;
+		// Present calls since the last sync that left a body or controller alone because it was moved from outside.
+		size_t PresentSkips = 0;
 	};
 
 	// One Jolt world per scene. Entities stay the source of truth: Simulate() rebuilds bodies whose

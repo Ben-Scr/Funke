@@ -195,13 +195,13 @@ namespace Funke {
 		}
 
 		if (launchRuntime) {
-			setStage("Compiling runtime scripts...", 0.70f);
 			if (!FunkeProject::Validate(entry.Path)) {
 				fail("Project file not found.");
 				return;
 			}
 
-			if (std::filesystem::exists(project.CsprojPath)) {
+			if (project.HasModule(EngineModules::k_IdCSharp) && std::filesystem::exists(Path::FromUtf8(project.CsprojPath))) {
+				setStage("Compiling runtime scripts...", 0.70f);
 				const std::string buildConfiguration = FunkeProject::GetActiveBuildConfiguration();
 				Process::Result buildResult = Process::Run({
 					"dotnet",

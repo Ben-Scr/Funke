@@ -1,6 +1,4 @@
 #pragma once
-#include "QuadMesh.hpp"
-#include "SpriteShaderProgram.hpp"
 #include "TextureHandle.hpp"
 #include "Instance44.hpp"
 #include "Collections/AABB.hpp"
@@ -68,7 +66,6 @@ namespace Funke {
 			m_OutputHeight = height;
 		}
 
-		void RenderScene(Scene& scene);
 		void RenderSceneWithVP(Scene& scene, const glm::mat4& vp, const AABB& viewportAABB);
 		void RenderScenesWithVP(const SceneProvider& scenes, const glm::mat4& vp, const AABB& viewportAABB,
 			Camera2DComponent* camera = nullptr);
@@ -125,9 +122,6 @@ namespace Funke {
 		static uint32_t GetSurfaceTag(const Scene& scene, EntityHandle entity);
 
 	private:
-		void RenderScenes();
-		void CollectAndRenderInstances(Scene& scene, const glm::mat4& vp, const AABB& viewportAABB);
-
 		size_t m_RenderedInstancesCount = 0;
 		uint64_t m_RenderedInstancesTotal = 0;
 		size_t m_DrawCallsCount = 0;
@@ -145,9 +139,6 @@ namespace Funke {
 		unsigned int m_OutputFboId = 0;
 		int m_OutputWidth = 0;
 		int m_OutputHeight = 0;
-
-		QuadMesh m_QuadMesh;
-		SpriteShaderProgram m_SpriteShader;
 
 		// Text passes are layered on top of sprites within the same frame
 		// — owned here so Renderer2D's frame lifecycle drives them and

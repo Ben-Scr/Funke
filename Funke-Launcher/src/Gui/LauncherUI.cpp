@@ -1,4 +1,6 @@
 #include "Gui/LauncherUI.hpp"
+#include "Gui/TailEllipsis.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/ImGuiDialog.hpp"
 #include "Gui/ImGuiFonts.hpp"
 #include "Graphics/Texture2D.hpp"
@@ -151,7 +153,7 @@ namespace Funke::LauncherUI {
 		const bool clicked = ContextRow("##projectInfo", ImVec2(0, height));
 		const ImVec2 min = ImGui::GetItemRectMin();
 		const ImVec2 max = ImGui::GetItemRectMax();
-		ImGui::SetItemTooltip("%s\n%s", entry.Name.c_str(), entry.Path.c_str());
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) EditorRuntime::ShowTooltip(entry.Name + "\n" + entry.Path);
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 		const ImVec2 thumb(min.x + pad, min.y + pad);
 		DrawProjectThumbnail(dl, thumb, ImVec2(thumb.x + side, thumb.y + side), entry, thumbnail, em * 0.4f, 1.0f);
@@ -554,23 +556,12 @@ namespace Funke::LauncherUI {
 	}
 
 	void TextTailEllipsis(const std::string& text, float maxWidth, ImU32 color) {
-		const char* shown = text.c_str();
-		std::string cut;
-		if (ImGui::CalcTextSize(shown).x > maxWidth) {
-			const float dotsW = ImGui::CalcTextSize("...").x;
-			size_t start = 0;
-			while (start < text.size()) {
-				++start;
-				while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xC0) == 0x80) ++start;
-				if (ImGui::CalcTextSize(text.c_str() + start).x + dotsW <= maxWidth) break;
-			}
-			cut = "..." + text.substr(start);
-			shown = cut.c_str();
-		}
+		const auto cut = FitTail(text, maxWidth);
+		const char* shown = cut.empty() ? text.c_str() : cut.c_str();
 		ImGui::PushStyleColor(ImGuiCol_Text, color);
 		ImGui::TextUnformatted(shown);
 		ImGui::PopStyleColor();
-		if (!cut.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", text.c_str());
+		if (!cut.empty() && ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(text.c_str());
 	}
 
 	void ChipFlow(const std::vector<std::string>& labels, float maxWidth, const LauncherPalette& pal) {
@@ -633,7 +624,7 @@ namespace Funke::LauncherUI {
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, size * 0.5f);
 		const bool clicked = Icons::IconButton(id, Icons::Type::ArrowLeft, ImVec2(size, size));
 		ImGui::PopStyleVar();
-		if (!tooltip.empty() && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", tooltip.c_str());
+		if (!tooltip.empty() && ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(tooltip.c_str());
 		return clicked;
 	}
 

@@ -1,5 +1,6 @@
 #pragma once
 #include "Editor/FunkePackageInstaller.hpp"
+#include "Editor/PackageManifestIndex.hpp"
 #include "Editor/PackageUpdateTransaction.hpp"
 #include "Packages/PackageLock.hpp"
 #include "Packages/PackageLockRestore.hpp"
@@ -264,9 +265,9 @@ namespace Funke {
 		bool m_StatusIsError = false;
 
 		// Cached enumerations
-		std::vector<FunkePackageManifest> m_AllManifests;
+		PackageManifestIndex m_Manifests;
 		bool m_ManifestsDirty = true;
-		// Refreshed with m_AllManifests.
+		// Refreshed with m_Manifests.
 		PackageResolution m_Resolution;
 		PackageLock m_Lock;
 		std::vector<PackageLockEntry> m_MissingLockedPackages;

@@ -56,6 +56,36 @@ For structured authoring use `editor scenes`, `entities`, `inspect`, `schema`, `
 
 The steps can be skipped with `--no-compile`, `--no-git` and `--no-register`. New projects store scenes and prefabs as **JSON**. Pass `--format binary` to select binary storage.
 
+`funke create` also writes an `AGENTS.md` into the project root. It tells AI coding agents that this is a Funke project, how to look things up (`funke api`, `funke schema`, `funke editor schema`), how to check their work (`funke validate`, `funke run`, `funke test`, `funke editor`), the few API traps (world or local positions, degrees or radians, Contact Events) and which agent skills to start with. It is an ordinary file: edit it for your project, or pass `--no-agent-files` to skip it. Projects created in the Launcher do not get one.
+
+## Scripting API reference
+
+`funke api` answers "does this exist, and what is its exact signature?" for the C# scripting API. It reads an index that ships with the tool, so it needs no editor, no project and no network.
+
+```powershell
+funke api search position                    # every type and member whose name, signature or docs match
+funke api search "ray cast" --kind method    # every word must match; --kind narrows the list
+funke api search Transform2D.Rot             # Type.Member matches the qualified name
+funke api show Rigidbody2D                   # declaration, docs and all public/protected members, then inherited ones
+funke api show Transform2D.Rotation          # one member: all overloads with parameter docs
+funke api show KeyCode                       # enums list their values
+funke api show EntityScript --json           # the same as JSON
+```
+
+| Option | Effect |
+|---|---|
+| `--kind <kind>` | `search` only: `type`, `class`, `struct`, `interface`, `enum` (enum types and their values), `delegate`, `method`, `property`, `field`, `event`, `constructor`, `operator`, `value` |
+| `--limit <n>` | `search` only: results to print (default 25, `0` = all). The output says how many more matched |
+| `--no-inherited` | `show` only: leave out members of base types |
+| `--index <file>` | Read this index instead of the installed one |
+| `--json` | `search`: `{ query, total, results[] }`. `show`: the type with `members[]` and `inherited[]` (`{ from, members[] }`) |
+
+Search is case-insensitive and ranks a name match above a signature match above a match in the docs. `show` accepts a short name (`NativeList`), a full name (`Funke.Collections.Native.NativeList`) or `Type.Member`; when a short name exists in two namespaces it lists them and asks for the full name. Obsolete entries are marked with the replacement to use.
+
+Exit code `0` means something was found. `1` means nothing matched: the API has no such name, so do not call it. `2` is a usage error.
+
+The index is `Funke-ScriptCore.api.json`. It is written next to `Funke-ScriptCore.dll` whenever ScriptCore is built (in a source checkout: `scripts\dev\Build.ps1 ScriptCore`), ships next to `funke` and in `EngineSDK/Funke-ScriptCore/`, and is copied into each project's `Packages/Funke-ScriptCore/` together with the DLL, where it can also be searched as plain text (one member per line). It lists every public and protected type and member except the interop layer (`Funke.Interop`, `InternalCalls`), with the doc comment where one exists. Types of packages such as `Funke.Tween` are not part of it; read their sources under `Packages/`.
+
 ## Building
 
 ```powershell
@@ -80,6 +110,25 @@ The pipeline is the editor's own, including:
 `--debug`, `--release`, `--development`, `--platform` and `--profile` apply to **this build only**: `project.json` is not modified. A profile's own `configuration`, `defines` and test switches apply too. `--debug`, `--development` and `--release` override the profile's configuration ([Test Builds and Debug Tools](Testing.md)).
 
 With `--json` the result is one object. It contains `succeeded`, `stage` (the failure reason), `profile`, `configuration`, `output` and `executable`.
+
+## File format schemas
+
+`funke schema` prints JSON Schemas (draft 2020-12) for the JSON files that are written by hand or by a generator. Validate a file before you run it: the parsers ignore unknown keys, so a typo otherwise goes unnoticed.
+
+```powershell
+funke schema list                                # kinds with a one-line description (--json adds the file paths)
+funke schema test-suite                          # print to stdout
+funke schema input-script --output Tests\input-script.schema.json
+```
+
+| Kind | File it describes |
+|---|---|
+| `test-suite` | Suite for `funke test` ([Testing](Testing.md#isolated-gameplay-suites)); includes the input-script definitions |
+| `input-script` | `funke run --input-script`, `funke editor input`, the `input` step of a suite ([Testing](Testing.md#input-scripts)) |
+| `editor-apply` | Batch for `funke editor apply --file` ([Editor Bridge](Editor-Bridge.md#transactional-scene-changes)) |
+| `material` | `.material` assets ([Custom Shaders](../Engine-Core/Custom-Shaders.md)) |
+
+The schemas are plain files in a `schemas` folder next to `funke` (in a source checkout: [`Funke-CLI/schemas`](../../../Funke-CLI/schemas/)), so an editor or validator can also reference them directly. They follow the parsers: names the engine matches case-insensitively are accepted in any case, and value ranges are the ones the parser enforces. Property values of components and scripts are not static; ask the open editor with `funke editor schema --component <type>`. In a source checkout `python scripts/dev/CheckSchemas.py` validates every suite, input script and material of the repository (needs the `jsonschema` package).
 
 ## Assets, scenes and prefabs
 
@@ -158,7 +207,7 @@ A scene is saved in the format it already has. When the editor has that scene op
 ```powershell
 funke package list
 funke package add Funke.3D                        # enable the built-in 3D engine module
-funke package add Funke.Input                     # install a registry package
+funke package add Funke.Input                     # enable it if it is on disk, else download it from the package registry
 funke package add https://github.com/me/MyPackage.git
 funke package add ..\Shared\MyPackage             # copy a local package into Packages/
 funke package add nuget:Newtonsoft.Json@13.0.3
@@ -167,6 +216,8 @@ funke package refresh                             # regenerate Packages/FunkePac
 ```
 
 `add` and `remove` update `project.json` **and** the generated `FunkePackages.props` that the C# project imports. Editing the `packages` list in `project.json` by hand needs an `funke package refresh` afterwards.
+
+`funke package add <Name>` resolves a bare name in this order: an engine module, a package already in `<project>/Packages/` or `<engine>/packages/`, then the [package registry](../Packages/Package-System.md). A registry install is the Package Manager's **Install** without the editor: it picks the newest release that fits this engine, adds the dependencies it needs, downloads every release through `Funke-PackageTool`, checks its SHA-256, extracts it into `Packages/`, adds the package to `project.json` and pins the releases in `packages-lock.json`. If a download, a checksum or a later step fails, the `Packages/` folder, `project.json`, the lock and the references are put back as they were and the command exits with 1. An unknown name lists similar registry names; an unreachable registry (offline) says so and names the URL. `--json` prints `{ "added", "source": "registry", "installed": [{ "name", "version", "dependency" }] }`. The packages are compiled when the editor next opens the project or by the next `funke build`, not by `add`. `FUNKE_PACKAGE_REGISTRY_URL` points the command at another registry `index.json`, for example a loopback test registry (`scripts/ci/cli_package_registry_test.py` uses one).
 
 ## Editing files while the editor is open
 

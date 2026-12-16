@@ -22,6 +22,16 @@ Enable `Funke.Physics2D` to use this simulation. It also enables `Funke.2D`; sel
 
 An entity has at most one collider. Every collider has **Sensor**, **Contact Events**, **Friction**, **Bounciness**, **Density** (mass per area, default 1), **Layer**, **Collides With** and **Group Index** (Box2D groups: colliders with the same negative group never touch, for example the parts of one ragdoll or vehicle; the same positive group always touches; 0 leaves it to the layers). A Rigidbody 2D whose mass was never set weighs the sum of its colliders' density × area; setting **Mass** pins it.
 
+**Contact Events** is off by default. `OnCollisionEnter2D`, `OnCollisionStay2D` and `OnCollisionExit2D` run only for contacts where at least one of the two colliders has it on (scene and prefab key `"registerContacts": true` on the collider, `ContactEvents` on the collider in C#); sensors and `OnTrigger*2D` do not need it. Setting it from code applies to contacts that begin afterwards, so turn it on right after adding the collider:
+
+```csharp
+Entity ball = Create2D("Ball", new Vector2(0f, 2f));
+ball.AddComponent<Rigidbody2D>();
+ball.AddComponent<BoxCollider2D>()!.ContactEvents = true;
+```
+
+ When a C# script that overrides one of these callbacks starts on an entity with a collider while no collider in its scene has Contact Events on, the engine logs one `[Physics2D]` warning per script class and Play session, because the callbacks would otherwise stay silent.
+
 ### Interpolate
 
 Physics steps at the fixed tick rate (50 Hz by default), usually slower than the screen refreshes, so a body would move in visible steps and a camera following it would stutter. With **Interpolate** on, a dynamic or kinematic body's Transform 2D is blended between its last two physics steps every frame, before transforms propagate and scripts run: the body, its children and a camera that follows it in `OnUpdate` move smoothly. The cost is one physics step of visual delay.

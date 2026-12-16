@@ -1,0 +1,19 @@
+{
+  "assets": [
+    {
+      "id": "example-tree",
+      "use": "environment prop, blocks movement",
+      "path": "processed/tree.png",
+      "width": 64,
+      "height": 96,
+      "alpha": true,
+      "pivot": [32, 90],
+      "source": "raw/tree.png",
+      "tool": "name of the image tool or 'hand-authored'",
+      "prompt": "prompts/tree.txt",
+      "references": ["refs/forest-board-v2.png"],
+      "license": "generated for this project",
+      "status": "planned"
+    }
+  ]
+}

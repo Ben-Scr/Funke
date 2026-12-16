@@ -1,4 +1,6 @@
 #include "Systems/LauncherLayer.hpp"
+#include "Graphics/ImageProcessing.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/LauncherUI.hpp"
 #include "Gui/ImGuiDialog.hpp"
 #include "Localization/Localization.hpp"
@@ -148,7 +150,7 @@ namespace Funke {
 			BrowseForExistingProject();
 		}
 		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", FNK_TR("launcher.action.open_existing_tooltip").c_str());
+			EditorRuntime::ShowTooltip(FNK_TR("launcher.action.open_existing_tooltip").c_str());
 		}
 		ImGui::SameLine();
 		if (AccentButtonWithIcon(Icons::Type::Plus, newLabel, ImVec2(newW, buttonH))) {
@@ -177,7 +179,7 @@ namespace Funke {
 			m_Settings.Save();
 		}
 		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", FNK_TR("launcher.sort.label").c_str());
+			EditorRuntime::ShowTooltip(FNK_TR("launcher.sort.label").c_str());
 		}
 		ImGui::SameLine();
 		const Icons::Type sortArrow = m_Settings.SortReverse ? Icons::Type::ArrowUp : Icons::Type::ArrowDown;
@@ -186,7 +188,7 @@ namespace Funke {
 			m_Settings.Save();
 		}
 		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", m_Settings.SortReverse
+			EditorRuntime::ShowTooltip(m_Settings.SortReverse
 				? FNK_TR("launcher.sort.tooltip.ascending").c_str()
 				: FNK_TR("launcher.sort.tooltip.descending").c_str());
 		}
@@ -195,7 +197,7 @@ namespace Funke {
 			RefreshProjectsList();
 		}
 		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", FNK_TR("launcher.sort.tooltip.refresh").c_str());
+			EditorRuntime::ShowTooltip(FNK_TR("launcher.sort.tooltip.refresh").c_str());
 		}
 		ImGui::SameLine();
 		if (ViewModeButton("##ViewList", /*grid=*/false, m_Settings.ProjectView == ProjectViewMode::List, pal)) {
@@ -203,7 +205,7 @@ namespace Funke {
 			m_Settings.Save();
 		}
 		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", FNK_TR("launcher.view.list").c_str());
+			EditorRuntime::ShowTooltip(FNK_TR("launcher.view.list").c_str());
 		}
 		ImGui::SameLine();
 		if (ViewModeButton("##ViewGrid", /*grid=*/true, m_Settings.ProjectView == ProjectViewMode::Grid, pal)) {
@@ -211,7 +213,7 @@ namespace Funke {
 			m_Settings.Save();
 		}
 		if (ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", FNK_TR("launcher.view.grid").c_str());
+			EditorRuntime::ShowTooltip(FNK_TR("launcher.view.grid").c_str());
 		}
 
 		ImGui::Dummy(ImVec2(0.0f, em * 0.2f));
@@ -250,32 +252,106 @@ namespace Funke {
 		return card;
 	}
 
+	void LauncherLayer::PumpThumbnailDecodes() {
+		// Publish only between frames. ImGui retains texture handles until submission.
+		const size_t first = m_NextThumbnailDecode;
+		for (size_t offset = 0; offset < m_ThumbnailDecodes.size(); ++offset) {
+			const size_t index = (first + offset) % m_ThumbnailDecodes.size();
+			auto& decode = m_ThumbnailDecodes[index];
+			if (!decode.Image.valid() || decode.Image.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+				continue;
+			auto image = decode.Image.get();
+			const auto found = m_ProjectThumbnails.find(decode.Path);
+			if (found == m_ProjectThumbnails.end() || found->second.Pending != &decode) continue;
+
+			auto& slot = found->second;
+			slot.Pending = nullptr;
+			slot.Stamp = decode.Stamp;
+			slot.CheckedAt = std::chrono::steady_clock::now();
+			slot.Texture = Texture2D();
+			if (image) {
+				slot.Texture.SetSampler(Filter::Bilinear, Wrap::Clamp, Wrap::Clamp);
+				slot.Texture.LoadFromImage(*image, decode.Path, true, false, true);
+				m_TrimThumbnails = true;
+				// Large uploads also build a mip chain. Give the other decoder first turn next frame.
+				if (size_t(slot.Texture.GetWidth()) * size_t(slot.Texture.GetHeight()) >= 512 * 512) {
+					m_NextThumbnailDecode = (index + 1) % m_ThumbnailDecodes.size();
+					break;
+				}
+			}
+		}
+
+		// 48 MiB of RGBA8 base levels is about 64 MiB with mipmaps. Bound missing files too.
+		constexpr size_t maxBytes = 48 * 1024 * 1024;
+		constexpr size_t maxEntries = 128;
+		if (!m_TrimThumbnails && m_ProjectThumbnails.size() <= maxEntries) return;
+		auto bytes = [](const ProjectThumbnail& slot) -> size_t {
+			if (!slot.Texture.IsValid()) return 0;
+			return size_t(slot.Texture.GetWidth()) * size_t(slot.Texture.GetHeight()) * 4;
+		};
+		size_t total = 0;
+		for (const auto& [path, slot] : m_ProjectThumbnails) total += bytes(slot);
+		auto overBudget = [&] { return total > maxBytes || m_ProjectThumbnails.size() > maxEntries; };
+		m_TrimThumbnails = false;
+		if (!overBudget()) return;
+
+		// Keep the last visible set and in-flight decodes, even if they alone exceed the budget.
+		const int lastFrame = ImGui::GetFrameCount() - 1;
+		std::vector<decltype(m_ProjectThumbnails)::iterator> candidates;
+		for (auto it = m_ProjectThumbnails.begin(); it != m_ProjectThumbnails.end(); ++it) {
+			if (!it->second.Pending && it->second.LastUsedFrame < lastFrame) candidates.push_back(it);
+		}
+		std::sort(candidates.begin(), candidates.end(), [](auto a, auto b) {
+			return a->second.LastUsedFrame < b->second.LastUsedFrame;
+		});
+		for (auto it : candidates) {
+			total -= bytes(it->second);
+			m_ProjectThumbnails.erase(it);
+			if (!overBudget()) return;
+		}
+		m_TrimThumbnails = true;
+	}
+
 	const Texture2D* LauncherLayer::GetCachedImage(const std::string& filePath) {
 		ProjectThumbnail& slot = m_ProjectThumbnails[filePath];
+		slot.LastUsedFrame = ImGui::GetFrameCount();
+		const auto* current = slot.Texture.IsValid() ? &slot.Texture : nullptr;
+		if (slot.Pending) return current;
+		// Defer filesystem probes while both decoders are busy. Otherwise every queued card
+		// repeats the same stat each frame until a slot opens.
+		const auto decode = std::find_if(m_ThumbnailDecodes.begin(), m_ThumbnailDecodes.end(),
+			[](const ThumbnailDecode& task) { return !task.Image.valid(); });
+		if (decode == m_ThumbnailDecodes.end()) return current;
 		const auto now = std::chrono::steady_clock::now();
-		// Load new cards immediately. Spread periodic filesystem checks over successive frames,
-		// with a grace period for slow frames or unusually large grids.
+		// Stagger periodic filesystem checks for visible cards.
 		if (slot.CheckedAt != std::chrono::steady_clock::time_point{}) {
 			const auto age = now - slot.CheckedAt;
 			if (age < std::chrono::seconds(2) ||
 				(m_LastThumbnailRefreshFrame == ImGui::GetFrameCount() && age < std::chrono::milliseconds(2500))) {
-				return slot.Texture.IsValid() ? &slot.Texture : nullptr;
+				return current;
 			}
 			m_LastThumbnailRefreshFrame = ImGui::GetFrameCount();
 		}
-		slot.CheckedAt = now;
-
 		std::error_code ec;
 		const auto stamp = std::filesystem::last_write_time(Path::FromUtf8(filePath), ec);
 		if (ec) {
+			slot.CheckedAt = now;
 			slot.Texture = Texture2D();
 			return nullptr;
 		}
-		if (!slot.Texture.IsValid() || stamp != slot.Stamp) {
-			slot.Stamp = stamp;
-			slot.Texture = Texture2D(filePath.c_str(), Filter::Bilinear, Wrap::Clamp, Wrap::Clamp);
+		if (current && stamp == slot.Stamp) {
+			slot.CheckedAt = now;
+			return current;
 		}
-		return slot.Texture.IsValid() ? &slot.Texture : nullptr;
+		decode->Path = filePath;
+		decode->Stamp = stamp;
+		decode->Image = std::async(std::launch::async, [filePath] {
+			// Project and template cards only need a preview. Bound the base upload to 4 MiB.
+			try { return ImageProcessing::LoadTexturePreview(filePath.c_str(), 1024, true); }
+			catch (...) { return std::unique_ptr<ImageData>{}; }
+		});
+		slot.Pending = &*decode;
+		return current;
 	}
 
 	void LauncherLayer::RenderProjectContextMenu(const LauncherProjectEntry& entry, size_t index, std::string& removePath) {
@@ -459,7 +535,7 @@ namespace Funke {
 					ImGui::OpenPopup("##ProjectCtx");
 				}
 				if (ImGui::IsItemHovered()) {
-					ImGui::SetTooltip("%s", FNK_TR("launcher.list.more").c_str());
+					EditorRuntime::ShowTooltip(FNK_TR("launcher.list.more").c_str());
 				}
 
 				right -= bh + em * 0.4f;
@@ -469,7 +545,7 @@ namespace Funke {
 					ExecuteProject(entry);
 				}
 				if (ImGui::IsItemHovered()) {
-					ImGui::SetTooltip("%s", FNK_TR("launcher.context.execute_project").c_str());
+					EditorRuntime::ShowTooltip(FNK_TR("launcher.context.execute_project").c_str());
 				}
 
 				const std::string openLabel = FNK_TR("launcher.list.open");
@@ -612,7 +688,7 @@ namespace Funke {
 					ImGui::OpenPopup("##ProjectCtx");
 				}
 				if (ImGui::IsItemHovered()) {
-					ImGui::SetTooltip("%s", FNK_TR("launcher.list.more").c_str());
+					EditorRuntime::ShowTooltip(FNK_TR("launcher.list.more").c_str());
 				}
 				right -= bh + em * 0.35f;
 				ImGui::SetCursorScreenPos(ImVec2(right, by));
@@ -621,7 +697,7 @@ namespace Funke {
 					ExecuteProject(entry);
 				}
 				if (ImGui::IsItemHovered()) {
-					ImGui::SetTooltip("%s", FNK_TR("launcher.context.execute_project").c_str());
+					EditorRuntime::ShowTooltip(FNK_TR("launcher.context.execute_project").c_str());
 				}
 				const std::string openLabel = FNK_TR("launcher.list.open");
 				const float openW = IconButtonWidth(openLabel);
@@ -742,30 +818,37 @@ namespace Funke {
 
 
 	const LauncherProjectView::Entries& LauncherLayer::GetSortedProjectsView() {
-		auto getCreatedAt = [&](const LauncherProjectEntry* e) -> std::int64_t {
-			auto it = m_CreatedAtCache.find(e->Path);
-			if (it != m_CreatedAtCache.end()) return it->second;
-			const std::int64_t ts = ProjectCreatedAtUnix(e->Path);
-			m_CreatedAtCache.emplace(e->Path, ts);
-			return ts;
-		};
-
-		return m_ProjectView.Sorted(m_Registry, m_Settings, getCreatedAt);
+		const uint64_t revision = m_Registry.GetRevision();
+		if (m_CreationDates.valid() && m_CreationDates.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+			auto dates = m_CreationDates.get();
+			if (m_CreationDatesRevision == revision) {
+				m_CreatedAtCache.merge(dates);
+				m_ProjectView = {};
+			}
+		}
+		if (m_Settings.Sort == LauncherSettings::SortMode::CreatedAt && !m_CreationDates.valid()
+			&& m_CreationDatesRevision != revision) {
+			// Pass owned paths, never pointers into a registry that can be replaced during the scan.
+			CreationDates missing;
+			for (const auto& entry : m_Registry.GetProjects()) {
+				if (!m_CreatedAtCache.contains(entry.Path)) missing.try_emplace(entry.Path, 0);
+			}
+			m_CreationDatesRevision = revision;
+			if (!missing.empty()) {
+				m_CreationDates = std::async(std::launch::async, [dates = std::move(missing)]() mutable {
+					for (auto& [path, timestamp] : dates) timestamp = ProjectCreatedAtUnix(path);
+					return std::move(dates);
+				});
+			}
+		}
+		return m_ProjectView.Sorted(m_Registry, m_Settings, [&](const LauncherProjectEntry* entry) -> std::int64_t {
+			const auto found = m_CreatedAtCache.find(entry->Path);
+			return found == m_CreatedAtCache.end() ? 0 : found->second;
+		});
 	}
 
 	void LauncherLayer::RefreshProjectsList() {
-		// Stop any running size workers so they don't write into the cache
-		// after Load() pulls in a different project list (path-keyed map
-		// makes this strictly additive, but stopping eliminates wasted IO).
-		for (auto& [_, task] : m_ProjectSizeTasks) {
-			if (task) task->Worker.RequestStop();
-		}
-		m_ProjectSizeTasks.clear();
-		m_CreatedAtCache.clear();
-		m_EngineVersionCache.clear();
-
-		m_Registry.Load();
-		if (m_Registry.ValidateAll()) m_Registry.Save();
+		StartProjectValidation();
 	}
 
 	static std::string FormatLocalDateTime(std::int64_t secondsSinceEpoch) {
@@ -898,12 +981,12 @@ namespace Funke {
 			if (Icons::IconButton("##InfoCopyPath", Icons::Type::Copy, ImVec2(buttonW, buttonW))) {
 				ImGui::SetClipboardText(entry.Path.c_str());
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", FNK_TR("launcher.context.copy_path").c_str());
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(FNK_TR("launcher.context.copy_path").c_str());
 			ImGui::SameLine(0.0f, gap);
 			if (Icons::IconButton("##InfoReveal", Icons::Type::OpenFolder, ImVec2(buttonW, buttonW))) {
 				OpenProjectInExplorer(entry);
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", FNK_TR(k_RevealKey).c_str());
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(FNK_TR(k_RevealKey).c_str());
 		}
 		row(labels[1], createdStr);
 		row(labels[2], lastOpened);

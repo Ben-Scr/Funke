@@ -1,4 +1,5 @@
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Scene/EditorVisibility.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
@@ -257,7 +258,7 @@ namespace Funke {
 				}
 				if (!ImGui::GetDragDropPayload() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
 					const size_t entityCount = scene.GetEntityCount();
-					ImGui::SetTooltip("%s\n%zu %s", fullSceneLabel.c_str(), entityCount, entityCount == 1 ? "entity" : "entities");
+					EditorRuntime::ShowTooltip(fullSceneLabel + "\n" + std::to_string(entityCount) + (entityCount == 1 ? " entity" : " entities"));
 				}
 				// Capture immediately after TreeNodeEx; subsequent calls would shift the "last item" rect.
 				const ImVec2 sceneItemRectMin = ImGui::GetItemRectMin();
@@ -507,7 +508,7 @@ namespace Funke {
 									ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(eyeTint));
 							}
 							if (eyeHovered) {
-								ImGui::SetTooltip(editorHidden ? "Show in the Editor View" : "Hide in the Editor View (with children)");
+								EditorRuntime::ShowTooltip(editorHidden ? "Show in the Editor View" : "Hide in the Editor View (with children)");
 								if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) SetEditorHidden(scene, entityHandle, !editorHidden);
 							}
 						}
@@ -698,7 +699,7 @@ namespace Funke {
 						ImGui::Selectable(entityLabel.c_str(), selected);
 						ImGui::PopStyleColor(3);
 						if (entityLabelTruncated && !ImGui::GetDragDropPayload() && ImGui::IsItemHovered()) {
-							ImGui::SetTooltip("%s", entity.GetName().c_str());
+							EditorRuntime::ShowTooltip(entity.GetName().c_str());
 						}
 						if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
 							m_PressedEntity = entityHandle;

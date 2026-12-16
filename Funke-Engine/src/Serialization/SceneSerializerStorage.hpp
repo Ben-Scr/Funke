@@ -13,6 +13,7 @@ namespace Funke::Json {
 }
 
 namespace Funke::SceneSerializerStorage {
+	FUNKE_API bool ReadRootFromBytes(const std::vector<std::uint8_t>& bytes, Json::Value& outRoot, std::string* outError = nullptr);
 	FUNKE_API bool ReadRootFromFile(const std::string& path, Json::Value& outRoot, std::string* outError = nullptr);
 	FUNKE_API bool WriteRootToFile(const std::string& path, const Json::Value& root, SceneSerializationFormat format);
 	FUNKE_API bool IsBinaryData(const std::vector<std::uint8_t>& bytes);

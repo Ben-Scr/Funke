@@ -12,6 +12,7 @@ public class Transform2D : Component
     /// <summary>Read/write world position; alias of Position. Unlike Transform3D.WorldPosition, this has a setter.</summary>
     public Vector2 WorldPosition { get => Position; set => Position = value; }
 
+    /// <summary>World-space position. Transform3D.Position is parent-local instead; write WorldPosition or LocalPosition when the space matters.</summary>
     public Vector2 Position
     {
         get
@@ -23,18 +24,21 @@ public class Transform2D : Component
         set => InternalCalls.Transform2D_SetPosition(RequireComponent<Transform2D>(), value.X, value.Y);
     }
 
+    /// <summary>World-space rotation in degrees, counter-clockwise. Scene and prefab JSON store the same angle in radians.</summary>
     public float Rotation
     {
         get => InternalCalls.Transform2D_GetRotation(RequireComponent<Transform2D>()) * Mathf.Rad2Deg;
         set => InternalCalls.Transform2D_SetRotation(RequireComponent<Transform2D>(), value * Mathf.Deg2Rad);
     }
 
+    /// <summary>Alias of Rotation, which is already in degrees.</summary>
     public float RotationDegrees
     {
         get => Rotation;
         set => Rotation = value;
     }
 
+    /// <summary>World-space scale; LocalScale is relative to the parent.</summary>
     public Vector2 Scale
     {
         get
@@ -46,6 +50,7 @@ public class Transform2D : Component
         set => InternalCalls.Transform2D_SetScale(RequireComponent<Transform2D>(), value.X, value.Y);
     }
 
+    /// <summary>Position relative to the parent; prefer the clearer alias LocalPosition.</summary>
     public Vector2 LocalTransform
     {
         get
@@ -56,11 +61,13 @@ public class Transform2D : Component
         }
         set => InternalCalls.Transform2D_SetLocalPosition(RequireComponent<Transform2D>(), value.X, value.Y);
     }
+    /// <summary>Rotation relative to the parent, in degrees, counter-clockwise.</summary>
     public float LocalRotation
     {
         get => InternalCalls.Transform2D_GetLocalRotation(RequireComponent<Transform2D>()) * Mathf.Rad2Deg;
         set => InternalCalls.Transform2D_SetLocalRotation(RequireComponent<Transform2D>(), value * Mathf.Deg2Rad);
     }
+    /// <summary>Scale relative to the parent.</summary>
     public Vector2 LocalScale
     {
         get

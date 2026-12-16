@@ -10,10 +10,10 @@ description: "Change or debug Funke rendering internals, including Renderer2D/3D
 - **Backend: WebGPU via Dawn** (`External/dawn`, define `FNK_RHI_WEBGPU`). There is no OpenGL renderer anymore; `Graphics/OpenGL.{hpp,cpp}` is a deprecated shim over `RenderApi`, and `GLuint`/`GLInitSpecifications`/`GLCullingMode` names are leftovers.
 - **Native API** is picked at adapter request in `Graphics/Backend/WebGPUApi.cpp`: the project's active build profile `renderBackend` (`FunkeProject::RenderBackend`: `Auto`, `Vulkan`, `Direct3D11`, `Direct3D12`, `OpenGL`, `Metal`, `OpenGLES`) is tried first, then the platform fallback — Windows D3D12 → Vulkan → D3D11 → OpenGL; macOS Metal; Linux Vulkan → OpenGL. `RenderApi::GetVersionString()` reads like `WebGPU (Dawn) / Direct3D12 / DiscreteGPU`. Build-profile side: `funke-build-and-ship`.
 - **Layers:**
-  - `Graphics/RenderApi.hpp` — backend-neutral static facade: `Init/Shutdown/Present`, `Clear(ClearFlags)`, `SetClearColor`, `SetViewport`, `SetScissor`, `BindFramebuffer`/`BindDefaultFramebuffer`, `SetPolygonMode`, `SetBlendMode`, `SetColorMask`, `GetGraphicsApi`… Enums in `RenderApiTypes.hpp` (must never include backend headers). Editor code uses only this — no backend calls in `Funke-Editor`.
+  - `Graphics/RenderApi.hpp` — backend-neutral static facade: `Init/Shutdown/Present`, `Clear(ClearFlags)`, `SetClearColor`, `SetViewport`, `SetScissor`, `BindFramebuffer`/`BindDefaultFramebuffer`, `SetPolygonMode`, `GetGraphicsApi`… Depth, cull, blend and colour-mask state is per pipeline (material/shader), never set through this facade. Enums in `RenderApiTypes.hpp` (must never include backend headers). Editor code uses only this — no backend calls in `Funke-Editor`.
   - `Graphics/Backend/WebGPUBackend.hpp` — internal device/queue/encoder/pass plumbing for engine resource TUs. Implemented in `WebGPUApi.cpp` plus the resource `.cpp`s (`Texture2D.cpp`, `Framebuffer.cpp`, `Shader.cpp`, `Text/Font.cpp`); the header's mentions of `*_WebGPU.cpp` files are stale.
   - Renderers owned by `Application`: `Renderer2D` (sprites, particles, world text; implements `IRenderer`; `Application::GetRenderer2D()`), `Renderer3D` (3D module only; `GetRenderer3D()`), `GuiRenderer` (`Funke-Engine/src/Gui/`, UI), `GizmoRenderer2D` (debug shapes). Toggled by `ApplicationConfig::EnableSceneRendering / EnableGuiRenderer / EnableGizmoRenderer / EnableTextureManager / EnableShaderManager`; `EnableWindow=false` (headless) disables all graphics.
-- **Dead stubs — don't extend them:** `SpriteShaderProgram`, `QuadMesh` (all no-ops), `Renderer2D::RenderScene`, `RenderScenes`, `CollectAndRenderInstances` (empty). The real sprite GPU resources are `Funke::WebGPUSpriteResources` in `Graphics/SpriteResources.{hpp,cpp}`.
+- The sprite GPU resources are `Funke::WebGPUSpriteResources` in `Graphics/SpriteResources.{hpp,cpp}`.
 
 ## Init order (`Application::Initialize`)
 
@@ -124,7 +124,7 @@ Gizmo::DrawText("label", position, degrees, 28.0f);
 
 - Layers: `GizmoLayer::EditorOnly` (component gizmos), `Shared` (user/script) and `Debug` (engine overlays such as physics). `Gizmo::SetEnabled(false)` hides only `Shared` gizmos. Runtime builds draw `Shared` + `Debug` gizmos only when `Gizmo::SetShowInRuntime(true)`.
 - Budget: `Gizmo::SetMaxVertices` (default 100 000); over budget, gizmos nearest the view center are kept. Geometry spans come from frame arenas — never cache them.
-- Per-component editor gizmos are registered through the component registry (`drawEditorGizmo` / `SetEditorGizmo`, see `funke-inspector-ruleset`); C# uses `Gizmo.Draw*` (`funke-game-scripting`).
+- Per-component editor gizmos are registered through the component registry (`drawEditorGizmo` / `SetEditorGizmo`, see `funke-inspector-ruleset`); C# uses `Gizmo.Draw*` (`funke-scripting-guide`).
 
 ## Camera (`Components/Graphics/Camera2DComponent.hpp`)
 

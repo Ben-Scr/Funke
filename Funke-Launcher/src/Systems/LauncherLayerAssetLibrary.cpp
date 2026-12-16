@@ -147,7 +147,7 @@ namespace Funke {
 	}
 
 	const LauncherLayer::AssetLibraryEntry* LauncherLayer::FindAssetLibraryEntry(std::string_view id) const {
-		for (const auto& entry : m_AssetLibrary.Entries) {
+		for (const auto& entry : *m_AssetLibrary.Entries) {
 			if (entry.Id == id) return &entry;
 		}
 		return nullptr;
@@ -231,11 +231,12 @@ namespace Funke {
 				}
 			}
 
+			auto entries = std::make_shared<const AssetLibraryIndex::EntriesList>(std::move(parsed));
 			{
 				std::scoped_lock lock(m_AssetLibraryTask.Mutex);
 				m_AssetLibrary.SchemaVersion = schemaVersion;
 				m_AssetLibrary.GeneratedAt = std::move(generatedAt);
-				m_AssetLibrary.Entries = std::move(parsed);
+				m_AssetLibrary.Entries = entries;
 				m_AssetLibrary.Loaded = error.empty();
 				m_AssetLibrary.FetchInFlight = false;
 				m_AssetLibrary.FetchError = error;
@@ -245,7 +246,7 @@ namespace Funke {
 				FNK_CORE_WARN_TAG("AssetLibrary", "Fetch failed: {}", error);
 			}
 			else {
-				FNK_CORE_INFO_TAG("AssetLibrary", "Loaded {} entries", m_AssetLibrary.Entries.size());
+				FNK_CORE_INFO_TAG("AssetLibrary", "Loaded {} entries", entries->size());
 			}
 			}
 			catch (const std::exception& e) {
@@ -563,7 +564,8 @@ namespace Funke {
 	void LauncherLayer::RenderAssetLibraryTab() {
 		bool fetchInFlight = false;
 		bool indexLoaded = false;
-		std::vector<AssetLibraryEntry> snapshot;
+		// Keep the immutable index alive while drawing, even if a refresh publishes a new one.
+		std::shared_ptr<const AssetLibraryIndex::EntriesList> snapshot;
 		{
 			std::scoped_lock lock(m_AssetLibraryTask.Mutex);
 			fetchInFlight = m_AssetLibrary.FetchInFlight;
@@ -598,7 +600,7 @@ namespace Funke {
 
 		ImGui::BeginChild("##AssetLibraryList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None);
 
-		if (snapshot.empty()) {
+		if (snapshot->empty()) {
 			if (indexLoaded && !fetchInFlight) {
 				ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetContentRegionAvail().y * 0.3f);
 				CenteredText(FNK_TR("launcher.asset_library.coming_soon").c_str(), pal.TextDim);
@@ -618,8 +620,11 @@ namespace Funke {
 		ImDrawList* dl = ImGui::GetWindowDrawList();
 
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
-		for (size_t i = 0; i < snapshot.size(); ++i) {
-			const AssetLibraryEntry& entry = snapshot[i];
+		ImGuiListClipper clipper;
+		clipper.Begin(static_cast<int>((snapshot->size() + columns - 1) / columns), tileH + gap);
+		while (clipper.Step()) for (size_t i = size_t(clipper.DisplayStart) * columns;
+			i < std::min(snapshot->size(), size_t(clipper.DisplayEnd) * columns); ++i) {
+			const AssetLibraryEntry& entry = (*snapshot)[i];
 			if (i % static_cast<size_t>(columns) != 0) {
 				ImGui::SameLine(0.0f, gap);
 			}

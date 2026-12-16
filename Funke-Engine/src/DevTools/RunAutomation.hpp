@@ -30,7 +30,7 @@ namespace Funke {
 
 		struct Step {
 			enum class Kind : uint8_t { Key, MouseButton, MouseMove, Touch, Command, Screenshot, Log, Quit,
-				Scroll, Text, GamepadConnect, GamepadDisconnect, GamepadButton, GamepadAxis };
+				Scroll, Text, GamepadConnect, GamepadDisconnect, GamepadButton, GamepadAxis, Preedit };
 			enum class Action : uint8_t { Press, Down, Up, Move };
 			Kind Type = Kind::Command;
 			Action Act = Action::Press;

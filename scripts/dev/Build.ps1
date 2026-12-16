@@ -292,7 +292,7 @@ function Sync-ScriptCore {
         if (-not (Test-Path -LiteralPath $target)) { continue }
         if ((Get-Item -LiteralPath $target).LastWriteTimeUtc -eq $srcTime) { continue }
         try {
-            foreach ($ext in ".dll", ".pdb", ".xml", ".deps.json", ".runtimeconfig.json") {
+            foreach ($ext in ".dll", ".pdb", ".xml", ".api.json", ".deps.json", ".runtimeconfig.json", ".Analyzers.dll", ".props") {
                 if ($consumer -eq $sdkCore -and $ext -eq ".pdb") { continue }
                 $file = Join-Path $sourceDir "Funke-ScriptCore$ext"
                 if (Test-Path -LiteralPath $file) { Install-File $file (Join-Path $binDir "$consumer\Funke-ScriptCore$ext") }

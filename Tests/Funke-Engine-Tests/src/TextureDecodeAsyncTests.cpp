@@ -1,8 +1,11 @@
 #include <doctest/doctest.h>
 
+#include "Core/Application.hpp"
 #include "Core/UUID.hpp"
+#include "DevTools/RunAutomation.hpp"
 #include "../../../Funke-Launcher/src/Systems/LibraryThumbnails.hpp"
 #include "Graphics/Texture2D.hpp"
+#include "Graphics/ImageProcessing.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 
@@ -96,6 +99,29 @@ TEST_CASE("Async texture decoding rejects missing and malformed files without GP
 	CHECK(MatchesPixels(Texture2D::DecodeFileToCpu(path.c_str(), true).get(), true));
 }
 
+TEST_CASE("Texture previews shrink before flipping and leave native-sized images intact") {
+	TextureDecodeFile file;
+	REQUIRE(file.Write());
+	const std::string path = Path::ToUtf8(file.Path);
+	CHECK_FALSE(ImageProcessing::LoadTexturePreview(path.c_str(), 0));
+	auto original = Texture2D::DecodeFileToCpu(path.c_str());
+	REQUIRE(original);
+	auto expected = ImageProcessing::Resize(*original, 3, 5);
+	REQUIRE(expected);
+	expected->FlipVerticalRGBA();
+
+	int w = 0, h = 0;
+	auto preview = ImageProcessing::LoadTexturePreview(path.c_str(), 5, true, &w, &h);
+	REQUIRE(preview);
+	CHECK(w == 7);
+	CHECK(h == 9);
+	CHECK(preview->Width == 3);
+	CHECK(preview->Height == 5);
+	CHECK(preview->OwnedPixels == expected->OwnedPixels);
+	CHECK(MatchesPixels(ImageProcessing::LoadTexturePreview(path.c_str(), 1024).get(), false));
+	CHECK(MatchesPixels(ImageProcessing::LoadTexturePreview(path.c_str(), 9, true).get(), true));
+}
+
 TEST_CASE("Thumbnail decoding rejects pixel limits before allocation") {
 	TextureDecodeFile file;
 	REQUIRE(file.Write());
@@ -141,4 +167,103 @@ TEST_CASE("Library thumbnails deduplicate pending and failed requests until refr
 	cache.Request("fixture", "1");
 	cache.Shutdown();
 	CHECK(calls == 2);
+}
+
+TEST_CASE("Library thumbnails keep accepting new URLs after 512 failed records") {
+	using State = LibraryThumbnails::State;
+	LibraryThumbnails cache([](const std::string&, const std::filesystem::path&) { return false; });
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+	for (int i = 0; i < 513; ++i) {
+		const auto key = std::to_string(i);
+		cache.Request(key, "1");
+		while (cache.GetState(key, "1") == State::Loading && std::chrono::steady_clock::now() < deadline) {
+			cache.Pump();
+			std::this_thread::yield();
+		}
+		REQUIRE(cache.GetState(key, "1") == State::Failed);
+	}
+	CHECK(cache.GetState("0", "1") == State::Missing);
+	CHECK(cache.GetState("511", "1") == State::Failed);
+}
+
+namespace {
+	class ThumbnailPressureApplication final : public Application {
+	public:
+		TextureDecodeFile Source;
+		std::atomic<int> Downloads = 0;
+		LibraryThumbnails Cache{ [this](const std::string&, const std::filesystem::path& out) {
+			++Downloads;
+			return std::filesystem::copy_file(Source.Path, out);
+		} };
+		int Frame = 0;
+		int FilledAt = 0;
+		bool Admitted = false;
+		bool Returned = false;
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Thumbnail test", false, true, false);
+			config.SetWindowIcon = false;
+			config.EnableTextureManager = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			config.TargetFrameRate = 240.0f;
+			return config;
+		}
+
+		void Start() override {}
+		void Update() override {
+			Cache.Pump();
+			if (++Frame > 500) {
+				Application::Quit();
+				return;
+			}
+			if (!FilledAt) {
+				int ready = 0;
+				for (int i = 0; i < 32; ++i) {
+					if (Cache.Request(std::to_string(i), "1")) ++ready;
+				}
+				if (ready == 32) FilledAt = Frame;
+				return;
+			}
+			// Keep one tile visible, scroll the rest away, then return to the first page.
+			if (!Cache.Request("31", "1")) {
+				Application::Quit();
+				return;
+			}
+			if (!Admitted) {
+				Cache.Request("32", "1");
+				Admitted = Cache.GetState("32", "1") == LibraryThumbnails::State::Loading;
+				if (!Admitted && Frame - FilledAt > 2) Application::Quit();
+				return;
+			}
+			if (!Cache.Request("32", "1")) return;
+			int ready = 0;
+			for (int i = 0; i < 30; ++i) {
+				if (Cache.Request(std::to_string(i), "1")) ++ready;
+			}
+			Returned = ready == 30;
+			if (Returned) Application::Quit();
+		}
+		void OnQuit() override { Cache.Shutdown(); }
+	};
+}
+
+TEST_CASE("Library thumbnails reuse offscreen GPU slots and cached files" * doctest::skip()) {
+	char executable[] = "Funke-Thumbnail-Test";
+	char background[] = "--background";
+	char* arguments[] = { executable, background };
+	ThumbnailPressureApplication app;
+	REQUIRE(app.Source.Write());
+	RunAutomation::Options options;
+	options.Background = true;
+	RunAutomation::Configure(options);
+	Application::SetCommandLineArgs(2, arguments);
+	CHECK(app.Run() == 0);
+	Application::SetCommandLineArgs(0, nullptr);
+	RunAutomation::Reset();
+	Process::ResetCancellation();
+	CHECK(app.Admitted);
+	CHECK(app.Returned);
+	CHECK(app.Downloads.load() == 33);
 }

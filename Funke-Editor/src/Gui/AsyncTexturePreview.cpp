@@ -1,5 +1,6 @@
 #include <pch.hpp>
 #include "Gui/AsyncTexturePreview.hpp"
+#include "Graphics/ImageProcessing.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstring>
@@ -7,63 +8,44 @@
 
 namespace Funke {
 	namespace {
-		std::unique_ptr<ImageData> ReducePreview(std::unique_ptr<ImageData> image, Filter filter, int limit) {
-			if (!image || !image->Pixels || limit <= 0 || std::max(image->Width, image->Height) <= limit) return image;
-			const int width = image->Width;
-			const int height = image->Height;
-			int outWidth = width;
-			int outHeight = height;
-			if (filter == Filter::Point) {
-				// Only remove exactly repeated pixel blocks; thin details must survive unchanged.
-				int grid = std::gcd(width, height);
-				for (int y = 0; y < height && grid > 1; ++y) {
-					const auto* row = image->Pixels + static_cast<size_t>(y) * width * 4;
-					if (y != 0 && std::memcmp(row, row - static_cast<size_t>(width) * 4, static_cast<size_t>(width) * 4) != 0)
-						grid = std::gcd(grid, y);
-					for (int x = 1; x < width && grid > 1; ++x)
-						if (std::memcmp(row + static_cast<size_t>(x) * 4, row + static_cast<size_t>(x - 1) * 4, 4) != 0)
-							grid = std::gcd(grid, x);
-				}
-				if (grid <= 1) return image;
-				outWidth = width / grid;
-				outHeight = height / grid;
+		std::unique_ptr<ImageData> DecodePreview(const PreviewDecodeQueue::Decoder& decoder,
+			const std::string& path, Filter filter, int limit, int& width, int& height) {
+			if (!decoder && limit > 0 && filter != Filter::Point)
+				return ImageProcessing::LoadTexturePreview(path.c_str(), limit, false, &width, &height);
+
+			auto image = decoder ? decoder(path) : Texture2D::DecodeFileToCpu(path.c_str(), false);
+			if (!image || !image->Pixels) return nullptr;
+			width = image->Width;
+			height = image->Height;
+			if (limit <= 0 || std::max(width, height) <= limit) return image;
+			if (filter != Filter::Point) return ImageProcessing::FitWithin(*image, limit);
+
+			// Only remove exactly repeated pixel blocks; thin details must survive unchanged.
+			int grid = std::gcd(width, height);
+			for (int y = 0; y < height && grid > 1; ++y) {
+				const auto* row = image->Pixels + static_cast<size_t>(y) * width * 4;
+				if (y != 0 && std::memcmp(row, row - static_cast<size_t>(width) * 4, static_cast<size_t>(width) * 4) != 0)
+					grid = std::gcd(grid, y);
+				for (int x = 1; x < width && grid > 1; ++x)
+					if (std::memcmp(row + static_cast<size_t>(x) * 4, row + static_cast<size_t>(x - 1) * 4, 4) != 0)
+						grid = std::gcd(grid, x);
 			}
-			else {
-				const double scale = static_cast<double>(limit) / std::max(width, height);
-				outWidth = std::max(1, static_cast<int>(width * scale));
-				outHeight = std::max(1, static_cast<int>(height * scale));
-			}
+			if (grid <= 1) return image;
+			const int outWidth = width / grid;
+			const int outHeight = height / grid;
 			std::vector<unsigned char> pixels(static_cast<size_t>(outWidth) * outHeight * 4);
 			for (int y = 0; y < outHeight; ++y) {
+				const auto* row = image->Pixels + static_cast<size_t>(y) * grid * width * 4;
 				for (int x = 0; x < outWidth; ++x) {
-					const int x0 = static_cast<int>(static_cast<int64_t>(x) * width / outWidth);
-					const int y0 = static_cast<int>(static_cast<int64_t>(y) * height / outHeight);
 					auto* target = pixels.data() + (static_cast<size_t>(y) * outWidth + x) * 4;
-					if (filter == Filter::Point) {
-						std::memcpy(target, image->Pixels + (static_cast<size_t>(y0) * width + x0) * 4, 4);
-						continue;
-					}
-					const int x1 = static_cast<int>(static_cast<int64_t>(x + 1) * width / outWidth);
-					const int y1 = static_cast<int>(static_cast<int64_t>(y + 1) * height / outHeight);
-					uint64_t alpha = 0, colors[3]{};
-					for (int sy = y0; sy < y1; ++sy) for (int sx = x0; sx < x1; ++sx) {
-						const auto* source = image->Pixels + (static_cast<size_t>(sy) * width + sx) * 4;
-						alpha += source[3];
-						for (int channel = 0; channel < 3; ++channel) colors[channel] += static_cast<uint64_t>(source[channel]) * source[3];
-					}
-					for (int channel = 0; channel < 3; ++channel) target[channel] = alpha ? static_cast<unsigned char>((colors[channel] + alpha / 2) / alpha) : 0;
-					const uint64_t samples = static_cast<uint64_t>(x1 - x0) * (y1 - y0);
-					target[3] = static_cast<unsigned char>((alpha + samples / 2) / samples);
+					std::memcpy(target, row + static_cast<size_t>(x) * grid * 4, 4);
 				}
 			}
 			return std::make_unique<ImageData>(outWidth, outHeight, std::move(pixels));
 		}
 	}
 
-	PreviewDecodeQueue::PreviewDecodeQueue(Decoder decoder)
-		: m_Decoder(decoder ? std::move(decoder) : Decoder([](const std::string& path) {
-			return Texture2D::DecodeFileToCpu(path.c_str(), false);
-		})) {}
+	PreviewDecodeQueue::PreviewDecodeQueue(Decoder decoder) : m_Decoder(std::move(decoder)) {}
 
 	PreviewDecodeQueue::~PreviewDecodeQueue() { Shutdown(); }
 
@@ -93,9 +75,8 @@ namespace Funke {
 			std::unique_ptr<ImageData> image;
 			int width = 0, height = 0;
 			try {
-				image = m_Decoder(request->Path);
-				if (image) { width = image->Width; height = image->Height; }
-				image = ReducePreview(std::move(image), request->Sampling, request->KeepPixels ? 0 : request->MaxDimension);
+				image = DecodePreview(m_Decoder, request->Path, request->Sampling,
+					request->KeepPixels ? 0 : request->MaxDimension, width, height);
 			} catch (...) {}
 			result = {weak, std::move(image), width, height};
 			return true;
@@ -132,9 +113,7 @@ namespace Funke {
 			std::unique_ptr<ImageData> image;
 			int sourceWidth = 0, sourceHeight = 0;
 			try {
-				image = m_Decoder(path);
-				if (image) { sourceWidth = image->Width; sourceHeight = image->Height; }
-				image = ReducePreview(std::move(image), sampling, limit);
+				image = DecodePreview(m_Decoder, path, sampling, limit, sourceWidth, sourceHeight);
 			}
 			catch (...) {}
 			lock.lock();

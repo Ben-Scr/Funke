@@ -8,7 +8,7 @@ namespace Funke::UI {
 	uint64_t NextCanvasRevision();
 	struct Item {
 		Widget Spec;
-		std::string Text;
+		std::string Text, AccessibleName;
 		bool operator==(const Item&) const = default;
 	};
 	struct Canvas {

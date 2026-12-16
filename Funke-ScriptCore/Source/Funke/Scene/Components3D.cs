@@ -32,13 +32,14 @@ public class Transform3D : Component
     /// <summary>Read/write position relative to the parent; alias of Position.</summary>
     public Vector3 LocalPosition { get => Position; set => Position = value; }
 
+    /// <summary>Position relative to the parent (local space). Transform2D.Position is world space instead; read WorldPosition for the world position.</summary>
     public Vector3 Position
     {
         get => InternalCalls.Transform3D_GetPosition(RequireComponent<Transform3D>());
         set => InternalCalls.Transform3D_SetPosition(RequireComponent<Transform3D>(), value);
     }
 
-    /// <summary>Euler angles in degrees: X = pitch, Y = yaw, Z = roll.</summary>
+    /// <summary>Rotation relative to the parent as Euler angles in degrees: X = pitch, Y = yaw, Z = roll. WorldRotation composes the parents.</summary>
     public Vector3 Rotation
     {
         get => InternalCalls.Transform3D_GetRotation(RequireComponent<Transform3D>());
@@ -85,6 +86,7 @@ public class Transform3D : Component
         InternalCalls.Transform3D_SetRotation(id, degrees);
     }
 
+    /// <summary>Scale relative to the parent.</summary>
     public Vector3 Scale
     {
         get => InternalCalls.Transform3D_GetScale(RequireComponent<Transform3D>());

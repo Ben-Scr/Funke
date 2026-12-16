@@ -9,6 +9,7 @@
 #include "Components/Tags.hpp"
 #if FUNKE_WITH_PHYSICS2D
 #include "Physics/Collision2D.hpp"
+#include "Physics/ContactEventDiagnostics.hpp"
 #endif
 #if FUNKE_WITH_PHYSICS3D
 #include "Physics3D/PhysicsWorld3D.hpp"
@@ -174,6 +175,10 @@ namespace Funke {
 			return;
 		}
 
+#if FUNKE_WITH_PHYSICS2D
+		// A new session: a class that still cannot receive contacts is reported again.
+		ContactEventDiagnostics::Reset();
+#endif
 		for (ScriptLanguageHost* host : ScriptHosts::All()) host->StartRuntime(scene);
 		enableHostScripts();
 		for (ScriptLanguageHost* host : ScriptHosts::All()) host->StartProject(*this);

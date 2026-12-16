@@ -48,7 +48,7 @@ namespace Funke {
 		m_Preview.reset();
 		m_TexWidth = m_TexHeight = 0;
 		m_Slices.clear();
-		m_Selection.clear();
+		m_Selection.Clear();
 		m_Dirty = false;
 	}
 
@@ -85,7 +85,7 @@ namespace Funke {
 		m_Preview = AsyncTexturePreviews::Get().Request(assetPath,
 			meta.HasImportBlock ? meta.Import.FilterMode : Filter::Point, true);
 		m_Slices    = meta.Sprites;
-		m_Selection.clear();
+		m_Selection.Clear();
 		m_Dirty = false;
 
 		m_PanInitialized = false;          // ZoomToFitTexture next render
@@ -149,7 +149,7 @@ namespace Funke {
 		ImGui::EndChild();
 
 		// Keep deletion out of active text fields in either child panel.
-		if (!m_Selection.empty()
+		if (!m_Selection.Empty()
 			&& !ImGui::IsAnyItemActive()
 			&& ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)
 			&& EditorShortcuts::IsDeletePressed())
@@ -380,7 +380,10 @@ namespace Funke {
 			const SpriteSlice& slice = m_Slices[i];
 			const ImVec2 minPx = TextureToScreen(ImVec2(static_cast<float>(slice.X), static_cast<float>(slice.Y)));
 			const ImVec2 maxPx = TextureToScreen(ImVec2(static_cast<float>(slice.X + slice.W), static_cast<float>(slice.Y + slice.H)));
-			const bool selected = IsSelected(static_cast<int>(i));
+			constexpr float margin = k_HandleSizePx * 0.5f + 1.0f;
+			if (maxPx.x + margin < canvasMin.x || minPx.x - margin > canvasMax.x
+				|| maxPx.y + margin < canvasMin.y || minPx.y - margin > canvasMax.y) continue;
+			const bool selected = m_Selection.Contains(static_cast<int>(i));
 			if (selected) {
 				EditorUI::DrawSelectionRect(drawList, minPx, maxPx, 2.0f);
 			}
@@ -404,7 +407,7 @@ namespace Funke {
 			// Selection handles for the primary-selected slice only —
 			// drawing 8 handles for every selected slice gets noisy in a
 			// large multi-select.
-			if (selected && i == static_cast<size_t>(m_Selection.front())) {
+			if (selected && i == static_cast<size_t>(m_Selection.Primary())) {
 				const float h = k_HandleSizePx * 0.5f;
 				auto handle = [&](ImVec2 centre) {
 					drawList->AddRectFilled(
@@ -475,9 +478,9 @@ namespace Funke {
 				// Click on an existing slice → select (with Ctrl/Shift
 				// behaviour) and start drag.
 				if (io.KeyCtrl) {
-					ToggleSelected(hitSlice);
+					m_Selection.Toggle(hitSlice);
 				}
-				else if (!IsSelected(hitSlice)) {
+				else if (!m_Selection.Contains(hitSlice)) {
 					SelectOnly(hitSlice);
 				}
 				m_DragSliceIndex     = hitSlice;
@@ -505,7 +508,7 @@ namespace Funke {
 				m_DrawStartTexPx = mouseTexPx;
 			}
 			else if (!io.KeyCtrl) {
-				m_Selection.clear();
+				m_Selection.Clear();
 			}
 		}
 
@@ -555,7 +558,7 @@ namespace Funke {
 				slice.W = w;  slice.H = h;
 				slice.PivotX = 0.5f; slice.PivotY = 0.5f;
 				slice.Name = MakeUniqueName("slice_1");
-				AppendUniqueSlice(std::move(slice));
+				m_Slices.push_back(std::move(slice));
 				SelectOnly(static_cast<int>(m_Slices.size() - 1));
 				m_Dirty = true;
 			}
@@ -566,11 +569,9 @@ namespace Funke {
 			// Delete is handled at panel scope (see Render) so it also fires
 			// when the slice list — not the canvas — has focus.
 			if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_A, false) && !m_Slices.empty()) {
-				m_Selection.clear();
-				m_Selection.reserve(m_Slices.size());
-				for (int i = 0; i < static_cast<int>(m_Slices.size()); ++i) m_Selection.push_back(i);
+				m_Selection.SelectAll(m_Slices.size());
 			}
-			if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false) && !m_Selection.empty()) {
+			if (io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D, false) && !m_Selection.Empty()) {
 				DuplicateSelected();
 			}
 		}
@@ -653,9 +654,7 @@ namespace Funke {
 		const float buttonW = 24.0f;
 		ImGui::SetCursorPosX(ImGui::GetContentRegionAvail().x - buttonW + ImGui::GetCursorPosX());
 		if (ImGui::SmallButton("All##SelectAll") && !m_Slices.empty()) {
-			m_Selection.clear();
-			m_Selection.reserve(m_Slices.size());
-			for (int i = 0; i < static_cast<int>(m_Slices.size()); ++i) m_Selection.push_back(i);
+			m_Selection.SelectAll(m_Slices.size());
 		}
 		ImGui::Separator();
 
@@ -663,80 +662,84 @@ namespace Funke {
 		if (m_Slices.empty()) {
 			EditorUI::EmptyState("No slices", "Use Slice, or drag on the canvas in Manual mode.");
 		}
-		for (int i = 0; i < static_cast<int>(m_Slices.size()); ++i) {
-			SpriteSlice& slice = m_Slices[i];
-			ImGui::PushID(i);
-			const bool selected = IsSelected(i);
-			if (ImGui::Selectable("##sel", selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap,
-				ImVec2(0.0f, ImGui::GetFrameHeight() * 4.0f + ImGui::GetStyle().ItemSpacing.y * 3.0f)))
-			{
-				const ImGuiIO& io = ImGui::GetIO();
-				if (io.KeyCtrl) {
-					ToggleSelected(i);
-				}
-				else {
-					SelectOnly(i);
-					FitCanvasToSlice(slice);
-				}
-			}
-			ImGui::SameLine();
-
-			ImGui::BeginGroup();
-			char nameBuf[128];
-			std::snprintf(nameBuf, sizeof(nameBuf), "%s", slice.Name.c_str());
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::InputText("##name", nameBuf, sizeof(nameBuf),
-				ImGuiInputTextFlags_EnterReturnsTrue))
-			{
-				const std::string proposed = nameBuf;
-				if (!proposed.empty() && proposed != slice.Name) {
-					// Skip uniqueness if the user kept the same name —
-					// that's a no-op edit. Otherwise re-uniquify against
-					// the rest of the list (excluding this slice).
-					const std::string old = std::move(slice.Name);
-					slice.Name.clear();
-					slice.Name = MakeUniqueName(proposed);
-					m_Dirty = true;
-					if (slice.Name != proposed && slice.Name != old) {
-						FNK_INFO_TAG("SpriteEditor",
-							"Slice name '{}' was taken; renamed to '{}'.", proposed, slice.Name);
+		ImGuiListClipper clipper;
+		clipper.Begin(static_cast<int>(m_Slices.size()));
+		while (clipper.Step()) {
+			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+				SpriteSlice& slice = m_Slices[i];
+				ImGui::PushID(i);
+				const bool selected = m_Selection.Contains(i);
+				if (ImGui::Selectable("##sel", selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap,
+					ImVec2(0.0f, ImGui::GetFrameHeight() * 4.0f + ImGui::GetStyle().ItemSpacing.y * 3.0f)))
+				{
+					const ImGuiIO& io = ImGui::GetIO();
+					if (io.KeyCtrl) {
+						m_Selection.Toggle(i);
+					}
+					else {
+						SelectOnly(i);
+						FitCanvasToSlice(slice);
 					}
 				}
-			}
-			int rect[4] = { slice.X, slice.Y, slice.W, slice.H };
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::DragInt4("##rect", rect, 1, 0, 65535, "%d")) {
-				slice.X = std::clamp(rect[0], 0, std::max(0, m_TexWidth - 1));
-				slice.Y = std::clamp(rect[1], 0, std::max(0, m_TexHeight - 1));
-				slice.W = std::clamp(rect[2], 1, std::max(1, m_TexWidth  - slice.X));
-				slice.H = std::clamp(rect[3], 1, std::max(1, m_TexHeight - slice.Y));
-				m_Dirty = true;
-			}
-			float pivot[2] = { slice.PivotX, slice.PivotY };
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::DragFloat2("##pivot", pivot, 0.01f, 0.0f, 1.0f, "%.2f")) {
-				slice.PivotX = pivot[0];
-				slice.PivotY = pivot[1];
-				m_Dirty = true;
-			}
-			int border[4] = { slice.Border.Left, slice.Border.Bottom, slice.Border.Right, slice.Border.Top };
-			ImGui::SetNextItemWidth(-FLT_MIN);
-			if (ImGui::DragInt4("##border", border, 0.25f, 0, 65535, "%d")) {
-				slice.Border.Left = std::clamp(border[0], 0, slice.W);
-				slice.Border.Right = std::clamp(border[2], 0, slice.W - slice.Border.Left);
-				slice.Border.Top = std::clamp(border[3], 0, slice.H);
-				slice.Border.Bottom = std::clamp(border[1], 0, slice.H - slice.Border.Top);
-				m_Dirty = true;
-			}
-			EditorUI::Tooltip("9-slice border (left, bottom, right, top) in pixels. Sliced and Tiled Images keep it unstretched.");
-			ImGui::EndGroup();
+				ImGui::SameLine();
 
-			ImGui::PopID();
-			ImGui::Separator();
+				ImGui::BeginGroup();
+				char nameBuf[128];
+				std::snprintf(nameBuf, sizeof(nameBuf), "%s", slice.Name.c_str());
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::InputText("##name", nameBuf, sizeof(nameBuf),
+					ImGuiInputTextFlags_EnterReturnsTrue))
+				{
+					const std::string proposed = nameBuf;
+					if (!proposed.empty() && proposed != slice.Name) {
+						// Skip uniqueness if the user kept the same name —
+						// that's a no-op edit. Otherwise re-uniquify against
+						// the rest of the list (excluding this slice).
+						const std::string old = std::move(slice.Name);
+						slice.Name.clear();
+						slice.Name = MakeUniqueName(proposed);
+						m_Dirty = true;
+						if (slice.Name != proposed && slice.Name != old) {
+							FNK_INFO_TAG("SpriteEditor",
+								"Slice name '{}' was taken; renamed to '{}'.", proposed, slice.Name);
+						}
+					}
+				}
+				int rect[4] = { slice.X, slice.Y, slice.W, slice.H };
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::DragInt4("##rect", rect, 1, 0, 65535, "%d")) {
+					slice.X = std::clamp(rect[0], 0, std::max(0, m_TexWidth - 1));
+					slice.Y = std::clamp(rect[1], 0, std::max(0, m_TexHeight - 1));
+					slice.W = std::clamp(rect[2], 1, std::max(1, m_TexWidth  - slice.X));
+					slice.H = std::clamp(rect[3], 1, std::max(1, m_TexHeight - slice.Y));
+					m_Dirty = true;
+				}
+				float pivot[2] = { slice.PivotX, slice.PivotY };
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::DragFloat2("##pivot", pivot, 0.01f, 0.0f, 1.0f, "%.2f")) {
+					slice.PivotX = pivot[0];
+					slice.PivotY = pivot[1];
+					m_Dirty = true;
+				}
+				int border[4] = { slice.Border.Left, slice.Border.Bottom, slice.Border.Right, slice.Border.Top };
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (ImGui::DragInt4("##border", border, 0.25f, 0, 65535, "%d")) {
+					slice.Border.Left = std::clamp(border[0], 0, slice.W);
+					slice.Border.Right = std::clamp(border[2], 0, slice.W - slice.Border.Left);
+					slice.Border.Top = std::clamp(border[3], 0, slice.H);
+					slice.Border.Bottom = std::clamp(border[1], 0, slice.H - slice.Border.Top);
+					m_Dirty = true;
+				}
+				EditorUI::Tooltip("9-slice border (left, bottom, right, top) in pixels. Sliced and Tiled Images keep it unstretched.");
+				ImGui::EndGroup();
+
+				ImGui::PopID();
+				ImGui::Separator();
+			}
 		}
 		ImGui::EndChild();
 
-		const bool canDelete = !m_Selection.empty();
+		const bool canDelete = !m_Selection.Empty();
 		if (!canDelete) ImGui::BeginDisabled();
 		if (EditorUI::Button("Delete Selected", EditorUI::ButtonVariant::Danger, ImVec2(-FLT_MIN, 0.0f))) {
 			DeleteSelected();
@@ -756,7 +759,7 @@ namespace Funke {
 		if (!keepExisting) m_Slices.clear();
 		SpriteSlicing::ByGridSize(m_Slices, std::filesystem::path(m_AssetPath).stem().string(),
 			m_TexWidth, m_TexHeight, cellW, cellH, padX, padY, offsetX, offsetY);
-		m_Selection.clear();
+		m_Selection.Clear();
 		m_Dirty = true;
 	}
 
@@ -769,7 +772,7 @@ namespace Funke {
 			return;
 		}
 		m_Slices = std::move(slices);
-		m_Selection.clear();
+		m_Selection.Clear();
 		m_Dirty = true;
 	}
 
@@ -778,7 +781,7 @@ namespace Funke {
 		if (!keepExisting) m_Slices.clear();
 		SpriteSlicing::ByAlpha(m_Slices, std::filesystem::path(m_AssetPath).stem().string(),
 			m_Preview->Pixels->Pixels, m_TexWidth, m_TexHeight, alphaThreshold, minSize);
-		m_Selection.clear();
+		m_Selection.Clear();
 		m_Dirty = true;
 	}
 
@@ -847,8 +850,8 @@ namespace Funke {
 		// Handle hit-tests first on the primary-selected slice — its
 		// handles take priority over neighbour bodies so the user can
 		// shrink one slice into another's bounds.
-		if (!m_Selection.empty()) {
-			const int idx = m_Selection.front();
+		if (!m_Selection.Empty()) {
+			const int idx = m_Selection.Primary();
 			if (idx >= 0 && idx < static_cast<int>(m_Slices.size())) {
 				const SpriteSlice& s = m_Slices[idx];
 				const Handle h = HitRectHandle(s.X, s.Y, s.W, s.H, mouseTexPx);
@@ -881,60 +884,21 @@ namespace Funke {
 		return SpriteSlicing::MakeUniqueName(m_Slices, std::move(baseName));
 	}
 
-	void SpriteEditorPanel::AppendUniqueSlice(SpriteSlice slice) {
-		if (slice.Name.empty()) slice.Name = "slice";
-		slice.Name = MakeUniqueName(std::move(slice.Name));
-		m_Slices.push_back(std::move(slice));
-	}
-
 	void SpriteEditorPanel::DeleteSelected() {
-		if (m_Selection.empty()) return;
-		std::vector<int> sorted = m_Selection;
-		std::sort(sorted.begin(), sorted.end(), std::greater<int>());
-		for (int idx : sorted) {
-			if (idx >= 0 && idx < static_cast<int>(m_Slices.size())) {
-				m_Slices.erase(m_Slices.begin() + idx);
-			}
-		}
-		m_Selection.clear();
+		if (m_Selection.Empty()) return;
+		m_Selection.DeleteFrom(m_Slices);
 		m_Dirty = true;
 	}
 
 	void SpriteEditorPanel::DuplicateSelected() {
-		if (m_Selection.empty()) return;
-		std::vector<int> newIndices;
-		newIndices.reserve(m_Selection.size());
-		for (int idx : m_Selection) {
-			if (idx < 0 || idx >= static_cast<int>(m_Slices.size())) continue;
-			SpriteSlice copy = m_Slices[idx];
-			copy.X = std::clamp(copy.X + 1, 0, std::max(0, m_TexWidth  - copy.W));
-			copy.Y = std::clamp(copy.Y + 1, 0, std::max(0, m_TexHeight - copy.H));
-			AppendUniqueSlice(std::move(copy));
-			newIndices.push_back(static_cast<int>(m_Slices.size() - 1));
-		}
-		m_Selection = std::move(newIndices);
+		if (m_Selection.Empty()) return;
+		m_Selection.Duplicate(m_Slices, m_TexWidth, m_TexHeight);
 		m_Dirty = true;
 	}
 
 	void SpriteEditorPanel::SelectOnly(int index) {
-		m_Selection.clear();
-		if (index >= 0 && index < static_cast<int>(m_Slices.size())) {
-			m_Selection.push_back(index);
-		}
-	}
-
-	void SpriteEditorPanel::ToggleSelected(int index) {
-		auto it = std::find(m_Selection.begin(), m_Selection.end(), index);
-		if (it == m_Selection.end()) {
-			m_Selection.push_back(index);
-		}
-		else {
-			m_Selection.erase(it);
-		}
-	}
-
-	bool SpriteEditorPanel::IsSelected(int index) const {
-		return std::find(m_Selection.begin(), m_Selection.end(), index) != m_Selection.end();
+		m_Selection.Clear();
+		if (index >= 0 && index < static_cast<int>(m_Slices.size())) m_Selection.Toggle(index);
 	}
 
 	// ─────────────────────────────────────────────────────────────────────
@@ -959,7 +923,7 @@ namespace Funke {
 		if (m_AssetPath.empty()) return;
 		const TextureMeta meta = AssetRegistry::ReadTextureMeta(m_AssetPath);
 		m_Slices = meta.Sprites;
-		m_Selection.clear();
+		m_Selection.Clear();
 		m_Dirty = false;
 	}
 

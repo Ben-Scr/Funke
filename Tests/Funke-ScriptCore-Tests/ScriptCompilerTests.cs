@@ -152,6 +152,47 @@ namespace Funke.Tests
         }
 
         [Fact]
+        public void FastPathReportsFunkeAnalyzerWarnings()
+        {
+            string? analyzer = FindFunkeAnalyzer();
+            Assert.True(analyzer != null, "Funke-ScriptCore.Analyzers.dll was not built next to Funke-ScriptCore.dll");
+            CreateProject(extraItems: $"<Reference Include=\"Funke-ScriptCore\"><HintPath>{typeof(Entity).Assembly.Location}</HintPath></Reference>"
+                + $"<Analyzer Include=\"{analyzer}\" />");
+            WriteScript("Mover.cs", "public class Mover : Funke.EntityScript\n{\n    void Update() { }\n}");
+            WriteScript("Other.cs", "public class Other : Funke.EntityScript { }");
+            var warned = Compile();
+            AssertStatus("compiled", warned);
+            Assert.Contains("Mover.cs(3,10): warning FNK1001", warned.Diagnostics);
+
+            // Only changed files are analyzed again; the unchanged file keeps its cached warning.
+            WriteScript("Other.cs", "public class Other : Funke.EntityScript { public int Count; }");
+            var cached = Compile(changedPaths: new[] { Path.Combine(m_Root, "Assets", "Other.cs") });
+            AssertStatus("compiled", cached);
+            Assert.Contains("Mover.cs(3,10): warning FNK1001", cached.Diagnostics);
+
+            WriteScript("Mover.cs", "public class Mover : Funke.EntityScript\n{\n    public override void OnUpdate() { }\n}");
+            var clean = Compile();
+            AssertStatus("compiled", clean);
+            Assert.DoesNotContain("FNK", clean.Diagnostics ?? "");
+        }
+
+        // The analyzer is built into ScriptCore's own output folder, not copied to this test's output.
+        static string? FindFunkeAnalyzer()
+        {
+            for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
+            {
+                if (!File.Exists(Path.Combine(directory.FullName, "Funke.sln"))) continue;
+                foreach (string configuration in new[] { "Release", "Debug", "Dist" })
+                {
+                    string candidate = Path.Combine(directory.FullName, "bin", configuration + "-windows-x86_64", "Funke-ScriptCore", "Funke-ScriptCore.Analyzers.dll");
+                    if (File.Exists(candidate)) return candidate;
+                }
+                return null;
+            }
+            return null;
+        }
+
+        [Fact]
         public void WarningsCarryLocationsAndAreClearedByACleanBuild()
         {
             CreateProject();

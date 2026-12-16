@@ -8,7 +8,7 @@
 
 namespace Funke::Hash {
 
-	// Portable SHA-256 on every platform. Returns false (with outError) only when the file can't be read.
+	// Streaming SHA-256 with a portable fallback. Returns false (with outError) only when the file can't be read.
 	FUNKE_API bool Sha256OfFile(const std::filesystem::path& filePath,
 		std::string& outHexLower,
 		std::string& outError);

@@ -251,6 +251,18 @@ TEST_CASE("RunAutomation pulls its flags out of the command line") {
 	CHECK(flagAfterFlag.Background);
 }
 
+TEST_CASE("RunAutomation distinguishes composition, cancellation and committed text") {
+	RunAutomation::Script script;
+	std::string error;
+	REQUIRE(RunAutomation::ParseScript(R"({"steps":[
+		{"frame":1,"preedit":"東"},{"frame":2,"preedit":""},{"frame":3,"text":"東京"}]})", script, error));
+	REQUIRE(script.Steps.size() == 3);
+	CHECK(script.Steps[0].Type == RunAutomation::Step::Kind::Preedit);
+	CHECK(script.Steps[1].Text.empty());
+	CHECK(script.Steps[2].Type == RunAutomation::Step::Kind::Text);
+	CHECK_FALSE(RunAutomation::ParseScript(R"({"steps":[{"frame":1,"preedit":3}]})", script, error));
+}
+
 TEST_CASE("RunAutomation validates wheel UTF8 and named synthetic gamepad input") {
 	RunAutomation::Script script;
 	std::string error;

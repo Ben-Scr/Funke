@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/Export.hpp"
 #include "Scene/EntityHandle.hpp"
+#include <glm/mat4x4.hpp>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -9,6 +10,15 @@ namespace Funke {
 	class Scene;
 	struct Instance44;
 	struct TextDrawCmd;
+	struct ScreenOverlay;
+
+	// One entry per visible output pass, back to front. The viewport uses window pixels.
+	struct OverlayPresentation {
+		ScreenOverlay* Layer;
+		glm::mat4 CanvasToClip;
+		uint64_t Camera;
+		int X, Y, Width, Height;
+	};
 
 	struct ScreenInput {
 		float Width, Height, X, Y, Wheel, Seconds;
@@ -24,6 +34,8 @@ namespace Funke {
 
 	// Main thread. The owner detaches before scene destruction or package unload.
 	struct ScreenOverlay {
+		using PresentationCallback = void (*)(std::span<const OverlayPresentation>);
+		FUNKE_API static void SetPresentationCallback(PresentationCallback callback);
 		FUNKE_API static bool Attach(const Scene& scene, ScreenOverlay& overlay);
 		FUNKE_API static void Detach(const Scene& scene, ScreenOverlay& overlay);
 		FUNKE_API static ScreenOverlay* Find(const Scene& scene, EntityHandle root = entt::null);

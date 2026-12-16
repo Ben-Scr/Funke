@@ -32,5 +32,7 @@ namespace Funke::Cli {
 	int RunEditor(Args& args);
 	int RunMcp(Args& args);
 	int RunTest(Args& args);
+	int RunApi(Args& args);
+	int RunSchema(Args& args);
 
 } // namespace Funke::Cli

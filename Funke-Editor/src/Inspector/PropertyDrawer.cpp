@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Physics/PhysicsLayers.hpp"
 #include "Inspector/PropertyDrawer.hpp"
 #include "Inspector/ListSelectionCache.hpp"
@@ -314,7 +315,7 @@ namespace Funke::PropertyDrawer {
 				ImGui::EndDisabled();
 			}
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-				ImGui::SetTooltip("%s", enabled ? "Select in Asset Browser" : "No asset selected");
+				EditorRuntime::ShowTooltip(enabled ? "Select in Asset Browser" : "No asset selected");
 			}
 			return clicked && enabled;
 		}
@@ -371,7 +372,7 @@ namespace Funke::PropertyDrawer {
 				kind == AssetKind::Shader ? ImGuiDragDropFlags_AcceptBeforeDelivery : 0)) {
 				const uint64_t assetId = ResolveDroppedAssetId(payload);
 				if (kind == AssetKind::Shader && (assetId == 0 || AssetRegistry::GetKind(assetId) != AssetKind::Shader)) {
-					ImGui::SetTooltip("Shader slots require a .wgsl file. Other shader sources must be ported to WGSL first.");
+					EditorRuntime::ShowTooltip("Shader slots require a .wgsl file. Other shader sources must be ported to WGSL first.");
 					if (payload->IsDelivery()) FNK_CORE_WARN_TAG("Inspector", "Shader assignment rejected: select a .wgsl file; other shader sources must be ported to WGSL first.");
 					return false;
 				}
@@ -1499,7 +1500,7 @@ namespace Funke::PropertyDrawer {
 				if (ImGui::InputText("##v", buffer.data(), buffer.size())) { item.StringValue = buffer.data(); changed = true; }
 				if (hasNullCharacter) {
 					ImGui::EndDisabled();
-					if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Text contains a null character; the stored value is preserved.");
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) EditorRuntime::ShowTooltip("Text contains a null character; the stored value is preserved.");
 				}
 				break;
 			}
@@ -1760,7 +1761,7 @@ namespace Funke::PropertyDrawer {
 							bool subTrunc = false;
 							const std::string subLbl = ImGuiUtils::Ellipsize(f.DisplayName, labelColW - style.ItemSpacing.x, &subTrunc);
 							ImGui::TextUnformatted(subLbl.c_str());
-							if (subTrunc && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", f.DisplayName.c_str());
+							if (subTrunc && ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(f.DisplayName.c_str());
 							ImGui::SameLine(0.0f, std::max(style.ItemSpacing.x, labelColW - ImGui::CalcTextSize(subLbl.c_str()).x));
 							const float subWidth = std::max(40.0f, ImGui::GetContentRegionAvail().x - 6.0f);
 							if (DrawListItemValue(f.Type, subMeta, item.ListValue[k], rowKey + "." + f.Name, subWidth))
@@ -1881,12 +1882,12 @@ namespace Funke::PropertyDrawer {
 				items.push_back(std::move(blank));
 				changed = true;
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Add item");
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Add item");
 			ImGui::SameLine();
 			const bool hasSelection = !sel.Selected.empty();
 			const bool removeClicked = IconButton("##listRemove", "minus", footerBtn, hasSelection);
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-				ImGui::SetTooltip(hasSelection ? "Remove selected" : "Remove selected (select rows first)");
+				EditorRuntime::ShowTooltip(hasSelection ? "Remove selected" : "Remove selected (select rows first)");
 			}
 			if (removeClicked) {
 				std::vector<int> indices(sel.Selected.begin(), sel.Selected.end());
@@ -1965,7 +1966,7 @@ namespace Funke::PropertyDrawer {
 						}
 						ImGui::SameLine();
 						if (IconButton("##remove", "minus", buttonSize, true)) remove = static_cast<int>(i);
-						if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove inner list");
+						if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Remove inner list");
 						if (!rowNull) {
 							PropertyValue inner;
 							inner.Type = PropertyType::List;
@@ -2020,7 +2021,7 @@ namespace Funke::PropertyDrawer {
 						}
 						ImGui::SameLine();
 						if (IconButton("##remove", "minus", buttonSize, true)) remove = static_cast<int>(i);
-						if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove entry");
+						if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Remove entry");
 						if (hasNullCharacter) ImGui::TextDisabled("Key contains a null character; text editing is unavailable.");
 					}
 					ImGui::PopID();
@@ -2049,7 +2050,7 @@ namespace Funke::PropertyDrawer {
 					}
 					changed = true;
 				}
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip(d.Type == PropertyType::NestedList ? "Add inner list" : "Add entry");
+				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(d.Type == PropertyType::NestedList ? "Add inner list" : "Add entry");
 			}
 			EditorUI::EndFoldout();
 			ImGui::PopID();
@@ -2103,7 +2104,7 @@ namespace Funke::PropertyDrawer {
 				if (ImGui::Button("Remove", ImVec2(deleteButtonWidth, 0.0f))) {
 					removeIndex = static_cast<int>(i);
 				}
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove this entry");
+				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Remove this entry");
 				ImGui::PopID();
 			}
 
@@ -2265,7 +2266,7 @@ namespace Funke::PropertyDrawer {
 
 		// Tooltip (rendered after the row so the rect is captured).
 		if (!d.Metadata.Tooltip.empty() && ImGui::IsItemHovered()) {
-			ImGui::SetTooltip("%s", d.Metadata.Tooltip.c_str());
+			EditorRuntime::ShowTooltip(d.Metadata.Tooltip.c_str());
 		}
 
 		if (!d.VariantBranches.empty() && !entities.empty()) {

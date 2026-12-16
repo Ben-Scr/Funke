@@ -1,4 +1,5 @@
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Components/Audio/AudioSourceComponent.hpp"
 #include "Core/Application.hpp"
 #include "Core/EngineModules.hpp"
@@ -179,7 +180,7 @@ namespace Funke {
 				for (const EditorRestart::Reason& reason : EditorRestart::GetPending()) {
 					reasons += (reasons.empty() ? "" : "\n") + reason.Text;
 				}
-				ImGui::SetTooltip("%s", reasons.c_str());
+				EditorRuntime::ShowTooltip(reasons.c_str());
 			}
 			ImGui::EndMenu();
 		}
@@ -571,27 +572,27 @@ namespace Funke {
 				ImGui::EndDisabled();
 			}
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-				ImGui::SetTooltip("Play (Enter playmode)");
+				EditorRuntime::ShowTooltip("Play (Enter playmode)");
 			}
 		}
 		else {
 			if (IconButton("##Stop", "stop", iconSize, btnSize, /*accent=*/true)) {
 				RequestPlayModeStop();
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stop (exit playmode)");
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Stop (exit playmode)");
 
 			ImGui::SameLine();
 			if (isPaused) {
 				if (IconButton("##Continue", "play", iconSize, btnSize)) {
 					SetPlayModePaused(false);
 				}
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Continue");
+				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Continue");
 			}
 			else {
 				if (IconButton("##Pause", "pause", iconSize, btnSize)) {
 					SetPlayModePaused(true);
 				}
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Pause");
+				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Pause");
 			}
 
 			ImGui::SameLine();
@@ -599,7 +600,7 @@ namespace Funke {
 				ApplicationEditorAccess::SetPlaymodePaused(false);
 				m_StepFrames = 2;
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Step (advance one frame)");
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Step (advance one frame)");
 		}
 
 		// Disabled mid-build to avoid racing the file-copy step that touches the runtime binary.
@@ -624,13 +625,13 @@ namespace Funke {
 		ImGui::PopStyleVar(3);
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
 			if (m_BuildState > 0)
-				ImGui::SetTooltip("Launch Standalone (disabled — build in progress)");
+				EditorRuntime::ShowTooltip("Launch Standalone (disabled — build in progress)");
 			else if (m_ReserializeState > 0)
-				ImGui::SetTooltip("Launch Standalone (disabled — asset reserialization in progress)");
+				EditorRuntime::ShowTooltip("Launch Standalone (disabled — asset reserialization in progress)");
 			else if (!ProjectManager::GetCurrentProject())
-				ImGui::SetTooltip("Launch Standalone (disabled — no project loaded)");
+				EditorRuntime::ShowTooltip("Launch Standalone (disabled — no project loaded)");
 			else
-				ImGui::SetTooltip(
+				EditorRuntime::ShowTooltip(
 					"Launches the game in\n"
 					"a separate window.");
 		}

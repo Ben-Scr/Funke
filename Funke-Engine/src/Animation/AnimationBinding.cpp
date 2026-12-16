@@ -300,7 +300,7 @@ namespace Funke {
 		return BlendAnimationRotation(value, to, weight, representation, RotationInterpolation::Quaternion);
 	}
 
-	Entity ResolveAnimationPath(Entity root, std::string_view path) {
+	static Entity ResolvePathImpl(Entity root, std::string_view path, Detail::AnimationBindingIndex* index) {
 		Entity current = root;
 		while (!path.empty() && current.IsValid()) {
 			const size_t slash = path.find('/');
@@ -310,16 +310,45 @@ namespace Funke {
 
 			Entity next = Entity::Null;
 			Scene* scene = current.GetScene();
-			for (EntityHandle child : current.GetChildren()) {
+			const auto children = current.GetChildren();
+			// Don't build a whole name table to resolve a couple of tracks near the start of a wide parent.
+			auto* siblings = index && scene && children.size() >= 16 ? &index->Children[current.GetHandle()] : nullptr;
+			if (siblings && siblings->Scanned >= children.size()) {
+				auto& names = siblings->Names;
+				if (!siblings->Indexed) {
+					siblings->Indexed = true;
+					names.reserve(children.size());
+					for (EntityHandle child : children) {
+						if (const auto* named = scene->GetRegistry().try_get<NameComponent>(child))
+							names.try_emplace(named->Name, child); // First matching sibling wins.
+					}
+				}
+				const auto found = names.find(std::string(name));
+				if (found == names.end()) return Entity::Null;
+				current = scene->GetEntity(found->second);
+				continue;
+			}
+			size_t scanned = 0;
+			for (EntityHandle child : children) {
+				++scanned;
 				const NameComponent* childName = scene ? scene->GetRegistry().try_get<NameComponent>(child) : nullptr;
 				if (childName && childName->Name == name) {
 					next = scene->GetEntity(child);
 					break;
 				}
 			}
+			if (siblings) siblings->Scanned += scanned;
 			current = next;
 		}
 		return current;
+	}
+
+	Entity ResolveAnimationPath(Entity root, std::string_view path) {
+		return ResolvePathImpl(root, path, nullptr);
+	}
+
+	Entity Detail::AnimationBindingIndex::ResolvePath(Entity root, std::string_view path) {
+		return ResolvePathImpl(root, path, this);
 	}
 
 	std::string MakeAnimationPath(Entity root, Entity target) {
@@ -346,10 +375,15 @@ namespace Funke {
 	}
 
 	int AnimationTargetSet::Resolve(Scene& scene, Entity root, const AnimationTrack& track, int& outChannel, std::string& outError) {
+		return Resolve(scene, root, track, outChannel, outError, nullptr);
+	}
+
+	int AnimationTargetSet::Resolve(Scene& scene, Entity root, const AnimationTrack& track, int& outChannel, std::string& outError,
+		Detail::AnimationBindingIndex* index) {
 		AnimationPropertyPath path = ParseAnimationProperty(track.Property);
 		outChannel = path.Channel;
 
-		Entity entity = ResolveAnimationPath(root, track.Path);
+		Entity entity = ResolvePathImpl(root, track.Path, index);
 		if (!entity.IsValid()) {
 			outError = "no child entity '" + track.Path + "'";
 			return -1;
@@ -359,13 +393,24 @@ namespace Funke {
 		// An exact nested scalar name wins over interpreting its last segment as a vector channel.
 		if (info && FindDescriptor(*info, track.Property)) { path.Base = track.Property; path.Channel = -1; outChannel = -1; }
 
-		for (size_t i = 0; i < m_Targets.size(); ++i) {
-			const AnimationTarget& t = m_Targets[i];
-			if (t.RegistryGeneration == SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration() && t.EntityId == handle && t.Component == track.Component && EqualsIgnoreCase(t.Property, path.Base)) return static_cast<int>(i);
+		const auto generation = SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration();
+		const auto matches = [&](size_t i) {
+			const auto& target = m_Targets[i];
+			return target.RegistryGeneration == generation && target.EntityId == handle
+				&& target.Component == track.Component && EqualsIgnoreCase(target.Property, path.Base);
+		};
+		if (index) {
+			const auto [first, last] = index->Targets.equal_range(handle);
+			for (auto it = first; it != last; ++it)
+				if (matches(it->second)) return static_cast<int>(it->second);
+		}
+		else {
+			for (size_t i = 0; i < m_Targets.size(); ++i)
+				if (matches(i)) return static_cast<int>(i);
 		}
 
 		AnimationTarget target;
-		target.RegistryGeneration = SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration();
+		target.RegistryGeneration = generation;
 		target.EntityId = handle;
 		target.Component = track.Component;
 		target.Property = path.Base;
@@ -410,6 +455,7 @@ namespace Funke {
 			target.HasCached = true;
 		}
 
+		if (index) index->Targets.emplace(handle, m_Targets.size());
 		m_Targets.push_back(std::move(target));
 		return static_cast<int>(m_Targets.size()) - 1;
 	}

@@ -72,6 +72,28 @@ TEST_CASE("ImageProcessing::Resize keeps pixel art crisp on integer upscales") {
 	CHECK(PixelAt(*out, 2, 0)[2] == 255);
 }
 
+TEST_CASE("ImageProcessing::Resize clears hidden RGB and preserves low alpha at integral scales") {
+	const ImageData source(1, 2, std::vector<unsigned char>{ 99, 34, 41, 0, 73, 21, 255, 1 });
+	for (int scale : { 1, 3 }) {
+		auto image = ImageProcessing::Resize(source, scale, 2 * scale);
+		REQUIRE(image);
+		for (int y = 0; y < image->Height; ++y) {
+			for (int x = 0; x < image->Width; ++x) {
+				const auto* p = PixelAt(*image, x, y);
+				for (int c = 0; c < 4; ++c) CHECK(p[c] == (y < scale ? 0 : source.Pixels[4 + c]));
+			}
+		}
+	}
+}
+
+TEST_CASE("ImageProcessing::Resize reuses fractional boundary rows without blending hidden colors") {
+	const ImageData source(1, 3, std::vector<unsigned char>{ 255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 255 });
+	auto image = ImageProcessing::Resize(source, 1, 2);
+	REQUIRE(image);
+	const std::vector<unsigned char> expected{ 255, 0, 0, 170, 0, 0, 255, 170 };
+	CHECK(image->OwnedPixels == expected);
+}
+
 TEST_CASE("ImageProcessing::FitSquare letterboxes without distorting") {
 	const ImageData wide = MakeSolid(64, 32, 10, 20, 30, 255);
 	std::unique_ptr<ImageData> out = ImageProcessing::FitSquare(wide, 16);

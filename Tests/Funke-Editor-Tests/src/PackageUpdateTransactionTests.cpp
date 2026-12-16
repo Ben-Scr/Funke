@@ -309,3 +309,19 @@ TEST_CASE("Package update skips keeping build outputs over the size limit") {
 	REQUIRE(transaction.Rollback(error));
 	CHECK(fixture.Read(".funke/build/out/large.bin") == "changed");
 }
+
+TEST_CASE("Package rollback distinguishes identical filenames in different output directories") {
+	UpdateFixture fixture;
+	fixture.Write("out/first/library.dat", "one");
+	fixture.Write("out/second/library.dat", "two");
+	Funke::PackageUpdateTransaction transaction(fixture.Packages, fixture.Backups);
+	REQUIRE(transaction.CaptureDirectory(fixture.Root / "out", 1024));
+	fs::remove(fixture.Root / "out/first/library.dat");
+	fixture.Write("out/second/library.dat", "changed");
+	fixture.Write("out/third/library.dat", "new");
+	std::string error;
+	REQUIRE(transaction.Rollback(error));
+	CHECK(fixture.Read("out/first/library.dat") == "one");
+	CHECK(fixture.Read("out/second/library.dat") == "two");
+	CHECK_FALSE(fs::exists(fixture.Root / "out/third/library.dat"));
+}

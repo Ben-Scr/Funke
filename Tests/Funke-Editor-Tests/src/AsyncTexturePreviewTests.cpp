@@ -269,6 +269,24 @@ TEST_CASE("Texture preview thumbnail reduction preserves the native pixel grid a
 			CHECK(result.Image->Pixels[(y * result.Image->Width + x) * 4 + c] == source[(y * scale * 16 + x * scale) * 4 + c]);
 }
 
+TEST_CASE("Smooth preview queue reports native dimensions and shares fractional source pixels") {
+	PreviewDecodeQueue queue([](const std::string&) {
+		return std::make_unique<ImageData>(3, 1, std::vector<unsigned char>{
+			255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255 });
+	});
+	auto request = std::make_shared<TexturePreview>("stripe", Filter::Bilinear, false, 2);
+	queue.Enqueue(request, false);
+	PreviewDecodeQueue::Result result;
+	REQUIRE(WaitResult(queue, result));
+	REQUIRE(result.Image);
+	CHECK(result.SourceWidth == 3);
+	CHECK(result.SourceHeight == 1);
+	CHECK(result.Image->Width == 2);
+	CHECK(result.Image->Height == 1);
+	const std::vector<unsigned char> expected{ 170, 85, 0, 255, 0, 85, 170, 255 };
+	CHECK(result.Image->OwnedPixels == expected);
+}
+
 TEST_CASE("Texture preview smooth thumbnails avoid transparent color fringes while sprite pixels stay native") {
 	bool keepPixels = false;
 	SUBCASE("Smooth thumbnail") {}

@@ -18,6 +18,7 @@ The user writes German; reason and reply in English anyway (saves tokens). Keep 
 | `packages/` | Engine packages (`funke-package.lua`) |
 | `premake5.lua`, `*/premake5.lua`, `Dependencies.lua` | Project generation; `.vcxproj` files are generated and git-ignored |
 | `Github-Docs/Documentation/` | User docs; `CHANGELOG.md` for user-visible changes |
+| `Skills/` | Agent skills, source of truth (installed into `.claude/skills` and `.agents/skills` by `scripts\dev\SyncSkills.ps1`) |
 
 ## Inner loop — use these, not raw MSBuild
 
@@ -67,4 +68,17 @@ Commit only when asked. Author and committer are both `Ben-Scr <180831368+Ben-Sc
 
 ## Skills
 
-`.claude/skills/` (mirrored in `.agents/skills/`) covers engine work (`funke-add-component`, `funke-serialize-field`, `funke-add-system`, `funke-scene-workflow`, `funke-engine-scripting`, `funke-rendering`, `funke-add-editor-panel`, `funke-add-profiler`, `funke-debug`, `funke-code-style`, `funke-author-package`, `funke-inspector-ruleset`, `funke-build-engine`) and game-making with Funke (`funke-make-a-game` is the entry point, incl. pre-production and Data Assets; art, pixel art and UI art: `funke-game-art`; phone apps that aren't games: `funke-make-a-mobile-app`). Keep both mirrors identical: `scripts\dev\SyncSkills.ps1`.
+**`Skills/` is the source of truth.** Edit skills there, then run `scripts\dev\SyncSkills.ps1`, which installs every folder with a `SKILL.md` flat into `.claude/skills/` and `.agents/skills/` and removes installed skills that no longer exist in `Skills/` (`-Check` only reports). Never edit the installed copies. Skill names are unique across the whole tree.
+
+| Branch | Covers | Entry point |
+|---|---|---|
+| `Skills/funke/engine/` | engine work: components, systems, serialization, scene workflow, engine scripting, rendering, editor panels, profiler, debugging, code and comment style, packages, building | `funke-build-engine`, `funke-code-style` |
+| `Skills/funke/game/` | making a game or phone app with Funke: briefs, scenes and prefabs, Data Assets, UI, art | `funke-make-a-game` |
+| `Skills/funke/project/` | project files, assets, building and shipping, file formats, troubleshooting | `funke-authoring-files`, `funke-troubleshooting` |
+| `Skills/funke/scripting/` | the C# game API: what exists and what does not | `funke-scripting-guide` |
+| `Skills/funke/native/` | native C++ game scripts; performance-critical game code goes here | `funke-native-performance` |
+| `Skills/funke/shaders/` | WGSL shaders and materials | `funke-shader-authoring` |
+| `Skills/funke/cli/` | the `funke` command line, editor bridge, automated runs and tests | `funke-cli` |
+| `Skills/funke/packages/` | optional packages (tween, tile maps, audio mixer, navigation, networking) | `funke-packages-guide` |
+| `Skills/funke/bolt/` | the Bolt script language | `funke-bolt-scripting` |
+| `Skills/game-development/` | engine-neutral game craft: design, art, animation, UI, audio, testing | `game-dev-guide` |

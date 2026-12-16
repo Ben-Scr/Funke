@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 
 #include "Editor/FunkePackageInstaller.hpp"
+#include "Editor/PackageManifestIndex.hpp"
 #include "Core/EngineModules.hpp"
 #include "Project/FunkeProject.hpp"
 
@@ -321,4 +322,35 @@ TEST_CASE("Package resolver conversion preserves project overrides and duplicate
 	REQUIRE(duplicates.size() == 2);
 	const auto resolution = Funke::ResolvePackages(duplicates, { "Game.Shared" }, Funke::GetEngineCompatibilityVersion());
 	CHECK_FALSE(resolution.GetMessages("Game.Shared").empty());
+}
+
+TEST_CASE("Module labels follow project overrides, selection changes and manifest replacement") {
+	using namespace Funke;
+	FunkePackageManifest engine;
+	engine.Name = "Game.Base";
+	engine.IsEngine = true;
+	engine.Modules = { "Funke.2D" };
+	auto local = engine;
+	local.IsEngine = false;
+	local.Modules = { "Funke.3D" };
+	FunkePackageManifest top;
+	top.Name = "Game.Top";
+	top.Dependencies.push_back({ "Game.Base" });
+
+	PackageManifestIndex index;
+	index.Reset({ engine, local, top });
+	REQUIRE(index.Find("Game.Base"));
+	CHECK(index.Find("Game.Base")->IsEngine);
+	CHECK_FALSE(index.Find("Game.Absent"));
+	index.UpdateInstalled({ "Game.Top", "Game.Base" });
+	CHECK(index.DependentNames("Funke.2D").empty());
+	CHECK(index.DependentNames("Funke.3D") == "Game.Top, Game.Base");
+	index.UpdateInstalled({ "Game.Top" });
+	CHECK(index.DependentNames("Funke.3D") == "Game.Top");
+	index.Reset({ engine, top });
+	index.UpdateInstalled({ "Game.Top" });
+	CHECK(index.DependentNames("Funke.3D").empty());
+	CHECK(index.DependentNames("Funke.2D") == "Game.Top");
+	index.UpdateInstalled({});
+	CHECK(index.DependentNames("Funke.2D").empty());
 }

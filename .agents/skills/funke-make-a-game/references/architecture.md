@@ -211,7 +211,7 @@ Entity.AddNativeComponent<Velocity>();
 ref var v = ref Entity.GetNativeComponent<Velocity>();  // ref into storage; Unsafe.IsNullRef(ref v) if missing
 v.Value *= 1f - v.Drag * Time.DeltaTime;
 bool has = Entity.HasNativeComponent<Velocity>(); Entity.RemoveNativeComponent<Velocity>();
-foreach (ref var vel in Scene.QueryRef<Velocity>()) vel.Value *= 0.99f;   // many entities, in place (funke-game-scripting)
+foreach (ref var vel in Scene.QueryRef<Velocity>()) vel.Value *= 0.99f;   // many entities, in place (funke-scripting-guide)
 ```
 - Fields: `bool`, integer types, `float`, `double`, enums and structs made of those (e.g. `Vector2`, `Vector3`). No `string`, `Entity`, arrays or references — the struct is silently skipped.
 - Listed under **Native Components (C#)**; serialized as raw bytes. Only **append** fields later — reordering or inserting shifts saved data.

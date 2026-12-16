@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/EditorTheme.hpp"
 #include <imgui.h>
 #include <algorithm>
@@ -27,7 +28,7 @@ namespace Funke::ReorderUI {
 		const bool active = ImGui::IsItemActive();
 		DrawGripOnLastItem(ImGui::GetColorU32(active || hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled));
 		if (hovered || active) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-		if (hovered && !active) ImGui::SetTooltip("%s", tooltip);
+		if (hovered && !active) EditorRuntime::ShowTooltip(tooltip);
 	}
 
 	// Apply after all panels so target widgets cannot replace the drag cursor.

@@ -1,4 +1,5 @@
 #include "Systems/LauncherLayer.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/LauncherUI.hpp"
 #include "Gui/ImGuiDialog.hpp"
 #include "Localization/Localization.hpp"
@@ -167,12 +168,12 @@ namespace Funke {
 				sizeof(m_SettingsLocationBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
 			if (ImGui::IsItemEdited()) m_SettingsLocationDirty = true;
 			if (submitted || ImGui::IsItemDeactivatedAfterEdit()) SaveProjectDefaults();
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", currentLine.c_str());
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(currentLine.c_str());
 			ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
 			if (Icons::IconButton("##BrowseDefaultLocation", Icons::Type::OpenFolder, ImVec2(folderW, folderW))) {
 				BrowseForDefaultProjectsLocation();
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", FNK_TR("launcher.settings.browse").c_str());
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(FNK_TR("launcher.settings.browse").c_str());
 		}
 		EndFormRow();
 

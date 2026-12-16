@@ -56,3 +56,53 @@ TEST_CASE("SpriteSlicing alpha finds each opaque island") {
 	CHECK(slices[1].Y == 2);
 	CHECK(slices[1].H == 2);
 }
+
+TEST_CASE("Sprite selection duplicates in click order and compacts sparse deletions") {
+	std::vector<SpriteSlice> slices;
+	REQUIRE(SpriteSlicing::ByGridSize(slices, "tile", 64, 16, 16, 16) == 4);
+	slices[1].Name = "tile_0_2";
+	SpriteSlicing::Selection selection;
+	selection.Toggle(1);
+	selection.Toggle(3);
+	selection.Toggle(0);
+	selection.Toggle(1);
+	CHECK(selection.Primary() == 3);
+	CHECK_FALSE(selection.Contains(1));
+	selection.Duplicate(slices, 64, 16);
+	REQUIRE(slices.size() == 6);
+	CHECK(slices[4].Name == "tile_3_2");
+	CHECK(slices[4].X == 48);
+	CHECK(slices[5].Name == "tile_0_3");
+	CHECK(slices[5].X == 1);
+	CHECK(slices[5].Y == 0);
+	CHECK(selection.Primary() == 4);
+	CHECK(selection.Contains(5));
+	CHECK_FALSE(selection.Contains(3));
+
+	selection.Toggle(1);
+	selection.Toggle(4);
+	selection.DeleteFrom(slices);
+	REQUIRE(slices.size() == 4);
+	CHECK(slices[1].Name == "tile_2");
+	CHECK(slices[3].Name == "tile_3_2");
+	CHECK(selection.Empty());
+	selection.SelectAll(slices.size());
+	CHECK(selection.Primary() == 0);
+	CHECK_FALSE(selection.Contains(4));
+	selection.DeleteFrom(slices);
+	CHECK(slices.empty());
+	CHECK(selection.Empty());
+}
+
+TEST_CASE("Duplicate sprite names share suffixes within one operation") {
+	std::vector<SpriteSlice> slices(3);
+	slices[0].Name = slices[1].Name = "tile";
+	slices[2].Name = "tile_3";
+	SpriteSlicing::Selection selection;
+	selection.SelectAll(slices.size());
+	selection.Duplicate(slices, 16, 16);
+	REQUIRE(slices.size() == 6);
+	CHECK(slices[3].Name == "tile_2");
+	CHECK(slices[4].Name == "tile_4");
+	CHECK(slices[5].Name == "tile_3_2");
+}

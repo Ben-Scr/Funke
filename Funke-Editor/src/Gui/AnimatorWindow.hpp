@@ -2,6 +2,7 @@
 
 #include "Animation/AnimatorController.hpp"
 #include "Gui/AssetSaveDialog.hpp"
+#include "Gui/AnimatorTransitionPairs.hpp"
 #include "Scene/EntityHandle.hpp"
 
 #include <algorithm>
@@ -63,7 +64,7 @@ namespace Funke {
 		glm::vec2 NodePosition(int node) const;
 		void SetNodePosition(int node, const glm::vec2& position);
 		int HitNode(const ImVec2& point) const;
-		int HitTransition(const ImVec2& point) const;
+		int HitTransition(const ImVec2& point);
 		// Screen segment of a transition as drawn (both directions of a pair sit side by side); false if degenerate.
 		bool TransitionSegment(int transition, ImVec2& outFrom, ImVec2& outTo) const;
 		void FrameAll(const ImVec2& canvasSize);
@@ -86,6 +87,7 @@ namespace Funke {
 		uint64_t m_LoadedGuid = 0;
 		std::string m_ControllerName;
 		AnimatorController m_Controller;
+		AnimatorTransitionPairs m_TransitionPairs;
 		std::shared_ptr<const AnimatorController> m_LoadedPtr;
 		bool m_Loaded = false;
 		std::vector<AnimatorController> m_UndoStack;

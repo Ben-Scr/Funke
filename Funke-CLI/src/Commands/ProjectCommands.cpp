@@ -40,6 +40,7 @@ namespace Funke::Cli {
 		const bool noGit = args.Flag("no-git");
 		const bool noCompile = args.Flag("no-compile");
 		const bool noRegister = args.Flag("no-register");
+		const bool noAgentFiles = args.Flag("no-agent-files");
 		std::string error;
 		if (!args.Finish(error)) return Fail(error, k_ExitUsage);
 		if (!name) return Fail("missing project name (funke create <Name>)", k_ExitUsage);
@@ -70,10 +71,15 @@ namespace Funke::Cli {
 			if (!project.Save()) return Fail("could not save project.json");
 		}
 
-		NoteProgress(0.84f, "Preparing package workspace...");
-		const ProjectTooling::RegenerateResult workspace = ProjectTooling::RegeneratePackageWorkspaceForProject(project.RootDirectory);
-		if (!workspace.Succeeded && workspace.ExitCode != -1) {
-			Warn("package workspace generation failed (exit code " + std::to_string(workspace.ExitCode) + "); continuing");
+		if (!noAgentFiles && !ProjectTooling::WriteAgentGuide(project)) Warn("could not write AGENTS.md; continuing");
+
+		// With no packages Premake would generate only an empty utility target.
+		if (!project.Packages.empty()) {
+			NoteProgress(0.84f, "Preparing package workspace...");
+			const ProjectTooling::RegenerateResult workspace = ProjectTooling::RegeneratePackageWorkspaceForProject(project.RootDirectory);
+			if (!workspace.Succeeded && workspace.ExitCode != -1) {
+				Warn("package workspace generation failed (exit code " + std::to_string(workspace.ExitCode) + "); continuing");
+			}
 		}
 
 		bool compiled = false;

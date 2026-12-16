@@ -1,10 +1,10 @@
 # Funke.UI
 
-Funke.UI 0.4 provides retained widget trees for screen HUDs, menus and world-space panels. The native package owns layout, interaction, event buffering, animation and draw commands. The optional managed package supplies the C# builder and reactive view. Existing [entity UI](../Engine-Core/UI-Focus-Order.md) and [world-space canvases](../Engine-Core/World-Space-UI.md) remain available.
+Funke.UI 0.8 provides retained widget trees for screen HUDs, menus and world-space panels. The native package owns layout, interaction, event buffering, animation and draw commands. The optional managed package supplies the C# builder and reactive view. Existing [entity UI](../Engine-Core/UI-Focus-Order.md) and [world-space canvases](../Engine-Core/World-Space-UI.md) remain available.
 
 ## Enable the package
 
-In a checkout containing these packages, add `Funke.UI.CSharp` to the project's `packages` list and enable the C# scripting module. Its dependency brings in `Funke.UI`. For C++ alone, list just `Funke.UI`. Regenerate and build the [package workspace](Writing-Packages.md) against the same engine as the player. Rebuild the editor, runtime and both packages together for version 0.4. The engine provides a scene editing service and the managed bridge has new entry points. The native DLL needs a matching engine ABI sidecar on Windows.
+In a checkout containing these packages, add `Funke.UI.CSharp` to the project's `packages` list and enable the C# scripting module. Its dependency brings in `Funke.UI`. For C++ alone, list just `Funke.UI`. Regenerate and build the [package workspace](Writing-Packages.md) against the same engine as the player. Rebuild the engine, editor, runtime, mobile platform glue and both packages together for version 0.8. The native DLL needs a matching engine ABI sidecar on Windows.
 
 Use the main thread. Each scene supports one screen canvas and one world canvas per world UI root. An authored canvas occupies the same slot as a script-created one. A second mount in that slot fails. Compose multiple HUDs under a shared screen root. Widgets paint over the existing entity UI for their canvas. A screen canvas works even without UI entities.
 
@@ -115,14 +115,71 @@ Retain the returned document only while mounted. Use `MountWorld(scene, entityId
 - Each widget has a unique nonzero 64-bit key. Declare parents before children. Parent zero denotes a root. Later siblings paint in front. Submissions with invalid geometry, duplicate keys, invalid text ranges or depth over 128 are rejected. An empty tree clears the canvas.
 - Coordinates are surface pixels from the top left. Positive sizes are fixed, zero fills, and -1 measures content. In a row or column, zero-sized children share the remaining main-axis space by positive weight. A scroll container uses natural heights for zero-height children. Stack children can use alignment from 0 to 1 and pixel offsets. Parents clip descendants. Use padding on containers and gap between flow children.
 - `Stack`, `Row`, `Column`, `Scroll`, `Box` and `Spacer` compose layouts. `Text` uses the default engine font. `Image` takes a texture asset UUID. Pack colors as 0xRRGGBBAA. Zero means inherit or use the control default. Foreground, accent and font size flow down the tree. `SetTheme` changes the canvas defaults.
+- `Wrap` places children from left to right and starts a new line when the next child would overflow. Children with zero or -1 dimensions use their natural size. Set the container's height to -1 to grow with its rows. `Gap` separates both rows and children. In the Inspector, choose **Add child → Wrap**. Use **Canvas theme** to set default colors and font size.
+- Set **Horizontal** on a Scroll widget to lay out its children along X. Zero-width children use their natural widths. Wheel input passes to an enclosing scroll container when the inner viewport reaches its limit. `TryGetScroll(id, out var metrics)` returns `Offset`, `Limit`, `Viewport` and `Horizontal`. The viewport excludes padding. Call `ScrollIntoView(id)` after layout to reveal an item without focusing it.
+- `ReadOnly` allows a toggle or slider to receive focus while blocking user value changes. Scripts can still call `SetValue`. Use `tree.TextUtf8(index)` to read a builder label by node index before the next tree mutation.
 - Configure [fallback fonts](../Assets/Font-Fallbacks.md) for characters missing from the default font. A change to the fallback list invalidates cached text measurements.
 - `Button` emits Click. `Toggle` and `Slider` emit Change. `Progress` displays a value. Values are clamped to 0–1. Duration in seconds animates the fill and thumb. `BlockPointer` intercepts the primary pointer inside a panel. `Hidden` removes a subtree from layout. `Disabled` dims it and disables interaction.
 - Poll for Click, Change, Scroll, Focus, Blur and Cancel. Polling consumes events. The 512-entry buffer coalesces consecutive changes for the same key and drops the oldest entry on overflow. Check `DroppedEvents`. Programmatic setters do not emit user changes. Keep application state in sync with events because a subsequent submission supplies the authoritative values.
 - Use `SetValue` and `SetText` for direct changes. `Change(ReadOnlySpan<ValueChange>)` applies a batch in order and stops at the first invalid change. Earlier changes remain applied. A full submission checks every descriptor. A structural edit rebuilds native node storage, retaining focus, press, animation and scroll state for compatible keys. Cached paint commands are still submitted through the engine every frame.
 
+## Grids, dropdowns and drag-and-drop
+
+```csharp
+var widgets = new WidgetTree()
+    .Add(new(1, Kind.Grid) { Columns = 2, RowHeight = 48, Gap = 8, Height = -1 })
+    .Add(new(2, Kind.Dropdown, 1) { Value = 1 }, "Low\nMedium\nHigh", "Quality")
+    .Add(new(3, Kind.TextField, 1), "", "Player name")
+    .Add(new(4, Kind.Button, 1) { Options = Options.Draggable, DragGroup = 7 }, "Card")
+    .Add(new(5, Kind.Box, 1) { Options = Options.DropTarget, DragGroup = 7 }, "Drop here");
+canvas.Submit(widgets);
+```
+
+- A Grid fills equal-width cells in sibling order. Hidden children consume no cells. Set `Columns` from 1 to 1024. A zero `RowHeight` sizes each row to its tallest child. Positive heights fix the cell height. Use `Height = -1` to fit the rows.
+- Dropdown text holds one choice per line. Its value is a zero-based index. Read the selected and highlighted indices with `TryGetDropdown`. The open menu accepts arrows, wheel scrolling, Enter, Escape and pointer selection. `SetDropdownOpen` opens or closes it programmatically. Listen for `Opened`, `Change` and `Closed`. For a live update use `SetText` to replace the choices and `SetValue` to select an index.
+- Drag a source more than five surface pixels to start a transfer. Source and target must share the same `DragGroup`, including group zero. On the keyboard, focus a source, activate it, navigate to the target and activate again. Escape cancels. `canvas.Drag` reports the source, target and pointer coordinates. `CancelDrag()` cancels a transfer.
+- The source receives `DragStart`, then `DragEnd` or `DragCancel`. The target receives `DragEnter`, `DragLeave` and `Drop` as applicable. A drop carries the target in `Id` and the source in `Related`. Apply the move in your game model and rebuild the affected widgets. Dragging alone leaves the scene hierarchy unchanged.
+- In the Inspector, choose **Grid** or **Dropdown** from **Add child**. Edit the options on separate lines, set **Selected index**, or check **Draggable** and **Drop target** and enter a matching group. The layout rules, choices, drag flags and accessible names persist in the scene. The open menu, drag and text composition are temporary.
+
+## Accessibility semantics
+
+Pass an accessible name as the third argument to `Add`, use the Inspector's **Accessible name**, or set `WidgetItem.AccessibleName` in a scene draft. Supply plain names for rich text, images and fields. `ExcludeSemantics` removes a decorative subtree from the semantic tree. Hidden subtrees are omitted. Disabled controls retain their state with no available actions.
+
+Reuse a `SemanticTree` and call `canvas.Semantics(tree)` to read `tree.Nodes` in hierarchy order. Each node includes the key, parent, role, clipped bounds, state flags, actions and numeric value. `NameUtf8(index)` and `TextUtf8(index)` return spans into the snapshot. Consume them before refreshing it. A dropdown exposes its highlighted choice while open. A field exposes its committed text. Call `canvas.Perform(id, SemanticAction.Activate)` or another single advertised action. The native equivalents are `Document::Semantics` and `Perform`.
+
+### Native screen readers
+
+The player publishes HUD and world-space controls together. Each visible copy gets its own OS identity, so two canvases can reuse a widget key. The adapters expose a flat list in paint order, omitting unnamed decorative groups. Keep keys stable and give controls plain, localized accessible names. Use `ExcludeSemantics` on any subtree whose text should stay out of accessibility snapshots. The editor and standalone previews retain their local semantic trees without publishing to the OS.
+
+| Player | Native interface | Interaction |
+| --- | --- | --- |
+| Windows | MSAA `IAccessible` on the SDL client window | Query children, hit test, focus and invoke the default action |
+| Android | `AccessibilityNodeProvider` on the SDL surface | Explore by touch, focus, activate, adjust and reveal |
+| iOS | UIKit accessibility elements for VoiceOver | Activate, adjust, reveal on focus and escape |
+
+OS requests enter a bounded queue. The player validates the action against the current document on its next input update. Unmounting discards outstanding requests. Activating a text field focuses it for editing. A slider or progress indicator exposes its percentage as its value.
+
+`canvas.ScreenReaderAdapter` reports the adapter attached at the end of the last player frame. It returns `None` on unsupported platforms or when a panel has no published controls. It does not detect whether anyone is using a screen reader. Set `canvas.ScreenReaderEnabled = false` to stop publishing that document on the next frame. Other canvases remain available. The C++ equivalents are `GetScreenReaderAdapter(document)`, `document.ScreenReaderEnabled()` and `document.SetScreenReaderEnabled(false)`.
+
+#### World-space controls
+
+The renderer supplies the camera matrix and destination viewport for each pass. The player clips controls against the panel and camera frustum, then maps the surviving polygon into window pixels. Hit testing respects rotation and perspective. A focused world text field uses its projected rectangle for the keyboard. Fully offscreen world controls and cameras rendering only to a texture are omitted. The projection does not sample the scene depth buffer, so geometry in front of a panel can hide pixels that remain accessible.
+
+Use `TryGetBounds` for layout in canvas pixels. Use `TryGetScreenReaderBounds` for the rectangle published to the OS, with the origin at the top left of the window's client area. The optional zero-based `view` argument selects a visible copy in draw order. A missing copy returns false. `ScreenReaderHitTest` searches the given canvas from front to back and returns zero on a miss.
+
+```csharp
+if (canvas.TryGetScreenReaderBounds(3, out var box))
+{
+    ulong key = canvas.ScreenReaderHitTest(box.X + box.Width / 2, box.Y + box.Height / 2);
+    if (key == 3) canvas.Perform(key, SemanticAction.Focus);
+}
+```
+
+In C++ call `GetScreenReaderBounds(document, key, box, view)` and `ScreenReaderHitTest(document, x, y)`. Both queries use the latest presentation. The local semantic tree remains available when the OS adapter is disabled.
+
 ## Large scrolling lists
 
-`VirtualList` builds a fixed-height scroll viewport, a full-height content box and only the requested range of rows. The callback adds its supplied row and any children. Reserve unique keys for the viewport, content and the entire row range. Keep the viewport unpadded and the total content height at most ten million pixels.
+`VirtualList` builds a scroll viewport, a full-length content box and only the requested range of items. The callback adds its supplied item and any children. Reserve unique keys for the viewport, content and the entire item range. Keep the viewport unpadded and the total content extent at most ten million pixels. For a horizontal list, set `Options.Horizontal` and give the viewport a fixed width. The `height` argument then specifies each item's width, and `ContentHeight` reports the total width.
 
 ```csharp
 widgets.VirtualList(new(10, Kind.Scroll) { Height = 320 }, 11, 100,
@@ -141,7 +198,27 @@ In `OnEvent`, assign `offset.Value = input.Value` for Scroll events from key 10.
 - `TextField` supports pointer selection, Shift selection, Home, End, Backspace, Delete and clipboard shortcuts. `ReadOnly` allows selection and copying. Handle `Edited` by reading `GetText(id)` and updating the state used for the next rebuild. Single-line fields submit on Enter.
 - Enable **Multiline** in the Inspector, set the C++ `Multiline` flag or use `Options.Multiline` in C#. Text wraps to the field width. Enter inserts a line break and Ctrl+Enter or Cmd+Enter emits `Submitted`. Up and Down preserve the preferred horizontal position. Home and End move within a visual line. Ctrl or Cmd with Home or End goes to the first or last character. Use the wheel to scroll a long field. Pasting converts CRLF and CR to LF.
 - `FocusedField` gives the active field key and `IsMultiline` reports its mode. Read selected text through `Selection`. The `Edit` actions include `NewLine`, `Up`, `Down`, `DocumentStart`, `DocumentEnd` and `Submit`. Pass `extend: true` to select during movement. Engine-hosted fields use grapheme boundaries. A standalone document falls back to UTF-8 code points.
-- Navigation follows visible control order. Sliders use left and right for adjustment. The engine routes mouse, wheel and keyboard input and projects world hits through the scene camera. The primary finger follows the pointer path. Additional contacts can operate buttons, sliders and scrolling independently. Use `Touch(finger, phase, x, y)` with local pixel coordinates for synthetic contacts. End each with End or Cancel.
+- Tab and Shift+Tab traverse enabled controls in tree order and scroll nested viewports as needed. `Focused` returns the current control key or zero. After layout, call `SetFocus(id)` to reveal and focus a control or `SetFocus(0)` to clear focus. A virtualized item must be in the submitted window first. Sliders use left and right for adjustment.
+- `TryGetSelection(out var selection)` reports the focused text field's anchor, caret and undo availability. `SetSelection(anchor, caret)` accepts UTF-8 byte offsets, including reversed ranges. Invalid boundaries return false. Ctrl or Cmd with Left, Right, Backspace or Delete moves or deletes by word. The corresponding actions are `WordLeft`, `WordRight`, `DeleteWordLeft` and `DeleteWordRight`. Non-ASCII characters are grouped as word characters.
+- Ctrl or Cmd+Z undoes a field edit. Add Shift or use Ctrl or Cmd+Y to redo it. Scripts use `Edit(EditAction.Undo)` and `Edit(EditAction.Redo)`. Both emit `Edited` on success. Each field retains up to 128 edits and 1 MiB of changed text. Replacing the text externally, removing the field or changing its multiline mode clears its history. Field history is transient and independent of the scene's undo stack.
+- The engine routes mouse, wheel and keyboard input and projects world hits through the scene camera. The primary finger follows the pointer path. Additional contacts can operate buttons, sliders and scrolling independently. Use `Touch(finger, phase, x, y)` with local pixel coordinates for synthetic contacts. End each with End or Cancel.
+
+Mounted text fields receive SDL composition updates on desktop. Underlined preedit text temporarily replaces the selection on screen. Committing inserts the result as one undoable edit. Cancelling leaves the original selection intact. `GetText`, snapshots and scene saves use committed content. Custom hosts can call `SetComposition(text, start, length)`, `TryGetComposition`, `CommitComposition()` or `CancelComposition()`. Start and length use UTF-8 bytes within the preedit. A start of -1 places the caret at the end. Pass the converted text to `CommitComposition(text)` if it differs from the preedit. Automated player tests can send `{"frame":41,"preedit":"nihon"}`, then `{"frame":60,"text":"日本"}`. An empty preedit cancels.
+
+### Mobile keyboards
+
+Focus a writable text field with a tap, a reader action or `canvas.SetFocus(id)`. Android uses an input connection with the field's surrounding text. iOS uses a UIKit text view as the first responder. Both convert UTF-16 positions into UTF-8 bytes. The single-line Done action submits and dismisses. Multiline fields accept newlines. Use `canvas.SetFocus(0)` to end editing.
+
+For a custom keyboard, read `TryGetKeyboardState(out var field)` and pass the entire displayed buffer to `ApplyKeyboardEdit`. In C++, use `Document::GetKeyboardState` and `Document::ApplyKeyboardEdit`. Copy the borrowed C++ text before retaining it across changes. Anchor and caret may be reversed. The marked range is half open and uses absolute byte offsets. Both endpoints default to -1 for committed text.
+
+```csharp
+// The focused field starts empty. Each Japanese character below occupies three UTF-8 bytes.
+canvas.ApplyKeyboardEdit(new KeyboardState("東京", 6, 6, 0, 6));
+canvas.ApplyKeyboardEdit(new KeyboardState("東京", 6, 6));
+canvas.Edit(EditAction.Undo);
+```
+
+Edits fail for a missing or read-only field, invalid byte offsets, a newline inside a mark or a newline in a single-line field. Selection changes alone add no undo history. Android and iOS forward native updates automatically, so a game using the system keyboard can consume the usual `Edited` and `Submitted` events.
 
 For a multiline field with a fixed viewport, add a TextField to the tree before submission.
 

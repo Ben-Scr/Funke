@@ -1144,3 +1144,34 @@ TEST_CASE("Structured collections: inspector undo restores null lists and comple
         CHECK(scripts.PendingFieldValues.at(key) == before[i]);
     }
 }
+
+TEST_CASE("Asset history snapshots nested selections once and retains adjacent names and metadata") {
+	AssetHistoryFixture f;
+	const auto folder = f.Assets / "Sprites";
+	const auto sibling = f.Assets / "Sprites-old";
+	const auto child = folder / "Run.png";
+	std::filesystem::create_directories(folder);
+	REQUIRE(File::WriteAllText(Path::ToUtf8(child), "original"));
+	const auto change = f.History.Begin({ Path::ToUtf8(child), Path::ToUtf8(sibling), Path::ToUtf8(folder),
+		Path::ToUtf8(folder / "." / "Run.png"), Path::ToUtf8(folder) }, "Move assets");
+	REQUIRE(change->Paths.size() == 4);
+	for (const auto& path : { folder, sibling, AssetHistoryFixture::Meta(folder), AssetHistoryFixture::Meta(sibling) })
+		CHECK(std::count(change->Paths.begin(), change->Paths.end(), path) == 1);
+	CHECK(change->Before.size() == change->Paths.size());
+}
+
+#ifdef FNK_PLATFORM_WINDOWS
+TEST_CASE("Asset history rejects Windows directory links above missing assets") {
+	AssetHistoryFixture f;
+	const auto link = f.Assets / "Alias";
+	std::filesystem::create_directories(f.Root / "External");
+	std::error_code ec;
+	std::filesystem::create_directory_symlink(f.Root / "External", link, ec);
+	if (ec == std::errc::permission_denied || ec.value() == 1314) {
+		MESSAGE("Creating a symlink requires Windows developer mode or the symlink privilege.");
+		return;
+	}
+	REQUIRE_FALSE(ec);
+	CHECK_THROWS(f.History.Begin({ Path::ToUtf8(link / "new.png") }, "Create asset"));
+}
+#endif

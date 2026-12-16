@@ -126,11 +126,31 @@ namespace Funke {
 			uint32_t VertexCount = 0;
 		};
 
+		// Mesh pipeline variants beyond opaque/transparent and culling.
+		enum class MeshPass : uint8_t {
+			Standard = 0,
+			// Transparent, front faces culled: the first half of a SortedBackFacesFirst draw.
+			BackFaces = 1,
+			// fs_oit into the WeightedBlendedOit accumulation targets.
+			WeightedBlended = 2,
+			Outline = 3,
+			Solid = 4,
+			Cutout = 5
+		};
+
+		inline MeshPass ColorPass(MaterialSurface surface, const std::array<uint64_t, 5>& textures) {
+			if (surface == MaterialSurface::Cutout) return MeshPass::Cutout;
+			if (surface == MaterialSurface::Opaque && textures == std::array<uint64_t, 5>{}) return MeshPass::Solid;
+			return MeshPass::Standard;
+		}
+
 		struct DrawItem {
 			uint64_t Key;          // frame mesh slot << 40 | noShadow << 32 | texture slot
 			uint32_t Instance;
 			float ViewDistanceSq;  // sorts transparent items back to front
 			bool Transparent;
+			bool DepthOnlyShadow;
+			MeshPass Pass;
 			uint32_t Custom = 0;   // frame custom-material slot + 1; 0 = the standard shader
 			uint8_t Cascades = 0;  // bit i: drawn into shadow cascade i
 			bool WeightedBlended = false;  // transparent, drawn through WeightedBlendedOit instead of sorted
@@ -147,16 +167,6 @@ namespace Funke {
 			wgpu::BindGroup Group;
 			// Set when the shader has fn vertex: the shadow pass then draws through its vs_shadow.
 			wgpu::RenderPipeline ShadowPipeline;
-		};
-
-		// Mesh pipeline variants beyond opaque/transparent and culling.
-		enum class MeshPass : uint8_t {
-			Standard = 0,
-			// Transparent, front faces culled: the first half of a SortedBackFacesFirst draw.
-			BackFaces = 1,
-			// fs_oit into the WeightedBlendedOit accumulation targets.
-			WeightedBlended = 2,
-			Outline = 3
 		};
 
 		struct SceneLighting {
@@ -206,7 +216,30 @@ namespace Funke {
 			// LineList edges, built on the first wireframe draw.
 			wgpu::Buffer WireIndices;
 			uint32_t WireIndexCount = 0;
+			uint64_t GeometryVersion = 0;
 		};
+		uint64_t NextGeometryVersion = Renderer3DDetail::k_MeshTypeCount;
+
+		// The instance mirror covers transforms. These fields cover the remaining inputs
+		// to opaque, undeformed shadow depth, including submesh ranges and atlas routing.
+		struct ShadowCaster {
+			uint64_t Geometry;
+			uint32_t FirstIndex, IndexCount;
+			uint8_t Cascades, LocalTiles;
+			bool operator==(const ShadowCaster&) const = default;
+		};
+		struct ShadowHistory {
+			bool Valid = false;
+			size_t Cascades = 0, LocalTiles = 0;
+			std::array<glm::mat4, Lighting3D::k_MaxShadowCascades> Sun;
+			std::array<glm::mat4, Renderer3DDetail::k_LocalShadowTiles> Local;
+			std::vector<ShadowCaster> Casters;
+		} PreviousShadows;
+
+		bool UploadInstances(const wgpu::Queue& queue);
+		enum class ShadowAction { Render, RenderAndCache, Reuse };
+		ShadowAction PrepareShadows(bool sameCasterModels, size_t sunCount, const Lighting3D::ShadowCascadeSet& cascades,
+			size_t tileCount, const std::array<glm::mat4, Renderer3DDetail::k_LocalShadowTiles>& localMatrices);
 
 		// Raw handles describe draw semantics without per-draw wrapper AddRef/Release traffic.
 		// A finished bundle owns the referenced Dawn resources; its signature is never hash-only.
@@ -265,7 +298,7 @@ namespace Funke {
 					encoder.Group(0, draw.FrameGroup);
 					frameGroup = draw.FrameGroup;
 				}
-				// The standard shadow pipeline has no group 1. A later custom pipeline rebinds it.
+				// Depth-only shadows need no material group. Pipeline switches reset both bindings above.
 				if (draw.MaterialGroup && materialGroup != draw.MaterialGroup) {
 					encoder.Group(1, draw.MaterialGroup);
 					materialGroup = draw.MaterialGroup;
@@ -342,6 +375,7 @@ namespace Funke {
 		std::array<DrawBundleCache, Lighting3D::k_MaxShadowCascades> ShadowDrawBundles;
 		std::array<DrawBundleCache, Renderer3DDetail::k_LocalShadowTiles> LocalShadowDrawBundles;
 		void ResetShadowBundles() {
+			PreviousShadows.Valid = false;
 			for (DrawBundleCache& bundle : ShadowDrawBundles) bundle.Reset();
 			for (DrawBundleCache& bundle : LocalShadowDrawBundles) bundle.Reset();
 		}
@@ -473,6 +507,7 @@ namespace Funke {
 		wgpu::PipelineLayout MeshPipelineLayout;
 		wgpu::PipelineLayout SkyPipelineLayout;
 		wgpu::PipelineLayout ShadowPipelineLayout;
+		wgpu::PipelineLayout DepthShadowLayout;
 		wgpu::PipelineLayout LinePipelineLayout;
 		wgpu::PipelineLayout WirePipelineLayout;
 		wgpu::BindGroupLayout ParticleLayout;
@@ -590,6 +625,7 @@ namespace Funke {
 		uint32_t DrawOutline(wgpu::Device device, wgpu::CommandEncoder encoder, const WebGPUBackend::CurrentTargetInfo& target,
 			wgpu::TextureView depthView, wgpu::BindGroup frameGroup, const MeshOutline3D& selection);
 		wgpu::RenderPipeline ShadowPipeline;
+		wgpu::RenderPipeline DepthShadowPipeline;
 		std::map<std::array<uint64_t, 14>, CachedMaterialGroup> MaterialGroups;
 		std::unordered_map<uint64_t, ImportedTextures> ModelTextures;
 		struct SubmeshBuffers { MeshBuffers Buffers; const MeshBuffers* Source; };
@@ -607,6 +643,7 @@ namespace Funke {
 			glm::vec4 Surface{ 0.0f };
 			glm::vec4 UvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
 			uint32_t TextureSlot = 0;
+			Renderer3DDetail::MeshPass Pass = Renderer3DDetail::MeshPass::Standard;
 			uint32_t Custom = 0;
 			bool Transparent = false;
 			bool WeightedBlended = false;
@@ -684,7 +721,7 @@ namespace Funke {
 		void ResolveFrameCustoms(wgpu::TextureFormat colorFormat, uint32_t sampleCount);
 		wgpu::RenderPipeline GetParticlePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount,
 			ParticleBlendMode3D blendMode, bool fx, bool mesh);
-		wgpu::RenderPipeline GetShadowPipeline(wgpu::Device device);
+		wgpu::RenderPipeline GetShadowPipeline(wgpu::Device device, bool depthOnly);
 		wgpu::RenderPipeline GetSkyPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount);
 		wgpu::RenderPipeline GetCustomSkyPipeline(wgpu::TextureFormat colorFormat, uint32_t sampleCount, const CustomShaderProgram& program);
 		wgpu::RenderPipeline GetLinePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool depthTested, bool grid = false);

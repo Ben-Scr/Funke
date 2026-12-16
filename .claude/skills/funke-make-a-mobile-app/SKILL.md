@@ -123,4 +123,4 @@ python device.py heap <pkg> <unstripped libmain.so>   # heapprofd: live native a
 
 ## Related skills
 
-`funke-game-ui` (widget members, events), `funke-game-scripting` (C# API), `funke-build-and-ship` (profiles, signing, store builds), `funke-make-a-game` (generator house rules), `funke-game-art` (icons, UI art, 9-slice frames, fonts, palettes), `funke-debug` (logs, crash dumps), `funke-engine-scripting` (adding a C# binding when an app needs a new engine API).
+`funke-game-ui` (widget members, events), `funke-scripting-guide` (C# API), `funke-build-and-ship` (profiles, signing, store builds), `funke-make-a-game` (generator house rules), `funke-game-art` (icons, UI art, 9-slice frames, fonts, palettes), `funke-debug` (logs, crash dumps), `funke-engine-scripting` (adding a C# binding when an app needs a new engine API).

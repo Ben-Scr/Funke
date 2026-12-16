@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <map>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -150,8 +151,9 @@ namespace Funke {
 		}
 		std::erase_if(result.LoadOrder, [&](const std::string& name) { return !needed[name]; });
 
+		const std::unordered_set<std::string_view> explicitNames(requested.begin(), requested.end());
 		for (const std::string& name : result.LoadOrder) {
-			if (std::find(requested.begin(), requested.end(), name) == requested.end()) {
+			if (!explicitNames.contains(name)) {
 				result.AutoIncluded.push_back(name);
 			}
 		}
@@ -177,11 +179,43 @@ namespace Funke {
 		return modules;
 	}
 
+	std::unordered_map<std::string, std::vector<std::string>> CollectPackageModules(
+		const std::vector<PackageManifest>& available) {
+		// Follow reverse edges once per module, even when many packages share the same subtree.
+		std::unordered_set<std::string_view> seen;
+		std::unordered_map<std::string_view, std::vector<const PackageManifest*>> parents;
+		std::map<std::string_view, std::vector<const PackageManifest*>> byModule;
+		for (const PackageManifest& manifest : available) {
+			if (!seen.insert(manifest.Name).second) continue;
+			for (const auto& dependency : manifest.Dependencies) parents[dependency.Name].push_back(&manifest);
+			for (const auto& module : manifest.Modules) byModule[module].push_back(&manifest);
+		}
+
+		std::unordered_map<std::string, std::vector<std::string>> requirements;
+		for (auto& [module, pending] : byModule) {
+			seen.clear();
+			while (!pending.empty()) {
+				const PackageManifest* manifest = pending.back();
+				pending.pop_back();
+				if (!seen.insert(manifest->Name).second) continue;
+				requirements[manifest->Name].emplace_back(module);
+				if (const auto it = parents.find(manifest->Name); it != parents.end()) {
+					pending.insert(pending.end(), it->second.begin(), it->second.end());
+				}
+			}
+		}
+		return requirements;
+	}
+
 	std::vector<std::string> FindModuleDependents(const std::vector<PackageManifest>& available,
 		const std::vector<std::string>& installed, std::string_view moduleId) {
 		std::vector<std::string> dependents;
+		if (installed.empty()) return dependents;
+		const auto requirements = CollectPackageModules(available);
 		for (const std::string& package : installed) {
-			const std::vector<std::string> modules = CollectRequiredModules(available, package);
+			const auto entry = requirements.find(package);
+			if (entry == requirements.end()) continue;
+			const auto& modules = entry->second;
 			if (std::find(modules.begin(), modules.end(), moduleId) != modules.end()) dependents.push_back(package);
 		}
 		return dependents;

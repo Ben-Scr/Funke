@@ -145,8 +145,10 @@ namespace Funke {
 			// The edited field in UI-surface pixels (top-left origin); the OS keeps it clear of the keyboard.
 			float Left = 0.0f, Top = 0.0f, Width = 0.0f, Height = 0.0f;
 		};
-		// Phones and tablets show the on-screen keyboard while a field is edited; no-ops elsewhere. owner
-		// identifies the requester so another scene's EndTextEditing can't close a keyboard it didn't open.
+		// The last preedit update in this event pump. Empty text ends composition.
+		bool GetTextComposition(std::string_view& text, int& start, int& length) const;
+		// Position the input area and request the on-screen keyboard on touch platforms.
+		// The owner identifies the requester so another scene cannot close its keyboard.
 		void BeginTextEditing(const TextEditRequest& request, const void* owner);
 		void EndTextEditing(const void* owner);
 		// The user closed the keyboard (back gesture, hide key) while editing was still requested.

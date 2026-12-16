@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <stdexcept>
+#include <unordered_set>
 
 namespace Funke {
 	using namespace ProjectInternal;
@@ -1079,6 +1080,7 @@ namespace Funke {
 				}
 				if (const Json::Value* buildScenesValue = root.FindMember("buildScenes")) {
 					project.BuildSceneList.clear();
+					std::unordered_set<std::string> seenScenes;
 					// Mirror the packages-block pattern: degrade gracefully on
 					// malformed input instead of asserting inside GetArray().
 					if (!buildScenesValue->IsArray()) {
@@ -1103,10 +1105,7 @@ namespace Funke {
 								"Project '{}': skipping invalid buildScenes entry '{}'", configPath, sceneName);
 							continue;
 						}
-						const bool duplicate = std::any_of(project.BuildSceneList.begin(), project.BuildSceneList.end(),
-							[&](const FunkeProject::BuildSceneEntry& entry) { return entry.Name == sceneName; });
-						if (duplicate) continue;
-						project.BuildSceneList.push_back({ sceneName, enabled });
+						if (seenScenes.insert(sceneName).second) project.BuildSceneList.push_back({ std::move(sceneName), enabled });
 					}
 				}
 				if (const Json::Value* globalSystemsValue = root.FindMember("globalSystems")) {

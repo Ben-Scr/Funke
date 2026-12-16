@@ -125,6 +125,7 @@ namespace Funke {
 		AnimationClipLibrary() = delete;
 		// Successfully loaded cache entries; does not load or retain assets. Main thread.
 		static size_t GetLoadedCount();
+		static uint64_t GetRevision();
 
 		// nullptr for 0, unknown GUIDs and unreadable files (retried at most once per second).
 		static std::shared_ptr<const AnimationClip> Get(uint64_t guid);

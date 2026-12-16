@@ -1,4 +1,5 @@
 #include "Gui/AssetBrowser.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/AssetBrowserInternal.hpp"
 #include "Core/EngineModules.hpp"
 #include "Core/Platform.hpp"
@@ -105,7 +106,7 @@ namespace Funke {
 						if (EditorMenu::Item(Icon::Script, label, nullptr, false, canCreateCppScript))
 							CreateCppScript(m_CurrentDirectory, kind);
 						if (!canCreateCppScript && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-							ImGui::SetTooltip("Open or create a project to add C++ scripts.");
+							EditorRuntime::ShowTooltip("Open or create a project to add C++ scripts.");
 					};
 					item("C++ Script", PendingScriptType::Cpp);
 					item("SceneSystem", PendingScriptType::CppSceneSystem);

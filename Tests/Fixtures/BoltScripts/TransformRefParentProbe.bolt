@@ -1,0 +1,12 @@
+import Funke
+
+// World writes through the zero-copy Transform 2D view on a child entity; the test checks the pose after the hierarchy pass.
+public class TransformRefParentProbe : EntityScript {
+    public int Written;
+    public override void OnStart() {
+        Entity.TransformRef.Position = Vector2(12.0f, 3.0f);
+        Entity.TransformRef.Rotation = 90.0f;
+        Entity.TransformRef.Scale = Vector2(3.0f, 3.0f);
+        Written = 1;
+    }
+}

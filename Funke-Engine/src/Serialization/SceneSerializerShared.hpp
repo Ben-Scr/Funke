@@ -38,6 +38,8 @@ namespace Funke::Detail {
 	void RequireSerializableModules(const Scene& scene);
 
 	Json::Value SerializeEntity(Scene& scene, EntityHandle entity);
+	// Same root and typed reference remapping as SerializePrefabSource, without writing child payloads.
+	FUNKE_API Json::Value SerializePrefabSourceRoot(Scene& scene, EntityHandle root);
 	void RemapWrittenScriptEntityReferences(Json::Value& fieldsByClass);
 
 	bool JsonEquivalent(const Json::Value& a, const Json::Value& b);

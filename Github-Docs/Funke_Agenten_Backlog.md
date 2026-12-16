@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 14. Dezember 2026. **45 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 16. Dezember 2026. **53 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,16 +11,19 @@ Stand 14. Dezember 2026. **45 offene Aufgaben.** Bewertet wird die verbleibende 
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (4)
+### K2 · Mittel (5 offen, 7 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
 | [EDT-045](#task-edt-045) | Scripting | iOS-Exporte ohne C# vom Mono-Runtime befreien |
+| [EDT-051](#task-edt-051) | Editor | Recovery-Dialog nur tatsächlich gesicherte Szenen melden lassen (erledigt 16.12.2026) |
+| [GFX-052](#task-gfx-052) | Physik | Kleine Transformänderungen unabhängig von der Weltposition an Physik und Controller übergeben (erledigt 16.12.2026) |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
+| [QAL-033](#task-qal-033) | Dokumentation | GPU-Dokumentation an den vorhandenen Lavapipe-CI-Nachweis angleichen |
 
-### K3 · Hoch (25 offen, 44 insgesamt)
+### K3 · Hoch (30 offen, 50 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -31,6 +34,10 @@ Stand 14. Dezember 2026. **45 offene Aufgaben.** Bewertet wird die verbleibende 
 | [EDT-043](#task-edt-043) | Game UI und Text | Glyphen-Vorwärmung und Erstbenutzung auf der GPU messen (erledigt 13.12.2026) |
 | [EDT-046](#task-edt-046) | Scripting | ScriptEngine in C#-Host und sprachneutrale Fassade trennen |
 | [EDT-047](#task-edt-047) | Scripting | C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern |
+| [EDT-048](#task-edt-048) | Scripting | World-Writes über Transform-Referenzen unter Parents korrigieren (C# und Bolt) (erledigt 16.12.2026) |
+| [EDT-049](#task-edt-049) | Scripting | Dauerhaften Fehlerzustand für native Script-Attachments einführen |
+| [EDT-050](#task-edt-050) | Scripting | Optionalen Zustandstransfer für natives Hot Reload anbieten |
+| [EDT-052](#task-edt-052) | Editor | Asset-Historie mit Größenbudget und ohne Blockieren des Editors ausführen |
 | [GFX-009](#task-gfx-009) | Beleuchtung 2D | Fullscreen-Lichtschleifen auf Zielgeräten vermessen und den größten Engpass reduzieren (erledigt 11.12.2026) |
 | [GFX-010](#task-gfx-010) | Beleuchtung 2D | Polygonale 2D-Schattenwerfer ergänzen (erledigt 13.12.2026) |
 | [GFX-011](#task-gfx-011) | Beleuchtung 2D | Weiche Schatten als optionale Qualitätsstufe implementieren |
@@ -43,6 +50,7 @@ Stand 14. Dezember 2026. **45 offene Aufgaben.** Bewertet wird die verbleibende 
 | [GFX-048](#task-gfx-048) | Rendering 3D | glTF-Szenenstruktur, Kameras und unterstützte Lichter optional als Prefab importieren (erledigt 14.12.2026) |
 | [GFX-050](#task-gfx-050) | Shader und Postprocessing | Picking bei Vertex-Displacement präzisieren und die Bounds-Approximation sichtbar machen (erledigt 13.12.2026) |
 | [GFX-051](#task-gfx-051) | Shader und Postprocessing | Vier feste Custom-Effect-Slots zu einer validierten geordneten Effektliste erweitern (erledigt 14.12.2026) |
+| [GFX-054](#task-gfx-054) | Animation | Animationsbindungen gegen Umbenennen und gleichnamige Kinder absichern |
 | [INP-007](#task-inp-007) | Input | Stabile Controllerzuordnung und Join-on-Press ergänzen |
 | [INP-009](#task-inp-009) | Input | Visuellen Action-Map-Editor mit Rebindingvorschau bauen |
 | [MEM-003](#task-mem-003) | Architektur und Speicher | Speicherdiagnostik auf Linux und macOS als verifizierten Weg anbieten |
@@ -66,10 +74,11 @@ Stand 14. Dezember 2026. **45 offene Aufgaben.** Bewertet wird die verbleibende 
 | [QAL-027](#task-qal-027) | Pakete | Gesperrte Git- und lokale Pakete reproduzierbar wiederherstellen (erledigt 14.12.2026) |
 | [QAL-028](#task-qal-028) | Pakete | Paketupdate-Rollback und verbleibende Plattformpfade abnehmen |
 | [QAL-029](#task-qal-029) | Pakete | Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären |
+| [QAL-032](#task-qal-032) | Pakete | Paketzustände geladen, initialisiert und fehlgeschlagen trennen und im Update-Rollback prüfen |
 | [UTL-007](Backlog-CSharp-Utilities.md#task-utl-007) | Scripting | Kamera-Komfort (erledigt 11.12.2026) |
 | [WLD-003](#task-wld-003) | Große Welten | Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten (erledigt 14.12.2026) |
 
-### K4 · Sehr hoch (16 offen, 25 insgesamt)
+### K4 · Sehr hoch (18 offen, 27 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -89,6 +98,7 @@ Stand 14. Dezember 2026. **45 offene Aufgaben.** Bewertet wird die verbleibende 
 | [GFX-038](#task-gfx-038) | Animation | glTF-Morph-Targets einschließlich animierter Gewichte importieren und rendern |
 | [GFX-042](#task-gfx-042) | Partikel und VFX | Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen |
 | [GFX-043](#task-gfx-043) | Partikel und VFX | GPU-Partikelsimulation als zusätzlichen begrenzten Backendpfad bauen |
+| [GFX-053](#task-gfx-053) | Physik | Standardmodell für Spielfiguren mit Körper, Trefferzonen und Sensoren anbieten |
 | [NET-007](#task-net-007) | Networking | Interest Management für große Multiplayerwelten ergänzen |
 | [NET-012](#task-net-012) | Networking | NAT-Punchthrough mit definiertem Fallback prüfen und integrieren |
 | [QAL-015](#task-qal-015) | Plattformen | Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen |
@@ -98,6 +108,7 @@ Stand 14. Dezember 2026. **45 offene Aufgaben.** Bewertet wird die verbleibende 
 | [QAL-026](#task-qal-026) | Pakete | Beta-Kompatibilität, ABI und Datenmigration als überprüfbare Releaseverträge definieren |
 | [UTL-008](Backlog-CSharp-Utilities.md#task-utl-008) | Scripting | 3D-Physikabfragen (erledigt 11.12.2026) |
 | [WLD-005](#task-wld-005) | Große Welten | Floating Origin konsistent über alle benötigten Subsysteme umsetzen |
+| [WLD-006](#task-wld-006) | Große Welten | Gestreamte Szenen in eine gemeinsame Simulations- und Renderwelt einbinden |
 
 ## Arbeitsregeln
 
@@ -156,6 +167,61 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 - `Funke:scripts/platform/funke_platform_sdk/protocol.py`
 - `Funke:Github-Docs/Documentation/Engine-Core/Engine-Modules.md`
 
+<a id="task-edt-051"></a>
+
+### EDT-051 – Recovery-Dialog nur tatsächlich gesicherte Szenen melden lassen
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** durch Test belegt
+
+**Stand 16.12.2026:** `SnapshotDirtyScenes()` liefert ein `SnapshotResult` (gesichert, fehlgeschlagen mit Grund, ältere Kopien, Übersprung im Play-Modus). `DescribeCrashSnapshot` baut daraus den Dialogtext; der Crash-Dialog nennt frisch gesicherte, nur älter gesicherte und verlorene Szenen getrennt und protokolliert dasselbe. Der 30-s-Takt warnt einmal pro Fehlerserie. `m_RecoverySnapshotWritten` bleibt nach einem Absturz immer gesetzt, damit ältere Kopien nicht beim Beenden gelöscht werden. Nachweis: `SceneRecoveryTests.cpp` (gesperrte Temp-Datei → ältere Kopie, Datei statt Ordner → verloren, Play-Modus, keine Änderungen, Textbausteine); Editor-Suite 379/379. Nicht geprüft: der echte Absturzdialog im laufenden Editor. Offen als mögliche Ergänzung: vor Play-Beginn eine frische Kopie schreiben, damit ein Absturz im Play-Modus nicht auf den letzten 30-s-Stand zurückfällt. [Crash recovery](Documentation/Editor/Editor.md#crash-recovery)
+
+**Ausgangslage:** Nach einer unbehandelten Frame-Exception ruft der Editor `SceneRecovery::SnapshotDirtyScenes()` auf und meldet danach, ungespeicherte Änderungen seien erhalten. Die Funktion ist `void`; Fehler bei `create_directories` und `SceneSerializer::SaveToFile` gehen verloren. Der Dialog kann eine Rettung bestätigen, die nicht geschrieben wurde.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Editor/src/Editor/SceneRecovery.cpp` (`SnapshotDirtyScenes`)
+- `Funke:Funke-Editor/src/EditorApplication.cpp` (`OnUnhandledFrameException`)
+- `Funke:Funke-Editor/src/Systems/ImGuiEditorLayer.cpp` (zweiter Aufrufer)
+- `Funke:Tests/Funke-Editor-Tests/src/SceneRecoveryTests.cpp`
+
+**Anweisungen:**
+
+1. Gib pro Szene ein Ergebnis zurück (gesichert, fehlgeschlagen mit Grund, übersprungen).
+2. Nenne im Dialog gesicherte und fehlgeschlagene Szenen getrennt; ohne Sicherung keine Erfolgsaussage.
+3. Setze `m_RecoverySnapshotWritten` nur, wenn mindestens eine Szene geschrieben wurde.
+
+**Abnahme:**
+
+- [x] Ein Test mit nicht beschreibbarem Recovery-Ordner liefert ein Fehlerergebnis statt Erfolg.
+- [x] Der Dialogtext entspricht dem tatsächlichen Ergebnis.
+
+<a id="task-gfx-052"></a>
+
+### GFX-052 – Kleine Transformänderungen unabhängig von der Weltposition an Physik und Controller übergeben
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** durch Test belegt
+
+**Stand 16.12.2026:** Neue Vergleiche `SamePose`/`SamePosition` (6 × Float-Epsilon relativ zum Betrag, also wenige Float-Schritte an der jeweiligen Koordinate) für Body-Sync, Body-Interpolation, Controller-Teleport und Controller-Interpolation. `Near` bleibt für Parameter (Masse, Radius, Skalierung) und die Kind-Collider-Relativpose. Neue Zähler `ExternalPoseChanges` und `PresentSkips` in `PhysicsSyncStats3D`. Nachweis: `Physics3D: small transform edits reach bodies at any distance from the origin` (0,01/0,5 bei 0/1 000/10 000, Static/Kinematic/Dynamic), `Physics3D: moving, rotating and scaled hierarchies far from the origin never read as outside edits` (180 Schritte mit drei Present-Aufrufen je Schritt, 0 Fehlerkennungen) und `Character controller 3D: small transform edits teleport at any distance and walking never reads as one` (144 FPS auf 50 Hz). Mit der alten Regel schlagen 27 Prüfungen dieser Tests fehl; mit der neuen besteht die Engine-Suite 1228/1228. Nicht geprüft: echte Spielszenen im Runtime-Lauf. [Physics 3D](Documentation/Engine-Core/Physics-3D.md)
+
+**Ausgangslage:** `Near(float, float)` vergleicht mit `1e-4 * max(1, |a|, |b|)`. Die Regel entscheidet auch, ob ein von Script, Inspector oder Parent geänderter Transform in den Jolt-Body beziehungsweise den Character Controller übernommen wird. Bei X = 10 000 gilt eine Verschiebung um 0,5 als gleich und wird verworfen. Bewegung durch Jolts eigene Integration ist nicht betroffen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3DInternal.hpp` (`Near`)
+- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3DBodies.cpp` (Body-Sync und Interpolation)
+- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3DCharacters.cpp` (Teleport-Erkennung und Interpolation)
+
+**Anweisungen:**
+
+1. Erkenne Positionsänderungen mit einer absoluten Toleranz nahe der Float-Auflösung an der jeweiligen Position oder über eine Transformrevision.
+2. Lass die relative Regel für Größen wie Masse, Radius und Skalierung unverändert, soweit sie dort passt.
+3. Prüfe, dass die Erkennung „Script hat bewegt" gegenüber der Interpolation nicht durch Rundung auslöst.
+
+**Abnahme:**
+
+- [x] Dieselbe kleine Verschiebung (zum Beispiel 0,01 und 0,5) kommt bei 0, 1 000 und 10 000 Einheiten bei Body und Controller an.
+- [x] Die bestehenden Interpolations- und Controller-Tests bestehen weiter.
+
 <a id="task-qal-030"></a>
 
 ### QAL-030 – Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen
@@ -206,6 +272,28 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 - [ ] Ein veröffentlichter Stand wird nicht nachträglich stillschweigend durch andere Binaries ersetzt.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/releases) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/.github/workflows/ci.yml) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/README.md)
+
+<a id="task-qal-033"></a>
+
+### QAL-033 – GPU-Dokumentation an den vorhandenen Lavapipe-CI-Nachweis angleichen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Pflege/Refactoring · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Ausgangslage:** `GPU-Regression-Testing.md` sagt „Linux/Lavapipe CI has not been run". `Testing.md` führt dagegen einen Linux-Lauf mit Lavapipe, bestandenen Readback-Stufen und Negativprobe auf.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Github-Docs/Documentation/Editor/GPU-Regression-Testing.md`
+- `Funke:Github-Docs/Documentation/Editor/Testing.md`
+
+**Anweisungen:**
+
+1. Prüfe den verlinkten CI-Lauf und dessen Artefakt `Funke-GPU-Software-Vulkan`.
+2. Ersetze die überholte Aussage durch den belegten Stand mit Commit und Lauf; lass nicht ausgeführte Proben (fehlender Vulkan-Treiber) als offen stehen.
+
+**Abnahme:**
+
+- [ ] Beide Dokumente nennen denselben Stand und denselben Lauf.
 
 ## Aufträge mit Komplexität K3
 
@@ -380,6 +468,111 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 - [ ] Eine Installation ohne Bolt-Komponente öffnet und exportiert ein C#-Projekt.
 - [ ] Ein Projekt, dessen Sprache nicht installiert ist, erhält eine Meldung mit Installationsweg.
 - [ ] Ein Paket mit abweichender Engine-Version oder abweichendem Interop-Layout wird vor dem Laden abgelehnt.
+
+<a id="task-edt-048"></a>
+
+### EDT-048 – World-Writes über Transform-Referenzen unter Parents korrigieren (C# und Bolt)
+
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** durch Test belegt
+
+**Stand 16.12.2026:** Vertrag: World-Writes berücksichtigen den Parent. Die Sicht hat keinen Registry-Zugriff (auch in Jobs sicher) und leitet die Parent-Pose aus dem World/Local-Paar der Zeile ab (Komposition wie `TransformHierarchySystem::ProcessSubtree`). Ist World gleich Local (Wurzel oder Identitäts-Parent), bleiben die Writes reine Zuweisungen wie bisher; das kostet drei Vergleiche. `Local*`-Writes aktualisieren jetzt sofort die World-Werte (vorher bis zum nächsten Durchlauf falsch, danach gleich). Grenzen, dokumentiert: Writes direkt nach einer reinen Local-Änderung über eine andere API oder bei einem in diesem Frame bewegten Parent nutzen die Parent-Pose des letzten Durchlaufs (wie `Transform2D`); bei lokaler Skalierung 0 auf einer Achse zählt die Parent-Skalierung dort als 1. `NativeTransform3D` war bereits sauber (Position/Rotation/Scale lokal, World nur lesbar), unverändert. Nachweis: Bolt end-to-end mit echtem Compiler und Hierarchiedurchlauf (`Bolt world writes through TransformRef keep a child under its rotated, scaled parent`, Fixture `TransformRefParentProbe.bolt`; mit der alten Fassung x = 28,96 statt 12). C#: `NativeTransform2DParentTests` (5 Fälle) gegen die nachgebildete Komposition, kein engine-gehosteter C#-Lauf; mit der alten Fassung scheitern 4 von 5. Suites: Engine 1244/1244 mit `FUNKE_TEST_BOLT_SDK`, Editor 379/379, C# 846/846. Nicht gemessen: Kosten in großen `QueryRef`-Schleifen. [Native component structs](Documentation/Scripting/Scripting.md#native-component-structs)
+
+**Ausgangslage:** `NativeTransform2D.Position`, `Rotation` und `Scale` schreiben denselben Wert in das World- und das Local-Feld. Für Wurzeln stimmt das. Bei einem Kind unter einem Parent auf X = 10 ergibt `Position.X = 12` Local = 12 und nach dem Hierarchiedurchlauf World = 22. Die normalen Script-Bindings rechnen den Parent ein. Die Bolt-Fassung hat dieselben Setter.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-ScriptCore/Source/Funke/Native/NativeTransform2D.cs`
+- `Funke:Funke-ScriptCore/Source/Funke/Native/NativeTransform3D.cs` (auf dasselbe Muster prüfen)
+- `Funke:Funke-BoltScriptCore/Source/Funke/Native/NativeTransform2D.bolt`
+- `Funke:Tests/Funke-ScriptCore-Tests/NativeComponentMirrorTests.cs`
+
+**Anweisungen:**
+
+1. Lege einen Vertrag fest: entweder berücksichtigen World-Writes den Parent, oder der direkte Zugriff schreibt nur lokal und bietet World nur lesend an.
+2. Setze ihn in C# und Bolt gleich um; ein nicht unterstützter Write muss erkennbar scheitern statt falsch zu rechnen.
+3. Dokumentiere den Vertrag bei QueryRef und den nativen Spiegeln.
+
+**Abnahme:**
+
+- [x] Ein Test mit Parent zeigt für Property-Zugriff und Referenz dieselbe Weltposition nach dem Hierarchiedurchlauf, in C# und Bolt.
+- [x] Wurzel-Entities und Local-Writes verhalten sich unverändert.
+
+<a id="task-edt-049"></a>
+
+### EDT-049 – Dauerhaften Fehlerzustand für native Script-Attachments einführen
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Ausgangslage:** Wirft ein natives Script in `Start`, `Update` oder `FixedUpdate`, wird die Instanz zerstört und entbunden. Ein Fehlerzustand wird nicht gespeichert; das nächste Update erzeugt für das Attachment ohne Instanz eine neue Instanz und ruft `Start` erneut auf. Nebenwirkungen aus `Start` können sich so jeden Frame wiederholen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Scripting/EntityScriptOps.cpp`
+- `Funke:Funke-Engine/src/Scripting/ScriptSystem.cpp` (Neuerzeugung bei `!HasAnyInstance()`)
+- `Funke:Funke-Engine/src/Scripting/ScriptBuiltInHostsRuntime.cpp`
+- `Funke:Funke-Engine/src/Scripting/ScriptInstance.hpp`
+
+**Anweisungen:**
+
+1. Speichere pro Attachment einen Fehlerzustand mit Meldung; ein fehlerhaftes Attachment wird nicht automatisch neu erzeugt.
+2. Hebe den Zustand nach einem Rebuild der nativen DLL, nach Play-Neustart oder durch eine bewusste Retry-Aktion auf.
+3. Zeige den Zustand im Inspector und über `funke editor` an.
+4. Gleiche das Verhalten mit C# und Bolt ab und dokumentiere Abweichungen.
+
+**Abnahme:**
+
+- [ ] Ein Script, dessen `Update` immer wirft, führt `Start` genau einmal aus und meldet den Fehler genau einmal.
+- [ ] Nach einem Rebuild läuft das Attachment wieder an.
+
+<a id="task-edt-050"></a>
+
+### EDT-050 – Optionalen Zustandstransfer für natives Hot Reload anbieten
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Ausgangslage:** Beim nativen Rebuild baut `NativeScriptHost::UnloadDLL` alle Instanzen ab; Laufzeitzustand außerhalb der Inspector-Felder geht verloren. C# und Bolt haben dafür `CaptureReloadState`. Während des Rebuilds werden nur die nativen Callbacks übersprungen, die übrige Simulation läuft weiter.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Scripting/NativeScriptHost.cpp`
+- `Funke:Funke-Engine/src/Scripting/NativeScript.hpp`
+- `Funke:Funke-Engine/src/Scripting/ScriptBuiltInHosts.cpp`
+
+**Anweisungen:**
+
+1. Ergänze ein optionales Paar aus Aufnahme und Wiederherstellung auf `NativeScript`, versioniert und ohne Zeiger in die alte DLL.
+2. Lege fest, ob die Simulation während eines nativen Rebuilds pausiert, und dokumentiere es.
+3. Verwirf den Zustand bei geändertem Layout kontrolliert und mit Meldung.
+
+**Abnahme:**
+
+- [ ] Ein Zähler in einem nativen Script übersteht einen Rebuild im Play-Modus.
+- [ ] Ein Script ohne die neuen Methoden verhält sich wie bisher.
+
+<a id="task-edt-052"></a>
+
+### EDT-052 – Asset-Historie mit Größenbudget und ohne Blockieren des Editors ausführen
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Ausgangslage:** `AssetFileHistory` erstellt Fingerprints, kopiert Inhalte und prüft Sicherung und Original erneut, alles synchron. Begrenzt ist nur die Anzahl (256 Schritte), nicht der Speicherplatz. Beim Import läuft die Registrierung mit 4 ms Budget pro Frame, das anschließende `RecordCreated` für alle importierten Wurzeln aber in einem Stück. Eine Blockierdauer wurde nicht gemessen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Editor/src/Undo/AssetFileHistory.cpp`
+- `Funke:Funke-Editor/src/Gui/AssetBrowserImport.cpp`
+- `Funke:Tests/Funke-Editor-Tests/src/UndoTests.cpp`
+
+**Anweisungen:**
+
+1. Miss zuerst den Abschluss eines großen Imports (zum Beispiel 1 GB in vielen Dateien) und halte die Blockierdauer fest.
+2. Führe bei bestätigtem Befund Hashen und Kopieren als Job mit Fortschritt und Abbruch aus; die Sicherung bleibt vollständig oder der Schritt wird nicht aufgenommen.
+3. Ergänze ein Datenmengenbudget für die Historie mit sichtbarer Meldung, wenn alte Schritte dafür entfallen.
+
+**Abnahme:**
+
+- [ ] Messwert vor und nach der Änderung liegt vor.
+- [ ] Der Editor bleibt während der Sicherung bedienbar, und Undo des Imports stellt den Zustand weiter exakt her.
 
 <a id="task-gfx-009"></a>
 
@@ -778,6 +971,31 @@ Android (Pixel 9a, Mali-G715, Vulkan, 2424×1080, 60 Warmup-/240 Messframes je K
 - [x] Ungültige/zu große Ketten werden kontrolliert behandelt und nicht still abgeschnitten.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Components/Graphics/PostProcessing2DComponent.hpp) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Graphics/PostProcessing/PostProcessor.cpp)
+
+<a id="task-gfx-054"></a>
+
+### GFX-054 – Animationsbindungen gegen Umbenennen und gleichnamige Kinder absichern
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Ausgangslage:** Transform- und Komponenten-Tracks lösen ihr Ziel über Namenpfade auf (`ResolvePathImpl`). Umbenennen eines Kindes bricht die Bindung, und bei gleichnamigen Geschwistern gewinnt der erste Treffer. Importierte Skelette mit eigener Bindung sind davon nicht pauschal betroffen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Animation/AnimationBinding.cpp`
+- `Funke:Funke-Engine/src/Animation/AnimatorRuntime.cpp`
+- `Funke:Funke-Editor/src/Gui/AnimationWindow.cpp`
+
+**Anweisungen:**
+
+1. Entscheide zwischen stabilen Bindungskennungen im Clip und einer Referenzaktualisierung beim Umbenennen im Editor; begründe die Wahl mit dem Clip-Format und geteilten Clips.
+2. Melde mehrdeutige Pfade (gleichnamige Geschwister) im Editor und in `funke validate`.
+3. Halte bestehende Clips ladbar.
+
+**Abnahme:**
+
+- [ ] Umbenennen eines animierten Kindes im Editor lässt die Animation weiterlaufen oder meldet die gebrochene Bindung sofort.
+- [ ] Gleichnamige Geschwister erzeugen eine Warnung statt einer stillen Auswahl.
 
 <a id="task-inp-007"></a>
 
@@ -1516,6 +1734,36 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/THIRD_PARTY_LICENSES.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Runtime/FunkeAssets/Fonts/LICENSES.md) · [Beleg 3](https://github.com/Ben-Scr/Funke-AssetLibrary/blob/555cc0fdae1f015fba9517ee197260c11a7bf403/index.json)
 
+<a id="task-qal-032"></a>
+
+### QAL-032 – Paketzustände geladen, initialisiert und fehlgeschlagen trennen und im Update-Rollback prüfen
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Ausgangslage:** `FunkePackage_OnLoad` darf einen Wert ungleich null zurückgeben. `PackageHost` protokolliert das, behält das Modul und trägt das Paket als geladen ein (dokumentierte Entscheidung). `FunkePackageInstaller::ShouldRollbackAfterLoad` prüft nur `IsPackageLoaded`; ein Update mit fehlgeschlagener Initialisierung wird deshalb bestätigt statt zurückgerollt.
+
+**Abhängigkeiten:** berührt QAL-028 (Rollback-Abnahme).
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Core/PackageHost.cpp`
+- `Funke:Funke-Editor/src/Editor/FunkePackageInstaller.cpp` (`ShouldRollbackAfterLoad`)
+- `Funke:Funke-Editor/src/Gui/PackageManagerPanel.cpp`
+- `Funke:scripts/ci/package_update_rollback_test.py`
+- `Funke:Tests/Fixtures/TransactionReferencePackage`
+
+**Anweisungen:**
+
+1. Führe im `PackageHost` getrennte Zustände für geladen, initialisiert und fehlgeschlagen und eine Abfrage dafür.
+2. Lass den Updateabschluss den initialisierten Zustand verlangen; ein Nonzero-Return löst den Rollback aus.
+3. Zeige ein fehlgeschlagenes Paket im Paketmanager als solches an.
+4. Ergänze den Rollback-Harness um den Fall „OnLoad gibt Fehler zurück".
+
+**Abnahme:**
+
+- [ ] Ein Update auf eine Version mit fehlschlagendem `OnLoad` stellt die vorige Version wieder her.
+- [ ] Die bestehenden 8 Fehlerfälle bestehen weiter.
+
 <a id="task-wld-003"></a>
 
 ### WLD-003 – Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten
@@ -2080,6 +2328,35 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Components/Graphics/ParticleSystem3DComponent.cpp#L90-L117) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L270)
 
+<a id="task-gfx-053"></a>
+
+### GFX-053 – Standardmodell für Spielfiguren mit Körper, Trefferzonen und Sensoren anbieten
+
+**Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Abhängigkeiten:** GFX-031 (erledigt).
+
+**Ausgangslage:** Der Character Controller 3D hat keinen Body in der Physikwelt. Raycasts, ShapeCasts, Trigger und dynamische Bodies sehen ihn nicht, zwei Controller durchdringen einander, dynamische Bodies werden nicht geschoben. Bei Compound-Collidern wird der ganze Body nur Sensor, wenn alle Collider Trigger sind (`settings.mIsSensor = allTriggers`); ein fester Körper mit eigenem Sensorbereich unter demselben Rigidbody geht nicht. Beides ist dokumentiert.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3DCharacters.cpp`
+- `Funke:Funke-Engine/src/Physics3D/PhysicsWorld3DBodies.cpp`
+- `Funke:Github-Docs/Documentation/Engine-Core/Physics-3D.md` (Abschnitt „Not solved")
+
+**Anweisungen:**
+
+1. Gib dem Controller über Jolts Inner Body (`mInnerBodyShape`) Präsenz in Abfragen und Triggern, mit Ausschluss aus den eigenen Sweeps.
+2. Lege fest, ob und wie stark der Controller dynamische Bodies schiebt (`mMaxStrength`) und ob Controller einander blockieren.
+3. Erlaube Trigger-Collider neben festen Collidern unter einem Rigidbody, zum Beispiel als eigenen Sensor-Body, der dem Besitzer folgt.
+4. Beschreibe das empfohlene Figurenmodell (Körper, Trefferzonen, Sensoren) mit einem Beispiel.
+
+**Abnahme:**
+
+- [ ] Raycast und Trigger treffen eine Controller-Figur; zwei Controller blockieren einander gemäß Vertrag.
+- [ ] Ein Rigidbody mit festem Collider und Trigger-Collider liefert Kollisions- und Triggerereignisse getrennt.
+- [ ] Die bestehenden 12 Controller-Tests bestehen weiter.
+
 <a id="task-net-007"></a>
 
 ### NET-007 – Interest Management für große Multiplayerwelten ergänzen
@@ -2370,3 +2647,28 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Die bestätigten Reichweitenfälle aus WLD-004 bestehen.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/Scenes.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Physics3D/PhysicsWorld3D.cpp)
+
+<a id="task-wld-006"></a>
+
+### WLD-006 – Gestreamte Szenen in eine gemeinsame Simulations- und Renderwelt einbinden
+
+**Komplexität:** K4 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Ausgangslage:** Der Streamer lädt über `SceneChunkSource` eine additive Szene pro Grid-Zelle. Jede Szene hat ihre eigene Jolt-Welt; ein Spieler in einer persistenten Szene kollidiert nicht mit Collidern einer Chunk-Szene. Der 3D-Renderer sammelt Lichter aus der Registry der gerade gerenderten Szene; eine Sonne in der globalen Szene beleuchtet die Chunk-Szenen nicht, Schattenlisten entstehen ebenfalls je Szene.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Physics3D/PhysicsSystem3D.cpp`, `PhysicsWorld3D.cpp`
+- `Funke:Funke-Engine/src/Graphics/Renderer3DFrame.cpp` (Lichtsammlung)
+- `Funke:Github-Docs/Documentation/Engine-Core/Scenes.md`
+
+**Anweisungen:**
+
+1. Entscheide zwischen zwei Wegen: mehrere Szenen gehören ausdrücklich derselben Simulations- und Renderwelt an, oder gestreamte Chunkdaten werden in eine gemeinsame Spielszene integriert.
+2. Setze den gewählten Weg für Physik, Lichter und Schatten um; kläre Besitz und Entladen von Bodies und Lichtern.
+3. Beachte die Wechselwirkung mit WLD-005 (Floating Origin).
+
+**Abnahme:**
+
+- [ ] Ein Spieler läuft über mehrere Chunkgrenzen: Collider tragen durchgehend, eine globale Sonne beleuchtet alle Chunks, Schatten fallen über Grenzen.
+- [ ] Nach dem Entladen eines Chunks bleiben keine Bodies, Lichter oder Schattenwerfer zurück.

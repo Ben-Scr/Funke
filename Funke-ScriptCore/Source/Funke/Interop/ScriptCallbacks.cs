@@ -24,6 +24,7 @@ internal static class ScriptCallbacks
     internal const int TriggerStay2D = 1 << 3;
     internal const int CollisionStay3D = 1 << 4;
     internal const int TriggerStay3D = 1 << 5;
+    internal const int Collision2D = 1 << 6;
     internal const int All = -1;
 
     internal static int ComputeMask(Type type, bool hasUpdateMethod)
@@ -37,6 +38,9 @@ internal static class ScriptCallbacks
             if (Overrides(type, nameof(EntityScript.OnTriggerStay2D), new[] { typeof(Collision2D) })) mask |= TriggerStay2D;
             if (Overrides(type, nameof(EntityScript.OnCollisionStay3D), new[] { typeof(Collision3D) })) mask |= CollisionStay3D;
             if (Overrides(type, nameof(EntityScript.OnTriggerStay3D), new[] { typeof(Collision3D) })) mask |= TriggerStay3D;
+            if ((mask & CollisionStay2D) != 0
+                || Overrides(type, nameof(EntityScript.OnCollisionEnter2D), new[] { typeof(Collision2D) })
+                || Overrides(type, nameof(EntityScript.OnCollisionExit2D), new[] { typeof(Collision2D) })) mask |= Collision2D;
             return mask;
         }
         catch

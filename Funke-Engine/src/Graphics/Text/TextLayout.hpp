@@ -151,6 +151,35 @@ namespace Funke::TextLayout {
 		return cluster.End == cluster.Begin + 1 && cluster.Begin < text.size() && text[cluster.Begin] == ' ';
 	}
 
+	// A random boundary query may walk the entire preceding Unicode run. Share one
+	// segmentation across wrap points, leaving ordinary ASCII lines allocation-free.
+	class WrapBoundaries {
+	public:
+		explicit WrapBoundaries(std::string_view text) : m_Text(text) {}
+
+		bool Contains(size_t byte) {
+			if (byte == 0 || byte >= m_Text.size()) return true;
+			if (m_Breaks.empty()) {
+				if (static_cast<unsigned char>(m_Text[byte - 1]) < 0x80 && static_cast<unsigned char>(m_Text[byte]) < 0x80)
+					return Graphemes::IsBoundary(m_Text, byte);
+				Graphemes::Boundaries(m_Text, m_Breaks);
+			}
+			return std::binary_search(m_Breaks.begin(), m_Breaks.end(), byte);
+		}
+
+		size_t Cut(size_t byte, size_t lineStart) {
+			if (Contains(byte)) return byte;
+			if (m_Breaks.empty()) Graphemes::Boundaries(m_Text, m_Breaks);
+			const auto after = std::upper_bound(m_Breaks.begin(), m_Breaks.end(), byte);
+			const size_t before = *std::prev(after);
+			return before > lineStart ? before : *after;
+		}
+
+	private:
+		std::string_view m_Text;
+		std::vector<uint32_t> m_Breaks;
+	};
+
 	// Line breaking over shaped clusters: never inside a ligature, between a letter and its marks, or inside any
 	// other grapheme cluster (a flag, an emoji ZWJ sequence) that shaping drew as several clusters.
 	template<class TFont>
@@ -158,6 +187,7 @@ namespace Funke::TextLayout {
 		TextWrapMode wrapMode, float wrapWidth, std::vector<std::pair<size_t, size_t>>& out, bool bold) {
 		out.clear();
 		const bool autoWrap = wrapMode != TextWrapMode::None && wrapWidth > 0.0f;
+		WrapBoundaries boundaries(text);
 		size_t segmentStart = 0;
 		while (segmentStart <= text.size()) {
 			size_t segmentEnd = text.find('\n', segmentStart);
@@ -178,11 +208,7 @@ namespace Funke::TextLayout {
 							out.emplace_back(lineStart, lastBreak);
 							lineStart = lastBreak + 1;
 						} else {
-							size_t cut = cluster.Begin;
-							if (!Graphemes::IsBoundary(text, cut)) {
-								const size_t back = Graphemes::PreviousBoundary(text, cut);
-								cut = back > lineStart ? back : Graphemes::NextBoundary(text, cut);
-							}
+							const size_t cut = boundaries.Cut(cluster.Begin, lineStart);
 							out.emplace_back(lineStart, cut);
 							lineStart = cut;
 						}
@@ -323,6 +349,7 @@ namespace Funke::TextLayout {
 		const bool wrap = settings.Wrap != TextWrapMode::None && settings.WrapWidth > 0.0f;
 		size_t begin = 0, lastBreak = std::string_view::npos;
 		float width = 0.0f;
+		WrapBoundaries boundaries(plain);
 		for (size_t u = 0; u < unitCount;) {
 			if (shaped.Clusters[u].LineBreak) {
 				addRow(begin, u++);
@@ -335,16 +362,15 @@ namespace Funke::TextLayout {
 				// Character breaks stay on grapheme boundaries, backing off (or, if the line has none, moving on).
 				size_t cut = u;
 				if (!word) {
-					auto inside = [&](size_t k) { return !Graphemes::IsBoundary(plain, shaped.Clusters[k].Begin); };
+					auto inside = [&](size_t k) { return !boundaries.Contains(shaped.Clusters[k].Begin); };
 					while (cut > begin + 1 && inside(cut)) --cut;
 					while (cut < unitCount && inside(cut)) ++cut;
 				}
-				if (word || cut < unitCount) {
-					addRow(begin, word ? lastBreak : cut);
-					begin = word ? lastBreak + 1 : cut;
-					u = begin; width = 0.0f; lastBreak = std::string_view::npos;
-					continue;
-				}
+				if (!word && cut == unitCount) break;
+				addRow(begin, word ? lastBreak : cut);
+				begin = word ? lastBreak + 1 : cut;
+				u = begin; width = 0.0f; lastBreak = std::string_view::npos;
+				continue;
 			}
 			width = nextWidth;
 			if (IsSpaceCluster(plain, shaped.Clusters[u])) lastBreak = u;

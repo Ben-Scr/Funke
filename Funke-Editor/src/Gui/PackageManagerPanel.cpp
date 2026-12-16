@@ -41,8 +41,7 @@ namespace Funke {
 
 	namespace {
 
-		constexpr const char* k_FunkeRegistryUrl =
-			"https://raw.githubusercontent.com/Ben-Scr/Funke-PackageRegistry/main/index.json";
+		constexpr const char* k_FunkeRegistryUrl = k_DefaultPackageRegistryUrl;
 
 		// FUNKE_PACKAGE_REGISTRY_URL points tests at a local registry.
 		const char* RegistryOverrideUrl() {
@@ -207,7 +206,7 @@ namespace Funke {
 		m_Manager = nullptr;
 		m_SearchResults.clear();
 		m_InstalledNuGetPackages.clear();
-		m_AllManifests.clear();
+		m_Manifests.Reset({});
 		m_RegistryEntries.clear();
 		m_AutomationTask.reset();
 		m_DiskInstallTask.reset();
@@ -394,8 +393,8 @@ namespace Funke {
 		if (!m_ManifestsDirty) return;
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		const std::string projectRoot = project ? project->RootDirectory : std::string{};
-		m_AllManifests = FunkePackageInstaller::EnumerateAll(projectRoot);
-		m_Resolution = project ? FunkePackageInstaller::ResolveProject(*project, m_AllManifests) : PackageResolution{};
+		m_Manifests.Reset(FunkePackageInstaller::EnumerateAll(projectRoot));
+		m_Resolution = project ? FunkePackageInstaller::ResolveProject(*project, m_Manifests.All()) : PackageResolution{};
 
 		m_Lock = {};
 		m_MissingLockedPackages.clear();
@@ -406,9 +405,7 @@ namespace Funke {
 				FNK_WARN_TAG("FunkePackages", "{}", lockError);
 			}
 			for (const PackageLockEntry& entry : m_Lock.Packages) {
-				const bool onDisk = std::any_of(m_AllManifests.begin(), m_AllManifests.end(),
-					[&](const FunkePackageManifest& manifest) { return manifest.Name == entry.Name; });
-				if (onDisk) continue;
+				if (m_Manifests.Find(entry.Name)) continue;
 				m_MissingLockedPackages.push_back(entry);
 				m_MissingLockedAvailability.push_back(entry.Source == "registry" ? PackageLockSources::Availability{}
 					: PackageLockSources::Describe(entry, Path::FromUtf8(project->RootDirectory)));
@@ -520,10 +517,10 @@ namespace Funke {
 		// Track which on-disk engine packages we've already rendered so we
 		// can skip duplicate cloud rows for packages already installed/present.
 		std::vector<std::string> seenNames;
-		seenNames.reserve(m_AllManifests.size());
+		seenNames.reserve(m_Manifests.All().size());
 
 		int shown = 0;
-		for (const auto& manifest : m_AllManifests) {
+		for (const auto& manifest : m_Manifests.All()) {
 			if (!manifest.IsEngine) continue;
 			seenNames.push_back(manifest.Name);
 			if (!MatchesFilter(manifest.Name, m_FunkeSearchFilterBuffer)) continue;
@@ -539,7 +536,7 @@ namespace Funke {
 			&& m_AutomationTask->Running.load(std::memory_order_acquire);
 		const bool canInstall = (project != nullptr) && !m_IsOperating && !automating && !cloudInstalling;
 
-		for (const auto& manifest : m_AllManifests) {
+		for (const auto& manifest : m_Manifests.All()) {
 			if (manifest.IsEngine) continue;
 			const bool inRegistry = FindRegistryPackage(m_RegistryEntries, manifest.Name) != nullptr;
 			if (!inRegistry) continue;
@@ -593,7 +590,7 @@ namespace Funke {
 		}
 
 		if (shown == 0) {
-			if (m_RegistryEntries.empty() && m_AllManifests.empty()) {
+			if (m_RegistryEntries.empty() && m_Manifests.All().empty()) {
 				EditorUI::EmptyState("No packages available yet.", "Use Refresh registry to fetch the package list.");
 			}
 			else {
@@ -1049,7 +1046,7 @@ namespace Funke {
 		};
 
 		int shown = 0;
-		for (const auto& manifest : m_AllManifests) {
+		for (const auto& manifest : m_Manifests.All()) {
 			const bool funkePackage = manifest.IsEngine || isFromRegistry(manifest.Name);
 			if (!funkePackage) continue;
 			if (!IsPackageInstalled(manifest.Name) && !IsDependencyOnly(manifest.Name)) continue;
@@ -1073,7 +1070,7 @@ namespace Funke {
 			return FindRegistryPackage(m_RegistryEntries, name) != nullptr;
 		};
 		int shown = 0;
-		for (const auto& manifest : m_AllManifests) {
+		for (const auto& manifest : m_Manifests.All()) {
 			if (manifest.IsEngine) continue;
 			if (isFromRegistry(manifest.Name)) continue;
 			if (!IsPackageInstalled(manifest.Name) && !IsDependencyOnly(manifest.Name)) continue;
@@ -1137,7 +1134,7 @@ namespace Funke {
 		if (!best || !best->Version || !(*best->Version > *installed)) return nullptr;
 
 		// Offer only what installed dependents accept; anything else needs them updated first.
-		for (const FunkePackageManifest& other : m_AllManifests) {
+		for (const FunkePackageManifest& other : m_Manifests.All()) {
 			for (const PackageDependency& dependency : other.Dependencies) {
 				if (dependency.Name != manifest.Name) continue;
 				const auto range = VersionRange::Parse(dependency.Range);
@@ -1151,10 +1148,9 @@ namespace Funke {
 		if (dependencies.empty()) return;
 		ImGui::TextDisabled("Requires:");
 		for (const PackageDependency& dependency : dependencies) {
-			const auto manifest = std::find_if(m_AllManifests.begin(), m_AllManifests.end(),
-				[&](const FunkePackageManifest& candidate) { return candidate.Name == dependency.Name; });
+			const auto* manifest = m_Manifests.Find(dependency.Name);
 			const std::string label = dependency.Range == "*" ? dependency.Name : dependency.Name + " " + dependency.Range;
-			if (manifest == m_AllManifests.end()) {
+			if (!manifest) {
 				Requirement(EditorUI::Tone::Warning, label + " (will be installed)");
 				continue;
 			}
@@ -1192,6 +1188,7 @@ namespace Funke {
 		if (wide) ImGui::TableSetupColumn("Description", ImGuiTableColumnFlags_WidthStretch);
 		if (showState) ImGui::TableSetupColumn("Status", ImGuiTableColumnFlags_WidthFixed, em * 6.0f);
 		ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, ActionWidth());
+		m_Manifests.UpdateInstalled(project->Packages);
 		int shown = 0;
 		for (EngineModule module : k_AllEngineModules) {
 			const std::string id(EngineModules::GetId(module));
@@ -1229,11 +1226,8 @@ namespace Funke {
 		if (enabled != EngineModules::IsActive(module) && compiled) {
 			EditorUI::StatusText(EditorUI::Tone::Warning, enabled ? "Added, reload pending" : "Removed, reload pending");
 		}
-		const std::vector<std::string> dependents = FindModuleDependents(
-			FunkePackageInstaller::ToPackageManifests(m_AllManifests), project->Packages, id);
-		if (!dependents.empty()) {
-			std::string names;
-			for (const std::string& name : dependents) names += (names.empty() ? "" : ", ") + name;
+		const std::string& names = m_Manifests.DependentNames(id);
+		if (!names.empty()) {
 			ImGui::PushTextWrapPos(0.0f);
 			ImGui::TextDisabled("Needed by: %s", names.c_str());
 			ImGui::PopTextWrapPos();
@@ -1634,22 +1628,19 @@ namespace Funke {
 			std::string failedToLoad;
 			bool waitsForReload = false;
 			if (!mustLoad.empty()) {
-				const std::vector<FunkePackageManifest> manifests =
-					FunkePackageInstaller::EnumerateAll(project->RootDirectory);
+				PackageManifestIndex manifests;
+				manifests.Reset(FunkePackageInstaller::EnumerateAll(project->RootDirectory));
 				for (const std::string& name : mustLoad) {
-					const auto manifest = std::find_if(manifests.begin(), manifests.end(),
-						[&](const FunkePackageManifest& candidate) {
-							return candidate.Name == name;
-						});
+					const auto* manifest = manifests.Find(name);
 					// PackageHost resolves against the modules this editor session applied; one enabled by the
 					// install only becomes active on reload, so the package loads then rather than having failed.
 					bool waits = false;
-					for (const std::string& module : CollectRequiredModules(FunkePackageInstaller::ToPackageManifests(manifests), name)) {
+					for (const std::string& module : manifests.RequiredModules(name)) {
 						const std::optional<EngineModule> engineModule = EngineModules::FromId(module);
 						waits |= engineModule && !EngineModules::IsActive(*engineModule);
 					}
 					if (name == pendingInstall) waitsForReload = waits;
-					if (!waits && (manifest == manifests.end()
+					if (!waits && (!manifest
 						|| FunkePackageInstaller::ShouldRollbackAfterLoad(*manifest, PackageHost::IsPackageLoaded(name)))) {
 						failedToLoad = name;
 						break;
@@ -2026,7 +2017,7 @@ namespace Funke {
 		}
 
 		const PackageInstallPlan plan = PlanRegistryInstall(m_RegistryEntries,
-			FunkePackageInstaller::ToPackageManifests(m_AllManifests), packageName, "*",
+			FunkePackageInstaller::ToPackageManifests(m_Manifests.All()), packageName, "*",
 			GetEngineCompatibilityVersion(), update);
 		if (!plan.IsValid()) {
 			m_InstallErrorMessage = (update ? "Cannot update " : "Cannot install ") + packageName + ":\n\n" + JoinLines(plan.Errors);

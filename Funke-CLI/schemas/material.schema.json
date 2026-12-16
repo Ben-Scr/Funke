@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:funke:schema:material",
+  "title": "Funke material (.material)",
+  "description": "Material asset. Without 'shader' it is a standard PBR material; with a custom WGSL shader the values of the shader's @property declarations live under 'properties'. Every field is optional; missing or out-of-range values fall back to the default. Parsed by MaterialFromJson (Funke-Engine/src/Graphics/Material.cpp).",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "type": {
+      "const": "Material"
+    },
+    "version": {
+      "const": 1
+    },
+    "lit": {
+      "type": "boolean",
+      "default": true
+    },
+    "fog": {
+      "type": "boolean",
+      "default": true
+    },
+    "surface": {
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "default": 0,
+      "description": "0 Opaque, 1 Transparent (alpha blended, sorted, no depth write), 2 Cutout (alpha test against alphaCutoff)."
+    },
+    "transparency": {
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "default": 0,
+      "description": "For Transparent: 0 Sorted, 1 Sorted Back Faces First, 2 Weighted Blended."
+    },
+    "transparentShadows": {
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "default": 0,
+      "description": "0 Opaque, 1 None, 2 Dithered."
+    },
+    "baseColor": {
+      "$ref": "#/$defs/color"
+    },
+    "baseColorTexture": {
+      "$ref": "#/$defs/guid"
+    },
+    "normalTexture": {
+      "$ref": "#/$defs/guid"
+    },
+    "metallicRoughnessTexture": {
+      "$ref": "#/$defs/guid"
+    },
+    "emissiveTexture": {
+      "$ref": "#/$defs/guid"
+    },
+    "occlusionTexture": {
+      "$ref": "#/$defs/guid"
+    },
+    "normalScale": {
+      "type": "number",
+      "minimum": 0,
+      "default": 1
+    },
+    "occlusionStrength": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 1
+    },
+    "alphaCutoff": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "default": 0.5
+    },
+    "doubleSided": {
+      "type": "boolean",
+      "default": false
+    },
+    "linearColorFactors": {
+      "type": "boolean",
+      "default": false
+    },
+    "metallic": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "roughness": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "emissiveColor": {
+      "$ref": "#/$defs/color"
+    },
+    "emissiveIntensity": {
+      "type": "number",
+      "minimum": 0
+    },
+    "tiling": {
+      "$ref": "#/$defs/vec2"
+    },
+    "offset": {
+      "$ref": "#/$defs/vec2"
+    },
+    "shader": {
+      "$ref": "#/$defs/guid",
+      "description": "GUID of a .wgsl shader asset; absent or \"0\" uses the standard PBR shader."
+    },
+    "properties": {
+      "type": "object",
+      "description": "Values of the custom shader's properties by name. The JSON shape decides the type: number = float, array of 2 to 4 numbers = vec2/vec3/vec4, {r,g,b,a} = color, decimal string = texture GUID. A value whose type does not match the shader's declaration falls back to the shader default (color and vec4 are interchangeable).",
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "string",
+            "pattern": "^[0-9]+$"
+          },
+          {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 2,
+            "maxItems": 4
+          },
+          {
+            "$ref": "#/$defs/color"
+          }
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "color": {
+      "type": "object",
+      "description": "Missing channels keep the default.",
+      "properties": {
+        "r": {
+          "type": "number"
+        },
+        "g": {
+          "type": "number"
+        },
+        "b": {
+          "type": "number"
+        },
+        "a": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "vec2": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        }
+      },
+      "additionalProperties": false
+    },
+    "guid": {
+      "description": "Asset GUID as a decimal string (preferred: a JSON number cannot hold 64 bits). \"0\" or absent means none.",
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        {
+          "type": "integer",
+          "minimum": 0
+        }
+      ]
+    }
+  }
+}

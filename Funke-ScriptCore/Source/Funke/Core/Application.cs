@@ -5,6 +5,7 @@ namespace Funke;
 
 public static class Application
 {
+    /// <summary>Raised when the application pauses; the same moment scripts get OnApplicationPaused. Replaces the obsolete OnPaused.</summary>
     public static event Action? Paused;
     public static event Action? Started;
     public static event Action? Quitting;

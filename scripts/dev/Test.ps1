@@ -64,17 +64,21 @@ try {
     }
     foreach ($s in $Suite) {
         if ($s -eq "CSharp") {
-            $csArgs = @("test", "Tests\Funke-ScriptCore-Tests\Funke-ScriptCore-Tests.csproj", "-c", $Config, "--nologo", "-v", "q")
-            if ($NoBuild) { $csArgs += "--no-build" }
-            if ($List) { $csArgs += "--list-tests" }
-            if ($Filter) {
-                # Plain words become a substring match on the test name.
-                $expr = $Filter
-                if ($Filter -notmatch '[=~&|!]') { $expr = "FullyQualifiedName~$Filter" }
-                $csArgs += @("--filter", $expr)
+            # ScriptCore and the FNK script analyzer have separate test projects (different Roslyn bindings).
+            $out = @(); $code = 0
+            foreach ($csProject in "Tests\Funke-ScriptCore-Tests\Funke-ScriptCore-Tests.csproj", "Tests\Funke-ScriptCore-Analyzers-Tests\Funke-ScriptCore-Analyzers-Tests.csproj") {
+                $csArgs = @("test", $csProject, "-c", $Config, "--nologo", "-v", "q")
+                if ($NoBuild) { $csArgs += "--no-build" }
+                if ($List) { $csArgs += "--list-tests" }
+                if ($Filter) {
+                    # Plain words become a substring match on the test name.
+                    $expr = $Filter
+                    if ($Filter -notmatch '[=~&|!]') { $expr = "FullyQualifiedName~$Filter" }
+                    $csArgs += @("--filter", $expr)
+                }
+                $out += & dotnet @csArgs 2>&1 | ForEach-Object { "$_" }
+                if ($LASTEXITCODE -ne 0) { $code = $LASTEXITCODE }
             }
-            $out = & dotnet @csArgs 2>&1 | ForEach-Object { "$_" }
-            $code = $LASTEXITCODE
             if ($VerboseOutput -or $List -or $code -ne 0) { $out | Write-Host }
             else { $out | Where-Object { $_ -match 'Passed!|Failed!|error|Total tests|Bestanden|Fehler' } | Write-Host }
             if ($code -ne 0) { $failed = $true; Write-Host "[test] CSharp FAILED" -ForegroundColor Red } else { Write-Host "[test] CSharp ok" -ForegroundColor Green }

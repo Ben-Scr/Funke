@@ -5,14 +5,52 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <climits>
 #include <cstring>
 #include <fstream>
 #include <vector>
 
+#if defined(FNK_PLATFORM_WINDOWS) && defined(_MSC_VER)
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
+#endif
+
 namespace Funke::Hash {
 
 	namespace {
-		// FIPS 180-4 SHA-256. One portable implementation instead of BCrypt / CommonCrypto / OpenSSL per platform.
+#ifdef BCRYPT_SHA256_ALG_HANDLE
+		class NativeSha256 {
+		public:
+			NativeSha256() {
+				if (BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &m_Handle, nullptr, 0, nullptr, 0, 0) < 0)
+					m_Handle = nullptr;
+			}
+			~NativeSha256() { if (m_Handle) BCryptDestroyHash(m_Handle); }
+			NativeSha256(const NativeSha256&) = delete;
+			NativeSha256& operator=(const NativeSha256&) = delete;
+
+			explicit operator bool() const { return m_Handle != nullptr; }
+
+			bool Update(const uint8_t* data, size_t size) {
+				while (size) {
+					const auto chunk = static_cast<ULONG>(std::min<size_t>(size, ULONG_MAX));
+					if (BCryptHashData(m_Handle, const_cast<PUCHAR>(data), chunk, 0) < 0) return false;
+					size -= chunk;
+					data += chunk;
+				}
+				return true;
+			}
+
+			bool Finish(std::array<uint8_t, 32>& digest) {
+				return BCryptFinishHash(m_Handle, digest.data(), static_cast<ULONG>(digest.size()), 0) >= 0;
+			}
+
+		private:
+			BCRYPT_HASH_HANDLE m_Handle = nullptr;
+		};
+#endif
+
+		// Portable FIPS 180-4 fallback, including when a native provider is unavailable.
 		class Sha256 {
 		public:
 			void Update(const uint8_t* data, size_t size) {
@@ -124,6 +162,14 @@ namespace Funke::Hash {
 	}
 
 	std::string Sha256OfBytes(const void* data, size_t size) {
+#ifdef BCRYPT_SHA256_ALG_HANDLE
+		if (size >= 256) {
+			NativeSha256 native;
+			std::array<uint8_t, 32> digest;
+			if (native && native.Update(static_cast<const uint8_t*>(data), size) && native.Finish(digest))
+				return ToHex(digest);
+		}
+#endif
 		Sha256 hasher;
 		hasher.Update(static_cast<const uint8_t*>(data), size);
 		return ToHex(hasher.Finish());
@@ -136,14 +182,31 @@ namespace Funke::Hash {
 		std::ifstream in(filePath, std::ios::binary);
 		if (!in.is_open()) { outError = "open failed"; return false; }
 
-		Sha256 hasher;
-		std::vector<char> buf(64 * 1024);
-		while (in.good()) {
-			in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-			const std::streamsize n = in.gcount();
-			if (n <= 0) break;
-			hasher.Update(reinterpret_cast<const uint8_t*>(buf.data()), static_cast<size_t>(n));
+		std::vector<uint8_t> buf(64 * 1024);
+		auto readChunk = [&]() {
+			in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+			return static_cast<size_t>(in.gcount());
+		};
+
+#ifdef BCRYPT_SHA256_ALG_HANDLE
+		if (NativeSha256 native; native) {
+			bool valid = true;
+			while (const size_t n = readChunk()) {
+				if (!native.Update(buf.data(), n)) { valid = false; break; }
+			}
+			if (in.bad()) { outError = "read failed"; return false; }
+			std::array<uint8_t, 32> digest;
+			if (valid && native.Finish(digest)) {
+				outHexLower = ToHex(digest);
+				return true;
+			}
+			// A provider failure must never return the digest of a partial file.
+			in.clear();
+			if (!in.seekg(0)) { outError = "rewind failed"; return false; }
 		}
+#endif
+		Sha256 hasher;
+		while (const size_t n = readChunk()) hasher.Update(buf.data(), n);
 		if (in.bad()) { outError = "read failed"; return false; }
 
 		outHexLower = ToHex(hasher.Finish());

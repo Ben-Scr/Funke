@@ -174,16 +174,10 @@ namespace Funke {
 		if (scene.TryGetComponent<HierarchyComponent>(root, hierarchy) && hierarchy && hierarchy->Parent != entt::null
 			&& scene.IsValid(hierarchy->Parent)) {
 			snapshot.ParentId = scene.GetEntityPersistentID(hierarchy->Parent);
-			const auto& siblings = scene.GetComponent<HierarchyComponent>(hierarchy->Parent).Children;
-			const auto it = std::find(siblings.begin(), siblings.end(), root);
-			if (it != siblings.end()) snapshot.SiblingIndex = static_cast<int>(it - siblings.begin());
-		}
-		else {
-			const auto roots = RootOrder(scene);
-			const auto it = std::find(roots.begin(), roots.end(), root);
-			if (it != roots.end()) snapshot.SiblingIndex = static_cast<int>(it - roots.begin());
 		}
 
+		// Root order is captured once for the command. Child order is already
+		// recorded by the serializer, so neither needs a second hierarchy walk.
 		std::vector<EntityHandle> subtree;
 		CollectSubtree(scene, root, subtree);
 		snapshot.Entities.reserve(subtree.size());
@@ -214,6 +208,8 @@ namespace Funke {
 		}
 		// The tree loader rejects links to entities outside the tree; Restore() reattaches the root itself.
 		if (snapshot.Entities.front().IsObject()) {
+			if (const auto* index = snapshot.Entities.front().FindMember("childIndex"))
+				snapshot.SiblingIndex = index->AsIntOr(-1);
 			auto& members = snapshot.Entities.front().GetObject();
 			members.erase(std::remove_if(members.begin(), members.end(),
 				[](const auto& member) { return member.first == "parentUuid"; }), members.end());

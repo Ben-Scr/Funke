@@ -161,6 +161,83 @@ TEST_CASE("Large-coordinate physics records float resolution contact stability a
 	if (const char* report = std::getenv("FUNKE_TEST_PRECISION_REPORT")) CHECK(File::WriteAllText(report, csv.str()));
 }
 
+TEST_CASE("Physics3D: small transform edits reach bodies at any distance from the origin") {
+	for (float offset : { 0.0f, 1000.0f, 10000.0f }) {
+		for (float delta : { 0.01f, 0.5f }) {
+			for (int motion = 0; motion < 3; ++motion) {
+				CAPTURE(offset);
+				CAPTURE(delta);
+				CAPTURE(motion); // 0 static, 1 kinematic, 2 dynamic
+				auto scene = Scene::CreateDetachedScene("Small edits far away");
+				Entity box = CreateBox(*scene, { offset, 0.0f, 0.0f });
+				if (motion > 0) {
+					auto& rigidbody = box.AddComponent<Rigidbody3DComponent>();
+					rigidbody.Type = motion == 1 ? BodyType::Kinematic : BodyType::Dynamic;
+					rigidbody.GravityScale = 0.0f;
+					rigidbody.Interpolate = false;
+				}
+				PhysicsWorld3D world;
+				Run(*scene, world, 2);
+				CHECK(world.GetLastSyncStats().ExternalPoseChanges == 0);
+
+				box.GetComponent<Transform3DComponent>().Position.x = offset + delta;
+				const float expected = box.GetComponent<Transform3DComponent>().Position.x;
+				Run(*scene, world, 1);
+				CHECK(world.GetLastSyncStats().ExternalPoseChanges == 1);
+				// The body follows instead of a dynamic writeback pulling the transform back.
+				CHECK(box.GetComponent<Transform3DComponent>().GetWorldPosition().x == expected);
+				RaycastHit3D hit;
+				REQUIRE(world.Raycast({ offset + 5.0f, 0.0f, 0.0f }, { -1.0f, 0.0f, 0.0f }, 10.0f, hit));
+				CHECK(std::abs(hit.Point.x - (expected + 0.5f)) < 0.003f);
+				Run(*scene, world, 2);
+				CHECK(world.GetLastSyncStats().ExternalPoseChanges == 0);
+			}
+		}
+	}
+}
+
+TEST_CASE("Physics3D: moving, rotating and scaled hierarchies far from the origin never read as outside edits") {
+	for (float offset : { 0.0f, 1000.0f, 10000.0f }) {
+		CAPTURE(offset);
+		auto scene = Scene::CreateDetachedScene("Hierarchy rounding far away");
+		CreateBox(*scene, { offset, -0.5f, 0.0f }, { 40.0f, 1.0f, 40.0f });
+		Entity parent = CreateBox(*scene, { offset, 3.0f, 0.0f }, Vec3(2.0f));
+		parent.GetComponent<Transform3DComponent>().Rotation = { 10.0f, 30.0f, 0.0f };
+		Entity middle = scene->CreateEmptyEntity();
+		middle.AddComponent<Transform3DComponent>().Scale = Vec3(0.5f, 0.75f, 0.5f);
+		middle.SetParent(parent);
+		Entity falling = CreateBox(*scene, { 3.0f, 1.0f, 0.0f }, { 1.5f, 0.75f, 2.0f });
+		falling.SetParent(middle);
+		Entity floating = CreateBox(*scene, { -3.0f, 2.0f, 1.0f });
+		floating.SetParent(middle);
+		Entity fixed = CreateBox(*scene, { 0.0f, 4.0f, 3.0f });
+		fixed.SetParent(middle);
+		for (Entity entity : { parent, falling, floating }) entity.AddComponent<Rigidbody3DComponent>().AngularDrag = 0.0f;
+		parent.GetComponent<Rigidbody3DComponent>().GravityScale = 0.0f;
+		floating.GetComponent<Rigidbody3DComponent>().GravityScale = 0.0f;
+		floating.GetComponent<Rigidbody3DComponent>().Interpolate = false;
+		PhysicsWorld3D world;
+		Transform3DHierarchySystem::Propagate(*scene);
+		world.SyncFromScene(*scene, k_Dt);
+		world.SetLinearVelocity(parent.GetHandle(), { 3.0f, 0.0f, 1.0f });
+		world.SetAngularVelocity(parent.GetHandle(), { 0.0f, 1.5f, 0.0f });
+		world.SetAngularVelocity(floating.GetHandle(), { 0.7f, 0.0f, 0.4f });
+		size_t outsideEdits = 0;
+		size_t presentSkips = 0;
+		for (int step = 0; step < 180; ++step) {
+			Run(*scene, world, 1);
+			outsideEdits += world.GetLastSyncStats().ExternalPoseChanges;
+			for (float alpha : { 0.25f, 0.6f, 0.9f }) {
+				world.Present(*scene, alpha);
+				Transform3DHierarchySystem::Propagate(*scene);
+			}
+			presentSkips += world.GetLastSyncStats().PresentSkips;
+		}
+		CHECK(outsideEdits == 0);
+		CHECK(presentSkips == 0);
+	}
+}
+
 TEST_CASE("Physics3D: wake and sleep between writebacks preserves the final pose") {
 	auto scene = Scene::CreateDetachedScene("Transient Body Activation");
 	Entity box = CreateBox(*scene, { 2.0f, 3.0f, 0.0f });

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
@@ -759,21 +760,54 @@ void ExtractArchiveBounded(string archivePath, string destination)
     }
     RejectLinkedPath(destination);
     Directory.CreateDirectory(destination);
-    var buffer = new byte[64 * 1024];
-    var crcTable = new uint[256];
-    for (uint index = 0; index < crcTable.Length; ++index)
+    // ZipArchive has one input cursor. Read it sequentially, then checksum and write independent
+    // files in parallel. Large entries stream through the same buffer without joining a batch.
+    const int batchLimit = 16 * 1024 * 1024;
+    const int maxBufferedEntry = 4 * 1024 * 1024;
+    var buffer = new byte[Math.Clamp(declared, 64 * 1024, batchLimit)];
+    var pending = new List<(string Target, int Start, int Length, uint Crc, string Name)>();
+    var options = new ParallelOptions { MaxDegreeOfParallelism = Math.Min(4, Environment.ProcessorCount) };
+    int used = 0;
+    void FlushBatch()
     {
-        uint value = index;
-        for (int bit = 0; bit < 8; ++bit) value = (value >> 1) ^ ((value & 1) != 0 ? 0xEDB88320u : 0u);
-        crcTable[index] = value;
+        if (pending.Count == 0) return;
+        void WriteEntry(int index)
+        {
+            var file = pending[index];
+            var bytes = buffer.AsSpan(file.Start, file.Length);
+            if (~ZipChecksum.Update(uint.MaxValue, bytes) != file.Crc)
+                throw new InvalidDataException($"Archive checksum mismatch: {file.Name}");
+            Directory.CreateDirectory(Path.GetDirectoryName(file.Target)!);
+            using var output = new FileStream(file.Target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            output.Write(bytes);
+        }
+        if (pending.Count == 1) WriteEntry(0);
+        else Parallel.For(0, pending.Count, options, WriteEntry);
+        pending.Clear();
+        used = 0;
     }
+
     long extracted = 0;
     foreach (var item in entries)
     {
         string target = Path.Combine(destination, item.Relative.Replace('/', Path.DirectorySeparatorChar));
         if (item.Directory) { Directory.CreateDirectory(target); continue; }
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         using var input = item.Entry.Open();
+        if (item.Entry.Length <= maxBufferedEntry)
+        {
+            int length = (int)item.Entry.Length;
+            if (pending.Count == 128 || length > buffer.Length - used) FlushBatch();
+            if (length > maxBytes - extracted) throw new InvalidDataException("Archive extraction limit exceeded.");
+            input.ReadExactly(buffer.AsSpan(used, length));
+            if (input.ReadByte() != -1) throw new InvalidDataException("Archive data exceeds its declared size.");
+            pending.Add((target, used, length, item.Entry.Crc32, item.Entry.FullName));
+            used += length;
+            extracted += length;
+            continue;
+        }
+
+        FlushBatch();
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         using var output = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         long written = 0;
         uint crc = uint.MaxValue;
@@ -783,12 +817,13 @@ void ExtractArchiveBounded(string archivePath, string destination)
             if (read > maxBytes - extracted || read > item.Entry.Length - written)
                 throw new InvalidDataException("Archive data exceeds its declared size or extraction limit.");
             output.Write(buffer, 0, read);
-            for (int index = 0; index < read; ++index) crc = (crc >> 8) ^ crcTable[(crc ^ buffer[index]) & 255];
+            crc = ZipChecksum.Update(crc, buffer.AsSpan(0, read));
             extracted += read; written += read;
         }
         if (written != item.Entry.Length) throw new InvalidDataException("Truncated archive entry.");
         if (~crc != item.Entry.Crc32) throw new InvalidDataException($"Archive checksum mismatch: {item.Entry.FullName}");
     }
+    FlushBatch();
 }
 
 bool IsSha256Hex(string value)
@@ -840,6 +875,44 @@ int Error(string msg)
 string Truncate(string? s, int max) =>
     s == null ? "" : s.Length <= max ? s : s[..max] + "...";
 
+
+// Slicing-by-eight CRC-32 using the ZIP polynomial. Each table advances one more byte.
+static class ZipChecksum
+{
+    static readonly uint[] Table = BuildTable();
+
+    static uint[] BuildTable()
+    {
+        var table = new uint[8 * 256];
+        for (int i = 0; i < 256; ++i)
+        {
+            uint value = (uint)i;
+            for (int slice = 0; slice < 8; ++slice)
+            {
+                for (int bit = 0; bit < 8; ++bit)
+                    value = (value >> 1) ^ ((value & 1) != 0 ? 0xEDB88320u : 0u);
+                table[slice * 256 + i] = value;
+            }
+        }
+        return table;
+    }
+
+    public static uint Update(uint crc, ReadOnlySpan<byte> data)
+    {
+        var table = Table;
+        while (data.Length >= 8)
+        {
+            uint first = crc ^ BinaryPrimitives.ReadUInt32LittleEndian(data);
+            crc = table[7 * 256 + (byte)first] ^ table[6 * 256 + (byte)(first >> 8)]
+                ^ table[5 * 256 + (byte)(first >> 16)] ^ table[4 * 256 + (byte)(first >> 24)]
+                ^ table[3 * 256 + data[4]] ^ table[2 * 256 + data[5]]
+                ^ table[256 + data[6]] ^ table[data[7]];
+            data = data[8..];
+        }
+        foreach (byte value in data) crc = (crc >> 8) ^ table[(byte)(crc ^ value)];
+        return crc;
+    }
+}
 
 // ── NuGet API response models ────────────────────────────────────
 

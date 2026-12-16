@@ -37,41 +37,44 @@ namespace Funke {
 			bool RecoveryBegun = false;
 		};
 
-		bool CollectPrefabInstanceRoots(Scene& scene, uint64_t prefabGuid,
-			std::vector<EntityHandle>& roots) {
-			auto view = scene.GetRegistry().view<EntityMetaDataComponent>();
-			for (entt::entity entity : view) {
-				const EntityMetaData& metadata = view.get<EntityMetaDataComponent>(entity).MetaData;
-				if (metadata.Origin != EntityOrigin::Prefab
-					|| static_cast<uint64_t>(metadata.PrefabGUID) != prefabGuid) {
-					continue;
-				}
+		using PrefabBaselines = std::unordered_map<uint64_t, Json::Value>;
 
+		bool CollectAffectedRoots(Scene& scene, const PrefabBaselines& baselines, std::vector<EntityHandle>& roots) {
+			auto& registry = scene.GetRegistry();
+			std::unordered_set<EntityHandle> seen;
+			std::unordered_map<uint64_t, std::vector<EntityHandle>> byPrefab;
+			for (auto [entity, component] : registry.view<EntityMetaDataComponent>().each()) {
+				const auto& metadata = component.MetaData;
+				if (metadata.Origin != EntityOrigin::Prefab) continue;
+				const auto guid = static_cast<uint64_t>(metadata.PrefabGUID);
+				if (!baselines.contains(guid)) continue;
 				const EntityHandle root = SceneSerializer::GetPrefabInstanceRoot(scene, entity);
-				if (root == entt::null) {
-					return false;
-				}
-				if (std::find(roots.begin(), roots.end(), root) == roots.end()) {
-					roots.push_back(root);
+				if (root == entt::null) return false;
+				if (seen.insert(root).second) byPrefab[guid].push_back(root);
+			}
+
+			// Preserve baseline and registry order for equal depths. Refresh nested instances first.
+			std::vector<std::pair<size_t, EntityHandle>> ordered;
+			ordered.reserve(seen.size());
+			for (const auto& [guid, source] : baselines) {
+				const auto group = byPrefab.find(guid);
+				if (group == byPrefab.end()) continue;
+				for (const EntityHandle root : group->second) {
+					size_t depth = 0;
+					EntityHandle current = root;
+					while (const auto* hierarchy = registry.try_get<HierarchyComponent>(current)) {
+						if (!scene.IsValid(hierarchy->Parent) || ++depth > 1024) break;
+						current = hierarchy->Parent;
+					}
+					ordered.emplace_back(depth, root);
 				}
 			}
+			std::stable_sort(ordered.begin(), ordered.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+			roots.reserve(ordered.size());
+			for (const auto& [depth, root] : ordered) roots.push_back(root);
 			return true;
 		}
 
-		using PrefabBaselines = std::unordered_map<uint64_t, Json::Value>;
-		bool CollectAffectedRoots(Scene& scene, const PrefabBaselines& baselines, std::vector<EntityHandle>& roots) {
-			for (const auto& [guid, source] : baselines) if (!CollectPrefabInstanceRoots(scene, guid, roots)) return false;
-			auto depth = [&](EntityHandle entity) {
-				size_t result = 0;
-				while (const auto* hierarchy = scene.GetRegistry().try_get<HierarchyComponent>(entity)) {
-					if (!scene.IsValid(hierarchy->Parent) || ++result > 1024) break;
-					entity = hierarchy->Parent;
-				}
-				return result;
-			};
-			std::stable_sort(roots.begin(), roots.end(), [&](EntityHandle left, EntityHandle right) { return depth(left) > depth(right); });
-			return true;
-		}
 		bool ValidateLoadedPersistentIdentities(std::string_view logTag) {
 			std::unordered_map<uint64_t, std::string> owners;
 			for (const std::weak_ptr<Scene>& weakScene : SceneManager::GetLoadedScenes()) {

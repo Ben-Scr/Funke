@@ -2,45 +2,118 @@
 #include "Editor/SpriteSlicing.hpp"
 
 #include <algorithm>
+#include <numeric>
 #include <queue>
+#include <unordered_map>
 #include <utility>
 
 namespace Funke::SpriteSlicing {
 
-	std::string MakeUniqueName(const std::vector<SpriteSlice>& slices, std::string baseName) {
-		if (baseName.empty()) baseName = "slice";
-		const auto taken = [&](const std::string& candidate) {
-			return std::any_of(slices.begin(), slices.end(),
-				[&](const SpriteSlice& slice) { return slice.Name == candidate; });
-		};
-		if (!taken(baseName)) return baseName;
-		for (int n = 2; n < 10000; ++n) {
-			std::string candidate = baseName + "_" + std::to_string(n);
-			if (!taken(candidate)) return candidate;
-		}
-		return baseName + "_dup";
-	}
-
 	namespace {
-		void Append(std::vector<SpriteSlice>& slices, std::string_view stem, int index, int x, int y, int w, int h) {
+		class SliceNames {
+		public:
+			explicit SliceNames(const std::vector<SpriteSlice>& slices) {
+				m_Next.reserve(slices.size());
+				for (const auto& slice : slices) m_Next.try_emplace(slice.Name, 2);
+			}
+
+			std::string Claim(std::string base) {
+				if (base.empty()) base = "slice";
+				auto [it, inserted] = m_Next.try_emplace(base, 2);
+				if (inserted) return base;
+				// References to elements survive rehash when a candidate is inserted.
+				auto& next = it->second;
+				for (;;) {
+					auto candidate = base + "_" + std::to_string(next++);
+					if (m_Next.try_emplace(candidate, 2).second) return candidate;
+				}
+			}
+		private:
+			std::unordered_map<std::string, size_t> m_Next;
+		};
+
+		void Append(std::vector<SpriteSlice>& slices, SliceNames& names, std::string_view stem, int index,
+			int x, int y, int w, int h)
+		{
 			SpriteSlice slice;
 			slice.X = x;
 			slice.Y = y;
 			slice.W = w;
 			slice.H = h;
-			slice.Name = MakeUniqueName(slices, std::string(stem.empty() ? "slice" : stem) + "_" + std::to_string(index));
+			slice.Name = names.Claim(std::string(stem.empty() ? "slice" : stem) + "_" + std::to_string(index));
 			slices.push_back(std::move(slice));
 		}
+	}
+
+	std::string MakeUniqueName(const std::vector<SpriteSlice>& slices, std::string baseName) {
+		if (baseName.empty()) baseName = "slice";
+		if (std::none_of(slices.begin(), slices.end(), [&](const SpriteSlice& s) { return s.Name == baseName; })) {
+			return baseName;
+		}
+		return SliceNames(slices).Claim(std::move(baseName));
+	}
+
+	void Selection::Clear() {
+		m_Order.clear();
+		m_Selected.clear();
+	}
+
+	void Selection::Toggle(int index) {
+		if (index < 0) return;
+		if (Contains(index)) {
+			m_Selected[index] = 0;
+			std::erase(m_Order, index);
+		}
+		else {
+			if (static_cast<size_t>(index) >= m_Selected.size()) m_Selected.resize(static_cast<size_t>(index) + 1);
+			m_Selected[index] = 1;
+			m_Order.push_back(index);
+		}
+	}
+
+	void Selection::SelectAll(size_t count) {
+		m_Selected.assign(count, 1);
+		m_Order.resize(count);
+		std::iota(m_Order.begin(), m_Order.end(), 0);
+	}
+
+	void Selection::DeleteFrom(std::vector<SpriteSlice>& slices) {
+		size_t kept = 0;
+		for (size_t i = 0; i < slices.size(); ++i) {
+			if (Contains(static_cast<int>(i))) continue;
+			if (kept != i) slices[kept] = std::move(slices[i]);
+			++kept;
+		}
+		slices.resize(kept);
+		Clear();
+	}
+
+	void Selection::Duplicate(std::vector<SpriteSlice>& slices, int textureWidth, int textureHeight) {
+		if (Empty()) return;
+		SliceNames names(slices);
+		const size_t first = slices.size();
+		slices.reserve(first + m_Order.size());
+		for (int index : m_Order) {
+			if (static_cast<size_t>(index) >= first) continue;
+			SpriteSlice copy = slices[index];
+			copy.X = std::clamp(copy.X + 1, 0, std::max(0, textureWidth - copy.W));
+			copy.Y = std::clamp(copy.Y + 1, 0, std::max(0, textureHeight - copy.H));
+			copy.Name = names.Claim(std::move(copy.Name));
+			slices.push_back(std::move(copy));
+		}
+		Clear();
+		for (size_t i = first; i < slices.size(); ++i) Toggle(static_cast<int>(i));
 	}
 
 	int ByGridSize(std::vector<SpriteSlice>& slices, std::string_view stem, int textureWidth, int textureHeight,
 		int cellW, int cellH, int padX, int padY, int offsetX, int offsetY)
 	{
 		if (cellW < 1 || cellH < 1) return 0;
+		SliceNames names(slices);
 		int emitted = 0;
 		for (int y = offsetY; y + cellH <= textureHeight; y += cellH + padY) {
 			for (int x = offsetX; x + cellW <= textureWidth; x += cellW + padX) {
-				Append(slices, stem, emitted++, x, y, cellW, cellH);
+				Append(slices, names, stem, emitted++, x, y, cellW, cellH);
 			}
 		}
 		return emitted;
@@ -65,6 +138,7 @@ namespace Funke::SpriteSlicing {
 		std::vector<std::uint8_t> visited(static_cast<std::size_t>(w) * h, 0);
 		const auto alphaAt = [&](int x, int y) { return rgba[(static_cast<std::size_t>(y) * w + x) * 4 + 3]; };
 
+		SliceNames names(slices);
 		int emitted = 0;
 		std::queue<std::pair<int, int>> frontier;
 		for (int y = 0; y < h; ++y) {
@@ -97,7 +171,7 @@ namespace Funke::SpriteSlicing {
 				const int sliceW = maxX - minX + 1;
 				const int sliceH = maxY - minY + 1;
 				if (sliceW < minSize || sliceH < minSize) continue;
-				Append(slices, stem, emitted++, minX, minY, sliceW, sliceH);
+				Append(slices, names, stem, emitted++, minX, minY, sliceW, sliceH);
 			}
 		}
 		return emitted;

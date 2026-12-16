@@ -1,0 +1,21 @@
+{
+  "fixedStep": 60,
+  "steps": [
+    {"frame":32,"mouse":[0.16,0.27],"button":"left"},
+    {"frame":34,"key":"Ctrl","action":"down"},
+    {"frame":36,"key":"A"},
+    {"frame":38,"key":"Ctrl","action":"up"},
+    {"frame":41,"preedit":"nihon"},
+    {"frame":51,"preedit":"日本"},
+    {"frame":60,"text":"日本"},
+    {"frame":64,"key":"Ctrl","action":"down"},
+    {"frame":65,"key":"Z"},
+    {"frame":67,"key":"Ctrl","action":"up"},
+    {"frame":71,"mouse":[0.14,0.8],"button":"left"},
+    {"frame":81,"key":"Down"},
+    {"frame":85,"key":"Enter"},
+    {"frame":91,"mouse":[0.31,0.8],"button":"left","action":"down"},
+    {"frame":96,"mouse":[0.16,0.89]},
+    {"frame":107,"mouse":[0.16,0.89],"button":"left","action":"up"}
+  ]
+}

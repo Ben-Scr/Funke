@@ -49,6 +49,10 @@ SCRIPT_CORE_RUNTIME_FILES = (
 )
 # IntelliSense docs; optional like in CopyEngineSdk.bat.
 SCRIPT_CORE_DOCS = "Funke-ScriptCore.xml"
+# Index behind `funke api`; optional like the docs.
+SCRIPT_CORE_API_INDEX = "Funke-ScriptCore.api.json"
+# FNK script analyzer and the props game projects import to load it; optional like the docs.
+SCRIPT_CORE_ANALYZER_FILES = ("Funke-ScriptCore.Analyzers.dll", "Funke-ScriptCore.props")
 
 EXTERNAL_DIRS = (
     "spdlog/include", "glm", "entt/src", "stb", "magic_enum/include", "rapidxml", "SDL/include",
@@ -302,10 +306,13 @@ def main() -> int:
     copy_file(bin_dir / "Funke-CLI" / f"funke{EXE}", launcher_dir / f"funke{EXE}", required=False)
     copy_files(bin_dir / "Funke-ScriptCore", launcher_dir, SCRIPT_CORE_RUNTIME_FILES)
     copy_file(bin_dir / "Funke-ScriptCore" / SCRIPT_CORE_DOCS, launcher_dir / SCRIPT_CORE_DOCS, required=False)
+    copy_file(bin_dir / "Funke-ScriptCore" / SCRIPT_CORE_API_INDEX, launcher_dir / SCRIPT_CORE_API_INDEX, required=False)
     copy_files(bin_dir / "Funke-ScriptCompiler", launcher_dir / "ScriptCompiler",
                ("Funke-ScriptCompiler.dll", "Funke-ScriptCompiler.deps.json", "Funke-ScriptCompiler.runtimeconfig.json"),
                required=False)
     copy_file(root / "build" / "BuildMetadata.json", launcher_dir / "BuildMetadata.json", required=False)
+    # `funke schema` reads these next to the executable.
+    mirror(root / "Funke-CLI" / "schemas", launcher_dir / "schemas")
     copy_files(bin_dir / "Funke-PackageTool", launcher_dir,
                (f"Funke-PackageTool{EXE}", "Funke-PackageTool.dll", "Funke-PackageTool.runtimeconfig.json",
                 "Funke-PackageTool.deps.json"))
@@ -320,6 +327,10 @@ def main() -> int:
     # ScriptCore is consumed as an assembly; no source project is distributed.
     copy_files(bin_dir / "Funke-ScriptCore", sdk / "Funke-ScriptCore", SCRIPT_CORE_RUNTIME_FILES)
     copy_file(bin_dir / "Funke-ScriptCore" / SCRIPT_CORE_DOCS, sdk / "Funke-ScriptCore" / SCRIPT_CORE_DOCS, required=False)
+    copy_file(bin_dir / "Funke-ScriptCore" / SCRIPT_CORE_API_INDEX, sdk / "Funke-ScriptCore" / SCRIPT_CORE_API_INDEX,
+              required=False)
+    for name in SCRIPT_CORE_ANALYZER_FILES:
+        copy_file(bin_dir / "Funke-ScriptCore" / name, sdk / "Funke-ScriptCore" / name, required=False)
 
     # --- Project-local package build tooling.
     copy_file(root / "vendor" / "bin" / f"premake5{EXE}", sdk / f"premake5{EXE}")

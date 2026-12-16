@@ -6,6 +6,9 @@
 
 namespace Funke::GameViews {
 	inline constexpr size_t k_MaxViews = 8;
+	// Explicit cameras draw into intermediate targets before compositing.
+	struct OutputMapping { uint64_t Camera; CameraPixels Window; };
+	const OutputMapping* CurrentOutput();
 	struct View {
 		Scene* Owner;
 		EntityHandle Entity;

@@ -74,7 +74,8 @@ project "Funke-Engine"
             "src/DevTools/RunAutomation.*",
             "src/Graphics/RenderSettings.cpp",
             "src/Serialization/PrefabTemplateCache.*",
-            "src/Systems/AnimatorSystem.*"
+            "src/Systems/AnimatorSystem.*",
+            "src/Video/**"
         }
     )
 
@@ -122,7 +123,7 @@ project "Funke-Engine"
             "src/Systems/GizmosDebugSystem.*",
             "src/Systems/LocalizedTextSystem.*",
             "src/Systems/ParticleUpdateSystem.*",
-            "src/Systems/UIEventSystem.*",
+            "src/Systems/UIEventSystem*.*",
             "src/Systems/UIFocusSystem.*",
             "src/Systems/UILayoutSystem.*"
         }

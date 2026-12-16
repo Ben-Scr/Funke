@@ -22,11 +22,15 @@ namespace Funke::UI {
 		std::string_view Labels() const { return m_Text; }
 		size_t Count() const { return m_Widgets.size(); }
 
-		WidgetTree& Add(Widget widget, std::string_view text = {}) {
-			if (text.size() > UINT32_MAX - m_Text.size()) throw std::length_error("Widget text exceeds 4 GiB");
+		WidgetTree& Add(Widget widget, std::string_view text = {}, std::string_view accessibleName = {}) {
+			if (text.size() > UINT32_MAX - m_Text.size() || accessibleName.size() > UINT32_MAX - m_Text.size() - text.size())
+				throw std::length_error("Widget text exceeds 4 GiB");
 			widget.TextOffset = uint32_t(m_Text.size());
 			widget.TextLength = uint32_t(text.size());
 			m_Text.append(text);
+			widget.NameOffset = uint32_t(m_Text.size());
+			widget.NameLength = uint32_t(accessibleName.size());
+			m_Text.append(accessibleName);
 			m_Widgets.push_back(widget);
 			return *this;
 		}
@@ -35,14 +39,19 @@ namespace Funke::UI {
 		WidgetTree& VirtualList(Widget viewport, Key content, Key firstRow, uint32_t count,
 			float height, float offset, TBuild build, uint32_t overscan = 2) {
 			ListRange range;
+			const bool horizontal = viewport.Options & Horizontal;
 			if (viewport.Type != Kind::Scroll || viewport.Padding || !firstRow || count > UINT64_MAX - firstRow
-				|| !GetListRange(viewport.Height, offset, count, height, overscan, range))
+				|| !GetListRange(horizontal ? viewport.Width : viewport.Height, offset, count, height, overscan, range))
 				throw std::invalid_argument("Invalid virtual list geometry or keys");
 			Add(viewport);
 			if (!count) return *this;
-			Add({ .Id = content, .Parent = viewport.Id, .Type = Kind::Stack, .Height = range.ContentHeight });
+			Widget stack{ .Id = content, .Parent = viewport.Id, .Type = Kind::Stack };
+			(horizontal ? stack.Width : stack.Height) = range.ContentHeight;
+			Add(stack);
 			for (auto i = range.First; i < range.End; ++i) {
-				Widget row{ .Id = firstRow + i, .Parent = content, .Type = Kind::Box, .Height = height, .Y = i * height };
+				Widget row{ .Id = firstRow + i, .Parent = content, .Type = Kind::Box };
+				(horizontal ? row.Width : row.Height) = height;
+				(horizontal ? row.X : row.Y) = i * height;
 				build(*this, i, row);
 			}
 			return *this;

@@ -1,0 +1,413 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:funke:schema:editor-apply",
+  "title": "Funke editor apply batch",
+  "description": "Transactional Edit-mode scene change for `funke editor apply --file <batch.json>` and the MCP tool. All tokens come from fresh `funke editor scenes` / `schema` queries. The whole batch is validated first and becomes one undo entry. At most 1 MiB. Parsed by EditorSceneQuery::Apply and EditorSceneEdit::Apply.",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "requestId": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "Your id for this mutation. Repeating the identical file returns the cached result for ten minutes; a changed file needs a new id."
+    },
+    "target": {
+      "type": "object",
+      "properties": {
+        "editorSessionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "context": {
+          "const": "edit"
+        },
+        "sceneId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sceneInstanceId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "editorSessionId",
+        "context",
+        "sceneId",
+        "sceneInstanceId"
+      ],
+      "additionalProperties": false
+    },
+    "expectedRevision": {
+      "type": "string",
+      "description": "The scene's revision from `funke editor scenes`, as a decimal string."
+    },
+    "expectedSchemaRevision": {
+      "type": "string",
+      "description": "schemaRevision from `funke editor scenes` / `schema`."
+    },
+    "dryRun": {
+      "type": "boolean",
+      "default": false,
+      "description": "Validate only: no ids allocated, nothing changed, no undo entry."
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 128,
+      "items": {
+        "$ref": "#/$defs/operation"
+      }
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "requestId",
+    "target",
+    "expectedRevision",
+    "expectedSchemaRevision",
+    "operations"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "operations": {
+        "contains": {
+          "properties": {
+            "op": {
+              "enum": [
+                "history.undo",
+                "history.redo",
+                "history.recover"
+              ]
+            }
+          },
+          "required": [
+            "op"
+          ]
+        }
+      }
+    },
+    "required": [
+      "operations"
+    ]
+  },
+  "then": {
+    "properties": {
+      "operations": {
+        "maxItems": 1
+      }
+    }
+  },
+  "$defs": {
+    "entityRef": {
+      "type": "object",
+      "description": "An existing entity by persistent id (decimal string from `funke editor entities`), or one created earlier in this batch by its localId.",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "localId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "required": [
+            "localId"
+          ]
+        }
+      ]
+    },
+    "operation": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "New root entity.",
+          "properties": {
+            "op": {
+              "const": "entity.create"
+            },
+            "localId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Batch-local name; later operations address the new entity as {\"localId\": ...}."
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "op",
+            "localId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "entity.rename"
+            },
+            "entity": {
+              "$ref": "#/$defs/entityRef"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "op",
+            "entity",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Deletes the entity and its whole subtree.",
+          "properties": {
+            "op": {
+              "const": "entity.delete"
+            },
+            "entity": {
+              "$ref": "#/$defs/entityRef"
+            }
+          },
+          "required": [
+            "op",
+            "entity"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Reparents; without 'parent' the entity moves to the scene root.",
+          "properties": {
+            "op": {
+              "const": "entity.parent"
+            },
+            "entity": {
+              "$ref": "#/$defs/entityRef"
+            },
+            "parent": {
+              "$ref": "#/$defs/entityRef"
+            },
+            "siblingIndex": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000
+            }
+          },
+          "required": [
+            "op",
+            "entity"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Adds a component (with the components it depends on) or attaches a script.",
+          "properties": {
+            "op": {
+              "const": "component.add"
+            },
+            "entity": {
+              "$ref": "#/$defs/entityRef"
+            },
+            "component": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Serialized component name, or script:<Class> for a script (script:type:<Class> as `inspect` reports C# scripts)."
+            }
+          },
+          "required": [
+            "op",
+            "entity",
+            "component"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "component.remove"
+            },
+            "entity": {
+              "$ref": "#/$defs/entityRef"
+            },
+            "component": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Serialized component name, or script:<Class> for a script (script:type:<Class> as `inspect` reports C# scripts)."
+            }
+          },
+          "required": [
+            "op",
+            "entity",
+            "component"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Sets one property. Value shapes are those `funke editor schema`/`inspect` report: numbers, booleans, strings, numeric arrays for vectors and colors, decimal strings for 64-bit integers and enums, arrays for script List<T> fields ([3, 1, 4]; rows of objects for lists of structs), [[key, value], ...] for dictionaries, typed objects for references (a reference may use {\"localId\": ...} for an entity created in this batch).",
+          "properties": {
+            "op": {
+              "const": "property.set"
+            },
+            "entity": {
+              "$ref": "#/$defs/entityRef"
+            },
+            "component": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Serialized component name, or script:<Class> for a script (script:type:<Class> as `inspect` reports C# scripts)."
+            },
+            "property": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {}
+          },
+          "required": [
+            "op",
+            "entity",
+            "component",
+            "property",
+            "value"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Places a prefab instance at the scene root.",
+          "properties": {
+            "op": {
+              "const": "prefab.instantiate"
+            },
+            "localId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "Batch-local name; later operations address the new entity as {\"localId\": ...}."
+            },
+            "prefab": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Prefab GUID or project path such as Assets/Prefabs/Crate.prefab."
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "required": [
+            "op",
+            "localId",
+            "prefab"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Reverts the whole instance, or one override with 'path'.",
+          "properties": {
+            "op": {
+              "const": "prefab.revert"
+            },
+            "entity": {
+              "$ref": "#/$defs/entityRef"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096,
+              "description": "One of the entity's override paths from `inspect`."
+            }
+          },
+          "required": [
+            "op",
+            "entity"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Turns the instance into plain scene entities.",
+          "properties": {
+            "op": {
+              "const": "prefab.unpack"
+            },
+            "entity": {
+              "$ref": "#/$defs/entityRef"
+            }
+          },
+          "required": [
+            "op",
+            "entity"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Must be the only operation.",
+          "properties": {
+            "op": {
+              "const": "history.undo"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Must be the only operation.",
+          "properties": {
+            "op": {
+              "const": "history.redo"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "description": "Must be the only operation; restores the state before a failed step when a result says recoveryRequired.",
+          "properties": {
+            "op": {
+              "const": "history.recover"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

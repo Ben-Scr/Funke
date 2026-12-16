@@ -12,6 +12,7 @@
 #include "Project/ProjectManager.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
+#include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
@@ -852,6 +853,25 @@ namespace Funke {
 		scripts.AddMember("compiling", scriptSystem && scriptSystem->IsRebuilding());
 		scripts.AddMember("lastBuildSucceeded", scriptSystem ? scriptSystem->DidLastRebuildSucceed() : true);
 		scripts.AddMember("errors", ScriptSystem::GetLastRebuildOutput());
+		// Native attachments a thrown callback stopped until the next C++ build (or a Retry in the Inspector).
+		Json::Value stopped = Json::Value::MakeArray();
+		for (const std::weak_ptr<Scene>& weakScene : SceneManager::GetLoadedScenes()) {
+			std::shared_ptr<Scene> scene = weakScene.lock();
+			if (!scene) continue;
+			for (auto [handle, component] : scene->GetRegistry().view<ScriptComponent>().each()) {
+				for (const ScriptInstance& instance : component.Scripts) {
+					const std::string* fault = ScriptSystem::GetNativeScriptFault(instance);
+					if (!fault || stopped.GetArray().size() >= 32) continue;
+					Json::Value row = Json::Value::MakeObject();
+					row.AddMember("scene", scene->GetName());
+					row.AddMember("entity", Entity(handle, *scene).GetName());
+					row.AddMember("script", instance.GetClassName());
+					row.AddMember("error", *fault);
+					stopped.Append(std::move(row));
+				}
+			}
+		}
+		scripts.AddMember("stoppedNative", stopped);
 		status.AddMember("scripts", scripts);
 
 		const std::string busy = m_Editor.GetBridgeBusyReason();

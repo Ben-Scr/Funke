@@ -6,6 +6,7 @@
 #include "Scene/Entity.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Serialization/SceneSerializer.hpp"
+#include "Serialization/SceneSerializerShared.hpp"
 #include "Serialization/PrefabTemplateCache.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
 #include "Serialization/Path.hpp"
@@ -126,7 +127,11 @@ TEST_CASE("Editor opens and saves a variant without flattening it; creation undo
 	REQUIRE(instance != entt::null);
 	const auto graphic = editing->GetComponent<HierarchyComponent>(instance).Children.front();
 	REQUIRE(editing->GetComponent<ButtonComponent>(instance).TargetGraphic == graphic);
+	const auto full = SceneSerializer::SerializePrefabSource(*editing, instance);
+	REQUIRE(full.FindMember("Entity"));
+	CHECK(Detail::SerializePrefabSourceRoot(*editing, instance) == *full.FindMember("Entity"));
 	editing->GetComponent<ButtonComponent>(instance).TargetGraphic = entt::null;
+	CHECK(Detail::SerializePrefabSourceRoot(*editing, instance) != *full.FindMember("Entity"));
 	REQUIRE(ResetPrefabVariantComponent(*editing, instance, "Button"));
 	CHECK(editing->GetComponent<ButtonComponent>(instance).TargetGraphic == graphic);
 	editing->GetComponent<Transform2DComponent>(instance).SetPosition({43, 0});
@@ -230,4 +235,33 @@ TEST_CASE("Saving a base propagates through loaded variant chains and preserves 
 		}
 	} app;
 	CHECK(app.Run() == 0); CHECK(app.Tested);
+}
+
+TEST_CASE("Variant saves match reordered children by source id and reject replacement children") {
+	auto scene = Scene::CreateDetachedScene("Variant identity");
+	auto root = scene->CreateEntity("Root");
+	auto first = scene->CreateEntity("First");
+	auto second = scene->CreateEntity("Second");
+	first.SetParent(root);
+	second.SetParent(root);
+	auto base = SceneSerializer::SerializePrefabSource(*scene, root.GetHandle());
+	const auto id = std::to_string(scene->GetEntityPersistentID(second.GetHandle()));
+	second.GetComponent<NameComponent>().Name = "Edited";
+	const auto serialize = [&] {
+		return SceneSerializer::SerializePrefabVariant(*scene, root.GetHandle(), 792001, 792002, base);
+	};
+	auto& children = base.FindMember("Entities")->GetArray();
+	REQUIRE(children.size() == 3);
+	std::swap(children[1], children[2]);
+	const auto variant = serialize();
+	const auto* overrides = variant.FindMember("EntityOverrides");
+	REQUIRE(overrides);
+	CHECK(overrides->GetObject().size() == 1);
+	CHECK(overrides->FindMember(id) != nullptr);
+	const auto original = children[1];
+	*children[1].FindMember("parentUuid") = Json::Value("0");
+	CHECK_FALSE(serialize().IsObject());
+	children[1] = original;
+	*children[1].FindMember("uuid") = Json::Value("0");
+	CHECK_FALSE(serialize().IsObject());
 }

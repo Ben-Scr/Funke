@@ -1,5 +1,7 @@
 #include "pch.hpp"
+#include "Serialization/StreamText.hpp"
 #include "Project/ProjectTooling.hpp"
+#include "Project/FileCopyBatch.hpp"
 #include "Build/GameBuilder.hpp"
 #include "Build/DotNetRuntimeBundle.hpp"
 #ifdef FNK_PLATFORM_WINDOWS
@@ -14,6 +16,7 @@
 #include "Core/Log.hpp"
 #include "Editor/BuildAssetPruning.hpp"
 #include "Editor/FunkePackageInstaller.hpp"
+#include "Editor/PackageManifestIndex.hpp"
 #include "Editor/PlatformBuilder.hpp"
 #include "Graphics/ImageData.hpp"
 #include "Graphics/ImageProcessing.hpp"
@@ -181,6 +184,7 @@ namespace Funke::GameBuilder {
 			const std::filesystem::path srcDir = ToExtendedLengthPath(srcDirInput);
 			const std::filesystem::path destDir = ToExtendedLengthPath(destDirInput);
 			try {
+				FileCopyBatch copies;
 				std::filesystem::create_directories(destDir);
 				for (auto& entry : std::filesystem::recursive_directory_iterator(srcDir)) {
 					const auto status = entry.symlink_status();
@@ -198,8 +202,7 @@ namespace Funke::GameBuilder {
 						std::filesystem::create_directories(dest);
 					}
 					else if (std::filesystem::is_regular_file(status) && NeedsCopy(entry.path(), dest)) {
-						std::filesystem::create_directories(dest.parent_path());
-						std::filesystem::copy_file(entry.path(), dest, std::filesystem::copy_options::overwrite_existing);
+						copies.Add(entry.path(), dest);
 						result.Copied++;
 					}
 					else if (!std::filesystem::is_regular_file(status)) {
@@ -207,6 +210,7 @@ namespace Funke::GameBuilder {
 						return result;
 					}
 				}
+				copies.Flush();
 			}
 			catch (const std::exception& e) {
 				result.Error = e.what();
@@ -228,7 +232,9 @@ namespace Funke::GameBuilder {
 			const std::filesystem::path srcDir = ToExtendedLengthPath(srcDirInput);
 			const std::filesystem::path destDir = ToExtendedLengthPath(destDirInput);
 			try {
+				FileCopyBatch copies;
 				std::filesystem::create_directories(destDir);
+				std::filesystem::path lastParent;
 				for (auto it = std::filesystem::recursive_directory_iterator(srcDir);
 					it != std::filesystem::recursive_directory_iterator(); ++it)
 				{
@@ -252,8 +258,12 @@ namespace Funke::GameBuilder {
 					}
 					auto dest = destDir / rel;
 					if (std::filesystem::is_regular_file(status) && NeedsCopy(it->path(), dest)) {
-						std::filesystem::create_directories(dest.parent_path());
-						std::filesystem::copy_file(it->path(), dest, std::filesystem::copy_options::overwrite_existing);
+						const auto parent = dest.parent_path();
+						if (parent != lastParent) {
+							std::filesystem::create_directories(parent);
+							lastParent = parent;
+						}
+						copies.Add(it->path(), dest);
 						result.Copied++;
 					}
 					else if (!std::filesystem::is_regular_file(status)) {
@@ -261,6 +271,7 @@ namespace Funke::GameBuilder {
 						return result;
 					}
 				}
+				copies.Flush();
 			}
 			catch (const std::exception& e) {
 				result.Error = e.what();
@@ -528,7 +539,7 @@ namespace Funke::GameBuilder {
 			{
 				std::error_code ec;
 				std::ifstream in(stampFile, std::ios::binary);
-				const std::string previous((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+				const std::string previous = ReadStreamText(in);
 				if (!previous.empty() && previous == stamp
 					&& std::filesystem::exists(workspace / "Funke-Runtime" / "Funke-Runtime.vcxproj", ec)) return true;
 			}
@@ -1305,7 +1316,7 @@ namespace Funke::GameBuilder {
 					outError = "cannot read " + Path::ToUtf8(entry.path());
 					return -1;
 				}
-				text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+				text = ReadStreamText(in);
 			}
 			bool isEngineCpp = false;
 			bool matches = false;
@@ -1402,13 +1413,17 @@ namespace Funke::GameBuilder {
 				const auto root = contentDirectory / folder;
 				if (!std::filesystem::is_directory(root)) continue;
 				std::vector<std::filesystem::path> files;
-				for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
-					if (!entry.is_regular_file()) continue;
-					const auto relative = entry.path().lexically_relative(root);
-					std::string first = Path::ToUtf8(*relative.begin());
-					std::transform(first.begin(), first.end(), first.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-					if (std::string_view(folder) == "Assets" && (first == "streamingassets" || first == "streamingassets.meta")) continue;
-					files.push_back(relative);
+				const bool projectAssets = std::string_view(folder) == "Assets";
+				for (std::filesystem::recursive_directory_iterator it(root), end; it != end; ++it) {
+					if (projectAssets && it.depth() == 0) {
+						std::string first = Path::ToUtf8(it->path().filename());
+						std::transform(first.begin(), first.end(), first.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+						if (first == "streamingassets" || first == "streamingassets.meta") {
+							it.disable_recursion_pending();
+							continue;
+						}
+					}
+					if (it->is_regular_file()) files.push_back(it->path().lexically_relative(root));
 				}
 				const auto destination = contentDirectory / (std::string(folder) + ".fbundle");
 				if (!AssetBundle::Write(root, destination, files, compression, error)) return false;
@@ -1470,7 +1485,7 @@ namespace Funke::GameBuilder {
 			std::string Configuration;
 			std::string RuntimeOutputFolder;
 			std::filesystem::path EngineRoot;
-			std::vector<FunkePackageManifest> PackageManifests;
+			PackageManifestIndex PackageManifests;
 			std::vector<std::string> EngineNativePackageTargets;
 			std::vector<const FunkePackageManifest*> ProjectLocalPackageManifests;
 			bool ManagedScripting = false;
@@ -1785,8 +1800,7 @@ namespace Funke::GameBuilder {
 			c.Configuration = FunkeProject::GetBuildConfigurationFor(c.Project->ActiveBuildProfile);
 			c.RuntimeOutputFolder = GetRuntimeOutputFolderName(c.Configuration);
 			c.EngineRoot = FunkeProject::GetEngineRootDir();
-			c.PackageManifests =
-				FunkePackageInstaller::EnumerateAll(c.Project->RootDirectory);
+			c.PackageManifests.Reset(FunkePackageInstaller::EnumerateAll(c.Project->RootDirectory));
 			// Off: nothing of the C# runtime is compiled, staged or bundled.
 			c.ManagedScripting = c.Project->HasModule(EngineModules::k_IdCSharp);
 			c.HasManagedPackages = false;
@@ -1798,15 +1812,14 @@ namespace Funke::GameBuilder {
 					return false;
 				}
 
-				const auto manifest = std::find_if(c.PackageManifests.begin(), c.PackageManifests.end(),
-					[&](const FunkePackageManifest& candidate) { return candidate.Name == packageName; });
-				if (manifest == c.PackageManifests.end()) {
+				const auto* manifest = c.PackageManifests.Find(packageName);
+				if (!manifest) {
 					FNK_ERROR_TAG("Build", "Package '{}' has no readable funke-package.lua.", packageName);
 					c.Fail("Package manifest missing");
 					return false;
 				}
 				if (!manifest->IsEngine) {
-					c.ProjectLocalPackageManifests.push_back(&*manifest);
+					c.ProjectLocalPackageManifests.push_back(manifest);
 				}
 				c.HasManagedPackages = c.HasManagedPackages || manifest->HasCSharpLayer;
 				c.HasNativePackages = c.HasNativePackages || manifest->HasNativeLayer || manifest->HasNativeStandaloneLayer;
@@ -1816,10 +1829,9 @@ namespace Funke::GameBuilder {
 			}
 			// The runtime would refuse to load such a package; project.json edited by hand can get here.
 			{
-				const std::vector<PackageManifest> allManifests = FunkePackageInstaller::ToPackageManifests(c.PackageManifests);
 				bool missingModule = false;
 				for (const std::string& packageName : c.Project->Packages) {
-					for (const std::string& module : CollectRequiredModules(allManifests, packageName)) {
+					for (const std::string& module : c.PackageManifests.RequiredModules(packageName)) {
 						if (c.Project->HasModule(module)) continue;
 						FNK_ERROR_TAG("Build", "Package '{}' needs the engine module {}, which the project does not enable "
 							"(Package Manager > Engine Modules).", packageName, module);
@@ -2465,7 +2477,7 @@ namespace Funke::GameBuilder {
 						const std::filesystem::path manifestDest = c.ContentDir / ".funke" / "asset-registry.cache";
 						std::filesystem::create_directories(manifestDest.parent_path());
 						std::ifstream manifestIn(manifestSrc, std::ios::binary);
-						const std::string manifest((std::istreambuf_iterator<char>(manifestIn)), std::istreambuf_iterator<char>());
+						const std::string manifest = ReadStreamText(manifestIn);
 						std::ofstream manifestOut(manifestDest, std::ios::binary | std::ios::trunc);
 						manifestOut << BuildAssetPruning::FilterRegistryManifest(manifest, c.AssetPlan);
 						if (!manifestIn.is_open() || !manifestOut) throw std::runtime_error("could not copy the manifest");
@@ -2609,9 +2621,8 @@ namespace Funke::GameBuilder {
 						c.Fail("Invalid package identifier");
 						return false;
 					}
-					const auto manifest = std::find_if(c.PackageManifests.begin(), c.PackageManifests.end(),
-						[&](const FunkePackageManifest& candidate) { return candidate.Name == packageName; });
-					if (manifest == c.PackageManifests.end()) {
+					const auto* manifest = c.PackageManifests.Find(packageName);
+					if (!manifest) {
 						FNK_ERROR_TAG("Build", "Package '{}' has no readable funke-package.lua.", packageName);
 						c.Fail("Package manifest missing");
 						return false;

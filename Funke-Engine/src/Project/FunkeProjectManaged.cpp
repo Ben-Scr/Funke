@@ -294,6 +294,30 @@ namespace Funke {
 		return true;
 	}
 
+	namespace {
+		constexpr const char* k_ScriptCorePropsImport = "Packages/Funke-ScriptCore/Funke-ScriptCore.props";
+
+		// Projects created before the script analyzer existed get its import once; the props file decides
+		// at build time whether there is an analyzer to load, so the import is harmless without one.
+		void EnsureScriptCorePropsImport(const std::string& csprojPath) {
+			if (csprojPath.empty() || !File::Exists(csprojPath)) return;
+			std::string csproj = File::ReadAllText(csprojPath);
+			if (csproj.find("Funke-ScriptCore/Funke-ScriptCore.props") != std::string::npos
+				|| csproj.find("Funke-ScriptCore\\Funke-ScriptCore.props") != std::string::npos) {
+				return;
+			}
+			const std::string import = std::string("  <Import Project=\"") + k_ScriptCorePropsImport
+				+ "\" Condition=\"Exists('" + k_ScriptCorePropsImport + "')\" />";
+			const size_t closeTag = csproj.rfind("</Project>");
+			if (closeTag == std::string::npos) return;
+			const std::string newline = csproj.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+			csproj.insert(closeTag, import + newline);
+			if (File::WriteAllText(csprojPath, csproj)) {
+				FNK_CORE_INFO_TAG("FunkeProject", "Migrated '{}' to import the Funke script analyzer.", csprojPath);
+			}
+		}
+	}
+
 	bool ProjectInternal::ConfigurePackages(const FunkeProject& project, std::string* outError) {
 		const auto installation = FunkeProject::GetEngineInstallation();
 		if (!installation.IsValid() || !installation.ManagedProjects) {
@@ -371,17 +395,22 @@ namespace Funke {
 			}
 		}
 
-		// API docs for IntelliSense. Optional: a missing or unreadable file only costs tooltips.
-		const std::filesystem::path scriptCoreXml = scriptCoreOutput.parent_path() / "Funke-ScriptCore.xml";
-		if (std::filesystem::is_regular_file(scriptCoreXml, error) && !error) {
-			const std::vector<std::uint8_t> sourceXml = File::ReadAllBytes(Path::ToUtf8(scriptCoreXml));
-			const std::filesystem::path destinationXml = packageDir / "Funke-ScriptCore.xml";
-			const bool upToDate = std::filesystem::is_regular_file(destinationXml, error)
-				&& File::ReadAllBytes(Path::ToUtf8(destinationXml)) == sourceXml;
-			if (!sourceXml.empty() && !upToDate && !File::WriteAllBytes(Path::ToUtf8(destinationXml), sourceXml)) {
-				FNK_CORE_WARN_TAG("Project", "Could not copy Funke-ScriptCore.xml; script API tooltips will be missing.");
+		// API docs for IntelliSense and the index `funke api` and coding agents read. Optional: a missing
+		// or unreadable file only costs tooltips or the project-local copy of the index.
+		// The FNK script analyzer and its props travel with ScriptCore; also optional, a missing analyzer only costs warnings.
+		for (const char* fileName : { "Funke-ScriptCore.xml", "Funke-ScriptCore.api.json",
+			"Funke-ScriptCore.Analyzers.dll", "Funke-ScriptCore.props" }) {
+			const std::filesystem::path source = scriptCoreOutput.parent_path() / fileName;
+			if (!std::filesystem::is_regular_file(source, error) || error) continue;
+			const std::vector<std::uint8_t> sourceBytes = File::ReadAllBytes(Path::ToUtf8(source));
+			const std::filesystem::path destination = packageDir / fileName;
+			const bool upToDate = std::filesystem::is_regular_file(destination, error)
+				&& File::ReadAllBytes(Path::ToUtf8(destination)) == sourceBytes;
+			if (!sourceBytes.empty() && !upToDate && !File::WriteAllBytes(Path::ToUtf8(destination), sourceBytes)) {
+				FNK_CORE_WARN_TAG("Project", "Could not copy {} into the project's Packages/Funke-ScriptCore folder; the project keeps its previous copy.", fileName);
 			}
 		}
+		EnsureScriptCorePropsImport(project.CsprojPath);
 		return true;
 	}
 

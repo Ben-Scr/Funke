@@ -166,7 +166,8 @@ namespace Funke {
 		struct AssetLibraryIndex {
 			int SchemaVersion = 0;
 			std::string GeneratedAt;
-			std::vector<AssetLibraryEntry> Entries;
+			using EntriesList = std::vector<AssetLibraryEntry>;
+			std::shared_ptr<const EntriesList> Entries = std::make_shared<const EntriesList>();
 			bool Loaded = false;           // false if a fetch hasn't succeeded yet
 			bool FetchInFlight = false;
 			std::string FetchError;        // last fetch error, if any
@@ -252,6 +253,8 @@ namespace Funke {
 		void RenderTemplatePicker();
 		const ProjectTemplate* GetSelectedTemplate() const;
 		void RefreshProjectTemplates();
+		void PollProjectTemplates(bool wait = false);
+		void FilterProjectTemplates(const std::string& category, const std::string& query);
 		void RequestSaveAsTemplate(const LauncherProjectEntry& entry);
 		void RenderSaveTemplatePopup();
 		void PollSaveTemplateTask();
@@ -306,13 +309,24 @@ namespace Funke {
 
 		LauncherSettings m_Settings;
 		LauncherRegistry m_Registry;
+		struct ProjectScan {
+			LauncherRegistry Registry;
+			bool Pruned = false;
+		};
+		void StartProjectValidation(bool reload = true);
+		std::future<ProjectScan> m_ProjectValidation;
+		bool m_ReloadQueued = false;
+		uint64_t m_ValidationRevision = 0;
 		LauncherProjectView m_ProjectView;
 		std::unordered_map<std::string, std::shared_ptr<ProjectSizeTaskState>> m_ProjectSizeTasks;
 		// Avoid starting a filesystem walk for every project on a fast scroll.
 		std::array<std::weak_ptr<ProjectSizeTaskState>, 2> m_ActiveSizeScans;
 		// Cached filesystem creation timestamps keyed by project path, so
 		// "Created" sort doesn't stat the disk every frame. Populated lazily.
-		std::unordered_map<std::string, std::int64_t> m_CreatedAtCache;
+		using CreationDates = std::unordered_map<std::string, std::int64_t>;
+		CreationDates m_CreatedAtCache;
+		std::future<CreationDates> m_CreationDates;
+		uint64_t m_CreationDatesRevision = UINT64_MAX;
 
 		std::optional<bool> m_LastAppliedDarkTheme;
 		// FUNKE_LAUNCHER_THEME=dark|light: shown for this run only, never saved.
@@ -328,7 +342,17 @@ namespace Funke {
 		bool m_NewProjectInitializeGit = true;
 		std::string m_CreateError;
 		// Re-discovered each time the New Project page opens so new template folders show up without a restart.
+		std::future<std::vector<ProjectTemplate>> m_TemplateDiscovery;
+		bool m_TemplateDiscoveryQueued = false;
 		std::vector<ProjectTemplate> m_ProjectTemplates;
+		std::vector<std::string> m_TemplateCategories;
+		size_t m_CustomTemplateCount = 0;
+		struct TemplateFilter {
+			std::string Category;
+			std::string Query;
+			std::vector<const ProjectTemplate*> All, BuiltIn, Custom;
+		};
+		std::optional<TemplateFilter> m_TemplateFilter;
 		std::string m_SelectedTemplateId;
 		std::string m_TemplateCategoryFilter;
 		std::string m_NewProjectTemplateSearch;
@@ -442,12 +466,24 @@ namespace Funke {
 
 		using ProjectViewMode = LauncherSettings::ProjectViewMode;
 
+		struct ThumbnailDecode {
+			std::string Path;
+			std::filesystem::file_time_type Stamp{};
+			std::future<std::unique_ptr<ImageData>> Image;
+		};
+		void PumpThumbnailDecodes();
+		std::array<ThumbnailDecode, 2> m_ThumbnailDecodes;
+		size_t m_NextThumbnailDecode = 0;
+
 		struct ProjectThumbnail {
 			Texture2D Texture;
+			int LastUsedFrame = -1;
+			const ThumbnailDecode* Pending = nullptr;
 			std::filesystem::file_time_type Stamp{};
 			std::chrono::steady_clock::time_point CheckedAt{};
 		};
 		std::unordered_map<std::string, ProjectThumbnail> m_ProjectThumbnails;
+		bool m_TrimThumbnails = false;
 		int m_LastThumbnailRefreshFrame = -1;
 		Texture2D m_LogoTexture;
 		bool m_LogoLoadAttempted = false;

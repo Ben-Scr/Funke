@@ -68,6 +68,8 @@ TEST_CASE("Grapheme segmentation passes the Unicode GraphemeBreakTest conformanc
 		Graphemes::Boundaries(text, boundaries);
 		const std::vector<size_t> actual(boundaries.begin(), boundaries.end());
 		bool ok = actual == testCase.Breaks && Graphemes::Count(text, 0, text.size()) == testCase.Breaks.size() - 1;
+		for (size_t index = 0; index < actual.size(); ++index)
+			ok = ok && Graphemes::BoundaryAt(text, index) == actual[index];
 		for (size_t byte = 0; byte <= text.size(); ++byte) {
 			const bool expected = std::find(testCase.Breaks.begin(), testCase.Breaks.end(), byte) != testCase.Breaks.end();
 			ok = ok && Graphemes::IsBoundary(text, byte) == expected;
@@ -188,4 +190,37 @@ TEST_CASE("A combining accent is drawn where shaping placed it and measures as i
 	CHECK(markOrigin < base.Advance);
 	// Letter spacing goes between visible characters, not between the letter and its accent.
 	CHECK(TextShaping::MeasureRange(*font, text, 0, text.size(), 5.0f, false) == doctest::Approx(advances));
+}
+
+TEST_CASE("Long unspaced Unicode lines wrap at whole graphemes in plain and rich text") {
+	auto font = LoadFont("IBMPlexSansCondensed-Regular.ttf");
+	std::string text;
+	for (int i = 0; i < 80; ++i) text += std::string("\xE6\x96\x87") + k_Decomposed + k_Flags + k_Family;
+	std::vector<uint32_t> breaks;
+	Graphemes::Boundaries(text, breaks);
+	REQUIRE(breaks.size() == 401);
+	CHECK(InputFieldEditing::ByteFromSecretMaskByte(text, -1) == 0);
+	CHECK(InputFieldEditing::ByteFromSecretMaskByte(text, 397) == static_cast<int>(breaks[397]));
+	CHECK(InputFieldEditing::ByteFromSecretMaskByte(text, 500) == static_cast<int>(text.size()));
+
+	TextLayout::Settings settings;
+	settings.Wrap = TextWrapMode::Character;
+	settings.WrapWidth = 1.0f;
+	std::vector<std::pair<size_t, size_t>> lines;
+	auto checkRows = [&] {
+		REQUIRE(lines.size() > 80);
+		size_t next = 0;
+		for (auto [begin, end] : lines) {
+			REQUIRE(begin == next);
+			REQUIRE(end > begin);
+			REQUIRE(std::binary_search(breaks.begin(), breaks.end(), end));
+			next = end;
+		}
+		CHECK(next == text.size());
+	};
+	TextLayout::VisualLines(*font, text, 0.0f, settings.Wrap, settings.WrapWidth, lines);
+	checkRows();
+	TextLayout::Layout rich;
+	TextLayout::BuildRichShaped(*font, text, settings, rich, lines);
+	checkRows();
 }

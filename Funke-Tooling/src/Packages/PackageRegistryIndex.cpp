@@ -7,9 +7,15 @@
 #include <algorithm>
 #include <cctype>
 #include <functional>
+#include <cstdlib>
 #include <unordered_map>
 
 namespace Funke {
+
+	std::string GetPackageRegistryUrl() {
+		const char* url = std::getenv("FUNKE_PACKAGE_REGISTRY_URL");
+		return url && *url ? url : k_DefaultPackageRegistryUrl;
+	}
 	namespace {
 		bool IsSha256Hex(std::string_view value) {
 			return value.size() == 64 && std::all_of(value.begin(), value.end(), [](char c) {

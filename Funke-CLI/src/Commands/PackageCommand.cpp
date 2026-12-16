@@ -4,9 +4,13 @@
 
 #include "Core/EngineModules.hpp"
 #include "Editor/FunkePackageInstaller.hpp"
+#include "Editor/PackageUpdateTransaction.hpp"
+#include "Packages/PackageRegistryIndex.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Serialization/Json.hpp"
+#include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/PackageToolPath.hpp"
 #include "Utils/Process.hpp"
 
 #include <algorithm>
@@ -40,6 +44,135 @@ namespace Funke::Cli {
 				return Fail("dotnet add package " + id + " failed");
 			}
 			Out("Added NuGet package " + id + (version.empty() ? "" : " " + version));
+			return k_ExitOk;
+		}
+	}
+
+	namespace {
+		std::vector<std::string> PackageToolCommand(const std::filesystem::path& toolPath, std::string_view verb) {
+			std::vector<std::string> command;
+			if (toolPath.extension() == ".dll") command.push_back("dotnet");
+			command.push_back(Path::ToUtf8(toolPath));
+			command.emplace_back(verb);
+			return command;
+		}
+
+		std::string ToolFailure(const Process::Result& result, std::string_view what) {
+			if (result.TimedOut && result.Output.empty()) return std::string(what) + " timed out";
+			if (result.Output.empty()) return std::string(what) + " failed (exit code " + std::to_string(result.ExitCode) + ")";
+			std::string output = result.Output;
+			while (!output.empty() && (output.back() == '\n' || output.back() == '\r')) output.pop_back();
+			return output;
+		}
+
+		// The Package Manager's registry install without its UI: plan with dependencies, download and verify each
+		// release through Funke-PackageTool, then add the package, write the lock and the references. Any failure
+		// restores the Packages folder and the project files. Building happens on the next editor open or build.
+		int AddFromRegistry(FunkeProject& project, const std::string& name, const std::vector<FunkePackageManifest>& manifests) {
+			const std::string notLocal = "'" + name + "' is not in <project>/Packages/ or <engine>/packages/";
+			const std::filesystem::path toolPath = PackageTool::ResolveExecutable();
+			if (toolPath.empty()) return Fail(notLocal + ", and Funke-PackageTool (which downloads registry packages) was not found next to funke");
+
+			const std::string url = GetPackageRegistryUrl();
+			const std::filesystem::path projectRoot = Path::FromUtf8(project.RootDirectory);
+			const std::filesystem::path indexPath = projectRoot / ".funke" / "cli-registry-index.json";
+			std::error_code fsError;
+			// Never plan from an index an earlier run left behind.
+			std::filesystem::remove(indexPath, fsError);
+			Note("Looking up " + name + " in the package registry...");
+			std::vector<std::string> fetch = PackageToolCommand(toolPath, "registry-fetch");
+			fetch.push_back(url);
+			fetch.push_back(Path::ToUtf8(indexPath));
+			const Process::Result fetched = Process::Run(fetch, {}, std::chrono::seconds(30));
+			if (!fetched.Succeeded()) {
+				return Fail(notLocal + ", and the package registry could not be reached (offline?): "
+					+ ToolFailure(fetched, "the registry fetch") + "\n  registry: " + url);
+			}
+
+			std::vector<RegistryPackage> registry;
+			std::string parseError;
+			ParseRegistryIndex(File::ReadAllText(Path::ToUtf8(indexPath)), registry, parseError);
+			std::filesystem::remove(indexPath, fsError);
+			if (!parseError.empty()) return Fail("the package registry index is invalid: " + parseError + "\n  registry: " + url);
+			if (!FindRegistryPackage(registry, name)) {
+				std::string message = notLocal + " and not in the package registry (" + std::to_string(registry.size()) + " package(s)).";
+				std::string similar;
+				const std::string wanted = ToLower(name);
+				for (const RegistryPackage& package : registry) {
+					const std::string candidate = ToLower(package.Name);
+					if (candidate.find(wanted) != std::string::npos || wanted.find(candidate) != std::string::npos) similar += "\n  " + package.Name;
+				}
+				if (!similar.empty()) message += " Similar names:" + similar;
+				return Fail(message + "\n`funke package list` shows local packages and modules.");
+			}
+
+			const PackageInstallPlan plan = PlanRegistryInstall(registry, FunkePackageInstaller::ToPackageManifests(manifests), name, "*",
+				GetEngineCompatibilityVersion(), false);
+			if (!plan.IsValid()) {
+				std::string message = "cannot install " + name + ":";
+				for (const std::string& line : plan.Errors) message += "\n  " + line;
+				return Fail(message);
+			}
+
+			const std::filesystem::path packagesDir = Path::FromUtf8(project.PackagesDirectory);
+			PackageUpdateTransaction transaction(packagesDir, projectRoot / ".funke" / "package-backup");
+			transaction.CaptureFile(Path::FromUtf8(PackageLock::GetPath(project.RootDirectory)));
+			transaction.CaptureFile(packagesDir / "FunkePackages.props");
+			transaction.CaptureFile(Path::FromUtf8(project.ProjectFilePath));
+			if (!project.CsprojPath.empty()) transaction.CaptureFile(Path::FromUtf8(project.CsprojPath));
+
+			const std::string packagesDirUtf8 = Path::ToUtf8(packagesDir);
+			const RegistryStepsResult steps = RunRegistryInstallSteps(plan.Steps, packagesDir, transaction,
+				[&](const PackageInstallStep& step, std::string& outError) {
+					std::vector<std::string> download = PackageToolCommand(toolPath, "registry-download");
+					download.push_back(step.DownloadUrl);
+					download.push_back(step.Sha256);
+					download.push_back(packagesDirUtf8);
+					const Process::Result result = Process::Run(download, {}, std::chrono::minutes(3));
+					if (result.Succeeded()) return true;
+					outError = ToolFailure(result, "the download");
+					return false;
+				},
+				[&](size_t index, const PackageInstallStep& step) {
+					Note(std::string(step.Kind == PackageInstallStep::Action::Update ? "Updating " : "Downloading ") + step.Name + " "
+						+ step.Version + " (" + std::to_string(index + 1) + "/" + std::to_string(plan.Steps.size()) + ")...");
+				});
+			if (!steps.Success) return Fail("registry install of " + name + " failed: " + steps.Error + "\nNothing was changed.");
+
+			const auto rollBack = [&](const std::string& reason) {
+				std::string rollbackError;
+				const bool restored = transaction.Rollback(rollbackError);
+				return Fail(reason + (restored ? "\nThe project's packages and files were restored."
+					: "\nThe previous state could not be fully restored: " + rollbackError));
+			};
+			const FunkePackageInstaller::InstallResult installed = FunkePackageInstaller::InstallToProject(project, name);
+			if (!installed.Success) return rollBack("downloaded " + name + " but could not add it to the project: " + installed.Message);
+			if (!FunkePackageInstaller::UpdateLock(project, steps.LockHints)) {
+				return rollBack("could not write " + PackageLock::GetPath(project.RootDirectory));
+			}
+			FunkePackageInstaller::RegeneratePackageReferences(project);
+			transaction.Commit();
+
+			if (Options().Json) {
+				Json::Value root = Json::Value::MakeObject();
+				root.AddMember("added", name);
+				root.AddMember("source", std::string("registry"));
+				Json::Value& list = root.AddMember("installed", Json::Value::MakeArray());
+				for (const PackageInstallStep& step : plan.Steps) {
+					Json::Value& item = list.Append(Json::Value::MakeObject());
+					item.AddMember("name", step.Name);
+					item.AddMember("version", step.Version);
+					item.AddMember("dependency", !step.Requested);
+				}
+				Out(Json::Stringify(root, true));
+				return k_ExitOk;
+			}
+			std::string text = installed.Message;
+			for (const PackageInstallStep& step : plan.Steps) {
+				text += "\n  " + std::string(step.Kind == PackageInstallStep::Action::Update ? "updated " : "installed ") + step.Name + " "
+					+ step.Version + (step.Requested ? "" : "  (dependency)");
+			}
+			Out(text + "\nThe package is built when the editor opens the project or by the next build.");
 			return k_ExitOk;
 		}
 	}
@@ -132,6 +265,13 @@ namespace Funke::Cli {
 					: FunkePackageInstaller::InstallFromLocal(Path::ToUtf8(std::filesystem::absolute(localPath, fsError)), project->PackagesDirectory);
 				if (!fetched.Success) return Fail(fetched.Message);
 				packageName = fetched.PackageName;
+			}
+			else {
+				// A bare name that is not on disk comes from the registry, like the Package Manager's Install button.
+				const std::vector<FunkePackageManifest> manifests = FunkePackageInstaller::EnumerateAll(project->RootDirectory);
+				const bool local = std::any_of(manifests.begin(), manifests.end(),
+					[&](const FunkePackageManifest& manifest) { return manifest.Name == packageName; });
+				if (!local) return AddFromRegistry(*project, packageName, manifests);
 			}
 			const FunkePackageInstaller::InstallResult installed = FunkePackageInstaller::InstallToProject(*project, packageName);
 			if (!installed.Success) return Fail(installed.Message);

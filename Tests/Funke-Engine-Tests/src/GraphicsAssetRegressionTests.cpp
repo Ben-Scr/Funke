@@ -18,6 +18,7 @@
 #include "Serialization/SceneSerializer.hpp"
 #include "Graphics/SceneTextureReferences.hpp"
 #include "Graphics/TextureLoadKey.hpp"
+#include "Graphics/SpriteUVResolver.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scene/Scene.hpp"
 #include "Serialization/File.hpp"
@@ -757,4 +758,36 @@ TEST_CASE("Idle cache sweeps skip fresh frames and honor touches, inserts and fo
 	cache[4] = start + 3s;
 	CHECK(sweep.Purge(cache, start + 4s, 2s, timestamp) == 0);
 	CHECK(sweep.Purge(cache, start + 5s, 2s, timestamp) == 1);
+}
+
+TEST_CASE("Sprite lookups preserve first matches and rebuild after a metadata edit") {
+	GraphicsAssetProject fixture;
+	constexpr uint64_t id = 0x7138000000000935ull;
+	REQUIRE(GraphicsAssetProject::WriteAsset(fixture.Root / "Assets" / "sheet.png", id));
+	AssetRegistry::Sync();
+	TextureMeta meta;
+	meta.Border = { 1, 2, 3, 4 };
+	meta.Sprites = {
+		{ "tile", 8, 0, 16, 16, 0.25f, 0.75f, { 2, 3, 4, 5 } },
+		{ "tile", 0, 0, 8, 8 },
+		{ "a_long_sprite_name_for_reload", 24, 0, 8, 8 }
+	};
+	REQUIRE(AssetRegistry::WriteTextureMeta(fixture.PathTo("sheet.png"), meta));
+	NotifySpriteSliceEpochBumped();
+	CHECK(ResolveSpriteBorder(id, "") == meta.Border);
+	CHECK(ResolveSpriteBorder(id, "tile") == meta.Sprites[0].Border);
+	CHECK(ResolveSpriteUVRect(id, "tile", 32, 16).U0 == doctest::Approx(8.5f / 32));
+	const auto geometry = ResolveSpriteSliceGeometry(id, "tile", 32, 16);
+	CHECK(geometry.WidthPx == 16);
+	CHECK(geometry.PivotX == 0.25f);
+	CHECK(geometry.PivotY == 0.75f);
+
+	meta.Sprites.erase(meta.Sprites.begin());
+	meta.Sprites.back().Border.Left = 3;
+	REQUIRE(AssetRegistry::WriteTextureMeta(fixture.PathTo("sheet.png"), meta));
+	NotifySpriteSliceEpochBumped();
+	CHECK(ResolveSpriteBorder(id, "tile").IsZero());
+	CHECK(ResolveSpriteBorder(id, "a_long_sprite_name_for_reload").Left == 3);
+	CHECK(ResolveSpriteSliceGeometry(id, "tile", 32, 16).WidthPx == 8);
+	CHECK(ResolveSpriteUVRect(id, "tile", 32, 16).U0 == doctest::Approx(0.5f / 32));
 }

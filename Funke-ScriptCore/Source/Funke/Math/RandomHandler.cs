@@ -1,6 +1,7 @@
 
 namespace Funke;
 
+/// <summary>Shared random generator for main-thread gameplay code. Create a <see cref="Random"/> for a private or seeded sequence, and use <see cref="ParallelRandom"/> inside jobs and on other threads.</summary>
 public static class RandomHandler
 {
     private static Random random = new Random();

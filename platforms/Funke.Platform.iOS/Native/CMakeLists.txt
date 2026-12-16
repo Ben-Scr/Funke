@@ -40,7 +40,9 @@ funke_add_engine(
     WEBGPU_INCLUDE_DIRS ${FUNKE_DAWN_INCLUDE_DIRS}
     ${_funke_modules})
 
-add_executable(FunkeGame MACOSX_BUNDLE "${CMAKE_CURRENT_LIST_DIR}/iOSMain.mm")
+add_executable(FunkeGame MACOSX_BUNDLE "${CMAKE_CURRENT_LIST_DIR}/iOSMain.mm" "UIKitInput.mm")
+set_source_files_properties("UIKitInput.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+set_target_properties(FunkeGame PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
 funke_add_runtime(FunkeGame)
 # The game packages' native layers (FUNKE_NATIVE_PACKAGES: native-packages.json from the builder).
 funke_add_native_packages(FunkeGame JSON "${FUNKE_NATIVE_PACKAGES}")

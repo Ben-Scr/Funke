@@ -28,10 +28,16 @@ namespace Funke {
 		// Deep-copies an existing project to a new name/location. Inherits every
 		// setting, rewrites the name-bound files (project.json, .csproj/.sln
 		// rename + .sln/.vscode contents), and skips build artifacts
-		// (bin/obj/.vs/Builds/NativeScripts/build, *.user) and .git. Throws on failure.
+		// (bin/obj/.vs/Builds/NativeScripts/build, package intermediates, .NET trim cache,
+		// *.user) and .git. Throws on failure.
 		static FunkeProject Duplicate(const std::string& sourceRootDir, const std::string& newName,
 			const std::string& parentDir, const std::string& directoryName,
 			const CreateProgressCallback& progressCallback = {});
+
+		// AGENTS.md for coding agents working in a project: how to look up the API and check their work.
+		static std::string BuildAgentGuide(const std::string& projectName);
+		// Writes <root>/AGENTS.md. An existing file is the user's and is left alone (returns true).
+		static bool WriteAgentGuide(const FunkeProject& project);
 
 		static std::string GetPremakePath();
 		// make for the gmake workspaces on Linux / macOS: GNU make (gmake) when installed on macOS, else make.

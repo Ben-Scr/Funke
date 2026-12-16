@@ -3,6 +3,7 @@
 #include "Build/GameBuilder.hpp"
 #include "Core/Application.hpp"
 #include "Editor/BuildAssetPruning.hpp"
+#include "Editor/BuildSceneList.hpp"
 #include "Editor/PlatformBuilder.hpp"
 #include "Gui/EditorIcons.hpp"
 #include "Gui/EditorUI.hpp"
@@ -250,23 +251,7 @@ namespace Funke {
 					diskScenes.push_back(std::filesystem::path(record.Path).stem().string());
 				}
 
-				// Drop entries whose .scene file no longer exists.
-				const size_t sizeBefore = sceneList.size();
-				sceneList.erase(
-					std::remove_if(sceneList.begin(), sceneList.end(),
-						[&](const FunkeProject::BuildSceneEntry& entry) {
-							return std::find(diskScenes.begin(), diskScenes.end(), entry.Name) == diskScenes.end();
-						}),
-					sceneList.end());
-				sceneListChanged |= sceneList.size() != sizeBefore;
-
-				// New scenes on disk join the build by default; opting out is a checkbox.
-				for (const std::string& stem : diskScenes) {
-					if (FindBuildScene(sceneList, stem) == sceneList.end()) {
-						sceneList.push_back({ stem, true });
-						sceneListChanged = true;
-					}
-				}
+				sceneListChanged = ReconcileBuildScenes(sceneList, diskScenes);
 			}
 
 			// StartupScene is always the first enabled entry, so the [Startup] badge and the
@@ -435,7 +420,17 @@ namespace Funke {
 					}
 					ImGui::EndDragDropTarget();
 				};
-				for (int i = 0; i < sceneCount; i++) {
+				ImGuiListClipper clipper;
+				clipper.Begin(sceneCount);
+				// Keep drag sources and context menus alive when their row scrolls out of view.
+				if (ImGui::IsAnyItemActive() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup))
+					clipper.IncludeItemsByIndex(0, sceneCount);
+				int nextRow = 0;
+				while (clipper.Step()) for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+					while (nextRow < i) {
+						if (sceneList[nextRow++].Enabled) ++buildIndex;
+					}
+					nextRow = i + 1;
 					FunkeProject::BuildSceneEntry& entry = sceneList[i];
 					ImGui::PushID(i);
 					const bool isStartup = (i == startupIndex);
@@ -516,7 +511,7 @@ namespace Funke {
 				// The empty area below the last row is also an explicit append target.
 				const float tailTop = lastRowBottom + style.ItemSpacing.y * 0.5f;
 				const float tailBottom = ImGui::GetWindowPos().y + ImGui::GetWindowContentRegionMax().y;
-				if (tailBottom > tailTop) {
+				if (nextRow == sceneCount && tailBottom > tailTop) {
 					acceptReorder(ImRect(ImVec2(listLeft, tailTop), ImVec2(listRight, tailBottom)),
 						ImGui::GetID("##SceneAppend"), sceneCount, tailTop);
 				}

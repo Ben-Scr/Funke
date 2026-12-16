@@ -72,6 +72,9 @@ namespace Funke {
 		};
 		std::vector<NativeHookEntry> g_NativeHooks;
 		int g_NextNativeHookId = 1;
+		std::string g_Preedit;
+		int g_PreeditStart = 0, g_PreeditLength = 0;
+		bool g_PreeditChanged = false;
 
 		constexpr bool k_TextInputByDefault = !FNK_PLATFORM_MOBILE;
 
@@ -203,6 +206,7 @@ namespace Funke {
 	}
 
 	void Window::PollEvents() {
+		g_PreeditChanged = false;
 		if (!s_IsInitialized) return;
 
 		// ImGui's SDL3 backend stops text input when its own fields lose focus; desktop games expect it always on.
@@ -296,7 +300,11 @@ namespace Funke {
 			if (event.window.windowID != ownId) return;
 			switch (event.type) {
 			case SDL_EVENT_WINDOW_FOCUS_GAINED: OnFocusChanged(true); break;
-			case SDL_EVENT_WINDOW_FOCUS_LOST:   OnFocusChanged(false); break;
+			case SDL_EVENT_WINDOW_FOCUS_LOST:
+				g_Preedit.clear();
+				g_PreeditChanged = true;
+				OnFocusChanged(false);
+				break;
 			case SDL_EVENT_WINDOW_MINIMIZED:
 				Application::SetWindowMinimized(true);
 				ScriptEngine::RaiseWindowStateChange(ScriptEngine::WindowStateChange::Minimized);
@@ -333,8 +341,16 @@ namespace Funke {
 			OnKey(key, event.type == SDL_EVENT_KEY_DOWN, event.key.repeat);
 			break;
 		}
+		case SDL_EVENT_TEXT_EDITING:
+			if (event.edit.windowID != ownId) return;
+			g_Preedit = event.edit.text ? event.edit.text : "";
+			g_PreeditStart = event.edit.start;
+			g_PreeditLength = event.edit.length;
+			g_PreeditChanged = true;
+			break;
 		case SDL_EVENT_TEXT_INPUT: {
 			if (event.text.windowID != ownId) return;
+			if (g_PreeditChanged) g_Preedit.clear();
 			OnText(event.text.text);
 			break;
 		}
@@ -828,8 +844,15 @@ namespace Funke {
 		else SDL_StopTextInput(m_Window);
 	}
 
+	bool Window::GetTextComposition(std::string_view& text, int& start, int& length) const {
+		if (!g_PreeditChanged || this != s_ActiveWindow) return false;
+		text = g_Preedit;
+		start = g_PreeditStart;
+		length = g_PreeditLength;
+		return true;
+	}
+
 	void Window::BeginTextEditing(const TextEditRequest& request, const void* owner) {
-#if FNK_PLATFORM_MOBILE
 		if (!m_Window || !owner) return;
 
 		const bool region = s_UIRegion.IsActive();
@@ -851,6 +874,7 @@ namespace Funke {
 			m_TextEditArea[0] = area.x; m_TextEditArea[1] = area.y; m_TextEditArea[2] = area.w; m_TextEditArea[3] = area.h;
 		}
 
+#if FNK_PLATFORM_MOBILE
 		const bool sameKeyboard = m_TextEditOwner && request.Kind == m_TextEditKind && request.Multiline == m_TextEditMultiline;
 		m_TextEditOwner = owner;
 		if (sameKeyboard) return;
@@ -885,8 +909,7 @@ namespace Funke {
 		SDL_StartTextInputWithProperties(m_Window, props);
 		SDL_DestroyProperties(props);
 #else
-		(void)request;
-		(void)owner;
+		m_TextEditOwner = owner;
 #endif
 	}
 
@@ -907,15 +930,16 @@ namespace Funke {
 	}
 
 	void Window::EndTextEditing(const void* owner) {
-#if FNK_PLATFORM_MOBILE
 		if (!m_Window || !owner || owner != m_TextEditOwner) return;
+		SDL_ClearComposition(m_Window);
 		m_TextEditOwner = nullptr;
 		m_TextEditKeyboardShown = false;
 		m_TextEditDismissed = false;
 		m_TextEditArea[0] = m_TextEditArea[1] = m_TextEditArea[2] = m_TextEditArea[3] = 0;
+#if FNK_PLATFORM_MOBILE
 		if (!m_TextInputWanted && SDL_TextInputActive(m_Window)) SDL_StopTextInput(m_Window);
 #else
-		(void)owner;
+		SDL_SetTextInputArea(m_Window, nullptr, 0);
 #endif
 	}
 

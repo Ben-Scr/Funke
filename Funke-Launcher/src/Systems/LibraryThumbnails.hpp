@@ -3,6 +3,7 @@
 #include "Core/UUID.hpp"
 #include "Utils/PackageToolPath.hpp"
 #include "Utils/Process.hpp"
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <future>
@@ -37,23 +38,32 @@ namespace Funke {
 			if (it->second.Pending.valid()) return State::Loading;
 			return it->second.Cached ? State::Ready : State::Failed;
 		}
-		void Refresh() { ++m_Generation; }
+		void Refresh() {
+			++m_Generation;
+			m_Prune = true;
+		}
 		void Pump() {
 			++m_Frame;
-			for (auto it = m_Entries.begin(); it != m_Entries.end();) {
-				auto& entry = it->second;
-				if (entry.Pending.valid() && entry.Pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-					auto image = entry.Pending.get();
+			std::erase_if(m_Active, [this](Entry* entry) {
+				if (entry->Pending.valid()) {
+					if (entry->Pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+					auto image = entry->Pending.get();
 					--m_Loading;
-					entry.Cached = image && entry.Generation == m_Generation;
-					if (entry.Cached) entry.Texture.LoadFromImage(*image, "", false);
-					entry.Cached = entry.Texture.GetHandle() != 0;
+					if (image && entry->Generation == m_Generation) entry->Texture.LoadFromImage(*image, "", false);
+					entry->Cached = entry->Texture.GetHandle() != 0;
 				}
-				if (!entry.Pending.valid() && entry.Generation != m_Generation) it = m_Entries.erase(it);
-				else {
-					if (entry.Texture.GetHandle() && entry.LastFrame + 120 < m_Frame) entry.Texture.Destroy();
-					++it;
+				if (entry->Generation != m_Generation) {
+					m_Prune = true;
+					return true;
 				}
+				if (entry->LastFrame + 120 < m_Frame) entry->Texture.Destroy();
+				return !entry->Texture.GetHandle();
+			});
+			if (m_Prune) {
+				std::erase_if(m_Entries, [this](const auto& pair) {
+					return pair.second.Generation != m_Generation && !pair.second.Pending.valid();
+				});
+				m_Prune = false;
 			}
 		}
 		const Texture2D* Request(const std::string& url, const std::string& version) {
@@ -66,14 +76,32 @@ namespace Funke {
 				if (entry.Generation != m_Generation || entry.Pending.valid() || !entry.Cached) return nullptr;
 				if (entry.Texture.GetHandle()) return &entry.Texture;
 			}
-			if (m_Loading >= 2 || (it == m_Entries.end() && m_Entries.size() >= 512)) return nullptr;
-			size_t textures = 0;
-			for (const auto& [_, entry] : m_Entries) textures += entry.Texture.GetHandle() != 0;
-			if (textures + m_Loading >= 32) return nullptr;
+			if (m_Loading >= 2) return nullptr;
+
+			// Keep the current and previous frame intact, even when requests arrive in a different order.
+			if (m_Active.size() >= MaxTextures) {
+				auto oldest = m_Active.end();
+				for (auto slot = m_Active.begin(); slot != m_Active.end(); ++slot) {
+					if ((*slot)->Pending.valid() || (*slot)->LastFrame + 1 >= m_Frame) continue;
+					if (oldest == m_Active.end() || (*slot)->LastFrame < (*oldest)->LastFrame) oldest = slot;
+				}
+				if (oldest == m_Active.end()) return nullptr;
+				(*oldest)->Texture.Destroy(); // Keep the downloaded file for a return visit.
+				m_Active.erase(oldest);
+			}
+			if (it == m_Entries.end() && m_Entries.size() >= MaxEntries) {
+				auto oldest = m_Entries.end();
+				for (auto row = m_Entries.begin(); row != m_Entries.end(); ++row) {
+					const auto& candidate = row->second;
+					if (candidate.Pending.valid() || candidate.Texture.GetHandle() || candidate.LastFrame + 1 >= m_Frame) continue;
+					if (oldest == m_Entries.end() || candidate.LastFrame < oldest->second.LastFrame) oldest = row;
+				}
+				if (oldest == m_Entries.end()) return nullptr;
+				m_Entries.erase(oldest);
+			}
 			auto& entry = m_Entries[key];
 			entry.Generation = m_Generation;
 			entry.LastFrame = m_Frame;
-			++m_Loading;
 			entry.Pending = std::async(std::launch::async, [url, &entry, cached = entry.Cached, loader = m_Loader] {
 				try {
 					if (!cached) {
@@ -83,11 +111,14 @@ namespace Funke {
 					return Texture2D::DecodeFileToCpu(entry.File.string().c_str(), false, 1024 * 1024);
 				} catch (...) { return std::unique_ptr<ImageData>{}; }
 			});
+			++m_Loading;
+			m_Active.push_back(&entry);
 			return nullptr;
 		}
 
 		void Shutdown() {
 			for (auto& [_, entry] : m_Entries) if (entry.Pending.valid()) entry.Pending.wait();
+			m_Active.clear();
 			m_Entries.clear();
 			m_Loading = 0;
 		}
@@ -101,8 +132,13 @@ namespace Funke {
 			command.insert(command.end(), { tool.string(), "thumbnail-download", url, path.string() });
 			return Process::Run(command, std::filesystem::path{}, std::chrono::seconds(10)).Succeeded();
 		}
+		static constexpr size_t MaxTextures = 32;
+		static constexpr size_t MaxEntries = 512;
 		Loader m_Loader;
 		std::unordered_map<std::string, Entry> m_Entries;
+		// Pending uploads reserve a texture slot. Map element pointers survive rehash.
+		std::vector<Entry*> m_Active;
+		bool m_Prune = false;
 		uint64_t m_Generation = 0;
 		uint64_t m_Frame = 0;
 		size_t m_Loading = 0;

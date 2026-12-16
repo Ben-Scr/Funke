@@ -1,0 +1,144 @@
+---
+name: funke-cli-testing
+description: "Run and test a Funke game from the command line: funke run and its runtime flags, input scripts with keys, mouse, touch, text and gamepad, game-time screenshots, isolated save profiles, and funke test suites with waitUntil and assert steps. Use to verify gameplay without a person at the keyboard, to reproduce a bug deterministically, or to write an automated core-loop test."
+---
+
+# Running and testing from the command line
+
+Three levels, from quick to rigorous:
+
+| Tool | Use |
+|---|---|
+| `funke editor …` | fastest loop in an editor that is already open (`funke-cli-editor-bridge`) |
+| `funke run` | compiles the scripts and plays the game in the runtime with scripted input and screenshots |
+| `funke test` | an isolated run with assertions and an evidence folder; the result is pass or fail |
+
+## `funke run`
+
+```powershell
+funke run --project <root> --scene Level2 --input-script Tests\Input\win.json --fixed-step 60 --screenshot-at 2s,6s --prefs-profile qa
+```
+
+| Option | Effect |
+|---|---|
+| `--scene <name>` | start in that scene |
+| `--seconds <s>` | quit after that many seconds |
+| `--no-compile` | skip the script compile |
+| `--prefs-profile <name>` | isolated PlayerPrefs and SaveData for this run |
+| `--input-script <file>` | scripted input (below) |
+| `--screenshot-at 2s,5.5s,300f` | screenshots at game times (`s`, `ms`, `f` = frame) |
+| `--screenshot-dir <dir>` | where they go (default `%LOCALAPPDATA%\Funke\Screenshots`) |
+| `--fixed-step 60` | fixed frame time, for reproducible runs |
+| `--quit-at <time>` | end the run at a game time |
+| `--exec "cmd; cmd"` | console and `[DevCommand]` lines on the first game frame |
+
+When these flags are passed directly to `Funke-Runtime.exe` or a built game, they take the `--flag=value` form; a space-separated value is silently ignored there.
+
+Any of these flags marks the run as automated: the engine mutes audio (`Application.IsAutomatedRun`) and the window must not take focus. Always give test runs their own `--prefs-profile`, so the player's real saves stay untouched, and delete the profile folder afterwards when the test wrote saves.
+
+## Input scripts
+
+```json
+{
+  "fixedStep": 60,
+  "steps": [
+    { "at": "0.5s", "key": "D", "action": "down" },
+    { "at": "2.0s", "key": "D", "action": "up" },
+    { "at": "2.1s", "key": "Space" },
+    { "at": "3s",   "mouse": [0.5, 0.8], "button": "left" },
+    { "at": "4s",   "touch": [0.2, 0.8], "finger": 0, "action": "down" },
+    { "at": "4.5s", "touch": [0.3, 0.8], "finger": 0, "action": "move" },
+    { "at": "5s",   "touch": [0.3, 0.8], "finger": 0, "action": "up" },
+    { "frame": 330, "command": "level.goto 5" },
+    { "at": "8s",   "screenshot": "level5-start.png" },
+    { "at": "8s",   "log": "Level 5 loaded" },
+    { "at": "9s",   "quit": true }
+  ]
+}
+```
+
+Each step has a time (`"at"` in seconds or as `"2.5s"`, `"500ms"`, `"120f"`, or `"frame"`) and exactly one action:
+
+| Step | Fields |
+|---|---|
+| `key` | key name (`A` to `Z`, `0` to `9`, `Space`, `Enter`, `Esc`, `Tab`, arrows, `LeftShift`, `Ctrl`, `Alt`, `F1`…); `action`: `press` (default), `down`, `up` |
+| `mouse` | `[x, y]` from 0 to 1, origin top left; with `button` it clicks, without it only moves |
+| `touch` | `[x, y]`, `finger`, `action`: `tap`, `down`, `move`, `up` |
+| `scroll` | `[x, y]` wheel amounts, optional `mouse` position |
+| `text` | UTF-8 text typed into the focused input field |
+| `gamepad` | `{ "device": "name", "action": "connect" \| "disconnect" }`, or `"button": "A", "action": "down" \| "up" \| "press"`, or `"axis": "LeftX", "value": 0.75` |
+| `command` | a console line, including `[DevCommand]`s |
+| `screenshot` | optional file name |
+| `log` | a marker line in the log |
+| `quit` | ends the run |
+
+- Scripted input goes through the real input path: `Input.GetKey`, input events, UI buttons and the console all see it.
+- A broken step is skipped with a log message naming it; the run continues. Read the log.
+- A `down` without an `up` stays held until cleanup.
+- Focus a real `InputField` (click it) before a `text` step.
+
+## `funke test`
+
+```powershell
+funke test Tests\core-loop.test.json --json --output <evidence-dir>
+```
+
+It starts its **own** editor in the background, prepares packages, compiles scripts, plays a scene at a fixed step, runs the steps and checks state. It never attaches to an editor the user has open.
+
+```json
+{
+  "formatVersion": 1,
+  "project": "..",
+  "scene": "Main",
+  "size": "640x360",
+  "fixedStep": 60,
+  "timeoutSeconds": 120,
+  "strictScriptErrors": true,
+  "steps": [
+    { "type": "waitUntil", "frames": 60, "timeoutSeconds": 10,
+      "condition": { "kind": "exists", "entity": { "name": "Player" }, "expected": true } },
+    { "type": "input", "script": { "steps": [
+      { "frame": 0, "key": "D", "action": "down" },
+      { "frame": 30, "key": "D", "action": "up" }
+    ] } },
+    { "type": "assert", "condition": { "kind": "property", "entity": { "name": "Player" },
+      "component": "Transform2D", "property": "Position", "compare": "near", "expected": [1, 0], "tolerance": 0.2 } },
+    { "type": "assert", "condition": { "kind": "property", "entity": { "name": "Player" },
+      "component": "script:type:PlayerController", "property": "Score", "expected": 1 } },
+    { "type": "assert", "condition": { "kind": "scriptErrors", "expected": true } },
+    { "type": "screenshot" }
+  ]
+}
+```
+
+- `project` is relative to the suite file. `fixedStep` is frames per game second.
+- Step types: `input`, `assert`, `waitUntil`, `screenshot`.
+- `waitUntil` needs exactly one game budget (`frames` or `seconds`) **and** a positive `timeoutSeconds`.
+- Conditions: `exists` (entity), `component` (presence), `property` (an inspected field), `scene` (active scene name), `scriptErrors` (true when no new script exception was reported).
+- Entities are selected by exact `name` or persistent `id`. Duplicate names fail, so give test targets unique names.
+- A C# script's field is component `script:type:<Full.Class.Name>` and property = the field name. The field must be visible to the inspector (public or `[ShowInEditor]`).
+- `compare`: `eq` (default), `ne`, `gt`, `ge`, `lt`, `le`, `near` with `tolerance`. JSON types must match the property's type.
+- Wait for an entity to exist before asserting on its properties.
+- Unknown fields fail at once. Limits: 256 steps, total timeout up to 3600 seconds.
+- Exit code 0 means every step and the cleanup passed, 1 failed, 2 usage error. With `--json`, one report goes to stdout.
+- The evidence folder holds `report.json`, `editor.log`, `logs.json`, screenshots and a failure screenshot.
+- Strict script-error checking is on by default: a new script exception or a failed compile fails the run.
+
+## What makes a test worth having
+
+1. Drive the game with **real input**. A `[DevCommand]` that grants the outcome proves nothing about the path to it. Use commands for setup (`level.load 3`) and for state dumps.
+2. Assert on observable state: positions, counters, active scene, text shown.
+3. Include a path that should fail (lose, wrong key) and assert that it does.
+4. Use `fixedStep` so timing is reproducible, and frame-based step times.
+5. Open the screenshots and look at them. A screenshot proves layout and art at one moment, not motion and not performance.
+6. Keep expectations loose enough for physics (`near` with a tolerance), tight enough to catch a regression.
+
+## Reading results
+
+- Log: `%LOCALAPPDATA%\Funke\Logs\Funke-Runtime.log` (runtime) or the suite's `editor.log`. Format: `[time] [logger] [level] message`.
+- Crash dumps: `%LOCALAPPDATA%\Funke\CrashDumps\`.
+- Report what ran, what passed, what failed, and what was not covered (feel, audio, device performance).
+
+In the engine repository, `scripts\dev\Run.ps1 -App Runtime -Project <root> -InputScript … -ScreenshotAt 2s,5s` wraps `funke run`, keeps the window in the background and summarizes warnings, errors and crash dumps.
+
+Reference: `Github-Docs/Documentation/Editor/Testing.md`, the fixture `Tests/Agent/core-loop.test.json`, `funke-make-a-game` → `references/testing.md`.

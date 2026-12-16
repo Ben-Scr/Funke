@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/BoltScriptHost.hpp"
 #include "Scripting/ScriptComponent.hpp"
@@ -52,6 +53,22 @@ namespace Funke::ReferencePicker {
 			bool UseEntityTabs = false;
 			EntryGroup ActiveEntityTab = EntryGroup::Scene;
 			std::vector<std::size_t> VisibleEntryIndices;
+			// A plain list can mix one-line choices (including None) with two-line asset or scene rows.
+			struct RowRun {
+				size_t Begin;
+				size_t Count;
+				bool HasSecondary;
+			};
+			std::vector<RowRun> PlainRows;
+			std::unordered_map<std::string, std::string> DisplayPaths;
+
+			const std::string& SecondaryDisplay(const Entry& entry) {
+				if (entry.Secondary.empty() || entry.Group == EntryGroup::Scene) return entry.Secondary;
+				auto [it, inserted] = DisplayPaths.try_emplace(entry.Secondary);
+				if (inserted) it->second = Path::ToProjectRelativeDisplay(entry.Secondary);
+				return it->second;
+			}
+
 			std::string LastFilter;
 			bool LastIncludeBuiltIns = true;
 			EntryGroup LastEntityTab = EntryGroup::Any;
@@ -110,6 +127,7 @@ namespace Funke::ReferencePicker {
 
 			s_State.VisibleEntryIndices.clear();
 			s_State.VisibleEntryIndices.reserve(s_State.Entries.size());
+			s_State.PlainRows.clear();
 			for (std::size_t i = 0; i < s_State.Entries.size(); ++i) {
 				const Entry& entry = s_State.Entries[i];
 				if (s_State.UseEntityTabs
@@ -119,6 +137,13 @@ namespace Funke::ReferencePicker {
 				}
 				if (!s_State.IncludeBuiltIns && entry.IsBuiltIn) continue;
 				if (!filter.empty() && entry.SearchKey.find(filter) == std::string::npos) continue;
+				if (s_State.Style == Style::Plain) {
+					const bool hasSecondary = !entry.Secondary.empty();
+					auto& runs = s_State.PlainRows;
+					if (runs.empty() || runs.back().HasSecondary != hasSecondary)
+						runs.push_back({ s_State.VisibleEntryIndices.size(), 0, hasSecondary });
+					++runs.back().Count;
+				}
 				s_State.VisibleEntryIndices.push_back(i);
 			}
 
@@ -417,6 +442,7 @@ namespace Funke::ReferencePicker {
 		s_State.Title = title;
 		s_State.TargetFieldKey = fieldKey;
 		s_State.Entries = std::move(entries);
+		s_State.DisplayPaths.clear();
 		s_State.Search[0] = '\0';
 		s_State.Style = style;
 		s_State.UseEntityTabs = useEntityTabs;
@@ -640,15 +666,14 @@ namespace Funke::ReferencePicker {
 					// Surface the project-relative form (Assets/..., FunkeAssets/...) instead
 					// of the absolute path stored in Secondary — Secondary itself stays the
 					// absolute path because the thumbnail cache + asset lookups below key on it.
-					std::string secondaryDisplay;
+					const auto& secondaryDisplay = s_State.SecondaryDisplay(entry);
 					if (!entry.Secondary.empty()) {
-						secondaryDisplay = Path::ToProjectRelativeDisplay(entry.Secondary);
 						const std::string displayPath = ImGuiUtils::Ellipsize(secondaryDisplay, textWidth, &pathTruncated);
 						drawList->AddText(ImVec2(textX, rowMin.y + rowPadding + lineHeight),
 							ImGui::GetColorU32(ImGuiCol_TextDisabled), displayPath.c_str());
 					}
 					if (hovered && (nameTruncated || pathTruncated)) {
-						ImGui::SetTooltip("%s", secondaryDisplay.empty()
+						EditorRuntime::ShowTooltip(secondaryDisplay.empty()
 							? entry.Label.c_str()
 							: secondaryDisplay.c_str());
 					}
@@ -667,7 +692,7 @@ namespace Funke::ReferencePicker {
 			}
 		}
 		else {
-			for (std::size_t entryIndex : s_State.VisibleEntryIndices) {
+			auto drawRow = [&](std::size_t entryIndex) {
 				const Entry& entry = s_State.Entries[entryIndex];
 				ImGui::PushID(entry.UniqueId.c_str());
 				bool truncated = false;
@@ -675,14 +700,7 @@ namespace Funke::ReferencePicker {
 				if (ImGui::Selectable(label.c_str(), false)) {
 					applySelection(&entry);
 				}
-				// Entities/component-refs feed plain scene names through Secondary,
-				// so the helper is a no-op for them; for prefab rows (Secondary is
-				// an absolute path) it collapses to "Assets/.../Foo.prefab".
-				std::string secondaryDisplay;
-				if (!entry.Secondary.empty()) {
-					secondaryDisplay = Path::ToProjectRelativeDisplay(entry.Secondary);
-					if (secondaryDisplay.empty()) secondaryDisplay = entry.Secondary;
-				}
+				const auto& secondaryDisplay = s_State.SecondaryDisplay(entry);
 				if (ImGui::IsItemHovered() && (truncated || !secondaryDisplay.empty())) {
 					ImGui::BeginTooltip();
 					ImGui::TextUnformatted(entry.Label.c_str());
@@ -698,6 +716,14 @@ namespace Funke::ReferencePicker {
 					ImGui::Unindent(14.0f);
 				}
 				ImGui::PopID();
+			};
+			for (const auto& run : s_State.PlainRows) {
+				ImGuiListClipper clipper;
+				clipper.Begin(static_cast<int>(run.Count));
+				while (clipper.Step()) {
+					for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+						drawRow(s_State.VisibleEntryIndices[run.Begin + i]);
+				}
 			}
 		}
 

@@ -70,10 +70,7 @@ namespace Funke::InputFieldEditing {
 		}
 
 		int ByteFromSecretMaskByte(std::string_view text, int maskByte) {
-			int idx = 0;
-			const int n = static_cast<int>(text.size());
-			for (int count = 0; idx < n && count < maskByte; ++count) idx = NextCaretStop(text, idx);
-			return idx;
+			return maskByte <= 0 ? 0 : static_cast<int>(Graphemes::BoundaryAt(text, static_cast<size_t>(maskByte)));
 		}
 
 		// ── ContentType filtering ───────────────────────────────────

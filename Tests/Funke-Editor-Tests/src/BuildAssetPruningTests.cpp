@@ -2,6 +2,7 @@
 
 #include "Assets/AssetRegistry.hpp"
 #include "Editor/BuildAssetPruning.hpp"
+#include "Editor/BuildSceneList.hpp"
 #include "Project/NativeScriptBootstrap.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
@@ -433,4 +434,46 @@ TEST_CASE("Invalid serialized assets are retained unless reachability proves the
     CHECK_FALSE(plan.Valid);
     CHECK_FALSE(plan.Error.empty());
     CHECK((!plan.Valid || plan.KeepsProjectFile("Unused.dataasset")));
+}
+
+TEST_CASE("Packages disable asset pruning before indexing or resolving scenes") {
+	ScopedPruningFixture f;
+	f.Write(f.Project / "project.json", R"({"packages":["Example"]})");
+	f.BuildScenes = { "Missing" };
+	const auto plan = f.Compute();
+	CHECK_FALSE(plan.Valid);
+	CHECK(plan.Error.find("package dependencies") != std::string::npos);
+	CHECK(plan.KeepsBuiltInFile("Fonts/Creepster-Regular.ttf"));
+}
+
+TEST_CASE("Parallel metadata reads retain all assets with a referenced GUID") {
+	ScopedPruningFixture f;
+	constexpr uint64_t shared = 1234567890000000000ull;
+	for (int i = 0; i < 80; ++i) {
+		f.AddAsset("Art/Image" + std::to_string(i) + ".png", i == 79 ? shared : shared + i);
+	}
+	f.Write(f.Assets / "Art/Orphan.png.meta", R"({"AssetGUID":"1234567890000000000"})");
+	f.Write(f.Assets / "Scenes/Main.scene", R"({"textureAsset":"1234567890000000000"})");
+	const auto plan = f.Compute();
+	REQUIRE(plan.Valid);
+	CHECK(plan.KeepsProjectFile("Art/Image0.png"));
+	CHECK(plan.KeepsProjectFile("Art/Image79.png.meta"));
+	CHECK_FALSE(plan.KeepsProjectFile("Art/Image1.png"));
+	CHECK_FALSE(plan.KeepsProjectFile("Art/Orphan.png"));
+}
+
+TEST_CASE("Build scene refresh keeps checked states and appends each new stem once") {
+	std::vector<FunkeProject::BuildSceneEntry> scenes{ { "Menu", false }, { "Old", true }, { "Game", true } };
+	const std::vector<std::string> stems{ "Game", "Intro", "Menu", "Extra", "Intro" };
+	CHECK(ReconcileBuildScenes(scenes, stems));
+	REQUIRE(scenes.size() == 4);
+	CHECK(scenes[0].Name == "Menu");
+	CHECK_FALSE(scenes[0].Enabled);
+	CHECK(scenes[1].Name == "Game");
+	CHECK(scenes[2].Name == "Intro");
+	CHECK(scenes[2].Enabled);
+	CHECK(scenes[3].Name == "Extra");
+	CHECK_FALSE(ReconcileBuildScenes(scenes, stems));
+	CHECK(ReconcileBuildScenes(scenes, {}));
+	CHECK(scenes.empty());
 }

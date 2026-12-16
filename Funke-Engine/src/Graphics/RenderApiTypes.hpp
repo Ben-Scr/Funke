@@ -11,21 +11,6 @@ namespace Funke {
 		Wireframe,
 	};
 
-	enum class CullMode : uint8_t {
-		None = 0,
-		Back,
-		Front,
-		FrontAndBack,
-	};
-
-	enum class BlendMode : uint8_t {
-		Disabled = 0,
-		Alpha,           // src = SRC_ALPHA, dst = ONE_MINUS_SRC_ALPHA
-		Premultiplied,   // src = ONE,       dst = ONE_MINUS_SRC_ALPHA
-		Additive,        // src = SRC_ALPHA, dst = ONE
-		Opaque,          // src = ONE,       dst = ZERO
-	};
-
 	enum class ClearFlags : uint32_t {
 		None  = 0,
 		Color = 1u << 0,

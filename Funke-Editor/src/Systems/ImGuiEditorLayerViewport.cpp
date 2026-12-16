@@ -784,7 +784,6 @@ namespace Funke {
 
 			~RenderStateGuard() {
 				RenderApi::SetPolygonMode(PreviousPolygonMode);
-				RenderApi::SetColorMask(true, true, true, true);
 				if (Renderer) {
 					Renderer->SetComposeOverTarget(PreviousCompose);
 					Renderer->SetViewOptions(Previous2D);
@@ -817,8 +816,9 @@ namespace Funke {
 			}
 		}
 		const bool showUI = !editorSettings || editorSettings->ShowUI;
+		// The screen canvas at z = 0 can cover the entire scene when a game opens its pause menu.
+		const bool showScreenUI = !editorSettings || editorSettings->ShouldDrawScreenUI(view3D != nullptr, Application::GetIsPlaying() && !onlyPassedScene);
 		RenderApi::SetPolygonMode(PolygonMode::Filled);
-		RenderApi::SetColorMask(true, true, true, true);
 
 		const int w = fbo.GetWidth();
 		const int h = fbo.GetHeight();
@@ -894,7 +894,7 @@ namespace Funke {
 
 		auto runOverlayRender = [&]() {
 			// UI submits BEFORE gizmos so selection outlines and manipulators paint on top even when UI fills the viewport.
-			if (auto* gui = app->GetGuiRenderer(); gui && showUI) {
+			if (auto* gui = app->GetGuiRenderer(); gui && showScreenUI) {
 				const float pixelToWorldScale = uiInWorldSpace
 					? GuiRenderer::ComputeWorldUIPixelScale()
 					: 0.0f;
@@ -927,17 +927,14 @@ namespace Funke {
 
 		auto runWireframePass = [&]() {
 			RenderApi::SetPolygonMode(PolygonMode::Wireframe);
-			RenderApi::SetColorMask(true, true, true, false);
 			// Sprites only â€” UI and gizmos don't honour the wireframe flag
 			// and would paint filled quads on top of the wireframe edges.
 			runSpriteRender();
-			RenderApi::SetColorMask(true, true, true, true);
 			RenderApi::SetPolygonMode(PolygonMode::Filled);
 		};
 
 		auto runFilledPass = [&]() {
 			RenderApi::SetPolygonMode(PolygonMode::Filled);
-			RenderApi::SetColorMask(true, true, true, true);
 			runSpriteRender();
 			runOverlayRender();
 		};
@@ -2177,6 +2174,10 @@ namespace Funke {
 		ImGui::PopItemFlag();
 		toggle("Particles", "particle_burst", settings.Rendering.Particles, "Hide particle rendering; simulation and preview playback continue.");
 		toggle("User Interface", "ui_layout", settings.ShowUI, "Show screen-space and world-space UI. Selection handles remain available.");
+		if (m_EditorView3D) {
+			toggle("Screen UI in Play Mode", "ui_layout", settings.ShowScreenUIInPlay,
+				"Show game menus and HUD on the 3D Editor View's XY plane during Play. World-space UI stays visible.", settings.ShowUI);
+		}
 		toggle("Grid and Axes", "grid", settings.ShowGrid, "Show the editing grid and axes. Grid snapping remains independent.");
 		bool postProcessing = m_ShowPostProcessing;
 		toggle("Post Processing", "post_processing", postProcessing, "Preview camera effects and anti-aliasing; shared with the toolbar toggle.");
@@ -2417,6 +2418,7 @@ namespace Funke {
 				else if (mode == "mixed") m_EditorViewDrawMode = EditorViewDrawMode::Mixed;
 			}
 		}
+		if (m_FocusEditorViewOnSelection) ImGui::SetNextWindowFocus();
 		m_IsEditorViewActive = ImGui::Begin("Editor View", nullptr,
 			ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 		ImGui::PopStyleVar();
@@ -2492,6 +2494,10 @@ namespace Funke {
 		const int fbH = static_cast<int>(viewportSize.y);
 
 		ResolveEditorViewMode();
+		if (fbW > 0 && fbH > 0 && std::exchange(m_FocusEditorViewOnSelection, false)) {
+			if (m_EditorView3D) m_EditorCamera3DFocusSelectionPending = true;
+			else FocusSelectedEntity(*renderScene);
+		}
 		if (fbW > 0 && fbH > 0 && m_EditorView3D) {
 			// Brushes edit 2D cells; the 3D view never routes strokes.
 			FinishEditorToolStroke(nullptr);

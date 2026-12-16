@@ -1,4 +1,5 @@
 #include <pch.hpp>
+#include "Gui/ViewportTooltip.hpp"
 #include "Systems/ImGuiEditorLayer.hpp"
 #include "Components/General/General.hpp"
 #include "Components/General/Transform3DComponent.hpp"
@@ -206,7 +207,7 @@ namespace Funke {
 				structureChanged |= scene.SetSceneSystemEnabled(className, enabled);
 			}
 			if (ImGui::IsItemHovered()) {
-				ImGui::SetTooltip("%s", enabled ? "Disable SceneSystem" : "Enable SceneSystem");
+				EditorRuntime::ShowTooltip(enabled ? "Disable SceneSystem" : "Enable SceneSystem");
 			}
 
 			ImGui::SameLine(0, spacing);
@@ -266,7 +267,7 @@ namespace Funke {
 			ImGui::EndDisabled();
 			// AllowWhenDisabled so hover still fires after BeginDisabled.
 			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-				ImGui::SetTooltip("No game systems available.\nCreate one via Asset Browser > Create > Scripting > SceneSystem (C#).");
+				EditorRuntime::ShowTooltip("No game systems available.\nCreate one via Asset Browser > Create > Scripting > SceneSystem (C#).");
 			}
 		}
 
@@ -528,19 +529,19 @@ namespace Funke {
 
 			const uint64_t runtimeId = metaData->RuntimeID;
 			ImGui::TextDisabled("RuntimeID: %llu", runtimeId);
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to copy");
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Click to copy");
 			if (ImGui::IsItemClicked()) ImGui::SetClipboardText(std::to_string(runtimeId).c_str());
 
 			if (metaData->Origin == EntityOrigin::Scene && static_cast<uint64_t>(metaData->SceneGUID) != 0) {
 				const uint64_t sceneGuid = static_cast<uint64_t>(metaData->SceneGUID);
 				ImGui::TextDisabled("SceneGUID: %llu", sceneGuid);
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to copy");
+				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Click to copy");
 				if (ImGui::IsItemClicked()) ImGui::SetClipboardText(std::to_string(sceneGuid).c_str());
 			}
 			if (metaData->Origin == EntityOrigin::Prefab && static_cast<uint64_t>(metaData->PrefabGUID) != 0) {
 				const uint64_t prefabGuid = static_cast<uint64_t>(metaData->PrefabGUID);
 				ImGui::TextDisabled("PrefabGUID: %llu", prefabGuid);
-				if (ImGui::IsItemHovered()) ImGui::SetTooltip("Click to copy");
+				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Click to copy");
 				if (ImGui::IsItemClicked()) ImGui::SetClipboardText(std::to_string(prefabGuid).c_str());
 
 				if (ImGui::Button("Apply to Prefab")) {

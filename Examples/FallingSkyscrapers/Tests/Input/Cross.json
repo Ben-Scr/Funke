@@ -1,0 +1,14 @@
+{
+  "fixedStep": 60,
+  "steps": [
+    { "at": 0.25, "screenshot": "ready.png" },
+    { "at": 0.5, "key": "Space" },
+    { "at": 1.15, "key": "Space" },
+    { "at": 1.86, "screenshot": "fall.png" },
+    { "at": 2.45, "screenshot": "landing.png" },
+    { "at": 3.8, "screenshot": "crossing.png" },
+    { "at": 5.53, "screenshot": "end.png" },
+    { "at": 6.85, "screenshot": "arrival.png" },
+    { "at": 7.25, "quit": true }
+  ]
+}

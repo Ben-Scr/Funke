@@ -9,3 +9,4 @@
 ## K4 · Sehr hoch
 
 - <a id="task-wld-005"></a>[WLD-005 – Floating Origin konsistent über alle benötigten Subsysteme umsetzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-wld-005)
+- <a id="task-wld-006"></a>[WLD-006 – Gestreamte Szenen in eine gemeinsame Simulations- und Renderwelt einbinden](../../../Github-Docs/Funke_Agenten_Backlog.md#task-wld-006)

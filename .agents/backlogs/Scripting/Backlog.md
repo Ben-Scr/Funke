@@ -13,6 +13,9 @@
 - <a id="task-edt-046"></a>[EDT-046 – ScriptEngine in C#-Host und sprachneutrale Fassade trennen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-046)
 - <a id="task-edt-047"></a>[EDT-047 – C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-047)
 - <a id="task-utl-007"></a>[UTL-007 – Kamera-Komfort](../../../Github-Docs/Backlog-CSharp-Utilities.md#task-utl-007)
+- <a id="task-edt-048"></a>[EDT-048 – World-Writes über Transform-Referenzen unter Parents korrigieren (C# und Bolt)](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-048)
+- <a id="task-edt-049"></a>[EDT-049 – Dauerhaften Fehlerzustand für native Script-Attachments einführen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-049)
+- <a id="task-edt-050"></a>[EDT-050 – Optionalen Zustandstransfer für natives Hot Reload anbieten](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-050)
 
 ## K4 · Sehr hoch
 

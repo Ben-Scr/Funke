@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Graphics/ImageProcessing.hpp"
+#include "Jobs/ParallelFor.hpp"
 #include "Serialization/File.hpp"
 
 #include <stb_image.h>
@@ -117,44 +118,83 @@ namespace Funke::ImageProcessing {
 
 		const int srcW = source.Width;
 		const int srcH = source.Height;
-		const std::vector<std::vector<Tap>> tapsX = BuildTaps(srcW, width);
-		const std::vector<std::vector<Tap>> tapsY = BuildTaps(srcH, height);
+		if (static_cast<size_t>(width) > SIZE_MAX / 4 / height) return nullptr;
+		const size_t stride = static_cast<size_t>(width) * 4;
+		std::vector<unsigned char> out(stride * height, 0);
 
-		// Horizontal pass into premultiplied floats so transparent pixels can't bleed their colour into edges.
-		std::vector<float> horizontal(static_cast<size_t>(width) * srcH * 4, 0.0f);
-		for (int y = 0; y < srcH; ++y) {
-			const unsigned char* srcRow = source.Pixels + static_cast<size_t>(y) * srcW * 4;
-			float* dstRow = horizontal.data() + static_cast<size_t>(y) * width * 4;
-			for (int x = 0; x < width; ++x) {
-				float r = 0, g = 0, b = 0, a = 0;
-				for (const Tap& tap : tapsX[x]) {
-					const unsigned char* p = srcRow + static_cast<size_t>(tap.Index) * 4;
-					const float alpha = p[3] * tap.Weight;
-					r += p[0] * alpha; g += p[1] * alpha; b += p[2] * alpha; a += alpha;
+		// Integral enlargement (including 1:1) never mixes pixels. Keep fully transparent RGB zero.
+		if (width % srcW == 0 && height % srcH == 0) {
+			const int repeatX = width / srcW;
+			const int repeatY = height / srcH;
+			for (int y = 0; y < srcH; ++y) {
+				const auto* src = source.Pixels + static_cast<size_t>(y) * srcW * 4;
+				auto* row = out.data() + static_cast<size_t>(y) * repeatY * stride;
+				for (int x = 0; x < srcW; ++x, src += 4) {
+					if (!src[3]) continue;
+					auto* dst = row + static_cast<size_t>(x) * repeatX * 4;
+					for (int n = 0; n < repeatX; ++n, dst += 4) std::memcpy(dst, src, 4);
 				}
-				float* d = dstRow + static_cast<size_t>(x) * 4;
-				d[0] = r; d[1] = g; d[2] = b; d[3] = a;
+				for (int n = 1; n < repeatY; ++n) std::memcpy(row + n * stride, row, stride);
 			}
+			return std::make_unique<ImageData>(width, height, std::move(out));
 		}
 
-		std::vector<unsigned char> out(static_cast<size_t>(width) * height * 4, 0);
-		for (int y = 0; y < height; ++y) {
-			for (int x = 0; x < width; ++x) {
-				float r = 0, g = 0, b = 0, a = 0;
-				for (const Tap& tap : tapsY[y]) {
-					const float* p = horizontal.data() + (static_cast<size_t>(tap.Index) * width + x) * 4;
-					r += p[0] * tap.Weight; g += p[1] * tap.Weight; b += p[2] * tap.Weight; a += p[3] * tap.Weight;
+		const auto tapsX = BuildTaps(srcW, width);
+		const auto tapsY = BuildTaps(srcH, height);
+		const size_t pixels = std::max(static_cast<size_t>(srcW) * srcH, static_cast<size_t>(width) * height);
+		const int bands = pixels >= 512 * 1024 ? std::min({ height, 4, JobSystem::GetWorkerCount() + 1 }) : 1;
+		std::vector<float> scratch(stride * 2 * bands);
+		auto resizeBand = [&](size_t band) {
+			const size_t first = band * height / bands;
+			const size_t last = (band + 1) * height / bands;
+			float* horizontal = scratch.data() + band * stride * 2;
+			float* sum = horizontal + stride;
+			int cached = -1;
+			for (size_t y = first; y < last; ++y) {
+				std::fill_n(sum, stride, 0.0f);
+				for (const Tap& vertical : tapsY[y]) {
+					// Only the last source row can overlap the next footprint. Keep it premultiplied.
+					if (cached != vertical.Index) {
+						cached = vertical.Index;
+						const auto* row = source.Pixels + static_cast<size_t>(cached) * srcW * 4;
+						for (int x = 0; x < width; ++x) {
+							float r = 0, g = 0, b = 0, a = 0;
+							for (const Tap& tap : tapsX[x]) {
+								const auto* p = row + static_cast<size_t>(tap.Index) * 4;
+								const float alpha = p[3] * tap.Weight;
+								r += p[0] * alpha; g += p[1] * alpha; b += p[2] * alpha; a += alpha;
+							}
+							float* d = horizontal + static_cast<size_t>(x) * 4;
+							d[0] = r; d[1] = g; d[2] = b; d[3] = a;
+						}
+					}
+					for (size_t i = 0; i < stride; ++i) sum[i] += horizontal[i] * vertical.Weight;
 				}
-				unsigned char* d = &out[(static_cast<size_t>(y) * width + x) * 4];
-				if (a > 0.0f) {
-					d[0] = static_cast<unsigned char>(std::clamp(std::lround(r / a), 0l, 255l));
-					d[1] = static_cast<unsigned char>(std::clamp(std::lround(g / a), 0l, 255l));
-					d[2] = static_cast<unsigned char>(std::clamp(std::lround(b / a), 0l, 255l));
+
+				auto* row = out.data() + y * stride;
+				for (size_t i = 0; i < stride; i += 4) {
+					const float alpha = sum[i + 3];
+					if (alpha <= 0.0f) continue;
+					for (size_t c = 0; c < 3; ++c) {
+						row[i + c] = static_cast<unsigned char>(std::clamp(std::lround(sum[i + c] / alpha), 0l, 255l));
+					}
+					row[i + 3] = static_cast<unsigned char>(std::clamp(std::lround(alpha), 0l, 255l));
 				}
-				d[3] = static_cast<unsigned char>(std::clamp(std::lround(a), 0l, 255l));
 			}
-		}
+		};
+		if (bands == 1) resizeBand(0);
+		else ParallelFor(0, bands, resizeBand, 1);
 		return std::make_unique<ImageData>(width, height, std::move(out));
+	}
+
+	std::unique_ptr<ImageData> FitWithin(const ImageData& source, int maxDimension) {
+		if (!source.Pixels || source.Width <= 0 || source.Height <= 0 || maxDimension <= 0) return nullptr;
+		const int longest = std::max(source.Width, source.Height);
+		const int limit = std::min(longest, maxDimension);
+		auto scale = [&](int n) {
+			return std::max(1, static_cast<int>(static_cast<int64_t>(n) * limit / longest));
+		};
+		return Resize(source, scale(source.Width), scale(source.Height));
 	}
 
 	std::unique_ptr<ImageData> FitSquare(const ImageData& source, int size) {

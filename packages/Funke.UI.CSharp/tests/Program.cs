@@ -15,6 +15,7 @@ var tree = new WidgetTree()
     .Add(new(3, Kind.Progress, 1) { Height = 12 })
     .Add(new(4, Kind.Toggle, 1) { Height = 20 });
 
+Check(tree.TextUtf8(1).SequenceEqual("Öffnen 🎮"u8) && tree.TextUtf8(2).IsEmpty);
 canvas.Submit(tree);
 Check(canvas.Preview(320, 200, x: 10, y: 10, input: PreviewInput.Down | PreviewInput.Held).Pointer);
 Check(canvas.Preview(320, 200, x: 10, y: 10, input: PreviewInput.Up).Navigation);
@@ -134,6 +135,34 @@ snapshot.Preview(copy);
 Check(copy.GetText(2) == notes.GetText(2));
 var range = WidgetTree.GetListRange(200, 200, 500, 20, 1);
 Check(range.First == 9 && range.End == 21 && range.ContentHeight == 10000);
+Check(notes.Focused == 2 && notes.SetSelection(6, 12) && notes.Selection == "東京");
+Check(!notes.SetSelection(7, 12));
+Check(notes.Edit(EditAction.Insert, "Paris"));
+Check(notes.TryGetSelection(out var selection) && selection.CanUndo && !selection.CanRedo);
+Check(notes.Edit(EditAction.Undo) && notes.Selection == "東京");
+Check(notes.TryGetSelection(out selection) && selection.Anchor == 6 && selection.Caret == 12 && selection.CanRedo);
+Check(notes.Edit(EditAction.Redo) && notes.GetText(2) == "Café\nParis\n");
+Check(notes.Edit(EditAction.WordLeft) && notes.Edit(EditAction.WordRight, extend: true) && notes.Selection == "Paris\n");
+Check(notes.Edit(EditAction.DeleteWordLeft) && notes.GetText(2) == "Café\n");
+Check(notes.Edit(EditAction.DocumentStart) && notes.Edit(EditAction.DeleteWordRight) && notes.GetText(2) == "");
+Check(notes.SetFocus(0) && !notes.TryGetSelection(out _) && !notes.SetFocus(3));
+
+using var strip = WidgetCanvas.CreatePreview();
+strip.Submit(new WidgetTree().VirtualList(new(1, Kind.Scroll) { Width = 120, Options = Options.Horizontal },
+    2, 100, 1000, 40, 0, static (list, _, item) => { item.Type = Kind.Button; list.Add(item); }));
+strip.Layout(300, 100);
+Check(strip.SetFocus(104) && strip.Focused == 104 && strip.FocusedField == 0);
+Check(strip.TryGetScroll(1, out var metrics) && metrics.Horizontal && metrics.Offset == 80
+    && metrics.Viewport == 120 && metrics.Limit == 39880);
+Check(strip.ScrollIntoView(100) && strip.TryGetBounds(100, out var first) && first.Contains(0, 0) && !first.Contains(40, 0));
+Check(!strip.TryGetScroll(100, out _) && !strip.ScrollIntoView(500));
+strip.Submit(new WidgetTree().Add(new(3, Kind.Wrap) { Height = -1, Gap = 5 })
+    .Add(new(4, Kind.Button, 3) { Width = 70, Height = 30 })
+    .Add(new(5, Kind.Button, 3) { Width = 70, Height = 30 }));
+strip.Layout(140, 200);
+Check(strip.TryGetBounds(5, out var wrapped) && wrapped.Y == 35);
+strip.Layout(150, 200);
+Check(strip.TryGetBounds(5, out wrapped) && wrapped.X == 75 && wrapped.Y == 0);
 
 using var measured = WidgetCanvas.CreatePreview();
 measured.SetMeasure(static (text, size, rich) => rich ? 105 : text.Length * 10, 1,
@@ -151,6 +180,65 @@ catch (InvalidOperationException e) when (e.InnerException is FormatException) {
 measured.SetMeasure(null, 3);
 measured.Layout(320, 100);
 Check(measured.TryGetBounds(1, out richRect) && richRect.Width > 0);
+using var form = WidgetCanvas.CreatePreview();
+var formTree = new WidgetTree()
+    .Add(new(1, Kind.Grid) { Columns = 2, RowHeight = 48, Gap = 4 })
+    .Add(new(2, Kind.Dropdown, 1) { Value = 1 }, "Low\nMedium\nHigh", "Quality")
+    .Add(new(3, Kind.TextField, 1) { Options = Options.Multiline }, "ABC", "表示名")
+    .Add(new(4, Kind.Button, 1) { Options = Options.Draggable, DragGroup = 7 }, "Card")
+    .Add(new(5, Kind.Box, 1) { Options = Options.DropTarget, DragGroup = 7 }, "", "Hand")
+    .Add(new(6, Kind.Text, 1) { Options = Options.ExcludeSemantics }, "Decoration");
+Check(formTree.AccessibleNameUtf8(2).SequenceEqual("表示名"u8));
+form.Submit(formTree);
+form.Layout(404, 180);
+Check(form.TryGetBounds(3, out var cell) && cell.X == 204 && cell.Width == 200 && cell.Height == 48);
+Check(form.SetDropdownOpen(2, true) && form.Perform(2, SemanticAction.Increment));
+Check(form.TryGetDropdown(2, out var dropdown) && dropdown.Open && dropdown.Highlighted == 2 && dropdown.Count == 3);
+var semantics = new SemanticTree();
+form.Semantics(semantics);
+Check(semantics.Count == 5 && semantics.Nodes[1].Type == Role.Dropdown && semantics.Nodes[1].Parent == 1);
+Check(semantics.Nodes[1].State.HasFlag(SemanticState.Expanded) && semantics.TextUtf8(1).SequenceEqual("High"u8));
+Check(semantics.NameUtf8(2).SequenceEqual("表示名"u8) && semantics.Nodes[2].Actions.HasFlag(SemanticAction.Focus));
+Check(form.Perform(2, SemanticAction.Activate) && form.GetValue(2) == 2);
+Check(form.SetFocus(3) && form.CanEdit && form.SetSelection(0, 3));
+Check(form.SetComposition("東京", 3, 3) && form.GetText(3) == "ABC");
+Check(form.TryGetComposition(out var ime) && ime == new Composition("東京", 3, 3));
+Check(form.Snapshot()[3].AccessibleName == "表示名" && form.Snapshot()[3].Text == "ABC");
+Check(form.CommitComposition() && form.GetText(3) == "東京" && form.Edit(EditAction.Undo));
+Check(form.SetComposition(new string('é', 200)) && form.TryGetComposition(out ime) && ime.Start == 400);
+Check(form.CancelComposition() && !form.TryGetComposition(out _) && form.Selection == "ABC");
+while (form.Poll(events) != 0) { }
+Check(form.ScreenReaderEnabled && form.ScreenReaderAdapter == ScreenReaderAdapter.None);
+Check(!form.TryGetScreenReaderBounds(3, out var unpublished) && unpublished.Width == 0);
+Check(!form.TryGetScreenReaderBounds(3, out _, 1) && form.ScreenReaderHitTest(50, 70) == 0);
+form.ScreenReaderEnabled = false;
+form.Semantics(semantics);
+Check(!form.ScreenReaderEnabled && semantics.Count == 5);
+form.ScreenReaderEnabled = true;
+var marked = new KeyboardState("東京", 6, 3, 0, 6);
+Check(form.ApplyKeyboardEdit(marked) && form.TryGetKeyboardState(out var keyboard) && keyboard == marked);
+Check(!form.ApplyKeyboardEdit(new("東京", 1, 1)) && form.GetText(3) == "ABC");
+Check(form.ApplyKeyboardEdit(new("東京", 6, 6)) && form.GetText(3) == "東京" && form.Edit(EditAction.Undo));
+Check(form.ApplyKeyboardEdit(new("", 0, 0)) && form.TryGetKeyboardState(out keyboard) && keyboard.Text == "");
+var longField = new KeyboardState(new string('é', 300) + "🙂", 600, 604);
+Check(form.ApplyKeyboardEdit(longField) && form.TryGetKeyboardState(out keyboard) && keyboard == longField);
+Check(form.Edit(EditAction.Undo) && form.Edit(EditAction.Undo) && form.GetText(3) == "ABC");
+Check(form.SetFocus(0) && !form.TryGetKeyboardState(out _) && !form.ApplyKeyboardEdit(marked));
+int edits = 0;
+while ((eventCount = form.Poll(events)) > 0)
+    foreach (var e in events[..eventCount])
+        if (e.Type == EventType.Edited) ++edits;
+Check(edits == 6);
+Check(form.Perform(4, SemanticAction.PickUp) && form.Drag.Source == 4 && form.CancelDrag());
+form.Poll(events);
+form.Update(x: 50, y: 70, input: PreviewInput.Down);
+form.Update(x: 250, y: 70, input: PreviewInput.Held);
+Check(form.Drag.Active && form.Drag.Target == 5 && form.Drag.X == 250);
+form.Update(x: 250, y: 70, input: PreviewInput.Up);
+bool dropped = false;
+foreach (var evt in events[..form.Poll(events)])
+    dropped |= evt.Type == EventType.Drop && evt.Id == 5 && evt.Related == 4;
+Check(dropped && !form.Drag.Active);
 Console.WriteLine("C# bridge and reactive view tests passed.");
 
 sealed class Counter : WidgetView

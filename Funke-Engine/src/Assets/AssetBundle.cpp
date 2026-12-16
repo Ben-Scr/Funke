@@ -11,8 +11,11 @@
 #include <atomic>
 #include <condition_variable>
 #include <fstream>
+#include <future>
+#include <thread>
 #include <memory>
 #include <mutex>
+#include <string_view>
 
 namespace Funke {
 	namespace {
@@ -28,9 +31,22 @@ namespace Funke {
 			std::string Root;
 			std::filesystem::path NativeRoot;
 			std::shared_ptr<const AssetBundle> Bundle;
+
+			// Both views point into the immutable bundle. Search by normalized key but return original spelling.
+			struct FilePath {
+				std::string_view Key;
+				std::string_view Original;
+			};
+			std::vector<FilePath> Files;
+
+			auto LowerBound(std::string_view prefix) const {
+				return std::lower_bound(Files.begin(), Files.end(), prefix,
+					[](const FilePath& file, std::string_view value) { return file.Key < value; });
+			}
 		};
+		using MountList = std::vector<MountedBundle>;
 		std::mutex g_MountMutex;
-		std::vector<MountedBundle> g_Mounts;
+		std::shared_ptr<const MountList> g_Mounts;
 		std::atomic<std::uint64_t> g_MountGeneration{ 0 };
 		std::mutex g_ReadBudgetMutex;
 		std::condition_variable g_ReadBudgetChanged;
@@ -76,47 +92,101 @@ namespace Funke {
 			return path;
 		}
 
-		std::string AbsoluteKey(const std::filesystem::path& path) {
+		std::string AbsoluteKey(const std::filesystem::path& path, const MountList& mounts = {}) {
+			// A packaged game normally has Assets.fbundle and no Assets directory. For a direct
+			// descendant of that canonical root there are no further links to resolve. Recheck
+			// the root so a loose overlay added after mounting takes the normal path again.
+			for (const auto& mount : mounts) {
+				const auto& root = mount.NativeRoot.native();
+				const auto& input = path.native();
+				if (input.size() <= root.size() || input[root.size()] != std::filesystem::path::preferred_separator
+					|| !input.starts_with(root) || path.lexically_normal() != path) continue;
+				std::error_code ec;
+				if (std::filesystem::symlink_status(mount.NativeRoot, ec).type() == std::filesystem::file_type::not_found) {
+					auto key = Key(Path::ToGenericUtf8(path));
+					while (key.size() > 1 && key.back() == '/') key.pop_back();
+					return key;
+				}
+			}
 			auto key = Key(Path::ToGenericUtf8(Path::CanonicalIdentity(path)));
 			while (key.size() > 1 && key.back() == '/') key.pop_back();
 			return key;
 		}
 
 		bool SafeName(const std::string& name) {
-			if (name.empty() || name.size() > 4096 || name.front() == '/' || name.back() == '/'
-				|| name.find_first_of("\\:") != std::string::npos || name.find('\0') != std::string::npos) return false;
-			for (const auto& part : Path::FromUtf8(name)) {
-				if (part == "." || part == ".." || part.empty()) return false;
+			if (name.empty() || name.size() > 4096) return false;
+			// Bundle paths are slash-separated UTF-8. Validate components without constructing a
+			// filesystem path for every part of every entry in the index.
+			size_t start = 0;
+			bool ascii = true;
+			for (size_t i = 0; i <= name.size(); ++i) {
+				if (i < name.size() && name[i] != '/') {
+					if (name[i] == '\\' || name[i] == ':' || name[i] == '\0') return false;
+					ascii &= static_cast<unsigned char>(name[i]) < 128;
+					continue;
+				}
+				const auto part = std::string_view(name).substr(start, i - start);
+				if (part.empty() || part == "." || part == "..") return false;
+				start = i + 1;
 			}
-			return name.find("//") == std::string::npos;
+			// Preserve the native path conversion check for non-ASCII names.
+			if (!ascii) (void)Path::FromUtf8(name);
+			return true;
 		}
 
 		template<typename T> void WriteNumber(std::ostream& out, T value) {
-			for (size_t i = 0; i < sizeof(T); ++i) out.put(static_cast<char>((value >> (i * 8)) & 0xff));
+			std::array<char, sizeof(T)> data;
+			for (size_t i = 0; i < sizeof(T); ++i) data[i] = static_cast<char>(value >> (i * 8));
+			out.write(data.data(), data.size());
 		}
-		template<typename T> bool ReadNumber(std::istream& in, T& value) {
-			value = 0;
-			for (size_t i = 0; i < sizeof(T); ++i) {
-				const int byte = in.get();
-				if (byte == std::char_traits<char>::eof()) return false;
-				value |= static_cast<T>(static_cast<unsigned char>(byte)) << (i * 8);
-			}
+		// Read adjacent little-endian fields together, without relying on native struct padding.
+		template<typename... Fields> bool ReadNumbers(std::istream& in, Fields&... fields) {
+			std::array<unsigned char, (sizeof(Fields) + ...)> data;
+			if (!in.read(reinterpret_cast<char*>(data.data()), data.size())) return false;
+			size_t offset = 0;
+			auto decode = [&]<typename T>(T& value) {
+				value = 0;
+				for (size_t i = 0; i < sizeof(T); ++i) value |= static_cast<T>(data[offset++]) << (i * 8);
+			};
+			(decode(fields), ...);
 			return true;
 		}
+
+		// Bundle builds also run in standalone tools without an engine job system.
+		template<typename Work> void ProcessBatch(size_t count, Work work) {
+#if defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__)
+			for (size_t i = 0; i < count; ++i) work(i);
+#else
+			const auto workers = std::min<size_t>({ count, 4, std::max(1u, std::thread::hardware_concurrency()) });
+			std::atomic<size_t> next{ 0 };
+			auto run = [&] {
+				for (;;) {
+					const auto i = next.fetch_add(1, std::memory_order_relaxed);
+					if (i >= count) return;
+					work(i);
+				}
+			};
+			std::vector<std::future<void>> tasks;
+			for (size_t i = 1; i < workers; ++i) tasks.push_back(std::async(std::launch::async, run));
+			run();
+			for (auto& task : tasks) task.get();
+#endif
+		}
+
 		std::uint64_t Checksum(const std::vector<std::uint8_t>& bytes) {
 			std::uint64_t hash = 14695981039346656037ull;
 			for (const auto byte : bytes) { hash ^= byte; hash *= 1099511628211ull; }
 			return hash;
 		}
-		std::vector<MountedBundle> Mounts() {
+		std::shared_ptr<const MountList> Mounts() {
 			std::lock_guard lock(g_MountMutex);
 			return g_Mounts;
 		}
 		std::pair<std::shared_ptr<const AssetBundle>, std::string> Find(const std::filesystem::path& path) {
 			const auto mounts = Mounts();
-			if (mounts.empty() || path.empty()) return {};
-			const auto key = AbsoluteKey(path);
-			for (const auto& mount : mounts) {
+			if (!mounts || path.empty()) return {};
+			const auto key = AbsoluteKey(path, *mounts);
+			for (const auto& mount : *mounts) {
 				if (key.starts_with(mount.Root)) {
 					auto relative = key.substr(mount.Root.size());
 					if (mount.Bundle->Contains(relative)) return { mount.Bundle, std::move(relative) };
@@ -166,33 +236,27 @@ namespace Funke {
 			WriteNumber(out, static_cast<std::uint32_t>(names.size()));
 			WriteNumber(out, std::uint64_t{0});
 			std::vector<Entry> entries;
+			entries.reserve(names.size());
+			const auto canonicalRoot = names.empty() ? std::filesystem::path{} : std::filesystem::canonical(root);
 			std::uint64_t totalDecodedSize = 0;
-			for (const auto& name : names) {
-				if (!unique.emplace(Key(name), true).second) throw std::runtime_error("Duplicate bundle path: " + name);
-				const auto source = root / Path::FromUtf8(name);
-				const auto canonicalRoot = std::filesystem::canonical(root);
-				const auto canonicalSource = std::filesystem::canonical(source);
-				if (!SafeName(Path::ToGenericUtf8(canonicalSource.lexically_relative(canonicalRoot))))
-					throw std::runtime_error("Bundle source leaves the content root: " + name);
-				const auto size = std::filesystem::file_size(source);
-				if (size > k_MaxEntrySize) throw std::runtime_error("Bundle entry exceeds 256 MiB: " + name);
-				if (size > k_MaxBundleDecodedSize - totalDecodedSize)
-					throw std::runtime_error("Bundle decoded size exceeds 4 GiB");
-				totalDecodedSize += size;
-				std::vector<std::uint8_t> bytes(static_cast<size_t>(size));
-				std::ifstream in(source, std::ios::binary);
+			struct Source {
+				std::filesystem::path File;
+				std::vector<std::uint8_t> Data;
+			};
+			auto prepare = [&](Entry& entry, Source& source) {
+				const auto& name = entry.Path;
+				const auto size = entry.Size;
+				auto& bytes = source.Data;
+				bytes.resize(static_cast<size_t>(size));
+				std::ifstream in(source.File, std::ios::binary);
 				if (!in.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(size)))
 					throw std::runtime_error("Could not read bundle source: " + name);
-				Entry entry;
-				entry.Path = name;
-				entry.Offset = static_cast<std::uint64_t>(out.tellp());
-				entry.Size = size;
 				entry.Checksum = Checksum(bytes);
-				std::vector<char> packed;
+				std::vector<std::uint8_t> packed;
 				size_t packedSize = 0;
 				if (compression == AssetBundleCompression::LZ4 && !bytes.empty()) {
 					packed.resize(static_cast<size_t>(LZ4_compressBound(static_cast<int>(size))));
-					const int result = LZ4_compress_default(reinterpret_cast<const char*>(bytes.data()), packed.data(),
+					const int result = LZ4_compress_default(reinterpret_cast<const char*>(bytes.data()), reinterpret_cast<char*>(packed.data()),
 						static_cast<int>(size), static_cast<int>(packed.size()));
 					if (result <= 0) throw std::runtime_error("Could not compress bundle source: " + name);
 					packedSize = static_cast<size_t>(result);
@@ -205,13 +269,55 @@ namespace Funke {
 				if (packedSize > 0 && static_cast<std::uint64_t>(packedSize) < size
 					&& CompressionRatioAllowed(size, packedSize)) {
 					entry.Codec = static_cast<std::uint32_t>(compression);
-					entry.StoredSize = packedSize;
-					out.write(packed.data(), static_cast<std::streamsize>(packedSize));
-				} else {
-					entry.StoredSize = size;
-					if (!bytes.empty()) out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(size));
+					packed.resize(packedSize);
+					bytes = std::move(packed);
 				}
-				entries.push_back(std::move(entry));
+				entry.StoredSize = bytes.size();
+			};
+
+			// Limit both the number of pending paths and the input bytes being compressed.
+			// Entries above the byte budget run alone, as in the serial writer.
+			constexpr size_t k_BatchFiles = 256;
+			constexpr std::uint64_t k_BatchBytes = 32 * k_MiB;
+			for (size_t base = 0; base < names.size(); base += k_BatchFiles) {
+				const size_t count = std::min(k_BatchFiles, names.size() - base);
+				std::vector<Source> sources(count);
+				for (size_t i = 0; i < count; ++i) {
+					auto& name = names[base + i];
+					if (!unique.emplace(Key(name), true).second) throw std::runtime_error("Duplicate bundle path: " + name);
+					entries.emplace_back().Path = std::move(name);
+				}
+				ProcessBatch(count, [&](size_t i) {
+					auto& entry = entries[base + i];
+					auto& file = sources[i].File;
+					file = std::filesystem::canonical(root / Path::FromUtf8(entry.Path));
+					if (!SafeName(Path::ToGenericUtf8(file.lexically_relative(canonicalRoot))))
+						throw std::runtime_error("Bundle source leaves the content root: " + entry.Path);
+					entry.Size = std::filesystem::file_size(file);
+					if (entry.Size > k_MaxEntrySize) throw std::runtime_error("Bundle entry exceeds 256 MiB: " + entry.Path);
+				});
+				for (size_t begin = 0; begin < count;) {
+					size_t end = begin;
+					std::uint64_t batchBytes = 0;
+					do {
+						batchBytes += entries[base + end++].Size;
+					} while (end < count && batchBytes + entries[base + end].Size <= k_BatchBytes);
+					if (batchBytes > k_MaxBundleDecodedSize - totalDecodedSize)
+						throw std::runtime_error("Bundle decoded size exceeds 4 GiB");
+					totalDecodedSize += batchBytes;
+					ProcessBatch(end - begin, [&](size_t offset) {
+						const size_t i = begin + offset;
+						prepare(entries[base + i], sources[i]);
+					});
+					// Only the writer touches the stream. Offsets and output stay in sorted path order.
+					for (size_t i = begin; i < end; ++i) {
+						auto& entry = entries[base + i];
+						entry.Offset = static_cast<std::uint64_t>(out.tellp());
+						auto data = std::move(sources[i].Data);
+						if (!data.empty()) out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+					}
+					begin = end;
+				}
 			}
 			const auto indexOffset = static_cast<std::uint64_t>(out.tellp());
 			for (const auto& entry : entries) {
@@ -247,20 +353,20 @@ namespace Funke {
 			std::uint32_t count = 0;
 			std::uint64_t indexOffset = 0;
 			if (!in.read(magic.data(), magic.size()) || magic != k_Magic
-				|| !ReadNumber(in, count) || !ReadNumber(in, indexOffset)
+				|| !ReadNumbers(in, count, indexOffset)
 				|| indexOffset < k_HeaderSize || indexOffset > fileSize || count > 1000000
 				|| count > (fileSize - indexOffset) / 41) throw std::runtime_error("Invalid asset bundle header");
 			in.seekg(static_cast<std::streamoff>(indexOffset));
+			m_Entries.reserve(std::min<std::uint32_t>(count, 100000));
 			std::uint64_t nextOffset = k_HeaderSize;
 			std::uint64_t totalDecodedSize = 0;
 			for (std::uint32_t i = 0; i < count; ++i) {
 				Entry entry;
 				std::uint32_t length = 0;
-				if (!ReadNumber(in, length) || length == 0 || length > 4096) throw std::runtime_error("Invalid bundle path length");
+				if (!ReadNumbers(in, length) || length == 0 || length > 4096) throw std::runtime_error("Invalid bundle path length");
 				entry.Path.resize(length);
 				if (!in.read(entry.Path.data(), length) || !SafeName(entry.Path)
-					|| !ReadNumber(in, entry.Offset) || !ReadNumber(in, entry.Size)
-					|| !ReadNumber(in, entry.StoredSize) || !ReadNumber(in, entry.Checksum) || !ReadNumber(in, entry.Codec)
+					|| !ReadNumbers(in, entry.Offset, entry.Size, entry.StoredSize, entry.Checksum, entry.Codec)
 					|| entry.Offset != nextOffset || entry.Offset > indexOffset || entry.StoredSize > indexOffset - entry.Offset
 					|| entry.Size > k_MaxEntrySize || entry.Size > k_MaxBundleDecodedSize - totalDecodedSize
 					|| entry.Codec > static_cast<std::uint32_t>(AssetBundleCompression::Zstd)
@@ -270,8 +376,8 @@ namespace Funke {
 					throw std::runtime_error("Invalid bundle entry");
 				totalDecodedSize += entry.Size;
 				nextOffset += entry.StoredSize;
-				const auto key = Key(entry.Path);
-				if (!m_Entries.emplace(key, std::move(entry)).second) throw std::runtime_error("Duplicate bundle entry");
+				auto key = Key(entry.Path);
+				if (!m_Entries.emplace(std::move(key), std::move(entry)).second) throw std::runtime_error("Duplicate bundle entry");
 			}
 			if (nextOffset != indexOffset || in.peek() != std::char_traits<char>::eof())
 				throw std::runtime_error("Invalid bundle index size");
@@ -331,7 +437,7 @@ namespace Funke {
 	}
 
 	bool AssetBundle::MountProject(const std::filesystem::path& root, std::string& error) {
-		std::vector<MountedBundle> mounts;
+		auto mounts = std::make_shared<MountList>();
 		error.clear();
 		try {
 			for (const char* folder : { "Assets", "FunkeAssets" }) {
@@ -339,10 +445,18 @@ namespace Funke {
 				if (!std::filesystem::exists(archive)) continue;
 				auto bundle = std::make_shared<AssetBundle>();
 				if (!bundle->Open(archive, error)) throw std::runtime_error(Path::ToUtf8(archive) + ": " + error);
-				mounts.push_back({ AbsoluteKey(root / folder) + "/", Path::CanonicalIdentity(root / folder), std::move(bundle) });
+				auto& mount = mounts->emplace_back();
+				mount.NativeRoot = Path::CanonicalIdentity(root / folder);
+				mount.Root = AbsoluteKey(root / folder) + "/";
+				mount.Bundle = std::move(bundle);
+				mount.Files.reserve(mount.Bundle->m_Entries.size());
+				for (const auto& [key, entry] : mount.Bundle->m_Entries)
+					mount.Files.push_back({ key, entry.Path });
+				std::sort(mount.Files.begin(), mount.Files.end(),
+					[](const auto& a, const auto& b) { return a.Key < b.Key; });
 			}
 			std::lock_guard lock(g_MountMutex);
-			g_Mounts = std::move(mounts);
+			g_Mounts = mounts->empty() ? nullptr : std::move(mounts);
 			g_MountGeneration.fetch_add(1, std::memory_order_relaxed);
 			return true;
 		} catch (const std::exception& ex) {
@@ -353,33 +467,38 @@ namespace Funke {
 	}
 	void AssetBundle::UnmountAll() {
 		std::lock_guard lock(g_MountMutex);
-		g_Mounts.clear();
+		g_Mounts.reset();
 		g_MountGeneration.fetch_add(1, std::memory_order_relaxed);
 	}
 	std::uint64_t AssetBundle::MountGeneration() { return g_MountGeneration.load(std::memory_order_relaxed); }
 	bool AssetBundle::ContainsMounted(const std::filesystem::path& path) { return Find(path).first != nullptr; }
 	bool AssetBundle::IsMountedDirectory(const std::filesystem::path& path) {
 		const auto mounts = Mounts();
-		if (mounts.empty() || path.empty()) return false;
-		const auto key = AbsoluteKey(path) + "/";
-		for (const auto& mount : mounts) {
+		if (!mounts || path.empty()) return false;
+		const auto key = AbsoluteKey(path, *mounts) + "/";
+		for (const auto& mount : *mounts) {
 			if (key == mount.Root) return true;
 			if (!key.starts_with(mount.Root)) continue;
-			const auto prefix = key.substr(mount.Root.size());
-			for (const auto& [name, entry] : mount.Bundle->m_Entries) if (name.starts_with(prefix)) return true;
+			const auto prefix = std::string_view(key).substr(mount.Root.size());
+			const auto first = mount.LowerBound(prefix);
+			if (first != mount.Files.end() && first->Key.starts_with(prefix)) return true;
 		}
 		return false;
 	}
 	std::vector<std::filesystem::path> AssetBundle::ListMounted(const std::filesystem::path& directory, bool recursive) {
 		const auto mounts = Mounts();
-		if (mounts.empty() || directory.empty()) return {};
-		const auto prefix = AbsoluteKey(directory) + "/";
+		if (!mounts || directory.empty()) return {};
+		const auto prefix = AbsoluteKey(directory, *mounts) + "/";
 		std::vector<std::filesystem::path> files;
-		for (const auto& mount : mounts) {
-			for (const auto& [name, entry] : mount.Bundle->m_Entries) {
-				const auto full = mount.Root + name;
-				if (full.starts_with(prefix) && (recursive || full.find('/', prefix.size()) == std::string::npos))
-					files.push_back(mount.NativeRoot / Path::FromUtf8(entry.Path));
+		for (const auto& mount : *mounts) {
+			// Recursive queries can start above a mount, e.g. at the project root.
+			std::string_view relative;
+			if (prefix.starts_with(mount.Root)) relative = std::string_view(prefix).substr(mount.Root.size());
+			else if (!recursive || !mount.Root.starts_with(prefix)) continue;
+
+			for (auto it = mount.LowerBound(relative); it != mount.Files.end() && it->Key.starts_with(relative); ++it) {
+				if (recursive || it->Key.find('/', relative.size()) == std::string_view::npos)
+					files.push_back(mount.NativeRoot / Path::FromUtf8(it->Original));
 			}
 		}
 		std::sort(files.begin(), files.end());

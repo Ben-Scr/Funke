@@ -18,10 +18,14 @@ namespace Funke {
 		const Json::Value* Strings() const { return m_Valid ? m_Root.FindMember("strings") : nullptr; }
 		const std::filesystem::path& Path() const { return m_Path; }
 		const std::string& Error() const { return m_Error; }
+		size_t Revision() const { return m_Revision; }
 		bool IsValid() const { return m_Valid; }
 		bool IsDirty() const { return m_Dirty; }
 		bool HasConflict() const { return m_Conflict; }
 	private:
+		friend class StringTableIndex;
+		bool ParseContents(const std::filesystem::path& path, std::string bytes);
+		size_t m_Revision = 0;
 		bool DiskUnchanged() const;
 		std::filesystem::path m_Path;
 		Json::Value m_Root;

@@ -4,6 +4,7 @@
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/TextLayout.hpp"
 #include "Graphics/Text/TextShaping.hpp"
+#include "Graphics/Text/TextSelection.hpp"
 #include "Serialization/File.hpp"
 
 #include <filesystem>
@@ -272,4 +273,27 @@ TEST_CASE("Without Funke.TextShaping text is laid out one glyph per character, l
 	}
 	CHECK(arabic.Clusters[0].Begin == 0);
 	CHECK(arabic.Clusters[2].Begin == 4);
+}
+
+TEST_CASE("Multiline selection matches individual measurements across bidi runs and combining marks") {
+	auto font = LoadShippedFont("Rubik-Variable.ttf");
+	const std::string text = "ab \xD8\xA8\xD8\xA8 cd\n\nfi e\xCC\x81\tz";
+	const auto firstBreak = text.find('\n');
+	const std::vector<TextShaping::LineRange> lines = {
+		{ 0, firstBreak }, { firstBreak + 1, firstBreak + 1 }, { firstBreak + 2, text.size() }
+	};
+	for (auto direction : { TextDirection::Auto, TextDirection::RightToLeft }) {
+		TextShaping::SelectionMetrics selection(*font, text, 1.5f, true, direction);
+		std::vector<std::pair<float, float>> actual, expected;
+		for (auto line : lines) {
+			const auto begin = std::min(line.Begin + 1, line.End);
+			const auto measured = selection.Measure(line, begin, line.End, actual);
+			TextShaping::SelectionSpans(*font, text, line, begin, line.End, 1.5f, true, direction, expected);
+			CHECK(actual == expected);
+			CHECK(measured.Width == doctest::Approx(
+				TextShaping::MeasureRange(*font, text, line.Begin, line.End, 1.5f, true, direction)));
+			CHECK(measured.EndCaretX == doctest::Approx(
+				TextShaping::CaretX(*font, text, line, line.End, 1.5f, true, direction)));
+		}
+	}
 }

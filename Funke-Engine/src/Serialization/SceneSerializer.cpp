@@ -208,7 +208,7 @@ namespace Funke {
 		}
 
 		Value SerializeEntity(Scene& scene, EntityHandle entity);
-		void SerializePrefabSourceTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value& outEntities);
+		void SerializePrefabSourceTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value* outEntities);
 		void SerializeClipboardEntityTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value& outEntities);
 
 		uint64_t GetPrefabSourceEntityId(Scene& scene, EntityHandle entity) {
@@ -308,7 +308,7 @@ namespace Funke {
 
 			Value currentRoot;
 			Value currentEntitiesValue;
-			SerializePrefabSourceTree(scene, entity, currentRoot, currentEntitiesValue);
+			SerializePrefabSourceTree(scene, entity, currentRoot, &currentEntitiesValue);
 
 			Value sourceRoot = sourceEntities.front();
 			RemoveEntityComparisonIdentityMembers(sourceRoot);
@@ -347,9 +347,9 @@ namespace Funke {
 			}
 		}
 
-		void SerializePrefabSourceTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value& outEntities) {
+		void SerializePrefabSourceTree(Scene& scene, EntityHandle root, Value& outRootEntity, Value* outEntities) {
 			outRootEntity = Value::MakeObject();
-			outEntities = Value::MakeArray();
+			if (outEntities) *outEntities = Value::MakeArray();
 
 			const std::vector<EntityHandle> subtree = CollectEntitySubtree(scene, root, /*excludeNestedSameInstances=*/true);
 			if (subtree.empty()) {
@@ -358,11 +358,13 @@ namespace Funke {
 
 			auto& registry = scene.GetRegistry();
 			std::unordered_map<uint32_t, uint64_t> sourceIds;
-			sourceIds.reserve(subtree.size());
+			if (outEntities) sourceIds.reserve(subtree.size());
 			std::unordered_map<uint64_t, uint64_t> referenceIds;
+			referenceIds.reserve(subtree.size());
 			for (EntityHandle entity : subtree) {
-				sourceIds[static_cast<uint32_t>(entity)] = GetPrefabSourceEntityId(scene, entity);
-				referenceIds.emplace(scene.GetEntityPersistentID(entity), sourceIds[static_cast<uint32_t>(entity)]);
+				const uint64_t id = GetPrefabSourceEntityId(scene, entity);
+				if (outEntities || entity == root) sourceIds.emplace(static_cast<uint32_t>(entity), id);
+				referenceIds.emplace(scene.GetEntityPersistentID(entity), id);
 			}
 
 			const Detail::EntityReferenceWriteScope referenceScope(referenceIds);
@@ -398,10 +400,12 @@ namespace Funke {
 					}
 				}
 
-				if (entity == root) {
-					outRootEntity = entityValue;
+				if (!outEntities) {
+					outRootEntity = std::move(entityValue);
+					return;
 				}
-				outEntities.Append(std::move(entityValue));
+				if (entity == root) outRootEntity = entityValue;
+				outEntities->Append(std::move(entityValue));
 			}
 		}
 
@@ -1091,6 +1095,12 @@ namespace Funke {
 			}
 		}
 
+		Json::Value SerializePrefabSourceRoot(Scene& scene, EntityHandle root) {
+			Value result;
+			SerializePrefabSourceTree(scene, root, result, nullptr);
+			return result;
+		}
+
 		Json::Value SerializeEntity(Scene& scene, EntityHandle entity) {
 			return ::Funke::SerializeEntity(scene, entity);
 		}
@@ -1265,7 +1275,7 @@ namespace Funke {
 
 		Value prefabEntity;
 		Value prefabEntities;
-		SerializePrefabSourceTree(scene, entity, prefabEntity, prefabEntities);
+		SerializePrefabSourceTree(scene, entity, prefabEntity, &prefabEntities);
 		if (!prefabEntity.IsObject() || !prefabEntities.IsArray()
 			|| prefabEntities.GetArray().empty()) return root;
 
@@ -1288,13 +1298,18 @@ namespace Funke {
 		if (!ReadPrefabEntityValuesFromRoot(baseSource, baseEntities) || !ReadPrefabEntityValuesFromRoot(current, currentEntities)
 			|| baseEntities.size() != currentEntities.size()) return Value();
 		Value result = Value::MakeObject(), rootOverrides = Value::MakeObject(), entityOverrides = Value::MakeObject();
+		// Match by source id once. Keep base order for the root and serialized overrides.
+		std::unordered_map<uint64_t, const Value*> currentById;
+		currentById.reserve(currentEntities.size());
+		for (const Value& value : currentEntities)
+			currentById.try_emplace(GetUInt64Member(value, "uuid", 0), &value);
+
 		for (size_t i = 0; i < baseEntities.size(); ++i) {
 			const uint64_t sourceId = GetUInt64Member(baseEntities[i], "uuid", 0);
-			const auto found = std::find_if(currentEntities.begin(), currentEntities.end(), [&](const Value& value) {
-				return GetUInt64Member(value, "uuid", 0) == sourceId;
-			});
-			if (found == currentEntities.end() || GetUInt64Member(*found, "parentUuid", 0) != GetUInt64Member(baseEntities[i], "parentUuid", 0)) return Value();
-			Value baseline = baseEntities[i], edited = *found, changes = Value::MakeObject();
+			const auto found = currentById.find(sourceId);
+			if (found == currentById.end()
+				|| GetUInt64Member(*found->second, "parentUuid", 0) != GetUInt64Member(baseEntities[i], "parentUuid", 0)) return Value();
+			Value baseline = std::move(baseEntities[i]), edited = *found->second, changes = Value::MakeObject();
 			RemoveEntityComparisonIdentityMembers(baseline); RemoveEntityComparisonIdentityMembers(edited);
 			NormalizeLegacyColliderKeysForDiff(baseline, edited);
 			BuildOverridePatch(baseline, edited, {}, changes);

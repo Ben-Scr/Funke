@@ -6,7 +6,7 @@
 
 return {
     name        = "Funke.UI",
-    version     = "0.4.0",
+    version     = "0.8.0",
     description = "Retained game UI with keyed widgets, cached layout and screen and world canvases.",
     engine      = ">=2026.1.0",
     moduleRequirementsVersion = 2,

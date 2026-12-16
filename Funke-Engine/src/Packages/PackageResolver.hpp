@@ -4,6 +4,7 @@
 #include "Packages/SemanticVersion.hpp"
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace Funke {
@@ -39,7 +40,12 @@ namespace Funke {
 	// Engine modules `package` and its dependencies need, in first-seen order.
 	FUNKE_API std::vector<std::string> CollectRequiredModules(const std::vector<PackageManifest>& available, std::string_view package);
 
-	// Installed packages (and their dependencies) that need the engine module `moduleId`.
+	// Transitive module membership for batch queries. Packages without requirements are omitted.
+	// Use CollectRequiredModules for the first-seen order of a single package.
+	FUNKE_API std::unordered_map<std::string, std::vector<std::string>> CollectPackageModules(
+		const std::vector<PackageManifest>& available);
+
+	// Installed packages that need the module directly or through dependencies, in installed order.
 	FUNKE_API std::vector<std::string> FindModuleDependents(const std::vector<PackageManifest>& available,
 		const std::vector<std::string>& installed, std::string_view moduleId);
 

@@ -5,6 +5,7 @@
 #include "Core/Version.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectTooling.hpp"
+#include "Project/FileCopyBatch.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
+#include <future>
 #include <unordered_set>
 
 namespace Funke {
@@ -33,10 +35,15 @@ namespace Funke {
 				outError = "Could not create '" + Path::ToUtf8(destination) + "': " + ec.message();
 				return false;
 			}
+			FileCopyBatch copies([&](const std::filesystem::path& file, const std::error_code& error) {
+				if (!ec) {
+					ec = error;
+					outError = "Could not copy '" + Path::ToUtf8(file) + "': " + error.message();
+				}
+			});
 			for (auto it = std::filesystem::recursive_directory_iterator(source, ec);
 				!ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-				const std::filesystem::path relative = std::filesystem::relative(it->path(), source, ec);
-				if (ec) break;
+				const auto relative = it->path().lexically_relative(source);
 				const bool isDirectory = it->is_directory(ec);
 				if (skipBuildArtifacts && isDirectory && IsBuildArtifactDirectory(it->path().filename())) {
 					it.disable_recursion_pending();
@@ -47,8 +54,9 @@ namespace Funke {
 					std::filesystem::create_directories(target, ec);
 				}
 				else {
-					std::filesystem::create_directories(target.parent_path(), ec);
-					if (!ec) std::filesystem::copy_file(it->path(), target, std::filesystem::copy_options::overwrite_existing, ec);
+					// The recursive iterator visits each parent before its files.
+					copies.Add(it->path(), target);
+					if (ec) return false;
 				}
 				if (ec) {
 					outError = "Could not copy '" + Path::ToUtf8(it->path()) + "': " + ec.message();
@@ -59,7 +67,8 @@ namespace Funke {
 				outError = "Could not read '" + Path::ToUtf8(source) + "': " + ec.message();
 				return false;
 			}
-			return true;
+			copies.Flush();
+			return !ec;
 		}
 
 		std::string MakeTemplateFolderName(std::string_view displayName) {
@@ -287,17 +296,31 @@ namespace Funke {
 			}
 			std::sort(folders.begin(), folders.end());
 
-			for (const auto& folder : folders) {
-				ProjectTemplate loaded;
-				std::string error;
-				if (!TryLoad(Path::ToUtf8(folder), loaded, &error)) {
+			// Overlap manifest reads in large catalogs. Merge in folder order so duplicate IDs and ties
+			// still resolve the same way regardless of which read finishes first.
+			struct Result {
+				ProjectTemplate Value;
+				std::string Error;
+			};
+			std::vector<Result> results(folders.size());
+			const size_t readers = folders.size() < 32 ? 1 : 4;
+			auto load = [&](size_t first) {
+				for (size_t i = first; i < folders.size(); i += readers) {
+					TryLoad(Path::ToUtf8(folders[i]), results[i].Value, &results[i].Error);
+				}
+			};
+			std::vector<std::future<void>> workers;
+			for (size_t i = 1; i < readers; ++i) workers.push_back(std::async(load, i));
+			load(0);
+			for (auto& worker : workers) worker.get();
+
+			for (auto& [loaded, error] : results) {
+				if (!error.empty()) {
 					FNK_CORE_WARN_TAG("ProjectTemplates", "Skipping template folder: {}", error);
 					continue;
 				}
 				loaded.IsUserTemplate = isUserDirectory;
-				if (seenIds.insert(loaded.Id).second) {
-					templates.push_back(std::move(loaded));
-				}
+				if (seenIds.insert(loaded.Id).second) templates.push_back(std::move(loaded));
 			}
 		}
 
@@ -574,13 +597,22 @@ namespace Funke {
 			{ "{{ProjectIdentifier}}", MakeIdentifier(projectName) },
 		};
 
+		// Preserve the two replacement passes without shifting the rest of the file for every match.
 		std::string result(text);
 		for (const Replacement& replacement : replacements) {
-			size_t position = 0;
-			while ((position = result.find(replacement.Token, position)) != std::string::npos) {
-				result.replace(position, replacement.Token.size(), replacement.Value);
-				position += replacement.Value.size();
-			}
+			size_t match = result.find(replacement.Token);
+			if (match == std::string::npos) continue;
+			std::string expanded;
+			expanded.reserve(result.size());
+			size_t start = 0;
+			do {
+				expanded.append(result, start, match - start);
+				expanded += replacement.Value;
+				start = match + replacement.Token.size();
+				match = result.find(replacement.Token, start);
+			} while (match != std::string::npos);
+			expanded.append(result, start);
+			result.swap(expanded);
 		}
 		return result;
 	}

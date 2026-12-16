@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Serialization/StreamText.hpp"
 #include "BuildAssetPruning.hpp"
 #include "Scripting/Bolt/EntityScriptSource.hpp"
 
@@ -14,6 +15,7 @@
 #include <charconv>
 #include <deque>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <sstream>
 #include <unordered_map>
@@ -65,8 +67,8 @@ namespace Funke::BuildAssetPruning {
 			if (ec || size > k_MaxScannedFileSize) return false;
 			std::ifstream in(path, std::ios::binary);
 			if (!in) return false;
-			out.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-			return true;
+			out = ReadStreamText(in, static_cast<size_t>(size));
+			return in.eof() && !in.bad() && out.size() <= k_MaxScannedFileSize;
 		}
 
 		uint64_t ReadMetaGuid(const std::filesystem::path& metaPath) {
@@ -218,19 +220,36 @@ namespace Funke::BuildAssetPruning {
 		}
 
 		class Reachability {
+			struct Metadata {
+				std::string Key;
+				std::filesystem::path Path;
+				uint64_t Guid = 0;
+			};
+
 		public:
 			enum class Domain : uint8_t { Project, BuiltIn };
 
 			bool IndexFiles(const Inputs& inputs, std::string& error) {
-				std::vector<std::pair<std::string, uint64_t>> metaGuids;
+				std::vector<Metadata> metaGuids;
 				if (!Enumerate(inputs.AssetsRoot, Domain::Project, &metaGuids, error)) return false;
 				if (!inputs.FunkeAssetsRoot.empty() && std::filesystem::exists(inputs.FunkeAssetsRoot)
 					&& !Enumerate(inputs.FunkeAssetsRoot, Domain::BuiltIn, nullptr, error)) return false;
 
-				for (const auto& [assetKey, guid] : metaGuids) {
-					if (const auto it = m_ByExactKey.find(assetKey); it != m_ByExactKey.end() && guid != 0) {
-						m_ByGuid[guid].push_back(it->second);
+				// Only read sidecars with a matching asset. Merge in discovery order, including duplicate GUIDs.
+				std::erase_if(metaGuids, [&](const Metadata& meta) { return !m_ByExactKey.contains(meta.Key); });
+				const size_t readers = metaGuids.size() < 64 ? 1 : 4;
+				auto read = [&](size_t first) {
+					for (size_t i = first; i < metaGuids.size(); i += readers) {
+						auto& meta = metaGuids[i];
+						if (!meta.Path.empty()) meta.Guid = ReadMetaGuid(meta.Path);
 					}
+				};
+				std::vector<std::future<void>> workers;
+				for (size_t i = 1; i < readers; ++i) workers.push_back(std::async(read, i));
+				read(0);
+				for (auto& worker : workers) worker.get();
+				for (const auto& meta : metaGuids) {
+					if (meta.Guid) m_ByGuid[meta.Guid].push_back(m_ByExactKey.at(meta.Key));
 				}
 				if (const auto it = m_ByExactKey.find(std::string(k_BuiltInPrefix) + "fonts/ibmplexsanscondensed-regular.ttf");
 					it != m_ByExactKey.end()) {
@@ -394,7 +413,7 @@ namespace Funke::BuildAssetPruning {
 			};
 
 			bool Enumerate(const std::filesystem::path& root, Domain where,
-				std::vector<std::pair<std::string, uint64_t>>* metaGuids, std::string& error)
+				std::vector<Metadata>* metaGuids, std::string& error)
 			{
 				const std::string prefix = where == Domain::BuiltIn ? std::string(k_BuiltInPrefix) : std::string();
 				std::error_code ec;
@@ -412,7 +431,13 @@ namespace Funke::BuildAssetPruning {
 					}
 					if (!it->is_regular_file(entryEc)) continue;
 					if (ExtensionOf(rel) == ".meta") {
-						if (metaGuids) metaGuids->emplace_back(rel.substr(0, rel.size() - 5), ReadMetaGuid(it->path()));
+						if (metaGuids) {
+							auto& meta = metaGuids->emplace_back();
+							meta.Key = rel.substr(0, rel.size() - 5);
+							// Keep unusually large metadata reads serial to bound peak memory.
+							if (it->file_size(entryEc) > 1024 * 1024 || entryEc) meta.Guid = ReadMetaGuid(it->path());
+							else meta.Path = it->path();
+						}
 						continue;
 					}
 
@@ -605,6 +630,54 @@ namespace Funke::BuildAssetPruning {
 
 	Plan ComputeShippedAssets(const Inputs& inputs) {
 		Plan plan;
+		// Packages and native sources disable pruning regardless of the asset graph.
+		std::string text;
+		Json::Value root;
+		if (!ReadFile(inputs.ProjectRoot / "project.json", text) || !Json::TryParse(text, root) || !root.IsObject()) {
+			plan.Error = "project.json could not be read";
+			return plan;
+		}
+		if (const auto* packages = root.FindMember("packages"); packages && packages->IsArray() && !packages->GetArray().empty()) {
+			plan.Error = "package dependencies require conservative asset retention";
+			return plan;
+		}
+
+		std::vector<std::filesystem::path> scripts;
+		std::error_code ec;
+		for (std::filesystem::recursive_directory_iterator it(inputs.ProjectRoot,
+				std::filesystem::directory_options::skip_permission_denied, ec), end;
+			it != end; it.increment(ec))
+		{
+			if (ec) break;
+			std::error_code entryEc;
+			if (it->is_directory(entryEc)) {
+				if (IsSkippedSourceDirectory(it->path(), inputs.ProjectRoot, inputs.SkippedDirectories)) it.disable_recursion_pending();
+				continue;
+			}
+			if (!it->is_regular_file(entryEc)) continue;
+			const std::string extension = StringHelper::ToLower(Path::ToUtf8(it->path().extension()));
+			// New projects include this shim even when they have no native scripts.
+			if (extension == ".cpp" && it->path().lexically_relative(inputs.ProjectRoot) == "NativeScripts/Source/NativeScriptExports.cpp") {
+				std::string source;
+				if (ReadFile(it->path(), source)) {
+					std::erase(source, '\r');
+					if (source == NativeScriptSources::BootstrapSource() || source == NativeScriptSources::BootstrapSource(false) || source == NativeScriptSources::BootstrapSource(true, false)) continue;
+				}
+			}
+			if (extension == ".c" || extension == ".cpp" || extension == ".cc" || extension == ".cxx" || extension == ".h" || extension == ".hpp"
+				|| it->path().filename() == "funke-package.lua") {
+				plan.Error = "native source or package dependencies require conservative asset retention";
+				return plan;
+			}
+			if (extension != ".cs" && extension != ".bolt") continue;
+			if (extension == ".bolt" && it->path().lexically_relative(inputs.AssetsRoot).generic_string().starts_with("..")) continue;
+			scripts.push_back(it->path());
+		}
+		if (ec) {
+			plan.Error = "could not enumerate scripts: " + ec.message();
+			return plan;
+		}
+
 		Reachability reach;
 		if (!reach.IndexFiles(inputs, plan.Error)) return plan;
 
@@ -629,68 +702,25 @@ namespace Funke::BuildAssetPruning {
 			}
 		}
 
-		{
-			std::string text;
-			Json::Value root;
-			if (!ReadFile(inputs.ProjectRoot / "project.json", text) || !Json::TryParse(text, root) || !root.IsObject()) {
-				plan.Error = "project.json could not be read";
-				return plan;
-			}
-			if (const auto* packages = root.FindMember("packages"); packages && packages->IsArray() && !packages->GetArray().empty()) {
-				plan.Error = "package dependencies require conservative asset retention";
-				return plan;
-			}
-			// Build scenes are the enabled subset above; the app icon is staged separately.
-			for (const auto& [key, value] : root.GetObject()) {
-				if (key != "buildScenes" && key != "appIcon") reach.ScanSerialized(value);
-			}
+		// Build scenes are the enabled subset above; the app icon is staged separately.
+		for (const auto& [key, value] : root.GetObject()) {
+			if (key != "buildScenes" && key != "appIcon") reach.ScanSerialized(value);
 		}
 
-		std::error_code ec;
-		for (std::filesystem::recursive_directory_iterator it(inputs.ProjectRoot,
-				std::filesystem::directory_options::skip_permission_denied, ec), end;
-			it != end; it.increment(ec))
-		{
-			if (ec) break;
-			std::error_code entryEc;
-			if (it->is_directory(entryEc)) {
-				if (IsSkippedSourceDirectory(it->path(), inputs.ProjectRoot, inputs.SkippedDirectories)) it.disable_recursion_pending();
-				continue;
-			}
-			if (!it->is_regular_file(entryEc)) continue;
-			const std::string extension = StringHelper::ToLower(Path::ToUtf8(it->path().extension()));
-			// New projects include this shim even when they have no native scripts.
-			if (it->path().lexically_relative(inputs.ProjectRoot) == "NativeScripts/Source/NativeScriptExports.cpp") {
-				std::string source;
-				if (ReadFile(it->path(), source)) {
-					std::erase(source, '\r');
-					if (source == NativeScriptSources::BootstrapSource() || source == NativeScriptSources::BootstrapSource(false) || source == NativeScriptSources::BootstrapSource(true, false)) continue;
-				}
-			}
-			if (extension == ".c" || extension == ".cpp" || extension == ".cc" || extension == ".cxx" || extension == ".h" || extension == ".hpp"
-				|| it->path().filename() == "funke-package.lua") {
-				plan.Error = "native source or package dependencies require conservative asset retention";
-				return plan;
-			}
-			if (extension != ".cs" && extension != ".bolt") continue;
-			if (extension == ".bolt" && it->path().lexically_relative(inputs.AssetsRoot).generic_string().starts_with("..")) continue;
+		for (const auto& path : scripts) {
 			std::string source;
-			if (!ReadFile(it->path(), source)) {
-				plan.Error = "could not scan " + Path::ToUtf8(it->path());
+			if (!ReadFile(path, source)) {
+				plan.Error = "could not scan " + Path::ToUtf8(path);
 				return plan;
 			}
-			if (extension == ".bolt") {
+			if (StringHelper::ToLower(Path::ToUtf8(path.extension())) == ".bolt") {
 				auto kind = BoltScriptHost::ScriptBase::Procedural;
 				BoltScriptHost::ScriptClass(source, kind);
 				if (kind == BoltScriptHost::ScriptBase::Component || kind == BoltScriptHost::ScriptBase::NativeStruct
                     || kind == BoltScriptHost::ScriptBase::Job)
-					reach.KeepKey(RelKey(it->path().lexically_relative(inputs.AssetsRoot)));
+					reach.KeepKey(RelKey(path.lexically_relative(inputs.AssetsRoot)));
 			}
 			reach.ScanCSharp(source);
-		}
-		if (ec) {
-			plan.Error = "could not enumerate scripts: " + ec.message();
-			return plan;
 		}
 
 		if (!reach.Drain(plan.Error)) return plan;

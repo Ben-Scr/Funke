@@ -133,6 +133,23 @@ namespace Funke {
 			return true;
 		}
 
+		// Whether a script, the inspector or a parent moved a transform. A few float steps at the value's own
+		// magnitude absorb hierarchy round-trip rounding; Near's 1e-4 relative band would swallow 0.5 m at 10 km.
+		inline bool SamePoseValue(float a, float b) {
+			return std::abs(a - b) <= 6.0f * std::numeric_limits<float>::epsilon() * std::max({ 1.0f, std::abs(a), std::abs(b) });
+		}
+		inline bool SamePosition(const Vec3& a, const Vec3& b) {
+			return SamePoseValue(a.x, b.x) && SamePoseValue(a.y, b.y) && SamePoseValue(a.z, b.z);
+		}
+		inline bool SamePose(const glm::mat4& a, const glm::mat4& b) {
+			for (int c = 0; c < 4; ++c) {
+				for (int r = 0; r < 4; ++r) {
+					if (!SamePoseValue(a[c][r], b[c][r])) return false;
+				}
+			}
+			return true;
+		}
+
 		enum class ColliderKind : uint8_t { Box, Sphere, Capsule, Mesh };
 
 		// Everything a collider contributes to its body's shape, in body space.

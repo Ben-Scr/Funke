@@ -11,6 +11,7 @@
 #include "Components/Physics3D/Rigidbody3DComponent.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectTooling.hpp"
+#include "Project/FileCopyBatch.hpp"
 #include "Project/ProjectTemplate.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Scene/ComponentRegistry.hpp"
@@ -85,6 +86,10 @@ TEST_CASE("Template placeholders expand to the project name and a C# identifier"
 	CHECK(ProjectTemplates::ExpandPlaceholders("Hello {{ProjectName}} / {{ProjectIdentifier}}", "My Game 2")
 		== "Hello My Game 2 / My_Game_2");
 	CHECK(ProjectTemplates::MakeIdentifier("3D Racer") == "_3D_Racer");
+	CHECK(ProjectTemplates::ExpandPlaceholders("{{ProjectName}}{{ProjectName}}-{{ProjectIdentifier}}", "Game 1")
+		== "Game 1Game 1-Game_1");
+	CHECK(ProjectTemplates::ExpandPlaceholders("{{ProjectName}} {{Unknown}}", "{{ProjectIdentifier}}")
+		== ProjectTemplates::MakeIdentifier("{{ProjectIdentifier}}") + " {{Unknown}}");
 }
 
 TEST_CASE("A template with an explicit empty module list creates a project without world modules") {
@@ -312,4 +317,117 @@ TEST_CASE("Legacy projects without a modules field retain dimensions and physics
 
 	std::error_code ec;
 	std::filesystem::remove_all(parent, ec);
+}
+
+TEST_CASE("Large template discovery keeps folder precedence and stable display ties") {
+	const auto root = MakeTempDirectory("funke-template-order-");
+	struct Cleanup {
+		std::filesystem::path Root;
+		~Cleanup() { std::error_code ec; std::filesystem::remove_all(Root, ec); }
+	} cleanup{root};
+	for (int i = 39; i >= 0; --i) {
+		const auto folder = root / std::to_string(100 + i);
+		std::filesystem::create_directories(folder);
+		const auto id = std::to_string(i == 39 ? 0 : i);
+		const auto manifest = R"({"displayName":"Example","id":")" + id + R"("})";
+		REQUIRE(File::WriteAllText(Path::ToUtf8(folder / "template.json"), manifest));
+	}
+	const auto templates = ProjectTemplates::DiscoverIn({ Path::ToUtf8(root) });
+	REQUIRE(templates.size() == 39);
+	for (size_t i = 0; i < templates.size(); ++i) {
+		CHECK(templates[i].Id == std::to_string(i));
+		CHECK(Path::FromUtf8(templates[i].RootDirectory).filename() == std::to_string(100 + i));
+	}
+}
+
+TEST_CASE("Project loading keeps the first build scene and its enabled flag") {
+	const auto root = MakeTempDirectory("funke-build-scene-order-");
+	struct Cleanup {
+		std::filesystem::path Root;
+		~Cleanup() { std::error_code ec; std::filesystem::remove_all(Root, ec); }
+	} cleanup{root};
+	std::filesystem::create_directories(root / "Assets");
+	REQUIRE(File::WriteAllText(Path::ToUtf8(root / "project.json"),
+		R"({"name":"Example","buildScenes":[{"name":"Menu","enabled":false},"Intro","Menu","Game",{"name":"Game","enabled":false}]})"));
+	const auto project = FunkeProject::Load(Path::ToUtf8(root));
+	REQUIRE(project.BuildSceneList.size() == 3);
+	CHECK(project.BuildSceneList[0].Name == "Menu");
+	CHECK_FALSE(project.BuildSceneList[0].Enabled);
+	CHECK(project.BuildSceneList[1].Name == "Intro");
+	CHECK(project.BuildSceneList[2].Name == "Game");
+	CHECK(project.BuildSceneList[2].Enabled);
+}
+
+TEST_CASE("Project duplication finishes all file batches before rewriting metadata") {
+	namespace fs = std::filesystem;
+	const auto parent = MakeTempDirectory("FunkeDuplicateBatch");
+	const auto project = ProjectTooling::Create("Source", Path::ToUtf8(parent));
+	const auto root = Path::FromUtf8(project.RootDirectory);
+	fs::create_directories(root / "bin");
+	REQUIRE(File::WriteAllText(Path::ToUtf8(root / "bin" / "ignored.dat"), "ignored"));
+	const auto build = root / ".funke/build";
+	for (const char* dir : { "packages/bin-int", "dotnet-trim", "packages/bin", "custom" }) {
+		fs::create_directories(build / dir);
+		REQUIRE(File::WriteAllText(Path::ToUtf8(build / dir / "content.dat"), "content"));
+	}
+	fs::create_directories(root / "Assets" / "Nested");
+	for (int i = 0; i < 520; ++i) {
+		const auto name = std::to_string(i);
+		REQUIRE(File::WriteAllText(Path::ToUtf8(root / "Assets" / "Nested" / (name + ".dat")), name));
+	}
+
+	const auto result = ProjectTooling::Duplicate(project.RootDirectory, "Copied", Path::ToUtf8(parent), "Copied");
+	CHECK(FunkeProject::Load(result.RootDirectory).Name == "Copied");
+	CHECK_FALSE(fs::exists(parent / "Copied" / "bin" / "ignored.dat"));
+	const auto copiedBuild = parent / "Copied/.funke/build";
+	CHECK_FALSE(fs::exists(copiedBuild / "packages/bin-int"));
+	CHECK_FALSE(fs::exists(copiedBuild / "dotnet-trim"));
+	CHECK(fs::exists(copiedBuild / "packages/bin/content.dat"));
+	CHECK(fs::exists(copiedBuild / "custom/content.dat"));
+	CHECK(fs::exists(build / "packages/bin-int/content.dat"));
+	CHECK(fs::exists(build / "dotnet-trim/content.dat"));
+	for (int i = 0; i < 520; ++i) {
+		const auto name = std::to_string(i);
+		CHECK(File::ReadAllText(Path::Combine(result.AssetsDirectory, "Nested", name + ".dat")) == name);
+	}
+	fs::remove_all(parent);
+}
+
+TEST_CASE("File copy batches report errors in source order and finish valid files") {
+	namespace fs = std::filesystem;
+	const auto parent = MakeTempDirectory("FunkeCopyErrors");
+	REQUIRE(File::WriteAllText(Path::ToUtf8(parent / "ok"), "value"));
+	std::vector<fs::path> failed;
+	FileCopyBatch copies([&](const fs::path& source, const std::error_code&) { failed.push_back(source); });
+	for (int i = 0; i < 64; ++i) {
+		const auto name = std::to_string(i);
+		copies.Add(parent / (i == 1 || i == 30 ? "absent" + name : "ok"), parent / name);
+	}
+	copies.Flush();
+	REQUIRE(failed.size() == 2);
+	CHECK(failed[0] == parent / "absent1");
+	CHECK(failed[1] == parent / "absent30");
+	CHECK(File::ReadAllText(Path::ToUtf8(parent / "63")) == "value");
+	FileCopyBatch strict;
+	strict.Add(parent / "missing", parent / "target");
+	CHECK_THROWS_AS(strict.Flush(), fs::filesystem_error);
+	fs::remove_all(parent);
+}
+
+TEST_CASE("Staged directory batches preserve empty directories and respect the collision policy") {
+	namespace fs = std::filesystem;
+	const auto parent = MakeTempDirectory("FunkeCopyTree");
+	const auto source = parent / "source";
+	const auto destination = parent / "out" / "tree";
+	fs::create_directories(source / "nested" / "empty");
+	REQUIRE(File::WriteAllText(Path::ToUtf8(source / "nested/file"), "original"));
+	FileCopyBatch::CopyDirectory(source, destination);
+	CHECK(fs::is_directory(destination / "nested/empty"));
+	REQUIRE(File::WriteAllText(Path::ToUtf8(source / "nested/file"), "new"));
+	CHECK_THROWS_AS(FileCopyBatch::CopyDirectory(source, destination), fs::filesystem_error);
+	FileCopyBatch::CopyDirectory(source, destination, fs::copy_options::skip_existing);
+	CHECK(File::ReadAllText(Path::ToUtf8(destination / "nested/file")) == "original");
+	FileCopyBatch::CopyDirectory(source, destination, fs::copy_options::overwrite_existing);
+	CHECK(File::ReadAllText(Path::ToUtf8(destination / "nested/file")) == "new");
+	fs::remove_all(parent);
 }

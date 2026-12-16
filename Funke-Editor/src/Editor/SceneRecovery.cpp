@@ -9,6 +9,7 @@
 #include "Serialization/Path.hpp"
 #include "Serialization/SceneSerializer.hpp"
 
+#include <algorithm>
 #include <system_error>
 #include <unordered_set>
 
@@ -23,32 +24,105 @@ namespace Funke::SceneRecovery {
 		}
 	}
 
-	void SnapshotDirtyScenes() {
+	SnapshotResult SnapshotDirtyScenes() {
+		SnapshotResult result;
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		const std::filesystem::path directory = RecoveryDirectory();
-		// Play mode mutates scenes at runtime; the pre-play state is already on disk.
-		if (!project || directory.empty() || Application::GetIsPlaying()) return;
-
 		std::error_code ec;
+		const auto collectOlderCopies = [&](const std::unordered_set<std::string>& saved) {
+			if (directory.empty() || !std::filesystem::is_directory(directory, ec)) return;
+			for (const auto& entry : std::filesystem::directory_iterator(directory, ec)) {
+				if (!entry.is_regular_file(ec) || entry.path().extension() != k_Extension) continue;
+				std::string name = Path::ToUtf8(entry.path().stem());
+				if (!saved.contains(name)) result.OlderCopies.push_back(std::move(name));
+			}
+		};
+		if (!project || directory.empty()) {
+			result.SkipReason = "No project is open.";
+			return result;
+		}
+		// Play mode mutates scenes at runtime; the copy from the last edit-mode snapshot stays.
+		if (Application::GetIsPlaying()) {
+			result.SkipReason = "The error happened in Play mode, where scene changes are not kept for recovery.";
+			collectOlderCopies({});
+			return result;
+		}
+
 		std::unordered_set<std::string> keep;
+		std::unordered_set<std::string> saved;
+		bool directoryReady = false;
 		for (const std::weak_ptr<Scene>& weak : SceneManager::GetLoadedScenes()) {
 			const std::shared_ptr<Scene> scene = weak.lock();
 			if (!scene || !scene->IsLoaded() || scene->IsLifecycleSuspended() || !scene->IsDirty()) continue;
 
-			const std::string fileName = scene->GetName() + k_Extension;
+			const std::string name = scene->GetName();
+			const std::string fileName = name + k_Extension;
 			keep.insert(fileName);
-			std::filesystem::create_directories(directory, ec);
-			if (SceneSerializer::SaveToFile(*scene, Path::ToUtf8(directory / Path::FromUtf8(fileName)), false)) {
-				scene->MarkDirty();
+			if (!directoryReady) {
+				std::filesystem::create_directories(directory, ec);
+				directoryReady = !ec && std::filesystem::is_directory(directory, ec);
+				if (!directoryReady && result.Error.empty())
+					result.Error = "Could not create '" + Path::ToUtf8(directory) + "'" + (ec ? ": " + ec.message() : std::string{});
 			}
+			if (directoryReady && SceneSerializer::SaveToFile(*scene, Path::ToUtf8(directory / Path::FromUtf8(fileName)), false)) {
+				// SaveToFile clears the flag; the scene itself is still unsaved.
+				scene->MarkDirty();
+				result.Saved.push_back(name);
+				saved.insert(name);
+			}
+			else {
+				scene->MarkDirty();
+				result.Failed.push_back(name);
+			}
+		}
+		if (!result.Failed.empty() && result.Error.empty()) result.Error = "The scene could not be written (details in the log).";
+
+		if (std::filesystem::is_directory(directory, ec)) {
+			for (const auto& entry : std::filesystem::directory_iterator(directory, ec)) {
+				if (!keep.contains(Path::ToUtf8(entry.path().filename()))) {
+					std::filesystem::remove(entry.path(), ec);
+				}
+			}
+		}
+		collectOlderCopies(saved);
+		return result;
+	}
+
+	std::string DescribeCrashSnapshot(const SnapshotResult& result) {
+		const auto join = [](const std::vector<std::string>& names) {
+			std::string text;
+			for (size_t i = 0; i < names.size(); ++i) {
+				if (i) text += i + 1 == names.size() ? " and " : ", ";
+				text += "'" + names[i] + "'";
+			}
+			return text;
+		};
+		std::unordered_set<std::string> older(result.OlderCopies.begin(), result.OlderCopies.end());
+		std::vector<std::string> failedWithCopy;
+		std::vector<std::string> lost;
+		for (const std::string& name : result.Failed) (older.contains(name) ? failedWithCopy : lost).push_back(name);
+		std::vector<std::string> otherCopies;
+		for (const std::string& name : result.OlderCopies) {
+			if (std::find(result.Failed.begin(), result.Failed.end(), name) == result.Failed.end()) otherCopies.push_back(name);
 		}
 
-		if (!std::filesystem::is_directory(directory, ec)) return;
-		for (const auto& entry : std::filesystem::directory_iterator(directory, ec)) {
-			if (!keep.contains(Path::ToUtf8(entry.path().filename()))) {
-				std::filesystem::remove(entry.path(), ec);
-			}
-		}
+		std::string text;
+		const auto line = [&](const std::string& sentence) {
+			if (!text.empty()) text += "\n\n";
+			text += sentence;
+		};
+		if (!result.SkipReason.empty()) line(result.SkipReason);
+		if (!result.Saved.empty())
+			line("Unsaved changes in " + join(result.Saved) + " were kept and will be offered for recovery the next time you open this project.");
+		if (!failedWithCopy.empty())
+			line("No recovery copy could be written for " + join(failedWithCopy) + " (" + result.Error +
+				"). An earlier copy will be offered instead; it may be missing your latest changes.");
+		if (!lost.empty())
+			line("No recovery copy could be written for " + join(lost) + " (" + result.Error + "). Their unsaved changes are lost.");
+		if (!otherCopies.empty())
+			line("An earlier recovery copy of " + join(otherCopies) + " will be offered; it may be missing your latest changes.");
+		if (text.empty()) line("There were no unsaved scene changes.");
+		return text;
 	}
 
 	std::vector<PendingScene> FindPending() {

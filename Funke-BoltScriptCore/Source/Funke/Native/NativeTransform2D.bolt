@@ -3,6 +3,8 @@ import Funke.Components
 namespace Funke.Native;
 
 // Keep this storage in the same order as Transform2DComponent. Rotation uses radians internally.
+// Same contract as the C# NativeTransform2D: world writes keep the relation to the parent that the current
+// world and local values describe; roots (world == local) write both fields unchanged.
 public struct NativeTransform2D : IComponent {
 private:
     Vector2 position;
@@ -14,31 +16,111 @@ private:
     bool dirty = true;
     void* ownerScene;
     uint ownerEntity;
+
+    bool HasIdentityParent() {
+        return position == localPosition && scale == localScale && rotation == localRotation;
+    }
+    // A local scale axis of 0 hides the parent's scale on that axis; it counts as 1 then.
+    Vector2 ParentScale() {
+        float x = 1.0f;
+        float y = 1.0f;
+        if (Mathf.Abs(localScale.X) > 0.00001f) x = scale.X / localScale.X;
+        if (Mathf.Abs(localScale.Y) > 0.00001f) y = scale.Y / localScale.Y;
+        return Vector2(x, y);
+    }
+    static Vector2 RotateBy(Vector2 v, float radians) {
+        if (radians == 0.0f) return v;
+        float c = Mathf.Cos(radians);
+        float s = Mathf.Sin(radians);
+        return Vector2(c * v.X - s * v.Y, s * v.X + c * v.Y);
+    }
+    Vector2 ParentPosition(Vector2 parentScale, float parentRotation) {
+        return position - RotateBy(localPosition * parentScale, parentRotation);
+    }
+    static Vector2 DivideScale(Vector2 value, Vector2 by) {
+        float x = value.X;
+        float y = value.Y;
+        if (Mathf.Abs(by.X) > 0.00001f) x = value.X / by.X;
+        if (Mathf.Abs(by.Y) > 0.00001f) y = value.Y / by.Y;
+        return Vector2(x, y);
+    }
 public:
     string FkQueryKey() { return "Transform 2D"; }
     Vector2 Position {
         get { return position; }
-        set { position = value; localPosition = position; dirty = true; }
+        set {
+            if (HasIdentityParent()) {
+                position = value; localPosition = value;
+            } else {
+                float parentRotation = rotation - localRotation;
+                Vector2 parentScale = ParentScale();
+                Vector2 parentPosition = ParentPosition(parentScale, parentRotation);
+                position = value;
+                localPosition = DivideScale(RotateBy(value - parentPosition, -parentRotation), parentScale);
+            }
+            dirty = true;
+        }
     }
     Vector2 Scale {
         get { return scale; }
-        set { scale = value; localScale = scale; dirty = true; }
+        set {
+            if (HasIdentityParent()) {
+                scale = value; localScale = value;
+            } else {
+                Vector2 parentScale = ParentScale();
+                scale = value;
+                localScale = DivideScale(value, parentScale);
+            }
+            dirty = true;
+        }
     }
     float Rotation {
         get { return rotation * Mathf.Rad2Deg; }
-        set { rotation = value * Mathf.Deg2Rad; localRotation = rotation; dirty = true; }
+        set {
+            float parentRotation = rotation - localRotation;
+            rotation = value * Mathf.Deg2Rad;
+            if (parentRotation == 0.0f) localRotation = rotation;
+            else localRotation = rotation - parentRotation;
+            dirty = true;
+        }
     }
     Vector2 LocalPosition {
         get { return localPosition; }
-        set { position = value; localPosition = position; dirty = true; }
+        set {
+            if (HasIdentityParent()) {
+                position = value; localPosition = value;
+            } else {
+                float parentRotation = rotation - localRotation;
+                Vector2 parentScale = ParentScale();
+                Vector2 parentPosition = ParentPosition(parentScale, parentRotation);
+                localPosition = value;
+                position = parentPosition + RotateBy(value * parentScale, parentRotation);
+            }
+            dirty = true;
+        }
     }
     Vector2 LocalScale {
         get { return localScale; }
-        set { scale = value; localScale = scale; dirty = true; }
+        set {
+            if (HasIdentityParent()) {
+                scale = value; localScale = value;
+            } else {
+                Vector2 parentScale = ParentScale();
+                localScale = value;
+                scale = parentScale * value;
+            }
+            dirty = true;
+        }
     }
     float LocalRotation {
         get { return localRotation * Mathf.Rad2Deg; }
-        set { rotation = value * Mathf.Deg2Rad; localRotation = rotation; dirty = true; }
+        set {
+            float parentRotation = rotation - localRotation;
+            localRotation = value * Mathf.Deg2Rad;
+            if (parentRotation == 0.0f) rotation = localRotation;
+            else rotation = parentRotation + localRotation;
+            dirty = true;
+        }
     }
     bool Dirty { get { return dirty; } set { dirty = value; } }
     Vector2 Up => Vector2(-Mathf.Sin(rotation), Mathf.Cos(rotation));

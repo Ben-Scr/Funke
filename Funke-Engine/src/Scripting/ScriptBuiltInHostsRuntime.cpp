@@ -18,6 +18,7 @@
 #include "Components/Tags.hpp"
 #if FUNKE_WITH_PHYSICS2D
 #include "Physics/Collision2D.hpp"
+#include "Physics/ContactEventDiagnostics.hpp"
 #endif
 #if FUNKE_WITH_PHYSICS3D
 #include "Physics3D/PhysicsWorld3D.hpp"
@@ -36,6 +37,19 @@ namespace Funke {
 	NativeScriptHost ScriptSystem::m_NativeHost;
 
 	NativeScriptHost& ScriptSystem::GetNativeHost() { return m_NativeHost; }
+
+	const std::string* ScriptSystem::GetNativeScriptFault(const ScriptInstance& instance) {
+		return instance.IsFaultedAt(m_NativeHost.GetLoadGeneration()) ? &instance.GetFaultMessage() : nullptr;
+	}
+
+	bool ScriptSystem::RetryNativeScript(Entity entity, size_t index) {
+		if (!entity.IsValid() || !entity.HasComponent<ScriptComponent>()) return false;
+		auto& scripts = entity.GetComponent<ScriptComponent>().Scripts;
+		if (index >= scripts.size() || !GetNativeScriptFault(scripts[index])) return false;
+		scripts[index].ClearFault();
+		FNK_CORE_INFO_TAG("ScriptSystem", "Retrying native script '{}'", scripts[index].GetClassName());
+		return true;
+	}
 
 	using namespace ScriptSystemInternal;
 
@@ -117,24 +131,42 @@ namespace Funke {
 		}
 
 		template<typename Fn>
-		bool TryInvokeNativeScript(const ScriptInstance& instance, const char* callbackName, Fn&& callback)
+		bool TryInvokeNativeScript(const ScriptInstance& instance, const char* callbackName, Fn&& callback, std::string* outError = nullptr)
 		{
 			// Copy now: the callback may reallocate the entity's Scripts vector, leaving `instance` dangling.
 			const std::string className = instance.GetClassName();
+			std::string error;
 			try {
 				callback();
 				return true;
 			}
 			catch (const std::exception& e) {
-				FNK_CORE_ERROR_TAG("ScriptSystem", "Native script '{}' failed during {}: {}",
-					className, callbackName, e.what());
+				error = std::string("failed during ") + callbackName + ": " + e.what();
 			}
 			catch (...) {
-				FNK_CORE_ERROR_TAG("ScriptSystem", "Native script '{}' failed during {} with an unknown exception",
-					className, callbackName);
+				error = std::string("failed during ") + callbackName + " with an unknown exception";
 			}
-
+			FNK_CORE_ERROR_TAG("ScriptSystem", "Native script '{}' {}. It stays stopped until the native scripts are rebuilt or it is retried.",
+				className, error);
+			if (outError) *outError = std::move(error);
 			return false;
+		}
+
+		void FaultNativeScript(Scene& scene, ScriptInstance& live, std::string error) {
+			live.SetFault(std::move(error), ScriptSystem::GetNativeHost().GetLoadGeneration());
+			TeardownNativeScriptInstance(scene, live, ScriptSystem::GetNativeHost());
+		}
+
+		const char* NativeEventName(ScriptHostEvent event) {
+			switch (event) {
+				case ScriptHostEvent::Awake: return "OnAwake";
+				case ScriptHostEvent::Enable: return "OnEnable";
+				case ScriptHostEvent::Disable: return "OnDisable";
+				case ScriptHostEvent::Start: return "Start";
+				case ScriptHostEvent::Update: return "Update";
+				case ScriptHostEvent::FixedUpdate: return "FixedUpdate";
+				default: return "a callback";
+			}
 		}
 
 		ScriptInstance* FindManagedScriptInstance(Scene& scene, EntityHandle entity, uint32_t handle)
@@ -445,6 +477,13 @@ namespace Funke {
 					ScriptEngine::InvokeStart(handle);
 					instance = FindManagedScriptInstance(*scene, entity, handle);
 					if (!instance) return;
+#if FUNKE_WITH_PHYSICS2D
+					// Once per instance. An unknown mask claims every callback and would warn for scripts without one.
+					if (ScriptEngine::WantsCallback(*instance, ScriptCallback_Collision2D)
+						&& instance->GetCallbackMask() != ScriptInstance::k_CallbackMaskUnknown) {
+						ContactEventDiagnostics::WarnIfCollisionCallbacksCannotFire(*scene, entity, instance->GetClassName());
+					}
+#endif
 				}
 				if (ScriptEngine::WantsCallback(*instance, ScriptCallback_Update)) ScriptEngine::InvokeUpdate(handle);
 				return;
@@ -705,10 +744,11 @@ namespace Funke {
 			const ScriptHostContact& contact = {}) {
 			auto* native = instance.GetNativePtr();
 			if (!native) return nullptr;
-			const bool ok = TryInvokeNativeScript(instance, "callback", [&] { InvokeNativeEvent(*native, event, contact); });
+			std::string error;
+			const bool ok = TryInvokeNativeScript(instance, NativeEventName(event), [&] { InvokeNativeEvent(*native, event, contact); }, &error);
 			auto* live = FindNativeScriptInstance(scene, entity, native);
 			if (!ok && live) {
-				TeardownNativeScriptInstance(scene, *live, ScriptSystem::GetNativeHost());
+				FaultNativeScript(scene, *live, std::move(error));
 				return nullptr;
 			}
 			return live;
@@ -884,6 +924,7 @@ namespace Funke {
 			const ScriptType scriptType = instance.GetType();
 			if (scriptType != ScriptType::Native && scriptType != ScriptType::Unknown) return false;
 			if (IsTaskRunning(ScriptSystem::m_NativeRebuildTask) || !ScriptSystem::m_NativeHost.IsLoaded()) return false;
+			if (ScriptSystem::GetNativeScriptFault(instance)) return false;
 			NativeScript* native = ScriptSystem::m_NativeHost.CreateInstance(instance.GetClassName(), entity, &scene);
 			if (native)
 				instance.SetNativePtr(native);
@@ -907,9 +948,10 @@ namespace Funke {
 			}
 			// A successful frame callback needs no second lookup in the entity's script list.
 			auto* native = instance->GetNativePtr();
-			if (!TryInvokeNativeScript(*instance, "dispatch", [&] { InvokeNativeEvent(*native, event, contact); })) {
+			std::string error;
+			if (!TryInvokeNativeScript(*instance, NativeEventName(event), [&] { InvokeNativeEvent(*native, event, contact); }, &error)) {
 				if (auto* live = FindNativeScriptInstance(*scene, entity, native))
-					TeardownNativeScriptInstance(*scene, *live, ScriptSystem::GetNativeHost());
+					FaultNativeScript(*scene, *live, std::move(error));
 			}
 		}
 

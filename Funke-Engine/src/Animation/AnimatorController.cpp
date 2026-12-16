@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace Funke {
 	namespace {
@@ -166,12 +168,17 @@ namespace Funke {
 
 		void GraphFromJson(const Json::Value& value, AnimatorGraph& graph) {
 			const AnimatorGraph d{};
+			std::unordered_map<std::string, int> stateIds;
+			auto findState = [&](const std::string& name) {
+				const auto it = stateIds.find(name);
+				return it == stateIds.end() ? -1 : it->second;
+			};
 			if (const Json::Value* states = value.FindMember("states"); states && states->IsArray()) {
 				for (const Json::Value& v : states->GetArray()) {
 					if (!v.IsObject()) continue;
 					AnimatorState s;
 					s.Name = ReadString(v, "name");
-					if (s.Name.empty() || graph.FindState(s.Name) >= 0) continue;
+					if (s.Name.empty() || !stateIds.emplace(s.Name, static_cast<int>(graph.States.size())).second) continue;
 					s.Clip = ReadGuid(v.FindMember("clip"));
 					s.ModelClip = ReadString(v, "modelClip");
 					s.Speed = ReadFloat(v, "speed", 1.0f);
@@ -199,7 +206,7 @@ namespace Funke {
 				}
 			}
 
-			const int defaultState = graph.FindState(ReadString(value, "defaultState"));
+			const int defaultState = findState(ReadString(value, "defaultState"));
 			graph.DefaultState = defaultState >= 0 ? defaultState : 0;
 			graph.EntryPosition = Vec2FromJson(value.FindMember("entryPosition"), d.EntryPosition);
 			graph.AnyStatePosition = Vec2FromJson(value.FindMember("anyStatePosition"), d.AnyStatePosition);
@@ -213,10 +220,10 @@ namespace Funke {
 						t.From = AnimatorTransition::k_AnyState;
 					}
 					else {
-						t.From = graph.FindState(ReadString(v, "from"));
+						t.From = findState(ReadString(v, "from"));
 						if (t.From < 0) continue;
 					}
-					t.To = graph.FindState(ReadString(v, "to"));
+					t.To = findState(ReadString(v, "to"));
 					if (t.To < 0) continue;
 					if (const Json::Value* conditions = v.FindMember("conditions"); conditions && conditions->IsArray()) {
 						for (const Json::Value& cv : conditions->GetArray()) {
@@ -394,11 +401,12 @@ namespace Funke {
 		if (!value.IsObject()) return controller;
 
 		if (const Json::Value* parameters = value.FindMember("parameters"); parameters && parameters->IsArray()) {
+			std::unordered_set<std::string> names;
 			for (const Json::Value& v : parameters->GetArray()) {
 				if (!v.IsObject()) continue;
 				AnimatorParameter p;
 				p.Name = ReadString(v, "name");
-				if (p.Name.empty() || controller.FindParameter(p.Name) >= 0) continue;
+				if (p.Name.empty() || !names.insert(p.Name).second) continue;
 				p.Type = ParameterTypeFromString(ReadString(v, "type"));
 				// Only the field of the parameter's type, so a loaded controller compares equal to the saved one.
 				if (const Json::Value* def = v.FindMember("default")) {
@@ -415,12 +423,13 @@ namespace Funke {
 		GraphFromJson(value, controller);
 
 		if (const Json::Value* layers = value.FindMember("layers"); layers && layers->IsArray()) {
+			std::unordered_set<std::string> names;
 			for (const Json::Value& v : layers->GetArray()) {
 				if (!v.IsObject()) continue;
 				AnimatorLayer layer;
 				layer.Name = ReadString(v, "name");
 				// Layers are found by name (hot reload keeps their state); unnamed or repeated ones are dropped.
-				if (layer.Name.empty() || controller.FindLayer(layer.Name) >= 0) continue;
+				if (layer.Name.empty() || !names.insert(layer.Name).second) continue;
 				layer.Weight = std::clamp(ReadFloat(v, "weight", 1.0f), 0.0f, 1.0f);
 				layer.WeightParameter = ReadString(v, "weightParameter");
 				layer.Blending = ReadString(v, "blending") == "additive" ? AnimatorLayerBlending::Additive : AnimatorLayerBlending::Override;

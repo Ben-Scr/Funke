@@ -14,6 +14,23 @@ import org.libsdl.app.SDLSurface;
  * on gesture-navigation phones. Only bars and the camera cutout actually cover content, so report just those.
  */
 public class FunkeSurface extends SDLSurface {
+    private FunkeAccessibility reader;
+
+    void updateAccessibility(long session, byte[] snapshot) {
+        if (reader == null && snapshot.length > 0) reader = new FunkeAccessibility(this);
+        if (reader == null) return;
+        reader.update(session, snapshot);
+        if (snapshot.length == 0) reader = null;
+    }
+
+    @Override public android.view.accessibility.AccessibilityNodeProvider getAccessibilityNodeProvider() {
+        return reader != null ? reader : super.getAccessibilityNodeProvider();
+    }
+
+    @Override public boolean dispatchHoverEvent(android.view.MotionEvent event) {
+        return (reader != null && reader.hover(event)) || super.dispatchHoverEvent(event);
+    }
+
     public FunkeSurface(Context context) {
         super(context);
     }

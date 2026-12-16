@@ -273,6 +273,241 @@ static void MultilineTests() {
 	assert(measures < 24);
 }
 
+static void ReflowTests() {
+	Document tree;
+	WidgetTree builder;
+	builder.Add({ .Id = 1, .Type = Kind::Column, .Height = -1, .Padding = 5, .Gap = 2 });
+	builder.Add({ .Id = 2, .Parent = 1, .Type = Kind::Wrap, .Height = -1, .Gap = 4 });
+	builder.Add({ .Id = 3, .Parent = 2, .Type = Kind::Button, .Width = 50, .Height = 24 });
+	builder.Add({ .Id = 4, .Parent = 2, .Type = Kind::Button, .Options = Hidden, .Width = 50, .Height = 24 });
+	builder.Add({ .Id = 5, .Parent = 2, .Type = Kind::Text }, "hello");
+	builder.Add({ .Id = 6, .Parent = 1, .Type = Kind::Row, .Height = -1 });
+	builder.Add({ .Id = 7, .Parent = 6, .Type = Kind::Box, .Width = 40 });
+	builder.Add({ .Id = 8, .Parent = 6, .Type = Kind::TextField, .Options = Multiline, .Height = -1, .FontSize = 10 }, "abcdefghijkl");
+	tree.SetMeasure([](std::string_view text, float) { return 10.f * text.size(); }, 1);
+	assert(builder.Submit(tree));
+	tree.Layout(114, 400);
+	Rect r;
+	assert(tree.GetBounds(5, r) && r.X == 59 && r.Y == 5);
+	assert(tree.GetBounds(8, r) && r.Width == 64 && r.Y == 31 && r.Height == 47);
+	tree.Layout(104, 400);
+	assert(tree.GetBounds(5, r) && r.X == 5 && r.Y == 33);
+	assert(tree.GetBounds(8, r) && r.Width == 54 && r.Y > 57);
+	assert(tree.SetText(5, "ok") && tree.GetBounds(5, r) && r.Y == 5);
+	assert(tree.SetGeometry(1, { 0, 0, 104, -1 }));
+	tree.Layout(700, 400);
+	assert(tree.GetBounds(8, r) && r.Width == 54 && r.Height == 47);
+}
+
+static void NavigationTests() {
+	Document tree;
+	Widget widgets[] = {
+		{ .Id = 1, .Type = Kind::Scroll, .Height = 75 },
+		{ .Id = 2, .Parent = 1, .Type = Kind::Button, .Height = 50 },
+		{ .Id = 3, .Parent = 1, .Type = Kind::Button, .Options = Disabled, .Height = 50 },
+		{ .Id = 4, .Parent = 1, .Type = Kind::Scroll, .Options = Horizontal, .Height = 50 },
+		{ .Id = 5, .Parent = 4, .Type = Kind::Box, .Width = 140 },
+		{ .Id = 6, .Parent = 4, .Type = Kind::Toggle, .Options = ReadOnly, .Width = 80 },
+		{ .Id = 7, .Parent = 4, .Type = Kind::Slider, .Options = Hidden, .Width = 80 },
+	};
+	assert(tree.Submit(widgets));
+	tree.Layout(100, 100);
+	ScrollMetrics metrics;
+	assert(tree.GetScroll(4, metrics) && metrics.Horizontal && metrics.Viewport == 100 && metrics.Limit == 120);
+	assert(!tree.SetFocus(3) && !tree.SetFocus(7) && !tree.ScrollIntoView(7));
+	tree.Update({ .Next = true }, 0);
+	assert(tree.Focused() == 2);
+	tree.Update({ .Next = true }, 0);
+	assert(tree.Focused() == 6 && tree.HitTest(70, 50) == 6);
+	assert(tree.GetScroll(1, metrics) && metrics.Offset == 75);
+	assert(tree.GetScroll(4, metrics) && metrics.Offset == 120);
+	tree.Update({ .Activate = true }, 0);
+	float value;
+	assert(tree.GetValue(6, value) && !value);
+	assert(tree.SetValue(6, 1));
+	tree.Update({ .Previous = true }, 0);
+	assert(tree.Focused() == 2 && tree.GetScroll(1, metrics) && metrics.Offset == 0);
+	assert(tree.SetFocus(6) && tree.SetFocus(0) && !tree.Focused());
+	assert(tree.SetScroll(4, 0));
+	tree.Update({ .X = 85, .Y = 50, .Down = true }, 0);
+	tree.Update({ .X = 25, .Y = 50, .Up = true }, 0);
+	assert(tree.GetScroll(4, metrics) && metrics.Offset == 60);
+	assert(tree.Touch(5, Contact::Begin, 90, 50));
+	assert(tree.Touch(5, Contact::End, 50, 50));
+	assert(tree.GetScroll(4, metrics) && metrics.Offset == 100);
+	assert(tree.SetScroll(4, 0));
+	tree.Update({ .X = 25, .Y = 50, .Wheel = 1 }, 0);
+	assert(tree.GetScroll(1, metrics) && metrics.Offset == 35);
+	WidgetTree list;
+	list.VirtualList({ .Id = 1, .Type = Kind::Scroll, .Options = Horizontal, .Width = 100 },
+		2, 100, 500, 20, 200, [](WidgetTree& t, uint32_t, Widget row) { t.Add(row); });
+	assert(list.Count() == 11 && list.Submit(tree) && tree.SetScroll(1, 200));
+	Rect r;
+	assert(tree.GetBounds(110, r) && r.X == 0 && r.Width == 20 && r.Height == 100);
+	assert(tree.ScrollIntoView(115) && tree.GetScroll(1, metrics) && metrics.Offset == 220);
+}
+
+static void TextHistoryTests() {
+	Document tree;
+	Widget field{ .Id = 1, .Type = Kind::TextField, .Options = Multiline };
+	assert(tree.Submit({ &field, 1 }));
+	tree.Layout(240, 100);
+	const std::string text = "one \xf0\x9f\x98\x8a\ntwo";
+	assert(tree.SetText(1, text) && tree.SetFocus(1));
+	const auto layouts = tree.GetStats().Layouts;
+	assert(!tree.SetSelection(4, 5) && !tree.SetSelection(-1, 0));
+	assert(tree.Edit(EditAction::WordLeft, {}, true) && tree.Selection() == "two");
+	assert(tree.Edit(EditAction::Insert, "three"));
+	TextSelection range;
+	assert(tree.GetSelection(range) && range.CanUndo && !range.CanRedo && range.Caret == 14);
+	assert(tree.Edit(EditAction::Undo) && tree.Selection() == "two");
+	assert(tree.GetSelection(range) && range.Anchor == 12 && range.Caret == 9 && range.CanRedo);
+	assert(tree.Edit(EditAction::Redo));
+	assert(tree.Edit(EditAction::DeleteWordLeft));
+	assert(tree.Edit(EditAction::Undo));
+	assert(tree.SetSelection(4, 8) && tree.Selection() == text.substr(4, 4));
+	assert(tree.Edit(EditAction::NewLine) && !tree.Edit(EditAction::Redo));
+	assert(tree.Edit(EditAction::Undo) && tree.Selection() == text.substr(4, 4));
+	assert(tree.SetSelection(0, 0) && tree.Edit(EditAction::DeleteWordRight));
+	std::string_view current;
+	assert(tree.GetText(1, current) && current == "\xf0\x9f\x98\x8a\nthree");
+	tree.Paint();
+	assert(tree.GetStats().Layouts == layouts);
+	WidgetTree rebuild;
+	field.Height = 90;
+	rebuild.Add(field, current);
+	assert(rebuild.Submit(tree) && tree.Edit(EditAction::Undo));
+	assert(tree.SetText(1, "reset") && !tree.Edit(EditAction::Undo));
+	for (int i = 0; i < 130; ++i) assert(tree.Edit(EditAction::Insert, "x"));
+	for (int i = 0; i < 128; ++i) assert(tree.Edit(EditAction::Undo));
+	assert(!tree.Edit(EditAction::Undo) && tree.GetText(1, current) && current == "resetxx");
+}
+
+static void GridAndDropdownTests() {
+	Document tree;
+	WidgetTree builder;
+	builder.Add({ .Id = 1, .Type = Kind::Grid, .Height = -1, .Padding = 5, .Gap = 10, .Columns = 2 });
+	builder.Add({ .Id = 2, .Parent = 1, .Type = Kind::Dropdown, .Height = 40, .Value = 2 }, "Low\nMedium\nHigh", "Quality");
+	builder.Add({ .Id = 3, .Parent = 1, .Type = Kind::Button, .Options = Hidden });
+	builder.Add({ .Id = 4, .Parent = 1, .Type = Kind::Button, .Height = 50 });
+	builder.Add({ .Id = 5, .Parent = 1, .Type = Kind::Button, .Height = 30 });
+	assert(builder.Submit(tree));
+	tree.Layout(220, 220);
+	Rect r;
+	assert(tree.GetBounds(1, r) && r.Height == 100);
+	assert(tree.GetBounds(2, r) && (r == Rect{ 5, 5, 100, 50 }));
+	assert(tree.GetBounds(4, r) && r.X == 115 && tree.GetBounds(5, r) && r.Y == 65);
+	assert(tree.SetDropdownOpen(2, true));
+	DropdownState state;
+	assert(tree.GetDropdown(2, state) && state.Selected == 2 && state.Count == 3 && state.Highlighted == 2);
+	tree.Update({ .Previous = true }, 0);
+	assert(tree.GetDropdown(2, state) && state.Selected == 2 && state.Highlighted == 1);
+	tree.Update({ .Cancel = true }, 0);
+	assert(tree.GetDropdown(2, state) && state.Highlighted == -1 && state.Selected == 2);
+	tree.Update({ .Activate = true }, 0);
+	assert(tree.HitTest(12, 70) == 2);
+	tree.Update({ .X = 12, .Y = 70, .Down = true }, 0);
+	tree.Update({ .X = 12, .Y = 70, .Up = true }, 0);
+	assert(tree.GetDropdown(2, state) && state.Selected == 0 && state.Highlighted == -1);
+	Event events[16];
+	const size_t count = tree.Poll(events);
+	assert(count == 6 && events[4].Type == EventType::Change && events[4].Id == 2);
+	assert(tree.SetText(2, "A\nB\nC\nD\nE\nF\nG\nH\nI\nJ"));
+	assert(tree.SetValue(2, 99) && tree.SetDropdownOpen(2, true));
+	assert(tree.Paint().back().Text == "J");
+	assert(tree.SetText(2, "only") && tree.GetDropdown(2, state) && state.Selected == 0 && state.Highlighted == -1);
+	assert(tree.Touch(2, Contact::Begin, 20, 20) && tree.Touch(2, Contact::End, 20, 20));
+	assert(tree.GetDropdown(2, state) && state.Highlighted == 0);
+	assert(tree.Touch(2, Contact::Begin, 12, 70) && tree.Touch(2, Contact::End, 12, 70));
+	assert(tree.GetDropdown(2, state) && state.Highlighted == -1);
+	Widget bad{ .Id = 1, .Type = Kind::Grid, .Columns = 0 };
+	assert(!tree.Submit({ &bad, 1 }));
+}
+
+static void DragAndSemanticsTests() {
+	Document tree;
+	WidgetTree builder;
+	builder.Add({ .Id = 1, .Type = Kind::Grid, .Columns = 3, .RowHeight = 40 });
+	builder.Add({ .Id = 2, .Parent = 1, .Type = Kind::Button, .Options = Draggable }, "A", "Move card");
+	builder.Add({ .Id = 3, .Parent = 1, .Type = Kind::Box, .Options = DropTarget, .DragGroup = 1 });
+	builder.Add({ .Id = 4, .Parent = 1, .Type = Kind::Box, .Options = DropTarget }, "", "Discard");
+	builder.Add({ .Id = 5, .Parent = 1, .Type = Kind::Toggle, .Options = Disabled, .Value = 1 });
+	builder.Add({ .Id = 6, .Parent = 1, .Type = Kind::Box, .Options = ExcludeSemantics });
+	builder.Add({ .Id = 7, .Parent = 6, .Type = Kind::Button });
+	assert(builder.Submit(tree));
+	tree.Layout(300, 180);
+	auto nodes = tree.Semantics();
+	assert(nodes.size() == 5 && nodes[1].Name == "Move card" && nodes[1].Parent == 1);
+	assert(nodes[4].State == (IsChecked | IsDisabled) && !nodes[4].Actions);
+	assert(!tree.Perform(5, Action::Activate) && !tree.Perform(7, Action::Activate));
+	tree.Update({ .X = 20, .Y = 20, .Down = true }, 0);
+	tree.Update({ .X = 120, .Y = 20, .Held = true }, 0);
+	assert(tree.GetDrag().Source == 2 && !tree.GetDrag().Target);
+	tree.Update({ .X = 250, .Y = 10, .Held = true }, 0);
+	assert(tree.GetDrag().Target == 4 && tree.Paint().back().Text == "A");
+	tree.Update({ .X = 250, .Y = 10, .Up = true }, 0);
+	Event events[16];
+	assert(tree.Poll(events) == 5 && events[3].Type == EventType::Drop && events[3].Id == 4 && events[3].Related == 2);
+	assert(events[4].Type == EventType::DragEnd && !tree.GetDrag().Source);
+	assert(tree.Perform(2, Action::PickUp) && !tree.Perform(3, Action::Drop) && tree.Perform(4, Action::Drop));
+	assert(tree.SetFocus(2));
+	tree.Update({ .Activate = true }, 0);
+	tree.Update({ .Next = true }, 0);
+	assert(tree.GetDrag().Source == 2 && !tree.GetDrag().Target);
+	tree.Update({ .Next = true }, 0);
+	assert(tree.GetDrag().Target == 4);
+	tree.Update({ .Activate = true }, 0);
+	assert(!tree.GetDrag().Source);
+	assert(tree.Touch(5, Contact::Begin, 20, 20) && tree.Touch(5, Contact::Move, 250, 20));
+	assert(tree.GetDrag().Target == 4 && tree.Touch(5, Contact::Cancel, 250, 20) && !tree.GetDrag().Source);
+}
+
+static void CompositionTests() {
+	for (uint32_t mode : { 0u, uint32_t(Multiline) }) {
+		Document tree;
+		WidgetTree builder;
+		builder.Add({ .Id = 1, .Type = Kind::TextField, .Options = mode }, "old", "Name");
+		assert(builder.Submit(tree));
+		tree.Layout(200, 80);
+		assert(tree.SetFocus(1) && tree.CanEdit() && tree.SetSelection(0, 3));
+		assert(tree.SetComposition("\xe6\x9d\xb1", 0, 3) && !tree.SetComposition("\xe6\x9d\xb1", 1));
+		Composition c;
+		assert(tree.GetComposition(c) && c.Length == 3 && tree.Selection() == "old");
+		bool preedit = false;
+		for (auto& draw : tree.Paint()) preedit |= draw.Text == c.Text;
+		assert(preedit && tree.Semantics()[0].Text == "old");
+		tree.Snapshot(builder);
+		assert(builder.Labels() == "oldName");
+		assert(tree.CancelComposition() && tree.Selection() == "old" && !tree.Edit(EditAction::Undo));
+		assert(tree.SetComposition("ni") && tree.SetComposition("nihon") && tree.CommitComposition("Japan"));
+		assert(!tree.GetComposition(c) && !tree.CommitComposition());
+		Event events[4];
+		assert(tree.Poll(events) == 2 && events[1].Type == EventType::Edited);
+		assert(tree.Edit(EditAction::Undo) && tree.Selection() == "old" && !tree.Edit(EditAction::Undo));
+		assert(tree.SetComposition("temporary") && tree.SetFocus(0) && !tree.GetComposition(c));
+		KeyboardState state;
+		assert(!tree.GetKeyboardState(state) && !tree.ApplyKeyboardEdit({ "x", 1, 1 }));
+		assert(tree.SetFocus(1) && tree.SetSelection(3, 0));
+		assert(tree.ApplyKeyboardEdit({ "ni", 2, 2, 0, 2 }));
+		assert(tree.ApplyKeyboardEdit({ "nihon", 5, 3, 0, 5 }));
+		assert(tree.GetKeyboardState(state) && state.Text == "nihon" && state.Anchor == 5 && state.Caret == 3 && state.MarkEnd == 5);
+		assert(tree.Semantics()[0].Text == "old");
+		assert(!tree.ApplyKeyboardEdit({ "\xc0\x80", 2, 2 }));
+		assert(!tree.ApplyKeyboardEdit({ "\xe6\x9d\xb1", 1, 3 }));
+		assert(!tree.ApplyKeyboardEdit({ "x", 1, 1, 0, 2 }));
+		assert(tree.GetComposition(c) && c.Text == "nihon");
+		assert(tree.ApplyKeyboardEdit({ "\xe6\x9d\xb1", 3, 3 }));
+		assert(!tree.GetComposition(c) && tree.Edit(EditAction::Undo) && tree.Selection() == "old");
+		assert(tree.ApplyKeyboardEdit({ "hi word", 7, 7, 3, 7 }));
+		assert(tree.Semantics()[0].Text == "hi " && tree.CancelComposition());
+		assert(tree.ApplyKeyboardEdit({ "", 0, 0 }) && tree.Edit(EditAction::Undo));
+		assert(tree.ApplyKeyboardEdit({ "a\nb", 2, 2 }) == bool(mode));
+		assert(tree.ScreenReaderEnabled());
+		tree.SetScreenReaderEnabled(false);
+		assert(!tree.ScreenReaderEnabled() && !tree.Semantics().empty());
+	}
+}
+
 static void Benchmark() {
 	Document tree;
 	std::vector<Widget> bars(1000);
@@ -311,6 +546,12 @@ int main() {
 	CaretTests();
 	FontRevisionTests();
 	MultilineTests();
+	NavigationTests();
+	ReflowTests();
+	TextHistoryTests();
+	GridAndDropdownTests();
+	DragAndSemanticsTests();
+	CompositionTests();
 	Benchmark();
 	std::puts("Document tests passed");
 }

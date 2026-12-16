@@ -940,6 +940,8 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, int, float, void> Collider2D_SetFriction;
     public delegate* unmanaged<ulong, int, float> Collider2D_GetBounciness;
     public delegate* unmanaged<ulong, int, float, void> Collider2D_SetBounciness;
+    public delegate* unmanaged<ulong, int, int> Collider2D_GetContactEvents;
+    public delegate* unmanaged<ulong, int, int, void> Collider2D_SetContactEvents;
 
     // ── PostProcessing2D (appended for binary compat) ──
     public delegate* unmanaged<ulong, int, void*, int, int> PostProcessing2D_GetEffect;

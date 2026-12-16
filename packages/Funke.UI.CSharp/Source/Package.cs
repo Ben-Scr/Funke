@@ -6,11 +6,35 @@ using System.Text;
 
 namespace Funke.UI.Widgets;
 
-public enum Kind : uint { Stack, Row, Column, Scroll, Box, Text, Image, Button, Toggle, Slider, Progress, Spacer, RichText, TextField }
+public enum Kind : uint { Stack, Row, Column, Scroll, Box, Text, Image, Button, Toggle, Slider, Progress, Spacer, RichText, TextField, Wrap, Grid, Dropdown }
 [Flags]
-public enum Options : uint { None = 0, Disabled = 1, SafeArea = 2, BlockPointer = 4, Hidden = 8, ReadOnly = 16, Multiline = 32 }
-public enum EventType : uint { Click, Change, Scroll, Focus, Blur, Cancel, Edited, Submitted, AnimationEnd }
-public enum EditAction : uint { Insert, Backspace, Delete, Left, Right, Home, End, SelectAll, Submit, NewLine, Up, Down, DocumentStart, DocumentEnd }
+public enum Options : uint
+{
+    None = 0, Disabled = 1, SafeArea = 2, BlockPointer = 4, Hidden = 8, ReadOnly = 16, Multiline = 32, Horizontal = 64,
+    Draggable = 128, DropTarget = 256, ExcludeSemantics = 512
+}
+public enum EventType : uint
+{
+    Click, Change, Scroll, Focus, Blur, Cancel, Edited, Submitted, AnimationEnd,
+    Opened, Closed, DragStart, DragEnter, DragLeave, Drop, DragEnd, DragCancel
+}
+public enum Role : uint { Group, Label, Image, Button, Toggle, Slider, Progress, TextField, Scroll, Grid, Dropdown }
+[Flags]
+public enum SemanticState : uint
+{
+    None = 0, Disabled = 1, Focused = 2, ReadOnly = 4, Checked = 8, Expanded = 16, Multiline = 32,
+    Draggable = 64, DropTarget = 128, Offscreen = 256
+}
+[Flags]
+public enum SemanticAction : uint
+{
+    None = 0, Focus = 1, Activate = 2, Increment = 4, Decrement = 8, Reveal = 16, PickUp = 32, Drop = 64, Cancel = 128
+}
+public enum EditAction : uint
+{
+    Insert, Backspace, Delete, Left, Right, Home, End, SelectAll, Submit, NewLine, Up, Down, DocumentStart, DocumentEnd,
+    WordLeft, WordRight, DeleteWordLeft, DeleteWordRight, Undo, Redo
+}
 public enum Contact : uint { Begin, Move, End, Cancel }
 public enum Curve : uint { Linear, Smooth, EaseIn, EaseOut, BackOut }
 
@@ -48,6 +72,10 @@ public struct Widget(ulong id, Kind type, ulong parent = 0)
     public uint Background, Foreground, Accent;
     internal uint TextOffset, TextLength;
     public ulong Material;
+    public uint Columns = 2;
+    public float RowHeight;
+    public uint DragGroup;
+    internal uint NameOffset, NameLength;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -64,10 +92,85 @@ public struct WidgetEvent
     public ulong Id;
     public EventType Type;
     public float Value;
+    public ulong Related;
 }
 
 [StructLayout(LayoutKind.Sequential)]
-public struct WidgetRect { public float X, Y, Width, Height; }
+public struct DragState
+{
+    public ulong Source, Target;
+    public float X, Y;
+    public readonly bool Active => Source != 0;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public struct DropdownState
+{
+    public int Count, Selected, Highlighted;
+    public readonly bool Open => Highlighted >= 0;
+}
+
+public readonly record struct Composition(string Text, int Start, int Length);
+public enum ScreenReaderAdapter : uint { None, WindowsMSAA, Android, VoiceOver }
+/// <summary>Surrounding text including preedit. Selection and marked ranges use UTF-8 byte offsets.</summary>
+public readonly record struct KeyboardState(string Text, int Anchor, int Caret, int MarkStart = -1, int MarkEnd = -1);
+
+[StructLayout(LayoutKind.Sequential)]
+public struct SemanticNode
+{
+    public ulong Id, Parent;
+    public WidgetRect Bounds;
+    public Role Type;
+    public SemanticState State;
+    public SemanticAction Actions;
+    public float Value;
+    internal int Offset, NameLength, TextLength;
+}
+
+public sealed class SemanticTree
+{
+    internal SemanticNode[] Records = [];
+    internal byte[] Labels = [];
+    public int Count { get; internal set; }
+    public ReadOnlySpan<SemanticNode> Nodes => Records.AsSpan(0, Count);
+
+    public ReadOnlySpan<byte> NameUtf8(int index)
+    {
+        ref readonly var node = ref Nodes[index];
+        return Labels.AsSpan(node.Offset, node.NameLength);
+    }
+
+    public ReadOnlySpan<byte> TextUtf8(int index)
+    {
+        ref readonly var node = ref Nodes[index];
+        return Labels.AsSpan(node.Offset + node.NameLength, node.TextLength);
+    }
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public struct WidgetRect
+{
+    public float X, Y, Width, Height;
+    public readonly bool Contains(float x, float y) => x >= X && y >= Y && x < X + Width && y < Y + Height;
+}
+
+// Offsets use UTF-8 bytes, matching TextMeasure and CaretStep.
+[StructLayout(LayoutKind.Sequential)]
+public struct TextSelection
+{
+    public int Anchor, Caret;
+    private uint canUndo, canRedo;
+    public readonly bool CanUndo => canUndo != 0;
+    public readonly bool CanRedo => canRedo != 0;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+public struct ScrollMetrics
+{
+    public float Offset, Limit, Viewport;
+    private uint horizontal;
+    public readonly bool Horizontal => horizontal != 0;
+}
 
 [StructLayout(LayoutKind.Sequential)]
 public struct UiStats { public ulong Layouts, Paints, Patches, DroppedEvents; }
@@ -92,7 +195,19 @@ public sealed class WidgetTree
     public ReadOnlySpan<Widget> Nodes => widgets.AsSpan(0, Count);
     public ReadOnlySpan<byte> Labels => labels.AsSpan(0, bytes);
 
+    public ReadOnlySpan<byte> TextUtf8(int index)
+    {
+        ref readonly var widget = ref Nodes[index];
+        return Labels.Slice((int)widget.TextOffset, (int)widget.TextLength);
+    }
+
     public void Clear() => Count = bytes = 0;
+
+    public ReadOnlySpan<byte> AccessibleNameUtf8(int index)
+    {
+        ref readonly var widget = ref Nodes[index];
+        return Labels.Slice((int)widget.NameOffset, (int)widget.NameLength);
+    }
 
     public static ListRange GetListRange(float viewportHeight, float offset, uint count, float height, uint overscan = 2)
     {
@@ -104,25 +219,36 @@ public sealed class WidgetTree
     public WidgetTree VirtualList(Widget viewport, ulong content, ulong firstRow, uint count,
         float height, float offset, Action<WidgetTree, uint, Widget> build, uint overscan = 2)
     {
+        bool horizontal = (viewport.Options & Options.Horizontal) != 0;
         if (viewport.Type != Kind.Scroll || viewport.Padding != 0 || firstRow == 0 || count > ulong.MaxValue - firstRow ||
-            Native.ListRange(viewport.Height, offset, count, height, overscan, out var range) == 0)
+            Native.ListRange(horizontal ? viewport.Width : viewport.Height, offset, count, height, overscan, out var range) == 0)
             throw new ArgumentException("Invalid virtual list geometry or keys.");
         Add(viewport);
         if (count == 0) return this;
-        Add(new(content, Kind.Stack, viewport.Id) { Height = range.ContentHeight });
+        var stack = new Widget(content, Kind.Stack, viewport.Id);
+        if (horizontal) stack.Width = range.ContentHeight;
+        else stack.Height = range.ContentHeight;
+        Add(stack);
         for (uint i = range.First; i < range.End; ++i)
-            build(this, i, new(firstRow + i, Kind.Box, content) { Height = height, Y = i * height });
+        {
+            var row = new Widget(firstRow + i, Kind.Box, content);
+            if (horizontal) { row.Width = height; row.X = i * height; }
+            else { row.Height = height; row.Y = i * height; }
+            build(this, i, row);
+        }
         return this;
     }
 
-    public WidgetTree Add(Widget widget, ReadOnlySpan<char> label = default)
+    public WidgetTree Add(Widget widget, ReadOnlySpan<char> label = default, ReadOnlySpan<char> accessibleName = default)
     {
         if (Count == widgets.Length) Array.Resize(ref widgets, checked(Count * 2));
         int length = Encoding.UTF8.GetByteCount(label);
-        int end = checked(bytes + length);
+        int end = checked(bytes + length + Encoding.UTF8.GetByteCount(accessibleName));
         if (end > labels.Length) Array.Resize(ref labels, Math.Max(end, checked(labels.Length * 2)));
         widget.TextOffset = (uint)bytes;
         widget.TextLength = (uint)Encoding.UTF8.GetBytes(label, labels.AsSpan(bytes));
+        widget.NameOffset = (uint)(bytes + length);
+        widget.NameLength = (uint)Encoding.UTF8.GetBytes(accessibleName, labels.AsSpan(bytes + length));
         widgets[Count++] = widget;
         bytes = end;
         return this;
@@ -214,7 +340,8 @@ public sealed unsafe class WidgetCanvas : IDisposable
 
     public static WidgetCanvas Mount() => new(0);
     public static WidgetCanvas CreatePreview() => new(1);
-    public static WidgetCanvas MountWorld(Entity root, float width, float height) => new(2, root.ID, width, height);
+    public static WidgetCanvas MountWorld(Entity root, float width, float height) => MountWorld(root.ID, width, height);
+    public static WidgetCanvas MountWorld(ulong root, float width, float height) => new(2, root, width, height);
     public static WidgetCanvas Authored(Entity owner) => Authored(owner.ID);
     public static WidgetCanvas Authored(ulong owner) => new(3, owner);
 
@@ -257,6 +384,9 @@ public sealed unsafe class WidgetCanvas : IDisposable
     public void SetTheme(Theme theme) => Require(Native.Theme(Handle, &theme));
     public void SetValue(ulong id, float value) => Change(new ValueChange(id, value));
     public void SetScroll(ulong id, float offset) => Change(new ValueChange(id, offset, true));
+    public bool TryGetScroll(ulong id, out ScrollMetrics metrics) =>
+        Check(Native.GetScroll(Handle, id, out metrics, sizeof(ScrollMetrics))) != 0;
+    public bool ScrollIntoView(ulong id) => Check(Native.ScrollIntoView(Handle, id)) != 0;
 
     private void Change(ValueChange change) => Require(Native.Change(Handle, &change, 1));
 
@@ -275,6 +405,18 @@ public sealed unsafe class WidgetCanvas : IDisposable
 
     public string GetText(ulong id) => id == 0 ? throw new ArgumentOutOfRangeException(nameof(id)) : ReadText(id);
     public string Selection => ReadText(0);
+    public bool TryGetSelection(out TextSelection range) =>
+        Check(Native.GetSelection(Handle, out range, sizeof(TextSelection))) != 0;
+    public bool SetSelection(int anchor, int caret) => Check(Native.SetSelection(Handle, anchor, caret)) != 0;
+    public bool SetFocus(ulong id) => Check(Native.SetFocus(Handle, id)) != 0;
+    public ulong Focused
+    {
+        get
+        {
+            Require(Native.Focused(Handle, out ulong id));
+            return id;
+        }
+    }
 
     private string ReadText(ulong id)
     {
@@ -299,6 +441,124 @@ public sealed unsafe class WidgetCanvas : IDisposable
     }
 
     public bool IsMultiline => Check(Native.IsMultiline(Handle)) != 0;
+    public bool CanEdit => Check(Native.CanEdit(Handle)) != 0;
+    public bool TryGetDropdown(ulong id, out DropdownState state) =>
+        Check(Native.GetDropdown(Handle, id, out state, sizeof(DropdownState))) != 0;
+    public bool SetDropdownOpen(ulong id, bool open) => Check(Native.SetDropdownOpen(Handle, id, open ? 1 : 0)) != 0;
+    public DragState Drag
+    {
+        get
+        {
+            Require(Native.GetDrag(Handle, out var state, sizeof(DragState)));
+            return state;
+        }
+    }
+    public bool CancelDrag() => Check(Native.CancelDrag(Handle)) != 0;
+    public bool Perform(ulong id, SemanticAction action) => Check(Native.Perform(Handle, id, action)) != 0;
+
+    public void Semantics(SemanticTree output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        output.Count = 0;
+        while (true)
+        {
+            int count, bytes;
+            fixed (SemanticNode* records = output.Records)
+            fixed (byte* text = output.Labels)
+                count = Check(Native.Semantics(Handle, records, output.Records.Length, text, output.Labels.Length, out bytes, sizeof(SemanticNode)));
+            if (count <= output.Records.Length && bytes <= output.Labels.Length)
+            {
+                output.Count = count;
+                return;
+            }
+            if (count > output.Records.Length) output.Records = new SemanticNode[count];
+            if (bytes > output.Labels.Length) output.Labels = new byte[bytes];
+        }
+    }
+
+    public bool ScreenReaderEnabled
+    {
+        get => Check(Native.ScreenReaderEnabled(Handle)) != 0;
+        set => Check(Native.SetScreenReaderEnabled(Handle, value ? 1 : 0));
+    }
+
+    /// <summary>The adapter attached at the last player frame. This does not detect whether a reader is running.</summary>
+    public ScreenReaderAdapter ScreenReaderAdapter => (ScreenReaderAdapter)Check(Native.ScreenReaderAdapter(Handle));
+
+    /// <summary>Visible bounds in window pixels. View indexes the visible copies of this widget in draw order.</summary>
+    public bool TryGetScreenReaderBounds(ulong id, out WidgetRect bounds, uint view = 0) =>
+        Check(Native.ScreenReaderBounds(Handle, id, out bounds, view)) != 0;
+
+    /// <summary>Returns the frontmost accessible key on this canvas at a window pixel, or zero.</summary>
+    public ulong ScreenReaderHitTest(float x, float y)
+    {
+        Require(Native.ScreenReaderHitTest(Handle, x, y, out var key));
+        return key;
+    }
+
+    public bool ApplyKeyboardEdit(KeyboardState field)
+    {
+        if (field.Text is null) return false;
+        int count = Encoding.UTF8.GetByteCount(field.Text);
+        Span<byte> data = count <= 512 ? stackalloc byte[count] : new byte[count];
+        Encoding.UTF8.GetBytes(field.Text, data);
+        fixed (byte* bytes = data)
+            return Check(Native.ApplyKeyboardEdit(Handle, bytes, count, field.Anchor, field.Caret, field.MarkStart, field.MarkEnd)) != 0;
+    }
+
+    public bool TryGetKeyboardState(out KeyboardState field)
+    {
+        Span<byte> bytes = stackalloc byte[256];
+        while (true)
+        {
+            int count, anchor, caret, start, end;
+            fixed (byte* data = bytes)
+            {
+                if (Check(Native.GetKeyboardState(Handle, data, bytes.Length, out count, out anchor, out caret, out start, out end)) == 0)
+                {
+                    field = default;
+                    return false;
+                }
+            }
+            if (count <= bytes.Length)
+            {
+                field = new(Encoding.UTF8.GetString(bytes[..count]), anchor, caret, start, end);
+                return true;
+            }
+            bytes = new byte[count];
+        }
+    }
+
+    public bool SetComposition(ReadOnlySpan<char> text, int start = -1, int length = 0) => Compose(text, start, length, false);
+    public bool CommitComposition(ReadOnlySpan<char> text = default) => Compose(text, 0, 0, true);
+    public bool CancelComposition() => Check(Native.CancelComposition(Handle)) != 0;
+
+    private bool Compose(ReadOnlySpan<char> text, int start, int length, bool commit)
+    {
+        int count = Encoding.UTF8.GetByteCount(text);
+        Span<byte> data = count <= 512 ? stackalloc byte[count] : new byte[count];
+        Encoding.UTF8.GetBytes(text, data);
+        fixed (byte* bytes = data)
+            return Check(Native.Compose(Handle, bytes, count, start, length, commit ? 1 : 0)) != 0;
+    }
+
+    public bool TryGetComposition(out Composition composition)
+    {
+        Span<byte> bytes = stackalloc byte[256];
+        int count, start, length;
+        fixed (byte* data = bytes)
+            count = Check(Native.GetComposition(Handle, data, bytes.Length, out start, out length));
+        if (count == 0) { composition = default; return false; }
+        if (count > bytes.Length)
+        {
+            bytes = new byte[count];
+            fixed (byte* data = bytes)
+                if (Check(Native.GetComposition(Handle, data, count, out start, out length)) != count)
+                    throw new InvalidOperationException("Composition changed during the read.");
+        }
+        composition = new(Encoding.UTF8.GetString(bytes[..count]), start, length);
+        return true;
+    }
 
     public bool Edit(EditAction action, ReadOnlySpan<char> text = default, bool extend = false)
     {

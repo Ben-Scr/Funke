@@ -1,4 +1,5 @@
 #include "Systems/LauncherLayer.hpp"
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/LauncherUI.hpp"
 #include "Gui/ImGuiDialog.hpp"
 #include "Localization/Localization.hpp"
@@ -145,7 +146,7 @@ namespace Funke {
 					std::snprintf(m_DuplicateLocationBuffer, sizeof(m_DuplicateLocationBuffer), "%s", picked.c_str());
 				}
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", FNK_TR("launcher.settings.browse").c_str());
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(FNK_TR("launcher.settings.browse").c_str());
 		}
 		ImGui::EndDisabled();
 
@@ -373,7 +374,7 @@ namespace Funke {
 				&& std::filesystem::exists(Path::FromUtf8(targetPath), ec) && !ec;
 		}
 		const bool targetTaken = m_NewProjectPathExists && !m_IsCreating;
-		const bool canCreate = nameValid && !targetTaken && m_NewProjectLocation[0] != '\0' && !m_IsCreating;
+		const bool canCreate = nameValid && !targetTaken && m_NewProjectLocation[0] != '\0' && !m_IsCreating && !m_TemplateDiscovery.valid();
 
 		const float buttonH = std::round(ImGui::GetFrameHeight() + em * 0.45f);
 		float footerH = buttonH + em * 0.9f;
@@ -463,7 +464,7 @@ namespace Funke {
 					std::snprintf(m_NewProjectLocation, sizeof(m_NewProjectLocation), "%s", picked.c_str());
 				}
 			}
-			if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", FNK_TR("launcher.settings.browse").c_str());
+			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(FNK_TR("launcher.settings.browse").c_str());
 		}
 
 		// Under the fields: where the project lands, or why it can't be created there.

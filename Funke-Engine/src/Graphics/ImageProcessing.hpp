@@ -15,6 +15,13 @@ namespace Funke::ImageProcessing {
 	// Area-average resample in premultiplied alpha: alias-free when shrinking, pixel-exact for integer upscales.
 	FUNKE_API std::unique_ptr<ImageData> Resize(const ImageData& source, int width, int height);
 
+	// Shrink a large image to fit the limit without padding. Never enlarges.
+	FUNKE_API std::unique_ptr<ImageData> FitWithin(const ImageData& source, int maxDimension);
+
+	// Same source limits as Texture2D. Shrink before copying or flipping the decoded pixels.
+	FUNKE_API std::unique_ptr<ImageData> LoadTexturePreview(const char* path, int maxDimension,
+		bool flipVertical = false, int* sourceWidth = nullptr, int* sourceHeight = nullptr);
+
 	// Longest side scaled to `size`, centred on a transparent size×size canvas.
 	FUNKE_API std::unique_ptr<ImageData> FitSquare(const ImageData& source, int size);
 

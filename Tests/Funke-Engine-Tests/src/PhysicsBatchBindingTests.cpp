@@ -96,6 +96,54 @@ TEST_CASE("Ordered Rigidbody2D teleports keep the broad phase shallow and immedi
 	CHECK(app.Run() == 0);
 }
 
+TEST_CASE("Collider2D contact event bindings toggle registerContacts on live colliders") {
+	PhysicsBatchApplication app([](Scene& scene) {
+		Application::SetIsPlaying(false);
+		PhysicsSystem2D physics;
+		Entity boxEntity = scene.CreateEntity("Box");
+		auto& box = boxEntity.AddComponent<BoxCollider2DComponent>();
+		boxEntity.AddComponent<Rigidbody2DComponent>().SetGravityScale(0.0f);
+		Entity circleEntity = scene.CreateEntity("Circle");
+		auto& circle = circleEntity.AddComponent<CircleCollider2DComponent>();
+		Entity plain = scene.CreateEntity("No collider");
+		REQUIRE_FALSE(box.CanRegisterContacts());
+
+		NativeBindings bindings{};
+		ScriptBindings::PopulateNativeBindings(bindings);
+		REQUIRE(bindings.Collider2D_GetContactEvents != nullptr);
+		REQUIRE(bindings.Collider2D_SetContactEvents != nullptr);
+
+		const uint64_t boxId = scene.GetEntityPersistentID(boxEntity.GetHandle());
+		const uint64_t circleId = scene.GetEntityPersistentID(circleEntity.GetHandle());
+		const uint64_t plainId = scene.GetEntityPersistentID(plain.GetHandle());
+		constexpr int k_Box = 0, k_Circle = 1;
+
+		CHECK(bindings.Collider2D_GetContactEvents(boxId, k_Box) == 0);
+		bindings.Collider2D_SetContactEvents(boxId, k_Box, 1);
+		CHECK(bindings.Collider2D_GetContactEvents(boxId, k_Box) == 1);
+		CHECK(box.CanRegisterContacts());
+		CHECK_FALSE(circle.CanRegisterContacts());
+
+		bindings.Collider2D_SetContactEvents(circleId, k_Circle, 1);
+		CHECK(circle.CanRegisterContacts());
+		// Toggling the sensor rebuilds the shape; the flag must survive the rebuild.
+		circle.SetSensor(true, scene);
+		circle.SetSensor(false, scene);
+		CHECK(circle.CanRegisterContacts());
+		bindings.Collider2D_SetContactEvents(boxId, k_Box, 0);
+		CHECK(bindings.Collider2D_GetContactEvents(boxId, k_Box) == 0);
+		CHECK_FALSE(box.CanRegisterContacts());
+
+		// The kind must match the attached collider; missing entities and colliders read as off and ignore writes.
+		CHECK(bindings.Collider2D_GetContactEvents(circleId, k_Box) == 0);
+		bindings.Collider2D_SetContactEvents(plainId, k_Box, 1);
+		CHECK(bindings.Collider2D_GetContactEvents(plainId, k_Box) == 0);
+		CHECK(bindings.Collider2D_GetContactEvents(0, k_Box) == 0);
+		bindings.Collider2D_SetContactEvents(0, k_Circle, 1);
+	});
+	CHECK(app.Run() == 0);
+}
+
 TEST_CASE("Rigidbody2D batch bindings read and drive many bodies in one call") {
 	PhysicsBatchApplication app([](Scene& scene) {
 		Application::SetIsPlaying(false);

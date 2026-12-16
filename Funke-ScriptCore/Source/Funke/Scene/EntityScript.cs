@@ -63,6 +63,7 @@ public sealed class ReloadState
 /// <summary>Base class for user C# scripts; also acts as a Component so GetComponent/AddComponent/HasComponent work uniformly.</summary>
 public abstract class EntityScript : Component
 {
+    /// <summary>Alias of Transform2D (2D only, null on 3D entities); prefer Transform2D or Transform3D, which name the dimension.</summary>
     public Transform2D? Transform => Entity.Transform2D;
     /// <summary>Cached 2D component, or null when absent; never adds a transform.</summary>
     public Transform2D? Transform2D => Entity.Transform2D;
@@ -113,6 +114,7 @@ public abstract class EntityScript : Component
     protected Entity Create(Entity source) => Entity.Create(source);
     protected Entity Instantiate(Entity prefabOrSource) => Entity.Instantiate(prefabOrSource);
     protected Entity Instantiate(Entity prefabOrSource, Entity? parent) => Entity.Instantiate(prefabOrSource, parent);
+    /// <summary>Clones a 2D entity or prefab and places it at a world position; Z is ignored. For 3D sources or parent-local values use Instantiate3D or Instantiate2D. rotation is the world rotation in degrees.</summary>
     protected Entity Instantiate(Entity prefabOrSource, Vector3 position, float rotation = 0.0f, Entity? parent = null) => Entity.Instantiate(prefabOrSource, position, rotation, parent);
 
     protected void Destroy(Entity entity) => Entity.Destroy(entity);
@@ -181,8 +183,11 @@ public abstract class EntityScript : Component
     public virtual void OnEnable() { }
     public virtual void OnDisable() { }
 
+    /// <summary>Called when a 2D collider of this entity starts touching another collider. Runs only when one of the two colliders has Contact Events on (off by default; scene key "registerContacts"). Sensors raise OnTriggerEnter2D instead.</summary>
     public virtual void OnCollisionEnter2D(Collision2D collision) { }
+    /// <summary>Called every physics step while the contact persists; needs Contact Events like OnCollisionEnter2D.</summary>
     public virtual void OnCollisionStay2D(Collision2D collision) { }
+    /// <summary>Called when the contact ends; needs Contact Events like OnCollisionEnter2D.</summary>
     public virtual void OnCollisionExit2D(Collision2D collision) { }
 
     /// <summary>Called when another collider starts overlapping a sensor ("Sensor" enabled) on this entity, or this entity's collider enters another entity's sensor.</summary>

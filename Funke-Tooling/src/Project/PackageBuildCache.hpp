@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Project/FunkeProject.hpp"
+#include "Serialization/StreamText.hpp"
 #include "Project/ProjectTooling.hpp"
 #include "Project/EngineSdk.hpp"
 #include "Packages/PackageManifest.hpp"
@@ -272,7 +273,7 @@ namespace Funke::PackageBuildCache {
 			files.Files[std::string("env:") + name] = value ? value : "";
 		}
 		std::vector<PackageManifest> manifests;
-		std::set<std::string> names;
+		std::map<std::string, size_t> byName;
 		for (const auto& root : { engineRoot / "packages", Path::FromUtf8(project.PackagesDirectory) }) {
 			std::error_code error;
 			if (!std::filesystem::exists(root, error)) { if (error) return {}; else continue; }
@@ -282,7 +283,7 @@ namespace Funke::PackageBuildCache {
 				if (!std::filesystem::exists(manifestPath, error)) continue;
 				files.Add(manifestPath, true, true);
 				PackageManifest manifest;
-				if (!PackageManifest::TryLoad(Path::ToUtf8(it->path()), manifest) || !names.insert(manifest.Name).second) return {};
+				if (!PackageManifest::TryLoad(Path::ToUtf8(it->path()), manifest) || !byName.emplace(manifest.Name, manifests.size()).second) return {};
 				manifests.push_back(std::move(manifest));
 			}
 			if (error) return {};
@@ -290,14 +291,15 @@ namespace Funke::PackageBuildCache {
 		const auto resolution = ResolvePackages(manifests, project.Packages, GetEngineCompatibilityVersion());
 		if (resolution.HasErrors() || resolution.LoadOrder.empty()) return {};
 		for (const auto& name : resolution.LoadOrder) {
-			const auto found = std::find_if(manifests.begin(), manifests.end(), [&](const auto& manifest) { return manifest.Name == name; });
-			if (found == manifests.end()) return {};
-			const auto directory = Path::FromUtf8(found->PackageDir);
+			const auto found = byName.find(name);
+			if (found == byName.end()) return {};
+			const auto& manifest = manifests[found->second];
+			const auto directory = Path::FromUtf8(manifest.PackageDir);
 			if (!PackageManifest::HasLocalBuildInputs(File::ReadAllText(Path::ToUtf8(directory / "funke-package.lua")))) return {};
 			files.Tree(directory, true);
 			AddBuildSettings(files, directory);
-			if (found->HasNativeLayer || found->HasNativeStandaloneLayer) snapshot.NativeTargets.push_back("Pkg." + name + ".Native");
-			if (found->HasCSharpLayer) snapshot.ManagedTargets.push_back("Pkg." + name);
+			if (manifest.HasNativeLayer || manifest.HasNativeStandaloneLayer) snapshot.NativeTargets.push_back("Pkg." + name + ".Native");
+			if (manifest.HasCSharpLayer) snapshot.ManagedTargets.push_back("Pkg." + name);
 		}
 		if (snapshot.NativeTargets.empty() && snapshot.ManagedTargets.empty()) return {};
 #ifndef FNK_PLATFORM_WINDOWS
@@ -384,39 +386,57 @@ namespace Funke::PackageBuildCache {
 #ifdef FNK_PLATFORM_WINDOWS
 		const auto workspace = Path::FromUtf8(project.RootDirectory) / ".funke/build/packages";
 		const auto root = workspace / "bin-int" / (configuration + "-windows-" + std::string(EngineSdk::HostArchitecture()));
+		if (snapshot.NativeTargets.empty()) {
+			paths.clear();
+			return true;
+		}
+
+		// MSBuild can put several toolset versions under the same bin-int root. Collect both
+		// log kinds for each requested target in one traversal, including all matching versions.
+		struct Logs { bool Compiler = false; bool Linker = false; };
+		std::map<std::string_view, Logs> targets;
+		for (const auto& target : snapshot.NativeTargets) targets.try_emplace(target);
 		std::error_code error;
-		for (const auto& target : snapshot.NativeTargets) {
-			bool foundCompiler = false, foundLinker = false;
-			for (std::filesystem::recursive_directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
-				const auto name = Path::ToUtf8(it->path().filename());
-				const bool compilerLog = name == "CL.read.1.tlog" || name == "Microsoft.Build.CPPTasks.CL.read.1.tlog";
-				if (!compilerLog && name != "link.read.1.tlog") continue;
-				const auto relative = it->path().lexically_relative(root);
-				if (relative.begin() == relative.end()) continue;
-				const std::string targetDirectory = Path::ToUtf8(*relative.begin());
-				if (targetDirectory != target) {
-					const std::string prefix = target + "-vs";
-					if (!targetDirectory.starts_with(prefix) || targetDirectory.size() == prefix.size()) continue;
-					const std::string_view version(targetDirectory.data() + prefix.size(), targetDirectory.size() - prefix.size());
-					if (version.find_first_not_of("0123456789.") != std::string_view::npos) continue;
-				}
-				if (compilerLog) foundCompiler = true; else foundLinker = true;
-				unique.insert(Path::ToUtf8(it->path()));
-				const auto bytes = File::ReadAllBytes(Path::ToUtf8(it->path()));
-				if (bytes.size() < 2 || bytes[0] != 0xff || bytes[1] != 0xfe || bytes.size() % 2 != 0) return false;
-				std::wstring text;
-				for (size_t i = 2; i < bytes.size(); i += 2) text.push_back(static_cast<wchar_t>(bytes[i] | (bytes[i + 1] << 8)));
-				std::wistringstream lines(text);
-				std::wstring line;
-				while (std::getline(lines, line)) {
-					if (!line.empty() && line.back() == L'\r') line.pop_back();
-					if (line.empty() || line.front() == L'^') continue;
-					const std::filesystem::path file(line);
-					if (!file.is_absolute()) return false;
-					if (file.extension() != L".OBJ" && file.extension() != L".obj") unique.insert(Path::ToUtf8(file));
-				}
+		for (std::filesystem::recursive_directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
+			const auto name = Path::ToUtf8(it->path().filename());
+			const bool compilerLog = name == "CL.read.1.tlog" || name == "Microsoft.Build.CPPTasks.CL.read.1.tlog";
+			if (!compilerLog && name != "link.read.1.tlog") continue;
+			const auto relative = it->path().lexically_relative(root);
+			if (relative.empty()) continue;
+			const std::string directory = Path::ToUtf8(*relative.begin());
+			auto record = [&](std::string_view target) {
+				const auto found = targets.find(target);
+				if (found == targets.end()) return false;
+				if (compilerLog) found->second.Compiler = true;
+				else found->second.Linker = true;
+				return true;
+			};
+			bool matched = record(directory);
+			if (const auto pos = directory.rfind("-vs"); pos != std::string::npos) {
+				const std::string_view version = std::string_view(directory).substr(pos + 3);
+				if (!version.empty() && version.find_first_not_of("0123456789.") == std::string_view::npos)
+					matched |= record(std::string_view(directory).substr(0, pos));
 			}
-			if (error || !foundCompiler || !foundLinker) return false;
+			if (!matched) continue;
+			const auto path = Path::ToUtf8(it->path());
+			unique.insert(path);
+			const auto bytes = File::ReadAllBytes(path);
+			if (bytes.size() < 2 || bytes[0] != 0xff || bytes[1] != 0xfe || bytes.size() % 2 != 0) return false;
+			std::wstring text;
+			for (size_t i = 2; i < bytes.size(); i += 2) text.push_back(static_cast<wchar_t>(bytes[i] | (bytes[i + 1] << 8)));
+			std::wistringstream lines(text);
+			std::wstring line;
+			while (std::getline(lines, line)) {
+				if (!line.empty() && line.back() == L'\r') line.pop_back();
+				if (line.empty() || line.front() == L'^') continue;
+				const std::filesystem::path file(line);
+				if (!file.is_absolute()) return false;
+				if (file.extension() != L".OBJ" && file.extension() != L".obj") unique.insert(Path::ToUtf8(file));
+			}
+		}
+		if (error) return false;
+		for (const auto& [target, logs] : targets) {
+			if (!logs.Compiler || !logs.Linker) return false;
 		}
 #endif
 		paths.assign(unique.begin(), unique.end());
@@ -437,7 +457,7 @@ namespace Funke::PackageBuildCache {
 		if (error || size > 16 * 1024 * 1024) return false;
 		std::ifstream stream(path, std::ios::binary);
 		if (!stream) return false;
-		const std::string text((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+		const std::string text = ReadStreamText(stream, static_cast<size_t>(size));
 		Json::Value cache;
 		if (!Json::TryParse(text, cache)) return false;
 		const auto* inputs = cache.FindMember("inputs");

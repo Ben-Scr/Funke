@@ -269,6 +269,7 @@ TEST_CASE("SHA-256 of a file matches the in-memory digest") {
 	}
 	std::string hex, error;
 	REQUIRE(Hash::Sha256OfFile(file, hex, error));
+	CHECK(hex == "e549418eeef3da47ab5767c03c69bbc1766704860f400b13f9f90bc22942fe80");
 	CHECK(hex == Hash::Sha256OfBytes(payload.data(), payload.size()));
 	std::filesystem::remove(file);
 

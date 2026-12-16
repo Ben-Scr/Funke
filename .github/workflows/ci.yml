@@ -233,18 +233,19 @@ jobs:
         id: cache-dawn
         uses: actions/cache/restore@v4
         with:
-          path: |
+          path: &windows-dawn-artifacts |
             External/dawn/include
             External/dawn/build/gen/include
             External/dawn/build/src/dawn/native/Debug/webgpu_dawn.lib
             External/dawn/build/src/dawn/native/Release/webgpu_dawn.lib
+            External/dawn/build-lean/src/dawn/native/Release/webgpu_dawn.lib
             External/dawn/LICENSE
             External/dawn/funke-artifacts.json
             External/dawn/third_party/**/LICENSE*
             External/dawn/third_party/**/NOTICE*
             External/dawn/third_party/**/COPYING*
             External/dawn/third_party/**/ThirdPartyNotices.txt
-          key: dawn-v5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
+          key: dawn-v6-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
 
       - name: Validate Dawn artifacts
         id: validate-dawn
@@ -258,21 +259,17 @@ jobs:
           DAWN_SKIP_PREMAKE: "1"
         run: scripts\dawn\SetupDawn.bat
 
+      - name: Verify the Windows shipping library
+        shell: pwsh
+        run: |
+          $library = Get-Item -LiteralPath 'External/dawn/build-lean/src/dawn/native/Release/webgpu_dawn.lib' -ErrorAction Stop
+          if (!$library.Length) { throw 'The Vulkan-free Dawn library for Dist is empty.' }
+
       - name: Save Dawn cache
         if: steps.cache-dawn.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: |
-            External/dawn/include
-            External/dawn/build/gen/include
-            External/dawn/build/src/dawn/native/Debug/webgpu_dawn.lib
-            External/dawn/build/src/dawn/native/Release/webgpu_dawn.lib
-            External/dawn/LICENSE
-            External/dawn/funke-artifacts.json
-            External/dawn/third_party/**/LICENSE*
-            External/dawn/third_party/**/NOTICE*
-            External/dawn/third_party/**/COPYING*
-            External/dawn/third_party/**/ThirdPartyNotices.txt
+          path: *windows-dawn-artifacts
           key: ${{ steps.cache-dawn.outputs.cache-primary-key }}
 
       - name: Generate Project Files
@@ -868,6 +865,14 @@ jobs:
           VK_DRIVER_FILES: /nonexistent/funke-vulkan-driver.json
           VK_ICD_FILENAMES: /nonexistent/funke-vulkan-driver.json
         run: python3 scripts/ci/runtime_smoke_test.py --binary bin/Release-linux-x86_64/Funke-Runtime/Funke-Runtime --expect-render-init-failure
+
+      # Match the C# smoke project's modules. Compile the cold variant with all runner CPUs
+      # before the timed CLI build, just as we do for the default runtime.
+      - name: Build Linux export smoke runtime
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          vendor/bin/premake5 --without-physics2d --without-physics3d --without-bolt --without-textshaping gmake
+          make -C premake/generated/variant-v2-2d-3d-nobolt-notextshaping config=release -j"$(nproc)" Funke-Runtime
 
       - name: Linux Export With Bundled .NET
         if: ${{ !inputs.linux_core_only }}

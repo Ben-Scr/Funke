@@ -406,6 +406,9 @@ TEST_CASE("GameBuilder asset bundling preserves StreamingAssets and reads staged
 		REQUIRE(File::WriteAllText(Path::ToUtf8(temp.Root / "Assets/Scenes/Main.scene"), scene));
 		REQUIRE(File::WriteAllText(Path::ToUtf8(temp.Root / "Assets/Scenes/Main.scene.meta"), "metadata"));
 		REQUIRE(File::WriteAllText(Path::ToUtf8(temp.Root / "Assets/StreamingAssets/data.txt"), "raw"));
+		REQUIRE(File::WriteAllText(Path::ToUtf8(temp.Root / "Assets/StreamingAssets.meta"), "loose"));
+		std::filesystem::create_directories(temp.Root / "Assets/Scenes/StreamingAssets");
+		REQUIRE(File::WriteAllText(Path::ToUtf8(temp.Root / "Assets/Scenes/StreamingAssets/nested.txt"), "nested"));
 		REQUIRE(File::WriteAllText(Path::ToUtf8(temp.Root / "FunkeAssets/Fonts/font.ttf"), "font"));
 		std::string error;
 		REQUIRE_MESSAGE(GameBuilder::BundleStagedAssets(temp.Root, compression, error), error);
@@ -417,6 +420,9 @@ TEST_CASE("GameBuilder asset bundling preserves StreamingAssets and reads staged
 		REQUIRE(engine.Open(temp.Root / "FunkeAssets.fbundle", error));
 		CHECK(project.Contains("Scenes/Main.scene.meta"));
 		CHECK_FALSE(project.Contains("StreamingAssets/data.txt"));
+		CHECK_FALSE(project.Contains("StreamingAssets.meta"));
+		CHECK(File::ReadAllText(Path::ToUtf8(temp.Root / "Assets/StreamingAssets.meta")) == "loose");
+		CHECK(project.Contains("Scenes/StreamingAssets/nested.txt"));
 		CHECK(engine.Contains("Fonts/font.ttf"));
 		std::vector<std::uint8_t> bytes;
 		REQUIRE(project.Read("Scenes/Main.scene", bytes, error));

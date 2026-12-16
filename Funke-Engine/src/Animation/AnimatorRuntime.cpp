@@ -119,15 +119,19 @@ namespace Funke {
 				layer.OwnedMachine->ResetLayer(settings, &m_Machine);
 			}
 		}
+		for (Layer& layer : m_Layers) layer.Transitions.Build(*layer.Graph);
 		RebuildSlots();
 		BuildNodeMasks();
 	}
 
 	void AnimatorRuntime::RebuildSlots() {
+		m_ClipsResolved = false;
+		m_HasStates = false;
 		m_HasBlendTrees = false;
 		m_HasModelClips = false;
 		uint32_t total = 0;
 		for (Layer& layer : m_Layers) {
+			m_HasStates |= !layer.Graph->States.empty();
 			layer.Slots.clear();
 			layer.Slots.reserve(layer.Graph->States.size());
 			for (const AnimatorState& state : layer.Graph->States) {
@@ -225,6 +229,8 @@ namespace Funke {
 	}
 
 	bool AnimatorRuntime::Sync(const AnimatorComponent& component) {
+		if (!component.Controller && component.Clip && !m_ControllerGuid && m_ClipGuid == component.Clip
+			&& m_ClipsResolved && m_ClipRevision == AnimationClipLibrary::GetRevision()) return m_HasStates;
 		std::shared_ptr<const AnimatorController> controller;
 		if (component.Controller != 0) {
 			controller = AnimatorControllerLibrary::Get(component.Controller);
@@ -262,9 +268,11 @@ namespace Funke {
 		}
 		if (m_Layers.empty()) RebuildLayers(nullptr);
 
-		bool anyState = false;
+		// The controller and resolved clips are immutable. Failed loads still use the library's retry timer.
+		const uint64_t revision = AnimationClipLibrary::GetRevision();
+		if (m_ClipsResolved && revision == m_ClipRevision) return m_HasStates;
+		bool resolved = true;
 		for (Layer& layer : m_Layers) {
-			anyState = anyState || !layer.Graph->States.empty();
 			for (size_t i = 0; i < layer.Graph->States.size() && i < layer.Slots.size(); ++i) {
 				const AnimatorState& state = layer.Graph->States[i];
 				const StateSlots slots = layer.Slots[i];
@@ -272,7 +280,9 @@ namespace Funke {
 					const size_t slot = slots.Begin + m;
 					// Model clip slots are resolved against the rig by SyncRig.
 					if (!m_SlotModelName[slot].empty()) continue;
-					std::shared_ptr<const AnimationClip> clip = AnimationClipLibrary::Get(SlotClipGuid(state, m));
+					const uint64_t guid = SlotClipGuid(state, m);
+					std::shared_ptr<const AnimationClip> clip = AnimationClipLibrary::Get(guid);
+					if (guid && !clip) resolved = false;
 					if (clip != m_SlotClips[slot]) {
 						m_SlotClips[slot] = std::move(clip);
 						m_BindingsDirty = true;
@@ -284,7 +294,9 @@ namespace Funke {
 			}
 		}
 		UpdateClipInfos();
-		return anyState;
+		m_ClipRevision = revision;
+		m_ClipsResolved = resolved;
+		return m_HasStates;
 	}
 
 	// ── Per-frame values ─────────────────────────────────────────────
@@ -634,7 +646,7 @@ namespace Funke {
 		}
 	}
 
-	void AnimatorRuntime::ReportLayerProblems(Entity owner) {
+	void AnimatorRuntime::ReportLayerProblems(Entity owner, Detail::AnimationBindingIndex& index) {
 		if (!m_Controller || m_Controller->Layers.empty()) return;
 		std::vector<std::string> problems;
 		if (m_Controller->Layers.size() > static_cast<size_t>(k_MaxAnimatorLayers)) {
@@ -653,7 +665,7 @@ namespace Funke {
 				}
 			}
 			for (const std::string& path : settings.Mask.Paths) {
-				if (!ResolveAnimationPath(owner, path).IsValid()) problems.push_back(where + "mask path '" + path + "' matches no child entity");
+				if (!index.ResolvePath(owner, path).IsValid()) problems.push_back(where + "mask path '" + path + "' matches no child entity");
 			}
 #if FUNKE_WITH_3D
 			if (m_RigData) {
@@ -672,6 +684,7 @@ namespace Funke {
 	// ── Bindings ─────────────────────────────────────────────────────
 
 	void AnimatorRuntime::Rebind(Scene& scene, Entity owner) {
+		Detail::AnimationBindingIndex index;
 		m_Targets.Clear();
 		m_Bindings.assign(m_SlotClips.size(), {});
 		m_BindingErrors.clear();
@@ -683,7 +696,7 @@ namespace Funke {
 				const AnimationTrack& track = clip->Tracks[t];
 				std::string error;
 				int channel = -1;
-				const int target = m_Targets.Resolve(scene, owner, track, channel, error);
+				const int target = m_Targets.Resolve(scene, owner, track, channel, error, &index);
 				if (target < 0) {
 					const std::string where = (track.Path.empty() ? std::string{} : track.Path + ": ") + track.Component + "." + track.Property;
 					m_BindingErrors.push_back(where + " - " + error);
@@ -752,19 +765,45 @@ namespace Funke {
 			layer.TargetMask.clear();
 			if (!layer.Settings || layer.Settings->Mask.Paths.empty()) continue;
 			layer.TargetMask.assign(targetCount, 0);
+			bool ownerOnly = false;
+			std::unordered_set<EntityHandle> roots;
 			for (const std::string& path : layer.Settings->Mask.Paths) {
-				const Entity root = ResolveAnimationPath(owner, path);
-				if (!root.IsValid()) continue;
-				for (size_t t = 0; t < targetCount; ++t) {
-					const EntityHandle entity = m_Targets.GetTargets()[t].EntityId;
-					if (path.empty() ? entity == root.GetHandle() : IsSelfOrDescendant(scene, entity, root.GetHandle())) layer.TargetMask[t] = 1;
+				if (path.empty()) { ownerOnly = true; continue; }
+				const Entity root = index.ResolvePath(owner, path);
+				if (root.IsValid()) roots.insert(root.GetHandle());
+			}
+			for (size_t t = 0; t < targetCount; ++t) {
+				const EntityHandle entity = m_Targets.GetTargets()[t].EntityId;
+				if (ownerOnly && entity == owner.GetHandle()) layer.TargetMask[t] = 1;
+				if (roots.empty() || !scene.IsValid(entity)) continue;
+				for (Entity current = scene.GetEntity(entity); current.IsValid(); current = current.GetParent()) {
+					if (roots.contains(current.GetHandle())) {
+						layer.TargetMask[t] = 1;
+						break;
+					}
 				}
 			}
 		}
 
 		if (m_HasBlendTrees) ReportBlendTreeProblems(owner.GetName());
 		ReportModelClipProblems(owner.GetName());
-		ReportLayerProblems(owner);
+		ReportLayerProblems(owner, index);
+		// A standalone clip driving one transform property needs no cross-layer accumulators.
+		m_DirectTransform = m_ControllerGuid == 0 && targetCount == 1 && m_Targets.GetTargets()[0].IsTransform
+			&& m_Targets.GetRotation(0) == RotationProperty::None && m_SlotClips.size() == 1 && m_SlotClips[0];
+		if (m_DirectTransform) {
+			uint32_t channels = 0;
+			for (size_t t = 0; t < m_Bindings[0].size(); ++t) {
+				const auto& binding = m_Bindings[0][t];
+				if (binding.Target != 0 || binding.Channel < 0 || binding.Channel > 3 || (channels & (1u << binding.Channel))
+					|| m_SlotClips[0]->Tracks[t].IsDiscrete()) {
+					m_DirectTransform = false;
+					break;
+				}
+				channels |= 1u << binding.Channel;
+				m_DirectChannels[t] = static_cast<uint8_t>(binding.Channel);
+			}
+		}
 		m_Accumulators.assign(targetCount, {});
 		m_RegistryGeneration = SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration();
 		m_BoundOwner = owner.GetHandle();
@@ -782,6 +821,16 @@ namespace Funke {
 
 	void AnimatorRuntime::Update(Scene& scene, Entity owner, float dt, bool fireEvents, bool writePose, float playbackSeconds) {
 		if (!m_Controller) return;
+		// Standalone transform clips have one unit-speed state and no graph transitions.
+		// Keep playback windows current even on frames when culling skips the pose.
+		if (m_DirectTransform && !m_BindingsDirty && m_BoundOwner == owner.GetHandle()
+			&& !m_Machine.IsInTransition() && m_Machine.GetCurrentState() == 0 && m_Machine.IsInitialized()
+			&& m_RegistryGeneration == SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration()) {
+			m_Machine.AdvanceCurrent(dt);
+			if (writePose) WriteDirectTransform(scene);
+			if (fireEvents && !m_SlotClips[0]->Events.empty()) FireEvents(scene, owner);
+			return;
+		}
 		// Model clip lengths (and so exit times) need the rig before the clocks advance.
 		SyncRig(scene, owner);
 		// Clock rates and layer weights follow the parameters the scripts set since the last frame.
@@ -789,10 +838,28 @@ namespace Funke {
 		if (m_HasBlendTrees) RefreshBlendTrees();
 		const float fadeBefore = m_Machine.IsInTransition() ? m_Machine.GetTransitionProgress() : 0.0f;
 		// The base layer first: a trigger it consumes is gone for the layers above.
-		for (Layer& layer : m_Layers) MachineOf(layer).Update(*layer.Graph, layer.Infos, dt);
+		for (Layer& layer : m_Layers) MachineOf(layer).UpdateInternal(*layer.Graph, layer.Infos, dt, &layer.Transitions);
 		QueueRootMotion(scene, fadeBefore, playbackSeconds < 0.0f ? std::abs(dt) : playbackSeconds);
 		if (writePose) Apply(scene, owner);
 		if (fireEvents) FireEvents(scene, owner);
+	}
+
+	void AnimatorRuntime::WriteDirectTransform(Scene& scene) {
+		const auto& clip = *m_SlotClips[0];
+		const float time = AnimatorStateMachine::ToClipTime(m_Machine.m_Current.Time, { clip.Length, clip.Loop });
+		PropertyValue value;
+		if (!m_Targets.Read(scene, 0, value)) {
+			m_BindingsDirty = true;
+			return;
+		}
+		for (size_t t = 0; t < clip.Tracks.size(); ++t) {
+			const int channel = m_DirectChannels[t];
+			const float present = ReadAnimationChannel(value, channel);
+			const float sample = clip.Tracks[t].Curve.Evaluate(time);
+			// Match the full-weight blend in WritePose, including float rounding.
+			WriteAnimationChannel(value, channel, present + (sample - present));
+		}
+		if (!m_Targets.Write(scene, 0, value)) m_BindingsDirty = true;
 	}
 
 	void AnimatorRuntime::Apply(Scene& scene, Entity owner) {
@@ -801,6 +868,10 @@ namespace Funke {
 		if (m_Layers.empty()) RebuildLayers(nullptr);
 		SyncRig(scene, owner);
 		EnsureBindings(scene, owner);
+		if (m_DirectTransform && !m_Machine.IsInTransition() && m_Machine.GetCurrentState() == 0) {
+			WriteDirectTransform(scene);
+			return;
+		}
 		RefreshLayerWeights();
 		if (m_HasBlendTrees) RefreshBlendTrees();
 		for (Layer& layer : m_Layers) {

@@ -236,6 +236,29 @@ namespace Funke {
 		}
 	}
 
+	void Scene::RetargetEntityRefRemaps(std::span<const std::pair<uint64_t, uint64_t>> changes) {
+		if (!IsEntityRefRemapActive() || m_EntityRefRemap.empty() || changes.empty()) return;
+		if (changes.size() == 1) {
+			RetargetEntityRefRemap(changes.front().first, changes.front().second);
+			return;
+		}
+
+		// Compose from the end so a target follows only later changes, just like sequential re-keys.
+		std::unordered_map<uint64_t, uint64_t> destinations;
+		destinations.reserve(changes.size());
+		for (auto it = changes.rbegin(); it != changes.rend(); ++it) {
+			const auto [from, to] = *it;
+			if (!from || !to || from == to) continue;
+			const auto later = destinations.find(to);
+			const uint64_t finalId = later == destinations.end() ? to : later->second;
+			destinations.insert_or_assign(from, finalId);
+		}
+		for (auto& [source, target] : m_EntityRefRemap) {
+			const auto found = destinations.find(target);
+			if (found != destinations.end()) target = found->second;
+		}
+	}
+
 	uint64_t Scene::TranslateEntityRef(uint64_t id) const {
 		if (m_EntityRefRemapDepth == 0 || id == 0) {
 			return id;

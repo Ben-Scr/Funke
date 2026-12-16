@@ -37,6 +37,14 @@ sealed class RoslynSession
     readonly Dictionary<string, (DateTime Stamp, long Length, SyntaxTree Tree)> m_Trees = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
     CSharpCompilation? m_Compilation;
     GeneratorDriver? m_Driver;
+    // The engine's own FNK analyzer. Other analyzers only add diagnostics the full build reports; this one is
+    // cheap and its warnings are the point of a hot-reload compile, so it runs here too.
+    const string k_FunkeAnalyzerFileName = "Funke-ScriptCore.Analyzers.dll";
+    ImmutableArray<DiagnosticAnalyzer> m_FunkeAnalyzers = ImmutableArray<DiagnosticAnalyzer>.Empty;
+    AnalyzerOptions? m_AnalyzerOptions;
+    // FNK results per unchanged syntax tree (GetTree keeps the instance while the file is unchanged), so a one-file
+    // edit analyzes one file. Cross-file effects can go stale until that file changes; the full build re-runs all.
+    readonly Dictionary<SyntaxTree, ImmutableArray<Diagnostic>> m_FunkeDiagnostics = new();
 
     public RoslynSession(ProjectEvaluation evaluation)
     {
@@ -76,10 +84,19 @@ sealed class RoslynSession
             string? loadError = null;
             reference.AnalyzerLoadFailed += (_, e) => loadError ??= e.Message;
             generators.AddRange(reference.GetGenerators(LanguageNames.CSharp));
+            if (string.Equals(Path.GetFileName(analyzerPath), k_FunkeAnalyzerFileName, StringComparison.OrdinalIgnoreCase))
+            {
+                m_FunkeAnalyzers = m_FunkeAnalyzers.AddRange(reference.GetAnalyzers(LanguageNames.CSharp));
+            }
             if (loadError != null)
             {
                 throw new FallbackException($"could not load analyzer '{Path.GetFileName(analyzerPath)}': {loadError}");
             }
+        }
+        if (m_FunkeAnalyzers.Length > 0)
+        {
+            var analyzerTexts = m_Arguments.AdditionalFiles.Select(f => (AdditionalText)new FileAdditionalText(f.Path)).ToImmutableArray();
+            m_AnalyzerOptions = new AnalyzerOptions(analyzerTexts, new GeneratorOptionsProvider(config));
         }
         if (generators.Count > 0)
         {
@@ -172,6 +189,10 @@ sealed class RoslynSession
             sourceLinkStream: sourceLink,
             embeddedTexts: GetEmbeddedTexts());
         diagnostics.AddRange(result.Diagnostics);
+        if (result.Success && m_FunkeAnalyzers.Length > 0)
+        {
+            diagnostics.AddRange(RunFunkeAnalyzers(compilation));
+        }
 
         var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
         int warnings = diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning);
@@ -202,6 +223,36 @@ sealed class RoslynSession
             WriteAtomically(Path.Combine(Path.GetDirectoryName(outputPath)!, Path.GetFileName(m_Arguments.DocumentationPath)), xmlStream);
         }
         return new CompileResponse { Status = "compiled", Warnings = warnings, Diagnostics = diagnosticText };
+    }
+
+    List<Diagnostic> RunFunkeAnalyzers(Compilation compilation)
+    {
+        var reported = new List<Diagnostic>();
+        try
+        {
+            var withAnalyzers = compilation.WithAnalyzers(m_FunkeAnalyzers, m_AnalyzerOptions);
+            var current = new HashSet<SyntaxTree>(m_Compilation!.SyntaxTrees);
+            foreach (SyntaxTree tree in m_Compilation.SyntaxTrees)
+            {
+                if (!m_FunkeDiagnostics.TryGetValue(tree, out var cached))
+                {
+                    var model = compilation.GetSemanticModel(tree);
+                    cached = withAnalyzers.GetAnalyzerSyntaxDiagnosticsAsync(tree, CancellationToken.None).GetAwaiter().GetResult()
+                        .AddRange(withAnalyzers.GetAnalyzerSemanticDiagnosticsAsync(model, null, CancellationToken.None).GetAwaiter().GetResult());
+                    m_FunkeDiagnostics[tree] = cached;
+                }
+                reported.AddRange(cached);
+            }
+            foreach (SyntaxTree stale in m_FunkeDiagnostics.Keys.Where(tree => !current.Contains(tree)).ToList())
+            {
+                m_FunkeDiagnostics.Remove(stale);
+            }
+        }
+        catch (Exception)
+        {
+            // A broken analyzer must never block a reload; the full build still runs it and reports why.
+        }
+        return reported;
     }
 
     SyntaxTree GetTree(string path, bool forceRead = false)
@@ -352,8 +403,15 @@ sealed class GeneratorAssemblyLoader : IAnalyzerAssemblyLoader
         public Assembly Load(string fullPath)
         {
             Add(fullPath);
-            return m_Loaded.GetOrAdd(fullPath, LoadFromAssemblyPath);
+            return m_Loaded.GetOrAdd(fullPath, LoadWithoutLock);
         }
+
+        // The engine refreshes Funke-ScriptCore.Analyzers.dll in Packages/ while the editor runs; a path load
+        // would lock it for the life of the process. Other analyzers keep the path load (their dependencies resolve next to them).
+        Assembly LoadWithoutLock(string path) =>
+            string.Equals(System.IO.Path.GetFileName(path), "Funke-ScriptCore.Analyzers.dll", StringComparison.OrdinalIgnoreCase)
+                ? LoadFromStream(new MemoryStream(File.ReadAllBytes(path)))
+                : LoadFromAssemblyPath(path);
 
         protected override Assembly? Load(AssemblyName name)
         {
@@ -363,7 +421,7 @@ sealed class GeneratorAssemblyLoader : IAnalyzerAssemblyLoader
             }
             if (name.Name != null && m_PathsByName.TryGetValue(name.Name, out string? path))
             {
-                return m_Loaded.GetOrAdd(path, LoadFromAssemblyPath);
+                return m_Loaded.GetOrAdd(path, LoadWithoutLock);
             }
             // Framework assemblies come from the default context; anything else Roslyn's own context resolves.
             return name.Name != null && name.Name.StartsWith("Microsoft.CodeAnalysis", StringComparison.OrdinalIgnoreCase)

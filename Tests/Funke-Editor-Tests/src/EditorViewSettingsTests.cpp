@@ -14,6 +14,7 @@ TEST_CASE("View rendering preferences round-trip without persisting project shad
 	settings.Rendering.SceneEffects = false;
 	settings.Rendering.DisabledShaders = { 42, 109 };
 	settings.ShowUI = false;
+	settings.ShowScreenUIInPlay = true;
 	settings.ShowGrid = false;
 	const auto restored = EditorViewSettings::FromJson(settings.ToJson());
 	CHECK(restored.Rendering.DisabledShaders.empty());
@@ -28,9 +29,24 @@ TEST_CASE("Missing or malformed view preference fields preserve authored renderi
 	value.AddMember("Lighting", Json::Value(std::string("false")));
 	value.AddMember("Shadows", Json::Value(false));
 	value.AddMember("ShowUI", Json::Value(0.0));
+	value.AddMember("ShowScreenUIInPlay", Json::Value(1.0));
 	auto expected = EditorViewSettings{};
 	expected.Rendering.Shadows = false;
 	CHECK(EditorViewSettings::FromJson(value) == expected);
+}
+
+TEST_CASE("3D Editor View keeps screen menus out of Play mode unless requested") {
+	EditorViewSettings settings;
+	CHECK(settings.ShowUI);
+	CHECK(settings.ShouldDrawScreenUI(false, false));
+	CHECK(settings.ShouldDrawScreenUI(false, true));
+	CHECK(settings.ShouldDrawScreenUI(true, false));
+	CHECK_FALSE(settings.ShouldDrawScreenUI(true, true));
+	settings.ShowScreenUIInPlay = true;
+	CHECK(settings.ShouldDrawScreenUI(true, true));
+	settings.ShowUI = false;
+	CHECK_FALSE(settings.ShouldDrawScreenUI(true, true));
+	CHECK_FALSE(settings.ShouldDrawScreenUI(false, false));
 }
 
 TEST_CASE("Shader exclusions and dimension-specific settings stay independent") {

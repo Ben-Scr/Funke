@@ -550,3 +550,28 @@ TEST_CASE("A package with a C# layer needs the C# scripting module") {
 		== std::vector<std::string>{ "Game.Managed" });
 	CHECK(FindModuleDependents(available, { "Game.Native" }, "Funke.Scripting.CSharp").empty());
 }
+
+TEST_CASE("Batch module queries match single roots across cycles, missing edges and shadowed names") {
+	auto base = Manifest("Game.Base", "1.0.0", { { "Game.Left" } });
+	base.Modules = { "Funke.3D", "Funke.3D" };
+	auto other = Manifest("Game.Base", "2.0.0");
+	other.Modules = { "Funke.2D" };
+	auto left = Manifest("Game.Left", "1.0.0", { { "Game.Base" }, { "Game.Missing" } });
+	left.Modules = { "Funke.Physics3D" };
+	const auto right = Manifest("Game.Right", "1.0.0", { { "Game.Base" } });
+	const auto top = Manifest("Game.Top", "1.0.0", { { "Game.Left" }, { "Game.Right" } });
+	const std::vector<PackageManifest> available{ base, other, left, right, top };
+	const std::vector<std::string> installed{ "Game.Top", "Game.Missing", "Game.Base", "Game.Top" };
+	const std::vector<std::string> expected{ "Game.Top", "Game.Base", "Game.Top" };
+	CHECK(FindModuleDependents(available, installed, "Funke.3D") == expected);
+	CHECK(FindModuleDependents(available, installed, "Funke.2D").empty());
+	const auto batch = CollectPackageModules(available);
+	CHECK_FALSE(batch.contains("Game.Missing"));
+	for (const auto& manifest : available) {
+		auto single = CollectRequiredModules(available, manifest.Name);
+		auto modules = batch.at(manifest.Name);
+		std::sort(single.begin(), single.end());
+		std::sort(modules.begin(), modules.end());
+		CHECK(modules == single);
+	}
+}

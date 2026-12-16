@@ -729,7 +729,7 @@ The `Funke.Native` structs are views of built-in component storage. Use them wit
 
 | Struct | Component | Notes |
 |---|---|---|
-| `NativeTransform2D` | Transform 2D | |
+| `NativeTransform2D` | Transform 2D | `Position`, `Rotation` (degrees), `Scale` are world values, `Local*` are relative to the parent, as on `Transform2D`. A write keeps the parent relation that the row's world and local values describe (the last transform update plus writes through the view); a write right after another API changed only the local values, or while the parent moved this frame, uses the parent pose of the last update. With a local scale axis of 0 the parent's scale on that axis counts as 1. Roots write both fields unchanged. Same in Bolt. |
 | `NativeSpriteRenderer` | Sprite Renderer | Sprite slice name stays on `SpriteRenderer`. |
 | `NativeMeshRenderer2D` | Mesh Renderer 2D | All settings. `Mesh` is a `Mesh2D.ID`, `Texture` an asset GUID. See [Mesh Renderer 2D](../Engine-Core/Mesh-Renderer-2D.md). |
 | `NativeTransform3D` | Transform 3D | `Position`, `Rotation` (Euler degrees), `Scale` are local. `WorldPosition`, `Right`/`Up`/`Forward`, `LossyScale`, `TransformPoint`, `TransformDirection` and `GetWorldMatrix` read the last transform update. `entity.Transform3DRef` / `Transform3DRefReadOnly` for one entity. |
@@ -1091,7 +1091,7 @@ A dictionary field stores its own envelope.
 {"version":1,"kind":"dictionary","leaf":"float","comparer":"ordinal","items":[["","1.25"],["speed","3.5"]]}
 ```
 
-Malformed schemas, invalid scalar values and duplicate keys leave the previous collection intact and produce a diagnostic. Existing simple-list and object-list formats are unchanged; no scene-format migration or project-wide rewrite is needed. As with existing list fields, these collection widgets currently have no Editor Bridge property-edit representation.
+Malformed schemas, invalid scalar values and duplicate keys leave the previous collection intact and produce a diagnostic. Existing simple-list and object-list formats are unchanged; no scene-format migration or project-wide rewrite is needed. Through the [Editor Bridge](../Editor/Editor-Bridge.md), `property.set` writes a whole collection at once: a list as a JSON array (`[3, 1, 4]`, rows of objects for lists of structs), a nested list as an array of arrays, a dictionary as `[[key, value], ...]`; `inspect` returns the same shapes and `schema` reports `type` (`list`, `nestedList`, `dictionary`) and `itemType`.
 
 ## Hot reload
 
@@ -1195,6 +1195,7 @@ Add wrappers to the matching area instead of creating individual files for terra
 
 ## Related pages
 
+* [Script analyzer](Script-Analyzer.md) — the `FNK` warnings for code that compiles but misbehaves in Funke.
 * [ECS](../Engine-Core/ECS.md) — entities and components your scripts work with.
 * [Scenes](../Engine-Core/Scenes.md) — SceneSystems and the play-mode lifecycle.
 * [Assets](../Assets/Assets.md) — referencing textures, audio, and fonts from scripts.

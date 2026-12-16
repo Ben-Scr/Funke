@@ -152,6 +152,17 @@ namespace Funke::Graphemes {
 		return count;
 	}
 
+	size_t BoundaryAt(std::string_view text, size_t index) {
+		if (index == 0) return 0;
+		size_t result = text.size();
+		Walk(text, 0, [&](size_t offset, bool breaks) {
+			if (!breaks || offset == 0 || --index != 0) return true;
+			result = offset;
+			return false;
+		});
+		return result;
+	}
+
 	void Boundaries(std::string_view text, std::vector<uint32_t>& out) {
 		out.clear();
 		Walk(text, 0, [&](size_t offset, bool breaks) {

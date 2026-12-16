@@ -520,7 +520,7 @@ namespace Funke {
 
 			BodyRecord& record = it->second;
 			record.Desc.Revision = desc.Revision;
-			if (Near(record.LastWorld, world) || (record.Presented && Near(record.PresentedWorld, world))) {
+			if (SamePose(record.LastWorld, world) || (record.Presented && SamePose(record.PresentedWorld, world))) {
 				if (record.KinematicMoving) {
 					bodies.SetLinearAndAngularVelocity(record.Id, JPH::Vec3::sZero(), JPH::Vec3::sZero());
 					record.KinematicMoving = false;
@@ -528,6 +528,7 @@ namespace Funke {
 				continue;
 			}
 			// Moved by a script, the inspector or a parent: follow the Transform3D.
+			++SyncStats.ExternalPoseChanges;
 			const Pose pose = DecomposePose(world);
 			if (record.Motion == JPH::EMotionType::Kinematic && dt > 0.0f) {
 				bodies.MoveKinematic(record.Id, ToJolt(pose.Position), ToJolt(pose.Rotation), dt);
@@ -678,7 +679,10 @@ namespace Funke {
 			auto* transform = registry.try_get<Transform3DComponent>(owner);
 			if (!transform) continue;
 			// A script moved it since the last step: show that, don't blend over it.
-			if (!Near(record.LastWorld, transform->WorldMatrix) && !(record.Presented && Near(record.PresentedWorld, transform->WorldMatrix))) continue;
+			if (!SamePose(record.LastWorld, transform->WorldMatrix) && !(record.Presented && SamePose(record.PresentedWorld, transform->WorldMatrix))) {
+				++SyncStats.PresentSkips;
+				continue;
+			}
 			if (!record.WasActive && SettledRootPose(registry, owner, *transform, record)) continue;
 			// Non-interpolating children must keep their physics pose while an ancestor interpolates.
 			QueuePoseUpdate(registry, owner, record);

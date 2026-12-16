@@ -33,6 +33,47 @@ Each run writes report.json, states, screenshots and logs to a unique output fol
 Requires a matching Editor/SDK and the project's managed build prerequisites.
 Exit 0 means every step passed; 1 means failed/blocked; 2 means invalid arguments.
 See Documentation/Editor/Testing.md for typed assertions and bounded waitUntil steps.)", &RunTest },
+			Command{ "api", "Look up the C# scripting API: types, members, exact signatures",
+R"(funke api search <text> [--kind <kind>] [--limit <n>] [--json]
+funke api show <Type | Type.Member> [--no-inherited] [--json]
+
+Offline reference of the C# scripting API (Funke-ScriptCore), read from Funke-ScriptCore.api.json next
+to funke. Needs no editor and no project. Use it before calling an API you have not seen in this
+project: a name that is not listed does not exist.
+
+  search   Every word must match a name, signature or doc summary (case-insensitive); `Type.Member`
+           matches the qualified name. Best matches first.
+  show     One type: its declaration, docs and every public and protected member with its signature,
+           then the members it inherits. Enums list their values. `Type.Member` shows only that
+           member (all overloads) with parameter docs.
+
+  --kind <kind>    type, class, struct, interface, enum, delegate, method, property, field, event,
+                   constructor, operator or value (search only)
+  --limit <n>      Results to print (default 25, 0 = all)
+  --no-inherited   Leave out members of base types (show only)
+  --index <file>   Read this index instead of the installed one
+  --json           Machine-readable result
+
+Packages (Funke.Tween, ...) are not part of this index; read their sources under Packages/.
+Exit 0 means something was found; 1 nothing matched or the index is missing; 2 invalid arguments.)", &RunApi },
+
+			Command{ "schema", "Print the JSON Schema of a file format: test suites, input scripts, ...",
+R"(funke schema list [--json]
+funke schema <kind> [--output <file>]
+
+JSON Schemas (draft 2020-12) for the JSON files you write by hand. Validate a file against its
+schema before running it: unknown keys and wrong shapes are otherwise ignored or fail late.
+
+  test-suite     `funke test <suite.json>`
+  input-script   `funke run --input-script`, `funke editor input`, the input step of a test suite
+  editor-apply   `funke editor apply --file <batch.json>`
+  material       .material assets (standard PBR fields and custom shader properties)
+
+  --output <file>   Write the schema to a file instead of stdout
+
+Component and script property shapes are not static; query them from the open editor with
+`funke editor schema --component <type>`.)", &RunSchema },
+
 			Command{ "create", "Create a new project",
 R"(funke create <Name> [options]
 
@@ -44,7 +85,8 @@ scripts once and adds the project to the Launcher's project list.
   --format json|binary  Scene/prefab format on disk (default: json)
   --no-git              Skip `git init` and .gitignore
   --no-compile          Skip the initial `dotnet build` of the scripts
-  --no-register         Do not add the project to the Launcher list)", &RunCreate },
+  --no-register         Do not add the project to the Launcher list
+  --no-agent-files      Do not write AGENTS.md (the guide for AI coding agents))", &RunCreate },
 
 			Command{ "info", "Show project settings, scenes, build profiles and packages",
 R"(funke info [--project <dir>] [--json])", &RunInfo },
@@ -222,6 +264,8 @@ editor reload it when it notices the change.)", &RunPrefab },
 			Command{ "package", "Add, remove and list packages and engine modules",
 R"(funke package list [--json]                packages plus the engine modules
 funke package add <name | path | git-url | nuget:Id[@version] | module>
+                                           a name that is not on disk is downloaded from the package
+                                           registry with its dependencies (checksum-verified; --json)
 funke package remove <name | module> [--delete]     --delete also removes Packages/<name>/
                                            modules: Funke.2D, Funke.3D, Funke.Physics2D, Funke.Physics3D,
                                            Funke.Scripting.CSharp, Funke.Scripting.Bolt (a script language

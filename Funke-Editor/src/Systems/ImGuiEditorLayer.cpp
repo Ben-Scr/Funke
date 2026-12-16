@@ -1,6 +1,7 @@
 #include "Systems/ImGuiEditorLayer.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Core/Application.hpp"
+#include "Core/Time.hpp"
 #include "Core/Window.hpp"
 #include "Editor/ApplicationEditorAccess.hpp"
 #include "Editor/EditorPreferences.hpp"
@@ -338,7 +339,13 @@ namespace Funke {
 			m_RecoveryAccumulator += dt;
 			if (m_RecoveryAccumulator >= k_RecoveryIntervalSeconds) {
 				m_RecoveryAccumulator = 0.0f;
-				SceneRecovery::SnapshotDirtyScenes();
+				const SceneRecovery::SnapshotResult snapshot = SceneRecovery::SnapshotDirtyScenes();
+				// Warn once per failure streak, not every interval.
+				if (snapshot.HasFailures() && !m_RecoverySnapshotFailing)
+					FNK_WARN_TAG("SceneRecovery", "No recovery copy could be written for {} scene(s): {}", snapshot.Failed.size(), snapshot.Error);
+				else if (!snapshot.HasFailures() && m_RecoverySnapshotFailing && !snapshot.Saved.empty())
+					FNK_INFO_TAG("SceneRecovery", "Recovery copies are written again.");
+				if (snapshot.HasFailures() || !snapshot.Saved.empty()) m_RecoverySnapshotFailing = snapshot.HasFailures();
 			}
 		}
 		// MUST precede RunPrefabAutoSaveTick: if the prefab file was deleted, exit edit mode first so auto-save doesn't recreate it at a stale path.
@@ -515,7 +522,7 @@ namespace Funke {
 				RebuildSelectionSet();
 			}
 		}
-		UpdateEditorCameraFocus(dt);
+		UpdateEditorCameraFocus(Time::GetDeltaTimeUnscaled());
 		const bool hasShortcutFocus = HasEntityShortcutFocus();
 		const ImGuiIO& io = ImGui::GetIO();
 		// Shortcut handlers use the context scene so they work on prefab entities in prefab-edit mode.
@@ -525,7 +532,12 @@ namespace Funke {
 
 		if (!io.WantTextInput && !ImGui::IsAnyItemActive()
 			&& ImGui::IsKeyChordPressed(ImGuiKey_F) && hasShortcutFocus && hasEntitySelection) {
-			FocusSelectedEntity(shortcutScene);
+			if (!m_IsEditorViewActive) {
+				m_FocusEditorViewOnSelection = true;
+			}
+			else {
+				FocusSelectedEntity(shortcutScene);
+			}
 		}
 
 		if (!hasShortcutFocus) {

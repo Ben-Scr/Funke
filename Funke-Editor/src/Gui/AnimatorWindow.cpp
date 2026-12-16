@@ -354,15 +354,15 @@ namespace Funke {
 		const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
 		if (len < 1.0f) return false;
 		dir = Mul(dir, 1.0f / len);
-		const bool reverse = std::any_of(Graph().Transitions.begin(), Graph().Transitions.end(),
-			[&](const AnimatorTransition& o) { return o.From == t.To && o.To == t.From; });
+		const bool reverse = m_TransitionPairs.HasReverse(static_cast<size_t>(transition));
 		const ImVec2 shift = Mul(ImVec2(-dir.y, dir.x), reverse ? ImGui::GetFontSize() * 0.35f * m_Zoom : 0.0f);
 		outFrom = Add(RectEdgePoint(Sub(fromCenter, half), Add(fromCenter, half), toCenter), shift);
 		outTo = Add(RectEdgePoint(Sub(toCenter, half), Add(toCenter, half), fromCenter), shift);
 		return true;
 	}
 
-	int AnimatorWindow::HitTransition(const ImVec2& point) const {
+	int AnimatorWindow::HitTransition(const ImVec2& point) {
+		m_TransitionPairs.Update(Graph().Transitions);
 		const float tolerance = std::max(6.0f, ImGui::GetFontSize() * 0.45f);
 		int best = -1;
 		float bestDistance = tolerance;
@@ -671,7 +671,8 @@ namespace Funke {
 				WithAlpha(EditorTheme::Colors::Warning(), 0.8f), 2.0f);
 		}
 
-		// Transitions; a pair in both directions is drawn side by side.
+		// Draw transitions in both directions side by side.
+		m_TransitionPairs.Update(Graph().Transitions);
 		for (size_t i = 0; i < Graph().Transitions.size(); ++i) {
 			const AnimatorTransition& t = Graph().Transitions[i];
 			ImVec2 a, b;

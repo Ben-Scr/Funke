@@ -365,3 +365,60 @@ TEST_CASE("Prefab payload detection rejects envelopes without an entity tree")
 	REQUIRE(Json::TryParse(R"({ "name": "Loose", "Transform2D": {} })", bareEntity));
 	CHECK_FALSE(SceneSerializer::HasPrefabEntityPayload(bareEntity));
 }
+
+TEST_CASE("Batch prefab re-keys match sequential retargeting for aliases and reused IDs") {
+	auto reference = Scene::CreateDetachedScene("Reference");
+	auto batch = Scene::CreateDetachedScene("Batch");
+	const std::vector<std::pair<uint64_t, uint64_t>> changes = {
+		{ 10, 20 }, { 20, 30 }, { 40, 10 }, { 30, 50 }, { 10, 60 },
+		{ 50, 50 }, { 50, 0 }, { 0, 60 }, { 70, 80 }, { 80, 70 }
+	};
+	{
+		Scene::EntityRefRemapScope outer(*batch);
+		Scene::EntityRefRemapScope single(*reference);
+		for (uint64_t id = 1; id <= 100; ++id) {
+			const auto target = (id % 10 + 1) * 10;
+			batch->RegisterEntityRefRemap(1000 + id, target);
+			reference->RegisterEntityRefRemap(1000 + id, target);
+		}
+		{
+			Scene::EntityRefRemapScope inner(*batch);
+			batch->RetargetEntityRefRemaps(changes);
+			for (const auto& [from, to] : changes) reference->RetargetEntityRefRemap(from, to);
+		}
+		for (uint64_t id = 1; id <= 100; ++id) {
+			CHECK(batch->TranslateEntityRef(1000 + id) == reference->TranslateEntityRef(1000 + id));
+		}
+		CHECK(batch->TranslateEntityRef(10) == 10);
+		batch->RetargetEntityRefRemaps(std::span(changes).first(0));
+		CHECK(batch->TranslateEntityRef(1010) == 50);
+		const std::pair<uint64_t, uint64_t> one[] = { { 70, 80 } };
+		batch->RetargetEntityRefRemaps(one);
+		CHECK(batch->TranslateEntityRef(1006) == 80);
+	}
+	CHECK(batch->TranslateEntityRef(1010) == 1010);
+}
+
+TEST_CASE("Prefab root lookup stops at the nearest nested instance with the same GUID") {
+	auto scene = Scene::CreateDetachedScene("Nested instances");
+	const auto make = [&](uint64_t source) {
+		auto entity = scene->CreateEntity("Node");
+		scene->SetEntityMetaData(entity.GetHandle(), EntityOrigin::Prefab, AssetGUID(123));
+		entity.GetComponent<PrefabInstanceComponent>().SourceEntityId = source;
+		return entity;
+	};
+	auto outer = make(1);
+	auto child = make(2);
+	auto inner = make(1);
+	auto leaf = make(2);
+	child.SetParent(outer);
+	inner.SetParent(child);
+	leaf.SetParent(inner);
+	CHECK(SceneSerializer::IsPrefabInstanceRoot(*scene, outer.GetHandle()));
+	CHECK_FALSE(SceneSerializer::IsPrefabInstanceRoot(*scene, child.GetHandle()));
+	CHECK(SceneSerializer::IsPrefabInstanceRoot(*scene, inner.GetHandle()));
+	CHECK(SceneSerializer::GetPrefabInstanceRoot(*scene, leaf.GetHandle()) == inner.GetHandle());
+	CHECK(SceneSerializer::GetPrefabInstanceRoot(*scene, child.GetHandle()) == outer.GetHandle());
+	inner.GetComponent<PrefabInstanceComponent>().SourceEntityId = 0;
+	CHECK(SceneSerializer::GetPrefabInstanceRoot(*scene, leaf.GetHandle()) == outer.GetHandle());
+}

@@ -1,6 +1,7 @@
 #include "pch.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectTooling.hpp"
+#include "Project/FileCopyBatch.hpp"
 #if FUNKE_WITH_SCRIPTING
 #include "Scripting/ScriptLanguageHost.hpp"
 #endif
@@ -115,16 +116,16 @@ namespace Funke {
 				throw std::runtime_error("Template '" + projectTemplate.Id + "' has no Assets folder");
 			}
 
+			FileCopyBatch copies;
 			for (auto it = std::filesystem::recursive_directory_iterator(sourceRoot, ec);
 				!ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-				const std::filesystem::path relative = std::filesystem::relative(it->path(), sourceRoot, ec);
-				if (ec) break;
+				const auto relative = it->path().lexically_relative(sourceRoot);
 				const std::filesystem::path destination = destinationRoot / relative;
 				if (it->is_directory(ec)) {
 					std::filesystem::create_directories(destination, ec);
+					if (ec) break;
 					continue;
 				}
-				std::filesystem::create_directories(destination.parent_path(), ec);
 
 				const std::string sourcePath = Path::ToUtf8(it->path());
 				const std::string destinationPath = Path::ToUtf8(destination);
@@ -136,10 +137,12 @@ namespace Funke {
 					// Templates saved from binary-format projects carry binary scenes; those have no placeholders.
 					std::string parseError;
 					Json::Value sceneRoot;
-					const bool parsed = SceneSerializerStorage::IsBinaryData(File::ReadAllBytes(sourcePath))
-						? SceneSerializerStorage::ReadRootFromFile(sourcePath, sceneRoot, &parseError)
-						: Json::TryParse(ProjectTemplates::ExpandPlaceholders(File::ReadAllText(sourcePath), project.Name),
-							sceneRoot, &parseError);
+					const auto bytes = File::ReadAllBytes(sourcePath);
+					const auto text = bytes.empty() ? std::string_view{} :
+						std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+					const bool parsed = !SceneSerializerStorage::IsBinaryData(bytes) && text.find("{{") != std::string_view::npos
+						? Json::TryParse(ProjectTemplates::ExpandPlaceholders(text, project.Name), sceneRoot, &parseError)
+						: SceneSerializerStorage::ReadRootFromBytes(bytes, sceneRoot, &parseError);
 					if (!parsed || !SceneSerializerStorage::WriteRootToFile(destinationPath, sceneRoot, sceneFormat)) {
 						throw std::runtime_error("Could not write template scene '" + destinationPath + "': " + parseError);
 					}
@@ -147,34 +150,27 @@ namespace Funke {
 				}
 
 				const std::string text = IsTemplateTextFile(extension) ? File::ReadAllText(sourcePath) : std::string{};
-				const std::string expanded = text.empty() ? text : ProjectTemplates::ExpandPlaceholders(text, project.Name);
-				if (expanded != text) {
+				if (text.find("{{ProjectName}}") != std::string::npos || text.find("{{ProjectIdentifier}}") != std::string::npos) {
+					const auto expanded = ProjectTemplates::ExpandPlaceholders(text, project.Name);
 					if (!File::WriteAllText(destinationPath, expanded)) {
 						throw std::runtime_error("Could not write template file: " + destinationPath);
 					}
 				}
 				else {
-					std::filesystem::copy_file(it->path(), destination, std::filesystem::copy_options::overwrite_existing, ec);
-					if (ec) {
-						throw std::runtime_error("Could not copy template file '" + sourcePath + "': " + ec.message());
-					}
+					copies.Add(it->path(), destination);
 				}
 			}
 			if (ec) {
 				throw std::runtime_error("Could not read template '" + projectTemplate.Id + "': " + ec.message());
 			}
+			copies.Flush();
 		}
 
 		// Verbatim copy of an optional template subtree (build profiles, native sources, local packages).
 		void CopyTemplateDirectory(const std::filesystem::path& source, const std::filesystem::path& destination) {
 			std::error_code ec;
 			if (!std::filesystem::is_directory(source, ec)) return;
-			std::filesystem::create_directories(destination, ec);
-			std::filesystem::copy(source, destination,
-				std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
-			if (ec) {
-				throw std::runtime_error("Could not copy template folder '" + Path::ToUtf8(source) + "': " + ec.message());
-			}
+			FileCopyBatch::CopyDirectory(source, destination, std::filesystem::copy_options::overwrite_existing);
 		}
 
 		// Settings saved with the template; name, location and per-user editor state belong to the new project.
@@ -240,8 +236,8 @@ namespace Funke {
 		if (!engineAssets.empty() && Directory::Exists(engineAssets)) {
 			ReportCreateProgress(progressCallback, 0.34f, "Copying Funke assets...");
 			try {
-				std::filesystem::copy(Path::FromUtf8(engineAssets), Path::FromUtf8(project.FunkeAssetsDirectory),
-					std::filesystem::copy_options::recursive | std::filesystem::copy_options::skip_existing);
+				FileCopyBatch::CopyDirectory(Path::FromUtf8(engineAssets), Path::FromUtf8(project.FunkeAssetsDirectory),
+					std::filesystem::copy_options::skip_existing);
 			}
 			catch (const std::exception& ex) {
 				FNK_CORE_WARN_TAG("FunkeProject", "Failed to copy Funke assets from '{}' to '{}': {}",
@@ -362,6 +358,8 @@ namespace Funke {
   <Import Project="Packages/FunkePackages.props" Condition="Exists('Packages/FunkePackages.props')" />
   <!-- Auto-generated on every project save with CustomDefines + active build profile. -->
   <Import Project="Packages/FunkeDefines.props" Condition="Exists('Packages/FunkeDefines.props')" />
+  <!-- FNK script analyzer, shipped with Funke-ScriptCore. -->
+  <Import Project="Packages/Funke-ScriptCore/Funke-ScriptCore.props" Condition="Exists('Packages/Funke-ScriptCore/Funke-ScriptCore.props')" />
 )CS" + existingPackageRefs + R"CS(
 </Project>
 )CS";
@@ -431,6 +429,70 @@ EndGlobal
 		return project;
 	}
 
+	std::string ProjectTooling::BuildAgentGuide(const std::string& projectName) {
+		return "# " + projectName + R"md( - agent guide
+
+This is a [Funke](https://github.com/Ben-Scr/Funke) game project. Funke is not Unity: do not guess API
+names, file formats or commands. Look them up with the `funke` command-line tool, which needs no open
+editor.
+
+## Look up before you write
+
+| Question | Command |
+|---|---|
+| Does this C# type or member exist, and what is its signature? | `funke api search <text>`, `funke api show <Type>` or `<Type.Member>` |
+| What may a test suite, input script, editor batch or `.material` contain? | `funke schema list`, `funke schema <kind>` |
+| Which components and properties does an entity or script have? | `funke editor schema --component <type>`, `funke editor inspect ...` (editor open) |
+| Which packages and engine modules are on? | `funke package list` |
+| What does a command take? | `funke help <command>` |
+
+`funke api` exits with 1 when nothing matches: that name does not exist, so do not call it. Packages
+(`Funke.Tween`, ...) are not in that index; read their sources under `Packages/`.
+
+## Layout
+
+- `project.json`: settings, scenes in the build, packages and modules. `BuildProfiles/`: export settings.
+- `Assets/`: everything the game loads. Scenes (`.scene`), prefabs, C# scripts, shaders (`.wgsl`),
+  materials. Every asset has a `.meta` file with its GUID; references between files are GUIDs.
+  Create missing ones with `funke assets refresh` and never copy a `.meta` to another asset.
+- `Packages/`, `bin/`, `obj/`, `.funke/`: generated. Do not edit.
+
+## Check your work
+
+1. `funke validate` after editing project files by hand: reports what the engine would reject or repair.
+   Script builds also print `FNK` analyzer warnings (Unity names, per-frame lookups, fields the Inspector
+   cannot save, ...): each one is a bug in a Funke game, fix them. Build with `dotnet build <Name>.csproj`
+   (naming the `.csproj`, because the folder also holds `bolt.proj`).
+2. `funke run --seconds 5` compiles the scripts and plays the game; read the warnings and errors it prints.
+3. `funke test <suite.json>` runs a scripted gameplay test with assertions in its own muted editor.
+4. With an editor open on this project: `funke editor play`, `tap`, `key`, `screenshot <file.png>`,
+   `logs --level warning`, `stop`. Screenshots render offscreen; no window is moved or focused.
+
+## Traps
+
+- `Transform2D.Position` is world space, `Transform3D.Position` is parent-local. Use `WorldPosition` or
+  `LocalPosition` when the space matters.
+- C# rotations are degrees (`Transform2D.Rotation`, `Instantiate`). Scene and prefab JSON store 2D
+  rotation in radians, and `Entity.Create(name, position, rotation)` takes radians.
+- `OnCollisionEnter2D`/`Stay2D`/`Exit2D` only run when one of the two colliders has Contact Events on
+  (`"registerContacts": true` in scene JSON). Sensors and `OnTrigger*2D` do not need it.
+- Physics is an engine module: without `Funke.Physics2D` / `Funke.Physics3D` bodies do not move
+  (`funke package add Funke.Physics2D`).
+
+## Skills
+
+If Funke agent skills are installed, start with `funke-scripting-guide` (game code), `funke-authoring-files`
+(scenes, prefabs, metas and other project files), `funke-cli`, `funke-cli-testing`,
+`funke-cli-editor-bridge` and `funke-troubleshooting`.
+)md";
+	}
+
+	bool ProjectTooling::WriteAgentGuide(const FunkeProject& project) {
+		const std::string path = Path::Combine(project.RootDirectory, "AGENTS.md");
+		if (File::Exists(path)) return true;
+		return File::WriteAllText(path, BuildAgentGuide(project.Name));
+	}
+
 	FunkeProject ProjectTooling::Duplicate(const std::string& sourceRootDir, const std::string& newName,
 		const std::string& parentDir, const std::string& directoryName,
 		const CreateProgressCallback& progressCallback) {
@@ -456,6 +518,8 @@ EndGlobal
 		// starts clean (these are regenerated on first open/build).
 		auto isExcluded = [](const std::filesystem::path& rel) -> bool {
 			if (rel.empty()) return false;
+			// Project-local compiler intermediates and trimmed runtime caches are regenerated on build.
+			if (rel == ".funke/build/packages/bin-int" || rel == ".funke/build/dotnet-trim") return true;
 			const std::string top = rel.begin()->string();
 			if (top == "bin" || top == "obj" || top == ".vs" || top == ".git" || top == "Builds") {
 				return true;
@@ -476,12 +540,14 @@ EndGlobal
 			throw std::runtime_error("Failed to create target directory '" + targetRoot + "': " + ec.message());
 		}
 
+		FileCopyBatch copies([](const std::filesystem::path& file, const std::error_code& error) {
+			FNK_CORE_WARN_TAG("FunkeProject", "Duplicate: failed to copy '{}': {}", Path::ToUtf8(file), error.message());
+		});
 		for (std::filesystem::recursive_directory_iterator it(src,
 				std::filesystem::directory_options::skip_permission_denied, ec);
 			!ec && it != std::filesystem::recursive_directory_iterator();
 			it.increment(ec)) {
-			const std::filesystem::path rel = std::filesystem::relative(it->path(), src, ec);
-			if (ec) { ec.clear(); continue; }
+			const auto rel = it->path().lexically_relative(src);
 			if (isExcluded(rel)) {
 				if (it->is_directory(ec)) it.disable_recursion_pending();
 				ec.clear();
@@ -493,17 +559,10 @@ EndGlobal
 				ec.clear();
 			}
 			else {
-				std::filesystem::create_directories(outPath.parent_path(), ec);
-				ec.clear();
-				std::filesystem::copy_file(it->path(), outPath,
-					std::filesystem::copy_options::overwrite_existing, ec);
-				if (ec) {
-					FNK_CORE_WARN_TAG("FunkeProject",
-						"Duplicate: failed to copy '{}': {}", Path::ToUtf8(it->path()), ec.message());
-					ec.clear();
-				}
+				copies.Add(it->path(), outPath);
 			}
 		}
+		copies.Flush();
 
 		ReportCreateProgress(progressCallback, 0.6f, "Rewriting project metadata...");
 

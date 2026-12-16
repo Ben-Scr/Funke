@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 77;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 78;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1008,6 +1008,8 @@ namespace Funke {
 		void     (*Collider2D_SetFriction)(uint64_t entityID, int colliderType, float friction);
 		float    (*Collider2D_GetBounciness)(uint64_t entityID, int colliderType);
 		void     (*Collider2D_SetBounciness)(uint64_t entityID, int colliderType, float bounciness);
+		int      (*Collider2D_GetContactEvents)(uint64_t entityID, int colliderType);
+		void     (*Collider2D_SetContactEvents)(uint64_t entityID, int colliderType, int enabled);
 
 		// ── PostProcessing2D (appended for binary compat) ──
 		// effect: PostProcessingInterop::Effect; data/size: the matching PostProcessingInterop struct. Returns 1 on success.

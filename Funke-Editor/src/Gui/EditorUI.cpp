@@ -1,4 +1,5 @@
 #include <pch.hpp>
+#include "Gui/ViewportTooltip.hpp"
 #include "Gui/EditorUI.hpp"
 #include "Gui/Foldout.hpp"
 #include "Gui/EditorKeyboard.hpp"
@@ -149,7 +150,7 @@ namespace Funke::EditorUI {
 					ImGui::PushStyleColor(ImGuiCol_Text, color);
 					ImGui::RenderTextEllipsis(window->DrawList, textMin, ImVec2(right, min.y + height), right, summary, nullptr, &size);
 					ImGui::PopStyleColor();
-					if (!header.Open && hovered && size.x > right - left) ImGui::SetTooltip("%s", summary);
+					if (!header.Open && hovered && size.x > right - left) EditorRuntime::ShowTooltip(summary);
 				}
 			}
 			if (enabled) {
@@ -375,7 +376,7 @@ namespace Funke::EditorUI {
 
 	void Tooltip(const char* text) {
 		if (text && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip("%s", text);
+			EditorRuntime::ShowTooltip(text);
 		}
 	}
 
@@ -614,7 +615,7 @@ namespace Funke::EditorUI {
 		dl->PopClipRect();
 		ImGui::RenderNavCursor(rect, ImGui::GetItemID(), ImGuiNavRenderCursorFlags_Compact);
 		if (textSize.x > right - textX && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled)) {
-			ImGui::SetTooltip("%.*s", static_cast<int>(labelEnd - label), label);
+			EditorRuntime::ShowTooltip(std::string_view(label, static_cast<size_t>(labelEnd - label)));
 		}
 		return pressed;
 	}

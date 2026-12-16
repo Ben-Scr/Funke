@@ -4,6 +4,7 @@
 #include "Serialization/Path.hpp"
 #include "Utils/Hash.hpp"
 #include <algorithm>
+#include <map>
 #include <stdexcept>
 #if defined(FNK_PLATFORM_LINUX)
 #include <sys/syscall.h>
@@ -36,9 +37,29 @@ namespace Funke {
 			if (error && error != std::errc::no_such_file_or_directory) throw fs::filesystem_error("Inspect asset", path, error);
 			return fs::exists(status);
 		}
-		void RejectLinks(const fs::path& path) {
+		// Inspect each component once, including ancestors of a missing leaf.
+		bool ExistsWithoutLinks(const fs::path& path) {
+			bool exists = false;
 			for (auto part = path; !part.empty(); part = part.parent_path()) {
-				if (Exists(part) && fs::is_symlink(fs::symlink_status(IoPath(part)))) {
+#ifdef FNK_PLATFORM_WINDOWS
+				// GetFileAttributesW reports the reparse point itself for both symlinks and junctions.
+				const auto attributes = GetFileAttributesW(IoPath(part).c_str());
+				if (attributes == INVALID_FILE_ATTRIBUTES) {
+					const DWORD error = GetLastError();
+					if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
+						throw fs::filesystem_error("Inspect asset", part, std::error_code(error, std::system_category()));
+				}
+				else {
+					if (attributes & FILE_ATTRIBUTE_REPARSE_POINT)
+						throw std::runtime_error("Asset undo does not follow links or junctions: " + Path::ToUtf8(part));
+					if (part == path) exists = true;
+				}
+#else
+				std::error_code error;
+				const auto status = fs::symlink_status(IoPath(part), error);
+				if (error && error != std::errc::no_such_file_or_directory) throw fs::filesystem_error("Inspect asset", part, error);
+				if (part == path) exists = fs::exists(status);
+				if (fs::is_symlink(status)) {
 #ifdef FNK_PLATFORM_MACOS
 					// macOS system aliases are outside the asset tree and have fixed destinations.
 					if (part == "/var" || part == "/tmp" || part == "/etc") {
@@ -49,16 +70,14 @@ namespace Funke {
 #endif
 					throw std::runtime_error("Asset undo does not follow links: " + Path::ToUtf8(part));
 				}
-#ifdef FNK_PLATFORM_WINDOWS
-				const auto attributes = GetFileAttributesW(IoPath(part).c_str());
-				if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) throw std::runtime_error("Asset undo does not follow junctions: " + Path::ToUtf8(part));
 #endif
 				if (part == part.parent_path()) break;
 			}
+			return exists;
 		}
 		void RenameExclusive(const fs::path& from, const fs::path& to) {
-			RejectLinks(from);
-			RejectLinks(to.parent_path());
+			ExistsWithoutLinks(from);
+			ExistsWithoutLinks(to.parent_path());
 #ifdef FNK_PLATFORM_WINDOWS
 			if (!MoveFileW(IoPath(from).c_str(), IoPath(to).c_str())) throw fs::filesystem_error("Move asset without replacing files", from, to, std::error_code(GetLastError(), std::system_category()));
 #elif defined(FNK_PLATFORM_LINUX)
@@ -137,8 +156,7 @@ namespace Funke {
 	}
 
 	std::string AssetFileHistory::Fingerprint(const std::filesystem::path& path) {
-		RejectLinks(path);
-		if (!Exists(path)) return {};
+		if (!ExistsWithoutLinks(path)) return {};
 		if (std::filesystem::is_regular_file(IoPath(path))) {
 			std::string digest, error;
 			if (!Hash::Sha256OfFile(IoPath(path), digest, error)) throw std::runtime_error(error);
@@ -163,7 +181,7 @@ namespace Funke {
 		for (size_t i = 0; i < change.Paths.size(); ++i) {
 			const auto signature = Fingerprint(change.Paths[i]);
 			const auto backup = directory / std::to_string(i);
-			Copy(change.Paths[i], backup);
+			if (!signature.empty()) Copy(change.Paths[i], backup);
 			if (Fingerprint(backup) != signature || Fingerprint(change.Paths[i]) != signature) throw std::runtime_error("Asset changed while recording undo");
 			signatures.push_back(signature);
 		}
@@ -174,20 +192,29 @@ namespace Funke {
 		auto change = std::make_shared<Change>();
 		change->Label = std::move(label);
 		change->Storage = m_Storage / std::to_string(static_cast<uint64_t>(UUID()));
-		RejectLinks(change->Storage);
+		ExistsWithoutLinks(change->Storage);
+		std::map<std::string, fs::path, std::less<>> candidates;
 		for (const auto& path : paths) {
-			const auto absolute = std::filesystem::absolute(Path::FromUtf8(path)).lexically_normal();
+			const auto absolute = fs::absolute(Path::FromUtf8(path)).lexically_normal();
 			if (Inside(change->Storage, absolute) || Key(change->Storage) == Key(absolute)) throw std::runtime_error("Cannot snapshot the asset recovery directory");
-			change->Paths.push_back(absolute);
-			auto metadata = absolute; metadata += ".meta";
-			change->Paths.push_back(metadata);
+			candidates.try_emplace(Key(absolute), absolute);
+			auto metadata = absolute;
+			metadata += ".meta";
+			candidates.try_emplace(Key(metadata), metadata);
 		}
-		std::sort(change->Paths.begin(), change->Paths.end(), [](const auto& a, const auto& b) { return Key(a) < Key(b); });
-		change->Paths.erase(std::unique(change->Paths.begin(), change->Paths.end(), [](const auto& a, const auto& b) { return Key(a) == Key(b); }), change->Paths.end());
-		const auto candidates = change->Paths;
-		std::erase_if(change->Paths, [&](const auto& path) {
-			return std::any_of(candidates.begin(), candidates.end(), [&](const auto& parent) { return Inside(path, parent); });
-		});
+		// Check only actual ancestor prefixes. A sibling such as "dir.meta" may sort
+		// between "dir" and its children, so checking the preceding entry is insufficient.
+		change->Paths.reserve(candidates.size());
+		for (auto& [key, path] : candidates) {
+			bool covered = false;
+			for (size_t slash = key.find('/'); slash != std::string::npos; slash = key.find('/', slash + 1)) {
+				if (candidates.contains(std::string_view(key).substr(0, slash))) {
+					covered = true;
+					break;
+				}
+			}
+			if (!covered) change->Paths.push_back(std::move(path));
+		}
 		Capture(*change, false);
 		return change;
 	}

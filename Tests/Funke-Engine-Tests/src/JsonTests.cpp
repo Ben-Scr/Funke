@@ -266,6 +266,23 @@ TEST_CASE("Json parser accepts a large object with unique members") {
 	CHECK(parsed.FindMember("key4095")->AsUInt64Or(0) == memberCount - 1);
 }
 
+TEST_CASE("Large JSON objects compare by key, including nested values and mixed numeric kinds") {
+	auto left = Json::Value::MakeObject();
+	auto right = Json::Value::MakeObject();
+	for (int i = 0; i < 128; ++i) {
+		left.AddMemberUnchecked("item" + std::to_string(i), Json::Value(i));
+		right.AddMemberUnchecked("item" + std::to_string(127 - i), Json::Value(double(127 - i)));
+	}
+	left.AddMember("meta", Json::Parse(R"({"label":"test","sizes":[1,2,3]})"));
+	right.AddMember("meta", Json::Parse(R"({"sizes":[1,2,3],"label":"test"})"));
+	CHECK(left == right);
+	right.AddMember("meta", Json::Parse(R"({"label":"test","sizes":[1,2,4]})"));
+	CHECK_FALSE(left == right);
+	right = left;
+	right.GetMembers().back().first = "other";
+	CHECK_FALSE(left == right);
+}
+
 TEST_CASE("Json parser rejects objects beyond the member budget") {
 	constexpr std::size_t memberCount = 64u * 1024u + 1u;
 	std::string source = "{";

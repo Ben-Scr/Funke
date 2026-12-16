@@ -34,6 +34,8 @@ funke editor apply --file create-player.json --json
 funke editor apply-status --request-id create-player-001 --session-id <editorSessionId> --json
 ```
 
+Its JSON Schema is printed by `funke schema editor-apply` ([editor-apply.schema.json](../../../Funke-CLI/schemas/editor-apply.schema.json)); property value shapes depend on the component and come from `funke editor schema`.
+
 An apply file uses current tokens from a scene query:
 
 ```json
@@ -54,6 +56,8 @@ An apply file uses current tokens from a scene query:
   ]
 }
 ```
+
+Script collection fields are set as a whole: a `List<T>` as a JSON array (`"value": [3, 1, 4]`, or one object per row for a list of structs), a nested list as an array of arrays, a `Dictionary<K, V>` as an array of pairs (`"value": [["speed", 3.5], ["mass", 1.25]]`). `inspect` returns the same shapes.
 
 Operations are `entity.create`, `entity.rename`, `entity.delete` (subtree), `entity.parent` (optional `parent` reference and `siblingIndex`), `component.add`, `component.remove`, `property.set`, and the prefab operations below. Existing entities use `{"id":"…"}`; new ones use an earlier `localId`. Reference values may use `localId` with the same kind/type qualifiers as persistent references. `history.undo` or `history.redo` must be the only operation. Script attachments use `script:Class`: a compiled C# class, or a C++ class of the loaded native script library.
 

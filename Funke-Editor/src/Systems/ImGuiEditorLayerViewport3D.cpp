@@ -332,7 +332,7 @@ namespace Funke {
 
 	void ImGuiEditorLayer::FocusSelectedEntity3D(Scene& scene) {
 		// F is a fly key's neighbour; ignore it while RMB-flying.
-		if (s_LookActive) return;
+		if (s_LookActive && ImGui::IsMouseDown(ImGuiMouseButton_Right)) return;
 		glm::vec3 center;
 		float radius = 0.0f;
 		if (TryGetSelectionBounds3D(scene, center, radius)) {
@@ -566,12 +566,15 @@ namespace Funke {
 				EntityPicker::PickEntitiesAtPoint(scene, Vec2{ onPlane.x, onPlane.y }, stack, /*pixelPrecise*/ true);
 			}
 		}
+		const auto& settings = EditorPreferences::GetViewSettings(true);
+		const bool showScreenUI = settings.ShouldDrawScreenUI(true, Application::GetIsPlaying() && !IsInPrefabEditMode());
 		std::erase_if(stack, [&](EntityHandle entity) {
-			return WorldUI::FindRoot(scene.GetRegistry(), entity) != entt::null;
+			return WorldUI::FindRoot(scene.GetRegistry(), entity) != entt::null
+				|| (!showScreenUI && scene.HasComponent<RectTransform2DComponent>(entity));
 		});
 		ComputeUILayout(scene);
 		std::vector<std::pair<EntityHandle, int>> uiOrder;
-		UIDrawOrder::Build(scene.GetRegistry(), uiOrder);
+		if (settings.ShowUI) UIDrawOrder::Build(scene.GetRegistry(), uiOrder);
 		for (auto it = uiOrder.rbegin(); it != uiOrder.rend(); ++it) {
 			const EntityHandle entity = it->first;
 			const EntityHandle root = WorldUI::FindRoot(scene.GetRegistry(), entity);

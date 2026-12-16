@@ -756,10 +756,13 @@ namespace Funke {
 	std::vector<PackageManifest> FunkePackageInstaller::ToPackageManifests(const std::vector<FunkePackageManifest>& manifests) {
 		std::vector<PackageManifest> converted;
 		converted.reserve(manifests.size());
+		std::unordered_set<std::string_view> localNames;
+		for (const auto& manifest : manifests) {
+			if (!manifest.IsEngine) localNames.insert(manifest.Name);
+		}
 		for (const FunkePackageManifest& manifest : manifests) {
-			const bool overridden = manifest.IsEngine && std::any_of(manifests.begin(), manifests.end(),
-				[&](const FunkePackageManifest& candidate) { return !candidate.IsEngine && candidate.Name == manifest.Name; });
-			if (!overridden) converted.push_back(manifest.ToPackageManifest());
+			if (manifest.IsEngine && localNames.contains(manifest.Name)) continue;
+			converted.push_back(manifest.ToPackageManifest());
 		}
 		return converted;
 	}

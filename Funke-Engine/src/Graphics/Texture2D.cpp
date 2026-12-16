@@ -5,6 +5,7 @@
 #include "Core/Log.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/ImageData.hpp"
+#include "Graphics/ImageProcessing.hpp"
 #include "Graphics/TextureSampling.hpp"
 #include "Serialization/File.hpp"
 
@@ -784,30 +785,48 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		return DecodeFileToCpu(m_SourcePath.c_str(), m_FlippedY);
 	}
 
-	std::unique_ptr<ImageData> Texture2D::DecodeFileToCpu(const char* path,
-		bool flipVertical, size_t maxPixels)
-	{
+	static std::unique_ptr<ImageData> DecodeTextureFile(const char* path, bool flipVertical,
+		size_t maxPixels, int previewLimit, int* sourceWidth, int* sourceHeight) {
 		if (path == nullptr || *path == '\0') return nullptr;
 
 		int w = 0, h = 0, n = 0;
 		const auto bytes = File::ReadAllBytes(path);
 		if (bytes.empty() || bytes.size() > static_cast<size_t>(std::numeric_limits<int>::max())) return nullptr;
 		if (!stbi_info_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &n)
-			|| !IsDecodeSizeAllowed(w, h, maxPixels)) return nullptr;
+			|| !Texture2D::IsDecodeSizeAllowed(w, h, maxPixels)) return nullptr;
 		const int expectedWidth = w;
 		const int expectedHeight = h;
 		std::unique_ptr<unsigned char, decltype(&stbi_image_free)> pixels(
 			stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &w, &h, &n, 4), &stbi_image_free);
-		if (!pixels || w != expectedWidth || h != expectedHeight || !IsDecodeSizeAllowed(w, h, maxPixels)) return nullptr;
+		if (!pixels || w != expectedWidth || h != expectedHeight || !Texture2D::IsDecodeSizeAllowed(w, h, maxPixels)) return nullptr;
 		if (static_cast<size_t>(w) > std::numeric_limits<size_t>::max() / 4u / static_cast<size_t>(h)) return nullptr;
 
-		const size_t byteCount = static_cast<size_t>(w) * static_cast<size_t>(h) * 4u;
-		std::vector<unsigned char> owned(byteCount);
-		std::memcpy(owned.data(), pixels.get(), byteCount);
-
-		auto image = std::make_unique<ImageData>(w, h, std::move(owned));
+		if (sourceWidth) *sourceWidth = w;
+		if (sourceHeight) *sourceHeight = h;
+		std::unique_ptr<ImageData> image;
+		if (previewLimit > 0 && std::max(w, h) > previewLimit) {
+			image = ImageProcessing::FitWithin(ImageData(w, h, pixels.get()), previewLimit);
+			if (!image) return nullptr;
+		}
+		else {
+			const size_t byteCount = static_cast<size_t>(w) * h * 4;
+			std::vector<unsigned char> owned(pixels.get(), pixels.get() + byteCount);
+			image = std::make_unique<ImageData>(w, h, std::move(owned));
+		}
 		if (flipVertical) image->FlipVerticalRGBA();
 		return image;
+	}
+
+	std::unique_ptr<ImageData> Texture2D::DecodeFileToCpu(const char* path,
+		bool flipVertical, size_t maxPixels)
+	{
+		return DecodeTextureFile(path, flipVertical, maxPixels, 0, nullptr, nullptr);
+	}
+
+	std::unique_ptr<ImageData> ImageProcessing::LoadTexturePreview(const char* path, int maxDimension,
+		bool flipVertical, int* sourceWidth, int* sourceHeight) {
+		if (maxDimension <= 0) return nullptr;
+		return DecodeTextureFile(path, flipVertical, Texture2D::k_MaxDecodedPixels, maxDimension, sourceWidth, sourceHeight);
 	}
 
 }  // namespace Funke

@@ -1,0 +1,14 @@
+{
+  "name": "Sunlit harbor",
+  "tokens": {
+    "sunflower": "#FFBA09", "amber": "#F67E06", "cream": "#FFF6D6",
+    "midnight": "#142033", "glazing": "#21405B", "glint": "#477B94", "signal": "#FA4831",
+    "ink": "#142033", "text": "#FFF6D6", "primary": "#FFBA09", "danger": "#FA4831",
+    "positive": "#67F5BE", "surface": "#21405B", "textMuted": "#A1CFE3", "gold": "#FFBA09",
+    "lagoon": "#13B9C9", "surf": "#89EADC", "sky": "#59BCFA", "haze": "#CEECFF",
+    "asphalt": "#404B63", "curb": "#D8D6C9", "concrete": "#77899D",
+    "tower": "#F26345", "brick": "#BD382A", "frame": "#FFD99B", "glass": "#276284",
+    "leaf": "#40AC74", "lime": "#A1D441", "pine": "#247664", "trunk": "#835138",
+    "sand": "#FFCC80", "peach": "#FB9477", "mist": "#B2D3E5", "cloud": "#FFFDF1"
+  }
+}

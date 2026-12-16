@@ -179,9 +179,14 @@ def verify(cli: Path, editor_exe: Path, root: Path, timeout: int, probe_startup:
             player_id = applied["created"]["player"]
             inspection = bridge("inspect", "--scene-id", scene["sceneId"], "--entity-id", player_id, "--component", "script:type:AgentLoop")
             atomic_write_json(root / "authored-player.json", inspection)
-            unsupported = bridge("inspect", "--scene-id", scene["sceneId"], "--entity-id", player_id,
-                                 "--component", "script:type:AgentLoop", "--property", "Unsupported", expected=1)
-            assert unsupported["code"] == "unsupported_field_type"
+            scores = bridge("inspect", "--scene-id", scene["sceneId"], "--entity-id", player_id,
+                            "--component", "script:type:AgentLoop", "--property", "Scores")
+            value, = scores["components"][0]["values"]
+            assert value["path"] == "Scores" and value["ok"] and value["supported"], value
+            assert value["type"] == "list" and value["itemType"] == "int" and value["value"] == [1, 2], value
+            missing = bridge("inspect", "--scene-id", scene["sceneId"], "--entity-id", player_id,
+                             "--component", "script:type:AgentLoop", "--property", "MissingField", expected=1)
+            assert missing["code"] == "property_not_found"
             bridge("save-scene")
             if probe_startup:
                 def terminate_during_status(budget):

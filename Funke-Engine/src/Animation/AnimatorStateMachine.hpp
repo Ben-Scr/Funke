@@ -87,6 +87,16 @@ namespace Funke {
 		static float ToClipTime(float stateTime, const AnimatorStateClipInfo& info);
 
 	private:
+		friend class AnimatorRuntime;
+		// Only runtime layers hold immutable graphs. Direct Update callers may edit a graph between ticks.
+		struct TransitionIndex {
+			std::vector<int> First;
+			std::vector<int> Next;
+			void Build(const AnimatorGraph& graph);
+		};
+		void UpdateInternal(const AnimatorGraph& graph, std::span<const AnimatorStateClipInfo> clips, float dt,
+			const TransitionIndex* index);
+
 		struct ParameterValue {
 			std::string Name;
 			AnimatorParameterType Type = AnimatorParameterType::Float;
@@ -108,6 +118,7 @@ namespace Funke {
 		void StartTransition(const AnimatorTransition& transition);
 		void EnterState(int state, float time);
 		void EnterDefault(const AnimatorGraph& graph);
+		void AdvanceCurrent(float delta);
 
 		std::vector<ParameterValue> m_Parameters;
 		AnimatorStateMachine* m_ParameterOwner = nullptr;

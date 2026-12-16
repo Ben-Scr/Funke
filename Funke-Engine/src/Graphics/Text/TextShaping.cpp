@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Graphics/Text/TextShaping.hpp"
+#include "Graphics/Text/TextSelection.hpp"
 
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/GraphemeBreak.hpp"
@@ -43,12 +44,9 @@ namespace Funke {
 		// The grapheme clusters of text in drawing order, each with its share of its shaping cluster's width (ligatures
 		// split evenly), placed exactly as layout places the clusters (letter spacing before every cluster but the
 		// first). A grapheme that shaping split over several clusters (a mark from another font) becomes one piece.
-		void VisualPieces(const Font& font, std::string_view text, TextShaping::LineRange line, float letterSpacing, bool bold,
-			TextDirection direction, std::vector<Piece>& out) {
+		float VisualPieces(const Font& font, std::string_view text, TextShaping::LineRange line, float letterSpacing, bool bold,
+			const ShapedText& shaped, const std::vector<uint32_t>& boundaries, std::vector<Piece>& out) {
 			out.clear();
-			const ShapedText& shaped = font.Shape(text, direction);
-			thread_local std::vector<uint32_t> t_Boundaries;
-			Graphemes::Boundaries(text, t_Boundaries);
 			const size_t lineEnd = std::min(line.End, text.size());
 			thread_local std::vector<uint32_t> t_Order;
 			TextShaping::VisualOrder(shaped, text, shaped.FirstClusterAt(line.Begin), shaped.FirstClusterAt(lineEnd), t_Order);
@@ -60,8 +58,8 @@ namespace Funke {
 				if (!skipped && count > 0) pen += letterSpacing;
 				const float advance = skipped ? 0.0f : TextShaping::ClusterAdvance(font, cluster, bold);
 				// Grapheme boundaries inside the cluster split it; the cluster's own edges always do.
-				const auto first = std::upper_bound(t_Boundaries.begin(), t_Boundaries.end(), cluster.Begin);
-				const auto last = std::lower_bound(first, t_Boundaries.end(), cluster.End);
+				const auto first = std::upper_bound(boundaries.begin(), boundaries.end(), cluster.Begin);
+				const auto last = std::lower_bound(first, boundaries.end(), cluster.End);
 				const size_t characters = static_cast<size_t>(last - first) + 1;
 				const float share = advance / static_cast<float>(characters);
 				size_t begin = cluster.Begin;
@@ -77,8 +75,8 @@ namespace Funke {
 					// Continues the grapheme of the piece drawn just before it: one piece, one pair of caret stops.
 					Piece* previous = out.empty() ? nullptr : &out.back();
 					if (previous && previous->RightToLeft == piece.RightToLeft
-						&& ((previous->End == piece.Begin && !IsBoundary(t_Boundaries, piece.Begin))
-							|| (piece.End == previous->Begin && !IsBoundary(t_Boundaries, previous->Begin)))) {
+						&& ((previous->End == piece.Begin && !IsBoundary(boundaries, piece.Begin))
+							|| (piece.End == previous->Begin && !IsBoundary(boundaries, previous->Begin)))) {
 						previous->Begin = std::min(previous->Begin, piece.Begin);
 						previous->End = std::max(previous->End, piece.End);
 						previous->X0 = std::min(previous->X0, piece.X0);
@@ -90,6 +88,39 @@ namespace Funke {
 				}
 				pen += advance;
 				if (!skipped) ++count;
+			}
+			return pen;
+		}
+
+		void VisualPieces(const Font& font, std::string_view text, TextShaping::LineRange line, float letterSpacing, bool bold,
+			TextDirection direction, std::vector<Piece>& out) {
+			thread_local std::vector<uint32_t> t_Boundaries;
+			Graphemes::Boundaries(text, t_Boundaries);
+			VisualPieces(font, text, line, letterSpacing, bold, font.Shape(text, direction), t_Boundaries, out);
+		}
+
+		float PieceCaretX(const std::vector<Piece>& pieces, size_t byte) {
+			// Before the character at byte: its leading edge (the right one in right-to-left text).
+			for (const Piece& piece : pieces) {
+				if (piece.Begin == byte) return piece.RightToLeft ? piece.X1 : piece.X0;
+			}
+			// At the end (or inside a character): after the previous character, its trailing edge.
+			for (const Piece& piece : pieces) {
+				if (piece.End == byte || (piece.Begin < byte && byte < piece.End)) return piece.RightToLeft ? piece.X0 : piece.X1;
+			}
+			return 0.0f;
+		}
+
+		void AppendSpans(const std::vector<Piece>& pieces, size_t begin, size_t end, float letterSpacing,
+			std::vector<std::pair<float, float>>& out) {
+			for (const Piece& piece : pieces) {
+				if (piece.Begin < begin || piece.End > end || piece.X1 <= piece.X0) continue;
+				// Pieces come left to right; a touching one (letter spacing apart at most) extends the last span.
+				if (!out.empty() && piece.X0 - out.back().second <= std::max(letterSpacing, 0.0f) + 0.01f) {
+					out.back().second = std::max(out.back().second, piece.X1);
+				} else {
+					out.emplace_back(piece.X0, piece.X1);
+				}
 			}
 		}
 	}
@@ -152,15 +183,7 @@ namespace Funke {
 			byte = std::min(byte, text.size());
 			thread_local std::vector<Piece> t_Pieces;
 			VisualPieces(font, text, line, letterSpacing, bold, direction, t_Pieces);
-			// Before the character at byte: its leading edge (the right one in right-to-left text).
-			for (const Piece& piece : t_Pieces) {
-				if (piece.Begin == byte) return piece.RightToLeft ? piece.X1 : piece.X0;
-			}
-			// At the end (or inside a character): after the previous character, its trailing edge.
-			for (const Piece& piece : t_Pieces) {
-				if (piece.End == byte || (piece.Begin < byte && byte < piece.End)) return piece.RightToLeft ? piece.X0 : piece.X1;
-			}
-			return 0.0f;
+			return PieceCaretX(t_Pieces, byte);
 		}
 
 		size_t ByteFromX(const Font& font, std::string_view text, LineRange line, float x, float letterSpacing, bool bold,
@@ -190,15 +213,21 @@ namespace Funke {
 			if (begin >= end || text.empty()) return;
 			thread_local std::vector<Piece> t_Pieces;
 			VisualPieces(font, text, line, letterSpacing, bold, direction, t_Pieces);
-			for (const Piece& piece : t_Pieces) {
-				if (piece.Begin < begin || piece.End > end || piece.X1 <= piece.X0) continue;
-				// Pieces come left to right; a touching one (letter spacing apart at most) extends the last span.
-				if (!out.empty() && piece.X0 - out.back().second <= std::max(letterSpacing, 0.0f) + 0.01f) {
-					out.back().second = std::max(out.back().second, piece.X1);
-				} else {
-					out.emplace_back(piece.X0, piece.X1);
-				}
-			}
+			AppendSpans(t_Pieces, begin, end, letterSpacing, out);
+		}
+
+		SelectionMetrics::SelectionMetrics(const Font& font, std::string_view text, float letterSpacing, bool bold, TextDirection direction)
+			: m_Font(font), m_Text(text), m_Shaped(font.Shape(text, direction)), m_LetterSpacing(letterSpacing), m_Bold(bold) {
+			Graphemes::Boundaries(text, m_Boundaries);
+		}
+
+		SelectionMetrics::Line SelectionMetrics::Measure(LineRange line, size_t begin, size_t end,
+			std::vector<std::pair<float, float>>& spans) const {
+			thread_local std::vector<Piece> t_Pieces;
+			const float width = VisualPieces(m_Font, m_Text, line, m_LetterSpacing, m_Bold, m_Shaped, m_Boundaries, t_Pieces);
+			spans.clear();
+			if (begin < end) AppendSpans(t_Pieces, begin, end, m_LetterSpacing, spans);
+			return { width, PieceCaretX(t_Pieces, std::min(line.End, m_Text.size())) };
 		}
 
 		void VisualOrder(const ShapedText& shaped, std::string_view text, size_t first, size_t last, std::vector<uint32_t>& out) {

@@ -101,4 +101,4 @@ Use a subsystem tag and a compile-time format string, e.g. `FNK_CORE_WARN_TAG("R
 
 ## C# (Funke-ScriptCore) in brief
 
-File-scoped `namespace Funke;`, nullable enabled, PascalCase public API, `internal` for interop plumbing (`Funke.Interop.InternalCalls`). Engine-side binding work: `funke-engine-scripting`; game-facing API: `funke-game-scripting`.
+File-scoped `namespace Funke;`, nullable enabled, PascalCase public API, `internal` for interop plumbing (`Funke.Interop.InternalCalls`). Engine-side binding work: `funke-engine-scripting`; game-facing API: `funke-scripting-guide`.

@@ -35,16 +35,23 @@ namespace Funke {
 		void Store(uint64_t guid, const T& value, const std::string& path = {}) {
 			Entry& entry = m_Entries[guid];
 			entry.Value = std::make_shared<const T>(value);
+			++m_Revision;
 			if (!path.empty()) entry.Path = path;
 		}
 
-		void Invalidate(uint64_t guid) { m_Entries.erase(guid); }
+		void Invalidate(uint64_t guid) {
+			if (m_Entries.erase(guid)) ++m_Revision;
+		}
+
+		// Holders of successful Get results need to refresh only when an existing value can change.
+		uint64_t GetRevision() const { return m_Revision; }
 
 		size_t ReloadChangedFromDisk() {
 			size_t reloaded = 0;
 			for (auto& [guid, entry] : m_Entries) {
 				if (entry.Path.empty() || !KnownFileStamps::HasChangedOnDisk(entry.Path)) continue;
 				Load(guid, entry);
+				++m_Revision;
 				++reloaded;
 			}
 			return reloaded;
@@ -56,7 +63,7 @@ namespace Funke {
             return count;
         }
 
-		void Clear() { m_Entries.clear(); }
+		void Clear() { m_Entries.clear(); ++m_Revision; }
 
 	private:
 		struct Entry {
@@ -73,6 +80,7 @@ namespace Funke {
 			else entry.Value.reset();
 		}
 
+		uint64_t m_Revision = 0;
 		Loader m_Loader;
 		std::unordered_map<uint64_t, Entry> m_Entries;
 	};

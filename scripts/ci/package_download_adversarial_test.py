@@ -141,6 +141,23 @@ class PackageFilesystemLinkTests(PackageFixture):
 class PackageArchiveTests(ArchiveCases, PackageFixture):
     """Offline extraction tests: no socket or HTTP server is needed."""
 
+    def test_batch_and_streaming_boundaries(self):
+        files = [(f'Probe/items/{i}', bytes(range(i))) for i in range(130)]
+        files += [('Probe/large', b'abcdefgh' * (2 * 1024 * 1024) + b'end'),
+                  ('Probe/empty', b''), ('Probe/tail', b'123456789')]
+        zipped = self.root / 'mixed.zip'
+        zipped.write_bytes(archive(files))
+        output = self.root / 'extracted'
+        self.run_tool('unzip', zipped, output, success=True)
+        for name, value in files:
+            self.assertEqual((output / name).read_bytes(), value)
+
+    def test_failed_checksum_discards_prior_batches(self):
+        data = bytearray(archive([(f'Probe/items/{i}', 'content') for i in range(135)]))
+        last = data.rindex(b'PK\x01\x02')
+        struct.pack_into('<I', data, last + 16, 0)
+        self.bad_archive(bytes(data))
+
 class PackageTransferTests(ArchiveCases, PackageFixture):
     @classmethod
     def setUpClass(cls):
