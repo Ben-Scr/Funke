@@ -70,6 +70,13 @@ namespace Funke {
 		// failure — Log::Initialize then proceeds without the file sink.
 		[[maybe_unused]] spdlog::filename_t ResolveLogFilePath() {
 			try {
+				// Parallel test runs of one exe set their own file instead of sharing {exeName}.log.
+				if (const char* overridePath = std::getenv("FUNKE_LOG_FILE"); overridePath && *overridePath) {
+					const std::filesystem::path file = Path::FromUtf8(overridePath);
+					std::error_code ec;
+					if (file.has_parent_path()) std::filesystem::create_directories(file.parent_path(), ec);
+					if (!ec) return file.native();
+				}
 				const std::string base = Path::GetSpecialFolderPath(SpecialFolder::LocalAppData);
 				if (base.empty()) {
 					return {};

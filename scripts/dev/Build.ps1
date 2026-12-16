@@ -290,7 +290,8 @@ function Sync-ScriptCore {
     foreach ($consumer in "Funke-Editor", "Funke-Launcher", $sdkCore, "Funke-Runtime", "Funke-CLI") {
         $target = Join-Path $binDir "$consumer\Funke-ScriptCore.dll"
         if (-not (Test-Path -LiteralPath $target)) { continue }
-        if ((Get-Item -LiteralPath $target).LastWriteTimeUtc -eq $srcTime) { continue }
+        $targetItem = Get-Item -LiteralPath $target
+        if ($targetItem.LastWriteTimeUtc -eq $srcTime -and $targetItem.Length -eq (Get-Item -LiteralPath $source).Length) { continue }
         try {
             foreach ($ext in ".dll", ".pdb", ".xml", ".api.json", ".deps.json", ".runtimeconfig.json", ".Analyzers.dll", ".props") {
                 if ($consumer -eq $sdkCore -and $ext -eq ".pdb") { continue }
@@ -382,6 +383,26 @@ foreach ($p in $Project) {
     }
 }
 $targets = $expanded | Select-Object -Unique
+
+# Builds from parallel sessions share bin-int\ (object files, PCH) and bin\: two MSBuild runs on one project
+# fail with locked .obj files or "Permission denied". One build at a time per checkout and configuration;
+# the next one waits here and then finds most of the work done.
+$lockName = "Local\FunkeBuild-" + [BitConverter]::ToString(
+    [Security.Cryptography.SHA1]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($repoRoot.ToLowerInvariant() + "|" + $Config))).Replace("-", "").Substring(0, 16)
+$lockInfo = Join-Path $logDir "build-lock-$Config.txt"
+$buildLock = New-Object System.Threading.Mutex($false, $lockName)
+$haveLock = $false
+try { $haveLock = $buildLock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $haveLock = $true }
+if (-not $haveLock) {
+    $holder = if (Test-Path -LiteralPath $lockInfo) { (Get-Content -LiteralPath $lockInfo -Raw).Trim() } else { "another session" }
+    Write-Host "[build] waiting for the build of $holder"
+    $waitStart = Get-Date
+    try { [void]$buildLock.WaitOne() } catch [System.Threading.AbandonedMutexException] { }
+    $haveLock = $true
+    Write-Host ("[build] waited {0:N0}s" -f ((Get-Date) - $waitStart).TotalSeconds)
+}
+[System.IO.File]::WriteAllText($lockInfo, "pid $PID ($(($Project + $File) -join ',')) since $(Get-Date -Format 'HH:mm:ss')")
+try {
 
 Remove-FreedLeftovers
 
@@ -502,7 +523,18 @@ foreach ($t in $targets) {
     }
 }
 
+# Every copy of the engine and ScriptCore follows bin\, whichever target was built: a session that built only
+# the engine must not leave a ScriptCore copy that another session's build left behind.
+if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCore }
+
 Restore-UnreplacedOutputs
+
+}
+finally {
+    Remove-Item -LiteralPath $lockInfo -ErrorAction SilentlyContinue
+    if ($haveLock) { $buildLock.ReleaseMutex() }
+    $buildLock.Dispose()
+}
 
 if ($script:DeployFailures.Count -gt 0) {
     Write-Host "[build] DEPLOY FAILED - these copies are stale, close the app using them and rerun:" -ForegroundColor Red

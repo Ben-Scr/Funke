@@ -8,8 +8,11 @@
     is staged, so the user's own projects are never touched. -Recent opens the
     project the Launcher used last instead.
 
-    Outputs land in bin-int/_agent/run/: <app>-<n>.png screenshots and
-    <app>.log (only the log lines written during this run).
+    Every run is kept apart from parallel runs: screenshots go to
+    bin-int/_agent/run/shots-<run id>/, the engine writes the run's own log to
+    bin-int/_agent/run/logs/<app>-<run id>.log (FUNKE_LOG_FILE), copied to
+    run/<app>.log. Runtime runs start a private snapshot of the player folder
+    and build the game against its Funke-ScriptCore.
 
 .EXAMPLE
     scripts\dev\Run.ps1                                  # Editor on the sandbox project
@@ -106,6 +109,9 @@ param(
     [switch]$RealPrefs,
     # Runtime only: skip refreshing Packages/Funke-ScriptCore and compiling the game's scripts before the run.
     [switch]$NoCompile,
+
+    # Runtime only: run the shared bin\...\Funke-Runtime folder instead of a private snapshot of it.
+    [switch]$NoSnapshot,
     [int]$MaxLogLines = 40
 )
 
@@ -118,9 +124,26 @@ $exe = Join-Path $repoRoot "bin\$outputFolder\$exeName\$exeName.exe"
 if (-not (Test-Path -LiteralPath $exe)) { throw "Not built: $exe (run scripts\dev\Build.ps1 $App -Config $Config)" }
 $outDir = Join-Path $repoRoot "bin-int\_agent\run"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-Get-ChildItem -LiteralPath $outDir -Filter "$App-*.png" -ErrorAction SilentlyContinue | Remove-Item -Force
-# Game screenshots get a folder per run: parallel sessions share bin-int\_agent\run and clean it up.
-$shotDir = Join-Path $outDir ("shots-{0:yyyyMMdd-HHmmss}-{1}" -f (Get-Date), $PID)
+# Parallel sessions share bin-int\_agent\run: everything of one run (screenshots, log, player copy) is keyed by run id.
+$runId = "{0:yyyyMMdd-HHmmss}-{1}" -f (Get-Date), $PID
+$shotDir = Join-Path $outDir "shots-$runId"
+$ownLog = Join-Path $outDir "logs\$App-$runId.log"
+
+# Another session's build can replace DLLs in bin\ while this run starts or runs, and its ScriptCore copy can lag
+# behind the freshly built one: the runtime then refuses the game ("C# reload refused"). A private snapshot of the
+# player keeps exe, engine and ScriptCore consistent for the whole run.
+$playerSnapshot = $null
+if ($App -eq "Runtime" -and -not $NoSnapshot) {
+    $playersDir = Join-Path $outDir "players"
+    # Snapshots of earlier runs: a running player keeps its files locked, so only finished ones go.
+    Get-ChildItem -LiteralPath $playersDir -Directory -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -lt (Get-Date).AddMinutes(-2) } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }
+    $playerSnapshot = Join-Path $playersDir $runId
+    & robocopy (Split-Path $exe -Parent) $playerSnapshot /E /XF *.pdb *.locked-* imgui.ini /R:3 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "Could not snapshot the player to $playerSnapshot (robocopy $LASTEXITCODE)" }
+    $exe = Join-Path $playerSnapshot "$exeName.exe"
+}
 
 $ScreenshotAt = @($ScreenshotAt | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $engineDriven = $App -eq "Runtime" -and ($ScreenshotAt.Count -gt 0 -or $InputScript -or $QuitAt)
@@ -179,17 +202,6 @@ public static class WindowShot {
 "@
 }
 [void][FunkeAgent.WindowShot]::SetProcessDPIAware()
-
-function Read-LogHead([string]$path, [int]$length) {
-    $stream = [System.IO.File]::Open($path, "Open", "Read", "ReadWrite")
-    try {
-        $buffer = New-Object byte[] $length
-        $read = $stream.Read($buffer, 0, $buffer.Length)
-        if ($read -le 0) { return $null }
-        return [System.Convert]::ToBase64String($buffer, 0, $read)
-    }
-    finally { $stream.Dispose() }
-}
 
 function Read-LogLines([string]$path, [long]$offset) {
     $stream = [System.IO.File]::Open($path, "Open", "Read", "ReadWrite")
@@ -251,6 +263,17 @@ if ($App -eq "Runtime" -and -not $NoCompile) {
         $ErrorActionPreference = "Continue"
         if (Test-Path -LiteralPath $cli) { & $cli package refresh --project $Project 2>&1 | Out-Null }
         else { Write-Host "[run] no $cli; Packages\Funke-ScriptCore not refreshed" }
+        # The game must build against the ScriptCore the player loads, not a newer one another build just produced.
+        $playerCore = Join-Path (Split-Path $exe -Parent) "Funke-ScriptCore.dll"
+        $projectCore = Join-Path $Project "Packages\Funke-ScriptCore\Funke-ScriptCore.dll"
+        if ((Test-Path -LiteralPath $playerCore) -and (Test-Path -LiteralPath $projectCore) -and
+            (Get-FileHash -LiteralPath $playerCore).Hash -ne (Get-FileHash -LiteralPath $projectCore).Hash) {
+            foreach ($file in "Funke-ScriptCore.dll", "Funke-ScriptCore.xml") {
+                $source = Join-Path (Split-Path $exe -Parent) $file
+                if (Test-Path -LiteralPath $source) { Copy-Item -LiteralPath $source -Destination (Join-Path $Project "Packages\Funke-ScriptCore\$file") -Force }
+            }
+            Write-Host "[run] Packages\Funke-ScriptCore matched to the player's copy"
+        }
         # A no-op `dotnet build` still costs 2-4 s; skip it when the game DLL is newer than every script input.
         $projectText = Get-Content -LiteralPath $csproj.FullName -Raw
         $assemblyName = if ($projectText -match '<AssemblyName>([^<]+)</AssemblyName>') { $Matches[1] } else { $csproj.BaseName }
@@ -286,14 +309,8 @@ if ($App -eq "Runtime" -and -not $NoCompile) {
     }
 }
 
-$logPath = Join-Path $env:LOCALAPPDATA "Funke\Logs\$exeName.log"
-$logOffset = 0
-$logHead = $null
-if (Test-Path -LiteralPath $logPath) {
-    $logOffset = (Get-Item -LiteralPath $logPath).Length
-    $logHeadLength = [int][Math]::Min(256, $logOffset)
-    if ($logHeadLength -gt 0) { $logHead = Read-LogHead $logPath $logHeadLength }
-}
+# The engine writes this run's log to its own file (FUNKE_LOG_FILE), so parallel runs never mix.
+New-Item -ItemType Directory -Force -Path (Split-Path $ownLog -Parent) | Out-Null
 $dumpDir = Join-Path $env:LOCALAPPDATA "Funke\CrashDumps"
 $started = Get-Date
 
@@ -314,6 +331,8 @@ Write-Host "[run] $exeName $($argList -join ' ')"
 # Start-Process rejects an empty -ArgumentList (the Launcher runs without a project).
 $startArgs = @{ FilePath = $exe; WorkingDirectory = (Split-Path $exe -Parent); PassThru = $true }
 if ($argList.Count -gt 0) { $startArgs.ArgumentList = $argList }
+$previousLogFile = $env:FUNKE_LOG_FILE
+$env:FUNKE_LOG_FILE = $ownLog
 $previousFocusView = $env:FUNKE_EDITOR_FOCUS_VIEW
 $previousLauncherPage = $env:FUNKE_LAUNCHER_PAGE
 $previousLauncherDialog = $env:FUNKE_LAUNCHER_DIALOG
@@ -338,6 +357,7 @@ if ($LauncherDialog) { $env:FUNKE_LAUNCHER_DIALOG = $LauncherDialog }
 if ($OpenWindow.Count -gt 0) { $env:FUNKE_EDITOR_OPEN = (@($OpenWindow | ForEach-Object { $_ -split ',' }) -join ',') }
 try { $proc = Start-Process @startArgs }
 finally {
+    $env:FUNKE_LOG_FILE = $previousLogFile
     $env:FUNKE_EDITOR_FOCUS_VIEW = $previousFocusView
     $env:FUNKE_LAUNCHER_PAGE = $previousLauncherPage
     $env:FUNKE_LAUNCHER_DIALOG = $previousLauncherDialog
@@ -383,7 +403,8 @@ for ($i = 1; $i -le $wallClockShots; $i++) {
     if ($proc.HasExited) { break }
     $proc.Refresh()
     $hwnd = $proc.MainWindowHandle
-    $shot = Join-Path $outDir "$App-$i.png"
+    New-Item -ItemType Directory -Force -Path $shotDir | Out-Null
+    $shot = Join-Path $shotDir "$App-$i.png"
     if ($hwnd -ne [IntPtr]::Zero -and [FunkeAgent.WindowShot]::Capture($hwnd, $shot)) {
         $shotsTaken.Add($shot)
     }
@@ -413,33 +434,18 @@ else {
     }
 }
 
-# Log lines written during this run, across spdlog rotations (<exe>.log -> <exe>.1.log -> ... <exe>.3.log),
-# so a log flood can't push the first real error out of the slice.
+# This run's own log plus its rotations (<log>.1.log ...), oldest first, so a flood can't hide the first error.
 $runLog = @()
-$logFiles = @($logPath) + @(1..3 | ForEach-Object { Join-Path (Split-Path $logPath) "$exeName.$_.log" })
-# The file that was <exe>.log at launch is found by its first bytes; everything newer is read whole.
-$startIndex = -1
-if ($logHead) {
-    for ($i = 0; $i -lt $logFiles.Count; $i++) {
-        if ((Test-Path -LiteralPath $logFiles[$i]) -and (Read-LogHead $logFiles[$i] $logHeadLength) -eq $logHead) { $startIndex = $i; break }
-    }
+$logBase = [IO.Path]::Combine((Split-Path $ownLog -Parent), [IO.Path]::GetFileNameWithoutExtension($ownLog))
+foreach ($file in @(3..1 | ForEach-Object { "$logBase.$_.log" }) + @($ownLog)) {
+    if (Test-Path -LiteralPath $file) { $runLog += Read-LogLines $file 0 }
 }
-if ($startIndex -lt 0) {
-    # No log at launch, or the launch-time file rotated away entirely: take every file written since then.
-    $startIndex = -1
-    for ($i = $logFiles.Count - 1; $i -ge 0; $i--) {
-        if ((Test-Path -LiteralPath $logFiles[$i]) -and (Get-Item -LiteralPath $logFiles[$i]).LastWriteTime -ge $started) { $startIndex = $i; break }
-    }
-    $logOffset = 0
-    if ($logHead) { Write-Host "[run] log rotated past the launch-time file; the earliest lines of this run may be missing" -ForegroundColor Yellow }
-}
-for ($i = $startIndex; $i -ge 0; $i--) {
-    if (-not (Test-Path -LiteralPath $logFiles[$i])) { continue }
-    $offset = if ($i -eq $startIndex -and $logHead) { $logOffset } else { 0 }
-    $runLog += Read-LogLines $logFiles[$i] $offset
-}
+# <App>.log is the latest run's copy for convenience; the run's own file stays in run\logs.
 $runLogPath = Join-Path $outDir "$App.log"
 [System.IO.File]::WriteAllLines($runLogPath, [string[]]$runLog)
+if ($playerSnapshot -and -not $KeepOpen -and $proc.HasExited) {
+    Remove-Item -LiteralPath $playerSnapshot -Recurse -Force -ErrorAction SilentlyContinue
+}
 
 $problems = @($runLog | Where-Object { $_ -match '\] \[(warning|error|critical)\] ' })
 $dumps = @()
@@ -448,7 +454,7 @@ if (Test-Path -LiteralPath $dumpDir) {
 }
 
 Write-Host "[run] $exitInfo"
-Write-Host "[run] log: $($runLog.Count) lines -> $(Join-Path 'bin-int\_agent\run' "$App.log")"
+Write-Host "[run] log: $($runLog.Count) lines -> $($ownLog.Substring($repoRoot.Length + 1)) (copy: bin-int\_agent\run\$App.log)"
 if ($problems.Count -gt 0) {
     Write-Host "[run] $($problems.Count) warning/error lines:" -ForegroundColor Yellow
     $problems | Select-Object -First $MaxLogLines | ForEach-Object { Write-Host "  $_" }

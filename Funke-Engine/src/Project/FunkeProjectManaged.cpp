@@ -71,6 +71,13 @@ namespace Funke {
 				}
 			};
 
+			// The copy this process loaded comes first: a project built against a newer bin\ build than the one
+			// running is refused at reload ("C# reload refused") while another build's deploy lags behind.
+			if (const std::string exeDir = Path::ExecutableDir(); !exeDir.empty()
+				&& std::filesystem::exists(Path::FromUtf8(exeDir) / "Funke-ScriptCore.dll")) {
+				appendUnique(Path::FromUtf8(exeDir));
+			}
+
 			// Packaged SDK drops the DLL flat under EngineSDK/Funke-ScriptCore/ (no per-config bin tree).
 			appendUnique(engineRoot / "Funke-ScriptCore");
 
