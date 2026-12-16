@@ -86,6 +86,34 @@ funke editor prefab-apply --scene-id 1 --entity-id 12345678901234567890 [--expec
 
 The entity can be any entity of the instance. The result reports `changed: false` when the instance has no overrides. The refresh rebuilds the instance, so query child entity IDs again afterwards.
 
+`funke editor prefab apply` is the same command. The other prefab commands also change files and are not batch operations:
+
+| Command | Does |
+|---|---|
+| `prefab open <prefab> [--save \| --discard]` | Enters Prefab Mode for the prefab (GUID or project path such as `Assets/Prefabs/Tower.prefab`), like double-clicking it in the Asset Browser. Edit mode only. If another prefab is open with unsaved changes, `--save` or `--discard` says what to do with them |
+| `prefab status` | Whether Prefab Mode is open (`prefabMode`) and, if so, the prefab's `sceneId`, `sceneInstanceId`, `revision`, `prefab` path, `guid`, `rootId`, `dirty`, `autoSave` and `entitiesOutsideRoot` |
+| `prefab save` | Writes Prefab Mode to its `.prefab` and refreshes every loaded instance, like Ctrl+S |
+| `prefab close [--save \| --discard]` | Leaves Prefab Mode. Unsaved changes are refused (`unsaved_changes`) unless `--save` or `--discard` is given. Closing ends the prefab's undo history |
+| `prefab create --scene-id <id> --entity-id <id> [--path <Assets/....prefab>]` | Saves the entity and its children as a new prefab and turns them into its instance, like dragging the entity from the Hierarchy onto the Asset Browser. Child prefab instances stay nested. Without `--path` the file is `Assets/Prefabs/<entity name>.prefab`, numbered when taken; an explicit path must lie in the project and be free. The entity gets a new persistent ID, returned as `entityId`. Edit mode only |
+| `prefab variant <prefab> [--path <Assets/....prefab>]` | Creates a variant of the prefab with no overrides yet, like **Create Variant** in the Asset Browser. Default path: `<base> Variant.prefab` next to the base. Open it with `prefab open` to edit it; saving stores only the differences to the base |
+
+While Prefab Mode is open, `scenes` lists it as a scene with `"kind": "prefab"`, the prefab's `name` and `prefab` path, and `rootId` (other scenes have `"kind": "scene"`). `entities`, `inspect`, `schema`, `apply` and `prefab create` take its `sceneId` like any other scene, so batches edit the prefab's contents with one undo step each. Parent new entities under `rootId`: only the root's subtree is saved, so `prefab save` and `prefab close --save` refuse with `entities_outside_root` while other top-level entities exist. A `prefab.instantiate` parented under the root nests another prefab; an instance of the open prefab itself fails with `prefab_cycle`.
+
+With the editor preference **Auto Save Prefabs** on (the default), the editor writes Prefab Mode changes to disk within a frame or two, as it does for edits in the UI; `dirty` is then rarely true and `prefab save` changes nothing. `funke editor screenshot` renders the game camera of the open scene, not Prefab Mode.
+
+A nested prefab, end to end:
+
+```powershell
+funke editor prefab create --scene-id 1 --entity-id <tower> --path Assets/Prefabs/Tower.prefab
+funke editor prefab create --scene-id 1 --entity-id <gem> --path Assets/Prefabs/Gem.prefab
+funke editor prefab open Assets/Prefabs/Tower.prefab      # note sceneId, sceneInstanceId, revision, rootId
+funke editor apply --file nest-gem.json                   # prefab.instantiate Gem + entity.parent under rootId
+funke editor prefab save
+funke editor prefab close
+```
+
+Failures report `ok: false` with `code`: `prefab_not_found`, `not_in_prefab_mode`, `unsaved_changes`, `entities_outside_root`, `read_only_context` (Play mode), `entity_not_found`, `scene_not_found`, `stale_scene_instance`, `revision_conflict`, `open_failed`, `save_failed` or `create_failed` (path taken, outside the project, not `.prefab`, or the write failed), with the reason in `error`. They exit with code 1; a busy editor exits with 3 and no editor with 4, as for every command.
+
 The whole batch is validated before application: exact types, finite values, bounds, enums, references, read-only/conditional fields, active variants, dependency closure, conflicts and hierarchy cycles. Conditional or nested variant writes following another change to that entity require a separate batch with fresh tokens. Free commands, exports and imports are not batch operations.
 
 A batch only touches what undo can restore exactly. Anything else is rejected before mutation with `unsupported_operation`, also when it merely sits in an affected subtree:
@@ -122,7 +150,7 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 
 | Command | Does |
 |---|---|
-| `status` | Project, open and unsaved scenes, state (`edit`, `starting`, `playing`, `paused`), script build (`compiling`, last result and compiler errors), game surface size, editor version and pid |
+| `status` | Project, open and unsaved scenes, state (`edit`, `starting`, `playing`, `paused`), script build (`compiling`, last result and compiler errors), `scripts.stoppedNative` (C++ scripts stopped after a thrown callback: scene, entity, script, error; up to 32), game surface size, editor version and pid |
 | `list` | Running editors (reads the discovery files only) |
 | `play [--scene <name>] [--size WxH] [--fixed-step <fps>] [--seconds <s> \| --frames <n>] [--no-wait]` | Enters Play mode and returns once the game runs. A pending script compile finishes first. With `--seconds`/`--frames` the game then runs that long before the command returns. `--scene` opens that scene first (`--save`/`--discard` decide about unsaved changes) |
 | `stop`, `pause`, `resume` | Same as the toolbar buttons |
@@ -141,6 +169,7 @@ Run the commands in the project folder, or pass `--project <dir>`. With one edit
 | `quit [--save \| --discard] [--no-wait]` | Closes the editor (Edit mode only) and waits until the process has ended. Unsaved scenes or prefabs are refused and listed, without the editor's dialog, unless `--save` or `--discard` says what to do with them |
 | `select <entity name \| id>`, `select --clear` | Selects the first entity with that name (or persistent id) in the open scene, like a click in the Hierarchy, so the Inspector and selection gizmos show it |
 | `prefab-apply --scene-id <id> --entity-id <id>` | Writes a prefab instance's overrides into its `.prefab` (Edit mode only, not undoable); see [Prefab instances](#prefab-instances) |
+| `prefab open\|save\|close\|status\|apply\|create\|variant ...` | Prefab Mode, Apply, Create Prefab and Create Variant; see [Prefab instances](#prefab-instances) |
 | `logs [--since <n>] [--level warning] [--tail <n>] [--contains <text>] [--follow]` | Editor and game log lines. Each answer ends with the number to pass to `--since` next time |
 
 Positions are `0..1` of the game surface from the top-left, or pixels with `--px` (the pixels of a screenshot taken at the surface size).

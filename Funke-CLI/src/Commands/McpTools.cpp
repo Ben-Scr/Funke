@@ -730,6 +730,58 @@ namespace Funke::Cli::Mcp {
 				return server.Call(*editor, "prefab-apply", std::move(request), 60000);
 			}));
 
+		tools.push_back(Make("prefab_mode", "Open, save or close Prefab Mode",
+			"Prefab Mode edits a .prefab like double-clicking it in the Asset Browser. action open (prefab: GUID or project path) enters it; "
+			"while open, list_scenes shows the prefab as a scene of kind \"prefab\" with rootId, and list_entities, inspect_entity and "
+			"apply_changes edit its contents (parent new entities under rootId; prefab.instantiate there nests another prefab). "
+			"action save writes it, close leaves (unsaved changes are refused unless save or discard), status reports it. Edit mode only.",
+			R"({"properties":{
+				"action":{"type":"string","enum":["open","save","close","status"]},
+				"prefab":{"type":"string","description":"For open: prefab GUID or project path such as Assets/Prefabs/Crate.prefab."},
+				"save":{"type":"boolean","description":"open/close: save unsaved Prefab Mode changes first."},
+				"discard":{"type":"boolean","description":"open/close: drop unsaved Prefab Mode changes."}},"required":["action"]})",
+			false, [](Server& server, ArgReader& args, const Instance* editor) -> ToolOutput {
+				args.Require("action");
+				const std::string action = args.String("action").value_or(std::string());
+				Json::Value request = Json::Value::MakeObject();
+				AddMemberIf(request, "prefab", args.String("prefab"));
+				request.AddMember("save", args.Bool("save", false));
+				request.AddMember("discard", args.Bool("discard", false));
+				if (args.Ok() && action != "open" && action != "save" && action != "close" && action != "status") args.Fail("action must be open, save, close or status");
+				if (args.Ok() && action == "open" && Str(request, "prefab").empty()) args.Fail("open needs prefab");
+				if (!args.Ok()) return {};
+				return server.Call(*editor, "prefab-" + action, std::move(request), action == "status" ? 15000 : 60000);
+			}));
+
+		tools.push_back(Make("create_prefab", "Create a prefab from an entity",
+			"Saves the entity and its children as a new .prefab and links them as its instance, like dragging it from the Hierarchy "
+			"onto the Asset Browser. Default path: Assets/Prefabs/<entity name>.prefab (numbered when taken); an explicit path must be free. "
+			"Child prefab instances stay nested. Writes a file at once; save the scene with save_scene. Edit mode only.",
+			R"({"properties":{"sceneId":{"type":"string"},"entityId":{"type":"string"},
+				"path":{"type":"string","description":"Project path of the new prefab, e.g. Assets/Prefabs/Tower.prefab."},
+				"sceneInstanceId":{"type":"string"},"expectedRevision":{"type":"string"}},"required":["sceneId","entityId"]})",
+			false, [](Server& server, ArgReader& args, const Instance* editor) -> ToolOutput {
+				args.Require("sceneId");
+				args.Require("entityId");
+				Json::Value request = Json::Value::MakeObject();
+				for (const char* key : { "sceneId", "entityId", "path", "sceneInstanceId", "expectedRevision" }) AddMemberIf(request, key, args.String(key));
+				if (!args.Ok()) return {};
+				return server.Call(*editor, "prefab-create", std::move(request), 60000);
+			}));
+
+		tools.push_back(Make("create_prefab_variant", "Create a prefab variant",
+			"Writes a variant of a prefab (inherits everything, no overrides yet), like the Asset Browser's Create Variant. "
+			"Default path: \"<base> Variant.prefab\" next to the base. Edit it with prefab_mode.",
+			R"({"properties":{"prefab":{"type":"string","description":"Base prefab GUID or project path."},
+				"path":{"type":"string","description":"Project path of the new variant."}},"required":["prefab"]})",
+			false, [](Server& server, ArgReader& args, const Instance* editor) -> ToolOutput {
+				args.Require("prefab");
+				Json::Value request = Json::Value::MakeObject();
+				for (const char* key : { "prefab", "path" }) AddMemberIf(request, key, args.String(key));
+				if (!args.Ok()) return {};
+				return server.Call(*editor, "prefab-variant", std::move(request), 60000);
+			}));
+
 		tools.push_back(Make("apply_status", "Status of a batch",
 			"The cached result of an earlier apply_changes request (kept ten minutes).",
 			R"({"properties":{"requestId":{"type":"string"},"editorSessionId":{"type":"string"}},"required":["requestId","editorSessionId"]})",

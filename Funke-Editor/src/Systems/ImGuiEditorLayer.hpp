@@ -122,6 +122,23 @@ namespace Funke {
 		void PrepareBridgeMutation(Scene& scene);
 		// The Inspector's Apply All for the instance containing entity; outChanged is false when it has no overrides.
 		bool BridgeApplyPrefab(Scene& scene, EntityHandle entity, bool& outChanged, std::string& outPrefabPath, std::string& outError);
+		// Prefab Mode as the bridge sees it; EditScene is empty outside Prefab Mode.
+		struct BridgePrefabEdit {
+			std::weak_ptr<Scene> EditScene;
+			std::string Path;
+			EntityHandle Root = entt::null;
+			bool Dirty = false;
+		};
+		BridgePrefabEdit GetBridgePrefabEdit();
+		// Like double-clicking the prefab in the Asset Browser. Unsaved work in an open Prefab Mode is refused unless save or discard.
+		bool BridgeOpenPrefab(const std::string& path, bool save, bool discard, std::string& outError);
+		bool BridgeSavePrefab(std::string& outError);
+		bool BridgeClosePrefab(bool save, bool discard, std::string& outError);
+		// Like dragging the entity onto the Asset Browser: writes it and its subtree to a new .prefab and links them as its instance.
+		// Empty requestedPath: Assets/Prefabs/<entity name>.prefab, numbered when taken. outPath is absolute.
+		bool BridgeCreatePrefab(Scene& scene, EntityHandle entity, const std::string& requestedPath, std::string& outPath, std::string& outError);
+		// Like the Asset Browser's Create Variant. Empty requestedPath: "<base> Variant.prefab" next to the base, numbered when taken.
+		bool BridgeCreatePrefabVariant(const std::string& basePath, const std::string& requestedPath, std::string& outPath, std::string& outError);
 		// Selects the first entity with this name (or persistent id) like a Hierarchy click; empty clears the selection.
 		bool BridgeSelectEntity(const std::string& nameOrId, std::string& outSelected, std::string& outError);
 		// The game camera rendered offscreen at width x height with the UI laid out for that size; RGBA8, top row first.
@@ -333,6 +350,7 @@ namespace Funke {
 		bool OpenPrefabForEditing(const std::string& path);
 		bool ClosePrefabEditing(bool save);
 		bool SavePrefabEditChanges();
+		void ResolvePrefabEditRoot();
 		bool SavePrefabInspectorChanges();
 		bool ApplyPrefabInstanceToSource(Scene& scene, EntityHandle entity);
 		struct LoadedSceneSelectionEntity {
@@ -476,10 +494,13 @@ namespace Funke {
 		char m_HierarchySearchBuffer[128]{};
 
 		// ── Prefab edit mode ──────────────────────────────────────────
-		std::unique_ptr<Scene> m_PrefabEditScene;
+		// Shared so the Editor Bridge can hold a weak reference; the editor stays the only owner.
+		std::shared_ptr<Scene> m_PrefabEditScene;
 		AssetPreview3D m_AssetPreview3D;
 		std::string m_PrefabEditPath;
 		EntityHandle m_PrefabEditRootEntity = entt::null;
+		// Bridge batch undo and prefab reverts rebuild entities under the same persistent id, so the handle is re-resolved by it.
+		uint64_t m_PrefabEditRootId = 0;
 		bool m_PrefabEditDirty = false;
 		// Camera state saved at OpenPrefabForEditing and restored on close so the user returns to their prior viewport.
 		Vec2 m_PrefabEditSavedCameraPosition{ 0.0f, 0.0f };

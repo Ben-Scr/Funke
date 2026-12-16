@@ -132,6 +132,167 @@ namespace Funke {
 		return true;
 	}
 
+	namespace {
+		// A project-relative or absolute .prefab path inside the project; empty when it is neither.
+		std::filesystem::path ResolveBridgePrefabTarget(const FunkeProject& project, const std::string& requested, std::string& outError) {
+			std::filesystem::path path = Path::FromUtf8(requested);
+			if (path.is_relative()) path = Path::FromUtf8(project.RootDirectory) / path;
+			path = path.lexically_normal();
+			if (path.extension() != ".prefab") {
+				outError = "the path must end in .prefab: " + requested;
+				return {};
+			}
+			const std::filesystem::path relative = path.lexically_relative(Path::FromUtf8(project.RootDirectory).lexically_normal());
+			if (relative.empty() || *relative.begin() == "..") {
+				outError = "the path must lie inside the project: " + requested;
+				return {};
+			}
+			std::error_code ec;
+			if (std::filesystem::exists(path, ec)) {
+				outError = "a file already exists at " + Path::ToUtf8(relative.generic_u8string()) + "; pick another path";
+				return {};
+			}
+			return path;
+		}
+
+		// The first free "<stem>.prefab", "<stem> (1).prefab", ... in directory.
+		std::filesystem::path FreePrefabPath(const std::filesystem::path& directory, const std::string& stem) {
+			std::filesystem::path path = directory / Path::FromUtf8(stem + ".prefab");
+			std::error_code ec;
+			for (int n = 1; std::filesystem::exists(path, ec) && n < 10000; ++n) {
+				path = directory / Path::FromUtf8(stem + " (" + std::to_string(n) + ").prefab");
+			}
+			return path;
+		}
+	}
+
+	ImGuiEditorLayer::BridgePrefabEdit ImGuiEditorLayer::GetBridgePrefabEdit() {
+		BridgePrefabEdit edit;
+		if (!m_PrefabEditScene) return edit;
+		ResolvePrefabEditRoot();
+		edit.EditScene = m_PrefabEditScene;
+		edit.Path = m_PrefabEditPath;
+		edit.Root = m_PrefabEditRootEntity;
+		edit.Dirty = m_PrefabEditScene->IsDirty() || m_PrefabEditDirty;
+		return edit;
+	}
+
+	bool ImGuiEditorLayer::BridgeOpenPrefab(const std::string& path, bool save, bool discard, std::string& outError) {
+		if (Application::GetIsPlaying() || m_PlayModeRecompilePending) {
+			outError = "stop Play mode first (`funke editor stop`)";
+			return false;
+		}
+		std::error_code ec;
+		if (path.empty() || !std::filesystem::is_regular_file(Path::FromUtf8(path), ec)) {
+			outError = "prefab not found: " + path;
+			return false;
+		}
+		if (m_PrefabEditScene && m_PrefabEditPath == path) return true;
+		// OpenPrefabForEditing would save the open prefab silently; the bridge asks first, like quit does.
+		if (m_PrefabEditScene && !BridgeClosePrefab(save, discard, outError)) return false;
+		if (!OpenPrefabForEditing(path)) {
+			outError = "the prefab could not be opened (see `funke editor logs --level warning`)";
+			return false;
+		}
+		m_AssetPreview3D.Close();
+		return true;
+	}
+
+	bool ImGuiEditorLayer::BridgeSavePrefab(std::string& outError) {
+		if (!m_PrefabEditScene) {
+			outError = "not in Prefab Mode (`funke editor prefab open <prefab>` first)";
+			return false;
+		}
+		if (!SavePrefabEditChanges()) {
+			outError = "the prefab could not be saved (see `funke editor logs --level warning`)";
+			return false;
+		}
+		return true;
+	}
+
+	bool ImGuiEditorLayer::BridgeClosePrefab(bool save, bool discard, std::string& outError) {
+		if (!m_PrefabEditScene) return true;
+		if (save && discard) {
+			outError = "give save or discard, not both";
+			return false;
+		}
+		const bool dirty = m_PrefabEditScene->IsDirty() || m_PrefabEditDirty;
+		if (dirty && !save && !discard) {
+			outError = "unsaved changes in prefab " + Path::ToUtf8(Path::FromUtf8(m_PrefabEditPath).filename()) + "; pass --save or --discard";
+			return false;
+		}
+		if (!ClosePrefabEditing(dirty && save)) {
+			outError = "the prefab could not be saved, Prefab Mode stays open (see `funke editor logs --level warning`)";
+			return false;
+		}
+		return true;
+	}
+
+	bool ImGuiEditorLayer::BridgeCreatePrefab(Scene& scene, EntityHandle entity, const std::string& requestedPath, std::string& outPath, std::string& outError) {
+		const FunkeProject* project = ProjectManager::GetCurrentProject();
+		if (!project) {
+			outError = "no project is open";
+			return false;
+		}
+		if (Application::GetIsPlaying() || m_PlayModeRecompilePending) {
+			outError = "stop Play mode first (`funke editor stop`)";
+			return false;
+		}
+		if (!scene.IsValid(entity)) {
+			outError = "the entity is not in this scene";
+			return false;
+		}
+		std::filesystem::path target;
+		if (!requestedPath.empty()) {
+			target = ResolveBridgePrefabTarget(*project, requestedPath, outError);
+			if (target.empty()) return false;
+		}
+		else {
+			std::string stem = scene.GetEntity(entity).GetName();
+			for (char& c : stem) {
+				if (std::string_view("<>:\"/\\|?*").find(c) != std::string_view::npos || static_cast<unsigned char>(c) < 32) c = '_';
+			}
+			if (stem.empty()) stem = "Entity";
+			target = FreePrefabPath(Path::FromUtf8(project->RootDirectory) / "Assets" / "Prefabs", stem);
+		}
+		std::error_code ec;
+		std::filesystem::create_directories(target.parent_path(), ec);
+		PrepareBridgeMutation(scene);
+		if (!m_AssetBrowser.CreatePrefabFromEntity(scene, entity, target)) {
+			outError = "the prefab could not be written (see `funke editor logs --level warning`)";
+			return false;
+		}
+		m_AssetBrowser.RequestRefresh();
+		outPath = Path::ToUtf8(target);
+		return true;
+	}
+
+	bool ImGuiEditorLayer::BridgeCreatePrefabVariant(const std::string& basePath, const std::string& requestedPath, std::string& outPath, std::string& outError) {
+		const FunkeProject* project = ProjectManager::GetCurrentProject();
+		if (!project) {
+			outError = "no project is open";
+			return false;
+		}
+		std::filesystem::path target;
+		if (!requestedPath.empty()) {
+			target = ResolveBridgePrefabTarget(*project, requestedPath, outError);
+			if (target.empty()) return false;
+		}
+		else {
+			const std::filesystem::path base = Path::FromUtf8(basePath);
+			target = FreePrefabPath(base.parent_path(), Path::ToUtf8(base.stem()) + " Variant");
+		}
+		std::error_code ec;
+		std::filesystem::create_directories(target.parent_path(), ec);
+		if (!m_AssetBrowser.CreatePrefabVariantFile(basePath, target)) {
+			outError = "the variant could not be written; the base prefab must be readable (see `funke editor logs --level warning`)";
+			return false;
+		}
+		m_AssetBrowser.RequestRefresh();
+		outPath = Path::ToUtf8(target);
+		return true;
+	}
+
 	bool ImGuiEditorLayer::BridgeSelectEntity(const std::string& nameOrId, std::string& outSelected, std::string& outError) {
 		Scene* scene = GetContextScene();
 		if (!scene) {

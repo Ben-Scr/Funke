@@ -78,25 +78,6 @@ namespace Funke::EditorSceneEdit {
 			bool NativeScript = false;
 			int Sibling = -1;
 		};
-		// A decimal GUID or a project-relative (or absolute) .prefab path.
-		uint64_t ResolvePrefabGuid(const std::string& value) {
-			if (value.empty()) return 0;
-			uint64_t guid = 0;
-			if (std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
-				try { guid = std::stoull(value); }
-				catch (...) { return 0; }
-			}
-			else {
-				std::filesystem::path path = Path::FromUtf8(value);
-				if (path.is_relative()) {
-					const FunkeProject* project = ProjectManager::GetCurrentProject();
-					if (!project) return 0;
-					path = Path::FromUtf8(project->RootDirectory) / path;
-				}
-				guid = AssetRegistry::GetGUID(Path::ToUtf8(path.lexically_normal()));
-			}
-			return guid != 0 && AssetRegistry::GetKind(guid) == AssetKind::Prefab ? guid : 0;
-		}
 		// Components of the prefab's root entity, so later operations in the batch can edit the new instance.
 		bool PrefabRootComponents(uint64_t guid, const ComponentRegistry& registry, std::vector<const ComponentInfo*>& out) {
 			Json::Value source;
@@ -593,6 +574,25 @@ namespace Funke::EditorSceneEdit {
 				return failed;
 			}
 		}
+	}
+
+	uint64_t ResolvePrefabGuid(const std::string& value) {
+		if (value.empty()) return 0;
+		uint64_t guid = 0;
+		if (std::all_of(value.begin(), value.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+			try { guid = std::stoull(value); }
+			catch (...) { return 0; }
+		}
+		else {
+			std::filesystem::path path = Path::FromUtf8(value);
+			if (path.is_relative()) {
+				const FunkeProject* project = ProjectManager::GetCurrentProject();
+				if (!project) return 0;
+				path = Path::FromUtf8(project->RootDirectory) / path;
+			}
+			guid = AssetRegistry::GetGUID(Path::ToUtf8(path.lexically_normal()));
+		}
+		return guid != 0 && AssetRegistry::GetKind(guid) == AssetKind::Prefab ? guid : 0;
 	}
 
 	bool UnpackPrefabInstance(Scene& scene, EntityHandle entity) {

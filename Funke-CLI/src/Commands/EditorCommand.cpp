@@ -306,6 +306,40 @@ namespace Funke::Cli {
 			});
 		}
 
+		if (*command == "prefab") {
+			const std::optional<std::string> action = args.Positional();
+			if (!action) return FailEditor("prefab needs open, save, close, status, apply, create or variant", k_ExitUsage);
+			for (const auto& [option, key] : std::initializer_list<std::pair<const char*, const char*>>{
+				{ "scene-id", "sceneId" }, { "entity-id", "entityId" }, { "path", "path" }, { "session-id", "editorSessionId" },
+				{ "scene-instance-id", "sceneInstanceId" }, { "expected-revision", "expectedRevision" } }) {
+				if (const auto value = args.Option(option)) requestArgs.AddMember(key, *value);
+			}
+			const bool save = args.Flag("save");
+			const bool discard = args.Flag("discard");
+			if (save && discard) return FailEditor("give --save or --discard, not both", k_ExitUsage);
+			requestArgs.AddMember("save", save);
+			requestArgs.AddMember("discard", discard);
+			std::string wire;
+			if (*action == "open" || *action == "variant") {
+				const std::optional<std::string> prefab = args.Positional();
+				if (!prefab) return FailEditor("prefab " + *action + " needs a prefab GUID or project path such as Assets/Prefabs/Crate.prefab", k_ExitUsage);
+				requestArgs.AddMember("prefab", *prefab);
+				wire = *action == "open" ? "prefab-open" : "prefab-variant";
+			}
+			else if (*action == "save" || *action == "close" || *action == "status") wire = "prefab-" + *action;
+			else if (*action == "apply" || *action == "create") {
+				if (Str(requestArgs, "sceneId").empty()) return FailEditor("--scene-id is required", k_ExitUsage);
+				if (Str(requestArgs, "entityId").empty()) return FailEditor("--entity-id is required", k_ExitUsage);
+				wire = "prefab-" + *action;
+			}
+			else return FailEditor("unknown prefab action '" + *action + "' (open, save, close, status, apply, create, variant)", k_ExitUsage);
+			if (!Connect(args, connection, exitCode)) return exitCode;
+			if (!args.Finish(error)) return FailEditor(error, k_ExitUsage);
+			return Finish(Send(connection, wire, requestArgs, timeoutOr(wire == "prefab-status" ? 15 : 60)), [](const Json::Value& result) {
+				Out(Json::Stringify(result, true));
+			});
+		}
+
 		if (*command == "play") {
 			const std::optional<std::string> scene = args.Option("scene");
 			const std::optional<std::string> size = args.Option("size");

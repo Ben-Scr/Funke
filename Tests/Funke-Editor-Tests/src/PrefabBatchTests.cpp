@@ -3,6 +3,7 @@
 #include "Bridge/EditorSceneEdit.hpp"
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/NameComponent.hpp"
+#include "Components/General/PrefabInstanceComponent.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Core/Application.hpp"
 #include "Project/ProjectManager.hpp"
@@ -196,4 +197,40 @@ TEST_CASE("Agent batches unpack a whole prefab instance from any of its entities
 	CHECK(scene->GetEntityOrigin(Resolve(*scene, crateId)) == EntityOrigin::Prefab);
 	CHECK(scene->GetEntityOrigin(Resolve(*scene, lidId)) == EntityOrigin::Prefab);
 	CHECK(static_cast<uint64_t>(scene->GetPrefabGUID(Resolve(*scene, lidId))) == k_PrefabGuid);
+}
+
+TEST_CASE("Agent prefab commands resolve prefabs and keep instances placed in Prefab Mode nested") {
+	Application app; RegisterBuiltInComponents(SceneManager::GetComponentRegistry()); PrefabProject project;
+	CHECK(EditorSceneEdit::ResolvePrefabGuid("Assets/Crate.prefab") == k_PrefabGuid);
+	CHECK(EditorSceneEdit::ResolvePrefabGuid(std::to_string(k_PrefabGuid)) == k_PrefabGuid);
+	CHECK(EditorSceneEdit::ResolvePrefabGuid("Assets/Missing.prefab") == 0);
+	CHECK(EditorSceneEdit::ResolvePrefabGuid("") == 0);
+
+	// What `prefab open` + apply do: a detached scene holding the outer prefab, a Crate instance placed under its root.
+	auto editScene = Scene::CreateDetachedScene("##PrefabEdit");
+	Entity shelf = editScene->CreateEntity("Shelf");
+	UndoStack history;
+	const auto placed = EditorSceneEdit::Apply(*editScene, history, Batch(
+		R"({"op":"prefab.instantiate","localId":"c","prefab":"Assets/Crate.prefab"},)"
+		R"({"op":"entity.parent","entity":{"localId":"c"},"parent":{"id":")" + Id(*editScene, shelf.GetHandle()) + R"("}})"));
+	REQUIRE_MESSAGE(Ok(placed), Json::Stringify(placed));
+
+	// What `prefab create` writes: the subtree as a new prefab, linked as its instance.
+	const std::string shelfPath = Path::ToUtf8(project.Root / "Assets" / "Shelf.prefab");
+	const uint64_t shelfGuid = SceneSerializer::SaveEntityAsPrefabInstance(*editScene, shelf.GetHandle(), shelfPath);
+	REQUIRE(shelfGuid != 0);
+	CHECK(EditorSceneEdit::ResolvePrefabGuid("Assets/Shelf.prefab") == shelfGuid);
+
+	auto scene = Scene::CreateDetachedScene("Placed");
+	const EntityHandle root = SceneSerializer::InstantiatePrefab(*scene, shelfGuid);
+	REQUIRE(root != entt::null);
+	const EntityHandle crate = FirstChild(*scene, root);
+	REQUIRE(crate != entt::null);
+	CHECK(scene->GetComponent<NameComponent>(crate).Name == "Crate");
+	const auto* link = scene->GetRegistry().try_get<NestedPrefabLinkComponent>(crate);
+	REQUIRE(link);
+	CHECK(static_cast<uint64_t>(link->PrefabGUID) == k_PrefabGuid);
+	const EntityHandle lid = FirstChild(*scene, crate);
+	REQUIRE(lid != entt::null);
+	CHECK(scene->GetComponent<NameComponent>(lid).Name == "Lid");
 }

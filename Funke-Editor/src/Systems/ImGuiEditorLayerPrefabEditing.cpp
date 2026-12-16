@@ -45,6 +45,7 @@ namespace Funke {
 		m_PrefabEditScene = std::move(detached);
 		m_PrefabEditPath = path;
 		m_PrefabEditRootEntity = rootEntity;
+		m_PrefabEditRootId = rootEntity != entt::null ? m_PrefabEditScene->GetEntityPersistentID(rootEntity) : 0;
 		m_PrefabEditDirty = false;
 
 		if (rootEntity != entt::null && m_PrefabEditScene->IsValid(rootEntity)) {
@@ -93,8 +94,17 @@ namespace Funke {
 		return saved;
 	}
 
+	void ImGuiEditorLayer::ResolvePrefabEditRoot() {
+		if (!m_PrefabEditScene || m_PrefabEditRootId == 0) return;
+		if (m_PrefabEditScene->IsValid(m_PrefabEditRootEntity)
+			&& m_PrefabEditScene->GetEntityPersistentID(m_PrefabEditRootEntity) == m_PrefabEditRootId) return;
+		EntityHandle resolved = entt::null;
+		m_PrefabEditRootEntity = m_PrefabEditScene->TryResolveEntityRef(m_PrefabEditRootId, resolved) ? resolved : entt::null;
+	}
+
 	bool ImGuiEditorLayer::SavePrefabEditChanges() {
 		if (!m_PrefabEditScene) return false;
+		ResolvePrefabEditRoot();
 		if (m_PrefabEditRootEntity == entt::null
 			|| !m_PrefabEditScene->IsValid(m_PrefabEditRootEntity)
 			|| m_PrefabEditPath.empty()) {
@@ -133,6 +143,7 @@ namespace Funke {
 		// would otherwise dim a freshly-recycled handle in the next scene.
 		m_CutEntities.clear();
 		m_PrefabEditRootEntity = entt::null;
+		m_PrefabEditRootId = 0;
 		m_PrefabEditPath.clear();
 		m_PrefabEditDirty = false;
 		m_PrefabEditConflict = false;

@@ -61,6 +61,9 @@ A tool call uses the editor for the server's `--project` (or `--pid`), or else t
 | `list_scenes`, `list_entities`, `inspect_entity`, `component_schema` | Structured scene queries (format version 1) |
 | `apply_changes`, `apply_status` | Validated, undoable batches of scene edits, including placing, reverting and unpacking prefab instances; the batch format is in [Transactional scene changes](Editor-Bridge.md#transactional-scene-changes) |
 | `apply_prefab` | Writes a prefab instance's overrides into its `.prefab` file, like the Inspector's Apply All (not undoable); see [Prefab instances](Editor-Bridge.md#prefab-instances) |
+| `prefab_mode` | `action` open (with `prefab`), save, close or status of Prefab Mode; while it is open, `list_scenes` shows the prefab as a scene of kind `prefab` that `apply_changes` edits ([Prefab instances](Editor-Bridge.md#prefab-instances)) |
+| `create_prefab` | Saves an entity and its children as a new `.prefab` and links them as its instance (optional `path`) |
+| `create_prefab_variant` | Creates a variant of a prefab (optional `path`) |
 
 The server sends the agent short instructions for the usual loop: status, play, screenshot, input, logs, then recompile after script changes.
 

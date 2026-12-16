@@ -23,7 +23,8 @@ EXPECTED_TOOLS = {
     "list_editors", "open_editor", "editor_status", "play", "stop", "pause", "resume", "step", "wait",
     "exec", "recompile", "screenshot", "tap", "click", "drag", "key", "run_input", "set_surface",
     "open_scene", "save_scene", "select", "logs", "list_scenes", "list_entities", "inspect_entity",
-    "component_schema", "apply_changes", "apply_status", "apply_prefab", "close_editor",
+    "component_schema", "apply_changes", "apply_status", "apply_prefab", "prefab_mode", "create_prefab",
+    "create_prefab_variant", "close_editor",
 }
 PREFAB_GUID = "7316204588129900417"
 

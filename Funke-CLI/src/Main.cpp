@@ -156,6 +156,18 @@ working directory's project) open, the only one running, or --pid <n>.
                                 Retrieve a mutation result for up to ten minutes
   prefab-apply --scene-id <id> --entity-id <id> [--expected-revision <rev>]
                                 Write a prefab instance's overrides into its .prefab (not undoable)
+  prefab open <prefab> [--save | --discard]
+                                Enter Prefab Mode (GUID or project path); scenes, entities, inspect and
+                                apply then reach its contents as the scene of kind "prefab"
+  prefab save | prefab status   Save Prefab Mode / show it (prefab, rootId, dirty, sceneId)
+  prefab close [--save | --discard]
+                                Leave Prefab Mode; unsaved changes are refused without --save or --discard
+  prefab apply --scene-id <id> --entity-id <id>
+                                Same as prefab-apply
+  prefab create --scene-id <id> --entity-id <id> [--path Assets/Prefabs/<name>.prefab]
+                                Save the entity and its children as a new prefab and link them as its instance
+  prefab variant <base prefab> [--path <out.prefab>]
+                                Create a variant of a prefab ("<base> Variant.prefab" next to it by default)
   play [--scene <name>]         Enter Play mode and wait until it runs (compiles scripts first if needed)
        [--size WxH]             Lay the game out for exactly this screen, e.g. 1080x2400 (until Play stops)
        [--fixed-step <fps>]     Every frame advances exactly 1/fps seconds (until Play stops)

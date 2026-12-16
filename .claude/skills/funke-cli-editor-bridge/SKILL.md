@@ -1,6 +1,6 @@
 ---
 name: funke-cli-editor-bridge
-description: "Drive an open Funke editor from the command line with funke editor: status, play and stop, taps, clicks and keys, console commands, offscreen screenshots, recompiling scripts, reading logs, inspecting scenes and entities, and applying transactional scene edits. Use to test or change a project in a running editor without touching its window, and when a funke editor command fails or returns exit code 3 or 4."
+description: "Drive an open Funke editor from the command line with funke editor: status, play and stop, taps, clicks and keys, console commands, offscreen screenshots, recompiling scripts, reading logs, inspecting scenes and entities, applying transactional scene edits, and prefab work (create prefabs and variants, edit in Prefab Mode, apply overrides). Use to test or change a project in a running editor without touching its window, and when a funke editor command fails or returns exit code 3 or 4."
 ---
 
 # `funke editor`: the editor bridge
@@ -125,8 +125,28 @@ funke editor schema --component Transform2D --json
 - Attach scripts with `component.add` and `script:ClassName`; the class must be compiled.
 - C# list and dictionary script fields are set with `property.set` too: a JSON array for a list, an array of `[key, value]` pairs for a dictionary. Take the exact value shape from `inspect` or `schema`.
 - The batch format has a JSON Schema: `funke schema editor-apply`.
-- Writing overrides back into a prefab file is a separate command: `funke editor prefab-apply --scene-id <id> --entity-id <id>`.
-- Save with `funke editor save-scene`.
+- Writing overrides back into a prefab file is a separate command: `funke editor prefab apply --scene-id <id> --entity-id <id>` (also `prefab-apply`).
+- Save the scene with `funke editor save-scene`.
+
+## Prefabs: create, Prefab Mode, variants
+
+Prefab commands change files, so they are direct commands, not batch operations:
+
+```powershell
+funke editor prefab create --scene-id 1 --entity-id <id> [--path Assets/Prefabs/Tower.prefab]   # entity + children -> prefab, entity becomes its instance (new entityId in the answer)
+funke editor prefab variant Assets/Prefabs/Tower.prefab [--path Assets/Prefabs/BigTower.prefab]
+funke editor prefab open Assets/Prefabs/Tower.prefab      # Prefab Mode; answer has sceneId, sceneInstanceId, revision, rootId
+funke editor prefab status                                # prefabMode, prefab, rootId, dirty, autoSave, entitiesOutsideRoot
+funke editor prefab save
+funke editor prefab close [--save | --discard]            # unsaved changes are refused without one of them
+```
+
+- In Prefab Mode, `scenes` lists the prefab as a scene with `"kind": "prefab"` and `rootId`. `entities`, `inspect` and `apply` use its `sceneId` to edit the prefab's contents.
+- Parent everything you create under `rootId`; only the root's subtree is saved, and save refuses with `entities_outside_root` otherwise.
+- Nest a prefab: in Prefab Mode, `prefab.instantiate` the other prefab and `entity.parent` it under `rootId` in the same batch. An instance of the open prefab itself fails with `prefab_cycle`.
+- Auto Save Prefabs (on by default) writes Prefab Mode edits within a frame or two, and loaded instances refresh at once. Instances that were refreshed or applied get new child IDs, so query `entities` again.
+- Editing a variant in Prefab Mode saves only its differences to the base.
+- `funke editor screenshot` shows the game camera of the open scene, not Prefab Mode; check prefab contents with `entities`/`inspect` or the instances in the scene.
 
 For bulk level generation, writing scene JSON with a generator is still simpler (`funke-make-a-game`). Use `apply` for precise edits to a scene that is open.
 

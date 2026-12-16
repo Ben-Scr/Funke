@@ -149,11 +149,15 @@ namespace Funke {
 			existsEc.clear();
 		}
 
-		if (!AssetFileHistory::DestinationAvailable(prefabPath)) return false;
+		return CreatePrefabFromEntity(*scene, entityHandle, prefabPath);
+	}
+
+	bool AssetBrowser::CreatePrefabFromEntity(Scene& scene, EntityHandle entity, const std::filesystem::path& prefabPath) {
+		if (!scene.IsValid(entity) || !AssetFileHistory::DestinationAvailable(prefabPath)) return false;
 		auto edit = BeginFileEdit({ prefabPath.string() }, "Create Prefab Asset");
 		if (!edit) return false;
 		// Convert root AND children — marking only the root left children as plain scene entities (half-converted prefab bug).
-		if (SceneSerializer::SaveEntityAsPrefabInstance(*scene, entityHandle, prefabPath.string()) == 0) {
+		if (SceneSerializer::SaveEntityAsPrefabInstance(scene, entity, prefabPath.string()) == 0) {
 			return false;
 		}
 		RegisterRegistryAssetTree(prefabPath);

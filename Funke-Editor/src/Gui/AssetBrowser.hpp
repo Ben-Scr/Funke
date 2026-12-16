@@ -23,6 +23,7 @@
 #include <vector>
 
 namespace Funke {
+	class Scene;
 
 	class AssetBrowser {
 	public:
@@ -37,6 +38,10 @@ namespace Funke {
 		static void RequestRevealAsset(const std::string& path);
 		// Uses the same routing as double-clicking an asset (including folders).
 		void OpenAssetPath(const std::string& path);
+		// Writes entity and its subtree to prefabPath (which must be free) and links them as its instance; one asset undo step.
+		bool CreatePrefabFromEntity(Scene& scene, EntityHandle entity, const std::filesystem::path& prefabPath);
+		// Writes an empty-override variant of the prefab at basePath to target (which must be free); one asset undo step.
+		bool CreatePrefabVariantFile(const std::string& basePath, const std::filesystem::path& target);
 
 		// Drop every cached thumbnail. Called by the editor's hot-reload
 		// callback after image files on disk change so the asset-tile

@@ -448,27 +448,32 @@ namespace Funke {
 	}
 
 	void AssetBrowser::CreatePrefabVariant(const std::string& basePath) {
-		const uint64_t baseGuid = AssetRegistry::GetOrCreateAssetUUID(basePath);
-		Json::Value expanded;
-		if (!baseGuid || !SceneSerializer::ResolvePrefabSource(baseGuid, expanded)) return;
 		const auto source = Path::FromUtf8(basePath);
 		auto target = source.parent_path() / (Path::ToUtf8(source.stem()) + " Variant.prefab");
 		for (int index = 1; index < 10000 && !AssetFileHistory::DestinationAvailable(target); ++index)
 			target = source.parent_path() / (Path::ToUtf8(source.stem()) + " Variant (" + std::to_string(index) + ").prefab");
-		if (!AssetFileHistory::DestinationAvailable(target)) return;
+		if (!CreatePrefabVariantFile(basePath, target)) return;
+		m_NeedsRefresh = true; Refresh();
+		m_SelectedPaths.Set({Path::ToUtf8(target)}); m_SelectedPath = Path::ToUtf8(target);
+		BeginRename(Path::ToUtf8(target), Path::ToUtf8(target.filename()));
+	}
+
+	bool AssetBrowser::CreatePrefabVariantFile(const std::string& basePath, const std::filesystem::path& target) {
+		const uint64_t baseGuid = AssetRegistry::GetOrCreateAssetUUID(basePath);
+		Json::Value expanded;
+		if (!baseGuid || !SceneSerializer::ResolvePrefabSource(baseGuid, expanded)) return false;
+		if (!AssetFileHistory::DestinationAvailable(target)) return false;
 		auto history = BeginFileEdit({Path::ToUtf8(target)}, "Create Prefab Variant");
-		if (!history) return;
+		if (!history) return false;
 		Json::Value value = Json::Value::MakeObject();
 		value.AddMember("version", Json::Value(SceneSerializerInternal::k_SceneFormatVersion));
 		value.AddMember("type", Json::Value("Prefab"));
 		value.AddMember("PrefabRef", Json::Value(std::to_string(baseGuid)));
 		value.AddMember("Overrides", Json::Value::MakeObject());
-		if (!SceneSerializerStorage::WriteRootToFile(Path::ToUtf8(target), value, SceneSerializationFormat::Json)) return;
+		if (!SceneSerializerStorage::WriteRootToFile(Path::ToUtf8(target), value, SceneSerializationFormat::Json)) return false;
 		AssetRegistry::ImportAssetPathIncremental(Path::ToUtf8(target));
 		FinishFileEdit(history);
-		m_NeedsRefresh = true; Refresh();
-		m_SelectedPaths.Set({Path::ToUtf8(target)}); m_SelectedPath = Path::ToUtf8(target);
-		BeginRename(Path::ToUtf8(target), Path::ToUtf8(target.filename()));
+		return true;
 	}
 
 	void AssetBrowser::CreateEntityPrefab(const std::string& parentDir, EntityHandle sourceEntity) {

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:funke:schema:editor-apply",
   "title": "Funke editor apply batch",
-  "description": "Transactional Edit-mode scene change for `funke editor apply --file <batch.json>` and the MCP tool. All tokens come from fresh `funke editor scenes` / `schema` queries. The whole batch is validated first and becomes one undo entry. At most 1 MiB. Parsed by EditorSceneQuery::Apply and EditorSceneEdit::Apply.",
+  "description": "Transactional Edit-mode scene change for `funke editor apply --file <batch.json>` and the MCP tool. All tokens come from fresh `funke editor scenes` / `schema` queries. In Prefab Mode (`funke editor prefab open`) target the scene of kind \"prefab\" to edit the prefab's contents; parent new entities under its rootId. The whole batch is validated first and becomes one undo entry. At most 1 MiB. Parsed by EditorSceneQuery::Apply and EditorSceneEdit::Apply.",
   "type": "object",
   "properties": {
     "$schema": {
@@ -300,7 +300,7 @@
         },
         {
           "type": "object",
-          "description": "Places a prefab instance at the scene root.",
+          "description": "Places a prefab instance at the scene root. In Prefab Mode, parent it under rootId to nest it in the open prefab; an instance of the open prefab itself fails with prefab_cycle.",
           "properties": {
             "op": {
               "const": "prefab.instantiate"

@@ -198,7 +198,7 @@ namespace Funke {
 		const bool playing = Application::GetIsPlaying();
 		if (m_WasPlaying && !playing) EndPlaySession();
 		m_WasPlaying = playing;
-		m_SceneQuery.Refresh();
+		m_SceneQuery.Sync(m_Editor);
 
 		for (const uint64_t ticket : m_Server.TakeAbandoned()) {
 			if (m_Job && m_Job->Ticket == ticket) FailJob("the client stopped waiting");
@@ -324,6 +324,11 @@ namespace Funke {
 		}
 		if (command == "prefab-apply") {
 			try { return Reply(ticket, id, m_SceneQuery.PrefabApply(args, m_Editor)); }
+			catch (const std::exception& error) { return fail(error.what()); }
+		}
+		if (command == "prefab-open" || command == "prefab-save" || command == "prefab-close" || command == "prefab-status"
+			|| command == "prefab-create" || command == "prefab-variant") {
+			try { return Reply(ticket, id, m_SceneQuery.Prefab(command, args, m_Editor)); }
 			catch (const std::exception& error) { return fail(error.what()); }
 		}
 
@@ -848,6 +853,12 @@ namespace Funke {
 		}
 		status.AddMember("scenes", scenes);
 		status.AddMember("unsavedScenes", dirty);
+		if (const ImGuiEditorLayer::BridgePrefabEdit prefab = m_Editor.GetBridgePrefabEdit(); !prefab.EditScene.expired()) {
+			Json::Value mode = Json::Value::MakeObject();
+			mode.AddMember("path", prefab.Path);
+			mode.AddMember("dirty", prefab.Dirty);
+			status.AddMember("prefabMode", std::move(mode));
+		}
 
 		Json::Value scripts = Json::Value::MakeObject();
 		ScriptSystem* scriptSystem = GetActiveScriptSystem();

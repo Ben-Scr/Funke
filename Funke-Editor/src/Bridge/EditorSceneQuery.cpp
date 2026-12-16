@@ -6,6 +6,7 @@
 #include "Core/Application.hpp"
 #include "Core/Time.hpp"
 #include "DevTools/EditorBridge.hpp"
+#include "Editor/EditorPreferences.hpp"
 #include "Inspector/PropertyJson.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scene/ComponentRegistry.hpp"
@@ -207,9 +208,23 @@ namespace Funke {
 		return std::to_string(detail::FnvHash64(signature));
 	}
 
+	void EditorSceneQuery::Sync(ImGuiEditorLayer& editor) {
+		ImGuiEditorLayer::BridgePrefabEdit edit = editor.GetBridgePrefabEdit();
+		m_PrefabScene = std::move(edit.EditScene);
+		m_PrefabPath = std::move(edit.Path);
+		m_PrefabRoot = edit.Root;
+		m_PrefabDirty = edit.Dirty;
+		Refresh();
+	}
+
+	bool EditorSceneQuery::IsPrefabScene(const std::weak_ptr<Scene>& scene) const {
+		return !m_PrefabScene.expired() && !scene.owner_before(m_PrefabScene) && !m_PrefabScene.owner_before(scene);
+	}
+
 	void EditorSceneQuery::Refresh() {
 		const bool playing = Application::GetIsPlaying();
-		const auto loaded = SceneManager::GetLoadedScenes();
+		auto loaded = SceneManager::GetLoadedScenes();
+		if (!m_PrefabScene.expired()) loaded.push_back(m_PrefabScene);
 		for (auto it = m_Instances.begin(); it != m_Instances.end();) {
 			const bool present = std::any_of(loaded.begin(), loaded.end(), [&](const auto& weak) {
 				return !weak.owner_before(it->first) && !it->first.owner_before(weak);
@@ -239,7 +254,14 @@ namespace Funke {
 		result.AddMember("sceneId", instance.Id);
 		result.AddMember("sceneInstanceId", instance.Generation);
 		result.AddMember("context", m_Playing ? "runtime" : "edit");
-		result.AddMember("name", scene.GetName());
+		const auto prefabScene = m_PrefabScene.lock();
+		const bool prefabMode = prefabScene && prefabScene.get() == &scene;
+		result.AddMember("kind", prefabMode ? "prefab" : "scene");
+		result.AddMember("name", prefabMode ? Path::ToUtf8(Path::FromUtf8(m_PrefabPath).stem()) : scene.GetName());
+		if (prefabMode) {
+			result.AddMember("prefab", ProjectRelative(m_PrefabPath));
+			result.AddMember("rootId", scene.IsValid(m_PrefabRoot) ? std::to_string(scene.GetEntityPersistentID(m_PrefabRoot)) : std::string("0"));
+		}
 		result.AddMember("revision", std::to_string(scene.GetRevision()));
 		result.AddMember("schemaRevision", SchemaRevision());
 		result.AddMember("dirty", scene.IsDirty());
@@ -418,6 +440,16 @@ namespace Funke {
 			if (!scene || String(*target, "sceneInstanceId") != instance.Generation) return Error("stale_scene_instance", "Query scenes again");
 			if (String(args, "expectedRevision") != std::to_string(scene->GetRevision())) return Error("revision_conflict", "Scene changed since the query");
 			if (String(args, "expectedSchemaRevision") != SchemaRevision()) return Error("schema_changed", "Query the schema again");
+			if (IsPrefabScene(weak)) {
+				// A prefab can't contain itself; the loader would refuse the saved file.
+				const uint64_t edited = AssetRegistry::GetGUID(m_PrefabPath);
+				if (const auto* operations = args.FindMember("operations"); operations && operations->IsArray() && edited != 0) {
+					for (const auto& operation : operations->GetArray()) {
+						if (String(operation, "op") == "prefab.instantiate" && EditorSceneEdit::ResolvePrefabGuid(String(operation, "prefab")) == edited)
+							return Error("prefab_cycle", "A prefab can't contain an instance of itself");
+					}
+				}
+			}
 			const std::string before = std::to_string(scene->GetRevision());
 			Json::Value result = EditorSceneEdit::Apply(*scene, editor.GetBridgeUndoStack(*scene), args, [&]() { editor.PrepareBridgeMutation(*scene); });
 			result.AddMember("formatVersion", 1);
@@ -458,5 +490,132 @@ namespace Funke {
 			return result;
 		}
 		return Error("scene_not_found", "Pass an explicit sceneId from scenes");
+	}
+
+	std::vector<std::string> EditorSceneQuery::EntitiesOutsidePrefabRoot() const {
+		std::vector<std::string> names;
+		const auto scene = m_PrefabScene.lock();
+		if (!scene) return names;
+		for (auto handle : scene->GetRegistry().view<EntityMetaDataComponent>()) {
+			const Entity entity = scene->GetEntity(handle);
+			if (handle != m_PrefabRoot && !entity.HasParent()) names.push_back(entity.GetName());
+		}
+		std::sort(names.begin(), names.end());
+		return names;
+	}
+
+	Json::Value EditorSceneQuery::PrefabStatus() {
+		Json::Value result = Json::Value::MakeObject();
+		for (const auto& [weak, instance] : m_Instances) {
+			if (!IsPrefabScene(weak)) continue;
+			if (const auto scene = weak.lock()) result = Describe(*scene, instance);
+		}
+		if (!result.FindMember("ok")) {
+			result.AddMember("formatVersion", 1);
+			result.AddMember("ok", true);
+			result.AddMember("editorSessionId", m_SessionId);
+			result.AddMember("prefabMode", false);
+			return result;
+		}
+		result.AddMember("prefabMode", true);
+		result.AddMember("guid", std::to_string(AssetRegistry::GetGUID(m_PrefabPath)));
+		*result.FindMember("dirty") = Json::Value(m_PrefabDirty);
+		// Auto Save Prefabs (on by default) writes each change in the next frames, so dirty rarely stays true.
+		result.AddMember("autoSave", EditorPreferences::GetAutoSavePrefabs());
+		Json::Value outside = Json::Value::MakeArray();
+		for (const std::string& name : EntitiesOutsidePrefabRoot()) outside.Append(name);
+		result.AddMember("entitiesOutsideRoot", std::move(outside));
+		return result;
+	}
+
+	Json::Value EditorSceneQuery::Prefab(std::string_view command, const Json::Value& args, ImGuiEditorLayer& editor) {
+		Sync(editor);
+		if (!args.IsObject()) return Error("invalid_arguments", "Expected an object");
+		if (!String(args, "editorSessionId").empty() && String(args, "editorSessionId") != m_SessionId) return Error("stale_editor_session", "Pass the current editorSessionId");
+		const bool save = args.FindMember("save") && args.FindMember("save")->AsBoolOr(false);
+		const bool discard = args.FindMember("discard") && args.FindMember("discard")->AsBoolOr(false);
+		std::string error;
+		auto refuseOutsideRoot = [&]() -> std::string {
+			const auto outside = EntitiesOutsidePrefabRoot();
+			if (outside.empty()) return {};
+			std::string list;
+			for (const std::string& name : outside) list += (list.empty() ? "" : ", ") + name;
+			return "Saving would drop entities outside the prefab root (" + list + "); parent them under rootId or delete them";
+		};
+
+		if (command == "prefab-status") return PrefabStatus();
+		if (command == "prefab-open") {
+			const uint64_t guid = EditorSceneEdit::ResolvePrefabGuid(String(args, "prefab"));
+			const std::string path = guid != 0 ? AssetRegistry::ResolvePath(guid) : std::string();
+			if (path.empty()) return Error("prefab_not_found", "Expected \"prefab\": the GUID or project path of a prefab asset");
+			if (m_Playing || editor.IsPlayModeEntryPending()) return Error("read_only_context", "Prefab Mode from the bridge requires Edit mode");
+			if (!m_PrefabScene.expired() && m_PrefabPath != path) {
+				if (m_PrefabDirty && !save && !discard) return Error("unsaved_changes", "Prefab Mode has unsaved changes to " + ProjectRelative(m_PrefabPath) + "; pass --save or --discard");
+				if (m_PrefabDirty && save) if (std::string refused = refuseOutsideRoot(); !refused.empty()) return Error("entities_outside_root", refused);
+			}
+			if (!editor.BridgeOpenPrefab(path, save, discard, error)) return Error("open_failed", error);
+			Sync(editor);
+			return PrefabStatus();
+		}
+		if (command == "prefab-save" || command == "prefab-close") {
+			if (m_PrefabScene.expired()) {
+				if (command == "prefab-close") return PrefabStatus();
+				return Error("not_in_prefab_mode", "Open a prefab first (funke editor prefab open <prefab>)");
+			}
+			if (command == "prefab-close" && m_PrefabDirty && !save && !discard)
+				return Error("unsaved_changes", "Prefab Mode has unsaved changes to " + ProjectRelative(m_PrefabPath) + "; pass --save or --discard");
+			const bool writes = command == "prefab-save" || (save && m_PrefabDirty);
+			if (writes) if (std::string refused = refuseOutsideRoot(); !refused.empty()) return Error("entities_outside_root", refused);
+			const std::string path = ProjectRelative(m_PrefabPath);
+			const bool ok = command == "prefab-save" ? editor.BridgeSavePrefab(error) : editor.BridgeClosePrefab(save, discard, error);
+			if (!ok) return Error("save_failed", error);
+			Sync(editor);
+			Json::Value result = PrefabStatus();
+			result.AddMember(command == "prefab-save" ? "saved" : "closed", path);
+			if (command == "prefab-close") result.AddMember("savedChanges", writes);
+			return result;
+		}
+		if (command == "prefab-variant") {
+			const uint64_t guid = EditorSceneEdit::ResolvePrefabGuid(String(args, "prefab"));
+			const std::string base = guid != 0 ? AssetRegistry::ResolvePath(guid) : std::string();
+			if (base.empty()) return Error("prefab_not_found", "Expected \"prefab\": the GUID or project path of the base prefab");
+			std::string created;
+			if (!editor.BridgeCreatePrefabVariant(base, String(args, "path"), created, error)) return Error("create_failed", error);
+			Json::Value result = Json::Value::MakeObject();
+			result.AddMember("formatVersion", 1);
+			result.AddMember("ok", true);
+			result.AddMember("prefab", ProjectRelative(created));
+			result.AddMember("guid", std::to_string(AssetRegistry::GetGUID(created)));
+			result.AddMember("base", ProjectRelative(base));
+			return result;
+		}
+		if (command == "prefab-create") {
+			if (m_Playing || editor.IsPlayModeEntryPending()) return Error("read_only_context", "Creating a prefab requires Edit mode");
+			for (const auto& [weak, instance] : m_Instances) {
+				if (instance.Id != String(args, "sceneId")) continue;
+				const auto scene = weak.lock();
+				if (!scene || (!String(args, "sceneInstanceId").empty() && String(args, "sceneInstanceId") != instance.Generation)) return Error("stale_scene_instance", "Query scenes again");
+				if (!String(args, "expectedRevision").empty() && String(args, "expectedRevision") != std::to_string(scene->GetRevision())) return Error("revision_conflict", "Scene changed since the query");
+				uint64_t id = 0;
+				const std::string text = String(args, "entityId");
+				const auto parsed = std::from_chars(text.data(), text.data() + text.size(), id);
+				EntityHandle handle = entt::null;
+				if (text.empty() || parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || !scene->TryResolveEntityRef(id, handle) || !scene->IsValid(handle))
+					return Error("entity_not_found", "Entity ID is not present in this scene");
+				if (IsPrefabScene(weak) && handle == m_PrefabRoot) return Error("invalid_arguments", "The root of the open prefab is that prefab already; pick a child");
+				std::string created;
+				if (!editor.BridgeCreatePrefab(*scene, handle, String(args, "path"), created, error)) return Error("create_failed", error);
+				Json::Value result = Json::Value::MakeObject();
+				result.AddMember("formatVersion", 1);
+				result.AddMember("ok", true);
+				result.AddMember("prefab", ProjectRelative(created));
+				result.AddMember("guid", std::to_string(AssetRegistry::GetGUID(created)));
+				result.AddMember("entityId", std::to_string(scene->GetEntityPersistentID(handle)));
+				result.AddMember("revisionAfter", std::to_string(scene->GetRevision()));
+				return result;
+			}
+			return Error("scene_not_found", "Pass an explicit sceneId from scenes");
+		}
+		return Error("invalid_arguments", "Unknown prefab command");
 	}
 }

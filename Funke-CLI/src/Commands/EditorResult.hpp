@@ -10,7 +10,8 @@ namespace Funke::Cli {
 			return value && value->IsBool() && value->AsBoolOr(false);
 		};
 		if (command == "exec") return isTrue(result, "ok") ? k_ExitOk : k_ExitFailure;
-		if (command == "scenes" || command == "entities" || command == "inspect" || command == "schema" || command == "apply" || command == "apply-status" || command == "prefab-apply") {
+		if (command == "scenes" || command == "entities" || command == "inspect" || command == "schema" || command == "apply" || command == "apply-status"
+			|| command.starts_with("prefab-")) {
 			return isTrue(result, "ok") ? k_ExitOk : k_ExitFailure;
 		}
 		if (command == "recompile") {
