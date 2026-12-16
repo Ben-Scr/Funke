@@ -288,6 +288,8 @@ PublishScripts/
 **/[Pp]ackages/*
 !/packages/Funke.UI/
 !/packages/Funke.UI.CSharp/
+# The package skills are sources, not a NuGet folder.
+!/Skills/funke/packages/**
 # except build/, which is used as an MSBuild target.
 !**/[Pp]ackages/build/
 # Keep source package systems trackable; the rule above is only for restored NuGet packages.
