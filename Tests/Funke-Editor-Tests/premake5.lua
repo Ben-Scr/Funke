@@ -65,7 +65,9 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/StructureReferenceSnapshot.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Scripting/NativeScriptFieldProperties.cpp"),
         -- `funke schema scene` / `funke validate` key sets, checked against a loaded package's components.
-        path.join(ROOT_DIR, "Funke-CLI/src/Commands/SceneSchema.cpp")
+        path.join(ROOT_DIR, "Funke-CLI/src/Commands/SceneSchema.cpp"),
+        -- `funke test` screenshot baselines: pixel comparison and diff image.
+        path.join(ROOT_DIR, "Funke-CLI/src/Commands/ScreenshotCompare.cpp")
     }
 
     -- Reference package for the editor transaction restore contract, linked as a static package.

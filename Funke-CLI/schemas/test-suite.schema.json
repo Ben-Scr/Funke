@@ -657,11 +657,83 @@
         },
         {
           "type": "object",
-          "description": "Saves step-<index>.png into the run folder.",
+          "description": "Saves step-<index>.png into the run folder. With 'baseline' it also compares the shot against that PNG: a missing baseline is written (reported as baseline_created, not a failure), `--update-baselines` rewrites existing ones, otherwise the step fails when the difference exceeds 'tolerance' and leaves step-<index>-diff.png.",
           "properties": {
             "type": {
               "const": "screenshot"
+            },
+            "baseline": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\.[pP][nN][gG]$",
+              "description": "Baseline PNG, relative to the suite file (e.g. \"Baselines/menu.png\"). Commit it with the suite."
+            },
+            "tolerance": {
+              "type": "object",
+              "description": "How much the shot may differ from the baseline. Needs 'baseline'.",
+              "properties": {
+                "channel": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 255,
+                  "default": 8,
+                  "description": "A pixel counts as different when any RGBA channel moves by more than this."
+                },
+                "pixels": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "default": 0.001,
+                  "description": "The step fails when more than this fraction of the compared pixels differ (0.001 = 0.1 %)."
+                }
+              },
+              "additionalProperties": false
+            },
+            "ignore": {
+              "type": "array",
+              "maxItems": 64,
+              "description": "Rectangles in screenshot pixels (origin top left) left out of the comparison, e.g. an FPS counter or a clock. Needs 'baseline'.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 16384
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 16384
+                  },
+                  "width": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 16384
+                  },
+                  "height": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 16384
+                  }
+                },
+                "required": [
+                  "x",
+                  "y",
+                  "width",
+                  "height"
+                ],
+                "additionalProperties": false
+              }
             }
+          },
+          "dependentRequired": {
+            "tolerance": [
+              "baseline"
+            ],
+            "ignore": [
+              "baseline"
+            ]
           },
           "required": [
             "type"

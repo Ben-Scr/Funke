@@ -162,6 +162,31 @@ Conditions: `exists` checks an entity; `component` checks presence; `property` c
 
 Each run uses private native user data and a unique `--prefs-profile` without saving that override to project settings. Automated runs are muted. The runner records process start, compile, play, step outcomes, expected/observed values, executed/skipped counts, SDK/project/editor paths and engine version. `report.json` is written during execution; `editor.log`, `packages.log` when needed, `logs.json`, screenshots and a best-effort failure screenshot remain beside it. Only its owned editor/process tree is stopped. Cleanup failure also fails the suite.
 
+### Screenshot baselines
+
+A `screenshot` step with a `baseline` compares the shot against a PNG, so a suite catches visual regressions without anyone opening the images:
+
+```json
+{ "type": "screenshot", "baseline": "Baselines/menu.png",
+  "tolerance": { "channel": 8, "pixels": 0.001 },
+  "ignore": [ { "x": 560, "y": 0, "width": 80, "height": 20 } ] }
+```
+
+| Field | Meaning |
+|---|---|
+| `baseline` | PNG path relative to the suite file. Commit it with the suite. |
+| `tolerance.channel` | A pixel differs when any RGBA channel moves by more than this (0–255, default 8). |
+| `tolerance.pixels` | The step fails when more than this fraction of the compared pixels differ (0–1, default 0.001 = 0.1 %). |
+| `ignore` | Rectangles in screenshot pixels, origin top left, left out of the comparison: a clock, an FPS counter, changing text. At most 64. |
+
+- **Missing baseline:** the shot is copied there and the step reports `baseline_created`. This is not a failure, but the run lists it; look at the new image before committing it.
+- **`--update-baselines`:** rewrites existing baselines (`baseline_updated`) after a deliberate visual change.
+- **Otherwise:** the step fails with `screenshot_mismatch` beyond the tolerance, or `screenshot_size_mismatch` when the shot size (the suite `size`) differs from the baseline. Whenever pixels differ, `step-<n>-diff.png` lands beside `step-<n>.png`: differing pixels magenta, ignored areas blue, the rest a dimmed grey copy.
+
+Each compared step's `comparison` in `report.json` and `--json` output holds `status` (`baseline_created`, `baseline_updated`, `passed`, `failed`, `size_mismatch`), `baseline`, `tolerance`, `size`, `comparedPixels`, `ignoredPixels`, `differingPixels`, `differingPercent`, `maxChannelDelta` and `diff`. The report's `screenshotComparisons` counts the statuses; text output prints one line per compared step.
+
+Shots are reproducible because the suite plays at `fixedStep` and pauses between steps; prefer frame budgets (`frames`, input `frame` times) over seconds before a shot. On a scratch 2D scene with a moving, rotating sprite, repeated runs matched pixel for pixel; the defaults still leave room for anti-aliased edges that move by a fraction of a pixel (the first play frame's delta time is not yet fixed, which shifted 77 edge pixels, 0.03 %, in one run). A sprite whose green changed from 0.6 to 0.55 (channel delta 13, 1.1 % of the pixels) or that moved by 0.1 units, about 4 pixels (0.13 %), fails. Particles, unseeded randomness and real-time clocks need seeding or an `ignore` rectangle. Baselines can differ between GPUs and drivers; create them on the machine that checks them.
+
 Strict script-error checking defaults on. `test.script-errors` exposes a process epoch, monotonic total and the last 16 bounded exception records, independently of console throttling/flush. Counter changes, not log text, detect new exceptions. Failed recompilation fails the run even if an older assembly exists. Exit 0 means all steps and cleanup passed, 1 means failed, 2 means invalid CLI usage. JSON mode emits one report on stdout; diagnostics go to stderr.
 
 The repository's `Tests/Agent/core-loop.test.json` and `AgentLoop.cs` exercise movement, coin collection, UI references, mouse wheel, Unicode text and a virtual gamepad. `scripts/ci/agent_workflow_test.py` constructs the scene through CLI batches and checks negative cases plus a changed second script revision. See [Standalone verification](Standalone-Verification.md) for installed-package gates.

@@ -1,6 +1,6 @@
 ---
 name: funke-cli-testing
-description: "Run and test a Funke game from the command line: funke run and its runtime flags, input scripts with keys, mouse, touch, text and gamepad, game-time screenshots, isolated save profiles, and funke test suites with waitUntil and assert steps. Use to verify gameplay without a person at the keyboard, to reproduce a bug deterministically, or to write an automated core-loop test."
+description: "Run and test a Funke game from the command line: funke run and its runtime flags, input scripts with keys, mouse, touch, text and gamepad, game-time screenshots, isolated save profiles, and funke test suites with waitUntil and assert steps and screenshot baselines. Use to verify gameplay without a person at the keyboard, to reproduce a bug deterministically, or to write an automated core-loop test."
 ---
 
 # Running and testing from the command line
@@ -80,7 +80,7 @@ Each step has a time (`"at"` in seconds or as `"2.5s"`, `"500ms"`, `"120f"`, or 
 ## `funke test`
 
 ```powershell
-funke test Tests\core-loop.test.json --json --output <evidence-dir>
+funke test Tests\core-loop.test.json --json --output <evidence-dir> [--update-baselines]
 ```
 
 It starts its **own** editor in the background, prepares packages, compiles scripts, plays a scene at a fixed step, runs the steps and checks state. It never attaches to an editor the user has open.
@@ -124,13 +124,31 @@ It starts its **own** editor in the background, prepares packages, compiles scri
 - The evidence folder holds `report.json`, `editor.log`, `logs.json`, screenshots and a failure screenshot.
 - Strict script-error checking is on by default: a new script exception or a failed compile fails the run.
 
+### Screenshot baselines
+
+Let the suite judge looks instead of opening every image:
+
+```json
+{ "type": "screenshot", "baseline": "Baselines/hud.png",
+  "tolerance": { "channel": 8, "pixels": 0.001 },
+  "ignore": [ { "x": 560, "y": 0, "width": 80, "height": 20 } ] }
+```
+
+- `baseline` is relative to the suite file. A missing baseline is written and reported as `baseline_created`; the step passes. Open that first image and confirm it is right before you commit it.
+- `--update-baselines` rewrites existing baselines (`baseline_updated`). Use it only for a deliberate visual change, and look at the new images.
+- Otherwise the step fails with `screenshot_mismatch` when more than `pixels` (fraction, default 0.001 = 0.1 %) of the pixels differ by more than `channel` (0–255, default 8) in any RGBA channel, and with `screenshot_size_mismatch` when the size differs from the suite `size`. `step-<n>-diff.png` in the evidence folder shows differing pixels in magenta, ignored areas in blue; open it.
+- The step's `comparison` in `report.json` (and `--json`) holds `status`, `differingPixels`, `differingPercent`, `maxChannelDelta`, `diff`; the top level counts them in `screenshotComparisons`.
+- `ignore` rectangles (screenshot pixels, origin top left) leave out clocks, FPS counters and other changing text.
+- Shots are reproducible because the suite plays at `fixedStep`: prefer frame budgets (`frames`, input `frame` times) before a shot, and keep particles, random seeds and time-of-day out of the shot or seed them.
+- Baselines can differ between GPUs and drivers. Create them on the machine that checks them.
+
 ## What makes a test worth having
 
 1. Drive the game with **real input**. A `[DevCommand]` that grants the outcome proves nothing about the path to it. Use commands for setup (`level.load 3`) and for state dumps.
 2. Assert on observable state: positions, counters, active scene, text shown.
 3. Include a path that should fail (lose, wrong key) and assert that it does.
 4. Use `fixedStep` so timing is reproducible, and frame-based step times.
-5. Open the screenshots and look at them. A screenshot proves layout and art at one moment, not motion and not performance.
+5. Open the screenshots and look at them once, then give the important ones a `baseline` so later runs catch visual regressions. A screenshot proves layout and art at one moment, not motion and not performance.
 6. Keep expectations loose enough for physics (`near` with a tolerance), tight enough to catch a regression.
 
 ## Reading results

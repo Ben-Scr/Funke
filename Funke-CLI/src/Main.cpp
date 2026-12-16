@@ -26,10 +26,12 @@ namespace Funke::Cli {
 	namespace {
 		constexpr std::array k_Commands{
 			Command{ "test", "Run an isolated editor gameplay test suite",
-R"(funke test <suite.json> [--project <dir>] [--output <dir>] [--editor <exe>] [--json]
+R"(funke test <suite.json> [--project <dir>] [--output <dir>] [--editor <exe>] [--update-baselines] [--json]
 
 Runs formatVersion 1 suites in a private, muted editor process with isolated saves.
 Each run writes report.json, states, screenshots and logs to a unique output folder.
+A screenshot step with "baseline" compares against that PNG (written when missing, rewritten
+with --update-baselines) and fails beyond its tolerance, leaving step-<n>-diff.png.
 Requires a matching Editor/SDK and the project's managed build prerequisites.
 Exit 0 means every step passed; 1 means failed/blocked; 2 means invalid arguments.
 See Documentation/Editor/Testing.md for typed assertions and bounded waitUntil steps.)", &RunTest },

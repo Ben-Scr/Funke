@@ -1,10 +1,12 @@
 #include "pch.hpp"
 #include "Commands.hpp"
 #include "Commands/EditorResult.hpp"
+#include "Commands/ScreenshotCompare.hpp"
 
 #include "Core/Engine.hpp"
 #include "Core/Version.hpp"
 #include "DevTools/EditorBridge.hpp"
+#include "Graphics/ImageProcessing.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectTooling.hpp"
 #include "Serialization/Json.hpp"
@@ -12,11 +14,15 @@
 #include "Serialization/Path.hpp"
 #include "Utils/Process.hpp"
 
+#include <stb_image_write.h>
+
 #include <atomic>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <future>
+#include <map>
 #include <thread>
 
 namespace Funke::Cli {
@@ -43,6 +49,11 @@ namespace Funke::Cli {
 			const double number = value->AsDoubleOr(NAN);
 			if (!std::isfinite(number) || number < min || number > max) throw TestError("invalid_definition", "Invalid " + std::string(key));
 			return number;
+		}
+		int64_t Integer(const JsonValue& object, std::string_view key, int64_t fallback, int64_t min, int64_t max) {
+			const double number = Number(object, key, static_cast<double>(fallback), static_cast<double>(min), static_cast<double>(max));
+			if (std::floor(number) != number) throw TestError("invalid_definition", std::string(key) + " must be a whole number");
+			return static_cast<int64_t>(number);
 		}
 		JsonValue Read(const std::filesystem::path& path) {
 			std::error_code ec;
@@ -105,7 +116,9 @@ namespace Funke::Cli {
 			uint64_t ErrorsBefore = 0;
 			uint64_t RequestId = 0;
 			bool Strict = true;
+			bool UpdateBaselines = false;
 			double Fps = 60;
+			std::filesystem::path SuiteDirectory;
 
 			void Save() const { Write(Directory / "report.json", Json::Stringify(Report, true)); }
 			void CheckDeadline() const {
@@ -219,6 +232,96 @@ namespace Funke::Cli {
 				evidence.AddMember("expected", Required(condition, "expected"));
 				return Compare(actual, condition);
 			}
+			struct ShotCheck {
+				std::filesystem::path Baseline;
+				ScreenshotCompare::Tolerance Tolerance;
+				std::vector<ScreenshotCompare::Rect> Ignore;
+			};
+			ShotCheck ParseShotCheck(const JsonValue& step) const {
+				ShotCheck check;
+				const std::string baseline = Text(step, "baseline");
+				if (baseline.empty()) throw TestError("invalid_definition", "baseline must be a non-empty PNG path relative to the suite");
+				check.Baseline = (SuiteDirectory / Path::FromUtf8(baseline)).lexically_normal();
+				if (const auto* tolerance = step.FindMember("tolerance")) {
+					if (!tolerance->IsObject()) throw TestError("invalid_definition", "tolerance must be an object");
+					check.Tolerance.Channel = static_cast<int>(Integer(*tolerance, "channel", check.Tolerance.Channel, 0, 255));
+					check.Tolerance.Pixels = Number(*tolerance, "pixels", check.Tolerance.Pixels, 0, 1);
+				}
+				if (const auto* ignore = step.FindMember("ignore")) {
+					if (!ignore->IsArray() || ignore->GetArray().size() > 64) throw TestError("invalid_definition", "ignore must be an array of at most 64 rectangles");
+					for (const auto& rect : ignore->GetArray()) {
+						if (!rect.IsObject()) throw TestError("invalid_definition", "ignore entries must be {x, y, width, height} objects");
+						check.Ignore.push_back({ static_cast<int>(Integer(rect, "x", -1, 0, 16384)), static_cast<int>(Integer(rect, "y", -1, 0, 16384)),
+							static_cast<int>(Integer(rect, "width", -1, 1, 16384)), static_cast<int>(Integer(rect, "height", -1, 1, 16384)) });
+						if (check.Ignore.back().X < 0 || check.Ignore.back().Y < 0 || check.Ignore.back().Width < 0 || check.Ignore.back().Height < 0)
+							throw TestError("invalid_definition", "ignore rectangles need x, y, width and height");
+					}
+				}
+				return check;
+			}
+			void CompareScreenshot(const ShotCheck& check, const std::filesystem::path& shot, const std::filesystem::path& diffPath, JsonValue& result) {
+				auto comparison = Object();
+				comparison.AddMember("baseline", Path::ToUtf8(check.Baseline));
+				auto tolerance = Object();
+				tolerance.AddMember("channel", check.Tolerance.Channel);
+				tolerance.AddMember("pixels", check.Tolerance.Pixels);
+				comparison.AddMember("tolerance", tolerance);
+				std::error_code ec;
+				const bool exists = std::filesystem::is_regular_file(check.Baseline, ec);
+				if (!exists || UpdateBaselines) {
+					std::filesystem::create_directories(check.Baseline.parent_path(), ec);
+					// Copy beside the target and rename, so a concurrent reader never sees half a PNG.
+					auto temporary = check.Baseline;
+					temporary += ".tmp-" + std::to_string(RequestId);
+					if (!std::filesystem::copy_file(shot, temporary, std::filesystem::copy_options::overwrite_existing, ec)
+						|| (std::filesystem::rename(temporary, check.Baseline, ec), ec)) {
+						std::filesystem::remove(temporary, ec);
+						throw TestError("artifact_failed", "Cannot write baseline " + Path::ToUtf8(check.Baseline));
+					}
+					comparison.AddMember("status", exists ? "baseline_updated" : "baseline_created");
+					result.AddMember("comparison", comparison);
+					return;
+				}
+				const auto actual = ImageProcessing::LoadFile(shot);
+				const auto baseline = ImageProcessing::LoadFile(check.Baseline);
+				if (!actual) throw TestError("artifact_failed", "Cannot read screenshot " + Path::ToUtf8(shot));
+				if (!baseline) throw TestError("baseline_unreadable", "Cannot read baseline " + Path::ToUtf8(check.Baseline));
+				const auto compared = ScreenshotCompare::Compare({ actual->Width, actual->Height, actual->Pixels },
+					{ baseline->Width, baseline->Height, baseline->Pixels }, check.Tolerance, check.Ignore, true);
+				comparison.AddMember("size", std::to_string(actual->Width) + "x" + std::to_string(actual->Height));
+				if (!compared.SizeMatches) {
+					comparison.AddMember("status", "size_mismatch");
+					comparison.AddMember("baselineSize", std::to_string(baseline->Width) + "x" + std::to_string(baseline->Height));
+					result.AddMember("comparison", comparison);
+					throw TestError("screenshot_size_mismatch", "Screenshot is " + Text(comparison, "size") + ", baseline is " + Text(comparison, "baselineSize")
+						+ "; match the suite size or rerun with --update-baselines");
+				}
+				comparison.AddMember("comparedPixels", compared.ComparedPixels);
+				comparison.AddMember("ignoredPixels", compared.IgnoredPixels);
+				comparison.AddMember("differingPixels", compared.DifferingPixels);
+				comparison.AddMember("differingPercent", compared.DifferingFraction * 100.0);
+				comparison.AddMember("maxChannelDelta", compared.MaxChannelDelta);
+				comparison.AddMember("status", compared.Passed ? "passed" : "failed");
+				if (compared.DifferingPixels > 0 || !compared.Passed) {
+					std::vector<unsigned char> bytes;
+					const auto append = [](void* context, void* data, int size) {
+						auto* out = static_cast<std::vector<unsigned char>*>(context);
+						out->insert(out->end(), static_cast<unsigned char*>(data), static_cast<unsigned char*>(data) + size);
+					};
+					if (stbi_write_png_to_func(append, &bytes, actual->Width, actual->Height, 4, compared.Diff.data(), actual->Width * 4)) {
+						std::ofstream output(diffPath, std::ios::binary);
+						output.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+						if (output) comparison.AddMember("diff", Path::ToUtf8(diffPath));
+					}
+				}
+				result.AddMember("comparison", comparison);
+				if (!compared.Passed) {
+					char message[160];
+					std::snprintf(message, sizeof(message), "%.3f%% of pixels differ (limit %.3f%%, max channel delta %d); see the diff image",
+						compared.DifferingFraction * 100.0, check.Tolerance.Pixels * 100.0, compared.MaxChannelDelta);
+					throw TestError("screenshot_mismatch", message);
+				}
+			}
 			void Step(const JsonValue& step, JsonValue& result, size_t index) {
 				struct ResetWait { TestRun& Run; ~ResetWait() { Run.WaitDeadline.reset(); } } resetWait{ *this };
 				const std::string type = Text(step, "type");
@@ -251,8 +354,13 @@ namespace Funke::Cli {
 					Call("pause");
 				}
 				else if (type == "screenshot") {
-					auto args = Object(); args.AddMember("path", Path::ToUtf8(Directory / ("step-" + std::to_string(index) + ".png")));
+					const std::string name = "step-" + std::to_string(index);
+					std::optional<ShotCheck> check;
+					if (step.FindMember("baseline")) check = ParseShotCheck(step);
+					else if (step.FindMember("tolerance") || step.FindMember("ignore")) throw TestError("invalid_definition", "tolerance and ignore need a baseline");
+					auto args = Object(); args.AddMember("path", Path::ToUtf8(Directory / (name + ".png")));
 					result.AddMember("result", Call("screenshot", args));
+					if (check) CompareScreenshot(*check, Directory / (name + ".png"), Directory / (name + "-diff.png"), result);
 				}
 				else if (type == "exec") {
 					auto args = Object(); args.AddMember("command", Required(step, "command"));
@@ -267,17 +375,20 @@ namespace Funke::Cli {
 	int RunTest(Args& args) {
 		const auto suiteArgument = args.Positional();
 		const auto outputArgument = args.Option("output"), editorArgument = args.Option("editor");
+		const bool updateBaselines = args.Flag("update-baselines");
 		std::string usage;
 		if (!args.Finish(usage) || !suiteArgument) {
 			if (Options().Json) Out("{\"formatVersion\":1,\"status\":\"failed\",\"code\":\"invalid_arguments\"}");
 			return Fail(usage.empty() ? "funke test requires suite.json" : usage, k_ExitUsage);
 		}
 		TestRun run;
+		run.UpdateBaselines = updateBaselines;
 		run.Report.AddMember("formatVersion", 1);
 		run.Report.AddMember("status", "failed");
 		try {
 			const auto suitePath = std::filesystem::absolute(Path::FromUtf8(*suiteArgument));
 			const auto suite = Read(suitePath);
+			run.SuiteDirectory = suitePath.parent_path();
 			if (Number(suite, "formatVersion", 0, 1, 1) != 1) throw TestError("invalid_definition", "formatVersion must be 1");
 			const auto& steps = Required(suite, "steps");
 			if (!steps.IsArray() || steps.GetArray().empty() || steps.GetArray().size() > 256) throw TestError("invalid_definition", "Expected 1 to 256 steps");
@@ -295,6 +406,7 @@ namespace Funke::Cli {
 			run.Report.AddMember("project", Path::ToUtf8(project));
 			run.Report.AddMember("suite", Path::ToUtf8(suitePath));
 			run.Report.AddMember("definition", suite);
+			run.Report.AddMember("updateBaselines", run.UpdateBaselines);
 			run.Report.AddMember("editor", Path::ToUtf8(editor));
 			run.Report.AddMember("cliDirectory", Path::ExecutableDir());
 			run.Report.AddMember("steps", JsonValue::MakeArray());
@@ -408,12 +520,36 @@ namespace Funke::Cli {
 			}
 		}
 		if (Text(run.Report, "status").empty()) run.Report.AddMember("status", "failed");
+		// Baseline creation is not a failure, but it must stay visible: an unreviewed new baseline proves nothing.
+		std::string shotLines;
+		if (const auto* steps = run.Report.FindMember("steps"); steps && steps->IsArray()) {
+			auto counts = Object();
+			std::map<std::string, uint64_t> byStatus;
+			for (const auto& step : steps->GetArray()) {
+				const auto* comparison = step.FindMember("comparison");
+				if (!comparison) continue;
+				const std::string status = Text(*comparison, "status");
+				++byStatus[status];
+				shotLines += "Screenshot step " + std::to_string(static_cast<uint64_t>(step.FindMember("index") ? step.FindMember("index")->AsDoubleOr(0) : 0)) + ": " + status;
+				if (const auto* percent = comparison->FindMember("differingPercent")) {
+					char numbers[96];
+					std::snprintf(numbers, sizeof(numbers), ", %.3f%% pixels differ, max channel delta %d", percent->AsDoubleOr(0),
+						static_cast<int>(comparison->FindMember("maxChannelDelta")->AsDoubleOr(0)));
+					shotLines += numbers;
+				}
+				shotLines += " (" + Text(*comparison, "baseline") + ")";
+				if (!Text(*comparison, "diff").empty()) shotLines += "\n  diff: " + Text(*comparison, "diff");
+				shotLines += "\n";
+			}
+			for (const auto& [status, count] : byStatus) counts.AddMember(status, count);
+			if (!byStatus.empty()) run.Report.AddMember("screenshotComparisons", counts);
+		}
 		if (!run.Directory.empty()) {
 			run.Report.AddMember("report", Path::ToUtf8(run.Directory / "report.json"));
 			try { run.Save(); } catch (const std::exception& error) { run.Report.AddMember("status", "failed"); run.Report.AddMember("error", error.what()); }
 		}
 		if (Options().Json) Out(Json::Stringify(run.Report));
-		else Out("Test " + Text(run.Report, "status") + ": " + Text(run.Report, "report") + "\n" + Text(run.Report, "error"));
+		else Out(shotLines + "Test " + Text(run.Report, "status") + ": " + Text(run.Report, "report") + "\n" + Text(run.Report, "error"));
 		return Text(run.Report, "status") == "passed" ? k_ExitOk : k_ExitFailure;
 	}
 }
