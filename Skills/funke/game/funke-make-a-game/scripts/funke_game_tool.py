@@ -7,6 +7,9 @@ Subcommands:
   list      list every asset under Assets/ with its GUID
   builtin   compute the GUID of a file inside the engine's FunkeAssets/ folder
   validate  statically check project.json, metas, scenes, prefabs, data assets, scripts
+  structure maintainability review: copy-pasted entities that should be prefabs, nested prefab instances in
+            prefabs, effects sharing an entity with renderers, oversized scripts, tuning constants, levels
+            assembled in code (rules: funke-game-structure)
   smoke     run Funke-Runtime on the project in the background with an isolated prefs profile (--ci-smoke-test,
             --quit-after or an input script; optional --scene/--screenshot-at/--exec) and check the log
   build     run Funke-Editor --build (the real Build-panel pipeline) and report the result
@@ -873,6 +876,120 @@ def validate(project: Path) -> int:
     return finish(report)
 
 
+# ----------------------------------------------------------------------------- structure review
+
+IDENTITY_KEYS = {"uuid", "name", "parentUuid", "childIndex", "disabled", "enabled", "static", "deadly", "layer"}
+TRANSFORM_KEYS = {"Transform2D", "Transform3D", "RectTransform2D"}
+EFFECT_KEYS = {"ParticleSystem2D", "ParticleSystem3D"}
+RENDERER_KEYS = {"SpriteRenderer", "MeshRenderer", "MeshRenderer2D", "SkinnedMeshRenderer", "Image", "TextRenderer"}
+TUNING_CONST_RE = re.compile(r"^\s*(?:(?:public|private|internal|protected)\s+)*const\s+(?:float|double|int)\s+\w+\s*=", re.M)
+ADD_COMPONENT_RE = re.compile(r"\.AddComponent<|\.AddNativeComponent<")
+CREATE_RE = re.compile(r"\bEntity\.Create(?:2D|3D)?\(")
+
+
+def entity_signature(ent: dict) -> str | None:
+    """Everything but identity and placement; equal signatures = the same object copy-pasted."""
+    if not isinstance(ent, dict) or ent.get("Origin") == "Prefab" or ent.get("PrefabGUID"):
+        return None
+    body = {k: v for k, v in ent.items() if k not in IDENTITY_KEYS and k not in TRANSFORM_KEYS}
+    if not any(k not in ("Scripts", "ScriptFields") for k in body) and not body.get("Scripts"):
+        return None  # empty groups and pure transforms are not "objects"
+    return json.dumps(body, sort_keys=True)
+
+
+def structure(project: Path) -> int:
+    report = Report(project)
+    assets_dir = project / "Assets"
+    if not assets_dir.is_dir():
+        report.error(project, "no Assets/ folder")
+        return finish(report)
+
+    def check_entities(path: Path, ents: list, in_prefab: bool):
+        for i, ent in enumerate(ents):
+            if not isinstance(ent, dict):
+                continue
+            label = f"entity[{i}] '{ent.get('name', '')}'"
+            if in_prefab and (ent.get("Origin") == "Prefab" or ent.get("PrefabGUID")):
+                report.error(path, f"{label} is a prefab instance inside a prefab; the engine does not expand it "
+                                   "(it loads as an empty entity). Put the child entities into this prefab, or "
+                                   "spawn the other prefab as a child at runtime")
+            effects = EFFECT_KEYS & ent.keys()
+            renderers = RENDERER_KEYS & ent.keys()
+            if effects and renderers:
+                report.warn(path, f"{label} has {', '.join(sorted(effects))} next to {', '.join(sorted(renderers))}; "
+                                  "give the effect its own child entity")
+        if not in_prefab:
+            check_copies(path, ents)
+
+    # Scenes only: parts of one model inside a prefab are fine (prefab instances cannot nest yet).
+    def check_copies(path: Path, ents: list):
+        by_id = {str(e.get("uuid")): e for e in ents if isinstance(e, dict) and e.get("uuid") is not None}
+        children: dict[str, list[dict]] = {}
+        for e in ents:
+            if isinstance(e, dict) and e.get("parentUuid") is not None:
+                children.setdefault(str(e["parentUuid"]), []).append(e)
+        memo: dict[int, str | None] = {}
+
+        def subtree(e: dict) -> str | None:
+            key = id(e)
+            if key not in memo:
+                own = entity_signature(e)
+                kids = sorted(s or "-" for s in (subtree(c) for c in children.get(str(e.get("uuid")), [])))
+                memo[key] = None if own is None and not kids else (own or "") + "|" + "|".join(kids)
+            return memo[key]
+
+        groups: dict[str, list[dict]] = {}
+        for e in ents:
+            if isinstance(e, dict):
+                sig = subtree(e)
+                if sig and sig.strip("|-"):
+                    groups.setdefault(sig, []).append(e)
+        copied = {id(e) for members in groups.values() if len(members) >= 3 for e in members}
+        found = []
+        for members in groups.values():
+            if len(members) < 3:
+                continue
+            # Report the outermost copied group only.
+            if all(id(by_id.get(str(m.get("parentUuid")), {})) in copied for m in members):
+                continue
+            found.append(members)
+        found.sort(key=len, reverse=True)
+        for members in found[:6]:
+            names = [str(m.get("name") or "?") for m in members]
+            shown = ", ".join(names[:4]) + (" ..." if len(names) > 4 else "")
+            report.warn(path, f"{len(members)} identical entities or groups ({shown}) are copies, not prefab "
+                              "instances; make one prefab and place instances with Overrides")
+        if len(found) > 6:
+            report.warn(path, f"{len(found) - 6} more groups of copied entities")
+
+    for f in sorted(assets_dir.rglob("*.prefab")):
+        data = load_json_strict(f, report)
+        ents = prefab_entities(data) if data is not None else None
+        if ents:
+            check_entities(f, ents, True)
+    for f in sorted(assets_dir.rglob("*.scene")):
+        data = load_json_strict(f, report)
+        if isinstance(data, dict) and isinstance(data.get("entities"), list):
+            check_entities(f, data["entities"], False)
+
+    for f in sorted(assets_dir.rglob("*.cs")):
+        try:
+            src = f.read_text(encoding="utf-8-sig")
+        except OSError:
+            continue
+        lines = src.count("\n") + 1
+        if lines > 400:
+            report.warn(f, f"{lines} lines; split it by responsibility (aim for ~150)")
+        consts = len(TUNING_CONST_RE.findall(src))
+        if consts >= 4:
+            report.warn(f, f"{consts} numeric constants; tuning values belong in public fields or a Data Asset")
+        adds, creates = len(ADD_COMPONENT_RE.findall(src)), len(CREATE_RE.findall(src))
+        if adds >= 6 and creates >= 2:
+            report.warn(f, f"builds entities in code ({creates} Create, {adds} AddComponent); author them as "
+                           "prefabs/scene entities and Instantiate them")
+    return finish(report)
+
+
 def finish(report: Report) -> int:
     for w in report.warnings:
         print(f"WARN  {w}")
@@ -1067,6 +1184,8 @@ def main() -> int:
     b.add_argument("relpath", nargs="+")
     v = sub.add_parser("validate", help="validate a project")
     v.add_argument("project", nargs="?", default=".")
+    st = sub.add_parser("structure", help="maintainability review (prefabs, effect entities, script size)")
+    st.add_argument("project", nargs="?", default=".")
     s = sub.add_parser("smoke", help="run Funke-Runtime --ci-smoke-test and check the log")
     s.add_argument("project", nargs="?", default=".")
     s.add_argument("--runtime")
@@ -1142,6 +1261,9 @@ def main() -> int:
 
     if args.cmd == "validate":
         return validate(Path(args.project).resolve())
+
+    if args.cmd == "structure":
+        return structure(Path(args.project).resolve())
 
     if args.cmd == "smoke":
         return smoke(Path(args.project).resolve(), args.runtime, args.expect, args.timeout, args.seconds, args.scene,

@@ -478,11 +478,22 @@ editor.
 - Physics is an engine module: without `Funke.Physics2D` / `Funke.Physics3D` bodies do not move
   (`funke package add Funke.Physics2D`).
 
+## Build it to be changed
+
+- One entity per concern: the root holds scripts, Rigidbody and colliders; renderers sit on a `Visual` child;
+  each particle system, light and sound is its own child entity. Never build particles or glow into a mesh
+  or a texture.
+- Everything that appears twice or is spawned is a prefab; scenes hold prefab instances with overrides.
+  A prefab instance inside another prefab is not expanded: write the child entities into the prefab.
+- Tuning lives in Inspector fields and Data Assets, not in code constants. Generators place prefab
+  instances and do not overwrite what people tune.
+
 ## Skills
 
-If Funke agent skills are installed, start with `funke-scripting-guide` (game code), `funke-authoring-files`
-(scenes, prefabs, metas and other project files), `funke-cli`, `funke-cli-testing`,
-`funke-cli-editor-bridge` and `funke-troubleshooting`.
+If Funke agent skills are installed, start with `funke-scripting-guide` (game code), `funke-game-structure`
+(objects, prefabs, effects, generators), `funke-components-guide` (what each component does),
+`funke-authoring-files` (scenes, prefabs, metas and other project files), `funke-cli`,
+`funke-cli-testing`, `funke-cli-editor-bridge` and `funke-troubleshooting`.
 )md";
 	}
 

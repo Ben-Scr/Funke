@@ -25,6 +25,8 @@ When a capability is not documented and not in ScriptCore, treat it as unsupport
 | Topic | Funke skill | Engine pieces and documents |
 |---|---|---|
 | Starting and extending a game | `funke-make-a-game` | `funke create`, templates, generators, `Design/` documents |
+| Keeping a game modular and extendable | `funke-game-structure` | entity composition, prefabs and variants, effects as components, `funke_game_tool.py structure` |
+| What a built-in component does and how to set it up | `funke-components-guide` and the `funke-component-*` skills | `funke schema scene` for the exact keys |
 | Project files | `funke-project-structure` | `project.json`, `.csproj`, `buildScenes`, `globalSystems` |
 | Gameplay code (C#) | `funke-scripting-guide` and the `funke-script-*` skills | `EntityScript`, `SceneSystem`, `GlobalSystem`, coroutines; `Scripting/Scripting.md` |
 | Performance-critical code (C++) | `funke-native-performance`, `funke-native-scripting` | `NativeScript`, `REGISTER_SCRIPT`; hot paths are written in C++ |

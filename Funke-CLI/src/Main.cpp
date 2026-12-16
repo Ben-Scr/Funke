@@ -68,6 +68,8 @@ schema before running it: unknown keys and wrong shapes are otherwise ignored or
   input-script   `funke run --input-script`, `funke editor input`, the input step of a test suite
   editor-apply   `funke editor apply --file <batch.json>`
   material       .material assets (standard PBR fields and custom shader properties)
+  scene          .scene files in JSON: entities and every built-in component's keys and types
+  prefab         .prefab files in JSON (scene and prefab are generated from this engine's components)
 
   --output <file>   Write the schema to a file instead of stdout
 

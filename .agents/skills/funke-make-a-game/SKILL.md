@@ -18,6 +18,7 @@ For a new game, follow [pre-production](references/pre-production.md) to agree o
 3. Use the engine features below unless the user asks for a custom implementation. Aim for roughly 150 lines per script. Keep scripts focused on one responsibility and connect them with events or Inspector fields.
 4. Apply the game's palette, typography and scale to gameplay and HUD. Give the title screen a few clear actions. For multi-level games, show sequential unlocks and best results on level cards, results after play, and controls where the player first needs them.
 5. Build and test the requested core loop, including feedback and restart. Check level joints for gaps, intersections and z-fighting. Report any unverified behavior or intentional prototype limits.
+6. Build it to be changed, not only to work: one entity per concern (root for logic and physics, `Visual` child for the renderer, one child per particle system, light or sound), prefabs for everything that repeats, built-in components instead of faked effects (never particles or glow baked into meshes or textures). Pass the extension test before hand-off: **`funke-game-structure`**.
 
 ## Funke already has it — use these
 
@@ -111,13 +112,14 @@ Add the test hooks now, not at the end: `[DevCommand]`s for `level.load`, `game.
 ```bash
 funke validate --project <root>                                   # engine-truth load test of every file
 python <skill>/scripts/funke_game_tool.py validate <root>          # house-rule lint (script classes, fields, data, sizes)
+python <skill>/scripts/funke_game_tool.py structure <root>         # maintainability: copied entities, effects on renderers, nested prefabs, script size
 python <skill>/scripts/funke_game_tool.py smoke <root> --seconds 5 --expect "[ScoreCounter] started"
 scripts\dev\Run.ps1 -App Runtime -Project <root> -InputScript Tests\Input\win-level1.json -ScreenshotAt 2s,6s
 ```
 Fix every error and read every warning. Then run the core-loop input scripts (menu → level → win → result → unlock; lose → restart) and look at the screenshots. Everything about runs, flags, input scripts, dev commands, the editor bridge, logs and performance: **`references/testing.md`**.
 
 ### 9. Hand-off
-Tell the user what was built (scenes, prefabs, data types, scripts, generators), what you verified and how (which input scripts, which screenshots), and what you could not verify (feel, fun, device performance), with a short play-test checklist. If the Editor was open while you wrote files, it reloads them by itself. A scene with unsaved Editor edits asks *Reload / Keep*, so tell the user which to pick.
+Tell the user what was built (scenes, prefabs, data types, scripts, generators), how each likely change is made (the extension test in `funke-game-structure`), what you verified and how (which input scripts, which screenshots), and what you could not verify (feel, fun, device performance), with a short play-test checklist. If the Editor was open while you wrote files, it reloads them by itself. A scene with unsaved Editor edits asks *Reload / Keep*, so tell the user which to pick.
 
 ## Generators
 
@@ -165,6 +167,8 @@ Copy only the templates the project needs. Adapt their names and behavior to the
 | Data Assets: types, files, catalogs, waves, levels, balancing | `references/data-driven.md` |
 | Scene / prefab JSON schema, every component's keys | `references/scene-json.md` |
 | Script architecture, lifecycle, singletons, static events, custom components | `references/architecture.md` |
+| Object composition, prefabs vs copies, effects as components, maintainable generators, extension test | `funke-game-structure` |
+| What a component does, its settings, recipes and mistakes | `funke-components-guide` |
 | `.meta`, GUIDs, built-in assets, asset references | `references/assets-and-meta.md` |
 | Running, input scripts, dev commands, editor bridge, logs, screenshots, performance, shipping | `references/testing.md` |
 | 2D genre recipes: platformer, top-down, tiles, pixel-perfect camera | `references/2d-games.md` |

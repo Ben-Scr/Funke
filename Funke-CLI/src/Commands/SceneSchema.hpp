@@ -15,4 +15,7 @@ namespace Funke::Cli::SceneSchema {
 	// takes any key) are left out. Computed once.
 	const std::map<std::string, std::set<std::string>>& AcceptedComponentKeys();
 
+	// uuid, name, parentUuid, Scripts, prefab-instance keys and the other keys the entity reader looks up.
+	bool IsEntityKey(std::string_view key);
+
 } // namespace Funke::Cli::SceneSchema

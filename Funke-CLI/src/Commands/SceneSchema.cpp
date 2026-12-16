@@ -223,9 +223,9 @@ namespace Funke::Cli::SceneSchema {
 
 		const std::set<std::string>& ReservedEntityKeys() {
 			static const std::set<std::string> keys{
-				"uuid", "name", "parentUuid", "childIndex", "disabled", "enabled", "static", "deadly", "layer",
+				"uuid", "name", "parentUuid", "childIndex", "disabled", "static", "deadly",
 				"Scripts", "ScriptFields", "ManagedComponents", "ComponentOrder",
-				"Origin", "SceneGUID", "PrefabGUID", "Overrides", "EntityOverrides" };
+				"Origin", "SceneGUID", "PrefabGUID", "Overrides", "EntityOverrides", "PrefabRef", "sourceUuid", "RuntimeID" };
 			return keys;
 		}
 
@@ -236,10 +236,8 @@ namespace Funke::Cli::SceneSchema {
 			properties.AddMember("parentUuid", IdSchema("uuid of the parent entity; missing or unresolved = root"));
 			properties.AddMember("childIndex", Described(Typed("integer"), "Order among siblings"));
 			properties.AddMember("disabled", Described(Typed("boolean"), "true = inactive. There is no active key"));
-			properties.AddMember("enabled", Typed("boolean"));
 			properties.AddMember("static", Typed("boolean"));
 			properties.AddMember("deadly", Typed("boolean"));
-			properties.AddMember("layer", Typed("integer"));
 			properties.AddMember("Scripts", ScriptsSchema());
 			properties.AddMember("ScriptFields", ScriptFieldsSchema());
 			properties.AddMember("ManagedComponents", Typed("array"));
@@ -249,6 +247,9 @@ namespace Funke::Cli::SceneSchema {
 			properties.AddMember("PrefabGUID", IdSchema("GUID of the .prefab asset this entity instantiates (from its .meta)"));
 			properties.AddMember("Overrides", Described(Typed("object"), "Prefab instance overrides: \"Component.key\" -> value"));
 			properties.AddMember("EntityOverrides", Described(Typed("object"), "Overrides of prefab child entities, keyed by their uuid"));
+			properties.AddMember("PrefabRef", Described(Typed("string"), "Base prefab of a variant (GUID or Assets-relative path)"));
+			properties.AddMember("sourceUuid", IdSchema("Written by the editor for prefab children; do not author"));
+			properties.AddMember("RuntimeID", IdSchema("Written by the editor; do not author"));
 			for (const ComponentSchema& component : components) properties.AddMember(component.Key, component.Schema);
 
 			Value schema = Typed("object");
@@ -290,6 +291,10 @@ namespace Funke::Cli::SceneSchema {
 			schema.AddMember("items", std::move(item));
 			return Described(std::move(schema), "SceneSystems of the scene");
 		}
+	}
+
+	bool IsEntityKey(std::string_view key) {
+		return ReservedEntityKeys().contains(std::string(key));
 	}
 
 	const std::map<std::string, std::set<std::string>>& AcceptedComponentKeys() {

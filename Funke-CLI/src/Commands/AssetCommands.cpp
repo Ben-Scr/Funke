@@ -394,6 +394,18 @@ namespace Funke::Cli {
 					const Json::Value& entity = entities[i];
 					if (!entity.IsObject()) continue;
 					for (const auto& [component, value] : entity.GetObject()) {
+						// Components are objects; any other value under an unknown name is never read.
+						if (!value.IsObject() && !SceneSchema::IsEntityKey(component)) {
+							if (reported++ < k_MaxReports) {
+								std::string label = "entity[" + std::to_string(i) + "]";
+								if (const Json::Value* name = entity.FindMember("name"); name && name->IsString()) label += " '" + name->AsStringOr() + "'";
+								Warning(file, label + ": the engine never reads the entity key '" + component + "'"
+									+ (component == "layer" ? "; a physics layer is a PhysicsLayer component (or a 2D collider's \"layer\")" : "")
+									+ (component == "enabled" ? "; use \"disabled\": true" : ""));
+							}
+							else ++suppressed;
+							continue;
+						}
 						const auto accepted = acceptedKeys.find(component);
 						if (accepted == acceptedKeys.end() || !value.IsObject()) continue;
 						std::string unknown;

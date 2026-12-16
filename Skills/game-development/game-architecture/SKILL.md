@@ -34,6 +34,7 @@ Avoid god objects, hidden global state, circular dependencies and abstractions f
 - Data: Data Assets (`funke-assets-and-content`).
 - Asset identity: every asset has a `.meta` with a GUID, and scenes reference the GUID. Write the `.meta` before the asset, keep GUIDs stable, and never derive them from a list index (`funke-make-a-game` → `references/assets-and-meta.md`).
 - Project layout and `project.json`: `funke-project-structure`.
+- Objects, prefabs, effects and generators that stay editable: `funke-game-structure`.
 
 ## Related skills
 

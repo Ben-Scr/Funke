@@ -73,9 +73,10 @@ Commit only when asked. Author and committer are both `Ben-Scr <180831368+Ben-Sc
 | Branch | Covers | Entry point |
 |---|---|---|
 | `Skills/funke/engine/` | engine work: components, systems, serialization, scene workflow, engine scripting, rendering, editor panels, profiler, debugging, code and comment style, packages, building | `funke-build-engine`, `funke-code-style` |
-| `Skills/funke/game/` | making a game or phone app with Funke: briefs, scenes and prefabs, Data Assets, UI, art | `funke-make-a-game` |
+| `Skills/funke/game/` | making a game or phone app with Funke: briefs, scenes and prefabs, Data Assets, UI, art, keeping games modular | `funke-make-a-game`, `funke-game-structure` |
 | `Skills/funke/project/` | project files, assets, building and shipping, file formats, troubleshooting | `funke-authoring-files`, `funke-troubleshooting` |
 | `Skills/funke/scripting/` | the C# game API: what exists and what does not | `funke-scripting-guide` |
+| `Skills/funke/components/` | each built-in component: purpose, settings, tested recipes, mistakes | `funke-components-guide` |
 | `Skills/funke/native/` | native C++ game scripts; performance-critical game code goes here | `funke-native-performance` |
 | `Skills/funke/shaders/` | WGSL shaders and materials | `funke-shader-authoring` |
 | `Skills/funke/cli/` | the `funke` command line, editor bridge, automated runs and tests | `funke-cli` |

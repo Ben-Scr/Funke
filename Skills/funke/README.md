@@ -5,6 +5,7 @@ Skills for an AI agent that works with the Funke engine. Each one states what th
 ```
 funke/
   scripting/   C# game scripts: what the API can and cannot do
+  components/  each built-in component: purpose, settings, tested recipes, mistakes
   native/      native C++ game scripts, for performance-critical code
   shaders/     WGSL shaders and materials
   cli/         the funke command-line tool
@@ -37,6 +38,26 @@ Start with `funke-scripting-guide`.
 | `funke-script-ui` | widget events, labels, lists from prefabs, UI over world objects |
 | `funke-script-platform` | `Application`, `Window`, phone services, build defines, C# limits per platform |
 | `funke-script-debugging` | compiling, logging, `[DevCommand]`, gizmos, usual causes of null and silent failures |
+
+## components
+
+Start with `funke-components-guide`: it maps every component to its skill.
+
+| Skill | Covers |
+|---|---|
+| `funke-components-guide` | component index, pick by need, composition rules shared by all |
+| `funke-component-particles` | `ParticleSystem2D/3D` |
+| `funke-component-renderers` | sprite, mesh, 2D mesh, skinned mesh, 2D terrain and world text renderers |
+| `funke-component-cameras` | `Camera2D/3D`, `CameraFollowRig` |
+| `funke-component-lights` | 3D lights and shadows, Funke.Lighting2D |
+| `funke-component-postprocessing` | `PostProcessing2D`, 3D post-processing, anti-aliasing |
+| `funke-component-physics` | rigidbodies, colliders, character controller, layers |
+| `funke-component-joints` | 2D and 3D joints |
+| `funke-component-ui-widgets` | image, text, button, toggle, slider, dropdown, input field, scroll views, masks |
+| `funke-component-ui-layout` | `RectTransform2D`, layout groups, content size fitter |
+| `funke-component-localization` | `LocalizedText`, `LocalizedUI` |
+| `funke-component-audio` | `AudioSource` |
+| `funke-component-animation` | `Animator`, flip-books, controllers |
 
 ## native
 
@@ -84,6 +105,7 @@ Rule: performance-critical code is written in C++ from the start, and C# keeps t
 | Skill | Covers |
 |---|---|
 | `funke-make-a-game` | the hands-on path from brief to playable game, with references for scene JSON, data-driven content, architecture, testing, 2D and 3D recipes, plus templates and a generator kit |
+| `funke-game-structure` | games that stay modular: entity composition, effects as components, prefabs vs copies, maintainable generators, the extension test, `funke_game_tool.py structure` |
 | `funke-game-ui` | UI layout, widgets and wiring, and making a HUD belong to the game |
 | `funke-game-art` | palette-driven art production, pixel art, UI art, `pixelkit.py` |
 | `funke-make-a-mobile-app` | phone apps that are not games |

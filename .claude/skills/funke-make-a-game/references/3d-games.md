@@ -10,9 +10,13 @@ Component keys: `scene-json.md` → "3D" and "Physics 3D". Engine side of the ph
 - Scenes need a `Camera3D` (`"background": 0` for the procedural sky) and a `DirectionalLight` with `castShadows: true`. A scene without a light gets a default one, which looks flat.
 - Graphics for a good-looking 3D game, in `project.json` → `graphics`: `"shadowQuality": "High"`, `"shadowDistance": 60–80`, `"maxLights": 16`, `"toneMapping": "ACES"`, `"exposure": ~1.05`. Large open levels that need shadows beyond ~100 units: raise `shadowDistance` and set `"shadowCascades": 3` or `4` (default 1 = one map), or nearby shadows blur away.
 
-## 2. Build levels with a generator, never by hand
+## 2. Build levels with a generator that places prefabs
 
-A 3D course has hundreds of entities (road segments, rails, coins, crates, lamps, clouds). Write one Python generator in the project (`Tools/generate_scenes.py`) that writes all scenes, prefabs and materials, and re-run it after every change. Regenerating is cheaper than patching JSON.
+A 3D course has hundreds of entities (road segments, rails, coins, crates, lamps, clouds). Write one Python generator in the project (`Tools/generate_scenes.py`) for the layout and re-run it after every change; regenerating is cheaper than patching JSON. What it writes must stay editable (`funke-game-structure`):
+
+- Every repeated object (crate, coin, lamp, tree, checkpoint) is a **prefab instance** with its position in `Overrides`, not an expanded copy of the entities. Lamps keep their light, particles and sound as child entities of the prefab.
+- Generated geometry is for things that are geometry by nature: the road surface, terrain, the welded collision strip. Props and effects are never merged into it.
+- The generator owns placement. Prefabs, materials and Data Assets that someone tunes are created once (`create_if_missing`) and not overwritten.
 
 - **Write atomically and only on change**, with `json.dumps(..., ensure_ascii=False)` and UTF-8. **Never round-trip a file with umlauts through PowerShell `Get-Content`/`Set-Content`** (Windows PowerShell 5.1 reads UTF-8 without BOM as ANSI): the result is double-encoded mojibake (`Ã¼`) that the game shows verbatim. Edit generator sources with the Edit tool or Python.
 - Keep stable GUIDs for materials/prefabs/textures (fixed strings in the generator; only write a `.meta` if none exists).
@@ -50,7 +54,7 @@ Boxes per road segment overlap at bends (crossing textures, corner pads, rails w
 - Endless tracks: generate chunks with the same layout code as the editor, each starting with a landing + checkpoint and ending in a jump, so chunk seams (separate mesh colliders) are never rolled over; keep 3 ahead, destroy the ones behind, and move the cloud floor and kill height with the marble.
 - Ghost runs: record position + scale every 0.05 s of level time and keep the run in `SaveData` (a `float[]`) when it beats the stored one; replay it on a see-through marble without collider.
 - Many levels: once a few hand-made levels play well, turn their proven pieces into a cursor-based builder (MarbleSky `Track`: straight, bend, kicker, pad_up, shuttle, planks, beam, island, switch_bridge, slit, heavy, goal — each with the exact gap/jump sizes of the level it came from) and write new courses as short lists of pieces. Ravines in a height field: drop the grid rows inside (edges on grid lines) and add rock walls on the cut edges. Compute the respawn height from the lowest course point, not the start.
-- Static platforms/steps: bevelled boxes appended to the same per-material level mesh (one OBJ + one entity per material per level = few draw calls) plus an invisible collider.
+- Static platforms/steps: a bevelled platform prefab (mesh + collider) placed as instances. Merge platforms into one mesh per material only after a measured draw-call problem, and keep the prefabs as the source the generator merges from.
 
 ### Mechanics that make a marble level fun (all small scripts + static events)
 
@@ -110,11 +114,11 @@ Targets after the fix: dt σ < 0.3 ms, camera↔player offset change σ < 0.5 mm
 
 - **Painted skyboxes:** `Camera3D` `"skyboxMaterial": "<material GUID>"` draws a `.material` whose shader targets `Skybox` instead of the gradient: Project panel → Create → Skybox Shader writes a **Panoramic Sky** (equirectangular 2:1 image with tint, rotation, exposure, optional sun), **6-Sided Sky** or **Gradient Sky** shader; `ambientFromSkybox: true` derives the sky ambient from it. For sunset/night/storm themes generate the equirectangular PNG (numpy noise sampled on the unit-sphere direction → seamless), paint the sun/moon at `-forward` of the `DirectionalLight` (`(cos p·sin y, −sin p, cos p·cos y)` for rotation `(p, y)`), and match sun colour/intensity and cloud material to the theme. (MarbleSky's older SkyDome sphere predates skybox materials.)
 - **Animated characters:** a rigged `.glb` (skin + clips) on a `SkinnedMeshRenderer`; one small script calls `Play("Idle"/"Run"/"Jump", 0.15f)` from the movement state every frame (re-playing the running clip is a no-op). Attach held items with `TryGetBone`. With many animated characters set `"animationDistanceRate": true` in `project.json` `graphics` (far ones skin every 2nd / 4th frame) and `cullingMode: 1` (Cull Pose) on crowds that may leave the view; keep the player on the defaults.
-- **Own 3D models:** write OBJ files from a Python generator (`v`/`vt`/`vn`, counter-clockwise front faces, the loader flips `vt.y`): revolve profiles for coins, domes, rings and low-poly rocks/trees, flat normals for a low-poly look. `MeshRenderer {"mesh": 0, "customMesh": "<guid>", "material": …}`.
+- **Own 3D models:** model them in Blender (Python in background mode is fine), keep the `.blend` and export glTF or OBJ (`game-blender-pipeline`); one model per reusable piece. Code-written OBJ files (`v`/`vt`/`vn`, counter-clockwise front faces, the loader flips `vt.y`) are only for geometry that follows level data, such as roads and terrain. `MeshRenderer {"mesh": 0, "customMesh": "<guid>", "material": …}`.
 
 ## 6b. Effects with Particle System 3D
 
-`ParticleSystem3D` (keys in `scene-json.md`) gives fire, smoke, sparks, dust, pickups and explosions without custom code. Put each effect on its **own child entity** with a `Transform3D` (one particle system per entity; it conflicts with `ParticleSystem2D`), so you can offset it and toggle it independently. Verified-looking presets (from a test scene, screenshot-checked):
+`ParticleSystem3D` gives fire, smoke, sparks, dust, pickups and explosions without custom code. Full settings, more recipes checked in screenshots and the 2D counterpart: `funke-component-particles` (its torch fire is tuned lower than the row below: speed 1.6, lifetime 0.9). Put each effect on its **own child entity** with a `Transform3D` (one particle system per entity; it conflicts with `ParticleSystem2D`), so you can offset it and toggle it independently. Verified-looking presets (from a test scene, screenshot-checked):
 
 | Effect | Key values |
 |---|---|
