@@ -266,6 +266,17 @@ namespace Funke {
 		return reloaded;
 	}
 
+	std::string ScriptHosts::RebuildWarnings() {
+		std::string warnings;
+		for (ScriptLanguageHost* host : All()) {
+			const std::string hostWarnings = host->RebuildWarnings();
+			if (hostWarnings.empty()) continue;
+			if (!warnings.empty() && warnings.back() != '\n') warnings += '\n';
+			warnings += hostWarnings;
+		}
+		return warnings;
+	}
+
 	std::string ScriptHosts::RebuildErrors() {
 		std::string errors;
 		for (ScriptLanguageHost* host : All()) {

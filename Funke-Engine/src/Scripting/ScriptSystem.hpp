@@ -20,6 +20,7 @@ namespace Funke {
 	enum class CollisionPhase3D : int;
 
 	class ScriptLanguageHost;
+	class ScriptInstance;
 
 	class FUNKE_API ScriptSystem : public SceneSystem {
 	public:
@@ -62,6 +63,8 @@ namespace Funke {
 		bool DidLastRebuildSucceed() const { return GetLastRebuildOutput().empty(); }
 		// Compiler output of the last finished build that failed; empty after a success.
 		static std::string GetLastRebuildOutput();
+		// Warning lines of the last script rebuild, e.g. FNK analyzer findings; empty when there were none.
+		static std::string GetLastRebuildWarnings();
 		// Counts finished C# and native rebuilds, successful or not, so callers can wait for "the next one".
 		static uint64_t GetCompletedRebuildCount();
 
@@ -127,6 +130,7 @@ namespace Funke {
 		static inline std::vector<std::string> m_ManagedChangedPaths;
 		static inline bool m_ManagedSourceRescanRequired = false;
 		static inline std::string m_ManagedRebuildError;
+		static inline std::string m_ManagedRebuildWarnings;
 		static inline std::string m_NativeRebuildError;
 		static inline uint64_t m_CompletedRebuildCount = 0;
 		// Defines of the last C# build started (failed ones too, so a broken #if branch is not rebuilt in a loop)

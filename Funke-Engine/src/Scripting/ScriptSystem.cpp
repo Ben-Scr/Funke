@@ -207,6 +207,11 @@ namespace Funke {
 		return ScriptHosts::RebuildErrors();
 	}
 
+	std::string ScriptSystem::GetLastRebuildWarnings()
+	{
+		return ScriptHosts::RebuildWarnings();
+	}
+
 	uint64_t ScriptSystem::GetCompletedRebuildCount()
 	{
 		return m_CompletedRebuildCount;

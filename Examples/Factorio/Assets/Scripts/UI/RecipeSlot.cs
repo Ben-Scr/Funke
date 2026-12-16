@@ -6,6 +6,7 @@ public sealed class RecipeSlot : EntityScript
     public int Index;
     public TextRenderer? Caption;
     public Image? Icon;
+    private Interactable? m_Hover;
     public override void OnUpdate()
     {
         var s=FactorySession.Instance; var p=FactoryInventoryPanel.Instance;
@@ -19,7 +20,7 @@ public sealed class RecipeSlot : EntityScript
             if(s.Crafting?.Error(recipe).Length!=0) { tint.X*=.48f; tint.Y*=.48f; tint.Z*=.48f; }
             Icon.Color=tint;
         }
-        if(GetComponent<Interactable>()?.IsHovered==true) p.SelectedRecipe=recipe.Id;
+        if((m_Hover??=GetComponent<Interactable>())?.IsHovered==true) p.SelectedRecipe=recipe.Id;
     }
     public void Craft() => FactoryInventoryPanel.Instance?.Craft(Index);
 }

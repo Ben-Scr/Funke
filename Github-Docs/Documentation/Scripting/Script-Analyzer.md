@@ -6,8 +6,8 @@ Every Funke C# project runs the **Funke script analyzer** when it compiles. It r
 
 | Where | How |
 |-|-|
-| Editor hot reload | The Console lists them with file and line after each compile. The compile analyzes only the scripts that changed and keeps the earlier results for the rest. `funke editor logs --level warning` shows them from the command line. |
-| `dotnet build <Name>.csproj` | Normal MSBuild warnings, `path(line,col): warning FNK2001: ...`. Name the `.csproj`: a project folder also holds `bolt.proj`, so a bare `dotnet build` fails. |
+| Editor hot reload | The Console lists them with file and line after each compile. The compile analyzes only the scripts that changed and keeps the earlier results for the rest. `funke editor recompile` prints them after the compile result. |
+| `dotnet build` | Normal MSBuild warnings, `path(line,col): warning FNK2001: ...`. |
 | Visual Studio, Rider, VS Code | Squiggles and the Error List while you type. |
 
 The analyzer is `Packages/Funke-ScriptCore/Funke-ScriptCore.Analyzers.dll`. The project's `.csproj` imports `Packages/Funke-ScriptCore/Funke-ScriptCore.props`, which adds it. New projects get that import from `funke create`; the editor adds it to an existing project when it refreshes ScriptCore. The analyzer does nothing in projects that do not reference Funke-ScriptCore.

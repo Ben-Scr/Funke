@@ -9,11 +9,11 @@ description: "Find and fix problems in Funke game scripts: logging, compiler err
 
 | Situation | Command |
 |---|---|
-| An editor is open on the project | `funke editor recompile --project <root>` prints C# and C++ compiler errors |
+| An editor is open on the project | `funke editor recompile --project <root>` prints C# and C++ compiler errors and the C# warnings (FNK analyzer included) |
 | No editor | `dotnet build <Project>.csproj -c Release` in the project folder |
 | Check the whole project (scenes, references, shaders) | `funke validate --project <root>` |
 
-Name the `.csproj` for `dotnet build`: the project folder also holds `bolt.proj`, so a bare `dotnet build` fails.
+In a project opened or created before 2026-12-16, a bare `dotnet build` fails on `bolt.proj` (MSB4025): name the `.csproj`, or open the project once so Funke writes its `Directory.Build.rsp`.
 
 A compile error keeps the previous assembly loaded, so the game may still run with old code. Do not test until the compile is clean. Stale engine API after an engine rebuild shows as "reload refused": run `funke package refresh`.
 
@@ -21,7 +21,7 @@ A compile error keeps the previous assembly loaded, so the game may still run wi
 
 Every compile also runs the Funke script analyzer. Its findings are warnings, so the build succeeds, but each one is a bug in a Funke game. Read and fix them before testing:
 
-- With an editor open: `funke editor recompile` prints only errors; get the warnings with `funke editor logs --level warning --project <root>`.
+- With an editor open: `funke editor recompile --project <root>` prints them after the compile result.
 - Without one: the `dotnet build <Project>.csproj` output, `path(line,col): warning FNKxxxx: ...`.
 
 | Id | Means | Fix |

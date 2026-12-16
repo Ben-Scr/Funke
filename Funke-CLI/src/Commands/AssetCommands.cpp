@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Commands.hpp"
+#include "Commands/SceneSchema.hpp"
 #include "Commands/CommandHelpers.hpp"
 
 #include "Animation/AnimationClip.hpp"
@@ -384,6 +385,38 @@ namespace Funke::Cli {
 				}
 			}
 
+			// A key the component's reader never looks up is dropped on load and on the next save, silently.
+			void CheckComponentKeys(const std::filesystem::path& file, const std::vector<Json::Value>& entities) {
+				const auto& acceptedKeys = SceneSchema::AcceptedComponentKeys();
+				constexpr int k_MaxReports = 12;
+				int reported = 0, suppressed = 0;
+				for (std::size_t i = 0; i < entities.size(); ++i) {
+					const Json::Value& entity = entities[i];
+					if (!entity.IsObject()) continue;
+					for (const auto& [component, value] : entity.GetObject()) {
+						const auto accepted = acceptedKeys.find(component);
+						if (accepted == acceptedKeys.end() || !value.IsObject()) continue;
+						std::string unknown;
+						for (const auto& [key, member] : value.GetObject()) {
+							if (accepted->second.contains(key)) continue;
+							unknown += (unknown.empty() ? "'" : ", '") + key + "'";
+							const auto sameLetters = std::find_if(accepted->second.begin(), accepted->second.end(), [&](const std::string& candidate) {
+								return candidate.size() == key.size() && std::equal(candidate.begin(), candidate.end(), key.begin(),
+									[](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+							});
+							if (sameLetters != accepted->second.end()) unknown += " (did you mean '" + *sameLetters + "'?)";
+						}
+						if (unknown.empty()) continue;
+						if (reported++ >= k_MaxReports) { ++suppressed; continue; }
+						std::string label = "entity[" + std::to_string(i) + "]";
+						if (const Json::Value* name = entity.FindMember("name"); name && name->IsString()) label += " '" + name->AsStringOr() + "'";
+						Warning(file, label + ": " + component + " has keys the engine never reads: " + unknown
+							+ ". They do nothing and are dropped on the next save (accepted keys: funke schema scene)");
+					}
+				}
+				if (suppressed > 0) Warning(file, std::to_string(suppressed) + " more component(s) with keys the engine ignores");
+			}
+
 			void CheckEntities(const std::filesystem::path& file, const std::vector<Json::Value>& entities, bool isPrefab) {
 				std::unordered_map<uint64_t, std::string> uuids;
 				for (std::size_t i = 0; i < entities.size(); ++i) {
@@ -408,6 +441,7 @@ namespace Funke::Cli {
 					if (!uuids.emplace(*id, label).second) Error(file, label + ": duplicate uuid " + std::to_string(*id) + " (also " + uuids[*id] + "); the file fails to load");
 				}
 				CheckModuleComponents(file, entities);
+				CheckComponentKeys(file, entities);
 				for (std::size_t i = 0; i < entities.size(); ++i) {
 					const Json::Value& entity = entities[i];
 					if (!entity.IsObject()) continue;

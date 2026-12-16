@@ -1,6 +1,6 @@
 # Scene & Prefab JSON — authoring reference
 
-Ground truth: `Funke-Engine/src/Serialization/SceneSerializer.cpp` (writer), `SceneSerializerDeserialize.cpp` (reader), `SceneSerializerShared.hpp`, `Funke-Engine/src/Scene/BuiltInComponentRegistration*.cpp`. If this file and the code disagree, the code wins — and fix this file.
+Ground truth: `Funke-Engine/src/Serialization/SceneSerializer.cpp` (writer), `SceneSerializerDeserialize.cpp` (reader), `SceneSerializerShared.hpp`, `Funke-Engine/src/Scene/BuiltInComponentRegistration*.cpp`. If this file and the code disagree, the code wins — and fix this file. The exact keys and types of every built-in component: `funke schema scene` (generated from the engine); `funke validate` warns about keys the engine never reads.
 
 ## Format detection & the Editor
 

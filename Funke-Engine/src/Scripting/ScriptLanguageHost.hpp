@@ -149,6 +149,8 @@ namespace Funke {
 		virtual bool QueueChangedScripts(bool /*force*/) { return false; }
 		virtual bool ReloadQueuedScripts() { return false; }
 		virtual std::string RebuildErrors() { return {}; }
+		// Compiler warnings of the last rebuild (analyzer FNK warnings included), one per line.
+		virtual std::string RebuildWarnings() { return {}; }
 	};
 
 	// Every language host compiled into this build. The functions fan a call out to all hosts or route it
@@ -208,6 +210,7 @@ namespace Funke {
 		FUNKE_API bool QueueChangedScripts(bool force = false);
 		FUNKE_API bool ReloadQueuedScripts();
 		FUNKE_API std::string RebuildErrors();
+		FUNKE_API std::string RebuildWarnings();
 
 		// Defined in ScriptHostRegistration.cpp, the only file that names the built-in hosts.
 		void RegisterBuiltIn();

@@ -461,8 +461,7 @@ editor.
 
 1. `funke validate` after editing project files by hand: reports what the engine would reject or repair.
    Script builds also print `FNK` analyzer warnings (Unity names, per-frame lookups, fields the Inspector
-   cannot save, ...): each one is a bug in a Funke game, fix them. Build with `dotnet build <Name>.csproj`
-   (naming the `.csproj`, because the folder also holds `bolt.proj`).
+   cannot save, ...): each one is a bug in a Funke game, fix them. `dotnet build` in this folder shows them.
 2. `funke run --seconds 5` compiles the scripts and plays the game; read the warnings and errors it prints.
 3. `funke test <suite.json>` runs a scripted gameplay test with assertions in its own muted editor.
 4. With an editor open on this project: `funke editor play`, `tap`, `key`, `screenshot <file.png>`,

@@ -119,6 +119,7 @@ With `--json` the result is one object. It contains `succeeded`, `stage` (the fa
 funke schema list                                # kinds with a one-line description (--json adds the file paths)
 funke schema test-suite                          # print to stdout
 funke schema input-script --output Tests\input-script.schema.json
+funke schema scene --output scene.schema.json    # generated from the engine's components
 ```
 
 | Kind | File it describes |
@@ -127,8 +128,12 @@ funke schema input-script --output Tests\input-script.schema.json
 | `input-script` | `funke run --input-script`, `funke editor input`, the `input` step of a suite ([Testing](Testing.md#input-scripts)) |
 | `editor-apply` | Batch for `funke editor apply --file` ([Editor Bridge](Editor-Bridge.md#transactional-scene-changes)) |
 | `material` | `.material` assets ([Custom Shaders](../Engine-Core/Custom-Shaders.md)) |
+| `scene` | `.scene` files in JSON: file keys, systems, entity keys and every built-in component with the keys its reader accepts |
+| `prefab` | `.prefab` files in JSON: the same entity and component rules |
 
-The schemas are plain files in a `schemas` folder next to `funke` (in a source checkout: [`Funke-CLI/schemas`](../../../Funke-CLI/schemas/)), so an editor or validator can also reference them directly. They follow the parsers: names the engine matches case-insensitively are accepted in any case, and value ranges are the ones the parser enforces. Property values of components and scripts are not static; ask the open editor with `funke editor schema --component <type>`. In a source checkout `python scripts/dev/CheckSchemas.py` validates every suite, input script and material of the repository (needs the `jsonschema` package).
+`scene` and `prefab` are not files: `funke` builds them from the engine it runs on. Each built-in component is created with its defaults and written by the scene serializer, which gives the value types. The keys come from what the component's reader looks up while it loads that component, including keys it reads only for other values of a mode switch. A key outside that list is never read: it does nothing and is dropped when the editor saves the scene. Components of optional packages (`Funke.Tilemap2D`, `Funke.Lighting2D`, …) are accepted as any object. `funke validate` runs the same check and reports such keys as warnings, so a misspelled or invented key shows up without a separate schema step.
+
+The schemas are plain files in a `schemas` folder next to `funke` (in a source checkout: [`Funke-CLI/schemas`](../../../Funke-CLI/schemas/)), so an editor or validator can also reference them directly. They follow the parsers: names the engine matches case-insensitively are accepted in any case, and value ranges are the ones the parser enforces. Property values of components and scripts are not static; ask the open editor with `funke editor schema --component <type>`. In a source checkout `python scripts/dev/CheckSchemas.py` validates every suite, input script and material of the repository, and `CheckSchemas.py scene|prefab <files>` checks scenes and prefabs with the schema of the built `funke` (needs the `jsonschema` package).
 
 ## Assets, scenes and prefabs
 

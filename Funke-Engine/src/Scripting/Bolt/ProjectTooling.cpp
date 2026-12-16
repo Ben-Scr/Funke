@@ -55,6 +55,21 @@ namespace Funke::BoltScriptHost {
         (void)File::WriteAllText(path,body);
     }
 
+    // MSBuild picks a lone *.proj over the game's .csproj, so a bare `dotnet build` would try to load the Bolt
+    // manifest (TOML) as XML. The response file is read only when no project is named; naming one still works.
+    static void EnsureMsBuildIgnoresManifest(const std::filesystem::path& root) {
+        constexpr std::string_view k_Switch = "-ignoreprojectextensions:.proj";
+        const auto path = Path::ToUtf8(root / "Directory.Build.rsp");
+        std::string body = File::Exists(path) ? File::ReadAllText(path) : std::string();
+        if (body.find("-ignoreprojectextensions") != std::string::npos
+            || body.find("/ignoreprojectextensions") != std::string::npos) return;
+        if (!body.empty() && body.back() != '\n') body += '\n';
+        body += k_Switch;
+        body += '\n';
+        if (!File::WriteAllText(path, body))
+            FNK_CORE_WARN_TAG("Bolt", "Could not write '{}'; run `dotnet build <Name>.csproj` instead of a bare `dotnet build`", path);
+    }
+
     void EnsureEditorProject(const std::filesystem::path& root) {
 		const auto directory = root / ".funke" / "Bolt";
 		std::error_code ec;
@@ -85,6 +100,7 @@ kind = "static-library"
 roots = ["Assets", ".funke/Bolt"]
 )");
 		}
+		EnsureMsBuildIgnoresManifest(root);
 	}
 
 	std::filesystem::path DesktopLlvmRelativePath() {

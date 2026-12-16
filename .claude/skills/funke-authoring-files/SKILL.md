@@ -7,7 +7,7 @@ description: "Index of every file an agent writes in a Funke project and the rul
 
 Funke projects are plain files. An agent may write them directly, through a generator script, through the `funke` commands, or through `funke editor apply` in an open editor. Whatever the route, **run `funke validate --project <root>` afterwards** and read the log: a file can load partly and still be wrong.
 
-JSON Schemas exist for the test suite, input script, apply batch and material formats: `funke schema list`, `funke schema <kind>`. Validate against them before running; they reject misspelled keys that the engine would ignore without a word.
+JSON Schemas exist for scenes, prefabs, test suites, input scripts, apply batches and materials: `funke schema list`, `funke schema <kind>`. Validate against them before running; they reject misspelled keys that the engine would ignore without a word. The `scene` and `prefab` schemas are generated from the engine and list each built-in component's accepted keys; `funke validate` warns about keys outside them.
 
 ## Which route
 

@@ -838,6 +838,14 @@ namespace Funke::Json {
 		return IsString() ? m_String : std::move(fallback);
 	}
 
+	namespace {
+		KeyLookupRecorder* s_KeyLookupRecorder = nullptr;
+	}
+
+	void SetKeyLookupRecorder(KeyLookupRecorder* recorder) {
+		s_KeyLookupRecorder = recorder;
+	}
+
 	Value::Object& Value::GetMembers() {
 		return GetObject();
 	}
@@ -851,6 +859,7 @@ namespace Funke::Json {
 		// nuked any previously-stored payload. Now match the const overload's
 		// behavior and return a static empty so a stray read doesn't lose data.
 		static Object emptyObject;
+		if (s_KeyLookupRecorder && IsObject()) [[unlikely]] s_KeyLookupRecorder->Enumerated(*this);
 		if (!IsObject()) {
 			FNK_CORE_WARN_TAG("Serialization", "Json::GetObject called on non-object value; returning empty container. Use EnsureObject to convert.");
 			emptyObject.clear();
@@ -861,6 +870,7 @@ namespace Funke::Json {
 
 	const Value::Object& Value::GetObject() const {
 		static const Object emptyObject;
+		if (s_KeyLookupRecorder && IsObject()) [[unlikely]] s_KeyLookupRecorder->Enumerated(*this);
 		return IsObject() ? m_Object : emptyObject;
 	}
 
@@ -897,6 +907,7 @@ namespace Funke::Json {
 		if (!IsObject()) {
 			return nullptr;
 		}
+		if (s_KeyLookupRecorder) [[unlikely]] s_KeyLookupRecorder->Looked(*this, key);
 
 		for (auto& [memberKey, memberValue] : m_Object) {
 			if (memberKey == key) {
@@ -911,6 +922,7 @@ namespace Funke::Json {
 		if (!IsObject()) {
 			return nullptr;
 		}
+		if (s_KeyLookupRecorder) [[unlikely]] s_KeyLookupRecorder->Looked(*this, key);
 
 		for (const auto& [memberKey, memberValue] : m_Object) {
 			if (memberKey == key) {

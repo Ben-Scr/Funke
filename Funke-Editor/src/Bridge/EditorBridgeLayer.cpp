@@ -559,6 +559,7 @@ namespace Funke {
 			Json::Value result = Json::Value::MakeObject();
 			result.AddMember("succeeded", scripts ? scripts->DidLastRebuildSucceed() : ScriptSystem::GetLastRebuildOutput().empty());
 			result.AddMember("errors", ScriptSystem::GetLastRebuildOutput());
+			result.AddMember("warnings", ScriptSystem::GetLastRebuildWarnings());
 			result.AddMember("seconds", std::chrono::duration<double>(Clock::now() - job.Started).count());
 			result.AddMember("stoppedPlayMode", job.WasPlaying && !playing);
 			FinishJob(result);
@@ -864,7 +865,7 @@ namespace Funke {
 					if (!fault || stopped.GetArray().size() >= 32) continue;
 					Json::Value row = Json::Value::MakeObject();
 					row.AddMember("scene", scene->GetName());
-					row.AddMember("entity", Entity(handle, *scene).GetName());
+					row.AddMember("entity", scene->GetEntity(handle).GetName());
 					row.AddMember("script", instance.GetClassName());
 					row.AddMember("error", *fault);
 					stopped.Append(std::move(row));

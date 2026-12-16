@@ -119,4 +119,4 @@ funke editor recompile --project <root>
 funke validate --project <root>
 ```
 
-The first prints compiler errors from an open editor; without one, `dotnet build <Project>.csproj` does the same (name the `.csproj`: the folder also holds `bolt.proj`). Then fix every `FNK` analyzer warning: `funke editor logs --level warning` shows them from the editor, and `funke-script-debugging` lists what each one means. Then run the game and read the log (`funke-script-debugging`). A script that compiles is not yet a script that works.
+The first prints compiler errors and warnings from an open editor; without one, `dotnet build` in the project folder does the same. Then fix every `FNK` analyzer warning it lists; `funke-script-debugging` lists what each one means. Then run the game and read the log (`funke-script-debugging`). A script that compiles is not yet a script that works.

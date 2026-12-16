@@ -428,6 +428,7 @@ namespace Funke {
 			return ScriptSystem::m_RebuildTask->StartedAt;
 		}
 		std::string RebuildErrors() override { return ScriptSystem::m_ManagedRebuildError; }
+		std::string RebuildWarnings() override { return ScriptSystem::m_ManagedRebuildWarnings; }
 
 		bool TryCreateInstance(Scene&, EntityHandle entity, ScriptInstance& instance) override {
 			const ScriptType scriptType = instance.GetType();

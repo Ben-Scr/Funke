@@ -22,6 +22,19 @@ namespace Funke::Cli::SchemaCatalog {
 		Entry{ "material", "A .material asset: standard PBR fields or custom shader properties" },
 	};
 
+	// Built by funke from the engine's component registry instead of read from a file.
+	constexpr std::array k_GeneratedEntries{
+		Entry{ "scene", "A .scene file in JSON: entities, every built-in component with its keys and types, systems" },
+		Entry{ "prefab", "A .prefab file in JSON: the same entity and component rules as scenes" },
+	};
+
+	inline bool IsGenerated(std::string_view kind) {
+		for (const Entry& entry : k_GeneratedEntries) {
+			if (entry.Kind == kind) return true;
+		}
+		return false;
+	}
+
 	inline const Entry* Find(std::string_view kind) {
 		for (const Entry& entry : k_Entries) {
 			if (entry.Kind == kind) return &entry;

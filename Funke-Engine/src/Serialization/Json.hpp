@@ -106,6 +106,17 @@ namespace Funke::Json {
 		Array m_Array;
 	};
 
+	// Sees every key a reader looks up and every object it enumerates. `funke schema` uses it to learn which keys
+	// the component readers accept; nothing else installs one, so the lookup pays one null test.
+	class KeyLookupRecorder {
+	public:
+		virtual ~KeyLookupRecorder() = default;
+		virtual void Looked(const Value& object, std::string_view key) = 0;
+		virtual void Enumerated(const Value& object) = 0;
+	};
+	// Not thread-safe: install it only while one thread runs the readers. Pass nullptr to remove it.
+	FUNKE_API void SetKeyLookupRecorder(KeyLookupRecorder* recorder);
+
 	FUNKE_API bool TryParse(std::string_view text, Value& outValue, std::string* outError = nullptr);
 	// Authoring tools must not silently lose duplicate keys on save.
 	FUNKE_API bool TryParseUnique(std::string_view text, Value& outValue, std::string* outError = nullptr);

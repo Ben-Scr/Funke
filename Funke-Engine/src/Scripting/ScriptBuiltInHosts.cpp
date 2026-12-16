@@ -595,6 +595,7 @@ namespace Funke {
 		if (TryTakeTaskResult(m_RebuildTask, result))
 		{
 			m_ManagedRebuildError.clear();
+			m_ManagedRebuildWarnings.clear();
 			result.Output = ManagedScriptCompiler::LimitOutput(result.Output);
 			std::istringstream compilerOutput(result.Output);
 			std::string diagnostic;
@@ -602,6 +603,8 @@ namespace Funke {
 				if (diagnostic.empty()) continue;
 				if (diagnostic.find("warning ") != std::string::npos) {
 					FNK_WARN_TAG("ScriptCompiler", "{}", diagnostic);
+					// MSBuild prints each warning twice (inline and in the summary).
+					if (m_ManagedRebuildWarnings.find(diagnostic) == std::string::npos) m_ManagedRebuildWarnings += diagnostic + "\n";
 				}
 				else if (!result.Succeeded()) {
 					FNK_ERROR_TAG("ScriptCompiler", "{}", diagnostic);

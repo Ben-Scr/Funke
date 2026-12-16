@@ -52,12 +52,13 @@ funke api show Rigidbody2D
 |---|---|
 | `funke api search <text> [--kind type\|method\|property\|field\|event\|enum] [--limit N] [--json]` | finds types and members of the C# scripting API with exact signatures and doc summaries |
 | `funke api show <Type \| Type.Member> [--no-inherited] [--json]` | every public member of a type, enum values, inherited members |
-| `funke schema list` | the file formats that have a JSON Schema: `test-suite`, `input-script`, `editor-apply`, `material` |
+| `funke schema list` | the file formats that have a JSON Schema: `test-suite`, `input-script`, `editor-apply`, `material`, `scene`, `prefab` |
 | `funke schema <kind> [--output file]` | prints that schema (draft 2020-12) |
 
 - `funke api` works offline from an index generated with ScriptCore; it needs no editor and no project. Exit code 1 means **the name does not exist in the API**: do not use it.
 - Search before writing any call you have not seen in a skill or in the source. It covers the core API only, not packages such as `Funke.Tween`.
 - Validate a hand-written test suite, input script, apply batch or material against its schema before running it. The schemas reject unknown keys, which the engine's parsers would silently ignore.
+- `funke schema scene` / `prefab` list every built-in component with exactly the keys its reader accepts and their types, generated from the engine. Look a component's keys up there instead of guessing; `funke validate` warns about any other key ("has keys the engine never reads").
 
 ## Validate
 
@@ -160,7 +161,7 @@ Everything `funke` writes is an ordinary file. The open editor reloads scenes an
 1. `funke info --json` to learn the project.
 2. Edit or generate files; `funke assets refresh` for new assets.
 3. `funke package add …` for needed modules.
-4. `funke validate`, and fix the `FNK` analyzer warnings from the script build (`dotnet build <Name>.csproj`, or `funke editor logs --level warning` with an editor open; `funke-script-debugging`).
+4. `funke validate`, and fix the `FNK` analyzer warnings from the script build (`dotnet build`, or `funke editor recompile` with an editor open; `funke-script-debugging`).
 5. `funke test` or `funke run` with an input script and screenshots (`funke-cli-testing`).
 6. `funke build --release --json` when a build was asked for.
 

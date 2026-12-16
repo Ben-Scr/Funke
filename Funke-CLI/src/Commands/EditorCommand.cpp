@@ -465,6 +465,12 @@ namespace Funke::Cli {
 				if (result.FindMember("seconds")) text += " in " + FormatSeconds(Num(result, "seconds")) + " s";
 				if (Flag(result, "stoppedPlayMode")) text += " (Play mode was stopped: Exit Play Mode On Recompilation)";
 				if (!succeeded && !Str(result, "errors").empty()) text += "\n" + Str(result, "errors");
+				// Analyzer (FNK) and compiler warnings: the build succeeded, but each one is worth fixing.
+				if (std::string warnings = Str(result, "warnings"); !warnings.empty()) {
+					while (!warnings.empty() && (warnings.back() == '\n' || warnings.back() == '\r')) warnings.pop_back();
+					const auto count = std::count(warnings.begin(), warnings.end(), '\n') + 1;
+					text += "\n" + std::to_string(count) + " warning(s):\n" + warnings;
+				}
 				Out(text);
 			});
 		}

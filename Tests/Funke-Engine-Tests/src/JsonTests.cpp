@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 // Include Windows after Json to exercise the GetObject macro collision seen by consumers.
 #ifdef FNK_PLATFORM_WINDOWS
@@ -296,4 +297,34 @@ TEST_CASE("Json parser rejects objects beyond the member budget") {
 	std::string error;
 	CHECK_FALSE(Json::TryParse(source, parsed, &error));
 	CHECK(error.find("maximum member count") != std::string::npos);
+}
+
+// funke schema learns the keys a component reader accepts from these calls.
+TEST_CASE("Json key lookup recorder sees lookups and enumerations only while installed") {
+	struct Recorder final : Json::KeyLookupRecorder {
+		std::vector<std::string> Keys;
+		int Enumerations = 0;
+		void Looked(const Json::Value&, std::string_view key) override { Keys.emplace_back(key); }
+		void Enumerated(const Json::Value&) override { ++Enumerations; }
+	} recorder;
+
+	Json::Value object = Json::Value::MakeObject();
+	object.AddMember("posX", 1.0);
+	const Json::Value& constObject = object;
+
+	CHECK(constObject.FindMember("posX"));
+	CHECK(recorder.Keys.empty());
+
+	Json::SetKeyLookupRecorder(&recorder);
+	CHECK(constObject.FindMember("posX"));
+	CHECK_FALSE(object.FindMember("posY"));
+	CHECK(constObject.GetObject().size() == 1);
+	Json::Value number(3);
+	CHECK_FALSE(number.FindMember("ignored"));
+	Json::SetKeyLookupRecorder(nullptr);
+
+	CHECK(recorder.Keys == std::vector<std::string>{ "posX", "posY" });
+	CHECK(recorder.Enumerations == 1);
+	CHECK(constObject.FindMember("posX"));
+	CHECK(recorder.Keys.size() == 2);
 }
