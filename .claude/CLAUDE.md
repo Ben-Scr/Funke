@@ -68,7 +68,7 @@ Commit only when asked. Author and committer are both `Ben-Scr <180831368+Ben-Sc
 
 ## Skills
 
-**`Skills/` is the source of truth.** Edit skills there, then run `scripts\dev\SyncSkills.ps1`, which installs every folder with a `SKILL.md` flat into `.claude/skills/` and `.agents/skills/` and removes installed skills that no longer exist in `Skills/` (`-Check` only reports). Never edit the installed copies. Skill names are unique across the whole tree.
+**`Skills/` is the source of truth.** Edit skills there, then run `scripts\dev\SyncSkills.ps1`, which installs every folder with a `SKILL.md` flat into `.claude/skills/` and `.agents/skills/` and removes installed skills that no longer exist in `Skills/` (`-Check` only reports). Never edit the installed copies. Skill names are unique across the whole tree. After changing skills, run `scripts\dev\Test.ps1 -Suite Skills` (also part of `-Suite All`): it checks frontmatter, that component keys in JSON examples are keys the engine reads, and that complete C# examples compile against the built ScriptCore without FNK analyzer warnings. Mark a deliberately wrong example with `<!-- skill-check: skip -->` on the line above its fence.
 
 | Branch | Covers | Entry point |
 |---|---|---|

@@ -7,10 +7,11 @@
     scripts\dev\Test.ps1 -Filter "*Prefab*"    # doctest test-case filter (wildcards)
     scripts\dev\Test.ps1 -Suite CSharp -Filter "Vector3"
     scripts\dev\Test.ps1 -Suite Engine -NoBuild -List
+    scripts\dev\Test.ps1 -Suite Skills          # agent skills: frontmatter, JSON keys, C# examples compile
 #>
 [CmdletBinding()]
 param(
-    # Engine, Editor, CSharp, All. Default: Engine,Editor.
+    # Engine, Editor, CSharp, Skills, All. Default: Engine,Editor.
     [string[]]$Suite = @("Engine", "Editor"),
 
     [ValidateSet("Debug", "Release", "Dist")]
@@ -28,13 +29,15 @@ $ErrorActionPreference = "Continue"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 . (Join-Path $PSScriptRoot "LoaderExitCodes.ps1")
 $Suite = @($Suite | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
-if ($Suite -contains "All") { $Suite = @("Engine", "Editor", "CSharp") }
-foreach ($s in $Suite) { if (@("Engine", "Editor", "CSharp") -notcontains $s) { throw "Unknown suite '$s'." } }
+if ($Suite -contains "All") { $Suite = @("Engine", "Editor", "CSharp", "Skills") }
+foreach ($s in $Suite) { if (@("Engine", "Editor", "CSharp", "Skills") -notcontains $s) { throw "Unknown suite '$s'." } }
 
 if (-not $NoBuild) {
     $buildTargets = @()
     if ($Suite -contains "Engine") { $buildTargets += "EngineTests" }
     if ($Suite -contains "Editor") { $buildTargets += "EditorTests" }
+    # The skill check compiles examples against ScriptCore and reads component keys from funke.
+    if ($Suite -contains "Skills") { $buildTargets += "CLI" }
     if ($buildTargets.Count -gt 0) {
         $buildTargets = @("ScriptCore") + $buildTargets
         & (Join-Path $PSScriptRoot "Build.ps1") -Project $buildTargets -Config $Config -Warnings none
@@ -49,7 +52,7 @@ try {
     # for the engine suite), then report them in order below.
     $running = @{}
     foreach ($s in $Suite) {
-        if ($s -eq "CSharp" -or $List) { continue }
+        if ($s -eq "CSharp" -or $s -eq "Skills" -or $List) { continue }
         $name = "Funke-$s-Tests"
         $exe = Join-Path $repoRoot "bin\$Config-windows-x86_64\$name\$name.exe"
         if (-not (Test-Path -LiteralPath $exe)) { continue }
@@ -63,6 +66,16 @@ try {
         $running[$s] = [pscustomobject]@{ Process = $process; Stdout = $stdout; Stderr = $stderr }
     }
     foreach ($s in $Suite) {
+        if ($s -eq "Skills") {
+            if ($List) { continue }
+            $checkArgs = @((Join-Path $PSScriptRoot "CheckSkills.py"))
+            if ($VerboseOutput) { $checkArgs += "--verbose" }
+            $out = @(& python -I @checkArgs 2>&1 | ForEach-Object { "$_" })
+            $code = $LASTEXITCODE
+            if ($VerboseOutput -or $code -ne 0) { $out | Write-Host } else { $out | Select-Object -Last 1 | Write-Host }
+            if ($code -ne 0) { $failed = $true; Write-Host "[test] Skills FAILED" -ForegroundColor Red } else { Write-Host "[test] Skills ok" -ForegroundColor Green }
+            continue
+        }
         if ($s -eq "CSharp") {
             # ScriptCore and the FNK script analyzer have separate test projects (different Roslyn bindings).
             $out = @(); $code = 0

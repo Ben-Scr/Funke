@@ -16,3 +16,11 @@ scripts\dev\SyncSkills.ps1
 ```
 
 It copies every skill flat into `.claude/skills/` and `.agents/skills/` and removes installed skills that are no longer here. `-Check` only reports differences.
+
+Then check them against the engine:
+
+```powershell
+scripts\dev\Test.ps1 -Suite Skills
+```
+
+It fails on wrong frontmatter, component keys the engine never reads, and C# examples that do not compile against the built ScriptCore; FNK analyzer warnings in examples are listed. Put `<!-- skill-check: skip -->` above a deliberately wrong example.

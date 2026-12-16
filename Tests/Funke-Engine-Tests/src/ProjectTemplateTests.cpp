@@ -147,8 +147,11 @@ TEST_CASE("Every template creates a project whose startup scene only uses regist
 		REQUIRE(entities->IsArray());
 		// Empty means "nothing to delete first": a camera to see through, plus a light in 3D.
 		CHECK_FALSE(entities->GetArray().empty());
+		// funke validate is clean on a new project: the scene has its .meta and every entity a uuid.
+		CHECK(File::Exists(loaded.GetSceneFilePath(loaded.StartupScene) + ".meta"));
 		for (const Json::Value& entity : entities->GetArray()) {
 			REQUIRE(entity.IsObject());
+			CHECK(entity.FindMember("uuid"));
 			for (const auto& [key, value] : entity.GetMembers()) {
 				(void)value;
 				// Component blocks are PascalCase; entity metadata (name, uuid, ...) is camelCase.

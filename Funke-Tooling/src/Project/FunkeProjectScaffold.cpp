@@ -15,6 +15,9 @@
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/SceneSerializerStorage.hpp"
+#include "Assets/AssetGuid.hpp"
+#include "Assets/AssetRegistry.hpp"
+#include "Core/UUID.hpp"
 #include <algorithm>
 #include <ctime>
 #include <iomanip>
@@ -107,6 +110,32 @@ namespace Funke {
 				|| lowerExtension == ".txt" || lowerExtension == ".meta" || lowerExtension == ".dataasset";
 		}
 
+		uint64_t NewStarterId() {
+			return GenerateAssetGuid([] { return static_cast<uint64_t>(UUID()); }, [](uint64_t) { return false; });
+		}
+
+		// A new project validates clean: every starter entity can be referenced, and the scene has its .meta
+		// before any editor scan (which would give it a random GUID later).
+		void AssignStarterEntityIds(Json::Value& sceneRoot) {
+			Json::Value* entities = sceneRoot.FindMember("entities");
+			if (!entities || !entities->IsArray()) return;
+			for (Json::Value& entity : entities->GetArray()) {
+				if (entity.IsObject() && !entity.FindMember("uuid")) entity.AddMember("uuid", std::to_string(NewStarterId()));
+			}
+		}
+
+		void WriteStarterSceneMeta(const std::string& scenePath) {
+			const std::string metaPath = AssetRegistry::GetMetaPath(scenePath);
+			if (File::Exists(metaPath)) return;
+			const std::string id = std::to_string(NewStarterId());
+			Json::Value meta = Json::Value::MakeObject();
+			meta.AddMember("AssetGUID", id);
+			meta.AddMember("uuid", id);
+			meta.AddMember("kind", std::string("Scene"));
+			if (!File::WriteAllText(metaPath, Json::Stringify(meta, true)))
+				throw std::runtime_error("Could not write scene metadata: " + metaPath);
+		}
+
 		// Scenes are authored as JSON in the template and written in the project's serialization format.
 		void CopyTemplateAssets(const ProjectTemplate& projectTemplate, const FunkeProject& project, SceneSerializationFormat sceneFormat) {
 			const std::filesystem::path sourceRoot = Path::FromUtf8(projectTemplate.GetAssetsDirectory());
@@ -143,9 +172,12 @@ namespace Funke {
 					const bool parsed = !SceneSerializerStorage::IsBinaryData(bytes) && text.find("{{") != std::string_view::npos
 						? Json::TryParse(ProjectTemplates::ExpandPlaceholders(text, project.Name), sceneRoot, &parseError)
 						: SceneSerializerStorage::ReadRootFromBytes(bytes, sceneRoot, &parseError);
+					if (parsed) AssignStarterEntityIds(sceneRoot);
 					if (!parsed || !SceneSerializerStorage::WriteRootToFile(destinationPath, sceneRoot, sceneFormat)) {
 						throw std::runtime_error("Could not write template scene '" + destinationPath + "': " + parseError);
 					}
+					// A .meta shipped with the template is copied over this one.
+					WriteStarterSceneMeta(destinationPath);
 					continue;
 				}
 
@@ -279,12 +311,14 @@ namespace Funke {
 		}
 		else {
 			ReportCreateProgress(progressCallback, 0.56f, "Generating starter scene...");
-			const Json::Value sceneRoot = BuildDefaultScene(project.StartupScene, project.PrefersThreeD());
+			Json::Value sceneRoot = BuildDefaultScene(project.StartupScene, project.PrefersThreeD());
+			AssignStarterEntityIds(sceneRoot);
 			const std::string starterScenePath = project.GetSceneFilePath(project.StartupScene);
 			if (starterScenePath.empty()
 				|| !SceneSerializerStorage::WriteRootToFile(starterScenePath, sceneRoot, starterFormat)) {
 				throw std::runtime_error("Could not write starter scene: " + starterScenePath);
 			}
+			WriteStarterSceneMeta(starterScenePath);
 		}
 
 		// Preserve existing NuGet PackageReference entries if .csproj already exists

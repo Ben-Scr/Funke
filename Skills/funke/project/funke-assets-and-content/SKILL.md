@@ -108,6 +108,8 @@ public class ItemData : DataAsset
         if (MaxStack < 1) MaxStack = 1;
     }
 }
+
+public class RarityData : DataAsset { public string Name = "Common"; public Color Tint = Color.White; }
 ```
 - `OnValidate()` runs after Inspector edits and disk loads. See `Funke-ScriptCore/Source/Funke/Scene/DataAsset.cs`.
 - `[CreateDataAsset(menuPath)]` (`menuPath` is slash-separated; default `""`). Without it the class still works but won't appear in the create menu.

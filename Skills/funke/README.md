@@ -128,6 +128,8 @@ Skills for changing the engine itself: `funke-build-engine`, `funke-code-style`,
 
 Agents find skills only one level deep, so this tree is installed flat: `scripts\dev\SyncSkills.ps1` copies every folder with a `SKILL.md` into `.claude/skills/` and `.agents/skills/` and removes installed skills that no longer exist here. Edit skills here, never the installed copies. Relative links inside skills are written for the installed layout.
 
+`scripts\dev\Test.ps1 -Suite Skills` (`scripts/dev/CheckSkills.py`) keeps the skills true to the engine: names and descriptions, component keys in JSON examples against `funke schema scene`, and every complete C# example compiled against the built `Funke-ScriptCore` with the FNK analyzer. Examples that need an optional package are skipped; put `<!-- skill-check: skip -->` above a deliberately wrong example.
+
 ## Keeping them true
 
 The engine changes. When an API here is in doubt, the source wins:

@@ -97,12 +97,16 @@ There is no break force setting. Read the joint's reaction force in `OnFixedUpda
 public class BreakableJoint : EntityScript
 {
     public float BreakForce = 8f;   // newtons, tuned in the Inspector
+    private DistanceJoint2D? m_Joint;
+
+    public override void OnStart() => m_Joint = GetComponent<DistanceJoint2D>();
 
     public override void OnFixedUpdate()
     {
-        var joint = GetComponent<DistanceJoint2D>();
-        if (joint == null || !joint.IsCreated) return;
-        if (joint.ReactionForce.Length() > BreakForce) Entity.RemoveComponent<DistanceJoint2D>();
+        if (m_Joint == null || !m_Joint.IsCreated) return;
+        if (m_Joint.ReactionForce.Length() <= BreakForce) return;
+        Entity.RemoveComponent<DistanceJoint2D>();
+        m_Joint = null;
     }
 }
 ```

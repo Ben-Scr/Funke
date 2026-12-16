@@ -26,6 +26,13 @@
 
 namespace Funke {
 	namespace {
+		// Audio is off on purpose in tools and tests, and a failed start is logged by Initialize; one note is enough,
+		// not one per AudioSource of every loaded scene.
+		void NoteNotInitialized() {
+			static std::atomic<bool> s_Noted{ false };
+			if (!s_Noted.exchange(true)) FNK_CORE_INFO("AudioManager is not initialized; audio loads and playback are skipped");
+		}
+
 		AudioManager::TimeSource g_TimeSource = std::chrono::steady_clock::now;
 
 		// Low 8 bits = (index+1), high 24 bits = generation; 0 is always invalid. 8-bit index caps at 255 concurrent sounds (above the 128 config max).
@@ -318,7 +325,7 @@ namespace Funke {
 	AudioHandle AudioManager::LoadAudio(const std::string_view& path) {
 		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::LoadAudio must be called on the main thread");
 		if (!s_IsInitialized) {
-			FNK_CORE_ERROR("[{}] AudioManager not initialized", ErrorCodeToString(FunkeErrorCode::NotInitialized));
+			NoteNotInitialized();
 			return AudioHandle();
 		}
 
@@ -544,7 +551,7 @@ namespace Funke {
 	size_t AudioManager::PurgeUnreferenced() {
 		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::PurgeUnreferenced must be called on the main thread");
 		if (!s_IsInitialized) {
-			FNK_CORE_WARN("AudioManager isn't initialized");
+			NoteNotInitialized();
 			return 0;
 		}
 
@@ -587,7 +594,7 @@ namespace Funke {
 	void AudioManager::PlayAudioSource(AudioSourceComponent& source) {
 		FNK_CORE_ASSERT(Application::IsMainThread(), FunkeErrorCode::Undefined, "AudioManager::PlayAudioSource must be called on the main thread");
 		if (!s_IsInitialized) {
-			FNK_CORE_WARN("AudioManager not initialized");
+			NoteNotInitialized();
 			return;
 		}
 		if (!source.GetAudioHandle().IsValid()) {

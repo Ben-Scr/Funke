@@ -40,9 +40,11 @@ public class EnemyData : DataAsset
 
     public override void OnValidate() { if (Speed < 0) Speed = 0; }
 }
+
+public enum EnemyKind { Walker, Flyer, Boss }
 ```
 
-Supported field types: `bool`, integer types, `float`, `double`, `string`, enums (`[Flags]` too), `Vector2/3/4`, `Color`, `Graph`, asset types (`Texture`, `Audio`, `Material`, `Mesh`, `Scene`, `AnimationClip`, `AnimatorController`), `Entity` (prefab), other `DataAsset` types, `List<T>`/`T[]` of those, a nested plain class/struct (flattened to `"Stats.Hp"`, up to 4 levels), and `List<PlainClass>` inline object lists (below). **Not serialized, without any warning:** `Font`, `Dictionary`, `HashSet`, other generic types, and lists inside list elements.
+Supported field types: `bool`, integer types, `float`, `double`, `string`, enums (`[Flags]` too), `Vector2/3/4`, `Color`, `Graph`, asset types (`Texture`, `Audio`, `Material`, `Mesh`, `Scene`, `AnimationClip`, `AnimatorController`), `Entity` (prefab), other `DataAsset` types, `List<T>`/`T[]` of those, a nested plain class/struct (flattened to `"Stats.Hp"`, up to 4 levels), and `List<PlainClass>` inline object lists (below). `Dictionary<string, T>` with number, bool, string or enum values works too. **Not serialized** (the build warns `FNK5001`): `Font`, dictionaries with other keys or values, `HashSet`, other generic types, and lists inside list elements.
 
 The class must be non-abstract with a parameterless constructor. Keep it in the global namespace, or use the full name as `type` in the file. Inspector attributes work (`[Header]`, `[ToolTip]`, `[ClampValue]`, `[Space]`).
 

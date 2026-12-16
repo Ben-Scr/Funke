@@ -102,6 +102,7 @@ Exit codes: 0 ok, 1 init/frame failure, -1 exception at the app boundary. **C# e
 
 A `[DevCommand]` is a static method that the console, `--exec`, input-script `command` steps and `funke editor exec` can all call, in the editor, the runtime and Release builds. It is the clean replacement for env-var probes and temporary teleport hacks: it lives in the game for good, it is visible with `help`, and it doesn't have to be deleted afterwards.
 
+<!-- skill-check: skip -->
 ```csharp
 using Funke;
 
