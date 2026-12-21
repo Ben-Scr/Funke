@@ -88,7 +88,8 @@ class WindowsSigningSelectionTests(unittest.TestCase):
     def test_signing_includes_cli_and_managed_files_but_excludes_vendor_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
-            expected = {"funke.exe", "Funke-Engine.dll", "Funke-ScriptCore.dll", "nested/funke.exe"}
+            expected = {"funke.exe", "Funke-Engine.dll", "Funke-ScriptCore.dll", "nested/funke.exe",
+                        "Funke-Launcher.exe", "Funke-Launcher-Legacy.exe", "Pkg.Funke.UI.Native.dll"}
             for relative in expected | {"SDL3.dll", "vendor.exe", "funke.exe.bak"}:
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -134,7 +135,8 @@ class WindowsCliReleaseVerificationTests(unittest.TestCase):
             sdk = root / "EngineSDK"
             sdk.mkdir()
             (sdk / "FunkeSDK.json").write_text(json.dumps({"capabilities": {"nativeDevelopment": False}}))
-            names = ["Funke-Launcher.exe", "Funke-Editor.exe", "Funke-Runtime.exe", "Funke-Engine.dll"]
+            names = ["Funke-Launcher.exe", "Funke-Launcher-Legacy.exe", "Pkg.Funke.UI.Native.dll",
+                     "Funke-Editor.exe", "Funke-Runtime.exe", "Funke-Engine.dll"]
             names += [f"EngineSDK/Runtime-{config}/{name}" for config in ("Development", "Dist")
                       for name in ("Funke-Runtime.exe", "Funke-Engine.dll")]
             if scenario != "missing":

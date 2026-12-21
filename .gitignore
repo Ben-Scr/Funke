@@ -27,6 +27,8 @@ premake/generated/
 /Funke-EditorRuntime/Makefile
 /Funke-Tooling/Makefile
 /Funke-Launcher/Makefile
+/Funke-Launcher/Funke-Launcher.make
+/Funke-Launcher/Funke-Launcher-Legacy.make
 /Funke-Runtime/Makefile
 /Funke-CLI/Makefile
 /Tests/Funke-Engine-Tests/Makefile
