@@ -36,17 +36,27 @@ class MacNativeTests(unittest.TestCase):
             self.run_tool(["clang", "-dynamiclib", *flags, f"-Wl,-install_name,@rpath/{name}",
                            str(source), "-o", str(library)])
             libraries[name] = library
-        source = self.root / "main.c"
-        declarations = "\n".join(f"int dependency_{index}(void);" for index in range(len(library_names)))
-        calls = " + ".join(f"dependency_{index}()" for index in range(len(library_names)))
-        source.write_text(f"{declarations}\nint main(void) {{ return {calls}; }}\n")
-        executable = self.root / "helper"
-        self.run_tool(["clang", *flags, str(source), *map(str, libraries.values()), "-o", str(executable)])
+
+        def build_helper(name, dependencies):
+            indices = [library_names.index(dep) for dep in dependencies]
+            declarations = "\n".join(f"int dependency_{index}(void);" for index in indices)
+            calls = " + ".join(f"dependency_{index}()" for index in indices)
+            source = self.root / f"{name}.c"
+            source.write_text(f"{declarations}\nint main(void) {{ return {calls}; }}\n")
+            executable = self.root / name
+            self.run_tool(["clang", *flags, str(source), *(str(libraries[dep]) for dep in dependencies),
+                           "-o", str(executable)])
+            return executable
+
+        # Only the new launcher links Funke.UI. Exported games must resolve every library locally.
+        runtime_libraries = sorted(path.name for path in (bundle / "EngineSDK/Runtime-Dist").glob("*.dylib"))
+        helper = build_helper("helper", runtime_libraries)
+        launcher = build_helper("launcher", library_names)
         write(bundle / "ScriptCompiler/Funke-ScriptCompiler.runtimeconfig.json", "{}")
         write(bundle / "ScriptCompiler/Funke-ScriptCompiler.dll", "MZ managed fixture")
         for path in bundle.rglob("*"):
             if path.is_file() and (path.name in mac.HOST_EXECUTABLES or path.name == "premake5"):
-                shutil.copy2(executable, path)
+                shutil.copy2(launcher if path.name == "Funke-Launcher" else helper, path)
             elif path.is_file() and path.suffix == ".dylib":
                 shutil.copy2(libraries[path.name], path)
         app = self.root / "Funke.app"
@@ -58,6 +68,7 @@ class MacNativeTests(unittest.TestCase):
         self.run_tool(["ditto", str(app), str(relocated)])
         self.run_tool(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(relocated)])
         self.run_tool([str(relocated / "Contents/MacOS/Funke-Launcher")])
+        self.run_tool([str(relocated / "Contents/MacOS/Funke-Launcher-Legacy")])
         self.run_tool([str(relocated / "Contents/Resources/EngineSDK/Runtime-Dist/Funke-Runtime")])
 
     def test_shared_nethost_preserves_standard_exception_catches(self):
