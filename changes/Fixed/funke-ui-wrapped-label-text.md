@@ -1,0 +1,1 @@
+- A wrapped Funke.UI label whose text changed through `SetText` kept the old line breaks and cut the new text; it now breaks the new text into lines.

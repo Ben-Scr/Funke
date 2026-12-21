@@ -45,6 +45,8 @@ namespace Funke::TextLayout {
 		Color Tint{};
 		bool HasColor = false;
 		float ShearTop = 0.0f, ShearBottom = 0.0f;
+		// From an RGBA emoji page: drawn in its own colors (GlyphMetrics::Color).
+		bool ColorGlyph = false;
 	};
 
 	struct Layout {
@@ -263,6 +265,7 @@ namespace Funke::TextLayout {
 						const float y = baseline + rise;
 						Glyph rendered{ x, y, x + metrics->Width, y - metrics->Height,
 							metrics->U0, metrics->V0, metrics->U1, metrics->V1, metrics->AtlasTexture };
+						rendered.ColorGlyph = metrics->Color;
 						if (settings.Italic) {
 							rendered.ShearTop = rise * 0.2f;
 							rendered.ShearBottom = (rise - metrics->Height) * 0.2f;
@@ -410,6 +413,7 @@ namespace Funke::TextLayout {
 						const float y = baseline + (shapedGlyph.YOffset - metrics->YOffset) * scale;
 						Glyph glyph{ x, y, x + metrics->Width * scale, y - metrics->Height * scale,
 							metrics->U0, metrics->V0, metrics->U1, metrics->V1, metrics->AtlasTexture };
+						glyph.ColorGlyph = metrics->Color;
 						glyph.Tint = style.Tint;
 						glyph.HasColor = style.HasColor;
 						if (style.Italic) {
@@ -532,6 +536,7 @@ namespace Funke::TextLayout {
 					const float x = pen + g->XOffset * scale, y = baseline - g->YOffset * scale;
 					Glyph glyph{ x, y, x + g->Width * scale, y - g->Height * scale,
 						g->U0, g->V0, g->U1, g->V1, g->AtlasTexture };
+					glyph.ColorGlyph = g->Color;
 					glyph.Tint = c.Style.Tint;
 					glyph.HasColor = c.Style.HasColor;
 					if (c.Style.Italic) {
@@ -658,6 +663,7 @@ namespace Funke::TextLayout {
 					const float y = offsetY - static_cast<float>(lineIndex) * lineHeight - glyph->YOffset;
 					Glyph rendered{ x, y, x + glyph->Width, y - glyph->Height,
 						glyph->U0, glyph->V0, glyph->U1, glyph->V1, glyph->AtlasTexture };
+					rendered.ColorGlyph = glyph->Color;
 					if (settings.Italic) {
 						rendered.ShearTop = -glyph->YOffset * 0.2f;
 						rendered.ShearBottom = (-glyph->YOffset - glyph->Height) * 0.2f;

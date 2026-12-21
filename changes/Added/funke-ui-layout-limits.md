@@ -1,0 +1,1 @@
+- **Funke.UI size limits and order.** Widgets take **Min/Max width and height**, **Width %** and **Height %** of the parent, an **Aspect** ratio and a **Z index** that changes draw and hit order among siblings.

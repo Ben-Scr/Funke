@@ -43,6 +43,8 @@ foreach ($field in @("version", "buildId", "commit")) {
 
 $nativeFiles = @(
     "Funke-Launcher.exe",
+    "Funke-Launcher-Legacy.exe",
+    "Pkg.Funke.UI.Native.dll",
     "Funke-Editor.exe",
     "Funke-Runtime.exe",
     "funke.exe",
@@ -75,7 +77,7 @@ foreach ($entry in $nativeFiles) {
 }
 
 $firstPartyFiles = @(Get-ChildItem -LiteralPath $bundle -Recurse -File |
-    Where-Object { $_.Name -match '^(Funke-.*\.(exe|dll)|funke\.exe)$' })
+    Where-Object { $_.Name -match '^(Funke-.*\.(exe|dll)|funke\.exe|Pkg\.Funke\.UI\.Native\.dll)$' })
 foreach ($file in $firstPartyFiles) {
     $versionInfo = $file.VersionInfo
     if ($versionInfo.ProductVersion -cne $metadata.version) {

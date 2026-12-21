@@ -1,0 +1,1 @@
+- Every ready-made Funke.UI control (sliders, pickers, number field, editors, accordion, menu bar, table, tree, node graph, dock, carousel, chart, video view and the swipe, pull and sheet controls) has `Enabled` and `ReadOnly`: disabled dims it and blocks input, read-only keeps it readable but refuses changes from the user.

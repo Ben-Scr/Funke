@@ -1,9 +1,22 @@
 {
   "version": 1,
   "tool": "image_gen.imagegen",
-  "scope": "Monochrome editor window, menu, toolbar and theme icons. Existing colored file, component, status and OS/platform icons remain unchanged.",
+  "scope": "Monochrome editor window, component, menu, toolbar and theme icons. Existing colored file, component, status and OS/platform icons remain unchanged.",
   "monochromePreparation": "Preserve the ImageGen alpha silhouette and normalize RGB to white for runtime theme tinting. Export raster sizes only; no procedural drawing or shape reconstruction.",
   "assets": [
+    {
+      "id": "launcher_gear",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Create one production-ready flat vector-style Settings gear icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#303030), monochrome. One mechanical cog wheel viewed perfectly straight on, with eight evenly spaced broad stubby teeth, lightly rounded corners and a generous clean circular transparent hole exactly in the center. Classic recognizable settings gear silhouette. Solid filled cog shape with open center, no interior lines. Precise symmetric geometry, readable at 16 pixels. All gaps and the center hole fully transparent. Centered in a square with equal 7% margins on all sides. No grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "launcher_gear.png"
+    },
     {
       "id": "arrow_down",
       "family": "monochrome",
@@ -228,7 +241,7 @@
       "id": "grid",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: four equal square outlines arranged in a precisely aligned 2 by 2 grid.",
+      "prompt": "Generate a SINGLE isolated UI glyph for a professional dark desktop game editor, square transparent PNG with a genuine alpha channel. Minimal flat vector silhouette in a single fully opaque solid charcoal #404040, suitable for tinting white. Perfectly smooth anti-aliased edges, crisp graphic geometry on a square canvas, occupying 80 percent of canvas width and height, optically centered, ample empty margin. At actual size this toolbar symbol will be 16 pixels across. Prioritize a very legible and well-balanced silhouette even this small. No white fill, no gradients, no lighting, no texture, no shadow, no 3D, no strokes around strokes, no background tile, no checkerboard, no words. Grid snapping symbol. A perfectly square 2 by 2 grid, drawn as ONE connected lattice with a medium bold continuous outer square border and one straight vertical and one straight horizontal divider crossing precisely in the middle. Four equal empty transparent square holes, each exactly the same size. Border and crossbar strokes all the same weight, about one tenth of the overall icon width. Only the four outer corners very slightly rounded, inner corners nearly square. Clean geometric Swiss design. Front view, aligned exactly horizontally and vertically. No gaps in the structure, no double lines, no nodes, no perspective.",
       "sizes": [
         16,
         32,
@@ -374,6 +387,19 @@
       "source": "pin.png"
     },
     {
+      "id": "pipette",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: classic eyedropper pipette tool symbol on a 45 degree diagonal with a solid rounded squeeze bulb in the upper right, a short guard, and a long hollow tube ending with a narrow sampling tip in the lower left. No droplet.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "pipette.png"
+    },
+    {
       "id": "play",
       "family": "monochrome",
       "group": "General",
@@ -416,7 +442,7 @@
       "id": "post_processing",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: one large four-point sparkle with one smaller four-point sparkle at its upper-right.",
+      "prompt": "Generate a SINGLE isolated UI glyph for a professional dark desktop game editor, square transparent PNG with a genuine alpha channel. Minimal flat vector silhouette in a single fully opaque solid charcoal #404040, suitable for tinting white. Perfectly smooth anti-aliased edges, crisp graphic geometry on a square canvas, occupying 80 percent of canvas width and height, optically centered, ample empty margin. At actual size this toolbar symbol will be 16 pixels across. Prioritize a very legible and well-balanced silhouette even this small. No white fill, no gradients, no lighting, no texture, no shadow, no 3D, no strokes around strokes, no background tile, no checkerboard, no words. Post-processing effects symbol. Exactly two four-point magic sparkles: a large hollow four-point star with gently concave curved sides, perfectly aligned north east south west points and a bold even outline, placed slightly down and left. The central transparent opening should be generous. Add one small solid four-point glint in the upper right, separated from the large star by a clearly visible transparent gap. Main stroke thickness about one tenth of the overall icon width. No little dots or third star.",
       "sizes": [
         16,
         32,
@@ -468,7 +494,7 @@
       "id": "save",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: a compact floppy-disk outline with a small rectangular top inset and larger bottom label inset.",
+      "prompt": "One minimalist heavy monoline icon on true transparent background. Square PNG. A floppy disk \"Save\" symbol for a 16 pixel editor menu. Clean Lucide-like geometry. Bold graphite (#303030) strokes with uniform width of 9 percent of icon width. Outer silhouette one upright square with rounded corners and a diagonal chamfer at upper right. Short shallow U connected directly to the top edge, a larger inverted U connected directly to the bottom edge. Keep these two internal strokes well separated. Clear, wide transparent side margins flanking the bottom inset, each side gap as wide as two strokes. Very simple. No detached rectangles, lines or dots. Perfectly straight horizontal and vertical lines. Transparent negative spaces. Strictly flat 2D front view, centered with generous consistent padding. No letters, no text, no glow, no shadow, no 3D, no white or background.",
       "sizes": [
         16,
         32,
@@ -624,7 +650,7 @@
       "id": "hammer",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: a simple builder's hammer leaning diagonally, clear straight handle and broad rectangular head.",
+      "prompt": "Create a single beautiful minimalist claw hammer glyph for the Build command in a professional desktop game editor. Transparent PNG, square. Flat monochrome solid dark graphite (#404040) silhouette, no outline. Strong iconic shape optimized to read at 16 pixels like a polished macOS system symbol. Precisely diagonal at 45 degrees: slim straight solid handle with a softly rounded end at bottom left running up toward the upper right, joining the center of the hammer head. The head runs perpendicular to the handle: a distinct gently swept tapering carpenter's claw on the upper left and a short neck with a distinct flat striking face on the right. Strong but economical proportions, handle thickness about 13% of the glyph width, clear negative spaces, subtly softened corners. Elegant, balanced, immediately recognizable, clean vector-like edges. Full side profile, no perspective. One centered icon fills 80 percent of the square with generous transparent padding. Absolutely no extra detail, no internal lines, no texture, no gradients or lighting, no other elements, no shadow, no badge, no text, no watermark.",
       "sizes": [
         16,
         32,
@@ -773,7 +799,7 @@
       "id": "ui_animation",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: a simple animation curve rising from left to right with two small diamond keyframe markers.",
+      "prompt": "Generate one crisp black monochrome toolbar glyph for the Animation timeline tab of a professional desktop game editor. Transparent square PNG. It should instantly read as the familiar keyframe diamond on a timeline: one large hollow outlined symmetrical diamond, like a square rotated exactly 45 degrees, centered, with a short horizontal line coming straight out of its left tip and a matching short line coming out of its right tip at the midline. The lines touch the outer tips only. The entire diamond interior is empty transparent negative space. Centered and optically balanced, uniform solid black strokes, subtly softened joins, rounded line ends, minimal flat vector icon. Designed to be clear at 16 pixels: the full symbol spans 90% of the square width, diamond height and width each about 60% of canvas, stroke width about 9% of canvas. No other shapes or details. No axes, no extra markings, no curve, no dots, no play triangle, no background, no frame, no lettering, no shadow, no gradient, no shading. Single isolated symbol.",
       "sizes": [
         16,
         32,
@@ -851,7 +877,7 @@
       "id": "ui_quit",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: a simple open door outline with one straight arrow pointing right out of the doorway.",
+      "prompt": "Generate a single immaculate minimal UI outline glyph as a transparent square PNG, for an editor menu at 16 pixels. Professional precise monoline SVG aesthetic. Only pure solid charcoal (#353535) strokes, exactly uniform thickness about 8 percent of the symbol's overall width. Smooth rounded line caps and subtly rounded joins, straight parallel edges. Large transparent negative spaces. Strictly orthographic and perfectly upright. Center one icon occupying three quarters of the square. No white pixels, no shading, glow, texture, shadow, doubled edges, border, letters, text, backdrop or presentation. Everything except the strokes must be transparent. Subject: a simple EXIT application icon. Only two elements. On left, a squared C shaped outline, like one tall left square bracket with rounded corners, made from a single continuous stroke, fully open on the right, no right vertical line at all. On the right, a very clear large horizontal arrow pointing right, leaving the bracket through its open side. The shaft starts inside the bracket and runs through the vertical middle of the image. Big open arrowhead like a chevron, two straight 45-degree strokes of equal length. Arrow must NOT touch bracket. No perspective door or hinges, no knob, no extra shapes. Balanced square aspect ratio.",
       "sizes": [
         16,
         32,
@@ -981,14 +1007,14 @@
       "id": "ui_material",
       "family": "monochrome",
       "group": "General",
-      "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: one circular material-preview sphere outline with a small upper-left curved highlight and one lower-right curved terminator, no globe grid.",
+      "prompt": "Generate one game engine Material menu icon, square transparent PNG. A polished shader sample sphere depicted as a bold, minimalist pure WHITE stencil glyph. The outer silhouette is one exactly round circle. A thick smooth continuous white rim wraps around an empty transparent interior, merging seamlessly into one broad solid white crescent of reflected light on the lower right, occupying about a third of the circle, with a sweeping concave boundary. One short chunky rounded white diagonal oval specular glint floats inside the upper left of the transparent area. Make it unmistakably a glossy ball. Designed to read at 16 pixels beside a menu label. Clean precise flat vector geometry with smooth antialiased edges. Use ONLY opaque solid white ink and genuinely transparent negative space. No other colors, no black ink, no gradients, no shadow, no platform, no light rays, no stars, no text or letters, no surrounding box. Centered, fills 84% of a square canvas.",
       "sizes": [
         16,
         32,
         64,
         128
       ],
-      "source": "ui_material.png"
+      "source": "ui_material_sphere.png"
     },
     {
       "id": "ui_text",
@@ -1087,25 +1113,6 @@
       ]
     },
     {
-      "id": "view_skybox",
-      "family": "monochrome",
-      "group": "General",
-      "prompt": "Create a production-ready game editor UI icon sprite sheet: exactly six monochrome icons in a strict 3 columns by 2 rows grid, canvas 1536 by 1024 pixels, each cell exactly 512x512. Transparent background everywhere, no labels, no grid lines, no text, no decorative background. Each glyph centered in its own cell with 96 pixel empty margin on every side. Matching simple vector-style solid dark graphite contours, uniform medium bold smooth strokes, fully transparent holes. No gradients, lighting rendering, grain, bevel, glow or soft shadows. These icons must read at 20px. Row 1 left: a circular sphere with a curved solid crescent filling its right side, representing shaded rendering. Row 1 center: a sphere outline floating just above a small solid oval ground shadow, representing cast shadows. Row 1 right: a sphere top half with three short bold horizontal mist lines across its lower half, representing fog. Row 2 left: a hemisphere dome over a straight horizon line with a tiny four-point star inside, representing skybox visibility. Row 2 center: a sphere outline containing three broad meridian curves and one equator, representing wireframe rendering. Row 2 right: a sphere outline with a single small four-point sparkle overlapping its upper right edge, representing custom material shaders. Exactly six isolated glyphs. Consistent optical weight and footprint. Flat silhouette suitable for recoloring by UI tint.",
-      "sizes": [
-        16,
-        32,
-        64,
-        128
-      ],
-      "source": "view_rendering_sheet.png",
-      "source_box": [
-        0,
-        512,
-        512,
-        1024
-      ]
-    },
-    {
       "id": "view_wireframe",
       "family": "monochrome",
       "group": "General",
@@ -1154,6 +1161,1146 @@
         128
       ],
       "source": "shader_code.png"
+    },
+    {
+      "id": "orientation_auto",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        0,
+        0,
+        418,
+        418
+      ]
+    },
+    {
+      "id": "orientation_landscape",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        418,
+        0,
+        836,
+        418
+      ]
+    },
+    {
+      "id": "orientation_landscape_left",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        836,
+        0,
+        1254,
+        418
+      ]
+    },
+    {
+      "id": "orientation_landscape_right",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        0,
+        418,
+        418,
+        836
+      ]
+    },
+    {
+      "id": "orientation_portrait",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        418,
+        418,
+        836,
+        836
+      ]
+    },
+    {
+      "id": "orientation_portrait_upside_down",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        836,
+        418,
+        1254,
+        836
+      ]
+    },
+    {
+      "id": "orientation_portrait_any",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        0,
+        836,
+        418,
+        1254
+      ]
+    },
+    {
+      "id": "orientation_any_except_upside_down",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        418,
+        836,
+        836,
+        1254
+      ]
+    },
+    {
+      "id": "orientation_any",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Use case: logo-brand. Generate a single square production UI sprite atlas, exactly 3 columns by 3 rows, nine small matching mobile screen orientation glyphs for a game editor. Flat opaque black monoline icons, rounded caps and joins, uniform medium bold stroke about 8 percent of each icon's long dimension, perfect geometric consistency. The canvas and every empty interior are fully transparent. Nine equal square cells, each icon centered and occupying 72 percent of its cell, generous transparent gutters, no visible grid. Readable at 16 pixels. Strict front view. No letters, words, numbers, labels, lighting, texture, gradient, glow or shadow. A phone is a single simple hollow rounded rectangle with no notch, no home button, no bezel details. Row 1 left: Auto rotation, a small tilted phone with two curved rotation arrows around it. Row 1 middle: Landscape, a wide horizontal empty phone outline. Row 1 right: Landscape Left, same wide horizontal phone with one solid black left-pointing triangle centered inside. Row 2 left: Landscape Right, same wide horizontal phone with one solid black right-pointing triangle centered inside. Row 2 middle: Portrait, a tall vertical phone with a solid black up-pointing triangle centered inside. Row 2 right: Portrait Upside Down, same tall vertical phone with a solid black down-pointing triangle inside. Row 3 left: Portrait Any, same tall vertical phone with a vertical two-headed arrow inside, one head up, one down. Row 3 middle: Any Except Upside Down, a three-direction arrow with a single common center and arrows pointing left, up and right only, no phone outline and no downward stem. Row 3 right: Any, one four-direction move arrow cross with arrowheads up, down, left and right, no phone outline. Every icon is isolated, same overall optical weight. Only solid black strokes and true alpha transparency, no background.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "orientation_sheet.png",
+      "source_box": [
+        836,
+        836,
+        1254,
+        1254
+      ]
+    },
+    {
+      "id": "ui_collider_box_2d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        0,
+        0,
+        326,
+        330
+      ]
+    },
+    {
+      "id": "ui_collider_circle_2d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        326,
+        0,
+        627,
+        330
+      ]
+    },
+    {
+      "id": "ui_collider_polygon_2d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        627,
+        0,
+        925,
+        330
+      ]
+    },
+    {
+      "id": "ui_collider_box_3d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        925,
+        0,
+        1254,
+        330
+      ]
+    },
+    {
+      "id": "ui_collider_sphere_3d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        0,
+        330,
+        326,
+        640
+      ]
+    },
+    {
+      "id": "ui_collider_capsule_3d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        326,
+        330,
+        627,
+        640
+      ]
+    },
+    {
+      "id": "ui_collider_mesh_3d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        627,
+        330,
+        925,
+        640
+      ]
+    },
+    {
+      "id": "ui_joint",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        925,
+        330,
+        1254,
+        640
+      ]
+    },
+    {
+      "id": "ui_rigidbody_2d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        0,
+        640,
+        326,
+        941
+      ]
+    },
+    {
+      "id": "ui_rigidbody_3d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        326,
+        640,
+        627,
+        941
+      ]
+    },
+    {
+      "id": "ui_light_sun",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        627,
+        640,
+        925,
+        941
+      ]
+    },
+    {
+      "id": "ui_light_point",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        925,
+        640,
+        1254,
+        941
+      ]
+    },
+    {
+      "id": "ui_light_spot",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        0,
+        941,
+        326,
+        1254
+      ]
+    },
+    {
+      "id": "ui_prefab",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        326,
+        941,
+        627,
+        1254
+      ]
+    },
+    {
+      "id": "ui_particles",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: simple square outline with a small dot at center; circle outline with small dot at center; simple irregular pentagon outline with small dot at center; plain isometric cube with three visible faces.\nRow 2 left to right: wireframe sphere with one equator ellipse and one vertical meridian; tilted capsule pill with a seam across the middle; faceted triangular low poly octahedron wireframe; two interlocked chain links.\nRow 3 left to right: a small square with two speed lines trailing left; isometric cube with two speed lines trailing left; classic sun with eight short rays; lightbulb with two short base lines.\nRow 4 left to right: tilted stage spotlight with a cone of light; one single jigsaw puzzle piece; group of three four-point sparkle stars; a simple trapezoidal weight with a small loop handle at top.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "component_sheet.png",
+      "source_box": [
+        627,
+        941,
+        925,
+        1254
+      ]
+    },
+    {
+      "id": "ui_button",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        0,
+        0,
+        326,
+        330
+      ]
+    },
+    {
+      "id": "ui_toggle",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        326,
+        0,
+        627,
+        330
+      ]
+    },
+    {
+      "id": "ui_input_field",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        627,
+        0,
+        925,
+        330
+      ]
+    },
+    {
+      "id": "ui_slider",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        925,
+        0,
+        1254,
+        330
+      ]
+    },
+    {
+      "id": "ui_dropdown",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        0,
+        330,
+        326,
+        640
+      ]
+    },
+    {
+      "id": "ui_scrollbar",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        326,
+        330,
+        627,
+        640
+      ]
+    },
+    {
+      "id": "ui_scroll_rect",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        627,
+        330,
+        925,
+        640
+      ]
+    },
+    {
+      "id": "ui_circular_slider",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        925,
+        330,
+        1254,
+        640
+      ]
+    },
+    {
+      "id": "ui_mask",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        0,
+        640,
+        326,
+        941
+      ]
+    },
+    {
+      "id": "ui_content_fit",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        326,
+        640,
+        627,
+        941
+      ]
+    },
+    {
+      "id": "ui_width_constraint",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        627,
+        640,
+        925,
+        941
+      ]
+    },
+    {
+      "id": "ui_text_renderer",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        925,
+        640,
+        1254,
+        941
+      ]
+    },
+    {
+      "id": "ui_horizontal_layout",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        0,
+        941,
+        326,
+        1254
+      ]
+    },
+    {
+      "id": "ui_vertical_layout",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        326,
+        941,
+        627,
+        1254
+      ]
+    },
+    {
+      "id": "ui_localization",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        627,
+        941,
+        925,
+        1254
+      ]
+    },
+    {
+      "id": "ui_transform",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 16 small desktop game editor UI outline icons on a transparent square PNG, exactly four rows of four icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid dark graphite strokes (#404040), smooth rounded ends, precise medium-thin stroke width about 1/13 the height of each symbol. Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: button (one wide rounded rectangle with a small mouse arrow touching bottom right); toggle switch (horizontal pill with one circle inside); text input (wide rectangle containing one I-beam text cursor); slider (one horizontal line with a single hollow circle knob).\nRow 2 left to right: dropdown (wide rectangle containing a down chevron); scrollbar (vertical rounded track with short thumb); scroll area (square frame with vertical double headed arrow inside); circular slider (open ring with a small circle knob).\nRow 3 left to right: intersecting circle and square for mask; four right-angle corners with no connecting lines for fit-to-content; horizontal double headed arrow between two vertical lines for width constraint; text tool (capital T with short serifs).\nRow 4 left to right: horizontal layout (three tall narrow rectangular tiles side by side); vertical layout (three wide rectangular tiles stacked); globe for localization (circle, one meridian ellipse, one equator line); four-direction move tool cross with open arrowheads.\nBalanced consistent visual stroke weight on every icon. Exactly 16 isolated symbols.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "widget_sheet.png",
+      "source_box": [
+        925,
+        941,
+        1254,
+        1254
+      ]
+    },
+    {
+      "id": "ui_mesh_3d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 6 desktop game editor UI outline icons on a transparent 1536 by 1024 PNG, exactly two rows of three icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid BLACK strokes, smooth rounded ends, precise medium BOLD stroke width about 1/12 the height of each symbol (28 px strokes for 340px symbol). Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: polygon mesh, an isometric cube with three visible faces and two diagonal edges splitting two faces into triangles; armature rigging bone, one diagonal wide tapered elongated kite with a large hollow circle joint on both ends, tilted from lower left to upper right, Blender-style bone; mirror reflection, an upward pointing hollow triangle above a horizontal line, then a downward pointing hollow triangle beneath the line, three separate objects with even gaps. \nRow 2 left to right: three stacked layers drawn as a flat diamond and two shallow V-shaped lines underneath; puffy cloud with a half sun and three short rays peeking out behind its upper right; 2D wire mesh drawn as irregular quadrilateral with one diagonal dividing it into two triangles and four small solid circular vertex dots.\nBalanced consistent visual stroke weight on every icon. Exactly 6 isolated symbols, 3 across and 2 down.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "mesh_reflection_sheet.png",
+      "source_box": [
+        0,
+        0,
+        512,
+        512
+      ]
+    },
+    {
+      "id": "ui_skinned_mesh",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 6 desktop game editor UI outline icons on a transparent 1536 by 1024 PNG, exactly two rows of three icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid BLACK strokes, smooth rounded ends, precise medium BOLD stroke width about 1/12 the height of each symbol (28 px strokes for 340px symbol). Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: polygon mesh, an isometric cube with three visible faces and two diagonal edges splitting two faces into triangles; armature rigging bone, one diagonal wide tapered elongated kite with a large hollow circle joint on both ends, tilted from lower left to upper right, Blender-style bone; mirror reflection, an upward pointing hollow triangle above a horizontal line, then a downward pointing hollow triangle beneath the line, three separate objects with even gaps. \nRow 2 left to right: three stacked layers drawn as a flat diamond and two shallow V-shaped lines underneath; puffy cloud with a half sun and three short rays peeking out behind its upper right; 2D wire mesh drawn as irregular quadrilateral with one diagonal dividing it into two triangles and four small solid circular vertex dots.\nBalanced consistent visual stroke weight on every icon. Exactly 6 isolated symbols, 3 across and 2 down.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "mesh_reflection_sheet.png",
+      "source_box": [
+        512,
+        0,
+        1024,
+        512
+      ]
+    },
+    {
+      "id": "ui_planar_reflection",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 6 desktop game editor UI outline icons on a transparent 1536 by 1024 PNG, exactly two rows of three icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid BLACK strokes, smooth rounded ends, precise medium BOLD stroke width about 1/12 the height of each symbol (28 px strokes for 340px symbol). Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: polygon mesh, an isometric cube with three visible faces and two diagonal edges splitting two faces into triangles; armature rigging bone, one diagonal wide tapered elongated kite with a large hollow circle joint on both ends, tilted from lower left to upper right, Blender-style bone; mirror reflection, an upward pointing hollow triangle above a horizontal line, then a downward pointing hollow triangle beneath the line, three separate objects with even gaps. \nRow 2 left to right: three stacked layers drawn as a flat diamond and two shallow V-shaped lines underneath; puffy cloud with a half sun and three short rays peeking out behind its upper right; 2D wire mesh drawn as irregular quadrilateral with one diagonal dividing it into two triangles and four small solid circular vertex dots.\nBalanced consistent visual stroke weight on every icon. Exactly 6 isolated symbols, 3 across and 2 down.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "mesh_reflection_sheet.png",
+      "source_box": [
+        1024,
+        0,
+        1536,
+        512
+      ]
+    },
+    {
+      "id": "ui_physics_layer",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 6 desktop game editor UI outline icons on a transparent 1536 by 1024 PNG, exactly two rows of three icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid BLACK strokes, smooth rounded ends, precise medium BOLD stroke width about 1/12 the height of each symbol (28 px strokes for 340px symbol). Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: polygon mesh, an isometric cube with three visible faces and two diagonal edges splitting two faces into triangles; armature rigging bone, one diagonal wide tapered elongated kite with a large hollow circle joint on both ends, tilted from lower left to upper right, Blender-style bone; mirror reflection, an upward pointing hollow triangle above a horizontal line, then a downward pointing hollow triangle beneath the line, three separate objects with even gaps. \nRow 2 left to right: three stacked layers drawn as a flat diamond and two shallow V-shaped lines underneath; puffy cloud with a half sun and three short rays peeking out behind its upper right; 2D wire mesh drawn as irregular quadrilateral with one diagonal dividing it into two triangles and four small solid circular vertex dots.\nBalanced consistent visual stroke weight on every icon. Exactly 6 isolated symbols, 3 across and 2 down.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "mesh_reflection_sheet.png",
+      "source_box": [
+        0,
+        512,
+        512,
+        1024
+      ]
+    },
+    {
+      "id": "view_clouds",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 6 desktop game editor UI outline icons on a transparent 1536 by 1024 PNG, exactly two rows of three icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid BLACK strokes, smooth rounded ends, precise medium BOLD stroke width about 1/12 the height of each symbol (28 px strokes for 340px symbol). Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: polygon mesh, an isometric cube with three visible faces and two diagonal edges splitting two faces into triangles; armature rigging bone, one diagonal wide tapered elongated kite with a large hollow circle joint on both ends, tilted from lower left to upper right, Blender-style bone; mirror reflection, an upward pointing hollow triangle above a horizontal line, then a downward pointing hollow triangle beneath the line, three separate objects with even gaps. \nRow 2 left to right: three stacked layers drawn as a flat diamond and two shallow V-shaped lines underneath; puffy cloud with a half sun and three short rays peeking out behind its upper right; 2D wire mesh drawn as irregular quadrilateral with one diagonal dividing it into two triangles and four small solid circular vertex dots.\nBalanced consistent visual stroke weight on every icon. Exactly 6 isolated symbols, 3 across and 2 down.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "mesh_reflection_sheet.png",
+      "source_box": [
+        512,
+        512,
+        1024,
+        1024
+      ]
+    },
+    {
+      "id": "ui_mesh_2d",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "One production atlas of 6 desktop game editor UI outline icons on a transparent 1536 by 1024 PNG, exactly two rows of three icons. Invisible grid. Each symbol centered inside its own equal square cell with 15% padding, no overlap. Use only uniform solid BLACK strokes, smooth rounded ends, precise medium BOLD stroke width about 1/12 the height of each symbol (28 px strokes for 340px symbol). Lucide-like minimal geometric silhouettes readable at 16 pixels. All gaps and interiors fully transparent. No fills, no white, no texture, shadows, glow, no backgrounds, absolutely no text, no numbers, no grid lines, no borders.\nRow 1 left to right: polygon mesh, an isometric cube with three visible faces and two diagonal edges splitting two faces into triangles; armature rigging bone, one diagonal wide tapered elongated kite with a large hollow circle joint on both ends, tilted from lower left to upper right, Blender-style bone; mirror reflection, an upward pointing hollow triangle above a horizontal line, then a downward pointing hollow triangle beneath the line, three separate objects with even gaps. \nRow 2 left to right: three stacked layers drawn as a flat diamond and two shallow V-shaped lines underneath; puffy cloud with a half sun and three short rays peeking out behind its upper right; 2D wire mesh drawn as irregular quadrilateral with one diagonal dividing it into two triangles and four small solid circular vertex dots.\nBalanced consistent visual stroke weight on every icon. Exactly 6 isolated symbols, 3 across and 2 down.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "mesh_reflection_sheet.png",
+      "source_box": [
+        1024,
+        512,
+        1536,
+        1024
+      ]
+    },
+    {
+      "id": "nav_appearance",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Create a production UI sprite sheet of SIX ultra-clean solid monochrome glyph icons for a professional desktop editor Preferences sidebar. Landscape 3:2 canvas, exactly THREE columns by TWO rows of equal square cells, one isolated icon centered in each cell with generous uniform padding, approximate icon width 71% of each cell. Transparent background. No text or labels or grid lines. Every glyph flat solid opaque black, crisp geometry like classic filled Material Design system icons that must still read clearly at only 16 pixels. Match optical size and weight. Minimal forms, straight axes, slightly rounded outside corners, generous transparent negative spaces. No outline strokes around shapes, no shadows, no gradients, no decorations.\nTop row left: Appearance, a solid artist paint palette silhouette with a curved thumb notch lower right and FOUR well-spaced large perfectly circular transparent paint holes arranged in a simple arc. No brush.\nTop row middle: Gizmos, a perfectly symmetric four-way move icon, a plus sign with a chunky shaft and identical triangular arrowheads pointing north east south west. Solid joined single shape.\nTop row right: Scripting, the simple code symbol </> with two thick mirrored angle chevrons and a bold slightly slanted forward slash between them, all three cleanly separated.\nBottom row left: Layouts, a solid slightly rounded rectangular app window divided into THREE black panels by two simple transparent gutters: a horizontal full-width top header strip, a narrow left sidebar block below, and a larger content block beside it. No surrounding border or dots.\nBottom row middle: Behavior, exactly TWO horizontal adjustment sliders, each a thick black line with one integrated large solid circular knob, top knob near left and lower knob near right. Perfectly aligned. No holes.\nBottom row right: Editor Camera, classic solid video camcorder silhouette, a simple solid rounded rectangle body with a separate solid flared trapezoid lens pointing right across one clean narrow transparent gap. No reels, no buttons.\nMake all icon edges extremely clean like vector cutouts. No extraneous marks.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "preferences_sheet.png",
+      "source_box": [
+        0,
+        0,
+        512,
+        512
+      ]
+    },
+    {
+      "id": "nav_gizmos",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Create a production UI sprite sheet of SIX ultra-clean solid monochrome glyph icons for a professional desktop editor Preferences sidebar. Landscape 3:2 canvas, exactly THREE columns by TWO rows of equal square cells, one isolated icon centered in each cell with generous uniform padding, approximate icon width 71% of each cell. Transparent background. No text or labels or grid lines. Every glyph flat solid opaque black, crisp geometry like classic filled Material Design system icons that must still read clearly at only 16 pixels. Match optical size and weight. Minimal forms, straight axes, slightly rounded outside corners, generous transparent negative spaces. No outline strokes around shapes, no shadows, no gradients, no decorations.\nTop row left: Appearance, a solid artist paint palette silhouette with a curved thumb notch lower right and FOUR well-spaced large perfectly circular transparent paint holes arranged in a simple arc. No brush.\nTop row middle: Gizmos, a perfectly symmetric four-way move icon, a plus sign with a chunky shaft and identical triangular arrowheads pointing north east south west. Solid joined single shape.\nTop row right: Scripting, the simple code symbol </> with two thick mirrored angle chevrons and a bold slightly slanted forward slash between them, all three cleanly separated.\nBottom row left: Layouts, a solid slightly rounded rectangular app window divided into THREE black panels by two simple transparent gutters: a horizontal full-width top header strip, a narrow left sidebar block below, and a larger content block beside it. No surrounding border or dots.\nBottom row middle: Behavior, exactly TWO horizontal adjustment sliders, each a thick black line with one integrated large solid circular knob, top knob near left and lower knob near right. Perfectly aligned. No holes.\nBottom row right: Editor Camera, classic solid video camcorder silhouette, a simple solid rounded rectangle body with a separate solid flared trapezoid lens pointing right across one clean narrow transparent gap. No reels, no buttons.\nMake all icon edges extremely clean like vector cutouts. No extraneous marks.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "preferences_sheet.png",
+      "source_box": [
+        512,
+        0,
+        1024,
+        512
+      ]
+    },
+    {
+      "id": "nav_scripting",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Create a production UI sprite sheet of SIX ultra-clean solid monochrome glyph icons for a professional desktop editor Preferences sidebar. Landscape 3:2 canvas, exactly THREE columns by TWO rows of equal square cells, one isolated icon centered in each cell with generous uniform padding, approximate icon width 71% of each cell. Transparent background. No text or labels or grid lines. Every glyph flat solid opaque black, crisp geometry like classic filled Material Design system icons that must still read clearly at only 16 pixels. Match optical size and weight. Minimal forms, straight axes, slightly rounded outside corners, generous transparent negative spaces. No outline strokes around shapes, no shadows, no gradients, no decorations.\nTop row left: Appearance, a solid artist paint palette silhouette with a curved thumb notch lower right and FOUR well-spaced large perfectly circular transparent paint holes arranged in a simple arc. No brush.\nTop row middle: Gizmos, a perfectly symmetric four-way move icon, a plus sign with a chunky shaft and identical triangular arrowheads pointing north east south west. Solid joined single shape.\nTop row right: Scripting, the simple code symbol </> with two thick mirrored angle chevrons and a bold slightly slanted forward slash between them, all three cleanly separated.\nBottom row left: Layouts, a solid slightly rounded rectangular app window divided into THREE black panels by two simple transparent gutters: a horizontal full-width top header strip, a narrow left sidebar block below, and a larger content block beside it. No surrounding border or dots.\nBottom row middle: Behavior, exactly TWO horizontal adjustment sliders, each a thick black line with one integrated large solid circular knob, top knob near left and lower knob near right. Perfectly aligned. No holes.\nBottom row right: Editor Camera, classic solid video camcorder silhouette, a simple solid rounded rectangle body with a separate solid flared trapezoid lens pointing right across one clean narrow transparent gap. No reels, no buttons.\nMake all icon edges extremely clean like vector cutouts. No extraneous marks.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "preferences_sheet.png",
+      "source_box": [
+        1024,
+        0,
+        1536,
+        512
+      ]
+    },
+    {
+      "id": "nav_layouts",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Create a production UI sprite sheet of SIX ultra-clean solid monochrome glyph icons for a professional desktop editor Preferences sidebar. Landscape 3:2 canvas, exactly THREE columns by TWO rows of equal square cells, one isolated icon centered in each cell with generous uniform padding, approximate icon width 71% of each cell. Transparent background. No text or labels or grid lines. Every glyph flat solid opaque black, crisp geometry like classic filled Material Design system icons that must still read clearly at only 16 pixels. Match optical size and weight. Minimal forms, straight axes, slightly rounded outside corners, generous transparent negative spaces. No outline strokes around shapes, no shadows, no gradients, no decorations.\nTop row left: Appearance, a solid artist paint palette silhouette with a curved thumb notch lower right and FOUR well-spaced large perfectly circular transparent paint holes arranged in a simple arc. No brush.\nTop row middle: Gizmos, a perfectly symmetric four-way move icon, a plus sign with a chunky shaft and identical triangular arrowheads pointing north east south west. Solid joined single shape.\nTop row right: Scripting, the simple code symbol </> with two thick mirrored angle chevrons and a bold slightly slanted forward slash between them, all three cleanly separated.\nBottom row left: Layouts, a solid slightly rounded rectangular app window divided into THREE black panels by two simple transparent gutters: a horizontal full-width top header strip, a narrow left sidebar block below, and a larger content block beside it. No surrounding border or dots.\nBottom row middle: Behavior, exactly TWO horizontal adjustment sliders, each a thick black line with one integrated large solid circular knob, top knob near left and lower knob near right. Perfectly aligned. No holes.\nBottom row right: Editor Camera, classic solid video camcorder silhouette, a simple solid rounded rectangle body with a separate solid flared trapezoid lens pointing right across one clean narrow transparent gap. No reels, no buttons.\nMake all icon edges extremely clean like vector cutouts. No extraneous marks.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "preferences_sheet.png",
+      "source_box": [
+        0,
+        512,
+        512,
+        1024
+      ]
+    },
+    {
+      "id": "nav_sliders",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Create a production UI sprite sheet of SIX ultra-clean solid monochrome glyph icons for a professional desktop editor Preferences sidebar. Landscape 3:2 canvas, exactly THREE columns by TWO rows of equal square cells, one isolated icon centered in each cell with generous uniform padding, approximate icon width 71% of each cell. Transparent background. No text or labels or grid lines. Every glyph flat solid opaque black, crisp geometry like classic filled Material Design system icons that must still read clearly at only 16 pixels. Match optical size and weight. Minimal forms, straight axes, slightly rounded outside corners, generous transparent negative spaces. No outline strokes around shapes, no shadows, no gradients, no decorations.\nTop row left: Appearance, a solid artist paint palette silhouette with a curved thumb notch lower right and FOUR well-spaced large perfectly circular transparent paint holes arranged in a simple arc. No brush.\nTop row middle: Gizmos, a perfectly symmetric four-way move icon, a plus sign with a chunky shaft and identical triangular arrowheads pointing north east south west. Solid joined single shape.\nTop row right: Scripting, the simple code symbol </> with two thick mirrored angle chevrons and a bold slightly slanted forward slash between them, all three cleanly separated.\nBottom row left: Layouts, a solid slightly rounded rectangular app window divided into THREE black panels by two simple transparent gutters: a horizontal full-width top header strip, a narrow left sidebar block below, and a larger content block beside it. No surrounding border or dots.\nBottom row middle: Behavior, exactly TWO horizontal adjustment sliders, each a thick black line with one integrated large solid circular knob, top knob near left and lower knob near right. Perfectly aligned. No holes.\nBottom row right: Editor Camera, classic solid video camcorder silhouette, a simple solid rounded rectangle body with a separate solid flared trapezoid lens pointing right across one clean narrow transparent gap. No reels, no buttons.\nMake all icon edges extremely clean like vector cutouts. No extraneous marks.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "preferences_sheet.png",
+      "source_box": [
+        512,
+        512,
+        1024,
+        1024
+      ]
+    },
+    {
+      "id": "nav_editor_camera",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Create a production UI sprite sheet of SIX ultra-clean solid monochrome glyph icons for a professional desktop editor Preferences sidebar. Landscape 3:2 canvas, exactly THREE columns by TWO rows of equal square cells, one isolated icon centered in each cell with generous uniform padding, approximate icon width 71% of each cell. Transparent background. No text or labels or grid lines. Every glyph flat solid opaque black, crisp geometry like classic filled Material Design system icons that must still read clearly at only 16 pixels. Match optical size and weight. Minimal forms, straight axes, slightly rounded outside corners, generous transparent negative spaces. No outline strokes around shapes, no shadows, no gradients, no decorations.\nTop row left: Appearance, a solid artist paint palette silhouette with a curved thumb notch lower right and FOUR well-spaced large perfectly circular transparent paint holes arranged in a simple arc. No brush.\nTop row middle: Gizmos, a perfectly symmetric four-way move icon, a plus sign with a chunky shaft and identical triangular arrowheads pointing north east south west. Solid joined single shape.\nTop row right: Scripting, the simple code symbol </> with two thick mirrored angle chevrons and a bold slightly slanted forward slash between them, all three cleanly separated.\nBottom row left: Layouts, a solid slightly rounded rectangular app window divided into THREE black panels by two simple transparent gutters: a horizontal full-width top header strip, a narrow left sidebar block below, and a larger content block beside it. No surrounding border or dots.\nBottom row middle: Behavior, exactly TWO horizontal adjustment sliders, each a thick black line with one integrated large solid circular knob, top knob near left and lower knob near right. Perfectly aligned. No holes.\nBottom row right: Editor Camera, classic solid video camcorder silhouette, a simple solid rounded rectangle body with a separate solid flared trapezoid lens pointing right across one clean narrow transparent gap. No reels, no buttons.\nMake all icon edges extremely clean like vector cutouts. No extraneous marks.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "preferences_sheet.png",
+      "source_box": [
+        1024,
+        512,
+        1536,
+        1024
+      ]
+    },
+    {
+      "id": "nav_display",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Production-ready sprite sheet for a desktop editor's settings sidebar. Perfectly SQUARE canvas. Exactly NINE flat solid monochrome icons, THREE columns by THREE rows. One glyph centered in each equal square cell, same optical weight, each about 70 percent of cell width. Entire background transparent. Minimal filled Material Design system icon style for 20px display. Solid opaque black shapes with precise negative space, slight corner rounding. No decorative details. No outline strokes around filled forms. No shadows, no gradients, no text, no labels, no grid marks. Clean geometric silhouettes.\nTop row left: Display, a solid completely filled widescreen computer monitor rectangle with centered short pedestal and foot. No lines inside.\nTop row center: Graphics, simple filled rounded square photo icon with one large circular transparent sun upper left and a pair of angular mountain peaks cut out as negative space.\nTop row right: Branding, a solid waving rectangular flag on a short thick vertical flagpole on the left. No base.\nMiddle row left: Build, a simple solid tilted hammer icon, with handle pointing to bottom left and head at upper right. No tools behind it.\nMiddle row center: Systems, two stacked solid horizontal server rack bars with slightly rounded corners, each having just one round transparent dot on the left. Two bars only, separated by a generous clear gap.\nMiddle row right: Physics, classic atom symbol three clean equally spaced intersecting thick elliptical orbits around a solid central dot. Simple and symmetrical.\nBottom row left: Multithreading, a solid microprocessor chip, square with three short evenly spaced thick pins pointing outward on each of its four sides, one small square transparent cutout in center.\nBottom row center: Packages, a solid isometric closed cardboard box, subtle thick transparent Y-shaped seam separating the top and two side faces.\nBottom row right: Editor, two horizontal lines with a big solid round adjustment knob on each, opposite sides. \nBold consistent weight, no stray marks, no fine details, easy to read at tiny size.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "settings_navigation_sheet.png",
+      "source_box": [
+        0,
+        0,
+        418,
+        418
+      ]
+    },
+    {
+      "id": "nav_graphics",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Production-ready sprite sheet for a desktop editor's settings sidebar. Perfectly SQUARE canvas. Exactly NINE flat solid monochrome icons, THREE columns by THREE rows. One glyph centered in each equal square cell, same optical weight, each about 70 percent of cell width. Entire background transparent. Minimal filled Material Design system icon style for 20px display. Solid opaque black shapes with precise negative space, slight corner rounding. No decorative details. No outline strokes around filled forms. No shadows, no gradients, no text, no labels, no grid marks. Clean geometric silhouettes.\nTop row left: Display, a solid completely filled widescreen computer monitor rectangle with centered short pedestal and foot. No lines inside.\nTop row center: Graphics, simple filled rounded square photo icon with one large circular transparent sun upper left and a pair of angular mountain peaks cut out as negative space.\nTop row right: Branding, a solid waving rectangular flag on a short thick vertical flagpole on the left. No base.\nMiddle row left: Build, a simple solid tilted hammer icon, with handle pointing to bottom left and head at upper right. No tools behind it.\nMiddle row center: Systems, two stacked solid horizontal server rack bars with slightly rounded corners, each having just one round transparent dot on the left. Two bars only, separated by a generous clear gap.\nMiddle row right: Physics, classic atom symbol three clean equally spaced intersecting thick elliptical orbits around a solid central dot. Simple and symmetrical.\nBottom row left: Multithreading, a solid microprocessor chip, square with three short evenly spaced thick pins pointing outward on each of its four sides, one small square transparent cutout in center.\nBottom row center: Packages, a solid isometric closed cardboard box, subtle thick transparent Y-shaped seam separating the top and two side faces.\nBottom row right: Editor, two horizontal lines with a big solid round adjustment knob on each, opposite sides. \nBold consistent weight, no stray marks, no fine details, easy to read at tiny size.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "settings_navigation_sheet.png",
+      "source_box": [
+        418,
+        0,
+        836,
+        418
+      ]
+    },
+    {
+      "id": "nav_branding",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Production-ready sprite sheet for a desktop editor's settings sidebar. Perfectly SQUARE canvas. Exactly NINE flat solid monochrome icons, THREE columns by THREE rows. One glyph centered in each equal square cell, same optical weight, each about 70 percent of cell width. Entire background transparent. Minimal filled Material Design system icon style for 20px display. Solid opaque black shapes with precise negative space, slight corner rounding. No decorative details. No outline strokes around filled forms. No shadows, no gradients, no text, no labels, no grid marks. Clean geometric silhouettes.\nTop row left: Display, a solid completely filled widescreen computer monitor rectangle with centered short pedestal and foot. No lines inside.\nTop row center: Graphics, simple filled rounded square photo icon with one large circular transparent sun upper left and a pair of angular mountain peaks cut out as negative space.\nTop row right: Branding, a solid waving rectangular flag on a short thick vertical flagpole on the left. No base.\nMiddle row left: Build, a simple solid tilted hammer icon, with handle pointing to bottom left and head at upper right. No tools behind it.\nMiddle row center: Systems, two stacked solid horizontal server rack bars with slightly rounded corners, each having just one round transparent dot on the left. Two bars only, separated by a generous clear gap.\nMiddle row right: Physics, classic atom symbol three clean equally spaced intersecting thick elliptical orbits around a solid central dot. Simple and symmetrical.\nBottom row left: Multithreading, a solid microprocessor chip, square with three short evenly spaced thick pins pointing outward on each of its four sides, one small square transparent cutout in center.\nBottom row center: Packages, a solid isometric closed cardboard box, subtle thick transparent Y-shaped seam separating the top and two side faces.\nBottom row right: Editor, two horizontal lines with a big solid round adjustment knob on each, opposite sides. \nBold consistent weight, no stray marks, no fine details, easy to read at tiny size.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "settings_navigation_sheet.png",
+      "source_box": [
+        836,
+        0,
+        1254,
+        418
+      ]
+    },
+    {
+      "id": "nav_build",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Production-ready sprite sheet for a desktop editor's settings sidebar. Perfectly SQUARE canvas. Exactly NINE flat solid monochrome icons, THREE columns by THREE rows. One glyph centered in each equal square cell, same optical weight, each about 70 percent of cell width. Entire background transparent. Minimal filled Material Design system icon style for 20px display. Solid opaque black shapes with precise negative space, slight corner rounding. No decorative details. No outline strokes around filled forms. No shadows, no gradients, no text, no labels, no grid marks. Clean geometric silhouettes.\nTop row left: Display, a solid completely filled widescreen computer monitor rectangle with centered short pedestal and foot. No lines inside.\nTop row center: Graphics, simple filled rounded square photo icon with one large circular transparent sun upper left and a pair of angular mountain peaks cut out as negative space.\nTop row right: Branding, a solid waving rectangular flag on a short thick vertical flagpole on the left. No base.\nMiddle row left: Build, a simple solid tilted hammer icon, with handle pointing to bottom left and head at upper right. No tools behind it.\nMiddle row center: Systems, two stacked solid horizontal server rack bars with slightly rounded corners, each having just one round transparent dot on the left. Two bars only, separated by a generous clear gap.\nMiddle row right: Physics, classic atom symbol three clean equally spaced intersecting thick elliptical orbits around a solid central dot. Simple and symmetrical.\nBottom row left: Multithreading, a solid microprocessor chip, square with three short evenly spaced thick pins pointing outward on each of its four sides, one small square transparent cutout in center.\nBottom row center: Packages, a solid isometric closed cardboard box, subtle thick transparent Y-shaped seam separating the top and two side faces.\nBottom row right: Editor, two horizontal lines with a big solid round adjustment knob on each, opposite sides. \nBold consistent weight, no stray marks, no fine details, easy to read at tiny size.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "settings_navigation_sheet.png",
+      "source_box": [
+        0,
+        418,
+        418,
+        836
+      ]
+    },
+    {
+      "id": "nav_systems",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Production-ready sprite sheet for a desktop editor's settings sidebar. Perfectly SQUARE canvas. Exactly NINE flat solid monochrome icons, THREE columns by THREE rows. One glyph centered in each equal square cell, same optical weight, each about 70 percent of cell width. Entire background transparent. Minimal filled Material Design system icon style for 20px display. Solid opaque black shapes with precise negative space, slight corner rounding. No decorative details. No outline strokes around filled forms. No shadows, no gradients, no text, no labels, no grid marks. Clean geometric silhouettes.\nTop row left: Display, a solid completely filled widescreen computer monitor rectangle with centered short pedestal and foot. No lines inside.\nTop row center: Graphics, simple filled rounded square photo icon with one large circular transparent sun upper left and a pair of angular mountain peaks cut out as negative space.\nTop row right: Branding, a solid waving rectangular flag on a short thick vertical flagpole on the left. No base.\nMiddle row left: Build, a simple solid tilted hammer icon, with handle pointing to bottom left and head at upper right. No tools behind it.\nMiddle row center: Systems, two stacked solid horizontal server rack bars with slightly rounded corners, each having just one round transparent dot on the left. Two bars only, separated by a generous clear gap.\nMiddle row right: Physics, classic atom symbol three clean equally spaced intersecting thick elliptical orbits around a solid central dot. Simple and symmetrical.\nBottom row left: Multithreading, a solid microprocessor chip, square with three short evenly spaced thick pins pointing outward on each of its four sides, one small square transparent cutout in center.\nBottom row center: Packages, a solid isometric closed cardboard box, subtle thick transparent Y-shaped seam separating the top and two side faces.\nBottom row right: Editor, two horizontal lines with a big solid round adjustment knob on each, opposite sides. \nBold consistent weight, no stray marks, no fine details, easy to read at tiny size.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "settings_navigation_sheet.png",
+      "source_box": [
+        418,
+        418,
+        836,
+        836
+      ]
+    },
+    {
+      "id": "nav_physics",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Production-ready sprite sheet for a desktop editor's settings sidebar. Perfectly SQUARE canvas. Exactly NINE flat solid monochrome icons, THREE columns by THREE rows. One glyph centered in each equal square cell, same optical weight, each about 70 percent of cell width. Entire background transparent. Minimal filled Material Design system icon style for 20px display. Solid opaque black shapes with precise negative space, slight corner rounding. No decorative details. No outline strokes around filled forms. No shadows, no gradients, no text, no labels, no grid marks. Clean geometric silhouettes.\nTop row left: Display, a solid completely filled widescreen computer monitor rectangle with centered short pedestal and foot. No lines inside.\nTop row center: Graphics, simple filled rounded square photo icon with one large circular transparent sun upper left and a pair of angular mountain peaks cut out as negative space.\nTop row right: Branding, a solid waving rectangular flag on a short thick vertical flagpole on the left. No base.\nMiddle row left: Build, a simple solid tilted hammer icon, with handle pointing to bottom left and head at upper right. No tools behind it.\nMiddle row center: Systems, two stacked solid horizontal server rack bars with slightly rounded corners, each having just one round transparent dot on the left. Two bars only, separated by a generous clear gap.\nMiddle row right: Physics, classic atom symbol three clean equally spaced intersecting thick elliptical orbits around a solid central dot. Simple and symmetrical.\nBottom row left: Multithreading, a solid microprocessor chip, square with three short evenly spaced thick pins pointing outward on each of its four sides, one small square transparent cutout in center.\nBottom row center: Packages, a solid isometric closed cardboard box, subtle thick transparent Y-shaped seam separating the top and two side faces.\nBottom row right: Editor, two horizontal lines with a big solid round adjustment knob on each, opposite sides. \nBold consistent weight, no stray marks, no fine details, easy to read at tiny size.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "settings_navigation_sheet.png",
+      "source_box": [
+        836,
+        418,
+        1254,
+        836
+      ]
+    },
+    {
+      "id": "nav_processor",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Production-ready sprite sheet for a desktop editor's settings sidebar. Perfectly SQUARE canvas. Exactly NINE flat solid monochrome icons, THREE columns by THREE rows. One glyph centered in each equal square cell, same optical weight, each about 70 percent of cell width. Entire background transparent. Minimal filled Material Design system icon style for 20px display. Solid opaque black shapes with precise negative space, slight corner rounding. No decorative details. No outline strokes around filled forms. No shadows, no gradients, no text, no labels, no grid marks. Clean geometric silhouettes.\nTop row left: Display, a solid completely filled widescreen computer monitor rectangle with centered short pedestal and foot. No lines inside.\nTop row center: Graphics, simple filled rounded square photo icon with one large circular transparent sun upper left and a pair of angular mountain peaks cut out as negative space.\nTop row right: Branding, a solid waving rectangular flag on a short thick vertical flagpole on the left. No base.\nMiddle row left: Build, a simple solid tilted hammer icon, with handle pointing to bottom left and head at upper right. No tools behind it.\nMiddle row center: Systems, two stacked solid horizontal server rack bars with slightly rounded corners, each having just one round transparent dot on the left. Two bars only, separated by a generous clear gap.\nMiddle row right: Physics, classic atom symbol three clean equally spaced intersecting thick elliptical orbits around a solid central dot. Simple and symmetrical.\nBottom row left: Multithreading, a solid microprocessor chip, square with three short evenly spaced thick pins pointing outward on each of its four sides, one small square transparent cutout in center.\nBottom row center: Packages, a solid isometric closed cardboard box, subtle thick transparent Y-shaped seam separating the top and two side faces.\nBottom row right: Editor, two horizontal lines with a big solid round adjustment knob on each, opposite sides. \nBold consistent weight, no stray marks, no fine details, easy to read at tiny size.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "settings_navigation_sheet.png",
+      "source_box": [
+        0,
+        836,
+        418,
+        1254
+      ]
+    },
+    {
+      "id": "nav_packages",
+      "family": "monochrome",
+      "group": "General",
+      "prompt": "Production-ready sprite sheet for a desktop editor's settings sidebar. Perfectly SQUARE canvas. Exactly NINE flat solid monochrome icons, THREE columns by THREE rows. One glyph centered in each equal square cell, same optical weight, each about 70 percent of cell width. Entire background transparent. Minimal filled Material Design system icon style for 20px display. Solid opaque black shapes with precise negative space, slight corner rounding. No decorative details. No outline strokes around filled forms. No shadows, no gradients, no text, no labels, no grid marks. Clean geometric silhouettes.\nTop row left: Display, a solid completely filled widescreen computer monitor rectangle with centered short pedestal and foot. No lines inside.\nTop row center: Graphics, simple filled rounded square photo icon with one large circular transparent sun upper left and a pair of angular mountain peaks cut out as negative space.\nTop row right: Branding, a solid waving rectangular flag on a short thick vertical flagpole on the left. No base.\nMiddle row left: Build, a simple solid tilted hammer icon, with handle pointing to bottom left and head at upper right. No tools behind it.\nMiddle row center: Systems, two stacked solid horizontal server rack bars with slightly rounded corners, each having just one round transparent dot on the left. Two bars only, separated by a generous clear gap.\nMiddle row right: Physics, classic atom symbol three clean equally spaced intersecting thick elliptical orbits around a solid central dot. Simple and symmetrical.\nBottom row left: Multithreading, a solid microprocessor chip, square with three short evenly spaced thick pins pointing outward on each of its four sides, one small square transparent cutout in center.\nBottom row center: Packages, a solid isometric closed cardboard box, subtle thick transparent Y-shaped seam separating the top and two side faces.\nBottom row right: Editor, two horizontal lines with a big solid round adjustment knob on each, opposite sides. \nBold consistent weight, no stray marks, no fine details, easy to read at tiny size.",
+      "sizes": [
+        16,
+        32,
+        64,
+        128
+      ],
+      "source": "settings_navigation_sheet.png",
+      "source_box": [
+        418,
+        836,
+        836,
+        1254
+      ]
     }
   ],
   "preservedGroups": [

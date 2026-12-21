@@ -1,21 +1,9 @@
 #include "Systems/ImGuiEditorLayer.hpp"
 #include "Gui/ViewportTooltip.hpp"
 #include "Scene/EditorVisibility.hpp"
-#include "Assets/AssetRegistry.hpp"
-#include "Components/Audio/AudioSourceComponent.hpp"
+#include "Gui/EntityIcons.hpp"
 #include "Components/General/General.hpp"
-#include "Components/Graphics/Camera2DComponent.hpp"
-#include "Components/Graphics/Camera3DComponent.hpp"
-#include "Components/Graphics/DirectionalLightComponent.hpp"
-#include "Components/Graphics/PointLightComponent.hpp"
-#include "Components/Graphics/SpotLightComponent.hpp"
-#include "Components/Graphics/ParticleSystem2DComponent.hpp"
-#include "Components/Graphics/ParticleSystem3DComponent.hpp"
-#include "Components/Graphics/ImageComponent.hpp"
-#include "Components/Graphics/MeshRenderer2DComponent.hpp"
 #include "Components/Graphics/SpriteRendererComponent.hpp"
-#include "Components/Graphics/TerrainRenderer2DComponent.hpp"
-#include "Components/Graphics/TextRendererComponent.hpp"
 #include "Components/UI/UI.hpp"
 #include "Core/Application.hpp"
 #include "Core/EngineModules.hpp"
@@ -28,6 +16,7 @@
 #include "Gui/Foldout.hpp"
 #include "Gui/HierarchyDragData.hpp"
 #include "Gui/HierarchyDropPreview.hpp"
+#include "Gui/SceneHierarchyTooltip.hpp"
 #include "Gui/HierarchyRows.hpp"
 #include "Gui/ImGuiUtils.hpp"
 #include "Profiling/Profiler.hpp"
@@ -53,35 +42,6 @@ namespace Funke {
 		// Copy: the tag storage may grow while walking, the child list must not be read through a stale reference.
 		const auto children = scene.GetComponent<HierarchyComponent>(handle).Children;
 		for (EntityHandle child : children) SetEditorHidden(scene, child, hidden);
-	}
-
-	template <typename T>
-	static bool TryComponentIcon(Scene& scene, EntityHandle handle, const char*& icon) {
-		if (!scene.HasComponent<T>(handle)) return false;
-		const ComponentInfo* info = SceneManager::GetComponentRegistry().GetInfo<T>();
-		if (info && !info->icon.empty()) icon = EditorTheme::ComponentGlyph(info->icon).data();
-		return true;
-	}
-
-	// Icon (ComponentInfo::icon) of an entity's dominant component, first match wins; shared by the hierarchy rows and the inspector header.
-	const char* ImGuiEditorLayer::EntityTypeIconName(Scene& scene, EntityHandle handle) {
-		const char* icon = "entity";
-		TryComponentIcon<Camera2DComponent>(scene, handle, icon)
-			|| TryComponentIcon<Camera3DComponent>(scene, handle, icon)
-			|| TryComponentIcon<DirectionalLightComponent>(scene, handle, icon)
-			|| TryComponentIcon<PointLightComponent>(scene, handle, icon)
-			|| TryComponentIcon<SpotLightComponent>(scene, handle, icon)
-			|| TryComponentIcon<ParticleSystem2DComponent>(scene, handle, icon)
-			|| TryComponentIcon<ParticleSystem3DComponent>(scene, handle, icon)
-			|| TryComponentIcon<AudioSourceComponent>(scene, handle, icon)
-			|| TryComponentIcon<TextRendererComponent>(scene, handle, icon)
-			|| TryComponentIcon<ImageComponent>(scene, handle, icon)
-			|| TryComponentIcon<SpriteRendererComponent>(scene, handle, icon)
-			|| TryComponentIcon<MeshRenderer2DComponent>(scene, handle, icon)
-			|| TryComponentIcon<TerrainRenderer2DComponent>(scene, handle, icon)
-			|| TryComponentIcon<InputFieldComponent>(scene, handle, icon)
-			|| TryComponentIcon<RectTransform2DComponent>(scene, handle, icon);
-		return icon;
 	}
 
 	void ImGuiEditorLayer::RenderEntitiesPanel() {
@@ -237,9 +197,12 @@ namespace Funke {
 				ImGuiTreeNodeFlags sceneFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow
 					| ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_NoTreePushOnOpen;
 				const std::string fullSceneLabel = scene.IsDirty() ? scene.GetName() + " *" : scene.GetName();
-				const float framePadding = ImGui::GetStyle().FramePadding.x;
+				ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 1.17f);
+				const auto padding = ImGui::GetStyle().FramePadding;
+				ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(padding.x, padding.y + ImGui::GetFontSize() * .12f));
+				const float framePadding = padding.x;
 				const float side = ImGui::GetFontSize();
-				const auto sceneIcon = EditorIcons::Get("ui_scene_file", static_cast<int>(std::ceil(side)));
+				const auto sceneIcon = EditorIcons::Get("file_scene", static_cast<int>(std::ceil(side)));
 				const float space = std::max(1.0f, ImGui::CalcTextSize(" ").x);
 				const int spaces = sceneIcon ? static_cast<int>(std::ceil((side + ImGui::GetStyle().ItemInnerSpacing.x) / space)) : 0;
 				const float textOffset = side + framePadding * 3.0f;
@@ -254,11 +217,12 @@ namespace Funke {
 					const ImVec2 min = ImGui::GetItemRectMin();
 					const ImVec2 pos(min.x + textOffset, min.y + ImGui::GetStyle().FramePadding.y);
 					ImGui::GetWindowDrawList()->AddImage(static_cast<ImTextureID>(sceneIcon), pos, ImVec2(pos.x + side, pos.y + side),
-						ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(ImGuiCol_TextDisabled));
+						ImVec2(0, 1), ImVec2(1, 0));
 				}
+				ImGui::PopStyleVar();
+				ImGui::PopFont();
 				if (!ImGui::GetDragDropPayload() && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-					const size_t entityCount = scene.GetEntityCount();
-					EditorRuntime::ShowTooltip(fullSceneLabel + "\n" + std::to_string(entityCount) + (entityCount == 1 ? " entity" : " entities"));
+					EditorRuntime::ShowTooltip(SceneHierarchyTooltip(fullSceneLabel, scene.GetEntityCount()));
 				}
 				// Capture immediately after TreeNodeEx; subsequent calls would shift the "last item" rect.
 				const ImVec2 sceneItemRectMin = ImGui::GetItemRectMin();
@@ -283,7 +247,7 @@ namespace Funke {
 					if (const ImGuiPayload* peek = ImGui::GetDragDropPayload()) {
 						if (peek->IsDataType("HIERARCHY_SCENE")) {
 							const float lineY = sceneInTopZone ? sceneItemRectMin.y : sceneItemRectMax.y;
-							const ImU32 color = ImGui::GetColorU32(ImGuiCol_DragDropTarget);
+							const ImU32 color = ImGui::GetColorU32(EditorTheme::Colors::BlueAccent());
 							ImGui::GetWindowDrawList()->AddLine(
 								ImVec2(sceneItemRectMin.x, lineY),
 								ImVec2(sceneItemRectMax.x, lineY),
@@ -577,12 +541,9 @@ namespace Funke {
 						ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 
 					// Prefab origin drives both the type icon and the row tint below.
-					const bool entityIsPrefab = !Application::GetIsPlaying() && scene.GetEntityOrigin(entityHandle) == EntityOrigin::Prefab;
-					bool entityPrefabResolvable = false;
-					if (entityIsPrefab) {
-						const uint64_t prefabGuid = static_cast<uint64_t>(scene.GetPrefabGUID(entityHandle));
-						entityPrefabResolvable = prefabGuid != 0 && !AssetRegistry::ResolvePath(prefabGuid).empty();
-					}
+					const auto typeIcon = ComponentIcons::ForHierarchy(scene, entityHandle, !Application::GetIsPlaying());
+					const bool entityIsPrefab = typeIcon.Glyph == "ui_prefab";
+					const bool entityPrefabResolvable = !typeIcon.MissingPrefab;
 
 					bool entityIsPrefabTinted = false;
 					if (!entityIsDisabled && entityIsPrefab) {
@@ -595,16 +556,11 @@ namespace Funke {
 					if (entityIsCutMarked)
 						ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 
-					// Type icon at the left of every row: prefab / prefab_missing for prefab instances
-					// (by whether the source asset resolves), otherwise the dominant component.
-					{
-						const char* entityIconName = entityIsPrefab
-							? (entityPrefabResolvable ? "prefab" : "prefab_missing")
-							: EntityTypeIconName(scene, entityHandle);
+					if (!typeIcon.Glyph.empty()) {
 						const float entityIconSize = ImGui::GetTextLineHeight();
-						const uint64_t entityIcon = EditorIcons::Get(entityIconName, static_cast<int>(entityIconSize));
+						const uint64_t entityIcon = EditorIcons::Get(std::string(typeIcon.Glyph), static_cast<int>(entityIconSize));
 						if (entityIcon) {
-							const ImVec4 entityIconTint = EditorTheme::Colors::ComponentIcon(entityIconName, entityIsDisabled || entityIsCutMarked);
+							const ImVec4 entityIconTint = EditorTheme::Colors::ComponentIcon(typeIcon.Glyph, entityIsDisabled || entityIsCutMarked, typeIcon.MissingPrefab);
 							ImGui::ImageWithBg(static_cast<ImTextureID>(static_cast<intptr_t>(entityIcon)),
 								ImVec2(entityIconSize, entityIconSize), ImVec2(0, 1), ImVec2(1, 0),
 								ImVec4(0, 0, 0, 0), entityIconTint);
@@ -765,7 +721,7 @@ namespace Funke {
 						if (entityPayload) {
 							const int slot = HierarchyDropUI::InsertionSlot(hierarchy.VisibleEntityDepths, entityIdx, placement);
 							dropPreview.ShowInsertion = slot >= 0 && !hierarchySearchActive;
-							dropPreview.Left = rowStart.x + rowIndent + (placement == HierarchyDropUI::Placement::Child ? 14.0f : 0.0f);
+							dropPreview.Left = rowStart.x + rowIndent + (placement == HierarchyDropUI::Placement::Child ? indentStep : 0.0f);
 							dropPreview.Right = dropRowMax.x;
 							dropPreview.Y = rowStart.y + rows.Height(entityIdx, slot) - ImGui::GetStyle().ItemSpacing.y * 0.5f;
 						}

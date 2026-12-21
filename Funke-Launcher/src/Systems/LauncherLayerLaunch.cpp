@@ -1,12 +1,13 @@
-#include "Systems/LauncherLayer.hpp"
+#include "Systems/LauncherController.hpp"
 #include "Project/ProjectTooling.hpp"
+#include "Project/PackageAutoRebuild.hpp"
+#include "Core/PackageHost.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
 #include "Core/Application.hpp"
 #include "Core/Platform.hpp"
 #include "Core/Platform/Win32BuildProgressWindow.hpp"
 #include "DevTools/RunAutomation.hpp"
-#include "Gui/BuildProgressOverlay.hpp"
 #include "Localization/Localization.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Json.hpp"
@@ -74,16 +75,16 @@ namespace Funke {
 	}
 #endif
 
-	void LauncherLayer::OpenProject(const LauncherProjectEntry& entry) {
+	void LauncherController::OpenProject(const LauncherProjectEntry& entry) {
 		StartProjectLaunch(entry, false);
 	}
 
-	void LauncherLayer::ExecuteProject(const LauncherProjectEntry& entry) {
+	void LauncherController::ExecuteProject(const LauncherProjectEntry& entry) {
 		StartProjectLaunch(entry, true);
 	}
 
 	// Launches the editor/runtime process but keeps the launcher open.
-	void LauncherLayer::StartProjectLaunch(const LauncherProjectEntry& entry, bool launchRuntime) {
+	void LauncherController::StartProjectLaunch(const LauncherProjectEntry& entry, bool launchRuntime) {
 		if (!m_AutomationOpenReport.empty()) {
 			m_AutomationOpenStart = std::chrono::steady_clock::now();
 			m_AutomationOpenStartedAtUnixMs = std::chrono::duration<double, std::milli>(
@@ -159,7 +160,7 @@ namespace Funke {
 		});
 	}
 
-	void LauncherLayer::OpenProjectWorkerBody(const LauncherProjectEntry& entry, bool launchRuntime) {
+	void LauncherController::OpenProjectWorkerBody(const LauncherProjectEntry& entry, bool launchRuntime) {
 		auto setStage = [this](const std::string& stage, float progress) {
 			std::scoped_lock lock(m_OpenTask.Mutex);
 			m_OpenTask.Stage = stage;
@@ -184,14 +185,26 @@ namespace Funke {
 		}
 
 		setStage("Checking project packages...", 0.10f);
-		const auto packageBuild = ProjectTooling::PrepareProjectPackages(project,
-			FunkeProject::GetActiveBuildConfiguration(), "x64", [&](float progress, std::string_view stage) {
-				setStage(std::string(stage), 0.10f + progress * 0.55f);
-			});
-		if (!packageBuild.Succeeded) {
-			fail("Project package preparation failed (exit code "
-				+ std::to_string(packageBuild.ExitCode) + ").\n" + packageBuild.Output);
-			return;
+		const std::string packageConfiguration = FunkeProject::GetActiveBuildConfiguration();
+		std::string engineSha256;
+		PackageHostDetail::GetRunningEngineLibraryPath(&engineSha256);
+		const PackageAutoRebuild::Inspection packages = PackageAutoRebuild::Inspect(project, packageConfiguration, engineSha256);
+		if (packages.Blocked) {
+			// The same engine and sources failed before; the editor shows that error instead of a rebuild on every open.
+			FNK_WARN_TAG("Launcher", "Not rebuilding project packages again: the last rebuild for these sources failed (log: {}).",
+				packages.LogPath);
+		}
+		else {
+			const auto packageBuild = ProjectTooling::PrepareProjectPackages(project, packageConfiguration, "x64",
+				[&](float progress, std::string_view stage) {
+					setStage(std::string(stage), 0.10f + progress * 0.55f);
+				}, packages.Stale.empty() ? std::string_view{} : engineSha256);
+			if (!packageBuild.Succeeded) {
+				// The project stays usable without the package; the editor reports the recorded failure with its log.
+				PackageAutoRebuild::RecordAttempt(project, packageConfiguration, engineSha256, false, packageBuild.Output);
+				FNK_ERROR_TAG("Launcher", "Project package build failed (exit code {}); opening without the affected packages. Log: {}",
+					packageBuild.ExitCode, Path::ToUtf8(PackageAutoRebuild::GetLogPath(project.RootDirectory, packageConfiguration)));
+			}
 		}
 
 		if (launchRuntime) {
@@ -333,7 +346,7 @@ namespace Funke {
 #endif
 	}
 
-	void LauncherLayer::PollOpenProjectTask() {
+	void LauncherController::PollOpenProjectTask() {
 		bool finished = false;
 		bool success = false;
 		bool launchRuntime = false;
@@ -381,7 +394,7 @@ namespace Funke {
 		}
 	}
 
-	void LauncherLayer::WriteProjectOpenReport(bool complete, bool success, unsigned long pid,
+	void LauncherController::WriteProjectOpenReport(bool complete, bool success, unsigned long pid,
 		double spawnedAtUnixMs, const std::string& error) const {
 		if (m_AutomationOpenReport.empty()) return;
 		Json::Value report = Json::Value::MakeObject();
@@ -399,7 +412,7 @@ namespace Funke {
 		}
 	}
 
-	void LauncherLayer::UpdateProgressPopup() {
+	void LauncherController::UpdateProgressPopup() {
 		std::string title;
 		std::string stage;
 		float progress = 0.0f;
@@ -470,6 +483,5 @@ namespace Funke {
 		else if (Win32BuildProgressWindow::IsVisible()) {
 			Win32BuildProgressWindow::Hide();
 		}
-		EditorRuntime::RenderBuildProgressOverlay();
 	}
 }

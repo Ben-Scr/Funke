@@ -1,0 +1,1 @@
+- Funke.UI has keyboard shortcuts (`Shortcuts`, with menu bar items bound to their keys), context menus with submenus (`ContextMenu`), virtual grids and wrapping lists that build only what is in view, CSS-like style sheets (`StyleSheet`, `Style`), two-way bindings between controls and `State<T>` with live values that skip rebuilds (`Bindings`), and widget keys from names (`Ids`).

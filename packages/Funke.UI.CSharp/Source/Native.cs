@@ -29,6 +29,22 @@ internal static unsafe class Native
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_SetSelection")]
     internal static extern int SetSelection(ulong handle, int anchor, int caret);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_Format")]
+    internal static extern int Format(ulong handle, ulong field, FormatAction action, uint value);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_GetFormat")]
+    internal static extern int GetFormat(ulong handle, ulong field, out TextFormat format, int size);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_FormatLink")]
+    internal static extern int FormatLink(ulong handle, ulong field, byte* url, int bytes);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_InsertImage")]
+    internal static extern int InsertImage(ulong handle, ulong field, ulong texture, float width, float height);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_InsertImageAlt")]
+    internal static extern int InsertImageAlt(ulong handle, ulong field, ulong texture, float width, float height, byte* alt, int bytes);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_GetLink")]
+    internal static extern int GetLink(ulong handle, ulong id, uint index, byte* url, int capacity);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_GetPointer")]
+    internal static extern int GetPointer(ulong handle, out float x, out float y);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_Hovered")]
+    internal static extern int Hovered(ulong handle, out ulong id);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_GetScroll")]
     internal static extern int GetScroll(ulong handle, ulong id, out ScrollMetrics metrics, int size);
@@ -53,6 +69,8 @@ internal static unsafe class Native
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_Edit")]
     internal static extern int Edit(ulong handle, EditAction action, byte* text, int bytes, int extend);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_EditGroup")]
+    internal static extern int EditGroup(ulong handle, ulong field, int begin, int joinLast);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_Touch")]
     internal static extern int Touch(ulong handle, long finger, Contact phase, float x, float y);
@@ -90,6 +108,9 @@ internal static unsafe class Native
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_Value")]
     internal static extern int Value(ulong handle, ulong id, out float value);
 
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_SplitShares")]
+    internal static extern int SplitShares(ulong handle, ulong id, float* shares, int capacity);
+
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_CanEdit")]
     internal static extern int CanEdit(ulong id);
 
@@ -101,6 +122,12 @@ internal static unsafe class Native
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_SetScreenReaderEnabled")]
     internal static extern int SetScreenReaderEnabled(ulong id, int enabled);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_GetScaling")]
+    internal static extern int GetScaling(ulong id, out CanvasScaling scaling, int size, out float scale);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_SetScaling")]
+    internal static extern int SetScaling(ulong id, CanvasScaling* scaling, int size);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_ScreenReaderAdapter")]
     internal static extern int ScreenReaderAdapter(ulong id);
@@ -130,11 +157,21 @@ internal static unsafe class Native
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_SetDropdownOpen")]
     internal static extern int SetDropdownOpen(ulong id, ulong key, int open);
 
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_OpenMenu")]
+    internal static extern int OpenMenu(ulong id, ulong owner, float x, float y, byte* items, int bytes, int selected);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_CloseMenu")]
+    internal static extern int CloseMenu(ulong id);
+
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_GetDrag")]
     internal static extern int GetDrag(ulong id, out DragState state, int size);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_CancelDrag")]
     internal static extern int CancelDrag(ulong id);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_SystemTheme")]
+    internal static extern int SystemTheme();
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_ClaimPointer")]
+    internal static extern int ClaimPointer(ulong id, ulong key);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_Perform")]
     internal static extern int Perform(ulong id, ulong key, SemanticAction action);
@@ -168,4 +205,11 @@ internal static unsafe class Native
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_PreviewV3")]
     internal static extern int Preview(ulong handle, float width, float height, float dt, float x, float y, float wheel, PreviewInput flags, WidgetInsets* safe, int stages);
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_Duplicates")]
+    internal static extern int Duplicates(ulong handle, int first, DuplicateKey* records, int capacity, int stride);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_WidgetInfo")]
+    internal static extern int WidgetInfo(ulong handle, ulong key, Widget* spec, int stride, byte* utf8, int capacity, out int required);
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl, EntryPoint = "Funke_UI_Widgets")]
+    internal static extern int Widgets(ulong handle, ulong key, int pick, float x, float y, ulong* keys, int capacity);
 }

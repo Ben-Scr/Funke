@@ -227,6 +227,8 @@ namespace Funke {
 		// FontAtlasBudgetMB: 0 = unlimited; otherwise LRU-evict atlases above this cap.
 		int FontBakeStep = 0;
 		int FontAtlasBudgetMB = 128;
+		// The platform's own fonts for characters no project font has (FontManager::SetSystemFallbackEnabled).
+		bool FontSystemFallback = true;
 
 		// Stable values ("buildProfile" in project.json, C# Engine.BuildConfiguration maps them).
 		enum class BuildProfile : uint8_t {
@@ -277,7 +279,7 @@ namespace Funke {
 			float FontColorR = 1.0f;
 			float FontColorG = 1.0f;
 			float FontColorB = 1.0f;
-			float FontSize = 16.0f;
+			float FontSize = 20.0f;
 		} SplashScreen;
 
 		// Baked into both C# <DefineConstants> and native CMakeLists at script compile time. Names only, no =value.

@@ -1,0 +1,1 @@
+- Funke.UI `Timeline` keeps clips on a track from overlapping (`AllowOverlap` lifts it) and has ripple editing: with `Ripple` on, trimming a clip moves the later clips on its track, and deleting one closes the gap.

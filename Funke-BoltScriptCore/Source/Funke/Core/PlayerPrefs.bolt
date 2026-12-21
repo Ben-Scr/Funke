@@ -24,7 +24,9 @@ private:
         return Access(op, key, bits, empty);
     }
 public:
-    static void SetInt(string key, long value) { ulong bits = Reinterpret<ulong>(value); Numeric(3, key, bits); }
+    static void SetLong(string key, long value) { ulong bits = Reinterpret<ulong>(value); Numeric(3, key, bits); }
+    static void SetInt(string key, int value) { SetLong(key, (long)value); }
+    static void SetInt(string key, long value) { SetLong(key, value); }
     static void SetFloat(string key, double value) { ulong bits = Reinterpret<ulong>(value); Numeric(4, key, bits); }
     static void SetString(string key, string value) { byte[] buffer = value.ToUtf8(); ulong bits = 0ul; Access(5, key, bits, buffer); }
     static void SetBool(string key, bool value) { SetInt(key, value ? 1l : 0l); }

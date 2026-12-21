@@ -13,6 +13,7 @@ internal struct CanvasSettings
     internal ulong Owner, Session, Generation, Revision;
     internal float Width, Height;
     internal Theme Palette;
+    internal CanvasScaling Scale;
 }
 
 [StructLayout(LayoutKind.Sequential)]
@@ -50,11 +51,13 @@ public static unsafe class WidgetScene
     }
 }
 
-public sealed class WidgetItem(Widget widget, string text = "", string accessibleName = "")
+public sealed class WidgetItem(Widget widget, string text = "", string accessibleName = "", string hint = "")
 {
     public Widget Spec = widget;
     public string Text = text;
     public string AccessibleName = accessibleName;
+    /// <summary>A text field's placeholder.</summary>
+    public string Hint = hint;
 }
 
 // No native pointers are retained. The scene and revision are checked on every commit.
@@ -65,6 +68,8 @@ public sealed unsafe class CanvasDraft
     public bool Exists => settings.Revision != 0;
     public float Width { get => settings.Width; set => settings.Width = value; }
     public float Height { get => settings.Height; set => settings.Height = value; }
+    /// <summary>Screen canvases only. New components use Project scaling.</summary>
+    public CanvasScaling Scaling { get => settings.Scale; set => settings.Scale = value; }
     public Theme Theme;
     public List<WidgetItem> Items { get; } = new();
 
@@ -108,9 +113,11 @@ public sealed unsafe class CanvasDraft
                 var node = nodes[i];
                 var text = Encoding.UTF8.GetString(labels, (int)node.TextOffset, (int)node.TextLength);
                 var name = Encoding.UTF8.GetString(labels, (int)node.NameOffset, (int)node.NameLength);
+                var hint = Encoding.UTF8.GetString(labels, (int)node.HintOffset, (int)node.HintLength);
                 node.TextOffset = node.TextLength = 0;
                 node.NameOffset = node.NameLength = 0;
-                draft.Items.Add(new(node, text, name));
+                node.HintOffset = node.HintLength = 0;
+                draft.Items.Add(new(node, text, name, hint));
             }
             return draft;
         }
@@ -119,7 +126,7 @@ public sealed unsafe class CanvasDraft
     public WidgetTree Build()
     {
         var tree = new WidgetTree();
-        foreach (var item in Items) tree.Add(item.Spec, item.Text, item.AccessibleName);
+        foreach (var item in Items) tree.Add(item.Spec, item.Text, item.AccessibleName, item.Hint);
         return tree;
     }
 

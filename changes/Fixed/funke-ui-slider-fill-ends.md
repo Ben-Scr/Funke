@@ -1,0 +1,1 @@
+- A Funke.UI slider's fill was half a knob long at its minimum and stopped half a knob short of the end at its maximum, hidden only by the knob; the track now runs between the knob's end positions so the fill is empty at the minimum and full at the maximum.

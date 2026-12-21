@@ -12,7 +12,7 @@ namespace Funke {
 	namespace Json { class Value; }
 
 	bool SavePrefabSourceTransactionally(Scene& sourceScene, EntityHandle sourceRoot,
-		const std::string& prefabPath, std::string_view logTag);
+		const std::string& prefabPath, std::string_view logTag, size_t* outRefreshedCount = nullptr);
 	bool ResetPrefabVariantComponent(Scene& scene, EntityHandle root, const std::string& componentName);
 
 	// Same propagation for a .prefab changed outside the editor: previousSource (the parse the loaded

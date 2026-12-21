@@ -44,6 +44,8 @@ namespace Funke {
 		virtual bool TryMergeWith(const EditCommand& next) { (void)next; return false; }
 
 		virtual const char* Name() const { return "Edit"; }
+		// False for steps that change only asset files (an animation clip), so undoing them leaves the scene saved.
+		virtual bool ChangesScene() const { return true; }
 		// Human-readable action shown in the undo/redo toast (no "Undo:" prefix).
 		virtual std::string Label() const { return Name(); }
 	};

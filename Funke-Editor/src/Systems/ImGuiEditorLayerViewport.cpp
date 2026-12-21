@@ -1,3 +1,4 @@
+#include "Editor/ColliderGizmos2D.hpp"
 #include <pch.hpp>
 #include "Gui/EditorTheme.hpp"
 #include "Gui/GameViewWidgetEditor.hpp"
@@ -1668,56 +1669,8 @@ namespace Funke {
 			// Camera frame is drawn for ALL cameras in DrawAlwaysVisibleComponentGizmos,
 			// not only the selected one.
 	
-			if (EngineModules::IsActive(EngineModule::Physics2D) && scene.HasComponent<BoxCollider2DComponent>(m_SelectedEntity)) {
-				auto& collider = scene.GetComponent<BoxCollider2DComponent>(m_SelectedEntity);
-				// Detached prefab scenes have no live Box2D shape; use the authored size for their gizmos.
-				const Vec2 localScale = collider.GetLocalScale(scene);
-				const Vec2 worldSize = collider.IsValid()
-					? collider.GetScale()
-					: Vec2{ transform.Scale.x * localScale.x, transform.Scale.y * localScale.y };
-				if (worldSize.x != 0.0f && worldSize.y != 0.0f) {
-					const Vec2 center = transform.Position + Vector::Rotated(collider.GetCenter(), transform.Rotation);
-					Gizmo::SetColor(EditorPreferences::GetGizmoColor(EditorGizmoColor::PhysicsCollider));
-					Gizmo::SetLineWidth(2.0f);
-					Gizmo::DrawWireSquare(center, worldSize, rotationDegrees);
-				}
-			}
-	
-			if (EngineModules::IsActive(EngineModule::Physics2D) && scene.HasComponent<CircleCollider2DComponent>(m_SelectedEntity)) {
-				auto& collider = scene.GetComponent<CircleCollider2DComponent>(m_SelectedEntity);
-				// Detached prefab-edit scene: no live shape â†’ GetRadius() is 0. Fall back to
-				// the authored logical radius scaled by the larger transform axis (matches
-				// CircleCollider2DComponent::ComputeWorldRadius).
-				const float worldRadius = collider.IsValid()
-					? collider.GetRadius()
-					: collider.GetLocalRadius(scene) * std::max(std::abs(transform.Scale.x), std::abs(transform.Scale.y));
-				if (worldRadius > 0.0f) {
-					const Vec2 center = transform.Position + Vector::Rotated(collider.GetCenter(), transform.Rotation);
-					Gizmo::SetColor(EditorPreferences::GetGizmoColor(EditorGizmoColor::PhysicsCollider));
-					Gizmo::SetLineWidth(2.0f);
-					Gizmo::DrawWireCircle(center, worldRadius);
-				}
-			}
-	
-			if (EngineModules::IsActive(EngineModule::Physics2D) && scene.HasComponent<PolygonCollider2DComponent>(m_SelectedEntity)) {
-				auto& collider = scene.GetComponent<PolygonCollider2DComponent>(m_SelectedEntity);
-				// A live shape gives its convex pieces in entity-local space; a detached
-				// prefab-edit scene has none, so decompose the authored paths the same way.
-				std::vector<std::vector<Vec2>> pieces = collider.GetShapePolygons();
-				if (pieces.empty()) pieces = collider.ComputeLocalPieces(transform.Scale);
-				Gizmo::SetColor(EditorPreferences::GetGizmoColor(EditorGizmoColor::PhysicsCollider));
-				Gizmo::SetLineWidth(2.0f);
-				const float rot = transform.Rotation;
-				for (const std::vector<Vec2>& worldPoints : pieces) {
-					if (worldPoints.size() < 3) continue;
-					for (size_t i = 0; i < worldPoints.size(); ++i) {
-						const Vec2 a = transform.Position + Vector::Rotated(worldPoints[i], rot);
-						const Vec2 b = transform.Position + Vector::Rotated(worldPoints[(i + 1) % worldPoints.size()], rot);
-						Gizmo::DrawLine(a, b);
-					}
-				}
-			}
-	
+			DrawColliderGizmos2D(scene, m_SelectedEntity, EditorPreferences::GetGizmoColor(EditorGizmoColor::PhysicsCollider));
+
 			if (scene.HasComponent<ParticleSystem2DComponent>(m_SelectedEntity)) {
 				auto& particleSystem = scene.GetComponent<ParticleSystem2DComponent>(m_SelectedEntity);
 				Gizmo::SetColor(EditorPreferences::GetGizmoColor(EditorGizmoColor::ParticleSystem));
@@ -2126,7 +2079,7 @@ namespace Funke {
 			toggle("Shadows", "view_shadows", settings.Rendering.Shadows,
 				"Preview directional shadows when enabled by the project and light. Requires Lighting.", settings.Rendering.Lighting);
 			toggle("Fog", "mist", settings.Rendering.Fog, "Preview the main camera's distance fog. Does not enable fog on the camera.");
-			toggle("Skybox", "view_skybox", settings.Rendering.Skybox, "Show the camera's sky background. Hiding it preserves sky ambient lighting.");
+			toggle("Skybox", "view_clouds", settings.Rendering.Skybox, "Show the camera's sky background. Hiding it preserves sky ambient lighting.");
 			ImGui::Separator();
 		}
 		if (EngineModules::IsActive(EngineModule::TwoD)) {

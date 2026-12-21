@@ -378,6 +378,8 @@ namespace Funke::ImGuiImplWebGPU {
 			// Background runs: imgui_impl_sdl3 resets the global activate-when-shown hint from this flag.
 			const bool background = RunAutomation::IsBackground();
 			if (background) viewport->Flags |= ImGuiViewportFlags_NoFocusOnAppearing;
+			// Detached panels reappearing after a reload must not pull the editor over another app.
+			if (!Window::IsAppForeground()) viewport->Flags |= ImGuiViewportFlags_NoFocusOnAppearing;
 			// Chain to imgui_impl_sdl3 first — it actually shows the SDL
 			// window (and re-applies the ex-styles we're about to undo).
 			if (g_OriginalPlatformShowWindow) {

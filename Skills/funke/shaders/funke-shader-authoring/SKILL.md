@@ -60,11 +60,13 @@ Directives are `//` comments starting with `@`.
 | Directive | Values | Default |
 |---|---|---|
 | `// @name <text>` | shown in the Inspector | file name |
-| `// @target <target>` | `Mesh3D`, `Sprite2D`, `UI`, `PostProcess`, `Skybox` | `Mesh3D` |
+| `// @target <target>` | `Mesh3D`, `Sprite2D`, `UI`, `PostProcess`, `Skybox`, `Compute` (scripts dispatch it; `funke-shader-targets`) | `Mesh3D` |
 | `// @blend <mode>` | `Opaque`, `Alpha`, `Additive` | `Opaque` for Mesh3D, `Alpha` for Sprite2D and UI |
 | `// @cull <mode>` | `Back`, `Front`, `None` | `Back` for Mesh3D, `None` otherwise |
 | `// @depthWrite <bool>` | `true`, `false` | `true` for Opaque, `false` otherwise |
 | `// @displacement <distance>` | farthest `fn vertex` moves a vertex, in local units | `0` |
+| `// @sceneInputs` | blended Mesh3D only: read the scene colour and depth behind (`funke-shader-targets`) | off |
+| `// @reflection` | Mesh3D only: read the camera's planar reflection (`sampleReflection`, `funke-shader-targets`) | off |
 | `// @property ...` | see below | none |
 
 An unknown directive is a warning. `@blend`, `@cull` and `@depthWrite` do not apply to PostProcess and Skybox.
@@ -81,12 +83,15 @@ An unknown directive is a warning. `@blend`, `@cull` and `@depthWrite` do not ap
 | `vec2`, `vec3`, `vec4` | `material.<name>`: `vec2<f32>` … | `(1, 2)` or one number for all components |
 | `color` | `material.<name>`: `vec4<f32>` | `(r, g, b[, a])` or `#RRGGBB[AA]` |
 | `texture` | `texture_2d<f32>` named `<name>` plus sampler `<name>Sampler` | `white`, `black`, `gray`, `normal` |
+| `storageTexture <format> [access]` | Mesh3D: sampled `texture_2d<f32>` + `<name>Sampler`; Compute: `texture_storage_2d` | none: a script assigns a `RenderTexture` |
+| `buffer <wgsl type> [access]` | `array<type>` storage buffer (read-only in Mesh3D) | none: a script assigns a `ComputeBuffer` |
 
 - Sample a texture property with `textureSample(noise, noiseSampler, uv)`. It uses the texture's own import settings for filter and wrap.
 - At most **6 texture properties** per shader; a seventh is rejected with its name and line.
 - `range` clamps in the Inspector and at runtime, including values set from scripts.
 - Names must be valid WGSL identifiers, must not start with `fnk_` and must not reuse template names (`globals`, `material`, `surface`, …).
 - There are no `int`, `bool` or matrix properties. Use a `float` and compare it.
+- `storageTexture` formats: `r32float`, `rgba16float`, `rgba32float`; access `read`, `write` (default in Compute), `read_write` (`r32float` only). `buffer` access: `read`, `read_write` (default in Compute). Only Mesh3D (always read) and Compute shaders accept them; they are runtime-only and never saved in the `.material`.
 
 ## Built-ins on every target
 

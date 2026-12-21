@@ -1,0 +1,1 @@
+- **Funke.UI text options.** Widgets take a **Font** asset, **Bold**/**Italic** style, **Align** (left, center, right) and **Overflow** (clip, ellipsis, wrap with automatic height). Text fields get a placeholder, **Password** masking, **Max length** and a **Keyboard** type (number, decimal, email, URL, phone) for phone keyboards.

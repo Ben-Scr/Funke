@@ -1117,7 +1117,17 @@ local function RegisterNativeProject(manifest)
             -- inherit it, and /Zi routes every cl.exe through mspdbsrv, which can stall a build.
             debugformat "c7"
             defines { "FNK_PLATFORM_WINDOWS" }
-            postbuildcommands { NativeAbiMetadataCommand(hasEngineLinked) }
+            if hasEngineLinked and not FunkePackageTargetRoot and #manifest.dependencies == 0 then
+                -- Only independent engine packages can be shared across project workspaces.
+                postbuildcommands {
+                    FunkePython() .. ' "' .. path.join(ROOT_DIR, "scripts/packages/WriteNativeAbi.py") ..
+                    '" "%{cfg.buildtarget.abspath}" engine_cpp "' ..
+                    path.join(ROOT_DIR, "bin", outputdir, "Funke-Engine/Funke-Engine.dll") ..
+                    '" "' .. manifest.PackageDir .. '" ' .. GetFunkeEntityBits()
+                }
+            else
+                postbuildcommands { NativeAbiMetadataCommand(hasEngineLinked) }
+            end
 
         filter "system:linux"
             pic "On"

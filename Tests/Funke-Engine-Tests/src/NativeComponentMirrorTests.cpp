@@ -23,7 +23,7 @@ namespace {
 	// Every built-in with a Funke.Native C# mirror. The C# suite validates each mirror against the same fixtures.
 	const char* const k_MirroredComponents[] = {
 		"Transform 2D", "Sprite Renderer", "Rect Transform 2D", "Image", "Physics Layer", "Animator",
-		"Transform 3D", "Camera 3D", "Directional Light", "Point Light", "Spot Light",
+		"Transform 3D", "Camera 3D", "Directional Light", "Point Light", "Spot Light", "Planar Reflection",
 		"Mesh Renderer", "Skinned Mesh Renderer", "Character Controller 3D", "Mesh Renderer 2D",
 	};
 

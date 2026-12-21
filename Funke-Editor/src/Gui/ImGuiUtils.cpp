@@ -1163,41 +1163,6 @@ namespace Funke::ImGuiUtils {
 		return clicked;
 	}
 
-	namespace {
-		// Fallback for components registered without ComponentInfo::icon (C# types, older packages).
-		const char* ComponentIconName(std::string_view label) {
-			auto has = [&](std::string_view s) { return label.find(s) != std::string_view::npos; };
-			// C# types first: a script called "AudioManager" is still a script.
-			if (has("(C# Script)") || has("(C# Component)") || has("(C# Native Component)") || label == "Script") return "script";
-			if (has("Rect Transform")) return "bounding_box";
-			if (has("Transform")) return "move";
-			if (has("Camera")) return "camera";
-			if (has("Post Processing")) return "post_processing";
-			if (has("Particle")) return "particles";
-			if (has("Point Light")) return "light_point";
-			if (has("Spot Light")) return "light_spot";
-			if (has("Directional Light")) return "light_sun";
-			if (has("Box Collider 3D")) return "collider_box_3d";
-			if (has("Sphere Collider 3D")) return "collider_sphere_3d";
-			if (has("Capsule Collider 3D")) return "collider_capsule_3d";
-			if (has("Mesh Collider 3D")) return "collider_mesh_3d";
-			if (has("Circle Collider")) return "collider_circle_2d";
-			if (has("Polygon Collider")) return "collider_polygon_2d";
-			if (has("Collider")) return "collider_box_2d";
-			if (has("Rigidbody 3D")) return "rigidbody_3d";
-			if (has("Rigidbody")) return "rigidbody_2d";
-			if (has("Sprite")) return "sprite_layers";
-			if (has("Image")) return "image";
-			if (has("Terrain")) return "terrain";
-			if (has("Mesh Renderer 2D")) return "mesh_2d";
-			if (has("Tilemap") || has("Layout")) return "grid";
-			if (has("Input")) return "caret";
-			if (has("Text") || has("Label")) return "text";
-			if (has("Audio")) return "audio_source";
-			return "entity";
-		}
-	}
-
 	bool IconMenuItemEllipsis(const std::string& text, const char* id, std::string_view icon,
 		bool enabled, float maxWidth)
 	{
@@ -1222,7 +1187,7 @@ namespace Funke::ImGuiUtils {
 			EditorRuntime::ShowTooltip(text.c_str());
 		}
 
-		const std::string iconName(EditorTheme::ComponentGlyph(icon.empty() ? ComponentIconName(text) : icon));
+		const std::string iconName(ComponentIcons::Resolve(icon, text));
 		if (const uint64_t iconTexture = EditorIcons::Get(iconName, static_cast<int>(iconSize))) {
 			const ImVec2 iconPos(textPos.x, itemMin.y + (itemMax.y - itemMin.y - iconSize) * 0.5f);
 			const ImU32 tint = ImGui::GetColorU32(EditorTheme::Colors::ComponentIcon(iconName, !enabled));
@@ -1362,10 +1327,10 @@ namespace Funke::ImGuiUtils {
 
 		if (ImGui::BeginPopupContextItem("ComponentContext")) {
 			if (drag && drag->Reorderable) {
-				if (ImGui::MenuItem("Move Up", nullptr, false, drag->CanMoveUp)) {
+				if (EditorUI::IconMenuItem("##MoveComponentUp", "arrow_up", "Move this component up one position.", drag->CanMoveUp, "Move Up")) {
 					s_SectionMove = ComponentSectionMove{ drag->Payload, {}, -1, false };
 				}
-				if (ImGui::MenuItem("Move Down", nullptr, false, drag->CanMoveDown)) {
+				if (EditorUI::IconMenuItem("##MoveComponentDown", "arrow_down", "Move this component down one position.", drag->CanMoveDown, "Move Down")) {
 					s_SectionMove = ComponentSectionMove{ drag->Payload, {}, 1, false };
 				}
 				ImGui::Separator();
@@ -1380,7 +1345,7 @@ namespace Funke::ImGuiUtils {
 			ImGui::EndPopup();
 		}
 
-		const std::string iconName(EditorTheme::ComponentGlyph(icon.empty() ? ComponentIconName(shownLabel) : icon));
+		const std::string iconName(ComponentIcons::Resolve(icon, shownLabel));
 		if (const uint64_t iconTexture = EditorIcons::Get(iconName, static_cast<int>(iconSize))) {
 			const ImVec2 iconPos(headerMin.x + textOffsetX, headerMin.y + (headerH - iconSize) * 0.5f);
 			const ImU32 tint = ImGui::GetColorU32(EditorTheme::Colors::ComponentIcon(iconName));

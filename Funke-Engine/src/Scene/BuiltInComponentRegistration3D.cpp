@@ -10,6 +10,7 @@
 #include "Components/Graphics/DirectionalLightComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
+#include "Components/Graphics/PlanarReflectionComponent.hpp"
 #include "Components/Graphics/PointLightComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Assets/AssetKind.hpp"
@@ -112,6 +113,31 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 		bool IsFogOn(const Entity& e) {
 			return e.GetComponent<Camera3DComponent>().FogEnabled;
 		}
+
+		bool IsEnvironmentLit(const Entity& e) {
+			return e.GetComponent<Camera3DComponent>().EnvironmentLighting;
+		}
+
+		PropertyDescriptor MakeEnvironmentMapRef() {
+			PropertyDescriptor desc;
+			desc.Name = "EnvironmentMap";
+			desc.DisplayName = "Environment Map";
+			desc.Type = PropertyType::AssetRef;
+			desc.Metadata.AssetKindFilter = AssetKind::Texture;
+			desc.Metadata.Tooltip = "An equirectangular (2:1) panorama to light and reflect: .hdr is read as linear HDR, "
+				"PNG/JPG as sRGB. None captures the camera's sky instead.";
+			desc.Metadata.EnabledIfFn = IsEnvironmentLit;
+			desc.Get = [](const Entity& e) -> PropertyValue {
+				PropertyValue v;
+				v.Type = PropertyType::AssetRef;
+				v.UIntValue = e.GetComponent<Camera3DComponent>().EnvironmentMap;
+				return v;
+			};
+			desc.Set = [](Entity& e, const PropertyValue& v) {
+				e.GetComponent<Camera3DComponent>().EnvironmentMap = v.UIntValue;
+			};
+			return desc;
+		}
 	}
 
 	void Register3D(ComponentRegistry& registry) {
@@ -183,6 +209,22 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				Properties::Meta::Tooltip("Light meshes with the Skybox Material's colors (gradient colors, or the averaged "
 					"panorama / cube faces) instead of Sky Top / Horizon / Ground.")
 					.WithEnabledIf([](const Entity& e) { return IsSkybox(e) && e.GetComponent<Camera3DComponent>().SkyboxMaterial != 0; })),
+			Properties::Make("EnvironmentLighting", "Environment Lighting", &Camera3DComponent::EnvironmentLighting,
+				Properties::Meta::Tooltip("Image-based lighting: ambient light and reflections come from the Environment Map, "
+					"or the camera's sky captured into a cubemap, blurred by each material's roughness. Replaces the "
+					"Sky Ambient gradient. A Solid Color camera without a map keeps the gradient.")),
+			MakeEnvironmentMapRef(),
+			Properties::Make("EnvironmentIntensity", "Environment Intensity", &Camera3DComponent::EnvironmentIntensity,
+				Properties::Meta::Clamp(0.0, 16.0, 0.01f).WithEnabledIf(IsEnvironmentLit)
+					.WithTooltip("Multiplier on the environment's light (1 = the sky as drawn).")),
+			Properties::Make("EnvironmentRotation", "Environment Rotation", &Camera3DComponent::EnvironmentRotation,
+				Properties::Meta::Clamp(0.0, 360.0, 0.5f).WithEnabledIf([](const Entity& e) {
+					return IsEnvironmentLit(e) && e.GetComponent<Camera3DComponent>().EnvironmentMap != 0;
+				}).WithTooltip("Degrees around the vertical axis, like the Panoramic Sky's rotation.")),
+			Properties::Make("EnvironmentRefreshInterval", "Environment Refresh", &Camera3DComponent::EnvironmentRefreshInterval,
+				Properties::Meta::Clamp(0.0, 3600.0, 0.05f).WithEnabledIf(IsEnvironmentLit)
+					.WithTooltip("Seconds between recaptures of a sky shader that animates on its own (clouds over time). "
+						"0 recaptures only when the sky's colors, material, sun or map change.")),
 			Properties::Make("FogEnabled", "Fog", &Camera3DComponent::FogEnabled,
 				Properties::Meta::Tooltip("Meshes fade into Fog Color with distance; materials can opt out (a sky dome).")),
 			Properties::Make("FogColor", "Fog Color", &Camera3DComponent::FogColor,
@@ -220,6 +262,15 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			v.AddMember("fogColor", UIColorToJson(c.FogColor));
 			v.AddMember("fogStart", Json::Value(c.FogStart));
 			v.AddMember("fogEnd", Json::Value(c.FogEnd));
+			// Written only when set, so prefabs saved before environment lighting don't show overrides.
+			const Camera3DComponent d{};
+			if (c.EnvironmentLighting) v.AddMember("environmentLighting", Json::Value(true));
+			if (c.EnvironmentMap != 0) v.AddMember("environmentMap", Json::Value(std::to_string(c.EnvironmentMap)));
+			if (c.EnvironmentIntensity != d.EnvironmentIntensity) v.AddMember("environmentIntensity", Json::Value(c.EnvironmentIntensity));
+			if (c.EnvironmentRotation != d.EnvironmentRotation) v.AddMember("environmentRotation", Json::Value(c.EnvironmentRotation));
+			if (c.EnvironmentRefreshInterval != d.EnvironmentRefreshInterval) {
+				v.AddMember("environmentRefreshInterval", Json::Value(c.EnvironmentRefreshInterval));
+			}
 			return v;
 		};
 		cameraInfo.deserialize = [](Entity e, const Json::Value& v) {
@@ -248,6 +299,11 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.FogColor = ReadColor(v, "fogColor", d.FogColor);
 			c.FogStart = ReadFloat(v, "fogStart", d.FogStart);
 			c.FogEnd = ReadFloat(v, "fogEnd", d.FogEnd);
+			c.EnvironmentLighting = ReadBool(v, "environmentLighting", d.EnvironmentLighting);
+			c.EnvironmentMap = ReadGuid(v, "environmentMap");
+			c.EnvironmentIntensity = std::max(ReadFloat(v, "environmentIntensity", d.EnvironmentIntensity), 0.0f);
+			c.EnvironmentRotation = ReadFloat(v, "environmentRotation", d.EnvironmentRotation);
+			c.EnvironmentRefreshInterval = std::max(ReadFloat(v, "environmentRefreshInterval", d.EnvironmentRefreshInterval), 0.0f);
 		};
 		registry.Register<Camera3DComponent>(cameraInfo);
 
@@ -430,6 +486,57 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.ShadowNearPlane = std::clamp(ReadFloat(v, "shadowNearPlane", d.ShadowNearPlane), 0.01f, 100.0f);
 		};
 		registry.Register<SpotLightComponent>(spotInfo);
+
+		// ── Planar Reflection ────────────────────────────────────────
+		ComponentInfo reflectionInfo{ "Planar Reflection", "3D", ComponentCategory::Component };
+		reflectionInfo.serializedName = "PlanarReflection";
+		{
+			PropertyDescriptor layers;
+			layers.Name = "LayerMask";
+			layers.DisplayName = "Layer Mask";
+			layers.Type = PropertyType::FlagEnum;
+			layers.Metadata.IsPhysicsLayerMask = true;
+			layers.Metadata.Tooltip = "Physics layers drawn into the reflection. An entity without a Physics Layer component is on layer 1.";
+			layers.Get = [](const Entity& e) {
+				PropertyValue value;
+				value.Type = PropertyType::FlagEnum;
+				value.IntValue = static_cast<int64_t>(e.GetComponent<PlanarReflectionComponent>().LayerMask);
+				return value;
+			};
+			layers.Set = [](Entity& e, const PropertyValue& value) {
+				e.GetComponent<PlanarReflectionComponent>().LayerMask = static_cast<uint64_t>(value.IntValue);
+			};
+			reflectionInfo.properties = {
+				Properties::Make("ResolutionScale", "Resolution Scale", &PlanarReflectionComponent::ResolutionScale,
+					Properties::Meta::Clamp(PlanarReflectionComponent::MinResolutionScale, PlanarReflectionComponent::MaxResolutionScale, 0.01f)
+						.WithTooltip("Size of the reflection image relative to the camera viewport. Lower is cheaper and blurrier.")),
+				Properties::Make("ClipOffset", "Clip Offset", &PlanarReflectionComponent::ClipOffset,
+					Properties::Meta::Clamp(0.0, 10.0, 0.01f).WithTooltip("World units below the plane that are still reflected, so objects dipping under moving waves keep their reflection.")),
+				std::move(layers),
+				Properties::Make("IncludeParticles", "Include Particles", &PlanarReflectionComponent::IncludeParticles,
+					Properties::Meta::Tooltip("Draw 3D particles into the reflection too.")),
+			};
+		}
+		reflectionInfo.serialize = [](Entity e) -> Json::Value {
+			const auto& c = e.GetComponent<PlanarReflectionComponent>();
+			Json::Value v = Json::Value::MakeObject();
+			v.AddMember("resolutionScale", Json::Value(c.ResolutionScale));
+			v.AddMember("clipOffset", Json::Value(c.ClipOffset));
+			v.AddMember("layerMask", c.LayerMask);
+			v.AddMember("includeParticles", Json::Value(c.IncludeParticles));
+			return v;
+		};
+		reflectionInfo.deserialize = [](Entity e, const Json::Value& v) {
+			auto& c = e.GetComponent<PlanarReflectionComponent>();
+			const PlanarReflectionComponent d{};
+			c.ResolutionScale = std::clamp(ReadFloat(v, "resolutionScale", d.ResolutionScale),
+				PlanarReflectionComponent::MinResolutionScale, PlanarReflectionComponent::MaxResolutionScale);
+			c.ClipOffset = std::clamp(ReadFloat(v, "clipOffset", d.ClipOffset), 0.0f, 10.0f);
+			const Json::Value* mask = v.FindMember("layerMask");
+			c.LayerMask = mask ? mask->AsUInt64Or(d.LayerMask) : d.LayerMask;
+			c.IncludeParticles = ReadBool(v, "includeParticles", d.IncludeParticles);
+		};
+		registry.Register<PlanarReflectionComponent>(reflectionInfo);
 	}
 }
 

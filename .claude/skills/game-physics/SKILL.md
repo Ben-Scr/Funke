@@ -33,7 +33,7 @@ Test repeated hits, collision updates, save and load. Measure the debris budget.
 - Physics is an optional module: `funke package add Funke.Physics2D` or `Funke.Physics3D`. Without it bodies and colliders do nothing and `GetComponent<Rigidbody2D>()` returns null; `funke validate` warns.
 - 2D: `Rigidbody2D` with colliders, `Physics2D.Raycast/Overlap*`, triggers, `PhysicsLayers.Mask`. Collider `layer` must be non-zero, and `OnCollisionEnter2D` needs `registerContacts: true`. 3D: `Rigidbody3D` with Jolt colliders, `Physics3D.Raycast`.
 - Physics code goes in `OnFixedUpdate`. `Rigidbody2D` interpolation is on by default.
-- The F8 overlay draws physics shapes. Reference: `Github-Docs/Documentation/Engine-Core/Physics-2D.md`, `Physics-3D.md`, `Physics-Layers.md`; scene keys in `funke-make-a-game` → `references/scene-json.md`.
+- The F8 overlay draws physics shapes. Reference: `Github-Docs/Documentation/Engine-Core/Physics-2D.md`, `Physics-3D.md`, `Physics-Layers.md`; scene keys in `funke-make-a-game` → `references/scene-json-components.md`.
 - Reproducible runs for frame-rate tests: `funke run --fixed-step=30` against `--fixed-step=120`.
 
 ## Related skills

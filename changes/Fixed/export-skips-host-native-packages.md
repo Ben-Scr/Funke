@@ -1,0 +1,1 @@
+- Exports to Web, Android and iOS build only the C# layers of project packages before compiling for the target, so they no longer build the Windows native layer and no longer fail while the engine DLL is being rebuilt.

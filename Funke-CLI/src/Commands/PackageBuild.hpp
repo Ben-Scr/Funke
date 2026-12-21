@@ -17,8 +17,8 @@ namespace Funke::Cli::PackageBuild {
 		std::string Reason; // why no build loads; empty when up to date
 	};
 
-	// Listed packages (and dependencies) whose sources live in the project's Packages/ and that have a native layer,
-	// in load order. The same set the editor rebuilds on open; engine packages build with the engine.
+	// Resolved packages the project workspace builds: native layers with sources (engine packages included) and stale C# layers,
+	// in load order. The same set the editor rebuilds on open.
 	std::vector<Entry> Plan(const FunkeProject& project, std::string_view configuration, std::string_view engineSha256);
 
 	// Error lines of an MSBuild, dotnet or make log; lines naming Pkg.<packageName>. come first.

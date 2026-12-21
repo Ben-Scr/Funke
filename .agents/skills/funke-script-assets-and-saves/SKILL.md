@@ -108,7 +108,7 @@ public static class Settings
 }
 ```
 
-`SetInt`, `SetFloat`, `SetString`, `SetBool`; `GetInt`, `GetLong`, `GetFloat`, `GetDouble`, `GetString`, `GetBool` with a default; `HasKey`, `DeleteKey`, `DeleteAll`, `Save`. Values are written on quit and when Play stops; call `Save()` after an important change.
+`SetInt` (int), `SetLong` (64-bit, read with `GetLong`; `GetInt` clamps), `SetFloat`, `SetString`, `SetBool`; `GetInt`, `GetLong`, `GetFloat`, `GetDouble`, `GetString`, `GetBool` with a default; `HasKey`, `DeleteKey`, `DeleteAll`, `Save`. Values are written on quit and when Play stops; call `Save()` after an important change.
 
 ## SaveData
 

@@ -133,6 +133,45 @@ class SdkStagingTests(unittest.TestCase):
             self.assertEqual((licenses / "Premake/LICENSE.txt").read_text(encoding="utf-8"), "pinned Premake")
             self.assertEqual((licenses / "Unicode/UNICODE-LICENSE.txt").read_text(encoding="utf-8"), "Unicode notice")
 
+    def test_engine_packages_ship_as_sources_without_build_outputs(self) -> None:
+        self.sources()
+        self.write(self.root / "packages/Funke.UI/funke-package.lua", "return { name = 'Funke.UI' }")
+        self.write(self.root / "packages/Funke.UI/src/Document.cpp", "source")
+        self.write(self.root / "packages/Funke.UI/tests/DocumentTests.cpp", "test")
+        self.write(self.root / "packages/Funke.UI.CSharp/funke-package.lua", "return { name = 'Funke.UI.CSharp' }")
+        self.write(self.root / "packages/Funke.UI.CSharp/Source/Package.cs", "managed")
+        self.write(self.root / "packages/Funke.UI.CSharp/obj/project.assets.json", "build output")
+        self.write(self.root / "packages/Funke.UI.CSharp/Bin/Windows-x64/Prebuilt.dll", "prebuilt")
+        self.write(self.root / "packages/Notes/readme.txt", "not a package")
+        self.write(self.sdk / "packages/Funke.UI/src/Removed.cpp", "stale")
+        self.write(self.sdk / "packages/Funke.Physics/Keep.hpp", "optional package")
+        self.run_python()
+        packages = self.sdk / "packages"
+        self.assertEqual((packages / "Funke.UI/src/Document.cpp").read_text(), "source")
+        self.assertEqual((packages / "Funke.UI.CSharp/Source/Package.cs").read_text(), "managed")
+        self.assertEqual((packages / "Funke.UI.CSharp/Bin/Windows-x64/Prebuilt.dll").read_text(), "prebuilt")
+        self.assertTrue((packages / "Funke.UI.CSharp/funke-package.lua").is_file())
+        self.assertFalse((packages / "Funke.UI/tests").exists())
+        self.assertFalse((packages / "Funke.UI.CSharp/obj").exists())
+        self.assertFalse((packages / "Funke.UI/src/Removed.cpp").exists())
+        self.assertFalse((packages / "Notes").exists())
+        self.assertEqual((packages / "Funke.Physics/Keep.hpp").read_text(), "optional package")
+
+    def test_only_native_packages_with_reuse_metadata_are_staged_and_pruned(self) -> None:
+        self.sources()
+        target = "Pkg.Funke.UI.Native"
+        library = self.bin_dir / target / (target + ".dll")
+        metadata = library.with_suffix(".dll.funkeabi")
+        self.write(library)
+        self.write(metadata, "schema=1\nreuse_sha256=" + "a" * 64)
+        self.run_python()
+        staged = self.sdk / "bin" / self.bin_dir.name / target
+        self.assertEqual((staged / library.name).read_bytes(), library.read_bytes())
+        self.assertEqual((staged / metadata.name).read_bytes(), metadata.read_bytes())
+        self.write(metadata, "schema=1\n")
+        self.run_python()
+        self.assertFalse(staged.exists())
+
     def test_python_staging_prunes_only_retired_dependencies_and_repeats(self) -> None:
         self.sources()
         self.seed_retired()

@@ -188,11 +188,25 @@ REGISTER_SCRIPT(Game::Enemy)
 	CHECK(classes[1] == "Game::Enemy");
 }
 
+TEST_CASE("EditorScriptDiscovery uses the chosen name in every C# template") {
+	using Kind = CSharpTemplate;
+	CHECK(BuildCSharpScriptSource("Pilot", Kind::Entity).find("class Pilot : EntityScript") != std::string::npos);
+	CHECK(BuildCSharpScriptSource("Pilot", Kind::SceneSystem).find("class Pilot : SceneSystem") != std::string::npos);
+	CHECK(BuildCSharpScriptSource("Pilot", Kind::GlobalSystem).find("class Pilot : GlobalSystem") != std::string::npos);
+	CHECK(BuildCSharpScriptSource("Pilot", Kind::Empty).find("class Pilot\n{") != std::string::npos);
+	CHECK(BuildCSharpScriptSource("Pilot", Kind::Component).find("class Pilot : Component") != std::string::npos);
+	CHECK(BuildCSharpScriptSource("Pilot", Kind::NativeComponent).find("struct Pilot : IComponent") != std::string::npos);
+	const auto source = BuildCSharpScriptSource("Pilot", Kind::DataAsset);
+	CHECK(source.find("[CreateDataAsset(\"Pilot\")]") != std::string::npos);
+	CHECK(source.find("class Pilot : DataAsset") != std::string::npos);
+}
+
 TEST_CASE("EditorScriptDiscovery separates native systems and data assets from entity attachments") {
 	ScopedTempDir dir;
 	dir.Write("Zone.cpp", BuildNativeScriptSource("Zone", NativeTemplate::SceneSystem));
 	dir.Write("Game.cpp", BuildNativeScriptSource("Game", NativeTemplate::GlobalSystem));
-	dir.Write("Stats.cpp", BuildNativeScriptSource("Stats", NativeTemplate::DataAsset));
+	const auto stats = dir.Write("Stats.cpp", BuildNativeScriptSource("Stats", NativeTemplate::DataAsset));
+	CHECK(ExtractRegisteredNativeDataAssets(stats) == std::vector<std::string>{"Stats"});
 	dir.Write("Health.cpp", BuildNativeScriptSource("Health", NativeTemplate::Component));
 	dir.Write("Empty.cpp", BuildNativeScriptSource("Empty", NativeTemplate::Empty));
 	std::vector<ScriptEntry> entries;

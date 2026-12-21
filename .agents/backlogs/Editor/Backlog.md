@@ -5,6 +5,7 @@
 ## K2 · Mittel
 
 - <a id="task-edt-051"></a>[EDT-051 – Recovery-Dialog nur tatsächlich gesicherte Szenen melden lassen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-051)
+- <a id="task-edt-057"></a>[EDT-057 – Eigene benannte Seitenverhältnisse anlegen und vorhandene mit Beschreibung anzeigen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-057)
 
 ## K3 · Hoch
 

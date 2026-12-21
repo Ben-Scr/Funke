@@ -142,7 +142,7 @@ public sealed class Material : IEquatable<Material>
     }
 
     // Values of the native ShaderPropertyType.
-    private const int k_Float = 0, k_Vec2 = 1, k_Vec3 = 2, k_Vec4 = 3, k_Color = 4, k_Texture = 5;
+    private const int k_Float = 0, k_Vec2 = 1, k_Vec3 = 2, k_Vec4 = 3, k_Color = 4, k_Texture = 5, k_StorageTexture = 6, k_StorageBuffer = 7;
 
     /// <summary>True when the shader declares the property or the material stores a value for it.</summary>
     public bool HasProperty(string name) => InternalCalls.Material_GetProperty(UUID, name, stackalloc float[4], out _) != 0;
@@ -158,6 +158,21 @@ public sealed class Material : IEquatable<Material>
     {
         if (!InternalCalls.Material_SetProperty(UUID, name, k_Texture, ReadOnlySpan<float>.Empty, texture?.UUID ?? 0))
             Log.Warn($"Material {UUID}: '{name}' is not a texture property of its shader");
+    }
+
+    /// <summary>Assigns a <c>storageTexture</c> property (Mesh3D reads what a ComputeShader wrote); null reads zeros.
+    /// Runtime only: never saved to the .material file.</summary>
+    public void SetTexture(string name, RenderTexture? texture)
+    {
+        if (!InternalCalls.Material_SetProperty(UUID, name, k_StorageTexture, ReadOnlySpan<float>.Empty, texture?.Id ?? 0))
+            Log.Warn($"Material {UUID}: '{name}' is not a storageTexture property of its shader, or the RenderTexture format differs");
+    }
+
+    /// <summary>Assigns a <c>buffer</c> property (read as array&lt;T&gt;); null reads zeros. Runtime only.</summary>
+    public void SetBuffer(string name, ComputeBuffer? buffer)
+    {
+        if (!InternalCalls.Material_SetProperty(UUID, name, k_StorageBuffer, ReadOnlySpan<float>.Empty, buffer?.Id ?? 0))
+            Log.Warn($"Material {UUID}: '{name}' is not a buffer property of its shader, or the ComputeBuffer stride differs");
     }
 
     /// <summary>The value the shader sees (its default while the material has none); 0 for unknown names.</summary>

@@ -1,0 +1,1 @@
+- **The Package Manager no longer lists an engine package twice** ("found more than once") when it is in both the Launcher's `EngineSDK` and a source checkout next to it. The first engine root wins, the same one the editor loads packages from.

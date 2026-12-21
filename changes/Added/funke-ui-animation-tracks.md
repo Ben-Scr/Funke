@@ -1,0 +1,1 @@
+- **Funke.UI animations run several tracks per widget and can rotate.** `WidgetAnimation.Channels` limits a track to X, Y, scale, opacity or the new **Rotation**, so a hop and a flip can run at the same time. Rotation turns a widget and its children around its center, including rounded shapes, images and text, and hit testing follows the turned shape.

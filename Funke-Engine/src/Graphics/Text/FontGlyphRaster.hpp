@@ -9,7 +9,9 @@ namespace Funke::FontRaster {
 
 	struct Glyph {
 		GlyphMetrics Metrics;
+		// One coverage byte per pixel, or four premultiplied RGBA bytes when Color is set.
 		std::vector<uint8_t> Bitmap;
+		bool Color = false;
 		uint32_t Codepoint = 0;
 		int Width = 0;
 		int Height = 0;
@@ -18,6 +20,8 @@ namespace Funke::FontRaster {
 	FUNKE_API bool Rasterize(std::span<const uint8_t> bytes, float pixelSize, uint32_t codepoint, Glyph& out);
 	// The same by glyph index (what shaping returns); out.Codepoint stays 0.
 	FUNKE_API bool RasterizeGlyphIndex(std::span<const uint8_t> bytes, float pixelSize, uint32_t glyphIndex, Glyph& out);
+	// A color glyph (COLR emoji) as premultiplied RGBA; false without Funke.TextShaping or color data for it.
+	FUNKE_API bool RasterizeColor(std::span<const uint8_t> bytes, float pixelSize, uint32_t codepoint, Glyph& out);
 
 	class AtlasShelf {
 	public:

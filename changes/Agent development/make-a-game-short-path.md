@@ -1,0 +1,1 @@
+- `funke-make-a-game` has a short path for tiny games (about 500 lines of required reading and a ten-line brief), the scene JSON reference is split into `scene-json.md` and `scene-json-components.md` so each fits one read, and `data-driven.md` explains the `Graph` encoding with relative handles and examples.

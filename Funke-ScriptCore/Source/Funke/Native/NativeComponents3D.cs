@@ -42,6 +42,15 @@ public struct NativeCamera3D : IComponent
     private float m_ViewportY;
     private float m_ViewportWidth = 1;
     private float m_ViewportHeight = 1;
+    /// <summary>Image-based ambient light and reflections from <see cref="EnvironmentMap"/> or the captured sky.</summary>
+    public bool EnvironmentLighting;
+    /// <summary>GUID of an equirectangular panorama texture; 0 = capture the camera's sky.</summary>
+    public ulong EnvironmentMap;
+    public float EnvironmentIntensity = 1f;
+    /// <summary>Degrees around +Y applied to <see cref="EnvironmentMap"/> lookups.</summary>
+    public float EnvironmentRotation;
+    /// <summary>Seconds between recaptures of an animated sky; 0 = only when its inputs change.</summary>
+    public float EnvironmentRefreshInterval;
 
     public CameraOutput Output
     {
@@ -206,4 +215,21 @@ public struct NativeCharacterController3D : IComponent
     {
         if (m_IsGrounded && speed > 0f) m_PendingJumpSpeed = speed;
     }
+}
+
+/// <summary>A Planar Reflection; see <see cref="PlanarReflection"/>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct NativePlanarReflection : IComponent
+{
+    public NativePlanarReflection() { }
+
+    /// <summary>Reflection image size relative to the camera viewport; 0.1 to 1.</summary>
+    public float ResolutionScale = 0.5f;
+    /// <summary>World units below the plane that are still reflected; 0 to 10.</summary>
+    public float ClipOffset = 0.05f;
+    /// <summary>Physics layers drawn into the reflection.</summary>
+    public ulong LayerMask = ulong.MaxValue;
+    public bool IncludeParticles = true;
+
+    internal const string NativeName = "Planar Reflection";
 }

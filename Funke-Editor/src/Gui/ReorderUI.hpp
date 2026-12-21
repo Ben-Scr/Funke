@@ -43,7 +43,7 @@ namespace Funke::ReorderUI {
 		}
 	}
 
-	inline void DrawInsertionMarker(float left, float right, float y) {
+	inline void DrawInsertionMarker(float left, float right, float y, ImVec4 ink = EditorTheme::Colors::Highlight()) {
 		const float scale = ImGui::GetFontSize() / 13.0f;
 		const float thickness = std::max(3.0f, std::round(3.0f * scale));
 		const float radius = thickness;
@@ -51,8 +51,8 @@ namespace Funke::ReorderUI {
 		right -= radius;
 		if (right <= left) return;
 		ImDrawList* draw = ImGui::GetWindowDrawList();
-		const ImU32 color = ImGui::GetColorU32(EditorTheme::Colors::Highlight());
-		ImVec4 halo = EditorTheme::Colors::Accent();
+		const ImU32 color = ImGui::GetColorU32(ink);
+		ImVec4 halo = ink;
 		halo.w = 0.28f;
 		draw->AddRectFilled(ImVec2(left - radius, y - thickness * 1.5f), ImVec2(right + radius, y + thickness * 1.5f),
 			ImGui::GetColorU32(halo), radius);

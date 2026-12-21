@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -29,11 +30,39 @@ class CMakeToolchain:
     env: dict[str, str] | None = None
 
     def configure_command(self, cmake: Path, source: Path, build: Path, extra: list[str]) -> list[str]:
+        forget_foreign_cmake_cache(source, build)
         cmd = [str(cmake), "-S", str(source), "-B", str(build), "-G", self.generator]
         if self.make_program:
             cmd.append(f"-DCMAKE_MAKE_PROGRAM={self.make_program}")
         cmd += self.configure_args + extra
         return (self.configure_wrapper or []) + cmd
+
+
+def forget_foreign_cmake_cache(source: Path, build: Path) -> bool:
+    """Drops a build folder's CMake cache when it was configured from another source folder.
+
+    Cache folders are keyed by toolchain and options, not by where the builder lives, so the same
+    folder is reused when a platform package moves (e.g. a user-installed copy is removed and the
+    engine's own one takes over); CMake refuses such a cache outright. Objects stay for Ninja to reuse.
+    """
+    cache = build / "CMakeCache.txt"
+    try:
+        lines = cache.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    home = next((line.split("=", 1)[1] for line in lines if line.startswith("CMAKE_HOME_DIRECTORY:")), None)
+    if home is None:
+        return False
+    try:
+        same = Path(home).resolve() == Path(source).resolve()
+    except OSError:
+        same = False
+    if same:
+        return False
+    emit_log(f"Reconfiguring {build}: its CMake cache came from {home}, not {source}.")
+    cache.unlink(missing_ok=True)
+    shutil.rmtree(build / "CMakeFiles", ignore_errors=True)
+    return True
 
 
 def _git_revision(path: Path) -> str:

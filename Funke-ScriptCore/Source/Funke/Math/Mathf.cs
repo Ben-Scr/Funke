@@ -15,6 +15,11 @@ public static class Mathf
     public const float Epsilon = 1e-6f;
     public const float Infinity = float.PositiveInfinity;
 
+    /// <summary>Degrees to radians, for <see cref="Sin"/>, <see cref="Cos"/> and physics angles.</summary>
+    public static float ToRadians(float degrees) => degrees * Deg2Rad;
+    /// <summary>Radians to degrees, for <c>Transform2D.Rotation</c> and other degree-based APIs.</summary>
+    public static float ToDegrees(float radians) => radians * Rad2Deg;
+
     public static float Sin(float x) => MathF.Sin(x);
     public static float Cos(float x) => MathF.Cos(x);
     public static float Tan(float x) => MathF.Tan(x);

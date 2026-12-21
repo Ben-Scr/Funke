@@ -123,7 +123,7 @@ namespace Funke {
 		std::string ext = extension;
 		std::transform(ext.begin(), ext.end(), ext.begin(), ::tolower);
 
-		if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga")
+		if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp" || ext == ".tga" || ext == ".hdr")
 			return AssetType::Image;
 		if (ext == ".wgsl")
 			return AssetType::Shader;

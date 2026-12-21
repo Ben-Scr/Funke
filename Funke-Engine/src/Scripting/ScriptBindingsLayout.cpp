@@ -205,7 +205,15 @@ namespace Funke {
 	WIDGET_FLOAT_BINDING(ScrollRectComponent, ScrollSensitivity,           Funke_ScrollRect_GetScrollSensitivity,           Funke_ScrollRect_SetScrollSensitivity)
 	WIDGET_FLOAT_BINDING(ScrollRectComponent, HorizontalScrollbarSpacing,  Funke_ScrollRect_GetHorizontalScrollbarSpacing,  Funke_ScrollRect_SetHorizontalScrollbarSpacing)
 	WIDGET_FLOAT_BINDING(ScrollRectComponent, VerticalScrollbarSpacing,    Funke_ScrollRect_GetVerticalScrollbarSpacing,    Funke_ScrollRect_SetVerticalScrollbarSpacing)
-	WIDGET_VEC2_BINDING (ScrollRectComponent, NormalizedPosition,          Funke_ScrollRect_GetNormalizedPosition,          Funke_ScrollRect_SetNormalizedPosition)
+	static void Funke_ScrollRect_GetNormalizedPosition(uint64_t entityID, float* outX, float* outY) {
+		GET_COMPONENT(ScrollRectComponent, entityID, (void)(*outX = 0, *outY = 0));
+		*outX = comp.NormalizedPosition.x; *outY = comp.NormalizedPosition.y;
+	}
+	static void Funke_ScrollRect_SetNormalizedPosition(uint64_t entityID, float x, float y) {
+		GET_COMPONENT(ScrollRectComponent, entityID, );
+		comp.NormalizedPosition = Vec2{ std::clamp(x, 0.0f, 1.0f), std::clamp(y, 0.0f, 1.0f) };
+		comp.NormalizedPositionPending = true;
+	}
 
 	static int  Funke_ScrollRect_GetValueChangedThisFrame(uint64_t entityID) {
 		GET_COMPONENT(ScrollRectComponent, entityID, 0);

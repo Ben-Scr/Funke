@@ -1,0 +1,1 @@
+- The default splash screen text is slightly bigger: font size 20 instead of 16. Projects that had the old default 16 saved now use 20; other sizes are kept.

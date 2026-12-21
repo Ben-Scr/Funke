@@ -46,7 +46,17 @@ namespace Funke {
 
 	namespace {
 		std::vector<LoadedPackage> s_LoadedPackages;
+		std::vector<PackageLoadFailure> s_LoadFailures;
 		bool s_LoadAllRan = false;
+
+		void ClearLoadFailure(const std::string& name) {
+			std::erase_if(s_LoadFailures, [&](const PackageLoadFailure& failure) { return failure.Name == name; });
+		}
+
+		void RecordLoadFailure(const std::string& name, std::string version, std::string reason, bool linked = false) {
+			ClearLoadFailure(name);
+			s_LoadFailures.push_back({ name, std::move(version), std::move(reason), linked });
+		}
 		uint32_t s_NextOwnerId = 1;
 		constexpr std::string_view k_NativeAbiSchema = "1";
 		constexpr std::string_view k_EngineCppBoundary = "engine_cpp";
@@ -571,7 +581,7 @@ namespace Funke {
 			const std::vector<PackageManifest> manifests = DiscoverPackageManifests(project);
 			const PackageResolution resolution =
 				ResolvePackages(manifests, project.Packages, GetEngineCompatibilityVersion());
-			const std::filesystem::path projectPackages = Path::FromUtf8(project.PackagesDirectory);
+			const std::filesystem::path stampPath = GetProjectPackageBuildStampPath(project.RootDirectory, configuration);
 			for (const std::string& name : resolution.LoadOrder) {
 				const auto manifest = std::find_if(manifests.begin(), manifests.end(),
 					[&](const PackageManifest& candidate) { return candidate.Name == name; });
@@ -579,24 +589,86 @@ namespace Funke {
 					|| !(manifest->HasNativeLayer || manifest->HasNativeStandaloneLayer)) {
 					continue;
 				}
-				// Engine packages are built by the engine solution; only project sources rebuild per project.
-				std::error_code ec;
-				if (!std::filesystem::equivalent(
-						Path::FromUtf8(manifest->PackageDir).parent_path(), projectPackages, ec) || ec) {
-					continue;
-				}
+				// The project workspace builds every resolved package with sources, engine packages (Funke.UI) included;
+				// prebuilt-only packages cannot be rebuilt here.
+				const std::filesystem::path packageDir = Path::FromUtf8(manifest->PackageDir);
+				std::ifstream manifestFile(packageDir / std::string(PackageManifest::k_FileName), std::ios::binary);
+				const std::string manifestText((std::istreambuf_iterator<char>(manifestFile)), std::istreambuf_iterator<char>());
+				if (!PackageManifest::HasLocalBuildInputs(manifestText)) continue;
 
 				std::vector<std::filesystem::path> candidates;
 				AppendProjectNativeCandidates(project, configuration, { name }, candidates);
-				const bool loadable = std::any_of(candidates.begin(), candidates.end(),
-					[&](const std::filesystem::path& candidate) {
-						if (runningEngineSha256.empty()) return true;
-						std::string reason;
-						return ValidateNativePackageCompatibility(candidate, runningEngineSha256, reason);
-					});
-				if (!loadable) stale.push_back(name);
+				const std::filesystem::path workspaceBuild = Path::FromUtf8(
+					FunkeProject::GetProjectNativePackageLibraryPath(project.RootDirectory, name, std::string(configuration)));
+				std::error_code ec;
+				const bool hasWorkspaceBuild = !workspaceBuild.empty() && std::filesystem::exists(workspaceBuild, ec) && !ec;
+				// The engine's own build of an engine package (bin/<config>/Pkg.<Name>.Native/) loads when the project
+				// never built one; a stale workspace build is rebuilt rather than shadowed by it.
+				const std::filesystem::path engineBuild = Path::FromUtf8(Path::ExecutableDir()).parent_path()
+					/ ("Pkg." + name + ".Native") / Platform::SharedLibraryFileName("Pkg." + name + ".Native");
+				if (!hasWorkspaceBuild && std::filesystem::exists(engineBuild, ec) && !ec) candidates.push_back(engineBuild);
+				const auto isLoadable = [&](const std::filesystem::path& candidate) {
+					if (runningEngineSha256.empty()) return true;
+					std::string reason;
+					return ValidateNativePackageCompatibility(candidate, runningEngineSha256, reason);
+				};
+				if (!std::any_of(candidates.begin(), candidates.end(), isLoadable)) {
+					stale.push_back(name);
+					continue;
+				}
+
+				// The workspace build loads first, so edited sources must rebuild it even while it still loads.
+				if (!hasWorkspaceBuild || !isLoadable(workspaceBuild)) continue;
+				std::filesystem::file_time_type built = std::filesystem::last_write_time(workspaceBuild, ec);
+				if (ec) continue;
+				const std::filesystem::file_time_type stamp = std::filesystem::last_write_time(stampPath, ec);
+				if (!ec && stamp > built) built = stamp;
+				if (GetNewestPackageSourceTime(packageDir, false) > built) stale.push_back(name);
 			}
 			return stale;
+		}
+
+		std::filesystem::path GetProjectPackageBuildStampPath(const std::string& projectRootDir,
+			std::string_view configuration) {
+			if (projectRootDir.empty()) return {};
+			return Path::FromUtf8(projectRootDir) / ".funke" / "build" / "packages"
+				/ ("last-build-" + std::string(configuration) + ".stamp");
+		}
+
+		std::filesystem::file_time_type GetNewestPackageSourceTime(const std::filesystem::path& packageDir, bool managed) {
+			static constexpr std::string_view k_NativeExtensions[] = {
+				".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".hxx", ".inl", ".ipp", ".lua" };
+			static constexpr std::string_view k_ManagedExtensions[] = { ".cs", ".csproj", ".props", ".lua" };
+			std::filesystem::file_time_type newest = std::filesystem::file_time_type::min();
+			std::error_code ec;
+			for (std::filesystem::recursive_directory_iterator it(packageDir,
+					std::filesystem::directory_options::skip_permission_denied, ec), end;
+				!ec && it != end; it.increment(ec)) {
+				const std::string fileName = PathToUtf8(it->path().filename());
+				std::error_code entryError;
+				if (it->is_directory(entryError)) {
+					// Build outputs, prebuilt binaries and test projects are not package inputs.
+					std::string lower = fileName;
+					std::transform(lower.begin(), lower.end(), lower.begin(),
+						[](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+					if (lower == "bin" || lower == "obj" || lower == "tests" || lower == "examples" || lower == "generated"
+						|| (!lower.empty() && lower.front() == '.')) {
+						it.disable_recursion_pending();
+					}
+					continue;
+				}
+				std::string extension = PathToUtf8(it->path().extension());
+				std::transform(extension.begin(), extension.end(), extension.begin(),
+					[](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+				const auto matches = [&](std::string_view candidate) { return extension == candidate; };
+				const bool input = managed
+					? std::any_of(std::begin(k_ManagedExtensions), std::end(k_ManagedExtensions), matches)
+					: std::any_of(std::begin(k_NativeExtensions), std::end(k_NativeExtensions), matches);
+				if (!input) continue;
+				const std::filesystem::file_time_type time = it->last_write_time(entryError);
+				if (!entryError && time > newest) newest = time;
+			}
+			return newest;
 		}
 
 		std::vector<std::string> BuildNativeLoadOrder(const PackageResolution& resolution,
@@ -681,9 +753,18 @@ namespace Funke {
 					onLoadResult = package.OnLoad();
 				}
 				if (onLoadResult != 0) {
-					FNK_CORE_WARN_TAG("PackageHost", "Package '{}' FunkePackage_OnLoad returned {} (non-zero).",
+					// A failed initialization must not count as loaded: OnUnload may release what OnLoad set up so far.
+					FNK_CORE_ERROR_TAG("PackageHost", "Package '{}' FunkePackage_OnLoad returned {}; the package is not loaded.",
 						package.Name, onLoadResult);
+					if (package.OnUnload) package.OnUnload();
+#if FUNKE_WITH_APPLICATION
+					SceneManager::UnregisterOwner(ownerId);
+#endif
+					RecordLoadFailure(package.Name, package.Version ? package.Version : "",
+						"FunkePackage_OnLoad returned " + std::to_string(onLoadResult), true);
+					continue;
 				}
+				ClearLoadFailure(package.Name);
 
 				LoadedPackage loaded;
 				loaded.Name = package.Name;
@@ -696,6 +777,8 @@ namespace Funke {
 		}
 
 		size_t LoadInternal(bool isInitialLoadAll) {
+			// Every unloaded library is tried again below; a package that no longer fails (or no longer has one) drops out.
+			std::erase_if(s_LoadFailures, [](const PackageLoadFailure& failure) { return !failure.Linked; });
 			std::vector<std::filesystem::path> candidates;
 			const FunkeProject* activeProject = ProjectManager::GetCurrentProject();
 
@@ -816,9 +899,12 @@ namespace Funke {
 						&& !engineFingerprintError.empty()) {
 						compatibilityReason += ": " + engineFingerprintError;
 					}
+					// The editor, Launcher and `funke run` rebuild project workspace builds on their own; say how by hand.
+					const std::string rebuildHint = activeProject && pathStr.find(".funke") != std::string::npos
+						? " (funke package build --project \"" + activeProject->RootDirectory + "\")" : std::string();
 					FNK_CORE_WARN_TAG("PackageHost",
 						"Skipping native package '{}' from '{}' before loading it: {}. Rebuild the package against "
-						"this engine version.", packageName, pathStr, compatibilityReason);
+						"this engine version{}.", packageName, pathStr, compatibilityReason, rebuildHint);
 					continue;
 				}
 #else
@@ -837,6 +923,9 @@ namespace Funke {
 						"Failed to load package '{}' from '{}' (the OS loader returned null — likely binary "
 						"incompatibility with the running engine, or a static-init crash). Skipping.",
 						packageName, pathStr);
+					const auto version = manifestVersions.find(packageName);
+					RecordLoadFailure(packageName, version != manifestVersions.end() ? version->second : std::string(),
+						"the library did not load (the OS loader refused it)");
 					continue;
 				}
 
@@ -853,6 +942,8 @@ namespace Funke {
 #endif
 					onLoadResult = InvokeOnLoadGuarded(module, &onLoadCrashed, &onLoadHadExport);
 				}
+				const auto manifestVersion = manifestVersions.find(packageName);
+				const std::string version = manifestVersion != manifestVersions.end() ? manifestVersion->second : std::string();
 				if (onLoadCrashed) {
 					FNK_CORE_ERROR_TAG("PackageHost",
 						"Package '{}' crashed during FunkePackage_OnLoad (likely binary incompatibility "
@@ -862,22 +953,35 @@ namespace Funke {
 					SceneManager::UnregisterOwner(ownerId);
 #endif
 					PlatformUnload(module);
+					RecordLoadFailure(packageName, version, "FunkePackage_OnLoad crashed");
 					continue;
 				}
 				if (onLoadHadExport && onLoadResult != 0) {
-					FNK_CORE_WARN_TAG("PackageHost",
-						"Package '{}' FunkePackage_OnLoad returned {} (non-zero); keeping module loaded.",
+					// A failed initialization must not count as loaded, or an update transaction would commit it.
+					// OnUnload may release what OnLoad set up so far; the owner's registrations go with the module.
+					FNK_CORE_ERROR_TAG("PackageHost",
+						"Package '{}' FunkePackage_OnLoad returned {}; the package is not loaded.",
 						packageName, onLoadResult);
+					bool onUnloadCrashed = false;
+					InvokeOnUnloadGuarded(module, &onUnloadCrashed);
+					if (onUnloadCrashed) {
+						FNK_CORE_ERROR_TAG("PackageHost", "Package '{}' crashed during FunkePackage_OnUnload after the failed load.", packageName);
+					}
+#if FUNKE_WITH_APPLICATION
+					SceneManager::UnregisterOwner(ownerId);
+#endif
+					PlatformUnload(module);
+					RecordLoadFailure(packageName, version, "FunkePackage_OnLoad returned " + std::to_string(onLoadResult));
+					continue;
 				}
-				else if (!onLoadHadExport) {
+				if (!onLoadHadExport) {
 					FNK_CORE_INFO_TAG("PackageHost", "Loaded package '{}' (no FunkePackage_OnLoad export).", packageName);
 				}
+				ClearLoadFailure(packageName);
 
 				LoadedPackage loaded;
 				loaded.Name = packageName;
-				if (const auto version = manifestVersions.find(packageName); version != manifestVersions.end()) {
-					loaded.Version = version->second;
-				}
+				loaded.Version = version;
 				loaded.ModulePath = pathStr;
 				loaded.ModuleHandle = module;
 				loaded.OwnerId = ownerId;
@@ -896,7 +1000,10 @@ namespace Funke {
 			return;
 		}
 
-		const size_t loaded = LoadStaticPackages() + LoadInternal(/*isInitialLoadAll=*/true);
+		// Linked packages first, so a DLL of the same package is skipped by name. The operands of + run in either order:
+		// MSVC loaded the DLL first, and the app's linked copy never got its OnLoad.
+		const size_t linked = LoadStaticPackages();
+		const size_t loaded = linked + LoadInternal(/*isInitialLoadAll=*/true);
 		FNK_CORE_INFO_TAG("PackageHost", "Loaded {} package(s).", loaded);
 
 		// Set the guard AFTER the load loop so a partial init (exception
@@ -949,11 +1056,23 @@ namespace Funke {
 			PlatformUnload(it->ModuleHandle);
 		}
 		s_LoadedPackages.clear();
+		s_LoadFailures.clear();
 		s_LoadAllRan = false;
 	}
 
 	const std::vector<LoadedPackage>& PackageHost::GetLoaded() {
 		return s_LoadedPackages;
+	}
+
+	const std::vector<PackageLoadFailure>& PackageHost::GetLoadFailures() {
+		return s_LoadFailures;
+	}
+
+	const PackageLoadFailure* PackageHost::FindLoadFailure(const std::string& packageName) {
+		for (const PackageLoadFailure& failure : s_LoadFailures) {
+			if (failure.Name == packageName) return &failure;
+		}
+		return nullptr;
 	}
 
 	bool PackageHost::IsPackageLoaded(const std::string& packageName) {

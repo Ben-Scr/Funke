@@ -66,7 +66,8 @@ Mirror a sprite with `SpriteRenderer.FlipX`, not with a negative scale.
 | Older `Create(name, Vector3, rotation)` | radians |
 | Older `Instantiate(source, Vector3, rotation)` | degrees |
 | Scene and prefab JSON, 2D rotation | radians |
-| `Mathf.Sin`, `Cos`, `Atan2` | radians (`Mathf.Deg2Rad`, `Mathf.Rad2Deg`) |
+| `Mathf.Sin`, `Cos`, `Atan2` | radians (`Mathf.ToRadians(deg)`, `Mathf.ToDegrees(rad)`, or `Mathf.Deg2Rad`/`Rad2Deg`) |
+| `Rigidbody2D.AngularVelocity`, joint motor speeds, `Rigidbody3D.AngularVelocity` | radians per second |
 
 Use the `2D` and `3D` suffixed methods in new code.
 

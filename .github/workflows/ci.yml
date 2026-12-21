@@ -397,6 +397,8 @@ jobs:
           $bundle = 'bin/Release-windows-x86_64/Funke-Launcher'
           python scripts/ci/application_smoke_test.py --binary "$bundle/Funke-Launcher.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/ci/launcher_keyboard_test.py --binary "$bundle/Funke-Launcher.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/ci/application_smoke_test.py --binary "$bundle/Funke-Editor.exe" --editor-project
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -413,6 +415,8 @@ jobs:
           Expand-Archive -LiteralPath $archive -DestinationPath $stage
           $launcher = Join-Path $stage 'Funke-Launcher.exe'
           $editor = Join-Path $stage 'Funke-Editor.exe'
+          python scripts/ci/application_smoke_test.py --binary "$stage/Funke-Launcher-Legacy.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/ci/application_smoke_test.py --binary $launcher
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python scripts/ci/application_smoke_test.py --binary $editor --editor-project

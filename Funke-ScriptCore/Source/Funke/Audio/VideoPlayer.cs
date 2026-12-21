@@ -4,9 +4,9 @@ namespace Funke;
 
 /// <summary>
 /// Plays a video file from disk (MP4 with H.264/AAC everywhere; other formats as far as the platform decoder goes:
-/// Media Foundation on Windows, MediaCodec on Android) into a <see cref="Texture"/> that an <c>Image</c> or
+/// Media Foundation on Windows, MediaCodec on Android, AVFoundation on iOS, the browser's video element on the Web, where videos must be MP4 or MOV) into a <see cref="Texture"/> that an <c>Image</c> or
 /// <c>SpriteRenderer</c> shows. Audio-only files (M4A, MP3) play too, without a texture. Decoding runs on its own
-/// thread and the sound is the clock, so the picture stays in sync. Not available on iOS and Web yet (Open returns null).
+/// thread and the sound is the clock, so the picture stays in sync. Not available on Linux and macOS yet (Open returns null).
 /// Dispose it when you're done (typically in <c>OnDestroy</c>); leaving Play mode in the editor closes every player.
 /// </summary>
 public sealed class VideoPlayer : IDisposable

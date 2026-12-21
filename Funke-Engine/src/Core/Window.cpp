@@ -3,6 +3,7 @@
 #include "Application.hpp"
 #include "Engine.hpp"
 #include "Core/Platform.hpp"
+#include "Core/FileDrop.hpp"
 #include "Core/Platform/SDLInputMapping.hpp"
 #include "Core/Platform/TitlebarRegions.hpp"
 #include "Core/Platform/Win32Titlebar.hpp"
@@ -20,6 +21,131 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+
+#if defined(FNK_PLATFORM_WEB)
+#include <deque>
+#include <emscripten/emscripten.h>
+
+EM_JS_DEPS(funke_window, "$stringToUTF8,$UTF8ToString");
+
+// SDL's browser backend takes text only from keypress events: no IME composition, no pasted text, no phone keyboard.
+// While a field is edited, a hidden textarea at the field's place holds the browser's focus; what the browser types
+// into it (keys, IME results, paste, on-screen keyboards) is queued and handed to the engine as SDL text events.
+EM_JS(void, FunkeWeb_TextEditBegin, (int x, int y, int width, int height, int multiline, int kind), {
+	let t = Module.funkeTextProxy;
+	if (!t) {
+		const el = document.createElement('textarea');
+		el.setAttribute('autocomplete', 'off');
+		el.setAttribute('autocorrect', 'off');
+		el.setAttribute('spellcheck', 'false');
+		el.setAttribute('aria-hidden', 'true');
+		el.tabIndex = -1;
+		// Invisible, but laid out where the field is, so the IME window and phone keyboards line up with it.
+		Object.assign(el.style, { position: 'fixed', opacity: '0', border: '0', padding: '0', margin: '0', resize: 'none',
+			overflow: 'hidden', background: 'transparent', color: 'transparent', caretColor: 'transparent', fontSize: '16px',
+			pointerEvents: 'none', zIndex: '0', whiteSpace: 'pre' });
+		document.body.appendChild(el);
+		t = Module.funkeTextProxy = { el, queue: [], composing: false, active: false, clipboard: null };
+		// Line breaks come from the Enter key events, which reach the engine anyway.
+		const push = (text) => { text = text.split("\r").join("").split("\n").join(""); if (text) t.queue.push([0, text]); };
+		el.addEventListener('compositionstart', () => { t.composing = true; });
+		el.addEventListener('compositionupdate', (e) => { t.queue.push([1, e.data || ""]); });
+		el.addEventListener('compositionend', (e) => {
+			t.composing = false;
+			t.queue.push([1, ""]);
+			push(e.data || "");
+			el.value = "";
+		});
+		el.addEventListener('input', (e) => {
+			if (t.composing || e.isComposing) return;
+			push(el.value);
+			el.value = "";
+		});
+		// SDL would send keypress text a second time, and keys that belong to an IME composition are not commands.
+		el.addEventListener('keypress', (e) => e.stopPropagation());
+		el.addEventListener('keydown', (e) => {
+			const paste = (e.ctrlKey || e.metaKey) && (e.key === "v" || e.key === "V");
+			t.shortcutPaste = paste;
+			if (paste || e.isComposing || e.keyCode === 229) e.stopPropagation();
+		});
+		el.addEventListener('paste', (e) => {
+			const text = e.clipboardData ? e.clipboardData.getData('text') : "";
+			e.preventDefault();
+			if (!text) return;
+			t.clipboard = text.split("\r\n").join("\n").split("\r").join("\n");
+			// Ctrl+V reaches the game as the key press it expects (reading the clipboard then); other pastes (context
+			// menu, phone keyboards) arrive as typed text.
+			t.queue.push(t.shortcutPaste ? [2, ""] : [0, t.clipboard]);
+			t.shortcutPaste = false;
+		});
+		// A tap must give the focus back: phones only open their keyboard for focus taken during a gesture.
+		const refocus = () => { if (t.active && document.activeElement !== el) el.focus({ preventScroll: true }); };
+		addEventListener('pointerup', refocus, true);
+		addEventListener('touchend', refocus, true);
+	}
+	// Called every frame while a field is edited; only a moved field or another kind of field needs work.
+	const key = [x, y, width, height, multiline, kind].join();
+	if (t.active && t.key === key) return;
+	t.key = key;
+	const rect = (Module.canvas || document.querySelector('canvas')).getBoundingClientRect();
+	Object.assign(t.el.style, { left: (rect.left + x) + 'px', top: (rect.top + y) + 'px', width: Math.max(1, width) + 'px',
+		height: Math.max(1, height) + 'px' });
+	t.el.inputMode = kind === 1 || kind === 2 ? 'decimal' : 'text';
+	t.el.enterKeyHint = multiline ? 'enter' : 'done';
+	if (!t.active) {
+		t.active = true;
+		t.el.value = "";
+		t.el.focus({ preventScroll: true });
+	}
+});
+
+EM_JS(void, FunkeWeb_TextEditEnd, (), {
+	const t = Module.funkeTextProxy;
+	if (!t || !t.active) return;
+	t.active = false;
+	t.key = null;
+	t.composing = false;
+	t.el.value = "";
+	if (document.activeElement === t.el) t.el.blur();
+});
+
+// Next queued entry: kind 0 = text, 1 = composition (preedit), 2 = Ctrl+V after a paste; -1 when the queue is empty.
+EM_JS(int, FunkeWeb_TextTake, (char* buffer, int capacity), {
+	const t = Module.funkeTextProxy;
+	if (!t || !t.queue.length) return -1;
+	const [kind, text] = t.queue.shift();
+	stringToUTF8(text, buffer, capacity);
+	return kind;
+});
+
+// SDL sizes the canvas's CSS box only while the device pixel ratio is not 1, so after a ratio change back to 1 (browser
+// zoom, a move to another monitor) the canvas kept its old CSS size and covered only part of the page.
+EM_JS(void, FunkeWeb_KeepCanvasCssSize, (), {
+	const canvas = Module.canvas || document.querySelector("canvas");
+	if (!canvas || Module.funkeCanvasSizer) return;
+	Module.funkeCanvasSizer = () => {
+		canvas.style.width = innerWidth + "px";
+		canvas.style.height = innerHeight + "px";
+	};
+	addEventListener("resize", Module.funkeCanvasSizer);
+	Module.funkeCanvasSizer();
+});
+
+EM_JS(void, FunkeWeb_ClipboardWrite, (const char* text), {
+	const value = UTF8ToString(text);
+	if (Module.funkeTextProxy) Module.funkeTextProxy.clipboard = null;
+	if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(value).catch(() => {});
+});
+
+// Text the user pasted last, which is newer than the engine's own copy; null-terminated, 0 when there is none.
+EM_JS(int, FunkeWeb_ClipboardPasted, (char* buffer, int capacity), {
+	const t = Module.funkeTextProxy;
+	if (!t || t.clipboard === null) return 0;
+	stringToUTF8(t.clipboard, buffer, capacity);
+	return 1;
+});
+#endif
 
 namespace Funke {
 	Window* Window::s_ActiveWindow = nullptr;
@@ -215,6 +341,52 @@ namespace Funke {
 			SDL_StartTextInput(active->m_Window);
 		}
 
+#if defined(FNK_PLATFORM_WEB)
+		// Text the browser typed into the edit proxy, as the SDL events a desktop IME would send.
+		static std::deque<std::string> s_WebText;
+		static bool s_WebPasteKeyDown = false;
+		s_WebText.clear();
+		if (Window* active = s_ActiveWindow; active && active->m_Window) {
+			auto pasteKey = [&](bool down) {
+				SDL_Event key{};
+				key.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+				key.key.windowID = SDL_GetWindowID(active->m_Window);
+				key.key.scancode = SDL_SCANCODE_V;
+				key.key.key = SDLK_V;
+				key.key.mod = SDL_KMOD_CTRL;
+				key.key.down = down;
+				SDL_PushEvent(&key);
+			};
+			// The V of the paste shortcut was kept from the game so the browser would paste; it is released a frame later.
+			if (s_WebPasteKeyDown) {
+				pasteKey(false);
+				s_WebPasteKeyDown = false;
+			}
+			char buffer[4096];
+			for (int kind; (kind = FunkeWeb_TextTake(buffer, sizeof(buffer))) >= 0;) {
+				// SDL keeps the pointer until the event is polled, later in this call.
+				if (kind == 2) {
+					pasteKey(true);
+					s_WebPasteKeyDown = true;
+					continue;
+				}
+				s_WebText.emplace_back(buffer);
+				SDL_Event text{};
+				if (kind == 1) {
+					text.type = SDL_EVENT_TEXT_EDITING;
+					text.edit.windowID = SDL_GetWindowID(active->m_Window);
+					text.edit.text = s_WebText.back().c_str();
+					text.edit.start = -1;
+				}
+				else {
+					text.type = SDL_EVENT_TEXT_INPUT;
+					text.text.windowID = SDL_GetWindowID(active->m_Window);
+					text.text.text = s_WebText.back().c_str();
+				}
+				SDL_PushEvent(&text);
+			}
+		}
+#endif
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
 			if (!g_NativeHooks.empty()) {
@@ -413,13 +585,30 @@ namespace Funke {
 		case SDL_EVENT_DROP_BEGIN:
 			if (event.drop.windowID == ownId) m_PendingDrops.clear();
 			break;
+		case SDL_EVENT_DROP_POSITION:
+			if (event.drop.windowID == ownId) {
+				m_DropPosition = { event.drop.x, event.drop.y };
+				m_HasDropPosition = true;
+				const auto [local, inside] = ToGameSurface(m_DropPosition);
+				FileDrop::OnHover(local.x, local.y, inside);
+			}
+			break;
 		case SDL_EVENT_DROP_FILE:
 			if (event.drop.windowID == ownId && event.drop.data) m_PendingDrops.emplace_back(event.drop.data);
 			break;
 		case SDL_EVENT_DROP_COMPLETE: {
-			if (event.drop.windowID != ownId || m_PendingDrops.empty()) break;
+			if (event.drop.windowID != ownId) break;
+			if (m_PendingDrops.empty()) {
+				// The drag left the window, or (Web) the browser still reads the files and completes again later.
+				FileDrop::OnLeave();
+				break;
+			}
 			std::vector<std::string> paths = std::move(m_PendingDrops);
 			m_PendingDrops.clear();
+			// SDL resets the position it reports after each completion, and Web completes twice (once at the drop,
+			// again when the files are read), so the last hover position is the drop point. WM_DROPFILES has none.
+			const auto [local, inside] = ToGameSurface(m_HasDropPosition ? m_DropPosition : Vec2{ event.drop.x, event.drop.y });
+			FileDrop::OnDrop(local.x, local.y, inside, paths);
 			if (m_EventCallback) {
 				FileDropEvent e(std::move(paths));
 				m_EventCallback(e);
@@ -706,6 +895,7 @@ namespace Funke {
 		// The canvas fills the page and follows browser resizes; real fullscreen needs a user gesture. Set
 		// after creation: as a creation flag the canvas kept the requested size.
 		SDL_SetWindowFillDocument(m_Window, true);
+		FunkeWeb_KeepCanvasCssSize();
 #endif
 		SDL_SyncWindow(m_Window);
 
@@ -747,6 +937,11 @@ namespace Funke {
 		if (m_UICursor) {
 			SDL_DestroyCursor(m_UICursor);
 			m_UICursor = nullptr;
+		}
+		m_SystemCursor = SystemCursor::None;
+		for (auto*& cursor : m_SystemCursors) {
+			if (cursor) SDL_DestroyCursor(cursor);
+			cursor = nullptr;
 		}
 #ifdef FNK_PLATFORM_WINDOWS
 		if (m_BigIcon) ::DestroyIcon(static_cast<HICON>(m_BigIcon));
@@ -800,9 +995,20 @@ namespace Funke {
 
 	void Window::SetClipboardString(const std::string& s) {
 		SDL_SetClipboardText(s.c_str());
+#if defined(FNK_PLATFORM_WEB)
+		// SDL's browser backend keeps the text to itself; the page's clipboard needs the Clipboard API.
+		FunkeWeb_ClipboardWrite(s.c_str());
+#endif
 	}
 
 	std::string Window::GetClipboardString() const {
+#if defined(FNK_PLATFORM_WEB)
+		std::string pasted(64 * 1024, '\0');
+		if (FunkeWeb_ClipboardPasted(pasted.data(), static_cast<int>(pasted.size()))) {
+			pasted.resize(std::strlen(pasted.c_str()));
+			return pasted;
+		}
+#endif
 		char* text = SDL_GetClipboardText();
 		std::string result = text ? std::string(text) : std::string{};
 		SDL_free(text);
@@ -909,6 +1115,9 @@ namespace Funke {
 		SDL_StartTextInputWithProperties(m_Window, props);
 		SDL_DestroyProperties(props);
 #else
+#if defined(FNK_PLATFORM_WEB)
+		FunkeWeb_TextEditBegin(area.x, area.y, area.w, area.h, request.Multiline ? 1 : 0, static_cast<int>(request.Kind));
+#endif
 		m_TextEditOwner = owner;
 #endif
 	}
@@ -940,6 +1149,9 @@ namespace Funke {
 		if (!m_TextInputWanted && SDL_TextInputActive(m_Window)) SDL_StopTextInput(m_Window);
 #else
 		SDL_SetTextInputArea(m_Window, nullptr, 0);
+#if defined(FNK_PLATFORM_WEB)
+		FunkeWeb_TextEditEnd();
+#endif
 #endif
 	}
 
@@ -963,6 +1175,18 @@ namespace Funke {
 		// Even without activation a raise would cover the user's window.
 		if (RunAutomation::IsBackground()) return;
 		SDL_RaiseWindow(m_Window);
+	}
+	bool Window::IsAppForeground() {
+#ifdef FNK_PLATFORM_WINDOWS
+		// Covers native dialogs too, which SDL's keyboard focus does not know about.
+		HWND foreground = ::GetForegroundWindow();
+		if (!foreground) return false;
+		DWORD pid = 0;
+		::GetWindowThreadProcessId(foreground, &pid);
+		return pid == ::GetCurrentProcessId();
+#else
+		return SDL_GetKeyboardFocus() != nullptr;
+#endif
 	}
 	void Window::MaximizeWindow(bool reset) {
 		if (reset && IsMaximized()) {
@@ -1253,7 +1477,33 @@ namespace Funke {
 	}
 
 	void Window::ApplyCursor(SDL_Cursor* cursor) const {
+		if (m_SystemCursor != SystemCursor::None && m_SystemCursors[size_t(m_SystemCursor)]) cursor = m_SystemCursors[size_t(m_SystemCursor)];
 		SDL_SetCursor(cursor ? cursor : SDL_GetDefaultCursor());
+	}
+
+	void Window::RefreshCursor() const {
+		if (m_Window) ApplyCursor(m_GameCursorEnabled ? m_Cursor : nullptr);
+	}
+
+	void Window::SetSystemCursor(SystemCursor shape) {
+		if (shape >= SystemCursor::Count || shape == m_SystemCursor) return;
+		if (shape != SystemCursor::None && !m_SystemCursors[size_t(shape)]) {
+			SDL_SystemCursor id = SDL_SYSTEM_CURSOR_DEFAULT;
+			switch (shape) {
+			case SystemCursor::Text: id = SDL_SYSTEM_CURSOR_TEXT; break;
+			case SystemCursor::Pointer: id = SDL_SYSTEM_CURSOR_POINTER; break;
+			case SystemCursor::ResizeHorizontal: id = SDL_SYSTEM_CURSOR_EW_RESIZE; break;
+			case SystemCursor::ResizeVertical: id = SDL_SYSTEM_CURSOR_NS_RESIZE; break;
+			case SystemCursor::ResizeDiagonal: id = SDL_SYSTEM_CURSOR_NWSE_RESIZE; break;
+			case SystemCursor::ResizeAntiDiagonal: id = SDL_SYSTEM_CURSOR_NESW_RESIZE; break;
+			case SystemCursor::Move: id = SDL_SYSTEM_CURSOR_MOVE; break;
+			case SystemCursor::NotAllowed: id = SDL_SYSTEM_CURSOR_NOT_ALLOWED; break;
+			default: break;
+			}
+			m_SystemCursors[size_t(shape)] = SDL_CreateSystemCursor(id);
+		}
+		m_SystemCursor = shape;
+		if (m_GameCursorEnabled) ApplyCursor(m_Cursor);
 	}
 
 	void Window::SetCursorImage(const Texture2D* tex2D, Vec2Int hotspot) {
@@ -1433,6 +1683,14 @@ namespace Funke {
 
 	Vec2 Window::ToViewportLocalPosition(Vec2 windowPosition) {
 		return MapToViewportLocalPosition(windowPosition, s_UIRegion, s_WindowToFramebufferScale);
+	}
+
+	std::pair<Vec2, bool> Window::ToGameSurface(Vec2 windowPosition) {
+		const Vec2 local = ToViewportLocalPosition(windowPosition);
+		const Viewport* viewport = GetMainViewport();
+		const float width = float(s_UIRegion.IsActive() ? s_UIRegion.Width : viewport ? viewport->GetWidth() : 0);
+		const float height = float(s_UIRegion.IsActive() ? s_UIRegion.Height : viewport ? viewport->GetHeight() : 0);
+		return { local, local.x >= 0 && local.y >= 0 && local.x < width && local.y < height };
 	}
 
 	std::optional<DisplayMode> Window::GetDisplayMode() const {

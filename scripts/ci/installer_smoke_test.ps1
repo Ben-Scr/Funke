@@ -47,6 +47,8 @@ function Invoke-InstalledCli([string[]]$Arguments, [string]$LogName) {
 try {
     Invoke-Setup 'core,templates,packages\tween' 'selective-install.log'
     Assert-Installed 'Funke-Launcher.exe' $true
+    Assert-Installed 'Funke-Launcher-Legacy.exe' $true
+    Assert-Installed 'Pkg.Funke.UI.Native.dll' $true
     Assert-Installed 'Funke-Editor.exe' $true
     Assert-Installed 'EngineSDK/templates/Funke.2D/template.json' $true
     Assert-Installed 'EngineSDK/packages/Funke.Tween/funke-package.lua' $true
@@ -132,6 +134,8 @@ finally {
     }
 }
 Assert-Installed 'Funke-Launcher.exe' $false
+Assert-Installed 'Funke-Launcher-Legacy.exe' $false
+Assert-Installed 'Pkg.Funke.UI.Native.dll' $false
 Assert-Installed 'EngineSDK/packages/Funke.Tween/funke-package.lua' $false
 if (Test-Path -LiteralPath $uninstallKey) { throw 'Uninstall registration was not removed.' }
 if ((Get-Content -LiteralPath $projectFile -Raw) -ne '{"name":"KeepMe"}') {

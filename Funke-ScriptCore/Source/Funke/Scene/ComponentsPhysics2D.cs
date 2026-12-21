@@ -30,6 +30,10 @@ public class Rigidbody2D : Component
         set => InternalCalls.Rigidbody2D_SetLinearVelocity(RequireComponent<Rigidbody2D>(), value.X, value.Y);
     }
 
+    /// <summary>
+    /// Radians per second, positive counter-clockwise, like the joint motor speeds. Note that
+    /// <c>Transform2D.Rotation</c> is in degrees: convert with <see cref="Mathf.ToRadians"/> / <see cref="Mathf.ToDegrees"/>.
+    /// </summary>
     public float AngularVelocity
     {
         get => InternalCalls.Rigidbody2D_GetAngularVelocity(RequireComponent<Rigidbody2D>());

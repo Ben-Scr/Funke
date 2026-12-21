@@ -38,8 +38,17 @@ namespace Funke {
 
 	class FUNKE_API NativeScriptHost {
 	public:
+		using CreateFn  = NativeScript* (*)(const char*);
+		using DestroyFn = void (*)(NativeScript*);
+		using HasFn     = int (*)(const char*);
+		using NameFn    = const char* (*)(uint32_t);
+
 		static const NativeEngineAPI& GetEngineAPI();
+		// REGISTER_SCRIPT classes linked into the engine module.
 		void LoadLinkedScripts();
+		// Same with another module's registry: NativeScriptRegistry lives in a header, so a test binary or a
+		// statically linked game module has its own copy and passes its factories here.
+		void LoadLinkedScripts(CreateFn create, DestroyFn destroy, HasFn has, NameFn name);
 		std::vector<std::string> RegisteredClasses(std::string_view prefix) const;
 		std::string FieldJson(const std::string& className, const NativeScript* instance = nullptr);
 		bool LoadDLL(const std::string& dllPath);
@@ -66,10 +75,6 @@ namespace Funke {
 		bool IsLiveInstance(const NativeScript* script) const;
 
 	private:
-		using CreateFn  = NativeScript* (*)(const char*);
-		using DestroyFn = void (*)(NativeScript*);
-		using HasFn     = int (*)(const char*);
-		using NameFn = const char* (*)(uint32_t);
 		NameFn m_NameFn = nullptr;
 		using InitFn    = void (*)(void* engineAPI);
 

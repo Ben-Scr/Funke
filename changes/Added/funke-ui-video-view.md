@@ -1,0 +1,1 @@
+- Funke.UI has a `VideoView`: a video with a play button, a seek bar, the time and mute that hide while it plays, a spinner until the first frame and a replay button at the end. It plays files through the engine's `VideoPlayer` or any `IVideoSource`.

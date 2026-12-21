@@ -1,0 +1,1 @@
+- `funke editor tap`, `click`, `drag`, `key` and `input` work on a paused game, for example right after `funke editor step`. Before, the input waited for a resume that never came, so the command timed out and the tap never reached the game. The game now resumes at the next frame boundary for the input and is paused again when it is done.

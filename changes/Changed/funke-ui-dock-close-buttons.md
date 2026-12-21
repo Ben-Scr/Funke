@@ -1,0 +1,1 @@
+- Funke.UI docked tabs have a larger close button with a panel of its own in the tab's color, which shows under the pointer, brightening on hover and darkening while pressed, and accordion sections show their content on the section's own background.

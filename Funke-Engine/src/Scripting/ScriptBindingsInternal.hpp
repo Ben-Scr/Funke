@@ -29,6 +29,7 @@ namespace Funke {
 		void PopulatePresentationBindings(NativeBindings& b);
 		void PopulateWidgetsBindings(NativeBindings& b);
 		void PopulateLayoutBindings(NativeBindings& b);
+		void PopulateFileBindings(NativeBindings& b);
 	}
 } // namespace Funke
 

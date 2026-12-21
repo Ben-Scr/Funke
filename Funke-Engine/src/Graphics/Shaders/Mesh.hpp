@@ -22,6 +22,9 @@ struct Frame {
 	shadowMatrices: array<mat4x4<f32>, 4>,  // camera-relative world -> shadow atlas clip, one per cascade
 	cascadeRects:   array<vec4<f32>, 4>,    // atlas uv bounds of each cascade: min.xy, max.xy
 	cascadeParams:  array<vec4<f32>, 4>,    // x = depth bias, y = normal offset, z = far distance from the camera
+	ambientOcclusion: vec4<f32>,            // x = 1 when ambientOcclusionMap holds this view, yzw = camera forward
+	ambientOcclusionViewport: vec4<f32>,    // xy = viewport origin in target pixels, zw = 1 / viewport size
+	indirectDiffuse: vec4<f32>,             // x = 1 when indirectDiffuseMap holds this view
 };
 
 struct Light {
@@ -49,6 +52,20 @@ struct LocalShadows {
 @group(0) @binding(3) var shadowSampler: sampler_comparison;
 @group(0) @binding(4) var<uniform> localShadows: LocalShadows;
 @group(0) @binding(5) var localShadowMap: texture_depth_2d;
+// Screen-space ambient occlusion at half resolution: r = visibility, g = view depth (Renderer3DAmbientOcclusion.cpp).
+@group(0) @binding(6) var ambientOcclusionMap: texture_2d<f32>;
+// Image-based lighting (Renderer3DEnvironment.cpp): GGX-prefiltered specular mips (roughness 0 .. 1) and irradiance / PI of
+// the camera's environment, linear radiance. 1 x 1 placeholders while params.x is 0.
+struct Environment {
+	params:   vec4<f32>,  // x = 1 when on, y = intensity, z = last specular mip
+	rotation: vec4<f32>,  // xy = cos, sin of the turn around +Y applied to lookups
+};
+@group(0) @binding(7) var environmentSpecularMap: texture_cube<f32>;
+@group(0) @binding(8) var environmentIrradianceMap: texture_cube<f32>;
+@group(0) @binding(9) var environmentSampler: sampler;
+@group(0) @binding(10) var<uniform> environment: Environment;
+// Screen-space indirect diffuse light at half resolution: rgb = bounced light, a = view depth (Renderer3DIndirect.cpp).
+@group(0) @binding(11) var indirectDiffuseMap: texture_2d<f32>;
 @group(1) @binding(0) var baseTexture: texture_2d<f32>;
 @group(1) @binding(1) var baseSampler: sampler;
 @group(1) @binding(2) var normalTexture: texture_2d<f32>;
@@ -188,6 +205,23 @@ fn skyColor(dir: vec3<f32>) -> vec3<f32> {
 	return mix(frame.skyHorizon.rgb, frame.skyGround.rgb, smoothstep(0.0, 0.2, -up));
 }
 
+fn environmentDirection(d: vec3<f32>) -> vec3<f32> {
+	let c = environment.rotation.x;
+	let s = environment.rotation.y;
+	return vec3<f32>(c * d.x + s * d.z, d.y, -s * d.x + c * d.z);
+}
+
+// Linear radiance arriving from `direction`, blurred like a GGX lobe of `roughness` (perceptual, 0 = mirror).
+fn sampleEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
+	let lod = clamp(roughness, 0.0, 1.0) * environment.params.z;
+	return textureSampleLevel(environmentSpecularMap, environmentSampler, environmentDirection(direction), lod).rgb * environment.params.y;
+}
+
+// Cosine-weighted mean radiance over the hemisphere around `normal`: diffuse light = albedo * this.
+fn environmentIrradiance(normal: vec3<f32>) -> vec3<f32> {
+	return textureSampleLevel(environmentIrradianceMap, environmentSampler, environmentDirection(normal), 0.0).rgb * environment.params.y;
+}
+
 fn distributionGGX(NoH: f32, a: f32) -> f32 {
 	let a2 = a * a;
 	let f = (NoH * a2 - NoH) * NoH + 1.0;
@@ -308,6 +342,72 @@ fn localShadowFactor(light: Light, worldPos: vec3<f32>, normal: vec3<f32>) -> f3
 		}
 	}
 	return sum / 9.0;
+}
+
+// Screen-space ambient occlusion at this fragment, 1 when off. Depth-aware bilinear: texels of other surfaces (a
+// different depth) are left out, so blended and displaced surfaces, which the AO prepass never saw, get 1.
+fn screenAmbientOcclusion(fragCoord: vec2<f32>, worldPos: vec3<f32>) -> f32 {
+	if (frame.ambientOcclusion.x < 0.5) {
+		return 1.0;
+	}
+	let size = vec2<i32>(textureDimensions(ambientOcclusionMap));
+	// The blurred texel i is centred on coordinate i, not i + 0.5 (fs_blur averages texels i-2..i+1).
+	let p = (fragCoord - frame.ambientOcclusionViewport.xy) * frame.ambientOcclusionViewport.zw * vec2<f32>(size);
+	let base = vec2<i32>(floor(p));
+	let f = p - floor(p);
+	let depth = dot(worldPos - frame.relativeCameraPos.xyz, frame.ambientOcclusion.yzw);
+	var sum = 0.0;
+	var weight = 0.0;
+	for (var i = 0; i < 4; i++) {
+		let offset = vec2<i32>(i & 1, i >> 1u);
+		let texel = textureLoad(ambientOcclusionMap, clamp(base + offset, vec2<i32>(0), size - vec2<i32>(1)), 0);
+		let bilinear = select(1.0 - f.x, f.x, offset.x == 1) * select(1.0 - f.y, f.y, offset.y == 1);
+		let w = bilinear * max(0.0, 1.0 - abs(texel.y - depth) / max(depth * 0.1, 1e-4));
+		sum += texel.x * w;
+		weight += w;
+	}
+	if (weight < 1e-4) {
+		return 1.0;
+	}
+	return sum / weight;
+}
+
+// Light bounced onto this fragment from lit surfaces on screen (diffuse light = albedo * this); upsampled like
+// screenAmbientOcclusion. Only called while frame.indirectDiffuse.x is 1.
+fn screenIndirectDiffuse(fragCoord: vec2<f32>, worldPos: vec3<f32>) -> vec3<f32> {
+	let size = vec2<i32>(textureDimensions(indirectDiffuseMap));
+	let p = (fragCoord - frame.ambientOcclusionViewport.xy) * frame.ambientOcclusionViewport.zw * vec2<f32>(size);
+	let base = vec2<i32>(floor(p));
+	let f = p - floor(p);
+	let depth = dot(worldPos - frame.relativeCameraPos.xyz, frame.ambientOcclusion.yzw);
+	var sum = vec3<f32>(0.0);
+	var weight = 0.0;
+	for (var i = 0; i < 4; i++) {
+		let offset = vec2<i32>(i & 1, i >> 1u);
+		let texel = textureLoad(indirectDiffuseMap, clamp(base + offset, vec2<i32>(0), size - vec2<i32>(1)), 0);
+		let bilinear = select(1.0 - f.x, f.x, offset.x == 1) * select(1.0 - f.y, f.y, offset.y == 1);
+		let w = bilinear * max(0.0, 1.0 - abs(texel.a - depth) / max(depth * 0.1, 1e-4));
+		sum += texel.rgb * w;
+		weight += w;
+	}
+	if (weight < 1e-4) {
+		return vec3<f32>(0.0);
+	}
+	return sum / weight;
+}
+
+// Jimenez et al. 2016: light bouncing between the occluding surfaces brightens bright albedos.
+fn ambientOcclusionMultiBounce(visibility: f32, albedo: vec3<f32>) -> vec3<f32> {
+	let a = 2.0404 * albedo - vec3<f32>(0.3324);
+	let b = -4.7951 * albedo + vec3<f32>(0.6417);
+	let c = 2.7552 * albedo + vec3<f32>(0.6903);
+	let x = vec3<f32>(visibility);
+	return max(x, ((x * a + b) * x + c) * x);
+}
+
+// Lagarde and de Rousiers 2014: occlusion of the reflected sky, sharper for glossy surfaces.
+fn specularOcclusion(NoV: f32, visibility: f32, roughness: f32) -> f32 {
+	return clamp(pow(NoV + visibility, exp2(-16.0 * roughness - 1.0)) - 1.0 + visibility, 0.0, 1.0);
 }
 
 @fragment
@@ -445,13 +545,31 @@ fn shadeSurface(in: VertexOutput, front: bool, surfaceSample: SurfaceSample) -> 
 	let skyStrength = frame.ambient.w;
 	var ambientDiffuse = frame.ambient.rgb;
 	var ambientSpecular = frame.ambient.rgb;
-	if (skyStrength > 0.0) {
+	if (environment.params.x > 0.5) {
+		// Dominant direction of the GGX lobe, towards the normal for rough surfaces (Lagarde and de Rousiers 2014).
+		let r = reflect(-v, n);
+		let smoothness = 1.0 - a;
+		ambientDiffuse += environmentIrradiance(n);
+		ambientSpecular += sampleEnvironment(normalize(mix(n, r, smoothness * (sqrt(smoothness) + a))), roughness);
+	}
+	else if (skyStrength > 0.0) {
 		let r = reflect(-v, n);
 		ambientDiffuse += skyColor(n) * skyStrength;
 		ambientSpecular += skyColor(normalize(mix(r, n, a))) * skyStrength;
 	}
 	let reflectance = envBRDF(f0, roughness, NoV);
-	color += (diffuseColor * ambientDiffuse + reflectance * ambientSpecular) * occlusion;
+	let screenOcclusion = screenAmbientOcclusion(in.clip_position.xy, in.worldPos);
+	if (screenOcclusion < 1.0) {
+		let visibility = min(occlusion, screenOcclusion);
+		color += diffuseColor * ambientDiffuse * ambientOcclusionMultiBounce(visibility, diffuseColor)
+			+ reflectance * ambientSpecular * specularOcclusion(NoV, visibility, roughness);
+	}
+	else {
+		color += (diffuseColor * ambientDiffuse + reflectance * ambientSpecular) * occlusion;
+	}
+	if (frame.indirectDiffuse.x > 0.5) {
+		color += diffuseColor * screenIndirectDiffuse(in.clip_position.xy, in.worldPos) * occlusion;
+	}
 	color += emissive;
 
 	// Reflected light isn't filtered by the surface's transparency: glass and water turn mirror-like at grazing angles.
@@ -494,6 +612,7 @@ fn vs_solid(@location(0) position: vec3<f32>, @location(1) normal: vec3<f32>,
 @fragment
 fn fs_solid(in: SolidOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
     var v: VertexOutput;
+    v.clip_position = in.clip_position;
     v.worldPos = in.worldPos;
     v.surface = vec4<f32>(in.surface.xyz, 0.0);
     v.fogged = in.surface.w;

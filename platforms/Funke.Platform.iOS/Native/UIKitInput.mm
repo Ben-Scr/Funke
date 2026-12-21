@@ -77,6 +77,7 @@ void Funke::Platform::UpdateVoiceOver(void* window, uint64_t session, const std:
 		if (item.State & 1) traits |= UIAccessibilityTraitNotEnabled;
 		if (item.State & 8) traits |= UIAccessibilityTraitSelected;
 		if (item.Role == 1) traits |= UIAccessibilityTraitStaticText;
+		if (item.Role == 11) traits |= UIAccessibilityTraitLink;
 		if (item.Role == 2) traits |= UIAccessibilityTraitImage;
 		if (item.Role == 3 || item.Role == 4 || item.Role == 10) traits |= UIAccessibilityTraitButton;
 		if (item.Actions & 12) traits |= UIAccessibilityTraitAdjustable;

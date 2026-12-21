@@ -486,6 +486,7 @@ internal static partial class ScriptInstanceManager
         if (t == typeof(TextureRef)) return "texture";
         if (t == typeof(AudioRef)) return "audio";
         if (t == typeof(Material)) return "material";
+        if (t == typeof(ComputeShader)) return "shader";
         if (t == typeof(Mesh)) return "mesh";
         if (t == typeof(AnimationClip)) return "animationclip";
         if (t == typeof(AnimatorController)) return "animatorcontroller";
@@ -596,6 +597,7 @@ internal static partial class ScriptInstanceManager
             return assetRef.UUID != 0 ? assetRef.UUID.ToString(ic) : "";
         }
         if (t == typeof(Material)) return ((Material)val).UUID.ToString(ic);
+        if (t == typeof(ComputeShader)) return ((ComputeShader)val).UUID.ToString(ic);
         if (t == typeof(Mesh)) return ((Mesh)val).UUID.ToString(ic);
         if (t == typeof(AnimationClip)) return ((AnimationClip)val).UUID.ToString(ic);
         if (t == typeof(AnimatorController)) return ((AnimatorController)val).UUID.ToString(ic);
@@ -819,6 +821,7 @@ internal static partial class ScriptInstanceManager
             if (t == typeof(TextureRef)) return new TextureRef(ParseAssetUUID(s));
             if (t == typeof(AudioRef)) return new AudioRef(ParseAssetUUID(s));
             if (t == typeof(Material)) return Material.FromAssetUUID(ParseAssetUUID(s));
+            if (t == typeof(ComputeShader)) return ComputeShader.FromAssetUUID(ParseAssetUUID(s));
             if (t == typeof(Mesh)) return Mesh.FromAssetUUID(ParseAssetUUID(s));
             if (t == typeof(AnimationClip)) return AnimationClip.FromAssetUUID(ParseAssetUUID(s));
             if (t == typeof(AnimatorController)) return AnimatorController.FromAssetUUID(ParseAssetUUID(s));

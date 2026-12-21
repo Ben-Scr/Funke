@@ -1,0 +1,1 @@
+- The C++ kit menu bar's title text stays visible while menus are switched by hovering (the invisible title proxies over the bar no longer draw a hover fill).

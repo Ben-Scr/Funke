@@ -364,6 +364,7 @@ namespace Funke {
 				out.IsSwapChain = true;
 				out.Width       = g_BackbufferWidth;
 				out.Height      = g_BackbufferHeight;
+				if (g_SurfaceCopySrc) out.CopySource = g_Frame.SurfaceTexture;
 			} else {
 				if (!g_CurrentTarget.ColorView) return out;
 				out.ColorView   = g_CurrentTarget.ColorView;
@@ -374,6 +375,7 @@ namespace Funke {
 				out.Width       = g_CurrentTarget.Width;
 				out.Height      = g_CurrentTarget.Height;
 				out.SampleCount = g_CurrentTarget.SampleCount;
+				out.CopySource  = g_CurrentTarget.ColorTexture;
 			}
 
 			EndActivePassIfAny();
@@ -403,6 +405,7 @@ namespace Funke {
 			snap.Height      = g_CurrentTarget.Height;
 			snap.SampleCount = g_CurrentTarget.SampleCount;
 			snap.IsSwapChain = g_CurrentTarget.IsSwapChain;
+			snap.ColorTexture = g_CurrentTarget.ColorTexture;
 			return snap;
 		}
 
@@ -417,6 +420,7 @@ namespace Funke {
 			g_CurrentTarget.Height      = snap.Height;
 			g_CurrentTarget.SampleCount = snap.SampleCount;
 			g_CurrentTarget.IsSwapChain = snap.IsSwapChain;
+			g_CurrentTarget.ColorTexture = snap.ColorTexture;
 		}
 	}
 } // namespace Funke

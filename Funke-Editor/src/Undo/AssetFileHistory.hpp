@@ -26,6 +26,8 @@ namespace Funke {
 		void RecordCreated(const std::vector<std::string>& paths, std::string label);
 		bool CanUndo() const { return !m_Undo.empty(); }
 		bool CanRedo() const { return !m_Redo.empty(); }
+		std::string PeekUndoLabel() const { return CanUndo() ? m_Undo.back()->Label : std::string(); }
+		std::string PeekRedoLabel() const { return CanRedo() ? m_Redo.back()->Label : std::string(); }
 		std::string Undo();
 		std::string Redo();
 		void Clear();

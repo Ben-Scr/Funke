@@ -45,6 +45,8 @@ These projects are distributed through the separate [Funke Asset Library](https:
 
 Choose a matching desktop package from [Releases](https://github.com/Ben-Scr/Funke/releases) when available, or [build Funke from source](#build-from-source). Successful [CI runs](https://github.com/Ben-Scr/Funke/actions/workflows/ci.yml) can also provide temporary test bundles and installers. The [desktop installer guide](installer/README.md) lists the artifact names and prerequisites.
 
+The default launcher uses Funke.UI. To use the previous launcher, run `Funke-Launcher-Legacy` (`Funke-Launcher-Legacy.exe` on Windows) beside the default executable. Both share the project list and settings.
+
 Once the Launcher is running:
 
 1. Choose **New Project** and select **2D** for the walkthrough below.

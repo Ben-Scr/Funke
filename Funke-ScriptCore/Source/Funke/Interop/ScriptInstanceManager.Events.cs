@@ -225,6 +225,8 @@ internal static partial class ScriptInstanceManager
         catch (Exception ex) { ScriptExceptionLog.Report("SceneManager.LoadSceneAsync cancellation", ex); }
         try { AssetManager.PumpAssetLoadRequests(); }
         catch (Exception ex) { ScriptExceptionLog.Report("AssetManager.LoadAsync", ex); }
+        try { FileDialog.Pump(); FileDrop.Pump(); }
+        catch (Exception ex) { ScriptExceptionLog.Report("FileDialog/FileDrop", ex); }
     }
 
     [UnmanagedCallersOnly]

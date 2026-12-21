@@ -1,0 +1,1 @@
+- `Rigidbody2D.AngularVelocity` is documented as radians per second (like joint motor speeds and 3D bodies), with a note that `Transform2D.Rotation` is in degrees.

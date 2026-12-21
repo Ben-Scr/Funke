@@ -1,5 +1,6 @@
 group "Runtime"
-project "Funke-Launcher"
+local function Launcher(name, legacy)
+    project(name)
     location "."
     kind "ConsoleApp"
     language "C++"
@@ -8,15 +9,16 @@ project "Funke-Launcher"
     staticruntime "off"
     warnings "Extra"
 
-    targetdir ("../bin/" .. outputdir .. "/%{prj.name}")
+    targetdir ("../bin/" .. outputdir .. "/Funke-Launcher")
     objdir ("../bin-int/" .. outputdir .. "/%{prj.name}")
 
-    files
-    {
-        "src/**.cpp",
-        "src/**.h",
-        "src/**.hpp"
-    }
+    if legacy then
+        files { "src/**.cpp", "src/**.h", "src/**.hpp" }
+        defines { "FNK_LEGACY_LAUNCHER" }
+    else
+        dofile(path.join(ROOT_DIR, "Funke-UILauncher/premake5.lua"))
+        dependson { "Funke-Launcher-Legacy" }
+    end
 
     -- icon.rc is a Windows resource (app icon); Linux has no .rc toolchain. Windows-only.
     filter "system:windows"
@@ -33,23 +35,14 @@ project "Funke-Launcher"
     -- See WriteFunkeEntityBitsConfigHeader() in the root premake5.lua.
     includedirs { FunkeEntityBitsConfigIncludeDir }
 
-    -- The ImGui WebGPU backend lives inside Funke-Engine.dll so the
-    -- launcher and engine share one wgpu::Device. The launcher just
-    -- `#includes` the engine header which exports the API via
-    -- FUNKE_API.
-
-    -- CopyEngineSdk materializes a bundled EngineSDK/ next to the launcher
-    -- exe so a zipped distribution works without the source tree. The SDK
-    -- bundles Funke-ScriptCore.dll, so we depend on the C# project to
-    -- ensure it exists before our postbuild runs. Funke-Managed builds the
-    -- C# projects on Linux / macOS (see root premake5.lua).
-    dependson { "Funke-Editor", "Funke-Runtime" }
-    dependson(FunkeManagedDependencies({ "Funke-ScriptCore", "Funke-PackageTool" }))
-    if os.target() ~= "windows" then dependson { "Funke-CLI" } end
-
-    postbuildcommands { CopyFunkeAssets, CopyFunkeEngineDll, CopySDL3SharedLib, CopyEngineSdk }
-    if CopyDawnSharedLib ~= "" then postbuildcommands { CopyDawnSharedLib } end
-    if CopyNetHostSharedLib ~= "" then postbuildcommands { CopyNetHostSharedLib } end
+    -- The canonical target owns the shared bundle. The fallback needs no UI package.
+    if not legacy then
+        dependson { "Funke-Editor", "Funke-Runtime", "Funke-CLI" }
+        dependson(FunkeManagedDependencies({ "Funke-ScriptCore", "Funke-PackageTool" }))
+        postbuildcommands { CopyFunkeAssets, CopyFunkeEngineDll, CopySDL3SharedLib, CopyLauncherUI, CopyEngineSdk }
+        if CopyDawnSharedLib ~= "" then postbuildcommands { CopyDawnSharedLib } end
+        if CopyNetHostSharedLib ~= "" then postbuildcommands { CopyNetHostSharedLib } end
+    end
     ApplyFunkeProfilerRuntime()
 
     filter "system:windows"
@@ -60,9 +53,9 @@ project "Funke-Launcher"
         systemversion "latest"
         defines { "FNK_PLATFORM_WINDOWS" }
 
-        postbuildcommands {
+        if not legacy then postbuildcommands {
             '{COPYFILE} "' .. path.join(ROOT_DIR, "External/dotnet/lib/nethost.dll") .. '" "%{cfg.targetdir}/nethost.dll"'
-        }
+        } end
 
     filter "system:linux"
         defines { "FNK_PLATFORM_LINUX" }
@@ -101,3 +94,7 @@ project "Funke-Launcher"
     -- Render's Links). See ApplyDawnLibDirs in the root premake5.lua for
     -- the runtime-mismatch (LNK2038) rationale.
     ApplyDawnLibDirs("../")
+end
+
+Launcher("Funke-Launcher-Legacy", true)
+Launcher("Funke-Launcher", false)

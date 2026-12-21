@@ -280,7 +280,6 @@ namespace Funke {
 
 		void RebuildSelectionSet();
 		void RecomputeInspectorSelectionCache(Scene& scene);
-		static const char* EntityTypeIconName(Scene& scene, EntityHandle handle);
 		static std::vector<std::string> CurrentEntityNames(Scene& scene, std::span<const EntityHandle> handles);
 		void FinishInspectorRename(Scene& scene);
 		void DrainPendingLogEntries();

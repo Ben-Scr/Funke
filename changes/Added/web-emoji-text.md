@@ -1,0 +1,1 @@
+- **Emoji and symbols in Web builds.** Characters that no project font has (emoji, pictographs, arrows, CJK) are drawn by the browser with the visitor's system fonts, in color for emoji, instead of `?`. Nothing extra is downloaded; each grapheme, including ZWJ sequences and flags, becomes one glyph on first use. [Doc](Github-Docs/Documentation/Assets/Text-Shaping.md#color-emoji)

@@ -5,6 +5,7 @@
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
 #include "Inspector/ReferencePicker.hpp"
+#include "Inspector/ComponentTarget.hpp"
 
 #include "Assets/AssetRegistry.hpp"
 #include "Assets/TextureMeta.hpp"
@@ -165,6 +166,7 @@ namespace Funke::ReferencePicker {
 			switch (kind) {
 				case AssetKind::Texture: return "Texture";
 				case AssetKind::Audio: return "Audio";
+				case AssetKind::Video: return "Video";
 				case AssetKind::Scene: return "Scene";
 				case AssetKind::Prefab: return "Prefab";
 				case AssetKind::Script: return "Script";
@@ -211,16 +213,7 @@ namespace Funke::ReferencePicker {
 			}
 		}
 
-		const ComponentInfo* FindComponentByDisplayName(const std::string& displayName) {
-			const ComponentInfo* found = nullptr;
-			SceneManager::GetComponentRegistry().ForEachComponentInfo(
-				[&](const std::type_index&, const ComponentInfo& info) {
-					if (!found && info.category == ComponentCategory::Component && info.displayName == displayName) {
-						found = &info;
-					}
-				});
-			return found;
-		}
+		using ComponentTarget::FindComponentByDisplayName;
 
 	} // namespace
 
@@ -351,19 +344,7 @@ namespace Funke::ReferencePicker {
 	}
 
 	bool MatchesComponentTarget(Entity entity, const std::string& displayName) {
-		if (const ComponentInfo* info = FindComponentByDisplayName(displayName)) return info->has && info->has(entity);
-		if (!entity.HasComponent<ScriptComponent>()) return false;
-		if (displayName.starts_with("cpp:")) {
-			return entity.GetComponent<ScriptComponent>().HasScript(displayName.substr(4), ScriptType::Native);
-		}
-		if (displayName.starts_with("type:")) {
-			auto& scripts = entity.GetComponent<ScriptComponent>();
-			scripts.MigrateManagedIdentities(ScriptEngine::ResolveManagedTypeName);
-			// C# fields can reference managed components and C# scripts (EntityScript) alike.
-			return scripts.HasManagedComponent(displayName) || scripts.HasScript(displayName, ScriptType::Managed);
-		}
-		const auto identity = BoltScriptHost::ComponentIdentity(displayName);
-		return !identity.empty() && entity.GetComponent<ScriptComponent>().HasScript(identity,ScriptType::Bolt);
+		return ComponentTarget::Matches(entity, displayName);
 	}
 
 	std::vector<Entry> CollectComponentTargets(const std::string& componentDisplayName) {

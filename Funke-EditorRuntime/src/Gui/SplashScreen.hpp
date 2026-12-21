@@ -31,6 +31,10 @@ namespace Funke::EditorRuntime {
 		// Releases the GPU texture; call before WebGPU teardown.
 		void Shutdown();
 
+		// One line under the logo while the host holds the splash for longer work; empty hides it. progress in
+		// 0..1 adds a bar, a negative value none.
+		void SetStatus(std::string text, float progress = -1.0f);
+
 	private:
 		enum class Phase { Idle, Covering, FadeOut, Done };
 
@@ -40,6 +44,8 @@ namespace Funke::EditorRuntime {
 		Texture2D m_Texture;
 		float m_FadeTimer = 0.0f;
 		int m_FramesShown = 0;
+		std::string m_Status;
+		float m_StatusProgress = -1.0f;
 	};
 
 }

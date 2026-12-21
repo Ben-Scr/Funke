@@ -37,6 +37,7 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/PlatformBuilder.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/SpriteSlicing.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Gui/AssetSaveDialog.cpp"),
+        path.join(ROOT_DIR, "Funke-Editor/src/Gui/MarkdownParser.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Gui/MarkdownPreview.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Gui/AsyncTexturePreview.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Gui/ThumbnailCache.cpp"),
@@ -50,6 +51,7 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/FunkePackageInstaller.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/PackageUpdateTransaction.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/ExternalEditor.cpp"),
+        path.join(ROOT_DIR, "Funke-Editor/src/Editor/LogSource.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Editor/EditorRestart.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Scripting/StructFieldBytes.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/UndoStack.cpp"),
@@ -64,6 +66,8 @@ project "Funke-Editor-Tests"
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/StructureEditCommand.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Undo/StructureReferenceSnapshot.cpp"),
         path.join(ROOT_DIR, "Funke-Editor/src/Scripting/NativeScriptFieldProperties.cpp"),
+        -- The Funke UI Editor's gizmo math (pure glm).
+        path.join(ROOT_DIR, "Funke-UIEditor/src/Gizmo.cpp"),
         -- `funke schema scene` / `funke validate` key sets, checked against a loaded package's components.
         path.join(ROOT_DIR, "Funke-CLI/src/Commands/SceneSchema.cpp"),
         -- `funke test` screenshot baselines: pixel comparison and diff image.

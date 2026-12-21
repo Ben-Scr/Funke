@@ -11,6 +11,7 @@
 #include "Components/Graphics/Camera3DComponent.hpp"
 #include "Components/Graphics/Camera2DComponent.hpp"
 #include "Graphics/GameViews.hpp"
+#include "Graphics/CameraTextures.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Components/Graphics/DirectionalLightComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
@@ -651,6 +652,219 @@ namespace {
 		glm::ivec3 BlendedCentre{ 0 };
 	private:
 		Materials m_Materials;
+	};
+
+	// A cube on a ground slab seen from above at an angle: ambient occlusion Off, High, Low and Off again.
+	class AmbientOcclusionApplication final : public Application {
+	public:
+		explicit AmbientOcclusionApplication(uint64_t material) : m_Material(material) {}
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke ambient occlusion", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("ambient-occlusion");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 160;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			auto scene = Scene::CreateDetachedScene("AmbientOcclusion");
+			auto box = [&](const glm::vec3& position, const glm::vec3& scale) {
+				Entity entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				transform.Position = { position.x, position.y, position.z };
+				transform.Scale = { scale.x, scale.y, scale.z };
+				auto& mesh = entity.AddComponent<MeshRendererComponent>();
+				mesh.CastShadows = false;
+				mesh.Material = m_Material;
+			};
+			box({ 0, -0.5f, 0 }, { 20, 1, 20 });
+			box({ 0, 0.5f, 0 }, { 1, 1, 1 });
+			// Ambient and sky light only: occlusion touches nothing else.
+			Entity light = scene->CreateEmptyEntity();
+			light.AddComponent<Transform3DComponent>();
+			light.AddComponent<DirectionalLightComponent>().Intensity = 0.0f;
+
+			Camera3DView view;
+			view.Position = { 0, 3, 4 };
+			view.View = glm::lookAtRH(view.Position, glm::vec3(0), glm::vec3(0, 1, 0));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(50.0f), 1.0f, 0.1f, 100.0f);
+			auto pixelOf = [&](const glm::vec3& world) {
+				const glm::vec4 clip = view.Projection * view.View * glm::vec4(world, 1.0f);
+				const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+				return glm::ivec2(static_cast<int>((ndc.x * 0.5f + 0.5f) * k_Size), static_cast<int>((0.5f - ndc.y * 0.5f) * k_Size));
+			};
+			auto render = [&](AmbientOcclusionQualityLevel quality, std::vector<uint8_t>& pixels) {
+				GraphicsSettings settings;
+				settings.ShadowQuality = ShadowQualityLevel::Off;
+				settings.AmbientOcclusion = quality;
+				renderer.SetGraphicsSettings(settings);
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.RenderScene(*scene, view);
+				return target.ReadPixelsRGBA8(pixels);
+			};
+			auto luma = [&](const std::vector<uint8_t>& pixels, const glm::ivec2& p) {
+				const uint8_t* texel = &pixels[(static_cast<size_t>(p.y) * k_Size + p.x) * 4];
+				return int(texel[0]) + int(texel[1]) + int(texel[2]);
+			};
+			std::vector<uint8_t> off, high, low, offAgain;
+			if (!render(AmbientOcclusionQualityLevel::Off, off) || !render(AmbientOcclusionQualityLevel::High, high)
+				|| !render(AmbientOcclusionQualityLevel::Low, low) || !render(AmbientOcclusionQualityLevel::Off, offAgain)) {
+				return;
+			}
+			OffRepeatDifference = MaxDifference(off, offAgain);
+			// Ground just in front of the cube's base (the crease), and open ground 2.5 m to the side.
+			const glm::ivec2 crease = pixelOf({ 0.0f, 0.0f, 0.53f });
+			const glm::ivec2 open = pixelOf({ -2.5f, 0.0f, 1.5f });
+			CreaseOff = luma(off, crease);
+			CreaseHigh = luma(high, crease);
+			CreaseLow = luma(low, crease);
+			OpenDifference = std::abs(luma(off, open) - luma(high, open));
+			for (size_t i = 0; i + 3 < off.size(); i += 4) {
+				for (size_t c = 0; c < 3; ++c) Brightened = std::max(Brightened, int(high[i + c]) - int(off[i + c]));
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		static int MaxDifference(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+			if (a.size() != b.size() || a.empty()) return 255;
+			int result = 0;
+			for (size_t i = 0; i < a.size(); ++i) result = std::max(result, std::abs(int(a[i]) - int(b[i])));
+			return result;
+		}
+
+		bool AdapterValid = false;
+		bool Completed = false;
+		int OffRepeatDifference = 255;
+		int CreaseOff = 0, CreaseHigh = 0, CreaseLow = 0;
+		int OpenDifference = 255;
+		int Brightened = 0;
+	private:
+		uint64_t m_Material = 0;
+	};
+
+	// A glowing red wall standing on grey ground, lit by ambient light only: indirect light Off, High (twice: the first
+	// frame only fills the history) and Off again.
+	class IndirectDiffuseApplication final : public Application {
+	public:
+		IndirectDiffuseApplication(uint64_t ground, uint64_t wall) : m_Ground(ground), m_Wall(wall) {}
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke indirect light", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("indirect-diffuse");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 160;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			auto scene = Scene::CreateDetachedScene("IndirectDiffuse");
+			auto box = [&](const glm::vec3& position, const glm::vec3& scale, uint64_t material) {
+				Entity entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				transform.Position = { position.x, position.y, position.z };
+				transform.Scale = { scale.x, scale.y, scale.z };
+				auto& mesh = entity.AddComponent<MeshRendererComponent>();
+				mesh.CastShadows = false;
+				mesh.Material = material;
+			};
+			box({ 0, -0.5f, 0 }, { 30, 1, 30 }, m_Ground);
+			box({ 0, 1.0f, -1.0f }, { 4, 2, 0.4f }, m_Wall);
+			Entity light = scene->CreateEmptyEntity();
+			light.AddComponent<Transform3DComponent>();
+			light.AddComponent<DirectionalLightComponent>().Intensity = 0.0f;
+
+			Camera3DView view;
+			view.Position = { 0, 2.5f, 4 };
+			view.View = glm::lookAtRH(view.Position, glm::vec3(0, 0, -0.5f), glm::vec3(0, 1, 0));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(60.0f), 1.0f, 0.1f, 100.0f);
+			auto pixelOf = [&](const glm::vec3& world) {
+				const glm::vec4 clip = view.Projection * view.View * glm::vec4(world, 1.0f);
+				const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+				return glm::ivec2(static_cast<int>((ndc.x * 0.5f + 0.5f) * k_Size), static_cast<int>((0.5f - ndc.y * 0.5f) * k_Size));
+			};
+			auto render = [&](IndirectDiffuseQualityLevel quality, std::vector<uint8_t>& pixels) {
+				GraphicsSettings settings;
+				settings.ShadowQuality = ShadowQualityLevel::Off;
+				settings.IndirectDiffuse = quality;
+				settings.IndirectDiffuseRadius = 2.0f;
+				renderer.SetGraphicsSettings(settings);
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.RenderScene(*scene, view);
+				return target.ReadPixelsRGBA8(pixels);
+			};
+			std::vector<uint8_t> off, first, high, offAgain;
+			if (!render(IndirectDiffuseQualityLevel::Off, off) || !render(IndirectDiffuseQualityLevel::High, first)
+				|| !render(IndirectDiffuseQualityLevel::High, high) || !render(IndirectDiffuseQualityLevel::Off, offAgain)) {
+				return;
+			}
+			OffRepeatDifference = MaxDifference(off, offAgain);
+			FirstFrameDifference = MaxDifference(off, first);
+			auto texel = [&](const std::vector<uint8_t>& pixels, const glm::ivec2& p) {
+				const uint8_t* value = &pixels[(static_cast<size_t>(p.y) * k_Size + p.x) * 4];
+				return glm::ivec3(value[0], value[1], value[2]);
+			};
+			// Ground right in front of the wall, and open ground 3.5 m from it (beyond the 2 m radius).
+			const glm::ivec2 beside = pixelOf({ 0.0f, 0.0f, -0.55f });
+			const glm::ivec2 open = pixelOf({ -2.0f, 0.0f, 2.7f });
+			NearOff = texel(off, beside);
+			NearHigh = texel(high, beside);
+			const glm::ivec3 openDelta = glm::abs(texel(high, open) - texel(off, open));
+			OpenDifference = std::max({ openDelta.x, openDelta.y, openDelta.z });
+			Darkened = 0;
+			for (size_t i = 0; i + 3 < off.size(); i += 4) {
+				for (size_t c = 0; c < 3; ++c) Darkened = std::max(Darkened, int(off[i + c]) - int(high[i + c]));
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		static int MaxDifference(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+			if (a.size() != b.size() || a.empty()) return 255;
+			int result = 0;
+			for (size_t i = 0; i < a.size(); ++i) result = std::max(result, std::abs(int(a[i]) - int(b[i])));
+			return result;
+		}
+
+		bool AdapterValid = false;
+		bool Completed = false;
+		int OffRepeatDifference = 255;
+		int FirstFrameDifference = 255;
+		glm::ivec3 NearOff{ 0 }, NearHigh{ 0 };
+		int OpenDifference = 255;
+		int Darkened = 255;
+	private:
+		uint64_t m_Ground = 0;
+		uint64_t m_Wall = 0;
 	};
 
 	// A spot and a point light over a ground plane, each with a slab between light and ground; shadows on and off.
@@ -1310,6 +1524,7 @@ namespace {
 			hud.AddComponent<ImageComponent>().TextureHandle = handle;
 			GameViews::Scenes scenes = [&](const auto& render) { render(*scene); };
 			if (!GameViews::Render(scenes, &sprites, &meshes, &gui, &frame)) return;
+			CameraTextures::Render(&sprites, &meshes, &scenes);
 			glm::mat4 worldVP;
 			Vec2 ndc;
 			CHECK(GameViews::WorldPointer(*scene, 128, 80, {88, 40}, worldVP, ndc) == GameViews::PointerView::Projected);
@@ -1328,10 +1543,16 @@ namespace {
 			const auto* target = GameViews::GetTarget(*scene, monitor.GetHandle());
 			if (!target || !target->ReadPixelsRGBA8(pixels)) return;
 			CHECK(GpuTestEvidence::Compare("camera-texture", 64, 40, pixels, GpuTestEvidence::Solid(64, 40, {255, 0, 255, 255})));
+			CameraTextures::Info info;
+			REQUIRE(CameraTextures::GetInfo(*scene, monitor.GetHandle(), true, info));
+			CHECK(TextureManager::IsRuntimeTextureUUID(info.Texture));
+			CHECK((info.Width == 64 && info.Height == 40 && !info.Acquired && info.RenderCount == 1));
 			two.Output.Order = -1;
 			monitor.SetEnabled(false);
 			if (!GameViews::Render(scenes, &sprites, &meshes, nullptr, &frame)) return;
+			CameraTextures::Render(&sprites, &meshes, &scenes);
 			CHECK_FALSE(GameViews::GetTarget(*scene, monitor.GetHandle()));
+			CHECK_FALSE(TextureManager::IsRuntimeTextureUUID(info.Texture));
 			if (!frame.ReadPixelsRGBA8(pixels)) return;
 			GpuTestEvidence::Rectangle(expected, 128, 48, 0, 128, 80, {0, 0, 255, 255});
 			CHECK(GpuTestEvidence::Compare("split-order", 128, 80, pixels, expected));
@@ -1655,6 +1876,66 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(application.TrianglesSingle > 0);
 	CHECK(application.TrianglesFour > application.TrianglesSingle);
 	CHECK(application.TrianglesFour < application.TrianglesSingle * 4);
+}
+
+TEST_CASE("GPU ambient occlusion darkens the crease at a cube's base and leaves open ground and AO Off untouched"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkeAmbientOcclusion_");
+	// Mid grey: a bright albedo bounces most of the occluded light back (multi-bounce), which would hide the effect.
+	const std::string path = Path::ToUtf8(files.Root / "grey.material");
+	REQUIRE(File::WriteAllText(path, R"({"baseColor":{"r":0.5,"g":0.5,"b":0.5,"a":1}})"));
+	const uint64_t material = Funke::UUID();
+	AssetRegistry::RegisterBuiltInAsset(path, material, AssetKind::Material);
+	AmbientOcclusionApplication application(material);
+	char name[] = "Funke-AmbientOcclusion-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	MESSAGE("crease luma (r+g+b): off " << application.CreaseOff << ", low " << application.CreaseLow << ", high "
+		<< application.CreaseHigh << "; open ground difference " << application.OpenDifference
+		<< "; largest brightening " << application.Brightened);
+	// Off, then AO on and off again: the targets are released and nothing of them is left in the image.
+	CHECK(application.OffRepeatDifference == 0);
+	CHECK(application.CreaseHigh < application.CreaseOff * 0.9);
+	CHECK(application.CreaseLow < application.CreaseOff * 0.93);
+	CHECK(application.OpenDifference <= 3);
+	// Occlusion only removes ambient light.
+	CHECK(application.Brightened <= 1);
+}
+
+TEST_CASE("GPU indirect light bounces a glowing wall's colour onto the ground beside it and leaves Off untouched"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkeIndirectDiffuse_");
+	const std::string groundPath = Path::ToUtf8(files.Root / "ground.material");
+	const std::string wallPath = Path::ToUtf8(files.Root / "wall.material");
+	REQUIRE(File::WriteAllText(groundPath, R"({"baseColor":{"r":0.7,"g":0.7,"b":0.7,"a":1}})"));
+	REQUIRE(File::WriteAllText(wallPath,
+		R"({"baseColor":{"r":0.8,"g":0.05,"b":0.05,"a":1},"emissiveColor":{"r":1,"g":0.05,"b":0.05,"a":1},"emissiveIntensity":1.5})"));
+	const uint64_t ground = Funke::UUID();
+	const uint64_t wall = Funke::UUID();
+	AssetRegistry::RegisterBuiltInAsset(groundPath, ground, AssetKind::Material);
+	AssetRegistry::RegisterBuiltInAsset(wallPath, wall, AssetKind::Material);
+	IndirectDiffuseApplication application(ground, wall);
+	char name[] = "Funke-IndirectDiffuse-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	MESSAGE("ground before the wall: off " << application.NearOff.x << "," << application.NearOff.y << "," << application.NearOff.z
+		<< ", high " << application.NearHigh.x << "," << application.NearHigh.y << "," << application.NearHigh.z
+		<< "; open ground difference " << application.OpenDifference << "; largest darkening " << application.Darkened
+		<< "; first frame difference " << application.FirstFrameDifference);
+	// Off, then on and off again: the targets are released and nothing of them is left in the image.
+	CHECK(application.OffRepeatDifference == 0);
+	// The first frame has no history yet, so nothing bounces.
+	CHECK(application.FirstFrameDifference <= 1);
+	// Red light from the wall: the ground turns redder, not just brighter.
+	CHECK(application.NearHigh.x >= application.NearOff.x + 12);
+	CHECK(application.NearHigh.x - application.NearOff.x > 2 * (application.NearHigh.y - application.NearOff.y));
+	CHECK(application.OpenDifference <= 1);
+	// Bounced light only adds.
+	CHECK(application.Darkened <= 1);
 }
 
 TEST_CASE("GPU weighted blended transparency is independent of submission order and exact for one layer"
@@ -2642,6 +2923,44 @@ TEST_CASE("Graphics settings clamp the 3D values") {
 	CHECK(Renderer3D::GetShadowMapResolution(ShadowQualityLevel::High) == 4096u);
 }
 
+TEST_CASE("Graphics settings keep ambient occlusion off by default and clamp its values") {
+	CHECK(GraphicsSettings{}.AmbientOcclusion == AmbientOcclusionQualityLevel::Off);
+	CHECK(GraphicsSettings{}.AmbientOcclusionRadius == doctest::Approx(1.0f));
+	CHECK(GraphicsSettings{}.AmbientOcclusionIntensity == doctest::Approx(1.0f));
+	GraphicsSettings settings;
+	settings.AmbientOcclusion = static_cast<AmbientOcclusionQualityLevel>(7);
+	settings.AmbientOcclusionRadius = 500.0f;
+	settings.AmbientOcclusionIntensity = -1.0f;
+	GraphicsSettings clamped = ClampGraphicsSettings(settings);
+	CHECK(clamped.AmbientOcclusion == AmbientOcclusionQualityLevel::High);
+	CHECK(clamped.AmbientOcclusionRadius == doctest::Approx(GraphicsSettings::MaxAmbientOcclusionRadius));
+	CHECK(clamped.AmbientOcclusionIntensity == doctest::Approx(GraphicsSettings::MinAmbientOcclusionIntensity));
+	settings.AmbientOcclusionRadius = std::nanf("");
+	settings.AmbientOcclusionIntensity = std::nanf("");
+	clamped = ClampGraphicsSettings(settings);
+	CHECK(clamped.AmbientOcclusionRadius == doctest::Approx(1.0f));
+	CHECK(clamped.AmbientOcclusionIntensity == doctest::Approx(1.0f));
+}
+
+TEST_CASE("Graphics settings keep indirect diffuse light off by default and clamp its values") {
+	CHECK(GraphicsSettings{}.IndirectDiffuse == IndirectDiffuseQualityLevel::Off);
+	CHECK(GraphicsSettings{}.IndirectDiffuseIntensity == doctest::Approx(1.0f));
+	CHECK(GraphicsSettings{}.IndirectDiffuseRadius == doctest::Approx(5.0f));
+	GraphicsSettings settings;
+	settings.IndirectDiffuse = static_cast<IndirectDiffuseQualityLevel>(9);
+	settings.IndirectDiffuseIntensity = 10.0f;
+	settings.IndirectDiffuseRadius = 0.0f;
+	GraphicsSettings clamped = ClampGraphicsSettings(settings);
+	CHECK(clamped.IndirectDiffuse == IndirectDiffuseQualityLevel::High);
+	CHECK(clamped.IndirectDiffuseIntensity == doctest::Approx(GraphicsSettings::MaxIndirectDiffuseIntensity));
+	CHECK(clamped.IndirectDiffuseRadius == doctest::Approx(GraphicsSettings::MinIndirectDiffuseRadius));
+	settings.IndirectDiffuseIntensity = std::nanf("");
+	settings.IndirectDiffuseRadius = std::nanf("");
+	clamped = ClampGraphicsSettings(settings);
+	CHECK(clamped.IndirectDiffuseIntensity == doctest::Approx(1.0f));
+	CHECK(clamped.IndirectDiffuseRadius == doctest::Approx(5.0f));
+}
+
 TEST_CASE("FunkeProject round-trips the 3D graphics settings through project.json") {
 	TempDirectory dir("FunkeGraphics3DRT_");
 	FunkeProject project;
@@ -2654,7 +2973,15 @@ TEST_CASE("FunkeProject round-trips the 3D graphics settings through project.jso
 	project.Graphics.MaxLights = 8;
 	project.Graphics.Exposure = 1.75f;
 	project.Graphics.ToneMapping = ToneMappingMode::Reinhard;
+	project.Graphics.AmbientOcclusion = AmbientOcclusionQualityLevel::Low;
+	project.Graphics.AmbientOcclusionRadius = 0.75f;
+	project.Graphics.AmbientOcclusionIntensity = 1.5f;
+	project.Graphics.IndirectDiffuse = IndirectDiffuseQualityLevel::High;
+	project.Graphics.IndirectDiffuseIntensity = 2.5f;
+	project.Graphics.IndirectDiffuseRadius = 12.0f;
 	REQUIRE(project.Save());
+	CHECK(File::ReadAllText(project.ProjectFilePath).find("\"indirectDiffuse\": \"High\"") != std::string::npos);
+	CHECK(File::ReadAllText(project.ProjectFilePath).find("\"ambientOcclusion\": \"Low\"") != std::string::npos);
 
 	const FunkeProject loaded = FunkeProject::Load(dir.Root.string());
 	CHECK(loaded.Graphics.ShadowQuality == ShadowQualityLevel::High);
@@ -2663,6 +2990,12 @@ TEST_CASE("FunkeProject round-trips the 3D graphics settings through project.jso
 	CHECK(loaded.Graphics.MaxLights == 8);
 	CHECK(loaded.Graphics.Exposure == doctest::Approx(1.75f));
 	CHECK(loaded.Graphics.ToneMapping == ToneMappingMode::Reinhard);
+	CHECK(loaded.Graphics.AmbientOcclusion == AmbientOcclusionQualityLevel::Low);
+	CHECK(loaded.Graphics.AmbientOcclusionRadius == doctest::Approx(0.75f));
+	CHECK(loaded.Graphics.AmbientOcclusionIntensity == doctest::Approx(1.5f));
+	CHECK(loaded.Graphics.IndirectDiffuse == IndirectDiffuseQualityLevel::High);
+	CHECK(loaded.Graphics.IndirectDiffuseIntensity == doctest::Approx(2.5f));
+	CHECK(loaded.Graphics.IndirectDiffuseRadius == doctest::Approx(12.0f));
 
 	// Older project.json files without the 3D keys load the defaults.
 	REQUIRE(File::WriteAllText(project.ProjectFilePath,
@@ -2672,6 +3005,8 @@ TEST_CASE("FunkeProject round-trips the 3D graphics settings through project.jso
 	CHECK(legacy.Graphics.ShadowQuality == GraphicsSettings{}.ShadowQuality);
 	CHECK(legacy.Graphics.ShadowCascades == 1);
 	CHECK(legacy.Graphics.MaxLights == GraphicsSettings{}.MaxLights);
+	CHECK(legacy.Graphics.AmbientOcclusion == AmbientOcclusionQualityLevel::Off);
+	CHECK(legacy.Graphics.IndirectDiffuse == IndirectDiffuseQualityLevel::Off);
 }
 
 TEST_CASE("3D light, material and sky fields round-trip through the component registry") {

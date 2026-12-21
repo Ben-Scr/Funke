@@ -1,0 +1,1 @@
+- Funke.UI fill children (zero width or height) now keep their minimum and maximum sizes when they share space, and what a capped child cannot take goes to the other fills, so a capped panel no longer leaves a gap and a panel with a minimum is no longer cut off.

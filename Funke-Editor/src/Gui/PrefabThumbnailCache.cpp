@@ -11,6 +11,7 @@
 #include "Components/Graphics/TextRendererComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Core/Application.hpp"
+#include "Core/Time.hpp"
 #include "Core/Window.hpp"
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/Renderer2D.hpp"
@@ -29,7 +30,6 @@
 #include "Systems/TransformHierarchySystem.hpp"
 #include "Systems/UILayoutSystem.hpp"
 
-#include <imgui.h>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -52,7 +52,7 @@ namespace Funke {
 		constexpr float k_PreviewPitchDegrees = -25.0f;
 
 		uint64_t CurrentFrame() {
-			return static_cast<uint64_t>(ImGui::GetFrameCount());
+			return static_cast<uint64_t>(Time::GetFrameCount());
 		}
 
 		struct PreviewFraming {
@@ -266,6 +266,7 @@ namespace Funke {
 			Renderer3D* renderer3D = framing.Is3D ? app->GetRenderer3D() : nullptr;
 
 			const PolygonMode previousPolygonMode = RenderApi::GetPolygonMode();
+			const Color previousClear = RenderApi::GetClearColor();
 			RenderApi::SetPolygonMode(PolygonMode::Filled);
 			RenderApi::BindFramebuffer(fbo);
 			RenderApi::SetViewport(0, 0, fbo.GetWidth(), fbo.GetHeight());
@@ -292,6 +293,7 @@ namespace Funke {
 				RenderApi::SetViewport(0, 0, window->GetWidth(), window->GetHeight());
 			}
 			RenderApi::SetPolygonMode(previousPolygonMode);
+			RenderApi::SetClearColor(previousClear);
 		}
 
 		// The text renderer draws the default font while a custom one still bakes; only the requested font is final.
@@ -322,7 +324,7 @@ namespace Funke {
 		uint64_t StartFrame = 0;
 	};
 
-	PrefabThumbnailCache::PrefabThumbnailCache() = default;
+	PrefabThumbnailCache::PrefabThumbnailCache(ThumbnailOutput output) : m_Output(output) {}
 	PrefabThumbnailCache::~PrefabThumbnailCache() = default;
 
 	uint64_t PrefabThumbnailCache::GetThumbnail(const std::string& absolutePath) {
@@ -350,7 +352,7 @@ namespace Funke {
 		if (entry.NeedsRender) {
 			m_Requests.push_back(absolutePath);
 		}
-		return entry.HasPreview ? entry.Preview.GetColorTextureBackendId() : 0;
+		return entry.Preview.Id();
 	}
 
 	void PrefabThumbnailCache::Update() {
@@ -380,8 +382,7 @@ namespace Funke {
 		const EntityHandle root = LoadPrefabSourceIntoDetachedScene(absolutePath, "##PrefabThumbnail",
 			"PrefabThumbnail", pending->PrefabScene);
 		if (root == entt::null || !pending->Target.Recreate(k_Resolution, k_Resolution)) {
-			entry.Preview = Framebuffer{};
-			entry.HasPreview = false;
+			entry.Preview.Clear();
 			return;
 		}
 		m_Pending = std::move(pending);
@@ -399,8 +400,7 @@ namespace Funke {
 		Scene& scene = *m_Pending->PrefabScene;
 		PreviewFraming framing;
 		if (!TryFramePrefab(scene, framing)) {
-			entry.Preview = Framebuffer{};
-			entry.HasPreview = false;
+			entry.Preview.Clear();
 			m_Pending.reset();
 			return;
 		}
@@ -410,8 +410,7 @@ namespace Funke {
 		const bool timedOut = CurrentFrame() - m_Pending->StartFrame >= k_MaxSettleFrames;
 		if (!AreFontsReady(scene) && !timedOut) return;
 
-		entry.Preview = std::move(m_Pending->Target);
-		entry.HasPreview = true;
+		entry.Preview.Set(std::move(m_Pending->Target), m_Output);
 		m_Pending.reset();
 	}
 
@@ -431,7 +430,7 @@ namespace Funke {
 		}
 		for (auto& [path, entry] : m_Entries) {
 			// A prefab that failed to load or draws nothing only changes with its own file.
-			entry.NeedsRender = entry.NeedsRender || entry.HasPreview;
+			entry.NeedsRender = entry.NeedsRender || entry.Preview.Id() != 0;
 		}
 	}
 

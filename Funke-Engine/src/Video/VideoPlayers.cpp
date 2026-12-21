@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Video/VideoPlayers.hpp"
+#include <cmath>
 
 #include "Audio/AudioManager.hpp"
 #include "Audio/IAudioBackend.hpp"
@@ -20,6 +21,8 @@
 
 namespace Funke {
 
+// The browser player (VideoPlayersWeb.cpp) decodes with the page's own <video> element instead.
+#if !defined(FNK_PLATFORM_WEB)
 	namespace {
 		constexpr size_t k_MaxQueuedFrames = 4;
 		constexpr double k_AudioBufferSeconds = 1.0;
@@ -71,11 +74,13 @@ namespace Funke {
 			bool NeedFrame = true; // show the first frame after open/seek even while paused
 			bool HasFrame = false;
 			float Volume = 1.0f;
+			float PlaybackSpeed = 1.0f;
 			double Clock = 0.0;
 		};
 
 		std::unordered_map<uint32_t, std::unique_ptr<Player>> s_Players;
 		uint32_t s_NextPlayerId = 1;
+		bool s_Suspended = false;
 
 		Player* Find(uint32_t id) {
 			const auto it = s_Players.find(id);
@@ -326,7 +331,7 @@ namespace Funke {
 			}
 			// Without sound (or once it ran out before the picture) the frame clock is the clock.
 			if (!seeking && p.Playing && (!p.HasSound || audioDrained)) {
-				p.Clock += deltaTime;
+				p.Clock += deltaTime * p.PlaybackSpeed;
 			}
 			if (p.StreamInfo.Duration > 0.0) {
 				p.Clock = std::min(p.Clock, p.StreamInfo.Duration);
@@ -458,6 +463,17 @@ namespace Funke {
 			Destroy(*player);
 		}
 		s_Players.clear();
+		s_Suspended = false;
+	}
+
+	void VideoPlayers::SetSuspended(bool suspended) {
+		if (s_Suspended == suspended) return;
+		s_Suspended = suspended;
+		for (auto& [id, player] : s_Players) {
+			if (!player->Playing || !player->HasSound) continue;
+			if (suspended) ma_sound_stop(&player->Sound);
+			else ma_sound_start(&player->Sound);
+		}
 	}
 
 	bool VideoPlayers::IsValid(uint32_t player) {
@@ -489,7 +505,7 @@ namespace Funke {
 		p->AtEnd = false;
 		if (p->HasSound) {
 			ma_sound_set_volume(&p->Sound, p->Volume);
-			ma_sound_start(&p->Sound);
+			if (!s_Suspended) ma_sound_start(&p->Sound);
 		}
 		return true;
 	}
@@ -550,6 +566,19 @@ namespace Funke {
 		return p ? p->Volume : 0.0f;
 	}
 
+	void VideoPlayers::SetPlaybackSpeed(uint32_t player, float speed) {
+		if (Player* p = Find(player)) {
+			p->PlaybackSpeed = std::isfinite(speed) ? std::clamp(speed, MinPlaybackSpeed, MaxPlaybackSpeed) : 1.0f;
+			// The sound clock already counts source frames consumed at this rate.
+			if (p->HasSound) ma_sound_set_pitch(&p->Sound, p->PlaybackSpeed);
+		}
+	}
+
+	float VideoPlayers::GetPlaybackSpeed(uint32_t player) {
+		const Player* p = Find(player);
+		return p ? p->PlaybackSpeed : 0.0f;
+	}
+
 	void VideoPlayers::SetLooping(uint32_t player, bool looping) {
 		if (Player* p = Find(player)) {
 			p->Looping = looping;
@@ -567,19 +596,26 @@ namespace Funke {
 	}
 
 	void VideoPlayers::Update(float deltaTime, bool uploadFrames) {
+		if (s_Suspended) return;
 		for (auto& [id, player] : s_Players) {
 			UpdatePlayer(*player, deltaTime, uploadFrames);
 		}
 	}
 
+#endif
+
 	std::unique_ptr<VideoDecoder> CreateWindowsVideoDecoder();
 	std::unique_ptr<VideoDecoder> CreateAndroidVideoDecoder();
+	// AVFoundation; lives in the iOS platform package (Native/UIKitVideo.mm), which links it into the app.
+	std::unique_ptr<VideoDecoder> CreateAppleVideoDecoder();
 
 	std::unique_ptr<VideoDecoder> VideoDecoder::Create() {
 #if defined(FNK_PLATFORM_WINDOWS)
 		return CreateWindowsVideoDecoder();
 #elif defined(FNK_PLATFORM_ANDROID)
 		return CreateAndroidVideoDecoder();
+#elif defined(FNK_PLATFORM_IOS)
+		return CreateAppleVideoDecoder();
 #else
 		return nullptr;
 #endif

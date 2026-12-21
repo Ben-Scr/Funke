@@ -1,9 +1,26 @@
 #include <doctest/doctest.h>
 
+#include "GpuTestEvidence.hpp"
+#include "Assets/AssetRegistry.hpp"
+#include "Components/Graphics/ImageComponent.hpp"
+#include "Components/Graphics/SpriteRendererComponent.hpp"
+#include "Components/Graphics/VideoPlayerComponent.hpp"
+#include "Components/Tags.hpp"
+#include "Core/Application.hpp"
+#include "DevTools/RunAutomation.hpp"
+#include "Graphics/TextureManager.hpp"
+#include "Scene/BuiltInComponentRegistration.hpp"
+#include "Scene/Entity.hpp"
+#include "Scene/Scene.hpp"
+#include "Scene/SceneManager.hpp"
+#include "Serialization/SceneSerializer.hpp"
+#include "Video/VideoPlayerSystem.hpp"
 #include "Video/VideoDecoder.hpp"
 #include "Video/VideoPlayers.hpp"
 
+#include <chrono>
 #include <cmath>
+#include <thread>
 #include <filesystem>
 
 using namespace Funke;
@@ -93,4 +110,153 @@ TEST_CASE("VideoPlayers rejects missing files") {
 	CHECK(VideoPlayers::Open("") == 0);
 	CHECK(VideoPlayers::Open("definitely/missing/video.mp4") == 0);
 	CHECK_FALSE(VideoPlayers::IsValid(0));
+}
+
+TEST_CASE("VideoPlayer Inspector descriptors and scene references round trip") {
+	Application app;
+	auto& registry = SceneManager::GetComponentRegistry();
+	RegisterBuiltInComponents(registry);
+	auto* info = registry.FindBySerializedName("VideoPlayer");
+	REQUIRE(info);
+	REQUIRE(info->properties.size() == 7);
+	const auto& video = info->properties.front();
+	CHECK(video.Type == PropertyType::AssetRef);
+	CHECK(video.Metadata.AssetKindFilter == AssetKind::Video);
+	auto scene = Scene::CreateDetachedScene("Video");
+	auto owner = scene->CreateEntity("Player");
+	REQUIRE(registry.AddWithDependencies(owner, *info));
+	auto& player = owner.GetComponent<VideoPlayerComponent>();
+	CHECK(player.PlayOnAwake);
+	CHECK(player.RenderTarget == VideoRenderTarget::Auto);
+	CHECK(player.Target == entt::null);
+	PropertyValue asset;
+	asset.Type = PropertyType::AssetRef;
+	asset.UIntValue = 12147928511696498679ull;
+	video.Set(owner, asset);
+	CHECK(video.Get(owner).UIntValue == asset.UIntValue);
+	player.Target = scene->CreateEntity("Screen").GetHandle();
+	player.PlayOnAwake = false;
+	player.Loop = true;
+	player.Volume = 0.25f;
+	player.PlaybackSpeed = 1.5f;
+	player.RenderTarget = VideoRenderTarget::Image;
+	const auto path = std::filesystem::temp_directory_path() / ("FunkeVideo-"
+		+ std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".scene");
+	struct Cleanup { std::filesystem::path Path; ~Cleanup() { std::error_code ec; std::filesystem::remove(Path, ec); } } cleanup{path};
+	for (auto format : {SceneSerializationFormat::Json, SceneSerializationFormat::Binary}) {
+		REQUIRE(SceneSerializer::SaveToFile(*scene, path.string(), format));
+		auto loaded = Scene::CreateDetachedScene("Video load");
+		REQUIRE(SceneSerializer::LoadFromFile(*loaded, path.string()));
+		auto view = loaded->GetRegistry().view<VideoPlayerComponent>();
+		REQUIRE(view.begin() != view.end());
+		const auto& copy = view.get<VideoPlayerComponent>(*view.begin());
+		CHECK(copy.VideoAsset == asset.UIntValue);
+		CHECK_FALSE(copy.PlayOnAwake);
+		CHECK(copy.Loop);
+		CHECK(copy.Volume == 0.25f);
+		CHECK(copy.PlaybackSpeed == 1.5f);
+		CHECK(copy.RenderTarget == VideoRenderTarget::Image);
+		REQUIRE(loaded->GetRegistry().valid(copy.Target));
+		CHECK(loaded->GetEntity(copy.Target).GetName() == "Screen");
+	}
+}
+
+namespace {
+	class VideoTestApp final : public Application {
+	public:
+		bool Completed = false;
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Video playback", false, true, false);
+			config.EnableScenes = config.EnableShaderManager = config.EnableSceneRendering = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			return config;
+		}
+
+		void ConfigureScenes() override {
+			SceneManager::RegisterScene("Video playback").WithoutDefaultCamera2D().SetAsStartupScene();
+		}
+
+		void Update() override {
+			Application::Quit();
+			if (!GpuTestEvidence::Adapter("video-player")) return;
+			Application::SetIsPlaying(true);
+			auto* scene = SceneManager::GetActiveScene();
+			REQUIRE(scene);
+			auto* system = scene->GetSystem<VideoPlayerSystem>();
+			REQUIRE(system);
+			auto owner = scene->CreateEntity("Video");
+			auto& image = owner.AddComponent<ImageComponent>();
+			const auto original = image.TextureHandle;
+			auto screen = scene->CreateEntity("Screen");
+			auto& sprite = screen.AddComponent<SpriteRendererComponent>();
+			const auto previous = sprite.TextureHandle;
+			auto& player = owner.AddComponent<VideoPlayerComponent>();
+			player.VideoAsset = 0xAB0000000000FE73ull;
+			AssetRegistry::RegisterBuiltInAsset(FixturePath(), player.VideoAsset, AssetKind::Video);
+			player.PlayOnAwake = false;
+			player.Loop = true;
+			player.PlaybackSpeed = 2.0f;
+			player.Volume = 0.5f;
+			auto id = system->Prepare(*scene, owner.GetHandle());
+			REQUIRE(VideoPlayers::IsValid(id));
+			CHECK_FALSE(VideoPlayers::IsPlaying(id));
+			CHECK(VideoPlayers::IsLooping(id));
+			CHECK(VideoPlayers::GetVolume(id) == 0.5f);
+			for (int i = 0; i < 500 && !VideoPlayers::HasFrame(id); ++i) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(2));
+				VideoPlayers::Update(0.0f);
+			}
+			REQUIRE(VideoPlayers::HasFrame(id));
+			system->Update(*scene);
+			const auto texture = TextureManager::GetRuntimeTextureHandle(VideoPlayers::GetTexture(id));
+			REQUIRE(texture.IsValid());
+			CHECK(image.GetRenderTexture() == texture);
+			CHECK(image.TextureHandle == original);
+			auto copy = image;
+			CHECK(copy.GetRenderTexture() == original);
+			REQUIRE(VideoPlayers::Play(id));
+			VideoPlayers::SetSuspended(true);
+			VideoPlayers::Update(0.125f);
+			CHECK(VideoPlayers::GetTime(id) == 0.0f);
+			VideoPlayers::SetSuspended(false);
+			VideoPlayers::Update(0.125f);
+			CHECK(VideoPlayers::GetTime(id) == doctest::Approx(0.25));
+			player.Target = screen.GetHandle();
+			player.PlaybackSpeed = 0.5f;
+			system->Update(*scene);
+			CHECK(VideoPlayers::GetPlaybackSpeed(id) == 0.5f);
+			CHECK(image.GetRenderTexture() == original);
+			CHECK(sprite.GetRenderTexture() == texture);
+			CHECK(sprite.TextureHandle == previous);
+			player.RenderTarget = VideoRenderTarget::TextureOnly;
+			system->Update(*scene);
+			CHECK(sprite.GetRenderTexture() == previous);
+			scene->GetRegistry().emplace<DisabledTag>(owner.GetHandle());
+			CHECK_FALSE(VideoPlayers::IsValid(id));
+			scene->GetRegistry().remove<DisabledTag>(owner.GetHandle());
+			player.PlayOnAwake = true;
+			id = system->Prepare(*scene, owner.GetHandle());
+			CHECK(VideoPlayers::IsPlaying(id));
+			owner.RemoveComponent<VideoPlayerComponent>();
+			CHECK_FALSE(VideoPlayers::IsValid(id));
+			Completed = true;
+		}
+	};
+}
+
+TEST_CASE("GPU VideoPlayer playback, retargeting and teardown" * doctest::skip(!GpuTestEvidence::Requested())) {
+	if (!VideoDecoder::Create()) return;
+	VideoTestApp app;
+	struct Cleanup { ~Cleanup() { Application::SetCommandLineArgs(0, nullptr); RunAutomation::Reset(); } } cleanup;
+	RunAutomation::Options options;
+	options.Background = true;
+	RunAutomation::Configure(options);
+	char name[] = "Funke-Video";
+	char background[] = "--background";
+	char* args[] = { name, background };
+	Application::SetCommandLineArgs(2, args);
+	CHECK(app.Run() == 0);
+	CHECK(app.Completed);
 }

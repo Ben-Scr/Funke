@@ -18,6 +18,7 @@
 #include "Components/Graphics/PointLightComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
+#include "Components/Graphics/PlanarReflectionComponent.hpp"
 #endif
 #if FUNKE_WITH_PHYSICS3D
 #include "Components/Physics3D/CharacterController3DComponent.hpp"
@@ -112,6 +113,11 @@ namespace Funke {
 			Add(fields, value, value.Output.Y, "m_ViewportY");
 			Add(fields, value, value.Output.Width, "m_ViewportWidth");
 			Add(fields, value, value.Output.Height, "m_ViewportHeight");
+			Add(fields, value, value.EnvironmentLighting, "EnvironmentLighting");
+			Add(fields, value, value.EnvironmentMap, "EnvironmentMap");
+			Add(fields, value, value.EnvironmentIntensity, "EnvironmentIntensity");
+			Add(fields, value, value.EnvironmentRotation, "EnvironmentRotation");
+			Add(fields, value, value.EnvironmentRefreshInterval, "EnvironmentRefreshInterval");
 			return;
 		}
 		if (info.typeId == typeid(DirectionalLightComponent)) {
@@ -145,6 +151,15 @@ namespace Funke {
 			Add(fields, value, value.CastShadows, "CastShadows");
 			Add(fields, value, value.ShadowBias, "ShadowBias");
 			Add(fields, value, value.ShadowNearPlane, "ShadowNearPlane");
+			return;
+		}
+		if (info.typeId == typeid(PlanarReflectionComponent)) {
+			const PlanarReflectionComponent value;
+			size = sizeof(value);
+			Add(fields, value, value.ResolutionScale, "ResolutionScale");
+			Add(fields, value, value.ClipOffset, "ClipOffset");
+			Add(fields, value, value.LayerMask, "LayerMask");
+			Add(fields, value, value.IncludeParticles, "IncludeParticles");
 			return;
 		}
 		if (info.typeId == typeid(MeshRendererComponent)) {

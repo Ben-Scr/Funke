@@ -3,6 +3,7 @@
 #include "Scripting/ScriptBindingsInternal.hpp"
 #include "Scripting/ScriptEntityReference.hpp"
 #include "Graphics/GameViews.hpp"
+#include "Graphics/CameraTextures.hpp"
 #include "Scripting/ScriptPreferences.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Scripting/ScriptEditorGui.hpp"
@@ -112,6 +113,7 @@ namespace Funke {
 	void PopulateEcbBindings(NativeBindings& b);
 	void PopulateJobsBindings(NativeBindings& b);
 	void PopulateMaterialBindings(NativeBindings& b);
+	void PopulateComputeBindings(NativeBindings& b);
 	void PopulateAnimationBindings(NativeBindings& b);
 	void PopulateLocalizationBindings(NativeBindings& b);
 
@@ -146,8 +148,14 @@ namespace Funke {
 		}
 		const auto region = Window::GetUIRegion();
 		const auto* viewport = Window::GetMainViewport();
-		const auto rect = output->Pixels(region.IsActive() ? region.Width : viewport ? viewport->GetWidth() : 0,
+		auto rect = output->Pixels(region.IsActive() ? region.Width : viewport ? viewport->GetWidth() : 0,
 			region.IsActive() ? region.Height : viewport ? viewport->GetHeight() : 0);
+#if FUNKE_WITH_RENDER
+		// A texture camera's pixels are its texture's.
+		if (CameraTextures::Info info; output->Target == CameraTarget::Texture
+			&& CameraTextures::GetInfo(*scene, entity, dimension == 3, info) && info.Width > 0)
+			rect = { 0, 0, info.Width, info.Height };
+#endif
 		values[0] = static_cast<float>(output->Target);
 		values[1] = static_cast<float>(output->Clear);
 		values[2] = static_cast<float>(output->Order);
@@ -160,6 +168,56 @@ namespace Funke {
 		values[9] = static_cast<float>(rect.Width);
 		values[10] = static_cast<float>(rect.Height);
 		return 1;
+	}
+
+	static int ExchangeCameraTexture(uint64_t id, int dimension, int op, float* values, int count, uint64_t* texture) {
+#if FUNKE_WITH_RENDER
+		Scene* scene = nullptr;
+		EntityHandle entity = entt::null;
+		if (!ResolveEntityReference(id, scene, entity) || (dimension != 2 && dimension != 3)) return 0;
+		const bool is3D = dimension == 3;
+		switch (op) {
+		case 1: {
+			if (!values || count < 3) return 0;
+			for (int i = 0; i < 3; ++i)
+				if (!std::isfinite(values[i]) || values[i] < 0) return 0;
+			const uint64_t uuid = CameraTextures::Acquire(*scene, entity, is3D, static_cast<int>(values[0]),
+				static_cast<int>(values[1]), values[2] >= 0.5f ? CameraTextures::UpdateMode::OnDemand : CameraTextures::UpdateMode::EveryFrame);
+			if (texture) *texture = uuid;
+		}
+			[[fallthrough]];
+		case 0: {
+			CameraTextures::Info info;
+			if (!CameraTextures::GetInfo(*scene, entity, is3D, info)) return 0;
+			if (texture) *texture = info.Texture;
+			if (values && count >= 5) {
+				values[0] = static_cast<float>(info.Width);
+				values[1] = static_cast<float>(info.Height);
+				values[2] = info.Mode == CameraTextures::UpdateMode::OnDemand ? 1.0f : 0.0f;
+				values[3] = info.Acquired ? 1.0f : 0.0f;
+				values[4] = static_cast<float>(info.RenderCount);
+			}
+			if (values && count >= 6) values[5] = info.ScreenUI ? 1.0f : 0.0f;
+			return 1;
+		}
+		case 2:
+			CameraTextures::RequestRender(*scene, entity, is3D);
+			return 1;
+		case 3:
+			CameraTextures::Release(*scene, entity, is3D);
+			return 1;
+		case 4:
+			return values && count >= (is3D ? 6 : 2)
+				&& CameraTextures::ViewPoint(*scene, entity, is3D, values[0], values[1], values) ? 1 : 0;
+		case 5:
+			return values && count >= 1 && CameraTextures::SetScreenUI(*scene, entity, is3D, values[0] >= 0.5f) ? 1 : 0;
+		default:
+			return 0;
+		}
+#else
+		(void)id; (void)dimension; (void)op; (void)values; (void)count; (void)texture;
+		return 0;
+#endif
 	}
 
 	static uint64_t FindCameraAt(int dimension, float x, float y) {
@@ -183,6 +241,7 @@ namespace Funke {
 	{
 		b.Camera_ExchangeOutput = ExchangeCameraOutput;
 		b.Camera_FindAt = FindCameraAt;
+		b.Camera_ExchangeTexture = ExchangeCameraTexture;
 		b.PlayerPrefs_Access = ScriptPreferences::Access;
 		PopulateNonComponentBindings(b);
 		PopulatePostProcessingBindings(b);
@@ -196,6 +255,7 @@ namespace Funke {
 		// pool so C# work shares cores cleanly with native systems.
 		PopulateJobsBindings(b);
 		PopulateMaterialBindings(b);
+		PopulateComputeBindings(b);
 		PopulateAnimationBindings(b);
 		PopulateLocalizationBindings(b);
 		PopulateModuleBindings(b);
@@ -206,5 +266,6 @@ namespace Funke {
 		ScriptBindingDetail::PopulatePresentationBindings(b);
 		ScriptBindingDetail::PopulateWidgetsBindings(b);
 		ScriptBindingDetail::PopulateLayoutBindings(b);
+		ScriptBindingDetail::PopulateFileBindings(b);
 	}
 } // namespace Funke

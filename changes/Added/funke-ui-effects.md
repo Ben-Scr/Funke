@@ -1,0 +1,1 @@
+- Funke.UI has more effects: gradients with any number of color stops (on boxes and paths, linear, radial or conic), inner shadows that press a widget in, and add, multiply and screen blend modes. Any `Path` can be glass in its own shape, and liquid text now wraps, takes bold and italic, and draws characters from fallback fonts.

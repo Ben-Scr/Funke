@@ -25,7 +25,6 @@ namespace Funke {
 		bool SetText(std::string_view text, const std::filesystem::path& path = {});
 		void DrawDocument(const ImageResolver& resolveImage = {}) const;
 
-	private:
 		enum class EventKind { EnterBlock, LeaveBlock, EnterSpan, LeaveSpan, Text, Image, Break, DetailsOpen, DetailsClose };
 		struct Event {
 			EventKind Kind;
@@ -38,8 +37,12 @@ namespace Funke {
 			bool WidthPercent = false;
 		};
 
-		void NormalizeImagesAndHtml();
+		const auto& Events() const { return m_Events; }
+		const auto& Error() const { return m_Error; }
+		static std::filesystem::path ResolveImagePath(const std::filesystem::path& document, std::string_view source);
 		void Refresh(const std::filesystem::path& path);
+	private:
+		void NormalizeImagesAndHtml();
 		std::vector<Event> m_Events;
 		std::filesystem::path m_Path;
 		std::filesystem::file_time_type m_WriteTime{};

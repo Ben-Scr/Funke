@@ -53,6 +53,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 	// Adds serialization to components the slices registered; assigns no type ids.
 	void Attach2DSerialization(ComponentRegistry& registry);
 	void Register3D(ComponentRegistry& registry);
+	void RegisterVideo(ComponentRegistry& registry);
 	void RegisterCameraRig(ComponentRegistry& registry);
 	void RegisterPhysics3D(ComponentRegistry& registry);
 	void RegisterParticles3D(ComponentRegistry& registry);

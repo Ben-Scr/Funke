@@ -24,8 +24,16 @@ namespace Funke::Renderer3DDetail {
 		std::array<glm::mat4, Lighting3D::k_MaxShadowCascades> ShadowMatrices;
 		std::array<glm::vec4, Lighting3D::k_MaxShadowCascades> CascadeRects;
 		std::array<glm::vec4, Lighting3D::k_MaxShadowCascades> CascadeParams;
+		// Screen-space ambient occlusion (Renderer3DAmbientOcclusion.cpp): x = 1 when the AO texture (group 0
+		// binding 6) holds this view, yzw = camera forward; viewport: xy = origin in target pixels, zw = 1 / size.
+		// Forward and viewport are also set when only indirect diffuse light runs the prepass.
+		glm::vec4 AmbientOcclusion{ 0.0f };
+		glm::vec4 AmbientOcclusionViewport{ 0.0f };
+		// Screen-space indirect diffuse light (Renderer3DIndirect.cpp): x = 1 when the texture of group 0 binding 11
+		// holds this view.
+		glm::vec4 IndirectDiffuse{ 0.0f };
 	};
-	static_assert(sizeof(FrameUniforms) == 688);
+	static_assert(sizeof(FrameUniforms) == 736);
 
 	struct GpuLight {
 		glm::vec4 PositionRange;
@@ -46,4 +54,11 @@ namespace Funke::Renderer3DDetail {
 		glm::vec4 Atlas;                                     // xy = atlas texel size in uv
 	};
 	static_assert(sizeof(LocalShadowUniforms) == 784);
+
+	// Group 0 binding 10 of the "mesh" WGSL and the Mesh3D prelude (Renderer3DEnvironment.cpp).
+	struct EnvironmentUniforms {
+		glm::vec4 Params{ 0.0f };                    // x = 1 when on, y = intensity, z = last specular mip
+		glm::vec4 Rotation{ 1.0f, 0.0f, 0.0f, 0.0f };  // xy = cos, sin of the turn around +Y applied to lookups
+	};
+	static_assert(sizeof(EnvironmentUniforms) == 32);
 } // namespace Funke::Renderer3DDetail

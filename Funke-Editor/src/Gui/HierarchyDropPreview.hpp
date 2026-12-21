@@ -43,13 +43,13 @@ namespace Funke::HierarchyDropUI {
 			const float scale = ImGui::GetFontSize() / 13.0f;
 			ImDrawList* draw = ImGui::GetWindowDrawList();
 			if (Mode == Placement::Child || Mode == Placement::Root || !ShowInsertion) {
-				ImVec4 tint = EditorTheme::Colors::Accent();
+				ImVec4 tint = EditorTheme::Colors::BlueAccent();
 				tint.w = 0.18f;
 				draw->AddRectFilled(RowMin, RowMax, ImGui::GetColorU32(tint), ImGui::GetStyle().FrameRounding);
-				draw->AddRect(RowMin, RowMax, ImGui::GetColorU32(EditorTheme::Colors::Highlight()),
+				draw->AddRect(RowMin, RowMax, ImGui::GetColorU32(EditorTheme::Colors::BlueAccent()),
 					ImGui::GetStyle().FrameRounding, 0, 2.0f * scale);
 			}
-			if (ShowInsertion) ReorderUI::DrawInsertionMarker(Left, Right, Y);
+			if (ShowInsertion) ReorderUI::DrawInsertionMarker(Left, Right, Y, EditorTheme::Colors::BlueAccent());
 		}
 	};
 }

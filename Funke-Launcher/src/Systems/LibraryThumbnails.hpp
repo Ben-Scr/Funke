@@ -1,5 +1,6 @@
 #pragma once
 #include "Graphics/Texture2D.hpp"
+#include "Graphics/TextureManager.hpp"
 #include "Core/UUID.hpp"
 #include "Utils/PackageToolPath.hpp"
 #include "Utils/Process.hpp"
@@ -19,9 +20,16 @@ namespace Funke {
 		struct Entry {
 			std::future<std::unique_ptr<ImageData>> Pending;
 			Texture2D Texture;
+			uint64_t Runtime = 0;
+			bool Loaded() const { return Runtime || Texture.GetHandle(); }
+			void Release() {
+				if (Runtime) TextureManager::DestroyRuntimeTexture(std::exchange(Runtime, 0));
+				Texture.Destroy();
+			}
 			std::filesystem::path File;
 			bool Cached = false;
 			~Entry() {
+				Release();
 				std::error_code ec;
 				if (!File.empty()) std::filesystem::remove(File, ec);
 			}
@@ -49,15 +57,18 @@ namespace Funke {
 					if (entry->Pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
 					auto image = entry->Pending.get();
 					--m_Loading;
-					if (image && entry->Generation == m_Generation) entry->Texture.LoadFromImage(*image, "", false);
-					entry->Cached = entry->Texture.GetHandle() != 0;
+					if (image && entry->Generation == m_Generation) {
+						if (m_RuntimeTextures) entry->Runtime = TextureManager::CreateRuntimeTexture(image->Width, image->Height, image->Pixels, Filter::Bilinear);
+						else entry->Texture.LoadFromImage(*image, "", false);
+					}
+					entry->Cached = entry->Loaded();
 				}
 				if (entry->Generation != m_Generation) {
 					m_Prune = true;
 					return true;
 				}
-				if (entry->LastFrame + 120 < m_Frame) entry->Texture.Destroy();
-				return !entry->Texture.GetHandle();
+				if (entry->LastFrame + 120 < m_Frame) entry->Release();
+				return !entry->Loaded();
 			});
 			if (m_Prune) {
 				std::erase_if(m_Entries, [this](const auto& pair) {
@@ -65,6 +76,11 @@ namespace Funke {
 				});
 				m_Prune = false;
 			}
+		}
+		void UseRuntimeTextures() { m_RuntimeTextures = true; }
+		uint64_t RequestRuntime(const std::string& url, const std::string& version) {
+			if (!Request(url, version)) return 0;
+			return m_Entries.at(url + "\n" + version).Runtime;
 		}
 		const Texture2D* Request(const std::string& url, const std::string& version) {
 			if (url.empty()) return nullptr;
@@ -74,7 +90,7 @@ namespace Funke {
 				auto& entry = it->second;
 				entry.LastFrame = m_Frame;
 				if (entry.Generation != m_Generation || entry.Pending.valid() || !entry.Cached) return nullptr;
-				if (entry.Texture.GetHandle()) return &entry.Texture;
+				if (entry.Loaded()) return &entry.Texture;
 			}
 			if (m_Loading >= 2) return nullptr;
 
@@ -86,14 +102,14 @@ namespace Funke {
 					if (oldest == m_Active.end() || (*slot)->LastFrame < (*oldest)->LastFrame) oldest = slot;
 				}
 				if (oldest == m_Active.end()) return nullptr;
-				(*oldest)->Texture.Destroy(); // Keep the downloaded file for a return visit.
+				(*oldest)->Release(); // Keep the downloaded file for a return visit.
 				m_Active.erase(oldest);
 			}
 			if (it == m_Entries.end() && m_Entries.size() >= MaxEntries) {
 				auto oldest = m_Entries.end();
 				for (auto row = m_Entries.begin(); row != m_Entries.end(); ++row) {
 					const auto& candidate = row->second;
-					if (candidate.Pending.valid() || candidate.Texture.GetHandle() || candidate.LastFrame + 1 >= m_Frame) continue;
+					if (candidate.Pending.valid() || candidate.Loaded() || candidate.LastFrame + 1 >= m_Frame) continue;
 					if (oldest == m_Entries.end() || candidate.LastFrame < oldest->second.LastFrame) oldest = row;
 				}
 				if (oldest == m_Entries.end()) return nullptr;
@@ -134,6 +150,7 @@ namespace Funke {
 		}
 		static constexpr size_t MaxTextures = 32;
 		static constexpr size_t MaxEntries = 512;
+		bool m_RuntimeTextures = false;
 		Loader m_Loader;
 		std::unordered_map<std::string, Entry> m_Entries;
 		// Pending uploads reserve a texture slot. Map element pointers survive rehash.

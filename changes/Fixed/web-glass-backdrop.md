@@ -1,0 +1,1 @@
+- **Liquid glass and UI filters work on the Web.** The browser canvas was configured without copy access, so glass panels showed no blur or refraction and filtered widgets (grayscale, contrast and other color filters) drew black. Screenshots of Web builds (`screenshot`, `--screenshot-at`) use the same copy and work too.

@@ -80,6 +80,51 @@ namespace Funke {
 			return ShadowQualityLevel::Medium;
 		}
 
+		const char* AmbientOcclusionToString(AmbientOcclusionQualityLevel value) {
+			switch (value) {
+				case AmbientOcclusionQualityLevel::Off: return "Off";
+				case AmbientOcclusionQualityLevel::Low: return "Low";
+				case AmbientOcclusionQualityLevel::High: return "High";
+			}
+			return "Off";
+		}
+
+		AmbientOcclusionQualityLevel AmbientOcclusionFromString(std::string_view value) {
+			if (value == "Low") return AmbientOcclusionQualityLevel::Low;
+			if (value == "High") return AmbientOcclusionQualityLevel::High;
+			return AmbientOcclusionQualityLevel::Off;
+		}
+
+		const char* ScreenSpaceReflectionsToString(ScreenSpaceReflectionsQualityLevel value) {
+			switch (value) {
+				case ScreenSpaceReflectionsQualityLevel::Off: return "Off";
+				case ScreenSpaceReflectionsQualityLevel::Low: return "Low";
+				case ScreenSpaceReflectionsQualityLevel::High: return "High";
+			}
+			return "Off";
+		}
+
+		ScreenSpaceReflectionsQualityLevel ScreenSpaceReflectionsFromString(std::string_view value) {
+			if (value == "Low") return ScreenSpaceReflectionsQualityLevel::Low;
+			if (value == "High") return ScreenSpaceReflectionsQualityLevel::High;
+			return ScreenSpaceReflectionsQualityLevel::Off;
+		}
+
+		const char* IndirectDiffuseToString(IndirectDiffuseQualityLevel value) {
+			switch (value) {
+				case IndirectDiffuseQualityLevel::Off: return "Off";
+				case IndirectDiffuseQualityLevel::Low: return "Low";
+				case IndirectDiffuseQualityLevel::High: return "High";
+			}
+			return "Off";
+		}
+
+		IndirectDiffuseQualityLevel IndirectDiffuseFromString(std::string_view value) {
+			if (value == "Low") return IndirectDiffuseQualityLevel::Low;
+			if (value == "High") return IndirectDiffuseQualityLevel::High;
+			return IndirectDiffuseQualityLevel::Off;
+		}
+
 		const char* ToneMappingToString(ToneMappingMode value) {
 			switch (value) {
 				case ToneMappingMode::None: return "None";
@@ -231,9 +276,11 @@ namespace Funke {
 			return std::find(members.begin(), members.end(), name) != members.end();
 		}
 		if (parent == "graphics") {
-			static constexpr std::array<std::string_view, 17> members = {
+			static constexpr std::array<std::string_view, 24> members = {
 				"renderScale", "upscaleFilter", "postProcessingEnabled", "postProcessingQuality",
 				"particleQuality", "shadowQuality", "shadowDistance", "maxLights", "exposure", "toneMapping",
+				"ambientOcclusion", "ambientOcclusionRadius", "ambientOcclusionIntensity", "screenSpaceReflections",
+				"indirectDiffuse", "indirectDiffuseIntensity", "indirectDiffuseRadius",
 				"animationDistanceRate", "animationHalfRateDistance", "animationQuarterRateDistance",
 				"textureQuality", "anisotropicFiltering", "antiAliasing", "antiAliasingQuality"
 			};
@@ -418,11 +465,13 @@ namespace Funke {
 			if (!requireNested(*graphics, "graphics", "postProcessingEnabled",
 				[](const Json::Value& value) { return value.IsBool(); }, "a boolean")) return false;
 			for (std::string_view member : { "upscaleFilter", "postProcessingQuality", "particleQuality", "shadowQuality", "toneMapping",
-				"textureQuality", "anisotropicFiltering", "antiAliasing", "antiAliasingQuality" }) {
+				"textureQuality", "anisotropicFiltering", "antiAliasing", "antiAliasingQuality", "ambientOcclusion", "screenSpaceReflections",
+				"indirectDiffuse" }) {
 				if (!requireNested(*graphics, "graphics", member,
 					[](const Json::Value& value) { return value.IsString(); }, "a string")) return false;
 			}
-			for (std::string_view member : { "shadowDistance", "maxLights", "exposure", "animationHalfRateDistance", "animationQuarterRateDistance" }) {
+			for (std::string_view member : { "shadowDistance", "maxLights", "exposure", "animationHalfRateDistance", "animationQuarterRateDistance",
+				"ambientOcclusionRadius", "ambientOcclusionIntensity", "indirectDiffuseIntensity", "indirectDiffuseRadius" }) {
 				if (!requireNested(*graphics, "graphics", member,
 					[](const Json::Value& value) { return value.IsNumber(); }, "a number")) return false;
 			}
@@ -690,6 +739,13 @@ namespace Funke {
 			graphics.AddMember("maxLights", project.Graphics.MaxLights);
 			graphics.AddMember("exposure", project.Graphics.Exposure);
 			graphics.AddMember("toneMapping", std::string(ToneMappingToString(project.Graphics.ToneMapping)));
+			graphics.AddMember("ambientOcclusion", std::string(AmbientOcclusionToString(project.Graphics.AmbientOcclusion)));
+			graphics.AddMember("ambientOcclusionRadius", project.Graphics.AmbientOcclusionRadius);
+			graphics.AddMember("ambientOcclusionIntensity", project.Graphics.AmbientOcclusionIntensity);
+			graphics.AddMember("screenSpaceReflections", std::string(ScreenSpaceReflectionsToString(project.Graphics.ScreenSpaceReflections)));
+			graphics.AddMember("indirectDiffuse", std::string(IndirectDiffuseToString(project.Graphics.IndirectDiffuse)));
+			graphics.AddMember("indirectDiffuseIntensity", project.Graphics.IndirectDiffuseIntensity);
+			graphics.AddMember("indirectDiffuseRadius", project.Graphics.IndirectDiffuseRadius);
 			graphics.AddMember("animationDistanceRate", project.Graphics.AnimationDistanceRateEnabled);
 			graphics.AddMember("animationHalfRateDistance", project.Graphics.AnimationHalfRateDistance);
 			graphics.AddMember("animationQuarterRateDistance", project.Graphics.AnimationQuarterRateDistance);
@@ -701,14 +757,27 @@ namespace Funke {
 		}
 		{
 			Json::Value layers = Json::Value::MakeObject();
-			Json::Value names = Json::Value::MakeArray();
-			Json::Value matrix = Json::Value::MakeArray();
-			for (uint32_t i = 0; i < PhysicsLayerSettings::Count; ++i) {
-				names.Append(i == 0 ? std::string(PhysicsLayerSettings::DefaultNames[0]) : project.PhysicsLayers.Names[i]);
-				matrix.Append(project.PhysicsLayers.CollisionMasks[i]);
+			// Only up to the last layer that differs from the defaults, so project.json stays readable; the reader
+			// fills the rest with "Layer N" and all-bits masks. The six built-in names are always written, so any reader gets them back.
+			const PhysicsLayerSettings defaults;
+			const auto& settings = project.PhysicsLayers;
+			uint32_t nameCount = PhysicsLayerSettings::DefaultVisibleCount;
+			uint32_t maskCount = 0;
+			for (uint32_t i = 1; i < PhysicsLayerSettings::Count; ++i) {
+				if (settings.Names[i] != defaults.Names[i]) nameCount = std::max(nameCount, i + 1);
 			}
+			for (uint32_t i = 0; i < PhysicsLayerSettings::Count; ++i) {
+				if (settings.CollisionMasks[i] != defaults.CollisionMasks[i]) maskCount = i + 1;
+			}
+			Json::Value names = Json::Value::MakeArray();
+			for (uint32_t i = 0; i < nameCount; ++i)
+				names.Append(i == 0 ? std::string(PhysicsLayerSettings::DefaultNames[0]) : settings.Names[i]);
 			layers.AddMember("names", std::move(names));
-			layers.AddMember("collisionMasks", std::move(matrix));
+			if (maskCount > 0) {
+				Json::Value matrix = Json::Value::MakeArray();
+				for (uint32_t i = 0; i < maskCount; ++i) matrix.Append(settings.CollisionMasks[i]);
+				layers.AddMember("collisionMasks", std::move(matrix));
+			}
 			layers.AddMember("visibleCount", static_cast<int>(project.PhysicsLayers.VisibleCount));
 			root.AddMember("physicsLayers", std::move(layers));
 		}
@@ -785,6 +854,9 @@ namespace Funke {
 		}
 		if (project.FontAtlasBudgetMB != 128) {
 			root.AddMember("fontAtlasBudgetMb", project.FontAtlasBudgetMB);
+		}
+		if (!project.FontSystemFallback) {
+			root.AddMember("fontSystemFallback", false);
 		}
 		if (!project.CustomDefines.empty()) {
 			Json::Value definesJson = Json::Value::MakeArray();
@@ -1075,7 +1147,9 @@ namespace Funke {
 						project.SplashScreen.FontColorB = static_cast<float>(v->AsDoubleOr(1.0));
 					}
 					if (const Json::Value* v = splashValue->FindMember("fontSize")) {
-						project.SplashScreen.FontSize = static_cast<float>(v->AsDoubleOr(16.0));
+						project.SplashScreen.FontSize = static_cast<float>(v->AsDoubleOr(20.0));
+						// 16 was the old default, saved into every project; move those to the new default.
+						if (project.SplashScreen.FontSize == 16.0f) project.SplashScreen.FontSize = 20.0f;
 					}
 				}
 				if (const Json::Value* buildScenesValue = root.FindMember("buildScenes")) {
@@ -1242,6 +1316,20 @@ namespace Funke {
 						project.Graphics.Exposure = static_cast<float>(v->AsDoubleOr(project.Graphics.Exposure));
 					if (const Json::Value* v = graphics->FindMember("toneMapping"))
 						project.Graphics.ToneMapping = ToneMappingFromString(v->AsStringOr("ACES"));
+					if (const Json::Value* v = graphics->FindMember("ambientOcclusion"))
+						project.Graphics.AmbientOcclusion = AmbientOcclusionFromString(v->AsStringOr("Off"));
+					if (const Json::Value* v = graphics->FindMember("ambientOcclusionRadius"))
+						project.Graphics.AmbientOcclusionRadius = static_cast<float>(v->AsDoubleOr(project.Graphics.AmbientOcclusionRadius));
+					if (const Json::Value* v = graphics->FindMember("ambientOcclusionIntensity"))
+						project.Graphics.AmbientOcclusionIntensity = static_cast<float>(v->AsDoubleOr(project.Graphics.AmbientOcclusionIntensity));
+					if (const Json::Value* v = graphics->FindMember("screenSpaceReflections"))
+						project.Graphics.ScreenSpaceReflections = ScreenSpaceReflectionsFromString(v->AsStringOr("Off"));
+					if (const Json::Value* v = graphics->FindMember("indirectDiffuse"))
+						project.Graphics.IndirectDiffuse = IndirectDiffuseFromString(v->AsStringOr("Off"));
+					if (const Json::Value* v = graphics->FindMember("indirectDiffuseIntensity"))
+						project.Graphics.IndirectDiffuseIntensity = static_cast<float>(v->AsDoubleOr(project.Graphics.IndirectDiffuseIntensity));
+					if (const Json::Value* v = graphics->FindMember("indirectDiffuseRadius"))
+						project.Graphics.IndirectDiffuseRadius = static_cast<float>(v->AsDoubleOr(project.Graphics.IndirectDiffuseRadius));
 					if (const Json::Value* v = graphics->FindMember("animationDistanceRate"))
 						project.Graphics.AnimationDistanceRateEnabled = v->AsBoolOr(false);
 					if (const Json::Value* v = graphics->FindMember("animationHalfRateDistance"))
@@ -1376,6 +1464,9 @@ namespace Funke {
 				}
 				if (const Json::Value* v = root.FindMember("fontAtlasBudgetMb")) {
 					project.FontAtlasBudgetMB = std::max(0, v->AsIntOr(128));
+				}
+				if (const Json::Value* v = root.FindMember("fontSystemFallback")) {
+					project.FontSystemFallback = v->AsBoolOr(true);
 				}
 				if (const Json::Value* v = root.FindMember("customDefines"); v && v->IsArray()) {
 					project.CustomDefines.clear();

@@ -2,11 +2,14 @@
 
 #include "Core/EngineModules.hpp"
 #include "Graphics/Text/Font.hpp"
+#include "Graphics/Text/FontManager.hpp"
 #include "Graphics/Text/TextLayout.hpp"
 #include "Graphics/Text/TextShaping.hpp"
 #include "Graphics/Text/TextSelection.hpp"
 #include "Serialization/File.hpp"
 
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -295,5 +298,125 @@ TEST_CASE("Multiline selection matches individual measurements across bidi runs 
 			CHECK(measured.EndCaretX == doctest::Approx(
 				TextShaping::CaretX(*font, text, line, line.End, 1.5f, true, direction)));
 		}
+	}
+}
+
+namespace {
+	// Glyph indices cluster by cluster in string order, leaving out the invisible glyphs HarfBuzz puts for ZWJs (the
+	// font's own ZWJ glyph or its space); a trailing ZWJ shares the cluster of the letter before it.
+	std::vector<uint32_t> LogicalGlyphsWithoutJoiners(const ShapedText& shaped, const Font* source = nullptr) {
+		std::vector<uint32_t> glyphs;
+		for (const ShapedCluster& cluster : shaped.Clusters)
+			for (uint32_t g = cluster.FirstGlyph; g < cluster.FirstGlyph + cluster.GlyphCount; ++g) {
+				const uint32_t index = shaped.Glyphs[g].GlyphIndex;
+				if (source && (index == source->GetGlyphIndex(0x200D) || index == source->GetGlyphIndex(' '))) continue;
+				glyphs.push_back(index);
+			}
+		return glyphs;
+	}
+
+	bool HasWindowsFont(const char* file) {
+#if defined(FNK_PLATFORM_WINDOWS)
+		const char* windir = std::getenv("WINDIR");
+		return std::filesystem::is_regular_file(std::filesystem::path(windir && *windir ? windir : "C:\\Windows") / "Fonts" / file);
+#else
+		(void)file;
+		return false;
+#endif
+	}
+}
+
+TEST_CASE("Hebrew and Arabic the font lacks come from a system font, in runs of one font") {
+	if (!HasWindowsFont("segoeui.ttf")) {
+		MESSAGE("skipped: needs Windows' Segoe UI");
+		return;
+	}
+	REQUIRE(FontManager::IsSystemFallbackEnabled());
+	auto font = LoadShippedFont("IBMPlexSansCondensed-Regular.ttf");
+	const std::string hebrew = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", arabic = "\xD8\xB3\xD9\x84\xD8\xA7\xD9\x85";
+	REQUIRE(font->GetGlyphIndex(0x05E9) == 0);
+	REQUIRE(font->GetGlyphIndex(0x0633) == 0);
+	const Font* system = FontManager::SelectGlyphFont(*font, 0x0633);
+	REQUIRE(system != font.get());
+	CHECK(system->GetFilepath().find("segoeui") != std::string::npos);
+	CHECK(FontManager::SelectGlyphFont(*font, 0x05E9) == system);
+	for (const std::string* script : { &hebrew, &arabic }) {
+		const std::string& text = *script;
+		const ShapedText& shaped = font->Shape(text);
+		REQUIRE_FALSE(shaped.Glyphs.empty());
+		for (const ShapedGlyph& glyph : shaped.Glyphs) {
+			CHECK(glyph.GlyphIndex != 0);
+			// Hebrew has no contextual forms: each id is the system font's own glyph for a Hebrew letter. (Arabic ids are
+			// compared with the system font's own shaping below.)
+			if (script != &hebrew) continue;
+			bool hebrewLetter = false;
+			for (uint32_t cp = 0x05D0; cp <= 0x05EA && !hebrewLetter; ++cp) hebrewLetter = system->GetGlyphIndex(cp) == glyph.GlyphIndex;
+			CHECK(hebrewLetter);
+		}
+		for (const ShapedCluster& cluster : shaped.Clusters) CHECK(cluster.RightToLeft);
+	}
+
+	// Latin from the font itself, Arabic from the system font: separate runs, the Arabic one shaped like the system
+	// font shapes it alone (joined forms, the lam-alef ligature).
+	const std::string mixed = "abc " + arabic;
+	const ShapedText& shaped = font->Shape(mixed);
+	REQUIRE_FALSE(shaped.Clusters.empty());
+	CHECK(shaped.Glyphs[shaped.Clusters[0].FirstGlyph].GlyphIndex == font->GetGlyphIndex('a'));
+	const size_t first = shaped.FirstClusterAt(4);
+	REQUIRE(first < shaped.Clusters.size());
+	CHECK(shaped.Clusters[first].Run != shaped.Clusters[0].Run);
+	CHECK(shaped.Clusters[first].RightToLeft);
+	CHECK_FALSE(shaped.Clusters[0].RightToLeft);
+	std::vector<uint32_t> fromMixed;
+	for (size_t c = first; c < shaped.Clusters.size(); ++c)
+		for (uint32_t g = shaped.Clusters[c].FirstGlyph; g < shaped.Clusters[c].FirstGlyph + shaped.Clusters[c].GlyphCount; ++g)
+			fromMixed.push_back(shaped.Glyphs[g].GlyphIndex);
+	CHECK(fromMixed == LogicalGlyphsWithoutJoiners(system->Shape(arabic)));
+
+	// Off: the font's replacement, the same on every machine.
+	FontManager::SetSystemFallbackEnabled(false);
+	CHECK(FontManager::SelectGlyphFont(*font, 0x0633) == font.get());
+	CHECK(font->Shape(arabic).Glyphs.front().GlyphIndex == 0);
+	FontManager::SetSystemFallbackEnabled(true);
+	CHECK(font->Shape(arabic).Glyphs.front().GlyphIndex != 0);
+}
+
+TEST_CASE("An Arabic word cut into styled pieces keeps its joined forms with a ZWJ at each cut") {
+	const std::string zwj = "\xE2\x80\x8D", kaf = "\xD9\x83", teh = "\xD8\xAA", beh = "\xD8\xA8";
+	const std::string word = kaf + teh + beh;
+	std::vector<std::unique_ptr<Font>> fonts;
+	fonts.push_back(LoadShippedFont("Rubik-Variable.ttf"));
+	// The default font has no Arabic: the pieces come from the system fallback, the ZWJ with them.
+	if (HasWindowsFont("segoeui.ttf")) fonts.push_back(LoadShippedFont("IBMPlexSansCondensed-Regular.ttf"));
+	for (const auto& font : fonts) {
+		CAPTURE(font->GetFilepath());
+		const Font* source = FontManager::SelectGlyphFont(*font, 0x0643);
+		const std::vector<uint32_t> whole = LogicalGlyphsWithoutJoiners(font->Shape(word), source);
+		REQUIRE(whole.size() == 3);
+		// Initial kaf, medial teh, final beh of the shaping font itself: Segoe UI maps those presentation forms in its
+		// cmap, Rubik names its glyphs after them.
+		const uint32_t forms[] = { 0xFEDB, 0xFE98, 0xFE90 };
+		for (size_t k = 0; k < 3; ++k) {
+			char name[16];
+			std::snprintf(name, sizeof(name), "uni%04X", forms[k]);
+			CHECK((source->GetGlyphIndex(forms[k]) == whole[k] || source->GetGlyphName(whole[k]) == name));
+		}
+		for (const std::string& head : { kaf, kaf + teh }) {
+			const std::string tail = word.substr(head.size());
+			std::vector<uint32_t> pieces = LogicalGlyphsWithoutJoiners(font->Shape(head + zwj), source);
+			const std::vector<uint32_t> rest = LogicalGlyphsWithoutJoiners(font->Shape(zwj + tail), source);
+			pieces.insert(pieces.end(), rest.begin(), rest.end());
+			CHECK(pieces == whole);
+			// Without the ZWJs the cut letters fall back to their isolated or end forms.
+			std::vector<uint32_t> bare = LogicalGlyphsWithoutJoiners(font->Shape(head), source);
+			const std::vector<uint32_t> bareRest = LogicalGlyphsWithoutJoiners(font->Shape(tail), source);
+			bare.insert(bare.end(), bareRest.begin(), bareRest.end());
+			CHECK(bare != whole);
+		}
+		// ZWJs draw nothing.
+		const ShapedText& joined = font->Shape(zwj + beh);
+		float joinerAdvance = 0;
+		for (const ShapedCluster& cluster : joined.Clusters) if (cluster.Begin == 0) joinerAdvance += cluster.Advance;
+		CHECK(joinerAdvance == 0.0f);
 	}
 }

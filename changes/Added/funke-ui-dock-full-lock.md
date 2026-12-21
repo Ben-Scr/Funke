@@ -1,0 +1,1 @@
+- Funke.UI `DockSpace` can freeze its whole layout: `Locked` now also keeps floating windows in place, and `LockSizes` fixes the dividers and window edges. A `Split` with `ReadOnly` keeps its dividers still.

@@ -8,6 +8,7 @@
 #include "Components/Graphics/SpriteRendererComponent.hpp"
 #include "Graphics/ImageData.hpp"
 #include "Graphics/SpriteUVResolver.hpp"
+#include "Graphics/SpriteQuad.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Graphics/TextureManager.hpp"
 #include "Gui/GuiRenderer.hpp"
@@ -30,7 +31,11 @@ namespace Funke {
 
 			Transform2DComponent* tx = nullptr;
 			if (scene.TryGetComponent<Transform2DComponent>(entity, tx) && tx) {
-				out = AABB::FromTransform(*tx);
+				const auto* sprite = scene.GetRegistry().try_get<SpriteRendererComponent>(entity);
+				if (sprite && sprite->PixelsPerUnit > 0.f) {
+					const auto quad = ResolveSpriteQuad(*tx, *sprite);
+					out = AABB::Create(quad.Center, quad.Size * .5f, tx->GetRotationDegrees());
+				} else out = AABB::FromTransform(*tx);
 				has = true;
 			}
 
@@ -110,6 +115,7 @@ namespace Funke {
 		struct SpriteMask {
 			int W = 0;
 			int H = 0;
+			uint64_t Texture = 0, SliceEpoch = 0;
 			std::vector<uint8_t> Opaque; // row-major, baseUV space; 1 = opaque
 		};
 
@@ -168,19 +174,22 @@ namespace Funke {
 		// Returns the cached mask, building it on first use. nullptr → no usable mask
 		// this call (procedural/loading/transparent texture); caller uses the quad.
 		const SpriteMask* GetSpriteMask(const SpriteRendererComponent& sprite) {
-			if (static_cast<uint64_t>(sprite.TextureAssetId) == 0) return nullptr;
+			if (sprite.Video.Handle.IsValid() || static_cast<uint64_t>(sprite.TextureAssetId) == 0) return nullptr;
 
 			const SpriteMaskKey key{
 				static_cast<uint64_t>(sprite.TextureAssetId),
 				std::hash<std::string>{}(sprite.SpriteName) };
 
-			auto it = g_SpriteMaskCache.find(key);
-			if (it == g_SpriteMaskCache.end()) {
-				Texture2D* tex = TextureManager::GetTexture(sprite.TextureHandle);
-				if (!tex || !tex->IsValid()) return nullptr; // not ready — retry next click, don't cache
-				it = g_SpriteMaskCache.emplace(key, BuildSpriteMask(*tex, sprite)).first;
+			Texture2D* tex = TextureManager::GetTexture(sprite.TextureHandle);
+			if (!tex || !tex->IsValid()) return nullptr;
+			auto& mask = g_SpriteMaskCache[key];
+			const uint64_t epoch = sprite.SpriteName.empty() ? 0 : GetSpriteSliceEpoch();
+			if (mask.Texture != tex->GetHandle() || mask.SliceEpoch != epoch) {
+				mask = BuildSpriteMask(*tex, sprite);
+				mask.Texture = tex->GetHandle();
+				mask.SliceEpoch = epoch;
 			}
-			return it->second.W > 0 ? &it->second : nullptr;
+			return mask.W > 0 ? &mask : nullptr;
 		}
 
 		bool SampleMaskOpaque(const SpriteMask& mask, const Vec2& local) {
@@ -212,14 +221,19 @@ namespace Funke {
 
 			Vec2 local;
 			if (!WorldToQuadLocal(*tx, worldPoint, local)) return false;
+			const auto* sprite = reg.try_get<SpriteRendererComponent>(entity);
+			if (sprite && sprite->PixelsPerUnit > 0.f) {
+				const SpriteGeometry geometry = ResolveSpriteGeometry(*sprite);
+				if (geometry.Size.x <= 0.f || geometry.Size.y <= 0.f) return false;
+				local = (local - geometry.PivotOffset) / geometry.Size;
+			}
 			if (std::abs(local.x) > 0.5f || std::abs(local.y) > 0.5f) return false;
 
-			if (pixelPrecise) {
-				if (auto* sprite = reg.try_get<SpriteRendererComponent>(entity)) {
-					if (const SpriteMask* mask = GetSpriteMask(*sprite)) {
-						return SampleMaskOpaque(*mask, local);
-					}
-				}
+			if (pixelPrecise && sprite) {
+				// The cached alpha mask is in unflipped slice coordinates.
+				if (sprite->FlipX) local.x = -local.x;
+				if (sprite->FlipY) local.y = -local.y;
+				if (const SpriteMask* mask = GetSpriteMask(*sprite)) return SampleMaskOpaque(*mask, local);
 			}
 			return true; // oriented-quad hit (non-sprite, or sprite without a usable mask)
 		}

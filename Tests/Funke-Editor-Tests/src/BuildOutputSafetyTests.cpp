@@ -15,6 +15,13 @@ TEST_CASE("Game exports omit native script sources and their metadata") {
 		CHECK_FALSE(IsNativeScriptInput(path));
 }
 
+TEST_CASE("Game exports omit C# sources and their metadata") {
+	for (const auto* path : {"Scripts/Player.cs", "Mover.CS.meta", "Assets/UI/Menu.cs"})
+		CHECK(IsManagedScriptSource(path));
+	for (const auto* path : {"Player.scene", "Map.png.meta", "Game.csproj", "Notes.cs.txt", "Level.bolt"})
+		CHECK_FALSE(IsManagedScriptSource(path));
+}
+
 TEST_CASE("Game exports keep the runtime ScriptCore instead of the authoring copy") {
 	for (const bool debugSymbols : { false, true }) {
 		CHECK_FALSE(ShouldStageUserAssemblyArtifact("bin/Dist/Funke-ScriptCore.dll", debugSymbols));

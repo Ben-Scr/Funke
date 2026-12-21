@@ -15,37 +15,6 @@
 namespace Funke {
 	using namespace LauncherUI;
 
-	void LauncherLayer::BeginCreateProject() {
-		SaveProjectDefaults();
-		if (m_ActivePage != LauncherPage::NewProject) {
-			m_CreateReturnPage = m_ActivePage;
-		}
-		m_ActivePage = LauncherPage::NewProject;
-		// A creation started earlier keeps running when the user wanders off; show it again instead of resetting the form.
-		if (m_IsCreating) return;
-
-		m_CreateError.clear();
-		m_NewProjectTemplateSearch.clear();
-		m_FocusNewProjectName = true;
-		// Pre-fill the name so a one-click "Create" works — matches Unity Hub / Godot defaults.
-		std::snprintf(m_NewProjectName, sizeof(m_NewProjectName), "%s",
-			FNK_TR("launcher.create.default_project_name").c_str());
-		// Re-snap the location: the user may have changed the default in settings since OnAttach.
-		const std::string defaultLocation = m_Settings.DefaultProjectsLocation.empty()
-			? FunkeProject::GetDefaultProjectsDir()
-			: m_Settings.DefaultProjectsLocation;
-		std::snprintf(m_NewProjectLocation, sizeof(m_NewProjectLocation), "%s",
-			defaultLocation.c_str());
-
-		RefreshProjectTemplates();
-	}
-
-	void LauncherLayer::EndCreateProject() {
-		if (m_ActivePage == LauncherPage::NewProject) {
-			m_ActivePage = m_CreateReturnPage;
-		}
-	}
-
 	void LauncherLayer::RenderRenameProjectPopup() {
 		constexpr const char* k_RenameId = "###LauncherRenameProject";
 
@@ -90,18 +59,6 @@ namespace Funke {
 		EndDialog();
 	}
 
-
-	void LauncherLayer::RequestProjectDuplicate(const LauncherProjectEntry& entry) {
-		m_PendingDuplicateProject = entry;
-		m_DuplicateError.clear();
-		// Prefill "<Name> Copy" into the source's parent directory so the common
-		// case (a sibling copy) needs no edits.
-		const std::string suggested = entry.Name + " Copy";
-		std::snprintf(m_DuplicateNameBuffer, sizeof(m_DuplicateNameBuffer), "%s", suggested.c_str());
-		const std::filesystem::path parent = std::filesystem::path(entry.Path).parent_path();
-		std::snprintf(m_DuplicateLocationBuffer, sizeof(m_DuplicateLocationBuffer), "%s", parent.string().c_str());
-		m_OpenDuplicatePopup = true;
-	}
 
 	void LauncherLayer::RenderDuplicateProjectPopup() {
 		constexpr const char* k_DuplicateId = "###LauncherDuplicateProject";

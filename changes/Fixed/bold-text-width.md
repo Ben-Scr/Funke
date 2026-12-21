@@ -1,0 +1,1 @@
+- **Bold and italic labels no longer lose their last letter.** Content-sized Funke.UI text with the Bold or Italic style now makes room for the synthetic bold and the italic lean, so "Crate" no longer shows as "Crat".

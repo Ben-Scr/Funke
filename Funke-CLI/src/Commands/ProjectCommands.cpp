@@ -5,6 +5,10 @@
 #include "Build/GameBuilder.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectTooling.hpp"
+#include "Project/PackageAutoRebuild.hpp"
+#include "Core/PackageHost.hpp"
+#include "Core/Platform.hpp"
+#include "Utils/Hash.hpp"
 #include "Project/LauncherRegistry.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
@@ -217,6 +221,36 @@ namespace Funke::Cli {
 		return k_ExitOk;
 	}
 
+	namespace {
+		// Native packages must match the engine the runtime loads; a failed rebuild warns and the game runs without them.
+		void RebuildStalePackagesFor(const FunkeProject& project, const std::filesystem::path& runtimeDirectory) {
+			if (project.Packages.empty()) return;
+			std::string engineSha256;
+			std::string error;
+			const std::filesystem::path engine = runtimeDirectory / Platform::SharedLibraryFileName("Funke-Engine");
+			if (!std::filesystem::exists(engine) || !Hash::Sha256OfFile(engine, engineSha256, error)) {
+				PackageHostDetail::GetRunningEngineLibraryPath(&engineSha256, &error);
+			}
+			const std::string configuration = FunkeProject::GetActiveBuildConfiguration();
+			const PackageAutoRebuild::Inspection inspection = PackageAutoRebuild::Inspect(project, configuration, engineSha256);
+			if (inspection.Stale.empty()) return;
+			std::string names;
+			for (const std::string& name : inspection.Stale) names += (names.empty() ? "" : ", ") + name;
+			if (inspection.Blocked) {
+				Warn("packages " + names + " are out of date and their last automatic rebuild failed (log: " + inspection.LogPath
+					+ "); running without them. Fix the error, then run `funke package build --project \"" + project.RootDirectory + "\"`");
+				return;
+			}
+			Note("Rebuilding out-of-date packages: " + names + "...");
+			const PackageAutoRebuild::Result result = PackageAutoRebuild::Rebuild(project, configuration, engineSha256,
+				[](float progress, std::string_view stage) { NoteProgress(progress, stage); });
+			if (result.Succeeded) return;
+			std::string text = "package rebuild failed; running without " + names + " (log: " + result.LogPath + ")";
+			for (const std::string& line : result.Errors) text += "\n    " + line;
+			Warn(text);
+		}
+	}
+
 	int RunPlay(Args& args) {
 		std::string error;
 		FunkeProject* project = OpenProject(args, error);
@@ -242,6 +276,10 @@ namespace Funke::Cli {
 			return Fail("no scene named '" + *scene + "' under Assets/");
 		}
 
+		const std::filesystem::path runtime = FindSiblingExecutable("Funke-Runtime", "Funke-Runtime");
+		if (runtime.empty()) return Fail("Funke-Runtime was not found next to this tool");
+		if (!noCompile) RebuildStalePackagesFor(*project, runtime.parent_path());
+
 		if (!noCompile && project->HasModule(EngineModules::k_IdCSharp) && std::filesystem::exists(Path::FromUtf8(project->CsprojPath))) {
 			Note("Compiling scripts...");
 			std::string output;
@@ -251,8 +289,6 @@ namespace Funke::Cli {
 			}
 		}
 
-		const std::filesystem::path runtime = FindSiblingExecutable("Funke-Runtime", "Funke-Runtime");
-		if (runtime.empty()) return Fail("Funke-Runtime was not found next to this tool");
 		std::vector<std::string> command{ Path::ToUtf8(runtime), "--project=" + project->RootDirectory };
 		if (scene) command.push_back("--scene=" + *scene);
 		if (seconds) command.push_back("--quit-after=" + *seconds);

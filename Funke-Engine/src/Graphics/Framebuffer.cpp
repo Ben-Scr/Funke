@@ -3,6 +3,7 @@
 
 #include "Core/Log.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
+#include "Graphics/TextureManager.hpp"
 
 #include <webgpu/webgpu_cpp.h>
 
@@ -91,6 +92,7 @@ namespace Funke {
 			out.Height      = fb->Height;
 			out.SampleCount = fb->SampleCount;
 			out.Valid       = true;
+			if (fb->SampleCount <= 1) out.ColorTexture = fb->ColorTexture;
 			return out;
 		}
 
@@ -153,6 +155,21 @@ namespace Funke {
 		const GpuFramebuffer* fb = TryLookupFb(m_BackendId);
 		if (!fb || !fb->ColorTexture || fb->SampleCount > 1) return false;
 		return WebGPUBackend::ReadTextureRGBA8(fb->ColorTexture, fb->ColorFormat, fb->Width, fb->Height, outRgba);
+	}
+
+	bool Framebuffer::CopyToRuntimeTexture(uint64_t textureId) const {
+		const GpuFramebuffer* fb = TryLookupFb(m_BackendId);
+		if (!fb || !fb->ColorTexture || fb->SampleCount != 1 || fb->ColorFormat != wgpu::TextureFormat::RGBA8Unorm) return false;
+		const Texture2D* texture = TextureManager::GetTexture(TextureManager::GetRuntimeTextureHandle(textureId));
+		if (!texture || texture->GetWidth() != fb->Width || texture->GetHeight() != fb->Height) return false;
+		wgpu::TexelCopyTextureInfo from{}, to{};
+		from.texture = fb->ColorTexture;
+		to.texture = WebGPUBackend::LookupTexture2DTexture(texture->GetHandle());
+		auto encoder = WebGPUBackend::GetFrameEncoder();
+		if (!to.texture || !encoder) return false;
+		const wgpu::Extent3D size{ fb->Width, fb->Height, 1 };
+		encoder.CopyTextureToTexture(&from, &to, &size);
+		return true;
 	}
 
 	bool Framebuffer::Recreate(int width, int height,

@@ -13,7 +13,7 @@ namespace Funke {
 			bool Missing;
 		};
 
-		void Scan(const std::filesystem::path& directory);
+		bool Scan(const std::filesystem::path& directory);
 		const std::vector<std::filesystem::path>& Files() const { return m_Files; }
 		const std::vector<std::string>& Diagnostics() const { return m_Diagnostics; }
 		size_t DiskKeyCount() const { return m_Keys.size(); }

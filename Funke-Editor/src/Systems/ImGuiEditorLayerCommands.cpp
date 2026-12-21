@@ -520,109 +520,124 @@ namespace Funke {
 		ImGui::EndChild();
 	}
 
-	static bool IconButton(const char* id, const char* iconName, float iconSize, const ImVec2& btnSize, bool accent = false) {
-		if (accent) EditorUI::PushButtonColors(EditorUI::ButtonVariant::Primary);
-		const ImVec4 tint = accent ? ImVec4(1, 1, 1, 1) : ImGui::GetStyleColorVec4(ImGuiCol_Text);
-		uint64_t tex = EditorIcons::Get(iconName, (int)iconSize);
-		const bool clicked = tex
-			? ImGui::ImageButton(id, (ImTextureID)(intptr_t)tex, btnSize, ImVec2(0, 1), ImVec2(1, 0), ImVec4(0, 0, 0, 0), tint)
-			: ImGui::Button(id + 2);
-		if (accent) EditorUI::PopButtonColors(EditorUI::ButtonVariant::Primary);
+	enum class SegmentFill : uint8_t { Normal, Accent };
+
+	// Filled rect with one radius for the left corners and one for the right.
+	static void FillRectSideRadii(ImDrawList* dl, const ImVec2& min, const ImVec2& max, float left, float right, ImU32 col) {
+		const float limit = std::min(max.x - min.x, max.y - min.y) * 0.5f;
+		left = std::min(left, limit);
+		right = std::min(right, limit);
+		dl->PathArcToFast(ImVec2(min.x + left, min.y + left), left, 6, 9);
+		dl->PathArcToFast(ImVec2(max.x - right, min.y + right), right, 9, 12);
+		dl->PathArcToFast(ImVec2(max.x - right, max.y - right), right, 0, 3);
+		dl->PathArcToFast(ImVec2(min.x + left, max.y - left), left, 3, 6);
+		dl->PathFillConvex(col);
+	}
+
+	// One segment of the play toolbar control, with separate corner radii per side so only the group's ends are fully round.
+	static bool SegmentButton(const char* id, const char* iconName, float iconPx, float drawIconSize,
+		const ImVec2& size, float leftRadius, float rightRadius, SegmentFill fill) {
+		const bool clicked = ImGui::InvisibleButton(id, size);
+		const bool held = ImGui::IsItemActive();
+		const bool hovered = ImGui::IsItemHovered();
+
+		ImVec4 bg;
+		ImVec4 tint;
+		if (fill == SegmentFill::Accent) {
+			const ImVec4 a = EditorTheme::Colors::PlayModeAccent();
+			const float k = held ? 0.88f : (hovered ? 1.1f : 1.0f);
+			bg = ImVec4(std::min(1.0f, a.x * k), std::min(1.0f, a.y * k), std::min(1.0f, a.z * k), a.w);
+			tint = ImVec4(1, 1, 1, 1);
+		}
+		else {
+			bg = ImGui::GetStyleColorVec4(held ? ImGuiCol_ButtonActive : (hovered ? ImGuiCol_ButtonHovered : ImGuiCol_Button));
+			tint = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+		}
+
+		ImDrawList* dl = ImGui::GetWindowDrawList();
+		const ImVec2 min = ImGui::GetItemRectMin();
+		const ImVec2 max = ImGui::GetItemRectMax();
+		FillRectSideRadii(dl, min, max, leftRadius, rightRadius, ImGui::GetColorU32(bg));
+		const ImVec2 iconMin(std::round((min.x + max.x - drawIconSize) * 0.5f), std::round((min.y + max.y - drawIconSize) * 0.5f));
+		if (const uint64_t tex = EditorIcons::Get(iconName, (int)iconPx)) {
+			dl->AddImage((ImTextureID)(intptr_t)tex, iconMin, ImVec2(iconMin.x + drawIconSize, iconMin.y + drawIconSize),
+				ImVec2(0, 1), ImVec2(1, 0), ImGui::GetColorU32(tint));
+		}
+		else {
+			const char* label = id + 2;
+			const ImVec2 ts = ImGui::CalcTextSize(label);
+			dl->AddText(ImVec2((min.x + max.x - ts.x) * 0.5f, (min.y + max.y - ts.y) * 0.5f), ImGui::GetColorU32(tint), label);
+		}
 		return clicked;
 	}
 
 	void ImGuiEditorLayer::RenderToolbar() {
 		const float frameH = ImGui::GetFrameHeight();
 		const float iconSize = std::round(ImGui::GetFontSize() * 0.9f);
-		const ImVec2 btnSize(iconSize, iconSize);
 		const bool isPlaying = Application::GetIsPlaying();
 		const bool isPaused = ApplicationEditorAccess::IsPlaymodePaused();
 
-		// Frame-height buttons centred in the toolbar row: edit mode shows Play + Standalone, play mode four.
-		const ImVec2 framePad(std::round(ImGui::GetFontSize() * 0.8f), std::max(0.0f, (frameH - iconSize) * 0.5f));
-		const float buttonW = iconSize + framePad.x * 2.0f;
+		// Play / Pause / Step / Launch Standalone form one segmented control centred in the toolbar row:
+		// the group's ends carry the full frame rounding, the inner edges a small one.
+		// In playmode Play becomes a blue Stop; Pause turns blue while paused.
+		const ImVec2 segSize(std::round(frameH * 1.4f), frameH);
 		const float gap = 2.0f;
-		const int buttonCount = isPlaying ? 4 : 2;
-		const float font = ImGui::GetFontSize();
-		const float playWidth = ImGui::CalcTextSize("Play").x + font * 1.4f + framePad.x * 2.0f;
-		const float groupW = (isPlaying ? buttonW : playWidth) + (buttonW + gap) * (buttonCount - 1);
+		const float outer = ImGui::GetStyle().FrameRounding;
+		const float inner = std::min(outer, std::max(1.0f, std::round(outer * 0.25f)));
+		const float groupW = segSize.x * 4.0f + gap * 3.0f;
 		ImGui::SameLine();
 		const float centeredX = (ImGui::GetWindowWidth() - groupW) * 0.5f;
 		if (centeredX > ImGui::GetCursorPosX()) {
 			ImGui::SetCursorPosX(centeredX);
 		}
-
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, framePad);
-		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ImGui::GetStyle().FrameRounding);
 		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, ImGui::GetStyle().ItemSpacing.y));
-		ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
 
-		if (!isPlaying) {
-			const bool playButtonDisabled = m_PlayModeRecompilePending;
-			if (playButtonDisabled) {
-				ImGui::BeginDisabled();
-			}
-			if (EditorUI::IconTextButton("play", "Play", EditorUI::ButtonVariant::Primary, ImVec2(playWidth, frameH))) {
-				Scene* active = SceneManager::GetActiveScene();
-				if (active) {
-					BeginPlayModeRequest(*active);
-				}
-			}
-			if (playButtonDisabled) {
-				ImGui::EndDisabled();
-			}
-			if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-				EditorRuntime::ShowTooltip("Play (Enter playmode)");
-			}
-		}
-		else {
-			if (IconButton("##Stop", "stop", iconSize, btnSize, /*accent=*/true)) {
+		const bool playButtonDisabled = !isPlaying && m_PlayModeRecompilePending;
+		if (playButtonDisabled) ImGui::BeginDisabled();
+		if (SegmentButton("##Play", isPlaying ? "stop" : "play", iconSize, iconSize, segSize, outer, inner,
+			isPlaying ? SegmentFill::Accent : SegmentFill::Normal)) {
+			if (isPlaying) {
 				RequestPlayModeStop();
 			}
-			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Stop (exit playmode)");
-
-			ImGui::SameLine();
-			if (isPaused) {
-				if (IconButton("##Continue", "play", iconSize, btnSize)) {
-					SetPlayModePaused(false);
-				}
-				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Continue");
+			else if (Scene* active = SceneManager::GetActiveScene()) {
+				BeginPlayModeRequest(*active);
 			}
-			else {
-				if (IconButton("##Pause", "pause", iconSize, btnSize)) {
-					SetPlayModePaused(true);
-				}
-				if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Pause");
-			}
-
-			ImGui::SameLine();
-			if (IconButton("##Step", "step_forward", iconSize, btnSize)) {
-				ApplicationEditorAccess::SetPlaymodePaused(false);
-				m_StepFrames = 2;
-			}
-			if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Step (advance one frame)");
 		}
+		if (playButtonDisabled) ImGui::EndDisabled();
+		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+			EditorRuntime::ShowTooltip(isPlaying ? "Stop (exit playmode)" : "Play (enter playmode)");
+		}
+
+		ImGui::SameLine();
+		if (!isPlaying) ImGui::BeginDisabled();
+		if (SegmentButton("##Pause", "pause", iconSize, iconSize, segSize, inner, inner,
+			isPaused && isPlaying ? SegmentFill::Accent : SegmentFill::Normal)) {
+			SetPlayModePaused(!isPaused);
+		}
+		if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip(isPaused ? "Continue" : "Pause");
+
+		ImGui::SameLine();
+		if (SegmentButton("##Step", "step_forward", iconSize, iconSize, segSize, inner, inner, SegmentFill::Normal)) {
+			ApplicationEditorAccess::SetPlaymodePaused(false);
+			m_StepFrames = 2;
+		}
+		if (ImGui::IsItemHovered()) EditorRuntime::ShowTooltip("Step (advance one frame)");
+		if (!isPlaying) ImGui::EndDisabled();
 
 		// Disabled mid-build to avoid racing the file-copy step that touches the runtime binary.
 		ImGui::SameLine();
 		const bool standaloneDisabled = (m_BuildState > 0) || (m_ReserializeState > 0)
 			|| !ProjectManager::GetCurrentProject();
 		if (standaloneDisabled) ImGui::BeginDisabled();
-		// The window + arrow needs more room than the solid play/stop glyphs at normal text zoom.
-		// Spend the existing padding on the image, keeping the same button bounds and group alignment.
+		// The window + arrow needs more room than the solid play/stop glyphs; the 32px raster avoids the crowded 16px one.
 		const float standaloneIconSize = std::max(iconSize, std::min(24.0f, frameH - 4.0f));
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-			ImVec2((buttonW - standaloneIconSize) * 0.5f, (frameH - standaloneIconSize) * 0.5f));
-		// Avoid the crowded 16px raster even when the displayed icon is smaller than 32px.
-		if (IconButton("##LaunchStandalone", "launch_standalone", std::max(32.0f, standaloneIconSize),
-			ImVec2(standaloneIconSize, standaloneIconSize))) {
+		if (SegmentButton("##LaunchStandalone", "launch_standalone", std::max(32.0f, standaloneIconSize), standaloneIconSize,
+			segSize, inner, outer, SegmentFill::Normal)) {
 			LaunchStandalone();
 		}
-		ImGui::PopStyleVar();
 		if (standaloneDisabled) ImGui::EndDisabled();
 
-		ImGui::PopStyleColor();
-		ImGui::PopStyleVar(3);
+		ImGui::PopStyleVar();
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
 			if (m_BuildState > 0)
 				EditorRuntime::ShowTooltip("Launch Standalone (disabled — build in progress)");
@@ -634,14 +649,6 @@ namespace Funke {
 				EditorRuntime::ShowTooltip(
 					"Launches the game in\n"
 					"a separate window.");
-		}
-		// Show the paused state beside the buttons, aligned to their vertical center.
-		if (isPlaying && isPaused) {
-			ImGui::SameLine(0.0f, 10.0f);
-			ImGui::AlignTextToFramePadding();
-			ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::Colors::Highlight());
-			ImGui::TextUnformatted("Paused");
-			ImGui::PopStyleColor();
 		}
 		if (m_PlayModeRecompilePending) {
 			ImGui::SameLine(0.0f, 10.0f);

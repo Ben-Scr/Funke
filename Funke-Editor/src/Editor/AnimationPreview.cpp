@@ -1,3 +1,4 @@
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Editor/AnimationPreview.hpp"
 
 #include "Animation/AnimationClip.hpp"
@@ -81,7 +82,55 @@ namespace Funke {
 		m_ClipRequested = scene != nullptr && clipGuid != 0;
 	}
 
+	void AnimationPreview::SetStatePose(Scene* scene, EntityHandle owner, uint64_t controller, size_t layer, int state, float seconds) {
+		if (m_Pose.Owner != scene || m_Pose.EntityId != owner || m_Pose.Controller != controller) m_StateRuntime.reset();
+		m_Pose = { scene, owner, controller, layer, state, seconds };
+		m_StateRequested = true;
+	}
+
+	void AnimationPreview::ApplyStatePreview(Scene& scene) {
+		auto& registry = scene.GetRegistry();
+		if (m_Pose.Owner != &scene || !registry.valid(m_Pose.EntityId)) return;
+		const auto* animator = registry.try_get<AnimatorComponent>(m_Pose.EntityId);
+		if (!animator || animator->Controller != m_Pose.Controller) return;
+		if (!m_StateRuntime) m_StateRuntime = std::make_unique<AnimatorRuntime>();
+		auto& runtime = *m_StateRuntime;
+		if (!runtime.Sync(*animator)) return;
+		auto owner = scene.GetEntity(m_Pose.EntityId);
+		// Resolve model clip lengths and blend weights without advancing time, dispatching events or writing a pose.
+		runtime.Update(scene, owner, 0.f, false, false);
+		auto* machine = runtime.GetLayerMachine(m_Pose.Layer);
+		const auto clips = runtime.GetLayerClipInfos(m_Pose.Layer);
+		if (!machine || size_t(m_Pose.State) >= clips.size()) return;
+		const auto& clip = clips[size_t(m_Pose.State)];
+		float progress = clip.Length > 0 ? m_Pose.Seconds * clip.TimeScale / clip.Length : 0;
+		progress = clip.Loop ? progress - std::floor(progress) : std::clamp(progress, 0.f, 1.f);
+		if (!machine->Play(m_Pose.State, progress, clips)) return;
+		runtime.EnsureBindings(scene, owner);
+		CaptureTargets(scene, runtime.GetTargets());
+#if FUNKE_WITH_3D
+		const auto rig = runtime.GetRig();
+		if (registry.valid(rig)) {
+			if (auto* mesh = registry.try_get<SkinnedMeshRendererComponent>(rig)) {
+				m_RestoreRig = [rig, driver = mesh->DrivenBy, pose = mesh->AnimatorPose, valid = mesh->AnimatorPoseValid](Scene& scene) {
+					if (!scene.IsValid(rig)) return;
+					if (auto* target = scene.GetRegistry().try_get<SkinnedMeshRendererComponent>(rig)) {
+						target->DrivenBy = driver;
+						target->AnimatorPose = pose;
+						target->AnimatorPoseValid = valid;
+					}
+				};
+			}
+		}
+#endif
+		runtime.Apply(scene, owner);
+	}
+
 	void AnimationPreview::Reset() {
+		m_StateRuntime.reset();
+		m_StateRequested = false;
+		m_Pose = {};
+		m_RestoreRig = {};
 		m_EditModeRuntimes.clear();
 		m_ClipRuntime.reset();
 		m_ClipRuntimeGuid = 0;
@@ -149,6 +198,9 @@ namespace Funke {
 		m_Written.clear();
 		m_WrittenByEntity.clear();
 		m_Watched.clear();
+		const bool stateRequested = m_StateRequested;
+		m_StateRequested = false;
+		if (!stateRequested) m_StateRuntime.reset();
 		const bool clipRequested = m_ClipRequested;
 		m_ClipRequested = false;
 		if (!scene || Application::GetIsPlaying()) {
@@ -163,6 +215,7 @@ namespace Funke {
 		m_FrameRegistryGeneration = SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration();
 
 		ApplyEditModeAnimators(*scene);
+		if (stateRequested && !clipRequested) ApplyStatePreview(*scene);
 		if (clipRequested && m_ClipScene == scene) {
 			ApplyClipPose(*scene);
 		}
@@ -187,6 +240,10 @@ namespace Funke {
 
 	void AnimationPreview::EndFrame() {
 		if (!m_Scene) return;
+		if (m_RestoreRig) {
+			m_RestoreRig(*m_Scene);
+			m_RestoreRig = {};
+		}
 		// Recording retains descriptor pointers too. A reload between the two frame phases invalidates them.
 		if (m_FrameRegistryGeneration != SceneManager::GetComponentRegistryOrBuiltIn().GetGeneration()) {
 			Reset();

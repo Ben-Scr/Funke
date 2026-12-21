@@ -18,6 +18,14 @@ namespace Funke {
 		void Open(const std::string& path);
 		void Close();
 		void Render();
+		// Shared detached scene, camera and render pass. An empty status means the asset is ready.
+		std::string Prepare();
+		bool RenderTarget(float width, float height, EditorCamera3DSettings settings, Color clear);
+		Framebuffer& Target() { return m_Target; }
+		void Navigate(float delta, const EditorCamera3D::Input& input) { m_Camera.Update(delta, input); }
+		void Reframe() { m_FramePending = true; }
+		const std::string& PathName() const { return m_Path; }
+		bool IsMaterial() const { return m_IsMaterial; }
 		bool IsOpen() const { return !m_Path.empty(); }
 		bool IsFocused() const { return IsOpen() && m_Focused; }
 

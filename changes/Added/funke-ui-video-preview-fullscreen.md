@@ -1,0 +1,1 @@
+- Funke.UI `VideoView` shows the frame and time under the pointer above its seek bar and has a fullscreen button; `canvas.TryGetPointer` reports where the pointer is.

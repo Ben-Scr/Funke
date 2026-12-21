@@ -125,6 +125,9 @@ namespace Funke {
             static bool UpdateRuntimeTexture(uint64_t runtimeUuid, const uint8_t* rgba, size_t byteCount);
             // Frees the slot + drops the synthetic UUID mapping. Idempotent.
             static void DestroyRuntimeTexture(uint64_t runtimeUuid);
+            // New cleared storage under the same UUID; holders of the old handle see it go stale and re-resolve.
+            static bool ResizeRuntimeTexture(uint64_t runtimeUuid, int width, int height);
+            static TextureHandle GetRuntimeTextureHandle(uint64_t runtimeUuid);
             // True when the UUID is in the reserved runtime range (lets the
             // asset layer skip file-path resolution for these).
             static bool IsRuntimeTextureUUID(uint64_t uuid);

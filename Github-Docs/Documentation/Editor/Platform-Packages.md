@@ -150,14 +150,33 @@ The output is a folder with `index.html`. Serve it through `http://localhost` fo
 | `emsdk` | Emscripten SDK for games without C#. |
 | `dotnetSdk` | .NET 11 SDK with `wasm-tools` for games with C#. |
 | `debugSymbols` | `true` keeps DWARF debug information for browser debugging; the `.wasm` grows roughly tenfold. Function names in stack traces are kept either way. |
+| `trimDotnet` | C# games. On by default: the .NET library is trimmed to what the game's assemblies use. `false` ships the whole library (about 20 MB more). |
+| `optimizeSize` | `true` compiles the engine with `-Os` instead of `-O3`. The engine `.wasm` becomes about 16 % smaller (UI showcase: 14.5 MB to 12.2 MB, 3.0 MB to 2.7 MB with Brotli), and engine code runs somewhat slower. The first export with this option builds the engine once more into its own cache. |
+| `precompress` | C# games. `true` writes `.br` and `.gz` copies next to every `_framework` file, for servers that serve precompressed files (nginx `gzip_static`/`brotli_static`, IIS, ASP.NET static files). It adds about two minutes to the export, and the browser only gets the smaller download if the server is set up for it. |
+
+### Download size of C# games
+
+Development and release exports of C# games trim the .NET library. Script, package and `Funke-ScriptCore` assemblies are kept whole, so reflection over your scripts, their saved fields and `SaveData`/`JsonSerializer` of your own types work as before. Only .NET library code that none of those assemblies references is removed. Code that finds .NET library types or members by name at runtime, for example `Type.GetType("System.Xml.XmlDocument")` or reflection over the private members of a .NET type, may fail in a trimmed build. Reference such types directly in code, or set `trimDotnet` to `false`.
+
+Measured on the UI showcase (Funke.UI, `_framework` folder):
+
+| | Files | Size | gzip | Brotli |
+|---|---|---|---|---|
+| Before (whole .NET library) | 189 | 40.1 MB | 13.7 MB | 10.5 MB |
+| Trimmed (default) | 38 | 20.0 MB | 6.2 MB | 4.7 MB |
+| Trimmed + `optimizeSize` | 38 | 17.7 MB | 5.6 MB | 4.3 MB |
+
+Of the remaining size, `dotnet.native.wasm` (the engine, SDL, the Mono runtime and native package code) is 14.5 MB, and the managed assemblies are about 5 MB. The engine part of the `.wasm` cannot be trimmed this way. Serve `.wasm` and `.js` files compressed: a host that applies gzip or Brotli on the fly cuts the download to about a third.
 
 Things to know about Web builds:
 
 - `PlayerPrefs`, `SaveData` and other files in `Application.PersistentDataPath` are stored in the browser's IndexedDB for the site, so they survive reloads. Clearing the site data in the browser deletes them.
 - `Application.Quit` stops the game and shows a message; a browser tab cannot close itself.
 - A frame-rate cap (`Application.TargetFrameRate`) applies when VSync is off, as on desktop, but cannot exceed the display's refresh rate.
-- A C# game currently ships the complete .NET class library (about 30 MB before compression); a web server that compresses `.wasm` files with gzip or Brotli cuts that considerably.
+- A C# game ships only the parts of the .NET library it uses; see [Download size of C# games](#download-size-of-c-games).
 - C# Web exports split runtime content files larger than 128 MiB into download parts under `game/__funke_parts/`. The loader reconstructs the original files using `funke-content.json` before starting the engine; asset bundle compression stays unchanged. This avoids itch.io's 200 MB limit per extracted file. Upload a ZIP with `index.html` at its root, and still check the host's total-size, file-count and path-length limits. Native-only Web exports do not use this content loader.
+- While a text field is edited, a hidden text area holds the page's focus, so IME composition, pasted text (Ctrl+V), emoji pickers and phone on-screen keyboards reach the field. Copying (Ctrl+C, `Application.ClipboardString`) also writes to the system clipboard; reading it only sees text pasted into the game. On phones the keyboard opens when the field is tapped.
+- `VideoPlayer` uses the browser's `<video>` element; see [Video files](../Scripting/Scripting.md).
 - The game runs on the browser's frame loop and has no threads; the job system runs jobs one after another.
 - `LoadSceneAsync`, `PreloadSceneAsync` and `AssetManager.LoadAsync` work without threads: the preparation that runs on workers elsewhere runs on the main thread, one scene file, one batch of prefabs or one asset decode per frame. The frame loop keeps running between those steps, progress and cancellation work as on desktop, and a failed load leaves the loaded scenes untouched. A single large file or image still blocks for its own parse or decode time.
 

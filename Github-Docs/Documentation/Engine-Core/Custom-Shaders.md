@@ -11,6 +11,7 @@ A shader is a `.wgsl` file in `Assets/`. A `.material` asset picks it and stores
 | `UI` | Image | **Material** slot of the Image (same inputs as `Sprite2D`) |
 | `PostProcess` | Post Processing (Camera 2D or Camera 3D) | **Custom Effects → Add Effect** of the camera's Post Processing component |
 | `Skybox` | Camera 3D background | **Skybox Material** of the Camera 3D (see [Skybox](#skybox)) |
+| `Compute` | Scripts (`ComputeShader.Dispatch`) | no material: loaded by a script (see [Compute shaders](#compute-shaders)) |
 
 ## Quick start: animated water
 
@@ -69,11 +70,13 @@ Directives are `//` comments that start with `@`, so the file stays plain WGSL. 
 | Directive | Values | Default |
 |---|---|---|
 | `// @name <text>` | Any text, shown in the Inspector | file name |
-| `// @target <target>` | `Mesh3D`, `Sprite2D`, `UI`, `PostProcess`, `Skybox` | `Mesh3D` |
+| `// @target <target>` | `Mesh3D`, `Sprite2D`, `UI`, `PostProcess`, `Skybox`, `Compute` | `Mesh3D` |
 | `// @blend <mode>` | `Opaque`, `Alpha`, `Additive` | `Opaque` for Mesh3D, `Alpha` for Sprite2D/UI |
 | `// @cull <mode>` | `Back`, `Front`, `None` | `Back` for Mesh3D, `None` otherwise |
 | `// @depthWrite <bool>` | `true`, `false` | `true` for Opaque, `false` otherwise |
 | `// @displacement <distance>` | farthest `fn vertex` moves a vertex, in local units | `0` |
+| `// @sceneInputs` | Mesh3D with `@blend Alpha`/`Additive` only: read the scene behind ([Reading the scene behind](#reading-the-scene-behind-sceneinputs)) | off |
+| `// @reflection` | Mesh3D only: read the camera's planar reflection ([Planar reflection](#planar-reflection-reflection)) | off |
 | `// @property ...` | see below | — |
 
 A Mesh3D shader with `@blend Alpha` or `Additive` is drawn with the transparent meshes: after the opaque ones, sorted back to front. Its alpha comes from `SurfaceOutput.alpha`. An unknown directive is a warning, so ordinary comments such as `// @todo` don't break a shader.
@@ -90,6 +93,8 @@ A Mesh3D shader with `@blend Alpha` or `Additive` is drawn with the transparent 
 | `vec2`, `vec3`, `vec4` | `vec2<f32>` … `vec4<f32>` | `(1, 2)` or a single number for every component | vector field |
 | `color` | `vec4<f32>` | `(r, g, b[, a])` or `#RRGGBB[AA]` | color picker |
 | `texture` | `texture_2d<f32>` named `<name>`, plus a sampler `<name>Sampler` | `white`, `black`, `gray` or `normal` | texture picker |
+| `storageTexture <format> [access]` | Mesh3D: `texture_2d<f32>` + `<name>Sampler`; Compute: `texture_storage_2d<format, access>` | — (a script assigns a `RenderTexture`) | read-only note |
+| `buffer <wgsl type> [access]` | `array<type>` in `var<storage, read>` (Mesh3D) or `var<storage, access>` (Compute) | — (a script assigns a `ComputeBuffer`) | read-only note |
 
 Values are read in WGSL as `material.speed`, `material.deep` and so on. Textures are sampled with `textureSample(noise, noiseSampler, uv)`. A texture uses its own import settings (filter, wrap); while the material assigns none, the default from the declaration is used. Colors are sRGB, like every other color in the editor. `range` clamps the value both in the Inspector and at runtime. A shader can have up to 6 texture properties. Property names must be valid WGSL identifiers, must not start with `fnk_`, and must not repeat a name the template uses (`globals`, `material`, `surface`, …).
 
@@ -99,7 +104,7 @@ The six-property layout limit applies to every target. Before GPU compilation th
 
 | Target | Reserved textures | Reserved samplers |
 |---|---:|---:|
-| Mesh3D | 2 (directional and point/spot shadow maps) | 1 |
+| Mesh3D | 6 (directional and point/spot shadow maps, ambient occlusion, indirect light, environment specular and irradiance cubes) | 2 |
 | Sprite2D / UI | 2 (image and mask) | 2 |
 | PostProcess | 4 (screen, two depth representations, shadow) | 2 |
 | Skybox | 0 | 0 |
@@ -120,7 +125,7 @@ An over-budget property reports its name, source line, target and available budg
 }
 ```
 
-A number is a `float`, an array of 2–4 numbers a `vec`, an `{r,g,b,a}` object a `color`, a string a texture GUID. A material without `"shader"` (or `"0"`) uses the standard PBR shader and its usual fields.
+A number is a `float`, an array of 2–4 numbers a `vec`, an `{r,g,b,a}` object a `color`, a string a texture GUID. `storageTexture` and `buffer` values are runtime objects and are never written to the file. A material without `"shader"` (or `"0"`) uses the standard PBR shader and its usual fields.
 
 The whole file format, including the standard PBR fields, is described by a JSON Schema: `funke schema material` ([material.schema.json](../../../Funke-CLI/schemas/material.schema.json)).
 
@@ -154,6 +159,9 @@ struct SurfaceInput {
 	screenUV: vec2<f32>,
 	color: vec4<f32>,           // the Mesh Renderer's Color
 	frontFacing: bool,
+	ambientOcclusion: f32,      // screen-space ambient occlusion here, 0 = fully occluded; 1 when the project's AO is off
+	indirectDiffuse: vec3<f32>, // linear light bounced here from lit surfaces on screen; diffuse light = albedo * this.
+	                            // 0 when the project's Indirect Light is off
 };
 
 struct SurfaceOutput {
@@ -167,7 +175,23 @@ struct SurfaceOutput {
 };
 ```
 
-The result is lit like the standard material: every directional, point and spot light, the shadow of the main directional light and of point/spot lights with Cast Shadows, sky ambient, exposure, tone mapping and the camera's distance fog. Set the material's `"fog": false` for surfaces that fade on their own (clouds, a sky dome).
+The result is lit like the standard material: every directional, point and spot light, the shadow of the main directional light and of point/spot lights with Cast Shadows, sky ambient, exposure, tone mapping and the camera's distance fog. With [Ambient Occlusion](3D.md#ambient-occlusion) on, the ambient and sky light are scaled by `in.ambientOcclusion` like the standard material's; an `unlit` surface or your own lighting can use the value directly, for example `out.emissive *= in.ambientOcclusion`. Opaque shaders take part in the occlusion prepass through their own `fn vertex`; blended ones (`@blend Alpha`/`Additive`) do not and get 1. Light you add as `emissive` is not occluded unless you multiply it by `in.ambientOcclusion` yourself. Set the material's `"fog": false` for surfaces that fade on their own (clouds, a sky dome).
+
+With [Indirect Light](3D.md#indirect-light) on, the template adds `linear(baseColor) × (1 − metallic) × in.indirectDiffuse` to lit surfaces, exactly as for the standard material; nothing to do in `surface`. Shaders with their own lighting (`unlit`, a hand-made bounce in `emissive`) can use the value themselves, for example `out.emissive += srgbToLinear(color) * in.indirectDiffuse` in an unlit sand shader. Opaque shaders bounce light through the prepass like for ambient occlusion; blended ones neither bounce nor receive it (they get 0).
+
+With the camera's [Environment Lighting](3D.md#environment-lighting) on, the ambient and reflected light come from the prefiltered environment, exactly as for the standard material. Shaders that light by hand (water, an unlit reflective surface) can read the environment directly; both helpers are safe in branches and in `fn vertex`:
+
+| Helper | Returns |
+|---|---|
+| `sampleEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32>` | Linear radiance arriving from the world-space `direction`, blurred like a GGX lobe of `roughness` (0 = mirror, 1 = fully rough). Times the camera's Environment Intensity, turned by its Environment Rotation. |
+| `environmentIrradiance(normal: vec3<f32>) -> vec3<f32>` | Cosine-weighted mean radiance over the hemisphere around `normal` (linear): diffuse light is `albedo * environmentIrradiance(n)`. |
+
+Both are linear and not tone mapped: put them into `emissive`, or through `linearToSrgb` into `baseColor` of an `unlit` surface. Without Environment Lighting they return the camera's sky gradient (Sky Top / Horizon / Ground, linear) in that direction, so a shader can call them unconditionally. A reflection for water:
+
+```wgsl
+let r = reflect(-in.viewDirection, n);
+out.emissive = sampleEnvironment(r, 0.05) * fresnel;
+```
 
 **Atlases and MSAA 4x.** With [MSAA 4x](Graphics-Settings.md#anti-aliasing) a pixel on a triangle's edge is shaded at its center, which can lie just outside the triangle, so `uv` runs a little past the edge there. A shader that derives an atlas tile from `uv` with `floor()` then picks the neighbouring tile on those pixels and draws dotted seams along the edges. Keep each face's UVs a few texels inside its tile (padded atlas cells) so the tile pick has a margin. Sampling a texture needs nothing extra: texels inside a surface stay exactly as without anti-aliasing.
 
@@ -187,6 +211,80 @@ fn vertex(v: VertexData) -> VertexData
 ```
 
 The shadow moves with the vertex offset: the shadow pass runs `fn vertex` too. Built-in primitives are coarse (a Plane is two triangles), so use a subdivided custom mesh for waves you want to see.
+
+#### Reading the scene behind (@sceneInputs)
+
+Water, glass, ice and heat haze need what lies behind them: refraction bends it, depth fades it. Add `// @sceneInputs` to a blended Mesh3D shader and its `fn surface` can call:
+
+| Helper | Returns |
+|---|---|
+| `sampleSceneColor(uv: vec2<f32>) -> vec3<f32>` | The scene behind at `uv` (pass `in.screenUV`, plus an offset for refraction): display (sRGB) colour after tone mapping, like a PostProcess shader's `screenColor`. Use `srgbToLinear` before mixing it into `emissive`. Safe in branches. |
+| `sampleSceneDepth(uv: vec2<f32>) -> f32` | Raw depth of the opaque scene, 0 near and 1 far; 1 where nothing was drawn. With MSAA the nearest sample. |
+| `sceneWorldPosition(uv: vec2<f32>, depth: f32) -> vec3<f32>` | The world position seen at `uv` with that depth: compare it with `in.worldPosition` for the thickness of water in front of the ground. |
+| `sceneDepthDifference(uv: vec2<f32>, fragmentWorldPosition: vec3<f32>) -> f32` | Metres from this fragment to the scene surface behind it along the view ray (pass `in.worldPosition`): depth fade, shore foam, soft intersections. `1e6` where nothing is behind. |
+| `hasSceneInputs() -> bool` | `false` when the scene could not be captured (see below); the helpers then return black and depth 1. |
+
+```wgsl
+// @name Clear Water
+// @target Mesh3D
+// @blend Alpha
+// @sceneInputs
+
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+	var out = defaultSurface(in);
+	let n = normalize(in.worldNormal);
+	let behind = srgbToLinear(sampleSceneColor(in.screenUV + n.xz * 0.03));
+	let ground = sceneWorldPosition(in.screenUV, sampleSceneDepth(in.screenUV));
+	let depth = max(in.worldPosition.y - ground.y, 0.0);
+	let t = exp(-vec3<f32>(0.45, 0.1, 0.08) * depth);
+	out.unlit = true;
+	out.baseColor = vec3<f32>(0.0);
+	out.emissive = behind * t + vec3<f32>(0.0, 0.05, 0.06) * (1.0 - t);
+	out.alpha = 1.0;
+	return out;
+}
+```
+
+- Such surfaces draw after every other mesh, far to near, and never write depth (`@depthWrite true` is ignored). The scene they read contains the opaque meshes and the blended surfaces without `@sceneInputs`, not each other.
+- Capturing needs the camera to render offscreen: MSAA 4x, any post-processing (FXAA, bloom, colour grading, custom effects), a render scale below 1 and the editor's views all do. A camera that draws straight into the window (no anti-aliasing, no post-processing) has nothing to read: `hasSceneInputs()` is `false` there, so give the shader a fallback (for example the old alpha-only look).
+- Costs one copy of the colour target per frame (a resolve with MSAA) while such a surface is visible; nothing otherwise.
+
+#### Planar reflection (@reflection)
+
+Add `// @reflection` to a Mesh3D shader (opaque or blended, with or without `@sceneInputs`) to read the mirror image a [Planar Reflection](3D.md#reflections) component renders for the camera:
+
+| Helper | Returns |
+|---|---|
+| `sampleReflection(uv: vec2<f32>) -> vec3<f32>` | The scene mirrored at the Planar Reflection plane, seen at screen `uv` (pass `in.screenUV`, plus an offset from your wave normal for ripples): display (sRGB) colour after tone mapping, like `sampleSceneColor`. Use `srgbToLinear` before mixing it into `emissive`. Black without a reflection. Safe in branches. |
+| `hasReflection() -> bool` | `false` when the scene has no enabled Planar Reflection, the camera is on or below its plane, or in the editor's outline and picking passes; keep a fallback (for example your sky colour). |
+
+```wgsl
+// @name Mirror Water
+// @target Mesh3D
+// @blend Alpha
+// @sceneInputs
+// @reflection
+
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+	var out = defaultSurface(in);
+	let n = normalize(in.worldNormal);
+	let fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(n, in.viewDirection), 0.0), 5.0);
+	var reflected = vec3<f32>(0.55, 0.7, 0.85);
+	if (hasReflection()) {
+		reflected = srgbToLinear(sampleReflection(in.screenUV + n.xz * 0.04));
+	}
+	let behind = srgbToLinear(sampleSceneColor(in.screenUV));
+	out.unlit = true;
+	out.baseColor = vec3<f32>(0.0);
+	out.emissive = mix(behind, reflected, fresnel);
+	out.alpha = 1.0;
+	return out;
+}
+```
+
+- The reflection is mirrored at the plane only; for a displaced wave surface offset the lookup by the wave normal (scaled down with distance) instead of reflecting per vertex. The sky in the image already includes the camera's Skybox material, so it can replace an analytic sky reflection.
+- Surfaces with `@reflection` are not drawn into the mirror image themselves. The image is rendered once per camera and frame when the scene has an enabled Planar Reflection, whether or not such a surface is visible.
+- Calling `sampleReflection` or `hasReflection` without the directive is a compile error naming the missing `@reflection`. The helpers use bind group 3.
 
 #### Picking and culling with fn vertex
 
@@ -310,6 +408,105 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 }
 ```
 
+## Compute shaders
+
+A `// @target Compute` shader runs general GPU work: simulations, FFTs, heightfields, procedural textures. Scripts dispatch it; Mesh3D shaders read its results through a material in the same frame.
+
+```wgsl
+// @name Ripple Heights
+// @target Compute
+// @property float speed = 2
+// @property storageTexture heights r32float
+
+@compute @workgroup_size(8, 8, 1)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+	let size = textureDimensions(heights);
+	if (id.x >= size.x || id.y >= size.y) { return; }
+	let uv = vec2<f32>(id.xy) / vec2<f32>(size);
+	let h = 0.3 * sin(length(uv - 0.5) * 40.0 - globals.time * params.speed);
+	textureStore(heights, vec2<i32>(id.xy), vec4<f32>(h, 0.0, 0.0, 1.0));
+}
+```
+
+- **Entry points.** Every `@compute @workgroup_size(x[, y[, z]]) fn <name>(...)` is a kernel; the attributes may come in either order. The sizes must be integer literals (`8`, `64u`) so the engine can check them. Without a kernel the shader is rejected. `fn surface`/`fn vertex` are not used.
+- **Values.** Number properties are read as `params.<name>` (not `material`); `globals.time`, `globals.deltaTime` and `globals.frame` are available. `params` is reserved.
+- **Resources.** `// @property storageTexture <name> <format> [read|write|read_write]` (default `write`) and `// @property buffer <name> <wgsl type> [read|read_write]` (default `read_write`). `// @property texture <name>` samples an imported texture (`textureSampleLevel`). All kernels of one file share these bindings, and every `storageTexture`/`buffer` property needs a resource before any of its kernels is dispatched.
+- **Formats.** `r32float`, `rgba16float` and `rgba32float`: the float formats every WebGPU device (desktop, Android, Web) can write from a compute shader. `read_write` access needs `r32float`; for the others read one texture and write another (ping-pong). Any other format is an error on its line.
+- **Buffer types.** Any WGSL type, e.g. `vec4<f32>`, `f32`, `u32`, `mat4x4<f32>` or a struct declared in the file. For the built-in types the `ComputeBuffer` stride is checked against the element size (`vec3<f32>` elements are 16 bytes in an array); structs are not checked.
+
+### Reading results in Mesh3D shaders
+
+A Mesh3D shader declares the same resources read-only. Its `fn vertex` and `fn surface` read them like textures:
+
+```wgsl
+// @target Mesh3D
+// @property storageTexture heights r32float
+// @displacement 0.3
+fn vertex(v: VertexData) -> VertexData {
+	var o = v;
+	o.positionOffset.y = textureSampleLevel(heights, heightsSampler, v.uv, 0.0).r;
+	return o;
+}
+fn surface(in: SurfaceInput) -> SurfaceOutput { return defaultSurface(in); }
+```
+
+`storageTexture` properties are bound as `texture_2d<f32>` with a sampler that repeats: bilinear for `rgba16float`, nearest for the 32-bit formats (WebGPU cannot filter those without an optional feature, so interpolate yourself or use `rgba16float`). Vertex stages must use `textureSampleLevel`. `buffer` properties are `var<storage, read>` arrays (`heights[i]`). Asking for `write` or `read_write` in a Mesh3D shader is an error. Storage properties are only allowed in Mesh3D and Compute shaders. While a material has no resource for a property the shader reads zeros.
+
+### C# API
+
+```csharp
+ComputeShader waves = ComputeShader.Load("Shaders/RippleHeights.wgsl")!;   // or a ComputeShader field (asset picker)
+var heights = new RenderTexture(256, 256, RenderTextureFormat.R32Float);    // R32Float, RGBA16Float, RGBA32Float
+var points = new ComputeBuffer(1024, 16);                                    // count, stride in bytes
+points.SetData(myVector4Array);
+
+waves.SetFloat("speed", 3f);                     // SetInt, SetVector, SetColor as well
+waves.SetTexture("heights", heights);            // storageTexture: RenderTexture; texture: an imported Texture
+waves.SetBuffer("points", points);
+waves.Dispatch(256 / 8, 256 / 8);                // first kernel, workgroup counts x, y[, z]
+waves.Dispatch("main", 32, 32);                  // a named kernel
+waves.DispatchThreads("main", 256, 256);         // rounds up by the kernel's @workgroup_size
+Vector3Int size = waves.GetWorkgroupSize("main");
+
+Material water = GetComponent<MeshRenderer>()!.Material!;
+water.SetTexture("heights", heights);            // read by the Mesh3D shader
+water.SetBuffer("points", points);
+```
+
+- **Order in the frame.** `Dispatch` queues the kernel with the property values and resources set *at that call*, so one `ComputeShader` object can run a sequence of passes with different parameters (the FFT recipe below does 18 per frame). The engine records every queued dispatch, in call order, into one compute pass after the scene update (`OnFixedUpdate`, `OnUpdate`, coroutines, scene systems) and before any camera renders, in the editor as in players. WebGPU orders the dispatches and the draws that follow; no barrier calls are needed. Dispatches queued later in a frame run before the next frame's cameras.
+- **Errors.** A dispatch that cannot run (shader not compiled, unknown kernel, a storage property without a resource, a format or stride that doesn't match, more than 65535 workgroups per dimension, one resource written by two bindings) returns `false`, logs one clear message per problem and is skipped; it never breaks the frame. `RenderTexture` and `ComputeBuffer` constructors throw when the size, format or stride is not supported.
+- **Lifetime.** `RenderTexture` and `ComputeBuffer` live until `Destroy()`/`Dispose()` or the end of Play mode, like runtime meshes. Destroying one that a material still references makes the material read zeros. Material assignments of these objects are runtime-only.
+- **Not provided:** reading results back to the CPU in the same frame, async compute, 3D or array storage textures.
+
+Bolt has no compute API yet.
+
+### Limits
+
+Checked when the shader is parsed (portable WebGPU limits) and again against the device when it compiles:
+
+| Limit | Value (portable default) |
+|---|---|
+| Workgroup size | x, y ≤ 256, z ≤ 64, x·y·z ≤ 256 invocations |
+| Workgroups per dispatch dimension | 65535 |
+| Storage textures per Compute shader | 4 |
+| Storage buffers per shader stage | 8 |
+| `storageTexture`/`buffer` properties per shader | 8 |
+| Mesh3D: textures + storage textures | 16 sampled textures and 16 samplers per stage minus the engine's own (2 shadow maps; 3 more with `@sceneInputs`) |
+| RenderTexture side / ComputeBuffer size | device `maxTextureDimension2D` / `maxStorageBufferBindingSize` (128 MiB) |
+
+`funke validate` compiles Compute shaders and creates every kernel's pipeline on a headless device, so wrong bindings, unsupported formats, workgroup sizes and too much `var<workgroup>` memory are reported with their line before the game runs.
+
+### Recipe: FFT ocean
+
+A Tessendorf ocean on a 256 × 256 grid, as in the example project `bin-int/_agent/FftOcean` (shaders in `Assets/Shaders`, script `Assets/Scripts/FftOcean.cs`):
+
+1. **Spectrum** (`OceanSpectrum.wgsl`, `rgba32float` write): per texel, a Phillips spectrum `h0(k)` with Gaussian random numbers from a hash, advanced to `h(k,t) = h0(k)e^{iωt} + conj(h0(-k))e^{-iωt}` with `ω = √(g|k|)`. The texel stores two complex values: `rg` = height `h`, `ba` = `Dx + i·Dz` with `D = -i k/|k| h` (two real signals in one complex transform).
+2. **Inverse FFT** (`OceanFft.wgsl`, `source` read, `destination` write): one radix-2 Stockham pass per dispatch, twiddles computed in the shader. 8 horizontal passes (`stage` = 1, 2, … 128), then 8 vertical, swapping two `RenderTexture`s after each `Dispatch`.
+3. **Finalize** (`OceanFinalize.wgsl`): undoes the spectrum centring with `(-1)^(x+y)` and writes the displacement (`rgba16float`, metres; horizontal part times `choppiness`) and the normal texture (`rgba16float`, `w` = Jacobian; below 1 the surface folds and foam forms) from central differences.
+4. **Water surface** (`OceanSurface.wgsl`, Mesh3D): `fn vertex` adds the displacement (`positionOffset`), `fn surface` uses the normals, view-dependent water colour and foam from the Jacobian. The grid mesh's UVs are world x/z divided by the patch size, so the 80 m patch tiles.
+
+The script queues 1 + 16 + 1 dispatches in `OnUpdate`. Measured with `FUNKE_FRAME_TRACE` (GPU pass timestamps, Radeon RX 7800 XT, D3D12): the compute pass takes 0.078 ms per frame, the ocean's mesh pass (65k vertices) 0.16 ms; the script's `OnUpdate` 0.026 ms CPU. On a Pixel 9a (Mali-G715, Vulkan, Development build with the `AndroidBench` profile, which logs `[Bench]` lines) the scene holds 60 fps with 1 and with 8 simulations per frame; the GPU clock rises from 300–420 MHz (1) to up to 940 MHz (8). With 32 and 64 simulations per frame the frame takes 27.0 and 51.3 ms, so one simulation (18 dispatches at 256²) costs about 0.76 ms of GPU-bound frame time at full clock. There is no per-pass GPU timer on Android, so these are frame-time slopes.
+
 ## Rendering conventions
 
 What shaders can rely on, on every platform and in the editor:
@@ -380,6 +577,7 @@ error: Assets/Materials/Lava.material: shader: GUID 123 matches no .meta; the ma
 
 - Culling, framing and bounds picking use the mesh bounds expanded by the `@displacement` you declare. Editor View clicks use a GPU surface pick for meshes moved by `fn vertex`, with the bounds as fallback ([Picking and culling](#picking-and-culling-with-fn-vertex)).
 - Shaders and their render pipelines compile on first use; a large shader can cause a short hitch the first time it appears. Call `Renderer3D.Prewarm(entity)` on a loading or title screen to compile them (and upload meshes and textures) for an entity tree that is not visible yet, disabled entities included. `Renderer3D.Prewarm(scene)` does the same for every renderer of a loaded scene. Spread big sets over several frames: the work runs synchronously during the scene's next rendered frames, and the log reports what it created and how long it took ([3D](3D.md#rendering)). Programs and pipelines are kept in memory for the current GPU device only; nothing is cached on disk between runs, and no compiled result is reused across devices or drivers.
+- Compute shaders are covered in [Compute shaders → Limits](#limits-1).
 - Only `.wgsl` files are selectable shaders. Legacy `.vs`, `.fs`, `.vert`, `.frag`, `.glsl`, `.hlsl` and `.shader` files remain editable source files, marked **Source only** in the Asset Browser. Dropping them into a shader slot explains that they must be ported to WGSL; Funke does not modify or convert them automatically.
 
 ### Hardware texture budget verification

@@ -33,10 +33,25 @@ public sealed class Graph
 {
     public List<CurveKey> Keys = DefaultKeys();
 
+    /// <summary>
+    /// A straight ramp from (0, 0) to (1, 1), so a new difficulty or falloff field already rises. Saved values
+    /// are never replaced by it; only a field with no stored value starts here. Wire form:
+    /// <c>"0,0,-0.2,-0.2,0.2,0.2;1,1,-0.2,-0.2,0.2,0.2"</c>.
+    /// </summary>
     public static List<CurveKey> DefaultKeys() => new()
     {
-        new CurveKey(new Vector2(0f, 1f), new Vector2(-0.2f, 0f), new Vector2(0.2f, 0f)),
-        new CurveKey(new Vector2(1f, 1f), new Vector2(-0.2f, 0f), new Vector2(0.2f, 0f)),
+        new CurveKey(new Vector2(0f, 0f), new Vector2(-0.2f, -0.2f), new Vector2(0.2f, 0.2f)),
+        new CurveKey(new Vector2(1f, 1f), new Vector2(-0.2f, -0.2f), new Vector2(0.2f, 0.2f)),
+    };
+
+    /// <summary>A flat line at <paramref name="value"/>, for multipliers that should start as "no change".</summary>
+    public static Graph Constant(float value) => new()
+    {
+        Keys = new()
+        {
+            new CurveKey(new Vector2(0f, value), new Vector2(-0.2f, 0f), new Vector2(0.2f, 0f)),
+            new CurveKey(new Vector2(1f, value), new Vector2(-0.2f, 0f), new Vector2(0.2f, 0f)),
+        },
     };
 
     /// <summary>Curve value at <paramref name="t01"/> (the x parameter), clamped to the key range.</summary>

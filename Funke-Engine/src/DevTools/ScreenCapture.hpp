@@ -2,6 +2,7 @@
 #include "Core/Export.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,12 @@ namespace Funke {
 	public:
 		// Captures the next presented frame. A relative path (or bare file name) lands in GetDirectory().
 		static void Request(const std::string& path);
+		// In-memory readback of the next frame, ready after presentation.
+		struct Frame {
+			uint32_t Width = 0, Height = 0;
+			std::vector<uint8_t> RGBA;
+		};
+		static std::shared_ptr<const Frame> RequestFrame();
 		static bool HasPending();
 		// Read the pending frame before SwapBuffers. Threaded builds write PNGs in the background.
 		static void ProcessPending();

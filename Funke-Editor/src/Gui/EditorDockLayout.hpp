@@ -51,6 +51,12 @@ namespace Funke::EditorDockLayout {
 	// settings. False on a fresh install or when the saved layout belongs to another dockspace ID.
 	bool HasDockedPanels(ImGuiID dockspaceId);
 
+	// Panels submitted again after skipped frames (splash, scene load, editor reload) all count as appearing and ImGui
+	// focuses each one, so the last submitted panel would take keyboard focus and select its dock tab. Wrap the panel
+	// submission in these to keep the focus from before the skipped frames instead.
+	void BeginPanels();
+	void EndPanels();
+
 	// Replaces the dockspace tree with the default arrangement. Call inside a frame, before ImGui::DockSpace(dockspaceId).
 	void BuildDefault(ImGuiID dockspaceId, ImVec2 size);
 

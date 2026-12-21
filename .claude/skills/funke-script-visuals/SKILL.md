@@ -135,7 +135,7 @@ public class Sounds : EntityScript
 - Loops and music: an `AudioSource` component with `Audio`, `Loop`, `Volume`, `Pitch`, `Play()`, `Pause()`, `Resume()`, `Stop()`, `IsPlaying`. Positional sound: `Spatial = true` with `MinDistance`, `MaxDistance`, `Rolloff`.
 - `Audio.MasterVolume` scales everything. There are no mixer groups in the core; music and effects volume come from your own multiplier or the `Funke.AudioMixer` package.
 - Automated test runs are muted by the engine (`Application.IsAutomatedRun`). Verify that a sound was triggered by logging, not by listening.
-- Files outside the project: `AudioStream.Open(path)` and `VideoPlayer.Open(path)` (video on Windows and Android only). Dispose them in `OnDestroy`.
+- Files outside the project: `AudioStream.Open(path)` and `VideoPlayer.Open(path)` (video on Windows, Android, iOS and Web; Web needs MP4 or MOV). Dispose them in `OnDestroy`.
 
 ## Debug drawing
 

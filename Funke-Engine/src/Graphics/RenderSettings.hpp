@@ -57,6 +57,28 @@ namespace Funke {
 		static ToneMappingMode GetToneMapping();
 		static GraphicsApplyStatus SetToneMapping(ToneMappingMode mode);
 
+		// Screen-space ambient occlusion of the 3D renderer; darkens ambient and sky light only.
+		static AmbientOcclusionQualityLevel GetAmbientOcclusion();
+		static GraphicsApplyStatus SetAmbientOcclusion(AmbientOcclusionQualityLevel quality);
+		// World units; clamped to [0.05, 10].
+		static float GetAmbientOcclusionRadius();
+		static GraphicsApplyStatus SetAmbientOcclusionRadius(float radius);
+		// Exponent on the visibility (1 = physically based); clamped to [0, 4].
+		static float GetAmbientOcclusionIntensity();
+		static GraphicsApplyStatus SetAmbientOcclusionIntensity(float intensity);
+		// Screen-space reflections of glossy opaque surfaces drawn with the standard 3D shader.
+		static ScreenSpaceReflectionsQualityLevel GetScreenSpaceReflections();
+		static GraphicsApplyStatus SetScreenSpaceReflections(ScreenSpaceReflectionsQualityLevel quality);
+		// Screen-space indirect diffuse light (one bounce of the previous frame's lit colour) of the 3D renderer.
+		static IndirectDiffuseQualityLevel GetIndirectDiffuse();
+		static GraphicsApplyStatus SetIndirectDiffuse(IndirectDiffuseQualityLevel quality);
+		// Multiplier on the bounced light; clamped to [0, 4].
+		static float GetIndirectDiffuseIntensity();
+		static GraphicsApplyStatus SetIndirectDiffuseIntensity(float intensity);
+		// World units a ray travels to find a lit surface; clamped to [0.25, 50].
+		static float GetIndirectDiffuseRadius();
+		static GraphicsApplyStatus SetIndirectDiffuseRadius(float radius);
+
 		// Mip levels skipped by every non-Point texture in the scene; UI keeps full resolution.
 		static TextureQualityLevel GetTextureQuality();
 		static GraphicsApplyStatus SetTextureQuality(TextureQualityLevel quality);

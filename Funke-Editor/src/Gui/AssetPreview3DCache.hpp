@@ -1,5 +1,5 @@
 #pragma once
-#include "Graphics/Framebuffer.hpp"
+#include "Gui/ThumbnailImage.hpp"
 #include "Serialization/FileStamp.hpp"
 
 #include <cstdint>
@@ -15,7 +15,7 @@ namespace Funke {
 
 	class AssetPreview3DCache {
 	public:
-		AssetPreview3DCache();
+		explicit AssetPreview3DCache(ThumbnailOutput output = ThumbnailOutput::TextureView);
 		~AssetPreview3DCache();
 		uint64_t GetThumbnail(const std::string& absolutePath);
 		void Update();
@@ -25,7 +25,7 @@ namespace Funke {
 
 	private:
 		struct Entry {
-			Framebuffer Preview;
+			ThumbnailImage Preview;
 			FileStamp Stamp;
 			uint64_t Shader = 0;
 			std::vector<std::pair<std::string, FileStamp>> Dependencies;
@@ -37,6 +37,7 @@ namespace Funke {
 		void Render(const std::string& path, Entry& entry);
 		void EnforceCapacity();
 
+		const ThumbnailOutput m_Output;
 		std::unordered_map<std::string, Entry> m_Entries;
 		std::vector<std::string> m_Requests;
 		std::unique_ptr<Renderer3D> m_Renderer;

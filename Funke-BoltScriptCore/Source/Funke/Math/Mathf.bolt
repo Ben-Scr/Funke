@@ -14,6 +14,9 @@ public:
     static float Epsilon => 0.000001f;
     static float Infinity => Reinterpret<float>(2139095040u);
 
+    static float ToRadians(float degrees) { return degrees * Deg2Rad; }
+    static float ToDegrees(float radians) { return radians * Rad2Deg; }
+
     static float Sin(float x) { return Math.Sin<float>(x); }
     static float Cos(float x) { return Math.Cos<float>(x); }
     static float Tan(float x) { return Math.Tan<float>(x); }

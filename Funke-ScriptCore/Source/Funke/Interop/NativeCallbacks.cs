@@ -1364,6 +1364,27 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<int, uint> Input_GetGamepadInstanceId;
     public delegate* unmanaged<int, int, byte*, int, int> Input_GetGamepadDeviceStringBuffer;
     public delegate* unmanaged<int, uint> Input_GetGamepadVendorProduct;
+    public delegate* unmanaged<float*, int, void> RenderSettings_GetAmbientOcclusion;
+    public delegate* unmanaged<float*, int, int> RenderSettings_ApplyAmbientOcclusion;
+    public delegate* unmanaged<int, int, int, ulong> RenderTexture_Create;
+    public delegate* unmanaged<ulong, int*, int*, int*, int> RenderTexture_GetInfo;
+    public delegate* unmanaged<int, int, ulong> ComputeBuffer_Create;
+    public delegate* unmanaged<ulong, void*, long, long, int> ComputeBuffer_SetData;
+    public delegate* unmanaged<ulong, void> Compute_DestroyResource;
+    public delegate* unmanaged<ulong, ulong> ComputeShader_Create;
+    public delegate* unmanaged<ulong, void> ComputeShader_Destroy;
+    public delegate* unmanaged<ulong, byte*, int, float*, ulong, int> ComputeShader_SetProperty;
+    public delegate* unmanaged<ulong, byte*, int, int, int, int> ComputeShader_Dispatch;
+    public delegate* unmanaged<ulong, byte*, int*, int> ComputeShader_GetKernelSize;
+    public delegate* unmanaged<ulong, int, int, float*, int, ulong*, int> Camera_ExchangeTexture;
+    public delegate* unmanaged<int, int> FileDialog_IsSupported;
+    public delegate* unmanaged<int, byte*, byte*, byte*, int, ulong> FileDialog_Show;
+    public delegate* unmanaged<ulong, int*, byte*, int, int> FileDialog_Poll;
+    public delegate* unmanaged<ulong, void> FileDialog_Release;
+    public delegate* unmanaged<byte*, byte*, int, byte*, int> FileDialog_Download;
+    public delegate* unmanaged<float*, float*, int> FileDrop_GetHover;
+    public delegate* unmanaged<ulong> FileDrop_GetLatestSerial;
+    public delegate* unmanaged<ulong, float*, float*, int*, byte*, int, int> FileDrop_Get;
 
 }
 

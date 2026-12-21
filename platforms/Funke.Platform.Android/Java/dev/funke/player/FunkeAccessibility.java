@@ -21,7 +21,7 @@ import java.util.ArrayList;
 final class FunkeAccessibility extends AccessibilityNodeProvider {
     private static native boolean nativeAction(long session, long id, int action);
     private static final String[] CLASSES = { "ViewGroup", "TextView", "ImageView", "Button", "CheckBox",
-        "SeekBar", "ProgressBar", "EditText", "ScrollView", "GridView", "Spinner" };
+        "SeekBar", "ProgressBar", "EditText", "ScrollView", "GridView", "Spinner", "TextView" };
     private final View host;
     private final AccessibilityManager manager;
     private final SparseArray<Item> children = new SparseArray<>();
@@ -133,6 +133,8 @@ final class FunkeAccessibility extends AccessibilityNodeProvider {
         node.setVisibleToUser(host.isShown() && (item.state & 256) == 0);
         node.setEnabled((item.state & 1) == 0);
         if (!item.name.isEmpty()) node.setContentDescription(item.name);
+        // Links inside rich text: TalkBack reads the role description AndroidX uses ("Link").
+        if (item.role == 11) node.getExtras().putCharSequence("AccessibilityNodeInfo.roleDescription", "Link");
         if (!item.value.isEmpty()) node.setText(item.value);
         node.setCheckable(item.role == 4);
         node.setChecked((item.state & 8) != 0);

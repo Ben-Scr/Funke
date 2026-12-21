@@ -214,96 +214,11 @@ namespace Funke {
 			}
 
 			if (isCSharp) {
-				std::string boilerplate;
-				if (isComponent) {
-					boilerplate =
-						"using Funke;\n"
-						"\n"
-						"public class " + className + " : Component\n"
-						"{\n"
-						"     \n"
-						"}\n";
-				}
-				else if (isNativeComponent) {
-					boilerplate =
-						"using System.Runtime.InteropServices;\n"
-						"using Funke;\n"
-						"using Funke.Components;\n"
-						"\n"
-						"[StructLayout(LayoutKind.Sequential)]\n"
-						"public struct " + className + " : IComponent\n"
-						"{\n"
-						"     \n"
-						"    public " + className + "() { }\n"
-						"}\n";
-				}
-				else if (isSceneSystem) {
-					boilerplate =
-						"using Funke;\n"
-						"\n"
-						"public class " + className + " : SceneSystem\n"
-						"{\n"
-						"    public override void OnStart()\n"
-						"    {\n"
-						"    }\n"
-						"\n"
-						"    public override void OnUpdate()\n"
-						"    {\n"
-						"    }\n"
-						"}\n";
-				}
-				else if (isGlobalSystem) {
-					boilerplate =
-						"using Funke;\n"
-						"\n"
-						"public class " + className + " : GlobalSystem\n"
-						"{\n"
-						"    public static " + className + " Instance { get; private set; } = null!;\n"
-						"\n"
-						"    public override void OnInitialize()\n"
-						"    {\n"
-						"        Instance = this;\n"
-						"    }\n"
-						"\n"
-						"    public override void OnUpdate()\n"
-						"    {\n"
-						"    }\n"
-						"}\n";
-				}
-				else if (isDataAsset) {
-					boilerplate =
-						"using Funke;\n"
-						"\n"
-						"[CreateDataAsset(\"" + className + "\")]\n"
-						"public class " + className + " : DataAsset\n"
-						"{\n"
-						"     \n"
-						"}\n";
-				}
-				else if (isEmpty) {
-					boilerplate =
-						"using Funke;\n"
-						"\n"
-						"public class " + className + "\n"
-						"{\n"
-						"     \n"
-						"}\n";
-				}
-				else {
-					boilerplate =
-						"using Funke;\n"
-						"\n"
-						"public class " + className + " : EntityScript\n"
-						"{\n"
-						"    public override void OnStart()\n"
-						"    {\n"
-						"    }\n"
-						"\n"
-						"    public override void OnUpdate()\n"
-						"    {\n"
-						"    }\n"
-						"}\n";
-				}
+				using Kind = EditorScriptDiscovery::CSharpTemplate;
+				const Kind kind = isComponent ? Kind::Component : isNativeComponent ? Kind::NativeComponent
+					: isSceneSystem ? Kind::SceneSystem : isGlobalSystem ? Kind::GlobalSystem
+					: isDataAsset ? Kind::DataAsset : isEmpty ? Kind::Empty : Kind::Entity;
+				const auto boilerplate = EditorScriptDiscovery::BuildCSharpScriptSource(className, kind);
 
 				std::ofstream file(finalPath);
 				if (file.is_open()) { file << boilerplate; file.close(); }

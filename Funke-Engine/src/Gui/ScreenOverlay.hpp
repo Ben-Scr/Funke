@@ -33,16 +33,23 @@ namespace Funke {
 	};
 
 	// Main thread. The owner detaches before scene destruction or package unload.
+	// A scene holds any number of screen overlays (layers) and one overlay per world UI root.
 	struct ScreenOverlay {
 		using PresentationCallback = void (*)(std::span<const OverlayPresentation>);
 		FUNKE_API static void SetPresentationCallback(PresentationCallback callback);
+		// Fails only for a second overlay on the same world root.
 		FUNKE_API static bool Attach(const Scene& scene, ScreenOverlay& overlay);
 		FUNKE_API static void Detach(const Scene& scene, ScreenOverlay& overlay);
+		// The frontmost overlay on the root.
 		FUNKE_API static ScreenOverlay* Find(const Scene& scene, EntityHandle root = entt::null);
+		// Front to back: screen layers by descending Order (newest first among equals), then world canvases.
 		FUNKE_API static std::span<ScreenOverlay* const> All(const Scene& scene);
+		// Moves an attached overlay to its place for the new order; it goes in front of overlays with the same order.
+		FUNKE_API static void SetOrder(const Scene& scene, ScreenOverlay& overlay, int order);
 		FUNKE_API static bool Project(Scene& scene, EntityHandle root, float width, float height, float& x, float& y);
 
 		EntityHandle WorldRoot = entt::null;
+		int Order = 0;
 		bool PointerCaptured = false;
 		bool NavigationCaptured = false;
 		virtual EntityHandle DesignOwner() const { return entt::null; }

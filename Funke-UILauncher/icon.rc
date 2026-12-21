@@ -1,0 +1,6 @@
+1 ICON "../Funke-Launcher/icon.ico"
+
+#define FNK_FILE_DESCRIPTION "Funke UILauncher"
+#define FNK_INTERNAL_NAME "Funke-UILauncher"
+#define FNK_ORIGINAL_FILENAME "Funke-UILauncher.exe"
+#include "../Funke-Engine/src/Core/VersionResource.rcinc"

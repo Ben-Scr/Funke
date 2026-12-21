@@ -1,0 +1,1 @@
+- Platform builds (Web, Android) reconfigure a cached native build folder that CMake configured from another copy of the platform package, instead of failing with "does not match the source … used to generate cache".

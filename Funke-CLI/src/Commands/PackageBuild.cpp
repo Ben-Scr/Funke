@@ -5,10 +5,13 @@
 #include "Packages/PackageManifest.hpp"
 #include "Packages/PackageResolver.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/PackageAutoRebuild.hpp"
 #include "Serialization/Path.hpp"
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 
 namespace Funke::Cli::PackageBuild {
 
@@ -18,23 +21,38 @@ namespace Funke::Cli::PackageBuild {
 
 		const std::vector<PackageManifest> manifests = PackageHostDetail::DiscoverPackageManifests(project);
 		const PackageResolution resolution = ResolvePackages(manifests, project.Packages, GetEngineCompatibilityVersion());
-		const std::filesystem::path projectPackages = Path::FromUtf8(project.PackagesDirectory);
 		const std::vector<std::string> stale =
 			PackageHostDetail::FindStaleProjectNativePackages(project, configuration, engineSha256);
+		const std::vector<std::string> staleManaged =
+			PackageAutoRebuild::FindStaleManagedPackages(project, std::string(configuration));
+		const auto contains = [](const std::vector<std::string>& names, const std::string& name) {
+			return std::find(names.begin(), names.end(), name) != names.end();
+		};
 		for (const std::string& name : resolution.LoadOrder) {
 			const auto manifest = std::find_if(manifests.begin(), manifests.end(),
 				[&](const PackageManifest& candidate) { return candidate.Name == name; });
-			if (manifest == manifests.end() || !(manifest->HasNativeLayer || manifest->HasNativeStandaloneLayer)) continue;
-			std::error_code error;
-			if (!std::filesystem::equivalent(Path::FromUtf8(manifest->PackageDir).parent_path(), projectPackages, error) || error) continue;
+			if (manifest == manifests.end()) continue;
+			const bool native = manifest->HasNativeLayer || manifest->HasNativeStandaloneLayer;
+			// Listed: every native package the workspace builds, and C# packages whose assembly is out of date.
+			if (!contains(stale, name) && !contains(staleManaged, name)) {
+				if (!native) continue;
+				std::ifstream manifestFile(Path::FromUtf8(manifest->PackageDir) / std::string(PackageManifest::k_FileName), std::ios::binary);
+				const std::string text((std::istreambuf_iterator<char>(manifestFile)), std::istreambuf_iterator<char>());
+				if (!PackageManifest::HasLocalBuildInputs(text)) continue;
+			}
 
 			Entry entry{ name };
-			entry.Stale = std::find(stale.begin(), stale.end(), name) != stale.end();
-			if (entry.Stale) {
+			entry.Stale = contains(stale, name) || contains(staleManaged, name);
+			if (contains(stale, name)) {
 				std::vector<std::filesystem::path> candidates;
 				PackageHostDetail::AppendProjectNativeCandidates(project, configuration, { name }, candidates);
 				if (candidates.empty()) entry.Reason = "no native " + std::string(configuration) + " build";
-				else PackageHostDetail::ValidateNativePackageCompatibility(candidates.front(), engineSha256, entry.Reason);
+				else if (PackageHostDetail::ValidateNativePackageCompatibility(candidates.front(), engineSha256, entry.Reason)) {
+					entry.Reason = "sources changed since the last build";
+				}
+			}
+			else if (entry.Stale) {
+				entry.Reason = "C# assembly missing or older than its sources";
 			}
 			entries.push_back(std::move(entry));
 		}
@@ -42,31 +60,7 @@ namespace Funke::Cli::PackageBuild {
 	}
 
 	std::vector<std::string> FirstErrorLines(std::string_view output, std::string_view packageName, std::size_t maxLines) {
-		const auto isError = [](std::string_view line) {
-			// MSBuild's "0 Error(s)" summary is not an error.
-			return line.find(": error ") != std::string_view::npos || line.find(": fatal error ") != std::string_view::npos
-				|| line.find("error MSB") != std::string_view::npos || line.find("error CS") != std::string_view::npos
-				|| line.find("error LNK") != std::string_view::npos || line.find("error: ") != std::string_view::npos
-				|| line.rfind("make: ***", 0) == 0;
-		};
-		const std::string marker = "Pkg." + std::string(packageName) + ".";
-		std::vector<std::string> own;
-		std::vector<std::string> other;
-		std::size_t start = 0;
-		while (start < output.size()) {
-			std::size_t end = output.find('\n', start);
-			if (end == std::string_view::npos) end = output.size();
-			std::string_view line = output.substr(start, end - start);
-			start = end + 1;
-			while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
-			while (!line.empty() && line.front() == ' ') line.remove_prefix(1);
-			if (line.empty() || !isError(line)) continue;
-			std::vector<std::string>& bucket = !packageName.empty() && line.find(marker) != std::string_view::npos ? own : other;
-			if (std::find(bucket.begin(), bucket.end(), line) == bucket.end()) bucket.emplace_back(line);
-		}
-		own.insert(own.end(), other.begin(), other.end());
-		if (own.size() > maxLines) own.resize(maxLines);
-		return own;
+		return PackageAutoRebuild::FirstErrorLines(output, packageName, maxLines);
 	}
 
 } // namespace Funke::Cli::PackageBuild

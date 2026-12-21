@@ -2,11 +2,13 @@
 #include "Gui/StringTableDocument.hpp"
 #include "Gui/StringTableIndex.hpp"
 #include "Undo/AssetFileHistory.hpp"
+#include "Assets/AssetRegistry.hpp"
 #include "Localization/GameLocalization.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
 #include <algorithm>
 #include <cctype>
+#include <stdexcept>
 
 namespace Funke {
 	bool StringTableDocument::Open(const std::filesystem::path& path) {
@@ -80,17 +82,27 @@ namespace Funke {
 			if (!File::WriteAllText(Funke::Path::ToUtf8(m_Path), text)) { m_Error = "Could not write the string table."; return false; }
 			// Keep runtime/preview tables in sync for save and both history directions.
 			change->Applied = [](bool) { GameLocalization::Reload(); };
-			try { history.Commit(change); }
-            catch (...) {
-                // Roll back only our write; preserve a concurrent external replacement.
-                bool restored = false;
-                if (File::ReadAllText(Funke::Path::ToUtf8(m_Path)) == text) {
-                    if (m_New) { std::error_code ec; restored = std::filesystem::remove(m_Path, ec) && !ec; }
-                    else restored = File::WriteAllText(Funke::Path::ToUtf8(m_Path), m_Baseline);
-                }
-                if (!restored) { change->KeepRecoveryFiles = true; m_Conflict = true; }
-                throw;
-            }
+			const auto path = Funke::Path::ToUtf8(m_Path);
+			bool registered = false;
+			try {
+				// Redo restores the exact asset identity, so capture the new table's sidecar with its JSON.
+				if (m_New) registered = AssetRegistry::ImportAssetPathIncremental(path) != 0;
+				if (registered && !File::IsRegularFile(Funke::Path::FromUtf8(AssetRegistry::GetMetaPath(path))))
+					throw std::runtime_error("Could not write string table metadata.");
+				history.Commit(change);
+			} catch (...) {
+				// Roll back only our write. Preserve a concurrent external replacement.
+				bool restored = false;
+				if (File::ReadAllText(path) == text) {
+					if (m_New) {
+						std::error_code ec;
+						restored = std::filesystem::remove(m_Path, ec) && !ec;
+						if (restored && registered) AssetRegistry::DeleteCompanionMetadata(path);
+					} else restored = File::WriteAllText(path, m_Baseline);
+				}
+				if (!restored) { change->KeepRecoveryFiles = true; m_Conflict = true; }
+				throw;
+			}
 			m_Baseline = text; m_Dirty = m_New = false; m_Error.clear();
 			GameLocalization::Reload();
 			return true;
@@ -119,7 +131,7 @@ namespace Funke {
 		return count != 0;
 	}
 
-	void StringTableIndex::Scan(const std::filesystem::path& directory) {
+	bool StringTableIndex::Scan(const std::filesystem::path& directory) {
 		std::vector<std::filesystem::path> files;
 		std::error_code ec;
 		for (const auto& file : File::ListFiles(directory, false, ec)) {
@@ -154,7 +166,7 @@ namespace Funke {
 			else source.Error = doc.Error();
 			source.Bytes = std::move(doc.m_Baseline);
 		}
-		if (!changed) return;
+		if (!changed) return false;
 
 		m_Document = nullptr;
 		m_Keys.clear();
@@ -168,6 +180,7 @@ namespace Funke {
 			if (!codes.insert(source.Code).second) m_Diagnostics.push_back("Duplicate language code: " + source.Code);
 			m_Keys.insert(source.Keys.begin(), source.Keys.end());
 		}
+		return true;
 	}
 
 	const std::vector<StringTableIndex::Row>& StringTableIndex::Rows(const StringTableDocument& document,

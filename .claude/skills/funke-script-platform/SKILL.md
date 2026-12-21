@@ -37,6 +37,31 @@ public class Boot : EntityScript
 
 `Window`: `Width`, `Height`, `Title`, `IsFullScreen`, `IsMaximized`, `Position`, `Minimize()`, `Maximize()`, `Restore()`, `Focus()`, events `Resized`, `FocusChanged`. `Cursor`: `Mode` (`Default`, `Locked`), `Visible`, `SetTexture(texture, hotspot)`. Lay out UI against the game surface and `SafeArea`, and react to `Window.Resized`.
 
+## File dialogs and dropped files
+
+`FileDialog` never blocks; callbacks run on the main thread later, and each method has a `Task` variant (`OpenAsync`, `SaveFileAsync`, ...).
+
+```csharp
+using Funke;
+
+public class LevelFiles : EntityScript
+{
+    private static readonly FileFilter[] Levels = { new("Levels", "json") };
+
+    public void Export(byte[] json) => FileDialog.SaveFile(json, "level.json", path => Print(path ?? "canceled"), Levels);
+    public void Import() => FileDialog.Open(files => { if (files.Count > 0) Load(files[0].Path); }, Levels);
+    private void Load(string path) => Print(System.IO.File.ReadAllText(path));
+
+    public override void OnEnable() => FileDrop.Dropped += OnDropped;
+    public override void OnDisable() => FileDrop.Dropped -= OnDropped;
+    private void OnDropped(DroppedFiles drop) { if (!drop.TakenByUI) Print(string.Join(", ", drop.Paths)); }
+}
+```
+
+- `Open`: desktop native dialog (original paths), iOS document picker (copies in tmp), Android document picker (copies in the cache), Web file chooser (copies under `/tmp/funke-picked`; call it from a click). `SaveFile(bytes, ...)`: desktop/iOS dialog then write, Android save screen, Web download. `Save` (a path you write) and `PickFolder` (a path) are desktop and iOS only. For a file or folder to write later on Android too, use `SaveDocument` (`SavedDocument`: `WriteAllText`, `ReadAllBytes`, `OpenWrite`) and `PickFolderAccess` (`PickedFolder`: `ListFiles`, `ReadAllText`, `WriteAllBytes`, `Delete`); store `.Id` and reopen with `SavedDocument.Restore` / `PickedFolder.Restore` (null when gone). Check `CanOpen`, `CanSaveFile`, `CanSavePath`, `CanSaveDocument`, `CanPickFolder`, `CanPickFolderAccess`. None of the document/folder APIs exist on the Web.
+- Automated runs: `FUNKE_FILE_DIALOG_RESPONSE=cancel` or `path1|path2` answers every desktop/iOS/web dialog without showing it; on Android `adb push` the same text to `/sdcard/Android/data/<app id>/files/funke-file-dialog-response.txt`.
+- `FileDrop.Dropped` (one frame after the drop, with `Paths`, `Position` in mouse space, `OnGameSurface`, `TakenByUI`), `FileDrop.IsHovering`, `HoverPosition`. Funke.UI widgets take drops with `Options.AcceptFiles` or the `FileDropZone` control. Input scripts simulate drops: `{ "at": "1s", "drop": [0.5, 0.5], "files": ["C:/a.png"] }`.
+
 ## Compile-time and runtime checks
 
 ```csharp

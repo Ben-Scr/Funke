@@ -3,6 +3,7 @@
 #include "Project/FunkeProject.hpp"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Funke {
@@ -69,14 +70,16 @@ namespace Funke {
 			const std::string& configuration = "Debug",
 			const std::string& platform = "x64");
 		static RegenerateResult RegeneratePackageWorkspaceForProject(const std::string& projectRootDir);
+		// A stale inspection bypasses the open cache. Reuse must still match the target process's engine.
 		static BuildResult PrepareProjectPackages(const FunkeProject& project,
 			const std::string& configuration, const std::string& platform = "x64",
-			const CreateProgressCallback& progressCallback = {});
-		// progressCallback gets 0..1 and the package layer being built.
+			const CreateProgressCallback& progressCallback = {}, std::string_view staleForEngine = {});
+		// progressCallback gets 0..1 and the package layer being built. managedOnly builds just the C# layers: exports
+		// to Web, Android and iOS build their native layers for the target and need no host binaries.
 		static BuildResult BuildProjectPackages(const std::string& projectRootDir,
 			const std::string& configuration = "Debug",
 			const std::string& platform = "x64",
-			const CreateProgressCallback& progressCallback = {});
+			const CreateProgressCallback& progressCallback = {}, bool managedOnly = false);
 
 		static std::vector<std::string> EnumerateProjectLocalPackages(const std::string& projectRoot);
 

@@ -46,7 +46,7 @@ Lighting is PBR in linear space: colours are sRGB in the file and converted. Poi
 | | Inner / Outer Angle | `innerAngle`, `outerAngle` | 20°, 30° | Half angles: full inside inner, zero at outer |
 | | Shadows | `castShadows`, `shadowBias`, `shadowNearPlane` | false, 1, 0.1 | 1 local tile; shadows cover the cone up to 80° |
 
-Sky ambient: a `Camera3D` with `background: 0` (Skybox) adds hemispheric light from `skyTop`/`skyHorizon`/`skyGround`, scaled by `skyAmbient` (default 0.5); `background: 1` (Solid Color) turns it off. `ambientFromSkybox: true` takes it from a skybox material. Night scenes need dark sky colours, otherwise the sky ambient keeps everything lit.
+Sky ambient: a `Camera3D` with `background: 0` (Skybox) adds hemispheric light from `skyTop`/`skyHorizon`/`skyGround`, scaled by `skyAmbient` (default 0.5); `background: 1` (Solid Color) turns it off. `ambientFromSkybox: true` takes it from a skybox material. `environmentLighting: true` on the camera replaces this gradient with image-based lighting from the captured sky or an `environmentMap` panorama: reflections on metals/glossy materials blurred by roughness (about 0.2 ms GPU per recapture on desktop, recaptured only when sky, sun or material change). Night scenes need dark sky colours, otherwise the sky ambient keeps everything lit.
 
 Project-wide settings (`project.json` → `graphics`, or `RenderSettings` in C#):
 
@@ -57,6 +57,9 @@ Project-wide settings (`project.json` → `graphics`, or `RenderSettings` in C#)
 | Shadow Distance | `shadowDistance` | 40 | Sun shadow range from the camera; fades out at the end |
 | Shadow Cascades | `shadowCascades` | 1 (1–4) | Use 3–4 when Shadow Distance is above ~100 and small nearby objects need sharp shadows |
 | Exposure / Tone Mapping | `exposure`, `toneMapping` | 1, `ACES` | Brightness of lit results; unlit materials and the sky ignore them |
+| Ambient Occlusion | `ambientOcclusion`, `ambientOcclusionRadius`, `ambientOcclusionIntensity` | `Off`, 1, 1 | Low/High darken ambient and sky light in pits, creases and contact points (direct light unchanged). Desktop High ≈ 0.25 ms at 1080p; about 3 ms GPU per frame on a Pixel 9a at either level, so offer it as an option on phones |
+| Indirect Light | `indirectDiffuse`, `indirectDiffuseIntensity`, `indirectDiffuseRadius` | `Off`, 1, 5 | Low/High add one bounce of light from lit surfaces on screen (sunlit sand warms a pit's shaded side, a red wall tints the ground in its shadow). Screen-space: off-screen or hidden surfaces bounce nothing. Desktop 1080p ≈ 0.25 ms Low, 0.5 ms High; combine with Ambient Occlusion, which removes the blocked sky light |
+| Screen-Space Reflections | `screenSpaceReflections` | `Off` | Low/High: glossy (roughness < 0.6) opaque standard-material surfaces reflect what is on screen; misses keep the sky/environment reflection. ≈ 0.5 ms at 1440p desktop, ≈ 3 ms GPU per frame on a Pixel 9a. No C# property yet. For water and mirrors use a Planar Reflection component and an `@reflection` shader (`funke-shader-targets`) |
 
 Local shadow budget: each view has 8 tiles, enough for one shadowed point light and two shadowed spot lights. Further shadow-casting lights render unshadowed (console warning). Give shadows to the one or two lights the player looks at; decorative lights stay unshadowed.
 
@@ -129,7 +132,7 @@ public sealed class Flicker : EntityScript
 ```
 
 - `DirectionalLight`: `Color`, `Intensity`, `Ambient`, `CastShadows`. `PointLight`: `Color`, `Intensity`, `Range`, `CastShadows`, `ShadowBias`, `ShadowNearPlane`. `SpotLight`: same plus `InnerAngle`, `OuterAngle`.
-- `RenderSettings.MaxLights`, `ShadowQuality`, `ShadowDistance`, `ShadowCascades`, `Exposure`, `ToneMapping` for an options menu.
+- `RenderSettings.MaxLights`, `ShadowQuality`, `ShadowDistance`, `ShadowCascades`, `Exposure`, `ToneMapping`, `AmbientOcclusion` (`AmbientOcclusionQualityLevel.Off/Low/High`), `AmbientOcclusionRadius`, `AmbientOcclusionIntensity`, `IndirectDiffuse` (`IndirectDiffuseQualityLevel.Off/Low/High`), `IndirectDiffuseIntensity`, `IndirectDiffuseRadius` for an options menu.
 - 2D: `using Funke.Lighting2D;` `Light2D` (`Enabled`, `Color`, `Intensity`, `Radius`, `Falloff`, `CastShadows`, `Layers`), `AmbientLight2D` (`Color`, `Intensity`, `LightBudget`, `OccluderBudget`, `SetBudgets`), `ShadowOccluder2D` (`Size`, `Offset`, `Opacity`, `Shape`, `SetPolygon`, `PolygonStatus`), `LightReceiver2D` (`Layers`, `Emission`), `LightingDiagnostics.LastView`. Non-finite values throw.
 - Check a member before using it: `funke api show PointLight` (exit 1 = it does not exist). Package types are not in `funke api`; read `Packages/Funke.Lighting2D/Source/Lighting2D.cs`.
 - Switching a lamp off: disable the `Light` child entity (and swap the head material), not intensity 0 plus a hidden flag.

@@ -185,11 +185,7 @@ namespace Funke {
 		const ShaderDescription& description = program.Description;
 		wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
 		if (!customLayout) return nullptr;
-		wgpu::PipelineLayout& layout = CustomPipelineLayouts[description.TextureCount];
-		if (!layout) {
-			const wgpu::BindGroupLayout layouts[2] = { FrameLayout, customLayout };
-			layout = CreatePipelineLayout(WebGPUBackend::GetDevice(), layouts, 2, "renderer3d-custom-layout");
-		}
+		const wgpu::PipelineLayout layout = GetCustomColorPipelineLayout(description, customLayout);
 
 		const MeshVertexStreams streams;
 
@@ -238,7 +234,7 @@ namespace Funke {
 		const ShaderDescription& description = program.Description;
 		wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
 		if (!customLayout || !CustomShadowFrameLayout) return nullptr;
-		wgpu::PipelineLayout& layout = CustomShadowPipelineLayouts[description.TextureCount];
+		wgpu::PipelineLayout& layout = CustomShadowPipelineLayouts[description.GetLayoutKey()];
 		if (!layout) {
 			const wgpu::BindGroupLayout layouts[2] = { CustomShadowFrameLayout, customLayout };
 			layout = CreatePipelineLayout(WebGPUBackend::GetDevice(), layouts, 2, "renderer3d-custom-shadow-layout");
@@ -296,11 +292,7 @@ namespace Funke {
 		const ShaderDescription& description = program.Description;
 		wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
 		if (!customLayout) return nullptr;
-		wgpu::PipelineLayout& layout = CustomPipelineLayouts[description.TextureCount];
-		if (!layout) {
-			const wgpu::BindGroupLayout layouts[2] = { FrameLayout, customLayout };
-			layout = CreatePipelineLayout(WebGPUBackend::GetDevice(), layouts, 2, "renderer3d-custom-layout");
-		}
+		const wgpu::PipelineLayout layout = GetCustomColorPipelineLayout(description, customLayout);
 		const MeshVertexStreams streams;
 		wgpu::ColorTargetState colorTarget{};
 		colorTarget.format = SurfacePick3D::k_ColorFormat;

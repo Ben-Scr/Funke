@@ -89,5 +89,4 @@ namespace Funke::LauncherUI {
 	void CenteredText(const char* text, ImU32 color);
 	float PageHeader(const std::string& title, const std::string& subtitle);
 	void DrawProjectThumbnail(ImDrawList* dl, ImVec2 min, ImVec2 max, const LauncherProjectEntry& entry, const Texture2D* thumbnail, float rounding, float initialsScale, ImDrawFlags corners = ImDrawFlags_RoundCornersAll);
-	std::string PickFolder(const std::string& title);
 }

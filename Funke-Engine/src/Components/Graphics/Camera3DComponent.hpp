@@ -59,6 +59,18 @@ namespace Funke {
 		float FogEnd = 160.0f;
 		CameraOutput Output;
 
+		// Image-based lighting: ambient and reflections come from a prefiltered environment cubemap instead of the
+		// Sky Top / Horizon / Ground gradient. The environment is EnvironmentMap, else the camera's own sky (gradient or
+		// Skybox Material) captured into a cubemap; Solid Color cameras without a map keep the gradient ambient.
+		bool EnvironmentLighting = false;
+		// Texture asset: an equirectangular (2:1) panorama; .hdr files are linear HDR, other formats sRGB. 0 = the sky.
+		uint64_t EnvironmentMap = 0;
+		float EnvironmentIntensity = 1.0f;
+		// Degrees around +Y applied to EnvironmentMap lookups, like the Panoramic Sky's rotation.
+		float EnvironmentRotation = 0.0f;
+		// Seconds between recaptures of a sky that changes on its own (animated shader); 0 = only when its inputs change.
+		float EnvironmentRefreshInterval = 0.0f;
+
 		// Depth range [0, 1] as WebGPU expects.
 		glm::mat4 GetProjectionMatrix(float aspect) const;
 

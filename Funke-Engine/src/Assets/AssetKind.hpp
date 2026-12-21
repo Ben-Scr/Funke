@@ -17,7 +17,8 @@ namespace Funke {
 		Material,
 		Mesh,
 		AnimationClip,
-		AnimatorController
+		AnimatorController,
+		Video
 	};
 
 }

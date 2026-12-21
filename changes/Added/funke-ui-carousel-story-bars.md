@@ -1,0 +1,1 @@
+- Funke.UI `Carousel` shows story-style bars that fill up toward the next automatic turn, waits while the pointer rests on it, and turns to a page when its dot is tapped.

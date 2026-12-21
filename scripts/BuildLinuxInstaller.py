@@ -59,7 +59,7 @@ def build(bundle: Path, output: Path, *, require_release: bool = False) -> Path:
         payload = temporary / "payload.tar.gz"
         sdk_manifest.archive_bundle(bundle, payload)
         files = {}
-        executables = {"Funke-Launcher", "Funke-Editor", "Funke-Runtime", "Funke-PackageTool", "funke", "premake5"}
+        executables = {"Funke-Launcher", "Funke-Launcher-Legacy", "Funke-Editor", "Funke-Runtime", "Funke-PackageTool", "funke", "premake5"}
         with tarfile.open(payload, "r:gz") as archive:
             for member in archive:
                 if not member.isfile():

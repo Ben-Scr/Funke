@@ -1,0 +1,1 @@
+- Funke.UI widgets can show work in progress with `BorderSweep`: a light with a fading tail and glow runs around the border at an even speed, drawn on the GPU every frame.

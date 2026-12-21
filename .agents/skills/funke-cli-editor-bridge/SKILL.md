@@ -39,7 +39,7 @@ funke editor stop
 | `list` | running editors |
 | `play [--scene <name>] [--size WxH] [--fixed-step <fps>] [--seconds <s> \| --frames <n>] [--pause]` | enters Play mode; waits for a pending compile first; `--pause` pauses in the last waited frame, for reproducible `step`s |
 | `stop`, `pause`, `resume` | toolbar buttons |
-| `step [--frames <n>]` | runs n frames, then pauses |
+| `step [--frames <n>]` | runs n frames, then pauses; `tap`/`click`/`drag`/`key`/`input` on a paused game resume it for the input and pause it again |
 | `wait --seconds <s> \| --frames <n>` | game time in Play mode, real time in Edit mode |
 | `exec "<line>"` | a developer console line, including the game's `[DevCommand]`s; exit code 1 if the command failed |
 | `recompile` | rebuilds C# and native C++ scripts and prints compiler errors |

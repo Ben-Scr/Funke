@@ -5,6 +5,7 @@
 #include "Editor/EditorRestart.hpp"
 #include "Editor/ExternalEditor.hpp"
 #include "Editor/ExternalEditorProjectContext.hpp"
+#include "Editor/LogSource.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Serialization/Path.hpp"
 #include "Scripting/StructFieldBytes.hpp"
@@ -49,6 +50,35 @@ namespace {
 			std::filesystem::remove_all(Root.parent_path(), error);
 		}
 	};
+}
+
+TEST_CASE("Log source navigation prefers real diagnostics and falls back to the caller") {
+	ScriptSolutionFixture fixture;
+	const auto caller = fixture.Root / "Emitter.cpp";
+	const auto script = fixture.Root / "Actor Logic.cs";
+	const auto shader = fixture.Root / "Material.wgsl";
+	for (const auto& file : { caller, script, shader }) std::ofstream(file) << "source\n";
+	const auto path = Path::ToUtf8(script);
+	const auto source = Path::ToUtf8(caller);
+	const auto native = LogSource::Resolve("Loaded scene", source, 17, false);
+	REQUIRE(native);
+	CHECK(native->LinkText == "Emitter.cpp:17");
+	const auto compiler = LogSource::Resolve("[ScriptCompiler] " + path + "(26,7): error CS1002", source, 17, true);
+	REQUIRE(compiler);
+	CHECK(compiler->FilePath == Path::ToUtf8(std::filesystem::canonical(script)));
+	CHECK(compiler->Line == 26);
+	const auto stack = LogSource::Resolve("Exception\n   at Game.Tick() in " + path + ":line 31", source, 17, true);
+	REQUIRE(stack);
+	CHECK(stack->Line == 31);
+	const auto wgsl = LogSource::Resolve("Failed in \"" + Path::ToUtf8(shader) + "\":44:5", "", 0, true);
+	REQUIRE(wgsl);
+	CHECK(wgsl->LinkText == "Material.wgsl:44");
+	const auto fallback = LogSource::Resolve("Lost.cs:123", source, 17, true);
+	REQUIRE(fallback);
+	CHECK(fallback->LinkText == "Emitter.cpp:17");
+	CHECK_FALSE(LogSource::Resolve(path + ":999999999999999", "", 0, true));
+	CHECK_FALSE(LogSource::Resolve("No source", "", 0, false));
+	CHECK_FALSE(LogSource::Resolve("", Path::ToUtf8(fixture.Root), 0, false));
 }
 
 TEST_CASE("External editor keeps native scripts out of the managed solution during generation") {

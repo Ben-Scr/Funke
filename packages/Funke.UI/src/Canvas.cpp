@@ -22,7 +22,7 @@ namespace Funke::UI {
 
 	bool Canvas::Apply(Document& doc) const {
 		WidgetTree builder;
-		for (const auto& item : Items) builder.Add(item.Spec, item.Text, item.AccessibleName);
+		for (const auto& item : Items) builder.Add(item.Spec, item.Text, item.AccessibleName, item.Hint);
 		return builder.Submit(doc) && doc.SetTheme(Palette);
 	}
 
@@ -33,13 +33,29 @@ namespace Funke::UI {
 			{ "Width", &Widget::Width }, { "Height", &Widget::Height }, { "X", &Widget::X }, { "Y", &Widget::Y },
 			{ "AlignX", &Widget::AlignX }, { "AlignY", &Widget::AlignY }, { "Padding", &Widget::Padding },
 			{ "Gap", &Widget::Gap }, { "Weight", &Widget::Weight }, { "Value", &Widget::Value },
-			{ "FontSize", &Widget::FontSize }, { "Duration", &Widget::Duration }, { "RowHeight", &Widget::RowHeight }
+			{ "FontSize", &Widget::FontSize }, { "Duration", &Widget::Duration }, { "RowHeight", &Widget::RowHeight },
+			{ "Radius", &Widget::Radius }, { "BorderWidth", &Widget::BorderWidth },
+			{ "GradientAngle", &Widget::GradientAngle }, { "ShadowBlur", &Widget::ShadowBlur },
+			{ "ShadowX", &Widget::ShadowX }, { "ShadowY", &Widget::ShadowY }, { "Slice", &Widget::Slice },
+			{ "MinWidth", &Widget::MinWidth }, { "MaxWidth", &Widget::MaxWidth }, { "MinHeight", &Widget::MinHeight },
+			{ "MaxHeight", &Widget::MaxHeight }, { "Aspect", &Widget::Aspect },
+			{ "WidthPercent", &Widget::WidthPercent }, { "HeightPercent", &Widget::HeightPercent },
+			{ "CaretBlink", &Widget::CaretBlink }, { "BackdropBlur", &Widget::BackdropBlur }, { "Refraction", &Widget::Refraction },
+			{ "RadiusTopLeft", &Widget::RadiusTopLeft }, { "RadiusTopRight", &Widget::RadiusTopRight },
+			{ "RadiusBottomRight", &Widget::RadiusBottomRight }, { "RadiusBottomLeft", &Widget::RadiusBottomLeft },
+			{ "BorderDash", &Widget::BorderDash }, { "FilterBlur", &Widget::FilterBlur }, { "Grayscale", &Widget::Grayscale },
+			{ "Sepia", &Widget::Sepia }, { "Invert", &Widget::Invert }, { "Brightness", &Widget::Brightness },
+			{ "Contrast", &Widget::Contrast }, { "Saturation", &Widget::Saturation }, { "HueRotate", &Widget::HueRotate },
+			{ "BorderSweep", &Widget::BorderSweep }
 		};
 		struct ColorField { const char* Name; uint32_t Theme::* Member; };
 		constexpr ColorField k_Colors[] = {
 			{ "surface", &Theme::Surface }, { "foreground", &Theme::Foreground }, { "accent", &Theme::Accent },
-			{ "hover", &Theme::Hover }, { "pressed", &Theme::Pressed }, { "focus", &Theme::Focus }
+			{ "hover", &Theme::Hover }, { "pressed", &Theme::Pressed }, { "focus", &Theme::Focus },
+			{ "border", &Theme::Border }, { "scrim", &Theme::Scrim }, { "link", &Theme::Link },
+			{ "scrollbar", &Theme::Scrollbar }, { "scrollbarHover", &Theme::ScrollbarHover }
 		};
+		constexpr std::string_view k_ScaleModes[] = { "Project", "Display", "Fixed" };
 		Value Serialize(const Canvas& canvas) {
 			Value out = Value::MakeObject();
 			out.AddMember("width", Value(double(canvas.Width)));
@@ -48,7 +64,15 @@ namespace Funke::UI {
 			for (const auto& color : k_Colors)
 				theme.AddMember(color.Name, Value(uint64_t(canvas.Palette.*color.Member)));
 			theme.AddMember("fontSize", Value(double(canvas.Palette.FontSize)));
+			theme.AddMember("radius", Value(double(canvas.Palette.Radius)));
+			theme.AddMember("borderWidth", Value(double(canvas.Palette.BorderWidth)));
+			theme.AddMember("transition", Value(double(canvas.Palette.Transition)));
+			theme.AddMember("scrollbarWidth", Value(double(canvas.Palette.ScrollbarWidth)));
 			out.AddMember("theme", std::move(theme));
+			Value scaling = Value::MakeObject();
+			scaling.AddMember("mode", Value(std::string(k_ScaleModes[uint32_t(canvas.Scale.Mode)])));
+			scaling.AddMember("factor", Value(double(canvas.Scale.Factor)));
+			out.AddMember("scaling", std::move(scaling));
 			Value list = Value::MakeArray();
 			for (const auto& item : canvas.Items) {
 				const auto& w = item.Spec;
@@ -64,8 +88,23 @@ namespace Funke::UI {
 				row.AddMember("accent", Value(uint64_t(w.Accent)));
 				row.AddMember("text", Value(item.Text));
 				row.AddMember("accessibleName", Value(item.AccessibleName));
+				row.AddMember("hint", Value(item.Hint));
+				row.AddMember("backgroundEnd", Value(uint64_t(w.BackgroundEnd)));
+				row.AddMember("shadowColor", Value(uint64_t(w.ShadowColor)));
+				row.AddMember("font", Value(w.Font));
+				row.AddMember("fit", Value(uint64_t(w.Fit)));
+				row.AddMember("align", Value(uint64_t(w.Align)));
+				row.AddMember("overflow", Value(uint64_t(w.Overflow)));
+				row.AddMember("style", Value(uint64_t(w.Style)));
+				row.AddMember("input", Value(uint64_t(w.Input)));
+				row.AddMember("maxLength", Value(uint64_t(w.MaxLength)));
+				row.AddMember("zIndex", Value(double(w.ZIndex)));
 				row.AddMember("columns", Value(uint64_t(w.Columns)));
 				row.AddMember("dragGroup", Value(uint64_t(w.DragGroup)));
+				row.AddMember("borderColor", Value(uint64_t(w.BorderColor)));
+				row.AddMember("caretColor", Value(uint64_t(w.CaretColor)));
+				row.AddMember("borderColorEnd", Value(uint64_t(w.BorderColorEnd)));
+				row.AddMember("foregroundEnd", Value(uint64_t(w.ForegroundEnd)));
 				for (const auto& f : k_Fields) row.AddMember(f.Name, Value(double(w.*f.Member)));
 				list.Append(std::move(row));
 			}
@@ -82,6 +121,23 @@ namespace Funke::UI {
 				for (const auto& color : k_Colors)
 					if (auto* v = theme->FindMember(color.Name)) next.Palette.*color.Member = uint32_t(v->AsUInt64Or(next.Palette.*color.Member));
 				if (auto* v = theme->FindMember("fontSize")) next.Palette.FontSize = float(v->AsDoubleOr(18));
+				if (auto* v = theme->FindMember("radius")) next.Palette.Radius = float(v->AsDoubleOr(0));
+				if (auto* v = theme->FindMember("borderWidth")) next.Palette.BorderWidth = float(v->AsDoubleOr(0));
+				if (auto* v = theme->FindMember("transition")) next.Palette.Transition = float(v->AsDoubleOr(.22));
+				if (auto* v = theme->FindMember("scrollbarWidth")) next.Palette.ScrollbarWidth = float(v->AsDoubleOr(6));
+			}
+			// Canvases saved before scaling existed were laid out in window pixels.
+			next.Scale = { ScaleMode::Fixed, 1 };
+			if (auto* scaling = value.FindMember("scaling")) {
+				next.Scale = {};
+				if (auto* mode = scaling->FindMember("mode")) {
+					const std::string name = mode->AsStringOr();
+					const auto it = std::find(std::begin(k_ScaleModes), std::end(k_ScaleModes), std::string_view(name));
+					if (it == std::end(k_ScaleModes)) return;
+					next.Scale.Mode = ScaleMode(it - std::begin(k_ScaleModes));
+				}
+				if (auto* factor = scaling->FindMember("factor")) next.Scale.Factor = float(factor->AsDoubleOr(1));
+				if (!next.Scale.IsValid()) return;
 			}
 			const auto* list = value.FindMember("widgets");
 			if (!list || !list->IsArray()) return;
@@ -104,8 +160,23 @@ namespace Funke::UI {
 				w.Accent = uint32_t(number("accent"));
 				if (auto* text = row.FindMember("text")) item.Text = text->AsStringOr();
 				if (auto* name = row.FindMember("accessibleName")) item.AccessibleName = name->AsStringOr();
+				if (auto* hint = row.FindMember("hint")) item.Hint = hint->AsStringOr();
+				w.BackgroundEnd = uint32_t(number("backgroundEnd"));
+				w.ShadowColor = uint32_t(number("shadowColor"));
+				w.Font = number("font");
+				w.Fit = ImageFit(number("fit"));
+				w.Align = TextAlign(number("align"));
+				w.Overflow = TextOverflow(number("overflow"));
+				w.Style = uint32_t(number("style"));
+				w.Input = InputType(number("input"));
+				w.MaxLength = uint32_t(number("maxLength"));
+				if (auto* z = row.FindMember("zIndex")) w.ZIndex = int32_t(z->AsDoubleOr(0));
 				if (row.FindMember("columns")) w.Columns = uint32_t(number("columns"));
 				w.DragGroup = uint32_t(number("dragGroup"));
+				w.BorderColor = uint32_t(number("borderColor"));
+				w.CaretColor = uint32_t(number("caretColor"));
+				w.BorderColorEnd = uint32_t(number("borderColorEnd"));
+				w.ForegroundEnd = uint32_t(number("foregroundEnd"));
 				for (const auto& f : k_Fields)
 					if (auto* v = row.FindMember(f.Name)) w.*f.Member = float(v->AsDoubleOr(w.*f.Member));
 			}
@@ -197,7 +268,8 @@ namespace Funke::UI {
 			settings.Width = canvas->Width;
 			settings.Height = canvas->Height;
 			settings.Palette = canvas->Palette;
-			for (const auto& item : canvas->Items) tree.Add(item.Spec, item.Text, item.AccessibleName);
+			settings.Scale = canvas->Scale;
+			for (const auto& item : canvas->Items) tree.Add(item.Spec, item.Text, item.AccessibleName, item.Hint);
 		}
 		return EditResult::Applied;
 	}
@@ -217,25 +289,30 @@ namespace Funke::UI {
 			if (!current) return EditResult::Unchanged;
 		} else {
 			const auto root = WorldUI::FindRoot(scene->GetRegistry(), handle);
-			const auto* mounted = ScreenOverlay::Find(*scene, root);
+			// Screen canvases stack as layers; a world root holds one canvas.
+			const auto* mounted = root != entt::null ? ScreenOverlay::Find(*scene, root) : nullptr;
 			if (mounted && mounted->DesignOwner() != handle) return EditResult::Conflict;
 			Document check;
 			if (!(settings.Width > 0 && settings.Width <= 1e7f && settings.Height > 0 && settings.Height <= 1e7f)
-				|| !check.SetTheme(settings.Palette) || !check.Submit(widgets, labels)) return EditResult::Invalid;
+				|| !settings.Scale.IsValid() || !check.SetTheme(settings.Palette) || !check.Submit(widgets, labels)
+				|| !check.Duplicates().empty()) return EditResult::Invalid;
 			auto& next = change.Next.emplace();
 			next.Width = settings.Width;
 			next.Height = settings.Height;
 			next.Palette = settings.Palette;
+			next.Scale = settings.Scale;
 			next.Items.reserve(widgets.size());
 			for (auto spec : widgets) {
 				auto text = labels.substr(spec.TextOffset, spec.TextLength);
 				auto name = labels.substr(spec.NameOffset, spec.NameLength);
+				auto hint = labels.substr(spec.HintOffset, spec.HintLength);
 				spec.NameOffset = spec.NameLength = 0;
 				spec.TextOffset = spec.TextLength = 0;
-				next.Items.push_back({ spec, std::string(text), std::string(name) });
+				spec.HintOffset = spec.HintLength = 0;
+				next.Items.push_back({ spec, std::string(text), std::string(name), std::string(hint) });
 			}
 			if (current && current->Width == next.Width && current->Height == next.Height
-				&& current->Palette == next.Palette && current->Items == next.Items) return EditResult::Unchanged;
+				&& current->Palette == next.Palette && current->Scale == next.Scale && current->Items == next.Items) return EditResult::Unchanged;
 			revision = next.Revision;
 		}
 		if (!editor.Apply(editor.Host, *scene, handle, label && *label ? label : "Edit Widget Canvas", Change::Swap, &change))

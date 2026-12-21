@@ -59,6 +59,8 @@ namespace Funke::EditorScriptDiscovery {
 	bool IsNativeScriptSourceExtension(const std::string& extension);
 	bool IsValidRegisteredScriptToken(const std::string& token);
 	std::string BuildBoltScriptSource(const std::string& className);
+	enum class CSharpTemplate { Entity, SceneSystem, GlobalSystem, Empty, Component, NativeComponent, DataAsset };
+	std::string BuildCSharpScriptSource(const std::string& className, CSharpTemplate kind);
 	enum class NativeTemplate { Entity, SceneSystem, GlobalSystem, DataAsset, Component, EditorWindow, Empty };
 	std::string BuildNativeScriptSource(const std::string& className, NativeTemplate kind = NativeTemplate::Entity);
 	std::string SanitizeIdentifier(const std::string& input, const std::string& fallback);
@@ -83,6 +85,7 @@ namespace Funke::EditorScriptDiscovery {
 	// Must use raw source, not whitespace-stripped: interior spaces in attribute string literals would be collapsed and never match the C++ display name.
 	std::string ExtractNativeComponentAttributeName(const std::filesystem::path& filePath);
 	std::string NativeSourceWithoutCommentsAndLiterals(const std::string& source);
+	std::vector<std::string> ExtractRegisteredNativeDataAssets(const std::filesystem::path& filePath);
 	std::vector<std::string> ExtractRegisteredNativeScriptClasses(const std::filesystem::path& filePath);
 	void CollectScriptFile(const std::filesystem::path& filePath, std::vector<ScriptEntry>& entries);
 	void CollectScriptFiles(const std::filesystem::path& directory, std::vector<ScriptEntry>& entries);

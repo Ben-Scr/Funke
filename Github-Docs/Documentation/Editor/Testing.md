@@ -312,6 +312,7 @@ While the console is open, it takes the game's keyboard and mouse input. **Tab**
 | `physics.debug [on\|off]` | Collider wireframes, triggers and contacts (also **F8**, or **Cmd+Shift+8** on macOS) |
 | `physics.contacts [on\|off]` | Contact points and normals in that overlay |
 | `loading.capture [on\|off\|reset\|save <folder>]` | Loading capture without the editor; `save` writes the phase statistics and raw samples as CSV. See [Loading capture](../Engine-Core/Cooperative-Loading.md#loading-capture) |
+| `gpu.passes [start\|stop]` | Mean GPU time of each traced render pass (`GPU.*` profiler values) between `start` and `stop`, printed and logged; needs a build with the profiler (desktop) and GPU timestamp queries |
 | `stats [on\|off]`, `logs [on\|off]` | The stats/log overlays, even in builds that start without them |
 | `screenshot [file]` | Saves the next frame as PNG |
 | `audio.spatial [x y z ...]` | The audio listener and every playing 3D sound (distance, gain, pan, left/right volume); with a position, how a sound there would be heard. See *Scripting › 3D sound* |
@@ -443,6 +444,7 @@ Each step needs a time, written as `"at"` (seconds, or a string like `"2.5s"`, `
 | `key` | Key name: `A`–`Z`, `0`–`9`, `Space`, `Enter`, `Esc`, `Tab`, `Left`/`Right`/`Up`/`Down`, `LeftShift`, `Ctrl`, `Alt`, `F1`–`F25`, ... `action`: `press` (default: down for one frame), `down` or `up` |
 | `mouse` | Window position `[x, y]` from 0 to 1, top-left origin. With `button` (`left`, `right`, `middle`) it clicks, without it the mouse only moves |
 | `touch` | Position `[x, y]` from 0 to 1, `finger` (id), `action`: `tap`, `down`, `move` or `up` |
+| `drop` | Files dragged from the OS: position `[x, y]` from 0 to 1, `files` (an array of paths), `action`: `drop` (default), `hover` (dragged over the point) or `leave` |
 | `command` | A console line, including your `[DevCommand]`s |
 | `screenshot` | File name (optional), saved in the screenshot folder |
 | `log` | A line in the log, tagged with the step's time |

@@ -1,0 +1,1 @@
+- The C++ UI editor's play controls are four separate keys like the Funke editor's (kit `Toolbar::FilledButtons`), and its Dark theme uses the editor's neutral greys: #161616 docked windows with matching tab bars on a #0f0f0f frame.

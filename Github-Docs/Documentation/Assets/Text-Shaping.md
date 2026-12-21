@@ -92,5 +92,13 @@ In input fields the caret, the selection and click-to-place-caret follow the dra
 - Backspace always removes the whole character. There is no platform-style option to remove only the last accent of a decomposed character.
 - The C# `TextRenderer` has no `Direction` property yet. Set it in the Inspector or the scene file.
 - OpenType features can't be switched per text yet. Ligatures and other default features are always on when the font has them.
-- Color emoji are not drawn in color.
+- Color emoji are drawn in color from color-outline (COLR) fonts, see [Color emoji](#color-emoji). Bitmap emoji fonts (CBDT, sbix, such as Apple Color Emoji) are not supported.
 - Line breaking happens at spaces (Word wrap) or anywhere between clusters (Character wrap). There are no Unicode line-break rules, so Chinese and Japanese text needs Character wrap.
+
+## Color emoji
+
+With `Funke.TextShaping` on, glyphs from fonts with color tables (COLR v0 layers or COLR v1 paint graphs with gradients) are painted in their own colors on RGBA atlas pages. Emoji sequences shape as usual: skin tones, ZWJ families and the emoji variation selector (U+FE0F) give one glyph.
+
+Characters that neither the text's font nor the project's [font fallbacks](Font-Fallbacks.md) contain come from the system emoji font as a last resort: Segoe UI Emoji on Windows and Noto Color Emoji on Android. It is read from the device and not shipped with the game, and it does not change line height. On the Web the browser draws these characters with the visitor's own system fonts (color emoji included), one whole grapheme at a time, so ZWJ sequences and flags stay one picture; nothing extra is downloaded, and how they look depends on the visitor's system. Other platforms have no system fallback; add a COLR emoji font, such as Noto Color Emoji (SIL Open Font License), to the font fallbacks there or to make emoji look the same everywhere.
+
+Text tint does not recolor emoji. Outlines and shadows of a text are drawn around an emoji's shape in the effect color.

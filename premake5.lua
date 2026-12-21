@@ -662,6 +662,7 @@ local function DawnSharedLibFileName()
 end
 
 CopyFunkeEngineDll = CopySharedLib("Funke-Engine")
+CopyLauncherUI = CopySharedLib("Pkg.Funke.UI.Native")
 CopyDawnSharedLib = ""
 CopyNetHostSharedLib = ""
 if os.target() == "macosx" then
@@ -1108,6 +1109,10 @@ if FunkeModules.Editor and not FunkeVariantRoot then
     include "Funke-Editor"
     -- `funke` command-line tool; compiles the editor's UI-free build sources directly.
     include "Funke-CLI"
+    -- Editor shell drawn with the Funke.UI package (links its native layer, so it needs the package projects).
+    if os.target() == "windows" and not FunkeIsolatedRoot then
+        include "Funke-UIEditor"
+    end
 end
 
 if FunkeModules.FullCompatibility then
@@ -1138,4 +1143,14 @@ end
 if not FunkeIsolatedRoot then
     local FunkePackageLoader = dofile(path.join(ROOT_DIR, "premake/package-loader.lua"))
     FunkePackageLoader.LoadAll()
+
+    -- The launcher ships the engine workspace's UI library as a desktop host dependency.
+    if os.target() == "windows" and FunkeModules.FullCompatibility and FunkeEnginePackageInstalled("Funke.UI") then
+        project "Pkg.Funke.UI.Native"
+            files { path.join(ROOT_DIR, "Funke-Launcher/LauncherUI.rc") }
+            filter "configurations:Release or Dist"
+                buildoptions { "/guard:cf" }
+                linkoptions { "/DYNAMICBASE", "/NXCOMPAT", "/HIGHENTROPYVA", "/guard:cf" }
+            filter {}
+    end
 end

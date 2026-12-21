@@ -1,0 +1,1 @@
+- Game exports no longer ship the C# script sources (`.cs` files and their `.meta`) in `Assets`; the compiled assembly is all the player needs, so web and phone downloads get smaller.

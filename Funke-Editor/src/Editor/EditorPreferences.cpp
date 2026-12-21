@@ -98,6 +98,7 @@ namespace Funke {
 			bool RecompileScriptsOnPlay = false;
 			bool ResetRegisteredStateOnPlay = false;
 			bool ExitPlayModeOnRecompilation = true;
+			int LogMessageLines = EditorPreferences::k_DefaultLogMessageLines;
 			bool AutoSaveScenes = false;
 			float AutoSaveIntervalSeconds = 120.0f;
 			bool AutoSavePrefabs = true;
@@ -352,6 +353,9 @@ namespace Funke {
 		if (const Json::Value* v = root.FindMember("ExitPlayModeOnRecompilation")) {
 			s.ExitPlayModeOnRecompilation = v->AsBoolOr(true);
 		}
+		if (const Json::Value* v = root.FindMember("LogMessageLines")) {
+			s.LogMessageLines = std::clamp(v->AsIntOr(EditorPreferences::k_DefaultLogMessageLines), 1, EditorPreferences::k_MaxLogMessageLines);
+		}
 		if (const Json::Value* v = root.FindMember("AutoSaveScenes")) {
 			s.AutoSaveScenes = v->AsBoolOr(false);
 		}
@@ -514,6 +518,7 @@ namespace Funke {
 		root.AddMember("RecompileScriptsOnPlay", Json::Value(s.RecompileScriptsOnPlay));
 		root.AddMember("ResetRegisteredStateOnPlay", Json::Value(s.ResetRegisteredStateOnPlay));
 		root.AddMember("ExitPlayModeOnRecompilation", Json::Value(s.ExitPlayModeOnRecompilation));
+		root.AddMember("LogMessageLines", Json::Value(s.LogMessageLines));
 		root.AddMember("AutoSaveScenes", Json::Value(s.AutoSaveScenes));
 		root.AddMember("AutoSaveIntervalSeconds", Json::Value(static_cast<double>(s.AutoSaveIntervalSeconds)));
 		root.AddMember("AutoSavePrefabs", Json::Value(s.AutoSavePrefabs));
@@ -824,6 +829,17 @@ namespace Funke {
 	void EditorPreferences::SetExitPlayModeOnRecompilation(bool value) {
 		if (S().ExitPlayModeOnRecompilation == value) return;
 		S().ExitPlayModeOnRecompilation = value;
+		Save();
+	}
+
+	int EditorPreferences::GetLogMessageLines() {
+		return S().LogMessageLines;
+	}
+
+	void EditorPreferences::SetLogMessageLines(int lines) {
+		lines = std::clamp(lines, 1, k_MaxLogMessageLines);
+		if (S().LogMessageLines == lines) return;
+		S().LogMessageLines = lines;
 		Save();
 	}
 

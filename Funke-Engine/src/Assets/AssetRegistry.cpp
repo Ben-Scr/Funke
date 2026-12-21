@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Video/VideoFile.hpp"
 #include "Assets/AssetRegistry.hpp"
 
 #include "Assets/AssetBundle.hpp"
@@ -563,12 +564,14 @@ namespace Funke {
 
 		AssetKind Classify(const std::string& assetPath) {
 			const std::string extension = StringHelper::ToLower(Path::ToUtf8(Path::FromUtf8(assetPath).extension()));
-			if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga") {
+			if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga"
+				|| extension == ".hdr") {
 				return AssetKind::Texture;
 			}
 			if (extension == ".wav" || extension == ".mp3" || extension == ".ogg" || extension == ".flac") {
 				return AssetKind::Audio;
 			}
+			if (IsVideoFileExtension(extension)) return AssetKind::Video;
 			if (extension == ".scene") {
 				return AssetKind::Scene;
 			}
@@ -761,6 +764,7 @@ namespace Funke {
 			switch (kind) {
 			case AssetKind::Texture: return "Texture";
 			case AssetKind::Audio: return "Audio";
+			case AssetKind::Video: return "Video";
 			case AssetKind::Scene: return "Scene";
 			case AssetKind::Prefab: return "Prefab";
 			case AssetKind::Script: return "Script";

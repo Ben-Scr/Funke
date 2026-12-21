@@ -27,6 +27,7 @@
 #include "Gui/EditorUI.hpp"
 #include "Gui/Foldout.hpp"
 #include "Gui/EditorTheme.hpp"
+#include "Gui/EntityIcons.hpp"
 #include "Gui/EditorMenu.hpp"
 #include "Gui/EditorIcons.hpp"
 #include "Gui/Icons.hpp"
@@ -384,10 +385,10 @@ namespace Funke {
 			const ImVec2 boxMin = ImGui::GetCursorScreenPos();
 			ImDrawList* headerDraw = ImGui::GetWindowDrawList();
 			const float glyph = std::round(iconBox * 0.8f);
-			const char* headerIconName = EntityTypeIconName(scene, entity.GetHandle());
-			if (const uint64_t icon = EditorIcons::Get(headerIconName, static_cast<int>(glyph))) {
+			const auto typeIcon = ComponentIcons::ForInspector(scene, entity.GetHandle(), !Application::GetIsPlaying());
+			if (const uint64_t icon = EditorIcons::Get(std::string(typeIcon.Glyph), static_cast<int>(glyph))) {
 				const ImVec2 g0(boxMin.x + (iconBox - glyph) * 0.5f, boxMin.y + (iconBox - glyph) * 0.5f);
-				const ImU32 tint = ImGui::GetColorU32(EditorTheme::Colors::ComponentIcon(headerIconName));
+				const ImU32 tint = ImGui::GetColorU32(EditorTheme::Colors::ComponentIcon(typeIcon.Glyph, false, typeIcon.MissingPrefab));
 				headerDraw->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(icon)), g0, ImVec2(g0.x + glyph, g0.y + glyph),
 					ImVec2(0, 1), ImVec2(1, 0), tint);
 			}

@@ -19,11 +19,14 @@ namespace Funke::UI {
 	public:
 		void Clear() { m_Widgets.clear(); m_Text.clear(); }
 		std::span<const Widget> Nodes() const { return m_Widgets; }
+		// For passes that restyle a built tree before Submit (such as Kit::Liquefy).
+		std::span<Widget> MutableNodes() { return m_Widgets; }
 		std::string_view Labels() const { return m_Text; }
 		size_t Count() const { return m_Widgets.size(); }
 
-		WidgetTree& Add(Widget widget, std::string_view text = {}, std::string_view accessibleName = {}) {
-			if (text.size() > UINT32_MAX - m_Text.size() || accessibleName.size() > UINT32_MAX - m_Text.size() - text.size())
+		// The hint is a text field's placeholder, shown while it is empty.
+		WidgetTree& Add(Widget widget, std::string_view text = {}, std::string_view accessibleName = {}, std::string_view hint = {}) {
+			if (text.size() + accessibleName.size() + hint.size() > UINT32_MAX - m_Text.size())
 				throw std::length_error("Widget text exceeds 4 GiB");
 			widget.TextOffset = uint32_t(m_Text.size());
 			widget.TextLength = uint32_t(text.size());
@@ -31,6 +34,9 @@ namespace Funke::UI {
 			widget.NameOffset = uint32_t(m_Text.size());
 			widget.NameLength = uint32_t(accessibleName.size());
 			m_Text.append(accessibleName);
+			widget.HintOffset = uint32_t(m_Text.size());
+			widget.HintLength = uint32_t(hint.size());
+			m_Text.append(hint);
 			m_Widgets.push_back(widget);
 			return *this;
 		}

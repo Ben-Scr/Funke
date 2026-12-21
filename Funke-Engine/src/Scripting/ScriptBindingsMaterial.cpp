@@ -2,6 +2,7 @@
 #include "Scripting/ScriptGlue.hpp"
 #include "Scripting/ScriptBindingGuard.hpp"
 
+#include "Graphics/ComputeShader.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/Material.hpp"
 
@@ -80,7 +81,7 @@ namespace Funke {
 		// Returns 0 when the shader declares the property with a type the value cannot feed.
 		int Funke_Material_SetProperty(uint64_t guid, const char* name, int type, const float* values, uint64_t texture) {
 			const Material* current = MaterialLibrary::Get(guid);
-			if (!current || !name || type < 0 || type > static_cast<int>(ShaderPropertyType::Texture)) return 0;
+			if (!current || !name || type < 0 || type > static_cast<int>(ShaderPropertyType::StorageBuffer)) return 0;
 			if (auto field = StandardTexture(name)) {
 				if (type != static_cast<int>(ShaderPropertyType::Texture)) return 0;
 				Material updated = *current;
@@ -118,7 +119,35 @@ namespace Funke {
 			value.Type = static_cast<ShaderPropertyType>(type);
 			if (values) value.Value = glm::vec4(values[0], values[1], values[2], values[3]);
 			value.Texture = texture;
+			const bool storage = value.Type == ShaderPropertyType::StorageTexture || value.Type == ShaderPropertyType::StorageBuffer;
+			if (storage && texture != 0) {
+				// A RenderTexture / ComputeBuffer that does not exist (any more) or does not fit the declaration.
+				const ShaderProperty* declared = FindDeclared(*current, name);
+				if (value.Type == ShaderPropertyType::StorageTexture) {
+					uint32_t width = 0, height = 0;
+					StorageTextureFormat format{};
+					if (!ComputeShaders::GetStorageTextureInfo(texture, width, height, format)) return 0;
+					if (declared && declared->Type == ShaderPropertyType::StorageTexture && declared->StorageFormat != format) {
+						FNK_ERROR_TAG("Compute", "Material {}: '{}' is declared {} but the RenderTexture is {}", guid, name,
+							StorageTextureFormatToString(declared->StorageFormat), StorageTextureFormatToString(format));
+						return 0;
+					}
+				}
+				else {
+					uint32_t count = 0, stride = 0;
+					if (!ComputeShaders::GetStorageBufferInfo(texture, count, stride)) return 0;
+					if (declared && declared->Type == ShaderPropertyType::StorageBuffer && declared->ElementSize != 0 && declared->ElementSize != stride) {
+						FNK_ERROR_TAG("Compute", "Material {}: '{}' holds {} ({} bytes) but the ComputeBuffer stride is {}", guid, name,
+							declared->ElementType, declared->ElementSize, stride);
+						return 0;
+					}
+				}
+			}
 			if (const ShaderProperty* declared = FindDeclared(*current, name)) {
+				if (storage || declared->Type == ShaderPropertyType::StorageTexture || declared->Type == ShaderPropertyType::StorageBuffer) {
+					if (declared->Type != value.Type) return 0;
+					return MaterialLibrary::SetProperty(guid, name, value) ? 1 : 0;
+				}
 				const bool texturesMatch = (declared->Type == ShaderPropertyType::Texture) == (value.Type == ShaderPropertyType::Texture);
 				// Any number feeds a float or vector; four-wide values feed colors.
 				const bool compatible = texturesMatch && (declared->Type != ShaderPropertyType::Color || IsFourWide(value.Type));

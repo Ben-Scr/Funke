@@ -224,6 +224,34 @@ namespace Funke {
 		return static_cast<int>(RenderSettings::Apply(settings));
 	}
 
+	// values: ambient occlusion quality (AmbientOcclusionQualityLevel), radius, intensity, then indirect diffuse quality
+	// (IndirectDiffuseQualityLevel), intensity, radius. Callers that predate indirect diffuse pass 3.
+	static void Funke_RenderSettings_GetAmbientOcclusion(float* values, int count) {
+		if (!values) return;
+		const GraphicsSettings settings = RenderSettings::Get();
+		const float packed[6] = { static_cast<float>(settings.AmbientOcclusion), settings.AmbientOcclusionRadius,
+			settings.AmbientOcclusionIntensity, static_cast<float>(settings.IndirectDiffuse), settings.IndirectDiffuseIntensity,
+			settings.IndirectDiffuseRadius };
+		for (int i = 0; i < count && i < 6; ++i) values[i] = packed[i];
+	}
+
+	static int Funke_RenderSettings_ApplyAmbientOcclusion(const float* values, int count) {
+		GraphicsSettings settings = RenderSettings::Get();
+		if (values && count > 0) {
+			const float quality = std::isnan(values[0]) ? 0.0f : std::clamp(values[0], 0.0f, static_cast<float>(AmbientOcclusionQualityLevel::High));
+			settings.AmbientOcclusion = static_cast<AmbientOcclusionQualityLevel>(static_cast<int>(quality));
+		}
+		if (values && count > 1) settings.AmbientOcclusionRadius = values[1];
+		if (values && count > 2) settings.AmbientOcclusionIntensity = values[2];
+		if (values && count > 3) {
+			const float quality = std::isnan(values[3]) ? 0.0f : std::clamp(values[3], 0.0f, static_cast<float>(IndirectDiffuseQualityLevel::High));
+			settings.IndirectDiffuse = static_cast<IndirectDiffuseQualityLevel>(static_cast<int>(quality));
+		}
+		if (values && count > 4) settings.IndirectDiffuseIntensity = values[4];
+		if (values && count > 5) settings.IndirectDiffuseRadius = values[5];
+		return static_cast<int>(RenderSettings::Apply(settings));
+	}
+
 	static int Funke_Application_IsEditor() {
 		return Application::IsEditor() ? 1 : 0;
 	}
@@ -1075,6 +1103,8 @@ namespace Funke {
 		b.RenderSettings_ApplyAnimation = FNK_GUARDED_BINDING(Funke_RenderSettings_ApplyAnimation);
 		b.RenderSettings_GetShadowCascades = FNK_GUARDED_BINDING(Funke_RenderSettings_GetShadowCascades);
 		b.RenderSettings_ApplyShadowCascades = FNK_GUARDED_BINDING(Funke_RenderSettings_ApplyShadowCascades);
+		b.RenderSettings_GetAmbientOcclusion = FNK_GUARDED_BINDING(Funke_RenderSettings_GetAmbientOcclusion);
+		b.RenderSettings_ApplyAmbientOcclusion = FNK_GUARDED_BINDING(Funke_RenderSettings_ApplyAmbientOcclusion);
 		b.Application_RequestPermission = FNK_GUARDED_BINDING(Funke_Application_RequestPermission);
 		b.Application_OpenUrl = FNK_GUARDED_BINDING(Funke_Application_OpenUrl);
 		b.Application_GetPermissionState = FNK_GUARDED_BINDING(Funke_Application_GetPermissionState);

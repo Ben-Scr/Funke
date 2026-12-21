@@ -2,6 +2,7 @@
 
 #include "Components/Audio/AudioSourceComponent.hpp"
 #include "Components/General/NameComponent.hpp"
+#include "Components/General/PhysicsLayerComponent.hpp"
 #include "Core/Application.hpp"
 #include "Packages/PackageRegistration.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
@@ -13,6 +14,9 @@
 #include "Components/Physics/Rigidbody2DComponent.hpp"
 #endif
 #if FUNKE_WITH_3D
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Graphics/PlanarReflectionComponent.hpp"
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
 #endif
@@ -34,10 +38,14 @@ TEST_CASE("Built-in components carry editor icons that exist on disk") {
 	CHECK(registry.GetInfo<AudioSourceComponent>()->icon == "audio_source");
 	CHECK(registry.GetInfo<ScriptComponent>()->icon == "script");
 	CHECK(registry.GetInfo<NameComponent>()->icon.empty());
+	CHECK(registry.GetInfo<PhysicsLayerComponent>()->icon == "ui_physics_layer");
 #if FUNKE_WITH_2D
 	CHECK(registry.GetInfo<Rigidbody2DComponent>()->icon == "rigidbody_2d");
 #endif
 #if FUNKE_WITH_3D
+	CHECK(registry.GetInfo<MeshRendererComponent>()->icon == "ui_mesh_3d");
+	CHECK(registry.GetInfo<SkinnedMeshRendererComponent>()->icon == "ui_skinned_mesh");
+	CHECK(registry.GetInfo<PlanarReflectionComponent>()->icon == "ui_planar_reflection");
 	CHECK(registry.GetInfo<SpotLightComponent>()->icon == "light_spot");
 	CHECK(registry.GetInfo<BoxCollider3DComponent>()->icon == "collider_box_3d");
 #endif
@@ -49,9 +57,12 @@ TEST_CASE("Built-in components carry editor icons that exist on disk") {
 		return;
 	}
 	registry.ForEachComponentInfo([&](const std::type_index&, const ComponentInfo& info) {
-		if (info.icon.empty()) return;
 		INFO(info.displayName << " -> " << info.icon);
-		CHECK(std::filesystem::exists(iconDir / info.icon / (info.icon + "_32.png")));
+		if (info.category == ComponentCategory::Component && info.typeId != typeid(NameComponent))
+			CHECK_FALSE(info.icon.empty());
+		if (info.icon.empty()) return;
+		for (int size : { 16, 32, 64, 128 })
+			CHECK(std::filesystem::exists(iconDir / info.icon / (info.icon + "_" + std::to_string(size) + ".png")));
 	});
 }
 

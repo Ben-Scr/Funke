@@ -462,6 +462,50 @@ namespace Funke {
 				graphicsChanged = true;
 			}
 
+			const char* aoLabels[] = { "Off", "Low", "High" };
+			int ambientOcclusion = static_cast<int>(project.Graphics.AmbientOcclusion);
+			if (SettingsCombo("Ambient Occlusion", &ambientOcclusion, aoLabels, IM_ARRAYSIZE(aoLabels))) {
+				project.Graphics.AmbientOcclusion = static_cast<AmbientOcclusionQualityLevel>(ambientOcclusion);
+				graphicsChanged = true;
+			}
+			EditorUI::Tooltip("Screen-space ambient occlusion: creases, pits and contact points get less ambient and sky "
+				"light. Direct light is unaffected. Low and High read 16 and 48 depth samples per pixel at half resolution.");
+			if (project.Graphics.AmbientOcclusion != AmbientOcclusionQualityLevel::Off) {
+				graphicsChanged |= SettingsDragFloat("AO Radius", &project.Graphics.AmbientOcclusionRadius, 0.01f,
+					GraphicsSettings::MinAmbientOcclusionRadius, GraphicsSettings::MaxAmbientOcclusionRadius, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+				EditorUI::Tooltip("World units within which geometry occludes a point.");
+				graphicsChanged |= SettingsDragFloat("AO Intensity", &project.Graphics.AmbientOcclusionIntensity, 0.01f,
+					GraphicsSettings::MinAmbientOcclusionIntensity, GraphicsSettings::MaxAmbientOcclusionIntensity, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+				EditorUI::Tooltip("1 is the physically based amount; higher darkens occluded areas more, 0 turns the effect off.");
+			}
+
+			const char* indirectLabels[] = { "Off", "Low", "High" };
+			int indirectDiffuse = static_cast<int>(project.Graphics.IndirectDiffuse);
+			if (SettingsCombo("Indirect Light", &indirectDiffuse, indirectLabels, IM_ARRAYSIZE(indirectLabels))) {
+				project.Graphics.IndirectDiffuse = static_cast<IndirectDiffuseQualityLevel>(indirectDiffuse);
+				graphicsChanged = true;
+			}
+			EditorUI::Tooltip("Screen-space indirect diffuse light: lit surfaces on screen brighten and tint nearby surfaces "
+				"(one bounce, from the previous frame). Off screen or hidden surfaces give nothing. Low and High trace 2 and 4 "
+				"rays per pixel at half resolution.");
+			if (project.Graphics.IndirectDiffuse != IndirectDiffuseQualityLevel::Off) {
+				graphicsChanged |= SettingsDragFloat("Indirect Intensity", &project.Graphics.IndirectDiffuseIntensity, 0.01f,
+					GraphicsSettings::MinIndirectDiffuseIntensity, GraphicsSettings::MaxIndirectDiffuseIntensity, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+				EditorUI::Tooltip("Multiplier on the bounced light; 1 is the physically based amount.");
+				graphicsChanged |= SettingsDragFloat("Indirect Radius", &project.Graphics.IndirectDiffuseRadius, 0.05f,
+					GraphicsSettings::MinIndirectDiffuseRadius, GraphicsSettings::MaxIndirectDiffuseRadius, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+				EditorUI::Tooltip("World units a ray travels to find a lit surface.");
+			}
+
+			const char* ssrLabels[] = { "Off", "Low", "High" };
+			int screenSpaceReflections = static_cast<int>(project.Graphics.ScreenSpaceReflections);
+			if (SettingsCombo("Screen-Space Reflections", &screenSpaceReflections, ssrLabels, IM_ARRAYSIZE(ssrLabels))) {
+				project.Graphics.ScreenSpaceReflections = static_cast<ScreenSpaceReflectionsQualityLevel>(screenSpaceReflections);
+				graphicsChanged = true;
+			}
+			EditorUI::Tooltip("Glossy opaque surfaces of the standard 3D shader reflect what is on screen; elsewhere they keep the "
+				"sky reflection. Low and High march 24 and 48 depth steps per glossy pixel. For water and mirrors use a Planar Reflection.");
+
 			if (graphicsChanged) {
 				changed = true;
 				RenderSettings::Apply(project.Graphics);
@@ -550,6 +594,12 @@ namespace Funke {
                 ReferencePicker::CollectAssetsByKind(AssetKind::Font), ReferencePicker::Style::Plain);
             ImGui::EndDisabled();
             if (fallbackChanged) { FontManager::SetFallbackFonts(project.FontFallbackAssets); changed = true; }
+            if (EditorUI::SettingsSwitch("System fonts", &project.FontSystemFallback)) {
+                FontManager::SetSystemFallbackEnabled(project.FontSystemFallback);
+                changed = true;
+            }
+            ImGui::TextWrapped("Then the platform's own fonts (Hebrew, Arabic, Greek, Cyrillic, Indic, Thai, emoji). Off: "
+                "text looks the same on every device; characters no font above has show a replacement.");
         }
         }
 

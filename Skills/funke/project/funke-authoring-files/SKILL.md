@@ -28,7 +28,7 @@ Binary scenes cannot be edited as text: `funke convert --format json` first.
 | `*.prefab` | `Assets/Prefabs/` | same reference, *Prefab file* | variants use `"PrefabRef"` plus `Overrides`; instances keep overrides |
 | `*.meta` | next to every asset | `funke-make-a-game` → `references/assets-and-meta.md` | write it **before** the asset; GUIDs never change |
 | `*.dataasset` | `Assets/Data/<Type>/` | `funke-make-a-game` → `references/data-driven.md` | field values follow the script field encodings |
-| `*.anim`, `*.animctrl` | `Assets/` | `references/scene-json.md` → Animation; `Engine-Core/Animation.md` | clip keys address Inspector properties; a script must not also drive an animated property |
+| `*.anim`, `*.animctrl` | `Assets/` | `references/scene-json-components.md` → Animation; `Engine-Core/Animation.md` | clip keys address Inspector properties; a script must not also drive an animated property |
 | `*.material` | `Assets/Materials/` | `funke-shader-materials` | `"shader"` is a GUID string; property JSON type must match the declaration |
 | `*.wgsl` | `Assets/Shaders/` | `funke-shader-authoring` | only `fn surface` and `fn vertex`; `@target` must match where it is used |
 | `Assets/Localization/<code>.json` | fixed folder | `Engine-Core/Localization.md` | `meta` plus flat `strings`; UTF-8 without BOM |

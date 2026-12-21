@@ -94,7 +94,7 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
     "enabled": true, "durationSeconds": 0.7, "fadeInSeconds": 0.5, "fadeOutSeconds": 0.0,
     "imagePath": "", "backgroundImagePath": "", "customText": "",
     "backgroundR": 0.05, "backgroundG": 0.05, "backgroundB": 0.07,
-    "fontColorR": 1.0, "fontColorG": 1.0, "fontColorB": 1.0, "fontSize": 16.0
+    "fontColorR": 1.0, "fontColorG": 1.0, "fontColorB": 1.0, "fontSize": 20.0
   },
 
   // Packages allow-list (see funke-author-package). Empty/absent has specific fail-closed semantics there.
@@ -135,6 +135,7 @@ Written by `BuildProjectJson`, read by `Load`. Field names are exact. (Defaults 
   "defaultFontAsset": "…",
   "fontBakeStep": 0,                      // 0 = adaptive size ladder, >0 = multiples of N pixels
   "fontAtlasBudgetMb": 128,               // 0 = unlimited; otherwise LRU atlas budget
+  "fontSystemFallback": true,             // OS fonts for characters no project font has (written only when false)
 
   // Optional profiler block in shipped builds
   "profiler": { "enableInRuntime": false, "trackInBackground": false, "samplingHz": 60, "trackingSpan": 200, "modules": {} },

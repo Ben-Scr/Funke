@@ -1,0 +1,1 @@
+- Interpolated strings passed to `Log.*` and `Print` format numbers with the invariant culture, so logs read `t=0.2` on every system language (German Windows wrote `t=0,2`). `ToString()`, `string.Format` and localized text keep the player's culture.

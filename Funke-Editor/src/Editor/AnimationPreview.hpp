@@ -46,6 +46,7 @@ namespace Funke {
 	class AnimationPreview {
 	public:
 		// The Animation window's clip at time on root; cleared every frame, so the window sets it while it previews.
+		void SetStatePose(Scene* scene, EntityHandle owner, uint64_t controller, size_t layer, int state, float seconds);
 		void SetClipPose(Scene* scene, EntityHandle root, uint64_t clipGuid, float time);
 		// While set, changes to properties below the clip pose's root are reported instead of kept.
 		void SetRecording(bool recording) { m_Recording = recording; }
@@ -73,6 +74,20 @@ namespace Funke {
 		void CaptureTargets(Scene& scene, const AnimationTargetSet& targets);
 		void ApplyEditModeAnimators(Scene& scene);
 		void ApplyClipPose(Scene& scene);
+		void ApplyStatePreview(Scene& scene);
+
+		struct StatePreview {
+			Scene* Owner = nullptr;
+			EntityHandle EntityId = entt::null;
+			uint64_t Controller = 0;
+			size_t Layer = 0;
+			int State = -1;
+			float Seconds = 0;
+		};
+		StatePreview m_Pose;
+		std::unique_ptr<AnimatorRuntime> m_StateRuntime;
+		std::function<void(Scene&)> m_RestoreRig;
+		bool m_StateRequested = false;
 
 		Scene* m_Scene = nullptr;
 		uint64_t m_FrameRegistryGeneration = 0;

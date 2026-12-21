@@ -46,6 +46,30 @@ namespace Funke {
         float MaskRotation{ 0.0f };
         Funke::MaskSlice MaskSlice{};
 
+        // CPU-only, GuiRenderer: with GlassBlur >= 0 this quad is glass over a blurred copy of what is already drawn.
+        // Blur, lens Refraction and the rounded box's Corner are output pixels; Color tints it, Opacity fades it all.
+        float GlassBlur{ -1.0f };
+        float GlassRefraction{ 0.0f };
+        float GlassCorner{ 0.0f };
+        float GlassOpacity{ 1.0f };
+        // Melts into touching glass quads; off, it is drawn on its own over what is before it.
+        bool GlassMerge{ true };
+        // A glass shape from a distance-field texture over the quad (text), with its range in output pixels.
+        Funke::TextureHandle GlassMask{};
+        float GlassMaskRange{ 0.0f };
+        // CPU-only, GuiRenderer: 0 normal, 1 add, 2 multiply, 3 screen, 4 darken, 5 lighten.
+        std::uint8_t Blend{ 0 };
+        // Glass corners of their own (output pixels, clockwise from the top left); negative first value: GlassCorner.
+        float GlassCorners[4]{ -1.0f, -1.0f, -1.0f, -1.0f };
+        // A glass quad that filters what is drawn under it through GlassMatrix (4x5) instead of being glass.
+        bool GlassFilter{ false };
+        float GlassMatrix[20]{ 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0 };
+        // A running border light on the quad's rounded box: phase 0..1, width in output pixels, tail color.
+        bool GlassSweep{ false };
+        float SweepPhase{ 0.0f };
+        float SweepWidth{ 0.0f };
+        Funke::Color SweepTail{};
+
         Instance44(Vec2 pos,
             Vec2 scale,
             float rotation,

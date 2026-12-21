@@ -141,7 +141,25 @@ class WebBuilderTests(unittest.TestCase):
         self.assertEqual(arguments["managed_assemblies"], [core, assembly])
         self.assertIn(build_dir / "packages/Pkg.Game.Native.a", arguments["native_archives"])
         self.assertTrue(arguments["strip"])
+        self.assertTrue(arguments["trim"])
+        self.assertFalse(arguments["precompress"])
         self.assertIn("-DFUNKE_WEB_MANAGED=ON", self.commands[0])
+
+        self.request.options.update({"trimDotnet": "false", "precompress": "true"})
+        web._build_managed(
+            self.request, toolchain, self.root / "cmake", build_dir, [], self.root / "sdl",
+            self.root / "webgpu/emdawnwebgpu.port.py", sdk, publisher, self.root / "mono-package",
+            [assembly], self.root / "work", ["Pkg.Game.Native"])
+        arguments = publisher.publish_browser_app.call_args.kwargs
+        self.assertFalse(arguments["trim"])
+        self.assertTrue(arguments["precompress"])
+
+    def test_optimize_size_compiles_the_engine_with_os_in_its_own_cache(self):
+        self.request.options["optimizeSize"] = "true"
+        web.build(self.request)
+        configure = next(c for c in self.commands if "--build" not in c)
+        self.assertIn("-DCMAKE_CXX_FLAGS_RELEASE=-Os -DNDEBUG", configure)
+        self.assertTrue(any(str(part).endswith("-size") for part in configure))
 
     def test_stage_request_copies_inputs_for_a_later_attested_build_and_never_builds(self):
         protocol = sys.modules["funke_platform_sdk.protocol"]
@@ -170,6 +188,22 @@ class WebBuilderTests(unittest.TestCase):
         with self.assertRaises(web.BuilderError):  # an existing directory could mix two stagings
             protocol.stage_request(request_file, web.BuildRequest.load(request_file), destination)
 
+
+    def test_configure_drops_a_cache_from_another_source_folder(self):
+        old_source, new_source, build = self.root / "old", self.root / "new", self.root / "build"
+        for folder in (old_source, new_source, build / "CMakeFiles"):
+            folder.mkdir(parents=True)
+        cache = build / "CMakeCache.txt"
+        toolchain = web.CMakeToolchain(key="Web/test", configure_args=[])
+        cache.write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={new_source.as_posix()}\n", encoding="utf-8")
+        toolchain.configure_command(Path("cmake"), new_source, build, [])
+        self.assertTrue(cache.exists())  # same source: the cache stays
+        cache.write_text(f"CMAKE_HOME_DIRECTORY:INTERNAL={old_source.as_posix()}\n", encoding="utf-8")
+        (build / "engine.o").write_text("", encoding="utf-8")
+        toolchain.configure_command(Path("cmake"), new_source, build, [])
+        self.assertFalse(cache.exists())
+        self.assertFalse((build / "CMakeFiles").exists())
+        self.assertTrue((build / "engine.o").exists())  # objects stay for Ninja
 
 if __name__ == "__main__":
     unittest.main()

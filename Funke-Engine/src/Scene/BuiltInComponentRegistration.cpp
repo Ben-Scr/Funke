@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Components/Graphics/VideoPlayerComponent.hpp"
 #include "Scene/BuiltInComponentRegistration.hpp"
 #include "Scene/BuiltInComponentRegistrationShared.hpp"
 
@@ -47,6 +48,7 @@
 #include "Components/Graphics/PointLightComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
+#include "Components/Graphics/PlanarReflectionComponent.hpp"
 #if FUNKE_WITH_PHYSICS3D
 #include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
@@ -93,11 +95,25 @@ namespace Funke {
 			SetIcon<RectTransform2DComponent>(registry, "bounding_box");
 			SetIcon<ImageComponent>(registry, "image");
 			SetIcon<TextRendererComponent>(registry, "text");
-			SetIcon<InputFieldComponent>(registry, "caret");
-			SetIcon<LocalizedTextComponent>(registry, "text");
-			SetIcon<HorizontalLayoutGroupComponent>(registry, "grid");
-			SetIcon<VerticalLayoutGroupComponent>(registry, "grid");
+			SetIcon<InteractableComponent>(registry, "pointer");
+			SetIcon<ButtonComponent>(registry, "ui_button");
+			SetIcon<SliderComponent>(registry, "ui_slider");
+			SetIcon<InputFieldComponent>(registry, "ui_input_field");
+			SetIcon<DropdownComponent>(registry, "ui_dropdown");
+			SetIcon<ToggleComponent>(registry, "ui_toggle");
+			SetIcon<ScrollbarComponent>(registry, "ui_scrollbar");
+			SetIcon<ScrollRectComponent>(registry, "ui_scroll_rect");
+			SetIcon<MaskComponent>(registry, "ui_mask");
+			SetIcon<CircularSliderComponent>(registry, "ui_circular_slider");
+			SetIcon<ContentSizeFitterComponent>(registry, "ui_content_fit");
+			SetIcon<WidthConstraintComponent>(registry, "ui_width_constraint");
+			SetIcon<LocalizedTextComponent>(registry, "ui_localization");
+			SetIcon<LocalizedUIComponent>(registry, "ui_localization");
+			SetIcon<HorizontalLayoutGroupComponent>(registry, "ui_horizontal_layout");
+			SetIcon<VerticalLayoutGroupComponent>(registry, "ui_vertical_layout");
 			SetIcon<GridLayoutGroupComponent>(registry, "grid");
+			SetIcon<PhysicsLayerComponent>(registry, "ui_physics_layer");
+			SetIcon<VideoPlayerComponent>(registry, "play");
 			SetIcon<AudioSourceComponent>(registry, "audio_source");
 			SetIcon<PostProcessing2DComponent>(registry, "post_processing");
 #if FUNKE_WITH_2D
@@ -122,11 +138,14 @@ namespace Funke {
 #if FUNKE_WITH_3D
 			SetIcon<Transform3DComponent>(registry, "move");
 			SetIcon<Camera3DComponent>(registry, "camera");
+			SetIcon<CameraFollowRigComponent>(registry, "camera");
+			SetIcon<MeshRendererComponent>(registry, "ui_mesh_3d");
 			SetIcon<DirectionalLightComponent>(registry, "light_sun");
 			SetIcon<PointLightComponent>(registry, "light_point");
 			SetIcon<SpotLightComponent>(registry, "light_spot");
+			SetIcon<PlanarReflectionComponent>(registry, "ui_planar_reflection");
 			SetIcon<ParticleSystem3DComponent>(registry, "particles");
-			SetIcon<SkinnedMeshRendererComponent>(registry, "animator");
+			SetIcon<SkinnedMeshRendererComponent>(registry, "ui_skinned_mesh");
 #if FUNKE_WITH_PHYSICS3D
 			SetIcon<Rigidbody3DComponent>(registry, "rigidbody_3d");
 			SetIcon<BoxCollider3DComponent>(registry, "collider_box_3d");
@@ -235,6 +254,7 @@ namespace Funke {
 		DeclareDependency<DirectionalLightComponent, Transform3DComponent>(registry);
 		DeclareDependency<PointLightComponent,       Transform3DComponent>(registry);
 		DeclareDependency<SpotLightComponent,        Transform3DComponent>(registry);
+		DeclareDependency<PlanarReflectionComponent, Transform3DComponent>(registry);
 		DeclareConflict<DirectionalLightComponent, PointLightComponent>(registry);
 		DeclareConflict<DirectionalLightComponent, SpotLightComponent>(registry);
 		DeclareConflict<PointLightComponent, SpotLightComponent>(registry);
@@ -352,6 +372,8 @@ namespace Funke {
 			DeclareDependency<CameraFollowRigComponent, Camera3DComponent>(registry);
 		}
 #endif
+
+		Internal::RegisterVideo(registry);
 
 		// ── Module conflicts ────────────────────────────────────────
 		// 2D and 3D components describe different worlds (Transform2D vs Transform3D, Box2D vs Jolt): one entity

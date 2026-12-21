@@ -324,6 +324,11 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 			return out;
 		}
 
+		wgpu::Texture LookupTexture2DTexture(uint64_t backendId) {
+			GpuTexture* slot = TryLookup(backendId);
+			return slot ? slot->Texture : wgpu::Texture{};
+		}
+
 		wgpu::Sampler CreateSampler(FilterMode filter, WrapMode wrapU, WrapMode wrapV) {
 			return CreateSampler(filter, wrapU, wrapV, 0.0f, filter == FilterMode::Anisotropic ? 16 : 1);
 		}
@@ -663,6 +668,10 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		texDesc.format          = wgpu::TextureFormat::RGBA8Unorm;
 		texDesc.usage           = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
 		if (levels > 1) texDesc.usage |= wgpu::TextureUsage::RenderAttachment;
+#if defined(FNK_PLATFORM_WEB)
+		// copyExternalImageToTexture (web video frames) writes only to render-attachment textures.
+		texDesc.usage |= wgpu::TextureUsage::RenderAttachment;
+#endif
 		texDesc.mipLevelCount   = levels;
 		texDesc.sampleCount     = 1;
 		texDesc.viewFormatCount = 0;

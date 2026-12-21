@@ -173,6 +173,11 @@ namespace Funke {
 		environment.FogColor = camera.FogColor;
 		environment.FogStart = camera.FogStart;
 		environment.FogEnd = camera.FogEnd;
+		environment.EnvironmentLighting = camera.EnvironmentLighting;
+		environment.EnvironmentMap = camera.EnvironmentMap;
+		environment.EnvironmentIntensity = camera.EnvironmentIntensity;
+		environment.EnvironmentRotation = camera.EnvironmentRotation;
+		environment.EnvironmentRefreshInterval = camera.EnvironmentRefreshInterval;
 		if (camera.AmbientFromSkybox && camera.SkyboxMaterial != 0) {
 			if (const auto derived = SkyAmbient::FromMaterial(camera.SkyboxMaterial)) {
 				environment.SkyTop = derived->Top;
@@ -216,7 +221,11 @@ namespace Funke {
 		const bool fxaa = m_PostProcessingEnabled && m_Settings.AntiAliasing == AntiAliasingMode::FXAA;
 		const bool msaa = m_PostProcessingEnabled && GetMultisampleCount(m_Settings.AntiAliasing) > 1;
 		const bool scaled = m_Settings.RenderScale < 1.0f;
-		if (!effects && !fxaa && !msaa && !scaled) return false;
+		// Screen-space reflections read a copy of the drawn colour, which the swap chain cannot give.
+		const bool ssr = m_PostProcessingEnabled && m_Settings.ScreenSpaceReflections != ScreenSpaceReflectionsQualityLevel::Off;
+		// So does indirect light, for its history.
+		const bool indirect = m_PostProcessingEnabled && m_Settings.IndirectDiffuse != IndirectDiffuseQualityLevel::Off;
+		if (!effects && !fxaa && !msaa && !scaled && !ssr && !indirect) return false;
 		if (!m_PostProcess) m_PostProcess = std::make_unique<PostProcessState>();
 		PostProcessState& state = *m_PostProcess;
 		if (state.Active) return false;
@@ -234,7 +243,7 @@ namespace Funke {
 		// MSAA alone resolves straight into the caller: going through the RGBA16F intermediate would round pixel-art
 		// texels differently than drawing without anti-aliasing.
 		const std::optional<TextureFormat> callerFormat = ToFramebufferFormat(caller.ColorFormat);
-		const bool intermediate = effects || fxaa || scaled || !callerFormat;
+		const bool intermediate = effects || fxaa || scaled || !callerFormat || ((ssr || indirect) && !msaa);
 		const int width = intermediate ? std::max(1, static_cast<int>(std::lround(state.ViewportWidth * m_Settings.RenderScale)))
 			: static_cast<int>(caller.Width);
 		const int height = intermediate ? std::max(1, static_cast<int>(std::lround(state.ViewportHeight * m_Settings.RenderScale)))
@@ -502,7 +511,7 @@ namespace Funke {
 		colorAttachment.depthSlice = wgpu::kDepthSliceUndefined;
 
 		wgpu::RenderPassDescriptor passDesc{};
-		passDesc.label = "renderer3d-sky";
+		passDesc.label = gpu.MirrorPassActive ? "renderer3d-reflection-sky" : "renderer3d-sky";
 		passDesc.colorAttachmentCount = 1;
 		passDesc.colorAttachments = &colorAttachment;
 		GpuPassTrace passTrace(encoder, passDesc);
@@ -537,8 +546,12 @@ namespace Funke {
 		FUNKE_PROFILE_SCOPE("Renderer3D.RenderScene");
 		Transform3DHierarchySystem::Propagate(scene);
 		if (!m_Prewarms.empty()) RunPrewarms(scene);
+		// Before any mesh pass of this view (a planar reflection's too): may capture and filter the sky.
+		m_Gpu->PrepareEnvironment(view.Environment, &scene, m_ViewOptions);
+		RenderPlanarReflection(scene, view);
 		RenderMeshes(scene, view);
 		// Particle billboards would cover the edges.
 		if (m_ViewOptions.Particles && RenderApi::GetPolygonMode() != PolygonMode::Wireframe) RenderParticles(scene, view);
+		m_Gpu->Reflection = {};
 	}
 } // namespace Funke

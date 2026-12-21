@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Video/VideoPlayerSystem.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Scene/SceneManagerInternal.hpp"
 #include "Scene/Scene.hpp"
@@ -131,6 +132,7 @@ namespace Funke {
 
 			// After the scripts so parameters they set apply this frame; before 3D physics reads kinematic bodies.
 			definition.AddSystem<AnimatorSystem>();
+			if (config.EnableSceneRendering) definition.AddSystem<VideoPlayerSystem>();
 
 #if FUNKE_WITH_PHYSICS3D
 			// After ScriptSystem: forces applied in OnFixedUpdate land in the same step. Idle (no world)

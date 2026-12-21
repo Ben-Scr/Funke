@@ -37,6 +37,8 @@ namespace Funke {
         // Horizontal advance to apply to the pen after this glyph.
         float XAdvance = 0.0f;
         unsigned AtlasTexture = 0;
+        // A color glyph (emoji): its atlas page is RGBA with premultiplied colors, drawn as-is instead of tinted.
+        bool Color = false;
     };
 
     // CPU timings for lazy glyph misses; upload submission is not GPU execution time.
@@ -71,6 +73,10 @@ namespace Funke {
         // and glyphs have no atlas entry.
         bool LoadWithoutAtlas(const std::string& sourcePath,
             std::shared_ptr<const std::vector<uint8_t>> ttfBuffer, float pixelSize);
+
+        // Web only: a glyph source drawn by the browser with the system's fonts, color emoji included; the last
+        // fallback for characters no project font has. Each grapheme becomes one glyph. False on other platforms.
+        bool LoadBrowserGlyphs(float pixelSize);
 
         // Worker-safe: reads and rasterizes without touching manager or GPU state.
         static std::shared_ptr<const FontPreparedData> PrepareFromFile(const std::string& path, float pixelSize = 32.0f);
@@ -122,6 +128,12 @@ namespace Funke {
         // one direction; each '\n' starts a paragraph with its own base direction. Main thread only, like GetGlyph.
         // Cached by text and direction; the result stays valid until the next Shape call on this font.
         const ShapedText& Shape(std::string_view text, TextDirection direction = TextDirection::Auto) const;
+        // One line of text as a CPU coverage mask (one byte per pixel, top row first), shaped like the text renderer
+        // draws it, at pixelSize with `padding` empty pixels around it; `baseline` is the baseline's row. Characters
+        // this font lacks come from the fallback font shaping picked. `slant` leans the glyphs (x moves by slant per
+        // pixel above the baseline) for synthetic italics. Main thread only; false without font data or for empty text.
+        bool RasterizeText(std::string_view text, float pixelSize, int padding, std::vector<uint8_t>& alpha,
+            int& width, int& height, float& baseline, float slant = 0) const;
         // Atlas entry of a glyph by its index in this font (what shaping produces); rasterized on first use.
         const GlyphMetrics* GetGlyphByIndex(uint32_t glyphIndex) const;
         // 0 when the font has no glyph for the codepoint.
@@ -134,6 +146,9 @@ namespace Funke {
         friend struct FontFallbackTestAccess;
         const Font* GetGlyphSource(uint32_t codepoint) const;
         const GlyphMetrics* GetOwnGlyph(uint32_t codepoint) const;
+        bool UsesBrowserGlyphs() const;
+        // The browser's glyph for one grapheme; id is the glyph index shaping records for it.
+        const GlyphMetrics* GetBrowserCluster(std::string_view text, uint32_t& id) const;
         mutable std::unordered_map<uint32_t, GlyphMetrics> m_FallbackGlyphs;
         static float GetPreparedPixelSize(const std::shared_ptr<const FontPreparedData>& prepared);
         void Cleanup();

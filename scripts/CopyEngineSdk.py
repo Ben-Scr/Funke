@@ -231,6 +231,30 @@ def mirror(source: Path, destination: Path) -> None:
     prune(destination)
 
 
+# Build and test outputs of engine packages; prebuilt binaries ship in `Bin/<platform>` and stay.
+PACKAGE_EXCLUDES = {".git", "bin", "obj", "tests"}
+
+
+def stage_engine_packages(source: Path, destination: Path) -> None:
+    """Engine packages ship as sources: the editor reads their manifests to resolve dependencies, and project
+    package workspaces build them. Each package folder is mirrored on its own so packages added to the SDK
+    by other means stay."""
+    if not source.is_dir():
+        return
+    for package in sorted(source.iterdir()):
+        if not (package / "funke-package.lua").is_file():
+            continue
+        target = destination / package.name
+        for directory, subdirs, files in os.walk(package):
+            subdirs[:] = sorted(d for d in subdirs if d not in PACKAGE_EXCLUDES)
+            staged = target / Path(directory).relative_to(package)
+            staged.mkdir(parents=True, exist_ok=True)
+            _staged_dirs.add(_key(staged))
+            for name in files:
+                copy_file(Path(directory) / name, staged / name)
+        prune(target)
+
+
 def stage_headers(source: Path, destination: Path) -> None:
     for path in source.rglob("*"):
         if ".git" not in path.parts and path.is_file() and path.suffix.lower() in sdk_manifest.HEADER_SUFFIXES:
@@ -339,6 +363,7 @@ def main() -> int:
     copy_files(root / "scripts" / "packages", sdk / "scripts" / "packages",
                ("NewPackage.py", "RemovePackage.py", "BumpPackageVersion.py", "WriteNativeAbi.py"))
     copy_file(root / "scripts" / "BuildProjectPackages.ps1", sdk / "scripts" / "BuildProjectPackages.ps1", required=False)
+    stage_engine_packages(root / "packages", sdk / "packages")
 
     # --- Vendored headers the NativeScripts CMakeLists and native packages reference.
     if not args.binary_only:
@@ -355,6 +380,12 @@ def main() -> int:
     link_files = (ENGINE_LIB, "Funke-Engine.lib") if os.name == "nt" else (ENGINE_LIB,)
     if not args.binary_only:
         copy_files(bin_dir / "Funke-Engine", sdk / "bin" / cfg_plat / "Funke-Engine", link_files)
+        # A project can reuse an engine build only with its matching source and ABI fingerprints.
+        for package in bin_dir.glob("Pkg.*.Native"):
+            library = package / (package.name + ".dll")
+            metadata = library.with_suffix(".dll.funkeabi")
+            if library.is_file() and metadata.is_file() and b"reuse_sha256=" in metadata.read_bytes():
+                copy_files(package, sdk / "bin" / cfg_plat / package.name, (library.name, metadata.name))
     dist_plat = "Dist-" + cfg_plat.split("-", 1)[1]
     dist_engine = root / "bin" / dist_plat / "Funke-Engine"
     if not args.binary_only and (dist_engine / ENGINE_LIB).is_file():

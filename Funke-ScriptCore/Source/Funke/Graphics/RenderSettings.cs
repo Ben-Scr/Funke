@@ -39,6 +39,34 @@ public enum ToneMappingMode
 }
 
 /// <summary>
+/// Screen-space ambient occlusion of the 3D renderer (GTAO at half resolution): creases, pits and contact points get less
+/// ambient and sky light. Direct light is not affected.
+/// </summary>
+public enum AmbientOcclusionQualityLevel
+{
+    Off = 0,
+    /// <summary>2 directions with 4 steps per side (16 depth samples per pixel).</summary>
+    Low = 1,
+    /// <summary>3 directions with 8 steps per side (48 depth samples per pixel).</summary>
+    High = 2,
+}
+
+/// <summary>
+/// Screen-space indirect diffuse light of the 3D renderer: one bounce of light from lit surfaces on screen (for example
+/// sunlit sand brightening the shaded side of a pit or a red wall tinting the ground next to it), taken from the
+/// previous frame's image. Surfaces off screen or hidden behind others give nothing; the ambient and environment light
+/// stays as before.
+/// </summary>
+public enum IndirectDiffuseQualityLevel
+{
+    Off = 0,
+    /// <summary>2 rays with 8 steps per half-resolution pixel.</summary>
+    Low = 1,
+    /// <summary>4 rays with 12 steps per half-resolution pixel.</summary>
+    High = 2,
+}
+
+/// <summary>
 /// Texture detail in the scene: Half and Quarter skip the top one or two mip levels of every texture that is not
 /// Point-filtered. Point textures (pixel art) and UI always keep full resolution.
 /// </summary>
@@ -101,6 +129,14 @@ public struct GraphicsSettings
     public const int MaxMaxLights = 64;
     public const float MinExposure = 0.01f;
     public const float MaxExposure = 16.0f;
+    public const float MinAmbientOcclusionRadius = 0.05f;
+    public const float MaxAmbientOcclusionRadius = 10.0f;
+    public const float MinAmbientOcclusionIntensity = 0.0f;
+    public const float MaxAmbientOcclusionIntensity = 4.0f;
+    public const float MinIndirectDiffuseIntensity = 0.0f;
+    public const float MaxIndirectDiffuseIntensity = 4.0f;
+    public const float MinIndirectDiffuseRadius = 0.25f;
+    public const float MaxIndirectDiffuseRadius = 50.0f;
 
     public GraphicsSettings()
     {
@@ -115,6 +151,12 @@ public struct GraphicsSettings
         MaxLights = 16;
         Exposure = 1.0f;
         ToneMapping = ToneMappingMode.ACES;
+        AmbientOcclusion = AmbientOcclusionQualityLevel.Off;
+        AmbientOcclusionRadius = 1.0f;
+        AmbientOcclusionIntensity = 1.0f;
+        IndirectDiffuse = IndirectDiffuseQualityLevel.Off;
+        IndirectDiffuseIntensity = 1.0f;
+        IndirectDiffuseRadius = 5.0f;
         TextureQuality = TextureQualityLevel.Full;
         AnisotropicFiltering = AnisotropicFilteringLevel.X16;
         AntiAliasing = AntiAliasingMode.Off;
@@ -139,6 +181,12 @@ public struct GraphicsSettings
         MaxLights = 16;
         Exposure = 1.0f;
         ToneMapping = ToneMappingMode.ACES;
+        AmbientOcclusion = AmbientOcclusionQualityLevel.Off;
+        AmbientOcclusionRadius = 1.0f;
+        AmbientOcclusionIntensity = 1.0f;
+        IndirectDiffuse = IndirectDiffuseQualityLevel.Off;
+        IndirectDiffuseIntensity = 1.0f;
+        IndirectDiffuseRadius = 5.0f;
         TextureQuality = TextureQualityLevel.Full;
         AnisotropicFiltering = AnisotropicFilteringLevel.X16;
         AntiAliasing = AntiAliasingMode.Off;
@@ -166,6 +214,18 @@ public struct GraphicsSettings
     /// <summary>Linear multiplier applied to lit 3D color before tone mapping.</summary>
     public float Exposure;
     public ToneMappingMode ToneMapping;
+    /// <summary>Screen-space ambient occlusion; Off by default.</summary>
+    public AmbientOcclusionQualityLevel AmbientOcclusion;
+    /// <summary>World units within which geometry occludes a point, 0.05 to 10.</summary>
+    public float AmbientOcclusionRadius;
+    /// <summary>Exponent on the visibility, 0 to 4: 1 is the physically based amount, 0 turns the effect off.</summary>
+    public float AmbientOcclusionIntensity;
+    /// <summary>Screen-space indirect diffuse light (one light bounce); Off by default.</summary>
+    public IndirectDiffuseQualityLevel IndirectDiffuse;
+    /// <summary>Multiplier on the bounced light, 0 to 4.</summary>
+    public float IndirectDiffuseIntensity;
+    /// <summary>World units a ray travels to find a lit surface, 0.25 to 50.</summary>
+    public float IndirectDiffuseRadius;
 
     // Textures and anti-aliasing (2D and 3D)
     public TextureQualityLevel TextureQuality;
@@ -276,6 +336,48 @@ public static class RenderSettings
     {
         get => Get().ToneMapping;
         set { var settings = Get(); settings.ToneMapping = value; Apply(settings); }
+    }
+
+    /// <summary>Screen-space ambient occlusion of the 3D renderer; darkens ambient and sky light only.</summary>
+    public static AmbientOcclusionQualityLevel AmbientOcclusion
+    {
+        get => Get().AmbientOcclusion;
+        set { var settings = Get(); settings.AmbientOcclusion = value; Apply(settings); }
+    }
+
+    /// <summary>World units within which geometry occludes a point; clamped to 0.05..10.</summary>
+    public static float AmbientOcclusionRadius
+    {
+        get => Get().AmbientOcclusionRadius;
+        set { var settings = Get(); settings.AmbientOcclusionRadius = value; Apply(settings); }
+    }
+
+    /// <summary>Exponent on the visibility (1 = physically based); clamped to 0..4.</summary>
+    public static float AmbientOcclusionIntensity
+    {
+        get => Get().AmbientOcclusionIntensity;
+        set { var settings = Get(); settings.AmbientOcclusionIntensity = value; Apply(settings); }
+    }
+
+    /// <summary>Screen-space indirect diffuse light of the 3D renderer (one bounce of the lit surfaces on screen).</summary>
+    public static IndirectDiffuseQualityLevel IndirectDiffuse
+    {
+        get => Get().IndirectDiffuse;
+        set { var settings = Get(); settings.IndirectDiffuse = value; Apply(settings); }
+    }
+
+    /// <summary>Multiplier on the bounced light; clamped to 0..4.</summary>
+    public static float IndirectDiffuseIntensity
+    {
+        get => Get().IndirectDiffuseIntensity;
+        set { var settings = Get(); settings.IndirectDiffuseIntensity = value; Apply(settings); }
+    }
+
+    /// <summary>World units a ray travels to find a lit surface; clamped to 0.25..50.</summary>
+    public static float IndirectDiffuseRadius
+    {
+        get => Get().IndirectDiffuseRadius;
+        set { var settings = Get(); settings.IndirectDiffuseRadius = value; Apply(settings); }
     }
 
     public static float RenderScale

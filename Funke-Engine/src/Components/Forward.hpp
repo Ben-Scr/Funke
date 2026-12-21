@@ -23,6 +23,7 @@ namespace Funke {
 	class FUNKE_API ParticleSystem3DComponent;
 	struct FUNKE_API PostProcessing2DComponent;
 	struct FUNKE_API TextRendererComponent;
+	struct FUNKE_API VideoPlayerComponent;
 
 	// Physics
 	class FUNKE_API BoxCollider2DComponent;

@@ -1,0 +1,1 @@
+- Funke.UI glass panels that cannot see each other share one copy and blur of the scene behind them, so many glass rows cost two GPU passes plus one per row instead of three each; glass also works on multisampled render targets. Large vector shapes rasterize on several threads, two to three times faster.

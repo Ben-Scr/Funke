@@ -1,0 +1,1 @@
+- Windows projects using Funke.UI can open without recompiling the native UI package when a matching engine build is available. Unchanged reopens also skip the C# package build.

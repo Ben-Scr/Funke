@@ -35,7 +35,8 @@ VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?\Z"
 COMPONENT_ID = re.compile(r"[a-z][a-z0-9_]*\Z")
 RESERVED = re.compile(r"(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?\Z", re.I)
 REQUIRED_FILES = (
-    "Funke-Launcher.exe", "Funke-Editor.exe", "Funke-Runtime.exe", "Funke-Engine.dll",
+    "Funke-Launcher.exe", "Funke-Launcher-Legacy.exe", "Pkg.Funke.UI.Native.dll",
+    "Funke-Editor.exe", "Funke-Runtime.exe", "Funke-Engine.dll",
     "Funke-ScriptCore.dll", "Funke-ScriptCore.runtimeconfig.json", "Funke-PackageTool.exe",
     "SDL3.dll", "nethost.dll", "funke.exe", "BuildMetadata.json",
     "EngineSDK/premake5.exe", "EngineSDK/premake/project-packages.lua",

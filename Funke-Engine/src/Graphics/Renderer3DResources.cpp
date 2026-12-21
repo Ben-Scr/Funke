@@ -260,10 +260,16 @@ namespace Funke {
 		ShadowWidth = ShadowHeight = 0;
 	}
 
-	wgpu::BindGroup Renderer3D::GpuState::GetFrameBindGroup(wgpu::Device device, wgpu::TextureView shadowView, wgpu::TextureView localShadowView) {
+	wgpu::BindGroup Renderer3D::GpuState::GetFrameBindGroup(wgpu::Device device, wgpu::TextureView shadowView, wgpu::TextureView localShadowView,
+		wgpu::TextureView ambientOcclusionView) {
+		if (!ambientOcclusionView) ambientOcclusionView = AoDummyView;
+		const wgpu::TextureView indirectView = IndirectView ? IndirectView : IndirectDummyView;
 		if (FrameBindGroup && FrameBindGroupShadowView.Get() == shadowView.Get()
-			&& FrameBindGroupLocalView.Get() == localShadowView.Get()) return FrameBindGroup;
-		wgpu::BindGroupEntry entries[6] = {};
+			&& FrameBindGroupLocalView.Get() == localShadowView.Get() && FrameBindGroupAoView.Get() == ambientOcclusionView.Get()
+			&& FrameBindGroupEnvironmentView.Get() == EnvironmentSpecularView.Get()
+			&& FrameBindGroupIndirectView.Get() == indirectView.Get()) return FrameBindGroup;
+		if (!ambientOcclusionView || !indirectView) return nullptr;
+		wgpu::BindGroupEntry entries[12] = {};
 		entries[0].binding = 0;
 		entries[0].buffer = FrameUniformBuffer;
 		entries[0].size = sizeof(FrameUniforms);
@@ -279,15 +285,32 @@ namespace Funke {
 		entries[4].size = sizeof(LocalShadowUniforms);
 		entries[5].binding = 5;
 		entries[5].textureView = localShadowView;
+		entries[6].binding = 6;
+		entries[6].textureView = ambientOcclusionView;
+		// A probe's irradiance cube always comes with its specular cube, so the specular view keys the group.
+		entries[7].binding = 7;
+		entries[7].textureView = EnvironmentSpecularView;
+		entries[8].binding = 8;
+		entries[8].textureView = EnvironmentIrradianceView;
+		entries[9].binding = 9;
+		entries[9].sampler = EnvironmentSampler;
+		entries[10].binding = 10;
+		entries[10].buffer = EnvironmentUniformBuffer;
+		entries[10].size = sizeof(EnvironmentUniforms);
+		entries[11].binding = 11;
+		entries[11].textureView = indirectView;
 
 		wgpu::BindGroupDescriptor desc{};
 		desc.layout = FrameLayout;
-		desc.entryCount = 6;
+		desc.entryCount = 12;
 		desc.entries = entries;
 		desc.label = "renderer3d-frame-bg";
 		FrameBindGroup = device.CreateBindGroup(&desc);
 		FrameBindGroupShadowView = FrameBindGroup ? shadowView : nullptr;
 		FrameBindGroupLocalView = FrameBindGroup ? localShadowView : nullptr;
+		FrameBindGroupAoView = FrameBindGroup ? ambientOcclusionView : nullptr;
+		FrameBindGroupEnvironmentView = FrameBindGroup ? EnvironmentSpecularView : nullptr;
+		FrameBindGroupIndirectView = FrameBindGroup ? indirectView : nullptr;
 		return FrameBindGroup;
 	}
 

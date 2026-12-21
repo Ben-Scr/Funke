@@ -1,0 +1,1 @@
+- **Color emoji in text.** With Funke.TextShaping on, emoji are drawn in full color from COLR fonts (v0 layers and v1 gradients), including skin tones and ZWJ sequences. Characters no project font has fall back to the system emoji font (Segoe UI Emoji on Windows, Noto Color Emoji on Android). Text, UI labels and Funke.UI widgets all get them.

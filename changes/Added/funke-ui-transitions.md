@@ -1,0 +1,1 @@
+- **Funke.UI transitions.** The widget option **Animated** makes a widget and its subtree fade and rise in when added, fade out when removed and slide to a new layout position, with no script code. The theme's **Transition** sets the duration (0.22 s; 0 turns it off). Hover and press colors now fade instead of switching, and a toggle's switch slides.

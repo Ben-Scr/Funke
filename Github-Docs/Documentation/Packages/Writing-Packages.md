@@ -135,6 +135,8 @@ extern "C" FUNKE_PACKAGE_API void FunkePackage_OnUnload() {
 
 `FUNKE_PACKAGE_API` is the marker that exports these functions across the DLL boundary. Always use it (not the engine's `FUNKE_API`).
 
+Return a non-zero value from `FunkePackage_OnLoad` when the package cannot work. Funke then treats it as not loaded: it calls `FunkePackage_OnUnload`, removes the components and presets the package registered, and unloads the library. The Package Manager shows the package as not loaded with the returned value, and an update that hits this is rolled back to the previous version. Because `FunkePackage_OnUnload` also runs after such a failed load, write it so it copes with a setup that stopped half-way.
+
 ### Registering a component
 
 Most C++ packages exist to add a **component**. You register it inside `FunkePackage_OnLoad`:

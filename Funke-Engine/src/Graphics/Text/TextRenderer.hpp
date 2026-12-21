@@ -33,6 +33,7 @@ namespace Funke {
         float Y = 0.0f;
         float U = 0.0f;
         float V = 0.0f;
+        // Negative for color glyphs (see TextRenderer::EmitText): -1 own colors, -2 - red a tinted silhouette.
         float R = 1.0f;
         float G = 1.0f;
         float B = 1.0f;

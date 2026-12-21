@@ -1,6 +1,6 @@
 ---
 name: funke-shader-targets
-description: "Inputs, outputs and capabilities of each Funke shader target: Mesh3D, Sprite2D, UI, PostProcess and Skybox, including lighting, vertex data, screen and depth sampling, sun and shadow helpers and per-target texture budgets. Use when writing a shader for a specific target, when a field such as in.uv or screenColor is needed, or when a post effect, skybox or sprite shader behaves unexpectedly."
+description: "Inputs, outputs and capabilities of each Funke shader target: Mesh3D, Sprite2D, UI, PostProcess, Skybox and Compute (GPU compute with storage textures and buffers dispatched from C#), including lighting, vertex data, screen and depth sampling, sun and shadow helpers and per-target texture budgets. Use when writing a shader for a specific target, when a field such as in.uv or screenColor is needed, or when a post effect, skybox or sprite shader behaves unexpectedly."
 ---
 
 # Shader targets
@@ -14,6 +14,7 @@ Pick the target with `// @target`. The names `SurfaceInput`, `SurfaceOutput` and
 | `UI` | Image | the Image's **Material** |
 | `PostProcess` | Post Processing on Camera 2D or 3D | **Custom Effects → Add Effect** |
 | `Skybox` | Camera 3D background | **Skybox Material** |
+| `Compute` | C# `ComputeShader.Dispatch` | no material; Mesh3D materials read its `RenderTexture`/`ComputeBuffer` results |
 
 ## Mesh3D
 
@@ -28,6 +29,8 @@ struct SurfaceInput {
 	screenUV: vec2<f32>,
 	color: vec4<f32>,           // the renderer's Color
 	frontFacing: bool,
+	ambientOcclusion: f32,      // screen-space AO here (0 = occluded); 1 when the project's AO is off
+	indirectDiffuse: vec3<f32>, // linear light bounced here from lit surfaces on screen; 0 when Indirect Light is off
 };
 struct SurfaceOutput {
 	baseColor: vec3<f32>,  // sRGB
@@ -48,10 +51,33 @@ struct VertexData {
 
 - Start from `var out = defaultSurface(in);` and change what you need.
 - The result is lit like the standard material: all directional, point and spot lights, shadows, sky ambient, exposure, tone mapping and distance fog. You do not write lighting code. Set the material's `"fog": false` for surfaces that fade on their own.
+- With the project's Ambient Occlusion on, ambient and sky light are already scaled by `in.ambientOcclusion`; use it yourself only for `unlit` or self-lit looks (`out.emissive *= in.ambientOcclusion`). Opaque shaders take part in the AO prepass through their `fn vertex`; blended ones read 1. Hand-made bounce light in `emissive` is not occluded unless multiplied by `in.ambientOcclusion`.
+- With the project's Indirect Light on, lit surfaces already get `albedo * in.indirectDiffuse` from the template (like the standard material). Use it yourself only for `unlit`/self-lit looks, e.g. `out.emissive += srgbToLinear(out.baseColor) * in.indirectDiffuse`; blended shaders read 0.
+- With the camera's `environmentLighting` on, `fnk_shade` lights from the prefiltered environment like the standard material. Hand-lit shaders call `sampleEnvironment(direction, roughness) -> vec3<f32>` (linear radiance from a world direction, GGX-blurred, 0 = mirror) and `environmentIrradiance(normal) -> vec3<f32>` (diffuse = albedo × this). Both are linear and untonemapped (put them in `emissive`), safe in branches and `fn vertex`, and return the camera's sky gradient when environment lighting is off. They are reserved names.
 - `@blend Alpha` or `Additive` moves the mesh to the transparent pass (after opaque, sorted back to front) and ignores the built-in transparency modes.
 - The shadow pass runs `fn vertex` too, so shadows follow vertex movement. Declare `@displacement` (`funke-shader-authoring`).
 - With MSAA 4x, `uv` can run slightly past a triangle's edge. A shader that picks an atlas tile with `floor(uv * n)` then shows dotted seams; keep each face's UVs a few texels inside its tile.
 - Reserved bindings: 2 textures, 1 sampler.
+
+### Reading the scene behind: `// @sceneInputs`
+
+For water, glass, ice: add `// @sceneInputs` to a Mesh3D shader with `@blend Alpha` or `Additive` (an error otherwise). `fn surface` may then call:
+
+- `sampleSceneColor(uv) -> vec3<f32>`: the scene behind at `uv` (`in.screenUV` + a refraction offset), display sRGB after tone mapping; `srgbToLinear` before adding it to `emissive`.
+- `sampleSceneDepth(uv) -> f32`: opaque depth, 0 near .. 1 far (1 = nothing drawn).
+- `sceneWorldPosition(uv, depth) -> vec3<f32>`: world position seen there; `in.worldPosition.y - ground.y` is the water depth in front of the ground.
+- `hasSceneInputs() -> bool`: false when nothing could be captured; then colour is black and depth 1.
+
+Such surfaces draw after all other meshes, far to near, never write depth, and do not see each other. Capturing needs an offscreen camera target (MSAA 4x, any post-processing, render scale < 1, editor views); a camera drawing straight into the window gets `hasSceneInputs() == false`, so keep a fallback look.
+
+### Planar reflection: `// @reflection`
+
+For water, mirrors and wet floors (opaque or blended, also with `@sceneInputs`): the scene needs a **Planar Reflection** component on an entity lying on the surface (plane through its position, facing +Y; `PlanarReflection` in scene JSON). Add `// @reflection` and `fn surface` may call:
+
+- `sampleReflection(uv) -> vec3<f32>`: the scene mirrored at that plane, seen at `uv` (`in.screenUV` + a ripple offset from the wave normal, smaller with distance); display sRGB after tone mapping like `sampleSceneColor`, so `srgbToLinear` it first. It includes the sky (Skybox material too), so it can replace an analytic sky reflection.
+- `hasReflection() -> bool`: false without an enabled Planar Reflection, for a camera on or below the plane, and in outline/pick passes; keep a fallback.
+
+Weight it with a Fresnel term yourself; the standard material never reads it. `@reflection` surfaces are left out of the mirror image. Calling the helpers without the directive is a header error.
 
 ## Sprite2D
 
@@ -139,12 +165,37 @@ struct SurfaceOutput { color: vec3<f32> };   // display (sRGB) colour
 - Sample textures with `textureSampleLevel(tex, texSampler, uv, 0.0)`; plain `textureSample` is not allowed there.
 - Drawn as one full-screen pass behind everything. **Create → Skybox Shader** writes Gradient, 6-Sided and Panoramic starting points into the project.
 
+## Compute
+
+```wgsl
+// @target Compute
+// @property float speed = 2
+// @property storageTexture heights r32float
+// @property buffer points vec4<f32> read
+
+@compute @workgroup_size(8, 8, 1)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+	let size = textureDimensions(heights);
+	if (id.x >= size.x || id.y >= size.y) { return; }
+	let h = points[0].x * sin(globals.time * params.speed + f32(id.x) * 0.1);
+	textureStore(heights, vec2<i32>(id.xy), vec4<f32>(h, 0.0, 0.0, 1.0));
+}
+```
+
+- Every `@compute @workgroup_size(<integer literals>) fn <name>` is a kernel (several per file share the bindings). Portable limits, checked on parse: x, y ≤ 256, z ≤ 64, x·y·z ≤ 256; 4 storage textures, 8 storage buffers.
+- Number properties are `params.<name>`; `globals` has only `time`, `deltaTime`, `frame`. No `@group`/`@binding` of your own.
+- Formats: `r32float`, `rgba16float`, `rgba32float`. `read_write` only with `r32float`; otherwise ping-pong two textures (one `read`, one `write`). One resource bound twice while one binding writes it is refused.
+- C#: `var cs = ComputeShader.Load("Shaders/X.wgsl")` (path relative to `Assets/`, or a `ComputeShader` field); `new RenderTexture(w, h, RenderTextureFormat.R32Float)`, `new ComputeBuffer(count, stride)` + `SetData`; `cs.SetFloat/SetVector/SetTexture/SetBuffer`, `cs.Dispatch(x, y, z)` or `cs.Dispatch("kernel", x, y, z)` / `DispatchThreads`. Each dispatch keeps the values set before it. Every storage property needs a resource before dispatching.
+- Frame order: queued dispatches run in call order after the scene update and before any camera renders, so a Mesh3D material reading the result (`material.SetTexture("heights", rt)`) sees this frame's data. No CPU readback, no async compute.
+- In Mesh3D the same declarations are read-only: a `storageTexture` is a sampled `texture_2d<f32>` with `<name>Sampler` (bilinear for `rgba16float`, nearest for 32-bit formats; `textureSampleLevel` in `fn vertex`), a `buffer` is `var<storage, read>`. Unassigned resources read zeros.
+- Recipe and full reference (FFT ocean): `Github-Docs/Documentation/Engine-Core/Custom-Shaders.md#compute-shaders`.
+
 ## What no target offers
 
-- No geometry, tessellation or compute stage, and no custom render passes or render targets from a shader.
-- No access to other objects' data, the previous frame, or the depth buffer outside Camera 3D post effects.
+- No geometry or tessellation stage, and no custom render passes or render targets from a shader (compute writes `RenderTexture`s, see Compute).
+- No access to other objects' data or the previous frame; the scene colour and depth only in Camera 3D post effects and `@sceneInputs` Mesh3D shaders, the mirrored scene only in `@reflection` Mesh3D shaders.
 - No per-instance properties: values belong to the material. Per-renderer variation comes from the renderer's `Color`, from vertex data, or from separate materials.
 - No custom lighting model on Mesh3D beyond what `SurfaceOutput` exposes (`unlit` plus your own colour is the escape hatch).
-- No 3D, cube or array textures as properties; a property texture is 2D.
+- No 3D, cube or array textures as properties; property and storage textures are 2D.
 
 Reference: `Github-Docs/Documentation/Engine-Core/Custom-Shaders.md`, `Engine-Core/3D.md`, `Engine-Core/Graphics-Settings.md`.

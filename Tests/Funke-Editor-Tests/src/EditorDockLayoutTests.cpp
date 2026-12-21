@@ -41,6 +41,7 @@ namespace {
 			if (beforeDockspace) beforeDockspace(dockspaceId, ImGui::GetContentRegionAvail());
 			ImGui::DockSpace(dockspaceId, ImVec2(0.0f, 0.0f), ImGuiDockNodeFlags_PassthruCentralNode);
 			ImGui::End();
+			EditorDockLayout::BeginPanels();
 			for (const char* name : k_Panels) {
 				ImGui::Begin(name);
 				ImGui::End();
@@ -50,6 +51,7 @@ namespace {
 				ImGui::Begin(name.c_str(), &open);
 				ImGui::End();
 			}
+			EditorDockLayout::EndPanels();
 			ImGui::EndFrame();
 			return dockspaceId;
 		}
@@ -197,6 +199,41 @@ TEST_CASE("EditorDockLayout preserves the selected tab after startup splash fram
 	CHECK(node->SelectedTabId == ImGui::FindWindowByName(selected)->TabId);
 	REQUIRE(node->VisibleWindow != nullptr);
 	CHECK(node->VisibleWindow->TabId == ImGui::FindWindowByName(selected)->TabId);
+}
+
+TEST_CASE("EditorDockLayout keeps the selected tab when panels reappear after skipped frames") {
+	HeadlessImGui imgui;
+	const auto tabLogBesideProject = [](ImGuiID id, ImVec2 size) {
+		EditorDockLayout::BuildDefault(id, size);
+		ImGui::DockBuilderDockWindow("Log", ImGui::FindWindowSettingsByID(ImHashStr("Project"))->DockId);
+		ImGui::DockBuilderFinish(id);
+	};
+	imgui.Frame("Dockspace", tabLogBesideProject);
+	imgui.Frame("Dockspace");
+	REQUIRE(NodeOf("Project") == NodeOf("Log"));
+	ImGui::SetWindowFocus("Project");
+	imgui.Frame("Dockspace");
+	const char* focused = nullptr;
+	SUBCASE("Project focused") { focused = "Project"; }
+	SUBCASE("Editor View focused") { focused = "Editor View"; }
+	REQUIRE(focused != nullptr);
+	ImGui::SetWindowFocus(focused);
+	imgui.Frame("Dockspace");
+	imgui.Frame("Dockspace");
+	const ImGuiID project = ImGui::FindWindowByName("Project")->TabId;
+	REQUIRE(NodeOf("Project")->SelectedTabId == project);
+
+	// A scene load or editor reload shows only a progress window while the panels are skipped.
+	for (int i = 0; i < 3; ++i) {
+		ImGui::NewFrame();
+		ImGui::Begin("Opening scene", nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking);
+		ImGui::End();
+		ImGui::EndFrame();
+	}
+	for (int i = 0; i < 3; ++i) imgui.Frame("Dockspace");
+	CHECK(NodeOf("Project")->SelectedTabId == project);
+	REQUIRE(ImGui::GetCurrentContext()->NavWindow != nullptr);
+	CHECK(std::string(ImGui::GetCurrentContext()->NavWindow->Name) == focused);
 }
 
 TEST_CASE("EditorDockLayout visibility remains compatible with old presets and survives editor detach") {

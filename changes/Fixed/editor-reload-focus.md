@@ -1,0 +1,1 @@
+- The editor no longer jumps in front of other apps when it reloads (script, package or project reloads, editor restarts). It keeps focus only if it already had it, and detached panels that reappear after a reload no longer activate themselves while you work elsewhere.

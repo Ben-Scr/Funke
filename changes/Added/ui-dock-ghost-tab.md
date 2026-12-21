@@ -1,0 +1,1 @@
+- The C++ dock shows a dragged panel as a ghost tab in the tab bar it would join (dropping on a panel's middle, its free bar space or after a hovered tab), and the drop lands exactly where the ghost shows.

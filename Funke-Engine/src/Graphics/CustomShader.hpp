@@ -17,7 +17,9 @@ namespace Funke {
 		UI = 2,
 		PostProcess = 3,
 		// Camera3D background: fn surface gets the view direction and returns the sky color.
-		Skybox = 4
+		Skybox = 4,
+		// GPU compute: `@compute @workgroup_size(...)` entry points dispatched from scripts (ComputeShader.hpp).
+		Compute = 5
 	};
 
 	enum class ShaderBlend : uint8_t {
@@ -39,7 +41,24 @@ namespace Funke {
 		Vec4 = 3,
 		// vec4 edited with a color picker; sRGB as authored, like every other color in the engine.
 		Color = 4,
-		Texture = 5
+		Texture = 5,
+		// Runtime RenderTexture with storage access (Mesh3D and Compute only); not saved with the material.
+		StorageTexture = 6,
+		// Runtime ComputeBuffer read as array<T> (Mesh3D and Compute only); not saved with the material.
+		StorageBuffer = 7
+	};
+
+	// Formats a RenderTexture can have: the float formats every WebGPU device can write from a compute shader.
+	enum class StorageTextureFormat : uint8_t {
+		R32Float = 0,
+		Rgba16Float = 1,
+		Rgba32Float = 2
+	};
+
+	enum class StorageAccess : uint8_t {
+		Read = 0,
+		Write = 1,
+		ReadWrite = 2
 	};
 
 	// What a texture property samples while the material assigns no texture.
@@ -63,6 +82,13 @@ namespace Funke {
 		uint32_t Offset = 0;
 		// Index among the texture properties (texture properties only).
 		uint32_t TextureSlot = 0;
+		// Storage properties: index among them, texture format, access and the WGSL element type of a buffer
+		// (ElementSize 0 = a user struct the engine cannot size).
+		uint32_t StorageSlot = 0;
+		StorageTextureFormat StorageFormat = StorageTextureFormat::Rgba16Float;
+		StorageAccess Access = StorageAccess::Read;
+		std::string ElementType;
+		uint32_t ElementSize = 0;
 		int Line = 0;
 
 		int GetComponentCount() const;
@@ -72,6 +98,13 @@ namespace Funke {
 		int Line = 0;
 		std::string Message;
 		bool IsError = true;
+	};
+
+	// One `@compute @workgroup_size(x, y, z) fn <Name>` entry point of a Compute shader.
+	struct FUNKE_API ComputeKernel {
+		std::string Name;
+		uint32_t WorkgroupSize[3] = { 1, 1, 1 };
+		int Line = 0;
 	};
 
 	struct FUNKE_API ShaderDescription {
@@ -87,8 +120,25 @@ namespace Funke {
 		bool HasVertexFunction = false;
 		// `// @displacement`: the farthest fn vertex moves a vertex, in local units; widens editor picking.
 		float Displacement = 0.0f;
+		// `// @sceneInputs` (blended Mesh3D only): the surface reads a copy of the opaque scene behind it
+		// (sampleSceneColor / sampleSceneDepth / sceneWorldPosition). Such surfaces draw last and never write depth.
+		bool ReadsScene = false;
+		// `// @reflection` (Mesh3D only): the surface reads the camera's planar reflection through group 3
+		// (sampleReflection / hasReflection). Such surfaces are left out of the mirrored pass itself.
+		bool ReadsReflection = false;
+		uint32_t StorageTextureCount = 0;
+		uint32_t StorageBufferCount = 0;
+		// Hash of the storage declarations; part of the bind group layout key.
+		uint32_t StorageSignature = 0;
+		// Compute only.
+		std::vector<ComputeKernel> Kernels;
 
 		const ShaderProperty* FindProperty(std::string_view name) const;
+		// nullptr for an unknown name; an empty name is the first kernel.
+		const ComputeKernel* FindKernel(std::string_view name) const;
+		uint32_t GetStorageCount() const { return StorageTextureCount + StorageBufferCount; }
+		// Caches material bind group and pipeline layouts: the texture count, unless storage properties change the layout.
+		uint32_t GetLayoutKey() const { return GetStorageCount() == 0 ? TextureCount : (StorageSignature | 0x80000000u); }
 	};
 
 	struct FUNKE_API ShaderParseResult {
@@ -98,7 +148,7 @@ namespace Funke {
 		bool HasErrors() const;
 	};
 
-	// Reads the `// @name`, `// @target`, `// @blend`, `// @cull`, `// @depthWrite`, `// @displacement` and `// @property` directives and
+	// Reads the `// @name`, `// @target`, `// @blend`, `// @cull`, `// @depthWrite`, `// @displacement`, `// @sceneInputs`, `// @reflection` and `// @property` directives and
 	// checks the user functions. Pure text work: WGSL errors are only found when the composed module is compiled.
 	FUNKE_API ShaderParseResult ParseCustomShader(std::string_view source);
 
@@ -137,6 +187,8 @@ namespace Funke {
 	inline constexpr uint32_t k_CustomShaderGroup = 1;
 	inline constexpr uint32_t k_CustomShaderFirstTextureBinding = 2;
 	inline constexpr uint32_t k_MaxShaderTextureProperties = 6;
+	inline constexpr uint32_t k_CustomShaderFirstStorageBinding = 32;
+	inline constexpr uint32_t k_MaxShaderStorageProperties = 8;
 
 	// Matches `struct Globals` of the template.
 	struct ShaderGlobals {

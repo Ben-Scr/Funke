@@ -1,0 +1,1 @@
+- Funke.UI text fields keep their color on hover and press, and fields without a border (negative `BorderWidth`) show the focus ring only for keyboard focus, so an editor filling a panel is not outlined while you type in it.

@@ -62,6 +62,18 @@ Windows x64 Release, `1761d7f6` plus the working changes. Editor, CLI, PackageTo
 - UNC: `premake5 --file=premake/project-packages.lua --funke-project=<project on \\localhost\C$> vs2022` still fails with `unable to write file to '//localhost/C$/.../FunkeProjectPackages.sln'`. The result is the same for backslash and forward-slash input because premake normalizes both forms. The editor harness on a UNC project stays blocked.
 - POSIX editor rollback: **still blocked**. A Linux build of the current tree was attempted in WSL (a copy that reused `~/Index`'s Dawn and SDL artifacts, which have the same pins). It failed because the copy caught the package sources mid-move to `Funke-Tooling`. A second sync was aborted, and the host disk was too full to try again. The editor rollback has not run on Linux or macOS.
 
+## Recheck on 16 December 2026: failed package initialization
+
+Windows x64 Release, `700a8ac3` plus the working changes. `FunkePackage_OnLoad` returning non-zero used to keep the library loaded and listed in `PackageHost::GetLoaded()`, so `ShouldRollbackAfterLoad` saw the package as loaded and the update committed. Now such a package is unloaded again (`FunkePackage_OnUnload` runs, owner registrations are removed) and recorded in `PackageHost::GetLoadFailures()`, so the existing check rolls the update back; the error names the returned value.
+
+The harness gained a ninth scenario, `native-init-failure`: release B builds a `native_standalone` layer whose `FunkePackage_OnLoad` returns 1.
+
+| Run | Project location | Result |
+|---|---|---|
+| `run-20261216-145515` | `bin-int/_agent/qal028/` (local) | 9 of 9 restored (loaded package list included), valid update passed, 65.4 s; `loadFailures` empty after the rollback |
+
+Not run: the new scenario against the previous `PackageHost` (the same file carries other uncommitted work); the expected failure there is a committed 2.0.0 instead of a restore. Linux and macOS remain open as below.
+
 ## Recheck on 14 December 2026
 
 Windows x64 Release, `bd62b08e` plus the working changes, after editor-only code moved to `Funke-Tooling` (`ProjectTooling::`). `scripts\dev\Build.ps1 Editor,CLI,PackageTool,ScriptCore,ScriptCompiler`, then `Build.ps1 Editor` again after the fixes below. All registries were loopback fixtures.

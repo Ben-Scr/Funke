@@ -1,4 +1,4 @@
-#include "Systems/LauncherLayer.hpp"
+#include "Systems/LauncherController.hpp"
 #include "Project/ProjectTooling.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
@@ -186,7 +186,7 @@ artifacts/
 
 		return true;
 	}
-	void LauncherLayer::ResetCreateProjectTask(bool clearWorker) {
+	void LauncherController::ResetCreateProjectTask(bool clearWorker) {
 		if (clearWorker && m_CreateTask.Worker.joinable()) {
 			m_CreateTask.Worker.join();
 		}
@@ -204,7 +204,7 @@ artifacts/
 		m_CreateTask.InitialBuildSucceeded = true;
 	}
 
-	void LauncherLayer::StartCreateProjectAsync(const std::string& name, const std::string& location,
+	void LauncherController::StartCreateProjectAsync(const std::string& name, const std::string& location,
 		const std::string& directoryName, bool initializeGit,
 		std::optional<ProjectTemplate> projectTemplate) {
 		ResetCreateProjectTask();
@@ -308,7 +308,7 @@ artifacts/
 		});
 	}
 
-	void LauncherLayer::PollCreateProjectTask() {
+	void LauncherController::PollCreateProjectTask() {
 		bool finished = false;
 		bool success = false;
 		bool initialBuildSucceeded = true;
@@ -357,7 +357,7 @@ artifacts/
 		m_PendingCreatedProjectOpen = LauncherProjectEntry{ createdProject->Name, createdProject->RootDirectory };
 		ResetCreateProjectTask(false);
 	}
-	void LauncherLayer::StartDuplicateProjectAsync(const std::string& sourceRoot, const std::string& newName,
+	void LauncherController::StartDuplicateProjectAsync(const std::string& sourceRoot, const std::string& newName,
 		const std::string& location, const std::string& directoryName) {
 		ResetDuplicateProjectTask();
 
@@ -400,7 +400,7 @@ artifacts/
 		});
 	}
 
-	void LauncherLayer::PollDuplicateProjectTask() {
+	void LauncherController::PollDuplicateProjectTask() {
 		bool finished = false;
 		bool success = false;
 		std::string error;
@@ -438,7 +438,7 @@ artifacts/
 		ResetDuplicateProjectTask(false);
 	}
 
-	void LauncherLayer::ResetDuplicateProjectTask(bool clearWorker) {
+	void LauncherController::ResetDuplicateProjectTask(bool clearWorker) {
 		if (clearWorker && m_DuplicateTask.Worker.joinable()) {
 			m_DuplicateTask.Worker.join();
 		}
@@ -454,7 +454,7 @@ artifacts/
 		m_DuplicateTask.Success = false;
 	}
 
-	bool LauncherLayer::DeleteProjectFromDisk(const LauncherProjectEntry& entry) {
+	bool LauncherController::DeleteProjectFromDisk(const LauncherProjectEntry& entry) {
 		auto fail = [this](std::string message) -> bool {
 			m_DeleteError = std::move(message);
 			return false;

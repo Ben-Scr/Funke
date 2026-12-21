@@ -1,0 +1,6 @@
+{
+  "tool": "image_gen.imagegen",
+  "prompt": "Create one production-ready flat vector-style UI icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#404040) contours, uniform smooth rounded strokes of medium weight, about 1/12 of the icon height. Precise balanced simple geometry, readable at 16 pixels. All gaps and interior spaces fully transparent. One centered icon in a square with equal 12.5% margins. No outlines around the strokes, no grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects. Subject: classic eyedropper pipette tool symbol on a 45 degree diagonal with a solid rounded squeeze bulb in the upper right, a short guard, and a long hollow tube ending with a narrow sampling tip in the lower left. No droplet.",
+  "original": "C:\\Users\\benso\\.codex\\generated_images\\01a292ad-142b-75a0-bdb8-a6f410a7d459\\exec-90df0de6-daa2-4cd1-962e-6e68096f77c5.png",
+  "source": "pipette.png"
+}

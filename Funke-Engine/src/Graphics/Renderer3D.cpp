@@ -52,6 +52,12 @@ namespace Funke {
 				m_Gpu->ApplyTextureSampling(device, m_Settings.TextureQuality, m_Settings.AnisotropicFiltering);
 			}
 		}
+		// Indirect diffuse light draws its rays over the ambient occlusion prepass.
+		if (m_Gpu && m_Settings.AmbientOcclusion == AmbientOcclusionQualityLevel::Off
+			&& m_Settings.IndirectDiffuse == IndirectDiffuseQualityLevel::Off) {
+			m_Gpu->ReleaseAmbientOcclusionTargets();
+		}
+		if (m_Gpu && m_Settings.IndirectDiffuse == IndirectDiffuseQualityLevel::Off) m_Gpu->ReleaseIndirectTargets();
 		// A 4x target at 1080p holds about 65 MB of colour and depth.
 		if (m_PostProcess && !m_PostProcess->Active && GetMultisampleCount(m_Settings.AntiAliasing) == 1) {
 			m_PostProcess->ReleaseMsaaTargets();
@@ -94,13 +100,36 @@ namespace Funke {
 		gpu.LineModule = lineLookup.Module;
 
 		{
-			wgpu::BindGroupLayoutEntry entries[6] = {
+			wgpu::BindGroupLayoutEntry entries[12] = {
 				UniformEntry(0, sizeof(FrameUniforms), wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment),
 				UniformEntry(1, sizeof(LightUniforms), wgpu::ShaderStage::Fragment),
 				{}, {},
 				UniformEntry(4, sizeof(LocalShadowUniforms), wgpu::ShaderStage::Fragment),
+				{}, {}, {}, {}, {},
+				UniformEntry(10, sizeof(EnvironmentUniforms), wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment),
 				{},
 			};
+			// Screen-space indirect diffuse light: rgb = bounced light, a = view depth (Renderer3DIndirect.cpp).
+			entries[11].binding = 11;
+			entries[11].visibility = wgpu::ShaderStage::Fragment;
+			entries[11].texture.sampleType = wgpu::TextureSampleType::UnfilterableFloat;
+			entries[11].texture.viewDimension = wgpu::TextureViewDimension::e2D;
+			// Image-based lighting: prefiltered specular and irradiance cubes and their sampler (Renderer3DEnvironment.cpp).
+			// Custom shaders may read them in fn vertex too.
+			for (uint32_t binding = 7; binding <= 8; ++binding) {
+				entries[binding].binding = binding;
+				entries[binding].visibility = wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment;
+				entries[binding].texture.sampleType = wgpu::TextureSampleType::Float;
+				entries[binding].texture.viewDimension = wgpu::TextureViewDimension::Cube;
+			}
+			entries[9].binding = 9;
+			entries[9].visibility = wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment;
+			entries[9].sampler.type = wgpu::SamplerBindingType::Filtering;
+			// Screen-space ambient occlusion: rg = visibility, view depth (Renderer3DAmbientOcclusion.cpp).
+			entries[6].binding = 6;
+			entries[6].visibility = wgpu::ShaderStage::Fragment;
+			entries[6].texture.sampleType = wgpu::TextureSampleType::UnfilterableFloat;
+			entries[6].texture.viewDimension = wgpu::TextureViewDimension::e2D;
 			entries[2].binding = 2;
 			entries[2].visibility = wgpu::ShaderStage::Fragment;
 			entries[2].texture.sampleType = wgpu::TextureSampleType::Depth;
@@ -112,7 +141,7 @@ namespace Funke {
 			entries[5].visibility = wgpu::ShaderStage::Fragment;
 			entries[5].texture.sampleType = wgpu::TextureSampleType::Depth;
 			entries[5].texture.viewDimension = wgpu::TextureViewDimension::e2D;
-			gpu.FrameLayout = CreateLayout(device, entries, 6, "renderer3d-frame-bgl");
+			gpu.FrameLayout = CreateLayout(device, entries, 12, "renderer3d-frame-bgl");
 		}
 		{
 			wgpu::BindGroupLayoutEntry entries[11] = {};
@@ -175,13 +204,28 @@ namespace Funke {
 		gpu.PointRepeatSampler = CreateRepeatSampler(device, wgpu::FilterMode::Nearest, "renderer3d-point-repeat");
 		gpu.DummyShadowTexture = gpu.CreateShadowTexture(device, 1, 1, "renderer3d-shadow-dummy");
 		gpu.DummyShadowView = gpu.DummyShadowTexture ? gpu.DummyShadowTexture.CreateView() : nullptr;
+		{
+			wgpu::TextureDescriptor aoDummy{};
+			aoDummy.size = { 1, 1, 1 };
+			aoDummy.format = wgpu::TextureFormat::RG16Float;
+			aoDummy.usage = wgpu::TextureUsage::TextureBinding;
+			aoDummy.label = "renderer3d-ao-dummy";
+			gpu.AoDummy = device.CreateTexture(&aoDummy);
+			gpu.AoDummyView = gpu.AoDummy ? gpu.AoDummy.CreateView() : nullptr;
+			wgpu::TextureDescriptor indirectDummy = aoDummy;
+			indirectDummy.format = wgpu::TextureFormat::RGBA16Float;
+			indirectDummy.label = "renderer3d-indirect-dummy";
+			gpu.IndirectDummy = device.CreateTexture(&indirectDummy);
+			gpu.IndirectDummyView = gpu.IndirectDummy ? gpu.IndirectDummy.CreateView() : nullptr;
+			gpu.IndirectView = gpu.IndirectDummyView;
+		}
 
 		if (!gpu.MeshPipelineLayout || !gpu.SkyPipelineLayout || !gpu.ShadowPipelineLayout || !gpu.DepthShadowLayout || !gpu.LinePipelineLayout
 			|| !gpu.FrameUniformBuffer || !gpu.LightBuffer || !gpu.SkyUniformBuffer || !gpu.LineUniformBuffer || !gpu.LocalShadowBuffer
 			|| std::any_of(gpu.LocalShadowUniformBuffers.begin(), gpu.LocalShadowUniformBuffers.end(), [](const wgpu::Buffer& buffer) { return !buffer; })
 			|| std::any_of(gpu.ShadowUniformBuffers.begin(), gpu.ShadowUniformBuffers.end(), [](const wgpu::Buffer& buffer) { return !buffer; })
 			|| !gpu.ShadowSampler || !gpu.LinearRepeatSampler || !gpu.AnisotropicRepeatSampler || !gpu.PointRepeatSampler
-			|| !gpu.DummyShadowView) {
+			|| !gpu.DummyShadowView || !gpu.AoDummyView || !gpu.IndirectDummyView) {
 			FNK_CORE_ERROR_TAG("Renderer3D", "Failed to create GPU layouts, buffers or samplers");
 			m_Gpu.reset();
 			return false;
@@ -222,6 +266,23 @@ namespace Funke {
 		}
 		else if (!gpu.InitializeParticleFx(device)) {
 			FNK_CORE_WARN_TAG("Renderer3D", "Lit/soft particle resources unavailable; such particles draw unlit and hard");
+		}
+		if (!gpu.InitializeSceneInputs(device)) {
+			FNK_CORE_WARN_TAG("Renderer3D", "Scene input resources unavailable; @sceneInputs shaders will not draw");
+		}
+		if (!gpu.InitializeReflections(device)) {
+			FNK_CORE_WARN_TAG("Renderer3D", "Reflection resources unavailable; @reflection shaders will not draw");
+		}
+		if (!gpu.InitializeAmbientOcclusion(device)) {
+			FNK_CORE_WARN_TAG("Renderer3D", "Ambient occlusion resources unavailable; the setting has no effect");
+		}
+		else if (!gpu.InitializeIndirect(device)) {
+			FNK_CORE_WARN_TAG("Renderer3D", "Indirect light resources unavailable; the setting has no effect");
+		}
+		if (!gpu.InitializeEnvironment(device)) {
+			FNK_CORE_ERROR_TAG("Renderer3D", "Failed to create the environment lighting placeholders; 3D rendering disabled");
+			m_Gpu.reset();
+			return false;
 		}
 
 		for (size_t i = 0; i < k_MeshTypeCount; ++i) {
@@ -275,6 +336,7 @@ namespace Funke {
 			m_PostProcess->ReleaseMsaaTargets();
 			m_PostProcess.reset();
 		}
+		if (m_Gpu) m_Gpu->ReflectionTargets.Clear();
 		m_Gpu.reset();
 		m_MeshShader.reset();
 		m_SkyShader.reset();
@@ -320,6 +382,7 @@ namespace Funke {
 		if (removed != 0 || removedMaterials != 0 || removedTextures != 0) {
 			gpu.ResetShadowBundles();
 			gpu.ColorDrawBundle.Reset();
+			gpu.MirrorHistory.ColorDrawBundle.Reset();
 		}
 		return removed;
 	}

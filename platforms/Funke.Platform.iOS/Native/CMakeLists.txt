@@ -40,8 +40,8 @@ funke_add_engine(
     WEBGPU_INCLUDE_DIRS ${FUNKE_DAWN_INCLUDE_DIRS}
     ${_funke_modules})
 
-add_executable(FunkeGame MACOSX_BUNDLE "${CMAKE_CURRENT_LIST_DIR}/iOSMain.mm" "UIKitInput.mm")
-set_source_files_properties("UIKitInput.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+add_executable(FunkeGame MACOSX_BUNDLE "${CMAKE_CURRENT_LIST_DIR}/iOSMain.mm" "UIKitInput.mm" "UIKitFiles.mm" "UIKitVideo.mm")
+set_source_files_properties("UIKitInput.mm" "UIKitFiles.mm" "UIKitVideo.mm" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 set_target_properties(FunkeGame PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
 funke_add_runtime(FunkeGame)
 # The game packages' native layers (FUNKE_NATIVE_PACKAGES: native-packages.json from the builder).
@@ -51,6 +51,9 @@ if(FUNKE_MONO_PACKAGE)
     target_compile_definitions(FunkeGame PRIVATE FUNKE_PLAYER_MONO=1)
 endif()
 target_link_libraries(FunkeGame PRIVATE "-lz" "-liconv" "-lc++")
+# UIKitFiles.mm (document picker) and UIKitVideo.mm (VideoPlayers decoder).
+target_link_libraries(FunkeGame PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo"
+    "-framework UniformTypeIdentifiers")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "visionOS")
     set(_device_family "7")

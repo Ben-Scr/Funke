@@ -1,0 +1,1 @@
+- `project.json` lists physics layers only up to the last one whose name or collision row differs from the default, instead of all 64 names and masks; a new project's file is about 120 lines shorter. Older files with all 64 rows load unchanged, and the compact form reads back in older engines.

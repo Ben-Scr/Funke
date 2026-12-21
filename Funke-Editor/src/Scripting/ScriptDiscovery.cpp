@@ -113,6 +113,101 @@ namespace Funke::EditorScriptDiscovery {
 			"}\n";
 	}
 
+	std::string BuildCSharpScriptSource(const std::string& className, CSharpTemplate kind)
+	{
+		std::string boilerplate;
+		if (kind == CSharpTemplate::Component) {
+			boilerplate =
+				"using Funke;\n"
+				"\n"
+				"public class " + className + " : Component\n"
+				"{\n"
+				"\n"
+				"}\n";
+		}
+		else if (kind == CSharpTemplate::NativeComponent) {
+			boilerplate =
+				"using System.Runtime.InteropServices;\n"
+				"using Funke;\n"
+				"using Funke.Components;\n"
+				"\n"
+				"[StructLayout(LayoutKind.Sequential)]\n"
+				"public struct " + className + " : IComponent\n"
+				"{\n"
+				"\n"
+				"    public " + className + "() { }\n"
+				"}\n";
+		}
+		else if (kind == CSharpTemplate::SceneSystem) {
+			boilerplate =
+				"using Funke;\n"
+				"\n"
+				"public class " + className + " : SceneSystem\n"
+				"{\n"
+				"    public override void OnStart()\n"
+				"    {\n"
+				"    }\n"
+				"\n"
+				"    public override void OnUpdate()\n"
+				"    {\n"
+				"    }\n"
+				"}\n";
+		}
+		else if (kind == CSharpTemplate::GlobalSystem) {
+			boilerplate =
+				"using Funke;\n"
+				"\n"
+				"public class " + className + " : GlobalSystem\n"
+				"{\n"
+				"    public static " + className + " Instance { get; private set; } = null!;\n"
+				"\n"
+				"    public override void OnInitialize()\n"
+				"    {\n"
+				"        Instance = this;\n"
+				"    }\n"
+				"\n"
+				"    public override void OnUpdate()\n"
+				"    {\n"
+				"    }\n"
+				"}\n";
+		}
+		else if (kind == CSharpTemplate::DataAsset) {
+			boilerplate =
+				"using Funke;\n"
+				"\n"
+				"[CreateDataAsset(\"" + className + "\")]\n"
+				"public class " + className + " : DataAsset\n"
+				"{\n"
+				"\n"
+				"}\n";
+		}
+		else if (kind == CSharpTemplate::Empty) {
+			boilerplate =
+				"using Funke;\n"
+				"\n"
+				"public class " + className + "\n"
+				"{\n"
+				"\n"
+				"}\n";
+		}
+		else {
+			boilerplate =
+				"using Funke;\n"
+				"\n"
+				"public class " + className + " : EntityScript\n"
+				"{\n"
+				"    public override void OnStart()\n"
+				"    {\n"
+				"    }\n"
+				"\n"
+				"    public override void OnUpdate()\n"
+				"    {\n"
+				"    }\n"
+				"}\n";
+		}
+		return boilerplate;
+	}
+
 	std::string BuildNativeScriptSource(const std::string& className, NativeTemplate kind)
 	{
 		std::string source = "#include <Funke/Scripting.hpp>\n\nusing namespace Funke;\n\n";
@@ -371,6 +466,11 @@ namespace Funke::EditorScriptDiscovery {
 		std::ifstream input(filePath, std::ios::binary);
 		if (!input) return {};
 		return NativeSourceWithoutCommentsAndLiterals(ReadStreamText(input));
+	}
+
+	std::vector<std::string> ExtractRegisteredNativeDataAssets(const std::filesystem::path& filePath)
+	{
+		return ExtractRegistrations(ReadNativeSource(filePath), "REGISTER_DATA_ASSET");
 	}
 
 	std::vector<std::string> ExtractRegisteredNativeScriptClasses(const std::filesystem::path& filePath)

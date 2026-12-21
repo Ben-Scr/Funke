@@ -38,6 +38,12 @@ namespace Funke {
 		Color FogColor = Camera3DComponent{}.FogColor;
 		float FogStart = Camera3DComponent{}.FogStart;
 		float FogEnd = Camera3DComponent{}.FogEnd;
+		// Image-based lighting (Renderer3DEnvironment.cpp); see Camera3DComponent.
+		bool EnvironmentLighting = false;
+		uint64_t EnvironmentMap = 0;
+		float EnvironmentIntensity = 1.0f;
+		float EnvironmentRotation = 0.0f;
+		float EnvironmentRefreshInterval = 0.0f;
 
 		static Camera3DEnvironment FromCamera(const Camera3DComponent& camera);
 	};
@@ -194,12 +200,24 @@ namespace Funke {
 		// Aspect of the viewport passes are clipped to (letterbox-aware), falling back to the bound target.
 		static float GetCurrentTargetAspect();
 		static uint32_t GetShadowMapResolution(ShadowQualityLevel quality);
+		// view mirrored at the plane through planePoint facing planeNormal, for a Planar Reflection: drawn left-right
+		// flipped so triangles keep their winding, with an oblique near plane clipOffset below the plane so nothing under
+		// it draws. False (outMirror untouched) when the camera is not above the plane.
+		static bool MakePlanarReflectionView(const Camera3DView& view, const glm::dvec3& planePoint, const glm::vec3& planeNormal,
+			float clipOffset, Camera3DView& outMirror);
 
 	private:
 		struct GpuState;
 		struct PostProcessState;
 
-		void RenderMeshes(Scene& scene, const Camera3DView& view);
+		// The mirrored pass of a Planar Reflection: it draws with the main view's lights, shadow cascades and render
+		// origin, without `@reflection`/`@sceneInputs` surfaces and entities outside LayerMask.
+		struct MirrorPass {
+			const Camera3DView* Main = nullptr;
+			uint64_t LayerMask = ~uint64_t(0);
+		};
+		void RenderMeshes(Scene& scene, const Camera3DView& view, const MirrorPass* mirror = nullptr);
+		void RenderPlanarReflection(Scene& scene, const Camera3DView& view);
 		void RenderParticles(Scene& scene, const Camera3DView& view);
 		struct SurfacePickFrame;
 		void RecordSurfacePick(const SurfacePickFrame& source);

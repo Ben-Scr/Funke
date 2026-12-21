@@ -149,6 +149,76 @@ namespace Funke {
 		});
 	}
 
+	AmbientOcclusionQualityLevel RenderSettings::GetAmbientOcclusion() {
+		return Get().AmbientOcclusion;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetAmbientOcclusion(AmbientOcclusionQualityLevel quality) {
+		return ModifyRequestedSettings([quality](GraphicsSettings& settings) {
+			settings.AmbientOcclusion = quality;
+		});
+	}
+
+	float RenderSettings::GetAmbientOcclusionRadius() {
+		return Get().AmbientOcclusionRadius;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetAmbientOcclusionRadius(float radius) {
+		return ModifyRequestedSettings([radius](GraphicsSettings& settings) {
+			settings.AmbientOcclusionRadius = radius;
+		});
+	}
+
+	float RenderSettings::GetAmbientOcclusionIntensity() {
+		return Get().AmbientOcclusionIntensity;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetAmbientOcclusionIntensity(float intensity) {
+		return ModifyRequestedSettings([intensity](GraphicsSettings& settings) {
+			settings.AmbientOcclusionIntensity = intensity;
+		});
+	}
+
+	ScreenSpaceReflectionsQualityLevel RenderSettings::GetScreenSpaceReflections() {
+		return Get().ScreenSpaceReflections;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetScreenSpaceReflections(ScreenSpaceReflectionsQualityLevel quality) {
+		return ModifyRequestedSettings([quality](GraphicsSettings& settings) {
+			settings.ScreenSpaceReflections = quality;
+		});
+	}
+
+	IndirectDiffuseQualityLevel RenderSettings::GetIndirectDiffuse() {
+		return Get().IndirectDiffuse;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetIndirectDiffuse(IndirectDiffuseQualityLevel quality) {
+		return ModifyRequestedSettings([quality](GraphicsSettings& settings) {
+			settings.IndirectDiffuse = quality;
+		});
+	}
+
+	float RenderSettings::GetIndirectDiffuseIntensity() {
+		return Get().IndirectDiffuseIntensity;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetIndirectDiffuseIntensity(float intensity) {
+		return ModifyRequestedSettings([intensity](GraphicsSettings& settings) {
+			settings.IndirectDiffuseIntensity = intensity;
+		});
+	}
+
+	float RenderSettings::GetIndirectDiffuseRadius() {
+		return Get().IndirectDiffuseRadius;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetIndirectDiffuseRadius(float radius) {
+		return ModifyRequestedSettings([radius](GraphicsSettings& settings) {
+			settings.IndirectDiffuseRadius = radius;
+		});
+	}
+
 	TextureQualityLevel RenderSettings::GetTextureQuality() {
 		return Get().TextureQuality;
 	}

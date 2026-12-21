@@ -1,0 +1,363 @@
+#include "pch.hpp"
+#include "Graphics/Renderer3D.hpp"
+#include "Graphics/Renderer3DInternal.hpp"
+#include "Graphics/Shaders/Mesh.hpp"
+#include "Profiling/Profiler.hpp"
+#include "Profiling/GpuTimer.hpp"
+
+#include <cstddef>
+#include <string>
+
+// Screen-space reflections (GraphicsSettings::ScreenSpaceReflections). After the opaque pass of a view the colour is
+// captured like for `@sceneInputs`, and glossy opaque surfaces of the standard shader draw once more through fs_ssr
+// (the "mesh" WGSL plus the code below) against the read-only depth: each marches its reflected ray over the scene
+// depth and, where the ray hits, replaces the sky/environment reflection of its shading with the colour found there.
+// Misses keep the shading untouched, so the sky or environment is the fallback.
+namespace Funke {
+	using namespace Renderer3DDetail;
+
+	namespace {
+		// Same 80 bytes as the scene input block its layout binding expects.
+		struct SsrUniforms {
+			glm::vec4 Viewport{ 0.0f };
+			glm::vec4 Projection{ 0.0f };
+			glm::vec4 Trace{ 0.0f };
+			glm::vec4 Unused{ 0.0f };
+			glm::vec4 Params{ 0.0f };
+		};
+		static_assert(sizeof(SsrUniforms) == 80);
+
+		// Rough surfaces fade out of the effect between these roughness values.
+		constexpr float k_MaxRoughness = 0.6f;
+
+		// Appended to BuiltInShaders::k_MeshWGSL; reuses its sampleSurface, envBRDF, tone mapping, fog and ambient terms.
+		constexpr const char* k_SsrWGSL = R"WGSL(
+// ---- screen-space reflections (Renderer3DScreenSpaceReflections.cpp) ----
+struct SsrScene {
+	viewport: vec4<f32>,    // xy = viewport origin in target pixels, zw = its size
+	projection: vec4<f32>,  // view depth = y / (depth + x); zw = 1 / target size
+	trace: vec4<f32>,       // x = steps, y = longest ray (world units), z = thickness per unit of view depth
+	unused: vec4<f32>,
+	params: vec4<f32>,      // x = 1 when the colour was captured, y = depth: 1 single-sample, > 1 its sample count
+};
+@group(2) @binding(0) var ssrColor: texture_2d<f32>;
+@group(2) @binding(1) var ssrSampler: sampler;
+@group(2) @binding(2) var ssrDepth: texture_depth_2d;
+@group(2) @binding(3) var ssrDepthMsaa: texture_depth_multisampled_2d;
+@group(2) @binding(4) var<uniform> ssr: SsrScene;
+
+const SSR_ROUGHNESS_START: f32 = 0.3;
+const SSR_ROUGHNESS_END: f32 = 0.6;
+
+fn ssrSceneDepth(pixel: vec2<f32>) -> f32 {
+	if (ssr.params.y > 1.5) {
+		let p = clamp(vec2<i32>(pixel), vec2<i32>(0), vec2<i32>(textureDimensions(ssrDepthMsaa)) - vec2<i32>(1));
+		var depth = 1.0;
+		for (var i = 0; i < i32(ssr.params.y); i++) {
+			depth = min(depth, textureLoad(ssrDepthMsaa, p, i));
+		}
+		return depth;
+	}
+	let p = clamp(vec2<i32>(pixel), vec2<i32>(0), vec2<i32>(textureDimensions(ssrDepth)) - vec2<i32>(1));
+	return textureLoad(ssrDepth, p, 0);
+}
+
+// Target pixel of a camera-relative world point, and its view depth in w; w <= 0 behind the camera.
+fn ssrProject(p: vec3<f32>) -> vec3<f32> {
+	let clip = frame.viewProj * vec4<f32>(p, 1.0);
+	if (clip.w <= 1e-4) { return vec3<f32>(-1.0, -1.0, 0.0); }
+	let ndc = clip.xy / clip.w;
+	let local = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+	if (any(local < vec2<f32>(0.0)) || any(local > vec2<f32>(1.0))) { return vec3<f32>(-1.0, -1.0, 0.0); }
+	return vec3<f32>(ssr.viewport.xy + local * ssr.viewport.zw, clip.w);
+}
+
+// How far p (projected) lies behind the scene surface drawn at its pixel, in view depth; < 0 in front of it.
+fn ssrBehind(projected: vec3<f32>) -> f32 {
+	let depth = ssrSceneDepth(projected.xy);
+	if (depth >= 1.0) { return -1.0e6; }
+	return projected.z - ssr.projection.y / (depth + ssr.projection.x);
+}
+
+// Target uv of the first surface the ray meets and the confidence of that hit (0 = miss); edges of the viewport and the
+// end of the ray fade out.
+fn ssrTrace(origin: vec3<f32>, direction: vec3<f32>, jitter: f32) -> vec3<f32> {
+	let steps = max(i32(ssr.trace.x), 1);
+	let longest = ssr.trace.y;
+	var previous = 0.0;
+	for (var i = 1; i <= steps; i++) {
+		// Quadratic spacing: fine steps near the surface, where contact reflections are judged.
+		let f = (f32(i) - jitter) / f32(steps);
+		let t = longest * f * f;
+		let projected = ssrProject(origin + direction * t);
+		if (projected.z <= 0.0) { break; }
+		let behind = ssrBehind(projected);
+		let thickness = max(ssr.trace.z * projected.z, (t - previous) * 1.5);
+		if (behind > 0.0 && behind < thickness) {
+			var near = previous;
+			var far = t;
+			for (var j = 0; j < 5; j++) {
+				let middle = 0.5 * (near + far);
+				let probe = ssrProject(origin + direction * middle);
+				if (probe.z > 0.0 && ssrBehind(probe) > 0.0) { far = middle; } else { near = middle; }
+			}
+			let hit = ssrProject(origin + direction * far);
+			if (hit.z <= 0.0) { return vec3<f32>(0.0); }
+			let local = (hit.xy - ssr.viewport.xy) / ssr.viewport.zw;
+			let edge = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
+			let fade = smoothstep(0.0, 0.1, edge) * (1.0 - smoothstep(0.75, 1.0, far / longest));
+			return vec3<f32>(hit.xy * ssr.projection.zw, fade);
+		}
+		previous = t;
+	}
+	return vec3<f32>(0.0);
+}
+
+fn ssrDecode(c: vec3<f32>) -> vec3<f32> {
+	if (frame.params.z > 0.5) { return srgbToLinear(c); }
+	return c;
+}
+
+// Inverse of toneMap on [0, 1).
+fn ssrInverseToneMap(c: vec3<f32>) -> vec3<f32> {
+	let y = clamp(c, vec3<f32>(0.0), vec3<f32>(0.995));
+	let mode = frame.params.y;
+	if (mode < 0.5) { return y; }
+	if (mode < 1.5) { return y / (vec3<f32>(1.0) - y); }
+	let a = vec3<f32>(2.51) - 2.43 * y;
+	let b = vec3<f32>(0.03) - 0.59 * y;
+	let c4 = -0.14 * y;
+	return (-b + sqrt(max(b * b - 4.0 * a * c4, vec3<f32>(0.0)))) / (2.0 * a);
+}
+
+fn ssrFogAmount(worldPos: vec3<f32>, fogged: f32) -> f32 {
+	if (frame.fogColor.w < 0.5 || fogged < 0.5) { return 0.0; }
+	let dist = length(worldPos - frame.relativeCameraPos.xyz);
+	let t = clamp((dist - frame.fogParams.x) / max(frame.fogParams.y - frame.fogParams.x, 1e-3), 0.0, 1.0);
+	return t * t * (3.0 - 2.0 * t);
+}
+
+// Mirrors the ambient specular light of shadeSurface (environment, else sky); keep both in step.
+fn ssrAmbientSpecular(n: vec3<f32>, v: vec3<f32>, roughness: f32, a: f32) -> vec3<f32> {
+	var light = frame.ambient.rgb;
+	let r = reflect(-v, n);
+	if (environment.params.x > 0.5) {
+		let smoothness = 1.0 - a;
+		light += sampleEnvironment(normalize(mix(n, r, smoothness * (sqrt(smoothness) + a))), roughness);
+	}
+	else if (frame.ambient.w > 0.0) {
+		light += skyColor(normalize(mix(r, n, a))) * frame.ambient.w;
+	}
+	return light;
+}
+
+@fragment
+fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+	let s = sampleSurface(in);
+	if (in.surface.w > 1.5 && s.coverage < material.params.x) { discard; }
+	let metallic = clamp(in.surface.x * s.mr.b, 0.0, 1.0);
+	let roughness = clamp(in.surface.y * s.mr.g, 0.045, 1.0);
+	let a = roughness * roughness;
+	var n = s.normal;
+	if (material.flags.y > 0.5 && !front) { n = -n; }
+	let v = normalize(frame.relativeCameraPos.xyz - in.worldPos);
+	let r = reflect(-v, n);
+	// Rays back towards the camera leave the screen through the surface itself.
+	let weight = (1.0 - smoothstep(SSR_ROUGHNESS_START, SSR_ROUGHNESS_END, roughness)) * (1.0 - smoothstep(0.0, 0.5, dot(r, v)));
+	let fog = ssrFogAmount(in.worldPos, in.fogged);
+	if (in.surface.z < 0.5 || weight <= 0.0 || ssr.params.x < 0.5 || fog > 0.98) { discard; }
+	// Interleaved gradient noise against banding; fixed per pixel, so still images stay still.
+	let jitter = fract(52.9829189 * fract(dot(in.clip_position.xy, vec2<f32>(0.06711056, 0.00583715))));
+	let depth = length(in.worldPos - frame.relativeCameraPos.xyz);
+	let hit = ssrTrace(in.worldPos + n * (0.002 * depth + 0.01), r, jitter);
+	let amount = hit.z * weight;
+	if (amount <= 0.0) { discard; }
+
+	let exposure = max(frame.cameraPos.w, 1e-4);
+	var shown = ssrDecode(textureLoad(ssrColor, vec2<i32>(in.clip_position.xy), 0).rgb);
+	if (fog > 0.0) { shown = (shown - frame.fogColor.rgb * fog) / (1.0 - fog); }
+	let base = ssrInverseToneMap(shown) / exposure;
+	let incoming = ssrInverseToneMap(ssrDecode(textureSampleLevel(ssrColor, ssrSampler, hit.xy, 0.0).rgb)) / exposure;
+	let NoV = max(dot(n, v), 1e-4);
+	let f0 = mix(vec3<f32>(0.04), s.albedo, metallic);
+	var occlusion = s.occlusion;
+	let screenOcclusion = screenAmbientOcclusion(in.clip_position.xy, in.worldPos);
+	if (screenOcclusion < 1.0) { occlusion = specularOcclusion(NoV, min(s.occlusion, screenOcclusion), roughness); }
+	let reflectance = envBRDF(f0, roughness, NoV) * occlusion;
+	let color = max(base + reflectance * (incoming - ssrAmbientSpecular(n, v, roughness, a)) * amount, vec3<f32>(0.0));
+	return vec4<f32>(encodeOutput(applyFog(toneMap(color * exposure), in.worldPos, in.fogged)), 1.0);
+}
+)WGSL";
+	}
+
+	bool Renderer3D::GpuState::EnsureScreenSpaceReflections(wgpu::Device device) {
+		if (SsrModule && SsrPipelineLayout && SsrUniformBuffer) return true;
+		if (SsrAttempted || !SceneInputsReady) return false;
+		SsrAttempted = true;
+		const std::string source = std::string(BuiltInShaders::k_MeshWGSL) + k_SsrWGSL;
+		wgpu::ShaderSourceWGSL wgsl{};
+		wgsl.code = source.c_str();
+		wgpu::ShaderModuleDescriptor moduleDesc{};
+		moduleDesc.nextInChain = &wgsl;
+		moduleDesc.label = "renderer3d-ssr";
+		SsrModule = device.CreateShaderModule(&moduleDesc);
+		if (!WebGPUBackend::ShaderModuleCompiled(SsrModule)) {
+			SsrModule = nullptr;
+			FNK_CORE_WARN_TAG("Renderer3D", "The screen-space reflection shader did not compile; Screen-Space Reflections has no effect");
+			return false;
+		}
+		const wgpu::BindGroupLayout layouts[3] = { FrameLayout, MaterialLayout, SceneInputLayout };
+		SsrPipelineLayout = CreatePipelineLayout(device, layouts, 3, "renderer3d-ssr-layout");
+		SsrUniformBuffer = CreateUniformBuffer(device, sizeof(SsrUniforms), "renderer3d-ssr-ubo");
+		return SsrPipelineLayout && SsrUniformBuffer;
+	}
+
+	wgpu::RenderPipeline Renderer3D::GpuState::GetSsrPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount,
+		bool doubleSided) {
+		const uint64_t key = static_cast<uint64_t>(static_cast<uint32_t>(colorFormat)) | (static_cast<uint64_t>(sampleCount & 0xFFu) << 32)
+			| (static_cast<uint64_t>(doubleSided ? 1 : 0) << 40);
+		if (auto it = SsrPipelines.find(key); it != SsrPipelines.end()) return it->second;
+		if (!EnsureScreenSpaceReflections(device)) return nullptr;
+
+		// Same vertex streams as the "mesh" pipelines.
+		auto attribute = [](wgpu::VertexAttribute& out, wgpu::VertexFormat format, uint64_t offset, uint32_t location) {
+			out.format = format;
+			out.offset = offset;
+			out.shaderLocation = location;
+		};
+		wgpu::VertexAttribute vertexAttributes[4] = {};
+		attribute(vertexAttributes[0], wgpu::VertexFormat::Float32x3, offsetof(MeshVertex, Position), 0);
+		attribute(vertexAttributes[1], wgpu::VertexFormat::Float32x3, offsetof(MeshVertex, Normal), 1);
+		attribute(vertexAttributes[2], wgpu::VertexFormat::Float32x2, offsetof(MeshVertex, UV), 2);
+		attribute(vertexAttributes[3], wgpu::VertexFormat::Float32x4, offsetof(MeshVertex, Tangent), 14);
+		wgpu::VertexAttribute instanceAttributes[k_InstanceVec4Count] = {};
+		for (uint32_t i = 0; i < k_InstanceVec4Count; ++i) {
+			attribute(instanceAttributes[i], wgpu::VertexFormat::Float32x4, static_cast<uint64_t>(i) * 16u, 3u + i);
+		}
+		wgpu::VertexBufferLayout buffers[2] = {};
+		buffers[0].arrayStride = sizeof(MeshVertex);
+		buffers[0].stepMode = wgpu::VertexStepMode::Vertex;
+		buffers[0].attributeCount = 4;
+		buffers[0].attributes = vertexAttributes;
+		buffers[1].arrayStride = sizeof(MeshInstance);
+		buffers[1].stepMode = wgpu::VertexStepMode::Instance;
+		buffers[1].attributeCount = k_InstanceVec4Count;
+		buffers[1].attributes = instanceAttributes;
+
+		wgpu::ColorTargetState colorTarget{};
+		colorTarget.format = colorFormat;
+		colorTarget.writeMask = wgpu::ColorWriteMask::All;
+		wgpu::FragmentState fragment{};
+		fragment.module = SsrModule;
+		fragment.entryPoint = "fs_ssr";
+		fragment.targetCount = 1;
+		fragment.targets = &colorTarget;
+		// Only where the surface itself is the nearest: a nudge towards the camera absorbs vs_main/vs_solid rounding.
+		wgpu::DepthStencilState depth{};
+		depth.format = k_DepthFormat;
+		depth.depthWriteEnabled = false;
+		depth.depthCompare = wgpu::CompareFunction::LessEqual;
+		depth.depthBias = -4;
+		depth.depthBiasSlopeScale = -1.0f;
+
+		wgpu::RenderPipelineDescriptor desc{};
+		desc.label = "renderer3d-ssr-pipeline";
+		desc.layout = SsrPipelineLayout;
+		desc.vertex.module = SsrModule;
+		desc.vertex.entryPoint = "vs_main";
+		desc.vertex.bufferCount = 2;
+		desc.vertex.buffers = buffers;
+		desc.fragment = &fragment;
+		desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
+		desc.primitive.frontFace = wgpu::FrontFace::CCW;
+		desc.primitive.cullMode = doubleSided ? wgpu::CullMode::None : wgpu::CullMode::Back;
+		desc.depthStencil = &depth;
+		desc.multisample.count = sampleCount;
+		desc.multisample.mask = 0xFFFFFFFF;
+		wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc);
+		++g_PipelineCreations;
+		SsrPipelines.emplace(key, pipeline);
+		return pipeline;
+	}
+
+	bool Renderer3D::GpuState::IsScreenSpaceReflectionCandidate(const MeshInstance& instance) {
+		// Lit, opaque or cutout, glossy enough for the effect.
+		return instance.Surface.z > 0.5f && (instance.Surface.w < 0.5f || instance.Surface.w > 1.5f) && instance.Surface.y < k_MaxRoughness;
+	}
+
+	uint32_t Renderer3D::GpuState::DrawScreenSpaceReflections(wgpu::Device device, wgpu::CommandEncoder& encoder,
+		const WebGPUBackend::CurrentTargetInfo& target, const wgpu::TextureView& depthView, const glm::mat4& projection,
+		ScreenSpaceReflectionsQualityLevel quality) {
+		if (SsrDraws.empty() || !EnsureScreenSpaceReflections(device)) return 0;
+		FUNKE_PROFILE_SCOPE("Renderer3D.ScreenSpaceReflections");
+		const wgpu::TextureView colorCopy = CaptureSceneColor(device, encoder, target);
+		const wgpu::TextureView sceneDepth = target.HasDepth ? WebGPUBackend::LookupFramebufferDepthSampleViewForAttachment(target.DepthView)
+			: GetOwnDepthSampleView();
+		if (!colorCopy || !sceneDepth) return 0;
+		const bool depthMs = target.HasDepth && target.SampleCount > 1;
+
+		uint32_t x = 0, y = 0, width = target.Width, height = target.Height;
+		if (!WebGPUBackend::GetCachedViewport(x, y, width, height) || width == 0 || height == 0) {
+			x = y = 0;
+			width = target.Width;
+			height = target.Height;
+		}
+		const bool high = quality == ScreenSpaceReflectionsQualityLevel::High;
+		SsrUniforms uniforms;
+		uniforms.Viewport = glm::vec4(static_cast<float>(x), static_cast<float>(y), static_cast<float>(width), static_cast<float>(height));
+		uniforms.Projection = glm::vec4(projection[2][2], projection[3][2],
+			1.0f / static_cast<float>(target.Width), 1.0f / static_cast<float>(target.Height));
+		uniforms.Trace = glm::vec4(high ? 48.0f : 24.0f, high ? 80.0f : 30.0f, 0.02f, 0.0f);
+		uniforms.Params = glm::vec4(1.0f, depthMs ? static_cast<float>(target.SampleCount) : 1.0f, 0.0f, 0.0f);
+		device.GetQueue().WriteBuffer(SsrUniformBuffer, 0, &uniforms, sizeof(uniforms));
+
+		if (!SsrGroup || SsrGroupColor != colorCopy.Get() || SsrGroupDepth != sceneDepth.Get() || SsrGroupMs != depthMs) {
+			wgpu::BindGroupEntry entries[5] = {};
+			entries[0].binding = 0;
+			entries[0].textureView = colorCopy;
+			entries[1].binding = 1;
+			entries[1].sampler = SceneInputSampler;
+			entries[2].binding = 2;
+			entries[2].textureView = depthMs ? SceneInputDummyDepthView : sceneDepth;
+			entries[3].binding = 3;
+			entries[3].textureView = depthMs ? sceneDepth : SceneInputDummyDepthMsView;
+			entries[4].binding = 4;
+			entries[4].buffer = SsrUniformBuffer;
+			entries[4].size = sizeof(SsrUniforms);
+			wgpu::BindGroupDescriptor desc{};
+			desc.label = "renderer3d-ssr-bg";
+			desc.layout = SceneInputLayout;
+			desc.entryCount = 5;
+			desc.entries = entries;
+			SsrGroup = device.CreateBindGroup(&desc);
+			SsrGroupColor = SsrGroup ? colorCopy.Get() : nullptr;
+			SsrGroupDepth = SsrGroup ? sceneDepth.Get() : nullptr;
+			SsrGroupMs = depthMs;
+		}
+		if (!SsrGroup) return 0;
+
+		wgpu::RenderPassColorAttachment colorAttachment{};
+		colorAttachment.view = target.ColorView;
+		colorAttachment.loadOp = wgpu::LoadOp::Load;
+		colorAttachment.storeOp = wgpu::StoreOp::Store;
+		colorAttachment.depthSlice = wgpu::kDepthSliceUndefined;
+		wgpu::RenderPassDepthStencilAttachment depthAttachment{};
+		depthAttachment.view = depthView;
+		depthAttachment.depthReadOnly = true;
+		depthAttachment.stencilReadOnly = true;
+		wgpu::RenderPassDescriptor passDesc{};
+		passDesc.label = "renderer3d-ssr";
+		passDesc.colorAttachmentCount = 1;
+		passDesc.colorAttachments = &colorAttachment;
+		passDesc.depthStencilAttachment = &depthAttachment;
+		GpuPassTrace passTrace(encoder, passDesc);
+		wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&passDesc);
+		WebGPUBackend::ApplyCachedViewportToPass(pass);
+		pass.SetBindGroup(2, SsrGroup);
+		GpuState::EncodeBundleDraws(GpuState::DirectDrawEncoder{ pass.Get() },
+			{ InstanceBuffer.Get(), target.ColorFormat, k_DepthFormat, target.SampleCount }, SsrDraws);
+		pass.End();
+		passTrace.Resolve();
+		return static_cast<uint32_t>(SsrDraws.size());
+	}
+}

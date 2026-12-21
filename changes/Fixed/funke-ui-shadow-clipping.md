@@ -1,0 +1,1 @@
+- Funke.UI shadows are no longer cut off at the sides of plain rows, columns and stacks; only scroll views and Clip children panels clip them.

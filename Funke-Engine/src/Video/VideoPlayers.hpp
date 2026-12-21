@@ -24,6 +24,8 @@ namespace Funke {
 		static uint32_t Open(std::string_view path, bool audioOnly = false);
 		static void Close(uint32_t player);
 		static void CloseAll();
+		// Freeze media clocks during an editor pause without losing individual play/pause state.
+		static void SetSuspended(bool suspended);
 		static bool IsValid(uint32_t player);
 		static bool GetInfo(uint32_t player, Info& info);
 
@@ -42,6 +44,10 @@ namespace Funke {
 
 		static void SetVolume(uint32_t player, float volume);
 		static float GetVolume(uint32_t player);
+		static constexpr float MinPlaybackSpeed = 0.25f;
+		static constexpr float MaxPlaybackSpeed = 4.0f;
+		static void SetPlaybackSpeed(uint32_t player, float speed);
+		static float GetPlaybackSpeed(uint32_t player);
 		static void SetLooping(uint32_t player, bool looping);
 		static bool IsLooping(uint32_t player);
 

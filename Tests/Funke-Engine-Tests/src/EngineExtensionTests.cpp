@@ -127,3 +127,46 @@ TEST_CASE("Statically linked packages load through PackageHost and resolve their
 	CHECK(s_StaticUnloads == 1);
 	CHECK_FALSE(PackageHost::IsPackageLoaded("Tests.Static"));
 }
+
+namespace {
+	int s_FailingLoads = 0;
+	int s_FailingUnloads = 0;
+	int s_FailingResult = 7;
+}
+
+TEST_CASE("A package whose FunkePackage_OnLoad returns non-zero is not loaded and records why")
+{
+	s_FailingLoads = s_FailingUnloads = 0;
+	s_FailingResult = 7;
+	StaticPackage package;
+	package.Name = "Tests.StaticInitFails";
+	package.Version = "2.0.0";
+	package.NativeLibrary = "Pkg.Tests.StaticInitFails.Native";
+	package.OnLoad = [] { ++s_FailingLoads; return s_FailingResult; };
+	package.OnUnload = [] { ++s_FailingUnloads; };
+	StaticPackages::Register(package);
+
+	PackageHost::LoadAll();
+	CHECK(s_FailingLoads == 1);
+	// Not loaded, so an update transaction that requires it rolls back; OnUnload released the partial setup.
+	CHECK_FALSE(PackageHost::IsPackageLoaded("Tests.StaticInitFails"));
+	CHECK(s_FailingUnloads == 1);
+	const PackageLoadFailure* failure = PackageHost::FindLoadFailure("Tests.StaticInitFails");
+	REQUIRE(failure != nullptr);
+	CHECK(failure->Version == "2.0.0");
+	CHECK(failure->Reason == "FunkePackage_OnLoad returned 7");
+	CHECK(std::none_of(PackageHost::GetLoaded().begin(), PackageHost::GetLoaded().end(),
+		[](const LoadedPackage& loaded) { return loaded.Name == "Tests.StaticInitFails"; }));
+
+	// A later successful load clears the failure; unloading runs OnUnload once more for the loaded package.
+	PackageHost::UnloadAll();
+	s_FailingResult = 0;
+	PackageHost::LoadAll();
+	CHECK(s_FailingLoads == 2);
+	CHECK(PackageHost::IsPackageLoaded("Tests.StaticInitFails"));
+	CHECK(PackageHost::FindLoadFailure("Tests.StaticInitFails") == nullptr);
+	PackageHost::UnloadAll();
+	CHECK(s_FailingUnloads == 2);
+	// Leave nothing that fails for later LoadAll calls in this process.
+	s_FailingResult = 0;
+}

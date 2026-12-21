@@ -45,6 +45,8 @@ class LinuxInstallerTests(unittest.TestCase):
         self.assertFalse((target / "EngineSDK/Funke-Engine").exists())
         self.assertFalse((target / "EngineSDK/External").exists())
         self.assertEqual(manifest["files"]["Funke-Launcher"]["mode"], 0o755)
+        self.assertEqual(manifest["files"]["Funke-Launcher-Legacy"]["mode"], 0o755)
+        self.assertTrue((target / "libPkg.Funke.UI.Native.so").is_file())
         self.assertTrue(self.package.with_suffix(".run.sha256").is_file())
 
     def test_native_smoke_does_not_inherit_managed_build_overrides(self):

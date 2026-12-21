@@ -21,6 +21,9 @@ namespace Funke {
 	class Texture2D;
 	struct ImageData;
 
+	// OS pointer shapes, e.g. the resize arrows UI shows over a divider. Diagonal runs top-left to bottom-right.
+	enum class SystemCursor : uint8_t { None, Text, Pointer, ResizeHorizontal, ResizeVertical, ResizeDiagonal, ResizeAntiDiagonal, Move, NotAllowed, Count };
+
 	// Name/version/reverse-DNS id the OS uses to group windows and pick the taskbar/dock entry (Wayland app_id, macOS).
 	struct AppIdentity {
 		std::string Name = "Funke";
@@ -89,6 +92,11 @@ namespace Funke {
 		void SetCursorOverUI(bool overUI);
 
 		void SetCursorImage(const Texture2D* tex2D, Vec2Int hotspot = {});
+		// Shows an OS shape over the game or UI cursor until set back to None. Follows SetGameCursorEnabled like the images.
+		void SetSystemCursor(SystemCursor shape);
+		SystemCursor GetSystemCursor() const { return m_SystemCursor; }
+		// Sets the OS cursor to this window's again, after another window of the app (UIWindow) showed its own.
+		void RefreshCursor() const;
 		// Editor-only gate. When false, SetCursorImage / SetUICursorImage /
 		// SetCursorOverUI keep their state but DON'T touch the OS cursor, so the
 		// project's game cursor stays scoped to the Game View instead of leaking
@@ -191,6 +199,8 @@ namespace Funke {
 
 		void CenterWindow();
 		void Focus();
+		// True while one of this process's windows (main window, detached panel, native dialog) is the active one.
+		static bool IsAppForeground();
 
 		void SetEventCallback(const EventCallbackFn& callback) { m_EventCallback = callback; }
 
@@ -237,6 +247,8 @@ namespace Funke {
 			s_UIRegion = UIRegion{ x, y, w, h, windowToRegionScale, UIRegionSource::Editor };
 		}
 		static void ClearUIRegion() { s_UIRegion = UIRegion{}; }
+		// Puts back a region saved with GetUIRegion, owner included.
+		static void SetUIRegion(const UIRegion& region) { s_UIRegion = region; }
 		static UIRegion ResolveAspectLockUIRegion(float aspect, UIRegion current, UIRegion candidate) {
 			if (aspect > 0.0f) {
 				candidate.Source = UIRegionSource::AspectLock;
@@ -269,6 +281,8 @@ namespace Funke {
 			};
 		}
 		static Vec2 ToViewportLocalPosition(Vec2 windowPosition);
+		// ToViewportLocalPosition, and whether the point lies on the game surface (the Game View in the editor).
+		static std::pair<Vec2, bool> ToGameSurface(Vec2 windowPosition);
 
 		// Synthetic input that bypasses the OS and ImGui (the Editor Bridge): Input, the C# input events and the
 		// event callback see it like real input. Positions are window coordinates, as Input stores them.
@@ -320,6 +334,8 @@ namespace Funke {
 		SDL_Cursor* m_Cursor = nullptr;
 		SDL_Cursor* m_DefaultCursor = nullptr;
 		SDL_Cursor* m_UICursor = nullptr;
+		SDL_Cursor* m_SystemCursors[size_t(SystemCursor::Count)] = {};
+		SystemCursor m_SystemCursor = SystemCursor::None;
 		bool m_CursorOverUI = false;
 		// Runtime: always true. Editor: false except while over the Game View.
 		bool m_GameCursorEnabled = true;
@@ -341,6 +357,8 @@ namespace Funke {
 		// Relative mouse mode reports deltas only; integrating them keeps Input's absolute-position model.
 		Vec2 m_VirtualCursor{ 0.0f, 0.0f };
 		std::vector<std::string> m_PendingDrops;
+		Vec2 m_DropPosition{ 0.0f, 0.0f };
+		bool m_HasDropPosition = false;
 		Vec2Int m_LastNotifiedFramebufferSize{ -1, -1 };
 
 		Vec2Int m_MinSize;

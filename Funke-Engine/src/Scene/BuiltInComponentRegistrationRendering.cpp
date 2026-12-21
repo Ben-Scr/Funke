@@ -218,12 +218,13 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			});
 
 		// NativeSpriteRenderer (C#) is the POD prefix of
-		// SpriteRendererComponent; the trailing std::string SpriteName makes
+		// SpriteRendererComponent; the std::string SpriteName after the prefix makes
 		// the type non-trivially-destructible, so the auto byte-emplacer is
 		// skipped. Register a prefix-aware one so ECB AddComponent of the
 		// native mirror works from scripts AND prefabs with a sprite stay bakeable.
-		static_assert(IsTrailingMember(offsetof(SpriteRendererComponent, SpriteName), sizeof(std::string), sizeof(SpriteRendererComponent), alignof(SpriteRendererComponent)),
-			"SpriteName must stay the last member: the prefix emplacer bakes only the POD bytes before it.");
+		static_assert(offsetof(SpriteRendererComponent, Video) == offsetof(SpriteRendererComponent, SpriteName) + sizeof(std::string)
+			&& IsTrailingMember(offsetof(SpriteRendererComponent, Video), sizeof(VideoTexture), sizeof(SpriteRendererComponent), alignof(SpriteRendererComponent)),
+			"Only SpriteName and the runtime video binding may follow the baked prefix.");
 		Funke::Codegen::RegisterPrefixByteEmplacer<SpriteRendererComponent>(
 			registry, offsetof(SpriteRendererComponent, SpriteName));
 		}
@@ -284,10 +285,11 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				MakeImageMaterialRef(),
 			});
 
-		// Same trailing-std::string layout as SpriteRenderer: register a prefix emplacer so UI
+		// Same native-only suffix as SpriteRenderer: register a prefix emplacer so UI
 		// prefabs containing an Image are ECB-bakeable instead of forced onto the slow spawn path.
-		static_assert(IsTrailingMember(offsetof(ImageComponent, SpriteName), sizeof(std::string), sizeof(ImageComponent), alignof(ImageComponent)),
-			"SpriteName must stay the last member: the prefix emplacer bakes only the POD bytes before it.");
+		static_assert(offsetof(ImageComponent, Video) == offsetof(ImageComponent, SpriteName) + sizeof(std::string)
+			&& IsTrailingMember(offsetof(ImageComponent, Video), sizeof(VideoTexture), sizeof(ImageComponent), alignof(ImageComponent)),
+			"Only SpriteName and the runtime video binding may follow the baked prefix.");
 		Funke::Codegen::RegisterPrefixByteEmplacer<ImageComponent>(
 			registry, offsetof(ImageComponent, SpriteName));
 

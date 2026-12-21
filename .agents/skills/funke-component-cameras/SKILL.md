@@ -48,6 +48,7 @@ Position and rotation come from the entity's `Transform2D`. 2D draw order is `so
 | Background (`background`) | 0 Skybox | 1 SolidColor with `clearColor {r,g,b,a}`. Always write `"background": 0` for a sky: a `clearColor` without `background` loads as SolidColor |
 | Sky (`skyTop`, `skyHorizon`, `skyGround`, `sunSize` 2, `skyAmbient` 0.5) | blue gradient | Procedural sky; the sun disc points along the main DirectionalLight |
 | Skybox material (`skyboxMaterial`) | none | `.material` with a `Skybox` shader; `ambientFromSkybox` lights from it |
+| Environment lighting (`environmentLighting`, `environmentMap`, `environmentIntensity` 1, `environmentRotation` 0, `environmentRefreshInterval` 0) | off | Image-based ambient + roughness-blurred reflections from an equirectangular map (`.hdr` = linear HDR) or, without a map, the captured sky / skybox material; replaces the `skyAmbient` gradient. Refresh (s) only for skies animated by `globals.time` |
 | Fog (`fog`, `fogColor`, `fogStart` 40, `fogEnd` 160) | off | Distance fog; match `fogColor` to `skyHorizon` |
 | Post processing (`postProcessing`) | true | Written only when false |
 

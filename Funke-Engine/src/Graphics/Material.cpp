@@ -83,6 +83,10 @@ namespace Funke {
 					return ColorToJson(Color(property.Value.r, property.Value.g, property.Value.b, property.Value.a));
 				case ShaderPropertyType::Texture:
 					return Json::Value(std::to_string(property.Texture));
+				// Runtime resources: MaterialToJson skips them.
+				case ShaderPropertyType::StorageTexture:
+				case ShaderPropertyType::StorageBuffer:
+					return Json::Value();
 				case ShaderPropertyType::Vec2:
 				case ShaderPropertyType::Vec3:
 				case ShaderPropertyType::Vec4: {
@@ -188,7 +192,10 @@ namespace Funke {
 		if (material.Shader != 0) root.AddMember("shader", Json::Value(std::to_string(material.Shader)));
 		if (!material.Properties.empty()) {
 			Json::Value properties = Json::Value::MakeObject();
-			for (const auto& [name, property] : material.Properties) properties.AddMember(name, PropertyToJson(property));
+			for (const auto& [name, property] : material.Properties) {
+				if (property.Type == ShaderPropertyType::StorageTexture || property.Type == ShaderPropertyType::StorageBuffer) continue;
+				properties.AddMember(name, PropertyToJson(property));
+			}
 			root.AddMember("properties", std::move(properties));
 		}
 		return root;
@@ -205,7 +212,8 @@ namespace Funke {
 		MaterialPropertyValue value = MaterialPropertyValue::FromDefault(property);
 		const auto it = material.Properties.find(property.Name);
 		if (it == material.Properties.end() || !IsCompatible(it->second.Type, property.Type)) return value;
-		if (property.Type == ShaderPropertyType::Texture) {
+		if (property.Type == ShaderPropertyType::Texture || property.Type == ShaderPropertyType::StorageTexture
+			|| property.Type == ShaderPropertyType::StorageBuffer) {
 			value.Texture = it->second.Texture;
 			return value;
 		}
@@ -217,7 +225,7 @@ namespace Funke {
 	void PackMaterialProperties(const Material& material, const ShaderDescription& description, std::vector<uint8_t>& outBytes) {
 		outBytes.assign(description.UniformSize, 0);
 		for (const ShaderProperty& property : description.Properties) {
-			if (property.Type == ShaderPropertyType::Texture) continue;
+			if (property.GetComponentCount() == 0) continue;
 			const size_t bytes = static_cast<size_t>(property.GetComponentCount()) * sizeof(float);
 			if (property.Offset + bytes > outBytes.size()) continue;
 			const MaterialPropertyValue value = ResolveMaterialProperty(material, property);

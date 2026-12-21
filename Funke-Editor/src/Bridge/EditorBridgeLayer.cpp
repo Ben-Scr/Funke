@@ -505,8 +505,10 @@ namespace Funke {
 				job.RestoreFixedStep = true;
 			}
 			// Paused game: the script runs from the next whole frame and the game pauses again in its last one.
-			if (ArgBool(args, "pause")) {
-				job.ResumeAtFrameEnd = ApplicationEditorAccess::IsPlaymodePaused();
+			// Without this a tap after `step` waited for a resume that never came.
+			const bool paused = ApplicationEditorAccess::IsPlaymodePaused();
+			if (paused || ArgBool(args, "pause")) {
+				job.ResumeAtFrameEnd = paused;
 				job.PauseWhenDone = true;
 			}
 			return;

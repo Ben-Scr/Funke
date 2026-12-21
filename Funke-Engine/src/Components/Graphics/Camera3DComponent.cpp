@@ -75,6 +75,8 @@ namespace Funke {
 	EntityHandle Camera3DComponent::FindMain(const Scene& scene) {
 		const auto view = scene.GetRegistry().view<const Camera3DComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
 		for (EntityHandle entity : view) {
+			// A camera that renders into a texture never draws the screen.
+			if (view.get<const Camera3DComponent>(entity).Output.Target == CameraTarget::Texture) continue;
 			return entity;
 		}
 		return entt::null;

@@ -1,0 +1,1 @@
+- Editor: Play, Pause, Step and Launch Standalone now sit in one segmented control in the toolbar. Pause and Step stay visible (disabled) outside playmode, and while the game runs the first button becomes a Stop button filled with Funke's blue accent; Pause turns blue while the game is paused, replacing the old "Paused" label.

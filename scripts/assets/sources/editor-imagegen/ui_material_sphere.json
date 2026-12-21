@@ -1,0 +1,6 @@
+{
+  "tool": "image_gen.imagegen",
+  "prompt": "Generate one game engine Material menu icon, square transparent PNG. A polished shader sample sphere depicted as a bold, minimalist pure WHITE stencil glyph. The outer silhouette is one exactly round circle. A thick smooth continuous white rim wraps around an empty transparent interior, merging seamlessly into one broad solid white crescent of reflected light on the lower right, occupying about a third of the circle, with a sweeping concave boundary. One short chunky rounded white diagonal oval specular glint floats inside the upper left of the transparent area. Make it unmistakably a glossy ball. Designed to read at 16 pixels beside a menu label. Clean precise flat vector geometry with smooth antialiased edges. Use ONLY opaque solid white ink and genuinely transparent negative space. No other colors, no black ink, no gradients, no shadow, no platform, no light rays, no stars, no text or letters, no surrounding box. Centered, fills 84% of a square canvas.",
+  "original": "C:\\Users\\benso\\.codex\\generated_images\\01a292b3-d04a-7870-84c8-ab0a8dc7e2fe\\exec-fadf65f0-63d4-4b33-bf3b-efce168a2af8.png",
+  "source": "ui_material_sphere.png"
+}

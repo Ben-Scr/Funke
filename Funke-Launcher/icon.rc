@@ -1,6 +1,12 @@
 1 ICON "icon.ico"
 
+#ifdef FNK_LEGACY_LAUNCHER
+#define FNK_FILE_DESCRIPTION "Funke Launcher (Legacy)"
+#define FNK_INTERNAL_NAME "Funke-Launcher-Legacy"
+#define FNK_ORIGINAL_FILENAME "Funke-Launcher-Legacy.exe"
+#else
 #define FNK_FILE_DESCRIPTION "Funke Launcher"
 #define FNK_INTERNAL_NAME "Funke-Launcher"
 #define FNK_ORIGINAL_FILENAME "Funke-Launcher.exe"
+#endif
 #include "../Funke-Engine/src/Core/VersionResource.rcinc"

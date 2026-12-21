@@ -1,5 +1,7 @@
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Editor/EditorPreferences.hpp"
 #include "Editor/ExternalEditor.hpp"
+#include "Editor/LogSource.hpp"
 #include "Gui/EditorIcons.hpp"
 #include "Gui/EditorTheme.hpp"
 #include "Gui/EditorUI.hpp"
@@ -18,251 +20,6 @@
 
 namespace Funke {
 	namespace {
-		struct LogSourceLocation {
-			std::string FilePath;
-			std::string LinkText;
-			int Line = 0;
-			// Byte offsets of the "<path>:N" link substring in the message; console renderer styles that span inline as the clickable link.
-			size_t MessageStart = 0;
-			size_t MessageEnd = 0;
-		};
-
-		bool IsLineBoundary(std::string_view text, size_t pos) {
-			return pos == std::string_view::npos
-				|| pos >= text.size()
-				|| text[pos] == '\n'
-				|| text[pos] == '\r';
-		}
-
-		bool IsExtensionBoundary(std::string_view text, size_t pos) {
-			if (pos >= text.size()) return true;
-			const unsigned char c = static_cast<unsigned char>(text[pos]);
-			return !std::isalnum(c) && text[pos] != '_';
-		}
-
-		bool StartsWithIgnoreCase(std::string_view text, size_t pos, std::string_view prefix) {
-			if (pos + prefix.size() > text.size()) return false;
-			for (size_t i = 0; i < prefix.size(); i++) {
-				const unsigned char a = static_cast<unsigned char>(text[pos + i]);
-				const unsigned char b = static_cast<unsigned char>(prefix[i]);
-				if (std::tolower(a) != std::tolower(b)) {
-					return false;
-				}
-			}
-			return true;
-		}
-
-		void SkipWhitespace(std::string_view text, size_t& pos) {
-			while (pos < text.size() && text[pos] != '\n' && text[pos] != '\r'
-				&& std::isspace(static_cast<unsigned char>(text[pos]))) {
-				pos++;
-			}
-		}
-
-		bool ParsePositiveInt(std::string_view text, size_t& pos, int& outValue) {
-			SkipWhitespace(text, pos);
-			if (pos >= text.size() || !std::isdigit(static_cast<unsigned char>(text[pos]))) {
-				return false;
-			}
-
-			int value = 0;
-			while (pos < text.size() && std::isdigit(static_cast<unsigned char>(text[pos]))) {
-				const int digit = text[pos] - '0';
-				if (value > (std::numeric_limits<int>::max() - digit) / 10) return false;
-				value = value * 10 + digit;
-				pos++;
-			}
-
-			outValue = value;
-			return value > 0;
-		}
-
-		bool TryParseLineNumber(std::string_view text, size_t pos, int& outLine, size_t* outEnd = nullptr) {
-			if (pos < text.size() && (text[pos] == '"' || text[pos] == '\'')) ++pos;
-			SkipWhitespace(text, pos);
-			if (pos >= text.size() || IsLineBoundary(text, pos)) {
-				return false;
-			}
-
-			if (text[pos] == '(') {
-				pos++;
-				if (!ParsePositiveInt(text, pos, outLine)) return false;
-				if (pos < text.size() && text[pos] == ')') pos++;
-				if (outEnd) *outEnd = pos;
-				return true;
-			}
-
-			if (text[pos] == ':' || text[pos] == ',') {
-				pos++;
-				SkipWhitespace(text, pos);
-			}
-
-			if (StartsWithIgnoreCase(text, pos, "line")) {
-				pos += 4;
-				SkipWhitespace(text, pos);
-			}
-
-			if (!ParsePositiveInt(text, pos, outLine)) return false;
-			if (outEnd) *outEnd = pos;
-			return true;
-		}
-
-		std::string CanonicalFilePath(const std::filesystem::path& path) {
-			std::error_code ec;
-			if (!std::filesystem::is_regular_file(path, ec) || ec) {
-				return {};
-			}
-			std::filesystem::path canonical = std::filesystem::weakly_canonical(path, ec);
-			return (ec ? path : canonical).lexically_normal().make_preferred().string();
-		}
-
-		std::string ResolveLogSourceFileUncached(std::string rawPath) {
-			if (rawPath.rfind("file:///", 0) == 0) {
-				rawPath.erase(0, 8);
-			}
-			if (rawPath.empty()) {
-				return {};
-			}
-
-			const std::filesystem::path sourcePath(rawPath);
-			std::vector<std::filesystem::path> candidates;
-			if (sourcePath.is_absolute()) {
-				candidates.push_back(sourcePath);
-			}
-			else {
-				candidates.push_back(std::filesystem::current_path() / sourcePath);
-				if (FunkeProject* project = ProjectManager::GetCurrentProject()) {
-					if (!project->RootDirectory.empty()) candidates.emplace_back(std::filesystem::path(project->RootDirectory) / sourcePath);
-					if (!project->ScriptsDirectory.empty()) candidates.emplace_back(std::filesystem::path(project->ScriptsDirectory) / sourcePath);
-					if (!project->AssetsDirectory.empty()) candidates.emplace_back(std::filesystem::path(project->AssetsDirectory) / sourcePath);
-				}
-			}
-
-			for (const std::filesystem::path& candidate : candidates) {
-				if (std::string resolved = CanonicalFilePath(candidate); !resolved.empty()) {
-					return resolved;
-				}
-			}
-
-			return {};
-		}
-
-		std::string ResolveLogSourceFile(const std::string& rawPath) {
-			static std::unordered_map<std::string, std::string> cache;
-			static std::string cachedRoot;
-			static auto refreshed = std::chrono::steady_clock::now();
-			const auto now = std::chrono::steady_clock::now();
-			const auto* project = ProjectManager::GetCurrentProject();
-			const std::string root = project ? project->RootDirectory : "";
-			if (root != cachedRoot || now - refreshed > std::chrono::seconds(2) || cache.size() >= 1024) {
-				cache.clear();
-				cachedRoot = root;
-				refreshed = now;
-			}
-			if (const auto found = cache.find(rawPath); found != cache.end()) return found->second;
-			return cache.emplace(rawPath, ResolveLogSourceFileUncached(rawPath)).first->second;
-		}
-
-		std::string ExtractRawSourcePath(std::string_view message, size_t extStart, size_t extEnd, size_t* outPathStart = nullptr) {
-			size_t lineStart = message.rfind('\n', extStart);
-			lineStart = (lineStart == std::string_view::npos) ? 0 : lineStart + 1;
-
-			size_t start = std::string_view::npos;
-			const size_t doubleQuote = message.rfind('"', extStart);
-			const size_t singleQuote = message.rfind('\'', extStart);
-			if (doubleQuote != std::string_view::npos && doubleQuote >= lineStart) {
-				start = doubleQuote + 1;
-			}
-			if (singleQuote != std::string_view::npos && singleQuote >= lineStart
-				&& (start == std::string_view::npos || singleQuote + 1 > start)) {
-				start = singleQuote + 1;
-			}
-
-			const size_t inToken = message.rfind(" in ", extStart);
-			if (start == std::string_view::npos && inToken != std::string_view::npos && inToken >= lineStart) {
-				start = inToken + 4;
-			}
-
-			if (start == std::string_view::npos) {
-				for (size_t i = lineStart; i + 2 < extStart; ++i) {
-					if (std::isalpha(static_cast<unsigned char>(message[i])) && message[i + 1] == ':'
-						&& (message[i + 2] == '/' || message[i + 2] == '\\')) { start = i; break; }
-				}
-			}
-			if (start == std::string_view::npos) {
-				start = lineStart;
-				SkipWhitespace(message, start);
-				while (start < extStart && message[start] == '[') {
-					const size_t tagEnd = message.find(']', start + 1);
-					if (tagEnd == std::string_view::npos || tagEnd >= extStart) break;
-					start = tagEnd + 1;
-					SkipWhitespace(message, start);
-				}
-			}
-
-			while (start < extStart && std::isspace(static_cast<unsigned char>(message[start]))) {
-				start++;
-			}
-
-			if (outPathStart) *outPathStart = start;
-			return std::string(message.substr(start, extEnd - start));
-		}
-
-		std::optional<LogSourceLocation> FindLogSourceLocation(std::string_view message) {
-			static constexpr std::array<std::string_view, 15> kScriptExtensions = {
-				".cs", ".cpp", ".bolt", ".hpp", ".h", ".c", ".lua", ".py",
-				".js", ".ts", ".json", ".xml", ".yaml", ".yml", ".shader"
-			};
-
-			for (size_t pos = 0; pos < message.size(); pos++) {
-				for (std::string_view ext : kScriptExtensions) {
-					if (!StartsWithIgnoreCase(message, pos, ext)) {
-						continue;
-					}
-					const size_t extEnd = pos + ext.size();
-					if (!IsExtensionBoundary(message, extEnd)) {
-						continue;
-					}
-
-					int line = 0;
-					size_t lineEndPos = 0;
-					if (!TryParseLineNumber(message, extEnd, line, &lineEndPos)) {
-						continue;
-					}
-
-					size_t pathStartPos = 0;
-					std::string rawPath = ExtractRawSourcePath(message, pos, extEnd, &pathStartPos);
-					if (rawPath.empty()) {
-						continue;
-					}
-
-					std::filesystem::path rawExtPath(rawPath);
-					std::string loweredExt = rawExtPath.extension().string();
-					std::transform(loweredExt.begin(), loweredExt.end(), loweredExt.begin(),
-						[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-					if (!ExternalEditor::IsScriptExtension(loweredExt)) {
-						continue;
-					}
-
-					std::string resolved = ResolveLogSourceFile(rawPath);
-					if (resolved.empty()) {
-						continue;
-					}
-
-					LogSourceLocation location;
-					location.FilePath = resolved;
-					location.Line = line;
-					location.LinkText = std::filesystem::path(resolved).filename().string()
-						+ ":" + std::to_string(line);
-					location.MessageStart = pathStartPos;
-					location.MessageEnd = lineEndPos;
-					return location;
-				}
-			}
-
-			return std::nullopt;
-		}
-
 		const char* GetLogLevelPrefix(Log::Level level) {
 			if (level <= Log::Level::Info) return "[Info] ";
 			if (level == Log::Level::Warn) return "[Warn] ";
@@ -338,15 +95,57 @@ namespace Funke {
 			drawList->PopClipRect();
 		}
 
-		void DrawLogSeverity(Log::Level level) {
-			const float size = ImGui::GetTextLineHeight();
-			const uint64_t icon = EditorIcons::Get(GetLogLevelIconName(level), static_cast<int>(size));
+		// Word-wraps text (explicit line breaks included) into at most maxLines lines; text past the last line ends in "...".
+		void DrawLogText(ImVec2 pos, std::string_view text, float width, int maxLines, const ImVec4& color) {
+			if (text.empty() || width <= 0.0f || maxLines <= 0) return;
+			ImFont* font = ImGui::GetFont();
+			const float fontSize = ImGui::GetFontSize();
+			const float lineHeight = ImGui::GetTextLineHeight();
+			const ImU32 col = ImGui::GetColorU32(color);
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			drawList->PushClipRect(pos, ImVec2(pos.x + width, pos.y + lineHeight * static_cast<float>(maxLines)), true);
+			const char* p = text.data();
+			const char* const end = p + text.size();
+			for (int line = 0; line < maxLines && p < end; ++line) {
+				const char* lineEnd = std::find(p, end, '\n');
+				const char* trimmedEnd = lineEnd > p && lineEnd[-1] == '\r' ? lineEnd - 1 : lineEnd;
+				const char* wrap = font->CalcWordWrapPosition(fontSize, p, trimmedEnd, width);
+				if (wrap <= p && p < trimmedEnd) wrap = p + ImTextCountUtf8BytesFromChar(p, trimmedEnd);
+				// Paths have no spaces, so ImGui would cut them mid-name; break after their last separator that fits.
+				if (wrap < trimmedEnd && wrap[-1] != ' ' && *wrap != ' ') {
+					for (const char* sep = wrap - 1; sep > p; --sep) {
+						if (*sep == ' ') break;
+						if (*sep == '\\' || *sep == '/') { wrap = sep + 1; break; }
+					}
+				}
+				const char* next = wrap >= trimmedEnd ? (lineEnd < end ? lineEnd + 1 : end) : wrap;
+				while (next < end && next == wrap && *next == ' ') wrap = ++next;
+				const ImVec2 at(pos.x, pos.y + lineHeight * static_cast<float>(line));
+				if (line == maxLines - 1 && next < end) {
+					// Last allowed line with more to come: fit what remains of it before an ellipsis.
+					const float ellipsisWidth = ImGui::CalcTextSize("...").x;
+					const char* fit = trimmedEnd;
+					font->CalcTextSizeA(fontSize, std::max(1.0f, width - ellipsisWidth), 0.0f, p, trimmedEnd, &fit);
+					const float textWidth = ImGui::CalcTextSize(p, fit).x;
+					drawList->AddText(at, col, p, fit);
+					drawList->AddText(ImVec2(at.x + textWidth, at.y), col, "...");
+					break;
+				}
+				drawList->AddText(at, col, p, wrap >= trimmedEnd ? trimmedEnd : wrap);
+				p = next;
+			}
+			drawList->PopClipRect();
+		}
+
+		void DrawLogSeverity(ImVec2 pos, float size, Log::Level level) {
+			ImDrawList* drawList = ImGui::GetWindowDrawList();
+			const uint64_t icon = EditorIcons::Get(GetLogLevelIconName(level), static_cast<int>(std::ceil(size)));
 			if (icon) {
-				ImGui::Image(static_cast<ImTextureID>(static_cast<intptr_t>(icon)), ImVec2(size, size),
-					ImVec2(0, 1), ImVec2(1, 0));
+				drawList->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(icon)), pos,
+					ImVec2(pos.x + size, pos.y + size), ImVec2(0, 1), ImVec2(1, 0));
 			}
 			else {
-				ImGui::TextColored(GetLogLevelColor(level), "%s", level <= Log::Level::Info ? "i" : "!");
+				drawList->AddText(pos, ImGui::GetColorU32(GetLogLevelColor(level)), level <= Log::Level::Info ? "i" : "!");
 			}
 		}
 
@@ -408,20 +207,15 @@ namespace Funke {
 	}
 
 	void ImGuiEditorLayer::AppendLogEntry(LogEntry entry) {
-		const auto diagnosticLocation = entry.SourceFilePath.empty() || entry.Message.starts_with("[ScriptCompiler]")
-			? FindLogSourceLocation(entry.Message) : std::nullopt;
-		if (diagnosticLocation) {
-			entry.SourceFilePath = diagnosticLocation->FilePath;
+		if (auto location = LogSource::Resolve(entry.Message, entry.SourceFilePath, entry.SourceLine,
+			entry.Message.starts_with("[ScriptCompiler]") || entry.Level >= Log::Level::Warn)) {
+			entry.SourceFilePath = std::move(location->FilePath);
 			entry.SourceIdentity = entry.SourceFilePath;
-			entry.SourceLinkText = diagnosticLocation->LinkText;
-			entry.SourceLine = diagnosticLocation->Line;
-			entry.SourceLinkStart = diagnosticLocation->MessageStart;
-			entry.SourceLinkEnd = diagnosticLocation->MessageEnd;
-		} else if (!entry.SourceFilePath.empty()) {
-			entry.SourceFilePath = ResolveLogSourceFile(entry.SourceFilePath);
-			if (!entry.SourceFilePath.empty()) entry.SourceIdentity = entry.SourceFilePath;
-			if (!entry.SourceFilePath.empty()) entry.SourceLinkText = std::filesystem::path(entry.SourceFilePath).filename().string() + ":" + std::to_string(entry.SourceLine);
-		}
+			entry.SourceLinkText = std::move(location->LinkText);
+			entry.SourceLine = location->Line;
+			entry.SourceLinkStart = location->MessageStart;
+			entry.SourceLinkEnd = location->MessageEnd;
+		} else entry.SourceFilePath.clear();
 
 		m_LogEntries.push_back(std::move(entry));
 		if (m_LogEntries.size() > 2000) {
@@ -535,6 +329,12 @@ namespace Funke {
 			ImGui::MenuItem("Collapse repeats", nullptr, &s_LogCollapse);
 			if (ImGui::MenuItem("Auto-scroll", nullptr, &m_LogAutoScroll)) scrollToEnd = m_LogAutoScroll;
 			ImGui::MenuItem("Expand message details", nullptr, &m_LogDetailsExpanded);
+			int lines = EditorPreferences::GetLogMessageLines();
+			ImGui::SetNextItemWidth(fontSize * 6.0f);
+			if (ImGui::SliderInt("Lines per message", &lines, 1, EditorPreferences::k_MaxLogMessageLines)) {
+				EditorPreferences::SetLogMessageLines(lines);
+			}
+			EditorUI::Tooltip("Longer messages wrap up to this many lines and end in \"...\". Hover or open the details for the full text.");
 			ImGui::Separator();
 			copyVisible = ImGui::MenuItem("Copy all visible");
 			if (ImGui::MenuItem("Clear messages")) ClearLogEntries();
@@ -550,7 +350,11 @@ namespace Funke {
 			? fontSize + style.FramePadding.y * 2.0f + style.ItemSpacing.y : 0.0f;
 		// The details pane is as tall as the user dragged it, at most half the panel; the list takes the rest.
 		// The list always keeps a few rows (plus its footer) visible so the selected row stays in sight.
-		const float rowHeight = fontSize + fontSize * 0.35f * 2.0f;
+		// Rows share one height so the list clipper keeps working: as many lines as the preference allows, icon beside them.
+		const int messageLines = EditorPreferences::GetLogMessageLines();
+		const float iconSize = std::round(fontSize * (messageLines >= 2 ? 2.0f : 1.4f));
+		const float rowContentHeight = std::max(ImGui::GetTextLineHeight() * static_cast<float>(messageLines), iconSize);
+		const float rowHeight = rowContentHeight + fontSize * 0.35f * 2.0f;
 		const float minListHeight = rowHeight * 4.0f + footerHeight + style.ItemSpacing.y;
 		const float compactDetailHeight = frameHeight + detailPadding.y * 2.0f + regionBorder * 2.0f;
 		const float maxDetailHeight = std::min(availableHeight * 0.5f, availableHeight - minListHeight);
@@ -576,13 +380,15 @@ namespace Funke {
 		const ImGuiTableFlags tableFlags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_NoBordersInBody
 			| ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp;
 		ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(fontSize * 0.4f, fontSize * 0.35f));
+		// The context menu opens inside this scope; it needs the theme's hover colors back.
+		const ImVec4 themeHeaderColors[3] = { style.Colors[ImGuiCol_Header], style.Colors[ImGuiCol_HeaderHovered], style.Colors[ImGuiCol_HeaderActive] };
 		ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_TableBorderLight, ImVec4(0, 0, 0, 0));
 		ImGui::PushStyleColor(ImGuiCol_TableBorderStrong, style.Colors[ImGuiCol_Border]);
 		if (ImGui::BeginTable("##LogEntries", 3, tableFlags, ImVec2(0.0f, tableHeight))) {
-			ImGui::TableSetupColumn("##Severity", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, fontSize * 1.5f);
+			ImGui::TableSetupColumn("##Severity", ImGuiTableColumnFlags_WidthFixed | ImGuiTableColumnFlags_NoResize, iconSize + fontSize * 0.5f);
 			ImGui::TableSetupColumn("##Message", ImGuiTableColumnFlags_WidthStretch);
 			ImGui::TableSetupColumn("##Meta", ImGuiTableColumnFlags_WidthFixed | (showTime ? 0 : ImGuiTableColumnFlags_Disabled),
 				fontSize * (showSource ? 12.0f : 5.0f));
@@ -618,10 +424,10 @@ namespace Funke {
 					ImGui::TableNextRow();
 					ImGui::TableSetColumnIndex(0);
 					const ImVec2 rowStart = ImGui::GetCursorScreenPos();
-					const float iconOffset = std::max(0.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetTextLineHeight()) * 0.5f);
+					const float iconOffset = std::max(0.0f, (ImGui::GetContentRegionAvail().x - iconSize) * 0.5f);
 					if (ImGui::Selectable("##LogRow", selected, ImGuiSelectableFlags_SpanAllColumns
 						| ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_AllowDoubleClick,
-						ImVec2(0.0f, ImGui::GetTextLineHeight()))) {
+						ImVec2(0.0f, rowContentHeight))) {
 						m_SelectedLogIndex = row.Index;
 						// Following new output would push the picked row out of view.
 						if (row.LastIndex + 1 < static_cast<int>(m_LogEntries.size())) m_LogAutoScroll = false;
@@ -639,14 +445,14 @@ namespace Funke {
 					const bool rowSelected = m_SelectedLogIndex >= row.Index && m_SelectedLogIndex <= row.LastIndex;
 					if (revealSelection && rowSelected && !revealedSelection) {
 						ImGui::ScrollToRect(ImGui::GetCurrentWindow(), ImRect(ImVec2(rowStart.x, rowStart.y - style.CellPadding.y),
-							ImVec2(rowStart.x + 1.0f, rowStart.y + fontSize + style.CellPadding.y)), ImGuiScrollFlags_KeepVisibleEdgeY);
+							ImVec2(rowStart.x + 1.0f, rowStart.y + rowContentHeight + style.CellPadding.y)), ImGuiScrollFlags_KeepVisibleEdgeY);
 						revealedSelection = true;
 					}
 					if (rowSelected || hovered || focused) {
 						const ImGuiTable* table = ImGui::GetCurrentTable();
 						const float inset = std::max(1.0f, fontSize * 0.1f);
 						const ImVec2 min(table->WorkRect.Min.x + inset, rowStart.y - style.CellPadding.y + inset);
-						const ImVec2 max(table->WorkRect.Max.x - inset, rowStart.y + fontSize + style.CellPadding.y - inset);
+						const ImVec2 max(table->WorkRect.Max.x - inset, rowStart.y + rowContentHeight + style.CellPadding.y - inset);
 						ImGui::TablePushBackgroundChannel();
 						ImDrawList* drawList = ImGui::GetWindowDrawList();
 						const ImVec4 fill = rowSelected ? EditorTheme::Colors::RowSelection(ImGui::IsItemActive())
@@ -684,8 +490,7 @@ namespace Funke {
 							ImGui::EndTooltip();
 						}
 					}
-					ImGui::SetCursorScreenPos(ImVec2(rowStart.x + iconOffset, rowStart.y));
-					DrawLogSeverity(entry.Level);
+					DrawLogSeverity(ImVec2(rowStart.x + iconOffset, rowStart.y + (rowContentHeight - iconSize) * 0.5f), iconSize, entry.Level);
 					if (ImGui::TableSetColumnIndex(2)) {
 						std::string meta(showSource ? parts.Source : std::string_view());
 						if (!meta.empty() && !entry.Timestamp.empty()) meta += "   ";
@@ -701,8 +506,8 @@ namespace Funke {
 					const float messageWidth = ImGui::GetContentRegionAvail().x;
 					const std::string repeats = row.Count > 1 ? "x" + std::to_string(row.Count) : std::string();
 					const float repeatWidth = repeats.empty() ? 0.0f : ImGui::CalcTextSize(repeats.c_str()).x;
-					DrawLogCell(showSource ? parts.Body : std::string_view(entry.Message),
-						messageWidth - (repeats.empty() ? 0.0f : repeatWidth + gap), bodyColor);
+					DrawLogText(ImGui::GetCursorScreenPos(), showSource ? parts.Body : std::string_view(entry.Message),
+						messageWidth - (repeats.empty() ? 0.0f : repeatWidth + gap), messageLines, bodyColor);
 					if (!repeats.empty()) {
 						ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.0f, messageWidth - repeatWidth));
 						ImGui::TextColored(muted, "%s", repeats.c_str());
@@ -718,6 +523,9 @@ namespace Funke {
 			if (revealSelection) s_LogRevealSelectionFrame = -1;
 			if (!revealedSelection && (scrollToEnd || (m_LogAutoScroll && !scrollingAway))) ImGui::SetScrollY(ImGui::GetCursorPosY());
 			if (ImGui::BeginPopupContextWindow("##LogTextCtx")) {
+				ImGui::PushStyleColor(ImGuiCol_Header, themeHeaderColors[0]);
+				ImGui::PushStyleColor(ImGuiCol_HeaderHovered, themeHeaderColors[1]);
+				ImGui::PushStyleColor(ImGuiCol_HeaderActive, themeHeaderColors[2]);
 				const bool canUseSelection = m_SelectedLogIndex >= 0 && m_SelectedLogIndex < static_cast<int>(m_LogEntries.size());
 				const LogEntry* contextEntry = canUseSelection ? &m_LogEntries[m_SelectedLogIndex] : nullptr;
 				if (ImGui::MenuItem("Open Details", nullptr, false, canUseSelection)) {
@@ -737,6 +545,7 @@ namespace Funke {
 				const bool logFileExists = !logFile.empty() && std::filesystem::exists(logFile, ec);
 				if (ImGui::MenuItem("Open Log File", nullptr, false, logFileExists)) Platform::OpenPath(logFile);
 				if (ImGui::MenuItem(Platform::RevealInFileManagerLabel(), nullptr, false, logFileExists)) Platform::RevealInFileManager(logFile);
+				ImGui::PopStyleColor(3);
 				ImGui::EndPopup();
 			}
 			ImGui::EndTable();

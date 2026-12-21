@@ -17,6 +17,8 @@ namespace Funke {
 		std::vector<PropertyDescriptor> Properties;
 	};
 	std::vector<ScriptInspectionProperties> GetScriptInspectionProperties(const Entity& entity);
+	std::vector<ScriptInspectionProperties> GetScriptInspectionProperties(std::span<const Entity> entities);
+	std::vector<PropertyDescriptor> GetDataAssetProperties(uint64_t guid);
 	std::vector<PropertyDescriptor> GetScriptClassProperties(const std::string& className);
 
 	// The same sections one by one, so the Inspector can place each C# component and script among the

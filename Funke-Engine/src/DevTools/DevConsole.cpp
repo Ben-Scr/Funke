@@ -11,6 +11,8 @@
 #include "Diagnostics/LoadingDiagnostics.hpp"
 #include "DevTools/PhysicsDebugOverlay.hpp"
 #include "DevTools/ScreenCapture.hpp"
+#include "Profiling/GpuTimer.hpp"
+#include "Profiling/Profiler.hpp"
 #include "Scene/ProjectSceneLoader.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
@@ -328,6 +330,32 @@ namespace Funke {
 					? "screenshot-frame" + std::to_string(Time::GetFrameCount()) : args[0]);
 				ScreenCapture::Request(path);
 				return DevCommandResult::Ok("Screenshot: " + path);
+			});
+		// Mean GPU time per traced render pass (the GPU.* profiler values) between start and stop; works on devices
+		// without a frame trace file, e.g. Android, where the result shows in the log.
+		Register("gpu.passes", "[start|stop]", "Mean GPU time of each traced render pass between start and stop.",
+			[](const std::vector<std::string>& args) {
+#ifdef FUNKE_PROFILER_ENABLED
+				if (args.empty() || args[0] == "start") {
+					Profiler::SetFrameCaptureEnabled(true);
+					return DevCommandResult::Ok("gpu.passes capturing");
+				}
+				if (args[0] != "stop") return DevCommandResult::Error("Expected start or stop");
+				std::vector<ProfilerFrameSample> samples;
+				Profiler::ConsumeFrameSamples(samples);
+				Profiler::SetFrameCaptureEnabled(false);
+				std::string out;
+				for (const ProfilerFrameSample& sample : samples) {
+					if (sample.Calls == 0 || !sample.Name.starts_with("GPU.")) continue;
+					out += std::format("{}{} {:.4f} ms x{}", out.empty() ? "" : "; ", sample.Name, sample.Sum / static_cast<double>(sample.Calls), sample.Calls);
+				}
+				if (out.empty()) out = std::string("no GPU pass samples (") + (GpuTimer::IsSupported() ? "timer supported" : GpuTimer::GetUnavailableReason()) + ")";
+				FNK_CORE_INFO_TAG("DevConsole", "gpu.passes: {}", out);
+				return DevCommandResult::Ok(out);
+#else
+				(void)args;
+				return DevCommandResult::Error("Profiling is not compiled into this build");
+#endif
 			});
 		Register("physics.debug", "[on|off|toggle]", std::string("Collider wireframes, triggers and contacts (also ") + PlatformShortcuts::k_PhysicsDebugLabel + ").",
 			[](const std::vector<std::string>& args) {

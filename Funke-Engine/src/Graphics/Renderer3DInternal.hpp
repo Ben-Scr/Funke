@@ -385,6 +385,249 @@ namespace Funke {
 		std::vector<BundleDraw> TransparentDirectDraws;
 		std::vector<BundleDraw> OitDraws;
 		WeightedBlendedOit Oit;
+		// `@sceneInputs` surfaces: drawn last, far to near, in a pass of their own that reads a copy of the scene
+		// colour and the scene depth through group 2 (Renderer3DSceneInputs.cpp).
+		std::vector<BundleDraw> SceneInputDraws;
+		wgpu::BindGroupLayout SceneInputLayout;
+		std::unordered_map<uint32_t, wgpu::PipelineLayout> SceneInputPipelineLayouts;
+		wgpu::Buffer SceneInputUniformBuffer;
+		wgpu::Sampler SceneInputSampler;
+		wgpu::Texture SceneInputDummyColor;
+		wgpu::TextureView SceneInputDummyColorView;
+		wgpu::Texture SceneInputDummyDepth;
+		wgpu::Texture SceneInputDummyDepthMs;
+		wgpu::TextureView SceneInputDummyDepthView;
+		wgpu::TextureView SceneInputDummyDepthMsView;
+		// Outline and pick passes bind this: they run the same fragment code without a captured scene.
+		wgpu::BindGroup SceneInputDummyGroup;
+		wgpu::Texture SceneColorCopy;
+		wgpu::TextureView SceneColorCopyView;
+		uint32_t SceneColorCopyWidth = 0, SceneColorCopyHeight = 0;
+		wgpu::TextureFormat SceneColorCopyFormat = wgpu::TextureFormat::Undefined;
+		wgpu::BindGroup SceneInputGroup;
+		WGPUTextureView SceneInputGroupColor = nullptr;
+		WGPUTextureView SceneInputGroupDepth = nullptr;
+		bool SceneInputGroupMs = false;
+		wgpu::ShaderModule SceneCopyModule;
+		wgpu::BindGroupLayout SceneCopyLayout;
+		wgpu::PipelineLayout SceneCopyPipelineLayout;
+		std::unordered_map<uint32_t, wgpu::RenderPipeline> SceneCopyPipelines;
+		bool SceneInputsReady = false;
+
+		// Screen-space ambient occlusion (Renderer3DAmbientOcclusion.cpp): a half-resolution view depth/normal prepass of
+		// the opaque draws, GTAO and a 4x4 bilateral blur into the texture group 0 binding 6 hands to the mesh shaders.
+		struct AmbientOcclusionTargets {
+			wgpu::Texture Depth, ViewDepth, Normal, Raw, Result;
+			wgpu::TextureView DepthView, ViewDepthView, NormalView, RawView, ResultView;
+			wgpu::BindGroup TraceGroup, BlurGroup;
+			uint32_t Width = 0, Height = 0;
+			uint64_t LastUse = 0;
+		};
+		struct AmbientOcclusionRequest {
+			glm::mat4 RelativeView{ 1.0f };
+			glm::mat4 ViewProjection{ 1.0f };
+			glm::mat4 Projection{ 1.0f };
+			AmbientOcclusionQualityLevel Quality = AmbientOcclusionQualityLevel::Off;
+			float Radius = 1.0f;
+			float Intensity = 1.0f;
+			// Indirect diffuse light needs the depth/normal prepass even while Quality is Off.
+			bool Prepass = false;
+			// DrawItems [0, OpaqueEnd) are the opaque draws.
+			size_t OpaqueEnd = 0;
+			uint32_t TargetWidth = 0, TargetHeight = 0;
+		};
+		std::array<AmbientOcclusionTargets, 2> AoTargets;
+		uint64_t AoUseCounter = 0;
+		AmbientOcclusionTargets* AoPending = nullptr;
+		AmbientOcclusionRequest AoRequest;
+		wgpu::ShaderModule AoModule;
+		wgpu::BindGroupLayout AoViewLayout, AoTraceLayout, AoBlurLayout;
+		wgpu::PipelineLayout AoSolidPipelineLayout, AoCutoutPipelineLayout, AoTracePipelineLayout, AoBlurPipelineLayout;
+		wgpu::Buffer AoViewBuffer, AoTraceBuffer;
+		wgpu::BindGroup AoViewGroup;
+		// Keyed by cutout | cull mode << 1.
+		std::unordered_map<uint32_t, wgpu::RenderPipeline> AoPrepassPipelines;
+		// Custom Mesh3D shaders by program id (their vs_ao/fs_ao); failed creations stay cached as null.
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> AoCustomPipelines;
+		wgpu::RenderPipeline AoTracePipeline, AoBlurPipeline;
+		wgpu::Texture AoDummy;
+		wgpu::TextureView AoDummyView;
+		std::vector<BundleDraw> AoDraws;
+		bool InitializeAmbientOcclusion(wgpu::Device device);
+		void ReleaseAmbientOcclusionTargets();
+		// Picks the targets for this view and fills frame.AmbientOcclusion*; returns the view group 0 binding 6 binds (the
+		// dummy when AO is off or nothing opaque can take part). EncodeAmbientOcclusion then draws them.
+		wgpu::TextureView PrepareAmbientOcclusion(wgpu::Device device, const AmbientOcclusionRequest& request,
+			Renderer3DDetail::FrameUniforms& frame);
+		// After skinning; frameGroup is the view's group 0, which custom shaders' vs_ao reads. Returns the draw calls issued.
+		uint32_t EncodeAmbientOcclusion(wgpu::Device device, wgpu::CommandEncoder& encoder, const wgpu::BindGroup& frameGroup);
+
+		// Screen-space indirect diffuse light (Renderer3DIndirect.cpp): rays over the AO prepass pick up the previous
+		// frame's lit colour, reprojected from a half-resolution history of it; a 4x4 and a wide bilateral blur give the
+		// texture group 0 binding 11 hands to the mesh shaders. The opaque result of each view becomes the next history.
+		struct IndirectTargets {
+			wgpu::Texture History, Raw, Blurred, Result;
+			wgpu::TextureView HistoryView, RawView, BlurredView, ResultView;
+			wgpu::Buffer Uniforms;
+			wgpu::BindGroup TraceGroup, BlurGroup, WideGroup, CaptureGroup;
+			// AO prepass views the groups bind, and the colour the capture group reads.
+			WGPUTextureView BoundDepth = nullptr, BoundCapture = nullptr;
+			uint32_t Width = 0, Height = 0;
+			// The history's view: camera-relative view-projection, render origin, camera position and forward.
+			bool HistoryValid = false;
+			glm::mat4 HistoryViewProjection{ 1.0f };
+			glm::vec3 HistoryOrigin{ 0.0f }, HistoryCamera{ 0.0f }, HistoryForward{ 0.0f, 0.0f, -1.0f };
+		};
+		struct IndirectRequest {
+			IndirectDiffuseQualityLevel Quality = IndirectDiffuseQualityLevel::Off;
+			float Intensity = 1.0f;
+			float Radius = 5.0f;
+			glm::mat4 ViewProjection{ 1.0f };  // camera-relative
+			glm::vec3 Origin{ 0.0f };          // render origin of the camera-relative space
+			glm::vec3 Camera{ 0.0f };          // camera position, camera-relative space
+		};
+		// Index-aligned with AoTargets, whose prepass textures they read.
+		std::array<IndirectTargets, 2> IndirectSets;
+		IndirectTargets* IndirectPending = nullptr;
+		IndirectTargets* IndirectCapturePending = nullptr;
+		AmbientOcclusionTargets* IndirectPrepass = nullptr;
+		IndirectRequest IndirectFrame;
+		wgpu::ShaderModule IndirectModule;
+		wgpu::BindGroupLayout IndirectLayout;
+		wgpu::RenderPipeline IndirectTracePipeline, IndirectBlurPipeline, IndirectWidePipeline, IndirectCapturePipeline;
+		wgpu::PipelineLayout IndirectPipelineLayout;
+		wgpu::Texture IndirectDummy;
+		wgpu::TextureView IndirectDummyView;
+		// What group 0 binding 11 binds for the view being drawn; the dummy while off.
+		wgpu::TextureView IndirectView;
+		wgpu::TextureView FrameBindGroupIndirectView;
+		bool InitializeIndirect(wgpu::Device device);
+		void ReleaseIndirectTargets();
+		// After PrepareAmbientOcclusion (whose request asked for the prepass): picks this view's set, fills
+		// frame.IndirectDiffuse and IndirectView. EncodeIndirect then traces after EncodeAmbientOcclusion.
+		void PrepareIndirect(wgpu::Device device, const IndirectRequest& request, Renderer3DDetail::FrameUniforms& frame);
+		uint32_t EncodeIndirect(wgpu::Device device, wgpu::CommandEncoder& encoder, const Renderer3DDetail::FrameUniforms& frame);
+		// After the opaque surfaces: stores their lit colour as the next frame's history. Needs a target that can be
+		// sampled or resolved (not a single-sample swap chain); returns whether a pass was encoded.
+		bool CaptureIndirectHistory(wgpu::Device device, wgpu::CommandEncoder& encoder, const WebGPUBackend::CurrentTargetInfo& target);
+
+		// Planar reflection (Renderer3DReflections.cpp): RenderScene draws the scene mirrored at its PlanarReflection into
+		// a target of its own before the meshes; `@reflection` Mesh3D shaders read it through group 3.
+		struct PlanarReflectionFrame {
+			// Scene and image of the reflection rendered for the view RenderScene is drawing; null otherwise.
+			const Scene* Owner = nullptr;
+			wgpu::TextureView View;
+			float PlaneHeight = 0.0f;
+		} Reflection;
+		FramebufferCache<2> ReflectionTargets;
+		wgpu::BindGroupLayout ReflectionLayout;
+		std::unordered_map<uint32_t, wgpu::PipelineLayout> ReflectionPipelineLayouts;
+		wgpu::Buffer ReflectionUniformBuffer, ReflectionDummyUniformBuffer;
+		wgpu::Sampler ReflectionSampler;
+		wgpu::Texture ReflectionDummy;
+		wgpu::TextureView ReflectionDummyView;
+		// Outline and pick passes, and views without a reflection, bind this: hasReflection() is false.
+		wgpu::BindGroup ReflectionDummyGroup;
+		wgpu::BindGroup ReflectionGroup;
+		WGPUTextureView ReflectionGroupView = nullptr;
+		// Opaque `@reflection` draws, encoded directly after the opaque bundle with groups 2 and 3 bound.
+		std::vector<BundleDraw> ReflectionDraws;
+		// Group 3 of the view RenderMeshes is drawing; null when no frame material reads the reflection.
+		wgpu::BindGroup FrameReflectionGroup;
+		// The mirrored pass keeps its own instance upload and opaque bundle, so neither pass re-uploads or re-records
+		// because of the other.
+		struct ViewDrawHistory {
+			wgpu::Buffer InstanceBuffer;
+			uint64_t InstanceCapacity = 0;
+			std::vector<Renderer3DDetail::MeshInstance> InstanceUpload;
+			DrawBundleCache ColorDrawBundle;
+		} MirrorHistory;
+		void SwapMirrorHistory() {
+			std::swap(InstanceBuffer, MirrorHistory.InstanceBuffer);
+			std::swap(InstanceCapacity, MirrorHistory.InstanceCapacity);
+			std::swap(InstanceUpload, MirrorHistory.InstanceUpload);
+			std::swap(ColorDrawBundle, MirrorHistory.ColorDrawBundle);
+		}
+		// The mirrored pass draws the shadow maps with the main view's cascades and lights; the main view's
+		// RenderMeshes then skips its own shadow passes when its matrices match.
+		struct SharedShadows {
+			bool Valid = false;
+			size_t SunCount = 0, LocalTiles = 0;
+			std::array<glm::mat4, Lighting3D::k_MaxShadowCascades> Sun{};
+			std::array<glm::mat4, Renderer3DDetail::k_LocalShadowTiles> Local{};
+		} ReflectionShadows;
+		// Which pass last drew the shadow maps: the shadow cache is only reused by the same one.
+		bool ShadowsDrawnByMirror = false;
+		bool MirrorPassActive = false;
+		bool InitializeReflections(wgpu::Device device);
+		// Group 0..1 for plain custom shaders, + 2 for `@sceneInputs`, + 2 and 3 for `@reflection`.
+		wgpu::PipelineLayout GetCustomColorPipelineLayout(const ShaderDescription& description, const wgpu::BindGroupLayout& customLayout);
+		// Group 3 of this view: the reflection rendered for scene, or the placeholder. Writes the uniform it reads.
+		wgpu::BindGroup PrepareReflectionGroup(wgpu::Device device, const Scene& scene, uint32_t targetWidth, uint32_t targetHeight);
+
+		// Screen-space reflections (Renderer3DScreenSpaceReflections.cpp): after the opaque pass, glossy standard-shader
+		// draws run again through fs_ssr, which replaces their sky/environment reflection where a ray over the depth hits.
+		std::vector<BundleDraw> SsrDraws;
+		wgpu::ShaderModule SsrModule;
+		bool SsrAttempted = false;
+		wgpu::PipelineLayout SsrPipelineLayout;
+		std::unordered_map<uint64_t, wgpu::RenderPipeline> SsrPipelines;
+		wgpu::Buffer SsrUniformBuffer;
+		wgpu::BindGroup SsrGroup;
+		WGPUTextureView SsrGroupColor = nullptr;
+		WGPUTextureView SsrGroupDepth = nullptr;
+		bool SsrGroupMs = false;
+		// Compiles the shader on first use, so projects without the effect never pay for it.
+		bool EnsureScreenSpaceReflections(wgpu::Device device);
+		wgpu::RenderPipeline GetSsrPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool doubleSided);
+		static bool IsScreenSpaceReflectionCandidate(const Renderer3DDetail::MeshInstance& instance);
+		// Captures the opaque scene and draws SsrDraws against the read-only depth; returns the draw calls issued.
+		uint32_t DrawScreenSpaceReflections(wgpu::Device device, wgpu::CommandEncoder& encoder, const WebGPUBackend::CurrentTargetInfo& target,
+			const wgpu::TextureView& depthView, const glm::mat4& projection, ScreenSpaceReflectionsQualityLevel quality);
+
+		// Image-based lighting (Renderer3DEnvironment.cpp): a camera's Environment Map or captured sky as a GGX-prefiltered
+		// specular cube and an irradiance cube, bound at group 0 bindings 7-10. Captured again only when its inputs change.
+		struct EnvironmentProbe {
+			wgpu::Texture Source, Specular, Irradiance;
+			wgpu::TextureView SourceCube, SpecularCube, IrradianceCube, SourceStorage;
+			std::array<wgpu::TextureView, 6> SourceFaces;
+			std::vector<wgpu::BindGroup> DownsampleGroups;  // mip i into mip i + 1
+			std::vector<wgpu::BindGroup> SpecularGroups;    // specular mips 1..
+			wgpu::BindGroup IrradianceGroup;
+			uint64_t Key = 0;
+			uint64_t LastUse = 0;
+			std::chrono::steady_clock::time_point CapturedAt{};
+			bool Captured = false;
+		};
+		std::array<EnvironmentProbe, 2> EnvironmentProbes;
+		uint64_t EnvironmentUseCounter = 0;
+		wgpu::BindGroupLayout EnvironmentPanoramaLayout, EnvironmentDownsampleLayout, EnvironmentConvolveLayout;
+		wgpu::ComputePipeline EnvironmentPanoramaPipeline, EnvironmentDownsamplePipeline, EnvironmentSpecularPipeline,
+			EnvironmentIrradiancePipeline;
+		// Constant filter parameters: one per specular mip from 1, then the irradiance pass.
+		std::vector<wgpu::Buffer> EnvironmentFilterBuffers;
+		std::array<wgpu::Buffer, 6> EnvironmentSkyBuffers;
+		std::array<wgpu::BindGroup, 6> EnvironmentSkyGroups;
+		wgpu::Sampler EnvironmentSampler;
+		wgpu::Texture EnvironmentDummy;
+		wgpu::TextureView EnvironmentDummyView;
+		wgpu::Buffer EnvironmentUniformBuffer;
+		// This view's environment, set by PrepareEnvironment and written by RenderMeshes next to the frame uniforms.
+		Renderer3DDetail::EnvironmentUniforms EnvironmentFrame{};
+		wgpu::TextureView EnvironmentSpecularView, EnvironmentIrradianceView;
+		wgpu::TextureView FrameBindGroupEnvironmentView;
+		uint64_t EnvironmentCaptureSerial = UINT64_MAX;
+		uint64_t EnvironmentFailedMap = 0;
+		glm::vec3 EnvironmentSunDirection{ 0.0f, -1.0f, 0.0f };
+		Color EnvironmentSunColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+		bool EnvironmentFiltersReady = false;
+		// Dummies, sampler and uniform buffer (the frame layout needs them); filter pipelines when the device has them.
+		bool InitializeEnvironment(wgpu::Device device);
+		void PrepareEnvironment(const Camera3DEnvironment& environment, const Scene* lightScene, const RenderViewOptions& options);
+		bool CreateEnvironmentProbe(wgpu::Device device, EnvironmentProbe& probe);
+		bool CaptureEnvironmentSky(wgpu::Device device, wgpu::CommandEncoder& encoder, EnvironmentProbe& probe,
+			const Camera3DEnvironment& environment, const RenderViewOptions& options);
+		bool FilterEnvironment(wgpu::Device device, wgpu::CommandEncoder& encoder, EnvironmentProbe& probe, uint64_t panoramaGuid);
 
 		struct CustomMeshEntry {
 			MeshBuffers Buffers;
@@ -542,6 +785,7 @@ namespace Funke {
 		wgpu::Buffer LineUniformBuffer;
 		wgpu::BindGroup FrameBindGroup;
 		wgpu::TextureView FrameBindGroupShadowView;
+		wgpu::TextureView FrameBindGroupAoView;
 		wgpu::BindGroup SkyBindGroup;
 		std::array<wgpu::BindGroup, Lighting3D::k_MaxShadowCascades> ShadowBindGroups;
 		std::array<wgpu::Buffer, Renderer3DDetail::k_LocalShadowTiles> LocalShadowUniformBuffers;
@@ -692,13 +936,23 @@ namespace Funke {
 		wgpu::TextureView EnsureOwnDepth(wgpu::Device device, uint32_t width, uint32_t height);
 		wgpu::TextureView GetOwnDepthSampleView();
 		bool InitializeParticleFx(wgpu::Device device);
+		bool InitializeSceneInputs(wgpu::Device device);
+		// {frame, custom material, scene inputs}; null until InitializeSceneInputs succeeded.
+		wgpu::PipelineLayout GetSceneInputPipelineLayout(uint32_t textureCount, const wgpu::BindGroupLayout& customLayout);
+		// Copies (single sample) or resolves (MSAA) the colour drawn so far into SceneColorCopyView; null where the target
+		// allows neither (the swap chain).
+		wgpu::TextureView CaptureSceneColor(wgpu::Device device, wgpu::CommandEncoder& encoder, const WebGPUBackend::CurrentTargetInfo& target);
+		// Captures the scene behind and draws SceneInputDraws; returns the draw calls issued.
+		uint32_t DrawSceneInputs(wgpu::Device device, wgpu::CommandEncoder& encoder, const WebGPUBackend::CurrentTargetInfo& target,
+			const wgpu::TextureView& depthView, const glm::mat4& relativeViewProjection);
 		wgpu::BindGroup GetParticleFxBindGroup(wgpu::Device device, const wgpu::TextureView& sceneDepth, bool multisampled);
 		wgpu::Texture CreateShadowTexture(wgpu::Device device, uint32_t width, uint32_t height, const char* label);
 		wgpu::TextureView EnsureShadowMap(wgpu::Device device, uint32_t width, uint32_t height);
 		wgpu::TextureView EnsureLocalShadowMap(wgpu::Device device, uint32_t width, uint32_t height);
 		void ReleaseLocalShadowMap();
 		void ReleaseShadowMap();
-		wgpu::BindGroup GetFrameBindGroup(wgpu::Device device, wgpu::TextureView shadowView, wgpu::TextureView localShadowView);
+		wgpu::BindGroup GetFrameBindGroup(wgpu::Device device, wgpu::TextureView shadowView, wgpu::TextureView localShadowView,
+			wgpu::TextureView ambientOcclusionView);
 		void ApplyTextureSampling(wgpu::Device device, TextureQualityLevel quality, AnisotropicFilteringLevel anisotropy);
 		const std::vector<std::unique_ptr<Texture2D>>& ResolveModelTextures(uint64_t guid, const MeshAsset& asset);
 		wgpu::BindGroup GetMaterialBindGroup(wgpu::Device device, const std::array<uint64_t, 5>& textures, const Material& material);

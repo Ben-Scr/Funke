@@ -20,6 +20,8 @@
 
 #if FUNKE_WITH_TEXTSHAPING
 #include <hb.h>
+#include <hb-ot.h>
+#include <hb-raster.h>
 #include <SheenBidi/SheenBidi.h>
 #endif
 
@@ -34,6 +36,117 @@
 #include <unordered_map>
 #include <utility>
 
+#if defined(FNK_PLATFORM_WEB)
+#include <emscripten/emscripten.h>
+
+EM_JS_DEPS(funke_font, "$UTF8ToString");
+
+// The browser has no font files the engine can read, but its canvas draws every character the system's fonts have,
+// color emoji included. These draw one grapheme into an offscreen 2D canvas and hand back its ink.
+EM_JS(void, FunkeWeb_GlyphInit, (float* metrics), {
+	if (!Module.funkeGlyphs) {
+		const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(64, 64) : document.createElement('canvas');
+		const ctx = canvas.getContext('2d', { willReadFrequently: true });
+		const family = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji","Segoe UI Symbol","Noto Sans Symbols 2","Noto Sans Symbols",sans-serif';
+		ctx.font = '100px ' + family;
+		const m = ctx.measureText('M');
+		const ascent = m.fontBoundingBoxAscent || 80, descent = m.fontBoundingBoxDescent || 20;
+		// Font files size glyphs by ascent + descent (stb's pixel height); canvas sizes them by the em.
+		const scale = 100 / (ascent + descent);
+		const draw = (text, size) => {
+			ctx.font = size + 'px ' + family;
+			const advance = ctx.measureText(text).width;
+			const pad = Math.ceil(size * 0.5) + 2;
+			const w = Math.ceil(advance) + pad * 2, h = Math.ceil(size * 1.7) + pad * 2;
+			if (canvas.width < w || canvas.height < h) {
+				canvas.width = Math.max(canvas.width, w);
+				canvas.height = Math.max(canvas.height, h);
+				ctx.font = size + 'px ' + family;
+			}
+			ctx.clearRect(0, 0, w, h);
+			ctx.textBaseline = 'alphabetic';
+			ctx.fillStyle = '#f0f';
+			const baseline = pad + Math.ceil(size * 1.2);
+			ctx.fillText(text, pad, baseline);
+			return { data: ctx.getImageData(0, 0, w, h).data, w, h, pad, baseline, advance };
+		};
+		// What the browser draws for a character no font has; covered characters draw something else.
+		const signature = (text) => {
+			const r = draw(text, 32);
+			let hash = 0, ink = 0;
+			for (let i = 0; i < r.data.length; i += 4) {
+				hash = (Math.imul(hash, 31) + r.data[i] + r.data[i + 1] * 3 + r.data[i + 2] * 7 + r.data[i + 3] * 11) >>> 0;
+				if (r.data[i + 3]) ++ink;
+			}
+			return { hash, ink, advance: r.advance };
+		};
+		Module.funkeGlyphs = { draw, signature, scale, ascent: ascent / 100, descent: descent / 100, tofu: signature('͸'), last: null };
+	}
+	const g = Module.funkeGlyphs;
+	HEAPF32[metrics >> 2] = g.ascent * g.scale;
+	HEAPF32[(metrics >> 2) + 1] = g.descent * g.scale;
+});
+
+EM_JS(int, FunkeWeb_GlyphCovered, (uint32_t codepoint), {
+	const g = Module.funkeGlyphs;
+	const s = g.signature(String.fromCodePoint(codepoint));
+	if (s.hash === g.tofu.hash && s.ink === g.tofu.ink) return 0;
+	return s.ink > 0 || s.advance > 0 ? 1 : 0;
+});
+
+// Draws text at pixelSize and keeps its ink; returns the bytes FunkeWeb_GlyphCopy needs (0 without ink). info gets
+// width, height, x and y offset of the ink from the pen on the baseline, advance and 1 for a color glyph.
+EM_JS(int, FunkeWeb_GlyphDraw, (const char* text, int length, float pixelSize, float* info), {
+	const g = Module.funkeGlyphs;
+	const r = g.draw(UTF8ToString(text, length), pixelSize * g.scale);
+	let x0 = r.w, y0 = r.h, x1 = -1, y1 = -1, mono = true;
+	for (let y = 0; y < r.h; ++y) {
+		for (let x = 0; x < r.w; ++x) {
+			const i = (y * r.w + x) * 4, a = r.data[i + 3];
+			if (!a) continue;
+			if (x < x0) x0 = x;
+			if (x > x1) x1 = x;
+			if (y < y0) y0 = y;
+			if (y > y1) y1 = y;
+			// A plain glyph comes back in the fill color; anything else is a color glyph.
+			if (a > 16 && (Math.abs(r.data[i] - 255) > 12 || r.data[i + 1] > 12 || Math.abs(r.data[i + 2] - 255) > 12)) mono = false;
+		}
+	}
+	const out = info >> 2;
+	HEAPF32[out + 4] = r.advance;
+	if (x1 < 0) {
+		HEAPF32[out] = HEAPF32[out + 1] = HEAPF32[out + 2] = HEAPF32[out + 3] = HEAPF32[out + 5] = 0;
+		g.last = null;
+		return 0;
+	}
+	const w = x1 - x0 + 1, h = y1 - y0 + 1, bpp = mono ? 1 : 4;
+	const pixels = new Uint8Array(w * h * bpp);
+	for (let y = 0; y < h; ++y) {
+		for (let x = 0; x < w; ++x) {
+			const i = ((y0 + y) * r.w + x0 + x) * 4, o = (y * w + x) * bpp, a = r.data[i + 3];
+			if (mono) { pixels[o] = a; continue; }
+			// Canvas pixels are straight alpha; the atlas wants premultiplied colors.
+			pixels[o] = Math.round(r.data[i] * a / 255);
+			pixels[o + 1] = Math.round(r.data[i + 1] * a / 255);
+			pixels[o + 2] = Math.round(r.data[i + 2] * a / 255);
+			pixels[o + 3] = a;
+		}
+	}
+	HEAPF32[out] = w;
+	HEAPF32[out + 1] = h;
+	HEAPF32[out + 2] = x0 - r.pad;
+	HEAPF32[out + 3] = y0 - r.baseline;
+	HEAPF32[out + 5] = mono ? 0 : 1;
+	g.last = pixels;
+	return pixels.length;
+});
+
+EM_JS(void, FunkeWeb_GlyphCopy, (uint8_t* destination), {
+	const g = Module.funkeGlyphs;
+	if (g.last) HEAPU8.set(g.last, destination);
+	g.last = null;
+});
+#endif
 
 namespace Funke {
 
@@ -222,6 +335,8 @@ namespace Funke {
 		struct Page {
 			unsigned Atlas = 0;
 			FontRaster::AtlasShelf Shelf;
+			// RGBA page for color glyphs; others are R8 coverage.
+			bool Color = false;
 		};
 		std::unordered_map<uint32_t, GlyphMetrics> Glyphs;
 		// Glyphs shaping asked for by index (ligatures, contextual forms, marks) that have no codepoint of their own.
@@ -230,6 +345,12 @@ namespace Funke {
 		size_t Bytes = 0;
 		bool AtCapacity = false;
 		FontGlyphCacheStats Stats;
+		// Web: the font is the browser's own text drawing (Font::LoadBrowserGlyphs). Glyph keys are codepoints; keys
+		// past U+10FFFF are multi-codepoint graphemes (ZWJ sequences, flags), drawn whole.
+		bool Browser = false;
+		std::unordered_map<uint32_t, bool> Covered;
+		std::unordered_map<std::string, uint32_t> ClusterIds;
+		std::vector<std::string> ClusterTexts;
 
 		~FontUnicodeCache() {
 			for (const Page& page : Pages) DeregisterAtlas(page.Atlas);
@@ -408,9 +529,12 @@ namespace Funke {
 	}
 
 	namespace {
+		// Coverage atlases are R8; color glyph pages (emoji) are RGBA8 with premultiplied colors.
 		bool PublishAtlasGpu(const CpuBakeResult& result,
-			unsigned& outAtlasTexture, int& outAtlasSide)
+			unsigned& outAtlasTexture, int& outAtlasSide, bool rgba = false)
 		{
+			const auto format = rgba ? wgpu::TextureFormat::RGBA8Unorm : wgpu::TextureFormat::R8Unorm;
+			const uint32_t texelBytes = rgba ? 4u : 1u;
 			if (!result.Ok) return false;
 
 			wgpu::Device device = WebGPUBackend::GetDevice();
@@ -428,7 +552,7 @@ namespace Funke {
 			texDesc.dimension       = wgpu::TextureDimension::e2D;
 			texDesc.size            = { static_cast<uint32_t>(result.AtlasSide),
 			                            static_cast<uint32_t>(result.AtlasSide), 1 };
-			texDesc.format          = wgpu::TextureFormat::R8Unorm;
+			texDesc.format          = format;
 			texDesc.usage           = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
 			texDesc.mipLevelCount   = 1;
 			texDesc.sampleCount     = 1;
@@ -451,20 +575,20 @@ namespace Funke {
 
 			wgpu::TexelCopyBufferLayout layout{};
 			layout.offset       = 0;
-			layout.bytesPerRow  = static_cast<uint32_t>(result.AtlasSide);
+			layout.bytesPerRow  = static_cast<uint32_t>(result.AtlasSide) * texelBytes;
 			layout.rowsPerImage = static_cast<uint32_t>(result.AtlasSide);
 
 			wgpu::Extent3D writeSize{ static_cast<uint32_t>(result.AtlasSide),
 			                          static_cast<uint32_t>(result.AtlasSide), 1 };
 			const size_t byteCount = static_cast<size_t>(result.AtlasSide)
-				* static_cast<size_t>(result.AtlasSide);
+				* static_cast<size_t>(result.AtlasSide) * texelBytes;
 
 			queue.WriteTexture(&dst, result.Bitmap.data(), byteCount, &layout, &writeSize);
 			FUNKE_PROFILE_VALUE("GPU.TextureUploadBytes", float(byteCount));
 			FUNKE_PROFILE_VALUE("Text.AtlasUploadBytes", float(byteCount));
 
 			wgpu::TextureViewDescriptor viewDesc{};
-			viewDesc.format          = wgpu::TextureFormat::R8Unorm;
+			viewDesc.format          = format;
 			viewDesc.dimension       = wgpu::TextureViewDimension::e2D;
 			viewDesc.mipLevelCount   = 1;
 			viewDesc.arrayLayerCount = 1;
@@ -534,8 +658,9 @@ namespace Funke {
 			if (!device || !queue) return false;
 			FontUnicodeCache::Page* page = nullptr;
 			int x = 0, y = 0;
+			const size_t texelBytes = glyph.Color ? 4 : 1;
 			for (auto& candidate : cache.Pages) {
-				if (candidate.Shelf.Place(glyph.Width, glyph.Height, x, y)) {
+				if (candidate.Color == glyph.Color && candidate.Shelf.Place(glyph.Width, glyph.Height, x, y)) {
 					page = &candidate;
 					break;
 				}
@@ -543,7 +668,7 @@ namespace Funke {
 			if (!page) {
 				int side = 512;
 				while (side < glyph.Width + 2 || side < glyph.Height + 2) side *= 2;
-				const size_t bytes = static_cast<size_t>(side) * side;
+				const size_t bytes = static_cast<size_t>(side) * side * texelBytes;
 				if (bytes > k_MaxUnicodeAtlasBytes - cache.Bytes) {
 					cache.AtCapacity = true;
 					FNK_CORE_WARN_TAG("Font", "Unicode atlas capacity reached for {} at {}px", filepath, pixelSize);
@@ -556,8 +681,8 @@ namespace Funke {
 				blank.Bitmap.assign(bytes, 0);
 				unsigned atlas = 0;
 				int publishedSide = 0;
-				if (!PublishAtlasGpu(blank, atlas, publishedSide)) return false;
-				cache.Pages.push_back({ atlas, FontRaster::AtlasShelf(publishedSide) });
+				if (!PublishAtlasGpu(blank, atlas, publishedSide, glyph.Color)) return false;
+				cache.Pages.push_back({ atlas, FontRaster::AtlasShelf(publishedSide), glyph.Color });
 				cache.Bytes += bytes;
 				cache.Stats.UploadedBytes += bytes;
 				page = &cache.Pages.back();
@@ -565,11 +690,12 @@ namespace Funke {
 			}
 			auto* atlas = TryLookupAtlas(page->Atlas);
 			if (!atlas) return false;
-			const int pitch = (glyph.Width + 255) & ~255;
+			const int rowBytes = glyph.Width * static_cast<int>(texelBytes);
+			const int pitch = (rowBytes + 255) & ~255;
 			std::vector<uint8_t> upload(static_cast<size_t>(pitch) * glyph.Height, 0);
 			for (int row = 0; row < glyph.Height; ++row) {
 				std::memcpy(upload.data() + static_cast<size_t>(row) * pitch,
-					glyph.Bitmap.data() + static_cast<size_t>(row) * glyph.Width, glyph.Width);
+					glyph.Bitmap.data() + static_cast<size_t>(row) * rowBytes, rowBytes);
 			}
 			wgpu::TexelCopyTextureInfo destination{};
 			destination.texture = atlas->Texture;
@@ -590,7 +716,57 @@ namespace Funke {
 			glyph.Metrics.U1 = (x + glyph.Width) / side;
 			glyph.Metrics.V1 = (y + glyph.Height) / side;
 			glyph.Metrics.AtlasTexture = page->Atlas;
+			glyph.Metrics.Color = glyph.Color;
 			return true;
+		}
+
+		bool BrowserCovers(FontUnicodeCache& cache, uint32_t codepoint) {
+			if (!TextEncoding::IsScalar(codepoint) || codepoint < 32 || (codepoint >= 127 && codepoint < 160)) return false;
+			// Joiners and variation selectors draw nothing but must stay with the emoji they belong to.
+			if (IsInvisibleJoiner(codepoint)) return true;
+#if defined(FNK_PLATFORM_WEB)
+			const auto [entry, added] = cache.Covered.try_emplace(codepoint, false);
+			if (added) entry->second = FunkeWeb_GlyphCovered(codepoint) != 0;
+			return entry->second;
+#else
+			(void)cache;
+			return false;
+#endif
+		}
+
+		// The glyph the browser draws for text (one grapheme), cached under key.
+		const GlyphMetrics* BrowserGlyph(FontUnicodeCache& cache, uint32_t key, std::string_view text, float pixelSize,
+			const std::string& filepath) {
+			if (const auto found = cache.Glyphs.find(key); found != cache.Glyphs.end()) return &found->second;
+			if (cache.AtCapacity || cache.Glyphs.size() >= k_MaxUnicodeCachedGlyphs) return nullptr;
+#if defined(FNK_PLATFORM_WEB)
+			const auto rasterStart = std::chrono::steady_clock::now();
+			FontRaster::Glyph glyph;
+			float info[6]{};
+			const int bytes = FunkeWeb_GlyphDraw(text.data(), static_cast<int>(text.size()), pixelSize, info);
+			glyph.Width = static_cast<int>(info[0]);
+			glyph.Height = static_cast<int>(info[1]);
+			glyph.Color = info[5] != 0.0f;
+			if (bytes > 0) {
+				glyph.Bitmap.resize(static_cast<size_t>(bytes));
+				FunkeWeb_GlyphCopy(glyph.Bitmap.data());
+			}
+			glyph.Metrics.Width = info[0];
+			glyph.Metrics.Height = info[1];
+			glyph.Metrics.XOffset = info[2];
+			glyph.Metrics.YOffset = info[3];
+			glyph.Metrics.XAdvance = info[4];
+			++cache.Stats.RasterizationAttempts;
+			const double rasterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
+			cache.Stats.RasterizationMs += rasterMs;
+			FUNKE_PROFILE_VALUE("Text.GlyphRaster", float(rasterMs));
+			if (glyph.Width > k_AtlasMaxSide - 2 || glyph.Height > k_AtlasMaxSide - 2
+				|| !UploadToUnicodeCache(cache, glyph, filepath, pixelSize)) return nullptr;
+			return &cache.Glyphs.emplace(key, glyph.Metrics).first->second;
+#else
+			(void)text; (void)pixelSize; (void)filepath;
+			return nullptr;
+#endif
 		}
 
 		// Shaped results kept per font; text is re-shaped once this many strings have been seen since the last clear.
@@ -623,12 +799,18 @@ namespace Funke {
 		// Glyph index -> codepoint of the initial atlas, so shaped glyphs reuse its entries.
 		std::unordered_map<uint32_t, uint32_t> BakedByGlyph;
 		bool BakedMapBuilt = false;
+#if FUNKE_WITH_TEXTSHAPING
+		// Color glyph tables (COLR) and the painter that turns them into RGBA images; created on first color glyph.
+		int HasColor = -1;
+		hb_raster_paint_t* Painter = nullptr;
+#endif
 
 		FontShaping() = default;
 		FontShaping(const FontShaping&) = delete;
 		FontShaping& operator=(const FontShaping&) = delete;
 		~FontShaping() {
 #if FUNKE_WITH_TEXTSHAPING
+			if (Painter) hb_raster_paint_destroy(Painter);
 			if (Buffer) hb_buffer_destroy(Buffer);
 			if (HbFont) hb_font_destroy(HbFont);
 			if (Face) hb_face_destroy(Face);
@@ -636,6 +818,88 @@ namespace Funke {
 #endif
 		}
 	};
+
+	namespace {
+		// Paints a color glyph (COLR v0 layers or a v1 paint graph) at `scale` pixels per font unit into premultiplied
+		// RGBA rows, top row first, with metrics in the stb convention. False for glyphs without color data.
+		bool RasterizeColorGlyph(FontShaping& shaping, float scale, uint32_t glyphIndex, FontRaster::Glyph& out) {
+#if FUNKE_WITH_TEXTSHAPING
+			if (!shaping.HbFont || scale <= 0.0f) return false;
+			if (shaping.HasColor < 0)
+				shaping.HasColor = hb_ot_color_has_paint(shaping.Face) || hb_ot_color_has_layers(shaping.Face) ? 1 : 0;
+			if (!shaping.HasColor) return false;
+			if (!hb_ot_color_glyph_has_paint(shaping.Face, glyphIndex)
+				&& hb_ot_color_glyph_get_layers(shaping.Face, glyphIndex, 0, nullptr, nullptr) == 0) return false;
+			if (!shaping.Painter && !(shaping.Painter = hb_raster_paint_create_or_fail())) return false;
+			hb_raster_paint_t* paint = shaping.Painter;
+			hb_raster_paint_set_transform(paint, scale, 0, 0, scale, 0, 0);
+			hb_glyph_extents_t extents{};
+			if (!hb_font_get_glyph_extents(shaping.HbFont, glyphIndex, &extents)
+				|| !hb_raster_paint_set_glyph_extents(paint, &extents)) return false;
+			hb_raster_paint_set_foreground(paint, HB_COLOR(0, 0, 0, 255));
+			if (!hb_raster_paint_glyph_or_fail(paint, shaping.HbFont, glyphIndex)) {
+				hb_raster_paint_clear(paint);
+				return false;
+			}
+			hb_raster_image_t* image = hb_raster_paint_render(paint);
+			if (!image) return false;
+			hb_raster_extents_t area{};
+			hb_raster_image_get_extents(image, &area);
+			const uint8_t* pixels = hb_raster_image_get_buffer(image);
+			const bool usable = pixels && area.width > 0 && area.height > 0
+				&& area.width <= static_cast<unsigned>(k_AtlasMaxSide - 2) && area.height <= static_cast<unsigned>(k_AtlasMaxSide - 2);
+			if (usable) {
+				out = {};
+				out.Color = true;
+				out.Width = static_cast<int>(area.width);
+				out.Height = static_cast<int>(area.height);
+				out.Bitmap.resize(static_cast<size_t>(out.Width) * out.Height * 4);
+				// HarfBuzz stores BGRA rows bottom to top; the atlas wants RGBA rows top to bottom.
+				for (int row = 0; row < out.Height; ++row) {
+					const uint8_t* src = pixels + static_cast<size_t>(out.Height - 1 - row) * area.stride;
+					uint8_t* dst = out.Bitmap.data() + static_cast<size_t>(row) * out.Width * 4;
+					for (int x = 0; x < out.Width; ++x, src += 4, dst += 4) {
+						dst[0] = src[2];
+						dst[1] = src[1];
+						dst[2] = src[0];
+						dst[3] = src[3];
+					}
+				}
+				out.Metrics.Width = static_cast<float>(out.Width);
+				out.Metrics.Height = static_cast<float>(out.Height);
+				out.Metrics.XOffset = static_cast<float>(area.x_origin);
+				out.Metrics.YOffset = -static_cast<float>(area.y_origin + static_cast<int>(area.height));
+				out.Metrics.XAdvance = hb_font_get_glyph_h_advance(shaping.HbFont, glyphIndex) * scale;
+			}
+			hb_raster_image_destroy(image);
+			return usable;
+#else
+			(void)shaping; (void)scale; (void)glyphIndex; (void)out;
+			return false;
+#endif
+		}
+	}
+
+	bool FontRaster::RasterizeColor(std::span<const uint8_t> bytes, float pixelSize, uint32_t codepoint, Glyph& out) {
+		out = {};
+#if FUNKE_WITH_TEXTSHAPING
+		stbtt_fontinfo font{};
+		if (!InitRasterFont(bytes, pixelSize, font)) return false;
+		FontShaping shaping;
+		shaping.Blob = hb_blob_create(reinterpret_cast<const char*>(bytes.data()), static_cast<unsigned>(bytes.size()),
+			HB_MEMORY_MODE_READONLY, nullptr, nullptr);
+		shaping.Face = hb_face_create(shaping.Blob, 0);
+		shaping.HbFont = hb_font_create(shaping.Face);
+		hb_codepoint_t glyph = 0;
+		if (!hb_font_get_nominal_glyph(shaping.HbFont, codepoint, &glyph)) return false;
+		if (!RasterizeColorGlyph(shaping, stbtt_ScaleForPixelHeight(&font, pixelSize), glyph, out)) return false;
+		out.Codepoint = codepoint;
+		return true;
+#else
+		(void)bytes; (void)pixelSize; (void)codepoint;
+		return false;
+#endif
+	}
 
 	bool Font::BakeAtlas(float pixelSize) {
 		if (!m_TtfBuffer || m_TtfBuffer->empty() || pixelSize <= 0.0f) return false;
@@ -712,6 +976,62 @@ namespace Funke {
 		return true;
 	}
 
+	bool Font::LoadBrowserGlyphs(float pixelSize) {
+#if defined(FNK_PLATFORM_WEB)
+		if (!std::isfinite(pixelSize) || pixelSize <= 0.0f || pixelSize > k_AtlasMaxSide || !WebGPUBackend::IsInitialized()) return false;
+		Cleanup();
+		float metrics[2]{};
+		FunkeWeb_GlyphInit(metrics);
+		// A blank first page: the font manager counts a font as loaded once it has one. Glyphs go to the lazy pages.
+		CpuBakeResult blank;
+		blank.Ok = true;
+		blank.Filepath = "<browser fonts>";
+		blank.AtlasSide = k_AtlasInitialSide;
+		blank.Bitmap.assign(static_cast<size_t>(k_AtlasInitialSide) * k_AtlasInitialSide, 0);
+		unsigned atlas = 0;
+		int side = 0;
+		if (!PublishAtlasGpu(blank, atlas, side)) return false;
+		m_Filepath = blank.Filepath;
+		m_PixelSize = pixelSize;
+		m_Ascent = metrics[0] * pixelSize;
+		m_Descent = -metrics[1] * pixelSize;
+		m_LineHeight = m_Ascent - m_Descent;
+		m_AtlasWidth = m_AtlasHeight = side;
+		m_UnicodeCache = std::make_unique<FontUnicodeCache>();
+		m_UnicodeCache->Browser = true;
+		m_AtlasTexture = atlas;
+		return true;
+#else
+		(void)pixelSize;
+		return false;
+#endif
+	}
+
+	bool Font::UsesBrowserGlyphs() const {
+		return m_UnicodeCache && m_UnicodeCache->Browser;
+	}
+
+	const GlyphMetrics* Font::GetBrowserCluster(std::string_view text, uint32_t& id) const {
+		id = 0;
+		if (!UsesBrowserGlyphs() || text.empty()) return nullptr;
+		auto& cache = *m_UnicodeCache;
+		uint32_t codepoint = 0;
+		int length = 0;
+		if (TextEncoding::DecodeUtf8(text, 0, codepoint, length) && static_cast<size_t>(length) == text.size()) {
+			if (!BrowserCovers(cache, codepoint)) return nullptr;
+			id = codepoint;
+		}
+		else {
+			const auto [entry, added] = cache.ClusterIds.try_emplace(std::string(text), 0u);
+			if (added) {
+				entry->second = 0x110000u + static_cast<uint32_t>(cache.ClusterTexts.size());
+				cache.ClusterTexts.emplace_back(text);
+			}
+			id = entry->second;
+		}
+		return BrowserGlyph(cache, id, text, m_PixelSize, m_Filepath);
+	}
+
 	bool Font::BeginAsyncBake(const std::string& sourcePath,
 		std::shared_ptr<const std::vector<uint8_t>> ttfBuffer, float pixelSize)
 	{
@@ -770,6 +1090,7 @@ namespace Funke {
 	}
 
 	bool Font::HasGlyph(uint32_t cp) const {
+        if (UsesBrowserGlyphs()) return BrowserCovers(*m_UnicodeCache, cp);
         if (!TextEncoding::IsScalar(cp) || m_StbFontInfoStorage.empty() || cp < 32 || (cp >= 127 && cp < 160)) return false;
         if (cp < m_GlyphIndices.size()) return m_GlyphIndices[cp] != 0;
         return stbtt_FindGlyphIndex(reinterpret_cast<const stbtt_fontinfo*>(m_StbFontInfoStorage.data()), static_cast<int>(cp)) != 0;
@@ -801,6 +1122,12 @@ namespace Funke {
     }
 
     const GlyphMetrics* Font::GetOwnGlyph(uint32_t codepoint) const {
+		if (UsesBrowserGlyphs()) {
+			std::string utf8;
+			TextEncoding::AppendUtf8(utf8, codepoint);
+			uint32_t id = 0;
+			return GetBrowserCluster(utf8, id);
+		}
 		if (m_StbFontInfoStorage.empty() || codepoint < 32 || (codepoint >= 127 && codepoint < 160)) return nullptr;
 		if (codepoint < m_Glyphs.size() && IsBakedCodepoint(codepoint) && m_GlyphIndices[codepoint] != 0) return &m_Glyphs[codepoint];
 		if (!TextEncoding::IsScalar(codepoint)) codepoint = TextEncoding::k_ReplacementCodepoint;
@@ -823,7 +1150,9 @@ namespace Funke {
 		if (cache.AtCapacity || cache.Glyphs.size() + cache.GlyphsByIndex.size() >= k_MaxUnicodeCachedGlyphs || !m_TtfBuffer) return fallback;
 		FontRaster::Glyph glyph;
 		const auto rasterStart = std::chrono::steady_clock::now();
-		const bool rasterized = FontRaster::Rasterize(*m_TtfBuffer, m_PixelSize, codepoint, glyph);
+		const int colorIndex = stbtt_FindGlyphIndex(font, static_cast<int>(codepoint));
+		const bool rasterized = (colorIndex != 0 && RasterizeColorGlyph(GetShaping(), m_StbScale, static_cast<uint32_t>(colorIndex), glyph))
+			|| FontRaster::Rasterize(*m_TtfBuffer, m_PixelSize, codepoint, glyph);
 		++cache.Stats.RasterizationAttempts;
 		const double rasterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
 		cache.Stats.RasterizationMs += rasterMs;
@@ -854,6 +1183,7 @@ namespace Funke {
 	}
 
 	uint32_t Font::GetGlyphIndex(uint32_t codepoint) const {
+		if (UsesBrowserGlyphs()) return HasGlyph(codepoint) ? codepoint : 0;
 		if (m_StbFontInfoStorage.empty() || !TextEncoding::IsScalar(codepoint)) return 0;
 		if (codepoint < m_GlyphIndices.size()) return static_cast<uint32_t>(m_GlyphIndices[codepoint]);
 		return static_cast<uint32_t>(stbtt_FindGlyphIndex(reinterpret_cast<const stbtt_fontinfo*>(m_StbFontInfoStorage.data()),
@@ -873,6 +1203,14 @@ namespace Funke {
 	}
 
 	const GlyphMetrics* Font::GetGlyphByIndex(uint32_t glyphIndex) const {
+		if (UsesBrowserGlyphs()) {
+			// Browser glyph indices are codepoints, or grapheme ids past U+10FFFF.
+			if (glyphIndex < 0x110000u) return GetOwnGlyph(glyphIndex);
+			const auto& cache = *m_UnicodeCache;
+			const size_t cluster = glyphIndex - 0x110000u;
+			uint32_t id = 0;
+			return cluster < cache.ClusterTexts.size() ? GetBrowserCluster(cache.ClusterTexts[cluster], id) : nullptr;
+		}
 		if (m_StbFontInfoStorage.empty()) return nullptr;
 		FontShaping& shaping = GetShaping();
 		if (!shaping.BakedMapBuilt) {
@@ -890,7 +1228,8 @@ namespace Funke {
 		if (cache.AtCapacity || cache.Glyphs.size() + cache.GlyphsByIndex.size() >= k_MaxUnicodeCachedGlyphs || !m_TtfBuffer) return nullptr;
 		FontRaster::Glyph glyph;
 		const auto rasterStart = std::chrono::steady_clock::now();
-		const bool rasterized = FontRaster::RasterizeGlyphIndex(*m_TtfBuffer, m_PixelSize, glyphIndex, glyph);
+		const bool rasterized = RasterizeColorGlyph(shaping, m_StbScale, glyphIndex, glyph)
+			|| FontRaster::RasterizeGlyphIndex(*m_TtfBuffer, m_PixelSize, glyphIndex, glyph);
 		++cache.Stats.RasterizationAttempts;
 		const double rasterMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - rasterStart).count();
 		cache.Stats.RasterizationMs += rasterMs;
@@ -906,6 +1245,58 @@ namespace Funke {
 		// ShapeText draws characters no font covers, and text without a shaping face, through GetGlyph.
 		if (glyphIndex == 0 || !source->GetShaping().HasFace()) return GetGlyph(codepoint);
 		return source->GetGlyphByIndex(glyphIndex);
+	}
+
+	bool Font::RasterizeText(std::string_view text, float pixelSize, int padding, std::vector<uint8_t>& alpha,
+		int& width, int& height, float& baseline, float slant) const {
+		alpha.clear();
+		width = height = 0;
+		if (!m_TtfBuffer || text.empty() || !(pixelSize > 0) || pixelSize > 1024 || m_PixelSize <= 0 || padding < 0 || padding > 512) return false;
+		const auto& shaped = Shape(text);
+		const float k = pixelSize / m_PixelSize;
+		float advance = 0;
+		for (const auto& glyph : shaped.Glyphs) advance += glyph.Advance;
+		const float ascent = GetAscent() * k, descent = std::abs(GetDescent()) * k;
+		const float lean = std::abs(slant) * (ascent + descent);
+		width = static_cast<int>(std::ceil(advance * k + lean)) + 2 * padding;
+		height = static_cast<int>(std::ceil(ascent + descent)) + 2 * padding;
+		if (width <= 2 * padding || height <= 0 || static_cast<int64_t>(width) * height > (16 << 20)) { width = height = 0; return false; }
+		alpha.assign(static_cast<size_t>(width) * height, 0);
+		baseline = padding + ascent;
+		// The font each glyph comes from: shaping takes characters this font lacks from a fallback font.
+		std::vector<const Font*> sources(shaped.Glyphs.size(), this);
+		for (const auto& cluster : shaped.Clusters) {
+			uint32_t codepoint = 0;
+			int length = 0;
+			if (cluster.Begin >= text.size() || !TextEncoding::DecodeUtf8(text, cluster.Begin, codepoint, length)) continue;
+			const Font* source = GetGlyphSource(codepoint);
+			if (!source) source = this;
+			for (uint32_t g = cluster.FirstGlyph; g < cluster.FirstGlyph + cluster.GlyphCount && g < sources.size(); ++g) sources[g] = source;
+		}
+		float pen = static_cast<float>(padding) + (slant < 0 ? lean : 0.f);
+		FontRaster::Glyph out;
+		for (size_t g = 0; g < shaped.Glyphs.size(); ++g) {
+			const auto& glyph = shaped.Glyphs[g];
+			// Glyphs without font bytes (the browser's) have no outline to rasterize here.
+			if (glyph.GlyphIndex && sources[g]->m_TtfBuffer && FontRaster::RasterizeGlyphIndex(*sources[g]->m_TtfBuffer, pixelSize, glyph.GlyphIndex, out) && !out.Color) {
+				const int x0 = static_cast<int>(std::lround(pen + glyph.XOffset * k + out.Metrics.XOffset));
+				const int y0 = static_cast<int>(std::lround(baseline - glyph.YOffset * k + out.Metrics.YOffset));
+				for (int y = 0; y < out.Height; ++y) {
+					const int ty = y0 + y;
+					if (ty < 0 || ty >= height) continue;
+					// Italic leans each row by its height over the baseline.
+					const int shift = static_cast<int>(std::lround((baseline - ty) * slant));
+					for (int x = 0; x < out.Width; ++x) {
+						const int tx = x0 + x + shift;
+						if (tx < 0 || tx >= width) continue;
+						auto& dst = alpha[static_cast<size_t>(ty) * width + tx];
+						dst = std::max(dst, out.Bitmap[static_cast<size_t>(y) * out.Width + x]);
+					}
+				}
+			}
+			pen += glyph.Advance * k;
+		}
+		return true;
 	}
 
 	const ShapedText& Font::Shape(std::string_view text, TextDirection direction) const {
@@ -1008,7 +1399,14 @@ namespace Funke {
 				continue;
 			}
 			Run* current = t_Runs.empty() || t_Runs.back().Control ? nullptr : &t_Runs.back();
-			const Font* source = GetGlyphSource(codepoint);
+			// A joiner opening a grapheme (U+200D before a letter, as rich text puts at a style edge to keep Arabic
+			// joined) is shaped by the font of what follows, so the letter sees it.
+			const Font* source = nullptr;
+			if (startsGrapheme && IsInvisibleJoiner(codepoint)) {
+				for (size_t k = i + 1; k < t_Items.size() && !source; ++k)
+					if (!IsInvisibleJoiner(t_Items[k].Codepoint)) source = GetGlyphSource(t_Items[k].Codepoint);
+			}
+			if (!source) source = GetGlyphSource(codepoint);
 			// The rest of a grapheme cluster (marks, ZWJ, variation selectors) stays in its base's run when that font
 			// can draw or hide it, so the base font positions the mark and the cluster is not split over fonts.
 			if (current && !startsGrapheme && current->Level == level
@@ -1109,6 +1507,42 @@ namespace Funke {
 					out.Glyphs.push_back(shaped);
 				}
 			}
+			else if (source.UsesBrowserGlyphs()) {
+				// The browser draws each grapheme whole, so ZWJ sequences, flags and skin tones come out as one emoji.
+				Graphemes::Segmenter segmenter;
+				segmenter.BreakBefore(t_Items[run.First].Codepoint);
+				for (size_t i = run.First; i < run.Last;) {
+					size_t next = i + 1;
+					while (next < run.Last && !segmenter.BreakBefore(t_Items[next].Codepoint)) ++next;
+					ShapedCluster cluster;
+					cluster.Begin = t_Items[i].Begin;
+					cluster.FirstGlyph = static_cast<uint32_t>(out.Glyphs.size());
+					cluster.Run = static_cast<uint32_t>(r);
+					cluster.Level = run.Level;
+					cluster.BaseLevel = baseLevel;
+					cluster.RightToLeft = rightToLeft;
+					uint32_t id = 0;
+					const std::string_view piece = text.substr(t_Items[i].Begin, t_Items[next - 1].End - t_Items[i].Begin);
+					if (const GlyphMetrics* own = source.GetBrowserCluster(piece, id)) {
+						GlyphMetrics& scaled = shaping.FallbackGlyphs[{ &source, id }];
+						scaled = *own;
+						scaled.Width *= ratio; scaled.Height *= ratio;
+						scaled.XOffset *= ratio; scaled.YOffset *= ratio; scaled.XAdvance *= ratio;
+						ShapedGlyph glyph{ &scaled, scaled.XAdvance, 0.0f, 0.0f };
+						glyph.GlyphIndex = id;
+						cluster.Advance = glyph.Advance;
+						cluster.GlyphCount = 1;
+						out.Glyphs.push_back(glyph);
+					}
+					else if (const GlyphMetrics* metrics = GetGlyph(t_Items[i].Codepoint)) {
+						cluster.Advance = metrics->XAdvance;
+						cluster.GlyphCount = 1;
+						out.Glyphs.push_back({ metrics, metrics->XAdvance, 0.0f, 0.0f });
+					}
+					out.Clusters.push_back(cluster);
+					i = next;
+				}
+			}
 			else {
 				// Without a shaping face (no font bytes): one cluster per character, like the unshaped layout.
 				for (size_t i = run.First; i < run.Last; ++i) {
@@ -1178,6 +1612,11 @@ namespace Funke {
 			}
 			needsShaping = needsShaping || NeedsComplexShaping(codepoint);
 			cluster.Run = run;
+			// Joiners and variation selectors draw nothing, as in shaped text, instead of a replacement glyph.
+			if (IsInvisibleJoiner(codepoint)) {
+				out.Clusters.push_back(cluster);
+				continue;
+			}
 			const Font& source = *GetGlyphSource(codepoint);
 			ShapedGlyph glyph;
 			glyph.GlyphIndex = source.GetGlyphIndex(codepoint);

@@ -1,0 +1,1 @@
+- Funke.UI on Web builds without threads no longer fails to draw large or changing shapes (a blank screen and an error every frame), and the runtime splash screen now ends on devices or browser tabs that run below 4 frames per second.

@@ -34,6 +34,30 @@ namespace Funke {
 		High = 3,    // 4096 px
 	};
 
+	// Serialized by name in project.json; append only. Screen-space ambient occlusion of the 3D renderer (GTAO at half
+	// resolution); it darkens only ambient and sky light.
+	enum class AmbientOcclusionQualityLevel : uint8_t {
+		Off = 0,
+		Low = 1,   // 2 directions x 4 steps per side
+		High = 2,  // 3 directions x 8 steps per side
+	};
+
+	// Serialized by name in project.json; append only. Screen-space reflections of glossy opaque surfaces drawn with the
+	// standard 3D shader: rays march over the scene depth; where they miss, the sky or environment reflection stays.
+	enum class ScreenSpaceReflectionsQualityLevel : uint8_t {
+		Off = 0,
+		Low = 1,   // 24 steps over 30 world units
+		High = 2,  // 48 steps over 80 world units
+	};
+
+	// Serialized by name in project.json; append only. Screen-space indirect diffuse light of the 3D renderer: one bounce
+	// of the previous frame's lit colour, traced over the half-resolution depth/normal prepass of ambient occlusion.
+	enum class IndirectDiffuseQualityLevel : uint8_t {
+		Off = 0,
+		Low = 1,   // 2 rays x 8 steps per half-resolution pixel
+		High = 2,  // 4 rays x 12 steps
+	};
+
 	enum class ToneMappingMode : uint8_t {
 		None = 0,
 		Reinhard = 1,
@@ -97,6 +121,14 @@ namespace Funke {
 		static constexpr float MinExposure = 0.01f;
 		static constexpr float MaxExposure = 16.0f;
 		static constexpr float MaxAnimationRateDistance = 100000.0f;
+		static constexpr float MinAmbientOcclusionRadius = 0.05f;
+		static constexpr float MaxAmbientOcclusionRadius = 10.0f;
+		static constexpr float MinAmbientOcclusionIntensity = 0.0f;
+		static constexpr float MaxAmbientOcclusionIntensity = 4.0f;
+		static constexpr float MinIndirectDiffuseIntensity = 0.0f;
+		static constexpr float MaxIndirectDiffuseIntensity = 4.0f;
+		static constexpr float MinIndirectDiffuseRadius = 0.25f;
+		static constexpr float MaxIndirectDiffuseRadius = 50.0f;
 
 		float RenderScale = 1.0f;
 		UpscaleFilterMode UpscaleFilter = UpscaleFilterMode::Linear;
@@ -111,6 +143,13 @@ namespace Funke {
 		int32_t MaxLights = 16;         // per frame, directional lights first, then the nearest point/spot lights
 		float Exposure = 1.0f;          // linear multiplier before tone mapping
 		ToneMappingMode ToneMapping = ToneMappingMode::ACES;
+		AmbientOcclusionQualityLevel AmbientOcclusion = AmbientOcclusionQualityLevel::Off;
+		float AmbientOcclusionRadius = 1.0f;     // world units an occluder may be away from the shaded point
+		float AmbientOcclusionIntensity = 1.0f;  // exponent on the visibility; 1 = the physically based value
+		ScreenSpaceReflectionsQualityLevel ScreenSpaceReflections = ScreenSpaceReflectionsQualityLevel::Off;
+		IndirectDiffuseQualityLevel IndirectDiffuse = IndirectDiffuseQualityLevel::Off;
+		float IndirectDiffuseIntensity = 1.0f;  // multiplier on the bounced light
+		float IndirectDiffuseRadius = 5.0f;     // world units a ray travels to find a lit surface
 
 		// Textures; Point-filtered textures (pixel art) ignore both.
 		TextureQualityLevel TextureQuality = TextureQualityLevel::Full;
@@ -164,6 +203,27 @@ namespace Funke {
 		settings.ToneMapping = static_cast<ToneMappingMode>(std::min(
 			static_cast<uint8_t>(settings.ToneMapping),
 			static_cast<uint8_t>(ToneMappingMode::ACES)));
+		settings.AmbientOcclusion = static_cast<AmbientOcclusionQualityLevel>(std::min(
+			static_cast<uint8_t>(settings.AmbientOcclusion),
+			static_cast<uint8_t>(AmbientOcclusionQualityLevel::High)));
+		settings.ScreenSpaceReflections = static_cast<ScreenSpaceReflectionsQualityLevel>(std::min(
+			static_cast<uint8_t>(settings.ScreenSpaceReflections),
+			static_cast<uint8_t>(ScreenSpaceReflectionsQualityLevel::High)));
+		if (std::isnan(settings.AmbientOcclusionRadius)) settings.AmbientOcclusionRadius = GraphicsSettings{}.AmbientOcclusionRadius;
+		if (std::isnan(settings.AmbientOcclusionIntensity)) settings.AmbientOcclusionIntensity = GraphicsSettings{}.AmbientOcclusionIntensity;
+		settings.AmbientOcclusionRadius = std::clamp(settings.AmbientOcclusionRadius,
+			GraphicsSettings::MinAmbientOcclusionRadius, GraphicsSettings::MaxAmbientOcclusionRadius);
+		settings.AmbientOcclusionIntensity = std::clamp(settings.AmbientOcclusionIntensity,
+			GraphicsSettings::MinAmbientOcclusionIntensity, GraphicsSettings::MaxAmbientOcclusionIntensity);
+		settings.IndirectDiffuse = static_cast<IndirectDiffuseQualityLevel>(std::min(
+			static_cast<uint8_t>(settings.IndirectDiffuse),
+			static_cast<uint8_t>(IndirectDiffuseQualityLevel::High)));
+		if (std::isnan(settings.IndirectDiffuseIntensity)) settings.IndirectDiffuseIntensity = GraphicsSettings{}.IndirectDiffuseIntensity;
+		if (std::isnan(settings.IndirectDiffuseRadius)) settings.IndirectDiffuseRadius = GraphicsSettings{}.IndirectDiffuseRadius;
+		settings.IndirectDiffuseIntensity = std::clamp(settings.IndirectDiffuseIntensity,
+			GraphicsSettings::MinIndirectDiffuseIntensity, GraphicsSettings::MaxIndirectDiffuseIntensity);
+		settings.IndirectDiffuseRadius = std::clamp(settings.IndirectDiffuseRadius,
+			GraphicsSettings::MinIndirectDiffuseRadius, GraphicsSettings::MaxIndirectDiffuseRadius);
 		settings.TextureQuality = static_cast<TextureQualityLevel>(std::min(
 			static_cast<uint8_t>(settings.TextureQuality),
 			static_cast<uint8_t>(TextureQualityLevel::Quarter)));

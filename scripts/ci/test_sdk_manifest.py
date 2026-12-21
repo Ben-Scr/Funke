@@ -68,6 +68,18 @@ class SdkManifestTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "missing"):
                     sdk_manifest.verify_bundle(bundle)
 
+    def test_launcher_dependencies_are_required_only_at_bundle_root(self):
+        for platform, library in sdk_manifest.LAUNCHER_UI.items():
+            suffix = ".exe" if platform == "windows" else ""
+            for name in (library, "Funke-Launcher-Legacy" + suffix):
+                with self.subTest(platform=platform, name=name):
+                    bundle = Path(self.temp.name) / platform
+                    make_bundle(bundle, platform=platform)
+                    sdk_manifest.verify_bundle(bundle)
+                    (bundle / name).unlink()
+                    with self.assertRaisesRegex(ValueError, "missing"):
+                        sdk_manifest.verify_bundle(bundle)
+
     def test_cli_is_required_on_every_desktop_platform(self):
         for platform in sdk_manifest.PLATFORMS:
             with self.subTest(platform=platform):

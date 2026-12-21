@@ -21,19 +21,20 @@ namespace Funke {
 
 	SpriteGeometry ResolveSpriteGeometry(const SpriteRendererComponent& sprite) {
 		SpriteGeometry geometry;
-		const Texture2D* texture = TextureManager::GetTexture(sprite.TextureHandle);
+		const Texture2D* texture = TextureManager::GetTexture(sprite.GetRenderTexture());
+		const auto sliceName = sprite.Video.Handle.IsValid() ? std::string_view{} : std::string_view(sprite.SpriteName);
 		const int texW = texture ? static_cast<int>(texture->GetWidth()) : 0;
 		const int texH = texture ? static_cast<int>(texture->GetHeight()) : 0;
 
 		if (sprite.PixelsPerUnit > 0.0f) {
-			const SpriteSliceGeometry slice = ResolveSpriteSliceGeometry(sprite.TextureAssetId, sprite.SpriteName, texW, texH);
+			const SpriteSliceGeometry slice = ResolveSpriteSliceGeometry(sprite.TextureAssetId, sliceName, texW, texH);
 			const float unitsPerPixel = 1.0f / sprite.PixelsPerUnit;
 			geometry.Uv = slice.Uv;
 			geometry.Size = { slice.WidthPx * unitsPerPixel, slice.HeightPx * unitsPerPixel };
 			geometry.PivotOffset = { (0.5f - slice.PivotX) * geometry.Size.x, (0.5f - slice.PivotY) * geometry.Size.y };
 		}
 		else if (texW > 0 && texH > 0) {
-			geometry.Uv = ResolveSpriteUVRect(sprite.TextureAssetId, sprite.SpriteName, texW, texH);
+			geometry.Uv = ResolveSpriteUVRect(sprite.TextureAssetId, sliceName, texW, texH);
 		}
 
 		// Mirrored around the pivot, like Unity's SpriteRenderer.flipX/flipY.
@@ -52,9 +53,10 @@ namespace Funke {
 		const uint64_t flips = (sprite.FlipX ? 1ull : 0ull) | (sprite.FlipY ? 2ull : 0ull);
 		// Unsliced unit quads use normalized UVs regardless of texture dimensions or slice epochs.
 		if (sprite.PixelsPerUnit <= 0.0f && sprite.SpriteName.empty()) return 1 + flips;
-		const Texture2D* texture = TextureManager::GetTexture(sprite.TextureHandle);
+		const auto handle = sprite.GetRenderTexture();
+		const Texture2D* texture = TextureManager::GetTexture(handle);
 		uint64_t key = Mix(0x51ed270b27f3a1d3ull, static_cast<uint64_t>(sprite.TextureAssetId));
-		key = Mix(key, (static_cast<uint64_t>(sprite.TextureHandle.index) << 16) | sprite.TextureHandle.generation);
+		key = Mix(key, (static_cast<uint64_t>(handle.index) << 16) | handle.generation);
 		if (texture) {
 			key = Mix(key, (static_cast<uint64_t>(texture->GetWidth()) << 32) | static_cast<uint64_t>(texture->GetHeight()));
 		}

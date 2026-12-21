@@ -62,11 +62,194 @@ namespace Funke {
             return font;
         }
     }
+    namespace {
+        // A stable slot key for the system emoji font, outside the asset GUID space.
+        constexpr uint64_t k_SystemEmojiFontId = 0xAB000000000000E1ull;
+        bool g_NoSystemEmoji = false;
+        std::unordered_set<int> g_FailedEmojiSizes;
+        // Fonts the platform's own text uses for emoji. Only color-outline (COLR) fonts are listed: bitmap emoji fonts
+        // (CBDT, sbix) have no outlines the rasterizer can load.
+        [[maybe_unused]] std::string SystemEmojiPath() {
+#if defined(FNK_PLATFORM_WINDOWS)
+            const char* windir = std::getenv("WINDIR");
+            return std::string(windir && *windir ? windir : "C:\\Windows") + "\\Fonts\\seguiemj.ttf";
+#elif defined(FNK_PLATFORM_ANDROID)
+            return "/system/fonts/NotoColorEmoji.ttf";
+#else
+            return {};
+#endif
+        }
+    }
+    Font* FontManager::LoadSystemEmojiFont(float pixelSize) {
+        if (g_NoSystemEmoji || pixelSize <= 0.0f) return nullptr;
+        const int bucket = QuantizeBakeSize(pixelSize);
+        if (g_FailedEmojiSizes.contains(bucket)) return nullptr;
+        if (const FontHandle existing = FindExisting(k_SystemEmojiFontId, pixelSize); existing.IsValid()) return GetFont(existing);
+#if defined(FNK_PLATFORM_WEB)
+        // No font files to read: the browser draws these characters with the system's fonts.
+        auto browser = std::make_unique<Font>();
+        if (!browser->LoadBrowserGlyphs(pixelSize)) {
+            g_FailedEmojiSizes.insert(bucket);
+            return nullptr;
+        }
+        return GetFont(CreateSlot(std::move(browser), k_SystemEmojiFontId, pixelSize));
+#else
+        static const std::string path = SystemEmojiPath();
+        std::error_code error;
+        if (path.empty() || !std::filesystem::is_regular_file(Path::FromUtf8(path), error)) {
+            g_NoSystemEmoji = true;
+            return nullptr;
+        }
+        auto ttf = GetSharedTtf(k_SystemEmojiFontId, path);
+        if (!ttf) {
+            g_NoSystemEmoji = true;
+            return nullptr;
+        }
+        auto font = std::make_unique<Font>();
+        if (!font->LoadFromBuffer(path, std::move(ttf), pixelSize)) {
+            g_FailedEmojiSizes.insert(bucket);
+            return nullptr;
+        }
+        return GetFont(CreateSlot(std::move(font), k_SystemEmojiFontId, pixelSize));
+#endif
+    }
+    namespace {
+        bool g_SystemFallback = true;
+
+        // Script groups a platform font is tried for; other characters (CJK, symbols) skip the text fonts.
+        enum SystemScript : uint8_t {
+            k_Europe = 1,     // Latin Extended, IPA, Greek, Cyrillic, Armenian
+            k_RightToLeft = 2, // Hebrew, Arabic, Syriac, Thaana, N'Ko and their presentation forms
+            k_Indic = 4,
+            k_SouthEastAsia = 8, // Thai, Lao, Tibetan, Myanmar, Khmer
+            k_OtherScripts = 16, // Georgian, Ethiopic
+        };
+        uint8_t SystemScriptOf(uint32_t cp) {
+            if ((cp >= 0x0100 && cp <= 0x058F) || (cp >= 0x1E00 && cp <= 0x1FFF)) return k_Europe;
+            if ((cp >= 0x0590 && cp <= 0x08FF) || (cp >= 0xFB1D && cp <= 0xFDFF) || (cp >= 0xFE70 && cp <= 0xFEFF)) return k_RightToLeft;
+            if (cp >= 0x0900 && cp <= 0x0DFF) return k_Indic;
+            if ((cp >= 0x0E00 && cp <= 0x109F) || (cp >= 0x1780 && cp <= 0x17FF)) return k_SouthEastAsia;
+            if ((cp >= 0x10A0 && cp <= 0x10FF) || (cp >= 0x1200 && cp <= 0x139F)) return k_OtherScripts;
+            return 0;
+        }
+
+        struct SystemFont {
+            std::string Path;
+            uint8_t Scripts = 0;
+            // CPU-only copy at a small size: answers coverage without a GPU atlas, and draws for atlas-less primaries.
+            std::unique_ptr<Font> Probe;
+            bool Missing = false;
+        };
+        // Synthetic slot keys outside the asset GUID space, one per list entry.
+        constexpr uint64_t k_SystemTextFontId = 0xAB00000000000F00ull;
+        std::vector<SystemFont> g_SystemFonts;
+        bool g_SystemFontsListed = false;
+
+        // Fonts that come with the OS, in lookup order. Never bundled: they are read where the player runs.
+        void ListSystemFonts() {
+            g_SystemFontsListed = true;
+            [[maybe_unused]] auto add = [](std::string path, uint8_t scripts) { g_SystemFonts.push_back({ std::move(path), scripts, nullptr, false }); };
+#if defined(FNK_PLATFORM_WINDOWS)
+            const char* windir = std::getenv("WINDIR");
+            const std::string fonts = std::string(windir && *windir ? windir : "C:\\Windows") + "\\Fonts\\";
+            add(fonts + "segoeui.ttf", k_Europe | k_RightToLeft | k_OtherScripts);
+            add(fonts + "tahoma.ttf", k_Europe | k_RightToLeft | k_SouthEastAsia);
+            add(fonts + "arial.ttf", k_Europe | k_RightToLeft);
+            add(fonts + "Nirmala.ttc", k_Indic);
+            add(fonts + "Nirmala.ttf", k_Indic);
+            add(fonts + "LeelawUI.ttf", k_SouthEastAsia);
+            add(fonts + "ebrima.ttf", k_RightToLeft | k_OtherScripts);
+            add(fonts + "sylfaen.ttf", k_Europe | k_OtherScripts);
+#elif defined(FNK_PLATFORM_ANDROID)
+            const std::string fonts = "/system/fonts/";
+            add(fonts + "Roboto-Regular.ttf", k_Europe);
+            add(fonts + "NotoSansHebrew-Regular.ttf", k_RightToLeft);
+            add(fonts + "NotoNaskhArabicUI-Regular.ttf", k_RightToLeft);
+            add(fonts + "NotoNaskhArabic-Regular.ttf", k_RightToLeft);
+            add(fonts + "NotoSansArabic-Regular.ttf", k_RightToLeft);
+            add(fonts + "NotoSansDevanagari-Regular.otf", k_Indic);
+            add(fonts + "NotoSansDevanagariUI-Regular.otf", k_Indic);
+            add(fonts + "NotoSansThai-Regular.ttf", k_SouthEastAsia);
+            add(fonts + "NotoSansGeorgian-Regular.otf", k_OtherScripts);
+            add(fonts + "NotoSansEthiopic-Regular.ttf", k_OtherScripts);
+#elif defined(FNK_PLATFORM_MACOS) || defined(FNK_PLATFORM_IOS)
+            add("/System/Library/Fonts/Supplemental/Arial.ttf", k_Europe | k_RightToLeft);
+            add("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", k_Europe | k_RightToLeft | k_Indic | k_SouthEastAsia | k_OtherScripts);
+            add("/Library/Fonts/Arial Unicode.ttf", k_Europe | k_RightToLeft | k_Indic | k_SouthEastAsia | k_OtherScripts);
+            add("/System/Library/Fonts/Supplemental/Tahoma.ttf", k_Europe | k_RightToLeft | k_SouthEastAsia);
+#elif defined(FNK_PLATFORM_LINUX)
+            for (const char* dir : { "/usr/share/fonts/truetype/dejavu/", "/usr/share/fonts/TTF/", "/usr/share/fonts/dejavu/" })
+                add(std::string(dir) + "DejaVuSans.ttf", k_Europe | k_RightToLeft | k_OtherScripts);
+            add("/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf", k_RightToLeft);
+            add("/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf", k_RightToLeft);
+            add("/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf", k_RightToLeft);
+            add("/usr/share/fonts/truetype/freefont/FreeSans.ttf", k_Europe | k_RightToLeft | k_Indic | k_OtherScripts);
+#endif
+            // Web: no font files to read; the browser draws these characters (see SelectGlyphFont).
+        }
+    }
+
+    void FontManager::SetSystemFallbackEnabled(bool enabled) {
+        if (enabled == g_SystemFallback) return;
+        g_SystemFallback = enabled;
+        ++g_FallbackRevision;
+        InvalidateUILayout();
+    }
+    bool FontManager::IsSystemFallbackEnabled() { return g_SystemFallback; }
+
+    const Font* FontManager::LoadSystemTextFont(const Font& primary, uint32_t cp) {
+        const uint8_t script = SystemScriptOf(cp);
+        if (!script || primary.GetPixelSize() <= 0.0f) return nullptr;
+        if (!g_SystemFontsListed) ListSystemFonts();
+        for (size_t i = 0; i < g_SystemFonts.size(); ++i) {
+            SystemFont& entry = g_SystemFonts[i];
+            if (!(entry.Scripts & script) || entry.Missing) continue;
+            const uint64_t id = k_SystemTextFontId + i;
+            if (!entry.Probe) {
+                std::error_code error;
+                auto ttf = std::filesystem::is_regular_file(Path::FromUtf8(entry.Path), error) ? GetSharedTtf(id, entry.Path) : nullptr;
+                auto probe = std::make_unique<Font>();
+                if (!ttf || !probe->LoadWithoutAtlas(entry.Path, std::move(ttf), 8.0f)) {
+                    entry.Missing = true;
+                    continue;
+                }
+                entry.Probe = std::move(probe);
+            }
+            if (!entry.Probe->HasGlyph(cp)) continue;
+            // Headless primaries (tools, tests) shape and measure with the probe; shaping scales it to their size.
+            if (!primary.IsLoaded()) return entry.Probe.get();
+            const float size = primary.GetPixelSize();
+            if (const FontHandle existing = FindExisting(id, size); existing.IsValid()) return GetFont(existing);
+            const uint64_t failedKey = FailedBakeKey(id, QuantizeBakeSize(size));
+            if (!s_IsInitialized || g_FailedFallbacks.contains(failedKey)) continue;
+            auto font = std::make_unique<Font>();
+            if (!font->LoadFromBuffer(entry.Path, entry.Probe->m_TtfBuffer, size)) {
+                g_FailedFallbacks.insert(failedKey);
+                continue;
+            }
+            return GetFont(CreateSlot(std::move(font), id, size));
+        }
+        return nullptr;
+    }
+
     const Font* FontManager::SelectGlyphFont(const Font& primary, uint32_t cp) {
         if (primary.HasGlyph(cp) || cp < 32 || (cp >= 127 && cp < 160)) return &primary;
         for (const auto id : g_FallbackFonts) {
             auto* font = LoadFallback(id, primary.GetPixelSize());
             if (font && font != &primary && font->HasGlyph(cp)) return font;
+        }
+        if (!g_SystemFallback) return &primary;
+        if (const Font* system = LoadSystemTextFont(primary, cp); system && system != &primary) return system;
+#if defined(FNK_PLATFORM_WEB)
+        // The browser's glyphs also stand in for the system text fonts a web page cannot read.
+        const bool emojiRange = cp >= 0x2000 || SystemScriptOf(cp) != 0;
+#else
+        const bool emojiRange = cp >= 0x2000;
+#endif
+        // Emoji and pictographs no project font covers come from the system's color emoji font.
+        if (emojiRange) {
+            if (auto* emoji = LoadSystemEmojiFont(primary.GetPixelSize()); emoji && emoji != &primary && emoji->HasGlyph(cp))
+                return emoji;
         }
         return &primary;
     }
@@ -223,6 +406,8 @@ namespace Funke {
 		if (!s_IsInitialized) return;
 		UnloadAll();
         SetFallbackFonts({});
+        g_SystemFonts.clear();
+        g_SystemFontsListed = false;
 		s_TtfBufferCache.clear();
 		s_DefaultFont = FontHandle::Invalid();
 		s_IsInitialized = false;

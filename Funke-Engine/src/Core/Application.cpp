@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Graphics/GameViews.hpp"
+#include "Graphics/CameraTextures.hpp"
 #include "Diagnostics/DebugStats.hpp"
 #include "Application.hpp"
 #include "Assets/AssetRegistry.hpp"
@@ -7,6 +8,7 @@
 #include "Core/Window.hpp"
 #include "Graphics/GLInitSpecifications.hpp"
 #include "Graphics/RenderApi.hpp"
+#include "Graphics/ComputeShader.hpp"
 #include "Graphics/RenderStatistics.hpp"
 #include "Graphics/IRenderer.hpp"
 #include "Physics/IPhysicsEngine.hpp"
@@ -33,6 +35,7 @@
 #include "DevTools/RunAutomation.hpp"
 #include "DevTools/ScreenCapture.hpp"
 #include "Gui/GuiRenderer.hpp"
+#include "Gui/UIWindow.hpp"
 #include "Math/Math.hpp"
 #include "Core/SingleInstance.hpp"
 #include "Audio/AudioManager.hpp"
@@ -54,6 +57,7 @@
 #include "Serialization/SceneAssetReferences.hpp"
 #include <future>
 #include <SDL3/SDL_events.h>
+#include <SDL3/SDL_hints.h>
 #include "Utils/Process.hpp"
 
 #ifdef FNK_PLATFORM_WINDOWS
@@ -97,6 +101,14 @@ namespace Funke {
 		Application::s_Instance = this;
 		Input::SetCurrent(&m_Input);
 		Time::SetCurrent(&m_Time);
+	}
+
+	static void RenderCameraTextures(Application& app) {
+#if FUNKE_WITH_RENDER && (FUNKE_WITH_2D || FUNKE_WITH_3D)
+		if (app.GetRenderer2D() || app.GetRenderer3D()) CameraTextures::Render(app.GetRenderer2D(), app.GetRenderer3D());
+#else
+		(void)app;
+#endif
 	}
 
 	static bool RenderGameViews(Application& app) {
@@ -420,10 +432,17 @@ namespace Funke {
 			if (m_Window) {
 				// Snapshot prev-state BEFORE polling so GetKeyDown/Up reflect events from this frame.
 				m_Input.Update();
+#if FUNKE_WITH_RENDER
+				UIWindow::BeginInput();
+#endif
 				Window::PollEvents();
 				// PostPoll AFTER PollEvents so derived state (gamepads, axis) sees this
 				// frame's input, not last frame's.
 				m_Input.PostPoll();
+#if FUNKE_WITH_RENDER
+				// Secondary windows' documents see their input before the layers poll their events.
+				FUNKE_TRY_CATCH_LOG(UIWindow::UpdateAll(Time::GetUnscaledDeltaTime()));
+#endif
 			}
 			m_IsRenderingFrame = true;
 			CoreInput();
@@ -585,18 +604,25 @@ namespace Funke {
 
 	bool Application::FinishRunCycle()
 	{
+		// Reloads also start while the user works in another app (script/asset changes): only keep
+		// focus when the editor already had it, never take it from someone else's window.
+		const bool keepFocus = m_CanReload && IsEditor() && m_Window && Window::IsAppForeground();
 		// Reload can be accepted from a native dialog or detached editor panel. Hand focus
 		// back to the main window before those platform windows are destroyed.
-		if (m_CanReload && IsEditor() && m_Window) m_Window->Focus();
+		if (keepFocus) m_Window->Focus();
 		Shutdown();
 
 		if (!m_CanReload) return false;
 		m_CanReload = false;
 		m_RestartWindow = false;
-		if (!StartRunCycle()) return false;
-		// A full restart recreates the window; a reload preserves it. Both return focus
-		// once the new cycle is ready. Window::Focus also respects background automation.
-		if (IsEditor() && m_Window) m_Window->Focus();
+		// A full restart recreates and shows the window, which would activate it.
+		const bool quietShow = IsEditor() && !keepFocus && !RunAutomation::IsBackground();
+		if (quietShow) SDL_SetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
+		const bool started = StartRunCycle();
+		if (quietShow) SDL_ResetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
+		if (!started) return false;
+		// Window::Focus also respects background automation.
+		if (keepFocus && m_Window) m_Window->Focus();
 		return true;
 	}
 
@@ -1049,6 +1075,10 @@ namespace Funke {
 				FUNKE_PROFILE_SCOPE("OnPreRenderScenes");
 				m_SceneManager->OnPreRenderScenes();
 			}
+			// Script dispatches of this frame run before any camera (game views or the editor's, in OnPreRender) draws.
+			if (m_Configuration.EnableSceneRendering) FUNKE_TRY_CATCH_LOG(ComputeShaders::FlushPendingDispatches());
+			// Camera textures are ready before any view (editor panels, game views, UI) samples them.
+			if (m_Configuration.EnableSceneRendering && m_SceneManager) FUNKE_TRY_CATCH_LOG(RenderCameraTextures(*this));
 			{
 				FUNKE_PROFILE_SCOPE("Layer.OnPreRender");
 				LayerDispatchGuard preRenderGuard(m_LayerStack);
@@ -1321,6 +1351,9 @@ namespace Funke {
 
 		// After every pass, so screenshots show exactly what is presented.
 		FUNKE_TRY_CATCH_LOG(ScreenCapture::ProcessPending());
+#if FUNKE_WITH_RENDER
+		FUNKE_TRY_CATCH_LOG(UIWindow::RenderAll());
+#endif
 
 		if (m_Window) {
 			FUNKE_PROFILE_SCOPE("SwapBuffers");
@@ -1368,6 +1401,7 @@ namespace Funke {
 		if (m_ShouldQuit) return;
 
 		if (m_SceneManager) FUNKE_TRY_CATCH_LOG(m_SceneManager->OnPreRenderScenes());
+		if (m_Configuration.EnableSceneRendering && m_SceneManager) FUNKE_TRY_CATCH_LOG(RenderCameraTextures(*this));
 		for (Layer* layer : SnapshotLayerOrder()) {
 			if (m_LayerStack.IsPendingPop(layer)) continue;
 			FUNKE_TRY_CATCH_LOG(layer->OnPreRender(*this));
@@ -1404,6 +1438,10 @@ namespace Funke {
 			FUNKE_TRY_CATCH_LOG(m_GizmoRenderer2D->EndFrame());
 		}
 
+#if FUNKE_WITH_RENDER
+		// Live resizes of a secondary window arrive here too, while its modal size loop blocks the frame loop.
+		FUNKE_TRY_CATCH_LOG(UIWindow::RenderAll());
+#endif
 		if (m_Window) m_Window->SwapBuffers();
 	}
 
@@ -1526,6 +1564,11 @@ namespace Funke {
 		}
 		m_EventBus.Clear();
 		m_LayerStack.Clear();
+#if FUNKE_WITH_RENDER
+		// Their scenes hold package documents and their surfaces the device: both go before scenes, packages and the GPU.
+		try { UIWindow::Shutdown(); }
+		catch (...) { FNK_CORE_ERROR_TAG("Application::Shutdown", "UIWindow::Shutdown threw"); }
+#endif
 
 		// Each unique_ptr is reset() in the same step as Shutdown — a throw must not leave the pointer non-null so a re-entrant path can't call into a half-torn object.
 		auto guardedShutdownStatic = [](const char* name, auto&& fn) {

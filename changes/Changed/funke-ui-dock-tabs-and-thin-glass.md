@@ -1,0 +1,1 @@
+- Funke.UI docked panels show their chosen tab as part of the panel, rounded on top and in the panel's color, and glass on thin controls bends only at its rim at high refraction.

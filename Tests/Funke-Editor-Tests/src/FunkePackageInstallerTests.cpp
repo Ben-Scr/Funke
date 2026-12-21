@@ -103,6 +103,15 @@ return {
 		< props.find(">" + prebuiltAssembly + "</HintPath>"));
 	CHECK(props.find(">" + prebuiltAssembly + "</HintPath>")
 		< props.find(">" + workspaceAssembly + "</HintPath>"));
+	// IDEs evaluate Debug while the editor builds Release: another configuration's build still resolves,
+	// and the active configuration's build wins when both exist.
+	const std::string releaseAssembly =
+		"$(MSBuildThisFileDirectory)../.funke/build/packages/bin/Release-$(FunkePackageSystem)-$(FunkePackageArch)/Pkg.Game.Managed/Pkg.Game.Managed.dll";
+	CHECK(props.find("Or Exists('" + releaseAssembly + "')") != std::string::npos);
+	CHECK(props.find(">" + prebuiltAssembly + "</HintPath>")
+		< props.find(">" + releaseAssembly + "</HintPath>"));
+	CHECK(props.find(">" + releaseAssembly + "</HintPath>")
+		< props.find(">" + workspaceAssembly + "</HintPath>"));
 	CHECK(props.find("Pkg.Game.NativeOnly") == std::string::npos);
 
 	const std::string csproj = fixture.Read("Demo.csproj");

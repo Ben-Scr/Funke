@@ -322,6 +322,16 @@ internal static unsafe class InternalCalls
         settings.AnimationDistanceRateEnabled = animation[0] != 0f;
         settings.AnimationHalfRateDistance = animation[1];
         settings.AnimationQuarterRateDistance = animation[2];
+
+        // Ambient occlusion, then indirect diffuse light.
+        float* ambientOcclusion = stackalloc float[6];
+        NativeCallbacks.Bindings.RenderSettings_GetAmbientOcclusion(ambientOcclusion, 6);
+        settings.AmbientOcclusion = (AmbientOcclusionQualityLevel)(int)ambientOcclusion[0];
+        settings.AmbientOcclusionRadius = ambientOcclusion[1];
+        settings.AmbientOcclusionIntensity = ambientOcclusion[2];
+        settings.IndirectDiffuse = (IndirectDiffuseQualityLevel)(int)ambientOcclusion[3];
+        settings.IndirectDiffuseIntensity = ambientOcclusion[4];
+        settings.IndirectDiffuseRadius = ambientOcclusion[5];
         return settings;
     }
 
@@ -360,9 +370,19 @@ internal static unsafe class InternalCalls
         var statusCascades = (GraphicsApplyStatus)NativeCallbacks.Bindings.RenderSettings_ApplyShadowCascades(settings.ShadowCascades);
         if (statusCascades != GraphicsApplyStatus.Applied && statusCascades != GraphicsApplyStatus.Unchanged)
             return statusCascades;
+        float* ambientOcclusion = stackalloc float[6];
+        ambientOcclusion[0] = (float)(int)settings.AmbientOcclusion;
+        ambientOcclusion[1] = settings.AmbientOcclusionRadius;
+        ambientOcclusion[2] = settings.AmbientOcclusionIntensity;
+        ambientOcclusion[3] = (float)(int)settings.IndirectDiffuse;
+        ambientOcclusion[4] = settings.IndirectDiffuseIntensity;
+        ambientOcclusion[5] = settings.IndirectDiffuseRadius;
+        var statusAo = (GraphicsApplyStatus)NativeCallbacks.Bindings.RenderSettings_ApplyAmbientOcclusion(ambientOcclusion, 6);
+        if (statusAo != GraphicsApplyStatus.Applied && statusAo != GraphicsApplyStatus.Unchanged)
+            return statusAo;
         return status2D == GraphicsApplyStatus.Applied || status3D == GraphicsApplyStatus.Applied
             || statusQuality == GraphicsApplyStatus.Applied || statusAnimation == GraphicsApplyStatus.Applied
-            || statusCascades == GraphicsApplyStatus.Applied
+            || statusCascades == GraphicsApplyStatus.Applied || statusAo == GraphicsApplyStatus.Applied
             ? GraphicsApplyStatus.Applied
             : GraphicsApplyStatus.Unchanged;
     }
@@ -2720,6 +2740,47 @@ internal static unsafe class InternalCalls
         fixed (float* pValues = values)
         {
             return NativeCallbacks.Bindings.Material_SetProperty(guid, pName, type, pValues, texture) != 0;
+        }
+    }
+
+    internal static ulong RenderTexture_Create(int width, int height, int format) => NativeCallbacks.Bindings.RenderTexture_Create(width, height, format);
+    internal static bool RenderTexture_GetInfo(ulong id, out int width, out int height, out int format)
+    {
+        int w = 0, h = 0, f = 0;
+        bool found = NativeCallbacks.Bindings.RenderTexture_GetInfo(id, &w, &h, &f) != 0;
+        width = w; height = h; format = f;
+        return found;
+    }
+    internal static ulong ComputeBuffer_Create(int count, int stride) => NativeCallbacks.Bindings.ComputeBuffer_Create(count, stride);
+    internal static bool ComputeBuffer_SetData(ulong id, ReadOnlySpan<byte> data, long byteOffset)
+    {
+        fixed (byte* p = data) return NativeCallbacks.Bindings.ComputeBuffer_SetData(id, p, data.Length, byteOffset) != 0;
+    }
+    internal static void Compute_DestroyResource(ulong id) => NativeCallbacks.Bindings.Compute_DestroyResource(id);
+    internal static ulong ComputeShader_Create(ulong shaderGuid) => NativeCallbacks.Bindings.ComputeShader_Create(shaderGuid);
+    internal static void ComputeShader_Destroy(ulong instance) => NativeCallbacks.Bindings.ComputeShader_Destroy(instance);
+    internal static bool ComputeShader_SetProperty(ulong instance, string name, int type, ReadOnlySpan<float> values, ulong resource)
+    {
+        byte[] buf = EncodeUtf8Name(name);
+        fixed (byte* pName = buf)
+        fixed (float* pValues = values)
+        {
+            return NativeCallbacks.Bindings.ComputeShader_SetProperty(instance, pName, type, pValues, resource) != 0;
+        }
+    }
+    internal static bool ComputeShader_Dispatch(ulong instance, string? kernel, int x, int y, int z)
+    {
+        if (kernel == null) return NativeCallbacks.Bindings.ComputeShader_Dispatch(instance, null, x, y, z) != 0;
+        byte[] buf = EncodeUtf8Name(kernel);
+        fixed (byte* pName = buf) return NativeCallbacks.Bindings.ComputeShader_Dispatch(instance, pName, x, y, z) != 0;
+    }
+    internal static bool ComputeShader_GetKernelSize(ulong instance, string? kernel, Span<int> size)
+    {
+        byte[]? buf = kernel == null ? null : EncodeUtf8Name(kernel);
+        fixed (byte* pName = buf)
+        fixed (int* pSize = size)
+        {
+            return NativeCallbacks.Bindings.ComputeShader_GetKernelSize(instance, pName, pSize) != 0;
         }
     }
 

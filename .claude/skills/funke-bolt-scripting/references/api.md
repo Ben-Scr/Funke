@@ -63,7 +63,7 @@ A file can hold several types and free functions. A namespace is declared as `na
 | `Window` | `Width`, `Height`, `Title`, `IsFullScreen`, `Minimize()`, `Maximize()`; events `Resized`, `FocusChanged` |
 | `SceneManager` | `GetActiveScene()`, `LoadScene(name or guid, LoadSceneMode)`, `LoadSceneAsync`, `PreloadSceneAsync`, `UnloadScene`, `ReloadScene`, `SetActiveScene`, `IsSceneLoaded`, `GetLoadedScenes()`, `EnableGlobalSystem<T>()`, `DisableGlobalSystem<T>()`; events `SceneLoaded`, `SceneUnloaded` |
 | `AssetManager` | `Load<T>(path)`, `LoadByGUID<T>(ulong)`, `LoadAsync<T>`, `FindAll<T>(prefix)`, `GetGUID(path)`; `T` is `Texture`, `Audio`, `Font`, `Material`, `Mesh`, `AnimationClip`, `AnimatorController` |
-| `PlayerPrefs` | `SetInt`, `SetFloat`, `SetString`, `SetBool`, `GetInt`, `GetFloat`, `GetString`, `GetBool`, `HasKey`, `DeleteKey`, `Save()` |
+| `PlayerPrefs` | `SetInt`, `SetLong`, `GetLong`, `SetFloat`, `SetString`, `SetBool`, `GetInt`, `GetFloat`, `GetString`, `GetBool`, `HasKey`, `DeleteKey`, `Save()` |
 | `SaveData` | `Save<T>(slot, value)`, `TryLoad<T>(slot, T?& value)`, `Load<T>(slot, fallback)`, `SaveVersioned`, `TryLoadVersioned`, `Exists`, `Delete`, `GetSlots()` |
 | `Localization` | `Get(key)`, `Format(key, args)`, `SetLanguage(code)`, `CurrentLanguage`; event `LanguageChanged` |
 | `Physics2D` | `Raycast`, `RaycastCheck`, `OverlapCircle`, `OverlapCircleAll`, `OverlapBox`, `OverlapBoxAll`, `ContainsPoint`, `Gravity` |

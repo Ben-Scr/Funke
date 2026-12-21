@@ -1,0 +1,1 @@
+- Funke.UI hover and press feedback shows on nearly clear buttons and rows (hover-only menu rows, tree rows, icon buttons): they fade into the theme's hover color instead of tinting their invisible body, and the C++ editor's Dark hover is a little lighter.

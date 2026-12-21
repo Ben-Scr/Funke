@@ -1,0 +1,1 @@
+- **Funke.UI links.** The new **Link** widget is underlined text in the theme's new **Link** color that brightens on hover, takes keyboard focus and emits `Click`, ready for `Application.OpenUrl`.

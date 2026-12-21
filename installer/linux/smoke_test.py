@@ -96,6 +96,7 @@ def verify(installer: Path, root: Path, report: Path, dotnet: Path) -> None:
         for name in ("application_smoke_test.py", "runtime_smoke_test.py", "desktop_export_smoke_test.py"):
             shutil.copyfile(ROOT / "scripts/ci" / name, helper_dir / name)
         python = sys.executable
+        run("legacy-launcher", [python, str(helper_dir / "application_smoke_test.py"), "--binary", str(current / "Funke-Launcher-Legacy")])
         run("launcher", [python, str(helper_dir / "application_smoke_test.py"), "--binary", str(current / "Funke-Launcher")])
         run("editor", [python, str(helper_dir / "application_smoke_test.py"), "--binary", str(current / "Funke-Editor"), "--editor-project"])
         for profile in ("Runtime-Development", "Runtime-Dist"):

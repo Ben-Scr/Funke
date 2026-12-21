@@ -235,10 +235,26 @@ def _calli_signature_tool(sdk: DotnetWasmSdk) -> Path:
     return dll
 
 
+def _trim_properties(trim: bool) -> str:
+    if not trim:
+        return "    <PublishTrimmed>false</PublishTrimmed>"
+    # Partial mode trims only the .NET library; the game, package and Funke-ScriptCore assemblies are
+    # rooted whole below and copied byte for byte, so reflection over scripts and their fields keeps
+    # working and the game's own copy in /game stays identical to the bundled one.
+    return """    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
+    <SuppressTrimAnalysisWarnings>true</SuppressTrimAnalysisWarnings>
+    <!-- SaveData, EntityScript values and the editor protocols use reflection-based System.Text.Json. -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>"""
+
+
 def publish_browser_app(sdk: DotnetWasmSdk, work_dir: Path, *, app_name: str, managed_assemblies: list[Path],
                         native_archives: list[Path], ld_flags: list[str], template_dir: Path,
-                        content_dir: Path, strip: bool) -> Path:
-    """Generates the host project, relinks the runtime with the engine and returns the site folder."""
+                        content_dir: Path, strip: bool, trim: bool = True, precompress: bool = False) -> Path:
+    """Generates the host project, relinks the runtime with the engine and returns the site folder.
+
+    trim drops the parts of the .NET library no assembly references (about 24 MB of 40 MB for a small
+    game); precompress writes .br/.gz siblings of _framework files for servers that serve them."""
     project_dir = work_dir / "host"
     for stale in ("wwwroot", "refs"):
         shutil.rmtree(project_dir / stale, ignore_errors=True)
@@ -257,6 +273,8 @@ def publish_browser_app(sdk: DotnetWasmSdk, work_dir: Path, *, app_name: str, ma
     references = "\n".join(
         f'    <Reference Include="{_xml(a.stem)}"><HintPath>{_xml(str(a))}</HintPath><Private>true</Private></Reference>'
         for a in local_assemblies)
+    if trim:
+        references += "\n" + "\n".join(f'    <TrimmerRootAssembly Include="{_xml(a.stem)}" />' for a in local_assemblies)
     # FunkeWeb.a and the packages' Pkg.<Name>.Native.a hold the [DllImport] targets (matched by file name);
     # the other archives just need linking.
     natives = "\n".join(
@@ -276,15 +294,14 @@ def publish_browser_app(sdk: DotnetWasmSdk, work_dir: Path, *, app_name: str, ma
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <WasmBuildNative>true</WasmBuildNative>
     <RunAOTCompilation>false</RunAOTCompilation>
-    <!-- Scripts are loaded and reflected over at runtime; trimming would strip what they use. -->
-    <PublishTrimmed>false</PublishTrimmed>
+{_trim_properties(trim)}
     <WasmCachePath>{_xml(str(sdk.emscripten_cache()))}</WasmCachePath>
     <EmccInitialHeapSize>134217728</EmccInitialHeapSize>
     <EmccStackSize>5242880</EmccStackSize>
     <EmccExtraLDFlags>{_xml(' '.join(ld_flags))}</EmccExtraLDFlags>
     <WasmNativeStrip>{'true' if strip else 'false'}</WasmNativeStrip>
-    <CompressionEnabled>false</CompressionEnabled>
-    <BlazorEnableCompression>false</BlazorEnableCompression>
+    <CompressionEnabled>{'true' if precompress else 'false'}</CompressionEnabled>
+    <BlazorEnableCompression>{'true' if precompress else 'false'}</BlazorEnableCompression>
     <WasmFingerprintAssets>false</WasmFingerprintAssets>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
   </PropertyGroup>

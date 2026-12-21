@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <limits>
 #include <thread>
@@ -408,6 +409,47 @@ TEST_CASE("Text UTF8 rejects overlong surrogate truncated and out of range seque
 			offset += static_cast<size_t>(length);
 		}
 	}
+}
+
+TEST_CASE("Color emoji glyphs paint as premultiplied RGBA with outline metrics") {
+	const auto root = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	const auto text = File::ReadAllBytes(Path::ToUtf8(root / "Funke-Runtime" / "FunkeAssets" / "Fonts" / "IBMPlexSansCondensed-Regular.ttf"));
+	REQUIRE_FALSE(text.empty());
+	FontRaster::Glyph glyph;
+	// A text font has no color glyphs; outline rasterization stays in charge of it.
+	CHECK_FALSE(FontRaster::RasterizeColor(text, 32.0f, 'A', glyph));
+	const char* windir = std::getenv("WINDIR");
+	const auto emojiPath = std::filesystem::path(windir ? windir : "C:\\Windows") / "Fonts" / "seguiemj.ttf";
+	std::error_code error;
+	if (!std::filesystem::is_regular_file(emojiPath, error)) return;
+	const auto emoji = File::ReadAllBytes(Path::ToUtf8(emojiPath));
+	REQUIRE_FALSE(emoji.empty());
+	// U+1F600 grinning face: a yellow face with dark features.
+	REQUIRE(FontRaster::RasterizeColor(emoji, 48.0f, 0x1F600, glyph));
+	CHECK(glyph.Color);
+	CHECK(glyph.Codepoint == 0x1F600);
+	REQUIRE(glyph.Bitmap.size() == static_cast<size_t>(glyph.Width) * glyph.Height * 4);
+	CHECK(glyph.Width > 30);
+	CHECK(glyph.Height > 30);
+	CHECK(glyph.Metrics.XAdvance > 30.0f);
+	CHECK(glyph.Metrics.YOffset < 0.0f);
+	bool yellow = false, dark = false, premultiplied = true;
+	for (size_t i = 0; i < glyph.Bitmap.size(); i += 4) {
+		const uint8_t r = glyph.Bitmap[i], g = glyph.Bitmap[i + 1], b = glyph.Bitmap[i + 2], a = glyph.Bitmap[i + 3];
+		premultiplied &= r <= a && g <= a && b <= a;
+		if (a == 255 && r > 200 && g > 150 && b < 120) yellow = true;
+		if (a == 255 && r < 120 && g < 100 && b < 100) dark = true;
+	}
+	CHECK(yellow);
+	CHECK(dark);
+	CHECK(premultiplied);
+	// The top row is the top of the face: its first opaque pixels sit above the middle of the image.
+	size_t firstOpaque = glyph.Bitmap.size();
+	for (size_t i = 3; i < glyph.Bitmap.size(); i += 4) if (glyph.Bitmap[i] > 128) { firstOpaque = i; break; }
+	CHECK(firstOpaque / 4 / static_cast<size_t>(glyph.Width) < static_cast<size_t>(glyph.Height) / 2);
+	FontRaster::Glyph doubled;
+	REQUIRE(FontRaster::RasterizeColor(emoji, 96.0f, 0x1F600, doubled));
+	CHECK(doubled.Metrics.XAdvance == doctest::Approx(glyph.Metrics.XAdvance * 2.0f).epsilon(0.02));
 }
 
 TEST_CASE("Unicode font atlas pages preserve padding and reject overflow without moving entries") {

@@ -63,7 +63,7 @@ The class must be non-abstract with a parameterless constructor. Keep it in the 
 
 - Path: `Assets/Data/<Type plural>/<Entry>.dataasset` (e.g. `Assets/Data/Enemies/Slime.dataasset`) plus its `.meta`.
 - **Every value is a JSON string.** A raw number or bool silently becomes `""`, and the field keeps its default. `funke_game_tool.py validate` flags it.
-- Encodings: numbers in invariant culture (`1.25`, never `1,25`), `"true"`/`"false"`, `"x,y"` vectors, `"r,g,b,a"` colours (0..1), enums as integers, asset and Data Asset references as decimal GUID strings, prefabs as `"prefab:<guid>"`, `Graph` as `"px,py,inX,inY,outX,outY;…"`, nested fields as `"Stats.Hp"`.
+- Encodings: numbers in invariant culture (`1.25`, never `1,25`), `"true"`/`"false"`, `"x,y"` vectors, `"r,g,b,a"` colours (0..1), enums as integers, asset and Data Asset references as decimal GUID strings, prefabs as `"prefab:<guid>"`, `Graph` as `"px,py,inX,inY,outX,outY;…"` (handles relative to the point, see *Curves*), nested fields as `"Stats.Hp"`.
 - Lists: each element prefixed with a newline (`"\nslime\nbat"`; GUID lists the same way). Inline object lists nest that encoding. Don't write them by hand. Use the generator helpers:
 
 ```python
@@ -131,6 +131,18 @@ The level select reads `LevelCatalog.Levels` and instantiates a card prefab per 
 
 ### Curves
 Difficulty over time, damage falloff and jump arcs go in a `Graph` field (`Curve.Evaluate(t01)`) that is editable in the Inspector, not in a hand-written formula with magic numbers.
+
+- `Evaluate` takes x in 0..1 (divide elapsed time by the ramp length) and returns the curve's y; outside the first and last key it holds their value.
+- `new Graph()` is a straight ramp from (0, 0) to (1, 1). For a multiplier that should start as "no change", initialise the field with `Graph.Constant(1f)`.
+- Encoding: keys separated by `;`, each key six numbers `px,py,inX,inY,outX,outY`. `px,py` is the point; `inX,inY` and `outX,outY` are bezier handles **relative to that point** (the in handle points left, `inX <= 0`; the out handle right, `outX >= 0`). Keys are sorted by `px`, which runs 0..1.
+
+```json
+"Ramp": "0,0,-0.2,-0.2,0.2,0.2;1,1,-0.2,-0.2,0.2,0.2",
+"Spawn": "0,0,-0.2,0,0.3,0;1,1,-0.3,0,0.2,0",
+"Falloff": "0,1,-0.2,0,0.2,0;0.6,0.8,-0.2,0,0.2,-0.2;1,0,-0.1,0.3,0.2,0"
+```
+
+`Ramp` is linear (the default), `Spawn` eases in and out (flat handles), `Falloff` holds near 1 and drops after 0.6. Values in the y range are free: scale them in code (`Lerp(min, max, Curve.Evaluate(t))`) or store the real values directly.
 
 ## Rules
 

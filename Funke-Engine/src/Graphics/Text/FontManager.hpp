@@ -49,6 +49,11 @@ namespace Funke {
         static void SetFallbackFonts(const std::vector<uint64_t>& assetIds);
         static const std::vector<uint64_t>& GetFallbackFonts();
         static uint64_t GetFallbackRevision();
+        // After the project's fallback fonts: the platform's own fonts for scripts they lack (Hebrew, Arabic, Greek,
+        // Cyrillic, Indic, Thai, ...) and its emoji font. On by default; off makes text look the same on every
+        // machine (characters no project font has show the replacement glyph).
+        static void SetSystemFallbackEnabled(bool enabled);
+        static bool IsSystemFallbackEnabled();
         static const Font* SelectGlyphFont(const Font& primary, uint32_t codepoint);
         // Loads/touches the family so cached text keeps its fallback atlases resident.
         static void GetFamilyMetrics(const Font& primary, float& ascent, float& descent, float& lineHeight);
@@ -97,6 +102,11 @@ namespace Funke {
         };
 
         static FontHandle CreateSlot(std::unique_ptr<Font> font, uint64_t assetUUID, float pixelSize);
+        // The platform's color emoji font (Segoe UI Emoji, Noto Color Emoji), the last fallback for characters no
+        // project font has. Null where none is found or it cannot load.
+        static Font* LoadSystemEmojiFont(float pixelSize);
+        // The first platform text font that has the codepoint, at the primary's size; null when none has it.
+        static const Font* LoadSystemTextFont(const Font& primary, uint32_t codepoint);
         static FontHandle FindExisting(uint64_t assetUUID, float pixelSize);
 
         // Canonical TTF bytes for an asset, loaded once and shared across every

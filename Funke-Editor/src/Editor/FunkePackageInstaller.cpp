@@ -194,6 +194,15 @@ namespace Funke {
 				scannedPackageRoots.push_back(key);
 
 				auto manifests = EnumeratePackages(packagesRoot.generic_string(), isEngine);
+				// Several engine roots are probed (SDK, working directory, a dev checkout); the same engine package
+				// in two of them is one package, and the first root wins as it does for PackageHost.
+				if (isEngine) {
+					std::erase_if(manifests, [&](const FunkePackageManifest& candidate) {
+						return std::any_of(all.begin(), all.end(), [&](const FunkePackageManifest& known) {
+							return known.IsEngine && known.Name == candidate.Name;
+						});
+					});
+				}
 				all.insert(all.end(), std::make_move_iterator(manifests.begin()), std::make_move_iterator(manifests.end()));
 			}
 		};
@@ -420,19 +429,29 @@ namespace Funke {
 				const std::string assemblyName = "Pkg." + packageName;
 				const std::string escapedAssemblyName = StringHelper::XmlEscape(assemblyName);
 				const std::string escapedPackageName = StringHelper::XmlEscape(packageName);
-				const std::string workspaceAssembly =
-					"$(MSBuildThisFileDirectory)../.funke/build/packages/bin/$(Configuration)-$(FunkePackageSystem)-$(FunkePackageArch)/"
-					+ escapedAssemblyName + "/" + escapedAssemblyName + ".dll";
+				auto workspaceBuild = [&](std::string_view configuration) {
+					return "$(MSBuildThisFileDirectory)../.funke/build/packages/bin/" + std::string(configuration)
+						+ "-$(FunkePackageSystem)-$(FunkePackageArch)/" + escapedAssemblyName + "/" + escapedAssemblyName + ".dll";
+				};
+				const std::string workspaceAssembly = workspaceBuild("$(Configuration)");
+				// The editor builds packages in Release while IDEs evaluate the project as Debug; without a fallback
+				// the reference vanishes there and every package type shows as missing.
+				std::vector<std::string> fallbackAssemblies;
+				for (const char* configuration : { "Dist", "Debug", "Release" })
+					fallbackAssemblies.push_back(workspaceBuild(configuration));
 				const std::string prebuiltAssembly = "$(MSBuildThisFileDirectory)" + escapedPackageName
 					+ "/Bin/$(FunkePackagePlatform)-$(FunkePackageBinArch)/" + escapedAssemblyName + ".dll";
 				// Managed assemblies are CPU-neutral, so a package prebuilt only for Windows still works elsewhere.
 				const std::string portableAssembly = "$(MSBuildThisFileDirectory)" + escapedPackageName
 					+ "/Bin/Windows-x64/" + escapedAssemblyName + ".dll";
-				content += "    <Reference Include=\"" + escapedAssemblyName
-					+ "\" Condition=\"Exists('" + workspaceAssembly + "') Or Exists('" + prebuiltAssembly
-					+ "') Or Exists('" + portableAssembly + "')\">\n";
+				std::string anyAssembly = "Exists('" + workspaceAssembly + "') Or Exists('" + prebuiltAssembly
+					+ "') Or Exists('" + portableAssembly + "')";
+				for (const std::string& fallback : fallbackAssemblies) anyAssembly += " Or Exists('" + fallback + "')";
+				content += "    <Reference Include=\"" + escapedAssemblyName + "\" Condition=\"" + anyAssembly + "\">\n";
 				content += "      <HintPath>" + portableAssembly + "</HintPath>\n";
 				content += "      <HintPath Condition=\"Exists('" + prebuiltAssembly + "')\">" + prebuiltAssembly + "</HintPath>\n";
+				for (const std::string& fallback : fallbackAssemblies)
+					content += "      <HintPath Condition=\"Exists('" + fallback + "')\">" + fallback + "</HintPath>\n";
 				content += "      <HintPath Condition=\"Exists('" + workspaceAssembly + "')\">"
 					+ workspaceAssembly + "</HintPath>\n";
 				content += "      <Private>true</Private>\n";
@@ -677,18 +696,23 @@ namespace Funke {
 			return result;
 		}
 
-		project.Packages.erase(it);
-		project.Save();
+		const std::string removed = *it;
+		const auto next = project.Packages.erase(it);
+		if (!project.Save()) {
+			project.Packages.insert(next, removed);
+			result.Message = "Could not save project.json. The package was not removed.";
+			return result;
+		}
 
 		RegeneratePackageReferences(project);
 
 		// Delete any Pkg.<Name>.dll / .pdb / .deps.json / .runtimeconfig.json copies
 		// that dotnet build placed in the user project's bin tree. Without this, stale
 		// bytes linger and confuse future loads.
-		DeletePackageBinArtifacts(project, packageName);
+		DeletePackageBinArtifacts(project, removed);
 
 		result.Success = true;
-		result.Message = "Removed '" + packageName + "' from project '" + project.Name + "'";
+		result.Message = "Removed '" + removed + "' from project '" + project.Name + "'";
 		FNK_INFO_TAG("FunkePackages", "{}", result.Message);
 		return result;
 	}

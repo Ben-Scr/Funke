@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include <functional>
+#include <filesystem>
 #include <string>
 
 namespace Funke {
@@ -9,6 +10,7 @@ namespace Funke {
 	struct FunkeProject;
 
 	namespace ExternalEditorDetail {
+		std::filesystem::path EngineSourceRoot();
 		// Native scripts retain their intended solution while CMake is still generating it.
 		std::string ResolveProjectContext(const FunkeProject* project, const std::string& filePath);
 

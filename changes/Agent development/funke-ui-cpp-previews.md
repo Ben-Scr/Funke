@@ -1,0 +1,1 @@
+- Preview Funke.UI C++ widgets and kit controls with `scripts/dev/Preview-UI.ps1`. Run with `-List` to see the samples. [Preview guide](packages/Funke.UI/README.md#c-widget-previews)

@@ -364,7 +364,8 @@ namespace Funke {
 	}
 
 	bool SavePrefabSourceTransactionally(Scene& sourceScene, EntityHandle sourceRoot,
-		const std::string& prefabPath, std::string_view logTag) {
+		const std::string& prefabPath, std::string_view logTag, size_t* outRefreshedCount) {
+		if (outRefreshedCount) *outRefreshedCount = 0;
 		if (sourceRoot == entt::null || !sourceScene.IsValid(sourceRoot) || prefabPath.empty()) {
 			return false;
 		}
@@ -405,7 +406,7 @@ namespace Funke {
 				PrefabTemplateCache::Get().Invalidate(prefabGuid); return true;
 			};
 			const bool saved = Application::GetIsPlaying() ? publish() : PropagatePrefabSource(prefabGuid, prefabPath,
-				previousSource, previousFormat, publish, logTag, nullptr, &variant->PreviousSource);
+				previousSource, previousFormat, publish, logTag, outRefreshedCount, &variant->PreviousSource);
 			if (saved) SceneSerializer::ResolvePrefabSource(prefabGuid, variant->PreviousSource);
 			return saved;
 		}
@@ -416,7 +417,7 @@ namespace Funke {
 		}
 		return PropagatePrefabSource(prefabGuid, prefabPath, previousSource, previousFormat,
 			[&]() { return SceneSerializer::SaveEntityToFile(sourceScene, sourceRoot, prefabPath); },
-			logTag, nullptr);
+			logTag, outRefreshedCount);
 	}
 
 	bool RefreshPrefabInstancesFromDisk(const std::string& prefabPath, const Json::Value& previousSource,

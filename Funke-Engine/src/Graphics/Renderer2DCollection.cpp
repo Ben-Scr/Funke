@@ -167,7 +167,7 @@ namespace Funke {
 				cache.Quad.Size,
 				transform.Rotation,
 				sprite.Color,
-				sprite.TextureHandle,
+				sprite.GetRenderTexture(),
 				sprite.SortingOrder,
 				sprite.SortingLayer,
 				drawIndex);

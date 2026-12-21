@@ -319,13 +319,21 @@ namespace Funke {
 
 	void NativeScriptHost::LoadLinkedScripts()
 	{
+		LoadLinkedScripts(NativeScriptRegistry::Create,
+			[](NativeScript* script) { delete script; },
+			[](const char* name) { return NativeScriptRegistry::Has(name) ? 1 : 0; },
+			NativeScriptRegistry::NameAt);
+	}
+
+	void NativeScriptHost::LoadLinkedScripts(CreateFn create, DestroyFn destroy, HasFn has, NameFn name)
+	{
 		if (m_CallbackDepth || m_DestroyingAll) return;
 		UnloadDLL();
 		g_EngineAPI = &s_EngineAPI;
-		m_CreateFn = NativeScriptRegistry::Create;
-		m_HasFn = [](const char* name) { return NativeScriptRegistry::Has(name) ? 1 : 0; };
-		m_DestroyFn = [](NativeScript* script) { delete script; };
-		m_NameFn = NativeScriptRegistry::NameAt;
+		m_CreateFn = create;
+		m_HasFn = has;
+		m_DestroyFn = destroy;
+		m_NameFn = name;
 		m_DllPath.clear();
 		++m_LoadGeneration;
 		if (this == &ScriptSystem::GetNativeHost()) ScriptSystemInternal::RestoreNativeObjects();

@@ -1,0 +1,1 @@
+- Large Funke.UI text is sharp: labels use a font atlas baked near their drawn size (up to 192 px) instead of scaling up the default bake.

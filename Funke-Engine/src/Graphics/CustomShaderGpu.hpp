@@ -68,6 +68,8 @@ namespace Funke {
 			std::vector<uint8_t> Bytes;
 			std::vector<WGPUTextureView> Views;
 			std::vector<WGPUSampler> Samplers;
+			// Storage texture views and buffers, by storage slot.
+			std::vector<const void*> Storage;
 			std::chrono::steady_clock::time_point LastUsed{};
 		};
 		struct TextureEntry {
@@ -87,6 +89,9 @@ namespace Funke {
 		std::vector<uint8_t> m_Scratch;
 		uint32_t m_DestroyToken = 0;
 		std::string m_Label;
+		// Repeat-wrapped samplers for storage textures: linear for rgba16float, nearest for the unfilterable 32-bit formats.
+		wgpu::Sampler m_StorageLinearSampler;
+		wgpu::Sampler m_StorageNearestSampler;
 		bool m_SceneSamplers = true;
 	};
 

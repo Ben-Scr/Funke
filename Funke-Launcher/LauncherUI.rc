@@ -1,0 +1,5 @@
+#define FNK_FILE_DESCRIPTION "Funke UI"
+#define FNK_INTERNAL_NAME "Pkg.Funke.UI.Native"
+#define FNK_ORIGINAL_FILENAME "Pkg.Funke.UI.Native.dll"
+#define FNK_FILE_TYPE VFT_DLL
+#include "../Funke-Engine/src/Core/VersionResource.rcinc"

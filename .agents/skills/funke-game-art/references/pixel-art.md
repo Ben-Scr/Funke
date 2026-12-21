@@ -79,7 +79,7 @@ frame = pk.from_grid(IDLE_0, LEGEND, pal)
 "Animator": { "clipAsset": "7300000000000000002" }
 ```
 - `pixelsPerUnit` = art px per tile × upscale (16 px tiles saved 4× → 64). The slice then keeps its native size and sits on its pivot, with `Transform2D` scale 1. Flip with `flipX` (it mirrors around the pivot) instead of drawing left-facing frames.
-- `clipAsset` points to the GUID of a looping `.anim` clip whose `SpriteRenderer.Texture` track has discrete keys `"<textureGuid>|slice|slime_idle_0"`, `"<textureGuid>|slice|slime_idle_1"`, etc. For idle/run/jump/hurt, assign an `.animctrl` through `controllerAsset` and use parameters to switch clips (`funke-make-a-game` → `scene-json.md` → Animation).
+- `clipAsset` points to the GUID of a looping `.anim` clip whose `SpriteRenderer.Texture` track has discrete keys `"<textureGuid>|slice|slime_idle_0"`, `"<textureGuid>|slice|slime_idle_1"`, etc. For idle/run/jump/hurt, assign an `.animctrl` through `controllerAsset` and use parameters to switch clips (`funke-make-a-game` → `scene-json-components.md` → Animation).
 - Frame counts and timing: idle 2–4 frames at 4–6 fps, walk/run 4–8 at 10–12 fps, attack anticipation (1–2 frames held) → strike (1 frame) → recovery, hurt = 1 white-flash frame + knockback, death 4–6 frames or a particle burst.
 - Camera: `orthoSize = screenHeight / (2 · tilePx · k)`. See `funke-make-a-game` → `references/2d-games.md` for the pixel camera script and position rounding.
 - `project.json` `graphics`: keep `antiAliasing` Off or MSAA (FXAA blurs pixel art). For a deliberately low-res world use `renderScale` 0.5 + `upscaleFilter` Point; the UI stays at full resolution. `PostProcessing2D.pixelated` fakes a low-res look but doesn't replace real pixel art.

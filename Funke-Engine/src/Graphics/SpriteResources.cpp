@@ -40,7 +40,8 @@ namespace Funke::WebGPUSpriteResources {
 		uint32_t MakePipelineKey(wgpu::TextureFormat fmt, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount, bool surface) {
 			return (static_cast<uint32_t>(fmt) << 8) | (surface ? 128u : 0u) | (sampleCount << 3) | (depthTest ? 4u : 0u)
 				| (hasDepth ? 1u : 0u)
-				| (mode == SpritePipelineMode::Wireframe ? 2u : 0u);
+				| (mode == SpritePipelineMode::Wireframe ? 2u : 0u)
+				| (static_cast<uint32_t>(mode) << 28);
 		}
 
 		struct Resources {
@@ -188,6 +189,25 @@ namespace Funke::WebGPUSpriteResources {
 			blend.alpha.dstFactor = wgpu::BlendFactor::OneMinusSrcAlpha;
 			blend.alpha.operation = wgpu::BlendOperation::Add;
 
+			// Blend modes take premultiplied color (fs_premul): add, multiply (dst * src) and screen (1 - (1-src)(1-dst)).
+			const bool premul = mode == SpritePipelineMode::Additive || mode == SpritePipelineMode::Multiply || mode == SpritePipelineMode::Screen
+				|| mode == SpritePipelineMode::Lighten;
+			if (mode == SpritePipelineMode::Additive) {
+				blend.color = { wgpu::BlendOperation::Add, wgpu::BlendFactor::One, wgpu::BlendFactor::One };
+				blend.alpha = { wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One };
+			} else if (mode == SpritePipelineMode::Multiply) {
+				blend.color = { wgpu::BlendOperation::Add, wgpu::BlendFactor::Dst, wgpu::BlendFactor::OneMinusSrcAlpha };
+				blend.alpha = { wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One };
+			} else if (mode == SpritePipelineMode::Screen) {
+				blend.color = { wgpu::BlendOperation::Add, wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrc };
+				blend.alpha = { wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One };
+			} else if (mode == SpritePipelineMode::Darken || mode == SpritePipelineMode::Lighten) {
+				// Min and max ignore the factors: darken takes white where transparent (fs_darken), lighten black.
+				blend.color = { mode == SpritePipelineMode::Darken ? wgpu::BlendOperation::Min : wgpu::BlendOperation::Max,
+					wgpu::BlendFactor::One, wgpu::BlendFactor::One };
+				blend.alpha = { wgpu::BlendOperation::Add, wgpu::BlendFactor::Zero, wgpu::BlendFactor::One };
+			}
+
 			wgpu::ColorTargetState colorTarget{};
 			colorTarget.format    = colorFormat;
 			// Wireframe MUST use nullptr blend: a forced (0,0,0,1) line blended against the filled pass would mask out nearby sprites via dst*0.
@@ -197,7 +217,8 @@ namespace Funke::WebGPUSpriteResources {
 			// fs_wire_main returns solid opaque black; mutating the shared instance buffer at submit time aliased filled-pass data and rendered entire sprites black.
 			wgpu::FragmentState fragState{};
 			fragState.module        = module;
-			fragState.entryPoint    = mode == SpritePipelineMode::Wireframe ? "fs_wire_main" : "fs_main";
+			fragState.entryPoint    = mode == SpritePipelineMode::Wireframe ? "fs_wire_main" : premul ? "fs_premul"
+				: mode == SpritePipelineMode::Darken ? "fs_darken" : "fs_main";
 			fragState.targetCount   = 1;
 			fragState.targets       = &colorTarget;
 			wgpu::ColorTargetState surfaceTargets[3];

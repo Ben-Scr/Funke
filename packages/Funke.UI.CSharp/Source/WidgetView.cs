@@ -12,6 +12,14 @@ public abstract class WidgetView : IDisposable
     protected WidgetView(WidgetCanvas canvas) => Canvas = canvas;
     public WidgetCanvas Canvas { get; }
 
+    /// <summary>The sheet every ready-made control in this view restyles its parts with, unless it has its own
+    /// (<see cref="WidgetTree.Styles"/>). Setting it rebuilds the view.</summary>
+    public StyleSheet? Styles
+    {
+        get => tree.Styles;
+        set { if (tree.Styles == value) return; tree.Styles = value; dirty = true; }
+    }
+
     protected abstract void Build(WidgetTree widgets);
     protected virtual void OnEvent(WidgetEvent input) { }
 

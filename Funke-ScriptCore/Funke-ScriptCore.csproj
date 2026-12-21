@@ -116,6 +116,9 @@
     <Compile Include="Source\Funke\Core\DeepLinks.cs" />
     <Compile Include="Source\Funke\Core\DevConsole.cs" />
     <Compile Include="Source\Funke\Core\Engine.cs" />
+    <Compile Include="Source\Funke\Core\FileDialog.cs" />
+    <Compile Include="Source\Funke\Core\FileDocuments.cs" />
+    <Compile Include="Source\Funke\Core\FileDrop.cs" />
     <Compile Include="Source\Funke\Core\FilePicker.cs" />
     <Compile Include="Source\Funke\Core\GeoLocation.cs" />
     <Compile Include="Source\Funke\Core\GlobalUsings.cs" />
@@ -142,6 +145,8 @@
     <Compile Include="Source\Funke\Editor\EditorGUI.cs" />
     <Compile Include="Source\Funke\Editor\EditorWindow.cs" />
     <Compile Include="Source\Funke\Graphics\CameraOutput.cs" />
+    <Compile Include="Source\Funke\Graphics\CameraTexture.cs" />
+    <Compile Include="Source\Funke\Graphics\ComputeShader.cs" />
     <Compile Include="Source\Funke\Graphics\Font.cs" />
     <Compile Include="Source\Funke\Graphics\Gizmo.cs" />
     <Compile Include="Source\Funke\Graphics\Material.cs" />

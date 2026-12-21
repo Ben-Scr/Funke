@@ -7,9 +7,23 @@ description: "Create or extend a 2D or 3D Funke game. Covers game briefs, projec
 
 Author 2D and 3D Funke games through the same scenes, prefabs, Data Assets and C# scripts the Editor reads.
 
+## Tiny game? Take the short path
+
+A one-screen arcade game, a toy or a prototype (one gameplay scene, no level progression, up to about eight scripts) needs a fraction of this skill. The house rules below still apply in full; only the reading and the paperwork shrink.
+
+1. Read this file down to *Workflow*, then only:
+   - [scene-json.md](references/scene-json.md) (file layout, entities, scripts, prefabs, minimal scene) and from [scene-json-components.md](references/scene-json-components.md) just the sections the scene uses;
+   - [data-driven.md](references/data-driven.md) → *Declaring a type*, *The file*, *Curves*, when the game has tuning values;
+   - [testing.md](references/testing.md) → *Preferred automated core-loop check*, *Input scripts*, *Dev commands*, *Logs*.
+   That is about 500 lines. Open anything else only when the game needs it (3D, levels, UI kits, art pipeline).
+2. Pre-production: a ten-line `Design/GameBrief.md` (goal, controls, score or lose condition, restart, 3–5 palette colours, out of scope). Skip the design-language document and the style sample unless the user asks; show a screenshot instead.
+3. Look names up with `funke api show <Type>` / `funke api search <word>` before writing them; it is faster than a compile round-trip.
+4. Skip the templates that belong to bigger games (level select, level progress, scene flow); `GameSettings` and `GameCommands` are still worth copying.
+5. Workflow steps 2, 3, 5, 6 and 8 as below; step 9 hand-off stays complete, including the play-test checklist.
+
 ## 0. Pre-production (every new game)
 
-For a new game, follow [pre-production](references/pre-production.md) to agree on the brief, design language, palette and style sample. Respect decisions the user already made or delegated. For an existing game, use its current design documents.
+For a new game, follow [pre-production](references/pre-production.md) to agree on the brief, design language, palette and style sample (tiny games: the short path above). Respect decisions the user already made or delegated. For an existing game, use its current design documents.
 
 ## House rules
 
@@ -27,7 +41,7 @@ Choose the built-in API or package for the feature being implemented.
 | Need | Use |
 |---|---|
 | Enemy/item/tower/wave/level tables, balancing values, shop offers, dialogue | **Data Assets** (`DataAsset` + `.dataasset`, `List<PlainClass>` for spawn groups, catalogs) → `references/data-driven.md` |
-| Curves (difficulty, falloff, jump arc) | `Graph` field, `Curve.Evaluate(t)` (curve editor in the Inspector) |
+| Curves (difficulty, falloff, jump arc) | `Graph` field, `Curve.Evaluate(t)` (curve editor in the Inspector); a new `Graph` is a 0 → 1 ramp, `Graph.Constant(1f)` a flat multiplier |
 | Repeated or spawned entities | prefab + `Instantiate(prefab, pos)`; variants: a `.prefab` with `"PrefabRef"` + `Overrides` |
 | Settings, unlocks, best times | `PlayerPrefs` (small values), `SaveData.Save<T>(slot, obj)` / `TryLoad<T>` (whole objects) |
 | Several languages | `Assets/Localization/<lang>.json` + `LocalizedText` component + `Localization.Get/Format/SetLanguage` |
@@ -96,7 +110,7 @@ Write the `DataAsset` classes (`Assets/Scripts/Data/`) and one `.dataasset` per 
 Follow [game art](../funke-game-art/SKILL.md) for palette-driven generators, stable GUIDs, filtering and final-size inspection. Replace greybox placeholders before delivery. Use WAV, MP3, Ogg Vorbis or FLAC for audio. See [asset metadata](references/assets-and-meta.md) for GUIDs and built-ins.
 
 ### 5. Prefabs, then scenes (JSON)
-Write anything that appears more than once, or is spawned, as a prefab first, then the scenes that place prefab instances. Schema, every component's keys and pitfalls: **`references/scene-json.md`**. Read it before the first file. Key rules: unique decimal-string `uuid`s; `parentUuid` is a string; world entities get `Transform2D` or `Transform3D`, UI entities `RectTransform2D` (never both); 2D rotation in radians, 3D in degrees; collider `layer` non-zero; `OnCollisionEnter2D` needs `registerContacts: true`.
+Write anything that appears more than once, or is spawned, as a prefab first, then the scenes that place prefab instances. Schema and pitfalls: **`references/scene-json.md`**, every component's keys: **`references/scene-json-components.md`**. Read the first before the first file. Key rules: unique decimal-string `uuid`s; `parentUuid` is a string; world entities get `Transform2D` or `Transform3D`, UI entities `RectTransform2D` (never both); 2D rotation in radians, 3D in degrees; collider `layer` non-zero; `OnCollisionEnter2D` needs `registerContacts: true`.
 
 More than a handful of placed objects (every 3D level, tile levels, generated UI): write generators in `Tools/` and re-run them instead of patching JSON. See *Generators* below. The Editor's prefab buttons are commands: `funke prefab create|apply|revert|unpack|list`.
 
@@ -165,7 +179,8 @@ Copy only the templates the project needs. Adapt their names and behavior to the
 |---|---|
 | Brief, palette, design language, style sample | `references/pre-production.md` |
 | Data Assets: types, files, catalogs, waves, levels, balancing | `references/data-driven.md` |
-| Scene / prefab JSON schema, every component's keys | `references/scene-json.md` |
+| Scene / prefab JSON schema, scripts, prefabs | `references/scene-json.md` |
+| Every built-in component's JSON keys and defaults | `references/scene-json-components.md` |
 | Script architecture, lifecycle, singletons, static events, custom components | `references/architecture.md` |
 | Object composition, prefabs vs copies, effects as components, maintainable generators, extension test | `funke-game-structure` |
 | What a component does, its settings, recipes and mistakes | `funke-components-guide` |

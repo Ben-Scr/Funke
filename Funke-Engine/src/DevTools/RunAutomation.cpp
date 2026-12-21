@@ -311,6 +311,34 @@ namespace Funke {
 				SDL_PushEvent(&event);
 				break;
 			}
+			case Kind::Drop: {
+				// The same events SDL sends for an OS drag; the strings live in g_QueuedText until PollEvents reads them.
+				const Vec2 pixels = ToWindowPixels(window, step.Position);
+				auto push = [&](SDL_EventType type, const char* data) {
+					SDL_Event event{};
+					event.type = type;
+					event.drop.timestamp = SDL_GetTicksNS();
+					event.drop.windowID = SDL_GetWindowID(window);
+					event.drop.x = pixels.x;
+					event.drop.y = pixels.y;
+					event.drop.data = data;
+					SDL_PushEvent(&event);
+				};
+				if (step.Code == 2) { push(SDL_EVENT_DROP_COMPLETE, nullptr); break; }
+				push(SDL_EVENT_DROP_BEGIN, nullptr);
+				push(SDL_EVENT_DROP_POSITION, nullptr);
+				if (step.Code == 1) break;
+				size_t start = 0;
+				while (start < step.Text.size()) {
+					size_t end = step.Text.find('\n', start);
+					if (end == std::string::npos) end = step.Text.size();
+					g_QueuedText.push_back(step.Text.substr(start, end - start));
+					push(SDL_EVENT_DROP_FILE, g_QueuedText.back().c_str());
+					start = end + 1;
+				}
+				push(SDL_EVENT_DROP_COMPLETE, nullptr);
+				break;
+			}
 			case Kind::GamepadConnect:
 				if (Window::ConnectAutomationGamepad(static_cast<int>(step.Finger)) < 0) FNK_CORE_ERROR_TAG("Automation", "Synthetic gamepad connection failed");
 				break;
@@ -623,6 +651,27 @@ namespace Funke {
 					return false;
 				}
 			}
+			else if (const Json::Value* drop = entry.FindMember("drop")) {
+				step.Type = Step::Kind::Drop;
+				if (!ReadPosition(*drop, step.Position) || step.Position.x < 0 || step.Position.x > 1 || step.Position.y < 0 || step.Position.y > 1) {
+					outError = where + "'drop' must be [x, y] in 0..1 of the window";
+					return false;
+				}
+				const std::string action = StringHelper::ToLower(entry.FindMember("action") ? entry.FindMember("action")->AsStringOr() : std::string("drop"));
+				step.Code = action == "drop" ? 0 : action == "hover" ? 1 : action == "leave" ? 2 : -1;
+				const Json::Value* files = entry.FindMember("files");
+				if (files && files->IsArray()) {
+					for (const Json::Value& file : files->GetArray()) {
+						const std::string path = file.AsStringOr();
+						if (path.empty() || path.find('\n') != std::string::npos || !ValidText(path)) { step.Code = -1; break; }
+						step.Text += (step.Text.empty() ? "" : "\n") + path;
+					}
+				}
+				if (step.Code < 0 || (step.Code == 0 && step.Text.empty())) {
+					outError = where + "a drop needs 'files' (an array of paths) and 'action' drop, hover or leave";
+					return false;
+				}
+			}
 			else if (const Json::Value* command = entry.FindMember("command")) {
 				step.Type = Step::Kind::Command;
 				step.Text = command->AsStringOr();
@@ -639,7 +688,7 @@ namespace Funke {
 				step.Type = Step::Kind::Quit;
 			}
 			else {
-				outError = where + "needs key, mouse, button, touch, scroll, text, preedit, gamepad, command, screenshot, log or quit";
+				outError = where + "needs key, mouse, button, touch, scroll, text, preedit, gamepad, drop, command, screenshot, log or quit";
 				return false;
 			}
 			out.Steps.push_back(std::move(step));

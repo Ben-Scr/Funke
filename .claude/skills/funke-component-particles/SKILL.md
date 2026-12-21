@@ -17,7 +17,7 @@ Funke has two particle components. Both simulate on the CPU and draw camera-faci
 | Sorting | `sortLayer`/`sortOrder` together with sprites | drawn after all meshes, without writing depth |
 | Extras | | `drag`, `lit`, `softFadeDistance`, stretched billboards, mesh particles |
 
-Exact JSON keys: `funke schema scene` (the `ParticleSystem2D`/`ParticleSystem3D` entries), or `Skills/funke/game/funke-make-a-game/references/scene-json.md`.
+Exact JSON keys: `funke schema scene` (the `ParticleSystem2D`/`ParticleSystem3D` entries), or `Skills/funke/game/funke-make-a-game/references/scene-json-components.md`.
 
 ## When to use which
 

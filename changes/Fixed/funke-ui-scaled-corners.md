@@ -1,0 +1,1 @@
+- A Funke.UI widget scaled by its pose (`Animate` with `Scale`) kept its unscaled corner radius, so a grown round knob became a rounded square; corners now scale with it.

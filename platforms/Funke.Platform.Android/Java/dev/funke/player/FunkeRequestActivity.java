@@ -18,6 +18,9 @@ public final class FunkeRequestActivity extends Activity {
     static final String EXTRA_KIND = "dev.funke.request.kind";
     static final String KIND_PICK = "pick";
     static final String KIND_PHOTO = "photo";
+    static final String KIND_SAVE = "save";
+    static final String KIND_CREATE = "create";
+    static final String KIND_FOLDER = "folder";
 
     private static final int REQUEST = 1;
 

@@ -66,7 +66,7 @@ Every effect has anticipation, impact and decay, an owner, and a budget. It read
 
 ## In Funke
 
-- `ParticleSystem2D` and `ParticleSystem3D`, with `Emit(n)` for bursts from script. Keys in `funke-make-a-game` → `references/scene-json.md`; 3D particle notes in `references/3d-games.md`. Particle counts follow the graphics quality settings (`Github-Docs/Documentation/Engine-Core/Graphics-Settings.md`).
+- `ParticleSystem2D` and `ParticleSystem3D`, with `Emit(n)` for bursts from script. Keys in `funke-make-a-game` → `references/scene-json-components.md`; 3D particle notes in `references/3d-games.md`. Particle counts follow the graphics quality settings (`Github-Docs/Documentation/Engine-Core/Graphics-Settings.md`).
 - Spawned effects are prefabs: `Instantiate(prefab, pos)` and `Entity.Destroy(delay)` set to the drain time, or a small pool script.
 - Shake, punch and flashes: `Funke.Tween`. Timed layers: coroutines (`await new WaitForSeconds(…)`).
 - Funke has no decal projector component. Paint marks into the texture, use a dedicated mesh with a slight offset tested at near and far distance, or use a sprite on its own sorting layer in 2D.

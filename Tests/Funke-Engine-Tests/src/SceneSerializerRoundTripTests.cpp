@@ -1170,6 +1170,41 @@ TEST_CASE("Camera3D post processing round-trips and resets to enabled") {
     CHECK(src.GetComponent<Camera3DComponent>().PostProcessingEnabled);
 }
 
+TEST_CASE("Camera3D environment lighting round-trips and is omitted while default") {
+    auto scene = Scene::CreateDetachedScene("Camera3D Environment");
+    Entity src = scene->CreateEmptyEntity();
+    auto& camera = src.AddComponent<Camera3DComponent>();
+    const Json::Value defaults = SceneSerializer::SerializeComponent(*scene, src.GetHandle(), "Camera3D");
+    for (const char* key : { "environmentLighting", "environmentMap", "environmentIntensity", "environmentRotation",
+        "environmentRefreshInterval" }) {
+        CHECK(defaults.FindMember(key) == nullptr);
+    }
+    camera.EnvironmentLighting = true;
+    camera.EnvironmentMap = 9300000000000000001ULL;
+    camera.EnvironmentIntensity = 2.5f;
+    camera.EnvironmentRotation = 90.0f;
+    camera.EnvironmentRefreshInterval = 0.5f;
+
+    const Json::Value full = SceneSerializer::SerializeEntityFull(*scene, src.GetHandle());
+    const EntityHandle clone = SceneSerializer::DeserializeEntityFromValue(*scene, full);
+    REQUIRE(clone != entt::null);
+    const auto& cloned = scene->GetComponent<Camera3DComponent>(clone);
+    CHECK(cloned.EnvironmentLighting);
+    CHECK(cloned.EnvironmentMap == 9300000000000000001ULL);
+    CHECK(cloned.EnvironmentIntensity == doctest::Approx(2.5f));
+    CHECK(cloned.EnvironmentRotation == doctest::Approx(90.0f));
+    CHECK(cloned.EnvironmentRefreshInterval == doctest::Approx(0.5f));
+
+    Entity dst = scene->CreateEmptyEntity();
+    const Json::Value component = SceneSerializer::SerializeComponent(*scene, src.GetHandle(), "Camera3D");
+    REQUIRE(SceneSerializer::DeserializeComponent(*scene, dst.GetHandle(), "Camera3D", component));
+    CHECK(dst.GetComponent<Camera3DComponent>().EnvironmentMap == 9300000000000000001ULL);
+    REQUIRE(SceneSerializer::ResetComponent(*scene, dst.GetHandle(), "Camera3D"));
+    CHECK_FALSE(dst.GetComponent<Camera3DComponent>().EnvironmentLighting);
+    CHECK(dst.GetComponent<Camera3DComponent>().EnvironmentMap == 0);
+    CHECK(dst.GetComponent<Camera3DComponent>().EnvironmentIntensity == doctest::Approx(1.0f));
+}
+
 TEST_CASE("Physics modules retain inactive collider and joint data across entity and component round trips") {
 	struct Restore { ~Restore() { EngineModules::ActivateAllCompiled(); } } restore;
 	EngineModules::ActivateAllCompiled();

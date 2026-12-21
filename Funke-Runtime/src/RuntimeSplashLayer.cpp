@@ -1,4 +1,6 @@
 #include "RuntimeSplashLayer.hpp"
+#include <algorithm>
+#include <chrono>
 #include "RuntimeImGuiHost.hpp"
 
 #include "Collections/Color.hpp"
@@ -83,8 +85,13 @@ namespace Funke {
 
 	void RuntimeSplashLayer::OnUpdate(Application& app, float /*dt*/) {
 		if (m_RequestPop) return;
-		// Use unscaled dt — splash timing should not respond to Time.timeScale.
-		m_Elapsed += Time::GetDeltaTimeUnscaled();
+		// Use unscaled dt — splash timing should not respond to Time.timeScale. Frames of 250 ms or more get a zero
+		// delta from the engine; on a device or tab that slow every frame would, and the splash would never end, so
+		// those count by real time (up to half a second each).
+		const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+		const float dt = Time::GetDeltaTimeUnscaled();
+		m_Elapsed += dt > 0.0f || m_LastTick < 0.0 ? dt : float(std::min(now - m_LastTick, 0.5));
+		m_LastTick = now;
 
 		const float total = m_FadeIn + m_Hold + m_FadeOut;
 		if (m_Elapsed >= total) {

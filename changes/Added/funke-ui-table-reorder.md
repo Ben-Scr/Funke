@@ -1,0 +1,1 @@
+- Funke.UI `DataTable` rows can be dragged to a new place (`Reorderable`): the rows in between slide aside while dragging and the drop moves the item (`RowMoved`).

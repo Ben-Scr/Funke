@@ -46,6 +46,9 @@
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #endif
 #include "Components/Graphics/TextRendererComponent.hpp"
+#include "Components/Graphics/VideoPlayerComponent.hpp"
+#include "Video/VideoPlayerSystem.hpp"
+#include "Video/VideoPlayers.hpp"
 #include "Components/UI/UI.hpp"
 
 #include "Graphics/DefaultTexture.hpp"

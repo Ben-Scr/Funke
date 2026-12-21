@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 78;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 82;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1509,6 +1509,35 @@ namespace Funke {
 		uint32_t (*Input_GetGamepadInstanceId)(int gamepadIndex);
 		int (*Input_GetGamepadDeviceStringBuffer)(int gamepadIndex, int field, char* outBuffer, int capacity);
 		uint32_t (*Input_GetGamepadVendorProduct)(int gamepadIndex);
+		// values: quality (AmbientOcclusionQualityLevel), radius, intensity, then indirect diffuse quality
+		// (IndirectDiffuseQualityLevel), intensity, radius; count 3 or 6.
+		void (*RenderSettings_GetAmbientOcclusion)(float* values, int count);
+		int (*RenderSettings_ApplyAmbientOcclusion)(const float* values, int count);
+		// GPU compute (ComputeShader.hpp). RenderTexture format: 0 R32Float, 1 RGBA16Float, 2 RGBA32Float; property
+		// types are ShaderPropertyType values; resource = texture GUID, RenderTexture or ComputeBuffer id; kernel null = first.
+		uint64_t (*RenderTexture_Create)(int width, int height, int format);
+		int (*RenderTexture_GetInfo)(uint64_t id, int* width, int* height, int* format);
+		uint64_t (*ComputeBuffer_Create)(int count, int stride);
+		int (*ComputeBuffer_SetData)(uint64_t id, const void* data, int64_t bytes, int64_t byteOffset);
+		void (*Compute_DestroyResource)(uint64_t id);
+		uint64_t (*ComputeShader_Create)(uint64_t shaderGuid);
+		void (*ComputeShader_Destroy)(uint64_t instance);
+		int (*ComputeShader_SetProperty)(uint64_t instance, const char* name, int type, const float* values, uint64_t resource);
+		int (*ComputeShader_Dispatch)(uint64_t instance, const char* kernel, int x, int y, int z);
+		int (*ComputeShader_GetKernelSize)(uint64_t instance, const char* kernel, int* size);
+		// Camera textures (CameraTextures.hpp). op 0 info (values: width, height, mode, acquired, render count),
+		// 1 acquire (values: width, height, mode), 2 render once, 3 release, 4 view point (values: u, v in; 2 or 6 out).
+		int (*Camera_ExchangeTexture)(uint64_t entityID, int dimension, int op, float* values, int count, uint64_t* texture);
+		// OS file dialogs and file drops (ScriptBindingsFiles.cpp). kind: 0 open, 1 save, 2 folder; filters "Name|png;jpg"
+		// lines; Poll returns the newline-separated paths' byte length and the FileDialog::Status.
+		int (*FileDialog_IsSupported)(int kind);
+		uint64_t (*FileDialog_Show)(int kind, const char* filters, const char* defaultPath, const char* title, int multiple);
+		int (*FileDialog_Poll)(uint64_t id, int* status, char* outBuffer, int capacity);
+		void (*FileDialog_Release)(uint64_t id);
+		int (*FileDialog_Download)(const char* fileName, const uint8_t* data, int size, const char* mimeType);
+		int (*FileDrop_GetHover)(float* x, float* y);
+		uint64_t (*FileDrop_GetLatestSerial)();
+		int (*FileDrop_Get)(uint64_t serial, float* x, float* y, int* flags, char* outBuffer, int capacity);
 
 	};
 

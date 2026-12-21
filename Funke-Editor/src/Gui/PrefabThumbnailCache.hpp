@@ -1,5 +1,5 @@
 #pragma once
-#include "Graphics/Framebuffer.hpp"
+#include "Gui/ThumbnailImage.hpp"
 #include "Serialization/FileStamp.hpp"
 
 #include <cstdint>
@@ -20,13 +20,13 @@ namespace Funke {
 		static constexpr int k_Resolution = 256;
 		static constexpr size_t k_MaxEntries = 64;
 
-		PrefabThumbnailCache();
+		explicit PrefabThumbnailCache(ThumbnailOutput output = ThumbnailOutput::TextureView);
 		~PrefabThumbnailCache();
 
 		PrefabThumbnailCache(const PrefabThumbnailCache&) = delete;
 		PrefabThumbnailCache& operator=(const PrefabThumbnailCache&) = delete;
 
-		// WGPUTextureView for ImGui::Image (top row first, no UV flip); 0 while loading or when the prefab draws nothing.
+		// Top row first. Zero while loading or when the prefab draws nothing.
 		uint64_t GetThumbnail(const std::string& absolutePath);
 
 		// Once per frame before the tiles draw: renders at most one prefab, picked from last frame's requests.
@@ -39,8 +39,7 @@ namespace Funke {
 
 	private:
 		struct Entry {
-			Framebuffer Preview;
-			bool HasPreview = false;
+			ThumbnailImage Preview;
 			bool NeedsRender = true;
 			FileStamp Stamp;
 			uint64_t LastStampCheckFrame = 0;
@@ -56,6 +55,7 @@ namespace Funke {
 		void StepPendingRender();
 		void EnforceCapacity();
 
+		const ThumbnailOutput m_Output;
 		std::unordered_map<std::string, Entry> m_Entries;
 		std::list<std::string> m_LRU;
 		std::vector<std::string> m_Requests;

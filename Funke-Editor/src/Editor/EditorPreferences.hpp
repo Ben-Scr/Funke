@@ -145,6 +145,12 @@ namespace Funke {
 		static bool GetExitPlayModeOnRecompilation();
 		static void SetExitPlayModeOnRecompilation(bool value);
 
+		// Height of every Log row in text lines; longer messages wrap up to it and end in an ellipsis.
+		static constexpr int k_DefaultLogMessageLines = 2;
+		static constexpr int k_MaxLogMessageLines = 10;
+		static int GetLogMessageLines();
+		static void SetLogMessageLines(int lines);
+
 		static bool GetAutoSaveScenes();
 		static void SetAutoSaveScenes(bool value);
 		static float GetAutoSaveIntervalSeconds();

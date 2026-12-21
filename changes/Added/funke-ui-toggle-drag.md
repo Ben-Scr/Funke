@@ -1,0 +1,1 @@
+- Funke.UI toggles can be switched by dragging their knob sideways, with mouse or finger; on release the toggle settles on the nearer side. A tap still flips it.

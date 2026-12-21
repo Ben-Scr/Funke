@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 24,
+  "fields": [
+    {
+      "path": "ResolutionScale",
+      "type": "f32",
+      "offset": 0,
+      "size": 4
+    },
+    {
+      "path": "ClipOffset",
+      "type": "f32",
+      "offset": 4,
+      "size": 4
+    },
+    {
+      "path": "LayerMask",
+      "type": "u64",
+      "offset": 8,
+      "size": 8
+    },
+    {
+      "path": "IncludeParticles",
+      "type": "bool",
+      "offset": 16,
+      "size": 1
+    }
+  ]
+}

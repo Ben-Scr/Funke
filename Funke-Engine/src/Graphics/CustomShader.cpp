@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Graphics/CustomShader.hpp"
+#include "Graphics/ComputeShader.hpp"
 #include "Graphics/SceneSurface2D.hpp"
 #include "Graphics/Shaders/MaskSliceWGSL.hpp"
 #include "Utils/CharConv.hpp"
@@ -64,6 +65,9 @@ struct FnkFrame {
 	shadowMatrices: array<mat4x4<f32>, 4>,
 	cascadeRects: array<vec4<f32>, 4>,
 	cascadeParams: array<vec4<f32>, 4>,
+	ambientOcclusion: vec4<f32>,
+	ambientOcclusionViewport: vec4<f32>,
+	indirectDiffuse: vec4<f32>,
 };
 
 struct FnkLight {
@@ -90,6 +94,18 @@ struct FnkLocalShadows {
 @group(0) @binding(3) var fnk_shadowSampler: sampler_comparison;
 @group(0) @binding(4) var<uniform> fnk_localShadows: FnkLocalShadows;
 @group(0) @binding(5) var fnk_localShadowMap: texture_depth_2d;
+@group(0) @binding(6) var fnk_ambientOcclusionMap: texture_2d<f32>;
+
+struct FnkEnvironment {
+	params: vec4<f32>,
+	rotation: vec4<f32>,
+};
+
+@group(0) @binding(7) var fnk_environmentSpecularMap: texture_cube<f32>;
+@group(0) @binding(8) var fnk_environmentIrradianceMap: texture_cube<f32>;
+@group(0) @binding(9) var fnk_environmentSampler: sampler;
+@group(0) @binding(10) var<uniform> fnk_environment: FnkEnvironment;
+@group(0) @binding(11) var fnk_indirectDiffuseMap: texture_2d<f32>;
 
 struct VertexData {
     // Add small world-space motion here without rounding it into a large absolute coordinate.
@@ -116,6 +132,11 @@ struct SurfaceInput {
 	screenUV: vec2<f32>,
 	color: vec4<f32>,
 	frontFacing: bool,
+	// Screen-space ambient occlusion here (0 = fully occluded), 1 when the project's Ambient Occlusion is off.
+	ambientOcclusion: f32,
+	// Light bounced here from lit surfaces on screen, linear; diffuse light = albedo * this. 0 when the project's
+	// Indirect Light is off.
+	indirectDiffuse: vec3<f32>,
 };
 
 struct SurfaceOutput {
@@ -138,6 +159,102 @@ fn defaultSurface(in: SurfaceInput) -> SurfaceOutput {
 	out.emissive = vec3<f32>(0.0);
 	out.unlit = false;
 	return out;
+}
+)WGSL";
+
+		// `// @sceneInputs`: group 2 holds a copy of the scene behind blended surfaces (Renderer3DSceneInputs.cpp).
+		constexpr const char* k_Mesh3DScenePrelude = R"WGSL(
+struct FnkSceneInputs {
+	invViewProj: mat4x4<f32>,
+	// x: 1 when the scene colour was captured, y: depth (0 none, 1 single-sample, >1 sample count),
+	// z, w: unused.
+	params: vec4<f32>,
+};
+@group(2) @binding(0) var fnk_sceneColor: texture_2d<f32>;
+@group(2) @binding(1) var fnk_sceneSampler: sampler;
+@group(2) @binding(2) var fnk_sceneDepth: texture_depth_2d;
+@group(2) @binding(3) var fnk_sceneDepthMsaa: texture_depth_multisampled_2d;
+@group(2) @binding(4) var<uniform> fnk_scene: FnkSceneInputs;
+
+// in.screenUV -> UV of the captured target (screenUV is relative to globals.screenSize).
+fn fnk_sceneTexUV(uv: vec2<f32>) -> vec2<f32> {
+	return uv * globals.screenSize.xy / vec2<f32>(textureDimensions(fnk_sceneColor));
+}
+
+// True when the scene behind could be captured (an offscreen 3D target: MSAA, post-processing, render scale or editor view).
+fn hasSceneInputs() -> bool {
+	return fnk_scene.params.x > 0.5;
+}
+
+// The opaque scene (and blended surfaces without @sceneInputs) behind this pixel, as display (sRGB) colour after
+// tone mapping, like a PostProcess shader's screenColor. Safe in non-uniform control flow.
+fn sampleSceneColor(uv: vec2<f32>) -> vec3<f32> {
+	if (fnk_scene.params.x < 0.5) { return vec3<f32>(0.0); }
+	let c = textureSampleLevel(fnk_sceneColor, fnk_sceneSampler, clamp(fnk_sceneTexUV(uv), vec2<f32>(0.0), vec2<f32>(1.0)), 0.0).rgb;
+	// The mesh pass encodes to sRGB itself only on non-sRGB targets; otherwise the stored (and read) colour is linear.
+	if (fnk_frame.params.z < 0.5) { return linearToSrgb(c); }
+	return c;
+}
+
+// Raw WebGPU depth of the opaque scene (0 near, 1 far; 1 where nothing was drawn or no depth is available).
+fn sampleSceneDepth(uv: vec2<f32>) -> f32 {
+	let mode = fnk_scene.params.y;
+	if (mode < 0.5) { return 1.0; }
+	if (mode > 1.5) {
+		let size = vec2<i32>(textureDimensions(fnk_sceneDepthMsaa));
+		let p = clamp(vec2<i32>(uv * globals.screenSize.xy), vec2<i32>(0), size - 1);
+		var depth = 1.0;
+		for (var i = 0; i < i32(mode); i++) {
+			depth = min(depth, textureLoad(fnk_sceneDepthMsaa, p, i));
+		}
+		return depth;
+	}
+	let size = vec2<i32>(textureDimensions(fnk_sceneDepth));
+	return textureLoad(fnk_sceneDepth, clamp(vec2<i32>(uv * globals.screenSize.xy), vec2<i32>(0), size - 1), 0);
+}
+
+// World position of the scene surface seen at uv with the given depth (as from sampleSceneDepth).
+fn sceneWorldPosition(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+	let p = fnk_scene.invViewProj * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, depth, 1.0);
+	return p.xyz / p.w + fnk_frame.worldOrigin.xyz;
+}
+
+// Distance in metres from this fragment to the scene surface behind it along the view ray (depth fade, shore foam,
+// soft intersections); a large value where nothing was drawn behind.
+fn sceneDepthDifference(uv: vec2<f32>, fragmentWorldPosition: vec3<f32>) -> f32 {
+	let depth = sampleSceneDepth(uv);
+	if (depth >= 0.999999) { return 1.0e6; }
+	return length(sceneWorldPosition(uv, depth) - fragmentWorldPosition);
+}
+)WGSL";
+
+		// `// @reflection`: group 3 holds the camera's planar reflection (Renderer3DReflections.cpp).
+		constexpr const char* k_Mesh3DReflectionPrelude = R"WGSL(
+struct FnkReflection {
+	// xy = origin of the camera viewport in target pixels, zw = 1 / its size in pixels.
+	viewport: vec4<f32>,
+	// x: 1 when the image holds this camera's planar reflection, y: plane height (world y of the plane point),
+	// zw: unused.
+	params: vec4<f32>,
+};
+@group(3) @binding(0) var fnk_reflectionMap: texture_2d<f32>;
+@group(3) @binding(1) var fnk_reflectionSampler: sampler;
+@group(3) @binding(2) var<uniform> fnk_reflection: FnkReflection;
+
+// True when a Planar Reflection of the scene was rendered for this camera (the camera is above its plane).
+fn hasReflection() -> bool {
+	return fnk_reflection.params.x > 0.5;
+}
+
+// The scene mirrored at the Planar Reflection plane, seen at this screen uv (in.screenUV, offset it for ripples), as
+// display (sRGB) colour after tone mapping like sampleSceneColor; black without a reflection. Safe in non-uniform
+// control flow.
+fn sampleReflection(uv: vec2<f32>) -> vec3<f32> {
+	if (fnk_reflection.params.x < 0.5) { return vec3<f32>(0.0); }
+	let local = (uv * globals.screenSize.xy - fnk_reflection.viewport.xy) * fnk_reflection.viewport.zw;
+	// The mirrored pass is drawn left-right flipped, which keeps its triangle winding.
+	let flipped = clamp(vec2<f32>(1.0 - local.x, local.y), vec2<f32>(0.0), vec2<f32>(1.0));
+	return textureSampleLevel(fnk_reflectionMap, fnk_reflectionSampler, flipped, 0.0).rgb;
 }
 )WGSL";
 
@@ -224,6 +341,53 @@ fn vs_shadow(in: FnkVertexInput) -> @builtin(position) vec4<f32> {
 	return fnk_frame.lightViewProj * vec4<f32>(displaced, 1.0);
 }
 
+struct FnkAoVaryings {
+	@builtin(position) clip: vec4<f32>,
+	@location(0) worldNormal: vec3<f32>,
+	@location(1) viewDepth: f32,
+};
+
+struct FnkAoOutput {
+	@location(0) depth: f32,
+	@location(1) normal: vec4<f32>,
+};
+
+// Ambient occlusion prepass (Renderer3DAmbientOcclusion.cpp): view depth and world normal, so fn vertex moves it too.
+@vertex
+fn vs_ao(in: FnkVertexInput) -> FnkAoVaryings {
+	let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+	let normalMatrix = mat3x3<f32>(in.normal0.xyz, in.normal1.xyz, in.normal2.xyz);
+	var v: VertexData;
+	v.localPosition = in.position;
+	v.localNormal = in.normal;
+	let relative = (model * vec4<f32>(in.position, 1.0)).xyz;
+    let absolute = relative + fnk_frame.worldOrigin.xyz;
+    v.worldPosition = absolute;
+    v.positionOffset = vec3<f32>(0.0);
+    v.cameraRelativePosition = relative - fnk_frame.relativeCameraPos.xyz;
+	v.worldNormal = normalMatrix * in.normal;
+	v.uv = in.uv * in.uvTransform.xy + in.uvTransform.zw;
+	v.color = in.color;
+	v.model = model;
+    v.model[3] = vec4<f32>(model[3].xyz + fnk_frame.worldOrigin.xyz, 1.0);
+	FNK_VERTEX_CALL
+    let displaced = relative + (v.worldPosition - absolute) + v.positionOffset;
+	var out: FnkAoVaryings;
+	out.clip = fnk_frame.viewProj * vec4<f32>(displaced, 1.0);
+	out.worldNormal = v.worldNormal;
+	out.viewDepth = dot(displaced - fnk_frame.relativeCameraPos.xyz, fnk_frame.ambientOcclusion.yzw);
+	return out;
+}
+
+@fragment
+fn fs_ao(in: FnkAoVaryings, @builtin(front_facing) frontFacing: bool) -> FnkAoOutput {
+	var n = normalize(in.worldNormal);
+	if (!frontFacing) {
+		n = -n;
+	}
+	return FnkAoOutput(in.viewDepth, vec4<f32>(n * 0.5 + vec3<f32>(0.5), 1.0));
+}
+
 fn fnk_toneMap(c: vec3<f32>) -> vec3<f32> {
 	let mode = fnk_frame.params.y;
 	if (mode < 0.5) {
@@ -240,6 +404,31 @@ fn fnk_encodeOutput(c: vec3<f32>) -> vec3<f32> {
 		return linearToSrgb(c);
 	}
 	return c;
+}
+
+)WGSL" R"WGSL(
+fn fnk_environmentDirection(d: vec3<f32>) -> vec3<f32> {
+	let c = fnk_environment.rotation.x;
+	let s = fnk_environment.rotation.y;
+	return vec3<f32>(c * d.x + s * d.z, d.y, -s * d.x + c * d.z);
+}
+
+// Linear radiance arriving from `direction` (world space), blurred like a GGX lobe of `roughness` (0 = mirror, 1 =
+// fully rough). With the camera's Environment Lighting on it is the prefiltered environment; otherwise the camera's sky
+// gradient (Sky Top / Horizon / Ground). Safe in non-uniform control flow.
+fn sampleEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
+	if (fnk_environment.params.x < 0.5) { return fnk_skyColor(normalize(direction)); }
+	let lod = clamp(roughness, 0.0, 1.0) * fnk_environment.params.z;
+	return textureSampleLevel(fnk_environmentSpecularMap, fnk_environmentSampler, fnk_environmentDirection(direction), lod).rgb
+		* fnk_environment.params.y;
+}
+
+// Cosine-weighted mean radiance over the hemisphere around `normal` (linear): diffuse light = albedo * this. Without
+// Environment Lighting the sky gradient in that direction.
+fn environmentIrradiance(normal: vec3<f32>) -> vec3<f32> {
+	if (fnk_environment.params.x < 0.5) { return fnk_skyColor(normalize(normal)); }
+	return textureSampleLevel(fnk_environmentIrradianceMap, fnk_environmentSampler, fnk_environmentDirection(normal), 0.0).rgb
+		* fnk_environment.params.y;
 }
 
 fn fnk_skyColor(dir: vec3<f32>) -> vec3<f32> {
@@ -387,6 +576,70 @@ fn fnk_outputAlpha(alpha: f32) -> f32 {
 	return clamp(alpha, 0.0, 1.0);
 }
 
+// Mirrors screenAmbientOcclusion, ambientOcclusionMultiBounce and specularOcclusion in the "mesh" WGSL.
+fn fnk_screenAmbientOcclusion(fragCoord: vec2<f32>, relativePosition: vec3<f32>) -> f32 {
+	if (fnk_frame.ambientOcclusion.x < 0.5) {
+		return 1.0;
+	}
+	let size = vec2<i32>(textureDimensions(fnk_ambientOcclusionMap));
+	let p = (fragCoord - fnk_frame.ambientOcclusionViewport.xy) * fnk_frame.ambientOcclusionViewport.zw * vec2<f32>(size);
+	let base = vec2<i32>(floor(p));
+	let f = p - floor(p);
+	let depth = dot(relativePosition - fnk_frame.relativeCameraPos.xyz, fnk_frame.ambientOcclusion.yzw);
+	var sum = 0.0;
+	var weight = 0.0;
+	for (var i = 0; i < 4; i++) {
+		let offset = vec2<i32>(i & 1, i >> 1u);
+		let texel = textureLoad(fnk_ambientOcclusionMap, clamp(base + offset, vec2<i32>(0), size - vec2<i32>(1)), 0);
+		let bilinear = select(1.0 - f.x, f.x, offset.x == 1) * select(1.0 - f.y, f.y, offset.y == 1);
+		let w = bilinear * max(0.0, 1.0 - abs(texel.y - depth) / max(depth * 0.1, 1e-4));
+		sum += texel.x * w;
+		weight += w;
+	}
+	if (weight < 1e-4) {
+		return 1.0;
+	}
+	return sum / weight;
+}
+
+// Mirrors screenIndirectDiffuse in the "mesh" WGSL.
+fn fnk_screenIndirectDiffuse(fragCoord: vec2<f32>, relativePosition: vec3<f32>) -> vec3<f32> {
+	if (fnk_frame.indirectDiffuse.x < 0.5) {
+		return vec3<f32>(0.0);
+	}
+	let size = vec2<i32>(textureDimensions(fnk_indirectDiffuseMap));
+	let p = (fragCoord - fnk_frame.ambientOcclusionViewport.xy) * fnk_frame.ambientOcclusionViewport.zw * vec2<f32>(size);
+	let base = vec2<i32>(floor(p));
+	let f = p - floor(p);
+	let depth = dot(relativePosition - fnk_frame.relativeCameraPos.xyz, fnk_frame.ambientOcclusion.yzw);
+	var sum = vec3<f32>(0.0);
+	var weight = 0.0;
+	for (var i = 0; i < 4; i++) {
+		let offset = vec2<i32>(i & 1, i >> 1u);
+		let texel = textureLoad(fnk_indirectDiffuseMap, clamp(base + offset, vec2<i32>(0), size - vec2<i32>(1)), 0);
+		let bilinear = select(1.0 - f.x, f.x, offset.x == 1) * select(1.0 - f.y, f.y, offset.y == 1);
+		let w = bilinear * max(0.0, 1.0 - abs(texel.a - depth) / max(depth * 0.1, 1e-4));
+		sum += texel.rgb * w;
+		weight += w;
+	}
+	if (weight < 1e-4) {
+		return vec3<f32>(0.0);
+	}
+	return sum / weight;
+}
+
+fn fnk_ambientOcclusionMultiBounce(visibility: f32, albedo: vec3<f32>) -> vec3<f32> {
+	let a = 2.0404 * albedo - vec3<f32>(0.3324);
+	let b = -4.7951 * albedo + vec3<f32>(0.6417);
+	let c = 2.7552 * albedo + vec3<f32>(0.6903);
+	let x = vec3<f32>(visibility);
+	return max(x, ((x * a + b) * x + c) * x);
+}
+
+fn fnk_specularOcclusion(NoV: f32, visibility: f32, roughness: f32) -> f32 {
+	return clamp(pow(NoV + visibility, exp2(-16.0 * roughness - 1.0)) - 1.0 + visibility, 0.0, 1.0);
+}
+
 fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 	let albedo = srgbToLinear(o.baseColor);
 	let alpha = fnk_outputAlpha(o.alpha);
@@ -450,10 +703,26 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 
 	let skyStrength = fnk_frame.ambient.w;
 	let r = reflect(-v, n);
-	let ambientDiffuse = fnk_frame.ambient.rgb + fnk_skyColor(n) * skyStrength;
-	let ambientSpecular = fnk_frame.ambient.rgb + fnk_skyColor(normalize(mix(r, n, a))) * skyStrength;
+	var ambientDiffuse = fnk_frame.ambient.rgb + fnk_skyColor(n) * skyStrength;
+	var ambientSpecular = fnk_frame.ambient.rgb + fnk_skyColor(normalize(mix(r, n, a))) * skyStrength;
+	if (fnk_environment.params.x > 0.5) {
+		// Same as the built-in shader: the GGX lobe's dominant direction, towards the normal for rough surfaces.
+		let smoothness = 1.0 - a;
+		ambientDiffuse = fnk_frame.ambient.rgb + environmentIrradiance(n);
+		ambientSpecular = fnk_frame.ambient.rgb + sampleEnvironment(normalize(mix(n, r, smoothness * (sqrt(smoothness) + a))), roughness);
+	}
 	let reflectance = fnk_envBRDF(f0, roughness, NoV);
-	color += diffuseColor * ambientDiffuse + reflectance * ambientSpecular;
+	if (s.ambientOcclusion < 1.0) {
+		let visibility = max(s.ambientOcclusion, 0.0);
+		color += diffuseColor * ambientDiffuse * fnk_ambientOcclusionMultiBounce(visibility, diffuseColor)
+			+ reflectance * ambientSpecular * fnk_specularOcclusion(NoV, visibility, roughness);
+	}
+	else {
+		color += diffuseColor * ambientDiffuse + reflectance * ambientSpecular;
+	}
+	if (fnk_frame.indirectDiffuse.x > 0.5) {
+		color += diffuseColor * s.indirectDiffuse;
+	}
 	color += max(o.emissive, vec3<f32>(0.0));
 	return vec4<f32>(fnk_encodeOutput(fnk_applyFog(fnk_toneMap(color * fnk_frame.cameraPos.w), s.relativePosition, fogged)), alpha);
 }
@@ -475,6 +744,8 @@ fn fnk_surfaceInput(in: FnkVaryings, frontFacing: bool) -> SurfaceInput {
 	s.screenUV = in.clip.xy * globals.screenSize.zw;
 	s.color = in.color;
 	s.frontFacing = frontFacing;
+	s.ambientOcclusion = fnk_screenAmbientOcclusion(in.clip.xy, in.worldPosition);
+	s.indirectDiffuse = fnk_screenIndirectDiffuse(in.clip.xy, in.worldPosition);
 	return s;
 }
 
@@ -896,7 +1167,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				"fs_surface", "FnkSurfaceOutput", "fnk_surfaceOutput", "fnk_spriteColor",
 				"mainTexture", "mainSampler", "screenTexture", "screenSampler",
 				"scene", "sampleSceneDepth", "sceneWorldPosition", "sampleSunVisibility",
-				"directionToPanoramaUv", "rotateY", "addSun",
+				"directionToPanoramaUv", "rotateY", "addSun", "sampleEnvironment", "environmentIrradiance",
 				// WGSL keywords and predeclared types a property name could plausibly hit.
 				"alias", "break", "case", "const", "continue", "default", "diagnostic", "discard", "else", "enable",
 				"false", "fn", "for", "if", "let", "loop", "override", "return", "struct", "switch", "true", "var", "while",
@@ -1039,12 +1310,78 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			else if (lower == "vec4") out = ShaderPropertyType::Vec4;
 			else if (lower == "color") out = ShaderPropertyType::Color;
 			else if (lower == "texture") out = ShaderPropertyType::Texture;
+			else if (lower == "storagetexture") out = ShaderPropertyType::StorageTexture;
+			else if (lower == "buffer" || lower == "storagebuffer") out = ShaderPropertyType::StorageBuffer;
 			else return false;
 			return true;
 		}
 
+		bool ParseStorageAccess(std::string_view text, StorageAccess& out) {
+			const std::string lower = StringHelper::ToLower(text);
+			if (lower == "read") out = StorageAccess::Read;
+			else if (lower == "write") out = StorageAccess::Write;
+			else if (lower == "read_write" || lower == "readwrite") out = StorageAccess::ReadWrite;
+			else return false;
+			return true;
+		}
+
+		// `<format> [access]` of a storageTexture, `<wgsl element type> [access]` of a buffer. Access defaults to
+		// write (textures) / read_write (buffers) and is checked against the target after the header is read.
+		bool ParseStorageDeclaration(std::string_view rest, ShaderProperty& out, bool& accessGiven, std::string& error) {
+			rest = StringHelper::TrimView(rest);
+			std::string_view typeText = rest;
+			std::string_view accessText;
+			// The element type may hold spaces inside <...>; the access keyword, if any, follows the last '>' or word.
+			const size_t close = rest.rfind('>');
+			const size_t space = rest.find_last_of(" \t");
+			if (space != std::string_view::npos && (close == std::string_view::npos || space > close)) {
+				typeText = StringHelper::TrimView(rest.substr(0, space));
+				accessText = StringHelper::TrimView(rest.substr(space + 1));
+			}
+			if (typeText.empty()) {
+				error = out.Type == ShaderPropertyType::StorageTexture
+					? "storageTexture needs a format: r32float, rgba16float or rgba32float"
+					: "buffer needs a WGSL element type, e.g. `// @property buffer points vec4<f32>`";
+				return false;
+			}
+			accessGiven = !accessText.empty();
+			out.Access = out.Type == ShaderPropertyType::StorageTexture ? StorageAccess::Write : StorageAccess::ReadWrite;
+			if (accessGiven && !ParseStorageAccess(accessText, out.Access)) {
+				error = "unknown access '" + std::string(accessText) + "' (read, write, read_write)";
+				return false;
+			}
+			if (out.Type == ShaderPropertyType::StorageTexture) {
+				const std::string format = StringHelper::ToLower(typeText);
+				if (format == "r32float") out.StorageFormat = StorageTextureFormat::R32Float;
+				else if (format == "rgba16float") out.StorageFormat = StorageTextureFormat::Rgba16Float;
+				else if (format == "rgba32float") out.StorageFormat = StorageTextureFormat::Rgba32Float;
+				else {
+					error = "storage texture format '" + std::string(typeText) + "' is not supported (r32float, rgba16float, rgba32float)";
+					return false;
+				}
+				if (out.Access == StorageAccess::ReadWrite && out.StorageFormat != StorageTextureFormat::R32Float) {
+					error = "read_write storage access needs r32float on WebGPU; use read in one pass and write in another (ping-pong)";
+					return false;
+				}
+				return true;
+			}
+			std::string type;
+			for (char c : typeText) if (!std::isspace(static_cast<unsigned char>(c))) type += c;
+			if (type.empty() || !IsIdentifierStart(type[0]) || type.find_first_of(";,=(){}") != std::string::npos) {
+				error = "'" + std::string(typeText) + "' is not a WGSL type";
+				return false;
+			}
+			if (out.Access == StorageAccess::Write) {
+				error = "storage buffers are read or read_write";
+				return false;
+			}
+			out.ElementType = std::move(type);
+			out.ElementSize = GetStorageElementSize(out.ElementType);
+			return true;
+		}
+
 		// `<type> <name> [= <default>] [range(<min>, <max>)]`
-		bool ParseProperty(std::string_view text, int line, ShaderProperty& out, std::string& error) {
+		bool ParseProperty(std::string_view text, int line, ShaderProperty& out, std::string& error, bool& accessGiven) {
 			text = StringHelper::TrimView(text);
 			size_t cursor = 0;
 			auto readWord = [&]() {
@@ -1055,8 +1392,8 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			};
 			const std::string_view typeText = readWord();
 			if (!ParsePropertyType(typeText, out.Type)) {
-				error = typeText.empty() ? "@property needs a type: float, vec2, vec3, vec4, color or texture"
-					: "unknown property type '" + std::string(typeText) + "' (float, vec2, vec3, vec4, color, texture)";
+				error = typeText.empty() ? "@property needs a type: float, vec2, vec3, vec4, color, texture, storageTexture or buffer"
+					: "unknown property type '" + std::string(typeText) + "' (float, vec2, vec3, vec4, color, texture, storageTexture, buffer)";
 				return false;
 			}
 			const std::string_view name = readWord();
@@ -1075,6 +1412,9 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			out.Name = std::string(name);
 			out.Line = line;
 			out.Default = out.Type == ShaderPropertyType::Color ? glm::vec4(1.0f) : glm::vec4(0.0f);
+			if (out.Type == ShaderPropertyType::StorageTexture || out.Type == ShaderPropertyType::StorageBuffer) {
+				return ParseStorageDeclaration(text.substr(cursor), out, accessGiven, error);
+			}
 
 			std::string_view rest = StringHelper::TrimView(text.substr(cursor));
 			std::string_view rangeText;
@@ -1145,7 +1485,9 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				case ShaderPropertyType::Vec3: return "vec3<f32>";
 				case ShaderPropertyType::Vec4:
 				case ShaderPropertyType::Color: return "vec4<f32>";
-				case ShaderPropertyType::Texture: break;
+				case ShaderPropertyType::Texture:
+				case ShaderPropertyType::StorageTexture:
+				case ShaderPropertyType::StorageBuffer: break;
 			}
 			return "";
 		}
@@ -1168,9 +1510,19 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			case ShaderPropertyType::Vec3: return 3;
 			case ShaderPropertyType::Vec4:
 			case ShaderPropertyType::Color: return 4;
-			case ShaderPropertyType::Texture: break;
+			case ShaderPropertyType::Texture:
+			case ShaderPropertyType::StorageTexture:
+			case ShaderPropertyType::StorageBuffer: break;
 		}
 		return 0;
+	}
+
+	const ComputeKernel* ShaderDescription::FindKernel(std::string_view name) const {
+		if (name.empty()) return Kernels.empty() ? nullptr : &Kernels.front();
+		for (const ComputeKernel& kernel : Kernels) {
+			if (kernel.Name == name) return &kernel;
+		}
+		return nullptr;
 	}
 
 	const ShaderProperty* ShaderDescription::FindProperty(std::string_view name) const {
@@ -1191,7 +1543,10 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		auto warning = [&](int line, std::string message) { result.Diagnostics.push_back({ line, std::move(message), false }); };
 
 		bool blendSet = false, cullSet = false, depthWriteSet = false;
+		int sceneInputsLine = 0;
+		int reflectionLine = 0;
 		std::unordered_set<std::string> declaredNames;
+		std::unordered_set<std::string> explicitAccess;
 		int lineNumber = 0;
 		size_t lineStart = 0;
 		while (lineStart <= source.size()) {
@@ -1220,7 +1575,8 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				else if (lower == "ui") description.Target = ShaderTarget::UI;
 				else if (lower == "postprocess" || lower == "post") description.Target = ShaderTarget::PostProcess;
 				else if (lower == "skybox" || lower == "sky") description.Target = ShaderTarget::Skybox;
-				else error(lineNumber, "unknown target '" + std::string(value) + "' (Mesh3D, Sprite2D, UI, PostProcess, Skybox)");
+				else if (lower == "compute") description.Target = ShaderTarget::Compute;
+				else error(lineNumber, "unknown target '" + std::string(value) + "' (Mesh3D, Sprite2D, UI, PostProcess, Skybox, Compute)");
 			}
 			else if (key == "blend") {
 				const std::string lower = StringHelper::ToLower(value);
@@ -1242,6 +1598,18 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				depthWriteSet = true;
 				if (!ParseBool(value, description.DepthWrite)) error(lineNumber, "@depthWrite expects true or false");
 			}
+			else if (key == "sceneinputs") {
+				sceneInputsLine = lineNumber;
+				bool on = true;
+				if (!value.empty() && !ParseBool(value, on)) error(lineNumber, "@sceneInputs expects nothing, true or false");
+				description.ReadsScene = on;
+			}
+			else if (key == "reflection") {
+				reflectionLine = lineNumber;
+				bool on = true;
+				if (!value.empty() && !ParseBool(value, on)) error(lineNumber, "@reflection expects nothing, true or false");
+				description.ReadsReflection = on;
+			}
 			else if (key == "displacement") {
 				if (!ParseFloat(value, description.Displacement) || description.Displacement < 0.0f) {
 					description.Displacement = 0.0f;
@@ -1251,22 +1619,25 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			else if (key == "property") {
 				ShaderProperty property;
 				std::string message;
-				if (!ParseProperty(value, lineNumber, property, message)) {
+				bool accessGiven = false;
+				if (!ParseProperty(value, lineNumber, property, message, accessGiven)) {
 					error(lineNumber, message);
 					continue;
 				}
 				const std::string samplerName = property.Name + "Sampler";
-				if (declaredNames.count(property.Name)
-					|| (property.Type == ShaderPropertyType::Texture && declaredNames.count(samplerName))) {
+				// Mesh3D binds storage textures sampled, with a sampler like texture properties.
+				const bool hasSampler = property.Type == ShaderPropertyType::Texture || property.Type == ShaderPropertyType::StorageTexture;
+				if (declaredNames.count(property.Name) || (hasSampler && declaredNames.count(samplerName))) {
 					error(lineNumber, "property '" + property.Name + "' is declared twice");
 					continue;
 				}
 				declaredNames.insert(property.Name);
-				if (property.Type == ShaderPropertyType::Texture) declaredNames.insert(samplerName);
+				if (hasSampler) declaredNames.insert(samplerName);
+				if (accessGiven) explicitAccess.insert(property.Name);
 				description.Properties.push_back(std::move(property));
 			}
 			else {
-				warning(lineNumber, "unknown directive '@" + key + "' is ignored (@name, @target, @blend, @cull, @depthWrite, @displacement, @property)");
+				warning(lineNumber, "unknown directive '@" + key + "' is ignored (@name, @target, @blend, @cull, @depthWrite, @displacement, @sceneInputs, @reflection, @property)");
 			}
 		}
 
@@ -1285,12 +1656,65 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			description.DepthWrite = false;
 		}
 
+		if (description.ReadsReflection && description.Target != ShaderTarget::Mesh3D) {
+			error(reflectionLine, "@reflection is only for Mesh3D shaders");
+			description.ReadsReflection = false;
+		}
+		else if (!description.ReadsReflection && description.Target == ShaderTarget::Mesh3D
+			&& (source.find("sampleReflection(") != std::string_view::npos || source.find("hasReflection(") != std::string_view::npos)
+			&& source.find("fn sampleReflection") == std::string_view::npos && source.find("fn hasReflection") == std::string_view::npos) {
+			error(0, "sampleReflection and hasReflection need `// @reflection` in the header");
+		}
+
+		if (description.ReadsScene) {
+			if (description.Target != ShaderTarget::Mesh3D) {
+				error(sceneInputsLine, "@sceneInputs is only for Mesh3D shaders (PostProcess shaders already read the screen and depth)");
+				description.ReadsScene = false;
+			}
+			else if (description.Blend == ShaderBlend::Opaque) {
+				error(sceneInputsLine, "@sceneInputs needs `// @blend Alpha` or `// @blend Additive`: an opaque surface would hide the scene it reads");
+				description.ReadsScene = false;
+			}
+			else {
+				// The scene's depth is read during the pass, so these surfaces cannot write it.
+				if (depthWriteSet && description.DepthWrite) warning(sceneInputsLine, "@depthWrite true is ignored with @sceneInputs");
+				description.DepthWrite = false;
+			}
+		}
+
 		// WGSL uniform layout: f32 aligns to 4, vec2 to 8, vec3 and vec4 to 16; the block is padded to 16.
 		uint32_t cursor = 0;
 		uint32_t textureSlot = 0;
+		uint32_t storageSlot = 0;
+		const bool storageTarget = description.Target == ShaderTarget::Mesh3D || description.Target == ShaderTarget::Compute;
+		std::string storageSignature;
 		for (ShaderProperty& property : description.Properties) {
 			if (property.Type == ShaderPropertyType::Texture) {
 				property.TextureSlot = textureSlot++;
+				continue;
+			}
+			if (property.Type == ShaderPropertyType::StorageTexture || property.Type == ShaderPropertyType::StorageBuffer) {
+				const bool texture = property.Type == ShaderPropertyType::StorageTexture;
+				if (!storageTarget) {
+					error(property.Line, std::string(texture ? "storageTexture" : "buffer") + " properties are for Mesh3D and Compute shaders");
+					continue;
+				}
+				if (description.Target == ShaderTarget::Mesh3D) {
+					// Vertex and fragment stages only read: a Compute shader writes the resource earlier in the frame.
+					if (explicitAccess.count(property.Name) && property.Access != StorageAccess::Read) {
+						error(property.Line, "Mesh3D shaders only read '" + property.Name + "'; write it from a Compute shader");
+					}
+					property.Access = StorageAccess::Read;
+				}
+				if (storageSlot >= k_MaxShaderStorageProperties) {
+					error(property.Line, "'" + property.Name + "' exceeds the limit of " + std::to_string(k_MaxShaderStorageProperties)
+						+ " storageTexture/buffer properties per shader");
+				}
+				property.StorageSlot = storageSlot++;
+				if (texture) ++description.StorageTextureCount;
+				else ++description.StorageBufferCount;
+				storageSignature += std::to_string(static_cast<int>(property.Type)) + ":" + std::to_string(static_cast<int>(property.StorageFormat))
+					+ ":" + std::to_string(static_cast<int>(property.Access)) + ":" + property.ElementType + ";";
 				continue;
 			}
 			const int components = property.GetComponentCount();
@@ -1300,6 +1724,13 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 		description.UniformSize = std::max(16u, AlignUp(cursor, 16u));
 		description.TextureCount = textureSlot;
+		if (!storageSignature.empty()) {
+			// FNV-1a over the storage declarations plus the texture count: the bind group layout depends on both.
+			storageSignature += "t" + std::to_string(textureSlot);
+			uint32_t hash = 2166136261u;
+			for (unsigned char c : storageSignature) hash = (hash ^ c) * 16777619u;
+			description.StorageSignature = hash & 0x7FFFFFFFu;
+		}
 		if (textureSlot > k_MaxShaderTextureProperties) {
 			for (const auto& property : description.Properties) {
 				if (property.Type == ShaderPropertyType::Texture && property.TextureSlot >= k_MaxShaderTextureProperties) {
@@ -1311,6 +1742,21 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 
 		const std::string code = StripComments(source);
+		if (description.Target == ShaderTarget::Compute) {
+			for (const ShaderProperty& property : description.Properties) {
+				if (property.Name == "params" || property.Name == "paramsSampler") {
+					error(property.Line, "'params' is the Compute shader's property block; pick another property name");
+				}
+			}
+			ParseComputeKernels(code, result);
+			for (const char* attribute : { "@group", "@binding" }) {
+				if (const size_t pos = code.find(attribute); pos != std::string::npos) {
+					error(LineAt(code, pos), std::string(attribute) + " is generated by the engine; declare resources with "
+						"`// @property storageTexture <name> <format>`, `// @property buffer <name> <type>` or `// @property texture <name>`");
+				}
+			}
+			return result;
+		}
 		if (FindFunction(code, "surface") == 0) {
 			error(0, "missing `fn surface(in: SurfaceInput) -> SurfaceOutput`");
 		}
@@ -1346,13 +1792,14 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 	}
 
 	ComposedShader ComposeCustomShader(const ShaderDescription& description, std::string_view userSource) {
+		if (description.Target == ShaderTarget::Compute) return ComposeComputeShader(description, userSource);
 		std::string prelude = "// Generated by Funke from a user shader; the user source follows the prelude verbatim.\n";
 		prelude += k_CommonPrelude;
 
 		prelude += "\nstruct MaterialProperties {\n";
 		bool anyValue = false;
 		for (const ShaderProperty& property : description.Properties) {
-			if (property.Type == ShaderPropertyType::Texture) continue;
+			if (property.GetComponentCount() == 0) continue;
 			prelude += "\t" + property.Name + ": " + WgslType(property.Type) + ",\n";
 			anyValue = true;
 		}
@@ -1363,6 +1810,19 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			const uint32_t binding = k_CustomShaderFirstTextureBinding + property.TextureSlot * 2;
 			prelude += "@group(1) @binding(" + std::to_string(binding) + ") var " + property.Name + ": texture_2d<f32>;\n";
 			prelude += "@group(1) @binding(" + std::to_string(binding + 1) + ") var " + property.Name + "Sampler: sampler;\n";
+		}
+		// Mesh3D reads storage resources a Compute shader wrote: textures sampled (32-bit formats with a nearest
+		// sampler), buffers as read-only arrays.
+		for (const ShaderProperty& property : description.Properties) {
+			const uint32_t binding = k_CustomShaderFirstStorageBinding + property.StorageSlot * 2;
+			if (property.Type == ShaderPropertyType::StorageTexture) {
+				prelude += "@group(1) @binding(" + std::to_string(binding) + ") var " + property.Name + ": texture_2d<f32>;\n";
+				prelude += "@group(1) @binding(" + std::to_string(binding + 1) + ") var " + property.Name + "Sampler: sampler;\n";
+			}
+			else if (property.Type == ShaderPropertyType::StorageBuffer) {
+				prelude += "@group(1) @binding(" + std::to_string(binding) + ") var<storage, read> " + property.Name
+					+ ": array<" + property.ElementType + ">;\n";
+			}
 		}
 
 		const char* targetPrelude = k_Mesh3DPrelude;
@@ -1382,8 +1842,11 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				targetPrelude = k_SkyboxPrelude;
 				entryPoints = k_SkyboxEntryPoints;
 				break;
+			case ShaderTarget::Compute: break;
 		}
 		prelude += targetPrelude;
+		if (description.Target == ShaderTarget::Mesh3D && description.ReadsScene) prelude += k_Mesh3DScenePrelude;
+		if (description.Target == ShaderTarget::Mesh3D && description.ReadsReflection) prelude += k_Mesh3DReflectionPrelude;
 		prelude += "\nconst FNK_BLEND_MODE: u32 = " + std::to_string(static_cast<int>(description.Blend)) + "u;\n";
 		prelude += "// ---- user source ----\n";
 
@@ -1411,6 +1874,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			case ShaderTarget::UI: return k_Sprite2DFallback;
 			case ShaderTarget::PostProcess: return k_PostProcessFallback;
 			case ShaderTarget::Skybox: return k_SkyboxFallback;
+			case ShaderTarget::Compute: break;
 		}
 		return k_Mesh3DFallback;
 	}
@@ -1524,6 +1988,7 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 			case ShaderTarget::UI: return "UI";
 			case ShaderTarget::PostProcess: return "PostProcess";
 			case ShaderTarget::Skybox: return "Skybox";
+			case ShaderTarget::Compute: return "Compute";
 		}
 		return "Mesh3D";
 	}
@@ -1532,12 +1997,14 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 		uint32_t maxTexturesPerStage, uint32_t maxSamplersPerStage) {
 		uint32_t reservedTextures = 0, reservedSamplers = 0;
 		switch (description.Target) {
-			// Directional and point/spot shadow maps share the comparison sampler.
-			case ShaderTarget::Mesh3D: reservedTextures = 2; reservedSamplers = 1; break;
+			// Shadow, point/spot shadow, AO and indirect light maps, the environment's specular and irradiance cubes; the
+			// shadow maps share the comparison sampler, the cubes the environment sampler.
+			case ShaderTarget::Mesh3D: reservedTextures = 6; reservedSamplers = 2; break;
 			case ShaderTarget::Sprite2D:
 			case ShaderTarget::UI: reservedTextures = 2; reservedSamplers = 2; break;
 			case ShaderTarget::PostProcess: reservedTextures = 4; reservedSamplers = 2; break;
-			case ShaderTarget::Skybox: break;
+			case ShaderTarget::Skybox:
+			case ShaderTarget::Compute: break;
 		}
 		std::vector<ShaderDiagnostic> diagnostics;
 		if (reservedTextures > maxTexturesPerStage || reservedSamplers > maxSamplersPerStage) {
@@ -1568,6 +2035,8 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 			case ShaderPropertyType::Vec4: return "vec4";
 			case ShaderPropertyType::Color: return "color";
 			case ShaderPropertyType::Texture: return "texture";
+			case ShaderPropertyType::StorageTexture: return "storageTexture";
+			case ShaderPropertyType::StorageBuffer: return "buffer";
 		}
 		return "float";
 	}

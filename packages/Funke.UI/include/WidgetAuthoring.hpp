@@ -13,6 +13,7 @@ namespace Funke::UI {
 		uint64_t Owner = 0, Session = 0, Generation = 0, Revision = 0;
 		float Width = 480, Height = 270;
 		Theme Palette;
+		Scaling Scale;
 	};
 
 	// Owner is a persistent entity ID. Revision zero means the entity has no canvas.

@@ -26,6 +26,7 @@
 #include "Serialization/Json.hpp"
 #include "Project/FunkeBuildProfile.hpp"
 #include "Project/FunkeProject.hpp"
+#include "Project/PackageAssemblyCopies.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Core/Platform.hpp"
 #include "Utils/StringHelper.hpp"
@@ -294,6 +295,27 @@ namespace Funke {
 			return !ec && packagedTime > besideTime;
 		}
 
+		// A package rebuilt since the last compile left its old Pkg.*.dll beside the game assembly, which loads it from
+		// there. The recompile deploys the new one (the compiler's copy-local step).
+		bool PackageAssemblyCopiesAreStale(const std::filesystem::path& userAssembly)
+		{
+			const FunkeProject* project = ProjectManager::GetCurrentProject();
+			if (!project || userAssembly.empty()) return false;
+			const auto stale = PackageAssemblyCopies::FindStale(project->RootDirectory, userAssembly.parent_path(),
+				FunkeProject::GetActiveBuildConfiguration());
+			if (stale.empty()) return false;
+			// Startup asks twice (before loading the assembly, then to start the rebuild).
+			static std::filesystem::file_time_type s_Reported{};
+			std::error_code ec;
+			const auto sourceTime = std::filesystem::last_write_time(stale.front().Source, ec);
+			if (ec || sourceTime != s_Reported) {
+				s_Reported = sourceTime;
+				FNK_INFO_TAG("ScriptSystem", "{} differs from its package build; rebuilding the C# scripts",
+					Path::ToUtf8(stale.front().Destination.filename()));
+			}
+			return true;
+		}
+
 		// "<assembly>.defines" holds the C# defines the editor built that assembly with.
 		std::string ReadScriptDefinesStamp(const std::string& assemblyPath)
 		{
@@ -496,6 +518,9 @@ namespace Funke {
 			if (Application::IsEditor() && ScriptCoreCopyIsStale(Path::FromUtf8(m_UserAssemblyPath))) {
 				FNK_INFO_TAG("ScriptSystem", "C# scripts were built against an older Funke-ScriptCore; rebuilding them");
 			}
+			else if (Application::IsEditor() && PackageAssemblyCopiesAreStale(Path::FromUtf8(m_UserAssemblyPath))) {
+				// Loading now would run the old package code until the rebuild finished.
+			}
 			else {
 				ScriptEngine::LoadUserAssembly(m_UserAssemblyPath);
 			}
@@ -541,7 +566,8 @@ namespace Funke {
 				m_ScriptDefines = ReadScriptDefinesStamp(m_UserAssemblyPath);
 				if (m_ScriptDefines.empty()) m_ScriptDefines = FunkeProject::BuildManagedDefineConstants("FUNKE_EDITOR", false);
 				if (BuildArtifactIsStale(managedWatchTargets, GetManagedWatchPatterns(), Path::FromUtf8(m_UserAssemblyPath))
-					|| ScriptCoreCopyIsStale(Path::FromUtf8(m_UserAssemblyPath))) {
+					|| ScriptCoreCopyIsStale(Path::FromUtf8(m_UserAssemblyPath))
+					|| PackageAssemblyCopiesAreStale(Path::FromUtf8(m_UserAssemblyPath))) {
 					system->RebuildAndReloadScripts();
 				}
 				else {

@@ -15,9 +15,16 @@ public:
     Graph() { Keys = DefaultKeys(); }
     static System.Collections.Generic.List<CurveKey> DefaultKeys() {
         System.Collections.Generic.List<CurveKey> keys;
-        keys.Add(CurveKey(Vector2(0,1), Vector2(-0.2f,0), Vector2(0.2f,0)));
-        keys.Add(CurveKey(Vector2(1,1), Vector2(-0.2f,0), Vector2(0.2f,0)));
+        keys.Add(CurveKey(Vector2(0,0), Vector2(-0.2f,-0.2f), Vector2(0.2f,0.2f)));
+        keys.Add(CurveKey(Vector2(1,1), Vector2(-0.2f,-0.2f), Vector2(0.2f,0.2f)));
         return keys;
+    }
+    static Graph Constant(float value) {
+        Graph graph = Graph();
+        graph.Keys.Clear();
+        graph.Keys.Add(CurveKey(Vector2(0,value), Vector2(-0.2f,0), Vector2(0.2f,0)));
+        graph.Keys.Add(CurveKey(Vector2(1,value), Vector2(-0.2f,0), Vector2(0.2f,0)));
+        return graph;
     }
     float Evaluate(float t01)
     {

@@ -751,6 +751,9 @@ namespace Funke {
 			prototype.G = useTextColors && glyph.HasColor ? glyph.Tint.g : color.g;
 			prototype.B = useTextColors && glyph.HasColor ? glyph.Tint.b : color.b;
 			prototype.A = color.a * (glyph.HasColor ? glyph.Tint.a : 1.0f);
+			// Color glyphs flag themselves through red, which is never negative otherwise: -1 draws the glyph's own
+			// colors (main pass), -2 - red draws its silhouette in the pass color (outlines and shadows).
+			if (glyph.ColorGlyph) prototype.R = useTextColors ? -1.0f : -2.0f - std::clamp(prototype.R, 0.0f, 1.0f);
 			const std::array<Vec2, 4> corners{ transform(glyph.X0 + glyph.ShearBottom, glyph.Y1),
 				transform(glyph.X1 + glyph.ShearBottom, glyph.Y1), transform(glyph.X1 + glyph.ShearTop, glyph.Y0),
 				transform(glyph.X0 + glyph.ShearTop, glyph.Y0) };

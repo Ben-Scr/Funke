@@ -63,6 +63,8 @@ namespace Funke {
 		bool ValueChangedThisFrame = false;
 		Vec2 LastObservedNormalizedPosition{ 0.0f, 1.0f };
 		bool ValueObserved = false;
+		// Set by scripts writing NormalizedPosition; UIEventSystem moves the content there once it knows the sizes.
+		bool NormalizedPositionPending = false;
 
 		// Transient drag + inertia state. Owned by UIEventSystem.
 		bool IsDragging = false;

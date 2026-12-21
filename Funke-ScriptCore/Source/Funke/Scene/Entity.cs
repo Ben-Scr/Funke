@@ -260,6 +260,7 @@ public class Entity : IEquatable<Entity>
         { typeof(DirectionalLight),      "Directional Light" },
         { typeof(PointLight),            "Point Light" },
         { typeof(SpotLight),             "Spot Light" },
+        { typeof(PlanarReflection),      "Planar Reflection" },
         { typeof(ParticleSystem3D),      "Particle System 3D" },
         { typeof(SkinnedMeshRenderer),   "Skinned Mesh Renderer" },
         { typeof(Rigidbody3D),           "Rigidbody 3D" },
@@ -1035,6 +1036,7 @@ public class Entity : IEquatable<Entity>
         if (type == typeof(TextureRef)) return new TextureRef(ParseAssetUUID(value));
         if (type == typeof(AudioRef)) return new AudioRef(ParseAssetUUID(value));
         if (type == typeof(Material)) return Material.FromAssetUUID(ParseAssetUUID(value));
+        if (type == typeof(ComputeShader)) return ComputeShader.FromAssetUUID(ParseAssetUUID(value));
         if (type == typeof(Mesh)) return Mesh.FromAssetUUID(ParseAssetUUID(value));
         if (type == typeof(AnimationClip)) return AnimationClip.FromAssetUUID(ParseAssetUUID(value));
         if (type == typeof(AnimatorController)) return AnimatorController.FromAssetUUID(ParseAssetUUID(value));

@@ -1,0 +1,6 @@
+1 ICON "../Funke-Editor/Icon.ico"
+
+#define FNK_FILE_DESCRIPTION "Funke UI Editor"
+#define FNK_INTERNAL_NAME "Funke-UIEditor"
+#define FNK_ORIGINAL_FILENAME "Funke-UIEditor.exe"
+#include "../Funke-Engine/src/Core/VersionResource.rcinc"

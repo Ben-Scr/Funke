@@ -40,6 +40,9 @@ public abstract class SceneSystem
 
     protected void Print(object? obj, [System.Runtime.CompilerServices.CallerFilePath] string file = "",
         [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => Log.Print(obj, file, line);
+    /// <summary>Interpolated messages are formatted with the invariant culture (<c>0.2</c>, never <c>0,2</c>).</summary>
+    protected void Print(ref LogInterpolatedStringHandler message, [System.Runtime.CompilerServices.CallerFilePath] string file = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => Log.Info(message.ToStringAndClear(), file, line);
 
     internal void _SetSceneName(string sceneName)
     {

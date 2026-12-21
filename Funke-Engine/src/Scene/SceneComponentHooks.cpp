@@ -34,7 +34,8 @@ namespace Funke {
 			return entity != entt::null
 				&& m_Registry.valid(entity)
 				&& m_Registry.all_of<Camera2DComponent, Transform2DComponent>(entity)
-				&& !m_Registry.all_of<DisabledTag>(entity);
+				&& !m_Registry.all_of<DisabledTag>(entity)
+				&& m_Registry.get<Camera2DComponent>(entity).Output.Target != CameraTarget::Texture;
 		};
 
 		if (isUsableCamera(m_MainCameraEntity)) {
@@ -43,6 +44,7 @@ namespace Funke {
 
 		auto view = m_Registry.view<Camera2DComponent, Transform2DComponent>(entt::exclude<DisabledTag>);
 		for (EntityHandle entity : view) {
+			if (!isUsableCamera(entity)) continue;
 			m_MainCameraEntity = entity;
 			return &view.get<Camera2DComponent>(entity);
 		}
@@ -62,7 +64,8 @@ namespace Funke {
 			return entity != entt::null
 				&& m_Registry.valid(entity)
 				&& m_Registry.all_of<Camera2DComponent, Transform2DComponent>(entity)
-				&& !m_Registry.all_of<DisabledTag>(entity);
+				&& !m_Registry.all_of<DisabledTag>(entity)
+				&& m_Registry.get<Camera2DComponent>(entity).Output.Target != CameraTarget::Texture;
 		};
 
 		if (isUsableCamera(m_MainCameraEntity)) {
@@ -71,6 +74,7 @@ namespace Funke {
 
 		auto view = m_Registry.view<Camera2DComponent, Transform2DComponent>(entt::exclude<DisabledTag>);
 		for (EntityHandle entity : view) {
+			if (!isUsableCamera(entity)) continue;
 			m_MainCameraEntity = entity;
 			return &view.get<Camera2DComponent>(entity);
 		}

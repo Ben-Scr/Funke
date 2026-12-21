@@ -56,6 +56,8 @@ REGISTER_SCRIPT(Mover)
 
 Keep constructors free of game logic: the Inspector may construct a temporary instance to read field defaults. Scene access belongs in `OnAwake` or later.
 
+A C++ exception from any callback destroys the instance (`OnDestroy` runs) and stops that attachment until the next successful C++ build, a new Play session or **Retry** in the Inspector; `funke editor status` lists it under `scripts.stoppedNative`. Unlike C#, the script does not keep running after an error.
+
 ## Entities and components
 
 ```cpp

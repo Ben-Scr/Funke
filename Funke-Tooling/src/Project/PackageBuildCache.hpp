@@ -88,7 +88,46 @@ namespace Funke::PackageBuildCache {
 		std::string Inputs;
 		std::vector<std::string> NativeTargets;
 		std::vector<std::string> ManagedTargets;
+		std::string HostEngineSha256;
+		std::map<std::string, std::filesystem::path> EngineNativePackages;
 	};
+
+	// WriteNativeAbi.py uses the same relative paths in the checkout and the staged SDK.
+	inline std::string ReuseDigest(const std::filesystem::path& library, const std::filesystem::path& package, int entityBits) {
+		std::string hash, message;
+		if (!Hash::Sha256OfFile(library, hash, message)) return {};
+		std::string text = std::to_string(entityBits) + "\n" + hash;
+		std::map<std::string, std::string> inputs;
+		std::error_code error;
+		for (std::filesystem::recursive_directory_iterator it(package, error), end; !error && it != end; it.increment(error)) {
+			if (it->is_symlink(error) || error) return {};
+			if (it->is_directory(error)) {
+				const auto name = it->path().filename();
+				if (name == ".git" || name == "bin" || name == "obj" || name == "tests") it.disable_recursion_pending();
+				continue;
+			}
+			if (error || !Hash::Sha256OfFile(it->path(), hash, message)) return {};
+			inputs.emplace(Path::ToGenericUtf8(it->path().lexically_relative(package)), hash);
+		}
+		if (error || !inputs.contains("funke-package.lua")) return {};
+		for (const auto& [name, digest] : inputs) text += name + '\0' + digest;
+		return Hash::Sha256OfBytes(text.data(), text.size());
+	}
+
+	inline bool MatchesEnginePackage(const std::filesystem::path& library, const std::filesystem::path& package,
+		int entityBits, std::string_view engineSha256) {
+		if (engineSha256.empty()) return false;
+		std::string reason;
+		if (!PackageHostDetail::ValidateNativePackageCompatibility(library, engineSha256, reason)) return false;
+		const auto digest = ReuseDigest(library, package, entityBits);
+		if (digest.empty()) return false;
+		std::ifstream metadata(PackageHostDetail::GetNativePackageAbiMetadataPath(library));
+		std::string line;
+		while (std::getline(metadata, line)) {
+			if (line == "reuse_sha256=" + digest) return true;
+		}
+		return false;
+	}
 
 	inline void AddHostEngine(Inventory& files, const std::filesystem::path& library) {
 		std::string hash, error;
@@ -298,7 +337,12 @@ namespace Funke::PackageBuildCache {
 			if (!PackageManifest::HasLocalBuildInputs(File::ReadAllText(Path::ToUtf8(directory / "funke-package.lua")))) return {};
 			files.Tree(directory, true);
 			AddBuildSettings(files, directory);
-			if (manifest.HasNativeLayer || manifest.HasNativeStandaloneLayer) snapshot.NativeTargets.push_back("Pkg." + name + ".Native");
+			if (manifest.HasNativeLayer || manifest.HasNativeStandaloneLayer) {
+				const std::string target = "Pkg." + name + ".Native";
+				snapshot.NativeTargets.push_back(target);
+				if (manifest.HasNativeLayer && manifest.Dependencies.empty() && directory == engineRoot / "packages" / name)
+					snapshot.EngineNativePackages.emplace(target, directory);
+			}
 			if (manifest.HasCSharpLayer) snapshot.ManagedTargets.push_back("Pkg." + name);
 		}
 		if (snapshot.NativeTargets.empty() && snapshot.ManagedTargets.empty()) return {};
@@ -327,6 +371,7 @@ namespace Funke::PackageBuildCache {
 			const auto msbuild = Path::FromUtf8(ProjectTooling::GetMSBuildPath());
 			files.Add(msbuild, false, true);
 			AddHostEngine(files, Path::FromUtf8(Path::ExecutableDir()) / "Funke-Engine.dll");
+			if (files.Valid) snapshot.HostEngineSha256 = files.Files.at("hostEngine");
 #ifdef FNK_PLATFORM_WINDOWS
 			const auto visualStudio = msbuild.parent_path().parent_path().parent_path().parent_path();
 			std::error_code error;
@@ -373,9 +418,9 @@ namespace Funke::PackageBuildCache {
 		for (const auto& target : snapshot.NativeTargets) {
 			files.Add(workspace / "generated" / target / (target + ".vcxproj"), true, true);
 			const auto directory = Path::FromUtf8(FunkeProject::GetProjectPackageOutputDirectory(project.RootDirectory, target, configuration));
-			files.Add(directory / (target + ".dll"), false, true);
-			files.Add(directory / (target + ".dll.funkeabi"), true, true);
 			files.Tree(directory, false);
+			files.Add(directory / (target + ".dll"), true, true);
+			files.Add(directory / (target + ".dll.funkeabi"), true, true);
 		}
 		return files.Digest();
 	}
@@ -474,7 +519,7 @@ namespace Funke::PackageBuildCache {
 	}
 
 	inline void Store(const std::filesystem::path& path, const FunkeProject& project,
-		const Snapshot& snapshot, const std::string& configuration) {
+		const Snapshot& snapshot, const std::string& configuration, std::vector<std::string> paths = {}) {
 		if (snapshot.Inputs.empty()) return;
 		if (!snapshot.NativeTargets.empty()) {
 			std::string engineHash, error;
@@ -485,8 +530,8 @@ namespace Funke::PackageBuildCache {
 			}
 		}
 		const std::string artifacts = Artifacts(project, snapshot, configuration);
-		std::vector<std::string> paths;
-		if (artifacts.empty() || !ReadNativeDependencies(project, snapshot, configuration, paths)) return;
+		// Reused DLLs depend on the engine outputs, not on a previous project build's compiler logs.
+		if (artifacts.empty() || (paths.empty() && !ReadNativeDependencies(project, snapshot, configuration, paths))) return;
 		const std::string deps = Dependencies(paths);
 		if (deps.empty()) return;
 		Json::Value cache = Json::Value::MakeObject();

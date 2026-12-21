@@ -1,0 +1,1 @@
+- **Funke.UI pointer events and gestures.** The widget option **Pointer events** makes any widget report `PointerDown`, `PointerMove` and `PointerUp` with canvas positions, plus `LongPress`, `Swipe` and two-finger `Pinch`, so joysticks and custom touch controls need no raw input code. Scroll views keep momentum after a fast drag.

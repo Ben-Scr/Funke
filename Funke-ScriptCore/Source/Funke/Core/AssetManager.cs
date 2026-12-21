@@ -37,7 +37,8 @@ public static class AssetManager
         Material = 10,
         Mesh = 11,
         AnimationClip = 12,
-        AnimatorController = 13
+        AnimatorController = 13,
+        Video = 14
     }
 
     public static T? Load<T>(string path) where T : class
@@ -111,6 +112,7 @@ public static class AssetManager
             : typeof(T) == typeof(Font) ? new Font(guid)
             : typeof(T) == typeof(Mesh) ? new Mesh(guid)
             : typeof(T) == typeof(Material) ? new Material(guid)
+            : typeof(T) == typeof(ComputeShader) ? new ComputeShader(guid)
             : typeof(T) == typeof(AnimationClip) ? new AnimationClip(guid)
             : typeof(T) == typeof(AnimatorController) ? new AnimatorController(guid)
             : typeof(T) == typeof(Entity) ? Entity.FromPrefabGUID(guid)
@@ -221,6 +223,7 @@ public static class AssetManager
         if (type == typeof(Entity)) return AssetKind.Prefab;
         if (type == typeof(Font)) return AssetKind.Font;
         if (type == typeof(Material)) return AssetKind.Material;
+        if (type == typeof(ComputeShader)) return AssetKind.Shader;
         if (type == typeof(Mesh)) return AssetKind.Mesh;
         if (type == typeof(AnimationClip)) return AssetKind.AnimationClip;
         if (type == typeof(AnimatorController)) return AssetKind.AnimatorController;

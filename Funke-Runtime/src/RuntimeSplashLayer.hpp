@@ -21,6 +21,8 @@ namespace Funke {
 		bool m_ImGuiAcquired = false;
 
 		float m_Elapsed = 0.0f;
+		// Real time of the previous update, for frames whose delta the engine drops.
+		double m_LastTick = -1.0;
 		float m_FadeIn = 0.5f;
 		float m_Hold = 1.5f;
 		float m_FadeOut = 0.5f;
@@ -32,7 +34,7 @@ namespace Funke {
 		float m_FontColorR = 1.0f;
 		float m_FontColorG = 1.0f;
 		float m_FontColorB = 1.0f;
-		float m_FontSize = 16.0f;
+		float m_FontSize = 20.0f;
 
 		std::string m_Subtitle;
 		TextureHandle m_Logo;

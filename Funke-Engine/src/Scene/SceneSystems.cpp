@@ -135,6 +135,11 @@ namespace Funke {
 					return true;
 				}
 
+				// A host with scripting off can edit registrations without compiling or running systems.
+				// Some minimal hosts explicitly load a script assembly after startup.
+				if (const auto* app = Application::GetInstance(); app && !ScriptEngine::IsInitialized() && !app->GetConfiguration().EnableScripting)
+					return false;
+
 				if (!ScriptEngine::SceneSystemClassExists(m_ClassName)) {
 					if (warnIfMissing) {
 						FNK_CORE_WARN_TAG("Scene", "SceneSystem '{}' was registered on scene '{}' but no matching class was found", m_ClassName, scene.GetName());

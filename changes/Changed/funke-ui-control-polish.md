@@ -1,0 +1,1 @@
+- Funke.UI dropdown options are centered in their rows, and the slider handle turns slightly gray on hover and press instead of taking the accent color.

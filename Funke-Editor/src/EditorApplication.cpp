@@ -22,6 +22,7 @@
 #include <Core/Version.hpp>
 #include "Editor/EditorComponentRegistration.hpp"
 #include "Editor/SceneRecovery.hpp"
+#include "Editor/PackageAutoRebuildTask.hpp"
 
 #include <stdexcept>
 #include <string>
@@ -70,44 +71,6 @@ static bool IsAutomationRun() {
 static void ShowProjectLoadError(const std::string& message) {
 	Platform::ShowMessageBox(Platform::MessageBoxKind::Error, "Funke Editor - Project Open Failed",
 		message.empty() ? "Funke Editor could not open the selected project. No project was loaded." : message);
-}
-
-static std::string JoinNames(const std::vector<std::string>& names) {
-	std::string joined;
-	for (const std::string& name : names) joined += (joined.empty() ? "" : ", ") + name;
-	return joined;
-}
-
-// Engine rebuilds change the Funke-Engine.dll fingerprint, so PackageHost would skip every native project package.
-// Runs before the window exists: scenes deserialize package components, so the packages must load in LoadAll.
-static void RebuildStaleProjectPackages(const FunkeProject& project) {
-	const std::vector<std::string> stale = PackageHost::FindStaleProjectNativePackages();
-	if (stale.empty()) return;
-
-	FNK_CORE_INFO_TAG("Editor", "Rebuilding native package(s) against the running engine: {}", JoinNames(stale));
-	// Exit code -1 means a missing tool (premake), not a failed run; an existing workspace still builds.
-	const ProjectTooling::RegenerateResult regenerate =
-		ProjectTooling::RegeneratePackageWorkspaceForProject(project.RootDirectory);
-	if (!regenerate.Succeeded && regenerate.ExitCode != -1) {
-		FNK_CORE_ERROR_TAG("Editor", "Package workspace generation failed; native packages stay unloaded:\n{}",
-			regenerate.Output);
-		return;
-	}
-	const ProjectTooling::BuildResult build = ProjectTooling::BuildProjectPackages(
-		project.RootDirectory, FunkeProject::GetActiveBuildConfiguration(), "x64");
-	if (!build.Succeeded) {
-		FNK_CORE_ERROR_TAG("Editor", "Package build failed; native packages stay unloaded:\n{}", build.Output);
-		return;
-	}
-
-	const std::vector<std::string> stillStale = PackageHost::FindStaleProjectNativePackages();
-	if (stillStale.empty()) {
-		FNK_CORE_INFO_TAG("Editor", "Rebuilt native package(s): {}", JoinNames(stale));
-	}
-	else {
-		FNK_CORE_WARN_TAG("Editor", "Package build succeeded but produced no loadable build for: {}",
-			JoinNames(stillStale));
-	}
 }
 
 class EditorApplication : public Application {
@@ -382,7 +345,9 @@ Funke::Application* Funke::CreateApplication() {
 			auto project = std::make_unique<FunkeProject>(std::move(loadedProject));
 			FNK_CORE_INFO_TAG("Editor", "Opening project: {} ({})", project->Name, project->RootDirectory);
 			ProjectManager::SetCurrentProject(std::move(project));
-			RebuildStaleProjectPackages(*ProjectManager::GetCurrentProject());
+			// Engine rebuilds change the Funke-Engine.dll fingerprint and PackageHost skips every stale native package;
+			// the splash holds the startup scene until this background rebuild has loaded them.
+			PackageAutoRebuildTask::Begin(*ProjectManager::GetCurrentProject());
 		}
 		else {
 			const std::string detail = loadError.empty() ? "project validation failed" : loadError;

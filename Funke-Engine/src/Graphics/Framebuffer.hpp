@@ -55,6 +55,9 @@ namespace Funke {
 		// Blocking readback of the colour attachment as tight RGBA8 (top row first). RGBA8 framebuffers only.
 		bool ReadPixelsRGBA8(std::vector<uint8_t>& outRgba) const;
 
+		// Queue a GPU copy into a same-size RGBA8 runtime texture after ending the render pass.
+		bool CopyToRuntimeTexture(uint64_t textureId) const;
+
 		int GetWidth() const { return m_Viewport.GetWidth(); }
 		int GetHeight() const { return m_Viewport.GetHeight(); }
 		const Viewport& GetViewport() const { return m_Viewport; }

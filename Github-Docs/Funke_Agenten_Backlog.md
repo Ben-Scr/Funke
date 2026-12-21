@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 16. Dezember 2026. **53 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 16. Dezember 2026. **60 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,19 +11,28 @@ Stand 16. Dezember 2026. **53 offene Aufgaben.** Bewertet wird die verbleibende 
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (5 offen, 7 insgesamt)
+### K2 · Mittel (8 offen, 16 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
 | [EDT-030](#task-edt-030) | Game UI und Text | Font-Fallbacks auf weiteren Zielplattformen im Editor und Export prüfen |
 | [EDT-045](#task-edt-045) | Scripting | iOS-Exporte ohne C# vom Mono-Runtime befreien |
 | [EDT-051](#task-edt-051) | Editor | Recovery-Dialog nur tatsächlich gesicherte Szenen melden lassen (erledigt 16.12.2026) |
+| [EDT-053](#task-edt-053) | Scripting | `Graph`-Standardkurve als Rampe anlegen und das Tangentenformat dokumentieren (erledigt 17.12.2026) |
+| [EDT-054](#task-edt-054) | Scripting | Kleine Asymmetrien der C#-API beheben (PlayerPrefs, Winkelumrechnung, Einheit der 2D-Winkelgeschwindigkeit) (erledigt 17.12.2026) |
+| [EDT-055](#task-edt-055) | Scripting | Zahlen in Script-Logs unabhängig von der Systemsprache formatieren (erledigt 17.12.2026) |
+| [EDT-056](#task-edt-056) | Assets und Szenen | Standardwerte der Physik-Layer nicht vollständig in `project.json` schreiben (erledigt 17.12.2026) |
+| [EDT-057](#task-edt-057) | Editor | Eigene benannte Seitenverhältnisse anlegen und vorhandene mit Beschreibung anzeigen |
+| [EDT-058](#task-edt-058) | Game UI und Text | Veraltetes natives Funke.UI-Paket nach einem Engine-Rebuild selbst neu bauen (erledigt 18.12.2026) |
+| [EDT-060](#task-edt-060) | Game UI und Text | Doppelte Widget-IDs in Funke.UI melden und Unteransichten eigene ID-Bereiche geben (erledigt 18.12.2026) |
+| [EDT-061](#task-edt-061) | Game UI und Text | Unklare Stellen der Funke.UI-API glätten (Fit-Größe, Segmented-Wert, Live-Werte ohne Rebuild) |
 | [GFX-052](#task-gfx-052) | Physik | Kleine Transformänderungen unabhängig von der Weltposition an Physik und Controller übergeben (erledigt 16.12.2026) |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 | [QAL-033](#task-qal-033) | Dokumentation | GPU-Dokumentation an den vorhandenen Lavapipe-CI-Nachweis angleichen |
+| [QAL-034](#task-qal-034) | Dokumentation | Kurzweg für sehr kleine Spiele in den Spiele-Skills anbieten (erledigt 17.12.2026) |
 
-### K3 · Hoch (30 offen, 50 insgesamt)
+### K3 · Hoch (30 offen, 53 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -35,9 +44,10 @@ Stand 16. Dezember 2026. **53 offene Aufgaben.** Bewertet wird die verbleibende 
 | [EDT-046](#task-edt-046) | Scripting | ScriptEngine in C#-Host und sprachneutrale Fassade trennen |
 | [EDT-047](#task-edt-047) | Scripting | C#- und Bolt-Host als versionsgebundene Engine-Pakete ausliefern |
 | [EDT-048](#task-edt-048) | Scripting | World-Writes über Transform-Referenzen unter Parents korrigieren (C# und Bolt) (erledigt 16.12.2026) |
-| [EDT-049](#task-edt-049) | Scripting | Dauerhaften Fehlerzustand für native Script-Attachments einführen |
+| [EDT-049](#task-edt-049) | Scripting | Dauerhaften Fehlerzustand für native Script-Attachments einführen (erledigt 16.12.2026) |
 | [EDT-050](#task-edt-050) | Scripting | Optionalen Zustandstransfer für natives Hot Reload anbieten |
 | [EDT-052](#task-edt-052) | Editor | Asset-Historie mit Größenbudget und ohne Blockieren des Editors ausführen |
+| [EDT-059](#task-edt-059) | Game UI und Text | Mehrere Funke.UI-Bildschirmebenen pro Szene erlauben und den Mount-Fehler erklären (erledigt 18.12.2026) |
 | [GFX-009](#task-gfx-009) | Beleuchtung 2D | Fullscreen-Lichtschleifen auf Zielgeräten vermessen und den größten Engpass reduzieren (erledigt 11.12.2026) |
 | [GFX-010](#task-gfx-010) | Beleuchtung 2D | Polygonale 2D-Schattenwerfer ergänzen (erledigt 13.12.2026) |
 | [GFX-011](#task-gfx-011) | Beleuchtung 2D | Weiche Schatten als optionale Qualitätsstufe implementieren |
@@ -61,6 +71,8 @@ Stand 16. Dezember 2026. **53 offene Aufgaben.** Bewertet wird die verbleibende 
 | [PM-24](#task-pm-24) | Physik | Physikmodulvarianten auf Geräten und im Release-SDK abnehmen |
 | [PRF-002](#task-prf-002) | Performance | Drei reproduzierbare Lastszenen und einen belastbaren Ausgangswert erzeugen (erledigt 11.12.2026) |
 | [PRF-005](#task-prf-005) | Performance | Langzeittest für Szenen, Hot Reload und Ressourcenfreigabe einrichten |
+| [GFX-055](#task-gfx-055) | Shader und Postprocessing | Szenenfarbe und Szenentiefe in Shadern transparenter Oberflächen lesbar machen |
+| [GFX-058](#task-gfx-058) | Beleuchtung 3D | Ambient Occlusion als Qualitätsstufe in den 3D-Renderer aufnehmen |
 | [QAL-008](#task-qal-008) | Plattformen | Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen |
 | [QAL-009](#task-qal-009) | Auslieferung | Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen |
 | [QAL-012](#task-qal-012) | Auslieferung | Vorhandene Release-Signiergates tatsächlich verifizieren |
@@ -74,11 +86,11 @@ Stand 16. Dezember 2026. **53 offene Aufgaben.** Bewertet wird die verbleibende 
 | [QAL-027](#task-qal-027) | Pakete | Gesperrte Git- und lokale Pakete reproduzierbar wiederherstellen (erledigt 14.12.2026) |
 | [QAL-028](#task-qal-028) | Pakete | Paketupdate-Rollback und verbleibende Plattformpfade abnehmen |
 | [QAL-029](#task-qal-029) | Pakete | Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären |
-| [QAL-032](#task-qal-032) | Pakete | Paketzustände geladen, initialisiert und fehlgeschlagen trennen und im Update-Rollback prüfen |
+| [QAL-032](#task-qal-032) | Pakete | Paketzustände geladen, initialisiert und fehlgeschlagen trennen und im Update-Rollback prüfen (erledigt 16.12.2026) |
 | [UTL-007](Backlog-CSharp-Utilities.md#task-utl-007) | Scripting | Kamera-Komfort (erledigt 11.12.2026) |
 | [WLD-003](#task-wld-003) | Große Welten | Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten (erledigt 14.12.2026) |
 
-### K4 · Sehr hoch (18 offen, 27 insgesamt)
+### K4 · Sehr hoch (21 offen, 30 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -92,13 +104,16 @@ Stand 16. Dezember 2026. **53 offene Aufgaben.** Bewertet wird die verbleibende 
 | [GFX-018](#task-gfx-018) | Rendering 3D | FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen |
 | [GFX-019](#task-gfx-019) | Rendering 3D | Transparenzgrenzen reproduzieren und einen begrenzten verbesserten Renderpfad anbieten (erledigt 13.12.2026) |
 | [GFX-020](#task-gfx-020) | Beleuchtung 3D | Punkt- und Spotlichtschatten mit begrenztem Schattenbudget implementieren (erledigt 13.12.2026) |
-| [GFX-022](#task-gfx-022) | Beleuchtung 3D | Environment-Cubemap-Reflexionen mit vorgefilterten Roughness-Stufen ergänzen |
+| [GFX-022](#task-gfx-022) | Beleuchtung 3D | Environment-Cubemap-Reflexionen mit vorgefilterten Roughness-Stufen ergänzen (erledigt 18.12.2026) |
 | [GFX-023](#task-gfx-023) | Kameras | Mehrere Spielansichten und Split Screen mit getrennten Viewzuständen unterstützen (erledigt 14.12.2026) |
 | [GFX-031](#task-gfx-031) | Physik | 3D-Character-Controller für einen definierten Basisspieler anbieten (erledigt 11.12.2026) |
 | [GFX-038](#task-gfx-038) | Animation | glTF-Morph-Targets einschließlich animierter Gewichte importieren und rendern |
 | [GFX-042](#task-gfx-042) | Partikel und VFX | Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen |
 | [GFX-043](#task-gfx-043) | Partikel und VFX | GPU-Partikelsimulation als zusätzlichen begrenzten Backendpfad bauen |
 | [GFX-053](#task-gfx-053) | Physik | Standardmodell für Spielfiguren mit Körper, Trefferzonen und Sensoren anbieten |
+| [GFX-056](#task-gfx-056) | Rendering 3D | Reflexionen der Szene: Screen-Space-Reflexionen und planare Spiegelung (erledigt 18.12.2026) |
+| [GFX-057](#task-gfx-057) | Shader und Postprocessing | Eigene Compute-Shader mit Storage-Buffern und -Texturen anbieten (erledigt 18.12.2026) |
+| [GFX-059](#task-gfx-059) | Beleuchtung 3D | Indirektes Licht (Licht-Bounce) in einem begrenzten Verfahren ergänzen |
 | [NET-007](#task-net-007) | Networking | Interest Management für große Multiplayerwelten ergänzen |
 | [NET-012](#task-net-012) | Networking | NAT-Punchthrough mit definiertem Fallback prüfen und integrieren |
 | [QAL-015](#task-qal-015) | Plattformen | Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen |
@@ -194,6 +209,226 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 - [x] Ein Test mit nicht beschreibbarem Recovery-Ordner liefert ein Fehlerergebnis statt Erfolg.
 - [x] Der Dialogtext entspricht dem tatsächlichen Ergebnis.
+
+<a id="task-edt-053"></a>
+
+### EDT-053 – `Graph`-Standardkurve als Rampe anlegen und das Tangentenformat dokumentieren
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** durch Test belegt
+
+**Stand 17.12.2026:** `new Graph()` ist in C# und Bolt eine gerade Rampe (0,0) → (1,1) mit Henkeln auf der Geraden; neu `Graph.Constant(value)` für flache Multiplikatoren. Der native `Funke::Curve` (Partikelkurven) bleibt bewusst flach bei 1, dort bedeutet das „keine Änderung“; der Reset-Knopf des Kurveneditors setzt daher weiterhin die flache Kurve. Gespeicherte Werte werden nie ersetzt: Editor-Speicherungen schreiben jedes Script-Feld aus, und Starcatcher sowie Skybreak speichern ihre Kurven explizit. Nur ein Feld ohne gespeicherten Wert (handgeschriebene Datei) startet neu mit der Rampe. Doku: `data-driven.md` → *Curves* (relative Henkel, drei kodierte Beispiele), `funke-script-fields`, `Scripting.md` → Math. Nachweis: xUnit `GraphDefaultTests` (Rampe, Wire-Form, alter flacher Standard lädt flach, `Constant`).
+
+**Ausgangslage:** `Graph.DefaultKeys()` liefert zwei Schlüssel bei y = 1, also eine flache Linie. Ein neues Feld für eine Schwierigkeitskurve hat damit keine Steigung, bis jemand Schlüssel setzt. Die Data-Asset-Kodierung `"px,py,inX,inY,outX,outY;…"` in `data-driven.md` sagt nicht, dass die Tangenten relative Henkel zum Schlüssel sind; das steht nur in `Graph.Evaluate`.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-ScriptCore/Source/Funke/**/Graph.cs` (`DefaultKeys`, `Evaluate`)
+- natives Gegenstück `Funke::Curve` (Standardwerte, Inspector)
+- `Funke:Skills/funke/game/funke-make-a-game/references/data-driven.md`
+- `Funke:Skills/funke/scripting/` (Feldtypen) und `Github-Docs/Documentation` zur `Graph`-Kodierung
+
+**Anweisungen:**
+
+1. Prüfe, ob gespeicherte Szenen, Prefabs und Data Assets einen Standard-`Graph` immer ausschreiben. Nur wenn fehlende Werte nicht auf den neuen Standard fallen, die Standardkurve auf eine lineare Rampe 0 → 1 ändern; sonst eine Migration oder ein explizites Feldattribut vorschlagen und die Entscheidung festhalten.
+2. C#-, natives und Inspector-Standardverhalten gleich halten.
+3. In `data-driven.md` und der Benutzerdoku ein vollständig kodiertes Beispiel einer Rampe mit Erklärung der relativen Henkel ergänzen.
+
+**Abnahme:**
+
+- [x] Ein Test belegt die Standardkurve und dass ein gespeicherter alter Standard (flach bei 1) unverändert geladen wird.
+- [x] Die Doku erklärt das Tangentenformat mit Beispiel; das Skill-Beispiel besteht `Test.ps1 -Suite Skills`.
+
+<a id="task-edt-054"></a>
+
+### EDT-054 – Kleine Asymmetrien der C#-API beheben (PlayerPrefs, Winkelumrechnung, Einheit der 2D-Winkelgeschwindigkeit)
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Pflege/Refactoring · **Belegstatus:** durch Test belegt
+
+**Stand 17.12.2026:** `PlayerPrefs.SetInt(string, int)` und `SetLong(string, long)` (C# und Bolt); das alte `SetInt(string, long)` bleibt lauffähig, in C# `[Obsolete]` und im Editor ausgeblendet, in Bolt als Überladung (Bolt-Fixtures speichern Werte über dem int-Bereich). `Mathf.ToRadians`/`ToDegrees` in C# und Bolt. `Rigidbody2D.AngularVelocity` bleibt rad/s wie Joint-Motoren und `Rigidbody3D`; eine Umstellung auf Grad/s hätte bestehende Spiele still verändert. Die Einheit steht jetzt in der XML-Doku (damit in `funke api show`), in `Physics-2D.md`, `funke-script-physics` und der Einheitentabelle in `funke-script-entities`. Nachweis: xUnit `MathfAngleConversionTests`, `PlayerPrefsIntegerTests` (gemeinsamer Slot, 64-Bit-Wert, Klemmen, alte Überladung, Neuladen).
+
+**Ausgangslage:**
+
+- `PlayerPrefs.SetInt(string, long)`, aber `GetInt` gibt `int` zurück (geklemmt); `GetLong` existiert, ist aber nicht naheliegend.
+- `Mathf` hat `Deg2Rad`/`Rad2Deg`, aber keine Methoden wie `ToRadians`/`ToDegrees`; der einzige Compilefehler im Testspiel kam von `Mathf.ToRadians`.
+- `Rigidbody2D.AngularVelocity` reicht den Wert unverändert an `b2Body_SetAngularVelocity` weiter (rad/s), während `Transform2D.Rotation` in Grad arbeitet. Weder XML-Doku noch `funke api show Rigidbody2D` nennen die Einheit.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-ScriptCore/Source/Funke/Core/PlayerPrefs.cs`
+- `Funke:Funke-ScriptCore/Source/Funke/Math/Mathf.cs`
+- `Funke:Funke-ScriptCore/Source/Funke/Scene/ComponentsPhysics2D.cs` (`AngularVelocity`)
+- `Funke:Funke-Engine/src/Components/Physics/Rigidbody2DComponent.cpp`
+- Bolt-Bindings (`Funke-Engine/src/Scripting/Bolt/ComponentSlots.inc`)
+
+**Anweisungen:**
+
+1. `PlayerPrefs`: `SetInt(string, int)` ergänzen oder die Paarung anders symmetrisch machen, ohne bestehende Aufrufer mit `long` zu brechen (`SetLong` + Obsolete-Hinweis ist eine Option). Gespeicherte Werte bleiben lesbar.
+2. `Mathf.ToRadians(float)` und `Mathf.ToDegrees(float)` ergänzen.
+3. Einheit von `AngularVelocity` entscheiden: entweder Grad/s wie beim Transform (Umrechnung an der API-Grenze, C# und Bolt gleich, Migrationshinweis) oder rad/s beibehalten und in XML-Doku, Namen oder API-Ausgabe eindeutig machen. Gleiches für 3D und für Joint-Geschwindigkeiten prüfen.
+
+**Abnahme:**
+
+- [x] xUnit-Tests für die neuen Überladungen/Methoden; bestehende PlayerPrefs-Tests bestehen.
+- [x] `funke api show Rigidbody2D` nennt die Einheit von `AngularVelocity`; Skills und Doku stimmen damit überein.
+
+<a id="task-edt-055"></a>
+
+### EDT-055 – Zahlen in Script-Logs unabhängig von der Systemsprache formatieren
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Prüfauftrag · **Belegstatus:** durch Test belegt
+
+**Stand 17.12.2026:** Entschieden für einen `LogInterpolatedStringHandler`: `Log.Trace/Info/Warn/Error` und `Print` (EntityScript, SceneSystem, GlobalSystem) haben eine Überladung, die `$"..."` direkt mit `CultureInfo.InvariantCulture` formatiert. Die Thread-Kultur bleibt unverändert, damit Spieltexte, `ToString()`, `string.Format` und `Localization` weiter die Kultur des Spielers nutzen. Gleicher Code für .NET und Mono. Bolt nicht geändert. Doku: `Scripting.md` → Logging, Skill `funke-script-debugging`. Nachweis: xUnit `LogInvariantCultureTests` unter `de-DE` (`t=0.2`, Format- und Ausrichtungsangaben, `Print`; `ToString()`, ein vorab gebauter String und Verkettung bleiben `0,2`); `LogSourceTests` (Aufrufstelle) bestehen weiter.
+
+**Ausgangslage:** Interpolierte Strings in `Log.*`-Aufrufen werden vor dem Aufruf mit der aktuellen Thread-Kultur formatiert. Testläufe und Werkzeuge, die Logs auswerten (`Run.ps1`, `[state]`-Zeilen, `funke test`), sehen dadurch je nach Rechner Komma oder Punkt.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-ScriptCore/Source/Funke/**/Log*.cs`
+- .NET- und Mono-Hoststart (Kultur der Script-Threads)
+- `Funke:Funke-ScriptCore/Source/Funke/Core/Localization.cs` (eigene Kultur für Spieltext, nicht verändern)
+
+**Anweisungen:**
+
+1. Entscheide zwischen einem `InterpolatedStringHandler` für `Log.*`, der invariant formatiert, und einer invarianten Standardkultur für Script-Threads. Spieltexte, die bewusst die Kultur des Spielers nutzen, dürfen nicht unbeabsichtigt umgestellt werden.
+2. Verhalten auf Desktop (.NET) und Mono-Plattformen gleich halten.
+3. Entscheidung in der Logging-Doku und im Skill `funke-script-debugging` festhalten.
+
+**Abnahme:**
+
+- [x] Ein Test unter `de-DE` zeigt `0.2` im Log.
+- [x] Ein Test zeigt, dass kulturabhängige Spieltexte (Localization) unverändert formatiert werden.
+
+<a id="task-edt-056"></a>
+
+### EDT-056 – Standardwerte der Physik-Layer nicht vollständig in `project.json` schreiben
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P3 · **Art:** Pflege/Refactoring · **Belegstatus:** durch Test belegt
+
+**Stand 17.12.2026:** `FunkeProjectSerialization.cpp` schreibt `names` bis zum letzten vom Standard abweichenden Layer, mindestens aber die sechs eingebauten Namen, und `collisionMasks` nur bis zur letzten geänderten Zeile (ohne Änderung gar nicht). Der Leser war schon tolerant: fehlende Namen werden „Layer N“, fehlende Masken bleiben alle Bits; damit lesen auch ältere Engines das kompakte Format. Ein neues Projekt spart rund 120 Zeilen. `threading` und `graphics` schreiben weiterhin alle Werte; das ist nicht Teil dieser Aufgabe. Nachweis: Doctest `Physics layers: project.json only lists layers that differ from the defaults` (frisches Projekt, geänderter Layer 9 mit Maske, alte Datei mit 64 Zeilen) und angepasster Test `Default is reserved` (erwartet jetzt 6 statt 64 Namen).
+
+**Ausgangslage:** Ein frisches Projekt hat eine `project.json` mit gut 200 Zeilen. Den Großteil machen `physicsLayers.names` (64 Namen) und `collisionMasks` (64 uint64-Werte) aus, die `FunkeProjectSerialization.cpp` immer vollständig schreibt. Die wenigen Einstellungen, die ein Spielautor ändert, sind dadurch schwer zu finden.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Project/FunkeProjectSerialization.cpp` (Schreiben ~Z. 703, Lesen ~Z. 1265)
+- `PhysicsLayerSettings` (Standardnamen und -masken)
+- Projektvorlagen und `funke create`
+
+**Anweisungen:**
+
+1. Nur Layer schreiben, deren Name oder Maske vom Standard abweicht (zum Beispiel als Objekt `index → {name, mask}`), oder Namen bis zum letzten benannten Layer kürzen. Fehlende Einträge beim Lesen auf den Standard setzen.
+2. Bestehende `project.json` im alten Format weiterhin lesen; Rundreise alt → neu → alt verlustfrei (Skill `funke-serialize-field`).
+3. Prüfen, ob weitere Blöcke (zum Beispiel `threading`, `graphics`) ebenfalls nur Abweichungen schreiben sollten; das gesondert festhalten, nicht nebenbei umbauen.
+
+**Abnahme:**
+
+- [x] Ein frisch erzeugtes Projekt enthält keine Standard-Layerlisten mehr.
+- [x] Ein Test lädt ein altes Projekt mit allen 64 Layern und eines mit geänderten Masken korrekt.
+
+<a id="task-edt-057"></a>
+
+### EDT-057 – Eigene benannte Seitenverhältnisse anlegen und vorhandene mit Beschreibung anzeigen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** Nutzerwunsch (Screenshot der Game-View-Auswahl, 17.12.2026)
+
+**Ausgangslage:** Die Seitenverhältnis-Auswahl der Game View bietet nur feste Einträge: „Project (…)“, „Free Aspect“, „16:9“, „21:9“, „4:3“, „3:2“, „9:16“. Sie stammen aus `k_AspectRatioPresets` (`constexpr std::array`), dieselbe Liste speist *Project Settings › Build › Aspect Ratio*. Gespeichert wird das Label als Schlüssel (`gameViewAspect`, `buildAspect` in `project.json`); unbekannte Labels fallen still auf „Free Aspect“ zurück. Eigene Verhältnisse, etwa für ein bestimmtes Handy (19.5:9, 20:9) oder ein Hochformat-Tablet, lassen sich nicht anlegen. Die Einträge sagen außerdem nicht, wofür sie stehen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Collections/AspectRatio.hpp` (`k_AspectRatioPresets`, `AspectRatioFromLabel`, `AspectRatioPresetIndexFromLabel`)
+- `Funke:Funke-Editor/src/Systems/ImGuiEditorLayerViewport.cpp` (Game-View-Combo ~Z. 2990, `GetGameViewAspect` ~Z. 1582, Laden ~Z. 2950, Kamera-Framing ~Z. 699)
+- `Funke:Funke-Editor/src/Systems/ImGuiEditorLayerSettingsRendering.cpp` (Build-Aspect-Combo ~Z. 175)
+- `Funke:Funke-Engine/src/Project/FunkeProjectSerialization.cpp` (`gameViewAspect`, `buildAspect` schreiben/lesen)
+- `Funke:Funke-Runtime/src/RuntimeApplication.cpp` (`AspectLock` aus `BuildAspect`)
+- `Funke:Github-Docs/Documentation/Editor/Editor.md`
+
+**Anweisungen:**
+
+1. **Beschreibungen für die eingebauten Einträge.** Anzeigename und gespeicherter Schlüssel trennen: Der Schlüssel bleibt `"16:9"` usw., damit vorhandene `project.json` unverändert laden. Eine Beschreibung nur dort ergänzen, wo es ein gängiges Wort gibt, zum Beispiel „16:9 (Landscape)“, „9:16 (Portrait)“, „21:9 (Ultrawide)“. Für „4:3“ und „3:2“ nur ein Wort setzen, wenn es eindeutig passt (etwa „4:3 (Classic)“); sonst ohne Zusatz lassen. Die Auswahl in Game View und Build-Einstellungen zeigt dieselben Namen.
+2. **Eigene Seitenverhältnisse.** Am Ende der Auswahl einen Eintrag „Add Custom…“ mit kleinem Dialog: Name (frei, zum Beispiel „Landscape“ oder „Pixel 9a“), Breite und Höhe als ganze Zahlen (Verhältnis oder Pixelauflösung, z. B. 1080 × 2400). Angezeigt wird „Name (W:H)“. Eigene Einträge lassen sich umbenennen und löschen (Kontextmenü oder Bearbeiten-Knopf in der Liste).
+3. **Speicherort festlegen und begründen.** Vorschlag: im Projekt (`project.json`, Liste `customAspects` mit `id`, `name`, `width`, `height`), damit Game View *und* Build-Seitenverhältnis sie verwenden können und das Team dieselben Einträge sieht. Gespeichert wird eine stabile `id`, nicht der Name, damit Umbenennen keine Auswahl bricht. Nur Abweichungen schreiben (leere Liste weglassen, vgl. EDT-056).
+4. **Auflösung überall über eine Funktion.** `AspectRatioFromLabel` und die Index-Suche durch eine Auflösung ersetzen, die eingebaute und projekteigene Einträge kennt; Editor-Kamera-Framing, Game View, Build-Einstellungen und Runtime-`AspectLock` nutzen sie. Ein gelöschter oder unbekannter eigener Eintrag fällt wie bisher auf „Free Aspect“ zurück, aber mit einer Warnung im Log statt still.
+5. Wenn das Build-Seitenverhältnis auf einen eigenen Eintrag zeigt, muss der exportierte Player ihn auflösen können (die Liste wird mit `project.json` ausgeliefert; prüfen, ob der Export sie mitnimmt).
+6. Doku in `Editor.md` (Game View) ergänzen; Changelog-Fragment `changes/Added/custom-aspect-ratios.md`.
+
+**Abnahme:**
+
+- [ ] Die eingebauten Einträge zeigen passende Beschreibungen; ein altes Projekt mit `"gameViewAspect": "16:9"` lädt ohne Änderung der Datei auf denselben Eintrag.
+- [ ] Ein eigener Eintrag „Landscape“ 1080 × 2400 lässt sich anlegen, auswählen, umbenennen und löschen; die Game View rahmt danach im richtigen Verhältnis (Screenshot über `funke editor screenshot`).
+- [ ] Ein eigener Eintrag als Build-Seitenverhältnis wirkt im Runtime-Lauf (`Run.ps1 -App Runtime`).
+- [ ] Doctest: Rundreise `customAspects` in `project.json`, Umbenennen behält die Auswahl, gelöschter Eintrag → „Free Aspect“ mit Warnung.
+
+<a id="task-edt-058"></a>
+
+### EDT-058 – Veraltetes natives Funke.UI-Paket nach einem Engine-Rebuild selbst neu bauen
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** durch Test und Editor-Lauf belegt
+
+**Stand 18.12.2026:** Veraltet zählt jetzt jedes Paket, das der Projekt-Workspace aus Quellen baut (auch Engine-Pakete wie Funke.UI): native Schicht ohne ladbaren Build für die laufende Engine, Workspace-Build älter als seine Quellen, oder C#-Assembly fehlt bzw. ist älter als ihre Quellen (`PackageHostDetail::FindStaleProjectNativePackages`, `PackageAutoRebuild::Inspect` in Funke-Tooling). Der Editor baut beim Öffnen im Hintergrund neu, der Startbildschirm zeigt Paketnamen und Fortschritt, die Szene lädt erst danach (`PackageAutoRebuildTask`). Launcher und `funke run` bauen vor dem Start. Schlägt der Bau fehl, öffnet das Projekt ohne das Paket, ein Fenster zeigt Fehler, Log (`.funke/build/packages/auto-rebuild-<Konfiguration>.log`) und Befehl; derselbe Fehlschlag wird für gleiche Engine und Quellen nicht wiederholt (`auto-rebuild-<Konfiguration>.json`). `BuildProjectPackages` benennt gesperrte Paket-DLLs/PDBs in `*.locked-<Zeit>` um und löscht freie Reste. Belege: `Tests/Funke-Editor-Tests/src/PackageAutoRebuildTests.cpp`; UIShowcase-Kopie mit Paket gegen alte Engine → „Rebuilt package(s) Funke.UI, Funke.UI.CSharp in 12.5 s“, HUD im Play-Modus sichtbar; zweiter Start ohne Neubau; absichtlich kaputtes Projektpaket → Fehlerfenster, beim nächsten Start kein erneuter Versuch. Offen: ein Editor, der beim Engine-Rebuild schon läuft, lädt die neu gebauten DLLs erst nach einem Neustart (laufende Engine ≠ neue Engine).
+
+**Ausgangslage:** Nach jedem Engine-Rebuild (auch aus einer parallelen Sitzung) überspringt der PackageHost `Pkg.Funke.UI.Native` mit „package was built against a different Funke-Engine binary“. Das HUD wirft dann beim Start „The Funke.UI native package is not loaded“. Das Log nennt den Grund, aber wer arbeitet, während die Engine neu gebaut wird, hat jedes Mal ein kaputtes HUD, bis er `funke package build --force` selbst aufruft. Im Bericht passierte das zweimal in einer Sitzung.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Packages/` (PackageHost: ABI-Prüfung und Überspringen)
+- `Funke:Funke-Tooling/` (Paket-Workspace-Build, `funke package build`)
+- `Funke:Funke-Editor/` (Play-Start, Skript-Kompilierung)
+
+**Anweisungen:**
+
+1. Wenn die ABI-Prüfung eines Projektpakets fehlschlägt und die Paketquelle vorliegt, im Editor (vor Play bzw. beim Laden) den Paket-Workspace automatisch neu bauen und das Paket danach laden, statt es zu überspringen. Eine Statusmeldung zeigt, dass gebaut wird.
+2. Gesperrte alte DLLs wie bei `Build.ps1` beiseite benennen statt zu scheitern.
+3. Nur wenn der Neubau fehlschlägt, bleibt die heutige Meldung, ergänzt um den Befehl zum manuellen Neubau.
+
+**Abnahme:**
+
+- [x] Engine neu bauen, Editor mit einem Funke.UI-Projekt öffnen, Play: das HUD erscheint ohne manuellen Schritt; das Log zeigt den automatischen Neubau.
+- [ ] Gleiches mit einem Editor, der beim Engine-Rebuild schon läuft.
+
+<a id="task-edt-060"></a>
+
+### EDT-060 – Doppelte Widget-IDs in Funke.UI melden und Unteransichten eigene ID-Bereiche geben
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** durch Test belegt
+
+**Stand 18.12.2026:** `Document::Submit` lehnt einen Baum mit doppeltem Schlüssel nicht mehr ab: das spätere Widget fällt weg, Kinder unter dem Schlüssel hängen am ersten, und `Document::Duplicates()` merkt sich jeden Schlüssel einmal (ohne Allokation im Normalfall; Benchmark weiter „0 allocations“). `Funke_UI_Submit` meldet neue Duplikate mit Rückgabe 2; `WidgetCanvas.Submit` schreibt dann je Schlüssel einmal eine Warnung ins Engine-Log mit Schlüssel, beiden Arten, Texten, Baum-Indizes und Eltern, in Debug-Builds des Pakets zusätzlich mit Steuerelement und Aufrufstelle aus `WidgetTree.Add`; `WidgetCanvas.DuplicateKeys` und `DuplicateKeyFound` geben die Meldungen weiter. Im Editor gespeicherte Canvases lehnen Duplikate weiter ab. ID-Bereiche je Unteransicht gab es schon als `Ids` (`new Ids("hud")["crosshair"]`, `Ids.Of("hud/crosshair")`). Nachweis: `DuplicateKeyTests` in `packages/Funke.UI/tests/DocumentTests.cpp` und `InspectorTests.DuplicateKeys` in `packages/Funke.UI.CSharp/tests` (eine Warnung bei drei Submits mit demselben Fehler, beide Widgets genannt, zwei `Ids`-Bereiche mit gleichem lokalen Namen ohne Kollision; Debug-Lauf mit Aufrufstelle). [Funke.UI](Documentation/Packages/Funke-UI.md#duplicate-keys)
+
+**Ausgangslage:** Widget-IDs sind handvergebene Zahlen. Im Bericht kollidierte das Fadenkreuz (ID 8) mit einer Abschnittsüberschrift des Menüs (ID 8), sobald beide im selben Baum lagen. `Submit` lehnt doppelte IDs ab, sagt aber nicht welche und von wo.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:packages/Funke.UI/src/Document.cpp` (`Submit`, ID-Index)
+- `Funke:packages/Funke.UI.CSharp/Source/Package.cs` (`WidgetTree`, `WidgetCanvas.Submit`)
+
+**Anweisungen:**
+
+1. Bei doppelter ID eine Ausnahme bzw. Logmeldung mit der ID und den beiden Widget-Arten/Texten.
+2. Einen ID-Bereich pro Unteransicht anbieten, etwa `tree.Scope(baseId)` oder einen Schlüssel aus Text (`Key("hud/crosshair")`, wie `DockSpace` ihn intern nutzt), damit getrennt gebaute Teile nicht kollidieren.
+3. In `Funke-UI.md` und dem UI-Skill zeigen.
+
+**Abnahme:**
+
+- [x] Ein Test mit zwei Widgets gleicher ID meldet beide.
+- [x] Zwei Unteransichten mit denselben lokalen IDs laufen in einem Baum ohne Kollision.
+
+<a id="task-edt-061"></a>
+
+### EDT-061 – Unklare Stellen der Funke.UI-API glätten (Fit-Größe, Segmented-Wert, Live-Werte ohne Rebuild)
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Pflege/Refactoring · **Belegstatus:** Nutzungsbericht eines Agenten nach einem Spiel mit Funke.UI-HUD und Pausenmenü (18.12.2026)
+
+**Ausgangslage:** Drei Stellen kosteten Zeit: `Height = -1` bedeutet „an Inhalt anpassen“, was die API nicht zeigt; ein `Segmented`-Change liefert den gewählten Index als `float`-`Value`; und weil jede Zustandsänderung neu baut, musste der Wurf-Ladebalken gerundet werden, damit er nicht jeden Frame neu baut.
+
+**Anweisungen:**
+
+1. Benannte Konstanten oder Hilfen, z. B. `Size.Fit` (-1) und `Size.Fill` (0), in C# und C++; Beispiele und Doku darauf umstellen.
+2. Für `Segmented`, `Tabs`, `Dropdown` und `Radio` eine ganzzahlige Lesart des Ereignisses anbieten (`e.Index`) und dokumentieren.
+3. Für schnell wechselnde Werte (Balken, Zähler) den vorhandenen Weg ohne Rebuild (`canvas.SetValue`/`SetText`, gepatcht in place) in der Doku und im UI-Skill hervorheben; prüfen, ob `State<T>` einen „ohne Rebuild“-Modus für solche Werte braucht.
+
+**Abnahme:**
+
+- [ ] Beispiele in `Funke-UI.md` nutzen die Namen statt -1/0.
+- [ ] Ein Ladebalken, der jeden Frame wächst, baut den Baum nicht neu (Zähler `Builds` im Test bleibt gleich).
 
 <a id="task-gfx-052"></a>
 
@@ -294,6 +529,33 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 **Abnahme:**
 
 - [ ] Beide Dokumente nennen denselben Stand und denselben Lauf.
+
+<a id="task-qal-034"></a>
+
+### QAL-034 – Kurzweg für sehr kleine Spiele in den Spiele-Skills anbieten
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** durch Skill-Prüfung belegt
+
+**Stand 17.12.2026:** `funke-make-a-game` beginnt mit *Tiny game? Take the short path*: Pflichtlektüre etwa 500 Zeilen (SKILL.md bis *Workflow*, `scene-json.md`, benötigte Abschnitte aus `scene-json-components.md`, `data-driven.md` und `testing.md`), zehnzeiliger Brief ohne Design-Language-Dokument und Stilprobe, `funke api show/search` vor dem Schreiben. `scene-json.md` (42 KB) ist geteilt in `scene-json.md` (17 KB: Datei, Entities, Scripts, Prefabs, Minimalszene, Checkliste) und `scene-json-components.md` (26 KB: alle Komponentenschlüssel); Verweise in neun Skills auf Komponentenabschnitte zeigen auf die neue Datei. Hausregeln unverändert.
+
+**Ausgangslage:** `funke-make-a-game` mit seinen Referenzen umfasst rund 1 600 Zeilen; `scene-json.md` ließ sich nicht in einem Leseaufruf lesen. Für ein Ein-Bildschirm-Spiel ist die vollständige Vorproduktion (Brief, Palette, Stilprobe) zu schwer; der Agent hat sie gekürzt.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Skills/funke/game/funke-make-a-game/SKILL.md` und `references/*.md`
+- `Funke:Skills/funke/game/funke-make-a-game/references/scene-json.md`
+- `Funke:Skills/funke/game/funke-make-a-game/references/pre-production.md`
+
+**Anweisungen:**
+
+1. Im Skill einen Abschnitt „Kleines Spiel" ergänzen: wann er gilt, welche drei bis vier Referenzen nötig sind, welcher Brief reicht und welche Schritte entfallen dürfen.
+2. `scene-json.md` so aufteilen oder mit einem Inhaltsverzeichnis mit Sprungmarken versehen, dass jeder Teil in einem Leseaufruf passt.
+3. Keine Regeln streichen, die Fehler verhindern; nur Lesereihenfolge und Umfang steuern.
+
+**Abnahme:**
+
+- [x] Der Kurzweg nennt höchstens etwa 500 Zeilen Pflichtlektüre.
+- [x] `Test.ps1 -Suite Skills` besteht; `SyncSkills.ps1 -Check` meldet nichts.
 
 ## Aufträge mit Komplexität K3
 
@@ -501,7 +763,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### EDT-049 – Dauerhaften Fehlerzustand für native Script-Attachments einführen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** durch Test belegt
+
+**Stand 16.12.2026:** `ScriptInstance` trägt einen Fehlerzustand (Meldung + Ladegeneration des nativen Hosts). Wirft ein Callback, wird die Instanz wie bisher abgebaut (`OnDisable`/`OnDestroy`), der Zustand gesetzt und `TryCreateInstance` sowie `AddScriptByName` erzeugen sie nicht neu. Aufgehoben wird er durch jede neue native Ladegeneration (Rebuild), eine frisch geladene Szene (neue Attachments, Play-Start) oder `ScriptSystem::RetryNativeScript` (Inspector-Schaltfläche **Retry**). Die Fehlermeldung wird einmal geloggt; `funke editor status` listet betroffene Attachments unter `scripts.stoppedNative`. Testnaht: `NativeScriptHost::LoadLinkedScripts(create, destroy, has, name)`, weil die `REGISTER_SCRIPT`-Registry pro Modul existiert. Nachweis: `NativeScriptFaultTests.cpp` (Update wirft: `Start` 1×, Retry 1× mehr, neue Generation läuft wieder; Start wirft: 1×); ohne die Sperre `Start` 6× in 6 Frames. Suites: Engine 1246/1246, Editor 379/379, C# 846/846; Editor-Start ohne Warnungen. C# bleibt bewusst anders (loggt, läuft weiter, `OnStart` einmal), dokumentiert. Nicht geprüft: Inspector-Banner und Retry interaktiv im Editor, Play-Neustart im echten Editor. [Native C++ scripts](Documentation/Scripting/Scripting.md#native-c-scripts)
 
 **Ausgangslage:** Wirft ein natives Script in `Start`, `Update` oder `FixedUpdate`, wird die Instanz zerstört und entbunden. Ein Fehlerzustand wird nicht gespeichert; das nächste Update erzeugt für das Attachment ohne Instanz eine neue Instanz und ruft `Start` erneut auf. Nebenwirkungen aus `Start` können sich so jeden Frame wiederholen.
 
@@ -521,8 +785,8 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Abnahme:**
 
-- [ ] Ein Script, dessen `Update` immer wirft, führt `Start` genau einmal aus und meldet den Fehler genau einmal.
-- [ ] Nach einem Rebuild läuft das Attachment wieder an.
+- [x] Ein Script, dessen `Update` immer wirft, führt `Start` genau einmal aus und meldet den Fehler genau einmal.
+- [x] Nach einem Rebuild läuft das Attachment wieder an.
 
 <a id="task-edt-050"></a>
 
@@ -573,6 +837,32 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 - [ ] Messwert vor und nach der Änderung liegt vor.
 - [ ] Der Editor bleibt während der Sicherung bedienbar, und Undo des Imports stellt den Zustand weiter exakt her.
+
+<a id="task-edt-059"></a>
+
+### EDT-059 – Mehrere Funke.UI-Bildschirmebenen pro Szene erlauben und den Mount-Fehler erklären
+
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** durch Tests und Lauf belegt; Anlass: Nutzungsbericht eines Agenten nach einem Spiel mit Funke.UI-HUD und Pausenmenü (18.12.2026)
+
+**Stand 18.12.2026:** Jedes `WidgetCanvas.Mount()` und jede authored Bildschirm-Canvas ist eine eigene Ebene. Neu: `SortOrder` (höher = oben, bekommt Eingabe zuerst; Gleichstand: neueste oben), `Visible`, `Interactable` (false = sichtbar, Eingabe geht durch) und `Modal` (nimmt alle Eingaben, Ebenen darunter behalten ihren Fokus und fehlen dem Screenreader); C++ `SetLayer`/`GetLayer`. Zeiger und Touch fallen durch transparente Stellen auf die Ebene darunter; Tastaturfokus, Tab, Tippen, IME und Handy-Tastatur gehören immer genau einer Ebene, ein Klick oder Fokus auf einer anderen Ebene holt ihn dorthin. Screenreader sehen alle Ebenen in Malreihenfolge; Glas einer oberen Ebene verwischt die unteren. Weltcanvases bleiben eine pro Root; ein Fehlschlag nennt jetzt die Ursache (keine Script-Szene, Root schon belegt, keine Widget-Canvas-Komponente). Engine: `ScreenOverlay` erlaubt mehrere Bildschirm-Overlays mit `Order`/`SetOrder`, `GuiRenderer` malt sie von hinten nach vorn mit fortlaufenden Draw-Indizes. Nachweis: Doctest `ScreenOverlayTests` (Reihenfolge, Umsortieren, ein Overlay je Weltroot), C# `LayerTests` (Durchfallen, BlockPointer, Fehlermeldung), Lauf einer UIShowcase-Kopie mit Popup- und Debug-Ebene über Editor Bridge (Taps durch die transparente Ebene, Fokuswechsel, Tab bleibt in der Ebene, Modal sperrt, Ausblenden) und im Player (Screenreader: beide Ebenen; mit Modal nur die obere). Doku: `Funke-UI.md` → *Screen layers*, Skill `funke-component-ui-layout`.
+
+**Ausgangslage:** Pro Szene gibt es genau eine Bildschirm-Canvas. Ein zweites `WidgetCanvas.Mount()` wirft eine Ausnahme, die die Ursache nicht nennt. Der Agent fand die Regel erst in der Doku und musste das Pausenmenü in die Ansicht des HUDs einbauen. HUD, Pausenmenü und Dialoge aus getrennten Skripten sind aber der Normalfall.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:packages/Funke.UI/src/PackageEntry.cpp` (`Mount`, Host pro Szene, Paint-Reihenfolge)
+- `Funke:packages/Funke.UI.CSharp/Source/Package.cs` (`WidgetCanvas.Mount`), `WidgetView.cs`
+
+**Anweisungen:**
+
+1. Sofort: die Ausnahme nennt die Regel und wer schon gemountet hat, z. B. „a screen canvas is already mounted by Hud on Camera“.
+2. Ebenen ermöglichen: mehrere Bildschirm-Canvases pro Szene mit einer Reihenfolge (`Layer`/`Order`), jede mit eigenem Baum; Eingabe geht von oben nach unten, eine modale Ebene sperrt die darunter. Fokus, Screenreader und Tastatur über alle Ebenen konsistent.
+3. Doku und UI-Skill: HUD + Pausenmenü als zwei Ansichten.
+
+**Abnahme:**
+
+- [x] Zwei `WidgetView`s (HUD und Pausenmenü) in einer Szene; das Menü liegt oben, nimmt die Eingabe und gibt sie beim Schließen zurück.
+- [x] Die Fehlermeldung bei einem Konflikt nennt die Ursache (falls Ebenen deaktiviert sind).
 
 <a id="task-gfx-009"></a>
 
@@ -1262,6 +1552,69 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/scripts/ci/runtime_smoke_test.py) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-ScriptCore-Tests/ScriptAssemblyReloadTests.cs)
 
+<a id="task-gfx-055"></a>
+
+### GFX-055 – Szenenfarbe und Szenentiefe in Shadern transparenter Oberflächen lesbar machen
+
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** Nutzerbericht (Ozean-/Strandszene, 18.12.2026)
+
+**Ergebnis 18.12.2026:** Direktive `// @sceneInputs` für Mesh3D mit `@blend Alpha`/`Additive` (sonst Validierungsfehler); `sampleSceneColor`, `sampleSceneDepth`, `sceneWorldPosition`, `sceneDepthDifference`, `hasSceneInputs`. Solche Flächen zeichnen nach allen anderen Meshes in einem eigenen Pass; die Kopie (MSAA-Resolve bzw. Blit) entsteht nur, wenn ein solches Material sichtbar ist (`Renderer3DSceneInputs.cpp`). Geprüft mit Doctests (16/16 Shader-Tests), Laufzeit-Screenshots (MSAA 4× und FXAA) und im Strandprojekt (Brechung, Unterwasserteile schwimmender Objekte nach eigener Tiefe). Nicht geprüft: Web/Mobile-Texturbudget. Grenze: Kameras ohne Offscreen-Ziel (kein AA, kein Postprocessing) liefern `hasSceneInputs() == false`. [Custom Shaders](Documentation/Engine-Core/Custom-Shaders.md#reading-the-scene-behind-sceneinputs)
+
+**Ausgangslage:** `sampleSceneDepth(uv)` und `sceneWorldPosition(uv, depth)` gibt es nur in PostProcess-Shadern einer Camera 3D. Ein Mesh3D-Shader auf einer transparenten Oberfläche (Wasser, Glas, Eis) kann weder die bereits gezeichnete opake Szene noch deren Tiefe lesen (`funke-shader-targets`: „No access to … the depth buffer outside Camera 3D post effects“). Echte Brechung und echtes Depth Fade sind damit nicht möglich. Im Ozeanprojekt wurde die Wassertiefe deshalb aus einer eigenen Meeresbodenfunktion berechnet. Folge: Der Unterwasserteil eines schwimmenden Objekts wird nach der Tiefe des Meeresbodens darunter eingefärbt, nicht nach seiner eigenen Tiefe.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Renderer3D.cpp` (Opaque- und Transparent-Pass)
+- `Funke:Funke-Engine/src/Graphics/Renderer3DResources.cpp` (Rendertargets, Bind Groups)
+- `Funke:Funke-Engine/src/Graphics/Shader.cpp` (Shader-Prelude, Hilfsfunktionen je Target)
+- `Funke:Github-Docs/Documentation/Engine-Core/Custom-Shaders.md`, Skill `funke-shader-targets`
+
+**Anweisungen:**
+
+1. Nach dem Opaque-Pass (vor dem Transparent-Pass) Farbe und Tiefe der Szene in eigene Texturen kopieren, aber nur, wenn in diesem Frame mindestens ein transparentes Material sie anfordert (Shader-Direktive, z. B. `@sceneColor`/`@sceneDepth`). Ohne Anforderung keine Kopie und keine Mehrkosten.
+2. Im Mesh3D-Target `sampleSceneColor(uv)`, `sampleSceneDepth(uv)` und `sceneWorldPosition(uv, depth)` anbieten, mit derselben Konvention wie im PostProcess-Target. Dazu eine Hilfsfunktion für die lineare Tiefendifferenz zwischen Fragment und Szene (Depth Fade, Uferschaum, weiche Schnittkanten).
+3. Festlegen und dokumentieren: Die Kopie enthält nur Opakes; transparente Flächen sehen einander nicht. Opake Shader erhalten die Funktionen nicht (Validierungsfehler mit klarer Meldung).
+4. MSAA 4×: die Kopie aus dem aufgelösten Bild bzw. der aufgelösten Tiefe nehmen und die Auflösung der Tiefe festlegen (min/max/Sample 0). Auf Web und Mobile das Texturbudget je Target prüfen.
+5. Beispielshader (Wasser mit Brechung und Depth Fade) in Doku und Skill; Fall des schwimmenden Objekts als Referenzszene.
+
+**Abnahme:**
+
+- [x] Eine Wasserfläche bricht den Meeresboden und die Unterwasserteile schwimmender Objekte sichtbar (Screenshot).
+- [x] Depth Fade färbt einen schwimmenden Körper nach seiner eigenen Tiefe, nicht nach der Bodentiefe.
+- [ ] Eine Szene ohne solches Material zeigt keine zusätzliche Kopie und keine messbaren Mehrkosten (GPU-Zeit, Frame-Trace).
+- [x] Doctest/Shader-Validierung: Funktion in opakem Shader → Fehler; mit MSAA und ohne läuft der Shader.
+
+<a id="task-gfx-058"></a>
+
+### GFX-058 – Ambient Occlusion als Qualitätsstufe in den 3D-Renderer aufnehmen
+
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** durch Test belegt
+
+**Stand 18.12.2026:** `GraphicsSettings::AmbientOcclusion` (Off/Low/High, Standard Off) mit Radius und Intensität als Projekteinstellung (`ambientOcclusion*` in `project.json`, Project Settings → Graphics → 3D Rendering, `RenderSettings.AmbientOcclusion*` in C# und C++, Interop-Layout +2 Slots). `Renderer3DAmbientOcclusion.cpp`: schlanker Prepass der opaken Draws in halber Auflösung (R32F-Sichttiefe, RGBA8-Weltnormale; Custom-Shader über neue `vs_ao`/`fs_ao`-Einstiegspunkte des Mesh3D-Templates, also mit `fn vertex`), GTAO (Low 2×4, High 3×8 Schritte je Seite) und 4×4-tiefenbewusster Blur über ein festes Muster (stabil bei Kamerabewegung: Subpixel-Verschiebung ändert die AO-Karte im 99. Perzentil um ≤ 1 LSB). Gruppe 0 Binding 6 reicht das Ergebnis an `mesh`-WGSL und Mesh3D-Prelude; angewandt nur auf Ambient/Sky-Ambient (Multi-Bounce, Specular Occlusion), mit glTF-`occlusionTexture` per Minimum kombiniert (die Map wurde schon unterstützt). Custom-Shader lesen `in.ambientOcclusion`. Bei Off läuft kein Pass. Belege: Testszene `bin-int/_agent/AoTest` (Loch, Kisten, Kugel, Säule, `Evidence/`), Kopie der Strandszene mit `sand.dig` (Loch und Kontaktstellen werden dunkler, `Evidence/beach-*`), Off pixelgleich zur Shaderfassung ohne AO (0 abweichende Pixel), Doctests „Graphics settings keep ambient occlusion off…“, Projekt-Roundtrip, GPU-Test „GPU ambient occlusion darkens the crease…“, xUnit-Roundtrip. Kosten in [3D.md](Documentation/Engine-Core/3D.md#ambient-occlusion): RX 7800 XT 1080p Low 0,10 ms / High 0,23 ms (+0,025 ms im Mesh-Pass); Pixel 9a 2424×1080 GPU-Busy je Frame Off 6,4 ms, Low 9,4–9,7 ms, High 9,7 ms (Perfetto `gpu.renderstages`, debugfähiges APK; Android-Builds haben keinen GPU-Timer). Grenzen: bildschirmbasiert, transparente Flächen ohne AO, Strand-`Sand.wgsl` addiert eigenes Bounce-Licht als `emissive`, das ohne `* in.ambientOcclusion` unverdeckt bleibt.
+
+**Ausgangslage:** Der 3D-Renderer kennt Ambient (Farbe des Hauptlichts plus hemisphärisches Sky-Ambient), aber keine Umgebungsverdeckung. Verschattete Bereiche wie das Innere eines gegrabenen Lochs bekommen das volle Himmelsambient und wirken flach und blau. Ein PostProcess-Shader kann AO nur grob nachbauen: Ihm fehlen Normalen, und er wirkt auf die fertige Farbe statt nur auf das Ambient.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Renderer3D.cpp`, `Renderer3DResources.cpp`
+- Standard-PBR im Shader-Prelude (`Funke:Funke-Engine/src/Graphics/Shader.cpp`)
+- Camera3D-/Post-Processing-Einstellungen (Serialisierung, Inspector, C#-Wrapper)
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md` (Abschnitt Ambient)
+
+**Anweisungen:**
+
+1. Prüfen, ob Tiefe und Normalen schon in einem Prepass vorliegen; sonst einen schlanken Depth-/Normal-Prepass einführen, der nur bei aktivem AO läuft.
+2. Ein bewährtes Bildschirmverfahren (GTAO oder SSAO mit Blur) in halber Auflösung umsetzen, Radius und Stärke einstellbar, Ergebnis temporal stabil (kein Flimmern bei Kamerabewegung).
+3. AO nur auf Ambient und Sky-Ambient anwenden, nicht auf direktes Licht; Custom-Mesh3D-Shader erhalten den AO-Wert als Eingabe (`in.ambientOcclusion` o. ä.).
+4. Optional Material-AO-Maps (glTF `occlusionTexture`) mitnehmen, falls noch nicht unterstützt.
+5. Qualitätsstufen Off/Low/High, Standard Off für bestehende Projekte (pixelgleich); Kosten auf Desktop und dem Android-Referenzgerät messen.
+
+**Abnahme:**
+
+- [x] Das gegrabene Loch der Strandszene und Kontaktstellen von Objekten zeigen Verdeckung (Vorher/Nachher-Screenshot).
+- [x] Mit AO Off bleibt die Ausgabe pixelgleich.
+- [x] Gemessene GPU-Kosten je Stufe auf Desktop und Pixel 9a stehen in der Doku.
+
 <a id="task-qal-008"></a>
 
 ### QAL-008 – Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen
@@ -1738,7 +2091,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-032 – Paketzustände geladen, initialisiert und fehlgeschlagen trennen und im Update-Rollback prüfen
 
-**Komplexität:** K3 · **Status:** offen · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** durch Test belegt
+
+**Stand 16.12.2026:** Entscheidung: „initialisiert“ ist der einzige Zustand, der als geladen zählt. Ein Rückgabewert ungleich 0 aus `FunkePackage_OnLoad` (DLL und statisch gelinkt) führt jetzt zu `FunkePackage_OnUnload`, `SceneManager::UnregisterOwner`, Entladen der Bibliothek und einem Eintrag in `PackageHost::GetLoadFailures()` (Name, Version, Grund); auch Abstürze in `OnLoad` und vom OS-Loader abgelehnte Bibliotheken werden dort geführt. DLL-Einträge bestimmt jeder Ladedurchlauf neu, gelinkte bleiben bis zum nächsten erfolgreichen Laden. `IsPackageLoaded` bleibt dadurch falsch, die vorhandene Prüfung `ShouldRollbackAfterLoad` rollt zurück; die Meldung nennt „failed to initialize“ mit dem Rückgabewert. Package Manager: Zeile zeigt „Not loaded: …“, `package.status` liefert `loadFailure`/`loadFailures`. Nachweis: Engine-Test `A package whose FunkePackage_OnLoad returns non-zero is not loaded and records why`; Rollback-Harness mit neuem Szenario `native-init-failure`, Lauf `run-20261216-145515`: 9/9 wiederhergestellt, gültiges Update bestanden. Suites: Engine 1248/1248, Editor 379/379, C# 846/846. Nicht ausgeführt: das neue Szenario gegen den alten `PackageHost` (dieselbe Datei trägt fremde uncommittete Änderungen); Linux/macOS (siehe QAL-028). [Bericht](Documentation/Packages/Update-Rollback-Verification-2026-12.md)
 
 **Ausgangslage:** `FunkePackage_OnLoad` darf einen Wert ungleich null zurückgeben. `PackageHost` protokolliert das, behält das Modul und trägt das Paket als geladen ein (dokumentierte Entscheidung). `FunkePackageInstaller::ShouldRollbackAfterLoad` prüft nur `IsPackageLoaded`; ein Update mit fehlgeschlagener Initialisierung wird deshalb bestätigt statt zurückgerollt.
 
@@ -1761,8 +2116,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Ein Update auf eine Version mit fehlschlagendem `OnLoad` stellt die vorige Version wieder her.
-- [ ] Die bestehenden 8 Fehlerfälle bestehen weiter.
+- [x] Ein Update auf eine Version mit fehlschlagendem `OnLoad` stellt die vorige Version wieder her.
+- [x] Die bestehenden 8 Fehlerfälle bestehen weiter.
 
 <a id="task-wld-003"></a>
 
@@ -2137,7 +2492,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### GFX-022 – Environment-Cubemap-Reflexionen mit vorgefilterten Roughness-Stufen ergänzen
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** durch Test belegt
+
+**Ergebnis 18.12.2026:** [Environment Lighting](Documentation/Engine-Core/3D.md#environment-lighting) an der Camera 3D (Standard aus): Ambient- und Spiegellicht kommen aus einer Environment Map (äquirektanguläres Panorama, `.hdr` linear HDR, sonst sRGB) oder ohne Map aus dem in eine Cubemap erfassten Himmel der Kamera, auch aus eigenen Skybox-Shadern. Compute-Shader filtern per GGX-Importance-Sampling in sechs Roughness-Stufen (128 bis 4 Texel) und eine 32-Texel-Irradiance-Cubemap; die BRDF ist der vorhandene analytische Split-Sum-Fit. Neuerfassung nur bei geänderten Eingaben (Himmelsfarben, Material, Shader, Eigenschaften, Texturen, Sonne, Map) bzw. per Refresh-Intervall. Standard-PBR und `fnk_shade` der Mesh3D-Vorlage nutzen es gleich; Custom Shader erhalten `sampleEnvironment(direction, roughness)` und `environmentIrradiance(normal)`. AO wirkt weiter. Budget: 2,2 MB je Environment, zwei Environments im Cache.
+
+**Prüfung:** Testprojekt `bin-int/_agent/IblTest` (Windows, D3D12, RX 7800 XT): metallische und raue Kugelreihen (Roughness 0–1) zeigen zunehmende Unschärfe; Map mit Rotation 0° und 90° spiegelt die passenden Himmelsrichtungen wie der gleich gedrehte Panoramic-Sky-Hintergrund; erfasster Skybox-Shader und gleiche HDR-Map ergeben dasselbe Bild; Custom Shader und Standardshader stimmen überein. Aus: pixelgleich zum Stand vor der Änderung (Gradient- und Skybox-Material-Szene). Kosten Desktop 1080p: Meshpass +0,001 ms, Neuerfassung 0,20 ms GPU (6 × 0,003 ms Himmel + 0,178 ms Filter). Pixel 9a: läuft in allen Zuständen mit 60 fps (Frameintervall 16,6–16,7 ms, auch bei Neuerfassung in jedem Frame). Doctests für Serialisierung, Shader-Template und Texturbudget. Lokale/dynamische Reflection-Probes sind nicht umgesetzt und als nicht verfügbar dokumentiert.
 
 **Abhängigkeiten:** [GFX-015 (erledigt)](Documentation/Engine-Core/3D-Asset-Workflow-Verification.md)
 
@@ -2159,9 +2518,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Roughness verändert die Reflektionsunschärfe nachvollziehbar.
-- [ ] Reflexionen passen zu Orientierung und Farbraum des Environments.
-- [ ] Dynamische lokale Probes werden nicht fälschlich als mit implementiert ausgewiesen.
+- [x] Roughness verändert die Reflektionsunschärfe nachvollziehbar.
+- [x] Reflexionen passen zu Orientierung und Farbraum des Environments.
+- [x] Dynamische lokale Probes werden nicht fälschlich als mit implementiert ausgewiesen.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L127-L149) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L269)
 
@@ -2356,6 +2715,101 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [ ] Raycast und Trigger treffen eine Controller-Figur; zwei Controller blockieren einander gemäß Vertrag.
 - [ ] Ein Rigidbody mit festem Collider und Trigger-Collider liefert Kollisions- und Triggerereignisse getrennt.
 - [ ] Die bestehenden 12 Controller-Tests bestehen weiter.
+
+<a id="task-gfx-056"></a>
+
+### GFX-056 – Reflexionen der Szene: Screen-Space-Reflexionen und planare Spiegelung
+
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** durch Test belegt
+
+**Stand 18.12.2026:** Neue Komponente **Planar Reflection** (`PlanarReflectionComponent`, Szenenschlüssel `PlanarReflection`: `resolutionScale` 0,5, `clipOffset` 0,05, `layerMask` alle Physik-Layer, `includeParticles` true; C# `PlanarReflection` + Funke.Native-Spiegel `NativePlanarReflection`). `Renderer3D::RenderScene` zeichnet vor den Meshes je Kamera und Frame die an der Ebene gespiegelte Szene (Sky inkl. Skybox-Material, Meshes inkl. `fn vertex`, optional Partikel) mit schräger Near-Ebene in ein eigenes RGBA8-Ziel (`Funke-Engine/src/Graphics/Renderer3DReflections.cpp`); der Spiegelpass nutzt Lichter, Schattenkaskaden und Render-Origin der Hauptansicht und zeichnet die Schattenkarten des Frames, die Hauptansicht überspringt dann ihre Schattenpässe. Mesh3D-Shader lesen das Bild mit `// @reflection` über `sampleReflection(screenUV) -> vec3` (Display-sRGB wie `sampleSceneColor`) und `hasReflection()` (Gruppe 3), opak wie transparent und zusammen mit `@sceneInputs`. Screen-Space-Reflexionen als Projekteinstellung `screenSpaceReflections` Off/Low/High (`Renderer3DScreenSpaceReflections.cpp`): glänzende opake Flächen des Standardshaders (Rauheit < 0,6) werden nach dem opaken Pass erneut über `fs_ssr` gezeichnet, das über die Szenentiefe marcht und den Himmels-/Environment-Spiegelanteil ersetzt; Fehlstrahlen und Bildränder blenden zum Himmel/Environment zurück. Beide standardmäßig aus. Nachweise: `Tests/Funke-Engine-Tests/src/ReflectionTests.cpp` (Spiegelgeometrie und schräge Clip-Ebene, Parser, Serialisierung, GPU-Test: Spiegelbild des roten Würfels im `@reflection`-Wasser, unbenutzte Planar Reflection und Kamera unter der Ebene pixelgleich zur Szene ohne Komponente, SSR-Boden unter dem Würfel rot, SSR Off wiederholt pixelgleich); Engine-Suite inkl. GPU, Editor- und C#-Suite grün. Testprojekt `bin-int/_agent/ReflectTest` (Screenshots in `Evidence/`), Brandung-Kopie `bin-int/_agent/BrandungReflect` (Planar Reflection bei y = 0, `sampleReflection` in `Ocean.body.wgsl`): Kisten und Strand spiegeln sich im Ozean. Kosten: Desktop RX 7800 XT 1440p Brandung +0,26 ms Sky + 0,07 ms Meshes + 0,01 ms Partikel GPU, Schattenpass unverändert (0,29 ms), Testszene +2 Draw Calls; SSR 0,5 ms. Pixel 9a (Perfetto `gpu.renderstages`): Planar 60 fps gehalten, GPU-Busy 4,2–5,0 ms je Frame in beiden Zuständen (Taktschwankung größer als Differenz), +11 Renderstufen je Frame; SSR High 6,8–7,3 ms statt 3,3–4,3 ms. Nicht geprüft: Web-Export, Bolt-Binding der Komponente, C#-Eigenschaft für die SSR-Einstellung (nur Projekt/Editor/C++). [Reflections](Documentation/Engine-Core/3D.md#reflections)
+
+**Abhängigkeiten:** [GFX-055](#task-gfx-055) (Szenenfarbe/-tiefe für transparente Shader); [GFX-022](#task-gfx-022) liefert den Environment-Fallback.
+
+**Ausgangslage:** Glänzende Oberflächen spiegeln nur den Himmel (Sky-Ambient bzw. Fresnel-Himmelsreflexion). Es gibt weder Screen-Space-Reflexionen noch eine Spiegelung über eine zweite Kameraansicht. Auf dem Ozean erscheinen schwimmende Objekte und der Strand daher nie im Wasser.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Renderer3D.cpp`, `Renderer3DResources.cpp`
+- Kamera- und Viewzustand (Mehrfachansichten aus GFX-023)
+- Shader-Prelude und Mesh3D-Target (`Funke:Funke-Engine/src/Graphics/Shader.cpp`)
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md`, `Custom-Shaders.md`
+
+**Anweisungen:**
+
+1. **Planare Reflexion (zuerst):** Komponente oder Materialoption „Planar Reflection“ für eine Ebene (Wasser, Spiegel, nasser Boden). Die Szene wird an der Ebene gespiegelt mit Clip-Ebene in ein Rendertarget gezeichnet (einstellbare Auflösung, Layermaske, ohne Partikel/UI wählbar). Mesh3D-Shader lesen es über `sampleReflection(uv)`; Verzerrung durch Wellennormalen ist Sache des Shaders. Höchstens eine aktive Ebene pro Kamera als Startbudget.
+2. **Screen-Space-Reflexionen (danach):** Raymarch über die Szenentiefe für opake und transparente glänzende Flächen; Fallback auf Himmel bzw. Environment-Cubemap, wo der Strahl den Bildschirm verlässt; Kanten ausblenden.
+3. Beide Verfahren getrennt abschaltbar, Standard aus; bestehende Szenen bleiben pixelgleich.
+4. Grenzen dokumentieren: SSR zeigt nur Sichtbares, planare Reflexion nur für ebene Flächen und kostet einen zweiten Szenendurchgang.
+5. Kosten (CPU-Draw-Calls und GPU-Zeit) auf Desktop und Android messen.
+
+**Abnahme:**
+
+- [x] In der Ozeanszene spiegeln sich schwimmende Objekte und der Strand im Wasser (planare Reflexion, Screenshot).
+- [x] SSR zeigt auf einem glänzenden Boden die Objekte darüber und blendet am Bildrand sauber aus.
+- [x] Ohne aktivierte Reflexionen ist die Ausgabe pixelgleich; die Mehrkosten mit Reflexion sind gemessen dokumentiert.
+
+<a id="task-gfx-057"></a>
+
+### GFX-057 – Eigene Compute-Shader mit Storage-Buffern und -Texturen anbieten
+
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** durch Test belegt
+
+**Stand 18.12.2026:** Neues Target `// @target Compute` (`ShaderTarget::Compute`, Kernels aus `@compute @workgroup_size(<Literale>) fn <name>`, mehrere pro Datei). Neue Property-Typen `storageTexture <r32float|rgba16float|rgba32float> [read|write|read_write]` und `buffer <WGSL-Typ> [read|read_write]`; Compute bindet Gruppe 0 (`globals`, `params`, Texturen ab 2, Storage ab 32), Mesh3D liest dieselben Deklarationen nur lesend in Gruppe 1 (Textur + Sampler bzw. `var<storage, read>`). Laufzeitobjekte `RenderTexture`/`ComputeBuffer` und `ComputeShader` (C#, `Funke-ScriptCore/Source/Funke/Graphics/ComputeShader.cs`, Interop-Layout 80); `Material.SetTexture(name, RenderTexture)`/`SetBuffer` (nicht serialisiert). `ComputeShaders::FlushPendingDispatches` (`Funke-Engine/src/Graphics/ComputeShader.cpp`) zeichnet alle Dispatches in Aufrufreihenfolge in einen Compute-Pass nach dem Szenen-Update und vor allen Kameras auf (`Application.cpp`); jeder Dispatch behält seine Parameter (Uniform-Ring mit dynamischem Offset). Fehler (Format, Zugriff, Stride, fehlende Ressource, Aliasing, Workgroup-/Bindungsgrenzen) werden mit Zeile gemeldet bzw. einmal geloggt und der Dispatch übersprungen. Nachweise: `Tests/Funke-Engine-Tests/src/ComputeShaderTests.cpp` (Parser, Fehlerzeilen, `ValidateFile` inkl. Pipeline-Erzeugung, GPU-Test: Compute schreibt r32float-Textur und Buffer, zwei Mesh3D-Shader verschieben Würfel im selben Frame, Wert pro Frame geändert); Engine-Suite inkl. GPU 1277/1277, C# 852/852, Skills ok. FFT-Ozean `bin-int/_agent/FftOcean` (Spektrum → 8+8 Stockham-IFFT-Pässe → Displacement-/Normalentextur → Mesh3D-Wasser): Desktop RX 7800 XT 0,078 ms GPU für den Compute-Pass (Frame-Trace-Zeitstempel); Pixel 9a (Mali-G715, Vulkan) 60 fps bei 1 und 8 Simulationen pro Frame, 27,0/51,3 ms bei 32/64 → ca. 0,76 ms pro Simulation. Nicht geprüft: Web-Export (Browser-Lauf), Bolt-Binding (fehlt), Material-Inspector-Darstellung der Storage-Properties nur per Code. [Compute shaders](Documentation/Engine-Core/Custom-Shaders.md#compute-shaders)
+
+**Ausgangslage:** Custom Shader kennen nur die Targets Mesh3D, Sprite2D, UI, PostProcess und Skybox; eine Compute-Stufe fehlt (`funke-shader-targets`: „No geometry, tessellation or compute stage“). Intern nutzt die Engine Compute bereits (GPU-Skinning). Ein realistischer offener Ozean wird üblicherweise per FFT auf der GPU berechnet; im Ozeanprojekt blieb nur eine Summe einzelner Wellen im Vertex-Shader. Dasselbe fehlt für GPU-Simulationen, Heightfields und prozedurale Texturen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Renderer3DInternal.hpp`, `Renderer3DResources.cpp` (vorhandene Compute-Pipeline des Skinnings)
+- `Funke:Funke-Engine/src/Graphics/Shader.cpp` (Header-Direktiven, Validierung, `funke validate`)
+- C#-API für Materialien/Texturen (`Funke-ScriptCore`), Bolt-Binding
+- `Funke:Github-Docs/Documentation/Engine-Core/Custom-Shaders.md`, Skills `funke-shader-authoring`, `funke-shader-targets`
+
+**Anweisungen:**
+
+1. Neues Shader-Target `Compute` (WGSL `@compute`, feste Workgroup-Größe aus dem Shader) mit Validierung durch `funke validate`.
+2. GPU-Ressourcen als Assets bzw. Laufzeitobjekte: `RenderTexture` mit Storage-Zugriff (r32float, rgba16float, rgba32float) und typisierte Storage-Buffer. Beide in Mesh3D-Shadern (Vertex und Fragment) als Material-Eigenschaft bindbar.
+3. Dispatch aus C# (`ComputeShader.Dispatch(x, y, z)` mit Parametern) mit klarer Reihenfolge im Frame: vor dem Rendern der Szene, Barrieren durch die Engine.
+4. Plattformgrenzen festlegen: WebGPU-Limits (Workgroup-Größe, Storage-Texturformate) auf Desktop, Android und Web prüfen; bei fehlender Unterstützung klare Fehlermeldung statt stillem Ausfall.
+5. Referenzbeispiel: FFT-Ozean (Spektrum → IFFT → Displacement- und Normalentextur, vom Wasser-Mesh3D-Shader gelesen) als Doku-Rezept bzw. Beispielprojekt.
+6. Ausdrücklich nicht Teil der Aufgabe: Readback auf die CPU im selben Frame, Async Compute.
+
+**Abnahme:**
+
+- [x] Ein Compute-Shader schreibt eine Textur, die ein Mesh3D-Shader im selben Frame als Displacement liest (Test mit bekanntem Muster).
+- [x] Das FFT-Ozeanbeispiel läuft auf Desktop und auf dem Android-Referenzgerät; Kosten gemessen.
+- [x] `funke validate` meldet falsche Bindungen und nicht unterstützte Formate.
+
+<a id="task-gfx-059"></a>
+
+### GFX-059 – Indirektes Licht (Licht-Bounce) in einem begrenzten Verfahren ergänzen
+
+**Komplexität:** K4 · **Status:** teilweise erledigt · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** Nutzerbericht (Ozean-/Strandszene, 18.12.2026)
+
+**Abhängigkeiten:** sinnvoll nach [GFX-058](#task-gfx-058) (AO) und [GFX-022](#task-gfx-022) (Environment-Licht).
+
+**Ausgangslage:** Indirektes Licht gibt es nicht. Verschattete Flächen erhalten nur das konstante bzw. hemisphärische Ambient, kein von sonnigem Sand oder Wänden zurückgeworfenes Licht. Schattenbereiche wirken dadurch einfarbig blau statt warm aufgehellt.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Renderer3D.cpp`, Standard-PBR im Shader-Prelude
+- Lichtkomponenten und Szeneneinstellungen (Serialisierung, Inspector)
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md`
+
+**Anweisungen:**
+
+1. Verfahren auswählen und begründen, passend zu WebGPU, Mobile und dynamischen Welten (gegrabene Löcher, Voxel). Kandidaten: Light Probes bzw. Irradiance-Volume aus der Szene gebacken (Editor-Bake, statisch) oder Screen-Space-Indirect-Diffuse über Szenenfarbe und -tiefe (dynamisch, nur Sichtbares). Kein volles Echtzeit-GI.
+2. Das gewählte Verfahren als Qualitätsstufe umsetzen, Standard aus, bestehende Szenen pixelgleich.
+3. Custom-Mesh3D-Shader erhalten das indirekte Diffuslicht als Eingabe, damit eigene Beleuchtungsmodelle es nutzen.
+4. Grenzen dokumentieren (statische Bakes bei veränderter Geometrie, Bildschirmrand bei Screen-Space).
+
+**Stand 18.12.2026:** Gewählt: Screen-Space-Indirect-Diffuse (ein Bounce), weil es ohne Bake mit gegrabenen Löchern und Voxeln mitgeht, im WebGPU-Forward-Renderer nur Fullscreen-Pässe in halber Auflösung braucht und den AO-Prepass (GFX-058) mitbenutzt; Light-Probes/Irradiance-Volumes wären bei veränderter Geometrie veraltet. Projekteinstellung `indirectDiffuse` Off/Low/High (Standard Off) mit `indirectDiffuseIntensity` (1) und `indirectDiffuseRadius` (5 m) in `GraphicsSettings`, `project.json`, Project Settings → Graphics → 3D Rendering → Indirect Light, C++ `RenderSettings::SetIndirectDiffuse*`, C# `RenderSettings.IndirectDiffuse*` (über den bestehenden AO-Binding-Aufruf mit 6 statt 3 Werten, kein neuer Interop-Slot). `Funke-Engine/src/Graphics/Renderer3DIndirect.cpp`: der AO-Prepass läuft auch bei AO Off (`AmbientOcclusionRequest::Prepass`); je Pixel 2 (Low) bzw. 4 (High) kosinusverteilte Strahlen mit 8/12 Schritten über die Prepass-Tiefe; Treffer lesen ihr Licht aus der Historie (opaker Farbstand des Vorframes in halber Auflösung, Tone Mapping/Nebel/Belichtung zurückgerechnet, tiefengeprüft in die Kamera des Vorframes reprojiziert); festes 4×4-Muster, 4×4- und breiter Tiefen/Normalen-Blur; Fehlstrahlen addieren nichts (Ambient/Environment bleibt Rückfall). Gruppe 0 Binding 11 + `frame.indirectDiffuse`; `mesh`-WGSL `screenIndirectDiffuse` und Mesh3D-Prelude `in.indirectDiffuse` (von `fnk_shade` automatisch addiert) im Gleichschritt; Mesh3D reserviert jetzt 6 Texturen. Bei aktivem Setting rendert die 3D-Ansicht über das Offscreen-Ziel (wie SSR). Nachweise: Testprojekt `bin-int/_agent/GiTest` (`Tools/gen.py`, `Evidence/`): rote Wand färbt den verschatteten Boden (55,77,86 → 155,89,91), Grubenwände werden warm, Custom-Mesh3D-Box identisch zur Standardbox; Off pixelgleich zum Build vor der Änderung (Wand- und Grubenansicht, 0 abweichende Pixel); Kamera-Schwenk 4 cm/1°: Anteil Pixel mit zeitlichem Flackern (2. Differenz > 8) High ≤ Off (0,42 % vs 0,50 % im Bounce-Bereich); mit AO und MSAA geprüft; Editor-Game-View. Doctests „Graphics settings keep indirect diffuse light off…“, Projekt-Roundtrip, GPU-Test „GPU indirect light bounces a glowing wall's colour…“ (Engine 1293/1293 inkl. GPU, Editor ok), xUnit 7/7, Skills ok. Kosten Desktop RX 7800 XT 1080p: Low 0,21 ms, High 0,47 ms GPU (+0,026 ms Meshpass, +0,027 ms Offscreen-Blit). **Offen:** Messung auf Android — das Pixel 9a (`55021JEBF04033`) war während der Arbeit nicht per adb erreichbar (über 15 min keine Geräte gelistet); das APK liegt unter `bin-int/_agent/GiTestAndroid/GiTest.apk` (Probe `GiProbeConfig.Hold = -2` wechselt alle 15 s Off/Low/High). [Indirect light](Documentation/Engine-Core/3D.md#indirect-light)
+
+**Abnahme:**
+
+- [x] Eine Referenzszene (sonniger Sand neben einer Grube, farbige Wand) zeigt sichtbar zurückgeworfenes Licht im Schatten.
+- [ ] Ausgeschaltet ist die Ausgabe pixelgleich; Kosten auf Desktop und Android gemessen. (Pixelgleich und Desktop belegt; Android offen, Gerät nicht verbunden.)
 
 <a id="task-net-007"></a>
 

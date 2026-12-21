@@ -1,4 +1,5 @@
 #include "pch.hpp"
+#include "Video/VideoFile.hpp"
 #include "Serialization/StreamText.hpp"
 #include "BuildAssetPruning.hpp"
 #include "Scripting/Bolt/EntityScriptSource.hpp"
@@ -53,12 +54,12 @@ namespace Funke::BuildAssetPruning {
 		// Formats that cannot hold a reference to another asset.
 		bool IsOpaqueExtension(std::string_view ext) {
 			static const std::unordered_set<std::string_view> k_Opaque{
-				".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tga", ".psd", ".ico", ".webp",
-				".wav", ".mp3", ".ogg", ".opus", ".flac", ".mp4", ".webm", ".mov",
+				".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tga", ".hdr", ".psd", ".ico", ".webp",
+				".wav", ".mp3", ".ogg", ".opus", ".flac",
 				".ttf", ".otf", ".ttc", ".dll", ".exe", ".pdb", ".so", ".dylib", ".zip", ".cs",
 				".bin",
 			};
-			return k_Opaque.contains(ext);
+			return k_Opaque.contains(ext) || IsVideoFileExtension(ext);
 		}
 
 		bool ReadFile(const std::filesystem::path& path, std::string& out) {

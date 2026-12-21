@@ -189,7 +189,7 @@ sealed class ProjectEvaluation
     {
         foreach (var (source, destination) in CopyLocal)
         {
-            if (!File.Exists(destination) || File.GetLastWriteTimeUtc(source) > File.GetLastWriteTimeUtc(destination))
+            if (CopyDiffers(source, destination))
             {
                 return Path.GetFileName(destination);
             }
@@ -203,7 +203,7 @@ sealed class ProjectEvaluation
     {
         foreach (var (source, destination) in CopyLocal)
         {
-            if (File.Exists(destination) && File.GetLastWriteTimeUtc(source) <= File.GetLastWriteTimeUtc(destination)) continue;
+            if (!CopyDiffers(source, destination)) continue;
             if (!File.Exists(source)) return false;
             try
             {
@@ -214,6 +214,16 @@ sealed class ProjectEvaluation
             catch (UnauthorizedAccessException) { return false; }
         }
         return FindMissingDependency() == null;
+    }
+
+    // Not "source newer": a package rebuilt from an older checkout, or restored, must still replace the copy.
+    // File.Copy keeps the write time, so an up-to-date copy matches in both stamp and size.
+    static bool CopyDiffers(string source, string destination)
+    {
+        var target = new FileInfo(destination);
+        if (!target.Exists) return true;
+        var origin = new FileInfo(source);
+        return origin.Exists && (origin.LastWriteTimeUtc != target.LastWriteTimeUtc || origin.Length != target.Length);
     }
 
     static Dictionary<string, DateTime> SnapshotProjectFiles(string projectDirectory)

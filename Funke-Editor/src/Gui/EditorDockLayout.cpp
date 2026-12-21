@@ -261,6 +261,33 @@ namespace Funke::EditorDockLayout {
 		return false;
 	}
 
+	namespace {
+		// Static so the focus survives an in-process editor reload, which recreates the editor layer but not the context.
+		struct PanelFocus {
+			const ImGuiContext* Context = nullptr;
+			int Frame = -1;
+			ImGuiID Window = 0;
+			bool Reappearing = false;
+		} s_PanelFocus;
+	}
+
+	void BeginPanels() {
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		s_PanelFocus.Reappearing = s_PanelFocus.Context == &g && s_PanelFocus.Frame >= 0 && s_PanelFocus.Frame < g.FrameCount - 1;
+		s_PanelFocus.Context = &g;
+	}
+
+	void EndPanels() {
+		const ImGuiContext& g = *ImGui::GetCurrentContext();
+		const ImGuiWindow* nav = g.NavWindow;
+		if (s_PanelFocus.Reappearing && nav && nav->RootWindow->Appearing && nav->RootWindow->DockIsActive) {
+			ImGuiWindow* previous = s_PanelFocus.Window != 0 ? ImGui::FindWindowByID(s_PanelFocus.Window) : nullptr;
+			ImGui::FocusWindow(previous && previous->Active ? previous : nullptr);
+		}
+		s_PanelFocus.Window = g.NavWindow ? g.NavWindow->ID : 0;
+		s_PanelFocus.Frame = g.FrameCount;
+	}
+
 	void BuildDefault(ImGuiID dockspaceId, ImVec2 size) {
 		ImGui::DockBuilderRemoveNode(dockspaceId);
 		ImGui::DockBuilderAddNode(dockspaceId, ImGuiDockNodeFlags_DockSpace);

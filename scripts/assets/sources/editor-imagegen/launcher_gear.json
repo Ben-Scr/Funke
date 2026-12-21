@@ -1,0 +1,6 @@
+{
+  "tool": "image_gen.imagegen",
+  "prompt": "Create one production-ready flat vector-style Settings gear icon for a professional desktop game editor, as a transparent PNG. Only solid dark graphite (#303030), monochrome. One mechanical cog wheel viewed perfectly straight on, with eight evenly spaced broad stubby teeth, lightly rounded corners and a generous clean circular transparent hole exactly in the center. Classic recognizable settings gear silhouette. Solid filled cog shape with open center, no interior lines. Precise symmetric geometry, readable at 16 pixels. All gaps and the center hole fully transparent. Centered in a square with equal 7% margins on all sides. No grain, speckles, texture, gradients, shadow, glow, background or presentation board. Do not use white. No labels or extra objects.",
+  "original": "C:\\Users\\benso\\.codex\\generated_images\\01a2954b-c252-7852-825c-ca3395dc3899\\exec-3cbbe297-de17-4479-9000-49a1e3c433e8.png",
+  "source": "launcher_gear.png"
+}

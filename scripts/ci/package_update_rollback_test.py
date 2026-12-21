@@ -75,6 +75,17 @@ def release_b_unloadable() -> bytes:
         "CSharp/Api.cs": api("B", "public static int OnlyInB() => 2;")})
 
 
+def release_b_init_fails() -> bytes:
+    # Loads, but FunkePackage_OnLoad reports failure: the editor must unload it and roll the update back (QAL-032).
+    return archive(PACKAGE, {
+        "funke-package.lua": (f'return {{ name = "{PACKAGE}", version = "2.0.0", layers = {{ '
+                              'native_standalone = { sources = { "Native/**.cpp" } }, '
+                              'csharp = { sources = { "CSharp/**.cs" } } } }\n'),
+        "Native/Probe.cpp": ('extern "C" __declspec(dllexport) int FunkePackage_OnLoad() { return 1; }\n'
+                             'extern "C" __declspec(dllexport) void FunkePackage_OnUnload() {}\n'),
+        "CSharp/Api.cs": api("B", "public static int OnlyInB() => 2;")})
+
+
 def corrupt_crc(payload: bytes) -> bytes:
     data = bytearray(payload)
     start = data.index(b"PK\x01\x02")
@@ -314,6 +325,8 @@ def main() -> int:
              [("2.0.0", "/b-broken.zip", release_b(source="namespace ProbeRollback { public static class Api { broken } }"), None)],
              "Package build failed"),
             ("native-load-failure", "load", [("2.0.0", "/b-native.zip", release_b_unloadable(), None)], "failed to load"),
+            ("native-init-failure", "initialize", [("2.0.0", "/b-init.zip", release_b_init_fails(), None)],
+             "failed to initialize"),
             ("lock-write-failure", "post-install", [("2.0.0", "/b-lock.zip", good_b, None)], "packages-lock.json"),
         ]
         for name, point, releases, expected in scenarios:
@@ -332,6 +345,8 @@ def main() -> int:
             finally:
                 lock_file.chmod(stat.S_IREAD | stat.S_IWRITE)
             entry["error"] = state["error"] or message
+            if point == "initialize":
+                entry["loadFailures"] = state.get("loadFailures")
             after = snapshot(project, state)
             entry["restored"] = after == baseline
             if not entry["restored"]:

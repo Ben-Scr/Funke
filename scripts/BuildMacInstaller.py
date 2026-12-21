@@ -29,7 +29,7 @@ MACHO_MAGIC = {bytes.fromhex(value) for value in
                ("feedface", "cefaedfe", "feedfacf", "cffaedfe", "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
 VERSION_PATTERN = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:-[0-9A-Za-z.-]+)?\Z")
 SYSTEM_PREFIXES = ("/usr/lib/", "/System/Library/")
-HOST_EXECUTABLES = {"Funke-Launcher", "Funke-Editor", "Funke-Runtime", "Funke-PackageTool", "funke"}
+HOST_EXECUTABLES = {"Funke-Launcher", "Funke-Launcher-Legacy", "Funke-Editor", "Funke-Runtime", "Funke-PackageTool", "funke"}
 APP_EXECUTABLES = HOST_EXECUTABLES - {"Funke-PackageTool"}
 
 

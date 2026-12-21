@@ -169,14 +169,61 @@ The fingerprint is enforced on Windows, Linux and macOS desktop; Android, iOS an
 link package layers statically and check only the architecture. Tested upgrade directions are listed in the
 [release compatibility contract](../Reference/Release-Compatibility.md).
 
-When the editor opens a project, it first checks every source package under
-`<project>/Packages/` that has a native layer. If none of its builds (workspace
-output or `Bin/` prebuilt) passes this check for the running engine, the editor
-regenerates the package workspace and rebuilds it before `LoadAll()` runs. An
-engine rebuild therefore costs one package build on the next editor start
-instead of a manual rebuild (`PackageHost::FindStaleProjectNativePackages()`).
-Without an editor, `funke package build --project <dir>` runs the same check and
-rebuild ([Command-Line Tool](../Editor/Command-Line.md#building-project-packages)).
+### Automatic rebuilds of stale packages
+
+A package build is **stale** when no build of its native layer (workspace output,
+`Bin/` prebuilt, or the engine's own `bin/<Configuration>/Pkg.<Name>.Native/` while the
+workspace has none) passes this check for the running engine, or when its sources (C/C++ files and the manifest;
+`bin/`, `obj/`, `tests/` and `examples/` don't count) are newer than the workspace build.
+A C# layer is stale when its workspace assembly is missing or older than its `.cs`
+sources. This covers project packages under `<project>/Packages/` and engine packages
+such as Funke.UI, which the project workspace builds too
+(`PackageHostDetail::FindStaleProjectNativePackages()`, `PackageAutoRebuild::Inspect()`).
+
+Nobody has to rebuild them by hand after an engine update or rebuild:
+
+| Who | When | What happens |
+|---|---|---|
+| Editor | opening a project | Rebuilds the workspace on a background thread while the start screen shows "Rebuilding &lt;packages&gt; for this engine" with progress, then loads the packages before the scene opens (scenes deserialize package components, so the scene waits for them). |
+| Launcher | opening a project | Checks the package cache and prepares missing or changed outputs before it starts the editor or the game. |
+| `funke run` | before the runtime starts | Rebuilds against the engine next to `Funke-Runtime`. |
+| `funke package build` | on demand | Same check and build, with a result per package ([Command-Line Tool](../Editor/Command-Line.md#building-project-packages)). |
+| Game builds | every build | Build the workspace as part of the export. |
+
+On Windows, opening a project can reuse native packages built with the engine, even
+on the first open. For example, a project using `Funke.UI.CSharp` can copy the
+matching `Funke.UI` DLL and its `.funkeabi` file into the workspace and build only
+the C# layer. Every native target must be an independent engine package. The
+configuration, architecture, engine fingerprint, entity bit count, DLL contents
+and package sources must match. A local native package, a missing fingerprint or
+a mismatch triggers the regular workspace build. An unchanged reopen can skip
+both generation and compilation. Set `FUNKE_DISABLE_PACKAGE_CACHE=1` to bypass
+both optimizations when diagnosing a build.
+
+If the rebuild fails, the project still opens without that package. The editor shows a
+**Package rebuild failed** window with the first errors, the log path
+(`.funke/build/packages/auto-rebuild-<Configuration>.log`) and the command for a manual
+rebuild; `funke run` prints the same as a warning. A failed automatic rebuild is
+recorded in `.funke/build/packages/auto-rebuild-<Configuration>.json` and is not
+repeated on the next open until the engine binary or the package sources change, or a
+manual `funke package build` succeeds. A build that succeeds but still does not match
+the running engine (an editor that kept running while the engine was rebuilt) counts as
+failed for that engine; restart it on the new engine.
+
+A package library or symbol file that a running editor, game or test holds open is
+renamed to `<file>.locked-<time>` before the build, as `scripts\dev\Build.ps1` does, so
+the link no longer fails with LNK1104. The running process keeps its copy; a later
+build deletes the leftover once it is free.
+
+Shipped players never compile packages: exports contain the prebuilt package
+binaries, and a mismatch there is only logged.
+
+The game loads a package's C# layer (`Pkg.<Name>.dll`) from its own script output
+folder (`bin/<Configuration>/`), not from the package workspace. Every package build
+replaces the copies there that differ from the new build, and the editor recompiles the
+game scripts on start when a copy still differs (for example after a build from
+another tool), so a package change that keeps its public API is never hidden by an
+old copy.
 
 This guard detects C++ ABI drift; it does not make the C++ boundary stable.
 Distribute `native` packages as source and rebuild them for each engine SDK/build.
@@ -262,7 +309,7 @@ These break things in ways the error messages don't always explain:
 
 6. **Regenerate after manifest/allow-list changes.** The scaffolder does this; manual edits don't.
 
-7. **Native DLLs are tied to one engine binary.** The build writes a `.dll.funkeabi` sidecar and PackageHost refuses a missing or stale one. The editor rebuilds project source packages automatically on the next project open after the engine changes; engine packages under `packages/` are rebuilt with the engine. Do not publish one generic native DLL for multiple engine builds.
+7. **Native DLLs are tied to one engine binary.** The build writes a `.dll.funkeabi` sidecar and PackageHost refuses a missing or stale one. The editor, the Launcher and `funke run` rebuild stale package builds in the project workspace automatically (see [Automatic rebuilds of stale packages](#automatic-rebuilds-of-stale-packages)). Do not publish one generic native DLL for multiple engine builds.
 
 ---
 

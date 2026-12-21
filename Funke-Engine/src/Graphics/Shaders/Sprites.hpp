@@ -141,6 +141,20 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 	return spriteColor(in);
 }
 
+// Darken keeps the smaller color: transparent parts turn white, which leaves what is behind as it is.
+@fragment
+fn fs_darken(in: VertexOutput) -> @location(0) vec4<f32> {
+	let c = spriteColor(in);
+	return vec4<f32>(mix(vec3<f32>(1.0), c.rgb, c.a), c.a);
+}
+
+// Premultiplied color for the add, multiply, screen and lighten blend pipelines.
+@fragment
+fn fs_premul(in: VertexOutput) -> @location(0) vec4<f32> {
+	let c = spriteColor(in);
+	return vec4<f32>(c.rgb * c.a, c.a);
+}
+
 // Scene pass with surface targets (Renderer2D::SceneEffect::WantsSurface).
 @fragment
 fn fs_surface(in: VertexOutput) -> FnkSurfaceOutput {
@@ -210,7 +224,18 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 }
 
 fn textColor(in: VertexOutput) -> vec4<f32> {
-	let alpha = textureSample(t_atlas, s_atlas, in.uv).r;
+	// Coverage pages are R8. Color glyph pages (emoji) are premultiplied RGBA, flagged by a negative red: -1 keeps
+	// the glyph's colors, below -1.5 draws its silhouette in the pass color with red stored as -2 - red.
+	let texel = textureSample(t_atlas, s_atlas, in.uv);
+	var rgb = in.color.rgb;
+	var alpha = texel.r;
+	if (in.color.r < -1.5) {
+		rgb = vec3<f32>(-2.0 - in.color.r, in.color.g, in.color.b);
+		alpha = texel.a;
+	} else if (in.color.r < -0.5) {
+		rgb = texel.rgb / max(texel.a, 0.0001);
+		alpha = texel.a;
+	}
 	var outAlpha = in.color.a * alpha;
 
 	if (in.maskRect.z != 0.0 && in.maskRect.w != 0.0) {
@@ -236,7 +261,7 @@ fn textColor(in: VertexOutput) -> vec4<f32> {
 		outAlpha = outAlpha * maskAlpha;
 	}
 
-	return vec4<f32>(in.color.rgb, outAlpha);
+	return vec4<f32>(rgb, outAlpha);
 }
 
 @fragment

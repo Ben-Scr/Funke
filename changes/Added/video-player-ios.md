@@ -1,0 +1,1 @@
+- **Video playback on iOS.** `VideoPlayer` decodes with AVFoundation on iOS and visionOS (MP4, MOV and M4V with H.264 or HEVC), with the same texture, sound sync, volume, seeking, looping and end detection as on Windows and Android. [Doc](Github-Docs/Documentation/Scripting/Scripting.md)

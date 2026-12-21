@@ -1,0 +1,1 @@
+- The Log panel's right-click menu highlights the hovered option again, like every other editor context menu.

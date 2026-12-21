@@ -73,6 +73,8 @@ namespace Funke::WebGPUBackend {
 		bool              Valid  = false;
 	};
 	TextureLookup LookupTexture2D(uint64_t backendId);
+	// The texture itself, for copies into it (web video frames); null for unknown ids.
+	wgpu::Texture LookupTexture2DTexture(uint64_t backendId);
 
 	// ── Framebuffer pool (defined in Graphics/Framebuffer_WebGPU.cpp) ────────
 
@@ -84,6 +86,8 @@ namespace Funke::WebGPUBackend {
 		uint32_t          Height = 0;
 		uint32_t          SampleCount = 1;
 		bool              Valid  = false;
+		// The color texture itself; null on multisampled framebuffers, which cannot be copied from.
+		wgpu::Texture     ColorTexture;
 	};
 	FramebufferLookup LookupFramebufferByFboId(uint32_t fboBackendId);
 	// Depth-only view for post effects; never sample the combined depth/stencil attachment view.
@@ -125,6 +129,8 @@ namespace Funke::WebGPUBackend {
 		bool                IsSwapChain= true;
 		bool                HasDepth   = false;
 		bool                Valid      = false; // false = backend can't render this frame; caller must skip submit.
+		// The color texture when it allows copies (CopySrc, single sample), for effects that read what is drawn so far; else null.
+		wgpu::Texture       CopySource;
 	};
 
 	// Returns Valid=false on failure — caller must skip submit rather than open a pass on a null view.
@@ -148,6 +154,7 @@ namespace Funke::WebGPUBackend {
 		uint32_t            Height      = 0;
 		uint32_t            SampleCount = 1;
 		bool                IsSwapChain = true;
+		wgpu::Texture       ColorTexture;
 	};
 	BoundTargetSnapshot SaveBoundTarget();
 	void RestoreBoundTarget(const BoundTargetSnapshot& snap);
@@ -188,6 +195,8 @@ namespace Funke::WebGPUBackend {
 
 	// Matches the main swap-chain format so one ImGui_ImplWGPU pipeline covers all viewport surfaces.
 	wgpu::TextureFormat GetViewportSurfaceFormat();
+	// The acquired texture when the surface allows copies from it (glass, captures); null otherwise or before Acquire.
+	wgpu::Texture GetViewportSurfaceCopyTexture(ViewportSurface* vs);
 
 	wgpu::Instance GetInstance(); // do not Release — engine owns lifetime.
 

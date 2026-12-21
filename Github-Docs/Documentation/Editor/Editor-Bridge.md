@@ -203,6 +203,7 @@ A screenshot with another size than the surface lays the UI out for that size ju
 `input` uses the same JSON as the runtime's `--input-script` ([Test Builds and Debug Tools](Testing.md#input-scripts)), with these differences:
 
 - The clock starts when the command arrives and only runs while the game plays. The editor's Pause button holds it.
+- Sent to a paused game (after `pause` or `step`), `input`, `tap`, `click`, `drag` and `key` resume it at the next frame boundary, run, and pause it again in their last frame.
 - `quit` leaves Play mode.
 - `screenshot` steps render offscreen at the surface size.
 - The answer lists every `command` step's output and every screenshot.

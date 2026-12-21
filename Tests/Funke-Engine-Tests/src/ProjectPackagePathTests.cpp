@@ -263,6 +263,66 @@ TEST_CASE("Project package cache shares identical host engines across applicatio
 	CHECK(before.Digest() != changed.Digest());
 }
 
+TEST_CASE("Project package reuse requires matching native inputs, binary and engine") {
+	using namespace Funke;
+	using namespace Funke::PackageBuildCache;
+	PackageCacheFixture fixture;
+	const auto package = fixture.Root / "packages/Example";
+	const auto library = fixture.Root / "Pkg.Example.Native.dll";
+	const auto source = package / "src/Example.cpp";
+	fixture.Write(package / "funke-package.lua", "manifest");
+	fixture.Write(source, "source");
+	fixture.Write(library, "binary");
+	std::string engine(64, 'a');
+	int bits = 20;
+	const auto metadata = PackageHostDetail::GetNativePackageAbiMetadataPath(library);
+	const auto digest = ReuseDigest(library, package, bits);
+	REQUIRE_FALSE(digest.empty());
+	fixture.Write(metadata, "schema=1\nboundary=engine_cpp\nengine_sha256=" + engine + "\nreuse_sha256=" + digest + "\n");
+	fixture.Write(package / "tests/Test.cpp", "excluded from SDK");
+	REQUIRE(MatchesEnginePackage(library, package, bits, engine));
+	SUBCASE("changed source with preserved timestamp") {
+		const auto stamp = std::filesystem::last_write_time(source);
+		fixture.Write(source, "edited");
+		std::filesystem::last_write_time(source, stamp);
+	}
+	SUBCASE("removed source") { std::filesystem::remove(source); }
+	SUBCASE("new header") { fixture.Write(package / "include/Header.hpp", "new"); }
+	SUBCASE("manifest changed") { fixture.Write(package / "funke-package.lua", "changed"); }
+	SUBCASE("changed DLL") { fixture.Write(library, "edited"); }
+	SUBCASE("missing metadata") { std::filesystem::remove(metadata); }
+	SUBCASE("different engine") { engine.assign(64, 'b'); }
+	SUBCASE("different entity layout") { bits = 24; }
+	CHECK_FALSE(MatchesEnginePackage(library, package, bits, engine));
+}
+
+#ifdef FNK_PLATFORM_WINDOWS
+TEST_CASE("Project package preparation reuses the native engine build and primes the next open"
+	* doctest::skip(std::getenv("FUNKE_TEST_ENGINE_PACKAGES") == nullptr)) {
+	using namespace Funke;
+	PackageCacheFixture fixture;
+	fixture.Write(fixture.Root / "project.json", R"({"name":"PackageReuse","packages":["Funke.UI.CSharp"]})");
+	std::filesystem::create_directories(fixture.Root / "Assets");
+	std::string error;
+	REQUIRE_MESSAGE(FunkeProject::TryLoad(Path::ToUtf8(fixture.Root), fixture.Project, &error, false), error);
+	const auto configuration = FunkeProject::GetActiveBuildConfiguration();
+	std::vector<std::string> stages;
+	const auto progress = [&](float, std::string_view stage) { stages.emplace_back(stage); };
+	const auto built = ProjectTooling::PrepareProjectPackages(fixture.Project, configuration, "x64", progress);
+	REQUIRE_MESSAGE(built.Succeeded, built.Output);
+	CHECK(std::find(stages.begin(), stages.end(), "Building package workspace...") == stages.end());
+	CHECK(std::find(stages.begin(), stages.end(), "Building managed package layers...") != stages.end());
+	const auto library = Path::FromUtf8(FunkeProject::GetProjectNativePackageLibraryPath(fixture.Project.RootDirectory, "Funke.UI", configuration));
+	std::string engine;
+	PackageHostDetail::GetRunningEngineLibraryPath(&engine);
+	REQUIRE(std::filesystem::is_regular_file(library));
+	CHECK(PackageHostDetail::ValidateNativePackageCompatibility(library, engine, error));
+	stages.clear();
+	REQUIRE(ProjectTooling::PrepareProjectPackages(fixture.Project, configuration, "x64", progress).Succeeded);
+	CHECK(stages.empty());
+}
+#endif
+
 TEST_CASE("Project package automation primes the next open and clears failed builds"
 	* doctest::skip(std::getenv("FUNKE_TEST_PACKAGE_BUILD") == nullptr)) {
 	using namespace Funke;

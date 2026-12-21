@@ -40,6 +40,7 @@ namespace Funke {
 			case AssetKind::Prefab:
 			case AssetKind::DataAsset:
 			case AssetKind::Material:
+			case AssetKind::Shader:
 			case AssetKind::AnimationClip:
 			case AssetKind::AnimatorController:
 				return true;

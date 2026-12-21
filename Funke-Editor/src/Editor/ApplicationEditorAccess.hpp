@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Core/Application.hpp"
+#include "Video/VideoPlayers.hpp"
 
 namespace Funke {
 	class ApplicationEditorAccess {
@@ -9,6 +10,7 @@ namespace Funke {
 		{
 			if (Application::s_Instance) {
 				Application::s_Instance->m_IsGameplayPaused = paused;
+				VideoPlayers::SetSuspended(paused);
 			}
 		}
 

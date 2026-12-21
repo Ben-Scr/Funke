@@ -1,0 +1,1 @@
+- The C++ UI editor starts maximized and ignores F11 fullscreen.

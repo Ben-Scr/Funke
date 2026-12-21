@@ -1,0 +1,1 @@
+- Funke.UI text can be liquid glass: a text widget with `BackdropBlur` or `Refraction` and no background turns its letters into glass that bends what is behind them. Glass dropdowns open glass option lists.

@@ -45,7 +45,7 @@ public class EnemyStats : DataAsset { public int MaxHealth = 10; }
 | Kind | Types |
 |---|---|
 | Numbers and text | `bool`, `sbyte`, `byte`, `short`, `ushort`, `int`, `uint`, `long`, `ulong`, `float`, `double`, `string` |
-| Math | `Vector2`, `Vector3`, `Vector4`, `Vector2Int`, `Vector3Int`, `Vector4Int`, `Quaternion` (shown as X, Y, Z, W; prefer Euler degrees in a `Vector3` for anything a person edits), `Color`, `Graph` (curve editor) |
+| Math | `Vector2`, `Vector3`, `Vector4`, `Vector2Int`, `Vector3Int`, `Vector4Int`, `Quaternion` (shown as X, Y, Z, W; prefer Euler degrees in a `Vector3` for anything a person edits), `Color`, `Graph` (curve editor; `new Graph()` is a 0 → 1 ramp, `Graph.Constant(1f)` a flat line; JSON encoding in `funke-make-a-game` → `data-driven.md` → Curves) |
 | Enums | any enum (dropdown); `[Flags]` enums get one checkbox per bit |
 | Engine references | `Entity` (scene entity or prefab), `Scene`, `PhysicsLayer` |
 | Assets | `Texture`, `Audio`, `Material`, `Mesh`, `AnimationClip`, `AnimatorController`, `TextureRef`, `AudioRef`, any `DataAsset` subclass |

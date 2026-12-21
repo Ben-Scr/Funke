@@ -1,0 +1,1 @@
+- `gpu.passes start` / `gpu.passes stop` in the dev console print and log the mean GPU time of each traced render pass in between, for measuring a change in a running game without a frame trace file.

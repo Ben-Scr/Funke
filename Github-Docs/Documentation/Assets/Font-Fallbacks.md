@@ -3,7 +3,8 @@
 In **Project Settings → Graphics → Font Fallbacks**, add font assets in lookup
 order. The primary font on each Text Renderer remains unchanged. For a missing
 Unicode codepoint, the engine tries the configured fallback fonts in order and
-uses the first font containing that glyph. If all fonts lack it, the primary
+uses the first font containing that glyph. Then it tries the platform's own
+fonts (see [System fonts](#system-fonts)). If all fonts lack it, the primary
 font's existing replacement-character/`?` behavior applies.
 
 The ordered `fontFallbackAssets` project setting stores stable font GUID strings.
@@ -12,6 +13,32 @@ is flat, so font-to-font recursion and cycles cannot be configured. Project
 settings apply it through `FontManager::SetFallbackFonts`. Runtime changes made
 directly through that native API do not themselves save the project file.
 The existing project-GUID dependency scan includes these fonts in asset pruning.
+
+## System fonts
+
+The default font (IBM Plex Sans Condensed) has no Hebrew, Arabic or Indic
+letters. With **System fonts** on (the default; `"fontSystemFallback": false`
+in `project.json` turns it off, `FontManager::SetSystemFallbackEnabled` at run
+time), characters no project font has come from fonts of the operating system,
+read where the game runs. Funke never ships them.
+
+| Platform | Fonts tried, in order |
+|---|---|
+| Windows | Segoe UI, Tahoma, Arial (Latin Extended, Greek, Cyrillic, Hebrew, Arabic), Nirmala UI (Indic), Leelawadee UI (Thai, Lao, Khmer), Ebrima (N'Ko, Ethiopic), Sylfaen (Georgian, Armenian) |
+| Android | `/system/fonts`: Roboto, Noto Sans Hebrew, Noto Naskh Arabic (UI), Noto Sans Arabic, Noto Sans Devanagari, Noto Sans Thai, Noto Sans Georgian, Noto Sans Ethiopic |
+| macOS, iOS | Arial, Arial Unicode and Tahoma where those files are readable (not verified yet) |
+| Linux | DejaVu Sans, Noto Sans Hebrew, Noto Naskh/Sans Arabic and GNU FreeSans from the usual `/usr/share/fonts` folders (no fontconfig) |
+| Web | A page cannot read font files: the browser draws these characters with its own fonts, one character at a time, so Hebrew reads but Arabic letters come out unjoined. For joined Arabic on the Web, add a font with the script to the project fallbacks (for example Rubik from `FunkeAssets/Fonts`, SIL OFL, copied into `Assets`). |
+
+A system font is only opened for characters of these scripts. CJK and symbols
+are not looked up there; emoji and pictographs (U+2000 and above) use the
+platform's color emoji font as before. Each system font file is read once (a
+small CPU copy answers which characters it has) and baked at the quantized size
+of the text that needs it, like any fallback. It does not change the family's
+line height. Fonts differ between devices, so a game that must look identical
+everywhere lists its own fallback fonts or turns **System fonts** off. Text
+shaped without a GPU atlas (tools, tests) uses the same system fonts for
+shaping and measuring.
 
 ## Metrics, atlases and lifetime
 
@@ -38,7 +65,7 @@ characters taken from a fallback font are [shaped](Text-Shaping.md) with that fo
 mark positioning apply. Bidirectional ordering runs over the whole text, across
 fonts. Marks and joiners stay with their base letter's font when it has them, and
 input fields edit [whole visible characters](Text-Shaping.md#characters-caret-and-deleting).
-Color emoji are not implemented.
+Color emoji and the system emoji fallback are described in [Text shaping](Text-Shaping.md#color-emoji).
 
 ## Verification boundary
 

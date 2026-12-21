@@ -1,0 +1,1 @@
+- **Funke.UI dropdown arrows now have smooth edges and sit slightly farther from the edge of the field.** Auto-sized dropdowns reserve enough room for both the arrow and the longest option.

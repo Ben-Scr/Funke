@@ -92,7 +92,7 @@ def validate_manifest(manifest: dict) -> dict:
         for parent in relative.parents:
             if parent.as_posix() in files:
                 raise ValueError(f"Payload file is also used as a directory: {parent}")
-    required = {"Funke-Launcher", "Funke-Editor", "Funke-Runtime", "funke", "Funke-PackageTool",
+    required = {"libPkg.Funke.UI.Native.so", "Funke-Launcher", "Funke-Launcher-Legacy", "Funke-Editor", "Funke-Runtime", "funke", "Funke-PackageTool",
                 "EngineSDK/FunkeSDK.json", "EngineSDK/premake5"}
     if total > MAX_BYTES or not required.issubset(files):
         raise ValueError("Payload is oversized or incomplete")

@@ -470,18 +470,19 @@ class MacInstallerTests(unittest.TestCase):
         for name in ("FUNKE_ENGINE_ROOT", "NUGET_PLUGIN_PATHS", "MSBuildSDKsPath", "DYLD_LIBRARY_PATH", "LD_PRELOAD"):
             self.assertNotIn(name, environment)
 
-    def test_gui_smoke_runs_both_executables_inside_the_relocated_app(self):
+    def test_gui_smoke_runs_all_executables_inside_the_relocated_app(self):
         payload = self.root / "Relocated Applications/Funke.app/Contents/MacOS"
         harness = self.root / "Outside checkout/scripts/ci"
         environment = {"HOME": str(self.root / "Fresh Home")}
         with patch.object(smoke, "checked", return_value="") as checked:
             smoke.verify_applications(payload, harness, self.root, environment)
-        self.assertEqual(checked.call_count, 2)
-        launcher, editor = checked.call_args_list
+        self.assertEqual(checked.call_count, 3)
+        launcher, legacy, editor = checked.call_args_list
+        self.assertIn(str(payload / "Funke-Launcher-Legacy"), legacy.args[0])
         self.assertIn(str(payload / "Funke-Launcher"), launcher.args[0])
         self.assertIn(str(payload / "Funke-Editor"), editor.args[0])
         self.assertIn("--editor-project", editor.args[0])
-        for call in (launcher, editor):
+        for call in (launcher, legacy, editor):
             index = call.args[0].index("--working-directory")
             self.assertEqual(call.args[0][index + 1], str(self.root))
             self.assertEqual(call.args[1], self.root)

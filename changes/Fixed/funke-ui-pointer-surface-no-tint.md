@@ -1,0 +1,1 @@
+- Funke.UI containers that only listen to the pointer (`Options.PointerEvents` on a Stack, Box or Column, such as the curve editor, timeline, node graph or carousel surfaces) no longer flash with the hover and press tint of buttons.

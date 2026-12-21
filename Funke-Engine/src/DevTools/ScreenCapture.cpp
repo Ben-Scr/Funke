@@ -28,10 +28,17 @@ namespace Funke {
 	namespace {
 		std::vector<std::string> g_Pending;
 		std::string g_Directory;
+		std::weak_ptr<ScreenCapture::Frame> g_FrameRequest;
 	}
 
 	void ScreenCapture::Request(const std::string& path) {
 		g_Pending.push_back(ResolvePath(path));
+	}
+
+	std::shared_ptr<const ScreenCapture::Frame> ScreenCapture::RequestFrame() {
+		auto frame = g_FrameRequest.lock();
+		if (!frame) g_FrameRequest = frame = std::make_shared<Frame>();
+		return frame;
 	}
 
 	bool ScreenCapture::HasPending() {
@@ -95,7 +102,9 @@ namespace Funke {
 	}
 
 	void ScreenCapture::ProcessPending() {
-		if (g_Pending.empty()) return;
+		auto frame = g_FrameRequest.lock();
+		if (g_Pending.empty() && !frame) return;
+		g_FrameRequest.reset();
 		std::vector<std::string> pending;
 		pending.swap(g_Pending);
 #if FUNKE_WITH_RENDER
@@ -107,6 +116,15 @@ namespace Funke {
 		if (!WebGPUBackend::ReadSwapChainRGBA8(width, height, rgba, &reason)) {
 			FNK_CORE_WARN_TAG("Screenshot", "Could not read the frame: {}.", reason);
 			return;
+		}
+		if (frame) {
+			frame->Width = width;
+			frame->Height = height;
+			if (pending.empty()) {
+				frame->RGBA = std::move(rgba);
+				return;
+			}
+			frame->RGBA = rgba;
 		}
 		// Copy the frame on the render thread. Only owned CPU data crosses to the writer.
 		auto save = [width, height, pixels = std::move(rgba), paths = std::move(pending)]() mutable {

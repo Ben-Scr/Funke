@@ -2,6 +2,7 @@
 #include "Core/UUID.hpp"
 #include "Graphics/Filter.hpp"
 #include "Graphics/TextureHandle.hpp"
+#include "Video/VideoTexture.hpp"
 #include "Collections/Color.hpp"
 
 #include <cstdint>
@@ -41,5 +42,8 @@ namespace Funke {
 		// Slice name in the bound texture's `.meta`. Empty = full texture.
 		// Same semantics as SpriteRendererComponent::SpriteName.
 		std::string SpriteName;
+
+		VideoTexture Video;
+		Funke::TextureHandle GetRenderTexture() const { return Video.Handle.IsValid() ? Video.Handle : TextureHandle; }
 	};
 }

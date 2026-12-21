@@ -393,6 +393,17 @@ namespace Funke {
 			const float maxScrollX = std::max(0.0f, contentW - viewportW);
 			const float maxScrollY = std::max(0.0f, contentH - viewportH);
 
+			// The position is derived from the content offset below, so a script-set value only sticks if the content moves.
+			if (sr.NormalizedPositionPending && !sr.IsDragging && viewportH > 0.0f) {
+				sr.NormalizedPositionPending = false;
+				if (sr.Horizontal && maxScrollX > 0.0f)
+					contentRect.AnchoredPosition.x = -std::clamp(sr.NormalizedPosition.x, 0.0f, 1.0f) * maxScrollX;
+				if (sr.Vertical && maxScrollY > 0.0f)
+					contentRect.AnchoredPosition.y = (1.0f - std::clamp(sr.NormalizedPosition.y, 0.0f, 1.0f)) * maxScrollY;
+				sr.Velocity = Vec2{ 0.0f, 0.0f };
+				sr.PreviousContentPosition = contentRect.AnchoredPosition;
+			}
+
 			InteractableComponent* viewInteract = registry.try_get<InteractableComponent>(entity);
 			const bool wheelHere = entity == wheelTarget;
 

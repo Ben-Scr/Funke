@@ -1,4 +1,5 @@
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Gui/HierarchyOrder.hpp"
 #include "Bridge/EditorSceneEdit.hpp"
 #include "Components/General/General.hpp"
 #include "Core/Application.hpp"
@@ -361,24 +362,7 @@ namespace Funke {
 			// entt iterates dense storage newest-first; UIDrawOrder reverses that, so hierarchyState.EntityOrder.back() must be the "newest" entity in the storage sort.
 			repositionVec(hierarchyState.EntityOrder);
 
-			std::unordered_map<entt::entity, std::size_t> indexOf;
-			indexOf.reserve(hierarchyState.EntityOrder.size());
-			for (std::size_t i = 0; i < hierarchyState.EntityOrder.size(); ++i) {
-				indexOf[hierarchyState.EntityOrder[i]] = i;
-			}
-			const std::size_t fallbackBase = hierarchyState.EntityOrder.size();
-			auto& storage = scene.GetRegistry().storage<entt::entity>();
-			storage.sort([&](entt::entity a, entt::entity b) {
-				auto ita = indexOf.find(a);
-				auto itb = indexOf.find(b);
-				const std::size_t ai = (ita != indexOf.end())
-					? ita->second
-					: fallbackBase + static_cast<std::size_t>(entt::to_integral(a));
-				const std::size_t bi = (itb != indexOf.end())
-					? itb->second
-					: fallbackBase + static_cast<std::size_t>(entt::to_integral(b));
-				return ai > bi;
-			});
+			ApplyHierarchyOrder(scene, hierarchyState.EntityOrder);
 		}
 
 		hierarchyState.Dirty = true;

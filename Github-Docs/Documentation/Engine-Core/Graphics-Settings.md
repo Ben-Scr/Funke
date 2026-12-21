@@ -1,6 +1,6 @@
 # Graphics Settings
 
-Graphics settings trade image quality for speed: render scale, post-processing, particles, shadows, lights, texture quality, anisotropic filtering, anti-aliasing and the update rate of distant animations. A project sets its defaults in **Project Settings → Graphics**; a game changes them at runtime through `RenderSettings`, for example from its own options menu.
+Graphics settings trade image quality for speed: render scale, post-processing, particles, shadows, lights, ambient occlusion, indirect light, texture quality, anisotropic filtering, anti-aliasing and the update rate of distant animations. A project sets its defaults in **Project Settings → Graphics**; a game changes them at runtime through `RenderSettings`, for example from its own options menu.
 
 ## Where the defaults live
 
@@ -20,6 +20,13 @@ The editor writes the settings to the `graphics` object in `project.json`. Keys 
     "maxLights": 16,
     "exposure": 1.0,
     "toneMapping": "ACES",
+    "ambientOcclusion": "Off",
+    "ambientOcclusionRadius": 1.0,
+    "ambientOcclusionIntensity": 1.0,
+    "screenSpaceReflections": "Off",
+    "indirectDiffuse": "Off",
+    "indirectDiffuseIntensity": 1.0,
+    "indirectDiffuseRadius": 5.0,
     "textureQuality": "Full",
     "anisotropicFiltering": "X16",
     "antiAliasing": "Off",
@@ -46,6 +53,13 @@ Settings with a fixed set of values are stored by name. An unknown name falls ba
 | Max Lights | 1 – 64, **16** | 3D lights per frame |
 | Exposure | 0.01 – 16, **1** | 3D brightness before tone mapping |
 | Tone Mapping | None, Reinhard, **ACES** | 3D |
+| Ambient Occlusion | **Off**, Low, High | 3D: darkens ambient and sky light in creases and contact points; see [Ambient occlusion](3D.md#ambient-occlusion) |
+| AO Radius | 0.05 – 10, **1** | 3D: world units within which geometry occludes a point |
+| AO Intensity | 0 – 4, **1** | 3D: exponent on the occlusion; 1 is physically based |
+| Indirect Light (`indirectDiffuse`) | **Off**, Low, High | 3D: light bounced from lit surfaces on screen onto shaded ones; see [Indirect light](3D.md#indirect-light) |
+| Indirect Intensity | 0 – 4, **1** | 3D: multiplier on the bounced light |
+| Indirect Radius | 0.25 – 50, **5** | 3D: world units a ray travels to find a lit surface |
+| Screen-Space Reflections | **Off**, Low, High | 3D: glossy opaque standard-material surfaces reflect what is on screen; see [Reflections](3D.md#reflections) |
 | Texture Quality | **Full**, Half, Quarter | scene textures that are not Point-filtered (2D and 3D) |
 | Anisotropic Filtering | Off, 2x, 4x, 8x, **16x** | textures filtered Trilinear or Anisotropic |
 | Anti-Aliasing | **Off**, FXAA, MSAA4x | FXAA: the 2D and 3D scene image; MSAA4x: edges of 3D geometry |
@@ -161,6 +175,6 @@ Every setting is a property (`RenderSettings.TextureQuality = …`). To see whet
 
 Out-of-range values are clamped (a cast like `(AnisotropicFilteringLevel)99` becomes `X16`). `RenderSettings.Get()` returns all settings as a `GraphicsSettings` struct and `RenderSettings.Apply(settings)` sets them in one call; `RenderSettings.ResetToDefaults()` goes back to the project's values. Runtime changes are not saved: store the player's choice yourself (for example with `PlayerPrefs`) and apply it when the game starts.
 
-The animation distance rate has the properties `RenderSettings.AnimationDistanceRateEnabled`, `AnimationHalfRateDistance` and `AnimationQuarterRateDistance`.
+The animation distance rate has the properties `RenderSettings.AnimationDistanceRateEnabled`, `AnimationHalfRateDistance` and `AnimationQuarterRateDistance`. Ambient occlusion has `RenderSettings.AmbientOcclusion` (`AmbientOcclusionQualityLevel.Off`, `Low`, `High`), `AmbientOcclusionRadius` and `AmbientOcclusionIntensity`. Indirect light has `RenderSettings.IndirectDiffuse` (`IndirectDiffuseQualityLevel.Off`, `Low`, `High`), `IndirectDiffuseIntensity` and `IndirectDiffuseRadius`.
 
 C++ has the same API in `Graphics/RenderSettings.hpp` (`RenderSettings::SetTextureQuality(TextureQualityLevel::Half)`, `RenderSettings::SetAnimationDistanceRateEnabled(true)` and so on).

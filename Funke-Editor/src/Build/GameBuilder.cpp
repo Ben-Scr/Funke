@@ -1747,7 +1747,7 @@ namespace Funke::GameBuilder {
 			c.InitialAssetsCopy = CopyDirIncrementalFiltered(
 				c.Project->AssetsDirectory, c.ContentDir / "Assets",
 				[&](const std::filesystem::path& rel) {
-					if (BuildOutputSafety::IsNativeScriptInput(rel)) return false;
+					if (BuildOutputSafety::IsNativeScriptInput(rel) || BuildOutputSafety::IsManagedScriptSource(rel)) return false;
 					if (c.AssetPlan.Valid && !c.AssetPlan.KeepsProjectFile(rel)) return false;
 					if (ScriptTypeEqualsIgnoreCase(rel.extension().string(), ".bolt"))
 						c.BoltSources.push_back(Path::ToUtf8(c.ContentDir / "Assets" / rel));
@@ -1898,8 +1898,12 @@ namespace Funke::GameBuilder {
 					return false;
 				}
 
+				// Only a desktop export runs the host's native package layers; Web, Android and iOS build theirs for the
+				// target later, so they need just the C# layers here (and a busy engine rebuild cannot fail them).
+				const bool hostNative = c.TargetPlatform == BuildPlatform::Windows || c.TargetPlatform == BuildPlatform::Linux
+					|| c.TargetPlatform == BuildPlatform::MacOS;
 				const ProjectTooling::BuildResult packageBuild =
-					ProjectTooling::BuildProjectPackages(c.Project->RootDirectory, c.Configuration, "x64");
+					ProjectTooling::BuildProjectPackages(c.Project->RootDirectory, c.Configuration, "x64", {}, !hostNative);
 				if (!packageBuild.Succeeded) {
 					FNK_ERROR_TAG("Build", "Project package compilation failed: {}", packageBuild.Output);
 					c.Fail("Project package compilation failed");

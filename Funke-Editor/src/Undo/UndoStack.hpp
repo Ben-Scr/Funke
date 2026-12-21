@@ -31,6 +31,11 @@ namespace Funke {
 		bool CanUndo(std::string* reason = nullptr) const;
 		bool CanRedo(std::string* reason = nullptr) const;
 		bool HasHistory() const { return m_State && (!m_State->Undo.empty() || !m_State->Redo.empty()); }
+		// Label() of the step Undo or Redo would apply next; empty when there is none (menus show "Undo <label>").
+		std::string PeekUndoLabel() const { return m_State && !m_State->Undo.empty() ? m_State->Undo.back().Command->Label() : std::string(); }
+		std::string PeekRedoLabel() const { return m_State && !m_State->Redo.empty() ? m_State->Redo.back().Command->Label() : std::string(); }
+		bool PeekUndoChangesScene() const { return !m_State || m_State->Undo.empty() || m_State->Undo.back().Command->ChangesScene(); }
+		bool PeekRedoChangesScene() const { return !m_State || m_State->Redo.empty() || m_State->Redo.back().Command->ChangesScene(); }
 		const std::string& GetLastError() const { return m_LastError; }
 		// RestoreError::Code() of the last failed Undo/Redo; empty for other failures.
 		const std::string& GetLastErrorCode() const { return m_LastErrorCode; }

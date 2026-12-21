@@ -861,6 +861,58 @@ TEST_CASE("Physics layers: compact defaults and saved layer configurations round
     CHECK(File::ReadAllText(project.ProjectFilePath) == source);
 }
 
+TEST_CASE("Physics layers: project.json only lists layers that differ from the defaults") {
+    const auto root = std::filesystem::temp_directory_path() / ("FunkeLayerCompact_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(root / "Assets");
+    struct Cleanup { std::filesystem::path Root; ~Cleanup() { std::error_code ec; std::filesystem::remove_all(Root, ec); } } cleanup{root};
+    FunkeProject project;
+    project.Name = "Compact Layers";
+    project.RootDirectory = root.string();
+    project.ProjectFilePath = (root / "project.json").string();
+    const auto savedLayers = [&](Json::Value& saved) -> const Json::Value* {
+        std::string error;
+        REQUIRE_MESSAGE(Json::TryParse(File::ReadAllText(project.ProjectFilePath), saved, &error), error);
+        return saved.FindMember("physicsLayers");
+    };
+
+    REQUIRE(project.Save());
+    Json::Value saved;
+    const Json::Value* layers = savedLayers(saved);
+    REQUIRE(layers != nullptr);
+    CHECK(layers->FindMember("names")->GetArray().size() == PhysicsLayerSettings::DefaultVisibleCount);
+    CHECK(layers->FindMember("collisionMasks") == nullptr);
+    FunkeProject loaded = FunkeProject::Load(root.string());
+    CHECK(loaded.PhysicsLayers.Names == project.PhysicsLayers.Names);
+    CHECK(loaded.PhysicsLayers.CollisionMasks == project.PhysicsLayers.CollisionMasks);
+
+    REQUIRE(project.PhysicsLayers.SetName(9, "Projectile"));
+    project.PhysicsLayers.SetCollision(9, 4, false);
+    REQUIRE(project.Save());
+    Json::Value changed;
+    layers = savedLayers(changed);
+    REQUIRE(layers != nullptr);
+    CHECK(layers->FindMember("names")->GetArray().size() == 10);
+    CHECK(layers->FindMember("collisionMasks")->GetArray().size() == 10);
+    loaded = FunkeProject::Load(root.string());
+    CHECK(loaded.PhysicsLayers.Names == project.PhysicsLayers.Names);
+    CHECK(loaded.PhysicsLayers.CollisionMasks == project.PhysicsLayers.CollisionMasks);
+    CHECK_FALSE(loaded.PhysicsLayers.CanCollide(4, 9));
+    CHECK(loaded.PhysicsLayers.Names[10] == "Layer 10");
+
+    // A project saved before the compact form, with all 64 rows, loads the same.
+    std::string names = R"(["Default","UI","Player","Enemy","World","Pickup")";
+    std::string masks = "[";
+    for (uint32_t i = 6; i < PhysicsLayerSettings::Count; ++i) names += ",\"Layer " + std::to_string(i) + "\"";
+    for (uint32_t i = 0; i < PhysicsLayerSettings::Count; ++i) masks += (i ? "," : "") + std::to_string(i == 3 ? ~(uint64_t{1} << 5) : i == 5 ? ~(uint64_t{1} << 3) : UINT64_MAX);
+    REQUIRE(File::WriteAllText(project.ProjectFilePath, R"({"name":"Legacy","modules":["Funke.2D"],"physicsLayers":{"names":)"
+        + names + R"(],"collisionMasks":)" + masks + R"(],"visibleCount":6}})"));
+    const FunkeProject legacy = FunkeProject::Load(root.string());
+    CHECK(legacy.PhysicsLayers.Names == PhysicsLayerSettings{}.Names);
+    CHECK_FALSE(legacy.PhysicsLayers.CanCollide(3, 5));
+    CHECK(legacy.PhysicsLayers.CanCollide(3, 4));
+    CHECK(legacy.PhysicsLayers.CollisionMasks[63] == UINT64_MAX);
+}
+
 TEST_CASE("Physics layers: Default is reserved when loading and saving project settings") {
     const auto root = std::filesystem::temp_directory_path() / ("FunkeReservedLayer_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     std::filesystem::create_directories(root / "Assets");
@@ -900,7 +952,8 @@ TEST_CASE("Physics layers: Default is reserved when loading and saving project s
     const auto* savedNames = savedLayers->FindMember("names");
     REQUIRE(savedNames != nullptr);
     REQUIRE(savedNames->IsArray());
-    REQUIRE(savedNames->GetArray().size() == PhysicsLayerSettings::Count);
+    // Only up to the last changed layer: slots 1..5 lost their built-in names here.
+    REQUIRE(savedNames->GetArray().size() == PhysicsLayerSettings::DefaultVisibleCount);
     CHECK(savedNames->GetArray()[0].AsStringOr() == "Default");
 
     FunkeProject reloaded;

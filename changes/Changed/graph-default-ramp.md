@@ -1,0 +1,1 @@
+- A new `Graph` field starts as a straight 0 → 1 ramp instead of a flat line at 1, so a difficulty curve rises before anyone edits it. Saved curves load unchanged; use `Graph.Constant(1f)` for a multiplier that should start as "no change".

@@ -1,0 +1,1 @@
+- C# and Bolt: `Mathf.ToRadians`/`Mathf.ToDegrees`, `PlayerPrefs.SetLong` next to `GetLong` (`SetInt` now takes an `int`; the old `SetInt(string, long)` still works but is marked obsolete), and `Graph.Constant(value)` for a flat curve.

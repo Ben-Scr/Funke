@@ -1,0 +1,1 @@
+- Clicking an asset field in the C++ UI editor's Inspector (not its picker button) shows the asset selected in its folder in the Project window (kit `PropertyGrid::ReferenceClicked`); menu items with a check show it at the right end of the row next to their icon.

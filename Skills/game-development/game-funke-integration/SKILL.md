@@ -14,7 +14,7 @@ The `game-*` skills describe craft that holds for any engine. This skill says wh
 | C# API signatures | `Funke-ScriptCore/Source/Funke/` |
 | How a feature behaves | `Github-Docs/Documentation/` (index in its `README.md`) |
 | What is missing or limited | `Github-Docs/Documentation/Known-Limitations.md` |
-| Scene and prefab JSON keys | `funke-make-a-game` → `references/scene-json.md` |
+| Scene and prefab JSON keys | `funke-make-a-game` → `references/scene-json.md` (file layout, scripts, prefabs) and `references/scene-json-components.md` (component keys) |
 | Actual ids, components and field types in a project | `funke editor scenes | entities | inspect | schema` |
 | Does this file load | `funke validate --project <root>` |
 

@@ -48,19 +48,23 @@ namespace {
 	};
 }
 
-TEST_CASE("funke package build plans only listed project packages with a native layer") {
+TEST_CASE("funke package build plans listed native packages and C# packages without an assembly") {
 	TempProject temp;
 	const auto plan = Cli::PackageBuild::Plan(temp.Project, "Release", std::string(64, 'a'));
-	REQUIRE(plan.size() == 1);
+	REQUIRE(plan.size() == 2);
 	CHECK(plan[0].Name == "Game.Tools");
 	CHECK(plan[0].Stale);
 	CHECK(plan[0].Reason.find("no native Release build") != std::string::npos);
+	CHECK(plan[1].Name == "Game.Scripts");
+	CHECK(plan[1].Stale);
+	CHECK(plan[1].Reason.find("C# assembly") != std::string::npos);
 }
 
 TEST_CASE("funke package build sees a package built against another engine binary as stale") {
 	TempProject temp;
 	temp.BuildToolsAgainst('a');
 
+	temp.Project.Packages = { "Game.Tools" };
 	const auto current = Cli::PackageBuild::Plan(temp.Project, "Release", std::string(64, 'a'));
 	REQUIRE(current.size() == 1);
 	CHECK_FALSE(current[0].Stale);

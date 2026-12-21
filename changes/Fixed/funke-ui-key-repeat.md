@@ -1,0 +1,1 @@
+- Holding Backspace, Delete or an arrow key in a Funke.UI text field now repeats it, after 0.45 s and speeding up from 12 to 30 per second, like the operating system does.

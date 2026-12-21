@@ -10,9 +10,15 @@
 
 namespace Funke::WebGPUSpriteResources {
 
+	// Filled blends normally; Additive, Multiply and Screen blend premultiplied color with what is behind.
 	enum class SpritePipelineMode : std::uint8_t {
 		Filled = 0,
-		Wireframe = 1
+		Wireframe = 1,
+		Additive = 2,
+		Multiply = 3,
+		Screen = 4,
+		Darken = 5,
+		Lighten = 6
 	};
 
 	// Per-instance layout written into the instance VBO.

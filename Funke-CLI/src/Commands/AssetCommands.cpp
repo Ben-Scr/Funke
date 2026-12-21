@@ -69,6 +69,7 @@ namespace Funke::Cli {
 			switch (kind) {
 				case AssetKind::Texture:   return "texture";
 				case AssetKind::Audio:     return "audio";
+				case AssetKind::Video:     return "video";
 				case AssetKind::Scene:     return "scene";
 				case AssetKind::Prefab:    return "prefab";
 				case AssetKind::Script:    return "script";
@@ -667,17 +668,21 @@ namespace Funke::Cli {
 				};
 				const std::string wanted = normalize(name);
 				if (wanted.empty()) return nullptr;
+				// Exact names first: "MeshRenderer" must find the 3D Mesh Renderer, not MeshRenderer2D via the "2d" fallback.
 				const ComponentInfo* found = nullptr;
+				const ComponentInfo* fallback = nullptr;
 				SceneManager::GetComponentRegistryOrBuiltIn().ForEachComponentInfo([&](const std::type_index&, const ComponentInfo& info) {
 					if (found) return;
 					const std::string display = normalize(info.displayName);
 					const std::string serialized = normalize(info.serializedName);
-					if (wanted == display || wanted == serialized || strip(wanted, "component") == display
-						|| (!serialized.empty() && wanted == strip(serialized, "2d"))) {
+					if (wanted == display || wanted == serialized || strip(wanted, "component") == display) {
 						found = &info;
 					}
+					else if (!fallback && !serialized.empty() && wanted == strip(serialized, "2d")) {
+						fallback = &info;
+					}
 				});
-				return found;
+				return found ? found : fallback;
 			}
 
 			Presence EntityHasComponent(const Json::Value& entity, const std::string& component, const ComponentInfo* info) {
@@ -1163,7 +1168,7 @@ namespace Funke::Cli {
 			AssetRegistry::Sync();
 			std::vector<AssetRegistry::Record> records;
 			for (AssetKind kind : { AssetKind::Texture, AssetKind::Audio, AssetKind::Scene, AssetKind::Prefab, AssetKind::Script,
-					AssetKind::Font, AssetKind::Shader, AssetKind::DataAsset, AssetKind::Material, AssetKind::Mesh, AssetKind::AnimationClip, AssetKind::AnimatorController, AssetKind::Other }) {
+					AssetKind::Font, AssetKind::Shader, AssetKind::DataAsset, AssetKind::Material, AssetKind::Mesh, AssetKind::AnimationClip, AssetKind::AnimatorController, AssetKind::Video, AssetKind::Other }) {
 				std::vector<AssetRegistry::Record> ofKind = AssetRegistry::GetAssetsByKind(kind);
 				records.insert(records.end(), ofKind.begin(), ofKind.end());
 			}

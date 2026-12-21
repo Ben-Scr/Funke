@@ -1,4 +1,5 @@
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Editor/PackageAutoRebuildTask.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Core/Application.hpp"
 #include "Core/Time.hpp"
@@ -206,6 +207,7 @@ namespace Funke {
 		};
 		joinWorker(m_ReserializeFuture);
 		joinWorker(m_BuildFuture);
+		PackageAutoRebuildTask::Shutdown();
 		// MUST precede WebGPU teardown: Texture2D destructor touches the device.
 		m_Splash.Shutdown();
 		m_ProfilerPanel.Shutdown();

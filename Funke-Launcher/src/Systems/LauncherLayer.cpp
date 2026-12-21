@@ -16,57 +16,14 @@
 namespace Funke {
 	using namespace LauncherUI;
 
-	static void OpenUrlInBrowser(const char* url) {
-		Platform::OpenUrl(url ? url : "");
+	void LauncherLayer::OnAttach(Application& app) {
+		LauncherController::OnAttach(app);
+		ApplyLauncherThemeIfNeeded();
+		m_Splash.Begin();
 	}
 
-	void LauncherLayer::OnAttach(Application& app) {
-		(void)app;
-		Application::SetIsPlaying(false);
-		if (const char* project = std::getenv("FUNKE_LAUNCHER_OPEN_PROJECT")) m_AutomationOpenProject = project;
-		if (!m_AutomationOpenProject.empty()) {
-			if (const char* report = std::getenv("FUNKE_LAUNCHER_OPEN_REPORT")) m_AutomationOpenReport = report;
-		}
-
-		// Settings drive the splash theme and UI defaults.
-		m_Settings.Load();
-		if (const char* theme = std::getenv("FUNKE_LAUNCHER_THEME")) {
-			if (std::string_view(theme) == "dark") m_ThemeOverrideDark = true;
-			else if (std::string_view(theme) == "light") m_ThemeOverrideDark = false;
-		}
-		ApplyLauncherThemeIfNeeded();
-
-		if (m_Settings.LanguageAuto) {
-			Localization::SetLanguage(Localization::GetSystemLanguage());
-		}
-
-		const std::string defaultLocation = m_Settings.DefaultProjectsLocation.empty()
-			? FunkeProject::GetDefaultProjectsDir()
-			: m_Settings.DefaultProjectsLocation;
-		std::snprintf(m_NewProjectLocation, sizeof(m_NewProjectLocation), "%s",
-			defaultLocation.c_str());
-		std::snprintf(m_SettingsLocationBuffer, sizeof(m_SettingsLocationBuffer), "%s",
-			defaultLocation.c_str());
-		std::snprintf(m_SettingsCompanyBuffer, sizeof(m_SettingsCompanyBuffer), "%s",
-			m_Settings.DefaultCompany.c_str());
-
-		if (const char* page = std::getenv("FUNKE_LAUNCHER_PAGE"); page && std::string_view(page) == "templates") {
-			m_ActivePage = LauncherPage::Templates;
-			RefreshProjectTemplates();
-		}
-		else if (page && std::string_view(page) == "assets") {
-			m_ActivePage = LauncherPage::AssetLibrary;
-		}
-		else if (page && std::string_view(page) == "settings") {
-			m_ActivePage = LauncherPage::Settings;
-		}
-		else if (page && std::string_view(page) == "new-project") {
-			BeginCreateProject();
-		}
-		if (const char* dialog = std::getenv("FUNKE_LAUNCHER_DIALOG")) m_AutomationDialog = dialog;
-
-		m_Splash.Begin();
-		m_PrerequisiteProbe = std::async(std::launch::async, &ProbePrerequisites);
+	static void OpenUrlInBrowser(const char* url) {
+		Platform::OpenUrl(url ? url : "");
 	}
 
 	void LauncherLayer::RenderPrerequisiteBanner() {
@@ -96,50 +53,6 @@ namespace Funke {
 			row("msvc", FNK_TR("launcher.prereq.msvc_missing"), k_MsvcBuildToolsDownloadUrl);
 		}
 		ImGui::Spacing();
-	}
-
-	void LauncherLayer::StartProjectValidation(bool reload) {
-		if (m_ProjectValidation.valid()) {
-			m_ReloadQueued |= reload;
-			return;
-		}
-		m_ValidationRevision = m_Registry.GetRevision();
-		// Copy the current revision as well as the entries. Load advances it, invalidating
-		// the view's entry pointers even if the registry file has identical contents.
-		m_ProjectValidation = std::async(std::launch::async, [registry = m_Registry, reload]() mutable {
-			if (reload) registry.Load();
-			const bool pruned = registry.ValidateAll();
-			return ProjectScan{ std::move(registry), pruned };
-		});
-	}
-
-	void LauncherLayer::OnUpdate(Application&, float) {
-		if (!m_StartupWorkDone && !m_ProjectValidation.valid()) StartProjectValidation();
-		if (!m_ProjectValidation.valid()
-			|| m_ProjectValidation.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-
-		auto scanned = m_ProjectValidation.get();
-		if (m_ReloadQueued || m_Registry.GetRevision() != m_ValidationRevision) {
-			// A later refresh needs a fresh read. Otherwise validate the newer in-memory edits.
-			const bool reload = m_ReloadQueued;
-			m_ReloadQueued = false;
-			StartProjectValidation(reload);
-			return;
-		}
-		if (scanned.Registry.GetRevision() != m_ValidationRevision) {
-			m_Registry = std::move(scanned.Registry);
-			if (scanned.Pruned) m_Registry.Save();
-			m_CreatedAtCache.clear();
-			m_EngineVersionCache.clear();
-			for (auto& [_, task] : m_ProjectSizeTasks) {
-				if (task) task->Worker.RequestStop();
-			}
-			m_ProjectSizeTasks.clear();
-		}
-		if (!m_StartupWorkDone) {
-			FNK_INFO_TAG("Launcher", "Funke Launcher opened ({} project(s))", m_Registry.GetProjects().size());
-			m_StartupWorkDone = true;
-		}
 	}
 
 	void LauncherLayer::OnPreRender(Application& app) {
@@ -173,67 +86,16 @@ namespace Funke {
 			app.RequestIdleWait(50);
 		}
 
-		Localization::Poll();
-		if (!m_AutomationOpenProject.empty() && !m_AutomationOpenStarted) {
-			m_AutomationOpenStarted = true;
-			OpenProject({ Path::ToUtf8(Path::FromUtf8(m_AutomationOpenProject).filename()), m_AutomationOpenProject });
-		}
-
-		// Language/font download results surface in secondary windows, never
-		// inline in Settings: progress goes to the native progress window
-		// (UpdateProgressPopup); the outcome lands here exactly once.
-		if (const auto dl = Localization::GetActiveDownload()) {
-			if (dl->Running) {
-				m_LanguageDownloadWasRunning = true;
-			}
-			else if (m_LanguageDownloadWasRunning) {
-				m_LanguageDownloadWasRunning = false;
-				if (dl->Failed) {
-					// English: the just-selected language's font isn't loaded yet, so a localized message would be unreadable boxes.
-					ShowError(Localization::FormatFallback("launcher.settings.language.download_failed", dl->Error));
-				}
-				else if (dl->RestartRequired) {
-					m_OpenLanguageRestartPopup = true;
-				}
-			}
-		}
-
-		PollCreateProjectTask();
-		PollDuplicateProjectTask();
-		PollSaveTemplateTask();
-		PollRefreshTemplateTask();
+		PollTasks();
 		const std::string titlebarText = FNK_TR("launcher.title") + std::string(" ") + std::string(FNK_VERSION);
 		EditorRuntime::RenderTitlebar(EditorRuntime::TitlebarConfig{ titlebarText, /*Centered=*/false });
 		RenderLauncherPanel();
 		UpdateProgressPopup();
+		EditorRuntime::RenderBuildProgressOverlay();
 	}
 
 	void LauncherLayer::OnDetach(Application& app) {
-		if (m_ProjectValidation.valid()) m_ProjectValidation.wait();
-		if (m_CreationDates.valid()) m_CreationDates.wait();
-		if (m_TemplateDiscovery.valid()) m_TemplateDiscovery.wait();
-		m_LibraryThumbnails.Shutdown();
-		(void)app;
-		SaveProjectDefaults();
-		ResetCreateProjectTask();
-		ResetDuplicateProjectTask();
-		ResetTemplateTask(m_SaveTemplateTask);
-		ResetTemplateTask(m_RefreshTemplateTask);
-		if (m_OpenTask.Worker.joinable()) {
-			m_OpenTask.Worker.join();
-		}
-		// Join before teardown: destructor would call terminate() if the thread is still joinable.
-		if (m_AssetLibraryTask.Worker.joinable()) {
-			m_AssetLibraryTask.Worker.join();
-		}
-		// Stopping all workers first lets their shutdown overlap.
-		for (auto& [_, task] : m_ProjectSizeTasks) {
-			if (task) {
-				task->Worker.RequestStop();
-			}
-		}
-		m_ProjectSizeTasks.clear();
-
+		LauncherController::OnDetach(app);
 		// MUST precede renderer teardown: Texture2D destructors access the WebGPU device.
 		m_Splash.Shutdown();
 		m_LogoTexture.Destroy();
@@ -246,8 +108,6 @@ namespace Funke {
 	}
 
 	void LauncherLayer::RenderLauncherPanel() {
-		// Pull async open-task results before we draw anything.
-		PollOpenProjectTask();
 
 		const ImGuiViewport* viewport = ImGui::GetMainViewport();
 		// Offset the panel below the custom titlebar (0 when disabled).
@@ -265,27 +125,6 @@ namespace Funke {
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
 		ImGui::Begin("##Launcher", nullptr, flags);
 		ImGui::PopStyleVar(3);
-
-		// m_IsOpening holds for 1.5s after the worker reports success so LastOpened is committed after the editor window appears.
-		bool taskRunning = false;
-		{
-			std::scoped_lock lock(m_OpenTask.Mutex);
-			taskRunning = m_OpenTask.Running;
-		}
-		if (m_IsOpening && !taskRunning) {
-			float elapsed = std::chrono::duration<float>(
-				std::chrono::steady_clock::now() - m_OpenStartTime).count();
-			if (elapsed >= 1.5f) {
-				m_IsOpening = false;
-				if (!m_DeferredUpdatePath.empty()) {
-					m_Registry.UpdateLastOpened(m_DeferredUpdatePath);
-					m_Registry.Save();
-					m_DeferredUpdatePath.clear();
-				}
-			}
-		}
-
-		PollAssetLibraryTask();
 
 		const LauncherPage previousPage = m_ActivePage;
 		RenderSidebar();
@@ -439,71 +278,6 @@ namespace Funke {
 		}
 
 		ImGui::EndChild();
-	}
-
-	void LauncherLayer::RunAutomationDialog() {
-		const std::string dialog = std::move(m_AutomationDialog);
-		m_AutomationDialog.clear();
-		if (dialog == "error") {
-			ShowError("Project folder could not be checked: Access is denied.");
-			return;
-		}
-		if (dialog == "restart") {
-			m_OpenLanguageRestartPopup = true;
-			return;
-		}
-		if (dialog == "create") {
-			// End-to-end check of the New Project page; only with an explicit target so it can't land in real projects.
-			const char* location = std::getenv("FUNKE_LAUNCHER_CREATE_LOCATION");
-			if (!location || !*location) return;
-			BeginCreateProject();
-			PollProjectTemplates(true);
-			std::snprintf(m_NewProjectLocation, sizeof(m_NewProjectLocation), "%s", location);
-			const ProjectTemplate* selected = GetSelectedTemplate();
-			StartCreateProjectAsync(m_NewProjectName, m_NewProjectLocation,
-				LauncherSettings::ApplyDirectoryNameConvention(m_NewProjectName, m_Settings.DirectoryConvention), false,
-				selected ? std::optional<ProjectTemplate>(*selected) : std::nullopt);
-			return;
-		}
-		if (dialog == "edit-template" || dialog == "delete-template" || dialog == "refresh-template") {
-			RefreshProjectTemplates();
-			PollProjectTemplates(true);
-			if (m_ProjectTemplates.empty()) return;
-			// Custom templates sort last and are the only ones these dialogs are offered for.
-			const ProjectTemplate& projectTemplate = m_ProjectTemplates.back();
-			if (dialog == "edit-template") RequestEditTemplate(projectTemplate);
-			else if (dialog == "delete-template") {
-				m_PendingDeleteTemplate = projectTemplate;
-				m_OpenDeleteTemplatePopup = true;
-			}
-			else {
-				m_PendingRefreshTemplate = projectTemplate;
-				m_OpenRefreshTemplatePopup = true;
-			}
-			return;
-		}
-
-		const auto& projects = GetSortedProjectsView();
-		if (projects.empty()) return;
-		const LauncherProjectEntry entry = *projects.front();
-		m_SelectedProjectPath = entry.Path;
-		if (dialog == "info") {
-			m_PendingInfoProject = entry;
-			m_OpenInfoPopup = true;
-		}
-		else if (dialog == "rename") RequestProjectRename(entry);
-		else if (dialog == "duplicate") RequestProjectDuplicate(entry);
-		else if (dialog == "delete") RequestProjectDelete(entry);
-		else if (dialog == "delete-final") {
-			m_PendingDeleteProject = entry;
-			m_OpenDeleteFinalConfirmPopup = true;
-		}
-		else if (dialog == "save-template") RequestSaveAsTemplate(entry);
-	}
-
-	void LauncherLayer::ShowError(std::string message) {
-		m_ErrorMessage = std::move(message);
-		m_OpenErrorPopup = true;
 	}
 
 	void LauncherLayer::RenderErrorPopup() {

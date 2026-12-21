@@ -1,0 +1,1 @@
+- Funke.UI widgets fading out after a screen change no longer show garbled text when many of them leave at once.

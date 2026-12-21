@@ -378,6 +378,7 @@ On desktop, an explicit absolute `FUNKE_USER_DATA_ROOT` also redirects managed `
 ```csharp
 PlayerPrefs.SetInt("HighScore", 1200);          // small settings and progress values
 int best = PlayerPrefs.GetInt("HighScore");     // saved automatically on quit / when Play stops; PlayerPrefs.Save() to force
+PlayerPrefs.SetLong("PlayTimeMs", 9_000_000_000); // 64-bit values: SetLong/GetLong (GetInt clamps to the int range)
 
 SaveData.Save("slot1", myInventory);            // any class or struct, written as JSON
 if (SaveData.TryLoad("slot1", out Inventory? inv)) { ... }
@@ -447,7 +448,19 @@ if (song != null) song.Time = 42f;                                 // seek; Leng
 song?.Dispose();                                  // e.g. in OnDestroy; leaving Play mode closes every stream
 ```
 
-**Video files** — `VideoPlayer` plays a video from any path into a texture that an `Image` or `SpriteRenderer` shows, with its sound in sync (the sound is the clock; without it the picture runs on its own). MP4 with H.264/AAC plays everywhere video is supported; other formats depend on the platform decoder: Media Foundation on Windows, MediaCodec on Android. Linux, macOS, iOS and Web have no decoder yet, so `Open` returns null there. Audio-only files (M4A, MP3) play without a texture:
+**Native Video Player component** — [Configure playback in either Inspector](../Editor/UI-Editor.md#playing-a-video) with a video asset and a render target. In C++, use the scene’s `VideoPlayerSystem` to control a `VideoPlayerComponent` during Play mode. The system owns the decoder and applies changes to the component’s loop, volume and speed settings each frame.
+
+```cpp
+if (auto* videos = scene.GetSystem<Funke::VideoPlayerSystem>()) {
+    if (const auto id = videos->Prepare(scene, owner.GetHandle())) {
+        Funke::VideoPlayers::Play(id);
+    }
+}
+```
+
+The borrowed ID also works with `Pause`, `Stop`, `Seek` and `GetTexture`. Call `Prepare` again after changing the video or re-enabling the entity. The scene closes the player automatically. The C# `VideoPlayer` API below opens its own independent player.
+
+**Video files** — `VideoPlayer` plays a video from any path into a texture that an `Image` or `SpriteRenderer` shows, with its sound in sync (the sound is the clock; without it the picture runs on its own). MP4 with H.264/AAC plays everywhere video is supported; other formats depend on the platform decoder: Media Foundation on Windows, MediaCodec on Android, AVFoundation on iOS and visionOS (MP4, MOV, M4V with H.264 or HEVC; sound at the file's rate, more than two channels mixed down to stereo), the browser's `<video>` element on the Web. On the Web a video must be an MP4 or MOV file (audio-only files can be any format the browser plays), and its sound goes straight to the browser's audio output, following the engine's master volume and mute; the first `Play` with sound needs a tap or key press on the page first, otherwise it starts muted and unmutes on the next one. Linux and macOS have no decoder yet, so `Open` returns null there. Audio-only files (M4A, MP3) play without a texture:
 
 ```csharp
 VideoPlayer? video = VideoPlayer.Open(path);     // null if missing or no decoder for the format
@@ -534,6 +547,63 @@ DeepLinks.Simulate("kompass://checkin");   // test the handling in the editor or
 - While the app runs, Java also sends each link on the `AndroidBridge` channel `funke.deeplinks`.
 - To try it on a phone: `adb shell am start -a android.intent.action.VIEW -d "kompass://checkin"`.
 
+**Open and save dialogs** — `FileDialog` shows the system's file dialogs without stopping the game: the callback runs on the main thread a frame or more later, and every method has a `Task` variant.
+
+```csharp
+var images = new[] { new FileFilter("Images", "png", "jpg"), FileFilter.All };
+
+FileDialog.Open(files => { foreach (PickedFile f in files) Import(f.Path); }, images, multiple: true);   // empty list = canceled
+FileDialog.SaveFile(Encoding.UTF8.GetBytes(json), "level.json", path => Log.Info($"saved to {path}"),
+    new[] { new FileFilter("Levels", "json") });                     // writes the bytes; null = canceled
+FileDialog.Save("screenshot.png", path => { if (path != null) File.WriteAllBytes(path, png); });   // desktop, iOS: you write
+FileDialog.PickFolder(folder => { if (folder != null) exportFolder = folder; });                  // desktop, iOS: a path
+
+IReadOnlyList<PickedFile> picked = await FileDialog.OpenAsync(images);
+```
+
+Android documents have content URIs instead of paths, so `Save` and `PickFolder` cannot exist there. `SaveDocument` and `PickFolderAccess` hand out objects that work the same on desktop, iOS and Android instead:
+
+```csharp
+SavedDocument? doc = await FileDialog.SaveDocumentAsync("journey.json", new[] { new FileFilter("Saves", "json") });
+doc?.WriteAllText(json);                  // write now and again later (autosave); ReadAllText, OpenWrite stream
+PlayerPrefs.SetString("journey", doc?.Id ?? "");
+SavedDocument? again = SavedDocument.Restore(PlayerPrefs.GetString("journey"));   // next session; null when gone
+
+PickedFolder? folder = await FileDialog.PickFolderAccessAsync();
+folder?.WriteAllBytes("shot-01.png", png);                // ListFiles, Exists, ReadAllBytes/Text, Delete
+PickedFolder? sameFolder = PickedFolder.Restore(folder?.Id ?? "");
+```
+
+| | Windows, macOS, Linux | iOS, visionOS | Android | Web |
+|---|---|---|---|---|
+| `Open` | the native dialog; `PickedFile.Path` is the original file | the document picker; files are copied into the app's tmp folder | the system document picker; files are copied into the app's cache (deleted after a day) | the browser's file chooser; files are copied into the virtual file system under `/tmp/funke-picked` |
+| `SaveFile` | the save dialog, then the bytes are written | the document picker creates the file where the user chose, then the bytes are written | the system's save screen writes a new document; the callback gets its name | a download; the callback gets the file name at once |
+| `Save` (a path you write) | yes | yes: the picker creates the empty file under the suggested name and gives its path | no (`CanSavePath` is false) | no |
+| `SaveDocument` | yes (a path) | yes (a path) | yes: a document without a path; writes are copied in from the app's cache | no |
+| `PickFolder` (a path) | yes | yes | no | no |
+| `PickFolderAccess` | yes (a path) | yes (a path) | yes: the system folder picker, read and write through `PickedFolder` | no |
+| Access next session | always | reopened at launch while the file or folder stays where it was | kept (persisted permission) until the user revokes it | — |
+
+- `CanOpen`, `CanSaveFile`, `CanSavePath`, `CanSaveDocument`, `CanPickFolder` and `CanPickFolderAccess` say what the running platform offers; a method that cannot open returns `false` and never calls back.
+- `PickedFolder` reaches the files directly in the folder (plain names, no subfolders). On Android every call copies through the app's cache and waits for the system's document provider, so keep its files small or use it from a loading screen; cloud providers can take noticeably longer. `SavedDocument.OpenWrite` on Android writes a cache file that is copied into the document when the stream is disposed.
+- iOS: `Save` creates the file (empty) as soon as the user confirms; write it in the callback. Files and folders outside the app stay writable for the session and are reopened at every launch; once one is moved or deleted, `Restore` returns null, so check for it.
+- Filters take extensions without dots; `FileFilter.All` (no extensions) offers every file. On Android the extensions become MIME types, on iOS content types. When the user types a name without an extension, `Save` and `SaveFile` add the first filter's first one; on iOS it is added to the suggested name before the picker opens.
+- Browsers open a file chooser only shortly after a click or key press, so call `Open` from a button.
+- Automated runs: the environment variable `FUNKE_FILE_DIALOG_RESPONSE` answers every desktop, iOS and web dialog without showing it, with `cancel` or with paths separated by `|` (a save or folder dialog takes the first). On Android, push the same text as `funke-file-dialog-response.txt` into the app's external files folder (`adb push answer.txt /sdcard/Android/data/<app id>/files/funke-file-dialog-response.txt`); plain files and folders then stand in for documents. The log records each answered dialog.
+
+**Dropped files** — files dragged from Explorer, Finder or the browser page onto the game window. Funke.UI widgets with the `AcceptFiles` option receive the drops under them ([Funke.UI](../Packages/Funke-UI.md#files-drop-zones-and-dialogs)); `FileDrop` sees every drop, for games without widgets:
+
+```csharp
+FileDrop.Dropped += drop =>
+{
+    if (drop.TakenByUI || !drop.OnGameSurface) return;      // a drop zone already took it, or it missed the Game View
+    foreach (string path in drop.Paths) SpawnImage(path, drop.Position);
+};
+if (FileDrop.IsHovering) ShowDropHint(FileDrop.HoverPosition);
+```
+
+`Dropped` fires on the main thread one frame after the drop. Positions use the space of `Input.MousePosition`. On Web the browser's files are copied into the virtual file system (`/tmp/filedrop/...`) before the drop arrives. Phones have no file drag. Windows reports the hover position only where SDL could set up its OLE drop target; otherwise drops arrive without hovering first. In the editor, a drop on the Game View during Play goes to the game and is not imported into the project. Input scripts simulate drops with a `drop` step ([Testing](../Editor/Testing.md#input-scripts)).
+
 **Phone features** — the system's own share sheet, pickers, camera, location, fingerprint prompt, speech and web view. Android only for now: elsewhere `IsSupported` is `false`, requests return `false` and never call back (`WebView.Open` falls back to the browser). Calls that wait for the user take a callback, which runs on the main thread; a `false` return means nothing opened and the reason is in the log.
 
 ```csharp
@@ -596,7 +666,10 @@ The permission must also be declared in the APK with the Android build profile's
 Log.Info("Hello");
 Log.Warn("Careful");
 Log.Error("Something broke");
+Log.Info($"t={Time.ElapsedTime:0.00} x={pos.X}");   // "t=1.25 x=0.5" on every machine
 ```
+
+Interpolated strings passed directly to `Log.*` or `Print` are formatted with the invariant culture, so numbers always use a dot and test tools can parse the log on any system language. Everything else keeps the player's culture: `ToString()`, `string.Format`, `$"..."` stored in a variable first, and `Localization.Format` for player-facing text.
 
 **Scene queries** — process many entities at once (great in a `SceneSystem`):
 
@@ -605,7 +678,7 @@ foreach (ref var t in Scene.QueryRef<NativeTransform2D>())
     t.LocalRotation += Time.DeltaTime;      // spin everything
 ```
 
-**Math** — `Vector2/3/4`, `Quaternion`, `Color`, `Mathf` (sin, cos, clamp, lerp…), and `Random`. `Vector3` includes `MoveTowards`, `ClampMagnitude` and `SmoothDamp(current, target, ref velocity, smoothTime, deltaTime, maxSpeed)`. See [3D movement and coordinate utilities](../Engine-Core/3D.md#c-movement-and-coordinate-utilities) for current-world transforms, local/world movement and [mouse picking](../Engine-Core/3D.md#c-mouse-picking). Palette colors go in as written: `Color.FromHex("#3A7BD5")` (also `#RRGGBBAA`, `#RGB`, `#RGBA`; `TryFromHex` doesn't throw, `ToHex()` writes one back).
+**Math** — `Vector2/3/4`, `Quaternion`, `Color`, `Mathf` (sin, cos, clamp, lerp, `ToRadians`/`ToDegrees`…), `Graph` (an Inspector-editable curve: `Evaluate(t01)`; a new one is a 0 → 1 ramp, `Graph.Constant(1f)` a flat line), and `Random`. `Vector3` includes `MoveTowards`, `ClampMagnitude` and `SmoothDamp(current, target, ref velocity, smoothTime, deltaTime, maxSpeed)`. See [3D movement and coordinate utilities](../Engine-Core/3D.md#c-movement-and-coordinate-utilities) for current-world transforms, local/world movement and [mouse picking](../Engine-Core/3D.md#c-mouse-picking). Palette colors go in as written: `Color.FromHex("#3A7BD5")` (also `#RRGGBBAA`, `#RGB`, `#RGBA`; `TryFromHex` doesn't throw, `ToHex()` writes one back).
 
 **UI text:** labels use `Funke.TextRenderer` (`using Funke;`), the same component used for world text. Import `using Funke.UI;` for widgets such as `Button` and `InputField`.
 
@@ -959,6 +1032,8 @@ The generated desktop editor target emits debugger symbols by default. Windows s
 Saving native source or header changes triggers an incremental CMake build and DLL reload when automatic recompilation is enabled. The Editor Bridge command `funke editor recompile --project <project>` also rebuilds both C# and C++ scripts. A successful reload recreates script instances; `Start()` runs again in Play mode. Registered field values can be restored, but other C++ object state is recreated. A failed build leaves the previous library available and reports the error. Renaming or moving a `.cpp` asset keeps its registered class name, so existing scene attachments remain valid.
 
 Entity scripts receive `OnAwake`, `OnEnable`, `Start`, `Update`, `FixedUpdate`, `OnDisable` and `OnDestroy`. Saved fields are applied before `OnAwake`. Initialization code can use the scene in `OnAwake` or `Start`. The Inspector can construct a temporary instance to read field defaults, so keep constructors free of gameplay side effects. An enabled instance also receives `OnApplicationStart`, `OnApplicationPaused`, `OnApplicationQuit` and `OnApplicationFocus(bool)` when the engine broadcasts those events.
+
+When a callback of an entity script throws a C++ exception, the error is logged, `OnDestroy` runs and the instance is destroyed. The attachment then stays stopped: it is not created again, so `Start` and its side effects do not repeat every frame. The Inspector shows the error with a **Retry** button, and `funke editor status` lists it under `scripts.stoppedNative`. A successful C++ rebuild, a new Play session or Retry starts it again. C# scripts behave differently: they log the exception and keep running, and `OnStart` is not repeated. Crashes that are not C++ exceptions (access violations) are not caught.
 
 For physics, override `OnCollisionEnter2D(const ScriptHostContact& contact)` or `OnTriggerStay3D(const ScriptHostContact& contact)`. Both dimensions support Enter, Stay and Exit for collisions and triggers. The contact carries the script-facing IDs `Self`, `Other`, `A` and `B` (2D also `SelfCollider` and `OtherCollider`, the colliders that touched), point coordinates `X/Y/Z` and available normal components. Copy needed values before the callback returns.
 

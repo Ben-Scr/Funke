@@ -14,7 +14,10 @@
 namespace Funke::WidgetCanvasInspector {
 	using Json::Value;
 	inline constexpr const char* k_Kinds[] = { "Stack", "Row", "Column", "Scroll", "Box", "Text",
-		"Image", "Button", "Toggle", "Slider", "Progress", "Spacer", "Rich text", "Text field", "Wrap", "Grid", "Dropdown" };
+		"Image", "Button", "Toggle", "Slider", "Progress", "Spacer", "Rich text", "Text field", "Wrap", "Grid", "Dropdown",
+		"Checkbox", "Radio", "Segmented", "Tabs", "Spinner", "Link", "Split", "Line", "Path" };
+	// Dropdown, Segmented and Tabs keep their choices one per line in the label.
+	inline bool HasChoices(int kind) { return kind == 16 || kind == 19 || kind == 20; }
 
 	inline uint64_t Number(const Value& row, const char* name) {
 		const auto* field = row.FindMember(name);
@@ -68,9 +71,40 @@ namespace Funke::WidgetCanvasInspector {
 		};
 		if (auto* theme = data.FindMember("theme"); theme && EditorUI::BeginFoldout("Canvas theme")) {
 			ImGui::PushID("theme");
-			for (auto key : { "surface", "foreground", "accent", "hover", "pressed", "focus" })
+			for (auto key : { "surface", "foreground", "accent", "hover", "pressed", "focus", "border", "scrim", "link", "scrollbar", "scrollbarHover" })
 				editColor(*theme, key);
 			drag(*theme, "fontSize", "Font size", 1, 4096, .5f);
+			drag(*theme, "radius", "Corner radius", 0, 10000, .5f);
+			drag(*theme, "borderWidth", "Border width", 0, 10000, .25f);
+			drag(*theme, "transition", "Transition (s)", 0, 10, .01f);
+			EditorUI::Tooltip("Enter, exit and move time of Animated widgets. 0 also turns off hover fades.");
+			drag(*theme, "scrollbarWidth", "Scrollbar width", 0, 64, .25f);
+			ImGui::PopID();
+			EditorUI::EndFoldout();
+		}
+		if (auto* scaling = data.FindMember("scaling"); scaling && EditorUI::BeginFoldout("Screen scaling")) {
+			ImGui::PushID("scaling");
+			static constexpr const char* k_Modes[] = { "Project", "Display", "Fixed" };
+			const auto* mode = scaling->FindMember("mode");
+			const std::string current = mode ? mode->AsStringOr("Project") : "Project";
+			if (ImGui::BeginCombo("Mode", current.c_str())) {
+				for (auto name : k_Modes) {
+					if (ImGui::Selectable(name, current == name) && current != name) {
+						scaling->AddMember("mode", Value(name));
+						changed = true;
+					}
+				}
+				ImGui::EndCombo();
+			}
+			EditorUI::Tooltip("Project: the project's UI reference resolution (Project Settings). "
+				"Display: the monitor's content scale. Fixed: the factor alone; 1 is window pixels.");
+			if (auto* factor = scaling->FindMember("factor")) {
+				float value = float(factor->AsDoubleOr(1));
+				if (ImGui::DragFloat("Factor", &value, .01f, .05f, 100.f, "%.2f", ImGuiSliderFlags_AlwaysClamp)) {
+					*factor = Value(double(value));
+					changed = true;
+				}
+			}
 			ImGui::PopID();
 			EditorUI::EndFoldout();
 		}
@@ -113,13 +147,25 @@ namespace Funke::WidgetCanvasInspector {
 					row.AddMember("Height", Value(-1));
 					row.AddMember("Gap", Value(8));
 					if (i == 15) row.AddMember("columns", Value(3));
-				} else if (i == 16) {
+				} else if (HasChoices(i)) {
 					row.AddMember("Height", Value(40));
+					if (!child && i != 16) row.AddMember("Width", Value(300));
 					row.AddMember("text", Value("Low\nMedium\nHigh"));
+				} else if (i == 24) {
+					// A star on a 24-unit frame, scaled into the box.
+					row.AddMember("Width", Value(48));
+					row.AddMember("Height", Value(48));
+					row.AddMember("fit", Value(uint64_t(1)));
+					row.AddMember("background", Value(uint64_t(0xffce65ff)));
+					row.AddMember("text", Value("M0 0M24 24M12 2L15 9H22L16.5 13.5L18.5 21L12 16.5L5.5 21L7.5 13.5L2 9H9Z"));
+				} else if (i == 21) {
+					row.AddMember("Width", Value(40));
+					row.AddMember("Height", Value(40));
 				} else if (i >= 4) {
 					row.AddMember("Height", Value(44));
 					if (!child) row.AddMember("Width", Value(220));
-					if (i == 5 || i == 7 || i >= 12) row.AddMember("text", Value(k_Kinds[i]));
+					// Splits and lines draw no label.
+					if (i == 5 || i == 7 || (i >= 12 && i < 23)) row.AddMember("text", Value(k_Kinds[i]));
 					if (i == 4) row.AddMember("background", Value(uint64_t(0x263244ff)));
 				}
 				keyId = next;
@@ -146,8 +192,8 @@ namespace Funke::WidgetCanvasInspector {
 		const int kind = int(Number(row, "kind"));
 		if (auto* field = row.FindMember("text")) {
 			auto text = field->AsStringOr();
-			const bool multiline = kind == 16 || (kind == 13 && (Number(row, "options") & 32));
-			if (EditLabel(kind == 16 ? "Options (one per line)" : "Label", text, multiline, { -1, ImGui::GetTextLineHeight() * 5 })) {
+			const bool multiline = HasChoices(kind) || (kind == 13 && (Number(row, "options") & 32));
+			if (EditLabel(HasChoices(kind) ? "Options (one per line)" : kind == 24 ? "Path data (SVG)" : "Label", text, multiline || kind == 24, { -1, ImGui::GetTextLineHeight() * 5 })) {
 				*field = Value(text.c_str());
 				changed = true;
 			}
@@ -163,6 +209,86 @@ namespace Funke::WidgetCanvasInspector {
 		drag(row, "Padding", "Padding", 0, 10000, 1);
 		drag(row, "Gap", "Gap", 0, 10000, 1);
 		drag(row, "FontSize", "Font size", 0, 4096, .5f);
+		drag(row, "Radius", "Corner radius", -1, 10000, .5f);
+		drag(row, "BorderWidth", "Border width", -1, 10000, .25f);
+		EditorUI::Tooltip("0 uses the canvas theme on controls; -1 turns it off.");
+		editColor(row, "borderColor");
+		auto choose = [&](const char* key, const char* label, std::initializer_list<const char*> names) {
+			int value = int(Number(row, key));
+			if (!ImGui::BeginCombo(label, value < int(names.size()) ? names.begin()[value] : "?")) return;
+			for (int i = 0; i < int(names.size()); ++i) {
+				if (ImGui::Selectable(names.begin()[i], i == value) && i != value) {
+					row.AddMember(key, Value(uint64_t(i)));
+					changed = true;
+				}
+			}
+			ImGui::EndCombo();
+		};
+		auto number = [&](const char* key, const char* label) {
+			auto value = Number(row, key);
+			if (ImGui::InputScalar(label, ImGuiDataType_U64, &value)) { row.AddMember(key, Value(value)); changed = true; }
+		};
+		if (EditorUI::BeginFoldout("Fill and shadow")) {
+			editColor(row, "backgroundEnd");
+			EditorUI::Tooltip("Nonzero turns the background into a gradient from background to this color.");
+			drag(row, "GradientAngle", "Gradient angle", -360, 360, 1);
+			editColor(row, "shadowColor");
+			drag(row, "ShadowBlur", "Shadow blur", 0, 1000, .5f);
+			drag(row, "ShadowX", "Shadow X", -1000, 1000, .5f);
+			drag(row, "ShadowY", "Shadow Y", -1000, 1000, .5f);
+			unsigned shape = unsigned(Number(row, "style"));
+			if (kind != 5 && kind != 12 && (ImGui::CheckboxFlags("Radial gradient", &shape, 4u) | (kind == 24 && ImGui::CheckboxFlags("Even-odd fill", &shape, 8u)))) {
+				row.AddMember("style", Value(uint64_t(shape)));
+				changed = true;
+			}
+			drag(row, "BackdropBlur", "Glass blur", 0, 1000, .5f);
+			EditorUI::Tooltip("Blurs what is behind the widget's rounded box; Background tints the glass.");
+			drag(row, "Refraction", "Glass refraction", 0, 1000, .5f);
+			EditorUI::Tooltip("Bends what is behind near the edges like a lens, in canvas units.");
+			EditorUI::EndFoldout();
+		}
+		if (EditorUI::BeginFoldout("Text")) {
+			number("font", "Font asset");
+			choose("align", "Align", { "Auto", "Left", "Center", "Right" });
+			choose("overflow", "Overflow", { "Clip", "Ellipsis", "Wrap" });
+			unsigned style = unsigned(Number(row, "style"));
+			if (ImGui::CheckboxFlags("Bold", &style, 1u) | ImGui::CheckboxFlags("Italic", &style, 2u)) {
+				row.AddMember("style", Value(uint64_t(style)));
+				changed = true;
+			}
+			if (kind == 13) {
+				if (auto* field = row.FindMember("hint")) {
+					auto hint = field->AsStringOr();
+					if (EditLabel("Placeholder", hint, false)) { *field = Value(hint.c_str()); changed = true; }
+				}
+				choose("input", "Keyboard", { "Text", "Number", "Decimal", "Email", "URL", "Phone" });
+				number("maxLength", "Max length");
+				editColor(row, "caretColor");
+				EditorUI::Tooltip("Zero uses the text color.");
+				drag(row, "CaretBlink", "Caret blink (s)", -1, 10, .05f);
+				EditorUI::Tooltip("Seconds per blink cycle. 0 is one second; negative keeps the caret steady.");
+			}
+			EditorUI::EndFoldout();
+		}
+		if ((kind == 6 || kind == 24) && EditorUI::BeginFoldout(kind == 24 ? "Shape" : "Image")) {
+			if (kind == 6) drag(row, "Slice", "9-slice border (px)", 0, 10000, 1);
+			choose("fit", "Fit", { "Stretch", "Contain", "Cover" });
+			EditorUI::EndFoldout();
+		}
+		if (EditorUI::BeginFoldout("Size limits and order")) {
+			drag(row, "WidthPercent", "Width %", 0, 1000, .5f);
+			drag(row, "HeightPercent", "Height %", 0, 1000, .5f);
+			drag(row, "MinWidth", "Min width", 0, 100000, 1);
+			drag(row, "MaxWidth", "Max width", 0, 100000, 1);
+			drag(row, "MinHeight", "Min height", 0, 100000, 1);
+			drag(row, "MaxHeight", "Max height", 0, 100000, 1);
+			drag(row, "Aspect", "Aspect (w/h)", 0, 100, .01f);
+			if (auto* z = row.FindMember("zIndex")) {
+				int value = int(z->AsDoubleOr(0));
+				if (ImGui::DragInt("Z index", &value)) { *z = Value(double(value)); changed = true; }
+			}
+			EditorUI::EndFoldout();
+		}
 		if (auto* field = row.FindMember("accessibleName")) {
 			auto name = field->AsStringOr();
 			if (EditLabel("Accessible name", name, false)) { *field = Value(name.c_str()); changed = true; }
@@ -175,7 +301,7 @@ namespace Funke::WidgetCanvasInspector {
 			}
 			drag(row, "RowHeight", "Row height", 0, 100000, 1);
 		}
-		if (kind == 16) {
+		if (HasChoices(kind)) {
 			const auto* choices = row.FindMember("text");
 			const auto text = choices ? choices->AsStringOr() : std::string{};
 			const int last = int(std::count(text.begin(), text.end(), '\n'));
@@ -186,7 +312,7 @@ namespace Funke::WidgetCanvasInspector {
 				changed = true;
 			}
 		}
-		if (kind >= 8 && kind <= 10) {
+		if ((kind >= 8 && kind <= 10) || kind == 17 || kind == 18) {
 			drag(row, "Value", "Value", 0, 1, .01f);
 			drag(row, "Duration", "Duration", 0, 3600, .01f);
 		}
@@ -201,11 +327,14 @@ namespace Funke::WidgetCanvasInspector {
 		}
 		unsigned flags = unsigned(Number(row, "options"));
 		const char* labels[] = { "Disabled", "Safe area", "Block pointer", "Hidden", "Read only", "Multiline", "Horizontal",
-			"Draggable", "Drop target", "Exclude from semantics" };
+			"Draggable", "Drop target", "Exclude from semantics", "Animated (enter, exit, move)", "Password",
+			"Pointer events", "Clip children to corners", "Selected", "Modal (dims, takes input)", "Popover (closes on outside tap)",
+			"Right to left" };
 		for (unsigned i = 0; i < std::size(labels); ++i) {
 			if (i == 4 && kind != 8 && kind != 9 && kind != 13 && kind != 16) continue;
 			if (i == 5 && kind != 13) continue;
-			if (i == 6 && kind != 3) continue;
+			if (i == 6 && kind != 3 && kind != 23) continue;
+			if (i == 11 && kind != 13) continue;
 			if (ImGui::CheckboxFlags(labels[i], &flags, 1u << i)) {
 				row.AddMember("options", Value(uint64_t(flags)));
 				changed = true;

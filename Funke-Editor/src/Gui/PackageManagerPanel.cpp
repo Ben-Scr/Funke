@@ -1408,6 +1408,10 @@ namespace Funke {
 			for (const std::string& message : m_Resolution.GetMessages(manifest.Name)) {
 				ImGui::TextColored(EditorTheme::Colors::Error(), "%s", message.c_str());
 			}
+			if (const PackageLoadFailure* failure = PackageHost::FindLoadFailure(manifest.Name)) {
+				const std::string text = "Not loaded: " + failure->Reason + ". Details are in the log ([PackageHost]).";
+				EditorUI::StatusText(EditorUI::Tone::Error, text.c_str());
+			}
 		}
 		EndPackageRow();
 		ImGui::PopID();
@@ -1650,9 +1654,14 @@ namespace Funke {
 			const bool shouldRollback = !failedToLoad.empty();
 
 			if (shouldRollback && m_PendingTransaction) {
-				RollBackRegistryTransaction("The package '" + failedToLoad + "' was downloaded, verified and built, but failed to load "
-					"into the running editor. The most common cause is a binary-compatibility mismatch: the package's "
-					"DLL was built against a different version of Funke-Engine. See the editor's log (lines tagged [PackageHost]).",
+				const PackageLoadFailure* failure = PackageHost::FindLoadFailure(failedToLoad);
+				const bool initFailed = failure && failure->Reason.starts_with("FunkePackage_OnLoad");
+				RollBackRegistryTransaction(initFailed
+					? "The package '" + failedToLoad + "' was downloaded, verified and built, but failed to initialize in "
+						"the running editor (" + failure->Reason + "). It was unloaded again. See the editor's log (lines tagged [PackageHost])."
+					: "The package '" + failedToLoad + "' was downloaded, verified and built, but failed to load "
+						"into the running editor. The most common cause is a binary-compatibility mismatch: the package's "
+						"DLL was built against a different version of Funke-Engine. See the editor's log (lines tagged [PackageHost]).",
 					pendingInstall);
 				return;
 			}
@@ -2392,10 +2401,21 @@ namespace Funke {
 				if (loaded.Name == packageName) loadedVersion = loaded.Version.empty() ? std::string("loaded") : loaded.Version;
 			}
 			state.AddMember("loadedVersion", loadedVersion);
+			const PackageLoadFailure* failure = PackageHost::FindLoadFailure(packageName);
+			state.AddMember("loadFailure", failure ? Json::Value(failure->Reason) : Json::Value());
 		}
 		Json::Value loaded = Json::Value::MakeArray();
 		for (const LoadedPackage& package : PackageHost::GetLoaded()) loaded.Append(package.Name);
 		state.AddMember("loadedPackages", loaded);
+		Json::Value failures = Json::Value::MakeArray();
+		for (const PackageLoadFailure& failure : PackageHost::GetLoadFailures()) {
+			Json::Value row = Json::Value::MakeObject();
+			row.AddMember("name", failure.Name);
+			row.AddMember("version", failure.Version);
+			row.AddMember("reason", failure.Reason);
+			failures.Append(std::move(row));
+		}
+		state.AddMember("loadFailures", failures);
 		return Json::Stringify(state);
 	}
 

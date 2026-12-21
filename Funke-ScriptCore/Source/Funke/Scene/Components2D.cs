@@ -359,6 +359,16 @@ public class Camera2D : Component
         }
     }
 
+    /// <summary>
+    /// Renders this camera into a texture of this pixel size (1 to 4096; 0 follows <see cref="Output"/>'s rectangle on
+    /// the game surface) instead of the screen, for UI previews, minimaps and mirrors. Calling it again resizes it.
+    /// </summary>
+    public CameraTexture RenderToTexture(int width, int height, CameraTextureUpdate update = CameraTextureUpdate.EveryFrame) =>
+        CameraTexture.Acquire(RequireComponent<Camera2D>(), 2, width, height, update);
+
+    /// <summary>The texture this camera renders into, null while it draws the screen.</summary>
+    public CameraTexture? TargetTexture => CameraTexture.Find(RequireComponent<Camera2D>(), 2);
+
     /// <summary>Enables this camera's Post Processing effects; global graphics settings must also allow them.</summary>
     public bool PostProcessingEnabled
     {

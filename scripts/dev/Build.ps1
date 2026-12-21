@@ -8,7 +8,8 @@
     and writes the full log to bin-int/_agent/. Regenerates premake projects
     automatically when a .cpp exists on disk that a .vcxproj does not list.
     After building Funke-Engine it copies the DLL to every consumer output
-    (Editor, Launcher, Runtime, tests) so nothing keeps running a stale engine.
+    (Editor, Launcher, Runtime, tests) so nothing keeps running a stale engine,
+    and refreshes the Launcher's own copies of the editor, player and CLI.
     Two or more native targets build in parallel in one MSBuild run.
 
 .EXAMPLE
@@ -21,7 +22,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    # Engine, Editor, Runtime, Launcher, CLI, EditorRuntime, EngineTests, EditorTests, Tests, ScriptCore, ScriptCompiler, PackageTool, All
+    # Engine, Editor, Runtime, Launcher, CLI, UIEditor, UILauncher, LegacyLauncher, EditorRuntime, EngineTests, EditorTests, Tests, ScriptCore, ScriptCompiler, PackageTool, All
     [string[]]$Project = @(),
 
     [ValidateSet("Debug", "Release", "Dist")]
@@ -53,6 +54,8 @@ $nativeProjects = [ordered]@{
     Runtime       = "Funke-Runtime\Funke-Runtime.vcxproj"
     Launcher      = "Funke-Launcher\Funke-Launcher.vcxproj"
     CLI           = "Funke-CLI\Funke-CLI.vcxproj"
+    LegacyLauncher = "Funke-Launcher\Funke-Launcher-Legacy.vcxproj"
+    UIEditor      = "Funke-UIEditor\Funke-UIEditor.vcxproj"
     EngineTests   = "Tests\Funke-Engine-Tests\Funke-Engine-Tests.vcxproj"
     EditorTests   = "Tests\Funke-Editor-Tests\Funke-Editor-Tests.vcxproj"
 }
@@ -101,7 +104,7 @@ function Get-UnlistedSources {
         $projPath = Join-Path $repoRoot $proj
         if (-not (Test-Path -LiteralPath $projPath)) { $unlisted.Add("<missing> $proj"); continue }
         $projDir = Split-Path $projPath -Parent
-        $srcDir = Join-Path $projDir "src"
+        $srcDir = if ($proj -eq $nativeProjects.Launcher) { Join-Path $repoRoot "Funke-UILauncher\src" } else { Join-Path $projDir "src" }
         if (-not (Test-Path -LiteralPath $srcDir)) { continue }
         $content = [System.IO.File]::ReadAllText($projPath)
         $listed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
@@ -118,7 +121,8 @@ function Get-UnlistedSources {
 function Get-StaleReason([string]$baselinePath) {
     if (-not (Test-Path -LiteralPath $baselinePath)) { return "no baseline yet" }
     $baselineTime = (Get-Item -LiteralPath $baselinePath).LastWriteTimeUtc
-    $luaFiles = @(Get-ChildItem -LiteralPath $repoRoot -File -Filter *.lua) +
+    $luaFiles = @(Get-Item -LiteralPath (Join-Path $repoRoot "Funke-UILauncher\premake5.lua")) +
+        @(Get-ChildItem -LiteralPath $repoRoot -File -Filter *.lua) +
         @(Get-ChildItem -LiteralPath (Join-Path $repoRoot "premake") -File -Filter *.lua -ErrorAction SilentlyContinue) +
         @(Get-ChildItem -LiteralPath (Join-Path $repoRoot "premake\dependencies") -File -Filter *.lua -ErrorAction SilentlyContinue) +
         @($nativeProjects.Values | ForEach-Object { Get-Item -LiteralPath (Join-Path $repoRoot ((Split-Path $_ -Parent) + "\premake5.lua")) -ErrorAction SilentlyContinue })
@@ -199,6 +203,8 @@ function Invoke-Logged([string]$name, [string]$exe, [string[]]$arguments, $chang
 
 function Get-ProjectForFile([string]$path) {
     $rel = Get-RelativePath $path
+    if ($rel.StartsWith("Funke-UILauncher\", [System.StringComparison]::OrdinalIgnoreCase)) { return "Launcher" }
+    if ($rel.StartsWith("Funke-Launcher\", [System.StringComparison]::OrdinalIgnoreCase)) { return "LegacyLauncher" }
     $best = $null
     foreach ($key in $nativeProjects.Keys) {
         $dir = Split-Path $nativeProjects[$key] -Parent
@@ -246,7 +252,7 @@ function Install-File([string]$source, [string]$target) {
 function Get-TargetOutputs([string]$target) {
     $outputs = New-Object System.Collections.Generic.List[string]
     $exe = @{ Editor = "Funke-Editor\Funke-Editor"; Runtime = "Funke-Runtime\Funke-Runtime"; Launcher = "Funke-Launcher\Funke-Launcher";
-        CLI = "Funke-CLI\funke"; EngineTests = "Funke-Engine-Tests\Funke-Engine-Tests"; EditorTests = "Funke-Editor-Tests\Funke-Editor-Tests" }
+        LegacyLauncher = "Funke-Launcher\Funke-Launcher-Legacy"; CLI = "Funke-CLI\funke"; UIEditor = "Funke-UIEditor\Funke-UIEditor"; EngineTests = "Funke-Engine-Tests\Funke-Engine-Tests"; EditorTests = "Funke-Editor-Tests\Funke-Editor-Tests" }
     if ($target -eq "Engine") {
         foreach ($name in "Funke-Engine\Funke-Engine", "Tracy\Tracy") { foreach ($ext in ".dll", ".pdb") { $outputs.Add((Join-Path $binDir "$name$ext")) } }
     }
@@ -287,14 +293,14 @@ function Sync-ScriptCore {
     # The bundled editor loads the DLL beside its exe, but refreshes project references from the SDK.
     # Check each copy independently so an already current host cannot mask a stale package.
     $sdkCore = "Funke-Launcher\EngineSDK\Funke-ScriptCore"
-    foreach ($consumer in "Funke-Editor", "Funke-Launcher", $sdkCore, "Funke-Runtime", "Funke-CLI") {
+    foreach ($consumer in (@("Funke-Editor", "Funke-Launcher", "Funke-Runtime", "Funke-CLI") + $sdkCore)) {
         $target = Join-Path $binDir "$consumer\Funke-ScriptCore.dll"
         if (-not (Test-Path -LiteralPath $target)) { continue }
         $targetItem = Get-Item -LiteralPath $target
         if ($targetItem.LastWriteTimeUtc -eq $srcTime -and $targetItem.Length -eq (Get-Item -LiteralPath $source).Length) { continue }
         try {
             foreach ($ext in ".dll", ".pdb", ".xml", ".api.json", ".deps.json", ".runtimeconfig.json", ".Analyzers.dll", ".props") {
-                if ($consumer -eq $sdkCore -and $ext -eq ".pdb") { continue }
+                if ($consumer -in $sdkCore -and $ext -eq ".pdb") { continue }
                 $file = Join-Path $sourceDir "Funke-ScriptCore$ext"
                 if (Test-Path -LiteralPath $file) { Install-File $file (Join-Path $binDir "$consumer\Funke-ScriptCore$ext") }
             }
@@ -339,7 +345,7 @@ function Sync-EngineDll {
     $source = Join-Path $binDir "Funke-Engine\Funke-Engine.dll"
     if (-not (Test-Path -LiteralPath $source)) { return }
     $srcTime = (Get-Item -LiteralPath $source).LastWriteTimeUtc
-    foreach ($consumer in "Funke-Editor", "Funke-Launcher", "Funke-Runtime", "Funke-CLI", "Funke-Engine-Tests", "Funke-Editor-Tests") {
+    foreach ($consumer in "Funke-Editor", "Funke-Launcher", "Funke-Runtime", "Funke-CLI", "Funke-UIEditor", "Funke-Engine-Tests", "Funke-Editor-Tests") {
         $target = Join-Path $binDir "$consumer\Funke-Engine.dll"
         if (-not (Test-Path -LiteralPath $target)) { continue }
         if ((Get-Item -LiteralPath $target).LastWriteTimeUtc -eq $srcTime) { continue }
@@ -359,6 +365,31 @@ function Sync-EngineDll {
     }
 }
 
+# The Launcher starts its own copies of the editor, player and CLI, which only its postbuild (CopyEngineSdk)
+# refreshes; an Editor-only build would leave the Launcher opening the old editor.
+function Sync-LauncherHosts {
+    $launcher = "Funke-Launcher"
+    $launcherDir = Join-Path $binDir $launcher
+    foreach ($exe in "Funke-Editor\Funke-Editor.exe", "Funke-Runtime\Funke-Runtime.exe", "Funke-CLI\funke.exe", "Pkg.Funke.UI.Native\Pkg.Funke.UI.Native.dll") {
+        $source = Join-Path $binDir $exe
+        $target = Join-Path $launcherDir (Split-Path $exe -Leaf)
+        if (-not (Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath $target)) { continue }
+        $sourceItem = Get-Item -LiteralPath $source
+        $targetItem = Get-Item -LiteralPath $target
+        if ($targetItem.LastWriteTimeUtc -eq $sourceItem.LastWriteTimeUtc -and $targetItem.Length -eq $sourceItem.Length) { continue }
+        $name = Split-Path $exe -Leaf
+        try {
+            Install-File $source $target
+            Write-Host "[build] deployed $name -> $launcher"
+            $script:DeployFailures.Remove("$launcher\$name")
+        }
+        catch {
+            Write-Host "[build] could not update $launcher\$name (in use? close the app): $($_.Exception.Message)" -ForegroundColor Yellow
+            $script:DeployFailures["$launcher\$name"] = $_.Exception.Message
+        }
+    }
+}
+
 # --- main -------------------------------------------------------------------
 
 # Consumer copies that stayed stale. A stale Funke-Engine.dll next to a fresh exe dies before main
@@ -369,16 +400,16 @@ $script:DeployFailures = @{}
 $Project = @($Project | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $File = @($File | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 if ($Project.Count -eq 0 -and $File.Count -eq 0) { $Project = @("Engine") }
-$validProjects = @($nativeProjects.Keys) + @($managedProjects.Keys) + @("Tests", "All")
+$validProjects = @($nativeProjects.Keys) + @($managedProjects.Keys) + @("Tests", "All", "UILauncher")
 foreach ($p in $Project) { if ($validProjects -notcontains $p) { throw "Unknown project '$p'. Valid: $($validProjects -join ', ')" } }
 $expanded = New-Object System.Collections.Generic.List[string]
 foreach ($p in $Project) {
     switch ($p) {
         "Tests" { $expanded.Add("EngineTests"); $expanded.Add("EditorTests") }
-        "All" { foreach ($k in "Engine", "ScriptCore", "ScriptCompiler", "Editor", "Runtime", "PackageTool", "Launcher", "CLI", "EngineTests", "EditorTests") { $expanded.Add($k) } }
+        "All" { foreach ($k in "Engine", "ScriptCore", "ScriptCompiler", "Editor", "Runtime", "PackageTool", "LegacyLauncher", "Launcher", "CLI", "EngineTests", "EditorTests") { $expanded.Add($k) } }
         # A .vcxproj built directly ignores the solution's dependson; without the PackageTool output the
         # Launcher postbuild (CopyEngineSdk) stops before staging EngineSDK\Licenses, which game builds need.
-        "Launcher" { $expanded.Add("PackageTool"); $expanded.Add("Launcher") }
+        { $_ -in "Launcher", "UILauncher" } { $expanded.Add("PackageTool"); $expanded.Add("LegacyLauncher"); $expanded.Add("Launcher") }
         default { $expanded.Add($p) }
     }
 }
@@ -430,6 +461,7 @@ if ($File.Count -gt 0) {
         $projDir = Split-Path (Join-Path $repoRoot $nativeProjects[$key]) -Parent
         $relToProj = [System.IO.Path]::GetFullPath((Join-Path (Get-Location) $f))
         if ($relToProj.StartsWith($projDir, [System.StringComparison]::OrdinalIgnoreCase)) { $relToProj = $relToProj.Substring($projDir.Length).TrimStart('\') }
+        elseif ($key -eq "Launcher") { $relToProj = "..\" + (Get-RelativePath $relToProj) }
         if (-not $groups.ContainsKey($key)) { $groups[$key] = New-Object System.Collections.Generic.List[string] }
         $groups[$key].Add($relToProj)
     }
@@ -445,12 +477,17 @@ if ($File.Count -gt 0) {
 # `All` build spent ~170 s after the engine with most cores idle. Managed targets keep their order and go
 # first, because the Launcher's postbuild stages PackageTool's output.
 $nativeTargets = @($targets | Where-Object { $nativeProjects.Contains($_) })
+# Launch Standalone needs the matching player even when building the editor outside the solution.
+if ($nativeTargets -contains "UIEditor" -and $nativeTargets -notcontains "Runtime" -and
+    (Test-Path -LiteralPath (Join-Path $repoRoot $nativeProjects.Runtime))) {
+    $nativeTargets += "Runtime"
+}
 if ($nativeTargets.Count -ge 2) {
     $targets = @($targets | Where-Object { $managedProjects.Contains($_) }) + @("<parallel>")
 }
 
 function Invoke-ParallelNative([string[]]$names) {
-    $proj = Join-Path $logDir "parallel-build.proj"
+    $proj = Join-Path $logDir "parallel-build-$Config-$($names -join '-').proj"
     $items = ($names | ForEach-Object { "    <P Include=`"$([System.Security.SecurityElement]::Escape((Join-Path $repoRoot $nativeProjects[$_])))`" />" }) -join "`r`n"
     $target = if ($Rebuild) { "Rebuild" } else { "Build" }
     $xml = "<Project>`r`n  <ItemGroup>`r`n$items`r`n  </ItemGroup>`r`n  <Target Name=`"Build`">`r`n    <MSBuild Projects=`"@(P)`" Targets=`"$target`" BuildInParallel=`"true`" />`r`n  </Target>`r`n</Project>`r`n"
@@ -525,7 +562,7 @@ foreach ($t in $targets) {
 
 # Every copy of the engine and ScriptCore follows bin\, whichever target was built: a session that built only
 # the engine must not leave a ScriptCore copy that another session's build left behind.
-if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCore }
+if (-not $NoDeploy) { Sync-EngineDll; Sync-ScriptCore; Sync-LauncherHosts }
 
 Restore-UnreplacedOutputs
 

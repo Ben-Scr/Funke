@@ -1,0 +1,1 @@
+- **Funke.UI caret settings.** Text fields take **Caret color** and **Caret blink** (seconds per blink cycle, or a steady caret), in the Inspector and from C#.

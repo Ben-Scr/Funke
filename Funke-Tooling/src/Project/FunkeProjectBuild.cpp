@@ -4,6 +4,9 @@
 #include "Project/FunkeProjectInternal.hpp"
 #include "Project/EngineSdk.hpp"
 #include "Project/PackageBuildCache.hpp"
+#include "Project/PackageAssemblyCopies.hpp"
+#include "Project/PackageAutoRebuild.hpp"
+#include "Core/PackageHost.hpp"
 #include "Core/Version.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
@@ -411,8 +414,54 @@ namespace Funke {
 		return result;
 	}
 
+	namespace {
+		struct PackageReuse {
+			const FunkeProject& Project;
+			const PackageBuildCache::Snapshot& Snapshot;
+			std::filesystem::path EngineRoot;
+			std::vector<std::string> Dependencies;
+
+			bool TryCopy(const std::filesystem::path& outputRoot) {
+				// A local native project can link other targets' import libraries. Build that graph together.
+				if (Snapshot.Inputs.empty() || Snapshot.NativeTargets.empty()
+					|| Snapshot.EngineNativePackages.size() != Snapshot.NativeTargets.size()) return false;
+				const auto bin = EngineRoot / "bin" / outputRoot.filename();
+				std::vector<std::string> paths;
+				for (const auto& [target, package] : Snapshot.EngineNativePackages) {
+					const auto library = bin / target / (target + ".dll");
+					if (!PackageBuildCache::MatchesEnginePackage(library, package,
+						Project.EntityBits, Snapshot.HostEngineSha256)) return false;
+					paths.push_back(Path::ToUtf8(library));
+					paths.push_back(Path::ToUtf8(PackageHostDetail::GetNativePackageAbiMetadataPath(library)));
+				}
+				std::error_code error;
+				for (const auto& target : Snapshot.NativeTargets) {
+					const auto source = bin / target / (target + ".dll");
+					const auto destination = outputRoot / target / source.filename();
+					std::filesystem::create_directories(destination.parent_path(), error);
+					if (error) return false;
+					// Never let an old ABI stamp certify a partially copied DLL.
+					const auto metadata = PackageHostDetail::GetNativePackageAbiMetadataPath(destination);
+					std::filesystem::remove(metadata, error);
+					if (error) return false;
+					std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing, error);
+					if (error) return false;
+					std::filesystem::copy_file(PackageHostDetail::GetNativePackageAbiMetadataPath(source), metadata, error);
+					if (error) return false;
+				}
+				Dependencies = std::move(paths);
+				return true;
+			}
+		};
+	}
+
+	static ProjectTooling::BuildResult BuildPackageWorkspace(const std::string& projectRootDir,
+		const std::string& configuration, const std::string& platform, const ProjectTooling::CreateProgressCallback& progressCallback,
+		bool managedOnly, PackageReuse* reuse);
+
 	ProjectTooling::BuildResult ProjectTooling::PrepareProjectPackages(const FunkeProject& project,
-		const std::string& configuration, const std::string& platform, const CreateProgressCallback& progressCallback) {
+		const std::string& configuration, const std::string& platform, const CreateProgressCallback& progressCallback,
+		std::string_view staleForEngine) {
 		if (!IsSafeBuildPathToken(configuration, false) || !IsSafeBuildPathToken(platform, false)) {
 			return { false, -1, "Invalid package build configuration or platform." };
 		}
@@ -423,11 +472,11 @@ namespace Funke {
 		const auto installation = FunkeProject::GetEngineInstallation();
 		const auto cachePath = PackageBuildCache::CachePath(project, configuration, platform);
 		PackageBuildCache::Snapshot before;
+		const char* disabled = std::getenv("FUNKE_DISABLE_PACKAGE_CACHE");
+		const bool useCache = !disabled || std::string_view(disabled) != "1";
 		try {
 			if (installation.IsValid()) before = PackageBuildCache::Capture(project, installation.Root, configuration, platform);
-			const char* disabled = std::getenv("FUNKE_DISABLE_PACKAGE_CACHE");
-			if ((!disabled || std::string_view(disabled) != "1")
-				&& PackageBuildCache::Matches(cachePath, project, before, configuration)) {
+			if (useCache && staleForEngine.empty() && PackageBuildCache::Matches(cachePath, project, before, configuration)) {
 				FNK_INFO_TAG("ProjectPackages", "Package inputs and outputs unchanged; skipping generation and build.");
 				return { true, 0, {} };
 			}
@@ -440,13 +489,16 @@ namespace Funke {
 		ReportCreateProgress(progressCallback, 0.1f, "Preparing package workspace...");
 		const auto generated = RegeneratePackageWorkspaceForProject(project.RootDirectory);
 		if (!generated.Succeeded && generated.ExitCode != -1) return { false, generated.ExitCode, generated.Output };
-		const auto built = BuildProjectPackages(project.RootDirectory, configuration, platform, progressCallback);
+		PackageReuse reuse{ project, before, installation.Root, {} };
+		const bool sameEngine = staleForEngine.empty() || staleForEngine == before.HostEngineSha256;
+		const auto built = BuildPackageWorkspace(project.RootDirectory, configuration, platform, progressCallback, false,
+			useCache && sameEngine && generated.Succeeded && platform == "x64" ? &reuse : nullptr);
 		if (!built.Succeeded) return built;
 		try {
 			const auto after = PackageBuildCache::Capture(project, installation.Root, configuration, platform);
 			// Inputs edited during a build cannot certify its output as current.
 			if (generated.Succeeded && !before.Inputs.empty() && before.Inputs == after.Inputs)
-				PackageBuildCache::Store(cachePath, project, after, configuration);
+				PackageBuildCache::Store(cachePath, project, after, configuration, std::move(reuse.Dependencies));
 		}
 		catch (const std::exception& error) {
 			FNK_CORE_WARN_TAG("ProjectPackages", "Could not cache package build: {}", error.what());
@@ -455,8 +507,14 @@ namespace Funke {
 	}
 
 	ProjectTooling::BuildResult ProjectTooling::BuildProjectPackages(const std::string& projectRootDir,
-		const std::string& configuration, const std::string& platform, const CreateProgressCallback& progressCallback) {
-		BuildResult result;
+		const std::string& configuration, const std::string& platform, const CreateProgressCallback& progressCallback, bool managedOnly) {
+		return BuildPackageWorkspace(projectRootDir, configuration, platform, progressCallback, managedOnly, nullptr);
+	}
+
+	static ProjectTooling::BuildResult BuildPackageWorkspace(const std::string& projectRootDir,
+		const std::string& configuration, const std::string& platform, const ProjectTooling::CreateProgressCallback& progressCallback,
+		bool managedOnly, PackageReuse* reuse) {
+		ProjectTooling::BuildResult result;
 		if (!IsSafeBuildPathToken(configuration, false) || !IsSafeBuildPathToken(platform, false)) {
 			result.Output = "Invalid package build configuration or platform.";
 			return result;
@@ -491,8 +549,25 @@ namespace Funke {
 			}
 			else if (it->path().extension() == ".csproj") managedProjects.push_back(it->path());
 		}
+		if (managedOnly) nativeProjects.clear();
 		std::sort(nativeProjects.begin(), nativeProjects.end());
 		std::sort(managedProjects.begin(), managedProjects.end());
+
+		// Outputs a running editor, game or test holds would fail the link (LNK1104): rename them aside as Build.ps1 does.
+		const std::filesystem::path outputRoot =
+			Path::FromUtf8(FunkeProject::GetProjectPackageOutputDirectory(projectRootDir, "Pkg", configuration)).parent_path();
+		if (!outputRoot.empty()) {
+			PackageAutoRebuild::RemoveFreedLeftovers(outputRoot);
+			PackageAutoRebuild::MoveLockedFilesAside(outputRoot);
+			if (reuse && !nativeProjects.empty() && reuse->TryCopy(outputRoot)) {
+				FNK_INFO_TAG("ProjectPackages", "Reused {} native engine package(s).", reuse->Snapshot.NativeTargets.size());
+				nativeProjects.clear();
+				// Old projects can remain on disk after a package is removed.
+				managedProjects.clear();
+				for (const auto& target : reuse->Snapshot.ManagedTargets)
+					managedProjects.push_back(generatedRoot / target / (target + ".csproj"));
+			}
+		}
 
 		const std::string compilerJobs = std::to_string(std::clamp(std::thread::hardware_concurrency(), 1u, 12u));
 		const auto runBuild = [&](const std::vector<std::string>& command) {
@@ -511,7 +586,7 @@ namespace Funke {
 				return result;
 			}
 #if defined(_WIN32)
-			const std::string msbuild = GetMSBuildPath();
+			const std::string msbuild = ProjectTooling::GetMSBuildPath();
 			if (msbuild.empty()) {
 				result.Output = "MSBuild was not found.";
 				return result;
@@ -525,7 +600,7 @@ namespace Funke {
 				"-verbosity:minimal", "-nologo" })) return result;
 			managedProjects.clear();
 #else
-			std::vector<std::string> command{ GetMakeProgram(), "-C", Path::ToUtf8(workspaceRoot),
+			std::vector<std::string> command{ ProjectTooling::GetMakeProgram(), "-C", Path::ToUtf8(workspaceRoot),
 				"config=" + StringHelper::ToLower(configuration), "-j" + compilerJobs };
 			for (const auto& projectPath : nativeProjects) command.push_back(Path::ToUtf8(projectPath.stem()));
 			ReportCreateProgress(progressCallback, 0.1f, "Building native package layers...");
@@ -564,6 +639,24 @@ namespace Funke {
 			for (std::string& argument : ManagedPlatformArguments(platform)) command.push_back(std::move(argument));
 			command.insert(command.end(), { "--nologo", "-v", "minimal", "-m:1", "-nodeReuse:false" });
 			if (!runBuild(command)) return result;
+		}
+
+		// The game loads package assemblies from its own output folder; MSBuild refreshes those copies only when it
+		// builds the game, and the editor skips that while the game's sources are unchanged.
+		std::string copyError;
+		if (!PackageAssemblyCopies::Refresh(projectRootDir, Path::FromUtf8(projectRootDir) / "bin" / configuration,
+			configuration, &copyError).empty()) {
+			FNK_CORE_WARN_TAG("ProjectPackages", "Could not refresh a package assembly beside the game scripts ({}); "
+				"the next script compile deploys it.", copyError);
+		}
+
+		// MSBuild leaves outputs untouched when an edit changed nothing they depend on; the stamp keeps those sources
+		// from counting as newer than the build on every open.
+		if (!managedOnly) {
+			const std::filesystem::path stamp = PackageHostDetail::GetProjectPackageBuildStampPath(projectRootDir, configuration);
+			if (!File::WriteAllText(Path::ToUtf8(stamp), "Last successful package workspace build.\n")) {
+				FNK_CORE_WARN_TAG("ProjectPackages", "Could not write {}", Path::ToUtf8(stamp));
+			}
 		}
 
 		ReportCreateProgress(progressCallback, 1.0f, "Package build complete");

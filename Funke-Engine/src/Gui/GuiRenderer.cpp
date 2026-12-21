@@ -4,6 +4,7 @@
 #include "Profiling/GpuTimer.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Gui/GuiRenderer.hpp"
+#include "Gui/GlassPass.hpp"
 #include "Gui/ScreenOverlay.hpp"
 
 #include "Components/General/HierarchyComponent.hpp"
@@ -82,13 +83,27 @@ namespace Funke {
 	}
 
 	bool ScreenOverlay::Attach(const Scene& scene, ScreenOverlay& overlay) {
-		if (Find(scene, overlay.WorldRoot)) return false;
+		if (overlay.WorldRoot != entt::null && Find(scene, overlay.WorldRoot)) return false;
 		auto& list = s_Overlays[&scene];
+		if (std::find(list.begin(), list.end(), &overlay) != list.end()) return false;
+		// Screen layers (null root, the largest value) come first, so they take input before world canvases.
 		auto pos = std::find_if(list.begin(), list.end(), [&](auto* other) {
-			return entt::to_integral(other->WorldRoot) < entt::to_integral(overlay.WorldRoot);
+			const auto a = entt::to_integral(other->WorldRoot), b = entt::to_integral(overlay.WorldRoot);
+			return a < b || (a == b && other->Order <= overlay.Order);
 		});
 		list.insert(pos, &overlay);
 		return true;
+	}
+
+	void ScreenOverlay::SetOrder(const Scene& scene, ScreenOverlay& overlay, int order) {
+		auto it = s_Overlays.find(&scene);
+		if (it == s_Overlays.end() || std::find(it->second.begin(), it->second.end(), &overlay) == it->second.end()) {
+			overlay.Order = order;
+			return;
+		}
+		std::erase(it->second, &overlay);
+		overlay.Order = order;
+		Attach(scene, overlay);
 	}
 
 	void ScreenOverlay::Detach(const Scene& scene, ScreenOverlay& overlay) {
@@ -298,11 +313,11 @@ namespace Funke {
 			}
 
 			if (const auto* image = registry.try_get<ImageComponent>(current)) {
-				Texture2D* tex = TextureManager::GetTexture(image->TextureHandle);
+				Texture2D* tex = TextureManager::GetTexture(image->GetRenderTexture());
 				if (tex && tex->IsValid()) {
 					result.HasTextureMask = true;
-					result.MaskTextureHandle = image->TextureHandle;
-					result.MaskUvRect = ResolveSpriteUVRect(image->TextureAssetId,
+					result.MaskTextureHandle = image->GetRenderTexture();
+					result.MaskUvRect = image->Video.Handle.IsValid() ? SpriteUVRect{} : ResolveSpriteUVRect(image->TextureAssetId,
 						image->SpriteName,
 						static_cast<int>(tex->GetWidth()),
 						static_cast<int>(tex->GetHeight()));
@@ -312,7 +327,7 @@ namespace Funke {
 					result.MaskRotation = rect.Rotation;
 					// A sliced mask clips by the image as drawn: corners keep their size instead of stretching.
 					result.Slice = {};
-					if (image->Type != ImageType::Simple) {
+					if (!image->Video.Handle.IsValid() && image->Type != ImageType::Simple) {
 						const Vec2 borderScale = ResolveBorderScale(image->BorderScale,
 							rect.ResolvedValid ? rect.Scale : rect.LocalScale);
 						result.Slice = BuildNineSliceMask(Vec2{ tr.x - bl.x, tr.y - bl.y },
@@ -604,6 +619,7 @@ namespace Funke {
 			m_TextRenderer.reset();
 		}
 		WebGPUSpriteResources::Release();
+		GlassPass::Shutdown();
 		m_IsInitialized = false;
 	}
 
@@ -837,15 +853,15 @@ namespace Funke {
 				size,
 				rect.Rotation,
 				image.Color,
-				image.TextureHandle,
+				image.GetRenderTexture(),
 				image.SortingOrder,
 				image.SortingLayer,
 				static_cast<std::uint32_t>(drawIndex));
-			ApplyImageSliceToInstance(inst, image);
+			if (!image.Video.Handle.IsValid()) ApplyImageSliceToInstance(inst, image);
 			inst.Material = image.Material;
 			ApplyMaskClipToInstance(ClipForEntity(entity), inst);
 			if (!imageVisible(inst)) continue;
-			if (image.Type != ImageType::Simple && emitSlicedOrTiled(inst, image, rect, size)) continue;
+			if (!image.Video.Handle.IsValid() && image.Type != ImageType::Simple && emitSlicedOrTiled(inst, image, rect, size)) continue;
 			m_InstancesScratch.push_back(inst);
 		}
 
@@ -1379,13 +1395,39 @@ namespace Funke {
 			});
 
 		if (overlay) {
-			overlay->Paint(2 * halfW, 2 * halfH, m_InstancesScratch, m_TextScratch);
-			if (s_Present && !Application::IsEditor()) {
-				const auto* output = GameViews::CurrentOutput();
-				const auto area = output ? output->Window : CameraPixels{
-					int(viewportX), int(viewportY), int(viewportWidth), int(viewportHeight) };
-				if (area.Width > 0 && area.Height > 0)
-					s_Passes.push_back({ overlay, mvp, output ? output->Camera : 0, area.X, area.Y, area.Width, area.Height });
+			// Screen layers paint back to front. Each numbers its draws from the same base, so later layers are
+			// shifted above the earlier ones; glass on an upper layer then sees the layers below it.
+			uint32_t next = 0;
+			const auto layers = ScreenOverlay::All(scene);
+			for (auto it = layers.rbegin(); it != layers.rend(); ++it) {
+				auto* layer = *it;
+				if (layer->WorldRoot != worldRoot) continue;
+				const size_t images = m_InstancesScratch.size(), labels = m_TextScratch.size();
+				layer->Paint(2 * halfW, 2 * halfH, m_InstancesScratch, m_TextScratch);
+				uint32_t lowest = UINT32_MAX, highest = 0;
+				for (size_t i = images; i < m_InstancesScratch.size(); ++i) {
+					lowest = std::min(lowest, m_InstancesScratch[i].DrawIndex);
+					highest = std::max(highest, m_InstancesScratch[i].DrawIndex);
+				}
+				for (size_t i = labels; i < m_TextScratch.size(); ++i) {
+					lowest = std::min(lowest, m_TextScratch[i].DrawIndex);
+					highest = std::max(highest, m_TextScratch[i].DrawIndex);
+				}
+				if (lowest != UINT32_MAX) {
+					const uint32_t shift = next > lowest ? next - lowest : 0;
+					if (shift) {
+						for (size_t i = images; i < m_InstancesScratch.size(); ++i) m_InstancesScratch[i].DrawIndex += shift;
+						for (size_t i = labels; i < m_TextScratch.size(); ++i) m_TextScratch[i].DrawIndex += shift;
+					}
+					next = highest + shift + 1;
+				}
+				if (s_Present && m_PresentsOverlays && !Application::IsEditor()) {
+					const auto* output = GameViews::CurrentOutput();
+					const auto area = output ? output->Window : CameraPixels{
+						int(viewportX), int(viewportY), int(viewportWidth), int(viewportHeight) };
+					if (area.Width > 0 && area.Height > 0)
+						s_Passes.push_back({ layer, mvp, output ? output->Camera : 0, area.X, area.Y, area.Width, area.Height });
+				}
 			}
 		}
 		if (m_InstancesScratch.empty() && m_TextScratch.empty()) {
@@ -1463,7 +1505,7 @@ namespace Funke {
 				target.Width, target.Height));
 		}
 
-		auto submitImagePhase = [&](size_t start, size_t end) {
+		auto submitPlainPhase = [&](size_t start, size_t end) {
 			if (!pipeline || start >= end) return;
 
 			wgpu::CommandEncoder enc = WebGPUBackend::GetFrameEncoder();
@@ -1512,10 +1554,12 @@ namespace Funke {
 				const Vec2 runClipMin = m_InstancesScratch[i].ClipMin;
 				const Vec2 runClipMax = m_InstancesScratch[i].ClipMax;
 				const uint64_t runMaterial = drawCustom ? m_InstancesScratch[i].Material : 0;
+				const std::uint8_t runBlend = m_InstancesScratch[i].Blend;
 
 				size_t runEnd = i + 1;
 				while (runEnd < end) {
 					if (drawCustom && m_InstancesScratch[runEnd].Material != runMaterial) break;
+					if (m_InstancesScratch[runEnd].Blend != runBlend) break;
 					const TextureHandle h = resolveHandle(m_InstancesScratch[runEnd].TextureHandle);
 					if (!(h.index == runHandle.index && h.generation == runHandle.generation)) break;
 					const TextureHandle maskH = resolveMaskHandle(m_InstancesScratch[runEnd]);
@@ -1552,7 +1596,15 @@ namespace Funke {
 				const CustomSpriteDrawer::Draw custom = runMaterial != 0
 					? state.CustomImages->Resolve(runMaterial, ShaderTarget::UI, target.ColorFormat, target.HasDepth, worldRoot != entt::null, target.SampleCount)
 					: CustomSpriteDrawer::Draw{};
-				wgpu::RenderPipeline runPipeline = custom.Pipeline ? custom.Pipeline : pipeline;
+				// Add, multiply and screen quads use their own blend pipelines.
+				wgpu::RenderPipeline blendPipeline = pipeline;
+				if (runBlend >= 1 && runBlend <= 5) {
+					blendPipeline = WebGPUSpriteResources::GetSpritePipeline(target.ColorFormat, target.HasDepth,
+						WebGPUSpriteResources::SpritePipelineMode(std::uint8_t(WebGPUSpriteResources::SpritePipelineMode::Additive) + runBlend - 1),
+						worldRoot != entt::null, target.SampleCount);
+					if (!blendPipeline) blendPipeline = pipeline;
+				}
+				wgpu::RenderPipeline runPipeline = custom.Pipeline ? custom.Pipeline : blendPipeline;
 				if (runPipeline.Get() != boundPipeline.Get()) {
 					pass.SetPipeline(runPipeline);
 					boundPipeline = runPipeline;
@@ -1573,6 +1625,89 @@ namespace Funke {
 
 			if (target.IsSwapChain) {
 				WebGPUBackend::MarkSwapChainRendered();
+			}
+		};
+
+		// Glass quads read what is drawn so far, so they split the image phase; each run of them is drawn by GlassPass.
+		auto submitGlass = [&](size_t start, size_t end) {
+			uint32_t vpX = 0, vpY = 0, vpW = target.Width, vpH = target.Height;
+			WebGPUBackend::GetCachedViewport(vpX, vpY, vpW, vpH);
+			auto toPixel = [&](glm::vec2 p) {
+				const glm::vec4 c = mvp * glm::vec4(p.x, p.y, 0.0f, 1.0f);
+				const float w = c.w != 0.0f ? c.w : 1.0f;
+				return glm::vec2(vpX + (c.x / w * .5f + .5f) * vpW, vpY + (.5f - c.y / w * .5f) * vpH);
+			};
+			// A run of glass draws is one batch, so shapes melt across containers; each keeps its own clip, and the
+			// batch is scissored to their union.
+			std::vector<GlassPass::Shape> shapes;
+			size_t i = start;
+			while (i < end) {
+				shapes.clear();
+				float ux0 = 1e9f, uy0 = 1e9f, ux1 = -1e9f, uy1 = -1e9f;
+				size_t j = i;
+				for (; j < end; ++j) {
+					const auto& inst = m_InstancesScratch[j];
+					glm::vec4 clipPx{ 0.0f, 0.0f, float(target.Width), float(target.Height) };
+					if (inst.HasClip) {
+						const ScissorPx sc = ComputeScissor(mvp, inst.ClipMin, inst.ClipMax, target.Width, target.Height);
+						if (!sc.Valid) continue;
+						clipPx = { float(sc.X), float(sc.Y), float(sc.X + sc.W), float(sc.Y + sc.H) };
+					}
+					ux0 = std::min(ux0, clipPx.x); uy0 = std::min(uy0, clipPx.y); ux1 = std::max(ux1, clipPx.z); uy1 = std::max(uy1, clipPx.w);
+					const glm::vec2 center(inst.Position.x, inst.Position.y);
+					const glm::vec2 axisX(std::cos(inst.Rotation) * inst.Scale.x * .5f, std::sin(inst.Rotation) * inst.Scale.x * .5f);
+					const glm::vec2 axisY(-std::sin(inst.Rotation) * inst.Scale.y * .5f, std::cos(inst.Rotation) * inst.Scale.y * .5f);
+					const glm::vec2 c = toPixel(center), u = toPixel(center + axisX) - c, v = toPixel(center + axisY) - c;
+					GlassPass::Shape shape;
+					shape.Center = c;
+					shape.Half = { glm::length(u), glm::length(v) };
+					shape.Rotation = std::atan2(u.y, u.x);
+					// Output pixels to target pixels, for views drawn scaled.
+					const float unit = inst.Scale.x > 0 ? shape.Half.x / (inst.Scale.x * .5f) : 1.0f;
+					shape.Corner = inst.GlassCorner * unit;
+					shape.Blur = inst.GlassBlur * unit;
+					// The bend stays a rim: on a thin shape a strong refraction would otherwise bend its whole inside.
+					shape.Refraction = std::min(inst.GlassRefraction * unit, std::min(shape.Half.x, shape.Half.y) * 0.6f);
+					shape.Opacity = inst.GlassOpacity;
+					shape.Merge = inst.GlassMerge && !inst.GlassFilter;
+					if (inst.GlassCorners[0] >= 0.0f)
+						shape.Corners = glm::vec4(inst.GlassCorners[0], inst.GlassCorners[1], inst.GlassCorners[2], inst.GlassCorners[3]) * unit;
+					shape.Filter = inst.GlassFilter;
+					shape.Sweep = inst.GlassSweep;
+					shape.SweepPhase = inst.SweepPhase;
+					shape.SweepWidth = inst.SweepWidth * unit;
+					shape.SweepTail = { inst.SweepTail.r, inst.SweepTail.g, inst.SweepTail.b, inst.SweepTail.a };
+					std::copy(std::begin(inst.GlassMatrix), std::end(inst.GlassMatrix), shape.Matrix.begin());
+					if (TextureManager::IsValid(inst.GlassMask)) {
+						if (Texture2D* mask = TextureManager::GetTexture(inst.GlassMask); mask && mask->IsValid()) {
+							const auto lookup = WebGPUBackend::LookupTexture2D(mask->GetHandle());
+							if (lookup.Valid && lookup.View) {
+								shape.Mask = lookup.View;
+								shape.MaskRange = inst.GlassMaskRange * unit;
+							}
+						}
+					}
+					// The color's alpha is how strongly it tints what shows through.
+					shape.Tint = { inst.Color.r, inst.Color.g, inst.Color.b, inst.Color.a };
+					shape.Clip = clipPx;
+					shapes.push_back(shape);
+				}
+				if (!shapes.empty() && ux1 > ux0 && uy1 > uy0) {
+					const GlassPass::Scissor scissor{ uint32_t(ux0), uint32_t(uy0), uint32_t(ux1 - ux0), uint32_t(uy1 - uy0) };
+					GlassPass::Draw(target, shapes, scissor);
+				}
+				i = j;
+			}
+		};
+		auto submitImagePhase = [&](size_t start, size_t end) {
+			size_t i = start;
+			while (i < end) {
+				const bool glass = m_InstancesScratch[i].GlassBlur >= 0.0f;
+				size_t j = i + 1;
+				while (j < end && (m_InstancesScratch[j].GlassBlur >= 0.0f) == glass) ++j;
+				if (glass) submitGlass(i, j);
+				else submitPlainPhase(i, j);
+				i = j;
 			}
 		};
 

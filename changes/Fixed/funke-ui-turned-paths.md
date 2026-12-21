@@ -1,0 +1,1 @@
+- Funke.UI vector paths turned by a rotation animation no longer turn twice as far.

@@ -27,7 +27,7 @@
   "$defs": {
     "inputStep": {
       "type": "object",
-      "description": "One timed action. Needs 'frame' or 'at', and exactly one action: key, mouse (with or without button), button, touch, scroll, text, preedit, gamepad, command, screenshot, log or quit.",
+      "description": "One timed action. Needs 'frame' or 'at', and exactly one action: key, mouse (with or without button), button, touch, drop, scroll, text, preedit, gamepad, command, screenshot, log or quit.",
       "properties": {
         "frame": {
           "type": "integer",
@@ -55,8 +55,8 @@
         },
         "action": {
           "type": "string",
-          "pattern": "^(?:[pP][rR][eE][sS][sS]|[cC][lL][iI][cC][kK]|[tT][aA][pP]|[dD][oO][wW][nN]|[uU][pP]|[mM][oO][vV][eE])$",
-          "description": "press (alias click, tap; held for exactly one frame, the default), down or up. 'move' only for touch."
+          "pattern": "^(?:[pP][rR][eE][sS][sS]|[cC][lL][iI][cC][kK]|[tT][aA][pP]|[dD][oO][wW][nN]|[uU][pP]|[mM][oO][vV][eE]|[dD][rR][oO][pP]|[hH][oO][vV][eE][rR]|[lL][eE][aA][vV][eE])$",
+          "description": "press (alias click, tap; held for exactly one frame, the default), down or up. 'move' only for touch; drop (default), hover or leave only for drop."
         },
         "mouse": {
           "type": "array",
@@ -103,6 +103,32 @@
           "type": "integer",
           "minimum": 0,
           "description": "Finger id for multi-touch (default 0)."
+        },
+        "drop": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Files dragged from the OS onto the window at [x, y] in 0..1. action: drop (default, needs 'files'), hover or leave."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Paths of the files a 'drop' step drags."
         },
         "scroll": {
           "type": "array",
@@ -254,6 +280,11 @@
             },
             {
               "required": [
+                "drop"
+              ]
+            },
+            {
+              "required": [
                 "scroll"
               ]
             },
@@ -303,6 +334,18 @@
           "then": {
             "required": [
               "touch"
+            ]
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "files"
+            ]
+          },
+          "then": {
+            "required": [
+              "drop"
             ]
           }
         }

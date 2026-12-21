@@ -30,6 +30,8 @@ namespace Funke {
 		void RenderWorldScene(const Scene& scene, const glm::mat4& vp);
 		static float ComputeWorldUIPixelScale();
 		void SetSkipBeginFrameRender(bool skip) { m_SkipBeginFrameRender = skip; }
+		// Off for offscreen copies of the screen UI (camera textures): their passes are not where the OS sees the UI.
+		void SetPresentsOverlays(bool present) { m_PresentsOverlays = present; }
 
 	private:
 		void CollectAndDraw(const Scene& scene, const glm::mat4& mvp,
@@ -49,5 +51,6 @@ namespace Funke {
 
 		bool m_IsInitialized = false;
 		bool m_SkipBeginFrameRender = false;
+		bool m_PresentsOverlays = true;
 	};
 }

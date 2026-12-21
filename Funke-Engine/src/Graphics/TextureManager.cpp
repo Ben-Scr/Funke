@@ -110,7 +110,7 @@ namespace Funke {
 		bool IsReloadableImagePath(const std::filesystem::path& path) {
 			const std::string ext = StringHelper::ToLower(path.extension().string());
 			return ext == ".png" || ext == ".jpg" || ext == ".jpeg"
-				|| ext == ".bmp" || ext == ".tga";
+				|| ext == ".bmp" || ext == ".tga" || ext == ".hdr";
 		}
 
 		std::string CanonicalPathKey(const std::string& path) {
@@ -613,6 +613,32 @@ namespace Funke {
 		g_RuntimeIndexToUuid.erase(handle.index);
 		g_RuntimeUuidToHandle.erase(it);
 		UnloadTexture(handle);
+	}
+
+	TextureHandle TextureManager::GetRuntimeTextureHandle(uint64_t runtimeUuid) {
+		if (!s_IsInitialized) return {};
+		auto it = g_RuntimeUuidToHandle.find(runtimeUuid);
+		return it != g_RuntimeUuidToHandle.end() && IsValid(it->second) ? it->second : TextureHandle{};
+	}
+
+	bool TextureManager::ResizeRuntimeTexture(uint64_t runtimeUuid, int width, int height) {
+		const TextureHandle old = GetRuntimeTextureHandle(runtimeUuid);
+		if (!old.IsValid() || width <= 0 || height <= 0) return false;
+		const Texture2D& current = s_Textures[old.index].Texture;
+		if (static_cast<int>(current.GetWidth()) == width && static_cast<int>(current.GetHeight()) == height) return true;
+		// Copied before CreateRuntimeTexture can grow s_Textures.
+		const Filter filter = s_Textures[old.index].SamplerFilter;
+		const Wrap u = s_Textures[old.index].WrapU, v = s_Textures[old.index].WrapV;
+		const std::vector<uint8_t> cleared(static_cast<size_t>(width) * height * 4u, 0);
+		const uint64_t fresh = CreateRuntimeTexture(width, height, cleared.data(), filter, u, v);
+		if (!fresh) return false;
+		const TextureHandle handle = g_RuntimeUuidToHandle.at(fresh);
+		g_RuntimeUuidToHandle.erase(fresh);
+		g_RuntimeIndexToUuid.erase(old.index);
+		g_RuntimeIndexToUuid[handle.index] = runtimeUuid;
+		g_RuntimeUuidToHandle[runtimeUuid] = handle;
+		UnloadTexture(old);
+		return true;
 	}
 
 	size_t TextureManager::PurgeUnreferenced() {

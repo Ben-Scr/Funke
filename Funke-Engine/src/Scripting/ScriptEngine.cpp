@@ -29,6 +29,7 @@
 #include "Project/FunkeProject.hpp"
 #include "Serialization/Path.hpp"
 #if FUNKE_WITH_RENDER
+#include "Graphics/ComputeShader.hpp"
 #include "Systems/UILayoutSystem.hpp"
 #endif
 
@@ -792,6 +793,9 @@ namespace Funke {
 		if (s_Initialized && s_Callbacks.OnPlayModeExited) s_Callbacks.OnPlayModeExited();
         ScriptPreferences::SavePending();
 		// Meshes scripts built during play would otherwise outlive the session that owns them.
+#if FUNKE_WITH_RENDER
+		ComputeShaders::DestroyAllRuntime();
+#endif
 #if FUNKE_WITH_3D
 		MeshLibrary::DestroyAllRuntime();
 #endif

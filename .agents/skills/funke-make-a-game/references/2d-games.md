@@ -1,6 +1,6 @@
 # 2D game recipes
 
-Engine-specific recipes for the common 2D genres. The house rules in `SKILL.md` still apply: levels authored or generated as JSON, stats in Data Assets, built-ins first. Component keys are in `scene-json.md`, and art and pixel density in `funke-game-art`.
+Engine-specific recipes for the common 2D genres. The house rules in `SKILL.md` still apply: levels authored or generated as JSON, stats in Data Assets, built-ins first. Component keys are in `scene-json-components.md`, and art and pixel density in `funke-game-art`.
 
 ## Units, cameras, sorting
 

@@ -1,0 +1,1 @@
+- Funke.UI C++ menus keep open when a check item is clicked, so several switches can be flipped in a row; the C++ editor's Project zoom slider fills with the accent colour instead of the knob's.

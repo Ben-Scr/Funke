@@ -8,6 +8,7 @@
 #ifdef FUNKE_PLAYER_MONO
 #include "MonoScriptRuntime.hpp"
 #endif
+#include "Core/FileDialog.hpp"
 #include "Packages/StaticPackages.hpp"
 #include "Serialization/Path.hpp"
 
@@ -35,6 +36,8 @@ int main(int argc, char** argv) {
 
 	Funke::Path::SetExecutableDirOverride(bundle + "game");
 	FunkeRegisterStaticPackages();
+	// Files and folders the user granted in earlier sessions (FileDialog save and folder answers).
+	Funke::FileDialog::RestoreUIKitAccess();
 
 	// Absent when the project switched C# scripting off: the app then carries no Mono runtime.
 #ifdef FUNKE_PLAYER_MONO

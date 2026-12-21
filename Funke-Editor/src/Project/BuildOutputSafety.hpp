@@ -19,6 +19,15 @@ namespace Funke::BuildOutputSafety {
 			|| extension == ".hpp" || extension == ".h" || extension == ".hxx" || extension == ".hh" || extension == ".inl";
 	}
 
+	// C# sources compile into the game's assembly before staging; the player finds scripts by class name, so shipping
+	// the .cs files (and their .meta) only adds download size.
+	inline bool IsManagedScriptSource(std::filesystem::path path) {
+		auto extension = path.extension().string();
+		if (extension == ".meta") extension = path.stem().extension().string();
+		std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char ch) { return char(std::tolower(ch)); });
+		return extension == ".cs";
+	}
+
 	inline bool ShouldStageUserAssemblyArtifact(const std::filesystem::path& path, bool debugSymbols) {
 		const auto filename = path.filename().string();
 		// The runtime payload supplies ScriptCore; copy-local authoring binaries may use another configuration.

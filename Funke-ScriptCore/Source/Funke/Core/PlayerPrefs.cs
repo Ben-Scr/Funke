@@ -46,7 +46,13 @@ public static unsafe class PlayerPrefs
         return Access(op, key, ref unused);
     }
 
-    public static void SetInt(string key, long value) => Set(key, new Entry(ValueKind.Int, value, 0, null));
+    /// <summary>Stores an integer; read it back with <see cref="GetInt"/>. Use <see cref="SetLong"/> for values outside the int range.</summary>
+    public static void SetInt(string key, int value) => SetLong(key, value);
+    /// <summary>Stores a 64-bit integer; read it back with <see cref="GetLong"/>. Shares the slot with <see cref="SetInt(string, int)"/>.</summary>
+    public static void SetLong(string key, long value) => Set(key, new Entry(ValueKind.Int, value, 0, null));
+    [Obsolete("Use SetInt(string, int) or SetLong(string, long); GetInt clamps values outside the int range.")]
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+    public static void SetInt(string key, long value) => SetLong(key, value);
     public static void SetFloat(string key, double value) => Set(key, new Entry(ValueKind.Float, 0, value, null));
     public static void SetString(string key, string value)
         => Set(key, new Entry(ValueKind.String, 0, 0, value ?? throw new ArgumentNullException(nameof(value))));

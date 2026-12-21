@@ -207,6 +207,16 @@ public class Camera3D : Component
         }
     }
 
+    /// <summary>
+    /// Renders this camera into a texture of this pixel size (1 to 4096; 0 follows <see cref="Output"/>'s rectangle on
+    /// the game surface) instead of the screen, for UI previews, minimaps and mirrors. Calling it again resizes it.
+    /// </summary>
+    public CameraTexture RenderToTexture(int width, int height, CameraTextureUpdate update = CameraTextureUpdate.EveryFrame) =>
+        CameraTexture.Acquire(RequireComponent<Camera3D>(), 3, width, height, update);
+
+    /// <summary>The texture this camera renders into, null while it draws the screen.</summary>
+    public CameraTexture? TargetTexture => CameraTexture.Find(RequireComponent<Camera3D>(), 3);
+
     /// <summary>Enables this camera's Post Processing effects; global graphics settings must also allow them.</summary>
     public bool PostProcessingEnabled
     {
@@ -448,6 +458,50 @@ public class Camera3D : Component
     {
         get => Material.FromAssetUUID(InternalCalls.Camera3D_GetSkyboxMaterial(RequireComponent<Camera3D>()));
         set => InternalCalls.Camera3D_SetSkyboxMaterial(RequireComponent<Camera3D>(), value?.UUID ?? 0);
+    }
+
+    /// <summary>Image-based lighting: ambient light and reflections come from <see cref="EnvironmentMap"/>, or the camera's sky captured into a cubemap, blurred by each material's roughness. Off by default.</summary>
+    public bool EnvironmentLighting
+    {
+        get => NativeCamera.EnvironmentLighting;
+        set => NativeCamera.EnvironmentLighting = value;
+    }
+
+    /// <summary>Equirectangular (2:1) panorama to light and reflect (.hdr = linear HDR, other formats sRGB); null captures the camera's sky.</summary>
+    public Texture? EnvironmentMap
+    {
+        get => Texture.FromAssetUUID(NativeCamera.EnvironmentMap);
+        set => NativeCamera.EnvironmentMap = value?.UUID ?? 0;
+    }
+
+    /// <summary>Multiplier on the environment's light; 1 is the sky as drawn.</summary>
+    public float EnvironmentIntensity
+    {
+        get => NativeCamera.EnvironmentIntensity;
+        set => NativeCamera.EnvironmentIntensity = MathF.Max(value, 0f);
+    }
+
+    /// <summary>Degrees around the vertical axis applied to <see cref="EnvironmentMap"/>, like the Panoramic Sky's rotation.</summary>
+    public float EnvironmentRotation
+    {
+        get => NativeCamera.EnvironmentRotation;
+        set => NativeCamera.EnvironmentRotation = value;
+    }
+
+    /// <summary>Seconds between recaptures of a sky shader that animates on its own; 0 recaptures only when the sky's colors, material, sun or map change.</summary>
+    public float EnvironmentRefreshInterval
+    {
+        get => NativeCamera.EnvironmentRefreshInterval;
+        set => NativeCamera.EnvironmentRefreshInterval = MathF.Max(value, 0f);
+    }
+
+    private ref Native.NativeCamera3D NativeCamera
+    {
+        get
+        {
+            RequireComponent<Camera3D>();
+            return ref Entity.GetRefOrThrow<Native.NativeCamera3D>();
+        }
     }
 
     private float[] ReadSky()
@@ -1019,5 +1073,52 @@ public class ParticleSystem3D : Component
         float[] values = Read();
         change(values);
         InternalCalls.ParticleSystem3D_Set(RequireComponent<ParticleSystem3D>(), values);
+    }
+}
+
+// ── PlanarReflection ────────────────────────────────────────────────
+
+/// <summary>
+/// A mirror plane through the entity's position, facing its up axis: every camera above it renders the scene mirrored
+/// at it once per frame, and Mesh3D shaders with <c>// @reflection</c> read the image (sampleReflection). The first
+/// enabled one of a scene is used. Costs a second pass over the scene.
+/// </summary>
+public class PlanarReflection : Component
+{
+    private ref Native.NativePlanarReflection Data
+    {
+        get
+        {
+            RequireComponent<PlanarReflection>();
+            return ref Entity.GetRefOrThrow<Native.NativePlanarReflection>();
+        }
+    }
+
+    /// <summary>Reflection image size relative to the camera viewport, clamped to 0.1 .. 1.</summary>
+    public float ResolutionScale
+    {
+        get => Data.ResolutionScale;
+        set => Data.ResolutionScale = System.Math.Clamp(value, 0.1f, 1f);
+    }
+
+    /// <summary>World units below the plane that are still reflected (waves dipping under it), clamped to 0 .. 10.</summary>
+    public float ClipOffset
+    {
+        get => Data.ClipOffset;
+        set => Data.ClipOffset = System.Math.Clamp(value, 0f, 10f);
+    }
+
+    /// <summary>Physics layers drawn into the reflection; an entity without a Physics Layer is on layer 1.</summary>
+    public ulong LayerMask
+    {
+        get => Data.LayerMask;
+        set => Data.LayerMask = value;
+    }
+
+    /// <summary>Draw 3D particles into the reflection too.</summary>
+    public bool IncludeParticles
+    {
+        get => Data.IncludeParticles;
+        set => Data.IncludeParticles = value;
     }
 }

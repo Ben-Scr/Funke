@@ -181,41 +181,6 @@ namespace Funke::LauncherUI {
 		return k_Colors[h % (sizeof(k_Colors) / sizeof(k_Colors[0]))];
 	}
 
-	// "DungeonSwiper" -> "DS", "Test Game" -> "TG", "Test54" -> "T5".
-	std::string ProjectInitials(std::string_view name) {
-		std::string out;
-		auto pushChar = [&](size_t i) -> size_t {
-			const unsigned char c = static_cast<unsigned char>(name[i]);
-			size_t len = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : 4;
-			len = std::min(len, name.size() - i);
-			if (len == 1) out += static_cast<char>(std::toupper(c));
-			else out.append(name.substr(i, len));
-			return len;
-		};
-
-		size_t i = 0;
-		while (i < name.size() && static_cast<unsigned char>(name[i]) < 0x80
-			&& !std::isalnum(static_cast<unsigned char>(name[i]))) {
-			++i;
-		}
-		if (i >= name.size()) return "?";
-
-		const size_t firstLen = pushChar(i);
-		for (size_t j = i + firstLen; j < name.size(); ++j) {
-			const unsigned char c = static_cast<unsigned char>(name[j]);
-			const unsigned char prev = static_cast<unsigned char>(name[j - 1]);
-			if (c >= 0x80 || prev >= 0x80) continue;
-			const bool wordStart = !std::isalnum(prev) && std::isalnum(c);
-			const bool camel = std::isupper(c) != 0;
-			const bool digitRun = std::isdigit(c) && !std::isdigit(prev);
-			if (wordStart || camel || digitRun) {
-				pushChar(j);
-				break;
-			}
-		}
-		return out;
-	}
-
 	// Pill anchored at its right edge; returns its left x.
 	float DrawChipRightAligned(ImDrawList* dl, float right, float centerY, const char* text, const LauncherPalette& pal) {
 		const float em = ImGui::GetFontSize();
@@ -719,11 +684,5 @@ namespace Funke::LauncherUI {
 			IM_COL32_WHITE, initials.c_str());
 		ImGui::PopFont();
 	}
-	// Native folder dialog; returns an empty string when cancelled.
-	std::string PickFolder(const std::string& title) {
-		const std::optional<std::filesystem::path> picked = Platform::PickFolder({}, title);
-		return picked ? Path::ToUtf8(*picked) : std::string();
-	}
-
 	// ── Relative Time Formatting ────────────────────────────────────
 }

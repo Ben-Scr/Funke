@@ -119,7 +119,7 @@ New `.hpp`/`.cpp` or test files require regenerating project files (`vendor\bin\
 
 ## 8. Docs
 
-User-facing components: a changelog fragment in `changes/<Section>/` (never `CHANGELOG.md` directly; see `.claude/CLAUDE.md`), `Github-Docs/Documentation/`, and the component key list in `.claude/skills/funke-make-a-game/references/scene-json.md` (and its `.agents` copy).
+User-facing components: a changelog fragment in `changes/<Section>/` (never `CHANGELOG.md` directly; see `.claude/CLAUDE.md`), `Github-Docs/Documentation/`, and the component key list in `Skills/funke/game/funke-make-a-game/references/scene-json-components.md` (then `scripts\dev\SyncSkills.ps1`).
 
 ## Pitfalls
 

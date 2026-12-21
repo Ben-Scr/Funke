@@ -3,6 +3,7 @@
 #include "Diagnostics/DebugStats.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/CustomShaderGpu.hpp"
+#include "Graphics/ComputeShader.hpp"
 
 #include "Assets/AssetRegistry.hpp"
 #include "Core/Application.hpp"
@@ -50,9 +51,9 @@ namespace Funke {
 			return s_Entries;
 		}
 
-		std::array<std::unique_ptr<CustomShaderProgram>, 5>& Fallbacks() {
-			// One per ShaderTarget.
-			static std::array<std::unique_ptr<CustomShaderProgram>, 5> s_Fallbacks;
+		std::array<std::unique_ptr<CustomShaderProgram>, 6>& Fallbacks() {
+			// One per ShaderTarget; Compute has none.
+			static std::array<std::unique_ptr<CustomShaderProgram>, 6> s_Fallbacks;
 			return s_Fallbacks;
 		}
 
@@ -166,8 +167,10 @@ namespace Funke {
 				diagnostics.push_back({ 0, "Could not query device texture/sampler limits", true });
 				return false;
 			}
-			const auto errors = ValidateCustomShaderTextureBudget(description,
+			auto errors = ValidateCustomShaderTextureBudget(description,
 				limits.maxSampledTexturesPerShaderStage, limits.maxSamplersPerShaderStage);
+			const auto storageErrors = ValidateComputeLimits(description, ComputeLimits::FromDevice(limits));
+			errors.insert(errors.end(), storageErrors.begin(), storageErrors.end());
 			diagnostics.insert(diagnostics.end(), errors.begin(), errors.end());
 			return errors.empty();
 		}
@@ -348,6 +351,7 @@ namespace Funke {
     }
 
 	void CustomShaderLibrary::Clear() {
+		ComputeShaders::ReleasePipelines();
 		Entries().clear();
 		for (auto& fallback : Fallbacks()) fallback.reset();
 	}
@@ -374,7 +378,10 @@ namespace Funke {
 		std::vector<CompileMessage> errors;
 		if (WebGPUBackend::IsInitialized()) {
 			if (!CheckTextureBudget(WebGPUBackend::GetDevice(), parsed.Description, outDiagnostics)) return false;
-			CompileModule(WebGPUBackend::GetInstance(), WebGPUBackend::GetDevice(), DisplayPath(path), composed.Wgsl, errors);
+			const wgpu::ShaderModule module = CompileModule(WebGPUBackend::GetInstance(), WebGPUBackend::GetDevice(), DisplayPath(path), composed.Wgsl, errors);
+			if (module && parsed.Description.Target == ShaderTarget::Compute) {
+				return ComputeShaders::ValidatePipelines(WebGPUBackend::GetInstance(), WebGPUBackend::GetDevice(), parsed.Description, module, outDiagnostics);
+			}
 		}
 		else {
 			HeadlessDevice headless;
@@ -383,7 +390,11 @@ namespace Funke {
 				return true;
 			}
 			if (!CheckTextureBudget(headless.Device, parsed.Description, outDiagnostics)) return false;
-			CompileModule(headless.Instance, headless.Device, DisplayPath(path), composed.Wgsl, errors);
+			const wgpu::ShaderModule module = CompileModule(headless.Instance, headless.Device, DisplayPath(path), composed.Wgsl, errors);
+			// Pipeline creation checks the workgroup size and storage against the device, not only the WGSL.
+			if (module && parsed.Description.Target == ShaderTarget::Compute) {
+				return ComputeShaders::ValidatePipelines(headless.Instance, headless.Device, parsed.Description, module, outDiagnostics);
+			}
 		}
 		AppendCompileErrors(composed, errors, outDiagnostics);
 		return errors.empty();
@@ -391,7 +402,7 @@ namespace Funke {
 
 	namespace CustomShaderGpu {
 		const CustomShaderProgram* GetFallback(ShaderTarget target) {
-			if (!WebGPUBackend::IsInitialized()) return nullptr;
+			if (!WebGPUBackend::IsInitialized() || target == ShaderTarget::Compute) return nullptr;
 			std::unique_ptr<CustomShaderProgram>& slot = Fallbacks()[static_cast<size_t>(target)];
 			if (slot) return slot.get();
 
@@ -522,6 +533,8 @@ namespace Funke {
 			runtime = 0;
 		}
 		m_GlobalsBuffer = nullptr;
+		m_StorageLinearSampler = nullptr;
+		m_StorageNearestSampler = nullptr;
 	}
 
 	ShaderGlobals CustomMaterialBindings::MakeGlobals(const glm::mat4& view, const glm::mat4& projection, const glm::vec3& cameraPosition,
@@ -553,7 +566,8 @@ namespace Funke {
 			return nullptr;
 		}
 		const uint32_t textureCount = description.TextureCount;
-		if (auto it = m_Layouts.find(textureCount); it != m_Layouts.end()) return it->second;
+		const uint32_t layoutKey = description.GetLayoutKey();
+		if (auto it = m_Layouts.find(layoutKey); it != m_Layouts.end()) return it->second;
 
 		std::vector<wgpu::BindGroupLayoutEntry> entries(2 + textureCount * 2);
 		const wgpu::ShaderStage stages = wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment;
@@ -575,13 +589,35 @@ namespace Funke {
 			sampler.visibility = stages;
 			sampler.sampler.type = wgpu::SamplerBindingType::Filtering;
 		}
+		for (const ShaderProperty& property : description.Properties) {
+			const uint32_t binding = k_CustomShaderFirstStorageBinding + property.StorageSlot * 2;
+			if (property.Type == ShaderPropertyType::StorageTexture) {
+				// Without the optional float32-filterable feature, 32-bit float textures are only point-sampled.
+				const bool filterable = property.StorageFormat == StorageTextureFormat::Rgba16Float;
+				wgpu::BindGroupLayoutEntry& texture = entries.emplace_back();
+				texture.binding = binding;
+				texture.visibility = stages;
+				texture.texture.sampleType = filterable ? wgpu::TextureSampleType::Float : wgpu::TextureSampleType::UnfilterableFloat;
+				texture.texture.viewDimension = wgpu::TextureViewDimension::e2D;
+				wgpu::BindGroupLayoutEntry& sampler = entries.emplace_back();
+				sampler.binding = binding + 1;
+				sampler.visibility = stages;
+				sampler.sampler.type = filterable ? wgpu::SamplerBindingType::Filtering : wgpu::SamplerBindingType::NonFiltering;
+			}
+			else if (property.Type == ShaderPropertyType::StorageBuffer) {
+				wgpu::BindGroupLayoutEntry& buffer = entries.emplace_back();
+				buffer.binding = binding;
+				buffer.visibility = stages;
+				buffer.buffer.type = wgpu::BufferBindingType::ReadOnlyStorage;
+			}
+		}
 		wgpu::BindGroupLayoutDescriptor desc{};
 		desc.entryCount = entries.size();
 		desc.entries = entries.data();
 		const std::string label = m_Label + "-material-bgl";
 		desc.label = label.c_str();
 		wgpu::BindGroupLayout layout = WebGPUBackend::GetDevice().CreateBindGroupLayout(&desc);
-		if (layout) m_Layouts.emplace(textureCount, layout);
+		if (layout) m_Layouts.emplace(layoutKey, layout);
 		return layout;
 	}
 
@@ -640,6 +676,50 @@ namespace Funke {
 			samplerKeys[property.TextureSlot] = sampler.Get();
 		}
 
+		// Runtime storage resources (RenderTexture / ComputeBuffer) or zero-filled placeholders while unassigned.
+		std::vector<wgpu::BindGroupEntry> storageEntries;
+		std::vector<const void*> storageKeys;
+		if (description.GetStorageCount() != 0) {
+			if (!m_StorageLinearSampler) {
+				wgpu::SamplerDescriptor samplerDesc{};
+				samplerDesc.addressModeU = samplerDesc.addressModeV = samplerDesc.addressModeW = wgpu::AddressMode::Repeat;
+				samplerDesc.magFilter = samplerDesc.minFilter = wgpu::FilterMode::Linear;
+				m_StorageLinearSampler = device.CreateSampler(&samplerDesc);
+				samplerDesc.magFilter = samplerDesc.minFilter = wgpu::FilterMode::Nearest;
+				m_StorageNearestSampler = device.CreateSampler(&samplerDesc);
+			}
+			for (const ShaderProperty& property : description.Properties) {
+				const uint32_t binding = k_CustomShaderFirstStorageBinding + property.StorageSlot * 2;
+				const uint64_t resource = property.Type == ShaderPropertyType::StorageTexture || property.Type == ShaderPropertyType::StorageBuffer
+					? ResolveMaterialProperty(values, property).Texture : 0;
+				if (property.Type == ShaderPropertyType::StorageTexture) {
+					StorageTextureFormat format = property.StorageFormat;
+					wgpu::TextureView view = resource != 0 ? ComputeShaders::GetStorageTextureView(resource, &format) : nullptr;
+					if (!view || format != property.StorageFormat) view = ComputeShaders::GetPlaceholderTextureView(property.StorageFormat);
+					if (!view) return nullptr;
+					wgpu::BindGroupEntry& texture = storageEntries.emplace_back();
+					texture.binding = binding;
+					texture.textureView = view;
+					wgpu::BindGroupEntry& sampler = storageEntries.emplace_back();
+					sampler.binding = binding + 1;
+					sampler.sampler = property.StorageFormat == StorageTextureFormat::Rgba16Float ? m_StorageLinearSampler : m_StorageNearestSampler;
+					storageKeys.push_back(view.Get());
+				}
+				else if (property.Type == ShaderPropertyType::StorageBuffer) {
+					uint64_t size = 0;
+					uint32_t stride = 0;
+					wgpu::Buffer buffer = resource != 0 ? ComputeShaders::GetStorageBuffer(resource, &size, &stride) : nullptr;
+					if (!buffer || (property.ElementSize != 0 && stride != property.ElementSize)) buffer = ComputeShaders::GetPlaceholderBuffer(&size);
+					if (!buffer) return nullptr;
+					wgpu::BindGroupEntry& entry = storageEntries.emplace_back();
+					entry.binding = binding;
+					entry.buffer = buffer;
+					entry.size = size;
+					storageKeys.push_back(buffer.Get());
+				}
+			}
+		}
+
 		// Keyed by both ids: one material can be drawn through its shader and a fallback in the same frame.
 		const uint64_t key = materialGuid * 0x9E3779B97F4A7C15ull ^ program.Id;
 		GroupEntry& entry = m_Groups[key];
@@ -648,7 +728,8 @@ namespace Funke {
 		const bool rebuild = !entry.Group || !entry.Uniforms || entry.Bytes.size() != m_Scratch.size()
 			|| entry.Views.size() != textureCount || entry.Samplers.size() != textureCount
 			|| !std::equal(entry.Views.begin(), entry.Views.end(), viewKeys.begin())
-			|| !std::equal(entry.Samplers.begin(), entry.Samplers.end(), samplerKeys.begin());
+			|| !std::equal(entry.Samplers.begin(), entry.Samplers.end(), samplerKeys.begin())
+			|| entry.Storage != storageKeys;
 		if (rebuild) {
 			if (!entry.Uniforms || entry.Bytes.size() != m_Scratch.size()) {
 				wgpu::BufferDescriptor bufferDesc{};
@@ -672,6 +753,7 @@ namespace Funke {
 				entries[3 + i * 2].binding = k_CustomShaderFirstTextureBinding + i * 2 + 1;
 				entries[3 + i * 2].sampler = samplers[i];
 			}
+			entries.insert(entries.end(), storageEntries.begin(), storageEntries.end());
 			wgpu::BindGroupDescriptor desc{};
 			desc.layout = layout;
 			desc.entryCount = entries.size();
@@ -681,6 +763,7 @@ namespace Funke {
 			entry.Group = entry.Uniforms ? device.CreateBindGroup(&desc) : nullptr;
 			entry.Views.assign(viewKeys.begin(), viewKeys.begin() + textureCount);
 			entry.Samplers.assign(samplerKeys.begin(), samplerKeys.begin() + textureCount);
+			entry.Storage = std::move(storageKeys);
 		}
 		if (entry.Uniforms && entry.Bytes != m_Scratch) {
 			WebGPUBackend::GetQueue().WriteBuffer(entry.Uniforms, 0, m_Scratch.data(), m_Scratch.size());

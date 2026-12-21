@@ -4,6 +4,7 @@
 #include "Components/Graphics/DirectionalLightComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Core/Application.hpp"
+#include "Core/Time.hpp"
 #include "Core/Window.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/Material.hpp"
@@ -11,16 +12,12 @@
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/Renderer3D.hpp"
 #include "Scene/Scene.hpp"
-#include "Serialization/Path.hpp"
-#include "Gui/ThumbnailCache.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
 
-#include <imgui.h>
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
-#include <filesystem>
 
 namespace Funke {
 
@@ -29,7 +26,7 @@ namespace Funke {
 		constexpr size_t k_MaxEntries = 64;
 		constexpr uint64_t k_StampCheckIntervalFrames = 60;
 
-		uint64_t CurrentFrame() { return static_cast<uint64_t>(ImGui::GetFrameCount()); }
+		uint64_t CurrentFrame() { return static_cast<uint64_t>(Time::GetFrameCount()); }
 
 		bool FrameModel(const MeshAsset& asset, Transform3DComponent& transform, Camera3DView& view) {
 			const glm::dvec3 boundsMin(asset.BoundsMin), boundsMax(asset.BoundsMax);
@@ -62,7 +59,7 @@ namespace Funke {
 		}
 	}
 
-	AssetPreview3DCache::AssetPreview3DCache() = default;
+	AssetPreview3DCache::AssetPreview3DCache(ThumbnailOutput output) : m_Output(output) {}
 	AssetPreview3DCache::~AssetPreview3DCache() { Clear(); }
 
 	uint64_t AssetPreview3DCache::GetThumbnail(const std::string& absolutePath) {
@@ -79,7 +76,7 @@ namespace Funke {
 			m_ReloadModels |= entry.NeedsRender;
 		}
 		if (entry.NeedsRender) m_Requests.push_back(absolutePath);
-		return entry.Preview.GetColorTextureBackendId();
+		return entry.Preview.Id();
 	}
 
 	void AssetPreview3DCache::Update() {
@@ -91,12 +88,13 @@ namespace Funke {
 		}
 		EnforceCapacity();
 		if (m_ReloadModels) {
+			MaterialLibrary::ReloadChangedFromDisk();
 			// Imported images and external glTF buffers are owned by MeshLibrary, not TextureManager.
 			MeshLibrary::ReloadChangedFromDisk();
 			m_ReloadModels = false;
 		}
 		if (m_Renderer && CurrentFrame() % k_StampCheckIntervalFrames == 0) m_Renderer->PurgeUnusedMeshes();
-		// Render before tiles submit their texture views to ImGui, at most one requested asset per frame.
+		// Render at most one requested asset per frame before the tiles draw.
 		for (const std::string& path : m_Requests) {
 			auto it = m_Entries.find(path);
 			if (it == m_Entries.end() || !it->second.NeedsRender) continue;
@@ -111,14 +109,14 @@ namespace Funke {
 		entry.Stamp = FileStamp::Read(path);
 		entry.LastStampCheckFrame = CurrentFrame();
 		const uint64_t guid = AssetRegistry::GetGUID(path);
-		const bool isModel = ThumbnailCache::GetAssetType(Path::ToUtf8(Path::FromUtf8(path).extension())) == AssetType::Mesh;
+		const bool isModel = AssetRegistry::GetKind(guid) == AssetKind::Mesh;
 		const MeshAsset* model = isModel ? MeshLibrary::Get(guid) : nullptr;
 		const Material* material = isModel ? nullptr : MaterialLibrary::Get(guid);
 		entry.Shader = material ? material->Shader : 0;
 		entry.Dependencies.clear();
 		Application* app = Application::GetInstance();
 		if ((!material && !model) || !app || !app->GetRenderer3D()) {
-			entry.Preview = Framebuffer{};
+			entry.Preview.Clear();
 			return;
 		}
 		auto addDependency = [&](uint64_t asset) {
@@ -142,7 +140,7 @@ namespace Funke {
 			if (material->Shader != 0) {
 				const ShaderDescription* shader = CustomShaderLibrary::GetDescription(material->Shader);
 				if (shader && shader->Target != ShaderTarget::Mesh3D) {
-					entry.Preview = Framebuffer{};
+					entry.Preview.Clear();
 					return;
 				}
 			}
@@ -176,7 +174,7 @@ namespace Funke {
 		view.View = glm::lookAtRH(view.Position, glm::vec3(0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
 		view.Projection = glm::perspectiveRH_ZO(glm::radians(30.0f), 1.0f, 0.1f, 10.0f);
 		if (model && !FrameModel(*model, transform, view)) {
-			entry.Preview = Framebuffer{};
+			entry.Preview.Clear();
 			return;
 		}
 
@@ -216,7 +214,7 @@ namespace Funke {
 		}
 		RenderApi::SetPolygonMode(previousMode);
 		RenderApi::SetClearColor(previousClear);
-		entry.Preview = std::move(target);
+		entry.Preview.Set(std::move(target), m_Output);
 	}
 
 	void AssetPreview3DCache::Invalidate(const std::string& absolutePath) {

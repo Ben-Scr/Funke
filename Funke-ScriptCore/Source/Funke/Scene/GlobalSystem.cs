@@ -8,6 +8,9 @@ public abstract class GlobalSystem
 {
     protected void Print(object? obj, [System.Runtime.CompilerServices.CallerFilePath] string file = "",
         [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => Log.Print(obj, file, line);
+    /// <summary>Interpolated messages are formatted with the invariant culture (<c>0.2</c>, never <c>0,2</c>).</summary>
+    protected void Print(ref LogInterpolatedStringHandler message, [System.Runtime.CompilerServices.CallerFilePath] string file = "",
+        [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) => Log.Info(message.ToStringAndClear(), file, line);
 
     /// <inheritdoc cref="Funke.Entity.Create2D"/>
     protected Entity Create2D(string? name = null, Vector2 localPosition = default, float localRotationDegrees = 0, Entity? parent = null) => Entity.Create2D(name, localPosition, localRotationDegrees, parent);

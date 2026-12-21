@@ -1,4 +1,5 @@
 #include "Gui/AssetBrowser.hpp"
+#include "Video/VideoFile.hpp"
 #include "Gui/ViewportTooltip.hpp"
 #include "Gui/AssetBrowserInternal.hpp"
 #include "Assets/AssetRegistry.hpp"
@@ -43,6 +44,7 @@ namespace Funke {
 			if (ext == ".txt" || ext == ".cfg" || ext == ".ini" ||
 				ext == ".yaml" || ext == ".toml" || ext == ".lua")               return "file_txt";
 			if (ext == ".wav" || ext == ".mp3" || ext == ".ogg" || ext == ".flac") return "file_audio";
+			if (IsVideoFileExtension(ext)) return "file_video";
 			if (ext == ".ttf" || ext == ".otf")                                  return "file_font";
 
 			return nullptr;

@@ -1,0 +1,1 @@
+- Funke.UI drop targets no longer react to plain pointer hover and press like buttons (a node-graph canvas that takes drops kept lighting up); they still light up while a drag is over them. The C++ kit's filled toolbar keys form one row: round at its outer ends, slightly round where keys meet.

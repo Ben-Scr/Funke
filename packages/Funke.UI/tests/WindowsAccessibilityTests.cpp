@@ -43,6 +43,14 @@ int main() {
 	items[1].Actions = 3;
 	assert(PublishAccessibility(&items, window, items));
 	assert(object->accSelect(SELFLAG_TAKEFOCUS, child) == S_OK);
+	// A link inside rich text is a link whose default action activates it.
+	items.push_back({ 3, 11, 0, 7, 10, 130, 60, 20, 0, "docs", "" });
+	assert(PublishAccessibility(&items, window, items));
+	child.lVal = 3;
+	assert(object->get_accRole(child, &value) == S_OK && value.lVal == ROLE_SYSTEM_LINK);
+	assert(object->accDoDefaultAction(child) == S_OK);
+	assert(PollAccessibility(&items, action) && action.Id == 2 && action.Action == 1);
+	assert(PollAccessibility(&items, action) && action.Id == 3 && action.Action == 2);
 	ClearAccessibility(&items);
 	assert(!PollAccessibility(&items, action));
 	assert(object->get_accChildCount(&count) == S_OK && count == 0);

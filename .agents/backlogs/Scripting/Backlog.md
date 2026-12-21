@@ -5,6 +5,9 @@
 ## K2 · Mittel
 
 - <a id="task-edt-045"></a>[EDT-045 – iOS-Exporte ohne C# vom Mono-Runtime befreien](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-045)
+- <a id="task-edt-053"></a>[EDT-053 – `Graph`-Standardkurve als Rampe anlegen und das Tangentenformat dokumentieren](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-053)
+- <a id="task-edt-054"></a>[EDT-054 – Kleine Asymmetrien der C#-API beheben (PlayerPrefs, Winkelumrechnung, Einheit der 2D-Winkelgeschwindigkeit)](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-054)
+- <a id="task-edt-055"></a>[EDT-055 – Zahlen in Script-Logs unabhängig von der Systemsprache formatieren](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-055)
 
 ## K3 · Hoch
 

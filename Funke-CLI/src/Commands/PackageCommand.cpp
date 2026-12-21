@@ -10,6 +10,7 @@
 #include "Packages/PackageRegistryIndex.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectTooling.hpp"
+#include "Project/PackageAutoRebuild.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
@@ -323,6 +324,8 @@ namespace Funke::Cli {
 					built = true;
 					buildSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - buildStarted).count();
 					after = PackageBuild::Plan(*project, configuration, engineSha256);
+					// The editor and Launcher skip an automatic rebuild that already failed for these inputs.
+					PackageAutoRebuild::RecordAttempt(*project, configuration, engineSha256, !buildFailed, buildOutput);
 				}
 				else {
 					after = before;

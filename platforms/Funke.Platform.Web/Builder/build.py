@@ -133,6 +133,11 @@ def _wants_debug_symbols(request: BuildRequest) -> bool:
     return request.option("debugSymbols").lower() in ("1", "true", "yes")
 
 
+def _flag(request: BuildRequest, name: str, default: bool) -> bool:
+    value = request.option(name).lower()
+    return default if not value else value in ("1", "true", "yes")
+
+
 def _drop_stale_pch(build_dir: Path, cache_dir: Path) -> None:
     """Precompiled headers record the sysroot headers' timestamps, which CMake does not track; after
     Emscripten reinstalls its sysroot every PCH would fail with "has been modified"."""
@@ -155,7 +160,10 @@ def describe() -> dict:
         "architectures": ["wasm32"],
         "options": {"emsdk": "path to an emsdk checkout (defaults to $EMSDK or <engine>/vendor/emsdk)",
                     "dotnetSdk": "path to a .NET 11+ SDK with wasm-tools, for C# games (defaults to <engine>/vendor/dotnet11)",
-                    "debugSymbols": "true keeps DWARF debug info for browser debugging (makes the .wasm about 10x larger)"},
+                    "debugSymbols": "true keeps DWARF debug info for browser debugging (makes the .wasm about 10x larger)",
+                    "trimDotnet": "false ships the whole .NET library instead of only the parts the game's assemblies use (C# games)",
+                    "optimizeSize": "true compiles the engine with -Os: a smaller .wasm (about 15%) that runs somewhat slower",
+                    "precompress": "true writes .br/.gz copies of the .NET files for servers that serve precompressed files (C# games)"},
     }
 
 
@@ -278,7 +286,9 @@ def build(request: BuildRequest) -> Path:
     cmake = find_cmake(request.engine_root)
     engine_key = hashlib.sha256(str(request.engine_root.resolve()).encode()).hexdigest()[:10]
     flavor = "managed" if managed else "player"
-    build_dir = platform_cache(*toolchain.key.split("/"), f"{flavor}-{engine_key}-{request.configuration}-{request.modules_key}")
+    optimize_size = _flag(request, "optimizeSize", False)
+    build_dir = platform_cache(*toolchain.key.split("/"), f"{flavor}-{engine_key}-{request.configuration}-{request.modules_key}"
+                               + ("-size" if optimize_size else ""))
     includes = [pkg / "webgpu" / "include", pkg / "webgpu_cpp" / "include"]
     port = pkg / "emdawnwebgpu.port.py"
     # The .NET relink builds the P/Invoke table from the package archives, so no symbol table here.
@@ -296,6 +306,10 @@ def build(request: BuildRequest) -> Path:
         # DWARF makes the wasm 10x larger; function names for stack traces survive without it.
         "-DCMAKE_BUILD_TYPE=" + ("RelWithDebInfo" if _wants_debug_symbols(request) else "Release"),
     ]
+    if optimize_size:
+        # Replaces CMake's -O3 (Release) / -O2 (RelWithDebInfo); measured -16% on dotnet.native.wasm.
+        args += ["-DCMAKE_C_FLAGS_RELEASE=-Os -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELEASE=-Os -DNDEBUG",
+                 "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-Os -g -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-Os -g -DNDEBUG"]
     _drop_stale_pch(build_dir, Path(toolchain.env["EM_CACHE"]) if toolchain.env and toolchain.env.get("EM_CACHE")
                     else emsdk / "upstream" / "emscripten" / "cache")
     if managed:
@@ -364,7 +378,9 @@ def _build_managed(request: BuildRequest, toolchain: CMakeToolchain, cmake: Path
         ld_flags=[f"--use-port={port.as_posix()}", "-lidbfs.js"],
         template_dir=PACKAGE_ROOT / "Template" / "dotnet",
         content_dir=request.content_dir,
-        strip=not _wants_debug_symbols(request))
+        strip=not _wants_debug_symbols(request),
+        trim=_flag(request, "trimDotnet", True),
+        precompress=_flag(request, "precompress", False))
 
     emit_progress(0.95, "Packaging")
     out = request.output_dir / re.sub(r"[^A-Za-z0-9._-]", "_", request.app_name)

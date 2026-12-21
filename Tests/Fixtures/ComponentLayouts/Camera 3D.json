@@ -1,7 +1,7 @@
 {
   "version": 1,
   "dynamic": false,
-  "managedSize": 160,
+  "managedSize": 184,
   "fields": [
     {
       "path": "m_Projection",
@@ -247,6 +247,36 @@
       "path": "m_ViewportHeight",
       "type": "f32",
       "offset": 152,
+      "size": 4
+    },
+    {
+      "path": "EnvironmentLighting",
+      "type": "bool",
+      "offset": 156,
+      "size": 1
+    },
+    {
+      "path": "EnvironmentMap",
+      "type": "u64",
+      "offset": 160,
+      "size": 8
+    },
+    {
+      "path": "EnvironmentIntensity",
+      "type": "f32",
+      "offset": 168,
+      "size": 4
+    },
+    {
+      "path": "EnvironmentRotation",
+      "type": "f32",
+      "offset": 172,
+      "size": 4
+    },
+    {
+      "path": "EnvironmentRefreshInterval",
+      "type": "f32",
+      "offset": 176,
       "size": 4
     }
   ]

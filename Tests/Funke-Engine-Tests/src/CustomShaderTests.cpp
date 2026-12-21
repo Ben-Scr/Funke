@@ -101,6 +101,47 @@ TEST_CASE("Custom shader defaults follow the target when the header leaves them 
 	CHECK(mesh.Description.HasVertexFunction);
 }
 
+TEST_CASE("Mesh3D shaders get the environment lighting helpers and bindings") {
+	const char* body = "fn surface(in: SurfaceInput) -> SurfaceOutput { var out = defaultSurface(in);"
+		" out.emissive = sampleEnvironment(in.worldNormal, 0.5) + environmentIrradiance(in.worldNormal); return out; }\n";
+	const ShaderParseResult mesh = ParseCustomShader(body);
+	REQUIRE_FALSE(mesh.HasErrors());
+	const std::string wgsl = ComposeCustomShader(mesh.Description, body).Wgsl;
+	CHECK(wgsl.find("fn sampleEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32>") != std::string::npos);
+	CHECK(wgsl.find("fn environmentIrradiance(normal: vec3<f32>) -> vec3<f32>") != std::string::npos);
+	CHECK(wgsl.find("@group(0) @binding(7) var fnk_environmentSpecularMap: texture_cube<f32>;") != std::string::npos);
+	CHECK(wgsl.find("@group(0) @binding(10) var<uniform> fnk_environment") != std::string::npos);
+	CHECK(HasError(ParseCustomShader("// @property float sampleEnvironment = 1\n" + std::string(body)), 1));
+
+	const char* sky = "// @target Skybox\nfn surface(in: SurfaceInput) -> SurfaceOutput { var out: SurfaceOutput; out.color = vec3<f32>(1.0); return out; }\n";
+	const ShaderParseResult skybox = ParseCustomShader(sky);
+	REQUIRE_FALSE(skybox.HasErrors());
+	CHECK(ComposeCustomShader(skybox.Description, sky).Wgsl.find("fn sampleEnvironment") == std::string::npos);
+}
+
+TEST_CASE("@sceneInputs needs a blended Mesh3D shader, turns depth writes off and adds the scene helpers") {
+	const char* body = "fn surface(in: SurfaceInput) -> SurfaceOutput { var out = defaultSurface(in); out.emissive = sampleSceneColor(in.screenUV); return out; }\n";
+	const ShaderParseResult water = ParseCustomShader(std::string("// @blend Alpha\n// @depthWrite true\n// @sceneInputs\n") + body);
+	REQUIRE_FALSE(water.HasErrors());
+	CHECK(water.Description.ReadsScene);
+	CHECK_FALSE(water.Description.DepthWrite);
+	const ComposedShader composed = ComposeCustomShader(water.Description, body);
+	CHECK(composed.Wgsl.find("fn sampleSceneColor") != std::string::npos);
+	CHECK(composed.Wgsl.find("fn sampleSceneDepth") != std::string::npos);
+	CHECK(composed.Wgsl.find("fn sceneWorldPosition") != std::string::npos);
+	CHECK(composed.Wgsl.find("@group(2)") != std::string::npos);
+
+	const ShaderParseResult opaque = ParseCustomShader(std::string("// @sceneInputs\n") + body);
+	CHECK(HasError(opaque, 1));
+	CHECK_FALSE(opaque.Description.ReadsScene);
+	const ShaderParseResult sprite = ParseCustomShader(std::string("// @target Sprite2D\n// @sceneInputs\n") + body);
+	CHECK(HasError(sprite, 2));
+
+	const ShaderParseResult plain = ParseCustomShader(std::string("// @blend Alpha\n") + body);
+	CHECK_FALSE(plain.Description.ReadsScene);
+	CHECK(ComposeCustomShader(plain.Description, body).Wgsl.find("@group(2)") == std::string::npos);
+}
+
 TEST_CASE("Custom shader errors carry the line of the offending directive") {
 	const ShaderParseResult result = ParseCustomShader(
 		"// @target Hologram\n"
@@ -146,9 +187,11 @@ TEST_CASE("Custom shader texture budgets identify the offending property and res
 				CHECK(parsed.Diagnostics.front().Message.find("image6") != std::string::npos);
 			}
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, 16, 16).empty() == (count <= 6));
+			// Mesh3D: shadow, point/spot shadow, AO, indirect light and the two environment cubes; comparison and
+			// environment samplers.
 			const uint32_t reservedTextures = target == ShaderTarget::PostProcess ? 4
-				: target == ShaderTarget::Skybox ? 0 : 2;
-			const uint32_t reservedSamplers = target == ShaderTarget::Skybox ? 0 : target == ShaderTarget::Mesh3D ? 1 : 2;
+				: target == ShaderTarget::Skybox ? 0 : target == ShaderTarget::Mesh3D ? 6 : 2;
+			const uint32_t reservedSamplers = target == ShaderTarget::Skybox ? 0 : 2;
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, reservedTextures + 6, reservedSamplers + 6).empty() == (count <= 6));
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, reservedTextures + 5, reservedSamplers + 6).empty() == (count == 0));
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, reservedTextures + 6, reservedSamplers + 5).empty() == (count == 0));

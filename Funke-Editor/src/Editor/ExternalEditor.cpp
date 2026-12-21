@@ -581,7 +581,27 @@ namespace Funke {
 		return fallback;
 	}
 
+	std::filesystem::path ExternalEditorDetail::EngineSourceRoot() {
+		// In a development checkout the editor is under bin/<configuration>/<target>.
+		const auto root = Path::FromUtf8(Path::ExecutableDir()).lexically_normal();
+		auto dir = root;
+		std::error_code ec;
+		for (int i = 0; i < 5 && !dir.empty(); ++i, dir = dir.parent_path()) {
+			if (std::filesystem::is_directory(dir / "Funke-Engine/src", ec)) return dir;
+		}
+		return {};
+	}
+
 	std::string ExternalEditorDetail::ResolveProjectContext(const FunkeProject* project, const std::string& filePath) {
+		const auto root = EngineSourceRoot();
+		if (!root.empty()) {
+			const auto relative = Path::FromUtf8(filePath).lexically_relative(root);
+			if (!relative.empty() && (*relative.begin() == "Funke-Engine" || *relative.begin() == "Funke-Editor"
+				|| *relative.begin() == "Funke-UIEditor" || *relative.begin() == "Funke-Tooling" || *relative.begin() == "packages")) {
+				std::error_code ec;
+				return std::filesystem::is_regular_file(root / "Funke.sln", ec) ? Path::ToUtf8(root / "Funke.sln") : "";
+			}
+		}
 		if (!project) return "";
 
 		std::string ext = Path::FromUtf8(filePath).extension().string();
@@ -893,6 +913,7 @@ namespace Funke {
 		std::string projectFolder;
 		FunkeProject* project = ProjectManager::GetCurrentProject();
 		if (project) projectFolder = project->RootDirectory;
+		if (Path::FromUtf8(slnPath).filename() == "Funke.sln") projectFolder = Path::ToUtf8(Path::FromUtf8(slnPath).parent_path());
 
 		FNK_CORE_INFO_TAG("ExternalEditor", "Opening '{}' with {} (sln: {})",
 			absPath, editor.DisplayName, slnPath.empty() ? "none" : slnPath);
@@ -966,6 +987,7 @@ namespace Funke {
 					}
 					else {
 						cmd = "\"" + devenvPath + "\" /edit \"" + file + "\"";
+						if (lineNum > 0) cmd += " /command \"Edit.GoTo " + std::to_string(lineNum) + "\"";
 						FNK_CORE_WARN_TAG("ExternalEditor",
 							"No .sln context — falling back to devenv /edit '{}'", file);
 					}

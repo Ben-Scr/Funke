@@ -105,6 +105,24 @@ namespace Funke::EditorRuntime {
 		const ImU32 tint = IM_COL32(255, 255, 255, static_cast<int>(alpha * 255.0f + 0.5f));
 		dl->AddImage(static_cast<ImTextureID>(static_cast<intptr_t>(m_Texture.GetHandle())),
 			a, b, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), tint);
+
+		if (m_Status.empty()) return;
+		const ImVec2 textSize = ImGui::CalcTextSize(m_Status.c_str());
+		const float lineHeight = ImGui::GetTextLineHeight();
+		const ImVec2 textPos(center.x - textSize.x * 0.5f, b.y + lineHeight * 1.5f);
+		dl->AddText(textPos, ImGui::GetColorU32(ImGuiCol_Text, alpha), m_Status.c_str());
+		if (m_StatusProgress < 0.0f) return;
+		const float barWidth = std::max(textSize.x, drawW * 0.6f);
+		const ImVec2 barMin(center.x - barWidth * 0.5f, textPos.y + lineHeight * 1.5f);
+		const ImVec2 barMax(barMin.x + barWidth, barMin.y + lineHeight * 0.35f);
+		dl->AddRectFilled(barMin, barMax, ImGui::GetColorU32(ImGuiCol_FrameBg, alpha), lineHeight);
+		dl->AddRectFilled(barMin, ImVec2(barMin.x + barWidth * std::clamp(m_StatusProgress, 0.0f, 1.0f), barMax.y),
+			ImGui::GetColorU32(ImGuiCol_PlotHistogram, alpha), lineHeight);
+	}
+
+	void SplashScreen::SetStatus(std::string text, float progress) {
+		m_Status = std::move(text);
+		m_StatusProgress = progress;
 	}
 
 	void SplashScreen::Shutdown() {

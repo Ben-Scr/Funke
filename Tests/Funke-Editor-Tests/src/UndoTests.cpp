@@ -6,6 +6,7 @@
 
 #include "Undo/UndoStack.hpp"
 #include "Undo/AssetFileHistory.hpp"
+#include "Gui/StringTableDocument.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Serialization/File.hpp"
@@ -751,6 +752,26 @@ namespace {
 			AssetRegistry::ForgetAssetPathIncremental(Path::ToUtf8(path));
 		}
 	};
+}
+
+TEST_CASE("String table creation restores its registered identity on redo") {
+	AssetHistoryFixture f;
+	StringTableDocument table;
+	REQUIRE(table.Create(f.Assets / "Localization", "de", "Deutsch"));
+	REQUIRE(table.Set("menu.play", "Spielen"));
+	REQUIRE(table.Save(f.History));
+	const auto path = Path::ToUtf8(table.Path());
+	REQUIRE(std::filesystem::exists(f.Meta(table.Path())));
+	const auto id = AssetRegistry::GetOrCreateAssetUUID(path);
+	REQUIRE(id != 0);
+	for (int i = 0; i < 2; ++i) {
+		REQUIRE(f.History.Undo() == "Edit String Table");
+		CHECK_FALSE(std::filesystem::exists(table.Path()));
+		CHECK_FALSE(std::filesystem::exists(f.Meta(table.Path())));
+		REQUIRE(f.History.Redo() == "Edit String Table");
+		CHECK(std::filesystem::path(AssetRegistry::ResolvePath(id)) == table.Path());
+		CHECK(File::ReadAllText(path).find("Spielen") != std::string::npos);
+	}
 }
 
 TEST_CASE("Asset history: rename restores exact metadata and registry identity on repeated undo redo") {

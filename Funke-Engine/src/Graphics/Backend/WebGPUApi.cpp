@@ -4,11 +4,14 @@
 #include "Core/Application.hpp"
 #include "Core/Engine.hpp"
 #include "Core/Log.hpp"
+#include "Core/PlatformDetection.hpp"
 #include "Graphics/Backend/PipelineDiskCache.hpp"
 #include "Graphics/Backend/WebGPUSurfaceSource.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
+#include "Graphics/ComputeShader.hpp"
 #include "Graphics/Framebuffer.hpp"
 #include "Graphics/GameViews.hpp"
+#include "Graphics/CameraTextures.hpp"
 #include "Graphics/GLInitSpecifications.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Profiling/Profiler.hpp"
@@ -213,7 +216,13 @@ namespace Funke {
 			config.format      = g_SurfaceFormat;
 			config.usage       = wgpu::TextureUsage::RenderAttachment;
 			// CopySrc lets ScreenCapture read the finished frame (screenshot command, --screenshot-at).
+#if defined(FNK_PLATFORM_WEB)
+			// Browsers accept CopySrc on canvas textures, but emdawnwebgpu reports no usages; without it UI glass and
+			// filters read a blank backdrop.
+			g_SurfaceCopySrc = true;
+#else
 			g_SurfaceCopySrc = (caps.usages & wgpu::TextureUsage::CopySrc) != wgpu::TextureUsage::None;
+#endif
 			if (g_SurfaceCopySrc) config.usage |= wgpu::TextureUsage::CopySrc;
 			config.width       = width;
 			config.height      = height;
@@ -259,6 +268,8 @@ namespace Funke {
 			wgpu::PresentMode        PresentMode = wgpu::PresentMode::Fifo;
 			wgpu::CompositeAlphaMode AlphaMode   = wgpu::CompositeAlphaMode::Opaque;
 			bool                     HasCurrent  = false;
+			// Copies of the presented frame: glass reads what is drawn so far, captures read the result.
+			bool                     CopySrc     = false;
 			SDL_Window*              Window      = nullptr;
 		};
 
@@ -287,6 +298,8 @@ namespace Funke {
 				config.device          = g_Device;
 				config.format          = g_SurfaceFormat;
 				config.usage           = wgpu::TextureUsage::RenderAttachment;
+				vs->CopySrc = (caps.usages & wgpu::TextureUsage::CopySrc) != wgpu::TextureUsage::None;
+				if (vs->CopySrc) config.usage |= wgpu::TextureUsage::CopySrc;
 				config.width           = width;
 				config.height          = height;
 				config.presentMode     = vs->PresentMode;
@@ -406,6 +419,10 @@ namespace Funke {
 
 		wgpu::TextureFormat GetViewportSurfaceFormat() { return g_SurfaceFormat; }
 
+		wgpu::Texture GetViewportSurfaceCopyTexture(ViewportSurface* vs) {
+			return vs && vs->HasCurrent && vs->CopySrc ? vs->CurrentTexture : nullptr;
+		}
+
 		wgpu::Instance GetInstance() { return g_Instance; }
 	}
 
@@ -424,8 +441,10 @@ namespace Funke {
 
 		g_Frame = FrameState{};
 		// Standalone post-processing can compile shaders without either scene renderer owning their lifetime.
+		CameraTextures::Shutdown();
 		GameViews::Shutdown();
 		CustomShaderLibrary::Clear();
+		ComputeShaders::Shutdown();
 		Framebuffer::ReleaseAllBackendResources();
 		Texture2D::ReleaseMipGenResources();
 		if (g_Surface) g_Surface.Unconfigure();
@@ -616,6 +635,7 @@ namespace Funke {
 		g_CurrentTarget.Width       = lookup.Width;
 		g_CurrentTarget.Height      = lookup.Height;
 		g_CurrentTarget.SampleCount = lookup.SampleCount;
+		g_CurrentTarget.ColorTexture = lookup.ColorTexture;
 	}
 
 	void RenderApi::BindDefaultFramebuffer() {

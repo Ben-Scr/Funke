@@ -40,7 +40,8 @@ def make_sdk(sdk: Path, *, native: bool = False, platform: str = "windows") -> N
 def make_bundle(bundle: Path, *, native: bool = False, platform: str = "windows") -> None:
     make_sdk(bundle / "EngineSDK", native=native, platform=platform)
     suffix = ".exe" if platform == "windows" else ""
-    for name in (f"Funke-Launcher{suffix}", f"Funke-Editor{suffix}", f"funke{suffix}",
+    for name in (f"Funke-Launcher{suffix}", f"Funke-Launcher-Legacy{suffix}", sdk_manifest.LAUNCHER_UI[platform],
+                 f"Funke-Editor{suffix}", f"funke{suffix}",
                  *sdk_manifest.PLATFORMS[platform], *sdk_manifest.SCRIPT_CORE_FILES,
                  f"Funke-PackageTool{suffix}", "Funke-PackageTool.dll", "Funke-PackageTool.deps.json",
                  "Funke-PackageTool.runtimeconfig.json"):

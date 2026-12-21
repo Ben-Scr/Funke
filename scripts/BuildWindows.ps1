@@ -114,10 +114,13 @@ function Invoke-NativeBuild {
         Engine = "Funke-Engine\Funke-Engine.vcxproj"
         Editor = "Funke-Editor\Funke-Editor.vcxproj"
         Runtime = "Funke-Runtime\Funke-Runtime.vcxproj"
+        LegacyLauncher = "Funke-Launcher\Funke-Launcher-Legacy.vcxproj"
         Launcher = "Funke-Launcher\Funke-Launcher.vcxproj"
         CLI = "Funke-CLI\Funke-CLI.vcxproj"
     }
 
+    # Direct project builds do not follow solution-only dependencies.
+    if ($BuildTargets -contains "Launcher") { $BuildTargets = @("LegacyLauncher") + $BuildTargets }
     foreach ($target in $BuildTargets) {
         $projectPath = Join-Path $repoRoot $projectMap[$target]
         Write-Host "[BuildWindows] MSBuild $BuildConfiguration $target"
@@ -364,7 +367,7 @@ function Invoke-AuthenticodeSigning {
     $signTool = Get-WindowsSdkTool "signtool.exe"
     $files = @(Get-ChildItem -LiteralPath $PublishDirectory -Recurse -File |
         Where-Object {
-            $_.Name -match '^(Funke-.*\.(exe|dll)|funke\.exe)$' -and
+            $_.Name -match '^(Funke-.*\.(exe|dll)|funke\.exe|Pkg\.Funke\.UI\.Native\.dll)$' -and
             $_.Extension -in @('.exe', '.dll')
         })
     if ($files.Count -eq 0) {
@@ -403,6 +406,8 @@ function Get-RequiredPrivateSymbolPaths {
         "bin\Release-windows-x86_64\Funke-Engine\Funke-Engine.pdb",
         "bin\Release-windows-x86_64\Funke-Editor\Funke-Editor.pdb",
         "bin\Release-windows-x86_64\Funke-Launcher\Funke-Launcher.pdb",
+        "bin\Release-windows-x86_64\Funke-Launcher\Funke-Launcher-Legacy.pdb",
+        "bin\Release-windows-x86_64\Pkg.Funke.UI.Native\Pkg.Funke.UI.Native.pdb",
         "bin\Release-windows-x86_64\Funke-Runtime\Funke-Runtime.pdb",
         "bin\Release-windows-x86_64\Funke-CLI\funke.pdb",
         "bin\Release-windows-x86_64\Funke-ScriptCore\Funke-ScriptCore.pdb",
@@ -463,7 +468,7 @@ function New-PrivateSymbolsArchive {
         # Path.GetRelativePath is unavailable in Windows PowerShell 5.1 (.NET Framework).
         $publishRoot = [System.IO.Path]::GetFullPath($PublishDirectory).TrimEnd('\') + '\'
         $binaries = @(Get-ChildItem -LiteralPath $PublishDirectory -Recurse -File |
-            Where-Object { $_.Name -match '^(Funke-.*\.(exe|dll)|funke\.exe)$' } |
+            Where-Object { $_.Name -match '^(Funke-.*\.(exe|dll)|funke\.exe|Pkg\.Funke\.UI\.Native\.dll)$' } |
             ForEach-Object {
                 [ordered]@{
                     path = $_.FullName.Substring($publishRoot.Length).Replace('\', '/')

@@ -28,6 +28,8 @@ namespace Funke {
 			uint32_t Width  = 0;
 			uint32_t Height = 0;
 			uint32_t SampleCount = 1;
+			// Copyable color texture of an offscreen target; null for the swap chain and multisampled targets.
+			wgpu::Texture ColorTexture;
 		};
 
 		extern bool g_Initialized;

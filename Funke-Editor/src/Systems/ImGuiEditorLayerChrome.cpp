@@ -1,7 +1,10 @@
 #include <pch.hpp>
 #include "Systems/ImGuiEditorLayer.hpp"
+#include "Editor/PackageAutoRebuildTask.hpp"
 #include "Gui/ImGuiDialog.hpp"
 #include "Gui/EditorShortcuts.hpp"
+#include "Gui/EditorDockLayout.hpp"
+#include "Core/FileDrop.hpp"
 
 #include <imgui.h>
 
@@ -563,12 +566,21 @@ namespace Funke {
 		// return early (the editor UI also can't build yet — no active scene, the
 		// check below would bail anyway).
 		if (m_Splash.IsActive()) {
-			Application::RequestStartupLoad();
+			// Stale packages are rebuilt first: the scene deserializes their components.
+			if (PackageAutoRebuildTask::HoldsStartup()) {
+				m_Splash.SetStatus(PackageAutoRebuildTask::GetStatusText(), PackageAutoRebuildTask::GetProgress());
+			}
+			else {
+				m_Splash.SetStatus({});
+				Application::RequestStartupLoad();
+			}
 			m_Splash.Render(app, Application::IsStartupLoadComplete());
 			if (m_Splash.IsCovering()) {
 				return;
 			}
 		}
+		PackageAutoRebuildTask::HoldsStartup();
+		PackageAutoRebuildTask::DrawFailureWindow();
 
 		if (Application::IsQuitRequested()) {
 			if (m_SceneOpenOperation != 0) SceneManager::CancelSceneLoad(m_SceneOpenOperation);
@@ -1028,7 +1040,10 @@ namespace Funke {
 			auto* app = Application::GetInstance();
 			if (app) {
 				auto drops = app->TakePendingFileDrops();
-				if (!drops.empty() && m_AssetBrowserInitialized && m_BuildState == 0 && m_ReserializeState == 0) {
+				// A drop on the Game View during Play belongs to the game (its UI may take files), not the project.
+				const FileDrop::Drop* latest = FileDrop::Find(FileDrop::GetLatestSerial());
+				const bool forGame = Application::GetIsPlaying() && latest && latest->InsideGame;
+				if (!drops.empty() && !forGame && m_AssetBrowserInitialized && m_BuildState == 0 && m_ReserializeState == 0) {
 					m_AssetBrowser.OnExternalFileDrop(drops);
 				}
 			}
@@ -1290,6 +1305,7 @@ namespace Funke {
 
 		ImGui::BeginDisabled(m_BuildState > 0 || m_ReserializeState > 0);
 
+		EditorDockLayout::BeginPanels();
 		// Hierarchy navigation can destroy the prefab scene, so resolve the panel context afterwards.
 		RenderEntitiesPanel();
 		// Inspector/editor view target the prefab-edit scene when active; Game View always uses the real active scene.
@@ -1423,6 +1439,8 @@ namespace Funke {
 
 		ImGui::End(); // Close dockspace opened in RenderDockspaceRoot.
 		EditorRuntime::RenderBuildProgressOverlay();
+		// Before explicit focus requests, which should still win on a reappearing frame.
+		EditorDockLayout::EndPanels();
 		ApplyPanelFocusRequest();
 	}
 }

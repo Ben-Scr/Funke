@@ -1,0 +1,1 @@
+- The C++ UI editor's Liquid theme drops its coloured gradient backdrop: glass panels and controls sit on the editor's plain dark background. Category rows in the Add Component popup expand on click again (the popup's outside-click catcher closed it on every press inside).
