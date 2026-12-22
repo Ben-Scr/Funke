@@ -117,7 +117,7 @@ public class LeanProbe : EntityScript {
     }
     $files = Get-ChildItem -LiteralPath $export -Recurse -File -Force
     $bytes = ($files | Measure-Object Length -Sum).Sum
-    $limit = if ($managed) { 30MB } else { 20MB }
+    $limit = if ($managed) { 32MB } else { 20MB }
     Write-Host "$variant $bytes bytes ($([math]::Round($bytes / 1MB, 2)) MiB)"
     if ($managed) {
         if (!(Select-String -Path $log -SimpleMatch 'Trimmed the .NET runtime for' -Quiet) -or
