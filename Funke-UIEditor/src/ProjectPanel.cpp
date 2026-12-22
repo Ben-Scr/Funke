@@ -1,7 +1,17 @@
 // Project panel: the project's Assets folder as a folder tree and a tile grid (breadcrumbs, search and zoom come with
 // the kit's AssetGrid). It rescans when the shown folder changes on disk; a double-clicked scene opens in the editor.
+#include <chrono>
+#include "DevTools/RunAutomation.hpp"
+#include "Serialization/FileWatcher.hpp"
+#include "Serialization/PrefabTemplateCache.hpp"
+#include "Graphics/SkyAmbient.hpp"
+#include "Graphics/TextureManager.hpp"
+#include "Graphics/Text/FontManager.hpp"
+#include "Audio/AudioManager.hpp"
 #include "Graphics/SpriteUVResolver.hpp"
 #include "Panels.hpp"
+#include "PanelInput.hpp"
+#include "Core/MouseButton.hpp"
 #include "AssetPlacement.hpp"
 #include "Preferences.hpp"
 #include "PrefabDrop.hpp"
@@ -20,10 +30,14 @@
 #include "Graphics/Material.hpp"
 #include "Graphics/MeshAsset.hpp"
 #include "Gui/AssetPreview3DCache.hpp"
+#include "Gui/AsyncTexturePreview.hpp"
 #include "Gui/PrefabThumbnailCache.hpp"
+#include "Video/VideoFile.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Project/ProjectTooling.hpp"
+#include "Localization/GameLocalization.hpp"
+#include "Scene/SceneManager.hpp"
 #include "Scripting/DataAssetManager.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
 #include "Scripting/ScriptEngine.hpp"
@@ -37,13 +51,20 @@
 #include "Serialization/SceneSerializerStorage.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <regex>
 #include <system_error>
+#include <thread>
 #include <unordered_set>
+#include <utility>
 
-#ifdef _WIN32
+#include "Editor/NativeFileDrag.hpp"
+#ifdef FNK_PLATFORM_MACOS
+#include "Gui/MacFileDrag.hpp"
+#elif defined(_WIN32)
 #include <windows.h>
 #include <shellapi.h>
 #pragma comment(lib, "shell32.lib")
@@ -92,10 +113,21 @@ namespace Funke::UIEditor {
 
 		class ProjectPanel final : public Panel {
 		public:
+			~ProjectPanel() override { StopSearch(); }
+
 			explicit ProjectPanel(ShellHost& host) : Panel(host), m_Grid(k_AssetsFirst) {
 				m_Grid.DragGroup = k_AssetDragGroup;
 				m_Grid.Changed = [this] { m_Host.Invalidate(); };
-				m_Grid.PathChanged = [this](const std::string& path) { m_Host.Context().SelectAsset({}); ShowFolder(path); };
+				m_Grid.PathChanged = [this](const std::string& path) {
+					m_Host.Context().SelectAsset({});
+					EndSearch();
+					ShowFolder(path);
+				};
+				m_Grid.SearchChanged = [this](const std::string& search) {
+					if (m_EndingSearch) return;
+					if (search.empty()) { StopSearch(); ListFolder(m_Grid.Path()); }
+					else StartSearch();
+				};
 				m_Grid.SelectionChanged = [this] {
 					// Drags and reference reveals must leave the Inspector's drop target intact.
 					if (m_Restoring || m_Grid.DraggedItem() >= 0) return;
@@ -125,8 +157,7 @@ namespace Funke::UIEditor {
 					m_Host.Context().SetDraggedAsset({});
 					m_DragPaths.clear();
 				};
-				// The editor's Project panel: search across the top, breadcrumbs with zoom and refresh below it, 80 px tiles
-				// with one-line names. Measured at 125 %.
+				// Search and folder trail above the tiles, zoom and refresh in the footer.
 				m_Grid.EditorLayout = true;
 				m_Grid.TileSize = 80;
 				m_Grid.MinTile = 48;
@@ -135,7 +166,7 @@ namespace Funke::UIEditor {
 				m_Grid.TreeWidth = 170;
 				m_Grid.FontSize = 14;
 				m_Grid.HeaderHeight = 42;
-				m_Grid.RefreshRequested = [this] { RefreshProject(); m_Host.ShowStatus("Project folders scanned"); };
+				m_Grid.RefreshRequested = [this] { m_FileTiles.clear(); RefreshProject(); m_Host.ShowStatus("Project folders scanned"); };
 				m_Grid.EmptyContextMenu = [this](float x, float y) { OpenFolderMenu(x, y); };
 				m_Grid.Folders().NodeContextMenu = [this](const std::string& key, float x, float y) { OpenTreeMenu(key, x, y); };
 			}
@@ -160,7 +191,24 @@ namespace Funke::UIEditor {
 				const Key internal = document.GetDrag().Target;
 				const bool entityDrag = m_Host.DraggedEntity.Source != 0;
 				const auto& path = m_Grid.Path();
+				const bool showExtensions = Preferences::Get().ShowFileExtensions;
 				for (Widget& w : tree.MutableNodes().subspan(start)) {
+					if (m_ClipboardCut) {
+						const int index = m_Grid.ItemOfKey(w.Parent);
+						if (index >= 0 && std::find(m_Clipboard.begin(), m_Clipboard.end(), ToDisk(m_Grid.Items[size_t(index)].Path)) != m_Clipboard.end())
+							// A picture is tinted by its background color.
+							(w.Type == Kind::Image ? w.Background : w.Foreground) = Kit::Fade(w.Type == Kind::Image ? 0xffffffff : w.Foreground, 0x70);
+					}
+					// Only shorten the visible label. Search, drag, accessibility and file actions need the full name.
+					if (!showExtensions && w.Type == Kind::Text) {
+						const int index = m_Grid.ItemOfKey(w.Parent);
+						if (index >= 0 && !m_Slices.contains(index)) {
+							const auto& tile = m_Grid.Items[size_t(index)];
+							const auto dot = tile.Name.rfind('.');
+							if (!tile.Folder && dot != std::string::npos && dot > 0 && w.TextLength == tile.Name.size())
+								w.TextLength = uint32_t(dot);
+						}
+					}
 					if ((hovered == k_Column || internal == k_Column) && w.Id == m_Grid.BackgroundKey()) {
 						w.Background = (m_Host.Palette().Accent & 0xffffff00u) | 0x22;
 						w.BorderColor = m_Host.Palette().Accent;
@@ -267,16 +315,80 @@ namespace Funke::UIEditor {
 				return m_Grid.HandleEvent(document, e);
 			}
 
-			void HandleKeys(Document& document, const Kit::Keys& keys) override { m_Grid.HandleKeys(document, keys); }
+			void HandleKeys(Document& document, const Kit::Keys& keys) override {
+				if (m_ClipboardCut && keys.WasPressed(Kit::KeyCode::Escape)) {
+					m_Clipboard.clear();
+					m_ClipboardCut = false;
+					m_Host.Invalidate();
+				}
+#ifdef FNK_PLATFORM_MACOS
+				const bool up = keys.Ctrl() && keys.WasPressed(Kit::KeyCode::Up);
+#else
+				const bool up = !keys.Ctrl() && !keys.Shift() && !keys.Alt() && keys.WasPressed(Kit::KeyCode::Backspace);
+#endif
+				if (up && m_Focused && !document.FocusedField() && m_Host.IsPanelShown("Project")) {
+					NavigateUp();
+					return;
+				}
+				m_Grid.HandleKeys(document, keys);
+			}
+
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
+			void DragToDesktop(Document& document) {
+				if (m_DragPaths.empty() || !document.GetDrag().Source) return;
+				// Scripted input moves no real cursor. The one on screen belongs to whoever uses the computer.
+				if (RunAutomation::IsAutomatedRun()) return;
+#ifdef FNK_PLATFORM_MACOS
+				if (!MacFileDrag::IsLeftMouseButtonDown() || MacFileDrag::IsCursorOverOwnWindow()) return;
+#else
+				if (!(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return;
+				POINT point{};
+				if (!GetCursorPos(&point)) return;
+				DWORD process = 0;
+				HWND target = WindowFromPoint(point);
+				if (!target || !GetWindowThreadProcessId(target, &process) || process == GetCurrentProcessId()) return;
+#endif
+
+				// The grid already crossed its drag threshold. Hand off once, keeping in-editor
+				// drops (including other editor windows) independent of the native drag session.
+				std::vector<std::string> files;
+				for (const auto& path : m_DragPaths) files.push_back(Path::ToUtf8(ToDisk(path)));
+				document.CancelDrag();
+				m_DragPaths.clear();
+				m_Host.Context().SetDraggedAsset({});
+#ifdef FNK_PLATFORM_MACOS
+				std::vector<std::string> absolute;
+				for (const auto& file : NativeFileDrag::ResolveExistingDragPaths(files)) absolute.push_back(Path::ToUtf8(file));
+				if (!absolute.empty() && !MacFileDrag::Begin(absolute))
+					FNK_CORE_WARN_TAG("Project", "Could not start native file drag");
+#else
+				if (GetCapture()) ReleaseCapture();
+				NativeFileDrag::StartNativeFileDrag(files);
+#endif
+				m_Host.Invalidate();
+			}
+#endif
 
 			void Update(Document& document, float dt) override {
 				m_Grid.Update(document, dt);
-				if (m_Grid.DraggedItem() >= 0) return;
+				if (PanelInput::GetMouseDown(MouseButton::Left) || PanelInput::GetMouseDown(MouseButton::Right)) {
+					float x = -1, y = -1;
+					UI::Rect area;
+					m_Focused = document.GetPointer(x, y) && document.GetBounds(k_Column, area) && area.Contains(x, y);
+				}
+				if (m_Grid.DraggedItem() >= 0) {
+#if defined(FNK_PLATFORM_WINDOWS) || defined(FNK_PLATFORM_MACOS)
+					DragToDesktop(document);
+#endif
+					return;
+				}
+				WatchAssets();
 				if (!m_Host.IsPanelShown("Project")) return;
-				if (m_SliceEpoch != GetSpriteSliceEpoch() && m_Scanned) ShowFolder(m_Grid.Path());
-				UpdatePreviews();
+				PumpSearch();
+				if (m_SliceEpoch != GetSpriteSliceEpoch() && m_Scanned) ListFolder(m_Grid.Path());
+				UpdatePreviews(m_Poll <= dt);
 				// Tiles get icons made for their size: the zoom slider makes them again.
-				if (m_Scanned && TileArt() != m_TileArt) ShowFolder(m_Grid.Path());
+				if (m_Scanned && TileArt() != m_TileArt) ListFolder(m_Grid.Path());
 				// Cheap watch: the shown folder's modification time, twice a second, while the panel is visible.
 				m_Poll -= dt;
 				if (m_Poll > 0 || !m_Scanned) return;
@@ -290,7 +402,7 @@ namespace Funke::UIEditor {
 				m_Grid.Apply(palette);
 				m_Grid.SearchIcon = EditorIcons::Get("search", m_Grid.FontSize + 1, Kit::Icons::Search);
 				m_Grid.RefreshIcon = EditorIcons::Get("reset", m_Grid.FontSize + 1, Kit::Icons::Refresh);
-				if (m_Scanned) { ScanFolders(); ShowFolder(m_Grid.Path()); }
+				if (m_Scanned) { ScanFolders(); ListFolder(m_Grid.Path()); }
 			}
 
 			void ListParts(std::vector<std::pair<std::string, Key>>& parts) override {
@@ -299,6 +411,9 @@ namespace Funke::UIEditor {
 				parts.emplace_back("project.zoom", m_Grid.ZoomKey());
 				parts.emplace_back("project.refresh", m_Grid.RefreshKey());
 				parts.emplace_back("project.back", m_Grid.BackKey());
+				int segment = 0;
+				for (char c : m_Grid.Path()) if (c == '/' && ++segment < 64)
+					parts.emplace_back("project.arrow:" + std::to_string(segment), m_Grid.CrumbArrowKey(segment));
 				parts.emplace_back("project.body", m_Grid.BackgroundKey());
 				for (size_t i = 0; i < m_Grid.VisibleCount(); ++i) {
 					const int item = m_Grid.VisibleItem(i);
@@ -343,11 +458,21 @@ namespace Funke::UIEditor {
 					return true;
 				}
 				if (command == "project.copy") { CopySelection(); return true; }
+				if (command == "project.cut") { CopySelection(true); return true; }
 				if (command == "project.paste") { if (!m_Clipboard.empty()) PasteAssets(); return true; }
+				if (command == "project.importprefab" && m_Grid.Selection().size() == 1 && EngineModules::IsActive(EngineModule::ThreeD)) {
+					const auto model = ToDisk(m_Grid.Items.at(m_Grid.Selection().front()).Path);
+					if (model.extension() != ".gltf" && model.extension() != ".glb") return false;
+					ImportPrefab(model);
+					return true;
+				}
 				if (command == "project.duplicate") { if (!m_Grid.Selection().empty()) Duplicate(m_Grid.Selection().front()); return true; }
 				if (command == "project.refresh") { RefreshProject(); return true; }
 				if (command.starts_with("project.open ")) { const std::string path(command.substr(13)); Navigate(path); return true; }
+				if (command == "project.up") { NavigateUp(); return true; }
 				if (command == "project.newfolder") { CreateFolder(); return true; }
+				if (command == "project.search") { m_Grid.SetSearch({}); return true; }
+				if (command.starts_with("project.search ")) { m_Grid.SetSearch(command.substr(15)); return true; }
 				// Test hooks: the empty-space and item menus at the grid's top left.
 				if (command == "project.menu" || command == "project.itemmenu") {
 					Rect b;
@@ -358,11 +483,13 @@ namespace Funke::UIEditor {
 				}
 				// Opens the folder holding a file (absolute, or under Assets/) and selects it there, as references point to it.
 				if (command.starts_with("project.reveal ")) { Reveal(std::string(command.substr(15))); return true; }
-				if (command.starts_with("project.select ")) {
+				if (command.starts_with("project.select ") || command.starts_with("project.extend ")) {
 					m_Host.Context().UseAssetHistory(true);
-					for (size_t i = 0; i < m_Grid.Items.size(); ++i) if (m_Grid.Items[i].Name == command.substr(15)) m_Grid.Select(int(i));
+					for (size_t i = 0; i < m_Grid.Items.size(); ++i) if (m_Grid.Items[i].Name == command.substr(15)) m_Grid.Select(int(i), command.starts_with("project.extend "));
 					return true;
 				}
+				if (command.starts_with("project.rename "))
+					return m_Grid.Selection().size() == 1 && Rename(m_Grid.Selection().front(), true, std::string(command.substr(15)));
 				if (command == "project.rename") { if (!m_Grid.Selection().empty()) Rename(m_Grid.Selection().front()); return true; }
 				if (command == "project.delete") { if (!m_Grid.Selection().empty()) Delete(m_Grid.Selection().front()); return true; }
 				return false;
@@ -379,6 +506,7 @@ namespace Funke::UIEditor {
 				std::string folder = relative == "." ? std::string("Assets") : "Assets/" + Path::ToUtf8(relative);
 				std::replace(folder.begin(), folder.end(), '\\', '/');
 				if (!m_Scanned) ScanFolders();
+				EndSearch();
 				m_Grid.SetPath(folder);
 				ShowFolder(folder);
 				m_Grid.Folders().Reveal(folder);
@@ -441,6 +569,76 @@ namespace Funke::UIEditor {
 				return "Assets/" + relative;
 			}
 
+			FileWatcher m_Watcher, m_TableWatcher;
+			// The last press was in this panel, so its keys apply.
+			bool m_Focused = false;
+			std::string m_WatchedRoot;
+
+			void WatchAssets() {
+				const auto& root = m_Host.Context().GetPaths().Assets;
+				if (root != m_WatchedRoot) {
+					m_Watcher.Stop();
+					m_TableWatcher.Stop();
+					m_WatchedRoot = root;
+					if (root.empty()) return;
+					// On its own because asset reloads wait for the end of Play and string tables don't.
+					m_TableWatcher.Watch(std::vector<std::string>{ root }, { ".json" }, [](const std::vector<std::string>& paths) {
+						if (std::any_of(paths.begin(), paths.end(), [](const auto& path) { return Path::ToUtf8(Path::FromUtf8(path).parent_path().filename()) == "Localization"; }))
+							GameLocalization::Reload();
+					});
+					m_Watcher.Watch(std::vector<std::string>{ root },
+						{ ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".meta", ".prefab", ".wav", ".mp3", ".ogg", ".flac",
+						  ".ttf", ".otf", ".dataasset", ".material", ".obj", ".mtl", ".fbx", ".gltf", ".glb", ".bin", ".anim", ".animctrl", ".md", ".json" },
+						[this](const std::vector<std::string>& paths) { ReloadAssets(paths); });
+				}
+				if (!m_Host.Context().IsPlaying()) m_Watcher.Poll(.25f);
+				m_TableWatcher.Poll(.25f);
+			}
+
+			void ReloadAssets(const std::vector<std::string>& paths) {
+				std::unordered_map<std::string, bool> textures;
+				bool content = false, registry = false;
+				for (const auto& changed : paths) {
+					auto file = Path::FromUtf8(changed);
+					auto extension = Path::ToUtf8(file.extension());
+					auto lower = [](std::string value) {
+						for (char& ch : value) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+						return value;
+					};
+					const bool meta = lower(extension) == ".meta";
+					if (meta) file.replace_extension();
+					const auto path = Path::ToUtf8(file);
+					registry |= AssetRegistry::RefreshAssetPathIncremental(path, meta);
+					extension = lower(Path::ToUtf8(file.extension()));
+					if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".bmp" || extension == ".tga")
+						textures[path] |= !meta;
+					else if (!meta && extension != ".json") content = true;
+				}
+				for (const auto& [path, pixels] : textures) {
+					if (pixels) TextureManager::ReloadTexturePath(path);
+					TextureManager::ApplyMetaSamplerToLoaded(path);
+				}
+				if (!textures.empty()) {
+					SkyAmbient::ClearCache();
+					NotifySpriteSliceEpochBumped();
+				}
+				if (TextureManager::ResolveMissingSceneTextures() || registry || content) PrefabTemplateCache::Get().InvalidateAll();
+				if (content) {
+#if FUNKE_WITH_AUDIO
+					AudioManager::ReloadChangedFromDisk();
+#endif
+					FontManager::ReloadChangedFromDisk();
+					if (ScriptEngine::IsInitialized()) DataAssetManager::ReloadChangedFromDisk();
+					MaterialLibrary::ReloadChangedFromDisk();
+					AnimationClipLibrary::ReloadChangedFromDisk();
+					AnimatorControllerLibrary::ReloadChangedFromDisk();
+				}
+				// Imported models own decoded images, including ones supplied after the model was dropped.
+				if (content || !textures.empty()) MeshLibrary::ReloadChangedFromDisk();
+				if (m_Scanned) RefreshProject();
+				m_Host.Invalidate();
+			}
+
 			void RefreshProject() {
 				m_Prefabs.MarkAllStale();
 				m_Models.MarkAllStale();
@@ -448,9 +646,49 @@ namespace Funke::UIEditor {
 				ShowFolder(m_Grid.Path());
 			}
 
+			// Only the UI thread creates and releases runtime textures. Obsolete requests
+			// expire in the worker queue when the tile scrolls away or its file changes.
+			struct FileTile {
+				std::shared_ptr<TexturePreview> Request;
+				fs::file_time_type Stamp{};
+				uint64_t Texture = 0;
+				uint64_t LastVisible = 0;
+				~FileTile() { if (Texture) TextureManager::DestroyRuntimeTexture(Texture); }
+			};
+
+			uint64_t FileThumbnail(const std::string& path, int size, bool poll) {
+				auto& tile = m_FileTiles[path];
+				if (poll || tile.LastVisible + 1 != m_PreviewFrame || !tile.Request || tile.Request->MaxDimension != size) {
+					std::error_code error;
+					const auto stamp = fs::last_write_time(Path::FromUtf8(path), error);
+					if (!tile.Request || tile.Stamp != stamp || tile.Request->MaxDimension != size) {
+						// Keep the old picture on screen until the new one is decoded.
+						tile.Stamp = stamp;
+						tile.Request = std::make_shared<TexturePreview>(path, Filter::Bilinear, false, size);
+						m_PreviewQueue.Enqueue(tile.Request, false);
+					}
+				}
+				tile.LastVisible = m_PreviewFrame;
+				return tile.Texture;
+			}
+
+			void UploadThumbnail() {
+				PreviewDecodeQueue::Result result;
+				if (!m_PreviewQueue.Take(result)) return;
+				auto request = result.Request.lock();
+				if (!request) return;
+				auto it = m_FileTiles.find(request->Path);
+				if (it == m_FileTiles.end() || it->second.Request != request) return;
+				auto& tile = it->second;
+				if (tile.Texture) TextureManager::DestroyRuntimeTexture(std::exchange(tile.Texture, 0));
+				if (!result.Image) return;
+				const auto& image = *result.Image;
+				tile.Texture = TextureManager::CreateRuntimeTexture(image.Width, image.Height, image.Pixels, Filter::Bilinear);
+			}
+
 			// AssetGrid virtualizes the rows. Only the tiles built into the document should
 			// keep previews resident or request another frame while a prefab's fonts bake.
-			void UpdatePreviews() {
+			void UpdatePreviews(bool poll) {
 				int budget = 8;
 				for (int index : m_OnScreenSlices) {
 					auto& tile = m_Grid.Items[index];
@@ -461,31 +699,130 @@ namespace Funke::UIEditor {
 				}
 				m_Prefabs.Update();
 				m_Models.Update();
+				++m_PreviewFrame;
+				UploadThumbnail();
+				const int pictureSize = std::clamp(int(std::ceil(TileArt() * m_Host.Context().GetUIScale())), 16, 512);
 				for (size_t index : m_VisiblePreviews) {
 					const auto& preview = m_Previews[index];
 					auto& tile = m_Grid.Items[preview.Item];
-					const uint64_t texture = preview.Prefab ? m_Prefabs.GetThumbnail(preview.Path)
-						: m_Models.GetThumbnail(preview.Path);
+					uint64_t texture = 0;
+					switch (preview.Type) {
+						case PreviewKind::Prefab: texture = m_Prefabs.GetThumbnail(preview.Path); break;
+						case PreviewKind::Model: texture = m_Models.GetThumbnail(preview.Path); break;
+						case PreviewKind::Video: texture = FileThumbnail(preview.Path, 256, poll); break;
+						case PreviewKind::Picture: texture = FileThumbnail(preview.Path, pictureSize, poll); break;
+					}
 					if (tile.Texture == texture) continue;
 					tile.Texture = texture;
 					m_Host.Invalidate();
 				}
+				// Keep recently used frames across zoom changes and short scrolls.
+				std::unordered_set<uint64_t> evicted;
+				std::erase_if(m_FileTiles, [&, full = m_FileTiles.size() > 200](const auto& pair) {
+					if (pair.second.LastVisible == m_PreviewFrame || (pair.second.Texture && !full)) return false;
+					if (pair.second.Texture) evicted.insert(pair.second.Texture);
+					return true;
+				});
+				if (!evicted.empty()) for (auto& tile : m_Grid.Items) if (evicted.contains(tile.Texture)) tile.Texture = 0;
 			}
 
 			void ToggleSprites(int item) {
 				const std::string path = m_Grid.Items[item].Path;
 				if (!m_OpenSheets.erase(path)) m_OpenSheets.insert(path);
-				ShowFolder(m_Grid.Path());
+				ListFolder(m_Grid.Path());
+			}
+
+			// The search covers all of Assets, so the folder walk runs on a worker.
+			struct SearchJob {
+				std::atomic<bool> Cancel = false, Done = false;
+				std::string Query;
+				std::vector<fs::directory_entry> Found;
+				bool Truncated = false;
+			};
+
+			void StopSearch() {
+				if (m_SearchJob) m_SearchJob->Cancel = true;
+				if (m_SearchThread.joinable()) m_SearchThread.join();
+				m_SearchJob.reset();
+				m_Found.reset();
+				m_SelectWhenFound.clear();
+			}
+
+			// Creating or revealing an asset leaves the search; the caller lists the folder.
+			void EndSearch() {
+				if (m_Grid.Search().empty()) return;
+				m_EndingSearch = true;
+				m_Grid.SetSearch({});
+				m_EndingSearch = false;
+				StopSearch();
+			}
+
+			void StartSearch() {
+				if (m_SearchJob) m_SearchJob->Cancel = true;
+				if (m_SearchThread.joinable()) m_SearchThread.join();
+				auto job = std::make_shared<SearchJob>();
+				job->Query = m_Grid.Search();
+				m_SearchJob = job;
+				m_SearchThread = std::thread([job, root = Path::FromUtf8(m_Host.Context().GetPaths().Assets)] {
+					try { FindAssets(root, *job); }
+					catch (const std::exception& e) { FNK_CORE_ERROR_TAG("UIEditor", "Asset search failed: {}", e.what()); }
+					job->Done = true;
+				});
+			}
+
+			static void FindAssets(const fs::path& root, SearchJob& job) {
+				constexpr size_t k_MaxFound = 1000;
+				const auto same = [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); };
+				std::error_code error;
+				for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error)) {
+					if (job.Cancel) return;
+					std::error_code ec;
+					if (IsHidden(it->path())) {
+						if (it->is_directory(ec)) it.disable_recursion_pending();
+						continue;
+					}
+					const std::string name = Path::ToUtf8(it->path().filename());
+					if (std::search(name.begin(), name.end(), job.Query.begin(), job.Query.end(), same) == name.end()) continue;
+					if (job.Found.size() == k_MaxFound) { job.Truncated = true; return; }
+					job.Found.push_back(*it);
+				}
+			}
+
+			void PumpSearch() {
+				if (!m_SearchJob || !m_SearchJob->Done) return;
+				m_SearchThread.join();
+				const auto job = std::exchange(m_SearchJob, nullptr);
+				m_Found = std::move(job->Found);
+				ListFolder(m_Grid.Path());
+				if (const auto file = std::exchange(m_SelectWhenFound, {}); !file.empty()) SelectFile(file);
+				if (job->Truncated) m_Host.ShowStatus("Showing the first " + std::to_string(m_Found->size()) + " matches", StatusTone::Warning);
+			}
+
+			bool SelectFile(const fs::path& file) {
+				for (size_t i = 0; i < m_Grid.Items.size(); ++i) {
+					if (m_Slices.contains(int(i)) || ToDisk(m_Grid.Items[i].Path) != file) continue;
+					m_Grid.Select(int(i));
+					return true;
+				}
+				return false;
 			}
 
 			void ShowFolder(const std::string& path) {
+				if (!m_Grid.Search().empty()) StartSearch();
+				ListFolder(path);
+			}
+
+			// The folder's entries, or the last search result while the search field has text.
+			void ListFolder(const std::string& path) {
 				const fs::path disk = ToDisk(path);
 				std::error_code error;
 				m_Stamp = fs::last_write_time(disk, error);
 				// A new scene or a file change can shift the sorted tiles under the selection.
 				std::unordered_map<std::string, size_t> selected;
 				for (int index : m_Grid.Selection()) {
-					if (size_t(index) < m_Grid.Items.size()) selected.emplace(m_Grid.Items[size_t(index)].Path, selected.size());
+					if (size_t(index) >= m_Grid.Items.size()) continue;
+					const auto& tile = m_Grid.Items[size_t(index)];
+					selected.emplace(m_Slices.contains(index) ? tile.Path + "\n" + tile.Name : tile.Path, selected.size());
 				}
 				std::vector<int> restored(selected.size(), -1);
 				m_SliceEpoch = GetSpriteSliceEpoch();
@@ -498,8 +835,12 @@ namespace Funke::UIEditor {
 				m_VisiblePreviews.clear();
 				m_Previews.clear();
 				std::vector<fs::directory_entry> entries;
-				for (fs::directory_iterator it(disk, error), end; !error && it != end; it.increment(error))
-					if (!IsHidden(it->path())) entries.push_back(*it);
+				if (m_Found) {
+					for (const auto& entry : *m_Found) if (fs::exists(entry.path(), error)) entries.push_back(entry);
+				} else {
+					for (fs::directory_iterator it(disk, error), end; !error && it != end; it.increment(error))
+						if (!IsHidden(it->path())) entries.push_back(*it);
+				}
 				// Folders first, then by name.
 				std::sort(entries.begin(), entries.end(), [](const fs::directory_entry& a, const fs::directory_entry& b) {
 					std::error_code e;
@@ -508,22 +849,30 @@ namespace Funke::UIEditor {
 				});
 				const Kit::Palette& palette = m_Host.Palette();
 				m_TileArt = TileArt();
-				int thumbnails = 0;
 				for (const fs::directory_entry& entry : entries) {
 					Kit::AssetItem& item = m_Grid.Items.emplace_back();
 					item.Folder = entry.is_directory(error);
 					item.Name = Path::ToUtf8(entry.path().filename());
-					item.Path = path + "/" + item.Name;
+					item.Path = m_Found ? AssetKey(Path::ToUtf8(entry.path())) : path + "/" + item.Name;
 					if (auto it = selected.find(item.Path); it != selected.end()) restored[it->second] = int(m_Grid.Items.size()) - 1;
 					item.Glyph = FileIcon(entry.path(), item.Folder, palette, item.IconColor, TileArt());
 					if (item.Folder) continue;
 					std::string extension = Path::ToUtf8(entry.path().extension());
 					std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-					if (extension == ".prefab" || extension == k_MaterialExtension || IsMeshFileExtension(extension)) {
-						m_Previews.push_back({ m_Grid.Items.size() - 1, Path::ToUtf8(entry.path()), extension == ".prefab" });
+					if (IsForeignShader(extension)) {
+						item.Note = "Source only";
+						item.NoteColor = palette.Warning;
+						item.Tooltip = item.Name + "\nSource only: Funke shader slots require .wgsl. Open this file to edit or port its source.";
+						continue;
+					}
+					const bool video = IsVideoFileExtension(extension);
+					if (video || extension == ".prefab" || extension == k_MaterialExtension || IsMeshFileExtension(extension)) {
+						const auto type = video ? PreviewKind::Video : extension == ".prefab" ? PreviewKind::Prefab : PreviewKind::Model;
+						m_Previews.push_back({ m_Grid.Items.size() - 1, Path::ToUtf8(entry.path()), type });
 						item.Tag = m_Previews.size();
 					} else if (IsPicture(extension)) {
-						if (++thumbnails <= 200) item.Texture = EditorIcons::Thumbnail(entry.path(), TileArt());
+						m_Previews.push_back({ m_Grid.Items.size() - 1, Path::ToUtf8(entry.path()), PreviewKind::Picture });
+						item.Tag = m_Previews.size();
 						const auto meta = AssetRegistry::ReadTextureMeta(Path::ToUtf8(entry.path()));
 						if (meta.Sprites.empty()) continue;
 						m_Sheets.insert(int(m_Grid.Items.size() - 1));
@@ -534,10 +883,15 @@ namespace Funke::UIEditor {
 							auto& child = m_Grid.Items.emplace_back();
 							child.Name = slice.Name;
 							child.Path = parent;
+							if (auto it = selected.find(parent + "\n" + slice.Name); it != selected.end())
+								restored[it->second] = int(m_Grid.Items.size()) - 1;
 							child.Glyph = EditorIcons::Get("image", TileArt(), Kit::Icons::File);
 						}
 					}
 				}
+				// Pictures already decoded show at once, so a rescan doesn't flash the icons.
+				for (const auto& preview : m_Previews)
+					if (const auto it = m_FileTiles.find(preview.Path); it != m_FileTiles.end()) m_Grid.Items[preview.Item].Texture = it->second.Texture;
 				if (m_Grid.Path() != path || m_Grid.Folders().Selected() != path) m_Grid.SetPath(path);
 				if (restored != m_Grid.Selection()) {
 					m_Restoring = true;
@@ -548,6 +902,18 @@ namespace Funke::UIEditor {
 						m_Grid.SelectionChanged();
 				}
 				m_Host.Invalidate();
+			}
+
+			void NavigateUp() {
+				const auto slash = m_Grid.Path().rfind('/');
+				if (slash != std::string::npos) Navigate(m_Grid.Path().substr(0, slash));
+			}
+
+			// Shader sources of other languages: shown and edited as text, but no shader slot takes them.
+			static bool IsForeignShader(std::string_view extension) {
+				for (std::string_view known : { ".glsl", ".vs", ".fs", ".vert", ".frag", ".hlsl", ".shader" })
+					if (extension == known) return true;
+				return false;
 			}
 
 			void Navigate(std::string path) {
@@ -601,6 +967,7 @@ namespace Funke::UIEditor {
 				std::vector<Kit::MenuItem> items;
 				if (m_Sheets.contains(item)) items.emplace_back(m_OpenSheets.contains(asset.Path) ? "Collapse Sprites" : "Expand Sprites",
 					[this, item] { if (m_Sheets.contains(item)) ToggleSprites(item); });
+				items.emplace_back("Cut", [this] { CopySelection(true); }, "Ctrl+X");
 				items.emplace_back("Copy", [this] { CopySelection(); }, "Ctrl+C").Glyph = EditorIcons::Get("copy", 16, Kit::Icons::Copy);
 				items.emplace_back("Copy Path", [this, disk] { Clipboard(Path::ToUtf8(disk)); m_Host.ShowStatus("Copied the path"); });
 				items.emplace_back("Open", [this, item] {
@@ -608,6 +975,11 @@ namespace Funke::UIEditor {
 					if (m_Grid.Items[size_t(item)].Folder) { const std::string path = m_Grid.Items[size_t(item)].Path; Navigate(path); }
 					else Activate(item);
 				}, "Enter");
+				if (disk.extension() == ".scene") {
+					const auto name = Path::ToUtf8(disk.stem());
+					items.emplace_back("Open Scene Additively", [this, name] { m_Host.RunCommand("scene.append " + name); })
+						.Enabled = !m_Host.Context().IsPlaying() && !m_Host.Context().IsEditingPrefab();
+				}
 				items.emplace_back(Platform::RevealInFileManagerLabel(), [disk] { Platform::RevealInFileManager(disk); });
 				items.push_back(Kit::MenuItem::Sep());
 				items.emplace_back("Delete", [this, item] { Delete(item); }, "Delete").Glyph = EditorIcons::Get("delete", 16, Kit::Icons::Trash);
@@ -828,11 +1200,15 @@ namespace Funke::UIEditor {
 				if (Window* window = Application::GetWindow()) window->SetClipboardString(text);
 			}
 
-			void CopySelection() {
+			// Cut assets stay, dimmed, until they are pasted. Copy and Escape drop the mark.
+			void CopySelection(bool cut = false) {
 				m_Clipboard.clear();
 				for (const int item : m_Grid.Selection())
 					if (!m_Slices.contains(item) && size_t(item) < m_Grid.Items.size()) m_Clipboard.push_back(ToDisk(m_Grid.Items[size_t(item)].Path));
-				m_Host.ShowStatus(m_Clipboard.size() == 1 ? "Copied " + Path::ToUtf8(m_Clipboard[0].filename()) : "Copied " + std::to_string(m_Clipboard.size()) + " assets");
+				m_ClipboardCut = cut && !m_Clipboard.empty();
+				const std::string done = cut ? "Cut " : "Copied ";
+				m_Host.ShowStatus(done + (m_Clipboard.size() == 1 ? Path::ToUtf8(m_Clipboard[0].filename()) : std::to_string(m_Clipboard.size()) + " assets"));
+				m_Host.Invalidate();
 			}
 
 			static fs::path MetaPath(fs::path file) { file += ".meta"; return file; }
@@ -857,47 +1233,95 @@ namespace Funke::UIEditor {
 				return !error && !relative.empty() && *relative.begin() != "..";
 			}
 
-			static bool CopyFileAsset(const fs::path& from, const fs::path& to, bool importing, std::error_code& error) {
-				if (!fs::copy_file(from, to, error)) return false;
-				// External Funke assets can carry import settings and references. Duplicates always get fresh IDs.
-				if (importing) {
-					std::error_code check;
-					const auto meta = MetaPath(from);
-					if (fs::is_regular_file(fs::symlink_status(meta, check))) fs::copy_file(meta, MetaPath(to), error);
-				}
-				const auto guid = AssetRegistry::ImportAssetPathIncremental(Path::ToUtf8(to));
-				return guid && !error;
-			}
+			// Only disk I/O runs on the worker. The registry, selection and undo stacks belong to the editor thread.
+			struct CopyBatch {
+				fs::path Assets;
+				bool Importing = false;
+				FunkeProject::EditorEntityNameSuffixStyle Suffix{};
+				std::vector<std::string> Created, Index;
+				std::unordered_set<std::string> Scenes;
+				bool Scanned = false;
+				std::string Error;
 
-			// Register every file in a folder, never the directory itself. Do not follow links out of the source tree.
-			static bool CopyContents(const fs::path& from, const fs::path& to, bool importing, std::error_code& error) {
-				const auto source = fs::symlink_status(from, error);
-				if (fs::is_regular_file(source)) return CopyFileAsset(from, to, importing, error);
-				if (!fs::is_directory(source) || Within(to.parent_path(), from) || !fs::create_directory(to, error)) return false;
-				for (fs::recursive_directory_iterator it(from, error), end; !error && it != end; it.increment(error)) {
-					const auto status = it->symlink_status(error);
-					if (error) return false;
-					if (IsHidden(it->path()) || fs::is_symlink(status)) {
-						it.disable_recursion_pending();
-						continue;
+				static std::string Lower(std::string text) {
+					for (char& c : text) c = char(std::tolower(static_cast<unsigned char>(c)));
+					return text;
+				}
+
+				fs::path ScenePath(const fs::path& preferred) {
+					if (!Scanned) {
+						for (const auto& entry : fs::recursive_directory_iterator(Assets))
+							if (Lower(Path::ToUtf8(entry.path().extension())) == ".scene")
+								Scenes.insert(Lower(Path::ToUtf8(entry.path().stem())));
+						Scanned = true;
 					}
-					const auto dest = to / it->path().lexically_relative(from);
-					if (fs::is_directory(status)) {
-						if (!fs::create_directory(dest, error)) return false;
-					} else if (fs::is_regular_file(status) && !CopyFileAsset(it->path(), dest, importing, error)) return false;
+					const auto stem = Path::ToUtf8(preferred.stem());
+					for (int i = 0; i < 10000; ++i) {
+						using Style = FunkeProject::EditorEntityNameSuffixStyle;
+						std::string name = stem;
+						if (i) {
+							name += Suffix == Style::HyphenNumber ? "-" : Suffix == Style::UnderscoreNumber ? "_"
+								: Suffix == Style::SpaceNumber ? " " : " (";
+							name += std::to_string(i);
+							if (Suffix == Style::ParenthesizedNumber) name += ")";
+						}
+						auto candidate = preferred.parent_path() / Path::FromUtf8(name + ".scene");
+						if (!Scenes.contains(Lower(name)) && AssetFileHistory::DestinationAvailable(candidate)) {
+							Scenes.insert(Lower(name));
+							return candidate;
+						}
+					}
+					throw std::runtime_error("No free scene name for " + stem);
 				}
-				return !error;
-			}
 
-			fs::path CopyAsset(const fs::path& from, const fs::path& folder, bool importing = false) {
-				const fs::path to = FreeName(folder, from.filename());
-				std::error_code error;
-				if (to.empty() || !CopyContents(from, to, importing, error)) {
-					m_Host.ShowStatus("Could not copy " + Path::ToUtf8(from.filename()) + (error ? ": " + error.message() : ""), StatusTone::Error);
-					return {};
+				void CopyFile(const fs::path& from, const fs::path& dest, bool topLevel, bool metadata) {
+					const bool scene = Lower(Path::ToUtf8(from.extension())) == ".scene";
+					const auto to = scene ? ScenePath(dest) : dest;
+					if (!fs::copy_file(from, to)) throw std::runtime_error("Could not copy " + Path::ToUtf8(from));
+					if (topLevel) Created.push_back(Path::ToUtf8(to));
+					if (scene && from.stem() != to.stem()) {
+						SceneMove move{ {}, Path::ToUtf8(to), Path::ToUtf8(from.stem()), Path::ToUtf8(to.stem()) };
+						if (!move.WriteName()) {
+							fs::remove(to);
+							if (topLevel) Created.pop_back();
+							throw std::runtime_error("Cannot update the copied scene name for " + move.After);
+						}
+					}
+					Index.push_back(Path::ToUtf8(to));
+					if (!fs::is_regular_file(fs::symlink_status(MetaPath(from)))) return;
+					if (metadata) fs::copy_file(MetaPath(from), MetaPath(to));
+					else if (!CopyImportSettings(MetaPath(from), MetaPath(to))) Error = "Import settings were not copied for " + Path::ToUtf8(to.filename());
 				}
-				return to;
-			}
+
+				// Filter, slices and borders without the identity. With the GUID still in it, a rescan that reaches the copy
+				// first would give the original a new one and break every reference to it.
+				static bool CopyImportSettings(const fs::path& from, const fs::path& to) {
+					Json::Value meta;
+					if (!Json::TryParse(File::ReadAllText(Path::ToUtf8(from)), meta) || !meta.IsObject()) return false;
+					std::erase_if(meta.GetMembers(), [](const auto& member) { return member.first == "AssetGUID" || member.first == "uuid"; });
+					return File::WriteAllText(Path::ToUtf8(to), Json::Stringify(meta, true));
+				}
+
+				void Copy(const fs::path& from, const fs::path& folder) {
+					const auto status = fs::symlink_status(from);
+					if (IsHidden(from) || fs::is_symlink(status)) return;
+					if (Importing && fs::equivalent(from.parent_path(), folder)) return;
+					const bool scene = fs::is_regular_file(status) && Lower(Path::ToUtf8(from.extension())) == ".scene";
+					const auto to = scene ? folder / from.filename() : FreeName(folder, from.filename());
+					if (to.empty()) throw std::runtime_error("No available destination");
+					if (fs::is_regular_file(status)) return CopyFile(from, to, true, Importing);
+					if (!fs::is_directory(status) || Within(folder, from) || !fs::create_directory(to))
+						throw std::runtime_error("Cannot copy " + Path::ToUtf8(from));
+					Created.push_back(Path::ToUtf8(to));
+					for (fs::recursive_directory_iterator it(from), end; it != end; ++it) {
+						const auto type = it->symlink_status();
+						if (IsHidden(it->path()) || fs::is_symlink(type)) { it.disable_recursion_pending(); continue; }
+						const auto dest = to / it->path().lexically_relative(from);
+						if (fs::is_directory(type)) fs::create_directory(dest);
+						else if (fs::is_regular_file(type)) CopyFile(it->path(), dest, false, Importing);
+					}
+				}
+			};
 
 			// A single history step includes all affected files and their .meta sidecars.
 			using FileChange = std::shared_ptr<AssetFileHistory::Change>;
@@ -967,77 +1391,157 @@ namespace Funke::UIEditor {
 				CommitChange(change);
 			}
 
-			void ImportFiles(const std::string& path, const std::vector<std::string>& paths) {
-				const fs::path folder = ToDisk(path);
-				std::error_code error;
-				if (!fs::is_directory(folder, error) || !Within(folder, ToDisk("Assets"))) {
+			// A single-file drop needs the model's relative paths, including nested FBX media folders.
+			static int CopyModelDependencies(const fs::path& model, const fs::path& folder, CopyBatch& batch) {
+				auto extension = Path::ToUtf8(model.extension());
+				std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+				if (extension != ".obj" && extension != ".fbx") return 0;
+				MeshAsset asset;
+				if (!MeshLibrary::LoadAssetFromFile(Path::ToUtf8(model), asset)) return 0;
+				int failed = 0;
+				for (const auto& [file, stamp] : asset.SourceDependencies) {
+					if (!stamp.Exists) continue;
+					const auto source = Path::FromUtf8(file);
+					auto ext = Path::ToUtf8(source.extension());
+					std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+					if (ext != ".mtl" && !IsPicture(ext)) continue;
+					std::error_code error;
+					const auto relative = fs::relative(source, model.parent_path(), error);
+					if (error || relative.empty() || relative.has_root_path() || *relative.begin() == "..") continue;
+					const auto to = folder / relative;
+					if (!Within(to, folder) || fs::exists(to, error) || fs::exists(MetaPath(to), error)) continue;
+					fs::create_directories(to.parent_path(), error);
+					if (error) ++failed;
+					else batch.CopyFile(source, to, true, false);
+				}
+				return failed;
+			}
+
+			std::vector<fs::path> SelectedPaths(int item) const {
+				std::vector<fs::path> paths;
+				const auto& selected = m_Grid.Selection();
+				auto append = [&](int index) {
+					if (size_t(index) < m_Grid.Items.size() && !m_Slices.contains(index))
+						paths.push_back(ToDisk(m_Grid.Items[index].Path));
+				};
+				if (std::find(selected.begin(), selected.end(), item) == selected.end()) append(item);
+				else for (int index : selected) append(index);
+				return paths;
+			}
+
+			void CopyAssets(std::vector<fs::path> sources, const fs::path& folder, bool importing, std::string label) {
+				if (sources.empty()) return;
+				auto batch = std::make_shared<CopyBatch>();
+				batch->Assets = ToDisk("Assets");
+				batch->Importing = importing;
+				if (auto* project = ProjectManager::GetCurrentProject()) batch->Suffix = project->EditorAssetDuplicateSuffix;
+				std::error_code ec;
+				if (!fs::is_directory(folder, ec) || !Within(folder, batch->Assets)) {
 					m_Host.ShowStatus("Choose a folder inside Assets", StatusTone::Error);
 					return;
 				}
-				std::unordered_set<std::string> imported;
-				std::vector<std::string> created;
-				int failed = 0;
-				for (const auto& file : paths) {
-					fs::path source = Path::FromUtf8(file);
-					if (!source.has_filename()) source = source.parent_path();
-					if (IsHidden(source)) continue;
-					if (fs::equivalent(source.parent_path(), folder, error) && fs::exists(source, error)) {
-						imported.insert(Path::ToUtf8(source.filename()));
-						continue;
+				m_Host.StartFileWork(label, [this, batch, label, sources = std::move(sources), folder](std::atomic<int>& progress) {
+					std::vector<fs::path> models;
+					for (size_t i = 0; i < sources.size(); ++i) {
+						try {
+							batch->Copy(sources[i], folder);
+							if (batch->Importing && fs::is_regular_file(sources[i])) models.push_back(sources[i]);
+						} catch (const std::exception& e) { batch->Error = e.what(); }
+						progress = int(85 * (i + 1) / sources.size());
 					}
-					const auto to = CopyAsset(source, folder, true);
-					if (to.empty()) ++failed;
-					else { imported.insert(Path::ToUtf8(to.filename())); created.push_back(Path::ToUtf8(to)); }
+					for (const auto& model : models) {
+						try {
+							if (CopyModelDependencies(model, folder, *batch)) batch->Error = "Some model dependencies could not be copied.";
+						} catch (const std::exception& e) { batch->Error = e.what(); }
+					}
+					return [this, batch, folder, label] {
+						if (batch->Created.empty()) {
+							m_Host.ShowStatus(batch->Error.empty() ? "No files copied" : batch->Error, StatusTone::Warning);
+							return;
+						}
+						auto* history = &m_Host.Context().AssetHistory();
+						m_Host.StartFileWork("Recording asset history", [this, history, batch, label, folder](std::atomic<int>& progress) {
+							FileChange change;
+							try { change = history->PrepareCreated(batch->Created, label); }
+							catch (const std::exception& e) { batch->Error = std::string("Undo unavailable. ") + e.what(); }
+							progress = 100;
+							return [this, batch, history, change, label, folder] {
+								if (change) { history->Publish(change); m_Host.Context().AssetEditRecorded(); }
+								Scripts::MarkDirty();
+								ScanFolders();
+								ShowFolder(m_Grid.Path());
+								if (m_Grid.Search().empty() && folder == ToDisk(m_Grid.Path())) {
+									std::unordered_set<std::string> names;
+									for (const auto& path : batch->Created) names.insert(Path::ToUtf8(Path::FromUtf8(path).filename()));
+									m_Grid.ClearSelection();
+									for (size_t i = 0; i < m_Grid.Items.size(); ++i)
+										if (names.contains(m_Grid.Items[i].Name)) m_Grid.Select(int(i), true);
+								}
+								m_Host.ShowStatus(label + " (" + std::to_string(batch->Created.size()) + ") " + batch->Error,
+									batch->Error.empty() ? StatusTone::Info : StatusTone::Warning);
+							};
+						});
+					};
+				}, [batch, next = size_t(0)](std::atomic<int>& progress) mutable {
+					// Import can generate sidecars. Finish this phase before taking the undo snapshot.
+					const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(4);
+					while (next < batch->Index.size()) {
+						const auto& file = batch->Index[next++];
+						try {
+							if (!AssetRegistry::ImportAssetPathIncremental(file)) batch->Error = "Cannot index " + file;
+						} catch (const std::exception& e) { batch->Error = e.what(); }
+						progress = 85 + int(15 * next / batch->Index.size());
+						if (std::chrono::steady_clock::now() >= deadline) break;
+					}
+					return next == batch->Index.size();
+				});
+			}
+
+			void ImportFiles(const std::string& path, const std::vector<std::string>& paths) {
+				std::vector<fs::path> sources;
+				for (const auto& file : paths) {
+					auto source = Path::FromUtf8(file);
+					sources.push_back(source.has_filename() ? source : source.parent_path());
 				}
-				RecordCreated(created, "Import Assets");
-				if (imported.empty() && !failed) return;
-				ScanFolders();
-				ShowFolder(m_Grid.Path());
-				if (path == m_Grid.Path()) {
-					m_Grid.ClearSelection();
-					for (size_t i = 0; i < m_Grid.Items.size(); ++i)
-						if (imported.contains(m_Grid.Items[i].Name))
-							m_Grid.Select(int(i), true);
-				}
-				if (!imported.empty()) {
-					std::string message = "Imported " + std::to_string(imported.size()) + (imported.size() == 1 ? " item into " : " items into ") + path;
-					if (failed) message += " (" + std::to_string(failed) + " failed)";
-					m_Host.ShowStatus(message, failed ? StatusTone::Warning : StatusTone::Info);
-				}
+				CopyAssets(std::move(sources), ToDisk(path), true, "Import Assets");
 			}
 
 			void PasteAssets() {
-				const fs::path folder = ToDisk(m_Grid.Path());
-				std::vector<std::string> pastedFiles;
-				for (const auto& from : m_Clipboard) {
-					const auto to = CopyAsset(from, folder);
-					if (!to.empty()) pastedFiles.push_back(Path::ToUtf8(to));
-				}
-				RecordCreated(pastedFiles, "Paste Assets");
-				const size_t pasted = pastedFiles.size();
+				const auto folder = ToDisk(m_Grid.Path());
+				if (!m_ClipboardCut) { CopyAssets(m_Clipboard, folder, false, "Paste Assets"); return; }
+				std::vector<AssetMove> moves;
+				std::error_code error;
+				for (const auto& from : m_Clipboard)
+					if (from.parent_path() != folder && fs::exists(from, error)) moves.push_back({ from, folder / from.filename() });
+				if (moves.empty()) { m_Host.ShowStatus("The cut assets are already in this folder", StatusTone::Warning); return; }
+				const auto count = moves.size();
+				if (!MoveAssets(std::move(moves))) return;
+				m_Clipboard.clear();
+				m_ClipboardCut = false;
+				m_Host.ShowStatus("Moved " + (count == 1 ? std::string("1 asset") : std::to_string(count) + " assets") + " to " + m_Grid.Path());
+				m_Grid.ClearSelection();
 				ScanFolders();
 				ShowFolder(m_Grid.Path());
-				m_Host.ShowStatus("Pasted " + std::to_string(pasted) + (pasted == 1 ? " asset" : " assets"));
 			}
 
 			void Duplicate(int item) {
-				if (size_t(item) >= m_Grid.Items.size()) return;
-				const fs::path from = ToDisk(m_Grid.Items[size_t(item)].Path);
-				const auto copy = CopyAsset(from, from.parent_path());
-				if (copy.empty()) return;
-				RecordCreated({ Path::ToUtf8(copy) }, "Duplicate Asset");
-				ScanFolders();
-				ShowFolder(m_Grid.Path());
-				m_Host.ShowStatus("Duplicated " + Path::ToUtf8(from.filename()));
+				auto paths = SelectedPaths(item);
+				const auto label = paths.size() == 1 ? "Duplicate Asset" : "Duplicate Assets";
+				if (paths.empty()) return;
+				// Search results can come from any folder.
+				const auto folder = paths.front().parent_path();
+				CopyAssets(std::move(paths), folder, false, label);
 			}
 
-			void ShowCreated(const fs::path& file, bool rename) {
+			void ShowCreated(const fs::path& file, bool rename, const FileChange& change = {}) {
 				const auto guid = AssetRegistry::ImportAssetPathIncremental(Path::ToUtf8(file));
-				RecordCreated({ Path::ToUtf8(file) }, "Create Asset");
+				if (change) CommitChange(change);
+				else RecordCreated({ Path::ToUtf8(file) }, "Create Asset");
 				if (!guid) {
 					m_Host.ShowStatus("Could not register " + Path::ToUtf8(file.filename()), StatusTone::Error);
 					return;
 				}
+				EndSearch();
 				ShowFolder(m_Grid.Path());
 				const std::string created = Path::ToUtf8(file.filename());
 				for (size_t i = 0; i < m_Grid.Items.size(); ++i) {
@@ -1122,11 +1626,16 @@ namespace Funke::UIEditor {
 			void ImportPrefab(const fs::path& model) {
 				const auto file = FreeName(model.parent_path(), Path::FromUtf8(Path::ToUtf8(model.stem()) + ".prefab"));
 				std::string error;
-				if (file.empty() || !ImportGltfPrefab(Path::ToUtf8(model), Path::ToUtf8(file), error)) {
+				FileChange change;
+				auto prepare = [&](const std::vector<std::string>& paths) {
+					change = BeginChange(paths, "Import glTF Scene");
+					return bool(change);
+				};
+				if (file.empty() || !ImportGltfPrefab(Path::ToUtf8(model), Path::ToUtf8(file), error, prepare)) {
 					m_Host.ShowStatus("Could not import prefab: " + error, StatusTone::Error);
 					return;
 				}
-				ShowCreated(file, false);
+				ShowCreated(file, false, change);
 			}
 
 			static constexpr const char* k_EmptyPrefab =
@@ -1143,6 +1652,7 @@ namespace Funke::UIEditor {
 				}
 				RecordCreated({ Path::ToUtf8(parent / Path::FromUtf8(name)) }, "Create Folder");
 				ScanFolders();
+				EndSearch();
 				ShowFolder(m_Grid.Path());
 				for (size_t i = 0; i < m_Grid.Items.size(); ++i) if (m_Grid.Items[i].Name == name) { m_Grid.Select(int(i)); Rename(int(i)); }
 			}
@@ -1151,6 +1661,36 @@ namespace Funke::UIEditor {
 			struct AssetMove {
 				fs::path From, To;
 				bool Folder = false;
+			};
+
+			struct SceneMove {
+				std::string From, To, Before, After;
+
+				bool UpdateProject(FunkeProject& project, bool redo) const {
+					if (Before == After) return false;
+					bool changed = false;
+					auto remap = [&](std::string& value) {
+						if (value == (redo ? Before : After)) {
+							value = redo ? After : Before;
+							changed = true;
+						}
+					};
+					remap(project.StartupScene);
+					remap(project.LastOpenedScene);
+					for (auto& entry : project.BuildSceneList) remap(entry.Name);
+					return changed;
+				}
+
+				bool WriteName() const {
+					if (Before == After) return true;
+					const auto bytes = File::ReadAllBytes(To);
+					Json::Value root;
+					if (!SceneSerializerStorage::ReadRootFromBytes(bytes, root) || !root.IsObject()) return false;
+					if (auto* name = root.FindMember("name")) *name = Json::Value(After);
+					else root.AddMember("name", Json::Value(After));
+					const auto format = SceneSerializerStorage::IsBinaryData(bytes) ? SceneSerializationFormat::Binary : SceneSerializationFormat::Json;
+					return SceneSerializerStorage::WriteRootToFile(To, root, format);
+				}
 			};
 
 			// Preflight the entire selection, including sidecars. Do not publish registry changes until all renames succeed.
@@ -1184,7 +1724,35 @@ namespace Funke::UIEditor {
 						return false;
 					}
 				}
+				std::vector<SceneMove> scenes;
+				auto* project = ProjectManager::GetCurrentProject();
+				auto collect = [&](const fs::path& from, const fs::path& to) {
+					if (from.extension() != ".scene") return;
+					SceneMove scene{ Path::ToUtf8(from), Path::ToUtf8(to), Path::ToUtf8(from.stem()), Path::ToUtf8(to.stem()) };
+					if (!project || to.extension() != ".scene" || !m_Host.Context().CanMoveScene(scene.From, scene.To))
+						throw std::runtime_error("Cannot move " + scene.Before + ". Stop Play and resolve any file conflicts first.");
+					if (scene.Before != scene.After) {
+						const auto existing = project->GetSceneFilePath(scene.After);
+						if (existing.empty() || fs::exists(Path::FromUtf8(existing)))
+							throw std::runtime_error("Another scene is already named " + scene.After);
+					}
+					scenes.push_back(std::move(scene));
+				};
+				try {
+					for (const auto& move : moves) {
+						if (!move.Folder) collect(move.From, move.To);
+						else for (const auto& file : fs::recursive_directory_iterator(move.From))
+							if (fs::is_regular_file(file.symlink_status()))
+								collect(file.path(), move.To / file.path().lexically_relative(move.From));
+					}
+				} catch (const std::exception& e) { m_Host.ShowStatus(e.what(), StatusTone::Warning); return false; }
 				std::vector<std::string> affected;
+				bool projectChanged = false;
+				if (!scenes.empty()) {
+					auto copy = *project;
+					for (const auto& scene : scenes) projectChanged |= scene.UpdateProject(copy, true);
+					if (projectChanged) affected.push_back(m_Host.Context().GetPaths().ProjectFile);
+				}
 				for (const auto& move : moves) {
 					affected.push_back(Path::ToUtf8(move.From));
 					affected.push_back(Path::ToUtf8(move.To));
@@ -1192,9 +1760,20 @@ namespace Funke::UIEditor {
 				auto change = BeginChange(affected, moves.size() == 1 && moves[0].From.parent_path() == moves[0].To.parent_path()
 					? "Rename Asset" : "Move Assets");
 				if (!change) return false;
-				change->Applied = [context = &m_Host.Context(), moves](bool redo) {
+				change->Validate = [context = &m_Host.Context(), scenes](bool redo) {
+					for (const auto& scene : scenes) {
+						if (!context->CanMoveScene(redo ? scene.From : scene.To, redo ? scene.To : scene.From))
+							throw std::runtime_error("Resolve the scene changes before undoing the move.");
+					}
+				};
+				change->Applied = [context = &m_Host.Context(), moves, scenes](bool redo) {
+					for (const auto& scene : scenes) {
+						if (auto* project = ProjectManager::GetCurrentProject()) scene.UpdateProject(*project, redo);
+						context->AssetMoved(redo ? scene.From : scene.To, redo ? scene.To : scene.From);
+					}
 					for (const auto& move : moves)
-						context->AssetMoved(Path::ToUtf8(redo ? move.From : move.To), Path::ToUtf8(redo ? move.To : move.From));
+						if (move.Folder || move.From.extension() != ".scene")
+							context->AssetMoved(Path::ToUtf8(redo ? move.From : move.To), Path::ToUtf8(redo ? move.To : move.From));
 				};
 				for (size_t i = 0; i < files.size(); ++i) {
 					fs::rename(files[i].first, files[i].second, error);
@@ -1211,12 +1790,34 @@ namespace Funke::UIEditor {
 					m_Host.ShowStatus(message, StatusTone::Error);
 					return false;
 				}
+				// A basename change is a single asset rename. Keep the original bytes until project.json is saved.
+				for (const auto& scene : scenes) {
+					if (scene.Before == scene.After) continue;
+					const auto original = File::ReadAllBytes(scene.To);
+					const bool written = scene.WriteName();
+					bool ok = written;
+					if (written && projectChanged) {
+						auto copy = *project;
+						scene.UpdateProject(copy, true);
+						ok = copy.Save();
+					}
+					if (ok) continue;
+					bool restored = !original.empty() && File::WriteAllBytes(scene.To, original);
+					for (auto it = files.rbegin(); it != files.rend(); ++it) {
+						fs::rename(it->second, it->first, error);
+						if (error) restored = false;
+					}
+					change->KeepRecoveryFiles = !restored;
+					m_Host.ShowStatus(restored ? "Scene rename failed. Original files restored."
+						: "Scene rename failed. Recovery files in " + Path::ToUtf8(change->Storage), StatusTone::Error);
+					return false;
+				}
 				for (const auto& move : moves) {
 					const auto from = Path::ToUtf8(move.From), to = Path::ToUtf8(move.To);
 					if (move.Folder) AssetRegistry::MarkDirty();
 					else AssetRegistry::MoveAssetPathIncremental(from, to);
-					m_Host.Context().AssetMoved(from, to);
 				}
+				change->Applied(true);
 				Scripts::MarkDirty();
 				CommitChange(change);
 				return true;
@@ -1239,58 +1840,90 @@ namespace Funke::UIEditor {
 				ShowFolder(m_Grid.Path());
 			}
 
-			void Rename(int item, bool keepExtension = false) {
-				if (size_t(item) >= m_Grid.Items.size()) return;
+			bool Rename(int item, bool keepExtension = false, std::string requested = {}) {
+				if (size_t(item) >= m_Grid.Items.size()) return false;
 				const Kit::AssetItem asset = m_Grid.Items[size_t(item)];
+				if (m_Slices.contains(item)) return false;
+				keepExtension = !asset.Folder && (keepExtension || !Preferences::Get().ShowFileExtensions || Path::FromUtf8(asset.Name).extension() == ".scene");
 				const auto filename = Path::FromUtf8(asset.Name);
 				const auto suffix = keepExtension ? Path::ToUtf8(filename.extension()) : std::string();
 				const auto initial = keepExtension ? Path::ToUtf8(filename.stem()) : asset.Name;
-				m_Host.AskText("Rename", "New name of " + asset.Name + ":", initial, [this, asset, suffix](std::string name) {
+				auto apply = [this, asset, suffix](std::string name) {
 					if (!name.empty() && !name.ends_with(suffix)) name += suffix;
 					if (name.empty() || name == asset.Name || name.find_first_of("/\\:*?\"<>|") != std::string::npos) {
 						if (name != asset.Name) m_Host.ShowStatus("'" + name + "' is not a file name", StatusTone::Warning);
-						return;
+						return false;
 					}
 					const fs::path from = ToDisk(asset.Path), to = from.parent_path() / Path::FromUtf8(name);
-					if (!MoveAssets({ { from, to } })) return;
+					if (!MoveAssets({ { from, to } })) return false;
 					m_Host.ShowStatus("Renamed " + asset.Name + " to " + name);
 					ScanFolders();
 					ShowFolder(m_Grid.Path());
-					for (size_t i = 0; i < m_Grid.Items.size(); ++i)
-						if (m_Grid.Items[i].Name == name) { m_Grid.Select(int(i)); break; }
-				});
+					// A running search lists the new name once it finishes.
+					if (!SelectFile(to) && m_SearchJob) m_SelectWhenFound = to;
+					return true;
+				};
+				if (!requested.empty()) return apply(std::move(requested));
+				m_Host.AskText("Rename", "New name of " + asset.Name + ":", initial, std::move(apply));
+				return true;
 			}
 
 			void Delete(int item) {
-				if (size_t(item) >= m_Grid.Items.size()) return;
-				const Kit::AssetItem asset = m_Grid.Items[size_t(item)];
+				const auto paths = SelectedPaths(item);
+				if (paths.empty()) return;
+				std::vector<std::string> files;
 				const auto& context = m_Host.Context();
-				if (context.IsEditingPrefab() && Within(Path::FromUtf8(context.EditPath()), ToDisk(asset.Path))) {
-					m_Host.ShowStatus("Close the open prefab before deleting it.", StatusTone::Warning);
-					return;
+				for (const auto& disk : paths) {
+					if (!Within(disk, ToDisk("Assets")) || (context.IsEditingPrefab() && Within(Path::FromUtf8(context.EditPath()), disk))) {
+						m_Host.ShowStatus("Cannot delete the selected assets. Check the open prefab and destination.", StatusTone::Warning);
+						return;
+					}
+					files.push_back(Path::ToUtf8(disk));
 				}
+				const auto title = paths.size() == 1 ? Path::ToUtf8(paths.front().filename()) : std::to_string(paths.size()) + " assets";
 #ifdef _WIN32
-				const std::string where = "Move " + asset.Name + " to the Recycle Bin? Scenes and prefabs that use it will show it as missing.";
+				const std::string where = "Move " + title + " to the Recycle Bin? References will show as missing.";
 #else
-				const std::string where = "Delete " + asset.Name + "? You can undo this deletion in Project.";
+				const std::string where = "Delete " + title + "? You can undo this deletion in Project.";
 #endif
-				auto remove = [this, asset] {
-					const fs::path disk = ToDisk(asset.Path);
-					auto change = BeginChange({ Path::ToUtf8(disk) }, "Delete Asset");
-					if (!change) return;
-					std::string error;
-					if (!MoveToTrash(disk, error)) { m_Host.ShowStatus("Could not delete " + asset.Name + ": " + error, StatusTone::Error); return; }
-					std::error_code code;
-					if (fs::exists(MetaPath(disk), code)) MoveToTrash(MetaPath(disk), error);
-					CommitChange(change);
-					AssetRegistry::MarkDirty();
-					Scripts::MarkDirty();
-					m_Host.ShowStatus("Deleted " + asset.Name);
-					ScanFolders();
-					ShowFolder(m_Grid.Path());
+				auto remove = [this, paths, files, title] {
+					auto* history = &m_Host.Context().AssetHistory();
+					m_Host.StartFileWork("Deleting assets", [this, history, paths, files, title](std::atomic<int>& progress) {
+						auto change = history->Begin(files, paths.size() == 1 ? "Delete Asset" : "Delete Assets");
+						std::vector<fs::path> scenes;
+						for (const auto& disk : paths) {
+							std::error_code ec;
+							if (disk.extension() == ".scene") scenes.push_back(disk);
+							for (fs::recursive_directory_iterator it(disk, ec), end; !ec && it != end; it.increment(ec))
+								if (it->path().extension() == ".scene") scenes.push_back(it->path());
+						}
+						std::string error;
+						for (size_t i = 0; i < paths.size(); ++i) {
+							const auto& disk = paths[i];
+							if (!MoveToTrash(disk, error)) break;
+							std::error_code ec;
+							if (fs::exists(MetaPath(disk), ec) && !MoveToTrash(MetaPath(disk), error)) break;
+							progress = int(100 * (i + 1) / paths.size());
+						}
+						return [this, change, title, error, scenes] {
+							CommitChange(change);
+							// Otherwise a script's LoadScene of a deleted scene would bring up an empty one.
+							for (const auto& scene : scenes) {
+								std::error_code ec;
+								const auto name = Path::ToUtf8(scene.stem());
+								if (!fs::exists(scene, ec) && !SceneManager::IsSceneLoaded(name)) SceneManager::UnregisterScene(name);
+							}
+							AssetRegistry::MarkDirty();
+							Scripts::MarkDirty();
+							m_Grid.ClearSelection();
+							ScanFolders();
+							ShowFolder(m_Grid.Path());
+							if (error.empty()) m_Host.ShowStatus("Deleted " + title);
+							else m_Host.ShowStatus("Deletion incomplete. " + error, StatusTone::Error);
+						};
+					});
 				};
-				// Preferences > Behavior > Confirm before deleting asset.
-				if (Preferences::Get().ConfirmOnDeleteAsset) m_Host.Confirm("Delete " + asset.Name, where, "Delete", std::move(remove));
+				if (Preferences::Get().ConfirmOnDeleteAsset) m_Host.Confirm("Delete " + title, where, "Delete", std::move(remove));
 				else remove();
 			}
 
@@ -1304,20 +1937,29 @@ namespace Funke::UIEditor {
 			std::vector<std::pair<Key, int>> m_Folds;
 			std::vector<int> m_OnScreenSlices;
 			Kit::AssetGrid m_Grid;
+			enum class PreviewKind { Prefab, Model, Video, Picture };
 			struct PreviewTile {
 				size_t Item;
 				std::string Path;
-				bool Prefab;
+				PreviewKind Type;
 				bool Visible = false;
 			};
 			PrefabThumbnailCache m_Prefabs{ ThumbnailOutput::RuntimeTexture };
 			AssetPreview3DCache m_Models{ ThumbnailOutput::RuntimeTexture };
+			uint64_t m_PreviewFrame = 0;
+			PreviewDecodeQueue m_PreviewQueue;
+			std::unordered_map<std::string, FileTile> m_FileTiles;
 			std::vector<PreviewTile> m_Previews;
 			std::vector<size_t> m_VisiblePreviews;
-			bool m_Restoring = false;
+			bool m_Restoring = false, m_EndingSearch = false;
+			std::shared_ptr<SearchJob> m_SearchJob;
+			std::thread m_SearchThread;
+			fs::path m_SelectWhenFound;
+			std::optional<std::vector<fs::directory_entry>> m_Found;
 			std::unordered_map<Key, std::string> m_DropFolders;
 			std::vector<std::string> m_DragPaths;
 			std::vector<fs::path> m_Clipboard;
+			bool m_ClipboardCut = false;
 			std::unordered_map<std::string, bool> m_Expanded;
 			fs::file_time_type m_Stamp{};
 			float m_Poll = 0, m_TileArt = 0;

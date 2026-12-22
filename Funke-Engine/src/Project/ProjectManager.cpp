@@ -75,6 +75,7 @@ namespace Funke {
 #endif
 #if FUNKE_WITH_PHYSICS3D
 		SceneManager::ForeachLoadedScene([&](Scene& scene) {
+			if (!scene.HasSystem<PhysicsSystem3D>()) return;
 			if (auto* world = PhysicsSystem3D::FindWorld(scene, false)) world->SetGravity(gravity3D);
 		});
 #endif

@@ -63,7 +63,7 @@ def main() -> int:
 
     engine_lib = "libFunke-Engine.dylib" if IS_MAC else "libFunke-Engine.so"
     required = [
-        "Funke-Launcher", "Funke-Launcher-Legacy", "Funke-Editor", "Funke-Runtime", engine_lib, "Funke-ScriptCore.dll",
+        "Funke-Launcher", "Funke-Launcher-Legacy", "Funke-UIEditor", "Funke-Runtime", engine_lib, "Funke-ScriptCore.dll",
         "libPkg.Funke.UI.Native.dylib" if IS_MAC else "libPkg.Funke.UI.Native.so",
         "Funke-ScriptCore.runtimeconfig.json", "Funke-PackageTool", "FunkeAssets",
         "EngineSDK/Licenses/Funke/LICENSE.txt", "EngineSDK/FunkeSDK.json",

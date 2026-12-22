@@ -37,7 +37,9 @@ namespace Funke {
 		FUNKE_API uint64_t Acquire(Scene& scene, EntityHandle camera, bool is3D, int width, int height,
 			UpdateMode mode = UpdateMode::EveryFrame);
 		// Game View mirrors a screen camera and its scene UI without changing the authored target or main-camera lookup.
-		FUNKE_API uint64_t AcquirePreview(Scene& scene, EntityHandle camera, bool is3D, int width, int height);
+		// With an editor overlay, include the other loaded scenes' canvases and exclude the editor itself.
+		FUNKE_API uint64_t AcquirePreview(Scene& scene, EntityHandle camera, bool is3D, int width, int height,
+			const Scene* editorOverlay = nullptr);
 		bool IsPreview(const Scene& scene, EntityHandle camera, bool is3D);
 		FUNKE_API bool GetInfo(const Scene& scene, EntityHandle camera, bool is3D, Info& info);
 		// Geometry in the last frame copied to this camera's texture, excluding other cameras and screen UI.

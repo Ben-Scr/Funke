@@ -11,7 +11,7 @@ This page maps Funke's main third-party dependencies to their roles. For the com
 | [WebGPU via Dawn](https://dawn.googlesource.com/dawn) | The graphics backend. Dawn implements the WebGPU API and **picks the right native backend at runtime** — Direct3D 12, Vulkan, or Metal — depending on the platform. |
 | [SDL3](https://github.com/libsdl-org/SDL) | Opens the OS window and handles keyboard, mouse, touch and gamepad input, plus dialogs, clipboard, paths and other platform services on every target. |
 | [Dear ImGui](https://github.com/ocornut/imgui) | The immediate-mode UI used to build the editor's panels and the runtime's on-screen overlays. |
-| [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) | The editor's move/rotate/scale gizmos in the Viewport. |
+| [ImGuizmo](https://github.com/CedricGuillemet/ImGuizmo) | Submodule only: the removed ImGui editor used it, and nothing builds it now. |
 
 ---
 

@@ -1,11 +1,13 @@
 #pragma once
 // The editor shell's panels on the Funke.UI control kit. Each panel draws into its DockSpace content and owns a key
 // range of its own (see k_*First below); the shell routes keys, events and frame updates to every panel.
+#include "Gui/WidgetEditState.hpp"
 #include "EditorContext.hpp"
 #include "EditorIcons.hpp"
 
 #include <FunkeUIKit.hpp>
 
+#include <atomic>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -32,7 +34,7 @@ namespace Funke::UIEditor {
 	inline constexpr Key k_ProfilerFirst = 8'000'000, k_StringsFirst = 10'000'000;
 	inline constexpr Key k_TreeFirst = Key(1) << 26, k_GridFirst = Key(1) << 28, k_AssetsFirst = Key(1) << 30, k_LogListFirst = Key(1) << 32;
 
-	inline constexpr uint32_t k_EntityDragGroup = 0xE171;
+	inline constexpr uint32_t k_EntityDragGroup = 0xE171, k_ComponentDragGroup = 0xC0E7;
 
 	// Capture the row at pickup. The visible row index can change while scrolling or filtering.
 	struct EntityDrag {
@@ -49,7 +51,20 @@ namespace Funke::UIEditor {
 	class ShellHost {
 	public:
 		EntityDrag DraggedEntity;
+		WidgetEditState WidgetEdit;
+		struct AssetPreview {
+			std::string Path, Name;
+			bool Material = false;
+			bool Active() const { return !Path.empty(); }
+		} Preview;
 		virtual ~ShellHost() = default;
+		// Workers handle disk I/O. Their completion runs on the editor thread before editing resumes.
+		using Completion = std::function<void()>;
+		using FileWork = std::function<Completion(std::atomic<int>&)>;
+		// After the worker finishes, optionally advance main-thread-only registry work
+		// one frame at a time before publishing the result.
+		using FileIndex = std::function<bool(std::atomic<int>&)>;
+		virtual bool StartFileWork(std::string title, FileWork work, FileIndex index = {}) = 0;
 		virtual EditorContext& Context() = 0;
 		virtual const Kit::Palette& Palette() const = 0;
 		// Rebuilds the widget tree after this frame's events.
@@ -68,7 +83,7 @@ namespace Funke::UIEditor {
 		// A modal question: OK runs done (Cancel and Escape do nothing).
 		virtual void Confirm(std::string title, std::string message, std::string ok, std::function<void()> done) = 0;
 		// A modal text field: OK runs done with the text.
-		virtual void AskText(std::string title, std::string message, std::string text, std::function<void(const std::string&)> done) = 0;
+		virtual void AskText(std::string title, std::string message, std::string text, std::function<void(const std::string&)> done, bool multiline = false) = 0;
 	};
 
 	class Panel {

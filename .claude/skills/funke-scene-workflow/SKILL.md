@@ -21,7 +21,7 @@ def.AddSystem<MySystem>()                                       // see funke-add
    .SetPersistent(true)          // survives non-additive loads / UnloadAllScenes(false)
    .WithoutDefaultCamera2D();    // opt out of the auto "Main Camera"
 ```
-Registering an existing name returns the existing definition (warning). Real sites: `Funke-Runtime/src/RuntimeApplication.cpp` (one definition per `buildScenes` entry, `OnLoadFromFile(project->GetSceneFilePath(name))`), `Funke-Editor/src/EditorApplication.cpp` (`$EditorWorkingScene`), `ImGuiEditorLayer::LoadEditorScene` (`$EditorAssetScene.N`), and `ProjectSceneLoader::Load` (`Scene/ProjectSceneLoader.cpp`, behind C# `SceneManager.LoadScene`: registers a definition on demand from `Assets/**/<name>.scene`; a single load of an already-loaded scene restarts it via `TryRestartScene`).
+Registering an existing name returns the existing definition (warning). Real sites: `Funke-Runtime/src/RuntimeApplication.cpp` (one definition per `buildScenes` entry, `OnLoadFromFile(project->GetSceneFilePath(name))`), `Funke-UIEditor/src/UIEditorApplication.cpp` (the edited scene and the persistent `Funke UI Editor` scene), `UIEditorLayer.cpp` and `EditorContext.cpp` (scenes opened in the editor), and `ProjectSceneLoader::Load` (`Scene/ProjectSceneLoader.cpp`, behind C# `SceneManager.LoadScene`: registers a definition on demand from `Assets/**/<name>.scene`; a single load of an already-loaded scene restarts it via `TryRestartScene`).
 
 ## Load / switch / unload
 
@@ -89,15 +89,14 @@ Not emitted for suspended loads, `ReloadScene`, or editor recovery activations (
 - `EntityOrigin` (`Components/General/EntityMetaDataComponent.hpp`): `Scene` (authored, saved), `Prefab` (saved as instance + overrides), `Runtime` (`CreateRuntimeEntity`, never saved — e.g. the default camera). Persistent IDs (`GetEntityPersistentID`) must be unique across all loaded scenes; the editor validates before open/play.
 - Implicit scene: inside lifecycle hooks a `SceneExecutionScope` makes APIs like `Entity::Create` target the executing scene; otherwise they target the active scene (`ResolveImplicitScene()` in `Scene/SceneExecutionContext.hpp`).
 
-## Editor play mode (`Funke-Editor/src/Systems/ImGuiEditorLayer.cpp`)
+## Editor play mode (`Funke-UIEditor/src/EditorContext.cpp`)
 
-Enter (`BeginPlayModeRequest` → `PreparePlayModeSnapshot` → `CompletePlayModeEntry`):
-1. Refuses if a loaded scene is persistent or suspended, if persistent IDs collide, or if dirty prefabs fail to save (`SaveDirtyPrefabsBeforeRun`).
-2. Writes a private snapshot of **every loaded scene**, including clean ones, to `<project>/.funke/PlayMode/`. The authored scene files are not overwritten. Saves `project.json` (`LastOpenedScene`).
-3. Captures C# script field overrides, optionally recompiles scripts first (play waits on `m_PlayModeRecompilePending`).
-4. Detaches and retains edit-mode undo histories, sets `Application::SetIsPlaying(true)`, resets game time and fixed timestep, starts C# scene systems (`StartManagedSceneSystemsForPlayMode`), wakes physics bodies and fires PlayOnAwake. Scenes are **not** reloaded and native systems do not re-run Awake/Start. On successful Stop, undo histories are rebound to the restored scene instances.
+Enter (`EditorContext::StartPlay`):
+1. Refuses in Prefab Mode, while a history needs recovery, if persistent IDs collide, or if a loaded scene is persistent or suspended.
+2. Serializes **every loaded scene**, including clean ones, into memory together with C# field overrides, selection and dirty flags. Scene files are not written.
+3. Puts the edit-mode undo histories aside, sets `Application::SetIsPlaying(true)`, starts C# scene systems (`StartManagedSceneSystemsForPlayMode`), sets the fixed timestep, wakes physics bodies and fires PlayOnAwake. Scenes are **not** reloaded and native systems do not re-run Awake/Start.
 
-Stop (`RestoreEditorSceneAfterPlaymode`): stages every snapshot as a new suspended additive scene and validates names/IDs before suspending and releasing the play scenes. Staging failures leave Play active; suspension failures attempt to resume the live play scenes. Once those scenes are released, a later failure leaves Play stopped with recovered edit scenes loaded for inspection and an error shown; it cannot restore the released live gameplay state. Success re-applies captured C# fields, activates and commits the restored scenes, restores the active scene and selection, and re-marks previously dirty scenes dirty.
+Stop (`EditorContext::StopPlay`): stages every snapshot as a suspended scene and validates names and IDs before it suspends and releases the play scenes. A staging or suspension failure resumes the live play scenes. After the release, a later failure leaves Play stopped with the recovered edit scenes loaded and an error shown. Success activates and commits the restored scenes, restores C# fields, selection and dirty flags, and binds the histories to the new scene instances.
 
 After Stop, reacquire scene references and check that any field that should survive has a serializer. [Persisted fields](../funke-serialize-field/SKILL.md) covers round-trip tests.
 

@@ -56,6 +56,38 @@ namespace {
 			REQUIRE_FALSE(original.empty());
 			CHECK(scene->IsDirty());
 
+			// A second editor must never snapshot the UI overlay or prune the first editor's copies.
+			const auto ui = SceneRecovery::Store::UIEditor;
+			CHECK(SceneRecovery::SnapshotDirtyScenes(ui).Saved.empty());
+			CHECK(SceneRecovery::SnapshotDirtyScenes(ui, scene).Saved == result.Saved);
+			const auto uiCopy = SceneRecovery::RecoveryDirectory(ui) / "Recovery.scene";
+			REQUIRE(std::filesystem::is_regular_file(uiCopy));
+			const auto newer = SceneRecovery::SnapshotDirtyScenes(ui, scene, 42);
+			REQUIRE(newer.EditedCopy != uiCopy);
+			CHECK(std::filesystem::is_regular_file(newer.EditedCopy));
+			CHECK(std::filesystem::is_regular_file(uiCopy));
+			const auto target = m_Root / "restored.scene";
+			REQUIRE(File::WriteAllText(target.string(), "existing scene"));
+			const std::vector<SceneRecovery::PendingScene> pending{ { "Recovery", uiCopy, target.string() } };
+			std::string restoreError;
+			REQUIRE(File::WriteAllText(uiCopy.string(), "bad data"));
+			CHECK_FALSE(SceneRecovery::RestoreAll(pending, &restoreError));
+			CHECK_FALSE(restoreError.empty());
+			CHECK(File::ReadAllText(target.string()) == "existing scene");
+			CHECK_FALSE(std::filesystem::exists(target.string() + ".bak"));
+			REQUIRE(File::WriteAllBytes(uiCopy.string(), original));
+			std::filesystem::create_directory(target.string() + ".tmp");
+			CHECK_FALSE(SceneRecovery::RestoreAll(pending, &restoreError));
+			CHECK(File::ReadAllText(target.string()) == "existing scene");
+			CHECK(std::filesystem::exists(uiCopy));
+			std::filesystem::remove(target.string() + ".tmp");
+			REQUIRE(SceneRecovery::RestoreAll(pending));
+			CHECK(File::ReadAllText(target.string() + ".bak") == "existing scene");
+			CHECK_FALSE(std::filesystem::exists(uiCopy));
+			CHECK(std::filesystem::exists(newer.EditedCopy));
+			CHECK(File::ReadAllBytes(target.string()) == original);
+			CHECK(std::filesystem::exists(snapshot));
+
 			// A failed write keeps the previous copy and says so instead of claiming success.
 			const auto blockedTemporary = snapshot.string() + ".tmp";
 			std::filesystem::create_directory(blockedTemporary);

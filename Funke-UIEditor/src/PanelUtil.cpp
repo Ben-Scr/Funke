@@ -44,7 +44,7 @@ namespace Funke::UIEditor {
 	Kit::Icon EntityIcon(const Scene& scene, EntityHandle entity, const Kit::Palette& palette, uint32_t& color, float size) {
 		const auto icon = ComponentIcons::ForInspector(scene, entity);
 		color = icon.MissingPrefab ? palette.Error : ComponentIconTint(icon.Glyph, palette);
-		return EditorIcons::Get(icon.Glyph, size, Kit::Icons::Target);
+		return EditorIcons::Get(icon.Glyph, size, Kit::Icons::Cube);
 	}
 
 	std::string_view FileIconName(const std::filesystem::path& path, bool folder) {

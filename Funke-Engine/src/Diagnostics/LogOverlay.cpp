@@ -1,4 +1,4 @@
-// NOTE: excluded from the engine DLL compile set (see premake5.lua); Funke-Editor and Funke-Runtime each compile it directly.
+// NOTE: excluded from the engine DLL compile set (see premake5.lua); Funke-Runtime compiles it directly.
 
 #include "Diagnostics/LogOverlay.hpp"
 

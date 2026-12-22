@@ -1,0 +1,1 @@
+- **UIEditor shows picture thumbnails in large folders.** Thumbnails no longer stop after 200 pictures or skip files over 32 MB, and they load in the background. Jumping to an asset now scrolls its tile into view.

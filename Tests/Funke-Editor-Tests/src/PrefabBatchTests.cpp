@@ -199,6 +199,26 @@ TEST_CASE("Agent batches unpack a whole prefab instance from any of its entities
 	CHECK(static_cast<uint64_t>(scene->GetPrefabGUID(Resolve(*scene, lidId))) == k_PrefabGuid);
 }
 
+TEST_CASE("Unpacking from a child keeps a nested instance of another prefab intact") {
+	Application app; RegisterBuiltInComponents(SceneManager::GetComponentRegistry()); PrefabProject project;
+	auto scene = Scene::CreateDetachedScene("NestedUnpack");
+	const auto crate = SceneSerializer::InstantiatePrefab(*scene, k_PrefabGuid);
+	REQUIRE(crate != entt::null);
+	const auto lid = FirstChild(*scene, crate);
+	REQUIRE(lid != entt::null);
+	Entity nested = scene->CreateEntity("Nested");
+	nested.SetParent(scene->GetEntity(lid));
+	scene->SetEntityMetaData(nested.GetHandle(), EntityOrigin::Prefab, AssetGUID(793002), AssetGUID(0), 321);
+	const auto nestedId = scene->GetEntityPersistentID(nested.GetHandle());
+	REQUIRE(EditorSceneEdit::UnpackPrefabInstance(*scene, lid));
+	CHECK(scene->GetEntityOrigin(crate) == EntityOrigin::Scene);
+	CHECK(scene->GetEntityOrigin(lid) == EntityOrigin::Scene);
+	CHECK(scene->GetEntityOrigin(nested.GetHandle()) == EntityOrigin::Prefab);
+	CHECK(static_cast<uint64_t>(scene->GetPrefabGUID(nested.GetHandle())) == 793002);
+	CHECK(scene->GetEntityPersistentID(nested.GetHandle()) == nestedId);
+	CHECK_FALSE(EditorSceneEdit::UnpackPrefabInstance(*scene, crate));
+}
+
 TEST_CASE("Agent prefab commands resolve prefabs and keep instances placed in Prefab Mode nested") {
 	Application app; RegisterBuiltInComponents(SceneManager::GetComponentRegistry()); PrefabProject project;
 	CHECK(EditorSceneEdit::ResolvePrefabGuid("Assets/Crate.prefab") == k_PrefabGuid);

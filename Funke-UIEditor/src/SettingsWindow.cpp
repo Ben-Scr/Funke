@@ -1,3 +1,10 @@
+#include <unordered_set>
+#include "Scripting/ScriptEngine.hpp"
+#include "Utils/ExpressionEvaluator.hpp"
+#include "Scripting/ScriptSystem.hpp"
+#include "Scripting/ScriptDiscovery.hpp"
+#include "Editor/EditorRestart.hpp"
+#include "Serialization/File.hpp"
 #include "Graphics/SpriteUVResolver.hpp"
 #include "Editor/RemapSceneLayers.hpp"
 #include "SettingsWindow.hpp"
@@ -9,7 +16,10 @@
 #include "BuildWindow.hpp"
 #include "Core/Application.hpp"
 #include "Core/Platform.hpp"
-#include "Editor/FunkePackageInstaller.hpp"
+#include "ProjectPackages.hpp"
+#include "Editor/PackageCommands.hpp"
+#include "Packages/PackageManager.hpp"
+#include "Packages/NuGetSource.hpp"
 #include "Project/BuildOutputSafety.hpp"
 #include "Project/PlatformPackages.hpp"
 #include "Preferences.hpp"
@@ -18,9 +28,11 @@
 #include "Core/Engine.hpp"
 #include "Core/Log.hpp"
 #include "Editor/ExternalEditor.hpp"
+#include "Editor/RenderBackendOptions.hpp"
 #include "Graphics/RenderSettings.hpp"
 #include "Graphics/Text/FontManager.hpp"
 #include "Gui/UIWindow.hpp"
+#include "Core/PackageHost.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Project/SplashAssetResolve.hpp"
@@ -57,7 +69,8 @@ namespace Funke::UIEditor::SettingsWindows {
 		constexpr Key k_Root = 1, k_Main = 2, k_Overlay = 3, k_TitleBar = 10, k_TitleLead = 11, k_TitleIcon = 12, k_TitleText = 13,
 			k_TitleFill = 14, k_Close = 15, k_CloseIcon = 16, k_Body = 20, k_SearchLine = 21, k_Columns = 30, k_NavColumn = 31,
 			k_Divider = 32, k_Content = 40, k_Heading = 41, k_Description = 42, k_Empty = 43, k_EmptyHint = 44, k_Backdrop = 100;
-		constexpr Key k_SearchFirst = 1'000, k_NavFirst = 10'000, k_FontMenuFirst = 30'000, k_GridFirst = Key(1) << 20, k_LayoutFirst = Key(1) << 22;
+		constexpr Key k_SearchFirst = 1'000, k_NavFirst = 10'000, k_RowMenuFirst = 30'000, k_GridFirst = Key(1) << 20, k_LayoutFirst = Key(1) << 22;
+		constexpr Key k_PackageRefresh = 55, k_PackageReload = 57, k_PackageAdd = 59, k_PackageList = 61, k_PackageTabs = 50'000;
 		constexpr Key k_SearchRow = 50, k_BuiltIns = 51, k_AssetList = 53, k_AssetFirst = 100'000, k_AssetStride = 8;
 		constexpr float k_PreviewSize = 48, k_PreviewHeight = k_PreviewSize + 12, k_AssetGap = 2;
 		constexpr Key AssetRowKey(int index) { return k_AssetFirst + k_AssetStride * Key(index); }
@@ -76,6 +89,12 @@ namespace Funke::UIEditor::SettingsWindows {
 			constexpr Kit::Icon Palette{ "M0 0M24 24M12 3A9 9 0 0 0 12 21C13.5 21 14 20 13.5 18.8C13 17.5 13.8 16.5 15.2 16.5H17A4 4 0 0 0 21 12.5C21 7.3 17 3 12 3ZM7.5 11V11.01M10 7.5V7.51M14.5 7.5V7.51M17 11V11.01" };
 		}
 
+		Appearance s_Appearance;
+
+		struct PackageRowInfo {
+			std::string Layers, Requirements, Problems;
+			std::optional<BuildPlatform> Platform;
+		};
 		// One editable value: how a property row reads it and writes it back.
 		struct SettingRow {
 			std::string Label, Tooltip;
@@ -86,7 +105,11 @@ namespace Funke::UIEditor::SettingsWindows {
 			std::function<void(const Kit::Property&)> Write;
 			std::optional<Kind> Picker;
 			std::function<void()> Action;
+			// The action changes no setting, so nothing is saved or read again.
+			bool Passive = false;
 			std::optional<size_t> FontSlot;
+			std::function<bool()> Visible;
+			std::optional<PackageRowInfo> Package;
 		};
 		struct SettingSection { std::string Title, Keywords; std::vector<SettingRow> Rows; };
 		struct SettingCategory {
@@ -193,7 +216,7 @@ namespace Funke::UIEditor::SettingsWindows {
 			const std::string module(id);
 			row.Read = [&project, module](Kit::Property& p) { p.Values[0] = std::find(project.Modules.begin(), project.Modules.end(), module) != project.Modules.end() ? 1.f : 0.f; };
 			row.Write = [&project, module](const Kit::Property& p) {
-				if (BuildWindows::IsBuilding() || Application::GetIsPlaying()) {
+				if (ChangingPackages() || BuildWindows::IsBuilding() || Application::GetIsPlaying()) {
 					FNK_CORE_WARN_TAG("UIEditor", "Stop Play and finish the build before changing engine modules.");
 					return;
 				}
@@ -204,6 +227,29 @@ namespace Funke::UIEditor::SettingsWindows {
 			return row;
 		}
 		// Graphics rows apply to the running renderer as the editor's settings do.
+		SettingRow RenderBackendRow(FunkeProject& project) {
+			using namespace EditorSettingsUI;
+			SettingRow row{ "Rendering API", "Applies the next time the editor or built game starts.", PropertyType::Enum };
+			std::vector<FunkeProject::RenderBackend> values;
+			for (const auto& option : k_RenderBackendOptions) {
+				const bool available = IsRenderBackendSupportedOnHost(option.Backend);
+				if (!available && option.Backend != project.ActiveRenderBackend) continue;
+				if (!values.empty()) row.Choices += '\n';
+				row.Choices += option.Label;
+				if (!available) row.Choices += " (unavailable)";
+				values.push_back(option.Backend);
+			}
+			row.Read = [values, &project](Kit::Property& field) {
+				const auto it = std::find(values.begin(), values.end(), project.ActiveRenderBackend);
+				field.Values[0] = it == values.end() ? 0.f : float(it - values.begin());
+			};
+			row.Write = [values, &project](const Kit::Property& field) {
+				const auto i = size_t(std::lround(field.Values[0]));
+				if (i < values.size() && IsRenderBackendSupportedOnHost(values[i])) project.ActiveRenderBackend = values[i];
+			};
+			return row;
+		}
+
 		SettingRow Live(SettingRow row, FunkeProject& project) {
 			auto write = std::move(row.Write);
 			row.Write = [write = std::move(write), &project](const Kit::Property& p) {
@@ -339,7 +385,7 @@ namespace Funke::UIEditor::SettingsWindows {
 			category.Sections.push_back(std::move(pairs));
 		}
 
-		// The project's settings in the categories, sections and keywords of the Funke editor's Project Settings.
+		// The project's settings as categories, sections and keywords.
 		std::vector<SettingCategory> ProjectModel(FunkeProject& p, uint32_t& selectedLayer) {
 			std::vector<SettingCategory> model;
 			auto& g = p.Graphics;
@@ -372,6 +418,7 @@ namespace Funke::UIEditor::SettingsWindows {
 			}
 			{
 				SettingCategory& c = model.emplace_back(SettingCategory{ "Graphics", "Rendering quality, animation, and fonts.", "nav_graphics", Glyphs::Landscape });
+				c.Sections.push_back({ "Render Backend", "rendering api graphics vulkan direct3d metal opengl restart", { RenderBackendRow(p) } });
 				c.Sections.push_back({ "Runtime Quality", "render scale upscale filter post processing post-processing particles quality performance texture quality mipmap mip anisotropic anisotropy filtering anti-aliasing antialiasing aliasing fxaa jaggies edges", {
 					Live(SliderRow("Render Scale", [&g]() -> float& { return g.RenderScale; }, GraphicsSettings::MinRenderScale, GraphicsSettings::MaxRenderScale,
 						"Resolution used for the 2D scene; UI and gizmos stay at native resolution"), p),
@@ -384,6 +431,10 @@ namespace Funke::UIEditor::SettingsWindows {
 					Live(EnumRow("Anti-Aliasing", "Off\nFXAA\nMSAA 4x", [&g]() -> AntiAliasingMode& { return g.AntiAliasing; }), p),
 					Live(EnumRow("Anti-Aliasing Quality", "Low\nMedium\nHigh", [&g]() -> AntiAliasingQualityLevel& { return g.AntiAliasingQuality; }), p),
 				} });
+				auto whenEnabled = [&p](SettingRow row, auto& quality) {
+					row.Visible = [&quality] { return int(quality) != 0; };
+					return Live(std::move(row), p);
+				};
 				c.Sections.push_back({ "3D Rendering", "3d shadows shadow quality distance lights max lights exposure tone mapping aces reinhard hdr ambient occlusion reflections indirect", {
 					Live(EnumRow("Shadow Quality", "Off\nLow\nMedium\nHigh", [&g]() -> ShadowQualityLevel& { return g.ShadowQuality; }), p),
 					Live(FloatRow("Shadow Distance", [&g]() -> float& { return g.ShadowDistance; }, GraphicsSettings::MinShadowDistance, GraphicsSettings::MaxShadowDistance, .5f), p),
@@ -392,8 +443,16 @@ namespace Funke::UIEditor::SettingsWindows {
 					Live(FloatRow("Exposure", [&g]() -> float& { return g.Exposure; }, GraphicsSettings::MinExposure, GraphicsSettings::MaxExposure, .01f), p),
 					Live(EnumRow("Tone Mapping", "None\nReinhard\nACES", [&g]() -> ToneMappingMode& { return g.ToneMapping; }), p),
 					Live(EnumRow("Ambient Occlusion", "Off\nLow\nHigh", [&g]() -> AmbientOcclusionQualityLevel& { return g.AmbientOcclusion; }), p),
+					whenEnabled(FloatRow("AO Radius", [&g]() -> float& { return g.AmbientOcclusionRadius; },
+						GraphicsSettings::MinAmbientOcclusionRadius, GraphicsSettings::MaxAmbientOcclusionRadius, .01f, "Occlusion distance in world units."), g.AmbientOcclusion),
+					whenEnabled(FloatRow("AO Intensity", [&g]() -> float& { return g.AmbientOcclusionIntensity; },
+						GraphicsSettings::MinAmbientOcclusionIntensity, GraphicsSettings::MaxAmbientOcclusionIntensity, .01f, "Higher values darken occluded areas."), g.AmbientOcclusion),
 					Live(EnumRow("Screen-Space Reflections", "Off\nLow\nHigh", [&g]() -> ScreenSpaceReflectionsQualityLevel& { return g.ScreenSpaceReflections; }), p),
 					Live(EnumRow("Indirect Light", "Off\nLow\nHigh", [&g]() -> IndirectDiffuseQualityLevel& { return g.IndirectDiffuse; }), p),
+					whenEnabled(FloatRow("Indirect Intensity", [&g]() -> float& { return g.IndirectDiffuseIntensity; },
+						GraphicsSettings::MinIndirectDiffuseIntensity, GraphicsSettings::MaxIndirectDiffuseIntensity, .01f, "Multiplier for bounced light."), g.IndirectDiffuse),
+					whenEnabled(FloatRow("Indirect Radius", [&g]() -> float& { return g.IndirectDiffuseRadius; },
+						GraphicsSettings::MinIndirectDiffuseRadius, GraphicsSettings::MaxIndirectDiffuseRadius, .05f, "Maximum distance to a lit surface in world units."), g.IndirectDiffuse),
 				} });
 				c.Sections.push_back({ "Animation", "animation animator skinned mesh distance rate update rate lod level of detail far frames fps culling performance", {
 					Live(BoolRow("Distance Rate", [&g]() -> bool& { return g.AnimationDistanceRateEnabled; }), p),
@@ -406,8 +465,8 @@ namespace Funke::UIEditor::SettingsWindows {
 				if (p.FontFallbackAssets.size() < 16) fonts.Rows.push_back(ProjectFontRow(p, p.FontFallbackAssets.size() + 1));
 				c.Sections.push_back(std::move(fonts));
 				c.Sections.push_back({ "Font Baking", "font baking atlas memory budget step granularity bake size lru cache vram ram fallback system", {
-					IntRow("Bake Size Step", [&p]() -> int& { return p.FontBakeStep; }, 0, 32),
-					IntRow("Atlas Memory Budget (MB)", [&p]() -> int& { return p.FontAtlasBudgetMB; }, 0, 512),
+					IntRow("Bake Size Step", [&p]() -> int& { return p.FontBakeStep; }, 0, 32, "Zero uses adaptive sizes. Higher steps reduce the number of font atlases."),
+					IntRow("Atlas Memory Budget (MB)", [&p]() -> int& { return p.FontAtlasBudgetMB; }, 0, 512, "Zero allows unlimited atlas memory."),
 					BoolRow("System Font Fallback", [&p]() -> bool& { return p.FontSystemFallback; }),
 				} });
 			}
@@ -433,6 +492,16 @@ namespace Funke::UIEditor::SettingsWindows {
 				c.Sections.back().Rows.push_back(std::move(background));
 				c.Sections.back().Rows.push_back(ImagePathRow("Background Image", s.BackgroundImagePath,
 					"Leave empty to use the splash background color."));
+				SettingRow preview{ "Preview", "Plays the splash screen over the editor's main window with the current settings.", PropertyType::Label };
+				preview.Read = [](Kit::Property& v) {
+					v.ActionLabel = "Show Preview";
+					// A row without a value to write counts as read-only, which would disable the button.
+					v.ReadOnly = false;
+					v.ActionTooltip = "Fade in, hold and fade out over the main window";
+				};
+				preview.Action = [] { if (s_Appearance.PreviewSplash) s_Appearance.PreviewSplash(); };
+				preview.Passive = true;
+				c.Sections.back().Rows.push_back(std::move(preview));
 				c.Sections.push_back({ "Cursors", "cursor pointer mouse hotspot interactable", {
 					ImagePathRow("Default Cursor", p.CursorImagePath, "Leave empty to use the system cursor."),
 					IntRow("Hotspot X", [&p]() -> int& { return p.CursorHotspot.x; }, 0, 16384),
@@ -486,9 +555,32 @@ namespace Funke::UIEditor::SettingsWindows {
 			{
 				SettingCategory& c = model.emplace_back(SettingCategory{ "Systems", "Global systems enabled for this project.", "nav_systems", Glyphs::Servers });
 				SettingSection& section = c.Sections.emplace_back(SettingSection{ "Global Systems", "global systems globalsystem scene system registration project scope", {} });
-				for (size_t i = 0; i < p.GlobalSystems.size(); ++i)
-					section.Rows.push_back(BoolRow(p.GlobalSystems[i].ClassName.empty() ? "(unnamed)" : p.GlobalSystems[i].ClassName,
-						[&p, i]() -> bool& { return p.GlobalSystems[i].Active; }));
+				std::vector<EditorScriptDiscovery::ScriptEntry> entries;
+				EditorScriptDiscovery::CollectProjectScriptEntries(entries);
+				std::unordered_set<std::string> seen;
+				auto add = [&](const std::string& name, const std::string& path, bool missing) {
+					if (!seen.insert(name).second) return;
+					auto label = EditorScriptDiscovery::ClassDisplayName(name);
+					if (missing) label += " (missing)";
+					SettingRow row{ std::move(label), name + (path.empty() ? "" : " - " + path), PropertyType::Bool };
+					auto lookup = [&p, name] {
+						return std::find_if(p.GlobalSystems.begin(), p.GlobalSystems.end(),
+							[&](const auto& system) { return system.ClassName == name; });
+					};
+					row.Read = [&p, lookup](Kit::Property& value) {
+						const auto it = lookup();
+						value.Values[0] = it != p.GlobalSystems.end() && it->Active ? 1.f : 0.f;
+					};
+					row.Write = [&p, name, lookup](const Kit::Property& value) {
+						const bool active = value.Values[0] != 0;
+						const auto it = lookup();
+						if (it == p.GlobalSystems.end()) p.GlobalSystems.push_back({ name, active });
+						else it->Active = active;
+					};
+					section.Rows.push_back(std::move(row));
+				};
+				for (const auto& entry : entries) if (entry.IsGlobalSystem) add(entry.ClassName, Path::ToUtf8(entry.Path), false);
+				for (const auto& registration : p.GlobalSystems) add(registration.ClassName, {}, true);
 				if (section.Rows.empty()) {
 					SettingRow none{ "Global Systems", {}, PropertyType::Label };
 					none.Read = [](Kit::Property& v) { v.Text = "None registered"; };
@@ -528,7 +620,7 @@ namespace Funke::UIEditor::SettingsWindows {
 			return model;
 		}
 
-		// ---- Editor Preferences: the Funke editor's tabs, sections, rows and search keywords (EditorPreferencesPanel) ----
+		// ---- Editor Preferences ----
 
 		namespace Prefs = Preferences;
 
@@ -539,8 +631,6 @@ namespace Funke::UIEditor::SettingsWindows {
 			return row;
 		}
 		SettingRow NoteRow(std::string text) { return NoteRow([text] { return text; }); }
-		// Kept in the shared preferences for the Funke editor; this editor has no use for it yet.
-		SettingRow FunkeEditorOnly(std::string what) { return NoteRow("Used by the Funke editor" + (what.empty() ? std::string(".") : "; " + what)); }
 		// The hint shown when the pointer rests on the row.
 		SettingRow Tip(SettingRow row, std::string tooltip) { row.Tooltip = std::move(tooltip); return row; }
 
@@ -550,7 +640,7 @@ namespace Funke::UIEditor::SettingsWindows {
 			SettingRow row{ "Editor theme", {}, PropertyType::Enum, "Light\nDark\nSystem\nLiquid" };
 			row.Read = [](Kit::Property& p) {
 				const Prefs::Theme theme = Prefs::Get().EditorTheme;
-				// Custom shows only while a palette set in the Funke editor is active, as there.
+				// Custom shows only while a palette from an earlier editor version is selected.
 				p.Choices = theme == Prefs::Theme::Custom ? "Light\nDark\nSystem\nLiquid\nCustom" : "Light\nDark\nSystem\nLiquid";
 				p.ChoiceIcons = { EditorIcons::Get("theme_light", 16, Kit::Icons::Light), EditorIcons::Get("theme_dark", 16, Kit::Icons::Eye),
 					EditorIcons::Get("monitor", 16, Glyphs::Monitor), k_DropGlyph };
@@ -572,8 +662,8 @@ namespace Funke::UIEditor::SettingsWindows {
 					NoteRow([] {
 						switch (Prefs::Get().EditorTheme) {
 						case Prefs::Theme::System: return std::string("Follows your system appearance.");
-						case Prefs::Theme::Liquid: return std::string("Liquid Glass is this editor's own theme; the Funke editor keeps its last theme.");
-						case Prefs::Theme::Custom: return std::string("A custom palette set in the Funke editor is active there; this editor shows Dark.");
+						case Prefs::Theme::Liquid: return std::string("Frosted glass panels over a colored backdrop.");
+						case Prefs::Theme::Custom: return std::string("Custom palettes from earlier editor versions are no longer supported. Dark is shown.");
 						default: return std::string("Applies immediately.");
 						}
 					}),
@@ -606,7 +696,6 @@ namespace Funke::UIEditor::SettingsWindows {
 					color.Write = [&v, i](const Kit::Property& p) { for (int k = 0; k < 4; ++k) v.GizmoColors[i][size_t(k)] = p.Values[k]; };
 					section.Rows.push_back(std::move(color));
 				}
-				section.Rows.push_back(FunkeEditorOnly("this editor draws no 2D component gizmos yet."));
 			}
 			{
 				SettingCategory& c = model.emplace_back(SettingCategory{ "Scripting", "Script editor and compilation.", "nav_scripting", Kit::Icons::Script });
@@ -653,7 +742,6 @@ namespace Funke::UIEditor::SettingsWindows {
 				folder.Read = [](Kit::Property& p) { p.Text = Path::ToUtf8(Prefs::LayoutsFolder().make_preferred()); };
 				c.Sections.push_back({ "Layout Presets", "layout layouts preset save load reset delete", {
 					std::move(count), std::move(folder),
-					NoteRow("This editor's own presets: the Funke editor keeps its ImGui layouts apart."),
 				} });
 			}
 			{
@@ -669,11 +757,9 @@ namespace Funke::UIEditor::SettingsWindows {
 						"When dragging a UI element in the viewport, show guide lines against other UI elements and snap to them."),
 					Tip(FloatRow("Snap distance", [&v]() -> float& { return v.AlignmentSnapThreshold; }, 1, 64, .1f),
 						"How close (in screen pixels) a dragged edge must be to another element's edge before it snaps."),
-					FunkeEditorOnly("this editor has no UI element dragging yet."),
 				} });
 				c.Sections.push_back({ "Asset Browser", "behavior asset browser file extensions extension rename", {
 					Tip(BoolRow("Show file extensions", [&v]() -> bool& { return v.ShowFileExtensions; }), "When off, asset names render without their extension."),
-					FunkeEditorOnly("this editor's Project panel always shows extensions."),
 				} });
 				c.Sections.push_back({ "Auto-Save", "behavior auto save autosave scene prefab interval", {
 					Tip(BoolRow("Auto-save scenes", [&v]() -> bool& { return v.AutoSaveScenes; }),
@@ -684,8 +770,7 @@ namespace Funke::UIEditor::SettingsWindows {
 				} });
 				c.Sections.push_back({ "External Changes", "behavior external changes changed disk reload hot reload scene file watcher ai agent git conflict", {
 					Tip(BoolRow("Reload scenes changed on disk", [&v]() -> bool& { return v.AutoReloadExternalSceneChanges; }),
-						"When a loaded scene file is changed outside the editor, reload it right away."),
-					FunkeEditorOnly("this editor does not watch scene files yet."),
+						"Reload clean scenes automatically. If you have local edits, ask which version to keep."),
 				} });
 			}
 			{
@@ -728,6 +813,191 @@ namespace Funke::UIEditor::SettingsWindows {
 			}
 		}
 
+		namespace Packages = ProjectPackages;
+		std::future<Packages::Catalog> s_RegistryFetch;
+		std::vector<RegistryPackage> s_Registry;
+		std::unique_ptr<Packages::Change> s_Change;
+		PackageManager s_NuGet;
+		std::future<std::vector<PackageInfo>> s_NuGetSearch;
+		std::vector<PackageInfo> s_NuGetResults;
+		std::string s_NuGetQuery;
+		std::unique_ptr<PackageUpdateTransaction> s_NuGetBackup;
+		std::future<PackageOperationResult> s_NuGetChange;
+		bool s_ReloadPackages = false;
+		std::string s_PackageStatus;
+		bool s_PackageError = false, s_RegistryError = false;
+		std::string s_RegistryStatus, s_OperationError;
+
+		void PackageStatus(std::string message, bool error = false) {
+			s_PackageError = error;
+			s_OperationError = error ? message : std::string{};
+			if (error) FNK_CORE_ERROR_TAG("UIEditor", "{}", message);
+			else FNK_CORE_INFO_TAG("UIEditor", "{}", message);
+			if (message.size() > 320) {
+				const size_t line = message.find('\n');
+				size_t end = std::min<size_t>(line, 280);
+				while (end && (message[end] & 0xc0) == 0x80) --end;
+				message = message.substr(0, end) + " See Log for details.";
+			}
+			s_PackageStatus = std::move(message);
+		}
+
+		// Finishing an install belongs to the project, even if its window was closed.
+		bool PollPackages(bool shutdown = false) {
+			if (s_NuGetChange.valid()) {
+				if (!shutdown && s_NuGetChange.wait_for(std::chrono::seconds(0)) == std::future_status::timeout) return false;
+				PackageOperationResult result;
+				try { result = s_NuGetChange.get(); }
+				catch (const std::exception& e) { result.Message = e.what(); }
+				if (result.Success) {
+					s_NuGetBackup->Commit();
+					EditorRestart::Request("nuget", "Managed packages changed");
+					s_ReloadPackages = true;
+					PackageStatus(result.Message + ". Reload the app to use the rebuilt scripts.");
+				} else {
+					std::string error;
+					if (!s_NuGetBackup->Rollback(error)) result.Message += "\nRollback failed: " + error;
+					PackageStatus(result.Message, true);
+				}
+				s_NuGetBackup.reset();
+				return true;
+			}
+			if (!s_Change || (!shutdown && !s_Change->Ready())) return false;
+			std::string error;
+			if (!s_Change->Poll(*ProjectManager::GetCurrentProject(), error)) return false;
+			if (error.empty()) {
+				s_ReloadPackages = true;
+				EditorRestart::Request("packages", "Project packages changed", EditorRestart::Kind::Reload, s_Change->PromptReload());
+				PackageStatus(s_Change->Message + " Reload the app to apply all changes.");
+			} else PackageStatus(error, true);
+			s_Change.reset();
+			return true;
+		}
+
+		bool PackageWorkPending() {
+			return ChangingPackages() || BuildWindows::IsBuilding() || (s_Appearance.Compiling && s_Appearance.Compiling());
+		}
+
+		bool CanChangePackages() {
+			if (ChangingPackages()) return false;
+			if (!Application::GetIsPlaying() && !PackageWorkPending()) return true;
+			PackageStatus("Stop Play and finish compiling or building before changing packages.", true);
+			return false;
+		}
+
+		void RefreshRegistry() {
+			if (s_RegistryFetch.valid() || ChangingPackages() || !ProjectManager::GetCurrentProject()) return;
+			s_RegistryFetch = std::async(std::launch::async, Packages::Fetch, ProjectManager::GetCurrentProject()->RootDirectory);
+			s_RegistryStatus = s_PackageStatus = "Refreshing the Funke registry...";
+			s_RegistryError = s_PackageError = false;
+		}
+
+		bool PollCatalog() {
+			if (!s_RegistryFetch.valid() || s_RegistryFetch.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+			Packages::Catalog catalog;
+			try { catalog = s_RegistryFetch.get(); }
+			catch (const std::exception& e) { catalog.Error = e.what(); }
+			s_RegistryError = !catalog.Error.empty();
+			if (!s_RegistryError) s_Registry = std::move(catalog.Entries);
+			s_RegistryStatus = s_RegistryError ? "Registry unavailable. " + catalog.Error
+				: "Found " + std::to_string(s_Registry.size()) + " packages in the Funke registry.";
+			if (!ChangingPackages() && !s_PackageError) {
+				s_PackageStatus = s_RegistryStatus;
+				s_PackageError = s_RegistryError;
+			}
+			return true;
+		}
+
+		bool BeginChange(Packages::Request request) {
+			if (!CanChangePackages()) return false;
+			if (!request.Plan.IsValid()) { PackageStatus(request.Plan.Errors.front(), true); return false; }
+			const auto& project = *ProjectManager::GetCurrentProject();
+			const bool installed = std::ranges::find(project.Packages, request.Name) != project.Packages.end();
+			if (request.Plan.Steps.empty() && (request.Operation == Packages::Action::Update
+				|| (request.Operation == Packages::Action::Install && installed))) {
+				PackageStatus(request.Name + " is already installed.");
+				return true;
+			}
+			s_Change = std::make_unique<Packages::Change>(project, std::move(request));
+			s_PackageStatus = s_Change->Stage();
+			s_OperationError.clear();
+			s_PackageError = false;
+			return true;
+		}
+
+		Packages::Request RegistryRequest(const std::string& name, bool update) {
+			const auto manifests = FunkePackageInstaller::EnumerateAll(ProjectManager::GetCurrentProject()->RootDirectory);
+			auto plan = PlanRegistryInstall(s_Registry, FunkePackageInstaller::ToPackageManifests(manifests),
+				name, "*", GetEngineCompatibilityVersion(), update);
+			return { update ? Packages::Action::Update : Packages::Action::Install, name, std::move(plan) };
+		}
+
+		auto MissingPackages(const FunkeProject& project, const PackageLock& lock, const auto& onDisk) {
+			std::vector<PackageLockEntry> missing, sources;
+			for (const auto& entry : lock.Packages) {
+				if (onDisk(entry.Name)) continue;
+				if (entry.Source == "registry") missing.push_back(entry);
+				else if (PackageLockSources::Describe(entry, Path::FromUtf8(project.RootDirectory)).Restorable) sources.push_back(entry);
+			}
+			return std::pair{ std::move(missing), std::move(sources) };
+		}
+
+		struct PackageConsole {
+			void RequestRegistryRefresh() const { RefreshRegistry(); }
+
+			std::string DescribeStateJson(const std::string& name) const {
+				if (s_RegistryStatus.empty()) RefreshRegistry();
+				auto state = Json::Value::MakeObject();
+				state.AddMember("busy", PackageWorkPending());
+				state.AddMember("registryLoading", s_RegistryFetch.valid());
+				state.AddMember("registryPackages", int(s_Registry.size()));
+				state.AddMember("registryStatus", s_RegistryStatus);
+				state.AddMember("registryStatusIsError", s_RegistryError);
+				state.AddMember("status", s_Change ? s_Change->Stage() : s_PackageStatus);
+				state.AddMember("statusIsError", s_PackageError);
+				state.AddMember("error", s_OperationError);
+				return PackageCommands::Describe(state, name);
+			}
+
+			bool Ready(std::string& message) const {
+				if (!ProjectManager::GetCurrentProject()) message = "no project is open";
+				else if (ChangingPackages()) message = "a package operation is still running";
+				else if (s_RegistryFetch.valid()) message = "the registry is still loading";
+				else return true;
+				return false;
+			}
+
+			bool StartRegistryInstallCommand(const std::string& name, bool update, std::string& message) const {
+				if (s_RegistryStatus.empty()) RefreshRegistry();
+				if (!Ready(message)) return false;
+				auto request = RegistryRequest(name, update);
+				request.PromptReload = false;
+				const bool started = BeginChange(std::move(request));
+				message = s_PackageStatus;
+				return started;
+			}
+
+			bool StartRestoreCommand(std::string& message) const {
+				if (!Ready(message)) return false;
+				const auto& project = *ProjectManager::GetCurrentProject();
+				PackageLock lock;
+				if (!PackageLock::TryLoad(project.RootDirectory, lock, &message)) return false;
+				const auto manifests = FunkePackageInstaller::EnumerateAll(project.RootDirectory);
+				auto [missing, sources] = MissingPackages(project, lock, [&](const std::string& name) {
+					return std::ranges::any_of(manifests, [&](const auto& m) { return m.Name == name; });
+				});
+				if (missing.empty() && sources.empty()) { message = "No missing packages can be restored."; return false; }
+				if (!missing.empty() && s_RegistryStatus.empty()) {
+					RefreshRegistry();
+					message = "the registry is still loading";
+					return false;
+				}
+				const bool started = BeginChange({ Packages::Action::Restore, {}, PlanLockedRegistryRestore(s_Registry, missing), std::move(sources), false });
+				message = s_PackageStatus;
+				return started;
+			}
+		};
+
 		class SettingsWindow;
 		SettingsWindow* Find(Kind kind);
 
@@ -749,6 +1019,20 @@ namespace Funke::UIEditor::SettingsWindows {
 				return m_Kind == Kind::ProjectSettings ? "Project Settings" : "Editor Preferences";
 			}
 			bool IsOpen() const { return m_Document != nullptr; }
+			void ReloadSettings() {
+				m_SavePending = false;
+				m_SaveIn = -1;
+				m_Document->SetFocus(0);
+				m_Model = ProjectModel(*ProjectManager::GetCurrentProject(), m_PhysicsLayer);
+				Refilter();
+				m_Dirty = true;
+			}
+			void RefreshPackages() { LoadPackages(); Refilter(); m_Dirty = true; }
+			void PackageChangeFinished() {
+				RefreshPackages();
+				if (m_ShowInstalledOnSuccess && !s_PackageError && m_Category == 0) ChooseCategory("Installed");
+				m_ShowInstalledOnSuccess = false;
+			}
 			UIWindow* NativeWindow() const { return m_Document ? UI::GetWindow(*m_Document) : nullptr; }
 
 			bool Open(const Kit::Palette& palette, float scale) {
@@ -770,12 +1054,22 @@ namespace Funke::UIEditor::SettingsWindows {
 				m_Document = UI::OpenWindow(options);
 				if (!m_Document) return false;
 				if (picker) CollectAssets();
-				else if (m_Kind == Kind::Packages) LoadPackages();
+				else if (m_Kind == Kind::Packages) {
+					RefreshRegistry();
+					LoadPackages();
+					m_PackageTabs.FontSize = 14.5f;
+					m_PackageTabs.Height = 36;
+					m_PackageTabs.ActiveChanged = [this](int index) { ChooseVisible(index); };
+					m_PackageTabs.Changed = [this] { m_Dirty = true; };
+				}
 				else m_Model = m_Kind == Kind::ProjectSettings ? ProjectModel(*ProjectManager::GetCurrentProject(), m_PhysicsLayer) : PreferencesModel();
 				m_Search.Height = 30;
 				m_Search.FontSize = 14.5f;
 				m_Search.Placeholder = picker ? "Search..." : m_Kind == Kind::Packages ? "Search packages..." : m_Kind == Kind::Preferences ? "Search preferences..." : "Search settings...";
-				m_Search.TextChanged = [this](const std::string& text) { m_Filter = Lower(text); Refilter(); m_Dirty = true; };
+				m_Search.TextChanged = [this](const std::string& text) { m_Filter = Lower(text);
+					Refilter();
+					if (m_Kind == Kind::Packages) m_Document->SetScroll(m_Grid.First(), 0);
+					m_Dirty = true; };
 				m_Nav.Width = 196;
 				m_Nav.RowHeight = 30;
 				m_Nav.IconSize = 20;
@@ -787,6 +1081,7 @@ namespace Funke::UIEditor::SettingsWindows {
 				m_Grid.HeaderHeight = 32;
 				m_Grid.BoldHeaders = false;
 				m_Grid.CaptureColors = Kit::PropertyGrid::CaptureWindowColors;
+				m_Grid.Evaluate = ExpressionEvaluator::Evaluate;
 				m_Grid.PickRequested = [this](int s, int r) {
 					const auto [si, ri] = m_RowMap[size_t(s)][size_t(r)];
 					const auto& row = m_Model[size_t(m_Category)].Sections[size_t(si)].Rows[size_t(ri)];
@@ -802,15 +1097,16 @@ namespace Funke::UIEditor::SettingsWindows {
 					});
 					reset.Glyph = Kit::Icons::Refresh;
 					reset.Enabled = Prefs::Get().EditorFontAssetId != Prefs::Defaults().EditorFontAssetId;
-					m_FontMenu.Items = { reset };
-					m_FontMenu.Open(x, y);
+					m_RowMenu.Items = { reset };
+					m_RowMenu.Open(x, y);
 				};
 				m_Grid.ValueChanged = [this](int s, int r, int) { WriteRow(s, r); };
 				m_Grid.ActionRequested = [this](int s, int r) {
 					const auto [si, ri] = m_RowMap[size_t(s)][size_t(r)];
 					const auto& row = m_Model[size_t(m_Category)].Sections[size_t(si)].Rows[size_t(ri)];
 					if (row.Picker == Kind::AssetPicker) { BrowseImage(s, r); return; }
-					if (!row.Action) return;
+					if (!row.Action || (m_Kind == Kind::Packages && ChangingPackages())) return;
+					if (row.Passive) { row.Action(); return; }
 					row.Action();
 					if (m_Kind == Kind::Packages) { LoadPackages(); Refilter(); }
 					else if (m_Kind == Kind::ProjectSettings) {
@@ -825,7 +1121,7 @@ namespace Funke::UIEditor::SettingsWindows {
 				m_Grid.SectionExpanded = [this](int s, bool expanded) {
 					if (s >= 0 && s < int(m_Grid.Sections.size())) m_Collapsed[m_Grid.Sections[size_t(s)].Title] = !expanded;
 				};
-				for (Kit::Control* control : std::initializer_list<Kit::Control*>{ &m_Search, &m_Nav, &m_Grid, &m_FontMenu })
+				for (Kit::Control* control : std::initializer_list<Kit::Control*>{ &m_Search, &m_Nav, &m_Grid, &m_RowMenu })
 					control->Changed = [this] { m_Dirty = true; };
 				ApplyStyle(palette, scale);
 				Refilter();
@@ -855,7 +1151,8 @@ namespace Funke::UIEditor::SettingsWindows {
 				m_Theme = palette.ToTheme();
 				m_Document->SetTheme(m_Theme, palette.Popup, palette.Shadow);
 				UI::SetScaling(*m_Document, { UI::ScaleMode::Display, scale });
-				for (Kit::Control* control : std::initializer_list<Kit::Control*>{ &m_Search, &m_Nav, &m_Grid, &m_FontMenu }) control->Apply(palette);
+				for (Kit::Control* control : std::initializer_list<Kit::Control*>{ &m_Search, &m_Nav, &m_Grid, &m_RowMenu }) control->Apply(palette);
+				if (m_Kind == Kind::Packages) m_PackageTabs.Apply(palette);
 				m_Grid.Background = palette.PanelFill();
 				m_Grid.HeaderColor = palette.IsGlass() ? 0u : palette.Panel;
 				m_Grid.PipetteIcon = EditorIcons::Get("pipette", 20);
@@ -872,6 +1169,14 @@ namespace Funke::UIEditor::SettingsWindows {
 				UIWindow* window = NativeWindow();
 				if (!window) { m_Document = nullptr; return; }
 				if (window->TakeCloseRequest() || (m_Request.Valid && !m_Request.Valid())) { Close(); return; }
+				const auto progress = m_Appearance.ConversionProgress ? m_Appearance.ConversionProgress() : std::string{};
+				if (progress != m_ConversionProgress) { m_ConversionProgress = progress; m_Dirty = true; }
+				if (!progress.empty()) {
+					std::array<UI::Event, 64> ignored;
+					while (m_Document->Poll(ignored) == ignored.size()) {}
+					if (m_Dirty) Build();
+					return;
+				}
 				if (palette.ToTheme() != m_Theme || palette.Background != m_Palette.Background || palette.Popup != m_Palette.Popup
 					|| palette.Shadow != m_Palette.Shadow || palette.Glass != m_Palette.Glass || scale != m_Scale)
 					ApplyStyle(palette, scale);
@@ -880,25 +1185,34 @@ namespace Funke::UIEditor::SettingsWindows {
 				Kit::ReadEngineKeys(m_Keys, *m_Document);
 				if (IsPicker()) {
 					if (m_Keys.WasPressed(Kit::KeyCode::Escape)) { Close(); return; }
-				} else if (m_FontMenu.IsOpen()) m_FontMenu.HandleKeys(*m_Document, m_Keys);
-				else m_Nav.HandleKeys(*m_Document, m_Keys);
+				} else if (m_RowMenu.IsOpen()) m_RowMenu.HandleKeys(*m_Document, m_Keys);
+				else if (m_Kind != Kind::Packages) m_Nav.HandleKeys(*m_Document, m_Keys);
 				std::array<UI::Event, 64> events;
 				while (const size_t count = m_Document->Poll(events)) {
 					for (size_t i = 0; i < count && m_Document; ++i) Dispatch(events[i]);
 					if (!m_Document || count < events.size()) break;
 				}
 				if (!m_Document) return;
-				for (Kit::Control* control : std::initializer_list<Kit::Control*>{ &m_Search, &m_Nav, &m_Grid, &m_FontMenu }) control->Update(*m_Document, dt);
+				for (Kit::Control* control : std::initializer_list<Kit::Control*>{ &m_Search, &m_Nav, &m_Grid, &m_RowMenu }) control->Update(*m_Document, dt);
 				// Consume clicks against the list that was drawn, before refreshing its indices.
 				if (IsPicker() && (m_AssetVersion != AssetRegistry::GetChangeVersion() || (m_Request.ChooseSlice && m_SliceEpoch != GetSpriteSliceEpoch()))) { CollectAssets(); Refilter(); m_Dirty = true; }
+				if (m_Kind == Kind::Packages) { m_PackageTabs.Update(*m_Document, dt); PollRegistry(); }
 				if (m_HasPreviewRows) UpdateAssetPreviews();
 				if (m_SaveIn > 0 && (m_SaveIn -= dt) <= 0) SaveNow();
+				// Rebuild the catalog after a successful script reload even when Settings stayed open.
+				if (m_Kind == Kind::ProjectSettings && m_SeenScripts != ScriptSystem::GetCompletedRebuildCount()
+					&& !m_SavePending && !m_Document->FocusedField()) {
+					m_SeenScripts = ScriptSystem::GetCompletedRebuildCount();
+					EditorScriptDiscovery::MarkDirty();
+					ReloadSettings();
+				}
 				// Preferences changed elsewhere (the Edit menu) show here too.
 				if (Preferences::Revision() != m_SeenRevision) {
 					m_SeenRevision = Preferences::Revision();
 					if (m_Kind == Kind::Preferences) RereadRows();
 					m_Dirty = true;
 				}
+				if (m_RefreshGrid) { m_RefreshGrid = false; FillGrid(); }
 				if (m_Dirty) Build();
 			}
 
@@ -909,12 +1223,16 @@ namespace Funke::UIEditor::SettingsWindows {
 				Key key = 0;
 				if (part == "close") key = k_Close;
 				else if (part == "search") key = m_Search.FieldKey();
+				else if (part == "refresh") key = k_PackageRefresh;
+				else if (part == "add") key = k_PackageAdd;
+				else if (part == "reload") key = k_PackageReload;
 				else if (IsPicker() && part == "builtins") key = k_BuiltIns;
 				else if (IsPicker() && (part.starts_with("font:") || part.starts_with("asset:"))) {
 					for (const int index : m_Visible)
 						if (m_Assets[size_t(index)].Name == part.substr(part.find(':') + 1)) key = AssetRowKey(index);
 				} else if (part.starts_with("category:")) {
-					for (size_t i = 0; i < m_Nav.Items.size(); ++i) if (m_Nav.Items[i].Title == part.substr(9)) key = m_Nav.RowKey(int(i));
+					for (size_t i = 0; i < m_Nav.Items.size(); ++i) if (m_Nav.Items[i].Title == part.substr(9))
+						key = m_Kind == Kind::Packages ? m_PackageTabs.TabKey(int(i)) : m_Nav.RowKey(int(i));
 				} else if (part.starts_with("action:")) {
 					for (size_t s = 0; s < m_Grid.Sections.size() && !key; ++s)
 						for (size_t r = 0; r < m_Grid.Sections[s].Rows.size(); ++r)
@@ -959,6 +1277,7 @@ namespace Funke::UIEditor::SettingsWindows {
 				};
 				add("close");
 				add("search");
+				if (m_Kind == Kind::Packages) { add("refresh"); add("add"); add("reload"); }
 				if (IsPicker()) {
 					add("builtins");
 					for (int index : m_Visible) add((m_Kind == Kind::FontPicker ? "font:" : "asset:") + m_Assets[size_t(index)].Name);
@@ -966,7 +1285,7 @@ namespace Funke::UIEditor::SettingsWindows {
 				for (const auto& item : m_Nav.Items) add("category:" + item.Title);
 				for (const auto& section : m_Grid.Sections) for (const auto& row : section.Rows) {
 					add("row:" + row.Name);
-					if (!row.ActionLabel.empty()) add("action:" + (row.Type == PropertyType::String ? row.Name : row.ActionLabel));
+					if (!row.ActionLabel.empty()) add("action:" + (m_Kind == Kind::Packages || row.Type == PropertyType::String ? row.Name : row.ActionLabel));
 				}
 				return out;
 			}
@@ -1037,8 +1356,34 @@ namespace Funke::UIEditor::SettingsWindows {
 				return ok ? "ok " + m_LayoutMessage : "failed " + m_LayoutMessage;
 			}
 
+			void OpenDefaultsMenu(size_t row, float x, float y) {
+				if (row >= m_Visible.size()) return;
+				const std::string page = m_Model[size_t(m_Visible[row])].Label;
+				Kit::MenuItem reset("Restore Defaults", [this, page] { RestoreDefaults(page); });
+				reset.Glyph = EditorIcons::Get("reset", 16, Kit::Icons::Refresh);
+				reset.Tooltip = page == "Layouts" ? "Restore the default editor layout. Saved presets are kept."
+					: page == "Scripting" ? "Restore script compilation defaults and select the first detected script editor."
+					: "Restore all " + page + " preferences to their defaults.";
+				m_RowMenu.Items = { std::move(reset) };
+				m_RowMenu.Open(x, y);
+			}
+
+			bool RestoreDefaults(const std::string& page) {
+				if (m_Kind != Kind::Preferences) return false;
+				m_Dirty = true;
+				if (page == "Layouts") return LayoutCommand("reset").starts_with("ok");
+				if (page == "Scripting") {
+					ExternalEditor::DetectEditors();
+					if (!ExternalEditor::GetAvailableEditors().empty()) ExternalEditor::SetSelectedIndex(0);
+				}
+				const bool ok = Prefs::RestoreDefaults(page);
+				RereadRows();
+				return ok;
+			}
+
 			bool ChooseCategory(std::string_view label) {
 				if (IsPicker()) return false;
+				if (m_Kind == Kind::Packages && label == "Packages") label = "Available";
 				for (size_t i = 0; i < m_Visible.size(); ++i)
 					if (m_Model[size_t(m_Visible[i])].Label == label) { ChooseVisible(int(i)); return true; }
 				return false;
@@ -1118,6 +1463,17 @@ namespace Funke::UIEditor::SettingsWindows {
 			}
 
 			void Dispatch(const UI::Event& e) {
+				if (m_Kind == Kind::Packages && e.Type == UI::EventType::Click) {
+					if (e.Id == k_PackageAdd) {
+						m_ShowSources = !m_ShowSources;
+						m_Collapsed["Package sources"] = !m_ShowSources;
+						if (m_ShowSources) SetSearch({});
+						ChooseVisible(0);
+						return;
+					}
+					if (e.Id == k_PackageRefresh) { RefreshRegistry(); RefreshPackages(); return; }
+					if (e.Id == k_PackageReload && m_Appearance.ReloadApp) { m_Appearance.ReloadApp(); return; }
+				}
 				if (e.Id == k_Close) {
 					if (e.Type == UI::EventType::Click) Close();
 					return;
@@ -1137,38 +1493,55 @@ namespace Funke::UIEditor::SettingsWindows {
 					}
 					return;
 				}
-				if (m_FontMenu.HandleEvent(*m_Document, e) || m_Nav.HandleEvent(*m_Document, e)) return;
+				if (m_Kind == Kind::Packages && m_PackageTabs.HandleEvent(*m_Document, e)) return;
+				if (m_Kind == Kind::Preferences && e.Type == UI::EventType::ContextMenu && e.Id >= m_Nav.RowKey(0) && e.Id < m_Nav.RowKey(int(m_Visible.size()))) {
+					OpenDefaultsMenu(size_t((e.Id - m_Nav.RowKey(0)) / (m_Nav.RowKey(1) - m_Nav.RowKey(0))), e.X, e.Y);
+					return;
+				}
+				if (m_RowMenu.HandleEvent(*m_Document, e) || m_Nav.HandleEvent(*m_Document, e)) return;
 				if (e.Id >= k_LayoutFirst && e.Id < k_LayoutFirst + 8192) { HandleLayoutEvent(e); return; }
 				m_Grid.HandleEvent(*m_Document, e);
 			}
 
-			void PackageStatus(std::string message, bool error = false) {
-				m_PackageError = error;
-				m_PackageStatus = std::move(message);
-				if (error) FNK_CORE_ERROR_TAG("UIEditor", "{}", m_PackageStatus);
-				else FNK_CORE_INFO_TAG("UIEditor", "{}", m_PackageStatus);
-			}
-
-			bool CanChangePackages() {
-				if (!Application::GetIsPlaying() && !BuildWindows::IsBuilding()) return true;
-				PackageStatus("Stop Play and finish the active build before changing packages.", true);
-				return false;
-			}
-
-			void ChangePackage(FunkeProject& project, const std::string& name, bool remove) {
+			void ChangeNuGet(const std::string& id, const std::string& version, bool remove) {
 				if (!CanChangePackages()) return;
-				using Installer = FunkePackageInstaller;
-				Installer::InstallResult result;
-				if (remove) {
-					result = Installer::CheckCanUninstall(project, name);
-					if (result.Success) result = Installer::UninstallFromProject(project, name);
-				} else result = Installer::InstallToProject(project, name);
-				if (!result.Success) { PackageStatus(result.Message, true); return; }
-				if (!Installer::UpdateLock(project)) {
-					PackageStatus(result.Message + ". Could not update the package lock file.", true);
-					return;
+				const auto& project = *ProjectManager::GetCurrentProject();
+				if (!File::Exists(project.CsprojPath)) { PackageStatus("The C# project file is missing.", true); return; }
+				s_NuGetBackup = std::make_unique<PackageUpdateTransaction>(Path::FromUtf8(project.PackagesDirectory),
+					Path::FromUtf8(project.RootDirectory) / ".funke" / "package-backup");
+				s_NuGetBackup->CaptureFile(Path::FromUtf8(project.CsprojPath));
+				s_NuGetChange = remove ? s_NuGet.RemoveAsync(0, id) : s_NuGet.InstallAsync(0, id, version);
+				s_PackageStatus = (remove ? "Removing " : "Installing ") + id + " and rebuilding scripts...";
+				s_PackageError = false;
+			}
+
+			void PollRegistry() {
+				if (s_NuGetSearch.valid() && s_NuGetSearch.wait_for(std::chrono::seconds(0)) != std::future_status::timeout) {
+					try {
+						s_NuGetResults = s_NuGetSearch.get();
+						if (!ChangingPackages()) {
+							if (s_NuGetResults.empty()) PackageStatus("No NuGet results. Check the package ID or your connection.", true);
+							else PackageStatus("Found " + std::to_string(s_NuGetResults.size()) + " results on NuGet.org.");
+						}
+					}
+					catch (const std::exception& e) { PackageStatus(e.what(), true); }
+					RefreshPackages();
 				}
-				PackageStatus(result.Message + ". Reload the app to apply changes.");
+				if (s_Change) {
+					auto stage = s_Change->Stage();
+					if (stage != s_PackageStatus) { s_PackageStatus = std::move(stage); m_Dirty = true; }
+				}
+			}
+
+			void StartPackageChange(Packages::Request request) {
+				const auto action = request.Operation;
+				if (BeginChange(std::move(request)))
+					m_ShowInstalledOnSuccess = m_Category == 0 && (action == Packages::Action::Install
+						|| action == Packages::Action::Create || action == Packages::Action::Local || action == Packages::Action::Git);
+			}
+
+			void RegistryInstall(const std::string& name, bool update) {
+				StartPackageChange(RegistryRequest(name, update));
 			}
 
 			void InstallFromFolder(FunkeProject& project, bool platform) {
@@ -1186,9 +1559,7 @@ namespace Funke::UIEditor::SettingsWindows {
 					return;
 				}
 				if (!platform) {
-					const auto installed = FunkePackageInstaller::InstallFromLocal(Path::ToUtf8(source), project.PackagesDirectory);
-					if (!installed.Success) { PackageStatus(installed.Message, true); return; }
-					ChangePackage(project, installed.PackageName, false);
+					StartPackageChange({ Packages::Action::Local, Path::ToUtf8(source) });
 					return;
 				}
 				const auto manifest = PlatformPackages::ReadManifest(source);
@@ -1213,6 +1584,20 @@ namespace Funke::UIEditor::SettingsWindows {
 				PackageStatus("Installed " + manifest->Name + " " + manifest->Version);
 			}
 
+			template<class Layers, class Requirements>
+			static PackageRowInfo PackageInfoFor(const Layers& layers, const Requirements& requirements) {
+				PackageRowInfo info;
+				if (layers.HasNativeLayer || layers.HasNativeStandaloneLayer) info.Layers = "Native";
+				if (layers.HasCSharpLayer) info.Layers += info.Layers.empty() ? "C#" : "  C#";
+				auto add = [&](const std::string& id) {
+					info.Requirements += (info.Requirements.empty() ? "Requires " : ", ") + id;
+				};
+				if (!requirements.EngineRange.empty()) add("Funke " + requirements.EngineRange);
+				for (const auto& dep : requirements.Dependencies) add(dep.Name + (dep.Range == "*" ? "" : " " + dep.Range));
+				for (const auto& module : requirements.Modules) add(module);
+				return info;
+			}
+
 			void LoadPackages() {
 				auto& project = *ProjectManager::GetCurrentProject();
 				const auto manifests = FunkePackageInstaller::EnumerateAll(project.RootDirectory);
@@ -1224,44 +1609,107 @@ namespace Funke::UIEditor::SettingsWindows {
 					row.Read = [detail, button](Kit::Property& p) {
 						p.Text = detail;
 						p.ActionLabel = button;
+						p.ReadOnly = ChangingPackages();
 					};
 					row.Action = std::move(run);
 					return row;
 				};
-				SettingCategory packages{ "Packages", "Manage this project's packages. Hover a package for its description.", "nav_packages", Kit::Icons::Cube };
-				packages.Sections.push_back({ "Package sources", "disk folder refresh", {
-					TextRow("Git URL", [this]() -> std::string& { return m_Repository; }, "HTTPS or SSH repository containing a Funke package"),
-					action("Remote package", "From Git", "Install...", [this, &project] {
-						if (!CanChangePackages()) return;
-						auto installed = FunkePackageInstaller::InstallFromGitHub(m_Repository, project.PackagesDirectory);
-						if (!installed.Success) { PackageStatus(installed.Message, true); return; }
-						ChangePackage(project, installed.PackageName, false);
-					}),
-					action("Local package", "From a folder", "Install...", [this, &project] { InstallFromFolder(project, false); }),
-					action("Catalog", std::to_string(manifests.size()) + " packages", "Refresh", [this] { PackageStatus("Refreshed packages."); })
-				} });
-				SettingSection installed{ "Installed", "project active" }, available{ "Available", "install engine" };
+				using Action = Packages::Action;
+				SettingCategory packages{ "Available", "Browse packages to install", "nav_packages", Kit::Icons::Cube };
+				SettingCategory inProject{ "Installed", "Manage this project's packages", "ui_package", Kit::Icons::Cube };
+				SettingSection installed{ "Funke Packages", "project active" }, available{ "Funke Registry", "install engine registry" };
+				SettingSection userInstalled{ "User Packages", "local git" }, userAvailable{ "Local Packages", "folder git" };
+				SettingSection updates{ "Updates", "new versions" };
+				PackageLock lock;
+				std::string lockError;
+				if (!PackageLock::TryLoad(project.RootDirectory, lock, &lockError))
+					installed.Rows.push_back(action("Package lock", {}, {}, {}, lockError));
+
+				auto onDisk = [&](const std::string& name) {
+					return std::ranges::any_of(manifests, [&](const auto& m) { return m.Name == name; });
+				};
+				auto [missing, sources] = MissingPackages(project, lock, onDisk);
+				if (!missing.empty() || !sources.empty()) {
+					std::string restoreTip = "Restore the versions pinned in packages-lock.json";
+					for (const auto& entry : missing) restoreTip += "\n" + entry.Name + " " + entry.Version;
+					for (const auto& entry : sources) restoreTip += "\n" + entry.Name + " " + entry.Version;
+					installed.Rows.push_back(action("Locked packages", std::to_string(missing.size() + sources.size()) + " missing",
+						"Restore", [this, missing, sources] {
+							StartPackageChange({ Action::Restore, {}, PlanLockedRegistryRestore(s_Registry, missing), sources });
+						}, restoreTip));
+				}
 				for (const auto& manifest : manifests) {
 					const auto& name = manifest.Name;
 					const bool direct = std::ranges::find(project.Packages, name) != project.Packages.end();
 					const bool dependency = std::ranges::find(resolution.AutoIncluded, name) != resolution.AutoIncluded.end();
 					const bool present = direct || dependency;
-					std::string detail = manifest.Version;
-					if (resolution.IsBlocked(name)) detail += "  (blocked)";
-					else if (dependency) detail += "  (dependency)";
-					else if (!manifest.IsEngine) detail += "  (local)";
-					(present ? installed : available).Rows.push_back(action(name, detail, direct ? "Remove" : dependency ? "" : "Install",
-						[this, &project, name, direct] { ChangePackage(project, name, direct); }, manifest.Description));
+					const auto* pin = lock.Find(name);
+					const auto* registry = FindRegistryPackage(s_Registry, name);
+					const bool official = manifest.IsEngine || registry || (pin && pin->Source == "registry");
+					auto& section = present ? (official ? installed : userInstalled) : (official ? available : userAvailable);
+					auto row = action(name, "v" + manifest.Version, direct ? "Remove" : dependency ? "" : "Install",
+						[this, name, direct] { StartPackageChange({ direct ? Action::Remove : Action::Install, name }); },
+						manifest.Description.empty() && registry ? registry->Description : manifest.Description);
+					row.Package = PackageInfoFor(manifest, manifest);
+					if (resolution.IsBlocked(name)) row.Package->Layers = "Blocked";
+					else if (dependency) row.Package->Layers += "  Dependency";
+					if (present) {
+						auto problem = [&](const std::string& text) { row.Package->Problems += (row.Package->Problems.empty() ? "" : "\n") + text; };
+						for (const auto& message : resolution.GetMessages(name)) problem(message);
+						if (const auto* failure = PackageHost::FindLoadFailure(name))
+							problem("Not loaded: " + failure->Reason + ". Details are in the log ([PackageHost]).");
+					}
+					section.Rows.push_back(std::move(row));
+					if (!present || !pin || pin->Source != "registry") continue;
+					const auto* release = registry ? registry->FindBest(VersionRange::Any(), GetEngineCompatibilityVersion()) : nullptr;
+					const auto current = SemanticVersion::Parse(manifest.Version);
+					if (release && current && release->Version && *release->Version > *current)
+						updates.Rows.push_back(action(name, manifest.Version + "  →  " + release->VersionText, "Update",
+							[this, name] { RegistryInstall(name, true); }, registry->Description));
 				}
 				for (const auto& name : project.Packages) {
-					if (std::ranges::none_of(manifests, [&](const auto& m) { return m.Name == name; }))
-						installed.Rows.push_back(action(name, "Missing", "Remove", [this, &project, name] { ChangePackage(project, name, true); }));
+					if (!onDisk(name))
+						installed.Rows.push_back(action(name, "Missing", "Remove", [this, name] { StartPackageChange({ Action::Remove, name }); }));
 				}
 				for (const auto& issue : resolution.Issues)
-					installed.Rows.push_back(action(issue.Package, issue.Message, {}, {}, issue.Message));
-				packages.Sections.push_back(std::move(installed));
-				packages.Sections.push_back(std::move(available));
+					installed.Rows.push_back(action(issue.Package, {}, {}, {}, issue.Message));
+				for (const auto& entry : s_Registry) {
+					if (onDisk(entry.Name) || lock.Find(entry.Name)) continue;
+					const auto* release = entry.FindBest(VersionRange::Any(), GetEngineCompatibilityVersion());
+					auto row = action(entry.Name, release ? "v" + release->VersionText : "Incompatible engine", release ? "Install" : "",
+						[this, name = entry.Name] { RegistryInstall(name, false); }, entry.Description);
+					if (release) row.Package = PackageInfoFor(entry, *release);
+					available.Rows.push_back(std::move(row));
+				}
+				if (!updates.Rows.empty()) inProject.Sections.push_back(std::move(updates));
+				if (!installed.Rows.empty()) inProject.Sections.push_back(std::move(installed));
+				if (!userInstalled.Rows.empty()) inProject.Sections.push_back(std::move(userInstalled));
+				packages.Sections.push_back({ "Package sources", "disk folder refresh git", {
+					action("Local package", "From a folder", "Install...", [this, &project] { InstallFromFolder(project, false); }),
+					TextRow("Git URL", [this]() -> std::string& { return m_Repository; }, "HTTPS or SSH repository containing a Funke package"),
+					action("Remote package", "From Git", "Install...", [this] { StartPackageChange({ Action::Git, m_Repository }); }),
+					action("Project packages", "Regenerate and build", "Rebuild", [this] { StartPackageChange({ Action::Rebuild }); })
+				} });
+				packages.Sections.push_back({ "Create a package", "new scaffold native csharp standalone", {
+					TextRow("Package name", [this]() -> std::string& { return m_NewName; }, "Studio.Inventory"),
+					TextRow("Description", [this]() -> std::string& { return m_NewDescription; }, "Optional"),
+					action("Location", m_NewEnginePackage ? "Engine / packages" : "Project / Packages",
+						m_NewEnginePackage ? "Use project" : "Use engine", [this] { m_NewEnginePackage = !m_NewEnginePackage; }),
+					action("Layers", k_LayerLabels[m_NewLayers], "Change", [this] {
+						m_NewLayers = (m_NewLayers + 1) % std::size(k_Layers);
+					}, "Choose C#, Native, or Standalone. Both native options can include C# bindings."),
+					action("Create and install", "Example name: Studio.Inventory", "Create", [this] {
+						ProjectPackages::Request request{ Action::Create, m_NewName };
+						request.Layers = k_Layers[m_NewLayers];
+						request.Description = m_NewDescription;
+						request.EnginePackage = m_NewEnginePackage;
+						StartPackageChange(std::move(request));
+					})
+				} });
+				if (!available.Rows.empty()) packages.Sections.push_back(std::move(available));
+				if (!userAvailable.Rows.empty()) packages.Sections.push_back(std::move(userAvailable));
 				m_Model.push_back(std::move(packages));
+				m_Model.push_back(std::move(inProject));
 
 				SettingCategory modules{ "Engine Modules", "Modules take effect after reloading the editor.", "nav_processor", Glyphs::Processor };
 				SettingSection builtIn{ "Built into the engine", "module scripting physics" };
@@ -1273,6 +1721,7 @@ namespace Funke::UIEditor::SettingsWindows {
 							if (!CanChangePackages()) return;
 							const auto result = enabled ? FunkePackageInstaller::DisableModule(project, id)
 								: FunkePackageInstaller::EnableModule(project, id);
+							if (result.Success) s_ReloadPackages = true;
 							PackageStatus(result.Message, !result.Success);
 						}, std::string(EngineModules::GetDescription(module))));
 				}
@@ -1285,6 +1734,7 @@ namespace Funke::UIEditor::SettingsWindows {
 				for (const auto& package : PlatformPackages::Discover(!BuildWindows::IsBuilding())) {
 					const auto info = package.Version + (package.SupportsHost(PlatformPackages::CurrentHostName()) ? "" : "  (other host)");
 					targets.Rows.push_back(action(package.Name, info, "Show Folder", [dir = package.Directory] { Platform::OpenPath(dir); }, package.Description));
+					targets.Rows.back().Package = PackageRowInfo{ {}, {}, {}, package.Platform };
 					const auto root = PlatformPackages::GetUserInstallRoot();
 					if (root.empty() || !BuildOutputSafety::IsSafePathSegment(package.Name) || package.Directory != root / Path::FromUtf8(package.Name)) continue;
 					const bool confirm = m_ConfirmPlatform == package.Name;
@@ -1315,6 +1765,52 @@ namespace Funke::UIEditor::SettingsWindows {
 				}
 				platforms.Sections.push_back(std::move(targets));
 				m_Model.push_back(std::move(platforms));
+
+				SettingCategory nuget{ "NuGet", "Search NuGet.org for C# libraries. Changes rebuild the project's scripts.", "nav_packages", Kit::Icons::Cube };
+				SettingSection library{ "C# libraries", "nuget dotnet" };
+				if (project.CsprojPath.empty() || !File::Exists(project.CsprojPath)) {
+					library.Rows.push_back(action("NuGet", "This project has no C# project file.", {}, {}));
+				} else {
+					if (s_NuGet.GetSources().empty())
+						s_NuGet.AddSource(std::make_unique<NuGetSource>(Path::ToUtf8(PackageTool::ResolveExecutable())));
+					library.Rows.push_back(TextRow("Package ID or keyword", []() -> std::string& { return s_NuGetQuery; }));
+					library.Rows.push_back(action("NuGet.org", s_NuGetSearch.valid() ? "Searching..." : "Latest stable releases",
+						s_NuGetSearch.valid() ? "" : "Search", [this] {
+							if (s_NuGetSearch.valid()) return;
+							if (s_NuGetQuery.empty()) { PackageStatus("Enter a package ID or keyword.", true); return; }
+							if (PackageTool::ResolveExecutable().empty()) { PackageStatus("Funke-PackageTool was not found.", true); return; }
+							s_NuGetResults.clear();
+							s_NuGetSearch = s_NuGet.SearchAsync(0, s_NuGetQuery);
+						}));
+					const auto references = s_NuGet.GetInstalledPackages();
+					SettingSection referenced{ "NuGet Packages", "nuget dotnet" };
+					for (const auto& reference : references) {
+						const auto match = std::ranges::find_if(s_NuGetResults, [&](const auto& item) { return Lower(item.Id) == Lower(reference.Id); });
+						referenced.Rows.push_back(action(reference.Id, "v" + reference.Version, "Remove",
+							[this, id = reference.Id] { ChangeNuGet(id, {}, true); },
+							match != s_NuGetResults.end() ? match->Description : reference.Description));
+					}
+					if (!referenced.Rows.empty()) {
+						m_Model[1].Sections.push_back(referenced);
+						nuget.Sections.push_back(std::move(referenced));
+					}
+					SettingSection results{ "NuGet results", "nuget dotnet" };
+					for (const auto& item : s_NuGetResults) {
+						const auto found = std::ranges::find_if(references, [&](const auto& ref) { return Lower(ref.Id) == Lower(item.Id); });
+						if (found != references.end()) {
+							const auto current = SemanticVersion::Parse(found->Version);
+							const auto latest = SemanticVersion::Parse(item.Version);
+							if (!current || !latest || !(*latest > *current)) continue;
+						}
+						results.Rows.push_back(action(item.Id, "v" + item.Version, found == references.end() ? "Install" : "Update",
+							[this, id = item.Id, version = item.Version] { ChangeNuGet(id, version, false); }, item.Description));
+					}
+					if (!results.Rows.empty()) nuget.Sections.push_back(std::move(results));
+				}
+				nuget.Sections.insert(nuget.Sections.begin(), std::move(library));
+				m_Model.push_back(std::move(nuget));
+				m_PackageTabs.Tabs.clear();
+				for (const auto& page : m_Model) m_PackageTabs.Tabs.push_back({ page.Label, page.Description });
 			}
 
 			// Every shown row read again from its setting.
@@ -1555,6 +2051,12 @@ namespace Funke::UIEditor::SettingsWindows {
 			}
 
 			bool RowMatches(const SettingCategory& c, const SettingSection& s, const SettingRow& r) const {
+				if (r.Visible && !r.Visible()) return false;
+				if (m_Kind == Kind::Packages) {
+					if ((s.Title == "Package sources" || s.Title == "Create a package") && !m_ShowSources) return false;
+					return m_Filter.empty() || Contains(r.Label, m_Filter) || Contains(r.Tooltip, m_Filter)
+						|| (r.Package && (Contains(r.Package->Layers, m_Filter) || Contains(r.Package->Requirements, m_Filter)));
+				}
 				return m_Filter.empty() || Contains(c.Label, m_Filter) || Contains(s.Title, m_Filter) || Contains(s.Keywords, m_Filter) || Contains(r.Label, m_Filter);
 			}
 			bool SectionMatches(const SettingCategory& c, const SettingSection& s) const {
@@ -1674,7 +2176,8 @@ namespace Funke::UIEditor::SettingsWindows {
 				m_Nav.Items.clear();
 				for (int index : m_Visible) {
 					const auto& c = m_Model[size_t(index)];
-					m_Nav.Items.push_back({ c.Label, c.Description, EditorIcons::Get(c.IconName, m_Nav.IconSize, c.Fallback) });
+					m_Nav.Items.push_back({ c.Label, m_Kind == Kind::Preferences ? c.Description + "\nRight-click to restore this page's defaults." : c.Description,
+						EditorIcons::Get(c.IconName, m_Nav.IconSize, c.Fallback) });
 				}
 			}
 
@@ -1700,20 +2203,26 @@ namespace Funke::UIEditor::SettingsWindows {
 				m_Visible.clear();
 				for (size_t i = 0; i < m_Model.size(); ++i) {
 					const SettingCategory& c = m_Model[i];
-					if (!std::any_of(c.Sections.begin(), c.Sections.end(), [&](const SettingSection& s) { return SectionMatches(c, s); })) continue;
+					if (m_Kind != Kind::Packages && !std::any_of(c.Sections.begin(), c.Sections.end(), [&](const SettingSection& s) { return SectionMatches(c, s); })) continue;
 					m_Visible.push_back(int(i));
 				}
 				RebuildNavigation();
 				auto it = std::find(m_Visible.begin(), m_Visible.end(), chosen);
 				m_Category = it != m_Visible.end() ? chosen : m_Visible.empty() ? 0 : m_Visible.front();
 				m_Nav.Select(it != m_Visible.end() ? int(it - m_Visible.begin()) : 0);
+				if (m_Kind == Kind::Packages) m_PackageTabs.Active = m_Category;
 				FillGrid();
 			}
 
 			void ChooseVisible(int index) {
 				if (index < 0 || index >= int(m_Visible.size())) return;
+				if (m_Kind == Kind::Packages && index != m_Category) {
+					if (index > 1 || m_Category > 1) SetSearch({});
+					m_ShowInstalledOnSuccess = false;
+				}
 				m_Nav.Select(index);
 				m_Category = m_Visible[size_t(index)];
+				if (m_Kind == Kind::Packages) m_PackageTabs.Active = index;
 				FillGrid();
 				if (m_Document) m_Document->SetScroll(m_Grid.First(), 0);
 				m_Dirty = true;
@@ -1740,7 +2249,7 @@ namespace Funke::UIEditor::SettingsWindows {
 					std::vector<std::pair<int, int>>& map = m_RowMap.emplace_back();
 					for (size_t ri = 0; ri < section.Rows.size(); ++ri) {
 						const SettingRow& row = section.Rows[ri];
-						if (!RowMatches(c, section, row) && !Contains(section.Title, m_Filter) && !Contains(section.Keywords, m_Filter)) continue;
+						if (!RowMatches(c, section, row)) continue;
 						Kit::Property& p = out.Rows.emplace_back();
 						p.Name = row.Label;
 						p.Tooltip = row.Tooltip;
@@ -1820,6 +2329,15 @@ namespace Funke::UIEditor::SettingsWindows {
 				const SettingRow& row = m_Model[size_t(m_Category)].Sections[size_t(si)].Rows[size_t(ri)];
 				if (!row.Write) return;
 				Kit::Property& shown = m_Grid.Sections[size_t(s)].Rows[size_t(r)];
+				if (m_Kind == Kind::ProjectSettings && shown.Name == "Asset Format") {
+					auto& format = ProjectManager::GetCurrentProject()->AssetSerializationFormat;
+					const auto previous = format;
+					row.Write(shown);
+					if (format != previous && (!m_Appearance.ConvertAssets || !m_Appearance.ConvertAssets())) format = previous;
+					row.Read(shown);
+					m_Dirty = true;
+					return;
+				}
 				row.Write(shown);
 				// Clamps and enum casts show at once.
 				if (row.Read) row.Read(shown);
@@ -1831,6 +2349,14 @@ namespace Funke::UIEditor::SettingsWindows {
 				}
 				// Saved once the edit settles, not on every step of a scrub.
 				if (m_Kind == Kind::ProjectSettings) {
+					if (m_Grid.Sections[size_t(s)].Title == "Global Systems" && ScriptEngine::IsInitialized()) {
+						std::vector<std::string> active;
+						for (const auto& system : ProjectManager::GetCurrentProject()->GlobalSystems)
+							if (system.Active && !system.ClassName.empty()) active.push_back(system.ClassName);
+						ScriptEngine::ShutdownGlobalSystems();
+						ScriptEngine::InitializeGlobalSystems(active);
+					}
+					if (m_Grid.Sections[size_t(s)].Title == "3D Rendering" && row.Type == PropertyType::Enum) m_RefreshGrid = true;
 					if (m_Grid.Sections[size_t(s)].Title == "Physics Layers") RereadRows();
 					if (m_Grid.Sections[size_t(s)].Title == "Layer Collisions" && row.Type == PropertyType::Enum) {
 						RereadRows();
@@ -1855,6 +2381,11 @@ namespace Funke::UIEditor::SettingsWindows {
 				m_SavePending = false;
 				FunkeProject* project = ProjectManager::GetCurrentProject();
 				if (!project) return;
+				// A pending debounce must not overwrite edits made in another editor.
+				if (File::Exists(project->ProjectFilePath) && File::ReadAllText(project->ProjectFilePath) != project->PreservedProjectJson) {
+					FNK_CORE_WARN_TAG("UIEditor", "Project settings changed on disk. Discarding the pending edit.");
+					return;
+				}
 				if (project->Save()) FNK_CORE_INFO_TAG("UIEditor", "Project settings saved to project.json");
 				else FNK_CORE_ERROR_TAG("UIEditor", "Project settings could not be saved to project.json");
 			}
@@ -1912,7 +2443,7 @@ namespace Funke::UIEditor::SettingsWindows {
 
 				Widget body{ .Id = k_Body, .Parent = k_Main, .Type = UIKind::Column };
 				body.Padding = 12;
-				body.Gap = IsPicker() ? 5 : 10;
+				body.Gap = IsPicker() ? 5.f : 10.f;
 				body.Background = p.Panel;
 				if (p.IsGlass()) { body.BackdropBlur = p.Glass; body.Refraction = p.GlassRefraction * .5f; }
 				m_Tree.Add(body);
@@ -1934,22 +2465,36 @@ namespace Funke::UIEditor::SettingsWindows {
 					const auto glyph = m_ShowBuiltIns ? EditorIcons::Get("eye_open", 16, Kit::Icons::Eye)
 						: EditorIcons::Get("eye_closed", 16, Kit::Icons::EyeClosed);
 					Kit::AddIcon(m_Tree, k_BuiltIns + 1, k_BuiltIns, glyph, 16, p.Text);
+				} else if (m_Kind == Kind::Packages) {
+					m_PackageTabs.Build(m_Tree, k_Body);
+					m_Search.Placeholder = m_Category == 1 ? "Filter installed packages..." : "Filter packages...";
+					Widget row{ .Id = k_SearchRow, .Parent = k_Body, .Type = UIKind::Row };
+					row.Height = m_Search.Height;
+					row.Gap = 8;
+					m_Tree.Add(row);
+					m_Search.Build(m_Tree, k_SearchRow);
+					if (!ChangingPackages()) {
+						if (m_Category == 0) AddLayoutButton(k_PackageAdd, k_SearchRow, m_ShowSources ? "Hide sources" : "Add package", false, "Create a package or install from a folder or Git");
+						AddLayoutButton(k_PackageRefresh, k_SearchRow, "Refresh", false, "Refresh registry and local packages");
+						if (s_ReloadPackages) AddLayoutButton(k_PackageReload, k_SearchRow, "Reload App", true);
+					}
 				} else m_Search.Build(m_Tree, k_Body);
 				Widget line{ .Id = k_SearchLine, .Parent = k_Body, .Type = UIKind::Box };
 				line.Height = 1;
 				line.Background = p.Line;
 				m_Tree.Add(line);
-				if (m_Kind == Kind::Packages && !m_PackageStatus.empty()) {
+				if (m_Kind == Kind::Packages) BuildPackageList();
+				else if (picker) BuildAssetList();
+				else BuildSettings();
+				if (!m_ConversionProgress.empty() || (m_Kind == Kind::Packages && !s_PackageStatus.empty())) {
 					Widget status{ .Id = 54, .Parent = k_Body, .Type = UIKind::Text };
 					status.Height = -1;
 					status.FontSize = 14;
 					status.Align = UI::TextAlign::Left;
 					status.Overflow = UI::TextOverflow::Wrap;
-					status.Foreground = m_PackageError ? p.Error : p.Success;
-					m_Tree.Add(status, m_PackageStatus);
+					status.Foreground = !m_ConversionProgress.empty() ? p.Text : s_PackageError ? p.Error : p.MutedText;
+					m_Tree.Add(status, m_ConversionProgress.empty() ? s_PackageStatus : m_ConversionProgress);
 				}
-				if (picker) BuildAssetList();
-				else BuildSettings();
 				Kit::Liquefy(m_Tree, p);
 				Prefs::ApplyEditorFont(m_Tree);
 				if (!m_Tree.Submit(*m_Document)) FNK_CORE_WARN_TAG("UIEditor", "The {} tree was refused by Funke.UI", Title());
@@ -2043,6 +2588,157 @@ namespace Funke::UIEditor::SettingsWindows {
 				}
 			}
 
+			static Kit::Icon PackageIcon(std::string_view name, const PackageRowInfo* info) {
+				if (info && info->Platform) return EditorIcons::PlatformIcon(*info->Platform, 22);
+				static constexpr std::pair<std::string_view, std::string_view> icons[] = {
+					{ "Funke.UI", "ui_layout" }, { "Funke.UI.CSharp", "ui_script" },
+					{ "Funke.AudioMixer", "audio_source" }, { "Funke.Cryptography", "lock_closed" },
+					{ "Funke.Serialization", "ui_json" }, { "Funke.Tilemap2D", "grid" },
+					{ "Funke.Tween", "ui_animation" }, { "Funke.Networking", "ui_localization" },
+					{ "Funke.Input", "gamepad" }, { "Funke.Lighting2D", "ui_light_point" },
+					{ "Funke.Pathfinding", "flag" }, { "Funke.Pathfinding3D", "terrain" },
+					{ "Funke.2D", "sprite_layers" }, { "Funke.3D", "entity" },
+					{ "Funke.Physics2D", "ui_rigidbody_2d" }, { "Funke.Physics3D", "ui_rigidbody_3d" },
+					{ "Funke.Scripting.CSharp", "shader_code" }, { "Funke.Scripting.Bolt", "script_bolt" },
+					{ "Funke.ScriptRuntime.Mono", "nav_scripting" },
+					{ "Funke.TextShaping", "text" }, { "Local package", "open_folder" },
+					{ "Remote package", "link" }, { "Project packages", "hammer" },
+					{ "Locked packages", "download" }, { "Platform package", "monitor" }, { "NuGet.org", "search" }
+				};
+				for (const auto& [id, icon] : icons)
+					if (id == name) return EditorIcons::Get(icon, 22, Kit::Icons::Cube);
+				return EditorIcons::Get("ui_package", 22, Kit::Icons::Cube);
+			}
+
+			void PackageText(Key id, Key parent, std::string_view text, float size, uint32_t color, bool wrap = false) {
+				Widget label{ .Id = id, .Parent = parent, .Type = UIKind::Text };
+				label.Width = wrap ? 0.f : -1.f;
+				label.Height = -1;
+				label.FontSize = size;
+				label.Foreground = color;
+				label.Align = UI::TextAlign::Left;
+				label.AlignY = .5f;
+				label.Overflow = wrap ? UI::TextOverflow::Wrap : UI::TextOverflow::Ellipsis;
+				m_Tree.Add(label, text);
+			}
+
+			// Keep the grid's keys and event handling for edits, section toggles and package actions.
+			void BuildPackageRow(int s, int r) {
+				const auto& p = m_Palette;
+				const auto& item = m_Grid.Sections[size_t(s)].Rows[size_t(r)];
+				const auto [si, ri] = m_RowMap[size_t(s)][size_t(r)];
+				const auto& info = m_Model[size_t(m_Category)].Sections[size_t(si)].Rows[size_t(ri)].Package;
+				const Key id = m_Grid.RowKey(s, r);
+				Widget row{ .Id = id, .Parent = k_PackageList, .Type = UIKind::Row };
+				row.Height = -1;
+				row.Gap = 12;
+				row.Padding = 10;
+				m_Tree.Add(row);
+				if (item.Type == PropertyType::String) {
+					PackageText(id + 1, id, item.Name, 14.5f, p.Text);
+					Widget input{ .Id = m_Grid.FieldKey(s, r), .Parent = id, .Type = UIKind::TextField };
+					input.Height = 30;
+					input.FontSize = 14.5f;
+					input.Padding = 9;
+					input.Background = p.Surface;
+					input.Foreground = p.Text;
+					input.BorderWidth = -1;
+					input.Radius = p.IsPill() ? 15.f : 5.f;
+					m_Tree.Add(input, item.Text, item.Name, item.Tooltip);
+					return;
+				}
+
+				Widget slot{ .Id = id + 1, .Parent = id, .Type = UIKind::Stack };
+				slot.Width = slot.Height = 26;
+				m_Tree.Add(slot);
+				const auto icon = PackageIcon(item.Name, info ? &*info : nullptr);
+				Kit::AddIcon(m_Tree, id + 2, slot.Id, icon, 22, icon.Colored ? 0xffffffffu : p.Accent);
+				Widget content{ .Id = m_Grid.EditorKey(s, r), .Parent = id, .Type = UIKind::Column };
+				content.Height = -1;
+				content.Gap = 4;
+				m_Tree.Add(content);
+				Widget title{ .Id = id + 4, .Parent = content.Id, .Type = UIKind::Wrap };
+				title.Height = -1;
+				title.Gap = 9;
+				m_Tree.Add(title);
+				PackageText(id + 5, title.Id, item.Name, 16, p.Text);
+				if (!item.Text.empty()) PackageText(id + 6, title.Id, item.Text, 14, p.MutedText);
+				if (info && !info->Layers.empty()) {
+					Widget badge{ .Id = id + 7, .Parent = title.Id, .Type = UIKind::Row };
+					badge.Width = -1;
+					badge.Height = 20;
+					badge.AlignY = .5f;
+					badge.Padding = 6;
+					badge.Radius = 4;
+					badge.Background = Kit::Fade(p.Accent, 0x28);
+					m_Tree.Add(badge);
+					PackageText(id + 8, badge.Id, info->Layers, 13, p.Accent);
+				}
+				if (!item.Tooltip.empty()) PackageText(id + 10, content.Id, item.Tooltip, 14.5f, Kit::Fade(p.Text, 0xc4), true);
+				if (info && !info->Requirements.empty())
+					PackageText(id + 11, content.Id, info->Requirements, 13.5f, p.MutedText, true);
+				if (info && !info->Problems.empty()) PackageText(id + 13, content.Id, info->Problems, 13.5f, p.Error, true);
+
+				if (!item.ActionLabel.empty()) {
+					Widget button{ .Id = m_Grid.ActionKey(s, r), .Parent = id, .Type = UIKind::Button };
+					button.Width = std::max(90.f, float(item.ActionLabel.size()) * 7.5f + 24);
+					button.Height = 29;
+					button.AlignY = .5f;
+					button.Padding = 0;
+					button.FontSize = 14.5f;
+					button.Radius = p.IsPill() ? 15.f : 5.f;
+					button.BorderWidth = -1;
+					const bool remove = item.ActionLabel.starts_with("Remove") || item.ActionLabel == "Disable" || item.ActionLabel == "Confirm removal";
+					button.Background = remove ? p.Surface : Kit::Fade(p.Accent, 0x28);
+					button.Foreground = remove ? p.Text : p.Accent;
+					if (item.ReadOnly) button.Options |= UI::Disabled;
+					m_Tree.Add(button, item.ActionLabel, item.ActionLabel + " " + item.Name);
+				}
+				Widget line{ .Id = id + 12, .Parent = k_PackageList, .Type = UIKind::Box };
+				line.Height = 1;
+				line.Background = p.Line;
+				m_Tree.Add(line);
+			}
+
+			void BuildPackageList() {
+				const auto& p = m_Palette;
+				Widget scroll{ .Id = m_Grid.First(), .Parent = k_Body, .Type = UIKind::Scroll };
+				m_Tree.Add(scroll);
+				Widget list{ .Id = k_PackageList, .Parent = scroll.Id, .Type = UIKind::Column };
+				list.Height = -1;
+				list.Gap = 3;
+				m_Tree.Add(list);
+				if (m_Grid.Sections.empty()) {
+					const char* empty = !m_Filter.empty() ? "No packages match this filter."
+						: m_Category == 1 ? "No packages installed in this project." : "No packages available.";
+					PackageText(k_Empty, list.Id, empty, 15, p.MutedText, true);
+				}
+				for (int s = 0; s < int(m_Grid.Sections.size()); ++s) {
+					const auto& section = m_Grid.Sections[size_t(s)];
+					const Key id = m_Grid.HeaderKey(s);
+					Widget header{ .Id = id, .Parent = k_PackageList, .Type = UIKind::Button };
+					header.Height = 30;
+					header.Padding = 5;
+					header.BorderWidth = -1;
+					header.Radius = 4;
+					header.Background = 0x00000001;
+					m_Tree.Add(header, {}, section.Title, section.Expanded ? "Collapse" : "Expand");
+					Widget inner{ .Id = id + 1, .Parent = id, .Type = UIKind::Row };
+					inner.Gap = 9;
+					inner.Options = UI::ExcludeSemantics;
+					m_Tree.Add(inner);
+					Kit::AddIcon(m_Tree, id + 2, inner.Id, section.Expanded ? Kit::Icons::ChevronDown : Kit::Icons::ChevronRight, 14, p.MutedText);
+					PackageText(id + 3, inner.Id, section.Title, 15, p.Text);
+					Widget rule{ .Id = id + 4, .Parent = inner.Id, .Type = UIKind::Box };
+					rule.Height = 1;
+					rule.AlignY = .5f;
+					rule.Background = p.Line;
+					m_Tree.Add(rule);
+					if (section.Expanded)
+						for (int r = 0; r < int(section.Rows.size()); ++r) BuildPackageRow(s, r);
+				}
+			}
+
 			void BuildSettings() {
 				const auto& p = m_Palette;
 				Widget columns{ .Id = k_Columns, .Parent = k_Body, .Type = UIKind::Row };
@@ -2099,29 +2795,37 @@ namespace Funke::UIEditor::SettingsWindows {
 					m_Tree.Add(gap);
 					m_Grid.Build(m_Tree, k_Content);
 				}
-				if (m_Grid.PopupOpen() || m_FontMenu.IsOpen()) {
+				if (m_Grid.PopupOpen() || m_RowMenu.IsOpen()) {
 					Widget overlay{ .Id = k_Overlay, .Parent = k_Root, .Type = UIKind::Stack };
 					m_Tree.Add(overlay);
 					m_Grid.BuildPopup(m_Tree, k_Overlay);
-					m_FontMenu.BuildPopup(m_Tree, k_Overlay);
+					m_RowMenu.BuildPopup(m_Tree, k_Overlay);
 				}
 			}
 
 			Kind m_Kind;
 			AssetRequest m_Request;
 			std::string m_PickerTitle;
-			uint64_t m_SeenRevision = 0;
+			uint64_t m_SeenRevision = 0, m_SeenScripts = ScriptSystem::GetCompletedRebuildCount();
 			// The Layouts category's preset list (below the grid): the typed name, a delete waiting for its second click.
 			std::string m_LayoutName, m_LayoutMessage, m_PendingDelete;
 			bool m_LayoutError = false;
 			std::vector<std::string> m_Layouts;
 			std::vector<std::vector<Kit::DockSpace::PreviewPane>> m_Previews;
 			Appearance m_Appearance;
+			std::string m_ConversionProgress;
 			UI::Document* m_Document = nullptr;
 			Kit::SearchField m_Search;
 			Kit::NavigationList m_Nav;
+			Kit::TabBar m_PackageTabs{ k_PackageTabs };
+			bool m_ShowSources = false, m_NewEnginePackage = false;
+			std::string m_NewName, m_NewDescription;
+			size_t m_NewLayers = 0;
+			static constexpr const char* k_Layers[] = { "csharp", "native,csharp", "native", "standalone", "standalone,csharp" };
+			static constexpr const char* k_LayerLabels[] = { "C#", "Native + C#", "Native", "Standalone", "Standalone + C#" };
+			bool m_ShowInstalledOnSuccess = false;
 			Kit::PropertyGrid m_Grid;
-			Kit::ContextMenu m_FontMenu{ k_FontMenuFirst };
+			Kit::ContextMenu m_RowMenu{ k_RowMenuFirst };
 			std::vector<AssetEntry> m_Assets;
 			PrefabThumbnailCache m_Prefabs{ ThumbnailOutput::RuntimeTexture };
 			AssetPreview3DCache m_Models{ ThumbnailOutput::RuntimeTexture };
@@ -2131,8 +2835,7 @@ namespace Funke::UIEditor::SettingsWindows {
 			bool m_ShowBuiltIns = true, m_FocusSearch = false;
 			uint32_t m_PhysicsLayer = 1;
 			std::vector<SettingCategory> m_Model;
-			std::string m_PackageStatus, m_Repository, m_ConfirmPlatform;
-			bool m_PackageError = false;
+			std::string m_Repository, m_ConfirmPlatform;
 			std::vector<int> m_Visible;
 			std::vector<std::vector<std::pair<int, int>>> m_RowMap;
 			std::unordered_map<std::string, bool> m_Collapsed;
@@ -2141,7 +2844,7 @@ namespace Funke::UIEditor::SettingsWindows {
 			Kit::Palette m_Palette;
 			UI::Theme m_Theme;
 			float m_Scale = 1, m_SaveIn = -1;
-			bool m_Dirty = true, m_SavePending = false;
+			bool m_Dirty = true, m_SavePending = false, m_RefreshGrid = false;
 			Kit::Keys m_Keys;
 			WidgetTree m_Tree;
 			std::vector<ScriptStep> m_Script;
@@ -2149,7 +2852,6 @@ namespace Funke::UIEditor::SettingsWindows {
 
 		std::unique_ptr<SettingsWindow> s_Windows[size_t(Kind::AssetPicker) + 1];
 		// The shell's, for windows opened by a test command.
-		Appearance s_Appearance;
 		Kit::Palette s_Palette = Kit::Palette::FunkeEditorDark();
 		float s_Scale = 1;
 
@@ -2180,6 +2882,10 @@ namespace Funke::UIEditor::SettingsWindows {
 		}
 	}
 
+	void RegisterPackageCommands() {
+		PackageCommands::Register([] { return PackageConsole{}; });
+	}
+
 	void SetAppearance(Appearance appearance) { s_Appearance = std::move(appearance); }
 
 	void ShowCategory(Kind kind, std::string_view label) {
@@ -2191,10 +2897,28 @@ namespace Funke::UIEditor::SettingsWindows {
 		s_Windows[size_t(kind)].reset();
 	}
 	bool IsOpen(Kind kind) { return Find(kind) != nullptr; }
+	void ProjectSettingsReloaded() {
+		if (auto* window = Find(Kind::ProjectSettings)) window->ReloadSettings();
+		if (auto* window = Find(Kind::Packages)) window->RefreshPackages();
+	}
+	bool ChangingPackages() { return s_Change || s_NuGetChange.valid(); }
+
+	void SearchPackages(std::string_view name) {
+		if (auto* window = Find(Kind::Packages)) {
+			window->ChooseCategory("Available");
+			window->SetSearch(name);
+		}
+	}
 
 	void Update(float deltaSeconds, const Kit::Palette& palette, float scale) {
 		s_Palette = palette;
 		s_Scale = scale;
+		if (PollCatalog()) {
+			if (auto* window = Find(Kind::Packages)) window->RefreshPackages();
+		}
+		if (PollPackages()) {
+			if (auto* window = Find(Kind::Packages)) window->PackageChangeFinished();
+		}
 		for (auto& window : s_Windows) {
 			if (!window) continue;
 			window->Update(deltaSeconds, palette, scale);
@@ -2215,12 +2939,23 @@ namespace Funke::UIEditor::SettingsWindows {
 		else if (rest.starts_with("assetpicker")) { kind = Kind::AssetPicker; rest = rest.substr(std::min(rest.size(), size_t(12))); }
 		else if (rest.starts_with("fontpicker")) { kind = Kind::FontPicker; rest = rest.substr(std::min(rest.size(), size_t(11))); }
 		else if (rest.starts_with("project")) rest = rest.substr(std::min(rest.size(), size_t(8)));
-		if (verb == "open") { Open(kind, s_Palette, s_Scale); result = IsOpen(kind) ? "open" : "not opened"; return true; }
+		if (verb == "open") {
+			Open(kind, s_Palette, s_Scale);
+			if (rest == "maximized") {
+				if (auto* opened = Find(kind))
+					if (auto* native = opened->NativeWindow(); native && !native->IsMaximized()) native->ToggleMaximize();
+			}
+			result = IsOpen(kind) ? "open" : "not opened";
+			return true;
+		}
 		SettingsWindow* window = Find(kind);
 		if (!window) { result = "the window is not open"; return true; }
 		if (verb == "close") { Close(kind); result = "closed"; }
+		else if (verb == "state") result = window->NativeWindow() && window->NativeWindow()->IsMaximized() ? "maximized" : "windowed";
 		else if (verb == "layout") result = window->LayoutCommand(rest);
 		else if (verb == "category") result = window->ChooseCategory(rest) ? "ok" : "no category " + std::string(rest);
+		else if (verb == "defaults") result = window->RestoreDefaults(std::string(rest)) ? "ok" : "no page " + std::string(rest);
+		else if (verb == "defaultsmenu") { window->OpenDefaultsMenu(size_t(std::atoi(std::string(rest).c_str())), 120, 90); result = "ok"; }
 		else if (verb == "search") { window->SetSearch(rest); result = "ok"; }
 		else if (verb == "click") result = window->QueueClick(rest) ? "ok" : "no part " + std::string(rest);
 		else if (verb == "parts") result = window->Describe();
@@ -2244,6 +2979,10 @@ namespace Funke::UIEditor::SettingsWindows {
 	}
 
 	void Shutdown() {
+		PackageCommands::Unregister();
+		while (ChangingPackages()) PollPackages(true);
+		s_ReloadPackages = false;
+		s_Appearance = {};
 		for (auto& window : s_Windows) window.reset();
 	}
 }

@@ -397,7 +397,7 @@ namespace Funke::Cli {
 			std::filesystem::create_directories(run.Directory);
 			const auto project = std::filesystem::absolute(Options().ProjectRoot ? Path::FromUtf8(*Options().ProjectRoot)
 				: suitePath.parent_path() / Path::FromUtf8(Text(suite, "project"))).lexically_normal();
-			const auto editor = editorArgument ? std::filesystem::absolute(Path::FromUtf8(*editorArgument)) : FindSiblingExecutable("Funke-Editor", "Funke-Editor");
+			const auto editor = editorArgument ? std::filesystem::absolute(Path::FromUtf8(*editorArgument)) : FindEditor();
 			run.Report.AddMember("formatVersion", 1);
 			run.Report.AddMember("runId", runId);
 			run.Report.AddMember("status", "running");
@@ -413,7 +413,7 @@ namespace Funke::Cli {
 			run.Report.AddMember("executed", 0);
 			run.Report.AddMember("notExecuted", static_cast<uint64_t>(steps.GetArray().size()));
 			run.Save();
-			if (editor.empty() || !std::filesystem::is_regular_file(editor)) throw TestError("missing_editor", "Matching Funke-Editor executable not found");
+			if (editor.empty() || !std::filesystem::is_regular_file(editor)) throw TestError("missing_editor", "Matching Funke editor executable not found");
 			Read(project / "project.json");
 			const double timeout = Number(suite, "timeoutSeconds", 120, 1, 3600);
 			run.Fps = Number(suite, "fixedStep", 60, 1, 1000);

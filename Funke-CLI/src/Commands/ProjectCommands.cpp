@@ -205,8 +205,8 @@ namespace Funke::Cli {
 		if (!args.Finish(error)) return Fail(error, k_ExitUsage);
 		if (!project) return Fail(error);
 
-		const std::filesystem::path editor = FindSiblingExecutable("Funke-Editor", "Funke-Editor");
-		if (editor.empty()) return Fail("Funke-Editor was not found next to this tool");
+		const std::filesystem::path editor = FindEditor();
+		if (editor.empty()) return Fail("the Funke editor was not found next to this tool");
 		unsigned long editorPid = 0;
 		std::string loaderError;
 		if (!Process::LaunchDetachedChecked({ Path::ToUtf8(editor), "--project=" + project->RootDirectory }, editor.parent_path(),

@@ -49,7 +49,7 @@ try {
     Assert-Installed 'Funke-Launcher.exe' $true
     Assert-Installed 'Funke-Launcher-Legacy.exe' $true
     Assert-Installed 'Pkg.Funke.UI.Native.dll' $true
-    Assert-Installed 'Funke-Editor.exe' $true
+    Assert-Installed 'Funke-UIEditor.exe' $true
     Assert-Installed 'EngineSDK/templates/Funke.2D/template.json' $true
     Assert-Installed 'EngineSDK/packages/Funke.Tween/funke-package.lua' $true
     Assert-Installed 'EngineSDK/packages/Funke.Networking' $false

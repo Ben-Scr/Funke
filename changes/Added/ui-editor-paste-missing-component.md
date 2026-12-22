@@ -1,0 +1,1 @@
+- **Paste Component in UIEditor adds missing components.** You can paste a copied component from any component menu. Selected entities without that component get it with the copied values.

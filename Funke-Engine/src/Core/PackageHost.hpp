@@ -40,6 +40,9 @@ namespace Funke {
 
 		static size_t LoadInstalled();
 
+		// Main thread. Skip stale workspace DLLs and their dependents even when their engine ABI still matches.
+		static void SetPendingRebuild(const std::vector<std::string>& names);
+
 		// Unload all packages in reverse order. Safe to call even if LoadAll() never ran.
 		static void UnloadAll();
 

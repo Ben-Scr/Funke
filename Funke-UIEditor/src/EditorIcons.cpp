@@ -5,6 +5,7 @@
 #include "Core/Log.hpp"
 #include "Graphics/ImageProcessing.hpp"
 #include "Graphics/TextureManager.hpp"
+#include "Project/FunkeBuildProfile.hpp"
 #include "Serialization/Path.hpp"
 
 #include <algorithm>
@@ -24,7 +25,7 @@ namespace Funke::UIEditor::EditorIcons {
 		std::unique_ptr<ImageData> s_Sheet;
 		float s_Scale = 1;
 
-		// Same lookup as the ImGui editor's EditorIcons::GroupForName.
+		// The folder under FunkeAssets/Textures/Editor that holds the icon.
 		const char* GroupFor(std::string_view name) {
 			return name.starts_with("file_") || name.starts_with("folder_") ? "FileIcons" : "General";
 		}
@@ -50,7 +51,7 @@ namespace Funke::UIEditor::EditorIcons {
 			// strokes don't inherit the antialiasing of an intermediate small PNG.
 			const int sourceSize = std::max(pixels, std::min(pixels * 4, 128));
 			std::filesystem::path chosen;
-			// The brand logo lives beside the icon folders, as in the ImGui editor ("funke_brand" is icon_128.png).
+			// The brand logo lives beside the icon folders ("funke_brand" is icon_128.png).
 			if (name == "funke_brand") chosen = std::filesystem::path(textures) / (pixels > 128 ? "icon_256.png" : "icon_128.png");
 			for (int size : k_Sizes) {
 				if (!chosen.empty() && name == "funke_brand") break;
@@ -91,14 +92,14 @@ namespace Funke::UIEditor::EditorIcons {
 		return it->second.Texture ? UI::Kit::Icon::Image(it->second.Texture, it->second.Colored) : fallback;
 	}
 
-	uint64_t Thumbnail(const std::filesystem::path& file, float size, int* sourceWidth, int* sourceHeight) {
+	static uint64_t LoadThumbnail(const std::filesystem::path& file, float size, int* sourceWidth, int* sourceHeight, bool mask) {
 		const int pixels = std::clamp(int(std::ceil(size * s_Scale - .01f)), 16, 512);
 		std::error_code error;
 		const auto stamp = std::filesystem::last_write_time(file, error);
 		const auto bytes = std::filesystem::file_size(file, error);
 		// Very large pictures are skipped: decoding them would stall the panel.
 		if (error || bytes > 32u * 1024 * 1024) return 0;
-		const std::string key = "thumb:" + Path::ToUtf8(file) + "@" + std::to_string(pixels) + "#" + std::to_string(stamp.time_since_epoch().count());
+		const std::string key = (mask ? "mask:" : "thumb:") + Path::ToUtf8(file) + "@" + std::to_string(pixels) + "#" + std::to_string(stamp.time_since_epoch().count());
 		auto it = s_Icons.find(key);
 		if (it == s_Icons.end()) {
 			Entry entry;
@@ -110,14 +111,38 @@ namespace Funke::UIEditor::EditorIcons {
 				const int width = std::max(1, int(std::lround(float(image->Width) * fit))), height = std::max(1, int(std::lround(float(image->Height) * fit)));
 				if (width != image->Width || height != image->Height)
 					if (auto resized = ImageProcessing::Resize(*image, width, height)) image = std::move(resized);
+				if (mask) {
+					for (int i = 0; i < image->Width * image->Height; ++i)
+						std::fill_n(image->Pixels + 4 * i, 3, 255);
+				}
 				entry.Texture = TextureManager::CreateRuntimeTexture(image->Width, image->Height, image->Pixels, Filter::Bilinear);
-				entry.Colored = true;
+				entry.Colored = !mask;
 			}
 			it = s_Icons.emplace(key, entry).first;
 		}
 		if (sourceWidth) *sourceWidth = it->second.Width;
 		if (sourceHeight) *sourceHeight = it->second.Height;
 		return it->second.Texture;
+	}
+
+	void ForgetFailedThumbnail(const std::filesystem::path& file) {
+		const auto prefix = "thumb:" + Path::ToUtf8(file) + "@";
+		std::erase_if(s_Icons, [&](const auto& pair) { return !pair.second.Texture && pair.first.starts_with(prefix); });
+	}
+
+	uint64_t Thumbnail(const std::filesystem::path& file, float size, int* sourceWidth, int* sourceHeight) {
+		return LoadThumbnail(file, size, sourceWidth, sourceHeight, false);
+	}
+
+	UI::Kit::Icon PlatformIcon(BuildPlatform platform, float size) {
+		const char* name = FunkeBuildProfile::PlatformIconName(platform);
+		static const std::string textures = Path::ResolveFunkeAssets("Textures");
+		if (!name || textures.empty()) return UI::Kit::Icons::Cube;
+		const auto file = Path::FromUtf8(textures) / "Editor" / "PlatformIcons" / (std::string(name) + ".png");
+		// The iOS artwork is black with transparent lettering. Tint its silhouette with the theme.
+		const bool mask = platform == BuildPlatform::IOS;
+		const auto texture = LoadThumbnail(file, size, nullptr, nullptr, mask);
+		return texture ? UI::Kit::Icon::Image(texture, !mask) : UI::Kit::Icons::Cube;
 	}
 
 	uint64_t SliceThumbnail(const std::string& path, const SpriteSlice& slice, float size) {

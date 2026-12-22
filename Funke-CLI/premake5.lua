@@ -18,18 +18,17 @@ project "Funke-CLI"
         "src/**.hpp"
     }
 
-    -- The editor is an executable, so the UI-free editor sources the CLI shares are compiled in
-    -- directly (same pattern as Tests/Funke-Editor-Tests).
+    -- The game build and sprite sources the CLI shares with the editors, compiled in directly.
     files
     {
-        path.join(ROOT_DIR, "Funke-Editor/src/Build/GameBuilder.cpp"),
-        path.join(ROOT_DIR, "Funke-Editor/src/Build/SerializedAssetExport.cpp"),
-        path.join(ROOT_DIR, "Funke-Editor/src/Build/DotNetRuntimeBundle.cpp"),
-        path.join(ROOT_DIR, "Funke-Editor/src/Editor/BuildAssetPruning.cpp"),
-        path.join(ROOT_DIR, "Funke-Editor/src/Editor/FunkePackageInstaller.cpp"),
-        path.join(ROOT_DIR, "Funke-Editor/src/Editor/PackageUpdateTransaction.cpp"),
-        path.join(ROOT_DIR, "Funke-Editor/src/Editor/PlatformBuilder.cpp"),
-        path.join(ROOT_DIR, "Funke-Editor/src/Editor/SpriteSlicing.cpp")
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Build/GameBuilder.cpp"),
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Build/SerializedAssetExport.cpp"),
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Build/DotNetRuntimeBundle.cpp"),
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Editor/BuildAssetPruning.cpp"),
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Editor/FunkePackageInstaller.cpp"),
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Editor/PackageUpdateTransaction.cpp"),
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Editor/PlatformBuilder.cpp"),
+        path.join(ROOT_DIR, "Funke-EditorCore/src/Editor/SpriteSlicing.cpp")
     }
 
     UseDependencySet(Dependency.ToolingCommon)
@@ -37,7 +36,7 @@ project "Funke-CLI"
     defines(GetFunkeModuleDefines())
     ApplyFunkeEditorModuleDefine()
     defines { "FNK_IMPORT_DLL" }
-    includedirs { "src", path.join(ROOT_DIR, "Funke-Editor/src") }
+    includedirs { "src", path.join(ROOT_DIR, "Funke-EditorCore/src") }
 
     -- Precompiled engine core + project/JSON headers, forced into every TU (src/CliPch.hpp).
     pchheader "CliPch.hpp"

@@ -15,10 +15,10 @@ scripts\dev\Run.ps1 -Project <dir> -StopAfter 3             # enter Play and sto
 scripts\dev\Run.ps1 -Project <dir> -ReloadAfter 3           # reload the editor in-process after 3 s
 scripts\dev\Run.ps1 -App Runtime -Project <dir> -ScreenshotAt 2s,5s -FixedStep 60          # engine screenshots at GAME time, then quits
 scripts\dev\Run.ps1 -App Runtime -Project <dir> -InputScript run.json -Exec "physics.debug on"  # scripted keys/mouse/touch/commands
-scripts\dev\Run.ps1 -Project <dir> -OpenWindow build,buildprofiles   # editor with those windows open (FUNKE_EDITOR_OPEN); also projectsettings (projectsettings:graphics picks the category), preferences, packages, profiler, gamestats (Game View Stats overlay)
+scripts\dev\Run.ps1 -Project <dir> -OpenWindow build,buildprofiles   # editor with those windows open (FUNKE_EDITOR_OPEN); also projectsettings (projectsettings:Graphics picks the category), preferences, packages, profiler, gamestats (Game View Stats overlay)
 scripts\dev\Run.ps1 -Project <3D project> -EditorView -Select Player   # select + frame that entity (FUNKE_EDITOR_SELECT) — check selection box / gizmo / F
 scripts\dev\Run.ps1 -Project <3D project> -EditorView -DrawMode triangle   # Editor View draw mode triangle|mixed (FUNKE_EDITOR_DRAW_MODE)
-scripts\dev\Run.ps1 -Theme glass -OpenWindow preferences   # editor theme auto|dark|light|glass|custom for this run only (FUNKE_EDITOR_THEME); the user's EditorPreferences.json keeps its theme
+scripts\dev\Run.ps1 -Theme liquid -OpenWindow preferences   # editor theme auto|dark|light|liquid for this run only (FUNKE_EDITOR_THEME); the user's saved theme stays
 ```
 
 Runtime runs use the isolated player-data profile `agent` (`--prefs-profile=agent`: PlayerPrefs/SaveData under `Profiles\agent`), so a test never changes a game's real saves; `-RealPrefs` opts out. Prefer `-ScreenshotAt` over `-Seconds/-Shots` for games: wall-clock shots drift with load times, game-time shots don't (a fresh `bin-int\_agent\run\shots-<time>-<pid>\` per run, listed at the end, so parallel sessions can't delete each other's). Instead of temporary probes in game code, drive the game with an input script (keys, mouse, touch, `[DevCommand]`s, screenshots, quit). Format: `Github-Docs/Documentation/Editor/Testing.md`.
@@ -41,4 +41,4 @@ scripts\dev\Editor.ps1 tap 0.5 0.4 ; ... key Space ; ... drag 0.5 0.7 0.5 0.4 ; 
 scripts\dev\Editor.ps1 exec "physics.debug on" ; ... recompile ; ... logs --level warning ; ... stop
 ```
 
-Nothing on the desktop changes (no focus/move, no OS input). Exit codes: 1 failed, 3 busy/timeout, 4 no editor. With several editors open, `--project`/`-Project` picks one; never drive the user's own editor unless asked (`funke editor list`). Source: `Funke-Tooling/src/DevTools/EditorBridge*` (protocol, pipe), `Funke-Editor/src/Bridge/EditorBridgeLayer.*` (commands), `Funke-CLI/src/Commands/EditorCommand.cpp`. Doc: `Github-Docs/Documentation/Editor/Editor-Bridge.md`.
+Nothing on the desktop changes (no focus/move, no OS input). Exit codes: 1 failed, 3 busy/timeout, 4 no editor. With several editors open, `--project`/`-Project` picks one; never drive the user's own editor unless asked (`funke editor list`). Source: `Funke-Tooling/src/DevTools/EditorBridge*` (protocol, pipe), `Funke-EditorCore/src/Bridge/EditorBridgeLayer.*` (commands), `Funke-CLI/src/Commands/EditorCommand.cpp`. Doc: `Github-Docs/Documentation/Editor/Editor-Bridge.md`.

@@ -1,0 +1,1 @@
+- **Framing and Play work as in the previous editor.** F moves the 2D view smoothly, and a second press frames the entity without its children. Backspace (Command+Up on macOS) opens the parent folder in **Project**. A prefab open in Prefab Mode opens again after you stop Play or launch the game standalone.

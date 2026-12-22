@@ -22,7 +22,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    # Engine, Editor, Runtime, Launcher, CLI, UIEditor, UILauncher, LegacyLauncher, EditorRuntime, EngineTests, EditorTests, Tests, ScriptCore, ScriptCompiler, PackageTool, All
+    # Engine, Editor (= UIEditor), Runtime, Launcher, CLI, UILauncher, LegacyLauncher, EditorRuntime, EngineTests, EditorTests, Tests, ScriptCore, ScriptCompiler, PackageTool, All
     [string[]]$Project = @(),
 
     [ValidateSet("Debug", "Release", "Dist")]
@@ -50,7 +50,6 @@ New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $nativeProjects = [ordered]@{
     Engine        = "Funke-Engine\Funke-Engine.vcxproj"
     EditorRuntime = "Funke-EditorRuntime\Funke-EditorRuntime.vcxproj"
-    Editor        = "Funke-Editor\Funke-Editor.vcxproj"
     Runtime       = "Funke-Runtime\Funke-Runtime.vcxproj"
     Launcher      = "Funke-Launcher\Funke-Launcher.vcxproj"
     CLI           = "Funke-CLI\Funke-CLI.vcxproj"
@@ -104,14 +103,16 @@ function Get-UnlistedSources {
         $projPath = Join-Path $repoRoot $proj
         if (-not (Test-Path -LiteralPath $projPath)) { $unlisted.Add("<missing> $proj"); continue }
         $projDir = Split-Path $projPath -Parent
-        $srcDir = if ($proj -eq $nativeProjects.Launcher) { Join-Path $repoRoot "Funke-UILauncher\src" } else { Join-Path $projDir "src" }
-        if (-not (Test-Path -LiteralPath $srcDir)) { continue }
+        $srcDirs = if ($proj -eq $nativeProjects.Launcher) { "Funke-UILauncher\src" } elseif ($proj -eq $nativeProjects.Runtime) { "Funke-Runtime\src", "Funke-EditorRuntime\imgui" }
+            elseif ($proj -eq $nativeProjects.UIEditor) { "Funke-UIEditor\src", "Funke-EditorCore\src" } else { Get-RelativePath (Join-Path $projDir "src") }
+        $srcDirs = @($srcDirs | ForEach-Object { Join-Path $repoRoot $_ } | Where-Object { Test-Path -LiteralPath $_ })
+        if (-not $srcDirs) { continue }
         $content = [System.IO.File]::ReadAllText($projPath)
         $listed = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($m in [regex]::Matches($content, '<ClCompile Include="([^"]+)"')) {
             [void]$listed.Add([System.IO.Path]::GetFullPath((Join-Path $projDir $m.Groups[1].Value)))
         }
-        foreach ($f in Get-ChildItem -LiteralPath $srcDir -Recurse -File | Where-Object { $_.Extension -eq ".cpp" -or $_.Extension -eq ".c" }) {
+        foreach ($f in Get-ChildItem -LiteralPath $srcDirs -Recurse -File | Where-Object { $_.Extension -eq ".cpp" -or $_.Extension -eq ".c" }) {
             if (-not $listed.Contains($f.FullName)) { $unlisted.Add((Get-RelativePath $f.FullName)) }
         }
     }
@@ -204,6 +205,8 @@ function Invoke-Logged([string]$name, [string]$exe, [string[]]$arguments, $chang
 function Get-ProjectForFile([string]$path) {
     $rel = Get-RelativePath $path
     if ($rel.StartsWith("Funke-UILauncher\", [System.StringComparison]::OrdinalIgnoreCase)) { return "Launcher" }
+    if ($rel.StartsWith("Funke-EditorCore\", [System.StringComparison]::OrdinalIgnoreCase)) { return "UIEditor" }
+    if ($rel.StartsWith("Funke-EditorRuntime\imgui\", [System.StringComparison]::OrdinalIgnoreCase)) { return "Runtime" }
     if ($rel.StartsWith("Funke-Launcher\", [System.StringComparison]::OrdinalIgnoreCase)) { return "LegacyLauncher" }
     $best = $null
     foreach ($key in $nativeProjects.Keys) {
@@ -251,7 +254,7 @@ function Install-File([string]$source, [string]$target) {
 # What linking/postbuild of a target writes that a running process may hold.
 function Get-TargetOutputs([string]$target) {
     $outputs = New-Object System.Collections.Generic.List[string]
-    $exe = @{ Editor = "Funke-Editor\Funke-Editor"; Runtime = "Funke-Runtime\Funke-Runtime"; Launcher = "Funke-Launcher\Funke-Launcher";
+    $exe = @{ Runtime = "Funke-Runtime\Funke-Runtime"; Launcher = "Funke-Launcher\Funke-Launcher";
         LegacyLauncher = "Funke-Launcher\Funke-Launcher-Legacy"; CLI = "Funke-CLI\funke"; UIEditor = "Funke-UIEditor\Funke-UIEditor"; EngineTests = "Funke-Engine-Tests\Funke-Engine-Tests"; EditorTests = "Funke-Editor-Tests\Funke-Editor-Tests" }
     if ($target -eq "Engine") {
         foreach ($name in "Funke-Engine\Funke-Engine", "Tracy\Tracy") { foreach ($ext in ".dll", ".pdb") { $outputs.Add((Join-Path $binDir "$name$ext")) } }
@@ -293,7 +296,7 @@ function Sync-ScriptCore {
     # The bundled editor loads the DLL beside its exe, but refreshes project references from the SDK.
     # Check each copy independently so an already current host cannot mask a stale package.
     $sdkCore = "Funke-Launcher\EngineSDK\Funke-ScriptCore"
-    foreach ($consumer in (@("Funke-Editor", "Funke-Launcher", "Funke-Runtime", "Funke-CLI") + $sdkCore)) {
+    foreach ($consumer in (@("Funke-UIEditor", "Funke-Launcher", "Funke-Runtime", "Funke-CLI") + $sdkCore)) {
         $target = Join-Path $binDir "$consumer\Funke-ScriptCore.dll"
         if (-not (Test-Path -LiteralPath $target)) { continue }
         $targetItem = Get-Item -LiteralPath $target
@@ -320,7 +323,7 @@ function Sync-ScriptCompiler {
     $source = Join-Path $sourceDir "Funke-ScriptCompiler.dll"
     if (-not (Test-Path -LiteralPath $source)) { return }
     $srcTime = (Get-Item -LiteralPath $source).LastWriteTimeUtc
-    foreach ($consumer in "Funke-Editor", "Funke-Launcher") {
+    foreach ($consumer in "Funke-UIEditor", "Funke-Launcher") {
         if (-not (Test-Path -LiteralPath (Join-Path $binDir $consumer))) { continue }
         $targetDir = Join-Path $binDir "$consumer\ScriptCompiler"
         $target = Join-Path $targetDir "Funke-ScriptCompiler.dll"
@@ -345,7 +348,7 @@ function Sync-EngineDll {
     $source = Join-Path $binDir "Funke-Engine\Funke-Engine.dll"
     if (-not (Test-Path -LiteralPath $source)) { return }
     $srcTime = (Get-Item -LiteralPath $source).LastWriteTimeUtc
-    foreach ($consumer in "Funke-Editor", "Funke-Launcher", "Funke-Runtime", "Funke-CLI", "Funke-UIEditor", "Funke-Engine-Tests", "Funke-Editor-Tests") {
+    foreach ($consumer in "Funke-Launcher", "Funke-Runtime", "Funke-CLI", "Funke-UIEditor", "Funke-Engine-Tests", "Funke-Editor-Tests") {
         $target = Join-Path $binDir "$consumer\Funke-Engine.dll"
         if (-not (Test-Path -LiteralPath $target)) { continue }
         if ((Get-Item -LiteralPath $target).LastWriteTimeUtc -eq $srcTime) { continue }
@@ -366,17 +369,19 @@ function Sync-EngineDll {
 }
 
 # The Launcher starts its own copies of the editor, player and CLI, which only its postbuild (CopyEngineSdk)
-# refreshes; an Editor-only build would leave the Launcher opening the old editor.
+# refreshes; an Editor-only build would leave the Launcher opening an outdated editor.
 function Sync-LauncherHosts {
     $launcher = "Funke-Launcher"
     $launcherDir = Join-Path $binDir $launcher
-    foreach ($exe in "Funke-Editor\Funke-Editor.exe", "Funke-Runtime\Funke-Runtime.exe", "Funke-CLI\funke.exe", "Pkg.Funke.UI.Native\Pkg.Funke.UI.Native.dll") {
+    foreach ($exe in "Funke-UIEditor\Funke-UIEditor.exe", "Funke-Runtime\Funke-Runtime.exe", "Funke-CLI\funke.exe", "Pkg.Funke.UI.Native\Pkg.Funke.UI.Native.dll") {
         $source = Join-Path $binDir $exe
         $target = Join-Path $launcherDir (Split-Path $exe -Leaf)
-        if (-not (Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath $target)) { continue }
+        if (-not (Test-Path -LiteralPath $source)) { continue }
+        $targetItem = Get-Item -LiteralPath $target -ErrorAction SilentlyContinue
+        # Launcher folders staged before the UI editor shipped lack it; without it the launcher finds no editor.
+        if (-not $targetItem -and -not ($exe -like "Funke-UIEditor*" -and (Test-Path -LiteralPath (Join-Path $launcherDir "Funke-Launcher.exe")))) { continue }
         $sourceItem = Get-Item -LiteralPath $source
-        $targetItem = Get-Item -LiteralPath $target
-        if ($targetItem.LastWriteTimeUtc -eq $sourceItem.LastWriteTimeUtc -and $targetItem.Length -eq $sourceItem.Length) { continue }
+        if ($targetItem -and $targetItem.LastWriteTimeUtc -eq $sourceItem.LastWriteTimeUtc -and $targetItem.Length -eq $sourceItem.Length) { continue }
         $name = Split-Path $exe -Leaf
         try {
             Install-File $source $target
@@ -400,13 +405,14 @@ $script:DeployFailures = @{}
 $Project = @($Project | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $File = @($File | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 if ($Project.Count -eq 0 -and $File.Count -eq 0) { $Project = @("Engine") }
-$validProjects = @($nativeProjects.Keys) + @($managedProjects.Keys) + @("Tests", "All", "UILauncher")
+$validProjects = @($nativeProjects.Keys) + @($managedProjects.Keys) + @("Tests", "All", "Editor", "UILauncher")
 foreach ($p in $Project) { if ($validProjects -notcontains $p) { throw "Unknown project '$p'. Valid: $($validProjects -join ', ')" } }
 $expanded = New-Object System.Collections.Generic.List[string]
 foreach ($p in $Project) {
     switch ($p) {
+        "Editor" { $expanded.Add("UIEditor") }
         "Tests" { $expanded.Add("EngineTests"); $expanded.Add("EditorTests") }
-        "All" { foreach ($k in "Engine", "ScriptCore", "ScriptCompiler", "Editor", "Runtime", "PackageTool", "LegacyLauncher", "Launcher", "CLI", "EngineTests", "EditorTests") { $expanded.Add($k) } }
+        "All" { foreach ($k in "Engine", "ScriptCore", "ScriptCompiler", "UIEditor", "Runtime", "PackageTool", "LegacyLauncher", "Launcher", "CLI", "EngineTests", "EditorTests") { $expanded.Add($k) } }
         # A .vcxproj built directly ignores the solution's dependson; without the PackageTool output the
         # Launcher postbuild (CopyEngineSdk) stops before staging EngineSDK\Licenses, which game builds need.
         { $_ -in "Launcher", "UILauncher" } { $expanded.Add("PackageTool"); $expanded.Add("LegacyLauncher"); $expanded.Add("Launcher") }

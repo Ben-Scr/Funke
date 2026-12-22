@@ -1,14 +1,18 @@
 // Funke UI Editor (Funke-UIEditor): the gizmo math of its Editor View, the undo labels its Edit menu shows, and the
 // Play snapshot it restores on Stop (a StructureEditRecorder over every root) with runtime entities left alone.
 
+#include "Gui/PostProcessingEditing.hpp"
+#include "Gui/ParticleCurveEditing.hpp"
 #include "Gui/MarkdownPreview.hpp"
 #include "Editor/EntityNames.hpp"
-#include "Inspector/CurveEncoding.hpp"
+#include "../../../Funke-UIEditor/src/CurvePlot.hpp"
+#include "../../../Funke-UIEditor/src/MarkdownAsset.hpp"
 #include <doctest/doctest.h>
 
 #include "../../../Funke-UIEditor/src/Gizmo.hpp"
 #include "../../../Funke-UIEditor/src/SpriteCanvas.hpp"
 #include "Gui/HierarchyOrder.hpp"
+#include "Gui/HierarchyTransforms.hpp"
 #include "Undo/InspectorEditCommand.hpp"
 #include "Undo/StructureEditCommand.hpp"
 #include "Undo/Transform3DEditCommand.hpp"
@@ -25,8 +29,44 @@
 
 #include <algorithm>
 #include <array>
+#include <fstream>
+#include <iterator>
 using namespace Funke;
 namespace Gizmo = Funke::UIEditor::Gizmo;
+
+TEST_CASE("Inspector graph draws one cubic per segment and insertion preserves its shape") {
+	UIEditor::CurvePlot plot;
+	plot.Load("0,0,-0.2,0,0.2,0;1,1,-0.4,0,0.2,0");
+	const Curve original = plot.Data;
+	plot.Add();
+	REQUIRE(plot.Data.Keys.size() == 3);
+	CHECK(plot.Selected == 1);
+	for (int i = 0; i <= 20; ++i) {
+		const float t = float(i) / 20;
+		CHECK(plot.Data.Evaluate(t) == doctest::Approx(original.Evaluate(t)).epsilon(.0001));
+	}
+	const auto path = plot.Path({ 800, 360 }, false);
+	CHECK(std::count(path.begin(), path.end(), 'C') == 2);
+}
+
+TEST_CASE("Inspector graph dragging keeps the pointer offset and resizes for a second window") {
+	UIEditor::CurvePlot plot;
+	plot.Load("0,0,-0.2,0,0.2,0;0.5,0.5,-0.2,0,0.2,0;1,1,-0.2,0,0.2,0");
+	const Vec2 preview{ 190, 76 }, window{ 720, 400 }, offset{ 3, 1 };
+	auto& key = plot.Data.Keys[1];
+	plot.Begin(plot.Pixel(key.Pos, preview) + offset, preview, false);
+	REQUIRE(plot.Drag == 0);
+	plot.Move(plot.Pixel({ .4f, .8f }, preview) + offset, preview);
+	CHECK(key.Pos.x == doctest::Approx(.4f));
+	CHECK(key.Pos.y == doctest::Approx(.8f));
+	plot.Begin(plot.Pixel(key.Pos + key.OutTangent, window), window, true);
+	REQUIRE(plot.Drag == 2);
+	plot.Move(plot.Pixel({ .55f, .65f }, window), window);
+	CHECK(key.OutTangent.x == doctest::Approx(.15f));
+	CHECK(key.OutTangent.y == doctest::Approx(-.15f));
+	plot.Move(plot.Pixel({ .1f, 0 }, window), window);
+	CHECK(key.OutTangent.x == 0);
+}
 
 TEST_CASE("Inspector curve editing preserves both bezier handles on a round trip") {
 	Curve curve;
@@ -53,6 +93,61 @@ TEST_CASE("The shared Markdown parser decodes numeric entities without an ImGui 
 	std::string text;
 	for (const auto& event : doc.Events()) if (event.Kind == MarkdownPreview::EventKind::Text) text += event.Text;
 	CHECK(text.find("A \xf0\x9f\x94\xa5 \xef\xbf\xbd") != std::string::npos);
+}
+
+TEST_CASE("UIEditor Markdown splits text and tables into blocks") {
+	MarkdownPreview document;
+	REQUIRE(document.SetText("Before **bold**\n\n| Name | Count | Note |\n|:--|--:|:-:|\n| Axe | 3 | a < b |\n| Bow | 4 |\n\nAfter\n"));
+	const auto blocks = UIEditor::MarkdownBlocks(document, {}, [](const std::filesystem::path&, int&, int&) { return uint64_t(0); });
+	REQUIRE(blocks.size() == 3);
+	CHECK(blocks[0].Columns == 0);
+	CHECK(blocks[0].Text.find("<b>bold</b>") != std::string::npos);
+	const auto& table = blocks[1];
+	REQUIRE(table.Columns == 3);
+	REQUIRE(table.Cells.size() == 9);
+	CHECK(table.Cells[0].Header);
+	CHECK(table.Cells[0].Text == "Name");
+	CHECK_FALSE(table.Cells[3].Header);
+	CHECK(table.Cells[0].Align == 0.f);
+	CHECK(table.Cells[4].Align == 1.f);
+	CHECK(table.Cells[5].Align == .5f);
+	CHECK(table.Cells[5].Text == "a &lt; b");
+	CHECK(table.Cells[8].Text.empty());
+	CHECK(blocks[2].Text == "After");
+	CHECK_FALSE(blocks[0].Text.ends_with('\n'));
+
+	// Too many columns for a table: the cells stay readable as text.
+	std::string head = "|", rule = "|";
+	for (int i = 0; i < 65; ++i) { head += " c" + std::to_string(i) + " |"; rule += "--|"; }
+	REQUIRE(document.SetText(head + "\n" + rule + "\n"));
+	const auto wide = UIEditor::MarkdownBlocks(document, {}, [](const std::filesystem::path&, int&, int&) { return uint64_t(0); });
+	REQUIRE(wide.size() == 1);
+	CHECK(wide[0].Columns == 0);
+	CHECK(wide[0].Text.find("c64") != std::string::npos);
+}
+
+TEST_CASE("UIEditor Markdown shows the images of the repository README without raw HTML") {
+	const auto repo = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+	std::ifstream stream(repo / "README.md", std::ios::binary);
+	REQUIRE(stream.good());
+	const std::string readme((std::istreambuf_iterator<char>(stream)), {});
+	MarkdownPreview document;
+	REQUIRE(document.SetText(readme, repo / "README.md"));
+	std::vector<std::filesystem::path> images;
+	const auto blocks = UIEditor::MarkdownBlocks(document, repo / "README.md", [&](const std::filesystem::path& file, int& width, int& height) {
+		images.push_back(file);
+		width = 1920;
+		height = 1080;
+		return uint64_t(7);
+	});
+	REQUIRE(images.size() == 5);
+	CHECK(images[0].filename() == "icon_256.png");
+	CHECK(images[1].filename() == "editor2.png");
+	for (const auto& file : images) CHECK(std::filesystem::exists(file));
+	for (const auto& block : blocks) {
+		CHECK(block.Text.find("&lt;img") == std::string::npos);
+		CHECK(block.Text.find("summary&gt;") == std::string::npos);
+	}
 }
 
 TEST_CASE("UIEditor sprite canvas keeps the cursor anchored and prioritizes selection handles") {
@@ -339,6 +434,128 @@ TEST_CASE("UI editor undo labels name the next undo and redo step") {
 	CHECK(stack.PeekRedoLabel() == "Transform 3D");
 }
 
+TEST_CASE("Hierarchy move keeps the 2D world pose and changes Inspector locals through undo and redo") {
+	auto scene = Scene::CreateDetachedScene("Reparent2D");
+	auto parent = scene->CreateEmptyEntity();
+	parent.AddComponent<NameComponent>("Parent");
+	auto& frame = parent.AddComponent<Transform2DComponent>();
+	frame.SetPosition({ 4, 3 });
+	frame.SetRotation(glm::radians(90.f));
+	frame.SetScale({ -2, 4 });
+	auto child = scene->CreateEmptyEntity();
+	child.AddComponent<NameComponent>("Child");
+	auto& sprite = child.AddComponent<Transform2DComponent>();
+	sprite.SetPosition({ 8, 1 });
+	sprite.SetRotation(glm::radians(30.f));
+	sprite.SetScale({ 3, 2 });
+	const std::array roots{ child.GetHandle(), parent.GetHandle() };
+	UndoStack stack;
+	StructureEditRecorder move(*scene, roots, "Move");
+	REQUIRE(HierarchyTransforms::Reparent(child, parent) == nullptr);
+	stack.Push(move.Finish(*scene, roots));
+	auto check = [&](bool parented) {
+		TransformHierarchySystem::Propagate(*scene);
+		auto entity = scene->GetEntity(Find(*scene, "Child"));
+		CHECK(entity.HasParent() == parented);
+		const auto& t = entity.GetComponent<Transform2DComponent>();
+		CHECK(glm::distance(t.Position, Vec2(8, 1)) < .0001f);
+		CHECK(glm::degrees(t.Rotation) == doctest::Approx(30));
+		CHECK(glm::distance(t.Scale, Vec2(3, 2)) < .0001f);
+		CHECK(glm::distance(t.LocalPosition, parented ? Vec2(1, -1) : Vec2(8, 1)) < .0001f);
+		CHECK(glm::degrees(t.LocalRotation) == doctest::Approx(parented ? -60 : 30));
+		CHECK(glm::distance(t.LocalScale, parented ? Vec2(-1.5f, .5f) : Vec2(3, 2)) < .0001f);
+	};
+	check(true);
+	REQUIRE(stack.Undo(*scene) == "Move");
+	check(false);
+	REQUIRE(stack.Redo(*scene) == "Move");
+	check(true);
+	REQUIRE(HierarchyTransforms::Reparent(scene->GetEntity(Find(*scene, "Child")), Entity::Null) == nullptr);
+	check(false);
+}
+
+TEST_CASE("Hierarchy move keeps a 3D subtree in place across nested parents and back to root") {
+	auto scene = Scene::CreateDetachedScene("Reparent3D");
+	auto create = [&](Vec3 position, Vec3 rotation, Vec3 scale) {
+		auto entity = scene->CreateEmptyEntity();
+		auto& t = entity.AddComponent<Transform3DComponent>();
+		t.Position = position;
+		t.Rotation = rotation;
+		t.Scale = scale;
+		return entity;
+	};
+	auto root = create({ 7, 2, -3 }, { 15, 55, 20 }, Vec3(2));
+	auto parent = create({ 4, 1, 2 }, { 10, 0, 80 }, Vec3(.75f));
+	parent.SetParent(root);
+	auto group = scene->CreateEmptyEntity();
+	group.SetParent(parent);
+	auto child = create({ 3, 4, 5 }, { 0, 90, 0 }, { 2, 3, -4 });
+	auto leaf = create({ 0, 2, 0 }, { 0, 30, 0 }, Vec3(1));
+	leaf.SetParent(child);
+	const auto world = child.GetComponent<Transform3DComponent>().GetLocalMatrix();
+	const auto leafWorld = world * leaf.GetComponent<Transform3DComponent>().GetLocalMatrix();
+	for (auto target : { root, group, Entity::Null }) {
+		REQUIRE(HierarchyTransforms::Reparent(child, target) == nullptr);
+		CHECK(child.GetParent() == target);
+		const auto& local = child.GetComponent<Transform3DComponent>();
+		const auto expected = glm::inverse(Transform3DHierarchySystem::ComputeWorldMatrix(scene->GetRegistry(), target.GetHandle())) * world;
+		for (int axis = 0; axis < 4; ++axis) {
+			CHECK(glm::distance(local.GetLocalMatrix()[axis], expected[axis]) < .0001f);
+			CHECK(glm::distance(local.WorldMatrix[axis], world[axis]) < .0001f);
+			CHECK(glm::distance(leaf.GetComponent<Transform3DComponent>().WorldMatrix[axis], leafWorld[axis]) < .0001f);
+		}
+	}
+}
+
+TEST_CASE("Hierarchy move through a group keeps 3D Euler turns and handles a flat child") {
+	auto scene = Scene::CreateDetachedScene("ReparentGroup");
+	auto parent = scene->CreateEmptyEntity(), group = scene->CreateEmptyEntity(), child = scene->CreateEmptyEntity();
+	parent.AddComponent<Transform3DComponent>().Position = { 7, 0, 3 };
+	child.SetParent(group);
+	auto& local = child.AddComponent<Transform3DComponent>();
+	local.Position = { 2, 1, 0 };
+	local.Rotation = { 30, 370, -90 };
+	local.Scale = { 0, 2, -3 };
+	REQUIRE(HierarchyTransforms::Reparent(group, parent) == nullptr);
+	CHECK(child.GetParent() == group);
+	CHECK((local.Position == Vec3(-5, 1, -3)));
+	CHECK((local.Rotation == Vec3(30, 370, -90)));
+	CHECK((local.Scale == Vec3(0, 2, -3)));
+	CHECK((Vec3(local.WorldMatrix[3]) == Vec3(2, 1, 0)));
+}
+
+TEST_CASE("Hierarchy move refuses a zero-scale 2D parent without a partial edit") {
+	auto scene = Scene::CreateDetachedScene("ReparentInvalid");
+	auto parent = scene->CreateEmptyEntity(), child = scene->CreateEmptyEntity();
+	auto& flat = parent.AddComponent<Transform2DComponent>();
+	flat.SetScale({ 1, 0 });
+	auto& sprite = child.AddComponent<Transform2DComponent>();
+	sprite.SetPosition({ 8, 7 });
+	CHECK(HierarchyTransforms::Reparent(child, parent) != nullptr);
+	CHECK_FALSE(child.HasParent());
+	CHECK((sprite.LocalPosition == Vec2(8, 7)));
+	flat.SetScale({ 2, 2 });
+	REQUIRE(HierarchyTransforms::Reparent(child, parent) == nullptr);
+	CHECK((sprite.LocalPosition == Vec2(4, 3.5f)));
+}
+
+TEST_CASE("Hierarchy move refuses singular or sheared 3D transforms without a partial edit") {
+	auto scene = Scene::CreateDetachedScene("ReparentInvalid3D");
+	auto parent = scene->CreateEmptyEntity(), child = scene->CreateEmptyEntity();
+	auto& frame = parent.AddComponent<Transform3DComponent>();
+	frame.Scale = { 0, 2, 3 };
+	auto& local = child.AddComponent<Transform3DComponent>();
+	local.Rotation = { 0, 0, 45 };
+	CHECK(HierarchyTransforms::Reparent(child, parent) != nullptr);
+	frame.Scale.x = 1;
+	CHECK(HierarchyTransforms::Reparent(child, parent) != nullptr);
+	CHECK_FALSE(child.HasParent());
+	CHECK((local.Rotation == Vec3(0, 0, 45)));
+	local.Rotation = {};
+	REQUIRE(HierarchyTransforms::Reparent(child, parent) == nullptr);
+	CHECK(glm::distance(local.Scale, Vec3(1, .5f, 1.f / 3)) < .0001f);
+}
+
 TEST_CASE("UI editor root reordering survives undo and preserves redo through a no-op") {
 	auto scene = Scene::CreateDetachedScene("Order");
 	Entity crate = scene->CreateEmptyEntity();
@@ -455,3 +672,107 @@ TEST_CASE("UI editor Play snapshot: Stop brings back every root and leaves the e
 	CHECK(text.find("Crate") != std::string::npos);
 	CHECK(text.find("Editor Camera") == std::string::npos);
 }
+
+TEST_CASE("Particle curve insertion preserves the cubic and dragging a handle keeps a smooth join") {
+	Curve curve;
+	curve.Keys.front().OutTangent = { .34f, -.8f };
+	curve.Keys.back().InTangent = { -.18f, .4f };
+	const Curve before = curve;
+	CHECK(ParticleCurveEditing::Insert(curve, 0.f) == -1);
+	CHECK(ParticleCurveEditing::Insert(curve, 1.f) == -1);
+	REQUIRE(ParticleCurveEditing::Insert(curve, .31f) == 1);
+	REQUIRE(curve.Keys.size() == 3);
+	CHECK(curve.Keys[1].Pos.x == doctest::Approx(.31f));
+	for (int i = 0; i <= 100; ++i) {
+		const float t = i / 100.f;
+		CHECK(std::abs(curve.Evaluate(t) - before.Evaluate(t)) < .0001f);
+	}
+	ParticleCurveEditing::AlignTangents(curve, 1, false, { .6f, .8f }, true);
+	const auto& k = curve.Keys[1];
+	CHECK(k.OutTangent.x == doctest::Approx(.2f));
+	CHECK(k.OutTangent.y == doctest::Approx(.2f));
+	CHECK(k.InTangent.x < 0);
+	CHECK(k.InTangent.x * k.OutTangent.y == doctest::Approx(k.InTangent.y * k.OutTangent.x));
+}
+
+TEST_CASE("Post processing keeps disabled flags attached to their materials through list edits") {
+	using Edit = PostProcessingEditing::Action;
+	using PostProcessingEditing::Apply;
+	PostProcessing2DComponent pp;
+	pp.CustomEffects[0] = 100;
+	pp.CustomEffects[2] = 200;
+	pp.DisabledEffects = 1;
+	// Native callers may have populated slots before the explicit count was introduced.
+	CHECK(pp.EffectCount() == 3);
+	Apply(pp, Edit::Down, 0);
+	CHECK(pp.CustomCount == 3);
+	CHECK(pp.CustomEffects[1] == 100);
+	CHECK(pp.DisabledEffects == 2);
+	Apply(pp, Edit::Up, 2);
+	CHECK(pp.CustomEffects[1] == 200);
+	CHECK(pp.DisabledEffects == 4);
+	Apply(pp, Edit::Toggle, 1);
+	CHECK(pp.DisabledEffects == 6);
+	Apply(pp, Edit::Remove, 0);
+	CHECK(pp.CustomEffects[0] == 200);
+	CHECK(pp.CustomEffects[1] == 100);
+	CHECK(pp.CustomEffects[2] == 0);
+	CHECK(pp.DisabledEffects == 3);
+	CHECK(pp.EffectCount() == 2);
+	CHECK_FALSE(pp.HasCustomEffect());
+	Apply(pp, Edit::Add);
+	CHECK(pp.EffectCount() == 3);
+	CHECK(pp.DisabledEffects == 3);
+	Apply(pp, Edit::Toggle, 0);
+	CHECK(pp.HasCustomEffect());
+}
+
+TEST_CASE("Custom effects reject moves outside the list and stop at the component limit") {
+	using Edit = PostProcessingEditing::Action;
+	using PostProcessingEditing::Apply;
+	PostProcessing2DComponent pp;
+	Apply(pp, Edit::Remove, 0);
+	CHECK(pp.EffectCount() == 0);
+	for (size_t i = 0; i <= pp.MaxCustomEffects; ++i) Apply(pp, Edit::Add);
+	CHECK(pp.EffectCount() == pp.MaxCustomEffects);
+	pp.CustomEffects.front() = 12;
+	pp.CustomEffects.back() = 34;
+	Apply(pp, Edit::Up, 0);
+	Apply(pp, Edit::Down, pp.MaxCustomEffects - 1);
+	Apply(pp, Edit::Remove, pp.MaxCustomEffects);
+	CHECK(pp.CustomEffects.front() == 12);
+	CHECK(pp.CustomEffects.back() == 34);
+	CHECK(pp.CustomCount == pp.MaxCustomEffects);
+}
+
+#ifdef FNK_PLATFORM_WINDOWS
+#include "Editor/NativeFileDrag.hpp"
+
+TEST_CASE("UIEditor native asset drags offer a Unicode file list and a copy operation") {
+	using namespace Funke::NativeFileDrag;
+	const std::vector<std::wstring> paths{ L"C:\\Assets\\Flamme \u00fc.png", L"C:\\Assets\\Textures" };
+	auto* data = new FileDropDataObject(paths);
+	auto format = MakeHGlobalFormat(CF_HDROP);
+	STGMEDIUM medium{};
+	REQUIRE(data->GetData(&format, &medium) == S_OK);
+	REQUIRE(medium.tymed == TYMED_HGLOBAL);
+	auto* header = static_cast<DROPFILES*>(GlobalLock(medium.hGlobal));
+	REQUIRE(header != nullptr);
+	CHECK(header->fWide != FALSE);
+	const auto* first = reinterpret_cast<const wchar_t*>(reinterpret_cast<const unsigned char*>(header) + header->pFiles);
+	const auto* second = first + paths[0].size() + 1;
+	CHECK(std::wstring(first) == paths[0]);
+	CHECK(std::wstring(second) == paths[1]);
+	CHECK(second[paths[1].size() + 1] == 0);
+	GlobalUnlock(medium.hGlobal);
+	ReleaseStgMedium(&medium);
+	format = MakeHGlobalFormat(static_cast<CLIPFORMAT>(RegisterClipboardFormatW(L"Preferred DropEffect")));
+	REQUIRE(data->GetData(&format, &medium) == S_OK);
+	const auto* effect = static_cast<const DWORD*>(GlobalLock(medium.hGlobal));
+	REQUIRE(effect != nullptr);
+	CHECK(*effect == DROPEFFECT_COPY);
+	GlobalUnlock(medium.hGlobal);
+	ReleaseStgMedium(&medium);
+	data->Release();
+}
+#endif

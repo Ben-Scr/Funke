@@ -14,7 +14,6 @@
 #include <filesystem>
 #include "Undo/TransformEditCommand.hpp"
 #include "Undo/InspectorEditCommand.hpp"
-#include "Undo/InspectorUndoRecorder.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -487,110 +486,6 @@ TEST_CASE("UndoStack::Undo/Redo return the affected command's label") {
 	CHECK(stack.Undo(*scene).empty()); // nothing left
 }
 
-TEST_CASE("InspectorUndoRecorder: switching context commits an unfinished gesture to its original scene") {
-	struct Context {
-		ImGuiContext* Value = ImGui::CreateContext();
-		~Context() {
-			InspectorUndoRecorder::Reset();
-			ImGui::DestroyContext(Value);
-		}
-	} context;
-	ImGui::GetIO().IniFilename = nullptr;
-	ImGui::SetActiveID(42, nullptr);
-	InspectorUndoRecorder::Reset();
-
-	std::shared_ptr<Scene> first = Scene::CreateDetachedScene("Inspector first");
-	std::shared_ptr<Scene> second = Scene::CreateDetachedScene("Inspector second");
-	Entity entity = first->CreateEntity("Edited");
-	PropertyDescriptor descriptor;
-	descriptor.Name = "Position.x";
-	descriptor.Type = PropertyType::Float;
-	descriptor.Get = [](const Entity& value) {
-		return FloatValue(value.GetComponent<Transform2DComponent>().Position.x);
-	};
-	descriptor.Set = [](Entity& value, const PropertyValue& property) {
-		value.GetComponent<Transform2DComponent>().Position.x = static_cast<float>(property.FloatValue);
-	};
-	SceneUndoHistory history;
-	const std::span<const Entity> selection(&entity, 1);
-	InspectorUndoRecorder::CaptureBefore(selection, descriptor);
-	entity.GetComponent<Transform2DComponent>().Position.x = 12.0f;
-	InspectorUndoRecorder::CaptureAfter(selection, descriptor);
-	InspectorUndoRecorder::Flush(history.ForScene(first));
-	CHECK_FALSE(history.ForScene(first).CanUndo());
-
-	InspectorUndoRecorder::Flush(history.ForScene(first), true);
-	InspectorUndoRecorder::Reset();
-	InspectorUndoRecorder::Flush(history.ForScene(second), true);
-	REQUIRE(history.ForScene(first).CanUndo());
-	CHECK_FALSE(history.ForScene(second).CanUndo());
-	history.ForScene(first).Undo(*first);
-	CHECK(entity.GetComponent<Transform2DComponent>().Position.x == doctest::Approx(0.0f));
-	history.ForScene(first).Redo(*first);
-	CHECK(entity.GetComponent<Transform2DComponent>().Position.x == doctest::Approx(12.0f));
-}
-
-TEST_CASE("InspectorUndoRecorder: separate inactive widgets remain independent undo steps") {
-	struct Context {
-		ImGuiContext* Value = ImGui::CreateContext();
-		~Context() { InspectorUndoRecorder::Reset(); ImGui::DestroyContext(Value); }
-	} context;
-	InspectorUndoRecorder::Reset();
-	auto scene = Scene::CreateDetachedScene("Separate properties");
-	Entity entity = scene->CreateEntity("Edited");
-	const std::span<const Entity> selection(&entity, 1);
-	UndoStack history;
-	PropertyDescriptor descriptor;
-	descriptor.Name = "Position.x";
-	descriptor.Get = [](const Entity& e) { return FloatValue(e.GetComponent<Transform2DComponent>().Position.x); };
-	descriptor.Set = PositionXSetter();
-	for (float value : { 1.0f, 2.0f }) {
-		InspectorUndoRecorder::CaptureBefore(selection, descriptor);
-		descriptor.Set(entity, FloatValue(value));
-		InspectorUndoRecorder::CaptureAfter(selection, descriptor);
-	}
-	InspectorUndoRecorder::Flush(history, true);
-	history.Undo(*scene);
-	CHECK(entity.GetComponent<Transform2DComponent>().Position.x == doctest::Approx(1));
-	history.Undo(*scene);
-	CHECK(entity.GetComponent<Transform2DComponent>().Position.x == doctest::Approx(0));
-}
-
-TEST_CASE("InspectorUndoRecorder: scene properties target the restored scene instead of a stale pointer") {
-	struct Context {
-		ImGuiContext* Value = ImGui::CreateContext();
-		~Context() { InspectorUndoRecorder::Reset(); ImGui::DestroyContext(Value); }
-	} context;
-	InspectorUndoRecorder::Reset();
-	auto scene = Scene::CreateDetachedScene("Scene property");
-	scene->AddSceneSystem("Game.Rules");
-	scene->SetSceneSystemFieldValue("Game.Rules", "Speed", "3");
-	Entity placeholder = Entity::MakeScenePlaceholder(*scene);
-	const std::span<const Entity> selection(&placeholder, 1);
-	PropertyDescriptor descriptor;
-	descriptor.Name = "Speed";
-	descriptor.Get = [](const Entity& e) {
-		return PropertyValue::FromString(PropertyType::Float,
-			const_cast<Entity&>(e).GetScene()->GetSceneSystemFieldValues("Game.Rules")->at("Speed"));
-	};
-	descriptor.Set = [](Entity& e, const PropertyValue& value) {
-		e.GetScene()->SetSceneSystemFieldValue("Game.Rules", "Speed", value.ToString());
-	};
-	UndoStack history;
-	InspectorUndoRecorder::CaptureBefore(selection, descriptor);
-	descriptor.Set(placeholder, FloatValue(7));
-	InspectorUndoRecorder::CaptureAfter(selection, descriptor);
-	InspectorUndoRecorder::Flush(history, true);
-	REQUIRE(history.CanUndo());
-	scene.reset();
-	auto restored = Scene::CreateDetachedScene("Scene property");
-	restored->AddSceneSystem("Game.Rules");
-	history.Undo(*restored);
-	CHECK(restored->GetSceneSystemFieldValues("Game.Rules")->at("Speed") == "3");
-	history.Redo(*restored);
-	CHECK(restored->GetSceneSystemFieldValues("Game.Rules")->at("Speed") == "7");
-}
-
 TEST_CASE("UndoStack: linked edits wait for both histories and execute exactly once") {
 	auto scene = Scene::CreateDetachedScene("Linked history");
 	UndoStack a, b;
@@ -896,6 +791,26 @@ TEST_CASE("Asset history: existing file or orphan metadata blocks restore withou
 	CHECK(File::ReadAllText(Path::ToUtf8(path)) == "asset content");
 }
 
+TEST_CASE("Asset history: deferred publication records a batch with sidecars as one step") {
+	AssetHistoryFixture f;
+	const auto a = f.Assets / "a.txt", b = f.Assets / "b.txt";
+	const auto first = f.Create(a, "first");
+	const auto second = f.Create(b, "second");
+	auto change = f.History.PrepareCreated({ Path::ToUtf8(a), Path::ToUtf8(b) }, "Duplicate Assets");
+	REQUIRE(change);
+	CHECK_FALSE(f.History.CanUndo());
+	f.History.Publish(change);
+	REQUIRE(f.History.Undo() == "Duplicate Assets");
+	CHECK_FALSE(f.History.CanUndo());
+	for (const auto& file : { a, b }) {
+		CHECK_FALSE(std::filesystem::exists(file));
+		CHECK_FALSE(std::filesystem::exists(f.Meta(file)));
+	}
+	REQUIRE(f.History.Redo() == "Duplicate Assets");
+	CHECK(AssetRegistry::GetGUID(Path::ToUtf8(a)) == first);
+	CHECK(AssetRegistry::GetGUID(Path::ToUtf8(b)) == second);
+}
+
 TEST_CASE("Asset history: changed files and added directory children block undo") {
 	AssetHistoryFixture f;
 	const auto folder = f.Assets / "Imported", file = folder / "file.txt";
@@ -1123,17 +1038,10 @@ TEST_CASE("Structured collections: dictionary validation preserves keys and dete
 }
 
 TEST_CASE("Structured collections: inspector undo restores null lists and complete dictionaries") {
-    struct Context {
-        ImGuiContext* Value = ImGui::CreateContext();
-        ~Context() { InspectorUndoRecorder::Reset(); ImGui::DestroyContext(Value); }
-    } context;
-    ImGui::GetIO().IniFilename = nullptr;
-    InspectorUndoRecorder::Reset();
     auto scene = Scene::CreateDetachedScene("Collection undo");
     auto entity = scene->CreateEntity("Collections");
     auto& scripts = entity.AddComponent<ScriptComponent>();
     scripts.AddScript("type:Game.Collections");
-    const std::array<Entity, 1> selection{ entity };
     const std::array<PropertyType, 2> types{ PropertyType::NestedList, PropertyType::Dictionary };
     const std::array<std::string, 2> before{
         R"({"version":1,"kind":"nestedList","leaf":"int","items":[null,[],["7"]]})",
@@ -1152,10 +1060,10 @@ TEST_CASE("Structured collections: inspector undo restores null lists and comple
             return PropertyValue::FromString(type, e.GetComponent<ScriptComponent>().PendingFieldValues.at(key));
         };
         descriptor.Set = [key](Entity& e, const PropertyValue& value) { e.GetComponent<ScriptComponent>().PendingFieldValues[key] = value.ToString(); };
-        InspectorUndoRecorder::CaptureBefore(selection, descriptor);
+        const PropertyValue previous = descriptor.Get(entity);
         descriptor.Set(entity, PropertyValue::FromString(types[i], after[i]));
-        InspectorUndoRecorder::CaptureAfter(selection, descriptor);
-        InspectorUndoRecorder::Flush(history, true);
+        std::vector<InspectorEditCommand::Entry> entries{ { scene->GetEntityPersistentID(entity.GetHandle()), previous, descriptor.Get(entity) } };
+        history.Push(std::make_unique<InspectorEditCommand>(std::move(entries), descriptor.Set, key));
         REQUIRE(history.CanUndo());
         history.Undo(*scene);
         CHECK(scripts.PendingFieldValues.at(key) == before[i]);

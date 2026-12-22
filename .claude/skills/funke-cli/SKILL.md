@@ -9,7 +9,7 @@ description: "Use the funke command-line tool: creating and inspecting projects,
 
 ## Finding and calling it
 
-- Installed: `funke.exe` sits next to `Funke-Editor.exe`. `funke setup-path` puts it on the user's `PATH` (ask before running that; it changes the user's environment).
+- Installed: `funke.exe` sits next to `Funke-UIEditor.exe`. `funke setup-path` puts it on the user's `PATH` (ask before running that; it changes the user's environment).
 - Source checkout: `bin\Release-windows-x86_64\Funke-CLI\funke.exe`, built with `scripts\dev\Build.ps1 CLI`.
 - `funke help` lists commands; `funke help <command>` shows every option. Unknown options are errors, so check help instead of guessing a flag.
 

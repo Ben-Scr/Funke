@@ -13,6 +13,7 @@
 
 namespace Funke {
 	class PhysicsSystem2D;
+	namespace Json { class Value; }
 }
 
 namespace Funke {
@@ -107,6 +108,10 @@ namespace Funke {
 		using SceneLoadCompletion = std::function<void(uint64_t, const SceneLoadResult&)>;
 		// Main-thread API. Completion runs at a later frame boundary; file preparation runs on a worker.
 		static uint64_t LoadSceneAsync(const std::string& name, bool additive = false, SceneLoadCompletion completion = {});
+		// Runs the check on the main thread after deserialization. Throw to reject the staged
+		// scene before it replaces any open documents. The check applies to this request only.
+		static uint64_t LoadSceneAsyncChecked(const std::string& name, bool additive,
+			std::function<void(Scene&)> check, SceneLoadCompletion completion);
 		// Retains prepared files/assets without instantiating a scene; activate or cancel the returned request.
 		static uint64_t PreloadSceneAsync(const std::string& name, SceneLoadCompletion completion = {});
 		static bool ActivatePreloadedScene(uint64_t operationId, bool additive = false, SceneLoadCompletion completion = {});
@@ -119,6 +124,11 @@ namespace Funke {
 		static bool CancelSceneLoad(uint64_t operationId);
 		// Loads without scene notifications or system Awake/Start and never makes the instance active.
 		static SceneLoadResult TryLoadSceneAdditiveSuspended(const std::string& name);
+		// Restore editor content using the registered systems without re-reading the authored file.
+		static SceneLoadResult StageSceneSnapshot(const std::string& name, const Json::Value& snapshot);
+		static void CancelPendingSceneLoads();
+		// Keeps loaded instances and their definition alive while an editor moves a project scene.
+		static bool RetargetSceneFile(const std::string& from, const std::string& to, const std::string& path, bool validateOnly = false);
 		// Keeps the live state: snapshots the loaded scene and restores it into a fresh instance.
 		static SceneLoadResult TryReloadScene(const std::string& name);
 		// Discards the live state: reloads a loaded scene from its definition (the file on disk), like a level restart.
@@ -247,7 +257,8 @@ namespace Funke {
 			std::optional<size_t> insertIndex = std::nullopt,
 			bool emitNotifications = true,
 			bool suspendLifecycle = false,
-			const AsyncSceneLoad* preparedLoad = nullptr);
+			const AsyncSceneLoad* preparedLoad = nullptr,
+			const Json::Value* snapshot = nullptr);
 		SceneDefinition* GetSceneDefinition(const std::string& name);
 		const SceneDefinition* GetSceneDefinition(const std::string& name) const;
 		LoadedSceneList::iterator FindLoadedSceneIterator(const std::string& name);

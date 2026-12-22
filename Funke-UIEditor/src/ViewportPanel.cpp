@@ -3,8 +3,30 @@
 // pans, the wheel zooms, WASD moves while the right button is held, F frames the selection) and picks with a click.
 // Its 2D mode looks at the XY plane through a Camera2D of the editor's own: right or middle drag pans, the wheel zooms
 // around the pointer, clicks pick sprites, left drags select a rectangle and gizmos edit Transform2D entities.
+#include "PanelInput.hpp"
+#include "WidgetCanvasOverlay.hpp"
+#include "Undo/InspectorEditCommand.hpp"
+#include "Scene/SceneManager.hpp"
+#include "Editor/ViewportGizmos2D.hpp"
+#include "Assets/AssetRegistry.hpp"
+#include "Scene/ComponentInfo.hpp"
+#include "Scene/EditorTool.hpp"
+#include "Editor/BrushCommand.hpp"
+#include "SettingsWindow.hpp"
+#include "Undo/EditorToolEditCommand.hpp"
+#include <sstream>
 #include "Serialization/Path.hpp"
 #include "Graphics/TextureManager.hpp"
+#include "Graphics/CustomShaderLibrary.hpp"
+#include "Graphics/Material.hpp"
+#include "Collections/AspectRatio.hpp"
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
+#include "Components/Graphics/SpriteRendererComponent.hpp"
+#include "Core/EngineModules.hpp"
+#include "Localization/GameLocalization.hpp"
+#include "Project/ProjectManager.hpp"
+#include <map>
 #include "Gui/AssetPreview3D.hpp"
 #include "Editor/ColliderGizmos2D.hpp"
 #include "Editor/BoundsResize.hpp"
@@ -15,6 +37,8 @@
 #include "Gui/GuiRenderer.hpp"
 #include "Gui/UIDrawOrder.hpp"
 #include "Editor/Viewport3D.hpp"
+#include "Editor/ViewportPicking.hpp"
+#include <chrono>
 
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
@@ -65,13 +89,20 @@ namespace Funke::UIEditor {
 	namespace {
 		using namespace Funke::UI;
 
-		constexpr const char* k_Aspects = "Free\n16:9\n16:10\n4:3\n1:1\n9:16";
-		constexpr float k_AspectRatios[] = { 0, 16.f / 9, 16.f / 10, 4.f / 3, 1, 9.f / 16 };
+		// Project follows the build setting. Keep UIEditor's two extra presets after the shared list.
+		constexpr auto k_GameAspects = [] {
+			std::array<AspectRatioPreset, k_AspectRatioPresets.size() + 3> choices{};
+			choices[0] = { "Project", 0 };
+			std::copy(k_AspectRatioPresets.begin(), k_AspectRatioPresets.end(), choices.begin() + 1);
+			choices[choices.size() - 2] = { "16:10", 1.6f };
+			choices.back() = { "1:1", 1 };
+			return choices;
+		}();
 
 		class ViewportPanel final : public Panel {
 		public:
 			ViewportPanel(ShellHost& host, bool gameView)
-				: Panel(host), m_Game(gameView), m_First(gameView ? k_GameViewFirst : k_EditorViewFirst), m_Toolbar(m_First + 1000), m_Options(m_First + 5200) {
+				: Panel(host), m_Game(gameView), m_First(gameView ? k_GameViewFirst : k_EditorViewFirst), m_Toolbar(m_First + 1000), m_Options(m_First + 5200), m_Particles(m_First + 16000) {
 				m_Toolbar.Changed = [this] { m_Host.Invalidate(); };
 				m_Options.Changed = [this] { m_Host.Invalidate(); };
 				for (Kit::Toolbar* bar : { &m_Toolbar, &m_Options }) {
@@ -81,15 +112,21 @@ namespace Funke::UIEditor {
 					bar->FontSize = 14;
 				}
 				if (m_Game) {
-					// The editor's Game View bar: aspect, VSync, Stats and Logs from the left.
-					m_Host.Context().SetGameViewAspect(k_AspectRatios[m_Aspect]);
-					AddItem(m_Toolbar, Kit::ToolKind::Dropdown, {}, {}, "Aspect of the game picture").Choices = k_Aspects;
-					AddItem(m_Toolbar, Kit::ToolKind::Switch, {}, "VSync", "Wait for the display's refresh").On = true;
+					const auto* project = ProjectManager::GetCurrentProject();
+					if (project) for (int i = 0; i < int(k_GameAspects.size()); ++i)
+						if (project->GameViewAspect == k_GameAspects[i].Label) m_Aspect = i;
+					AddItem(m_Toolbar, Kit::ToolKind::Dropdown, {}, {}, "Aspect of the game picture").Selected = m_Aspect;
+					AddItem(m_Toolbar, Kit::ToolKind::Switch, {}, "VSync", "Wait for the display's refresh").On = !project || project->GameViewVsync;
+					Window::SetVsync(m_Toolbar.Items[1].On);
+					SyncAspect();
 					AddItem(m_Toolbar, Kit::ToolKind::Separator);
 					AddItem(m_Toolbar, Kit::ToolKind::Toggle, {}, "Stats", "Frame time and draw counts over the picture");
 					AddItem(m_Toolbar, Kit::ToolKind::Toggle, {}, "Logs", "The newest log lines over the picture");
+					AddItem(m_Toolbar, Kit::ToolKind::Toggle, {}, "Edit UI", "Select and drag widgets, resize from the corner or double-click to edit text");
+					AddItem(m_Toolbar, Kit::ToolKind::Spacer);
+					AddItem(m_Toolbar, Kit::ToolKind::Button, EditorIcons::Get("settings", 16, Kit::Icons::Gear), {}, "Game View settings");
 				} else {
-					// The editor's floating pills over the Editor View (ImGuiEditorLayerViewport.cpp): tools at the top left,
+					// Floating pills over the Editor View: tools at the top left,
 					// view options at the top right.
 					for (Kit::Toolbar* bar : { &m_Toolbar, &m_Options }) {
 						bar->Floating = true;
@@ -136,28 +173,90 @@ namespace Funke::UIEditor {
 						if (item == k_OptSnapMenu) OpenSnapMenu();
 					};
 				}
-				m_Toolbar.Chosen = [this](int, int choice) {
+				if (!m_Game) {
+					m_Particles.Floating = true;
+					m_Particles.Width = -1;
+					m_Particles.Height = 36;
+					m_Particles.ButtonSize = 28;
+					m_Particles.AlignX = 1;
+					m_Particles.X = -12;
+					m_Particles.Radius = 6;
+					for (const char* label : { "Play", "Restart", "Stop" })
+						AddItem(m_Particles, Kit::ToolKind::Button, {}, label, "Particle preview");
+					m_Particles.Clicked = [this](int item) { ParticleControl(item); };
+					m_Particles.Changed = [this] { m_Host.Invalidate(); };
+				}
+				m_Toolbar.Clicked = [this](int item) {
+					if (m_Game) { OpenGameSettings(); return; }
+					if (!m_Painting) return;
+					if (item == k_BrushTexture) {
+						SettingsWindows::AssetRequest request;
+						request.Filter = AssetKind::Texture;
+						request.Current = m_Brush.Texture;
+						request.Valid = [this] { return m_Painting && BrushTool(); };
+						request.Choose = [this](uint64_t id) { m_Brush.Texture = id; m_Host.Invalidate(); };
+						SettingsWindows::OpenAssetPicker(std::move(request));
+					}
+					if (item == k_BrushTint) {
+						std::ostringstream initial;
+						auto c = m_Brush.Tint;
+						initial << c.r << ' ' << c.g << ' ' << c.b << ' ' << c.a;
+						m_Host.AskText("Brush Tint", "Red, green, blue and alpha from 0 to 1", initial.str(), [this](const std::string& value) {
+							std::istringstream input(value);
+							float r, g, b, a;
+							if (!(input >> r >> g >> b >> a) || !(input >> std::ws).eof()
+								|| std::min({ r, g, b, a }) < 0 || std::max({ r, g, b, a }) > 1) {
+								m_Host.ShowStatus("Expected four color values from 0 to 1", StatusTone::Warning);
+								return;
+							}
+							m_Brush.Tint = Color(r, g, b, a);
+						});
+					}
+				};
+				m_Toolbar.Chosen = [this](int item, int choice) {
+					if (!m_Game && item == k_BrushMode) {
+						m_Brush.Mode = EditorBrushMode(std::clamp(choice, 0, 2));
+						m_Host.Invalidate();
+					}
 					if (!m_Game) return;
-					m_Aspect = std::clamp(choice, 0, int(std::size(k_AspectRatios)) - 1);
-					m_Host.Context().SetGameViewAspect(k_AspectRatios[m_Aspect]);
+					m_Aspect = std::clamp(choice, 0, int(k_GameAspects.size()) - 1);
+					SyncAspect();
+					SaveGameView();
 					m_Host.Invalidate();
 				};
 				m_Toolbar.Toggled = [this](int item, bool on) {
 					if (!m_Game) {
-						if (item == k_ToolSelect) SetSelectTool();
+						if (item == k_Brush) {
+							EndBrush(nullptr);
+							m_Painting = on;
+						}
+						else if (item == k_ToolSelect) SetSelectTool();
 						else if (item <= k_ToolRect) SetTool(Gizmo::Tool(item - k_ToolMove));
 						SyncToolItems();
 						m_Host.Invalidate();
 						return;
 					}
-					if (item == 1) Window::SetVsync(on);
+					if (item == 1) { Window::SetVsync(on); SaveGameView(); }
 					if (item == 3) m_Stats = on;
 					if (item == 4) m_Logs = on;
+					if (item == 5) { m_Host.WidgetEdit.Enabled = on; m_Host.WidgetEdit.Dragging = false; }
 					m_Host.Invalidate();
 				};
+				if (!m_Game) {
+					DevConsole::Register(BrushCommand::Name, BrushCommand::Usage, BrushCommand::Description,
+						[this](const std::vector<std::string>& args) {
+							auto result = BrushCommand::Run(args, m_Brush, m_Painting,
+								[this](const std::vector<Vec2>& points) { return BrushStroke(points); });
+							if (!m_Painting) EndBrush(nullptr);
+							SyncToolItems();
+							m_Host.Invalidate();
+							return result;
+						});
+				}
 			}
 
 			~ViewportPanel() override {
+				if (!m_Game) DevConsole::Unregister(BrushCommand::Name);
 				if (m_PreviewTexture) TextureManager::DestroyRuntimeTexture(m_PreviewTexture);
 			}
 
@@ -169,7 +268,7 @@ namespace Funke::UIEditor {
 				column.Background = palette.PanelFill();
 				tree.Add(column);
 				if (m_Preview.IsOpen()) { BuildPreview(tree); return; }
-				if (m_Game && m_ShowToolbar) m_Toolbar.Build(tree, Part(0));
+				if (m_Game && Preferences::Get().GameViewToolbar[4]) BuildGameToolbar(tree);
 				Widget frame = MakeWidget(Part(1), Part(0), Kind::Stack);
 				frame.Background = palette.IsDark ? 0x07090dff : 0x2a2f38ff;
 				frame.Options = ClipChildren;
@@ -188,7 +287,7 @@ namespace Funke::UIEditor {
 				image.Options = PointerEvents;
 				// Only the Editor View accepts scene drops from the Project panel.
 				if (!m_Game) { image.Options |= DropTarget; image.DragGroup = k_AssetDragGroup; }
-				const float ratio = m_Game ? k_AspectRatios[m_Aspect] : 0.f;
+				const float ratio = m_Game ? m_Ratio : 0.f;
 				if (ratio > 0 && m_FrameWidth > 1 && m_FrameHeight > 1) {
 					const bool wide = m_FrameWidth / m_FrameHeight > ratio;
 					image.Width = wide ? m_FrameHeight * ratio : m_FrameWidth;
@@ -212,13 +311,25 @@ namespace Funke::UIEditor {
 						tree.Add(box);
 					}
 					// The tool and option pills float over the picture, as in the editor.
-					m_Toolbar.Build(tree, Part(1));
-					m_Options.Build(tree, Part(1));
-				} else BuildOverlays(tree, view, image.Width, image.Height);
+					BuildBrushItems();
+					BuildEditorToolbars(tree, Part(1));
+					if (m_Emitter != entt::null) {
+						m_Particles.Items[0].Text = m_Emitting ? "Pause" : "Play";
+						m_Particles.Y = std::max(52.f, m_FrameHeight - 48.f);
+						m_Particles.Build(tree, Part(1));
+					}
+				} else {
+					if (m_Host.WidgetEdit.Enabled && !context.IsPlaying()) m_WidgetOverlay.Build(tree, image, palette);
+					BuildOverlays(tree, view, image.Width, image.Height);
+				}
 			}
 
 			void OnSceneLoaded() override {
 				if (m_Game) return;
+				m_Emitter = m_MarginTarget = entt::null;
+				m_Drag = Drag::None;
+				m_Stroke = {};
+				m_Painting = false;
 				if (m_Preview.IsOpen()) ClosePreview();
 				m_SnapPopup.Open = false;
 				m_MovingBar = -1;
@@ -228,6 +339,8 @@ namespace Funke::UIEditor {
 			}
 
 			void FinishEdits() override {
+				EndMargin();
+				EndBrush(nullptr);
 				if (m_Drag != Drag::Gizmo) return;
 				m_Drag = Drag::None;
 				EndGizmoDrag();
@@ -238,17 +351,24 @@ namespace Funke::UIEditor {
 			}
 
 			bool HandleEvent(Document& document, const UI::Event& e) override {
-				if (m_Preview.IsOpen()) {
-					if (e.Type == UI::EventType::Click && e.Id == Part(5)) ClosePreview();
-					if (e.Type == UI::EventType::Click && e.Id == Part(7)) m_Preview.Reframe();
-					return e.Id >= m_First && e.Id < m_First + 1000;
+				if (e.Type == UI::EventType::ContextMenu && (m_Toolbar.Owns(e.Id) || (!m_Game && m_Options.Owns(e.Id)))) {
+					if (m_Game) OpenGameSettings();
+					else OpenEditorSettings(e.X, e.Y);
+					return true;
 				}
 				if (!m_Game && m_SnapPopup.Handle(document, e, SnapEnabled())) {
 					SyncToolItems();
 					if (e.Type != UI::EventType::Edited && e.Type != UI::EventType::PointerMove) m_Host.Invalidate();
 					return true;
 				}
+				if (!m_Game && m_Emitter != entt::null && m_Particles.HandleEvent(document, e)) return true;
 				if (!m_Game && HandleToolbarGrip(document, e)) return true;
+				if (!m_Game && e.Type == UI::EventType::Drop && m_Painting && e.Id == m_Toolbar.ItemKey(k_BrushTexture)) {
+					const auto& path = m_Host.Context().GetDraggedAsset();
+					const uint64_t id = path.empty() ? 0 : AssetRegistry::GetGUID(path);
+					if (id && AssetRegistry::GetKind(id) == AssetKind::Texture) { m_Brush.Texture = id; m_Host.Invalidate(); }
+					return true;
+				}
 				if (m_Toolbar.HandleEvent(document, e) || m_Options.HandleEvent(document, e)) return true;
 				if (!m_Game && e.Id == Part(3) && e.Type == UI::EventType::Drop) { DropAsset(document, { e.X, e.Y }); return true; }
 				return e.Id >= m_First && e.Id < m_First + 1000;
@@ -291,15 +411,21 @@ namespace Funke::UIEditor {
 
 			void Update(Document& document, float dt) override {
 				EditorContext& context = m_Host.Context();
+				if (m_Game) SyncAspect();
+				else if (m_Pick.Owner) ResolvePick(context);
 				const auto texture = m_Game ? context.GetGameView().Texture : context.GetEditorView().Texture;
 				if (m_ViewTexture != texture) {
 					m_ViewTexture = texture;
 					if (!m_Game) RestorePose();
 					m_Host.Invalidate();
 				}
+				if (!m_Game) TickEmitter(context, dt);
 				if (m_Preview.IsOpen() && context.IsPlaying()) ClosePreview();
 				const bool shown = m_Host.IsPanelShown(m_Game ? "GameView" : "EditorView");
 				if (!shown) {
+					if (m_Game) m_Host.WidgetEdit.Dragging = false;
+					EndMargin();
+					EndBrush(nullptr);
 					if (m_SnapPopup.Open) { m_SnapPopup.Open = false; m_Host.Invalidate(); }
 					m_Drag = Drag::None;
 					m_MovingBar = -1;
@@ -310,15 +436,22 @@ namespace Funke::UIEditor {
 					&& (std::abs(frame.Width - m_FrameWidth) > .5f || std::abs(frame.Height - m_FrameHeight) > .5f)) {
 					m_FrameWidth = frame.Width;
 					m_FrameHeight = frame.Height;
-					if (!m_Game || m_Aspect || m_Stats || m_Logs) m_Host.Invalidate();
+					if (!m_Game || m_Ratio > 0 || m_Stats || m_Logs) m_Host.Invalidate();
 				}
-				if (m_Preview.IsOpen()) { UpdatePreview(document, dt); return; }
+				if (m_Preview.IsOpen()) {
+					m_Toolbar.Update(document, dt);
+					m_Options.Update(document, dt);
+					UpdatePreview(document, dt);
+					return;
+				}
 				context.FitViewToWidget(m_Game, Part(3));
 				m_Clock += dt;
 				if (m_Game) {
+					m_WidgetOverlay.Update(m_Host, document, Part(3), dt, TopmostAt);
 					UpdateOverlays(document, context);
 					return;
 				}
+				if (m_Stroke.IsActive() && !BrushTool()) { EndBrush(nullptr); m_Host.Invalidate(); }
 				UpdateEffects(context);
 				m_Toolbar.Update(document, dt);
 				m_Options.Update(document, dt);
@@ -327,10 +460,11 @@ namespace Funke::UIEditor {
 				if (context.IsEditorView2D() != m_Shown2D) { m_Shown2D = context.IsEditorView2D(); ModeChanged(); }
 				if (m_Shown2D) {
 					if (Scene* scene = context.GetEditedScene()) TransformHierarchySystem::Propagate(*scene);
+					UpdateGlide(dt);
 					Apply2D();
 				}
 				// The document receives input after panel updates. Match this frame's button events to this frame's pointer.
-				const Vec2 mouse = Funke::Input::GetMousePosition();
+				const Vec2 mouse = PanelInput::GetMousePosition();
 				const Vec2 pointer = mouse / context.GetUIScale();
 				if (!m_SnapPopup.Open) Navigate(document, dt, mouse, pointer);
 				UpdateGizmo(document, pointer);
@@ -339,6 +473,7 @@ namespace Funke::UIEditor {
 			void Apply(const Kit::Palette& palette) override {
 				m_Toolbar.Apply(palette);
 				m_Options.Apply(palette);
+				m_Particles.Apply(palette);
 				if (!m_Game) {
 					auto& draw = m_Options.Items[k_OptDrawMode];
 					draw.ChoiceTextures.clear();
@@ -355,9 +490,11 @@ namespace Funke::UIEditor {
 
 			bool QueryFlag(std::string_view name, bool& value) const override {
 				if (m_Game) {
-					if (name == "game.toolbar") value = m_ShowToolbar;
+					if (name == "game.toolbar") value = Preferences::Get().GameViewToolbar[4];
+					else if (name == "game.toolbar.default") value = Preferences::Get().GameViewToolbar == Preferences::Defaults().GameViewToolbar;
 					else if (name == "game.stats") value = m_Stats;
 					else if (name == "game.logs") value = m_Logs;
+					else if (name == "game.editui") value = m_Host.WidgetEdit.Enabled;
 					else if (name == "game.vsync") value = m_Toolbar.Items[1].On;
 					else return false;
 					return true;
@@ -377,6 +514,8 @@ namespace Funke::UIEditor {
 				parts.emplace_back(prefix + "image", Part(3));
 				if (!m_Game) {
 					m_SnapPopup.ListParts(parts);
+					if (m_Emitter != entt::null) for (int i = 0; i < 3; ++i)
+						parts.emplace_back("particles." + m_Particles.Items[i].Text, m_Particles.ItemKey(i));
 					parts.emplace_back("editor.tools.grip", m_Toolbar.GripKey());
 					parts.emplace_back("editor.options.grip", m_Options.GripKey());
 				}
@@ -387,29 +526,60 @@ namespace Funke::UIEditor {
 
 			bool RunCommand(std::string_view command) override {
 				if (m_Game) {
-					if (command == "game.toolbar") m_ShowToolbar = !m_ShowToolbar;
-					else if (command == "game.toolbar.reset") m_ShowToolbar = true;
+					if (command == "game.settings") OpenGameSettings();
+					else if (command == "game.toolbar" || command == "game.toolbar.reset") {
+						auto& bar = Preferences::Get().GameViewToolbar;
+						if (command == "game.toolbar") bar[4] = !bar[4];
+						else bar = Preferences::Defaults().GameViewToolbar;
+						Preferences::Changed();
+					}
 					else if (command == "game.stats") m_Stats = !m_Stats;
 					else if (command == "game.logs") m_Logs = !m_Logs;
-					else if (command == "game.vsync") { m_Toolbar.Items[1].On = !m_Toolbar.Items[1].On; Window::SetVsync(m_Toolbar.Items[1].On); }
+					else if (command == "game.editui") {
+						if (m_Host.Context().IsPlaying()) return false;
+						m_Host.WidgetEdit.Enabled = !m_Host.WidgetEdit.Enabled;
+						m_Host.WidgetEdit.Dragging = false;
+					}
+					else if (command == "game.vsync") { m_Toolbar.Items[1].On = !m_Toolbar.Items[1].On; Window::SetVsync(m_Toolbar.Items[1].On); SaveGameView(); }
 					else return false;
 					m_Toolbar.Items[3].On = m_Stats;
 					m_Toolbar.Items[4].On = m_Logs;
 					m_Host.Invalidate();
 					return true;
 				}
+				if (command.starts_with("view.pick ")) {
+					std::istringstream input(std::string(command.substr(10)));
+					float x, y;
+					std::string extra;
+					Rect image;
+					auto& context = m_Host.Context();
+					if (!(input >> x >> y) || input >> extra || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)
+						|| context.IsEditorView2D() || m_Shown2D || !context.GetEditorView().Owner
+						|| !m_Host.IsPanelShown("EditorView") || !context.GetDocument()->GetBounds(Part(3), image)
+						|| image.Width < 1 || image.Height < 1) return false;
+					Pick(image.X + x * image.Width, image.Y + y * image.Height, image);
+					return true;
+				}
 				if (command.starts_with("view.preview ")) {
 					FinishEdits();
 					m_SnapPopup.Open = false;
 					m_Preview.Open(std::string(command.substr(13)));
+					const auto& path = m_Preview.PathName();
+					m_Host.Preview = { path, Path::ToUtf8(Path::FromUtf8(path).stem()), m_Preview.IsMaterial() };
+					m_Host.Context().SelectAsset(path);
+					m_PreviewOrbit = m_PreviewPan = false;
+					m_Painting = false;
+					SyncToolItems();
 					m_PreviewStatus = "Loading...";
 					m_Host.Invalidate();
 					return true;
 				}
 				if (command == "view.back" && m_Preview.IsOpen()) { ClosePreview(); return true; }
+				if (command == "view.settings") { OpenEditorSettings(240, 100); return true; }
 				if (command == "view.toolbar.reset") {
 					m_MovingBar = -1;
 					auto& prefs = Preferences::Get();
+					prefs.EditorViewToolbar = Preferences::Defaults().EditorViewToolbar;
 					prefs.Tools = Preferences::Defaults().Tools;
 					prefs.ViewOptions = Preferences::Defaults().ViewOptions;
 					Preferences::Changed();
@@ -417,8 +587,9 @@ namespace Funke::UIEditor {
 					return true;
 				}
 				if (command == "view.grid") {
-					// Per mode, in the Funke editor's View2D / View3D settings.
-					(m_Shown2D ? Preferences::Get().ShowGrid2D : Preferences::Get().ShowGrid3D) = !GridOn();
+					// Per mode, in the View2D / View3D settings.
+					auto& grid = ViewSettings().ShowGrid;
+					grid = !grid;
 					Preferences::Changed();
 					m_Host.Invalidate();
 					return true;
@@ -474,7 +645,11 @@ namespace Funke::UIEditor {
 					ApplyCamera();
 					return true;
 				}
-				if (command == "view.frame") { Frame(); return true; }
+				if (command == "view.frame" || command == "view.frame now") {
+					if (m_Preview.IsOpen()) m_Preview.Reframe();
+					else Frame(command == "view.frame now");
+					return true;
+				}
 				if (text == "view.tool select") { SetSelectTool(); return true; }
 				if (text.starts_with("view.tool ")) {
 					const std::string tool = text.substr(10);
@@ -487,7 +662,7 @@ namespace Funke::UIEditor {
 			}
 
 		private:
-			enum class Drag : uint8_t { None, Orbit, Pan, Click, Gizmo, Marquee };
+			enum class Drag : uint8_t { None, Orbit, Pan, Click, Gizmo, Marquee, Margin };
 			// Items of the tool pill and the option pill.
 			static constexpr int k_ToolSelect = 0, k_ToolMove = 1, k_ToolRect = 4;
 			static constexpr int k_Opt3D = 0, k_OptDrawMode = 1, k_OptRendering = 2, k_OptGizmos = 3, k_OptPost = 4, k_OptSnap = 5,
@@ -497,9 +672,10 @@ namespace Funke::UIEditor {
 
 			// Position relative to the camera frame, including when a dock splitter or a font change resizes it.
 			void PlaceToolbars(Document& document, bool dropping = false) {
-				Rect frame, bars[2];
-				if (!document.GetBounds(Part(1), frame) || !document.GetBounds(m_Toolbar.First(), bars[0])
-					|| !document.GetBounds(m_Options.First(), bars[1])) return;
+				Rect frame, bars[2]{};
+				if (!document.GetBounds(Part(1), frame)) return;
+				const bool visible[] = { document.GetBounds(m_Toolbar.First(), bars[0]), document.GetBounds(m_Options.First(), bars[1]) };
+				if (m_MovingBar >= 0 && !visible[m_MovingBar]) m_MovingBar = -1;
 				auto& prefs = Preferences::Get();
 				Preferences::ToolbarPosition positions[] = { prefs.Tools, prefs.ViewOptions };
 				constexpr float gap = 8;
@@ -517,7 +693,7 @@ namespace Funke::UIEditor {
 					if (dropping) bar.Y = edge(m_MovingBar);
 				}
 				// Let the bars pass each other while dragging. On a shared edge, keep their controls separate.
-				if ((m_MovingBar < 0 || dropping) && positions[0].Bottom == positions[1].Bottom) {
+				if (visible[0] && visible[1] && (m_MovingBar < 0 || dropping) && positions[0].Bottom == positions[1].Bottom) {
 					if (bars[0].Width + bars[1].Width + 3 * gap > frame.Width) {
 						const int other = m_MovingBar == 1 ? 0 : 1;
 						positions[other].Bottom = !positions[other].Bottom;
@@ -535,6 +711,7 @@ namespace Funke::UIEditor {
 					}
 				}
 				for (int i = 0; i < 2; ++i) {
+					if (!visible[i]) continue;
 					auto& toolbar = i == 0 ? m_Toolbar : m_Options;
 					const auto& bar = bars[i];
 					const float x = bar.X - toolbar.AlignX * (frame.Width - bar.Width);
@@ -569,7 +746,9 @@ namespace Funke::UIEditor {
 
 			// Select: clicks pick entities and no gizmo shows, as the editor's pointer tool.
 			void SetSelectTool() {
-				if (m_Drag == Drag::Gizmo) return;
+				EndBrush(nullptr);
+				m_Painting = false;
+				if (m_Drag == Drag::Gizmo || m_Drag == Drag::Margin) return;
 				m_SelectOnly = true;
 				m_Hover = Gizmo::Handle::None;
 				m_GizmoPaths = {};
@@ -578,7 +757,9 @@ namespace Funke::UIEditor {
 			}
 
 			void SetTool(Gizmo::Tool tool) {
-				if (m_Drag == Drag::Gizmo) return;
+				EndBrush(nullptr);
+				m_Painting = false;
+				if (m_Drag == Drag::Gizmo || m_Drag == Drag::Margin) return;
 				m_SelectOnly = false;
 				m_Tool = tool;
 				m_Hover = Gizmo::Handle::None;
@@ -599,7 +780,13 @@ namespace Funke::UIEditor {
 			bool m_PreviewOrbit = false, m_PreviewPan = false;
 
 			void ClosePreview() {
+				auto& context = m_Host.Context();
+				if (context.IsEditingPrefab() && context.SelectedAsset() == m_Host.Preview.Path)
+					context.Select(context.PrefabRoot());
 				m_Preview.Close();
+				m_Host.Preview = {};
+				m_MovingBar = -1;
+				SyncToolItems();
 				m_PreviewOrbit = m_PreviewPan = false;
 				if (m_PreviewTexture) TextureManager::DestroyRuntimeTexture(std::exchange(m_PreviewTexture, 0));
 				m_Host.Invalidate();
@@ -607,41 +794,24 @@ namespace Funke::UIEditor {
 
 			void BuildPreview(WidgetTree& tree) {
 				const auto& p = m_Host.Palette();
-				auto bar = MakeWidget(Part(4), Part(0), Kind::Row);
-				bar.Padding = 6;
-				bar.Gap = 10;
-				bar.Height = 40;
-				bar.AlignY = .5f;
-				tree.Add(bar);
-				auto button = [&](int id, const char* text, const char* tip) {
-					auto w = MakeWidget(Part(id), bar.Id, Kind::Button);
-					w.Width = 72;
-					w.FontSize = 14;
-					w.Background = p.Surface;
-					w.Foreground = p.Text;
-					w.Radius = 5;
-					tree.Add(w, text, {}, tip);
-				};
-				button(5, "Back", "Return to the scene or prefab (Esc)");
-				auto title = MakeLabel(Part(6), bar.Id, p.Text, 15);
-				title.Width = 0;
-				tree.Add(title, Path::ToUtf8(Path::FromUtf8(m_Preview.PathName()).filename())
-					+ (m_Preview.IsMaterial() ? "    Material preview" : "    Model preview"));
-				button(7, "Frame", "Frame (F). Drag to orbit, middle-drag to pan and scroll to zoom.");
 				auto frame = MakeWidget(Part(1), Part(0), Kind::Stack);
 				frame.Options = ClipChildren;
+				frame.Background = 0x213652ff;
 				tree.Add(frame);
 				if (!m_PreviewStatus.empty() || !m_PreviewTexture) {
 					auto status = MakeLabel(Part(2), frame.Id, p.MutedText, 15);
 					status.Align = TextAlign::Center;
+					status.Width = 0;
 					tree.Add(status, m_PreviewStatus);
-					return;
+				} else {
+					auto image = MakeWidget(Part(3), frame.Id, Kind::Image);
+					image.Texture = m_PreviewTexture;
+					image.Options = PointerEvents;
+					image.Fit = ImageFit::Stretch;
+					tree.Add(image, {}, "3D preview");
 				}
-				auto image = MakeWidget(Part(3), frame.Id, Kind::Image);
-				image.Texture = m_PreviewTexture;
-				image.Options = PointerEvents;
-				image.Fit = ImageFit::Stretch;
-				tree.Add(image, {}, "3D preview");
+				m_Toolbar.Items.resize(k_Brush);
+				BuildEditorToolbars(tree, frame.Id);
 			}
 
 			void UpdatePreview(Document& document, float dt) {
@@ -653,9 +823,9 @@ namespace Funke::UIEditor {
 				auto status = m_Preview.Prepare();
 				const auto previous = m_PreviewTexture;
 				if (status.empty()) {
-					const auto mouse = Funke::Input::GetMousePosition();
+					const auto mouse = PanelInput::GetMousePosition();
 					const bool over = TopmostAt(document, mouse.x / scale, mouse.y / scale) == Part(3);
-					using In = Funke::Input;
+					using In = PanelInput;
 					if (over && (In::GetMouseDown(MouseButton::Left) || In::GetMouseDown(MouseButton::Right))) m_PreviewOrbit = true;
 					if (!In::GetMouse(MouseButton::Left) && !In::GetMouse(MouseButton::Right)) m_PreviewOrbit = false;
 					if (over && In::GetMouseDown(MouseButton::Middle)) m_PreviewPan = true;
@@ -677,7 +847,8 @@ namespace Funke::UIEditor {
 					settings.FieldOfView = prefs.FieldOfView;
 					auto& target = m_Preview.Target();
 					const bool resized = w != target.GetWidth() || h != target.GetHeight();
-					if (m_Preview.RenderTarget(float(w), float(h), settings, Color(.12f, .12f, .12f, 1))) {
+					const AssetPreview3D::ViewStyle style{ ViewSettings().Rendering, m_Host.Context().GetDrawMode(), ViewSettings().ShowGrid };
+					if (m_Preview.RenderTarget(float(w), float(h), settings, Color(.13f, .21f, .32f, 1), &style)) {
 						if (resized && m_PreviewTexture) TextureManager::DestroyRuntimeTexture(std::exchange(m_PreviewTexture, 0));
 						if (!m_PreviewTexture) {
 							std::vector<uint8_t> pixels(size_t(w) * h * 4);
@@ -695,7 +866,8 @@ namespace Funke::UIEditor {
 			void UpdateEffects(EditorContext& context) {
 				const auto& view = context.GetEditorView();
 				if (!view.IsValid()) return;
-				CameraTextures::SetViewOptions(*view.Owner, view.Camera, view.Is3D, context.Rendering, context.ShowUI);
+				const auto& settings = view.Is3D ? Preferences::Get().View3D : Preferences::Get().View2D;
+				CameraTextures::SetViewOptions(*view.Owner, view.Camera, view.Is3D, settings.Rendering, settings.ShowUI);
 				auto& registry = view.Owner->GetRegistry();
 				const auto& game = context.GetGameView();
 				const auto* source = m_PostProcessing && game.IsValid() && game.Owner == view.Owner && registry.valid(game.Camera)
@@ -711,8 +883,8 @@ namespace Funke::UIEditor {
 					camera->SetPostProcessingEnabled(source != nullptr);
 				}
 				if (source) {
-					const auto settings = *source;
-					registry.get_or_emplace<PostProcessing2DComponent>(view.Camera) = settings;
+					const auto effects = *source;
+					registry.get_or_emplace<PostProcessing2DComponent>(view.Camera) = effects;
 				}
 			}
 
@@ -724,21 +896,200 @@ namespace Funke::UIEditor {
 				m_Options.Items[size_t(k_OptGizmos)].On = m_ShowGizmos;
 				m_Options.Items[k_OptPost].On = m_PostProcessing;
 				m_Host.Context().GetViewPose().ShowGizmos = m_ShowGizmos;
-				const bool view2D = m_Host.Context().IsEditorView2D();
+				const bool preview = m_Preview.IsOpen();
+				for (int i = k_ToolSelect; i <= k_ToolRect; ++i) m_Toolbar.Items[i].Enabled = !preview;
+				for (int i : { k_OptGizmos, k_OptPost, k_OptSnap, k_OptSnapMenu }) m_Options.Items[i].Enabled = !preview;
+				const bool view2D = !preview && m_Host.Context().IsEditorView2D();
 				Kit::ToolItem& mode = m_Options.Items[size_t(k_Opt3D)];
 				mode.Text = view2D ? "3D" : "2D";
-				mode.Enabled = m_Host.Context().CanSwitchEditorView();
+				mode.Enabled = !preview && m_Host.Context().CanSwitchEditorView();
 				mode.Tooltip = view2D
 					? "2D view of the XY plane: right or middle drag pans, the wheel zooms, F frames. Click for the 3D view"
 					: "3D scene camera: right drag orbits, WASD QE fly, middle drag pans, wheel zooms, F frames. Click for the 2D view";
 				m_Options.Items[size_t(k_OptSnap)].On = GridSnap();
 			}
 
-			// The rendering popup of the option pill: what this shell's view can change works, the editor's rendering
-			// switches it has no renderer hooks for are listed disabled.
+			void SyncAspect() {
+				const auto* project = ProjectManager::GetCurrentProject();
+				const std::string_view build = project ? std::string_view(project->BuildAspect) : std::string_view{};
+				if (m_BuildAspect != build || m_Toolbar.Items[0].Choices.empty()) {
+					m_BuildAspect = build;
+					auto& choices = m_Toolbar.Items[0].Choices;
+					choices = "Project (" + std::string(k_AspectRatioPresets[AspectRatioPresetIndexFromLabel(build)].Label) + ")";
+					for (size_t i = 1; i < k_GameAspects.size(); ++i) {
+						choices += '\n';
+						choices += k_GameAspects[i].Label;
+					}
+					m_Host.Invalidate();
+				}
+				m_Ratio = m_Aspect == 0 ? AspectRatioFromLabel(build) : k_GameAspects[m_Aspect].Aspect;
+				m_Host.Context().SetGameViewAspect(m_Ratio);
+			}
+
+			void SaveGameView() {
+				if (auto* project = ProjectManager::GetCurrentProject()) {
+					project->GameViewAspect = k_GameAspects[m_Aspect].Label;
+					project->GameViewVsync = m_Toolbar.Items[1].On;
+					if (!project->Save()) m_Host.ShowStatus("Could not save Game View settings", StatusTone::Warning);
+				}
+			}
+
+			void BuildEditorToolbars(WidgetTree& tree, Key frame) {
+				const auto& show = Preferences::Get().EditorViewToolbar;
+				using T = Kit::ToolKind;
+				for (int i = k_ToolSelect; i <= k_ToolRect; ++i)
+					m_Toolbar.Items[i].Type = show[0] ? T::Toggle : T::Hidden;
+				// Component brushes are independent of the transform tools.
+				if (show[0] || m_Toolbar.Items.size() > k_Brush) m_Toolbar.Build(tree, frame);
+				if (!show[6]) return;
+				auto& items = m_Options.Items;
+				items[k_Opt3D].Type = show[1] ? T::Button : T::Hidden;
+				items[k_OptDrawMode].Type = show[2] ? T::Dropdown : T::Hidden;
+				items[k_OptGizmos].Type = show[3] ? T::Toggle : T::Hidden;
+				items[k_OptPost].Type = show[4] ? T::Toggle : T::Hidden;
+				items[k_OptSnap].Type = show[5] ? T::Toggle : T::Hidden;
+				items[k_OptSnapMenu].Type = show[5] ? T::Button : T::Hidden;
+				items[k_OptRendering].Type = show[7] ? T::Button : T::Hidden;
+				if (std::any_of(items.begin(), items.end(), [](const auto& item) { return item.Type != T::Hidden; }))
+					m_Options.Build(tree, frame);
+			}
+
+			void OpenEditorSettings(float x, float y) {
+				std::vector<Kit::MenuItem> items;
+				const auto& show = Preferences::Get().EditorViewToolbar;
+				const auto toggle = [&](const char* title, size_t index) {
+					auto& item = items.emplace_back(title, [this, index] {
+						auto& flag = Preferences::Get().EditorViewToolbar[index];
+						flag = !flag;
+						if (index == 5 || index == 6) m_SnapPopup.Open = false;
+						Preferences::Changed();
+						m_Host.Invalidate();
+					});
+					item.Checkable = true;
+					item.Checked = show[index];
+					item.Enabled = index == 0 || index == 6 || show[6];
+				};
+				toggle("Gizmo Modes", 0);
+				items.push_back(Kit::MenuItem::Sep());
+				toggle("Show View Options", 6);
+				if (m_Host.Context().CanSwitchEditorView()) toggle("3D Toggle", 1);
+				toggle("Draw Mode", 2);
+				toggle("Gizmos", 3);
+				toggle("Post Processing", 4);
+				toggle("Rendering", 7);
+				toggle("Grid Snap", 5);
+				items.push_back(Kit::MenuItem::Sep());
+				items.emplace_back("Restore Defaults", [this] { RunCommand("view.toolbar.reset"); });
+				m_Host.OpenContextMenu(std::move(items), x, y);
+			}
+
+			void BuildGameToolbar(WidgetTree& tree) {
+				const auto& show = Preferences::Get().GameViewToolbar;
+				using T = Kit::ToolKind;
+				auto& items = m_Toolbar.Items;
+				items[0].Type = show[0] ? T::Dropdown : T::Hidden;
+				items[1].Type = show[1] ? T::Switch : T::Hidden;
+				items[2].Type = (show[0] || show[1]) && (show[2] || show[3]) ? T::Separator : T::Hidden;
+				items[3].Type = show[2] ? T::Toggle : T::Hidden;
+				items[4].Type = show[3] ? T::Toggle : T::Hidden;
+				items[5].Type = m_Host.Context().IsPlaying() ? T::Hidden : T::Toggle;
+				items[5].On = m_Host.WidgetEdit.Enabled;
+				m_Toolbar.Build(tree, Part(0));
+			}
+
+			void OpenGameSettings() {
+				std::vector<Kit::MenuItem> items;
+				auto& languages = items.emplace_back("Language Preview");
+				languages.Glyph = EditorIcons::Get("translate", 16);
+				languages.Enabled = !m_Host.Context().IsPlaying() && GameLocalization::IsLoaded();
+				if (languages.Enabled) {
+					const auto add = [&](std::string label, std::string code, bool selected) {
+						auto& item = languages.Items.emplace_back(std::move(label), [this, code] {
+							if (!GameLocalization::SetPreviewLanguage(code)) m_Host.ShowStatus("Language preview unavailable", StatusTone::Warning);
+							m_Host.Invalidate();
+						});
+						item.Checkable = true;
+						item.Checked = selected;
+					};
+					const auto& preview = GameLocalization::GetPreviewLanguage();
+					const auto& available = GameLocalization::GetAvailableLanguages();
+					add("Off (authored text)", {}, preview.empty());
+					add("Project / system language", GameLocalization::ChooseStartLanguage({}, GameLocalization::GetSystemLanguage(),
+						available, GameLocalization::GetFallbackLanguage()), false);
+					languages.Items.push_back(Kit::MenuItem::Sep());
+					for (const auto& language : available)
+						add(language.DisplayName + " (" + language.Code + ")", language.Code, preview == language.Code);
+					if (auto missing = GameLocalization::GetMissingPreviewKeyCount())
+						languages.Items.emplace_back(std::to_string(missing) + " missing keys (see Log)").Enabled = false;
+				}
+				items.push_back(Kit::MenuItem::Sep());
+				const auto& show = Preferences::Get().GameViewToolbar;
+				const auto toggle = [&](const char* title, size_t index) {
+					auto& item = items.emplace_back(title, [this, index] {
+						auto& flag = Preferences::Get().GameViewToolbar[index];
+						flag = !flag;
+						Preferences::Changed();
+						m_Host.Invalidate();
+					});
+					item.Checkable = true;
+					item.Checked = show[index];
+					item.Enabled = index == 4 || show[4];
+				};
+				toggle("Show Toolbar", 4);
+				toggle("Aspect Ratio", 0);
+				toggle("VSync", 1);
+				toggle("Stats", 2);
+				toggle("Logs", 3);
+				items.push_back(Kit::MenuItem::Sep());
+				items.emplace_back("Restore Defaults", [this] { RunCommand("game.toolbar.reset"); }).Enabled = show != Preferences::Defaults().GameViewToolbar;
+				Rect b{ 240, 64, 0, 0 };
+				auto* doc = m_Host.Context().GetDocument();
+				if (!doc->GetBounds(m_Toolbar.ItemKey(7), b)) doc->GetBounds(Part(0), b);
+				m_Host.OpenContextMenu(std::move(items), std::max(0.f, b.X + b.Width - 236), b.Y + std::min(b.Height, 28.f) + 4);
+			}
+
+			void AddShaderMenu(std::vector<Kit::MenuItem>& items, RenderViewOptions& rendering) {
+				auto& menu = items.emplace_back("Individual Shaders");
+				menu.Enabled = rendering.CustomShaders;
+				if (!menu.Enabled) return;
+				std::map<uint64_t, std::string> shaders;
+				const auto add = [&](uint64_t id) {
+					const auto* material = MaterialLibrary::Get(id);
+					if (material && material->Shader && !shaders.contains(material->Shader))
+						shaders.emplace(material->Shader, CustomShaderLibrary::GetPath(material->Shader));
+				};
+				auto collect = [&](Scene& scene) {
+					const auto& registry = scene.GetRegistry();
+					if (EngineModules::IsActive(EngineModule::TwoD))
+						for (auto [entity, sprite] : registry.view<const SpriteRendererComponent>().each()) add(sprite.Material);
+					if (m_Shown2D) return;
+					for (auto [entity, mesh] : registry.view<const MeshRendererComponent>().each()) add(mesh.Material);
+					for (auto [entity, mesh] : registry.view<const SkinnedMeshRendererComponent>().each()) add(mesh.Material);
+					const auto camera = Camera3DComponent::FindMain(scene);
+					if (camera != entt::null) add(registry.get<Camera3DComponent>(camera).SkyboxMaterial);
+				};
+				auto& context = m_Host.Context();
+				if (context.IsEditingPrefab() && context.GetEditedScene()) collect(*context.GetEditedScene());
+				else SceneManager::ForeachLoadedScene(collect);
+				if (shaders.empty()) menu.Items.emplace_back("No custom shaders in use").Enabled = false;
+				for (const auto& [id, path] : shaders) {
+					auto& item = menu.Items.emplace_back(path.empty() ? std::to_string(id) : Path::ToUtf8(Path::FromUtf8(path).filename()),
+						[this, &rendering, shader = id] {
+							if (rendering.AllowsShader(shader)) rendering.DisabledShaders.push_back(shader);
+							else std::erase(rendering.DisabledShaders, shader);
+							m_Host.Invalidate();
+						});
+					item.Checkable = true;
+					item.Checked = rendering.AllowsShader(id);
+					item.Tooltip = path;
+				}
+				menu.Tooltip = "Shader exclusions last for this editor session.";
+			}
+
 			void OpenRenderingMenu() {
-				Rect b;
-				if (!m_Host.Context().GetDocument()->GetBounds(m_Options.ItemKey(k_OptRendering), b)) return;
+				Rect b{ 240, 80, 0, 0 };
+				auto* doc = m_Host.Context().GetDocument();
+				if (!doc->GetBounds(m_Options.ItemKey(k_OptRendering), b) && doc->GetBounds(Part(1), b)) b.Height = 0;
 				std::vector<Kit::MenuItem> items;
 				const auto check = [&](std::vector<Kit::MenuItem>& list, std::string text, bool on, std::function<void()> run, std::string_view icon = {}) -> Kit::MenuItem& {
 					Kit::MenuItem& entry = list.emplace_back(std::move(text), std::move(run));
@@ -747,12 +1098,21 @@ namespace Funke::UIEditor {
 					if (!icon.empty()) entry.Glyph = EditorIcons::Get(icon, 16, Kit::Icons::Gear);
 					return entry;
 				};
+				if (m_Preview.IsOpen()) {
+					items.emplace_back("Frame Asset", [this] { m_Preview.Reframe(); }, "F").Glyph = EditorIcons::Get("zoom_in", 16, Kit::Icons::Target);
+					auto& rendering = ViewSettings().Rendering;
+					check(items, "Lighting", rendering.Lighting, [&rendering] { rendering.Lighting = !rendering.Lighting; Preferences::Changed(); });
+					check(items, "Custom Material Shaders", rendering.CustomShaders, [&rendering] { rendering.CustomShaders = !rendering.CustomShaders; Preferences::Changed(); });
+					check(items, "Grid and Axes", ViewSettings().ShowGrid, [this] { RunCommand("view.grid"); }, "grid");
+					m_Host.OpenContextMenu(std::move(items), std::max(0.f, b.X + b.Width - 236), b.Y + b.Height + 4);
+					return;
+				}
 				items.emplace_back(m_Shown2D ? "2D rendering preview" : "3D rendering preview").Enabled = false;
-				auto& context = m_Host.Context();
+				auto& settings = ViewSettings();
 				auto toggle = [&](const char* name, bool& value) -> Kit::MenuItem& {
-					return check(items, name, value, [this, &value] { value = !value; m_Host.Invalidate(); });
+					return check(items, name, value, [this, &value] { value = !value; Preferences::Changed(); m_Host.Invalidate(); });
 				};
-				auto& rendering = context.Rendering;
+				auto& rendering = settings.Rendering;
 				if (!m_Shown2D) {
 					toggle("Lighting", rendering.Lighting);
 					toggle("Shadows", rendering.Shadows).Enabled = rendering.Lighting;
@@ -761,10 +1121,19 @@ namespace Funke::UIEditor {
 				}
 				toggle("2D Scene Effects", rendering.SceneEffects);
 				toggle("Custom Material Shaders", rendering.CustomShaders);
+				AddShaderMenu(items, rendering);
 				toggle("Particles", rendering.Particles);
-				toggle("User Interface", context.ShowUI);
-				if (!m_Shown2D) toggle("Screen UI in Play Mode", context.ShowScreenUIInPlay).Enabled = context.ShowUI;
+				toggle("User Interface", settings.ShowUI);
+				if (!m_Shown2D) toggle("Screen UI in Play Mode", settings.ShowScreenUIInPlay).Enabled = settings.ShowUI;
 				check(items, "Grid and Axes", GridOn(), [this] { RunCommand("view.grid"); }, "grid");
+				check(items, "Post Processing", m_PostProcessing, [this] { RunCommand("view.post"); }, "post_processing");
+				items.emplace_back("Restore Defaults", [this, &settings] {
+					settings = {};
+					m_PostProcessing = true;
+					SyncToolItems();
+					Preferences::Changed();
+					m_Host.Invalidate();
+				}).Enabled = settings != EditorViewSettings{} || !m_PostProcessing;
 				check(items, "Local Axes", m_Local, [this] { RunCommand("view.local"); });
 				items.push_back(Kit::MenuItem::Sep());
 				Kit::MenuItem& speed = items.emplace_back("Camera Speed");
@@ -790,7 +1159,7 @@ namespace Funke::UIEditor {
 			}
 
 			bool SnapForTool() const {
-				if (Funke::Input::GetKey(KeyCode::LeftControl) || Funke::Input::GetKey(KeyCode::RightControl)) return true;
+				if (PanelInput::GetKey(KeyCode::LeftControl) || PanelInput::GetKey(KeyCode::RightControl)) return true;
 				if (m_Tool == Gizmo::Tool::Rotate) return Preferences::Get().RotationSnapEnabled;
 				if (m_Tool == Gizmo::Tool::Scale) return Preferences::Get().ScaleSnapEnabled;
 				return GridSnap();
@@ -957,12 +1326,18 @@ namespace Funke::UIEditor {
 			void DrawGuides2D(const Gizmo::View& view, Document& document) {
 				using Lines = Funke::Gizmo;
 				const auto layer = Lines::GetLayer();
+				const float width = Lines::GetLineWidth();
+				const auto tint = [](Preferences::Gizmo index) {
+					const auto& c = Preferences::Get().GizmoColors[size_t(index)];
+					return Color(c[0], c[1], c[2], c[3]);
+				};
+
 				const auto color = Lines::GetColor();
 				Lines::SetLayer(GizmoLayer::EditorOnly);
 				if (GridOn()) {
 					const glm::vec2 half(m_HalfHeight * view.Rect.z / view.Rect.w, m_HalfHeight);
 					const glm::vec2 lo = m_Center - half, hi = m_Center + half;
-					const bool ctrl = Funke::Input::GetKey(KeyCode::LeftControl) || Funke::Input::GetKey(KeyCode::RightControl);
+					const bool ctrl = PanelInput::GetKey(KeyCode::LeftControl) || PanelInput::GetKey(KeyCode::RightControl);
 					if (GridSnap() || (m_PointerOverImage && ctrl)) {
 						// Thin each axis independently, keeping every visible edge on a cell boundary.
 						glm::vec2 step(Preferences::Get().GridSizeX, Preferences::Get().GridSizeY);
@@ -984,12 +1359,14 @@ namespace Funke::UIEditor {
 				if (m_ShowGizmos && scene) {
 					const auto& registry = scene->GetRegistry();
 					const float aspect = context.GameViewAspect();
-					Lines::SetColor(Color::White());
+					Lines::SetColor(tint(Preferences::Gizmo::CameraFrame));
+					Lines::SetLineWidth(1.5f);
 					for (auto [id, camera, transform] : registry.view<const Camera2DComponent, const Transform2DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 						if (context.IsEditorOnly(id)) continue;
 						const Vec2 position = transform.Position;
-						const float height = 2 * camera.GetOrthographicSize() * camera.GetZoom();
-						Lines::DrawWireSquare(position, { height * aspect, height }, transform.GetRotationDegrees());
+						auto frame = camera.WorldViewPort();
+						if (aspect > 0) frame.x = frame.y * aspect;
+						Lines::DrawWireSquare(position, frame, transform.GetRotationDegrees());
 						glm::vec2 icon;
 						if (!Gizmo::Project(view, { position.x, position.y, 0 }, icon)) continue;
 						icon -= glm::vec2(view.Rect) + 10.f;
@@ -1005,20 +1382,41 @@ namespace Funke::UIEditor {
 						++count;
 					}
 				}
+				if (m_ShowGizmos && scene) {
+					const auto& registry = scene->GetRegistry();
+					SceneManager::GetComponentRegistryOrBuiltIn().ForEachComponentInfo([&](const std::type_index&, const ComponentInfo& info) {
+						if (!info.drawEditorGizmo || !info.has) return;
+						auto draw = [&](EntityHandle id) {
+							if (!registry.valid(id) || registry.all_of<EditorHiddenTag>(id) || context.IsEditorOnly(id)) return;
+							auto entity = scene->GetEntity(id);
+							if (info.has(entity)) info.drawEditorGizmo(entity);
+						};
+						if (info.drawEditorGizmoAlways) {
+							for (const auto id : scene->GetRegistry().view<entt::entity>()) draw(id);
+						} else for (const auto id : context.GetSelectedEntities()) draw(id);
+					});
+					Lines::SetLayer(GizmoLayer::EditorOnly);
+				}
+				m_MarginTarget = entt::null;
 				m_SpriteOutline.BeginFrame(context.GetFrame());
 				if (m_ShowGizmos && scene && !context.GetSelectedEntities().empty()) {
 					const auto& registry = scene->GetRegistry();
 					const float pixel = 2.f * m_HalfHeight / std::max(1, context.GetEditorView().Height);
-					const auto tint = [](Preferences::Gizmo index) {
-						const auto& c = Preferences::Get().GizmoColors[size_t(index)];
-						return Color(c[0], c[1], c[2], c[3]);
-					};
 					const Color core = tint(Preferences::Gizmo::SpriteOutline), halo = tint(Preferences::Gizmo::SpriteOutlineHalo);
 					for (const auto id : context.GetSelectedEntities()) {
 						if (!registry.valid(id) || registry.any_of<DisabledTag, EditorHiddenTag>(id)) continue;
 						const auto* sprite = registry.try_get<SpriteRendererComponent>(id);
 						const auto* transform = registry.try_get<Transform2DComponent>(id);
-						if (transform) DrawColliderGizmos2D(*scene, id, tint(Preferences::Gizmo::PhysicsCollider));
+						if (transform) {
+							DrawColliderGizmos2D(*scene, id, tint(Preferences::Gizmo::PhysicsCollider));
+							Viewport2D::DrawEmitter(*scene, id, *transform, tint(Preferences::Gizmo::ParticleSystem));
+						}
+						if (registry.all_of<RectTransform2DComponent>(id)) {
+							const bool text = id == context.GetSelection() && registry.all_of<TextRendererComponent>(id);
+							if (text) m_MarginTarget = id;
+							Viewport2D::DrawRect(*scene, id, true, pixel, tint(Preferences::Gizmo::RectTransform),
+								tint(Preferences::Gizmo::TextMargin), text ? &m_MarginHandles : nullptr);
+						}
 						if (sprite && transform) m_SpriteOutline.Draw(*sprite, *transform, context.GetFrame(), pixel, core, halo);
 					}
 				}
@@ -1035,6 +1433,7 @@ namespace Funke::UIEditor {
 				}
 				Lines::SetColor(color);
 				Lines::SetLayer(layer);
+				Lines::SetLineWidth(width);
 			}
 
 			void UpdateGizmo(Document& document, const Vec2& pointer) {
@@ -1044,7 +1443,7 @@ namespace Funke::UIEditor {
 					if (m_Shown2D) DrawGuides2D(view, document);
 					const std::vector<EntityHandle> targets = GizmoTargets();
 					Gizmo::Frame frame;
-					if (!targets.empty() && m_ShowGizmos && !m_SelectOnly && MakeFrame(view, targets[0], frame)) {
+					if (!(m_Painting && BrushTool()) && !targets.empty() && !m_SelectOnly && MakeFrame(view, targets[0], frame)) {
 						if (m_Drag == Drag::Gizmo && m_Tool != Gizmo::Tool::Rect) frame = m_GizmoFrameLive;
 						for (const Gizmo::Shape& shape : Gizmo::Shapes(m_Tool, view, frame)) paths[size_t(shape.Part)] = shape.Path;
 						if (m_Drag == Drag::None) {
@@ -1074,7 +1473,7 @@ namespace Funke::UIEditor {
 			bool BeginGizmoDrag(Document& document, const glm::vec2& point) {
 				Gizmo::View view;
 				const std::vector<EntityHandle> targets = GizmoTargets();
-				if (!m_ShowGizmos || m_SelectOnly || targets.empty() || !MakeView(document, view)
+				if (m_SelectOnly || targets.empty() || !MakeView(document, view)
 					|| !MakeFrame(view, targets[0], m_GizmoFrame)) return false;
 				m_Hover = Gizmo::Pick(m_Tool, view, m_GizmoFrame, point);
 				if (m_Hover == Gizmo::Handle::None) return false;
@@ -1239,7 +1638,7 @@ namespace Funke::UIEditor {
 				auto& registry = scene.GetRegistry();
 				const char* verb2D = m_Tool == Gizmo::Tool::Rect ? "Resize " : m_Tool == Gizmo::Tool::Translate ? "Move " : m_Tool == Gizmo::Tool::Rotate ? "Rotate " : "Scale ";
 				if (m_PlanarDrag) {
-					// One TransformEditCommand for the drag, the Funke editor's own 2D gizmo step.
+					// One TransformEditCommand for the drag, as every 2D gizmo step.
 					std::vector<TransformEditCommand::Entry> entries;
 					for (const GizmoStart& start : m_GizmoStart) {
 						if (!scene.IsValid(start.Entity)) continue;
@@ -1558,7 +1957,7 @@ namespace Funke::UIEditor {
 			void Navigate(Document& document, float dt, const Vec2& mouse, const Vec2& pointer) {
 				const ViewTexture& view = m_Host.Context().GetEditorView();
 				if (!view.IsValid()) return;
-				// Preferences > Editor Camera, shared with the Funke editor.
+				// Preferences > Editor Camera.
 				const Preferences::Camera& prefs = Preferences::Get().Camera3D;
 				if (auto* camera = view.Owner->GetRegistry().try_get<Camera3DComponent>(view.Camera)) {
 					camera->FieldOfView = prefs.FieldOfView;
@@ -1574,13 +1973,13 @@ namespace Funke::UIEditor {
 				m_LastMouse = mouse;
 				if (m_Shown2D) { Navigate2D(document, over, px, py, image, mouse, delta); return; }
 				if (m_Drag == Drag::None && over) {
-					if (Funke::Input::GetMouseDown(MouseButton::Right)) m_Drag = Drag::Orbit;
-					else if (Funke::Input::GetMouseDown(MouseButton::Middle)) m_Drag = Drag::Pan;
-					else if (Funke::Input::GetMouseDown(MouseButton::Left)) {
+					if (PanelInput::GetMouseDown(MouseButton::Right)) m_Drag = Drag::Orbit;
+					else if (PanelInput::GetMouseDown(MouseButton::Middle)) m_Drag = Drag::Pan;
+					else if (PanelInput::GetMouseDown(MouseButton::Left)) {
 						if (BeginGizmoDrag(document, { px, py })) m_Drag = Drag::Gizmo;
 						else { m_Drag = Drag::Click; m_ClickStart = mouse; }
 					}
-					if (const float wheel = Funke::Input::ScrollValue(); wheel != 0) {
+					if (const float wheel = PanelInput::ScrollValue(); wheel != 0) {
 						EnsureOrbit();
 						m_Distance = std::clamp(m_Distance * std::pow(.85f, wheel * prefs.ZoomSensitivity), .05f, 5000.f);
 						ApplyCamera();
@@ -1588,7 +1987,7 @@ namespace Funke::UIEditor {
 				}
 				switch (m_Drag) {
 				case Drag::Orbit: {
-					if (!Funke::Input::GetMouse(MouseButton::Right)) { m_Drag = Drag::None; break; }
+					if (!PanelInput::GetMouse(MouseButton::Right)) { m_Drag = Drag::None; break; }
 					EnsureOrbit();
 					// Orbit turns around the pivot; Fly (and Auto without a selection) turns the camera where it stands.
 					const bool fly = prefs.Mode == Preferences::Navigation::Fly
@@ -1602,13 +2001,13 @@ namespace Funke::UIEditor {
 					// WASD while held: the pivot moves with the camera.
 					const glm::vec3 up = prefs.FlyWorldUp ? glm::vec3(0, 1, 0) : q * glm::vec3(0, 1, 0);
 					glm::vec3 move(0);
-					if (Funke::Input::GetKey(KeyCode::W)) move += q * glm::vec3(0, 0, -1);
-					if (Funke::Input::GetKey(KeyCode::S)) move -= q * glm::vec3(0, 0, -1);
-					if (Funke::Input::GetKey(KeyCode::D)) move += q * glm::vec3(1, 0, 0);
-					if (Funke::Input::GetKey(KeyCode::A)) move -= q * glm::vec3(1, 0, 0);
-					if (Funke::Input::GetKey(KeyCode::E)) move += up;
-					if (Funke::Input::GetKey(KeyCode::Q)) move -= up;
-					const bool boost = Funke::Input::GetKey(KeyCode::LeftShift) || Funke::Input::GetKey(KeyCode::RightShift);
+					if (PanelInput::GetKey(KeyCode::W)) move += q * glm::vec3(0, 0, -1);
+					if (PanelInput::GetKey(KeyCode::S)) move -= q * glm::vec3(0, 0, -1);
+					if (PanelInput::GetKey(KeyCode::D)) move += q * glm::vec3(1, 0, 0);
+					if (PanelInput::GetKey(KeyCode::A)) move -= q * glm::vec3(1, 0, 0);
+					if (PanelInput::GetKey(KeyCode::E)) move += up;
+					if (PanelInput::GetKey(KeyCode::Q)) move -= up;
+					const bool boost = PanelInput::GetKey(KeyCode::LeftShift) || PanelInput::GetKey(KeyCode::RightShift);
 					// Move speed is the speed at a focus distance of 10 units when it scales with distance.
 					const float speed = prefs.MoveSpeed * (prefs.ScaleSpeedWithDistance ? std::max(.2f, m_Distance / 10) : 1.f) * m_SpeedScale
 						* (boost ? prefs.BoostMultiplier : 1.f);
@@ -1617,7 +2016,7 @@ namespace Funke::UIEditor {
 					break;
 				}
 				case Drag::Pan: {
-					if (!Funke::Input::GetMouse(MouseButton::Middle)) { m_Drag = Drag::None; break; }
+					if (!PanelInput::GetMouse(MouseButton::Middle)) { m_Drag = Drag::None; break; }
 					EnsureOrbit();
 					const glm::quat q = Orientation();
 					const float scale = m_Distance * .0018f * std::sqrt(m_SpeedScale) * prefs.PanSensitivity;
@@ -1628,11 +2027,11 @@ namespace Funke::UIEditor {
 				case Drag::Gizmo: {
 					const bool snap = SnapForTool();
 					if (px >= 0 && py >= 0) DragGizmo(document, pointer, snap);
-					if (!Funke::Input::GetMouse(MouseButton::Left)) { m_Drag = Drag::None; EndGizmoDrag(); }
+					if (!PanelInput::GetMouse(MouseButton::Left)) { m_Drag = Drag::None; EndGizmoDrag(); }
 					break;
 				}
 				case Drag::Click:
-					if (Funke::Input::GetMouse(MouseButton::Left)) break;
+					if (PanelInput::GetMouse(MouseButton::Left)) break;
 					m_Drag = Drag::None;
 					if (glm::length(mouse - m_ClickStart) < 5 && over) Pick(px, py, image);
 					break;
@@ -1646,16 +2045,94 @@ namespace Funke::UIEditor {
 				const size_t count = std::min(document.HitTestAll(x, y, keys), std::size(keys));
 				// The snackbar, gizmo paths and camera icons draw over the image but take no input.
 				for (size_t i = 0; i < count; ++i)
-					if (keys[i] != k_OverlayKey && !(keys[i] >= k_ToastKey && keys[i] <= k_ToastTextKey)
+					if (!(keys[i] >= CanvasEdit::k_OverlayFirst && keys[i] < CanvasEdit::k_OverlayLimit)
+						&& keys[i] != k_OverlayKey && !(keys[i] >= k_ToastKey && keys[i] <= k_ToastTextKey)
 						&& !(keys[i] >= k_EditorViewFirst + k_GizmoKeys && keys[i] <= k_EditorViewFirst + k_OverlayEnd)) return keys[i];
 				return 0;
 			}
 
 			// The nearest entity under the point, by the engine's 3D picker (mesh bounds, proxy boxes for cameras and lights).
+			struct ViewPick {
+				Scene* Owner = nullptr;
+				uint64_t SelectionRevision = 0, SceneRevision = 0;
+				Vec2 Mouse{};
+				bool Modifier = false;
+				glm::vec3 Origin{}, Direction{};
+				std::vector<EntityHandle> Front;
+				std::vector<std::pair<float, EntityHandle>> MeshHits;
+				std::chrono::steady_clock::time_point Started;
+			} m_Pick;
+			std::vector<EntityHandle> m_PickCycleStack;
+			Vec2 m_PickCyclePosition{};
+			std::unordered_map<uint64_t, float> m_ReportedDisplacement;
+
+			void CancelPick() {
+				if (!m_Pick.Owner) return;
+				auto& context = m_Host.Context();
+				if (!context.PendingSurfacePick) {
+					if (auto* renderer = Application::GetInstance()->GetRenderer3D()) renderer->CancelSurfacePick();
+				}
+				context.PendingSurfacePick.reset();
+				context.LastPick = "cancelled";
+				m_Pick = {};
+			}
+
+			static bool SelectionModifier() {
+				return PanelInput::GetKey(KeyCode::LeftControl) || PanelInput::GetKey(KeyCode::RightControl)
+					|| PanelInput::GetKey(KeyCode::LeftShift) || PanelInput::GetKey(KeyCode::RightShift);
+			}
+
+			void ApplyPick(std::vector<EntityHandle> stack, const Vec2& mouse, bool modifier) {
+				auto& context = m_Host.Context();
+				if (stack.empty()) {
+					if (!modifier) context.Select(entt::null);
+				}
+				else if (modifier) {
+					auto selected = context.GetSelectedEntities();
+					if (!std::erase(selected, stack.front())) selected.push_back(stack.front());
+					context.SetSelection(std::move(selected));
+				}
+				else {
+					context.Select(Viewport3D::CycleHit(stack, mouse, context.GetSelection(), m_PickCycleStack, m_PickCyclePosition));
+					m_PickCycleStack = std::move(stack);
+					m_PickCyclePosition = mouse;
+					return;
+				}
+				m_PickCycleStack.clear();
+			}
+
+			void ResolvePick(EditorContext& context) {
+				if (context.GetEditedScene() != m_Pick.Owner || context.IsEditorView2D()
+					|| context.GetSelectionRevision() != m_Pick.SelectionRevision || context.GetSceneRevision() != m_Pick.SceneRevision) {
+					CancelPick();
+					return;
+				}
+				auto* renderer = Application::GetInstance()->GetRenderer3D();
+				SurfacePickResult surface;
+				auto status = !renderer ? SurfacePickStatus::Failed : context.PendingSurfacePick ? SurfacePickStatus::Pending
+					: renderer->PollSurfacePick(surface);
+				const bool timedOut = status == SurfacePickStatus::Pending;
+				if (timedOut && std::chrono::steady_clock::now() - m_Pick.Started < std::chrono::milliseconds(500)) return;
+				if (timedOut && !context.PendingSurfacePick) renderer->CancelSurfacePick();
+				context.PendingSurfacePick.reset();
+				Scene& scene = *m_Pick.Owner;
+				if (status == SurfacePickStatus::Ready) Viewport3D::ReportDisplacement(scene, surface, m_ReportedDisplacement);
+				std::erase_if(m_Pick.Front, [&](EntityHandle id) {
+					return !scene.IsValid(id) || EditorVisibility::IsHidden(scene.GetRegistry(), id);
+				});
+				context.LastPick = Viewport3D::MergeSurfaceHits(scene, surface, status, timedOut,
+					m_Pick.Origin, m_Pick.Direction, m_Pick.MeshHits, m_Pick.Front);
+				std::erase_if(m_Pick.Front, [&](EntityHandle id) { return context.IsEditorOnly(id); });
+				ApplyPick(std::move(m_Pick.Front), m_Pick.Mouse, m_Pick.Modifier);
+				m_Pick = {};
+			}
+
 			void Pick(float px, float py, const Rect& image) {
 				EditorContext& context = m_Host.Context();
+				CancelPick();
 				if (m_Shown2D) { Pick2D(px, py, image); return; }
 				const ViewTexture& view = context.GetEditorView();
+				if (!view.Owner || !view.Width || !view.Height) return;
 				Scene& scene = *view.Owner;
 				auto& registry = scene.GetRegistry();
 				const auto* camera = registry.try_get<Camera3DComponent>(view.Camera);
@@ -1671,10 +2148,18 @@ namespace Funke::UIEditor {
 				ComputeUILayout(scene);
 				const auto vp = camera->GetProjectionMatrix(size.x / size.y) * Camera3DComponent::ViewFromWorld(world);
 				const Vec2 ndc(2 * point.x / size.x - 1, 1 - 2 * point.y / size.y);
+				const auto& settings = Preferences::Get().View3D;
+				const bool showUI = settings.ShouldDrawScreenUI(true, context.IsPlaying());
 				Vec2 xy;
-				if (WorldUI::ProjectPointer(vp, ndc, xy) && PickXY(scene, { xy.x, xy.y })) return;
+				if (WorldUI::ProjectPointer(vp, ndc, xy)) {
+					EntityPicker::PickEntitiesAtPoint(scene, xy, hits, /*pixelPrecise*/ true);
+					std::erase_if(hits, [&](EntityHandle id) {
+						return context.IsEditorOnly(id) || EditorVisibility::IsHidden(registry, id)
+							|| CanvasRoot(registry, id) != entt::null || (!showUI && registry.all_of<RectTransform2DComponent>(id));
+					});
+				}
 				std::vector<std::pair<EntityHandle, int>> order;
-				UIDrawOrder::Build(registry, order);
+				if (settings.ShowUI) UIDrawOrder::Build(registry, order);
 				for (auto it = order.rbegin(); it != order.rend(); ++it) {
 					const auto id = it->first;
 					const auto canvas = CanvasRoot(registry, id);
@@ -1682,21 +2167,29 @@ namespace Funke::UIEditor {
 					Vec2 local;
 					if (WorldUI::ProjectPointer(vp * WorldUI::CanvasToWorld(registry, canvas), ndc, local)
 						&& UIDrawOrder::HitTest(registry, id, registry.get<RectTransform2DComponent>(id), local)) {
-						context.Select(id);
-						return;
+						hits.push_back(id);
 					}
 				}
-				EntityPicker3D::PickAll(scene, ray.Origin, ray.Direction, hits);
-				EditorVisibility::EraseHidden(registry, hits);
-				for (const EntityHandle hit : hits) {
-					if (context.IsEditorOnly(hit)) continue;
-					context.Select(hit);
+				const bool modifier = SelectionModifier();
+				std::vector<std::pair<float, EntityHandle>> meshes;
+				EntityPicker3D::PickAllHits(scene, ray.Origin, ray.Direction, meshes);
+				if (Viewport3D::NeedsSurfacePick(scene)) {
+					m_Pick = { &scene, context.GetSelectionRevision(), context.GetSceneRevision(), { px, py }, modifier,
+						ray.Origin, ray.Direction, std::move(hits), std::move(meshes), std::chrono::steady_clock::now() };
+					context.PendingSurfacePick = glm::vec2(ndc.x, ndc.y);
+					context.LastPick = "pending";
 					return;
 				}
-				context.Select(entt::null);
+				for (const auto& [t, id] : meshes) {
+					if (!context.IsEditorOnly(id) && !EditorVisibility::IsHidden(registry, id)
+						&& WorldUI::FindRoot(registry, id) == entt::null) hits.push_back(id);
+				}
+				context.LastPick = "bounds";
+				ApplyPick(std::move(hits), { px, py }, modifier);
 			}
 
-			void Frame() {
+			// The 2D view glides to the selection unless now is set.
+			void Frame(bool now = false) {
 				EditorContext& context = m_Host.Context();
 				const EntityHandle selected = context.GetSelection();
 				Scene* scene = context.GetEditedScene();
@@ -1704,7 +2197,7 @@ namespace Funke::UIEditor {
 					m_Host.ShowStatus("Select an entity to frame it");
 					return;
 				}
-				if (m_Shown2D || !scene->GetRegistry().all_of<Transform3DComponent>(selected)) { Frame2D(*scene, selected); return; }
+				if (m_Shown2D || !scene->GetRegistry().all_of<Transform3DComponent>(selected)) { Frame2D(*scene, selected, now); return; }
 				EnsureOrbit();
 				Transform3DHierarchySystem::Propagate(*scene);
 				const LocalBounds3D bounds = EntityPicker3D::GetHierarchyBounds(*scene, selected);
@@ -1744,7 +2237,10 @@ namespace Funke::UIEditor {
 
 			static constexpr float k_MinHalfHeight = .05f, k_MaxHalfHeight = 1000.f;
 
-			bool GridOn() const { return m_Shown2D ? Preferences::Get().ShowGrid2D : Preferences::Get().ShowGrid3D; }
+			EditorViewSettings& ViewSettings() const {
+				return m_Shown2D && !m_Preview.IsOpen() ? Preferences::Get().View2D : Preferences::Get().View3D;
+			}
+			bool GridOn() const { return ViewSettings().ShowGrid; }
 
 			// Switches the Editor View between the 3D camera and the 2D one; each keeps its own pose.
 			void SetMode2D(bool view2D) {
@@ -1753,7 +2249,7 @@ namespace Funke::UIEditor {
 					m_Host.ShowStatus("This project has only one of the 2D and 3D modules", StatusTone::Warning);
 					return;
 				}
-				if (m_Drag == Drag::Gizmo) return;
+				if (m_Drag == Drag::Gizmo || m_Drag == Drag::Margin) return;
 				if (!context.SetEditorView2D(view2D)) {
 					m_Host.ShowStatus("The 2D editor camera could not be created", StatusTone::Error);
 					return;
@@ -1764,6 +2260,8 @@ namespace Funke::UIEditor {
 			}
 
 			void ModeChanged() {
+				CancelPick();
+				m_PickCycleStack.clear();
 				m_Drag = Drag::None;
 				m_Hover = Gizmo::Handle::None;
 				m_GizmoPaths = {};
@@ -1836,12 +2334,176 @@ namespace Funke::UIEditor {
 				return { m_Center.x + ((px - image.X) / image.Width * 2 - 1) * halfWidth, m_Center.y + (1 - (py - image.Y) / image.Height * 2) * m_HalfHeight };
 			}
 
+			static constexpr int k_Brush = k_ToolRect + 1, k_BrushMode = k_Brush + 1, k_BrushTexture = k_Brush + 2, k_BrushTint = k_Brush + 3;
+			EditorBrush m_Brush;
+			EditorToolStroke m_Stroke;
+			bool m_Painting = false;
+			std::string m_StrokeLabel;
+
+			const ComponentInfo* BrushTool(bool require2D = true) const {
+				auto& context = m_Host.Context();
+				auto* scene = context.GetEditedScene();
+				if ((require2D && !m_Shown2D) || !scene || context.IsPlaying() || context.GetSelectedEntities().size() != 1
+					|| !scene->IsValid(context.GetSelection())) return nullptr;
+				return EditorTools::FindToolComponent(scene->GetEntity(context.GetSelection()));
+			}
+
+			void BuildBrushItems() {
+				m_Toolbar.Items.resize(k_Brush);
+				const auto* tool = BrushTool();
+				if (!tool) return;
+				AddItem(m_Toolbar, Kit::ToolKind::Toggle, {}, "Brush", "Paint " + tool->displayName).On = m_Painting;
+				if (!m_Painting) return;
+				for (int i = 0; i < k_Brush; ++i) m_Toolbar.Items[i].On = false;
+				auto& mode = AddItem(m_Toolbar, Kit::ToolKind::Dropdown, {}, {}, "Brush mode");
+				mode.Choices = "Paint\nErase\nRectangle";
+				mode.Selected = int(m_Brush.Mode);
+				auto path = m_Brush.Texture ? AssetRegistry::ResolvePath(m_Brush.Texture) : std::string();
+				auto name = path.empty() ? std::string("Tileset") : Path::ToUtf8(Path::FromUtf8(path).filename());
+				AddItem(m_Toolbar, Kit::ToolKind::Button, {}, name.size() > 19 ? "Texture" : name, path.empty() ? "Use component tileset" : path);
+				AddItem(m_Toolbar, Kit::ToolKind::Button, {}, "Tint", "Brush color and opacity");
+			}
+
+			DevCommandResult BrushStroke(const std::vector<Vec2>& points) {
+				auto& context = m_Host.Context();
+				auto* scene = context.GetEditedScene();
+				if (!scene) return DevCommandResult::Error("no scene is open");
+				if (context.IsPlaying()) return DevCommandResult::Error("the brush only edits in Edit mode");
+				if (!context.OpeningScene().empty()) return DevCommandResult::Error("a scene is loading");
+				const auto* tool = BrushTool(false);
+				if (!tool) return DevCommandResult::Error("select one entity with a brush-capable component (e.g. Tilemap 2D) first");
+				EndBrush(nullptr);
+				if (!m_Stroke.Begin(scene->GetEntity(context.GetSelection()), *tool, m_Brush, points.front(), false, false, false))
+					return DevCommandResult::Error("the stroke could not start");
+				m_StrokeLabel = tool->displayName;
+				for (size_t i = 1; i < points.size(); ++i) m_Stroke.Move(points[i]);
+				const auto label = EndBrush(&points.back());
+				return DevCommandResult::Ok(label.empty() ? "stroke changed no cells" : label);
+			}
+
+			std::string EndBrush(const Vec2* world) {
+				if (!m_Stroke.IsActive()) return {};
+				Scene* owner = nullptr;
+				auto step = CommitEditorToolStroke(m_Stroke, world, m_StrokeLabel, owner);
+				if (!step || owner != m_Host.Context().GetEditedScene()) return {};
+				auto label = step->Label();
+				m_Host.Context().Record(std::move(step));
+				return label;
+			}
+
+			void Paint(const ComponentInfo& tool, bool over, Vec2 world) {
+				auto& context = m_Host.Context();
+				auto entity = context.GetEditedScene()->GetEntity(context.GetSelection());
+				if (m_Stroke.IsActive() && m_Stroke.GetEntity() != entity) EndBrush(nullptr);
+				if (m_Stroke.IsActive()) {
+					if (PanelInput::GetMouse(MouseButton::Left)) m_Stroke.Move(world);
+					else EndBrush(&world);
+				} else if (over && PanelInput::GetMouseDown(MouseButton::Left)) {
+					auto held = [](KeyCode a, KeyCode b) { return PanelInput::GetKey(a) || PanelInput::GetKey(b); };
+					if (m_Stroke.Begin(entity, tool, m_Brush, world, held(KeyCode::LeftShift, KeyCode::RightShift),
+						held(KeyCode::LeftControl, KeyCode::RightControl), held(KeyCode::LeftAlt, KeyCode::RightAlt)))
+						m_StrokeLabel = tool.displayName;
+				}
+				if (tool.editorTool.DrawPreview) {
+					EditorToolPreview preview;
+					preview.Hover = world;
+					preview.Hovering = over;
+					preview.StrokeActive = m_Stroke.IsActive();
+					preview.StrokeStart = m_Stroke.GetStart();
+					tool.editorTool.DrawPreview(entity, preview.StrokeActive ? m_Stroke.GetBrush() : m_Brush, preview);
+				}
+			}
+
+			std::array<Vec2, 4> m_MarginHandles{};
+			EntityHandle m_MarginTarget = entt::null, m_MarginOwner = entt::null;
+			Vec4 m_MarginBefore{};
+			Vec2 m_MarginStart{};
+			int m_MarginSide = 0;
+
+			bool BeginMargin(Vec2 world, float pixel) {
+				auto& context = m_Host.Context();
+				auto* scene = context.GetEditedScene();
+				if (!scene || !m_ShowGizmos || m_MarginTarget != context.GetSelection() || !scene->IsValid(m_MarginTarget)
+					|| (!m_SelectOnly && m_Tool == Gizmo::Tool::Rect) || context.IsPlaying()) return false;
+				const auto* text = scene->GetRegistry().try_get<TextRendererComponent>(m_MarginTarget);
+				if (!text) return false;
+				int side = -1;
+				float nearest = 7.f * pixel;
+				for (int i = 0; i < 4; ++i) {
+					const auto delta = world - m_MarginHandles[i];
+					const float distance = std::hypot(delta.x, delta.y);
+					if (distance < nearest) { nearest = distance; side = i; }
+				}
+				if (side < 0) return false;
+				m_MarginOwner = m_MarginTarget;
+				m_MarginBefore = text->Margin;
+				m_MarginStart = world;
+				m_MarginSide = side;
+				m_Drag = Drag::Margin;
+				return true;
+			}
+
+			void EndMargin() {
+				if (m_Drag != Drag::Margin) return;
+				m_Drag = Drag::None;
+				auto& context = m_Host.Context();
+				auto* scene = context.GetEditedScene();
+				if (!scene || !scene->IsValid(m_MarginOwner)) return;
+				const auto* text = scene->GetRegistry().try_get<TextRendererComponent>(m_MarginOwner);
+				if (!text) return;
+				auto value = [](Vec4 margin) {
+					PropertyValue v;
+					v.Type = Funke::PropertyType::Vec4;
+					v.FloatVec = { margin.x, margin.y, margin.z, margin.w };
+					return v;
+				};
+				InspectorEditCommand::Entry entry{ scene->GetEntityPersistentID(m_MarginOwner), value(m_MarginBefore), value(text->Margin) };
+				if (entry.Before == entry.After) return;
+				context.Record(std::make_unique<InspectorEditCommand>(std::vector{ entry }, [](Entity& entity, const PropertyValue& v) {
+					if (!entity.HasComponent<TextRendererComponent>()) return;
+					const auto& a = v.FloatVec;
+					entity.GetComponent<TextRendererComponent>().Margin = Vec4{ a[0], a[1], a[2], a[3] };
+				}, "Text Margin"));
+			}
+
 			void Navigate2D(Document& document, bool over, float px, float py, const Rect& image, const Vec2& mouse, const Vec2& delta) {
+				if (m_Drag == Drag::Margin) {
+					auto* scene = m_Host.Context().GetEditedScene();
+					if (!scene || !scene->IsValid(m_MarginOwner) || image.Width <= 0 || image.Height <= 0
+						|| !scene->GetRegistry().all_of<TextRendererComponent, RectTransform2DComponent>(m_MarginOwner)) {
+						EndMargin();
+						return;
+					}
+					const auto& rect = scene->GetRegistry().get<RectTransform2DComponent>(m_MarginOwner);
+					auto& margin = scene->GetRegistry().get<TextRendererComponent>(m_MarginOwner).Margin;
+					const auto pos = WorldAt(px, py, image);
+					const float scale = GuiRenderer::ComputeWorldUIPixelScale() * std::max(.01f, std::abs(rect.Scale.x));
+					const auto localDelta = Vector::Rotated(Vec2(pos.x, pos.y) - m_MarginStart, -rect.Rotation) / std::max(scale, 1e-6f);
+					switch (m_MarginSide) {
+					case 0: margin.x = m_MarginBefore.x + localDelta.x; break;
+					case 1: margin.y = m_MarginBefore.y - localDelta.y; break;
+					case 2: margin.z = m_MarginBefore.z - localDelta.x; break;
+					case 3: margin.w = m_MarginBefore.w + localDelta.y; break;
+					}
+					if (!PanelInput::GetMouse(MouseButton::Left)) EndMargin();
+					return;
+				}
+				if (!(m_Painting && BrushTool()) && m_Drag == Drag::None && over && PanelInput::GetMouseDown(MouseButton::Left)) {
+					const auto pos = WorldAt(px, py, image);
+					if (BeginMargin({ pos.x, pos.y }, 2.f * m_HalfHeight / image.Height)) return;
+				}
+				if (m_Painting && image.Height > 0 && image.Width > 0 && m_Drag == Drag::None) {
+					if (const auto* tool = BrushTool()) {
+						const auto world = WorldAt(px, py, image);
+						Paint(*tool, over, { world.x, world.y });
+						if (m_Stroke.IsActive() || PanelInput::GetMouseDown(MouseButton::Left)) return;
+					}
+				}
 				const Preferences::Camera& prefs = Preferences::Get().Camera3D;
 				if (m_Drag == Drag::None && over) {
-					if (Funke::Input::GetMouseDown(MouseButton::Right)) m_Drag = Drag::Pan;
-					else if (Funke::Input::GetMouseDown(MouseButton::Middle)) m_Drag = Drag::Pan;
-					else if (Funke::Input::GetMouseDown(MouseButton::Left)) {
+					if (PanelInput::GetMouseDown(MouseButton::Right)) m_Drag = Drag::Pan;
+					else if (PanelInput::GetMouseDown(MouseButton::Middle)) m_Drag = Drag::Pan;
+					else if (PanelInput::GetMouseDown(MouseButton::Left)) {
 						if (BeginGizmoDrag(document, { px, py })) m_Drag = Drag::Gizmo;
 						else {
 							m_Drag = Drag::Click;
@@ -1850,7 +2512,7 @@ namespace Funke::UIEditor {
 						}
 					}
 					// The point under the pointer stays where it is while the view zooms.
-					if (const float wheel = Funke::Input::ScrollValue(); wheel != 0 && image.Height > 1) {
+					if (const float wheel = PanelInput::ScrollValue(); wheel != 0 && image.Height > 1) {
 						const glm::vec2 anchor = WorldAt(px, py, image);
 						const float next = std::clamp(m_HalfHeight * std::pow(.85f, wheel * prefs.ZoomSensitivity), k_MinHalfHeight, k_MaxHalfHeight);
 						m_Center = anchor - (anchor - m_Center) * (next / m_HalfHeight);
@@ -1860,7 +2522,7 @@ namespace Funke::UIEditor {
 				}
 				switch (m_Drag) {
 				case Drag::Pan: {
-					if (!Funke::Input::GetMouse(MouseButton::Right) && !Funke::Input::GetMouse(MouseButton::Middle)) { m_Drag = Drag::None; break; }
+					if (!PanelInput::GetMouse(MouseButton::Right) && !PanelInput::GetMouse(MouseButton::Middle)) { m_Drag = Drag::None; break; }
 					// Mouse deltas are window pixels; the image covers its layout height times the UI scale.
 					const float pixels = image.Height * m_Host.Context().GetUIScale();
 					if (pixels > 1) {
@@ -1873,7 +2535,7 @@ namespace Funke::UIEditor {
 				case Drag::Gizmo: {
 					const bool snap = SnapForTool();
 					if (px >= 0) DragGizmo(document, { px, py }, snap);
-					if (!Funke::Input::GetMouse(MouseButton::Left)) { m_Drag = Drag::None; EndGizmoDrag(); }
+					if (!PanelInput::GetMouse(MouseButton::Left)) { m_Drag = Drag::None; EndGizmoDrag(); }
 					break;
 				}
 				case Drag::Click:
@@ -1885,9 +2547,9 @@ namespace Funke::UIEditor {
 			}
 
 			void UpdateSelection2D(Document& document, const Rect& image, const Vec2& mouse, float px, float py, bool over) {
-				const bool held = Funke::Input::GetMouse(MouseButton::Left);
-				if (image.Width < 1 || image.Height < 1 || Funke::Input::GetKeyDown(KeyCode::Esc)
-					|| (!held && !Funke::Input::GetMouseUp(MouseButton::Left))) {
+				const bool held = PanelInput::GetMouse(MouseButton::Left);
+				if (image.Width < 1 || image.Height < 1 || PanelInput::GetKeyDown(KeyCode::Esc)
+					|| (!held && !PanelInput::GetMouseUp(MouseButton::Left))) {
 					if (m_Drag == Drag::Marquee) m_Host.Invalidate();
 					m_Drag = Drag::None;
 					return;
@@ -1931,8 +2593,8 @@ namespace Funke::UIEditor {
 				std::vector<EntityHandle> hits;
 				EntityPicker::PickEntitiesInRect(*scene, bounds, hits);
 				EditorVisibility::EraseHidden(scene->GetRegistry(), hits);
-				const bool add = Funke::Input::GetKey(KeyCode::LeftControl) || Funke::Input::GetKey(KeyCode::RightControl)
-					|| Funke::Input::GetKey(KeyCode::LeftShift) || Funke::Input::GetKey(KeyCode::RightShift);
+				const bool add = PanelInput::GetKey(KeyCode::LeftControl) || PanelInput::GetKey(KeyCode::RightControl)
+					|| PanelInput::GetKey(KeyCode::LeftShift) || PanelInput::GetKey(KeyCode::RightShift);
 				if (add) {
 					const auto& selected = context.GetSelectedEntities();
 					const std::unordered_set<EntityHandle> existing(selected.begin(), selected.end());
@@ -2060,24 +2722,20 @@ namespace Funke::UIEditor {
 				if (!scene || image.Width < 1 || image.Height < 1) return;
 				TransformHierarchySystem::Propagate(*scene);
 				ComputeUILayout(*scene);
-				if (!PickXY(*scene, WorldAt(px, py, image))) context.Select(entt::null);
-			}
-
-			bool PickXY(Scene& scene, const glm::vec2& point) {
-				auto& context = m_Host.Context();
+				const auto point = WorldAt(px, py, image);
 				std::vector<EntityHandle> hits;
-				EntityPicker::PickEntitiesAtPoint(scene, Vec2{ point.x, point.y }, hits, /*pixelPrecise*/ true);
-				EditorVisibility::EraseHidden(scene.GetRegistry(), hits);
-				for (const EntityHandle hit : hits) {
-					if (context.IsEditorOnly(hit) || CanvasRoot(scene.GetRegistry(), hit) != entt::null) continue;
-					context.Select(hit);
-					return true;
-				}
-				return false;
+				EntityPicker::PickEntitiesAtPoint(*scene, Vec2{ point.x, point.y }, hits, /*pixelPrecise*/ true);
+				EditorVisibility::EraseHidden(scene->GetRegistry(), hits);
+				std::erase_if(hits, [&](EntityHandle hit) {
+					return context.IsEditorOnly(hit) || CanvasRoot(scene->GetRegistry(), hit) != entt::null;
+				});
+				ApplyPick(std::move(hits), { px, py }, SelectionModifier());
 			}
 
 			// Fit planar content and its children without changing the camera mode.
-			void Frame2D(Scene& scene, EntityHandle selected) {
+			void Frame2D(Scene& scene, EntityHandle selected, bool now) {
+				// Framing the same entity again leaves its children out, and the next time takes them in again.
+				const bool alone = m_Shown2D && m_FocusSelection == m_Host.Context().GetSelectionRevision() && m_FocusAlone;
 				EditorContext& context = m_Host.Context();
 				TransformHierarchySystem::Propagate(scene);
 				UpdateUILayout(scene);
@@ -2102,8 +2760,9 @@ namespace Funke::UIEditor {
 						lo = glm::min(lo, glm::vec2(a.x, a.y) * units);
 						hi = glm::max(hi, glm::vec2(b.x, b.y) * units);
 					}
-					if (const auto* hierarchy = registry.try_get<HierarchyComponent>(e)) for (const EntityHandle child : hierarchy->Children) stack.push_back(child);
+					if (const auto* hierarchy = registry.try_get<HierarchyComponent>(e); hierarchy && !alone) for (const EntityHandle child : hierarchy->Children) stack.push_back(child);
 				}
+				if (lo.x > hi.x && alone) { m_FocusAlone = false; Frame2D(scene, selected, now); return; }
 				if (lo.x > hi.x) { m_Host.ShowStatus("Select a 2D entity to frame it"); return; }
 				if (!m_Shown2D) {
 					EnsureOrbit();
@@ -2117,10 +2776,28 @@ namespace Funke::UIEditor {
 				Rect image;
 				const float aspect = context.GetDocument()->GetBounds(Part(3), image) && image.Height > 1 ? image.Width / image.Height : 16.f / 9;
 				const glm::vec2 half = glm::max((hi - lo) * .5f, glm::vec2(.5f)) * 1.25f;
-				m_Center = (lo + hi) * .5f;
+				const glm::vec2 center = (lo + hi) * .5f;
 				const float minimum = context.IsEditingPrefab() && selected == context.PrefabRoot() ? 5.f : k_MinHalfHeight;
-				m_HalfHeight = std::clamp(std::max(half.y, half.x / std::max(aspect, 1e-4f)), minimum, k_MaxHalfHeight);
-				Apply2D();
+				const float height = std::clamp(std::max(half.y, half.x / std::max(aspect, 1e-4f)), minimum, k_MaxHalfHeight);
+				m_FocusSelection = m_Host.Context().GetSelectionRevision();
+				m_FocusAlone = !alone;
+				if (now) {
+					m_Glide.Seconds = -1;
+					m_Center = center;
+					m_HalfHeight = height;
+					Apply2D();
+				} else m_Glide = { m_Center, center, m_Center, m_HalfHeight, height, m_HalfHeight, 0 };
+			}
+
+			void UpdateGlide(float dt) {
+				if (m_Glide.Seconds < 0) return;
+				// Panning, zooming or another scene took the view over.
+				if (m_Center != m_Glide.Center || m_HalfHeight != m_Glide.Height) { m_Glide.Seconds = -1; return; }
+				m_Glide.Seconds += std::max(dt, 0.f);
+				const float t = std::min(1.f, m_Glide.Seconds / .25f), eased = t * t * (3 - 2 * t);
+				m_Center = m_Glide.Center = t < 1 ? glm::mix(m_Glide.FromCenter, m_Glide.ToCenter, eased) : m_Glide.ToCenter;
+				m_HalfHeight = m_Glide.Height = t < 1 ? glm::mix(m_Glide.FromHeight, m_Glide.ToHeight, eased) : m_Glide.ToHeight;
+				if (t >= 1) m_Glide.Seconds = -1;
 			}
 
 			void LogPose() {
@@ -2132,12 +2809,59 @@ namespace Funke::UIEditor {
 			bool m_Game;
 			Key m_First;
 			// The Game View's bar, or the Editor View's tool pill; m_Options is the Editor View's option pill.
-			Kit::Toolbar m_Toolbar, m_Options;
+			Kit::Toolbar m_Toolbar, m_Options, m_Particles;
+			EntityHandle m_Emitter = entt::null;
+			bool m_Emitting = false;
+
+			void ParticleControl(int action) {
+				auto& context = m_Host.Context();
+				auto* scene = context.GetEditedScene();
+				if (!scene || context.IsPlaying() || m_Emitter != context.GetSelection()) return;
+				Viewport2D::WithParticleSystem(*scene, m_Emitter, [&](auto& emitter) {
+					if (action == 2) emitter.StopAndReset();
+					else if (action == 1) emitter.Restart();
+					else if (emitter.IsEmitting() || emitter.IsSimulating()) emitter.Pause();
+					else emitter.Play();
+				});
+				m_Host.Invalidate();
+			}
+
+			void TickEmitter(EditorContext& context, float dt) {
+				auto* scene = context.GetEditedScene();
+				const auto selected = context.GetSelection();
+				const EntityHandle next = scene && !context.IsPlaying() && Viewport2D::HasParticleSystem(*scene, selected)
+					? selected : EntityHandle(entt::null);
+				if (next != m_Emitter) {
+					if (scene && !context.IsPlaying()) Viewport2D::WithParticleSystem(*scene, m_Emitter, [](auto& emitter) {
+						emitter.StopAndReset();
+					});
+					m_Emitter = next;
+					m_Host.Invalidate();
+				}
+				if (m_Emitter == entt::null) return;
+				Viewport2D::WithParticleSystem(*scene, m_Emitter, [&](auto& emitter) {
+					const bool running = emitter.IsEmitting() || emitter.IsSimulating();
+					if (running != m_Emitting) { m_Emitting = running; m_Host.Invalidate(); }
+					if (!running) return;
+					if constexpr (std::is_same_v<std::decay_t<decltype(emitter)>, ParticleSystem2DComponent>) {
+						emitter.PreviewUpdate(dt);
+					} else {
+						const auto& registry = scene->GetRegistry();
+						const auto world = registry.all_of<Transform3DComponent>(m_Emitter)
+							? Transform3DHierarchySystem::ComputeWorldMatrix(registry, m_Emitter) : glm::mat4(1.f);
+						const auto* app = Application::GetInstance();
+						emitter.Simulate(dt, world, app ? app->GetEffectiveGraphicsSettings().ParticleQuality : ParticleQualityLevel::High);
+					}
+				});
+			}
 			int m_MovingBar = -1;
 			Vec2 m_BarPointer{}, m_Grab{};
 			Key m_Content = 0;
-			int m_Aspect = 0;
-			bool m_ShowToolbar = true, m_Stats = false, m_Logs = false, m_HasOrbit = false;
+			int m_Aspect = 1;
+			float m_Ratio = 0;
+			std::string m_BuildAspect;
+			bool m_Stats = false, m_Logs = false, m_HasOrbit = false;
+			CanvasEdit::Overlay m_WidgetOverlay;
 			float m_FrameWidth = 0, m_FrameHeight = 0, m_Clock = 0;
 			uint64_t m_LogRevision = 0;
 			bool m_ScrollLogs = false;
@@ -2169,6 +2893,10 @@ namespace Funke::UIEditor {
 			float m_Distance = 10, m_Yaw = 0, m_Pitch = 0;
 			// 2D mode: the view's center on the XY plane and half its height in world units.
 			glm::vec2 m_Center{ 0 };
+			// The 2D view's move to a framed entity: Center and Height are the last ones it set, Seconds < 0 when it rests.
+			struct { glm::vec2 FromCenter{ 0 }, ToCenter{ 0 }, Center{ 0 }; float FromHeight = 0, ToHeight = 0, Height = 0, Seconds = -1; } m_Glide;
+			uint64_t m_FocusSelection = ~0ull;
+			bool m_FocusAlone = false;
 			float m_HalfHeight = 5;
 		};
 	}

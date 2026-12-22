@@ -1,0 +1,1 @@
+- **The UI Editor is now the default editor.** On Windows, macOS and Linux the Launcher and `funke open` open `Funke-UIEditor`, and the installers ship it. [Doc](Github-Docs/Documentation/Editor/UI-Editor.md)

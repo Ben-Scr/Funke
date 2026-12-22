@@ -48,6 +48,7 @@ namespace Funke {
 		std::vector<LoadedPackage> s_LoadedPackages;
 		std::vector<PackageLoadFailure> s_LoadFailures;
 		bool s_LoadAllRan = false;
+		std::unordered_set<std::string> s_PendingRebuild;
 
 		void ClearLoadFailure(const std::string& name) {
 			std::erase_if(s_LoadFailures, [&](const PackageLoadFailure& failure) { return failure.Name == name; });
@@ -784,6 +785,7 @@ namespace Funke {
 
 			// Dependencies first; packages outside this list (and blocked ones) never load.
 			std::vector<std::string> loadOrder;
+			auto deferred = s_PendingRebuild;
 			std::unordered_map<std::string, std::string> manifestVersions;
 			if (activeProject && !activeProject->Packages.empty()) {
 				const std::vector<PackageManifest> manifests = PackageHostDetail::DiscoverPackageManifests(*activeProject);
@@ -792,6 +794,16 @@ namespace Funke {
 				const PackageResolution resolution = ResolvePackages(manifests, activeProject->Packages,
 					GetEngineCompatibilityVersion(), &activeModules);
 				loadOrder = PackageHostDetail::BuildNativeLoadOrder(resolution, activeProject->Packages, manifests);
+				if (!deferred.empty()) {
+					// Dependency order lets a single pass defer transitive dependents. Linked packages are already live.
+					for (const auto& loaded : s_LoadedPackages) deferred.erase(loaded.Name);
+					for (const auto& name : resolution.LoadOrder) {
+						const auto manifest = std::find_if(manifests.begin(), manifests.end(),
+							[&](const auto& item) { return item.Name == name; });
+						if (manifest != manifests.end() && std::any_of(manifest->Dependencies.begin(), manifest->Dependencies.end(),
+							[&](const auto& dep) { return deferred.contains(dep.Name); })) deferred.insert(name);
+					}
+				}
 				for (const PackageManifest& manifest : manifests) manifestVersions.emplace(manifest.Name, manifest.VersionText);
 				if (isInitialLoadAll) {
 					LogResolutionIssues(resolution, activeProject->Packages, manifests);
@@ -886,6 +898,7 @@ namespace Funke {
 					continue;
 				}
 
+				if (deferred.contains(packageName)) continue;
 				if (alreadyLoadedByName.count(packageName) || alreadyLoadedByPath.count(pathStr)) {
 					// Quietly skip — common during LoadInstalled() rescans.
 					continue;
@@ -995,6 +1008,11 @@ namespace Funke {
 		}
 	} // namespace
 
+	void PackageHost::SetPendingRebuild(const std::vector<std::string>& names) {
+		s_PendingRebuild.clear();
+		s_PendingRebuild.insert(names.begin(), names.end());
+	}
+
 	void PackageHost::LoadAll() {
 		if (s_LoadAllRan) {
 			return;
@@ -1056,6 +1074,7 @@ namespace Funke {
 			PlatformUnload(it->ModuleHandle);
 		}
 		s_LoadedPackages.clear();
+		s_PendingRebuild.clear();
 		s_LoadFailures.clear();
 		s_LoadAllRan = false;
 	}

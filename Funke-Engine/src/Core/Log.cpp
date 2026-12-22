@@ -48,7 +48,7 @@ namespace Funke {
 		};
 #endif
 
-		// Returns the running executable's stem ("Funke-Editor",
+		// Returns the running executable's stem ("Funke-UIEditor",
 		// "Funke-Runtime", etc.) for use in log/crashdump filenames.
 		// Falls back to "Funke" if the OS query fails.
 		spdlog::filename_t ResolveExecutableStem() {

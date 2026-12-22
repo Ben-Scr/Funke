@@ -1,0 +1,1 @@
+- **UIEditor picks entity and component references inside lists.** List entries open the entity picker, limited to entities with the needed component, and show the names of entities, assets and enum values. Enum values in dictionaries and nested lists are chosen by name.

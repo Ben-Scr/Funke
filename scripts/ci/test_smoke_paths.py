@@ -18,7 +18,7 @@ class ApplicationResourcePathTests(unittest.TestCase):
     def test_packaged_and_development_content_roots(self) -> None:
         with tempfile.TemporaryDirectory(prefix="Funke Prüfung ") as temporary:
             root = Path(temporary)
-            binary = root / "Release/Funke-Editor/Funke-Editor"
+            binary = root / "Release/Funke-UIEditor/Funke-UIEditor"
             binary.parent.mkdir(parents=True)
             binary.touch()
             shared = root / "Release/FunkeAssets"
@@ -133,8 +133,8 @@ class SmokeLogPathTests(unittest.TestCase):
                                 patch.object(module, "sys", SimpleNamespace(platform=platform)):
                             self.assertEqual(module.log_snapshot(Path("Funke-Runtime")),
                                              (log, len(b"existing log\n")))
-                            self.assertEqual(module.log_snapshot(Path("Funke-Editor")),
-                                             (expected_base / "Funke/Logs/Funke-Editor.log", 0))
+                            self.assertEqual(module.log_snapshot(Path("Funke-UIEditor")),
+                                             (expected_base / "Funke/Logs/Funke-UIEditor.log", 0))
 
     def test_missing_user_directory_disables_file_log_lookup(self) -> None:
         for module in (application_smoke_test, runtime_smoke_test):

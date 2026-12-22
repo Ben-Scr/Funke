@@ -30,7 +30,7 @@ The Launcher uses a folder for Projects, a partitioned layout for Templates, a p
 | `scene_effects`, `shader_graph`, `particle_burst`, `ui_layout` | 2D Scene Effects, Custom Material Shaders, Particles and User Interface use monochrome menu glyphs. |
 | `ui_text_renderer`, `ui_localization`, `ui_input_field` | Text Renderer, Localized Text and Input Field use a T, globe and text field respectively. |
 
-The hierarchy shows type icons only for scenes, prefab instances, cameras, lights and audio sources. Ordinary entities show their names without an icon. Visibility controls remain available. Inspector and Add Component use the full set of component outlines. Both editors share `Gui/ComponentIcons.hpp` for component glyphs and theme colors and `Gui/EntityIcons.hpp` for entity selection rules. Scene and asset illustrations retain their original colors.
+The hierarchy shows dedicated icons for scenes, prefab instances, cameras, lights and audio sources. All other entities use the outlined entity cube. Visibility controls remain available. Inspector and Add Component use the full set of component outlines. Both editors share `Gui/ComponentIcons.hpp` for component glyphs and theme colors and `Gui/EntityIcons.hpp` for entity selection rules. Scene and asset illustrations retain their original colors.
 
 The glyphs `mist`, `shader_graph`, `particle_burst`, `scene_effects`, `pointer`, `render_controls`, `view_mixed`, `sprite_layers`, `terrain`, `mesh_2d`, `gamepad` and `terminal` use 24-unit paths in `scripts/assets/generate_editor_icons.py`. Each size is rendered separately.
 

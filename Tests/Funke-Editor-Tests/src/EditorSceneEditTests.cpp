@@ -227,3 +227,17 @@ TEST_CASE("Failed recovery blocks batches and history until an explicit successf
     CHECK_FALSE(history.NeedsRecovery());
     CHECK(EditorSceneEdit::Apply(*scene, history, request).FindMember("ok")->AsBoolOr(false));
 }
+
+TEST_CASE("Agent batches cannot address cameras hidden by the editor host") {
+	auto scene = Scene::CreateDetachedScene("Hidden camera");
+	auto camera = scene->CreateRuntimeEntity("Editor Camera");
+	const auto id = std::to_string(scene->GetEntityPersistentID(camera.GetHandle()));
+	const auto request = Request("{\"operations\":[{\"op\":\"entity.delete\",\"entity\":{\"id\":\"" + id + "\"}}]}");
+	UndoStack history;
+	const auto result = EditorSceneEdit::Apply(*scene, history, request, {},
+		[&](EntityHandle handle) { return handle == camera.GetHandle(); });
+	REQUIRE(result.FindMember("code"));
+	CHECK(result.FindMember("code")->AsStringOr() == "entity_not_found");
+	CHECK(camera.IsValid());
+	CHECK_FALSE(history.CanUndo());
+}

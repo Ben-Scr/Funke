@@ -1,8 +1,18 @@
 // The editor shell: menu bar, play toolbar, dockable panels and status bar on the Funke.UI control kit, in the Funke
 // editor's colors (Kit::Palette FunkeEditorDark, Light or Liquid). Panels live in Panels.hpp; this file routes keys,
 // events and rebuilds, keeps the dock layout in <project>/.funke/ui-editor-layout.txt, takes theme, text scale and the
-// other editor preferences from the preferences it shares with the Funke editor (Preferences.hpp), and serves the test
+// other editor preferences from the editor preferences (Preferences.hpp), and serves the test
 // commands.
+#include "Build/GameBuilder.hpp"
+#include "PackageInspector.hpp"
+#include <future>
+#include <atomic>
+#include "Scene/SceneManager.hpp"
+#include "Editor/FunkePackageInstaller.hpp"
+#include "Editor/ProjectSettingsReload.hpp"
+#include "ScriptWindowPanel.hpp"
+#include <cstdlib>
+#include "Serialization/SceneSerializer.hpp"
 #include "Project/BuildOutputSafety.hpp"
 #include "EditorIcons.hpp"
 #include "EditorShell.hpp"
@@ -11,6 +21,7 @@
 #include "BuildWindow.hpp"
 #include "SettingsWindow.hpp"
 #include "SpriteEditorWindow.hpp"
+#include "SplashPreview.hpp"
 #include "Assets/AssetRegistry.hpp"
 
 #include "Core/Application.hpp"
@@ -27,6 +38,11 @@
 #include "Core/MouseButton.hpp"
 #include "DevTools/DevConsole.hpp"
 #include "Gui/UIWindow.hpp"
+#include "PanelInput.hpp"
+
+#include <SDL3/SDL_mouse.h>
+#include <SDL3/SDL_video.h>
+#include <iomanip>
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Scene/Scene.hpp"
@@ -40,10 +56,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
+#include <ctime>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <optional>
 #include <tuple>
 #include <sstream>
@@ -53,7 +72,7 @@ namespace Funke::UIEditor {
 	namespace {
 		using namespace Funke::UI;
 
-		// Tab icons as the ImGui editor's EditorWindowIcons::ForWindow picks them; the vector glyph if a PNG is missing.
+		// Tab icons; the vector glyph if a PNG is missing.
 		struct PanelSpec { const char* Key; const char* Title; const char* Icon; Kit::Icon Fallback; bool Closable; };
 		const PanelSpec k_Panels[] = {
 			{ "Entities", "Entities", "ui_entities", Kit::Icons::List, false },
@@ -80,7 +99,21 @@ namespace Funke::UIEditor {
 		}
 		// Edit > Preferences > Text Scale, the editor's text scale steps.
 		constexpr float k_UiScales[] = { .75f, 1.f, 1.25f, 1.5f, 1.75f, 2.f };
+		std::string StartupOption(const char* key) {
+#ifdef _MSC_VER
+			char* value = nullptr;
+			if (_dupenv_s(&value, nullptr, key) != 0 || !value) return {};
+			std::unique_ptr<char, decltype(&std::free)> owned(value, &std::free);
+			return owned.get();
+#else
+			const char* value = std::getenv(key);
+			return value ? value : "";
+#endif
+		}
 		ThemeKind ThemeKindFor(Preferences::Theme theme) {
+			// FUNKE_EDITOR_THEME (Run.ps1 -Theme) replaces the chosen theme for this run without saving it.
+			static const std::string s_Theme = StartupOption("FUNKE_EDITOR_THEME");
+			for (int i = 0; i < 3; ++i) if (s_Theme == k_ThemeNames[i]) return ThemeKind(i);
 			const Preferences::Theme shown = Preferences::Resolve(theme);
 			return shown == Preferences::Theme::Light ? ThemeKind::Light : shown == Preferences::Theme::Liquid ? ThemeKind::Liquid : ThemeKind::Dark;
 		}
@@ -98,6 +131,9 @@ namespace Funke::UIEditor {
 
 			void Initialize(EditorContext& context) override {
 				m_EditorContext = &context;
+				if (context.IsDirty() && !File::Exists(context.EditPath()))
+					ShowStatus("Scene load failed. Opened an unsaved " + context.EditName() + ". See Log for details.", StatusTone::Warning);
+				if (const auto* project = ProjectManager::GetCurrentProject()) m_LaunchRenderBackend = project->ActiveRenderBackend;
 				m_SeenRebuild = ScriptSystem::GetCompletedRebuildCount();
 				Preferences::Load();
 				m_Theme = ThemeKindFor(Preferences::Get().EditorTheme);
@@ -123,6 +159,7 @@ namespace Funke::UIEditor {
 					Panel* panel = m_Panels[spec.Key].get();
 					m_Dock.AddPanel(spec.Key, spec.Title, [panel](WidgetTree& tree, Key content) { panel->Build(tree, content); }, spec.Closable);
 				}
+				RefreshScriptWindows();
 				ApplyDockIcons();
 				m_Dock.AllowBodyDrops = false;
 				m_Dock.Changed = [this] { Invalidate(); };
@@ -133,6 +170,12 @@ namespace Funke::UIEditor {
 				m_Menu.Changed = [this] { Invalidate(); };
 				m_Commands.Changed = [this] { Invalidate(); };
 				m_Toolbar.Changed = [this] { Invalidate(); };
+				m_Status.Clicked = [this](int index) {
+					if (index >= 0 || size_t(-1 - index) >= m_Status.Right.size()) return;
+					const auto tag = m_Status.Right[size_t(-1 - index)].Tag;
+					if (tag == k_ReloadStatus) ShowReloadPrompt();
+					else if (tag == k_HistoryStatus) ShowHistoryDetails();
+				};
 				m_Status.Changed = [this] { Invalidate(); };
 				m_Toast.Changed = [this] { Invalidate(); };
 				m_Context.Changed = [this] { Invalidate(); };
@@ -152,22 +195,58 @@ namespace Funke::UIEditor {
 				SettingsWindows::SetAppearance(WindowAppearance());
 			}
 
-			void OnSceneLoaded() override {
+			void OnSceneLoaded(bool activeChanged = false) override {
 				// Scene actions and pickers can still refer to the previous selection.
 				SettingsWindows::Close(SettingsWindows::Kind::AssetPicker);
-				m_Context.Close();
-				m_Context.Items.clear();
+				// A right-click can activate a different scene and open its menu in the same event.
+				if (!activeChanged) {
+					m_Context.Close();
+					m_Context.Items.clear();
+					for (auto& [key, window] : m_Windows) {
+						window->Menu.Close();
+						window->Menu.Items.clear();
+					}
+				}
 				m_Menu.Close();
 				m_Commands.Close();
-				m_Toast.Dismiss();
+				if (!activeChanged) m_Toast.Dismiss();
+				m_HistoryTitle.clear();
+				m_HistoryDetail.clear();
 				m_PlayAfterCompile = false;
 				m_AutoSaveClock = 0;
-				for (auto& [key, panel] : m_Panels) panel->OnSceneLoaded();
+				for (auto& [key, panel] : m_Panels) {
+					PanelInput::Scope scope(PanelDocument(key));
+					panel->OnSceneLoaded();
+				}
+				BuildMenus();
 				Invalidate();
 			}
 
 			void Update(EditorContext& context, float deltaSeconds) override {
+				if (m_FileTask.valid()) {
+					PollFileWork();
+					// Discard clicks made behind the progress dialog, including in secondary windows.
+					for (auto& [key, window] : m_Windows) {
+						std::array<UI::Event, 64> ignored;
+						while (window->Doc->Poll(ignored) == ignored.size()) {}
+					}
+					SettingsWindows::Update(deltaSeconds, m_Palette, m_UiScale);
+					Flush(context);
+					return;
+				}
+				UpdateSceneProgress(context);
+				if (m_Splash.Update(ProjectManager::GetCurrentProject(), Time::GetDeltaTimeUnscaled())) Invalidate();
 				Document& document = *context.GetDocument();
+				if ((m_ScriptPoll += deltaSeconds) >= 1.f) {
+					m_ScriptPoll = 0;
+					if (RefreshScriptWindows()) { OpenRequestedScripts(); BuildMenus(); Invalidate(); }
+				}
+				if (m_StartupPending && Application::IsStartupLoadComplete() && context.GetEditedScene()) {
+					m_StartupPending = false;
+					RestorePanelWindows();
+					OpenRequestedTools();
+				}
+				RunStartupAutomation();
 				// Icons are made for the pixels they cover: a new DPI makes them again at the new size.
 				if (const float scale = context.GetUIScale(); std::abs(scale - m_IconScale) > .01f) {
 					m_IconScale = scale;
@@ -184,6 +263,7 @@ namespace Funke::UIEditor {
 				}
 				Kit::ReadEngineKeys(m_Keys);
 				SettingsWindows::Update(deltaSeconds, m_Palette, m_UiScale);
+				if (m_FileTask.valid()) { Flush(context); return; }
 				SpriteEditorWindow::Update(deltaSeconds, m_Palette, m_UiScale);
 				BuildWindows::Update(deltaSeconds, m_Palette, m_UiScale);
 				UpdateCompilation();
@@ -192,7 +272,7 @@ namespace Funke::UIEditor {
 					// Let the document activate a focused button or submit a field. Otherwise Enter takes the primary action.
 					if ((m_Keys.WasPressed(Kit::KeyCode::Enter) || m_Keys.WasPressed(Kit::KeyCode::KpEnter))
 						&& !document.Focused()) RunDialogButton(0);
-					else if (m_Keys.WasPressed(Kit::KeyCode::Escape)) RunDialogButton(m_Dialog->Buttons.size() - 1);
+					else if (m_Keys.WasPressed(Kit::KeyCode::Escape)) RunDialogButton(m_Dialog->EscapePrimary ? 0 : m_Dialog->Buttons.size() - 1);
 					m_Keys.Pressed.reset();
 				}
 				else if (!m_Commands.HandleKeys(document, m_Keys)) {
@@ -211,7 +291,8 @@ namespace Funke::UIEditor {
 					}
 				}
 				m_Commands.Update(document, deltaSeconds);
-				for (auto& [key, panel] : m_Panels) panel->Update(document, deltaSeconds);
+				UpdateWindows(deltaSeconds);
+				for (auto& [key, panel] : m_Panels) if (!Detached(key)) panel->Update(document, deltaSeconds);
 				m_Menu.Update(document, deltaSeconds);
 				m_Context.Update(document, deltaSeconds);
 				m_Dock.Update(document, deltaSeconds);
@@ -229,8 +310,250 @@ namespace Funke::UIEditor {
 				else Dispatch(*context.GetDocument(), e);
 			}
 
+			struct PanelWindow {
+				Document* Doc = nullptr;
+				WidgetTree Tree;
+				Kit::ContextMenu Menu{k_ContextFirst};
+				Kit::Keys Keys;
+				bool DockRequested = false;
+				~PanelWindow() { if (Doc) UI::CloseWindow(*Doc); }
+			};
+			std::unordered_map<std::string, std::unique_ptr<PanelWindow>> m_Windows;
+			static constexpr Key k_DockBack = 17;
+
+			PanelWindow* Detached(const std::string& key) const {
+				auto it = m_Windows.find(key);
+				return it == m_Windows.end() ? nullptr : it->second.get();
+			}
+
+			Document* PanelDocument(const std::string& key) const {
+				auto* window = Detached(key);
+				return window ? window->Doc : nullptr;
+			}
+
+			// A tab's remembered neighbour alone cannot reconstruct a collapsed split
+			// (especially when several neighbours are detached together).
+			std::string m_WholeLayout, m_RemainingLayout;
+
+			void TakeTab(const std::string& key) {
+				auto* tab = m_Dock.GetPanel(key);
+				const bool closable = tab->Closable;
+				tab->Closable = true;
+				m_Dock.Close(key);
+				tab->Closable = closable;
+			}
+
+			static std::string LayoutStructure(std::string layout) {
+				// Changing a group's active tab doesn't change its geometry.
+				for (size_t i = 0; (i = layout.find('|', i)) != std::string::npos; ) {
+					const auto end = layout.find(']', ++i);
+					if (end == std::string::npos) break;
+					layout.erase(i, end - i);
+				}
+				return layout;
+			}
+
+			bool LayoutUnchanged() const {
+				return !m_WholeLayout.empty() && LayoutStructure(m_Dock.SaveLayout()) == m_RemainingLayout;
+			}
+
+			bool DetachPanel(const std::string& key, bool maximize) {
+				auto* tab = m_Dock.GetPanel(key);
+				if (!tab || !m_Panels.contains(key) || !UIWindow::IsSupported()) return false;
+				if (Detached(key)) { FocusPanel(key); return true; }
+				if (key == "GameView" && Context().IsPlaying()) {
+					ShowStatus("Stop Play mode before moving the Game View to another window.", StatusTone::Warning);
+					return false;
+				}
+				FinishEdits();
+				const std::string title = tab->Title + " - Funke";
+				UI::WindowOptions options;
+				options.Title = title;
+				options.Owned = false;
+				options.Width = key == "Inspector" || key == "Entities" ? 500 : 960;
+				options.Height = 720;
+				options.Background = m_Palette.Background;
+				auto window = std::make_unique<PanelWindow>();
+				window->Doc = UI::OpenWindow(options);
+				if (!window->Doc || !UI::GetWindow(*window->Doc)) {
+					ShowStatus("Could not open a window for " + tab->Title, StatusTone::Error);
+					return false;
+				}
+				auto* native = UI::GetWindow(*window->Doc);
+				if (maximize && !native->IsMaximized()) native->ToggleMaximize();
+				window->Menu.Changed = [this] { Invalidate(); };
+				window->Menu.Menu().RowHeight = 27;
+				window->Menu.Menu().FontSize = 15;
+				window->Menu.Menu().MenuWidth = 236;
+				if (!m_Dock.IsOpen(key)) m_Dock.Open(key);
+				if (m_Windows.empty()) m_WholeLayout = m_Dock.SaveLayout();
+				else if (!LayoutUnchanged()) m_WholeLayout.clear();
+				TakeTab(key);
+				m_RemainingLayout = LayoutStructure(m_Dock.SaveLayout());
+				m_Windows.emplace(key, std::move(window));
+				native->Focus();
+				Invalidate();
+				return true;
+			}
+
+			void DockPanel(const std::string& key) {
+				auto it = m_Windows.find(key);
+				if (it == m_Windows.end()) return;
+				{
+					PanelInput::Scope scope(it->second->Doc);
+					m_Panels.at(key)->FinishEdits();
+				}
+				m_Windows.erase(it);
+				if (LayoutUnchanged() && m_Dock.LoadLayout(m_WholeLayout)) {
+					for (const auto& [other, window] : m_Windows) TakeTab(other);
+				} else {
+					// Respect intentional rearrangements made in the main window.
+					m_WholeLayout.clear();
+					m_Dock.Open(key);
+				}
+				m_RemainingLayout = LayoutStructure(m_Dock.SaveLayout());
+				if (m_Windows.empty()) m_WholeLayout.clear();
+				Invalidate();
+			}
+
+			// Keep native monitor coordinates separate from dock presets. Reopen on the
+			// closest usable display when a monitor has been unplugged.
+			void SavePanelWindows() const {
+				if (m_EditorContext->GetPaths().Root.empty()) return;
+				const auto path = WindowsFile();
+				std::error_code ec;
+				if (m_Windows.empty() && !std::filesystem::exists(path, ec)) return;
+				std::filesystem::create_directories(path.parent_path(), ec);
+				std::ofstream out(path);
+				for (const auto& [key, window] : m_Windows) if (auto* native = UI::GetWindow(*window->Doc)) {
+					const auto pos = native->GetPosition(), size = native->GetSize();
+					out << std::quoted(key) << ' ' << pos.x << ' ' << pos.y << ' ' << size.x << ' ' << size.y
+						<< ' ' << native->IsMaximized() << '\n';
+				}
+			}
+
+			void RestorePanelWindows() {
+				if (m_EditorContext->GetPaths().Root.empty()) return;
+				std::ifstream in(WindowsFile());
+				std::string key;
+				Vec2Int pos, size;
+				bool maximized;
+				while (in >> std::quoted(key) >> pos.x >> pos.y >> size.x >> size.y >> maximized) {
+					if (!m_Dock.IsOpen(key) || !DetachPanel(key, false)) continue;
+					auto* native = UI::GetWindow(*PanelDocument(key));
+					SDL_Point center{ pos.x, pos.y };
+					SDL_Rect area;
+					if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForPoint(&center), &area) && area.w > 320 && area.h > 240) {
+						size.x = std::clamp(size.x, 320, area.w);
+						size.y = std::clamp(size.y, 200, area.h - 40);
+						pos.x = std::clamp(pos.x, area.x, area.x + area.w - size.x);
+						pos.y = std::clamp(pos.y, area.y + 32, area.y + area.h - size.y);
+						if (!maximized) native->SetSize(size);
+						native->SetPosition(pos);
+					}
+					if (maximized && !native->IsMaximized()) native->ToggleMaximize();
+				}
+			}
+
+			void DockAllPanels() {
+				while (!m_Windows.empty()) {
+					const auto key = m_Windows.begin()->first;
+					DockPanel(key);
+				}
+			}
+
+			void BuildWindow(const std::string& key, PanelWindow& window) {
+				PanelInput::Scope scope(window.Doc);
+				auto& tree = window.Tree;
+				auto& panel = *m_Panels.at(key);
+				window.Doc->SetTheme(m_Palette.ToTheme(), m_Palette.Popup, m_Palette.Shadow);
+				UI::SetScaling(*window.Doc, { UI::ScaleMode::Display, m_UiScale });
+				window.Menu.Apply(m_Palette);
+				tree.Clear();
+				auto root = MakeWidget(k_RootKey, 0, Kind::Column);
+				root.Background = m_Palette.PanelFill();
+				tree.Add(root);
+				auto bar = MakeWidget(k_ChromeKey, k_RootKey, Kind::Row);
+				bar.Height = 38;
+				bar.Padding = 5;
+				bar.AlignY = .5f;
+				tree.Add(bar);
+				tree.Add(MakeLabel(k_TopBarKey, bar.Id, m_Palette.Text, 15), m_Dock.GetPanel(key)->Title);
+				tree.Add(MakeWidget(k_SearchCommandsKey, bar.Id, Kind::Spacer));
+				auto button = MakeWidget(k_DockBack, bar.Id, Kind::Button);
+				button.Width = 108;
+				button.Height = 28;
+				button.FontSize = 14;
+				button.Radius = 5;
+				button.Background = m_Palette.Surface;
+				button.Foreground = m_Palette.Text;
+				tree.Add(button, "Dock back");
+				tree.Add(MakeWidget(k_DockHostKey, k_RootKey, Kind::Stack));
+				panel.Build(tree, k_DockHostKey);
+				auto overlay = MakeWidget(k_OverlayKey, 0, Kind::Stack);
+				overlay.ZIndex = 5000;
+				overlay.Options = Headless;
+				tree.Add(overlay);
+				panel.BuildPopup(tree, k_OverlayKey);
+				window.Menu.BuildPopup(tree, k_OverlayKey);
+				Kit::Liquefy(tree, m_Palette);
+				Preferences::ApplyEditorFont(tree);
+				if (!tree.Submit(*window.Doc)) FNK_CORE_ERROR_TAG("UIEditor", "Detached {} tree was refused", key);
+				panel.AfterRebuild();
+			}
+
+			void UpdateWindows(float dt) {
+				std::vector<std::string> dock;
+				std::string shortcutTarget;
+				for (auto& [key, owner] : m_Windows) {
+					auto& window = *owner;
+					auto& doc = *window.Doc;
+					PanelInput::Scope scope(&doc);
+					auto* native = UI::GetWindow(doc);
+					if (!native || native->TakeCloseRequest() || window.DockRequested) { dock.push_back(key); continue; }
+					auto& panel = *m_Panels.at(key);
+					Kit::ReadEngineKeys(window.Keys, doc);
+					if (native->IsFocused() && !m_Dialog && !m_FileTask.valid()) {
+						if (window.Menu.IsOpen()) window.Menu.HandleKeys(doc, window.Keys);
+						else {
+							panel.HandleKeys(doc, window.Keys);
+							shortcutTarget = key;
+						}
+					}
+					std::array<UI::Event, 64> events;
+					while (const size_t count = doc.Poll(events)) {
+						for (size_t i = 0; i < count && !m_Dialog && !m_FileTask.valid(); ++i) {
+							const auto& event = events[i];
+							if (event.Id == k_DockBack && event.Type == UI::EventType::Click) window.DockRequested = true;
+							else if (event.Type == UI::EventType::ContextMenu) ContextMenuAt(doc, event.X, event.Y);
+							else Dispatch(doc, event);
+						}
+					}
+					if (window.DockRequested) { dock.push_back(key); continue; }
+					if (!m_FileTask.valid()) {
+						panel.Update(doc, dt);
+						window.Menu.Update(doc, dt);
+					}
+				}
+				for (const auto& key : dock) DockPanel(key);
+				// A shortcut may close a window or change the layout.
+				if (!m_Dialog && !m_FileTask.valid()) if (auto* focused = Detached(shortcutTarget)) {
+					PanelInput::Scope scope(focused->Doc);
+					m_Shortcuts.Update(*focused->Doc, focused->Keys);
+				}
+			}
+
 			bool Dispatch(Document& document, const UI::Event& e) {
 				if (m_Dialog) return HandleDialogEvent(document, e);
+				if (PanelInput::Document) {
+					for (auto& [key, window] : m_Windows) if (window->Doc == &document) {
+						if (window->Menu.HandleEvent(document, e)) return true;
+						if (e.Type == UI::EventType::Focus || e.Type == UI::EventType::PointerDown || e.Type == UI::EventType::Click)
+							Context().UseAssetHistory(key == "Project" || (key == "Inspector" && !Context().SelectedAsset().empty()));
+						return m_Panels.at(key)->HandleEvent(document, e);
+					}
+					return false;
+				}
 				if (m_Commands.HandleEvent(document, e)) return true;
 				if (m_Context.HandleEvent(document, e) || m_Menu.HandleEvent(document, e) || m_Toolbar.HandleEvent(document, e)
 					|| m_Status.HandleEvent(document, e))
@@ -238,7 +561,7 @@ namespace Funke::UIEditor {
 				// Menus, the command search and snackbars retain the last editing context.
 				if (e.Type == UI::EventType::PointerDown || e.Type == UI::EventType::Click || e.Type == UI::EventType::ContextMenu
 					|| e.Type == UI::EventType::Focus) {
-					const bool inspector = (e.Id >= k_GridFirst && e.Id < k_GridFirst + Kit::PropertyGrid::k_Range)
+					const bool inspector = (e.Id >= k_GridFirst && e.Id < k_GridFirst + Kit::PropertyGrid::k_LargeRange)
 						|| (e.Id >= k_InspectorFirst && e.Id < k_GameViewFirst);
 					if (inspector) Context().UseAssetHistory(!Context().SelectedAsset().empty());
 					else if ((e.Id >= k_AssetsFirst && e.Id < k_AssetsFirst + Kit::AssetGrid::k_Range)
@@ -252,6 +575,24 @@ namespace Funke::UIEditor {
 				if (e.Id == k_SearchCommandsKey) {
 					if (e.Type == UI::EventType::Click) OpenCommandSearch();
 					return true;
+				}
+				// The dock restores the original tab on cancellation. A release outside the
+				// main window can then move that tab into an independent desktop window.
+				if (e.Type == UI::EventType::DragCancel && !m_Dock.DraggedPanel().empty()
+					&& Funke::Input::GetMouseUp(MouseButton::Left) && !Funke::Input::GetKeyDown(KeyCode::Esc)) {
+					const auto key = m_Dock.DraggedPanel();
+					const bool handled = m_Dock.HandleEvent(document, e);
+					auto* main = Application::GetWindow()->GetNativeWindow();
+					float x = 0, y = 0;
+					SDL_GetGlobalMouseState(&x, &y);
+					SDL_Rect area;
+					SDL_Point point{ int(x), int(y) };
+					if (SDL_GetWindowPosition(main, &area.x, &area.y) && SDL_GetWindowSize(main, &area.w, &area.h)
+						&& !SDL_PointInRect(&point, &area) && DetachPanel(key, false)) {
+						auto* window = UI::GetWindow(*PanelDocument(key));
+						window->SetPosition({ point.x - 50, point.y });
+					}
+					return handled;
 				}
 				return m_Dock.HandleEvent(document, e);
 			}
@@ -274,11 +615,19 @@ namespace Funke::UIEditor {
 						});
 					}
 					if (!items.empty()) items.push_back(Kit::MenuItem::Sep());
+					if (UIWindow::IsSupported()) items.emplace_back("Open in New Window", [this, key] { DetachPanel(key, false); });
 					if (m_Dock.IsFloating(key)) items.emplace_back("Dock", [this, key] { m_Dock.Dock(key); Invalidate(); }).Glyph = Icon("ui_layout", k_MenuIcon, Kit::Icons::Layout);
 					else items.emplace_back("Float", [this, key, x = e.X, y = e.Y] { m_Dock.Float(key, std::max(0.f, x - 60), y, 640, 420); Invalidate(); })
 						.Glyph = Icon("launch_standalone", k_MenuIcon, Kit::Icons::External);
 					items.emplace_back("Reset Layout", [this] { ResetLayout(); ShowStatus("Layout reset"); }).Glyph = Icon("reset", k_MenuIcon, Kit::Icons::Refresh);
 					OpenContextMenu(std::move(items), e.X, e.Y);
+					return true;
+				}
+				for (const auto& script : m_Scripts) {
+					const auto key = "ScriptWindow_" + script.Type;
+					if (e.Id != m_Dock.PartKey("t:" + key)) continue;
+					OpenContextMenu({ { "Open in New Window", [this, key] { DetachPanel(key, false); } },
+						{ "Close Tab", [this, key] { m_Dock.Close(key); } } }, e.X, e.Y);
 					return true;
 				}
 				return false;
@@ -306,6 +655,9 @@ namespace Funke::UIEditor {
 				Rect bounds;
 				const bool visible = context.IsPlaying() && IsPanelShown("GameView") && document.GetBounds(image, bounds);
 				const float scale = context.GetUIScale();
+				const bool wasFocused = m_GameFocused;
+				const bool clicked = visible && Funke::Input::GetMouseDown(MouseButton::Left)
+					&& (document.Hovered() == image || document.IsPressed(image));
 				if (!visible) m_GameFocused = false;
 				else if (!m_GameVisible) m_GameFocused = true;
 				else if (Funke::Input::GetMouseDown(MouseButton::Left) || Funke::Input::GetMouseDown(MouseButton::Right)
@@ -316,9 +668,29 @@ namespace Funke::UIEditor {
 				m_GameVisible = visible;
 				const bool blocked = m_Dialog || m_Commands.IsOpen() || m_Context.IsOpen() || m_Menu.IsOpen()
 					|| document.FocusedField() || (!Application::GetWindow()->IsFocused() && !RunAutomation::IsActive());
-				ApplicationEditorAccess::SetGameInputEnabled(m_GameFocused && !blocked);
-				if (visible) Window::SetUIRegion(int(std::lround(bounds.X * scale)), int(std::lround(bounds.Y * scale)),
+				auto* window = Application::GetWindow();
+				if (!context.IsPlaying() && window->GetCursorMode()) window->SetCursorMode(0);
+				const int mode = window->GetCursorMode();
+				if (!context.IsPlaying() || clicked || (m_GameFocused && (!wasFocused || (mode && !m_LastCursorMode))))
+					m_CursorReleased = false;
+				else if (mode && m_GameFocused && Funke::Input::GetKeyDown(KeyCode::Esc)) m_CursorReleased = true;
+				m_LastCursorMode = mode;
+				const bool gameInput = m_GameFocused && !blocked && !m_CursorReleased;
+				ApplicationEditorAccess::SetGameInputEnabled(gameInput);
+				if (visible && context.SurfaceWidth > 0) {
+					const Vec2 size = Window::ToViewportLocalPosition({ 1, 1 });
+					const float sx = context.SurfaceWidth / std::max(1.f, bounds.Width * scale);
+					const float sy = context.SurfaceHeight / std::max(1.f, bounds.Height * scale);
+					Window::SetUIRegion(int(std::lround(bounds.X * scale * sx)), int(std::lround(bounds.Y * scale * sy)),
+						context.SurfaceWidth, context.SurfaceHeight, { size.x * sx, size.y * sy });
+				}
+				else if (visible) Window::SetUIRegion(int(std::lround(bounds.X * scale)), int(std::lround(bounds.Y * scale)),
 					int(std::lround(bounds.Width * scale)), int(std::lround(bounds.Height * scale)), Window::ToViewportLocalPosition({ 1, 1 }));
+				// Relative mode parks the mouse at the center of the published game surface.
+				window->SetCursorModeSuspended(!gameInput);
+				const bool custom = visible && !blocked && !m_CursorReleased
+					&& (m_GameFocused || document.Hovered() == image) && window->HasGameCursor();
+				window->SetGameCursorEnabled(custom);
 			}
 
 			void AfterEvents(EditorContext& context) override {
@@ -332,9 +704,15 @@ namespace Funke::UIEditor {
 			}
 
 			void Shutdown(EditorContext&) override {
+				while (m_FileTask.valid()) { m_FileTask.wait(); PollFileWork(); }
+				SavePanelWindows();
+				DockAllPanels();
 				if (SceneExtensions::Editor().Host == this) SceneExtensions::Editor() = {};
 				SaveLayoutIfChanged();
 				Preferences::Flush();
+				DevConsole::Unregister("editor.undo");
+				DevConsole::Unregister("editor.redo");
+				DevConsole::Unregister("editor.pick");
 				DevConsole::Unregister("uied");
 				SpriteEditorWindow::Shutdown();
 				SettingsWindows::Shutdown();
@@ -362,19 +740,36 @@ namespace Funke::UIEditor {
 
 			void OpenContextMenu(std::vector<Kit::MenuItem> items, float x, float y) override {
 				m_Menu.Close();
+				if (PanelInput::Document) {
+					for (auto& [key, window] : m_Windows) if (window->Doc == PanelInput::Document) {
+						window->Menu.Items = std::move(items);
+						window->Menu.Open(std::max(0.f, x - 2), std::max(0.f, y - 2));
+						Invalidate();
+						return;
+					}
+				}
 				m_Context.Items = std::move(items);
 				// A unit inside the pointer: the press that opened the menu lands on the menu, not on its outside catcher.
 				m_Context.Open(std::max(0.f, x - 2), std::max(0.f, y - 2));
 				Invalidate();
 			}
 
-			void FocusPanel(const std::string& key) override { m_Dock.Open(key); Invalidate(); }
+			void FocusPanel(const std::string& key) override {
+				if (auto* window = Detached(key)) {
+					if (auto* native = UI::GetWindow(*window->Doc)) native->Focus();
+				} else m_Dock.Open(key);
+				Invalidate();
+			}
 
 			bool IsPanelShown(const std::string& key) const override {
-				return m_Dock.IsOpen(key) && m_Dock.PartKey("p:" + key) != 0 && m_Built.contains(key);
+				return Detached(key) || (m_Dock.IsOpen(key) && m_Dock.PartKey("p:" + key) != 0 && m_Built.contains(key));
 			}
 
 			void RequestSceneLoad(const std::string& sceneName) override {
+				if (Context().MultipleScenes() && SceneManager::IsSceneLoaded(sceneName) && Context().GetPaths().SceneName != sceneName) {
+					Run("scene.activate " + sceneName);
+					return;
+				}
 				const bool reload = sceneName == Context().GetPaths().SceneName;
 				ConfirmDiscard(reload ? "reloading from disk" : "opening " + sceneName, [this, sceneName] {
 					m_EditorContext->RequestSceneLoad(sceneName);
@@ -393,13 +788,14 @@ namespace Funke::UIEditor {
 				ShowDialog(std::move(dialog));
 			}
 
-			void AskText(std::string title, std::string message, std::string text, std::function<void(const std::string&)> done) override {
+			void AskText(std::string title, std::string message, std::string text, std::function<void(const std::string&)> done, bool multiline = false) override {
 				DialogSpec dialog;
 				dialog.Title = std::move(title);
 				dialog.Message = std::move(message);
 				dialog.Field = true;
 				dialog.FieldText = std::move(text);
-				dialog.Buttons.push_back({ "OK", [this, done] { if (done) done(m_DialogText); } });
+				dialog.Multiline = multiline;
+				dialog.Buttons.push_back({ multiline ? "Apply" : "OK", [this, done] { if (done) done(m_DialogText); } });
 				dialog.Buttons.push_back({ "Cancel", {} });
 				ShowDialog(std::move(dialog));
 			}
@@ -438,6 +834,10 @@ namespace Funke::UIEditor {
 				m_Context.BuildPopup(m_Tree, k_OverlayKey);
 				m_Commands.BuildPopup(m_Tree, k_OverlayKey);
 				BuildDialog(m_Tree);
+				if (const auto* project = ProjectManager::GetCurrentProject(); project && m_Splash.IsActive()) {
+					Rect window;
+					if (document.GetBounds(k_RootKey, window)) m_Splash.Build(m_Tree, k_SplashFirst, k_OverlayKey, window.Width, window.Height, *project);
+				}
 				// Liquid: every control and selection pill turns to Funke.UI's liquid glass (no-op on Dark and Light).
 				Kit::Liquefy(m_Tree, m_Palette);
 				Preferences::ApplyEditorFont(m_Tree);
@@ -445,11 +845,12 @@ namespace Funke::UIEditor {
 				m_Toast.Update(document, 0);
 				// Which panels' content exists in this build (only a group's shown tab is built).
 				m_Built.clear();
-				for (const PanelSpec& spec : k_Panels) {
+				for (const auto& [name, panel] : m_Panels) {
 					Widget widget;
-					if (const Key key = m_Dock.PartKey(std::string("p:") + spec.Key); key && document.GetWidget(key, widget)) m_Built.insert(spec.Key);
+					if (const Key key = m_Dock.PartKey("p:" + name); key && document.GetWidget(key, widget)) m_Built.insert(name);
 				}
-				for (auto& [key, panel] : m_Panels) panel->AfterRebuild();
+				for (auto& [key, panel] : m_Panels) if (!Detached(key)) panel->AfterRebuild();
+				for (auto& [key, window] : m_Windows) BuildWindow(key, *window);
 				// The upper docking target can cross the snackbar even with both view toolbars clear.
 				if (m_Toast.Visible() && !m_Dock.DraggedPanel().empty()) {
 					Rect target, bar;
@@ -464,6 +865,7 @@ namespace Funke::UIEditor {
 
 			void ApplyPalette(const Kit::Palette& palette) {
 				m_Palette = palette;
+				PackageInspector::ApplyPalette(palette);
 				m_EditorContext->GetDocument()->SetTheme(palette.ToTheme(), palette.Popup, palette.Shadow);
 				m_Menu.Apply(palette);
 				m_Commands.Apply(palette);
@@ -478,8 +880,6 @@ namespace Funke::UIEditor {
 				m_Toast.Apply(palette);
 				m_Context.Apply(palette);
 				m_Dock.Apply(palette);
-				// Tab bars share their window's color, as in the editor: one sheet per docked window.
-				if (!palette.IsGlass()) m_Dock.TabBarColor = palette.Panel;
 				for (auto& [key, panel] : m_Panels) panel->Apply(palette);
 				Invalidate();
 			}
@@ -490,9 +890,23 @@ namespace Funke::UIEditor {
 			}
 
 			bool Run(std::string_view command) {
-				if (command.starts_with("entity.")) FinishEdits();
+				if (m_FileTask.valid() || PackageInspector::Active()) return false;
+				if (Context().SceneOpenId()) {
+					if (command == "scene.cancel" || command == "dialog 0") {
+						SceneManager::CancelSceneLoad(Context().SceneOpenId());
+						return true;
+					}
+					return false;
+				}
+				if (command.starts_with("entity.")) {
+					if (Preview.Active()) return true; // The scene tree is hidden.
+					FinishEdits();
+				}
 				if (RunShellCommand(command)) { Invalidate(); return true; }
-				for (auto& [key, panel] : m_Panels) if (panel->RunCommand(command)) { Invalidate(); return true; }
+				for (auto& [key, panel] : m_Panels) {
+					PanelInput::Scope scope(PanelDocument(key));
+					if (panel->RunCommand(command)) { Invalidate(); return true; }
+				}
 				return false;
 			}
 
@@ -505,23 +919,132 @@ namespace Funke::UIEditor {
 
 			// ---- menus ----
 
+			bool m_StartupPending = true;
+			std::vector<std::string> m_StartupScripts;
+
+			// Scripted runs (Run.ps1 -Play, -StopAfter, -ReloadAfter): once each, also across the reload they ask for.
+			void RunStartupAutomation() {
+				static bool s_Play = StartupOption("FUNKE_EDITOR_AUTOPLAY") == "1";
+				static double s_StopAfter = std::atof(StartupOption("FUNKE_EDITOR_AUTOSTOP").c_str());
+				static const std::string s_Reload = StartupOption("FUNKE_EDITOR_AUTORELOAD");
+				static double s_ReloadAfter = std::atof(s_Reload.c_str());
+				if (m_StartupPending) return;
+				const double seconds = Time::GetDeltaTimeUnscaled();
+				if (s_Play) {
+					s_Play = false;
+					if (!Context().IsPlaying()) TogglePlay();
+				}
+				if (s_StopAfter > 0 && Context().IsPlaying() && (s_StopAfter -= seconds) <= 0) TogglePlay();
+				if (s_ReloadAfter > 0 && (s_ReloadAfter -= seconds) <= 0) {
+					// "<seconds>:<module>" removes that engine module first.
+					if (const auto separator = s_Reload.find(':'); separator != s_Reload.npos)
+						if (FunkeProject* project = ProjectManager::GetCurrentProject())
+							FNK_INFO_TAG("UIEditor", "Autoreload: {}", FunkePackageInstaller::DisableModule(*project, s_Reload.substr(separator + 1)).Message);
+					ReloadApp();
+				}
+			}
+
+			void OpenRequestedTools() {
+				if (const auto view = StartupOption("FUNKE_EDITOR_FOCUS_VIEW"); view == "editor") FocusPanel("EditorView");
+				else if (view == "game") FocusPanel("GameView");
+				if (const auto mode = StartupOption("FUNKE_EDITOR_DRAW_MODE"); mode == "triangle" || mode == "mixed") Run("view.draw " + mode);
+				if (const auto name = StartupOption("FUNKE_EDITOR_SELECT"); !name.empty()) {
+					auto* scene = Context().GetEditedScene();
+					for (const EntityHandle entity : scene->GetRegistry().view<EntityHandle>()) {
+						if (Context().IsEditorOnly(entity) || EntityName(*scene, entity) != name) continue;
+						Context().Select(entity);
+						Run("view.frame");
+						break;
+					}
+				}
+				const auto open = StartupOption("FUNKE_EDITOR_OPEN");
+				std::string_view list(open);
+				while (!list.empty()) {
+					const auto comma = list.find(',');
+					const auto part = list.substr(0, comma);
+					list = comma == list.npos ? std::string_view{} : list.substr(comma + 1);
+					if (part.starts_with("script:")) m_StartupScripts.push_back("ScriptWindow_" + std::string(part.substr(7)));
+					else if (part == "animation") FocusPanel("Animation");
+					else if (part == "animator") FocusPanel("Animator");
+					else if (part == "profiler") FocusPanel("Profiler");
+					else if (part == "gamestats") {
+						bool on = false;
+						if (m_Panels.at("GameView")->QueryFlag("game.stats", on) && !on) Run("game.stats");
+					} else if (part == "build" || part == "buildprofiles" || part == "packages"
+						|| part == "preferences" || part == "projectsettings") Run("window." + std::string(part));
+					else if (part.starts_with("projectsettings:")) {
+						Run("window.projectsettings");
+						Run("settings.category " + std::string(part.substr(16)));
+					} else if (part.starts_with("settingssearch:")) {
+						Run("window.projectsettings");
+						Run("settings.search " + std::string(part.substr(15)));
+					}
+				}
+				OpenRequestedScripts();
+			}
+
+			void OpenRequestedScripts() {
+				std::erase_if(m_StartupScripts, [this](const std::string& id) {
+					if (!m_Panels.contains(id)) return false;
+					FocusPanel(id);
+					return true;
+				});
+			}
+
+			std::vector<ScriptWindowType> m_Scripts;
+			std::string m_ScriptJson;
+			float m_ScriptPoll = 0;
+			Key m_NextScriptKey = Key(1) << 40;
+
+			bool RefreshScriptWindows() {
+				const auto json = ScriptEngine::GetEditorWindowTypes();
+				if (json == m_ScriptJson) return false;
+				m_ScriptJson = json;
+				m_Scripts = ParseScriptWindowTypes(json);
+				std::erase_if(m_Scripts, [](const ScriptWindowType& script) {
+					return script.Type.find_first_of("[]|(),:;") != std::string::npos;
+				});
+				for (const auto& script : m_Scripts) {
+					const auto id = "ScriptWindow_" + script.Type;
+					if (m_Panels.contains(id)) {
+						if (auto* tab = m_Dock.GetPanel(id)) tab->Title = script.Title;
+						continue;
+					}
+					auto panel = std::make_unique<ScriptWindowPanel>(*this, m_NextScriptKey, script, id,
+						[this, id] { return Detached(id) || m_Dock.IsOpen(id); },
+						[this, id] {
+							auto* doc = PanelDocument(id);
+							return !m_Dialog && (doc ? UI::GetWindow(*doc)->IsFocused() : m_Dock.ActivePanel() == id);
+						});
+					m_NextScriptKey += Kit::PropertyGrid::k_Range;
+					panel->Apply(m_Palette);
+					m_Dock.AddPanel(id, script.Title, [view = panel.get()](WidgetTree& tree, Key content) { view->Build(tree, content); }, true);
+					m_Panels.emplace(id, std::move(panel));
+				}
+				return true;
+			}
+
 			void BuildMenus() {
 				m_Menu.Menus.clear();
-				// The editor's brand mark at the left of the menu bar, as in the ImGui editor.
+				// The editor's brand mark at the left of the menu bar.
 				m_Menu.Logo = Icon("funke_brand", m_Menu.LogoSize);
 				const bool playing = Context().IsPlaying();
-				// The editor's own menus (ImGuiEditorLayerCommands.cpp: RenderCommandMenus), in its order with its icons.
+				// The menus, left to right.
 				// Entries for windows this shell does not have yet stay visible but disabled.
 				Kit::MenuItem& app = m_Menu.Menus.emplace_back("Application");
-				Kit::MenuItem& save = app.Add({ Context().IsEditingPrefab() ? "Save Prefab" : "Save Scene", [this] { SaveScene(); }, "Ctrl+S" });
+				Kit::MenuItem& save = app.Add({ Context().IsEditingPrefab() ? "Save Prefab" : "Save Scene", [this] { SaveScene(); }, Context().MultipleScenes() ? "" : "Ctrl+S" });
 				save.Glyph = Icon("save", k_MenuIcon, Kit::Icons::Save);
 				save.Enabled = !playing;
-				if (Context().IsEditingPrefab())
+				if (Context().MultipleScenes()) app.Add({ "Save All Scenes", [this] { SaveAllScenes(); }, "Ctrl+S" }).Enabled = !playing;
+				app.Add({ "Recover Unsaved Changes", [this] { ShowRecovery(); } }).Enabled = !playing && !Context().IsEditingPrefab();
+				if (Preview.Active())
+					app.Add({ Context().IsEditingPrefab() ? "Back to Prefab" : "Back to Scene", [this] { Run("view.back"); } }).Glyph = Icon("arrow_left", k_MenuIcon, Kit::Icons::ChevronLeft);
+				else if (Context().IsEditingPrefab())
 					app.Add({ "Back to Scene", [this] { Run("prefab.close"); } }).Glyph = Icon("arrow_left", k_MenuIcon, Kit::Icons::ChevronLeft);
 				auto& quit = app.Add({ "Quit", [] { Application::RequestQuit(); } });
 				quit.Glyph = Icon("ui_quit", k_MenuIcon);
 				quit.Tooltip = "Closing the editor clears undo and redo history, even after saving.";
-				Kit::MenuItem& reload = app.Add({ "Reload App", [this] { ReloadApp(); } });
+				Kit::MenuItem& reload = app.Add({ EditorRestart::HasPending() ? "Reload App (pending)" : "Reload App", [this] { ReloadApp(); } });
 				reload.Glyph = Icon("reset", k_MenuIcon, Kit::Icons::Refresh);
 				reload.Tooltip = "Reload the editor and clear undo and redo history.";
 
@@ -562,15 +1085,18 @@ namespace Funke::UIEditor {
 				};
 				// Edit > View: the views' toolbar options, as the editor's Editor View and Game View settings.
 				heading(view, "Editor View");
+				view.Add({ "Editor View Settings", [this] { Run("view.settings"); } });
 				flag(view, "Grid and Axes", "view.grid");
 				flag(view, "Gizmos", "view.gizmos");
 				flag(view, "Grid Snap", "view.snap");
 				flag(view, "Local Axes", "view.local");
 				view.Add(Kit::MenuItem::Sep());
 				heading(view, "Game View");
+				view.Add({ "Game View Settings", [this] { Run("game.settings"); } });
 				flag(view, "VSync", "game.vsync");
 				flag(view, "Stats", "game.stats");
 				flag(view, "Logs", "game.logs");
+				flag(view, "Edit UI", "game.editui");
 				Kit::MenuItem& layout = edit.Add({ "Layout" });
 				layout.Glyph = Icon("ui_layout", k_MenuIcon, Kit::Icons::Layout);
 				layout.Add({ "Default", [this] { ResetLayout(); ShowStatus("Layout reset"); } }).Glyph = Icon("ui_layout", k_MenuIcon, Kit::Icons::Layout);
@@ -630,12 +1156,23 @@ namespace Funke::UIEditor {
 				tools.Add({ "Recompile Scripts", [this] { Run("scripts.compile"); } }).Glyph = Icon("reset", k_MenuIcon);
 				tools.Add({ "Profiler", [this] { Run("window.profiler"); }, "Ctrl+F6" }).Glyph = Icon("ui_profiler", k_MenuIcon);
 				tools.Add({ "Sprite Editor", [this] { Run("window.sprite"); } }).Glyph = Icon("image", k_MenuIcon, Kit::Icons::File);
+				for (const auto& script : m_Scripts) {
+					auto* parent = &tools;
+					const auto path = SplitMenuPath(script.Menu);
+					for (size_t i = 0; i + 1 < path.size(); ++i) {
+						auto& children = parent->Items;
+						auto found = std::find_if(children.begin(), children.end(), [&](const auto& item) { return item.Text == path[i] && !item.Items.empty(); });
+						parent = found == children.end() ? &parent->Add({ path[i] }) : &*found;
+					}
+					const auto id = "ScriptWindow_" + script.Type;
+					parent->Add({ path.empty() ? script.Title : path.back(), [this, id] { FocusPanel(id); } });
+				}
 				auto& strings = tools.Add({ "String Tables", [this] { Run("window.strings"); } });
 				strings.Glyph = Icon("translate", k_MenuIcon);
 				strings.Enabled = ProjectManager::GetCurrentProject() != nullptr;
 				Kit::MenuItem& animation = tools.Add({ "Animation", [this] {
 					if (m_Dock.IsOpen("Animation")) m_Dock.Close("Animation");
-					else m_Dock.Open("Animation");
+					else FocusPanel("Animation");
 					Invalidate();
 				} });
 				animation.Glyph = Icon("ui_animation", k_MenuIcon, Kit::Icons::Rotate);
@@ -643,7 +1180,7 @@ namespace Funke::UIEditor {
 				animation.Tag = k_PanelTag + 5;
 				Kit::MenuItem& animator = tools.Add({ "Animator", [this] {
 					if (m_Dock.IsOpen("Animator")) m_Dock.Close("Animator");
-					else m_Dock.Open("Animator");
+					else FocusPanel("Animator");
 					Invalidate();
 				} });
 				animator.Glyph = Icon("ui_animator", k_MenuIcon, Kit::Icons::Layout);
@@ -716,24 +1253,39 @@ namespace Funke::UIEditor {
 				}
 				// Auto-save: the edited scene, while not playing, once it has unsaved changes and the interval passed.
 				EditorContext& context = Context();
-				if (context.IsEditingPrefab()) {
-					if (!prefs.AutoSavePrefabs || !context.IsDirty() || m_Dialog || context.GetDocument()->FocusedField()
-						|| Funke::Input::GetMouse(MouseButton::Left)) { m_AutoSaveClock = 0; return; }
-					if ((m_AutoSaveClock += dt) < .35f) return;
-					m_AutoSaveClock = 0;
-					std::string error;
-					if (!context.SaveScene(&error)) {
-						m_AutoSaveClock = -4;
-						ShowStatus("Prefab auto-save failed: " + error, StatusTone::Warning);
+				if (m_CheckRecovery && !m_Dialog && !BuildWindows::IsBuilding() && !context.IsPlaying()) {
+					m_CheckRecovery = false;
+					ShowRecovery(true);
+				}
+				if (HistoryBlocked() || m_Dialog || context.GetDocument()->FocusedField() || context.GetDocument()->GetDrag().Source
+					|| Funke::Input::GetMouse(MouseButton::Left)) { m_AutoSaveClock = 0; return; }
+				if ((m_ScenePoll += dt) >= .5f) {
+					m_ScenePoll = 0;
+					CheckProjectChange();
+					if (!SettingsWindows::ChangingPackages()) {
+						const bool pending = EditorRestart::HasPending();
+						ProjectSettingsReload::SyncRestartReasons(m_LaunchRenderBackend);
+						if (pending != EditorRestart::HasPending()) { BuildMenus(); Invalidate(); }
+						if (EditorRestart::ConsumePromptRequest()) ShowReloadPrompt();
 					}
+					if (m_Dialog) return;
+					context.RefreshExternalPrefabs();
+					if (CheckSceneChange()) return;
+				}
+				const bool prefab = context.IsEditingPrefab();
+				if (context.AutoSavePaused() || !(prefab ? prefs.AutoSavePrefabs : prefs.AutoSaveScenes) || !(prefab ? context.IsDirty() : context.HasUnsavedScenes())) {
+					m_AutoSaveClock = 0;
 					return;
 				}
-				if (!prefs.AutoSaveScenes || context.IsPlaying() || !context.IsDirty() || m_Dialog) { m_AutoSaveClock = 0; return; }
-				if ((m_AutoSaveClock += dt) < prefs.AutoSaveIntervalSeconds) return;
+				if ((m_AutoSaveClock += dt) < (prefab ? .35f : prefs.AutoSaveIntervalSeconds)) return;
 				m_AutoSaveClock = 0;
+				if (CheckSceneChange()) return;
 				std::string error;
-				if (context.SaveScene(&error)) ShowStatus("Auto-saved the scene");
-				else ShowStatus("Auto-save failed: " + error, StatusTone::Warning);
+				if (!(prefab ? context.SaveScene(&error) : context.SaveAll(&error))) {
+					m_AutoSaveClock = -4;
+					ShowStatus("Auto-save failed: " + error, StatusTone::Warning);
+				}
+				else if (!prefab) ShowStatus(context.MultipleScenes() ? "Auto-saved open scenes" : "Auto-saved the scene");
 			}
 
 			// Editor density: the kit's sizes are made for game canvases, so the shell's chrome uses the tighter rows,
@@ -774,7 +1326,7 @@ namespace Funke::UIEditor {
 						}
 						else if (item.Tag >= k_ScaleTag) item.Checked = item.Tag - k_ScaleTag == uint64_t(std::lround(m_UiScale * 100));
 						else if (item.Tag >= k_ThemeTag) item.Checked = item.Tag - k_ThemeTag == uint64_t(Preferences::Get().EditorTheme);
-						else if (item.Tag >= k_PanelTag) item.Checked = m_Dock.IsOpen(k_Panels[item.Tag - k_PanelTag].Key);
+						else if (item.Tag >= k_PanelTag) item.Checked = Detached(k_Panels[item.Tag - k_PanelTag].Key) || m_Dock.IsOpen(k_Panels[item.Tag - k_PanelTag].Key);
 						self(self, item.Items);
 					}
 				};
@@ -784,7 +1336,7 @@ namespace Funke::UIEditor {
 			// The command a View flag item runs, from its text.
 			static std::string_view FlagOf(const Kit::MenuItem& item) {
 				static const std::pair<std::string_view, std::string_view> k_Flags[] = { { "Grid and Axes", "view.grid" }, { "Gizmos", "view.gizmos" },
-					{ "Grid Snap", "view.snap" }, { "Local Axes", "view.local" }, { "VSync", "game.vsync" }, { "Stats", "game.stats" }, { "Logs", "game.logs" } };
+					{ "Grid Snap", "view.snap" }, { "Local Axes", "view.local" }, { "VSync", "game.vsync" }, { "Stats", "game.stats" }, { "Logs", "game.logs" }, { "Edit UI", "game.editui" } };
 				for (const auto& [text, command] : k_Flags) if (item.Text == text) return command;
 				return {};
 			}
@@ -809,7 +1361,9 @@ namespace Funke::UIEditor {
 					auto& item = commands.emplace_back(title, [this, command] { Run(command); }, shortcut);
 					item.Enabled = enabled;
 				};
-				add(Context().IsEditingPrefab() ? "Save Prefab" : "Save Scene", "scene.save", "Ctrl+S", !playing && Context().GetEditedScene());
+				add(Context().IsEditingPrefab() ? "Save Prefab" : "Save Scene", "scene.save", Context().MultipleScenes() ? "" : "Ctrl+S", !playing && Context().GetEditedScene());
+				if (Context().MultipleScenes()) add("Save All Scenes", "scene.saveall", "Ctrl+S", !playing);
+				add("Recover Unsaved Changes", "scene.recover", "", !playing && !Context().IsEditingPrefab());
 				add(playing ? "Exit Play Mode" : "Enter Play Mode", playing ? "stop" : "play", "Ctrl+P");
 				add("Undo", "undo", "Ctrl+Z", !HistoryBlocked() && !Context().UndoLabel().empty());
 				commands.back().Tooltip = HistoryTip(false);
@@ -821,6 +1375,8 @@ namespace Funke::UIEditor {
 				add("Package Manager", "window.packages", "", m_HasProjectSettings);
 				add("Preferences", "window.preferences", "", UIWindow::IsSupported());
 				add("Recompile Scripts", "scripts.compile");
+				for (const auto& script : m_Scripts)
+					commands.emplace_back(script.Menu, [this, id = "ScriptWindow_" + script.Type] { FocusPanel(id); });
 				add("Sprite Editor", "window.sprite", "", UIWindow::IsSupported());
 				add("String Tables", "window.strings", "", ProjectManager::GetCurrentProject() != nullptr);
 				add("Toggle Profiler", "window.profiler", "Ctrl+F6");
@@ -841,14 +1397,18 @@ namespace Funke::UIEditor {
 				add("Toggle Grid Snap", "view.snap");
 				add("Toggle Grid and Axes", "view.grid");
 				add("Toggle Local Axes", "view.local");
+				add("Editor View Settings", "view.settings");
+				add("Editor View Rendering", "view.rendering");
 				add("Reset Editor View Toolbar", "view.toolbar.reset");
 				add("Toggle Game View Stats", "game.stats");
 				add("Toggle Game View Logs", "game.logs");
+				add("Toggle Game View Widget Editing", "game.editui");
 				add("Toggle Game View VSync", "game.vsync");
 				add("Toggle Game View Toolbar", "game.toolbar");
-				bool toolbar = true;
-				m_Panels.at("GameView")->QueryFlag("game.toolbar", toolbar);
-				add("Reset Game View Toolbar", "game.toolbar.reset", "", !toolbar);
+				add("Game View Settings", "game.settings");
+				bool defaults = true;
+				m_Panels.at("GameView")->QueryFlag("game.toolbar.default", defaults);
+				add("Reset Game View Toolbar", "game.toolbar.reset", "", !defaults);
 				add("Reload Editor", "app.reload");
 				add("Quit", "quit", "Ctrl+Q");
 				m_Commands.Open(std::move(commands));
@@ -869,16 +1429,18 @@ namespace Funke::UIEditor {
 				m_Shortcuts.Add("Ctrl+R", [this] { RequestSceneLoad(Context().GetPaths().SceneName); }, "Reload Scene");
 				m_Shortcuts.Add("Ctrl+Shift+N", [this] { Run("entity.create"); }, "Create Empty Entity");
 				m_Shortcuts.Add("Ctrl+D", [this] { Run(Context().UsingAssetHistory() ? "project.duplicate" : "entity.duplicate"); }, "Duplicate");
-				m_Shortcuts.Add("Ctrl+X", [this] { if (!ViewOrTreeIdle() || Context().UsingAssetHistory()) return; Run("entity.cut"); }, "Cut");
+				m_Shortcuts.Add("Ctrl+X", [this] { if (!ViewOrTreeIdle()) return; Run(Context().UsingAssetHistory() ? "project.cut" : "entity.cut"); }, "Cut");
 				// The editor's create shortcuts: an empty entity, a folder in the shown Project folder.
+				m_Shortcuts.Add("Shift+U", [this] { if (ViewOrTreeIdle() && !Context().UsingAssetHistory()) Run("entity.unpack"); }, "Unpack Prefab");
 				m_Shortcuts.Add("Shift+C", [this] { if (ViewOrTreeIdle()) Run("entity.create"); }, "Create (Empty)");
 				m_Shortcuts.Add("Shift+F", [this] { if (ViewOrTreeIdle()) Run("project.newfolder"); }, "New Folder");
 				m_Shortcuts.Add("F2", [this] { if (!TreeHasFocus()) Run(Context().UsingAssetHistory() ? "project.rename" : "entity.rename"); }, "Rename");
 				// The tree handles Delete itself while it has the focus.
 				// The Animation panel deletes its chosen keys and the Animator panel its states while they have the focus.
-				m_Shortcuts.Add("Delete", [this] { if (!TreeHasFocus() && !Run("anim.delete") && !Run("animator.delete")) Run(Context().UsingAssetHistory() ? "project.delete" : "entity.confirmdelete"); }, "Delete");
+				m_Shortcuts.Add("Delete", [this] { if (!TreeHasFocus() && !Run("inspector.deletestop") && !Run("anim.delete") && !Run("animator.delete")) Run(Context().UsingAssetHistory() ? "project.delete" : "entity.confirmdelete"); }, "Delete");
 				m_Shortcuts.Add("Ctrl+S", [this] {
 					if (IsPanelShown("StringTables") && m_Strings->Dirty()) m_Strings->Save();
+					else if (Context().MultipleScenes()) SaveAllScenes();
 					else SaveScene();
 				}, "Save");
 			}
@@ -931,13 +1493,50 @@ namespace Funke::UIEditor {
 							if (Context().LaunchStandalone(error)) ShowStatus("Launched the standalone game");
 							else ShowStatus("Launch Standalone failed: " + error, StatusTone::Error);
 						};
-						if (Context().IsEditingPrefab()) LeavePrefab("launching the game", launch);
+						if (Context().IsEditingPrefab()) {
+							LeavePrefab("launching the game", [this, launch, prefab = Context().EditPath()] {
+								launch();
+								m_PrefabAfterPlay = prefab;
+								ReopenPrefab();
+							});
+						}
 						else launch();
 					}
 				};
 			}
 
 			// ---- status bar ----
+
+			static constexpr uint64_t k_ReloadStatus = 1, k_HistoryStatus = 2;
+
+			static std::string ReloadReasons() {
+				std::string reasons;
+				for (const auto& reason : EditorRestart::GetPending()) {
+					if (!reasons.empty()) reasons += "\n";
+					reasons += reason.Text;
+				}
+				return reasons;
+			}
+
+			void ShowReloadPrompt() {
+				if (!EditorRestart::HasPending() || m_Dialog) return;
+				DialogSpec dialog;
+				dialog.Title = "Reload the editor?";
+				dialog.Message = ReloadReasons() + "\n\nReload to apply these changes. You can save unsaved scenes first. Reloading clears undo and redo history.";
+				dialog.Buttons.push_back({ "Reload Now", [this] { ReloadApp(); } });
+				dialog.Buttons.push_back({ "Later", {} });
+				ShowDialog(std::move(dialog));
+			}
+
+			void ShowHistoryDetails() {
+				if (m_HistoryTitle.empty() || m_Dialog) return;
+				DialogSpec dialog;
+				dialog.Title = m_HistoryTitle;
+				dialog.Message = m_HistoryDetail;
+				dialog.Buttons.push_back({ "Dismiss", [this] { m_HistoryTitle.clear(); m_HistoryDetail.clear(); Invalidate(); } });
+				dialog.Buttons.push_back({ "Close", {} });
+				ShowDialog(std::move(dialog));
+			}
 
 			void UpdateStatus(EditorContext& context, float dt) {
 				if (m_MessageTime > 0 && (m_MessageTime -= dt) <= 0) { m_Message.clear(); Invalidate(); }
@@ -964,6 +1563,20 @@ namespace Funke::UIEditor {
 					message.IconColor = m_MessageTone == StatusTone::Info ? m_Palette.Info : m_MessageTone == StatusTone::Warning ? m_Palette.Warning : m_Palette.Error;
 					message.Text = m_Message;
 				}
+				if (EditorRestart::HasPending()) {
+					auto& item = m_Status.Right.emplace_back();
+					item.Text = "Reload App (pending)";
+					item.Tooltip = ReloadReasons();
+					item.Clickable = true;
+					item.Tag = k_ReloadStatus;
+				}
+				if (!m_HistoryTitle.empty()) {
+					auto& item = m_Status.Right.emplace_back();
+					item.Text = m_HistoryTitle;
+					item.Tooltip = m_HistoryDetail;
+					item.Clickable = true;
+					item.Tag = k_HistoryStatus;
+				}
 				if (context.IsPlaying()) {
 					Kit::StatusItem& mode = m_Status.Right.emplace_back();
 					mode.Text = context.IsPaused() ? "Paused" : "Playing";
@@ -980,18 +1593,20 @@ namespace Funke::UIEditor {
 
 			// ---- scene files, undo, play ----
 
+			static constexpr Key k_SplashFirst = 98'000;
 			static constexpr Key k_DialogFirst = 90'000, k_DialogField = k_DialogFirst + 10, k_DialogButtons = k_DialogFirst + 20;
 
 			// Menus, toolbar, title and status follow the history, the play state and the unsaved mark.
 			void WatchEditorState(EditorContext& context) {
-				if (context.IsPlaying() && ApplicationEditorAccess::ConsumeQuitStopPlayRequest()) StopPlay();
-				const bool dirty = context.IsDirty();
+				if (context.IsPlaying() && ApplicationEditorAccess::ConsumeQuitStopPlayRequest() && StopPlay()) ReopenPrefab();
+				const bool dirty = context.IsDirty() || context.HasUnsavedScenes();
 				const bool building = BuildWindows::IsBuilding();
-				if (m_SeenPendingPlay != m_PlayAfterCompile || context.GetHistoryRevision() != m_SeenHistory || context.GetPlayRevision() != m_SeenPlay
+				if (m_SeenPreview != Preview.Path || m_SeenPendingPlay != m_PlayAfterCompile || context.GetHistoryRevision() != m_SeenHistory || context.GetPlayRevision() != m_SeenPlay
 					|| dirty != m_SeenDirty || building != m_SeenBuilding) {
 					m_SeenPendingPlay = m_PlayAfterCompile;
 					m_SeenBuilding = building;
 					m_SeenHistory = context.GetHistoryRevision();
+					m_SeenPreview = Preview.Path;
 					m_SeenPlay = context.GetPlayRevision();
 					m_SeenDirty = dirty;
 					BuildMenus();
@@ -1011,9 +1626,11 @@ namespace Funke::UIEditor {
 				Window* window = Application::GetWindow();
 				if (!window) return;
 				const FunkeProject* project = ProjectManager::GetCurrentProject();
-				std::string title = "Funke UI Editor - " + (project ? project->DisplayName() : std::string("No Project")) + " - " + Context().EditName();
-				if (Context().IsEditingPrefab()) title += " [Prefab]";
-				if (Context().IsDirty()) title += " \xE2\x80\xA2";
+				std::string title = "Funke UI Editor - " + (project ? project->DisplayName() : std::string("No Project")) + " - ";
+				title += Preview.Active() ? Preview.Name : Context().EditName();
+				if (Preview.Active()) title += Preview.Material ? " [Material]" : " [Mesh]";
+				else if (Context().IsEditingPrefab()) title += " [Prefab]";
+				if (Context().IsDirty() || Context().HasUnsavedScenes()) title += " \xE2\x80\xA2";
 				if (Context().IsPlaying()) title += Context().IsPaused() ? "  [Paused]" : "  [Playing]";
 				if (title != m_Title) { m_Title = title; window->SetTitle(title); }
 			}
@@ -1022,6 +1639,8 @@ namespace Funke::UIEditor {
 			void ConfirmDiscard(const std::string& action, std::function<void()> proceed, bool closingShell = false) {
 				FinishEdits();
 				m_PlayAfterCompile = false;
+				// Another scene, a reload or quitting follows, so the prefab stays closed.
+				m_PrefabAfterPlay.clear();
 				if (Context().IsPlaying() && !StopPlay()) return;
 				if (Context().IsEditingPrefab()) {
 					LeavePrefab(action, [this, action, proceed, closingShell] { ConfirmDiscard(action, proceed, closingShell); });
@@ -1044,7 +1663,14 @@ namespace Funke::UIEditor {
 				});
 			}
 
+			void ReopenPrefab() {
+				const auto prefab = std::exchange(m_PrefabAfterPlay, {});
+				std::error_code ec;
+				if (!prefab.empty() && std::filesystem::is_regular_file(Path::FromUtf8(prefab), ec)) OpenPrefab(prefab);
+			}
+
 			void OpenPrefab(const std::string& file) {
+				if (Preview.Active()) Run("view.back");
 				if (Context().IsPlaying() || BuildWindows::IsBuilding()) {
 					ShowStatus("Stop Play mode and finish building before opening a prefab.", StatusTone::Warning);
 					return;
@@ -1060,7 +1686,7 @@ namespace Funke::UIEditor {
 					if (!Context().OpenPrefab(file, error)) { ShowStatus(error, StatusTone::Error); return; }
 					OnSceneLoaded();
 					FocusPanel("EditorView");
-					if (Context().IsEditorView2D()) Run("view.frame");
+					if (Context().IsEditorView2D()) Run("view.frame now");
 					ShowStatus("Editing prefab " + Context().EditName());
 				};
 				if (Context().IsEditingPrefab()) ConfirmSceneChanges("opening another prefab", open);
@@ -1077,22 +1703,223 @@ namespace Funke::UIEditor {
 				ShowDialog(std::move(dialog));
 			}
 
-			void ConfirmSceneChanges(const std::string& action, std::function<void()> proceed) {
-				if (!Context().IsDirty()) { proceed(); return; }
+			static std::string RecoveryTime(FileStamp stamp) {
+				using namespace std::chrono;
+				const auto when = system_clock::now() + duration_cast<system_clock::duration>(stamp.WriteTime - file_clock::now());
+				const auto seconds = system_clock::to_time_t(when);
+				std::tm local{};
+#ifdef _WIN32
+				if (localtime_s(&local, &seconds)) return {};
+#else
+				if (!localtime_r(&seconds, &local)) return {};
+#endif
+				char text[40]{};
+				std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &local);
+				return text;
+			}
+
+			void ShowRecovery(bool startup = false) {
+				if (Context().IsPlaying() || Context().IsEditingPrefab() || BuildWindows::IsBuilding()) return;
+				FinishEdits();
+				if (Context().HasUnsavedScenes()) {
+					if (startup) return;
+					ShowStatus("Save the open scenes before recovering another copy.", StatusTone::Warning);
+					return;
+				}
+				if (!startup) m_DeferredRecovery.clear();
+				auto copies = SceneRecovery::FindPending(SceneRecovery::Store::UIEditor);
+				std::map<std::filesystem::path, FileStamp> stamps;
+				for (const auto& scene : copies) stamps.emplace(scene.RecoveryFile, FileStamp::Read(Path::ToUtf8(scene.RecoveryFile)));
+				std::sort(copies.begin(), copies.end(), [&](const auto& left, const auto& right) {
+					return stamps.at(left.RecoveryFile).WriteTime > stamps.at(right.RecoveryFile).WriteTime;
+				});
+				for (const auto& pending : copies) {
+					const auto path = Path::ToUtf8(pending.RecoveryFile);
+					if (Context().OwnsRecovery(path) || m_DeferredRecovery.contains(path)) continue;
+					const auto copy = stamps.at(pending.RecoveryFile);
+					const auto target = FileStamp::Read(pending.ScenePath);
+					DialogSpec dialog;
+					dialog.Title = "Recover Unsaved Changes";
+					dialog.Message = "Recover " + pending.SceneName + " from " + RecoveryTime(copy) + "?";
+					if (target.Exists) dialog.Message += " The current file will be backed up as .bak.";
+					dialog.Buttons.push_back({ "Restore", [this, pending, path, copy, target] {
+						if (Context().HasUnsavedScenes() || Context().IsPlaying() || Context().IsEditingPrefab()
+							|| FileStamp::Read(pending.ScenePath) != target || FileStamp::Read(path) != copy) {
+							ShowStatus("The scene changed. Review recovery again from Application.", StatusTone::Warning);
+							return;
+						}
+						std::string error;
+						if (!SceneRecovery::RestoreAll({ pending }, &error)) { ShowStatus(error, StatusTone::Error); return; }
+						Context().RequestSceneLoad(pending.SceneName);
+						// Never offer an older snapshot over the one just restored in the same prompt sequence.
+						for (const auto& other : SceneRecovery::FindPending(SceneRecovery::Store::UIEditor))
+							if (other.SceneName == pending.SceneName) m_DeferredRecovery.insert(Path::ToUtf8(other.RecoveryFile));
+						m_CheckRecovery = true;
+						ShowStatus("Restored " + pending.SceneName);
+					} });
+					dialog.Buttons.push_back({ "Discard", [this, pending, path, copy] {
+						std::error_code ec;
+						if (FileStamp::Read(path) != copy || !std::filesystem::remove(pending.RecoveryFile, ec)) {
+							ShowStatus("Could not discard the recovery copy. " + ec.message(), StatusTone::Warning);
+							return;
+						}
+						ShowRecovery(true);
+					} });
+					dialog.Buttons.push_back({ "Later", [this, path] {
+						m_DeferredRecovery.insert(path);
+						ShowStatus("Recovery copy kept. Reopen it from Application > Recover Unsaved Changes.");
+						ShowRecovery(true);
+					} });
+					ShowDialog(std::move(dialog));
+					return;
+				}
+				if (!startup) ShowStatus("No unsaved scenes to recover.");
+			}
+
+			void CheckProjectChange() {
+				auto* project = ProjectManager::GetCurrentProject();
+				if (!project || project->ProjectFilePath.empty() || SettingsWindows::ChangingPackages()) return;
+				const auto stamp = FileStamp::Read(project->ProjectFilePath);
+				if (stamp == m_ProjectStamp) return;
+				m_ProjectStamp = stamp;
+				if (!stamp.Exists || File::ReadAllText(project->ProjectFilePath) == project->PreservedProjectJson) return;
+
+				FunkeProject reloaded;
+				std::string error;
+				if (!FunkeProject::TryLoad(project->RootDirectory, reloaded, &error, false)) {
+					ShowStatus("Kept current project settings. Could not read project.json. " + error, StatusTone::Error);
+					return;
+				}
+				if (project->Packages != reloaded.Packages) EditorRestart::Request("packages", "Package list changed in project.json");
+				const bool rebuild = project->EntityBits != reloaded.EntityBits;
+				ProjectSettingsReload::Apply(*project, std::move(reloaded));
+				SettingsWindows::ProjectSettingsReloaded();
+				Context().NotifySceneChanged();
+				BuildMenus();
+				Invalidate();
+				ShowStatus("Reloaded project settings from project.json");
+				if (rebuild) ShowStatus("Entity bits changed. Rebuild the engine to apply the change.", StatusTone::Warning);
+			}
+
+			bool CheckSceneChange() {
+				auto& context = Context();
+				const bool prefab = context.IsEditingPrefab();
+				auto change = context.NextSceneChange();
+				if (prefab ? !context.ChangedOnDisk() : !change) return false;
+				const auto path = prefab ? context.EditPath() : change->Path;
+				const auto name = prefab ? context.EditName() : change->Name;
+				const auto stamp = prefab ? FileStamp::Read(path) : change->Stamp;
+				const auto current = [this, prefab, path, stamp, change] {
+					if (change) return Context().IsCurrentChange(*change);
+					return Context().IsEditingPrefab() == prefab && Context().EditPath() == path
+						&& !Context().IsPlaying() && FileStamp::Read(path) == stamp;
+				};
+				auto keep = [this, stamp, current, change] {
+					if (!current()) return;
+					if (change) Context().KeepSceneLocal(*change);
+					else Context().KeepLocal(stamp);
+					ShowStatus("Kept local edits. Save manually to write the file.", StatusTone::Warning);
+				};
+				FinishEdits();
+				if (!stamp.Exists) { keep(); return true; }
+				auto reload = [this, current, prefab, path, name] {
+					if (!current()) return;
+					if (prefab) {
+						uint64_t primary = 0;
+						const auto selection = Context().GetSelectionIds(primary);
+						std::string error;
+						// OpenPrefab validates a detached replacement before closing the current one.
+						if (!Context().OpenPrefab(path, error)) {
+							ShowStatus(error + ". Local edits are still open.", StatusTone::Error);
+							m_ScenePoll = -3;
+							return;
+						}
+						if (!selection.empty()) Context().SelectByIds(selection, primary);
+						if (Context().GetSelection() == entt::null) Context().Select(Context().PrefabRoot());
+						OnSceneLoaded();
+						ShowStatus("Reloaded prefab " + name);
+						return;
+					}
+					Context().RequestSceneLoad(name);
+				};
+				if (!(change ? change->Dirty : context.IsDirty()) && Preferences::Get().AutoReloadExternalSceneChanges) { reload(); return true; }
+				DialogSpec dialog;
+				dialog.Title = prefab ? "Prefab Changed on Disk" : "Scene Changed on Disk";
+				dialog.Message = name + " changed outside the editor. Reloading discards local changes.";
+				dialog.EscapePrimary = true;
+				dialog.Buttons.push_back({ "Keep Local", keep });
+				dialog.Buttons.push_back({ "Reload from Disk", reload });
+				ShowDialog(std::move(dialog));
+				return true;
+			}
+
+			void ConfirmSceneChanges(const std::string& action, std::function<void()> proceed, bool currentOnly = false) {
+				const bool all = Context().MultipleScenes() && !currentOnly;
+				if (!(all ? Context().HasUnsavedScenes() : Context().IsDirty())) { proceed(); return; }
 				DialogSpec dialog;
 				dialog.Title = Context().IsEditingPrefab() ? "Unsaved prefab changes" : "Unsaved changes";
-				dialog.Message = "Save changes to " + Context().EditName() + " before " + action + "?";
-				dialog.Buttons.push_back({ "Save", [this, proceed] { if (SaveScene()) proceed(); } });
+				dialog.Message = "Save changes to " + (all ? std::string("all open scenes") : Context().EditName()) + " before " + action + "?";
+				dialog.Buttons.push_back({ "Save", [this, proceed, all] { if (all ? SaveAllScenes() : SaveScene()) proceed(); } });
 				dialog.Buttons.push_back({ "Don't Save", proceed });
 				dialog.Buttons.push_back({ "Cancel", {} });
 				ShowDialog(std::move(dialog));
 			}
 
-			// Application › Reload App, as in the Funke editor: unsaved changes are asked about, then the host restarts the
+			// Application › Reload App: unsaved changes are asked about, then the host restarts the
 			// app in place (UIEditorLayer keeps the scene, selection and open windows).
 			void ReloadApp() {
+				if (SettingsWindows::ChangingPackages()) { ShowStatus("Wait for the package change to finish.", StatusTone::Warning); return; }
 				if (BuildWindows::IsBuilding()) { ShowStatus("Reload App waits until the build has finished", StatusTone::Warning); return; }
 				ConfirmDiscard("reloading the app", [this] { m_EditorContext->RequestAppReload(); }, true);
+			}
+
+			bool SaveAllScenes() {
+				FinishEdits();
+				std::string error;
+				if (!Context().SaveAll(&error)) { ShowStatus(error, StatusTone::Error); return false; }
+				ShowStatus("Saved all open scenes");
+				return true;
+			}
+
+			void SceneCommand(std::string_view command, const std::string& name) {
+				auto& context = Context();
+				if (HistoryBlocked() || context.IsEditingPrefab() || m_Dialog || name == k_UISceneName) {
+					ShowStatus("Use scene actions in Edit mode.", StatusTone::Warning);
+					return;
+				}
+				FinishEdits();
+				std::string error;
+				if (command == "append") {
+					context.RequestSceneLoad(name, true);
+					return;
+				}
+				if (command == "add") {
+					if (!context.AddScene(name, error)) { ShowStatus(error, StatusTone::Error); return; }
+					ShowStatus("Added scene " + name);
+					BuildMenus();
+					Invalidate();
+					return;
+				}
+				if (command == "up" || command == "down") {
+					auto scenes = context.ProjectScenes();
+					for (size_t i = 0; i < scenes.size(); ++i) if (scenes[i]->GetName() == name) {
+						const auto index = command == "up" ? (i ? i - 1 : 0) : std::min(i + 1, scenes.size() - 1);
+						SceneManager::MoveLoadedScene(name, index);
+						context.NotifySceneChanged();
+						break;
+					}
+					return;
+				}
+				if (!context.ActivateScene(name)) { ShowStatus("Cannot activate " + name, StatusTone::Error); return; }
+				Invalidate();
+				if (command == "remove") {
+					ConfirmSceneChanges("removing " + name, [this, name] {
+						std::string error;
+						if (!Context().RemoveScene(name, error)) { ShowStatus(error, StatusTone::Error); return; }
+						BuildMenus();
+						ShowStatus("Removed scene " + name);
+					}, true);
+				}
 			}
 
 			bool SaveScene() {
@@ -1143,8 +1970,9 @@ namespace Funke::UIEditor {
 				std::string error;
 				if (!Context().SaveSceneAs(Path::ToUtf8(file), &error)) { ShowStatus("Not saved: " + error, StatusTone::Error); return; }
 				ShowStatus("Saved a copy as " + Path::ToUtf8(file) + "; opening it");
-				// The edits now live in the copy, which becomes the edited scene.
-				m_EditorContext->RequestSceneLoad(name);
+				// A copy retains entity IDs and cannot be loaded alongside the original.
+				if (Context().MultipleScenes()) RequestSceneLoad(name);
+				else m_EditorContext->RequestSceneLoad(name);
 			}
 
 			void SaveSceneAsDialog() {
@@ -1223,14 +2051,42 @@ namespace Funke::UIEditor {
 				m_Toast.Build(m_Tree, parent);
 			}
 
-			void FinishEdits() {
+			bool WaitingForPlay() const override { return m_PlayAfterCompile; }
+
+			std::string BridgeBusy() const override {
+				if (m_FileTask.valid()) return "an asset operation is running";
+				if (PackageInspector::Active()) return "a package dialog is open";
+				if (!m_EditorContext->OpeningScene().empty()) return "a scene is loading";
+				if (m_Dialog) return "a dialog is open";
+				if (BuildWindows::IsBuilding()) return "a build is running";
+				if (SettingsWindows::ChangingPackages()) return "packages are changing";
+				if (m_QuitConfirmed) return "the editor is closing";
+				return {};
+			}
+
+			bool PrepareDocuments(bool save, bool discard, std::vector<std::string>& unsaved) override {
+				if (m_Strings->Dirty()) {
+					unsaved.emplace_back("string table");
+					if (save && !m_Strings->Save()) return false;
+				}
+				if (SpriteEditorWindow::HasUnsavedChanges()) {
+					unsaved.emplace_back("sprite slices");
+					if (save && !SpriteEditorWindow::SaveChanges()) return false;
+				}
+				return save || discard || unsaved.empty();
+			}
+
+			void FinishEdits() override {
 				Context().SettlePreview();
-				for (auto& [key, panel] : m_Panels) panel->FinishEdits();
+				for (auto& [key, panel] : m_Panels) {
+					PanelInput::Scope scope(PanelDocument(key));
+					panel->FinishEdits();
+				}
 			}
 
 			void HistoryShortcut(bool redo) {
 				const auto& document = *Context().GetDocument();
-				if (document.FocusedField() || document.GetDrag().Source || Funke::Input::GetMouse(MouseButton::Left)
+				if (document.FocusedField() || document.GetDrag().Source || PanelInput::GetMouse(MouseButton::Left)
 					|| m_Context.IsOpen() || m_Menu.IsOpen()) return;
 				// Inspector pickers and viewport popovers own the keyboard until dismissed.
 				for (const Widget& widget : m_Tree.Nodes())
@@ -1239,7 +2095,7 @@ namespace Funke::UIEditor {
 			}
 
 			bool HistoryBlocked() const {
-				return m_EditorContext->IsPlaying() || m_PlayAfterCompile || BuildWindows::IsBuilding();
+				return m_EditorContext->IsPlaying() || m_PlayAfterCompile || !m_EditorContext->OpeningScene().empty() || BuildWindows::IsBuilding();
 			}
 
 			// Canvas authoring uses the scene's history even when the Project panel has focus.
@@ -1309,12 +2165,10 @@ namespace Funke::UIEditor {
 					const std::string& error = Context().GetUndoError();
 					if (error.empty()) ShowStatus(redo ? "Nothing to redo" : "Nothing to undo");
 					else {
-						DialogSpec dialog;
-						dialog.Title = recovering ? (Context().NeedsHistoryRecovery() ? "Recovery failed" : "Scene recovered")
-							: (redo ? "Redo blocked" : "Undo blocked");
-						dialog.Message = error;
-						dialog.Buttons.push_back({ "OK", {} });
-						ShowDialog(std::move(dialog));
+						m_HistoryTitle = recovering ? (Context().NeedsHistoryRecovery() ? "Recovery failed" : "Scene recovered")
+							: assets ? (redo ? "Asset redo blocked" : "Asset undo blocked") : (redo ? "Redo blocked" : "Undo blocked");
+						m_HistoryDetail = error;
+						ShowHistoryDetails();
 					}
 				}
 				else {
@@ -1334,7 +2188,7 @@ namespace Funke::UIEditor {
 			void UpdateCompilation() {
 				auto* system = Scripts();
 				const auto& prefs = Preferences::Get();
-				ScriptSystem::SetAutoRecompileEnabled(prefs.AutoRecompileScripts && !BuildWindows::IsBuilding());
+				ScriptSystem::SetAutoRecompileEnabled(prefs.AutoRecompileScripts && !BuildWindows::IsBuilding() && !SettingsWindows::ChangingPackages());
 				const bool compiling = system && system->IsRebuilding();
 				if (compiling && !m_Compiling) {
 					FinishEdits();
@@ -1366,31 +2220,44 @@ namespace Funke::UIEditor {
 				if (!compiling && m_PlayAfterCompile) {
 					m_PlayAfterCompile = false;
 					if (system) TogglePlay(true);
+					if (!Context().IsPlaying() && !m_PlayAfterCompile) ReopenPrefab();
 				}
 			}
 
 			bool StopPlay() {
 				Context().StopPlay();
 				if (!Context().IsPlaying()) {
+					OnSceneLoaded();
+					if (m_RestoreEditorView && m_Dock.IsOpen("EditorView") && IsPanelShown("GameView")) FocusPanel("EditorView");
+					m_RestoreEditorView = false;
 					if (!Context().NeedsHistoryRecovery()) return true;
 					Context().UseAssetHistory(false);
 					ShowStatus(Context().GetUndoError(), StatusTone::Warning);
 					Invalidate();
 					return false;
 				}
-				ShowStatus("Scripts are still busy. Try stopping Play again.", StatusTone::Warning);
+				ShowStatus(Context().GetUndoError(), StatusTone::Warning);
 				return false;
 			}
 
 			void TogglePlay(bool afterCompile = false) {
-				if (Context().IsEditingPrefab()) { LeavePrefab("playing the scene", [this] { TogglePlay(); }); return; }
+				if (SettingsWindows::ChangingPackages()) { ShowStatus("Wait for the package change to finish.", StatusTone::Warning); return; }
+				if (Context().IsEditingPrefab()) {
+					LeavePrefab("playing the scene", [this, prefab = Context().EditPath()] {
+						m_PrefabAfterPlay = prefab;
+						TogglePlay();
+						if (!Context().IsPlaying() && !m_PlayAfterCompile) ReopenPrefab();
+					});
+					return;
+				}
 				if (BuildWindows::IsBuilding()) { ShowStatus("Wait for the game build to finish.", StatusTone::Warning); return; }
-				if (m_PlayAfterCompile) { m_PlayAfterCompile = false; return; }
+				if (m_PlayAfterCompile) { m_PlayAfterCompile = false; ReopenPrefab(); return; }
 				FinishEdits();
 				EditorContext& context = Context();
 				if (context.IsPlaying()) {
 					if (!StopPlay()) return;
 					ShowStatus("Stopped: the scene is back as it was before Play");
+					ReopenPrefab();
 				} else {
 					if (auto* system = Scripts()) {
 						if (system->IsRebuilding() || (!afterCompile && Preferences::Get().RecompileScriptsOnPlay
@@ -1409,7 +2276,10 @@ namespace Funke::UIEditor {
 					}
 					std::string error;
 					if (!context.StartPlay(&error)) { ShowStatus("Play did not start: " + error, StatusTone::Error); return; }
+					// Gameplay consumes the main engine window's cursor and raw input.
+					DockPanel("GameView");
 					ShowStatus("Playing " + context.GetPaths().SceneName);
+					m_RestoreEditorView = IsPanelShown("EditorView") && !IsPanelShown("GameView") && !IsPanelShown("Profiler");
 					if (!IsPanelShown("Profiler")) FocusPanel("GameView");
 				}
 				BuildToolbar();
@@ -1426,11 +2296,92 @@ namespace Funke::UIEditor {
 			}
 
 			// The dock's layout for the Layouts presets.
+			bool StartAssetConversion() {
+				auto* project = ProjectManager::GetCurrentProject();
+				if (!project || HistoryBlocked() || !BridgeBusy().empty()) {
+					ShowStatus("Finish the current operation and stop Play mode before converting assets.", StatusTone::Warning);
+					return false;
+				}
+				if (File::ReadAllText(project->ProjectFilePath) != project->PreservedProjectJson) {
+					ShowStatus("Project settings changed on disk. Reload before converting assets.", StatusTone::Error);
+					return false;
+				}
+				FinishEdits();
+				std::string error;
+				if (!Context().PrepareAssetConversion(error) || !project->Save()) {
+					ShowStatus(error.empty() ? "Could not save project settings." : error, StatusTone::Error);
+					return false;
+				}
+				const auto format = GameBuilder::ToSceneSerializationFormat(project->AssetSerializationFormat);
+				StartFileWork("Converting project assets", [this, root = project->AssetsDirectory, format](std::atomic<int>& progress) {
+					std::string error;
+					int count = 0;
+					try {
+						count = GameBuilder::ConvertSerializedAssets(Path::FromUtf8(root), format,
+							[&](int done, int total, const std::string&) { progress = total ? int(100LL * done / total) : 100; }, &error);
+					} catch (const std::exception& e) { error = e.what(); }
+					return [this, count, error] {
+						Context().FinishAssetConversion();
+						Run("inspector.asset.refresh");
+						auto message = "Converted " + std::to_string(count) + " serialized assets.";
+						if (!error.empty()) ShowStatus(message + " Conversion incomplete. " + error, StatusTone::Error);
+						else ShowStatus(message);
+					};
+				});
+				return true;
+			}
+
+			bool StartFileWork(std::string title, FileWork work, FileIndex index = {}) override {
+				if (!BridgeBusy().empty()) { ShowStatus("Finish the current operation first.", StatusTone::Warning); return false; }
+				FinishEdits();
+				m_FilePercent = 0;
+				try {
+					m_FileTask = std::async(std::launch::async, std::move(work), std::ref(m_FilePercent));
+					m_FileIndex = std::move(index);
+				} catch (const std::exception& e) {
+					ShowStatus(title + " failed to start. " + e.what(), StatusTone::Error);
+					return false;
+				}
+				DialogSpec dialog;
+				dialog.Title = std::move(title);
+				dialog.Message = "Preparing files...";
+				dialog.Progress = 0;
+				ShowDialog(std::move(dialog));
+				return true;
+			}
+
+			void PollFileWork() {
+				if (Application::IsQuitRequested()) Application::CancelQuit();
+				if (m_FileTask.wait_for(std::chrono::seconds(0)) != std::future_status::ready
+					|| (m_FileIndex && !m_FileIndex(m_FilePercent))) {
+					const int percent = m_FilePercent.load();
+					if (m_Dialog && m_Dialog->Progress != percent / 100.f) {
+						m_Dialog->Progress = percent / 100.f;
+						m_Dialog->Message = m_Dialog->Title + " " + std::to_string(percent) + "%";
+						Invalidate();
+					}
+					return;
+				}
+				m_FileIndex = {};
+				m_Dialog.reset();
+				Invalidate();
+				try {
+					if (auto finish = m_FileTask.get()) finish();
+				} catch (const std::exception& e) {
+					ShowStatus(std::string("Asset operation failed. ") + e.what(), StatusTone::Error);
+				}
+			}
+
 			SettingsWindows::Appearance WindowAppearance() {
 				SettingsWindows::Appearance appearance;
-				appearance.GetLayout = [this] { return m_Dock.SaveLayout(); };
+				appearance.GetLayout = [this] { return LayoutUnchanged() ? m_WholeLayout : m_Dock.SaveLayout(); };
 				appearance.SetLayout = [this](const std::string& text) { const bool ok = RestoreLayout(text); Invalidate(); return ok; };
 				appearance.ResetLayout = [this] { ResetLayout(); };
+				appearance.ReloadApp = [this] { ReloadApp(); };
+				appearance.Compiling = [this] { auto* system = Scripts(); return m_PlayAfterCompile || (system && system->IsRebuilding()); };
+				appearance.ConvertAssets = [this] { return StartAssetConversion(); };
+				appearance.ConversionProgress = [this] { return m_FileTask.valid() && m_Dialog ? m_Dialog->Message : std::string{}; };
+				appearance.PreviewSplash = [this] { if (const auto* project = ProjectManager::GetCurrentProject()) { m_Splash.Start(*project); Invalidate(); } };
 				appearance.LayoutsChanged = [this] { BuildMenus(); Invalidate(); };
 				return appearance;
 			}
@@ -1440,6 +2391,8 @@ namespace Funke::UIEditor {
 				host.OpenSceneName = [this] { return Context().GetPaths().SceneName; };
 				// Unsaved scene edits are saved first, as the editor's Build does.
 				host.SaveBeforeBuild = [this](std::string& error) {
+					if (m_FileTask.valid()) { error = "Wait for asset file work to finish."; return false; }
+					if (SettingsWindows::ChangingPackages()) { error = "Wait for the package change to finish."; return false; }
 					if (auto* system = Scripts(); system && system->IsRebuilding()) {
 						error = "Wait for script compilation to finish.";
 						return false;
@@ -1448,6 +2401,8 @@ namespace Funke::UIEditor {
 					return Context().SaveForBuild(error);
 				};
 				host.IsPlaying = [this] { return Context().IsPlaying(); };
+				host.DraggedAssets = [this] { return Context().GetDraggedAssets(); };
+				host.CancelAssetDrag = [this] { if (auto* document = Context().GetDocument()) document->CancelDrag(); };
 				host.OpenProjectSettings = [this] { OpenSettingsWindow(false); };
 				BuildWindows::SetHost(std::move(host));
 				BuildWindows::Open(profiles ? BuildWindows::Kind::Profiles : BuildWindows::Kind::Build, m_Palette, m_UiScale);
@@ -1456,11 +2411,12 @@ namespace Funke::UIEditor {
 			bool RunShellCommand(std::string_view command) {
 				const auto arg = [&](std::string_view name) { return std::string(command.substr(name.size())); };
 				if (command == "window.profiler") {
-					if (IsPanelShown("Profiler")) m_Dock.Close("Profiler");
+					if (m_Dock.IsOpen("Profiler")) m_Dock.Close("Profiler");
 					else FocusPanel("Profiler");
 					return true;
 				}
 				if (command == "scripts.compile") {
+					if (SettingsWindows::ChangingPackages()) { ShowStatus("Wait for the package change to finish.", StatusTone::Warning); return true; }
 					if (BuildWindows::IsBuilding()) { ShowStatus("Wait for the game build to finish.", StatusTone::Warning); return true; }
 					auto* system = Scripts();
 					if (system && !system->IsRebuilding()) {
@@ -1472,6 +2428,12 @@ namespace Funke::UIEditor {
 				if (command == "window.strings") { FocusPanel("StringTables"); return true; }
 				if (command.starts_with("prefab.open ")) { OpenPrefab(arg("prefab.open ")); return true; }
 				if (command == "prefab.close" && Context().IsEditingPrefab()) { LeavePrefab("returning to the scene"); return true; }
+				if (command == "scene.recover") { ShowRecovery(); return true; }
+				if (command == "scene.saveall") { SaveAllScenes(); return true; }
+				for (const std::string_view verb : { "add", "append", "activate", "remove", "up", "down" }) {
+					const auto prefix = "scene." + std::string(verb) + " ";
+					if (command.starts_with(prefix)) { SceneCommand(verb, std::string(command.substr(prefix.size()))); return true; }
+				}
 				if (command == "scene.save") { SaveScene(); return true; }
 				if (command.starts_with("scene.saveas ")) { SaveSceneAs(arg("scene.saveas ")); return true; }
 				if (command.starts_with("scene.new ")) { NewScene(arg("scene.new ")); return true; }
@@ -1482,6 +2444,7 @@ namespace Funke::UIEditor {
 				if (command == "pause") { Context().SetPaused(!Context().IsPaused()); return true; }
 				if (command == "step") { Context().Step(); return true; }
 				if (command == "quit") { Application::RequestQuit(); return true; }
+				if (command == "history.details") { ShowHistoryDetails(); return true; }
 				if (command == "app.reload") { ReloadApp(); return true; }
 				if (command == "window.sprite") {
 					const auto& file = Context().SelectedAsset();
@@ -1492,7 +2455,11 @@ namespace Funke::UIEditor {
 					return true;
 				}
 				if (command.starts_with("sprite.")) return SpriteEditorWindow::RunCommand(command);
-				if (command == "window.packages") { SettingsWindows::Open(SettingsWindows::Kind::Packages, m_Palette, m_UiScale); return true; }
+				if (command == "window.packages" || command.starts_with("window.packages ")) {
+					SettingsWindows::Open(SettingsWindows::Kind::Packages, m_Palette, m_UiScale);
+					if (command.starts_with("window.packages ")) SettingsWindows::SearchPackages(arg("window.packages "));
+					return true;
+				}
 				if (command == "window.projectsettings" || command == "window.preferences") { OpenSettingsWindow(command == "window.preferences"); return true; }
 				if (command == "window.build" || command == "window.buildprofiles") { OpenBuildWindow(command == "window.buildprofiles"); return true; }
 				if (command.starts_with("build.")) {
@@ -1517,15 +2484,49 @@ namespace Funke::UIEditor {
 			struct DialogButton { std::string Text; std::function<void()> Action; };
 			struct DialogSpec {
 				std::string Title, Message, FieldText;
-				bool Field = false, Destructive = false;
+				bool Field = false, Multiline = false, Destructive = false, EscapePrimary = false;
 				std::vector<DialogButton> Buttons;
+				float Progress = -1;
 			};
+
+			void UpdateSceneProgress(EditorContext& context) {
+				const auto id = context.SceneOpenId();
+				if (!id) {
+					if (m_Dialog && m_Dialog->Progress >= 0) { m_Dialog.reset(); Invalidate(); }
+					auto error = context.TakeSceneOpenError();
+					if (!error.empty()) ShowStatus(error, StatusTone::Error);
+					return;
+				}
+				const auto progress = SceneManager::GetSceneLoadProgress(id);
+				if (!progress) return;
+				const char* phase = "Reading scene";
+				switch (progress->Phase) {
+				case SceneLoadPhase::LoadingAssets: phase = "Loading assets"; break;
+				case SceneLoadPhase::CreatingEntities: phase = "Creating entities"; break;
+				case SceneLoadPhase::Activating: phase = "Activating scene"; break;
+				default: break;
+				}
+				const auto message = std::string(phase) + "   " + std::to_string(int(progress->Progress * 100)) + "%";
+				if (!m_Dialog) {
+					DialogSpec dialog;
+					dialog.Title = "Loading " + context.OpeningScene();
+					dialog.Message = message;
+					dialog.Progress = progress->Progress;
+					dialog.Buttons.push_back({ "Cancel", [id] { SceneManager::CancelSceneLoad(id); } });
+					ShowDialog(std::move(dialog));
+				} else if (m_Dialog->Progress >= 0 && m_Dialog->Message != message) {
+					m_Dialog->Message = message;
+					m_Dialog->Progress = progress->Progress;
+					Invalidate();
+				}
+			}
 
 			void ShowDialog(DialogSpec dialog) {
 				m_Commands.Close();
 				m_Menu.Close();
 				m_Context.Close();
 				m_DialogText = dialog.FieldText;
+				if (PanelInput::Document) Application::GetWindow()->Focus();
 				m_Dialog = std::move(dialog);
 				m_DialogFocus = true;
 				FNK_CORE_INFO_TAG("UIEditor", "Dialog: {} - {}", m_Dialog->Title, m_Dialog->Message);
@@ -1579,7 +2580,8 @@ namespace Funke::UIEditor {
 				tree.Add(message, dialog.Message);
 				if (dialog.Field) {
 					Widget field = MakeWidget(k_DialogField, box.Id, Kind::TextField);
-					field.Height = 34;
+					field.Height = dialog.Multiline ? 118.f : 34.f;
+					if (dialog.Multiline) { field.Options |= UI::Multiline; field.Overflow = TextOverflow::Wrap; }
 					field.FontSize = 15;
 					field.Padding = 8;
 					field.Radius = p.IsPill() ? 17.f : 6.f;
@@ -1587,10 +2589,19 @@ namespace Funke::UIEditor {
 					field.Foreground = p.Text;
 					field.BorderWidth = 1;
 					field.BorderColor = p.Border;
-					field.MaxLength = 64;
-					tree.Add(field, m_DialogText, "Name");
+					field.MaxLength = dialog.Multiline ? 0 : 64;
+					tree.Add(field, m_DialogText, dialog.Multiline ? "Text" : "Name");
 				}
 
+				if (dialog.Progress >= 0) {
+					Widget bar = MakeWidget(k_DialogFirst + 6, box.Id, Kind::Progress);
+					bar.Height = 6;
+					bar.Accent = p.Accent;
+					bar.Background = p.Surface;
+					bar.Value = dialog.Progress;
+					tree.Add(bar, {}, dialog.Title);
+					if (dialog.Buttons.empty()) return;
+				}
 				Widget rule = MakeWidget(k_DialogFirst + 5, box.Id, Kind::Box);
 				rule.Height = 1;
 				rule.Background = p.Line;
@@ -1642,8 +2653,22 @@ namespace Funke::UIEditor {
 
 			// ---- layout ----
 
-			std::filesystem::path LayoutFile() const {
-				return Path::FromUtf8(m_EditorContext->GetPaths().Root) / ".funke" / "ui-editor-layout.txt";
+			std::filesystem::path LayoutFile() const { return WorkspaceFile("ui-editor-layout"); }
+			std::filesystem::path WindowsFile() const { return WorkspaceFile("ui-editor-windows"); }
+
+			// Test and agent runs work on a copy, taken once a run, so the panels they open never end up in the user's workspace.
+			std::filesystem::path WorkspaceFile(const std::string& name) const {
+				const auto folder = Path::FromUtf8(m_EditorContext->GetPaths().Root) / ".funke";
+				const auto file = folder / (name + ".txt");
+				if (!RunAutomation::IsAutomatedRun()) return file;
+				const auto copy = folder / (name + ".automation.txt");
+				static std::unordered_set<std::string> s_Copied;
+				if (s_Copied.insert(Path::ToUtf8(copy)).second) {
+					std::error_code error;
+					std::filesystem::remove(copy, error);
+					std::filesystem::copy_file(file, copy, std::filesystem::copy_options::overwrite_existing, error);
+				}
+				return copy;
 			}
 
 			std::string ReadLayout() const {
@@ -1656,6 +2681,7 @@ namespace Funke::UIEditor {
 			}
 
 			void SaveLayoutIfChanged() {
+				if (!m_Windows.empty()) return;
 				const std::string layout = m_Dock.SaveLayout();
 				if (layout == m_SavedLayout || m_EditorContext->GetPaths().Root.empty()) return;
 				std::error_code error;
@@ -1672,6 +2698,7 @@ namespace Funke::UIEditor {
 
 			// Older workspaces and presets could omit any panel. Keep existing splits and floating windows.
 			bool RestoreLayout(std::string_view text) {
+				DockAllPanels();
 				if (!m_Dock.LoadLayout(text)) return false;
 				using Side = Kit::DockSide;
 				const auto active = m_Dock.ActivePanel();
@@ -1695,6 +2722,7 @@ namespace Funke::UIEditor {
 			}
 
 			void ResetLayout() {
+				DockAllPanels();
 				for (const PanelSpec& spec : k_Panels) if (!m_Dock.IsOpen(spec.Key)) m_Dock.Open(spec.Key);
 				m_Dock.Dock("EditorView");
 				m_Dock.Dock("GameView", "EditorView", Kit::DockSide::Center);
@@ -1719,11 +2747,49 @@ namespace Funke::UIEditor {
 
 			// "uied <command>": test hooks for input scripts. "uied parts" logs where named parts are, as window fractions.
 			void RegisterCommands() {
+				SettingsWindows::RegisterPackageCommands();
+				for (bool redo : { false, true }) {
+					const std::string action = redo ? "redo" : "undo";
+					const std::string name = "editor." + action;
+					DevConsole::Register(name, name, redo ? "Redo the last undone step, like Ctrl+Y." : "Undo the last step, like Ctrl+Z.",
+						[this, redo, action](const std::vector<std::string>&) {
+							if (Context().IsPlaying()) return DevCommandResult::Error(action + " is not available in Play mode");
+							if (HistoryBlocked() || m_Dialog) return DevCommandResult::Error(action + " is currently blocked");
+							if (UndoStep(redo)) return DevCommandResult::Ok(m_Message);
+							const auto& error = Context().GetUndoError();
+							return error.empty() ? DevCommandResult::Ok("nothing to " + action) : DevCommandResult::Error(error);
+						});
+				}
+				DevConsole::Register("editor.pick", "editor.pick <x> <y> | status",
+					"Click the visible 3D Editor View at normalized coordinates from the top left.",
+					[this](const std::vector<std::string>& args) -> DevCommandResult {
+						if (args.size() == 1 && args[0] == "status") {
+							const auto id = Context().GetSelection();
+							return DevCommandResult::Ok("last: " + (Context().LastPick.empty() ? std::string("none") : Context().LastPick)
+								+ "; selected entity " + (id == entt::null ? "none" : std::to_string(static_cast<uint32_t>(id))));
+						}
+						if (args.size() != 2 || !Run("view.pick " + args[0] + " " + args[1]))
+							return DevCommandResult::Error("pick needs <x> <y> in 0..1 and a visible 3D Editor View, or status");
+						return DevCommandResult::Ok(Context().LastPick);
+					});
 				DevConsole::Register("uied", "<parts|select <name>|layout|panel <key>|theme dark|light|...>",
 					"Funke UI Editor test hooks", [this](const std::vector<std::string>& args) {
 					if (args.empty()) return DevCommandResult::Error("uied: missing command");
+					if (PackageInspector::Active() && args[0] != "window.state") return DevCommandResult::Error("Close the package dialog first.");
 					std::string line;
 					for (const std::string& arg : args) line += (line.empty() ? "" : " ") + arg;
+					if (args[0] == "settings.state" || args[0] == "settings.get") {
+						std::string result;
+						SettingsWindows::RunCommand(line, result);
+						return DevCommandResult::Ok(result);
+					}
+					if (args[0] == "game.cursor") {
+						auto* window = Application::GetWindow();
+						if (args.size() == 2 && Context().IsPlaying() && RunAutomation::IsActive())
+							window->SetCursorMode(std::atoi(args[1].c_str()));
+						return DevCommandResult::Ok("cursor requested=" + std::to_string(window->GetCursorMode())
+							+ " applied=" + std::to_string(window->GetAppliedCursorMode()) + (m_CursorReleased ? " released" : ""));
+					}
 					if (args[0] == "parts") return DevCommandResult::Ok(DescribeParts());
 					if (args[0] == "widget" && args.size() > 1) {
 						Widget w;
@@ -1753,13 +2819,39 @@ namespace Funke::UIEditor {
 						if (args.size() > 3 && args[3] == "menu") ContextMenuAt(document, x, y);
 						return DevCommandResult::Ok(out);
 					}
+					if (args[0] == "layout.reset") { ResetLayout(); return DevCommandResult::Ok("reset"); }
+					if (args.size() >= 2 && args[0] == "panel.detach") {
+						if (!DetachPanel(args[1], args.size() > 2 && args[2] == "maximized")) return DevCommandResult::Error("Cannot detach panel");
+						return DevCommandResult::Ok("Detached " + args[1]);
+					}
+					if (args.size() == 2 && args[0] == "panel.dock") {
+						DockPanel(args[1]);
+						return DevCommandResult::Ok("Docked " + args[1]);
+					}
+					if (args.size() == 3 && args[0] == "panel.shot") {
+						auto* doc = PanelDocument(args[1]);
+						if (!doc) return DevCommandResult::Error("Panel is not detached");
+						UI::GetWindow(*doc)->RequestCapture(args[2]);
+						return DevCommandResult::Ok("requested");
+					}
+					if (args.size() == 2 && args[0] == "panel.state") {
+						auto* doc = PanelDocument(args[1]);
+						auto* native = doc ? UI::GetWindow(*doc) : nullptr;
+						const char* state = native ? (native->IsMaximized() ? "maximized" : "windowed") : m_Dock.IsOpen(args[1]) ? "docked" : "closed";
+						FNK_CORE_INFO_TAG("UIEditor", "Panel {} is {}", args[1], state);
+						return DevCommandResult::Ok(state);
+					}
 					if (args[0] == "window.state") {
 						const auto* window = Application::GetWindow();
 						const std::string state = window && window->IsMaximized() ? "maximized" : "normal";
 						FNK_CORE_INFO_TAG("UIEditor", "Main window is {}", state);
 						return DevCommandResult::Ok(state);
 					}
-					if (args[0] == "panel" && args.size() > 1) { FocusPanel(args[1]); return DevCommandResult::Ok(); }
+					if (args[0] == "panel" && args.size() > 1) {
+						if (!m_Panels.contains(args[1])) return DevCommandResult::Error("Unknown panel " + args[1]);
+						FocusPanel(args[1]);
+						return DevCommandResult::Ok();
+					}
 					if (args[0] == "theme" && args.size() > 1) {
 						for (int i = 0; i < 3; ++i) if (args[1] == k_ThemeNames[i]) { SetTheme(ThemeKind(i)); return DevCommandResult::Ok(); }
 						return DevCommandResult::Error("uied theme: dark, light or liquid");
@@ -1803,6 +2895,10 @@ namespace Funke::UIEditor {
 					parts.emplace_back(std::string("content:") + spec.Key, m_Dock.PartKey(std::string("p:") + spec.Key));
 				}
 				for (auto& [key, panel] : m_Panels) panel->ListParts(parts);
+				for (int i = 0; i < int(m_Status.Right.size()); ++i) {
+					const auto& item = m_Status.Right[size_t(i)];
+					if (item.Clickable) parts.emplace_back("status:" + item.Text, m_Status.ItemKey(true, i));
+				}
 				if (m_Dialog) {
 					parts.emplace_back("dialog.field", m_Dialog->Field ? k_DialogField : 0);
 					for (size_t i = 0; i < m_Dialog->Buttons.size(); ++i) parts.emplace_back("dialog:" + m_Dialog->Buttons[i].Text, k_DialogButtons + Key(i) * 2);
@@ -1826,6 +2922,12 @@ namespace Funke::UIEditor {
 			EditorContext* m_EditorContext = nullptr;
 			Kit::Palette m_Palette = Kit::Palette::FunkeEditorDark();
 			ThemeKind m_Theme = ThemeKind::Dark;
+			std::optional<FunkeProject::RenderBackend> m_LaunchRenderBackend;
+			std::string m_HistoryTitle, m_HistoryDetail;
+			FileStamp m_ProjectStamp;
+			float m_ScenePoll = 0;
+			std::unordered_set<std::string> m_DeferredRecovery;
+			bool m_CheckRecovery = true;
 			float m_UiScale = 1, m_SystemThemeClock = 0, m_AutoSaveClock = 0;
 			uint64_t m_SeenPreferences = 0;
 			Kit::MenuBar m_Menu;
@@ -1846,14 +2948,22 @@ namespace Funke::UIEditor {
 			float m_MessageTime = 0, m_StatusClock = 1, m_LayoutClock = 0, m_IconScale = 1;
 			uint64_t m_StatusSelection = ~0ull, m_StatusScene = ~0ull;
 			bool m_Dirty = true;
+			std::atomic<int> m_FilePercent{ 0 };
+			std::future<Completion> m_FileTask;
+			FileIndex m_FileIndex;
 			std::optional<DialogSpec> m_Dialog;
 			std::string m_DialogText, m_Title;
-			bool m_GameFocused = false, m_GameVisible = false;
+			bool m_GameFocused = false, m_GameVisible = false, m_CursorReleased = false;
+			int m_LastCursorMode = 0;
 			bool m_DialogFocus = false, m_QuitConfirmed = false, m_SeenDirty = false, m_SeenBuilding = false, m_SeenPendingPlay = false;
 			// Project > Project Settings is enabled once a panel or window answers "window.projectsettings".
 			bool m_HasProjectSettings = false;
-			bool m_Compiling = false, m_PlayAfterCompile = false;
+			SplashPreview m_Splash;
+			// The prefab that was open when Play or Launch Standalone started; it opens again afterwards.
+			std::string m_PrefabAfterPlay;
+			bool m_Compiling = false, m_PlayAfterCompile = false, m_RestoreEditorView = false;
 			uint64_t m_SeenRebuild = 0;
+			std::string m_SeenPreview;
 			uint64_t m_SeenHistory = ~0ull, m_SeenPlay = ~0ull;
 		};
 	}

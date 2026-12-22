@@ -3,8 +3,11 @@
 #include "Editor/EntityNames.hpp"
 #include "Panels.hpp"
 #include "AssetPlacement.hpp"
+#include "Bridge/EditorSceneEdit.hpp"
+#include "Components/General/PrefabInstanceComponent.hpp"
 #include "HierarchyChanges.hpp"
 #include "Gui/HierarchyOrder.hpp"
+#include "Gui/HierarchyTransforms.hpp"
 #include "Gui/EntityIcons.hpp"
 #include "Gui/SceneHierarchyTooltip.hpp"
 #include "Preferences.hpp"
@@ -52,7 +55,7 @@ namespace Funke::UIEditor {
 
 		constexpr Key k_Column = k_HierarchyFirst, k_Header = k_HierarchyFirst + 1, k_Add = k_HierarchyFirst + 2,
 			k_AddIcon = k_HierarchyFirst + 3, k_PrefabBar = k_HierarchyFirst + 4,
-			k_Back = k_HierarchyFirst + 5, k_BackIcon = k_HierarchyFirst + 6, k_PrefabName = k_HierarchyFirst + 7, k_End = k_HierarchyFirst + 8, k_Search = k_HierarchyFirst + 100;
+			k_Back = k_HierarchyFirst + 5, k_BackIcon = k_HierarchyFirst + 6, k_PrefabName = k_HierarchyFirst + 7, k_End = k_HierarchyFirst + 8, k_PreviewRow = k_HierarchyFirst + 9, k_Search = k_HierarchyFirst + 100;
 		// The scene's own row at the top of the tree, as the editor shows the open scene above its entities.
 		constexpr std::string_view k_SceneKey = "scene";
 
@@ -67,9 +70,11 @@ namespace Funke::UIEditor {
 				m_Tree.RowHeight = 24;
 				m_Tree.FontSize = 15.5f;
 				m_Tree.IconSize = 17;
-				m_Tree.Indent = 22;
+				m_Tree.Indent = 18;
 				// Entities stay inside the scene row: nothing moves above it.
-				m_Tree.CanMove = [](const Kit::TreeNode&, const Kit::TreeNode* parent, int) { return parent != nullptr; };
+				m_Tree.CanMove = [](const Kit::TreeNode& node, const Kit::TreeNode* parent, int) {
+					return Header(node.Key) ? !parent : parent != nullptr;
+				};
 				m_Tree.EmptyText = "No entities";
 				m_Tree.RenameOnDoubleClick = false;
 				m_Tree.ClearOnEmptyClick = true;
@@ -82,13 +87,15 @@ namespace Funke::UIEditor {
 					Scene* scene = m_Host.Context().GetEditedScene();
 					// Changes the panel makes itself to follow the shared selection are not the user's.
 					if (!scene || m_Syncing) return;
+					if (!ActivateRow(m_Tree.Selected())) return;
+					scene = m_Host.Context().GetEditedScene();
 					m_Syncing = true;
 					std::vector<EntityHandle> entities;
 					for (const std::string& key : m_Tree.SelectedKeys())
-						if (const EntityHandle handle = EntityFromKey(*scene, key); handle != entt::null) entities.push_back(handle);
-					if (entities.empty() && m_Tree.Selected() == k_SceneKey) m_Host.Context().SelectScene();
-					else m_Host.Context().SetSelection(std::move(entities), m_Tree.Selected().empty() || m_Tree.Selected() == k_SceneKey ? entt::null
-						: EntityFromKey(*scene, m_Tree.Selected()));
+						if (const EntityHandle handle = Handle(*scene, key); handle != entt::null) entities.push_back(handle);
+					if (entities.empty() && Header(m_Tree.Selected())) m_Host.Context().SelectScene();
+					else m_Host.Context().SetSelection(std::move(entities), m_Tree.Selected().empty() || Header(m_Tree.Selected()) ? entt::null
+						: Handle(*scene, m_Tree.Selected()));
 					m_SeenSelection = m_Host.Context().GetSelectionRevision();
 					m_Syncing = false;
 				};
@@ -97,7 +104,7 @@ namespace Funke::UIEditor {
 				m_Tree.NodeMoved = [this](const std::string& key, const std::string& parent, int index) { Reparent(key, parent, index); };
 				m_Tree.DeleteRequested = [this] { ConfirmDelete(); };
 				// Double click frames the entity in the Editor View, as in the editor.
-				m_Tree.NodeActivated = [this](const std::string& key) { if (key != k_SceneKey) m_Host.RunCommand("view.frame"); };
+				m_Tree.NodeActivated = [this](const std::string& key) { if (!Header(key)) m_Host.RunCommand("view.frame"); };
 				m_Tree.NodeContextMenu = [this](const std::string& key, float x, float y) { OpenMenu(key, x, y); };
 			}
 
@@ -105,10 +112,13 @@ namespace Funke::UIEditor {
 				const Kit::Palette& palette = m_Host.Palette();
 				Widget column = MakeWidget(k_Column, content, Kind::Column);
 				column.Background = palette.PanelFill();
+				column.Padding = 7;
+				column.Gap = 6;
 				column.Options = PointerEvents;
 				tree.Add(column);
 				auto& context = m_Host.Context();
-				if (context.IsEditingPrefab()) {
+				const auto& preview = m_Host.Preview;
+				if (context.IsEditingPrefab() || preview.Active()) {
 					Widget bar = MakeWidget(k_PrefabBar, k_Column, Kind::Row);
 					bar.Height = 34;
 					bar.Padding = 3;
@@ -120,19 +130,42 @@ namespace Funke::UIEditor {
 					back.BorderWidth = -1;
 					back.Background = 0x00000001;
 					back.Radius = 5;
-					Kit::AddTip(tree, back, {}, "Back to scene", "Back to scene. Closing Prefab Mode ends its undo history.");
+					if (preview.Active()) Kit::AddTip(tree, back, {}, "Back", context.IsEditingPrefab() ? "Back to prefab" : "Back to scene");
+					else Kit::AddTip(tree, back, {}, "Back to scene", "Back to scene. Closing Prefab Mode ends its undo history.");
 					Kit::AddIcon(tree, k_BackIcon, k_Back, EditorIcons::Get("arrow_left", 16, Kit::Icons::ChevronLeft), 16, palette.Text);
 					Widget title = MakeLabel(k_PrefabName, k_PrefabBar, palette.Text, 15);
 					title.Width = 0;
 					title.Align = TextAlign::Center;
-					tree.Add(title, context.EditName() + (context.IsDirty() ? " *" : ""));
+					title.Overflow = TextOverflow::Ellipsis;
+					tree.Add(title, preview.Active() ? preview.Name : context.EditName() + (context.IsDirty() ? " *" : ""));
 					Widget end = MakeWidget(k_End, k_PrefabBar, Kind::Spacer);
 					end.Width = back.Width;
 					tree.Add(end);
 				}
+				if (preview.Active()) {
+					// Keep the scene tree and filter intact while viewing a detached asset.
+					auto row = MakeWidget(k_PreviewRow, k_Column, Kind::Button);
+					row.Height = m_Tree.RowHeight;
+					row.Background = context.SelectedAsset() == preview.Path ? (palette.Accent & 0xffffff00u) | 90 : 1;
+					row.BorderWidth = -1;
+					row.Radius = 6;
+					row.Padding = 0;
+					tree.Add(row, {}, preview.Name, "Show in Inspector and frame the preview (F)");
+					auto contentRow = MakeWidget(k_PreviewRow + 1, row.Id, Kind::Row);
+					contentRow.Gap = 8;
+					tree.Add(contentRow);
+					auto indent = MakeWidget(k_PreviewRow + 2, contentRow.Id, Kind::Spacer);
+					indent.Width = 22;
+					tree.Add(indent);
+					Kit::AddIcon(tree, k_PreviewRow + 3, contentRow.Id,
+						EditorIcons::Get(preview.Material ? "ui_material" : "mesh", 17, Kit::Icons::Cube), 17, palette.Accent);
+					auto label = MakeLabel(k_PreviewRow + 4, contentRow.Id, palette.Text, m_Tree.FontSize);
+					label.Width = 0;
+					tree.Add(label, preview.Name);
+					return;
+				}
 				Widget header = MakeWidget(k_Header, k_Column, Kind::Row);
-				header.Height = m_Search.Height + 14;
-				header.Padding = 7;
+				header.Height = m_Search.Height;
 				header.Gap = 8;
 				header.AlignY = .5f;
 				tree.Add(header);
@@ -149,14 +182,42 @@ namespace Funke::UIEditor {
 				Kit::AddIcon(tree, k_AddIcon, k_Add, EditorIcons::Get("plus", 20, Kit::Icons::Plus), 20, palette.Text);
 				// The tree accepts Project files while its rows keep their own drag group for reparenting.
 				const size_t first = tree.Count();
-				const auto* sceneRoot = m_Tree.Find(k_SceneKey);
+				auto* sceneRoot = m_Tree.Find(k_SceneKey);
+				m_Tree.PinRoot = !context.MultipleScenes();
 				m_Tree.RootIsHeader = sceneRoot != nullptr;
 				m_Tree.BoldPinnedRoot = sceneRoot != nullptr;
 				m_Tree.PinnedRootHeight = sceneRoot ? std::round(m_Tree.RowHeight * 1.375f) : 0;
-				m_Tree.PinnedRootFontSize = sceneRoot ? m_Tree.FontSize * 1.17f : 0;
+				m_Tree.PinnedRootFontSize = sceneRoot ? m_Tree.FontSize * 1.08f : 0;
 				m_Tree.PinnedRootTooltip = sceneRoot ? SceneHierarchyTooltip(sceneRoot->Label, m_Tree.Count() - 1) : std::string{};
+				if (sceneRoot) {
+					const bool anyHidden = m_Changes.HiddenCount != 0;
+					const bool mixed = anyHidden && m_Changes.HiddenCount < m_Changes.Order.size();
+					sceneRoot->Action = m_Changes.Order.empty() ? Kit::Icons::None : EyeIcon(anyHidden);
+					sceneRoot->ActionColor = mixed ? palette.Accent : palette.Text;
+					sceneRoot->ActionTip = anyHidden ? "Show all entities in Editor View" : "Hide all entities in Editor View";
+				}
 				m_Tree.Build(tree, k_Column);
 				auto nodes = tree.MutableNodes().subspan(first);
+				// Style the materialized rows only, including each scene in a multi-scene tree.
+				Key quietEye = 0;
+				for (auto& widget : nodes) {
+					if (widget.Id >= m_Tree.RowKey(0) && widget.Id < m_Tree.RowKey(m_Tree.VisibleCount())) {
+						const auto index = widget.Id - m_Tree.RowKey(0);
+						const auto* node = m_Tree.VisibleNode(index);
+						const bool selected = (widget.Options & UI::Selected) != 0;
+						quietEye = 0;
+						if (Header(node->Key)) {
+							widget.Background = selected ? Kit::Fade(palette.Accent, 0x32) : palette.Surface;
+							widget.BorderColor = selected ? Kit::Fade(palette.Accent, 0xb0) : palette.Border;
+							widget.BorderWidth = 1;
+							widget.Radius = palette.IsPill() ? widget.Height * .5f : 7 * palette.Roundness;
+						} else if (!selected && !node->ActionColor && widget.Id != m_HoverRow && widget.Id != m_FocusRow) {
+							quietEye = m_Tree.ActionKey(index);
+						}
+					}
+					// Hide only the glyph. The button keeps its layout, tooltip and keyboard target.
+					if (quietEye && widget.Parent == quietEye) widget.Options |= UI::Hidden;
+				}
 				auto& root = nodes.front();
 				root.Options |= DropTarget;
 				root.DragGroup = k_AssetDragGroup;
@@ -173,12 +234,23 @@ namespace Funke::UIEditor {
 			}
 
 			bool HandleEvent(Document& document, const UI::Event& e) override {
+				if (m_Host.Preview.Active()) {
+					if (e.Type == EventType::Click && e.Id == k_Back) return m_Host.RunCommand("view.back");
+					if (e.Type == EventType::Click && e.Id == k_PreviewRow) {
+						m_Host.Context().SelectAsset(m_Host.Preview.Path);
+						m_Host.FocusPanel("EditorView");
+						return m_Host.RunCommand("view.frame");
+					}
+					return false;
+				}
 				if (e.Type == EventType::DragStart && e.Id >= m_Tree.RowKey(0) && e.Id < m_Tree.RowKey(m_Tree.VisibleCount())) {
 					const auto* node = m_Tree.VisibleNode(e.Id - m_Tree.RowKey(0));
-					Entity entity = Resolve(node->Key);
-					if (entity.IsValid()) {
-						Scene* scene = m_Host.Context().GetEditedScene();
-						m_Host.DraggedEntity = { e.Id, scene, entity.GetHandle(), scene->GetEntityPersistentID(entity.GetHandle()) };
+					// Activating the source here rebuilds the tree and cancels an in-progress drag.
+					if (!node) return true;
+					if (auto* scene = Owner(node->Key); scene && !Header(node->Key)) {
+						const auto handle = Handle(*scene, node->Key);
+						if (scene->IsValid(handle))
+							m_Host.DraggedEntity = { e.Id, scene, handle, scene->GetEntityPersistentID(handle) };
 					}
 				}
 				if ((e.Type == EventType::DragEnd || e.Type == EventType::DragCancel) && e.Id == m_Host.DraggedEntity.Source)
@@ -186,8 +258,21 @@ namespace Funke::UIEditor {
 				if (e.Id == k_TreeFirst && e.Type == EventType::Drop) {
 					const Key row = DropRow(document, e.X, e.Y);
 					const auto* node = row ? m_Tree.VisibleNode(row - m_Tree.RowKey(0)) : nullptr;
-					const std::string key = node && node->Key != k_SceneKey ? node->Key : std::string();
+					const auto assets = m_Host.Context().GetDraggedAssets();
+					bool added = false;
+					for (const auto& asset : assets) {
+						const auto file = Path::FromUtf8(asset);
+						if (file.extension() == ".scene") {
+							m_Host.RunCommand("scene.append " + Path::ToUtf8(file.stem()));
+							added = true;
+						}
+					}
+					if (added) return true;
+					if (node && !ActivateRow(node->Key)) return true;
+					const std::string key = node && !Header(node->Key) ? node->Key : std::string();
 					Entity parent = Resolve(key);
+					// A script dropped on an entity belongs to it. Everything else becomes a child.
+					if (parent.IsValid() && AttachDroppedScripts(m_Host, parent.GetHandle())) return true;
 					if (PlaceAssets(m_Host, parent.IsValid() ? parent.GetHandle() : entt::null) && parent.IsValid())
 						m_Tree.Expand(key);
 					return true;
@@ -207,13 +292,25 @@ namespace Funke::UIEditor {
 				return m_Tree.HandleEvent(document, e);
 			}
 
-			void HandleKeys(Document& document, const Kit::Keys& keys) override { m_Tree.HandleKeys(document, keys); }
+			void HandleKeys(Document& document, const Kit::Keys& keys) override {
+				if (m_Host.Preview.Active()) return;
+				if (!m_Cut.empty() && keys.WasPressed(Kit::KeyCode::Escape)) ClearCut();
+				m_Tree.HandleKeys(document, keys);
+			}
 
 			void Update(Document& document, float dt) override {
 				EditorContext& context = m_Host.Context();
 				const auto drag = document.GetDrag();
 				if (m_Host.DraggedEntity.Source && m_Host.DraggedEntity.Source != drag.Source) {
 					m_Host.DraggedEntity = {};
+					m_Host.Invalidate();
+				}
+				if (m_Host.Preview.Active()) return;
+				const Key hover = RowForControl(document, document.Hovered());
+				const Key focus = RowForControl(document, document.Focused());
+				if (hover != m_HoverRow || focus != m_FocusRow) {
+					m_HoverRow = hover;
+					m_FocusRow = focus;
 					m_Host.Invalidate();
 				}
 				const Key row = drag.Target == k_TreeFirst ? DropRow(document, drag.X, drag.Y) : 0;
@@ -224,6 +321,7 @@ namespace Funke::UIEditor {
 					m_Tree.RowHeight = std::round(24 * scale);
 					m_Tree.FontSize = 15.5f * scale;
 					m_Tree.IconSize = std::round(17 * scale);
+					m_Tree.Indent = std::round(18 * scale);
 					m_Changes.Invalidate();
 					m_Poll = 0;
 					m_Host.Invalidate();
@@ -266,30 +364,141 @@ namespace Funke::UIEditor {
 
 			void Apply(const Kit::Palette& palette) override {
 				m_Tree.Apply(palette);
+				m_Tree.GuideColor = Kit::Fade(palette.MutedText, 0x50);
 				m_Search.Apply(palette);
 				m_Changes.Invalidate();
 				m_Poll = 0;
 			}
 
 			void ListParts(std::vector<std::pair<std::string, Key>>& parts) override {
+				if (m_Host.Preview.Active()) {
+					parts.emplace_back("preview.back", k_Back);
+					parts.emplace_back("preview.asset", k_PreviewRow);
+					return;
+				}
 				parts.emplace_back("entities.search", m_Search.FieldKey());
 				parts.emplace_back("entities.add", k_Add);
 				if (m_Host.Context().IsEditingPrefab()) parts.emplace_back("prefab.back", k_Back);
 				for (size_t row = 0; row < m_Tree.VisibleCount(); ++row)
-					if (const Kit::TreeNode* node = m_Tree.VisibleNode(row)) parts.emplace_back("row:" + node->Label, m_Tree.RowKey(row));
+					if (const Kit::TreeNode* node = m_Tree.VisibleNode(row)) {
+						parts.emplace_back("row:" + node->Label, m_Tree.RowKey(row));
+						if (!node->Action.Empty()) parts.emplace_back("eye:" + node->Label, m_Tree.ActionKey(row));
+						if (!node->Children.empty()) parts.emplace_back("fold:" + node->Label, m_Tree.ArrowKey(row));
+					}
 			}
 
 		private:
+			Key RowForControl(const Document& document, Key id) const {
+				Widget control;
+				while (id >= k_TreeFirst && id < k_TreeFirst + Kit::TreeView::k_Range) {
+					if (id >= m_Tree.RowKey(0) && id < m_Tree.RowKey(m_Tree.VisibleCount())) return id;
+					if (!document.GetWidget(id, control)) break;
+					id = control.Parent;
+				}
+				return 0;
+			}
+
+			static bool Header(std::string_view key) { return key == k_SceneKey || key.ends_with(":"); }
+
+			std::string HeaderId(const Scene& scene) const {
+				return m_Host.Context().MultipleScenes() ? scene.GetName() + ":" : std::string(k_SceneKey);
+			}
+
+			std::string RowId(const Scene& scene, EntityHandle entity) const {
+				const auto id = EntityKey(scene, entity);
+				return m_Host.Context().MultipleScenes() ? scene.GetName() + ":" + id : id;
+			}
+
+			Scene* Owner(const std::string& key) const {
+				auto& context = m_Host.Context();
+				const auto split = key.find(':');
+				if (split == std::string::npos) return context.GetEditedScene();
+				for (auto* scene : context.ProjectScenes())
+					if (scene->GetName() == std::string_view(key).substr(0, split)) return scene;
+				return nullptr;
+			}
+
+			EntityHandle Handle(Scene& scene, const std::string& key) const {
+				const auto split = key.find(':');
+				if (split == std::string::npos) return EntityFromKey(scene, key);
+				if (std::string_view(key).substr(0, split) != scene.GetName()) return entt::null;
+				return EntityFromKey(scene, key.substr(split + 1));
+			}
+
+			bool ActivateRow(const std::string& key) {
+				auto* owner = Owner(key);
+				if (!owner) return false;
+				if (owner != m_Host.Context().GetEditedScene()) m_Host.RunCommand("scene.activate " + owner->GetName());
+				return owner == m_Host.Context().GetEditedScene();
+			}
+
+			void SyncMultiple(Scene& active) {
+				auto& context = m_Host.Context();
+				const auto& palette = m_Host.Palette();
+				const auto loaded = context.ProjectScenes();
+				bool changed = m_SeenScene != context.GetSceneRevision() || !m_Multiple;
+				m_SeenScene = context.GetSceneRevision();
+				m_Multiple = true;
+				for (auto* scene : loaded) {
+					auto& rows = m_SceneRows[scene->GetName()];
+					changed |= rows.Scan(scene->GetRegistry(), [&](auto e) { return !context.IsEditorOnly(*scene, e); },
+						[&](auto e) { return scene->GetEntityPersistentID(e); }, [&](auto e) {
+							const auto icon = ComponentIcons::ForHierarchy(*scene, e);
+							return std::hash<std::string_view>{}(icon.Glyph) ^ size_t(icon.MissingPrefab);
+						}, changed);
+				}
+				if (!changed) return;
+				m_Syncing = true;
+				m_Tree.Rebuild([&] {
+					for (auto* scene : loaded) {
+						auto& registry = scene->GetRegistry();
+						const auto& rows = m_SceneRows.at(scene->GetName());
+						auto& header = m_Tree.Add(HeaderId(*scene), scene->GetName(), {});
+						header.Glyph = FileIcon(Path::FromUtf8(scene->GetName() + ".scene"), false, palette, header.IconColor, m_Tree.IconSize);
+						header.Movable = !context.IsPlaying();
+						header.Detail = scene == &active ? "Active" : std::to_string(rows.Order.size());
+						if (scene->IsDirty() || (scene == &active && context.IsDirty())) header.Detail += " *";
+						if (!rows.Order.empty()) header.Action = EyeIcon(rows.HiddenCount != 0);
+						header.ActionColor = rows.HiddenCount && rows.HiddenCount < rows.Order.size() ? palette.Accent : palette.Text;
+						header.ActionTip = rows.HiddenCount ? "Show all entities in Editor View" : "Hide all entities in Editor View";
+						auto append = [&](auto& self, EntityHandle e, Kit::TreeNode& parent) -> void {
+							auto& node = m_Tree.AddChild(parent, RowId(*scene, e));
+							node.Label = EntityName(*scene, e);
+							node.Tag = uint64_t(entt::to_integral(e));
+							const auto icon = ComponentIcons::ForHierarchy(*scene, e);
+							node.Glyph = EditorIcons::Get(icon.Glyph, m_Tree.IconSize, Kit::Icons::Cube);
+							node.IconColor = icon.MissingPrefab ? palette.Error : ComponentIconTint(icon.Glyph, palette);
+							node.Dimmed = registry.any_of<DisabledTag, InheritedDisabledTag>(e) || IsCut(*scene, e);
+							node.Movable = !context.IsPlaying();
+							const bool hidden = registry.all_of<EditorHiddenTag>(e);
+							node.Action = EyeIcon(hidden);
+							node.ActionTip = hidden ? "Show in Editor View" : "Hide in Editor View";
+							node.ActionColor = hidden ? palette.Text : 0;
+							if (const auto* h = registry.try_get<HierarchyComponent>(e))
+								for (auto child : h->Children)
+									if (registry.valid(child) && !context.IsEditorOnly(*scene, child)) self(self, child, node);
+						};
+						for (auto e : rows.Order) {
+							const auto* h = registry.try_get<HierarchyComponent>(e);
+							if (!h || !registry.valid(h->Parent)) append(append, e, header);
+						}
+					}
+				});
+				SyncSelection(active, m_SeenSelection != context.GetSelectionRevision());
+				m_Syncing = false;
+				m_Host.Invalidate();
+			}
+
 			void SyncSelection(Scene& scene, bool reveal) {
 				auto& context = m_Host.Context();
 				const auto primary = context.GetSelection();
 				std::vector<std::string> keys;
 				keys.reserve(context.GetSelectedEntities().size() + 1);
 				for (auto entity : context.GetSelectedEntities())
-					if (entity != primary && scene.IsValid(entity)) keys.push_back(EntityKey(scene, entity));
+					if (entity != primary && scene.IsValid(entity)) keys.push_back(RowId(scene, entity));
 				const bool hasPrimary = primary != entt::null && scene.IsValid(primary);
-				if (context.IsSceneSelected()) keys.emplace_back(k_SceneKey);
-				if (hasPrimary) keys.push_back(EntityKey(scene, primary));
+				if (context.IsSceneSelected()) keys.push_back(HeaderId(scene));
+				if (hasPrimary) keys.push_back(RowId(scene, primary));
 				m_Tree.SelectKeys(keys);
 				if (reveal && hasPrimary && m_Tree.Selected() == keys.back())
 					m_Tree.Reveal(keys.back());
@@ -299,6 +508,8 @@ namespace Funke::UIEditor {
 			void Sync(Scene& scene) {
 				auto& registry = scene.GetRegistry();
 				auto& context = m_Host.Context();
+				if (context.MultipleScenes()) { SyncMultiple(scene); return; }
+				if (m_Multiple) { m_SceneRows.clear(); m_Changes.Invalidate(); m_Multiple = false; }
 				// Component edits can change a row without changing its name or position.
 				const bool refreshIcons = m_SeenScene != context.GetSceneRevision();
 				m_SeenScene = context.GetSceneRevision();
@@ -319,34 +530,31 @@ namespace Funke::UIEditor {
 						node.Glyph = FileIcon(Path::FromUtf8(context.EditPath()), false, palette, node.IconColor, m_Tree.IconSize);
 					} else {
 						const auto icon = ComponentIcons::ForHierarchy(scene, entity);
-						node.Glyph = icon.Glyph.empty() ? Kit::Icons::None : EditorIcons::Get(icon.Glyph, m_Tree.IconSize);
-						if (!icon.Glyph.empty()) node.IconColor = icon.MissingPrefab ? palette.Error : ComponentIconTint(icon.Glyph, palette);
+						node.Glyph = EditorIcons::Get(icon.Glyph, m_Tree.IconSize, Kit::Icons::Cube);
+						node.IconColor = icon.MissingPrefab ? palette.Error : ComponentIconTint(icon.Glyph, palette);
 					}
-					node.Dimmed = registry.any_of<DisabledTag, InheritedDisabledTag>(entity);
+					node.Dimmed = registry.any_of<DisabledTag, InheritedDisabledTag>(entity) || IsCut(scene, entity);
 					node.Tag = uint64_t(entt::to_integral(entity));
 					node.Movable = entity != prefab;
-					node.Action = {};
-					node.ActionTip.clear();
-					if (registry.all_of<EditorHiddenTag>(entity)) {
-						node.Action = EditorIcons::Get("eye_closed", m_Tree.IconSize - 2, Kit::Icons::EyeClosed);
-						node.ActionColor = palette.MutedText;
-						node.ActionTip = "Hidden in the Editor View: click to show";
-					}
+					const bool hidden = registry.all_of<EditorHiddenTag>(entity);
+					node.Action = EyeIcon(hidden);
+					node.ActionColor = hidden ? palette.Text : 0;
+					node.ActionTip = hidden ? "Show in Editor View" : "Hide in Editor View";
 				};
 				m_Syncing = true;
 				if (m_Changes.Apply(registry, m_Tree, k_SceneKey,
-					[&](auto e) { return !context.IsEditorOnly(e); }, [&](auto e) { return EntityKey(scene, e); }, update)) {
+					[&](auto e) { return !context.IsEditorOnly(e); }, [&](auto e) { return RowId(scene, e); }, update)) {
 					m_Syncing = false;
 					return;
 				}
 
 				m_Changes.Rebuild(registry, m_Tree, m_Changes.Order, [&]() -> Kit::TreeNode& {
 					if (prefab != entt::null) {
-						auto& root = m_Tree.Add(EntityKey(scene, prefab), {}, {});
+						auto& root = m_Tree.Add(RowId(scene, prefab), {}, {});
 						update(root, prefab);
 						return root;
 					}
-					auto& root = m_Tree.Add(k_SceneKey, context.GetPaths().SceneName, {});
+					auto& root = m_Tree.Add(k_SceneKey, context.IsPlaying() ? scene.GetName() : context.GetPaths().SceneName, {});
 					root.Glyph = FileIcon(Path::FromUtf8(context.GetPaths().ScenePath), false, palette, root.IconColor, m_Tree.IconSize);
 					root.Movable = false;
 					return root;
@@ -367,7 +575,7 @@ namespace Funke::UIEditor {
 			Entity Resolve(const std::string& key) {
 				Scene* scene = m_Host.Context().GetEditedScene();
 				if (!scene || key.empty()) return Entity::Null;
-				const EntityHandle handle = EntityFromKey(*scene, key);
+				const EntityHandle handle = Handle(*scene, key);
 				return handle == entt::null ? Entity::Null : scene->GetEntity(handle);
 			}
 
@@ -384,15 +592,36 @@ namespace Funke::UIEditor {
 			}
 
 			void Reparent(const std::string& key, const std::string& parentKey, int index) {
+				if (Header(key)) {
+					if (auto* scene = Owner(key); scene && !m_Host.Context().IsPlaying()) {
+						SceneManager::MoveLoadedScene(scene->GetName(), size_t(index));
+						m_Host.Context().NotifySceneChanged();
+					}
+					return;
+				}
+				if (!ActivateRow(key)) { m_Host.Context().NotifySceneChanged(); return; }
+				auto* target = Owner(parentKey);
+				if (target && target != m_Host.Context().GetEditedScene()) {
+					auto* from = Owner(key);
+					const auto primary = Handle(*from, key);
+					const auto roots = m_Host.Context().IsSelected(primary) ? SelectedRoots() : std::vector<EntityHandle>{ primary };
+					MoveTo(*target, roots, Handle(*target, parentKey), index);
+					return;
+				}
 				Entity entity = Resolve(key);
 				if (!entity.IsValid()) return;
-				Entity parent = parentKey.empty() || parentKey == k_SceneKey ? Entity::Null : Resolve(parentKey);
+				Entity parent = parentKey.empty() || Header(parentKey) ? Entity::Null : Resolve(parentKey);
 				const Entity oldParent = entity.GetParent();
 				const EntityHandle self = entity.GetHandle();
 				auto& context = m_Host.Context();
 				auto& scene = *context.GetEditedScene();
+				if (context.IsSelected(self))
+					if (const auto moved = SelectedRoots(); moved.size() > 1 && std::find(moved.begin(), moved.end(), self) != moved.end()) {
+						ReparentSelection(scene, moved, self, parent, parentKey);
+						return;
+					}
 				const auto orderRoots = [&] {
-					const auto* root = m_Tree.Find(k_SceneKey);
+					const auto* root = m_Tree.Find(HeaderId(scene));
 					if (!root) return;
 					std::vector<EntityHandle> order;
 					order.reserve(root->Children.size());
@@ -416,7 +645,15 @@ namespace Funke::UIEditor {
 				const std::string name = EntityName(*m_Host.Context().GetEditedScene(), self);
 				m_Host.Context().RecordStructure(parent.IsValid() ? "Move " + name + " into " + EntityName(*m_Host.Context().GetEditedScene(), parent.GetHandle())
 					: "Move " + name + " to the top", roots(), [&] {
-					if (oldParent != parent) entity.SetParent(parent);
+					if (oldParent != parent) {
+						if (const auto* error = HierarchyTransforms::Reparent(entity, parent)) {
+							// TreeView has already moved the row. Restore it from the unchanged scene.
+							m_Changes.Invalidate();
+							m_Poll = 0;
+							m_Host.ShowStatus(error, StatusTone::Warning);
+							return roots();
+						}
+					}
 					if (!parent.IsValid()) orderRoots();
 					else if (entity.GetParent() == parent) {
 						auto& children = parent.GetComponent<HierarchyComponent>().Children;
@@ -428,6 +665,66 @@ namespace Funke::UIEditor {
 				});
 			}
 
+			// Every selected entity lands where the dragged row did, in the order the tree shows them.
+			void ReparentSelection(Scene& scene, const std::vector<EntityHandle>& moved, EntityHandle dragged, Entity parent, const std::string& parentKey) {
+				auto& context = m_Host.Context();
+				const auto resync = [&](const char* why) {
+					// TreeView has already moved the dragged row. Restore it from the scene.
+					m_Changes.Invalidate();
+					m_Poll = 0;
+					m_Host.ShowStatus(why, StatusTone::Warning);
+				};
+				for (Entity up = parent; up.IsValid(); up = up.GetParent())
+					if (std::find(moved.begin(), moved.end(), up.GetHandle()) != moved.end())
+						return resync("A selection cannot move into itself");
+				const auto* node = m_Tree.Find(parentKey.empty() ? HeaderId(scene) : parentKey);
+				if (!node) return resync("Could not move the selection");
+				// The first unselected row below the dragged one marks the place, also while a search hides siblings.
+				EntityHandle before = entt::null;
+				bool passed = false;
+				for (const auto* child : node->Children) {
+					const auto handle = static_cast<EntityHandle>(child->Tag);
+					if (handle == dragged) passed = true;
+					else if (passed && std::find(moved.begin(), moved.end(), handle) == moved.end()) { before = handle; break; }
+				}
+				std::vector<EntityHandle> affected{ parent.IsValid() ? parent.GetHandle() : entt::null };
+				for (const auto handle : moved) {
+					const Entity old = scene.GetEntity(handle).GetParent();
+					affected.push_back(old.IsValid() ? old.GetHandle() : handle);
+					if (!parent.IsValid()) affected.push_back(handle);
+				}
+				const auto place = [&](std::vector<EntityHandle>& order) {
+					std::erase_if(order, [&](EntityHandle e) { return std::find(moved.begin(), moved.end(), e) != moved.end(); });
+					std::vector<EntityHandle> placed;
+					for (const auto handle : moved) {
+						const Entity now = scene.GetEntity(handle).GetParent();
+						if (now == parent || (!now.IsValid() && !parent.IsValid())) placed.push_back(handle);
+					}
+					order.insert(before == entt::null ? order.end() : std::find(order.begin(), order.end(), before), placed.begin(), placed.end());
+				};
+				const char* error = nullptr;
+				const std::string count = std::to_string(moved.size()) + " Entities";
+				context.RecordStructure(parent.IsValid() ? "Move " + count + " into " + EntityName(scene, parent.GetHandle()) : "Move " + count, affected, [&] {
+					for (const auto handle : moved) {
+						Entity entity = scene.GetEntity(handle);
+						if (entity.GetParent() != parent)
+							if (const auto* failed = HierarchyTransforms::Reparent(entity, parent)) error = failed;
+					}
+					if (parent.IsValid()) place(parent.GetComponent<HierarchyComponent>().Children);
+					else if (const auto* root = m_Tree.Find(HeaderId(scene))) {
+						std::vector<EntityHandle> order;
+						for (const auto* child : root->Children) order.push_back(static_cast<EntityHandle>(child->Tag));
+						place(order);
+						ApplyHierarchyOrder(scene, order);
+					}
+					scene.MarkHierarchyStructureDirty();
+					return affected;
+				});
+				m_Changes.Invalidate();
+				m_Poll = 0;
+				if (error) m_Host.ShowStatus(error, StatusTone::Warning);
+			}
+
 			void CreateEntity(const std::string& parentKey) {
 				CreateWith(parentKey, "Create Empty Entity", [](Scene& scene) { return scene.CreateEmptyEntity(); });
 			}
@@ -437,7 +734,7 @@ namespace Funke::UIEditor {
 			void CreateWith(const std::string& parentKey, const std::string& label, const std::function<Entity(Scene&)>& make) {
 				Scene* scene = m_Host.Context().GetEditedScene();
 				if (!scene) return;
-				Entity parent = parentKey == k_SceneKey ? Entity::Null : Resolve(parentKey);
+				Entity parent = Header(parentKey) ? Entity::Null : Resolve(parentKey);
 				if (!parent.IsValid() && m_Host.Context().IsEditingPrefab()) parent = scene->GetEntity(m_Host.Context().PrefabRoot());
 				EntityHandle created = entt::null;
 				m_Host.Context().RecordStructure(label, { parent.IsValid() ? parent.GetHandle() : entt::null }, [&] {
@@ -448,7 +745,7 @@ namespace Funke::UIEditor {
 					return std::vector<EntityHandle>{ parent.IsValid() ? parent.GetHandle() : created };
 				});
 				if (created == entt::null) return;
-				if (parent.IsValid()) m_Tree.Expand(EntityKey(*scene, parent.GetHandle()));
+				if (parent.IsValid()) m_Tree.Expand(RowId(*scene, parent.GetHandle()));
 				m_Host.Context().Select(created);
 			}
 
@@ -459,8 +756,7 @@ namespace Funke::UIEditor {
 				return entity;
 			}
 
-			// The editor's create menu (ImGuiEditorLayerEntityCreation.cpp: RenderCreateEntityMenu): the same entries,
-			// order, icons and package presets.
+			// Keep the original creation paths and collect the active light presets in one additional submenu.
 			std::vector<Kit::MenuItem> CreateMenu(const std::string& parentKey) {
 				std::vector<Kit::MenuItem> items;
 				using Make = std::function<Entity(Scene&)>;
@@ -588,6 +884,30 @@ namespace Funke::UIEditor {
 					else entity.AddComponent<Camera3DComponent>();
 					return entity;
 				}, "ui_camera");
+				Kit::MenuItem light("Light");
+				light.Glyph = EditorIcons::Get("ui_light_point", 16);
+				for (const auto& preset : all) {
+					if (!preset.IsModuleActive() || preset.MenuPath != "3D Entity") continue;
+					if (preset.Label != "Directional Light" && preset.Label != "Point Light" && preset.Label != "Spot Light") continue;
+					entry(light.Items, preset.Label, preset.Create, ComponentIcons::Resolve({}, preset.Label));
+				}
+				if (EngineModules::IsActive(EngineModule::TwoD)) {
+					if (!light.Items.empty()) light.Items.push_back(Kit::MenuItem::Sep());
+					const auto first2D = light.Items.size();
+					for (const auto& preset : all) {
+						// Funke.Lighting2D releases use both names for the package's preset group.
+						if (!preset.IsModuleActive() || (preset.MenuPath != "2D Entity/Light" && preset.MenuPath != "2D Entity/Lighting")) continue;
+						const auto icon = preset.Label == "Ambient Light 2D" ? "ui_light_sun"
+							: preset.Label == "Shadow Occluder 2D" ? "ui_collider_box_2d" : "ui_light_point";
+						entry(light.Items, preset.Label, preset.Create, icon);
+					}
+					if (first2D == light.Items.size()) {
+						auto& packages = light.Add({ "Get 2D Lights...", [this] { m_Host.RunCommand("window.packages Funke.Lighting2D"); } });
+						packages.Glyph = EditorIcons::Get("ui_package", 16, Kit::Icons::Prefab);
+						packages.Tooltip = "Open Package Manager to install Funke.Lighting2D";
+					}
+				}
+				if (!light.Items.empty()) items.push_back(std::move(light));
 				entry(items, "Audio Source", [](Scene& scene) {
 					Entity entity = scene.CreateEntity("Audio Source");
 					entity.AddComponent<AudioSourceComponent>();
@@ -596,13 +916,13 @@ namespace Funke::UIEditor {
 				return items;
 			}
 
-			// The selected entities without the ones below another selected entity.
+			// The selected entities without the ones below another selected entity, in hierarchy order.
 			std::vector<EntityHandle> SelectedRoots() {
 				Scene* scene = m_Host.Context().GetEditedScene();
 				std::vector<EntityHandle> selected;
 				if (!scene) return selected;
-				for (const std::string& key : m_Tree.SelectedKeys())
-					if (const EntityHandle handle = EntityFromKey(*scene, key); handle != entt::null && scene->IsValid(handle)) selected.push_back(handle);
+				for (auto handle : m_Host.Context().GetSelectedEntities())
+					if (scene->IsValid(handle)) selected.push_back(handle);
 				std::vector<EntityHandle> roots;
 				for (const EntityHandle entity : selected) {
 					bool nested = false;
@@ -610,15 +930,50 @@ namespace Funke::UIEditor {
 						nested = std::find(selected.begin(), selected.end(), parent.GetHandle()) != selected.end();
 					if (!nested) roots.push_back(entity);
 				}
-				return roots;
+				if (roots.size() < 2) return roots;
+				// Read the order from the scene. After a drop the tree already shows the dragged row elsewhere.
+				auto& registry = scene->GetRegistry();
+				std::vector<EntityHandle> sorted, open;
+				for (const auto [entity] : registry.storage<entt::entity>().each()) {
+					const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
+					if (!hierarchy || !registry.valid(hierarchy->Parent)) open.push_back(entity);
+				}
+				// Roots are stored last to first, so the first one is on top of the stack.
+				while (!open.empty()) {
+					const EntityHandle entity = open.back();
+					open.pop_back();
+					if (std::find(roots.begin(), roots.end(), entity) != roots.end()) { sorted.push_back(entity); continue; }
+					if (const auto* hierarchy = registry.try_get<HierarchyComponent>(entity))
+						open.insert(open.end(), hierarchy->Children.rbegin(), hierarchy->Children.rend());
+				}
+				return sorted.size() == roots.size() ? sorted : roots;
+			}
+
+			Kit::Icon EyeIcon(bool hidden) const {
+				return EditorIcons::Get(hidden ? "eye_closed" : "eye_open", m_Tree.IconSize - 2,
+					hidden ? Kit::Icons::EyeClosed : Kit::Icons::Eye);
 			}
 
 			void ToggleHidden(const std::string& key) {
-				Entity entity = Resolve(key);
-				if (!entity.IsValid()) return;
-				SetHidden(*m_Host.Context().GetEditedScene(), entity.GetHandle(), !entity.HasComponent<EditorHiddenTag>());
-				// Visibility is editor state, not part of the scene file: the scene does not become unsaved.
-				m_Host.Context().NotifySceneChanged();
+				if (!ActivateRow(key)) return;
+				auto& context = m_Host.Context();
+				auto* scene = context.GetEditedScene();
+				if (!scene) return;
+				if (Header(key)) {
+					// Include folded and filtered entities. Visit each once, without traversing child lists.
+					auto& registry = scene->GetRegistry();
+					const bool hide = (context.MultipleScenes() ? m_SceneRows[scene->GetName()] : m_Changes).HiddenCount == 0;
+					for (const auto id : registry.view<EntityHandle>()) {
+						if (context.IsEditorOnly(id)) continue;
+						if (hide) registry.emplace_or_replace<EditorHiddenTag>(id);
+						else registry.remove<EditorHiddenTag>(id);
+					}
+				} else {
+					Entity entity = Resolve(key);
+					if (!entity.IsValid()) return;
+					SetHidden(*scene, entity.GetHandle(), !entity.HasComponent<EditorHiddenTag>());
+				}
+				context.NotifySceneChanged();
 			}
 
 			static void SetHidden(Scene& scene, EntityHandle handle, bool hidden) {
@@ -675,35 +1030,94 @@ namespace Funke::UIEditor {
 					const Entity parent = scene->GetEntity(entity).GetParent();
 					parents.push_back(parent.IsValid() ? parent.GetHandle() : entt::null);
 				}
-				Paste(copies, parents, roots.size() == 1 ? "Duplicate " + EntityName(*scene, roots[0]) : "Duplicate " + std::to_string(roots.size()) + " Entities");
+				Paste(copies, parents, roots, roots.size() == 1 ? "Duplicate " + EntityName(*scene, roots[0]) : "Duplicate " + std::to_string(roots.size()) + " Entities");
 			}
 
-			// Copies of serialized entities under the given parents (one per copy; missing ones go to the top).
-			void Paste(const std::vector<Json::Value>& copies, const std::vector<EntityHandle>& parents, const std::string& label) {
+			void PasteSelection() {
+				const auto& context = m_Host.Context();
+				PasteUnder(context.IsSceneSelected() ? entt::null : context.GetSelection());
+			}
+
+			void PasteUnder(EntityHandle parent) {
+				Scene* scene = m_Host.Context().GetEditedScene();
+				if (!scene) return;
+				// The rows just cut are usually still selected. Pasting into them would delete the copies too.
+				for (EntityHandle up = parent; up != entt::null && scene->IsValid(up);) {
+					const Entity above = scene->GetEntity(up).GetParent();
+					const bool cut = IsCut(*scene, up);
+					up = above.IsValid() ? above.GetHandle() : EntityHandle(entt::null);
+					if (cut) parent = up;
+				}
+				std::vector<EntityHandle> cut;
+				for (const auto& row : m_Cut) if (IsCut(*scene, row.Entity)) cut.push_back(row.Entity);
+				Paste(m_Clipboard, std::vector<EntityHandle>(m_Clipboard.size(), parent), {}, cut.empty() ? "Paste" : "Cut & Paste", cut);
+				if (!cut.empty()) ClearCut();
+			}
+
+			// Copies of serialized entities under the given parents (one per copy; missing ones go to the top), each
+			// below its source when sources are given. The replaced entities go in the same undo step.
+			void Paste(const std::vector<Json::Value>& copies, const std::vector<EntityHandle>& parents, const std::vector<EntityHandle>& sources,
+				const std::string& label, const std::vector<EntityHandle>& replaced = {}) {
 				Scene* scene = m_Host.Context().GetEditedScene();
 				if (!scene || copies.empty()) return;
 				std::vector<EntityHandle> created;
-				m_Host.Context().RecordStructure(label, parents, [&] {
+				std::vector<EntityHandle> before = parents;
+				before.insert(before.end(), replaced.begin(), replaced.end());
+				m_Host.Context().RecordStructure(label, before, [&] {
 					std::vector<EntityHandle> after = parents;
 					for (size_t i = 0; i < copies.size(); ++i) {
 						if (!copies[i].IsObject()) continue;
 						const EntityHandle clone = SceneSerializer::DeserializeEntityFromValue(*scene, copies[i]);
 						if (clone == entt::null) continue;
-						if (i < parents.size() && parents[i] != entt::null && scene->IsValid(parents[i]))
+						if (i < parents.size() && parents[i] != entt::null && scene->IsValid(parents[i])) {
 							scene->GetEntity(clone).SetParent(scene->GetEntity(parents[i]));
-						else {
+							auto& children = scene->GetEntity(parents[i]).GetComponent<HierarchyComponent>().Children;
+							if (const auto source = i < sources.size() ? std::find(children.begin(), children.end(), sources[i]) : children.end(); source != children.end()) {
+								const EntityHandle above = *source;
+								std::erase(children, clone);
+								children.insert(std::find(children.begin(), children.end(), above) + 1, clone);
+								scene->MarkHierarchyStructureDirty();
+							}
+						} else {
 							if (m_Host.Context().IsEditingPrefab())
 								scene->GetEntity(clone).SetParent(scene->GetEntity(m_Host.Context().PrefabRoot()));
 							after.push_back(clone);
 						}
-						EditorNames::EnsureEditorUniqueEntityNames(*scene, { clone });
 						created.push_back(clone);
 					}
+					// Free the old names first, so a moved entity keeps its own.
+					if (!created.empty()) for (const EntityHandle old : replaced) if (scene->IsValid(old)) scene->DestroyEntity(old);
+					for (const EntityHandle clone : created) EditorNames::EnsureEditorUniqueEntityNames(*scene, { clone });
 					return after;
 				});
 				if (created.empty()) { m_Host.ShowStatus("Nothing could be pasted", StatusTone::Warning); return; }
 				m_Host.Context().SetSelection(created);
 				m_Host.ShowStatus(label);
+			}
+
+			std::vector<EntityHandle> SelectedInstances() const {
+				auto& context = m_Host.Context();
+				Scene* scene = context.GetEditedScene();
+				std::vector<EntityHandle> roots;
+				if (!scene) return roots;
+				for (const auto entity : context.GetSelectedEntities()) {
+					if (!scene->IsValid(entity) || !scene->HasComponent<PrefabInstanceComponent>(entity)) continue;
+					auto root = SceneSerializer::GetPrefabInstanceRoot(*scene, entity);
+					if (root == entt::null) root = entity;
+					if (root != context.PrefabRoot() && std::find(roots.begin(), roots.end(), root) == roots.end())
+						roots.push_back(root);
+				}
+				return roots;
+			}
+
+			void UnpackSelected() {
+				const auto roots = SelectedInstances();
+				if (roots.empty()) return;
+				auto& context = m_Host.Context();
+				context.RecordStructure("Unpack Prefab", roots, [&] {
+					for (const auto root : roots) EditorSceneEdit::UnpackPrefabInstance(*context.GetEditedScene(), root);
+					return roots;
+				});
 			}
 
 			// Writes the entity and its children to Assets/Prefabs/<name>.prefab; the scene keeps them as they are.
@@ -739,6 +1153,7 @@ namespace Funke::UIEditor {
 				Scene* scene = m_Host.Context().GetEditedScene();
 				const std::vector<EntityHandle> roots = SelectedRoots();
 				if (!scene || roots.empty()) return;
+				ClearCut();
 				m_Clipboard.clear();
 				for (const EntityHandle entity : roots) m_Clipboard.push_back(SceneSerializer::SerializeEntityForClipboard(*scene, entity));
 				m_Host.ShowStatus(roots.size() == 1 ? "Copied " + EntityName(*scene, roots[0]) : "Copied " + std::to_string(roots.size()) + " entities");
@@ -747,7 +1162,21 @@ namespace Funke::UIEditor {
 			// The editor's row menu: its create entries (children of the row), then Delete, Cut, Duplicate, Rename;
 			// the shell adds Copy, Paste, Frame, Save as Prefab and the Editor View eye after them.
 			void OpenMenu(const std::string& key, float x, float y) {
-				if (key == k_SceneKey) { m_Host.OpenContextMenu(CreateMenu(key), x, y); return; }
+				if (!ActivateRow(key)) return;
+				if (Header(key)) {
+					const auto name = m_Host.Context().EditName();
+					auto items = CreateMenu(key);
+					items.push_back(Kit::MenuItem::Sep());
+					items.emplace_back("Save Scene", [this] { m_Host.RunCommand("scene.save"); });
+					if (!m_Clipboard.empty()) items.emplace_back("Paste", [this] { PasteUnder(entt::null); });
+					if (m_Host.Context().MultipleScenes()) {
+						items.emplace_back("Move Scene Up", [this, name] { m_Host.RunCommand("scene.up " + name); });
+						items.emplace_back("Move Scene Down", [this, name] { m_Host.RunCommand("scene.down " + name); });
+						items.emplace_back("Remove Scene", [this, name] { m_Host.RunCommand("scene.remove " + name); });
+					}
+					m_Host.OpenContextMenu(std::move(items), x, y);
+					return;
+				}
 				if (!m_Tree.IsSelected(key)) m_Tree.Select(key);
 				std::vector<Kit::MenuItem> items = CreateMenu(key);
 				items.push_back(Kit::MenuItem::Sep());
@@ -761,10 +1190,18 @@ namespace Funke::UIEditor {
 				items.emplace_back("Rename", [this, key] { m_Tree.BeginRename(key); }, "F2").Glyph = EditorIcons::Get("pen", 16, Kit::Icons::Pen);
 				items.push_back(Kit::MenuItem::Sep());
 				items.emplace_back("Copy", [this] { Copy(); }, "Ctrl+C").Glyph = EditorIcons::Get("copy", 16, Kit::Icons::Copy);
-				Kit::MenuItem& paste = items.emplace_back("Paste", [this] { Paste(m_Clipboard, {}, "Paste"); }, "Ctrl+V");
+				Kit::MenuItem& paste = items.emplace_back("Paste", [this] { PasteSelection(); }, "Ctrl+V");
 				paste.Glyph = EditorIcons::Get("ui_paste", 16, Kit::Icons::Copy);
 				paste.Enabled = !m_Clipboard.empty();
+				if (m_Host.Context().MultipleScenes() && !m_Host.Context().IsPlaying()) {
+					auto& move = items.emplace_back("Move to Scene");
+					for (auto* target : m_Host.Context().ProjectScenes())
+						if (target != m_Host.Context().GetEditedScene())
+							move.Add({ target->GetName(), [this, name = target->GetName()] { RunCommand("entity.move " + name); } });
+				}
 				items.emplace_back("Frame in Editor View", [this] { m_Host.RunCommand("view.frame"); }, "F").Glyph = EditorIcons::Get("zoom_in", 16, Kit::Icons::Target);
+				if (!SelectedInstances().empty())
+					items.emplace_back("Unpack Prefab", [this] { UnpackSelected(); }, "Shift+U").Glyph = EditorIcons::Get("prefab", 16, Kit::Icons::Prefab);
 				items.emplace_back("Save as Prefab", [this, key] { SavePrefab(key); }).Glyph = EditorIcons::Get("prefab", 16, Kit::Icons::Prefab);
 				const Entity entity = Resolve(key);
 				const bool hidden = entity.IsValid() && entity.HasComponent<EditorHiddenTag>();
@@ -773,10 +1210,47 @@ namespace Funke::UIEditor {
 				m_Host.OpenContextMenu(std::move(items), x, y);
 			}
 
-			// Copy, then delete: Paste brings the entities back where the user wants them.
+			void MoveTo(Scene& target, const std::vector<EntityHandle>& roots, EntityHandle parent = entt::null, int index = -1) {
+				auto& context = m_Host.Context();
+				const auto name = target.GetName();
+				if (context.MoveEntities(*context.GetEditedScene(), target, roots, parent, index))
+					m_Host.ShowStatus("Moved selection to " + name);
+				else {
+					context.NotifySceneChanged();
+					m_Host.ShowStatus("Could not move the selection to " + name, StatusTone::Warning);
+				}
+			}
+
+			// The entities stay, dimmed, until they are pasted. Copy and Escape drop the mark.
 			void Cut() {
+				Scene* scene = m_Host.Context().GetEditedScene();
+				const std::vector<EntityHandle> roots = SelectedRoots();
+				if (!scene || roots.empty() || !MayDelete(roots)) return;
 				Copy();
-				if (!m_Clipboard.empty()) DeleteSelected();
+				m_CutScene = scene->GetName();
+				for (const EntityHandle entity : roots) m_Cut.push_back({ entity, scene->GetEntityPersistentID(entity) });
+				RefreshRows();
+				m_Host.ShowStatus(roots.size() == 1 ? "Cut " + EntityName(*scene, roots[0]) : "Cut " + std::to_string(roots.size()) + " entities");
+			}
+
+			// Checks the ID as well, because undo and scene loads reuse handles.
+			bool IsCut(const Scene& scene, EntityHandle entity) const {
+				return !m_Cut.empty() && scene.GetName() == m_CutScene && std::any_of(m_Cut.begin(), m_Cut.end(), [&](const CutRow& row) {
+					return row.Entity == entity && scene.IsValid(entity) && scene.GetEntityPersistentID(entity) == row.Id;
+				});
+			}
+
+			void ClearCut() {
+				if (m_Cut.empty()) return;
+				m_Cut.clear();
+				RefreshRows();
+			}
+
+			void RefreshRows() {
+				m_Changes.Invalidate();
+				for (auto& [name, rows] : m_SceneRows) rows.Invalidate();
+				m_Poll = 0;
+				m_Host.Invalidate();
 			}
 
 		public:
@@ -788,13 +1262,21 @@ namespace Funke::UIEditor {
 				else if (command == "entity.delete") DeleteSelected();
 				else if (command == "entity.confirmdelete") ConfirmDelete();
 				else if (command == "entity.copy") Copy();
+				else if (command.starts_with("entity.move ")) {
+					for (auto* target : m_Host.Context().ProjectScenes()) if (target->GetName() == command.substr(12)) {
+						MoveTo(*target, SelectedRoots());
+						return true;
+					}
+					return false;
+				}
 				else if (command == "entity.cut") Cut();
-				else if (command == "entity.paste") Paste(m_Clipboard, {}, "Paste");
+				else if (command == "entity.paste") PasteSelection();
+				else if (command == "entity.unpack") UnpackSelected();
 				else if (command == "entity.prefab") { if (!selected.empty()) SavePrefab(selected); }
 				else if (command.starts_with("entity.hide ")) {
 					Scene* scene = m_Host.Context().GetEditedScene();
 					for (const EntityHandle entity : scene->GetRegistry().view<EntityHandle>())
-						if (!m_Host.Context().IsEditorOnly(entity) && EntityName(*scene, entity) == command.substr(12)) ToggleHidden(EntityKey(*scene, entity));
+						if (!m_Host.Context().IsEditorOnly(entity) && EntityName(*scene, entity) == command.substr(12)) ToggleHidden(RowId(*scene, entity));
 				}
 				else if (command.starts_with("entity.create ")) {
 					// "entity.create Point Light": any entry of the create menu or its submenus, by its text.
@@ -812,7 +1294,7 @@ namespace Funke::UIEditor {
 					// Opens the row menu of the selection, or the create menu, at the panel's top left (test hook).
 					Rect bounds;
 					m_Host.Context().GetDocument()->GetBounds(k_Column, bounds);
-					if (!selected.empty() && selected != k_SceneKey) OpenMenu(selected, bounds.X + 60, bounds.Y + 120);
+					if (!selected.empty() && !Header(selected)) OpenMenu(selected, bounds.X + 60, bounds.Y + 120);
 					else m_Host.OpenContextMenu(CreateMenu({}), bounds.X + 60, bounds.Y + 200);
 				}
 				else return false;
@@ -830,9 +1312,14 @@ namespace Funke::UIEditor {
 			std::string m_PendingRename, m_SceneFilter;
 			bool m_InPrefab = false;
 			std::vector<Json::Value> m_Clipboard;
+			struct CutRow { EntityHandle Entity; uint64_t Id; };
+			std::vector<CutRow> m_Cut;
+			std::string m_CutScene;
 			HierarchyChanges m_Changes;
+			std::map<std::string, HierarchyChanges> m_SceneRows;
+			bool m_Multiple = false;
 			uint64_t m_SeenScene = ~0ull, m_SeenSelection = ~0ull;
-			Key m_DropRow = 0;
+			Key m_DropRow = 0, m_HoverRow = 0, m_FocusRow = 0;
 			float m_Poll = 0, m_RowScale = 0;
 			bool m_Syncing = false;
 		};

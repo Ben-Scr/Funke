@@ -112,7 +112,7 @@ function Invoke-NativeBuild {
     $msbuild = Get-MSBuild
     $projectMap = @{
         Engine = "Funke-Engine\Funke-Engine.vcxproj"
-        Editor = "Funke-Editor\Funke-Editor.vcxproj"
+        Editor = "Funke-UIEditor\Funke-UIEditor.vcxproj"
         Runtime = "Funke-Runtime\Funke-Runtime.vcxproj"
         LegacyLauncher = "Funke-Launcher\Funke-Launcher-Legacy.vcxproj"
         Launcher = "Funke-Launcher\Funke-Launcher.vcxproj"
@@ -120,7 +120,7 @@ function Invoke-NativeBuild {
     }
 
     # Direct project builds do not follow solution-only dependencies.
-    if ($BuildTargets -contains "Launcher") { $BuildTargets = @("LegacyLauncher") + $BuildTargets }
+    if ($BuildTargets -contains "Launcher") { $BuildTargets = @("LegacyLauncher", "Editor") + $BuildTargets }
     foreach ($target in $BuildTargets) {
         $projectPath = Join-Path $repoRoot $projectMap[$target]
         Write-Host "[BuildWindows] MSBuild $BuildConfiguration $target"
@@ -404,7 +404,7 @@ function Invoke-AuthenticodeSigning {
 function Get-RequiredPrivateSymbolPaths {
     return @(
         "bin\Release-windows-x86_64\Funke-Engine\Funke-Engine.pdb",
-        "bin\Release-windows-x86_64\Funke-Editor\Funke-Editor.pdb",
+        "bin\Release-windows-x86_64\Funke-UIEditor\Funke-UIEditor.pdb",
         "bin\Release-windows-x86_64\Funke-Launcher\Funke-Launcher.pdb",
         "bin\Release-windows-x86_64\Funke-Launcher\Funke-Launcher-Legacy.pdb",
         "bin\Release-windows-x86_64\Pkg.Funke.UI.Native\Pkg.Funke.UI.Native.pdb",

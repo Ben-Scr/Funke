@@ -52,7 +52,6 @@
 // a PCH regeneration. Header edits are constant; full rebuilds are rare.
 //
 // Also deliberately absent: <imgui.h> (the engine DLL must not pull ImGui into
-// every TU — Funke-Editor layers its own PCH on top of this one for that, see
-// Funke-Editor/src/EditorPch.hpp) and <magic_enum/magic_enum.hpp> (removed
+// every TU) and <magic_enum/magic_enum.hpp> (removed
 // from Core/Base.hpp; only four files reflect enums, and they include it
 // themselves).

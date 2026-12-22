@@ -46,7 +46,7 @@ From the **Build** panel: choose a profile, set the **scene list** (`buildScenes
 
 The output is a distributable folder. Ship it in full, including runtime libraries, script assemblies, asset bundles or loose content, and licenses. Desktop profiles include the private .NET runtime by default (`bundleDotNetRuntime: true`), trimmed to what the game's assemblies reach (`trimDotNetRuntime: true`, about 12 MB instead of 76 MB; turn it off if a script reaches .NET types only by name and fails in the export).
 
-**Without clicking (CI, agents):** `Funke-Editor.exe --project=<root> --build [--build-profile=<Name>] [--build-output=<dir>]` runs the same pipeline once the project has loaded and quits with exit code `0`/`1` (`EditorApplication.cpp` → `ImGuiEditorLayer::RequestCommandLineBuild`). Default profile: the active one, else the first profile for the host desktop platform; default output `<root>/Builds/<Profile>`. No Explorer window opens and no modal dialog blocks. Keep the output path short — Dawn's license tree can exceed Windows' 260-char limit under long paths. Built games accept `--scene=<Name>`, `--quit-after=<seconds>` (wall clock), and the game-clock test options `--input-script=`, `--screenshot-at=`, `--screenshot-dir=`, `--fixed-step=`, `--quit-at=`, `--exec=` and `--prefs-profile=` (`DevTools/RunAutomation.hpp`).
+**Without clicking (CI, agents):** `Funke-UIEditor.exe --project=<root> --build [--build-profile=<Name>] [--build-output=<dir>]` runs the same pipeline once the project has loaded and quits with exit code `0`/`1` (`Funke-UIEditor/src/UIEditorApplication.cpp`). Default profile: the active one, else the first profile for the host desktop platform; default output `<root>/Builds/<Profile>`. No Explorer window opens and no modal dialog blocks. Keep the output path short — Dawn's license tree can exceed Windows' 260-char limit under long paths. Built games accept `--scene=<Name>`, `--quit-after=<seconds>` (wall clock), and the game-clock test options `--input-script=`, `--screenshot-at=`, `--screenshot-dir=`, `--fixed-step=`, `--quit-at=`, `--exec=` and `--prefs-profile=` (`DevTools/RunAutomation.hpp`).
 
 ### Android, iOS, Web: platform packages
 
@@ -97,7 +97,7 @@ For a public release set `buildProfile: "Release"` (or `funke build --release`);
 
 ## Editor vs shipped — the build defines
 
-The C# `-p:DefineConstants=` value is assembled by `FunkeProject::BuildManagedDefineConstants(primarySymbol)` (editor contexts) or `BuildManagedDefinesForSnapshot` (`Funke-Editor/src/Build/GameBuilder.cpp`, ship builds from the Build panel, `--build` and `funke build`) — `%3B`-joined, in this order:
+The C# `-p:DefineConstants=` value is assembled by `FunkeProject::BuildManagedDefineConstants(primarySymbol)` (editor contexts) or `BuildManagedDefinesForSnapshot` (`Funke-EditorCore/src/Build/GameBuilder.cpp`, ship builds from the Build panel, `--build` and `funke build`) — `%3B`-joined, in this order:
 
 | Compile context | Primary | Config | Profile | Platform | Custom |
 |---|---|---|---|---|---|
@@ -121,13 +121,13 @@ Generated files — **don't hand-edit**:
 
 - **`#if`** when the code must not exist in the other binary: calls editor-only APIs, strips debug/cheat code from ship size, changes the assembly's surface.
 - **Runtime** when the same assembly should behave differently:
-  - `Application.IsEditor` (C#, `Funke-ScriptCore/Source/Funke/Core/Application.cs`) / `Application::IsEditor()` (C++, `Core/Application.hpp`). True only in the editor process: `EditorApplication`'s constructor and `CreateApplication` call `SetEditorHost(true)` (process-global static, so it works before the `Application` exists). Runtime and Launcher leave it false.
+  - `Application.IsEditor` (C#, `Funke-ScriptCore/Source/Funke/Core/Application.cs`) / `Application::IsEditor()` (C++, `Core/Application.hpp`). True only in the editor process: `UIEditorApplication`'s constructor and `CreateApplication` call `SetEditorHost(true)` (process-global static, so it works before the `Application` exists). Runtime and Launcher leave it false.
   - `Engine.BuildConfiguration` (C#, `Core/Engine.cs`) → `Editor` (0, editor play mode) / `Development` (1) / `Release` (2) / `Debug` (3, Debug game build), resolved at runtime from the shipped `project.json`'s profile (`Funke_Engine_GetBuildConfiguration` in `ScriptBindingsScene.cpp`). `Engine.ConfigurationName` gives the string.
 - Designer-facing switches (stats overlay, logs) belong in `project.json` settings, not `#if`.
 
 ## Profile flip resets overlays
 
-Changing the **Configuration** combo in the Build panel (`ImGuiEditorLayerPanels.cpp`) resets `ShowRuntimeStats` and `ShowRuntimeLogs` to unset and saves the project, so they follow the new configuration (`FunkeProject::ResolveShowRuntimeStats/Logs`: off for Release, on otherwise) and a Release build doesn't ship the stats overlay by accident. Users can set them explicitly afterwards in Project Settings → Build (`RenderSettings_Build`). A new "should default differently in Release" toggle follows the same pattern: an `std::optional` on the project plus a `Resolve…()` default (like `DevConsole` / `ResolveDevConsole`), reset in that handler.
+Changing the **Configuration** combo in the Build window (`Funke-UIEditor/src/BuildWindow.cpp`) resets `ShowRuntimeStats` and `ShowRuntimeLogs` to unset and saves the project, so they follow the new configuration (`FunkeProject::ResolveShowRuntimeStats/Logs`: off for Release, on otherwise) and a Release build doesn't ship the stats overlay by accident. Users can set them explicitly afterwards in Project Settings → Build (`Funke-UIEditor/src/SettingsWindow.cpp`). A new "should default differently in Release" toggle follows the same pattern: an `std::optional` on the project plus a `Resolve…()` default (like `DevConsole` / `ResolveDevConsole`), reset in that handler.
 
 ## Pitfalls
 
@@ -145,10 +145,10 @@ Changing the **Configuration** combo in the Build panel (`ImGuiEditorLayerPanels
 | `Funke-Engine/src/Project/FunkeProject.hpp` | `BuildProfile` enum, `ActiveBuildProfile`, `ActiveBuildProfileName`, `CustomDefines`, `ShowRuntimeStats/Logs` |
 | `Funke-Engine/src/Project/FunkeProject.cpp` | `BuildManagedDefineConstants`, `GetActiveBuildProfileDefine`, `GetActiveBuildDefineConstant`, `GetManagedPlatformDefine`, `WriteManagedDefinesProps`, `BuildNativeScriptCMakeLists`, `BuildProjectJson` |
 | `Funke-Engine/src/Project/FunkeBuildProfile.{hpp,cpp}` | `.build` platform/backend profiles |
-| `Funke-Editor/src/Build/GameBuilder.cpp` | Build pipeline shared by the Build panel, `--build` and `funke build` (`Prepare`, `ResolveProfileName`, `BuildManagedDefinesForSnapshot`, runtime/asset staging) |
-| `Funke-Editor/src/Systems/ImGuiEditorLayerPanels.cpp` | Build panel (Configuration combo + overlay reset, Defines row), `RequestCommandLineBuild`, `RenderSettings_Build` |
+| `Funke-EditorCore/src/Build/GameBuilder.cpp` | Build pipeline shared by the Build panel, `--build` and `funke build` (`Prepare`, `ResolveProfileName`, `BuildManagedDefinesForSnapshot`, runtime/asset staging) |
+| `Funke-UIEditor/src/BuildWindow.cpp` | Build and Build Profiles windows (Configuration dropdown + overlay reset), `StartCommandLineBuild` |
 | `Funke-Engine/src/Scripting/ScriptSystem.cpp` | Editor hot-reload `dotnet build` / `cmake -DFUNKE_BUILD_PROFILE=DEVELOPMENT` |
-| `Funke-Engine/src/Core/Application.hpp`, `Funke-Editor/src/EditorApplication.cpp` | `IsEditor()` / `SetEditorHost(true)` |
+| `Funke-Engine/src/Core/Application.hpp`, `Funke-UIEditor/src/UIEditorApplication.cpp` | `IsEditor()` / `SetEditorHost(true)` |
 | `Funke-ScriptCore/Source/Funke/Core/Application.cs`, `Core/Engine.cs` | `Application.IsEditor`, `Engine.BuildConfiguration` |
 
 ## Related skills

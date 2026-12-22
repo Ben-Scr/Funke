@@ -5,11 +5,7 @@ struct ImGuiIO;
 
 namespace Funke::EditorRuntime::ImGuiContextSetup {
 
-	// Free helpers used by both Funke-Launcher's and Funke-Editor's
-	// ImGuiContextLayer::OnAttach. Each captures one of the byte-identical
-	// blocks the two layers shared before extraction. Kept as free
-	// functions (not a base class) because the rest of each layer
-	// genuinely diverges — see plan notes for the design rationale.
+	// Free helpers for an ImGuiContextLayer's OnAttach.
 
 	// Publish the active ImGui context + allocator to engine.dll and any
 	// loaded packages via PackageImGuiBridge. Must be called AFTER

@@ -1,0 +1,1 @@
+- **Transform handles stay usable in UIEditor when Gizmos is off.** The switch now hides only the scene icons, shapes and outlines.

@@ -9,12 +9,14 @@
 // Colors are 0xRRGGBBAA. Sizes are canvas units; defaults match the C# ready-made controls (Palette::Dark, 17 to 19-unit text).
 #include "FunkeUI.hpp"
 #include "WidgetTree.hpp"
+#include <array>
 #include <bitset>
 #include <functional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <variant>
 #include <vector>
 
 namespace Funke::UI::Kit {
@@ -434,7 +436,7 @@ namespace Funke::UI::Kit {
 
 	// ---- toolbar ----
 
-	enum class ToolKind : uint8_t { Button, Toggle, Separator, Dropdown, Switch, Label, Spacer };
+	enum class ToolKind : uint8_t { Button, Toggle, Separator, Dropdown, Switch, Label, Spacer, Hidden };
 	struct ToolItem {
 		ToolKind Type = ToolKind::Button;
 		Icon Glyph;
@@ -614,8 +616,8 @@ namespace Funke::UI::Kit {
 		bool Expanded = false, Movable = true, AcceptsChildren = true;
 		// Drawn dim, like a disabled entity.
 		bool Dimmed = false;
-		// A small button at the right end of the row, such as a visibility eye; none when Action is empty. Clicking it
-		// reports NodeAction instead of choosing the row. A zero color takes the muted text color.
+		// Optional button at the end of the row or in the leading column with BuildWithActionColumn.
+		// Clicking it reports NodeAction without selecting the row. A zero color takes the muted text color.
 		Icon Action;
 		uint32_t ActionColor = 0;
 		std::string ActionTip;
@@ -714,6 +716,8 @@ namespace Funke::UI::Kit {
 		void Refresh() { if (!m_Filter.empty()) m_FlatDirty = true; Notify(); }
 
 		void Build(WidgetTree& tree, Funke::UI::Key parent) override;
+		// Reserve a leading column for node actions, independent of tree depth and scroll position.
+		void BuildWithActionColumn(WidgetTree& tree, Funke::UI::Key parent, float width, uint32_t background);
 		bool HandleEvent(Document& document, const Event& e) override;
 		void Update(Document& document, float dt) override;
 		bool HandleKeys(Document& document, const Keys& keys) override;
@@ -727,7 +731,7 @@ namespace Funke::UI::Kit {
 		float PinnedHeight() const { return PinnedRows() ? (PinnedRootHeight > 0 ? PinnedRootHeight : RowHeight) : 0; }
 		void Flatten(const std::vector<TreeNode*>& list);
 		void Reflatten();
-		void BuildRow(WidgetTree& tree, size_t index, Widget row);
+		void BuildRow(WidgetTree& tree, size_t index, Widget row, float actionWidth);
 		TreeDrop Position(const TreeNode& node, const Rect& bounds, float y) const;
 		bool Destination(TreeNode& target, TreeDrop position, TreeNode*& parent, int& index);
 		bool Allowed(TreeNode& node, TreeNode& target, TreeDrop position);
@@ -785,7 +789,10 @@ namespace Funke::UI::Kit {
 
 	// ---- property grid ----
 
-	enum class PropertyType : uint8_t { Float, Int, Bool, String, Vector2, Vector3, Vector4, Color, Enum, Asset, Entity, Slider, Label };
+	enum class PropertyType : uint8_t { Float, Int, Bool, String, Vector2, Vector3, Vector4, Color, Enum, Asset, Entity, Slider, Label, Graph };
+	// Graph uses Text as a local path in the FieldKey canvas. The host can patch it at GraphPathKey during a drag.
+	// A number a float cannot hold exactly. Empty means Values holds it.
+	using ExactNumber = std::variant<std::monostate, double, int64_t, uint64_t>;
 	struct Property {
 		std::string Name, Tooltip;
 		PropertyType Type = PropertyType::Float;
@@ -808,6 +815,11 @@ namespace Funke::UI::Kit {
 		bool PlainPicker = false;
 		// Optional button beside the value, also available on a label row.
 		std::string ActionLabel, ActionTooltip;
+		// The width of this row's name, without the grid's indent; 0 shares the grid's name column.
+		float NameWidth = 0;
+		// Per component of a number field: shown and edited instead of Values, which follows it rounded to float.
+		// Set these for 32 and 64 bit integers and doubles; typed numbers outside the integer type are clamped to it.
+		std::array<ExactNumber, 4> Exact;
 	};
 	struct PropertySection {
 		std::string Title;
@@ -820,6 +832,8 @@ namespace Funke::UI::Kit {
 		bool Menu = true;
 		// Shows a grip in the header that drags the section onto another movable section (SectionMoved).
 		bool Movable = false;
+		// Nonzero: the header itself can be dragged onto drop targets of this group; the drag's source is HeaderKey.
+		uint32_t DragGroup = 0;
 		std::vector<Property> Rows;
 		uint64_t Tag = 0;
 	};
@@ -828,11 +842,14 @@ namespace Funke::UI::Kit {
 	// letters (each letter scrubs its axis), checkboxes, color swatches with a picker popup, enum dropdowns, text
 	// fields, asset and entity references with a picker button, sliders and read-only rows. Edits report
 	// EditBegan, ValueChanged (live) and EditEnded, so hosts can group undo steps.
-	// Keys [first, first + 2^20): at most 250 sections of 120 rows.
+	// Reserve k_Range for 250 sections of 120 rows, or k_LargeRange for 250 sections of 32766 rows.
 	class FUNKE_UI_API PropertyGrid : public Control {
 	public:
 		static constexpr Key k_Range = Key(1) << 20;
+		static constexpr Key k_LargeRange = Key(1) << 28;
+		enum class Capacity { Standard, Large };
 		explicit PropertyGrid(Key first);
+		PropertyGrid(Key first, Capacity capacity);
 		std::vector<PropertySection> Sections;
 		std::function<void(int section, int row)> EditBegan, EditEnded;
 		// After the row's Values or Text changed; component is the changed axis (0 for scalars).
@@ -852,6 +869,11 @@ namespace Funke::UI::Kit {
 		std::function<void(int section, int row)> ReferenceClicked;
 		// Right-click on an editable reference, including its icon, text and reveal button.
 		std::function<void(int section, int row, float x, float y)> ReferenceMenu;
+		// Right-click on a color swatch, also a read-only one. SetColor pastes a color as one edit.
+		std::function<void(int section, int row, float x, float y)> ColorMenu;
+		void SetColor(int section, int row, const float (&rgba)[4]);
+		// Reads typed text that is not a plain number, such as "2*3" or "/2" with the value before the edit.
+		std::function<bool(std::string_view text, double current, double& value)> Evaluate;
 		// Something dragged with AssetDragGroup (an AssetGrid tile) was dropped on an Asset or Entity row: the dragged
 		// widget's key, which AssetGrid::ItemOfKey turns into its item. Read-only rows take no drops.
 		std::function<void(int section, int row, Key source)> AssetDropped;
@@ -872,11 +894,12 @@ namespace Funke::UI::Kit {
 		Icon AssetIcon = Icons::File, EntityIcon = Icons::Cube, PickIcon = Icons::Target;
 		Icon PipetteIcon; // Falls back to the localized Pick label when no icon is supplied.
 
-		Key RowKey(int section, int row) const { return m_First + 16 + Key(section) * 4096 + 64 + Key(row) * 32; }
-		Key HeaderKey(int section) const { return m_First + 16 + Key(section) * 4096; }
+		Key RowKey(int section, int row) const { return HeaderKey(section) + 64 + Key(row) * 32; }
+		Key HeaderKey(int section) const { return m_First + 16 + Key(section) * SectionStride(); }
 		// The scrub handle (the label, or the axis letter of a component) and the text field of a component.
 		Key ScrubKey(int section, int row, int component = -1) const { return component < 0 ? RowKey(section, row) + 2 : RowKey(section, row) + 8 + Key(component) * 4; }
 		Key FieldKey(int section, int row, int component = 0) const { return RowKey(section, row) + 9 + Key(component) * 4; }
+		Key GraphPathKey(int section, int row) const { return FieldKey(section, row) + 1; }
 		Key EditorKey(int section, int row) const { return RowKey(section, row) + 3; }
 		Key PickKey(int section, int row) const { return RowKey(section, row) + 4; }
 		Key RevealKey(int section, int row) const { return RowKey(section, row) + 28; }
@@ -890,7 +913,7 @@ namespace Funke::UI::Kit {
 		// The section being dragged by its grip and the index it would land at, -1 when none.
 		int DraggedSection() const { return m_DragSection; }
 		int DropSection() const { return m_DropSection; }
-		Key PopupKey() const { return m_First + k_Range - 1024; }
+		Key PopupKey() const { return m_First + Range() - 1024; }
 		bool PopupOpen() const { return m_PopupSection >= 0; }
 		// Commit live changes before a history step or before replacing the property bindings.
 		void FinishEdit(bool closePopup = false);
@@ -899,19 +922,27 @@ namespace Funke::UI::Kit {
 
 		void Build(WidgetTree& tree, Key parent) override;
 		void Build(WidgetTree& tree, Key parent, Icon reorderIcon);
+		// Insert content before a property or return false to replace or hide it.
+		// Row indices and edit callbacks stay stable while a group is collapsed.
+		using BeforeRow = std::function<bool(WidgetTree&, Key parent, int section, int row)>;
+		void Build(WidgetTree& tree, Key parent, Icon reorderIcon, const BeforeRow& beforeRow);
+		// Adds one row under a parent of the host's, for a BeforeRow that returns false. Keys RowKey + 30 and + 31 are free.
+		void BuildRow(WidgetTree& tree, int s, int r, Key parent);
 		void BuildPopup(WidgetTree& tree, Key overlay) override;
 		bool HandleEvent(Document& document, const Event& e) override;
 		void Update(Document& document, float dt) override;
 		void Apply(const Palette& palette) override;
 
 	private:
+		Key SectionStride() const { return Range() / 256; }
+		int RowLimit() const { return Range() == k_Range ? 120 : int((SectionStride() - 64) / 32); }
 		bool Locate(Key id, int& section, int& row, Key& part) const;
-		void BuildRow(WidgetTree& tree, int s, int r, Key parent);
 		void BuildNumber(WidgetTree& tree, Key handle, Key field, Key parent, const Property& p, int component, float weight, std::string_view letter, uint32_t letterColor);
 		float FieldRadius() const;
 		void Begin(int s, int r);
 		void End(int s, int r);
 		void Set(Document& document, int s, int r, int component, float value);
+		void SetExact(Document& document, int s, int r, int component, ExactNumber value);
 		void CommitField(Document& document, int s, int r, int component);
 		void PickColor(Document& document, const Event& e);
 		Property* At(int s, int r);
@@ -920,6 +951,7 @@ namespace Funke::UI::Kit {
 		int m_EditSection = -1, m_EditRow = -1, m_EditComponent = -1;
 		bool m_Scrubbing = false;
 		float m_ScrubX = 0, m_ScrubStart = 0;
+		ExactNumber m_ScrubExact;
 		Key m_TypingField = 0;
 		bool m_FieldEdited = false;
 		std::string m_TypedText;
@@ -980,7 +1012,7 @@ namespace Funke::UI::Kit {
 		Icon LevelIcons[3] = { Icons::Info, Icons::Warning, Icons::Error };
 		// The Funke editor's arrangement: a filter field with a magnifier, flat level counts, Collapse and Auto-scroll
 		// text toggles, a trash button and a "..." button in the toolbar; rows with a large level icon, the message on
-		// up to two lines and source and time at the top right; an "N messages" footer.
+		// as many lines as fit and source and time at the right. Collapse groups consecutive matches in this layout.
 		bool EditorLayout = false;
 		float FilterWidth = 300;
 		Icon SearchIcon = Icons::Search, ClearIcon = Icons::Trash;
@@ -994,6 +1026,10 @@ namespace Funke::UI::Kit {
 		void SetFilter(std::string_view filter);
 		const std::string& Filter() const { return m_Filter; }
 		void SetCollapse(bool collapse);
+		void SetAutoScroll(bool follow);
+		void RevealSelection();
+		// In the editor layout this includes every filtered message, even inside a collapsed row.
+		const std::vector<size_t>& MatchingEntries() const { return m_Matches; }
 		void SetLevelShown(LogLevel level, bool shown);
 		// Entries in order of arrival; with Collapse the first of identical ones carries their Count.
 		const std::vector<LogEntry>& Entries() const { return m_Entries; }
@@ -1019,11 +1055,14 @@ namespace Funke::UI::Kit {
 	private:
 		Key PartKey(size_t row, int part) const { return m_First + (Key(1) << 22) + Key(row) * 8 + Key(part); }
 		void BuildEditorToolbar(WidgetTree& tree);
+		void AppendVisible(size_t index);
 		bool Passes(size_t entry) const;
 		void Refilter();
 		void Trim();
 		void Fold(LogEntry& entry, size_t index);
 		std::vector<LogEntry> m_Entries;
+		std::vector<size_t> m_Matches;
+		bool m_Reveal = false;
 		std::vector<size_t> m_Visible;
 		std::unordered_map<std::string, size_t> m_Folded;
 		size_t m_Counts[3] = {};
@@ -1046,6 +1085,9 @@ namespace Funke::UI::Kit {
 		// A thumbnail texture, zero for the icon.
 		uint64_t Texture = 0;
 		uint64_t Tag = 0;
+		// A short label over the lower edge of the picture, such as a warning, and the tooltip instead of the name.
+		std::string Note, Tooltip;
+		uint32_t NoteColor = 0;
 	};
 	// A project browser like the Project panel: a folder tree on the left (Folders(), a TreeView keyed by path) and on
 	// the right a breadcrumb path, a search field, a zoom slider and a virtualised grid of tiles (icon or thumbnail
@@ -1072,9 +1114,8 @@ namespace Funke::UI::Kit {
 		bool OpenFolders = true;
 		uint32_t Background, TileColor, TextColor, MutedTextColor, AccentColor, SelectionColor, FieldColor, LineColor;
 		uint32_t SelectedNameColor, SelectedNameTextColor;
-		// The Funke editor's arrangement: a search field across the top, then a row with a back button and the
-		// breadcrumbs on the left and zoom out, the zoom slider, zoom in, the tile size in px and a refresh button on the
-		// right; tiles with one-line names.
+		// Editor layout: search and folder trail above the tiles, zoom and refresh in a fixed footer.
+		// Each chevron lists the parent folder's children from Folders(), including collapsed branches.
 		bool EditorLayout = false;
 		// The share of a tile its icon or thumbnail takes.
 		float ArtShare = .62f;
@@ -1092,6 +1133,7 @@ namespace Funke::UI::Kit {
 		void SetPath(std::string_view path);
 		const std::string& Path() const { return m_Path; }
 		const std::string& Search() const { return m_Search; }
+		void SetSearch(std::string_view text);
 		// Items passing the search, in order.
 		size_t VisibleCount() const { return m_Shown.size(); }
 		int VisibleItem(size_t index) const { return m_Shown[index]; }
@@ -1106,7 +1148,9 @@ namespace Funke::UI::Kit {
 		// The item being dragged, -1 when none.
 		int DraggedItem() const { return m_Dragged; }
 		Key TileKey(size_t visible) const { return m_First + (Key(1) << 22) + Key(visible) * 4; }
+		Key NoteKey(size_t visible) const { return m_First + (Key(3) << 23) + Key(visible); }
 		Key CrumbKey(int segment) const { return m_First + 64 + Key(segment); }
+		Key CrumbArrowKey(int segment) const { return m_First + 128 + Key(segment); }
 		Key SearchKey() const { return m_First + 16; }
 		Key ZoomKey() const { return m_First + 17; }
 		Key ScrollKey() const { return m_First + 18; }
@@ -1128,6 +1172,8 @@ namespace Funke::UI::Kit {
 
 	private:
 		void BuildEditorHeader(WidgetTree& tree);
+		void BuildEditorFooter(WidgetTree& tree);
+		void OpenFolderMenu(Document& document, int segment);
 		float TileWidth() const;
 		float LabelHeight() const;
 		float RowStep() const;
@@ -1145,8 +1191,10 @@ namespace Funke::UI::Kit {
 		TreeView m_Folders;
 		std::string m_Path, m_Search;
 		std::vector<std::string_view> m_Crumbs;
+		std::vector<std::string> m_MenuFolders;
 		std::vector<int> m_Shown, m_Selection;
 		int m_Anchor = -1, m_Dragged = -1, m_RevealItem = -1;
+		bool m_RevealPlaced = false;
 		Key m_PreviewLayer = 0;
 		float m_PreviewX = 0, m_PreviewY = 0;
 		float m_Offset = 0, m_Viewport = 300, m_GridWidth = 600, m_PanelWidth = 600;

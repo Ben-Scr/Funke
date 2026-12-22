@@ -1,0 +1,1 @@
+- **The UI Editor can add C# and Bolt structs and package scripts.** They have their own categories in **Add Component**. You can also drop a script from **Project** onto an entity in **Entities**. [Doc](Github-Docs/Documentation/Editor/UI-Editor.md)

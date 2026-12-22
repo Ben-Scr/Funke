@@ -292,6 +292,42 @@ namespace Funke {
 		return manager->TryLoadSceneAdditiveSuspendedImpl(name);
 	}
 
+	SceneLoadResult SceneManager::StageSceneSnapshot(const std::string& name, const Json::Value& snapshot) {
+		if (!Application::IsMainThread()) return WrongThreadLoadResult();
+		auto* manager = TryGet();
+		if (!manager) return { SceneLoadStatus::NotInitialized, {}, "SceneManager is not available" };
+		return manager->LoadSceneInternal(name, true, {}, false, std::nullopt, false, true, nullptr, &snapshot);
+	}
+
+	void SceneManager::CancelPendingSceneLoads() {
+		if (auto* manager = TryGet()) manager->CancelAllAsyncSceneLoads();
+	}
+
+	bool SceneManager::RetargetSceneFile(const std::string& from, const std::string& to, const std::string& path, bool validateOnly) {
+		auto* manager = TryGet();
+		if (!manager || manager->m_LoadInProgress || manager->m_ReleaseDepth || to.empty() || path.empty()) return false;
+		if (from != to && manager->HasSceneDefinitionImpl(to)) return false;
+		// Unopened assets may not have a scene definition yet.
+		if (!manager->HasSceneDefinitionImpl(from)) return true;
+		auto* definition = manager->GetSceneDefinition(from);
+		for (const auto& load : manager->m_AsyncSceneLoads)
+			if (load->Name == from || load->Name == to) return false;
+		auto& steps = definition->m_LoadCallbacks;
+		if (steps.size() != 1 || steps.front().FilePath.empty()) return false;
+		if (validateOnly) return true;
+		steps.front().FilePath = path;
+		if (from != to) {
+			auto node = manager->m_SceneDefinitions.extract(from);
+			node.key() = to;
+			manager->m_SceneDefinitions.insert(std::move(node));
+			definition->m_Name = to;
+			std::replace(manager->m_SceneDefinitionOrder.begin(), manager->m_SceneDefinitionOrder.end(), from, to);
+			for (const auto& scene : manager->m_LoadedScenes)
+				if (scene && scene->m_Definition == definition) scene->SetName(to);
+		}
+		return true;
+	}
+
 	SceneLoadResult SceneManager::TryReloadScene(const std::string& name) {
 		if (!Application::IsMainThread()) {
 			return WrongThreadLoadResult();

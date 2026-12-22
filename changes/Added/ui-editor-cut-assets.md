@@ -1,0 +1,1 @@
+- **UIEditor can cut and paste assets.** Ctrl+X or **Cut** in the Project panel dims the selected assets, and pasting moves them with their metadata as one undo step. References stay intact.

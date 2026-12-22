@@ -216,8 +216,8 @@ namespace Funke::Cli::Mcp {
 			const std::vector<Instance> running = EditorBridge::ListInstances();
 			if (const Instance* existing = EditorBridge::SelectInstance(running, 0, projectDir, true, error)) return statusOf(*existing, true);
 
-			const std::filesystem::path editorExe = FindSiblingExecutable("Funke-Editor", "Funke-Editor");
-			if (editorExe.empty()) return TextOutput("Funke-Editor was not found next to funke", true);
+			const std::filesystem::path editorExe = FindEditor();
+			if (editorExe.empty()) return TextOutput("the Funke editor was not found next to funke", true);
 			std::vector<std::string> command{ Path::ToUtf8(editorExe), "--project=" + Path::ToUtf8(projectDir) };
 			// Opens behind the user's windows and never takes focus.
 			if (background) command.push_back("--background");
@@ -238,7 +238,7 @@ namespace Funke::Cli::Mcp {
 					if (status.Ok && (!busy || busy->IsNull()) && !(scripts && Flag(*scripts, "compiling"))) return statusOf(instance, false);
 				}
 				if (!Process::IsProcessRunning(pid)) {
-					return TextOutput("the editor (pid " + std::to_string(pid) + ") exited while starting; its log is Funke-Editor.log in the Funke Logs folder", true);
+					return TextOutput("the editor (pid " + std::to_string(pid) + ") exited while starting; its log is " + Path::ToUtf8(editorExe.stem()) + ".log in the Funke Logs folder", true);
 				}
 				if (std::chrono::steady_clock::now() >= deadline) {
 					return TextOutput("the editor (pid " + std::to_string(pid) + ") started but is still loading; call editor_status until it reports no busy reason");

@@ -2,6 +2,7 @@
 
 #include "Panels.hpp"
 #include "Preferences.hpp"
+#include "Utils/ExpressionEvaluator.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -51,10 +52,8 @@ namespace Funke::UIEditor {
 			if (index == 4 && text.ends_with("px")) text.remove_suffix(2);
 			while (!text.empty() && text.back() == ' ') text.remove_suffix(1);
 			while (!text.empty() && text.front() == ' ') text.remove_prefix(1);
-			float value = 0;
-			const auto end = text.data() + text.size();
-			auto parsed = std::from_chars(text.data(), end, value);
-			if (parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(value)) Set(document, index, value);
+			double value = 0;
+			if (ExpressionEvaluator::Evaluate(text, Preferences::Get().*Fields[index].Value, value) && std::isfinite(float(value))) Set(document, index, float(value));
 			else document.SetText(id, Format(index));
 		}
 

@@ -786,7 +786,7 @@ end
 -- `rootRelPrefix` is the path prefix to prepend so the (repo-root-
 -- relative) Dawn build directory resolves correctly from the consumer's
 -- own premake working directory. Top-level project folders (Funke-Engine/,
--- Funke-Editor/, etc.) need "../"; deeper folders (Tests/Funke-Engine-
+-- Funke-UIEditor/, etc.) need "../"; deeper folders (Tests/Funke-Engine-
 -- Tests/) need "../../" — caller picks.
 --
 -- Why per-config: webgpu_dawn.lib lives in both `Debug/` and `Release/`
@@ -998,53 +998,27 @@ if FunkeModules.Render then
         filter {}
 end
 
--- ImGuizmo (translate/rotate/scale gizmos) — editor-only. Built as its own
--- StaticLib so it compiles WITHOUT the engine PCH/forceinclude the editor uses;
--- it only needs the imgui headers and resolves ImGui symbols at editor link time.
+-- md4c (Markdown parser) for the editors' Markdown preview and its tests.
 if FunkeModules.Editor and not FunkeVariantRoot then
-    project "ImGuizmo"
-        location (path.join(ROOT_DIR, "premake/generated/ImGuizmo"))
+    project "MD4C"
+        location (path.join(ROOT_DIR, "External/md4c"))
         kind "StaticLib"
-        language "C++"
-        cppdialect "C++20"
+        language "C"
+        cdialect "C99"
         staticruntime "off"
 
         targetdir (path.join(ROOT_DIR, "bin/" .. outputdir .. "/%{prj.name}"))
         objdir (path.join(ROOT_DIR, "bin-int/" .. outputdir .. "/%{prj.name}"))
 
-        files
-        {
-            "External/ImGuizmo/src/ImGuizmo.h",
-            "External/ImGuizmo/src/ImGuizmo.cpp"
-        }
-
-        includedirs
-        {
-            "External/imgui",
-            "External/ImGuizmo/src"
-        }
-
-        filter "system:windows"
-            FunkeMultiProcessorCompile()
-            buildoptions { "/FS", "/Zc:preprocessor" }
-            systemversion "latest"
+        files { "External/md4c/md4c.c", "External/md4c/md4c.h" }
 
         filter "configurations:Debug"
             runtime "Debug"
             symbols "On"
-            defines { "_DEBUG" }
 
-        filter "configurations:Release"
+        filter "configurations:Release or Dist"
             runtime "Release"
             optimize "On"
-            symbols "On"
-            defines { "NDEBUG" }
-
-        filter "configurations:Dist"
-            runtime "Release"
-            optimize "Full"
-            symbols "Off"
-            defines { "NDEBUG" }
 
         filter {}
 end
@@ -1106,11 +1080,10 @@ if FunkeModules.Editor or FunkeModules.FullCompatibility then
 end
 
 if FunkeModules.Editor and not FunkeVariantRoot then
-    include "Funke-Editor"
-    -- `funke` command-line tool; compiles the editor's UI-free build sources directly.
+    -- `funke` command-line tool; compiles Funke-EditorCore's build sources directly.
     include "Funke-CLI"
-    -- Editor shell drawn with the Funke.UI package (links its native layer, so it needs the package projects).
-    if os.target() == "windows" and not FunkeIsolatedRoot then
+    -- The editor, drawn with the Funke.UI package (links its native layer, so it needs the package projects).
+    if not FunkeIsolatedRoot then
         include "Funke-UIEditor"
     end
 end

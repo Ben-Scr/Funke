@@ -110,6 +110,8 @@ TEST_CASE("Editor opens and saves a variant without flattening it; creation undo
 	const auto childId = source->GetEntityPersistentID(child.GetHandle());
 	button.NormalSprite = Funke::UUID(childId); // An asset ID with the same number must never be remapped.
 	button.OnClick.Bindings.push_back({childId, "Example", "Click", true, InspectorEventArgKind::EntityRef, std::to_string(childId)});
+	button.OnClick.Bindings.emplace_back().TargetEntityUUID = childId;
+	button.OnClick.Bindings.emplace_back();
 	auto& script = root.AddComponent<ScriptComponent>(); script.AddManagedComponent("Example");
 	script.PendingFieldValues["Example.Target"] = std::to_string(childId);
 	script.PendingFieldMetadata["Example.Target"] = R"({"type":"entity"})";
@@ -145,7 +147,11 @@ TEST_CASE("Editor opens and saves a variant without flattening it; creation undo
 	const auto loadedGraphicId = consumer->GetEntityPersistentID(loadedGraphic);
 	const auto& loadedButton = consumer->GetComponent<ButtonComponent>(loaded);
 	CHECK(static_cast<uint64_t>(loadedButton.NormalSprite) == childId);
-	REQUIRE(loadedButton.OnClick.Bindings.size() == 1);
+	REQUIRE(loadedButton.OnClick.Bindings.size() == 3);
+	CHECK(loadedButton.OnClick.Bindings[1].TargetEntityUUID == loadedGraphicId);
+	CHECK(loadedButton.OnClick.Bindings[1].ScriptClassName.empty());
+	CHECK(loadedButton.OnClick.Bindings[2].TargetEntityUUID == 0);
+	CHECK(loadedButton.OnClick.Bindings[2].MethodName.empty());
 	CHECK(loadedButton.OnClick.Bindings[0].TargetEntityUUID == loadedGraphicId);
 	CHECK(loadedButton.OnClick.Bindings[0].ArgumentValue == std::to_string(loadedGraphicId));
 	CHECK(consumer->GetComponent<ScriptComponent>(loaded).PendingFieldValues.at("Example.Target") == std::to_string(loadedGraphicId));

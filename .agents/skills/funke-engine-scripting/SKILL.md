@@ -97,7 +97,7 @@ Worked example already in the tree: `Application.IsEditor`.
 - Re-evaluates on: different config/defines, `.cs` files added/removed anywhere in the project (bin/obj skipped). Returns `fallback` (→ dotnet build once) on: `.csproj`/`.props`/`.targets`/`global.json` change in the project root or `Packages/`, a copy-local dependency missing or older in `bin/`, `TargetPath` ≠ the editor's expected output, analyzer load failure, a second project on another SDK. Tests: `Tests/Funke-ScriptCore-Tests/ScriptCompilerTests.cs` (real MSBuild + Roslyn on temp projects).
 - `Awake` also rebuilds immediately if `BuildArtifactIsStale` (sources newer than the DLL).
 - After a package install etc., call **`ScriptSystem::ReloadManagedAssemblies()`** (tears down live instances, restarts global systems). `ScriptEngine::ReloadAssemblies()` is the low-level swap only — wrong when scenes have live scripts.
-- On play-mode exit the editor (`ImGuiEditorLayer.cpp`) calls `ScriptEngine::OnPlayModeExited()`, which strips static-event subscribers from the user assembly.
+- On play-mode exit the editor (`Funke-UIEditor/src/EditorContext.cpp`) calls `ScriptEngine::OnPlayModeExited()`, which strips static-event subscribers from the user assembly.
 - Editor overlay hooks: `IsScriptRebuildRunning()`, `IsNativeRebuildRunning()`, `GetActiveRebuildElapsedSeconds()`.
 
 Define sets per compile context are owned by `funke-build-and-ship`.

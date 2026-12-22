@@ -285,8 +285,11 @@ TEST_CASE("Package update rollback restores build outputs and removes binaries o
 	const fs::path native = outputs / "Pkg.Probe.Rollback.Native";
 
 	Funke::PackageUpdateTransaction transaction(fixture.Packages, fixture.Backups);
-	REQUIRE(transaction.CaptureDirectory(managed, 1024));
-	REQUIRE(transaction.CaptureDirectory(native, 1024));
+	const std::string reference = ".funke/build/packages/bin-int/Release-windows-x86_64/Pkg.Probe.Rollback/ref/Pkg.Probe.Rollback.dll";
+	fixture.Write(reference, "reference A");
+	REQUIRE(transaction.CaptureBuildOutput(managed, 1024));
+	REQUIRE(transaction.CaptureBuildOutput(native, 1024));
+	fixture.Write(reference, "reference B");
 	// The release B build replaced the assembly and added a native library that then failed to load.
 	fixture.Write(".funke/build/packages/bin/Release-windows-x86_64/Pkg.Probe.Rollback/Pkg.Probe.Rollback.dll", "assembly B");
 	fixture.Write(".funke/build/packages/bin/Release-windows-x86_64/Pkg.Probe.Rollback/Pkg.Probe.Rollback.deps.json", "{}");
@@ -295,6 +298,7 @@ TEST_CASE("Package update rollback restores build outputs and removes binaries o
 	std::string error;
 	REQUIRE(transaction.Rollback(error));
 	CHECK(fixture.Read(".funke/build/packages/bin/Release-windows-x86_64/Pkg.Probe.Rollback/Pkg.Probe.Rollback.dll") == "assembly A");
+	CHECK(fixture.Read(reference) == "reference A");
 	CHECK_FALSE(fs::exists(managed / "Pkg.Probe.Rollback.deps.json"));
 	CHECK_FALSE(fs::exists(native));
 }

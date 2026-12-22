@@ -1,0 +1,1 @@
+- **Funke.UI `PropertyGrid` hooks.** `Evaluate` for calculations in number fields, `ColorMenu` and `SetColor` for color menus, `PropertySection::DragGroup` for dragging a section by its header, and `Property::NameWidth`.

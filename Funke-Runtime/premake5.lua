@@ -25,19 +25,19 @@ project "Funke-Runtime"
 
     -- When the profiler is enabled the runtime hosts the same ProfilerPanel
     -- the editor uses. We compile its .cpp into the runtime binary directly
-    -- (rather than splitting it into a third project) and add the editor's
-    -- src as an include dir so the panel header resolves. Stays out of the
+    -- (rather than splitting it into a third project) and add its
+    -- folder as an include dir so the panel header resolves. Stays out of the
     -- runtime entirely when --no-profiler strips the macro.
-    -- The panel is built from the editor UI kit (EditorUI -> ImGuiUtils ->
+    -- The panel is built from the ImGui kit beside it (EditorUI -> ImGuiUtils ->
     -- EditorIcons; EditorTheme is header-only), so those come along too.
     if FunkeProfiler.Enabled then
         files {
-            path.join(ROOT_DIR, "Funke-Editor/src/Gui/ProfilerPanel.cpp"),
-            path.join(ROOT_DIR, "Funke-Editor/src/Gui/EditorUI.cpp"),
-            path.join(ROOT_DIR, "Funke-Editor/src/Gui/ImGuiUtils.cpp"),
-            path.join(ROOT_DIR, "Funke-Editor/src/Gui/EditorIcons.cpp")
+            path.join(ROOT_DIR, "Funke-EditorRuntime/imgui/Gui/ProfilerPanel.cpp"),
+            path.join(ROOT_DIR, "Funke-EditorRuntime/imgui/Gui/EditorUI.cpp"),
+            path.join(ROOT_DIR, "Funke-EditorRuntime/imgui/Gui/ImGuiUtils.cpp"),
+            path.join(ROOT_DIR, "Funke-EditorRuntime/imgui/Gui/EditorIcons.cpp")
         }
-        includedirs { path.join(ROOT_DIR, "Funke-Editor/src") }
+        includedirs { path.join(ROOT_DIR, "Funke-EditorRuntime/imgui"), path.join(ROOT_DIR, "Funke-EditorCore/src") }
     end
 
     -- Engine-level diagnostic overlays (StatsOverlay = F6, LogOverlay = F7,

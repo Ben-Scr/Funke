@@ -188,8 +188,7 @@ project "Funke-Engine"
     -- doesn't link ImGui (it's an editor/runtime concern). The header
     -- (StatsOverlay.hpp) only forward-declares ImVec2 so it stays clean to
     -- include in engine code; the .cpp is excluded here and re-added by
-    -- Funke-Editor's and Funke-Runtime's premake (same pattern as the
-    -- ProfilerPanel cross-binary share).
+    -- Funke-Runtime's premake.
     removefiles { "src/Diagnostics/*Overlay.cpp" }
 
 

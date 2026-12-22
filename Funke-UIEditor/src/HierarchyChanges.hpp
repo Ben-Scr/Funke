@@ -15,6 +15,7 @@ namespace Funke::UIEditor {
 	class HierarchyChanges {
 	public:
 		std::vector<EntityHandle> Order, Edited, ChangedParents;
+		size_t HiddenCount = 0;
 		bool Structural = false;
 		EntityHandle Added = entt::null;
 		uint64_t Removed = 0;
@@ -50,6 +51,7 @@ namespace Funke::UIEditor {
 
 		bool Scan(entt::registry& registry, auto include, auto persistentId, auto iconKey, bool refreshIcons) {
 			Order.clear();
+			HiddenCount = 0;
 			Edited.clear();
 			ChangedParents.clear();
 			for (auto e : registry.view<EntityHandle>())
@@ -76,6 +78,7 @@ namespace Funke::UIEditor {
 				const Row next{ e, h ? h->Parent : EntityHandle(entt::null), persistentId(e), children, icon,
 					name ? std::hash<std::string>{}(name->Name) : 0, registry.all_of<EditorHiddenTag>(e),
 					registry.any_of<DisabledTag, InheritedDisabledTag>(e) };
+				if (next.Hidden) ++HiddenCount;
 				if (e == Added) {
 					old = next;
 					if (children) Structural = true;

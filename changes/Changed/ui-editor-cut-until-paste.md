@@ -1,0 +1,1 @@
+- **Cut in UIEditor keeps entities until you paste them.** Cut entities are dimmed in the hierarchy, and cut and paste is one undo step. A duplicated child now appears directly below its source.

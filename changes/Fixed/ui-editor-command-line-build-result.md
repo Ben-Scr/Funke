@@ -1,0 +1,1 @@
+- **`Funke-UIEditor --build` reports its result like the previous editor.** The log ends with `Command-line build succeeded` or `Command-line build failed`, so build scripts work with both editors.

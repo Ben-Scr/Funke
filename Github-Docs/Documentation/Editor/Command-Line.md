@@ -2,7 +2,7 @@
 
 `funke` creates, inspects, edits and builds Funke projects without opening the editor. It runs the same code as the editor: `funke build` is the editor's Build button, `funke prefab apply` is the Inspector's Apply, `funke sprite slice` is the Sprite Editor's slice buttons. That makes it the tool of choice for CI pipelines, scripts and AI agents.
 
-`funke.exe` ships next to `Funke-Launcher.exe` and `Funke-Editor.exe` (`funke` on Linux and macOS). In a source checkout it is built to `bin/<Config>-windows-x86_64/Funke-CLI/funke.exe` (`scripts\dev\Build.ps1 CLI`), or `bin/<Config>-<linux|macosx>-<arch>/Funke-CLI/funke` (`make Funke-CLI`).
+`funke.exe` ships next to `Funke-Launcher.exe` and `Funke-UIEditor.exe` (`funke` on Linux and macOS). In a source checkout it is built to `bin/<Config>-windows-x86_64/Funke-CLI/funke.exe` (`scripts\dev\Build.ps1 CLI`), or `bin/<Config>-<linux|macosx>-<arch>/Funke-CLI/funke` (`make Funke-CLI`).
 
 To call it from any terminal, run it once with `setup-path`. On Windows this adds its folder to **your user** `PATH`; on Linux and macOS it installs a small `funke` launcher script in `~/.local/bin` (and tells you if that folder is not on your `PATH` yet). Nothing else changes. `funke setup-path --remove` undoes it.
 

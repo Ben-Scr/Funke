@@ -20,6 +20,10 @@ namespace Funke::UIEditor::BuildWindows {
 		std::function<bool(std::string& error)> SaveBeforeBuild;
 		std::function<bool()> IsPlaying;
 		std::function<void()> OpenProjectSettings;
+		// The files a Project panel drag carries, empty without one.
+		std::function<std::vector<std::string>()> DraggedAssets;
+		// Ends that drag without a drop.
+		std::function<void()> CancelAssetDrag;
 	};
 	void SetHost(Host host);
 

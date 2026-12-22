@@ -1,0 +1,1 @@
+- **`funke editor quit` no longer waits for an editor that already closed (Linux, macOS).** A finished process whose parent had not collected it yet counted as running, so the command reported a timeout.

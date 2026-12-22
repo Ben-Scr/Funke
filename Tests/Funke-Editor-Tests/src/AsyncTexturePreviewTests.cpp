@@ -7,6 +7,8 @@
 #include "Core/UUID.hpp"
 #include "DevTools/RunAutomation.hpp"
 #include "Utils/Process.hpp"
+#include "Video/VideoDecoder.hpp"
+#include "Serialization/Path.hpp"
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -54,6 +56,36 @@ TEST_CASE("Texture preview decode runs off the caller thread and preserves RGBA 
 	CHECK(result.Image->Pixels[7] == 17);
 	CHECK(result.Request.lock() == request);
 	CHECK(request->GetTexture() == nullptr);
+}
+
+TEST_CASE("Video thumbnails decode a real frame and fall back for an unreadable clip") {
+	if (!VideoDecoder::Create()) return;
+	const auto fixture = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path()
+		/ "Funke-Engine-Tests/fixtures/video/red-64x48-1s.mp4";
+	PreviewDecodeQueue queue;
+	auto request = std::make_shared<TexturePreview>(Path::ToUtf8(fixture), Filter::Bilinear, false, 128);
+	queue.Enqueue(request, false);
+	PreviewDecodeQueue::Result result;
+	REQUIRE(WaitResult(queue, result));
+	REQUIRE(result.Image);
+	CHECK(result.SourceWidth == 64);
+	CHECK(result.SourceHeight == 48);
+	const auto& image = *result.Image;
+	CHECK(image.Width <= 128);
+	CHECK(image.Height <= 128);
+	const auto* center = image.Pixels + 4 * (image.Height / 2 * image.Width + image.Width / 2);
+	CHECK(center[0] > 220);
+	CHECK(center[1] < 30);
+	CHECK(center[2] < 30);
+	CHECK(center[3] == 255);
+	if (std::filesystem::exists(Path::FromUtf8(Path::ResolveFunkeAssets("Textures")) / "Editor/FileIcons/file_video/video_frame.png")) {
+		CHECK(image.Pixels[3] < 10);
+		CHECK(image.Pixels[4 * (image.Height / 10 * image.Width + image.Width / 2) + 3] > 220);
+	}
+	auto missing = std::make_shared<TexturePreview>(request->Path + ".missing.MP4", Filter::Bilinear, false, 128);
+	queue.Enqueue(missing, false);
+	REQUIRE(WaitResult(queue, result));
+	CHECK_FALSE(result.Image);
 }
 
 TEST_CASE("Texture preview cancellation skips queued work and discards an in-flight selection") {

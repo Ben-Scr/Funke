@@ -136,7 +136,7 @@ class WindowsCliReleaseVerificationTests(unittest.TestCase):
             sdk.mkdir()
             (sdk / "FunkeSDK.json").write_text(json.dumps({"capabilities": {"nativeDevelopment": False}}))
             names = ["Funke-Launcher.exe", "Funke-Launcher-Legacy.exe", "Pkg.Funke.UI.Native.dll",
-                     "Funke-Editor.exe", "Funke-Runtime.exe", "Funke-Engine.dll"]
+                     "Funke-UIEditor.exe", "Funke-Runtime.exe", "Funke-Engine.dll"]
             names += [f"EngineSDK/Runtime-{config}/{name}" for config in ("Development", "Dist")
                       for name in ("Funke-Runtime.exe", "Funke-Engine.dll")]
             if scenario != "missing":

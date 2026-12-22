@@ -321,7 +321,7 @@ These break things in ways the error messages don't always explain:
 | Runtime DLL discovery & lifecycle | `Funke-Engine/src/Core/PackageHost.{hpp,cpp}` |
 | Component registration API | `Funke-Engine/src/Packages/PackageRegistration.hpp` |
 | Cross-DLL export marker + entry points | `Funke-Engine/src/Packages/PackageApi.hpp` |
-| Editor Package Manager UI | `Funke-Editor/src/Gui/PackageManagerPanel.{hpp,cpp}` |
+| Editor Package Manager UI | `Funke-UIEditor/src/SettingsWindow.cpp` |
 | NuGet / registry management | `Funke-Engine/src/Packages/PackageManager.{hpp,cpp}` |
 | Stateless CLI tool | `Funke-PackageTool/Program.cs` |
 | Scaffolder / remover / version bump | `scripts/packages/NewPackage.py`, `RemovePackage.py`, `BumpPackageVersion.py` |

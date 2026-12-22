@@ -5,7 +5,7 @@ description: "Expose native component or C# script fields in the Funke Inspector
 
 # Funke Inspector Ruleset
 
-Native components and C# scripts feed `PropertyDescriptor` into the same `PropertyDrawer`. To add a field type, extend `PropertyType` and its dispatch in `PropertyDrawer.cpp` and `PropertyValue.cpp`. The source map is at the end.
+Native components and C# scripts feed `PropertyDescriptor` into the same Inspector (`Funke-UIEditor/src/InspectorPanel.cpp` on the kit's `PropertyGrid`). To add a field type, extend `PropertyType` and its dispatch in `InspectorPanel.cpp`, `packages/Funke.UI/src/KitProperty.cpp` and `PropertyValue.cpp`. The source map is at the end.
 
 ## PropertyType — the canonical table
 
@@ -35,7 +35,7 @@ Every inspectable field maps to exactly one `PropertyType`. The drawer, serializ
 | `TextureRef` | asset GUID as `uint64_t` (via `MakeTextureRef`) | `Texture` | Reference picker (filtered to Texture) |
 | `AudioRef` | asset GUID (via `MakeAudioRef`) | `Audio` | Reference picker (Audio) |
 | `FontRef` | asset GUID (via `MakeFontRef`) | — (no C# field support) | Reference picker (Font) |
-| `AssetRef` | asset GUID (hand-built descriptor + `Metadata.AssetKindFilter`) | `Material`, `Mesh`, `AnimationClip`, `AnimatorController`, `DataAsset` subclasses (wire tags `material`, `mesh`, `animationclip`, `animatorcontroller`, `dataasset:<Type>`) | Reference picker (filtered by kind; `ScriptAssetKindForTag` in `Funke-Editor/src/Scripting/ScriptComponentInspector.cpp` maps the C# tags) |
+| `AssetRef` | asset GUID (hand-built descriptor + `Metadata.AssetKindFilter`) | `Material`, `Mesh`, `AnimationClip`, `AnimatorController`, `DataAsset` subclasses (wire tags `material`, `mesh`, `animationclip`, `animatorcontroller`, `dataasset:<Type>`) | Reference picker (filtered by kind; `ScriptAssetKindForTag` in `Funke-EditorCore/src/Scripting/ScriptFieldDescriptors.hpp` maps the C# tags) |
 | `SceneRef` | asset GUID (hand-built) | `Scene` | Reference picker (Scene) |
 | `EntityRef` | persistent entity id (`Scene::GetEntityPersistentID`, uint64) **or** prefab GUID | `Entity` (also holds prefabs) | Reference picker (Entity, polymorphic — see below) |
 | `PrefabRef` | asset GUID (hand-built) | — (C# prefab refs are `Entity` fields → `EntityRef`) | Reference picker (Prefab) |
@@ -183,7 +183,7 @@ For section reset support (right-click "Reset to defaults" on a section header),
 
 ## C# side: attributes
 
-Managed scripts (`EntityScript`, `SceneSystem`, `GlobalSystem`, and any other `Component` subclass) use attributes from `Funke-ScriptCore/Source/Funke/Attributes/` to surface fields. The same `PropertyDrawer` renders them — the JSON wire format between the C# reflection pass and the editor is the `PropertyType` string from `ToString(PropertyType)` (e.g. `"float"`, `"vector2"`, `"texture"`).
+Managed scripts (`EntityScript`, `SceneSystem`, `GlobalSystem`, and any other `Component` subclass) use attributes from `Funke-ScriptCore/Source/Funke/Attributes/` to surface fields. The same Inspector renders them — the JSON wire format between the C# reflection pass and the editor is the `PropertyType` string from `ToString(PropertyType)` (e.g. `"float"`, `"vector2"`, `"texture"`).
 
 ### The attribute table
 
@@ -220,7 +220,7 @@ When `expectedValue` is null (single-arg form), the gate passes for any truthy v
 
 ## Multi-selection rules
 
-The drawer always operates on a **span of entities**, even when only one is selected (the single-select case is just `size == 1`). When the selection contains more than one entity, `PropertyDrawer.cpp` follows these rules:
+The drawer always operates on a **span of entities**, even when only one is selected (the single-select case is just `size == 1`). When the selection contains more than one entity, the Inspector follows these rules:
 
 - **Scalars (Bool, integers, Float, Double, String, Enum):**
   - All entities equal → widget shows the value normally.
@@ -233,21 +233,17 @@ The drawer always operates on a **span of entities**, even when only one is sele
   - Mismatched → button shows `—` with a tooltip listing "Multiple values".
   - Picker / drag-drop / clear writes to **all** selected entities.
 - **FlagEnum:**
-  - Each flag bit is sampled independently. Uniformly on/off shows checked/unchecked; differing across entities renders the bit with the ImGui mixed-value flag.
+  - Each flag bit is sampled independently. Uniformly on/off shows checked/unchecked; differing across entities shows the bit as mixed.
 
 A getter/setter pair written by the user must respect this contract — the drawer calls them per-entity inside the span. Don't cache state in the getter; don't assume the setter is called once per "edit" (it's once per entity).
 
 ## Reference picker behaviour
 
-All reference types share the same picker UX (`Funke-Editor/src/Inspector/ReferencePicker.cpp`):
+All reference types share the same picker UX (`SettingsWindows::OpenAssetPicker`):
 
 1. **Button** labelled with the current target name, `(None)` when null, or `—` when mixed across selection. Tooltip shows the asset path / scene name.
 2. **Click** opens a modal picker with a search field and a flat list, filtered to the matching kind (Texture, Audio, Font, Scene, Prefab, Entity, Component, or any). Picking writes the new reference to every selected entity. A `(None)` entry clears the reference.
-3. **Drag-drop** accepts the appropriate payload type:
-   - `ASSET_BROWSER_ITEM` for asset refs (Texture / Audio / Font / Asset / Scene / Prefab).
-   - `HIERARCHY_ENTITY` for `EntityRef`.
-   - `COMPONENT_REF` for `ComponentRef`.
-   Drops are validated against the expected asset kind / component type **before** being accepted. A wrong-kind drop is silently rejected — no warning, the picker just doesn't take it.
+3. **Drag-drop** accepts files from Project for asset refs, entities from Entities for `EntityRef`, and a component's header or grip for `ComponentRef`. Drops are validated against the expected asset kind / component type **before** being accepted. A wrong-kind drop is silently rejected — no warning, the picker just doesn't take it.
 4. **Right-click → "Clear"** writes a null reference.
 
 ### EntityRef polymorphism (entity vs prefab)
@@ -344,8 +340,8 @@ The preset runs the registry's `AddWithDependencies` for the component so any re
 | PropertyMetadata struct (clamp / tooltip / etc.) + `With*` builders | `Funke-Engine/src/Inspector/PropertyMetadata.hpp` |
 | `Properties::Make*` + `Properties::Meta::*` (the registration API) | `Funke-Engine/src/Inspector/PropertyRegistration.hpp` |
 | PropertyValue (the boxed value passed through Get/Set) | `Funke-Engine/src/Inspector/PropertyValue.{hpp,cpp}` |
-| Per-type widget dispatch + multi-select behavior | `Funke-Editor/src/Inspector/PropertyDrawer.cpp` |
-| Reference picker modal + drag-drop validation | `Funke-Editor/src/Inspector/ReferencePicker.{hpp,cpp}` |
+| Per-type widget dispatch + multi-select behavior | `Funke-UIEditor/src/InspectorPanel.cpp`, `packages/Funke.UI/src/KitProperty.cpp` |
+| Reference picker modal + drag-drop validation | `Funke-UIEditor/src/InspectorPanel.cpp`, `SettingsWindow.{hpp,cpp}` (`OpenAssetPicker`) |
 | `RegisterSerializableComponent`, `DeclareComponentConflict`, `SetEditorGizmo`, `RegisterEntityPreset` | `Funke-Engine/src/Packages/PackageRegistration.hpp` |
 | C# inspector attributes | `Funke-ScriptCore/Source/Funke/Attributes/*Attribute.cs` |
 | Built-in engine component registration (good pattern reference) | `Funke-Engine/src/Scene/BuiltInComponentRegistration<Category>.cpp` (one TU per slice, listed in call order in `BuiltInComponentRegistrationShared.hpp`; see `funke-add-component`); `BuiltInComponentRegistration.cpp` owns the call order, which sets `typeIdU32`, plus the cross-category conflicts/dependencies |

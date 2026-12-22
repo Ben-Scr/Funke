@@ -205,6 +205,7 @@ namespace {
 		Restart,
 		FileFailure,
 		CallbackFailure,
+		RejectStaged,
 		Cancel,
 		Unregister,
 		Shutdown,
@@ -292,6 +293,13 @@ namespace {
 						});
 					});
 				}
+				else if (m_Scenario == AsyncScenario::RejectStaged) {
+					RequestId = SceneManager::LoadSceneAsyncChecked(k_TargetName, false, [this](Scene& scene) {
+						CheckedBeforeCommit = LoadedFileBeforeCallback && scene.GetEntityCount() == 2
+							&& m_Previous->IsLoaded() && !scene.IsLoaded();
+						throw std::runtime_error("expected staged scene validation failure");
+					}, [this](uint64_t id, const SceneLoadResult& result) { OnCompleted(id, result); });
+				}
 				else RequestId = SceneManager::LoadSceneAsync(k_TargetName, m_Scenario == AsyncScenario::Additive,
 					[this](uint64_t id, const SceneLoadResult& result) { OnCompleted(id, result); });
 				Deferred = CompletionCount == 0 && Trace.Stages.empty()
@@ -340,6 +348,7 @@ namespace {
 		bool Deferred = false;
 		bool TimedOut = false;
 		bool LoadedFileBeforeCallback = false;
+		bool CheckedBeforeCommit = false;
 		bool CancellationAccepted = false;
 		bool ResultHandleMatches = false;
 		bool ResultCommitted = false;
@@ -507,6 +516,19 @@ TEST_CASE("Async scene loading failures preserve the running scene") {
 	CheckCompleted(application);
 	CHECK_FALSE(application.Status == SceneLoadStatus::Success);
 	CHECK(application.ErrorPresent);
+	CHECK(application.PreviousPreserved);
+	CHECK(application.StableScenePreserved);
+	CHECK(application.LoadedCount == 1);
+}
+
+TEST_CASE("Async scene validation can reject the staged file before replacing live scenes") {
+	SceneFileFixture file;
+	REQUIRE(file.Write(SceneSerializationFormat::Json));
+	AsyncSceneTestApplication application(file.Path.string(), AsyncScenario::RejectStaged);
+	CHECK(application.Run() == 0);
+	CheckCompleted(application);
+	CHECK(application.CheckedBeforeCommit);
+	CHECK(application.Status == SceneLoadStatus::LoadCallbackFailed);
 	CHECK(application.PreviousPreserved);
 	CHECK(application.StableScenePreserved);
 	CHECK(application.LoadedCount == 1);

@@ -297,7 +297,7 @@ def main():
                 "userState": "Fresh isolated FUNKE_USER_DATA_ROOT per run; project outputs remain warm",
                 "shellEnvironment": "Windows PowerShell module path normalized for native postbuild subprocesses",
                 "requireCacheHit": args.require_cache_hit,
-                "binaries": {str(p): sha256(p) for p in [launcher, launcher.parent / "Funke-Editor.exe",
+                "binaries": {str(p): sha256(p) for p in [launcher, launcher.parent / "Funke-UIEditor.exe",
                     launcher.parent / "Funke-Engine.dll"] if p.exists()}}
     write_json(output / "metadata.json", metadata)
     samples = []

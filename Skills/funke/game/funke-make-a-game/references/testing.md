@@ -70,7 +70,7 @@ All flags take `--flag=value`; a space-separated value is silently ignored (only
 | `--exec="cmd; cmd"` | all | Console / `[DevCommand]` lines on the first game frame. |
 | `--quit-after=<s>` | all | Quit after N real seconds. |
 | `--ci-smoke-test` | all | Quit 3 frames after loading. |
-| `Funke-Editor.exe --project=<root> --build [--build-profile=N] [--build-output=dir]` | Editor | Old way to build; prefer `funke build`. |
+| `Funke-UIEditor.exe --project=<root> --build [--build-profile=N] [--build-output=dir]` | Editor | Old way to build; prefer `funke build`. |
 
 Exit codes: 0 ok, 1 init/frame failure, -1 exception at the app boundary. **C# exceptions never change the exit code.** Read the log.
 

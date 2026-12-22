@@ -107,8 +107,8 @@ Run from the repository root after restoring dependencies. For a focused change,
 The repository also provides two integration runners using the actual editor and versioned fixtures in `Tests/Fixtures/CSharpScripting/`:
 
 ```powershell
-python scripts/ci/csharp_scripting_acceptance.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor bin/Release-windows-x86_64/Funke-Editor/Funke-Editor.exe --root bin-int/_agent/scripting-check
-python scripts/ci/csharp_collections_acceptance.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor bin/Release-windows-x86_64/Funke-Editor/Funke-Editor.exe --root bin-int/_agent/collections-check
+python scripts/ci/csharp_scripting_acceptance.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe --root bin-int/_agent/scripting-check
+python scripts/ci/csharp_collections_acceptance.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe --root bin-int/_agent/collections-check
 ```
 
 Use a new, nonexistent `--root` for each run and matching CLI, Editor, Engine and ScriptCore binaries. The runners create private projects and user-data directories, retain `report.json`, editor logs and individual command output, and stop only the editor they started. These commands were exercised on Windows x64 Release; they do not establish other-platform coverage.

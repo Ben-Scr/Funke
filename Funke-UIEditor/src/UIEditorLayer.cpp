@@ -1,3 +1,5 @@
+#include "PackageInspector.hpp"
+#include "Editor/EditorRestart.hpp"
 #include "UIEditorLayer.hpp"
 
 #include "Components/General/NameComponent.hpp"
@@ -19,6 +21,7 @@
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
 #include "Serialization/File.hpp"
+#include "Serialization/SceneSerializer.hpp"
 #include "Serialization/Path.hpp"
 #include "Systems/UIFocusSystem.hpp"
 
@@ -43,6 +46,16 @@ namespace Funke::UIEditor {
 	}
 
 	bool UIEditorLayer::TryInitialize() {
+		if (!Application::IsStartupLoadComplete()) return false;
+		const bool recovered = !m_Shell && m_Options.RecoveredScene && !m_Options.RecoveredScene->empty();
+		if (recovered) {
+			const auto& fresh = *m_Options.RecoveredScene;
+			const auto target = ProjectManager::GetCurrentProject()->GetSceneFilePath(fresh);
+			// Play restoration stages snapshots by definition name, and a later reload must use the new path.
+			if (!SceneManager::RetargetSceneFile(m_Options.Scene, fresh, target) && !SceneManager::HasSceneDefinition(fresh))
+				SceneManager::RegisterScene(fresh).OnLoadFromFile(target).WithoutDefaultCamera2D();
+			m_Options.Scene = fresh;
+		}
 		const auto edited = SceneManager::GetLoadedScene(m_Options.Scene).lock();
 		const auto ui = SceneManager::GetLoadedScene(k_UISceneName).lock();
 		if (!edited || !ui || !edited->IsLoaded() || !ui->IsLoaded()) return false;
@@ -56,9 +69,18 @@ namespace Funke::UIEditor {
 		}
 		paths.SceneName = m_Options.Scene;
 		if (!m_Context.Initialize(*edited, *ui, paths)) return false;
+		// Keep the new scene unsaved until an explicit save. An external file appearing here must be a conflict.
+		if (recovered) m_Context.KeepLocal({});
 		// The editor document always uses the main window, even while game input is confined to a viewport.
 		ui->DisableSystem<UIFocusSystem>();
 
+		if (auto& reload = GetReloadState(); reload.Pending) {
+			for (const auto& name : reload.Scenes) {
+				std::string error;
+				if (name != paths.SceneName && !m_Context.AddScene(name, error)) FNK_CORE_ERROR_TAG("UIEditor", "{}", error);
+			}
+			for (size_t i = 0; i < reload.Scenes.size(); ++i) SceneManager::MoveLoadedScene(reload.Scenes[i], i);
+		}
 		if (m_Shell) m_Shell->OnSceneLoaded();
 		else {
 			m_Shell = CreateEditorShell();
@@ -132,13 +154,38 @@ namespace Funke::UIEditor {
 	}
 
 	void UIEditorLayer::OnUpdate(Application& app, float deltaSeconds) {
+		// The editor document receives window coordinates, including when a captured game
+		// pointer was mapped to the game surface during the platform input pump.
+		Window::ClearUIRegion();
 		// The UI canvas consumes positioned file drops. Release the application's parallel, unpositioned list.
 		app.TakePendingFileDrops();
 		(void)deltaSeconds;
 		// Switch between frames so the document gets the new camera textures before it paints.
-		if (std::string scene = m_Context.TakeSceneLoadRequest(); !scene.empty()) SwitchScene(scene);
+		// Tree callbacks may change the active document. Reset panel bindings only after the event queue drained.
+		if (m_Context.IsInitialized() && m_Options.Scene != m_Context.GetPaths().SceneName) {
+			m_Options.Scene = m_Context.GetPaths().SceneName;
+			m_Shell->OnSceneLoaded(true);
+		}
 		if (!m_Context.IsInitialized() && !TryInitialize()) return;
+		if (PackageInspector::Active()) {
+			if (Application::IsQuitRequested()) {
+				Application::CancelQuit();
+				PackageInspector::Close();
+			}
+			// The package overlay owns input until it closes. Do not replay clicks into the document.
+			if (auto* document = m_Context.GetDocument()) {
+				std::array<UI::Event, 64> ignored;
+				while (document->Poll(ignored) == ignored.size()) {}
+			}
+			RunAutomation(Time::GetUnscaledDeltaTime());
+			return;
+		}
+		if (m_Context.PumpSceneOpen()) {
+			m_Options.Scene = m_Context.GetPaths().SceneName;
+			m_Shell->OnSceneLoaded();
+		}
 		const float delta = Time::GetUnscaledDeltaTime();
+		if (m_Context.RefreshPlayScenes()) m_Shell->OnSceneLoaded();
 		m_Context.Tick(delta);
 		// Poses the previewed clip (and edit-mode Animators) for this frame's panels and views; OnPreRender undoes it.
 		m_Context.GetAnimationPreview().BeginFrame(m_Context.GetEditedScene());
@@ -153,6 +200,7 @@ namespace Funke::UIEditor {
 		}
 		m_Shell->AfterEvents(m_Context);
 		ApplyCursor();
+		UpdateProjectThumbnail();
 		RunAutomation(delta);
 		if (m_Context.TakeAppReloadRequest()) ReloadApp();
 	}
@@ -164,7 +212,9 @@ namespace Funke::UIEditor {
 		ReloadState& reload = GetReloadState();
 		reload.Pending = true;
 		++reload.Count;
-		reload.Scene = m_Options.Scene;
+		reload.Scene = m_Context.GetPaths().SceneName;
+		reload.Scenes.clear();
+		for (auto* scene : m_Context.ProjectScenes()) reload.Scenes.push_back(scene->GetName());
 		reload.Selection = m_Context.GetSelectionIds(reload.Primary);
 		reload.Windows.clear();
 		if (SettingsWindows::IsOpen(SettingsWindows::Kind::ProjectSettings)) reload.Windows.push_back("window.projectsettings");
@@ -176,14 +226,26 @@ namespace Funke::UIEditor {
 		reload.CaptureDoneAt = m_CaptureDoneAt;
 		reload.ScreenshotRequested = m_ScreenshotRequested;
 		FNK_CORE_INFO_TAG("UIEditor", "Reloading the app ({:.1f} MiB in use)", Platform::GetProcessMemoryMiB());
-		Application::Reload();
+		// A backend change also needs a fresh graphics device.
+		if (EditorRestart::GetPendingKind() == EditorRestart::Kind::Restart) Application::Restart();
+		else Application::Reload();
+		EditorRestart::Clear();
 	}
 
 	void UIEditorLayer::OnPreRender(Application& app) {
 		(void)app;
 		// Gameplay used the Game View image coordinates. The editor overlay spans the whole window.
+		m_GameRegion = Window::GetUIRegion();
 		Window::ClearUIRegion();
 		if (m_Context.IsInitialized()) m_Context.GetAnimationPreview().EndFrame();
+	}
+
+	void UIEditorLayer::OnPostRender(Application&) {
+		// SDL relative motion is processed before the next layer update. Keep its lock point
+		// on the Game View crosshair while the mouse is captured.
+		auto* window = Application::GetWindow();
+		if (window && window->GetAppliedCursorMode() && m_GameRegion.IsActive())
+			Window::SetUIRegion(m_GameRegion);
 	}
 
 	// Shows the OS shape the editor document asks for: resize arrows over dividers and window edges, a text beam over fields.
@@ -203,35 +265,56 @@ namespace Funke::UIEditor {
 		case UI::Cursor::NotAllowed: shape = SystemCursor::NotAllowed; break;
 		default: break;
 		}
-		window->SetSystemCursor(shape);
+		if (window->GetAppliedCursorMode() != 0) shape = SystemCursor::None;
+		if (window->GetSystemCursor() != shape) {
+			window->SetSystemCursor(shape);
+			window->RefreshCursor();
+		}
 	}
 
 	// Replace only the edited scene. The same name restarts it from its file.
-	void UIEditorLayer::SwitchScene(const std::string& name) {
+	bool UIEditorLayer::SwitchScene(const std::string& name) {
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
 		const std::string path = project ? project->GetSceneFilePath(name) : std::string();
-		if (path.empty() || !File::Exists(path)) {
-			FNK_CORE_WARN_TAG("UIEditor", "No scene file for '{}'", name);
-			return;
+		Json::Value root;
+		std::string error;
+		if (path.empty() || name == k_UISceneName || !SceneSerializer::PrepareFile(path, root, &error)
+			|| !root.FindMember("name") || root.FindMember("name")->AsStringOr() != name) {
+			FNK_CORE_WARN_TAG("UIEditor", "Cannot open scene '{}': {}", name, error);
+			return false;
 		}
-		m_Context.ReleaseScene();
+		const bool reload = m_Context.IsInitialized() && name == m_Context.GetPaths().SceneName;
+		size_t position = 0;
+		if (reload) for (auto* scene : m_Context.ProjectScenes()) {
+			if (scene == m_Context.GetProjectScene()) break;
+			++position;
+		}
+		m_Context.ReleaseScene(reload);
 		if (!SceneManager::HasSceneDefinition(name))
 			SceneManager::RegisterScene(name).OnLoadFromFile(path).WithoutDefaultCamera2D();
-		const SceneLoadResult result = name == m_Options.Scene ? SceneManager::TryRestartScene(name) : SceneManager::TryLoadScene(name);
+		const SceneLoadResult result = reload ? SceneManager::TryRestartScene(name) : SceneManager::TryLoadScene(name);
 		if (!result) {
 			FNK_CORE_ERROR_TAG("UIEditor", "Scene '{}' did not load: {}", name, result.Message);
-			if (name == m_Options.Scene) return;
-			SceneManager::TryLoadScene(m_Options.Scene);
-			return;
+			if (!reload) SceneManager::TryLoadScene(m_Options.Scene);
+			return false;
 		}
 		m_Options.Scene = name;
 		// The edited scene draws first, so the editor UI stays on top.
-		SceneManager::MoveLoadedScene(name, 0);
+		SceneManager::MoveLoadedScene(name, position);
 		SceneManager::SetActiveScene(name);
 		FNK_CORE_INFO_TAG("UIEditor", "Opened scene '{}'", name);
+		return true;
 	}
 
 	void UIEditorLayer::Shutdown() {
+		PackageInspector::Close();
+		if (auto* window = Application::GetWindow()) {
+			window->SetCursorMode(0);
+			window->SetCursorModeSuspended(false);
+			window->SetGameCursorEnabled(false);
+			window->SetSystemCursor(SystemCursor::None);
+			window->RefreshCursor();
+		}
 		Window::ClearUIRegion();
 		ApplicationEditorAccess::SetGameInputEnabled(true);
 		if (m_Shell) m_Shell->Shutdown(m_Context);

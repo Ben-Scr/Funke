@@ -194,7 +194,7 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Dateien und Einstiegspunkte:**
 
-- `Funke:Funke-Editor/src/Editor/SceneRecovery.cpp` (`SnapshotDirtyScenes`)
+- `Funke:Funke-EditorCore/src/Editor/SceneRecovery.cpp` (`SnapshotDirtyScenes`)
 - `Funke:Funke-Editor/src/EditorApplication.cpp` (`OnUnhandledFrameException`)
 - `Funke:Funke-Editor/src/Systems/ImGuiEditorLayer.cpp` (zweiter Aufrufer)
 - `Funke:Tests/Funke-Editor-Tests/src/SceneRecoveryTests.cpp`
@@ -625,7 +625,7 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Ausgangslage:** Laut Known Limitations funktioniert das Ziehen aus dem Asset Browser zu anderen Anwendungen nur auf Windows.
 
-**Stand (10.12.2026):** macOS ist umgesetzt (`Funke-Editor/src/Gui/MacFileDrag.mm`, AppKit-Dragging-Session mit Datei-URLs, nur Kopieren, kein Drop zurück in den Editor). Der Editor baut und startet damit auf macOS 27.2.1 arm64; die Editor-Tests bestehen. Der Projektinhaber hat am selben Tag von Hand eine Datei aus dem Asset Browser gezogen; sie kam beim Empfänger an. Known Limitations nennt macOS deshalb nicht mehr als Grenze. Nicht einzeln protokolliert sind eine zweite Anwendung, Umlaute und Leerzeichen, mehrere Dateien und ein abgebrochener Drag (der Agentenlauf durfte keine Mauseingabe senden). Linux ist nicht begonnen.
+**Stand (10.12.2026):** macOS ist umgesetzt (`Funke-EditorCore/src/Gui/MacFileDrag.mm`, AppKit-Dragging-Session mit Datei-URLs, nur Kopieren, kein Drop zurück in den Editor). Der Editor baut und startet damit auf macOS 27.2.1 arm64; die Editor-Tests bestehen. Der Projektinhaber hat am selben Tag von Hand eine Datei aus dem Asset Browser gezogen; sie kam beim Empfänger an. Known Limitations nennt macOS deshalb nicht mehr als Grenze. Nicht einzeln protokolliert sind eine zweite Anwendung, Umlaute und Leerzeichen, mehrere Dateien und ein abgebrochener Drag (der Agentenlauf durfte keine Mauseingabe senden). Linux ist nicht begonnen.
 
 **Dateien und Einstiegspunkte:**
 
@@ -823,7 +823,7 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Dateien und Einstiegspunkte:**
 
-- `Funke:Funke-Editor/src/Undo/AssetFileHistory.cpp`
+- `Funke:Funke-EditorCore/src/Undo/AssetFileHistory.cpp`
 - `Funke:Funke-Editor/src/Gui/AssetBrowserImport.cpp`
 - `Funke:Tests/Funke-Editor-Tests/src/UndoTests.cpp`
 
@@ -1749,7 +1749,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 - `Funke:Github-Docs/Documentation/Editor/Building-and-Shipping.md`
 - `Funke:Github-Docs/Documentation/Known-Limitations.md`
-- `Funke:Funke-Editor/src/Build/GameBuilder.cpp`
+- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp`
 - `Funke:scripts/ci/desktop_export_smoke_test.py`
 
 **Anweisungen:**
@@ -2035,8 +2035,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 - `Funke:Funke-PackageTool/Program.cs`
 - `Funke:Funke-Engine/src/Packages/GitHubSource.cpp`
-- `Funke:Funke-Editor/src/Editor/FunkePackageInstaller.cpp`
-- `Funke:Funke-Editor/src/Project/BuildOutputSafety.hpp`
+- `Funke:Funke-EditorCore/src/Editor/FunkePackageInstaller.cpp`
+- `Funke:Funke-EditorCore/src/Project/BuildOutputSafety.hpp`
 - `Funke:Tests/Funke-Editor-Tests/src/BuildOutputSafetyTests.cpp`
 - `Funke:Tests/Funke-Editor-Tests/src/FunkePackageInstallerTests.cpp`
 - `Funke:installer/windows/dependencies.lock.json`
@@ -2102,7 +2102,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 **Dateien und Einstiegspunkte:**
 
 - `Funke:Funke-Engine/src/Core/PackageHost.cpp`
-- `Funke:Funke-Editor/src/Editor/FunkePackageInstaller.cpp` (`ShouldRollbackAfterLoad`)
+- `Funke:Funke-EditorCore/src/Editor/FunkePackageInstaller.cpp` (`ShouldRollbackAfterLoad`)
 - `Funke:Funke-Editor/src/Gui/PackageManagerPanel.cpp`
 - `Funke:scripts/ci/package_update_rollback_test.py`
 - `Funke:Tests/Fixtures/TransactionReferencePackage`
@@ -2264,10 +2264,10 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Dateien und Einstiegspunkte:**
 
-- `Funke:Funke-Editor/src/Bridge/EditorSceneEdit.cpp`
+- `Funke:Funke-EditorCore/src/Bridge/EditorSceneEdit.cpp`
 - `Funke:Funke-Engine/src/Scene/ComponentInfo.hpp`
 - `Funke:Funke-Engine/src/Packages/PackageRegistration.hpp`
-- `Funke:Funke-Editor/src/Undo/StructureEditCommand.cpp`
+- `Funke:Funke-EditorCore/src/Undo/StructureEditCommand.cpp`
 - `Funke:Tests/Funke-Editor-Tests/src/EditorSceneEditTests.cpp`
 
 **Anweisungen:**
@@ -2298,7 +2298,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Dateien und Einstiegspunkte:**
 
-- `Funke:Funke-Editor/src/Bridge/EditorSceneEdit.cpp`
+- `Funke:Funke-EditorCore/src/Bridge/EditorSceneEdit.cpp`
 - `Funke:Funke-Engine/src/Scene/DynamicComponentStorage.hpp`
 - `Funke:Funke-ScriptCore/Source/Funke/Interop/DynamicComponentRegistrar.cs`
 - `Funke:Tests/Funke-ScriptCore-Tests/ManagedComponentStoreTests.cs`
@@ -2332,7 +2332,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Dateien und Einstiegspunkte:**
 
-- `Funke:Funke-Editor/src/Bridge/EditorSceneEdit.cpp`
+- `Funke:Funke-EditorCore/src/Bridge/EditorSceneEdit.cpp`
 - `Funke:Funke-Engine/src/Scripting/NativeScriptHost.cpp`
 - `Funke:Funke-Engine/src/Scripting/NativeScriptField.hpp`
 - `Funke:Funke-Engine/src/Scripting/ScriptSystem.cpp`
@@ -3000,7 +3000,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 **Dateien und Einstiegspunkte:**
 
 - `Funke:Funke-Engine/src/Project/PlatformPackages.cpp`
-- `Funke:Funke-Editor/src/Build/GameBuilder.cpp`
+- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp`
 - `Funke:.github/workflows/ci.yml`
 - `Funke:Github-Docs/Documentation/Editor/Building-and-Shipping.md`
 - `Funke:Github-Docs/Documentation/Known-Limitations.md`

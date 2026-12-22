@@ -31,7 +31,7 @@ namespace Funke::UIEditor::Preferences {
 
 		struct State {
 			Values Current = MakeDefaults();
-			// The Funke editor's theme while this editor shows Liquid: kept in its file as it was.
+			// EditorPreferences.json's theme while Liquid is chosen: kept in the file as it was.
 			Theme SharedTheme = Theme::System;
 			uint64_t Revision = 1;
 			float SaveIn = -1;
@@ -92,6 +92,7 @@ namespace Funke::UIEditor::Preferences {
 
 		void Sanitize(Values& v) {
 			const Values& d = Defaults();
+			v.LogMessageLines = std::clamp(v.LogMessageLines, 1, k_MaxLogMessageLines);
 			v.EditorFontZoomPercent = std::clamp(v.EditorFontZoomPercent, k_MinFontZoom, k_MaxFontZoom);
 			v.EditorFontZoomPercent = (v.EditorFontZoomPercent + k_FontZoomStep / 2) / k_FontZoomStep * k_FontZoomStep;
 			if (!v.EditorFontAssetId) v.EditorFontAssetId = d.EditorFontAssetId;
@@ -123,11 +124,16 @@ namespace Funke::UIEditor::Preferences {
 			if (const Json::Value* v = root.FindMember(key); v && v->IsBool()) value = v->AsBoolOr(value);
 		}
 
+		constexpr const char* k_EditorToolbarKeys[] = {
+			"GizmoModes", "ViewMode3D", "DrawMode", "Gizmos", "PostProcessing", "GridSnap", "OptionsPill", "Rendering"
+		};
+		constexpr const char* k_GameToolbarKeys[] = { "Aspect", "VSync", "Stats", "Logs", "Toolbar" };
+
 		void Save() {
 			State& s = S();
 			s.SaveIn = -1;
 			const Values& v = s.Current;
-			// Read again: the Funke editor may have written since, and its other keys stay as they are.
+			// Read again: another editor instance may have written since, and unknown keys stay as they are.
 			Json::Value root = ReadJson(PreferencesFile());
 			Json::Value gizmos = Json::Value::MakeObject();
 			for (size_t i = 0; i < v.GizmoColors.size(); ++i) {
@@ -138,8 +144,10 @@ namespace Funke::UIEditor::Preferences {
 			root.AddMember("GizmoColors", std::move(gizmos));
 			root.AddMember("Theme", Json::Value(std::string(SharedThemeName(v.EditorTheme == Theme::Liquid ? s.SharedTheme : v.EditorTheme))));
 			root.AddMember("EditorFontAssetId", Json::Value(std::to_string(v.EditorFontAssetId)));
+			root.AddMember("LogMessageLines", Json::Value(v.LogMessageLines));
 			root.AddMember("EditorFontZoomPercent", Json::Value(v.EditorFontZoomPercent));
 			root.AddMember("HierarchyRowScale", Json::Value(double(v.HierarchyRowScale)));
+			root.AddMember("InspectorComponentView", Json::Value(std::string(v.DetailedInspector ? "Detailed" : "Normal")));
 			root.AddMember("ShowFileExtensions", Json::Value(v.ShowFileExtensions));
 			root.AddMember("AutoRecompileScripts", Json::Value(v.AutoRecompileScripts));
 			root.AddMember("RecompileScriptsOnPlay", Json::Value(v.RecompileScriptsOnPlay));
@@ -175,13 +183,16 @@ namespace Funke::UIEditor::Preferences {
 			camera.AddMember("InvertLookY", Json::Value(c.InvertLookY));
 			camera.AddMember("FlyWorldUp", Json::Value(c.FlyWorldUp));
 			root.AddMember("Camera3D", std::move(camera));
-			// Only ShowGrid: the view settings' other switches belong to the Funke editor's renderer.
-			for (const auto& [key, grid] : { std::pair{ "View2D", v.ShowGrid2D }, std::pair{ "View3D", v.ShowGrid3D } }) {
-				Json::Value view = Json::Value::MakeObject();
-				if (const Json::Value* old = root.FindMember(key); old && old->IsObject()) view = *old;
-				view.AddMember("ShowGrid", Json::Value(grid));
-				root.AddMember(key, std::move(view));
-			}
+			root.AddMember("View2D", v.View2D.ToJson());
+			root.AddMember("View3D", v.View3D.ToJson());
+			const auto saveBar = [&](const char* name, const auto& keys, const auto& visible) {
+				auto toolbar = Json::Value::MakeObject();
+				for (size_t i = 0; i < visible.size(); ++i)
+					toolbar.AddMember(keys[i], Json::Value(visible[i]));
+				root.AddMember(name, std::move(toolbar));
+			};
+			saveBar("EditorViewToolbar", k_EditorToolbarKeys, v.EditorViewToolbar);
+			saveBar("GameViewToolbar", k_GameToolbarKeys, v.GameViewToolbar);
 			if (!WriteText(PreferencesFile(), Json::Stringify(root, true)))
 				FNK_CORE_WARN_TAG("UIEditor", "The preferences could not be written to {}", Path::ToUtf8(PreferencesFile()));
 			Json::Value own = ReadJson(OwnFile());
@@ -195,6 +206,23 @@ namespace Funke::UIEditor::Preferences {
 	}
 
 	const Values& Defaults() { static const Values d = MakeDefaults(); return d; }
+
+	bool RestoreDefaults(std::string_view page) {
+		Values& v = Get();
+		const Values& d = Defaults();
+		const auto restore = [&](auto... members) { ((v.*members = d.*members), ...); };
+		if (page == "Appearance") restore(&Values::EditorTheme, &Values::EditorFontAssetId, &Values::EditorFontZoomPercent, &Values::HierarchyRowScale);
+		else if (page == "Gizmos") restore(&Values::GizmoColors);
+		else if (page == "Scripting") restore(&Values::AutoRecompileScripts, &Values::RecompileScriptsOnPlay,
+			&Values::ResetRegisteredStateOnPlay, &Values::ExitPlayModeOnRecompilation);
+		else if (page == "Behavior") restore(&Values::ShowFileExtensions, &Values::AutoSaveScenes, &Values::AutoSaveIntervalSeconds,
+			&Values::AutoSavePrefabs, &Values::AutoReloadExternalSceneChanges, &Values::ConfirmOnDeleteEntity,
+			&Values::ConfirmOnDeleteAsset, &Values::AlignmentGuidesEnabled, &Values::AlignmentSnapThreshold);
+		else if (page == "Editor Camera") restore(&Values::Camera3D);
+		else return false;
+		Changed();
+		return true;
+	}
 	Values& Get() { Load(); return S().Current; }
 	uint64_t Revision() { return S().Revision; }
 
@@ -226,8 +254,10 @@ namespace Funke::UIEditor::Preferences {
 			if (font->IsString()) v.EditorFontAssetId = std::strtoull(font->AsStringOr("0").c_str(), nullptr, 10);
 			else if (font->IsNumber()) v.EditorFontAssetId = uint64_t(font->AsDoubleOr(0));
 		}
+		if (const auto* lines = root.FindMember("LogMessageLines")) v.LogMessageLines = lines->AsIntOr(2);
 		if (const Json::Value* zoom = root.FindMember("EditorFontZoomPercent"); zoom && zoom->IsNumber()) v.EditorFontZoomPercent = zoom->AsIntOr(100);
 		ReadFloat(root, "HierarchyRowScale", v.HierarchyRowScale);
+		if (const auto* view = root.FindMember("InspectorComponentView")) v.DetailedInspector = view->AsStringOr() == "Detailed";
 		ReadBool(root, "ShowFileExtensions", v.ShowFileExtensions);
 		ReadBool(root, "AutoRecompileScripts", v.AutoRecompileScripts);
 		ReadBool(root, "RecompileScriptsOnPlay", v.RecompileScriptsOnPlay);
@@ -237,7 +267,7 @@ namespace Funke::UIEditor::Preferences {
 		ReadFloat(root, "AutoSaveIntervalSeconds", v.AutoSaveIntervalSeconds);
 		ReadBool(root, "AutoSavePrefabs", v.AutoSavePrefabs);
 		ReadBool(root, "AutoReloadExternalSceneChanges", v.AutoReloadExternalSceneChanges);
-		// The single legacy key seeds both, as in the Funke editor.
+		// The single legacy key seeds both.
 		if (const Json::Value* legacy = root.FindMember("ConfirmOnDelete"); legacy && legacy->IsBool())
 			v.ConfirmOnDeleteEntity = v.ConfirmOnDeleteAsset = legacy->AsBoolOr(true);
 		ReadBool(root, "ConfirmOnDeleteEntity", v.ConfirmOnDeleteEntity);
@@ -269,8 +299,14 @@ namespace Funke::UIEditor::Preferences {
 			ReadBool(*camera, "InvertLookY", c.InvertLookY);
 			ReadBool(*camera, "FlyWorldUp", c.FlyWorldUp);
 		}
-		for (const auto& [key, grid] : { std::pair{ "View2D", &v.ShowGrid2D }, std::pair{ "View3D", &v.ShowGrid3D } })
-			if (const Json::Value* view = root.FindMember(key); view && view->IsObject()) ReadBool(*view, "ShowGrid", *grid);
+		if (const auto* view = root.FindMember("View2D")) v.View2D = EditorViewSettings::FromJson(*view);
+		if (const auto* view = root.FindMember("View3D")) v.View3D = EditorViewSettings::FromJson(*view);
+		const auto readBar = [&](const char* name, const auto& keys, auto& visible) {
+			if (const auto* toolbar = root.FindMember(name); toolbar && toolbar->IsObject())
+				for (size_t i = 0; i < visible.size(); ++i) ReadBool(*toolbar, keys[i], visible[i]);
+		};
+		readBar("EditorViewToolbar", k_EditorToolbarKeys, v.EditorViewToolbar);
+		readBar("GameViewToolbar", k_GameToolbarKeys, v.GameViewToolbar);
 		const Json::Value own = ReadJson(OwnFile());
 		ReadFloat(own, "ToolsX", v.Tools.X);
 		ReadBool(own, "ToolsBottom", v.Tools.Bottom);

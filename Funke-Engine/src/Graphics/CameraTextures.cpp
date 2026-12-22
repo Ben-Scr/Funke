@@ -39,6 +39,7 @@
 namespace Funke::CameraTextures {
 	namespace {
 		constexpr int k_MaxSize = 4096;
+		constexpr int k_MaxPreviewSize = 16384; // EditorBridge::ParseSize
 
 		struct Entry {
 			uint64_t SceneId = 0;
@@ -52,6 +53,7 @@ namespace Funke::CameraTextures {
 			int RequestWidth = 0, RequestHeight = 0;
 			UpdateMode Mode = UpdateMode::EveryFrame;
 			bool Acquired = false, Preview = false;
+			std::optional<uint64_t> EditorOverlay;
 			bool Pending = true;
 			bool ScreenUI = false;
 			bool HideEditorHidden = false;
@@ -120,8 +122,9 @@ namespace Funke::CameraTextures {
 				width = rect.Width;
 				height = rect.Height;
 			}
-			width = std::clamp(width, 0, k_MaxSize);
-			height = std::clamp(height, 0, k_MaxSize);
+			const int limit = entry.Preview ? k_MaxPreviewSize : k_MaxSize;
+			width = std::clamp(width, 0, limit);
+			height = std::clamp(height, 0, limit);
 		}
 
 		void Destroy(Entry& entry) {
@@ -162,7 +165,7 @@ namespace Funke::CameraTextures {
 		}
 	}
 
-	static uint64_t AcquireTarget(Scene& scene, EntityHandle camera, bool is3D, int width, int height, UpdateMode mode, bool preview) {
+	static uint64_t AcquireTarget(Scene& scene, EntityHandle camera, bool is3D, int width, int height, UpdateMode mode, bool preview, const Scene* editorOverlay = nullptr) {
 		CameraOutput* output = OutputOf(scene, camera, is3D);
 		if (!output || width < 0 || height < 0) return 0;
 		Entry* entry = Find(SceneKey(scene), camera, is3D);
@@ -176,8 +179,9 @@ namespace Funke::CameraTextures {
 		entry->Acquired = true;
 		if (scene.IsDetached()) entry->DetachedCamera = scene.GetEntity(camera);
 		entry->Mode = mode;
-		entry->RequestWidth = std::min(width, k_MaxSize);
-		entry->RequestHeight = std::min(height, k_MaxSize);
+		entry->EditorOverlay = editorOverlay ? std::optional{ SceneKey(*editorOverlay) } : std::nullopt;
+		entry->RequestWidth = width;
+		entry->RequestHeight = height;
 		entry->Pending = true;
 		entry->Preview = preview;
 		if (!preview) output->Target = CameraTarget::Texture;
@@ -192,8 +196,8 @@ namespace Funke::CameraTextures {
 		return AcquireTarget(scene, camera, is3D, width, height, mode, false);
 	}
 
-	uint64_t AcquirePreview(Scene& scene, EntityHandle camera, bool is3D, int width, int height) {
-		return AcquireTarget(scene, camera, is3D, width, height, UpdateMode::EveryFrame, true);
+	uint64_t AcquirePreview(Scene& scene, EntityHandle camera, bool is3D, int width, int height, const Scene* editorOverlay) {
+		return AcquireTarget(scene, camera, is3D, width, height, UpdateMode::EveryFrame, true, editorOverlay);
 	}
 
 	bool IsPreview(const Scene& scene, EntityHandle camera, bool is3D) {
@@ -445,7 +449,12 @@ namespace Funke::CameraTextures {
 					~RestoreRegion() { Window::SetUIRegion(Saved); }
 				} restore;
 				Window::SetUIRegion(0, 0, width, height);
-				DrawScreenUI([&](const auto& render) { render(*view.Owner); }, buffer, width, height);
+				DrawScreenUI([&](const auto& render) {
+					if (!entry->EditorOverlay) return render(*view.Owner);
+					visible([&](Scene& scene) {
+						if (SceneKey(scene) != *entry->EditorOverlay) render(scene);
+					});
+				}, buffer, width, height);
 			} else if (entry->ScreenUI) DrawScreenUI(visible, buffer, width, height);
 			// Submits, so the next camera cannot rewrite this one's uniforms, shadow maps or effect targets.
 			WebGPUBackend::RestoreBoundTarget(caller);

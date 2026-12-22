@@ -16,7 +16,7 @@ Everything Funke persists is an `Funke::Json::Value` tree (`Funke-Engine/src/Ser
 | C# `[ShowInEditor]` script fields | Automatic (`ScriptFields`, `SerializeScriptFields`) | Nothing to wire; see `funke-inspector-ruleset` |
 | Project setting | `<project>/project.json` via `Funke-Engine/src/Project/FunkeProject.{hpp,cpp}` | See below |
 | Build profile | `FunkeBuildProfile.cpp` (`.build` files) | See `funke-build-and-ship` |
-| Editor-only preference | `Funke-Editor/src/Editor/EditorPreferences.cpp` (`%LOCALAPPDATA%\Funke\Editor\EditorPreferences.json`) | Not per-project |
+| Editor-only preference | `Funke-UIEditor/src/Preferences.{hpp,cpp}` (`%LOCALAPPDATA%\Funke\Editor\EditorPreferences.json`) | Not per-project |
 
 ## Component field: find which ladder owns the component
 

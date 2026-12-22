@@ -1,6 +1,7 @@
 #include "SpriteEditorWindow.hpp"
 #include "SpriteCanvas.hpp"
 #include "EditorIcons.hpp"
+#include "Utils/ExpressionEvaluator.hpp"
 #include "EditorContext.hpp"
 #include "Preferences.hpp"
 
@@ -94,6 +95,8 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 				return true;
 			}
 
+			bool Dirty() const { return m_Dirty; }
+			bool ApplyPending() { return Apply(); }
 			bool Confirm(std::function<void()> proceed) {
 				CommitFocused();
 				if (!m_Dirty) return false;
@@ -367,9 +370,10 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 					}
 					if (Part(key) < 6 || Part(key) > 15) return;
 				} else if (key < CellW || key > MinSize) return;
-				float value = 0;
-				const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
-				if (result.ec == std::errc{} && result.ptr == text.data() + text.size() && text != Number(key)) SetNumber(key, value);
+				double value = 0, current = 0;
+				const auto shown = Number(key);
+				ExpressionEvaluator::Evaluate(shown, 0, current);
+				if (text != shown && ExpressionEvaluator::Evaluate(text, current, value) && std::isfinite(float(value))) SetNumber(key, float(value));
 				m_Document->SetText(key, Number(key));
 			}
 
@@ -908,6 +912,8 @@ namespace Funke::UIEditor::SpriteEditorWindow {
 		}
 	}
 
+	bool HasUnsavedChanges() { return s_Editor && s_Editor->Dirty(); }
+	bool SaveChanges() { return !s_Editor || s_Editor->ApplyPending(); }
 	bool ConfirmClose(std::function<void()> proceed) { return s_Editor && s_Editor->Confirm(std::move(proceed)); }
 	void Shutdown() { s_Editor.reset(); }
 

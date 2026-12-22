@@ -1,6 +1,6 @@
 #pragma once
 // Project Settings and Preferences as OS windows of their own (UI::OpenWindow): a custom title bar, a search field, a
-// category list and the chosen category's sections as property rows, like the Funke editor's settings windows.
+// category list and the chosen category's sections as property rows.
 #include <FunkeUIKit.hpp>
 #include "Assets/AssetKind.hpp"
 
@@ -31,6 +31,12 @@ namespace Funke::UIEditor::SettingsWindows {
 		std::function<void()> ResetLayout;
 		// A preset was saved or deleted: menus listing them rebuild.
 		std::function<void()> LayoutsChanged;
+		std::function<void()> ReloadApp;
+		std::function<bool()> Compiling;
+		std::function<bool()> ConvertAssets;
+		std::function<std::string()> ConversionProgress;
+		// Plays the splash screen over the main window.
+		std::function<void()> PreviewSplash;
 	};
 
 	// Opens the window, or raises it when it is open. scale is the documents' factor on top of the display scale.
@@ -41,6 +47,10 @@ namespace Funke::UIEditor::SettingsWindows {
 	void ShowCategory(Kind kind, std::string_view label);
 	void Close(Kind kind);
 	bool IsOpen(Kind kind);
+	bool ChangingPackages();
+	void RegisterPackageCommands();
+	void ProjectSettingsReloaded();
+	void SearchPackages(std::string_view name);
 	// Every frame: input, events, close requests, saving, and the shell's current palette and scale.
 	void Update(float deltaSeconds, const UI::Kit::Palette& palette, float scale);
 	// "settings.<command>" test hooks; true when the line was one.

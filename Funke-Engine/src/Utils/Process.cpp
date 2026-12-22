@@ -19,6 +19,11 @@
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#else
+#include <fstream>
+#endif
 #endif
 
 namespace Funke::Process {
@@ -572,6 +577,25 @@ namespace Funke::Process {
 #endif
 	}
 
+#if !defined(FNK_PLATFORM_WINDOWS) && FNK_PLATFORM_HAS_PROCESSES
+	// A process that ended keeps its id until its parent collects it, and kill() still finds it.
+	static bool HasExitedUncollected(pid_t processId) {
+#ifdef __APPLE__
+		int query[] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, processId };
+		kinfo_proc info{};
+		size_t size = sizeof(info);
+		return sysctl(query, 4, &info, &size, nullptr, 0) == 0 && size > 0 && info.kp_proc.p_stat == SZOMB;
+#else
+		std::ifstream file("/proc/" + std::to_string(processId) + "/stat");
+		std::string text;
+		std::getline(file, text);
+		// "pid (name) state": the name may hold spaces and parentheses itself.
+		const size_t name = text.rfind(')');
+		return name != std::string::npos && name + 2 < text.size() && (text[name + 2] == 'Z' || text[name + 2] == 'X');
+#endif
+	}
+#endif
+
 	bool IsProcessRunning(unsigned long processId) {
 		if (processId == 0) {
 			return false;
@@ -589,7 +613,8 @@ namespace Funke::Process {
 		return false;
 #else
 		// EPERM: the process exists but belongs to someone else.
-		return kill(static_cast<pid_t>(processId), 0) == 0 || errno == EPERM;
+		const auto pid = static_cast<pid_t>(processId);
+		return (kill(pid, 0) == 0 || errno == EPERM) && !HasExitedUncollected(pid);
 #endif
 	}
 

@@ -1,4 +1,4 @@
-1 ICON "../Funke-Editor/Icon.ico"
+1 ICON "Icon.ico"
 
 #define FNK_FILE_DESCRIPTION "Funke UI Editor"
 #define FNK_INTERNAL_NAME "Funke-UIEditor"

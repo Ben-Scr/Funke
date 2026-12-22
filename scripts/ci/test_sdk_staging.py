@@ -58,7 +58,7 @@ class SdkStagingTests(unittest.TestCase):
         self.write(self.root / "External/glad/include/glad/glad.h", "retired Glad")
         for name in ("LICENSE.txt", "ThirdPartyNotices.txt", "dotnet.exe"):
             self.write(self.dotnet / name)
-        self.write(self.bin_dir / "Funke-Editor" / f"Funke-Editor{sdk_script.EXE}")
+        self.write(self.bin_dir / "Funke-UIEditor" / f"Funke-UIEditor{sdk_script.EXE}")
         for name in (f"Funke-Runtime{sdk_script.EXE}", sdk_script.ENGINE_LIB, sdk_script.SDL_LIB, "nethost.dll"):
             self.write(self.bin_dir / "Funke-Runtime" / name)
         if sdk_script.DAWN_LIB:
@@ -274,7 +274,7 @@ class SdkStagingTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn("linked SDK dependency", result.stderr)
                 self.assertEqual(sentinel.read_text(), "outside")
-                self.assertFalse((self.sdk.parent / f"Funke-Editor{sdk_script.EXE}").exists())
+                self.assertFalse((self.sdk.parent / f"Funke-UIEditor{sdk_script.EXE}").exists())
 
     def test_python_refuses_links_inside_owned_trees_before_deleting(self) -> None:
         self.sources()
@@ -290,7 +290,7 @@ class SdkStagingTests(unittest.TestCase):
         with mock.patch.object(shutil, "rmtree", side_effect=PermissionError("locked")):
             with self.assertRaisesRegex(sdk_script.SdkError, "locked"):
                 self.run_python()
-        self.assertFalse((self.sdk.parent / f"Funke-Editor{sdk_script.EXE}").exists())
+        self.assertFalse((self.sdk.parent / f"Funke-UIEditor{sdk_script.EXE}").exists())
 
 
 if __name__ == "__main__":

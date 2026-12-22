@@ -18,13 +18,18 @@
 #include "Core/EngineModules.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/Material.hpp"
+#include "Graphics/MeshAsset.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Graphics/TextureManager.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/EntityPicker3D.hpp"
 #include "Scene/Scene.hpp"
+#include "Scene/ComponentRegistry.hpp"
+#include "Scene/SceneManager.hpp"
+#include "Scripting/ScriptAttachment.hpp"
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptDiscovery.hpp"
+#include "Scripting/ScriptEngine.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/SceneSerializer.hpp"
 #include "Systems/Transform3DHierarchySystem.hpp"
@@ -52,13 +57,65 @@ namespace Funke::UIEditor {
 			// Only consider declarations at file or namespace indentation.
 			if (it->length(1) > (prefix.empty() ? 0 : 4)) continue;
 			const std::string name = prefix + (*it)[2].str();
-			if (EditorScriptDiscovery::ContainsScriptEntry(entries, name, ScriptType::Managed)
-				|| EditorScriptDiscovery::ContainsScriptEntry(entries, "type:" + name, ScriptType::Managed)) continue;
+			const auto known = std::find_if(entries.begin(), entries.end(), [&](const auto& entry) {
+				return entry.Type == ScriptType::Managed && EditorScriptDiscovery::TypeDisplayName(entry.ClassName) == name;
+			});
+			if (known != entries.end()) {
+				// The loaded assembly lists a type without its file.
+				if (known->Path.empty() && !known->IsPackage()) known->Path = path;
+				continue;
+			}
 			const auto& base = (*it)[3];
 			EditorScriptDiscovery::AppendScriptEntry(entries, name, path, ".cs", ScriptType::Managed, base == "Component",
 				base == "IComponent", base == "IComponent" ? EditorScriptDiscovery::ExtractNativeComponentAttributeName(path) : "",
 				base == "SceneSystem", base == "GlobalSystem");
 		}
+	}
+
+	const ComponentInfo* FindDynamicComponent(const EditorScriptDiscovery::ScriptEntry& entry) {
+		const auto* info = SceneManager::GetComponentRegistry().FindBySerializedName(entry.ClassName);
+		return info && info->isDynamic ? info : nullptr;
+	}
+
+	bool HasScriptEntry(const Entity& entity, const EditorScriptDiscovery::ScriptEntry& entry) {
+		if (entry.Type == ScriptType::Bolt && entry.IsNativeComponent) {
+			const auto* info = FindDynamicComponent(entry);
+			return info && info->has && info->has(entity);
+		}
+		if (!entity.HasComponent<ScriptComponent>()) return false;
+		const auto& scripts = entity.GetComponent<ScriptComponent>();
+		return entry.IsManagedComponent ? scripts.HasManagedComponent(entry.ClassName) : scripts.HasScript(entry.ClassName, entry.Type);
+	}
+
+	bool AttachScriptEntry(Entity entity, Scene& scene, const EditorScriptDiscovery::ScriptEntry& entry) {
+		return entry.IsManagedComponent ? EditorScriptAttachment::AttachManagedComponentToEntity(entity, scene, entry)
+			: EditorScriptAttachment::AttachScriptToEntity(entity, scene, entry);
+	}
+
+	bool AttachDroppedScripts(ShellHost& host, EntityHandle target) {
+		auto& context = host.Context();
+		auto* scene = context.GetEditedScene();
+		if (!scene || !scene->IsValid(target)) return false;
+		std::vector<EditorScriptDiscovery::ScriptEntry> entries;
+		for (const auto& file : context.GetDraggedAssets()) {
+			if (AssetRegistry::GetKind(AssetRegistry::GetOrCreateAssetUUID(file)) != AssetKind::Script) return false;
+			CollectDroppedScripts(Path::FromUtf8(file), ScriptTarget::Entity, entries);
+		}
+		if (entries.empty()) return false;
+		const Entity entity = scene->GetEntity(target);
+		std::erase_if(entries, [&](const auto& entry) { return HasScriptEntry(entity, entry); });
+		if (entries.empty()) { host.ShowStatus("Already attached", StatusTone::Warning); return true; }
+		const std::string label = entries.size() == 1 ? EditorScriptDiscovery::ClassDisplayName(entries.front().ClassName)
+			: std::to_string(entries.size()) + " scripts";
+		bool added = false;
+		context.RecordStructure("Add " + label, { target }, [&] {
+			for (const auto& entry : entries) added |= AttachScriptEntry(entity, *scene, entry);
+			return std::vector<EntityHandle>{ target };
+		});
+		context.Select(target);
+		host.ShowStatus(added ? "Added " + label : "Could not add " + label, added ? StatusTone::Info : StatusTone::Warning);
+		host.Invalidate();
+		return true;
 	}
 
 	void CollectDroppedScripts(const std::filesystem::path& path, ScriptTarget target, std::vector<EditorScriptDiscovery::ScriptEntry>& entries) {
@@ -67,7 +124,13 @@ namespace Funke::UIEditor {
 		if (found.empty() && EditorScriptDiscovery::IsCSharpScriptExtension(Path::ToUtf8(path.extension())))
 			CollectCSharpFile(path, found);
 		for (auto& entry : found) {
-			if (entry.IsGlobalSystem || entry.IsNativeComponent || entry.IsPackage()) continue;
+			if (entry.IsGlobalSystem || entry.IsPackage()) continue;
+			// A file scan finds plain class names. Attached scripts and registered structs use the loaded type's identity.
+			if (entry.Type == ScriptType::Managed && ScriptEngine::IsInitialized()) {
+				if (std::string identity = ScriptEngine::ResolveManagedTypeName(entry.ClassName); !identity.empty()) entry.ClassName = std::move(identity);
+			}
+			// C# mirrors of engine components have no storage of their own; they are added from the component list.
+			if (entry.IsNativeComponent && !FindDynamicComponent(entry)) continue;
 			if (entry.IsSceneSystem != (target == ScriptTarget::Scene)) continue;
 			if (!EditorScriptDiscovery::ContainsScriptEntry(entries, entry.ClassName, entry.Type)) entries.push_back(std::move(entry));
 		}
@@ -126,7 +189,11 @@ namespace Funke::UIEditor {
 			entity.AddComponent<NameComponent>(item.Name);
 			AddTransform(entity, item.TwoD);
 			switch (item.Kind) {
-				case AssetKind::Mesh: entity.AddComponent<MeshRendererComponent>().CustomMesh = item.Id; break;
+				case AssetKind::Mesh:
+					if (const auto* mesh = MeshLibrary::Get(item.Id); mesh && mesh->Skin)
+						entity.AddComponent<SkinnedMeshRendererComponent>().Model = item.Id;
+					else entity.AddComponent<MeshRendererComponent>().CustomMesh = item.Id;
+					break;
 				case AssetKind::Material:
 					if (item.TwoD) entity.AddComponent<SpriteRendererComponent>().Material = item.Id;
 					else entity.AddComponent<MeshRendererComponent>().Material = item.Id;
@@ -153,11 +220,7 @@ namespace Funke::UIEditor {
 				case AssetKind::AnimationClip: entity.AddComponent<AnimatorComponent>().Clip = item.Id; break;
 				case AssetKind::AnimatorController: entity.AddComponent<AnimatorComponent>().Controller = item.Id; break;
 				case AssetKind::Script: {
-					auto& scripts = entity.AddComponent<ScriptComponent>();
-					for (const auto& entry : item.Scripts) {
-						if (entry.IsManagedComponent) scripts.AddManagedComponent(entry.ClassName);
-						else scripts.AddScript(entry.ClassName, entry.Type);
-					}
+					for (const auto& entry : item.Scripts) AttachScriptEntry(entity, scene, entry);
 					break;
 				}
 				default: break;

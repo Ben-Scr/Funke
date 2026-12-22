@@ -851,7 +851,7 @@ namespace Funke {
 		// root-level, childless instance, preservedParent is null (so SetParent never runs)
 		// and the registry entity count is unchanged (one destroyed, one created) — so
 		// NOTHING bumps the hierarchy version. The editor's hierarchy-order cache rebuilds
-		// only on a version or entity-count change (ImGuiEditorLayer hierarchy reconcile),
+		// only on a version or entity-count change (the editor's hierarchy reconcile),
 		// so it would keep the stale destroyed handle and never surface the rebuilt root
 		// until the scene is reloaded — the instance appears to vanish from the panel.
 		// Bump the structure version so the editor reconciles the swap this frame.

@@ -4,10 +4,8 @@
 
 namespace Funke::EditorRuntime {
 
-	// Shared custom-titlebar implementation used by both Funke-Launcher and
-	// Funke-Editor. Lives in Funke-EditorRuntime so the two binaries never
-	// drift on caption-button sizing, icon geometry, or non-client hit-test
-	// publication.
+	// Shared custom-titlebar implementation for ImGui windows, used by
+	// Funke-Launcher-Legacy.
 	struct TitlebarConfig {
 		// Full caption text. Caller assembles app name + version + optional
 		// suffix (e.g. " - <project>") so the lib doesn't need to know

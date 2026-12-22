@@ -1,0 +1,1 @@
+- **The UI Editor handles copied and changed files correctly.** A duplicated or pasted asset keeps its import settings, and changed language files load at once, also during Play.

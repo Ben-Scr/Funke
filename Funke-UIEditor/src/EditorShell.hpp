@@ -13,7 +13,11 @@ namespace Funke::UIEditor {
 		virtual ~EditorShell() = default;
 		virtual void Initialize(EditorContext& context) { (void)context; }
 		// The edited scene was replaced while the shell and its document stayed mounted.
-		virtual void OnSceneLoaded() = 0;
+		virtual void OnSceneLoaded(bool activeChanged = false) = 0;
+		virtual void FinishEdits() = 0;
+		virtual bool WaitingForPlay() const = 0;
+		virtual std::string BridgeBusy() const = 0;
+		virtual bool PrepareDocuments(bool save, bool discard, std::vector<std::string>& unsaved) = 0;
 		virtual void Update(EditorContext& context, float deltaSeconds) = 0;
 		virtual void OnEvent(EditorContext& context, const UI::Event& event) = 0;
 		virtual void AfterEvents(EditorContext& context) { (void)context; }

@@ -248,4 +248,4 @@ Project operations retain the public `Project/FunkeProject.hpp` API. Their imple
 
 `FunkeProjectInternal.hpp` declares helpers shared between these translation units in `Funke::ProjectInternal`; it does not add exported engine API. Project JSON and generated project formats are unchanged by this source split.
 
-The editor Inspector implementation is in `Systems/ImGuiEditorLayerInspector.cpp`. `InspectorSelectionCache` computes mixed field values and common/partial components independently of ImGui; the layer retains selection-version invalidation. Hierarchy and Inspector script drops share `Scripting/ScriptAttachment`, so attachment behavior is maintained once.
+The editor Inspector is `Funke-UIEditor/src/InspectorPanel.cpp`. Entities and Inspector script drops share `Scripting/ScriptAttachment`, so attachment behavior is maintained once.

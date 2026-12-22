@@ -5,7 +5,7 @@
 #ifdef FUNKE_PROFILER_ENABLED
 
 #include "Profiling/Profiler.hpp"
-#include "../../../Funke-Editor/src/Editor/ApplicationEditorAccess.hpp"
+#include "../../../Funke-EditorCore/src/Editor/ApplicationEditorAccess.hpp"
 
 #include <chrono>
 #include <thread>

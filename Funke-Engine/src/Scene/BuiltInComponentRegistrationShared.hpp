@@ -218,9 +218,10 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				b.ArgumentKind = static_cast<InspectorEventArgKind>(k);
 			}
 			if (const Json::Value* x = row.FindMember("argValue")) b.ArgumentValue   = x->AsStringOr("");
-			if (!b.ScriptClassName.empty() || !b.MethodName.empty()) {
+			// A newly added listener may only have its target set. Keep its slot across
+			// scene loads and undo snapshots. Dispatch skips incomplete bindings.
+			if (row.FindMember("class") || row.FindMember("method") || b.TargetEntityUUID)
 				outList.Bindings.push_back(std::move(b));
-			}
 		}
 
 		// Clone/paste: event targets are stored as raw ids and resolved lazily at runtime dispatch (when

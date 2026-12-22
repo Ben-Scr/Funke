@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include "Core/Application.hpp"
+#include "Editor/BrushCommand.hpp"
 #include "Scene/ComponentInfo.hpp"
 #include "Scene/EditorTool.hpp"
 #include "Scene/Entity.hpp"
@@ -94,13 +95,13 @@ namespace {
 		Cells& GetCells() { return Grid.GetComponent<BrushGridTestComponent>().Cells; }
 
 		// Runs press -> drags -> release through the same commit path as the Editor View and pushes the step.
-		bool RunStroke(EditorBrush brush, std::initializer_list<Vec2> points) {
+		bool RunStroke(EditorBrush brush, const std::vector<Vec2>& points) {
 			const ComponentInfo* tool = EditorTools::FindToolComponent(Grid);
 			REQUIRE(tool != nullptr);
 			EditorToolStroke stroke;
-			const Vec2* first = points.begin();
+			auto first = points.begin();
 			REQUIRE(stroke.Begin(Grid, *tool, brush, *first));
-			for (const Vec2* p = first + 1; p != points.end(); ++p) stroke.Move(*p);
+			for (auto p = first + 1; p != points.end(); ++p) stroke.Move(*p);
 			Scene* scene = nullptr;
 			const Vec2 last = *(points.end() - 1);
 			auto command = CommitEditorToolStroke(stroke, &last, tool->displayName, scene);
@@ -117,6 +118,27 @@ namespace {
 			return depth;
 		}
 	};
+}
+
+TEST_CASE("Editor brush console: parse world points and commit a rectangle as one undo step") {
+	Fixture f("Brush Console");
+	EditorBrush brush;
+	bool enabled = false;
+	auto run = [&](std::vector<std::string> args) {
+		return BrushCommand::Run(args, brush, enabled, [&](const std::vector<Vec2>& points) {
+			return f.RunStroke(brush, points) ? DevCommandResult::Ok() : DevCommandResult::Error("no changes");
+		}).Result;
+	};
+	using Status = DevCommandResult::Status;
+	CHECK(run({ "mode", "rect" }) == Status::Ok);
+	CHECK(run({ "stroke", "nan", "0" }) == Status::Error);
+	CHECK(run({ "stroke", "1", "1", "2" }) == Status::Error);
+	CHECK(f.GetCells().empty());
+	REQUIRE(run({ "stroke", "-0.5", "1.5", "1.5", "2.5" }) == Status::Ok);
+	CHECK(f.GetCells().size() == 6);
+	CHECK(f.UndoDepth() == 1);
+	CHECK(!f.History.Undo(*f.SceneRef).empty());
+	CHECK(f.GetCells().empty());
 }
 
 TEST_CASE("Editor brush: a drag over several cells is one undo step that restores previous cells exactly") {

@@ -38,7 +38,7 @@ while measurements run. A warmup handles SDK/ABI changes before recorded runs.
 Use `--require-cache-hit` for the optimized package and asset fixtures; a recorded
 run must log the fast path explicitly, while the excluded warmup may rebuild.
 
-The launcher prefers a co-located `Funke-Editor.exe` over the sibling Editor
+The launcher prefers a co-located `Funke-UIEditor.exe` over the sibling Editor
 directory. Building the Editor does not necessarily refresh that staged copy;
 verify both paths and deploy the matching Editor and Engine before comparing.
 The harness rejects editor errors, skipped native packages and unusable package

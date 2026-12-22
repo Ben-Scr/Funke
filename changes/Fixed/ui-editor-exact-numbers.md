@@ -1,0 +1,1 @@
+- **The UI Editor keeps every digit of large numbers.** 64-bit integers and doubles were rounded when shown, typed or dragged.

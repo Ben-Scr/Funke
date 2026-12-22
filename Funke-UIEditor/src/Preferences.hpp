@@ -1,9 +1,10 @@
 #pragma once
-// The editor preferences, shared with the Funke editor: the same %LOCALAPPDATA%\Funke\Editor\EditorPreferences.json and
-// its keys (Funke-Editor/src/Editor/EditorPreferences.cpp), so both editors show and keep the same values. Saving
+// The editor preferences, kept in %LOCALAPPDATA%\Funke\Editor\EditorPreferences.json, the file earlier editor
+// versions used, so their values carry over. Saving
 // rewrites only the keys known here and keeps every other one (custom colors, view settings, toolbars). What only this
 // editor has (the Liquid theme, its layout presets) lives beside it in UIEditorPreferences.json and Layouts\.
 // FUNKE_UIEDITOR_PREFERENCES names another EditorPreferences.json, for test runs that must not touch the user's.
+#include "Editor/EditorViewSettings.hpp"
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -13,8 +14,7 @@
 namespace Funke::UI { class WidgetTree; }
 
 namespace Funke::UIEditor::Preferences {
-	// Light, Dark and System are the Funke editor's themes; Liquid is this editor's own; Custom is a palette set in
-	// the Funke editor (this editor shows it as Dark).
+	// Custom is a palette of an earlier editor version, kept when it is found in the file and shown as Dark.
 	enum class Theme : uint8_t { Light, Dark, System, Liquid, Custom };
 	enum class Navigation : uint8_t { Orbit, Fly, Auto };
 	enum class Gizmo : uint8_t { PhysicsCollider, ParticleSystem, CameraFrame, SpriteOutline, SpriteOutlineHalo, RectTransform, TextMargin, Count };
@@ -38,9 +38,11 @@ namespace Funke::UIEditor::Preferences {
 		Theme EditorTheme = Theme::System;
 		uint64_t EditorFontAssetId = 0xAB00000000000001ULL;
 		int EditorFontZoomPercent = 100;
+		int LogMessageLines = 2;
 		float HierarchyRowScale = 1.2f;
 		std::array<std::array<float, 4>, size_t(Gizmo::Count)> GizmoColors{};
 		bool AutoRecompileScripts = true, RecompileScriptsOnPlay = false, ResetRegisteredStateOnPlay = false, ExitPlayModeOnRecompilation = true;
+		bool DetailedInspector = false;
 		bool ShowFileExtensions = false, AutoSaveScenes = false, AutoSavePrefabs = true, AutoReloadExternalSceneChanges = true;
 		float AutoSaveIntervalSeconds = 120;
 		bool ConfirmOnDeleteEntity = true, ConfirmOnDeleteAsset = true, AlignmentGuidesEnabled = true;
@@ -48,11 +50,14 @@ namespace Funke::UIEditor::Preferences {
 		float GridSizeX = 1, GridSizeY = 1, RotationSnapDegrees = 15, ScaleSnap = .1f;
 		float AlignmentSnapThreshold = 8;
 		Camera Camera3D;
-		// The Editor View's grid in each mode: ShowGrid of the Funke editor's View2D / View3D settings.
-		bool ShowGrid2D = true, ShowGrid3D = true;
+		EditorViewSettings View2D, View3D;
+		// Indexed like EditorViewToolbarItem and GameViewToolbarItem of earlier editor versions.
+		std::array<bool, 8> EditorViewToolbar{ true, true, true, true, true, true, true, true };
+		std::array<bool, 5> GameViewToolbar{ true, true, true, true, true };
 		ToolbarPosition Tools, ViewOptions{ 1, false };
 	};
 
+	inline constexpr int k_MaxLogMessageLines = 10;
 	inline constexpr int k_MinFontZoom = 75, k_MaxFontZoom = 200, k_FontZoomStep = 25;
 	inline constexpr float k_MinRowScale = .75f, k_MaxRowScale = 2.f;
 
@@ -62,6 +67,8 @@ namespace Funke::UIEditor::Preferences {
 	const Values& Defaults();
 	// After changing Get(): clamps, counts a revision and saves a moment later (Flush saves at once).
 	void Changed();
+	// Puts one page of the Editor Preferences window ("Gizmos") back to its defaults; false for a page without values here.
+	bool RestoreDefaults(std::string_view page);
 	uint64_t Revision();
 	void Update(float deltaSeconds);
 	void Flush();
@@ -77,7 +84,7 @@ namespace Funke::UIEditor::Preferences {
 	// This editor's layout presets: <name>.layout files of the dock's SaveLayout text.
 	std::filesystem::path LayoutsFolder();
 	std::vector<std::string> ListLayouts();
-	// The Funke editor's rule: no / \ : * ? " < > |, no trailing dot or space, at most 64 characters.
+	// No / \ : * ? " < > |, no trailing dot or space, at most 64 characters.
 	bool IsValidLayoutName(const std::string& name);
 	bool SaveLayout(const std::string& name, const std::string& layout);
 	std::string ReadLayout(const std::string& name);

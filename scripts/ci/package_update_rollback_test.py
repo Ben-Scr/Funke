@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """QAL-028: package update rollback through a real editor's Package Manager handlers.
 
-Starts a private editor (--background --mute) on a sandbox project, points it at a loopback
+Starts a private editor (maximized for UIEditor) on a sandbox project, points it at a loopback
 registry (FUNKE_PACKAGE_REGISTRY_URL) and drives the Install/Update button handlers through the
 Editor Bridge (`exec package.install|package.update|package.status`). Each failure scenario must
 return the project exactly to release A: package files, packages-lock.json, FunkePackages.props,
@@ -161,11 +161,13 @@ def snapshot(project: Path, state: dict) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     config = "Release-windows-x86_64" if os.name == "nt" else None
-    parser.add_argument("--editor", type=Path, default=ROOT / f"bin/{config}/Funke-Editor/Funke-Editor.exe")
+    parser.add_argument("--editor", type=Path, default=ROOT / f"bin/{config}/Funke-UIEditor/Funke-UIEditor.exe")
     parser.add_argument("--cli", type=Path, default=ROOT / f"bin/{config}/Funke-CLI/funke.exe")
     parser.add_argument("--root", type=Path, default=ROOT / "bin-int/_agent/qal028" / time.strftime("run-%Y%m%d-%H%M%S"))
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
+    args.editor = args.editor.absolute()
+    args.cli = args.cli.absolute()
 
     # absolute(), not resolve(): resolve() maps subst and network drive letters back to their target.
     root: Path = args.root.absolute()
@@ -225,7 +227,13 @@ def main() -> int:
                 copy.write_bytes(source.read_bytes())
 
         editor_log = (logs / "editor.log").open("wb")
-        editor = subprocess.Popen([str(args.editor), f"--project={project}", "--background", "--mute"],
+        ui_editor = args.editor.stem == "Funke-UIEditor"
+        launch = [str(args.editor), f"--project={project}", "--mute"]
+        if ui_editor:
+            env["FUNKE_UIEDITOR_PREFERENCES"] = str(root / "preferences.json")
+        else:
+            launch.append("--background")
+        editor = subprocess.Popen(launch,
                                   cwd=root, env=env, stdout=editor_log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
         report["editorPid"] = editor.pid
 
@@ -272,6 +280,9 @@ def main() -> int:
                 raise RuntimeError("editor stayed busy after start")
             time.sleep(0.5)
 
+        if ui_editor and console("uied window.state")[1].strip() != "maximized":
+            raise RuntimeError("UIEditor must be maximized")
+
         def refresh_registry():
             assert console("package.registry")[0]
             state = wait_idle("registry")
@@ -286,6 +297,9 @@ def main() -> int:
         a_bytes = release_a()
         publish(base, [("1.0.0", "/a.zip", a_bytes, None)])
         refresh_registry()
+        if ui_editor:
+            ok, reason = console("package.restore", allow_fail=True)
+            assert not ok and "No missing packages" in reason, reason
         before_install = snapshot(project, package_state())
         packages_before = json.loads((project / "project.json").read_text(encoding="utf-8-sig")).get("packages", [])
         ok, message = console(f"package.install {PACKAGE}", allow_fail=True)

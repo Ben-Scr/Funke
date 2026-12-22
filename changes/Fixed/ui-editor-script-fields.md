@@ -1,0 +1,1 @@
+- **Script fields in the UI Editor follow the running game.** Values update during Play, `[EnabledIf]` fields turn on and off at once, and an attached C# struct no longer shows twice. [Doc](Github-Docs/Documentation/Editor/UI-Editor.md)

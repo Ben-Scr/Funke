@@ -108,7 +108,7 @@ lifecycle counts, and bounds execution time. `passed` means these execution
 checks passed; it does not enforce a memory plateau threshold.
 
 ```powershell
-python scripts/ci/editor_memory_lifecycle.py --editor bin/Release-windows-x86_64/Funke-Editor/Funke-Editor.exe --root artifacts/memory-lifecycle-scene-check --mode steady --seconds 60 --uncapped --scene-cycles 40
+python scripts/ci/editor_memory_lifecycle.py --editor bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe --root artifacts/memory-lifecycle-scene-check --mode steady --seconds 60 --uncapped --scene-cycles 40
 ```
 
 The `steady` mode compiles `Tests/Fixtures/CSharpScripting/MemoryLifecycle.cs`
@@ -215,7 +215,7 @@ Prepared command, run from the repository in an authorized local environment;
 the output directory must not already exist:
 
 ```powershell
-python scripts/ci/editor_memory_lifecycle.py --editor bin/Release-windows-x86_64/Funke-Editor/Funke-Editor.exe --root artifacts/memory-lifecycle-local-mixed --mode mixed --cycles 120 --play-seconds 12 --collect-every 0 --uncapped --timeout 2400
+python scripts/ci/editor_memory_lifecycle.py --editor bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe --root artifacts/memory-lifecycle-local-mixed --mode mixed --cycles 120 --play-seconds 12 --collect-every 0 --uncapped --timeout 2400
 ```
 
 This is a diagnostic fixture using the old 12-second Play cadence; it is not a
@@ -310,7 +310,7 @@ mixed workflow uses an output directory per run. On Windows, hiding the test
 window lets the simulation continue when the desktop minimizes visible windows.
 
 ```powershell
-python scripts/ci/editor_memory_lifecycle.py --editor bin/Release-windows-x86_64/Funke-Editor/Funke-Editor.exe --root artifacts/memory-lifecycle-repeat --mode mixed --cycles 120 --play-seconds 12 --collect-every 0 --uncapped --hidden-window --timeout 2400
+python scripts/ci/editor_memory_lifecycle.py --editor bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe --root artifacts/memory-lifecycle-repeat --mode mixed --cycles 120 --play-seconds 12 --collect-every 0 --uncapped --hidden-window --timeout 2400
 ```
 
 The lifecycle driver verifies the transitions, code revisions and process exit.

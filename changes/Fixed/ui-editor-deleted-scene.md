@@ -1,0 +1,1 @@
+- **Deleting a scene in UIEditor also unregisters it.** A script that loads the deleted scene now gets an error, not an empty scene.

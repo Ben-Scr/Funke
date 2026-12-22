@@ -1,4 +1,4 @@
-// NOT compiled into engine.dll — Funke-Editor and Funke-Runtime each include this .cpp via their own premake files{} entries.
+// NOT compiled into engine.dll — Funke-Runtime includes this .cpp via its own premake files{} entry.
 
 #include "Diagnostics/StatsOverlay.hpp"
 

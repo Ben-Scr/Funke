@@ -1,0 +1,1 @@
+- **Better selection in the UI Editor.** Dragging several selected entities moves them all, in order, as one undo step. In 2D, Ctrl or Shift-click adds or removes an entity, and clicking again on overlapping entities selects the next one. [Doc](Github-Docs/Documentation/Editor/UI-Editor.md)

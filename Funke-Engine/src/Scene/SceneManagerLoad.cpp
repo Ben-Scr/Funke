@@ -42,7 +42,8 @@ namespace Funke {
 		std::optional<size_t> insertIndex,
 		bool emitNotifications,
 		bool suspendLifecycle,
-		const AsyncSceneLoad* preparedLoad) {
+		const AsyncSceneLoad* preparedLoad,
+		const Json::Value* snapshot) {
 		if (!m_IsInitialized) {
 			FNK_CORE_ERROR_TAG("SceneManager", "LoadScene called before SceneManager initialization");
 			return { SceneLoadStatus::NotInitialized, {}, "SceneManager is not initialized" };
@@ -135,7 +136,12 @@ namespace Funke {
 				newScene->m_IsDetached = false;
 				newScene->InitializeRuntimeComponentState();
 			}
-			const auto loadCallbacks = preparedLoad ? std::vector<SceneDefinition::LoadStep>{} : definition->m_LoadCallbacks;
+			if (snapshot) {
+				SceneSerializer::NewSceneLoadScope scope(*newScene);
+				if (!SceneSerializer::DeserializeScene(*newScene, *snapshot) || scope.HasRollbackFailure())
+					return failStagedLoad(SceneLoadStatus::SetupFailed, "Could not restore the snapshot of " + name);
+			}
+			const auto loadCallbacks = (preparedLoad || snapshot) ? std::vector<SceneDefinition::LoadStep>{} : definition->m_LoadCallbacks;
 			for (size_t i = 0; i < loadCallbacks.size(); ++i) {
 				const auto& step = loadCallbacks[i];
 				bool loaded = true;

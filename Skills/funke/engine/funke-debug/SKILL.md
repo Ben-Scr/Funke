@@ -12,9 +12,9 @@ Start with the failing session. [Funke logs](../ai-debug-logs/SKILL.md) lists pl
 | Sink | What lands there |
 |---|---|
 | Native file and stdout | All loggers and levels. `Core/Log.cpp` sets up the file on a best-effort basis. The console uses color to indicate severity. |
-| Editor **Console** panel | Client (`APP`) and `EDITOR` loggers only. **`FNK_CORE_*` never appears there** (filtered by the `Log::OnLog` subscriber in `ImGuiEditorLayer::OnAttach`). |
+| Editor **Console** panel | Client (`APP`) and `EDITOR` loggers only. **`FNK_CORE_*` never appears there** (filtered by the `Log::OnLog` subscriber in `Funke-UIEditor/src/EditorContext.cpp`). |
 | Shipped runtime | Stats, logs and profiler visibility depend on `showRuntimeStats`, `showRuntimeLogs` and `profiler.enableInRuntime`. See Overlays below. |
-| `funke editor logs` (Editor Bridge) | The last 4000 lines of **one open editor** (core + game), per process: `--level warning`, `--contains <text>`, `--since <n>` (number from the previous answer), `--follow`. The shared `Funke-Editor.log` mixes every editor instance; this doesn't. Reproduce in that editor with `funke editor play` / `input` / `exec` (`funke-build-engine`). |
+| `funke editor logs` (Editor Bridge) | The last 4000 lines of **one open editor** (core + game), per process: `--level warning`, `--contains <text>`, `--since <n>` (number from the previous answer), `--follow`. The shared `Funke-UIEditor.log` mixes every editor instance; this doesn't. Reproduce in that editor with `funke editor play` / `input` / `exec` (`funke-build-engine`). |
 
 ## Logging macros (`Core/Log.hpp`)
 
@@ -66,7 +66,7 @@ FNK_ASSERT(ptr, FunkeErrorCode::NullReference, fmt::format("Widget {} was null",
 3. **Stale entity handle** — check `scene.IsValid(handle)`; use `HasComponent<T>` / `TryGetComponent<T>(e, ptr)` when absence is expected.
 4. **Main-thread asserts** — `AudioManager`, `RenderSettings` and others assert or return `WrongThread` off the main thread; job-system workers (`Jobs/`) must not call them.
 5. **Missing engine assets** — `FunkeAssets` resolves next to the exe, then one level up (`bin\<cfg>\FunkeAssets`) via `Path::ResolveFunkeAssets`. Log line: `FunkeAssets root not resolved — default textures unavailable`. Project assets resolve by GUID: `funke-assets-and-content`.
-6. **"My fix has no effect"** — the editor loads `bin\<cfg>\Funke-Editor\Funke-Engine.dll`; building `Funke-Engine.vcxproj` alone leaves the old DLL there. Copy/rebuild per `funke-build-engine`.
+6. **"My fix has no effect"** — the editor loads `bin\<cfg>\Funke-UIEditor\Funke-Engine.dll`; building `Funke-Engine.vcxproj` alone leaves the old DLL there. Copy/rebuild per `funke-build-engine`.
 7. **Cryptic compile errors in a new engine `.cpp`** — missing `#include "pch.hpp"` as the first line (`funke-code-style`).
 8. **Startup assert about an EnTT group** — something else created an owning group over `Transform2DComponent` / `SpriteRendererComponent`; `Renderer2D` owns that pair (`funke-rendering`).
 
@@ -95,7 +95,7 @@ For anything that should stay in the code or show in the Profiler panel / Tracy,
 
 ## Debugger
 
-1. Open `Funke.sln` in VS2022. Startup project `Funke-Editor`; Debugging > Command Arguments: `--project="C:\path\to\MyGame"` (without it the editor logs `No project specified` and runs on fallback paths). `Funke-Runtime` takes the same `--project=`; `Funke-Launcher` needs none.
+1. Open `Funke.sln` in VS2022. Set `Funke-UIEditor` as startup project; Debugging > Command Arguments: `--project="C:\path\to\MyGame"` (without it the editor logs `No project specified` and runs on fallback paths). `Funke-Runtime` takes the same `--project=`; `Funke-Launcher` needs none.
 2. Debug = unoptimized; Release = optimized **with** symbols (best for perf issues); Dist = fully optimized, symbols only for Engine/Runtime.
-3. C# scripts run on CoreCLR inside the editor process: attach to `Funke-Editor.exe` with the **Managed (.NET Core)** code type (or Native + Managed for mixed stacks).
+3. C# scripts run on CoreCLR inside the editor process: attach to `Funke-UIEditor.exe` with the **Managed (.NET Core)** code type (or Native + Managed for mixed stacks).
 4. Reproduce in the smallest relevant suite with `scripts\dev\Test.ps1`. See [engine builds and tests](../funke-build-engine/SKILL.md) for filters and CI equivalents.

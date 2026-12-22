@@ -1,0 +1,1 @@
+- **UIEditor searches the whole project for assets.** **Search assets...** in the Project panel now finds files and folders in all of `Assets` instead of only the open folder. Rename, Duplicate and drag work on the results.

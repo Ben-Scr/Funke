@@ -1,10 +1,11 @@
 #include "KitInternal.hpp"
+#include <limits>
 
 namespace Funke::UI::Kit {
 	using namespace Detail;
 
 	namespace {
-		constexpr int k_MaxSections = 250, k_MaxRows = 120;
+		constexpr int k_MaxSections = 250;
 		constexpr std::string_view k_Mixed = "\xe2\x80\x94";
 		constexpr float k_PopupWidth = 300, k_PopupInner = 268, k_SvHeight = 180, k_BarHeight = 18;
 		constexpr int k_LensRadius = 6;
@@ -28,6 +29,66 @@ namespace Funke::UI::Kit {
 		uint32_t ToColor(const float v[4]) {
 			auto c = [](float x) { return uint32_t(std::lround(std::clamp(x, 0.f, 1.f) * 255)); };
 			return c(v[0]) << 24 | c(v[1]) << 16 | c(v[2]) << 8 | c(v[3]);
+		}
+		float Rounded(const ExactNumber& number) {
+			return std::visit([](auto v) {
+				if constexpr (std::is_same_v<decltype(v), std::monostate>) return 0.f;
+				else return float(v);
+			}, number);
+		}
+		bool IsExact(const ExactNumber& number) { return !std::holds_alternative<std::monostate>(number); }
+		// Rounds and saturates: 1e30 becomes the largest integer, -5 becomes 0 for an unsigned one.
+		template<typename T> T ToInteger(double value) {
+			value = std::round(value);
+			if (value <= double(std::numeric_limits<T>::min())) return std::numeric_limits<T>::min();
+			if (value >= double(std::numeric_limits<T>::max())) return std::numeric_limits<T>::max();
+			return T(value);
+		}
+		ExactNumber Converted(double value, const ExactNumber& like) {
+			if (std::holds_alternative<int64_t>(like)) return ToInteger<int64_t>(value);
+			if (std::holds_alternative<uint64_t>(like)) return ToInteger<uint64_t>(value);
+			return value;
+		}
+		// Parses text as the kind of number `like` holds.
+		bool ParseExact(std::string_view text, const ExactNumber& like, ExactNumber& out) {
+			while (!text.empty() && (text.front() == ' ' || text.front() == '+')) text.remove_prefix(1);
+			while (!text.empty() && text.back() == ' ') text.remove_suffix(1);
+			const char* end = text.data() + text.size();
+			const auto whole = [&]<typename T>(T value) {
+				const auto result = std::from_chars(text.data(), end, value);
+				if (result.ec != std::errc{} || result.ptr != end) return false;
+				out = value;
+				return true;
+			};
+			if (std::holds_alternative<int64_t>(like) && whole(int64_t{})) return true;
+			if (std::holds_alternative<uint64_t>(like) && whole(uint64_t{})) return true;
+			double value = 0;
+			const auto result = std::from_chars(text.data(), end, value);
+			if (text.empty() || result.ec != std::errc{} || result.ptr != end || !std::isfinite(value)) return false;
+			out = Converted(value, like);
+			return true;
+		}
+		// Adds a drag distance without passing integers through a floating point type.
+		ExactNumber Moved(const ExactNumber& start, double delta) {
+			if (const auto* value = std::get_if<double>(&start)) return *value + delta;
+			const int64_t step = ToInteger<int64_t>(delta);
+			if (const auto* value = std::get_if<int64_t>(&start)) {
+				if (step > 0 && *value > std::numeric_limits<int64_t>::max() - step) return std::numeric_limits<int64_t>::max();
+				if (step < 0 && *value < std::numeric_limits<int64_t>::min() - step) return std::numeric_limits<int64_t>::min();
+				return *value + step;
+			}
+			const uint64_t value = std::get<uint64_t>(start);
+			if (step < 0) { const uint64_t down = uint64_t(0) - uint64_t(step); return value > down ? value - down : uint64_t(0); }
+			return value > std::numeric_limits<uint64_t>::max() - uint64_t(step) ? std::numeric_limits<uint64_t>::max() : value + uint64_t(step);
+		}
+		ExactNumber Clamped(const ExactNumber& number, float min, float max) {
+			if (max <= min) return number;
+			return std::visit([&](auto v) -> ExactNumber {
+				using T = decltype(v);
+				if constexpr (std::is_same_v<T, std::monostate>) return v;
+				else if constexpr (std::is_same_v<T, double>) return std::clamp(v, double(min), double(max));
+				else return double(v) < double(min) ? ToInteger<T>(min) : double(v) > double(max) ? ToInteger<T>(max) : v;
+			}, number);
 		}
 		void ToHsv(const float rgb[3], float& h, float& s, float& v) {
 			const float mx = std::max({ rgb[0], rgb[1], rgb[2] }), mn = std::min({ rgb[0], rgb[1], rgb[2] }), d = mx - mn;
@@ -61,7 +122,9 @@ namespace Funke::UI::Kit {
 		}
 	}
 
-	PropertyGrid::PropertyGrid(Key first) : Control(first, k_Range) { Apply(Palette::Dark()); }
+	PropertyGrid::PropertyGrid(Key first) : PropertyGrid(first, Capacity::Standard) {}
+	PropertyGrid::PropertyGrid(Key first, Capacity capacity)
+		: Control(first, capacity == Capacity::Large ? k_LargeRange : k_Range) { Apply(Palette::Dark()); }
 
 	void PropertyGrid::Apply(const Palette& p) {
 		ApplyGlass(p);
@@ -96,8 +159,8 @@ namespace Funke::UI::Kit {
 		part = 0;
 		if (id < HeaderKey(0) || id >= HeaderKey(k_MaxSections)) return false;
 		const Key offset = id - HeaderKey(0);
-		section = int(offset / 4096);
-		const Key inner = offset % 4096;
+		section = int(offset / SectionStride());
+		const Key inner = offset % SectionStride();
 		if (section >= int(Sections.size())) return false;
 		if (inner < 64) { part = inner; return true; }
 		row = int((inner - 64) / 32);
@@ -107,6 +170,13 @@ namespace Funke::UI::Kit {
 
 	std::string PropertyGrid::Format(const Property& p, int component) const {
 		if (p.Mixed & (1u << component)) return std::string(k_Mixed);
+		if (const auto* value = std::get_if<int64_t>(&p.Exact[size_t(component)])) return std::to_string(*value);
+		if (const auto* value = std::get_if<uint64_t>(&p.Exact[size_t(component)])) return std::to_string(*value);
+		if (const auto* value = std::get_if<double>(&p.Exact[size_t(component)])) {
+			if (std::abs(*value) < 1e15) return Number(*value, 3);
+			char text[32];
+			return { text, std::to_chars(text, text + sizeof text, *value).ptr };
+		}
 		return Number(p.Values[component], p.Type == PropertyType::Int ? 0 : 3);
 	}
 
@@ -115,6 +185,10 @@ namespace Funke::UI::Kit {
 	}
 
 	void PropertyGrid::Build(WidgetTree& tree, Key parent, Icon reorderIcon) {
+		Build(tree, parent, reorderIcon, {});
+	}
+
+	void PropertyGrid::Build(WidgetTree& tree, Key parent, Icon reorderIcon, const BeforeRow& beforeRow) {
 		Widget scroll = Make(m_First, Kind::Scroll, parent);
 		scroll.Background = Background;
 		const int sections = std::min(int(Sections.size()), k_MaxSections);
@@ -168,7 +242,9 @@ namespace Funke::UI::Kit {
 			header.Radius = -1;
 			header.BorderWidth = -1;
 			header.Background = HeaderColor;
-			if (section.Movable && !m_ReadOnly) { header.Options = DropTarget; header.DragGroup = SectionDragGroup; header.Accent = AccentColor & 0xffffff00u; }
+			// Dragged by its grip a section takes another's place; dragged by its header it goes to the host's targets.
+			if (section.DragGroup && !dragging && !m_ReadOnly) { header.Options = Draggable; header.DragGroup = section.DragGroup; header.Accent = AccentColor & 0xffffff00u; }
+			else if (section.Movable && !m_ReadOnly) { header.Options = DropTarget; header.DragGroup = SectionDragGroup; header.Accent = AccentColor & 0xffffff00u; }
 			tree.Add(header, {}, section.Title);
 			Widget row = Make(h + 1, Kind::Row, h);
 			row.Gap = 8;
@@ -245,8 +321,10 @@ namespace Funke::UI::Kit {
 			body.Gap = 4;
 			body.Options = m_Folds.ContentOptions(h + 12);
 			tree.Add(body);
-			const int rows = std::min(int(section.Rows.size()), k_MaxRows);
-			for (int r = 0; r < rows; ++r) BuildRow(tree, s, r, h + 12);
+			const int rows = std::min(int(section.Rows.size()), RowLimit());
+			for (int r = 0; r < rows; ++r) {
+				if (!beforeRow || beforeRow(tree, h + 12, s, r)) BuildRow(tree, s, r, h + 12);
+			}
 		}
 		if (Footer) {
 			Widget footer = Make(FooterKey(), Kind::Column, m_First + 1);
@@ -310,20 +388,22 @@ namespace Funke::UI::Kit {
 		const Key k = RowKey(s, r);
 		const bool editable = !p.ReadOnly && !m_ReadOnly && p.Type != PropertyType::Label;
 		const bool vector = p.Type == PropertyType::Vector2 || p.Type == PropertyType::Vector3 || p.Type == PropertyType::Vector4;
-		const bool stacked = vector && m_ContentWidth > 0 && m_ContentWidth < LabelWidth + 32 + Components(p.Type) * FontSize * 5;
+		const bool stacked = vector && m_ContentWidth > 0 && m_ContentWidth < (p.NameWidth > 0 ? p.NameWidth : LabelWidth) + 32 + Components(p.Type) * FontSize * 5;
+		const float fieldHeight = p.Type == PropertyType::Graph ? RowHeight * 2.5f : RowHeight;
 		const float labelHeight = stacked ? FontSize * 1.4f : RowHeight;
 		Widget row = Make(k, stacked ? Kind::Column : Kind::Row, parent);
-		row.Height = stacked ? labelHeight + RowHeight + 2 : RowHeight;
+		row.Height = stacked ? labelHeight + fieldHeight + 2 : fieldHeight;
 		row.Gap = stacked ? 2.f : 8.f;
 		row.AlignY = .5f;
 		tree.Add(row);
 		Widget indent = Make(k + 1, Kind::Spacer, k);
 		indent.Width = Indent;
-		if (!stacked) tree.Add(indent);
+		if (!stacked && p.NameWidth <= 0) tree.Add(indent);
 		// The label scrubs scalar numbers when dragged sideways.
 		const bool scalar = p.Type == PropertyType::Float || p.Type == PropertyType::Int;
 		Widget label = Make(k + 2, Kind::Text, k);
-		if (!stacked) {
+		if (p.NameWidth > 0) label.Width = stacked ? 0.f : p.NameWidth;
+		else if (!stacked) {
 			label.WidthPercent = 36;
 			label.MaxWidth = LabelWidth - Indent;
 		}
@@ -336,7 +416,7 @@ namespace Funke::UI::Kit {
 		label.Options = scalar && editable ? uint32_t(PointerEvents | ScrubHorizontal) : 0u;
 		tree.Add(label, p.Name, {}, p.Tooltip);
 		Widget editor = Make(k + 3, Kind::Row, k);
-		editor.Height = RowHeight;
+		editor.Height = fieldHeight;
 		editor.Gap = 6;
 		editor.AlignY = .5f;
 		tree.Add(editor, {}, {}, p.Tooltip);
@@ -569,6 +649,21 @@ namespace Funke::UI::Kit {
 			field.Options = readOnly;
 			if (FieldKey(s, r, 0) == m_TypingField) tree.Add(field, m_TypedText, p.Name);
 			else { m_Scratch = Format(p, 0); tree.Add(field, m_Scratch, p.Name); }
+			break;
+		}
+		case PropertyType::Graph: {
+			Widget canvas = Make(FieldKey(s, r), Kind::Stack, editor.Id);
+			canvas.Height = fieldHeight - 2;
+			canvas.AlignY = .5f;
+			canvas.Background = FieldColor;
+			canvas.Radius = FieldRadius();
+			canvas.Options = ClipChildren | PointerEvents | disabled;
+			tree.Add(canvas, {}, p.Name, p.Tooltip);
+			Widget curve = Make(GraphPathKey(s, r), Kind::Path, canvas.Id);
+			curve.Options = ExcludeSemantics;
+			curve.BorderWidth = 2;
+			curve.BorderColor = editable ? AccentColor : MutedTextColor;
+			tree.Add(curve, p.Text);
 			break;
 		}
 		case PropertyType::Label: {
@@ -916,6 +1011,22 @@ namespace Funke::UI::Kit {
 		if (ValueChanged) ValueChanged(s, r, component);
 	}
 
+	void PropertyGrid::SetExact(Document& document, int s, int r, int component, ExactNumber value) {
+		Property* p = At(s, r);
+		if (!p || (p->Exact[size_t(component)] == value && !(p->Mixed & (1u << component)))) return;
+		p->Values[component] = Rounded(value);
+		p->Exact[size_t(component)] = value;
+		p->Mixed &= uint8_t(~(1u << component));
+		// The host may limit the value, so its answer is what the field shows.
+		if (ValueChanged) ValueChanged(s, r, component);
+		p = At(s, r);
+		if (!p) return;
+		const Key field = FieldKey(s, r, component);
+		if (field != m_TypingField) document.SetText(field, Format(*p, component));
+		if (p->Type == PropertyType::Slider && p->Max > p->Min)
+			document.SetValue(RowKey(s, r) + 5, std::clamp((p->Values[component] - p->Min) / (p->Max - p->Min), 0.f, 1.f));
+	}
+
 	void PropertyGrid::CommitField(Document& document, int s, int r, int component) {
 		Property* p = At(s, r);
 		const Key field = FieldKey(s, r, component);
@@ -939,13 +1050,45 @@ namespace Funke::UI::Kit {
 			return;
 		}
 		float value;
-		if (ParseNumber(typed, value)) {
+		ExactNumber exact = p->Exact[size_t(component)];
+		// Mixed values have no common number to continue from.
+		const auto evaluate = [&](double& result) {
+			const bool mixed = p->Mixed & (1u << component);
+			const double current = mixed ? 0 : IsExact(exact) ? std::visit([](auto v) {
+				if constexpr (std::is_same_v<decltype(v), std::monostate>) return 0.0;
+				else return double(v);
+			}, exact) : double(p->Values[component]);
+			return Evaluate && Evaluate(typed, current, result) && std::isfinite(result);
+		};
+		double result = 0;
+		if (IsExact(exact)) {
+			bool parsed = ParseExact(typed, exact, exact);
+			if (!parsed && evaluate(result)) { exact = Converted(result, exact); parsed = true; }
+			if (parsed) {
+				Begin(s, r);
+				SetExact(document, s, r, component, exact);
+				End(s, r);
+			}
+		}
+		else if (ParseNumber(typed, value) || (evaluate(result) && std::isfinite(value = float(result)))) {
 			Begin(s, r);
 			Set(document, s, r, component, value);
 			End(s, r);
 		}
-		// Shows the stored value again (rejected input, rounding, limits).
-		document.SetText(field, Format(*p, component));
+		// Shows the stored value again (rejected input, rounding, limits). The callbacks may have rebuilt the rows.
+		if ((p = At(s, r))) document.SetText(field, Format(*p, component));
+		Notify();
+	}
+
+	void PropertyGrid::SetColor(int s, int r, const float (&rgba)[4]) {
+		Property* p = At(s, r);
+		if (!p || p->Type != PropertyType::Color || p->ReadOnly || m_ReadOnly) return;
+		Begin(s, r);
+		std::copy(rgba, rgba + 4, p->Values);
+		p->Mixed = 0;
+		if (PopupOpen() && m_PopupSection == s && m_PopupRow == r) ToHsv(p->Values, m_Hue, m_Sat, m_Val);
+		if (ValueChanged) ValueChanged(s, r, 0);
+		End(s, r);
 		Notify();
 	}
 
@@ -1110,6 +1253,10 @@ namespace Funke::UI::Kit {
 			if (editable && ReferenceMenu) ReferenceMenu(s, r, e.X, e.Y);
 			return true;
 		}
+		if (e.Type == EventType::ContextMenu && part == 5 && p.Type == PropertyType::Color) {
+			if (ColorMenu) ColorMenu(s, r, e.X, e.Y);
+			return true;
+		}
 		if (e.Type == EventType::Drop && part == 6 && (p.Type == PropertyType::Asset || p.Type == PropertyType::Entity)) {
 			if (editable && AssetDropped) AssetDropped(s, r, e.Related);
 			return true;
@@ -1132,6 +1279,7 @@ namespace Funke::UI::Kit {
 		else if (part >= 8 && part < 24 && (part - 8) % 4 == 0) scrub = int((part - 8) / 4);
 		int field = -1;
 		if (part >= 9 && part < 24 && (part - 9) % 4 == 0) field = int((part - 9) / 4);
+		if (p.Type == PropertyType::Graph) return true;
 		if (scrub >= 0 && editable) {
 			if (e.Type == EventType::PointerDown) {
 				document.ClaimPointer(e.Id);
@@ -1140,9 +1288,13 @@ namespace Funke::UI::Kit {
 				m_EditComponent = scrub;
 				m_ScrubX = e.X;
 				m_ScrubStart = (p.Mixed & (1u << scrub)) ? 0.f : p.Values[scrub];
+				m_ScrubExact = p.Exact[size_t(scrub)];
+				if (p.Mixed & (1u << scrub)) std::visit([&](auto v) { m_ScrubExact = decltype(v){}; }, ExactNumber(m_ScrubExact));
 			} else if (e.Type == EventType::PointerMove && m_Scrubbing && m_EditSection == s && m_EditRow == r && m_EditComponent == scrub) {
 				const float step = p.Type == PropertyType::Int ? std::max(p.Step, .1f) : p.Step;
-				Set(document, s, r, scrub, m_ScrubStart + (e.X - m_ScrubX) * step);
+				if (IsExact(m_ScrubExact))
+					SetExact(document, s, r, scrub, Clamped(Moved(m_ScrubExact, double(e.X - m_ScrubX) * step), p.Min, p.Max));
+				else Set(document, s, r, scrub, m_ScrubStart + (e.X - m_ScrubX) * step);
 			} else if (e.Type == EventType::PointerUp && m_Scrubbing) {
 				m_Scrubbing = false;
 				m_EditComponent = -1;
@@ -1185,6 +1337,7 @@ namespace Funke::UI::Kit {
 				Begin(s, r);
 				const float value = p.Min + std::clamp(e.Value, 0.f, 1.f) * (p.Max - p.Min);
 				p.Values[0] = p.Type == PropertyType::Int ? std::round(value) : value;
+				if (IsExact(p.Exact[0])) p.Exact[0] = double(p.Values[0]);
 				p.Mixed = 0;
 				document.SetText(FieldKey(s, r, 0), Format(p, 0));
 				if (ValueChanged) ValueChanged(s, r, 0);

@@ -10,7 +10,7 @@
 build/
 bin-int/
 **/build/
-# core.ignorecase makes the rule above also hit source folders like Funke-Editor/src/Build.
+# core.ignorecase makes the rule above also hit source folders like Funke-EditorCore/src/Build.
 !**/src/**/[Bb]uild/
 **/bin-int/
 **/[Bb]in/
@@ -23,7 +23,7 @@ premake/generated/
 # Generated POSIX workspaces and platform-specific .NET host libraries.
 /Makefile
 /Funke-Engine/Makefile
-/Funke-Editor/Makefile
+/Funke-UIEditor/Makefile
 /Funke-EditorRuntime/Makefile
 /Funke-Tooling/Makefile
 /Funke-Launcher/Makefile
@@ -66,7 +66,6 @@ Funke-Engine/src/Core/.EngineAbi.generated.hpp.*
 *.opendb
 *.VC.db
 *.ini
-!Funke-Editor/imgui.ini
 !Funke-Launcher/imgui.ini
 !Funke-Runtime/imgui.ini
 *.sln
@@ -480,8 +479,6 @@ External/dawn/
 # lives, which IS committed).
 vendor/cmake/
 
-# Stale, unreferenced Mono runtime from the pre-CoreCLR scripting host.
-Funke-Editor/mono/
 External/SDL-build/
 vendor/emsdk/
 vendor/dotnet11/

@@ -1,0 +1,1 @@
+- **UIEditor explains why a project did not open.** It shows the project folder and the reason in a message box. Before, the editor closed without a word.

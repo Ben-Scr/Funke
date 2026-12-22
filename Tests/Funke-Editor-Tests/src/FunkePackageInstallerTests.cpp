@@ -2,6 +2,7 @@
 
 #include "Editor/FunkePackageInstaller.hpp"
 #include "Editor/PackageManifestIndex.hpp"
+#include "../../../Funke-UIEditor/src/ProjectPackages.hpp"
 #include "Core/EngineModules.hpp"
 #include "Project/FunkeProject.hpp"
 
@@ -53,6 +54,65 @@ namespace {
 		}
 		return count;
 	}
+}
+
+TEST_CASE("UI package manager rolls back a copied package with unresolved dependencies") {
+	using namespace Funke::UIEditor::ProjectPackages;
+	ScopedPackageProject fixture;
+	fixture.Write("Source/Game.Missing/funke-package.lua", R"(
+return { name = "Game.Missing", version = "1.0.0", dependencies = { "Game.Absent" }, modules = { "Funke.2D" } }
+)");
+	fixture.Write("Packages/FunkePackages.props", "old references");
+	fixture.Write("Demo.csproj", "<Project>\n</Project>\n");
+	Funke::FunkeProject project;
+	project.Name = "Demo";
+	project.RootDirectory = fixture.Root.string();
+	project.ProjectFilePath = (fixture.Root / "project.json").string();
+	project.PackagesDirectory = (fixture.Root / "Packages").string();
+	project.CsprojPath = (fixture.Root / "Demo.csproj").string();
+	project.Modules = { "Funke.3D" };
+	REQUIRE(project.Save());
+	const std::string before = fixture.Read("project.json");
+	Change change(project, { Action::Local, (fixture.Root / "Source/Game.Missing").string() });
+	std::string error;
+	REQUIRE(change.Poll(project, error));
+	CAPTURE(error);
+	CHECK(error.find("Game.Absent") != std::string::npos);
+	CHECK(project.Packages.empty());
+	CHECK(project.Modules == std::vector<std::string>{ "Funke.3D" });
+	CHECK(fixture.Read("project.json") == before);
+	CHECK(fixture.Read("Demo.csproj") == "<Project>\n</Project>\n");
+	CHECK(fixture.Read("Packages/FunkePackages.props") == "old references");
+	CHECK_FALSE(std::filesystem::exists(fixture.Root / "Packages/Game.Missing"));
+	CHECK_FALSE(std::filesystem::exists(fixture.Root / "packages-lock.json"));
+}
+
+TEST_CASE("UI package manager protects dependencies and keeps source files on removal") {
+	using namespace Funke::UIEditor::ProjectPackages;
+	ScopedPackageProject fixture;
+	fixture.Write("Packages/Game.Base/funke-package.lua", R"(return { name = "Game.Base", version = "1.0.0" })");
+	fixture.Write("Packages/Game.Client/funke-package.lua",
+		R"(return { name = "Game.Client", version = "1.0.0", dependencies = { "Game.Base" } })");
+	Funke::FunkeProject project;
+	project.Name = "Demo";
+	project.RootDirectory = fixture.Root.string();
+	project.ProjectFilePath = (fixture.Root / "project.json").string();
+	project.PackagesDirectory = (fixture.Root / "Packages").string();
+	project.Packages = { "Game.Base", "Game.Client" };
+	REQUIRE(project.Save());
+	REQUIRE(Installer::UpdateLock(project));
+	const std::string before = fixture.Read("packages-lock.json");
+	std::string error;
+	Change refused(project, { Action::Remove, "Game.Base" });
+	REQUIRE(refused.Poll(project, error));
+	CHECK(error.find("Game.Client") != std::string::npos);
+	CHECK(fixture.Read("packages-lock.json") == before);
+	Change remove(project, { Action::Remove, "Game.Client" });
+	REQUIRE(remove.Poll(project, error));
+	CHECK(error.empty());
+	CHECK(project.Packages == std::vector<std::string>{ "Game.Base" });
+	CHECK(fixture.Read("packages-lock.json").find("Game.Client") == std::string::npos);
+	CHECK(std::filesystem::exists(fixture.Root / "Packages/Game.Client/funke-package.lua"));
 }
 
 TEST_CASE("Package reference props prefer isolated workspace outputs") {

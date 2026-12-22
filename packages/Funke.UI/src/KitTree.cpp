@@ -379,17 +379,30 @@ namespace Funke::UI::Kit {
 	}
 
 	void TreeView::Build(WidgetTree& tree, Key parent) {
+		BuildWithActionColumn(tree, parent, 0, 0);
+	}
+
+	void TreeView::BuildWithActionColumn(WidgetTree& tree, Key parent, float width, uint32_t background) {
+		const float actionWidth = width > 0 ? std::max(width, IconSize + 6.f) : 0.f;
 		Reflatten();
 		Widget root = Make(m_First, Kind::Stack, parent);
 		root.Background = Background;
 		root.Options = RootOptions(ClipChildren | (ClearOnEmptyClick ? uint32_t(PointerEvents) : 0u));
 		tree.Add(root, {}, Kit::Text("tree.name", "Tree"));
+		if (actionWidth > 0) {
+			Widget strip = Make(m_First + 11, Kind::Box, m_First);
+			strip.Width = actionWidth;
+			strip.HeightPercent = 100;
+			strip.Background = background;
+			strip.Options = ExcludeSemantics;
+			tree.Add(strip);
+		}
 		// Keep tree indices for keys and selection. Only the list starts below the header.
 		const int pinned = PinnedRows();
 		if (pinned) {
 			Widget header = Make(RowKey(0), Kind::Box, m_First);
 			header.Height = PinnedHeight();
-			BuildRow(tree, 0, header);
+			BuildRow(tree, 0, header, actionWidth);
 		}
 		const size_t count = m_Visible.size() - pinned;
 		if (!count && (!pinned || !m_Filter.empty())) {
@@ -410,7 +423,7 @@ namespace Funke::UI::Kit {
 		scroll.Height = m_Viewport;
 		if (m_FoldRow < 0) {
 			tree.VirtualList(scroll, m_First + 2, RowKey(pinned), uint32_t(count), RowHeight, m_Offset,
-				[this, pinned](WidgetTree& ui, uint32_t i, Widget row) { BuildRow(ui, i + pinned, row); });
+				[this, pinned, actionWidth](WidgetTree& ui, uint32_t i, Widget row) { BuildRow(ui, i + pinned, row, actionWidth); });
 		} else {
 			// Folding: the node's rows sit in a clip that grows or shrinks, and the rows below ride up by what it lacks.
 			// Those can come into view from below, so the list builds as many more as the fold hides.
@@ -435,7 +448,7 @@ namespace Funke::UI::Kit {
 				row.Y = float(i - pinned) * RowHeight;
 				if (i > m_FoldRow + m_FoldCount) row.Y -= block * (1 - open);
 				else if (i > m_FoldRow) { row.Parent = clip.Id; row.Y = float(i - m_FoldRow - 1) * RowHeight; }
-				BuildRow(tree, i, row);
+				BuildRow(tree, i, row, actionWidth);
 			}
 			m_FoldBuilt = true;
 		}
@@ -475,7 +488,7 @@ namespace Funke::UI::Kit {
 		}
 	}
 
-	void TreeView::BuildRow(WidgetTree& tree, size_t index, Widget row) {
+	void TreeView::BuildRow(WidgetTree& tree, size_t index, Widget row, float actionWidth) {
 		TreeNode* node = m_Visible[index];
 		const bool chosen = std::find(m_SelectedNodes.begin(), m_SelectedNodes.end(), node) != m_SelectedNodes.end();
 		const bool parent = !node->Children.empty();
@@ -509,8 +522,13 @@ namespace Funke::UI::Kit {
 		content.Gap = 6;
 		content.Padding = 4;
 		tree.Add(content);
-		// A zero width would fill the row, so top-level rows have no indent widget.
-		if (depth > 0) { Widget indent = Make(PartKey(index, 1), Kind::Spacer, line); indent.Width = float(depth) * Indent; tree.Add(indent); }
+		// The row adds one gap after its spacer. Guides and insertion marks use the same inset.
+		const auto insetFor = [&](int level) { return actionWidth + (level ? level * Indent + content.Gap : 0.f); };
+		if (const float inset = insetFor(depth); inset > 0) {
+			Widget indent = Make(PartKey(index, 1), Kind::Spacer, line);
+			indent.Width = inset - content.Gap;
+			tree.Add(indent);
+		}
 		if (parent) {
 			const bool open = node->Expanded || !m_Filter.empty();
 			Widget arrow = Make(PartKey(index, 2), Kind::Button, line);
@@ -587,8 +605,9 @@ namespace Funke::UI::Kit {
 			tree.Add(detail, node->Detail);
 		}
 		if (!node->Action.Empty()) {
-			Widget action = Make(PartKey(index, 10), Kind::Button, line);
-			action.Width = action.Height = IconSize + 6;
+			Widget action = Make(ActionKey(index), Kind::Button, actionWidth > 0 ? row.Id : line);
+			action.Width = actionWidth > 0 ? actionWidth : IconSize + 6;
+			action.Height = actionWidth > 0 ? row.Height : IconSize + 6;
 			action.AlignY = .5f;
 			action.Radius = 6;
 			action.Padding = 0;
@@ -609,7 +628,7 @@ namespace Funke::UI::Kit {
 		const bool hasVisibleChild = !(headerLevels && pinned) && index + 1 < m_Visible.size() && m_Visible[index + 1]->Parent == node;
 		if (ShowGuides && (depth || hasVisibleChild)) {
 			const auto arrowCenter = [&](int level) {
-				return content.Padding + (level ? level * Indent + content.Gap : 0.f) + 12.f;
+				return content.Padding + insetFor(level) + 12.f;
 			};
 			const float center = row.Height * .5f, x = arrowCenter(depth);
 			std::string path;
@@ -623,7 +642,8 @@ namespace Funke::UI::Kit {
 				if (CompactGuides && node->HasNextVisibleSibling) {
 					vertical(from, 0);
 				} else {
-					const float end = std::max(from, x + (parent || CompactGuides ? -10.f : 12.f));
+					// A leaf has no disclosure arrow. Finish its branch just before the icon.
+					const float end = std::max(from, x + (parent ? -10.f : 12.f));
 					const float radius = std::min({ 10.f, center, end - from });
 					AppendPathPoint(path, 'M', from, 0);
 					AppendPathPoint(path, 'L', from, center - radius);
@@ -659,7 +679,7 @@ namespace Funke::UI::Kit {
 		mark.Options = ExcludeSemantics;
 		tree.Add(mark);
 		Widget inset = Make(m_First + 10, Kind::Spacer, mark.Id);
-		inset.Width = content.Padding + (level ? level * Indent + content.Gap : 0.f) + 12.f - stroke - mark.Padding;
+		inset.Width = content.Padding + insetFor(level) + 12.f - stroke - mark.Padding;
 		tree.Add(inset);
 		for (int part = 13; part <= 15; ++part) {
 			Widget piece = Make(PartKey(index, part), Kind::Box, mark.Id);

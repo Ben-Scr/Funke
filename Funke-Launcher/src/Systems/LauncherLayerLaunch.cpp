@@ -1,6 +1,7 @@
 #include "Systems/LauncherController.hpp"
 #include "Project/ProjectTooling.hpp"
 #include "Project/PackageAutoRebuild.hpp"
+#include "Project/EditorExecutable.hpp"
 #include "Core/PackageHost.hpp"
 #include "Core/Log.hpp"
 #include "Serialization/Path.hpp"
@@ -239,15 +240,12 @@ namespace Funke {
 
 #ifdef FNK_PLATFORM_WINDOWS
 		auto exeDir = std::filesystem::path(Path::ExecutableDir());
-		const char* executableName = launchRuntime ? "Funke-Runtime.exe" : "Funke-Editor.exe";
-		const char* siblingDirectoryName = launchRuntime ? "Funke-Runtime" : "Funke-Editor";
-
-		auto targetExe = exeDir / executableName;
-		if (!std::filesystem::exists(targetExe)) {
-			targetExe = exeDir / ".." / siblingDirectoryName / executableName;
+		auto targetExe = launchRuntime ? exeDir / "Funke-Runtime.exe" : FindEditorExecutable(exeDir);
+		if (launchRuntime && !std::filesystem::exists(targetExe)) {
+			targetExe = exeDir / ".." / "Funke-Runtime" / "Funke-Runtime.exe";
 		}
 		if (!std::filesystem::exists(targetExe)) {
-			fail(std::string(executableName) + " not found.");
+			fail(launchRuntime ? "Funke-Runtime.exe not found." : "The Funke editor was not found.");
 			return;
 		}
 
@@ -303,14 +301,12 @@ namespace Funke {
 		m_OpenTask.Running = false;
 #else
 		const std::filesystem::path exeDir = Platform::GetExecutableDirectory();
-		const char* executableName = launchRuntime ? "Funke-Runtime" : "Funke-Editor";
-
-		std::filesystem::path targetExe = exeDir / executableName;
-		if (!std::filesystem::exists(targetExe)) {
-			targetExe = exeDir / ".." / executableName / executableName;
+		std::filesystem::path targetExe = launchRuntime ? exeDir / "Funke-Runtime" : FindEditorExecutable(exeDir);
+		if (launchRuntime && !std::filesystem::exists(targetExe)) {
+			targetExe = exeDir / ".." / "Funke-Runtime" / "Funke-Runtime";
 		}
 		if (!std::filesystem::exists(targetExe)) {
-			fail(std::string(executableName) + " not found.");
+			fail(launchRuntime ? "Funke-Runtime not found." : "The Funke editor was not found.");
 			return;
 		}
 

@@ -41,15 +41,34 @@ namespace Funke::UI::Kit {
 
 	bool LogList::Passes(size_t entry) const {
 		const LogEntry& e = m_Entries[entry];
-		if (Collapse && e.Count == 0) return false;
+		if (!EditorLayout && Collapse && e.Count == 0) return false;
 		if ((e.Level == LogLevel::Info && !ShowInfo) || (e.Level == LogLevel::Warning && !ShowWarnings) || (e.Level == LogLevel::Error && !ShowErrors)) return false;
 		return m_Filter.empty() || FindNoCase(e.Message, m_Filter) != std::string_view::npos || FindNoCase(e.Source, m_Filter) != std::string_view::npos;
 	}
 
+	void LogList::AppendVisible(size_t index) {
+		if (!Passes(index) || m_Visible.size() >= k_MaxLogRows) return;
+		if (EditorLayout) {
+			m_Matches.push_back(index);
+			auto& e = m_Entries[index];
+			e.Count = 1;
+			if (Collapse && !m_Visible.empty()) {
+				auto& last = m_Entries[m_Visible.back()];
+				if (last.Level == e.Level && last.Source == e.Source && last.Message == e.Message
+					&& last.SourceFile == e.SourceFile && last.SourceLine == e.SourceLine) {
+					++last.Count;
+					e.Count = 0;
+					return;
+				}
+			}
+		}
+		m_Visible.push_back(index);
+	}
+
 	void LogList::Refilter() {
 		m_Visible.clear();
-		for (size_t i = 0; i < m_Entries.size() && m_Visible.size() < k_MaxLogRows; ++i)
-			if (Passes(i)) m_Visible.push_back(i);
+		m_Matches.clear();
+		for (size_t i = 0; i < m_Entries.size(); ++i) AppendVisible(i);
 		m_FirstShown = -1;
 		Notify();
 	}
@@ -73,10 +92,10 @@ namespace Funke::UI::Kit {
 		std::string_view sourceFile, int sourceLine) {
 		LogEntry entry{ level, std::string(message), std::string(source), time, 1, std::string(sourceFile), sourceLine };
 		const size_t index = m_Entries.size();
-		Fold(entry, index);
+		if (!EditorLayout) Fold(entry, index);
 		m_Entries.push_back(std::move(entry));
 		++m_Counts[size_t(level)];
-		if (Passes(index) && m_Visible.size() < k_MaxLogRows) m_Visible.push_back(index);
+		AppendVisible(index);
 		if (m_Entries.size() > std::max<size_t>(MaxEntries, 16)) Trim();
 		Notify();
 	}
@@ -92,7 +111,7 @@ namespace Funke::UI::Kit {
 		for (size_t i = 0; i < m_Entries.size(); ++i) {
 			LogEntry& e = m_Entries[i];
 			++m_Counts[size_t(e.Level)];
-			Fold(e, i);
+			if (!EditorLayout) Fold(e, i);
 		}
 		Refilter();
 	}
@@ -100,6 +119,8 @@ namespace Funke::UI::Kit {
 	void LogList::Clear() {
 		m_Entries.clear();
 		m_Visible.clear();
+		m_Matches.clear();
+		m_Reveal = false;
 		m_LastClickEntry = -1;
 		m_Folded.clear();
 		m_Counts[0] = m_Counts[1] = m_Counts[2] = 0;
@@ -114,6 +135,17 @@ namespace Funke::UI::Kit {
 		if (m_Filter == filter) return;
 		m_Filter = filter;
 		Refilter();
+	}
+
+	void LogList::SetAutoScroll(bool follow) {
+		AutoScroll = follow;
+		if (follow) m_AtBottom = true;
+		Notify();
+	}
+
+	void LogList::RevealSelection() {
+		m_Reveal = true;
+		Notify();
 	}
 
 	void LogList::SetCollapse(bool collapse) {
@@ -228,8 +260,9 @@ namespace Funke::UI::Kit {
 			count.AlignY = .5f;
 			count.FontSize = FontSize * .9f;
 			count.Foreground = MutedTextColor;
-			m_KeyScratch = std::to_string(m_Visible.size());
-			m_KeyScratch += m_Visible.size() == 1 ? " message" : " messages";
+			m_KeyScratch = std::to_string(m_Matches.size());
+			m_KeyScratch += m_Matches.size() == 1 ? " message" : " messages";
+			if (Collapse) m_KeyScratch += " / " + std::to_string(m_Visible.size()) + (m_Visible.size() == 1 ? " row" : " rows");
 			tree.Add(count, m_KeyScratch);
 		}
 		if (m_Visible.empty()) {
@@ -244,9 +277,18 @@ namespace Funke::UI::Kit {
 		}
 		const size_t count = m_Visible.size();
 		// The list shows whole rows: a viewport cut to a row multiple keeps the top row whole while following the end.
-		const float view = std::max(RowHeight, std::floor(m_Viewport / RowHeight) * RowHeight);
+		const float view = m_Viewport < RowHeight ? m_Viewport : std::floor(m_Viewport / RowHeight) * RowHeight;
 		const float limit = std::max(0.f, float(count) * RowHeight - view);
 		if (AutoScroll && m_AtBottom) { m_Offset = limit; m_ScrollPending = true; }
+		if (m_Reveal && m_SelectedEntry >= 0) {
+			const auto it = std::upper_bound(m_Visible.begin(), m_Visible.end(), size_t(m_SelectedEntry));
+			if (it != m_Visible.begin()) {
+				const float top = float(it - m_Visible.begin() - 1) * RowHeight;
+				m_Offset = std::clamp(m_Offset, top + std::min(RowHeight, view) - view, top);
+				m_ScrollPending = true;
+			}
+			m_Reveal = false;
+		}
 		m_Offset = std::clamp(m_Offset, 0.f, limit);
 		m_FirstShown = int(m_Offset / RowHeight);
 		Widget scroll = Make(ScrollKey(), Kind::Scroll, m_First + 5);
@@ -261,7 +303,7 @@ namespace Funke::UI::Kit {
 			row.Radius = -1;
 			row.Background = chosen ? SelectionColor : (i % 2) && !EditorLayout ? AltRowColor : k_Clear;
 			row.Options = chosen ? uint32_t(Selected) : 0u;
-			ui.Add(row, {}, e.Message);
+			ui.Add(row, {}, e.Message, EditorLayout ? std::string_view(e.Message).substr(0, 2048) : std::string_view{});
 			const Key line = PartKey(i, 0);
 			Widget content = Make(line, Kind::Row, row.Id);
 			content.WidthPercent = content.HeightPercent = 100;
@@ -373,9 +415,7 @@ namespace Funke::UI::Kit {
 			if (e.Id == ClearKey()) { Clear(); return true; }
 			if (e.Id == CollapseKey()) { SetCollapse(!Collapse); return true; }
 			if (e.Id == AutoScrollKey()) {
-				AutoScroll = !AutoScroll;
-				if (AutoScroll) m_AtBottom = true;
-				Notify();
+				SetAutoScroll(!AutoScroll);
 				return true;
 			}
 			if (e.Id == MoreKey()) {
@@ -396,6 +436,7 @@ namespace Funke::UI::Kit {
 				m_LastClickEntry = twice ? -1 : int(entry);
 				m_LastClickTime = m_Clock;
 				m_SelectedEntry = int(entry);
+				if (EditorLayout && size_t(row + 1) < m_Visible.size()) AutoScroll = false;
 				if (EntrySelected) EntrySelected(entry);
 				if (twice && EntryActivated) EntryActivated(entry);
 				Notify();
@@ -410,7 +451,10 @@ namespace Funke::UI::Kit {
 		if (e.Id == ScrollKey() && e.Type == EventType::Scroll) {
 			m_Offset = e.Value;
 			ScrollMetrics metrics;
-			if (document.GetScroll(ScrollKey(), metrics)) m_AtBottom = m_Offset >= metrics.Limit - 1;
+			if (document.GetScroll(ScrollKey(), metrics)) {
+				m_AtBottom = m_Offset >= metrics.Limit - 1;
+				if (EditorLayout && AutoScroll && !m_AtBottom) SetAutoScroll(false);
+			}
 			if (int(m_Offset / RowHeight) != m_FirstShown) Notify();
 			return true;
 		}
@@ -568,6 +612,7 @@ namespace Funke::UI::Kit {
 
 	void AssetGrid::SetPath(std::string_view path) {
 		if (m_Path != path) {
+			m_Crumbs.clear();
 			m_Path = path;
 			m_RevealItem = -1;
 			m_Selection.clear();
@@ -593,13 +638,20 @@ namespace Funke::UI::Kit {
 		Notify();
 	}
 
+	void AssetGrid::SetSearch(std::string_view text) {
+		if (m_Search == text) return;
+		m_Search = text;
+		Refilter();
+		m_Offset = 0;
+		if (SearchChanged) SearchChanged(m_Search);
+		Notify();
+	}
+
 	void AssetGrid::Reveal(int item) {
 		if (item < 0 || item >= int(Items.size())) return;
-		if (!m_Search.empty() && FindNoCase(Items[size_t(item)].Name, m_Search) == std::string_view::npos) {
-			m_Search.clear();
-			if (SearchChanged) SearchChanged(m_Search);
-		}
+		if (!m_Search.empty() && FindNoCase(Items[size_t(item)].Name, m_Search) == std::string_view::npos) SetSearch({});
 		m_RevealItem = item;
+		m_RevealPlaced = false;
 		Select(item);
 	}
 
@@ -651,25 +703,11 @@ namespace Funke::UI::Kit {
 		search.BorderWidth = -1;
 		search.MaxLength = 256;
 		tree.Add(search, m_Search, Kit::Text("assets.search", "Search assets"), Kit::Text("assets.searchHint", "Search assets..."));
-		// Back, breadcrumbs, then the zoom controls and refresh at the right.
 		Widget header = Make(m_First + 3, Kind::Row, m_First + 2);
-		header.Height = HeaderHeight - 4;
-		header.Padding = 4;
+		header.Height = h + 2;
+		header.Padding = 1;
 		header.Gap = 2;
-		header.AlignY = .5f;
 		tree.Add(header);
-		auto iconButton = [&](Key key, Key glyphKey, Icon glyph, std::string_view tip, bool enabled = true) {
-			Widget b = Make(key, Kind::Button, m_First + 3);
-			b.Width = b.Height = h;
-			b.AlignY = .5f;
-			b.Padding = 0;
-			b.Radius = radius;
-			b.BorderWidth = -1;
-			b.Background = k_Clear;
-			b.Options = enabled ? 0u : uint32_t(Disabled);
-			tree.Add(b, {}, tip, tip);
-			AddIcon(tree, glyphKey, key, glyph, FontSize + 1, enabled ? TextColor : MutedTextColor, 2);
-		};
 		m_Crumbs.clear();
 		std::string_view rest = m_Path;
 		while (!rest.empty() && m_Crumbs.size() < 64) {
@@ -678,60 +716,113 @@ namespace Funke::UI::Kit {
 			if (slash == std::string_view::npos) break;
 			rest.remove_prefix(slash + 1);
 		}
-		if (m_Crumbs.size() > 1) iconButton(BackKey(), m_First + 41, Icons::ChevronLeft, Kit::Text("assets.back", "Up one folder"));
-		const bool compact = m_PanelWidth < 320;
-		// Reserve the back button, zoom controls and refresh before fitting the folder trail.
-		constexpr float k_SizeWidth = 40, k_MinZoomWidth = 30;
 		const int count = int(m_Crumbs.size());
-		const float arrowSize = FontSize * .8f;
-		const float separator = arrowSize + 2 * header.Gap;
-		const float controls = (count > 1 ? 4 : 3) * h + k_SizeWidth + k_MinZoomWidth + 2 * header.Padding + 7 * header.Gap;
-		const float room = std::max(0.f, m_PanelWidth - controls);
-		const int capacity = compact ? 1 : int((room + separator) / (2.5f * FontSize + separator));
-		const int first = std::max(0, count - std::max(1, capacity));
-		const float limit = (room + separator) / std::max(1, count - first) - separator;
+		float room = m_PanelWidth - 2 * header.Padding;
+		if (count > 1) {
+			Widget back = Make(BackKey(), Kind::Button, header.Id);
+			back.Width = back.Height = h;
+			back.Radius = radius;
+			back.BorderWidth = -1;
+			back.Background = k_Clear;
+			back.Padding = 0;
+			const auto tip = Kit::Text("assets.back", "Up one folder");
+			tree.Add(back, {}, tip, tip);
+			AddIcon(tree, m_First + 41, back.Id, Icons::ChevronLeft, FontSize + 1, TextColor);
+			room -= h + header.Gap;
+		}
+		// If the trail has to lose ancestors, retain the leading chevron for sibling navigation.
+		const float arrowWidth = std::min(h, FontSize + 6);
+		const float separator = arrowWidth + 2 * header.Gap;
+		const float perFolder = 3.f * FontSize + separator;
+		const int first = room + separator >= count * perFolder ? 0 : std::max(0, count - std::max(1, int(room / perFolder)));
+		// Share spare width by name length, so short names leave space for longer neighbours.
+		const float labelRoom = room - (count - first) * separator + (first == 0 ? separator : header.Gap);
+		const float minimum = std::min(3.f * FontSize, labelRoom / std::max(1, count - first));
+		const float extra = labelRoom - minimum * (count - first);
+		auto weight = [&](int i) { return std::clamp(float(m_Crumbs[size_t(i)].size()) - 4, 1.f, 32.f); };
+		float total = 0;
+		for (int i = first; i < count; ++i) total += weight(i);
 		for (int i = first; i < count; ++i) {
-			if (i != first) AddIcon(tree, m_First + 256 + Key(i), header.Id, Icons::ChevronRight, arrowSize, MutedTextColor, 2.25f);
-			Widget crumb = Make(CrumbKey(i), Kind::Button, m_First + 3);
-			crumb.Width = compact ? 0.f : -1.f;
-			if (!compact) crumb.MaxWidth = std::max(1.f, limit);
-			crumb.Overflow = TextOverflow::Ellipsis;
+			if (i > 0) {
+				Widget arrow = Make(CrumbArrowKey(i), Kind::Button, header.Id);
+				arrow.Width = arrowWidth;
+				arrow.Height = h;
+				arrow.Padding = 0;
+				arrow.Radius = radius;
+				arrow.FontSize = FontSize;
+				arrow.Foreground = TextColor;
+				arrow.Background = k_Clear;
+				arrow.BorderWidth = -1;
+				const std::string tip = std::string(Kit::Text("assets.foldersIn", "Folders in ")) + std::string(m_Crumbs[size_t(i - 1)]);
+				tree.Add(arrow, {}, tip, tip);
+				AddIcon(tree, m_First + 256 + Key(i), arrow.Id, Icons::ChevronRight, FontSize * .8f, MutedTextColor, 2.25f);
+			}
+			Widget crumb = Make(CrumbKey(i), Kind::Button, header.Id);
+			crumb.Width = -1;
+			crumb.MaxWidth = std::max(1.f, minimum + extra * weight(i) / total);
 			crumb.Height = h;
 			crumb.AlignY = .5f;
-			// Buttons already include side spacing. Keep the current folder close to its chevron.
-			if (i > first && i == count - 1) {
-				crumb.Align = TextAlign::Left;
-				crumb.Padding = 2;
-			}
+			crumb.Padding = 4;
 			crumb.Radius = radius;
 			crumb.FontSize = FontSize;
 			crumb.BorderWidth = -1;
 			crumb.Background = k_Clear;
 			crumb.Foreground = TextColor;
-			tree.Add(crumb, m_Crumbs[size_t(i)], {}, m_Crumbs[size_t(i)]);
+			const auto name = m_Crumbs[size_t(i)];
+			tree.Add(crumb, {}, name, name);
+			Widget label = Make(m_First + 192 + Key(i), Kind::Text, crumb.Id);
+			label.FontSize = FontSize;
+			label.Foreground = TextColor;
+			label.Overflow = TextOverflow::Ellipsis;
+			label.AlignY = .5f;
+			label.Options = ExcludeSemantics;
+			tree.Add(label, name);
 		}
-		Widget fill = Make(m_First + 5, Kind::Spacer, m_First + 3);
-		if (!compact) tree.Add(fill);
-		if (!compact) iconButton(ZoomOutKey(), m_First + 42, Icons::Minus, Kit::Text("assets.zoomOut", "Smaller tiles"), TileSize > MinTile);
-		Widget zoom = Make(ZoomKey(), Kind::Slider, m_First + 3);
-		// Fills what the breadcrumbs leave, up to its full length, so a narrow panel keeps refresh in view.
-		zoom.Width = 0;
-		zoom.MaxWidth = 104;
-		zoom.MinWidth = k_MinZoomWidth;
+	}
+
+	void AssetGrid::BuildEditorFooter(WidgetTree& tree) {
+		Widget line = Make(m_First + 6, Kind::Box, m_First + 2);
+		line.Height = 1;
+		line.Background = LineColor;
+		tree.Add(line);
+		const float h = HeaderHeight - 14;
+		Widget footer = Make(m_First + 37, Kind::Row, m_First + 2);
+		footer.Height = h + 4;
+		footer.Padding = 2;
+		footer.Gap = 2;
+		tree.Add(footer);
+		tree.Add(Make(m_First + 5, Kind::Spacer, footer.Id));
+		auto iconButton = [&](Key key, Key glyphKey, Icon glyph, std::string_view tip, bool enabled = true) {
+			Widget b = Make(key, Kind::Button, footer.Id);
+			b.Width = b.Height = h;
+			b.AlignY = .5f;
+			b.Padding = 0;
+			b.Radius = m_Round >= 1.5f ? h * .5f : 5 * m_Round;
+			b.BorderWidth = -1;
+			b.Background = k_Clear;
+			b.Options = enabled ? 0u : uint32_t(Disabled);
+			tree.Add(b, {}, tip, tip);
+			AddIcon(tree, glyphKey, key, glyph, FontSize + 1, enabled ? TextColor : MutedTextColor, 2);
+		};
+		const float available = m_PanelWidth - 2 * footer.Padding - h - 2 * footer.Gap;
+		const bool full = available >= 2 * h + 40 + 3 * footer.Gap + 54;
+		if (full) iconButton(ZoomOutKey(), m_First + 42, Icons::Minus, Kit::Text("assets.zoomOut", "Smaller tiles"), TileSize > MinTile);
+		Widget zoom = Make(ZoomKey(), Kind::Slider, footer.Id);
+		zoom.Width = std::clamp(available - (full ? 2 * h + 40 + 3 * footer.Gap : 0), 1.f, 104.f);
 		zoom.Height = std::min(20.f, FontSize + 4);
 		zoom.AlignY = .5f;
 		zoom.Accent = AccentColor;
 		zoom.Value = MaxTile > MinTile ? std::clamp((TileSize - MinTile) / (MaxTile - MinTile), 0.f, 1.f) : 0.f;
 		tree.Add(zoom, {}, Kit::Text("assets.zoom", "Tile size"), Kit::Text("assets.zoomTip", "Thumbnail size"));
-		if (!compact) iconButton(ZoomInKey(), m_First + 43, Icons::Plus, Kit::Text("assets.zoomIn", "Larger tiles"), TileSize < MaxTile);
-		Widget size = Make(m_First + 44, Kind::Text, m_First + 3);
-		size.Width = k_SizeWidth;
+		if (full) iconButton(ZoomInKey(), m_First + 43, Icons::Plus, Kit::Text("assets.zoomIn", "Larger tiles"), TileSize < MaxTile);
+		Widget size = Make(m_First + 44, Kind::Text, footer.Id);
+		size.Width = 40;
 		size.AlignY = .5f;
 		size.FontSize = FontSize * .95f;
 		size.Align = TextAlign::Center;
 		size.Foreground = MutedTextColor;
 		size.Options = ExcludeSemantics;
-		if (!compact) tree.Add(size, std::to_string(int(std::lround(TileSize))) + " px");
+		if (full) tree.Add(size, std::to_string(int(std::lround(TileSize))) + " px");
 		iconButton(RefreshKey(), m_First + 45, RefreshIcon, Kit::Text("assets.refresh", "Scan the folder again"));
 	}
 
@@ -895,6 +986,7 @@ namespace Funke::UI::Kit {
 		// The body takes the pointer around the tiles: box selection and the folder's own context menu.
 		body.Options = ClipChildren | PointerEvents;
 		tree.Add(body);
+		if (EditorLayout) BuildEditorFooter(tree);
 		if (m_Boxing && m_BoxMoved) {
 			const float x = std::min(m_BoxX0, m_BoxX1), y = std::min(m_BoxY0, m_BoxY1);
 			Widget box = Make(BoxKey(), Kind::Box, m_First + 4);
@@ -933,6 +1025,7 @@ namespace Funke::UI::Kit {
 			if (found != m_Shown.end()) {
 				const float top = float((found - m_Shown.begin()) / columns) * rowHeight;
 				m_Offset = std::clamp(m_Offset, top + std::min(rowHeight, m_Viewport) - m_Viewport, top);
+				m_RevealPlaced = true;
 			}
 		}
 		m_Offset = std::clamp(m_Offset, 0.f, limit);
@@ -962,7 +1055,7 @@ namespace Funke::UI::Kit {
 				tile.Options = (chosen ? uint32_t(Selected) : 0u) | (AllowDragging && !m_ReadOnly ? uint32_t(Draggable) : 0u);
 				tile.DragGroup = DragGroup;
 				tile.Accent = AccentColor & 0xffffff00u;
-				ui.Add(tile, {}, item.Name, item.Name);
+				ui.Add(tile, {}, item.Name, item.Tooltip.empty() ? item.Name : item.Tooltip);
 				// Separate the thumbnail tint from the name so selection is clear even on a full-color image.
 				if (chosen) {
 					Widget plate = Make(key + 3, Kind::Box, key);
@@ -990,6 +1083,23 @@ namespace Funke::UI::Kit {
 					icon.AlignX = .5f;
 					icon.Y = artY;
 					ui.Add(icon, IconText(glyph));
+				}
+				if (!item.Note.empty()) {
+					Widget note = Make(NoteKey(v), Kind::Text, key);
+					note.Width = 0;
+					note.MaxWidth = std::max(1.f, width - 6);
+					note.Height = FontSize + 5;
+					note.AlignX = .5f;
+					note.Y = std::max(0.f, artHeight - note.Height);
+					note.FontSize = FontSize - 1;
+					note.Align = TextAlign::Center;
+					note.Overflow = TextOverflow::Ellipsis;
+					note.Foreground = item.NoteColor ? item.NoteColor : MutedTextColor;
+					// The picture below can have any color.
+					note.Background = 0x000000C0;
+					note.Radius = 3;
+					note.Options = ExcludeSemantics;
+					ui.Add(note, item.Note);
 				}
 				Widget label = Make(key + 2, Kind::Text, key);
 				label.Width = EditorLayout ? -1.f : 0.f;
@@ -1098,7 +1208,8 @@ namespace Funke::UI::Kit {
 			m_GridWidth = document.GetBounds(m_First + 8, content) ? content.Width : body.Width;
 			changed |= Columns() != columns || TileWidth() != width || RowStep() != step;
 			// A newly opened Project tab can take another layout pass to measure its columns.
-			if (m_RevealItem >= 0 && !changed && document.SetScroll(ScrollKey(), m_Offset)) m_RevealItem = -1;
+			// The offset is only known once the revealed item's folder was built.
+			if (m_RevealItem >= 0 && m_RevealPlaced && !changed && document.SetScroll(ScrollKey(), m_Offset)) m_RevealItem = -1;
 			if (changed) Notify();
 		}
 	}
@@ -1106,6 +1217,30 @@ namespace Funke::UI::Kit {
 	int AssetGrid::ItemOfKey(Key id) const {
 		const int tile = TileOf(id);
 		return tile >= 0 && size_t(tile) < m_Shown.size() ? m_Shown[size_t(tile)] : -1;
+	}
+
+	void AssetGrid::OpenFolderMenu(Document& document, int segment) {
+		const auto previous = m_Crumbs[size_t(segment - 1)];
+		const std::string_view parentPath(m_Path.data(), size_t(previous.data() + previous.size() - m_Path.data()));
+		const auto* parent = m_Folders.Find(parentPath);
+		Rect bounds;
+		const Key arrow = CrumbArrowKey(segment);
+		if (!parent || !document.GetBounds(arrow, bounds)) return;
+
+		// Keep paths, not node pointers or live child indices. A rescan can reorder the tree while the menu is open.
+		m_MenuFolders.clear();
+		std::string labels;
+		std::vector<uint64_t> icons;
+		int selected = -1;
+		for (const auto* folder : parent->Children) {
+			if (folder->Label.empty()) continue;
+			if (folder->Key == m_Path || m_Path.starts_with(folder->Key + "/")) selected = int(m_MenuFolders.size());
+			if (!labels.empty()) labels += '\n';
+			labels += folder->Label;
+			m_MenuFolders.push_back(folder->Key);
+			icons.push_back(folder->Glyph.Texture);
+		}
+		document.OpenMenu(arrow, bounds.X, bounds.Y + bounds.Height, labels, selected, icons);
 	}
 
 	bool AssetGrid::HandleEvent(Document& document, const Event& e) {
@@ -1120,15 +1255,22 @@ namespace Funke::UI::Kit {
 			}
 			return true;
 		}
+		if (EditorLayout && e.Id > CrumbArrowKey(0) && e.Id < CrumbArrowKey(64)) {
+			const int segment = int(e.Id - CrumbArrowKey(0));
+			if (e.Type == EventType::Click && segment < int(m_Crumbs.size())) OpenFolderMenu(document, segment);
+			if (e.Type == EventType::Select && size_t(e.Value) < m_MenuFolders.size()) {
+				const std::string path = m_MenuFolders[size_t(e.Value)];
+				if (path != m_Path && m_Folders.Find(path)) {
+					SetPath(path);
+					if (PathChanged) PathChanged(m_Path);
+				}
+			}
+			if (e.Type == EventType::Closed) m_MenuFolders.clear();
+			return true;
+		}
 		if (e.Id == SearchKey() && e.Type == EventType::Edited) {
 			std::string_view text;
-			if (document.GetText(e.Id, text) && text != m_Search) {
-				m_Search = text;
-				Refilter();
-				m_Offset = 0;
-				if (SearchChanged) SearchChanged(m_Search);
-				Notify();
-			}
+			if (document.GetText(e.Id, text)) SetSearch(text);
 			return true;
 		}
 		if (e.Id == ZoomKey() && e.Type == EventType::Change) {

@@ -78,8 +78,8 @@ Many in-tree UI registrations fall back to the *current* value (`AsDoubleOr(c.X)
 - `ComponentCategory::Tag` hides it from Add Component (use for internal/identity data and empty marker structs; `Scene::AddComponent<TTag>` requires `std::is_empty_v`). `ComponentCategory::System` is not for components.
 - **New slice:** slices added after the original six (3D, Physics3D, Particles3D, Animation, SkinnedMesh3D, Localization) are appended after the Tags so older ids keep their order. If no slice fits, add yours after all existing registrations in `RegisterBuiltInComponents`, including the `ComponentOrderComponent` block (before the module-conflict block and `AssignBuiltInIcons`), and declare it in `BuiltInComponentRegistrationShared.hpp`; the premake glob picks up the new `BuiltInComponentRegistration<Name>.cpp` (module slices also go into `EngineModules.json`).
 - Conflicts ("one renderer per entity") and dependencies (Button pulls in Interactable) go in `RegisterBuiltInComponents` via `DeclareConflict<A,B>` / `DeclareDependency<Dependent,Dependency>`, after every mentioned type is registered. `onAdd` (smart defaults) only fires through `AddWithDependencies` (editor Add Component), never on load.
-- Inspector/hierarchy icon: add `SetIcon<T>(registry, "<name>")` to `AssignBuiltInIcons` in `BuiltInComponentRegistration.cpp` (`ComponentInfo::icon`, a file stem from `Funke-Runtime/FunkeAssets/Textures/Editor/General/`, e.g. `light_point`). Without one the editor guesses from the display name; `ComponentIconTests.cpp` checks every icon exists. Entity icons in the Hierarchy follow the priority list in `EntityTypeIconName` (`ImGuiEditorLayer.cpp`).
-- Inspector fields, custom drawers (`Funke-Editor/src/Editor/EditorComponentRegistration.cpp`), gizmos, variants, refs: **defer to `funke-inspector-ruleset`**. Property `name` should match the C# field name; prefer `drawInspector = nullptr`.
+- Inspector/hierarchy icon: add `SetIcon<T>(registry, "<name>")` to `AssignBuiltInIcons` in `BuiltInComponentRegistration.cpp` (`ComponentInfo::icon`, a file stem from `Funke-Runtime/FunkeAssets/Textures/Editor/General/`, e.g. `light_point`). Without one the editor guesses from the display name; `ComponentIconTests.cpp` checks every icon exists. Entity icons in the Hierarchy follow the priority list in `Funke-EditorCore/src/Gui/EntityIcons.hpp`.
+- Inspector fields, custom sections (`Funke-UIEditor/src/InspectorPanel.cpp`), gizmos, variants, refs: **defer to `funke-inspector-ruleset`**. Property `name` should match the C# field name; prefer `drawInspector = nullptr`.
 
 ## 3. Serialization
 
@@ -124,5 +124,5 @@ User-facing components: a changelog fragment in `changes/<Section>/` (never `CHA
 ## Pitfalls
 
 - New renderable 3D component: add its pass to `Renderer3D::RenderScene` (meshes, then particles); every pass must honour `m_OwnDepthNeedsClear` and call `WebGPUBackend::FlushCommands()` before the next scene's `WriteBuffer`. Editor and runtime both go through `RenderScene`, so nothing else needs wiring for drawing.
-- Editor play-on-awake lives in three places: the scene system's `Awake`, `PlayOnAwakeRecursive` in `Scene.cpp` (prefab spawns) and `StartPlayOnAwakeComponents` in `ImGuiEditorLayer.cpp`.
+- Editor play-on-awake lives in three places: the scene system's `Awake`, `PlayOnAwakeRecursive` in `Scene.cpp` (prefab spawns) and `EditorContext::StartPlay` (`Funke-UIEditor/src/EditorContext.cpp`).
 - Keep construct hooks idempotent. Adding another component with a deferred hook can change initialization order.

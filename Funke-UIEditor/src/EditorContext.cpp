@@ -1,3 +1,8 @@
+#include "PanelInput.hpp"
+#include "Graphics/RenderSettings.hpp"
+#include "Scripting/ScriptComponent.hpp"
+#include "Scene/SceneDefinition.hpp"
+#include "Scene/SceneManager.hpp"
 #include "EditorContext.hpp"
 #include "Preferences.hpp"
 #include "Gui/PrefabInspector.hpp"
@@ -5,7 +10,7 @@
 #include "Systems/TransformHierarchySystem.hpp"
 #include "Components/General/Transform2DComponent.hpp"
 #include "Components/General/RectTransform2DComponent.hpp"
-#include "Editor/Viewport3D.hpp"
+#include "Editor/ViewportGizmos3D.hpp"
 #include "Components/Graphics/DirectionalLightComponent.hpp"
 
 #include "Components/General/EntityMetaDataComponent.hpp"
@@ -32,6 +37,7 @@
 #include "Project/FunkeProject.hpp"
 #include "Project/FunkeProjectInternal.hpp"
 #include "Project/ProjectManager.hpp"
+#include "Localization/GameLocalization.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
 #include "Scripting/ScriptEngine.hpp"
@@ -60,6 +66,23 @@
 
 namespace Funke::UIEditor {
 	static const Color k_PrefabCanvas(.13f, .21f, .32f, 1.f);
+
+	struct EditorContext::PlaySession {
+		struct Snapshot {
+			std::string Name;
+			Json::Value Content;
+			bool Dirty = false;
+			std::vector<uint64_t> Hidden;
+			std::map<uint64_t, PendingScriptValues> Fields;
+		};
+		std::vector<Snapshot> Scenes;
+		std::vector<uint64_t> Selection;
+		uint64_t Primary = 0;
+		bool SceneSelected = false;
+		// The engine can unload or replace a scene between UI ticks. Keep the last owners
+		// alive until the viewport and panel bindings have switched to the new instances.
+		std::vector<std::shared_ptr<Scene>> Live;
+	};
 
 	void LogBuffer::Attach() {
 		if (m_Attached) return;
@@ -148,6 +171,9 @@ namespace Funke::UIEditor {
 		m_EditedScene = &edited;
 		if (m_Paths.Assets != paths.Assets && !paths.Assets.empty()) m_AssetHistory.Initialize(Path::FromUtf8(paths.Assets));
 		m_Paths = paths;
+		m_SceneStamp = FileStamp::Read(paths.ScenePath);
+		m_KeepLocalScene = false;
+		m_PendingPrefabs.clear();
 		// The game camera first: once the editor camera exists it would be the first screen camera FindMain returns.
 		if (!AcquireGameCamera())
 			FNK_CORE_WARN_TAG("UIEditor", "Scene '{}' has no enabled screen camera; the Game View stays empty.", edited.GetName());
@@ -163,7 +189,7 @@ namespace Funke::UIEditor {
 		// A newly opened scene starts clean, with its own history.
 		m_History = UndoStack();
 		m_EditHistory = UndoStack();
-		m_PlaySnapshot.reset();
+		m_Play.reset();
 		m_Dirty = m_Playing = m_Paused = false;
 		m_SelectedEntities.clear();
 		++m_SceneRevision;
@@ -172,20 +198,28 @@ namespace Funke::UIEditor {
 	}
 
 	void EditorContext::Shutdown() {
+		if (SceneOpenId()) SceneManager::CancelSceneLoad(SceneOpenId());
 		ReleaseScene();
+		m_Opening.reset();
+		m_PendingScene.clear();
 		if (m_Document) UI::Unmount(*m_Document);
 		m_Document = nullptr;
 		m_UIScene = nullptr;
 	}
 
-	void EditorContext::ReleaseScene() {
+	void EditorContext::ReleaseScene(bool preserveOthers) {
+		ClearRecovery();
 		ClosePrefab();
 		m_AnimationPreview.EndFrame();
 		m_AnimationPreview.Reset();
 		// Stop restores the edit-time camera and can acquire a different preview.
 		if (m_Playing) StopPlay();
+		if (!preserveOthers) {
+			for (auto& [name, other] : m_Others) ReleaseOther(other);
+			m_Others.clear();
+		}
 		if (m_EditedScene) {
-			if (m_GameView.IsValid()) CameraTextures::Release(*m_EditedScene, m_GameView.Camera, m_GameView.Is3D);
+			if (m_GameView.IsValid()) CameraTextures::Release(*m_GameView.Owner, m_GameView.Camera, m_GameView.Is3D);
 			for (const ViewTexture& view : { m_EditorView3D, m_EditorView2D })
 				if (view.IsValid()) CameraTextures::Release(*m_EditedScene, view.Camera, view.Is3D);
 		}
@@ -202,18 +236,29 @@ namespace Funke::UIEditor {
 
 	bool EditorContext::AcquireGameCamera() {
 		Scene* scene = GetProjectScene();
-		EntityHandle camera = EngineModules::IsActive(EngineModule::ThreeD) ? Camera3DComponent::FindMain(*scene) : entt::null;
-		const bool is3D = camera != entt::null;
-		if (!is3D && EngineModules::IsActive(EngineModule::TwoD)) camera = scene->GetMainCameraEntity();
-		if (!m_Prefab && IsEditorOnly(camera)) camera = entt::null;
-		if (camera == m_GameView.Camera && is3D == m_GameView.Is3D && m_GameView.IsValid()) return true;
+		EntityHandle camera = entt::null;
+		bool is3D = false;
+		const auto choose = [&](Scene* candidate) {
+			if (!candidate) return false;
+			camera = EngineModules::IsActive(EngineModule::ThreeD) ? Camera3DComponent::FindMain(*candidate) : entt::null;
+			is3D = camera != entt::null;
+			if (!is3D && EngineModules::IsActive(EngineModule::TwoD)) camera = candidate->GetMainCameraEntity();
+			if (camera == entt::null || IsEditorOnly(*candidate, camera)) { camera = entt::null; return false; }
+			scene = candidate;
+			return true;
+		};
+		if (!choose(scene) && (m_Playing || !m_Others.empty())) {
+			for (auto* other : ProjectScenes())
+				if (other != scene && choose(other)) break;
+		}
+		if (scene == m_GameView.Owner && camera == m_GameView.Camera && is3D == m_GameView.Is3D && m_GameView.IsValid()) return true;
 		const int width = m_GameView.Width, height = m_GameView.Height;
-		if (m_GameView.IsValid())
-			CameraTextures::Release(*scene, m_GameView.Camera, m_GameView.Is3D);
+		if (m_GameView.IsValid()) CameraTextures::Release(*m_GameView.Owner, m_GameView.Camera, m_GameView.Is3D);
 		m_GameView = {};
 		if (camera == entt::null) return false;
 		m_GameView = { scene, camera, is3D };
-		return Resize(m_GameView, width > 0 ? width : 1280, height > 0 ? height : 720);
+		if (SurfaceWidth > 0) return ResizeGameView(SurfaceWidth, SurfaceHeight);
+		return ResizeGameView(width > 0 ? width : 1280, height > 0 ? height : 720);
 	}
 
 	// Refreshing a live instance can rebuild the loaded registry from its serialized entities.
@@ -264,7 +309,7 @@ namespace Funke::UIEditor {
 		scene.AddComponent<NameComponent>(entity, "Editor Camera");
 		scene.AddComponent<Transform3DComponent>(entity);
 		auto& camera = scene.AddComponent<Camera3DComponent>(entity);
-		if (!m_Prefab && m_GameView.Is3D && m_GameView.Camera != entt::null && registry.valid(m_GameView.Camera)) {
+		if (!m_Prefab && m_GameView.Owner == &scene && m_GameView.Is3D && m_GameView.Camera != entt::null && registry.valid(m_GameView.Camera)) {
 			// Share the scene's lighting and sky. The editor owns the projection and orbit.
 			camera = registry.get<Camera3DComponent>(m_GameView.Camera);
 			camera.Output = {};
@@ -278,49 +323,56 @@ namespace Funke::UIEditor {
 		if (!Resize(m_EditorView3D, 1280, 720)) return false;
 		// The hierarchy's eye hides entities in this view only, as in the editor.
 		CameraTextures::SetHideEditorHidden(scene, entity, true, true);
-		CameraTextures::SetOutline3D(scene, entity, [this](MeshOutline3D& outline) {
-			if (m_SelectedEntities.empty()) return;
+		CameraTextures::SetOutline3D(scene, entity, [this, &scene](MeshOutline3D& outline) {
+			if (PendingSurfacePick && &scene == m_EditedScene) {
+				if (auto* renderer = Application::GetInstance()->GetRenderer3D())
+					renderer->RequestSurfacePick(scene, *PendingSurfacePick);
+				PendingSurfacePick.reset();
+			}
+			m_MeshRoots.clear();
 			outline.Tint = Color(1.f, .62f, .15f, 1.f);
-			const auto& objects = m_EditedScene->GetRegistry();
-			// A model or prefab root can own several meshes. Render them as one silhouette.
-			std::vector<EntityHandle> pending = m_SelectedEntities;
-			std::unordered_set<EntityHandle> visited;
-			while (!pending.empty()) {
-				const EntityHandle id = pending.back();
-				pending.pop_back();
-				if (!objects.valid(id) || objects.any_of<DisabledTag, EditorHiddenTag>(id) || !visited.insert(id).second) continue;
-				if (objects.all_of<Transform3DComponent>(id) && objects.any_of<MeshRendererComponent, SkinnedMeshRendererComponent>(id))
-					outline.Entities.insert(id);
-				if (const auto* hierarchy = objects.try_get<HierarchyComponent>(id))
-					pending.insert(pending.end(), hierarchy->Children.begin(), hierarchy->Children.end());
+			for (EntityHandle id : m_SelectedEntities) {
+				if (Viewport3D::CollectMeshOutline(*m_EditedScene, id, outline)) m_MeshRoots.insert(id);
 			}
 		});
-		CameraTextures::SetEditorPlane(scene, entity, true, [this, &scene](const glm::mat4& vp) { DrawEditorPlane(scene, vp, true, ShowUI && (!IsPlaying() || ShowScreenUIInPlay)); });
+		CameraTextures::SetEditorPlane(scene, entity, true, [this, &scene](const glm::mat4& vp) {
+			const bool ui = Preferences::Get().View3D.ShouldDrawScreenUI(true, IsPlaying());
+			if (MultipleScenes()) for (auto* loaded : ProjectScenes()) DrawEditorPlane(*loaded, vp, true, ui);
+			else DrawEditorPlane(scene, vp, true, ui);
+		});
 		CameraTextures::SetOverlay3D(scene, entity, [this](Renderer3D& renderer) {
 			const auto& pose = GetViewPose();
-			if (Preferences::Get().ShowGrid3D) {
+			if (Preferences::Get().View3D.ShowGrid) {
 				const int extent = int(std::ceil(std::max(100.f, pose.Distance * 8)));
 				renderer.DrawGrid({ pose.Pivot.x, 0, pose.Pivot.z }, extent, 1, Color(.55f, .55f, .60f, .35f));
 			}
-			if (!pose.ShowGizmos) return;
 			const auto& objects = m_EditedScene->GetRegistry();
-			for (auto [id, lens, transform] : objects.view<const Camera3DComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
-				if (id != m_EditorView3D.Camera)
-					Viewport3D::DrawCameraMarker(renderer, transform.WorldMatrix, lens, GameViewAspect(), IsSelected(id));
+			if (pose.ShowGizmos) {
+				for (auto [id, lens, transform] : objects.view<const Camera3DComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
+					if (id != m_EditorView3D.Camera)
+						Viewport3D::DrawCameraMarker(renderer, transform.WorldMatrix, lens, GameViewAspect(), IsSelected(id));
+				}
+				for (auto [id, light, transform] : objects.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each())
+					Viewport3D::DrawLightMarker(renderer, transform.WorldMatrix);
+				Viewport3D::DrawLightAndParticleMarkers(renderer, *m_EditedScene, [this](EntityHandle id) { return IsSelected(id); });
 			}
-			for (auto [id, light, transform] : objects.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each())
-				Viewport3D::DrawLightMarker(renderer, transform.WorldMatrix);
+			const Color selection(1.f, .62f, .15f, 1.f);
+			for (EntityHandle id : m_SelectedEntities) {
+				if (!objects.valid(id) || Viewport3D::DrawCanvasSelection(renderer, *m_EditedScene, id, selection)) continue;
+				if (const auto* transform = objects.try_get<Transform3DComponent>(id))
+					Viewport3D::DrawSelectionDetails(renderer, *m_EditedScene, id, *transform, m_MeshRoots.contains(id), selection);
+			}
 		});
 		return true;
 	}
 
 	bool EditorContext::Resize(ViewTexture& view, int width, int height) {
 		if (!view.Owner || view.Camera == entt::null) return false;
-		width = std::clamp(width, 16, 4096);
-		height = std::clamp(height, 16, 4096);
+		width = &view == &m_GameView ? std::clamp(width, 1, 16384) : std::clamp(width, 16, 4096);
+		height = &view == &m_GameView ? std::clamp(height, 1, 16384) : std::clamp(height, 16, 4096);
 		if (view.Texture && view.Width == width && view.Height == height) return true;
 		const uint64_t texture = &view == &m_GameView
-			? CameraTextures::AcquirePreview(*view.Owner, view.Camera, view.Is3D, width, height)
+			? CameraTextures::AcquirePreview(*view.Owner, view.Camera, view.Is3D, width, height, m_UIScene)
 			: CameraTextures::Acquire(*view.Owner, view.Camera, view.Is3D, width, height);
 		if (!texture) return false;
 		view.Texture = texture;
@@ -333,11 +385,12 @@ namespace Funke::UIEditor {
 	bool EditorContext::ResizeEditorView(int width, int height) { return Resize(ActiveEditorView(), width, height); }
 
 	bool EditorContext::FitViewToWidget(bool gameView, UI::Key widget) {
-		if (!m_Document) return false;
+		if (!GetDocument()) return false;
 		UI::Rect bounds;
-		if (!m_Document->GetBounds(widget, bounds) || bounds.Width < 1 || bounds.Height < 1) return false;
+		if (!GetDocument()->GetBounds(widget, bounds) || bounds.Width < 1 || bounds.Height < 1) return false;
 		const float scale = GetUIScale();
 		const int width = int(std::lround(bounds.Width * scale)), height = int(std::lround(bounds.Height * scale));
+		if (gameView && SurfaceWidth > 0) return ResizeGameView(SurfaceWidth, SurfaceHeight);
 		auto& view = gameView ? m_GameView : ActiveEditorView();
 		// Within two pixels counts as the same size: rounding jitter must not reallocate the texture every frame.
 		if (view.Texture && std::abs(view.Width - width) <= 2 && std::abs(view.Height - height) <= 2) return true;
@@ -360,7 +413,7 @@ namespace Funke::UIEditor {
 		return EngineModules::IsActive(EngineModule::TwoD) && EngineModules::IsActive(EngineModule::ThreeD);
 	}
 
-	// ImGuiEditorLayer::ResolveEditorViewMode: the project's saved toggle, else its modules, else the scene's cameras.
+	// The project's saved toggle, else its modules, else the scene's cameras.
 	void EditorContext::ResolveEditorViewMode() {
 		const FunkeProject* project = ProjectManager::GetCurrentProject();
 		bool view3D = true;
@@ -388,7 +441,11 @@ namespace Funke::UIEditor {
 			return false;
 		}
 		CameraTextures::SetHideEditorHidden(scene, entity.GetHandle(), false, true);
-		CameraTextures::SetEditorPlane(scene, entity.GetHandle(), false, [this, &scene](const glm::mat4& vp) { DrawEditorPlane(scene, vp, false, ShowUI); });
+		CameraTextures::SetEditorPlane(scene, entity.GetHandle(), false, [this, &scene](const glm::mat4& vp) {
+			if (!Preferences::Get().View2D.ShowUI) return;
+			if (MultipleScenes()) for (auto* loaded : ProjectScenes()) DrawEditorPlane(*loaded, vp, false, true);
+			else DrawEditorPlane(scene, vp, false, true);
+		});
 		CameraTextures::SetEditorGizmos2D(scene, entity.GetHandle(), true);
 		return true;
 	}
@@ -521,11 +578,14 @@ namespace Funke::UIEditor {
 	}
 
 	std::vector<EntityHandle> EditorContext::EditableRoots() const {
+		return m_EditedScene ? EditableRoots(*m_EditedScene) : std::vector<EntityHandle>{};
+	}
+
+	std::vector<EntityHandle> EditorContext::EditableRoots(Scene& scene) const {
 		std::vector<EntityHandle> roots;
-		if (!m_EditedScene) return roots;
-		auto& registry = m_EditedScene->GetRegistry();
+		auto& registry = scene.GetRegistry();
 		for (const EntityHandle entity : registry.view<EntityHandle>()) {
-			if (!registry.valid(entity) || IsEditorOnly(entity)) continue;
+			if (!registry.valid(entity) || IsEditorOnly(scene, entity)) continue;
 			const auto* hierarchy = registry.try_get<HierarchyComponent>(entity);
 			if (!hierarchy || hierarchy->Parent == entt::null || !registry.valid(hierarchy->Parent)) roots.push_back(entity);
 		}
@@ -534,33 +594,462 @@ namespace Funke::UIEditor {
 
 	// Only the editing target changes. The project scene stays loaded for instance refreshes and Game View.
 	struct EditorContext::PrefabEdit {
-		std::unique_ptr<Scene> Source;
+		std::shared_ptr<Scene> Source;
 		std::string Path, Name;
 		FileStamp Stamp;
 		uint64_t RootId = 0;
 		Scene* ProjectScene = nullptr;
 		UndoStack SceneHistory;
-		bool SceneDirty = false, View2D = false;
+		bool SceneDirty = false, View2D = false, KeepLocal = false;
 		ViewTexture Camera2D, Camera3D;
 		std::vector<uint64_t> Selection;
 		uint64_t Primary = 0;
 	};
 
-	void EditorContext::AssetMoved(const std::string& from, const std::string& to) {
-		auto update = [&](std::string& path, std::string& name) {
-			if (path.empty()) return;
-			const auto relative = Path::FromUtf8(path).lexically_relative(Path::FromUtf8(from));
-			if (relative.empty() || *relative.begin() == "..") return;
-			const auto target = relative == "." ? Path::FromUtf8(to) : Path::FromUtf8(to) / relative;
-			auto pose = m_ViewPoses.extract(path);
-			path = Path::ToUtf8(target);
-			name = Path::ToUtf8(target.stem());
-			if (pose) m_ViewPoses.insert_or_assign(path, std::move(pose.mapped()));
+	std::weak_ptr<Scene> EditorContext::PrefabSource() const {
+		return m_Prefab ? m_Prefab->Source : std::weak_ptr<Scene>{};
+	}
+
+	bool EditorContext::MultipleScenes() const {
+		if (m_Playing && m_Play) return m_Play->Live.size() > 1;
+		return !m_Others.empty() && !m_Prefab;
+	}
+
+	std::vector<Scene*> EditorContext::ProjectScenes() const {
+		std::vector<Scene*> scenes;
+		for (size_t i = 0; i < SceneManager::GetLoadedSceneCount(); ++i) {
+			auto* scene = SceneManager::GetLoadedSceneAt(i);
+			if (scene && scene != m_UIScene && (m_Playing || scene == GetProjectScene() || m_Others.contains(scene->GetName())))
+				scenes.push_back(scene);
+		}
+		return scenes;
+	}
+
+	bool EditorContext::IsEditorOnly(const Scene& scene, EntityHandle handle) const {
+		if (&scene == m_EditedScene) return IsEditorOnly(handle);
+		// Prefab refresh can reuse a previously allocated editor camera handle.
+		if (!scene.IsValid(handle) || scene.GetEntityOrigin(handle) != EntityOrigin::Runtime) return false;
+		if (m_Prefab && &scene == m_Prefab->ProjectScene) return handle == m_Prefab->Camera2D.Camera || handle == m_Prefab->Camera3D.Camera;
+		const auto it = m_Others.find(scene.GetName());
+		return it != m_Others.end() && (it->second.Camera2D.Camera == handle || it->second.Camera3D.Camera == handle);
+	}
+
+	UndoStack& EditorContext::SceneHistory(Scene& scene) {
+		if (&scene == m_EditedScene) return m_History;
+		if (m_Prefab && &scene == m_Prefab->ProjectScene) return m_Prefab->SceneHistory;
+		return m_Others.at(scene.GetName()).History;
+	}
+
+	void EditorContext::BridgeChanged(Scene& scene) {
+		if (&scene == m_EditedScene) {
+			m_Dirty = true;
+			EnsureViewCameras();
+			UseAssetHistory(false);
+		} else if (m_Prefab && &scene == m_Prefab->ProjectScene) m_Prefab->SceneDirty = true;
+		else m_Others.at(scene.GetName()).Dirty = true;
+		++m_SceneRevision;
+		++m_HistoryRevision;
+	}
+
+	// Persistent references and linked history must resolve to one entity across the open scenes.
+	static bool ValidateSceneIds(const std::vector<Scene*>& scenes, std::string* error) {
+		std::unordered_set<uint64_t> sceneIds, entityIds;
+		for (auto* scene : scenes) {
+			if (!sceneIds.insert(uint64_t(scene->GetSceneId())).second) {
+				if (error) *error = "Duplicate scene ID in " + scene->GetName();
+				return false;
+			}
+			for (auto entity : scene->GetRegistry().view<UUIDComponent>()) {
+				const auto id = scene->GetEntityPersistentID(entity);
+				if (!id || !entityIds.insert(id).second) {
+					if (error) *error = "Missing or duplicate persistent entity ID " + std::to_string(id) + " in " + scene->GetName();
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
+	struct EditorContext::SceneOpen {
+		uint64_t Id = 0;
+		std::string Path;
+		FileStamp Stamp;
+		bool Reload = false, Inactive = false;
+		uint64_t Primary = 0;
+		std::vector<uint64_t> Selection;
+		std::optional<SceneLoadResult> Result;
+		// The engine can retire old instances just before the UI thread detaches their cameras.
+		std::vector<std::shared_ptr<Scene>> Previous;
+	};
+
+	uint64_t EditorContext::SceneOpenId() const { return m_Opening ? m_Opening->Id : 0; }
+
+	void EditorContext::RequestSceneLoad(std::string name, bool additive) {
+		if (!m_PendingScene.empty() || m_Playing || m_Prefab) return;
+		m_PendingScene = std::move(name);
+		m_OpenAdditive = additive;
+	}
+
+	bool EditorContext::PumpSceneOpen() {
+		if (m_PendingScene.empty()) return false;
+		const std::string name = m_PendingScene;
+		auto failed = [&](std::string reason) {
+			if (m_Opening && m_Opening->Reload && m_Opening->Stamp.Exists)
+				m_RejectedFiles[m_Opening->Path] = m_Opening->Stamp;
+			m_SceneOpenError = "Cannot open " + name + ". " + reason;
+			m_PendingScene.clear();
+			m_Opening.reset();
+			return false;
+		};
+		if (!m_Opening) {
+			auto* project = ProjectManager::GetCurrentProject();
+			if (!project || m_Playing || m_Prefab || name == k_UISceneName || !ProjectInternal::IsValidSceneName(name))
+				return failed("Choose a project scene in Edit mode.");
+			if (m_OpenAdditive && SceneManager::IsSceneLoaded(name)) return failed("Already loaded.");
+			SettlePreview();
+			auto open = m_Opening = std::make_shared<SceneOpen>();
+			open->Inactive = m_Others.contains(name);
+			open->Reload = open->Inactive || name == m_Paths.SceneName;
+			if (open->Reload && !open->Inactive) open->Selection = SelectionIds(open->Primary);
+			open->Path = open->Inactive ? m_Others.at(name).Path : open->Reload ? m_Paths.ScenePath : project->GetSceneFilePath(name);
+			open->Stamp = FileStamp::Read(open->Path);
+			if (!open->Stamp.Exists) return failed("Scene file not found.");
+			for (auto* scene : ProjectScenes())
+				if (auto owner = SceneManager::GetLoadedScene(scene->GetName()).lock()) open->Previous.push_back(owner);
+			if (!SceneManager::HasSceneDefinition(name))
+				SceneManager::RegisterScene(name).OnLoadFromFile(open->Path).WithoutDefaultCamera2D();
+			const std::weak_ptr<SceneOpen> weak = open;
+			open->Id = SceneManager::LoadSceneAsyncChecked(name, m_OpenAdditive,
+				[weak, name, additive = m_OpenAdditive](Scene& scene) {
+					const auto request = weak.lock();
+					if (!request || FileStamp::Read(request->Path) != request->Stamp)
+						throw std::runtime_error("File changed during loading.");
+					if (scene.GetName() != name) throw std::runtime_error("Scene name differs from the filename.");
+					std::vector<Scene*> scenes{ &scene };
+					if (request->Reload || additive) for (const auto& other : request->Previous)
+						if (other->GetName() != name) scenes.push_back(other.get());
+					std::string error;
+					if (!ValidateSceneIds(scenes, &error)) throw std::runtime_error(error);
+				},
+				[weak](uint64_t, const SceneLoadResult& result) {
+					if (auto request = weak.lock()) request->Result = result;
+				});
+			if (!open->Id) return failed("The scene loader is unavailable.");
+			FNK_CORE_INFO_TAG("UIEditor", "Loading scene '{}' asynchronously", name);
+			return false;
+		}
+
+		auto open = m_Opening;
+		if (!open->Result) return false;
+		if (open->Result->Status == SceneLoadStatus::Cancelled) {
+			if (open->Reload) m_RejectedFiles[open->Path] = open->Stamp;
+			FNK_CORE_INFO_TAG("UIEditor", "Cancelled loading '{}'", name);
+			m_Opening.reset();
+			m_PendingScene.clear();
+			return false;
+		}
+		auto scene = open->Result->LoadedScene.lock();
+		if (!*open->Result || !scene) return failed(open->Result->Message);
+		m_RejectedFiles.erase(open->Path);
+		if (m_OpenAdditive || open->Inactive) {
+			auto& state = m_Others[name];
+			if (open->Inactive) {
+				if (m_GameView.Owner && m_GameView.Owner == state.Owner.lock().get()) {
+					CameraTextures::Release(*m_GameView.Owner, m_GameView.Camera, m_GameView.Is3D);
+					m_GameView = {};
+				}
+				ReleaseOther(state);
+				state.Camera2D = state.Camera3D = {};
+				state.History = UndoStack();
+				state.Dirty = state.KeepLocal = false;
+				state.RecoveryFile.clear();
+				state.RecoverySession = 0;
+			}
+			state.Path = open->Path;
+			state.Stamp = open->Stamp;
+			state.Owner = scene;
 			++m_SceneRevision;
 			++m_HistoryRevision;
+		} else {
+			auto paths = m_Paths;
+			paths.SceneName = name;
+			paths.ScenePath = open->Path;
+			ReleaseScene(open->Reload);
+			Initialize(*scene, *m_UIScene, paths);
+			m_SceneStamp = open->Stamp;
+			if (!open->Selection.empty()) SelectByIds(open->Selection, open->Primary);
+		}
+		SceneManager::MoveLoadedScene(k_UISceneName, SceneManager::GetLoadedSceneCount() - 1);
+		SceneManager::SetActiveScene(*m_EditedScene);
+		FNK_CORE_INFO_TAG("UIEditor", "{} scene '{}'", m_OpenAdditive ? "Added" : open->Reload ? "Reloaded" : "Opened", name);
+		m_PendingScene.clear();
+		m_Opening.reset();
+		return true;
+	}
+
+	bool EditorContext::AddScene(const std::string& name, std::string& error) {
+		const auto* project = ProjectManager::GetCurrentProject();
+		if (!project || m_Playing || m_Prefab || name == k_UISceneName || !ProjectInternal::IsValidSceneName(name)) {
+			error = "Choose a project scene in Edit mode.";
+			return false;
+		}
+		if (SceneManager::IsSceneLoaded(name)) { error = name + " is already loaded."; return false; }
+		const auto path = project->GetSceneFilePath(name);
+		Json::Value root;
+		if (path.empty() || !SceneSerializer::PrepareFile(path, root, &error) || !root.FindMember("name")
+			|| root.FindMember("name")->AsStringOr() != name) {
+			if (error.empty()) error = "Invalid scene file for " + name;
+			return false;
+		}
+		if (!SceneManager::HasSceneDefinition(name)) SceneManager::RegisterScene(name).OnLoadFromFile(path).WithoutDefaultCamera2D();
+		const auto result = SceneManager::TryLoadSceneAdditive(name);
+		auto scene = SceneManager::GetLoadedScene(name).lock();
+		if (!result || !scene) { error = "Cannot add " + name + ". " + result.Message; return false; }
+		auto scenes = ProjectScenes();
+		scenes.push_back(scene.get());
+		if (!ValidateSceneIds(scenes, &error)) {
+			SceneManager::UnloadScene(name);
+			return false;
+		}
+		auto& state = m_Others[name];
+		state.Owner = scene;
+		state.Path = path;
+		state.Stamp = FileStamp::Read(path);
+		SceneManager::MoveLoadedScene(k_UISceneName, SceneManager::GetLoadedSceneCount() - 1);
+		SceneManager::SetActiveScene(*m_EditedScene);
+		++m_SceneRevision;
+		return true;
+	}
+
+	bool EditorContext::ActivateScene(const std::string& name) {
+		if (m_Prefab || m_Playing || !m_EditedScene) return false;
+		if (name == m_Paths.SceneName) return true;
+		auto it = m_Others.find(name);
+		if (it == m_Others.end()) return false;
+		auto next = it->second.Owner.lock();
+		if (!next || !next->IsLoaded() || !SceneManager::SetActiveScene(*next)) return false;
+		SettlePreview();
+		m_AnimationPreview.Reset();
+		OtherScene saved;
+		saved.Owner = SceneManager::GetLoadedScene(m_Paths.SceneName);
+		saved.Selection = SelectionIds(saved.Primary);
+		const auto swapState = [this](OtherScene& state) {
+			std::swap(state.Path, m_Paths.ScenePath);
+			std::swap(state.Stamp, m_SceneStamp);
+			std::swap(state.KeepLocal, m_KeepLocalScene);
+			std::swap(state.Dirty, m_Dirty);
+			std::swap(state.History, m_History);
+			std::swap(state.Camera2D, m_EditorView2D);
+			std::swap(state.Camera3D, m_EditorView3D);
+			std::swap(state.RecoveryFile, m_RecoveryFile);
+			std::swap(state.RecoveryStamp, m_RecoveryStamp);
+			std::swap(state.RecoverySession, m_RecoverySession);
 		};
-		update(m_Paths.ScenePath, m_Paths.SceneName);
-		if (m_Prefab) update(m_Prefab->Path, m_Prefab->Name);
+		for (auto view : { m_EditorView2D, m_EditorView3D })
+			if (view.IsValid() && m_EditedScene->IsValid(view.Camera)) m_EditedScene->GetRegistry().get_or_emplace<DisabledTag>(view.Camera);
+		if (m_GameView.IsValid()) CameraTextures::Release(*m_GameView.Owner, m_GameView.Camera, m_GameView.Is3D);
+		m_GameView = {};
+		swapState(saved);
+		m_Others.emplace(m_Paths.SceneName, std::move(saved));
+		swapState(it->second);
+		m_Dirty |= next->IsDirty();
+		m_Paths.SceneName = next->GetName();
+		m_EditedScene = next.get();
+		m_Selection = entt::null;
+		m_SelectedEntities.clear();
+		m_SelectedAsset.clear();
+		m_SelectedAssetCount = 0;
+		m_SceneSelected = false;
+		EnsureViewCameras();
+		if (!m_EditorView3D.IsValid()) CreateEditorCamera();
+		if (m_View2D && !CreateEditorCamera2D()) m_View2D = false;
+		ApplyEditorViewMode();
+		ResolveAfterRebuild(it->second.Selection, it->second.Primary);
+		m_Others.erase(it);
+		UseAssetHistory(false);
+		++m_SceneRevision;
+		++m_HistoryRevision;
+		return true;
+	}
+
+	void EditorContext::ReleaseOther(OtherScene& state) {
+		if (auto scene = state.Owner.lock()) {
+			for (auto view : { state.Camera2D, state.Camera3D })
+				if (view.IsValid()) CameraTextures::Release(*scene, view.Camera, view.Is3D);
+		}
+		std::error_code ec;
+		if (!state.RecoveryFile.empty() && FileStamp::Read(state.RecoveryFile) == state.RecoveryStamp)
+			std::filesystem::remove(Path::FromUtf8(state.RecoveryFile), ec);
+	}
+
+	bool EditorContext::RemoveScene(std::string name, std::string& error) {
+		if (m_Playing || m_Prefab || m_Others.empty()) { error = "Keep at least one project scene open in Edit mode."; return false; }
+		if (name == m_Paths.SceneName && !ActivateScene(m_Others.begin()->first)) { error = "Could not switch scenes."; return false; }
+		auto it = m_Others.find(name);
+		if (it == m_Others.end()) { error = "Unknown scene " + name; return false; }
+		if (m_GameView.Owner && m_GameView.Owner->GetName() == name) {
+			CameraTextures::Release(*m_GameView.Owner, m_GameView.Camera, m_GameView.Is3D);
+			m_GameView = {};
+		}
+		SceneManager::UnloadScene(name);
+		if (SceneManager::IsSceneLoaded(name)) { error = "Could not unload " + name; return false; }
+		ReleaseOther(it->second);
+		m_Others.erase(it);
+		++m_SceneRevision;
+		++m_HistoryRevision;
+		return true;
+	}
+
+	bool EditorContext::MoveEntities(Scene& from, Scene& to, const std::vector<EntityHandle>& roots, EntityHandle parent, int index) {
+		if (m_Playing || m_Prefab || &from == &to || roots.empty() || SceneHistory(from).NeedsRecovery() || SceneHistory(to).NeedsRecovery()) return false;
+		SettlePreview();
+		std::vector<EntityHandle> moved;
+		auto command = SceneTransferCommand::Move(SceneManager::GetLoadedScene(from.GetName()).lock(),
+			SceneManager::GetLoadedScene(to.GetName()).lock(), roots, parent, moved, index);
+		if (!command) return false;
+		SceneHistory(from).PushLinked(SceneHistory(to), std::move(command));
+		BridgeChanged(from);
+		BridgeChanged(to);
+		ActivateScene(to.GetName());
+		SetSelection(moved, moved.back());
+		return true;
+	}
+
+	bool EditorContext::HasUnsavedScenes() const {
+		if (m_Prefab ? m_Prefab->SceneDirty : m_Dirty) return true;
+		for (const auto& [name, state] : m_Others)
+			if (auto scene = state.Owner.lock(); scene && (state.Dirty || scene->IsDirty())) return true;
+		return false;
+	}
+
+	bool EditorContext::SaveAll(std::string* error, std::vector<std::string>* saved) {
+		if (m_Playing) { if (error) *error = "Stop Play mode before saving."; return false; }
+		SettlePreview();
+		// Check both sides of transfers before writing either scene.
+		const bool dirty = m_Prefab ? m_Prefab->SceneDirty : m_Dirty;
+		const auto& history = m_Prefab ? m_Prefab->SceneHistory : m_History;
+		if (dirty && (history.NeedsRecovery() || FileStamp::Read(m_Paths.ScenePath) != m_SceneStamp)) {
+			if (error) *error = "Resolve changes to " + m_Paths.SceneName + " before saving.";
+			return false;
+		}
+		for (const auto& [name, state] : m_Others) {
+			auto scene = state.Owner.lock();
+			if (scene && !state.Dirty && !scene->IsDirty()) continue;
+			if (!scene || state.History.NeedsRecovery() || FileStamp::Read(state.Path) != state.Stamp) {
+				if (error) *error = "Activate " + name + " and resolve its changes before saving.";
+				return false;
+			}
+		}
+		for (auto& [name, state] : m_Others) {
+			auto scene = state.Owner.lock();
+			if (!scene || !(state.Dirty || scene->IsDirty())) continue;
+			if (!SceneSerializer::SaveToFile(*scene, state.Path, false)) {
+				if (error) *error = "Could not save " + name + ". Activate it to check for conflicts.";
+				return false;
+			}
+			state.Stamp = FileStamp::Read(state.Path);
+			state.Dirty = state.KeepLocal = false;
+			std::error_code ec;
+			if (!state.RecoveryFile.empty() && FileStamp::Read(state.RecoveryFile) == state.RecoveryStamp)
+				std::filesystem::remove(Path::FromUtf8(state.RecoveryFile), ec);
+			state.RecoveryFile.clear();
+			if (saved) saved->push_back(name);
+		}
+		std::string reason;
+		if (dirty && !SaveCurrent(reason)) { if (error) *error = reason; return false; }
+		if (dirty && saved) saved->push_back(m_Paths.SceneName);
+		NotifySceneChanged();
+		return true;
+	}
+
+	bool EditorContext::PrepareAssetConversion(std::string& error) {
+		auto current = [](const std::string& path, FileStamp stamp) {
+			return FileStamp::Read(path) == stamp && !KnownFileStamps::HasChangedOnDisk(path);
+		};
+		if (!current(m_Paths.ScenePath, m_SceneStamp) || (m_Prefab && !current(m_Prefab->Path, m_Prefab->Stamp))
+			|| std::any_of(m_Others.begin(), m_Others.end(), [&](const auto& pair) { return !current(pair.second.Path, pair.second.Stamp); })) {
+			error = "Resolve external changes to open scenes and prefabs before converting assets.";
+			return false;
+		}
+		if (m_Prefab && (m_Dirty || m_EditedScene->IsDirty()) && !SaveScene(&error)) return false;
+		return SaveAll(&error);
+	}
+
+	void EditorContext::FinishAssetConversion() {
+		// ConvertFileFormat records its own writes but leaves outstanding external changes visible.
+		auto refresh = [](const std::string& path, FileStamp& stamp) {
+			auto after = FileStamp::Read(path);
+			if (after.Exists && !KnownFileStamps::HasChangedOnDisk(path)) stamp = after;
+		};
+		refresh(m_Paths.ScenePath, m_SceneStamp);
+		if (m_Prefab) refresh(m_Prefab->Path, m_Prefab->Stamp);
+		for (auto& [name, other] : m_Others) refresh(other.Path, other.Stamp);
+		NotifySceneChanged();
+	}
+
+	bool EditorContext::CanMoveScene(const std::string& from, const std::string& to) const {
+		if (m_Playing) return false;
+		const auto oldName = Path::ToUtf8(Path::FromUtf8(from).stem());
+		const auto newName = Path::ToUtf8(Path::FromUtf8(to).stem());
+		if (!ProjectInternal::IsValidSceneName(newName) || newName == k_UISceneName) return false;
+		if (oldName == m_Paths.SceneName && FileStamp::Read(from) != m_SceneStamp) return false;
+		auto it = m_Others.find(oldName);
+		if (it != m_Others.end() && FileStamp::Read(from) != it->second.Stamp) return false;
+		return SceneManager::RetargetSceneFile(oldName, newName, to, true);
+	}
+
+	void EditorContext::AssetMoved(const std::string& from, const std::string& to) {
+		const auto source = Path::FromUtf8(from), target = Path::FromUtf8(to);
+		if (source.extension() == ".scene") {
+			const auto oldName = Path::ToUtf8(source.stem()), newName = Path::ToUtf8(target.stem());
+			if (!SceneManager::RetargetSceneFile(oldName, newName, to))
+				throw std::runtime_error("Could not update the definition for " + oldName);
+			KnownFileStamps::Forget(from);
+			KnownFileStamps::Record(to);
+			auto movePose = [&](const std::string& path) {
+				auto pose = m_ViewPoses.extract(path);
+				if (pose) m_ViewPoses.insert_or_assign(to, std::move(pose.mapped()));
+			};
+			if (oldName == m_Paths.SceneName) {
+				movePose(m_Paths.ScenePath);
+				m_Paths.ScenePath = to;
+				m_Paths.SceneName = newName;
+				m_SceneStamp = FileStamp::Read(to);
+				SceneHistory(*GetProjectScene()).BindScene(SceneManager::GetLoadedScene(newName).lock());
+				ClearRecovery();
+			} else if (auto node = m_Others.extract(oldName); node) {
+				auto& state = node.mapped();
+				movePose(state.Path);
+				state.Path = to;
+				state.Stamp = FileStamp::Read(to);
+				state.History.BindScene(state.Owner.lock());
+				std::error_code ec;
+				if (!state.RecoveryFile.empty() && FileStamp::Read(state.RecoveryFile) == state.RecoveryStamp)
+					std::filesystem::remove(Path::FromUtf8(state.RecoveryFile), ec);
+				state.RecoveryFile.clear();
+				node.key() = newName;
+				m_Others.insert(std::move(node));
+			} else movePose(from);
+			++m_SceneRevision;
+			++m_HistoryRevision;
+		}
+		auto update = [&](std::string& path) {
+			if (path.empty()) return;
+			const auto relative = Path::FromUtf8(path).lexically_relative(source);
+			if (relative.empty() || *relative.begin() == "..") return;
+			path = Path::ToUtf8(relative == "." ? target : target / relative);
+		};
+		update(m_SelectedAsset);
+		if (m_Prefab) {
+			const auto previous = m_Prefab->Path;
+			update(m_Prefab->Path);
+			if (previous != m_Prefab->Path) {
+				auto pose = m_ViewPoses.extract(previous);
+				if (pose) m_ViewPoses.insert_or_assign(m_Prefab->Path, std::move(pose.mapped()));
+				m_Prefab->Name = Path::ToUtf8(Path::FromUtf8(m_Prefab->Path).stem());
+				++m_SceneRevision;
+			}
+		}
 	}
 
 	Scene* EditorContext::GetProjectScene() const { return m_Prefab ? m_Prefab->ProjectScene : m_EditedScene; }
@@ -579,7 +1068,9 @@ namespace Funke::UIEditor {
 		edit->Path = path;
 		edit->Name = Path::ToUtf8(Path::FromUtf8(path).stem());
 		edit->Stamp = FileStamp::Read(path);
-		const auto root = LoadPrefabSourceIntoDetachedScene(path, "##UIEditorPrefabMode", "UIEditor", edit->Source);
+		std::unique_ptr<Scene> source;
+		const auto root = LoadPrefabSourceIntoDetachedScene(path, "##UIEditorPrefabMode", "UIEditor", source);
+		edit->Source = std::move(source);
 		if (root != entt::null && edit->Source) edit->RootId = edit->Source->GetEntityPersistentID(root);
 		if (!edit->RootId) {
 			error = "Could not load prefab " + path;
@@ -641,6 +1132,88 @@ namespace Funke::UIEditor {
 		++m_HistoryRevision;
 	}
 
+	std::optional<EditorContext::DiskChange> EditorContext::NextSceneChange() const {
+		if (m_Prefab) return {};
+		auto changed = [&](const std::string& name, const std::string& path, FileStamp before, bool dirty) -> std::optional<DiskChange> {
+			const auto stamp = FileStamp::Read(path);
+			if (path.empty() || stamp == before) return {};
+			const auto rejected = m_RejectedFiles.find(path);
+			if (rejected != m_RejectedFiles.end() && rejected->second == stamp) return {};
+			return DiskChange{ name, path, stamp, dirty };
+		};
+		if (auto current = changed(m_Paths.SceneName, m_Paths.ScenePath, m_SceneStamp, m_Dirty || m_EditedScene->IsDirty())) return current;
+		for (const auto& [name, state] : m_Others)
+			if (auto owner = state.Owner.lock())
+				if (auto next = changed(name, state.Path, state.Stamp, state.Dirty || owner->IsDirty())) return next;
+		return {};
+	}
+
+	bool EditorContext::IsCurrentChange(const DiskChange& change) const {
+		if (m_Playing || m_Prefab || FileStamp::Read(change.Path) != change.Stamp) return false;
+		if (change.Name == m_Paths.SceneName) return m_Paths.ScenePath == change.Path && m_SceneStamp != change.Stamp;
+		auto it = m_Others.find(change.Name);
+		return it != m_Others.end() && it->second.Path == change.Path && it->second.Stamp != change.Stamp;
+	}
+
+	void EditorContext::KeepSceneLocal(const DiskChange& change) {
+		if (!IsCurrentChange(change)) return;
+		if (change.Name == m_Paths.SceneName) KeepLocal(change.Stamp);
+		else {
+			auto& state = m_Others.at(change.Name);
+			state.Stamp = change.Stamp;
+			state.KeepLocal = state.Dirty = true;
+			if (auto scene = state.Owner.lock()) scene->MarkDirty();
+			++m_SceneRevision;
+		}
+	}
+
+	bool EditorContext::ChangedOnDisk() const {
+		return !EditPath().empty() && FileStamp::Read(EditPath()) != (m_Prefab ? m_Prefab->Stamp : m_SceneStamp);
+	}
+
+	void EditorContext::KeepLocal(FileStamp stamp) {
+		(m_Prefab ? m_Prefab->Stamp : m_SceneStamp) = stamp;
+		(m_Prefab ? m_Prefab->KeepLocal : m_KeepLocalScene) = true;
+		MarkSceneChanged();
+	}
+
+	bool EditorContext::AutoSavePaused() const {
+		if (m_Prefab) return m_Prefab->KeepLocal;
+		if (m_KeepLocalScene) return true;
+		for (const auto& [name, state] : m_Others) if (state.KeepLocal) return true;
+		return false;
+	}
+
+	void EditorContext::RefreshExternalPrefabs() {
+		// Overrides are relative to the version the instances were created from, even across several disk writes.
+		for (auto& change : SceneSerializer::TakeExternallyChangedPrefabs())
+			m_PendingPrefabs.try_emplace(change.Path, PendingPrefab{ std::move(change.PreviousRoot) });
+		for (auto it = m_PendingPrefabs.begin(); it != m_PendingPrefabs.end();) {
+			const auto& path = it->first;
+			auto& pending = it->second;
+			const auto stamp = FileStamp::Read(path);
+			if (!stamp.Exists || !pending.Baseline) { it = m_PendingPrefabs.erase(it); continue; }
+			if (pending.FailedStamp == stamp) { ++it; continue; }
+
+			SettlePreview();
+			uint64_t primary = 0;
+			const auto selection = SelectionIds(primary);
+			size_t count = 0;
+			const bool refreshed = RefreshPrefabInstancesFromDisk(path, *pending.Baseline, "PrefabSync", &count);
+			if (!refreshed || count) {
+				PrefabInstancesRefreshed(count);
+				if (!m_Prefab) ResolveAfterRebuild(selection, primary);
+			}
+			if (!refreshed) {
+				pending.FailedStamp = stamp;
+				++it;
+				continue;
+			}
+			if (count) FNK_CORE_INFO_TAG("PrefabSync", "Refreshed {} instance(s) of '{}' after an external change", count, path);
+			it = m_PendingPrefabs.erase(it);
+		}
+	}
+
 	void EditorContext::PrefabInstancesRefreshed(size_t count) {
 		if (count) {
 			if (m_Prefab) m_Prefab->SceneDirty = true;
@@ -651,13 +1224,74 @@ namespace Funke::UIEditor {
 		NotifySceneChanged();
 	}
 
+	bool EditorContext::OwnsRecovery(const std::string& path) const {
+		return !path.empty() && path == m_RecoveryFile && FileStamp::Read(path) == m_RecoveryStamp;
+	}
+
+	void EditorContext::ClearRecovery() {
+		m_RecoveryClock = 0;
+		m_RecoverySession = 0;
+		std::error_code ec;
+		if (OwnsRecovery(m_RecoveryFile)) std::filesystem::remove(Path::FromUtf8(m_RecoveryFile), ec);
+		m_RecoveryFile.clear();
+	}
+
+	SceneRecovery::SnapshotResult EditorContext::SnapshotRecovery(bool crashing) {
+		constexpr auto store = SceneRecovery::Store::UIEditor;
+		Scene* scene = GetProjectScene();
+		const bool dirty = m_Prefab ? m_Prefab->SceneDirty : m_Dirty;
+		const bool writable = scene && ProjectInternal::IsValidSceneName(scene->GetName());
+		if (!m_RecoverySession || !OwnsRecovery(m_RecoveryFile)) m_RecoverySession = uint64_t(UUID());
+		if (crashing) {
+			// Shutdown releases the scene even if the last write fails.
+			m_RecoveryFile.clear();
+			m_AnimationPreview.EndFrame();
+		}
+		auto result = SceneRecovery::SnapshotDirtyScenes(store,
+			writable && dirty && !m_Playing && !NeedsHistoryRecovery() ? scene : nullptr, m_RecoverySession);
+		if (!crashing && !result.Saved.empty()) {
+			m_RecoveryFile = Path::ToUtf8(result.EditedCopy);
+			m_RecoveryStamp = FileStamp::Read(m_RecoveryFile);
+		}
+		for (auto& [name, state] : m_Others) {
+			auto other = state.Owner.lock();
+			if (crashing) state.RecoveryFile.clear();
+			if (!other || m_Playing || !(state.Dirty || other->IsDirty()) || state.History.NeedsRecovery()) continue;
+			if (!state.RecoverySession) state.RecoverySession = uint64_t(UUID());
+			const auto snapshot = SceneRecovery::SnapshotDirtyScenes(store, other.get(), state.RecoverySession);
+			if (!snapshot.Saved.empty()) {
+				if (!crashing) {
+					state.RecoveryFile = Path::ToUtf8(snapshot.EditedCopy);
+					state.RecoveryStamp = FileStamp::Read(state.RecoveryFile);
+				}
+				result.Saved.push_back(name);
+				std::erase(result.OlderCopies, name);
+			} else if (snapshot.HasFailures()) {
+				result.Failed.push_back(name);
+				result.Error = snapshot.Error;
+			}
+		}
+		return result;
+	}
+
 	bool EditorContext::SaveForBuild(std::string& error) {
-		if (IsDirty() && !SaveScene(&error)) return false;
-		if (!m_Prefab || !m_Prefab->SceneDirty) return true;
+		if (m_Prefab && m_Dirty && !SaveScene(&error)) return false;
+		return SaveAll(&error);
+	}
+
+	bool EditorContext::SaveCurrent(std::string& error) {
+		if (!m_Prefab) return SaveScene(&error);
+		if (!m_Prefab->SceneDirty) return true;
+		if (FileStamp::Read(m_Paths.ScenePath) != m_SceneStamp) {
+			error = "Scene changed on disk. Return to the scene and resolve the conflict before building.";
+			return false;
+		}
 		if (!SceneSerializer::SaveToFile(*m_Prefab->ProjectScene, m_Paths.ScenePath, false)) {
 			error = "Could not save " + m_Paths.ScenePath;
 			return false;
 		}
+		ClearRecovery();
+		m_SceneStamp = FileStamp::Read(m_Paths.ScenePath);
 		m_Prefab->SceneDirty = false;
 		m_Prefab->ProjectScene->ClearDirty();
 		return true;
@@ -672,8 +1306,8 @@ namespace Funke::UIEditor {
 				if (error) *error = "All prefab entities must belong to the original root.";
 				return false;
 			}
-			if (FileStamp::Read(EditPath()) != m_Prefab->Stamp) {
-				if (error) *error = "Prefab changed on disk. Reopen it before saving.";
+			if (ChangedOnDisk()) {
+				if (error) *error = "Prefab changed on disk. Resolve the conflict before saving.";
 				return false;
 			}
 			size_t refreshed = 0;
@@ -684,6 +1318,7 @@ namespace Funke::UIEditor {
 				return false;
 			}
 			m_Prefab->Stamp = FileStamp::Read(EditPath());
+			m_Prefab->KeepLocal = false;
 			m_EditedScene->ClearDirty();
 			m_Dirty = false;
 			++m_SceneRevision;
@@ -691,9 +1326,16 @@ namespace Funke::UIEditor {
 		}
 		if (!m_EditedScene || m_Paths.ScenePath.empty()) { if (error) *error = "No scene file"; return false; }
 		if (m_Playing) { if (error) *error = "Stop Play mode before saving"; return false; }
+		if (ChangedOnDisk()) {
+			if (error) *error = "Scene changed on disk. Resolve the conflict before saving.";
+			return false;
+		}
 		SettlePreview();
 		const bool saved = SceneSerializer::SaveToFile(*m_EditedScene, m_Paths.ScenePath, false);
 		if (!saved) { if (error) *error = "The scene could not be written to " + m_Paths.ScenePath; return false; }
+		ClearRecovery();
+		m_SceneStamp = FileStamp::Read(m_Paths.ScenePath);
+		m_KeepLocalScene = false;
 		m_Dirty = false;
 		m_EditedScene->ClearDirty();
 		++m_SceneRevision;
@@ -810,6 +1452,15 @@ namespace Funke::UIEditor {
 		if (sceneEdit) {
 			ResolveAfterRebuild(selection, primary);
 			MarkSceneChanged();
+			if (label == "Move Entities Between Scenes" && primary && !m_Prefab && m_Selection == entt::null) {
+				for (auto* other : ProjectScenes()) {
+					EntityHandle handle = entt::null;
+					if (other != m_EditedScene && other->TryResolveEntityRef(primary, handle) && ActivateScene(other->GetName())) {
+						SelectByIds(selection, primary);
+						break;
+					}
+				}
+			}
 		} else NotifySceneChanged();
 		return label;
 	}
@@ -834,19 +1485,11 @@ namespace Funke::UIEditor {
 			return false;
 		}
 
-		// Only the edited scene belongs to the project. The other scene hosts the editor UI.
-		std::unordered_set<uint64_t> ids;
-		for (EntityHandle entity : m_EditedScene->GetRegistry().view<UUIDComponent>()) {
-			const auto id = m_EditedScene->GetEntityPersistentID(entity);
-			if (!id || !ids.insert(id).second) {
-				error = "The scene contains a missing or duplicate persistent entity ID";
-				return false;
-			}
-		}
+		if (!ValidateSceneIds(ProjectScenes(), &error)) return false;
 
 		const std::string previous = project->LastOpenedScene;
 		if (!m_Playing) {
-			if (IsDirty() && !SaveScene(&error)) return false;
+			if (!SaveAll(&error)) return false;
 			if (!std::filesystem::is_regular_file(Path::FromUtf8(m_Paths.ScenePath), ec)) {
 				error = "Scene file is missing: " + m_Paths.ScenePath;
 				return false;
@@ -874,35 +1517,53 @@ namespace Funke::UIEditor {
 		if (m_Prefab) { if (error) *error = "Close Prefab Mode before playing."; return false; }
 		if (m_Playing) return true;
 		if (!m_EditedScene) { if (error) *error = "No scene"; return false; }
-		Scene& scene = *m_EditedScene;
 		SettlePreview();
+		const auto scenes = ProjectScenes();
+		if (!ValidateSceneIds(scenes, error)) return false;
+		auto session = std::make_shared<PlaySession>();
+		try {
+			for (auto* scene : scenes) {
+				const auto& name = scene->GetName();
+				auto owner = SceneManager::GetLoadedScene(name).lock();
+				if (owner.get() != scene || scene->IsPersistent() || scene->IsLifecycleSuspended() || SceneHistory(*scene).NeedsRecovery())
+					throw std::runtime_error("Cannot snapshot " + name);
+				session->Live.push_back(owner);
+				auto& snapshot = session->Scenes.emplace_back();
+				snapshot.Name = name;
+				snapshot.Dirty = scene->IsDirty() || (scene == m_EditedScene ? m_Dirty : m_Others.at(name).Dirty);
+				snapshot.Content = SceneSerializer::SerializeScene(*scene);
+				for (auto handle : scene->GetRegistry().view<EditorHiddenTag>())
+					snapshot.Hidden.push_back(scene->GetEntityPersistentID(handle));
+				for (auto [handle, script] : scene->GetRegistry().view<ScriptComponent>().each())
+					if (!script.PendingFieldValues.empty())
+						snapshot.Fields.emplace(scene->GetEntityPersistentID(handle), script.PendingFieldValues);
+			}
+		} catch (const std::exception& e) {
+			if (error) *error = std::string("Could not capture the edit scenes. ") + e.what();
+			return false;
+		}
 		if (Preferences::Get().ResetRegisteredStateOnPlay && !ScriptEngine::ResetRegisteredPlayState()) {
 			if (error) *error = "Registered game state could not be reset";
 			return false;
 		}
-		try {
-			const std::vector<EntityHandle> roots = EditableRoots();
-			m_PlaySnapshot = std::make_unique<StructureEditRecorder>(scene, roots, "Play");
+		session->Selection = SelectionIds(session->Primary);
+		session->SceneSelected = m_SceneSelected;
+		for (const auto& owner : session->Live) {
+			SceneHistory(*owner).BindScene(owner);
+			owner->ClearDirty();
 		}
-		catch (const std::exception& e) {
-			if (error) *error = std::string("The scene could not be snapshot: ") + e.what();
-			m_PlaySnapshot.reset();
-			return false;
-		}
-		uint64_t primary = 0;
-		m_PlaySelection = SelectionIds(primary);
-		m_PlaySelection.push_back(primary);
-		// Edits while playing are thrown away with the play state, so they go to a history of their own.
+		m_Play = std::move(session);
 		m_EditHistory = std::move(m_History);
 		m_History = UndoStack();
-		m_PlayDirty = m_Dirty;
+		m_HistoryError.clear();
+		GameLocalization::SetPreviewLanguage({});
 		m_Playing = true;
 		m_Paused = false;
 		m_StepFrames = 0;
 		ApplicationEditorAccess::SetPlaymodePaused(false);
 		Application::SetIsPlaying(true);
 		ApplicationEditorAccess::MarkGameStart();
-		scene.StartManagedSceneSystemsForPlayMode();
+		for (auto* loaded : ProjectScenes()) loaded->StartManagedSceneSystemsForPlayMode();
 		if (const FunkeProject* project = ProjectManager::GetCurrentProject()) {
 			Time::SetFixedDeltaTime(project->GetFixedDeltaTimeSeconds());
 			ProjectManager::ApplyPhysicsDefaults();
@@ -910,64 +1571,192 @@ namespace Funke::UIEditor {
 #if FUNKE_WITH_PHYSICS2D
 		if (PhysicsSystem2D::IsInitialized()) PhysicsSystem2D::WakeAllBodies();
 #endif
-		auto& registry = scene.GetRegistry();
+		for (auto* loaded : ProjectScenes()) {
+			auto& registry = loaded->GetRegistry();
 #if FUNKE_WITH_AUDIO
-		for (auto [entity, audio] : registry.view<AudioSourceComponent>(entt::exclude<DisabledTag>).each()) audio.PlayOnAwakeIfEnabled();
+			for (auto [entity, audio] : registry.view<AudioSourceComponent>(entt::exclude<DisabledTag>).each()) audio.PlayOnAwakeIfEnabled();
 #endif
-		for (auto [entity, particles] : registry.view<ParticleSystem3DComponent>(entt::exclude<DisabledTag>).each()) particles.PlayOnAwakeIfEnabled();
+			for (auto [entity, particles] : registry.view<ParticleSystem3DComponent>(entt::exclude<DisabledTag>).each()) particles.PlayOnAwakeIfEnabled();
+		}
 		++m_PlayRevision;
 		++m_HistoryRevision;
 		return true;
 	}
 
+	bool EditorContext::RefreshPlayScenes() {
+		if (!m_Playing || !m_Play) return false;
+		std::vector<std::shared_ptr<Scene>> live;
+		for (auto& weak : SceneManager::GetLoadedScenes())
+			if (auto scene = weak.lock(); scene && scene.get() != m_UIScene && scene->IsLoaded())
+				live.push_back(std::move(scene));
+		auto* active = SceneManager::GetActiveScene();
+		if (!active || active == m_UIScene) active = live.empty() ? nullptr : live.front().get();
+		if (!active) return false; // Keep the last (now empty) owner alive until Stop or the next load.
+		if (active == m_EditedScene && live == m_Play->Live) return false;
+		SettlePreview();
+		m_AnimationPreview.Reset();
+		if (m_GameView.IsValid()) CameraTextures::Release(*m_GameView.Owner, m_GameView.Camera, m_GameView.Is3D);
+		m_GameView = {};
+		if (active != m_EditedScene) {
+			for (auto view : { m_EditorView2D, m_EditorView3D }) {
+				if (!view.IsValid()) continue;
+				CameraTextures::Release(*view.Owner, view.Camera, view.Is3D);
+				if (view.Owner->IsValid(view.Camera) && view.Owner->GetEntityOrigin(view.Camera) == EntityOrigin::Runtime)
+					view.Owner->DestroyEntity(view.Camera);
+			}
+			m_EditorView2D = m_EditorView3D = {};
+			m_EditedScene = active;
+			Select(entt::null);
+			auto it = m_Others.find(active->GetName());
+			if (it != m_Others.end() && it->second.Owner.lock().get() == active) {
+				m_EditorView2D = std::exchange(it->second.Camera2D, {});
+				m_EditorView3D = std::exchange(it->second.Camera3D, {});
+			}
+			EnsureViewCameras();
+			if (!m_EditorView3D.IsValid()) CreateEditorCamera();
+			if (m_View2D && !CreateEditorCamera2D()) m_View2D = false;
+			ApplyEditorViewMode();
+		}
+		m_Play->Live = std::move(live);
+		SceneManager::MoveLoadedScene(k_UISceneName, SceneManager::GetLoadedSceneCount() - 1);
+		AcquireGameCamera();
+		++m_SceneRevision;
+		return true;
+	}
+
 	void EditorContext::StopPlay() {
-		if (!m_Playing) return;
+		if (!m_Playing || !m_Play) return;
+		m_HistoryError.clear();
 		if (!ScriptEngine::PrepareResourceRelease(true)) {
-			FNK_CORE_WARN_TAG("UIEditor", "Stop deferred while script jobs are running");
+			m_HistoryError = "Scripts are still busy. Try stopping Play again.";
 			return;
 		}
 		struct ResumeScriptScope {
 			~ResumeScriptScope() { ScriptEngine::ResumeResourceScope(true); }
 		} resume;
-		m_EditedScene->ResetManagedSceneSystemsForReload();
-		for (auto* host : ScriptHosts::All()) host->TeardownScene(*m_EditedScene);
+		SettlePreview();
+		m_AnimationPreview.Reset();
+		std::vector<std::shared_ptr<Scene>> live, staged;
+		for (const auto& weak : SceneManager::GetLoadedScenes())
+			if (auto scene = weak.lock(); scene && scene.get() != m_UIScene) live.push_back(std::move(scene));
+		auto* previous = SceneManager::GetActiveScene();
+		Application::SetIsPlaying(false);
+		auto abort = [&](std::string reason) {
+			for (const auto& replacement : staged)
+				SceneManager::ReleaseLoadedSceneInstance(replacement, false, false);
+			Application::SetIsPlaying(true);
+			for (const auto& scene : live) {
+				if (!scene->IsLifecycleSuspended()) continue;
+				if (!SceneManager::RollbackLoadedSceneRecovery(scene) || !SceneManager::ActivateSuspendedScene(scene)
+					|| !SceneManager::CommitSuspendedSceneActivation(scene)) reason += " Could not resume " + scene->GetName();
+			}
+			if (previous && previous->IsLoaded()) SceneManager::SetActiveScene(*previous);
+			m_HistoryError = std::move(reason);
+			FNK_CORE_ERROR_TAG("PlayMode", "{}", m_HistoryError);
+		};
+		// Suspended copies do not run lifecycle code while live instances still own the same IDs.
+		std::shared_ptr<Scene> active;
+		try {
+			std::vector<Scene*> restored;
+			for (const auto& snapshot : m_Play->Scenes) {
+				auto result = SceneManager::StageSceneSnapshot(snapshot.Name, snapshot.Content);
+				auto scene = result.LoadedScene.lock();
+				if (!result || !scene) { abort("Cannot restore " + snapshot.Name + ". " + result.Message); return; }
+				staged.push_back(scene);
+				if (scene->GetName() != snapshot.Name) { abort("Unexpected scene name in Play snapshot."); return; }
+				restored.push_back(scene.get());
+				if (snapshot.Name == m_Paths.SceneName) active = scene;
+				for (const auto& [id, fields] : snapshot.Fields) {
+					EntityHandle handle;
+					if (scene->TryResolveEntityRef(id, handle))
+						if (auto* script = scene->GetRegistry().try_get<ScriptComponent>(handle))
+							for (const auto& [key, value] : fields) script->PendingFieldValues[key] = value;
+				}
+				for (auto id : snapshot.Hidden) {
+					EntityHandle handle;
+					if (scene->TryResolveEntityRef(id, handle)) scene->GetRegistry().get_or_emplace<EditorHiddenTag>(handle);
+				}
+			}
+			std::string error;
+			if (!active || !ValidateSceneIds(restored, &error)) { abort(active ? error : "Missing active edit scene."); return; }
+		} catch (const std::exception& e) { abort(e.what()); return; }
+
+		Application::SetIsPlaying(true);
+		for (const auto& scene : live)
+			if (!SceneManager::SuspendLoadedSceneForRelease(scene)) { abort("Could not suspend " + scene->GetName()); return; }
+
+		// From here on keep the restored content for inspection even if a lifecycle callback fails.
 		m_Playing = m_Paused = false;
 		m_StepFrames = 0;
 		ApplicationEditorAccess::SetPlaymodePaused(false);
 		Application::SetIsPlaying(false);
-		if (auto* video = m_EditedScene->GetSystem<VideoPlayerSystem>()) video->StopAll(*m_EditedScene);
+		SceneManager::CancelPendingSceneLoads();
+		for (auto view : { m_EditorView2D, m_EditorView3D, m_GameView })
+			if (view.IsValid()) CameraTextures::Release(*view.Owner, view.Camera, view.Is3D);
+		m_GameView = m_EditorView2D = m_EditorView3D = {};
+		for (auto& [name, other] : m_Others) {
+			if (auto scene = other.Owner.lock()) {
+				for (auto view : { other.Camera2D, other.Camera3D })
+					if (view.IsValid()) CameraTextures::Release(*scene, view.Camera, view.Is3D);
+			}
+			other.Camera2D = other.Camera3D = {};
+		}
+		for (const auto& scene : live)
+			if (!SceneManager::ReleaseLoadedSceneInstance(scene, false, false) && scene->IsLoaded())
+				m_HistoryError = "Could not release " + scene->GetName();
+		m_EditedScene = active.get();
+		m_PausedAudio.clear();
 		VideoPlayers::CloseAll();
 #if FUNKE_WITH_AUDIO
 		AudioStreams::CloseAll();
-		for (auto [entity, audio] : m_EditedScene->GetRegistry().view<AudioSourceComponent>().each()) audio.Stop();
 #endif
-		// The recorder compares the roots now with the ones at Play; undoing that difference restores the scene.
-		m_HistoryError.clear();
-		std::unique_ptr<EditCommand> restore;
 		try {
-			restore = m_PlaySnapshot->Finish(*m_EditedScene, EditableRoots());
-			if (restore) restore->Undo(*m_EditedScene);
-			m_History = std::move(m_EditHistory);
-			m_Dirty = m_PlayDirty;
-			if (!m_Dirty) m_EditedScene->ClearDirty();
+			ScriptEngine::OnPlayModeExited();
+			Time::SetTimeScale(1.f);
+			if (const auto* project = ProjectManager::GetCurrentProject()) {
+				Time::SetFixedDeltaTime(project->GetFixedDeltaTimeSeconds());
+				ProjectManager::ApplyPhysicsDefaults();
+				RenderSettings::Apply(project->Graphics);
+			}
+		} catch (const std::exception& e) { m_HistoryError = e.what(); }
+		SceneManager::MoveLoadedScene(k_UISceneName, SceneManager::GetLoadedSceneCount() - 1);
+		for (const auto& scene : staged) {
+			if (!m_HistoryError.empty()) break;
+			if (!SceneManager::ActivateSuspendedScene(scene, false)) m_HistoryError = "Could not activate " + scene->GetName();
 		}
-		catch (const std::exception& e) {
-			// A failed Stop can leave play-time entities in the scene. Only the snapshot can restore edit mode.
-			m_History = UndoStack();
-			m_HistoryError = restore ? "Play snapshot restore failed. Fix the issue in the Log and use Undo to retry."
-				: "Play snapshot unavailable. Reload the scene from disk.";
-			m_History.RequireRecovery(std::move(restore), m_HistoryError);
-			m_Dirty = true;
-			FNK_CORE_ERROR_TAG("UIEditor", "Stop could not restore the scene from its Play snapshot: {}", e.what());
+		if (m_HistoryError.empty() && !SceneManager::SetActiveScene(*active)) m_HistoryError = "Could not restore the active scene.";
+		if (!m_HistoryError.empty()) {
+			for (auto it = staged.rbegin(); it != staged.rend(); ++it)
+				if (!(*it)->IsLifecycleSuspended()) SceneManager::ResuspendSceneForRecovery(*it);
+			SceneManager::SetActiveSuspendedSceneForRecovery(active);
+		} else {
+			for (const auto& scene : staged)
+				if (!SceneManager::CommitSuspendedSceneActivation(scene)) m_HistoryError = "Could not commit " + scene->GetName();
 		}
-		m_PlaySnapshot.reset();
-		m_EditHistory = UndoStack();
-		if (m_EditedScene) {
-			const uint64_t primary = m_PlaySelection.empty() ? 0 : m_PlaySelection.back();
-			if (!m_PlaySelection.empty()) m_PlaySelection.pop_back();
-			ResolveAfterRebuild(m_PlaySelection, primary);
+		m_History = std::move(m_EditHistory);
+		for (size_t i = 0; i < staged.size(); ++i) {
+			const auto& scene = staged[i];
+			const auto& snapshot = m_Play->Scenes[i];
+			if (scene == active) m_Dirty = snapshot.Dirty;
+			else {
+				auto& state = m_Others.at(snapshot.Name);
+				state.Owner = scene;
+				state.Dirty = snapshot.Dirty;
+			}
+			auto& history = SceneHistory(*scene);
+			history.BindScene(scene);
+			if (!m_HistoryError.empty()) history.RequireRecovery({}, m_HistoryError + ". Reload the scene before editing.");
+			if (snapshot.Dirty) scene->MarkDirty();
+			else scene->ClearDirty();
 		}
-		m_PlaySelection.clear();
+		AcquireGameCamera();
+		CreateEditorCamera();
+		if (m_View2D && !CreateEditorCamera2D()) m_View2D = false;
+		ApplyEditorViewMode();
+		Select(entt::null);
+		ResolveAfterRebuild(m_Play->Selection, m_Play->Primary);
+		if (m_Play->SceneSelected) SelectScene();
+		m_Play.reset();
 		++m_SceneRevision;
 		++m_PlayRevision;
 		++m_HistoryRevision;
@@ -975,6 +1764,25 @@ namespace Funke::UIEditor {
 
 	void EditorContext::SetPaused(bool paused) {
 		if (!m_Playing) return;
+#if FUNKE_WITH_AUDIO
+		if (paused && !m_Paused) {
+			for (auto* scene : ProjectScenes()) {
+				for (auto [entity, audio] : scene->GetRegistry().view<AudioSourceComponent>().each()) {
+					if (!audio.IsPlaying()) continue;
+					audio.Pause();
+					m_PausedAudio.emplace_back(SceneManager::GetLoadedScene(scene->GetName()), entity);
+				}
+			}
+		} else if (!paused) {
+			for (const auto& [owner, entity] : m_PausedAudio) {
+				if (auto scene = owner.lock(); scene && scene->IsValid(entity)) {
+					auto* audio = scene->GetRegistry().try_get<AudioSourceComponent>(entity);
+					if (audio && audio->IsPaused()) audio->Resume();
+				}
+			}
+			m_PausedAudio.clear();
+		}
+#endif
 		m_Paused = paused;
 		m_StepFrames = 0;
 		ApplicationEditorAccess::SetPlaymodePaused(paused);
@@ -983,7 +1791,7 @@ namespace Funke::UIEditor {
 
 	void EditorContext::Step() {
 		if (!m_Playing) return;
-		m_Paused = true;
+		SetPaused(true);
 		// Unpaused for exactly one engine frame: the scenes update after the layers, and Tick pauses again next frame.
 		ApplicationEditorAccess::SetPlaymodePaused(false);
 		m_StepFrames = 1;
@@ -991,21 +1799,32 @@ namespace Funke::UIEditor {
 	}
 
 	float EditorContext::GameViewAspect() const {
+		if (SurfaceWidth > 0 && SurfaceHeight > 0) return float(SurfaceWidth) / SurfaceHeight;
 		if (m_GameViewAspect > 0) return m_GameViewAspect;
 		const auto* window = Application::GetWindow();
 		return window && window->GetHeight() > 0 ? float(window->GetWidth()) / window->GetHeight() : 16.f / 9;
 	}
 
+	UI::Document* EditorContext::GetDocument() const {
+		return PanelInput::Document ? PanelInput::Document : m_Document;
+	}
+
 	float EditorContext::GetUIScale() const {
-		return m_Document ? UI::GetScale(*m_Document) : 1.0f;
+		return GetDocument() ? UI::GetScale(*GetDocument()) : 1.0f;
 	}
 
 	void EditorContext::Tick(float unscaledDelta) {
 		++m_Frame;
+		// Before BeginFrame temporarily poses animated entities for the viewport.
+		if (!m_Playing && HasUnsavedScenes() && (m_RecoveryClock += unscaledDelta) >= 30.f) {
+			m_RecoveryClock = 0;
+			const auto snapshot = SnapshotRecovery();
+			if (snapshot.HasFailures()) FNK_CORE_ERROR_TAG("SceneRecovery", "{}", snapshot.Error);
+		}
 		if (m_StepFrames > 0 && --m_StepFrames == 0) ApplicationEditorAccess::SetPlaymodePaused(true);
 		if (m_EditedScene) {
 			// Creation, deletion, disabling and Play-mode scripts can all change the main camera.
-			EnsureViewCameras();
+			if (!m_Playing || m_EditedScene->IsLoaded()) EnsureViewCameras();
 			const size_t before = m_SelectedEntities.size();
 			std::erase_if(m_SelectedEntities, [this](EntityHandle e) { return !m_EditedScene->IsValid(e); });
 			if (m_SelectedEntities.size() != before) ++m_SelectionRevision;

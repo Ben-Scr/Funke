@@ -1,7 +1,6 @@
 #include <doctest/doctest.h>
 #include "Editor/AnimationPreview.hpp"
 #include "Gui/AnimationKeySelection.hpp"
-#include "Gui/AnimatorTransitionPairs.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/AnimatorRuntime.hpp"
 #include "Components/General/AnimatorComponent.hpp"
@@ -188,27 +187,4 @@ TEST_CASE("Animation drags remap numeric and discrete keys and clear only merged
 	CHECK(discrete[0].Value == "b");
 	CHECK(discrete[1].Value == "c");
 	CHECK(merged.size() == 1);
-}
-
-TEST_CASE("Animator arrow pairs follow edits that keep the same transition count") {
-	AnimatorTransitionPairs pairs;
-	std::vector<AnimatorTransition> transitions(4);
-	transitions[0].From = AnimatorTransition::k_AnyState;
-	transitions[0].To = 1;
-	transitions[1].From = 0;
-	transitions[1].To = 1;
-	transitions[2] = transitions[1];
-	transitions[3].From = 1;
-	transitions[3].To = 0;
-	pairs.Update(transitions);
-	pairs.Update(transitions);
-	CHECK_FALSE(pairs.HasReverse(0));
-	CHECK(pairs.HasReverse(1));
-	CHECK(pairs.HasReverse(2));
-	CHECK(pairs.HasReverse(3));
-	transitions[3].To = 2;
-	pairs.Update(transitions);
-	CHECK_FALSE(pairs.HasReverse(1));
-	CHECK_FALSE(pairs.HasReverse(2));
-	CHECK_FALSE(pairs.HasReverse(3));
 }

@@ -64,6 +64,11 @@ namespace Funke {
 	}
 
 	uint64_t SceneManager::LoadSceneAsync(const std::string& name, bool additive, SceneLoadCompletion completion) {
+		return LoadSceneAsyncChecked(name, additive, {}, std::move(completion));
+	}
+
+	uint64_t SceneManager::LoadSceneAsyncChecked(const std::string& name, bool additive,
+		std::function<void(Scene&)> check, SceneLoadCompletion completion) {
 		if (!Application::IsMainThread()) return 0;
 		SceneManager* manager = TryGet();
 		if (!manager || !manager->m_IsInitialized || manager->m_ShuttingDown) return 0;
@@ -74,6 +79,7 @@ namespace Funke {
 		operation->Completion = std::move(completion);
 		if (const auto* definition = manager->GetSceneDefinition(name)) {
 			operation->Steps = definition->m_LoadCallbacks;
+			if (check) operation->Steps.push_back({ std::move(check), {}, {} });
 			for (const auto& step : operation->Steps) {
 				if (!step.Callback && step.FilePath.empty()) operation->Prepared.Error = "Scene file path is empty";
 			}

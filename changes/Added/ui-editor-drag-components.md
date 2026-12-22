@@ -1,0 +1,1 @@
+- **UIEditor drags components onto reference fields.** Drop a component's header on a field that takes that component. Right-click an entity field and select **Choose Prefab...** to assign a prefab.

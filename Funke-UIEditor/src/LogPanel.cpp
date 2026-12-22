@@ -1,22 +1,40 @@
 // Log panel: the engine log in the kit's LogList (level toggles with counts, filter, Collapse, Clear), fed with only
 // the lines that arrived since the last frame.
 #include "Panels.hpp"
-
+#include "Preferences.hpp"
 #include "Core/Application.hpp"
+#include "Core/Platform.hpp"
 #include "Core/Time.hpp"
 #include "Core/Window.hpp"
 #include "Editor/ExternalEditor.hpp"
 #include "Editor/LogSource.hpp"
-
-#include <ctime>
+#include "Serialization/Path.hpp"
+#include "Serialization/SpecialFolder.hpp"
 
 #include <algorithm>
+#include <cstdio>
+#include <ctime>
+#include <filesystem>
 
 namespace Funke::UIEditor {
 	namespace {
 		using namespace Funke::UI;
 
-		constexpr Key k_Column = k_LogFirst, k_ToolbarFirst = k_LogFirst + 1000;
+		constexpr Key k_Column = k_LogFirst, k_Splitter = k_Column + 1, k_Details = k_Column + 2, k_Header = k_Column + 3,
+			k_Heading = k_Column + 4, k_Location = k_Column + 5, k_Message = k_Column + 100, k_Expand = k_Column + 10,
+			k_Source = k_Column + 12, k_Copy = k_Column + 14, k_Close = k_Column + 16;
+
+		std::string Timestamp(const Kit::LogEntry& entry) {
+			const auto time = int64_t(entry.Time) % 86400;
+			char stamp[16];
+			std::snprintf(stamp, sizeof(stamp), "%02d:%02d:%02d", int(time / 3600), int(time / 60 % 60), int(time % 60));
+			return stamp;
+		}
+
+		std::string FormatEntry(const Kit::LogEntry& entry) {
+			const char* level = entry.Level == Kit::LogLevel::Error ? "Error" : entry.Level == Kit::LogLevel::Warning ? "Warn" : "Info";
+			return "[" + Timestamp(entry) + "] [" + level + "] [" + entry.Source + "] " + entry.Message;
+		}
 
 		Kit::LogLevel LevelOf(Log::Level level) {
 			if (level >= Log::Level::Error) return Kit::LogLevel::Error;
@@ -27,18 +45,17 @@ namespace Funke::UIEditor {
 		public:
 			explicit LogPanel(ShellHost& host) : Panel(host), m_List(k_LogListFirst) {
 				m_List.Changed = [this] { m_Host.Invalidate(); };
-				// The editor's Log: filter, level counts, Collapse, Auto-scroll, trash and "..." in one bar; rows with a
-				// large level icon and up to two lines; an "N messages" footer. Measured at 125 %.
 				m_List.EditorLayout = true;
 				m_List.RowHeight = 50;
 				m_List.FontSize = 15;
 				m_List.ToolbarHeight = 44;
 				m_List.FilterWidth = 300;
+				m_List.EntrySelected = [this](size_t) { m_CachedEntry = -1; };
 				m_List.EntryActivated = [this](size_t entry) {
 					if (entry >= m_List.Entries().size()) return;
 					if (const auto location = SourceOf(m_List.Entries()[entry]))
 						ExternalEditor::OpenFile(location->FilePath, location->Line);
-					else m_Host.ShowStatus("No local source file found for this message", StatusTone::Warning);
+					else OpenDetails();
 				};
 				m_List.EntryContextMenu = [this](size_t entry, float x, float y) { OpenEntryMenu(entry, x, y); };
 				m_List.MoreRequested = [this](float x, float y) { OpenMoreMenu(x, y); };
@@ -48,10 +65,36 @@ namespace Funke::UIEditor {
 				Widget column = MakeWidget(k_Column, content, Kind::Column);
 				column.Background = m_Host.Palette().PanelFill();
 				tree.Add(column);
+				const int lines = Preferences::Get().LogMessageLines;
+				m_List.RowHeight = lines == 1 ? 34.f : 10.f + 20.f * lines;
 				m_List.Build(tree, k_Column);
+				if (m_Open && m_Height >= 170) {
+					if (const auto* entry = Selected()) BuildDetails(tree, *entry);
+				}
 			}
 
 			bool HandleEvent(Document& document, const UI::Event& e) override {
+				if (e.Id == k_Splitter) {
+					if (e.Type == UI::EventType::PointerDown && document.ClaimPointer(k_Splitter)) {
+						m_Dragging = true;
+						m_DragStart = e.Y + DetailHeight();
+					} else if (e.Type == UI::EventType::PointerMove && m_Dragging) {
+						m_RequestedHeight = std::clamp(m_DragStart - e.Y, 85.f, std::max(85.f, m_Height * .5f));
+						m_Host.Invalidate();
+					} else if (e.Type == UI::EventType::PointerUp || e.Type == UI::EventType::Cancel) m_Dragging = false;
+					return true;
+				}
+				if (e.Type == UI::EventType::Click) {
+					if (e.Id == k_Close) { m_Open = false; m_Host.Invalidate(); return true; }
+					if (e.Id == k_Expand) { ToggleExpanded(); return true; }
+					if (e.Id == k_Copy || e.Id == k_Source) {
+						if (const auto* entry = Selected()) {
+							if (e.Id == k_Copy) CopySelected(*entry);
+							else if (m_Location) ExternalEditor::OpenFile(m_Location->FilePath, m_Location->Line);
+						}
+						return true;
+					}
+				}
 				// Clear empties the engine buffer too, so the lines do not come back.
 				if (e.Id == m_List.ClearKey() && e.Type == UI::EventType::Click) ClearAll();
 				return m_List.HandleEvent(document, e);
@@ -75,7 +118,18 @@ namespace Funke::UIEditor {
 					}
 					m_Host.Invalidate();
 				}
+				Rect bounds;
+				if (document.GetBounds(k_Column, bounds) && (bounds.Height != m_Height || bounds.Width != m_Width)) {
+					m_Height = bounds.Height;
+					m_Width = bounds.Width;
+					if (m_Open) m_Host.Invalidate();
+				}
+				if (document.GetBounds(k_Splitter, bounds)) document.SetCursor(k_Splitter, UI::Cursor::ResizeVertical);
 				m_List.Update(document, dt);
+				if (m_Reveal && document.GetBounds(k_Details, bounds)) {
+					m_List.RevealSelection();
+					m_Reveal = false;
+				}
 			}
 
 			void Apply(const Kit::Palette& palette) override {
@@ -98,6 +152,12 @@ namespace Funke::UIEditor {
 				parts.emplace_back("log.errors", m_List.LevelKey(Kit::LogLevel::Error));
 				parts.emplace_back("log.follow", m_List.AutoScrollKey());
 				parts.emplace_back("log.more", m_List.MoreKey());
+				parts.emplace_back("log.details", k_Details);
+				parts.emplace_back("log.resize", k_Splitter);
+				parts.emplace_back("log.expand", k_Expand);
+				parts.emplace_back("log.source", k_Source);
+				parts.emplace_back("log.copy", k_Copy);
+				parts.emplace_back("log.close", k_Close);
 				for (size_t row = 0; row < std::min<size_t>(m_List.VisibleCount(), 3); ++row) parts.emplace_back("log.row" + std::to_string(row), m_List.RowKey(row));
 			}
 
@@ -109,8 +169,9 @@ namespace Funke::UIEditor {
 				}
 				if (command == "log.rowmenu") {
 					Rect b;
-					if (m_List.VisibleCount() && m_Host.Context().GetDocument()->GetBounds(m_List.RowKey(0), b))
-						OpenEntryMenu(m_List.VisibleEntry(0), b.X + 80, b.Y + b.Height * .5f);
+					auto& doc = *m_Host.Context().GetDocument();
+					if (m_List.VisibleCount() && doc.GetBounds(m_List.RowKey(0), b))
+						m_List.HandleEvent(doc, { m_List.RowKey(0), UI::EventType::ContextMenu, 0, 0, b.X + 80, b.Y + b.Height * .5f });
 					return true;
 				}
 				if (!command.starts_with("log.filter")) return false;
@@ -135,6 +196,8 @@ namespace Funke::UIEditor {
 			}
 
 			void ClearAll() {
+				m_CachedEntry = -1;
+				m_Open = m_Reveal = m_Dragging = false;
 				m_Host.Context().GetLogs().Clear();
 				m_Seen = m_Host.Context().GetLogs().GetRevision();
 			}
@@ -148,10 +211,117 @@ namespace Funke::UIEditor {
 					entry.Level != Kit::LogLevel::Info || entry.Source == "ScriptCompiler");
 			}
 
+			const Kit::LogEntry* Selected() const {
+				const int selected = m_List.SelectedEntry();
+				const auto& matches = m_List.MatchingEntries();
+				if (selected < 0 || !std::binary_search(matches.begin(), matches.end(), size_t(selected))) return nullptr;
+				return &m_List.Entries()[size_t(selected)];
+			}
+
+			void OpenDetails() {
+				m_Open = m_Expanded = m_Reveal = true;
+				m_CachedEntry = -1;
+				m_Host.Invalidate();
+			}
+
+			void ToggleExpanded() {
+				m_Expanded = !m_Expanded;
+				m_Reveal = true;
+				m_Host.Invalidate();
+			}
+
+			float DetailHeight() const { return m_Expanded ? std::min(m_RequestedHeight, m_Height * .5f) : 34.f; }
+
+			void BuildDetails(WidgetTree& tree, const Kit::LogEntry& entry) {
+				const auto& palette = m_Host.Palette();
+				if (m_CachedEntry != m_List.SelectedEntry()) {
+					m_Location = SourceOf(entry);
+					m_CachedEntry = m_List.SelectedEntry();
+				}
+				if (m_Expanded) {
+					auto grip = MakeWidget(k_Splitter, k_Column, Kind::Box);
+					grip.Height = 6;
+					grip.Background = m_Dragging ? palette.Accent : palette.Line;
+					grip.Options = PointerEvents;
+					tree.Add(grip, {}, "Resize message details");
+				}
+				auto pane = MakeWidget(k_Details, k_Column, Kind::Column);
+				pane.Height = DetailHeight();
+				pane.Background = palette.PanelFill();
+				pane.Options = ClipChildren;
+				tree.Add(pane);
+				auto bar = MakeWidget(k_Header, k_Details, Kind::Row);
+				bar.Height = 34;
+				bar.Padding = 3;
+				bar.Gap = 4;
+				bar.Background = palette.Surface;
+				tree.Add(bar);
+				auto button = [&](Key id, Kit::Icon icon, const char* tip, uint32_t color) {
+					auto b = MakeWidget(id, k_Header, Kind::Button);
+					b.Width = b.Height = 28;
+					b.BorderWidth = -1;
+					b.Padding = 0;
+					b.Radius = 5;
+					Kit::AddTip(tree, b, {}, tip, tip);
+					Kit::AddIcon(tree, id + 1, id, icon, 16, color);
+				};
+				const auto color = entry.Level == Kit::LogLevel::Error ? palette.Error :
+					entry.Level == Kit::LogLevel::Warning ? palette.Warning : palette.Text;
+				button(k_Expand, m_List.LevelIcons[size_t(entry.Level)], m_Expanded ? "Collapse message details" : "Expand message details", color);
+				auto heading = MakeLabel(k_Heading, k_Header, palette.Text, 14);
+				heading.Width = 0;
+				tree.Add(heading, entry.Source + (m_Width > 270 ? "    " + Timestamp(entry) : ""));
+				if (m_Location) button(k_Source, EditorIcons::Get("link", 16, Kit::Icons::File), "Open source file", palette.Text);
+				button(k_Copy, EditorIcons::Get("copy", 16, Kit::Icons::Copy), "Copy message", palette.Text);
+				button(k_Close, Kit::Icons::Close, "Close message details", palette.Text);
+				if (!m_Expanded) return;
+				auto location = MakeLabel(k_Location, k_Details, palette.MutedText, 13);
+				location.Height = 23;
+				location.Width = 0;
+				location.Padding = 6;
+				tree.Add(location, m_Location ? m_Location->LinkText : "No source location available");
+				// A fresh field per selection starts at the top and keeps text selection local to the message.
+				auto message = MakeWidget(k_Message + Key(m_List.SelectedEntry()), k_Details, Kind::TextField);
+				message.Options = Multiline | ReadOnly;
+				message.Foreground = palette.Text;
+				message.Background = palette.PanelFill();
+				message.Padding = 6;
+				message.FontSize = 15;
+				message.BorderWidth = -1;
+				message.Overflow = TextOverflow::Wrap;
+				tree.Add(message, entry.Message);
+			}
+
+			void CopySelected(const Kit::LogEntry& entry) {
+				Copy(FormatEntry(entry));
+				m_Host.ShowStatus("Copied the message with source and time");
+			}
+
+			void AddLogActions(std::vector<Kit::MenuItem>& items) {
+				items.emplace_back("Copy All Visible", [this] {
+					std::string text;
+					for (const auto i : m_List.MatchingEntries()) text += FormatEntry(m_List.Entries()[i]) + "\n";
+					if (text.empty()) return;
+					Copy(text);
+					m_Host.ShowStatus("Copied " + std::to_string(m_List.MatchingEntries().size()) + " messages");
+				}).Enabled = !m_List.MatchingEntries().empty();
+				items.emplace_back("Clear", [this] { m_List.Clear(); ClearAll(); m_Host.Invalidate(); }).Glyph = EditorIcons::Get("delete", 16, Kit::Icons::Trash);
+				items.push_back(Kit::MenuItem::Sep());
+				const auto base = Path::GetSpecialFolderPath(SpecialFolder::LocalAppData);
+				const auto exe = Platform::GetExecutablePath();
+				auto file = Path::FromUtf8(base) / "Funke" / "Logs" / (exe.empty() ? std::filesystem::path("Funke") : exe.stem());
+				file += ".log";
+				std::error_code ec;
+				const bool available = !base.empty() && std::filesystem::is_regular_file(file, ec);
+				items.emplace_back("Open Log File", [file] { Platform::OpenPath(file); }).Enabled = available;
+				items.emplace_back(Platform::RevealInFileManagerLabel(), [file] { Platform::RevealInFileManager(file); }).Enabled = available;
+			}
+
 			void OpenEntryMenu(size_t entry, float x, float y) {
 				if (entry >= m_List.Entries().size()) return;
 				const Kit::LogEntry e = m_List.Entries()[entry];
 				std::vector<Kit::MenuItem> items;
+				items.emplace_back("Open Details", [this] { OpenDetails(); });
 				// Capture the resolved location, as new messages may trim or reorder the visible list.
 				const auto location = SourceOf(e);
 				auto& open = items.emplace_back("Open Source File", [location] {
@@ -167,12 +337,9 @@ namespace Funke::UIEditor {
 				items.push_back(Kit::MenuItem::Sep());
 				items.emplace_back("Copy Message", [this, e] { Copy(e.Message); m_Host.ShowStatus("Copied the message"); })
 					.Glyph = EditorIcons::Get("copy", 16, Kit::Icons::Copy);
-				items.emplace_back("Copy with Source and Time", [this, e] {
-					Copy("[" + e.Source + "] " + e.Message);
-					m_Host.ShowStatus("Copied the message");
-				});
+				items.emplace_back("Copy with Source and Time", [this, e] { CopySelected(e); });
 				items.push_back(Kit::MenuItem::Sep());
-				items.emplace_back("Clear", [this] { m_List.Clear(); ClearAll(); m_Host.Invalidate(); }).Glyph = EditorIcons::Get("delete", 16, Kit::Icons::Trash);
+				AddLogActions(items);
 				m_Host.OpenContextMenu(std::move(items), x, y);
 			}
 
@@ -188,19 +355,29 @@ namespace Funke::UIEditor {
 				check("Errors", m_List.ShowErrors, [this] { m_List.SetLevelShown(Kit::LogLevel::Error, !m_List.ShowErrors); });
 				items.push_back(Kit::MenuItem::Sep());
 				check("Collapse", m_List.Collapse, [this] { m_List.SetCollapse(!m_List.Collapse); });
-				check("Auto-scroll", m_List.AutoScroll, [this] { m_List.AutoScroll = !m_List.AutoScroll; m_Host.Invalidate(); });
+				check("Auto-scroll", m_List.AutoScroll, [this] { m_List.SetAutoScroll(!m_List.AutoScroll); });
+				check("Expand message details", m_Expanded, [this] { ToggleExpanded(); });
+				auto& lines = items.emplace_back("Lines per message");
+				for (int n = 1; n <= Preferences::k_MaxLogMessageLines; ++n) {
+					auto& option = lines.Items.emplace_back(std::to_string(n), [this, n] {
+						Preferences::Get().LogMessageLines = n;
+						Preferences::Changed();
+						m_List.RevealSelection();
+						m_Host.Invalidate();
+					});
+					option.Checkable = true;
+					option.Checked = Preferences::Get().LogMessageLines == n;
+				}
 				items.push_back(Kit::MenuItem::Sep());
-				items.emplace_back("Copy All Messages", [this] {
-					std::string text;
-					for (size_t i = 0; i < m_List.VisibleCount(); ++i) text += m_List.Entries()[m_List.VisibleEntry(i)].Message + "\n";
-					Copy(text);
-					m_Host.ShowStatus("Copied " + std::to_string(m_List.VisibleCount()) + " messages");
-				}).Glyph = EditorIcons::Get("copy", 16, Kit::Icons::Copy);
-				items.emplace_back("Clear", [this] { m_List.Clear(); ClearAll(); m_Host.Invalidate(); }).Glyph = EditorIcons::Get("delete", 16, Kit::Icons::Trash);
+				AddLogActions(items);
 				m_Host.OpenContextMenu(std::move(items), std::max(0.f, x - 200), y);
 			}
 
 			Kit::LogList m_List;
+			std::optional<LogSource::Location> m_Location;
+			int m_CachedEntry = -1;
+			float m_Height = 0, m_Width = 0, m_RequestedHeight = 124, m_DragStart = 0;
+			bool m_Open = false, m_Expanded = true, m_Dragging = false, m_Reveal = false;
 			uint64_t m_Seen = 0;
 			double m_ClockOffset = -1;
 		};

@@ -8,6 +8,22 @@ Nothing on the desktop changes while it works:
 - no OS mouse or keyboard input is sent; input goes straight into the game,
 - the editor may sit behind other windows or be **minimized**. Screenshots are rendered offscreen, so they work there too.
 
+## UIEditor
+
+Use `--pid` when two editors have the same project open. `scenes` lists the loaded project scenes and the open prefab, if any. The editor overlay and internal viewport cameras are excluded. Target an inactive scene directly with its scene ID for queries or edits. Selecting an entity in another scene makes that scene active.
+
+The following PowerShell sequence assumes a UIEditor process ID in `$editorPid`, a scene called Forest, and an entity named Crate in the current scene.
+
+```powershell
+funke editor exec "uied scene.add Forest" --pid $editorPid
+funke editor scenes --pid $editorPid --json
+funke editor select Crate --pid $editorPid
+funke editor exec "uied entity.move Forest" --pid $editorPid
+funke editor save-scene --pid $editorPid
+```
+
+The UIEditor console also accepts `uied scene.activate <name>`, `uied scene.up <name>`, `uied scene.down <name>` and `uied scene.remove <name>`. Check `funke editor status` after console commands to verify the active scene and unsaved changes. The bridge command `save-scene` saves all changed project scenes. Use `prefab save` for the open prefab.
+
 ## Structured scene inspection
 
 These commands query the editor main thread and return format version 1. Select an editor with `--pid` or `--project` as for other bridge commands.

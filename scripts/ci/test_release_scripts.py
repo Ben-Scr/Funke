@@ -139,10 +139,10 @@ class EditorScriptToolingSourceTests(unittest.TestCase):
             "std::string RebuildErrors() override { return BoltScriptHost::RebuildErrors(); }",
             BOLT_SCRIPT_HOST.read_text(encoding="utf-8"),
         )
-        editor = (REPO_ROOT / "Funke-Editor/src/Systems/ImGuiEditorLayerPlayMode.cpp").read_text(encoding="utf-8")
+        editor = (REPO_ROOT / "Funke-UIEditor/src/Shell.cpp").read_text(encoding="utf-8")
         self.assertRegex(
             editor,
-            r"if \(scriptSys && !scriptSys->DidLastRebuildSucceed\(\)\) \{[^}]*return;",
+            r"if \(!system->DidLastRebuildSucceed\(\)\) \{[\s\S]*?ShowDialog\(std::move\(dialog\)\);\s*return;",
         )
 
     def test_failed_dotnet_output_is_not_trace_only(self) -> None:
@@ -213,7 +213,7 @@ class BuildMetadataTests(unittest.TestCase):
             "Funke-Engine/src/Core/Example.cpp",
             "Funke-Engine/src/Core/Example.hpp",
             "Funke-Engine/premake5.lua",
-            "Funke-Editor/src/Example.cpp",
+            "Funke-UIEditor/src/Example.cpp",
             "Funke-Engine/README.md",
             "Funke-Runtime/FunkeAssets/example.txt",
             "External/example/header.hpp",
@@ -359,7 +359,7 @@ class BuildMetadataTests(unittest.TestCase):
         self.assertEqual(self._run("--identity-scope", "engine"), 0)
         identity = metadata_script.BUILD_IDENTITY_HEADER.read_bytes()
         for filename in (
-            "Funke-Editor/src/Example.cpp",
+            "Funke-UIEditor/src/Example.cpp",
             "Funke-Engine/README.md",
             "Funke-Runtime/FunkeAssets/example.txt",
             "new-notes.txt",
@@ -441,7 +441,7 @@ class BuildMetadataTests(unittest.TestCase):
     def test_default_identity_still_tracks_the_whole_repository(self) -> None:
         self.assertEqual(self._run(), 0)
         previous = self._metadata()["buildId"]
-        for filename in ("Funke-Editor/src/Example.cpp", "new-notes.txt"):
+        for filename in ("Funke-UIEditor/src/Example.cpp", "new-notes.txt"):
             for content in ("first edit\n", "second edit\n"):
                 with self.subTest(filename=filename, content=content):
                     (self.root / filename).write_text(content, encoding="utf-8")

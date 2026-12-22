@@ -1,3 +1,7 @@
+#include "PackageInspector.hpp"
+#include "Scene/EntityHelper.hpp"
+#include "Bridge/EditorBridgeLayer.hpp"
+#include "Core/Platform.hpp"
 #include <Funke.hpp>
 #include "Core/Application.hpp"
 #include "DevTools/RunAutomation.hpp"
@@ -12,6 +16,8 @@
 #include "Serialization/Path.hpp"
 
 #include "EditorContext.hpp"
+#include "Editor/EditorSmokeTest.hpp"
+#include <FunkeUI.hpp>
 #include "BuildWindow.hpp"
 #include "Editor/ExternalEditor.hpp"
 #include "UIEditorLayer.hpp"
@@ -22,14 +28,14 @@
 #include <stdexcept>
 
 // The UI package's native entry points, from Pkg.Funke.UI.Native.lib.
-extern "C" __declspec(dllimport) int FunkePackage_OnLoad();
-extern "C" __declspec(dllimport) void FunkePackage_OnUnload();
+extern "C" FUNKE_UI_API int FunkePackage_OnLoad();
+extern "C" FUNKE_UI_API void FunkePackage_OnUnload();
 
 using namespace Funke;
 
 namespace {
 	UIEditor::LaunchOptions s_Options;
-	bool s_Build = false;
+	bool s_Build = false, s_CiSmokeTest = false;
 	std::string s_BuildProfile, s_BuildOutput;
 	UIEditor::EditorContext s_Context;
 
@@ -66,27 +72,70 @@ namespace {
 			if (UIEditor::GetReloadState().Pending) ReloadProject();
 			const FunkeProject* project = ProjectManager::GetCurrentProject();
 			auto& edited = SceneManager::RegisterScene(s_Options.Scene);
-			if (project) edited.OnLoadFromFile(project->GetSceneFilePath(s_Options.Scene));
+			if (project) {
+				const auto path = project->GetSceneFilePath(s_Options.Scene);
+				if (s_Build || s_CiSmokeTest) edited.OnLoadFromFile(path);
+				else {
+					s_Options.RecoveredScene = std::make_shared<std::string>();
+					auto recover = [project, name = s_Options.Scene, recovery = s_Options.RecoveredScene](Scene& scene) {
+						// A later explicit reload must report failure and preserve the current document.
+						if (Application::IsStartupLoadComplete()) return false;
+						if (!File::IsDirectory(project->AssetsDirectory)) return false;
+						for (int suffix = 1; suffix <= 10000; ++suffix) {
+							auto fresh = suffix == 1 ? std::string("Untitled") : "Untitled " + std::to_string(suffix);
+							const auto target = project->GetSceneFilePath(fresh);
+							if (target.empty() || fresh == name || File::Exists(target) || File::Exists(target + ".meta")) continue;
+							scene.SetName(fresh);
+							EntityHelper::CreateCamera2DEntity(scene);
+							*recovery = fresh;
+							FNK_CORE_ERROR_TAG("UIEditor", "Could not load '{}'. Opened unsaved '{}' and left the original untouched.", name, fresh);
+							return true;
+						}
+						return false;
+					};
+					if (path.empty()) edited.OnLoadChecked(recover);
+					else edited.OnLoadFromFile(path, recover);
+				}
+			}
 			edited.WithoutDefaultCamera2D().SetAsStartupScene();
 			// Loaded second (additively), so its document draws over everything the edited scene puts on screen.
 			SceneManager::RegisterScene(UIEditor::k_UISceneName).WithoutDefaultCamera2D().SetPersistent(true).SetAsStartupScene();
 		}
 
+		void ConfigureLayers() override {
+			if (!s_Build && !s_CiSmokeTest) PushLayer<UIEditor::PackageInspector>();
+		}
+
 		void Start() override {
+			m_CommandLineBuild = s_Build;
 			// The click that activates an editor window must also reach its controls.
 			SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
 			// OnQuit detached it; Reload App starts here again.
 			s_Context.GetLogs().Attach();
 			if (Window* window = Application::GetWindow()) {
 				window->SetTitlebarDarkMode(true);
-				// The editor starts maximized, like the Funke editor; agent runs keep their fixed size for comparable shots.
+				// The editor starts maximized; agent runs keep their fixed size for comparable shots.
 				if (!RunAutomation::IsBackground()) window->MaximizeWindow();
 			}
 			m_Layer = &PushOverlay<UIEditor::UIEditorLayer>(s_Context, s_Options);
+			if (!s_Build) m_Bridge = &PushOverlay<EditorBridgeLayer>(*m_Layer);
 		}
 
 		void Update() override {
-			if (!s_Build || !Application::IsStartupLoadComplete()) return;
+			if (!Application::IsStartupLoadComplete()) return;
+			if (s_CiSmokeTest && !m_SmokeVerified) {
+				// The editor overlay binds the document on its first update, after Application::Update.
+				if (!s_Context.IsInitialized() && !m_WaitedForShell) {
+					m_WaitedForShell = true;
+					return;
+				}
+				if (!s_Context.IsInitialized() || !s_Context.GetDocument() || s_Context.GetEditedScene() == s_Context.GetUIScene())
+					throw std::runtime_error("UIEditor CI smoke test has no project document");
+				FNK_CORE_INFO_TAG("UIEditor", "Smoke test window is {}", Application::GetWindow()->IsMaximized() ? "maximized" : "normal");
+				EditorSmokeTest::Verify(s_Context.GetEditedScene());
+				m_SmokeVerified = true;
+			}
+			if (!s_Build) return;
 			s_Build = false;
 			// A cancelled or interrupted export must not report success.
 			SetExitCode(1);
@@ -97,7 +146,18 @@ namespace {
 			}
 		}
 
+		void OnUnhandledFrameException(const std::string& message) override {
+			const auto recovery = SceneRecovery::DescribeCrashSnapshot(s_Context.SnapshotRecovery(true));
+			FNK_CORE_ERROR_TAG("SceneRecovery", "{}", recovery);
+			if (!RunAutomation::IsBackground() && !m_CommandLineBuild && !s_CiSmokeTest)
+				Platform::ShowMessageBox(Platform::MessageBoxKind::Error, "Funke UIEditor - Unexpected Error",
+					"Funke UIEditor has to close after an unexpected error.\n\n" + message + "\n\n" + recovery);
+		}
+
+		void OnPaused() override { if (m_Bridge) m_Bridge->OnEnginePaused(); }
+
 		void OnQuit() override {
+			m_Bridge = nullptr;
 			// Before the scenes go: the document and camera textures belong to them.
 			if (m_Layer) m_Layer->Shutdown();
 			ScreenCapture::WaitForWrites();
@@ -106,6 +166,8 @@ namespace {
 		}
 
 	private:
+		bool m_CommandLineBuild = false;
+		bool m_SmokeVerified = false, m_WaitedForShell = false;
 		// Reload App reads project.json again, in place: the current project object stays the one everything points to.
 		static void ReloadProject() {
 			s_Options.Scene = UIEditor::GetReloadState().Scene;
@@ -121,6 +183,7 @@ namespace {
 			ProjectManager::ApplyCurrentProjectSettings();
 		}
 
+		EditorBridgeLayer* m_Bridge = nullptr;
 		UIEditor::UIEditorLayer* m_Layer = nullptr;
 	};
 
@@ -153,12 +216,23 @@ namespace {
 		return false;
 	}
 
+	// A person who starts the editor from the Launcher or a file sees no console.
+	[[noreturn]] void FailToOpen(const std::string& message) {
+		// RunAutomation is only configured once the application exists.
+		const auto args = Application::GetCommandLineArgs();
+		const auto run = RunAutomation::ParseOptions(args.Count, args.Values);
+		if (!s_Build && !s_CiSmokeTest && !run.Background && !run.PrefsProfile && !run.QuitAt && run.InputScriptPath.empty() && run.ScreenshotAt.empty())
+			Platform::ShowMessageBox(Platform::MessageBoxKind::Error, "Funke Editor - Project Open Failed", message);
+		throw std::runtime_error(message);
+	}
+
 	void ParseArguments() {
 		const Application::CommandLineArgs args = Application::GetCommandLineArgs();
 		for (int i = 1; i < args.Count; ++i) {
 			if (!args[i]) continue;
 			std::string value;
 			if (TakeValue(args, i, "--project", value)) s_Options.ProjectRoot = value;
+			else if (std::string_view(args[i]) == "--ci-smoke-test") s_CiSmokeTest = true;
 			else if (std::string_view(args[i]) == "--build") s_Build = true;
 			else if (TakeValue(args, i, "--build-profile", value)) s_BuildProfile = value;
 			else if (TakeValue(args, i, "--build-output", value)) s_BuildOutput = Path::ToUtf8(std::filesystem::absolute(Path::FromUtf8(value)));
@@ -186,18 +260,18 @@ Application* Funke::CreateApplication() {
 
 	if (s_Options.ProjectRoot.empty()) {
 		if (File::Exists(Path::Combine(Path::Current(), "project.json"))) s_Options.ProjectRoot = Path::Current();
-		else throw std::runtime_error("Funke UI Editor: pass --project <folder with project.json>");
+		else FailToOpen("No project was chosen. Open one from the Funke Launcher, or pass --project <folder with project.json>.");
 	}
 	auto project = std::make_unique<FunkeProject>();
 	std::string loadError;
-	if (!FunkeProject::TryLoad(s_Options.ProjectRoot, *project, &loadError, false))
-		throw std::runtime_error("Project load rejected: " + loadError);
+	if (!FunkeProject::TryLoad(s_Options.ProjectRoot, *project, &loadError, !s_Build && !s_CiSmokeTest))
+		FailToOpen("Could not open the project " + s_Options.ProjectRoot + "\n\n" + (loadError.empty() ? "Project validation failed" : loadError));
 	if (s_Options.Scene.empty()) {
 		s_Options.Scene = !project->StartupScene.empty() ? project->StartupScene : "SampleScene";
-		if (!s_Build && !project->LastOpenedScene.empty() && File::Exists(project->GetSceneFilePath(project->LastOpenedScene)))
+		if (!s_Build && !project->LastOpenedScene.empty() && (!s_CiSmokeTest || File::Exists(project->GetSceneFilePath(project->LastOpenedScene))))
 			s_Options.Scene = project->LastOpenedScene;
 	}
-	if (!File::Exists(project->GetSceneFilePath(s_Options.Scene)))
+	if ((s_Build || s_CiSmokeTest) && !File::Exists(project->GetSceneFilePath(s_Options.Scene)))
 		throw std::runtime_error("--scene: no scene file resolves for '" + s_Options.Scene + "' under Assets/");
 	FNK_CORE_INFO_TAG("UIEditor", "Loaded project: {} ({})", project->Name, project->RootDirectory);
 	// Assets stay writable (an editor, not a shipped game): the registry scans the folder instead of trusting a manifest.

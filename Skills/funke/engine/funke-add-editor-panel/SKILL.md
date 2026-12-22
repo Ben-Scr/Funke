@@ -1,88 +1,79 @@
 ---
 name: funke-add-editor-panel
-description: "Add or change a Funke Editor ImGui panel, including window lifecycle, menus, command palette entries and background work."
+description: "Add or change a Funke Editor panel or tool window in C++ on the Funke.UI kit, including its lifecycle, menus, command palette entries and background work."
 ---
 
 # Add an Editor Panel
 
-Editor panels are plain classes in `Funke-Editor/src/Gui/`, owned by value in `ImGuiEditorLayer` and drawn from its `OnPreRender`. Reference panels:
+The editor is `Funke-UIEditor`: native C++ on the Funke.UI control kit (`packages/Funke.UI/include/FunkeUIKit.hpp`), no ImGui. A dockable panel is a class derived from `UIEditor::Panel` (`Funke-UIEditor/src/Panels.hpp`), created by a `Create...Panel(ShellHost&)` function and owned by the shell (`Shell.cpp`). Code without UI that the CLI or tests also need belongs in `Funke-EditorCore/src`.
 
-| Panel | Shape worth copying |
+| Reference | Shape worth copying |
 |---|---|
-| `Gui/ProfilerPanel.{hpp,cpp}` | Pure view over engine state; `Initialize/Render(bool*)/Shutdown`; compiled stub when `FUNKE_PROFILER_ENABLED` is off |
-| `Gui/BuildProfilesPanel.{hpp,cpp}` | Lazy-initialized on first open; dirty-flag rescans; status strip; deferred popup opens |
-| `Gui/EditorPreferencesPanel.{hpp,cpp}` | First-frame-open hook (`m_WasOpenLastFrame`); deferred modal opens (`m_OpenSaveLayoutRequest`/`m_OpenDeleteLayoutRequest`); search-filtered sections (`PreferenceSectionVisible`) |
-| `Gui/SpriteEditorPanel.{hpp,cpp}` | Opened with data (`OpenTexture`), result handed back (`TakeSlicesApplied()`) |
-| `Gui/PackageManagerPanel.{hpp,cpp}` | Async workers; `Render()` without `pOpen` — the layer wraps `Begin/End` |
+| `ProfilerPanel.cpp` | Smallest complete panel: engine state read in `Update`, settings toggles, a scrolling list |
+| `StringTablesPanel.cpp` | A document with its own dirty state, save and undo |
+| `LogPanel.cpp` | A long virtualized list with filters and a context menu |
+| `AnimatorPanel.cpp` | Node graph, property grid and splitters |
+| `BuildWindow.cpp`, `SettingsWindow.cpp` | Tools in OS windows of their own (`UI::OpenWindow`) with a worker thread and dialogs |
 
-Some windows (Log, Build, Project Settings, Project/Asset browser) are **not** classes — they're `ImGuiEditorLayer::Render…Panel()` methods in `Systems/ImGuiEditorLayerPanels.cpp`. Prefer a class in `Gui/` for anything new and non-trivial; `ImGuiEditorLayerPanels.cpp` is already ~4.6k lines.
+## How a panel draws
 
-## Class skeleton
+The kit is retained. `Build` describes the widget tree under the panel's dock content; it does not run every frame.
 
-In `Gui/MyPanel.hpp` declare `Initialize()`, `Shutdown()` and `Render(bool* pOpen)`. Initialize and shut down outside the ImGui frame. Keep cached data and its dirty flag on the panel. The render method owns the window unless the layer already wraps it, as it does for `PackageManagerPanel`.
+- `Build(tree, content)` adds widgets. Call `m_Host.Invalidate()` when the structure changes (rows added, a section folds) and the shell rebuilds after this frame's events.
+- `Update(document, dt)` runs every frame before input. Pull engine changes in here and write changed values to the existing widgets; never scan the disk here.
+- `HandleEvent` and `HandleKeys` receive input. Return `true` from `HandleEvent` once an event is yours.
+- `FinishEdits` commits a live gesture before undo, save or Play. `OnSceneLoaded` drops every entity handle of the old scene.
+- `AfterRebuild` is for work that needs the new widgets, such as focusing a rename field.
+
+Every widget has a `Key`. Each panel owns a key range: add `k_MyPanelFirst` in `Panels.hpp` and keep all keys inside a range that overlaps no other.
 
 ```cpp
-#include "Gui/MyPanel.hpp"
+#include "ToolWidgets.hpp"
+#include "Panels.hpp"
 
-#include "Gui/EditorUI.hpp"
-#include "Gui/ImGuiImplWebGPU.hpp"
-#include "Project/ProjectManager.hpp"
+namespace Funke::UIEditor {
+	namespace {
+		using namespace Funke::UI;
+		enum : Key { Root = k_MyPanelFirst, Refresh, FirstRow = k_MyPanelFirst + 100 };
 
-namespace Funke {
-
-	void MyPanel::Render(bool* pOpen) {
-		if (!pOpen || !*pOpen) return;
-
-		ImGuiImplWebGPU::SetNextWindowAsNativeDialog();   // floating tool window in its own OS window
-		EditorUI::NextWindowDefaultSize();
-		if (!ImGui::Begin("My Panel", pOpen)) {
-			ImGui::End();
-			return;
-		}
-
-		if (!ProjectManager::GetCurrentProject()) {
-			EditorUI::EmptyState("No project open.", "Open a project to use this panel.");
-			ImGui::End();
-			return;
-		}
-
-		RefreshIfDirty();
-		RenderToolbar();
-		RenderList();
-		ImGui::End();
+		class MyPanel final : public Panel {
+		public:
+			using Panel::Panel;
+			void Build(WidgetTree& tree, Key content) override;
+			bool HandleEvent(Document& document, const Event& e) override;
+			void Update(Document& document, float deltaSeconds) override;
+			bool RunCommand(std::string_view command) override;
+		};
 	}
-
-} // namespace Funke
+	std::unique_ptr<Panel> CreateMyPanel(ShellHost& host) { return std::make_unique<MyPanel>(host); }
+}
 ```
 
-Conventions:
-- **PCH:** `Funke-Editor/premake5.lua` force-includes `EditorPch.hpp` (ImGui, Vec2, Scene/entt are already in it). Include your own header first; don't add churny headers to `EditorPch.hpp` (rule in its header comment).
-- **Look:** compose from `Gui/EditorUI.hpp` (`Button(label, ButtonVariant)`, `SearchField`, `BeginToolbar/EndToolbar`, `BeginCard/EndCard`, `Badge`, `EmptyState`, `StatusText(Tone, …)`, `DialogFooter`, `Tooltip`) and `Gui/ImGuiUtils.hpp` (`ToggleSwitch`, `Switch`, …). Colours come from `EditorTheme` — never hardcode them in a panel.
-- **Native dialog:** `ImGuiImplWebGPU::SetNextWindowAsNativeDialog()` (`Funke-Engine/src/Gui/ImGuiImplWebGPU.hpp`) sets the next window's class. Call it before the matching `Begin`/`BeginPopupModal`, with no intervening window begin; other setup such as `EditorUI::NextWindowDefaultSize()` may follow it. Used by Profiler, Build Profiles, Preferences, Package Manager. Dockable views (Sprite Editor, Log) skip it.
-- **Always pair `Begin` with `End`**, including the early-return path where `Begin` returned false.
-- Per-frame cost: cache + dirty flag (`m_Dirty`, `m_ManifestsDirty` in `PackageManagerPanel`) instead of scanning disk each frame. Instrument with the profiler if a panel drops frames (`funke-add-profiler`).
+Colors come from `m_Host.Palette()`, icons from `EditorIcons::Get`. Never hardcode either: the Dark, Light and Liquid themes replace the palette while the editor runs.
 
-## Integration sites in ImGuiEditorLayer
+## Integration sites in the shell
 
-1. Add the panel member and its visibility flag to `ImGuiEditorLayer.hpp`.
-2. Call `Initialize()` in `OnAttach`, or on first show if setup is expensive or needs a project. `RenderBuildProfilesPanel` shows lazy initialization.
-3. Call `Shutdown()` in `OnDetach` after layer workers finish and before WebGPU teardown. Panels with workers belong in the panels → icons → FBOs shutdown block. Release their GPU textures there.
-4. In `OnPreRender`, draw the visible panel with `m_MyPanel.Render(&m_ShowMyPanel)`. Put it within the build/reserialize disabled block when those operations should block interaction. Global shortcuts are handled in the chrome.
-5. Expose the same flag in `RenderMainMenu` and the Ctrl+K `RenderCommandPalette` in `ImGuiEditorLayerCommands.cpp`. Gate project-dependent commands with `hasProject`. Build new panel sources with the Editor target once the Premake graph includes them.
+1. `Panels.hpp`: the key range and the `Create...Panel` declaration.
+2. `Shell.cpp`, `k_Panels`: key, title, icon, fallback icon and whether the tab can be closed.
+3. `Shell.cpp`, `m_Panels["MyPanel"] = CreateMyPanel(*this);` beside the others. `k_Panels` and `m_Panels` must hold the same keys.
+4. `Shell.cpp`: a **Tools** menu row, a command palette entry (`add("Toggle My Panel", "window.mypanel")`) and the `window.mypanel` command itself; follow `window.profiler`.
+5. `ListParts`: name the parts tests should click (`row:Crate`).
 
-## Async work — the long-task pattern
+A closed panel gets no `HandleKeys` or `HandleEvent`, but still gets `Update`. Leave early when `m_Host.IsPanelShown(key)` is false and the work only serves the view.
 
-Follow the worker and poll implementation in `PackageManagerPanel` for file scans, subprocesses, network work and blocking dialogs. Reject overlapping starts, join any completed worker before reuse, and capture shared task state by value. Publish results and completion under its mutex. Poll from `Render` and consume each result once.
-- **Snapshot under the lock, act outside it.** Copy fields out, release, then do work.
-- **Project/engine state changes happen on the main thread** in the poll (e.g. `InstallToProject` + post-install automation after a git clone), never in the worker.
-- **`Shutdown` joins every `std::thread` and waits every `std::future`** before clearing state — destroying a joinable thread is `std::terminate`, and `std::async` futures block in their destructor.
-- **Blocking Win32 dialogs** (`IFileOpenDialog::Show`) run on their own worker that owns a COM STA — see `HandleDiskInstall` / `DiskInstallTaskState`.
-- **Progress UI** for long jobs is the shared build-progress popup owned by the chrome: expose `bool GetActiveLoadingPopup(std::string& title, std::string& stage, float& progress)` like `PackageManagerPanel` and hook it where `OnPreRender` queries `m_PackageManagerPanel.GetActiveLoadingPopup(...)`.
+## Edits and undo
 
-## Pitfalls
+Record scene edits through `EditorContext` (`m_Host.Context()`): `Record(command)` for a finished `EditCommand`, `RecordStructure(label, roots, edit)` for creating, deleting or reparenting. One gesture is one step: capture the value at press, record at release. Commands live in `Funke-EditorCore/src/Undo`.
 
-- **Window title collisions** — the ImGui title is the ID and the `imgui.ini` key; keep it unique and stable (rename = users lose saved docking for it). Use `"Title##id"` to disambiguate.
-- **Opening a popup from inside another ID scope** — set a request flag (`m_OpenRenamePopup`, `m_OpenDeletePopup`) and call `OpenPopup` where the `BeginPopupModal` lives (BuildProfilesPanel / EditorPreferencesPanel do this).
+## Background work
+
+- File work that ends in a change of the project: `m_Host.StartFileWork(title, work, index)`. The worker returns a completion that runs on the editor thread.
+- Own threads: copy inputs by value, publish results under a mutex, apply them in `Update`. Never touch the scene, the document or the GPU from a worker. Join in the destructor; destroying a joinable `std::thread` ends the process.
+- `Reload App` destroys and recreates every panel in the same process, so static state must survive or be reset on purpose.
+
+## Check it
+
+`scripts\dev\Build.ps1 UIEditor`, then `scripts\dev\Run.ps1 -KeepOpen` and `funke editor exec "uied ..."` for the [test hooks](../../../../Github-Docs/Documentation/Editor/UI-Editor.md#test-hooks). Look at the panel in Dark, Light and Liquid (`uied theme`), narrow, and at 150 % (`uied scale`). Logic without widgets gets a case in `Tests/Funke-Editor-Tests/src/UIEditorTests.cpp`. Document the panel in `Github-Docs/Documentation/Editor/UI-Editor.md`.
 
 ## Related skills
-`funke-add-profiler` (ProfilerPanel + instrumentation), `funke-author-package` (PackageManagerPanel internals), `funke-inspector-ruleset` (Inspector drawing, not panels), `funke-build-and-ship` (Build / Build Profiles panels' semantics), `funke-code-style`, `funke-comment-style`, `funke-build-engine`.
+`funke-add-profiler` (instrumentation), `funke-inspector-ruleset` (Inspector fields, not panels), `funke-build-and-ship` (what Build and Build Profiles mean), `funke-code-style`, `funke-comment-style`, `funke-build-engine`.

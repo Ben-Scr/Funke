@@ -1,4 +1,7 @@
 #pragma once
+#include "Editor/SceneRecovery.hpp"
+#include "Serialization/FileStamp.hpp"
+#include <unordered_set>
 #include "Graphics/RenderViewOptions.hpp"
 #include "Editor/AnimationPreview.hpp"
 #include "Graphics/CameraTextures.hpp"
@@ -20,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -103,6 +107,19 @@ namespace Funke::UIEditor {
 	public:
 		Scene* GetEditedScene() const { return m_EditedScene; }
 		Scene* GetProjectScene() const;
+		std::vector<Scene*> ProjectScenes() const;
+		bool MultipleScenes() const;
+		bool AddScene(const std::string& name, std::string& error);
+		bool ActivateScene(const std::string& name);
+		bool RemoveScene(std::string name, std::string& error);
+		bool MoveEntities(Scene& from, Scene& to, const std::vector<EntityHandle>& roots, EntityHandle parent, int index);
+		bool IsEditorOnly(const Scene& scene, EntityHandle handle) const;
+		bool HasUnsavedScenes() const;
+		bool SaveAll(std::string* error = nullptr, std::vector<std::string>* saved = nullptr);
+		UndoStack& SceneHistory(Scene& scene);
+		std::weak_ptr<Scene> PrefabSource() const;
+		void BridgeChanged(Scene& scene);
+		int SurfaceWidth = 0, SurfaceHeight = 0;
 		bool IsEditingPrefab() const { return bool(m_Prefab); }
 		bool OpenPrefab(const std::string& path, std::string& error);
 		void ClosePrefab();
@@ -110,17 +127,23 @@ namespace Funke::UIEditor {
 		const std::string& EditPath() const;
 		const std::string& EditName() const;
 		bool SaveForBuild(std::string& error);
+		bool PrepareAssetConversion(std::string& error);
+		void FinishAssetConversion();
 		void PrefabInstancesRefreshed(size_t count);
 		size_t GameEntityCount() const;
 		// The empty scene that hosts the editor UI document, so the UI never belongs to the edited scene.
 		Scene* GetUIScene() const { return m_UIScene; }
-		UI::Document* GetDocument() const { return m_Document; }
+		UI::Document* GetDocument() const;
 		const ProjectPaths& GetPaths() const { return m_Paths; }
+		bool CanMoveScene(const std::string& from, const std::string& to) const;
 		void AssetMoved(const std::string& from, const std::string& to);
 		LogBuffer& GetLogs() { return m_Logs; }
 
 		// Game View: the edited scene's main camera. Editor View: a free camera of the editor's own.
 		const ViewTexture& GetGameView() const { return m_GameView; }
+		// Arm the readback just before the editor camera draws, never on a game camera.
+		std::optional<glm::vec2> PendingSurfacePick;
+		std::string LastPick;
 		const ViewTexture& GetEditorView() const { return m_View2D ? m_EditorView2D : m_EditorView3D; }
 		// Resizes the view's texture to these pixels; the texture id stays the same. False without a camera.
 		bool ResizeGameView(int width, int height);
@@ -136,8 +159,6 @@ namespace Funke::UIEditor {
 		// Switches the view and saves the choice to project.json; false when only one world module is active.
 		bool SetEditorView2D(bool view2D);
 		CameraTextures::DrawMode GetDrawMode() const { return m_DrawMode; }
-		RenderViewOptions Rendering;
-		bool ShowUI = true, ShowScreenUIInPlay = false;
 		void SetDrawMode(CameraTextures::DrawMode mode);
 		bool CanSwitchEditorView() const;
 		// Camera markers follow the Game View preset, or the window when the aspect is free.
@@ -183,6 +204,10 @@ namespace Funke::UIEditor {
 		}
 
 		// Unsaved edits since the scene was opened or saved. Play mode changes never count.
+		bool ChangedOnDisk() const;
+		void KeepLocal(FileStamp stamp);
+		bool AutoSavePaused() const;
+		void RefreshExternalPrefabs();
 		bool IsDirty() const { return m_Dirty; }
 		void MarkDirty() { m_Dirty = true; }
 		// Writes the edited scene to its file (or to `path`, a new scene file under Assets, renamed to its stem).
@@ -221,14 +246,26 @@ namespace Funke::UIEditor {
 		bool IsPaused() const { return m_Paused; }
 		bool LaunchStandalone(std::string& error);
 		bool StartPlay(std::string* error = nullptr);
+		bool RefreshPlayScenes();
 		void StopPlay();
 		void SetPaused(bool paused);
 		// Runs one frame of the simulation while paused.
 		void Step();
 		uint64_t GetPlayRevision() const { return m_PlayRevision; }
 		// Opens another scene of the project (or reloads this one) after the frame; the host rebuilds the shell.
-		void RequestSceneLoad(std::string sceneName) { m_PendingScene = std::move(sceneName); }
-		std::string TakeSceneLoadRequest() { return std::exchange(m_PendingScene, {}); }
+		void RequestSceneLoad(std::string sceneName, bool additive = false);
+		bool PumpSceneOpen();
+		uint64_t SceneOpenId() const;
+		const std::string& OpeningScene() const { return m_PendingScene; }
+		std::string TakeSceneOpenError() { return std::exchange(m_SceneOpenError, {}); }
+		struct DiskChange {
+			std::string Name, Path;
+			FileStamp Stamp;
+			bool Dirty = false;
+		};
+		std::optional<DiskChange> NextSceneChange() const;
+		bool IsCurrentChange(const DiskChange& change) const;
+		void KeepSceneLocal(const DiskChange& change);
 
 		// The Animation panel's clip preview and edit-mode Animators: the host poses the scene with BeginFrame before the
 		// panels update and puts the authored values back with EndFrame once the views rendered. SettlePreview does that
@@ -243,7 +280,9 @@ namespace Funke::UIEditor {
 
 		// Host side (UIEditorLayer).
 		bool Initialize(Scene& edited, Scene& ui, const ProjectPaths& paths);
-		void ReleaseScene();
+		void ReleaseScene(bool preserveOthers = false);
+		SceneRecovery::SnapshotResult SnapshotRecovery(bool crashing = false);
+		bool OwnsRecovery(const std::string& path) const;
 		void Shutdown();
 		void Tick(float unscaledDelta);
 		bool IsInitialized() const { return m_Document && m_EditedScene; }
@@ -265,11 +304,44 @@ namespace Funke::UIEditor {
 
 		struct PrefabEdit;
 		std::shared_ptr<PrefabEdit> m_Prefab;
+		struct OtherScene {
+			std::weak_ptr<Scene> Owner;
+			std::string Path;
+			FileStamp Stamp;
+			bool Dirty = false, KeepLocal = false;
+			UndoStack History;
+			ViewTexture Camera2D, Camera3D;
+			std::vector<uint64_t> Selection;
+			uint64_t Primary = 0;
+			std::string RecoveryFile;
+			FileStamp RecoveryStamp;
+			uint64_t RecoverySession = 0;
+		};
+		std::map<std::string, OtherScene> m_Others;
+		void ReleaseOther(OtherScene& other);
+		bool SaveCurrent(std::string& error);
+		std::vector<EntityHandle> EditableRoots(Scene& scene) const;
 		Scene* m_EditedScene = nullptr;
 		Scene* m_UIScene = nullptr;
 		UI::Document* m_Document = nullptr;
 		ProjectPaths m_Paths;
-		std::string m_PendingScene, m_DraggedAsset, m_DraggedSlice;
+		FileStamp m_SceneStamp;
+		bool m_KeepLocalScene = false;
+		struct PendingPrefab {
+			std::shared_ptr<const Json::Value> Baseline;
+			FileStamp FailedStamp;
+		};
+		std::map<std::string, PendingPrefab> m_PendingPrefabs;
+		void ClearRecovery();
+		std::string m_RecoveryFile;
+		FileStamp m_RecoveryStamp;
+		uint64_t m_RecoverySession = 0;
+		float m_RecoveryClock = 0;
+		struct SceneOpen;
+		std::shared_ptr<SceneOpen> m_Opening;
+		bool m_OpenAdditive = false;
+		std::string m_PendingScene, m_SceneOpenError, m_DraggedAsset, m_DraggedSlice;
+		std::map<std::string, FileStamp> m_RejectedFiles;
 		std::vector<std::string> m_DraggedAssets;
 		LogBuffer m_Logs;
 		AnimationPreview m_AnimationPreview;
@@ -284,6 +356,7 @@ namespace Funke::UIEditor {
 		size_t m_SelectedAssetCount = 0;
 		bool m_SceneSelected = false;
 		std::vector<EntityHandle> m_SelectedEntities;
+		std::unordered_set<EntityHandle> m_MeshRoots;
 		uint64_t m_SelectionRevision = 0, m_SceneRevision = 0, m_Frame = 0, m_HistoryRevision = 0, m_PlayRevision = 0;
 		std::string StepHistory(bool redo);
 		std::string HistoryLabel(bool redo) const;
@@ -291,11 +364,11 @@ namespace Funke::UIEditor {
 		bool m_UseAssetHistory = false;
 		AssetFileHistory m_AssetHistory;
 		UndoStack m_History;
-		// While playing: the edit history and the recorder that brings the edited roots back on Stop.
+		struct PlaySession;
+		std::shared_ptr<PlaySession> m_Play;
 		UndoStack m_EditHistory;
-		std::unique_ptr<StructureEditRecorder> m_PlaySnapshot;
-		std::vector<uint64_t> m_PlaySelection;
-		bool m_Dirty = false, m_Playing = false, m_Paused = false, m_PlayDirty = false;
+		std::vector<std::pair<std::weak_ptr<Scene>, EntityHandle>> m_PausedAudio;
+		bool m_Dirty = false, m_Playing = false, m_Paused = false;
 		int m_StepFrames = 0;
 		float m_Fps = 0, m_FrameMs = 0, m_FpsTime = 0;
 		uint32_t m_FpsFrames = 0;

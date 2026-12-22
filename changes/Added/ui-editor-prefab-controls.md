@@ -1,0 +1,1 @@
+- **UIEditor shows every component control for prefabs selected in Project.** Sprite previews, post-processing effects, particle bursts and curves, event listeners and package controls no longer need Prefab Mode.

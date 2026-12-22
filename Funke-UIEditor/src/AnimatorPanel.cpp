@@ -1,11 +1,13 @@
-// The Animator panel: edits the .animctrl state machine of the selected Animator as the editor's Animator window does
-// (Funke-Editor/src/Gui/AnimatorWindow.cpp), on the kit's NodeGraph, PropertyGrid and NavigationList: parameters and
+// The Animator panel: edits the .animctrl state machine of the selected Animator, on the kit's NodeGraph, PropertyGrid and NavigationList: parameters and
 // layers on the left, the layer's states and transitions in the middle, the chosen state, transition or layer on the
 // right. Every edit is written to the .animctrl at once and is one step of the shell's undo history.
+#include "PanelInput.hpp"
+#include "Utils/ExpressionEvaluator.hpp"
 #include "Editor/AnimationPreview.hpp"
 #include "Graphics/MeshAsset.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "EditorCommands.hpp"
+#include "Gui/AssetSaveDialog.hpp"
 #include "Panels.hpp"
 #include "SettingsWindow.hpp"
 
@@ -201,6 +203,10 @@ namespace Funke::UIEditor {
 				EditorContext& context = m_Host.Context();
 				Scene* scene = context.GetEditedScene();
 				ResolveTarget(scene, context.GetSelection());
+				if (const auto file = m_NewControllerDialog.Poll()) {
+					if (m_Animator == m_NewControllerTarget) CreateControllerAt(*file);
+					else m_Host.ShowStatus("The selection changed, so no controller was created", StatusTone::Warning);
+				}
 				SyncWorkingCopy();
 				const bool shown = m_Host.IsPanelShown("Animator");
 				if (shown) TrackPointer(document);
@@ -1122,6 +1128,7 @@ namespace Funke::UIEditor {
 					grid->FontSize = 14;
 					grid->HeaderHeight = 38;
 					grid->BoldHeaders = false;
+					grid->Evaluate = ExpressionEvaluator::Evaluate;
 				}
 				m_Params.LabelWidth = 104;
 				m_Details.EditBegan = [this](int s, int r) { BeginEdit(RowName(m_Details, s, r)); };
@@ -1448,7 +1455,7 @@ namespace Funke::UIEditor {
 				AddSection("Mask: Bones", Kit::Icons::Link, true);
 				m_SectionMenus.back() = [this, layerIndex](std::vector<Kit::MenuItem>& items) {
 					items.emplace_back("Add Bone...", [this, layerIndex] {
-						m_Host.AskText("Add Bone", "The name of a node of the driven model (as in the glTF file); it includes everything below it.", {},
+						m_Host.AskText("Add Bone", "Enter a node name from the model. The mask includes its children.", {},
 							[this, layerIndex](const std::string& bone) {
 								if (bone.empty()) return;
 								Edit("Add Mask Bone", [&] { if (layerIndex <= m_Controller.Layers.size()) m_Controller.Layers[layerIndex - 1].Mask.Bones.push_back(bone); });
@@ -1783,27 +1790,38 @@ namespace Funke::UIEditor {
 			void RequestController() {
 				Scene* scene = m_Host.Context().GetEditedScene();
 				if (!scene || !scene->IsValid(m_Animator)) return;
-				m_Host.AskText("New Animator Controller", "The controller is created next to the Animator's clip, else in Assets/Animations. Its clip becomes the first state.",
-					m_AnimatorName.empty() ? std::string("New Controller") : m_AnimatorName, [this](const std::string& name) { CreateController(name); });
+				// The Animator's current clip becomes the first state.
+				m_NewControllerTarget = m_Animator;
+				m_NewControllerDialog.Open(AssetSaveDialog::UniquePath(NewControllerFolder(*scene), m_AnimatorName.empty() ? std::string("New Controller") : m_AnimatorName,
+					k_AnimatorControllerExtension), "Animator Controller", k_AnimatorControllerExtension);
+			}
+
+			std::filesystem::path NewControllerFolder(Scene& scene) {
+				const auto* animator = scene.GetRegistry().try_get<AnimatorComponent>(m_Animator);
+				const std::string clip = animator && animator->Clip ? AssetRegistry::ResolvePath(animator->Clip) : std::string();
+				if (!clip.empty()) return Path::FromUtf8(clip).parent_path();
+				const auto assets = Path::FromUtf8(m_Host.Context().GetPaths().Assets);
+				std::error_code code;
+				return std::filesystem::is_directory(assets / "Animations", code) ? assets / "Animations" : assets;
 			}
 
 			void CreateController(std::string name) {
-				namespace fs = std::filesystem;
 				EditorContext& context = m_Host.Context();
 				Scene* scene = context.GetEditedScene();
 				if (!scene || !scene->IsValid(m_Animator) || context.IsPlaying()) return;
 				while (!name.empty() && name.back() == ' ') name.pop_back();
 				if (name.ends_with(k_AnimatorControllerExtension)) name.resize(name.size() - std::string_view(k_AnimatorControllerExtension).size());
 				if (name.empty() || name.find_first_of("/\\:*?\"<>|") != std::string::npos) { m_Host.ShowStatus("'" + name + "' is not a valid file name", StatusTone::Warning); return; }
+				CreateControllerAt(AssetSaveDialog::UniquePath(NewControllerFolder(*scene), name, k_AnimatorControllerExtension));
+			}
+
+			void CreateControllerAt(const std::filesystem::path& file) {
+				EditorContext& context = m_Host.Context();
+				Scene* scene = context.GetEditedScene();
+				if (!scene || !scene->IsValid(m_Animator) || context.IsPlaying()) return;
 				const EntityHandle target = m_Animator;
 				const AnimatorComponent* existing = scene->GetRegistry().try_get<AnimatorComponent>(target);
 				const uint64_t clip = existing ? existing->Clip : 0;
-				const std::string clipPath = clip ? AssetRegistry::ResolvePath(clip) : std::string();
-				const fs::path folder = clipPath.empty() ? Path::FromUtf8(context.GetPaths().Assets) / "Animations" : Path::FromUtf8(clipPath).parent_path();
-				std::error_code code;
-				fs::create_directories(folder, code);
-				fs::path file = folder / Path::FromUtf8(name + k_AnimatorControllerExtension);
-				for (int i = 1; fs::exists(file, code); ++i) file = folder / Path::FromUtf8(name + " " + std::to_string(i) + k_AnimatorControllerExtension);
 				AnimatorController controller;
 				if (clip) {
 					AnimatorState state;
@@ -1835,17 +1853,17 @@ namespace Funke::UIEditor {
 				const bool pointer = document.GetPointer(px, py);
 				Rect root;
 				const bool over = pointer && document.GetBounds(k_Root, root) && root.Contains(px, py);
-				if (Funke::Input::GetMouseDown(MouseButton::Left) || Funke::Input::GetMouseDown(MouseButton::Right) || Funke::Input::GetMouseDown(MouseButton::Middle)) m_Focused = over;
-				const Vec2 mouse = Funke::Input::GetMousePosition();
+				if (PanelInput::GetMouseDown(MouseButton::Left) || PanelInput::GetMouseDown(MouseButton::Right) || PanelInput::GetMouseDown(MouseButton::Middle)) m_Focused = over;
+				const Vec2 mouse = PanelInput::GetMousePosition();
 				const float scale = std::max(m_Host.Context().GetUIScale(), .01f);
 				const float dx = (mouse.x - m_LastMouse.x) / scale, dy = (mouse.y - m_LastMouse.y) / scale;
 				m_LastMouse = mouse;
 				if (!m_Loaded) { m_Panning = false; return; }
 				const bool overGraph = pointer && m_Graph.Contains(document, px, py);
-				if (const float wheel = Funke::Input::ScrollValue(); wheel != 0 && overGraph) m_Graph.ZoomAt(std::pow(1.15f, wheel), px, py);
-				if (Funke::Input::GetMouseDown(MouseButton::Middle) && overGraph) m_Panning = true;
+				if (const float wheel = PanelInput::ScrollValue(); wheel != 0 && overGraph) m_Graph.ZoomAt(std::pow(1.15f, wheel), px, py);
+				if (PanelInput::GetMouseDown(MouseButton::Middle) && overGraph) m_Panning = true;
 				if (m_Panning) {
-					if (!Funke::Input::GetMouse(MouseButton::Middle)) m_Panning = false;
+					if (!PanelInput::GetMouse(MouseButton::Middle)) m_Panning = false;
 					else if (dx != 0 || dy != 0) m_Graph.Pan(dx, dy);
 				}
 			}
@@ -1889,6 +1907,8 @@ namespace Funke::UIEditor {
 			int m_PreviewState = -1;
 			EntityHandle m_Animator = entt::null;
 			std::string m_AnimatorName, m_ControllerName;
+			AssetSaveDialog m_NewControllerDialog;
+			EntityHandle m_NewControllerTarget = entt::null;
 			bool m_HasAnimator = false, m_Loaded = false;
 			uint64_t m_OpenedController = 0, m_ControllerGuid = 0, m_LoadedGuid = 0;
 			AnimatorController m_Controller;

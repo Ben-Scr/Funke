@@ -45,7 +45,7 @@ Start headers with `#pragma once`. Include `Core/Export.hpp` when declaring expo
 | Project | PCH | What a new `.cpp` must do |
 |---|---|---|
 | `Funke-Engine` | `pch.hpp` / `src/pch.cpp` (not force-included) | First line `#include "pch.hpp"` or it won't compile |
-| `Funke-Editor` | `EditorPch.hpp` via `forceincludes` | Nothing — it's force-included (existing files still start with `#include <pch.hpp>`, harmless) |
+| `Funke-EditorCore` | the consumer's, if any | Include what you use: `Funke-UIEditor` compiles it without a PCH |
 | `Funke-Runtime`, `Funke-Launcher`, `Funke-EditorRuntime`, `Funke-CLI` | none | Include what you use |
 
 `Funke-Engine/src/pch.hpp` deliberately stops at STL + `Core/` (`Assert`, `Base`, `Log`, `Exceptions`, `Version`; `<Windows.h>` with `NOMINMAX` on Windows). Don't add `<imgui.h>`, `Core/Application.hpp`, `magic_enum`, or anything that changes per build (build identity / dirty fingerprint) — the file's own comment records why. New source files: `scripts\dev\Build.ps1` regenerates premake automatically (`scripts\Setup.bat` is the full, interactive first-time setup, not a regen step); see `funke-build-engine`.
@@ -54,7 +54,7 @@ Start headers with `#pragma once`. Include `Core/Export.hpp` when declaring expo
 
 - `Funke-Engine` is a SharedLib built with `FNK_BUILD_DLL` (→ `__declspec(dllexport)`). Editor, Runtime, Launcher, EditorRuntime, CLI and `native` package layers define `FNK_IMPORT_DLL`.
 - Anything called from another binary needs `FUNKE_API` on the class/struct or free function. Missing it shows up as LNK2019 in the *consumer*, not the engine.
-- Do **not** mark types whose `.cpp` is compiled directly into each consumer (e.g. `Diagnostics/StatsOverlay`, `Funke-Editor/src/Gui/ProfilerPanel.cpp` shared into Runtime) — that also gives LNK2019.
+- Do **not** mark types whose `.cpp` is compiled directly into each consumer (e.g. `Diagnostics/StatsOverlay`, `Funke-EditorRuntime/imgui/Gui/ProfilerPanel.cpp` shared into Runtime) — that also gives LNK2019.
 - Static state shared across the boundary must be defined out-of-line in a `.cpp`. `inline static` in a header gives the EXE and the DLL separate copies (see the note in `Core/Log.hpp`).
 - `FUNKE_API` types with `std::` members trigger C4251; that's accepted. Engine-internal structs that never cross the boundary omit `FUNKE_API` (see `GizmoText` in `Graphics/Gizmo.hpp`).
 

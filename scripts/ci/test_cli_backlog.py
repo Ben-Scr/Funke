@@ -87,10 +87,13 @@ class CliBacklogTests(unittest.TestCase):
         listed = self.command("prefab", "list", "SampleScene")
         self.assertIn("Camera", listed.stdout)
         scene = json.loads(self.scene.read_text(encoding="utf-8"))
-        scene["entities"][0]["Overrides"] = {"Transform2D.posX": 42}
+        # The root's position stays an override of the instance; its scale goes into the prefab.
+        scene["entities"][0]["Overrides"] = {"Transform2D.posX": 42, "Transform2D.scaleX": 3}
         self.scene.write_text(json.dumps(scene), encoding="utf-8")
         self.command("prefab", "apply", "SampleScene", "Camera")
-        self.assertNotIn("Transform2D.posX", json.loads(self.scene.read_text(encoding="utf-8"))["entities"][0].get("Overrides", {}))
+        overrides = json.loads(self.scene.read_text(encoding="utf-8"))["entities"][0].get("Overrides", {})
+        self.assertNotIn("Transform2D.scaleX", overrides)
+        self.assertEqual(overrides["Transform2D.posX"], 42)
         before = self.snapshot()
         self.command("prefab", "list", "SampleScene", "--unknown", expected=2)
         self.command("prefab", "--", "list", "SampleScene")

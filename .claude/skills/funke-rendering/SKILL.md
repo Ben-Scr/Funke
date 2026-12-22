@@ -10,7 +10,7 @@ description: "Change or debug Funke rendering internals, including Renderer2D/3D
 - **Backend: WebGPU via Dawn** (`External/dawn`, define `FNK_RHI_WEBGPU`). There is no OpenGL renderer anymore; `Graphics/OpenGL.{hpp,cpp}` is a deprecated shim over `RenderApi`, and `GLuint`/`GLInitSpecifications`/`GLCullingMode` names are leftovers.
 - **Native API** is picked at adapter request in `Graphics/Backend/WebGPUApi.cpp`: the project's active build profile `renderBackend` (`FunkeProject::RenderBackend`: `Auto`, `Vulkan`, `Direct3D11`, `Direct3D12`, `OpenGL`, `Metal`, `OpenGLES`) is tried first, then the platform fallback — Windows D3D12 → Vulkan → D3D11 → OpenGL; macOS Metal; Linux Vulkan → OpenGL. `RenderApi::GetVersionString()` reads like `WebGPU (Dawn) / Direct3D12 / DiscreteGPU`. Build-profile side: `funke-build-and-ship`.
 - **Layers:**
-  - `Graphics/RenderApi.hpp` — backend-neutral static facade: `Init/Shutdown/Present`, `Clear(ClearFlags)`, `SetClearColor`, `SetViewport`, `SetScissor`, `BindFramebuffer`/`BindDefaultFramebuffer`, `SetPolygonMode`, `GetGraphicsApi`… Depth, cull, blend and colour-mask state is per pipeline (material/shader), never set through this facade. Enums in `RenderApiTypes.hpp` (must never include backend headers). Editor code uses only this — no backend calls in `Funke-Editor`.
+  - `Graphics/RenderApi.hpp` — backend-neutral static facade: `Init/Shutdown/Present`, `Clear(ClearFlags)`, `SetClearColor`, `SetViewport`, `SetScissor`, `BindFramebuffer`/`BindDefaultFramebuffer`, `SetPolygonMode`, `GetGraphicsApi`… Depth, cull, blend and colour-mask state is per pipeline (material/shader), never set through this facade. Enums in `RenderApiTypes.hpp` (must never include backend headers). Editor code uses only this — no backend calls in `Funke-UIEditor`.
   - `Graphics/Backend/WebGPUBackend.hpp` — internal device/queue/encoder/pass plumbing for engine resource TUs. Implemented in `WebGPUApi.cpp` plus the resource `.cpp`s (`Texture2D.cpp`, `Framebuffer.cpp`, `Shader.cpp`, `Text/Font.cpp`); the header's mentions of `*_WebGPU.cpp` files are stale.
   - Renderers owned by `Application`: `Renderer2D` (sprites, particles, world text; implements `IRenderer`; `Application::GetRenderer2D()`), `Renderer3D` (3D module only; `GetRenderer3D()`), `GuiRenderer` (`Funke-Engine/src/Gui/`, UI), `GizmoRenderer2D` (debug shapes). Toggled by `ApplicationConfig::EnableSceneRendering / EnableGuiRenderer / EnableGizmoRenderer / EnableTextureManager / EnableShaderManager`; `EnableWindow=false` (headless) disables all graphics.
 - The sprite GPU resources are `Funke::WebGPUSpriteResources` in `Graphics/SpriteResources.{hpp,cpp}`.
@@ -62,20 +62,10 @@ Stats: `GetRenderedInstancesCount()`, `GetDrawCallsCount()`, `GetRenderLoopDurat
 ## Render targets and the editor
 
 - **Runtime:** the swap chain via `Renderer2D::BeginFrame`. Letterboxing comes from `Window::GetMainViewport()->HasLetterbox()` (aspect lock).
-- **Editor:** `ImGuiEditorLayer` calls `SetSkipBeginFrameRender(true)` on Renderer2D and GuiRenderer, then renders Editor View and Game View into its own `Framebuffer` members (`m_EditorViewFBO`, `m_GameViewFBO`) in `ImGuiEditorLayer::RenderSceneIntoFBO` (`ImGuiEditorLayerViewport.cpp`):
+- **Editor:** `Funke-UIEditor` draws its own scene last and shows the project scene through camera textures (`Graphics/CameraTextures.hpp`). `CameraTextures::AcquirePreview` renders the game camera with its scene UI without touching the camera's authored output; the Editor View has a camera of its own. `EditorContext::AcquireGameCamera`, `ResizeGameView` and `ResizeEditorView` own the textures (`Funke-UIEditor/src/EditorContext.cpp`), and `ViewportPanel.cpp` shows them in `Image` widgets with overlays and gizmos on top.
 
-```cpp
-RenderApi::BindFramebuffer(fbo);
-RenderApi::SetViewport(0, 0, fbo.GetWidth(), fbo.GetHeight());
-RenderApi::SetClearColor(clearColor);
-RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
-SceneManager::ForeachLoadedScene([&](Scene& s) { renderer->RenderSceneWithVP(s, vp, viewportAABB); });
-// then GuiRenderer::RenderScene(...) and GizmoRenderer2D::RenderWithVP(vp, layerMask)
-ImGui::Image(static_cast<ImTextureID>(static_cast<intptr_t>(fbo.GetColorTextureBackendId())), size);
-```
-
-  With the 3D module, Renderer3D draws first (`BeginPostProcess` → `RenderSky` → `RenderScene` → `EndPostProcess`) and Renderer2D composes over it via `SetComposeOverTarget(true)`. The Editor View wraps the pass in `renderer->SetPostProcessingEnabled(m_ShowPostProcessing)` … `SetPostProcessingEnabled(true)`, and a guard restores polygon mode, color mask and compose-over. Only the sprite pipeline and Renderer3D's wire pipeline honour `PolygonMode::Wireframe`.
-- **`Framebuffer`** (`Graphics/Framebuffer.hpp`): `Framebuffer(w, h, TextureFormat = RGBA8, TextureFilter = Linear)`, `Recreate(...)` (cheap when size and format are unchanged), move-only, `Destroy()` is deferred two frames because ImGui may still hold the view. `GetColorTextureBackendId()` is the raw `WGPUTextureView` pointer — valid as `ImTextureID`. `ReadPixelsRGBA8` is a blocking readback (RGBA8 targets only). `Recreate(w, h, format, filter, 4)` makes multisampled colour + depth to render into only (no ImGui, no readback); a pass with a `resolveTarget` resolves it into a single-sampled view of the same size and format (`TextureFormat::BGRA8` matches the usual swap chain).
+  With the 3D module, Renderer3D draws first (`BeginPostProcess` → `RenderSky` → `RenderScene` → `EndPostProcess`) and Renderer2D composes over it via `SetComposeOverTarget(true)`. Only the sprite pipeline and Renderer3D's wire pipeline honour `PolygonMode::Wireframe`.
+- **`Framebuffer`** (`Graphics/Framebuffer.hpp`): `Framebuffer(w, h, TextureFormat = RGBA8, TextureFilter = Linear)`, `Recreate(...)` (cheap when size and format are unchanged), move-only, `Destroy()` is deferred two frames because the UI may still hold the view. `GetColorTextureBackendId()` is the raw `WGPUTextureView` pointer — valid as `ImTextureID`. `ReadPixelsRGBA8` is a blocking readback (RGBA8 targets only). `Recreate(w, h, format, filter, 4)` makes multisampled colour + depth to render into only (no ImGui, no readback); a pass with a `resolveTarget` resolves it into a single-sampled view of the same size and format (`TextureFormat::BGRA8` matches the usual swap chain).
 
 ## Textures (`Graphics/TextureManager.hpp`)
 

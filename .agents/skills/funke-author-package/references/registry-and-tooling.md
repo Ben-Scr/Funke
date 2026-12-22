@@ -8,7 +8,7 @@ End users install packages via the editor's Package Manager, which fetches a sta
 https://raw.githubusercontent.com/Ben-Scr/Funke-PackageRegistry/main/index.json
 ```
 
-Hardcoded as `k_FunkeRegistryUrl` in `Funke-Editor/src/Gui/PackageManagerPanel.cpp`.
+Hardcoded as `k_FunkeRegistryUrl` in `Funke-Tooling/src/Packages/PackageRegistryIndex.hpp`.
 
 The registry is a separate GitHub repo whose `index.json` lists available packages with download URLs and SHA-256 hashes. The editor:
 
@@ -49,7 +49,7 @@ When invoking the tool from C++, the path is resolved via `Utils/PackageToolPath
 | Editor-side NuGet + Funke registry management | `Funke-Tooling/src/Packages/PackageManager.{hpp,cpp}` | Async install / remove / restore for NuGet sources. |
 | Component registration API | `Funke-Engine/src/Packages/PackageRegistration.hpp` | `Package::RegisterSerializableComponent`, `DeclareComponentConflict`. |
 | Cross-DLL marker + macros | `Funke-Engine/src/Packages/PackageApi.hpp` | `FUNKE_PACKAGE_API`, `FunkePackage_OnLoad` signature. |
-| Editor UI | `Funke-Editor/src/Gui/PackageManagerPanel.{hpp,cpp}` | NuGet tab, disk-install tab, cloud-install tab (registry). |
+| Editor UI | `Funke-UIEditor/src/SettingsWindow.cpp`, `ProjectPackages.hpp` | NuGet tab, disk-install tab, cloud-install tab (registry). |
 | Stateless tool CLI | `Funke-PackageTool/Program.cs` | `nuget-*`, `github-*`, `zip` / `unzip`, `registry-fetch` / `registry-download`. |
 | Scaffolder | `scripts/packages/NewPackage.py` | Authoritative on layer combos + folder layout + scaffolded entry points. |
 | Remover | `scripts/packages/RemovePackage.py` | Inverse of NewPackage; preserves allow-list integrity. |

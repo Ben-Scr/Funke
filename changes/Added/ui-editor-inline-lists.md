@@ -1,0 +1,1 @@
+- **UIEditor edits lists in place.** Lists in the Inspector show every entry as a row. Drag an entry's handle to reorder it, select entries to remove them together, or right-click to duplicate, copy and paste. Works for scripts, prefabs and Data Assets, with one undo step per change.

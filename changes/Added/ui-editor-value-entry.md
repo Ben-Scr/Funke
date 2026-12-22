@@ -1,0 +1,1 @@
+- **UIEditor number fields calculate and colors copy.** Type `1920/2`, or `/2` to halve the current value. Right-click a color to copy or paste it, including hex colors from other programs.

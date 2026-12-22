@@ -1,8 +1,11 @@
 #pragma once
 #include "Panels.hpp"
 #include "SettingsWindow.hpp"
+#include "Assets/AssetRegistry.hpp"
 #include "Inspector/PropertyDescriptor.hpp"
 #include "Inspector/ScriptCollectionValue.hpp"
+#include "Serialization/Path.hpp"
+#include <deque>
 
 namespace Funke::UIEditor {
 	// Menu callbacks may outlive the grid row. Hold a snapshot and recheck the binding before writing.
@@ -15,7 +18,12 @@ namespace Funke::UIEditor {
 		PropertyMetadata Meta;
 		std::function<bool()> Valid;
 		std::function<void(const PropertyValue&)> Commit;
+		// Opens the scene's entity picker; unset where scene references cannot be stored (assets).
+		std::function<void(const std::string& component, uint64_t current, std::function<void(uint64_t)> choose)> PickEntity;
+		std::function<std::string(uint64_t)> EntityLabel;
 		Json::Value Root;
+		// Typed copies of the text values in Root while their menus are open.
+		std::deque<PropertyValue> Typed;
 
 		CollectionEditor(ShellHost& host, const PropertyValue& value, const PropertyMetadata& meta)
 			: Host(host), Value(value), Meta(meta) {}
@@ -55,15 +63,51 @@ namespace Funke::UIEditor {
 			Action(menu, "Remove", [&list, i] { list.erase(list.begin() + i); });
 		}
 
-		void Leaf(Menu& menu, std::string label, PropertyValue& value, AssetKind filter, std::shared_ptr<EnumDescriptor> choices) {
+		std::string Describe(const PropertyValue& value, const std::shared_ptr<EnumDescriptor>& choices) const {
+			switch (value.Type) {
+			case Type::Enum: case Type::FlagEnum: {
+				if (!choices) break;
+				std::string names;
+				for (const auto& option : choices->Options) {
+					if (value.Type == Type::Enum ? value.IntValue != option.Value : !option.Value || (value.IntValue & option.Value) != option.Value) continue;
+					names += (names.empty() ? "" : ", ") + option.Name;
+				}
+				return names.empty() ? value.ToString() : names;
+			}
+			case Type::EntityRef: case Type::ComponentRef:
+				if (value.UIntValue && value.StringValue != "prefab") {
+					const auto name = EntityLabel ? EntityLabel(value.UIntValue) : std::string();
+					return name.empty() ? "Missing" : name;
+				}
+				[[fallthrough]];
+			case Type::TextureRef: case Type::PrefabRef: case Type::AudioRef: case Type::FontRef: case Type::SceneRef: case Type::AssetRef: {
+				if (!value.UIntValue) return "None";
+				const auto path = AssetRegistry::ResolvePath(value.UIntValue);
+				return path.empty() ? "Missing" : Path::ToUtf8(Path::FromUtf8(path).filename());
+			}
+			case Type::List: {
+				std::string text;
+				for (size_t i = 0; i < std::min(size_t(3), value.ListValue.size()); ++i)
+					text += (i ? ", " : "") + Describe(value.ListValue[i], i < Meta.ListItemFields.size() ? Meta.ListItemFields[i].Enum : choices);
+				return text;
+			}
+			default: break;
+			}
+			return value.ToString();
+		}
+
+		// store runs before every save, for values kept in another form (the text entries of Root).
+		void Leaf(Menu& menu, std::string label, PropertyValue& value, AssetKind filter, std::shared_ptr<EnumDescriptor> choices,
+			const std::string& component, std::function<void()> store = [] {}) {
 			if (choices && (value.Type == Type::Enum || value.Type == Type::FlagEnum)) {
 				auto& options = menu.emplace_back(label).Items;
 				for (const auto& option : choices->Options) {
 					const auto mask = option.Value;
 					const bool flag = value.Type == Type::FlagEnum && mask;
 					const bool set = flag ? (value.IntValue & mask) == mask : value.IntValue == mask;
-					Action(options, option.Name, [&value, mask, flag, set] {
+					Action(options, option.Name, [&value, mask, flag, set, store] {
 						value.IntValue = flag ? (set ? value.IntValue & ~mask : value.IntValue | mask) : mask;
+						store();
 					});
 					options.back().Checkable = true;
 					options.back().Checked = set;
@@ -77,20 +121,44 @@ namespace Funke::UIEditor {
 			case Type::FontRef: filter = AssetKind::Font; break;
 			case Type::SceneRef: filter = AssetKind::Scene; break;
 			case Type::AssetRef: break;
+			case Type::EntityRef: case Type::ComponentRef: {
+				const bool entity = value.Type == Type::EntityRef;
+				if (PickEntity) menu.emplace_back(label + (entity ? " (Entity)..." : "..."), [self = shared_from_this(), &value, component, store, entity] {
+					if (!self->Valid()) return;
+					self->PickEntity(component, value.StringValue == "prefab" ? 0 : value.UIntValue, [self, &value, component, store, entity](uint64_t id) {
+						if (!self->Valid()) return;
+						value.UIntValue = id;
+						value.StringValue = entity || !id ? std::string() : component;
+						store();
+						self->Save();
+					});
+				});
+				if (!entity) return;
+				filter = AssetKind::Prefab;
+				label += " (Prefab)";
+				break;
+			}
 			default:
-				Text(menu, label, value.ToString(), [&value](const std::string& input) {
+				Text(menu, label, value.ToString(), [&value, store](const std::string& input) {
 					value = PropertyValue::FromString(value.Type, input);
+					store();
 				});
 				return;
 			}
-			menu.emplace_back(label + "...", [self = shared_from_this(), &value, filter] {
+			menu.emplace_back(label + "...", [self = shared_from_this(), &value, filter, store] {
 				SettingsWindows::AssetRequest picker{ filter, value.UIntValue, self->Valid };
-				picker.Choose = [self, &value](uint64_t id) { value.UIntValue = id; value.StringValue.clear(); self->Save(); };
+				picker.Choose = [self, &value, store](uint64_t id) {
+					value.UIntValue = id;
+					value.StringValue = value.Type == Type::EntityRef && id ? "prefab" : "";
+					store();
+					self->Save();
+				};
 				if (value.Type == Type::TextureRef && !self->Meta.SuppressTextureSlices) {
 					picker.CurrentSlice = value.StringValue;
-					picker.ChooseSlice = [self, &value](uint64_t id, const std::string& slice) {
+					picker.ChooseSlice = [self, &value, store](uint64_t id, const std::string& slice) {
 						value.UIntValue = id;
 						value.StringValue = slice;
+						store();
 						self->Save();
 					};
 				}
@@ -111,7 +179,12 @@ namespace Funke::UIEditor {
 				});
 			};
 			auto scalar = [this](Menu& menu, Json::Value& item) {
-				Text(menu, "Value", item.AsStringOr(), [&item](const std::string& text) { item = text; });
+				if (Meta.ListItemType == Type::String)
+					Text(menu, "Value", item.AsStringOr(), [&item](const std::string& text) { item = text; });
+				else {
+					auto& typed = Typed.emplace_back(PropertyValue::FromString(Meta.ListItemType, item.AsStringOr()));
+					Leaf(menu, "Value", typed, Meta.AssetKindFilter, Meta.Enum, Meta.ComponentTypeName, [&item, &typed] { item = typed.ToString(); });
+				}
 				if (Meta.ListItemType == Type::String && !item.IsNull())
 					Action(menu, "Set Value Null", [&item] { item = Json::Value{}; });
 			};
@@ -119,6 +192,9 @@ namespace Funke::UIEditor {
 			PropertyValue empty;
 			empty.Type = Meta.ListItemType;
 			const bool dictionary = Value.Type == Type::Dictionary;
+			auto shown = [this](const Json::Value& item) {
+				return Describe(PropertyValue::FromString(Meta.ListItemType, item.AsStringOr()), Meta.Enum);
+			};
 			Action(menu, dictionary ? "Add Entry" : "Add List", [&items, dictionary, empty] {
 				auto row = Json::Value::MakeArray();
 				if (dictionary) {
@@ -133,7 +209,7 @@ namespace Funke::UIEditor {
 			auto& rows = items.GetArray();
 			for (size_t i = 0; i < rows.size(); ++i) {
 				auto& row = rows[i];
-				auto& sub = menu.emplace_back(dictionary ? row.GetArray()[0].AsStringOr() + " = " + row.GetArray()[1].AsStringOr()
+				auto& sub = menu.emplace_back(dictionary ? row.GetArray()[0].AsStringOr() + " = " + shown(row.GetArray()[1])
 					: "List " + std::to_string(i) + (row.IsNull() ? " (null)" : "")).Items;
 				if (dictionary) {
 					Text(sub, "Key", row.GetArray()[0].AsStringOr(), [&row](const std::string& key) { row.GetArray()[0] = key; });
@@ -144,7 +220,7 @@ namespace Funke::UIEditor {
 						Action(sub, "Add Item", [&row, empty] { row.Append(empty.ToString()); });
 						auto& inner = row.GetArray();
 						for (size_t j = 0; j < inner.size(); ++j) {
-							auto& leaf = sub.emplace_back(std::to_string(j) + "  " + inner[j].AsStringOr()).Items;
+							auto& leaf = sub.emplace_back(std::to_string(j) + "  " + shown(inner[j])).Items;
 							scalar(leaf, inner[j]);
 							Reorder(leaf, inner, j);
 						}
@@ -196,11 +272,11 @@ namespace Funke::UIEditor {
 				for (size_t i = 0; i < list.size(); ++i) {
 					auto& item = list[i];
 					init(item);
-					auto& sub = menu.emplace_back(std::to_string(i) + "  " + item.ToString()).Items;
-					if (Meta.ListItemFields.empty()) Leaf(sub, "Value", item, Meta.AssetKindFilter, Meta.Enum);
+					auto& sub = menu.emplace_back(std::to_string(i) + "  " + Describe(item, Meta.Enum)).Items;
+					if (Meta.ListItemFields.empty()) Leaf(sub, "Value", item, Meta.AssetKindFilter, Meta.Enum, Meta.ComponentTypeName);
 					for (size_t j = 0; j < Meta.ListItemFields.size(); ++j) {
 						const auto& field = Meta.ListItemFields[j];
-						Leaf(sub, field.DisplayName.empty() ? field.Name : field.DisplayName, item.ListValue[j], field.AssetKindFilter, field.Enum);
+						Leaf(sub, field.DisplayName.empty() ? field.Name : field.DisplayName, item.ListValue[j], field.AssetKindFilter, field.Enum, field.ComponentTypeName);
 					}
 					Reorder(sub, list, i);
 				}

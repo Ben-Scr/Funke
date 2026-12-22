@@ -4,7 +4,7 @@
 Shared by desktop postbuild steps and the Windows CopyEngineSdk.bat wrapper. The result lets a
 packaged Launcher folder create projects, build project packages and export games without the source tree:
 
-    <launcher dir>/                 Funke-Editor, Funke-Runtime, funke, Funke-PackageTool, ScriptCore, ...
+    <launcher dir>/                 Funke-UIEditor, Funke-Runtime, funke, Funke-PackageTool, ScriptCore, ...
     <launcher dir>/EngineSDK/       engine headers, External headers, premake, licenses, engine library
     <launcher dir>/EngineSDK/Runtime-Development, Runtime-Dist   runtimes the editor exports games from
 
@@ -325,7 +325,13 @@ def main() -> int:
         sdk_manifest.contained_path(sdk, relative)
 
     # --- Flat host applications next to the Launcher.
-    copy_file(bin_dir / "Funke-Editor" / f"Funke-Editor{EXE}", launcher_dir / f"Funke-Editor{EXE}")
+    # The editor of earlier versions: a copy left from an older build must not reach a release.
+    try:
+        prune(launcher_dir / f"Funke-Editor{EXE}")
+    except OSError as error:
+        print(f"[CopyEngineSdk] warning: could not remove the old Funke-Editor{EXE}: {error}", file=sys.stderr)
+    # Missing after a launcher-only build; release packaging checks that it is there.
+    copy_file(bin_dir / "Funke-UIEditor" / f"Funke-UIEditor{EXE}", launcher_dir / f"Funke-UIEditor{EXE}", required=False)
     copy_file(bin_dir / "Funke-Runtime" / f"Funke-Runtime{EXE}", launcher_dir / f"Funke-Runtime{EXE}")
     copy_file(bin_dir / "Funke-CLI" / f"funke{EXE}", launcher_dir / f"funke{EXE}", required=False)
     copy_files(bin_dir / "Funke-ScriptCore", launcher_dir, SCRIPT_CORE_RUNTIME_FILES)

@@ -63,7 +63,7 @@ Adding a module:
 `PushValue`/`PushSample` (mutex-protected, any thread) record only when **all** hold:
 
 1. the module exists and `Enabled` (panel toggle; disabling also clears its buffer),
-2. the panel is visible (`Profiler::SetPanelVisible`, driven by `ProfilerPanel::Render`) **or** background tracking is on (`SetBackgroundTracking`),
+2. the panel is visible (`Profiler::SetPanelVisible`, driven by the visible Profiler panel) **or** background tracking is on (`SetBackgroundTracking`),
 3. **the application is playing and not paused** (`Application::GetIsPlaying()` / `IsPaused()`) — in edit mode the panel stays empty by design; tests without an `Application` skip this gate,
 4. the per-module rate gate passed: at most `SamplingHz` samples/s per module (`SetSamplingHz`, default 60; `<= 0` = unlimited).
 
@@ -75,7 +75,7 @@ Adding a module:
 
 ## Profiler panel
 
-- `Funke-Editor/src/Gui/ProfilerPanel.{hpp,cpp}`, owned by `ImGuiEditorLayer` (`m_ProfilerPanel`, toggled with **Ctrl+F6** in `ImGuiEditorLayerChrome.cpp`). The same `.cpp` is compiled into `Funke-Runtime` (see `Funke-Runtime/premake5.lua`) and shown by `RuntimeProfilerLayer` on Ctrl+F6 when the project sets `profiler.enableInRuntime`. Without `FUNKE_PROFILER_ENABLED` it renders a "Profiler is disabled in this build" stub.
+- Editor: `Funke-UIEditor/src/ProfilerPanel.cpp`, toggled with **Ctrl+F6** (`window.profiler` in `Shell.cpp`). Player: `Funke-EditorRuntime/imgui/Gui/ProfilerPanel.{hpp,cpp}`, compiled into `Funke-Runtime` (see `Funke-Runtime/premake5.lua`) and shown by `RuntimeProfilerLayer` on Ctrl+F6 when the project sets `profiler.enableInRuntime`. Without `FUNKE_PROFILER_ENABLED` it renders a "Profiler is disabled in this build" stub.
 - **The panel does not list modules automatically.** It draws the hard-coded `GetCategoryLayout()` table (`{ RegisteredName, DisplayLabel, Unit }` per row, grouped by header). To show a new module add a row there; unit `"ms"` for durations, `"MB"` for memory, `""` for counts (shown as integers). Rows whose module isn't registered are skipped silently.
 - Settings persist in `<project>/project.json` under `"profiler"`: `enableInRuntime`, `trackInBackground`, `samplingHz`, `trackingSpan`, and `modules` (only modules the user disabled, as `name: false`). Written only when non-default (`FunkeProject.cpp`). New modules need no migration — absent means enabled.
 - Panel UI conventions: `funke-add-editor-panel`.

@@ -15,7 +15,7 @@ from scripts import Setup
 ROOT = Path(__file__).resolve().parents[2]
 HEADERS = ("nethost.h", "hostfxr.h", "coreclr_delegates.h")
 GENERATED = (
-    "Makefile", "Funke-Engine/Makefile", "Funke-Editor/Makefile", "Funke-EditorRuntime/Makefile",
+    "Makefile", "Funke-Engine/Makefile", "Funke-UIEditor/Makefile", "Funke-EditorRuntime/Makefile",
     "Funke-Launcher/Makefile", "Funke-Runtime/Makefile", "Funke-CLI/Makefile", "Funke-Tooling/Makefile",
     "Tests/Funke-Engine-Tests/Makefile", "Tests/Funke-Editor-Tests/Makefile",
     "External/md4c/Makefile",

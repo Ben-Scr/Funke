@@ -30,12 +30,11 @@ add_executable(loading-resource-probe Main.cpp ${registration_sources}
 "${FUNKE_ROOT}/Funke-Engine/src/Serialization/Json.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Localization/GameLocalization.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Localization/LanguageFile.cpp"
-"${FUNKE_ROOT}/Funke-Editor/src/Gui/StringTableDocument.cpp"
+"${FUNKE_ROOT}/Funke-EditorCore/src/Gui/StringTableDocument.cpp"
 "${FUNKE_ROOT}/Tests/Funke-Editor-Tests/src/StringTableDocumentTests.cpp"
 "${FUNKE_ROOT}/Tests/Funke-Engine-Tests/src/LoadingDiagnosticsTests.cpp"
-"${FUNKE_ROOT}/Funke-Editor/src/Undo/TransformEditCommand.cpp"
-"${FUNKE_ROOT}/Funke-Editor/src/Undo/InspectorEditCommand.cpp"
-"${FUNKE_ROOT}/Funke-Editor/src/Undo/InspectorUndoRecorder.cpp"
+"${FUNKE_ROOT}/Funke-EditorCore/src/Undo/TransformEditCommand.cpp"
+"${FUNKE_ROOT}/Funke-EditorCore/src/Undo/InspectorEditCommand.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Serialization/EntityReferenceSerialization.cpp"
 
 "${FUNKE_ROOT}/Funke-Engine/src/Systems/UILayoutSystem.cpp"
@@ -46,8 +45,8 @@ add_executable(loading-resource-probe Main.cpp ${registration_sources}
 "${FUNKE_ROOT}/Funke-Engine/src/Scene/SceneManagerAsync.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Scene/SceneManagerLoad.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Scene/SceneManagerRelease.cpp"
-"${FUNKE_ROOT}/Funke-Editor/src/Gui/PrefabAuthoring.cpp"
-"${FUNKE_ROOT}/Funke-Editor/src/Undo/AssetFileHistory.cpp"
+"${FUNKE_ROOT}/Funke-EditorCore/src/Gui/PrefabAuthoring.cpp"
+"${FUNKE_ROOT}/Funke-EditorCore/src/Undo/AssetFileHistory.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Scripting/ScriptBindingsEcb.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Serialization/PrefabTemplateCache.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Serialization/SceneSerializer.cpp"
@@ -71,11 +70,10 @@ add_executable(loading-resource-probe Main.cpp ${registration_sources}
 "${FUNKE_ROOT}/Funke-Engine/src/Scripting/NativeEntityCommandBuffer.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Systems/Transform3DHierarchySystem.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Systems/CameraFollowRigSystem.cpp"
-"${FUNKE_ROOT}/Funke-Editor/src/Undo/UndoStack.cpp"
-"${FUNKE_ROOT}/Funke-Editor/src/Undo/EditorHistorySession.cpp"
+"${FUNKE_ROOT}/Funke-EditorCore/src/Undo/UndoStack.cpp"
 )
 
-target_include_directories(loading-resource-probe PRIVATE "${FUNKE_ROOT}/Funke-Engine/src" "${FUNKE_ROOT}/Funke-Engine/src/Generated" "${FUNKE_ROOT}/Funke-Editor/src" "${FUNKE_ROOT}/Funke-EditorRuntime/src" "${FUNKE_ROOT}/External/doctest" "${FUNKE_ROOT}/External/spdlog/include" "${FUNKE_ROOT}/External/glm" "${FUNKE_ROOT}/External/entt/src" "${FUNKE_ROOT}/External/stb" "${FUNKE_ROOT}/External/magic_enum/include" "${FUNKE_ROOT}/External/rapidxml" "${FUNKE_ROOT}/External/concurrentqueue" "${FUNKE_ROOT}/External/SDL/include" "${FUNKE_ROOT}/External/imgui" "${FUNKE_ROOT}/External/dawn/include" "${FUNKE_ROOT}/External/dawn/build/gen/include" "${FUNKE_ROOT}/External/miniaudio" "${FUNKE_ROOT}/External/box2d/include" "${FUNKE_ROOT}/External/JoltPhysics" "${FUNKE_ROOT}/External/dotnet" "${FUNKE_ROOT}/External/tracy/public")
+target_include_directories(loading-resource-probe PRIVATE "${FUNKE_ROOT}/Funke-Engine/src" "${FUNKE_ROOT}/Funke-Engine/src/Generated" "${FUNKE_ROOT}/Funke-EditorCore/src" "${FUNKE_ROOT}/Funke-EditorRuntime/src" "${FUNKE_ROOT}/External/doctest" "${FUNKE_ROOT}/External/spdlog/include" "${FUNKE_ROOT}/External/glm" "${FUNKE_ROOT}/External/entt/src" "${FUNKE_ROOT}/External/stb" "${FUNKE_ROOT}/External/magic_enum/include" "${FUNKE_ROOT}/External/rapidxml" "${FUNKE_ROOT}/External/concurrentqueue" "${FUNKE_ROOT}/External/SDL/include" "${FUNKE_ROOT}/External/imgui" "${FUNKE_ROOT}/External/dawn/include" "${FUNKE_ROOT}/External/dawn/build/gen/include" "${FUNKE_ROOT}/External/miniaudio" "${FUNKE_ROOT}/External/box2d/include" "${FUNKE_ROOT}/External/JoltPhysics" "${FUNKE_ROOT}/External/dotnet" "${FUNKE_ROOT}/External/tracy/public")
 target_compile_definitions(loading-resource-probe PRIVATE UNICODE _UNICODE FNK_PLATFORM_WINDOWS FNK_RELEASE NDEBUG SPDLOG_WCHAR_FILENAMES FNK_RHI_WEBGPU FUNKE_ALL_MODULES=1 FUNKE_WITH_EDITOR=1 FUNKE_WITH_2D=1 FUNKE_WITH_3D=1 FUNKE_WITH_PHYSICS2D=0 FUNKE_WITH_PHYSICS3D=1 FUNKE_ENTITY_BITS=20 FUNKE_PROFILER_ENABLED TRACY_ENABLE TRACY_IMPORTS TRACY_ON_DEMAND TRACY_DISALLOW_HW_TIMER TRACY_NO_CALLSTACK)
 target_compile_options(loading-resource-probe PRIVATE /utf-8 /O2 /Gy /wd4251 /wd4275)
 target_link_options(loading-resource-probe PRIVATE /OPT:REF)

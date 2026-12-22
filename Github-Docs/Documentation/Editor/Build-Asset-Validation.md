@@ -23,7 +23,7 @@ path to `Assets/...`; directory traversal errors also fail preparation. The shar
 as `stage`, and the CLI failure message and editor progress state use the same
 result. A conservative copy appends `asset pruning disabled: <reason>`.
 
-Implementation: `Funke-Editor/src/Build/SerializedAssetExport.cpp`,
+Implementation: `Funke-EditorCore/src/Build/SerializedAssetExport.cpp`,
 `Build/GameBuilder.cpp`, `Editor/BuildAssetPruning.cpp`, and
 `Funke-Engine/src/Serialization/SceneSerializer.cpp`.
 

@@ -1,0 +1,1 @@
+- **Shared editor sources moved to `Funke-EditorCore`.** The UI-free code the editor, the CLI and the tests share has a folder of its own. The profiler panel and its ImGui kit, which the player also uses, are in `Funke-EditorRuntime/imgui`. Include paths are unchanged.

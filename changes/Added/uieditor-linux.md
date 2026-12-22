@@ -1,0 +1,1 @@
+- **The Funke UI Editor runs on Linux.** The Launcher and `funke open` now open `Funke-UIEditor` on Linux too, and the Linux archive and installer include it.

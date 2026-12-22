@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
 #include "Editor/ImportedMaterialAssets.hpp"
 #include "Graphics/MeshAsset.hpp"
+#include "Gui/ModelInspectorData.hpp"
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Graphics/ImageProcessing.hpp"
 #include "Serialization/Path.hpp"
 #include <chrono>
@@ -156,4 +159,33 @@ TEST_CASE("Material extraction reports corrupt existing files and registration f
         CHECK(fixture.Guids.empty());
         CHECK_FALSE(std::filesystem::exists(fixture.Root / "ImportedMaterials"));
     }
+}
+
+TEST_CASE("Model inspectors list used slots in import order and preserve manual overrides") {
+    ExtractionFixture fixture;
+    auto& mesh = fixture.Model;
+    mesh.Submeshes = {{0, 3, 1}, {3, 3, 0}, {6, 3, 1}, {9, 3, 99}};
+    const auto slots = ModelInspector::UsedSlots(mesh);
+    REQUIRE(slots.size() == 2);
+    CHECK(slots[0] == 0);
+    CHECK(slots[1] == 1);
+
+    ImportedMaterialAssets::Result result;
+    result.Materials.Set(100, mesh.Materials[0].Key, 111);
+    result.Materials.Set(100, mesh.Materials[1].Key, 222);
+    auto check = [&](auto& renderer, auto member) {
+        renderer.*member = 100;
+        auto property = ModelInspector::Slot(100, member, 1, mesh.Materials[1]);
+        CHECK(property.DisplayName == "1: Glass");
+        CHECK(property.Metadata.AssetKindFilter == AssetKind::Material);
+        renderer.MaterialOverrides.Set(100, mesh.Materials[0].Key, 333);
+        ModelInspector::Assign(renderer, 100, result);
+        CHECK(renderer.MaterialOverrides.Get(100, mesh.Materials[0].Key) == 333);
+        CHECK(renderer.MaterialOverrides.Get(100, mesh.Materials[1].Key) == 222);
+        CHECK(renderer.MaterialOverrides.Get(200, mesh.Materials[1].Key) == 0);
+    };
+    MeshRendererComponent meshRenderer;
+    SkinnedMeshRendererComponent skinned;
+    check(meshRenderer, &MeshRendererComponent::CustomMesh);
+    check(skinned, &SkinnedMeshRendererComponent::Model);
 }

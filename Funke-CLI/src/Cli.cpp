@@ -2,6 +2,7 @@
 #include "Cli.hpp"
 
 #include "Core/Log.hpp"
+#include "Project/EditorExecutable.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Project/ProjectManager.hpp"
 #include "Serialization/Json.hpp"
@@ -236,5 +237,7 @@ namespace Funke::Cli {
 		}
 		return {};
 	}
+
+	std::filesystem::path FindEditor() { return FindEditorExecutable(Path::FromUtf8(Path::ExecutableDir())); }
 
 } // namespace Funke::Cli

@@ -21,12 +21,12 @@ namespace Funke::UI::Kit {
 		return p;
 	}
 
-	// From Funke-Editor's ImGui theme (ImGuiContextLayer ApplyFunkeThemeColors): chrome for menu and tab bars, bg for
+	// The ImGui theme's colors (ImGuiContextLayer ApplyFunkeThemeColors): chrome for menu and tab bars, bg for
 	// panels, surface for fields and headers, surfaceHi/surfaceAct for hover and press, popup, text, accent and tones.
 	Palette Palette::FunkeEditorDark() {
 		Palette p;
-		// Neutral greys of the editor's docked windows: #161616 panels on a #0f0f0f frame, #232323 fields.
-		p.Background = 0x0f0f0fff; p.Panel = 0x161616ff; p.Surface = 0x232323ff;
+		// Active tabs share the panel fill. Keep the strip darker and preserve field contrast.
+		p.Background = 0x0f0f0fff; p.Panel = 0x1d1d1dff; p.Surface = 0x2a2a2aff;
 		p.Text = 0xebecefff; p.MutedText = 0x8b8e97ff; p.Accent = 0x5b8defff; p.OnAccent = 0xffffffff;
 		p.Border = 0x3a3a3aff; p.Line = 0xffffff14; p.IsDark = true;
 		p.Highlight = 0x313131ff; p.Popup = 0x1e1e1eff; p.Shadow = 0x00000090;
@@ -591,12 +591,13 @@ namespace Funke::UI::Kit {
 		Key groupKey = 0;
 		for (int i = 0; i < count; ++i) {
 			const ToolItem& item = Items[size_t(i)];
+			if (item.Type == ToolKind::Hidden) continue;
 			const Key key = ItemKey(i);
 			Key host = bar.Id;
 			// A segmented group: filled segments in one pill, rounded only at its ends.
 			const bool grouped = item.Group != 0;
 			if (grouped) {
-				if (i == 0 || Items[size_t(i - 1)].Group != item.Group) {
+				if (i == 0 || Items[size_t(i - 1)].Type == ToolKind::Hidden || Items[size_t(i - 1)].Group != item.Group) {
 					groupKey = m_First + 2048 + Key(groups++);
 					Widget pill = Make(groupKey, Kind::Row, bar.Id);
 					pill.Width = -1;
@@ -731,7 +732,7 @@ namespace Funke::UI::Kit {
 		const int i = ItemOf(e.Id);
 		if (i < 0) return true;
 		ToolItem& item = Items[size_t(i)];
-		if (!item.Enabled) return true;
+		if (item.Type == ToolKind::Hidden || !item.Enabled) return true;
 		if (e.Type == EventType::Click) {
 			if (item.Type == ToolKind::Toggle) {
 				if (m_ReadOnly) return true;

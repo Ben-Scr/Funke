@@ -1,5 +1,6 @@
 // Headless tests of the C++ control kit: each control is built into a Document and driven with pointer and key input.
 #include "FunkeUIKit.hpp"
+#include <limits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -480,6 +481,11 @@ static void ToolbarTests() {
 	// The switch sits at the right end, past the spacer.
 	Rect sw;
 	CHECK(host.Doc.GetBounds(toolbar.ItemKey(6), sw) && sw.X > 900);
+	toolbar.Items[4].Type = ToolKind::Hidden;
+	toolbar.Notify();
+	host.Frame();
+	CHECK(!host.Doc.GetBounds(toolbar.ItemKey(4), sw));
+	CHECK(host.ClickKey(toolbar.ItemKey(6)) && !toolbar.Items[6].On && toggled == 6);
 	// A floating bar's grip spans the measured bar and leaves the buttons below it independent.
 	toolbar.Floating = toolbar.ShowGrip = true;
 	toolbar.Width = -1;
@@ -612,6 +618,7 @@ static void DockTests() {
 	dock.Dock("Inspector", "Scene", DockSide::Right);
 	dock.Dock("Log", "Scene", DockSide::Bottom);
 	dock.Dock("Project", "Log", DockSide::Center);
+	dock.Apply(Palette::FunkeEditorDark());
 	std::string activeChanged, closedPanel;
 	dock.ActivePanelChanged = [&](const std::string& k) { activeChanged = k; };
 	dock.PanelClosed = [&](const std::string& k) { closedPanel = k; };
@@ -620,8 +627,18 @@ static void DockTests() {
 	host.Start();
 	CHECK(dock.SaveLayout() == "H(0.5:V(0.5:[Scene|0],0.5:[Log,Project|1]),0.5:[Inspector|0])");
 	CHECK(dock.IsOpen("Log") && !dock.IsFloating("Log") && built > 0);
+	// The active tab continues the panel fill. Inactive tabs expose the darker strip.
+	auto checkTabs = [&](const char* active, const char* inactive) {
+		Widget shown, idle, strip, panel;
+		CHECK(host.Doc.GetWidget(dock.PartKey(active), shown) && host.Doc.GetWidget(dock.PartKey(inactive), idle));
+		CHECK(host.Doc.GetWidget(shown.Parent, strip) && host.Doc.GetWidget(strip.Parent, panel));
+		CHECK(shown.Background == panel.Background && (idle.Background & 255) <= 1);
+		CHECK((strip.Background >> 24) < (panel.Background >> 24));
+	};
+	checkTabs("t:Project", "t:Log");
 	// A click on a tab chooses it.
 	CHECK(host.ClickKey(dock.PartKey("t:Log")) && dock.ActivePanel() == "Log" && activeChanged == "Log");
+	checkTabs("t:Log", "t:Project");
 	// Dragging the vertical divider resizes the columns and keeps the share as the weight.
 	Rect scene, inspector;
 	CHECK(host.Doc.GetBounds(dock.PartKey("g3"), scene) || true);
@@ -1111,6 +1128,37 @@ static void TreeTests(bool pinRoot) {
 	CHECK(idle == 0);
 }
 
+static void TreeActionColumnTests() {
+	Host host;
+	TreeView tree(1000000);
+	tree.PinRoot = tree.RootIsHeader = true;
+	tree.PinnedRootHeight = 36;
+	tree.Add("scene", "Scene").Action = Icons::Eye;
+	tree.Add("orb", "Orb", "scene").Action = Icons::Eye;
+	tree.Add("child", "Child", "orb").Action = Icons::EyeClosed;
+	tree.Expand("scene");
+	tree.Expand("orb");
+	std::string action;
+	tree.NodeAction = [&](const std::string& key) { action = key; };
+	host.Attach(tree);
+	host.Content = [&](WidgetTree& ui) { tree.BuildWithActionColumn(ui, Host::k_Root, 28, 0xffffff10u); };
+	host.Start();
+	host.Frame({}, 1);
+	Rect header, parent, child, arrow;
+	CHECK(host.Doc.GetBounds(tree.ActionKey(0), header) && header.Height == tree.PinnedRootHeight);
+	CHECK(host.Doc.GetBounds(tree.ActionKey(1), parent) && parent.Height == tree.RowHeight);
+	CHECK(host.Doc.GetBounds(tree.ActionKey(2), child));
+	CHECK(header.X == parent.X && parent.X == child.X && child.Width == 28);
+	CHECK(host.Doc.GetBounds(tree.ArrowKey(1), arrow) && arrow.X >= parent.X + parent.Width);
+	CHECK(host.ClickKey(tree.ActionKey(0)) && action == "scene" && tree.Selected().empty());
+	CHECK(host.ClickKey(tree.ActionKey(2)) && action == "child" && tree.Selected().empty());
+	action.clear();
+	CHECK(host.ClickKey(tree.ArrowKey(1)) && action.empty() && tree.Selected().empty());
+	tree.SetFilter("no matches");
+	host.Frame({}, 1);
+	CHECK(host.ClickKey(tree.ActionKey(0)) && action == "scene" && tree.Selected().empty());
+}
+
 static void TreeGuideTests() {
 	Host host;
 	TreeView tree(1000000);
@@ -1275,6 +1323,111 @@ static void ColorRowTests() {
 		CHECK(popup.X >= 0 && popup.X + popup.Width <= host.Width);
 		CHECK(x == 0 ? popup.X >= x + 380 : popup.X + popup.Width <= x);
 	}
+}
+
+// Calculations in number fields, colors set by the host, and a header dragged onto a reference row.
+static void PropertyExtrasTests() {
+	Host host;
+	host.Width = 500;
+	host.Height = 700;
+	PropertyGrid grid(30000000);
+	PropertySection body, target;
+	body.Title = "Body";
+	body.DragGroup = 0x77;
+	body.Movable = true;
+	body.Rows = {
+		{ .Name = "Mass", .Type = PropertyType::Float, .Values = { 8 } },
+		{ .Name = "Layer", .Type = PropertyType::Int, .Exact = { int64_t(9) } },
+		{ .Name = "Tint", .Type = PropertyType::Color, .Values = { 1, 1, 1, 1 } },
+		{ .Name = "Shared", .Type = PropertyType::Float, .Values = { 5 }, .Mixed = 1 }
+	};
+	target.Title = "Target";
+	target.Rows = { { .Name = "Body", .Type = PropertyType::Entity } };
+	grid.Sections = { body, target };
+	// Stands in for the host's evaluator: "/2" continues from the value, "2*3" does not.
+	double seen = -1;
+	grid.Evaluate = [&](std::string_view text, double current, double& value) {
+		seen = current;
+		if (text == "/2") value = current / 2;
+		else if (text == "2*3") value = 6;
+		else return false;
+		return true;
+	};
+	int began = 0, ended = 0, expanded = 0, menu = -1, moved = 0;
+	Key dropped = 0;
+	grid.EditBegan = [&](int, int) { ++began; };
+	grid.EditEnded = [&](int, int) { ++ended; };
+	grid.SectionExpanded = [&](int, bool) { ++expanded; };
+	grid.SectionMoved = [&](int, int) { ++moved; };
+	grid.ColorMenu = [&](int, int r, float, float) { menu = r; };
+	grid.AssetDropped = [&](int s, int, Key source) { if (s == 1) dropped = source; };
+	host.Attach(grid);
+	host.Content = [&](WidgetTree& ui) {
+		grid.Build(ui, Host::k_Root);
+		for (auto& w : ui.MutableNodes()) if (w.Id == grid.RowKey(1, 0) + 6) w.DragGroup = 0x77;
+	};
+	host.Start();
+	auto& rows = grid.Sections[0].Rows;
+	const auto type = [&](int r, const char* text) {
+		host.ClickKey(grid.FieldKey(0, r));
+		host.Doc.Edit(EditAction::SelectAll);
+		host.Doc.Edit(EditAction::Insert, text);
+		host.Frame();
+		host.Doc.Edit(EditAction::Submit);
+		host.Frame();
+	};
+	type(0, "/2");
+	CHECK(rows[0].Values[0] == 4 && seen == 8 && began == 1 && ended == 1);
+	type(0, "-3");
+	CHECK(rows[0].Values[0] == -3);
+	type(0, "nonsense");
+	CHECK(rows[0].Values[0] == -3);
+	// 9 / 2 rounds for an integer.
+	type(1, "/2");
+	CHECK(rows[1].Exact[0] == ExactNumber(int64_t(5)));
+	// Mixed values have no number to continue from.
+	type(3, "/2");
+	CHECK(seen == 0 && rows[3].Values[0] == 0);
+	const int before = ended;
+	grid.SetColor(0, 2, { 4, .5f, 0, 1 });
+	CHECK(rows[2].Values[0] == 4 && rows[2].Values[1] == .5f && ended == before + 1);
+	rows[2].ReadOnly = true;
+	grid.SetColor(0, 2, { 0, 0, 0, 1 });
+	CHECK(rows[2].Values[0] == 4 && ended == before + 1);
+	CHECK(grid.HandleEvent(host.Doc, Event{ grid.RowKey(0, 2) + 5, EventType::ContextMenu, 0, 0, 5, 5 }) && menu == 2);
+	// The header still folds on a click, and its drag neither folds nor reorders.
+	CHECK(host.ClickKey(grid.HeaderKey(0)) && expanded == 1);
+	CHECK(host.ClickKey(grid.HeaderKey(0)) && expanded == 2);
+	for (int i = 0; i < 30; ++i) host.Frame();
+	float x = 0, y = 0, tx = 0, ty = 0;
+	CHECK(host.Center(grid.HeaderKey(0), x, y) && host.Center(grid.RowKey(1, 0) + 6, tx, ty));
+	host.Press(x, y);
+	for (int i = 1; i <= 8; ++i) host.Hold(x + (tx - x) * float(i) / 8, y + (ty - y) * float(i) / 8);
+	CHECK(grid.DraggedSection() == -1);
+	host.Release(tx, ty);
+	CHECK(dropped == grid.HeaderKey(0) && expanded == 2 && moved == 0);
+}
+
+static void LargePropertyTests() {
+	Host host;
+	PropertyGrid grid(30000000, PropertyGrid::Capacity::Large);
+	grid.Sections.resize(2);
+	for (auto& section : grid.Sections) section.Rows.resize(258, { .Name = "Flag", .Type = PropertyType::Bool });
+	host.Attach(grid);
+	host.Content = [&](WidgetTree& tree) { grid.Build(tree, Host::k_Root); };
+	host.Start();
+	CHECK(grid.RowKey(0, 257) < grid.HeaderKey(1));
+	CHECK(grid.RowKey(249, 32765) + 31 < grid.PopupKey());
+	Widget widget;
+	for (int r : { 119, 120, 128, 257 }) {
+		const Key id = grid.RowKey(0, r) + 5;
+		CHECK(host.Doc.GetWidget(id, widget));
+		Event change{ id, EventType::Change };
+		change.Value = 1;
+		CHECK(grid.HandleEvent(host.Doc, change));
+		CHECK(grid.Sections[0].Rows[r].Values[0] == 1);
+	}
+	for (const auto& row : grid.Sections[1].Rows) CHECK(row.Values[0] == 0);
 }
 
 static void DisabledPropertyTests() {
@@ -1607,6 +1760,104 @@ static void PropertyTests() {
 	CHECK(!host.Doc.GetBounds(grid.RowKey(0, 0), gone) && !host.Doc.GetBounds(grid.HeaderKey(0) + 12, body));
 }
 
+// Integers and doubles a float would round survive showing, focusing, typing and dragging.
+static void ExactNumberTests() {
+	Host host;
+	PropertyGrid grid(30000000);
+	PropertySection section;
+	section.Title = "Numbers";
+	Property id{ .Name = "Id", .Type = PropertyType::Int, .Step = 1 };
+	id.Exact[0] = int64_t(16777217);
+	Property mask{ .Name = "Mask", .Type = PropertyType::Int, .Step = 1 };
+	mask.Exact[0] = std::numeric_limits<uint64_t>::max();
+	Property ratio{ .Name = "Ratio", .Type = PropertyType::Float, .Step = 1 };
+	ratio.Exact[0] = .1;
+	Property cell{ .Name = "Cell", .Type = PropertyType::Vector2, .Step = 1 };
+	cell.Exact[0] = int64_t(16777217);
+	cell.Exact[1] = int64_t(5);
+	section.Rows = { id, mask, ratio, cell };
+	grid.Sections = { section };
+	host.Attach(grid);
+	host.Content = [&](WidgetTree& ui) { grid.Build(ui, Host::k_Root); };
+	host.Start();
+	auto& rows = grid.Sections[0].Rows;
+	std::string_view text;
+	const auto shows = [&](int row, std::string_view expected, int component = 0) {
+		return host.Doc.GetText(grid.FieldKey(0, row, component), text) && text == expected;
+	};
+	const auto type = [&](int row, std::string_view value) {
+		CHECK(host.ClickKey(grid.FieldKey(0, row)));
+		host.Doc.Edit(EditAction::SelectAll);
+		host.Doc.Edit(EditAction::Insert, value);
+		host.Frame();
+		host.Doc.Edit(EditAction::Submit);
+		host.Frame();
+	};
+	CHECK(shows(0, "16777217") && shows(1, "18446744073709551615") && shows(2, "0.1") && shows(3, "16777217"));
+	type(0, "9007199254740993");
+	CHECK(rows[0].Exact[0] == ExactNumber(int64_t(9007199254740993)) && shows(0, "9007199254740993"));
+	type(0, "-9223372036854775808");
+	CHECK(rows[0].Exact[0] == ExactNumber(std::numeric_limits<int64_t>::min()));
+	type(0, "1e30");
+	CHECK(rows[0].Exact[0] == ExactNumber(std::numeric_limits<int64_t>::max()));
+	type(0, "2.6");
+	CHECK(rows[0].Exact[0] == ExactNumber(int64_t(3)) && shows(0, "3"));
+	type(0, "abc");
+	CHECK(rows[0].Exact[0] == ExactNumber(int64_t(3)) && shows(0, "3"));
+	type(1, "-5");
+	CHECK(rows[1].Exact[0] == ExactNumber(uint64_t(0)) && shows(1, "0"));
+	type(2, "0.123456789012345");
+	CHECK(rows[2].Exact[0] == ExactNumber(.123456789012345) && rows[2].Values[0] == .123456789012345f);
+	const auto drag = [&](Key key, float distance) {
+		float x, y;
+		CHECK(host.Center(key, x, y));
+		host.Press(x, y);
+		host.Hold(x + distance, y);
+		host.Release(x + distance, y);
+	};
+	rows[0].Exact[0] = int64_t(9007199254740993);
+	drag(grid.ScrubKey(0, 0), 10);
+	CHECK(rows[0].Exact[0] == ExactNumber(int64_t(9007199254741003)));
+	rows[1].Exact[0] = uint64_t(4);
+	drag(grid.ScrubKey(0, 1), -10);
+	CHECK(rows[1].Exact[0] == ExactNumber(uint64_t(0)));
+	// Dragging one axis leaves the others exact.
+	drag(grid.ScrubKey(0, 3, 1), 10);
+	CHECK(rows[3].Exact[0] == ExactNumber(int64_t(16777217)) && rows[3].Exact[1] == ExactNumber(int64_t(15)));
+	// A limit the host applies is what the field shows afterwards.
+	grid.ValueChanged = [&](int, int r, int) { if (r == 0) rows[0].Exact[0] = int64_t(255); };
+	type(0, "300");
+	CHECK(shows(0, "255"));
+}
+
+static void EditorLogTests() {
+	Host host;
+	LogList log(40000000);
+	log.EditorLayout = true;
+	host.Attach(log);
+	host.Content = [&](WidgetTree& ui) { log.Build(ui, Host::k_Root); };
+	host.Start();
+	log.Add(LogLevel::Info, "Repeat", "Game", 1, "Script.cs", 21);
+	log.Add(LogLevel::Warning, "Different", "Game", 2);
+	log.Add(LogLevel::Info, "Repeat", "Game", 3, "Script.cs", 21);
+	log.Add(LogLevel::Info, "Repeat", "Game", 4, "Script.cs", 21);
+	log.Add(LogLevel::Info, "Repeat", "Game", 5, "Script.cs", 25);
+	log.SetCollapse(true);
+	host.Frame();
+	CHECK(log.VisibleCount() == 4 && log.Entries()[2].Count == 2);
+	CHECK(host.FindText("5 messages / 4 rows"));
+	log.SetFilter("repeat");
+	host.Frame();
+	CHECK(log.VisibleCount() == 2 && log.Entries()[0].Count == 3);
+	CHECK(log.MatchingEntries() == std::vector<size_t>({ 0, 2, 3, 4 }));
+	CHECK(host.ClickKey(log.RowKey(0)) && !log.AutoScroll);
+	log.SetAutoScroll(true);
+	log.SetFilter("");
+	CHECK(log.AutoScroll && log.Entries()[0].Count == 1 && log.VisibleCount() == 4);
+	log.Clear();
+	CHECK(log.MatchingEntries().empty() && log.SelectedEntry() == -1);
+}
+
 static void LogTests() {
 	Host host;
 	host.Width = 800;
@@ -1710,6 +1961,8 @@ static void AssetTests() {
 	host.Frame();
 	CHECK(assets.VisibleCount() == 21 && assets.Search().empty() && assets.IsSelected(0));
 	assets.Reveal(20);
+	// An update before the next build must not drop the pending scroll.
+	assets.Update(host.Doc, 0);
 	host.Frame();
 	host.Frame();
 	Rect last, body;
@@ -1717,6 +1970,14 @@ static void AssetTests() {
 	CHECK(last.Y >= body.Y && last.Y + last.Height <= body.Y + body.Height + 1);
 	assets.Reveal(0);
 	host.Frame();
+	host.Frame();
+	std::string searched;
+	assets.SearchChanged = [&](const std::string& text) { searched = text; };
+	assets.SetSearch("sprite1");
+	CHECK(searched == "sprite1" && assets.VisibleCount() == 11);
+	assets.SetSearch({});
+	CHECK(searched.empty() && assets.VisibleCount() == 21);
+	assets.SearchChanged = nullptr;
 	host.Frame();
 	// The zoom slider sizes the tiles.
 	Rect before, after, zoom;
@@ -1753,13 +2014,14 @@ static void AssetBoxTests() {
 	host.Content = [&](WidgetTree& ui) { assets.Build(ui, Host::k_Root); };
 	assets.SetPath("Assets/Scripts/Player/Movement");
 	host.Start();
-	// The chevrons are decorative. Path segments retain their original keys and navigation targets.
+	// Each chevron has a separate hit target. The names still navigate to their own folder.
 	for (int i = 1; i < 4; ++i) {
 		const Key arrow = assets.First() + 256 + Key(i);
 		Widget glyph, crumb;
 		Rect left, separator, right;
 		std::string_view path;
 		CHECK(host.Doc.GetWidget(arrow, glyph) && glyph.Type == Kind::Path && (glyph.Options & ExcludeSemantics));
+		CHECK(glyph.Parent == assets.CrumbArrowKey(i));
 		CHECK(host.Doc.GetText(arrow, path) && path == Icons::ChevronRight.Path && glyph.BorderColor == assets.MutedTextColor);
 		CHECK(host.Doc.GetWidget(assets.CrumbKey(i), crumb) && crumb.Foreground == assets.TextColor);
 		CHECK(host.Doc.GetBounds(assets.CrumbKey(i - 1), left) && host.Doc.GetBounds(arrow, separator) && host.Doc.GetBounds(assets.CrumbKey(i), right));
@@ -1768,6 +2030,10 @@ static void AssetBoxTests() {
 	CHECK(host.ClickKey(assets.CrumbKey(1)) && assets.Path() == "Assets/Scripts");
 	Rect t0, t2, body;
 	CHECK(host.Doc.GetBounds(assets.TileKey(0), t0) && host.Doc.GetBounds(assets.TileKey(2), t2) && host.Doc.GetBounds(assets.BackgroundKey(), body));
+	for (Key control : { assets.ZoomOutKey(), assets.ZoomKey(), assets.ZoomInKey(), assets.RefreshKey() }) {
+		Rect foot;
+		CHECK(host.Doc.GetBounds(control, foot) && foot.Y >= body.Y + body.Height && foot.Y + foot.Height <= host.Height);
+	}
 	const float sx = t0.X + 5, sy = t0.Y + t0.Height + 30, ex = t2.X + 5, ey = t0.Y + 10;
 	CHECK(sy < body.Y + body.Height);
 	auto box = [&] {
@@ -1816,6 +2082,9 @@ static void AssetBoxTests() {
 	host.Settle(0);
 	Rect narrow, mark, name, after;
 	CHECK(host.Doc.GetBounds(assets.BackgroundKey(), body) && host.Doc.GetBounds(assets.TileKey(0), narrow));
+	Rect zoom, refresh;
+	CHECK(host.Doc.GetBounds(assets.ZoomKey(), zoom) && host.Doc.GetBounds(assets.RefreshKey(), refresh));
+	CHECK(zoom.X + zoom.Width <= refresh.X && refresh.X + refresh.Width <= host.Width);
 	CHECK(narrow.Width < assets.MaxTile && narrow.Width < body.Width);
 	CHECK(host.Doc.GetBounds(assets.TileKey(0) + 3, mark) && mark.X + mark.Width < narrow.X + narrow.Width);
 	CHECK(host.Doc.GetBounds(assets.TileKey(0) + 2, name) && name.X + name.Width < narrow.X + narrow.Width);
@@ -1828,6 +2097,46 @@ static void AssetBoxTests() {
 	host.Settle(0);
 	CHECK(host.Doc.GetBounds(assets.BackgroundKey(), body) && host.Doc.GetBounds(assets.TileKey(0) + 2, name));
 	CHECK(name.Y + name.Height < body.Y + body.Height && assets.TileSize == assets.MaxTile);
+}
+
+static void AssetFolderMenuTests() {
+	Host host;
+	AssetGrid assets(54000000);
+	assets.EditorLayout = true;
+	auto& folders = assets.Folders();
+	folders.Add("Assets", "Assets");
+	folders.Add("Assets/Art", "Art", "Assets");
+	folders.Add("Assets/Scripts", "Scripts", "Assets");
+	for (int i = 0; i < 12; ++i) {
+		const std::string name = "Folder" + std::to_string(i);
+		folders.Add("Assets/Scripts/" + name, name, "Assets/Scripts");
+	}
+	assets.SetPath("Assets/Scripts/Folder9");
+	int changes = 0;
+	assets.PathChanged = [&](const std::string&) { ++changes; };
+	host.Attach(assets);
+	host.Content = [&](WidgetTree& ui) { assets.Build(ui, Host::k_Root); };
+	host.Start();
+	Rect body, zoom;
+	CHECK(host.Doc.GetBounds(assets.BackgroundKey(), body) && host.Doc.GetBounds(assets.ZoomKey(), zoom));
+	CHECK(zoom.Y >= body.Y + body.Height);
+	CHECK(host.ClickKey(assets.CrumbArrowKey(2)));
+	host.Frame({ .Next = true });
+	host.Frame({ .Activate = true });
+	CHECK(assets.Path() == "Assets/Scripts/Folder10" && folders.Selected() == assets.Path() && changes == 1);
+	// A refresh while the popup is open must not redirect a choice to a different folder.
+	CHECK(host.ClickKey(assets.CrumbArrowKey(2)));
+	folders.Remove("Assets/Scripts/Folder0");
+	host.Frame({ .Previous = true });
+	host.Frame({ .Activate = true });
+	CHECK(assets.Path() == "Assets/Scripts/Folder9" && changes == 2);
+	CHECK(host.ClickKey(assets.CrumbArrowKey(1)));
+	host.Frame({ .Cancel = true });
+	CHECK(assets.Path() == "Assets/Scripts/Folder9" && changes == 2);
+	CHECK(host.ClickKey(assets.CrumbArrowKey(1)));
+	host.Frame({ .Previous = true });
+	host.Frame({ .Activate = true });
+	CHECK(assets.Path() == "Assets/Art" && folders.Selected() == assets.Path() && changes == 3);
 }
 
 // A section's grip dragged onto another movable header reports the move; a right click on a header opens its menu.
@@ -2150,7 +2459,7 @@ static void SmallControlTests() {
 	CHECK(status.Background == light.Panel && !light.IsDark && light.ToTheme().Foreground == light.Text);
 	// The Funke editor palettes carry the editor's own hover, pressed and focus colors into the theme.
 	const Theme editor = Palette::FunkeEditorDark().ToTheme();
-	CHECK(editor.Accent == 0x5b8defff && editor.Hover == 0x323232ff && editor.Focus == 0x9dbcf7ff && editor.Surface == 0x232323ff);
+	CHECK(editor.Accent == 0x5b8defff && editor.Hover == 0x323232ff && editor.Focus == 0x9dbcf7ff && editor.Surface == 0x2a2a2aff);
 	CHECK(!Palette::FunkeEditorLight().IsDark && Palette::FunkeEditorLight().ToTheme().Pressed == 0xc9cdd5ff);
 	CHECK(Palette::Dark().ToTheme().Focus == Theme{}.Focus);
 	ImageIconTests();
@@ -2593,16 +2902,22 @@ int main() {
 	DockReorderTests();
 	TreeTests(false);
 	TreeTests(true);
+	TreeActionColumnTests();
 	TreeGuideTests();
 	TreeScrollbarTests(false);
 	TreeScrollbarTests(true);
 	ColorRowTests();
+	PropertyExtrasTests();
+	LargePropertyTests();
 	DisabledPropertyTests();
 	PropertyTests();
+	ExactNumberTests();
+	EditorLogTests();
 	LogTests();
 	AssetTests();
 	AssetDropTests();
 	AssetBoxTests();
+	AssetFolderMenuTests();
 	SectionMoveTests();
 	SmallControlTests();
 	GlassTests();

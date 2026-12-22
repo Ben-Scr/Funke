@@ -140,7 +140,7 @@ def validate_installation(install: Path) -> tuple[dict, list[str]]:
                      "Funke-ScriptCore.deps.json", "Funke-ScriptCore.runtimeconfig.json"):
             if not (folder / name).is_file():
                 raise ValueError(f"Incomplete runtime payload: {folder / name}")
-    for name in ("funke.exe", "Funke-Launcher.exe", "Funke-Editor.exe", "Funke-Engine.dll"):
+    for name in ("funke.exe", "Funke-Launcher.exe", "Funke-UIEditor.exe", "Funke-Engine.dll"):
         if not (install / name).is_file():
             raise ValueError(f"Installed executable/library missing: {name}")
     for name in ("Funke-ScriptCore.dll", "Funke-ScriptCore.deps.json", "Funke-ScriptCore.runtimeconfig.json"):
@@ -408,7 +408,7 @@ def editor_roundtrip(harness: Harness, install: Path, project: Path, tween: bool
     environment = harness.env | {"STANDALONE_PROBE_FILE": str(marker), "FUNKE_EDITOR_BRIDGE": "1"}
     log = harness.root / "logs/editor-session.log"
     with log.open("wb") as stream:
-        editor = subprocess.Popen([str(install / "Funke-Editor.exe"), f"--project={project}", "--background", "--prefs-profile=standalone-ci"],
+        editor = subprocess.Popen([str(install / "Funke-UIEditor.exe"), f"--project={project}", "--background", "--prefs-profile=standalone-ci"],
             cwd=harness.cwd, env=environment, stdout=stream, stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         harness.evidence["editor"] = {"pid": editor.pid, "log": str(log)}
@@ -489,7 +489,7 @@ def verify(harness: Harness, source: Path, dotnet: Path, forbidden: list[Path], 
     if copied != inventory:
         raise RuntimeError("Copied installation inventory differs from its input")
     harness.evidence["hashes"] = {name: hashlib.sha256((install / name).read_bytes()).hexdigest()
-        for name in ("funke.exe", "Funke-Launcher.exe", "Funke-Editor.exe", "Funke-Engine.dll", "EngineSDK/FunkeSDK.json")}
+        for name in ("funke.exe", "Funke-Launcher.exe", "Funke-UIEditor.exe", "Funke-Engine.dll", "EngineSDK/FunkeSDK.json")}
     version = harness.run("dotnet-sdk", [str(dotnet), "--list-sdks"])
     sdk_version = stable_dotnet10_sdk(version)
     if not sdk_version:

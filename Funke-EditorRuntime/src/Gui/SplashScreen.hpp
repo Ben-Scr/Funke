@@ -8,7 +8,7 @@ namespace Funke { class Application; }
 
 namespace Funke::EditorRuntime {
 
-	// Static-logo startup splash shared by Funke-Launcher and Funke-Editor.
+	// Static-logo startup splash of ImGui windows.
 	// Deliberately has NO start animation: the main thread blocks while startup
 	// loading runs, so any intro tween would freeze mid-flight. The logo simply
 	// holds (still) for as long as loading takes, then fades out once the host

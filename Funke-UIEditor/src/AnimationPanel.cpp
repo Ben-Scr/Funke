@@ -1,6 +1,7 @@
-// The Animation panel: edits the .anim clips of the selected Animator as the editor's Animation window does
-// (Funke-Editor/src/Gui/AnimationWindow.cpp): a dopesheet and a curve view of the clip's tracks, record mode and a
+// The Animation panel: edits the .anim clips of the selected Animator: a dopesheet and a curve view of the clip's tracks, record mode and a
 // scrubbing preview in the views through the editor's AnimationPreview, so the scene keeps its authored values.
+#include "PanelInput.hpp"
+#include "Utils/ExpressionEvaluator.hpp"
 #include "Editor/AnimationScriptFields.hpp"
 #include "EditorCommands.hpp"
 #include "Panels.hpp"
@@ -17,6 +18,7 @@
 #include "Core/Window.hpp"
 #include "Editor/AnimationPreview.hpp"
 #include "Gui/AnimationKeySelection.hpp"
+#include "Gui/AssetSaveDialog.hpp"
 #include "Inspector/PropertyDescriptor.hpp"
 #include "Scene/ComponentInfo.hpp"
 #include "Scene/ComponentRegistry.hpp"
@@ -79,12 +81,12 @@ namespace Funke::UIEditor {
 			return text;
 		}
 
+		// value goes in as the number a leading operator continues from ("/2").
 		bool ParseFloat(std::string_view text, float& value) {
 			std::string s(text);
 			while (!s.empty() && (s.back() == ' ' || s.back() == 's')) s.pop_back();
-			char* end = nullptr;
-			const double parsed = std::strtod(s.c_str(), &end);
-			if (s.empty() || end == s.c_str() || !std::isfinite(parsed)) return false;
+			double parsed = 0;
+			if (!ExpressionEvaluator::Evaluate(s, value, parsed) || !std::isfinite(float(parsed))) return false;
 			value = float(parsed);
 			return true;
 		}
@@ -151,11 +153,15 @@ namespace Funke::UIEditor {
 				AnimationPreview& preview = context.GetAnimationPreview();
 				const bool shown = m_Host.IsPanelShown("Animation");
 				ResolveTarget(scene, context.GetSelection());
+				if (const auto file = m_NewClipDialog.Poll()) {
+					if (m_Root == m_NewClipRoot) CreateClipAt(*file);
+					else m_Host.ShowStatus("The selection changed, so no clip was created", StatusTone::Warning);
+				}
 				SyncWorkingClip();
 				m_Errors = preview.GetClipErrors();
 				ApplyRecordedChanges(preview.TakeRecordedChanges());
 				// A recorded gizmo drag is one undo step: it stays open while the button is held.
-				if (m_RecordOpen && !Funke::Input::GetMouse(MouseButton::Left)) CommitEdit();
+				if (m_RecordOpen && !PanelInput::GetMouse(MouseButton::Left)) CommitEdit();
 
 				const bool gamePlaying = Application::GetIsPlaying();
 				if (gamePlaying || !shown) {
@@ -245,7 +251,7 @@ namespace Funke::UIEditor {
 				const bool commit = e.Type == UI::EventType::Submitted || e.Type == UI::EventType::Blur;
 				if (commit && (e.Id == k_TimeField || e.Id == k_LengthField || e.Id == k_RateField)) {
 					std::string_view text;
-					float value = 0;
+					float value = e.Id == k_TimeField ? m_Time : e.Id == k_LengthField ? m_Clip.Length : m_Clip.SampleRate;
 					if (document.GetText(e.Id, text) && ParseFloat(text, value) && CanEdit()) {
 						if (e.Id == k_TimeField) SetTime(std::max(value, 0.f));
 						else if (e.Id == k_LengthField) SetLength(value);
@@ -685,7 +691,7 @@ namespace Funke::UIEditor {
 					}
 				}
 				if (time > m_Clip.Length) m_Clip.Length = time;
-				if (Funke::Input::GetMouse(MouseButton::Left)) {
+				if (PanelInput::GetMouse(MouseButton::Left)) {
 					m_RecordOpen = true;
 					LiveEdit();
 				} else CommitEdit();
@@ -802,24 +808,37 @@ namespace Funke::UIEditor {
 			void RequestNewClip() {
 				Scene* scene = m_Host.Context().GetEditedScene();
 				if (!scene || !scene->IsValid(m_Root)) return;
-				m_Host.AskText("New Animation Clip", "The clip is created next to the current clip, else in Assets/Animations.",
-					m_RootName.empty() ? std::string("New Clip") : m_RootName, [this](const std::string& name) { CreateClip(name); });
+				// Next to the clip being edited, so a character's clips stay together.
+				m_NewClipRoot = m_Root;
+				m_NewClipDialog.Open(AssetSaveDialog::UniquePath(NewClipFolder(), m_RootName.empty() ? std::string("New Clip") : m_RootName, k_AnimationClipExtension),
+					"Animation Clip", k_AnimationClipExtension);
+			}
+
+			std::filesystem::path NewClipFolder() {
+				const std::string current = m_ClipGuid ? AssetRegistry::ResolvePath(m_ClipGuid) : std::string();
+				if (!current.empty()) return Path::FromUtf8(current).parent_path();
+				const auto assets = Path::FromUtf8(m_Host.Context().GetPaths().Assets);
+				std::error_code code;
+				return std::filesystem::is_directory(assets / "Animations", code) ? assets / "Animations" : assets;
 			}
 
 			void CreateClip(std::string name) {
-				namespace fs = std::filesystem;
 				EditorContext& context = m_Host.Context();
 				Scene* scene = context.GetEditedScene();
 				if (!scene || !scene->IsValid(m_Root) || context.IsPlaying()) return;
 				while (!name.empty() && name.back() == ' ') name.pop_back();
 				if (name.size() > 5 && name.ends_with(k_AnimationClipExtension)) name.resize(name.size() - 5);
 				if (name.empty() || name.find_first_of("/\\:*?\"<>|") != std::string::npos) { m_Host.ShowStatus("'" + name + "' is not a valid file name", StatusTone::Warning); return; }
-				const std::string current = m_ClipGuid ? AssetRegistry::ResolvePath(m_ClipGuid) : std::string();
-				const fs::path folder = current.empty() ? Path::FromUtf8(context.GetPaths().Assets) / "Animations" : Path::FromUtf8(current).parent_path();
+				CreateClipAt(AssetSaveDialog::UniquePath(NewClipFolder(), name, k_AnimationClipExtension));
+			}
+
+			void CreateClipAt(const std::filesystem::path& file) {
+				namespace fs = std::filesystem;
+				EditorContext& context = m_Host.Context();
+				Scene* scene = context.GetEditedScene();
+				if (!scene || !scene->IsValid(m_Root) || context.IsPlaying()) return;
+				const fs::path folder = file.parent_path();
 				std::error_code code;
-				fs::create_directories(folder, code);
-				fs::path file = folder / Path::FromUtf8(name + k_AnimationClipExtension);
-				for (int i = 1; fs::exists(file, code); ++i) file = folder / Path::FromUtf8(name + " " + std::to_string(i) + k_AnimationClipExtension);
 				const std::string fileUtf8 = Path::ToUtf8(file);
 				if (!AnimationClipLibrary::SaveToFile(fileUtf8, AnimationClip{})) { m_Host.ShowStatus("Could not write " + fileUtf8, StatusTone::Error); return; }
 				const uint64_t guid = AssetRegistry::ImportAssetPathIncremental(fileUtf8);
@@ -842,8 +861,11 @@ namespace Funke::UIEditor {
 					if (animator.Controller != 0) {
 						auto existing = AnimatorControllerLibrary::Get(animator.Controller);
 						AnimatorController controller = existing ? *existing : AnimatorController{};
-						addState(controller, guid);
-						AnimatorControllerLibrary::Save(animator.Controller, controller);
+						// Overwriting a clip the controller already plays needs no second state.
+						if (std::none_of(controller.States.begin(), controller.States.end(), [guid](const AnimatorState& state) { return state.Clip == guid; })) {
+							addState(controller, guid);
+							AnimatorControllerLibrary::Save(animator.Controller, controller);
+						}
 					} else if (animator.Clip == 0 || animator.Clip == guid) {
 						animator.Clip = guid;
 					} else {
@@ -1334,7 +1356,7 @@ namespace Funke::UIEditor {
 						m_Host.AskText("Set Key Value", track.Property, value, [this, index, clip = m_LoadedPtr, time = SnapTime(m_Time)](const std::string& text) {
 							if (m_LoadedPtr != clip || size_t(index) >= m_Clip.Tracks.size()) return;
 							auto& t = m_Clip.Tracks[size_t(index)];
-							float v = 0;
+							float v = t.IsDiscrete() ? 0.f : float(t.Curve.Evaluate(time, t.RotationMode));
 							if (!t.IsDiscrete() && !ParseFloat(text, v)) { m_Host.ShowStatus("Expected a number", StatusTone::Warning); return; }
 							Edit("Set Key Value", [&] {
 								if (t.IsDiscrete()) SetDiscreteKey(t, time, text);
@@ -1403,8 +1425,8 @@ namespace Funke::UIEditor {
 				const bool pointer = document.GetPointer(px, py);
 				Rect root;
 				const bool over = pointer && document.GetBounds(k_Root, root) && root.Contains(px, py);
-				if (Funke::Input::GetMouseDown(MouseButton::Left) || Funke::Input::GetMouseDown(MouseButton::Right) || Funke::Input::GetMouseDown(MouseButton::Middle)) m_Focused = over;
-				const Vec2 mouse = Funke::Input::GetMousePosition();
+				if (PanelInput::GetMouseDown(MouseButton::Left) || PanelInput::GetMouseDown(MouseButton::Right) || PanelInput::GetMouseDown(MouseButton::Middle)) m_Focused = over;
+				const Vec2 mouse = PanelInput::GetMousePosition();
 				const float scale = std::max(m_Host.Context().GetUIScale(), .01f);
 				const float dx = (mouse.x - m_LastMouse.x) / scale, dy = (mouse.y - m_LastMouse.y) / scale;
 				m_LastMouse = mouse;
@@ -1414,17 +1436,17 @@ namespace Funke::UIEditor {
 				const bool overTimeline = pointer && m_Sheet.OverTimeline(document, px, py);
 				Rect ruler;
 				const bool overRuler = pointer && document.GetBounds(m_Sheet.RulerKey(), ruler) && ruler.Contains(px, py);
-				const bool ctrl = Funke::Input::GetKey(KeyCode::LeftControl) || Funke::Input::GetKey(KeyCode::RightControl);
-				const bool shift = Funke::Input::GetKey(KeyCode::LeftShift) || Funke::Input::GetKey(KeyCode::RightShift);
-				if (const float wheel = Funke::Input::ScrollValue(); wheel != 0 && (overTimeline || overCurves)) {
+				const bool ctrl = PanelInput::GetKey(KeyCode::LeftControl) || PanelInput::GetKey(KeyCode::RightControl);
+				const bool shift = PanelInput::GetKey(KeyCode::LeftShift) || PanelInput::GetKey(KeyCode::RightShift);
+				if (const float wheel = PanelInput::ScrollValue(); wheel != 0 && (overTimeline || overCurves)) {
 					const float factor = std::pow(1.15f, wheel);
 					if (overCurves && shift) m_Curves.ZoomAt(factor, px, py, true);
 					else if (overCurves || overRuler || ctrl) m_Sheet.ZoomAt(factor, px);
 					else if (shift) m_Sheet.Pan(wheel * 60);
 				}
-				if (Funke::Input::GetMouseDown(MouseButton::Middle) && (overTimeline || overCurves)) m_Panning = true;
+				if (PanelInput::GetMouseDown(MouseButton::Middle) && (overTimeline || overCurves)) m_Panning = true;
 				if (m_Panning) {
-					if (!Funke::Input::GetMouse(MouseButton::Middle)) m_Panning = false;
+					if (!PanelInput::GetMouse(MouseButton::Middle)) m_Panning = false;
 					else if (dx != 0 || dy != 0) {
 						m_Sheet.Pan(dx);
 						if (m_CurvesMode) m_Curves.Pan(0, dy);
@@ -1469,6 +1491,8 @@ namespace Funke::UIEditor {
 
 			EntityHandle m_Root = entt::null;
 			std::string m_RootName;
+			AssetSaveDialog m_NewClipDialog;
+			EntityHandle m_NewClipRoot = entt::null;
 			bool m_RootHasAnimator = false, m_PreviewAllowed = false;
 			std::vector<ClipChoice> m_Choices;
 

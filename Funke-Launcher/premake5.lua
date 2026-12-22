@@ -37,7 +37,11 @@ local function Launcher(name, legacy)
 
     -- The canonical target owns the shared bundle. The fallback needs no UI package.
     if not legacy then
-        dependson { "Funke-Editor", "Funke-Runtime", "Funke-CLI" }
+        dependson { "Funke-Runtime", "Funke-CLI" }
+        -- Same condition as the root script's include: CopyEngineSdk stages the editor the launcher opens.
+        if FunkeModules.Editor and not FunkeIsolatedRoot then
+            dependson { "Funke-UIEditor" }
+        end
         dependson(FunkeManagedDependencies({ "Funke-ScriptCore", "Funke-PackageTool" }))
         postbuildcommands { CopyFunkeAssets, CopyFunkeEngineDll, CopySDL3SharedLib, CopyLauncherUI, CopyEngineSdk }
         if CopyDawnSharedLib ~= "" then postbuildcommands { CopyDawnSharedLib } end

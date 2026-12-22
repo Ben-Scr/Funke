@@ -7,6 +7,10 @@
 #include "Build/GameBuilder.hpp"
 #include "Core/Log.hpp"
 #include "Core/Application.hpp"
+#include "Core/Input.hpp"
+#include "Core/MouseButton.hpp"
+#include "Core/KeyCodes.hpp"
+#include "Core/Window.hpp"
 #include "Scripting/ScriptSystem.hpp"
 #include "Core/Platform.hpp"
 #include "DevTools/RunAutomation.hpp"
@@ -30,7 +34,12 @@
 
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_init.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_video.h>
+
+#ifdef FNK_PLATFORM_WINDOWS
+#include <windows.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -99,15 +108,7 @@ namespace Funke::UIEditor::BuildWindows {
 			return Color(float(c >> 24 & 255) / 255.f, float(c >> 16 & 255) / 255.f, float(c >> 8 & 255) / 255.f, float(c & 255) / 255.f);
 		}
 
-		// The platform's PNG (FunkeAssets/Textures/Editor/PlatformIcons) as a colored image icon; a cube when missing.
-		Kit::Icon PlatformIcon(BuildPlatform platform, float size) {
-			const char* name = FunkeBuildProfile::PlatformIconName(platform);
-			static const std::string textures = Path::ResolveFunkeAssets("Textures");
-			if (!name || textures.empty()) return Kit::Icons::Cube;
-			const std::filesystem::path file = Path::FromUtf8(textures) / "Editor" / "PlatformIcons" / (std::string(name) + ".png");
-			const uint64_t texture = EditorIcons::Thumbnail(file, size);
-			return texture ? Kit::Icon::Image(texture, true) : Kit::Icons::Cube;
-		}
+		using EditorIcons::PlatformIcon;
 
 		std::vector<std::string> SplitLines(std::string_view text) {
 			std::vector<std::string> out;
@@ -340,6 +341,9 @@ namespace Funke::UIEditor::BuildWindows {
 			++s_Job.Revision;
 			FNK_CORE_INFO_TAG("UIEditor", "Build {} after {:.1f} s: {}", s_Job.Succeeded ? "succeeded" : "failed", s_Job.Seconds, s_Job.Stage);
 			if (s_Job.CommandLine) {
+				// Build scripts look for these exact lines.
+				if (s_Job.Succeeded) FNK_CORE_INFO_TAG("Build", "Command-line build succeeded: {}", s_Job.ExecutablePath);
+				else FNK_CORE_ERROR_TAG("Build", "Command-line build failed (see errors above)");
 				Application::SetExitCode(s_Job.Succeeded ? 0 : 1);
 				Application::Quit();
 				return;
@@ -993,6 +997,7 @@ namespace Funke::UIEditor::BuildWindows {
 					result = SetEnabled(name, on) ? "ok" : "no scene " + name;
 				}
 				else if (verb == "scene.startup") result = SetStartup(std::string(rest)) ? "ok" : "no scene";
+				else if (verb == "scene.drop") result = std::to_string(AddScenes({ std::string(rest) }));
 				else if (verb == "scene.addopen") result = AddOpenScene() ? "ok" : "not added";
 				else if (verb == "scene.menu") {
 					const int index = std::atoi(std::string(rest).c_str());
@@ -1033,6 +1038,7 @@ namespace Funke::UIEditor::BuildWindows {
 			void OnUpdate(float dt) override {
 				m_ProfilesClock += dt;
 				if (m_ProfilesClock > 1) Refresh(false);
+				TrackAssetDrag();
 				const uint64_t revision = s_Job.GetRevision();
 				const bool running = s_Job.Running;
 				if (revision != m_JobRevision || running != m_WasRunning) {
@@ -1182,7 +1188,7 @@ namespace Funke::UIEditor::BuildWindows {
 					inner.AlignY = .5f;
 					inner.Options = UI::ExcludeSemantics;
 					m_Tree.Add(inner);
-					if (active) Kit::AddIcon(m_Tree, k_ProfileIcon, k_ProfileInner, PlatformIcon(active->Platform, iconSize), iconSize, 0xffffffffu);
+					if (active) Kit::AddIcon(m_Tree, k_ProfileIcon, k_ProfileInner, PlatformIcon(active->Platform, iconSize), iconSize, p.Text);
 					AddText(k_ProfileText, k_ProfileInner, project->ActiveBuildProfileName.empty() ? "<none>" : project->ActiveBuildProfileName, p.Text, k_Font, 0);
 					Kit::AddIcon(m_Tree, k_ProfileChevron, k_ProfileInner, Kit::Icons::ChevronDown, 14, p.Text, 2);
 					AddButton(k_Manage, k_RowProfile + 2, "Manage...", false, true, -1, "Open the Build Profiles window.");
@@ -1350,6 +1356,81 @@ namespace Funke::UIEditor::BuildWindows {
 				return true;
 			}
 
+			// Adds scene files to the list, or includes them again. Returns how many entries changed.
+			int AddScenes(const std::vector<std::string>& files) {
+				FunkeProject* project = ProjectManager::GetCurrentProject();
+				if (!project) return 0;
+				int changed = 0;
+				for (const auto& file : files) {
+					const auto path = Path::FromUtf8(file);
+					if (path.extension() != ".scene") continue;
+					const std::string name = Path::ToUtf8(path.stem());
+					const int index = IndexOf(*project, name);
+					if (index >= 0 && project->BuildSceneList[size_t(index)].Enabled) continue;
+					if (index >= 0) project->BuildSceneList[size_t(index)].Enabled = true;
+					else project->BuildSceneList.push_back({ name, true });
+					++changed;
+				}
+				if (changed) SaveSceneList(*project);
+				return changed;
+			}
+
+			// The Project panel's drag belongs to the main window's document, which also sees what this window covers. So once the
+			// pointer is over this window, the drag moves here and a drop cannot land on a panel underneath.
+			void TrackAssetDrag() {
+				if (m_DraggedScenes.empty()) {
+					auto files = s_Host.DraggedAssets ? s_Host.DraggedAssets() : std::vector<std::string>{};
+					std::erase_if(files, [](const auto& file) { return Path::FromUtf8(file).extension() != ".scene"; });
+					if (files.empty() || !LocatePointer().OverWindow) return;
+					m_DraggedScenes = std::move(files);
+					if (s_Host.CancelAssetDrag) s_Host.CancelAssetDrag();
+				}
+				const auto pointer = LocatePointer();
+				const bool cancelled = !pointer.OverWindow || Input::GetKeyDown(KeyCode::Esc);
+				if (pointer.OverScenes != m_DropOver) { m_DropOver = pointer.OverScenes; m_Dirty = true; }
+				if (pointer.Held && !cancelled) return;
+				const auto dropped = std::exchange(m_DraggedScenes, {});
+				if (pointer.OverScenes && !cancelled) AddScenes(dropped);
+				if (m_DropOver) { m_DropOver = false; m_Dirty = true; }
+			}
+
+			struct PointerPlace { bool Held = false, OverWindow = false, OverScenes = false; };
+			PointerPlace LocatePointer() {
+				PointerPlace place;
+				UIWindow* window = Native();
+				if (!window || window->IsMinimized()) return place;
+				float x = 0, y = 0;
+				bool covered = false;
+				if (RunAutomation::IsAutomatedRun()) {
+					// Scripted input is relative to the main window and moves no real cursor.
+					auto* main = Application::GetWindow()->GetNativeWindow();
+					int left = 0, top = 0;
+					SDL_GetWindowPosition(main, &left, &top);
+					const float density = std::max(SDL_GetWindowPixelDensity(main), 1e-3f);
+					const Vec2 mouse = Input::GetMousePosition();
+					x = float(left) + mouse.x / density;
+					y = float(top) + mouse.y / density;
+					place.Held = Input::GetMouse(MouseButton::Left);
+				} else {
+					place.Held = (SDL_GetGlobalMouseState(&x, &y) & SDL_BUTTON_LMASK) != 0;
+#ifdef FNK_PLATFORM_WINDOWS
+					POINT cursor{};
+					auto* handle = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(window->GetNativeWindow()), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+					covered = GetCursorPos(&cursor) && GetAncestor(WindowFromPoint(cursor), GA_ROOT) != handle;
+#endif
+				}
+				const Vec2Int origin = window->GetPosition();
+				int width = 0, height = 0;
+				SDL_GetWindowSize(window->GetNativeWindow(), &width, &height);
+				x -= float(origin.x);
+				y -= float(origin.y);
+				place.OverWindow = !covered && x >= 0 && y >= 0 && x < float(width) && y < float(height);
+				const float scale = std::max(SDL_GetWindowPixelDensity(window->GetNativeWindow()), 1e-3f) / std::max(UI::GetScale(*m_Document), 1e-3f);
+				UI::Rect card;
+				place.OverScenes = place.OverWindow && m_Document->GetBounds(k_SceneCard, card) && card.Contains(x * scale, y * scale);
+				return place;
+			}
+
 			void SaveSceneList(FunkeProject& project) {
 				if (std::string first = FirstEnabledScene(project.BuildSceneList); !first.empty()) project.StartupScene = std::move(first);
 				if (!project.Save()) FNK_CORE_ERROR_TAG("UIEditor", "The build scenes could not be saved to project.json");
@@ -1374,10 +1455,14 @@ namespace Funke::UIEditor::BuildWindows {
 			void BuildSceneList(FunkeProject& project) {
 				const Kit::Palette& p = m_Palette;
 				AddCard(k_SceneCard, k_Left, 0);
+				if (m_DropOver) {
+					m_Tree.MutableNodes().back().BorderColor = p.Accent;
+					m_Tree.MutableNodes().back().BorderWidth = 2;
+				}
 				const auto& list = project.BuildSceneList;
 				if (list.empty()) {
 					AddText(k_SceneEmpty, k_SceneCard, "No scenes", p.Text);
-					AddText(k_SceneEmpty + 1, k_SceneCard, "Create a scene and save it; it shows here.", p.MutedText, 13.5f);
+					AddText(k_SceneEmpty + 1, k_SceneCard, "Create a scene, or drag a .scene asset here.", p.MutedText, 13.5f);
 					return;
 				}
 				Widget scroll{ .Id = k_SceneScroll, .Parent = k_SceneCard, .Type = UIKind::Scroll };
@@ -1759,6 +1844,8 @@ namespace Funke::UIEditor::BuildWindows {
 			uint64_t m_SceneVersion = ~0ull, m_JobRevision = 0;
 			float m_ProfilesClock = 0, m_PressY = 0, m_DragY = 0, m_DragGrab = 0, m_StackTop = 0;
 			std::string m_DefineEntry, m_Refusal, m_Pressed, m_DragName;
+			std::vector<std::string> m_DraggedScenes;
+			bool m_DropOver = false;
 			std::vector<LogEntry> m_LogLines;
 			Key m_LastLogRow = 0;
 			double m_LastLogTime = -1;
@@ -2321,7 +2408,7 @@ namespace Funke::UIEditor::BuildWindows {
 					inner.AlignY = .5f;
 					inner.Options = UI::ExcludeSemantics;
 					m_Tree.Add(inner);
-					Kit::AddIcon(m_Tree, row + 2, row + 1, PlatformIcon(profile.Platform, 18), 18, selected ? 0xffffffffu : 0xffffffa6u);
+					Kit::AddIcon(m_Tree, row + 2, row + 1, PlatformIcon(profile.Platform, 18), 18, selected ? p.Text : Kit::Fade(p.Text, 0xa6));
 					AddText(row + 3, row + 1, profile.Name, selected ? p.Text : Kit::Fade(p.Text, 0xd0), k_Font, 0);
 					if (active) AddBadge(row + 4, row + 1, "Active", p.Accent);
 				}
@@ -2464,7 +2551,7 @@ namespace Funke::UIEditor::BuildWindows {
 						inner.AlignY = .5f;
 						inner.Options = UI::ExcludeSemantics;
 						m_Tree.Add(inner);
-						Kit::AddIcon(m_Tree, tile + 2, tile + 1, PlatformIcon(platform, 34), 34, available ? 0xffffffffu : 0xffffff73u);
+						Kit::AddIcon(m_Tree, tile + 2, tile + 1, PlatformIcon(platform, 34), 34, available ? p.Text : Kit::Fade(p.Text, 0x73));
 						Widget text{ .Id = tile + 3, .Parent = tile + 1, .Type = UIKind::Column };
 						text.Height = -1;
 						text.Gap = 3;

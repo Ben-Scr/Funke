@@ -1,0 +1,1 @@
+- **UIEditor renames several entities at once.** The Inspector's name field applies to the whole selection as one undo step.

@@ -57,7 +57,7 @@ public class Probe : EntityScript
 }
 ```
 
-`Log.Trace`, `Info`, `Warn`, `Error` accept a string or any object. An interpolated string passed straight to `Log.*` or `Print` formats numbers with the invariant culture (`t=0.2`, never `t=0,2`), so log lines that tests grep or parse look the same on every system language; `ToString()` and `string.Format` keep the current culture. Output goes to the editor Console and to the log file: `%LOCALAPPDATA%\Funke\Logs\<exe>.log` (`Funke-Editor.log`, `Funke-Runtime.log`). From an open editor: `funke editor logs --level warning --tail 50`.
+`Log.Trace`, `Info`, `Warn`, `Error` accept a string or any object. An interpolated string passed straight to `Log.*` or `Print` formats numbers with the invariant culture (`t=0.2`, never `t=0,2`), so log lines that tests grep or parse look the same on every system language; `ToString()` and `string.Format` keep the current culture. Output goes to the editor's Log panel and to the log file: `%LOCALAPPDATA%\Funke\Logs\<exe>.log` (`Funke-UIEditor.log`, `Funke-Runtime.log`). From an open editor: `funke editor logs --level warning --tail 50`.
 
 An exception inside a callback is caught by the engine, logged with its stack trace, and the game continues. A script that "does nothing" has often thrown in `OnStart`: read the log before changing code. Do not log every frame; it floods the file and costs frame time.
 

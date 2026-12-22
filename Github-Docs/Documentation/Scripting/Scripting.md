@@ -1342,7 +1342,7 @@ Two repeatable checks cover this with the real .NET runtime, `ScriptEngine` and
   $env:FUNKE_TEST_MANAGED_RELOAD = "1"   # or the path of a Funke-ScriptCore.dll
   scripts\dev\Test.ps1 -Suite Engine -Filter "*assembly swap*"
   ```
-- `scripts/ci/assembly_swap_editor_acceptance.py --cli <funke.exe> --editor <Funke-Editor.exe> --root <new dir>`
+- `scripts/ci/assembly_swap_editor_acceptance.py --cli <funke.exe> --editor <Funke-UIEditor.exe> --root <new dir>`
   starts a private editor (own user data, **Exit Play Mode On Recompilation** off)
   and drives the editor's own hot reload (`funke editor recompile`) during Play: a
   compile error, a drain refusal, a retry into the throwing assembly and the fix.

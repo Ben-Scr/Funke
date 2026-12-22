@@ -28,6 +28,8 @@ PLATFORMS = {
     "linux": ("Funke-Runtime", "libFunke-Engine.so", "libSDL3.so.0", "libwebgpu_dawn.so"),
     "macosx": ("Funke-Runtime", "libFunke-Engine.dylib", "libSDL3.0.dylib", "libwebgpu_dawn.dylib", "libnethost.dylib"),
 }
+# The main editor; the previous one ships beside it.
+UI_EDITOR = {"windows": ("Funke-UIEditor.exe",), "linux": ("Funke-UIEditor",), "macosx": ("Funke-UIEditor",)}
 LAUNCHER_UI = {
     "windows": "Pkg.Funke.UI.Native.dll",
     "linux": "libPkg.Funke.UI.Native.so",
@@ -202,7 +204,7 @@ def bundle_path(bundle: Path, relative: str, macos_app: bool) -> Path:
     if macos_app and candidate.is_symlink() and len(PurePosixPath(relative).parts) == 1:
         if bundle.name != "Resources" or bundle.parent.name != "Contents" or bundle.parent.parent.suffix != ".app":
             raise ValueError("macOS payload must be inside App.app/Contents/Resources")
-        directory = ("MacOS" if relative in {"Funke-Launcher", "Funke-Launcher-Legacy", "Funke-Editor", "Funke-Runtime", "funke"}
+        directory = ("MacOS" if relative in {"Funke-Launcher", "Funke-Launcher-Legacy", "Funke-UIEditor", "Funke-Runtime", "funke"}
                      else "Frameworks" if relative.endswith(".dylib") else None)
         if directory is None or candidate.readlink().as_posix() != f"../{directory}/{relative}":
             raise ValueError(f"Unexpected macOS code alias: {relative}")
@@ -218,7 +220,7 @@ def verify_bundle(bundle: Path, *, require_binary: bool = False, macos_app: bool
     platform = manifest["platform"]
     suffix = ".exe" if platform == "windows" else ""
     for name in (f"Funke-Launcher{suffix}", f"Funke-Launcher-Legacy{suffix}", LAUNCHER_UI[platform],
-                 f"Funke-Editor{suffix}", f"funke{suffix}", *PLATFORMS[platform], *SCRIPT_CORE_FILES,
+                 *UI_EDITOR[platform], f"funke{suffix}", *PLATFORMS[platform], *SCRIPT_CORE_FILES,
                  f"Funke-PackageTool{suffix}", "Funke-PackageTool.dll", "Funke-PackageTool.deps.json",
                  "Funke-PackageTool.runtimeconfig.json", "BuildMetadata.json"):
         target = bundle_path(bundle, name, macos_app)

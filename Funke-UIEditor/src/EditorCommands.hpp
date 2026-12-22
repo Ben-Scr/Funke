@@ -1,5 +1,5 @@
 #pragma once
-// Undo steps of the shell on top of the editor's own commands (Funke-Editor/src/Undo): several commands as one step,
+// Undo steps of the shell on top of the editor's own commands (Funke-EditorCore/src/Undo): several commands as one step,
 // and a command under the label the Edit menu shows ("Move Crate").
 #include "Undo/EditCommand.hpp"
 

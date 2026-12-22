@@ -69,5 +69,7 @@ namespace Funke::Cli {
 
 	// Sibling tool of this exe (repo layout bin/<cfg>/<Tool>/, or next to it in an SDK bundle).
 	std::filesystem::path FindSiblingExecutable(std::string_view folderName, std::string_view exeStem);
+	// The editor that opens projects; see Project/EditorExecutable.hpp.
+	std::filesystem::path FindEditor();
 
 } // namespace Funke::Cli

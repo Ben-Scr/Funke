@@ -68,7 +68,7 @@ The implementation uses existing integration points:
 | Surface | Source |
 |---|---|
 | Public headers | `Funke-Engine/src/Funke/Scripting.hpp`, `ScriptComponents.hpp` |
-| Script template | `Funke-Editor/src/Scripting/ScriptDiscovery.hpp::BuildNativeScriptSource` |
+| Script template | `Funke-EditorCore/src/Scripting/ScriptDiscovery.hpp::BuildNativeScriptSource` |
 | Generated CMake and optional PCH | `Funke-Engine/src/Project/FunkeProjectNative.cpp::BuildNativeScriptCMakeModule` |
 | SDK header staging | Recursive `scripts/CopyEngineSdk.py::stage_headers` |
 | Native Inspector label | `Funke-Editor/src/Scripting/ScriptComponentInspector.cpp` (`C++ Script`) |

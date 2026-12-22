@@ -143,6 +143,12 @@ def main() -> int:
     editor_project: tempfile.TemporaryDirectory[str] | None = None
     arguments = list(args.argument)
     required_markers = [STABLE_MARKER, RESOURCE_MARKER]
+    originals: dict[Path, bytes] = {}
+    ui_editor = args.editor_project and binary.stem == "Funke-UIEditor"
+    # Maximizing needs a window manager, which Xvfb alone does not have.
+    window_manager = shutil.which("openbox") if sys.platform == "linux" else None
+    if ui_editor and (window_manager or sys.platform != "linux"):
+        required_markers.append("Smoke test window is maximized")
     if args.editor_project:
         editor_project = stage_editor_project(binary)
         arguments.append(f"--project={editor_project.name}")
@@ -150,6 +156,8 @@ def main() -> int:
 
     command = [str(binary), "--ci-smoke-test", *arguments]
     if os.name != "nt" and (xvfb_run := shutil.which("xvfb-run")):
+        if window_manager:
+            command = ["sh", "-c", '"$0" >/dev/null 2>&1 & exec "$@"', window_manager, *command]
         command = [xvfb_run, "-a", *command]
 
     kwargs: dict[str, object] = {
@@ -160,6 +168,17 @@ def main() -> int:
         "encoding": "utf-8",
         "errors": "replace",
     }
+    if ui_editor and editor_project:
+        project = Path(editor_project.name)
+        originals = {file: file.read_bytes() for file in (project / "project.json", project / "Assets/Scenes/SampleScene.scene")}
+        private = project / "UserData"
+        kwargs["env"] = os.environ | {"FUNKE_USER_DATA_ROOT": str(private),
+                                     "FUNKE_UIEDITOR_PREFERENCES": str(private / "preferences.json")}
+        if os.name == "nt":
+            startup = subprocess.STARTUPINFO()
+            startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startup.wShowWindow = 3  # SW_SHOWMAXIMIZED
+            kwargs["startupinfo"] = startup
     if os.name == "nt":
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     else:
@@ -177,7 +196,11 @@ def main() -> int:
         return 1
 
     if editor_project:
+        changed = any(not file.is_file() or file.read_bytes() != content for file, content in originals.items())
         editor_project.cleanup()
+        if changed:
+            print("UIEditor smoke test modified the source project or scene.", file=sys.stderr)
+            return 1
 
     output += read_log_tail(log_path, log_offset)
 

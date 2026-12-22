@@ -957,6 +957,11 @@ def main(argv: Iterable[str] | None = None) -> int:
         "added automatically). Requires --layers to include 'native'.",
     )
     parser.add_argument(
+        "--no-install",
+        action="store_true",
+        help="Leave project.json to the editor's package installation transaction.",
+    )
+    parser.add_argument(
         "--no-premake",
         action="store_true",
         help="Skip running premake5 after creation. The project will only appear in the "
@@ -1106,7 +1111,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     emit_readme(pkg_dir, name, description, layers, component, project_root is not None)
 
     # 4. Project allow-list (project-local only)
-    if project_root is not None:
+    if project_root is not None and not args.no_install:
         add_to_project_allow_list(project_root, name)
 
     # 5. Generate the appropriate workspace and restore the managed project.

@@ -98,7 +98,7 @@ class StandaloneTests(unittest.TestCase):
         manifest = {"schemaVersion": 1, "engineVersion": "1.0.0", "platform": "windows", "architecture": "x86_64",
                     "capabilities": {"managedProjects": True, "nativeDevelopment": False, "sourceBuild": False},
                     "runtimes": {"Development": "Runtime-Development", "Release": "Runtime-Dist"}}
-        files = ["funke.exe", "Funke-Launcher.exe", "Funke-Editor.exe", "Funke-Engine.dll", "EngineSDK/premake5.exe"]
+        files = ["funke.exe", "Funke-Launcher.exe", "Funke-UIEditor.exe", "Funke-Engine.dll", "EngineSDK/premake5.exe"]
         files += ["EngineSDK/premake/" + name + ".lua" for name in
                   ("project-packages", "package-loader", "architecture", "compat", "fix_csharp_platforms")]
         managed = ("Funke-ScriptCore.dll", "Funke-ScriptCore.deps.json", "Funke-ScriptCore.runtimeconfig.json")

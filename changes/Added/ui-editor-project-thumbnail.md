@@ -1,0 +1,1 @@
+- **UIEditor updates the project picture in the Launcher.** It renders the game camera after a project opens and after every save.

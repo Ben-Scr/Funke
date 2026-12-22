@@ -144,7 +144,8 @@ class InstallerPayloadTests(unittest.TestCase):
                 payload.write_includes(self.root, [], include_native_sdk=native)
                 deletes = (self.root / "SdkDelete.iss").read_text(encoding="utf-8-sig").splitlines()
                 self.assertEqual(set(deletes), {
-                    'Type: filesandordirs; Name: "{app}\\EngineSDK\\' + name + '";' for name in expected})
+                    'Type: filesandordirs; Name: "{app}\\EngineSDK\\' + name + '";' for name in expected}
+                    | {'Type: files; Name: "{app}\\Funke-Editor.exe"'})
 
     def test_core_cannot_bypass_optional_components_or_include_local_state(self):
         bundle = self.root / "bundle"
@@ -156,7 +157,7 @@ class InstallerPayloadTests(unittest.TestCase):
                 target.write_text("fixture", encoding="utf-8")
         for name in ("EngineSDK/templates/Funke.2D/template.json", "EngineSDK/packages/Unsafe/file.cs",
                      "EngineSDK/platforms/Unreviewed/builder.py", "Funke-Engine.pdb", "Funke-Launcher.log",
-                     "imgui.ini", "EngineSDK/.git/config"):
+                     "imgui.ini", "Funke-Editor.exe", "EngineSDK/.git/config"):
             target = bundle / name
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text("fixture", encoding="utf-8")
@@ -166,7 +167,7 @@ class InstallerPayloadTests(unittest.TestCase):
         self.assertTrue((output / "Templates/EngineSDK/templates/Funke.2D/template.json").is_file())
         self.assertTrue((output / "Core/EngineSDK/Runtime-Dist/Funke-Runtime.exe").is_file())
         for name in ("funke.exe", "EngineSDK/templates", "EngineSDK/packages", "EngineSDK/platforms",
-                     "Funke-Engine.pdb", "Funke-Launcher.log", "imgui.ini", "EngineSDK/.git",
+                     "Funke-Engine.pdb", "Funke-Launcher.log", "imgui.ini", "Funke-Editor.exe", "EngineSDK/.git",
                      "EngineSDK/Funke-Engine", "EngineSDK/External", "EngineSDK/bin"):
             self.assertFalse((output / "Core" / name).exists(), name)
         sdk_manifest.validate_sdk(output / "Core/EngineSDK", require_binary=True, require_templates=False)
