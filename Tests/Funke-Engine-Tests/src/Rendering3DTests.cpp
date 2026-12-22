@@ -2675,7 +2675,16 @@ TEST_CASE("Material transparency mode and transparent shadows are opt-in, round-
 }
 
 TEST_CASE("FBX imports static ASCII geometry and animated binary geometry in meters") {
-	const auto root = std::filesystem::path(__FILE__).parent_path().parent_path() / "fixtures" / "models";
+	// gmake passes a relative __FILE__ ("src/..."), so walk up from it and from the working directory.
+	const auto relative = std::filesystem::path("Tests") / "Funke-Engine-Tests" / "fixtures" / "models";
+	std::filesystem::path root;
+	for (auto directory : { std::filesystem::absolute(std::filesystem::path(__FILE__)).parent_path(), std::filesystem::current_path() }) {
+		for (; root.empty(); directory = directory.parent_path()) {
+			if (std::filesystem::exists(directory / relative)) root = directory / relative;
+			if (directory == directory.parent_path()) break;
+		}
+	}
+	REQUIRE_FALSE(root.empty());
 	CHECK(IsMeshFileExtension(".fbx"));
 	MeshAsset asset;
 	REQUIRE(MeshLibrary::LoadAssetFromFile(Path::ToUtf8(root / "cube-ascii.fbx"), asset));
