@@ -4,6 +4,7 @@
 #define FUNKE_UI_BUILD
 #endif
 #include "FunkeUIKit.hpp"
+#include "Utils/CharConv.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -99,7 +100,7 @@ namespace Funke::UI::Kit::Detail {
 		while (!text.empty() && text.back() == ' ') text.remove_suffix(1);
 		if (text.empty()) return false;
 		double parsed = 0;
-		auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), parsed);
+		auto [end, error] = CharConv::ParseFloat(text.data(), text.data() + text.size(), parsed);
 		if (error != std::errc{} || end != text.data() + text.size() || !std::isfinite(parsed)) return false;
 		value = float(parsed);
 		return true;

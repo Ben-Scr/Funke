@@ -63,7 +63,7 @@ namespace Funke::UI::Kit {
 			if (std::holds_alternative<int64_t>(like) && whole(int64_t{})) return true;
 			if (std::holds_alternative<uint64_t>(like) && whole(uint64_t{})) return true;
 			double value = 0;
-			const auto result = std::from_chars(text.data(), end, value);
+			const auto result = CharConv::ParseFloat(text.data(), end, value);
 			if (text.empty() || result.ec != std::errc{} || result.ptr != end || !std::isfinite(value)) return false;
 			out = Converted(value, like);
 			return true;

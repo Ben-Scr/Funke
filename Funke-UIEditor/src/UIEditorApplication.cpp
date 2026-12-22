@@ -14,6 +14,7 @@
 #include "Scene/SceneManager.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/Path.hpp"
+#include "Utils/CharConv.hpp"
 
 #include "EditorContext.hpp"
 #include "Editor/EditorSmokeTest.hpp"
@@ -196,7 +197,7 @@ namespace {
 		std::string trimmed = text;
 		if (!trimmed.empty() && trimmed.back() == 's') trimmed.pop_back();
 		float value = 0;
-		const auto [end, error] = std::from_chars(trimmed.data(), trimmed.data() + trimmed.size(), value);
+		const auto [end, error] = CharConv::ParseFloat(trimmed.data(), trimmed.data() + trimmed.size(), value);
 		if (error != std::errc() || end != trimmed.data() + trimmed.size() || value < 0) return false;
 		out = value;
 		return true;

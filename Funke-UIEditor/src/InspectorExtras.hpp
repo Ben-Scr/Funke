@@ -10,6 +10,7 @@
 #include "Components/UI/InputFieldComponent.hpp"
 #include "Components/UI/ToggleComponent.hpp"
 #include "Scripting/InspectorEventDispatch.hpp"
+#include "Utils/CharConv.hpp"
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -200,7 +201,9 @@ namespace Funke::UIEditor {
 		static bool ValidNumber(const std::string& text) {
 			T number{};
 			const auto* end = text.data() + text.size();
-			auto result = std::from_chars(text.data(), end, number);
+			std::from_chars_result result;
+			if constexpr (std::is_floating_point_v<T>) result = CharConv::ParseFloat(text.data(), end, number);
+			else result = std::from_chars(text.data(), end, number);
 			return result.ec == std::errc{} && result.ptr == end && std::isfinite(number);
 		}
 

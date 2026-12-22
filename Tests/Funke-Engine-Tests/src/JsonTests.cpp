@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <random>
 #include <string>
 #include <vector>
@@ -340,6 +341,24 @@ TEST_CASE("Fast number parsing gives the same bits as std::from_chars") {
 		INFO(text);
 		const char* first = text.data();
 		const char* last = first + text.size();
+#if FUNKE_CHARCONV_STREAM_FLOAT
+		// This standard library has no usable std::from_chars for floats (macOS below 26), so plain numbers are
+		// compared with strtod, which rounds correctly too. The tests run in the "C" locale.
+		if (text.empty() || text.front() == ' ' || text.front() == '+') return;
+		const auto compare = [&]<typename T, typename Bits>(T exact, const char* end, Bits) {
+			if (end != last || !std::isnormal(exact)) return;
+			T fast = -7;
+			const auto parsed = Funke::CharConv::ParseFloat(first, last, fast);
+			CHECK(parsed.ec == std::errc{});
+			CHECK(parsed.ptr == last);
+			CHECK(std::bit_cast<Bits>(fast) == std::bit_cast<Bits>(exact));
+		};
+		char* end = nullptr;
+		const float exactFloat = std::strtof(first, &end);
+		compare(exactFloat, end, uint32_t{});
+		const double exactDouble = std::strtod(first, &end);
+		compare(exactDouble, end, uint64_t{});
+#else
 		float fast = -7.0f, exact = -7.0f;
 		const auto a = Funke::CharConv::ParseFloat(first, last, fast);
 		const auto b = std::from_chars(first, last, exact);
@@ -352,6 +371,7 @@ TEST_CASE("Fast number parsing gives the same bits as std::from_chars") {
 		CHECK(c.ec == d.ec);
 		CHECK(c.ptr == d.ptr);
 		if (d.ec == std::errc{} && exactDouble == exactDouble) CHECK(std::bit_cast<uint64_t>(fastDouble) == std::bit_cast<uint64_t>(exactDouble));
+#endif
 	};
 	for (const char* text : { "0", "-0", "0.0", "-0.0", "1", "-1", ".5", "-.5", "5.", ".", "-", "", "+1", " 1", "abc", "1abc", "1.5.5", "1e", "1e+", "1e-",
 		"1e5", "1E5", "1e+5", "1e-5", "1.5e22", "1e23", "1e-22", "1e-23", "3.4028235e38", "3.4028236e38", "1e39", "1e-45", "1e-46", "1.17549435e-38",
