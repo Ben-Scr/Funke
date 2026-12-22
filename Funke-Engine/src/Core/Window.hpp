@@ -199,6 +199,7 @@ namespace Funke {
 
 		// Info: If reset equals true the window will automatically be restored if it's already maximized
 		void MaximizeWindow(bool reset = false);
+		static void Maximize(SDL_Window* window);
 		void MinimizeWindow();
 		void RestoreWindow();
 

@@ -238,7 +238,7 @@ namespace Funke {
 	void UIWindow::ToggleMaximize() {
 		if (!m_Window) return;
 		if (IsMaximized()) SDL_RestoreWindow(m_Window);
-		else SDL_MaximizeWindow(m_Window);
+		else Window::Maximize(m_Window);
 	}
 
 	void UIWindow::SetCursor(SystemCursor shape) {

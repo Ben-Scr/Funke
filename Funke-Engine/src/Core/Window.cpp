@@ -1202,12 +1202,23 @@ namespace Funke {
 		return SDL_GetKeyboardFocus() != nullptr;
 #endif
 	}
+	void Window::Maximize(SDL_Window* window) {
+		if (SDL_GetWindowFlags(window) & SDL_WINDOW_MAXIMIZED) return;
+		SDL_MaximizeWindow(window);
+#if defined(FNK_PLATFORM_MACOS)
+		// AppKit only toggles its zoom. A window larger than the screen is shrunk to fill it, which already counts as
+		// zoomed, so the first call can make it smaller instead.
+		SDL_SyncWindow(window);
+		if (!(SDL_GetWindowFlags(window) & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_HIDDEN))) SDL_MaximizeWindow(window);
+#endif
+	}
+
 	void Window::MaximizeWindow(bool reset) {
 		if (reset && IsMaximized()) {
 			SDL_RestoreWindow(m_Window);
 		}
 		else {
-			SDL_MaximizeWindow(m_Window);
+			Maximize(m_Window);
 		}
 		SDL_SyncWindow(m_Window);
 

@@ -1,0 +1,1 @@
+- The editor starts maximized on Macs whose screen is smaller than its default window; maximizing made the window smaller there.
