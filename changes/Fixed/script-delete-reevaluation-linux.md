@@ -1,0 +1,1 @@
+- On Linux and macOS, deleting a C# script no longer makes the next hot reload evaluate the whole project again when a script was added before it.

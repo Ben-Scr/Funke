@@ -121,7 +121,8 @@ static class ProjectEvaluationCache
             int colon = argument.IndexOf(':');
             string option = colon > 0 ? argument[1..colon] : "";
             if (option is not ("reference" or "r" or "analyzer" or "a" or "analyzerconfig" or "additionalfile"))
-                return OperatingSystem.IsWindows() || colon > 0 || !argument.EndsWith(".cs", StringComparison.Ordinal) || File.Exists(argument);
+                return OperatingSystem.IsWindows() || colon > 0 || !argument.EndsWith(".cs", StringComparison.Ordinal)
+                    || sources.Contains(argument) || File.Exists(argument);
             file = argument[(colon + 1)..];
             int alias = file.IndexOf('=');
             if (alias > 0 && file.AsSpan(0, alias).IndexOfAny('/', '\\', '"') < 0) file = file[(alias + 1)..];

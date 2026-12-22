@@ -173,7 +173,15 @@ sealed class ProjectEvaluation
         }
 
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        static bool IsOption(string argument) => argument.StartsWith('/') || argument.StartsWith('-');
+        // As Roslyn decides it: outside Windows "/home/me/A.cs" is a path, "/out:/home/me/A.dll" an option.
+        static bool IsOption(string argument)
+        {
+            if (argument.StartsWith('-')) return true;
+            if (!argument.StartsWith('/')) return false;
+            if (OperatingSystem.IsWindows()) return true;
+            int slash = argument.IndexOf('/', 1), colon = argument.IndexOf(':');
+            return slash < 0 || (colon >= 0 && colon < slash);
+        }
         string SourcePath(string argument) => Path.GetFullPath(argument.Trim('"'), ProjectDirectory);
         var evaluatedSources = new HashSet<string>(CscArguments.Where(a => !IsOption(a)).Select(SourcePath), comparer);
         string assets = Path.Combine(ProjectDirectory, "Assets") + Path.DirectorySeparatorChar;
