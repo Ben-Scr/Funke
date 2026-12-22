@@ -53,6 +53,9 @@ TEST_CASE("Package assembly copies beside the game assembly are refreshed when t
 	// Same size and an older write time: an internal-only rebuild of the package (identical reference assembly).
 	const auto rebuilt = game.BuildOutput("Pkg.Game.Ui.CSharp", "Pkg.Game.Ui.CSharp.dll", "new code");
 	const auto rebuiltPdb = game.BuildOutput("Pkg.Game.Ui.CSharp", "Pkg.Game.Ui.CSharp.pdb", "newer symbols");
+	// Written a while ago, so a refreshed copy that does not take over the write time is always noticed.
+	for (const auto& path : { rebuilt, rebuiltPdb })
+		std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) - std::chrono::minutes(2));
 	const auto staleCopy = game.Write("Pkg.Game.Ui.CSharp.dll", "old code");
 	const auto stalePdb = game.Write("Pkg.Game.Ui.CSharp.pdb", "old symbols");
 	std::filesystem::last_write_time(staleCopy, std::filesystem::last_write_time(rebuilt) - std::chrono::minutes(4));
@@ -60,6 +63,7 @@ TEST_CASE("Package assembly copies beside the game assembly are refreshed when t
 	// Up to date: copied the way MSBuild and the compiler copy (write time kept).
 	const auto current = game.BuildOutput("Pkg.Game.Tween.CSharp", "Pkg.Game.Tween.CSharp.dll", "tween");
 	std::filesystem::copy_file(current, game.Bin / "Pkg.Game.Tween.CSharp.dll");
+	std::filesystem::last_write_time(game.Bin / "Pkg.Game.Tween.CSharp.dll", std::filesystem::last_write_time(current));
 	// No package build output (prebuilt or removed package) and not a package: both left alone.
 	game.Write("Pkg.Game.Prebuilt.CSharp.dll", "prebuilt");
 	game.Write("Game.dll", "game");

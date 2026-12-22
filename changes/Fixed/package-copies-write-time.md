@@ -1,0 +1,1 @@
+- Fixed package assembly copies next to the game assembly being treated as outdated after every refresh on Linux and macOS, which copied them again each time.

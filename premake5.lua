@@ -223,6 +223,8 @@ if _OPTIONS["sanitize"] then
             "-fno-sanitize-recover=all"
         }
         linkoptions { "-fsanitize=address,undefined", "-fno-sanitize-recover=all" }
+        -- ufbx shifts by unmasked counts on x64 unless it knows about UBSan; GCC 13 offers no macro to detect it.
+        defines { "UFBX_UBSAN=1" }
     filter {}
 end
 

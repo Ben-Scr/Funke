@@ -50,8 +50,11 @@ namespace Funke::PackageAssemblyCopies {
 		std::vector<Copy> failed;
 		for (const Copy& copy : FindStale(projectRootDir, assemblyDirectory, configuration)) {
 			std::error_code ec;
-			// copy_file keeps the source's write time, which FindStale compares.
-			std::filesystem::copy_file(copy.Source, copy.Destination, std::filesystem::copy_options::overwrite_existing, ec);
+			// FindStale compares write times, and only Windows' copy_file keeps the source's. Read it before
+			// copying, so a package rebuilt meanwhile still counts as stale.
+			const auto writeTime = std::filesystem::last_write_time(copy.Source, ec);
+			if (!ec) std::filesystem::copy_file(copy.Source, copy.Destination, std::filesystem::copy_options::overwrite_existing, ec);
+			if (!ec) std::filesystem::last_write_time(copy.Destination, writeTime, ec);
 			if (!ec) continue;
 			if (errorMessage && errorMessage->empty()) *errorMessage = Path::ToUtf8(copy.Destination) + ": " + ec.message();
 			failed.push_back(copy);
