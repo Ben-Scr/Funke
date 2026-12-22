@@ -291,6 +291,17 @@ namespace Funke {
 			return 256ull * 1024ull * 1024ull;
 		}
 
+		bool UsesStorageLightVolumes() { return g_StorageLightVolumes; }
+
+		std::string AdaptMeshWGSL(std::string wgsl) {
+			constexpr std::string_view k_Uniform = "var<uniform> fnk_lightVolumes:";
+			if (!g_StorageLightVolumes) return wgsl;
+			if (const size_t at = wgsl.find(k_Uniform); at != std::string::npos) {
+				wgsl.replace(at, k_Uniform.size(), "var<storage, read> fnk_lightVolumes:");
+			}
+			return wgsl;
+		}
+
 		bool ShaderModuleCompiled(const wgpu::ShaderModule& module, std::string* outErrors) {
 			if (!module) return false;
 #if defined(FNK_PLATFORM_WEB)

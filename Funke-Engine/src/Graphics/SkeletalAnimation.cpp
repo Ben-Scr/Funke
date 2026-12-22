@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <span>
+#include <unordered_map>
 
 namespace Funke {
 	namespace {
@@ -46,6 +47,36 @@ namespace Funke {
 				return { q.x, q.y, q.z, q.w };
 			}
 			return glm::mix(value(prev), value(next), t);
+		}
+
+		float MorphWeightOf(const SkinnedMeshData& data, std::span<const float> weights, size_t target) {
+			if (target < weights.size()) return weights[target];
+			return target < data.MorphTargets.size() ? data.MorphTargets[target].DefaultWeight : 0.0f;
+		}
+
+		void SampleMorphChannel(const MorphChannel& channel, float time, std::vector<float>& weights) {
+			const std::vector<float>& times = channel.Times;
+			const size_t count = channel.TargetCount;
+			const bool cubic = channel.Interpolation == KeyframeInterpolation::CubicSpline;
+			if (times.empty() || channel.FirstTarget + count > weights.size() || channel.Values.size() < times.size() * count * (cubic ? 3 : 1)) return;
+			// part: 0 in-tangent, 1 value, 2 out-tangent.
+			auto at = [&](size_t key, size_t part, size_t i) { return channel.Values[(cubic ? key * 3 + part : key) * count + i]; };
+			float* out = weights.data() + channel.FirstTarget;
+			if (time <= times.front() || time >= times.back()) {
+				const size_t key = time <= times.front() ? 0 : times.size() - 1;
+				for (size_t i = 0; i < count; ++i) out[i] = at(key, 1, i);
+				return;
+			}
+			const size_t next = static_cast<size_t>(std::upper_bound(times.begin(), times.end(), time) - times.begin());
+			const size_t prev = next - 1;
+			const float span = times[next] - times[prev];
+			const float t = span > 0.0f ? (time - times[prev]) / span : 0.0f;
+			for (size_t i = 0; i < count; ++i) {
+				const float a = at(prev, 1, i);
+				if (channel.Interpolation == KeyframeInterpolation::Step) out[i] = a;
+				else if (cubic) out[i] = Hermite(glm::vec4(a), glm::vec4(at(prev, 2, i)), glm::vec4(at(next, 0, i)), glm::vec4(at(next, 1, i)), t, span).x;
+				else out[i] = glm::mix(a, at(next, 1, i), t);
+			}
 		}
 
 		glm::mat4 LocalMatrix(const NodePose& pose) {
@@ -261,12 +292,126 @@ namespace Funke {
 			}
 		}
 
-		void SkinVertices(const SkinnedMeshData& data, const std::vector<glm::mat4>& joints, std::vector<MeshVertex>& outVertices) {
+		void AppendMorphDeltas(SkinnedMeshData& data, uint32_t firstVertex, uint32_t vertexCount, std::span<const VertexMorphDelta> deltas) {
+			if (deltas.empty()) return;
+			const size_t base = data.MorphDeltas.size();
+			data.VertexMorphs.resize(static_cast<size_t>(firstVertex) + vertexCount);
+			MorphRange* ranges = data.VertexMorphs.data() + firstVertex;
+			size_t kept = 0;
+			for (const VertexMorphDelta& delta : deltas) {
+				if (delta.Vertex < firstVertex || delta.Vertex - firstVertex >= vertexCount) continue;
+				++ranges[delta.Vertex - firstVertex].Count;
+				++kept;
+			}
+			uint32_t next = static_cast<uint32_t>(base);
+			for (uint32_t v = 0; v < vertexCount; ++v) {
+				ranges[v].First = next;
+				next += ranges[v].Count;
+				ranges[v].Count = 0;
+			}
+			data.MorphDeltas.resize(base + kept);
+			for (const VertexMorphDelta& delta : deltas) {
+				if (delta.Vertex < firstVertex || delta.Vertex - firstVertex >= vertexCount) continue;
+				MorphRange& range = ranges[delta.Vertex - firstVertex];
+				data.MorphDeltas[range.First + range.Count++] = delta.Delta;
+			}
+		}
+
+		void EvaluateMorphWeights(const SkinnedMeshData& data, const SkeletalPoseRequest& request, std::vector<float>& outWeights) {
+			const size_t targets = data.MorphTargets.size();
+			auto rest = [&](std::vector<float>& weights) {
+				weights.resize(targets);
+				for (size_t i = 0; i < targets; ++i) weights[i] = data.MorphTargets[i].DefaultWeight;
+			};
+			rest(outWeights);
+			if (targets == 0) return;
+			auto validClip = [&](int clip) { return clip >= 0 && static_cast<size_t>(clip) < data.Clips.size(); };
+			auto sample = [&](int index, float time, std::vector<float>& weights) {
+				rest(weights);
+				if (!validClip(index)) return;
+				const SkeletalClip& clip = data.Clips[static_cast<size_t>(index)];
+				time = std::clamp(time, 0.0f, std::max(clip.Duration, 0.0f));
+				for (const MorphChannel& channel : clip.MorphChannels) SampleMorphChannel(channel, time, weights);
+			};
+			// Per thread: the renderer evaluates poses on worker threads.
+			thread_local std::vector<float> t_Sample, t_Layer, t_Reference;
+			// Weighted average into out; returns the summed weight (0 leaves the default weights).
+			auto mix = [&](std::span<const SkeletalClipSample> samples, std::vector<float>& out, float fixedTime) {
+				float total = 0.0f;
+				for (const SkeletalClipSample& s : samples) {
+					if (!validClip(s.Clip) || !(s.Weight > 0.0f)) continue;
+					sample(s.Clip, fixedTime >= 0.0f ? fixedTime : s.Time, t_Sample);
+					total += s.Weight;
+					const float share = s.Weight / total;
+					if (share >= 1.0f) out = t_Sample;
+					else for (size_t i = 0; i < targets; ++i) out[i] = glm::mix(out[i], t_Sample[i], share);
+				}
+				if (total == 0.0f) rest(out);
+				return total;
+			};
+			if (request.BlendCount > 0 || request.LayerCount > 0) {
+				const size_t count = std::min<size_t>(request.BlendCount, SkeletalPoseRequest::k_MaxBlend);
+				const float total = mix(std::span<const SkeletalClipSample>(request.Blend.data(), count), outWeights, -1.0f);
+				if (total > 0.0f && total < 1.0f) {
+					for (size_t i = 0; i < targets; ++i) outWeights[i] = glm::mix(data.MorphTargets[i].DefaultWeight, outWeights[i], total);
+				}
+				for (size_t l = 0; l < std::min<size_t>(request.LayerCount, SkeletalPoseRequest::k_MaxLayers); ++l) {
+					const SkeletalLayerRequest& layer = request.Layers[l];
+					const float weight = std::clamp(layer.Weight, 0.0f, 1.0f);
+					const size_t samples = std::min<size_t>(layer.BlendCount, SkeletalLayerRequest::k_MaxBlend);
+					if (weight <= 0.0f || samples == 0) continue;
+					const std::span<const SkeletalClipSample> span(layer.Blend.data(), samples);
+					t_Layer.resize(targets);
+					if (mix(span, t_Layer, -1.0f) <= 0.0f) continue;
+					if (layer.Additive) {
+						t_Reference.resize(targets);
+						mix(span, t_Reference, 0.0f);
+					}
+					const std::vector<uint8_t>* mask = layer.NodeMask.get();
+					for (size_t i = 0; i < targets; ++i) {
+						const uint32_t node = data.MorphTargets[i].Node;
+						if (mask && (node >= mask->size() || (*mask)[node] == 0)) continue;
+						if (layer.Additive) outWeights[i] += weight * (t_Layer[i] - t_Reference[i]);
+						else outWeights[i] = glm::mix(outWeights[i], t_Layer[i], weight);
+					}
+				}
+			}
+			else {
+				sample(request.Clip, request.Time, outWeights);
+				if (validClip(request.PreviousClip) && request.Fade < 1.0f) {
+					sample(request.PreviousClip, request.PreviousTime, t_Sample);
+					const float fade = std::clamp(request.Fade, 0.0f, 1.0f);
+					for (size_t i = 0; i < targets; ++i) outWeights[i] = glm::mix(t_Sample[i], outWeights[i], fade);
+				}
+			}
+			for (const MorphWeight& set : request.MorphWeights) {
+				if (set.Target < targets) outWeights[set.Target] = set.Weight;
+			}
+			for (float& weight : outWeights) {
+				if (!std::isfinite(weight)) weight = 0.0f;
+			}
+		}
+
+		void SkinVertices(const SkinnedMeshData& data, const std::vector<glm::mat4>& joints, std::vector<MeshVertex>& outVertices,
+			std::span<const float> morphWeights) {
 			const size_t count = data.BindVertices.size();
 			outVertices.resize(count);
 			const glm::mat4 identity(1.0f);
 			for (size_t v = 0; v < count; ++v) {
-				const MeshVertex& source = data.BindVertices[v];
+				MeshVertex source = data.BindVertices[v];
+				if (v < data.VertexMorphs.size()) {
+					const MorphRange range = data.VertexMorphs[v];
+					for (uint32_t i = range.First; i < range.First + range.Count; ++i) {
+						const MorphDelta& delta = data.MorphDeltas[i];
+						const float amount = MorphWeightOf(data, morphWeights, delta.Target);
+						if (amount == 0.0f) continue;
+						for (int axis = 0; axis < 3; ++axis) {
+							source.Position[axis] += amount * delta.Position[axis];
+							source.Normal[axis] += amount * delta.Normal[axis];
+							source.Tangent[axis] += amount * delta.Tangent[axis];
+						}
+					}
+				}
 				if (v >= data.VertexJoints.size() || v >= data.VertexWeights.size()) {
 					outVertices[v] = source;
 					continue;
@@ -315,6 +460,7 @@ namespace Funke {
 				joint.BoundsMin = glm::vec3(std::numeric_limits<float>::max());
 				joint.BoundsMax = glm::vec3(std::numeric_limits<float>::lowest());
 			}
+			std::unordered_map<uint64_t, MorphJointBounds> morphs;
 			const size_t count = std::min({ data.BindVertices.size(), data.VertexJoints.size(), data.VertexWeights.size() });
 			for (size_t v = 0; v < count; ++v) {
 				const MeshVertex& vertex = data.BindVertices[v];
@@ -333,25 +479,56 @@ namespace Funke {
 					SkinJoint& joint = data.Joints[index];
 					joint.BoundsMin = glm::min(joint.BoundsMin, p);
 					joint.BoundsMax = glm::max(joint.BoundsMax, p);
+					if (v >= data.VertexMorphs.size()) continue;
+					const MorphRange range = data.VertexMorphs[v];
+					for (uint32_t i = range.First; i < range.First + range.Count; ++i) {
+						const MorphDelta& delta = data.MorphDeltas[i];
+						const glm::vec3 d(delta.Position[0], delta.Position[1], delta.Position[2]);
+						if (!std::isfinite(d.x) || !std::isfinite(d.y) || !std::isfinite(d.z)) data.JointBoundsValid = false;
+						MorphJointBounds& bounds = morphs[(static_cast<uint64_t>(index) << 32) | delta.Target];
+						bounds.Joint = index;
+						bounds.Target = delta.Target;
+						bounds.Min = glm::min(bounds.Min, d);
+						bounds.Max = glm::max(bounds.Max, d);
+					}
 				}
 				if (!std::isfinite(sum) || sum <= 0.0f) data.JointBoundsValid = false;
 				data.BoundsWeightSumMin = std::min(data.BoundsWeightSumMin, sum);
 				data.BoundsWeightSumMax = std::max(data.BoundsWeightSumMax, sum);
 			}
+			data.MorphBounds.clear();
+			for (const auto& [key, bounds] : morphs) {
+				if (bounds.Min != bounds.Max) data.MorphBounds.push_back(bounds);
+			}
+			std::sort(data.MorphBounds.begin(), data.MorphBounds.end(), [](const MorphJointBounds& a, const MorphJointBounds& b) {
+				return a.Joint != b.Joint ? a.Joint < b.Joint : a.Target < b.Target;
+			});
 		}
 
-		bool PosedBounds(const SkinnedMeshData& data, const std::vector<glm::mat4>& joints, glm::vec3& outMin, glm::vec3& outMax) {
+		bool PosedBounds(const SkinnedMeshData& data, const std::vector<glm::mat4>& joints, glm::vec3& outMin, glm::vec3& outMax,
+			std::span<const float> morphWeights) {
 			if (!data.JointBoundsValid || joints.size() < data.Joints.size()) return false;
 			outMin = glm::vec3(std::numeric_limits<float>::max());
 			outMax = glm::vec3(std::numeric_limits<float>::lowest());
 			bool any = false;
 			const size_t count = std::min(data.Joints.size(), joints.size());
+			size_t morph = 0;
 			for (size_t i = 0; i < count; ++i) {
 				const SkinJoint& joint = data.Joints[i];
+				// Every target may pull its own way, so the box grows by each target's full reach.
+				glm::vec3 morphMin(0.0f), morphMax(0.0f);
+				for (; morph < data.MorphBounds.size() && data.MorphBounds[morph].Joint == i; ++morph) {
+					const MorphJointBounds& reach = data.MorphBounds[morph];
+					const float weight = MorphWeightOf(data, morphWeights, reach.Target);
+					morphMin += glm::min(weight * reach.Min, weight * reach.Max);
+					morphMax += glm::max(weight * reach.Min, weight * reach.Max);
+				}
 				if (joint.BoundsMin.x > joint.BoundsMax.x) continue;
 				// Box of the transformed box: centre moves with the matrix, extent grows by |M| per axis.
-				const glm::vec3 center = (joint.BoundsMin + joint.BoundsMax) * 0.5f;
-				const glm::vec3 half = (joint.BoundsMax - joint.BoundsMin) * 0.5f;
+				const glm::vec3 boxMin = joint.BoundsMin + morphMin;
+				const glm::vec3 boxMax = joint.BoundsMax + morphMax;
+				const glm::vec3 center = (boxMin + boxMax) * 0.5f;
+				const glm::vec3 half = (boxMax - boxMin) * 0.5f;
 				const glm::mat4& m = joints[i];
 				const glm::vec3 posedCenter(m * glm::vec4(center, 1.0f));
 				const glm::vec3 posedHalf = glm::abs(glm::vec3(m[0])) * half.x + glm::abs(glm::vec3(m[1])) * half.y + glm::abs(glm::vec3(m[2])) * half.z;

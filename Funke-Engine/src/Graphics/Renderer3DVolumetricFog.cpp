@@ -389,7 +389,7 @@ fn fs_composite(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32
 			FNK_CORE_WARN_TAG("Renderer3D", "The volumetric fog shader did not compile; Volumetric Fog has no effect: {}", error);
 			return wgpu::ShaderModule{};
 		};
-		const wgpu::ShaderModule trace = compile(BuiltInShaders::MeshWGSL() + WithGroup("1") + k_FogTraceWGSL, "renderer3d-fog-trace");
+		const wgpu::ShaderModule trace = compile(WebGPUBackend::AdaptMeshWGSL(BuiltInShaders::MeshWGSL() + WithGroup("1") + k_FogTraceWGSL), "renderer3d-fog-trace");
 		const wgpu::ShaderModule composite = compile(std::string(BuiltInShaders::k_PostToneCurveWGSL) + WithGroup("0") + k_FogCompositeWGSL,
 			"renderer3d-fog-composite");
 		if (!Layout || !trace || !composite) return false;

@@ -19,6 +19,9 @@ namespace Funke {
 		RenderApi() = delete;
 
 		static bool Init(const GLInitSpecifications& spec);
+		// Optional, before the window exists: creates the GPU device on another thread, which Init then takes over.
+		// Does nothing where the device depends on the window's surface. End it with Init or Shutdown.
+		static void BeginDeviceCreation();
 
 		// Tear down any backend-owned global state. Resource wrappers handle
 		// their own cleanup; this handles backend-init mirror image.

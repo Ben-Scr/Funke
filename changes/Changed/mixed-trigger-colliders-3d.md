@@ -1,0 +1,1 @@
+- Trigger colliders next to solid colliders under one Rigidbody 3D now report overlaps instead of acting solid. The solid colliders keep colliding, and collision and trigger events arrive separately.

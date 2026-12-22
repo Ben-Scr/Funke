@@ -43,6 +43,7 @@ namespace Funke {
 		// ── WebGPU objects ──────────────────────────────────────────────────
 		wgpu::Instance      g_Instance;
 		wgpu::Adapter       g_Adapter;
+		bool                g_StorageLightVolumes = false;
 		wgpu::Device        g_Device;
 		wgpu::Queue         g_Queue;
 		wgpu::Surface       g_Surface;
@@ -431,6 +432,7 @@ namespace Funke {
 	}
 
 	void RenderApi::Shutdown() {
+		WebGPUDetail::FinishDeviceCreation();
 		if (PipelineDiskCache::IsEnabled()) {
 			const auto stats = PipelineDiskCache::GetStats();
 			FNK_CORE_INFO_TAG("ShaderCache", "{} hits, {} misses, {} stored ({})",

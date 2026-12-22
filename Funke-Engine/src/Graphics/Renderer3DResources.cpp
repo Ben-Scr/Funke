@@ -496,7 +496,8 @@ namespace Funke {
 				FUNKE_PROFILE_SCOPE("Renderer3D.SkinningPose");
 				SkeletalAnimation::EvaluatePose(data, work.Pose, scratch.Nodes, scratch.Current, scratch.Previous);
 				SkeletalAnimation::ComputeJointMatrices(data, scratch.Nodes, entry.Joints);
-				entry.Cullable = SkeletalAnimation::PosedBounds(data, entry.Joints, entry.BoundsMin, entry.BoundsMax);
+				SkeletalAnimation::EvaluateMorphWeights(data, work.Pose, entry.MorphWeights);
+				entry.Cullable = SkeletalAnimation::PosedBounds(data, entry.Joints, entry.BoundsMin, entry.BoundsMax, entry.MorphWeights);
 				if (!entry.Cullable) {
 					entry.BoundsMin = asset.BoundsMin;
 					entry.BoundsMax = asset.BoundsMax;
@@ -520,29 +521,36 @@ namespace Funke {
 		if (device.GetLimits(&SkinLimits) != wgpu::Status::Success || SkinLimits.maxStorageBuffersPerShaderStage < 3
 			|| SkinLimits.maxComputeInvocationsPerWorkgroup < SkinningCompute::k_WorkgroupSize
 			|| SkinLimits.maxComputeWorkgroupSizeX < SkinningCompute::k_WorkgroupSize) return false;
-		wgpu::ShaderSourceWGSL source{};
-		source.code = SkinningCompute::k_Shader;
-		wgpu::ShaderModuleDescriptor moduleDesc{};
-		moduleDesc.nextInChain = &source;
-		moduleDesc.label = "renderer3d-skinning";
-		const wgpu::ShaderModule module = device.CreateShaderModule(&moduleDesc);
-		if (!WebGPUBackend::ShaderModuleCompiled(module)) return false;
-		wgpu::BindGroupLayoutEntry entries[3]{};
-		for (uint32_t i = 0; i < 3; ++i) {
+		wgpu::BindGroupLayoutEntry entries[5]{};
+		for (uint32_t i = 0; i < 5; ++i) {
 			entries[i].binding = i;
 			entries[i].visibility = wgpu::ShaderStage::Compute;
-			entries[i].buffer.type = i == 2 ? wgpu::BufferBindingType::Storage : wgpu::BufferBindingType::ReadOnlyStorage;
+			entries[i].buffer.type = i == 2 ? wgpu::BufferBindingType::Storage
+				: i == 4 ? wgpu::BufferBindingType::Uniform : wgpu::BufferBindingType::ReadOnlyStorage;
 		}
-		SkinLayout = CreateLayout(device, entries, 3, "renderer3d-skinning-layout");
-		wgpu::PipelineLayoutDescriptor layoutDesc{};
-		layoutDesc.bindGroupLayoutCount = 1;
-		layoutDesc.bindGroupLayouts = &SkinLayout;
-		wgpu::ComputePipelineDescriptor desc{};
-		desc.layout = device.CreatePipelineLayout(&layoutDesc);
-		desc.compute.module = module;
-		desc.compute.entryPoint = "skin";
-		desc.label = "renderer3d-skinning";
-		SkinPipeline = device.CreateComputePipeline(&desc); ++g_PipelineCreations;
+		auto create = [&](const char* code, size_t bindings, const char* label, wgpu::BindGroupLayout& layout, wgpu::ComputePipeline& pipeline) {
+			wgpu::ShaderSourceWGSL source{};
+			source.code = code;
+			wgpu::ShaderModuleDescriptor moduleDesc{};
+			moduleDesc.nextInChain = &source;
+			moduleDesc.label = label;
+			const wgpu::ShaderModule module = device.CreateShaderModule(&moduleDesc);
+			if (!WebGPUBackend::ShaderModuleCompiled(module)) return;
+			layout = CreateLayout(device, entries, bindings, label);
+			wgpu::PipelineLayoutDescriptor layoutDesc{};
+			layoutDesc.bindGroupLayoutCount = 1;
+			layoutDesc.bindGroupLayouts = &layout;
+			wgpu::ComputePipelineDescriptor desc{};
+			desc.layout = device.CreatePipelineLayout(&layoutDesc);
+			desc.compute.module = module;
+			desc.compute.entryPoint = "skin";
+			desc.label = label;
+			pipeline = device.CreateComputePipeline(&desc); ++g_PipelineCreations;
+		};
+		create(SkinningCompute::k_Shader, 3, "renderer3d-skinning", SkinLayout, SkinPipeline);
+		if (SkinPipeline && SkinLimits.maxStorageBuffersPerShaderStage >= 4 && SkinLimits.maxUniformBufferBindingSize >= SkinningCompute::k_MorphWeightBytes) {
+			create(SkinningCompute::MorphShader().c_str(), 5, "renderer3d-morph-skinning", MorphLayout, MorphPipeline);
+		}
 		return static_cast<bool>(SkinPipeline);
 	}
 
@@ -550,14 +558,24 @@ namespace Funke {
 		SkinnedEntry& entry, const SkinnedMeshData& data) {
 		if (!EnsureSkinPipeline(device) || !SkinningCompute::FitsLimits(data.BindVertices.size(), entry.Joints.size(),
 			SkinLimits.maxStorageBufferBindingSize, SkinLimits.maxBufferSize, SkinLimits.maxComputeWorkgroupsPerDimension)) return false;
+		const bool morphs = !data.MorphDeltas.empty();
+		if (morphs && (!MorphPipeline || !SkinningCompute::MorphsFitLimits(data, SkinLimits.maxStorageBufferBindingSize, SkinLimits.maxBufferSize))) {
+			if (!MorphFallbackLogged) {
+				MorphFallbackLogged = true;
+				FNK_CORE_WARN_TAG("Renderer3D", "Morph targets run on the CPU: {} deltas do not fit this device's compute limits", data.MorphDeltas.size());
+			}
+			return false;
+		}
 		CustomMeshEntry& model = CustomMeshes[entry.Model];
 		if (!model.SkinSource || model.SkinRevision != entry.Revision) {
 			if (!SkinningCompute::PackVertices(data, SkinSourceUpload)) return false;
 			model.SkinSource = CreateBufferWithData(device, wgpu::BufferUsage::Storage, SkinSourceUpload.data(),
 				SkinSourceUpload.size() * sizeof(SkinningCompute::Vertex), "renderer3d-skinning-source");
+			model.MorphSource = morphs ? CreateBufferWithData(device, wgpu::BufferUsage::Storage, data.MorphDeltas.data(),
+				data.MorphDeltas.size() * sizeof(MorphDelta), "renderer3d-morph-deltas") : nullptr;
 			model.SkinRevision = entry.Revision;
 		}
-		if (!model.SkinSource) return false;
+		if (!model.SkinSource || (morphs && !model.MorphSource)) return false;
 		const uint64_t vertexBytes = data.BindVertices.size() * sizeof(MeshVertex);
 		const uint64_t jointBytes = entry.Joints.size() * sizeof(glm::mat4);
 		if (!entry.StorageOutput) {
@@ -570,21 +588,36 @@ namespace Funke {
 		if (!EnsureBuffer(device, entry.Buffers.Vertices, entry.VertexCapacity, vertexBytes,
 			wgpu::BufferUsage::Vertex | wgpu::BufferUsage::Storage, "renderer3d-skinned-vb")
 			|| !EnsureBuffer(device, entry.JointBuffer, entry.JointCapacity, jointBytes, wgpu::BufferUsage::Storage, "renderer3d-skinning-joints")) return false;
+		if (morphs && !entry.MorphBuffer) {
+			wgpu::BufferDescriptor weights{};
+			weights.usage = wgpu::BufferUsage::Uniform | wgpu::BufferUsage::CopyDst;
+			weights.size = SkinningCompute::k_MorphWeightBytes;
+			weights.label = "renderer3d-morph-weights";
+			entry.MorphBuffer = device.CreateBuffer(&weights);
+			if (!entry.MorphBuffer) return false;
+			entry.SkinGroup = nullptr;
+		}
 		entry.StorageOutput = true;
 		if (!entry.SkinGroup || entry.SkinSource.Get() != model.SkinSource.Get() || oldVertices != entry.Buffers.Vertices.Get()
 			|| oldJoints != entry.JointBuffer.Get() || entry.GroupVertexBytes != vertexBytes || entry.GroupJointBytes != jointBytes) {
-			wgpu::BindGroupEntry bindings[3]{};
+			wgpu::BindGroupEntry bindings[5]{};
 			bindings[0].buffer = model.SkinSource;
 			bindings[0].size = data.BindVertices.size() * sizeof(SkinningCompute::Vertex);
 			bindings[1].buffer = entry.JointBuffer;
 			bindings[1].size = jointBytes;
 			bindings[2].buffer = entry.Buffers.Vertices;
 			bindings[2].size = vertexBytes;
-			for (uint32_t i = 0; i < 3; ++i) bindings[i].binding = i;
+			if (morphs) {
+				bindings[3].buffer = model.MorphSource;
+				bindings[3].size = data.MorphDeltas.size() * sizeof(MorphDelta);
+				bindings[4].buffer = entry.MorphBuffer;
+				bindings[4].size = SkinningCompute::k_MorphWeightBytes;
+			}
+			for (uint32_t i = 0; i < 5; ++i) bindings[i].binding = i;
 			wgpu::BindGroupDescriptor desc{};
-			desc.layout = SkinLayout;
+			desc.layout = morphs ? MorphLayout : SkinLayout;
 			desc.entries = bindings;
-			desc.entryCount = 3;
+			desc.entryCount = morphs ? 5 : 3;
 			desc.label = "renderer3d-skinning";
 			entry.SkinGroup = device.CreateBindGroup(&desc);
 			entry.SkinSource = model.SkinSource;
@@ -595,12 +628,18 @@ namespace Funke {
 		// Palettes belong to entities: queued uploads cannot overwrite another dispatch's pose.
 		device.GetQueue().WriteBuffer(entry.JointBuffer, 0, entry.Joints.data(), jointBytes);
 		FUNKE_PROFILE_VALUE("Renderer3D.JointUploadBytes", float(jointBytes));
+		if (morphs) device.GetQueue().WriteBuffer(entry.MorphBuffer, 0, entry.MorphWeights.data(), entry.MorphWeights.size() * sizeof(float));
 		if (!pass) {
 			wgpu::ComputePassDescriptor desc{};
 			desc.label = "renderer3d-skinning";
 			SkinTrace.emplace(encoder, desc);
 			pass = encoder.BeginComputePass(&desc);
-			pass.SetPipeline(SkinPipeline);
+			pass.SetPipeline(morphs ? MorphPipeline : SkinPipeline);
+			SkinPassMorphs = morphs;
+		}
+		else if (SkinPassMorphs != morphs) {
+			pass.SetPipeline(morphs ? MorphPipeline : SkinPipeline);
+			SkinPassMorphs = morphs;
 		}
 		pass.SetBindGroup(0, entry.SkinGroup);
 		pass.DispatchWorkgroups(static_cast<uint32_t>((data.BindVertices.size() + SkinningCompute::k_WorkgroupSize - 1) / SkinningCompute::k_WorkgroupSize));
@@ -617,7 +656,7 @@ namespace Funke {
 		const SkinnedMeshData& data = *work.Asset->Skin;
 		if (!SkinOnGpu(device, encoder, pass, entry, data)) {
 			FUNKE_PROFILE_SCOPE("Renderer3D.SkinningFallback");
-			SkeletalAnimation::SkinVertices(data, entry.Joints, entry.Vertices);
+			SkeletalAnimation::SkinVertices(data, entry.Joints, entry.Vertices, entry.MorphWeights);
 			const uint64_t bytes = entry.Vertices.size() * sizeof(MeshVertex);
 			const auto oldVertices = entry.Buffers.Vertices.Get();
 			if (bytes == 0 || !EnsureBuffer(device, entry.Buffers.Vertices, entry.VertexCapacity, bytes, wgpu::BufferUsage::Vertex, "renderer3d-skinned-vb")) {

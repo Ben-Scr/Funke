@@ -452,6 +452,31 @@ exportierter Spiele (Host + Client, Dedicated Server + Client, Join nach dem Wec
 Wechsel zurück auf Lobby, Spieler nur in der aktiven Szene): `tests/Funke.Networking.SceneSync/Run-SceneSync.ps1`,
 `packages/Funke.Networking/Tests/Evidence/2026-12-08-scene-sync.json`.
 
+## NET-007 — Relevanzfilter für große Welten
+
+`NetworkSettings.Interest` (Standard null: jeder Client erhält jedes Objekt) nimmt eine serverseitige Policy
+(`NetworkInterest`); mitgeliefert ist `NetworkGridInterest` (Zellen der Größe Reichweite + Hysterese). Vertrag:
+
+- Eigene Objekte, `AlwaysRelevant` und Objekte ohne Transform erreichen ihren Client immer; ein Besitzerwechsel liefert
+  dem neuen Besitzer zuerst das Objekt.
+- Spawn, Despawn, Owner, Transforms, weitergeleitete Besitzerbewegung und Objektnachrichten gehen nur an Clients, die
+  das Objekt haben. Clientnachrichten zu nicht sichtbaren Objekten verwirft der Server.
+- Gespawnte Objekte werden beim Austritt despawnt und beim Eintritt neu gespawnt. Szenenobjekte ruhen und erhalten beim
+  Wiedereintritt Besitzer und vollständigen Transform; ihr Ende (`SceneObjectGone`) erreicht jeden Client.
+- Volle Sendewarteschlange: Eintritte und Austritte warten auf den nächsten Durchlauf, ohne Trennung und ohne Verlust.
+- Szenenwechsel und Late Join beginnen mit leerer Sicht. Das Drahtformat ist unverändert.
+
+Dabei behoben: Die WebSocket-Warteschlange zerlegte Transformpakete seit NET-006 ohne die Szenenepoche und verfälschte
+sie dadurch.
+
+Belege: `InterestTests.cs` (Zellgrenzen, Hysterese, 100 Einheiten je Durchlauf, Teleports, Szenenwechsel, Late Join,
+Besitz, volle Warteschlange; UDP und WebSocket für den Grundfall), Messung gegen Broadcast bei gleicher Welt mit
+`dotnet run -c Release --project tests/Funke.Networking.LoadTests -- interest`
+(`packages/Funke.Networking/Tests/Evidence/2026-12-22-interest.json`: etwa 97 % weniger Daten je Client; die
+Objektschicht braucht dafür mehr Serverzeit, Socketkosten sind nicht enthalten) und ein Zwei-Prozess-Lauf eines
+exportierten Spiels: `tests/Funke.Networking.Interest/Run-Interest.ps1`.
+Internet- und Browserläufe wurden nicht durchgeführt.
+
 ## NET-008 — Vorhersage auf einer Achse
 
 Der unveröffentlichte Paketquellstand von `Funke.Networking` enthält `Source/AxisPrediction.cs`. Pro Spieler

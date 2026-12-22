@@ -8,8 +8,4 @@
 
 ## K4 · Sehr hoch
 
-- <a id="task-net-007"></a>[NET-007 – Interest Management für große Multiplayerwelten ergänzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-net-007)
-- <a id="task-net-008"></a>[NET-008 – Prediction und Reconciliation für einen begrenzten Bewegungstyp umsetzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-net-008)
-- <a id="task-net-009"></a>[NET-009 – Lag Compensation als getrennte serverseitige Erweiterung evaluieren](../../../Github-Docs/Funke_Agenten_Backlog.md#task-net-009)
-- <a id="task-net-010"></a>[NET-010 – Sicheren Transportpfad mit ehrlicher TLS-/UDP-Abgrenzung bereitstellen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-net-010)
 - <a id="task-net-012"></a>[NET-012 – NAT-Punchthrough mit definiertem Fallback prüfen und integrieren](../../../Github-Docs/Funke_Agenten_Backlog.md#task-net-012)

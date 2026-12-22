@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <variant>
 
 namespace Funke {
 
 	class NativeScript;
+	class NativeReloadState;
 
 	// Per-frame managed callbacks a script class may leave un-overridden; mirrors ScriptCallbacks in ScriptInstanceManager.cs.
 	enum ScriptCallback : uint32_t {
@@ -102,6 +104,10 @@ namespace Funke {
 		}
 		void ClearFault() { m_Fault.reset(); m_FaultGeneration = 0; }
 
+		// State of the native instance a rebuild replaced; the new instance takes it after its Start. Survives Unbind.
+		void SetReloadState(std::shared_ptr<NativeReloadState> state) { m_ReloadState = std::move(state); }
+		std::shared_ptr<NativeReloadState> TakeReloadState() { return std::exchange(m_ReloadState, nullptr); }
+
 		uint64_t GetBoltState() const { return m_BoltState; }
 		void SetBoltState(uint64_t value) { m_BoltState = value; }
 
@@ -123,6 +129,7 @@ namespace Funke {
 		NativeScript* m_NativePtr = nullptr;
 		std::shared_ptr<const std::string> m_Fault;
 		uint64_t m_FaultGeneration = 0;
+		std::shared_ptr<NativeReloadState> m_ReloadState;
 	};
 
 } // namespace Funke

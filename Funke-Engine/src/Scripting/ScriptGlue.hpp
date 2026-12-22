@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 84;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 86;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1543,6 +1543,20 @@ namespace Funke {
 		void (*DirectionalLight_SetAngularSize)(uint64_t entityID, float degrees);
 		void (*Input_ConsumeKey)(int keyCode);
 		void (*Input_ConsumeGamepadButton)(int button, int gamepadIndex);
+		// Morph targets in file order; split meshes repeat a name.
+		int (*SkinnedMeshRenderer_GetMorphCount)(uint64_t entityID);
+		int (*SkinnedMeshRenderer_GetMorphName)(uint64_t entityID, int index, char* outBuffer, int capacity);
+		// The drawn weight; returns 0 when the model has no target of that name.
+		int (*SkinnedMeshRenderer_GetMorphWeight)(uint64_t entityID, const char* name, float* outWeight);
+		// Returns 1 when the model has a target of that name (the weight is kept either way).
+		int (*SkinnedMeshRenderer_SetMorphWeight)(uint64_t entityID, const char* name, float weight);
+		// Null name = every target.
+		void (*SkinnedMeshRenderer_ClearMorphWeight)(uint64_t entityID, const char* name);
+		// Per-instance shader values of an entity; name = HashShaderPropertyName, values = 4 floats.
+		void (*MaterialInstance_Set)(uint64_t entityID, uint64_t name, const float* values);
+		int (*MaterialInstance_Get)(uint64_t entityID, uint64_t name, float* outValues);
+		// Name 0 = every value.
+		void (*MaterialInstance_Reset)(uint64_t entityID, uint64_t name);
 
 	};
 

@@ -32,6 +32,7 @@ namespace Funke {
 		// Creates the pipeline inside a validation error scope so a failure is reported once (against the shader's
 		// file) instead of poisoning every frame; nullptr on failure.
 		FUNKE_API wgpu::RenderPipeline CreatePipeline(const wgpu::RenderPipelineDescriptor& descriptor, const CustomShaderProgram& program);
+		void LogPipelineError(const CustomShaderProgram& program, const std::string& error);
 
 		FUNKE_API wgpu::BlendState MakeBlendState(ShaderBlend blend);
 		FUNKE_API wgpu::CullMode ToCullMode(ShaderCull cull);

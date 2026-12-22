@@ -419,6 +419,7 @@ namespace Funke {
 			return entt::null;
 		}
 
+		PrefabReadScope prefabReads;
 		PrefabTemplateCache& cache = PrefabTemplateCache::Get();
 		if (const auto baked = cache.Find(prefabGuid); baked) {
 			if (baked->bakeable) {

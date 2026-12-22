@@ -77,25 +77,72 @@ namespace Funke {
 		// Contacts below the centre of the bottom cap can support the character; higher ones only block it.
 		settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -(center.y - inputs.HalfCylinder));
 		settings.mCharacterPadding = inputs.SkinWidth;
-		// Pushing dynamic bodies is out of scope: they block the character like static geometry.
 		settings.mMass = 0.0f;
-		settings.mMaxStrength = 0.0f;
+		settings.mMaxStrength = 0.0f; // PushStrength, set every step
+		if (controller.HasBody) {
+			settings.mInnerBodyShape = shape;
+			settings.mInnerBodyLayer = Layers::Moving;
+		}
 		settings.mEnhancedInternalEdgeRemoval = true;
 		settings.mPenetrationRecoverySpeed = 1.0f;
 
 		const JPH::RVec3 start = record.Character ? record.Character->GetPosition() : JPH::RVec3(ToJolt(position));
 		const JPH::Vec3 velocity = record.Character ? record.Character->GetLinearVelocity() : JPH::Vec3::sZero();
+		ReleaseCharacter(record, !controller.HasBody);
 		record.Character = new JPH::CharacterVirtual(&settings, start, JPH::Quat::sIdentity(), EntityToUserData(entity), &System);
 		record.Character->SetLinearVelocity(velocity);
 		record.Radius = controller.Radius;
 		record.Height = controller.Height;
 		record.Center = controller.Center;
 		record.SkinWidth = controller.SkinWidth;
+		record.WantsBody = record.HasBody = controller.HasBody;
+		if (const JPH::BodyID body = record.Character->GetInnerBodyID(); !body.IsInvalid()) {
+			Shared->Owners[body.GetIndexAndSequenceNumber()] = { this, entity };
+			record.Layer = 0;
+		}
+		else if (controller.HasBody) {
+			record.HasBody = false;
+			FNK_CORE_WARN_TAG("Physics3D", "Body limit reached; the character controller of entity {} gets no body", static_cast<uint32_t>(entt::to_integral(entity)));
+		}
 		return true;
+	}
+
+	void PhysicsWorld3D::Impl::ReleaseCharacter(CharacterRecord& record, bool notifyExit) {
+		for (uint64_t pair : record.OwnPairs) Shared->OwnPairs.erase(pair);
+		record.OwnPairs.clear();
+		if (!record.Character) return;
+		if (const JPH::BodyID body = record.Character->GetInnerBodyID(); !body.IsInvalid()) {
+			Shared->Owners.erase(body.GetIndexAndSequenceNumber());
+			Shared->ForgetBodyContacts(body, notifyExit);
+		}
+		record.Character = nullptr;
+	}
+
+	void PhysicsWorld3D::Impl::SyncCharacterBody(CharacterRecord& record, uint64_t layer) {
+		if (!record.HasBody) return;
+		const JPH::BodyID body = record.Character->GetInnerBodyID();
+		JPH::BodyInterface& bodies = System.GetBodyInterface();
+		if (record.Layer != layer) {
+			BodyLayers[body.GetIndex()] = record.Layer = layer;
+			bodies.InvalidateContactCache(body);
+		}
+		thread_local std::vector<uint64_t> pairs;
+		pairs.clear();
+		for (JPH::BodyID ignored : CharacterIgnoredBodies) pairs.push_back(SortedPairKey(body, ignored));
+		if (pairs == record.OwnPairs) return;
+		for (uint64_t pair : record.OwnPairs) Shared->OwnPairs.erase(pair);
+		Shared->OwnPairs.insert(pairs.begin(), pairs.end());
+		record.OwnPairs = pairs;
+		bodies.InvalidateContactCache(body);
 	}
 
 	void PhysicsWorld3D::Impl::CollectCharacterIgnoredBodies(const entt::registry& registry, EntityHandle character) {
 		CharacterIgnoredBodies.clear();
+		const auto ignore = [this](const BodyRecord& record) {
+			CharacterIgnoredBodies.push_back(record.Id);
+			if (!record.Sensor.IsInvalid()) CharacterIgnoredBodies.push_back(record.Sensor);
+		};
+		if (const BodyRecord* own = FindRecord(character)) ignore(*own);
 		const auto* hierarchy = registry.try_get<HierarchyComponent>(character);
 		if (!hierarchy || hierarchy->Children.empty()) return;
 		// Colliders below the character (held items, hit boxes) must not block its own capsule.
@@ -106,7 +153,7 @@ namespace Funke {
 				if (!node || !registry.valid(node->Parent)) break;
 				current = node->Parent;
 				if (current == character) {
-					CharacterIgnoredBodies.push_back(record.Id);
+					ignore(record);
 					break;
 				}
 			}
@@ -119,7 +166,12 @@ namespace Funke {
 			const bool keep = registry.valid(it->first)
 				&& registry.all_of<CharacterController3DComponent, Transform3DComponent>(it->first)
 				&& IsEnabled(registry, it->first);
-			it = keep ? std::next(it) : Characters.erase(it);
+			if (keep) {
+				++it;
+				continue;
+			}
+			ReleaseCharacter(it->second, true);
+			it = Characters.erase(it);
 		}
 		if (!(dt > 0.0f)) return;
 
@@ -129,9 +181,10 @@ namespace Funke {
 			const Vec3 worldPosition = transform.GetWorldPosition();
 			CharacterRecord& record = Characters[entity];
 			const bool shapeChanged = !record.Character || !Near(record.Radius, controller.Radius) || !Near(record.Height, controller.Height)
-				|| !Near(record.Center, controller.Center) || !Near(record.SkinWidth, controller.SkinWidth);
+				|| !Near(record.Center, controller.Center) || !Near(record.SkinWidth, controller.SkinWidth) || record.WantsBody != controller.HasBody;
 			const bool created = !record.Character;
 			if (shapeChanged && !BuildCharacter(entity, controller, worldPosition, record)) {
+				ReleaseCharacter(record, true);
 				Characters.erase(entity);
 				continue;
 			}
@@ -147,6 +200,8 @@ namespace Funke {
 			record.Interpolate = controller.Interpolate;
 			JPH::CharacterVirtual& character = *record.Character;
 			character.SetMaxSlopeAngle(glm::radians(std::clamp(std::isfinite(controller.MaxSlope) ? controller.MaxSlope : 45.0f, 0.0f, 89.0f)));
+
+			character.SetMaxStrength(std::isfinite(controller.PushStrength) ? std::max(controller.PushStrength, 0.0f) : 0.0f);
 
 			const float gravityScale = std::isfinite(controller.GravityScale) ? controller.GravityScale : 1.0f;
 			const JPH::Vec3 gravity = System.GetGravity() * gravityScale;
@@ -175,7 +230,9 @@ namespace Funke {
 			update.mWalkStairsStepUp = up * step;
 			update.mStickToFloorStepDown = -up * step;
 			CollectCharacterIgnoredBodies(registry, entity);
-			const CharacterBodyFilter bodyFilter(BodyLayers, LayerSettings.GetCollisionMask(GetEntityPhysicsLayer(registry, entity)), CharacterIgnoredBodies);
+			const uint64_t layer = GetEntityPhysicsLayer(registry, entity);
+			SyncCharacterBody(record, layer);
+			const CharacterBodyFilter bodyFilter(BodyLayers, LayerSettings.GetCollisionMask(layer), CharacterIgnoredBodies);
 			const Vec3 before = FromJolt(JPH::Vec3(character.GetPosition()));
 			character.ExtendedUpdate(dt, gravity, update, {}, {}, bodyFilter, {}, *Runtime.TempAllocator);
 			const Vec3 after = FromJolt(JPH::Vec3(character.GetPosition()));

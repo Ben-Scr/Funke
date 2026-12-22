@@ -1,0 +1,1 @@
+- Funke.Lighting2D (package source): soft shadows through `Light2D.SourceRadius` and `AmbientLight2D.ShadowQuality`, and normal maps for sprites and particles through `LightReceiver2D.NormalMap` and `Light2D.Height`. Scenes that use neither look exactly as before. Scene effects can ask the 2D renderer for world-space normals with `SceneEffect::WantsNormals`.

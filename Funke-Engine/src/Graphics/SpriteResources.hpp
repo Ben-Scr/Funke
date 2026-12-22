@@ -2,6 +2,7 @@
 
 #include "Core/Export.hpp"
 #include "Graphics/Instance44.hpp"
+#include "Graphics/SceneSurface2D.hpp"
 
 #include <webgpu/webgpu_cpp.h>
 
@@ -55,11 +56,13 @@ namespace Funke::WebGPUSpriteResources {
 		wgpu::TextureFormat colorFormat,
 		bool                hasDepth,
 		SpritePipelineMode  mode = SpritePipelineMode::Filled,
-		bool depthTest = false, uint32_t sampleCount = 1, bool surface = false);
+		bool depthTest = false, uint32_t sampleCount = 1,
+		SceneSurface2D::Targets surface = SceneSurface2D::Targets::None);
 
 	// Color states for the surface targets after the scene color (SceneSurface2D): emission blends like `color`,
-	// groups replace or keep. `blend` is the color target's blend (null for opaque).
-	FUNKE_API void MakeSurfaceTargets(const wgpu::BlendState* blend, wgpu::ColorTargetState (&targets)[3]);
+	// groups replace or keep, normals blend by alpha. `blend` is the color target's blend (null for opaque).
+	FUNKE_API void MakeSurfaceTargets(const wgpu::BlendState* blend,
+		wgpu::ColorTargetState (&targets)[SceneSurface2D::k_MaxColorTargets]);
 
 	FUNKE_API void EncodeInstance44(const Instance44& src, SpriteInstance& dst);
 

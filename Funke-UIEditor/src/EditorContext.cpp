@@ -24,6 +24,7 @@
 #include "Core/EngineModules.hpp"
 #include "Core/Time.hpp"
 #include "Core/Window.hpp"
+#include "Editor/AnimationPathWatch.hpp"
 #include "Editor/ApplicationEditorAccess.hpp"
 #include "Graphics/CameraTextures.hpp"
 #include "Graphics/Renderer3D.hpp"
@@ -1402,8 +1403,10 @@ namespace Funke::UIEditor {
 		catch (const std::exception& e) {
 			FNK_CORE_WARN_TAG("UIEditor", "'{}' runs without an undo step: {}", label, e.what());
 		}
+		const AnimationPathWatch animations(*m_EditedScene, before);
 		std::vector<EntityHandle> after = edit();
 		std::erase_if(after, [this](EntityHandle e) { return e == entt::null || !m_EditedScene->IsValid(e) || IsEditorOnly(e); });
+		for (const std::string& problem : animations.Finish(*m_EditedScene, after)) FNK_CORE_WARN_TAG("Animation", "{}: {}", label, problem);
 		// Empty subtree lists can still describe a root reorder. Finish also checks the order.
 		if (!recorder) { MarkSceneChanged(); return false; }
 		try {
@@ -1430,6 +1433,10 @@ namespace Funke::UIEditor {
 		if (m_Playing) return {};
 		++m_HistoryRevision;
 		if (m_UseAssetHistory) {
+			if (m_AssetHistoryBusy) {
+				m_HistoryError = "The last asset change is still being saved for Undo. Try again in a moment.";
+				return {};
+			}
 			try { return redo ? m_AssetHistory.Redo() : m_AssetHistory.Undo(); }
 			catch (const std::exception& e) { m_HistoryError = e.what(); return {}; }
 		}

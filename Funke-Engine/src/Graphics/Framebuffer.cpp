@@ -55,6 +55,7 @@ namespace Funke {
 				case TextureFormat::Depth24Stencil8: return wgpu::TextureFormat::Depth24PlusStencil8;
 				case TextureFormat::RGBA16F:         return wgpu::TextureFormat::RGBA16Float;
 				case TextureFormat::BGRA8:           return wgpu::TextureFormat::BGRA8Unorm;
+				case TextureFormat::RG16F:           return wgpu::TextureFormat::RG16Float;
 			}
 			return wgpu::TextureFormat::RGBA8Unorm;
 		}

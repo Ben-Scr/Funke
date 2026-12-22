@@ -145,6 +145,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				v.AddMember("particleMesh", Value(std::to_string(c.ParticleMesh)));
 			}
 			v.AddMember("maxParticles", Value(static_cast<int64_t>(c.MaxParticles)));
+			if (c.Simulation != ParticleSimulation3D::Cpu) v.AddMember("simulation", Value(static_cast<int>(c.Simulation)));
 			Value bursts = Value::MakeArray();
 			for (const PS::Burst& burst : c.GetBursts()) {
 				Value b = Value::MakeObject();
@@ -194,6 +195,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.StretchSeconds = std::clamp(GetFloatMember(v, "stretchSeconds", d.StretchSeconds), 0.0f, 10.0f);
 			c.SoftFadeDistance = std::max(GetFloatMember(v, "softFadeDistance", d.SoftFadeDistance), 0.0f);
 			c.MaxParticles = static_cast<uint32_t>(std::clamp<uint64_t>(GetUInt64Member(v, "maxParticles", d.MaxParticles), 1, 1000000));
+			c.Simulation = ReadEnum(v, "simulation", d.Simulation, ParticleSimulation3D::Gpu);
 			c.ClearBursts();
 			if (const Value* bursts = GetArrayMember(v, "bursts")) {
 				for (const Value& b : bursts->GetArray()) {
@@ -294,6 +296,9 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				[](const Entity& e) { return static_cast<int32_t>(e.GetComponent<PS>().MaxParticles); },
 				[](Entity& e, int32_t v) { e.GetComponent<PS>().MaxParticles = static_cast<uint32_t>(std::clamp(v, 1, 1000000)); },
 				Properties::Meta::DragSpeed(1.0f)),
+			Properties::Make("Simulation", "Simulation", &PS::Simulation,
+				Properties::Meta::Tooltip("Gpu keeps the particles in GPU buffers: for tens of thousands and more. "
+					"Every setting works in both; devices without compute use the CPU. The particle count is then an estimate.")),
 		};
 		info.serialize = Serialize;
 		info.deserialize = Deserialize;

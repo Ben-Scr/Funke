@@ -240,6 +240,8 @@ namespace Funke::UIEditor {
 		}
 		AssetFileHistory& AssetHistory() { return m_AssetHistory; }
 		void AssetEditRecorded() { m_UseAssetHistory = true; ++m_HistoryRevision; }
+		// While a copy is running, Undo would step back past the edit the user just made.
+		void SetAssetHistoryBusy(bool busy) { if (busy != m_AssetHistoryBusy) { m_AssetHistoryBusy = busy; ++m_HistoryRevision; } }
 		uint64_t GetHistoryRevision() const { return m_HistoryRevision; }
 
 		// Play mode: the scene is snapshot, simulated with its systems
@@ -367,6 +369,7 @@ namespace Funke::UIEditor {
 		std::string HistoryLabel(bool redo) const;
 		std::string m_HistoryError;
 		bool m_UseAssetHistory = false;
+		bool m_AssetHistoryBusy = false;
 		AssetFileHistory m_AssetHistory;
 		UndoStack m_History;
 		struct PlaySession;

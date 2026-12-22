@@ -116,7 +116,7 @@ public class Walker : EntityScript
 
 - `Rigidbody3D`: `BodyType`, `Mass`, `LinearDrag`, `AngularDrag`, `GravityScale`, `ContinuousCollision`, `Constraints`, `LinearVelocity`, `AngularVelocity`, `AddForce(force, ForceMode3D.Force | Impulse | Acceleration | VelocityChange)`, `AddForceAtPosition`, `AddTorque`, `WakeUp`, `Sleep`.
 - Colliders: `BoxCollider3D` (`Size`), `SphereCollider3D`, `CapsuleCollider3D`, `MeshCollider3D` (`Convex` for dynamic bodies); shared `Center`, `IsTrigger`, `Friction`, `Bounciness`.
-- `CharacterController3D`: `Move(velocity)`, `Jump(speed)`, `IsGrounded`, `IsOnSteepGround`, `Velocity`, `GroundNormal`, `MaxSlope`, `StepHeight`. Use it for characters instead of a dynamic body.
+- `CharacterController3D`: `Move(velocity)`, `Jump(speed)`, `IsGrounded`, `IsOnSteepGround`, `Velocity`, `GroundNormal`, `MaxSlope`, `StepHeight`, `HasBody` (raycasts, triggers and other controllers meet it; ignore its entity in its own queries), `PushStrength` (newtons against dynamic bodies). Use it for characters instead of a dynamic body.
 - Queries: `Raycast(origin, direction, out hit, maxDistance)` and overloads with `PhysicsLayer` or `QueryFilter3D`; `SphereCast`, `CapsuleCast`, `BoxCast`; `CheckSphere`, `CheckBox`, `CheckCapsule`; `OverlapSphere/Box/Capsule(…, Span<OverlapHit3D> results)` and the `…All` casts fill a span you supply and return a `QueryResult3D` with `Count` and `Overflowed`.
 - `Collision3D`: `Self`, `Other`, `ContactPoint`, `Normal`, `IsTrigger`.
 

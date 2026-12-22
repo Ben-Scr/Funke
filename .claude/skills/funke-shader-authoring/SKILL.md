@@ -74,8 +74,10 @@ An unknown directive is a warning. `@blend`, `@cull` and `@depthWrite` do not ap
 ## Properties
 
 ```
-// @property <type> <name> [= <default>] [range(<min>, <max>)]
+// @property [instance] <type> <name> [= <default>] [range(<min>, <max>)]
 ```
+
+`instance` (Mesh3D and UI; `float`, vectors, `color`; 4 floats in total per shader) gives every renderer its own value, read as `instance.<name>` and set with `renderer.InstanceValues.SetFloat("fill", 0.4f)`. Use it instead of one material file per object. See `funke-shader-materials`.
 
 | Type | In WGSL | Default syntax |
 |---|---|---|

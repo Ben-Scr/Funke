@@ -3,6 +3,7 @@
 #include "Graphics/Renderer3D.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
+#include "Graphics/Backend/PipelineBatch.hpp"
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/CustomShaderGpu.hpp"
 #include "Graphics/Framebuffer.hpp"
@@ -11,6 +12,7 @@
 #include "Graphics/Lighting3D.hpp"
 #include "Graphics/IdleCacheSweep.hpp"
 #include "Graphics/Renderer3DUniforms.hpp"
+#include "Graphics/Renderer3DGpuParticles.hpp"
 #include "Graphics/Material.hpp"
 #include "Graphics/MeshAsset.hpp"
 #include "Graphics/PostProcessing/PostProcessor.hpp"
@@ -83,9 +85,22 @@ namespace Funke {
 			glm::vec4 Emissive;
 			glm::vec4 Surface;
 			glm::vec4 UvTransform;
+			// `@property instance` values of a custom shader; only pipelines of such shaders read it (location 15).
+			glm::vec4 Custom;
 		};
-		static_assert(sizeof(MeshInstance) == 176);
+		static_assert(sizeof(MeshInstance) == 192);
 		constexpr uint32_t k_InstanceVec4Count = 11;
+
+		// The per-instance attributes of a custom shader's pipeline; returns their count.
+		inline uint32_t FillCustomInstanceAttributes(wgpu::VertexAttribute (&out)[k_InstanceVec4Count + 1], const ShaderDescription& description) {
+			const uint32_t count = k_InstanceVec4Count + (description.InstanceFloats > 0 ? 1 : 0);
+			for (uint32_t i = 0; i < count; ++i) {
+				out[i].format = wgpu::VertexFormat::Float32x4;
+				out[i].offset = static_cast<uint64_t>(i) * 16u;
+				out[i].shaderLocation = i < k_InstanceVec4Count ? 3u + i : k_MeshInstanceValuesLocation;
+			}
+			return count;
+		}
 
 		struct ParticleFrameUniforms {
 			glm::mat4 ViewProjection;
@@ -124,6 +139,9 @@ namespace Funke {
 			wgpu::Buffer Indices;
 			uint32_t IndexCount = 0;
 			uint32_t VertexCount = 0;
+			bool Lit = false;
+			// Set for a GPU-simulated system; Count is then only an estimate for the statistics.
+			GpuParticles::Draw Gpu{};
 		};
 
 		// Mesh pipeline variants beyond opaque/transparent and culling.
@@ -503,6 +521,7 @@ namespace Funke {
 		std::vector<OpaqueBatch> CollectOpaqueBatches(size_t opaqueEnd) const;
 		// The view-depth/normal draws of batches; viewGroup holds the matrices of standard materials. probeFaces keeps back
 		// faces of single-sided materials and writes their depth negative.
+		wgpu::RenderPipeline GetCustomPrepassPipeline(wgpu::Device device, const CustomShaderProgram& program, bool probeFaces);
 		void CollectPrepassDraws(wgpu::Device device, const std::vector<OpaqueBatch>& batches, const wgpu::BindGroup& frameGroup,
 			const wgpu::BindGroup& viewGroup, bool probeFaces, std::vector<BundleDraw>& out);
 
@@ -771,6 +790,8 @@ namespace Funke {
 		struct CustomMeshEntry {
 			MeshBuffers Buffers;
 			wgpu::Buffer SkinSource;
+			// The model's morph deltas; null without targets. Replaced together with SkinSource.
+			wgpu::Buffer MorphSource;
 			uint32_t SkinRevision = 0;
 			uint32_t Revision = 0;
 			uint32_t WireRevision = 0;
@@ -796,12 +817,14 @@ namespace Funke {
 			MeshBuffers Buffers;
 			uint64_t VertexCapacity = 0;
 			wgpu::Buffer JointBuffer;
+			wgpu::Buffer MorphBuffer;
 			wgpu::Buffer SkinSource;
 			wgpu::BindGroup SkinGroup;
 			uint64_t JointCapacity = 0;
 			uint64_t GroupVertexBytes = 0;
 			uint64_t GroupJointBytes = 0;
 			std::vector<glm::mat4> Joints;
+			std::vector<float> MorphWeights;
 			std::vector<MeshVertex> Vertices;
 			SkeletalPoseRequest Pose;
 			uint64_t Model = 0;
@@ -873,6 +896,7 @@ namespace Funke {
 		wgpu::Buffer GridInstanceBuffer;
 		uint64_t GridInstanceCapacity = 0;
 		wgpu::ShaderModule ParticleModule;
+		std::shared_ptr<Renderer3DDetail::GpuParticles> ParticleCompute;
 
 		wgpu::BindGroupLayout FrameLayout;
 		wgpu::BindGroupLayout MaterialLayout;
@@ -991,6 +1015,12 @@ namespace Funke {
 		std::vector<SkinningCompute::Vertex> SkinSourceUpload;
 		wgpu::BindGroupLayout SkinLayout;
 		wgpu::ComputePipeline SkinPipeline;
+		// Skinning plus morph targets; null on devices without a fourth storage buffer per stage.
+		wgpu::BindGroupLayout MorphLayout;
+		wgpu::ComputePipeline MorphPipeline;
+		// Which of the two the open skinning pass has bound.
+		bool SkinPassMorphs = false;
+		bool MorphFallbackLogged = false;
 		wgpu::Limits SkinLimits{};
 		bool SkinPipelineAttempted = false;
 		bool SkinDispatchLogged = false;
@@ -1031,6 +1061,7 @@ namespace Funke {
 			glm::vec4 Emissive{ 0.0f };
 			glm::vec4 Surface{ 0.0f };
 			glm::vec4 UvTransform{ 1.0f, 1.0f, 0.0f, 0.0f };
+			glm::vec4 InstanceValues{ 0.0f };
 			uint32_t TextureSlot = 0;
 			Renderer3DDetail::MeshPass Pass = Renderer3DDetail::MeshPass::Standard;
 			uint32_t Custom = 0;
@@ -1117,6 +1148,13 @@ namespace Funke {
 		void UpdateSkinnedVertices(wgpu::Device device, wgpu::CommandEncoder encoder, wgpu::ComputePassEncoder& pass, const SkinnedWork& work);
 		TextureHandle ResolveMaterialTexture(uint64_t textureGuid);
 
+		// While set, the mesh and custom shader pipeline getters below start a missing pipeline in it and return null;
+		// once it finished they return the pipeline.
+		PipelineBatch* Batch = nullptr;
+		wgpu::RenderPipeline CreateCustomPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& cache, uint64_t key,
+			const wgpu::RenderPipelineDescriptor& desc, const CustomShaderProgram& program);
+		// Creates the pipelines this frame's materials miss together, so a cold shader cache compiles them in parallel.
+		void PrepareFramePipelines(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool prepass);
 		wgpu::RenderPipeline GetMeshPipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool transparent, bool doubleSided = false,
 			Renderer3DDetail::MeshPass meshPass = Renderer3DDetail::MeshPass::Standard);
 		wgpu::RenderPipeline GetWirePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount);

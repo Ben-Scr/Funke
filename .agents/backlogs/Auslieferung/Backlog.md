@@ -5,7 +5,6 @@
 ## K2 · Mittel
 
 - <a id="task-qal-031"></a>[QAL-031 – Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-031)
-- <a id="task-qal-035"></a>[QAL-035 – Lange Runtime-Bauphase beim Export erklären und den Fortschritt nicht zurückspringen lassen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-035)
 
 ## K3 · Hoch
 

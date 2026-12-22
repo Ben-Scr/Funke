@@ -1,0 +1,1 @@
+- `funke validate`, scene loads and prefab saves read each prefab once per operation instead of again for every reference to it. Validating a project with many nested prefabs takes about 1.0 s instead of 3.9 s, a small one 0.3 s instead of 0.5 s.

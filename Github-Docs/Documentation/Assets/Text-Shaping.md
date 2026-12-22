@@ -101,4 +101,8 @@ With `Funke.TextShaping` on, glyphs from fonts with color tables (COLR v0 layers
 
 Characters that neither the text's font nor the project's [font fallbacks](Font-Fallbacks.md) contain come from the system emoji font as a last resort: Segoe UI Emoji on Windows and Noto Color Emoji on Android. It is read from the device and not shipped with the game, and it does not change line height. On the Web the browser draws these characters with the visitor's own system fonts (color emoji included), one whole grapheme at a time, so ZWJ sequences and flags stay one picture; nothing extra is downloaded, and how they look depends on the visitor's system. Other platforms have no system fallback; add a COLR emoji font, such as Noto Color Emoji (SIL Open Font License), to the font fallbacks there or to make emoji look the same everywhere.
 
+Segoe UI Emoji has no country flags, so Windows shows a flag's two letters (`DE`); add a font with flags to the fallbacks if you need them.
+
+Emoji are rasterized per font and pixel size and stay sharp at every size. They need four bytes per pixel instead of one. Each font and size may use 16 MB for glyphs added at run time; after that further new characters are treated as missing and a warning is logged. Large emoji fill it fastest, so prefer a few sizes when a text shows many different ones.
+
 Text tint does not recolor emoji. Outlines and shadows of a text are drawn around an emoji's shape in the effect color.

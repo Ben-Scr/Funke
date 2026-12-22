@@ -5,6 +5,7 @@
 #include "Scene/SceneExtensions.hpp"
 #include "Scene/SceneDefinition.hpp"
 #include "Scripting/ScriptEngine.hpp"
+#include "Scripting/ScriptSystem.hpp"
 #include "Core/Application.hpp"
 #include "Core/Exceptions.hpp"
 #include "Events/SceneEvents.hpp"
@@ -13,6 +14,10 @@
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Graphics/MeshAsset.hpp"
+#endif
+#if FUNKE_WITH_RENDER
+#include "Graphics/Material.hpp"
+#include "Graphics/TextureManager.hpp"
 #endif
 #include "Serialization/Json.hpp"
 #include "Serialization/SceneSerializer.hpp"
@@ -43,6 +48,22 @@ namespace Funke {
 				if (renderer.Model) guids.push_back(renderer.Model);
 			}
 			MeshLibrary::Preload(guids);
+#else
+			(void)scene;
+#endif
+		}
+
+		// The scene file names materials, not their textures, so those used to decode one by one inside the first frame.
+		void PreloadMaterialTextures(Scene& scene) {
+#if FUNKE_WITH_RENDER
+			if (!TextureManager::IsInitialized()) return;
+			std::vector<uint64_t> guids;
+			MaterialLibrary::CollectTextureReferences(scene, [&](uint64_t guid) { guids.push_back(guid); }, true);
+			// A single texture gains nothing from a worker.
+			if (guids.size() < 2 || TextureManager::PrefetchByUUID(guids) == 0) return;
+			ScopeExit clear([]() { TextureManager::ClearPrefetched(); });
+			// Sampler as Renderer3D asks for it; a texture's own import settings win over it.
+			for (const uint64_t guid : guids) TextureManager::LoadTextureByUUID(guid, Filter::Bilinear, Wrap::Repeat, Wrap::Repeat);
 #else
 			(void)scene;
 #endif
@@ -219,6 +240,7 @@ namespace Funke {
 		}
 
 		PreloadMeshes(*newScene);
+		PreloadMaterialTextures(*newScene);
 
 		const bool shouldActivate = !suspendLifecycle && (makeActive || !m_ActiveScene || !additive);
 		if (shouldActivate) {
@@ -317,6 +339,7 @@ namespace Funke {
 
 		if (!additive) {
 			UnloadAllScenesInternal(false, false, newScene.get());
+			if (!suspendLifecycle) ScriptSystem::AwakeDeferredScripts(*newScene);
 		}
 
 		if (!suspendLifecycle) {
@@ -386,6 +409,12 @@ namespace Funke {
 		auto originalIt = std::find(m_LoadedScenes.begin(), m_LoadedScenes.end(), scene);
 		if (originalIt != m_LoadedScenes.end()) {
 			ReleaseScene(originalIt, emitNotifications);
+			if (const auto newScene = result.LoadedScene.lock()) {
+				// OnAwake may not load another scene, as in a first load.
+				m_LoadInProgress = true;
+				ScopeExit loadGuard([this]() { m_LoadInProgress = false; });
+				ScriptSystem::AwakeDeferredScripts(*newScene);
+			}
 		}
 		return result;
 	}

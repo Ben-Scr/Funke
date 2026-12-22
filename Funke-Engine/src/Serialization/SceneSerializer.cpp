@@ -1311,6 +1311,7 @@ namespace Funke {
 
 	Json::Value SceneSerializer::SerializeScene(Scene& scene) {
 		Detail::RequireSerializableModules(scene);
+		PrefabReadScope prefabReads;
 		Value root = Value::MakeObject();
 		root.AddMember("version", Value(SceneSerializerInternal::k_SceneFormatVersion));
 		root.AddMember("name", Value(scene.GetName()));

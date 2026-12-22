@@ -5,6 +5,9 @@
 #include "Graphics/ComputeShader.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/Material.hpp"
+#include "Components/Graphics/MaterialInstanceValuesComponent.hpp"
+#include "Scene/Scene.hpp"
+#include "Scripting/ScriptEntityReference.hpp"
 
 #include <string>
 #include <cmath>
@@ -157,6 +160,36 @@ namespace Funke {
 			}
 			return MaterialLibrary::SetProperty(guid, name, value) ? 1 : 0;
 		}
+
+		// These touch only the entity; the shared material keeps its values.
+		void Funke_MaterialInstance_Set(uint64_t entityID, uint64_t name, const float* values) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			if (!values || name == 0 || !ResolveEntityReference(entityID, scene, handle) || !scene->IsValid(handle)) return;
+			for (int i = 0; i < 4; ++i) if (!std::isfinite(values[i])) return;
+			scene->GetRegistry().get_or_emplace<MaterialInstanceValuesComponent>(handle).Set(name, glm::vec4(values[0], values[1], values[2], values[3]));
+		}
+
+		int Funke_MaterialInstance_Get(uint64_t entityID, uint64_t name, float* outValues) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			if (!outValues || !ResolveEntityReference(entityID, scene, handle) || !scene->IsValid(handle)) return 0;
+			const auto* values = scene->GetRegistry().try_get<MaterialInstanceValuesComponent>(handle);
+			const auto* entry = values ? values->Find(name) : nullptr;
+			if (!entry) return 0;
+			for (int i = 0; i < 4; ++i) outValues[i] = entry->Value[i];
+			return 1;
+		}
+
+		void Funke_MaterialInstance_Reset(uint64_t entityID, uint64_t name) {
+			Scene* scene = nullptr;
+			EntityHandle handle = entt::null;
+			if (!ResolveEntityReference(entityID, scene, handle) || !scene->IsValid(handle)) return;
+			if (auto* values = scene->GetRegistry().try_get<MaterialInstanceValuesComponent>(handle)) {
+				if (name == 0) values->Entries.clear();
+				else values->Reset(name);
+			}
+		}
 	}
 
 	void PopulateMaterialBindings(NativeBindings& b) {
@@ -164,6 +197,9 @@ namespace Funke {
 		b.Material_SetShader = FNK_GUARDED_BINDING(Funke_Material_SetShader);
 		b.Material_GetProperty = FNK_GUARDED_BINDING(Funke_Material_GetProperty);
 		b.Material_SetProperty = FNK_GUARDED_BINDING(Funke_Material_SetProperty);
+		b.MaterialInstance_Set = FNK_GUARDED_BINDING(Funke_MaterialInstance_Set);
+		b.MaterialInstance_Get = FNK_GUARDED_BINDING(Funke_MaterialInstance_Get);
+		b.MaterialInstance_Reset = FNK_GUARDED_BINDING(Funke_MaterialInstance_Reset);
 	}
 
 }

@@ -23,6 +23,11 @@ namespace Funke {
 		float GravityScale = 1.0f;
 		// Renders between the last two fixed steps, like Rigidbody 3D Interpolate.
 		bool Interpolate = true;
+		// A solid capsule in the physics world: queries, triggers, dynamic bodies and other controllers meet it. Off, only
+		// the controller itself notices what it touches.
+		bool HasBody = false;
+		// Largest force in newtons it pushes dynamic bodies with; 0 = they block it like walls.
+		float PushStrength = 0.0f;
 
 		// Runtime state, not serialized. Move/Jump write the inputs; the physics step writes the rest.
 		Vec3 MoveVelocity{ 0.0f };

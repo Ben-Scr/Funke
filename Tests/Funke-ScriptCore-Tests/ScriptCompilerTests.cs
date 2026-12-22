@@ -176,6 +176,24 @@ namespace Funke.Tests
             Assert.DoesNotContain("FNK", clean.Diagnostics ?? "");
         }
 
+        [Fact]
+        public void AFailedCompileKeepsNoAnalyzerFindings()
+        {
+            string? analyzer = FindFunkeAnalyzer();
+            Assert.True(analyzer != null, "Funke-ScriptCore.Analyzers.dll was not built next to Funke-ScriptCore.dll");
+            CreateProject(extraItems: $"<Reference Include=\"Funke-ScriptCore\"><HintPath>{typeof(Entity).Assembly.Location}</HintPath></Reference>"
+                + $"<Analyzer Include=\"{analyzer}\" />");
+            // Mover's base type does not resolve until Base.cs is fixed, so its finding only exists afterwards.
+            WriteScript("Mover.cs", "public class Mover : Base\n{\n    void Update() { }\n}");
+            WriteScript("Base.cs", "public class Base : Funke.EntityScrip { }");
+            AssertStatus("failed", Compile());
+
+            WriteScript("Base.cs", "public class Base : Funke.EntityScript { }");
+            var warned = Compile(changedPaths: new[] { Path.Combine(m_Root, "Assets", "Base.cs") });
+            AssertStatus("compiled", warned);
+            Assert.Contains("Mover.cs(3,10): warning FNK1001", warned.Diagnostics);
+        }
+
         // The analyzer is built into ScriptCore's own output folder, not copied to this test's output.
         static string? FindFunkeAnalyzer()
         {
@@ -259,7 +277,7 @@ namespace Funke.Tests
         }
 
         [Fact]
-        public void AddedScriptTriggersReevaluation()
+        public void AddedScriptIsAdoptedWithoutReevaluation()
         {
             CreateProject();
             WriteScript("A.cs", "public class A { }");
@@ -268,8 +286,79 @@ namespace Funke.Tests
             WriteScript(Path.Combine("Sub", "B.cs"), "public class B { }");
             var result = Compile();
             AssertStatus("compiled", result);
-            Assert.True(result.Evaluated);
+            Assert.False(result.Evaluated);
             Assert.Contains("B", ReadTypeNames());
+
+            // The template compiles Assets only; a file beside it stays out.
+            File.WriteAllText(Path.Combine(m_Root, "Outside.cs"), "public class Outside { }");
+            AssertStatus("compiled", Compile());
+            Assert.DoesNotContain("Outside", ReadTypeNames());
+        }
+
+        [Fact]
+        public void CustomCompileItemsStillReevaluateForAnAddedScript()
+        {
+            CreateProject(extraItems: "<Compile Remove=\"Assets\\Skip\\**\" />");
+            WriteScript("A.cs", "public class A { }");
+            AssertStatus("compiled", Compile());
+
+            WriteScript(Path.Combine("Skip", "B.cs"), "public class B { }");
+            var result = Compile();
+            AssertStatus("compiled", result);
+            Assert.True(result.Evaluated);
+            Assert.DoesNotContain("B", ReadTypeNames());
+        }
+
+        [Fact]
+        public void NewSessionReusesTheEvaluationUntilTheProjectChanges()
+        {
+            string library = Path.Combine(m_Root, "Packages", "Lib", "Lib.dll");
+            BuildLibrary(library);
+            Directory.Delete(Path.Combine(m_Root, "LibSource"), recursive: true);
+            CreateProject(extraItems: $"<Reference Include=\"Lib\"><HintPath>{library}</HintPath><Private>true</Private></Reference>");
+            WriteScript("A.cs", "public class A { public object Value = new Lib.Thing(); }");
+            WriteScript("Old.cs", "public class Old { }");
+            Response NewSession(string? property = null)
+            {
+                typeof(CompilerHost).GetMethod("ForgetProjects", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null);
+                return Compile(property);
+            }
+            AssertStatus("compiled", Compile());
+
+            // Scripts edited, added and removed while no editor was open.
+            WriteScript("A.cs", "public class Edited { public object Value = new Lib.Thing(); }");
+            WriteScript("New.cs", "public class New { }");
+            File.Delete(Path.Combine(m_Root, "Assets", "Old.cs"));
+            var reused = NewSession();
+            AssertStatus("compiled", reused);
+            Assert.False(reused.Evaluated);
+            Assert.Contains("Edited", ReadTypeNames());
+            Assert.Contains("New", ReadTypeNames());
+            Assert.DoesNotContain("Old", ReadTypeNames());
+
+            // Other build settings, an inherited props file, a new package assembly and an edited project each miss.
+            Assert.True(NewSession("-p:DefineConstants=OTHER").Evaluated);
+            Assert.True(NewSession().Evaluated);
+            Assert.False(NewSession().Evaluated);
+            File.WriteAllText(Path.Combine(m_Root, "Directory.Build.props"), "<Project><PropertyGroup><LangVersion>latest</LangVersion></PropertyGroup></Project>");
+            Assert.True(NewSession().Evaluated);
+            Assert.False(NewSession().Evaluated);
+            File.Copy(library, Path.Combine(m_Root, "Packages", "Lib", "Second.dll"));
+            Assert.True(NewSession().Evaluated);
+            CreateProject(extraProperties: "<NoWarn>CS0169</NoWarn>", extraItems: $"<Reference Include=\"Lib\"><HintPath>{library}</HintPath><Private>true</Private></Reference>");
+            Assert.True(NewSession().Evaluated);
+            Assert.False(NewSession().Evaluated);
+
+            // A broken entry is ignored, and an error is only reported after a fresh evaluation confirmed it.
+            string cache = Directory.GetFiles(Path.Combine(m_Root, "obj"), "*.funke-evaluation.json").Single();
+            File.WriteAllText(cache, "{ broken");
+            var rebuilt = NewSession();
+            AssertStatus("compiled", rebuilt);
+            Assert.True(rebuilt.Evaluated);
+            WriteScript("New.cs", "public class New { int x = 1 }");
+            var failed = NewSession();
+            AssertStatus("failed", failed);
+            Assert.True(failed.Evaluated);
         }
 
         [Fact]
@@ -314,12 +403,12 @@ namespace Funke.Tests
             string added = Path.Combine(m_Root, "Assets", "B.cs");
             var addition = Compile(changedPaths: new[] { added });
             AssertStatus("compiled", addition);
-            Assert.True(addition.Evaluated);
+            Assert.False(addition.Evaluated);
             Assert.Contains("Added", ReadTypeNames());
             File.Delete(source);
             var removal = Compile(changedPaths: new[] { source });
             AssertStatus("compiled", removal);
-            Assert.True(removal.Evaluated);
+            Assert.False(removal.Evaluated);
             Assert.DoesNotContain("BBB", ReadTypeNames());
         }
 

@@ -150,6 +150,7 @@
     <Compile Include="Source\Funke\Graphics\Font.cs" />
     <Compile Include="Source\Funke\Graphics\Gizmo.cs" />
     <Compile Include="Source\Funke\Graphics\Material.cs" />
+    <Compile Include="Source\Funke\Graphics\MaterialInstanceValues.cs" />
     <Compile Include="Source\Funke\Graphics\Mesh.cs" />
     <Compile Include="Source\Funke\Graphics\Mesh2D.cs" />
     <Compile Include="Source\Funke\Graphics\Png.cs" />

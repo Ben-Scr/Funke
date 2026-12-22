@@ -76,6 +76,7 @@ This lets you move, swap or disable the flame without touching the stick or the 
 | Color | `color {r,g,b,a}` white, `useRandomColors` false, `colorOverLifetimeEnabled` + `colorOverLifetimeColorKeys [{t,r,g,b}]` + `colorOverLifetimeAlphaKeys [{t,a}]` (multiplies `color`; a white gradient changes nothing) |
 | Rendering | `blendMode` 0 (Alpha=0, Additive=1), `texture` "<GUID>" (omitted = soft dots), `lit` false (scene lights, no shadows), `softFadeDistance` 0 (world units; fades where particles meet opaque geometry) |
 | Render mode | `renderMode` 0 (Billboard=0, StretchedBillboard=1, Mesh=2), `stretchSeconds` 0.1 (streak length = velocity × seconds), `particleMesh` "<mesh GUID>". The loader reads these three only together with `"renderVersion": 1`; without it they are ignored |
+| GPU simulation | `simulation` 0 (Cpu=0, Gpu=1): same settings and look, for tens of thousands of particles and more; falls back to the CPU when the device can't |
 
 ## Settings: ParticleSystem2D (key, default as the loader reads it)
 
@@ -156,6 +157,7 @@ public class Gun : EntityScript
 
 - `maxParticles` is a hard cap. Size it to `emitOverTime × lifetime` plus bursts. The default 1000 is generous for a torch (about 110 alive) and too small for screen-wide rain at high rates.
 - One system's simulation is split across worker threads only from about 8k particles (3D without over-lifetime curves: 32k), so many small systems each run single-threaded. Weather belongs in one wide emitter, not a grid of emitters.
+- From tens of thousands of particles in one 3D system use `"simulation": 1` / `Simulation = ParticleSimulation3D.Gpu`: the main thread cost stays near zero (100k particles 3.7 ms → 0.04 ms on a desktop GPU). `ParticleCount` is then an estimate when `lifetimeVariation` > 0. Leave small effects on the CPU.
 - Large, overlapping Alpha particles (smoke, fog) cost fill rate, especially on phones. Prefer fewer, bigger particles with low alpha.
 - `lit` and `softFadeDistance` cost extra per pixel. Use them on smoke and dust, not on sparks.
 

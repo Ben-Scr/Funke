@@ -126,6 +126,9 @@ public class RectTransform : Component
 
 public class Image : Component
 {
+    /// <summary>This renderer's own values for the shader's <c>@property instance</c> declarations.</summary>
+    public MaterialInstanceValues InstanceValues => new(RequireComponent<Image>());
+
     public Vector4 Color
     {
         get

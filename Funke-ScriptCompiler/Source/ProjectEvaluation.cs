@@ -11,6 +11,10 @@ sealed class ProjectEvaluation
     public const string ProjectFilesChanged = "project files changed";
     public const string SourcesAddedOrRemoved = "source files added or removed";
 
+    // Exactly as FunkeProjectScaffold.cpp writes them.
+    const string k_TemplateGlob = "<Compile Include=\"Assets\\**\\*.cs\" />";
+    const string k_TemplateNoDefaultItems = "<EnableDefaultCompileItems>false</EnableDefaultCompileItems>";
+
     static readonly string[] s_SkippedDirectories = ["bin", "bin-int", "obj", "build", "builds", "out", ".git", ".vs", ".idea", ".funke", "node_modules"];
 
     public required string ProjectDirectory { get; init; }
@@ -146,15 +150,22 @@ sealed class ProjectEvaluation
     }
 
     // Adopts .cs files added or removed since the evaluation without running MSBuild again (that took 3-6 s).
-    // Only for the default glob: every discovered file was a csc source and no project file mentions Compile items.
+    // Only for the SDK's default glob or the Assets glob of Funke's project template: every discovered file was a
+    // csc source and no project file mentions other Compile items.
     public ProjectEvaluation? WithCurrentSourceFiles()
     {
+        bool assetsOnly = false;
         foreach (string projectFile in ProjectFiles.Keys)
         {
             string text;
             try { text = File.ReadAllText(projectFile); }
             catch (IOException) { return null; }
             catch (UnauthorizedAccessException) { return null; }
+            if (text.Contains(k_TemplateGlob, StringComparison.Ordinal) && text.Contains(k_TemplateNoDefaultItems, StringComparison.Ordinal))
+            {
+                assetsOnly = true;
+                text = text.Replace(k_TemplateGlob, "").Replace(k_TemplateNoDefaultItems, "");
+            }
             if (text.Contains("<Compile", StringComparison.OrdinalIgnoreCase)
                 || text.Contains("EnableDefaultCompileItems", StringComparison.OrdinalIgnoreCase)
                 || text.Contains("DefaultItemExcludes", StringComparison.OrdinalIgnoreCase))
@@ -165,11 +176,14 @@ sealed class ProjectEvaluation
         static bool IsOption(string argument) => argument.StartsWith('/') || argument.StartsWith('-');
         string SourcePath(string argument) => Path.GetFullPath(argument.Trim('"'), ProjectDirectory);
         var evaluatedSources = new HashSet<string>(CscArguments.Where(a => !IsOption(a)).Select(SourcePath), comparer);
-        if (!SourceFiles.All(evaluatedSources.Contains)) return null;
+        string assets = Path.Combine(ProjectDirectory, "Assets") + Path.DirectorySeparatorChar;
+        bool IsCompiled(string file) => !assetsOnly || file.StartsWith(assets, comparer == StringComparer.Ordinal
+            ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        if (!SourceFiles.Where(IsCompiled).All(evaluatedSources.Contains)) return null;
 
         var current = DiscoverSourceFiles(ProjectDirectory);
         var arguments = CscArguments.Where(a => IsOption(a) || !SourceFiles.Contains(SourcePath(a)) || current.Contains(SourcePath(a))).ToList();
-        foreach (string added in current.Where(f => !SourceFiles.Contains(f)).OrderBy(f => f, comparer))
+        foreach (string added in current.Where(f => IsCompiled(f) && !SourceFiles.Contains(f)).OrderBy(f => f, comparer))
             arguments.Add(added.Contains(' ') ? '"' + added + '"' : added);
 
         return new ProjectEvaluation

@@ -1,0 +1,1 @@
+- The editor warns as soon as renaming, moving or deleting an entity breaks an animation path, and both the editor and `funke validate` warn when several siblings share the name an animation uses. Existing clips load unchanged.

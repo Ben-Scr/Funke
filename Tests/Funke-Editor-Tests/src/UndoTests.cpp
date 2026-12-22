@@ -2,6 +2,8 @@
 // depth cap / merge, and TransformEditCommand restore-by-persistent-id. No ImGui
 // or GPU — the gizmo wiring that feeds these is exercised manually.
 
+#include <chrono>
+#include <cstdlib>
 #include <doctest/doctest.h>
 
 #include "Undo/UndoStack.hpp"
@@ -1104,3 +1106,84 @@ TEST_CASE("Asset history rejects Windows directory links above missing assets") 
 	CHECK_THROWS(f.History.Begin({ Path::ToUtf8(link / "new.png") }, "Create asset"));
 }
 #endif
+
+TEST_CASE("Asset history: canceled or oversized copies leave no step and no files behind") {
+	AssetHistoryFixture f;
+	const auto folder = f.Assets / "Imported";
+	for (int i = 0; i < 12; ++i) f.Create(folder / (std::to_string(i) + ".txt"), std::string(200 * 1024, char('a' + i)));
+	const auto stored = [&] {
+		size_t files = 0;
+		std::error_code error;
+		for (const auto& entry : std::filesystem::recursive_directory_iterator(f.Root / ".funke", error)) files += entry.is_regular_file();
+		return files;
+	};
+	AssetFileHistory::Progress progress;
+	SUBCASE("canceled") {
+		progress.Cancel = true;
+		CHECK(HistoryFailure([&] { f.History.PrepareCreated({ Path::ToUtf8(folder) }, "Import Assets", &progress); return std::string(); }) == "canceled");
+		CHECK(stored() == 0);
+	}
+	SUBCASE("larger than the budget") {
+		f.History.SetBudget(1 << 20);
+		CHECK(HistoryFailure([&] { f.History.RecordCreated({ Path::ToUtf8(folder) }, "Import Assets"); return std::string(); }).find("more than the 1 MB") != std::string::npos);
+		CHECK(stored() == 0);
+	}
+	CHECK_FALSE(f.History.CanUndo());
+	// Nothing was lost: the same files can still be recorded.
+	f.History.SetBudget(AssetFileHistory::k_DefaultBudget);
+	AssetFileHistory::Progress complete;
+	f.History.Publish(f.History.PrepareCreated({ Path::ToUtf8(folder) }, "Import Assets", &complete));
+	CHECK(complete.Done == complete.Total);
+	CHECK(complete.Fraction() == 1.f);
+	REQUIRE(f.History.Undo() == "Import Assets");
+	CHECK_FALSE(std::filesystem::exists(folder));
+	REQUIRE(f.History.Redo() == "Import Assets");
+	CHECK(File::ReadAllText(Path::ToUtf8(folder / "3.txt")) == std::string(200 * 1024, 'd'));
+}
+
+TEST_CASE("Asset history: the byte budget drops the oldest steps with a notice") {
+	AssetHistoryFixture f;
+	f.History.SetBudget(1 << 20);
+	for (int i = 0; i < 4; ++i) {
+		const auto path = f.Assets / ("big" + std::to_string(i) + ".txt");
+		f.Create(path, std::string(400 * 1024, 'x'));
+		f.History.RecordCreated({ Path::ToUtf8(path) }, "Create " + std::to_string(i));
+		const auto notice = f.History.TakeNotice();
+		CHECK(notice.empty() == (i < 2));
+		CHECK(f.History.GetUsedBytes() <= (1 << 20));
+	}
+	CHECK(f.History.Undo() == "Create 3");
+	CHECK(f.History.Undo() == "Create 2");
+	CHECK_FALSE(f.History.CanUndo());
+	CHECK(std::filesystem::exists(f.Assets / "big1.txt"));
+	// Undone steps still hold their copies.
+	CHECK(f.History.GetUsedBytes() > (700 * 1024));
+}
+
+// Opt-in: FUNKE_TEST_ASSET_HISTORY_MB=1024 measures what recording, undoing and redoing a large import costs.
+TEST_CASE("Asset history: cost of a large import" * doctest::skip(std::getenv("FUNKE_TEST_ASSET_HISTORY_MB") == nullptr)) {
+	const char* size = std::getenv("FUNKE_TEST_ASSET_HISTORY_MB");
+	const size_t files = std::max(1, size ? std::atoi(size) : 1) * size_t(4);
+	AssetHistoryFixture f;
+	const auto folder = f.Assets / "Imported";
+	std::string bytes(256 * 1024, '\0');
+	uint32_t state = 1;
+	for (size_t i = 0; i < files; ++i) {
+		for (size_t k = 0; k < bytes.size(); k += 64) bytes[k] = char(state = state * 1664525u + 1013904223u);
+		const auto path = folder / std::to_string(i % 32) / (std::to_string(i) + ".bin");
+		std::filesystem::create_directories(path.parent_path());
+		REQUIRE(File::WriteAllText(Path::ToUtf8(path), bytes));
+		REQUIRE(AssetRegistry::ImportAssetPathIncremental(Path::ToUtf8(path)) != 0);
+	}
+	const auto time = [](const std::string& name, auto&& action) {
+		const auto start = std::chrono::steady_clock::now();
+		action();
+		const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+		MESSAGE(name << ": " << elapsed.count() << " ms");
+	};
+	time("record", [&] { f.History.RecordCreated({ Path::ToUtf8(folder) }, "Import Assets"); });
+	time("undo", [&] { CHECK(f.History.Undo() == "Import Assets"); });
+	CHECK_FALSE(std::filesystem::exists(folder));
+	time("redo", [&] { CHECK(f.History.Redo() == "Import Assets"); });
+	CHECK(std::filesystem::file_size(folder / "0" / "0.bin") == bytes.size());
+}

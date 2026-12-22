@@ -52,11 +52,15 @@ namespace Funke {
 		if (!device) return;
 		gpu.ParticleInstances.clear();
 		gpu.ParticleBatches.clear();
+		if (gpu.ParticleCompute) gpu.ParticleCompute->Begin();
 		for (EntityHandle entity : systems) {
-			if (EditorVisibility::IsHidden(registry, entity)) continue;
 			const auto& system = systems.get<const ParticleSystem3DComponent>(entity);
+			const bool simulatedOnGpu = system.GetGpuSpan() != 0 && gpu.ParticleCompute;
+			// Hidden systems keep moving.
+			if (gpu.ParticleCompute && !system.GetGpuSteps().empty() && !gpu.ParticleCompute->Advance(system)) continue;
+			if (EditorVisibility::IsHidden(registry, entity)) continue;
 			const auto particles = system.GetParticles();
-			if (particles.empty()) continue;
+			if (particles.empty() && !simulatedOnGpu) continue;
 
 			const auto* transform = registry.try_get<Transform3DComponent>(entity);
 			glm::dmat4 preciseEmitter = transform ? Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity) : glm::dmat4(1.0);
@@ -80,7 +84,7 @@ namespace Funke {
 			const float seconds = std::clamp(system.StretchSeconds, 0.0f, 10.0f);
 			// Alpha blending needs back-to-front order inside the system; additive output is order independent.
 			gpu.ParticleOrder.clear();
-			for (uint32_t i = 0; i < particles.size(); ++i) {
+			if (!simulatedOnGpu) for (uint32_t i = 0; i < particles.size(); ++i) {
 				const auto& particle = particles[i];
 				if (particle.Size <= 0.0f || particle.Color.a <= 0.0f) continue;
 				const glm::vec3 position = local ? glm::vec3(emitterWorld * glm::vec4(particle.Position, 1.0f)) : particle.Position - origin;
@@ -90,7 +94,7 @@ namespace Funke {
 				const glm::vec3 toCamera = position - cameraPosition;
 				gpu.ParticleOrder.emplace_back(glm::dot(toCamera, toCamera), i);
 			}
-			if (gpu.ParticleOrder.empty()) continue;
+			if (gpu.ParticleOrder.empty() && !simulatedOnGpu) continue;
 			if (system.BlendMode == ParticleBlendMode3D::Alpha) {
 				std::sort(gpu.ParticleOrder.begin(), gpu.ParticleOrder.end(),
 					[](const auto& a, const auto& b) { return a.first > b.first; });
@@ -108,6 +112,26 @@ namespace Funke {
 				batch.Indices = mesh->Indices;
 				batch.IndexCount = mesh->IndexCount;
 				batch.VertexCount = mesh->VertexCount;
+			}
+			batch.Lit = lit;
+			if (simulatedOnGpu) {
+				GpuParticles::View gpuView;
+				gpuView.Emitter = emitterWorld;
+				gpuView.Origin = glm::vec4(origin, seconds);
+				gpuView.Camera = glm::vec4(cameraPosition, 0.0f);
+				gpuView.Right = glm::vec4(cameraRight, 0.0f);
+				gpuView.Up = glm::vec4(cameraUp, 0.0f);
+				gpuView.Extent = glm::vec4(mesh ? glm::vec3(meshRadius) : unitExtent, 0.0f);
+				std::copy(std::begin(frustum.Planes), std::end(frustum.Planes), gpuView.Planes.begin());
+				gpuView.Look = { softDot, softFade, lit ? 1.0f : 0.0f, 0.0f };
+				gpuView.Flags.x = (local ? GpuParticles::View::Local : 0u) | (stretch ? GpuParticles::View::Stretch : 0u);
+				if (!gpu.ParticleCompute->Show(system, gpuView, batch.IndexCount, batch.Gpu)) continue;
+				batch.Count = static_cast<uint32_t>(system.GetParticleCount());
+				// The particles' own distances stay on the GPU; the emitter stands in for them against other systems.
+				const glm::vec3 toCamera = glm::vec3(emitterWorld[3]) - cameraPosition;
+				batch.ViewDistanceSq = glm::dot(toCamera, toCamera);
+				gpu.ParticleBatches.push_back(batch);
+				continue;
 			}
 			for (const auto& [distanceSq, index] : gpu.ParticleOrder) {
 				const ParticleSystem3DComponent::Particle& particle = particles[index];
@@ -129,6 +153,9 @@ namespace Funke {
 			}
 			if (batch.Count > 0) gpu.ParticleBatches.push_back(batch);
 		}
+		if (gpu.ParticleCompute) {
+			if (const wgpu::CommandEncoder compute = WebGPUBackend::GetFrameEncoder()) gpu.ParticleCompute->Execute(compute);
+		}
 		if (gpu.ParticleBatches.empty()) return;
 
 		// Systems composite farthest first; overlapping systems can still interleave wrongly, as in most engines.
@@ -143,7 +170,7 @@ namespace Funke {
 		wgpu::TextureView depthView = target.HasDepth ? target.DepthView : gpu.EnsureOwnDepth(device, target.Width, target.Height);
 		if (!depthView) return;
 		const uint64_t instanceBytes = gpu.ParticleInstances.size() * sizeof(ParticleInstance);
-		if (!EnsureBuffer(device, gpu.ParticleInstanceBuffer, gpu.ParticleInstanceCapacity, instanceBytes, wgpu::BufferUsage::Vertex, "renderer3d-particles")) {
+		if (instanceBytes > 0 && !EnsureBuffer(device, gpu.ParticleInstanceBuffer, gpu.ParticleInstanceCapacity, instanceBytes, wgpu::BufferUsage::Vertex, "renderer3d-particles")) {
 			FNK_CORE_WARN_TAG("Renderer3D", "Particle buffer too large ({} bytes); particles skipped", instanceBytes);
 			return;
 		}
@@ -155,7 +182,7 @@ namespace Funke {
 		frame.CameraUp = glm::vec4(cameraUp, 0.0f);
 		frame.Params = glm::vec4(IsSrgbFormat(target.ColorFormat) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 		queue.WriteBuffer(gpu.ParticleUniformBuffer, 0, &frame, sizeof(frame));
-		queue.WriteBuffer(gpu.ParticleInstanceBuffer, 0, gpu.ParticleInstances.data(), instanceBytes);
+		if (instanceBytes > 0) queue.WriteBuffer(gpu.ParticleInstanceBuffer, 0, gpu.ParticleInstances.data(), instanceBytes);
 
 		const bool clearOwnDepth = !target.HasDepth && m_OwnDepthNeedsClear;
 		wgpu::BindGroup fxGroup;
@@ -165,8 +192,8 @@ namespace Funke {
 			FUNKE_PROFILE_SCOPE("Renderer3D.ParticleFx");
 			const bool anySoft = std::any_of(gpu.ParticleBatches.begin(), gpu.ParticleBatches.end(),
 				[](const ParticleBatch& batch) { return batch.Soft; });
-			const bool anyLit = std::any_of(gpu.ParticleInstances.begin(), gpu.ParticleInstances.end(),
-				[](const ParticleInstance& instance) { return instance.Params.w > 0.5f; });
+			const bool anyLit = std::any_of(gpu.ParticleBatches.begin(), gpu.ParticleBatches.end(),
+				[](const ParticleBatch& batch) { return batch.Lit; });
 			// A freshly cleared own depth holds nothing to fade against.
 			wgpu::TextureView sceneDepth;
 			if (anySoft && !clearOwnDepth) {
@@ -240,7 +267,6 @@ namespace Funke {
 		WebGPUBackend::ApplyCachedViewportToPass(pass);
 		pass.SetBindGroup(0, gpu.ParticleBindGroup);
 		if (fxGroup) pass.SetBindGroup(2, fxGroup);
-		pass.SetVertexBuffer(0, gpu.ParticleInstanceBuffer);
 		wgpu::RenderPipeline boundPipeline;
 		static const Material k_ParticleMaterial{};
 		for (const ParticleBatch& batch : gpu.ParticleBatches) {
@@ -256,13 +282,16 @@ namespace Funke {
 				boundPipeline = pipeline;
 			}
 			pass.SetBindGroup(1, textureGroup);
+			pass.SetVertexBuffer(0, batch.Gpu.Instances ? batch.Gpu.Instances : gpu.ParticleInstanceBuffer);
 			if (batch.IndexCount) {
 				pass.SetVertexBuffer(1, batch.Vertices);
 				pass.SetIndexBuffer(batch.Indices, wgpu::IndexFormat::Uint32);
-				pass.DrawIndexed(batch.IndexCount, batch.Count, 0, 0, batch.First);
+				if (batch.Gpu.Arguments) pass.DrawIndexedIndirect(batch.Gpu.Arguments, 0);
+				else pass.DrawIndexed(batch.IndexCount, batch.Count, 0, 0, batch.First);
 				m_GeometryTotals.AddMesh(batch.IndexCount, batch.VertexCount, batch.Count);
 			} else {
-				pass.Draw(6, batch.Count, 0, batch.First);
+				if (batch.Gpu.Arguments) pass.DrawIndirect(batch.Gpu.Arguments, 0);
+				else pass.Draw(6, batch.Count, 0, batch.First);
 				m_GeometryTotals.AddQuads(batch.Count);
 			}
 			++m_DrawCalls;
@@ -276,6 +305,11 @@ namespace Funke {
 		if (target.IsSwapChain) {
 			WebGPUBackend::MarkSwapChainRendered();
 		}
+	}
+
+	bool Renderer3D::ReadGpuParticles(const ParticleSystem3DComponent& system, std::vector<ParticleSystem3DComponent::Particle>& out) {
+		out.clear();
+		return m_Gpu && m_Gpu->ParticleCompute && m_Gpu->ParticleCompute->Read(system, out);
 	}
 
 	void Renderer3D::QueueGizmos(const Camera3DView& view, GizmoLayerMask layerMask) {

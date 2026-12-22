@@ -264,6 +264,11 @@
 	X(SkinnedMeshRenderer_GetClipName) \
 	X(SkinnedMeshRenderer_GetClipDuration) \
 	X(SkinnedMeshRenderer_GetBone) \
+	X(SkinnedMeshRenderer_GetMorphCount) \
+	X(SkinnedMeshRenderer_GetMorphName) \
+	X(SkinnedMeshRenderer_GetMorphWeight) \
+	X(SkinnedMeshRenderer_SetMorphWeight) \
+	X(SkinnedMeshRenderer_ClearMorphWeight) \
 	X(Renderer3D_Prewarm) \
 	X(Renderer3D_PrewarmScene)
 

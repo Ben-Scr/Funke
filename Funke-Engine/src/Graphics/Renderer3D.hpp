@@ -22,8 +22,10 @@
 
 namespace Funke {
 	class Framebuffer;
+	class ParticleSystem3DComponent;
 	class Scene;
 	class Shader;
+	struct Particle3D;
 	struct PostProcessing2DComponent;
 
 	// Background and sky-ambient settings of the camera a view renders through.
@@ -209,6 +211,8 @@ namespace Funke {
 		uint32_t GetRenderedMeshCount() const { return m_RenderedMeshes; }
 		uint32_t GetLightCount() const { return m_LightCount; }
 		uint32_t GetRenderedParticleCount() const { return m_RenderedParticles; }
+		// The live particles of a GPU-simulated system, as of its last drawn frame. Waits for the GPU: tests and diagnostics only.
+		bool ReadGpuParticles(const ParticleSystem3DComponent& system, std::vector<Particle3D>& out);
 		const LocalShadowStats& GetLocalShadowStats() const { return m_LocalShadowStats; }
 		// Running totals since startup, not reset per frame (see CaptureRenderGeometryTotals).
 		const RenderGeometryStats& GetGeometryTotals() const { return m_GeometryTotals; }

@@ -16,6 +16,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <system_error>
+#include <thread>
 #include <vector>
 #if defined(FNK_PLATFORM_WINDOWS)
     #ifndef WIN32_LEAN_AND_MEAN
@@ -399,6 +401,22 @@ namespace Funke {
 			}
 			desc.requiredFeatureCount = requestedFeatureCount;
 			desc.requiredFeatures     = requestedFeatureCount > 0 ? s_RequestedFeatures : nullptr;
+			g_StorageLightVolumes = false;
+#if defined(FNK_PLATFORM_WINDOWS)
+			// One storage buffer above the portable limit for the light probe volumes, see UsesStorageLightVolumes.
+			constexpr uint32_t k_StorageBuffers = 9;
+			wgpu::Limits requiredLimits{};
+			wgpu::Limits adapterLimits{};
+			wgpu::AdapterInfo adapterInfo{};
+			if (g_Adapter && g_Adapter.GetInfo(&adapterInfo) == wgpu::Status::Success
+				&& (adapterInfo.backendType == wgpu::BackendType::D3D12 || adapterInfo.backendType == wgpu::BackendType::D3D11)
+				&& g_Adapter.GetLimits(&adapterLimits) == wgpu::Status::Success
+				&& adapterLimits.maxStorageBuffersPerShaderStage >= k_StorageBuffers) {
+				requiredLimits.maxStorageBuffersPerShaderStage = k_StorageBuffers;
+				desc.requiredLimits = &requiredLimits;
+				g_StorageLightVolumes = true;
+			}
+#endif
 #if !defined(FNK_PLATFORM_WEB)
 			// Dawn defaults to the browser's timer-privacy mitigation, which clears the low 16 bits of every GPU
 			// timestamp: pass timings would only move in 65.536 us steps and short passes read as 0.
@@ -481,19 +499,90 @@ namespace Funke {
 		}
 	}
 
+	namespace {
+		void SetDllSearchDirectories() {
+#if defined(FNK_PLATFORM_WINDOWS)
+			// Dawn's bare-name LoadLibraryEx calls need default search directories on Windows 11 24H2.
+			const BOOL didSetDirs = ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+			FNK_CORE_INFO_TAG("WebGPUApi", "Default DLL search directories: {} (last-error={})",
+				didSetDirs ? "ok" : "FAIL",
+				didSetDirs ? 0u : static_cast<uint32_t>(::GetLastError()));
+#endif
+		}
+
+		void CreateInstance() {
+			FUNKE_PROFILE_SCOPE("WebGPU.CreateInstance");
+			// TimedWaitAny is REQUIRED: without it WaitAny rejects any non-zero timeout and adapter/device requests silently fail.
+			const wgpu::InstanceFeatureName requiredFeatures[] = {
+				wgpu::InstanceFeatureName::TimedWaitAny,
+			};
+			wgpu::InstanceDescriptor instanceDesc{};
+			instanceDesc.requiredFeatureCount = 1;
+			instanceDesc.requiredFeatures     = requiredFeatures;
+			g_Instance = wgpu::CreateInstance(&instanceDesc);
+		}
+
+		// Joined by Init or Shutdown before anything reads the g_ handles it writes.
+		std::thread g_DeviceThread;
+		StartupTimings g_DeviceThreadTimings;
+	}
+
+	void RenderApi::BeginDeviceCreation() {
+#if defined(FNK_PLATFORM_WINDOWS)
+		if (g_Initialized || g_Instance || g_ProvidedInstance || g_DeviceThread.joinable()) return;
+		// Tests pin an adapter or backend and expect the ordinary request sequence.
+		for (const char* name : { "FUNKE_TEST_GPU_ADAPTER", "FUNKE_TEST_GPU_BACKEND", "FUNKE_DISABLE_GPU_ADAPTER_FAST_PATH" }) {
+			if (std::getenv(name)) return;
+		}
+		// Direct3D picks its adapter without a surface; the other backends must see the window's first.
+		const wgpu::BackendType first = BackendCandidates().front();
+		if (first != wgpu::BackendType::D3D12 && first != wgpu::BackendType::D3D11) return;
+		SetDllSearchDirectories();
+		g_DeviceThreadTimings = {};
+		try {
+			g_DeviceThread = std::thread([first] {
+				StartupTimings& timings = g_DeviceThreadTimings;
+				Timer timer;
+				CreateInstance();
+				timings.Instance = timer.ElapsedMilliseconds();
+				timer.Reset();
+				PrepareBackendRuntime(first);
+				timings.Runtime = timer.ElapsedMilliseconds();
+				timer.Reset();
+				dawn::native::d3d::RequestAdapterOptionsLUID luid;
+				const bool found = g_Instance && TryGetPreferredAdapterLuid(luid.adapterLUID);
+				timings.AdapterSelection = timer.ElapsedMilliseconds();
+				std::string error;
+				if (!found || !TryRequestAdapter(first, g_Adapter, error, timings, &luid) || !RequestDeviceSync(timings)) {
+					// Init starts over with its fallbacks and reports what fails there.
+					g_Queue = nullptr;
+					g_Device = nullptr;
+					g_Adapter = nullptr;
+				}
+				timings.AdapterPath = "preferred-luid (background)";
+			});
+		}
+		catch (const std::system_error&) {}
+#endif
+	}
+
+	void WebGPUDetail::FinishDeviceCreation() {
+		if (g_DeviceThread.joinable()) g_DeviceThread.join();
+	}
+
 	bool RenderApi::Init(const GLInitSpecifications& spec) {
 		if (g_Initialized) return false;
 		FUNKE_PROFILE_SCOPE("WebGPU.Initialize");
 		Timer startupTimer;
 		StartupTimings timings;
 
-#if defined(FNK_PLATFORM_WINDOWS)
-		// Dawn's bare-name LoadLibraryEx calls need default search directories on Windows 11 24H2.
-		const BOOL didSetDirs = ::SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-		FNK_CORE_INFO_TAG("WebGPUApi", "Default DLL search directories: {} (last-error={})",
-			didSetDirs ? "ok" : "FAIL",
-			didSetDirs ? 0u : static_cast<uint32_t>(::GetLastError()));
-#endif
+		if (g_DeviceThread.joinable()) {
+			FUNKE_PROFILE_SCOPE("WebGPU.WaitBackgroundDevice");
+			FinishDeviceCreation();
+			if (g_Device) timings = g_DeviceThreadTimings;
+		}
+		else SetDllSearchDirectories();
+		const bool deviceReady = g_Instance && g_Adapter && g_Device;
 
 		g_ClearColor = spec.ClearColor;
 		g_VsyncEnabled = Window::IsVsync();
@@ -511,17 +600,9 @@ namespace Funke {
 			timings.AdapterPath = "provided";
 			g_Instance = g_ProvidedInstance;
 		}
-		else {
-			FUNKE_PROFILE_SCOPE("WebGPU.CreateInstance");
+		else if (!g_Instance) {
 			Timer timer;
-			// TimedWaitAny is REQUIRED: without it WaitAny rejects any non-zero timeout and adapter/device requests silently fail.
-			const wgpu::InstanceFeatureName requiredFeatures[] = {
-				wgpu::InstanceFeatureName::TimedWaitAny,
-			};
-			wgpu::InstanceDescriptor instanceDesc{};
-			instanceDesc.requiredFeatureCount = 1;
-			instanceDesc.requiredFeatures     = requiredFeatures;
-			g_Instance = wgpu::CreateInstance(&instanceDesc);
+			CreateInstance();
 			timings.Instance = timer.ElapsedMilliseconds();
 		}
 		if (!g_Instance) {
@@ -541,7 +622,7 @@ namespace Funke {
 			g_Queue   = g_Device.GetQueue();
 			g_HasTimestampQuery = g_Device.HasFeature(wgpu::FeatureName::TimestampQuery);
 		}
-		else {
+		else if (!deviceReady) {
 			if (!RequestAdapterSync(timings)) { Shutdown(); return false; }
 			if (!RequestDeviceSync(timings)) { Shutdown(); return false; }
 		}

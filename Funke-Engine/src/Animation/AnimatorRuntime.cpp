@@ -9,6 +9,7 @@
 #include "Graphics/MeshAsset.hpp"
 #include "Graphics/SkeletalAnimation.hpp"
 #endif
+#include "Core/Application.hpp"
 #include "Scene/ComponentRegistry.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
@@ -768,6 +769,15 @@ namespace Funke {
 					WarnOnce("Animator skips " + bound.Component + "." + bound.Property + " (" + error + ")");
 					rotation.Active = false;
 				}
+			}
+		}
+
+		// Only where someone can rename the children: finding a clash looks at every sibling.
+		if (Application::IsEditor()) {
+			for (const AnimationPathProblem& problem : FindAnimationPathProblems(owner)) {
+				if (!problem.Ambiguous) continue;
+				m_BindingErrors.push_back(problem.Describe());
+				WarnOnce("Animator on '" + owner.GetName() + "': " + problem.Describe());
 			}
 		}
 

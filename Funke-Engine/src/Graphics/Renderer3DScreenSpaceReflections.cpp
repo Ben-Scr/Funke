@@ -48,6 +48,8 @@ struct SsrScene {
 
 const SSR_ROUGHNESS_START: f32 = 0.3;
 const SSR_ROUGHNESS_END: f32 = 0.6;
+const SSR_NEAR_STEP: f32 = 0.5;
+const SSR_REFINE: i32 = 6;
 
 // One sample is enough with MSAA: reading all of them for every step of every ray was most of the cost of the effect.
 fn ssrSceneDepth(pixel: vec2<f32>) -> f32 {
@@ -59,55 +61,80 @@ fn ssrSceneDepth(pixel: vec2<f32>) -> f32 {
 	return textureLoad(ssrDepth, p, 0);
 }
 
-// Target pixel of a clip-space point, and its view depth in z; z <= 0 behind the camera or outside the viewport.
-fn ssrProject(clip: vec4<f32>) -> vec3<f32> {
-	if (clip.w <= 1e-4) { return vec3<f32>(-1.0, -1.0, 0.0); }
-	let ndc = clip.xy / clip.w;
-	let local = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-	if (any(local < vec2<f32>(0.0)) || any(local > vec2<f32>(1.0))) { return vec3<f32>(-1.0, -1.0, 0.0); }
-	return vec3<f32>(ssr.viewport.xy + local * ssr.viewport.zw, clip.w);
+// How far a point (target pixel, view depth) lies behind the scene surface drawn at its pixel, in view depth; < 0 in front of it.
+fn ssrBehind(p: vec3<f32>) -> f32 {
+	let depth = ssrSceneDepth(p.xy);
+	if (depth >= 1.0) { return -1.0e6; }
+	return p.z - ssr.projection.y / (depth + ssr.projection.x);
 }
 
-// How far p (projected) lies behind the scene surface drawn at its pixel, in view depth; < 0 in front of it.
-fn ssrBehind(projected: vec3<f32>) -> f32 {
-	let depth = ssrSceneDepth(projected.xy);
-	if (depth >= 1.0) { return -1.0e6; }
-	return projected.z - ssr.projection.y / (depth + ssr.projection.x);
+// Where a value that changes linearly along the ray, from value at its start, reaches zero.
+fn ssrLimit(value: f32, slope: f32, end: f32) -> f32 {
+	return select(end, min(end, value / -slope), slope < -1e-6);
+}
+
+// The part of a ray that is on screen. 1 / view depth is linear across the screen, so points between need no projection.
+struct SsrRay {
+	start: vec3<f32>, // xy = target pixel, z = 1 / view depth
+	end: vec3<f32>,
+};
+
+fn ssrPoint(ray: SsrRay, s: f32) -> vec3<f32> {
+	let p = mix(ray.start, ray.end, s);
+	return vec3<f32>(p.xy, 1.0 / p.z);
+}
+
+fn ssrToPixel(clip: vec4<f32>) -> vec3<f32> {
+	let ndc = clip.xy / clip.w;
+	return vec3<f32>(ssr.viewport.xy + vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5) * ssr.viewport.zw, 1.0 / clip.w);
 }
 
 // Target uv of the first surface the ray meets and the confidence of that hit (0 = miss); edges of the viewport and the
 // end of the ray fade out.
 fn ssrTrace(origin: vec3<f32>, direction: vec3<f32>, jitter: f32) -> vec3<f32> {
-	let steps = max(i32(ssr.trace.x), 1);
-	let longest = ssr.trace.y;
-	// The projection is linear before the divide, so points along the ray need no matrix of their own.
 	let clipOrigin = frame.viewProj * vec4<f32>(origin, 1.0);
 	let clipDirection = frame.viewProj * vec4<f32>(direction, 0.0);
+	if (clipOrigin.w <= 1e-3) { return vec3<f32>(0.0); }
+	// Every step lands on the screen: the ray ends where it leaves the view, not at its full length.
+	var length = ssr.trace.y;
+	length = ssrLimit(clipOrigin.w * 0.98, clipDirection.w, length);
+	length = ssrLimit(clipOrigin.w + clipOrigin.x, clipDirection.w + clipDirection.x, length);
+	length = ssrLimit(clipOrigin.w - clipOrigin.x, clipDirection.w - clipDirection.x, length);
+	length = ssrLimit(clipOrigin.w + clipOrigin.y, clipDirection.w + clipDirection.y, length);
+	length = ssrLimit(clipOrigin.w - clipOrigin.y, clipDirection.w - clipDirection.y, length);
+	if (length <= 0.0) { return vec3<f32>(0.0); }
+	let ray = SsrRay(ssrToPixel(clipOrigin), ssrToPixel(clipOrigin + clipDirection * length));
+	let pixels = distance(ray.start.xy, ray.end.xy);
+	let steps = min(ssr.trace.x, max(ceil(pixels), 1.0));
 	var previous = 0.0;
-	for (var i = 1; i <= steps; i++) {
-		// Quadratic spacing: fine steps near the surface, where contact reflections are judged.
-		let f = (f32(i) - jitter) / f32(steps);
-		let t = longest * f * f;
-		let projected = ssrProject(clipOrigin + clipDirection * t);
-		if (projected.z <= 0.0) { break; }
-		let behind = ssrBehind(projected);
-		let thickness = max(ssr.trace.z * projected.z, (t - previous) * 1.5);
-		if (behind > 0.0 && behind < thickness) {
+	var previousDepth = clipOrigin.w;
+	for (var i = 1.0; i <= steps; i += 1.0) {
+		// Finer steps near the surface, where contact reflections are judged.
+		let f = (i - jitter) / steps;
+		let s = f * mix(SSR_NEAR_STEP, 1.0, f);
+		let point = ssrPoint(ray, s);
+		let behind = ssrBehind(point);
+		let thickness = ssr.trace.z * point.z;
+		// The ray covers a range of depths since the last step; a surface anywhere in it is a candidate.
+		if (behind > 0.0 && behind < thickness + abs(point.z - previousDepth)) {
 			var near = previous;
-			var far = t;
-			for (var j = 0; j < 5; j++) {
+			var far = s;
+			for (var j = 0; j < SSR_REFINE; j++) {
 				let middle = 0.5 * (near + far);
-				let probe = ssrProject(clipOrigin + clipDirection * middle);
-				if (probe.z > 0.0 && ssrBehind(probe) > 0.0) { far = middle; } else { near = middle; }
+				if (ssrBehind(ssrPoint(ray, middle)) > 0.0) { far = middle; } else { near = middle; }
 			}
-			let hit = ssrProject(clipOrigin + clipDirection * far);
-			if (hit.z <= 0.0) { return vec3<f32>(0.0); }
-			let local = (hit.xy - ssr.viewport.xy) / ssr.viewport.zw;
-			let edge = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
-			let fade = smoothstep(0.0, 0.1, edge) * (1.0 - smoothstep(0.75, 1.0, far / longest));
-			return vec3<f32>(hit.xy * ssr.projection.zw, fade);
+			let hit = ssrPoint(ray, far);
+			// A real hit lies on the surface. Behind an edge the ray only passes: it goes on.
+			if (ssrBehind(hit) < thickness) {
+				let local = (hit.xy - ssr.viewport.xy) / ssr.viewport.zw;
+				let edge = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
+				let travelled = far * ray.end.z / mix(ray.start.z, ray.end.z, far) * length;
+				let fade = smoothstep(0.0, 0.1, edge) * (1.0 - smoothstep(0.75, 1.0, travelled / ssr.trace.y));
+				return vec3<f32>(hit.xy * ssr.projection.zw, fade);
+			}
 		}
-		previous = t;
+		previous = s;
+		previousDepth = point.z;
 	}
 	return vec3<f32>(0.0);
 }
@@ -208,7 +235,7 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 		if (SsrModule && SsrPipelineLayout && SsrUniformBuffer) return true;
 		if (SsrAttempted || !SceneInputsReady) return false;
 		SsrAttempted = true;
-		const std::string source = BuiltInShaders::MeshWGSL() + k_SsrWGSL;
+		const std::string source = WebGPUBackend::AdaptMeshWGSL(BuiltInShaders::MeshWGSL() + k_SsrWGSL);
 		wgpu::ShaderSourceWGSL wgsl{};
 		wgsl.code = source.c_str();
 		wgpu::ShaderModuleDescriptor moduleDesc{};

@@ -612,7 +612,7 @@ namespace Funke {
 
 	namespace {
 		// ── ParticleSystem3D ────────────────────────────────────────────
-		// Packed (23): lifeTime, speed, size, emitOverTime, color rgba, useGravity, gravity xyz, maxParticles,
+		// Packed (30; the last seven are renderMode, stretchSeconds, four 16-bit words of particleMesh, simulation): lifeTime, speed, size, emitOverTime, color rgba, useGravity, gravity xyz, maxParticles,
 		// playOnAwake, blendMode, simulationSpace, shape, radius, coneAngle, drag, angularVelocity, lit, softFadeDistance.
 		// Shorter arrays from older callers leave the trailing fields unchanged.
 		// Control ops: 0 Play, 1 Pause, 2 Stop, 3 Restart, 4 Clear (stop and remove live particles).
@@ -631,6 +631,7 @@ namespace Funke {
 			out.Put(static_cast<float>(v.RenderMode)); out.Put(v.StretchSeconds);
 			// Four exactly representable words preserve all 64 bits through the float binding.
 			for (int i = 0; i < 4; ++i) out.Put(static_cast<float>((v.ParticleMesh >> (16 * i)) & 0xffff));
+			out.Put(static_cast<float>(v.Simulation));
 		}
 		void Funke_ParticleSystem3D_Set(uint64_t id, const float* values, int count) {
 			auto* c = Resolve<ParticleSystem3DComponent>(id);
@@ -671,6 +672,7 @@ namespace Funke {
 					mesh |= static_cast<uint64_t>(word) << (16 * i);
 				}
 				c->ParticleMesh = mesh;
+				c->Simulation = readEnum(c->Simulation, static_cast<int>(ParticleSimulation3D::Gpu));
 			}
 		}
 		void Funke_ParticleSystem3D_Control(uint64_t id, int op) {
@@ -695,12 +697,12 @@ namespace Funke {
 			c->SetEmitterWorld(Transform3DHierarchySystem::ComputeWorldMatrix(scene->GetRegistry(), handle));
 			c->Emit(static_cast<size_t>(count));
 		}
-		// Bit 0 = emitting, bit 1 = simulating.
+		// Bit 0 = emitting, bit 1 = simulating, bit 2 = simulated on the GPU (the count is then an upper bound).
 		int Funke_ParticleSystem3D_GetState(uint64_t id, int* particleCount) {
 			const auto* c = Resolve<ParticleSystem3DComponent>(id);
 			if (particleCount) *particleCount = c ? static_cast<int>(c->GetParticleCount()) : 0;
 			if (!c) return 0;
-			return (c->IsEmitting() ? 1 : 0) | (c->IsSimulating() ? 2 : 0);
+			return (c->IsEmitting() ? 1 : 0) | (c->IsSimulating() ? 2 : 0) | (c->RunsOnGpu() ? 4 : 0);
 		}
 		uint64_t Funke_ParticleSystem3D_GetTexture(uint64_t id) {
 			const auto* c = Resolve<ParticleSystem3DComponent>(id);
@@ -850,6 +852,40 @@ namespace Funke {
 			for (int i = 0; i < 3; ++i) out.Put(forward[i]);
 			for (int i = 0; i < 3; ++i) out.Put(up[i]);
 			return 1;
+		}
+		bool HasMorph(const SkinnedMeshData* data, std::string_view name) {
+			return data && std::any_of(data->MorphTargets.begin(), data->MorphTargets.end(), [&](const MorphTarget& t) { return t.Name == name; });
+		}
+		int Funke_SkinnedMeshRenderer_GetMorphCount(uint64_t id) {
+			const auto* c = Resolve<SkinnedMeshRendererComponent>(id);
+			const SkinnedMeshData* data = c ? SkinOf(*c) : nullptr;
+			return data ? static_cast<int>(data->MorphTargets.size()) : 0;
+		}
+		int Funke_SkinnedMeshRenderer_GetMorphName(uint64_t id, int index, char* outBuffer, int capacity) {
+			const auto* c = Resolve<SkinnedMeshRendererComponent>(id);
+			const SkinnedMeshData* data = c ? SkinOf(*c) : nullptr;
+			const bool valid = data && index >= 0 && static_cast<size_t>(index) < data->MorphTargets.size();
+			return ScriptInterop::CopyStringToBuffer(valid ? std::string_view(data->MorphTargets[static_cast<size_t>(index)].Name) : std::string_view{}, outBuffer, capacity);
+		}
+		int Funke_SkinnedMeshRenderer_GetMorphWeight(uint64_t id, const char* name, float* outWeight) {
+			const auto* c = Resolve<SkinnedMeshRendererComponent>(id);
+			const SkinnedMeshData* data = c ? SkinOf(*c) : nullptr;
+			float weight = 0.0f;
+			const bool found = data && name && SkinnedMeshAnimationSystem::GetMorphWeight(*c, *data, name, weight);
+			if (outWeight) *outWeight = weight;
+			return found ? 1 : 0;
+		}
+		int Funke_SkinnedMeshRenderer_SetMorphWeight(uint64_t id, const char* name, float weight) {
+			auto* c = Resolve<SkinnedMeshRendererComponent>(id);
+			if (!c || !name || !*name || !std::isfinite(weight)) return 0;
+			c->SetMorphWeight(name, weight);
+			return HasMorph(SkinOf(*c), name) ? 1 : 0;
+		}
+		void Funke_SkinnedMeshRenderer_ClearMorphWeight(uint64_t id, const char* name) {
+			auto* c = Resolve<SkinnedMeshRendererComponent>(id);
+			if (!c) return;
+			if (name) c->ClearMorphWeight(name);
+			else c->MorphWeights.clear();
 		}
 		int Funke_Renderer3D_Prewarm(uint64_t id) {
 			Scene* scene = nullptr;

@@ -118,9 +118,10 @@ namespace Funke {
         // GL setup. Safe to call once a GL context is alive.
         void Initialize();
 
-        // emission/groups: the Renderer2D surface targets (SceneSurface2D) when the scene pass writes them.
+        // emission/groups/normals: the Renderer2D surface targets (SceneSurface2D) when the scene pass writes them.
         void RenderScene(Scene& scene, const glm::mat4& vp, const AABB& viewportAABB,
-            const Framebuffer* emission = nullptr, const Framebuffer* groups = nullptr);
+            const Framebuffer* emission = nullptr, const Framebuffer* groups = nullptr,
+            const Framebuffer* normals = nullptr);
 
         // viewId routes text onto the caller's framebuffer (0xFFFF = current view); scissorCache re-applies clip across multi-atlas Mask spans (0xFFFF = no scissor).
         void RenderInstances(std::span<const TextDrawCmd> commands, const glm::mat4& mvp,
@@ -200,6 +201,7 @@ namespace Funke {
         // Set only while RenderScene draws into a surface pass.
         const Framebuffer* m_SurfaceEmission = nullptr;
         const Framebuffer* m_SurfaceGroups = nullptr;
+        const Framebuffer* m_SurfaceNormals = nullptr;
 
         std::unique_ptr<Shader> m_Shader;
         int m_uMVP = -1;

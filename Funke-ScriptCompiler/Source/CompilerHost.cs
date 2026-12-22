@@ -72,25 +72,28 @@ public static unsafe class CompilerHost
     {
         string projectPath = Path.GetFullPath(request.Project);
         string fingerprint = request.Configuration + "\n" + string.Join("\n", request.Properties);
-        s_Projects.TryGetValue(projectPath, out ProjectState? state);
+        if (!s_Projects.TryGetValue(projectPath, out ProjectState? state)
+            && ProjectEvaluationCache.Load(projectPath, fingerprint) is ProjectEvaluation cached)
+        {
+            state = new ProjectState(fingerprint, cached) { FromDisk = true };
+            s_Projects[projectPath] = state;
+        }
 
         bool evaluated = false;
         string? staleReason = state == null ? null
             : state.Fingerprint != fingerprint ? "build settings changed"
-            : state.Evaluation.FindStaleReason(request.ChangedPaths);
+            : state.Evaluation.FindStaleReason(state.FromDisk ? null : request.ChangedPaths);
         bool fullBuild = staleReason != null && staleReason.StartsWith(ProjectEvaluation.ProjectFilesChanged, StringComparison.Ordinal);
         if (state != null && staleReason == ProjectEvaluation.SourcesAddedOrRemoved
             && state.Evaluation.WithCurrentSourceFiles() is ProjectEvaluation adopted)
         {
-            state = new ProjectState(fingerprint, adopted);
+            state = new ProjectState(fingerprint, adopted) { FromDisk = state.FromDisk };
             s_Projects[projectPath] = state;
             staleReason = null;
         }
         if (state == null || staleReason != null)
         {
-            var evaluation = ProjectEvaluation.Run(projectPath, request, fullBuild);
-            state = new ProjectState(fingerprint, evaluation);
-            s_Projects[projectPath] = state;
+            state = Evaluate(projectPath, request, fingerprint, fullBuild);
             evaluated = true;
         }
 
@@ -110,8 +113,34 @@ public static unsafe class CompilerHost
         EnsureRoslyn(state.Evaluation.RoslynDirectory);
         state.Session ??= RoslynBridge.CreateSession(state.Evaluation);
         CompileResponse response = RoslynBridge.Compile(state.Session, state.Evaluation.TargetPath, request.ChangedPaths);
+        if (state.FromDisk && response.Status != "compiled")
+        {
+            // Usually the user's own error, but never report one that an outdated evaluation could have caused.
+            state = Evaluate(projectPath, request, fingerprint, fullBuild: false);
+            evaluated = true;
+            if (state.Evaluation.FindMissingDependency() is string absent && !state.Evaluation.TryDeployDependencies())
+                throw new FallbackException($"dependency not deployed yet: {absent}");
+            EnsureRoslyn(state.Evaluation.RoslynDirectory);
+            state.Session = RoslynBridge.CreateSession(state.Evaluation);
+            response = RoslynBridge.Compile(state.Session, state.Evaluation.TargetPath, null);
+        }
+        state.FromDisk = false;
         response.Evaluated = evaluated;
         return response;
+    }
+
+    static ProjectState Evaluate(string projectPath, CompileRequest request, string fingerprint, bool fullBuild)
+    {
+        List<string>? inputs = ProjectEvaluationCache.SnapshotInputs(projectPath);
+        var evaluation = ProjectEvaluation.Run(projectPath, request, fullBuild);
+        ProjectEvaluationCache.Save(projectPath, fingerprint, evaluation, inputs);
+        return s_Projects[projectPath] = new ProjectState(fingerprint, evaluation);
+    }
+
+    // What a new editor process starts with.
+    internal static void ForgetProjects()
+    {
+        lock (s_Lock) s_Projects.Clear();
     }
 
     // Roslyn binds once per process; a second project on another SDK goes through dotnet build instead.
@@ -160,6 +189,8 @@ public static unsafe class CompilerHost
         public ProjectEvaluation Evaluation { get; } = evaluation;
         // Typed object so loading ProjectState never loads Roslyn.
         public object? Session { get; set; }
+        // Loaded from obj/ and not yet confirmed by a successful compile.
+        public bool FromDisk { get; set; }
     }
 }
 

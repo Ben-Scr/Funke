@@ -1,7 +1,9 @@
 #include "pch.hpp"
 #include "Graphics/Material.hpp"
+#include "Components/Graphics/MaterialInstanceValuesComponent.hpp"
 
 #include "Assets/AssetRegistry.hpp"
+#include "Components/Tags.hpp"
 #include "Components/Graphics/ImageComponent.hpp"
 #include "Components/Graphics/PostProcessing2DComponent.hpp"
 #if FUNKE_WITH_2D
@@ -233,6 +235,32 @@ namespace Funke {
 		}
 	}
 
+	namespace {
+		void StoreInstanceValue(const ShaderProperty& property, const glm::vec4& value, glm::vec4& packed) {
+			const uint32_t components = static_cast<uint32_t>(property.GetComponentCount());
+			if (property.InstanceOffset + components > k_MaxShaderInstanceFloats) return;
+			for (uint32_t i = 0; i < components; ++i) packed[static_cast<int>(property.InstanceOffset + i)] = value[static_cast<int>(i)];
+		}
+	}
+
+	glm::vec4 PackInstanceValues(const Material& material, const ShaderDescription& description) {
+		glm::vec4 packed{ 0.0f };
+		if (description.InstanceFloats == 0) return packed;
+		for (const ShaderProperty& property : description.Properties) {
+			if (property.PerInstance) StoreInstanceValue(property, ResolveMaterialProperty(material, property).Value, packed);
+		}
+		return packed;
+	}
+
+	void ApplyInstanceValues(const ShaderDescription& description, const MaterialInstanceValuesComponent& values, glm::vec4& packed) {
+		for (const ShaderProperty& property : description.Properties) {
+			if (!property.PerInstance) continue;
+			const auto* entry = values.Find(property.NameHash);
+			if (!entry) continue;
+			StoreInstanceValue(property, property.HasRange ? glm::clamp(entry->Value, glm::vec4(property.Min), glm::vec4(property.Max)) : entry->Value, packed);
+		}
+	}
+
 	Material MaterialFromJson(const Json::Value& value) {
 		const Material d{};
 		Material m;
@@ -368,22 +396,27 @@ namespace Funke {
 		return reloaded;
 	}
 
-	void MaterialLibrary::CollectTextureReferences(const Scene& scene, const std::function<void(uint64_t)>& emit) {
+	void MaterialLibrary::CollectTextureReferences(const Scene& scene, const std::function<void(uint64_t)>& emit, bool enabledOnly) {
 		if (!emit) return;
 		std::unordered_set<uint64_t> materials;
 		const auto& registry = scene.GetRegistry();
-		for (auto [entity, image] : registry.view<const ImageComponent>().each()) materials.insert(image.Material);
+		const auto skip = [&](EntityHandle entity) {
+			return enabledOnly && registry.any_of<DisabledTag, InheritedDisabledTag>(entity);
+		};
+		for (auto [entity, image] : registry.view<const ImageComponent>().each()) if (!skip(entity)) materials.insert(image.Material);
 #if FUNKE_WITH_2D
-		for (auto [entity, sprite] : registry.view<const SpriteRendererComponent>().each()) materials.insert(sprite.Material);
+		for (auto [entity, sprite] : registry.view<const SpriteRendererComponent>().each()) if (!skip(entity)) materials.insert(sprite.Material);
 #endif
 #if FUNKE_WITH_3D
 		for (auto [entity, mesh] : registry.view<const MeshRendererComponent>().each()) {
+            if (skip(entity)) continue;
             materials.insert(mesh.Material);
             if (mesh.Material == 0 && mesh.MaterialOverrides.Model != 0
                 && (mesh.MaterialOverrides.Model == mesh.CustomMesh || mesh.MaterialOverrides.Model == mesh.FarMesh))
                 for (const auto& [key, guid] : mesh.MaterialOverrides.Slots) materials.insert(guid);
         }
 		for (auto [entity, mesh] : registry.view<const SkinnedMeshRendererComponent>().each()) {
+            if (skip(entity)) continue;
             materials.insert(mesh.Material);
             if (mesh.Material == 0 && mesh.MaterialOverrides.Model == mesh.Model)
                 for (const auto& [key, guid] : mesh.MaterialOverrides.Slots) materials.insert(guid);

@@ -1389,6 +1389,14 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, float, void> DirectionalLight_SetAngularSize;
     public delegate* unmanaged<int, void> Input_ConsumeKey;
     public delegate* unmanaged<int, int, void> Input_ConsumeGamepadButton;
+    public delegate* unmanaged<ulong, int> SkinnedMeshRenderer_GetMorphCount;
+    public delegate* unmanaged<ulong, int, byte*, int, int> SkinnedMeshRenderer_GetMorphName;
+    public delegate* unmanaged<ulong, byte*, float*, int> SkinnedMeshRenderer_GetMorphWeight;
+    public delegate* unmanaged<ulong, byte*, float, int> SkinnedMeshRenderer_SetMorphWeight;
+    public delegate* unmanaged<ulong, byte*, void> SkinnedMeshRenderer_ClearMorphWeight;
+    public delegate* unmanaged<ulong, ulong, float*, void> MaterialInstance_Set;
+    public delegate* unmanaged<ulong, ulong, float*, int> MaterialInstance_Get;
+    public delegate* unmanaged<ulong, ulong, void> MaterialInstance_Reset;
 
 }
 

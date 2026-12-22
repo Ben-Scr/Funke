@@ -1,0 +1,1 @@
+- Players, the Launcher and the editor create the GPU device while their window opens. On Windows this starts them about 100 ms sooner.

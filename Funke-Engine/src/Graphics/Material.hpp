@@ -58,6 +58,8 @@ namespace Funke {
 		bool operator==(const MaterialPropertyValue&) const = default;
 	};
 
+	struct MaterialInstanceValuesComponent;
+
 	// Surface description of a .material asset (JSON, GUID via its .meta). Colors are sRGB as authored.
 	struct FUNKE_API Material {
 		Color BaseColor{ 1.0f, 1.0f, 1.0f, 1.0f };
@@ -102,6 +104,10 @@ namespace Funke {
 	// Fills the property uniform block (description.UniformSize bytes) in the layout of the shader's MaterialProperties.
 	FUNKE_API void PackMaterialProperties(const Material& material, const ShaderDescription& description, std::vector<uint8_t>& outBytes);
 
+	// The vec4 a draw passes for the shader's per-instance properties: the entity's values, else the material's.
+	FUNKE_API glm::vec4 PackInstanceValues(const Material& material, const ShaderDescription& description);
+	FUNKE_API void ApplyInstanceValues(const ShaderDescription& description, const MaterialInstanceValuesComponent& values, glm::vec4& packed);
+
 	inline constexpr int k_MaterialFormatVersion = 1;
 	inline constexpr const char* k_MaterialExtension = ".material";
 
@@ -134,7 +140,8 @@ namespace Funke {
 		static void Invalidate(uint64_t guid);
 		// Re-reads cached materials whose file changed outside the engine; returns how many were reloaded.
 		static size_t ReloadChangedFromDisk();
-		static void CollectTextureReferences(const Scene& scene, const std::function<void(uint64_t)>& emit);
+		// enabledOnly skips meshes, sprites and images on disabled entities: what the next frame can draw.
+		static void CollectTextureReferences(const Scene& scene, const std::function<void(uint64_t)>& emit, bool enabledOnly = false);
 		static void Clear();
 	};
 

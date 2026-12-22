@@ -23,8 +23,10 @@
 #include "Serialization/SceneSerializer.hpp"
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <array>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
 
 using namespace Funke;
 
@@ -314,6 +316,173 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(application.FloorSsr.x > application.FloorOff.x + 20);
 	CHECK(application.FloorSsr.x > application.FloorSsr.z);
 	CHECK(application.SsrOpenDifference <= 2);
+}
+
+namespace {
+	// Screen-space reflections against the exact answer: the same unlit boxes mirrored under the floor, without the floor.
+	class SsrQualityApplication final : public Application {
+	public:
+		struct Quality {
+			double Missing = 0; // share of the reflection's pixels that show nothing
+			double Error = 0;   // mean colour difference where it shows something
+			double Grain = 0;   // mean difference from the median of the neighbours, beyond the exact image's own
+			double Flicker = 0; // mean change of the error from frame to frame under a moving camera
+			double False = 0;   // share of the open floor that shows a reflection it should not
+		};
+		std::vector<uint64_t> Colors;
+		uint64_t Floor = 0;
+		Quality Low, High;
+		int OffDifference = 255;
+		bool AdapterValid = false, Completed = false;
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke SSR quality", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		static double Luma(const std::vector<uint8_t>& image, size_t pixel) {
+			return 0.3 * image[pixel * 4] + 0.59 * image[pixel * 4 + 1] + 0.11 * image[pixel * 4 + 2];
+		}
+
+		static void Save(const std::vector<uint8_t>& image, int size, const std::string& name) {
+			const std::string directory = GpuTestEvidence::Environment("FUNKE_TEST_SSR_IMAGES");
+			if (directory.empty()) return;
+			std::string ppm = "P6\n" + std::to_string(size) + " " + std::to_string(size) + "\n255\n";
+			for (size_t i = 0; i < image.size(); i += 4) ppm.append(reinterpret_cast<const char*>(&image[i]), 3);
+			std::ofstream(directory + "/" + name + ".ppm", std::ios::binary) << ppm;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("ssr quality");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 512;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			auto build = [&](bool mirrored, bool withFloor) {
+				auto scene = Scene::CreateDetachedScene("SsrQuality");
+				auto add = [&](const glm::vec3& position, const glm::vec3& scale, float turn, uint64_t material) {
+					for (int side = 0; side < (mirrored ? 2 : 1); ++side) {
+						Entity entity = scene->CreateEmptyEntity();
+						auto& transform = entity.AddComponent<Transform3DComponent>();
+						transform.Position = { position.x, side ? -position.y : position.y, position.z };
+						transform.Scale = { scale.x, scale.y, scale.z };
+						transform.Rotation = { 0.0f, turn, 0.0f };
+						auto& mesh = entity.AddComponent<MeshRendererComponent>();
+						mesh.Mesh = PrimitiveMeshType::Cube;
+						mesh.Material = material;
+					}
+				};
+				// A low body on feet with fins under its edge, and posts behind it: close contact, thin parts, open gaps.
+				add({ 0, 0.55f, 0 }, { 2.0f, 0.4f, 1.0f }, 20.0f, Colors[0]);
+				add({ 0.1f, 0.9f, -0.1f }, { 1.0f, 0.3f, 0.7f }, 20.0f, Colors[1]);
+				for (int i = 0; i < 5; ++i) add({ -0.6f + 0.3f * i, 0.28f, 0.62f - 0.11f * i }, { 0.04f, 0.2f, 0.12f }, 20.0f, Colors[2]);
+				for (int i = 0; i < 4; ++i) add({ -2.4f + 1.6f * i, 0.8f, -2.5f }, { 0.12f, 1.6f, 0.12f }, 0.0f, Colors[size_t(i % 3)]);
+				add({ 1.6f, 0.2f, 0.6f }, { 0.4f, 0.4f, 0.4f }, 35.0f, Colors[1]);
+				if (withFloor) {
+					Entity floor = scene->CreateEmptyEntity();
+					floor.AddComponent<Transform3DComponent>().Scale = { 60.0f, 1.0f, 60.0f };
+					auto& mesh = floor.AddComponent<MeshRendererComponent>();
+					mesh.Mesh = PrimitiveMeshType::Plane;
+					mesh.Material = Floor;
+				}
+				return scene;
+			};
+			auto render = [&](Scene& scene, const Camera3DView& view, ScreenSpaceReflectionsQualityLevel ssr, std::vector<uint8_t>& pixels) {
+				GraphicsSettings settings;
+				settings.ScreenSpaceReflections = ssr;
+				renderer.SetGraphicsSettings(settings);
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.ResetViewFrame(true);
+				renderer.RenderScene(scene, view);
+				return target.ReadPixelsRGBA8(pixels);
+			};
+			auto scene = build(false, true), exact = build(true, false), objects = build(false, false);
+			constexpr int k_Frames = 8;
+			for (const auto level : { ScreenSpaceReflectionsQualityLevel::Low, ScreenSpaceReflectionsQualityLevel::High }) {
+				Quality& quality = level == ScreenSpaceReflectionsQualityLevel::Low ? Low : High;
+				const std::string name = level == ScreenSpaceReflectionsQualityLevel::Low ? "low" : "high";
+				double reflected = 0, missing = 0, error = 0, shown = 0, grain = 0, inner = 0, open = 0, wrong = 0, flicker = 0, tracked = 0;
+				std::vector<double> before;
+				for (int frame = 0; frame < k_Frames; ++frame) {
+					const Camera3DView view = MakeLookView({ 0.8f + 0.03f * frame, 1.1f, 3.4f - 0.02f * frame }, { 0.1f, 0.1f, -0.4f });
+					std::vector<uint8_t> off, on, truth, direct, again;
+					if (!render(*scene, view, ScreenSpaceReflectionsQualityLevel::Off, off) || !render(*scene, view, level, on) || !render(*exact, view, ScreenSpaceReflectionsQualityLevel::Off, truth)
+						|| !render(*objects, view, ScreenSpaceReflectionsQualityLevel::Off, direct) || !render(*scene, view, ScreenSpaceReflectionsQualityLevel::Off, again)) return;
+					OffDifference = MaxDifference(off, again);
+					if (frame == 0) { Save(on, k_Size, name); Save(truth, k_Size, "exact"); }
+					std::vector<double> errors(size_t(k_Size) * k_Size, -1.0);
+					auto median = [&](const std::vector<uint8_t>& image, int x, int y) {
+						std::array<double, 9> values;
+						for (int i = 0; i < 9; ++i) values[size_t(i)] = Luma(image, size_t(y + i / 3 - 1) * k_Size + size_t(x + i % 3 - 1));
+						std::nth_element(values.begin(), values.begin() + 4, values.end());
+						return values[4];
+					};
+					for (int y = 1; y < k_Size - 1; ++y) for (int x = 1; x < k_Size - 1; ++x) {
+						const size_t i = size_t(y) * k_Size + x;
+						const double shownColor = Luma(on, i), exactColor = Luma(truth, i);
+						if (Luma(direct, i) > 20) continue;
+						const bool changed = std::abs(int(on[i * 4]) - int(off[i * 4])) + std::abs(int(on[i * 4 + 1]) - int(off[i * 4 + 1]))
+							+ std::abs(int(on[i * 4 + 2]) - int(off[i * 4 + 2])) > 24;
+						if (exactColor < 20) { ++open; wrong += changed; continue; }
+						++reflected;
+						errors[i] = std::abs(shownColor - exactColor);
+						if (!changed) ++missing;
+						else { ++shown; error += errors[i]; }
+						++inner;
+						grain += std::max(0.0, std::abs(shownColor - median(on, x, y)) - std::abs(exactColor - median(truth, x, y)));
+						if (!before.empty() && before[i] >= 0) { ++tracked; flicker += std::abs(errors[i] - before[i]); }
+					}
+					before = std::move(errors);
+				}
+				if (reflected == 0 || shown == 0 || open == 0 || tracked == 0) return;
+				quality = { missing / reflected, error / shown, grain / inner, flicker / tracked, wrong / open };
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+	};
+}
+
+TEST_CASE("GPU screen-space reflections stay close to the exact mirror image, without grain or false hits" * doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	ReflectionTempDirectory files("FunkeSsrQuality_");
+	SsrQualityApplication application;
+	application.Floor = RegisterMaterial(files, "floor", R"({"baseColor":{"r":1,"g":1,"b":1,"a":1},"metallic":1,"roughness":0.16})");
+	const char* colors[] = { "0.9, 0.35, 0.3", "0.35, 0.8, 0.9", "0.9, 0.85, 0.3" };
+	for (int i = 0; i < 3; ++i) {
+		const std::string shader = std::string("// @target Mesh3D\nfn surface(in: SurfaceInput) -> SurfaceOutput {\n var out = defaultSurface(in);\n"
+			" out.baseColor = vec3<f32>(") + colors[i] + ");\n out.unlit = true;\n return out;\n}\n";
+		application.Colors.push_back(RegisterMaterial(files, ("color" + std::to_string(i)).c_str(), "", shader.c_str()));
+	}
+	char name[] = "Funke-SSR-Quality-Test";
+	CHECK(RunReflectionApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	for (const auto& [level, q] : { std::pair{ "low", application.Low }, std::pair{ "high", application.High } })
+		MESSAGE(std::string(level) << ": missing " << q.Missing << " error " << q.Error << " grain " << q.Grain << " flicker " << q.Flicker << " false " << q.False);
+	CHECK(application.OffDifference == 0);
+	// Before the refined march both levels had grain 3.4, flicker 1.9 and 0.5 % false hits.
+	CHECK(application.Low.Grain < 1.9);
+	CHECK(application.High.Grain < 1.3);
+	for (const auto& q : { application.Low, application.High }) {
+		CHECK(q.Error < 9.0);
+		CHECK(q.Flicker < 1.6);
+		CHECK(q.False < 0.0015);
+		// Undersides and parts behind other objects are not on screen and stay unreflected.
+		CHECK(q.Missing < 0.42);
+	}
 }
 
 TEST_CASE("Reflection Probe round-trips through the component registry without its capture request") {

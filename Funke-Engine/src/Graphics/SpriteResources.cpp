@@ -37,8 +37,9 @@ namespace Funke::WebGPUSpriteResources {
 		constexpr uint16_t k_QuadIndices[] = { 0, 1, 2, 0, 2, 3 };
 		constexpr uint16_t k_QuadWireIndices[] = { 0, 1, 1, 2, 2, 0, 0, 2, 2, 3, 3, 0 };
 
-		uint32_t MakePipelineKey(wgpu::TextureFormat fmt, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount, bool surface) {
-			return (static_cast<uint32_t>(fmt) << 8) | (surface ? 128u : 0u) | (sampleCount << 3) | (depthTest ? 4u : 0u)
+		uint32_t MakePipelineKey(wgpu::TextureFormat fmt, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount,
+			SceneSurface2D::Targets surface) {
+			return (static_cast<uint32_t>(fmt) << 8) | (static_cast<uint32_t>(surface) << 6) | (sampleCount << 3) | (depthTest ? 4u : 0u)
 				| (hasDepth ? 1u : 0u)
 				| (mode == SpritePipelineMode::Wireframe ? 2u : 0u)
 				| (static_cast<uint32_t>(mode) << 28);
@@ -136,7 +137,8 @@ namespace Funke::WebGPUSpriteResources {
 
 		wgpu::RenderPipeline CreateSpritePipeline(wgpu::Device device,
 			wgpu::ShaderModule module, wgpu::PipelineLayout layout,
-			wgpu::TextureFormat colorFormat, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount, bool surface)
+			wgpu::TextureFormat colorFormat, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount,
+			SceneSurface2D::Targets surface)
 		{
 			wgpu::VertexAttribute vertexAttrs[1] = {};
 			vertexAttrs[0].format         = wgpu::VertexFormat::Float32x3;
@@ -221,12 +223,12 @@ namespace Funke::WebGPUSpriteResources {
 				: mode == SpritePipelineMode::Darken ? "fs_darken" : "fs_main";
 			fragState.targetCount   = 1;
 			fragState.targets       = &colorTarget;
-			wgpu::ColorTargetState surfaceTargets[3];
-			if (surface && mode == SpritePipelineMode::Filled) {
+			wgpu::ColorTargetState surfaceTargets[SceneSurface2D::k_MaxColorTargets];
+			if (surface != SceneSurface2D::Targets::None && mode == SpritePipelineMode::Filled) {
 				MakeSurfaceTargets(&blend, surfaceTargets);
 				surfaceTargets[0].format = colorFormat;
-				fragState.entryPoint  = "fs_surface";
-				fragState.targetCount = 3;
+				fragState.entryPoint  = surface == SceneSurface2D::Targets::TagsAndNormals ? "fs_surface_normals" : "fs_surface";
+				fragState.targetCount = SceneSurface2D::ColorTargetCount(surface);
 				fragState.targets     = surfaceTargets;
 			}
 
@@ -379,7 +381,7 @@ namespace Funke::WebGPUSpriteResources {
 	wgpu::BindGroupLayout GetBindGroupLayout() { return g_Res.BindGroupLayout; }
 	wgpu::PipelineLayout  GetPipelineLayout()  { return g_Res.PipelineLayout; }
 
-	void MakeSurfaceTargets(const wgpu::BlendState* blend, wgpu::ColorTargetState (&targets)[3]) {
+	void MakeSurfaceTargets(const wgpu::BlendState* blend, wgpu::ColorTargetState (&targets)[SceneSurface2D::k_MaxColorTargets]) {
 		// Blend states must outlive pipeline creation; these never change.
 		static const wgpu::BlendState s_Replace = [] {
 			wgpu::BlendState state{};
@@ -395,15 +397,19 @@ namespace Funke::WebGPUSpriteResources {
 		targets[0].blend = blend;
 		targets[0].writeMask = wgpu::ColorWriteMask::All;
 		targets[1] = targets[0];
-		static_assert(SceneSurface2D::k_EmissionFormat == TextureFormat::RGBA16F && SceneSurface2D::k_GroupsFormat == TextureFormat::RGBA8);
+		static_assert(SceneSurface2D::k_EmissionFormat == TextureFormat::RGBA16F && SceneSurface2D::k_GroupsFormat == TextureFormat::RGBA8
+			&& SceneSurface2D::k_NormalFormat == TextureFormat::RG16F);
 		targets[1].format = wgpu::TextureFormat::RGBA16Float;
 		targets[2] = {};
 		targets[2].format = wgpu::TextureFormat::RGBA8Unorm;
 		targets[2].blend = &s_Replace;
 		targets[2].writeMask = wgpu::ColorWriteMask::All;
+		targets[3] = targets[2];
+		targets[3].format = wgpu::TextureFormat::RG16Float;
 	}
 
-	wgpu::RenderPipeline GetSpritePipeline(wgpu::TextureFormat colorFormat, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount, bool surface) {
+	wgpu::RenderPipeline GetSpritePipeline(wgpu::TextureFormat colorFormat, bool hasDepth, SpritePipelineMode mode, bool depthTest, uint32_t sampleCount,
+		SceneSurface2D::Targets surface) {
 		if (!g_Ready) return nullptr;
 
 		const uint32_t key = MakePipelineKey(colorFormat, hasDepth, mode, depthTest, sampleCount, surface);
@@ -465,6 +471,7 @@ namespace Funke::WebGPUSpriteResources {
 		std::memcpy(dst.MaskRot, identityRotation, sizeof(dst.MaskRot));
 		std::memcpy(dst.MaskUv, fullTexture, sizeof(dst.MaskUv));
 		std::memset(dst.MaskSlice, 0, sizeof(dst.MaskSlice));
+		dst.MaskSlice[0] = src.HasNormalMap && !src.HasTextureMask ? 1u : 0u;
 	}
 
 }  // namespace Funke::WebGPUSpriteResources

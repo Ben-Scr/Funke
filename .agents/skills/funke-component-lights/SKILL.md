@@ -1,6 +1,6 @@
 ---
 name: funke-component-lights
-description: "Funke light components: 3D DirectionalLight, PointLight and SpotLight (color, intensity, range, cone angles, ambient, shadows, shadow quality and cascades, light budget) and 2D lighting from the package Funke.Lighting2D (Light2D, AmbientLight2D, ShadowOccluder2D, Light Receiver 2D, light layers, emission). Use when lighting a scene, building a lamp, torch, sun or night scene, when deciding between a light and colour painted into a texture, or when lights are missing, too dark, without shadows or too expensive."
+description: "Funke light components: 3D DirectionalLight, PointLight and SpotLight (color, intensity, range, cone angles, ambient, shadows, shadow quality and cascades, light budget) and 2D lighting from the package Funke.Lighting2D (Light2D, AmbientLight2D, ShadowOccluder2D, Light Receiver 2D, light layers, emission, soft shadows, normal maps). Use when lighting a scene, building a lamp, torch, sun or night scene, when deciding between a light and colour painted into a texture, or when lights are missing, too dark, without shadows or too expensive."
 ---
 
 # Lights
@@ -71,7 +71,7 @@ Local shadow budget: each view has 8 tiles, enough for one shadowed point light 
 
 ## 2D lights (package Funke.Lighting2D)
 
-Not built in. `funke package add Funke.Lighting2D` installs registry release 0.1.1: `Light2D`, `AmbientLight2D`, rectangle `ShadowOccluder2D`, light/occluder budgets. Polygon occluders, light layers and `Light Receiver 2D` exist in the package source (repo Funke-PackageRegistry, `packages/Funke.Lighting2D`) but are not in a published release yet; to use them install from a checkout with `funke package add <checkout>/packages/Funke.Lighting2D` and build the package (open the project in the editor, which compiles package layers). If the log says `Skipping native package 'Funke.Lighting2D' ... built against a different Funke-Engine binary`, the package must be rebuilt for this engine. Installing also enables `Funke.Physics2D`, because the package manifest predates module requirements version 2.
+Not built in. `funke package add Funke.Lighting2D` installs registry release 0.1.1: `Light2D`, `AmbientLight2D`, rectangle `ShadowOccluder2D`, light/occluder budgets. Polygon occluders, light layers, `Light Receiver 2D`, soft shadows and normal maps exist in the package source (repo Funke-PackageRegistry, `packages/Funke.Lighting2D`) but are not in a published release yet; to use them install from a checkout with `funke package add <checkout>/packages/Funke.Lighting2D` and build the package (open the project in the editor, which compiles package layers). If the log says `Skipping native package 'Funke.Lighting2D' ... built against a different Funke-Engine binary`, the package must be rebuilt for this engine. Installing also enables `Funke.Physics2D`, because the package manifest predates module requirements version 2.
 
 How it renders: lights add up to an illumination value per pixel, `ambient + Σ color·intensity·a·(1 − d/radius)^falloff`, and the 2D scene colour is multiplied by it. Illumination 1 = the sprite's own colour. With point lights but no ambient component the base is 0.1; an ambient with intensity 0 gives full darkness. Screen-space UI and 3D meshes are never lit.
 
@@ -79,13 +79,15 @@ Scene keys (component names `Light2D`, `AmbientLight2D`, `ShadowOccluder2D`, `Li
 
 | Component | Keys (default) | Ranges |
 |---|---|---|
-| Light2D | `enabled` (true), `r g b a` (1, 0.85, 0.6, 1), `intensity` (1.5), `radius` (5, world units, ignores scale), `falloff` (1.5), `castShadows` (true), `layers` (65535 = all, omitted at default) | intensity 0–100, falloff 0.05–10 |
-| AmbientLight2D | `enabled`, `r g b a` (0.65, 0.75, 1, 1), `intensity` (0.15), `lightBudget` (32), `occluderBudget` (64) | Enabled ambients add up; the lowest budget wins |
+| Light2D | `enabled` (true), `r g b a` (1, 0.85, 0.6, 1), `intensity` (1.5), `radius` (5, world units, ignores scale), `falloff` (1.5), `castShadows` (true), `layers` (65535 = all, omitted at default), `sourceRadius` (0), `height` (1) | intensity 0–100, falloff 0.05–10; `sourceRadius` > 0 = soft shadows, `height` matters only for normal maps |
+| AmbientLight2D | `enabled`, `r g b a` (0.65, 0.75, 1, 1), `intensity` (0.15), `lightBudget` (32), `occluderBudget` (64), `shadowQuality` ("hard", "low", "medium", "high"; default "medium") | Enabled ambients add up; the lowest budget and quality win |
 | ShadowOccluder2D | `enabled`, `sizeX` `sizeY` (1, local), `offsetX` `offsetY` (0), `opacity` (1); polygon: `"version": 2, "shape": "polygon", "points": [[x,y],…]` | 3–16 points, simple polygons only |
-| LightReceiver2D | `layers` (65535), `emission` (0) | emission 0 = fully lit, 1 = keeps its colour in darkness |
+| LightReceiver2D | `layers` (65535), `emission` (0), `normalMap` (texture asset id as a string) | emission 0 = fully lit, 1 = keeps its colour in darkness |
 
 - Occluders are solid: pixels inside an occluder are in shadow. An occluder the size of the crate's sprite turns the crate black except for ambient. For readable props use a footprint occluder (`sizeY 0.3, offsetY -0.35` on a unit crate keeps its upper part lit) or give the sprite `LightReceiver2D` `emission 0.2–0.4`.
 - Flames, bulbs, neon signs and UI-like world markers get `LightReceiver2D` `emission: 1` so they stay bright inside darkness.
+- Soft shadows: `sourceRadius` 0.2–0.6 for a torch or lamp; shadows are sharp at the occluder and blur with distance. They cost about as much as hard ones on desktop.
+- Normal maps: tangent space, green up, same atlas layout as the sprite; only sprites and particles use them (custom-shader sprites, tilemaps, terrain and text stay flat). Put the light low (`height` 0.5–1.5) to see the relief.
 - Light layers (16): a light reaches a receiver only where `layers` overlap. Use them for "the player's lantern lights only the player layer". Ambient and occluders ignore layers.
 - Limits per view: 32 lights and 64 occluders, chosen by distance to the view centre. Every light tests the occluders inside its radius per pixel: on a Pixel 9a, 32 lights × 64 occluders took 11 ms per frame with small radii and ~360 ms when every light reached every occluder. On phones keep shadow-casting lights few and small.
 
@@ -139,7 +141,7 @@ public sealed class Flicker : EntityScript
 
 - `DirectionalLight`: `Color`, `Intensity`, `Ambient`, `CastShadows`, `AngularSize`. `PointLight`: `Color`, `Intensity`, `Range`, `CastShadows`, `ShadowBias`, `ShadowNearPlane`. `SpotLight`: same plus `InnerAngle`, `OuterAngle`.
 - `RenderSettings.MaxLights`, `ShadowQuality`, `ShadowDistance`, `ShadowCascades`, `Exposure`, `ToneMapping`, `AmbientOcclusion` (`AmbientOcclusionQualityLevel.Off/Low/High`), `AmbientOcclusionRadius`, `AmbientOcclusionIntensity`, `IndirectDiffuse` (`IndirectDiffuseQualityLevel.Off/Low/High`), `IndirectDiffuseIntensity`, `IndirectDiffuseRadius`, `ScreenSpaceReflections` (`ScreenSpaceReflectionsQualityLevel.Off/Low/High`), `SoftShadows` (`SoftShadowsQualityLevel.Off/Low/High`) for an options menu. Bolt and native scripts cannot set these quality levels.
-- 2D: `using Funke.Lighting2D;` `Light2D` (`Enabled`, `Color`, `Intensity`, `Radius`, `Falloff`, `CastShadows`, `Layers`), `AmbientLight2D` (`Color`, `Intensity`, `LightBudget`, `OccluderBudget`, `SetBudgets`), `ShadowOccluder2D` (`Size`, `Offset`, `Opacity`, `Shape`, `SetPolygon`, `PolygonStatus`), `LightReceiver2D` (`Layers`, `Emission`), `LightingDiagnostics.LastView`. Non-finite values throw.
+- 2D: `using Funke.Lighting2D;` `Light2D` (`Enabled`, `Color`, `Intensity`, `Radius`, `Falloff`, `CastShadows`, `Layers`, `SourceRadius`, `Height`), `AmbientLight2D` (`Color`, `Intensity`, `ShadowQuality`, `LightBudget`, `OccluderBudget`, `SetBudgets`), `ShadowOccluder2D` (`Size`, `Offset`, `Opacity`, `Shape`, `SetPolygon`, `PolygonStatus`), `LightReceiver2D` (`Layers`, `Emission`, `NormalMap`), `LightingDiagnostics.LastView`. Non-finite values throw.
 - Check a member before using it: `funke api show PointLight` (exit 1 = it does not exist). Package types are not in `funke api`; read `Packages/Funke.Lighting2D/Source/Lighting2D.cs`.
 - Switching a lamp off: disable the `Light` child entity (and swap the head material), not intensity 0 plus a hidden flag.
 

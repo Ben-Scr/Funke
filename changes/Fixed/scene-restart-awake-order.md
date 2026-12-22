@@ -1,0 +1,1 @@
+- Restarting the running scene (`SceneManager.LoadScene` with its own name) and loading a copy of it runs `OnAwake` of every C# script before the first `OnStart`, as a first load does. The scripts used to be created and started one after another, so an `OnStart` could find other scripts missing or not awake yet.

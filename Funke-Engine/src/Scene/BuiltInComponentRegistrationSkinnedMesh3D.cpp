@@ -10,6 +10,7 @@
 #include "Serialization/SceneSerializerShared.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 // SkinnedMeshRenderer. Its own slice, registered after Animation so no older typeIdU32 shifts.
@@ -71,6 +72,11 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			if (c.RootMotionXZ != d.RootMotionXZ) v.AddMember("rootMotionXZ", Value(c.RootMotionXZ));
 			if (c.RootMotionY != d.RootMotionY) v.AddMember("rootMotionY", Value(c.RootMotionY));
 			if (c.RootMotionYaw != d.RootMotionYaw) v.AddMember("rootMotionYaw", Value(c.RootMotionYaw));
+			if (!c.MorphWeights.empty()) {
+				Value weights = Value::MakeObject();
+				for (const auto& weight : c.MorphWeights) weights.AddMember(weight.Name, Value(weight.Weight));
+				v.AddMember("morphWeights", std::move(weights));
+			}
 			return v;
 		}
 
@@ -104,6 +110,13 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.RootMotionXZ = GetBoolMember(v, "rootMotionXZ", d.RootMotionXZ);
 			c.RootMotionY = GetBoolMember(v, "rootMotionY", d.RootMotionY);
 			c.RootMotionYaw = GetBoolMember(v, "rootMotionYaw", d.RootMotionYaw);
+			c.MorphWeights.clear();
+			if (const Value* weights = v.FindMember("morphWeights"); weights && weights->IsObject()) {
+				for (const auto& [name, weight] : weights->GetObject()) {
+					const float value = static_cast<float>(weight.AsDoubleOr(0.0));
+					if (std::isfinite(value)) c.SetMorphWeight(name, value);
+				}
+			}
 		}
 
 		bool UsesRootMotion(const Entity& e) { return e.GetComponent<SMR>().RootMotion != RootMotionMode::Off; }

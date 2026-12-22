@@ -341,7 +341,8 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 		result.MaxInvocationsPerWorkgroup = limits.maxComputeInvocationsPerWorkgroup;
 		result.MaxWorkgroupsPerDimension = limits.maxComputeWorkgroupsPerDimension;
 		result.MaxStorageTexturesPerStage = limits.maxStorageTexturesPerShaderStage;
-		result.MaxStorageBuffersPerStage = limits.maxStorageBuffersPerShaderStage;
+		// The slot the light probe volumes take on top is not for user shaders.
+		result.MaxStorageBuffersPerStage = limits.maxStorageBuffersPerShaderStage - (WebGPUBackend::UsesStorageLightVolumes() ? 1u : 0u);
 		result.MaxStorageBufferBindingSize = limits.maxStorageBufferBindingSize;
 		result.MaxTextureDimension2D = limits.maxTextureDimension2D;
 		result.MaxSampledTexturesPerStage = limits.maxSampledTexturesPerShaderStage;

@@ -56,6 +56,20 @@ namespace Funke {
 	// (check with IsAncestorOf first).
 	FUNKE_API std::string MakeAnimationPath(Entity root, Entity target);
 
+	// A track or mask path of an Animator's clips that does not name exactly one child.
+	struct FUNKE_API AnimationPathProblem {
+		std::string Path;
+		// Clip file name, or "layer '<name>'" for a mask.
+		std::string Source;
+		// Several siblings share the name and the first one is animated; otherwise no child matches.
+		bool Ambiguous = false;
+
+		std::string Describe() const;
+		bool operator==(const AnimationPathProblem&) const = default;
+	};
+	// Checks every clip the Animator on entity can play. Paths into an imported skeleton are not entity paths and do not count.
+	FUNKE_API std::vector<AnimationPathProblem> FindAnimationPathProblems(Entity entity);
+
 	// A track's script name as written by hand ("Pulse", "Game.Pulse") or by the editor ("type:Game.Pulse") against
 	// the stored identity of an attached script ("type:Game.Pulse" once the script engine migrated it). A bare class
 	// name matches any namespace.

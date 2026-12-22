@@ -3,10 +3,12 @@
 #include <miniaudio.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
-#include <vector>
 
 namespace Funke {
+
+    struct AudioPcm;
 
     class FUNKE_API Audio {
     public:
@@ -18,9 +20,12 @@ namespace Funke {
         Audio(Audio&& other) noexcept;
         Audio& operator=(Audio&& other) noexcept;
 
+        // Returns once the clip can play. The tail of a long clip decodes in the background: its samples are
+        // silence until then, while format, frame count and duration are final.
         bool LoadFromFile(const std::string& filepath);
+        bool IsFullyDecoded() const;
 
-        const void* GetData() const { return m_DecodedFrames.empty() ? nullptr : m_DecodedFrames.data(); }
+        const void* GetData() const;
         ma_format GetFormat() const { return m_Format; }
         bool IsLoaded() const { return m_IsLoaded; }
         const std::string& GetFilepath() const { return m_Filepath; }
@@ -32,7 +37,7 @@ namespace Funke {
         float GetDurationSeconds() const;
 
     private:
-        std::vector<float> m_DecodedFrames;
+        std::shared_ptr<AudioPcm> m_Pcm;
         ma_format m_Format = ma_format_unknown;
         ma_uint32 m_Channels = 0;
         ma_uint32 m_SampleRate = 0;

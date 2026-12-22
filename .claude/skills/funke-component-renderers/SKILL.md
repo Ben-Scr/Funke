@@ -35,7 +35,7 @@ Enemy              (root: script, Rigidbody, collider; no renderer)
 - One mesh per reusable visual piece (a crate, a wall segment, a tree), placed as prefab instances. Merge meshes only for a measured draw-call problem or a single static collision surface, and keep the source pieces and prefabs.
 - 3D models are made in Blender, kept as `.blend` sources and exported to glTF (`.glb`) or OBJ. Do not write giant OBJ files from Python that bake a whole level or many objects into one mesh.
 - Anything repeated is a prefab. Colors, sizes and clip names are Inspector values or Data Assets, not code constants.
-- Tint per instance with the renderer's `Color`. A `Material` is shared: changing it from C# changes every renderer that uses it.
+- Tint per instance with the renderer's `Color`. A `Material` is shared: changing it from C# changes every renderer that uses it. For other per-object values of a custom shader use `InstanceValues` (`funke-shader-materials`).
 
 ## SpriteRenderer
 
@@ -89,13 +89,14 @@ Checked at 1920x1080 with `orthoSize` 5: a 64x32 texture with PPU 0 and scale 1 
 
 | Setting (scene key) | Default | Meaning |
 |---|---|---|
-| Model (`model`) | none | `.glb`/`.gltf` with a skin or node animation; without a skeleton it draws static |
+| Model (`model`) | none | `.glb`/`.gltf`/`.fbx` with a skin, morph targets or node animation; without a skeleton it draws static |
 | Material, slot overrides, Color, Lit, Cast shadows | as MeshRenderer | same keys |
 | Clip (`clip`) | "" = first clip | Clip name from the model |
 | Speed (`speed`), Loop (`loop`), Play on awake (`playOnAwake`) | 1, true, true | Negative speed plays backwards |
 | Culling mode (`cullingMode`) | 0 AlwaysAnimate | 1 CullPose, 2 CullCompletely, while outside the camera view |
 | Distance rate (`distanceRate`) | 0 ProjectSetting | 1 Off, 2 Custom with `halfRateDistance` 20 / `quarterRateDistance` 40 |
 | Root motion (`rootMotion`) | 0 Off | 1 Apply (moves a CharacterController3D or Rigidbody3D on the entity or a parent), 2 Script, 3 InPlace; axes `rootMotionXZ` true, `rootMotionY` false, `rootMotionYaw` false |
+| Morph Targets (`morphWeights`) | none | `{"smile": 0.8}`: overrides the model's blend shapes by name; beats the clip's weights. Not clamped |
 
 Checked: `idle.glb` on a `Visual` child with `clip` "" plays its first clip and follows the moving root. Put the controller and physics on the root; root motion Apply reaches a body on a parent. For state machines and blend trees add an `Animator` (`funke-component-animation`); the renderer's own playback then pauses. Crowds: `cullingMode` 1 and `distanceRate` on; keep the player on the defaults.
 
@@ -122,7 +123,7 @@ public class EnemyLook : EntityScript       // on the root; renderers are on chi
 - `TextRenderer`: `Text`, `Font`, `FontSize`, `Color` (`Vector4`), `Alignment`, `VerticalAlignment`, `OutlineWidth/Color`, `ShadowOffset/Color`, sorting.
 - `TerrainRenderer2D`: `SetPoints(ReadOnlySpan<Vector2>)`, `GetPoints()`, all fill/edge fields. `MeshRenderer2D`: `Mesh`, `Texture`, `Color`, sorting.
 - `MeshRenderer`: `Mesh` (`PrimitiveMesh`), `CustomMesh`, `Material`, `Color`, `Lit`, `CastShadows`, `MaterialSlotCount`, `GetMaterialSlotName`, `Get/SetMaterialOverride(slot, material)`. Far mesh and LOD are scene/Inspector only.
-- `SkinnedMeshRenderer`: `Play(clip, crossFade = 0.2f)`, `Pause`, `Resume`, `Stop`, `ClipNames`, `GetClipLength`, `Time`, `IsPlaying`, `TryGetBone(name, out pos, out fwd, out up)` for attachments, root-motion and culling properties.
+- `SkinnedMeshRenderer`: `Play(clip, crossFade = 0.2f)`, `Pause`, `Resume`, `Stop`, `ClipNames`, `GetClipLength`, `Time`, `IsPlaying`, `TryGetBone(name, out pos, out fwd, out up)` for attachments, root-motion and culling properties. Blend shapes: `MorphNames`, `SetMorphWeight(name, weight)`, `GetMorphWeight(name)`, `ClearMorphWeight(name)` (the clip plays it again).
 - Check anything else with `funke api show <Type>`; exit code 1 means it does not exist.
 
 ## Common mistakes

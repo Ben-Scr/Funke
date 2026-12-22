@@ -222,6 +222,8 @@ You don't load the same file twice. Each asset type has a **manager** (Texture M
 2. **Caches** it and returns a small **handle** (a cheap value you pass around instead of the heavy data).
 3. **Reuses** the cached copy on every later request for the same asset.
 
+Audio clips longer than two seconds are ready as soon as their first half second is decoded; the rest follows on a background thread while the clip can already play. Their length is known from the start. The Web player without threads decodes a clip completely when it loads.
+
 Handles are designed to be safe: if an asset is unloaded and its slot later reused, old handles won't accidentally point at the new asset (each slot carries a generation counter).
 
 The built-in default font is **IBM Plex Sans Condensed Regular**. Its stable asset GUID is unchanged, so existing references to the engine default resolve to IBM Plex. Explicit project, text-component and Editor font selections continue to take precedence.

@@ -206,6 +206,9 @@ public struct NativeCharacterController3D : IComponent
     public float SkinWidth = 0.02f;
     public float GravityScale = 1f;
     public bool Interpolate = true;
+    public bool HasBody;
+    /// <summary>Largest force in newtons dynamic bodies are pushed with.</summary>
+    public float PushStrength;
     /// <summary>Desired horizontal velocity in world units per second.</summary>
     public Vector3 MoveVelocity;
     private float m_PendingJumpSpeed;

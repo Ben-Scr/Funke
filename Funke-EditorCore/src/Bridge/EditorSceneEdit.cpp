@@ -5,6 +5,7 @@
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/NameComponent.hpp"
 #include "Components/General/PrefabInstanceComponent.hpp"
+#include "Editor/AnimationPathWatch.hpp"
 #include "Inspector/PropertyJson.hpp"
 #include "Inspector/PropertyValidation.hpp"
 #include "Project/ProjectManager.hpp"
@@ -453,6 +454,13 @@ namespace Funke::EditorSceneEdit {
 			for (const auto& [key, entity] : actual) if ((affected.contains(key) || key.starts_with("@")) && entity.IsValid()) handles.push_back(entity.GetHandle());
 			return handles;
 		};
+		const auto editedEntities = [&]() {
+			std::vector<EntityHandle> handles;
+			for (const auto& operation : plan)
+				if (const auto found = actual.find(operation.EntityKey); found != actual.end() && found->second.IsValid()) handles.push_back(found->second.GetHandle());
+			return handles;
+		};
+		const AnimationPathWatch animations(scene, editedEntities());
 		Json::Value created = Json::Value::MakeObject();
 		std::vector<EntityHandle> instantiated;
 		index = 0;
@@ -556,6 +564,11 @@ namespace Funke::EditorSceneEdit {
 			if (command) history.Push(std::move(command));
 			else { if (!dirty) scene.ClearDirty(); if (!uiDirty) scene.ClearUIDirty(); }
 			result.AddMember("created", std::move(created));
+			if (const auto problems = animations.Finish(scene, editedEntities()); !problems.empty()) {
+				Json::Value warnings = Json::Value::MakeArray();
+				for (const std::string& problem : problems) warnings.Append(Json::Value(problem));
+				result.AddMember("warnings", std::move(warnings));
+			}
 			return result;
 		}
 		catch (const std::exception& error) {

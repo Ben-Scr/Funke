@@ -29,7 +29,7 @@ sanitizer suite does not establish a byte budget for retained allocator metadata
 or a stable multi-hour application lifecycle. Unknown measurement domains must
 remain explicitly unavailable rather than reported as zero.
 
-Open work is tracked under [native diagnostics](../../Funke_Agenten_Backlog.md#task-mem-003), [native allocation profiles](../../Funke_Agenten_Backlog.md#task-perf-15) and [long-running performance](../../Funke_Agenten_Backlog.md#task-prf-005). The [CI evidence record](Testing.md#verified-desktop-ci-run) identifies the sanitizer and coverage runs.
+Open work is tracked under [native diagnostics](../../Funke_Agenten_Backlog.md#task-mem-003) and [long-running performance](../../Funke_Agenten_Backlog.md#task-prf-005). The [CI evidence record](Testing.md#verified-desktop-ci-run) identifies the sanitizer and coverage runs.
 
 ## Windows investigation, 13 November 2026
 

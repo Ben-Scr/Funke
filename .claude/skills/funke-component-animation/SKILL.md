@@ -22,7 +22,7 @@ description: "The Funke Animator component and its assets: .anim clips, .animctr
 
 ## Composition
 
-- The `Animator` sits on the root of what it animates. Tracks reach children by name path (`"Arm/Hand"`), so one clip animates a whole hierarchy. Renaming a child breaks its tracks (the Animator skips them and logs a warning).
+- The `Animator` sits on the root of what it animates. Tracks reach children by name path (`"Arm/Hand"`), so one clip animates a whole hierarchy. Renaming, moving or deleting a child breaks its tracks: the Animator skips them, and the editor and `funke validate` name the clip and path. Siblings on an animated path need different names; otherwise only the first one moves, also with a warning.
 - Clips and controllers are shared assets. Ten coin prefabs use one `Spin.anim`; enemy variants use one controller. Never write one `.anim` per instance. Per-instance differences go into prefab overrides (`"Overrides": { "Animator.speed": 0.5 }`).
 - An animated prop is a prefab: renderer, `Animator` and clip assigned once, placed many times.
 - Do not move transforms from `OnUpdate` for motion that repeats (bobbing, spinning, swinging, flashing). That is a clip. Scripts decide *when* (set a parameter, trigger), the controller decides *how*.

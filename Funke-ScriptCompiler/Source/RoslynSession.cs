@@ -179,19 +179,36 @@ sealed class RoslynSession
         using var win32Resources = OpenWin32Resources(compilation);
         using var sourceLink = m_Arguments.SourceLink != null ? File.OpenRead(m_Arguments.SourceLink) : null;
         string pdbPath = Path.ChangeExtension(outputPath, ".pdb");
-        EmitResult result = compilation.Emit(
-            peStream,
-            m_Arguments.EmitPdb ? pdbStream : null,
-            m_Arguments.DocumentationPath != null ? xmlStream : null,
-            win32Resources,
-            m_Arguments.ManifestResources,
-            m_Arguments.EmitOptions.WithPdbFilePath(pdbPath),
-            sourceLinkStream: sourceLink,
-            embeddedTexts: GetEmbeddedTexts());
-        diagnostics.AddRange(result.Diagnostics);
-        if (result.Success && m_FunkeAnalyzers.Length > 0)
+        SyntaxTree[] pendingTrees = m_Compilation.SyntaxTrees.Where(tree => !m_FunkeDiagnostics.ContainsKey(tree)).ToArray();
+        // Alongside the emit, whose failure throws the findings away: they only describe code that compiles.
+        using var analysisCancellation = new CancellationTokenSource();
+        Task<ImmutableArray<Diagnostic>[]?>? analysis = m_FunkeAnalyzers.Length > 0
+            ? Task.Run(() => AnalyzePendingTrees(compilation, pendingTrees, analysisCancellation.Token)) : null;
+        EmitResult result;
+        try
         {
-            diagnostics.AddRange(RunFunkeAnalyzers(compilation));
+            result = compilation.Emit(
+                peStream,
+                m_Arguments.EmitPdb ? pdbStream : null,
+                m_Arguments.DocumentationPath != null ? xmlStream : null,
+                win32Resources,
+                m_Arguments.ManifestResources,
+                m_Arguments.EmitOptions.WithPdbFilePath(pdbPath),
+                sourceLinkStream: sourceLink,
+                embeddedTexts: GetEmbeddedTexts());
+            if (!result.Success) analysisCancellation.Cancel();
+        }
+        catch
+        {
+            analysisCancellation.Cancel();
+            analysis?.Wait();
+            throw;
+        }
+        diagnostics.AddRange(result.Diagnostics);
+        ImmutableArray<Diagnostic>[]? findings = analysis?.GetAwaiter().GetResult();
+        if (result.Success && findings != null)
+        {
+            diagnostics.AddRange(AdoptFunkeDiagnostics(pendingTrees, findings));
         }
 
         var errors = diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToList();
@@ -225,32 +242,46 @@ sealed class RoslynSession
         return new CompileResponse { Status = "compiled", Warnings = warnings, Diagnostics = diagnosticText };
     }
 
-    List<Diagnostic> RunFunkeAnalyzers(Compilation compilation)
+    // Null when cancelled or when an analyzer broke.
+    ImmutableArray<Diagnostic>[]? AnalyzePendingTrees(Compilation compilation, SyntaxTree[] pending, CancellationToken cancellation)
     {
-        var reported = new List<Diagnostic>();
         try
         {
             var withAnalyzers = compilation.WithAnalyzers(m_FunkeAnalyzers, m_AnalyzerOptions);
-            var current = new HashSet<SyntaxTree>(m_Compilation!.SyntaxTrees);
-            foreach (SyntaxTree tree in m_Compilation.SyntaxTrees)
+            var results = new ImmutableArray<Diagnostic>[pending.Length];
+            // A session's first compile has every file pending: one after another took longer than the compile itself.
+            // Bounded, because every file on a pool thread at once starves the emit running beside this.
+            var options = new ParallelOptions { CancellationToken = cancellation, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) };
+            Parallel.ForAsync(0, pending.Length, options, async (i, token) =>
             {
-                if (!m_FunkeDiagnostics.TryGetValue(tree, out var cached))
-                {
-                    var model = compilation.GetSemanticModel(tree);
-                    cached = withAnalyzers.GetAnalyzerSyntaxDiagnosticsAsync(tree, CancellationToken.None).GetAwaiter().GetResult()
-                        .AddRange(withAnalyzers.GetAnalyzerSemanticDiagnosticsAsync(model, null, CancellationToken.None).GetAwaiter().GetResult());
-                    m_FunkeDiagnostics[tree] = cached;
-                }
-                reported.AddRange(cached);
-            }
-            foreach (SyntaxTree stale in m_FunkeDiagnostics.Keys.Where(tree => !current.Contains(tree)).ToList())
-            {
-                m_FunkeDiagnostics.Remove(stale);
-            }
+                var model = compilation.GetSemanticModel(pending[i]);
+                var syntax = await withAnalyzers.GetAnalyzerSyntaxDiagnosticsAsync(pending[i], token).ConfigureAwait(false);
+                results[i] = syntax.AddRange(await withAnalyzers.GetAnalyzerSemanticDiagnosticsAsync(model, null, token).ConfigureAwait(false));
+            }).GetAwaiter().GetResult();
+            return results;
         }
         catch (Exception)
         {
             // A broken analyzer must never block a reload; the full build still runs it and reports why.
+            return null;
+        }
+    }
+
+    List<Diagnostic> AdoptFunkeDiagnostics(SyntaxTree[] analyzed, ImmutableArray<Diagnostic>[] results)
+    {
+        for (int i = 0; i < analyzed.Length; ++i)
+        {
+            m_FunkeDiagnostics[analyzed[i]] = results[i];
+        }
+        var reported = new List<Diagnostic>();
+        var current = new HashSet<SyntaxTree>(m_Compilation!.SyntaxTrees);
+        foreach (SyntaxTree tree in current)
+        {
+            reported.AddRange(m_FunkeDiagnostics[tree]);
+        }
+        foreach (SyntaxTree stale in m_FunkeDiagnostics.Keys.Where(tree => !current.Contains(tree)).ToList())
+        {
+            m_FunkeDiagnostics.Remove(stale);
         }
         return reported;
     }

@@ -10,6 +10,7 @@
 #include <string>
 #include <memory>
 #include <cstddef>
+#include <functional>
 #include <chrono>
 #include <vector>
 
@@ -80,6 +81,13 @@ namespace Funke {
 		static const std::string* GetNativeScriptFault(const ScriptInstance& instance);
 		// Lifts that state so the next Update creates the instance again and runs Start once more.
 		static bool RetryNativeScript(Entity entity, size_t index);
+		// Replaces the native script build: hands reload state over, tears every native instance down and calls load. When
+		// load fails the instances are recreated from the build that is still loaded, with the same state.
+		static bool SwapNativeScripts(const std::function<bool()>& load);
+
+		// Called once the outgoing scene is released: wakes scripts that could not exist beside their old copy, all of
+		// them before the first OnStart.
+		static void AwakeDeferredScripts(Scene& scene);
 
 		// For dispatch-style hosts (ScriptLanguageHost defaults): OnDestroy for every instance of `host` in the scene,
 		// and Enable for its instances on a freshly instantiated subtree.

@@ -3,6 +3,7 @@
 #include "Graphics/Renderer3DInternal.hpp"
 #include "Scene/EditorVisibility.hpp"
 #include "Diagnostics/DebugStats.hpp"
+#include "Components/Graphics/MaterialInstanceValuesComponent.hpp"
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/PhysicsLayerComponent.hpp"
 #include "Components/General/Transform3DComponent.hpp"
@@ -367,6 +368,7 @@ namespace Funke {
 					&& material->TransparentShadows == TransparentShadowMode::None;
 				if (prepared.Program) {
 					prepared.Emissive.w = material->Fog ? 1.0f : 0.0f;
+					prepared.InstanceValues = PackInstanceValues(*material, prepared.Program->Description);
 				}
 				else {
 					prepared.Color = ToVec4(material->BaseColor);
@@ -444,6 +446,12 @@ namespace Funke {
 			instance.Emissive = prepared.Emissive;
 			instance.Surface = prepared.Surface;
 			instance.UvTransform = prepared.UvTransform;
+			if (program && program->Description.InstanceFloats > 0) {
+				instance.Custom = prepared.InstanceValues;
+				if (const auto* values = submitEntity == entt::null ? nullptr : submitRegistry->try_get<MaterialInstanceValuesComponent>(submitEntity)) {
+					ApplyInstanceValues(program->Description, *values, instance.Custom);
+				}
+			}
 			if (!prepared.Value) instance.Surface.z = lit ? 1.0f : 0.0f;
 			if (!m_ViewOptions.Lighting) instance.Surface.z = 0.0f;
 
@@ -762,6 +770,10 @@ namespace Funke {
 			[](const DrawItem& item) { return item.WeightedBlended; }) - gpu.DrawItems.begin());
 
 		wgpu::TextureView depthView = target.HasDepth ? target.DepthView : gpu.EnsureOwnDepth(device, target.Width, target.Height);
+		if (!wireframe) {
+			gpu.PrepareFramePipelines(device, target.ColorFormat, target.SampleCount, !mirror
+				&& (m_Settings.AmbientOcclusion != AmbientOcclusionQualityLevel::Off || m_Settings.IndirectDiffuse != IndirectDiffuseQualityLevel::Off));
+		}
 		wgpu::RenderPipeline wirePipeline = wireframe ? gpu.GetWirePipeline(device, target.ColorFormat, target.SampleCount) : nullptr;
 		wgpu::RenderPipeline transparentPipeline = !wireframe && transparentBegin < gpu.DrawItems.size()
 			? gpu.GetMeshPipeline(device, target.ColorFormat, target.SampleCount, true) : nullptr;

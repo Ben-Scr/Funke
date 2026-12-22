@@ -18,8 +18,9 @@ namespace Funke {
 		m_Bindings.Shutdown();
 	}
 
-	wgpu::RenderPipeline CustomSpriteDrawer::GetPipeline(const CustomShaderProgram& program, wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface) {
-		const uint64_t key = (program.Id << 24) ^ (static_cast<uint64_t>(colorFormat) << 8) ^ (surface ? 128u : 0u) ^ (sampleCount << 2) ^ (depthTest ? 2u : 0u) ^ (hasDepth ? 1u : 0u);
+	wgpu::RenderPipeline CustomSpriteDrawer::GetPipeline(const CustomShaderProgram& program, wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount,
+		SceneSurface2D::Targets surface) {
+		const uint64_t key = (program.Id << 24) ^ (static_cast<uint64_t>(colorFormat) << 8) ^ (static_cast<uint64_t>(surface) << 6) ^ (sampleCount << 2) ^ (depthTest ? 2u : 0u) ^ (hasDepth ? 1u : 0u);
 		if (auto it = m_Pipelines.find(key); it != m_Pipelines.end()) return it->second;
 		// Recompiles leave old ids behind; rebuilding the few live ones is cheap.
 		if (m_Pipelines.size() > 128) m_Pipelines.clear();
@@ -49,7 +50,7 @@ namespace Funke {
 			instanceAttributes[i].shaderLocation = 1u + i;
 		}
 		static_assert(offsetof(WebGPUSpriteResources::SpriteInstance, MaskSlice) == 7u * 16u);
-		wgpu::VertexBufferLayout buffers[2] = {};
+		wgpu::VertexBufferLayout buffers[3] = {};
 		buffers[0].arrayStride = sizeof(float) * 3;
 		buffers[0].stepMode = wgpu::VertexStepMode::Vertex;
 		buffers[0].attributeCount = 1;
@@ -58,6 +59,13 @@ namespace Funke {
 		buffers[1].stepMode = wgpu::VertexStepMode::Instance;
 		buffers[1].attributeCount = 8;
 		buffers[1].attributes = instanceAttributes;
+		wgpu::VertexAttribute valuesAttribute{};
+		valuesAttribute.format = wgpu::VertexFormat::Float32x4;
+		valuesAttribute.shaderLocation = k_SpriteInstanceValuesLocation;
+		buffers[2].arrayStride = sizeof(glm::vec4);
+		buffers[2].stepMode = wgpu::VertexStepMode::Instance;
+		buffers[2].attributeCount = 1;
+		buffers[2].attributes = &valuesAttribute;
 
 		const wgpu::BlendState blend = CustomShaderGpu::MakeBlendState(description.Blend);
 		wgpu::ColorTargetState colorTarget{};
@@ -70,12 +78,12 @@ namespace Funke {
 		fragment.entryPoint = "fs_main";
 		fragment.targetCount = 1;
 		fragment.targets = &colorTarget;
-		wgpu::ColorTargetState surfaceTargets[3];
-		if (surface) {
+		wgpu::ColorTargetState surfaceTargets[SceneSurface2D::k_MaxColorTargets];
+		if (surface != SceneSurface2D::Targets::None) {
 			WebGPUSpriteResources::MakeSurfaceTargets(colorTarget.blend, surfaceTargets);
 			surfaceTargets[0].format = colorFormat;
 			fragment.entryPoint = "fs_surface";
-			fragment.targetCount = 3;
+			fragment.targetCount = SceneSurface2D::ColorTargetCount(surface);
 			fragment.targets = surfaceTargets;
 		}
 
@@ -90,7 +98,7 @@ namespace Funke {
 		desc.layout = layout;
 		desc.vertex.module = program.Module;
 		desc.vertex.entryPoint = "vs_main";
-		desc.vertex.bufferCount = 2;
+		desc.vertex.bufferCount = description.InstanceFloats > 0 ? 3 : 2;
 		desc.vertex.buffers = buffers;
 		desc.fragment = &fragment;
 		desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
@@ -106,7 +114,7 @@ namespace Funke {
 	}
 
 	CustomSpriteDrawer::Draw CustomSpriteDrawer::Resolve(uint64_t materialGuid, ShaderTarget target,
-		wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface)
+		wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, SceneSurface2D::Targets surface)
 	{
 		if (materialGuid == 0 || !IsInitialized()) return {};
 		const Material* material = MaterialLibrary::Get(materialGuid);
@@ -116,6 +124,7 @@ namespace Funke {
 			Draw draw;
 			draw.Pipeline = GetPipeline(*program, colorFormat, hasDepth, depthTest, sampleCount, surface);
 			draw.Group = draw.Pipeline ? m_Bindings.GetGroup(materialGuid, material, *program) : nullptr;
+			draw.Shader = &program->Description;
 			if (draw.Pipeline && draw.Group) return draw;
 			program = program->IsFallback ? nullptr : CustomShaderGpu::GetFallback(target);
 		}

@@ -37,7 +37,9 @@ The Animator runs after the scripts each frame, so parameters a script sets in `
 - **C# script fields:** the public or `[ShowInEditor]` fields of scripts on the animated entities (`float`, `int`, `bool`, `Vector2/3/4`, `Color`). A track binds once the script has its instance, so scripts on children that are enabled later, prefab instances and scripts recreated by a hot reload are animated too. A script added at runtime is picked up as well.
 - **Rotations** use explicit Euler Multi-turn, Shortest Angle or Quaternion interpolation (see below).
 
-Tracks address their entity by a path of child names from the Animator's entity (`"Arm/Hand"`; empty for the Animator's own entity). Renaming a child breaks the path: the Animator then skips that track and logs one warning, and the Animation window shows the track in the warning color.
+Tracks address their entity by a path of child names from the Animator's entity (`"Arm/Hand"`; empty for the Animator's own entity). Renaming, moving or deleting a child breaks the path: the Animator then skips that track and logs one warning, and the Animation window shows the track in the warning color. The editor reports it at the moment of the edit, in the Console and in the answer of `funke editor apply`, with the Animator, the clip and the path. Clips are shared assets that other entities may use with the old name, so the editor does not rewrite them: undo the rename, or change the track's path in the clip.
+
+When several siblings share a name, a path through it always means the first one. The Animator, the editor (after the edit that made the path ambiguous) and `funke validate` warn about it; give the siblings different names. `funke validate` also lists paths that lead nowhere. It checks the clips and controllers that scenes and prefabs reference.
 
 ## Animation window
 

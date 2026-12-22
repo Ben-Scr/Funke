@@ -1556,3 +1556,66 @@ TEST_CASE("Controller lookup keeps the first named entries and drops unresolved 
 	CHECK(graph.Transitions[0].From == 0);
 	CHECK(graph.Transitions[0].To == 1);
 }
+
+TEST_CASE("Animator paths report missing children and same-named siblings") {
+	auto scene = Scene::CreateDetachedScene("AnimatorPaths");
+	Entity root = scene->CreateEntity("Root");
+	Entity body = scene->CreateEntity("Body");
+	body.SetParent(root);
+	Entity arm = scene->CreateEntity("Arm");
+	arm.SetParent(body);
+	constexpr uint64_t k_ClipGuid = 0xA11CE0054ull, k_ControllerGuid = 0xA11CE0055ull;
+	AnimationClip clip;
+	for (const char* property : { "Position.x", "Position.y" }) {
+		AnimationTrack track;
+		track.Path = "Body/Arm";
+		track.Component = "Transform2D";
+		track.Property = property;
+		track.Curve = MakeCurve({ { 0.0f, 0.0f }, { 1.0f, 1.0f } });
+		clip.Tracks.push_back(track);
+	}
+	AnimationClipLibrary::Set(k_ClipGuid, clip);
+	root.AddComponent<AnimatorComponent>().Clip = k_ClipGuid;
+	CHECK(FindAnimationPathProblems(root).empty());
+	CHECK(FindAnimationPathProblems(body).empty());
+
+	SUBCASE("a renamed child is missing, once per clip") {
+		arm.GetComponent<NameComponent>().Name = "Hand";
+		const auto problems = FindAnimationPathProblems(root);
+		REQUIRE(problems.size() == 1);
+		CHECK_FALSE(problems[0].Ambiguous);
+		CHECK(problems[0].Describe().find("'Body/Arm'") != std::string::npos);
+	}
+	SUBCASE("a namesake is ambiguous at any sibling count and level") {
+		for (int i = 0; i < 20; ++i) scene->CreateEntity("Filler").SetParent(root);
+		Entity twin = scene->CreateEntity("Body");
+		twin.SetParent(root);
+		const auto problems = FindAnimationPathProblems(root);
+		REQUIRE(problems.size() == 1);
+		CHECK(problems[0].Ambiguous);
+		// The same name elsewhere is no clash.
+		twin.GetComponent<NameComponent>().Name = "Legs";
+		Entity other = scene->CreateEntity("Arm");
+		other.SetParent(twin);
+		CHECK(FindAnimationPathProblems(root).empty());
+	}
+	SUBCASE("controllers check states, blend motions and layer masks") {
+		AnimatorController controller;
+		AnimatorState state;
+		state.Name = "Move";
+		state.UsesBlendTree = true;
+		state.BlendTree.Motions.push_back({ k_ClipGuid, 0.0f });
+		controller.States.push_back(state);
+		AnimatorLayer layer;
+		layer.Name = "Upper";
+		layer.Mask.Paths = { "", "Body/Head" };
+		controller.Layers.push_back(layer);
+		AnimatorControllerLibrary::Set(k_ControllerGuid, controller);
+		root.GetComponent<AnimatorComponent>().Controller = k_ControllerGuid;
+		arm.GetComponent<NameComponent>().Name = "Hand";
+		const auto problems = FindAnimationPathProblems(root);
+		REQUIRE(problems.size() == 2);
+		CHECK(problems[0].Path == "Body/Arm");
+		CHECK(problems[1].Source == "Layer 'Upper'");
+	}
+}

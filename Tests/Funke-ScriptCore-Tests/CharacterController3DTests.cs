@@ -12,7 +12,7 @@ public unsafe class CharacterController3DTests : IDisposable
 {
     private const ulong k_Player = 95001;
     private readonly NativeBindingsStruct m_Previous;
-    private static readonly float[] s_Settings = new float[10];
+    private static readonly float[] s_Settings = new float[12];
     private static readonly float[] s_State = new float[9];
     private static int s_Flags;
     private static float s_JumpSpeed;
@@ -32,7 +32,7 @@ public unsafe class CharacterController3DTests : IDisposable
         b.CharacterController3D_Jump = &Jump;
         b.CharacterController3D_GetState = &GetState;
         NativeCallbacks.Bindings = b;
-        float[] defaults = { 0.4f, 1.8f, 0, 0.9f, 0, 45, 0.3f, 0.02f, 1, 1 };
+        float[] defaults = { 0.4f, 1.8f, 0, 0.9f, 0, 45, 0.3f, 0.02f, 1, 1, 0, 0 };
         defaults.CopyTo(s_Settings, 0);
         Array.Clear(s_State);
         s_Flags = 0;
@@ -100,9 +100,14 @@ public unsafe class CharacterController3DTests : IDisposable
         controller.SkinWidth = 0.05f;
         controller.GravityScale = 2;
         controller.Interpolate = false;
+        Assert.False(controller.HasBody);
+        controller.HasBody = true;
+        controller.PushStrength = 150;
         controller.Center = new Vector3(0.1f, 1.1f, 0.2f);
         Assert.Equal(k_Player, s_LastId);
-        Assert.Equal(new[] { 0.4f, 2.2f, 0.1f, 1.1f, 0.2f, 35f, 0.45f, 0.05f, 2f, 0f }, s_Settings);
+        Assert.Equal(new[] { 0.4f, 2.2f, 0.1f, 1.1f, 0.2f, 35f, 0.45f, 0.05f, 2f, 0f, 1f, 150f }, s_Settings);
+        Assert.True(controller.HasBody);
+        Assert.Equal(150f, controller.PushStrength);
         Assert.False(controller.Interpolate);
         Assert.Equal(0.45f, controller.StepHeight);
     }

@@ -92,6 +92,11 @@ namespace Funke::UIEditor {
 				extras.Add(section, "Preview", Type::Graph, {}).Tooltip = "Drop a texture here";
 			}
 
+			if constexpr (std::is_same_v<System, System3D>) {
+				if (ps.Simulation == ParticleSimulation3D::Gpu && !ps.RunsOnGpu())
+					extras.Add(section, "GPU Simulation", Type::Label, {}).Text = "Unavailable here: runs on the CPU";
+			}
+
 			const auto bursts = ps.GetBursts();
 			auto& header = add("Bursts", Type::Label, [this](System& ps, const Field&) {
 				Burst = ps.GetBursts().size();

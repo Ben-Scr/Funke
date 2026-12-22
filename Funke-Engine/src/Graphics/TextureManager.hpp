@@ -26,6 +26,7 @@ namespace Funke {
         // Successfully loaded entries only; never initiates a load.
         static size_t GetLoadedCount();
             static void Initialize();
+            static bool IsInitialized() { return s_IsInitialized; }
             static void Shutdown();
 
             static TextureHandle LoadTexture(const std::string_view& path, Filter filter = Filter::Point, Wrap u = Wrap::Clamp, Wrap v = Wrap::Clamp);

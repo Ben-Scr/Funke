@@ -74,6 +74,7 @@ namespace Funke::Renderer3DDetail {
 
 	// Group 0 binding 13 (Shaders/LightProbeVolume.hpp): this view's light probe volumes, lowest priority first, then the
 	// probes of every volume. A uniform buffer: custom Mesh3D shaders may use all storage buffers and textures of a stage.
+	// D3D binds it as a storage buffer from an extra slot (WebGPUBackend::UsesStorageLightVolumes).
 	constexpr size_t k_MaxLightVolumes = 4;
 	constexpr uint32_t k_MaxLightProbes = 1000;
 	constexpr uint32_t k_LightProbeWords = 16;

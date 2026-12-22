@@ -805,6 +805,28 @@ namespace Funke {
 		}
 	}
 
+	bool ScriptSystem::SwapNativeScripts(const std::function<bool()>& load)
+	{
+		ForEachLoadedScene([](Scene& loadedScene) {
+			for (auto [entity, component] : loadedScene.GetRegistry().view<ScriptComponent>().each()) {
+				(void)entity;
+				for (ScriptInstance& instance : component.Scripts) {
+					if (!instance.HasNativeInstance()) continue;
+					// Before Start there is nothing to carry over, and restoring would undo what Start sets up.
+					if (instance.HasStarted())
+						instance.SetReloadState(ScriptSystemInternal::CaptureNativeReloadState(*instance.GetNativePtr(), instance.GetClassName()));
+					if (Application::GetIsPlaying()) continue;
+					const std::string prefix = instance.GetClassName() + ".";
+					for (const auto& [name, value] : m_NativeHost.GetFieldValues(instance.GetNativePtr())) {
+						component.PendingFieldValues[prefix + name] = value;
+					}
+				}
+			}
+			TeardownNativeScripts(loadedScene);
+		});
+		return load();
+	}
+
 	void ScriptSystem::FinishNativeRebuild(ScriptSystem* system)
 	{
 		Process::Result result;
@@ -827,22 +849,7 @@ namespace Funke {
 				}
 				else {
 					// Swap only after the replacement DLL exists so failed rebuilds keep the previous host alive.
-					ForEachLoadedScene([](Scene& loadedScene) {
-						for (auto [entity, component] : loadedScene.GetRegistry().view<ScriptComponent>().each()) {
-							(void)entity;
-							if (Application::GetIsPlaying()) continue;
-							for (const ScriptInstance& instance : component.Scripts) {
-								if (!instance.HasNativeInstance()) continue;
-								const std::string prefix = instance.GetClassName() + ".";
-								for (const auto& [name, value] : m_NativeHost.GetFieldValues(instance.GetNativePtr())) {
-									component.PendingFieldValues[prefix + name] = value;
-								}
-							}
-						}
-						TeardownNativeScripts(loadedScene);
-					});
-
-					if (!m_NativeHost.LoadDLL(m_NativeDLLPath)) {
+					if (!SwapNativeScripts([] { return m_NativeHost.LoadDLL(m_NativeDLLPath); })) {
 						FNK_ERROR_TAG("ScriptSystem", "Native scripts built, but failed to load '{}'", m_NativeDLLPath);
 						m_NativeRebuildError = "Native scripts built, but the library could not be loaded: " + m_NativeDLLPath;
 						FNK_WARN_TAG("ScriptSystem", "Keeping the previous native script DLL loaded; instances will be recreated on the next update.");

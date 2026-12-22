@@ -306,7 +306,7 @@ public class MeshCollider3D : Collider3D
 public unsafe class CharacterController3D : Component
 {
     // Packed layouts documented in ScriptBindingsPhysics3D.cpp.
-    private const int k_ValueCount = 10;
+    private const int k_ValueCount = 12;
     private const int k_StateCount = 9;
 
     private float Read(int index)
@@ -390,6 +390,23 @@ public unsafe class CharacterController3D : Component
     {
         get => Read(9) != 0.0f;
         set => Write(9, value ? 1.0f : 0.0f);
+    }
+
+    /// <summary>
+    /// Puts a solid capsule into the physics world, so raycasts, shape casts, triggers, dynamic bodies and other controllers
+    /// meet the character (default off). Its own queries then need the entity as the ignored one.
+    /// </summary>
+    public bool HasBody
+    {
+        get => Read(10) != 0.0f;
+        set => Write(10, value ? 1.0f : 0.0f);
+    }
+
+    /// <summary>Largest force in newtons it pushes dynamic bodies with; 0 (default) = they block it like walls.</summary>
+    public float PushStrength
+    {
+        get => Read(11);
+        set => Write(11, value);
     }
 
     /// <summary>

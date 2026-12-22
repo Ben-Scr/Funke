@@ -194,7 +194,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 
 - No geometry or tessellation stage, and no custom render passes or render targets from a shader (compute writes `RenderTexture`s, see Compute).
 - No access to other objects' data or the previous frame; the scene colour and depth only in Camera 3D post effects and `@sceneInputs` Mesh3D shaders, the mirrored scene only in `@reflection` Mesh3D shaders.
-- No per-instance properties: values belong to the material. Per-renderer variation comes from the renderer's `Color`, from vertex data, or from separate materials.
+- Per-renderer values: `// @property instance <type> <name>` in Mesh3D and UI shaders only, 4 floats in total, read as `instance.<name>`. Sprite2D, PostProcess, Skybox and Compute have none: vary sprites through the renderer's `Color` or separate materials.
 - No custom lighting model on Mesh3D beyond what `SurfaceOutput` exposes (`unlit` plus your own colour is the escape hatch).
 - No 3D, cube or array textures as properties; property and storage textures are 2D.
 

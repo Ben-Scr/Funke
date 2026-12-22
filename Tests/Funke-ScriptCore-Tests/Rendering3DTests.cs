@@ -43,7 +43,7 @@ public class Rendering3DTests
         Assert.Equal(9, InternalCalls.PointLightValueCount);
         Assert.Equal(11, InternalCalls.SpotLightValueCount);
         Assert.Equal(23, InternalCalls.CameraSkyValueCount);
-        Assert.Equal(29, InternalCalls.ParticleSystem3DValueCount);
+        Assert.Equal(30, InternalCalls.ParticleSystem3DValueCount);
         Assert.Equal(21, InternalCalls.SkinnedMeshRendererValueCount);
         Assert.Equal(9, InternalCalls.SkinnedMeshBoneValueCount);
     }
@@ -67,6 +67,7 @@ public class Rendering3DTests
         Assert.Equal(3, (int)ParticleShape3D.Box);
         Assert.Equal(1, (int)ParticleSpace3D.World);
         Assert.Equal(1, (int)ParticleBlendMode3D.Additive);
+        Assert.Equal(1, (int)ParticleSimulation3D.Gpu);
     }
 
     [Fact]

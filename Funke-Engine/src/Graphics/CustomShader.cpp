@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Graphics/CustomShader.hpp"
+#include "Components/Graphics/MaterialInstanceValuesComponent.hpp"
 #include "Graphics/ComputeShader.hpp"
 #include "Graphics/SceneSurface2D.hpp"
 #if FUNKE_WITH_3D
@@ -1573,7 +1574,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			return true;
 		}
 
-		// `<type> <name> [= <default>] [range(<min>, <max>)]`
+		// `[instance] <type> <name> [= <default>] [range(<min>, <max>)]`
 		bool ParseProperty(std::string_view text, int line, ShaderProperty& out, std::string& error, bool& accessGiven) {
 			text = StringHelper::TrimView(text);
 			size_t cursor = 0;
@@ -1583,7 +1584,11 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				while (cursor < text.size() && IsIdentifierChar(text[cursor])) ++cursor;
 				return text.substr(begin, cursor - begin);
 			};
-			const std::string_view typeText = readWord();
+			std::string_view typeText = readWord();
+			if (typeText == "instance") {
+				out.PerInstance = true;
+				typeText = readWord();
+			}
 			if (!ParsePropertyType(typeText, out.Type)) {
 				error = typeText.empty() ? "@property needs a type: float, vec2, vec3, vec4, color, texture, storageTexture or buffer"
 					: "unknown property type '" + std::string(typeText) + "' (float, vec2, vec3, vec4, color, texture, storageTexture, buffer)";
@@ -1603,6 +1608,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				return false;
 			}
 			out.Name = std::string(name);
+			out.NameHash = HashShaderPropertyName(name);
 			out.Line = line;
 			out.Default = out.Type == ShaderPropertyType::Color ? glm::vec4(1.0f) : glm::vec4(0.0f);
 			if (out.Type == ShaderPropertyType::StorageTexture || out.Type == ShaderPropertyType::StorageBuffer) {
@@ -1692,6 +1698,45 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		void ReplaceAll(std::string& text, std::string_view from, std::string_view to) {
 			for (size_t pos = text.find(from); pos != std::string::npos; pos = text.find(from, pos + to.size())) {
 				text.replace(pos, from.size(), to);
+			}
+		}
+	}
+
+	namespace {
+		// `instance` holds this draw's values; the entry points fill it before they call user code.
+		std::string ComposeInstanceProperties(const ShaderDescription& description) {
+			std::string fields, assignments;
+			for (const ShaderProperty& property : description.Properties) {
+				const int components = property.GetComponentCount();
+				if (!property.PerInstance || components == 0 || property.InstanceOffset + components > k_MaxShaderInstanceFloats) continue;
+				fields += "\t" + property.Name + ": " + WgslType(property.Type) + ",\n";
+				assignments += "\tinstance." + property.Name + " = v." + std::string("xyzw").substr(property.InstanceOffset, components) + ";\n";
+			}
+			return "\nstruct InstanceProperties {\n" + fields + "};\nvar<private> instance: InstanceProperties;\nfn fnk_setInstance(v: vec4<f32>) {\n"
+				+ assignments + "}\n";
+		}
+
+		// Adds the instance vec4 to the vertex input and the varyings of a template that has none.
+		void RouteInstanceValues(std::string& entries, ShaderTarget target) {
+			auto after = [&](std::string_view line, const std::string& added) {
+				FNK_CORE_ASSERT(entries.find(line) != std::string::npos, FunkeErrorCode::InvalidArgument, "Shader template changed: instance values have no anchor");
+				ReplaceAll(entries, line, std::string(line) + added);
+			};
+			const bool mesh = target == ShaderTarget::Mesh3D;
+			const std::string input = "\n\t@location(" + std::to_string(mesh ? k_MeshInstanceValuesLocation : k_SpriteInstanceValuesLocation)
+				+ ") fnk_instance: vec4<f32>,";
+			const std::string pass = "\n\tout.fnk_instance = in.fnk_instance;", read = "\n\tfnk_setInstance(in.fnk_instance);";
+			if (mesh) {
+				after("@location(13) uvTransform: vec4<f32>,", input);
+				after("@location(6) @interpolate(flat) fogged: f32,", "\n\t@location(7) @interpolate(flat) fnk_instance: vec4<f32>,");
+				after("out.fogged = in.emissive.w;", pass);
+				after("fn fnk_surfaceInput(in: FnkVaryings, frontFacing: bool) -> SurfaceInput {", read);
+			}
+			else {
+				after("@location(8) i_data7: vec4<u32>,", input);
+				after("@location(8) @interpolate(flat) maskSlice: vec4<u32>,", "\n\t@location(9) @interpolate(flat) fnk_instance: vec4<f32>,");
+				after("out.fnk_surface = in.i_data2.w;", pass);
+				after("fn fnk_spriteColor(in: FnkVaryings) -> vec4<f32> {", read);
 			}
 		}
 	}
@@ -1877,6 +1922,12 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		const bool storageTarget = description.Target == ShaderTarget::Mesh3D || description.Target == ShaderTarget::Compute;
 		std::string storageSignature;
 		for (ShaderProperty& property : description.Properties) {
+			if (property.PerInstance) {
+				if (property.GetComponentCount() == 0) error(property.Line, "instance properties are float, vec2, vec3, vec4 or color; '" + property.Name + "' is not");
+				else if (description.Target != ShaderTarget::Mesh3D && description.Target != ShaderTarget::UI) {
+					error(property.Line, "instance properties are for Mesh3D and UI shaders");
+				}
+			}
 			if (property.Type == ShaderPropertyType::Texture) {
 				property.TextureSlot = textureSlot++;
 				continue;
@@ -1906,6 +1957,14 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				continue;
 			}
 			const int components = property.GetComponentCount();
+			if (property.PerInstance && (description.Target == ShaderTarget::Mesh3D || description.Target == ShaderTarget::UI)) {
+				property.InstanceOffset = description.InstanceFloats;
+				description.InstanceFloats += static_cast<uint32_t>(components);
+				if (description.InstanceFloats > k_MaxShaderInstanceFloats) {
+					error(property.Line, "'" + property.Name + "' exceeds the " + std::to_string(k_MaxShaderInstanceFloats)
+						+ " floats all instance properties of a shader share");
+				}
+			}
 			const uint32_t alignment = components == 1 ? 4u : components == 2 ? 8u : 16u;
 			property.Offset = AlignUp(cursor, alignment);
 			cursor = property.Offset + static_cast<uint32_t>(components) * 4u;
@@ -1995,6 +2054,7 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 		if (!anyValue) prelude += "\tfnk_unused: vec4<f32>,\n";
 		prelude += "};\n\n@group(1) @binding(1) var<uniform> material: MaterialProperties;\n";
+		if (description.InstanceFloats > 0) prelude += ComposeInstanceProperties(description);
 		for (const ShaderProperty& property : description.Properties) {
 			if (property.Type != ShaderPropertyType::Texture) continue;
 			const uint32_t binding = k_CustomShaderFirstTextureBinding + property.TextureSlot * 2;
@@ -2045,7 +2105,9 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 #if FUNKE_WITH_3D
 		if (description.Target == ShaderTarget::Mesh3D) entries += BuiltInShaders::k_LightProbeVolumeWGSL;
 #endif
-		ReplaceAll(entries, "FNK_VERTEX_CALL", description.HasVertexFunction ? "v = vertex(v);" : "");
+		ReplaceAll(entries, "FNK_VERTEX_CALL", !description.HasVertexFunction ? ""
+			: description.InstanceFloats > 0 ? "fnk_setInstance(in.fnk_instance);\n\tv = vertex(v);" : "v = vertex(v);");
+		if (description.InstanceFloats > 0) RouteInstanceValues(entries, description.Target);
 
 		ComposedShader composed;
 		composed.UserLineOffset = CountLines(prelude);

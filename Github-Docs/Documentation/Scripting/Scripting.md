@@ -944,6 +944,30 @@ auto& audio = GetOrAddComponent<AudioSourceComponent>();
 
 For a registered class derived from `NativeScript`, `AddComponent<T>`, `GetComponent<T>`, `HasComponent<T>`, `TryGetComponent<T>`, `GetOrAddComponent<T>` and `RemoveComponent<T>` use the native script host on both APIs. They never store a script object as an EnTT data component. Get/add operations return a nullable script pointer; const get/try operations return `const T*`. Missing registration, an invalid entity or creation failure returns null. `GetOrAddComponent` reuses a live script without calling `Start()` again, or follows the existing attach/start lifecycle when absent. These APIs do not resolve C# script types. Borrowed native script pointers expire on removal or reload.
 
+### Keep state across a rebuild
+
+A native rebuild replaces every script instance. In Edit mode the Inspector fields are kept. To keep runtime state in Play mode, override two methods:
+
+```cpp
+class Counter : public NativeScript {
+public:
+    void Update() override { ++m_Frames; }
+
+    uint32_t GetReloadStateVersion() const override { return 1; }
+    void CaptureReloadState(NativeReloadState& state) const override { state.Set("frames", m_Frames); }
+    void RestoreReloadState(NativeReloadState& state) override { state.TryGet("frames", m_Frames); }
+
+private:
+    int m_Frames = 0;
+};
+```
+
+- `CaptureReloadState` runs on the old instance before `OnDestroy`. `RestoreReloadState` runs on the new one after `OnAwake`, `OnEnable` and `Start`, so it replaces what `Start` set up.
+- `Set` and `TryGet` accept numbers, enums, plain structs, strings and vectors of plain values. Everything is copied. Pointers do not compile; do not hide one inside a struct, because the old library is unloaded.
+- `TryGet` returns false and leaves the variable alone when the name is missing or its type or size changed. Values nobody read are listed in a warning. Raise `GetReloadStateVersion` when a value changes its meaning: a state of another version is dropped with a warning.
+- Scripts without these methods start again from their initial values, as before.
+- To rebuild while playing, turn off **Preferences › Exit Play Mode on Recompilation**. The simulation is not paused: physics, C# and Bolt scripts keep running, and native scripts keep running with the old code until the new library is ready. The swap happens between two frames.
+
 Native project setup also creates `.vscode/funke-cpp.code-snippets` if it is absent. Open the game project folder in VS Code and use the prefix through completion or **Insert Snippet**. Existing snippet files are preserved, including user edits. These snippets expand to ordinary C++ and add no runtime machinery:
 
 | Prefix | Expansion |

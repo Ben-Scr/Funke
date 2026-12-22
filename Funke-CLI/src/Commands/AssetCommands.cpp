@@ -5,10 +5,12 @@
 #include "Commands/ScriptFieldChecks.hpp"
 #include "Commands/CommandHelpers.hpp"
 
+#include "Animation/AnimationBinding.hpp"
 #include "Animation/AnimationClip.hpp"
 #include "Animation/AnimatorController.hpp"
 #include "Assets/AssetRegistry.hpp"
 #include "Build/GameBuilder.hpp"
+#include "Components/General/AnimatorComponent.hpp"
 #include "Editor/SpriteSlicing.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
 #include "Graphics/ImageProcessing.hpp"
@@ -1101,6 +1103,14 @@ namespace Funke::Cli {
 				}
 			}
 
+			void CheckAnimationPaths(const std::filesystem::path& file, Scene& scene) {
+				for (const auto entity : scene.GetRegistry().view<AnimatorComponent>()) {
+					Entity animator = scene.GetEntity(entity);
+					for (const AnimationPathProblem& problem : FindAnimationPathProblems(animator))
+						Warning(file, "Animator on '" + animator.GetName() + "': " + problem.Describe());
+				}
+			}
+
 			void CheckSerializedFiles() {
 				const std::filesystem::path assets = Path::FromUtf8(m_Project.AssetsDirectory);
 				std::vector<std::filesystem::path> scenes;
@@ -1158,16 +1168,19 @@ namespace Funke::Cli {
 					return;
 				}
 				// Last word goes to the engine itself: anything it rejects here fails in the editor and the runtime too.
+				SceneSerializer::PrefabReadScope prefabReads;
 				for (const std::filesystem::path& scene : scenes) {
 					LoadedScene loaded;
 					std::string loadError;
 					if (!LoadScene(scene, loaded, loadError)) Error(scene, "rejected by the engine's scene loader");
+					else CheckAnimationPaths(scene, *loaded.Scene);
 				}
 				for (const std::filesystem::path& prefab : prefabs) {
 					auto scene = Scene::CreateDetachedScene("##Validate");
 					if (SceneSerializer::LoadEntityFromFile(*scene, Path::ToUtf8(prefab)) == entt::null) {
 						Error(prefab, "rejected by the engine's prefab loader");
 					}
+					else CheckAnimationPaths(prefab, *scene);
 				}
 			}
 

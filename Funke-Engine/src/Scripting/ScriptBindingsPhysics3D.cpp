@@ -25,7 +25,7 @@
 //   Rigidbody3D_AddForce: kind 0 = force, 1 = force at position (px,py,pz), 2 = torque; mode = ForceMode3D
 //   Physics3D_Raycast:    hitValues = [pointX, pointY, pointZ, normalX, normalY, normalZ, distance]
 //   Physics3D_Cast/Overlap: shape floats per kind at DecodeQueryShape; casts write PackedHit3D records
-//   CharacterController3D_Get/Set: [radius, height, centerX, centerY, centerZ, maxSlope, stepHeight, skinWidth, gravityScale, interpolate]
+//   CharacterController3D_Get/Set: [radius, height, centerX, centerY, centerZ, maxSlope, stepHeight, skinWidth, gravityScale, interpolate, hasBody, pushStrength]
 //   CharacterController3D_GetState: returns bit 0 grounded, bit 1 steep ground;
 //                         values = [velocityXYZ, groundNormalXYZ, moveVelocityXYZ]
 //   Rigidbody3D_ReadBatch/WriteBatch: arrays hold XYZ per id. Read fills every non-null output (position, linear,
@@ -346,7 +346,7 @@ namespace Funke {
 			return static_cast<int>(std::min<size_t>(total, std::numeric_limits<int>::max()));
 		}
 
-		constexpr int k_CharacterValueCount = 10;
+		constexpr int k_CharacterValueCount = 12;
 		constexpr int k_CharacterStateCount = 9;
 
 		void Funke_CharacterController3D_Get(uint64_t id, float* values, int count) {
@@ -356,7 +356,7 @@ namespace Funke {
 				return found ? *found : CharacterController3DComponent{};
 			}();
 			const float packed[k_CharacterValueCount] = { c.Radius, c.Height, c.Center.x, c.Center.y, c.Center.z,
-				c.MaxSlope, c.StepHeight, c.SkinWidth, c.GravityScale, c.Interpolate ? 1.0f : 0.0f };
+				c.MaxSlope, c.StepHeight, c.SkinWidth, c.GravityScale, c.Interpolate ? 1.0f : 0.0f, c.HasBody ? 1.0f : 0.0f, c.PushStrength };
 			std::copy_n(packed, std::min(count, k_CharacterValueCount), values);
 		}
 
@@ -371,6 +371,8 @@ namespace Funke {
 			c->SkinWidth = std::clamp(values[7], 0.001f, 1.0f);
 			c->GravityScale = values[8];
 			c->Interpolate = values[9] != 0.0f;
+			c->HasBody = values[10] != 0.0f;
+			c->PushStrength = std::isfinite(values[11]) ? std::max(values[11], 0.0f) : 0.0f;
 		}
 
 		void Funke_CharacterController3D_Move(uint64_t id, float x, float y, float z) {

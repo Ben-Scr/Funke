@@ -1,0 +1,1 @@
+- Screen-space reflections no longer look grainy or frayed close to the camera: rays spread their steps over the visible part of the screen and refine each hit to the surface. The pass costs about 0.1 ms more at Low and 0.4 ms more at High (Radeon RX 7800 XT, 1440p, a floor filling most of the view); `Off` is unchanged.

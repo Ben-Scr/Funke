@@ -105,6 +105,7 @@ namespace Funke {
 	}
 
 	PhysicsWorld3D::Impl::~Impl() {
+		for (CharacterRecord& record : Characters | std::views::values) ReleaseCharacter(record, true);
 		Characters.clear();
 		// Constraints point at their bodies and must leave the system first.
 		for (JointRecord& joint : Joints | std::views::values) ReleaseJoint(joint);
@@ -116,6 +117,10 @@ namespace Funke {
 		for (const BodyRecord& record : Bodies | std::views::values) {
 			ids.push_back(record.Id);
 			Shared->Owners.erase(record.Id.GetIndexAndSequenceNumber());
+			if (record.Sensor.IsInvalid()) continue;
+			ids.push_back(record.Sensor);
+			Shared->Owners.erase(record.Sensor.GetIndexAndSequenceNumber());
+			Shared->OwnPairs.erase(SortedPairKey(record.Id, record.Sensor));
 		}
 		if (!ids.empty()) {
 			JPH::BodyInterface& bodies = System.GetBodyInterface();
@@ -134,6 +139,9 @@ namespace Funke {
 	JPH::ValidateResult PhysicsWorld3D::Simulation::OnContactValidate(const JPH::Body& a, const JPH::Body& b,
 		JPH::RVec3Arg, const JPH::CollideShapeResult&) {
 		if (!NoCollidePairs.empty() && NoCollidePairs.contains(SortedPairKey(a.GetID(), b.GetID()))) {
+			return JPH::ValidateResult::RejectAllContactsForThisBodyPair;
+		}
+		if (!OwnPairs.empty() && OwnPairs.contains(SortedPairKey(a.GetID(), b.GetID()))) {
 			return JPH::ValidateResult::RejectAllContactsForThisBodyPair;
 		}
 		return (LayerSettings.GetCollisionMask(BodyLayers[a.GetID().GetIndex()]) & BodyLayers[b.GetID().GetIndex()]) != 0
@@ -208,7 +216,12 @@ namespace Funke {
 			for (const Impl::BodyRecord& record : world->Bodies | std::views::values) {
 				bodies.InvalidateContactCache(record.Id);
 				if (record.Motion != JPH::EMotionType::Static) bodies.ActivateBody(record.Id);
+				if (record.Sensor.IsInvalid()) continue;
+				bodies.InvalidateContactCache(record.Sensor);
+				if (record.Motion != JPH::EMotionType::Static) bodies.ActivateBody(record.Sensor);
 			}
+			for (const Impl::CharacterRecord& record : world->Characters | std::views::values)
+				if (record.HasBody) bodies.InvalidateContactCache(record.Character->GetInnerBodyID());
 		}
 	}
 
@@ -318,6 +331,14 @@ namespace Funke {
 		Shared->ForgetBodyContacts(record.Id, notifyExit);
 		bodies.RemoveBody(record.Id);
 		bodies.DestroyBody(record.Id);
+		if (!record.Sensor.IsInvalid()) {
+			Shared->Owners.erase(record.Sensor.GetIndexAndSequenceNumber());
+			Shared->OwnPairs.erase(SortedPairKey(record.Id, record.Sensor));
+			Shared->ForgetBodyContacts(record.Sensor, notifyExit);
+			bodies.RemoveBody(record.Sensor);
+			bodies.DestroyBody(record.Sensor);
+			record.Sensor = JPH::BodyID();
+		}
 		record.Id = JPH::BodyID();
 	}
 

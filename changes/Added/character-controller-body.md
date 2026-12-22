@@ -1,0 +1,1 @@
+- 3D characters can take part in physics: **Has Body** on the Character Controller 3D makes raycasts, triggers, dynamic bodies and other controllers meet the capsule, and **Push Strength** lets it push dynamic bodies. Both are off by default.

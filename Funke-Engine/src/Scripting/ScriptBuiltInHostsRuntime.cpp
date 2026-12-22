@@ -411,6 +411,9 @@ namespace Funke {
 		void StartRuntime(Scene&) override { ScriptSystem::StartManagedRuntime(); }
 		void StartProject(ScriptSystem& system) override { ScriptSystem::StartManagedProject(&system); }
 		void AwakeScene(Scene& scene, bool firstScene) override { ScriptSystem::AwakeManagedScene(scene, firstScene); }
+		void AwakeDeferredScripts(Scene& scene) override {
+			if (ScriptEngine::IsInitialized() && ScriptEngine::TakeDeferredInstances()) CreateAndAwakeManagedSceneScripts(scene);
+		}
 		void TeardownScene(Scene& scene) override {
 			if (ScriptEngine::IsInitialized()) ScriptSystem::TeardownManagedScripts(scene);
 		}
@@ -679,6 +682,7 @@ namespace Funke {
 			bool Awake = false;
 			bool Enabled = false;
 			bool Started = false;
+			std::shared_ptr<NativeReloadState> ReloadState;
 		};
 
 		std::unordered_map<uint32_t, NativeObject> s_NativeSystems;
@@ -707,8 +711,36 @@ namespace Funke {
 		return it == s_NativeAssets.end() ? nullptr : it->second.Instance;
 	}
 
+	std::shared_ptr<NativeReloadState> ScriptSystemInternal::CaptureNativeReloadState(const NativeScript& script, const std::string& name) {
+		auto state = std::make_shared<NativeReloadState>();
+		try {
+			script.CaptureReloadState(*state);
+			state->Version = script.GetReloadStateVersion();
+			if (!state->IsEmpty()) return state;
+		}
+		catch (const std::exception& e) {
+			FNK_ERROR_TAG("ScriptSystem", "'{}' failed in CaptureReloadState and restarts without its state: {}", name, e.what());
+		}
+		catch (...) {
+			FNK_ERROR_TAG("ScriptSystem", "'{}' failed in CaptureReloadState and restarts without its state", name);
+		}
+		return nullptr;
+	}
+
+	void ScriptSystemInternal::RestoreNativeReloadState(NativeScript& script, const std::string& name, NativeReloadState& state) {
+		if (const uint32_t version = script.GetReloadStateVersion(); version != state.Version) {
+			FNK_WARN_TAG("ScriptSystem", "'{}' starts fresh: its reload state has version {}, the new build expects {}", name, state.Version, version);
+			return;
+		}
+		script.RestoreReloadState(state);
+		if (const std::string unread = state.GetUnreadKeys(); !unread.empty())
+			FNK_WARN_TAG("ScriptSystem", "'{}' did not restore these reload values (unread, or their type changed): {}", name, unread);
+	}
+
 	void ScriptSystemInternal::PrepareNativeObjectReload() {
 		s_NativeWindows.clear();
+		for (auto& [id, object] : s_NativeSystems)
+			if (object.Instance && object.Started) object.ReloadState = CaptureNativeReloadState(*object.Instance, object.Name);
 		std::vector<uint32_t> enabled;
 		for (const auto& [id, object] : s_NativeSystems) if (object.Enabled) enabled.push_back(id);
 		for (auto id : enabled) {
@@ -734,6 +766,17 @@ namespace Funke {
 				if (event == ScriptHostEvent::Awake ? object.Awake : event == ScriptHostEvent::Enable ? object.Enabled : object.Started)
 					SendSystemEvent(object, event);
 			}
+		}
+		for (auto id : handles) {
+			auto it = s_NativeSystems.find(id);
+			if (it == s_NativeSystems.end()) continue;
+			const auto state = std::exchange(it->second.ReloadState, nullptr);
+			if (!state || !it->second.Instance) continue;
+			const std::string name = it->second.Name;
+			std::optional<ScriptSceneScope> scope;
+			if (it->second.Owner) scope.emplace(*it->second.Owner);
+			try { RestoreNativeReloadState(*it->second.Instance, name, *state); }
+			catch (...) { FNK_CORE_ERROR_TAG("ScriptSystem", "Native system '{}' failed in RestoreReloadState", name); }
 		}
 	}
 
@@ -945,7 +988,18 @@ namespace Funke {
 			if (event == ScriptHostEvent::Update && !instance->HasStarted()) {
 				instance->MarkStarted();
 				instance = Invoke(*scene, entity, *instance, ScriptHostEvent::Start);
-				if (!instance || !instance->HasEnabled()) return;
+				if (!instance) return;
+				if (const auto state = instance->TakeReloadState()) {
+					auto* started = instance->GetNativePtr();
+					const std::string name = instance->GetClassName();
+					std::string error;
+					const bool ok = TryInvokeNativeScript(*instance, "RestoreReloadState",
+						[&] { ScriptSystemInternal::RestoreNativeReloadState(*started, name, *state); }, &error);
+					instance = FindNativeScriptInstance(*scene, entity, started);
+					if (!ok && instance) FaultNativeScript(*scene, *instance, std::move(error));
+					if (!ok || !instance) return;
+				}
+				if (!instance->HasEnabled()) return;
 			}
 			// A successful frame callback needs no second lookup in the entity's script list.
 			auto* native = instance->GetNativePtr();

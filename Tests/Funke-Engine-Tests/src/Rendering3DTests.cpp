@@ -34,6 +34,7 @@
 #include "Graphics/Backend/WebGPUBackend.hpp"
 #include "Graphics/CustomShaderGpu.hpp"
 #include "Graphics/CustomShaderLibrary.hpp"
+#include "Graphics/FbxImporter.hpp"
 #include "Graphics/Framebuffer.hpp"
 #include "Graphics/Frustum.hpp"
 #include "Graphics/Lighting3D.hpp"
@@ -2723,6 +2724,113 @@ TEST_CASE("FBX imports static ASCII geometry and animated binary geometry in met
 	REQUIRE(File::WriteAllText(bad, "not an FBX document"));
 	CHECK_FALSE(MeshLibrary::LoadAssetFromFile(bad, asset));
 	CHECK(asset.Data.Indices.empty());
+}
+
+namespace {
+	// A 1 x 2 x 3 corner tetrahedron, wound counter-clockwise seen from outside.
+	std::string TetrahedronFbx(const std::string& globals, const std::string& model, const std::string& geometry = {}, const std::string& more = {}) {
+		return "; FBX 7.4.0 project file\nFBXHeaderExtension:  {\n FBXHeaderVersion: 1003\n FBXVersion: 7400\n}\n"
+			"GlobalSettings:  {\n Properties70:  {\n" + globals + " }\n}\n"
+			"Objects:  {\n Geometry: 1, \"Geometry::T\", \"Mesh\" {\n"
+			"  Vertices: *12 {\n   a: 0,0,0,1,0,0,0,2,0,0,0,3\n  }\n"
+			"  PolygonVertexIndex: *12 {\n   a: 0,2,-2,0,1,-4,0,3,-3,1,2,-4\n  }\n" + geometry + " }\n"
+			" Model: 2, \"Model::T\", \"Mesh\" {\n  Version: 232\n  Properties70:  {\n" + model + "  }\n }\n" + more + "}\n"
+			"Connections:  {\n C: \"OO\",1,2\n C: \"OO\",2,0\n" + (more.empty() ? "" : " C: \"OO\",10,2\n C: \"OO\",11,2\n") + "}\n";
+	}
+	std::string FbxVector(const std::string& name, const std::string& value) {
+		return "   P: \"" + name + "\", \"Vector3D\", \"Vector\", \"\"," + value + "\n";
+	}
+	std::string FbxInt(const std::string& name, int value) { return "  P: \"" + name + "\", \"int\", \"Integer\", \"\"," + std::to_string(value) + "\n"; }
+	std::string FbxUnit(double value) { return "  P: \"UnitScaleFactor\", \"double\", \"Number\", \"\"," + std::to_string(value) + "\n"; }
+	std::string FbxAxes(int up, int upSign, int front, int frontSign, int right, int rightSign) {
+		return FbxInt("UpAxis", up) + FbxInt("UpAxisSign", upSign) + FbxInt("FrontAxis", front) + FbxInt("FrontAxisSign", frontSign)
+			+ FbxInt("CoordAxis", right) + FbxInt("CoordAxisSign", rightSign);
+	}
+	bool ParseFbxText(const std::string& text, MeshAsset& asset, std::string* error = nullptr) {
+		return ParseFbx({ reinterpret_cast<const uint8_t*>(text.data()), text.size() }, {}, asset, error);
+	}
+}
+
+TEST_CASE("FBX converts units, axes, pivots and mirrored scale") {
+	const std::string meters = FbxUnit(100);
+	struct Case { const char* Name; std::string Text; glm::vec3 Min, Max; };
+	const Case cases[] = {
+		{ "meters", TetrahedronFbx(meters, ""), { 0, 0, 0 }, { 1, 2, 3 } },
+		{ "centimeters", TetrahedronFbx(FbxUnit(1), ""), { 0, 0, 0 }, { .01f, .02f, .03f } },
+		{ "inches", TetrahedronFbx(FbxUnit(2.54), ""), { 0, 0, 0 }, { .0254f, .0508f, .0762f } },
+		{ "Z up", TetrahedronFbx(meters + FbxAxes(2, 1, 1, -1, 0, 1), ""), { 0, 0, -2 }, { 1, 3, 0 } },
+		{ "left-handed Y up", TetrahedronFbx(meters + FbxAxes(1, 1, 2, 1, 0, -1), ""), { -1, 0, 0 }, { 0, 2, 3 } },
+		{ "scale", TetrahedronFbx(meters, FbxVector("Lcl Scaling", "2,3,4")), { 0, 0, 0 }, { 2, 6, 12 } },
+		{ "one mirrored axis", TetrahedronFbx(meters, FbxVector("Lcl Scaling", "1,1,-2")), { 0, 0, -6 }, { 1, 2, 0 } },
+		{ "three mirrored axes", TetrahedronFbx(meters, FbxVector("Lcl Scaling", "-1,-1,-1")), { -1, -2, -3 }, { 0, 0, 0 } },
+		{ "translation", TetrahedronFbx(meters, FbxVector("Lcl Translation", "10,0,-1")), { 10, 0, -1 }, { 11, 2, 2 } },
+		{ "rotation pivot", TetrahedronFbx(meters, FbxVector("RotationPivot", "1,0,0") + FbxVector("Lcl Rotation", "0,0,90")), { -1, -1, 0 }, { 1, 0, 3 } },
+		{ "geometric pivot", TetrahedronFbx(meters, FbxVector("GeometricTranslation", "0,5,0") + FbxVector("Lcl Scaling", "2,2,2")), { 0, 10, 0 }, { 2, 14, 6 } },
+	};
+	for (const Case& entry : cases) {
+		CAPTURE(entry.Name);
+		MeshAsset asset;
+		std::string error;
+		REQUIRE_MESSAGE(ParseFbxText(entry.Text, asset, &error), error);
+		REQUIRE(asset.Data.Indices.size() == 12);
+		glm::vec3 low(1e9f), high(-1e9f);
+		float volume = 0;
+		for (size_t i = 0; i < 12; i += 3) {
+			glm::vec3 p[3], normal(0.f);
+			for (size_t k = 0; k < 3; ++k) {
+				const auto& v = asset.Data.Vertices.at(asset.Data.Indices[i + k]);
+				p[k] = { v.Position[0], v.Position[1], v.Position[2] };
+				normal += glm::vec3(v.Normal[0], v.Normal[1], v.Normal[2]) / 3.f;
+				low = glm::min(low, p[k]);
+				high = glm::max(high, p[k]);
+			}
+			const glm::vec3 face = glm::cross(p[1] - p[0], p[2] - p[0]);
+			volume += glm::dot(p[0], glm::cross(p[1], p[2]));
+			// Lighting and culling must agree, or a mirrored model turns inside out.
+			CHECK(glm::dot(glm::normalize(face), normal) == doctest::Approx(1).epsilon(.001));
+		}
+		const glm::vec3 size = entry.Max - entry.Min;
+		CHECK(volume == doctest::Approx(size.x * size.y * size.z).epsilon(.001));
+		for (int axis = 0; axis < 3; ++axis) {
+			CHECK(std::abs(low[axis] - entry.Min[axis]) < 1e-4f);
+			CHECK(std::abs(high[axis] - entry.Max[axis]) < 1e-4f);
+		}
+	}
+}
+
+TEST_CASE("FBX keeps material order, flips UVs and rejects unsupported files with a reason") {
+	const std::string layers = "  LayerElementMaterial: 0 {\n   MappingInformationType: \"ByPolygon\"\n   ReferenceInformationType: \"IndexToDirect\"\n   Materials: *4 {\n    a: 1,0,0,1\n   }\n  }\n"
+		"  LayerElementUV: 0 {\n   MappingInformationType: \"ByPolygonVertex\"\n   ReferenceInformationType: \"Direct\"\n   UV: *24 {\n    a: 0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25\n   }\n  }\n"
+		"  Layer: 0 {\n   LayerElement:  {\n    Type: \"LayerElementMaterial\"\n    TypedIndex: 0\n   }\n   LayerElement:  {\n    Type: \"LayerElementUV\"\n    TypedIndex: 0\n   }\n  }\n";
+	const auto material = [](int id, const std::string& name, const std::string& color) {
+		return " Material: " + std::to_string(id) + ", \"Material::" + name + "\", \"\" {\n  ShadingModel: \"phong\"\n  Properties70:  {\n"
+			"   P: \"DiffuseColor\", \"Color\", \"\", \"A\"," + color + "\n  }\n }\n";
+	};
+	MeshAsset asset;
+	std::string error;
+	REQUIRE_MESSAGE(ParseFbxText(TetrahedronFbx(FbxUnit(100), "", layers, material(10, "Hull", "1,0,0") + material(11, "Glow", "0,1,0")), asset, &error), error);
+	REQUIRE(asset.Materials.size() == 2);
+	const std::string expected[] = { "name:Glow", "name:Hull", "name:Glow" };
+	REQUIRE(asset.Submeshes.size() == 3);
+	for (size_t i = 0; i < 3; ++i) {
+		const auto& slot = asset.Materials.at(asset.Submeshes[i].MaterialIndex);
+		CHECK(slot.Key == expected[i]);
+		CHECK(slot.Surface.BaseColor.g == doctest::Approx(slot.Key == "name:Glow" ? 1 : 0));
+	}
+	for (const auto& v : asset.Data.Vertices) CHECK(v.UV[1] == doctest::Approx(.75));
+
+	const auto rejected = [&](const std::string& text) {
+		error.clear();
+		CHECK_FALSE(ParseFbxText(text, asset, &error));
+		CHECK(asset.Data.Indices.empty());
+		return error;
+	};
+	const std::string valid = TetrahedronFbx(FbxUnit(100), "");
+	CHECK(rejected("; FBX 7.4.0 project file\nFBXHeaderExtension:  {\n FBXVersion: 7400\n}\nObjects:  {\n}\n") == "FBX contains no triangle meshes");
+	CHECK_FALSE(rejected("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n").empty());
+	CHECK_FALSE(rejected("").empty());
+	CHECK_FALSE(rejected(valid.substr(0, valid.find("PolygonVertexIndex") + 30)).empty());
+	CHECK_FALSE(rejected(std::string("Kaydara FBX Binary  \0\x1a\0\xe8\x1c\0\0", 27) + std::string(64, '\x7f')).empty());
 }
 
 TEST_CASE("OBJ smoothing groups preserve hard edges and concave faces preserve area") {

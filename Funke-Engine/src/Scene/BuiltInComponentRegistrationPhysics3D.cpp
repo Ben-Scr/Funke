@@ -412,6 +412,10 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			Properties::Make("GravityScale", "Gravity Scale", &CharacterController3DComponent::GravityScale, Properties::Meta::DragSpeed(0.01f)),
 			Properties::Make("Interpolate", "Interpolate", &CharacterController3DComponent::Interpolate,
 				Properties::Meta::Tooltip("Renders between the last two physics steps for smooth motion at any frame rate (one step of visual latency).")),
+			Properties::Make("HasBody", "Has Body", &CharacterController3DComponent::HasBody,
+				Properties::Meta::Tooltip("Adds a solid capsule to the physics world: raycasts, triggers, rigidbodies and other controllers meet the character.")),
+			Properties::Make("PushStrength", "Push Strength", &CharacterController3DComponent::PushStrength,
+				Properties::Meta::Clamp(0.0, 1000000.0, 1.0f).WithTooltip("Largest force in newtons it pushes dynamic rigidbodies with. 0: they block it like walls.")),
 		};
 		characterInfo.serialize = [](Entity e) -> Json::Value {
 			const auto& c = e.GetComponent<CharacterController3DComponent>();
@@ -424,6 +428,8 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			v.AddMember("skinWidth", Json::Value(c.SkinWidth));
 			v.AddMember("gravityScale", Json::Value(c.GravityScale));
 			v.AddMember("interpolate", Json::Value(c.Interpolate));
+			v.AddMember("hasBody", Json::Value(c.HasBody));
+			v.AddMember("pushStrength", Json::Value(c.PushStrength));
 			return v;
 		};
 		characterInfo.deserialize = [](Entity e, const Json::Value& v) {
@@ -437,6 +443,8 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.SkinWidth = ReadFloat(v, "skinWidth", d.SkinWidth);
 			c.GravityScale = ReadFloat(v, "gravityScale", d.GravityScale);
 			c.Interpolate = ReadBool(v, "interpolate", d.Interpolate);
+			c.HasBody = ReadBool(v, "hasBody", d.HasBody);
+			c.PushStrength = ReadFloat(v, "pushStrength", d.PushStrength);
 		};
 		registry.Register<CharacterController3DComponent>(characterInfo);
 

@@ -88,7 +88,7 @@ Picker types: `EntityRef`, `PrefabRef`, `TextureRef`, `AudioRef`, `FontRef`, `Sc
 - Saved values are applied before `OnAwake`.
 - Check a `ComponentRef` or `Entity` field before use; the target may be missing.
 - `ComponentRef<T>` members used as runtime caches (set in `Start`) must not be listed as fields.
-- A reload restores registered field values and nothing else.
+- A reload in Edit mode restores registered field values and nothing else; state in Play mode needs `CaptureReloadState`/`RestoreReloadState` (`funke-native-scripting`).
 - Fields that come only from macros or third-party headers may need explicit descriptors.
 - Set the CMake option `FUNKE_NATIVE_AUTO_FIELDS=OFF` for a project that wants only explicit declarations.
 

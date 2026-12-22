@@ -20,6 +20,18 @@ namespace Funke::SceneSurface2D {
 	// opaque; cleared to all groups. Fainter fragments keep the groups below them.
 	inline constexpr TextureFormat k_GroupsFormat = TextureFormat::RGBA8;
 
+	// Normals target, only while an effect asks for it (Renderer2D::SceneEffect::WantsNormals): RG16F, xy of the
+	// world-space normal, blended by the color's alpha. 0 = flat, facing the camera; z = sqrt(1 - x*x - y*y).
+	// Written by sprites and particles with a normal map (Instance44::HasNormalMap); everything else is flat.
+	inline constexpr TextureFormat k_NormalFormat = TextureFormat::RG16F;
+
+	// Which targets a scene pass writes after the color.
+	enum class Targets : uint8_t { None = 0, Tags = 1, TagsAndNormals = 2 };
+	inline constexpr uint32_t k_MaxColorTargets = 4;
+	constexpr uint32_t ColorTargetCount(Targets targets) {
+		return targets == Targets::None ? 1u : targets == Targets::Tags ? 3u : 4u;
+	}
+
 	constexpr uint32_t EncodeTag(uint32_t groups, float emission) {
 		const float clamped = emission > 0.0f ? (emission < 1.0f ? emission : 1.0f) : 0.0f;
 		const uint32_t share = static_cast<uint32_t>(clamped * 255.0f + 0.5f);
@@ -35,6 +47,8 @@ struct FnkSurfaceOutput {
 	@location(0) color: vec4<f32>,
 	@location(1) emission: vec4<f32>,
 	@location(2) groups: vec4<f32>,
+	// Dropped by passes without the normals target.
+	@location(3) normal: vec4<f32>,
 };
 
 fn fnk_surfaceOutput(color: vec4<f32>, tag: f32, claims: bool) -> FnkSurfaceOutput {
@@ -48,6 +62,7 @@ fn fnk_surfaceOutput(color: vec4<f32>, tag: f32, claims: bool) -> FnkSurfaceOutp
 	// The groups target blends src * a + dst * (1 - a) with a of exactly 0 or 1: replace or keep, never a mix.
 	out.groups = vec4<f32>(f32(groups & 0xFFu) / 255.0, f32(groups >> 8u) / 255.0, 0.0,
 		select(0.0, 1.0, claims && color.a >= 0.5));
+	out.normal = vec4<f32>(0.0, 0.0, 0.0, select(0.0, color.a, claims));
 	return out;
 }
 )WGSL";

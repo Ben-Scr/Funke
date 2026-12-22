@@ -597,6 +597,9 @@ public class Camera3D : Component
 
 public class MeshRenderer : Component
 {
+    /// <summary>This renderer's own values for the shader's <c>@property instance</c> declarations.</summary>
+    public MaterialInstanceValues InstanceValues => new(RequireComponent<MeshRenderer>());
+
     /// <summary>Imported material slots. Primitives and geometry-only OBJ files have zero slots.</summary>
     public int MaterialSlotCount => InternalCalls.MeshRenderer_GetMaterialSlotCount(RequireComponent<MeshRenderer>(), 0);
     public string GetMaterialSlotName(int slot)
@@ -672,6 +675,9 @@ public class MeshRenderer : Component
 /// </summary>
 public class SkinnedMeshRenderer : Component
 {
+    /// <summary>This renderer's own values for the shader's <c>@property instance</c> declarations.</summary>
+    public MaterialInstanceValues InstanceValues => new(RequireComponent<SkinnedMeshRenderer>());
+
     /// <summary>Imported material slots. Primitives and geometry-only OBJ files have zero slots.</summary>
     public int MaterialSlotCount => InternalCalls.MeshRenderer_GetMaterialSlotCount(RequireComponent<SkinnedMeshRenderer>(), 1);
     public string GetMaterialSlotName(int slot)
@@ -830,6 +836,53 @@ public class SkinnedMeshRenderer : Component
         up = new Vector3(v[6], v[7], v[8]);
         return found;
     }
+
+    /// <summary>Names of the model's morph targets (blend shapes), each once, in file order.</summary>
+    public string[] MorphNames
+    {
+        get
+        {
+            ulong id = RequireComponent<SkinnedMeshRenderer>();
+            int count = InternalCalls.SkinnedMeshRenderer_GetMorphCount(id);
+            var names = new System.Collections.Generic.List<string>(count);
+            var seen = new System.Collections.Generic.HashSet<string>(count);
+            for (int i = 0; i < count; ++i)
+            {
+                string name = InternalCalls.SkinnedMeshRenderer_GetMorphName(id, i);
+                if (seen.Add(name)) names.Add(name);
+            }
+            return names.ToArray();
+        }
+    }
+
+    /// <summary>The drawn weight of a morph target: the one set here, else the clip's or the model's own. 0 for an unknown name.</summary>
+    public float GetMorphWeight(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        InternalCalls.SkinnedMeshRenderer_GetMorphWeight(RequireComponent<SkinnedMeshRenderer>(), name, out float weight);
+        return weight;
+    }
+
+    /// <summary>
+    /// Sets every morph target called <paramref name="name"/>, usually 0 to 1; other values exaggerate or invert the shape.
+    /// It replaces the clip's weight until <see cref="ClearMorphWeight"/>. False when the model has no such target.
+    /// </summary>
+    public bool SetMorphWeight(string name, float weight)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(name);
+        if (!float.IsFinite(weight)) throw new ArgumentOutOfRangeException(nameof(weight));
+        return InternalCalls.SkinnedMeshRenderer_SetMorphWeight(RequireComponent<SkinnedMeshRenderer>(), name, weight);
+    }
+
+    /// <summary>Hands a morph target back to the clips and the model's default weight.</summary>
+    public void ClearMorphWeight(string name)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        InternalCalls.SkinnedMeshRenderer_ClearMorphWeight(RequireComponent<SkinnedMeshRenderer>(), name);
+    }
+
+    /// <summary>Hands every morph target back to the clips and the model's default weights.</summary>
+    public void ClearMorphWeights() => InternalCalls.SkinnedMeshRenderer_ClearMorphWeight(RequireComponent<SkinnedMeshRenderer>(), null);
 
     private float[] Read()
     {
@@ -1047,6 +1100,8 @@ public enum ParticleSpace3D
 
 public enum ParticleRenderMode3D { Billboard, StretchedBillboard, Mesh }
 
+public enum ParticleSimulation3D { Cpu, Gpu }
+
 public enum ParticleBlendMode3D
 {
     Alpha = 0,
@@ -1125,6 +1180,14 @@ public class ParticleSystem3D : Component
             for (int i = 0; i < 4; ++i) v[25 + i] = (guid >> (16 * i)) & 0xffff;
         });
     }
+
+    /// <summary>Where the particles are simulated; <see cref="IsGpuSimulated"/> tells what is really used.</summary>
+    public ParticleSimulation3D Simulation { get => (ParticleSimulation3D)(int)Read()[29]; set => Write(v => v[29] = (int)value); }
+    /// <summary>
+    /// True while the particles live on the GPU. <see cref="ParticleCount"/> is then an estimate that never reads the GPU
+    /// back. False on devices without compute, which simulate on the CPU instead.
+    /// </summary>
+    public bool IsGpuSimulated => (State(out _) & 4) != 0;
 
     /// <summary>Null draws soft round dots.</summary>
     public Texture? Texture

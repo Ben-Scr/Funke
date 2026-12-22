@@ -2,6 +2,9 @@
 #include "Animation/AnimationBinding.hpp"
 
 #include "Animation/AnimationClip.hpp"
+#include "Animation/AnimatorController.hpp"
+#include "Assets/AssetRegistry.hpp"
+#include "Components/General/AnimatorComponent.hpp"
 #include "Components/General/HierarchyComponent.hpp"
 #include "Components/General/NameComponent.hpp"
 #include "Components/General/RectTransform2DComponent.hpp"
@@ -13,11 +16,14 @@
 #include "Scripting/ScriptComponent.hpp"
 #include "Scripting/ScriptEngine.hpp"
 #include "Serialization/Json.hpp"
+#include "Serialization/Path.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace Funke {
 	namespace {
@@ -397,6 +403,81 @@ namespace Funke {
 			path += *it;
 		}
 		return path;
+	}
+
+	namespace {
+		enum class PathMatch : uint8_t { One, None, Several };
+
+		// Follows the first match like ResolvePathImpl, but looks at every sibling.
+		PathMatch MatchAnimationPath(Entity root, std::string_view path) {
+			PathMatch result = PathMatch::One;
+			Entity current = root;
+			while (!path.empty()) {
+				const size_t slash = path.find('/');
+				const std::string_view name = path.substr(0, slash);
+				path = slash == std::string_view::npos ? std::string_view{} : path.substr(slash + 1);
+				if (name.empty()) continue;
+				Scene* scene = current.GetScene();
+				EntityHandle found = entt::null;
+				for (EntityHandle child : current.GetChildren()) {
+					const auto* named = scene->GetRegistry().try_get<NameComponent>(child);
+					if (!named || named->Name != name) continue;
+					if (found == entt::null) found = child;
+					else { result = PathMatch::Several; break; }
+				}
+				if (found == entt::null) return PathMatch::None;
+				current = scene->GetEntity(found);
+			}
+			return result;
+		}
+	}
+
+	std::string AnimationPathProblem::Describe() const {
+		if (!Ambiguous) return Source + " animates '" + Path + "', but no child entity has that path";
+		return Source + " animates '" + Path + "', but several siblings share that name; only the first one moves. Give them different names";
+	}
+
+	std::vector<AnimationPathProblem> FindAnimationPathProblems(Entity entity) {
+		std::vector<AnimationPathProblem> problems;
+		if (!entity.IsValid() || !entity.HasComponent<AnimatorComponent>()) return problems;
+		const auto& animator = entity.GetComponent<AnimatorComponent>();
+		std::unordered_map<std::string, PathMatch> matches;
+		const auto check = [&](const std::string& path, const std::string& source) {
+			if (path.empty()) return;
+			auto [it, fresh] = matches.try_emplace(path, PathMatch::One);
+			if (fresh) it->second = MatchAnimationPath(entity, path);
+			if (it->second == PathMatch::One) return;
+			AnimationPathProblem problem{ path, source, it->second == PathMatch::Several };
+			if (std::find(problems.begin(), problems.end(), problem) == problems.end()) problems.push_back(std::move(problem));
+		};
+		std::unordered_set<uint64_t> seen;
+		const auto checkClip = [&](uint64_t guid) {
+			if (guid == 0 || !seen.insert(guid).second) return;
+			const auto clip = AnimationClipLibrary::Get(guid);
+			if (!clip) return;
+			const std::string file = AssetRegistry::ResolvePath(guid);
+			const std::string source = "Clip " + (file.empty() ? std::to_string(guid) : "'" + Path::ToUtf8(Path::FromUtf8(file).stem()) + "'");
+			for (const AnimationTrack& track : clip->Tracks) check(track.Path, source);
+		};
+		const auto checkGraph = [&](const AnimatorGraph& graph) {
+			for (const AnimatorState& state : graph.States) {
+				if (!state.UsesBlendTree) {
+					if (state.ModelClip.empty()) checkClip(state.Clip);
+					continue;
+				}
+				for (const AnimatorBlendMotion& motion : state.BlendTree.Motions)
+					if (motion.ModelClip.empty()) checkClip(motion.Clip);
+			}
+		};
+		if (animator.Controller == 0) checkClip(animator.Clip);
+		else if (const auto controller = AnimatorControllerLibrary::Get(animator.Controller)) {
+			checkGraph(*controller);
+			for (const AnimatorLayer& layer : controller->Layers) {
+				checkGraph(layer);
+				for (const std::string& path : layer.Mask.Paths) check(path, "Layer '" + layer.Name + "'");
+			}
+		}
+		return problems;
 	}
 
 	const PropertyDescriptor* AnimationTargetSet::FindDescriptor(const ComponentInfo& info, std::string_view name) {

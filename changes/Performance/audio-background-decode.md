@@ -1,0 +1,1 @@
+- Audio clips longer than two seconds are ready to play at once and decode the rest in the background. Starting a level with music no longer stalls for the length of the decode (555 ms down to 29 ms in a racing game).

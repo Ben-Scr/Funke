@@ -147,6 +147,7 @@ namespace Funke {
 			entries[5].visibility = wgpu::ShaderStage::Fragment;
 			entries[5].texture.sampleType = wgpu::TextureSampleType::Depth;
 			entries[5].texture.viewDimension = wgpu::TextureViewDimension::e2D;
+			if (WebGPUBackend::UsesStorageLightVolumes()) entries[13].buffer.type = wgpu::BufferBindingType::ReadOnlyStorage;
 			gpu.FrameLayout = CreateLayout(device, entries, 14, "renderer3d-frame-bgl");
 		}
 		{
@@ -273,6 +274,7 @@ namespace Funke {
 		else if (!gpu.InitializeParticleFx(device)) {
 			FNK_CORE_WARN_TAG("Renderer3D", "Lit/soft particle resources unavailable; such particles draw unlit and hard");
 		}
+		if (gpu.ParticleModule) gpu.ParticleCompute = GpuParticles::Acquire(device);
 		if (!gpu.InitializeSceneInputs(device)) {
 			FNK_CORE_WARN_TAG("Renderer3D", "Scene input resources unavailable; @sceneInputs shaders will not draw");
 		}
@@ -497,8 +499,8 @@ namespace Funke {
 				failedShaders->push_back(material.Shader);
 			}
 			if (program) {
-				if (gpu.GetCustomPipeline(target.ColorFormat, target.SampleCount, *program)) {
-					gpu.CustomBindings.GetGroup(materialGuid, &material, *program);
+				if (gpu.GetCustomPipeline(target.ColorFormat, target.SampleCount, *program) || gpu.Batch) {
+					if (!gpu.Batch) gpu.CustomBindings.GetGroup(materialGuid, &material, *program);
 					if (castShadows && program->Description.HasOwnShadowPass()) gpu.GetCustomShadowPipeline(*program);
 				}
 				return;
@@ -556,7 +558,7 @@ namespace Funke {
 			const auto start = std::chrono::steady_clock::now();
 			failedShaders = &request.FailedShaders;
 			size_t warmed = 0;
-			ForEachPrewarmEntity(registry, request.Root, [&](EntityHandle entity) {
+			auto warmAll = [&] { ForEachPrewarmEntity(registry, request.Root, [&](EntityHandle entity) {
 				if (const auto* renderer = registry.try_get<MeshRendererComponent>(entity)) {
 					warmRenderer(renderer->Material, renderer->CustomMesh, renderer->MaterialOverrides, renderer->CastShadows);
 					++warmed;
@@ -565,7 +567,17 @@ namespace Funke {
 					warmRenderer(renderer->Material, renderer->Model, renderer->MaterialOverrides, renderer->CastShadows);
 					++warmed;
 				}
-			});
+			}); };
+			if (PipelineBatch::IsSupported()) {
+				// Start every missing pipeline first; the second pass finds them and builds the material groups.
+				PipelineBatch batch;
+				gpu.Batch = &batch;
+				warmAll();
+				batch.Finish();
+				gpu.Batch = nullptr;
+				warmed = 0;
+			}
+			warmAll();
 			failedShaders = nullptr;
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 			++request.Runs;

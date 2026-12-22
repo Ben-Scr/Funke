@@ -722,6 +722,7 @@ namespace Funke {
 	bool SceneSerializer::DeserializeSceneBatch(Scene& scene, const Value& root, std::string_view source,
 		SceneLoadState& state, double budgetMs, size_t maxEntities) {
 		LoadingScope timing("Scene.Materialize", budgetMs);
+		PrefabReadScope prefabReads;
 		if (scene.IsLoaded() || !scene.IsLifecycleSuspended()) return false;
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double, std::milli>(budgetMs);
 		if (!state.started) {
@@ -755,6 +756,7 @@ namespace Funke {
 		bool logSuccess) {
 		ScriptHosts::RegisterNativeStructs();
 		FUNKE_PROFILE_SCOPE("SceneSerializer::DeserializeScene");
+		PrefabReadScope prefabReads;
 		if (!ValidateSceneRoot(root, source, true)) return false;
 
 		bool restartLifecycle = false;
@@ -833,6 +835,7 @@ namespace Funke {
 		std::string_view source) {
 		ScriptHosts::RegisterNativeStructs();
 		FUNKE_PROFILE_SCOPE("SceneSerializer::DeserializeSceneStreamingBinary");
+		PrefabReadScope prefabReads;
 
 		Value header;
 		SceneSerializerStorage::BinarySceneEntityCursor cursor;

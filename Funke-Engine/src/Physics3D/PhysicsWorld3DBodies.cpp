@@ -176,11 +176,12 @@ namespace Funke {
 		const JPH::EMotionType motion = MotionTypeFor(desc);
 		const bool dynamic = motion == JPH::EMotionType::Dynamic;
 
-		JPH::Ref<JPH::Shape> shape;
 		bool allTriggers = !desc.Colliders.empty();
 		float friction = 0.0f;
 		float restitution = 0.0f;
-		std::vector<std::pair<JPH::Ref<JPH::Shape>, std::pair<Vec3, glm::quat>>> parts;
+		using ShapeParts = std::vector<std::pair<JPH::Ref<JPH::Shape>, std::pair<Vec3, glm::quat>>>;
+		ShapeParts parts, sensorParts;
+		for (const ColliderDesc& c : desc.Colliders) allTriggers = allTriggers && c.IsTrigger;
 		for (const ColliderDesc& c : desc.Colliders) {
 			if (dynamic && c.Kind == ColliderKind::Mesh && !c.Convex) {
 				FNK_CORE_WARN_TAG("Physics3D", "Entity {}: a non-convex Mesh Collider 3D on a dynamic Rigidbody 3D uses its convex hull",
@@ -191,35 +192,30 @@ namespace Funke {
 			if (!leaf) continue;
 			leaf->SetUserData(EntityToUserData(c.Entity));
 			const Vec3 position = c.LocalPosition + c.LocalRotation * (c.Center * c.Scale);
-			parts.push_back({ leaf, { position, c.LocalRotation * axisRotation } });
-			allTriggers = allTriggers && c.IsTrigger;
+			// A body is a sensor as a whole, so triggers beside solid colliders get their own.
+			(c.IsTrigger && !allTriggers ? sensorParts : parts).push_back({ leaf, { position, c.LocalRotation * axisRotation } });
+			if (c.IsTrigger && !allTriggers) continue;
 			friction += c.Friction;
 			restitution = std::max(restitution, c.Bounciness);
 		}
 
-		if (parts.empty()) {
-			shape = CreateOrNull(JPH::EmptyShapeSettings(), owner, "empty");
-			allTriggers = false;
-		}
-		else {
-			friction /= static_cast<float>(parts.size());
+		const auto combine = [owner](const ShapeParts& parts) -> JPH::Ref<JPH::Shape> {
 			const auto& [first, firstTransform] = parts.front();
 			const bool atOrigin = glm::length(firstTransform.first) < 1e-6f
 				&& std::abs(firstTransform.second.w) >= 1.0f - 1e-7f;
-			if (parts.size() == 1 && atOrigin) {
-				shape = first;
+			if (parts.size() == 1 && atOrigin) return first;
+			if (parts.size() == 1) {
+				return CreateOrNull(JPH::RotatedTranslatedShapeSettings(ToJolt(firstTransform.first), ToJolt(firstTransform.second), first), owner, "offset");
 			}
-			else if (parts.size() == 1) {
-				shape = CreateOrNull(JPH::RotatedTranslatedShapeSettings(ToJolt(firstTransform.first), ToJolt(firstTransform.second), first), owner, "offset");
+			JPH::StaticCompoundShapeSettings compound;
+			for (const auto& [leaf, transform] : parts) {
+				compound.AddShape(ToJolt(transform.first), ToJolt(transform.second), leaf);
 			}
-			else {
-				JPH::StaticCompoundShapeSettings compound;
-				for (const auto& [leaf, transform] : parts) {
-					compound.AddShape(ToJolt(transform.first), ToJolt(transform.second), leaf);
-				}
-				shape = CreateOrNull(compound, owner, "compound");
-			}
-		}
+			return CreateOrNull(compound, owner, "compound");
+		};
+		if (parts.empty()) allTriggers = false;
+		else friction /= static_cast<float>(parts.size());
+		JPH::Ref<JPH::Shape> shape = parts.empty() ? CreateOrNull(JPH::EmptyShapeSettings(), owner, "empty") : combine(parts);
 		if (!shape) return false;
 
 		const JPH::ObjectLayer layer = motion == JPH::EMotionType::Static ? Layers::NonMoving : Layers::Moving;
@@ -268,7 +264,45 @@ namespace Funke {
 		record.Interpolate = dynamic && desc.HasRigidbody && desc.Rigidbody.Interpolate;
 		record.ResetInterpolation(pose.Position, pose.Rotation);
 		Shared->Owners[id.GetIndexAndSequenceNumber()] = { this, owner };
+
+		if (JPH::Ref<JPH::Shape> sensorShape = sensorParts.empty() ? nullptr : combine(sensorParts)) {
+			JPH::BodyCreationSettings sensor(sensorShape, ToJolt(pose.Position), ToJolt(pose.Rotation),
+				motion == JPH::EMotionType::Static ? JPH::EMotionType::Static : JPH::EMotionType::Kinematic, layer);
+			sensor.mUserData = EntityToUserData(owner);
+			sensor.mIsSensor = true;
+			sensor.mCollideKinematicVsNonDynamic = true;
+			sensor.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
+			sensor.mMassPropertiesOverride.SetMassAndInertiaOfSolidBox(JPH::Vec3::sReplicate(1.0f), 1.0f);
+			record.Sensor = bodies.CreateAndAddBody(sensor,
+				motion == JPH::EMotionType::Static ? JPH::EActivation::DontActivate : JPH::EActivation::Activate);
+			if (record.Sensor.IsInvalid()) {
+				FNK_CORE_WARN_TAG("Physics3D", "Body limit reached; the trigger colliders of entity {} stay inactive", static_cast<uint32_t>(entt::to_integral(owner)));
+			}
+			else {
+				Shared->Owners[record.Sensor.GetIndexAndSequenceNumber()] = { this, owner };
+				Shared->OwnPairs.insert(SortedPairKey(record.Id, record.Sensor));
+			}
+		}
 		return true;
+	}
+
+	void PhysicsWorld3D::Impl::FollowSensors() {
+		JPH::BodyInterface& bodies = System.GetBodyInterface();
+		for (const BodyRecord* record : SensorBodies) {
+			JPH::RVec3 position, sensorPosition;
+			JPH::Quat rotation, sensorRotation;
+			bodies.GetPositionAndRotation(record->Id, position, rotation);
+			bodies.GetPositionAndRotation(record->Sensor, sensorPosition, sensorRotation);
+			const bool active = bodies.IsActive(record->Id);
+			if (!active && position == sensorPosition && rotation == sensorRotation) {
+				if (bodies.IsActive(record->Sensor)) bodies.SetLinearAndAngularVelocity(record->Sensor, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+				continue;
+			}
+			bodies.SetPositionAndRotation(record->Sensor, position, rotation, JPH::EActivation::Activate);
+			// Carries it along over the collision steps within one fixed step.
+			bodies.SetLinearAndAngularVelocity(record->Sensor,
+				bodies.GetPointVelocity(record->Id, bodies.GetCenterOfMassPosition(record->Sensor)), bodies.GetAngularVelocity(record->Id));
+		}
 	}
 
 	bool PhysicsWorld3D::Impl::IsEnabled(const entt::registry& registry, EntityHandle entity) const {
@@ -496,6 +530,7 @@ namespace Funke {
 		JPH::BodyInterface& bodies = System.GetBodyInterface();
 
 		DynamicBodies.clear();
+		SensorBodies.clear();
 		if (!BodyLinksValid) {
 			for (auto it = Bodies.begin(); it != Bodies.end();) {
 				if (!registry.valid(it->first) || !Desired.contains(it->first)) {
@@ -577,7 +612,9 @@ namespace Funke {
 		for (const BodyLink& link : BodyLinks) {
 			if (!link.Record) continue;
 			if (link.Record->Motion == JPH::EMotionType::Dynamic) DynamicBodies.emplace_back(link.Owner, link.Record);
+			if (!link.Record->Sensor.IsInvalid() && link.Record->Motion != JPH::EMotionType::Static) SensorBodies.push_back(link.Record);
 			const uint64_t layer = GetEntityPhysicsLayer(registry, link.Owner);
+			if (!link.Record->Sensor.IsInvalid()) BodyLayers[link.Record->Sensor.GetIndex()] = layer;
 			auto& previous = BodyLayers[link.Record->Id.GetIndex()];
 			if (previous != layer) (link.Record->HasLayer ? filtersChanged : newLayers) = true;
 			link.Record->HasLayer = true;
@@ -591,8 +628,12 @@ namespace Funke {
 			for (const auto& [owner, record] : Bodies) {
 				bodies.InvalidateContactCache(record.Id);
 				if (record.Motion != JPH::EMotionType::Static) bodies.ActivateBody(record.Id);
+				if (record.Sensor.IsInvalid()) continue;
+				bodies.InvalidateContactCache(record.Sensor);
+				if (record.Motion != JPH::EMotionType::Static) bodies.ActivateBody(record.Sensor);
 			}
 		}
+		FollowSensors();
 
 		if (created > 16) {
 			System.OptimizeBroadPhase();
@@ -669,6 +710,7 @@ namespace Funke {
 	void PhysicsWorld3D::Impl::WriteBack(Scene& scene) {
 		entt::registry& registry = scene.GetRegistry();
 		const JPH::BodyInterface& bodies = System.GetBodyInterface();
+		FollowSensors();
 		PoseUpdates.clear();
 		for (const auto& [owner, body] : DynamicBodies) {
 			BodyRecord& record = *body;

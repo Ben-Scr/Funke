@@ -34,6 +34,7 @@ namespace Funke {
 		Depth24Stencil8,
 		RGBA16F,
 		BGRA8,  // the usual swap-chain format
+		RG16F,
 	};
 
 	enum class TextureFilter : uint8_t {

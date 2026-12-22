@@ -4,6 +4,7 @@
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Graphics/SkeletalAnimation.hpp"
+#include "Systems/SkinnedMeshAnimationSystem.hpp"
 #include <deque>
 #include <format>
 
@@ -15,6 +16,7 @@ namespace Funke::UIEditor {
 		using Field = Kit::Property;
 		std::deque<PropertyDescriptor> Fields;
 		size_t Page = 0;
+		size_t MorphPage = 0;
 
 		static void Signature(std::string& signature, const ComponentInfo& info, const Entity& entity) {
 			if (!info.IsModuleActive()) return;
@@ -23,7 +25,7 @@ namespace Funke::UIEditor {
 				signature += std::format("|mesh:{}:{}|", m.CustomMesh, m.Material != 0);
 			} else if (info.typeId == typeid(Skin)) {
 				const auto& m = entity.GetComponent<Skin>();
-				signature += std::format("|skin:{}:{}:{}|", m.Model, m.Material != 0, int(m.RootMotion));
+				signature += std::format("|skin:{}:{}:{}:{}|", m.Model, m.Material != 0, int(m.RootMotion), m.MorphWeights.empty());
 			}
 		}
 
@@ -60,6 +62,61 @@ namespace Funke::UIEditor {
 			}
 			note("Geometry", std::format("{} vertices, {} nodes", data.BindVertices.size(), data.Nodes.size()));
 			note("Animation", std::format("{} joints, {} clips", data.Joints.size(), data.Clips.size()));
+		}
+
+		static PropertyDescriptor Morph(uint64_t model, const std::string& name) {
+			PropertyDescriptor d;
+			d.Name = "MorphWeight:" + name;
+			d.DisplayName = name;
+			d.Type = PropertyType::Float;
+			d.Metadata.DragSpeed = .01f;
+			d.Metadata.Tooltip = "Morph target weight. Setting it replaces the clip's weight.";
+			d.Get = [model, name](const Entity& entity) -> PropertyValue {
+				PropertyValue value;
+				value.Type = PropertyType::Float;
+				const auto& renderer = entity.GetComponent<Skin>();
+				const auto* asset = renderer.Model == model ? MeshLibrary::Get(model) : nullptr;
+				float weight = 0;
+				if (asset && asset->Skin) SkinnedMeshAnimationSystem::GetMorphWeight(renderer, *asset->Skin, name, weight);
+				value.FloatValue = weight;
+				return value;
+			};
+			d.Set = [model, name](Entity& entity, const PropertyValue& value) {
+				auto& renderer = entity.GetComponent<Skin>();
+				if (renderer.Model != model || !std::isfinite(value.FloatValue)) return;
+				renderer.ClearMorphWeight(name);
+				// Back at the model's own weight (an undo, for example): leave nothing behind in the scene.
+				const auto* asset = MeshLibrary::Get(model);
+				float own = 0;
+				if (asset && asset->Skin && SkinnedMeshAnimationSystem::GetMorphWeight(renderer, *asset->Skin, name, own) && own == value.FloatValue) return;
+				renderer.SetMorphWeight(name, float(value.FloatValue));
+			};
+			return d;
+		}
+
+		void Morphs(const Skin& m, const MeshAsset* asset, InspectorExtras& extras, Kit::PropertySection& section, auto append) {
+			if (!asset || !asset->Skin || asset->Skin->MorphTargets.empty()) return;
+			std::vector<std::string> names;
+			for (const auto& target : asset->Skin->MorphTargets)
+				if (std::ranges::find(names, target.Name) == names.end()) names.push_back(target.Name);
+			constexpr size_t perPage = 32;
+			MorphPage = std::min(MorphPage, (names.size() - 1) / perPage);
+			auto& header = extras.Add(section, "Morph Targets", Type::Label, [](Entity& entity, const Field&) {
+				entity.GetComponent<Skin>().MorphWeights.clear();
+			});
+			header.Text = std::format("{} targets", names.size());
+			if (!m.MorphWeights.empty()) {
+				header.ActionLabel = "Reset";
+				header.ActionTooltip = "Use the weights of the clips and the model again";
+			}
+			if (names.size() > perPage) {
+				auto& p = extras.Add(section, "Show", Type::Enum, {});
+				extras.Select(MorphPage);
+				for (size_t i = 0; i * perPage < names.size(); ++i)
+					InspectorExtras::Choice(p, std::format("{} - {}", i * perPage + 1, std::min((i + 1) * perPage, names.size())), int(i), i == MorphPage);
+			}
+			for (size_t i = MorphPage * perPage; i < std::min((MorphPage + 1) * perPage, names.size()); ++i)
+				append(&Fields.emplace_back(Morph(m.Model, names[i])));
 		}
 
 		static void RootBone(const Skin& m, const MeshAsset* asset, InspectorExtras& extras, Kit::PropertySection& section) {
@@ -140,6 +197,7 @@ namespace Funke::UIEditor {
 			Animation(renderer, asset, extras, section);
 			while (it != fields.end() && (*it)->Name != "CullingMode") append(*it++);
 			RootBone(renderer, asset, extras, section);
+			Morphs(renderer, asset, extras, section, append);
 			Build(host, renderer, &Skin::Model, extras, section, append);
 			while (it != fields.end()) append(*it++);
 		}

@@ -38,6 +38,8 @@ namespace Funke {
 
 		// ── Instance management ────────────────────────────────────────
 		static uint32_t CreateScriptInstance(const std::string& className, EntityHandle entity);
+		// True once after CreateScriptInstance put an instance off because the outgoing copy of the scene still owned it.
+		static bool TakeDeferredInstances();
 		static void DestroyScriptInstance(uint32_t handle);
 		static void InvokeStart(uint32_t handle);
 		static void InvokeUpdate(uint32_t handle);
@@ -171,6 +173,7 @@ namespace Funke {
 	private:
 		static bool s_Initialized;
 		static Scene* s_CurrentScene;
+		static bool s_DeferredInstances;
 		static std::string s_CoreAssemblyPath;
 		static std::string s_UserAssemblyPath;
 		static bool s_HasUserAssembly;

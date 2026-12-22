@@ -1,0 +1,1 @@
+- Known Limitations no longer says that root motion is missing: it is available on the Skinned Mesh Renderer, see [Root motion](Github-Docs/Documentation/Engine-Core/Animation.md#root-motion).

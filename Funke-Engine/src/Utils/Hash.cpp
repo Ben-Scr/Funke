@@ -177,7 +177,8 @@ namespace Funke::Hash {
 
 	bool Sha256OfFile(const std::filesystem::path& filePath,
 		std::string& outHexLower,
-		std::string& outError)
+		std::string& outError,
+		const std::function<bool(size_t)>& onChunk)
 	{
 		std::ifstream in(filePath, std::ios::binary);
 		if (!in.is_open()) { outError = "open failed"; return false; }
@@ -192,6 +193,7 @@ namespace Funke::Hash {
 		if (NativeSha256 native; native) {
 			bool valid = true;
 			while (const size_t n = readChunk()) {
+				if (onChunk && !onChunk(n)) { outError = "canceled"; return false; }
 				if (!native.Update(buf.data(), n)) { valid = false; break; }
 			}
 			if (in.bad()) { outError = "read failed"; return false; }

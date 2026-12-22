@@ -2,11 +2,4 @@
 
 [Gesamtübersicht und Komplexitätsstufen](../../../Github-Docs/Funke_Agenten_Backlog.md) · [Arbeitsweise](../Arbeitsweise.md)
 
-## K1 · Gering
-
-- <a id="task-ci-01"></a>[CI-01 – Erweiterte native SDK-Prüfung auf drei Desktop-Runnern belegen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-ci-01)
-- <a id="task-qal-004"></a>[QAL-004 – Unabhängige Sanitizer-Lane bei absichtlichem Editorfehler nachweisen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-004)
-
-## K3 · Hoch
-
-- <a id="task-qal-023"></a>[QAL-023 – Exportbelege bis zum tatsächlich ausgeführten Zielartefakt prüfen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-023)
+Zurzeit sind keine Aufgaben offen.

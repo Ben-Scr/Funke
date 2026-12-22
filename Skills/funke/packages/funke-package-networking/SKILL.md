@@ -98,12 +98,14 @@ A script on the player prefab moves it only where it is owned: start `OnUpdate` 
 | `Spawn(prefab, Vector3 position, float rotation = 0f, ownerId)`, `Spawn(prefab, position, Vector3 rotation, ownerId)` | 2D, 3D |
 | `NetworkServer.Despawn(Entity)`, `NetworkObject.Of(Entity)` | remove everywhere; the entity's `NetworkObject` or null |
 | `OwnerId`, `IsOwner`, `IsSpawned`, `DestroyWithOwner` (true), `SetOwner(clientId)`, event `OwnerChanged` | the server changes the owner |
-| `SendToServer`, `SendToClients`, `SendToOwner` | per-object messages |
+| `SendToServer`, `SendToClients`, `SendToOwner`, `SendToClient(client, …)` | per-object messages |
 | `RegisterServerHandler<T>(Action<NetConnection, T>)`, `RegisterClientHandler<T>(Action<T>)` | the server handler accepts any connected sender |
 | `RegisterServerHandler<T>(NetworkObjectAuthorization.OwnerOnly, handler)`, `RegisterPublicServerHandler<T>` | source only; also `ServerOnly`, `CustomAuthorization` |
 | `NetworkTransform2D`, `NetworkTransform3D` | `Authority` (`NetAuthority.Server` or `Owner`), `SyncPosition`, `SyncRotation`, `SyncScale`, `InterpolationDelay`, `TeleportDistance`, `Teleport()` |
 
 Scene entities with a `NetworkObject` script are linked across peers by their scene GUID. Script class names in scene JSON: `Funke.Networking.NetworkObject`, `Funke.Networking.NetworkTransform2D`.
+
+Large worlds: `NetworkSettings.Interest = NetworkGridInterest.For2D(range, hysteresis)` or `For3D` (ground plane) sends each client only the objects near the ones it owns, or near `NetConnection.Viewpoint`. Own objects, `NetworkObject.AlwaysRelevant` and objects without a transform always arrive. Spawned objects are despawned and spawned again on the client, so `OnStart` repeats and a new copy knows only prefab, owner and transform: send other state with `SendToClient` in the server event `ObserverAdded`. Scene objects stay but get no updates out of range. Default null sends everything to everybody.
 
 LAN discovery: `NetworkDiscovery.StartSearch()`, `StopSearch()`, `Servers`, event `ServerFound(DiscoveredServer)`. Join with `NetworkManager.StartClient(server.EndPoint)`.
 

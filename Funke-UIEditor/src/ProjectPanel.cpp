@@ -1459,27 +1459,28 @@ namespace Funke::UIEditor {
 							m_Host.ShowStatus(batch->Error.empty() ? "No files copied" : batch->Error, StatusTone::Warning);
 							return;
 						}
+						Scripts::MarkDirty();
+						ScanFolders();
+						ShowFolder(m_Grid.Path());
+						if (m_Grid.Search().empty() && folder == ToDisk(m_Grid.Path())) {
+							std::unordered_set<std::string> names;
+							for (const auto& path : batch->Created) names.insert(Path::ToUtf8(Path::FromUtf8(path).filename()));
+							m_Grid.ClearSelection();
+							for (size_t i = 0; i < m_Grid.Items.size(); ++i)
+								if (names.contains(m_Grid.Items[i].Name)) m_Grid.Select(int(i), true);
+						}
+						m_Host.ShowStatus(label + " (" + std::to_string(batch->Created.size()) + ") " + batch->Error,
+							batch->Error.empty() ? StatusTone::Info : StatusTone::Warning);
 						auto* history = &m_Host.Context().AssetHistory();
-						m_Host.StartFileWork("Recording asset history", [this, history, batch, label, folder](std::atomic<int>& progress) {
-							FileChange change;
-							try { change = history->PrepareCreated(batch->Created, label); }
-							catch (const std::exception& e) { batch->Error = std::string("Undo unavailable. ") + e.what(); }
-							progress = 100;
-							return [this, batch, history, change, label, folder] {
-								if (change) { history->Publish(change); m_Host.Context().AssetEditRecorded(); }
-								Scripts::MarkDirty();
-								ScanFolders();
-								ShowFolder(m_Grid.Path());
-								if (m_Grid.Search().empty() && folder == ToDisk(m_Grid.Path())) {
-									std::unordered_set<std::string> names;
-									for (const auto& path : batch->Created) names.insert(Path::ToUtf8(Path::FromUtf8(path).filename()));
-									m_Grid.ClearSelection();
-									for (size_t i = 0; i < m_Grid.Items.size(); ++i)
-										if (names.contains(m_Grid.Items[i].Name)) m_Grid.Select(int(i), true);
-								}
-								m_Host.ShowStatus(label + " (" + std::to_string(batch->Created.size()) + ") " + batch->Error,
-									batch->Error.empty() ? StatusTone::Info : StatusTone::Warning);
-							};
+						m_Host.StartHistoryWork([this, history, batch, label](AssetFileHistory::Progress& progress) -> ShellHost::Completion {
+							try {
+								auto change = history->PrepareCreated(batch->Created, label, &progress);
+								return [this, history, change] { history->Publish(change); m_Host.Context().AssetEditRecorded(); };
+							} catch (const std::exception& e) {
+								return [this, label, reason = progress.Cancel ? std::string("Saving the undo copy was canceled.") : std::string(e.what())] {
+									m_Host.ShowStatus(label + " cannot be undone. " + reason, StatusTone::Warning);
+								};
+							}
 						});
 					};
 				}, [batch, next = size_t(0)](std::atomic<int>& progress) mutable {

@@ -97,6 +97,8 @@ namespace Funke {
 			const Framebuffer& Color;
 			const Framebuffer* Emission = nullptr;
 			const Framebuffer* Groups = nullptr;
+			// Null unless an active effect's WantsNormals returned true.
+			const Framebuffer* Normals = nullptr;
 		};
 		struct SceneEffect {
 			std::function<bool(const SceneProvider&)> IsActive;
@@ -106,6 +108,8 @@ namespace Funke {
 			// Optional: true makes the scene pass write the surface targets (two extra render targets for this view).
 			std::function<bool(const SceneProvider&)> WantsSurface;
 			std::function<const Framebuffer*(const SceneProvider&, const glm::mat4&, const AABB&, const SceneEffectInput&)> RenderInput;
+			// Optional: true adds the normals target (and the surface targets) to the scene pass.
+			std::function<bool(const SceneProvider&)> WantsNormals;
 		};
 		// Runs on world sprites/text before FXAA/post effects; screen-space UI is drawn afterwards.
 		static uint32_t RegisterSceneEffect(SceneEffect effect);
@@ -116,6 +120,10 @@ namespace Funke {
 		struct SurfaceTagSource {
 			uint32_t ComponentType = 0;
 			uint32_t (*Read)(const void* component) = nullptr;
+			// Optional: a normal map for the entity's sprites and particles. Called on worker threads, so Prepare, which
+			// runs on the main thread before each collection, loads the textures.
+			TextureHandle (*ReadNormalMap)(const void* component) = nullptr;
+			void (*Prepare)(Scene& scene) = nullptr;
 		};
 		static uint32_t RegisterSurfaceTagSource(SurfaceTagSource source);
 		static void UnregisterSurfaceTagSource(uint32_t token);
@@ -150,6 +158,7 @@ namespace Funke {
 		// Surface targets (SceneSurface2D) for effects that ask for them.
 		FramebufferCache<> m_SurfaceEmissionTargets;
 		FramebufferCache<> m_SurfaceGroupTargets;
+		FramebufferCache<> m_SurfaceNormalTargets;
 		FramebufferCache<> m_PostProcessTargets;
 		// FXAA result when effects or upscaling still follow it.
 		FramebufferCache<> m_AntiAliasTargets;

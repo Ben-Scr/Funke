@@ -1,0 +1,1 @@
+- Native C++ scripts can keep their state when they are rebuilt during Play: override `CaptureReloadState` and `RestoreReloadState`. Values are copied with their type and size, and a state that no longer fits is dropped with a warning. The native script ABI is now 11, so rebuild existing native script libraries.

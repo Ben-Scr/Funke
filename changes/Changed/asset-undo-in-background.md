@@ -1,0 +1,1 @@
+- The editor stays usable while it saves the undo copy of imported, pasted or duplicated assets; the status bar shows the progress and can cancel it. The asset history is limited to 4 GB and says when it drops old steps. Recording a 1 GB import takes 16 s in the background instead of blocking the editor for up to 50 s.

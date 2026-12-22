@@ -29,7 +29,7 @@ In the 3D Editor View the selected entity's colliders are outlined (green, trigg
 - An entity with a **Rigidbody 3D** is one body. Its own colliders **and the colliders on child entities without their own Rigidbody 3D** are combined into that body's shape, so complex objects can be built from several primitives on child entities.
 - A collider with no Rigidbody 3D on itself or any ancestor is a **static** body. Moving its Transform 3D (script or inspector) teleports it.
 - A non-convex Mesh Collider only works on static and kinematic bodies. On a dynamic Rigidbody 3D it falls back to its convex hull and logs a warning.
-- A body is a trigger only when **all** of its colliders have Is Trigger set.
+- Trigger colliders beside solid ones form a separate sensor that follows the body: the solid colliders collide, the triggers only report overlaps, and both kinds of events arrive at the Rigidbody 3D entity. They add no mass. With only trigger colliders the whole body is a trigger. (Before December 2026 a trigger beside a solid collider acted solid.)
 - Friction is averaged over a body's colliders; Bounciness uses the highest value.
 
 ### Edit mode vs. play mode
@@ -275,12 +275,17 @@ A complete walker with turning and running is in [Examples/CSharpScripting/Chara
 - **Moving platforms.** Standing on a kinematic Rigidbody 3D that moves through its Transform 3D carries the character with the platform's velocity, including up and down.
 - **Spawning in overlap.** A capsule that starts inside geometry is pushed out to the nearest free side during the next steps.
 - **Transform.** Only the entity's position is driven; rotate it yourself (the capsule stays upright). Setting the Transform 3D position from a script teleports the character there without a sweep (no collision on the way) and keeps its velocity. With Interpolate on, scripts read the blended pose, in `OnFixedUpdate` too, as for Rigidbody 3D; turn Interpolate off when a script needs the exact position of the last physics step.
-- **Layers.** It collides with bodies whose membership is in the collision-matrix row of the controller entity's own layer, and never with triggers.
+- **Layers.** It collides with bodies whose membership is in the collision-matrix row of the controller entity's own layer, and never with triggers or colliders of its own entity and children.
+- **Body.** Off by default, **Has Body** (`hasBody`) puts the capsule into the physics world as a solid kinematic body on the entity's own layer:
+  - Ray and shape casts and overlaps return the controller's entity. Pass the entity as the ignored one in its own queries (`new QueryFilter3D(layers, false, Entity)`), or they hit the capsule they start in.
+  - Triggers report it with `OnTriggerEnter3D/Stay3D/Exit3D` on both entities. Dynamic bodies land on it and bounce off, with collision events.
+  - Two controllers with a body block each other. Neither pushes the other. A controller without one walks through, and is walked through.
+  - The controller's own steps against walls, floors and crates raise no collision events; read `IsGrounded`, `GroundNormal` and `Velocity`.
+- **Pushing.** **Push Strength** (`pushStrength`, newtons, default 0) is the largest force with which the controller pushes dynamic bodies. At 0 they block it like walls. As a guide, sliding a crate needs more than friction × mass × 9.81, so 200 N moves a 10 kg crate easily.
 - **Lifecycle.** A controller exists only in play mode (and in the Runtime); disabling the entity or removing the component removes it, entities created at runtime and prefab instances get one on the next fixed step, and stopping play discards it with the rest of the physics world.
 
 **Not solved (documented limits)**
 
-- **Dynamic bodies:** the controller treats them as obstacles (it is blocked by them and can stand on them) but never pushes them, and dynamic bodies, raycasts, shape casts and triggers do not see the controller at all: it has no body in the physics world. Two controllers pass through each other. A later version can add Jolt's inner body (`mInnerBodyShape`) for presence in queries and `mMaxStrength` for pushing.
 - **Teleports** skip collision. A sweep-checked teleport would use `CapsuleCast` before moving.
 - **Rotating platforms** move the character with the point velocity under its feet, but do not turn it.
 - **Up direction** is fixed to +Y, also when gravity points elsewhere.
@@ -290,6 +295,29 @@ A complete walker with turning and running is in [Examples/CSharpScripting/Chara
 - The 3D Editor View draws no outline for the controller capsule yet.
 - Bolt scripts have no `CharacterController3D` API yet (C# and C++ only).
 
-Tests: `Tests/Funke-Engine-Tests/src/CharacterController3DTests.cpp` (falling and walking, jump height and flight time, 0.2 m stairs and a blocking 0.5 m ledge, tile seams and a drop, 20° versus 60° slopes, low ceilings, a kinematic platform, spawning inside the floor and a wall, render-rate independence, lifecycle/teleport/child colliders, 1 cm and 0.5 m teleports at 0, 1 km and 10 km, serialization and cloning) and `Tests/Funke-ScriptCore-Tests/CharacterController3DTests.cs` (C# wrapper).
+**A figure with body, hit zones and sensors**
+
+Give each job its own entity. The controller is the solid shape, hit zones and sensors are trigger colliders on children:
+
+| Entity | Components | Job |
+|---|---|---|
+| `Guard` | Character Controller 3D (Has Body), Physics Layer `Enemy`, scripts | Walks, blocks others, can be hit by any ray |
+| `Guard/Visual` | Skinned Mesh Renderer, Animator | What the player sees |
+| `Guard/Head` | Sphere Collider 3D (Is Trigger), Rigidbody 3D (Kinematic), Physics Layer `HitZone` | Tells a head shot from a body shot |
+| `Guard/Sight` | Sphere Collider 3D (Is Trigger, radius 8), Rigidbody 3D (Kinematic), script | Reports who comes near |
+
+```csharp
+// On the weapon: hit zones first, they lie inside or on the capsule. Zones are triggers, so include them.
+var zones = new QueryFilter3D(PhysicsLayer.FromName("HitZone"), includeTriggers: true, ignore: Entity);
+var solid = new QueryFilter3D(PhysicsLayer.All, includeTriggers: false, ignore: Entity);
+bool blocked = Physics3D.Raycast(muzzle, direction, out RaycastHit3D wall, 100f, solid);
+float reach = blocked ? wall.Distance + 0.4f : 100f;   // a zone may sit up to one capsule radius behind its surface
+if (Physics3D.Raycast(muzzle, direction, out RaycastHit3D zone, reach, zones))
+    Log.Info($"Hit {zone.Entity.Name}");
+```
+
+The kinematic Rigidbody 3D makes each child its own body, so its events arrive at that child's scripts. A figure never triggers its own zones through its controller. Under a dynamic Rigidbody 3D a trigger collider needs no body of its own; its events then arrive at the Rigidbody 3D entity.
+
+Tests: `Tests/Funke-Engine-Tests/src/CharacterController3DTests.cpp` (body in queries and triggers, controllers blocking each other, pushing, solid and trigger colliders under one body, falling and walking, jump height and flight time, 0.2 m stairs and a blocking 0.5 m ledge, tile seams and a drop, 20° versus 60° slopes, low ceilings, a kinematic platform, spawning inside the floor and a wall, render-rate independence, lifecycle/teleport/child colliders, 1 cm and 0.5 m teleports at 0, 1 km and 10 km, serialization and cloning) and `Tests/Funke-ScriptCore-Tests/CharacterController3DTests.cs` (C# wrapper).
 
 Live check (2026-12-11, Release Runtime, 50 Hz physics): six controllers walked a course at 3 m/s, driven per fixed step. They climbed five 0.2 m stairs and dropped off a 1 m edge, walked up a 20° ramp onto a plateau and off its 2 m edge, and crossed twelve separate floor tiles. A controller walking diagonally into a wall slid along it and continued past its end. Others were blocked by a 60° ramp, did not climb it and walked back, and were blocked by a 0.5 m step until a jump got them on top. Rendering at 30, 60 and 144 FPS (`--fixed-step`, 288 to 1385 frames) gave identical logs for every lane and checkpoint. With Interpolate on at 144 FPS the final positions were the same. No lane got stuck: apart from the deliberately blocked phases (against the 60° ramp, and against the 0.5 m step until the jump cleared it), no fixed step moved less than half the commanded distance.

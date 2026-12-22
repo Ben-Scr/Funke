@@ -12,6 +12,7 @@
 #include "Components/General/PrefabInstanceComponent.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -54,6 +55,47 @@ namespace Funke {
 		};
 		std::vector<std::weak_ptr<PrefabCacheSceneOwner>> g_PrefabCacheScenes;
 		std::chrono::steady_clock::time_point g_LastPrefabRootPurge;
+		// Bumped whenever a cached parse is dropped or restamped, so open read scopes start over.
+		std::atomic<uint64_t> g_PrefabReadEpoch{ 0 };
+
+		// A prefab with 100 nested walls asked the disk about wall.prefab 100 times and expanded it as often;
+		// those file queries were 60% of loading a prefab-heavy project.
+		struct PrefabReadMemo {
+			struct Source {
+				std::string Path;
+				std::shared_ptr<const Value> Root;
+			};
+			struct Expanded {
+				bool Requested = false;
+				std::shared_ptr<const PrefabDefinition> Definition;
+			};
+			std::unordered_map<uint64_t, Source> Sources;
+			std::unordered_map<uint64_t, Expanded> Definitions;
+			std::unordered_map<uint64_t, std::shared_ptr<const PrefabReadSnapshot>> Snapshots;
+			uint64_t Epoch = 0;
+			int Depth = 0;
+			// Expanding a source that is not on disk yet: its cycle check has to walk every nested prefab.
+			bool SuspendDefinitions = false;
+
+			void Clear() {
+				Sources.clear();
+				Definitions.clear();
+				Snapshots.clear();
+			}
+		};
+		thread_local PrefabReadMemo t_PrefabReads;
+
+		// Null outside a read scope.
+		PrefabReadMemo* ActivePrefabReads() {
+			PrefabReadMemo& memo = t_PrefabReads;
+			if (memo.Depth == 0) return nullptr;
+			const uint64_t epoch = g_PrefabReadEpoch.load(std::memory_order_acquire);
+			if (memo.Epoch != epoch) {
+				memo.Clear();
+				memo.Epoch = epoch;
+			}
+			return &memo;
+		}
 
 		void TrackPrefabCacheSceneOwner(Scene& scene) {
 			using OwnerToken = std::shared_ptr<PrefabCacheSceneOwner>;
@@ -120,6 +162,36 @@ namespace Funke {
 			entry.ReadSnapshot.reset();
 			outRoot = entry.Root;
 			return true;
+		}
+
+		bool ReadPrefabSource(uint64_t prefabGuid, std::string& outPath, std::shared_ptr<const Value>& outRoot) {
+			if (const PrefabReadMemo* memo = ActivePrefabReads()) {
+				if (const auto it = memo->Sources.find(prefabGuid); it != memo->Sources.end()) {
+					outPath = it->second.Path;
+					outRoot = it->second.Root;
+					return true;
+				}
+			}
+			outPath = AssetRegistry::ResolvePath(prefabGuid);
+			if (outPath.empty() || !ReadPrefabRootCached(prefabGuid, outPath, outRoot)) return false;
+			if (PrefabReadMemo* memo = ActivePrefabReads()) memo->Sources[prefabGuid] = { outPath, outRoot };
+			return true;
+		}
+
+		// Null unless this scope already expanded the prefab twice; a single use never pays for the copy.
+		std::shared_ptr<const PrefabDefinition> FindExpandedPrefab(uint64_t prefabGuid) {
+			const PrefabReadMemo* memo = ActivePrefabReads();
+			if (!memo || memo->SuspendDefinitions) return {};
+			const auto it = memo->Definitions.find(prefabGuid);
+			return it != memo->Definitions.end() ? it->second.Definition : nullptr;
+		}
+
+		void RememberExpandedPrefab(uint64_t prefabGuid, const PrefabDefinition& definition) {
+			PrefabReadMemo* memo = ActivePrefabReads();
+			if (!memo || memo->SuspendDefinitions) return;
+			auto& entry = memo->Definitions[prefabGuid];
+			if (entry.Requested && !entry.Definition) entry.Definition = std::make_shared<const PrefabDefinition>(definition);
+			entry.Requested = true;
 		}
 
 		constexpr std::size_t k_MaxPrefabChainDepth = 32;
@@ -286,10 +358,18 @@ namespace Funke {
 				return false;
 			}
 
-			const std::string prefabPath = AssetRegistry::ResolvePath(prefabGuid);
+			if (!previousSource) {
+				if (const auto expanded = FindExpandedPrefab(prefabGuid)) {
+					outDefinition = *expanded;
+					inProgress.erase(prefabGuid);
+					return true;
+				}
+			}
+
+			std::string prefabPath;
 			std::shared_ptr<const Value> cachedRoot;
 			const bool usePrevious = previousSource && prefabGuid == previousGuid;
-			if (!usePrevious && (prefabPath.empty() || !ReadPrefabRootCached(prefabGuid, prefabPath, cachedRoot))) {
+			if (!usePrevious && !ReadPrefabSource(prefabGuid, prefabPath, cachedRoot)) {
 				inProgress.erase(prefabGuid);
 				return false;
 			}
@@ -299,6 +379,7 @@ namespace Funke {
 				const bool valid = ExpandNestedPrefabInstancesRecursive(outDefinition, prefabGuid, inProgress, previousGuid, previousSource)
 					&& ValidateEntityTreeSourceIds(outDefinition.Entities, EntityOrigin::Prefab, true);
 				inProgress.erase(prefabGuid);
+				if (valid && !previousSource) RememberExpandedPrefab(prefabGuid, outDefinition);
 				return valid;
 			}
 
@@ -328,6 +409,7 @@ namespace Funke {
 						return false;
 					}
 					inProgress.erase(prefabGuid);
+					if (!previousSource) RememberExpandedPrefab(prefabGuid, outDefinition);
 					return true;
 				}
 			}
@@ -340,6 +422,7 @@ namespace Funke {
 	namespace SceneSerializerInternal {
 		bool LoadPrefabDefinition(Scene& scene, uint64_t prefabGuid, PrefabDefinition& outDefinition) {
 			TrackPrefabCacheSceneOwner(scene);
+			SceneSerializer::PrefabReadScope reads;
 			std::unordered_set<uint64_t> inProgress;
 			return LoadPrefabDefinitionRecursive(prefabGuid, outDefinition, inProgress);
 		}
@@ -350,6 +433,11 @@ namespace Funke {
 		}
 
 		bool ExpandNestedPrefabInstances(PrefabDefinition& definition, uint64_t ownerGuid) {
+			SceneSerializer::PrefabReadScope reads;
+			struct SuspendDefinitions {
+				bool Previous = std::exchange(t_PrefabReads.SuspendDefinitions, true);
+				~SuspendDefinitions() { t_PrefabReads.SuspendDefinitions = Previous; }
+			} suspend;
 			std::unordered_set<uint64_t> inProgress;
 			if (ownerGuid != 0) inProgress.insert(ownerGuid);
 			return ExpandNestedPrefabInstancesRecursive(definition, ownerGuid, inProgress, 0, nullptr);
@@ -357,9 +445,13 @@ namespace Funke {
 
 		std::shared_ptr<const PrefabReadSnapshot> LoadPrefabReadSnapshot(Scene& scene, uint64_t prefabGuid) {
 			TrackPrefabCacheSceneOwner(scene);
-			const std::string path = AssetRegistry::ResolvePath(prefabGuid);
+			SceneSerializer::PrefabReadScope reads;
+			if (const PrefabReadMemo* memo = ActivePrefabReads()) {
+				if (const auto it = memo->Snapshots.find(prefabGuid); it != memo->Snapshots.end()) return it->second;
+			}
+			std::string path;
 			std::shared_ptr<const Value> root;
-			if (path.empty() || !ReadPrefabRootCached(prefabGuid, path, root)) return {};
+			if (!ReadPrefabSource(prefabGuid, path, root)) return {};
 			const std::string key = PrefabRootCacheKey(path);
 			{
 				std::lock_guard<std::mutex> lock(g_PrefabRootCacheMutex);
@@ -388,8 +480,19 @@ namespace Funke {
 				if (found != g_PrefabRootCache.end() && found->second.Root == root)
 					found->second.ReadSnapshot = snapshot;
 			}
+			else if (PrefabReadMemo* memo = ActivePrefabReads()) {
+				memo->Snapshots[prefabGuid] = snapshot;
+			}
 			return snapshot;
 		}
+	}
+
+	SceneSerializer::PrefabReadScope::PrefabReadScope() {
+		++t_PrefabReads.Depth;
+	}
+
+	SceneSerializer::PrefabReadScope::~PrefabReadScope() {
+		if (--t_PrefabReads.Depth == 0) t_PrefabReads.Clear();
 	}
 
 	bool SceneSerializer::PreparePrefab(uint64_t guid, const std::string& path, std::shared_ptr<const Value>& outRoot) {
@@ -410,6 +513,7 @@ namespace Funke {
 				SupersedePrefabRootLocked(it->first, it->second);
 			}
 			it = g_PrefabRootCache.erase(it);
+			++g_PrefabReadEpoch;
 		}
 		changes.reserve(g_SupersededPrefabRoots.size());
 		for (auto& [key, change] : g_SupersededPrefabRoots) {
@@ -424,6 +528,7 @@ namespace Funke {
 		std::lock_guard<std::mutex> lock(g_PrefabRootCacheMutex);
 		g_PrefabRootCache.erase(key);
 		g_SupersededPrefabRoots.erase(key);
+		++g_PrefabReadEpoch;
 	}
 
 	void SceneSerializer::TrackPrefabCacheScene(Scene& scene) {
@@ -504,6 +609,7 @@ namespace Funke {
 		g_PrefabRootCache.clear();
 		g_SupersededPrefabRoots.clear();
 		g_LastPrefabRootPurge = {};
+		++g_PrefabReadEpoch;
 		std::erase_if(g_PrefabCacheScenes, [](const auto& owner) { return owner.expired(); });
 	}
 
@@ -513,6 +619,7 @@ namespace Funke {
 		const auto it = g_PrefabRootCache.find(key);
 		if (it != g_PrefabRootCache.end() && it->second.Stamp == before) {
 			it->second.Stamp = FileStamp::Read(path);
+			++g_PrefabReadEpoch;
 		}
 	}
 
@@ -522,8 +629,8 @@ namespace Funke {
 			std::unordered_set<uint64_t>& onPath) {
 			if (onPath.size() > k_MaxPrefabChainDepth || !onPath.insert(prefabGuid).second) return false;
 			std::shared_ptr<const Value> root;
-			const auto path = AssetRegistry::ResolvePath(prefabGuid);
-			if (path.empty() || !ReadPrefabRootCached(prefabGuid, path, root)) return false;
+			std::string path;
+			if (!ReadPrefabSource(prefabGuid, path, root)) return false;
 
 			std::vector<uint64_t> direct;
 			if (const auto* reference = root->FindMember("PrefabRef")) {
@@ -547,7 +654,12 @@ namespace Funke {
 			}
 			for (const uint64_t dependency : direct) {
 				const bool known = std::find(dependencies.begin(), dependencies.end(), dependency) != dependencies.end();
-				if (!known) dependencies.push_back(dependency);
+				if (known) {
+					// Already walked, unless it is an ancestor: then this is a cycle.
+					if (onPath.contains(dependency)) return false;
+					continue;
+				}
+				dependencies.push_back(dependency);
 				if (!CollectPrefabDependencies(dependency, dependencies, onPath)) return false;
 			}
 			onPath.erase(prefabGuid);
@@ -557,6 +669,7 @@ namespace Funke {
 
 	bool SceneSerializer::GetPrefabDependencies(uint64_t prefabGuid, std::vector<uint64_t>& dependencies) {
 		dependencies.clear();
+		PrefabReadScope reads;
 		std::unordered_set<uint64_t> onPath;
 		return prefabGuid != 0 && CollectPrefabDependencies(prefabGuid, dependencies, onPath);
 	}
@@ -566,6 +679,7 @@ namespace Funke {
 	}
 	bool SceneSerializer::ResolvePrefabSource(uint64_t prefabGuid, Json::Value& source,
 		uint64_t previousGuid, const Json::Value& previousSource) {
+		PrefabReadScope reads;
 		PrefabDefinition definition;
 		std::unordered_set<uint64_t> inProgress;
 		if (!LoadPrefabDefinitionRecursive(prefabGuid, definition, inProgress, previousGuid, previousGuid ? &previousSource : nullptr) || definition.Entities.empty()) return false;

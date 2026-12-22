@@ -160,7 +160,8 @@ namespace Funke {
 			const SpriteRendererComponent& sprite,
 			const Cache& cache,
 			uint32_t drawIndex,
-			uint32_t surfaceTag)
+			const Renderer2DDetail::SurfaceTagReader& surfaceTags,
+			EntityHandle entity)
 		{
 			outInstances.emplace_back(
 				cache.Quad.Center,
@@ -173,7 +174,7 @@ namespace Funke {
 				drawIndex);
 			outInstances.back().Material = sprite.Material;
 			outInstances.back().UvRect = cache.Geometry.Uv;
-			outInstances.back().SurfaceTag = surfaceTag;
+			surfaceTags.Apply(entity, outInstances.back());
 		}
 
 		StaticRenderData& GetStaticSpriteCache(entt::registry& registry, EntityHandle entity) {
@@ -314,7 +315,7 @@ namespace Funke {
 			// Grid bounds only follow a rebuild, but a changed slice or flip still shows on the next frame.
 			StaticRenderData& cache = GetStaticSpriteCache(registry, entry.Entity);
 			RefreshSpriteCache(cache, transform, sprite);
-			EmitSpriteInstance(outInstances, transform, sprite, cache, entry.DrawIndex, surfaceTags(entry.Entity));
+			EmitSpriteInstance(outInstances, transform, sprite, cache, entry.DrawIndex, surfaceTags, entry.Entity);
 		}
 
 		void CollectStaticSpriteInstances(Scene& scene,
@@ -476,6 +477,7 @@ namespace Funke {
 			out.Extras.clear();
 			std::vector<Instance44>& outInstances = out.Extras;
 			auto& registry = scene.GetRegistry();
+			Renderer2DDetail::SurfaceTagReader::Prepare(scene);
 			const Renderer2DDetail::SurfaceTagReader surfaceTags(scene);
 			EnsureDynamicCacheObserver(registry);
 			StaticSpriteGrid* staticGrid = nullptr;
@@ -551,7 +553,7 @@ namespace Funke {
 						if (!AABB::Intersects(viewportAABB, RefreshSpriteCache(cache, t, spr))) {
 							continue;
 						}
-						EmitSpriteInstance(chunk.Items, t, spr, cache, cand.DrawIndex, surfaceTags(cand.Entity));
+						EmitSpriteInstance(chunk.Items, t, spr, cache, cand.DrawIndex, surfaceTags, cand.Entity);
 						chunk.Keys.push_back({ PackSortKey(chunk.Items.back()), &chunk.Items.back() });
 					}
 				}, k_ParallelCollectGrain);
@@ -564,7 +566,7 @@ namespace Funke {
 						const auto& spr = group.get<SpriteRendererComponent>(cand.Entity);
 						DynamicRenderData& cache = dynamicCache.emplace(cand.Entity);
 						if (!AABB::Intersects(viewportAABB, RefreshSpriteCache(cache, t, spr))) continue;
-						EmitSpriteInstance(outInstances, t, spr, cache, cand.DrawIndex, surfaceTags(cand.Entity));
+						EmitSpriteInstance(outInstances, t, spr, cache, cand.DrawIndex, surfaceTags, cand.Entity);
 					}
 				}
 			} else {
@@ -575,7 +577,7 @@ namespace Funke {
 					DynamicRenderData& cache = dynamicCache.contains(entity)
 						? dynamicCache.get(entity) : dynamicCache.emplace(entity);
 					if (AABB::Intersects(viewportAABB, RefreshSpriteCache(cache, t, sprite)))
-						EmitSpriteInstance(outInstances, t, sprite, cache, drawIndex, surfaceTags(entity));
+						EmitSpriteInstance(outInstances, t, sprite, cache, drawIndex, surfaceTags, entity);
 				};
 				if (direct) {
 					uint32_t drawIndex = 0;
@@ -608,7 +610,6 @@ namespace Funke {
 					ParticleQualityPolicy::EffectiveLimit(
 						particleSystem.RenderingSettings.MaxParticles, particleQuality));
 				const size_t firstParticle = particles.size() - renderCount;
-				const uint32_t surfaceTag = surfaceTags(entity);
 				for (size_t particleIndex = firstParticle; particleIndex < particles.size(); ++particleIndex) {
 					const auto& particle = particles[particleIndex];
 					const std::uint32_t drawIndex = particleDrawIndex++;
@@ -639,7 +640,7 @@ namespace Funke {
 						particleSystem.RenderingSettings.SortingOrder,
 						particleSystem.RenderingSettings.SortingLayer,
 						drawIndex);
-					outInstances.back().SurfaceTag = surfaceTag;
+					surfaceTags.Apply(entity, outInstances.back());
 				}
 			}
 
@@ -787,6 +788,11 @@ namespace Funke {
 		if (!storage || storage->empty()) return;
 		m_Storage = storage;
 		m_Read = source.Read;
+		m_ReadNormalMap = source.ReadNormalMap;
+	}
+
+	void Renderer2DDetail::SurfaceTagReader::Prepare(Scene& scene) {
+		if (!g_SurfaceTagSources.empty() && g_SurfaceTagSources.back().second.Prepare) g_SurfaceTagSources.back().second.Prepare(scene);
 	}
 
 	uint32_t Renderer2D::RegisterSurfaceTagSource(SurfaceTagSource source) {

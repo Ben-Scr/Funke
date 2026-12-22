@@ -1,0 +1,1 @@
+- The first script compile after opening a project in the editor takes about 1.5 s instead of 5 to 10 s: the editor keeps the MSBuild evaluation of the project in `obj/` for the next session, and the Funke script analyzer checks files in parallel beside the compile. Adding or deleting a script under `Assets` no longer re-evaluates the project.

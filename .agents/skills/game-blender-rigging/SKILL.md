@@ -36,7 +36,7 @@ No clipping in the tested expressions, and both the neutral and the animated sta
 - Export glTF 2.0 (`.glb`) with skinning and animation enabled; play with `SkinnedMeshRenderer`, or an `Animator` using the model's clips (`Github-Docs/Documentation/Engine-Core/3D.md`, `Engine-Core/Animation.md`).
 - Root motion is opt-in on the renderer (**Root Motion**, **Root Bone**), so name the root bone clearly and keep it at the origin in the rest pose.
 - Skinning is evaluated on the GPU where the model fits the device limits, otherwise on the CPU. Keep bone counts modest for phones and measure there.
-- Check the documentation before relying on shape keys: facial animation by bones is the safe path, since bone animation is what the skinned renderer documents.
+- Shape keys export as morph targets with their names and animated weights (glTF and FBX). `SkinnedMeshRenderer` plays them with the clip; scripts override them with `SetMorphWeight` (`Engine-Core/3D.md`, Morph targets). In Blender the shape-key action must be active or in the same NLA track as the bone action to land in the same clip.
 - Attach equipment by parenting an entity to the character and driving it from the socket bone's transform; verify alignment in every clip.
 
 ## Related skills

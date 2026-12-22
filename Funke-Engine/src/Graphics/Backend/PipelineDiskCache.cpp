@@ -28,12 +28,13 @@ namespace Funke {
 
 		std::mutex g_Mutex;
 		bool g_Initialized = false;
-		bool g_Enabled = false;
+		std::atomic<bool> g_Enabled{ false };
 		std::string g_DirectoryUtf8;
 		std::filesystem::path g_Directory;
-		// Dawn loads every entry twice (size, then bytes); keep the last one so the file is read once.
-		std::vector<uint8_t> g_LastKey;
-		std::vector<uint8_t> g_LastValue;
+		// Dawn loads every entry twice (size, then bytes); keep the last one so the file is read once. Per thread, because
+		// its workers load entries of several pipelines at once. A miss is not kept: another thread may store that entry.
+		struct LastEntry { std::vector<uint8_t> Key, Value; };
+		thread_local LastEntry t_Last;
 		std::atomic<uint64_t> g_Hits{ 0 };
 		std::atomic<uint64_t> g_Misses{ 0 };
 		std::atomic<uint64_t> g_Stores{ 0 };
@@ -124,7 +125,6 @@ namespace Funke {
 	}
 
 	bool PipelineDiskCache::IsEnabled() {
-		std::lock_guard lock(g_Mutex);
 		return g_Enabled;
 	}
 
@@ -134,34 +134,27 @@ namespace Funke {
 
 	size_t PipelineDiskCache::Load(const void* key, size_t keySize, void* value, size_t valueSize, void*) {
 		if (key == nullptr || keySize == 0) return 0;
-		std::lock_guard lock(g_Mutex);
 		if (!g_Enabled) return 0;
-		const bool cached = g_LastKey.size() == keySize && std::memcmp(g_LastKey.data(), key, keySize) == 0;
+		auto& [lastKey, lastValue] = t_Last;
+		const bool cached = !lastValue.empty() && lastKey.size() == keySize && std::memcmp(lastKey.data(), key, keySize) == 0;
 		if (!cached) {
-			g_LastKey.assign(static_cast<const uint8_t*>(key), static_cast<const uint8_t*>(key) + keySize);
+			lastKey.assign(static_cast<const uint8_t*>(key), static_cast<const uint8_t*>(key) + keySize);
 			try {
-				if (!ReadEntry(key, keySize, g_LastValue)) g_LastValue.clear();
+				if (!ReadEntry(key, keySize, lastValue)) lastValue.clear();
 			}
-			catch (...) { g_LastValue.clear(); }
-			if (g_LastValue.empty()) g_Misses.fetch_add(1, std::memory_order_relaxed);
+			catch (...) { lastValue.clear(); }
+			if (lastValue.empty()) g_Misses.fetch_add(1, std::memory_order_relaxed);
 			else g_Hits.fetch_add(1, std::memory_order_relaxed);
 		}
-		if (g_LastValue.empty()) return 0;
-		if (value != nullptr && valueSize >= g_LastValue.size()) std::memcpy(value, g_LastValue.data(), g_LastValue.size());
-		return g_LastValue.size();
+		if (lastValue.empty()) return 0;
+		if (value != nullptr && valueSize >= lastValue.size()) std::memcpy(value, lastValue.data(), lastValue.size());
+		return lastValue.size();
 	}
 
 	void PipelineDiskCache::Store(const void* key, size_t keySize, const void* value, size_t valueSize, void*) {
 		if (key == nullptr || keySize == 0 || value == nullptr || valueSize == 0 || valueSize > k_MaxBytes) return;
-		std::filesystem::path target;
-		{
-			std::lock_guard lock(g_Mutex);
-			if (!g_Enabled) return;
-			target = EntryPath(key, keySize);
-			// A miss for this key may be remembered from the Load that preceded the compile.
-			if (g_LastKey.size() == keySize && std::memcmp(g_LastKey.data(), key, keySize) == 0)
-				g_LastValue.assign(static_cast<const uint8_t*>(value), static_cast<const uint8_t*>(value) + valueSize);
-		}
+		if (!g_Enabled) return;
+		const std::filesystem::path target = EntryPath(key, keySize);
 		try {
 			// Write aside and rename, so another Funke process never reads a half-written entry.
 			std::filesystem::path temp = target;

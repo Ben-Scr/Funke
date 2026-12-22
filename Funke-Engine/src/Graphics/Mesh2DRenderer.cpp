@@ -271,9 +271,10 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 		return true;
 	}
 
-	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe, bool surface) {
-		surface = surface && !wireframe;
-		const uint32_t key = (static_cast<uint32_t>(colorFormat) << 3) | (hasDepth ? 1u : 0u) | (wireframe ? 2u : 0u) | (surface ? 4u : 0u);
+	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe, SceneSurface2D::Targets targets) {
+		if (wireframe) targets = SceneSurface2D::Targets::None;
+		const bool surface = targets != SceneSurface2D::Targets::None;
+		const uint32_t key = (static_cast<uint32_t>(colorFormat) << 4) | (hasDepth ? 1u : 0u) | (wireframe ? 2u : 0u) | (static_cast<uint32_t>(targets) << 2);
 		if (auto it = g_Pipelines.find(key); it != g_Pipelines.end()) return it->second;
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		wgpu::PipelineLayout layout = WebGPUSpriteResources::GetPipelineLayout();
@@ -321,12 +322,12 @@ fn fs_surface(in: SurfaceVertexOutput) -> FnkSurfaceOutput {
 		fragment.entryPoint = wireframe ? "fs_wire_main" : "fs_main";
 		fragment.targetCount = 1;
 		fragment.targets = &colorTarget;
-		wgpu::ColorTargetState surfaceTargets[3];
+		wgpu::ColorTargetState surfaceTargets[SceneSurface2D::k_MaxColorTargets];
 		if (surface) {
 			WebGPUSpriteResources::MakeSurfaceTargets(&blend, surfaceTargets);
 			surfaceTargets[0].format = colorFormat;
 			fragment.entryPoint = "fs_surface";
-			fragment.targetCount = 3;
+			fragment.targetCount = SceneSurface2D::ColorTargetCount(targets);
 			fragment.targets = surfaceTargets;
 		}
 

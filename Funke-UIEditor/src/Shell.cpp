@@ -59,6 +59,7 @@
 #include <chrono>
 #include <ctime>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -175,6 +176,7 @@ namespace Funke::UIEditor {
 					const auto tag = m_Status.Right[size_t(-1 - index)].Tag;
 					if (tag == k_ReloadStatus) ShowReloadPrompt();
 					else if (tag == k_HistoryStatus) ShowHistoryDetails();
+					else if (tag == k_UndoCopyStatus) m_HistoryProgress.Cancel = true;
 				};
 				m_Status.Changed = [this] { Invalidate(); };
 				m_Toast.Changed = [this] { Invalidate(); };
@@ -223,6 +225,7 @@ namespace Funke::UIEditor {
 			}
 
 			void Update(EditorContext& context, float deltaSeconds) override {
+				PollHistoryWork(false);
 				if (m_FileTask.valid()) {
 					PollFileWork();
 					// Discard clicks made behind the progress dialog, including in secondary windows.
@@ -705,6 +708,7 @@ namespace Funke::UIEditor {
 
 			void Shutdown(EditorContext&) override {
 				while (m_FileTask.valid()) { m_FileTask.wait(); PollFileWork(); }
+				PollHistoryWork(true);
 				SavePanelWindows();
 				DockAllPanels();
 				if (SceneExtensions::Editor().Host == this) SceneExtensions::Editor() = {};
@@ -1507,7 +1511,7 @@ namespace Funke::UIEditor {
 
 			// ---- status bar ----
 
-			static constexpr uint64_t k_ReloadStatus = 1, k_HistoryStatus = 2;
+			static constexpr uint64_t k_ReloadStatus = 1, k_HistoryStatus = 2, k_UndoCopyStatus = 3;
 
 			static std::string ReloadReasons() {
 				std::string reasons;
@@ -1542,8 +1546,9 @@ namespace Funke::UIEditor {
 				if (m_MessageTime > 0 && (m_MessageTime -= dt) <= 0) { m_Message.clear(); Invalidate(); }
 				m_StatusClock += dt;
 				const uint64_t selection = context.GetSelectionRevision(), scene = context.GetSceneRevision();
-				if (m_StatusClock < .5f && selection == m_StatusSelection && scene == m_StatusScene && !m_Dirty) return;
+				if (m_StatusClock < .5f && selection == m_StatusSelection && scene == m_StatusScene && !m_Dirty && !m_StatusStale) return;
 				m_StatusClock = 0;
+				m_StatusStale = false;
 				m_StatusSelection = selection;
 				m_StatusScene = scene;
 				m_Status.Left.clear();
@@ -1576,6 +1581,13 @@ namespace Funke::UIEditor {
 					item.Tooltip = m_HistoryDetail;
 					item.Clickable = true;
 					item.Tag = k_HistoryStatus;
+				}
+				if (m_HistoryPercent >= 0) {
+					auto& item = m_Status.Right.emplace_back();
+					item.Text = m_HistoryProgress.Cancel ? std::string("Canceling undo copy") : "Saving undo copy " + std::to_string(m_HistoryPercent) + "%";
+					item.Tooltip = "Keep working meanwhile. Click to cancel: the files stay, but adding them cannot be undone.";
+					item.Clickable = true;
+					item.Tag = k_UndoCopyStatus;
 				}
 				if (context.IsPlaying()) {
 					Kit::StatusItem& mode = m_Status.Right.emplace_back();
@@ -2350,6 +2362,41 @@ namespace Funke::UIEditor {
 				return true;
 			}
 
+			void StartHistoryWork(HistoryWork work) override {
+				m_HistoryQueue.push_back(std::move(work));
+				Context().SetAssetHistoryBusy(true);
+				PollHistoryWork(false);
+			}
+
+			// closing cancels what is left; the files themselves are already in place.
+			void PollHistoryWork(bool closing) {
+				if (closing) {
+					m_HistoryQueue.clear();
+					m_HistoryProgress.Cancel = true;
+					if (m_HistoryTask.valid()) m_HistoryTask.wait();
+				}
+				if (m_HistoryTask.valid() && m_HistoryTask.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+					try { if (auto finish = m_HistoryTask.get()) finish(); }
+					catch (const std::exception& e) { ShowStatus(std::string("Asset history failed. ") + e.what(), StatusTone::Error); }
+				}
+				if (!m_HistoryTask.valid() && !m_HistoryQueue.empty()) {
+					m_HistoryProgress.Done = m_HistoryProgress.Total = 0;
+					m_HistoryProgress.Cancel = false;
+					auto work = std::move(m_HistoryQueue.front());
+					m_HistoryQueue.pop_front();
+					try { m_HistoryTask = std::async(std::launch::async, std::move(work), std::ref(m_HistoryProgress)); }
+					catch (const std::exception& e) { ShowStatus(std::string("The undo copy could not start. ") + e.what(), StatusTone::Error); }
+				}
+				const bool running = m_HistoryTask.valid();
+				if (!running) Context().SetAssetHistoryBusy(false);
+				if (const int percent = running ? int(m_HistoryProgress.Fraction() * 100) : -1; percent != m_HistoryPercent) {
+					m_HistoryPercent = percent;
+					m_StatusStale = true;
+					Invalidate();
+				}
+				if (auto notice = Context().AssetHistory().TakeNotice(); !notice.empty()) ShowStatus(std::move(notice), StatusTone::Warning);
+			}
+
 			void PollFileWork() {
 				if (Application::IsQuitRequested()) Application::CancelQuit();
 				if (m_FileTask.wait_for(std::chrono::seconds(0)) != std::future_status::ready
@@ -2950,6 +2997,12 @@ namespace Funke::UIEditor {
 			bool m_Dirty = true;
 			std::atomic<int> m_FilePercent{ 0 };
 			std::future<Completion> m_FileTask;
+			std::deque<HistoryWork> m_HistoryQueue;
+			AssetFileHistory::Progress m_HistoryProgress;
+			int m_HistoryPercent = -1;
+			bool m_StatusStale = false;
+			// After the progress it writes to: its destructor waits for the worker.
+			std::future<Completion> m_HistoryTask;
 			FileIndex m_FileIndex;
 			std::optional<DialogSpec> m_Dialog;
 			std::string m_DialogText, m_Title;

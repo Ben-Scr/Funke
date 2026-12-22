@@ -86,6 +86,19 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 }
 )WGSL";
 
+	// k_LiftedMesh with all eight storage buffers a shader may declare, every one read in the lit fragment stage.
+	std::string CrowdedLiftedMesh() {
+		std::string source = k_LiftedMesh, properties, sum = "lift[0].y";
+		for (int i = 1; i < 8; ++i) {
+			properties += "// @property buffer extra" + std::to_string(i) + " vec4<f32>\n";
+			sum += " + extra" + std::to_string(i) + "[0].x";
+		}
+		source.insert(source.find("// @displacement"), properties);
+		const std::string white = "vec3<f32>(1.0)";
+		source.replace(source.find(white), white.size(), "vec3<f32>(1.0 + " + sum + ")");
+		return source;
+	}
+
 	bool HasError(const ShaderParseResult& result, int line) {
 		return std::any_of(result.Diagnostics.begin(), result.Diagnostics.end(),
 			[line](const ShaderDiagnostic& d) { return d.IsError && d.Line == line; });
@@ -230,6 +243,7 @@ TEST_CASE("funke validate compiles Compute shaders and creates their pipelines")
 	diagnostics.clear();
 	CHECK(CustomShaderLibrary::ValidateFile(files.Write("displaced.wgsl", k_DisplacedMesh), diagnostics));
 	CHECK(CustomShaderLibrary::ValidateFile(files.Write("lifted.wgsl", k_LiftedMesh), diagnostics));
+	CHECK(CustomShaderLibrary::ValidateFile(files.Write("crowded.wgsl", CrowdedLiftedMesh()), diagnostics));
 	CHECK(std::none_of(diagnostics.begin(), diagnostics.end(), [](const ShaderDiagnostic& d) { return d.IsError; }));
 
 	// Writing a read-only storage texture is a WGSL error on the user's line.
@@ -389,7 +403,7 @@ TEST_CASE("GPU compute shader output displaces a Mesh3D shader in the same frame
 	const uint64_t displaced = registerShader("displaced.wgsl", k_DisplacedMesh);
 	assets.ColumnA = registerMaterial("a.material", displaced, ",\"properties\":{\"column\":0}");
 	assets.ColumnB = registerMaterial("b.material", displaced, ",\"properties\":{\"column\":3}");
-	assets.Lifted = registerMaterial("lift.material", registerShader("lifted.wgsl", k_LiftedMesh), "");
+	assets.Lifted = registerMaterial("lift.material", registerShader("lifted.wgsl", CrowdedLiftedMesh().c_str()), "");
 
 	struct RunCleanup {
 		~RunCleanup() { Application::SetCommandLineArgs(0, nullptr); RunAutomation::Reset(); }

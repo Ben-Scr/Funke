@@ -260,6 +260,8 @@ namespace Funke {
 		std::vector<PendingEvent> PendingEvents;
 		// Sorted body pairs of joints with Collide Connected off. Read by OnContactValidate during the step.
 		std::unordered_set<uint64_t> NoCollidePairs;
+		// Sorted pairs that belong to one object: a body and its sensor, a controller's body and the colliders below it.
+		std::unordered_set<uint64_t> OwnPairs;
 		float LastSubStepDt = 0.0f;
 
 		Simulation();
@@ -294,6 +296,8 @@ namespace Funke {
 
 		struct BodyRecord {
 			JPH::BodyID Id;
+			// The trigger colliders of an owner that also has solid ones; follows Id. Invalid without such a mix.
+			JPH::BodyID Sensor;
 			JPH::EMotionType Motion = JPH::EMotionType::Static;
 			PhysicsWorldDetail::BodyDesc Desc;
 			// The owner's Transform3D world matrix as of our last write or teleport.
@@ -359,6 +363,8 @@ namespace Funke {
 		bool BodyLinksValid = false;
 		// Bodies the simulation moves, as of the last sync.
 		std::vector<std::pair<EntityHandle, BodyRecord*>> DynamicBodies;
+		// Records with a Sensor that has to follow a moving body, as of the last sync.
+		std::vector<const BodyRecord*> SensorBodies;
 		std::vector<std::pair<EntityHandle, EntityHandle>> HierarchySnapshots;
 		std::vector<EntityHandle> RigidbodyOwners;
 
@@ -370,6 +376,10 @@ namespace Funke {
 			Vec3 Center{ 0.0f };
 			float SkinWidth = 0.0f;
 			bool Interpolate = true;
+			bool WantsBody = false; // the setting it was built with
+			bool HasBody = false;
+			uint64_t Layer = 0; // of its body
+			std::vector<uint64_t> OwnPairs; // its entries in Shared->OwnPairs
 			// World position written after the last step; a different Transform3D means a script moved it.
 			Vec3 LastWorldPosition{ 0.0f };
 			bool Presented = false;
@@ -418,6 +428,7 @@ namespace Funke {
 		~Impl();
 
 		void DestroyBody(BodyRecord& record, bool notifyExit);
+		void FollowSensors();
 
 		bool CreateBody(EntityHandle owner, const PhysicsWorldDetail::BodyDesc& desc, const PhysicsWorldDetail::Pose& pose, BodyRecord& record);
 		bool IsEnabled(const entt::registry& registry, EntityHandle entity) const;
@@ -477,11 +488,18 @@ namespace Funke {
 				if (!registry.valid(filter.IgnoreEntity)) return;
 				for (const Impl* owner : world.Shared->Worlds) {
 					if (owner->OwningScene != scene) continue;
-					if (const BodyRecord* record = owner->FindRecord(owner->FindOwner(registry, filter.IgnoreEntity))) m_Ignored = record->Id;
+					if (const BodyRecord* record = owner->FindRecord(owner->FindOwner(registry, filter.IgnoreEntity))) {
+						m_Ignored = record->Id;
+						m_IgnoredSensor = record->Sensor;
+					}
+					if (const auto found = owner->Characters.find(filter.IgnoreEntity); found != owner->Characters.end() && found->second.Character)
+						m_IgnoredCharacter = found->second.Character->GetInnerBodyID();
 					return;
 				}
 			}
-			bool ShouldCollide(const JPH::BodyID& id) const override { return id != m_Ignored; }
+			bool ShouldCollide(const JPH::BodyID& id) const override {
+				return id != m_Ignored && id != m_IgnoredSensor && id != m_IgnoredCharacter;
+			}
 			bool ShouldCollideLocked(const JPH::Body& body) const override {
 				return (m_Filter.IncludeTriggers || !body.IsSensor())
 					&& (m_World.BodyLayers[body.GetID().GetIndex()] & m_Filter.LayerMask) != 0;
@@ -489,7 +507,7 @@ namespace Funke {
 		private:
 			const Impl& m_World;
 			const PhysicsQueryFilter3D& m_Filter;
-			JPH::BodyID m_Ignored;
+			JPH::BodyID m_Ignored, m_IgnoredSensor, m_IgnoredCharacter;
 		};
 
 		struct HitCollider {
@@ -525,6 +543,9 @@ namespace Funke {
 		// ── Character controllers ───────────────────────────────────
 		void UpdateCharacters(Scene& scene, float dt);
 		void PresentCharacters(Scene& scene, float alpha);
+		// Takes the controller's body and everything known about it out of the simulation.
+		void ReleaseCharacter(CharacterRecord& record, bool notifyExit);
+		void SyncCharacterBody(CharacterRecord& record, uint64_t layer);
 		bool BuildCharacter(EntityHandle entity, const CharacterController3DComponent& controller, const Vec3& position, CharacterRecord& record);
 		void CollectCharacterIgnoredBodies(const entt::registry& registry, EntityHandle character);
 

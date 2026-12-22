@@ -482,6 +482,76 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		return batches;
 	}
 
+	// Custom Mesh3D shaders draw through the vs_ao/fs_ao entry points of their own module, so fn vertex applies.
+	// Shaders that discard run fn surface as well.
+	wgpu::RenderPipeline Renderer3D::GpuState::GetCustomPrepassPipeline(wgpu::Device device, const CustomShaderProgram& program, bool probeFaces) {
+		const bool markBackFaces = probeFaces && program.Description.Cull == ShaderCull::Back;
+		const uint64_t key = program.Id | (markBackFaces ? uint64_t(1) << 63 : 0);
+		if (auto it = AoCustomPipelines.find(key); it != AoCustomPipelines.end()) return it->second;
+		if (AoCustomPipelines.size() > 128) AoCustomPipelines.clear();
+		const ShaderDescription& description = program.Description;
+		wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
+		if (customLayout && program.Module) {
+			wgpu::PipelineLayout& layout = CustomPipelineLayouts[description.GetLayoutKey()];
+			if (!layout) {
+				const wgpu::BindGroupLayout layouts[2] = { FrameLayout, customLayout };
+				layout = CreatePipelineLayout(device, layouts, 2, "renderer3d-custom-layout");
+			}
+			auto attribute = [](wgpu::VertexAttribute& out, wgpu::VertexFormat format, uint64_t offset, uint32_t location) {
+				out.format = format;
+				out.offset = offset;
+				out.shaderLocation = location;
+			};
+			wgpu::VertexAttribute vertexAttributes[3] = {};
+			attribute(vertexAttributes[0], wgpu::VertexFormat::Float32x3, offsetof(MeshVertex, Position), 0);
+			attribute(vertexAttributes[1], wgpu::VertexFormat::Float32x3, offsetof(MeshVertex, Normal), 1);
+			attribute(vertexAttributes[2], wgpu::VertexFormat::Float32x2, offsetof(MeshVertex, UV), 2);
+			wgpu::VertexAttribute instanceAttributes[k_InstanceVec4Count + 1] = {};
+			const uint32_t instanceAttributeCount = FillCustomInstanceAttributes(instanceAttributes, description);
+			wgpu::VertexBufferLayout buffers[2] = {};
+			buffers[0].arrayStride = sizeof(MeshVertex);
+			buffers[0].stepMode = wgpu::VertexStepMode::Vertex;
+			buffers[0].attributeCount = 3;
+			buffers[0].attributes = vertexAttributes;
+			buffers[1].arrayStride = sizeof(MeshInstance);
+			buffers[1].stepMode = wgpu::VertexStepMode::Instance;
+			buffers[1].attributeCount = instanceAttributeCount;
+			buffers[1].attributes = instanceAttributes;
+			wgpu::ColorTargetState colorTargets[2] = {};
+			colorTargets[0].format = k_AoViewDepthFormat;
+			colorTargets[0].writeMask = wgpu::ColorWriteMask::All;
+			colorTargets[1].format = k_AoNormalFormat;
+			colorTargets[1].writeMask = wgpu::ColorWriteMask::All;
+			wgpu::FragmentState fragment{};
+			fragment.module = program.Module;
+			fragment.entryPoint = markBackFaces ? (description.CutsOut ? "fs_probe_cutout" : "fs_probe")
+				: description.CutsOut ? "fs_ao_cutout" : "fs_ao";
+			fragment.targetCount = 2;
+			fragment.targets = colorTargets;
+			wgpu::DepthStencilState depth{};
+			depth.format = k_AoDepthFormat;
+			depth.depthWriteEnabled = true;
+			depth.depthCompare = wgpu::CompareFunction::Less;
+			wgpu::RenderPipelineDescriptor desc{};
+			desc.label = "renderer3d-ao-prepass-custom-pipeline";
+			desc.layout = layout;
+			desc.vertex.module = program.Module;
+			desc.vertex.entryPoint = description.CutsOut ? "vs_main" : "vs_ao";
+			desc.vertex.bufferCount = 2;
+			desc.vertex.buffers = buffers;
+			desc.fragment = &fragment;
+			desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
+			desc.primitive.frontFace = wgpu::FrontFace::CCW;
+			desc.primitive.cullMode = markBackFaces ? wgpu::CullMode::None : CustomShaderGpu::ToCullMode(description.Cull);
+			desc.depthStencil = &depth;
+			desc.multisample.count = 1;
+			desc.multisample.mask = 0xFFFFFFFF;
+			if (layout) return CreateCustomPipeline(AoCustomPipelines, key, desc, program);
+		}
+		AoCustomPipelines.emplace(key, nullptr);
+		return nullptr;
+	}
+
 	void Renderer3D::GpuState::CollectPrepassDraws(wgpu::Device device, const std::vector<OpaqueBatch>& batches, const wgpu::BindGroup& frameGroup,
 		const wgpu::BindGroup& viewGroup, bool probeFaces, std::vector<BundleDraw>& out) {
 		auto prepassPipeline = [&](bool cutout, wgpu::CullMode cull, bool markBackFaces) -> wgpu::RenderPipeline {
@@ -546,82 +616,6 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 			return pipeline;
 		};
 
-		// Custom Mesh3D shaders draw through the vs_ao/fs_ao entry points of their own module, so fn vertex applies.
-		// Shaders that discard run fn surface as well.
-		auto customPipeline = [&](const CustomShaderProgram& program) -> wgpu::RenderPipeline {
-			const bool markBackFaces = probeFaces && program.Description.Cull == ShaderCull::Back;
-			const uint64_t key = program.Id | (markBackFaces ? uint64_t(1) << 63 : 0);
-			if (auto it = AoCustomPipelines.find(key); it != AoCustomPipelines.end()) return it->second;
-			if (AoCustomPipelines.size() > 128) AoCustomPipelines.clear();
-			const ShaderDescription& description = program.Description;
-			wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
-			wgpu::RenderPipeline pipeline;
-			if (customLayout && program.Module) {
-				wgpu::PipelineLayout& layout = CustomPipelineLayouts[description.GetLayoutKey()];
-				if (!layout) {
-					const wgpu::BindGroupLayout layouts[2] = { FrameLayout, customLayout };
-					layout = CreatePipelineLayout(device, layouts, 2, "renderer3d-custom-layout");
-				}
-				auto attribute = [](wgpu::VertexAttribute& out, wgpu::VertexFormat format, uint64_t offset, uint32_t location) {
-					out.format = format;
-					out.offset = offset;
-					out.shaderLocation = location;
-				};
-				wgpu::VertexAttribute vertexAttributes[3] = {};
-				attribute(vertexAttributes[0], wgpu::VertexFormat::Float32x3, offsetof(MeshVertex, Position), 0);
-				attribute(vertexAttributes[1], wgpu::VertexFormat::Float32x3, offsetof(MeshVertex, Normal), 1);
-				attribute(vertexAttributes[2], wgpu::VertexFormat::Float32x2, offsetof(MeshVertex, UV), 2);
-				wgpu::VertexAttribute instanceAttributes[k_InstanceVec4Count] = {};
-				for (uint32_t i = 0; i < k_InstanceVec4Count; ++i) {
-					attribute(instanceAttributes[i], wgpu::VertexFormat::Float32x4, static_cast<uint64_t>(i) * 16u, 3u + i);
-				}
-				wgpu::VertexBufferLayout buffers[2] = {};
-				buffers[0].arrayStride = sizeof(MeshVertex);
-				buffers[0].stepMode = wgpu::VertexStepMode::Vertex;
-				buffers[0].attributeCount = 3;
-				buffers[0].attributes = vertexAttributes;
-				buffers[1].arrayStride = sizeof(MeshInstance);
-				buffers[1].stepMode = wgpu::VertexStepMode::Instance;
-				buffers[1].attributeCount = k_InstanceVec4Count;
-				buffers[1].attributes = instanceAttributes;
-				wgpu::ColorTargetState colorTargets[2] = {};
-				colorTargets[0].format = k_AoViewDepthFormat;
-				colorTargets[0].writeMask = wgpu::ColorWriteMask::All;
-				colorTargets[1].format = k_AoNormalFormat;
-				colorTargets[1].writeMask = wgpu::ColorWriteMask::All;
-				wgpu::FragmentState fragment{};
-				fragment.module = program.Module;
-				fragment.entryPoint = markBackFaces ? (description.CutsOut ? "fs_probe_cutout" : "fs_probe")
-					: description.CutsOut ? "fs_ao_cutout" : "fs_ao";
-				fragment.targetCount = 2;
-				fragment.targets = colorTargets;
-				wgpu::DepthStencilState depth{};
-				depth.format = k_AoDepthFormat;
-				depth.depthWriteEnabled = true;
-				depth.depthCompare = wgpu::CompareFunction::Less;
-				wgpu::RenderPipelineDescriptor desc{};
-				desc.label = "renderer3d-ao-prepass-custom-pipeline";
-				desc.layout = layout;
-				desc.vertex.module = program.Module;
-				desc.vertex.entryPoint = description.CutsOut ? "vs_main" : "vs_ao";
-				desc.vertex.bufferCount = 2;
-				desc.vertex.buffers = buffers;
-				desc.fragment = &fragment;
-				desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
-				desc.primitive.frontFace = wgpu::FrontFace::CCW;
-				desc.primitive.cullMode = markBackFaces ? wgpu::CullMode::None : CustomShaderGpu::ToCullMode(description.Cull);
-				desc.depthStencil = &depth;
-				desc.multisample.count = 1;
-				desc.multisample.mask = 0xFFFFFFFF;
-				if (layout) {
-					pipeline = CustomShaderGpu::CreatePipeline(desc, program);
-					++g_PipelineCreations;
-				}
-			}
-			AoCustomPipelines.emplace(key, pipeline);
-			return pipeline;
-		};
-
 		for (const OpaqueBatch& batch : batches) {
 			wgpu::RenderPipeline pipeline;
 			WGPUBindGroup frame = viewGroup.Get();
@@ -632,7 +626,7 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 					|| custom.Program->Description.Blend != ShaderBlend::Opaque) {
 					continue;
 				}
-				pipeline = customPipeline(*custom.Program);
+				pipeline = GetCustomPrepassPipeline(device, *custom.Program, probeFaces);
 				frame = frameGroup.Get();
 				materialGroup = custom.Group.Get();
 			}

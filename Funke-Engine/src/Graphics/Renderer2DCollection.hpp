@@ -15,13 +15,25 @@ namespace Funke::Renderer2DDetail {
 	// collect workers can share it; an absent or empty storage costs one branch per instance.
 	class SurfaceTagReader {
 	public:
+		// Lets the source load what the workers read; main thread only.
+		static void Prepare(Scene& scene);
 		explicit SurfaceTagReader(const Scene& scene);
 		uint32_t operator()(EntityHandle entity) const {
 			return m_Storage && m_Storage->contains(entity) ? m_Read(m_Storage->value(entity)) : 0u;
+		}
+		// The tag and, when the entity has one, the normal map.
+		void Apply(EntityHandle entity, Instance44& instance) const {
+			if (!m_Storage || !m_Storage->contains(entity)) return;
+			const void* component = m_Storage->value(entity);
+			instance.SurfaceTag = m_Read(component);
+			if (!m_ReadNormalMap) return;
+			instance.MaskTextureHandle = m_ReadNormalMap(component);
+			instance.HasNormalMap = instance.MaskTextureHandle.IsValid();
 		}
 
 	private:
 		const entt::sparse_set* m_Storage = nullptr;
 		uint32_t (*m_Read)(const void*) = nullptr;
+		TextureHandle (*m_ReadNormalMap)(const void*) = nullptr;
 	};
 } // namespace Funke::Renderer2DDetail

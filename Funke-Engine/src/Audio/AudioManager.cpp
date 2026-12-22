@@ -4,6 +4,7 @@
 #include "Assets/AssetLoader.hpp"
 #include "AudioManager.hpp"
 #include "Audio.hpp"
+#include "Audio/AudioDecodeQueue.hpp"
 #include "Audio/AudioStreams.hpp"
 #include "Video/VideoPlayers.hpp"
 #include  <Math/Common.hpp>
@@ -180,6 +181,7 @@ namespace Funke {
 		AudioStreams::CloseAll();
 		VideoPlayers::CloseAll();
 		UnloadAllAudio();
+		AudioDecodeQueue::Shutdown();
 
 		s_soundInstances.clear();
 		s_freeInstanceIndices.clear();

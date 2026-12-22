@@ -6,7 +6,6 @@
 
 - <a id="task-qal-008"></a>[QAL-008 – Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-008)
 - <a id="task-qal-013"></a>[QAL-013 – Notarisierung exportierter macOS-Spiele als optionalen Ablauf ergänzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-013)
-- <a id="task-qal-014"></a>[QAL-014 – Android-Export auf echtem arm64-Gerät end-to-end validieren](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-014)
 - <a id="task-qal-016"></a>[QAL-016 – iOS-Export auf einem physischen Gerät beweisen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-016)
 - <a id="task-qal-017"></a>[QAL-017 – iOS-Simulator als getrenntes, tatsächlich baubares Exportziel ergänzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-017)
 - <a id="task-qal-018"></a>[QAL-018 – Echten WebAssembly-Export regelmäßig im Browser testen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-018)

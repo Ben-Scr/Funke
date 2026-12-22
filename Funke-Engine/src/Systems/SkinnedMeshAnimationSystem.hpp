@@ -4,6 +4,7 @@
 #include "Scene/SceneSystem.hpp"
 
 #include <string>
+#include <string_view>
 
 namespace Funke {
 	struct SkinnedMeshRendererComponent;
@@ -37,6 +38,9 @@ namespace Funke {
 		static SkeletalPoseRequest MakePoseRequest(const SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data);
 		// The pose that is drawn (skinning, picking, bones for scripts): the held one while it is held back.
 		static SkeletalPoseRequest GetDrawnPose(const SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data);
+		// The drawn weight of the model's first morph target called name: the renderer's own setting, else the clips' or
+		// the default one. False when the model has no such target.
+		static bool GetMorphWeight(const SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data, std::string_view name, float& outWeight);
 		// Draws the play head's current pose until the next hold or release.
 		static void HoldPose(SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data);
 		// An Animator poses this renderer (its controller plays the model's clips); Play / Pause / Time then don't show.

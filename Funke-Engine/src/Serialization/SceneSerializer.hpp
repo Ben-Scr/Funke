@@ -29,6 +29,17 @@ namespace Funke {
 
 	class FUNKE_API SceneSerializer {
 	public:
+		// While one is alive on this thread, every prefab file is checked on disk once and its nested
+		// instances are expanded once. Loads and spawns open one; wrap a batch of them to share it.
+		// Saving or forgetting a prefab inside the scope drops what it remembered.
+		class FUNKE_API PrefabReadScope {
+		public:
+			PrefabReadScope();
+			~PrefabReadScope();
+			PrefabReadScope(const PrefabReadScope&) = delete;
+			PrefabReadScope& operator=(const PrefabReadScope&) = delete;
+		};
+
 		static Json::Value SerializeScene(Scene& scene);
 		static bool DeserializeScene(Scene& scene, const Json::Value& root, std::string_view source = {});
 

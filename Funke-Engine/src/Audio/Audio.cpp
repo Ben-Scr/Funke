@@ -1,19 +1,46 @@
 #include "pch.hpp"
 #include "Audio/Audio.hpp"
+#include "Audio/AudioDecodeQueue.hpp"
 #include "Assets/AssetBundle.hpp"
 #include "Serialization/File.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <limits>
 
 namespace Funke {
+	namespace {
+		// Miniaudio otherwise tries every decoder in turn, and its MP3 probe scans an Ogg file for sync words.
+		ma_encoding_format EncodingFromPath(const std::string& path) {
+			std::string extension = Path::ToUtf8(Path::FromUtf8(path).extension());
+			std::transform(extension.begin(), extension.end(), extension.begin(),
+				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			if (extension == ".wav") return ma_encoding_format_wav;
+			if (extension == ".flac") return ma_encoding_format_flac;
+			if (extension == ".mp3") return ma_encoding_format_mp3;
+			if (extension == ".ogg") return ma_encoding_format_vorbis;
+			return ma_encoding_format_unknown;
+		}
+
+		bool OpenDecoder(AudioPcm& pcm, const std::string& path) {
+			ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
+			config.encodingFormat = EncodingFromPath(path);
+			ma_result result = ma_decoder_init_memory(pcm.Encoded.data(), pcm.Encoded.size(), &config, &pcm.Decoder);
+			if (result != MA_SUCCESS && config.encodingFormat != ma_encoding_format_unknown) {
+				config.encodingFormat = ma_encoding_format_unknown; // wrong extension
+				result = ma_decoder_init_memory(pcm.Encoded.data(), pcm.Encoded.size(), &config, &pcm.Decoder);
+			}
+			pcm.DecoderOpen = result == MA_SUCCESS;
+			return pcm.DecoderOpen;
+		}
+	}
 
 	Audio::~Audio() {
 		Cleanup();
 	}
 
 	Audio::Audio(Audio&& other) noexcept
-		: m_DecodedFrames(std::move(other.m_DecodedFrames))
+		: m_Pcm(std::move(other.m_Pcm))
 		, m_Format(other.m_Format)
 		, m_Channels(other.m_Channels)
 		, m_SampleRate(other.m_SampleRate)
@@ -33,7 +60,7 @@ namespace Funke {
 		if (this != &other) {
 			Cleanup();
 
-			m_DecodedFrames = std::move(other.m_DecodedFrames);
+			m_Pcm = std::move(other.m_Pcm);
 			m_Format = other.m_Format;
 			m_Channels = other.m_Channels;
 			m_SampleRate = other.m_SampleRate;
@@ -59,74 +86,44 @@ namespace Funke {
 
 		Cleanup();
 
-		ma_decoder decoder{};
-		ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 0, 0);
-		std::vector<std::uint8_t> bundled;
-		const bool isBundled = AssetBundle::ReadMounted(Path::FromUtf8(filepath), bundled);
-		ma_result result = isBundled
-			? ma_decoder_init_memory(bundled.data(), bundled.size(), &config, &decoder)
-			: ma_decoder_init_file(filepath.c_str(), &config, &decoder);
-
-		if (result != MA_SUCCESS) {
+		auto pcm = std::make_shared<AudioPcm>();
+		if (!AssetBundle::ReadMounted(Path::FromUtf8(filepath), pcm->Encoded)) {
+			pcm->Encoded = File::ReadAllBytes(filepath);
+		}
+		if (pcm->Encoded.empty() || !OpenDecoder(*pcm, filepath)) {
 			FNK_CORE_ERROR_TAG("Audio", "Failed to load audio: {}", filepath);
 			return false;
 		}
 
-		m_Format = decoder.outputFormat;
-		m_Channels = decoder.outputChannels;
-		m_SampleRate = decoder.outputSampleRate;
+		const ma_uint32 channels = pcm->Decoder.outputChannels;
+		const ma_uint32 sampleRate = pcm->Decoder.outputSampleRate;
+		const ma_format format = pcm->Decoder.outputFormat;
 
 		ma_uint64 frameCount = 0;
-		result = ma_decoder_get_length_in_pcm_frames(&decoder, &frameCount);
-		if (result == MA_SUCCESS && frameCount > 0) {
-			const ma_uint64 channelCount = static_cast<ma_uint64>(m_Channels);
-			const ma_uint64 sampleCount = frameCount * channelCount;
-			const ma_uint64 maxSamples = static_cast<ma_uint64>(std::numeric_limits<size_t>::max() / sizeof(float));
-			if (sampleCount > maxSamples) {
+		if (ma_decoder_get_length_in_pcm_frames(&pcm->Decoder, &frameCount) == MA_SUCCESS && frameCount > 0) {
+			if (!pcm->Allocate(frameCount, channels)) {
 				FNK_CORE_ERROR_TAG("Audio", "Audio file is too large to cache in memory: {}", filepath);
-				ma_decoder_uninit(&decoder);
-				Cleanup();
 				return false;
 			}
 
-			m_DecodedFrames.resize(static_cast<size_t>(sampleCount));
-
-			ma_uint64 totalFramesRead = 0;
-			while (totalFramesRead < frameCount) {
-				ma_uint64 framesRead = 0;
-				result = ma_decoder_read_pcm_frames(
-					&decoder,
-					m_DecodedFrames.data() + static_cast<size_t>(totalFramesRead * channelCount),
-					frameCount - totalFramesRead,
-					&framesRead);
-				// Count before checking: the final read can deliver frames together with MA_AT_END.
-				totalFramesRead += framesRead;
-				if (result != MA_SUCCESS || framesRead == 0) {
-					break;
-				}
-			}
-
-			if (totalFramesRead == 0) {
+			// Short effects are complete here. A longer clip gets a head start and decodes on while it plays,
+			// far faster than playback; music alone used to add half a second to a game's first frames.
+			const ma_uint64 second = std::max<ma_uint64>(sampleRate, 1);
+			const bool background = frameCount > 2 * second && AudioDecodeQueue::IsAvailable();
+			const bool more = pcm->DecodeMore(background ? second / 2 : frameCount);
+			const ma_uint64 decoded = pcm->DecodedFrames.load(std::memory_order_relaxed);
+			if (decoded == 0) {
 				FNK_CORE_ERROR_TAG("Audio", "Failed to decode audio frames: {}", filepath);
-				ma_decoder_uninit(&decoder);
-				Cleanup();
 				return false;
 			}
-
-			if (totalFramesRead < frameCount) {
-				m_DecodedFrames.resize(static_cast<size_t>(totalFramesRead * channelCount));
-				frameCount = totalFramesRead;
-			}
-
-			m_FrameCount = frameCount;
+			if (more) AudioDecodeQueue::Enqueue(pcm);
+			else frameCount = decoded;
 		}
 		else {
-			// Unknown-length stream: fall back to chunked decode with exponential capacity growth.
+			// Unknown-length stream: decode it all into a growing buffer.
 			constexpr ma_uint64 chunkFrames = 4096;
-			const size_t chunkSampleCount = static_cast<size_t>(chunkFrames * static_cast<ma_uint64>(m_Channels));
+			const size_t chunkSampleCount = static_cast<size_t>(chunkFrames * static_cast<ma_uint64>(channels));
 			std::vector<float> decodedFrames;
-			// Start at 16 chunks worth of capacity; std::vector's geometric
-			// growth on subsequent reserves keeps amortized cost O(N).
 			decodedFrames.reserve(chunkSampleCount * 16);
 
 			while (true) {
@@ -138,35 +135,47 @@ namespace Funke {
 				decodedFrames.resize(oldSize + chunkSampleCount);
 
 				ma_uint64 framesRead = 0;
-				result = ma_decoder_read_pcm_frames(&decoder, decodedFrames.data() + oldSize, chunkFrames, &framesRead);
+				const ma_result result = ma_decoder_read_pcm_frames(&pcm->Decoder, decodedFrames.data() + oldSize, chunkFrames, &framesRead);
 				// MA_AT_END is the normal end of stream (the final read returns it), not a decode failure.
 				if (result != MA_SUCCESS && result != MA_AT_END) {
 					decodedFrames.clear();
 					break;
 				}
 
-				decodedFrames.resize(oldSize + static_cast<size_t>(framesRead * m_Channels));
+				decodedFrames.resize(oldSize + static_cast<size_t>(framesRead * channels));
 				if (framesRead == 0 || result == MA_AT_END) {
 					break;
 				}
 			}
 
-			if (decodedFrames.empty()) {
+			frameCount = channels ? static_cast<ma_uint64>(decodedFrames.size() / channels) : 0;
+			if (!pcm->Allocate(frameCount, channels)) {
 				FNK_CORE_ERROR_TAG("Audio", "Failed to decode audio frames: {}", filepath);
-				ma_decoder_uninit(&decoder);
-				Cleanup();
 				return false;
 			}
-
-			m_FrameCount = static_cast<ma_uint64>(decodedFrames.size() / m_Channels);
-			m_DecodedFrames = std::move(decodedFrames);
+			std::copy(decodedFrames.begin(), decodedFrames.end(), pcm->Samples);
+			pcm->CloseDecoder();
+			pcm->DecodedFrames = frameCount;
+			pcm->Finished = true;
 		}
 
-		ma_decoder_uninit(&decoder);
+		m_Pcm = std::move(pcm);
+		m_Format = format;
+		m_Channels = channels;
+		m_SampleRate = sampleRate;
+		m_FrameCount = frameCount;
 		m_Filepath = filepath;
 		m_IsLoaded = true;
 
 		return true;
+	}
+
+	const void* Audio::GetData() const {
+		return m_Pcm ? m_Pcm->Samples : nullptr;
+	}
+
+	bool Audio::IsFullyDecoded() const {
+		return m_IsLoaded && m_Pcm && m_Pcm->Finished.load(std::memory_order_acquire);
 	}
 
 	uint32_t Audio::GetSampleRate() const {
@@ -197,11 +206,7 @@ namespace Funke {
 	}
 
 	void Audio::Cleanup() {
-		// No shrink_to_fit() — Cleanup is called from the destructor and from the
-		// path that immediately reuses *this, so the next allocation pattern is
-		// either "freed in ~vector" or "filled by LoadFromFile". Shrinking in
-		// between just does an extra alloc/free round-trip for no benefit.
-		m_DecodedFrames.clear();
+		m_Pcm.reset();
 		m_Format = ma_format_unknown;
 		m_Channels = 0;
 		m_SampleRate = 0;

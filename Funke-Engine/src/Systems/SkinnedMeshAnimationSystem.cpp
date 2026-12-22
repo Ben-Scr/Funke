@@ -231,7 +231,30 @@ namespace Funke {
 			request.RootMotionNode = node;
 			request.RootMotionAxes = axes;
 		}
+		if (!renderer.MorphWeights.empty()) {
+			for (size_t target = 0; target < data.MorphTargets.size(); ++target) {
+				if (const auto* set = renderer.FindMorphWeight(data.MorphTargets[target].Name)) {
+					request.MorphWeights.push_back({ static_cast<uint32_t>(target), set->Weight });
+				}
+			}
+		}
 		return request;
+	}
+
+	bool SkinnedMeshAnimationSystem::GetMorphWeight(const SkinnedMeshRendererComponent& renderer, const SkinnedMeshData& data,
+		std::string_view name, float& outWeight) {
+		for (size_t target = 0; target < data.MorphTargets.size(); ++target) {
+			if (data.MorphTargets[target].Name != name) continue;
+			if (const auto* set = renderer.FindMorphWeight(name)) {
+				outWeight = set->Weight;
+				return true;
+			}
+			thread_local std::vector<float> t_Weights;
+			SkeletalAnimation::EvaluateMorphWeights(data, GetDrawnPose(renderer, data), t_Weights);
+			outWeight = t_Weights[target];
+			return true;
+		}
+		return false;
 	}
 
 	void SkinnedMeshAnimationSystem::Advance(SkinnedMeshRendererComponent& renderer, const SkinnedMeshData* data, float dt) {

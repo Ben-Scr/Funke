@@ -65,6 +65,10 @@ namespace Funke::UIEditor {
 		// one frame at a time before publishing the result.
 		using FileIndex = std::function<bool(std::atomic<int>&)>;
 		virtual bool StartFileWork(std::string title, FileWork work, FileIndex index = {}) = 0;
+		// Copies files for the asset history while the editor stays usable; requests run one after another. Clicking the
+		// status bar item cancels, and the completion runs either way.
+		using HistoryWork = std::function<Completion(AssetFileHistory::Progress&)>;
+		virtual void StartHistoryWork(HistoryWork work) = 0;
 		virtual EditorContext& Context() = 0;
 		virtual const Kit::Palette& Palette() const = 0;
 		// Rebuilds the widget tree after this frame's events.

@@ -185,6 +185,11 @@ namespace Funke {
 		for (ScriptLanguageHost* host : ScriptHosts::All()) host->AwakeScene(scene, true);
 	}
 
+	void ScriptSystem::AwakeDeferredScripts(Scene& scene)
+	{
+		for (ScriptLanguageHost* host : ScriptHosts::All()) host->AwakeDeferredScripts(scene);
+	}
+
 	bool ScriptSystem::RequestRebuildAndReloadAll()
 	{
 		const bool wasRebuilding = IsRebuilding();

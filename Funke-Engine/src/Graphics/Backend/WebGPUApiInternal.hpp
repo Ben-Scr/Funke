@@ -45,6 +45,7 @@ namespace Funke {
 		extern bool g_VsyncEnabled;
 		extern wgpu::Instance g_Instance;
 		extern wgpu::Adapter g_Adapter;
+		extern bool g_StorageLightVolumes;
 		extern wgpu::Device g_Device;
 		extern wgpu::Queue g_Queue;
 		extern wgpu::Surface g_Surface;
@@ -62,6 +63,8 @@ namespace Funke {
 		extern TargetState g_CurrentTarget;
 		extern uint32_t g_ViewportX, g_ViewportY, g_ViewportW, g_ViewportH;
 
+		// Joins the thread BeginDeviceCreation started, if any.
+		void FinishDeviceCreation();
 		bool CreateSurface();
 		bool RefreshSurfaceIfReplaced(bool& replaced);
 		void ConfigureSurface(uint32_t width, uint32_t height);

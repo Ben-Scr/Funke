@@ -89,6 +89,11 @@ namespace Funke {
 		StorageAccess Access = StorageAccess::Read;
 		std::string ElementType;
 		uint32_t ElementSize = 0;
+		// `@property instance <type> <name>`: each renderer can have its own value, read as `instance.<name>`.
+		bool PerInstance = false;
+		// First component inside the instance vec4, and the name as MaterialInstanceValuesComponent stores it.
+		uint32_t InstanceOffset = 0;
+		uint64_t NameHash = 0;
 		int Line = 0;
 
 		int GetComponentCount() const;
@@ -130,6 +135,8 @@ namespace Funke {
 		// `// @reflection` (Mesh3D only): the surface reads the camera's planar reflection through group 3
 		// (sampleReflection / hasReflection). Such surfaces are left out of the mirrored pass itself.
 		bool ReadsReflection = false;
+		// Floats used by the per-instance properties; 0 = the shader has none and draws with the usual streams.
+		uint32_t InstanceFloats = 0;
 		uint32_t StorageTextureCount = 0;
 		uint32_t StorageBufferCount = 0;
 		// Hash of the storage declarations; part of the bind group layout key.
@@ -193,6 +200,10 @@ namespace Funke {
 	inline constexpr uint32_t k_MaxShaderTextureProperties = 6;
 	inline constexpr uint32_t k_CustomShaderFirstStorageBinding = 32;
 	inline constexpr uint32_t k_MaxShaderStorageProperties = 8;
+	// One vec4 of vertex input per draw instance.
+	inline constexpr uint32_t k_MaxShaderInstanceFloats = 4;
+	inline constexpr uint32_t k_MeshInstanceValuesLocation = 15;
+	inline constexpr uint32_t k_SpriteInstanceValuesLocation = 9;
 
 	// Matches `struct Globals` of the template.
 	struct ShaderGlobals {

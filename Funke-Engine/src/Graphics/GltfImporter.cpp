@@ -45,6 +45,8 @@ namespace Funke {
 		constexpr size_t k_MaxAssetIndices = size_t(12) * 1024 * 1024;
 		constexpr size_t k_MaxAssetNodes = 65'536;
 		constexpr size_t k_MaxAssetJoints = 65'535;
+		// Morph data is decoded target by target and freed again, so it has its own total.
+		constexpr size_t k_MaxAssetDecodedMorphBytes = size_t(2) * 1024 * 1024 * 1024;
 		constexpr size_t k_MaxAssetAnimationSamples = size_t(4) * 1024 * 1024;
 
 		const Value* Member(const Value& v, std::string_view key) {
@@ -237,45 +239,16 @@ namespace Funke {
 				return true;
 			}
 
-			// Accessor values as doubles (exact for every glTF component type); normalized integers map to [0,1] / [-1,1].
-			bool ReadAccessor(int64_t index, bool rawIntegers, std::vector<double>& out, int& outComponents) {
-				const Value::Array& accessors = ArrayMember(m_Root, "accessors");
-				if (index < 0 || static_cast<size_t>(index) >= accessors.size()) return Fail("accessor " + std::to_string(index) + " does not exist");
-				const Value& accessor = accessors[static_cast<size_t>(index)];
-				const std::string type = StringMember(accessor, "type");
-				int components = 0;
-				if (type == "SCALAR") components = 1;
-				else if (type == "VEC2") components = 2;
-				else if (type == "VEC3") components = 3;
-				else if (type == "VEC4") components = 4;
-				else if (type == "MAT4") components = 16;
-				else return Fail("accessor " + std::to_string(index) + " has unsupported type '" + type + "'");
-
-				const int64_t componentType = IntMember(accessor, "componentType", 0);
+			// Decodes count elements from rawOffset inside a bufferView; a null out only checks the range.
+			bool ReadElements(int64_t viewId, int64_t rawOffset, size_t count, int components, int64_t componentType, bool normalized, double* out) {
 				size_t componentSize = 0;
 				switch (componentType) {
 				case 5120: case 5121: componentSize = 1; break;
 				case 5122: case 5123: componentSize = 2; break;
 				case 5125: case 5126: componentSize = 4; break;
-				default: return Fail("accessor " + std::to_string(index) + " has unsupported componentType");
-				}
-				const int64_t count = IntMember(accessor, "count", 0);
-				if (count < 0) return Fail("accessor " + std::to_string(index) + " has an invalid count");
-				if (static_cast<uint64_t>(count) > k_MaxAccessorElements) {
-					return Fail("accessor " + std::to_string(index) + " exceeds the element limit");
-				}
-				const size_t valueCount = static_cast<size_t>(count) * static_cast<size_t>(components);
-				const bool normalized = !rawIntegers && Member(accessor, "normalized") && Member(accessor, "normalized")->AsBoolOr(false);
-				outComponents = components;
-
-				if (Member(accessor, "sparse")) FNK_CORE_WARN_TAG("Mesh", "glTF sparse accessors are not supported; accessor {} reads its base values", index);
-
-				const Value* viewIndex = Member(accessor, "bufferView");
-				if (!viewIndex) {
-					return AllocateAccessorOutput(index, valueCount, true, out);
+				default: return Fail("an accessor has an unsupported componentType");
 				}
 				const Value::Array& views = ArrayMember(m_Root, "bufferViews");
-				const int64_t viewId = viewIndex->AsInt64Or(-1);
 				if (viewId < 0 || static_cast<size_t>(viewId) >= views.size()) return Fail("bufferView " + std::to_string(viewId) + " does not exist");
 				const Value& view = views[static_cast<size_t>(viewId)];
 				const int64_t bufferId = IntMember(view, "buffer", -1);
@@ -286,26 +259,23 @@ namespace Funke {
 				const int64_t rawViewOffset = IntMember(view, "byteOffset", 0);
 				const int64_t rawViewLength = IntMember(view, "byteLength", 0);
 				const int64_t rawStride = IntMember(view, "byteStride", 0);
-				const int64_t rawOffset = IntMember(accessor, "byteOffset", 0);
 				if (rawViewOffset < 0 || rawViewLength < 0 || rawOffset < 0 || rawStride < 0
 					|| static_cast<uint64_t>(rawViewOffset) > buffer.size()
 					|| static_cast<uint64_t>(rawViewLength) > buffer.size() - static_cast<size_t>(rawViewOffset))
 					return Fail("invalid bufferView range");
-				if (rawStride != 0 && (rawStride < 4 || rawStride > 252 || rawStride % 4 != 0 || rawStride < elementSize))
+				if (rawStride != 0 && (rawStride < 4 || rawStride > 252 || rawStride % 4 != 0 || static_cast<size_t>(rawStride) < elementSize))
 					return Fail("invalid accessor stride");
 				const size_t viewOffset = static_cast<size_t>(rawViewOffset);
 				const size_t viewLength = static_cast<size_t>(rawViewLength);
 				const size_t stride = rawStride == 0 ? elementSize : static_cast<size_t>(rawStride);
 				if (static_cast<uint64_t>(rawOffset) > viewLength) return Fail("accessor offset exceeds its bufferView");
 				const size_t offset = static_cast<size_t>(rawOffset);
-				if (count > 0 && (elementSize > viewLength - offset
-					|| static_cast<uint64_t>(count - 1) > (viewLength - offset - elementSize) / stride))
+				if (count > 0 && (elementSize > viewLength - offset || count - 1 > (viewLength - offset - elementSize) / stride))
 					return Fail("accessor exceeds its bufferView");
-				if (!AllocateAccessorOutput(index, valueCount, false, out)) return false;
-				if (count == 0) return true;
+				if (!out) return true;
 
 				const uint8_t* base = buffer.data() + viewOffset + offset;
-				for (size_t e = 0; e < static_cast<size_t>(count); ++e) {
+				for (size_t e = 0; e < count; ++e) {
 					const uint8_t* element = base + e * stride;
 					for (int c = 0; c < components; ++c) {
 						const uint8_t* p = element + static_cast<size_t>(c) * componentSize;
@@ -321,6 +291,69 @@ namespace Funke {
 						}
 						out[e * static_cast<size_t>(components) + static_cast<size_t>(c)] = value;
 					}
+				}
+				return true;
+			}
+
+			// Accessor values as doubles (exact for every glTF component type); normalized integers map to [0,1] / [-1,1].
+			// Sparse accessors replace single elements of their base values (zeros without a bufferView).
+			bool ReadAccessor(int64_t index, bool rawIntegers, std::vector<double>& out, int& outComponents) {
+				const Value::Array& accessors = ArrayMember(m_Root, "accessors");
+				if (index < 0 || static_cast<size_t>(index) >= accessors.size()) return Fail("accessor " + std::to_string(index) + " does not exist");
+				const Value& accessor = accessors[static_cast<size_t>(index)];
+				const std::string type = StringMember(accessor, "type");
+				int components = 0;
+				if (type == "SCALAR") components = 1;
+				else if (type == "VEC2") components = 2;
+				else if (type == "VEC3") components = 3;
+				else if (type == "VEC4") components = 4;
+				else if (type == "MAT4") components = 16;
+				else return Fail("accessor " + std::to_string(index) + " has unsupported type '" + type + "'");
+
+				const int64_t componentType = IntMember(accessor, "componentType", 0);
+				if (componentType < 5120 || componentType > 5126 || componentType == 5124) return Fail("accessor " + std::to_string(index) + " has unsupported componentType");
+				const int64_t count = IntMember(accessor, "count", 0);
+				if (count < 0) return Fail("accessor " + std::to_string(index) + " has an invalid count");
+				if (static_cast<uint64_t>(count) > k_MaxAccessorElements) {
+					return Fail("accessor " + std::to_string(index) + " exceeds the element limit");
+				}
+				const size_t valueCount = static_cast<size_t>(count) * static_cast<size_t>(components);
+				const bool normalized = !rawIntegers && Member(accessor, "normalized") && Member(accessor, "normalized")->AsBoolOr(false);
+				outComponents = components;
+
+				const size_t elements = static_cast<size_t>(count);
+				const Value* viewIndex = Member(accessor, "bufferView");
+				const int64_t viewId = viewIndex ? viewIndex->AsInt64Or(-1) : -1;
+				const int64_t offset = IntMember(accessor, "byteOffset", 0);
+				// Range first: a broken count must not allocate.
+				if (viewIndex && !ReadElements(viewId, offset, elements, components, componentType, normalized, nullptr)) return false;
+				if (!AllocateAccessorOutput(index, valueCount, !viewIndex, out)) return false;
+				if (viewIndex && !ReadElements(viewId, offset, elements, components, componentType, normalized, out.data())) return false;
+
+				const Value* sparse = Member(accessor, "sparse");
+				if (!sparse) return true;
+				const int64_t rawChanged = IntMember(*sparse, "count", 0);
+				const Value* indices = Member(*sparse, "indices");
+				const Value* values = Member(*sparse, "values");
+				if (rawChanged < 0 || static_cast<uint64_t>(rawChanged) > elements || !indices || !values) return Fail("accessor " + std::to_string(index) + " has invalid sparse data");
+				const size_t changed = static_cast<size_t>(rawChanged);
+				const int64_t indexType = IntMember(*indices, "componentType", 0);
+				if (indexType != 5121 && indexType != 5123 && indexType != 5125) return Fail("accessor " + std::to_string(index) + " has an invalid sparse index type");
+				std::vector<double> where, what;
+				const int64_t indexView = IntMember(*indices, "bufferView", -1), indexOffset = IntMember(*indices, "byteOffset", 0);
+				const int64_t valueView = IntMember(*values, "bufferView", -1), valueOffset = IntMember(*values, "byteOffset", 0);
+				if (!ReadElements(indexView, indexOffset, changed, 1, indexType, false, nullptr)
+					|| !ReadElements(valueView, valueOffset, changed, components, componentType, normalized, nullptr)
+					|| !AllocateAccessorOutput(index, changed, false, where)
+					|| !AllocateAccessorOutput(index, changed * static_cast<size_t>(components), false, what)
+					|| !ReadElements(indexView, indexOffset, changed, 1, indexType, false, where.data())
+					|| !ReadElements(valueView, valueOffset, changed, components, componentType, normalized, what.data())) {
+					return false;
+				}
+				for (size_t i = 0; i < changed; ++i) {
+					if (where[i] >= static_cast<double>(elements)) return Fail("accessor " + std::to_string(index) + " has a sparse index out of range");
+					std::copy_n(what.begin() + static_cast<ptrdiff_t>(i * static_cast<size_t>(components)), components,
+						out.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(where[i]) * static_cast<size_t>(components)));
 				}
 				return true;
 			}
@@ -542,10 +575,114 @@ namespace Funke {
 					if (static_cast<size_t>(meshIndex) >= meshes.size()) return Fail("node " + std::to_string(nodeIndex) + " references a missing mesh");
 					const int64_t skin = IntMember(node, "skin", -1);
 					if (skin >= static_cast<int64_t>(m_SkinBase.size())) return Fail("node " + std::to_string(nodeIndex) + " references a missing skin");
-					for (const Value& primitive : ArrayMember(meshes[static_cast<size_t>(meshIndex)], "primitives")) {
+					const Value& mesh = meshes[static_cast<size_t>(meshIndex)];
+					AddMorphTargets(node, mesh, nodeIndex);
+					for (const Value& primitive : ArrayMember(mesh, "primitives")) {
 						if (!LoadPrimitive(primitive, nodeIndex, skin)) return false;
 					}
 				}
+				return true;
+			}
+
+			// The model still loads and draws its base shape; the reason lands in the log.
+			void DropMorphTargets(const std::string& reason) {
+				FNK_CORE_ERROR_TAG("Mesh", "glTF morph targets are left out: {}", reason);
+				m_MorphsDropped = true;
+				m_Morphs.clear();
+				m_Data->MorphTargets.clear();
+				m_Data->MorphDeltas.clear();
+				m_Data->VertexMorphs.clear();
+			}
+
+			void AddMorphTargets(const Value& node, const Value& mesh, uint32_t nodeIndex) {
+				if (m_MorphsDropped) return;
+				size_t count = 0;
+				for (const Value& primitive : ArrayMember(mesh, "primitives")) count = std::max(count, ArrayMember(primitive, "targets").size());
+				if (count == 0) return;
+				const size_t first = m_Data->MorphTargets.size();
+				if (count > k_MaxMorphTargets - first) {
+					DropMorphTargets("more than " + std::to_string(k_MaxMorphTargets) + " targets");
+					return;
+				}
+				const Value* extras = Member(mesh, "extras");
+				static const Value::Array s_NoNames;
+				const Value::Array& names = extras ? ArrayMember(*extras, "targetNames") : s_NoNames;
+				const Value::Array& nodeWeights = ArrayMember(node, "weights");
+				const Value::Array& weights = nodeWeights.empty() ? ArrayMember(mesh, "weights") : nodeWeights;
+				for (size_t i = 0; i < count; ++i) {
+					MorphTarget target;
+					if (i < names.size() && names[i].IsString()) target.Name = names[i].AsStringOr("");
+					if (target.Name.empty()) target.Name = "Morph " + std::to_string(i);
+					target.Node = nodeIndex;
+					if (i < weights.size()) target.DefaultWeight = static_cast<float>(weights[i].AsDoubleOr(0.0));
+					if (!std::isfinite(target.DefaultWeight)) target.DefaultWeight = 0.0f;
+					m_Data->MorphTargets.push_back(std::move(target));
+				}
+				m_Morphs[nodeIndex] = { static_cast<uint32_t>(first), static_cast<uint32_t>(count) };
+			}
+
+			// local is the primitive before skinning, its vertices start at base.
+			bool LoadMorphDeltas(const Value& primitive, uint32_t node, const PrimitiveMeshData& local, size_t base, bool generatedNormals, bool hasTangents) {
+				const auto slots = m_Morphs.find(node);
+				if (slots == m_Morphs.end()) return true;
+				const Value::Array& targets = ArrayMember(primitive, "targets");
+				const size_t vertexCount = local.Vertices.size();
+				std::vector<VertexMorphDelta> deltas;
+				PrimitiveMeshData morphed;
+				for (size_t t = 0; t < targets.size() && t < slots->second.Count; ++t) {
+					const size_t before = m_DecodedAccessorBytes;
+					std::vector<double> parts[3];
+					static constexpr const char* k_Attributes[3] = { "POSITION", "NORMAL", "TANGENT" };
+					for (int part = 0; part < 3; ++part) {
+						const Value* accessor = Member(targets[t], k_Attributes[part]);
+						if (!accessor || (part == 1 && generatedNormals) || (part == 2 && !hasTangents)) continue;
+						int components = 0;
+						if (!ReadAccessor(accessor->AsInt64Or(-1), false, parts[part], components)) return false;
+						if (components != 3 || parts[part].size() != vertexCount * 3) {
+							return Fail(std::string("morph target ") + k_Attributes[part] + " does not match its primitive");
+						}
+					}
+					m_DecodedMorphBytes += m_DecodedAccessorBytes - before;
+					m_DecodedAccessorBytes = before;
+					if (m_DecodedMorphBytes > k_MaxAssetDecodedMorphBytes) {
+						DropMorphTargets("the decoded data exceeds the import budget");
+						return true;
+					}
+					// Without authored normals the morphed shape gets its own generated ones (glTF 3.7.2.2).
+					if (generatedNormals && !parts[0].empty()) {
+						morphed = local;
+						for (size_t v = 0; v < vertexCount; ++v) {
+							for (size_t k = 0; k < 3; ++k) morphed.Vertices[v].Position[k] += static_cast<float>(parts[0][v * 3 + k]);
+						}
+						RecalculateNormals(morphed);
+						parts[1].resize(vertexCount * 3);
+						for (size_t v = 0; v < vertexCount; ++v) {
+							for (size_t k = 0; k < 3; ++k) parts[1][v * 3 + k] = double(morphed.Vertices[v].Normal[k]) - local.Vertices[v].Normal[k];
+						}
+					}
+					for (size_t v = 0; v < vertexCount; ++v) {
+						VertexMorphDelta delta;
+						bool changes = false;
+						float* outputs[3] = { delta.Delta.Position, delta.Delta.Normal, delta.Delta.Tangent };
+						for (int part = 0; part < 3; ++part) {
+							if (parts[part].empty()) continue;
+							for (size_t k = 0; k < 3; ++k) {
+								const float value = static_cast<float>(parts[part][v * 3 + k]);
+								outputs[part][k] = value;
+								changes |= value != 0.0f;
+							}
+						}
+						if (!changes) continue;
+						if (m_Data->MorphDeltas.size() + deltas.size() >= k_MaxMorphDeltas) {
+							DropMorphTargets("more than " + std::to_string(k_MaxMorphDeltas) + " changed vertices");
+							return true;
+						}
+						delta.Vertex = static_cast<uint32_t>(base + v);
+						delta.Delta.Target = slots->second.First + static_cast<uint32_t>(t);
+						deltas.push_back(delta);
+					}
+				}
+				SkeletalAnimation::AppendMorphDeltas(*m_Data, static_cast<uint32_t>(base), static_cast<uint32_t>(vertexCount), deltas);
 				return true;
 			}
 
@@ -660,6 +797,7 @@ namespace Funke {
 					m_Data->VertexWeights.push_back(weight);
 				}
 				m_Data->BindVertices.insert(m_Data->BindVertices.end(), local.Vertices.begin(), local.Vertices.end());
+				if (!LoadMorphDeltas(primitive, node, local, base, normals.empty(), !tangents.empty())) return false;
 				const int64_t material = IntMember(primitive, "material", -1);
 				if (material < -1 || (material >= 0 && static_cast<size_t>(material) >= m_Materials.size() - 1)) return Fail("invalid primitive material index");
 				if (local.Indices.size() > std::numeric_limits<uint32_t>::max() - m_Indices.size()) return Fail("too many indices");
@@ -686,7 +824,12 @@ namespace Funke {
 						SkeletalChannel channel;
 						channel.Node = static_cast<uint32_t>(node);
 						int expected = 3;
-						if (path == "translation") channel.Property = AnimatedProperty::Translation;
+						const bool morph = path == "weights";
+						if (morph) {
+							if (!m_Morphs.contains(channel.Node)) continue;
+							expected = 1;
+						}
+						else if (path == "translation") channel.Property = AnimatedProperty::Translation;
 						else if (path == "rotation") { channel.Property = AnimatedProperty::Rotation; expected = 4; }
 						else if (path == "scale") channel.Property = AnimatedProperty::Scale;
 						else continue;
@@ -703,16 +846,25 @@ namespace Funke {
 						if (!ReadAccessor(IntMember(sampler, "input", -1), false, times, components)) return false;
 						if (components != 1 || times.empty()) continue;
 						if (!ReadAccessor(IntMember(sampler, "output", -1), false, values, components)) return false;
-						const size_t perKey = channel.Interpolation == KeyframeInterpolation::CubicSpline ? 3 : 1;
+						const size_t perKey = (channel.Interpolation == KeyframeInterpolation::CubicSpline ? 3 : 1)
+							* (morph ? static_cast<size_t>(m_Morphs[channel.Node].Count) : 1);
 						if (components != expected || values.size() != times.size() * perKey * static_cast<size_t>(expected)) {
 							FNK_CORE_WARN_TAG("Mesh", "glTF animation '{}' has a channel whose keys don't match; skipped", clip.Name);
 							continue;
 						}
-						if (times.size() > k_MaxAssetAnimationSamples - m_AnimationSamples) return Fail("glTF exceeds the animation sample limit");
-						m_AnimationSamples += times.size();
+						const size_t samples = morph ? values.size() : times.size();
+						if (samples > k_MaxAssetAnimationSamples - m_AnimationSamples) return Fail("glTF exceeds the animation sample limit");
+						m_AnimationSamples += samples;
 						channel.Times.reserve(times.size());
 						for (double t : times) channel.Times.push_back(static_cast<float>(t));
 						std::sort(channel.Times.begin(), channel.Times.end());
+						if (morph) {
+							const MorphRange slots = m_Morphs[channel.Node];
+							clip.Duration = std::max(clip.Duration, channel.Times.back());
+							clip.MorphChannels.push_back({ slots.First, slots.Count, channel.Interpolation, std::move(channel.Times),
+								std::vector<float>(values.begin(), values.end()) });
+							continue;
+						}
 						channel.Values.reserve(values.size() / static_cast<size_t>(expected));
 						for (size_t i = 0; i < values.size(); i += static_cast<size_t>(expected)) {
 							channel.Values.emplace_back(static_cast<float>(values[i]), static_cast<float>(values[i + 1]), static_cast<float>(values[i + 2]),
@@ -721,7 +873,7 @@ namespace Funke {
 						clip.Duration = std::max(clip.Duration, channel.Times.back());
 						clip.Channels.push_back(std::move(channel));
 					}
-					if (!clip.Channels.empty()) m_Data->Clips.push_back(std::move(clip));
+					if (!clip.Channels.empty() || !clip.MorphChannels.empty()) m_Data->Clips.push_back(std::move(clip));
 				}
 				return true;
 			}
@@ -738,7 +890,7 @@ namespace Funke {
 				out.Materials = std::move(m_Materials);
 				out.Textures = std::move(m_Textures);
 				// Static models need no skeleton at runtime.
-				if (!m_SkinBase.empty() || !m_Data->Clips.empty()) out.Skin = std::move(m_Data);
+				if (!m_SkinBase.empty() || !m_Data->Clips.empty() || !m_Data->MorphTargets.empty()) out.Skin = std::move(m_Data);
 				return true;
 			}
 
@@ -750,6 +902,10 @@ namespace Funke {
 			std::vector<uint32_t> m_SkinBase;
 			std::vector<uint32_t> m_SkinJointCount;
 			std::unordered_map<uint32_t, uint32_t> m_RigidJoints;
+			// Mesh node -> its slots in MorphTargets.
+			std::unordered_map<uint32_t, MorphRange> m_Morphs;
+			bool m_MorphsDropped = false;
+			size_t m_DecodedMorphBytes = 0;
 			std::vector<uint32_t> m_Indices;
 			std::vector<MeshSubmesh> m_Submeshes;
 			std::vector<ImportedMeshMaterial> m_Materials;

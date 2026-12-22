@@ -18,7 +18,7 @@ namespace Funke {
 		// Vertex streams of the "mesh" WGSL and custom mesh shaders: MeshVertex in slot 0, MeshInstance in slot 1.
 		struct MeshVertexStreams {
 			wgpu::VertexAttribute VertexAttributes[4] = {};
-			wgpu::VertexAttribute InstanceAttributes[k_InstanceVec4Count] = {};
+			wgpu::VertexAttribute InstanceAttributes[k_InstanceVec4Count + 1] = {};
 			wgpu::VertexBufferLayout Buffers[2] = {};
 
 			MeshVertexStreams() {
@@ -37,6 +37,9 @@ namespace Funke {
 				Buffers[1].stepMode = wgpu::VertexStepMode::Instance;
 				Buffers[1].attributeCount = k_InstanceVec4Count;
 				Buffers[1].attributes = InstanceAttributes;
+			}
+			explicit MeshVertexStreams(const ShaderDescription& description) : MeshVertexStreams() {
+				Buffers[1].attributeCount = FillCustomInstanceAttributes(InstanceAttributes, description);
 			}
 			// Buffers point into this object.
 			MeshVertexStreams(const MeshVertexStreams&) = delete;
@@ -128,6 +131,14 @@ namespace Funke {
 		desc.multisample.count = sampleCount;
 		desc.multisample.mask = 0xFFFFFFFF;
 
+		if (Batch) {
+			Batch->Add(device, desc, [this, key](wgpu::RenderPipeline created, const std::string& error) {
+				++g_PipelineCreations;
+				if (created) MeshPipelines.emplace(key, std::move(created));
+				else FNK_CORE_ERROR_TAG("Renderer3D", "A mesh pipeline could not be created: {}", error);
+			});
+			return nullptr;
+		}
 		wgpu::RenderPipeline pipeline = device.CreateRenderPipeline(&desc); ++g_PipelineCreations;
 		if (pipeline) MeshPipelines.emplace(key, pipeline);
 		return pipeline;
@@ -187,7 +198,7 @@ namespace Funke {
 		if (!customLayout) return nullptr;
 		const wgpu::PipelineLayout layout = GetCustomColorPipelineLayout(description, customLayout);
 
-		const MeshVertexStreams streams;
+		const MeshVertexStreams streams(description);
 
 		const wgpu::BlendState blend = CustomShaderGpu::MakeBlendState(description.Blend);
 		wgpu::ColorTargetState colorTarget{};
@@ -221,9 +232,9 @@ namespace Funke {
 		desc.multisample.count = sampleCount;
 		desc.multisample.mask = 0xFFFFFFFF;
 
-		wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
-		CustomPipelines.emplace(key, pipeline);
-		return pipeline;
+		if (layout) return CreateCustomPipeline(CustomPipelines, key, desc, program);
+		CustomPipelines.emplace(key, nullptr);
+		return nullptr;
 	}
 
 	// Same vertex streams as the custom pipeline, depth only: the user's fn vertex runs for the shadow map too.
@@ -252,10 +263,8 @@ namespace Funke {
 		SetAttribute(vertexAttributes[0], wgpu::VertexFormat::Float32x3, offsetof(MeshVertex, Position), 0);
 		SetAttribute(vertexAttributes[1], wgpu::VertexFormat::Float32x3, offsetof(MeshVertex, Normal), 1);
 		SetAttribute(vertexAttributes[2], wgpu::VertexFormat::Float32x2, offsetof(MeshVertex, UV), 2);
-		wgpu::VertexAttribute instanceAttributes[k_InstanceVec4Count] = {};
-		for (uint32_t i = 0; i < k_InstanceVec4Count; ++i) {
-			SetAttribute(instanceAttributes[i], wgpu::VertexFormat::Float32x4, static_cast<uint64_t>(i) * 16u, 3u + i);
-		}
+		wgpu::VertexAttribute instanceAttributes[k_InstanceVec4Count + 1] = {};
+		const uint32_t instanceAttributeCount = FillCustomInstanceAttributes(instanceAttributes, description);
 		wgpu::VertexBufferLayout buffers[2] = {};
 		buffers[0].arrayStride = sizeof(MeshVertex);
 		buffers[0].stepMode = wgpu::VertexStepMode::Vertex;
@@ -263,7 +272,7 @@ namespace Funke {
 		buffers[0].attributes = vertexAttributes;
 		buffers[1].arrayStride = sizeof(MeshInstance);
 		buffers[1].stepMode = wgpu::VertexStepMode::Instance;
-		buffers[1].attributeCount = k_InstanceVec4Count;
+		buffers[1].attributeCount = instanceAttributeCount;
 		buffers[1].attributes = instanceAttributes;
 
 		// Matches GetShadowPipeline.
@@ -290,9 +299,9 @@ namespace Funke {
 		fragment.entryPoint = "fs_shadow_cutout";
 		if (description.CutsOut) desc.fragment = &fragment;
 
-		wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
-		CustomShadowPipelines.emplace(program.Id, pipeline);
-		return pipeline;
+		if (layout) return CreateCustomPipeline(CustomShadowPipelines, program.Id, desc, program);
+		CustomShadowPipelines.emplace(program.Id, nullptr);
+		return nullptr;
 	}
 
 	// The custom pipeline for the surface pick's one-texel targets: same stages, culling and vertex streams, but
@@ -305,7 +314,7 @@ namespace Funke {
 		wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
 		if (!customLayout) return nullptr;
 		const wgpu::PipelineLayout layout = GetCustomColorPipelineLayout(description, customLayout);
-		const MeshVertexStreams streams;
+		const MeshVertexStreams streams(description);
 		wgpu::ColorTargetState colorTarget{};
 		colorTarget.format = SurfacePick3D::k_ColorFormat;
 		colorTarget.writeMask = wgpu::ColorWriteMask::All;
@@ -337,6 +346,44 @@ namespace Funke {
 		wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
 		CustomPickPipelines.emplace(program.Id, pipeline);
 		return pipeline;
+	}
+
+	wgpu::RenderPipeline Renderer3D::GpuState::CreateCustomPipeline(std::unordered_map<uint64_t, wgpu::RenderPipeline>& cache, uint64_t key,
+		const wgpu::RenderPipelineDescriptor& desc, const CustomShaderProgram& program) {
+		if (Batch) {
+			Batch->Add(WebGPUBackend::GetDevice(), desc, [&cache, key, &program](wgpu::RenderPipeline created, const std::string& error) {
+				++g_PipelineCreations;
+				if (!created) CustomShaderGpu::LogPipelineError(program, error);
+				cache.emplace(key, std::move(created));
+			});
+			return nullptr;
+		}
+		wgpu::RenderPipeline pipeline = CustomShaderGpu::CreatePipeline(desc, program);
+		++g_PipelineCreations;
+		cache.emplace(key, pipeline);
+		return pipeline;
+	}
+
+	void Renderer3D::GpuState::PrepareFramePipelines(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool prepass) {
+		if (!PipelineBatch::IsSupported()) return;
+		PipelineBatch batch;
+		Batch = &batch;
+		for (const auto& [_, material] : FrameMaterials) {
+			if (!material.ResourcesResolved) continue;
+			if (material.Program) {
+				const ShaderDescription& description = material.Program->Description;
+				GetCustomPipeline(colorFormat, sampleCount, *material.Program);
+				if (description.HasOwnShadowPass()) GetCustomShadowPipeline(*material.Program);
+				if (prepass && description.DepthWrite && description.Blend == ShaderBlend::Opaque) GetCustomPrepassPipeline(device, *material.Program, false);
+				continue;
+			}
+			const bool doubleSided = material.Value && material.Value->DoubleSided;
+			if (material.WeightedBlended) GetMeshPipeline(device, colorFormat, sampleCount, true, doubleSided, MeshPass::WeightedBlended);
+			else GetMeshPipeline(device, colorFormat, sampleCount, material.Transparent, doubleSided,
+				material.Transparent ? MeshPass::Standard : material.Pass);
+		}
+		batch.Finish();
+		Batch = nullptr;
 	}
 
 	// Pipeline and material group for each custom slot; a slot whose shader cannot draw switches to the fallback.

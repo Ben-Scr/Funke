@@ -84,7 +84,7 @@ A Mesh3D shader with `@blend Alpha` or `Additive` is drawn with the transparent 
 ## Properties
 
 ```
-// @property <type> <name> [= <default>] [range(<min>, <max>)]
+// @property [instance] <type> <name> [= <default>] [range(<min>, <max>)]
 ```
 
 | Type | WGSL type in `material.<name>` | Default syntax | Inspector |
@@ -97,6 +97,8 @@ A Mesh3D shader with `@blend Alpha` or `Additive` is drawn with the transparent 
 | `buffer <wgsl type> [access]` | `array<type>` in `var<storage, read>` (Mesh3D) or `var<storage, access>` (Compute) | — (a script assigns a `ComputeBuffer`) | read-only note |
 
 Values are read in WGSL as `material.speed`, `material.deep` and so on. Textures are sampled with `textureSample(noise, noiseSampler, uv)`. A texture uses its own import settings (filter, wrap); while the material assigns none, the default from the declaration is used. Colors are sRGB, like every other color in the editor. `range` clamps the value both in the Inspector and at runtime. A shader can have up to 6 texture properties. Property names must be valid WGSL identifiers, must not start with `fnk_`, and must not repeat a name the template uses (`globals`, `material`, `surface`, …).
+
+`instance` lets every renderer have its own value; see [Values per renderer](#values-per-renderer-instance).
 
 The material stores its values under `"properties"`. Properties the shader doesn't declare (anymore) are kept, so switching between shaders loses nothing. A missing value, or one of the wrong type, falls back to the shader's default.
 
@@ -128,6 +130,39 @@ An over-budget property reports its name, source line, target and available budg
 A number is a `float`, an array of 2–4 numbers a `vec`, an `{r,g,b,a}` object a `color`, a string a texture GUID. `storageTexture` and `buffer` values are runtime objects and are never written to the file. A material without `"shader"` (or `"0"`) uses the standard PBR shader and its usual fields.
 
 The whole file format, including the standard PBR fields, is described by a JSON Schema: `funke schema material` ([material.schema.json](../../../Funke-CLI/schemas/material.schema.json)).
+
+### Values per renderer (`instance`)
+
+A material is shared: changing it changes every renderer that uses it. Put `instance` before the type when single renderers need their own value, for example a health bar's fill or a hit flash. The shader reads that value as `instance.<name>`:
+
+```wgsl
+// @target UI
+// @property instance float fill = 1 range(0, 1)
+// @property color bar = (0.2, 0.9, 0.3, 1)
+
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+	var out = defaultSurface(in);
+	if (in.quadUV.x > instance.fill) { discard; }
+	out.color *= material.bar;
+	return out;
+}
+```
+
+```csharp
+[SerializeField] private Image m_Health;
+
+void OnHit(float health) => m_Health.InstanceValues.SetFloat("fill", health);
+```
+
+`InstanceValues` exists on `MeshRenderer`, `SkinnedMeshRenderer` and `Image`, with `SetFloat`, `SetVector`, `SetColor`, `TryGetFloat`, `TryGetVector`, `TryGetColor`, `Reset(name)` and `ResetAll()`.
+
+- Allowed in `Mesh3D` and `UI` shaders, for `float`, `vec2`, `vec3`, `vec4` and `color`. All instance properties of a shader share 4 floats: one color, or a `vec3` and a `float`. Anything else is an error at the property's line.
+- A renderer without its own value uses the material's, which is also what `material.<name>` still reads. `range` clamps both.
+- The material asset never changes, so a script has nothing to restore when the game stops.
+- The values belong to the entity: its renderers share them, and they last until the entity is destroyed. They are not saved in scenes or prefabs, not copied by `Instantiate` and not shown in the Inspector. Set them in `OnStart` or when they change. Setting a name the shader does not declare as `instance` has no effect.
+- Renderers with the same mesh and material stay in one draw. 10,000 cubes took 1.17 ms of CPU time in 1 draw with one shared value, 1.16 ms in 1 draw with a value per cube, and 2.58 ms in 256 draws with 256 materials (Release, Radeon RX 7800 XT, one `RenderScene`).
+- Shaders without the keyword compile to the same WGSL as before.
+- There is no Bolt API for these values yet. Native code uses `MaterialInstanceValuesComponent`.
 
 ## What your functions get
 
@@ -577,7 +612,7 @@ error: Assets/Materials/Lava.material: shader: GUID 123 matches no .meta; the ma
 ## Limits
 
 - Culling, framing and bounds picking use the mesh bounds expanded by the `@displacement` you declare. Editor View clicks use a GPU surface pick for meshes moved by `fn vertex`, with the bounds as fallback ([Picking and culling](#picking-and-culling-with-fn-vertex)).
-- Shaders and their render pipelines compile on first use; a large shader can cause a short hitch the first time it appears. Call `Renderer3D.Prewarm(entity)` on a loading or title screen to compile them (and upload meshes and textures) for an entity tree that is not visible yet, disabled entities included. `Renderer3D.Prewarm(scene)` does the same for every renderer of a loaded scene. Spread big sets over several frames: the work runs synchronously during the scene's next rendered frames, and the log reports what it created and how long it took ([3D](3D.md#rendering)). Programs and pipelines are kept in memory for the current GPU device only; nothing is cached on disk between runs, and no compiled result is reused across devices or drivers.
+- Shaders and their render pipelines compile on first use; a large shader can cause a short hitch the first time it appears. Call `Renderer3D.Prewarm(entity)` on a loading or title screen to compile them (and upload meshes and textures) for an entity tree that is not visible yet, disabled entities included. `Renderer3D.Prewarm(scene)` does the same for every renderer of a loaded scene. Spread big sets over several frames: the work runs synchronously during the scene's next rendered frames, and the log reports what it created and how long it took ([3D](3D.md#rendering)). Pipelines a frame needs at the same time compile in parallel (not on Web). Compiled results are kept on disk, so only the first launch on a machine, or the first after a driver or shader change, pays for them ([Startup processes](Startup-Processes.md)).
 - Compute shaders are covered in [Compute shaders → Limits](#limits-1).
 - Only `.wgsl` files are selectable shaders. Legacy `.vs`, `.fs`, `.vert`, `.frag`, `.glsl`, `.hlsl` and `.shader` files remain editable source files, marked **Source only** in the Asset Browser. Dropping them into a shader slot explains that they must be ported to WGSL; Funke does not modify or convert them automatically.
 

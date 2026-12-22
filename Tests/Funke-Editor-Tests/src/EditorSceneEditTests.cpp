@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 #include <algorithm>
 #include <stdexcept>
+#include "Animation/AnimationClip.hpp"
+#include "Editor/AnimationPathWatch.hpp"
 #include "Bridge/EditorSceneEdit.hpp"
 #include "Scripting/ScriptComponentInspector.hpp"
 #include "Scene/Scene.hpp"
@@ -240,4 +242,44 @@ TEST_CASE("Agent batches cannot address cameras hidden by the editor host") {
 	CHECK(result.FindMember("code")->AsStringOr() == "entity_not_found");
 	CHECK(camera.IsValid());
 	CHECK_FALSE(history.CanUndo());
+}
+
+TEST_CASE("Agent rename reports the animation it breaks and stays quiet when it repairs one") {
+	auto scene = Scene::CreateDetachedScene("Animated rename");
+	Entity root = scene->CreateEntity("Root");
+	Entity arm = scene->CreateEntity("Arm");
+	arm.SetParent(root);
+	constexpr uint64_t k_ClipGuid = 0xED17A11ull;
+	AnimationClip clip;
+	AnimationTrack track;
+	track.Path = "Arm";
+	track.Component = "Transform2D";
+	track.Property = "Position.x";
+	track.Curve.SetKey(0.0f, 1.0f);
+	clip.Tracks.push_back(track);
+	AnimationClipLibrary::Set(k_ClipGuid, clip);
+	root.AddComponent<AnimatorComponent>().Clip = k_ClipGuid;
+	UndoStack history;
+	const auto rename = [&](const std::string& name) {
+		return EditorSceneEdit::Apply(*scene, history, Request("{\"operations\":[{\"op\":\"entity.rename\",\"entity\":{\"id\":\""
+			+ std::to_string(scene->GetEntityPersistentID(arm.GetHandle())) + "\"},\"name\":\"" + name + "\"}]}"));
+	};
+	const auto broken = rename("Hand");
+	REQUIRE(broken.FindMember("ok")->AsBoolOr(false));
+	const auto* warnings = broken.FindMember("warnings");
+	REQUIRE(warnings);
+	REQUIRE(warnings->GetArray().size() == 1);
+	CHECK(warnings->GetArray()[0].AsStringOr().find("'Arm'") != std::string::npos);
+	// Still broken, but not by this edit.
+	CHECK_FALSE(rename("Fist").FindMember("warnings"));
+	CHECK_FALSE(rename("Arm").FindMember("warnings"));
+
+	Entity twin = scene->CreateEntity("Other");
+	twin.SetParent(root);
+	const EntityHandle edited[] = { twin.GetHandle() };
+	const AnimationPathWatch watch(*scene, edited);
+	twin.GetComponent<NameComponent>().Name = "Arm";
+	const auto problems = watch.Finish(*scene, edited);
+	REQUIRE(problems.size() == 1);
+	CHECK(problems[0].find("several siblings") != std::string::npos);
 }

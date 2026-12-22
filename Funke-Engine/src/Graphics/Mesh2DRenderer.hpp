@@ -2,6 +2,8 @@
 #include "Collections/AABB.hpp"
 #include "Graphics/Instance44.hpp"
 
+#include "Graphics/SceneSurface2D.hpp"
+
 #include <webgpu/webgpu_cpp.h>
 
 #include <cstdint>
@@ -23,7 +25,8 @@ namespace Funke::Mesh2DRenderer {
 	// Writes the collected geometry (line indices for the wireframe view). False on a GPU failure.
 	bool Upload(wgpu::Device device, wgpu::Queue queue, bool wireframe);
 	// surface: the scene pass also writes the SceneSurface2D targets.
-	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe, bool surface = false);
+	wgpu::RenderPipeline GetPipeline(wgpu::TextureFormat colorFormat, bool hasDepth, bool wireframe,
+		SceneSurface2D::Targets targets = SceneSurface2D::Targets::None);
 	// The caller has set GetPipeline() and bind group 0 (the sprite layout: view-projection + texture). Surface
 	// pipelines read the marker's encoded instance at markerInstance from vertex buffer 1 (the sprite instances).
 	void Draw(wgpu::RenderPassEncoder& pass, uint32_t drawIndex, uint32_t markerInstance = 0);

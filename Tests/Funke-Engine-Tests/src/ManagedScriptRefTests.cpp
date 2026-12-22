@@ -9,12 +9,14 @@
 #include "Scripting/ScriptSystem.hpp"
 #include "Serialization/Json.hpp"
 #include "Serialization/Path.hpp"
+#include "Serialization/SceneSerializer.hpp"
 #include "Utils/Process.hpp"
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <tuple>
+#include <vector>
 
 // A scene's scripts are created, filled from their saved fields and woken in three passes, so a serialized field
 // that points at a script on another entity resolves whichever entity the scene visits first. Opt-in like the
@@ -56,50 +58,63 @@ namespace {
 	}
 }
 
+namespace {
+	// A headless application running .NET with the fixture's scripts loaded.
+	struct ManagedRefsSession {
+		struct RefsApplication : Application {
+			ApplicationConfig GetConfiguration() const override {
+				auto config = ApplicationConfig::Headless();
+				config.EnablePhysics2D = config.EnableAudio = config.EnablePackageHost = false;
+				config.EnableScripting = true;
+				return config;
+			}
+			void ConfigureScenes() override {
+				SceneManager::RegisterScene("Managed script references").WithoutDefaultCamera2D().SetAsStartupScene();
+			}
+		} App;
+		fs::path Directory = fs::temp_directory_path()
+			/ ("FunkeScriptRefs" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+		bool Running = false;
+
+		~ManagedRefsSession() {
+			if (Running) {
+				Application::SetIsPlaying(false);
+				App.FinishRunCycle();
+			}
+			std::error_code error;
+			fs::remove_all(Directory, error);
+		}
+
+		void Begin() {
+			Running = App.BeginRun();
+			REQUIRE(Running);
+			const fs::path core = ResolveRefsScriptCore();
+			INFO("Funke-ScriptCore: " << Path::ToUtf8(core));
+			REQUIRE(fs::is_regular_file(core));
+			if (!ScriptEngine::IsInitialized()) ScriptEngine::LoadCoreAssembly(Path::ToUtf8(core));
+			REQUIRE(ScriptEngine::IsInitialized());
+
+			const fs::path fixture = fs::path(__FILE__).parent_path().parent_path().parent_path() / "Fixtures/ManagedScriptRefs";
+			fs::create_directories(Directory);
+			for (const char* file : { "ScriptRefsProbe.csproj", "ScriptRefs.cs" }) fs::copy_file(fixture / file, Directory / file);
+			const auto result = Process::Run({ "dotnet", "build", Path::ToUtf8(Directory / "ScriptRefsProbe.csproj"), "-c", "Release",
+				"--nologo", "-v", "q", "-p:FunkeScriptCore=" + Path::ToUtf8(core), "-o", Path::ToUtf8(Directory / "out") },
+				Directory, std::chrono::minutes(3));
+			INFO(result.Output);
+			REQUIRE(result.Succeeded());
+			REQUIRE(ScriptEngine::LoadUserAssembly(Path::ToUtf8(Directory / "out" / "ScriptRefsProbe.dll")));
+			Application::SetIsPlaying(true);
+		}
+	};
+}
+
 TEST_CASE("Serialized script references resolve on scene load whichever entity comes first"
 	* doctest::skip(std::getenv("FUNKE_TEST_MANAGED_RELOAD") == nullptr)) {
-	struct RefsApplication : Application {
-		ApplicationConfig GetConfiguration() const override {
-			auto config = ApplicationConfig::Headless();
-			config.EnablePhysics2D = config.EnableAudio = config.EnablePackageHost = false;
-			config.EnableScripting = true;
-			return config;
-		}
-		void ConfigureScenes() override {
-			SceneManager::RegisterScene("Managed script references").WithoutDefaultCamera2D().SetAsStartupScene();
-		}
-	} app;
-	REQUIRE(app.BeginRun());
-	struct Finish {
-		Application& App;
-		~Finish() { Application::SetIsPlaying(false); App.FinishRunCycle(); }
-	} finish{ app };
-
-	const fs::path core = ResolveRefsScriptCore();
-	INFO("Funke-ScriptCore: " << Path::ToUtf8(core));
-	REQUIRE(fs::is_regular_file(core));
-	if (!ScriptEngine::IsInitialized()) ScriptEngine::LoadCoreAssembly(Path::ToUtf8(core));
-	REQUIRE(ScriptEngine::IsInitialized());
-
-	const fs::path fixture = fs::path(__FILE__).parent_path().parent_path().parent_path() / "Fixtures/ManagedScriptRefs";
-	const fs::path directory = fs::temp_directory_path()
-		/ ("FunkeScriptRefs" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-	struct Cleanup {
-		fs::path Directory;
-		~Cleanup() { std::error_code error; fs::remove_all(Directory, error); }
-	} cleanup{ directory };
-	fs::create_directories(directory);
-	for (const char* file : { "ScriptRefsProbe.csproj", "ScriptRefs.cs" }) fs::copy_file(fixture / file, directory / file);
-	const auto result = Process::Run({ "dotnet", "build", Path::ToUtf8(directory / "ScriptRefsProbe.csproj"), "-c", "Release",
-		"--nologo", "-v", "q", "-p:FunkeScriptCore=" + Path::ToUtf8(core), "-o", Path::ToUtf8(directory / "out") },
-		directory, std::chrono::minutes(3));
-	INFO(result.Output);
-	REQUIRE(result.Succeeded());
-	REQUIRE(ScriptEngine::LoadUserAssembly(Path::ToUtf8(directory / "out" / "ScriptRefsProbe.dll")));
+	ManagedRefsSession session;
+	session.Begin();
 
 	auto scene = SceneManager::GetActiveScene();
 	REQUIRE(scene);
-	Application::SetIsPlaying(true);
 
 	auto addScript = [&](const char* className) {
 		Entity entity = scene->CreateEntity();
@@ -138,4 +153,76 @@ TEST_CASE("Serialized script references resolve on scene load whichever entity c
 		CHECK(RefsField(holderHandle, "TargetIdInAwake") == std::to_string(id));
 	}
 	scripts.OnDestroy(*scene);
+}
+
+// The incoming copy loads while the outgoing one still owns the same entity ids, so its C# scripts can only be
+// created after the swap. They must still be created, filled and woken together, before the first OnStart.
+TEST_CASE("Replacing a scene with the same entity ids wakes every script before any OnStart (script references)"
+	* doctest::skip(std::getenv("FUNKE_TEST_MANAGED_RELOAD") == nullptr)) {
+	ManagedRefsSession session;
+	session.Begin();
+
+	Json::Value content;
+	for (const char* name : { "Order", "Order Copy" }) {
+		SceneManager::RegisterScene(name).WithoutDefaultCamera2D().OnLoad([&content](Scene& scene) {
+			if (content.IsObject()) REQUIRE(SceneSerializer::DeserializeScene(scene, content));
+		});
+	}
+	REQUIRE(SceneManager::TryLoadScene("Order").Succeeded());
+
+	constexpr int k_ProbeCount = 4;
+	std::vector<uint64_t> ids;
+	{
+		Scene& scene = *SceneManager::GetActiveScene();
+		std::vector<EntityHandle> probes;
+		for (int i = 0; i < k_ProbeCount; ++i) {
+			Entity entity = scene.CreateEntity();
+			entity.GetOrAddComponent<Transform2DComponent>();
+			REQUIRE(entity.AddComponent<ScriptComponent>().AddScript("OrderProbe", ScriptType::Managed));
+			probes.push_back(entity.GetHandle());
+			ids.push_back(scene.GetEntityPersistentID(entity.GetHandle()));
+		}
+		// A ring, so some probe always references one that is visited later.
+		for (int i = 0; i < k_ProbeCount; ++i) {
+			auto& fields = scene.GetComponent<ScriptComponent>(probes[i]).PendingFieldValues;
+			fields["OrderProbe.Id"] = std::to_string(i + 1);
+			fields["OrderProbe.Next"] = std::to_string(ids[(i + 1) % k_ProbeCount]) + ":OrderProbe";
+		}
+		content = SceneSerializer::SerializeScene(scene);
+	}
+
+	ScriptSystem scripts;
+	auto checkOrder = [&](const std::string& step) {
+		CAPTURE(step);
+		Scene* scene = SceneManager::GetActiveScene();
+		REQUIRE(scene);
+		auto probe = [&](int i) {
+			EntityHandle entity = entt::null;
+			REQUIRE(scene->TryResolveEntityRef(ids[i], entity));
+			const uint32_t handle = ScriptHandle(*scene, entity, "OrderProbe");
+			REQUIRE(handle != 0);
+			return handle;
+		};
+		for (int i = 0; i < k_ProbeCount; ++i) {
+			CAPTURE(i);
+			CHECK(RefsField(probe(i), "AwakeCalls") == "1");
+			CHECK(RefsField(probe(i), "StartCalls") == "0");
+			CHECK(RefsField(probe(i), "NextIdInAwake") == std::to_string((i + 1) % k_ProbeCount + 1));
+		}
+		scripts.Update(*scene);
+		for (int i = 0; i < k_ProbeCount; ++i) {
+			CAPTURE(i);
+			CHECK(RefsField(probe(i), "AwakeCalls") == "1");
+			CHECK(RefsField(probe(i), "StartCalls") == "1");
+			CHECK(RefsField(probe(i), "AwakeInStart") == std::to_string(k_ProbeCount));
+		}
+	};
+
+	REQUIRE(SceneManager::TryLoadScene("Managed script references").Succeeded());
+	REQUIRE(SceneManager::TryLoadScene("Order").Succeeded());
+	checkOrder("first load");
+	REQUIRE(SceneManager::TryRestartScene("Order").Succeeded());
+	checkOrder("restart");
+	REQUIRE(SceneManager::TryLoadScene("Order Copy").Succeeded());
+	checkOrder("copy with the same ids");
 }

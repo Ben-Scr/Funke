@@ -9,6 +9,7 @@
 #include "Scene/Scene.hpp"
 #include "Scripting/NativeEngineAPI.hpp"
 #include "Scripting/NativeCoroutine.hpp"
+#include "Scripting/NativeReloadState.hpp"
 #include "Scripting/NativeScriptRegistry.hpp"
 #include "Scripting/ScriptLanguageHost.hpp"
 #include "Scripting/NativeScriptField.hpp"
@@ -63,6 +64,13 @@ namespace Funke {
 		virtual const NativeScriptField* GetFields(uint32_t* count) const noexcept {
 			return NativeScriptRegistry::FieldsOf(typeid(*this), count);
 		}
+
+		// Optional hand-over across a rebuild while playing. Capture runs on the old instance before OnDestroy; Restore runs
+		// on its replacement after OnAwake, OnEnable and Start. Raise the version when stored values change their meaning:
+		// a state of another version is dropped with a warning.
+		virtual uint32_t GetReloadStateVersion() const { return 1; }
+		virtual void CaptureReloadState(NativeReloadState&) const {}
+		virtual void RestoreReloadState(NativeReloadState&) {}
 
 		uint64_t RunCoroutine(Coroutine routine) { return NativeCoroutines::Run(this, std::move(routine)); }
 		void StopCoroutine(uint64_t id) { if (id) NativeCoroutines::Cancel(this, id); }

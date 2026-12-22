@@ -59,6 +59,29 @@ public:
         }
         return 0.0f;
     }
+    int MorphCount => (int)FkSceneAccess.Call(FkNativeSlot.SkinnedMeshRenderer_GetMorphCount, ID);
+    string GetMorphName(int index) {
+        ulong[] args = {ID, (ulong)index, 0ul, 0ul};
+        return FkSceneAccess.Text(FkNativeSlot.SkinnedMeshRenderer_GetMorphName, args);
+    }
+    float GetMorphWeight(string morph) {
+        byte[] name = FkSceneAccess.CString(morph);
+        float[] weight = new float[1];
+        FkSceneAccess.Call(FkNativeSlot.SkinnedMeshRenderer_GetMorphWeight, ID, FkNativeSlot.Pointer(&name[0]), FkNativeSlot.Pointer(&weight[0]));
+        return weight[0];
+    }
+    bool SetMorphWeight(string morph, float weight) {
+        if (!Mathf.FkFinite(weight)) throw System.ArgumentOutOfRangeException("weight");
+        byte[] name = FkSceneAccess.CString(morph);
+        return FkSceneAccess.Call(FkNativeSlot.SkinnedMeshRenderer_SetMorphWeight, ID, FkNativeSlot.Pointer(&name[0]), (ulong)Reinterpret<uint>(weight)) != 0ul;
+    }
+    void ClearMorphWeight(string morph) {
+        byte[] name = FkSceneAccess.CString(morph);
+        FkSceneAccess.Call(FkNativeSlot.SkinnedMeshRenderer_ClearMorphWeight, ID, FkNativeSlot.Pointer(&name[0]));
+    }
+    void ClearMorphWeights() {
+        FkSceneAccess.Call(FkNativeSlot.SkinnedMeshRenderer_ClearMorphWeight, ID, 0ul);
+    }
     bool TryGetBone(string bone, Vector3& position, Vector3& forward, Vector3& up) {
         byte[] name = FkSceneAccess.CString(bone);
         Vector3[] axes = new Vector3[3];

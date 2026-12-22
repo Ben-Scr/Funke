@@ -152,10 +152,13 @@ namespace Funke {
 		const SkinnedMeshData& data = *asset->Skin;
 		thread_local std::vector<glm::mat4> t_Nodes;
 		thread_local std::vector<glm::mat4> t_Joints;
-		SkeletalAnimation::EvaluatePose(data, SkinnedMeshAnimationSystem::GetDrawnPose(skinned, data), t_Nodes);
+		thread_local std::vector<float> t_Morphs;
+		const SkeletalPoseRequest pose = SkinnedMeshAnimationSystem::GetDrawnPose(skinned, data);
+		SkeletalAnimation::EvaluatePose(data, pose, t_Nodes);
 		SkeletalAnimation::ComputeJointMatrices(data, t_Nodes, t_Joints);
+		SkeletalAnimation::EvaluateMorphWeights(data, pose, t_Morphs);
 		glm::vec3 minPoint, maxPoint;
-		if (!SkeletalAnimation::PosedBounds(data, t_Joints, minPoint, maxPoint)) {
+		if (!SkeletalAnimation::PosedBounds(data, t_Joints, minPoint, maxPoint, t_Morphs)) {
 			return AssetBounds(skinned.Model);
 		}
 		return FromMinMax(minPoint, maxPoint);

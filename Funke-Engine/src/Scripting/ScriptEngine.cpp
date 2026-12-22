@@ -55,6 +55,7 @@ namespace Funke {
 
 	bool        ScriptEngine::s_Initialized = false;
 	Scene*      ScriptEngine::s_CurrentScene = nullptr;
+	bool        ScriptEngine::s_DeferredInstances = false;
 	std::string ScriptEngine::s_CoreAssemblyPath;
 	std::string ScriptEngine::s_UserAssemblyPath;
 	bool        ScriptEngine::s_HasUserAssembly = false;
@@ -521,12 +522,18 @@ namespace Funke {
 		}
 
 		// A restart loads the fresh copy before releasing the old one, and managed instances are keyed by UUID:
-		// defer quietly while the outgoing copy still owns the instance; ScriptSystem::Update retries after the swap.
+		// defer quietly while the outgoing copy still owns the instance; ScriptSystem::AwakeDeferredScripts creates it after the swap.
 		if (s_CurrentScene && !s_CurrentScene->IsLoaded() && IsOwnedByOtherLoadedScene(*s_CurrentScene, entityID, className)) {
+			s_DeferredInstances = true;
 			return 0;
 		}
 
 		return static_cast<uint32_t>(s_Callbacks.CreateScriptInstance(className.c_str(), entityID));
+	}
+
+	bool ScriptEngine::TakeDeferredInstances()
+	{
+		return std::exchange(s_DeferredInstances, false);
 	}
 
 	void ScriptEngine::DestroyScriptInstance(uint32_t handle)

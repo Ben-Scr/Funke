@@ -111,7 +111,7 @@ public class HeroAnimation : EntityScript
 - `SetFloat`, `SetInteger`, `SetBool`, `SetTrigger`, `ResetTrigger`, `HasParameter`; `Play(state, normalizedTime)`, `CrossFade(state, seconds)`; `CurrentStateName`, `NormalizedTime`, `IsInTransition`, `Speed`.
 - An animation event calls a **public** method of that name with zero or one parameter on a script of the entity.
 - The Animator runs after scripts each frame. A property that a clip animates cannot also be driven from a script; the clip wins.
-- 3D models: `SkinnedMeshRenderer.Play(clip, crossFade)`, `Pause`, `Resume`, `Stop`, `ClipNames`, `GetClipLength`, `TryGetBone(name, out position, out forward, out up)` for attachments, `RootMotionDeltaPosition` when root motion is in `Script` mode.
+- 3D models: `SkinnedMeshRenderer.Play(clip, crossFade)`, `Pause`, `Resume`, `Stop`, `ClipNames`, `GetClipLength`, `TryGetBone(name, out position, out forward, out up)` for attachments, `SetMorphWeight(name, weight)` for blend shapes (faces, blinking), `RootMotionDeltaPosition` when root motion is in `Script` mode.
 - An unknown parameter or state name logs one warning and does nothing: check the log after wiring.
 
 ## Audio

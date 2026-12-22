@@ -79,6 +79,8 @@ namespace Funke {
 		virtual void StartRuntime(Scene& /*scene*/) {}
 		virtual void StartProject(ScriptSystem& /*system*/) {}
 		virtual void AwakeScene(Scene& /*scene*/, bool /*firstScene*/) {}
+		// After the scene replaced one with the same entity ids: wakes the scripts AwakeScene had to put off.
+		virtual void AwakeDeferredScripts(Scene& /*scene*/) {}
 		// Default: OnDestroy for every instance of this host in the scene.
 		virtual void TeardownScene(Scene& scene);
 

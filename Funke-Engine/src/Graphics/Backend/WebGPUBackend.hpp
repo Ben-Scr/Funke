@@ -46,6 +46,13 @@ namespace Funke::WebGPUBackend {
 	uint32_t            GetMaxTextureDimension2D();
 	uint64_t            GetMaxBufferSize();
 
+	// D3D only: the light probe volumes (group 0 binding 13) are bound as a storage buffer. FXC needs seconds per lit
+	// shader when it indexes their 64 KB as a uniform array. The slot is requested on top of the eight storage buffers
+	// custom shaders may use, so it stays off on adapters without a ninth.
+	FUNKE_API bool      UsesStorageLightVolumes();
+	// Mesh WGSL (built-in or composed) as this device's layouts expect it. Every module with the mesh frame group needs it.
+	std::string         AdaptMeshWGSL(std::string wgsl);
+
 	// Blocks until Dawn reports the module's WGSL diagnostics. CreateShaderModule never returns null on a
 	// compile error, so this is the only way to tell a broken module from a good one.
 	bool                ShaderModuleCompiled(const wgpu::ShaderModule& module, std::string* outErrors = nullptr);

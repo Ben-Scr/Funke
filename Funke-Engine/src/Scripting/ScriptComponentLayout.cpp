@@ -232,6 +232,8 @@ namespace Funke {
 			Add(fields, value, value.SkinWidth, "SkinWidth");
 			Add(fields, value, value.GravityScale, "GravityScale");
 			Add(fields, value, value.Interpolate, "Interpolate");
+			Add(fields, value, value.HasBody, "HasBody");
+			Add(fields, value, value.PushStrength, "PushStrength");
 			Add(fields, value, value.MoveVelocity, "MoveVelocity");
 			Add(fields, value, value.PendingJumpSpeed, "m_PendingJumpSpeed");
 			Add(fields, value, value.IsGrounded, "m_IsGrounded");

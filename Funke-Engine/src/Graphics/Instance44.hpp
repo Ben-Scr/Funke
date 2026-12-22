@@ -26,6 +26,8 @@ namespace Funke {
         std::uint64_t Material{ 0 };
         // CPU-only: 1-based Mesh2DRenderer draw this marker stands for (a MeshRenderer2D in sort order); 0 = a quad.
         std::uint32_t Mesh2DDraw{ 0 };
+        // CPU-only, GuiRenderer: 1-based index of the entity's MaterialInstanceValuesComponent this pass; 0 = none.
+        std::uint32_t InstanceValues{ 0 };
         // Light groups and emission for scene effects (SceneSurface2D::EncodeTag); 0 = every group, no emission.
         std::uint32_t SurfaceTag{ 0 };
 
@@ -39,6 +41,9 @@ namespace Funke {
 		// transparent pixels inside the mask texture.
 		bool HasTextureMask{ false };
 		Funke::TextureHandle MaskTextureHandle{};
+		// World sprites: MaskTextureHandle is a normal map read with the sprite's own UVs (SceneSurface2D normals).
+		// Ignored with a texture mask.
+		bool HasNormalMap{ false };
         SpriteUVRect MaskUvRect{};
         Vec2 MaskRectMin{};
         Vec2 MaskRectMax{};

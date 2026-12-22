@@ -35,6 +35,8 @@
 #include "Graphics/SpriteResources.hpp"
 #include "Graphics/SpriteUVResolver.hpp"
 #include "Graphics/CustomSpriteDrawer.hpp"
+#include "Components/Graphics/MaterialInstanceValuesComponent.hpp"
+#include "Graphics/Material.hpp"
 #include "Graphics/Texture2D.hpp"
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/FontManager.hpp"
@@ -342,6 +344,9 @@ namespace Funke {
 		UIDrawOrder::OrderLookup s_OrderLookup;
 		std::vector<UIMaskClip> s_ClipByOrder;
 		std::unordered_map<uint32_t, glm::vec4> s_ArcByDrawIndex;
+		// Instance44::InstanceValues - 1 of this pass; the components stay put until it is encoded.
+		std::vector<const MaterialInstanceValuesComponent*> s_InstanceValues;
+		std::vector<glm::vec4> s_EncodedInstanceValues;
 
 		// Clip of every entry in `order`, inherited from its nearest drawn rect ancestor (already resolved: the
 		// order is a pre-order DFS) instead of walking every ancestor per entity.
@@ -398,6 +403,8 @@ namespace Funke {
 			uint32_t First = 0, Count = 0;
 			wgpu::RenderPipeline Pipeline;
 			wgpu::BindGroup Group, Custom;
+			// Set for shaders with per-instance properties; only read while building.
+			const ShaderDescription* InstanceShader = nullptr;
 			// What it covers (x0, y0, x1, y1) in canvas units, within its clip. Only while building.
 			glm::vec4 Box{ 0.0f };
 		};
@@ -422,6 +429,9 @@ namespace Funke {
 		struct CanvasDraws {
 			wgpu::Buffer InstanceBuffer;
 			uint32_t     InstanceBufferCapacity = 0;
+			// One vec4 per instance for custom shaders with per-instance properties; empty until one is drawn.
+			wgpu::Buffer InstanceValuesBuffer;
+			uint32_t     InstanceValuesCapacity = 0;
 			wgpu::Buffer UniformBuffer;
 			// Stores Sampler+View so a mid-frame Texture2D::SetFilter (which rebuilds the GPU sampler) invalidates the cached bind group.
 			struct BindGroupKey {
@@ -539,6 +549,20 @@ namespace Funke {
 			}
 			state.InstanceBuffer         = std::move(buf);
 			state.InstanceBufferCapacity = newCapacity;
+			return true;
+		}
+
+		bool EnsureInstanceValuesBuffer(wgpu::Device device, CanvasDraws& canvas, uint32_t count) {
+			if (canvas.InstanceValuesBuffer && canvas.InstanceValuesCapacity >= count) return true;
+			const uint32_t capacity = std::max(count, std::max(canvas.InstanceValuesCapacity * 2, 64u));
+			wgpu::BufferDescriptor desc{};
+			desc.size = static_cast<uint64_t>(capacity) * sizeof(glm::vec4);
+			desc.usage = wgpu::BufferUsage::Vertex | wgpu::BufferUsage::CopyDst;
+			desc.label = "guirenderer-instance-values-vbo";
+			wgpu::Buffer buffer = device.CreateBuffer(&desc);
+			if (!buffer) return false;
+			canvas.InstanceValuesBuffer = std::move(buffer);
+			canvas.InstanceValuesCapacity = capacity;
 			return true;
 		}
 
@@ -827,6 +851,7 @@ namespace Funke {
 					} else {
 						pass.SetVertexBuffer(0, WebGPUSpriteResources::GetQuadVertexBuffer());
 						pass.SetVertexBuffer(1, canvas.InstanceBuffer);
+						if (canvas.InstanceValuesBuffer) pass.SetVertexBuffer(2, canvas.InstanceValuesBuffer);
 						pass.SetIndexBuffer(WebGPUSpriteResources::GetQuadIndexBuffer(), wgpu::IndexFormat::Uint16);
 					}
 					buffers = draw.Type;
@@ -1061,6 +1086,7 @@ namespace Funke {
 			return true;
 		};
 
+		s_InstanceValues.clear();
 		for (const auto& [entity, drawIndex] : drawOrder) {
 			if (!registry.all_of<RectTransform2DComponent, ImageComponent>(entity)) continue;
 			if (const auto* mask = registry.try_get<MaskComponent>(entity)) {
@@ -1099,6 +1125,12 @@ namespace Funke {
 				static_cast<std::uint32_t>(drawIndex));
 			if (!image.Video.Handle.IsValid()) ApplyImageSliceToInstance(inst, image);
 			inst.Material = image.Material;
+			if (image.Material != 0) {
+				if (const auto* values = registry.try_get<MaterialInstanceValuesComponent>(entity)) {
+					s_InstanceValues.push_back(values);
+					inst.InstanceValues = static_cast<uint32_t>(s_InstanceValues.size());
+				}
+			}
 			ApplyMaskClipToInstance(ClipForEntity(entity), inst);
 			if (!imageVisible(inst)) continue;
 			if (!image.Video.Handle.IsValid() && image.Type != ImageType::Simple && emitSlicedOrTiled(inst, image, rect, size)) continue;
@@ -1849,6 +1881,7 @@ namespace Funke {
 				if (custom.Pipeline) {
 					draw.Pipeline = custom.Pipeline;
 					draw.Custom = custom.Group;
+					if (custom.Shader && custom.Shader->InstanceFloats > 0) draw.InstanceShader = custom.Shader;
 				} else {
 					// Add, multiply and screen quads use their own blend pipelines.
 					if (first.Blend >= 1 && first.Blend <= 5)
@@ -2133,6 +2166,23 @@ namespace Funke {
 			}
 			queue.WriteBuffer(canvas.InstanceBuffer, 0, state.EncodedScratch.data(),
 				count * sizeof(WebGPUSpriteResources::SpriteInstance));
+			s_EncodedInstanceValues.clear();
+			for (const CanvasDraw& draw : canvas.Draws) {
+				if (draw.Type != CanvasDraw::Kind::Image || !draw.InstanceShader) continue;
+				s_EncodedInstanceValues.resize(count);
+				const Material* material = MaterialLibrary::Get(m_InstancesScratch[state.ImageOrder[draw.First]].Material);
+				const glm::vec4 shared = material ? PackInstanceValues(*material, *draw.InstanceShader) : glm::vec4(0.0f);
+				for (uint32_t k = draw.First; k < draw.First + draw.Count; ++k) {
+					s_EncodedInstanceValues[k] = shared;
+					if (const uint32_t own = m_InstancesScratch[state.ImageOrder[k]].InstanceValues) {
+						ApplyInstanceValues(*draw.InstanceShader, *s_InstanceValues[own - 1], s_EncodedInstanceValues[k]);
+					}
+				}
+			}
+			if (!s_EncodedInstanceValues.empty()) {
+				if (!EnsureInstanceValuesBuffer(device, canvas, static_cast<uint32_t>(count))) return;
+				queue.WriteBuffer(canvas.InstanceValuesBuffer, 0, s_EncodedInstanceValues.data(), count * sizeof(glm::vec4));
+			}
 		}
 		if (!TextRenderer::UploadBatch(canvas.Text, mvp))
 			std::erase_if(canvas.Draws, [](const CanvasDraw& draw) { return draw.Type == CanvasDraw::Kind::Text; });

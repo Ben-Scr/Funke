@@ -12,10 +12,16 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstring>
 
 namespace Funke {
 	namespace {
+		std::atomic<uint32_t> g_GpuSlotLimit{ 0 };
+		// Updates kept for a system nobody draws (a minimized window). Beyond it pairs are folded into one.
+		constexpr size_t k_MaxGpuSteps = 64;
+
 		ParticleQualityLevel GetActiveParticleQuality() {
 #if FUNKE_WITH_APPLICATION
 			if (const Application* application = Application::GetInstance()) {
@@ -40,6 +46,9 @@ namespace Funke {
 
 	void ParticleSystem3DComponent::ResetSimulation() {
 		m_Particles.clear();
+		m_Gpu.Steps.clear();
+		m_Gpu.Cohorts.clear();
+		m_Gpu.Tail = m_Gpu.Head;
 		m_EmitAccumulator = 0.0f;
 		for (Burst& burst : m_Bursts) {
 			burst.TimeUntilNext = 0.0f;
@@ -50,13 +59,16 @@ namespace Funke {
 		const ParticleQualityLevel quality = GetActiveParticleQuality();
 		// Emitted particles must move and expire even while the system is stopped.
 		m_IsSimulating = true;
+		SyncSimulationMode();
 		EmitInternal(ParticleQualityPolicy::ScaleCount(count, quality), quality);
 	}
 
 	void ParticleSystem3DComponent::Simulate(float deltaTime, const glm::mat4& emitterWorld, ParticleQualityLevel quality) {
 		m_EmitterWorld = emitterWorld;
+		SyncSimulationMode();
 		if (quality == ParticleQualityLevel::Off) {
 			m_Particles.clear();
+			RetireGpu(0);
 			m_EmitAccumulator = 0.0f;
 			return;
 		}
@@ -65,6 +77,7 @@ namespace Funke {
 		if (m_Particles.size() > maxParticles) {
 			m_Particles.erase(m_Particles.begin(), m_Particles.begin() + static_cast<std::ptrdiff_t>(m_Particles.size() - maxParticles));
 		}
+		RetireGpu(maxParticles);
 		if (deltaTime <= 0.0f) return;
 
 		if (m_IsEmitting) {
@@ -95,6 +108,10 @@ namespace Funke {
 			}
 		}
 		const float damping = std::max(0.0f, 1.0f - std::max(Drag, 0.0f) * deltaTime);
+		if (m_Gpu.Active) {
+			SimulateGpu(deltaTime, gravity, damping);
+			return;
+		}
 		auto integrate = [&](size_t begin, size_t end) {
 			for (Particle& particle : std::span(m_Particles).subspan(begin, end - begin)) {
 				particle.Velocity = (particle.Velocity + gravity * deltaTime) * damping;
@@ -129,8 +146,157 @@ namespace Funke {
 			[](const Particle& p) { return p.LifeTime <= 0.0f; }), m_Particles.end());
 	}
 
+	uint32_t ParticleSystem3DComponent::GetGpuSlotLimit() noexcept { return g_GpuSlotLimit.load(std::memory_order_relaxed); }
+	void ParticleSystem3DComponent::SetGpuSlotLimit(uint32_t slots) noexcept { g_GpuSlotLimit.store(slots, std::memory_order_relaxed); }
+
+	void ParticleSystem3DComponent::SyncSimulationMode() {
+		const bool gpu = RunsOnGpu();
+		if (gpu == m_Gpu.Active) return;
+		m_Particles.clear();
+		m_Gpu = {};
+		m_Gpu.Active = gpu;
+		if (gpu) m_Gpu.Token = std::make_shared<uint32_t>(static_cast<uint32_t>(Random::NextFloat() * 4294967040.0f));
+	}
+
+	float ParticleSystem3DComponent::GpuCohort::Survival() const {
+		if (Age < LifeMin) return 1.0f;
+		return Age < LifeMax ? (LifeMax - Age) / (LifeMax - LifeMin) : 0.0f;
+	}
+
+	size_t ParticleSystem3DComponent::EstimateGpuAlive() const noexcept {
+		double alive = 0.0;
+		for (const GpuCohort& cohort : m_Gpu.Cohorts) alive += cohort.Count * static_cast<double>(cohort.Survival());
+		return static_cast<size_t>(alive + 0.5);
+	}
+
+	// Drops the oldest particles until about maxParticles are left.
+	void ParticleSystem3DComponent::RetireGpu(uint32_t maxParticles) {
+		if (!m_Gpu.Active || m_Gpu.Cohorts.empty()) return;
+		if (maxParticles == 0) {
+			m_Gpu.Steps.clear();
+			m_Gpu.Cohorts.clear();
+			m_Gpu.Tail = m_Gpu.Head;
+			return;
+		}
+		double excess = static_cast<double>(EstimateGpuAlive()) - maxParticles;
+		auto cohort = m_Gpu.Cohorts.begin();
+		while (excess >= 1.0 && cohort != m_Gpu.Cohorts.end()) {
+			const double survival = cohort->Survival();
+			const uint32_t dropped = survival > 0.0
+				? static_cast<uint32_t>(std::min<double>(cohort->Count, std::ceil(excess / survival))) : cohort->Count;
+			excess -= dropped * survival;
+			cohort->Count -= dropped;
+			m_Gpu.Tail += dropped;
+			if (cohort->Count != 0) break;
+			++cohort;
+		}
+		m_Gpu.Cohorts.erase(m_Gpu.Cohorts.begin(), cohort);
+	}
+
+	void ParticleSystem3DComponent::EmitGpu(size_t count, uint32_t maxParticles) {
+		const size_t alive = EstimateGpuAlive();
+		if (count == 0 || alive >= maxParticles) return;
+		count = std::min<size_t>(count, maxParticles - alive);
+		const uint32_t room = GetGpuSlotLimit() - GetGpuSpan();
+		if (count > room) {
+			static bool s_Logged = false;
+			if (!std::exchange(s_Logged, true)) {
+				FNK_CORE_WARN_TAG("ParticleSystem3D", "A GPU particle system reached this device's limit of {} slots; it emits fewer particles", GetGpuSlotLimit());
+			}
+			count = room;
+			if (count == 0) return;
+		}
+
+		ParticleGpuStep born;
+		born.Emitter = m_EmitterWorld;
+		born.BoxHalfDelta = glm::vec4(glm::abs(BoxSize) * 0.5f, 0.0f);
+		born.Color = { Color.r, Color.g, Color.b, Color.a };
+		born.Shape = { std::max(Radius, 0.0f), glm::radians(std::clamp(ConeAngle, 0.0f, 89.9f)), Speed, std::clamp(SpeedVariation, 0.0f, 1.0f) };
+		born.Life = { LifeTime, std::clamp(LifeTimeVariation, 0.0f, 1.0f), Size, std::clamp(SizeVariation, 0.0f, 1.0f) };
+		born.Misc = { AngularVelocity, 0.0f, 0.0f, 0.0f };
+		born.Flags = { 0u, *m_Gpu.Token, static_cast<uint32_t>(Shape),
+			(SimulationSpace == ParticleSpace3D::World ? ParticleGpuStep::World : 0u) | (EmitFromSurface ? ParticleGpuStep::Surface : 0u)
+			| (RandomRotation ? ParticleGpuStep::RandomRotation : 0u) | (UseRandomColors ? ParticleGpuStep::RandomColors : 0u) };
+		const uint32_t births = static_cast<uint32_t>(count);
+		born.Range.z = m_Gpu.Head;
+
+		// Bursts and script calls within one frame share a step.
+		ParticleGpuStep* step = !m_Gpu.Steps.empty() && m_Gpu.Steps.back().BoxHalfDelta.w == 0.0f ? &m_Gpu.Steps.back() : nullptr;
+		if (step) {
+			ParticleGpuStep same = *step;
+			same.Range = born.Range;
+			if (std::memcmp(&same, &born, sizeof(born)) != 0) step = nullptr;
+		}
+		if (!step) step = &m_Gpu.Steps.emplace_back(born);
+		m_Gpu.Head += births;
+		step->Range.w += births;
+		step->Range.x = m_Gpu.Tail;
+		step->Range.y = GetGpuSpan();
+
+		const float lifeMin = std::max(LifeTime * (1.0f - born.Life.y), 0.001f);
+		const float lifeMax = std::max(LifeTime * (1.0f + born.Life.y), 0.001f);
+		if (!m_Gpu.Cohorts.empty()) {
+			GpuCohort& last = m_Gpu.Cohorts.back();
+			// Bounds the list for long-lived particles; the count then lags by under a percent of the life time.
+			if (last.LifeMin == lifeMin && last.LifeMax == lifeMax && last.Open <= lifeMax / 128.0f) {
+				last.Count += births;
+				last.Age = 0.0f;
+				return;
+			}
+		}
+		m_Gpu.Cohorts.push_back({ births, 0.0f, 0.0f, lifeMin, lifeMax });
+	}
+
+	void ParticleSystem3DComponent::SimulateGpu(float deltaTime, const Vec3& gravity, float damping) {
+		if (m_Gpu.Head == m_Gpu.Tail) return;
+		std::vector<ParticleGpuStep>& steps = m_Gpu.Steps;
+		if (steps.empty() || steps.back().BoxHalfDelta.w != 0.0f) steps.emplace_back();
+		ParticleGpuStep& step = steps.back();
+		step.GravityDamping = glm::vec4(gravity, damping);
+		step.BoxHalfDelta.w = deltaTime;
+		step.Range.x = m_Gpu.Tail;
+		step.Range.y = GetGpuSpan();
+
+		size_t expired = 0;
+		for (GpuCohort& cohort : m_Gpu.Cohorts) {
+			cohort.Age += deltaTime;
+			cohort.Open += deltaTime;
+		}
+		while (expired < m_Gpu.Cohorts.size() && m_Gpu.Cohorts[expired].Survival() <= 0.0f) m_Gpu.Tail += m_Gpu.Cohorts[expired++].Count;
+		m_Gpu.Cohorts.erase(m_Gpu.Cohorts.begin(), m_Gpu.Cohorts.begin() + static_cast<std::ptrdiff_t>(expired));
+
+		if (steps.size() <= k_MaxGpuSteps) return;
+		size_t kept = 0;
+		for (size_t i = 0; i < steps.size(); i += 2) {
+			if (i + 1 == steps.size()) {
+				steps[kept++] = steps[i];
+				break;
+			}
+			const ParticleGpuStep& first = steps[i];
+			const ParticleGpuStep& second = steps[i + 1];
+			ParticleGpuStep folded = second.Range.w != 0 ? second : first;
+			folded.GravityDamping = second.GravityDamping;
+			folded.GravityDamping.w *= first.GravityDamping.w;
+			folded.BoxHalfDelta.w = first.BoxHalfDelta.w + second.BoxHalfDelta.w;
+			folded.Misc.y = 1.0f;
+			if (first.Range.w != 0) {
+				folded.Range.z = first.Range.z;
+				folded.Range.w = first.Range.w + second.Range.w;
+			}
+			const uint32_t end = second.Range.x + second.Range.y;
+			folded.Range.y = std::min(end - first.Range.x, GetGpuSlotLimit());
+			folded.Range.x = end - folded.Range.y;
+			steps[kept++] = folded;
+		}
+		steps.resize(kept);
+	}
+
 	void ParticleSystem3DComponent::EmitInternal(size_t count, ParticleQualityLevel quality) {
 		const uint32_t maxParticles = ParticleQualityPolicy::EffectiveLimit(MaxParticles, quality);
+		if (m_Gpu.Active) {
+			EmitGpu(count, maxParticles);
+			return;
+		}
 		if (count == 0 || m_Particles.size() >= maxParticles) return;
 		count = std::min<size_t>(count, maxParticles - m_Particles.size());
 		m_Particles.reserve(m_Particles.size() + count);

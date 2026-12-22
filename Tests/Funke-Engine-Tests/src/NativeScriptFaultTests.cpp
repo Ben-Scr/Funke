@@ -2,6 +2,7 @@
 
 #include "Components/General/NameComponent.hpp"
 #include "Core/Application.hpp"
+#include "Core/Log.hpp"
 #include "Scene/Entity.hpp"
 #include "Scene/Scene.hpp"
 #include "Scene/SceneManager.hpp"
@@ -12,6 +13,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace Funke;
 
@@ -46,6 +48,51 @@ namespace NativeFaultTests {
 		void Update() override { ++Counters::Updates; }
 	};
 }
+
+namespace NativeReloadTests {
+	struct Point { float X, Y; };
+	static inline uint32_t StateVersion = 1;
+	static inline bool ReadAll = true;
+	static inline int Restores = 0;
+	static inline int Count = 0;
+	static inline std::string Text;
+
+	class Counter final : public NativeScript {
+	public:
+		void Start() override { m_Count = 100; }
+		void Update() override { Count = ++m_Count; Text = m_Name + std::to_string(m_Path.size() + size_t(m_Point.Y)); }
+		uint32_t GetReloadStateVersion() const override { return StateVersion; }
+		void CaptureReloadState(NativeReloadState& state) const override {
+			state.Set("count", m_Count);
+			state.Set("name", std::string("run"));
+			state.Set("path", std::vector<Point>{ { 1, 2 }, { 3, 4 } });
+			state.Set("point", Point{ 5, 6 });
+		}
+		void RestoreReloadState(NativeReloadState& state) override {
+			++Restores;
+			state.TryGet("count", m_Count);
+			if (!ReadAll) return;
+			state.TryGet("name", m_Name);
+			state.TryGet("path", m_Path);
+			state.TryGet("point", m_Point);
+		}
+	private:
+		int m_Count = 0;
+		std::string m_Name;
+		std::vector<Point> m_Path;
+		Point m_Point{};
+	};
+
+	// No reload methods: behaves as before.
+	class Plain final : public NativeScript {
+	public:
+		void Update() override { Count = ++m_Count; }
+	private:
+		int m_Count = 0;
+	};
+}
+REGISTER_SCRIPT(NativeReloadTests::Counter)
+REGISTER_SCRIPT(NativeReloadTests::Plain)
 REGISTER_SCRIPT(NativeFaultTests::ThrowingUpdate)
 REGISTER_SCRIPT(NativeFaultTests::ThrowingStart)
 
@@ -147,4 +194,85 @@ TEST_CASE("Native scripts that throw in Start are not started again every frame"
 	CHECK(fault->find("Start") != std::string::npos);
 	CHECK(fault->find("bad start") != std::string::npos);
 	scripts.OnDestroy(*scene);
+}
+
+TEST_CASE("Native scripts carry captured state across a rebuild and others start fresh") {
+	using namespace NativeReloadTests;
+	StateVersion = 1; ReadAll = true; Restores = 0; Count = 0;
+	NativeFaultRun run;
+	Scene* scene = &run.GetScene();
+	std::vector<std::string> warnings;
+	const auto listener = Log::OnLog.Add([&](const Log::Entry& entry) { if (entry.Message.find("reload") != std::string::npos) warnings.push_back(entry.Message); });
+	struct Unsubscribe { EventId Id; ~Unsubscribe() { Log::OnLog.Remove(Id); } } unsubscribe{ listener };
+	const auto swap = [] { return ScriptSystem::SwapNativeScripts([] { LoadTestScripts(); return true; }); };
+	ScriptSystem scripts;
+
+	Entity entity = scene->CreateEntity("Counter");
+	entity.AddComponent<ScriptComponent>().AddScript("NativeReloadTests::Counter", ScriptType::Native);
+	SUBCASE("state survives, also when loading fails") {
+		for (int frame = 0; frame < 3; ++frame) scripts.Update(*scene);
+		CHECK(Count == 103);
+		REQUIRE(swap());
+		CHECK_FALSE(Attachment(entity).HasNativeInstance());
+		scripts.Update(*scene);
+		CHECK(Count == 104);
+		CHECK(Text == "run8");
+		CHECK(Restores == 1);
+		CHECK_FALSE(ScriptSystem::SwapNativeScripts([] { return false; }));
+		scripts.Update(*scene);
+		CHECK(Count == 105);
+		CHECK(warnings.empty());
+	}
+	SUBCASE("another version drops the state with a warning") {
+		scripts.Update(*scene);
+		REQUIRE(ScriptSystem::SwapNativeScripts([] { LoadTestScripts(); StateVersion = 2; return true; }));
+		scripts.Update(*scene);
+		CHECK(Count == 101);
+		CHECK(Restores == 0);
+		REQUIRE(warnings.size() == 1);
+		CHECK(warnings[0].find("version 1") != std::string::npos);
+	}
+	SUBCASE("unread values are named") {
+		ReadAll = false;
+		scripts.Update(*scene);
+		REQUIRE(swap());
+		scripts.Update(*scene);
+		CHECK(Count == 102);
+		REQUIRE(warnings.size() == 1);
+		CHECK(warnings[0].find("name, path, point") != std::string::npos);
+	}
+	SUBCASE("a script without the methods starts fresh") {
+		scene->DestroyEntity(entity);
+		Entity plain = scene->CreateEntity("Plain");
+		plain.AddComponent<ScriptComponent>().AddScript("NativeReloadTests::Plain", ScriptType::Native);
+		for (int frame = 0; frame < 3; ++frame) scripts.Update(*scene);
+		CHECK(Count == 3);
+		REQUIRE(swap());
+		scripts.Update(*scene);
+		CHECK(Count == 1);
+		CHECK(warnings.empty());
+	}
+	scripts.OnDestroy(*scene);
+}
+
+TEST_CASE("Native reload state rejects missing keys and changed types") {
+	NativeReloadState state;
+	CHECK(state.IsEmpty());
+	state.Set("value", 7);
+	state.Set("text", "abc");
+	float wrong = 1.5f;
+	int value = 0;
+	std::string text;
+	std::vector<int> list{ 1 };
+	CHECK_FALSE(state.TryGet("value", wrong));
+	CHECK(wrong == 1.5f);
+	CHECK_FALSE(state.TryGet("other", value));
+	CHECK_FALSE(state.TryGet("text", list));
+	CHECK(list.size() == 1);
+	CHECK(state.GetUnreadKeys() == "text, value");
+	CHECK(state.TryGet("value", value));
+	CHECK(value == 7);
+	CHECK(state.TryGet("text", text));
+	CHECK(text == "abc");
+	CHECK(state.GetUnreadKeys().empty());
 }

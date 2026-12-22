@@ -167,12 +167,17 @@ public:
     static const ulong Scene_OpenQueryViewWithEntities = 3887866954ul;
     static const ulong Scene_PreloadAsync = 2906758395ul;
     static const ulong Scene_PreloadByGuidAsync = 3669689959ul;
+    static const ulong SkinnedMeshRenderer_ClearMorphWeight = 1905740463ul;
     static const ulong SkinnedMeshRenderer_GetBone = 697318324ul;
     static const ulong SkinnedMeshRenderer_GetClip = 1034906404ul;
     static const ulong SkinnedMeshRenderer_GetClipCount = 2989464859ul;
     static const ulong SkinnedMeshRenderer_GetClipDuration = 2401070380ul;
     static const ulong SkinnedMeshRenderer_GetClipName = 4086066495ul;
+    static const ulong SkinnedMeshRenderer_GetMorphCount = 4008511099ul;
+    static const ulong SkinnedMeshRenderer_GetMorphName = 548977183ul;
+    static const ulong SkinnedMeshRenderer_GetMorphWeight = 1547529012ul;
     static const ulong SkinnedMeshRenderer_Play = 3961988328ul;
+    static const ulong SkinnedMeshRenderer_SetMorphWeight = 2548213464ul;
     static const ulong TerrainRenderer2D_GetPoints = 2441593471ul;
     static const ulong TerrainRenderer2D_SetPoints = 925769283ul;
     static const ulong Texture_GetDefaultAssetUUID = 1285364759ul;

@@ -92,9 +92,10 @@ namespace Funke {
 		// Compiles inside a validation error scope so a broken shader neither reaches the uncaptured-error log nor
 		// replaces a working module; messages carry the composed line number.
 		wgpu::ShaderModule CompileModule(wgpu::Instance instance, wgpu::Device device, const std::string& label,
-			const std::string& wgsl, std::vector<CompileMessage>& outErrors)
+			const std::string& composed, std::vector<CompileMessage>& outErrors)
 		{
 			if (!device) return nullptr;
+			const std::string wgsl = WebGPUBackend::AdaptMeshWGSL(composed);
 			wgpu::ShaderSourceWGSL source{};
 			source.code = wgsl.c_str();
 			wgpu::ShaderModuleDescriptor desc{};
@@ -447,6 +448,12 @@ namespace Funke {
 			return entry->Program.get();
 		}
 
+		void LogPipelineError(const CustomShaderProgram& program, const std::string& error) {
+			const auto it = Entries().find(program.Guid);
+			const std::string path = it != Entries().end() ? DisplayPath(it->second.Path) : std::string("fallback shader");
+			FNK_ERROR_TAG("Shader", "{}: the render pipeline could not be created: {}", path, error.empty() ? "unknown error" : error);
+		}
+
 		wgpu::RenderPipeline CreatePipeline(const wgpu::RenderPipelineDescriptor& descriptor, const CustomShaderProgram& program) {
 			wgpu::Device device = WebGPUBackend::GetDevice();
 			wgpu::Instance instance = WebGPUBackend::GetInstance();
@@ -463,9 +470,7 @@ namespace Funke {
 				instance.WaitAny(1, &wait, UINT64_MAX);
 			}
 			if (!pipeline || !error.empty()) {
-				const auto it = Entries().find(program.Guid);
-				const std::string path = it != Entries().end() ? DisplayPath(it->second.Path) : std::string("fallback shader");
-				FNK_ERROR_TAG("Shader", "{}: the render pipeline could not be created: {}", path, error.empty() ? "unknown error" : error);
+				LogPipelineError(program, error);
 				return nullptr;
 			}
 			return pipeline;

@@ -2588,7 +2588,7 @@ internal static unsafe class InternalCalls
     internal const int PointLightValueCount = 9;
     internal const int SpotLightValueCount = 11;
     internal const int CameraSkyValueCount = 23;
-    internal const int ParticleSystem3DValueCount = 29;
+    internal const int ParticleSystem3DValueCount = 30;
     internal const int SkinnedMeshRendererValueCount = 21;
     internal const int SkinnedMeshBoneValueCount = 9;
 
@@ -2622,6 +2622,41 @@ internal static unsafe class InternalCalls
         }
     }
     internal static float SkinnedMeshRenderer_GetClipDuration(ulong id, int index) => NativeCallbacks.Bindings.SkinnedMeshRenderer_GetClipDuration(id, index);
+    internal static int SkinnedMeshRenderer_GetMorphCount(ulong id) => NativeCallbacks.Bindings.SkinnedMeshRenderer_GetMorphCount(id);
+    internal static string SkinnedMeshRenderer_GetMorphName(ulong id, int index)
+    {
+        int required = NativeCallbacks.Bindings.SkinnedMeshRenderer_GetMorphName(id, index, null, 0);
+        if (required <= 0) return "";
+        byte[] buffer = new byte[required + 1];
+        fixed (byte* p = buffer)
+        {
+            int written = NativeCallbacks.Bindings.SkinnedMeshRenderer_GetMorphName(id, index, p, buffer.Length);
+            return DecodeNativeString(buffer, written);
+        }
+    }
+    internal static bool SkinnedMeshRenderer_GetMorphWeight(ulong id, string name, out float weight)
+    {
+        float value = 0;
+        fixed (byte* p = EncodeUtf8Name(name))
+        {
+            bool found = NativeCallbacks.Bindings.SkinnedMeshRenderer_GetMorphWeight(id, p, &value) != 0;
+            weight = value;
+            return found;
+        }
+    }
+    internal static bool SkinnedMeshRenderer_SetMorphWeight(ulong id, string name, float weight)
+    {
+        fixed (byte* p = EncodeUtf8Name(name)) return NativeCallbacks.Bindings.SkinnedMeshRenderer_SetMorphWeight(id, p, weight) != 0;
+    }
+    internal static void SkinnedMeshRenderer_ClearMorphWeight(ulong id, string? name)
+    {
+        if (name == null)
+        {
+            NativeCallbacks.Bindings.SkinnedMeshRenderer_ClearMorphWeight(id, null);
+            return;
+        }
+        fixed (byte* p = EncodeUtf8Name(name)) NativeCallbacks.Bindings.SkinnedMeshRenderer_ClearMorphWeight(id, p);
+    }
     internal static bool SkinnedMeshRenderer_GetBone(ulong id, string bone, Span<float> values)
     {
         byte[] buf = EncodeUtf8Name(bone);
@@ -2919,4 +2954,16 @@ internal static unsafe class InternalCalls
         => NativeCallbacks.Bindings.MeshRenderer_GetMaterialSlotOverride(id, kind, slot);
     internal static bool MeshRenderer_SetMaterialSlotOverride(ulong id, int kind, int slot, ulong guid)
         => NativeCallbacks.Bindings.MeshRenderer_SetMaterialSlotOverride(id, kind, slot, guid) != 0;
+
+    internal static void MaterialInstance_Set(ulong id, ulong name, Vector4 value)
+        => NativeCallbacks.Bindings.MaterialInstance_Set(id, name, (float*)&value);
+    internal static bool MaterialInstance_Get(ulong id, ulong name, out Vector4 value)
+    {
+        float* v = stackalloc float[4];
+        bool found = NativeCallbacks.Bindings.MaterialInstance_Get(id, name, v) != 0;
+        value = found ? new Vector4(v[0], v[1], v[2], v[3]) : default;
+        return found;
+    }
+    internal static void MaterialInstance_Reset(ulong id, ulong name)
+        => NativeCallbacks.Bindings.MaterialInstance_Reset(id, name);
 }

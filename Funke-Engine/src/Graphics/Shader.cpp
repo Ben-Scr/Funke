@@ -105,7 +105,7 @@ namespace Funke {
 			return {};
 		}
 
-		wgpu::ShaderModule CompileWGSL(const std::string& name, std::string_view wgsl) {
+		wgpu::ShaderModule CompileWGSL(const std::string& name, std::string_view source) {
 			wgpu::Device device = WebGPUBackend::GetDevice();
 			if (!device) {
 				FNK_CORE_ERROR_TAG("Shader",
@@ -113,8 +113,9 @@ namespace Funke {
 				return nullptr;
 			}
 
+			const std::string wgsl = WebGPUBackend::AdaptMeshWGSL(std::string(source));
 			wgpu::ShaderSourceWGSL src{};
-			src.code = wgsl.data();
+			src.code = wgsl.c_str();
 
 			wgpu::ShaderModuleDescriptor desc{};
 			desc.nextInChain = &src;

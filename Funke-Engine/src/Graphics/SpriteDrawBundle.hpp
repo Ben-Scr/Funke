@@ -1,4 +1,6 @@
 #pragma once
+#include "Graphics/SceneSurface2D.hpp"
+
 #include <webgpu/webgpu_cpp.h>
 
 #include <cstddef>
@@ -29,8 +31,8 @@ namespace Funke {
 			wgpu::TextureFormat ColorFormat = wgpu::TextureFormat::Undefined;
 			wgpu::TextureFormat DepthFormat = wgpu::TextureFormat::Undefined;
 			uint32_t SampleCount = 1;
-			// The pass also writes the SceneSurface2D targets (RGBA16F emission, RGBA8 groups).
-			bool Surface = false;
+			// The pass also writes these SceneSurface2D targets.
+			SceneSurface2D::Targets Surface = SceneSurface2D::Targets::None;
 			bool operator==(const PassKey& other) const {
 				return Vertices.Get() == other.Vertices.Get() && Instances.Get() == other.Instances.Get()
 					&& Indices.Get() == other.Indices.Get() && IndexCount == other.IndexCount
@@ -61,9 +63,9 @@ namespace Funke {
 				m_Attempted = true;
 				wgpu::RenderBundleEncoderDescriptor descriptor{};
 				descriptor.label = "renderer2d-stable-draws";
-				const wgpu::TextureFormat colorFormats[3] = { key.ColorFormat, wgpu::TextureFormat::RGBA16Float,
-					wgpu::TextureFormat::RGBA8Unorm };
-				descriptor.colorFormatCount = key.Surface ? 3 : 1;
+				const wgpu::TextureFormat colorFormats[SceneSurface2D::k_MaxColorTargets] = { key.ColorFormat, wgpu::TextureFormat::RGBA16Float,
+					wgpu::TextureFormat::RGBA8Unorm, wgpu::TextureFormat::RG16Float };
+				descriptor.colorFormatCount = SceneSurface2D::ColorTargetCount(key.Surface);
 				descriptor.colorFormats = colorFormats;
 				descriptor.depthStencilFormat = key.DepthFormat;
 				descriptor.sampleCount = key.SampleCount;

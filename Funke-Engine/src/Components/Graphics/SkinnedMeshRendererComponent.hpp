@@ -7,7 +7,10 @@
 #include "Scene/EntityHandle.hpp"
 
 #include <cstdint>
+#include <algorithm>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace Funke {
 
@@ -50,6 +53,15 @@ namespace Funke {
 		bool RootMotionY = false;
 		bool RootMotionYaw = false;
 
+		// Morph target weights by name; they replace what the clips (or the model's defaults) say for every target of that
+		// name. Names the model lacks are kept and ignored. Usual range 0..1, but any finite value works.
+		struct NamedMorphWeight {
+			std::string Name;
+			float Weight = 0.0f;
+			bool operator==(const NamedMorphWeight&) const = default;
+		};
+		std::vector<NamedMorphWeight> MorphWeights;
+
 		// Runtime state; not serialized, so every Play session starts fresh.
 		// Root motion played but not yet handed to a fixed step (model space), and the playback seconds it covers.
 		RootMotionDelta PendingRootMotion;
@@ -81,6 +93,20 @@ namespace Funke {
 		EntityHandle DrivenBy = entt::null;
 		SkeletalPoseRequest AnimatorPose;
 		bool AnimatorPoseValid = false;
+
+		const NamedMorphWeight* FindMorphWeight(std::string_view name) const {
+			const auto it = std::find_if(MorphWeights.begin(), MorphWeights.end(), [&](const NamedMorphWeight& w) { return w.Name == name; });
+			return it != MorphWeights.end() ? &*it : nullptr;
+		}
+		void SetMorphWeight(std::string_view name, float weight) {
+			const auto it = std::find_if(MorphWeights.begin(), MorphWeights.end(), [&](const NamedMorphWeight& w) { return w.Name == name; });
+			if (it != MorphWeights.end()) it->Weight = weight;
+			else MorphWeights.push_back({ std::string(name), weight });
+		}
+		// Back to the clips' (or the model's default) weight.
+		bool ClearMorphWeight(std::string_view name) {
+			return std::erase_if(MorphWeights, [&](const NamedMorphWeight& w) { return w.Name == name; }) != 0;
+		}
 
 		AnimationCullingSettings GetCulling() const { return { CullingMode, DistanceRate, HalfRateDistance, QuarterRateDistance }; }
 		uint8_t GetRootMotionAxes() const {

@@ -121,7 +121,9 @@ namespace Funke::Diagnostics {
         void CountParticles(const Scene& scene, uint64_t& systems, uint64_t& particles) {
             for (const auto entity : scene.GetRegistry().view<const Particle, const Transform>(entt::exclude<DisabledTag>)) {
                 const auto& emitter = scene.GetComponent<Particle>(entity);
-                const auto count = emitter.GetParticles().size();
+                size_t count = 0;
+                if constexpr (requires { emitter.GetParticleCount(); }) count = emitter.GetParticleCount();
+                else count = emitter.GetParticles().size();
                 particles += count;
                 if (emitter.IsSimulating() && (emitter.IsEmitting() || count != 0)) ++systems;
             }

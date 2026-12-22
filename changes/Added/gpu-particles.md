@@ -1,0 +1,1 @@
+- Particle System 3D can simulate on the GPU: **Simulation → Gpu**, or `Simulation = ParticleSimulation3D.Gpu` in C#. All settings keep working, and 100,000 particles take 0.04 ms of the main thread instead of 3.7 ms (Radeon RX 7800 XT). Devices that can't do it use the CPU. See [GPU particles](Github-Docs/Documentation/Engine-Core/3D.md#gpu-particles).

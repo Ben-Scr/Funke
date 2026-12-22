@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -34,23 +35,43 @@ namespace Funke {
 	};
 
 	enum class ParticleRenderMode3D : uint8_t { Billboard, StretchedBillboard, Mesh };
+	enum class ParticleSimulation3D : uint8_t { Cpu, Gpu };
+
+	// One update of a GPU-simulated system; uploaded as is (the "Step" uniform of Renderer3DGpuParticles.cpp).
+	// Particles have a running index; its low bits are the slot in the pool, a ring from oldest to newest.
+	struct ParticleGpuStep {
+		glm::mat4 Emitter{ 1.0f };
+		glm::vec4 GravityDamping{ 0.0f, 0.0f, 0.0f, 1.0f };
+		glm::vec4 BoxHalfDelta{ 0.0f };                       // w = seconds
+		glm::vec4 Color{ 1.0f };
+		glm::vec4 Shape{ 0.0f };                              // radius, cone half angle (radians), speed, speed variation
+		glm::vec4 Life{ 0.0f };                               // life time, variation, size, variation
+		glm::vec4 Misc{ 0.0f };                               // angular velocity, 1 = spread the births over the step
+		glm::uvec4 Range{ 0u };                               // first particle, count, first born, born count
+		glm::uvec4 Flags{ 0u };                               // slot mask (set by the renderer), seed, shape, bits below
+		enum Bits : uint32_t { World = 1, Surface = 2, RandomRotation = 4, RandomColors = 8 };
+	};
+	static_assert(sizeof(ParticleGpuStep) == 192);
+
+	struct Particle3D {
+		// World space, or emitter-local when SimulationSpace is Local.
+		Vec3 Position{ 0.0f };
+		Vec3 Velocity{ 0.0f };
+		Funke::Color Color{ Funke::Color::White() };
+		Funke::Color StartColor{ Funke::Color::White() };
+		float Size = 1.0f;
+		float StartSize = 1.0f;
+		// Degrees around the view axis.
+		float Rotation = 0.0f;
+		float AngularVelocity = 0.0f;
+		float LifeTime = 1.0f;
+		float StartLifeTime = 1.0f;
+	};
+
 	// Holds no scene pointers: the caller passes the emitter's world matrix to Simulate, so value copies stay valid.
 	class FUNKE_API ParticleSystem3DComponent {
 	public:
-		struct Particle {
-			// World space, or emitter-local when SimulationSpace is Local.
-			Vec3 Position{ 0.0f };
-			Vec3 Velocity{ 0.0f };
-			Funke::Color Color{ Funke::Color::White() };
-			Funke::Color StartColor{ Funke::Color::White() };
-			float Size = 1.0f;
-			float StartSize = 1.0f;
-			// Degrees around the view axis.
-			float Rotation = 0.0f;
-			float AngularVelocity = 0.0f;
-			float LifeTime = 1.0f;
-			float StartLifeTime = 1.0f;
-		};
+		using Particle = Particle3D;
 
 		struct Burst {
 			uint32_t Count{ 10 };
@@ -107,6 +128,9 @@ namespace Funke {
 		float StretchSeconds = 0.1f;
 		uint64_t ParticleMesh = 0;
 		uint32_t MaxParticles = 1000;
+		// Gpu keeps the particles in GPU buffers and never touches them one by one on the CPU. Every setting works in both;
+		// devices without compute simulate on the CPU.
+		ParticleSimulation3D Simulation = ParticleSimulation3D::Cpu;
 
 		void Play() { m_IsEmitting = true; m_IsSimulating = true; }
 		// Freezes emission and simulation; live particles stay visible.
@@ -134,15 +158,61 @@ namespace Funke {
 		std::span<Burst> GetBursts() noexcept { return m_Bursts; }
 		std::span<const Burst> GetBursts() const noexcept { return m_Bursts; }
 
+		// Empty while the GPU simulates.
 		std::span<const Particle> GetParticles() const noexcept { return m_Particles; }
-		size_t GetParticleCount() const noexcept { return m_Particles.size(); }
+		// An estimate from the emitted life times while the GPU simulates; exact without life time variation.
+		size_t GetParticleCount() const noexcept { return m_Gpu.Active ? EstimateGpuAlive() : m_Particles.size(); }
+
+		bool RunsOnGpu() const noexcept { return Simulation == ParticleSimulation3D::Gpu && GetGpuSlotLimit() != 0; }
+		// Power of two; 0 = no GPU simulation on this device. Set by the renderer.
+		static uint32_t GetGpuSlotLimit() noexcept;
+		static void SetGpuSlotLimit(uint32_t slots) noexcept;
+
+		// For the renderer: updates it has not run yet, and the running indices that may still be alive.
+		std::span<const ParticleGpuStep> GetGpuSteps() const noexcept { return m_Gpu.Steps; }
+		void ClearGpuSteps() const noexcept { m_Gpu.Steps.clear(); }
+		uint32_t GetGpuFirst() const noexcept { return m_Gpu.Tail; }
+		uint32_t GetGpuSpan() const noexcept { return m_Gpu.Head - m_Gpu.Tail; }
+		// Identifies the pool; expires with the component.
+		const std::shared_ptr<uint32_t>& GetGpuToken() const noexcept { return m_Gpu.Token; }
 
 	private:
+		// Particles born together. Life times are spread evenly between the two bounds.
+		struct GpuCohort {
+			uint32_t Count = 0;
+			float Age = 0.0f;      // of the youngest
+			float Open = 0.0f;     // how long it has been collecting births
+			float LifeMin = 0.0f;
+			float LifeMax = 0.0f;
+			float Survival() const;
+		};
+		// A copied component starts with an empty pool: two systems must not write the same one.
+		struct GpuSimulation {
+			GpuSimulation() = default;
+			GpuSimulation(const GpuSimulation&) {}
+			GpuSimulation& operator=(const GpuSimulation& other) { if (this != &other) *this = GpuSimulation{}; return *this; }
+			GpuSimulation(GpuSimulation&&) noexcept = default;
+			GpuSimulation& operator=(GpuSimulation&&) noexcept = default;
+
+			std::shared_ptr<uint32_t> Token;
+			mutable std::vector<ParticleGpuStep> Steps;
+			std::vector<GpuCohort> Cohorts;
+			uint32_t Head = 0;
+			uint32_t Tail = 0;
+			bool Active = false;
+		};
+		size_t EstimateGpuAlive() const noexcept;
+		void EmitGpu(size_t count, uint32_t maxParticles);
+		void SimulateGpu(float deltaTime, const Vec3& gravity, float damping);
+		void RetireGpu(uint32_t maxParticles);
+		void SyncSimulationMode();
+
 		void EmitInternal(size_t count, ParticleQualityLevel quality);
 		void ResetSimulation();
 
 		std::vector<Particle> m_Particles;
 		std::vector<Burst> m_Bursts;
+		GpuSimulation m_Gpu;
 		glm::mat4 m_EmitterWorld{ 1.0f };
 		float m_EmitAccumulator = 0.0f;
 		bool m_IsEmitting = false;

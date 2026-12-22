@@ -448,6 +448,157 @@ TEST_CASE("Character controller 3D: collides only with layers in its collision-m
 	(void)solidWall;
 }
 
+namespace {
+	struct PairEvents {
+		int Enter = 0, Stay = 0, Exit = 0;
+	};
+
+	// Trigger and collision events between two entities since the last call.
+	std::pair<PairEvents, PairEvents> TakeEvents(PhysicsWorld3D& world, Entity a, Entity b) {
+		std::pair<PairEvents, PairEvents> result;
+		world.DispatchContacts([&](const Collision3D& hit, CollisionPhase3D phase) {
+			const EntityHandle first = a.GetHandle(), second = b.GetHandle();
+			if (!((hit.EntityA == first && hit.EntityB == second) || (hit.EntityA == second && hit.EntityB == first))) return;
+			PairEvents& events = hit.IsTrigger ? result.first : result.second;
+			++(phase == CollisionPhase3D::Enter ? events.Enter : phase == CollisionPhase3D::Stay ? events.Stay : events.Exit);
+		});
+		return result;
+	}
+}
+
+TEST_CASE("Character controller 3D: a body makes it visible to queries, triggers and other controllers") {
+	auto scene = Scene::CreateDetachedScene("Character body");
+	Box(*scene, { 0, -0.5f, 0 }, { 40, 1, 40 });
+	Entity player = Character(*scene, Vec3(0.0f));
+	Entity head = Box(*scene, { 0, 1.6f, 0 }, Vec3(0.4f));
+	head.GetComponent<BoxCollider3DComponent>().IsTrigger = true;
+	head.SetParent(player);
+	Entity zone = Box(*scene, { 3, 1, 0 }, { 1, 2, 2 });
+	zone.GetComponent<BoxCollider3DComponent>().IsTrigger = true;
+	PhysicsWorld3D world;
+	Steps(*scene, world, 10);
+
+	RaycastHit3D hit;
+	CHECK_FALSE(world.Raycast({ 0, 1, 5 }, { 0, 0, -1 }, 10.0f, hit));
+
+	Controller(player).HasBody = true;
+	Steps(*scene, world, 2);
+	REQUIRE(world.Raycast({ 0, 1, 5 }, { 0, 0, -1 }, 10.0f, hit));
+	CHECK(hit.Entity == player.GetHandle());
+	CHECK(hit.Distance == doctest::Approx(4.6f).epsilon(0.01));
+	PhysicsQueryFilter3D ignore;
+	ignore.IgnoreEntity = player.GetHandle();
+	CHECK_FALSE(world.Raycast({ 0, 1, 5 }, { 0, 0, -1 }, 10.0f, hit, ignore));
+	const size_t bodies = world.GetBodyCount();
+	CHECK(bodies == 3);
+
+	// Its own hit zone never reports it; a trigger in the way reports entering and leaving.
+	CHECK(TakeEvents(world, player, head).first.Enter == 0);
+	Controller(player).MoveVelocity = { 4, 0, 0 };
+	Steps(*scene, world, 40);
+	auto [trigger, collision] = TakeEvents(world, player, zone);
+	CHECK(trigger.Enter == 1);
+	CHECK(trigger.Stay > 5);
+	CHECK(trigger.Exit == 0);
+	CHECK(collision.Enter == 0);
+	Steps(*scene, world, 30);
+	CHECK(TakeEvents(world, player, zone).first.Exit == 1);
+
+	// Two bodies block each other, without one there is nothing to walk into.
+	Controller(player).MoveVelocity = Vec3(0.0f);
+	player.GetComponent<Transform3DComponent>().Position = { -10, 0, 0 };
+	Entity other = Character(*scene, { -7, 0, 0 });
+	Controller(other).HasBody = true;
+	Steps(*scene, world, 5);
+	Controller(player).MoveVelocity = { 3, 0, 0 };
+	Steps(*scene, world, 100);
+	CHECK(Feet(player).x < -7.0f - 0.79f);
+	CHECK(Feet(player).x > -7.0f - 0.9f);
+	CHECK(Feet(other).x == doctest::Approx(-7.0f));
+	Controller(other).HasBody = false;
+	Steps(*scene, world, 50);
+	CHECK(Feet(player).x > -6.0f);
+
+	// Disabling it inside a trigger ends the overlap and removes the body.
+	Controller(player).MoveVelocity = Vec3(0.0f);
+	player.GetComponent<Transform3DComponent>().Position = { 3, 0, 0 };
+	Steps(*scene, world, 3);
+	CHECK(TakeEvents(world, player, zone).first.Enter == 1);
+	player.SetEnabled(false);
+	FixedStep(*scene, world);
+	CHECK_FALSE(world.Raycast({ 3, 1, 5 }, { 0, 0, -1 }, 10.0f, hit));
+}
+
+TEST_CASE("Character controller 3D: push strength decides whether dynamic bodies move, and bodies land on it") {
+	auto scene = Scene::CreateDetachedScene("Character pushing");
+	Box(*scene, { 0, -0.5f, 0 }, { 40, 1, 40 });
+	const auto crate = [&](const Vec3& position) {
+		Entity entity = Box(*scene, position, Vec3(1.0f));
+		entity.AddComponent<Rigidbody3DComponent>().Mass = 10.0f;
+		return entity;
+	};
+	Entity weak = Character(*scene, { 0, 0, -5 }), strong = Character(*scene, { 0, 0, 5 }), still = Character(*scene, { -8, 0, 0 });
+	Entity blocked = crate({ 2, 0.5f, -5 }), pushed = crate({ 2, 0.5f, 5 }), falling = crate({ -8, 4, 0 });
+	Controller(weak).HasBody = Controller(strong).HasBody = Controller(still).HasBody = true;
+	Controller(strong).PushStrength = 200.0f;
+	PhysicsWorld3D world;
+	Steps(*scene, world, 25);
+	Controller(weak).MoveVelocity = Controller(strong).MoveVelocity = { 2, 0, 0 };
+	Steps(*scene, world, 100);
+	CHECK(Feet(blocked).x == doctest::Approx(2.0f).epsilon(0.01));
+	CHECK(Feet(weak).x < 1.11f);
+	CHECK(Feet(pushed).x > 3.0f);
+	CHECK(Feet(strong).x > 2.0f);
+	// A crate dropped on a controller hits it instead of the floor below.
+	CHECK(TakeEvents(world, still, falling).second.Enter >= 1);
+	CHECK(Feet(still).x == doctest::Approx(-8.0f).epsilon(0.01));
+}
+
+TEST_CASE("Rigidbody 3D: trigger colliders beside solid ones report separately and follow the body") {
+	auto scene = Scene::CreateDetachedScene("Mixed colliders");
+	Entity floor = Box(*scene, { 0, -0.5f, 0 }, { 40, 1, 40 });
+	Entity body = Box(*scene, { 0, 3, 0 }, Vec3(1.0f));
+	body.AddComponent<Rigidbody3DComponent>();
+	// A wide sensor around the solid box.
+	auto& sense = body.AddComponent<SphereCollider3DComponent>();
+	sense.Radius = 2.0f;
+	sense.IsTrigger = true;
+	Entity marker = Box(*scene, { 1.5f, 0.5f, 0 }, Vec3(0.5f));
+	PhysicsWorld3D world;
+	Steps(*scene, world, 100);
+	auto floorEvents = std::pair<PairEvents, PairEvents>{};
+	int markerTriggers = 0, markerCollisions = 0;
+	world.DispatchContacts([&](const Collision3D& hit, CollisionPhase3D phase) {
+		if (phase != CollisionPhase3D::Enter) return;
+		const auto touches = [&](Entity e) { return hit.EntityA == e.GetHandle() || hit.EntityB == e.GetHandle(); };
+		CHECK(hit.EntityA != hit.EntityB);
+		if (touches(floor)) ++(hit.IsTrigger ? floorEvents.first : floorEvents.second).Enter;
+		if (touches(marker)) ++(hit.IsTrigger ? markerTriggers : markerCollisions);
+	});
+	CHECK(floorEvents.first.Enter == 1);
+	CHECK(floorEvents.second.Enter == 1);
+	CHECK(markerTriggers == 1);
+	CHECK(markerCollisions == 0);
+	// The sensor did not hold the body up.
+	CHECK(Feet(body).y == doctest::Approx(0.5f).epsilon(0.05));
+
+	// The sensor sits on the moved body: a ray above the box sees it only with triggers included.
+	RaycastHit3D hit;
+	CHECK_FALSE(world.Raycast({ 0, 1.8f, 10 }, { 0, 0, -1 }, 20.0f, hit, ~uint64_t(0), false));
+	REQUIRE(world.Raycast({ 0, 1.8f, 10 }, { 0, 0, -1 }, 20.0f, hit, ~uint64_t(0), true));
+	CHECK(hit.Entity == body.GetHandle());
+
+	body.GetComponent<Transform3DComponent>().Position = { -10, 0.5f, 0 };
+	Steps(*scene, world, 5);
+	int exits = 0;
+	world.DispatchContacts([&](const Collision3D& event, CollisionPhase3D phase) {
+		if (phase == CollisionPhase3D::Exit && event.IsTrigger && (event.EntityA == marker.GetHandle() || event.EntityB == marker.GetHandle())) ++exits;
+	});
+	CHECK(exits == 1);
+	CHECK_FALSE(world.Raycast({ 0, 1.8f, 10 }, { 0, 0, -1 }, 20.0f, hit, ~uint64_t(0), true));
+	CHECK(world.Raycast({ -10, 1.8f, 10 }, { 0, 0, -1 }, 20.0f, hit, ~uint64_t(0), true));
+}
+
 TEST_CASE("Character controller 3D: registers with serialization and copies settings to clones") {
 	ComponentRegistry registry;
 	RegisterBuiltInComponents(registry);
@@ -466,6 +617,8 @@ TEST_CASE("Character controller 3D: registers with serialization and copies sett
 	c.SkinWidth = 0.05f;
 	c.GravityScale = 2.0f;
 	c.Interpolate = false;
+	c.HasBody = true;
+	c.PushStrength = 120.0f;
 	c.MoveVelocity = { 1, 0, 0 };
 	c.IsGrounded = true;
 	const Json::Value json = info->serialize(entity);
@@ -482,6 +635,8 @@ TEST_CASE("Character controller 3D: registers with serialization and copies sett
 	CHECK(restored.SkinWidth == doctest::Approx(0.05f));
 	CHECK(restored.GravityScale == doctest::Approx(2.0f));
 	CHECK_FALSE(restored.Interpolate);
+	CHECK(restored.HasBody);
+	CHECK(restored.PushStrength == doctest::Approx(120.0f));
 	CHECK_FALSE(restored.IsGrounded);
 
 	// Missing keys fall back to type defaults (Reset Component).

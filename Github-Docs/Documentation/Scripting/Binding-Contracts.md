@@ -7,8 +7,8 @@ The Physics3D query additions use layout version 56; they append slots and retai
 all earlier slot indices. Layout version 68 appends `Physics3D_Cast` and
 `Physics3D_Overlap` (shape casts, multi-hit and overlap queries); casts write the
 40-byte `PackedHit3D` record that mirrors C# `RaycastHit3D` directly into the
-caller's span. Restart the editor after rebuilding the engine and
-ScriptCore together. Native-script ABI 8 includes the per-attachment Bolt state in ScriptInstance. Rebuild existing native script libraries against the matching engine headers.
+caller's span. Layout version 86 appends `MaterialInstance_Set`, `_Get` and `_Reset` (shader values per renderer; the name is passed as an FNV-1a 64 hash). Restart the editor after rebuilding the engine and
+ScriptCore together. Native-script ABI 8 includes the per-attachment Bolt state in ScriptInstance; ABI 11 adds the reload-state methods of NativeScript. Rebuild existing native script libraries against the matching engine headers.
 
 The bounded pilot area is the 18 Physics3D slots in
 `scripts/ci/contracts/physics3d-bindings.json`. Each declaration records its absolute

@@ -741,6 +741,12 @@ namespace Funke {
 					identity.Version = project->BuildVersion;
 					identity.Identifier = project->GetApplicationIdentifier();
 				}
+				// Driver start-up and window creation take about equally long and don't need each other.
+				RenderApi::BeginDeviceCreation();
+				struct EndDeviceCreationOnFailure {
+					int Exceptions = std::uncaught_exceptions();
+					~EndDeviceCreationOnFailure() { if (std::uncaught_exceptions() > Exceptions) RenderApi::Shutdown(); }
+				} endDeviceCreation;
 				Window::Initialize(identity);
 				// No display (headless / detached RDP session) leaves SDL video uninitialized; creating a window would fail.
 				if (!Window::IsInitialized()) {

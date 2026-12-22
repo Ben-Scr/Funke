@@ -35,7 +35,7 @@ funke package add Funke.Physics3D   # Jolt; also enables Funke.3D
 | Zone that only reports overlap (pickup, checkpoint, kill zone) | collider `sensor: true` | collider `isTrigger: true` |
 | Collision group / filter | `PhysicsLayer` + matrix; 2D also `collisionMask`, `groupIndex` | `PhysicsLayer` on the body owner + matrix |
 
-Character controller vs Rigidbody3D: the controller walks, climbs steps and slopes, rides kinematic platforms and is steered with `Move`/`Jump`, but it never pushes dynamic bodies, is invisible to raycasts, triggers and other controllers (Physics-3D.md, "Not solved"). Anything that should roll, tumble or be knocked over is a Rigidbody3D.
+Character controller vs Rigidbody3D: the controller walks, climbs steps and slopes, rides kinematic platforms and is steered with `Move`/`Jump`, and by default is invisible to raycasts, triggers and other controllers and cannot push dynamic bodies. `hasBody: true` gives it a solid capsule for all of those (its own raycasts must then ignore its entity), `pushStrength` (newtons, 200 moves a 10 kg crate) lets it push. Anything that should roll, tumble or be knocked over is a Rigidbody3D.
 
 ## Composition
 
@@ -99,9 +99,9 @@ All 3D colliders: `center` {x,y,z}, `isTrigger`, `friction` (0.5), `bounciness` 
 | CapsuleCollider3D | `radius`, `height` (end to end), `direction` 0 X / 1 Y / 2 Z | 0.5, 2, 1 |
 | MeshCollider3D | `useMeshRenderer`, `mesh` (primitive), `customMesh` (mesh GUID), `convex` | true, 0 Cube, 0, false |
 
-A non-convex mesh on a dynamic body falls back to its convex hull with a warning. A body is a trigger only when **all** its colliders are; friction is averaged over the body's colliders, bounciness takes the highest. 3D has no contact-events flag: `OnCollision*3D` and `OnTrigger*3D` always fire on the body entity's scripts (verified).
+A non-convex mesh on a dynamic body falls back to its convex hull with a warning. Trigger colliders beside solid ones report overlaps separately and follow the body; with only triggers the whole body is one. Friction is averaged over the body's colliders, bounciness takes the highest. 3D has no contact-events flag: `OnCollision*3D` and `OnTrigger*3D` always fire on the body entity's scripts (verified).
 
-`CharacterController3D`: `radius` 0.4, `height` 1.8, `center` (0, 0.9, 0) (origin at the feet), `maxSlope` 45°, `stepHeight` 0.3, `skinWidth` 0.02, `gravityScale` 1, `interpolate` true. Sizes ignore the entity's scale. It cannot share an entity with a Rigidbody3D or a collider; put the model under a `Visual` child and hit boxes on further children.
+`CharacterController3D`: `radius` 0.4, `height` 1.8, `center` (0, 0.9, 0) (origin at the feet), `maxSlope` 45°, `stepHeight` 0.3, `skinWidth` 0.02, `gravityScale` 1, `interpolate` true, `hasBody` false, `pushStrength` 0. Sizes ignore the entity's scale. It cannot share an entity with a Rigidbody3D or a collider; put the model under a `Visual` child. Hit zones and sensors are further children, each a trigger collider with a kinematic Rigidbody3D (Physics-3D.md, "A figure with body, hit zones and sensors").
 
 ## Compound bodies
 

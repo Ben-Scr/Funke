@@ -1,0 +1,1 @@
+- Loading a scene decodes the textures of its materials and sky in parallel instead of one by one when they are first drawn.

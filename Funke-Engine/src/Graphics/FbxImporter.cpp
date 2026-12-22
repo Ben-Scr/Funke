@@ -40,6 +40,52 @@ namespace Funke {
 			std::unordered_map<uint32_t, int32_t> Images{};
 			size_t Samples = 0;
 			bool Rigged = false;
+			bool MorphsDropped = false;
+			// Blend channel element -> its targets (one per node that instances the mesh).
+			std::unordered_map<uint32_t, std::vector<uint32_t>> Morphs{};
+
+			// The model still loads and draws its base shape; the reason lands in the log.
+			void DropMorphs(const char* reason) {
+				FNK_CORE_ERROR_TAG("Mesh", "FBX blend shapes are left out: {}", reason);
+				MorphsDropped = true;
+				Morphs.clear();
+				Skin->MorphTargets.clear();
+				Skin->MorphDeltas.clear();
+				Skin->VertexMorphs.clear();
+			}
+
+			// vertices maps this mesh's corners to bind vertices, which start at first.
+			void BlendShapes(const ufbx_node& node, const std::vector<uint32_t>& vertices, uint32_t first) {
+				const ufbx_mesh& mesh = *node.mesh;
+				std::vector<VertexMorphDelta> deltas;
+				for (const auto* deformer : mesh.blend_deformers) {
+					for (const auto* channel : deformer->channels) {
+						const auto* shape = channel->target_shape;
+						if (MorphsDropped || !shape) continue;
+						if (Skin->MorphTargets.size() >= k_MaxMorphTargets) return DropMorphs("too many targets");
+						if (channel->keyframes.count > 1)
+							FNK_CORE_WARN_TAG("Mesh", "FBX blend channel '{}' has in-between shapes; only its final shape is used", Name(channel->name));
+						const auto target = uint32_t(Skin->MorphTargets.size());
+						std::string name = Name(channel->name);
+						if (name.empty()) name = Name(shape->name);
+						if (name.empty()) name = "Morph " + std::to_string(target);
+						const float weight = float(channel->weight);
+						Skin->MorphTargets.push_back({ std::move(name), node.typed_id, std::isfinite(weight) ? weight : 0.f });
+						Morphs[channel->element_id].push_back(target);
+						for (size_t corner = 0; corner < vertices.size(); ++corner) {
+							if (vertices[corner] == UINT32_MAX) continue;
+							const uint32_t offset = ufbx_get_blend_shape_offset_index(shape, mesh.vertex_indices[corner]);
+							if (offset >= shape->num_offsets) continue;
+							const auto p = Vector(shape->position_offsets[offset]);
+							const auto n = offset < shape->normal_offsets.count ? Vector(shape->normal_offsets[offset]) : glm::vec3(0.f);
+							if (p == glm::vec3(0.f) && n == glm::vec3(0.f)) continue;
+							if (Skin->MorphDeltas.size() + deltas.size() >= k_MaxMorphDeltas) return DropMorphs("too many changed vertices");
+							deltas.push_back({ vertices[corner], { target, { p.x, p.y, p.z }, { n.x, n.y, n.z }, {} } });
+						}
+					}
+				}
+				SkeletalAnimation::AppendMorphDeltas(*Skin, first, uint32_t(Skin->BindVertices.size()) - first, deltas);
+			}
 
 			int32_t Texture(const ufbx_material_map& map) {
 				const auto* file = map.texture;
@@ -120,6 +166,7 @@ namespace Funke {
 
 				// FBX polygon corners can have their own normals and UVs, even at the same control point.
 				std::vector<uint32_t> vertices(mesh.num_indices, UINT32_MAX);
+				const auto first = uint32_t(Skin->BindVertices.size());
 				auto vertex = [&](uint32_t corner) {
 					auto& index = vertices[corner];
 					if (index != UINT32_MAX) return index;
@@ -167,6 +214,7 @@ namespace Funke {
 						for (int k = 0; k < 3; ++k) Asset.Data.Indices.push_back(vertex(corners[t + k]));
 					}
 				}
+				BlendShapes(node, vertices, first);
 				return true;
 			}
 
@@ -206,7 +254,28 @@ namespace Funke {
 						return glm::vec4(float(q.x), float(q.y), float(q.z), float(q.w));
 					});
 				}
-				if (!clip.Channels.empty()) Skin->Clips.push_back(std::move(clip));
+				for (const auto& element : bake->elements) {
+					const auto targets = Morphs.find(element.element_id);
+					if (targets == Morphs.end()) continue;
+					for (const auto& prop : element.props) {
+						if (Name(prop.name) != UFBX_DeformPercent || !prop.keys.count) continue;
+						MorphChannel track;
+						track.TargetCount = 1;
+						for (const auto& key : prop.keys) {
+							const float t = float(key.time), weight = float(key.value.x) / 100.f;
+							if (!track.Times.empty() && t <= track.Times.back()) { track.Values.back() = weight; continue; }
+							track.Times.push_back(t);
+							track.Values.push_back(weight);
+						}
+						Samples += track.Times.size() * targets->second.size();
+						if (Samples > k_MaxSamples) return false;
+						for (const uint32_t target : targets->second) {
+							track.FirstTarget = target;
+							clip.MorphChannels.push_back(track);
+						}
+					}
+				}
+				if (!clip.Channels.empty() || !clip.MorphChannels.empty()) Skin->Clips.push_back(std::move(clip));
 				return true;
 			}
 		};
@@ -259,7 +328,7 @@ namespace Funke {
 			for (float value : vertex.Normal) if (!std::isfinite(value)) return fail("non-finite FBX normal");
 			for (float value : vertex.UV) if (!std::isfinite(value)) return fail("non-finite FBX texture coordinate");
 		}
-		if (importer.Rigged || !skin.Clips.empty()) {
+		if (importer.Rigged || !skin.Clips.empty() || !skin.MorphTargets.empty()) {
 			SkeletalAnimation::ComputeJointBounds(skin);
 			asset.Skin = std::move(importer.Skin);
 		}

@@ -161,6 +161,31 @@ fn fs_surface(in: VertexOutput) -> FnkSurfaceOutput {
 	return fnk_surfaceOutput(spriteColor(in), in.surface, true);
 }
 
+// Scene pass with surface targets and normals. A sprite with a normal map has it in the unused mask slot
+// (maskSlice.x = 1, no mask rect). The map turns, flips and shears with the drawn image, so its axes come from how the
+// UVs run over the world.
+@fragment
+fn fs_surface_normals(in: VertexOutput) -> FnkSurfaceOutput {
+	let uvX = dpdx(in.uv);
+	let uvY = dpdy(in.uv);
+	let worldX = dpdx(in.world);
+	let worldY = dpdy(in.world);
+	let color = spriteColor(in);
+	var out = fnk_surfaceOutput(color, in.surface, true);
+	let det = uvX.x * uvY.y - uvX.y * uvY.x;
+	if (in.maskRect.z == 0.0 && in.maskSlice.x == 1u && det != 0.0) {
+		let map = textureSampleGrad(t_mask, s_mask, in.uv, uvX, uvY).xy * 2.0 - 1.0;
+		// 128 of 255 is the closest a map can store to flat.
+		let slope = select(map, vec2<f32>(0.0), abs(map) < vec2<f32>(0.0040));
+		let right = (worldX * uvY.y - worldY * uvX.y) * sign(det);
+		// v runs down, green points up.
+		let up = (worldX * uvY.x - worldY * uvX.x) * sign(det);
+		let n = right / max(length(right), 1e-12) * slope.x + up / max(length(up), 1e-12) * slope.y;
+		out.normal = vec4<f32>(n / max(length(n), 1.0), 0.0, color.a);
+	}
+	return out;
+}
+
 // Wireframe-debug fragment entry point. Used by the Wireframe sprite
 // pipeline (LineList topology, blending disabled) â€” outputs solid opaque
 // black regardless of texture or instance colour so quad-edge lines render

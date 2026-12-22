@@ -136,16 +136,18 @@ namespace Funke {
 		std::unique_ptr<CustomSpriteDrawer> g_CustomSprites;
 
 		// Emission starts empty and groups start as every group, so the background stays a default surface.
-		bool ClearSurfaceTargets(const Framebuffer& emission, const Framebuffer& groups) {
+		bool ClearSurfaceTargets(const Framebuffer& emission, const Framebuffer& groups, const Framebuffer* normals) {
 			const auto emissionTarget = WebGPUBackend::LookupFramebufferByFboId(emission.GetBackendId());
 			const auto groupTarget = WebGPUBackend::LookupFramebufferByFboId(groups.GetBackendId());
 			wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
 			if (!emissionTarget.Valid || !groupTarget.Valid || !encoder) return false;
-			wgpu::RenderPassColorAttachment attachments[2]{};
+			wgpu::RenderPassColorAttachment attachments[3]{};
 			attachments[0].view = emissionTarget.ColorView;
 			attachments[0].clearValue = { 0.0, 0.0, 0.0, 0.0 };
 			attachments[1].view = groupTarget.ColorView;
 			attachments[1].clearValue = { 1.0, 1.0, 0.0, 0.0 };
+			if (normals) attachments[2].view = WebGPUBackend::LookupFramebufferByFboId(normals->GetBackendId()).ColorView;
+			if (normals && !attachments[2].view) return false;
 			for (auto& attachment : attachments) {
 				attachment.loadOp = wgpu::LoadOp::Clear;
 				attachment.storeOp = wgpu::StoreOp::Store;
@@ -153,7 +155,7 @@ namespace Funke {
 			}
 			wgpu::RenderPassDescriptor passDesc{};
 			passDesc.label = "renderer2d-surface-clear";
-			passDesc.colorAttachmentCount = 2;
+			passDesc.colorAttachmentCount = normals ? 3 : 2;
 			passDesc.colorAttachments = attachments;
 			encoder.BeginRenderPass(&passDesc).End();
 			return true;
@@ -354,6 +356,7 @@ namespace Funke {
 		m_SceneTargets.Clear();
 		m_SurfaceEmissionTargets.Clear();
 		m_SurfaceGroupTargets.Clear();
+		m_SurfaceNormalTargets.Clear();
 		m_PostProcessTargets.Clear();
 		m_AntiAliasTargets.Clear();
 		m_PostProcessor.Shutdown();
@@ -547,6 +550,8 @@ namespace Funke {
 		}
 		bool wantsSurface = std::any_of(sceneEffects.begin(), sceneEffects.end(),
 			[&](const SceneEffect& effect) { return effect.WantsSurface && effect.WantsSurface(scenes); });
+		const bool wantsNormals = std::any_of(sceneEffects.begin(), sceneEffects.end(),
+			[&](const SceneEffect& effect) { return effect.WantsNormals && effect.WantsNormals(scenes); });
 		bool usePostProcess = hasEnabledEffect || aspectLocked || scaled || antiAlias || !sceneEffects.empty();
 
 		Framebuffer* sceneFbo = nullptr;
@@ -558,18 +563,22 @@ namespace Funke {
 		}
 		const Framebuffer* surfaceEmission = nullptr;
 		const Framebuffer* surfaceGroups = nullptr;
-		if (usePostProcess && wantsSurface) {
+		const Framebuffer* surfaceNormals = nullptr;
+		if (usePostProcess && (wantsSurface || wantsNormals)) {
 			surfaceEmission = m_SurfaceEmissionTargets.Acquire({ fboWidth, fboHeight, SceneSurface2D::k_EmissionFormat });
 			surfaceGroups = m_SurfaceGroupTargets.Acquire({ fboWidth, fboHeight, SceneSurface2D::k_GroupsFormat });
-			if (!surfaceEmission || !surfaceGroups || !ClearSurfaceTargets(*surfaceEmission, *surfaceGroups)) {
-				surfaceEmission = surfaceGroups = nullptr;
+			if (wantsNormals) surfaceNormals = m_SurfaceNormalTargets.Acquire({ fboWidth, fboHeight, SceneSurface2D::k_NormalFormat });
+			if (!surfaceEmission || !surfaceGroups || !ClearSurfaceTargets(*surfaceEmission, *surfaceGroups, surfaceNormals)) {
+				surfaceEmission = surfaceGroups = surfaceNormals = nullptr;
 			}
 		}
-		const bool surface = surfaceEmission != nullptr;
-		wgpu::TextureView surfaceViews[2];
-		if (surface) {
+		const auto surface = !surfaceEmission ? SceneSurface2D::Targets::None
+			: surfaceNormals ? SceneSurface2D::Targets::TagsAndNormals : SceneSurface2D::Targets::Tags;
+		wgpu::TextureView surfaceViews[3];
+		if (surfaceEmission) {
 			surfaceViews[0] = WebGPUBackend::LookupFramebufferByFboId(surfaceEmission->GetBackendId()).ColorView;
 			surfaceViews[1] = WebGPUBackend::LookupFramebufferByFboId(surfaceGroups->GetBackendId()).ColorView;
+			if (surfaceNormals) surfaceViews[2] = WebGPUBackend::LookupFramebufferByFboId(surfaceNormals->GetBackendId()).ColorView;
 		}
 
 		// Composing over 3D with nothing to draw: an empty intermediate would only add a blit.
@@ -621,7 +630,7 @@ namespace Funke {
 				? WebGPUSpriteResources::SpritePipelineMode::Wireframe
 				: WebGPUSpriteResources::SpritePipelineMode::Filled;
 			// Wireframe never runs scene effects, so it never draws a surface pass.
-			const bool surfacePass = surface && !wireframePass;
+			const auto surfacePass = wireframePass ? SceneSurface2D::Targets::None : surface;
 			wgpu::RenderPipeline pipeline = WebGPUSpriteResources::GetSpritePipeline(
 				target.ColorFormat, target.HasDepth, pipelineMode, false, 1, surfacePass);
 			if (!pipeline) {
@@ -665,7 +674,7 @@ namespace Funke {
 					for (size_t k = lo; k < hi; ++k) {
 						const Instance44& instance = *drawList[k];
 						WebGPUSpriteResources::EncodeInstance44(instance, gpu[k]);
-						const TextureHandle mask = instance.HasTextureMask ? instance.MaskTextureHandle : TextureHandle{};
+						const TextureHandle mask = instance.HasTextureMask || instance.HasNormalMap ? instance.MaskTextureHandle : TextureHandle{};
 						batchKeys[k] = { uint32_t(instance.TextureHandle.index) | uint32_t(instance.TextureHandle.generation) << 16,
 							uint32_t(mask.index) | uint32_t(mask.generation) << 16, instance.Material, instance.Mesh2DDraw, 0 };
 					}
@@ -734,10 +743,11 @@ namespace Funke {
 
 			wgpu::RenderPassDescriptor passDesc{};
 			passDesc.label                  = "renderer2d-sprites";
-			wgpu::RenderPassColorAttachment colorAtts[3] = { colorAtt, colorAtt, colorAtt };
+			wgpu::RenderPassColorAttachment colorAtts[SceneSurface2D::k_MaxColorTargets] = { colorAtt, colorAtt, colorAtt, colorAtt };
 			colorAtts[1].view = surfaceViews[0];
 			colorAtts[2].view = surfaceViews[1];
-			passDesc.colorAttachmentCount   = surfacePass ? 3 : 1;
+			colorAtts[3].view = surfaceViews[2];
+			passDesc.colorAttachmentCount   = SceneSurface2D::ColorTargetCount(surfacePass);
 			passDesc.colorAttachments       = colorAtts;
 			passDesc.depthStencilAttachment = target.HasDepth ? &depthAtt : nullptr;
 
@@ -777,7 +787,7 @@ namespace Funke {
 				return TextureManager::IsValid(h) ? h : defaultTexture;
 			};
 			auto resolveMaskHandle = [&](const Instance44& inst) {
-				return inst.HasTextureMask && TextureManager::IsValid(inst.MaskTextureHandle)
+				return (inst.HasTextureMask || inst.HasNormalMap) && TextureManager::IsValid(inst.MaskTextureHandle)
 					? inst.MaskTextureHandle
 					: defaultTexture;
 			};
@@ -837,7 +847,7 @@ namespace Funke {
 						const TextureHandle h = resolveHandle(next.TextureHandle);
 						if (h.index != runHandle.index || h.generation != runHandle.generation) break;
 					}
-					if (next.HasTextureMask || first.HasTextureMask) {
+					if (next.HasTextureMask || first.HasTextureMask || next.HasNormalMap || first.HasNormalMap) {
 						const TextureHandle m = resolveMaskHandle(next);
 						if (m.index != runMaskHandle.index || m.generation != runMaskHandle.generation) break;
 					}
@@ -962,7 +972,7 @@ namespace Funke {
 			}
 			if (draw.HasText) {
 				FUNKE_PROFILE_SCOPE("Renderer2D.WorldText");
-				m_TextRenderer->RenderScene(*draw.Value, vp, viewportAABB, surfaceEmission, surfaceGroups);
+				m_TextRenderer->RenderScene(*draw.Value, vp, viewportAABB, surfaceEmission, surfaceGroups, surfaceNormals);
 			}
 		}
 
@@ -988,7 +998,7 @@ namespace Funke {
 			const Framebuffer* sceneSource = sceneFbo;
 			for (const auto& effect : sceneEffects) {
 				const Framebuffer* result = effect.RenderInput
-					? effect.RenderInput(scenes, vp, viewportAABB, SceneEffectInput{ *sceneSource, surfaceEmission, surfaceGroups })
+					? effect.RenderInput(scenes, vp, viewportAABB, SceneEffectInput{ *sceneSource, surfaceEmission, surfaceGroups, surfaceNormals })
 					: effect.Render(scenes, vp, viewportAABB, *sceneSource);
 				if (result && result->IsValid() && result->GetWidth() == fboWidth && result->GetHeight() == fboHeight) {
 					sceneSource = result;

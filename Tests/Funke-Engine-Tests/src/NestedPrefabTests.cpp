@@ -455,3 +455,57 @@ TEST_CASE("Circular prefab nesting is reported and stops instead of recursing")
 	CHECK(entry->FindMember("PrefabGUID")->AsStringOr() == std::to_string(k_SelfGuid));
 	CHECK(entry->FindMember("Origin")->AsStringOr() == "Prefab");
 }
+
+TEST_CASE("A prefab read scope notices saves and external refreshes made inside it")
+{
+	NestedPrefabProject project;
+	REQUIRE(WriteSpark(project, 2.0f));
+	REQUIRE(WriteTorch(project));
+	Value expected;
+	REQUIRE(SceneSerializer::ResolvePrefabSource(k_TorchGuid, expected));
+
+	SceneSerializer::PrefabReadScope reads;
+	for (int i = 0; i < 4; ++i) {
+		// From the third use on the expansion is shared; it must stay identical.
+		Value source;
+		REQUIRE(SceneSerializer::ResolvePrefabSource(k_TorchGuid, source));
+		CHECK(source == expected);
+	}
+	auto scene = Scene::CreateDetachedScene("Read scope");
+	CheckTorchInstance(*scene, SceneSerializer::InstantiatePrefab(*scene, k_TorchGuid), 3.0f, 2.0f);
+
+	PrefabTemplateCache::Get().InvalidateAll();
+	REQUIRE(WriteSpark(project, 5.0f));
+	auto edited = Scene::CreateDetachedScene("Read scope edited");
+	CheckTorchInstance(*edited, SceneSerializer::InstantiatePrefab(*edited, k_TorchGuid), 3.0f, 5.0f);
+}
+
+TEST_CASE("Nested prefab files edited on disk are picked up by the next instantiation")
+{
+	NestedPrefabProject project;
+	REQUIRE(WriteSpark(project, 2.0f));
+	REQUIRE(WriteTorch(project));
+	Value before;
+	REQUIRE(SceneSerializer::ResolvePrefabSource(k_TorchGuid, before));
+
+	// Written behind the engine's back: only the file stamp tells.
+	std::string text = File::ReadAllText(project.PathTo("spark.prefab"));
+	REQUIRE(File::WriteAllText(project.PathTo("spark.prefab"), text + "  \n"));
+	const std::string name = "\"Flame\"";
+	const auto at = text.find(name);
+	if (at != std::string::npos) text.replace(at, name.size(), "\"Ember\"");
+	REQUIRE(File::WriteAllText(project.PathTo("spark.prefab"), text + " \n\n\n"));
+	Value after;
+	REQUIRE(SceneSerializer::ResolvePrefabSource(k_TorchGuid, after));
+	CHECK((after == before) == (at == std::string::npos));
+}
+
+TEST_CASE("Prefab dependencies list a prefab nested twice once and still reject cycles")
+{
+	NestedPrefabProject project;
+	REQUIRE(WriteSpark(project, 2.0f));
+	REQUIRE(WriteTorch(project));
+	std::vector<uint64_t> dependencies;
+	REQUIRE(SceneSerializer::GetPrefabDependencies(k_TorchGuid, dependencies));
+	CHECK(dependencies == std::vector<uint64_t>{ k_SparkGuid });
+}

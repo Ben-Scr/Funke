@@ -90,6 +90,7 @@ A material exists once per process. Every renderer, prefab instance and loaded s
 - Measured on one desktop GPU: 10,000 sprites with one shared material drew in 1 call; with 1,000 grouped material instances in 1,000 calls; with 1,000 interleaved instances in 10,000 calls and many times the CPU cost. Treat the ratio, not the absolute numbers, as the lesson.
 - Do not reorder transparent sprites just to group materials; the order decides the picture.
 - Images batch with images of the same material.
+- One value per object (health bar fill, hit flash, dissolve): declare `// @property instance float fill = 1` and call `image.InstanceValues.SetFloat("fill", 0.4f)`; also on `MeshRenderer` and `SkinnedMeshRenderer`. The material stays unchanged, nothing has to be restored, and objects still draw together. The values are runtime only: not saved, not in the Inspector, not copied by `Instantiate`. `Reset(name)` goes back to the material's value.
 
 ## First-use hitches
 
