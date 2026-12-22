@@ -277,6 +277,20 @@ TEST_CASE("SHA-256 of a file matches the in-memory digest") {
 	CHECK_FALSE(error.empty());
 }
 
+TEST_CASE("File hashing reports every byte and stops when asked") {
+	const auto file = std::filesystem::temp_directory_path() / "funke-hash-progress-test.bin";
+	const std::string content(200 * 1024 + 7, 'x');
+	std::ofstream(file, std::ios::binary) << content;
+	std::string hex, error;
+	size_t bytes = 0;
+	CHECK(Hash::Sha256OfFile(file, hex, error, [&](size_t chunk) { bytes += chunk; return true; }));
+	CHECK(bytes == content.size());
+	CHECK(hex == Hash::Sha256OfBytes(content.data(), content.size()));
+	CHECK_FALSE(Hash::Sha256OfFile(file, hex, error, [](size_t) { return false; }));
+	CHECK(error == "canceled");
+	std::filesystem::remove(file);
+}
+
 TEST_CASE("SDL scancodes map onto the stable KeyCode values") {
 	using SDLInputMapping::KeyCodeFromScancode;
 	CHECK(KeyCodeFromScancode(SDL_SCANCODE_A) == static_cast<int>(KeyCode::A));

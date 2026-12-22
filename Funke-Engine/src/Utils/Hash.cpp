@@ -189,11 +189,13 @@ namespace Funke::Hash {
 			return static_cast<size_t>(in.gcount());
 		};
 
+		size_t reported = 0;
 #ifdef BCRYPT_SHA256_ALG_HANDLE
 		if (NativeSha256 native; native) {
 			bool valid = true;
 			while (const size_t n = readChunk()) {
 				if (onChunk && !onChunk(n)) { outError = "canceled"; return false; }
+				reported += n;
 				if (!native.Update(buf.data(), n)) { valid = false; break; }
 			}
 			if (in.bad()) { outError = "read failed"; return false; }
@@ -208,7 +210,14 @@ namespace Funke::Hash {
 		}
 #endif
 		Sha256 hasher;
-		while (const size_t n = readChunk()) hasher.Update(buf.data(), n);
+		size_t read = 0;
+		while (const size_t n = readChunk()) {
+			read += n;
+			// Bytes the native provider already reported before failing count once.
+			const size_t fresh = read > reported ? std::min(n, read - reported) : 0;
+			if (onChunk && !onChunk(fresh)) { outError = "canceled"; return false; }
+			hasher.Update(buf.data(), n);
+		}
 		if (in.bad()) { outError = "read failed"; return false; }
 
 		outHexLower = ToHex(hasher.Finish());
