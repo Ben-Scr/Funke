@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 83;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 84;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1541,6 +1541,8 @@ namespace Funke {
 		int (*FileDrop_Get)(uint64_t serial, float* x, float* y, int* flags, char* outBuffer, int capacity);
 		float (*DirectionalLight_GetAngularSize)(uint64_t entityID);
 		void (*DirectionalLight_SetAngularSize)(uint64_t entityID, float degrees);
+		void (*Input_ConsumeKey)(int keyCode);
+		void (*Input_ConsumeGamepadButton)(int button, int gamepadIndex);
 
 	};
 

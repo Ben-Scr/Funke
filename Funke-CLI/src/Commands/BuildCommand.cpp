@@ -78,10 +78,12 @@ namespace Funke::Cli {
 		Note("Building " + project->Name + " (" + profileName + ", " + FunkeBuildProfile::PlatformToString(request.Platform)
 			+ ", " + configuration + ")");
 		int lastPercent = -1;
+		std::string lastStage;
 		const GameBuilder::Result result = GameBuilder::Build(std::move(request), [&](float progress, std::string_view stage) {
 			const int percent = static_cast<int>(progress * 100.0f);
-			if (percent == lastPercent && progress < 1.0f) return;
+			if (percent == lastPercent && stage == lastStage && progress < 1.0f) return;
 			lastPercent = percent;
+			lastStage = stage;
 			NoteProgress(progress, stage);
 		});
 

@@ -70,7 +70,25 @@ public class SettingsMenu : EntityScript
 - A simple click can also be bound without code in the scene data (`onClick` on the `Button`, calling a public method of a script). That is described in `funke-game-ui`.
 - `Interactable` makes any UI entity clickable and focusable; buttons and the other widgets already include that behaviour.
 - Disable a control with `Interactable.IsInteractable = false` on its entity, or hide it with `Entity.IsEnabled = false`.
-- Keyboard and gamepad navigation is built in for focusable widgets.
+- Keyboard and gamepad navigation is built in for focusable widgets. Enter, Space and gamepad A activate the focused one, **also when a script reads the same press**. Mark the press as used so that only the script reacts:
+
+```csharp
+using Funke;
+
+public class CarSelect : EntityScript
+{
+    public override void OnUpdate()
+    {
+        if (!Input.GetKeyDown(KeyCode.Enter) && !Input.GetGamepadButtonDown(GamepadButton.A)) return;
+        Input.ConsumeKey(KeyCode.Enter);                    // the focused button ignores this press
+        Input.ConsumeGamepadButton(GamepadButton.A);
+        Print("start race");
+    }
+}
+```
+
+- `Interactable.Focusable = false` keeps a control out of keyboard navigation altogether.
+- With the `Funke.UI.CSharp` package (`WidgetView`, `WidgetCanvas`): sizes are `Size.Fit` (content) and `Size.Fill`; a Segmented, Tabs or Dropdown `Change` has the chosen index in `e.Index`. For values that change every frame (bars, timers) keep a plain field that `Build` reads and patch it with `Canvas.SetValue` / `Canvas.SetText`; a `State<T>` would rebuild the tree each time.
 
 ## Images and layout
 

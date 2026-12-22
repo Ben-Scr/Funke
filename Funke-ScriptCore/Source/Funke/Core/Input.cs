@@ -158,6 +158,13 @@ public static class Input
     public static bool GetGamepadButtonUp(GamepadButton button, int gamepad = 0)
         => InternalCalls.Input_GetGamepadButtonUp((int)button, gamepad);
 
+    /// <summary>
+    /// Marks this frame's press of the button as used, like <see cref="ConsumeKey"/>. A D-pad direction no longer moves
+    /// the UI focus; stick movement cannot be consumed.
+    /// </summary>
+    public static void ConsumeGamepadButton(GamepadButton button, int gamepad = 0)
+        => InternalCalls.Input_ConsumeGamepadButton((int)button, gamepad);
+
     /// <summary>Raw axis value without deadzone: sticks in [-1, 1] (Y is down-positive), triggers in [-1, 1] (-1 = released).</summary>
     public static float GetGamepadAxis(GamepadAxis axis, int gamepad = 0)
         => InternalCalls.Input_GetGamepadAxis((int)axis, gamepad);
@@ -216,6 +223,12 @@ public static class Input
     /// Returns true only on the frame the key was first pressed.
     /// </summary>
     public static bool GetKeyDown(KeyCode key) => InternalCalls.Input_GetKeyDown((int)key);
+
+    /// <summary>
+    /// Marks this frame's press of the key as used: the UI ignores it, so Enter or Space does not also activate the
+    /// focused button. Scripts still read the key. Call it from OnUpdate, which runs before the UI.
+    /// </summary>
+    public static void ConsumeKey(KeyCode key) => InternalCalls.Input_ConsumeKey((int)key);
 
     /// <summary>
     /// Returns true only on the frame the key was released.

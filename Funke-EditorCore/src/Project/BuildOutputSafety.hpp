@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <initializer_list>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -79,6 +80,31 @@ namespace Funke::BuildOutputSafety {
 			return Succeeded() && other.Succeeded() && Entries == other.Entries;
 		}
 	};
+
+	// "a.png (changed), b.cs (added) and 3 more"; empty when nothing differs.
+	inline std::string DescribeDirectoryChanges(const DirectoryFingerprint& before, const DirectoryFingerprint& after,
+		size_t maxFiles = 5)
+	{
+		if (!before.Succeeded()) return before.Error;
+		if (!after.Succeeded()) return after.Error;
+		std::map<std::string_view, const DirectoryEntryFingerprint*> previous;
+		for (const DirectoryEntryFingerprint& entry : before.Entries) previous.emplace(entry.RelativePath, &entry);
+		std::vector<std::string> changes;
+		for (const DirectoryEntryFingerprint& entry : after.Entries) {
+			const auto found = previous.find(entry.RelativePath);
+			if (found == previous.end()) changes.push_back(entry.RelativePath + " (added)");
+			else {
+				if (!(*found->second == entry)) changes.push_back(entry.RelativePath + " (changed)");
+				previous.erase(found);
+			}
+		}
+		for (const auto& [path, entry] : previous) changes.push_back(std::string(path) + " (removed)");
+
+		std::string text;
+		for (size_t i = 0; i < changes.size() && i < maxFiles; ++i) text += (i ? ", " : "") + changes[i];
+		if (changes.size() > maxFiles) text += " and " + std::to_string(changes.size() - maxFiles) + " more";
+		return text;
+	}
 
 	inline std::filesystem::path NormalizePath(const std::filesystem::path& path,
 		std::error_code& error)

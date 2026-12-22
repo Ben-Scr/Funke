@@ -46,6 +46,7 @@ namespace Funke {
     void Input::Reset() {
         m_CurrentKeyStates.fill(false);
         m_CurrentMouseButtons.fill(false);
+        m_ConsumedKeys.fill(false);
         m_KeysPressedThisFrame.fill(false);
         m_KeysReleasedThisFrame.fill(false);
         m_MousePressedThisFrame.fill(false);
@@ -95,6 +96,16 @@ namespace Funke {
             || std::any_of(input->m_CurrentMouseButtons.begin(), input->m_CurrentMouseButtons.end(), [](bool pressed) { return pressed; });
     }
 
+    void Input::ConsumeKey(KeyCode keycode) {
+        Input* input = TryGetCurrent();
+        const int i = static_cast<int>(keycode);
+        if (input && i >= 0 && i < k_KeyCount) input->m_ConsumedKeys[i] = true;
+    }
+
+    bool Input::GetKeyDownForUI(KeyCode keycode) {
+        return GetKeyDown(keycode) && !TryGetCurrent()->m_ConsumedKeys[static_cast<int>(keycode)];
+    }
+
     bool Input::GetMouse(MouseButton keycode) {
         const Input* input = TryGetCurrent();
         if (!input) return false;
@@ -130,6 +141,20 @@ namespace Funke {
         if (!g.Connected) return false;
         const int b = static_cast<int>(button);
         return (b >= 0 && b < k_GamepadButtonCount) && g.CurrentButtons[b];
+    }
+
+    void Input::ConsumeGamepadButton(GamepadButton button, int gamepadIndex) {
+        Input* input = TryGetCurrent();
+        const int b = static_cast<int>(button);
+        if (!input || gamepadIndex < 0 || gamepadIndex >= k_MaxGamepads || b < 0 || b >= k_GamepadButtonCount) return;
+        input->m_Gamepads[gamepadIndex].ConsumedButtons[b] = true;
+    }
+
+    bool Input::IsGamepadButtonConsumed(GamepadButton button, int gamepadIndex) {
+        const Input* input = TryGetCurrent();
+        const int b = static_cast<int>(button);
+        if (!input || gamepadIndex < 0 || gamepadIndex >= k_MaxGamepads || b < 0 || b >= k_GamepadButtonCount) return false;
+        return input->m_Gamepads[gamepadIndex].ConsumedButtons[b];
     }
 
     bool Input::GetGamepadButtonDown(GamepadButton button, int gamepadIndex) {
@@ -341,6 +366,8 @@ namespace Funke {
     }
 
     void Input::Update() {
+        m_ConsumedKeys.fill(false);
+        for (GamepadState& pad : m_Gamepads) pad.ConsumedButtons.fill(false);
         m_KeysPressedThisFrame.fill(false);
         m_KeysReleasedThisFrame.fill(false);
         m_MousePressedThisFrame.fill(false);

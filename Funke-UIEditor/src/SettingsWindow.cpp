@@ -261,18 +261,66 @@ namespace Funke::UIEditor::SettingsWindows {
 
 		SettingRow AspectRatioRow(FunkeProject& project) {
 			SettingRow row{ "Aspect Ratio", "Choose a fixed ratio for the shipped game or Free Aspect to fill the window.", PropertyType::Enum };
-			for (const auto& preset : k_AspectRatioPresets) {
-				if (!row.Choices.empty()) row.Choices += '\n';
-				row.Choices += preset.Label;
-			}
 			row.Read = [&project](Kit::Property& p) {
-				p.Values[0] = float(AspectRatioPresetIndexFromLabel(project.BuildAspect));
+				const auto choices = GetAspectRatioChoices(project.CustomAspects);
+				p.Choices.clear();
+				for (const auto& choice : choices) p.Choices += (p.Choices.empty() ? "" : "\n") + choice.Name;
+				p.Values[0] = float(std::max(0, FindAspectRatioChoice(choices, project.BuildAspect)));
 			};
 			row.Write = [&project](const Kit::Property& p) {
+				const auto choices = GetAspectRatioChoices(project.CustomAspects);
 				const auto index = size_t(std::lround(p.Values[0]));
-				if (index < k_AspectRatioPresets.size()) project.BuildAspect = k_AspectRatioPresets[index].Label;
+				if (index < choices.size()) project.BuildAspect = choices[index].Key;
 			};
 			return row;
+		}
+
+		size_t s_SelectedAspect = 0;
+
+		SettingSection CustomAspectSection(FunkeProject& project) {
+			SettingSection section{ "Custom Aspect Ratios", "custom aspect ratio game view device phone tablet resolution name" };
+			auto& ratios = project.CustomAspects;
+			if (!ratios.empty()) {
+				s_SelectedAspect = std::min(s_SelectedAspect, ratios.size() - 1);
+				// The rows outlive a removal by one read.
+				const auto selected = [&ratios]() -> CustomAspectRatio* { return s_SelectedAspect < ratios.size() ? &ratios[s_SelectedAspect] : nullptr; };
+				SettingRow edit{ "Edit Ratio", "The ratio the fields below change.", PropertyType::Enum };
+				edit.Read = [&ratios](Kit::Property& v) {
+					const auto choices = GetAspectRatioChoices(ratios);
+					v.Choices.clear();
+					for (size_t i = k_AspectRatioPresets.size(); i < choices.size(); ++i) v.Choices += (v.Choices.empty() ? "" : "\n") + choices[i].Name;
+					v.Values[0] = float(s_SelectedAspect);
+				};
+				edit.Write = [](const Kit::Property& v) { s_SelectedAspect = size_t(std::max(0l, std::lround(v.Values[0]))); };
+				section.Rows.push_back(std::move(edit));
+				SettingRow name{ "Ratio Name", "Shown in the aspect menus. Renaming keeps every selection.", PropertyType::String };
+				name.Read = [selected](Kit::Property& v) { if (auto* ratio = selected()) v.Text = ratio->Name; };
+				name.Write = [selected](const Kit::Property& v) {
+					auto* ratio = selected();
+					if (!ratio) return;
+					ratio->Name = v.Text;
+					std::replace_if(ratio->Name.begin(), ratio->Name.end(), [](unsigned char c) { return c < ' '; }, ' ');
+				};
+				section.Rows.push_back(std::move(name));
+				for (const bool width : { true, false }) {
+					SettingRow size{ width ? "Ratio Width" : "Ratio Height", "A ratio such as 20 : 9 or a resolution such as 2400 x 1080.", PropertyType::Int };
+					size.Min = 1; size.Max = float(CustomAspectRatio::k_MaxSize); size.Step = .25f;
+					size.Read = [selected, width](Kit::Property& v) { if (auto* ratio = selected()) v.Values[0] = float(width ? ratio->Width : ratio->Height); };
+					size.Write = [selected, width](const Kit::Property& v) {
+						if (auto* ratio = selected()) (width ? ratio->Width : ratio->Height) = std::clamp(int(std::lround(v.Values[0])), 1, CustomAspectRatio::k_MaxSize);
+					};
+					section.Rows.push_back(std::move(size));
+				}
+				SettingRow remove{ "Delete Ratio", "Selections of this ratio change to Free Aspect.", PropertyType::Label };
+				remove.Read = [](Kit::Property& v) { v.ActionLabel = "Delete Ratio"; v.ActionTooltip = "Selections of this ratio change to Free Aspect."; };
+				remove.Action = [&project, selected] { if (auto* ratio = selected()) project.RemoveCustomAspect(ratio->Id); };
+				section.Rows.push_back(std::move(remove));
+			}
+			SettingRow add{ "Ratios", "Add a ratio for the Game View and the shipped game.", PropertyType::Label };
+			add.Read = [&ratios](Kit::Property& v) { v.Text = std::to_string(ratios.size()); v.ActionLabel = "Add Ratio"; };
+			add.Action = [&project] { project.AddCustomAspect("Custom", 1080, 1920); s_SelectedAspect = project.CustomAspects.size() - 1; };
+			section.Rows.push_back(std::move(add));
+			return section;
 		}
 
 		SettingRow OrientationRow(FunkeProject& project) {
@@ -406,6 +454,7 @@ namespace Funke::UIEditor::SettingsWindows {
 					IntRow("Max Height", [&p]() -> int& { return p.BuildMaxHeight; }, 0, 16384, "0 = unbounded"),
 					AspectRatioRow(p),
 				} });
+				c.Sections.push_back(CustomAspectSection(p));
 				c.Sections.push_back({ "Mobile", "mobile android ios phone tablet orientation landscape portrait rotation rotate upside down", {
 					OrientationRow(p),
 				} });
@@ -2261,7 +2310,7 @@ namespace Funke::UIEditor::SettingsWindows {
 						p.Min = row.Min;
 						p.Max = row.Max;
 						p.Step = row.Step;
-						p.ReadOnly = !row.Write && !row.Picker;
+						p.ReadOnly = !row.Write && !row.Picker && !row.Action;
 						if (row.Read) row.Read(p);
 						map.emplace_back(int(si), int(ri));
 					}
@@ -2360,7 +2409,7 @@ namespace Funke::UIEditor::SettingsWindows {
 						ScriptEngine::InitializeGlobalSystems(active);
 					}
 					if (m_Grid.Sections[size_t(s)].Title == "3D Rendering" && row.Type == PropertyType::Enum) m_RefreshGrid = true;
-					if (m_Grid.Sections[size_t(s)].Title == "Physics Layers") RereadRows();
+					if (m_Grid.Sections[size_t(s)].Title == "Physics Layers" || m_Grid.Sections[size_t(s)].Title == "Custom Aspect Ratios") RereadRows();
 					if (m_Grid.Sections[size_t(s)].Title == "Layer Collisions" && row.Type == PropertyType::Enum) {
 						RereadRows();
 						m_Dirty = true;

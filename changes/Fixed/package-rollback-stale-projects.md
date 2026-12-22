@@ -1,0 +1,1 @@
+- **Package builds on Linux and macOS work again after a package drops its native layer.** A leftover project file from the earlier version made every later package build fail with "No rule to make target", for example after a rolled-back update.

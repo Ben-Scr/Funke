@@ -187,6 +187,16 @@ public enum PreviewInput : uint
     Activate = 128, Cancel = 256, Disabled = 512, Extend = 1024, Secondary = 2048, Command = 4096
 }
 
+/// <summary>Names for the special values of <see cref="Widget.Width"/> and <see cref="Widget.Height"/>; positive
+/// values are canvas units.</summary>
+public static class Size
+{
+    /// <summary>Fills the parent, or shares a row's or column's free space by Weight. The default.</summary>
+    public const float Fill = 0;
+    /// <summary>As large as the content.</summary>
+    public const float Fit = -1;
+}
+
 [StructLayout(LayoutKind.Sequential)]
 public struct Widget(ulong id, Kind type, ulong parent = 0)
 {
@@ -303,6 +313,8 @@ public struct WidgetEvent
     public ulong Id;
     public EventType Type;
     public float Value;
+    /// <summary><see cref="Value"/> as the chosen index of a Segmented, Tabs or Dropdown Change.</summary>
+    public readonly int Index => (int)MathF.Round(Value);
     public ulong Related;
     /// <summary>Pointer position, or Swipe velocity, in canvas units.</summary>
     public float X, Y;

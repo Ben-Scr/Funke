@@ -18,7 +18,7 @@ public sealed class Settings : EntityScript
         {
             widgets
                 .Add(new(1, Kind.Stack) { Options = Options.SafeArea })
-                .Add(new(2, Kind.Column, 1) { Width = 380, Height = -1, AlignX = .5f, AlignY = .5f,
+                .Add(new(2, Kind.Column, 1) { Width = 380, Height = Size.Fit, AlignX = .5f, AlignY = .5f,
                     Background = 0x18202dff, Padding = 28, Gap = 16 })
                 .Add(new(3, Kind.Text, 2) { Height = 44, FontSize = 28 }, "Audio")
                 .Add(new(4, Kind.Text, 2) { Height = 28 }, muted.Value ? "Muted" : $"Volume {volume.Value:P0}")

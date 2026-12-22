@@ -90,6 +90,11 @@ namespace Funke {
 				outMap[i] = i < index ? static_cast<uint8_t>(i) : i == index ? k_Removed : static_cast<uint8_t>(i - 1);
 			ApplyMap(outMap);
 			--VisibleCount;
+			// Unused slots keep the generated name of their own index, so project.json doesn't store shifted ones.
+			for (uint32_t i = VisibleCount; i < Count; ++i) {
+				std::string name = "Layer " + std::to_string(i);
+				if (Names[i].starts_with("Layer ") && FindIndex(name) < 0) Names[i] = std::move(name);
+			}
 			return true;
 		}
 

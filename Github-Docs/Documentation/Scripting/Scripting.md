@@ -206,6 +206,7 @@ The examples below use the core's direct input API. Named actions, control maps 
 ```csharp
 Input.GetKey(KeyCode.Space);        // held
 Input.GetKeyDown(KeyCode.Space);    // pressed this frame
+Input.ConsumeKey(KeyCode.Space);    // the focused UI control ignores this press; scripts still see it
 Input.GetAxis();                    // WASD/arrows, else first gamepad's stick/D-pad, -1..1
 var pointer = Input.MousePosition;
 

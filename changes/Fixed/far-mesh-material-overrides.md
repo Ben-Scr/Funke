@@ -1,0 +1,1 @@
+- A Mesh Renderer's **Far mesh** now uses the renderer's material slot overrides: slots with the same glTF material name get the same material as in the near mesh. Before, the far mesh always fell back to its imported materials.

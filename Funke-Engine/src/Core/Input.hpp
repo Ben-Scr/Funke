@@ -107,12 +107,17 @@ namespace Funke {
     public:
         friend class Application;
         friend class Window;
+        friend struct InputTestAccess;
 
         // Keyboard
         static bool GetKey(KeyCode keycode);
         static bool GetKeyDown(KeyCode keycode);
         static bool GetKeyUp(KeyCode keycode);
         static bool GetAnyKey();
+        // The UI ignores this key's press for the rest of the frame; scripts still read it.
+        static void ConsumeKey(KeyCode keycode);
+        // GetKeyDown without consumed presses: what UI navigation and widgets read.
+        static bool GetKeyDownForUI(KeyCode keycode);
 
         // Mouse
         static bool GetMouse(MouseButton keycode);
@@ -124,6 +129,9 @@ namespace Funke {
         static bool GetGamepadButton(GamepadButton button, int gamepadIndex = 0);
         static bool GetGamepadButtonDown(GamepadButton button, int gamepadIndex = 0);
         static bool GetGamepadButtonUp(GamepadButton button, int gamepadIndex = 0);
+        // Like ConsumeKey, for one controller's button.
+        static void ConsumeGamepadButton(GamepadButton button, int gamepadIndex = 0);
+        static bool IsGamepadButtonConsumed(GamepadButton button, int gamepadIndex = 0);
         // Returns the raw axis value in [-1, 1]; triggers rest at -1 (C# GetGamepadTrigger remaps to [0, 1]).
         // Apply your own deadzone — Input does no shaping here so the
         // raw values stay available for analog gameplay use.
@@ -217,6 +225,7 @@ namespace Funke {
         // a press and release that land in one poll (soft-keyboard Backspace, very short taps).
         std::array<bool, k_KeyCount> m_KeysPressedThisFrame{};
         std::array<bool, k_KeyCount> m_KeysReleasedThisFrame{};
+        std::array<bool, k_KeyCount> m_ConsumedKeys{};
         std::array<bool, k_MouseCount> m_MousePressedThisFrame{};
         std::array<bool, k_MouseCount> m_MouseReleasedThisFrame{};
 
@@ -226,6 +235,7 @@ namespace Funke {
             bool Connected = false;
             std::array<bool, k_GamepadButtonCount> CurrentButtons{};
             std::array<bool, k_GamepadButtonCount> PreviousButtons{};
+            std::array<bool, k_GamepadButtonCount> ConsumedButtons{};
             std::array<float, k_GamepadAxisCount> Axes{};
             GamepadDeviceInfo Info;
         };

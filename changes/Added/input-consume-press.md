@@ -1,0 +1,1 @@
+- **Scripts can keep a key press from the UI.** `Input.ConsumeKey` and `Input.ConsumeGamepadButton` (C#, Bolt and C++) stop the focused button from also reacting to Enter, Space or gamepad A when a script already used that press. Other scripts still see it.

@@ -8,6 +8,7 @@
 #include "Project/ProjectManager.hpp"
 #include "Serialization/Path.hpp"
 #include "Serialization/File.hpp"
+#include "Core/UUID.hpp"
 #include "Utils/StringHelper.hpp"
 #include <algorithm>
 #include <array>
@@ -21,6 +22,15 @@ namespace Funke {
 	using namespace ProjectInternal;
 
 	namespace ProjectInternal {
+		std::string CleanAspectName(std::string_view name) {
+			// Menus separate their entries by line breaks.
+			std::string clean;
+			for (char c : name) clean += static_cast<unsigned char>(c) < ' ' ? ' ' : c;
+			while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+			clean.erase(0, clean.find_first_not_of(' '));
+			return clean;
+		}
+
 		bool IsValidSceneName(std::string_view value) {
 			if (value.empty()) return false;
 			if (value.front() == '.') return false;
@@ -670,6 +680,67 @@ namespace Funke {
 			return out;
 		};
 		return "com." + segment(company, "funke") + "." + segment(name, "game");
+	}
+
+	float FunkeProject::ResolveAspect(std::string_view key) const {
+		for (const auto& preset : k_AspectRatioPresets)
+			if (key == preset.Label) return preset.Aspect;
+		for (const auto& ratio : CustomAspects)
+			if (key == ratio.Id) return ratio.Aspect();
+		return 0.0f;
+	}
+
+	std::optional<CustomAspectRatio> FunkeProject::ParseCustomAspect(std::string_view text) {
+		const auto isDigit = [](char c) { return c >= '0' && c <= '9'; };
+		const auto trim = [](std::string_view value) {
+			while (!value.empty() && static_cast<unsigned char>(value.back()) <= ' ') value.remove_suffix(1);
+			while (!value.empty() && static_cast<unsigned char>(value.front()) <= ' ') value.remove_prefix(1);
+			return value;
+		};
+		// The number at the end of the text, taken off it.
+		const auto takeNumber = [&](std::string_view& value) {
+			value = trim(value);
+			size_t begin = value.size();
+			while (begin > 0 && isDigit(value[begin - 1])) --begin;
+			const std::string_view digits = value.substr(begin);
+			value.remove_suffix(digits.size());
+			int number = 0;
+			if (digits.empty() || digits.size() > 5) return 0;
+			for (char c : digits) number = number * 10 + (c - '0');
+			return number <= CustomAspectRatio::k_MaxSize ? number : 0;
+		};
+		CustomAspectRatio ratio;
+		ratio.Height = takeNumber(text);
+		text = trim(text);
+		if (text.ends_with("\xC3\x97")) text.remove_suffix(2);
+		else if (text.ends_with('x') || text.ends_with('X') || text.ends_with(':')) text.remove_suffix(1);
+		else return std::nullopt;
+		ratio.Width = takeNumber(text);
+		if (ratio.Width <= 0 || ratio.Height <= 0) return std::nullopt;
+		// "1.5:9" must not become 5:9.
+		if (!text.empty() && (text.back() == '.' || text.back() == ',' || text.back() == '-')) return std::nullopt;
+		ratio.Name = CleanAspectName(text);
+		return ratio;
+	}
+
+	const CustomAspectRatio& FunkeProject::AddCustomAspect(std::string_view name, int width, int height) {
+		const auto clamp = [](int value) { return std::clamp(value, 1, CustomAspectRatio::k_MaxSize); };
+		return CustomAspects.emplace_back(CustomAspectRatio{ "custom:" + std::to_string(static_cast<uint64_t>(UUID())),
+			CleanAspectName(name), clamp(width), clamp(height) });
+	}
+
+	bool FunkeProject::RemoveCustomAspect(std::string_view id) {
+		const auto found = std::find_if(CustomAspects.begin(), CustomAspects.end(), [&](const auto& ratio) { return ratio.Id == id; });
+		if (found == CustomAspects.end()) return false;
+		// id may point into the entry.
+		const CustomAspectRatio removed = std::move(*found);
+		CustomAspects.erase(found);
+		for (auto [selection, label] : { std::pair{ &GameViewAspect, "Game View" }, std::pair{ &BuildAspect, "build" } }) {
+			if (*selection != removed.Id) continue;
+			FNK_CORE_WARN_TAG("Project", "The {} aspect '{}' was removed; using 'Free Aspect'", label, removed.Name);
+			*selection = "Free Aspect";
+		}
+		return true;
 	}
 
 	std::string FunkeProject::GetApplicationIdentifier() const {

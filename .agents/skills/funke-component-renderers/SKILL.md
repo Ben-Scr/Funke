@@ -76,7 +76,7 @@ Checked at 1920x1080 with `orthoSize` 5: a 64x32 texture with PPU 0 and scale 1 
 | Color (`color {r,g,b,a}`) | white | Tint multiplied into the material |
 | Lit (`lit`) | true | Only without a material; a material's own Lit wins |
 | Cast shadows (`castShadows`) | true | Needs a shadow-casting light |
-| Far mesh (`farMesh`) | none | Low-detail mesh, same pivot, scale and orientation |
+| Far mesh (`farMesh`) | none | Low-detail mesh, same pivot, scale and orientation; slot overrides apply to slots with the same glTF material name |
 | LOD distance / hysteresis (`lodDistance`, `lodHysteresis`) | 30 / 2 | World units from camera to pivot; switches far at 32, back below 28 |
 | Show LOD colors (`debugLod`) | false | Green near, orange far |
 

@@ -150,8 +150,8 @@ namespace Funke {
 		// once per frame and only apply it to the focused field; the same
 		// goes for shortcut keys.
 		const std::string typedText = input.GetTypedTextUtf8();
-		const bool enterPressed = input.GetKeyDown(KeyCode::Enter)
-			|| input.GetKeyDown(KeyCode::KpEnter);
+		const bool enterPressed = input.GetKeyDownForUI(KeyCode::Enter)
+			|| input.GetKeyDownForUI(KeyCode::KpEnter);
 
 		for (auto&& [entity, interact, field] : inputView.each()) {
 			if (!field.IsFocused) {

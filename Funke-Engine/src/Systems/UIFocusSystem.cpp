@@ -59,23 +59,28 @@ namespace Funke {
 			slider.Value = std::clamp(value, std::min(slider.MinValue, slider.MaxValue), std::max(slider.MinValue, slider.MaxValue));
 		}
 
-		bool AnyPadPushed(const Input& input, GamepadAxis axis, float sign,
-			GamepadButton dpad)
-		{
+		bool AnyPadPushed(GamepadAxis axis, float sign, GamepadButton dpad) {
 			for (int i = 0; i < Input::k_MaxGamepads; ++i) {
-				if (!input.IsGamepadConnected(i)) continue;
-				if (input.GetGamepadButton(dpad, i)) return true;
-				const float v = input.GetGamepadAxis(axis, i);
+				if (!Input::IsGamepadConnected(i)) continue;
+				if (Input::GetGamepadButton(dpad, i)) return true;
+				const float v = Input::GetGamepadAxis(axis, i);
 				if (sign > 0.f && v >  k_StickNavThreshold) return true;
 				if (sign < 0.f && v < -k_StickNavThreshold) return true;
 			}
 			return false;
 		}
 
-		bool AnyPadButtonDown(const Input& input, GamepadButton button) {
+		bool AnyPadButtonDown(GamepadButton button) {
 			for (int i = 0; i < Input::k_MaxGamepads; ++i) {
-				if (!input.IsGamepadConnected(i)) continue;
-				if (input.GetGamepadButtonDown(button, i)) return true;
+				if (!Input::IsGamepadConnected(i)) continue;
+				if (Input::GetGamepadButtonDown(button, i) && !Input::IsGamepadButtonConsumed(button, i)) return true;
+			}
+			return false;
+		}
+
+		bool AnyPadConsumed(GamepadButton button) {
+			for (int i = 0; i < Input::k_MaxGamepads; ++i) {
+				if (Input::IsGamepadButtonConsumed(button, i)) return true;
 			}
 			return false;
 		}
@@ -103,6 +108,36 @@ namespace Funke {
 		const auto hit = UIEventSystem::PickInteractable(scene, screenUi);
 		const auto* interact = scene.GetRegistry().try_get<InteractableComponent>(hit);
 		return interact && interact->Focusable ? hit : entt::null;
+	}
+
+	void UIFocusSystem::ReadNavigation(NavigationInput& navigation) {
+		// Stick / D-pad rising edges — fire once per push.
+		const bool padUpPushed    = AnyPadPushed(GamepadAxis::LeftY, -1.f, GamepadButton::DPadUp);
+		const bool padDownPushed  = AnyPadPushed(GamepadAxis::LeftY,  1.f, GamepadButton::DPadDown);
+		const bool padLeftPushed  = AnyPadPushed(GamepadAxis::LeftX, -1.f, GamepadButton::DPadLeft);
+		const bool padRightPushed = AnyPadPushed(GamepadAxis::LeftX,  1.f, GamepadButton::DPadRight);
+
+		const bool padUpEdge    = padUpPushed    && !m_PrevAxisUpPushed && !AnyPadConsumed(GamepadButton::DPadUp);
+		const bool padDownEdge  = padDownPushed  && !m_PrevAxisDownPushed && !AnyPadConsumed(GamepadButton::DPadDown);
+		const bool padLeftEdge  = padLeftPushed  && !m_PrevAxisLeftPushed && !AnyPadConsumed(GamepadButton::DPadLeft);
+		const bool padRightEdge = padRightPushed && !m_PrevAxisRightPushed && !AnyPadConsumed(GamepadButton::DPadRight);
+
+		m_PrevAxisUpPushed    = padUpPushed;
+		m_PrevAxisDownPushed  = padDownPushed;
+		m_PrevAxisLeftPushed  = padLeftPushed;
+		m_PrevAxisRightPushed = padRightPushed;
+
+		navigation.Tab = Input::GetKeyDownForUI(KeyCode::Tab);
+		navigation.Shift = Input::GetKey(KeyCode::LeftShift) || Input::GetKey(KeyCode::RightShift);
+		navigation.Left = Input::GetKeyDownForUI(KeyCode::Left) || padLeftEdge;
+		navigation.Right = Input::GetKeyDownForUI(KeyCode::Right) || padRightEdge;
+		navigation.Up = Input::GetKeyDownForUI(KeyCode::Up) || padUpEdge;
+		navigation.Down = Input::GetKeyDownForUI(KeyCode::Bottom) || padDownEdge;
+		navigation.Home = Input::GetKeyDownForUI(KeyCode::Home);
+		navigation.End = Input::GetKeyDownForUI(KeyCode::End);
+		navigation.Activate = Input::GetKeyDownForUI(KeyCode::Enter) || Input::GetKeyDownForUI(KeyCode::KpEnter)
+			|| Input::GetKeyDownForUI(KeyCode::Space) || AnyPadButtonDown(GamepadButton::A);
+		navigation.Cancel = Input::GetKeyDownForUI(KeyCode::Esc) || AnyPadButtonDown(GamepadButton::B);
 	}
 
 	void UIFocusSystem::Update(Scene& scene) {
@@ -139,33 +174,7 @@ namespace Funke {
 			}
 		}
 
-		// Stick / D-pad rising edges — fire once per push.
-		const bool padUpPushed    = AnyPadPushed(input, GamepadAxis::LeftY, -1.f, GamepadButton::DPadUp);
-		const bool padDownPushed  = AnyPadPushed(input, GamepadAxis::LeftY,  1.f, GamepadButton::DPadDown);
-		const bool padLeftPushed  = AnyPadPushed(input, GamepadAxis::LeftX, -1.f, GamepadButton::DPadLeft);
-		const bool padRightPushed = AnyPadPushed(input, GamepadAxis::LeftX,  1.f, GamepadButton::DPadRight);
-
-		const bool padUpEdge    = padUpPushed    && !m_PrevAxisUpPushed;
-		const bool padDownEdge  = padDownPushed  && !m_PrevAxisDownPushed;
-		const bool padLeftEdge  = padLeftPushed  && !m_PrevAxisLeftPushed;
-		const bool padRightEdge = padRightPushed && !m_PrevAxisRightPushed;
-
-		m_PrevAxisUpPushed    = padUpPushed;
-		m_PrevAxisDownPushed  = padDownPushed;
-		m_PrevAxisLeftPushed  = padLeftPushed;
-		m_PrevAxisRightPushed = padRightPushed;
-
-		navigation.Tab = input.GetKeyDown(KeyCode::Tab);
-		navigation.Shift = input.GetKey(KeyCode::LeftShift) || input.GetKey(KeyCode::RightShift);
-		navigation.Left = input.GetKeyDown(KeyCode::Left) || padLeftEdge;
-		navigation.Right = input.GetKeyDown(KeyCode::Right) || padRightEdge;
-		navigation.Up = input.GetKeyDown(KeyCode::Up) || padUpEdge;
-		navigation.Down = input.GetKeyDown(KeyCode::Bottom) || padDownEdge;
-		navigation.Home = input.GetKeyDown(KeyCode::Home);
-		navigation.End = input.GetKeyDown(KeyCode::End);
-		navigation.Activate = input.GetKeyDown(KeyCode::Enter) || input.GetKeyDown(KeyCode::KpEnter)
-			|| input.GetKeyDown(KeyCode::Space) || AnyPadButtonDown(input, GamepadButton::A);
-		navigation.Cancel = input.GetKeyDown(KeyCode::Esc) || AnyPadButtonDown(input, GamepadButton::B);
+		ReadNavigation(navigation);
 		const auto overlays = ScreenOverlay::All(scene);
 		if (!overlays.empty()) {
 			const auto region = Window::GetUIRegion();

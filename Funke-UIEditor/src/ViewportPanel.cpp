@@ -89,16 +89,6 @@ namespace Funke::UIEditor {
 	namespace {
 		using namespace Funke::UI;
 
-		// Project follows the build setting. Keep UIEditor's two extra presets after the shared list.
-		constexpr auto k_GameAspects = [] {
-			std::array<AspectRatioPreset, k_AspectRatioPresets.size() + 3> choices{};
-			choices[0] = { "Project", 0 };
-			std::copy(k_AspectRatioPresets.begin(), k_AspectRatioPresets.end(), choices.begin() + 1);
-			choices[choices.size() - 2] = { "16:10", 1.6f };
-			choices.back() = { "1:1", 1 };
-			return choices;
-		}();
-
 		class ViewportPanel final : public Panel {
 		public:
 			ViewportPanel(ShellHost& host, bool gameView)
@@ -113,9 +103,7 @@ namespace Funke::UIEditor {
 				}
 				if (m_Game) {
 					const auto* project = ProjectManager::GetCurrentProject();
-					if (project) for (int i = 0; i < int(k_GameAspects.size()); ++i)
-						if (project->GameViewAspect == k_GameAspects[i].Label) m_Aspect = i;
-					AddItem(m_Toolbar, Kit::ToolKind::Dropdown, {}, {}, "Aspect of the game picture").Selected = m_Aspect;
+					AddItem(m_Toolbar, Kit::ToolKind::Dropdown, {}, {}, "Aspect of the game picture");
 					AddItem(m_Toolbar, Kit::ToolKind::Switch, {}, "VSync", "Wait for the display's refresh").On = !project || project->GameViewVsync;
 					Window::SetVsync(m_Toolbar.Items[1].On);
 					SyncAspect();
@@ -219,10 +207,7 @@ namespace Funke::UIEditor {
 						m_Host.Invalidate();
 					}
 					if (!m_Game) return;
-					m_Aspect = std::clamp(choice, 0, int(k_GameAspects.size()) - 1);
-					SyncAspect();
-					SaveGameView();
-					m_Host.Invalidate();
+					ChooseAspect(choice);
 				};
 				m_Toolbar.Toggled = [this](int item, bool on) {
 					if (!m_Game) {
@@ -533,6 +518,14 @@ namespace Funke::UIEditor {
 						if (command == "game.toolbar") bar[4] = !bar[4];
 						else bar = Preferences::Defaults().GameViewToolbar;
 						Preferences::Changed();
+					}
+					// "game.aspect <name>" picks an entry as the menu shows it, "game.aspect.add <name> <w>x<h>" adds one.
+					else if (command.starts_with("game.aspect.add ")) AddCustomAspect(command.substr(16));
+					else if (command.starts_with("game.aspect ")) {
+						const auto name = command.substr(12);
+						const auto found = std::find_if(m_Aspects.begin(), m_Aspects.end(), [&](const auto& choice) { return choice.Name == name || choice.Key == name; });
+						if (found == m_Aspects.end()) return false;
+						ChooseAspect(int(found - m_Aspects.begin()));
 					}
 					else if (command == "game.stats") m_Stats = !m_Stats;
 					else if (command == "game.logs") m_Logs = !m_Logs;
@@ -912,24 +905,69 @@ namespace Funke::UIEditor {
 
 			void SyncAspect() {
 				const auto* project = ProjectManager::GetCurrentProject();
-				const std::string_view build = project ? std::string_view(project->BuildAspect) : std::string_view{};
-				if (m_BuildAspect != build || m_Toolbar.Items[0].Choices.empty()) {
+				const std::string_view key = project ? std::string_view(project->GameViewAspect) : "Free Aspect";
+				const std::string_view build = project ? std::string_view(project->BuildAspect) : "Free Aspect";
+				static const std::vector<CustomAspectRatio> s_None;
+				const auto& custom = project ? project->CustomAspects : s_None;
+				if (m_GameAspect != key || m_BuildAspect != build || m_CustomAspects != custom || m_Aspects.empty()) {
+					m_GameAspect = key;
 					m_BuildAspect = build;
-					auto& choices = m_Toolbar.Items[0].Choices;
-					choices = "Project (" + std::string(k_AspectRatioPresets[AspectRatioPresetIndexFromLabel(build)].Label) + ")";
-					for (size_t i = 1; i < k_GameAspects.size(); ++i) {
-						choices += '\n';
-						choices += k_GameAspects[i].Label;
-					}
+					m_CustomAspects = custom;
+					m_Aspects = GetAspectRatioChoices(custom);
+					// Project follows the build setting.
+					const auto& followed = m_Aspects[size_t(std::max(0, FindAspectRatioChoice(m_Aspects, build)))];
+					m_Aspects.insert(m_Aspects.begin(), { "Project", "Project (" + followed.Name + ")", followed.Aspect });
+					const int selected = FindAspectRatioChoice(m_Aspects, key);
+					auto& item = m_Toolbar.Items[0];
+					item.Selected = selected < 0 ? 1 : selected;
+					item.Choices.clear();
+					for (const auto& choice : m_Aspects) item.Choices += choice.Name + '\n';
+					item.Choices += "Add Custom...";
+					if (!custom.empty()) item.Choices += "\nEdit Custom...";
+					m_Ratio = m_Aspects[size_t(item.Selected)].Aspect;
 					m_Host.Invalidate();
 				}
-				m_Ratio = m_Aspect == 0 ? AspectRatioFromLabel(build) : k_GameAspects[m_Aspect].Aspect;
 				m_Host.Context().SetGameViewAspect(m_Ratio);
+			}
+
+			void ChooseAspect(int choice) {
+				auto* project = ProjectManager::GetCurrentProject();
+				if (choice >= 0 && choice < int(m_Aspects.size())) {
+					if (project) project->GameViewAspect = m_Aspects[size_t(choice)].Key;
+				} else {
+					// The last entries are commands, not ratios: show the current one again.
+					m_Toolbar.Items[0].Selected = std::max(0, FindAspectRatioChoice(m_Aspects, m_GameAspect));
+					if (project && choice == int(m_Aspects.size())) m_Host.AskText("Add Aspect Ratio", "Name and size, such as Pixel 9a 1080x2400 or Phone 20:9", {}, [this](const std::string& value) { AddCustomAspect(value); });
+					else if (project) {
+						std::string result;
+						SettingsWindows::RunCommand("settings.open project", result);
+						SettingsWindows::ShowCategory(SettingsWindows::Kind::ProjectSettings, "Display");
+					}
+					m_Host.Invalidate();
+					return;
+				}
+				SyncAspect();
+				SaveGameView();
+				m_Host.Invalidate();
+			}
+
+			void AddCustomAspect(std::string_view text) {
+				auto* project = ProjectManager::GetCurrentProject();
+				if (!project) return;
+				const auto ratio = FunkeProject::ParseCustomAspect(text);
+				if (!ratio) {
+					m_Host.ShowStatus("Enter a name and a size in whole numbers, such as Pixel 9a 1080x2400", StatusTone::Warning);
+					return;
+				}
+				project->GameViewAspect = project->AddCustomAspect(ratio->Name, ratio->Width, ratio->Height).Id;
+				SyncAspect();
+				SaveGameView();
+				SettingsWindows::ProjectSettingsReloaded();
+				m_Host.Invalidate();
 			}
 
 			void SaveGameView() {
 				if (auto* project = ProjectManager::GetCurrentProject()) {
-					project->GameViewAspect = k_GameAspects[m_Aspect].Label;
 					project->GameViewVsync = m_Toolbar.Items[1].On;
 					if (!project->Save()) m_Host.ShowStatus("Could not save Game View settings", StatusTone::Warning);
 				}
@@ -2858,7 +2896,9 @@ namespace Funke::UIEditor {
 			int m_MovingBar = -1;
 			Vec2 m_BarPointer{}, m_Grab{};
 			Key m_Content = 0;
-			int m_Aspect = 1;
+			std::vector<AspectRatioChoice> m_Aspects;
+			std::vector<CustomAspectRatio> m_CustomAspects;
+			std::string m_GameAspect;
 			float m_Ratio = 0;
 			std::string m_BuildAspect;
 			bool m_Stats = false, m_Logs = false, m_HasOrbit = false;

@@ -11,7 +11,7 @@ Stand 22. Dezember 2026. **64 offene Aufgaben.** Bewertet wird die verbleibende 
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (10 offen, 21 insgesamt)
+### K2 · Mittel (4 offen, 21 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -22,20 +22,20 @@ Stand 22. Dezember 2026. **64 offene Aufgaben.** Bewertet wird die verbleibende 
 | [EDT-054](#task-edt-054) | Scripting | Kleine Asymmetrien der C#-API beheben (PlayerPrefs, Winkelumrechnung, Einheit der 2D-Winkelgeschwindigkeit) (erledigt 17.12.2026) |
 | [EDT-055](#task-edt-055) | Scripting | Zahlen in Script-Logs unabhängig von der Systemsprache formatieren (erledigt 17.12.2026) |
 | [EDT-056](#task-edt-056) | Assets und Szenen | Standardwerte der Physik-Layer nicht vollständig in `project.json` schreiben (erledigt 17.12.2026) |
-| [EDT-057](#task-edt-057) | Editor | Eigene benannte Seitenverhältnisse anlegen und vorhandene mit Beschreibung anzeigen |
+| [EDT-057](#task-edt-057) | Editor | Eigene benannte Seitenverhältnisse anlegen und vorhandene mit Beschreibung anzeigen (erledigt 22.12.2026) |
 | [EDT-058](#task-edt-058) | Game UI und Text | Veraltetes natives Funke.UI-Paket nach einem Engine-Rebuild selbst neu bauen (erledigt 18.12.2026) |
 | [EDT-060](#task-edt-060) | Game UI und Text | Doppelte Widget-IDs in Funke.UI melden und Unteransichten eigene ID-Bereiche geben (erledigt 18.12.2026) |
-| [EDT-061](#task-edt-061) | Game UI und Text | Unklare Stellen der Funke.UI-API glätten (Fit-Größe, Segmented-Wert, Live-Werte ohne Rebuild) |
+| [EDT-061](#task-edt-061) | Game UI und Text | Unklare Stellen der Funke.UI-API glätten (Fit-Größe, Segmented-Wert, Live-Werte ohne Rebuild) (erledigt 22.12.2026) |
 | [EDT-062](#task-edt-062) | Assets und Szenen | Nicht lesbare Feldwerte in Data Assets mit `funke validate` melden (erledigt 22.12.2026) |
-| [EDT-063](#task-edt-063) | Game UI und Text | Doppelte Reaktion auf Aktivierungstasten zwischen UI-Fokus und Spielscript vermeiden |
+| [EDT-063](#task-edt-063) | Game UI und Text | Doppelte Reaktion auf Aktivierungstasten zwischen UI-Fokus und Spielscript vermeiden (erledigt 22.12.2026) |
 | [EDT-064](#task-edt-064) | Agentensteuerung | Generator-Vorlage `funke_kit.py` für 3D-Projekte vervollständigen (erledigt 22.12.2026) |
 | [GFX-052](#task-gfx-052) | Physik | Kleine Transformänderungen unabhängig von der Weltposition an Physik und Controller übergeben (erledigt 16.12.2026) |
 | [GFX-067](#task-gfx-067) | Rendering 3D | Screen-Space-Reflexionen zur Laufzeit aus C# umschalten (erledigt 22.12.2026) |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
-| [QAL-033](#task-qal-033) | Dokumentation | GPU-Dokumentation an den vorhandenen Lavapipe-CI-Nachweis angleichen |
+| [QAL-033](#task-qal-033) | Dokumentation | GPU-Dokumentation an den vorhandenen Lavapipe-CI-Nachweis angleichen (erledigt 22.12.2026) |
 | [QAL-034](#task-qal-034) | Dokumentation | Kurzweg für sehr kleine Spiele in den Spiele-Skills anbieten (erledigt 17.12.2026) |
-| [QAL-035](#task-qal-035) | Auslieferung | Lange Runtime-Bauphase beim Export erklären und den Fortschritt nicht zurückspringen lassen |
+| [QAL-035](#task-qal-035) | Auslieferung | Lange Runtime-Bauphase beim Export erklären und den Fortschritt nicht zurückspringen lassen (erledigt 22.12.2026) |
 
 ### K3 · Hoch (32 offen, 57 insgesamt)
 
@@ -341,7 +341,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### EDT-057 – Eigene benannte Seitenverhältnisse anlegen und vorhandene mit Beschreibung anzeigen
 
-**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** Nutzerwunsch (Screenshot der Game-View-Auswahl, 17.12.2026)
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** Nutzerwunsch (Screenshot der Game-View-Auswahl, 17.12.2026)
+
+**Stand 22.12.2026:** Eigene Verhältnisse liegen in `project.json` (`customAspects` mit `id`, `name`, `width`, `height`), weil Game View und Build sie teilen; die Liste fehlt, wenn sie leer ist, und der Export kopiert sie mit. Anlegen über „Add Custom...“ im Menü der Game View (ein Textfeld, z. B. „Pixel 9a 1080x2400“), Umbenennen und Löschen unter *Project Settings › Display › Custom Aspect Ratios*. Editor, Vorschaubild, Build-Einstellung und Runtime lösen über `FunkeProject::ResolveAspect` auf. Geprüft im laufenden Editor: 1080 × 2400 rahmt 203 × 451 Pixel, Umbenennen behält beide Auswahlen, Löschen führt zu „Free Aspect“ mit Warnung. Im Player bei 1280 × 720 ist das Bild 324 Pixel breit (0,45). Tests: `Custom aspect ratios round-trip and keep selections by id`, `Custom aspect text needs a size in whole numbers`. Dabei behoben: Die Knöpfe zum Verschieben und Löschen von Physik-Layern waren immer deaktiviert. [Doku](Documentation/Editor/UI-Editor.md#custom-aspect-ratios)
 
 **Ausgangslage:** Die Seitenverhältnis-Auswahl der Game View bietet nur feste Einträge: „Project (…)“, „Free Aspect“, „16:9“, „21:9“, „4:3“, „3:2“, „9:16“. Sie stammen aus `k_AspectRatioPresets` (`constexpr std::array`), dieselbe Liste speist *Project Settings › Build › Aspect Ratio*. Gespeichert wird das Label als Schlüssel (`gameViewAspect`, `buildAspect` in `project.json`); unbekannte Labels fallen still auf „Free Aspect“ zurück. Eigene Verhältnisse, etwa für ein bestimmtes Handy (19.5:9, 20:9) oder ein Hochformat-Tablet, lassen sich nicht anlegen. Die Einträge sagen außerdem nicht, wofür sie stehen.
 
@@ -365,10 +367,10 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Abnahme:**
 
-- [ ] Die eingebauten Einträge zeigen passende Beschreibungen; ein altes Projekt mit `"gameViewAspect": "16:9"` lädt ohne Änderung der Datei auf denselben Eintrag.
-- [ ] Ein eigener Eintrag „Landscape“ 1080 × 2400 lässt sich anlegen, auswählen, umbenennen und löschen; die Game View rahmt danach im richtigen Verhältnis (Screenshot über `funke editor screenshot`).
-- [ ] Ein eigener Eintrag als Build-Seitenverhältnis wirkt im Runtime-Lauf (`Run.ps1 -App Runtime`).
-- [ ] Doctest: Rundreise `customAspects` in `project.json`, Umbenennen behält die Auswahl, gelöschter Eintrag → „Free Aspect“ mit Warnung.
+- [x] Die eingebauten Einträge zeigen passende Beschreibungen; ein altes Projekt mit `"gameViewAspect": "16:9"` lädt ohne Änderung der Datei auf denselben Eintrag.
+- [x] Ein eigener Eintrag „Landscape“ 1080 × 2400 lässt sich anlegen, auswählen, umbenennen und löschen; die Game View rahmt danach im richtigen Verhältnis (Screenshot über `funke editor screenshot`).
+- [x] Ein eigener Eintrag als Build-Seitenverhältnis wirkt im Runtime-Lauf (`Run.ps1 -App Runtime`).
+- [x] Doctest: Rundreise `customAspects` in `project.json`, Umbenennen behält die Auswahl, gelöschter Eintrag → „Free Aspect“ mit Warnung.
 
 <a id="task-edt-058"></a>
 
@@ -427,7 +429,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### EDT-061 – Unklare Stellen der Funke.UI-API glätten (Fit-Größe, Segmented-Wert, Live-Werte ohne Rebuild)
 
-**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Pflege/Refactoring · **Belegstatus:** Nutzungsbericht eines Agenten nach einem Spiel mit Funke.UI-HUD und Pausenmenü (18.12.2026)
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Pflege/Refactoring · **Belegstatus:** Nutzungsbericht eines Agenten nach einem Spiel mit Funke.UI-HUD und Pausenmenü (18.12.2026)
+
+**Stand 22.12.2026:** `Size.Fit`/`Size.Fill` und `e.Index` in C# und C++; Radio meldet weiterhin über die eigene ID, das ist dokumentiert. `State<T>` braucht keinen eigenen Modus: ein einfaches Feld, das `Build` liest, plus `Canvas.SetValue`/`SetText` genügt. Der Bridge-Test lässt einen Balken 120 Frames wachsen, `Builds` bleibt 1. Doku und Skill `funke-script-ui` angepasst. [Funke.UI](Documentation/Packages/Funke-UI.md#values-that-change-every-frame)
 
 **Ausgangslage:** Drei Stellen kosteten Zeit: `Height = -1` bedeutet „an Inhalt anpassen“, was die API nicht zeigt; ein `Segmented`-Change liefert den gewählten Index als `float`-`Value`; und weil jede Zustandsänderung neu baut, musste der Wurf-Ladebalken gerundet werden, damit er nicht jeden Frame neu baut.
 
@@ -439,8 +443,8 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Abnahme:**
 
-- [ ] Beispiele in `Funke-UI.md` nutzen die Namen statt -1/0.
-- [ ] Ein Ladebalken, der jeden Frame wächst, baut den Baum nicht neu (Zähler `Builds` im Test bleibt gleich).
+- [x] Beispiele in `Funke-UI.md` nutzen die Namen statt -1/0.
+- [x] Ein Ladebalken, der jeden Frame wächst, baut den Baum nicht neu (Zähler `Builds` im Test bleibt gleich).
 
 <a id="task-edt-062"></a>
 
@@ -477,7 +481,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### EDT-063 – Doppelte Reaktion auf Aktivierungstasten zwischen UI-Fokus und Spielscript vermeiden
 
-**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** am Code geprüft, Doppelauslösung nicht im Lauf reproduziert; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** am Code geprüft, Doppelauslösung nicht im Lauf reproduziert; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+
+**Stand 22.12.2026:** Doppelauslösung im Player reproduziert: Script und fokussierter Button reagierten je einmal auf Enter, Leertaste und Gamepad A. Scripts laufen vor der UI, daher markiert das Script die Taste: `Input.ConsumeKey` und `Input.ConsumeGamepadButton` (C#, Bolt, C++; Interop 84), auch für Funke.UI. Mit Aufruf reagierte im selben Lauf nur das Script; in Bolt mit Enter ebenso. Test: `UI ignores presses a script consumed and scripts still read them`. Ohne Aufruf unverändert. Der native C++-Aufruf ist über den Engine-Test belegt, nicht über ein eigenes Spielscript. [Doku](Documentation/Engine-Core/UI-Focus-Order.md#one-key-for-the-game-and-the-ui)
 
 **Ausgangslage:** Enter, Leertaste und Gamepad A aktivieren den fokussierten Button, auch wenn ein Script dieselbe Taste mit `Input.GetKeyDown` auswertet; Pfeiltasten verschieben zugleich den Fokus. In der Fahrzeugauswahl konnte dadurch Enter das Rennen starten und zusätzlich den zuletzt fokussierten Pfeil-Button auslösen. In C# wurde keine Möglichkeit gefunden, eine Taste als verarbeitet zu markieren. Umgehung heute: `focusable: false` und eine eigene Sperre.
 
@@ -496,9 +502,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Abnahme:**
 
-- [ ] Ein Test belegt, dass Enter, Leertaste und Gamepad A bei Nutzung der API genau eine Aktion auslösen.
-- [ ] Bestehende Menüs verhalten sich ohne Änderung wie zuvor.
-- [ ] Doku und Skill zeigen ein Beispiel.
+- [x] Ein Test belegt, dass Enter, Leertaste und Gamepad A bei Nutzung der API genau eine Aktion auslösen.
+- [x] Bestehende Menüs verhalten sich ohne Änderung wie zuvor.
+- [x] Doku und Skill zeigen ein Beispiel.
 
 <a id="task-edt-064"></a>
 
@@ -640,7 +646,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### QAL-033 – GPU-Dokumentation an den vorhandenen Lavapipe-CI-Nachweis angleichen
 
-**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Pflege/Refactoring · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Pflege/Refactoring · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+
+**Stand 22.12.2026:** Beide Dokumente nennen jetzt CI-Lauf 49819175446 (Commit `83f282d3`: Treiberprüfung, Readbacks und Negativprobe bestanden, Artefakt hochgeladen) und als ersten Nachweis Lauf 43692056280 (`67e570bf`). Geprüft anhand der Job-Logs; das Artefakt selbst wurde nicht heruntergeladen. Die Probe ohne Vulkan-Treiber bleibt als nicht ausgeführt vermerkt. [GPU-Tests](Documentation/Editor/GPU-Regression-Testing.md)
 
 **Ausgangslage:** `GPU-Regression-Testing.md` sagt „Linux/Lavapipe CI has not been run". `Testing.md` führt dagegen einen Linux-Lauf mit Lavapipe, bestandenen Readback-Stufen und Negativprobe auf.
 
@@ -656,7 +664,7 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Abnahme:**
 
-- [ ] Beide Dokumente nennen denselben Stand und denselben Lauf.
+- [x] Beide Dokumente nennen denselben Stand und denselben Lauf.
 
 <a id="task-qal-034"></a>
 
@@ -689,7 +697,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 ### QAL-035 – Lange Runtime-Bauphase beim Export erklären und den Fortschritt nicht zurückspringen lassen
 
-**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler und Prüfauftrag · **Belegstatus:** zwei Exporte beobachtet, Ursache der zweiten Bauphase offen; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Fehler und Prüfauftrag · **Belegstatus:** zwei Exporte beobachtet, Ursache der zweiten Bauphase offen; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+
+**Stand 22.12.2026:** Ursache der zweiten Bauphase: Der Dist-Build trug eine Build-ID über das ganze Repository, sodass jede Änderung die Engine neu linkte (rund 70 s). Sie umfasst jetzt nur Engine-Quellen. Gemessen mit einer Kopie von ChunkWalk (Windows): vorher 252,4 s und 114,6 s; nachher 118,6 s (einmalige Umstellung), dann 11,0 s und 10,9 s nach einer neuen Datei im Repository. Ein direkter MSBuild-Wiederholungslauf kompilierte 0 Dateien. Fortschritt sinkt nicht mehr (`ProgressTracker`), die Anzeige nennt Variante und Dauer, `--verbose` die Zeit je Schritt, und die Asset-Prüfung nennt die geänderten Dateien. Tests: `Build progress never falls and lists every step`, `Build input changes name the files`.
 
 **Ausgangslage:** Der erste Release-Export eines 52-MB-Spiels aus dem Engine-Checkout dauerte 3:23 min (ohne Zeiten je Schritt), der zweite brach nach 65 s ab, weil die Projekt-Assets während des Exports geändert wurden; diese Ablehnung ist richtig. Im zweiten Lauf entfielen 48 s auf `Building runtime (Dist)`, also auf den Bau der Engine-Variante `v2-3d-notextshaping`. Ob er nötig war (parallele Quelländerungen) oder vermeidbar ist, wurde nicht geprüft. Die Anzeige nennt weder Variante noch Grund. Zudem springt sie von 78 % auf 75 %, weil `Trimming .NET runtime` fest 0,75 meldet und nach `Optimizing scene assets` (0,78) läuft.
 
@@ -707,9 +717,9 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 **Abnahme:**
 
-- [ ] Der gemeldete Fortschritt sinkt in keinem Export (Test).
-- [ ] Messwerte für ersten und zweiten Export ohne Änderung liegen vor; der zweite kompiliert keine Engine-Dateien.
-- [ ] Die Integritätsprüfung der Assets bleibt erhalten und nennt mindestens eine geänderte Datei.
+- [x] Der gemeldete Fortschritt sinkt in keinem Export (Test).
+- [x] Messwerte für ersten und zweiten Export ohne Änderung liegen vor; der zweite kompiliert keine Engine-Dateien.
+- [x] Die Integritätsprüfung der Assets bleibt erhalten und nennt mindestens eine geänderte Datei.
 
 ## Aufträge mit Komplexität K3
 
@@ -2299,6 +2309,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 ### QAL-028 – Paketupdate-Rollback und verbleibende Plattformpfade abnehmen
 
 **Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
+
+**Stand 22.12.2026:** Linux besteht jetzt (WSL2, Ubuntu 26.04): 9/9 Fehlerfälle und gültiges Update; Windows mit demselben Harness erneut bestanden. Dabei behoben: Nach dem Rollback eines Release mit nativer Schicht scheiterte jeder weitere Paketbau unter Linux, weil verwaiste Projektdateien mitgebaut wurden (`FunkeProjectBuild.cpp`). Offen bleiben macOS und ein echter entfernter SMB-Server. [Lauf](Documentation/Packages/Update-Rollback-Verification-2026-12.md#linux-run-on-22-december-2026)
 
 **Stand 14.12.2026:** Windows nach dem Umzug nach `Funke-Tooling` erneut bestanden: 8/8 Fehlerfälle plus gültiges Update lokal, auf `\\localhost\C$` und auf einem gemappten Laufwerk. Behoben: premake beta5 legte UNC-Ordner auf dem lokalen Laufwerk an (`premake/compat.lua`, Test `test_premake_unc_paths.py`), und der In-Process-Compiler fiel auf gemappten Laufwerken bei jedem Recompile auf `dotnet build` zurück (`ScriptBuiltInHosts.cpp`; der Harness meldet das jetzt als `script-compiler-path-mismatch`). Offen bleiben Linux/macOS und ein echter entfernter SMB-Server.
 

@@ -225,6 +225,18 @@ TEST_CASE("Build input fingerprints detect source-tree changes") {
 	CHECK(after.Entries.size() == before.Entries.size() + 1);
 }
 
+TEST_CASE("Build input changes name the files") {
+	DirectoryFingerprint before;
+	before.Entries = { { "kept.png", 1 }, { "edited.png", 1 }, { "old.cs", 1 } };
+	DirectoryFingerprint after;
+	after.Entries = { { "kept.png", 1 }, { "edited.png", 2 }, { "new.cs", 1 } };
+	CHECK(DescribeDirectoryChanges(before, before).empty());
+	CHECK(DescribeDirectoryChanges(before, after) == "edited.png (changed), new.cs (added), old.cs (removed)");
+	CHECK(DescribeDirectoryChanges(before, after, 1) == "edited.png (changed) and 2 more");
+	after.Error = "disk unavailable";
+	CHECK(DescribeDirectoryChanges(before, after) == "disk unavailable");
+}
+
 TEST_CASE("Build output rejects the Assets tree after normalization") {
 	ScopedBuildOutputDirectory directory;
 	const auto assets = directory.Root / "Assets";

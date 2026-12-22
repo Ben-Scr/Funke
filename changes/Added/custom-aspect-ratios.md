@@ -1,0 +1,1 @@
+- **Custom aspect ratios.** The Game View's aspect menu has **Add Custom...** for your own named ratios, such as "Pixel 9a 1080x2400". Rename or delete them under **Project Settings > Display**, and use them for the shipped game too. Built-in ratios now say what they are for, such as 9:16 (Portrait), and 16:10 and 1:1 are also available for builds.

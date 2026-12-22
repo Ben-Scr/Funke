@@ -62,6 +62,20 @@ Windows x64 Release, `1761d7f6` plus the working changes. Editor, CLI, PackageTo
 - UNC: `premake5 --file=premake/project-packages.lua --funke-project=<project on \\localhost\C$> vs2022` still fails with `unable to write file to '//localhost/C$/.../FunkeProjectPackages.sln'`. The result is the same for backslash and forward-slash input because premake normalizes both forms. The editor harness on a UNC project stays blocked.
 - POSIX editor rollback: **still blocked**. A Linux build of the current tree was attempted in WSL (a copy that reused `~/Index`'s Dawn and SDL artifacts, which have the same pins). It failed because the copy caught the package sources mid-move to `Funke-Tooling`. A second sync was aborted, and the host disk was too full to try again. The editor rollback has not run on Linux or macOS.
 
+## Linux run on 22 December 2026
+
+Linux x86_64 Release in WSL2 (Ubuntu 26.04, kernel 6.6.87.2) under Xvfb with software Vulkan, built from a snapshot of `ab84ade4` plus the working changes. The harness was ported to POSIX: the failing native library refers to an undefined symbol instead of failing in `DllMain`, and `lock-write-failure` makes the project folder read-only, because POSIX replaces a read-only file.
+
+| Run | Platform | Result |
+|---|---|---|
+| `rb-163023` | Linux, before the fix | 8 of 9 restored. `lock-write-failure` and the valid update failed |
+| `rb-163838` | Linux, after the fix | 9 of 9 restored, valid update passed, 70.8 s |
+| `run-20261222-win` | Windows x64, same harness and fix | all scenarios and the valid update passed |
+
+**Defect found and fixed.** Once a release with a native layer had been rolled back, every later package build failed with `No rule to make target 'Pkg.Probe.Rollback.Native'`. The generated project of the rejected layer stays on disk, and the package build passed every project it found to `make`. It now builds only projects that the generated solution lists (`FunkeProjectBuild.cpp`). A package that drops its native layer in a normal update hits the same path.
+
+Still open: macOS and a real remote SMB server.
+
 ## Recheck on 16 December 2026: failed package initialization
 
 Windows x64 Release, `700a8ac3` plus the working changes. `FunkePackage_OnLoad` returning non-zero used to keep the library loaded and listed in `PackageHost::GetLoaded()`, so `ShouldRollbackAfterLoad` saw the package as loaded and the update committed. Now such a package is unloaded again (`FunkePackage_OnUnload` runs, owner registrations are removed) and recorded in `PackageHost::GetLoadFailures()`, so the existing check rolls the update back; the error names the returned value.
@@ -107,7 +121,7 @@ Tests:
 
 ### Still open
 
-- **Linux and macOS editor rollback: not run.** The host had 6.5 GB free. A Linux build of the current tree in WSL needs a full engine build in the WSL disk on the same drive, which an earlier attempt filled. No macOS machine is available.
+- **Linux and macOS editor rollback: not run** (Linux has since passed, see [22 December](#linux-run-on-22-december-2026)). The host had 6.5 GB free. A Linux build of the current tree in WSL needs a full engine build in the WSL disk on the same drive, which an earlier attempt filled. No macOS machine is available.
 - The mapped-drive check used a mapping of the local admin share, not a remote SMB server.
 
 ## Remaining risks

@@ -1446,16 +1446,35 @@ namespace Funke::GameBuilder {
 	}
 
 
+	void ProgressTracker::Report(float progress, std::string_view stage) {
+		const auto now = std::chrono::steady_clock::now();
+		if (!m_Running || m_Steps.back().Stage != stage) {
+			if (m_Running) m_Steps.back().Seconds = std::chrono::duration<double>(now - m_StageStart).count();
+			m_Steps.push_back({ std::string(stage), 0.0 });
+			m_StageStart = now;
+			m_Running = true;
+		}
+		m_Progress = std::max(m_Progress, std::clamp(progress, 0.0f, 1.0f));
+		if (m_Callback) m_Callback(m_Progress, stage);
+	}
+
+	const std::vector<BuildStep>& ProgressTracker::Finish() {
+		if (std::exchange(m_Running, false)) {
+			m_Steps.back().Seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_StageStart).count();
+		}
+		return m_Steps;
+	}
+
 	namespace {
 		// State the build phases below share; each phase reads what earlier phases filled in.
 		struct BuildContext {
 			BuildContext(Request& input, Result& outcome, const ProgressCallback& onProgress)
-				: Input(input), Outcome(outcome), OnProgress(onProgress), Project(&input.Project),
+				: Input(input), Outcome(outcome), Progress(onProgress), Project(&input.Project),
 				TargetPlatform(input.Platform), PlatformPackage(input.PlatformPackage) {}
 
 			Request& Input;
 			Result& Outcome;
-			const ProgressCallback& OnProgress;
+			ProgressTracker Progress;
 			FunkeProject* Project;
 			const BuildPlatform TargetPlatform;
 			std::optional<PlatformPackageInfo>& PlatformPackage;
@@ -1503,8 +1522,15 @@ namespace Funke::GameBuilder {
 			std::string OutputExecutableStem;
 			std::filesystem::path ScriptCoreDir;
 
-			void Report(float progress, std::string_view stage) const {
-				if (OnProgress) OnProgress(std::clamp(progress, 0.0f, 1.0f), stage);
+			void Report(float progress, std::string_view stage) { Progress.Report(progress, stage); }
+
+			// The first build of a runtime compiles the whole engine; without this line it looks like a hang.
+			void ReportRuntimeBuild(const std::filesystem::path& outputDirectory) {
+				std::error_code ec;
+				const std::string runtime = Configuration + (Variant ? ", " + Variant->Id : std::string{});
+				Report(0.45f, std::filesystem::exists(outputDirectory / GetRuntimeExecutableFilename(), ec)
+					? "Updating engine runtime (" + runtime + ")"
+					: "Compiling engine runtime (" + runtime + "); the first export with these modules takes several minutes");
 			}
 
 			void Fail(std::string_view stage) {
@@ -1785,8 +1811,9 @@ namespace Funke::GameBuilder {
 			const BuildOutputSafety::DirectoryFingerprint postCopyFingerprint =
 				BuildOutputSafety::CaptureDirectoryFingerprint(c.Project->AssetsDirectory);
 			if (!(c.AssetInputFingerprint == postCopyFingerprint)) {
-				FNK_ERROR_TAG("Build", "Project Assets changed while the build snapshot was being captured.");
-				c.Fail("Project assets changed during snapshot");
+				const std::string changes = BuildOutputSafety::DescribeDirectoryChanges(c.AssetInputFingerprint, postCopyFingerprint);
+				FNK_ERROR_TAG("Build", "Project Assets changed while the build snapshot was being captured: {}", changes);
+				c.Fail("Project assets changed during snapshot: " + changes);
 				return false;
 			}
 			return true;
@@ -2102,13 +2129,15 @@ namespace Funke::GameBuilder {
 						c.Fail("MSBuild unavailable");
 						return false;
 					}
-					c.Report(0.45f, "Building runtime (" + c.Configuration + ")");
+					c.ReportRuntimeBuild(developmentRuntimeDirectory);
 					FNK_INFO_TAG("Build", "Building Funke-Runtime ({}{}) via {}...", c.Configuration,
 						c.Variant ? ", modules variant " + c.Variant->Id : std::string{}, msbuildPath);
 					std::vector<std::string> runtimeBuildCommand{
 						msbuildPath, runtimeProject.string(),
 						"/p:Configuration=" + c.Configuration, "/p:Platform=x64",
-						"/nr:false", "/v:minimal", "/nologo"
+						"/nr:false", "/v:minimal", "/nologo",
+						// Dist defaults to a build id over the whole repository, which relinks the engine after any edit.
+						"/p:FunkeBuildMetadataScope=engine"
 					};
 					if (c.Variant) {
 						// A variant's first build compiles the whole engine; serial compilation would take most of an hour.
@@ -2133,7 +2162,7 @@ namespace Funke::GameBuilder {
 				(void)runtimeProject;
 				(void)msbuildPath;
 				if (HasEngineMakefile(runtimeWorkspace)) {
-					c.Report(0.45f, "Building runtime (" + c.Configuration + ")");
+					c.ReportRuntimeBuild(developmentRuntimeDirectory);
 					FNK_INFO_TAG("Build", "Building Funke-Runtime ({}{})...", c.Configuration,
 						c.Variant ? ", modules variant " + c.Variant->Id : std::string{});
 					const Process::Result runtimeBuild = RunEngineMake(runtimeWorkspace, c.Configuration, { "Funke-Runtime" });
@@ -2599,7 +2628,7 @@ namespace Funke::GameBuilder {
 		bool TrimBundledDotNetRuntime(BuildContext& c) {
 			if (!c.ManagedScripting || c.PlatformPackageBuild || !c.Input.BundleDotNetRuntime || !c.Input.TrimDotNetRuntime) return true;
 			if (!std::filesystem::is_directory(c.ContentDir / "dotnet")) return true;
-			c.Report(0.75f, "Trimming .NET runtime");
+			c.Report(0.85f, "Trimming .NET runtime");
 			DotNetRuntimeBundle::TrimOptions options;
 			options.KeepDiagnostics = c.Configuration == "Debug";
 			DotNetRuntimeBundle::TrimResult trim;
@@ -2745,8 +2774,9 @@ namespace Funke::GameBuilder {
 			const BuildOutputSafety::DirectoryFingerprint finalAssetFingerprint =
 				BuildOutputSafety::CaptureDirectoryFingerprint(c.Project->AssetsDirectory);
 			if (!(c.AssetInputFingerprint == finalAssetFingerprint)) {
-				FNK_ERROR_TAG("Build", "Project Assets changed during the build; discarding mixed-version output.");
-				c.Fail("Project assets changed during build");
+				const std::string changes = BuildOutputSafety::DescribeDirectoryChanges(c.AssetInputFingerprint, finalAssetFingerprint);
+				FNK_ERROR_TAG("Build", "Project Assets changed during the build; discarding mixed-version output: {}", changes);
+				c.Fail("Project assets changed during build: " + changes);
 				return false;
 			}
 			return true;
@@ -2755,6 +2785,7 @@ namespace Funke::GameBuilder {
 		bool RunPlatformBuilder(BuildContext& c) {
 			if (c.PlatformPackageBuild) {
 				c.Report(0.80f, "Building with " + c.PlatformPackage->Name);
+				const float builderStart = c.Progress.Current();
 				PlatformBuilder::BuildRequest platformRequest;
 				platformRequest.EngineRoot = c.EngineRoot;
 				platformRequest.ProjectRoot = Path::FromUtf8(c.Project->RootDirectory);
@@ -2785,7 +2816,7 @@ namespace Funke::GameBuilder {
 				if (c.HasStagedAppIcon) platformRequest.IconPath = c.StagedAppIcon;
 				const PlatformBuilder::BuildResult platformResult = PlatformBuilder::Build(*c.PlatformPackage, platformRequest,
 					[&](float progress, std::string_view stage) {
-						c.Report(0.80f + 0.15f * progress, stage);
+						c.Report(builderStart + (0.95f - builderStart) * progress, stage);
 					});
 				if (!platformResult.Succeeded) {
 					FNK_ERROR_TAG("Build", "{} build failed: {}", FunkeBuildProfile::PlatformDisplayName(c.TargetPlatform),
@@ -2847,18 +2878,27 @@ namespace Funke::GameBuilder {
 			&& EmbedWindowsIcon(c)
 			&& FinishStaging(c)
 			&& RunPlatformBuilder(c);
-		if (!staged) return result;
+		const auto finishSteps = [&] {
+			result.Steps = c.Progress.Finish();
+			for (const BuildStep& step : result.Steps) FNK_INFO_TAG("Build", "Step {:7.1f} s  {}", step.Seconds, step.Stage);
+		};
+		if (!staged) {
+			finishSteps();
+			return result;
+		}
 
 		c.Report(0.95f, "Finalizing");
 		std::string publishError;
 		if (!c.Staging->Publish(publishError)) {
 			FNK_ERROR_TAG("Build", "Failed to publish staged output: {}", publishError);
 			c.Fail("Build publish failed");
+			finishSteps();
 			return result;
 		}
 		float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - buildStart).count();
 		FNK_INFO_TAG("Build", "Build completed in {:.2f}s -> {}", elapsed, result.OutputDirectory);
 		c.Report(1.0f, "Build complete");
+		finishSteps();
 
 		result.Succeeded = true;
 		result.Stage = "Build complete";

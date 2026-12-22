@@ -10,7 +10,6 @@
 #include "Scene/SceneDefinition.hpp"
 #include "Scene/SceneManager.hpp"
 
-#include <Collections/AspectRatio.hpp>
 #include <Scene/EntityHelper.hpp>
 #include <Serialization/SceneSerializer.hpp>
 #include <Serialization/Path.hpp>
@@ -66,10 +65,8 @@ public:
 			// BuildFullscreen is true. Has no effect for windowed builds.
 			config.WindowSpecification.FullscreenMode = project->BuildFullscreenMode;
 			config.WindowSpecification.Orientation = project->MobileOrientation;
-			// Resolves the stored preset label ("16:9" etc.) to a float
-			// aspect. "Free Aspect" / unknown labels resolve to 0.0f
-			// which the Window treats as "no lock".
-			config.WindowSpecification.AspectLock = AspectRatioFromLabel(project->BuildAspect);
+			// 0 is "no lock".
+			config.WindowSpecification.AspectLock = project->ResolveAspect(project->BuildAspect);
 			config.RunInBackground = project->BuildRunInBackground;
 			config.Vsync = project->BuildVsync;
 		} else {

@@ -561,7 +561,7 @@ namespace Funke::UI {
 			Host(Scene& scene, EntityHandle root, EntityHandle entity, float width, float height)
 				: Owner(scene), Entity(entity), Width(width), Height(height), Native(UIWindow::FromScene(scene)) { WorldRoot = root; }
 			bool KeyHeld(KeyCode key) const { return Native ? Native->GetKey(key) : Funke::Input::GetKey(key); }
-			bool KeyPressed(KeyCode key) const { return Native ? Native->GetKeyDown(key) : Funke::Input::GetKeyDown(key); }
+			bool KeyPressed(KeyCode key) const { return Native ? Native->GetKeyDown(key) : Funke::Input::GetKeyDownForUI(key); }
 			bool MousePressed(MouseButton button) const { return Native ? Native->GetMouseDown(int(button)) : Funke::Input::GetMouseDown(button); }
 			std::string TypedText() const { return Native ? std::string(Native->GetTypedText()) : Funke::Input::GetTypedTextUtf8(); }
 

@@ -22,6 +22,8 @@ namespace Funke {
 		FUNKE_API static std::vector<EntityHandle> NavigationOrder(Scene& scene);
 		FUNKE_API static EntityHandle PickFocusable(Scene& scene, const Vec2& screenUi);
 		FUNKE_API void UpdateNavigation(Scene& scene, const NavigationInput& input);
+		// This frame's key and controller presses, without those a script consumed (Input::ConsumeKey).
+		FUNKE_API void ReadNavigation(NavigationInput& navigation);
 		FUNKE_API void Update(Scene& scene) override;
 		void OnDestroy(Scene&) override {
 			m_FocusedEntity = entt::null;

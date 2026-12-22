@@ -871,6 +871,11 @@ namespace Funke {
 		return CanReadScriptInput() ? (app->GetInput().GetKeyUp(static_cast<KeyCode>(keyCode)) ? 1 : 0) : 0;
 	}
 
+	static void Funke_Input_ConsumeKey(int keyCode) { Input::ConsumeKey(static_cast<KeyCode>(keyCode)); }
+	static void Funke_Input_ConsumeGamepadButton(int button, int gamepadIndex) {
+		Input::ConsumeGamepadButton(static_cast<GamepadButton>(button), gamepadIndex);
+	}
+
 	static int Funke_Input_GetAnyKey()
 	{
 		auto* app = Application::GetInstance();
@@ -1221,6 +1226,8 @@ namespace Funke {
 
 		b.Input_GetKey = FNK_GUARDED_BINDING(Funke_Input_GetKey);
 		b.Input_GetKeyDown = FNK_GUARDED_BINDING(Funke_Input_GetKeyDown);
+		b.Input_ConsumeKey = FNK_GUARDED_BINDING(Funke_Input_ConsumeKey);
+		b.Input_ConsumeGamepadButton = FNK_GUARDED_BINDING(Funke_Input_ConsumeGamepadButton);
 		b.Input_GetKeyUp = FNK_GUARDED_BINDING(Funke_Input_GetKeyUp);
 		b.Input_GetAnyKey = FNK_GUARDED_BINDING(Funke_Input_GetAnyKey);
 		b.Input_GetMouseButton = FNK_GUARDED_BINDING(Funke_Input_GetMouseButton);

@@ -117,6 +117,28 @@ Inspector and native InteractableComponent; no new managed binding-table entries
 are introduced by this feature.
 
 
+## One key for the game and the UI
+
+Scripts run before the UI in a frame. If a script acts on Enter, Space, an arrow key
+or a gamepad button while a control has focus, both react to the same press. Call
+`Input.ConsumeKey` or `Input.ConsumeGamepadButton` when the script has used it:
+
+```csharp
+if (Input.GetKeyDown(KeyCode.Enter) || Input.GetGamepadButtonDown(GamepadButton.A))
+{
+    Input.ConsumeKey(KeyCode.Enter);
+    Input.ConsumeGamepadButton(GamepadButton.A);
+    StartRace();
+}
+```
+
+The UI, including Funke.UI canvases, then ignores the press for the rest of the frame.
+A consumed D-pad direction does not move the focus while it stays held. Other scripts
+still read the press with `GetKeyDown`. Call it from `OnUpdate`. Bolt has the same two
+functions; native scripts use `Input::ConsumeKey` and `Input::ConsumeGamepadButton`.
+Without a call nothing changes. For controls that should never take keyboard focus,
+set `Interactable.Focusable` to false instead.
+
 ## Widget implementation boundary
 
 `UIEventSystem` owns mouse/finger capture, hover, pressed owners and text-action

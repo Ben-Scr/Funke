@@ -1,0 +1,1 @@
+- **Clearer Funke.UI names.** `Size.Fit` and `Size.Fill` replace -1 and 0 for widget sizes, and `e.Index` gives the chosen index of a Segmented, Tabs or Dropdown change, in C# and C++. The numbers still work.

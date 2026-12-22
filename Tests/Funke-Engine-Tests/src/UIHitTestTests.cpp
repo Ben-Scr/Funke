@@ -23,11 +23,36 @@
 #include "Serialization/SceneSerializer.hpp"
 #include "Serialization/Json.hpp"
 #include "Core/Application.hpp"
+#include "Core/Input.hpp"
+#include "Core/KeyCode.hpp"
 #include "Core/Window.hpp"
 
 #include <entt/entity/registry.hpp>
 
 using namespace Funke;
+
+namespace Funke {
+	// A private Input as the current one, so presses need no window or controller.
+	struct InputTestAccess {
+		Input State;
+		Input* Previous = Input::TryGetCurrent();
+		InputTestAccess() { Input::SetCurrent(&State); }
+		~InputTestAccess() {
+			State.m_Gamepads[0].Connected = false;
+			Input::SetCurrent(Previous);
+		}
+		void NextFrame() {
+			State.Update();
+			State.m_CurrentKeyStates.fill(false);
+			State.m_Gamepads[0].CurrentButtons.fill(false);
+		}
+		void Press(KeyCode key) { State.OnKeyDown(static_cast<int>(key)); }
+		void Press(GamepadButton button) {
+			State.m_Gamepads[0].Connected = true;
+			State.m_Gamepads[0].CurrentButtons[static_cast<int>(button)] = true;
+		}
+	};
+}
 
 namespace {
 	EntityHandle MakeRect(entt::registry& registry, EntityHandle parent, Vec2 position, Vec2 size) {
@@ -73,6 +98,57 @@ namespace {
 			else if (Previous.IsActive()) Window::SetUIRegion(Previous.OffsetX, Previous.OffsetY, Previous.Width, Previous.Height, Previous.WindowToRegionScale);
 		}
 	};
+}
+
+TEST_CASE("UI ignores presses a script consumed and scripts still read them") {
+	NavigationFixture ui;
+	InputTestAccess input;
+	const auto activated = [&] {
+		UIFocusSystem::NavigationInput navigation;
+		ui.Focus.ReadNavigation(navigation);
+		ui.Registry.get<InteractableComponent>(ui.First).ActivatedThisFrame = false;
+		ui.Step(navigation);
+		return ui.Registry.get<InteractableComponent>(ui.First).ActivatedThisFrame;
+	};
+	for (const KeyCode key : { KeyCode::Enter, KeyCode::KpEnter, KeyCode::Space }) {
+		CAPTURE(static_cast<int>(key));
+		input.NextFrame();
+		input.Press(key);
+		CHECK(activated());
+		Input::ConsumeKey(key);
+		CHECK_FALSE(activated());
+		CHECK(Input::GetKeyDown(key));
+		// Consumption ends with the frame.
+		input.NextFrame();
+		input.Press(key);
+		CHECK(activated());
+	}
+	input.NextFrame();
+	input.Press(GamepadButton::A);
+	CHECK(activated());
+	Input::ConsumeGamepadButton(GamepadButton::A);
+	CHECK_FALSE(activated());
+	CHECK(Input::GetGamepadButtonDown(GamepadButton::A));
+
+	// A consumed direction must not move the focus on a later frame while it is still held.
+	input.NextFrame();
+	input.Press(GamepadButton::DPadRight);
+	Input::ConsumeGamepadButton(GamepadButton::DPadRight);
+	activated();
+	CHECK(ui.Focused(ui.First));
+	input.NextFrame();
+	input.Press(GamepadButton::DPadRight);
+	activated();
+	CHECK(ui.Focused(ui.First));
+	input.NextFrame();
+	activated();
+	input.NextFrame();
+	input.Press(GamepadButton::DPadRight);
+	activated();
+	CHECK(ui.Focused(ui.Second));
+
+	Input::ConsumeKey(static_cast<KeyCode>(-1));
+	Input::ConsumeGamepadButton(GamepadButton::A, 99);
 }
 
 TEST_CASE("UI keyboard dropdown previews without committing and cancels without losing focus") {

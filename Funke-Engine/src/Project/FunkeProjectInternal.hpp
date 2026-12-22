@@ -9,6 +9,7 @@
 // FUNKE_API: Funke-Tooling (project creation and package builds) shares these with the engine.
 namespace Funke::ProjectInternal {
 	FUNKE_API bool IsValidSceneName(std::string_view value);
+	std::string CleanAspectName(std::string_view name);
 	FUNKE_API bool IsSafeBuildPathToken(std::string_view value, bool allowDot);
 	FUNKE_API void ResolvePaths(FunkeProject& project);
 	FUNKE_API void ReportCreateProgress(const FunkeProject::CreateProgressCallback& callback, float progress, std::string_view stage);

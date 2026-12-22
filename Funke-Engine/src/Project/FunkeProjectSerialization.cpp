@@ -264,11 +264,11 @@ namespace Funke {
 	}
 
 	static bool IsKnownProjectMember(std::string_view name) {
-		static constexpr std::array<std::string_view, 65> knownMembers = {
+		static constexpr std::array<std::string_view, 66> knownMembers = {
 			"projectFormatVersion", "name", "engineVersion", "startupScene", "lastOpenedScene",
 			"gameViewAspect", "gameViewVsync", "editorView3D", "buildWidth", "buildHeight", "buildMinWidth",
 			"buildMinHeight", "buildMaxWidth", "buildMaxHeight", "buildFullscreen",
-			"buildFullscreenMode", "buildResizable", "buildRunInBackground", "buildVsync", "buildAspect",
+			"buildFullscreenMode", "buildResizable", "buildRunInBackground", "buildVsync", "buildAspect", "customAspects",
 			"mobileOrientation", "uiReferenceWidth", "uiReferenceHeight", "uiScaleMode", "uiScaleMatch", "appIcon", "executableName",
 			"productName", "buildVersion", "buildCompany", "splashScreen", "buildScenes", "globalSystems",
 			"packages", "profiler", "showRuntimeStats", "showRuntimeLogs", "devConsole", "prefsProfile", "graphics",
@@ -614,6 +614,18 @@ namespace Funke {
 		root.AddMember("buildRunInBackground", project.BuildRunInBackground);
 		root.AddMember("buildVsync", project.BuildVsync);
 		root.AddMember("buildAspect", project.BuildAspect);
+		if (!project.CustomAspects.empty()) {
+			Json::Value ratios = Json::Value::MakeArray();
+			for (const auto& ratio : project.CustomAspects) {
+				Json::Value entry = Json::Value::MakeObject();
+				entry.AddMember("id", ratio.Id);
+				entry.AddMember("name", ratio.Name);
+				entry.AddMember("width", ratio.Width);
+				entry.AddMember("height", ratio.Height);
+				ratios.Append(std::move(entry));
+			}
+			root.AddMember("customAspects", std::move(ratios));
+		}
 		root.AddMember("uiReferenceWidth", project.UIReferenceWidth);
 		root.AddMember("uiReferenceHeight", project.UIReferenceHeight);
 		root.AddMember("uiScaleMode", std::string(FunkeProject::UIScaleModeToString(project.UIScaling)));
@@ -1044,10 +1056,33 @@ namespace Funke {
 						}
 					}
 				}
+				project.CustomAspects.clear();
+				if (const Json::Value* ratios = root.FindMember("customAspects"); ratios && ratios->IsArray()) {
+					for (const Json::Value& entry : ratios->GetArray()) {
+						const auto text = [&](const char* key) { const auto* value = entry.FindMember(key); return value ? value->AsStringOr() : std::string{}; };
+						const auto size = [&](const char* key) { const auto* value = entry.FindMember(key); return value ? value->AsIntOr(0) : 0; };
+						CustomAspectRatio ratio{ text("id"), CleanAspectName(text("name")), size("width"), size("height") };
+						const bool taken = ratio.Id == "Project" || FindAspectRatioChoice(GetAspectRatioChoices(project.CustomAspects), ratio.Id) >= 0;
+						if (ratio.Id.empty() || taken || ratio.Width < 1 || ratio.Height < 1
+							|| ratio.Width > CustomAspectRatio::k_MaxSize || ratio.Height > CustomAspectRatio::k_MaxSize) {
+							FNK_CORE_WARN_TAG("Project", "Ignoring custom aspect '{}' ({}): it needs its own id and a width and height from 1 to {}",
+								ratio.Name, ratio.Id, CustomAspectRatio::k_MaxSize);
+							continue;
+						}
+						project.CustomAspects.push_back(std::move(ratio));
+					}
+				}
+				const auto isKnownAspect = [&](std::string_view key) {
+					return FindAspectRatioChoice(GetAspectRatioChoices(project.CustomAspects), key) >= 0;
+				};
 				if (const Json::Value* gameViewAspectValue = root.FindMember("gameViewAspect")) {
-					const std::string gameViewAspect = gameViewAspectValue->AsStringOr();
+					std::string gameViewAspect = gameViewAspectValue->AsStringOr();
 					if (!gameViewAspect.empty()) {
-						project.GameViewAspect = gameViewAspect;
+						if (gameViewAspect != "Project" && !isKnownAspect(gameViewAspect)) {
+							FNK_CORE_WARN_TAG("Project", "Unknown gameViewAspect '{}'; using 'Free Aspect'", gameViewAspect);
+							gameViewAspect = "Free Aspect";
+						}
+						project.GameViewAspect = std::move(gameViewAspect);
 					}
 				}
 				if (const Json::Value* gameViewVsyncValue = root.FindMember("gameViewVsync")) {
@@ -1095,11 +1130,7 @@ namespace Funke {
 				}
 				if (const Json::Value* buildAspectValue = root.FindMember("buildAspect")) {
 					std::string raw = buildAspectValue->AsStringOr("Free Aspect");
-					bool matched = false;
-					for (const auto& preset : k_AspectRatioPresets) {
-						if (raw == preset.Label) { matched = true; break; }
-					}
-					if (!matched) {
+					if (!isKnownAspect(raw)) {
 						FNK_CORE_WARN_TAG("Project",
 							"Unknown buildAspect '{}' — falling back to 'Free Aspect'", raw);
 						raw = "Free Aspect";

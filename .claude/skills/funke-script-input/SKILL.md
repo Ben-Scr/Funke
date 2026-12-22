@@ -88,6 +88,10 @@ public class TouchReader : EntityScript
 
 Up to four pads, index 0 by default: `IsGamepadConnected(i)`, `GetGamepadButton`, `GetGamepadButtonDown`, `GetGamepadButtonUp`, `GetLeftStick(i)`, `GetRightStick(i)`, `GetGamepadTrigger(GamepadAxis.LeftTrigger, i)`, `GetGamepadAxis(axis, i)`. Buttons: `A`, `B`, `X`, `Y`, `LeftBumper`, `RightBumper`, `Back`, `Start`, `Guide`, `LeftThumb`, `RightThumb`, `DPadUp`, `DPadRight`, `DPadDown`, `DPadLeft`. `Input.GamepadDeadzone` sets the stick dead zone. Events `GamepadConnected` and `GamepadDisconnected` carry a `GamepadDevice`.
 
+## Keys the UI also uses
+
+Enter, Space, arrows and gamepad A also drive the focused UI control. After acting on such a press in `OnUpdate`, call `Input.ConsumeKey(key)` or `Input.ConsumeGamepadButton(button, pad)`: the UI ignores it this frame, other scripts still see it. Example in `funke-script-ui`.
+
 ## Events
 
 `Input.KeyDown`, `KeyUp`, `CharEntered` (text), `MouseDown`, `MouseUp`, `MouseScroll`, `MouseMove`. They are static: subscribe in `OnEnable` and unsubscribe in `OnDisable`, or handlers pile up across scene loads and Play sessions.

@@ -166,12 +166,20 @@ namespace Funke::UI {
 		// Channel bits; zero means all of them.
 		uint32_t Channels = 0;
 	};
+	// Special values of Widget::Width and Height: Fill takes the parent's space (or a weighted share in a row or
+	// column), Fit measures the content.
+	namespace Size {
+		inline constexpr float Fill = 0;
+		inline constexpr float Fit = -1;
+	}
 	struct Event {
 		Key Id;
 		EventType Type;
 		float Value;
 		Key Related = 0;
 		float X = 0, Y = 0;
+		// Value as the chosen index of a Segmented, Tabs or Dropdown Change.
+		int Index() const { return static_cast<int>(Value + .5f); }
 	};
 	struct DragState { Key Source = 0, Target = 0; float X = 0, Y = 0; };
 	struct DropdownState { int Count = 0, Selected = 0, Highlighted = -1; };

@@ -92,6 +92,25 @@ public sealed class EnergyHud : EntityScript
 
 For a reactive screen, derive from `WidgetView`, create state with `CreateState(initial)` and call `Update()` once on start and once per script update. Override `OnEvent` to change state. Changes coalesce into one call to `Build` per update. A view owns its canvas. Dispose the view on destruction. The [settings example](../../../packages/Funke.UI.CSharp/examples/Settings.cs) demonstrates this pattern with a simulated volume setting.
 
+### Values that change every frame
+
+A `State<T>` rebuilds the tree on every change. For a charge bar, a timer or a counter, keep a plain field instead: `Build` reads it, and `Canvas.SetValue` or `Canvas.SetText` patches the mounted widget without a rebuild. A later rebuild for another reason then still shows the current value.
+
+```csharp
+private float charge;
+
+public void SetCharge(float value)
+{
+    charge = value;
+    Canvas.SetValue(ChargeBar, charge);           // no Build
+    Canvas.SetText(ChargeText, $"{charge * 100:0} %");
+}
+
+protected override void Build(WidgetTree widgets) => widgets
+    .Add(new(ChargeBar, Kind.Progress) { Height = 12, Value = charge })
+    .Add(new(ChargeText, Kind.Text) { Y = 16, Height = Size.Fit }, $"{charge * 100:0} %");
+```
+
 ## Native C++
 
 Link the native package, include its `include/` directory, and use `WidgetTree.hpp`. The engine-independent `Document` can also run in a test without a scene.
@@ -210,9 +229,9 @@ On an authored canvas, the override lasts until the component changes or the sce
 ## Layout and controls
 
 - Each widget has a unique nonzero 64-bit key. Declare parents before children. Parent zero denotes a root. Later siblings paint in front. Submissions with invalid geometry, invalid text ranges or depth over 128 are rejected. An empty tree clears the canvas. A [duplicate key](#duplicate-keys) does not reject the tree: the later widget is left out and the log warns once per key.
-- Coordinates are canvas units from the top left. On screen canvases they are window pixels divided by the [scale factor](#screen-scaling). Positive sizes are fixed, zero fills, and -1 measures content. In a row or column, zero-sized children share the remaining main-axis space by positive weight. A scroll container uses natural heights for zero-height children. Stack children can use alignment from 0 to 1 and pixel offsets. Parents clip descendants. Use padding on containers and gap between flow children.
+- Coordinates are canvas units from the top left. On screen canvases they are window pixels divided by the [scale factor](#screen-scaling). Positive sizes are fixed, `Size.Fill` (0, the default) fills, and `Size.Fit` (-1) measures the content; in C++ they are `Size::Fill` and `Size::Fit`. In a row or column, zero-sized children share the remaining main-axis space by positive weight. A scroll container uses natural heights for zero-height children. Stack children can use alignment from 0 to 1 and pixel offsets. Parents clip descendants. Use padding on containers and gap between flow children.
 - `Stack`, `Row`, `Column`, `Scroll`, `Box` and `Spacer` compose layouts. `Text` uses the default engine font. `Image` takes a texture asset UUID. Pack colors as 0xRRGGBBAA. Zero means inherit or use the control default. Foreground, accent and font size flow down the tree. `SetTheme` changes the canvas defaults.
-- `Wrap` places children from left to right and starts a new line when the next child would overflow. Children with zero or -1 dimensions use their natural size. Set the container's height to -1 to grow with its rows. `Gap` separates both rows and children. In the Inspector, choose **Add child → Wrap**. Use **Canvas theme** to set default colors and font size.
+- `Wrap` places children from left to right and starts a new line when the next child would overflow. Children with zero or -1 dimensions use their natural size. Set the container's height to `Size.Fit` to grow with its rows. `Gap` separates both rows and children. In the Inspector, choose **Add child → Wrap**. Use **Canvas theme** to set default colors and font size.
 - Set **Horizontal** on a Scroll widget to lay out its children along X. Zero-width children use their natural widths. Wheel input passes to an enclosing scroll container when the inner viewport reaches its limit. `TryGetScroll(id, out var metrics)` returns `Offset`, `Limit`, `Viewport` and `Horizontal`. The viewport excludes padding. Call `ScrollIntoView(id)` after layout to reveal an item without focusing it.
 - **Scrollbars.** A Scroll widget whose content is longer than its viewport reserves a strip for the thumb and its full hover target (the theme width plus five units). The strip sits at the right edge, at the left edge right to left, and along the bottom for Horizontal views. Its length is the viewport's share of the content and its position the scroll offset, so virtual lists show the bar for the full list. With a mouse the bar widens by 3 units and brightens under the pointer. Dragging the thumb scrolls the view, also while the pointer leaves the bar, and a press on the track pages one viewport toward it. The wheel works as before. On Android and iOS, and after touch input on other platforms, the bar is a thinner indicator that shows while the view moves and fades out about a second later; it takes no input. Views that fit show no bar and cost nothing. The theme sets the look: `Scrollbar` and `ScrollbarHover` are the thumb colors (zero uses the foreground color, faint), `ScrollbarWidth` the thickness (6 by default). `UiPalette.ToTheme` and the C++ kit's `Palette::ToTheme` set colors from the palette's muted text and text. `Options.NoScrollbar` leaves the full width or height available to content and hides the built-in bar.
 - `ReadOnly` allows a toggle or slider to receive focus while blocking user value changes. Scripts can still call `SetValue`. Use `tree.TextUtf8(index)` to read a builder label by node index before the next tree mutation.
@@ -298,7 +317,7 @@ Each shape is rasterized once on the CPU and kept as a texture while it does not
 `BackdropBlur` turns a widget's rounded box into glass. What is drawn behind it shows through, blurred by that many canvas units. `Refraction` bends it near the edges like a lens, by up to that many units, with a slight color fringe and a light rim. `Background` tints the glass, and its alpha is how strong the tint is. Glass widgets that touch or overlap melt into one shape, so glass drops pulled toward each other flow together.
 
 ```csharp
-ui.Add(new(20, Kind.Column, root) { Width = 460, Height = -1, Padding = 28, Radius = 32,
+ui.Add(new(20, Kind.Column, root) { Width = 460, Height = Size.Fit, Padding = 28, Radius = 32,
     BackdropBlur = 18, Refraction = 18, Background = 0xffffff1f });
 ```
 
@@ -326,11 +345,11 @@ Set `Options.Animated` on a widget and it and its whole subtree animate without 
 
 The duration is the theme's `Transition` (0.22 s by default; 0 turns transitions off for the canvas). Hover and press colors always fade: hover in about 0.12 s, press shows at once and fades out over 0.15 s. A toggle's switch slides over 0.18 s. Explicit `Animate` tracks are unaffected.
 
-**Folding.** `Options.Fold` animates content that opens and closes, such as a section's body under its header. A Fold widget added under a parent that was already shown grows from zero height to its content's height. Setting `Hidden` on it shrinks it to zero first, then hides it. Its children keep their full layout and are cut off at its edge, and the widgets after it move with it. A fold reversed midway turns back from its current height. The fold takes the theme's `Transition`, at most 0.2 s, with ease-out; with `Transition` 0 it snaps. Give the widget a content height (`Height = -1`). When several nested folds are added together, they grow as one. A height that changes for another reason, such as different rows, does not animate.
+**Folding.** `Options.Fold` animates content that opens and closes, such as a section's body under its header. A Fold widget added under a parent that was already shown grows from zero height to its content's height. Setting `Hidden` on it shrinks it to zero first, then hides it. Its children keep their full layout and are cut off at its edge, and the widgets after it move with it. A fold reversed midway turns back from its current height. The fold takes the theme's `Transition`, at most 0.2 s, with ease-out; with `Transition` 0 it snaps. Give the widget a content height (`Height = Size.Fit`). When several nested folds are added together, they grow as one. A height that changes for another reason, such as different rows, does not animate.
 
 ```csharp
 // Open: add the body with Fold. Close: send it once more with Hidden added, then leave it out.
-widgets.Add(new(20, Kind.Column, 10) { Height = -1, Options = Options.Fold | (open ? 0 : Options.Hidden) });
+widgets.Add(new(20, Kind.Column, 10) { Height = Size.Fit, Options = Options.Fold | (open ? 0 : Options.Hidden) });
 ```
 
 ```csharp
@@ -372,7 +391,7 @@ A slider's track runs between the centers of the knob at its two ends, so the fi
 | `Tabs` | Selected index | The same choices as a tab row with an underline that slides under the chosen tab. |
 | `Spinner` | Not used | Eight dots stepping around a circle in the accent color, for loading states. |
 
-A click picks the segment under the pointer; Left and Right step through segments when the control has focus, and Activate moves to the next one. Hover and press light only the segment under the pointer, and the pill darkens only while the chosen segment itself is pressed. Toggle and slider knobs grow by a tenth on hover and another tenth while pressed, and the keyboard focus ring goes around the switch, knob or check mark rather than the whole widget. `GetDropdown(id)` reports the count and selection of Segmented and Tabs too. Set `Options.Selected` on a list item, a card or a button to highlight it as the chosen one (its background mixes 35% toward the accent); screen readers report it as selected.
+A `Change` event carries the chosen index in `e.Index` (C++ `e.Index()`), also for dropdowns. A radio reports through its own key: the one whose `Change` has `Value` 1 is chosen. A click picks the segment under the pointer; Left and Right step through segments when the control has focus, and Activate moves to the next one. Hover and press light only the segment under the pointer, and the pill darkens only while the chosen segment itself is pressed. Toggle and slider knobs grow by a tenth on hover and another tenth while pressed, and the keyboard focus ring goes around the switch, knob or check mark rather than the whole widget. `GetDropdown(id)` reports the count and selection of Segmented and Tabs too. Set `Options.Selected` on a list item, a card or a button to highlight it as the chosen one (its background mixes 35% toward the accent); screen readers report it as selected.
 
 ```csharp
 widgets
@@ -420,7 +439,7 @@ Every ready-made control has the same two switches, `Enabled` and `ReadOnly`. `E
 `Kind.Link` is text drawn in the theme's `Link` color (`0x6cb4ffff` by default; `Foreground` overrides it) with an underline as wide as the text. It brightens on hover and darkens while pressed, takes Tab focus, and emits `Click` on a click, a tap or Enter, like a button without a background. Open the page in the handler:
 
 ```csharp
-widgets.Add(new(Privacy, Kind.Link, footer) { Width = -1, Height = -1 }, "Privacy policy");
+widgets.Add(new(Privacy, Kind.Link, footer) { Width = Size.Fit, Height = Size.Fit }, "Privacy policy");
 
 protected override void OnEvent(WidgetEvent e)
 {
@@ -428,7 +447,7 @@ protected override void OnEvent(WidgetEvent e)
 }
 ```
 
-Give a link `Width = -1` and `Height = -1` to size it to its text inside rows of other text; with 0 it fills its slot and centers the text. Screen readers announce it as a button. Links are whole widgets: a link inside a wrapped paragraph needs the paragraph split into a `Wrap` of Text and Link widgets.
+Give a link `Width = Size.Fit` and `Height = Size.Fit` to size it to its text inside rows of other text; with 0 it fills its slot and centers the text. Screen readers announce it as a button. Links are whole widgets: a link inside a wrapped paragraph needs the paragraph split into a `Wrap` of Text and Link widgets.
 
 ## Tooltips
 
@@ -657,7 +676,7 @@ protected override void Build(WidgetTree ui)
 private void BuildInbox(WidgetTree ui, ulong page) => refresh.Build(ui, page, 30, (u, holder) =>
 {
     u.Add(new(30, Kind.Scroll, holder));
-    u.Add(new(31, Kind.Column, 30) { Height = -1 });
+    u.Add(new(31, Kind.Column, 30) { Height = Size.Fit });
     foreach (var mail in mails)
         rows.BuildRow(u, 31, mail.Key, new Widget(0, Kind.Box) { Height = 90 },
             (v, face) => v.Add(new(mail.ButtonKey, Kind.Button, face), mail.Subject),
@@ -788,7 +807,7 @@ notes.LinkClicked += url => Application.OpenUrl(url);
 
 **`RichTextEditor`** also takes `Radius` and `BorderWidth`; set both to zero when it fills a panel that has its own frame.
 
-**`VideoView`** plays a video with player controls: a round play button over the picture while paused (a replay button at the end), a spinner until the first frame, and a bar with play and pause, the time, a seek bar and mute that hides after `HideAfter` seconds of playing. Tapping the picture shows the bar, or plays and pauses while it shows. `Open(path, play, loop)` opens a file through the engine's `VideoPlayer` (MP4 with H.264/AAC; Windows and Android decode video, other platforms show "This video can't play here"); `Attach(source)` plays any `IVideoSource` of your own. Bundle a video in `Assets` and open it from `Path.Combine(Application.DataPath, ...)`. With `Height = -1` the view takes the video's shape; zero sizes fill the parent. `Ended` reports the end, `Muted`, `Play`, `Pause` and `TogglePlay` drive it from code. Call `Update(canvas)` every frame and `Dispose` it when done. Moving the pointer over the seek bar (or dragging it) shows the frame and time there above the bar, decoded by a second, silent player (`ShowPreview`; `Attach(source, scrub: second)` for your own sources). Set `FullscreenParent` to a Stack covering the screen to get a fullscreen button: the video then covers the screen until the button or Escape brings it back (`Fullscreen`, `FullscreenChanged`).
+**`VideoView`** plays a video with player controls: a round play button over the picture while paused (a replay button at the end), a spinner until the first frame, and a bar with play and pause, the time, a seek bar and mute that hides after `HideAfter` seconds of playing. Tapping the picture shows the bar, or plays and pauses while it shows. `Open(path, play, loop)` opens a file through the engine's `VideoPlayer` (MP4 with H.264/AAC; Windows and Android decode video, other platforms show "This video can't play here"); `Attach(source)` plays any `IVideoSource` of your own. Bundle a video in `Assets` and open it from `Path.Combine(Application.DataPath, ...)`. With `Height = Size.Fit` the view takes the video's shape; zero sizes fill the parent. `Ended` reports the end, `Muted`, `Play`, `Pause` and `TogglePlay` drive it from code. Call `Update(canvas)` every frame and `Dispose` it when done. Moving the pointer over the seek bar (or dragging it) shows the frame and time there above the bar, decoded by a second, silent player (`ShowPreview`; `Attach(source, scrub: second)` for your own sources). Set `FullscreenParent` to a Stack covering the screen to get a fullscreen button: the video then covers the screen until the button or Escape brings it back (`Fullscreen`, `FullscreenChanged`).
 
 ```csharp
 var trailer = new VideoView(TrailerKeys) { Width = 640 };
@@ -1029,7 +1048,7 @@ viewport.PointerUp += p => { if (viewport.Source!.TryViewportPointToRay(p.Positi
 
 ```csharp
 var widgets = new WidgetTree()
-    .Add(new(1, Kind.Grid) { Columns = 2, RowHeight = 48, Gap = 8, Height = -1 })
+    .Add(new(1, Kind.Grid) { Columns = 2, RowHeight = 48, Gap = 8, Height = Size.Fit })
     .Add(new(2, Kind.Dropdown, 1) { Value = 1 }, "Low\nMedium\nHigh", "Quality")
     .Add(new(3, Kind.TextField, 1), "", "Player name")
     .Add(new(4, Kind.Button, 1) { Options = Options.Draggable, DragGroup = 7 }, "Card")
@@ -1037,7 +1056,7 @@ var widgets = new WidgetTree()
 canvas.Submit(widgets);
 ```
 
-- A Grid fills equal-width cells in sibling order. Hidden children consume no cells. Set `Columns` from 1 to 1024. A zero `RowHeight` sizes each row to its tallest child. Positive heights fix the cell height. Use `Height = -1` to fit the rows.
+- A Grid fills equal-width cells in sibling order. Hidden children consume no cells. Set `Columns` from 1 to 1024. A zero `RowHeight` sizes each row to its tallest child. Positive heights fix the cell height. Use `Height = Size.Fit` to fit the rows.
 - Dropdown text holds one choice per line. Its value is a zero-based index. Read the selected and highlighted indices with `TryGetDropdown`. The open menu accepts arrows, wheel scrolling, Enter, Escape and pointer selection. `SetDropdownOpen` opens or closes it programmatically. Listen for `Opened`, `Change` and `Closed`. For a live update use `SetText` to replace the choices and `SetValue` to select an index.
 - Drag a source more than five surface pixels to start a transfer. Source and target must share the same `DragGroup`, including group zero. On the keyboard, focus a source, activate it, navigate to the target and activate again. Escape cancels. `canvas.Drag` reports the source, target and pointer coordinates. `CancelDrag()` cancels a transfer.
 - The source receives `DragStart`, then `DragEnd` or `DragCancel`. The target receives `DragEnter`, `DragLeave` and `Drop` as applicable. A drop carries the target in `Id`, the source in `Related` and the pointer position in `X` and `Y`. The tree can be rebuilt during a drag, for example to show drop targets once it starts or a preview while one is hovered: the drag continues while its source remains, and the hovered target stays while it is still a drop target. Apply the move in your game model and rebuild the affected widgets. Dragging alone leaves the scene hierarchy unchanged.

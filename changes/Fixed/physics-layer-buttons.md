@@ -1,0 +1,1 @@
+- **Physics layers can be moved and deleted again.** The Move Up, Move Down and Delete Layer buttons in Project Settings were always disabled. Deleting a layer no longer fills `project.json` with names of unused layers.

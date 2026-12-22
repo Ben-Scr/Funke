@@ -74,6 +74,9 @@ public:
     static int MouseCount => 8;
     static bool GetKey(KeyCode key) { return (FkInput_GetKey((ulong)key, 0ul) != 0ul); }
     static bool GetKeyDown(KeyCode key) { return (FkInput_GetKeyDown((ulong)key, 0ul) != 0ul); }
+    // The UI ignores this press for the rest of the frame; scripts still read it.
+    static void ConsumeKey(KeyCode key) { FkInput_ConsumeKey((ulong)key, 0ul); }
+    static void ConsumeGamepadButton(GamepadButton button, int gamepad = 0) { if (gamepad >= 0) FkInput_ConsumeGamepadButton((ulong)button, (ulong)gamepad); }
     static bool GetKeyUp(KeyCode key) { return (FkInput_GetKeyUp((ulong)key, 0ul) != 0ul); }
     static bool GetMouseButton(MouseButton key) { return (FkInput_GetMouseButton((ulong)key, 0ul) != 0ul); }
     static bool GetMouseButtonUp(MouseButton key) { return (FkInput_GetMouseButtonUp((ulong)key, 0ul) != 0ul); }

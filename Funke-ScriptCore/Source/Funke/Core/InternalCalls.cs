@@ -692,6 +692,8 @@ internal static unsafe class InternalCalls
     internal static bool Input_IsGamepadConnected(int gamepad) => NativeCallbacks.Bindings.Input_IsGamepadConnected(gamepad) != 0;
     internal static bool Input_GetGamepadButton(int button, int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadButton(button, gamepad) != 0;
     internal static bool Input_GetGamepadButtonDown(int button, int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadButtonDown(button, gamepad) != 0;
+    internal static void Input_ConsumeKey(int key) => NativeCallbacks.Bindings.Input_ConsumeKey(key);
+    internal static void Input_ConsumeGamepadButton(int button, int gamepad) => NativeCallbacks.Bindings.Input_ConsumeGamepadButton(button, gamepad);
     internal static bool Input_GetGamepadButtonUp(int button, int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadButtonUp(button, gamepad) != 0;
     internal static float Input_GetGamepadAxis(int axis, int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadAxis(axis, gamepad);
     internal static uint Input_GetGamepadInstanceId(int gamepad) => NativeCallbacks.Bindings.Input_GetGamepadInstanceId(gamepad);

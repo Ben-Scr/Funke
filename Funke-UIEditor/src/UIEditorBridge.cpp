@@ -4,7 +4,6 @@
 #include "Preferences.hpp"
 
 #include "Bridge/PrefabPaths.hpp"
-#include "Collections/AspectRatio.hpp"
 #include "Components/General/NameComponent.hpp"
 #include "Core/Application.hpp"
 #include "Core/Window.hpp"
@@ -255,8 +254,8 @@ namespace Funke::UIEditor {
 		if (!project || !view.IsValid()) return;
 
 		// The game's own aspect, so portrait games aren't squashed.
-		float aspect = AspectRatioFromLabel(project->BuildAspect);
-		if (aspect <= 0) aspect = AspectRatioFromLabel(project->GameViewAspect);
+		float aspect = project->ResolveAspect(project->BuildAspect);
+		if (aspect <= 0) aspect = project->ResolveAspect(project->GameViewAspect);
 		if (aspect <= 0 && view.Width > 0 && view.Height > 0) aspect = float(view.Width) / float(view.Height);
 		aspect = aspect <= 0 ? 16.f / 9 : std::clamp(aspect, .25f, 4.f);
 		constexpr float k_LongSide = 480;

@@ -5,6 +5,7 @@
 #include "Project/PlatformPackages.hpp"
 #include "Serialization/SceneSerializer.hpp"
 
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -19,6 +20,29 @@ namespace Funke::GameBuilder {
 	// process work: no ImGui, no GPU, no loaded scenes — callers save their own dirty state first.
 
 	using ProgressCallback = std::function<void(float progress, std::string_view stage)>;
+
+	struct BuildStep {
+		std::string Stage;
+		double Seconds = 0.0;
+	};
+
+	// Passes progress on without ever letting it fall, and measures how long each stage took.
+	class ProgressTracker {
+	public:
+		explicit ProgressTracker(ProgressCallback callback) : m_Callback(std::move(callback)) {}
+
+		void Report(float progress, std::string_view stage);
+		float Current() const { return m_Progress; }
+		// Ends the running stage; later calls change nothing until the next Report.
+		const std::vector<BuildStep>& Finish();
+
+	private:
+		ProgressCallback m_Callback;
+		std::vector<BuildStep> m_Steps;
+		std::chrono::steady_clock::time_point m_StageStart{};
+		float m_Progress = 0.0f;
+		bool m_Running = false;
+	};
 
 	struct Request {
 		// Snapshot; its StartupScene, ActiveBuildProfile and ActiveRenderBackend are written into the
@@ -49,6 +73,7 @@ namespace Funke::GameBuilder {
 		std::string ExecutablePath;
 		std::string WebEntryPath;
 		std::string WebPreviewScript;
+		std::vector<BuildStep> Steps;
 	};
 
 	// Every .build profile of the project, sorted by name.

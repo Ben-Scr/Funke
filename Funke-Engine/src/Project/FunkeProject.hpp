@@ -1,4 +1,5 @@
 #pragma once
+#include "Collections/AspectRatio.hpp"
 #include "Collections/Vec2.hpp"
 #include "Core/Export.hpp"
 #include "Core/EngineModules.hpp"
@@ -81,6 +82,17 @@ namespace Funke {
 		bool BuildVsync = true;
 
 		std::string BuildAspect = "Free Aspect";
+
+		// The project's own ratios, for GameViewAspect and BuildAspect.
+		std::vector<CustomAspectRatio> CustomAspects;
+		// The ratio of a stored key; 0 (free) for "Free Aspect" and unknown keys.
+		float ResolveAspect(std::string_view key) const;
+		// Text such as "Pixel 9a 1080x2400" or "Phone 20:9"; empty unless it ends in a size of whole numbers.
+		static std::optional<CustomAspectRatio> ParseCustomAspect(std::string_view text);
+		// Adds a ratio under a new id; the sizes are clamped to 1..CustomAspectRatio::k_MaxSize.
+		const CustomAspectRatio& AddCustomAspect(std::string_view name, int width, int height);
+		// Selections of the removed ratio fall back to Free Aspect, with a warning.
+		bool RemoveCustomAspect(std::string_view id);
 
 		// Empty = use project Name. Stored without extension; build step appends the platform extension.
 		std::string ExecutableName;

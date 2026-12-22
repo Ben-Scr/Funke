@@ -529,6 +529,11 @@ namespace Funke {
 			return result;
 		}
 
+		// Project files of removed or rolled back package layers stay on disk; only the solution lists the current ones.
+		const std::filesystem::path solution = workspaceRoot / "FunkeProjectPackages.sln";
+		const std::string solutionText = std::filesystem::exists(solution, ec) ? File::ReadAllText(Path::ToUtf8(solution)) : std::string{};
+		ec.clear();
+
 		std::vector<std::filesystem::path> nativeProjects;
 		std::vector<std::filesystem::path> managedProjects;
 		for (std::filesystem::recursive_directory_iterator it(
@@ -542,6 +547,7 @@ namespace Funke {
 				ec.clear();
 				continue;
 			}
+			if (!solutionText.empty() && solutionText.find('"' + Path::ToUtf8(it->path().stem()) + '"') == std::string::npos) continue;
 			if (it->path().extension() == ".vcxproj") {
 				// Premake leaves its empty-workspace utility behind after the first package is added.
 				if (it->path() != generatedRoot / "FunkeProjectPackages.Empty" / "FunkeProjectPackages.Empty.vcxproj")

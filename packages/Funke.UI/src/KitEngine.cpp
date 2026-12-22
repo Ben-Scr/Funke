@@ -28,7 +28,7 @@ namespace Funke::UI::Kit {
 		for (int i = int(KeyCode::Space); i <= int(KeyCode::RightSuper); ++i) {
 			const auto code = static_cast<Funke::KeyCode>(i);
 			if (Funke::Input::GetKey(code)) keys.Held.set(size_t(i));
-			if (Funke::Input::GetKeyDown(code)) keys.Pressed.set(size_t(i));
+			if (Funke::Input::GetKeyDownForUI(code)) keys.Pressed.set(size_t(i));
 		}
 	}
 

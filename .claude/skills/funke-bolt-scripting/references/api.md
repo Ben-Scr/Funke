@@ -56,7 +56,7 @@ A file can hold several types and free functions. A namespace is declared as `na
 | Class | Members |
 |---|---|
 | `Time` | `DeltaTime`, `UnscaledDeltaTime`, `FixedDeltaTime`, `ElapsedTime`, `RealtimeSinceStartup`, `TimeScale`, `FrameCount` |
-| `Input` | `GetKey`, `GetKeyDown`, `GetKeyUp` (`KeyCode`), `GetMouseButton`, `GetMouseButtonDown`, `GetMouseButtonUp` (`MouseButton`), `MousePosition`, `GetMouseDelta()`, `GetScrollWheelDelta()`, `GetAxis()`, `GetAxisRaw()`, `TouchCount`, `GetTouch(i)`, `IsGamepadConnected`, `GetGamepadButton`, `GetLeftStick`, `GetRightStick`, `Acceleration`, `Gyroscope`; events `KeyDown`, `KeyUp`, `MouseDown`, `MouseUp`, `MouseScroll`, `MouseMove`, `CharEntered` |
+| `Input` | `GetKey`, `GetKeyDown`, `GetKeyUp`, `ConsumeKey` (`KeyCode`; the UI ignores this press), `ConsumeGamepadButton`, `GetMouseButton`, `GetMouseButtonDown`, `GetMouseButtonUp` (`MouseButton`), `MousePosition`, `GetMouseDelta()`, `GetScrollWheelDelta()`, `GetAxis()`, `GetAxisRaw()`, `TouchCount`, `GetTouch(i)`, `IsGamepadConnected`, `GetGamepadButton`, `GetLeftStick`, `GetRightStick`, `Acceleration`, `Gyroscope`; events `KeyDown`, `KeyUp`, `MouseDown`, `MouseUp`, `MouseScroll`, `MouseMove`, `CharEntered` |
 | `Log` | `Trace`, `Info`, `Warn`, `Error`, `Print`; event `LogMessage` |
 | `Application` | `Quit()`, `Platform`, `IsEditor`, `IsAutomatedRun`, `TargetFrameRate`, `ScreenWidth`, `ScreenHeight`, `SafeArea`, `ClipboardString`, `RequestPermission`, `GetPermissionState`, `PersistentDataPath`, `Version`; events `Started`, `Paused`, `Quitting`, `PlayModeExited` |
 | `Engine` | `Version`, `Platform`, `BuildConfiguration`, `GraphicsApi`, `GpuRenderer` |

@@ -1387,6 +1387,8 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<ulong, float*, float*, int*, byte*, int, int> FileDrop_Get;
     public delegate* unmanaged<ulong, float> DirectionalLight_GetAngularSize;
     public delegate* unmanaged<ulong, float, void> DirectionalLight_SetAngularSize;
+    public delegate* unmanaged<int, void> Input_ConsumeKey;
+    public delegate* unmanaged<int, int, void> Input_ConsumeGamepadButton;
 
 }
 

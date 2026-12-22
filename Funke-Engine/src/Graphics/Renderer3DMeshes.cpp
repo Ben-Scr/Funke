@@ -473,7 +473,7 @@ namespace Funke {
 
 		auto submitParts = [&](const glm::vec3& localMin, const glm::vec3& localMax, const glm::mat4& world,
 			uint64_t material, const Color& color, bool lit, bool shadows, bool cullable,
-			const MeshAsset* asset, uint64_t modelGuid, const ModelMaterialOverrides& overrides, auto&& resolve, const glm::mat3* normal = nullptr) {
+			const MeshAsset* asset, uint64_t modelGuid, const ModelMaterialOverrides& overrides, auto&& resolve, const glm::mat3* normal = nullptr, uint64_t overridesModel = 0) {
 			if (!asset || asset->Submeshes.empty() || material != 0 || wireframe) {
 				submit(localMin, localMax, world, material, color, lit, shadows, cullable, resolve, nullptr, nullptr, 0, normal);
 				return;
@@ -481,7 +481,7 @@ namespace Funke {
 			std::optional<size_t> base;
 			for (const auto& range : asset->Submeshes) {
 				if (range.MaterialIndex >= asset->Materials.size()) continue;
-				const uint64_t overrideGuid = overrides.Get(modelGuid, asset->Materials[range.MaterialIndex].Key);
+				const uint64_t overrideGuid = overrides.Get(overridesModel ? overridesModel : modelGuid, asset->Materials[range.MaterialIndex].Key);
 				submit(localMin, localMax, world, overrideGuid, color, lit, shadows, cullable, [&]() -> std::optional<size_t> {
 					if (!base) base = resolve();
 					if (!base) return std::nullopt;
@@ -542,7 +542,8 @@ namespace Funke {
 			submitParts(localMin, localMax, world, debug ? 0 : renderer.Material, tint, !debug && renderer.Lit,
 				renderer.CastShadows, true, debug ? nullptr : asset, meshGuid, renderer.MaterialOverrides, [&]() -> std::optional<size_t> {
 					return asset ? customMeshSlot(meshGuid, *asset) : std::optional<size_t>(meshIndex);
-				}, parallelTransforms ? &gpu.PreparedTransforms[preparedIndex].Normal : nullptr);
+				}, parallelTransforms ? &gpu.PreparedTransforms[preparedIndex].Normal : nullptr,
+				renderer.CustomMesh);       // the far mesh shares the slot names of the main one
 		};
 		for (EntityHandle entity : meshes) {
 			const size_t preparedIndex = transformIndex++;

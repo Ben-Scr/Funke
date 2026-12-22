@@ -16,6 +16,7 @@ import http.server
 import io
 import json
 import os
+import platform
 import shutil
 from pathlib import Path
 import stat
@@ -31,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from standalone_sdk_test import atomic_write_json, kill_tree  # noqa: E402
 
 PACKAGE = "Probe.Rollback"
+EXPORT = "__declspec(dllexport)" if os.name == "nt" else '__attribute__((visibility("default")))'
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
@@ -70,8 +72,12 @@ def release_b_unloadable() -> bytes:
         "funke-package.lua": (f'return {{ name = "{PACKAGE}", version = "2.0.0", layers = {{ '
                               'native_standalone = { sources = { "Native/**.cpp" } }, '
                               'csharp = { sources = { "CSharp/**.cs" } } } }\n'),
-        "Native/Probe.cpp": ('extern "C" __declspec(dllexport) int FunkePackage_OnLoad() { return 0; }\n'
-                             'extern "C" int __stdcall DllMain(void*, unsigned long reason, void*) { return reason == 1 ? 0 : 1; }\n'),
+        "Native/Probe.cpp": (f'extern "C" {EXPORT} int FunkePackage_OnLoad() {{ return 0; }}\n'
+                             + ('extern "C" int __stdcall DllMain(void*, unsigned long reason, void*) { return reason == 1 ? 0 : 1; }\n'
+                                if os.name == "nt" else
+                                # A missing data symbol is resolved at load time even with lazy binding.
+                                'extern int g_ProbeMissingSymbol;\n'
+                                f'extern "C" {EXPORT} int* g_ProbeReference = &g_ProbeMissingSymbol;\n')),
         "CSharp/Api.cs": api("B", "public static int OnlyInB() => 2;")})
 
 
@@ -81,8 +87,8 @@ def release_b_init_fails() -> bytes:
         "funke-package.lua": (f'return {{ name = "{PACKAGE}", version = "2.0.0", layers = {{ '
                               'native_standalone = { sources = { "Native/**.cpp" } }, '
                               'csharp = { sources = { "CSharp/**.cs" } } } }\n'),
-        "Native/Probe.cpp": ('extern "C" __declspec(dllexport) int FunkePackage_OnLoad() { return 1; }\n'
-                             'extern "C" __declspec(dllexport) void FunkePackage_OnUnload() {}\n'),
+        "Native/Probe.cpp": (f'extern "C" {EXPORT} int FunkePackage_OnLoad() {{ return 1; }}\n'
+                             f'extern "C" {EXPORT} void FunkePackage_OnUnload() {{}}\n'),
         "CSharp/Api.cs": api("B", "public static int OnlyInB() => 2;")})
 
 
@@ -160,9 +166,11 @@ def snapshot(project: Path, state: dict) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    config = "Release-windows-x86_64" if os.name == "nt" else None
-    parser.add_argument("--editor", type=Path, default=ROOT / f"bin/{config}/Funke-UIEditor/Funke-UIEditor.exe")
-    parser.add_argument("--cli", type=Path, default=ROOT / f"bin/{config}/Funke-CLI/funke.exe")
+    config = {"Windows": "Release-windows-x86_64", "Darwin": f"Release-macosx-{platform.machine()}"
+              }.get(platform.system(), "Release-linux-x86_64")
+    suffix = ".exe" if os.name == "nt" else ""
+    parser.add_argument("--editor", type=Path, default=ROOT / f"bin/{config}/Funke-UIEditor/Funke-UIEditor{suffix}")
+    parser.add_argument("--cli", type=Path, default=ROOT / f"bin/{config}/Funke-CLI/funke{suffix}")
     parser.add_argument("--root", type=Path, default=ROOT / "bin-int/_agent/qal028" / time.strftime("run-%Y%m%d-%H%M%S"))
     parser.add_argument("--timeout", type=int, default=600)
     args = parser.parse_args()
@@ -350,14 +358,17 @@ def main() -> int:
             publish(base, [("1.0.0", "/a.zip", a_bytes, None), *releases])
             refresh_registry()
             lock_file = project / "packages-lock.json"
+            # POSIX replaces a read-only file as long as its folder is writable, so the folder is locked there.
+            blocked = lock_file if os.name == "nt" else project
+            original_mode = stat.S_IMODE(blocked.stat().st_mode)
             if point == "post-install":
-                lock_file.chmod(stat.S_IREAD)
+                blocked.chmod(original_mode & ~0o222)
             try:
                 started, message = console(f"package.update {PACKAGE}", allow_fail=True)
                 entry["started"] = started
                 state = wait_idle(name)
             finally:
-                lock_file.chmod(stat.S_IREAD | stat.S_IWRITE)
+                blocked.chmod(original_mode)
             entry["error"] = state["error"] or message
             if point == "initialize":
                 entry["loadFailures"] = state.get("loadFailures")

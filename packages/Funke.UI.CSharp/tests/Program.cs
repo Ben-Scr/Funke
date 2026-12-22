@@ -51,6 +51,34 @@ view.Update();
 Check(view.Builds == 2 && view.Canvas.GetValue(2) == .5f);
 view.Canvas.Preview(120, 80);
 Check(view.Canvas.Stats.Layouts == 1);
+using (var charge = new ChargeBar())
+{
+    charge.Update();
+    for (int frame = 1; frame <= 120; ++frame)
+    {
+        charge.SetCharge(frame / 120f);
+        charge.Update();
+        charge.Canvas.Preview(200, 80);
+        Check(charge.Canvas.GetValue(2) == frame / 120f);
+    }
+    Check(charge.Builds == 1);
+    charge.Rename("Full");
+    charge.Update();
+    Check(charge.Builds == 2 && charge.Canvas.GetValue(2) == 1 && charge.Canvas.GetText(3) == "100 %");
+}
+using (var choices = WidgetCanvas.CreatePreview())
+{
+    choices.Submit(new WidgetTree()
+        .Add(new(1, Kind.Column) { Width = Size.Fill, Height = Size.Fit })
+        .Add(new(2, Kind.Segmented, 1) { Height = 40 }, "Low\nMedium\nHigh"));
+    choices.Preview(300, 100);
+    choices.Preview(300, 100, x: 250, y: 20, input: PreviewInput.Down);
+    choices.Preview(300, 100, x: 250, y: 20, input: PreviewInput.Up);
+    Span<WidgetEvent> chosen = stackalloc WidgetEvent[8];
+    int chosenCount = choices.Poll(chosen), index = -1;
+    foreach (var e in chosen[..chosenCount]) if (e.Type == EventType.Change) index = e.Index;
+    Check(index == 2);
+}
 var list = new WidgetTree().VirtualList(new(1, Kind.Scroll) { Height = 120 }, 2, 100,
     100000, 24, 0, static (ui, i, row) => ui.Add(row, i.ToString()));
 Check(list.Count == 9);
@@ -1849,6 +1877,29 @@ sealed class Counter : WidgetView
     protected override void OnEvent(WidgetEvent input)
     {
         if (input.Type == EventType.Click) ++count.Value;
+    }
+}
+
+// The documented pattern for values that change every frame: a plain field that Build reads, patched on the canvas.
+sealed class ChargeBar : WidgetView
+{
+    private readonly State<string> title;
+    private float charge;
+    public int Builds;
+    public ChargeBar() : base(WidgetCanvas.CreatePreview()) => title = CreateState("Throw");
+    public void SetCharge(float value)
+    {
+        charge = value;
+        Canvas.SetValue(2, charge);
+        Canvas.SetText(3, $"{charge * 100:0} %");
+    }
+    public void Rename(string text) => title.Value = text;
+    protected override void Build(WidgetTree widgets)
+    {
+        ++Builds;
+        widgets.Add(new(1, Kind.Text) { Height = 20 }, title.Value)
+            .Add(new(2, Kind.Progress) { Y = 24, Height = 12, Value = charge })
+            .Add(new(3, Kind.Text) { Y = 40, Height = 20 }, $"{charge * 100:0} %");
     }
 }
 

@@ -256,6 +256,71 @@ TEST_CASE("FunkeProject persists the Editor View 3D toggle only once it was set"
 	}
 }
 
+TEST_CASE("Custom aspect ratios round-trip and keep selections by id") {
+	namespace fs = std::filesystem;
+	const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+	const fs::path root = fs::temp_directory_path() / ("FunkeAspects_" + std::to_string(suffix));
+	fs::create_directories(root / "Assets");
+	struct Cleanup {
+		fs::path Root;
+		~Cleanup() { std::error_code error; fs::remove_all(Root, error); }
+	} cleanup{ root };
+	const std::string file = Path::Combine(root.string(), "project.json");
+
+	FunkeProject project;
+	project.Name = "Aspects";
+	project.RootDirectory = root.string();
+	project.ProjectFilePath = file;
+	REQUIRE(project.Save());
+	CHECK(File::ReadAllText(file).find("customAspects") == std::string::npos);
+	CHECK(FunkeProject::Load(root.string()).GameViewAspect == "16:9");
+
+	const std::string id = project.AddCustomAspect("Landscape", 1080, 2400).Id;
+	project.AddCustomAspect("Tablet", 3, 4);
+	project.GameViewAspect = project.BuildAspect = id;
+	REQUIRE(project.Save());
+	FunkeProject loaded = FunkeProject::Load(root.string());
+	CHECK(loaded.CustomAspects == project.CustomAspects);
+	CHECK(loaded.ResolveAspect(loaded.BuildAspect) == doctest::Approx(.45f));
+	CHECK(GetAspectRatioChoices(loaded.CustomAspects)[k_AspectRatioPresets.size()].Name == "Landscape (1080:2400)");
+
+	loaded.CustomAspects[0].Name = "Pixel 9a";
+	REQUIRE(loaded.Save());
+	loaded = FunkeProject::Load(root.string());
+	CHECK(loaded.GameViewAspect == id);
+	CHECK(loaded.ResolveAspect(id) == doctest::Approx(.45f));
+
+	REQUIRE(loaded.RemoveCustomAspect(loaded.CustomAspects[0].Id));
+	CHECK(loaded.GameViewAspect == "Free Aspect");
+	CHECK(loaded.BuildAspect == "Free Aspect");
+	CHECK_FALSE(loaded.RemoveCustomAspect(id));
+	REQUIRE(loaded.RemoveCustomAspect(loaded.CustomAspects[0].Id));
+	REQUIRE(loaded.Save());
+	CHECK(File::ReadAllText(file).find("customAspects") == std::string::npos);
+
+	// Hand-edited files: broken entries and stale selections fall back instead of failing the load.
+	REQUIRE(File::WriteAllText(file, R"({"name":"Aspects","gameViewAspect":"custom:gone","buildAspect":"custom:gone","customAspects":[
+		{"id":"16:9","name":"Taken","width":1,"height":1},{"id":"a","name":"Flat","width":10,"height":0},{"id":"b","name":"Two\nlines","width":2,"height":1},{"id":"b","width":3,"height":1},7]})"));
+	std::string error;
+	REQUIRE_MESSAGE(FunkeProject::TryLoad(root.string(), loaded, &error, false), error);
+	REQUIRE(loaded.CustomAspects.size() == 1);
+	CHECK(loaded.CustomAspects[0].Name == "Two lines");
+	CHECK(loaded.GameViewAspect == "Free Aspect");
+	CHECK(loaded.BuildAspect == "Free Aspect");
+}
+
+TEST_CASE("Custom aspect text needs a size in whole numbers") {
+	const auto parse = [](std::string_view text) { return FunkeProject::ParseCustomAspect(text); };
+	REQUIRE(parse("Pixel 9a 1080x2400"));
+	CHECK(*parse("Pixel 9a 1080x2400") == CustomAspectRatio{ {}, "Pixel 9a", 1080, 2400 });
+	CHECK(*parse("  Phone 20 : 9 ") == CustomAspectRatio{ {}, "Phone", 20, 9 });
+	CHECK(*parse("3 \xC3\x97 2") == CustomAspectRatio{ {}, "", 3, 2 });
+	for (const char* bad : { "", "Phone", "1080", "x2400", "Phone 19.5:9", "Phone 0:9", "Phone 9:0", "Phone 99999:9", "Phone 1:999999" }) {
+		CAPTURE(bad);
+		CHECK_FALSE(parse(bad));
+	}
+}
+
 TEST_CASE("UI scale modes map the reference resolution onto any aspect ratio") {
 	FunkeProject project;
 	project.UIReferenceWidth = 1920;
@@ -1053,6 +1118,9 @@ TEST_CASE("Moving and removing physics layers keeps names, collision pairs and m
 	CHECK(layers.Names[2] == "World");
 	CHECK(layers.Names[3] == "Player");
 	CHECK(layers.FindIndex("Enemy") == -1);
+	// Unused slots keep their own generated names, so project.json stays short.
+	CHECK(layers.Names[7] == "Layer 7");
+	CHECK(layers.Names[PhysicsLayerSettings::Count - 1] == "Layer 63");
 	CHECK(PhysicsLayerSettings::RemapMask((1ull << 2) | (1ull << 4), map) == (1ull << 3));
 	// The freed last slot is a fresh layer that collides with everything.
 	CHECK_FALSE(layers.Names[PhysicsLayerSettings::Count - 1].empty());

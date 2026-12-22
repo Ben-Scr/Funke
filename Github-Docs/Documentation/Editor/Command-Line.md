@@ -23,7 +23,7 @@ To call it from any terminal, run it once with `setup-path`. On Windows this add
   | Option | Effect |
   |---|---|
   | `--json` | Machine-readable output, for `info`, `build`, `validate`, `assets list`, `sprite`, `prefab list`, `package list` and `package build` |
-  | `--verbose` | Show the engine's full log |
+  | `--verbose` | Show the engine's full log; for `build` this includes the time each step took |
   | `--quiet` | Hide progress lines |
 
 - **Exit codes:** `0` success, `1` failure, `2` usage error. Unknown options are an error, never silently ignored.

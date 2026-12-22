@@ -111,7 +111,7 @@ The editor is a set of dockable panels. The main ones:
 | **Entities** | The tree of all entities in the loaded scene(s). Create, rename, parent, reorder, and delete entities here. |
 | **Inspector** | Shows and edits the components of whatever you've selected. This is where most editing happens. |
 | **Editor View** | The interactive 2D or 3D workspace, according to the project's modules. Move the camera, select objects, and drag gizmos to position them. |
-| **Game View** | A preview of the game exactly as the player will see it (active during Play mode). The aspect dropdown picks a fixed ratio, Free Aspect, or **Project (…)**, which follows the build Aspect Ratio from Project Settings. |
+| **Game View** | A preview of the game exactly as the player will see it (active during Play mode). The aspect dropdown picks a fixed ratio, Free Aspect, or **Project (…)**, which follows the build Aspect Ratio from Project Settings. **Add Custom...** adds your own named ratio ([details](UI-Editor.md#custom-aspect-ratios)). |
 | **Project** | Your project's files — sprites, scenes, prefabs, scripts. Create assets, drag them into scenes, slice sprites. See [Assets](../Assets/Assets.md). |
 | **Log** | Engine and script log output (info, warnings, errors). |
 | **Profiler** | Real-time performance timings per subsystem. |

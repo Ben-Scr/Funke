@@ -474,6 +474,25 @@ TEST_CASE("GameBuilder resolves the requested, active or first matching build pr
 	CHECK(GameBuilder::ResolveProfileName(temp.Project, "", BuildPlatform::IOS, error).empty());
 }
 
+TEST_CASE("Build progress never falls and lists every step") {
+	std::vector<std::pair<float, std::string>> reported;
+	GameBuilder::ProgressTracker tracker([&](float progress, std::string_view stage) { reported.emplace_back(progress, stage); });
+	tracker.Report(0.78f, "Optimizing");
+	tracker.Report(0.75f, "Trimming");
+	tracker.Report(0.80f, "Trimming");
+	tracker.Report(2.0f, "Done");
+	REQUIRE(reported.size() == 4);
+	for (size_t i = 1; i < reported.size(); ++i) CHECK(reported[i].first >= reported[i - 1].first);
+	CHECK(reported[1].first == 0.78f);
+	CHECK(reported.back().first == 1.0f);
+
+	const auto& steps = tracker.Finish();
+	REQUIRE(steps.size() == 3);
+	CHECK(steps[1].Stage == "Trimming");
+	for (const auto& step : steps) CHECK(step.Seconds >= 0.0);
+	CHECK(tracker.Finish().size() == 3);
+}
+
 TEST_CASE("GameBuilder refuses outdated platform builders instead of silently omitting native scripts") {
 	TempProject temp;
 	std::filesystem::create_directories(temp.Root / "Assets");
