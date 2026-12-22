@@ -4,7 +4,7 @@
 namespace Funke {
 
 	// Bump together with InteropHandshake.LayoutVersion (ScriptHostBridge.cs) on any add/remove/reorder in NativeBindings or ManagedCallbacks.
-	inline constexpr int32_t k_ScriptInteropLayoutVersion = 82;
+	inline constexpr int32_t k_ScriptInteropLayoutVersion = 83;
 
 	/// Layout must match C# NativeBindingsStruct exactly (Sequential, blittable).
 	struct NativeBindings
@@ -1510,7 +1510,8 @@ namespace Funke {
 		int (*Input_GetGamepadDeviceStringBuffer)(int gamepadIndex, int field, char* outBuffer, int capacity);
 		uint32_t (*Input_GetGamepadVendorProduct)(int gamepadIndex);
 		// values: quality (AmbientOcclusionQualityLevel), radius, intensity, then indirect diffuse quality
-		// (IndirectDiffuseQualityLevel), intensity, radius; count 3 or 6.
+		// (IndirectDiffuseQualityLevel), intensity, radius, then ScreenSpaceReflectionsQualityLevel and
+		// SoftShadowsQualityLevel, HDR scene colour, VolumetricFogQualityLevel; shorter counts leave the rest unchanged.
 		void (*RenderSettings_GetAmbientOcclusion)(float* values, int count);
 		int (*RenderSettings_ApplyAmbientOcclusion)(const float* values, int count);
 		// GPU compute (ComputeShader.hpp). RenderTexture format: 0 R32Float, 1 RGBA16Float, 2 RGBA32Float; property
@@ -1538,6 +1539,8 @@ namespace Funke {
 		int (*FileDrop_GetHover)(float* x, float* y);
 		uint64_t (*FileDrop_GetLatestSerial)();
 		int (*FileDrop_Get)(uint64_t serial, float* x, float* y, int* flags, char* outBuffer, int capacity);
+		float (*DirectionalLight_GetAngularSize)(uint64_t entityID);
+		void (*DirectionalLight_SetAngularSize)(uint64_t entityID, float degrees);
 
 	};
 

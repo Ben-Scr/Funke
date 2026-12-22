@@ -184,14 +184,18 @@ struct Uniforms {
 @group(0) @binding(3) var t_text_mask: texture_2d<f32>;
 @group(0) @binding(4) var s_text_mask: sampler;
 
+// One instance per glyph (TextVertex): a parallelogram from an origin and two edges.
 struct VertexInput {
-	@location(0) position: vec2<f32>,
-	@location(1) uv:       vec2<f32>,
-	@location(2) color:    vec4<f32>,
-	@location(3) maskRect: vec4<f32>,
-	@location(4) maskRot:  vec4<f32>,
-	@location(5) maskUv:   vec4<f32>,
-	@location(6) maskSlice: vec4<u32>,
+	@builtin(vertex_index) corner: u32,
+	@location(0) origin:   vec2<f32>,
+	@location(1) edgeX:    vec2<f32>,
+	@location(2) edgeY:    vec2<f32>,
+	@location(3) uvRect:   vec4<f32>,
+	@location(4) color:    vec4<f32>,
+	@location(5) maskRect: vec4<f32>,
+	@location(6) maskRot:  vec4<f32>,
+	@location(7) maskUv:   vec4<f32>,
+	@location(8) maskSlice: vec4<u32>,
 };
 
 struct VertexOutput {
@@ -209,11 +213,14 @@ struct VertexOutput {
 
 @vertex
 fn vs_main(in: VertexInput) -> VertexOutput {
+	// Corners 0..3 run (0, 0), (1, 0), (1, 1), (0, 1); the index buffer draws them as 0 1 2, 0 2 3.
+	let f = vec2<f32>(select(0.0, 1.0, in.corner == 1u || in.corner == 2u), select(0.0, 1.0, in.corner >= 2u));
+	let position = in.origin + in.edgeX * f.x + in.edgeY * f.y;
 	var out: VertexOutput;
-	out.clip_position = u.viewProj * vec4<f32>(in.position, 0.0, 1.0);
+	out.clip_position = u.viewProj * vec4<f32>(position, 0.0, 1.0);
 	out.color = in.color;
-	out.uv = in.uv;
-	out.world = in.position;
+	out.uv = mix(in.uvRect.xy, in.uvRect.zw, f);
+	out.world = position;
 	out.maskRect = in.maskRect;
 	out.maskRot = in.maskRot;
 	out.maskUv = in.maskUv;

@@ -177,7 +177,7 @@ namespace Funke::UIEditor::BuildWindows {
 				if (ec) { ec.clear(); continue; }
 				if (entry.path().extension().string() != FunkeBuildProfile::FileExtension) continue;
 				signature += entry.path().filename().string();
-				signature += std::to_string(entry.last_write_time(ec).time_since_epoch().count());
+				signature += std::to_string(static_cast<long long>(entry.last_write_time(ec).time_since_epoch().count()));
 				signature += ';';
 			}
 			return signature;

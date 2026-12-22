@@ -225,14 +225,17 @@ namespace Funke {
 	}
 
 	// values: ambient occlusion quality (AmbientOcclusionQualityLevel), radius, intensity, then indirect diffuse quality
-	// (IndirectDiffuseQualityLevel), intensity, radius. Callers that predate indirect diffuse pass 3.
+	// (IndirectDiffuseQualityLevel), intensity, radius, then ScreenSpaceReflectionsQualityLevel and
+	// SoftShadowsQualityLevel, then HDR scene colour (0/1) and VolumetricFogQualityLevel. Older callers pass fewer.
 	static void Funke_RenderSettings_GetAmbientOcclusion(float* values, int count) {
 		if (!values) return;
 		const GraphicsSettings settings = RenderSettings::Get();
-		const float packed[6] = { static_cast<float>(settings.AmbientOcclusion), settings.AmbientOcclusionRadius,
+		const float packed[] = { static_cast<float>(settings.AmbientOcclusion), settings.AmbientOcclusionRadius,
 			settings.AmbientOcclusionIntensity, static_cast<float>(settings.IndirectDiffuse), settings.IndirectDiffuseIntensity,
-			settings.IndirectDiffuseRadius };
-		for (int i = 0; i < count && i < 6; ++i) values[i] = packed[i];
+			settings.IndirectDiffuseRadius, static_cast<float>(settings.ScreenSpaceReflections),
+			static_cast<float>(settings.SoftShadows), settings.HdrSceneColor ? 1.0f : 0.0f,
+			static_cast<float>(settings.VolumetricFog) };
+		for (int i = 0; i < count && i < static_cast<int>(std::size(packed)); ++i) values[i] = packed[i];
 	}
 
 	static int Funke_RenderSettings_ApplyAmbientOcclusion(const float* values, int count) {
@@ -249,6 +252,19 @@ namespace Funke {
 		}
 		if (values && count > 4) settings.IndirectDiffuseIntensity = values[4];
 		if (values && count > 5) settings.IndirectDiffuseRadius = values[5];
+		if (values && count > 6) {
+			const float quality = std::isnan(values[6]) ? 0.0f : std::clamp(values[6], 0.0f, static_cast<float>(ScreenSpaceReflectionsQualityLevel::High));
+			settings.ScreenSpaceReflections = static_cast<ScreenSpaceReflectionsQualityLevel>(static_cast<int>(quality));
+		}
+		if (values && count > 7) {
+			const float quality = std::isnan(values[7]) ? 0.0f : std::clamp(values[7], 0.0f, static_cast<float>(SoftShadowsQualityLevel::High));
+			settings.SoftShadows = static_cast<SoftShadowsQualityLevel>(static_cast<int>(quality));
+		}
+		if (values && count > 8) settings.HdrSceneColor = values[8] > 0.5f;
+		if (values && count > 9) {
+			const float quality = std::isnan(values[9]) ? 0.0f : std::clamp(values[9], 0.0f, static_cast<float>(VolumetricFogQualityLevel::High));
+			settings.VolumetricFog = static_cast<VolumetricFogQualityLevel>(static_cast<int>(quality));
+		}
 		return static_cast<int>(RenderSettings::Apply(settings));
 	}
 

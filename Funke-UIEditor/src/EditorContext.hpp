@@ -150,6 +150,8 @@ namespace Funke::UIEditor {
 		bool ResizeEditorView(int width, int height);
 		// Sizes a view's texture to what the widget covers on screen (layout units times the document scale).
 		bool FitViewToWidget(bool gameView, UI::Key widget);
+		// A view behind another tab keeps its last picture instead of rendering it every frame.
+		void SetViewShown(bool gameView, bool shown);
 		// The editor's own entities in the edited scene (its free cameras): hidden from panels, never saved.
 		bool IsEditorOnly(EntityHandle entity) const;
 		// 2D or 3D Editor View, the Funke editor's rule and setting: project.json's editorView3D once toggled, else the
@@ -275,6 +277,9 @@ namespace Funke::UIEditor {
 
 		// Smoothed over about half a second.
 		float GetFps() const { return m_Fps; }
+		// Nobody interacts with the editor in Edit mode, so it redraws less often.
+		bool IsIdle() const { return m_Idle; }
+		void SetIdle(bool idle) { m_Idle = idle; }
 		float GetFrameMs() const { return m_FrameMs; }
 		uint64_t GetFrame() const { return m_Frame; }
 
@@ -370,6 +375,7 @@ namespace Funke::UIEditor {
 		std::vector<std::pair<std::weak_ptr<Scene>, EntityHandle>> m_PausedAudio;
 		bool m_Dirty = false, m_Playing = false, m_Paused = false;
 		int m_StepFrames = 0;
+		bool m_Idle = false;
 		float m_Fps = 0, m_FrameMs = 0, m_FpsTime = 0;
 		uint32_t m_FpsFrames = 0;
 	};

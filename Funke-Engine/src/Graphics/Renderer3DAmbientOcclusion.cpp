@@ -115,6 +115,24 @@ fn fs_prepass_cutout(in: PrepassVaryings, @builtin(front_facing) front: bool) ->
 	return prepassOutput(in, front);
 }
 
+// Light probe faces (Renderer3DLightProbeVolumes.cpp): back faces are the inside of a solid object, marked by a negative depth.
+fn probeOutput(in: PrepassVaryings, front: bool) -> PrepassOutput {
+	let out = prepassOutput(in, front);
+	return PrepassOutput(select(-out.depth, out.depth, front), out.normal);
+}
+
+@fragment
+fn fs_probe(in: PrepassVaryings, @builtin(front_facing) front: bool) -> PrepassOutput {
+	return probeOutput(in, front);
+}
+
+@fragment
+fn fs_probe_cutout(in: PrepassVaryings, @builtin(front_facing) front: bool) -> PrepassOutput {
+	let coverage = clamp(in.alpha * textureSample(baseTexture, baseSampler, in.uv).a, 0.0, 1.0);
+	if (coverage < material.params.x) { discard; }
+	return probeOutput(in, front);
+}
+
 struct AoTrace {
 	worldToView: mat4x4<f32>,
 	projection: vec4<f32>,
@@ -443,15 +461,31 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		return occlusion ? targets->ResultView : AoDummyView;
 	}
 
-	uint32_t Renderer3D::GpuState::EncodeAmbientOcclusion(wgpu::Device device, wgpu::CommandEncoder& encoder, const wgpu::BindGroup& frameGroup) {
-		AmbientOcclusionTargets* targets = AoPending;
-		AoPending = nullptr;
-		if (!targets) return 0;
-		FUNKE_PROFILE_SCOPE("Renderer3D.AmbientOcclusion");
-		const AmbientOcclusionRequest& request = AoRequest;
+	std::vector<Renderer3D::GpuState::OpaqueBatch> Renderer3D::GpuState::CollectOpaqueBatches(size_t opaqueEnd) const {
+		std::vector<OpaqueBatch> batches;
+		opaqueEnd = std::min(opaqueEnd, DrawItems.size());
+		for (size_t begin = 0; begin < opaqueEnd;) {
+			const DrawItem& first = DrawItems[begin];
+			const size_t mesh = AoKeyMesh(first.Key);
+			const uint32_t slot = AoKeySlot(first.Key);
+			size_t end = begin + 1;
+			while (end < opaqueEnd && DrawItems[end].Custom == first.Custom && AoKeyMesh(DrawItems[end].Key) == mesh
+				&& DrawItems[end].Pass == first.Pass && AoKeySlot(DrawItems[end].Key) == slot
+				&& AoKeyHidden(DrawItems[end].Key) == AoKeyHidden(first.Key)) {
+				++end;
+			}
+			if (!AoKeyHidden(first.Key) && mesh < FrameMeshes.size() && FrameMeshes[mesh] && FrameMeshes[mesh]->Vertices && FrameMeshes[mesh]->Indices) {
+				batches.push_back({ FrameMeshes[mesh], slot, first.Custom, first.Pass, static_cast<uint32_t>(begin), static_cast<uint32_t>(end - begin) });
+			}
+			begin = end;
+		}
+		return batches;
+	}
 
-		auto prepassPipeline = [&](bool cutout, wgpu::CullMode cull) -> wgpu::RenderPipeline {
-			const uint32_t key = (cutout ? 1u : 0u) | (static_cast<uint32_t>(cull) << 1);
+	void Renderer3D::GpuState::CollectPrepassDraws(wgpu::Device device, const std::vector<OpaqueBatch>& batches, const wgpu::BindGroup& frameGroup,
+		const wgpu::BindGroup& viewGroup, bool probeFaces, std::vector<BundleDraw>& out) {
+		auto prepassPipeline = [&](bool cutout, wgpu::CullMode cull, bool markBackFaces) -> wgpu::RenderPipeline {
+			const uint32_t key = (cutout ? 1u : 0u) | (static_cast<uint32_t>(cull) << 1) | (markBackFaces ? 256u : 0u);
 			if (auto it = AoPrepassPipelines.find(key); it != AoPrepassPipelines.end()) return it->second;
 			auto attribute = [](wgpu::VertexAttribute& out, wgpu::VertexFormat format, uint64_t offset, uint32_t location) {
 				out.format = format;
@@ -485,7 +519,7 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 			colorTargets[1].writeMask = wgpu::ColorWriteMask::All;
 			wgpu::FragmentState fragment{};
 			fragment.module = AoModule;
-			fragment.entryPoint = cutout ? "fs_prepass_cutout" : "fs_prepass";
+			fragment.entryPoint = markBackFaces ? (cutout ? "fs_probe_cutout" : "fs_probe") : cutout ? "fs_prepass_cutout" : "fs_prepass";
 			fragment.targetCount = 2;
 			fragment.targets = colorTargets;
 			wgpu::DepthStencilState depth{};
@@ -513,8 +547,11 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		};
 
 		// Custom Mesh3D shaders draw through the vs_ao/fs_ao entry points of their own module, so fn vertex applies.
+		// Shaders that discard run fn surface as well.
 		auto customPipeline = [&](const CustomShaderProgram& program) -> wgpu::RenderPipeline {
-			if (auto it = AoCustomPipelines.find(program.Id); it != AoCustomPipelines.end()) return it->second;
+			const bool markBackFaces = probeFaces && program.Description.Cull == ShaderCull::Back;
+			const uint64_t key = program.Id | (markBackFaces ? uint64_t(1) << 63 : 0);
+			if (auto it = AoCustomPipelines.find(key); it != AoCustomPipelines.end()) return it->second;
 			if (AoCustomPipelines.size() > 128) AoCustomPipelines.clear();
 			const ShaderDescription& description = program.Description;
 			wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
@@ -554,7 +591,8 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 				colorTargets[1].writeMask = wgpu::ColorWriteMask::All;
 				wgpu::FragmentState fragment{};
 				fragment.module = program.Module;
-				fragment.entryPoint = "fs_ao";
+				fragment.entryPoint = markBackFaces ? (description.CutsOut ? "fs_probe_cutout" : "fs_probe")
+					: description.CutsOut ? "fs_ao_cutout" : "fs_ao";
 				fragment.targetCount = 2;
 				fragment.targets = colorTargets;
 				wgpu::DepthStencilState depth{};
@@ -565,13 +603,13 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 				desc.label = "renderer3d-ao-prepass-custom-pipeline";
 				desc.layout = layout;
 				desc.vertex.module = program.Module;
-				desc.vertex.entryPoint = "vs_ao";
+				desc.vertex.entryPoint = description.CutsOut ? "vs_main" : "vs_ao";
 				desc.vertex.bufferCount = 2;
 				desc.vertex.buffers = buffers;
 				desc.fragment = &fragment;
 				desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
 				desc.primitive.frontFace = wgpu::FrontFace::CCW;
-				desc.primitive.cullMode = CustomShaderGpu::ToCullMode(description.Cull);
+				desc.primitive.cullMode = markBackFaces ? wgpu::CullMode::None : CustomShaderGpu::ToCullMode(description.Cull);
 				desc.depthStencil = &depth;
 				desc.multisample.count = 1;
 				desc.multisample.mask = 0xFFFFFFFF;
@@ -580,36 +618,16 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 					++g_PipelineCreations;
 				}
 			}
-			AoCustomPipelines.emplace(program.Id, pipeline);
+			AoCustomPipelines.emplace(key, pipeline);
 			return pipeline;
 		};
 
-		// The opaque draws of the color pass. Blended surfaces find no matching depth in the AO texture and keep the full
-		// ambient.
-		AoDraws.clear();
-		const size_t opaqueEnd = std::min(request.OpaqueEnd, DrawItems.size());
-		for (size_t begin = 0; begin < opaqueEnd;) {
-			const DrawItem& first = DrawItems[begin];
-			const size_t mesh = AoKeyMesh(first.Key);
-			const uint32_t slot = AoKeySlot(first.Key);
-			size_t end = begin + 1;
-			while (end < opaqueEnd && DrawItems[end].Custom == first.Custom && AoKeyMesh(DrawItems[end].Key) == mesh
-				&& DrawItems[end].Pass == first.Pass && AoKeySlot(DrawItems[end].Key) == slot
-				&& AoKeyHidden(DrawItems[end].Key) == AoKeyHidden(first.Key)) {
-				++end;
-			}
-			const size_t count = end - begin;
-			const size_t firstInstance = begin;
-			begin = end;
-			if (AoKeyHidden(first.Key) || mesh >= FrameMeshes.size() || !FrameMeshes[mesh]) continue;
-			const MeshBuffers& buffers = *FrameMeshes[mesh];
-			if (!buffers.Vertices || !buffers.Indices) continue;
-
+		for (const OpaqueBatch& batch : batches) {
 			wgpu::RenderPipeline pipeline;
-			WGPUBindGroup frame = AoViewGroup.Get();
+			WGPUBindGroup frame = viewGroup.Get();
 			WGPUBindGroup materialGroup = nullptr;
-			if (first.Custom != 0) {
-				const FrameCustom& custom = FrameCustoms[first.Custom - 1];
+			if (batch.Custom != 0) {
+				const FrameCustom& custom = FrameCustoms[batch.Custom - 1];
 				if (!custom.Program || !custom.Group || !frameGroup || !custom.Program->Description.DepthWrite
 					|| custom.Program->Description.Blend != ShaderBlend::Opaque) {
 					continue;
@@ -619,18 +637,33 @@ fn fs_blur(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 				materialGroup = custom.Group.Get();
 			}
 			else {
-				if (slot >= FrameTextures.size()) continue;
-				const bool cutout = first.Pass == MeshPass::Cutout;
-				pipeline = prepassPipeline(cutout, FrameTextures[slot].DoubleSided ? wgpu::CullMode::None : wgpu::CullMode::Back);
+				if (batch.Slot >= FrameTextures.size()) continue;
+				const bool cutout = batch.Pass == MeshPass::Cutout;
+				const bool doubleSided = FrameTextures[batch.Slot].DoubleSided;
+				// A probe sees the back faces of single-sided materials only from inside a solid object.
+				pipeline = prepassPipeline(cutout, doubleSided || probeFaces ? wgpu::CullMode::None : wgpu::CullMode::Back, probeFaces && !doubleSided);
 				if (cutout) {
-					materialGroup = FrameTextures[slot].Group.Get();
+					materialGroup = FrameTextures[batch.Slot].Group.Get();
 					if (!materialGroup) continue;
 				}
 			}
 			if (!pipeline) continue;
-			AoDraws.push_back({ pipeline.Get(), frame, materialGroup, buffers.Vertices.Get(), buffers.Indices.Get(),
-				buffers.IndexCount, static_cast<uint32_t>(count), static_cast<uint32_t>(firstInstance), buffers.FirstIndex });
+			out.push_back({ pipeline.Get(), frame, materialGroup, batch.Buffers->Vertices.Get(), batch.Buffers->Indices.Get(),
+				batch.Buffers->IndexCount, batch.Count, batch.First, batch.Buffers->FirstIndex });
 		}
+	}
+
+	uint32_t Renderer3D::GpuState::EncodeAmbientOcclusion(wgpu::Device device, wgpu::CommandEncoder& encoder, const wgpu::BindGroup& frameGroup) {
+		AmbientOcclusionTargets* targets = AoPending;
+		AoPending = nullptr;
+		if (!targets) return 0;
+		FUNKE_PROFILE_SCOPE("Renderer3D.AmbientOcclusion");
+		const AmbientOcclusionRequest& request = AoRequest;
+
+		// The opaque draws of the color pass. Blended surfaces find no matching depth in the AO texture and keep the full
+		// ambient.
+		AoDraws.clear();
+		CollectPrepassDraws(device, CollectOpaqueBatches(request.OpaqueEnd), frameGroup, AoViewGroup, false, AoDraws);
 
 		wgpu::Queue queue = device.GetQueue();
 		const AoViewUniforms viewUniforms{ request.ViewProjection, request.RelativeView };

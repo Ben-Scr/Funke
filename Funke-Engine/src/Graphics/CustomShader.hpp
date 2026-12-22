@@ -118,6 +118,10 @@ namespace Funke {
 		uint32_t UniformSize = 16;
 		uint32_t TextureCount = 0;
 		bool HasVertexFunction = false;
+		// Mesh3D: fn surface can `discard`, so the shadow and ambient occlusion passes run it too. Not set for
+		// `@reflection` and `@sceneInputs` surfaces, whose extra bind groups those passes do not have.
+		bool CutsOut = false;
+		bool HasOwnShadowPass() const { return HasVertexFunction || CutsOut; }
 		// `// @displacement`: the farthest fn vertex moves a vertex, in local units; widens editor picking.
 		float Displacement = 0.0f;
 		// `// @sceneInputs` (blended Mesh3D only): the surface reads a copy of the opaque scene behind it

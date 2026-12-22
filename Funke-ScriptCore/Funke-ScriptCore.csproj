@@ -172,6 +172,7 @@
     <Compile Include="Source\Funke\Interop\ScriptHostBridge.cs" />
     <Compile Include="Source\Funke\Interop\ScriptInstanceManager.Bolt.cs" />
     <Compile Include="Source\Funke\Interop\ScriptInstanceManager.Events.cs" />
+    <Compile Include="Source\Funke\Interop\ScriptInstanceManager.FieldCheck.cs" />
     <Compile Include="Source\Funke\Interop\ScriptInstanceManager.Fields.cs" />
     <Compile Include="Source\Funke\Interop\ScriptInstanceManager.Instances.cs" />
     <Compile Include="Source\Funke\Interop\ScriptInstanceManager.Metadata.cs" />

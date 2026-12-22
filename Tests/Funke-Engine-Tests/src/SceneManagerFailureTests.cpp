@@ -1167,6 +1167,17 @@ namespace {
 				&& FailingState.AwakeCount == 1 && FailingState.StartCount == 0
 				&& FailingState.DestroyCount == 1;
 
+			// The rollback restores the caller's snapshot, not what the scene held when it was activated.
+			if (failing) {
+				const auto baseline = std::make_shared<const Json::Value>(SceneSerializer::SerializeScene(*failing));
+				failing->CreateEntity("Added After Staging");
+				KnownBaselineRestored = failing->GetEntityCount() == 2
+					&& !SceneManager::ActivateSuspendedScene(failing, true, baseline)
+					&& failing->IsLoaded() && failing->IsLifecycleSuspended()
+					&& failing->GetName() == failingName && failing->GetEntityCount() == 1
+					&& FailingState.AwakeCount == 2 && FailingState.StartCount == 0;
+			}
+
 			const SceneLoadResult recoverableResult = SceneManager::TryLoadSceneAdditiveSuspended(RecoverableSceneName);
 			std::shared_ptr<Scene> recoverable = recoverableResult.LoadedScene.lock();
 			const std::string recoverableName = recoverable ? recoverable->GetName() : std::string{};
@@ -1202,6 +1213,7 @@ namespace {
 		bool RecoverySelectionWorked = false;
 		bool PersistentExactReleaseWorked = false;
 		bool ActivationFailureRestored = false;
+		bool KnownBaselineRestored = false;
 		bool BatchRecoveryRestored = false;
 		bool RecoverySnapshotCanCommit = false;
 		bool NotificationsStayedSuppressed = false;
@@ -1425,6 +1437,7 @@ TEST_CASE("Suspended scene staging stays inert and retains a recoverable activat
 	CHECK(application.RecoverySelectionWorked);
 	CHECK(application.PersistentExactReleaseWorked);
 	CHECK(application.ActivationFailureRestored);
+	CHECK(application.KnownBaselineRestored);
 	CHECK(application.BatchRecoveryRestored);
 	CHECK(application.RecoverySnapshotCanCommit);
 	CHECK(application.NotificationsStayedSuppressed);

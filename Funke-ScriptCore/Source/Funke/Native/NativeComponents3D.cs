@@ -51,6 +51,16 @@ public struct NativeCamera3D : IComponent
     public float EnvironmentRotation;
     /// <summary>Seconds between recaptures of an animated sky; 0 = only when its inputs change.</summary>
     public float EnvironmentRefreshInterval;
+    /// <summary>Air that catches the light of the sun, point and spot lights.</summary>
+    public bool VolumetricFog;
+    public Color VolumetricFogColor = new(1f, 1f, 1f, 1f);
+    public float VolumetricDensity = 0.03f;
+    public float VolumetricHeight = 0f;
+    public float VolumetricHeightFalloff = 0f;
+    public float VolumetricAnisotropy = 0.5f;
+    public float VolumetricLightIntensity = 1f;
+    public float VolumetricAmbient = 0.25f;
+    public float VolumetricDistance = 64f;
 
     public CameraOutput Output
     {
@@ -92,6 +102,8 @@ public struct NativeDirectionalLight : IComponent
     public float Intensity = 1f;
     public Color Ambient = new(0.22f, 0.24f, 0.28f, 1f);
     public bool CastShadows = true;
+    /// <summary>Apparent diameter in degrees; above 0 shadow edges soften with the distance to their caster.</summary>
+    public float AngularSize;
 
     internal const string NativeName = "Directional Light";
 }
@@ -215,6 +227,61 @@ public struct NativeCharacterController3D : IComponent
     {
         if (m_IsGrounded && speed > 0f) m_PendingJumpSpeed = speed;
     }
+}
+
+/// <summary>A Reflection Probe; see <see cref="ReflectionProbe"/>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct NativeReflectionProbe : IComponent
+{
+    public NativeReflectionProbe() { }
+
+    /// <summary>Full size of the box in world units.</summary>
+    public Vector3 BoxSize = new(10f, 10f, 10f);
+    /// <summary>Centre of the box relative to the entity, along its axes.</summary>
+    public Vector3 BoxOffset;
+    /// <summary>World units from the box walls inwards over which the probe fades in.</summary>
+    public float BlendDistance = 1f;
+    public float Intensity = 1f;
+    /// <summary>Where boxes overlap, the higher priority covers the lower one.</summary>
+    public int Priority;
+    /// <summary>Seconds between captures; 0 = once.</summary>
+    public float RefreshInterval;
+    public bool BoxProjection = true;
+    /// <summary>Physics layers drawn into the capture.</summary>
+    public ulong LayerMask = ulong.MaxValue;
+    /// <summary>Change it to ask for a new capture.</summary>
+    public uint CaptureRequest;
+
+    internal const string NativeName = "Reflection Probe";
+}
+
+/// <summary>A Light Probe Volume; see <see cref="LightProbeVolume"/>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct NativeLightProbeVolume : IComponent
+{
+    public NativeLightProbeVolume() { }
+
+    /// <summary>Full size of the box in world units.</summary>
+    public Vector3 BoxSize = new(20f, 8f, 20f);
+    /// <summary>World units between probes.</summary>
+    public float ProbeSpacing = 2f;
+    /// <summary>World units beyond the box walls over which the volume fades out.</summary>
+    public float BlendDistance = 1f;
+    public float Intensity = 1f;
+    /// <summary>How far the probes see geometry; everything beyond counts as sky.</summary>
+    public float CaptureDistance = 50f;
+    /// <summary>Seconds between updates of the whole box; 0 = until settled.</summary>
+    public float RefreshInterval;
+    /// <summary>Probes captured per frame by a repeated update, 1 to 32.</summary>
+    public int ProbesPerFrame = 2;
+    /// <summary>Where boxes overlap, the higher priority covers the lower one.</summary>
+    public int Priority;
+    /// <summary>Physics layers the probes see.</summary>
+    public ulong LayerMask = ulong.MaxValue;
+    /// <summary>Change it to ask for a new capture.</summary>
+    public uint CaptureRequest;
+
+    internal const string NativeName = "Light Probe Volume";
 }
 
 /// <summary>A Planar Reflection; see <see cref="PlanarReflection"/>.</summary>

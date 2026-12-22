@@ -267,7 +267,7 @@ namespace Funke {
 		record.KinematicMoving = false;
 		record.Interpolate = dynamic && desc.HasRigidbody && desc.Rigidbody.Interpolate;
 		record.ResetInterpolation(pose.Position, pose.Rotation);
-		Owners[id.GetIndexAndSequenceNumber()] = owner;
+		Shared->Owners[id.GetIndexAndSequenceNumber()] = { this, owner };
 		return true;
 	}
 
@@ -351,8 +351,10 @@ namespace Funke {
 				owner = FindOwner(registry, entity);
 				++SyncStats.OwnerSearches;
 			}
-			BodyDesc& body = TouchDesired(owner);
 			const bool newOwner = newEntity || cached.Owner != owner;
+			// The last sync touched this collider's body, so it still exists.
+			BodyDesc& body = newOwner ? TouchDesired(owner) : *cached.Body;
+			body.SyncStamp = DesiredStamp;
 			if (newOwner) {
 				InvalidateOwner(cached.Owner);
 				body.Dirty = true;
@@ -404,7 +406,9 @@ namespace Funke {
 	}
 
 	BodyDesc& PhysicsWorld3D::Impl::TouchDesired(EntityHandle owner) {
-		BodyDesc& desc = Desired[owner];
+		const auto [found, inserted] = Desired.try_emplace(owner);
+		if (inserted) BodyLinksValid = false;
+		BodyDesc& desc = found->second;
 		desc.SyncStamp = DesiredStamp;
 		return desc;
 	}
@@ -440,14 +444,24 @@ namespace Funke {
 				if (const MeshAsset* asset = MeshLibrary::Get(d.CustomMesh)) d.CustomMeshRevision = asset->Revision;
 				d.Convex = c.Convex;
 			});
-		std::erase_if(Desired, [this](const auto& pair) { return pair.second.SyncStamp != DesiredStamp; });
-		for (BodyDesc& desc : Desired | std::views::values) {
+		bool anyDirty = false;
+		for (auto it = Desired.begin(); it != Desired.end();) {
+			BodyDesc& desc = it->second;
+			if (desc.SyncStamp != DesiredStamp) {
+				BodyLinksValid = false;
+				it = Desired.erase(it);
+				continue;
+			}
+			++it;
 			if (desc.HasRigidbody && desc.RigidbodyStamp != DesiredStamp) {
 				desc.HasRigidbody = false;
 				desc.Dirty = true;
 			}
-			if (desc.Dirty) desc.Colliders.clear();
+			if (!desc.Dirty) continue;
+			desc.Colliders.clear();
+			anyDirty = true;
 		}
+		if (!anyDirty) return;
 		for (const auto& snapshots : ColliderSnapshots) {
 			for (const auto& cached : snapshots) {
 				if (cached.Body->Dirty) cached.Body->Colliders.push_back(cached.Desc);
@@ -474,51 +488,63 @@ namespace Funke {
 			for (auto& snapshots : ColliderSnapshots) snapshots.clear();
 			HierarchySnapshots.clear();
 			RigidbodyOwners.clear();
+			BodyLinksValid = false;
 		}
 		OwningScene = &scene;
 		entt::registry& registry = scene.GetRegistry();
 		BuildDesiredBodies(registry);
-		const std::unordered_map<EntityHandle, BodyDesc>& desired = Desired;
 		JPH::BodyInterface& bodies = System.GetBodyInterface();
 
-		for (auto it = Bodies.begin(); it != Bodies.end();) {
-			if (!registry.valid(it->first) || !desired.contains(it->first)) {
-				DestroyBody(it->second, true);
-				it = Bodies.erase(it);
+		DynamicBodies.clear();
+		if (!BodyLinksValid) {
+			for (auto it = Bodies.begin(); it != Bodies.end();) {
+				if (!registry.valid(it->first) || !Desired.contains(it->first)) {
+					DestroyBody(it->second, true);
+					it = Bodies.erase(it);
+				}
+				else {
+					++it;
+				}
 			}
-			else {
-				++it;
+			BodyLinks.clear();
+			for (auto& [owner, desc] : Desired) {
+				const auto found = Bodies.find(owner);
+				BodyLinks.push_back({ owner, &desc, found == Bodies.end() ? nullptr : &found->second });
 			}
 		}
+		// Valid again once this sync got through.
+		BodyLinksValid = false;
 
 		size_t created = 0;
-		for (const auto& [owner, desc] : desired) {
+		for (BodyLink& link : BodyLinks) {
+			const EntityHandle owner = link.Owner;
+			const BodyDesc& desc = *link.Desc;
 			const glm::mat4& world = registry.get<Transform3DComponent>(owner).WorldMatrix;
-			auto it = Bodies.find(owner);
-			if (it == Bodies.end() || (it->second.Desc.Revision != desc.Revision && !SameBody(it->second.Desc, desc))) {
+			if (!link.Record || (link.Record->Desc.Revision != desc.Revision && !SameBody(link.Record->Desc, desc))) {
 				JPH::Vec3 linear = JPH::Vec3::sZero();
 				JPH::Vec3 angular = JPH::Vec3::sZero();
 				bool hadBody = false;
-				if (it != Bodies.end()) {
-					bodies.GetLinearAndAngularVelocity(it->second.Id, linear, angular);
-					DestroyBody(it->second, false);
+				if (link.Record) {
+					bodies.GetLinearAndAngularVelocity(link.Record->Id, linear, angular);
+					DestroyBody(*link.Record, false);
 					hadBody = true;
 				}
 				BodyRecord record;
 				if (!CreateBody(owner, desc, DecomposePose(world), record)) {
-					if (it != Bodies.end()) Bodies.erase(it);
+					if (link.Record) Bodies.erase(owner);
+					link.Record = nullptr;
 					continue;
 				}
 				record.LastWorld = world;
 				if (hadBody && record.Motion == JPH::EMotionType::Dynamic) {
 					bodies.SetLinearAndAngularVelocity(record.Id, linear, angular);
 				}
-				Bodies[owner] = std::move(record);
+				link.Record = &(Bodies[owner] = std::move(record));
 				++created;
 				continue;
 			}
 
-			BodyRecord& record = it->second;
+			BodyRecord& record = *link.Record;
 			record.Desc.Revision = desc.Revision;
 			if (SamePose(record.LastWorld, world) || (record.Presented && SamePose(record.PresentedWorld, world))) {
 				if (record.KinematicMoving) {
@@ -545,15 +571,23 @@ namespace Funke {
 		const auto& layerSettings = GetPhysicsLayerSettings();
 		const bool matrixChanged = LayerSettings.CollisionMasks != layerSettings.CollisionMasks;
 		LayerSettings.CollisionMasks = layerSettings.CollisionMasks;
+		// A new body concerns its own scene; a changed matrix or a relayered body every scene.
+		bool newLayers = false;
 		bool filtersChanged = matrixChanged;
-		for (const auto& [owner, record] : Bodies) {
-			const uint64_t layer = GetEntityPhysicsLayer(registry, owner);
-			auto& previous = BodyLayers[record.Id.GetIndex()];
-			filtersChanged |= previous != layer;
+		for (const BodyLink& link : BodyLinks) {
+			if (!link.Record) continue;
+			if (link.Record->Motion == JPH::EMotionType::Dynamic) DynamicBodies.emplace_back(link.Owner, link.Record);
+			const uint64_t layer = GetEntityPhysicsLayer(registry, link.Owner);
+			auto& previous = BodyLayers[link.Record->Id.GetIndex()];
+			if (previous != layer) (link.Record->HasLayer ? filtersChanged : newLayers) = true;
+			link.Record->HasLayer = true;
 			previous = layer;
 		}
 		if (filtersChanged) {
 			// A changed static body's layer must also recheck sleeping dynamic neighbours.
+			Shared->RefilterAll();
+		}
+		else if (newLayers) {
 			for (const auto& [owner, record] : Bodies) {
 				bodies.InvalidateContactCache(record.Id);
 				if (record.Motion != JPH::EMotionType::Static) bodies.ActivateBody(record.Id);
@@ -564,6 +598,7 @@ namespace Funke {
 			System.OptimizeBroadPhase();
 		}
 
+		BodyLinksValid = true;
 		SyncJoints(registry);
 	}
 
@@ -635,13 +670,14 @@ namespace Funke {
 		entt::registry& registry = scene.GetRegistry();
 		const JPH::BodyInterface& bodies = System.GetBodyInterface();
 		PoseUpdates.clear();
-		for (auto& [owner, record] : Bodies) {
-			if (record.Motion != JPH::EMotionType::Dynamic || !registry.valid(owner)) continue;
+		for (const auto& [owner, body] : DynamicBodies) {
+			BodyRecord& record = *body;
+			if (!registry.valid(owner)) continue;
 			auto* transform = registry.try_get<Transform3DComponent>(owner);
 			if (!transform) continue;
 			const bool active = bodies.IsActive(record.Id);
 			// A body can wake, move and sleep again between two writebacks.
-			auto& activation = ActivatedSinceWriteBack[record.Id.GetIndex()];
+			auto& activation = Shared->ActivatedSinceWriteBack[record.Id.GetIndex()];
 			const bool activated = activation.load(std::memory_order_acquire)
 				&& activation.exchange(false, std::memory_order_acq_rel);
 			const bool unchangedSleeping = !active && !record.WasActive && !activated;
@@ -674,8 +710,9 @@ namespace Funke {
 		entt::registry& registry = scene.GetRegistry();
 		alpha = std::clamp(alpha, 0.0f, 1.0f);
 		PoseUpdates.clear();
-		for (auto& [owner, record] : Bodies) {
-			if (record.Motion != JPH::EMotionType::Dynamic || !registry.valid(owner)) continue;
+		for (const auto& [owner, body] : DynamicBodies) {
+			BodyRecord& record = *body;
+			if (!registry.valid(owner)) continue;
 			auto* transform = registry.try_get<Transform3DComponent>(owner);
 			if (!transform) continue;
 			// A script moved it since the last step: show that, don't blend over it.

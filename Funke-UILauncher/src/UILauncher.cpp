@@ -123,7 +123,7 @@ namespace Funke {
 			cursor == UI::Cursor::Pointer ? SystemCursor::Pointer : SystemCursor::None);
 		const Vec2 delta = Input::GetMouseDelta();
 		if (delta.x || delta.y || Input::GetMouse(MouseButton::Left)) m_LastInteraction = m_Clock;
-		if (!m_SkeletonCount && m_Clock - m_LastInteraction > 1.25) app.RequestIdleWait(45);
+		if (!m_SkeletonCount && m_Clock - m_LastInteraction > 1.25 && Window::GetSecondsSinceUserEvent() > 1.25) app.RequestIdleWait(45);
 	}
 
 	void UILauncher::Theme() {

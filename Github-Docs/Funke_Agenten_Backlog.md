@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 16. Dezember 2026. **60 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 22. Dezember 2026. **64 offene Aufgaben.** Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -11,7 +11,7 @@ Stand 16. Dezember 2026. **60 offene Aufgaben.** Bewertet wird die verbleibende 
 
 ## Aufgabenübersicht
 
-### K2 · Mittel (8 offen, 16 insgesamt)
+### K2 · Mittel (10 offen, 21 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -26,13 +26,18 @@ Stand 16. Dezember 2026. **60 offene Aufgaben.** Bewertet wird die verbleibende 
 | [EDT-058](#task-edt-058) | Game UI und Text | Veraltetes natives Funke.UI-Paket nach einem Engine-Rebuild selbst neu bauen (erledigt 18.12.2026) |
 | [EDT-060](#task-edt-060) | Game UI und Text | Doppelte Widget-IDs in Funke.UI melden und Unteransichten eigene ID-Bereiche geben (erledigt 18.12.2026) |
 | [EDT-061](#task-edt-061) | Game UI und Text | Unklare Stellen der Funke.UI-API glätten (Fit-Größe, Segmented-Wert, Live-Werte ohne Rebuild) |
+| [EDT-062](#task-edt-062) | Assets und Szenen | Nicht lesbare Feldwerte in Data Assets mit `funke validate` melden (erledigt 22.12.2026) |
+| [EDT-063](#task-edt-063) | Game UI und Text | Doppelte Reaktion auf Aktivierungstasten zwischen UI-Fokus und Spielscript vermeiden |
+| [EDT-064](#task-edt-064) | Agentensteuerung | Generator-Vorlage `funke_kit.py` für 3D-Projekte vervollständigen (erledigt 22.12.2026) |
 | [GFX-052](#task-gfx-052) | Physik | Kleine Transformänderungen unabhängig von der Weltposition an Physik und Controller übergeben (erledigt 16.12.2026) |
+| [GFX-067](#task-gfx-067) | Rendering 3D | Screen-Space-Reflexionen zur Laufzeit aus C# umschalten (erledigt 22.12.2026) |
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 | [QAL-033](#task-qal-033) | Dokumentation | GPU-Dokumentation an den vorhandenen Lavapipe-CI-Nachweis angleichen |
 | [QAL-034](#task-qal-034) | Dokumentation | Kurzweg für sehr kleine Spiele in den Spiele-Skills anbieten (erledigt 17.12.2026) |
+| [QAL-035](#task-qal-035) | Auslieferung | Lange Runtime-Bauphase beim Export erklären und den Fortschritt nicht zurückspringen lassen |
 
-### K3 · Hoch (30 offen, 53 insgesamt)
+### K3 · Hoch (32 offen, 57 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -73,6 +78,10 @@ Stand 16. Dezember 2026. **60 offene Aufgaben.** Bewertet wird die verbleibende 
 | [PRF-005](#task-prf-005) | Performance | Langzeittest für Szenen, Hot Reload und Ressourcenfreigabe einrichten |
 | [GFX-055](#task-gfx-055) | Shader und Postprocessing | Szenenfarbe und Szenentiefe in Shadern transparenter Oberflächen lesbar machen |
 | [GFX-058](#task-gfx-058) | Beleuchtung 3D | Ambient Occlusion als Qualitätsstufe in den 3D-Renderer aufnehmen |
+| [GFX-060](#task-gfx-060) | Shader und Postprocessing | Shaderwerte je Renderer und UI-Bild ohne eigene Materialdatei setzen |
+| [GFX-061](#task-gfx-061) | Rendering 3D | Körnige und gezackte Screen-Space-Reflexionen in Nahansicht untersuchen und glätten |
+| [GFX-064](#task-gfx-064) | Beleuchtung 3D | Schattenkanten des Sonnenlichts mit dem Abstand zum Werfer weicher werden lassen (erledigt 22.12.2026) |
+| [GFX-065](#task-gfx-065) | Shader und Postprocessing | Volumetrischen Nebel mit Sonnenstrahlen als eingebauten Effekt anbieten (erledigt 22.12.2026) |
 | [QAL-008](#task-qal-008) | Plattformen | Desktop-Unterstützung mit einer reproduzierbaren Laufzeitmatrix belegen |
 | [QAL-009](#task-qal-009) | Auslieferung | Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen |
 | [QAL-012](#task-qal-012) | Auslieferung | Vorhandene Release-Signiergates tatsächlich verifizieren |
@@ -90,7 +99,7 @@ Stand 16. Dezember 2026. **60 offene Aufgaben.** Bewertet wird die verbleibende 
 | [UTL-007](Backlog-CSharp-Utilities.md#task-utl-007) | Scripting | Kamera-Komfort (erledigt 11.12.2026) |
 | [WLD-003](#task-wld-003) | Große Welten | Einfaches geometrisches LOD mit Hysterese und Debuganzeige anbieten (erledigt 14.12.2026) |
 
-### K4 · Sehr hoch (21 offen, 30 insgesamt)
+### K4 · Sehr hoch (21 offen, 33 insgesamt)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -114,16 +123,19 @@ Stand 16. Dezember 2026. **60 offene Aufgaben.** Bewertet wird die verbleibende 
 | [GFX-056](#task-gfx-056) | Rendering 3D | Reflexionen der Szene: Screen-Space-Reflexionen und planare Spiegelung (erledigt 18.12.2026) |
 | [GFX-057](#task-gfx-057) | Shader und Postprocessing | Eigene Compute-Shader mit Storage-Buffern und -Texturen anbieten (erledigt 18.12.2026) |
 | [GFX-059](#task-gfx-059) | Beleuchtung 3D | Indirektes Licht (Licht-Bounce) in einem begrenzten Verfahren ergänzen |
+| [GFX-062](#task-gfx-062) | Rendering 3D | Lokale Reflection Probes als Rückfall für Screen-Space-Reflexionen anbieten (erledigt 22.12.2026) |
+| [GFX-063](#task-gfx-063) | Beleuchtung 3D | Indirektes Licht und Himmelsverdeckung außerhalb des Bildes über ein Irradiance-Volume ergänzen (erledigt 22.12.2026) |
+| [GFX-066](#task-gfx-066) | Shader und Postprocessing | Szene bis nach dem Postprocessing in linearem HDR halten und erst danach Tone Mapping anwenden (erledigt 22.12.2026) |
 | [NET-007](#task-net-007) | Networking | Interest Management für große Multiplayerwelten ergänzen |
 | [NET-012](#task-net-012) | Networking | NAT-Punchthrough mit definiertem Fallback prüfen und integrieren |
 | [QAL-015](#task-qal-015) | Plattformen | Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen |
 | [QAL-020](#task-qal-020) | Plattformen | Web-Jobausführung transparent machen und optionalen Threadmodus entwickeln |
 | [QAL-022](#task-qal-022) | Plattformen | Optionales Web-Trimming mit nachgewiesener Script-/Reflectionkompatibilität anbieten |
 | [QAL-024](#task-qal-024) | Plattformen | Desktop-Crossexport über explizite Zielbuilder statt stiller Hostannahmen ermöglichen |
-| [QAL-026](#task-qal-026) | Pakete | Beta-Kompatibilität, ABI und Datenmigration als überprüfbare Releaseverträge definieren |
+| [QAL-026](#task-qal-026) | Pakete | Beta-Kompatibilität, ABI und Datenmigration als überprüfbare Releaseverträge definieren (erledigt 22.12.2026) |
 | [UTL-008](Backlog-CSharp-Utilities.md#task-utl-008) | Scripting | 3D-Physikabfragen (erledigt 11.12.2026) |
 | [WLD-005](#task-wld-005) | Große Welten | Floating Origin konsistent über alle benötigten Subsysteme umsetzen |
-| [WLD-006](#task-wld-006) | Große Welten | Gestreamte Szenen in eine gemeinsame Simulations- und Renderwelt einbinden |
+| [WLD-006](#task-wld-006) | Große Welten | Gestreamte Szenen in eine gemeinsame Simulations- und Renderwelt einbinden (erledigt 22.12.2026) |
 
 ## Arbeitsregeln
 
@@ -430,6 +442,92 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 - [ ] Beispiele in `Funke-UI.md` nutzen die Namen statt -1/0.
 - [ ] Ein Ladebalken, der jeden Frame wächst, baut den Baum nicht neu (Zähler `Builds` im Test bleibt gleich).
 
+<a id="task-edt-062"></a>
+
+### EDT-062 – Nicht lesbare Feldwerte in Data Assets mit `funke validate` melden
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P1 · **Art:** Fehler · **Belegstatus:** im Lauf beobachtet und am Code geprüft; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+
+**Stand 22.12.2026:** `funke validate` prüft die Werte von Data Assets, C#-`ScriptFields` und Prefab-Overrides gegen die Feldtypen der gebauten Spiel-DLL, mit den Parsern der Laufzeit (`ScriptInstanceManager.FieldCheck.cs`, `Funke-CLI/src/Commands/ScriptFieldChecks.cpp`). Szenen und Prefabs hatten dieselbe Lücke und sind mit abgedeckt. Unbekannte Klassen und Felder in Data Assets sowie verwaiste Asset-GUIDs sind Warnungen. Ohne aktuellen Script-Build erscheint ein Hinweis (`uncheckedFieldValues` bei `--json`). Die Laufzeitwarnung nennt Klasse, Feld und Datei. Nachweis: `FieldCheckTests` (C#-Suite 896/896), `scripts/ci/test_cli_field_values.py`, Kopien von sechs bestehenden Projekten ohne Fehlmeldung, ein Runtime-Lauf. Nicht geprüft: Linux und macOS; Bolt- und native Scriptfelder bleiben ungeprüft. [Command Line](Documentation/Editor/Command-Line.md#check-the-project)
+
+**Ausgangslage:** Ein Generator schrieb `"Step": "np.float64(1.999558)"` in ein `float`-Feld. `funke validate` meldete 0 Fehler, denn für `.dataasset` prüft der Befehl nur, ob `type` vorhanden ist und ob jeder Feldwert ein String ist. Erst zur Laufzeit erschien die Warnung `Failed to parse script field value …`. Der Wert wurde nicht übernommen, das Spiel lief scheinbar normal weiter.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-CLI/src/Commands/AssetCommands.cpp` (Zweig `.dataasset`)
+- `Funke:Funke-ScriptCore/Source/Funke/Interop/ScriptInstanceManager.Fields.cs` (Parser und Laufzeitwarnung)
+- `Funke:.claude/skills/funke-make-a-game/references/data-driven.md` (Kodierung der Werte; Quelle unter `Skills/`)
+
+**Anweisungen:**
+
+1. Klären, woher der CLI-Befehl die deklarierten Feldtypen bekommt (z. B. über die gebaute Spiel-DLL). Fehlt sie, einen klaren Hinweis statt eines stillen Erfolgs ausgeben.
+2. Werte gegen den Typ prüfen: Zahlen, `bool`, Vektoren, Farben, Enums, `Graph`, Referenzen und Listen einschließlich der Listenelemente. Möglichst den vorhandenen Parser verwenden, damit Prüfung und Laufzeit nicht auseinanderlaufen.
+3. Unbekannte Feldnamen und unbekannte `type`-Klassen als Warnung melden.
+4. Prüfen, ob `ScriptFields` in Szenen und Prefabs dieselbe Lücke haben, und sie gegebenenfalls mit beheben.
+5. Die Laufzeitwarnung um Asset, Klasse und Feldname ergänzen.
+
+**Abnahme:**
+
+- [x] `np.float64(1.5)`, `1,25` und `abc` in einem `float`-Feld führen zu einem Fehler mit Datei und Feldname, Exitcode 1.
+- [x] Ein fehlerhaftes Element in `List<float>` und `List<Vector3>` wird ebenfalls gemeldet.
+- [x] Gültige Data Assets bestehender Projekte bleiben ohne neue Fehler.
+- [x] Die Laufzeitwarnung nennt Asset und Feld.
+
+<a id="task-edt-063"></a>
+
+### EDT-063 – Doppelte Reaktion auf Aktivierungstasten zwischen UI-Fokus und Spielscript vermeiden
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** am Code geprüft, Doppelauslösung nicht im Lauf reproduziert; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+
+**Ausgangslage:** Enter, Leertaste und Gamepad A aktivieren den fokussierten Button, auch wenn ein Script dieselbe Taste mit `Input.GetKeyDown` auswertet; Pfeiltasten verschieben zugleich den Fokus. In der Fahrzeugauswahl konnte dadurch Enter das Rennen starten und zusätzlich den zuletzt fokussierten Pfeil-Button auslösen. In C# wurde keine Möglichkeit gefunden, eine Taste als verarbeitet zu markieren. Umgehung heute: `focusable: false` und eine eigene Sperre.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Systems/UIFocusSystem.cpp` (`navigation.Activate`)
+- `Funke:Funke-ScriptCore/Source/Funke/UI/UIComponents.cs` (`Interactable.Focusable`)
+- `Funke:Skills/funke/scripting/` (Skills `funke-script-ui` und `funke-script-input`)
+
+**Anweisungen:**
+
+1. Das Verhalten zuerst mit einem kleinen Test festhalten: fokussierter Button plus Script auf derselben Taste.
+2. Reihenfolge von Scripts und UI-Ereignissen im Frame feststellen und danach entscheiden: Script markiert die Taste als verarbeitet, oder die UI meldet dem Script, dass sie die Taste genutzt hat.
+3. Eine kleine API dafür in C# anbieten und den Bedarf für Bolt und native Scripts prüfen. Ohne ihre Nutzung bleibt das heutige Verhalten unverändert.
+4. Muster und Umgehung in der UI- und Input-Dokumentation beschreiben.
+
+**Abnahme:**
+
+- [ ] Ein Test belegt, dass Enter, Leertaste und Gamepad A bei Nutzung der API genau eine Aktion auslösen.
+- [ ] Bestehende Menüs verhalten sich ohne Änderung wie zuvor.
+- [ ] Doku und Skill zeigen ein Beispiel.
+
+<a id="task-edt-064"></a>
+
+### EDT-064 – Generator-Vorlage `funke_kit.py` für 3D-Projekte vervollständigen
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P2 · **Art:** Fehler und Pflege · **Belegstatus:** am Code geprüft; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+
+**Stand 22.12.2026:** `enc()` und `write_json` wandeln numpy-Werte um und lehnen NaN und Unendlich ab; neu sind `material(...)`, `f_material` und `instance(...)` für Prefabs; `KINDS` ist ergänzt. Nachweis: `scripts/ci/test_cli_field_values.py`, ein Runtime-Lauf mit verschachteltem Prefab, Override und Material, Skill-Prüfung ohne Befund.
+
+**Ausgangslage:** `enc()` schreibt Kommazahlen mit `repr(v)`. `np.float64` ist eine Unterklasse von `float` und wird dadurch zu `np.float64(1.999558)`; das war die Ursache des Falls in EDT-062. Außerdem fehlen Hilfen für `.material`-Dateien und Material-Felder, und nur `Scene` besitzt `instance()`: verschachtelte Prefabs mussten über das interne `_uuid` von Hand geschrieben werden. `KINDS` kennt `.glb`, `.wgsl` und `.hdr` nicht; das ist nur kosmetisch, weil die Engine den Typ aus der Endung bestimmt.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Skills/funke/game/funke-make-a-game/templates/Tools/funke_kit.py`
+
+**Anweisungen:**
+
+1. Zahlen in `enc()` vor dem Schreiben in Python-Typen umwandeln (`float(v)`, `int(v)`); NaN und Unendlich mit klarer Meldung ablehnen.
+2. `instance()` auch für `Prefab` anbieten, mit derselben Signatur wie bei `Scene`.
+3. `f_material` und `material(...)` ergänzen, für Standardmaterial und eigene Shader; vorhandene Dateien wie bei `data_asset` standardmäßig nicht überschreiben.
+4. Fehlende Endungen in `KINDS` ergänzen.
+5. `scripts\dev\SyncSkills.ps1` und danach `scripts\dev\Test.ps1 -Suite Skills` ausführen.
+
+**Abnahme:**
+
+- [x] `enc(np.float64(1.5))` ergibt `1.5`, auch in Tupeln und Listen.
+- [x] Ein mit dem Kit erzeugtes Prefab mit verschachtelter Instanz und eigenem Material besteht `funke validate` und lädt im Runtime-Lauf.
+- [x] Bestehende Aufrufe und GUIDs bleiben unverändert.
+
 <a id="task-gfx-052"></a>
 
 ### GFX-052 – Kleine Transformänderungen unabhängig von der Weltposition an Physik und Controller übergeben
@@ -456,6 +554,36 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 - [x] Dieselbe kleine Verschiebung (zum Beispiel 0,01 und 0,5) kommt bei 0, 1 000 und 10 000 Einheiten bei Body und Controller an.
 - [x] Die bestehenden Interpolations- und Controller-Tests bestehen weiter.
+
+<a id="task-gfx-067"></a>
+
+### GFX-067 – Screen-Space-Reflexionen zur Laufzeit aus C# umschalten
+
+**Komplexität:** K2 · **Status:** erledigt · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** im Code belegt; Renderingvergleich mit einem Path-Tracing-Video in der Testszene „Courtyard“ (22.12.2026)
+
+**Abhängigkeiten:** Folgeauftrag zu [GFX-056](#task-gfx-056).
+
+**Ausgangslage:** `screenSpaceReflections` lässt sich nur in `project.json` und den Project Settings einstellen. In `Funke-ScriptCore` fehlt die Eigenschaft, während AO und indirektes Licht über `RenderSettings` umschaltbar sind. Ein Grafikmenü kann Reflexionen daher nicht anbieten, und Messungen können sie nicht im selben Lauf ein- und ausschalten.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-ScriptCore/Source` (`RenderSettings`, `GraphicsSettings`)
+- C++-`RenderSettings` und die vorhandene AO-/Indirect-Bindung
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md`
+- Testszene: lokales Projekt `Funke/Projects/Courtyard` (`Tests/Input/views.json` rendert alle Blickpunkte, `cost.json` misst GPU-Pässe)
+
+**Anweisungen:**
+
+1. Eigenschaft nach dem Muster von AO und indirektem Licht ergänzen, auch in `Get`/`Apply`.
+2. Prüfen, ob Bolt und natives Scripting dieselbe Lücke haben.
+3. Skills und Dokumentation nachziehen.
+
+**Abnahme:**
+
+- [x] Ein Script schaltet SSR im laufenden Spiel zwischen Off, Low und High um, ohne GPU-Validierungsfehler.
+- [x] Ein Test deckt Setzen und Zurücklesen ab.
+
+**Ergebnis 22.12.2026:** `RenderSettings.ScreenSpaceReflections` in C#, auch in `Get`/`Apply`. Umschalten Off/Low/High im laufenden Spiel ohne Validierungsfehler geprüft (Courtyard, `Tests/Input/soft.json`), Setzen und Zurücklesen in `GraphicsQualitySettingsTests.cs`. Bolt fehlen neben SSR auch AO, indirektes Licht, Kaskaden und weiche Schatten; natives Scripting hat keinen Zugriff auf `RenderSettings`. Diese Lücke ist dokumentiert, nicht geschlossen.
 
 <a id="task-qal-030"></a>
 
@@ -556,6 +684,32 @@ Abgeschlossene Aufgaben erst nach Prüfung ihrer dauerhaften Dokumentation entfe
 
 - [x] Der Kurzweg nennt höchstens etwa 500 Zeilen Pflichtlektüre.
 - [x] `Test.ps1 -Suite Skills` besteht; `SyncSkills.ps1 -Check` meldet nichts.
+
+<a id="task-qal-035"></a>
+
+### QAL-035 – Lange Runtime-Bauphase beim Export erklären und den Fortschritt nicht zurückspringen lassen
+
+**Komplexität:** K2 · **Status:** offen · **Priorität:** P2 · **Art:** Fehler und Prüfauftrag · **Belegstatus:** zwei Exporte beobachtet, Ursache der zweiten Bauphase offen; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+
+**Ausgangslage:** Der erste Release-Export eines 52-MB-Spiels aus dem Engine-Checkout dauerte 3:23 min (ohne Zeiten je Schritt), der zweite brach nach 65 s ab, weil die Projekt-Assets während des Exports geändert wurden; diese Ablehnung ist richtig. Im zweiten Lauf entfielen 48 s auf `Building runtime (Dist)`, also auf den Bau der Engine-Variante `v2-3d-notextshaping`. Ob er nötig war (parallele Quelländerungen) oder vermeidbar ist, wurde nicht geprüft. Die Anzeige nennt weder Variante noch Grund. Zudem springt sie von 78 % auf 75 %, weil `Trimming .NET runtime` fest 0,75 meldet und nach `Optimizing scene assets` (0,78) läuft.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-EditorCore/src/Build/GameBuilder.cpp` (`Building runtime`, `OptimizeSerializedAssets`, `TrimBundledDotNetRuntime`)
+
+**Anweisungen:**
+
+1. Fortschrittswerte in Ausführungsreihenfolge bringen und einen Rückschritt zentral in `Report` verhindern.
+2. Beim Bau einer Runtime-Variante anzeigen, dass die Engine kompiliert wird und dies vor allem beim ersten Export dauert.
+3. Zwei Exporte nacheinander ohne jede Quelländerung messen, Zeit je Schritt. Wird erneut kompiliert, die Ursache finden und beheben.
+4. Zeit je Schritt mit `--verbose` ausgeben.
+5. Bei geänderten Assets die betroffenen Dateien in der Fehlermeldung nennen.
+
+**Abnahme:**
+
+- [ ] Der gemeldete Fortschritt sinkt in keinem Export (Test).
+- [ ] Messwerte für ersten und zweiten Export ohne Änderung liegen vor; der zweite kompiliert keine Engine-Dateien.
+- [ ] Die Integritätsprüfung der Assets bleibt erhalten und nennt mindestens eine geänderte Datei.
 
 ## Aufträge mit Komplexität K3
 
@@ -1472,13 +1626,16 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### PM-24 – Physikmodulvarianten auf Geräten und im Release-SDK abnehmen
 
-**Komplexität:** K3 · **Status:** teilweise erledigt (Release-SDK/Installer unter Windows); Restabnahme offen · **Priorität:** P0
+**Komplexität:** K3 · **Status:** teilweise erledigt (Release-SDK/Installer unter Windows, Desktop-CI, Android-Emulator); iOS offen · **Priorität:** P0
+
+**Stand 22.12.2026:** [CI-Lauf 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446) (16.12., `83f282d3`) baute neun Varianten unter Windows, baute und testete `v2-2d-3d` unter Linux und macOS und konfigurierte dort je neun CMake-Varianten. `android_smoke_lane.py` hat die Fälle `physics-on` und `physics-off`; beide liefen auf einem Android-15-Emulator (x86_64-Image, arm64-APK übersetzt), `physics-off` 4/4, `physics-on` 3/4 mit einem ungeklärten Prozessende ohne Absturzbericht. [Nachweis](Documentation/Engine-Core/Physics-Modules-Verification.md#desktop-ci-and-android-emulator-on-22-december-2026). **Blockiert:** iOS braucht einen Mac mit Xcode und ein iPhone. Ein Lauf auf einem echten Android-Gerät steht aus (keines verbunden).
 
 **Stand 14.12.2026:** [Windows-SDK und Modulprüfungen](Documentation/Engine-Core/Physics-Modules-Verification.md#additional-sdk-and-module-checks-on-14-december-2026) auf dem Arbeitsbaum zu `bd62b08e`. ZIP und Setup bestanden den Fallback und die Ablehnung bei exakter Modulauswahl. Das Test-SDK ist wegen abweichender Build-Stempel nicht freigabefähig. Der native CMake-Katalog und die Varianten mit Sprach- und Textsuffixen sind korrigiert. Ein exakter 2D-Export ohne Physik und Scriptsprachen lief mit der deklarierten Dist-Variante. Unter WSL bestanden neun Premake- und neun CMake-Konfigurationen. Die C#-Browserfälle sind [seit dem 11.12. belegt](Documentation/Engine-Core/Physics-Modules-Verification.md#c-physics-calls-in-the-browser-on-11-december-2026).
 
-- [ ] Lokal auf macOS 27.2.1 arm64 bestanden am 10.12.2026 `physics_cmake_matrix.py` und `physics_module_matrix.py --build --variant v2-2d-3d` auf `f3490aac` mit den macOS-Buildkorrekturen dieses Tages. Linux und der CI-Lauf am Integrationsstand stehen aus.
+- [x] Lokal auf macOS 27.2.1 arm64 bestanden am 10.12.2026 `physics_cmake_matrix.py` und `physics_module_matrix.py --build --variant v2-2d-3d` auf `f3490aac` mit den macOS-Buildkorrekturen dieses Tages. Linux und macOS bestanden am 16.12.2026 in CI (`83f282d3`).
 - [ ] Die Linux-/macOS-CI-Artefakte für Rendering-only und Vollbuild mit dem vorgesehenen Integrationsstand abgleichen. Die entsprechenden Jobs am veröffentlichten Stand bestanden. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
-- [ ] Varianten mit und ohne Physik auf iOS bauen und ausführen. Die vorhandenen Android-APKs auf Gerät oder Emulator starten.
+- [x] Android-APKs mit und ohne Physik auf Gerät oder Emulator starten. (22.12.2026, Emulator)
+- [ ] Varianten mit und ohne Physik auf iOS bauen und ausführen.
 
 [Modulverträge](Documentation/Engine-Core/Engine-Modules.md) · [Prüfbericht und Vergleichsgrenzen](Documentation/Engine-Core/Physics-Modules-Verification.md).
 
@@ -1614,6 +1771,126 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [x] Das gegrabene Loch der Strandszene und Kontaktstellen von Objekten zeigen Verdeckung (Vorher/Nachher-Screenshot).
 - [x] Mit AO Off bleibt die Ausgabe pixelgleich.
 - [x] Gemessene GPU-Kosten je Stufe auf Desktop und Pixel 9a stehen in der Doku.
+
+<a id="task-gfx-060"></a>
+
+### GFX-060 – Shaderwerte je Renderer und UI-Bild ohne eigene Materialdatei setzen
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze und Ausbau · **Belegstatus:** im Skill `funke-shader-targets` als Grenze genannt; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+
+**Ausgangslage:** Shader-Properties gehören zum Material; je Objekt variiert nur `Color`. Für sieben Balken mit demselben UI-Shader waren deshalb sieben Materialdateien nötig. Weil Materialien geteilte Live-Assets sind, wirkt `SetFloat` auf alle Nutzer, und Scripts müssen Werte beim Beenden zurücksetzen. Dasselbe betrifft Trefferblitze, Auflösen-Effekte oder Ladezustände vieler gleicher Objekte.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Skills/funke/shaders/funke-shader-targets/SKILL.md` (heutige Grenze)
+- `Funke:Funke-Engine/src/Graphics/CustomShader.cpp`, `CustomShaderLibrary.cpp`
+- `Funke:Funke-Engine/src/Graphics/Instance44.hpp`, `Renderer3DMeshes.cpp` (3D-Instancing)
+- `Funke:Funke-Engine/src/Gui/GuiRenderer.cpp` (UI-Bilder)
+
+**Anweisungen:**
+
+1. Einen kleinen Vertrag entwerfen: welche Property-Typen je Instanz erlaubt sind (zuerst `float`, Vektor, Farbe), wie viele, und wie der Shader sie kennzeichnet.
+2. Für `MeshRenderer` und UI-`Image` umsetzen; weitere Renderer getrennt bewerten.
+3. Instancing erhalten: Objekte mit gleichem Mesh und Material, aber unterschiedlichen Werten, sollen möglichst in einem Draw bleiben. Aufwand messen.
+4. C#-API für Setzen, Lesen und Zurücksetzen; entscheiden und dokumentieren, ob Werte serialisiert und im Inspector gezeigt werden.
+5. Shader ohne Kennzeichnung bleiben unverändert.
+
+**Abnahme:**
+
+- [ ] Zwei UI-Bilder mit demselben Material zeigen unterschiedliche `fill`-Werte.
+- [ ] Viele gleiche Meshes mit unterschiedlichen Werten: Drawzahl und CPU-Zeit sind gemessen und dokumentiert.
+- [ ] Das Materialasset bleibt nach dem Lauf unverändert, ohne Aufräumcode im Script.
+- [ ] Doku, Shader-Skills und Beispiel sind aktualisiert.
+
+<a id="task-gfx-061"></a>
+
+### GFX-061 – Körnige und gezackte Screen-Space-Reflexionen in Nahansicht untersuchen und glätten
+
+**Komplexität:** K3 · **Status:** offen · **Priorität:** P3 · **Art:** Prüfauftrag · **Belegstatus:** in Screenshots sichtbar, Ursache nur vermutet; Nutzungsbericht eines Agenten nach dem 3D-Rennspiel „Neon Drift“ (22.12.2026)
+
+**Ausgangslage:** Mit `screenSpaceReflections: High` und Rauheit 0,16–0,20 zeigen Spiegelungen im Stand Körnung (Heckdiffusor eines Autos auf der Straße) und ausgefranste Kanten (Auto auf dem Garagenboden). Bei Fahrt fällt es kaum auf. Vermutete Ursache: Der Strahltest verwendet absichtlich ein festes Rauschmuster je Pixel gegen Streifenbildung. Ob eine Glättung folgt und wie viel die Dickenannahme beiträgt, wurde nicht geprüft. Folgeauftrag zu GFX-056.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Renderer3DScreenSpaceReflections.cpp` (`ssrTrace`, `jitter`, `thickness`)
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md` (Abschnitt Reflections)
+- Beispielszenen: lokales Projekt `Funke/Projects/NeonDrift`, Szenen `Garage` und `Skyline`
+
+**Anweisungen:**
+
+1. Eine kleine Testszene mit stehender Kamera anlegen und die Beiträge trennen: Rauschen, Schrittzahl, Dickenannahme, fehlende Treffer.
+2. Günstige Abhilfen vergleichen, etwa Trefferverfeinerung oder eine kanten- und rauheitsabhängige Glättung. Eine zeitliche Glättung nur, wenn Bewegung keine Schlieren zieht.
+3. GPU-Zeit je Variante messen und Low und High getrennt festlegen.
+4. Verbleibende Grenzen des Verfahrens dokumentieren.
+
+**Abnahme:**
+
+- [ ] Vorher-/Nachher-Bilder derselben Testszene zeigen weniger Körnung und ruhigere Kanten, auch bei bewegter Kamera.
+- [ ] GPU-Kosten für Low und High sind dokumentiert.
+- [ ] Mit `Off` bleibt das Bild unverändert.
+
+<a id="task-gfx-064"></a>
+
+### GFX-064 – Schattenkanten des Sonnenlichts mit dem Abstand zum Werfer weicher werden lassen
+
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** im Code und in Screenshots belegt; Renderingvergleich mit einem Path-Tracing-Video in der Testszene „Courtyard“ (22.12.2026)
+
+**Ausgangslage:** Die Schattenkaskaden werden mit einem PCF-Filter fester Breite gelesen. Der Schatten einer hohen Dachkante ist damit so scharf wie der eines Steins am Boden. Im Vergleichsvideo wird die Kante mit dem Abstand weicher. GFX-011 betrifft nur 2D-Schatten.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Shaders/Mesh.hpp` (PCF der Kaskaden)
+- `Funke:Funke-Engine/src/Graphics/CustomShader.cpp` (gleiche Abtastung für eigene Shader, `sampleSunVisibility`)
+- Directional Light: Serialisierung, Inspector, C#-API
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md`
+- Testszene: lokales Projekt `Funke/Projects/Courtyard` (`Tests/Input/views.json` rendert alle Blickpunkte, `cost.json` misst GPU-Pässe)
+
+**Anweisungen:**
+
+1. Blockersuche und variable Filterbreite (PCSS) als Qualitätsstufe umsetzen; die Weichheit als Winkelgröße der Sonne am Directional Light einstellbar machen.
+2. Filterbreite je Kaskade in Weltmaß umrechnen, damit Kaskadengrenzen unsichtbar bleiben.
+3. Rauschen, Bias und Peter-Panning bei breitem Filter prüfen, einschließlich Cutout-Materialien.
+4. Punkt- und Spotlichter gesondert bewerten, nicht nebenbei umbauen.
+
+**Abnahme:**
+
+- [x] Ein Pfosten auf dem Boden zeigt am Fuß eine scharfe und mit wachsendem Abstand eine weichere Schattenkante.
+- [x] Kein Flimmern in einer definierten Kamerafahrt und kein sichtbarer Sprung an Kaskadengrenzen.
+- [x] Mit Standardwerten bleibt das Bild unverändert; GPU-Kosten sind dokumentiert.
+
+**Ergebnis 22.12.2026:** `angularSize` am Directional Light (Standard 0 = bisheriger Filter) und Qualitätsstufe `softShadows`. GPU-Test: Kantenbreite wächst mit der Höhe des Werfers (0,05 m bei 1 m, 0,28 m bei 8 m, Sonne 5°), Off und 0° sind pixelgleich mit dem alten Filter, mit 1 und mehreren Kaskaden. Seitliche Kamerafahrt in Courtyard: Bildänderung zwischen Einzelbildern nicht größer als mit hartem Filter. Mesh-Pass 1440p, MSAA 4x, RX 7800 XT: 1,92 → 2,70 ms (Low) / 3,28 ms (High); auf Android nicht gemessen. Punkt- und Spotlichter bleiben beim festen Filter: ihre Kacheln sind nur ein Viertel so groß, der Nutzen ist kleiner als die Kosten je Licht.
+
+<a id="task-gfx-065"></a>
+
+### GFX-065 – Volumetrischen Nebel mit Sonnenstrahlen als eingebauten Effekt anbieten
+
+**Komplexität:** K3 · **Status:** erledigt · **Priorität:** P2 · **Art:** Ausbau · **Belegstatus:** als Projektshader umgesetzt und gemessen; Renderingvergleich mit einem Path-Tracing-Video in der Testszene „Courtyard“ (22.12.2026)
+
+**Abhängigkeiten:** profitiert von [GFX-066](#task-gfx-066), ist aber ohne diese Aufgabe umsetzbar.
+
+**Ausgangslage:** Die Engine kennt nur Entfernungsnebel. Lichtstrahlen in staubiger Luft entstanden in der Testszene über einen eigenen PostProcess-Shader: 56 Schritte je Pixel in voller Auflösung durch die Schattenkaskaden, dazu eine unverschattete Näherung für vier Leuchtquellen. Kosten: rund 2,4 ms bei 2560×1440 auf einer RX 7800 XT, etwa ein Drittel der gesamten GPU-Zeit. Transparente Flächen erhalten den Nebel der dahinterliegenden Tiefe.
+
+**Dateien und Einstiegspunkte:**
+
+- Vorlage: `Assets/Shaders/SunShafts.wgsl` und `Assets/Scripts/GlowFog.cs` der Testszene
+- `Funke:Funke-Engine/src/Graphics/PostProcessing/`
+- `Funke:Funke-Engine/src/Graphics/CustomShader.cpp` (`sampleSunVisibility`)
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md`
+- Testszene: lokales Projekt `Funke/Projects/Courtyard` (`Tests/Input/views.json` rendert alle Blickpunkte, `cost.json` misst GPU-Pässe)
+
+**Anweisungen:**
+
+1. Raymarch in reduzierter Auflösung mit tiefenbewusstem Hochskalieren gegen ein Froxel-Volume vergleichen.
+2. Dichte, Höhenverlauf, Streurichtung und Farbe als Einstellungen anbieten; Punkt- und Spotlichter einbeziehen, verschattet soweit das Schattenbudget reicht.
+3. Verhalten mit transparenten Flächen, Himmel, vorhandenem Entfernungsnebel und mehreren Kameras festlegen.
+
+**Abnahme:**
+
+- [x] Der Torbogenblick der Testszene (Blickpunkt 3) ist ohne eigenen Shader vergleichbar darstellbar, ohne Streifen oder Ränder an Tiefenkanten.
+- [x] Die Kosten liegen bei gleicher Ansicht deutlich unter den 2,4 ms der Vorlage; die Messung ist dokumentiert.
+- [x] Ausgeschaltet entstehen weder Kosten noch Bildänderungen.
+
+**Ergebnis 22.12.2026:** Kameraeinstellung „Volumetric Fog“ mit Dichte, Farbe, Höhenverlauf, Streurichtung, Lichtstärke, Umgebungsanteil und Reichweite, dazu die Projektqualität `volumetricFog` (Off/Low/High). Raymarch in halber Auflösung, tiefenbewusst geglättet und hochskaliert; Punkt- und Spotlichter sind einbezogen und mit Schattenkarte auch verschattet. Gegen ein Froxel-Volume entschieden, ohne eines zu bauen: Transparente Flächen müssten es in ihrem Shader lesen, das Texturbudget der Mesh-Shader (16) ist aber ausgeschöpft; sie erhalten deshalb weiter den Nebel der dahinterliegenden Tiefe. RX 7800 XT, 2560 × 1440, MSAA 4x, Blickpunkt 3: 0,69 ms (High) und 0,53 ms (Low) statt 2,35 ms; Wald 1,08 ms statt 2,71 ms. Ausgeschaltet kein Pass und identisches Bild (GPU-Test). „Courtyard“ nutzt den eigenen Shader nicht mehr. Android ist nicht gemessen.
 
 <a id="task-qal-008"></a>
 
@@ -1883,7 +2160,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-018 – Echten WebAssembly-Export regelmäßig im Browser testen
 
-**Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen (erster echter CI-Lauf von `web-export-smoke`) · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
+**Komplexität:** K3 · **Status:** teilweise erledigt; Browserlauf des Reload-Schritts offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
 
 **Abhängigkeiten:** [QAL-023](#task-qal-023)
 
@@ -1892,6 +2169,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 **Ausgangslage:** Ein echter Browserharness existiert, wird aber opt-in mit bereits exportiertem Artefakt gestartet. Die regulären Buildertests ersetzen Compiler und beweisen keine ausführbare WebAssembly-Anwendung. Stand 8. Dezember 2026: Ein echter `funke build --platform Web --development` (Emscripten 5.0.6, Mono, emdawnwebgpu) einer Testszene mit C#-Marker und HarfBuzz/SheenBidi-Text lief manuell in Chrome 156 mit Hardware-WebGPU-Adapter (AMD, crossOriginIsolated): Marker `WEBSMOKE ready` erschienen, keine Konsolenfehler, Text korrekt geformt und bidi-geordnet. Dabei behoben: `ForceDeviceLoss` nutzte die Dawn-only-API `Device::ForceLoss` und brach den Webbuild. Seit 9. Dezember 2026 exportiert `scripts/dev/WebSmoke.ps1` die versionierte Testszene `Tests/WebSmoke` dreimal real und prüft sie über `platform_export_smoke.py` in Headless-Chrome 158 (AMD-Hardwareadapter): ein Positivfall und sechs Negativfälle (falscher Pixel, fehlender Marker, fehlende Assembly/HTTP 404, kein WebGPU, Script-Exception, fehlende Script-Runtime) enden wie erwartet; Web-Logs melden Fehler nun über `console.error`. Seit dem Abschluss von EDT-024 am selben Tag gehört ein zweiter Positivfall dazu (`async-loading`: asynchrones Laden ohne Threads), insgesamt acht Fälle. Offen bleiben die regelmäßige CI-Lane mit eigenem Webexport (Software-GPU), die Bindung an einen Build-Beleg (QAL-023) und ein gesonderter Hardware-GPU-Nachweis für Releases. Siehe [Platform export testing](Documentation/Editor/Platform-Export-Testing.md).
 
 **Stand 11.12.2026:** Die CI-Lane ist eingerichtet. Der Job `web-export-smoke` in `.github/workflows/ci.yml` läuft bei jedem Push und Pull Request nach `linux-build` (`ubuntu-24.04`, mit dem dort gebauten `funke`, .NET 11 mit `wasm-tools`, Chrome, SwiftShader-Flags). Er führt `web_smoke_lane.py --adapter software --build-evidence --expected-commit $GITHUB_SHA` aus: Der ok-Export kommt aus dem Produktionsbuilder im sauberen Job-Checkout, der Laufbericht ist an Commit und Export-Hash gebunden (QAL-023). Neu zählt sein Lane-Beleg (`real_runtime_software_gpu`) im `ci-evidence`-Aggregat (`check_ci_evidence.py`, Test angepasst). Damit lässt eine rote Web-Lane das Aggregat und ein Release scheitern, und `hardware_gpu` bleibt dort `not_run`. Lokal geprüft: YAML lädt, Lane-Erfassung und Aggregat-Tests bestehen. Dieselbe Lane lief in Chrome 158 auf einem sauberen Checkout von `9cad085a` (SwiftShader). `bound-pass` bestand, ebenso `pass` (der erste `pass`-Versuch scheiterte bei vollem Datenträger an verweigerten Loopback-Verbindungen, die Wiederholung bestand). Wie verlangt scheiterten `wrong-pixel`, `missing-marker`, `no-webgpu`, `script-exception`, `no-script-runtime` und `adapter-mismatch` sowie alle fünf falschen Quittungen. Nachdem wieder Platz frei war, lief die ganze gebundene Lane neu (Export-Hash `a6263740…`). Alle 17 Fälle verhielten sich wie erwartet, auch `broken-artifact`, `async-loading`, `physics-off` und `physics-on` (`bin-int\_agent\q23\web-software-3\summary.json`). Der Hardware-GPU-Nachweis ist ein getrennter, beschrifteter Release-Schritt: `WebSmoke.ps1 -Adapter hardware -BuildEvidence -SourceRoot <sauberer Checkout>`, aufgenommen in die Release-Checkliste in `Building-and-Shipping.md`. Auf dem AMD-Adapter (RDNA 3) bestand `bound-pass` mit `hardwareCompatibilityEvidence: true`; der Software-Lauf trägt `false`. Beenden/Reload der Seite prüft der Harness weiterhin nicht. Belege: `bin-int\_agent\q23\web-software-2\`, `bin-int\_agent\q23\web-software-3\`. **Offen:** Nur ein echter GitHub-Actions-Lauf belegt, dass der Job auf dem Runner baut und besteht (Dawn-Abruf, Caches, Chrome/SwiftShader unter Linux, Laufzeit unter 150 min). Lokal ist kein Linux-Lauf möglich, Push und Remote-CI waren nicht freigegeben.
+
+**Stand 22.12.2026:** Der Job `web-export-smoke` bestand auf einem GitHub-Linux-Runner in [CI-Lauf 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446) (16.12., `83f282d3`, Software-Adapter). Der Harness prüft mit `--reload` nun auch Reload und Verlassen der Seite; die Lane nutzt das für `pass` und `bound-pass`. Die Python-Tests bestehen. **Offen:** Der Reload-Schritt lief noch in keinem echten Browser. Lokal fehlt `playwright-core`, in CI läuft er mit dem nächsten Push.
 
 **Dateien und Einstiegspunkte:**
 
@@ -1912,7 +2191,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Der Job führt die echten erzeugten WebAssembly-/C#-Artefakte aus. (Offen: Der Job ist eingerichtet und dieselbe Lane führt lokal echte, gebundene Exporte aus. Der Nachweis auf dem CI-Runner braucht einen echten GitHub-Actions-Lauf.)
+- [x] Der Job führt die echten erzeugten WebAssembly-/C#-Artefakte aus. ([CI-Lauf 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446), 16.12.2026)
 - [x] Falsche Pixel, fehlende Marker und Browserfehler führen zuverlässig zum Fehler. (11.12.2026: `wrong-pixel`, `missing-marker`, `no-webgpu`, `script-exception` und `no-script-runtime` und `broken-artifact` scheiterten im vollständigen gebundenen Lauf auf SwiftShader; `bin-int\_agent\q23\web-software-3\summary.json`)
 - [x] Ein bestandener Software-GPU-Test wird nicht als Hardwarekompatibilitätsbeweis ausgegeben. (`gpu.hardwareCompatibilityEvidence: false` im Software-Lauf, `true` nur im getrennten Hardware-Lauf; das CI-Aggregat führt `hardware_gpu` als `not_run`)
 
@@ -1960,7 +2239,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-023 – Exportbelege bis zum tatsächlich ausgeführten Zielartefakt prüfen
 
-**Komplexität:** K3 · **Status:** erledigt (lokal auf echten Zielen belegt; der erste Lauf des CI-Jobs `web-export-smoke` steht unter QAL-018 aus) · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+**Komplexität:** K3 · **Status:** erledigt (lokal auf echten Zielen belegt; der CI-Job `web-export-smoke` bestand am 16.12.2026) · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
 
 **Stand 11.12.2026:** Der Produktionsbuilder lief über `build_export_evidence.py --builder-request` in einem sauberen, abgetrennten Checkout von Commit `9cad085a5c28c85e87dc9470dabc24dced55d699` (Worktree mit Submodulen aus dem lokalen Checkout, nur die gepinnten Vendor-Patches; neu: `scripts/dev/CleanCheckout.ps1` richtet ihn ein und prüft die Quellidentität). Beide Lanes haben dafür `--build-evidence`: `android_smoke_lane.py` neu, `web_smoke_lane.py` um `mock-receipt` und einen eigenen Plattform-Cache für fremde Checkouts ergänzt. Die Quittungen nennen Commit, Builder-Skript und SHA-256, Request-Hash, Ziel (Plattform, Development, Module, Skriptsprachen, App-Name), Toolchain mit Versionen (Android: NDK-clang 18.0.3 aus NDK r27c, CMake 4.4.0-rc3, Ninja 1.10.2, javac 21.0.8, D8 8.10.9, apksigner 0.9, Python 3.13.7; Web: .NET 11.0.100-rc.1, emcc 6.0.3 des wasm-tools-Workloads, CMake, Ninja, Python) und den Inventar-Hash des Exports. `platform_export_smoke.py --build-evidence --expected-commit --require-builder-request` hat diese Bindung auf echten Zielen abgenommen: **Android** auf dem Pixel 9a (`55021JEBF04033`), APK-Hash `cd158bbe…`: `bound-pass` bestand mit allen Schritten (`real_build`, `real_runtime` und `physical_device` = passed), sechs Wiederholungen ebenso (ein ungebundener Lauf desselben APKs hing einmal beim Beenden in `AAudioStream_close`, getrennter Befund unter QAL-014). **Web** in Chrome 158, Export-Hash `63f9be53…`: `bound-pass` bestand auf SwiftShader (`hardwareCompatibilityEvidence: false`) und getrennt auf dem AMD-Hardwareadapter (`hardwareCompatibilityEvidence: true`). Auf beiden Zielen scheiterten vor dem Start (nichts installiert, kein Browser geöffnet) die Quittung des ok-Exports an einem fremden Export (`foreign-artifact`), ein anderer Commit (`wrong-commit`), ein anderes Ziel (`wrong-target`), die Quittung eines beliebigen Build-Befehls (`command-receipt`) und eine als `unit_mock` markierte Quittung (`mock-receipt`). Neuer Test `scripts/ci/test_smoke_lanes.py` prüft die Verdrahtung dieser Fälle in beiden Lanes. Nebenbefund, behoben: Ein zweiter Checkout mit eigenem .NET-WebAssembly-SDK leerte den gemeinsamen Emscripten-Cache (Emscripten prüft den Compilerpfad), und der Seed-Marker verhinderte danach das erneute Befüllen; der Cache ist jetzt pro SDK-Pfad getrennt (`dotnet_wasm.py`). Belege: `bin-int\_agent\q23\android-bound\` (`summary.json`, `build-proof\`, `runs\`), `bin-int\_agent\q23\android-repeat\`, `bin-int\_agent\q23\android-repeat-2\`, `bin-int\_agent\q23\web-software-2\` (`build-proof\`, `summary-runs-software*.json`, `summary-runs-hardware.json`). Siehe [Platform export testing](Documentation/Editor/Platform-Export-Testing.md#bound-export-runs-on-11-december-2026-qal-023).
 
@@ -2054,7 +2333,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 **Offene Entscheidungen und Restarbeit:**
 
 - [ ] Die offenen .NET-Lizenzentscheidungen für gebündelte Laufzeiten klären und die tatsächlich exportierten Texte gegen das jeweilige Runtime-Pack prüfen.
-- [ ] Die Premake-Nachweise um die macOS-Binärdatei ergänzen und die Lizenztexte der nächsten Release-Artefakte abgleichen.
+- [x] Die Premake-Nachweise um die macOS-Binärdatei ergänzen ([Prüfung vom 22.12.2026](Documentation/Editor/License-Inventory-2026-12.md#macos-premake-check-on-22-december-2026)).
+- [ ] Die Lizenztexte der nächsten Release-Artefakte abgleichen.
 - [ ] Weitergabebedingungen der mitgelieferten .NET-SDK- und VC++-Installer sowie die Lizenz von Inno Setup prüfen; die fünf mitgelieferten Pakete erhalten eigene Lizenztexte.
 - [ ] Herkunft und Nutzungsbedingungen der Plattformsymbole dokumentieren.
 - [ ] Aetherwild 1.0.1 steht in der Asset Library weiterhin auf NOASSERTION und lässt sich importieren. Bis der Rechteinhaber eine Lizenz dokumentiert, bleibt das Paket ungeklärt und von jeder Freigabe ausgenommen.
@@ -2811,6 +3091,108 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 - [x] Eine Referenzszene (sonniger Sand neben einer Grube, farbige Wand) zeigt sichtbar zurückgeworfenes Licht im Schatten.
 - [ ] Ausgeschaltet ist die Ausgabe pixelgleich; Kosten auf Desktop und Android gemessen. (Pixelgleich und Desktop belegt; Android offen, Gerät nicht verbunden.)
 
+<a id="task-gfx-062"></a>
+
+### GFX-062 – Lokale Reflection Probes als Rückfall für Screen-Space-Reflexionen anbieten
+
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** im Code und in Screenshots belegt; Renderingvergleich mit einem Path-Tracing-Video in der Testszene „Courtyard“ (22.12.2026)
+
+**Abhängigkeiten:** baut auf [GFX-022](#task-gfx-022) (Environment-Vorfilterung) und [GFX-056](#task-gfx-056) (SSR) auf; unabhängig von [GFX-061](#task-gfx-061).
+
+**Ausgangslage:** Trifft ein SSR-Strahl nichts, bleibt die Spiegelung von Himmel oder Environment stehen. Spiegelwürfel und Metallkugeln in einem umbauten Hof zeigen deshalb an Vorder- und Unterseiten glatte Himmels- und Bodenfarbe statt der Wände, Bögen und Vorhänge außerhalb des Bildes. Lokale Probes gibt es nicht. Planare Spiegelung hilft nur bei ebenen Flächen.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Renderer3DEnvironment.cpp` (Vorfilterung nach Roughness)
+- `Funke:Funke-Engine/src/Graphics/Renderer3DScreenSpaceReflections.cpp` (Rückfall bei Fehltreffern)
+- `Funke:Funke-Engine/src/Graphics/Shaders/Mesh.hpp` und `CustomShader.cpp` (Environment-Spiegellicht, im Gleichschritt halten)
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md`
+- Testszene: lokales Projekt `Funke/Projects/Courtyard` (`Tests/Input/views.json` rendert alle Blickpunkte, `cost.json` misst GPU-Pässe)
+
+**Anweisungen:**
+
+1. Eine Komponente mit Boxvolumen, Überblendung und Priorität definieren. Aufnahme einmalig, auf Anforderung aus Script und optional zeitlich verteilt.
+2. Aufgenommene Cubemaps mit der vorhandenen Vorfilterung verarbeiten und mit Box-Projektion abtasten.
+3. Rückfallkette SSR → lokale Probe → Environment → Himmel festlegen, ohne Licht doppelt zu zählen.
+4. Budget für Anzahl, Auflösung und Speicher sowie Verhalten bei Szenenwechsel und Export festlegen.
+
+**Abnahme:**
+
+- [x] Ein Spiegelwürfel im Hof zeigt Wände außerhalb des Bildes an plausibler Stelle; beim Kameraschwenk springt der Übergang zwischen SSR und Probe nicht sichtbar.
+- [x] Ohne Probe bleibt das Bild unverändert.
+- [x] GPU-Zeit für Aufnahme und Abtastung sowie Speicher sind gemessen und dokumentiert.
+
+**Ergebnis 22.12.2026:** Komponente `ReflectionProbe` (Box mit Versatz, Überblendung, Priorität, Intensität, Layer-Maske; Aufnahme einmalig, per Intervall oder `Capture()`, Wiederholungen eine Seite pro Bild). GPU-Test: Eine Markierung hinter der Kamera erscheint im Spiegelwürfel auf allen sechs Seiten an der berechneten Stelle, auch mit versetzter Box; eine Szene ohne wirksame Probe ist pixelgleich. Im Courtyard zeigen Spiegelwürfel und Kugeln Bögen, Banner und Himmel. RX 7800 XT, 2560 × 1440, MSAA 4x, sieben Probes: 0,3 bis 0,4 ms Abtastung, 0,09 ms plus rund 0,6 ms Schatten je aufgenommener Seite, 0,2 ms Filterung, 4,2 MB je Probe. Höchstens acht Probes je Kamera. Android nicht gemessen, kein Bolt-Wrapper.
+
+<a id="task-gfx-063"></a>
+
+### GFX-063 – Indirektes Licht und Himmelsverdeckung außerhalb des Bildes über ein Irradiance-Volume ergänzen
+
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** im Code und in Screenshots belegt; Renderingvergleich mit einem Path-Tracing-Video in der Testszene „Courtyard“ (22.12.2026)
+
+**Abhängigkeiten:** Folgeauftrag zu [GFX-059](#task-gfx-059).
+
+**Ausgangslage:** Das vorhandene Screen-Space-Verfahren kennt nur sichtbare Flächen. Licht von Wänden außerhalb des Bildes fehlt, und das Himmelslicht wird nur durch AO mit begrenztem Radius abgeschattet, nicht durch Gewölbe und Decken. Innenräume brauchen deshalb ein von Hand gesenktes Environment-Licht und wirken im Schatten flach. Leuchtende Materialien erhellen ihre Umgebung nur, solange sie im Bild sind; die Testszene setzt dafür ersatzweise Punktlichter.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Renderer3DIndirect.cpp`
+- `Funke:Funke-Engine/src/Graphics/Shaders/Mesh.hpp` und `CustomShader.cpp` (diffuses Umgebungslicht)
+- `Funke:Github-Docs/Documentation/Engine-Core/3D.md`
+- Testszene: lokales Projekt `Funke/Projects/Courtyard` (`Tests/Input/views.json` rendert alle Blickpunkte, `cost.json` misst GPU-Pässe)
+
+**Anweisungen:**
+
+1. Gebackenes Volume (statisch) und zur Laufzeit verteilt aktualisierte Probes vergleichen; bewegte Sonne und veränderliche Geometrie als Kriterien verwenden. Kein volles Echtzeit-GI.
+2. Je Probe diffuses Licht und Himmelssichtbarkeit speichern, einschließlich leuchtender Materialien.
+3. Durchscheinen durch dünne Wände begrenzen, etwa über Sichtbarkeitsdaten je Probe.
+4. Zusammenspiel mit Screen-Space-Licht und AO festlegen, sodass nichts doppelt gezählt wird.
+
+**Abnahme:**
+
+- [x] Eine Arkade mit Gewölbe ist ohne szenenweise gesenktes Environment-Licht dunkler als der offene Hof.
+- [x] Zurückgeworfenes Licht bleibt beim Wegdrehen der Kamera von der Lichtquelle erhalten.
+- [x] Ausgeschaltet ist die Ausgabe pixelgleich; GPU-Zeit, Speicher und Bake- oder Aktualisierungskosten sind dokumentiert.
+
+**Ergebnis 22.12.2026:** Neue Komponente **Light Probe Volume** (`LightProbeVolume`): bis zu vier Boxen mit zusammen 1000 Probes je Kamera, zur Laufzeit verteilt aufgenommen.
+
+- **Vergleich gebacken / Laufzeit:** Gebackene Daten kosten keine Aktualisierung, brauchen aber Backschritt und Datei und stimmen bei bewegter Sonne oder veränderter Geometrie nicht mehr. Gewählt wurden Laufzeit-Probes, die nach drei Runden ruhen; eine stehende Szene zahlt danach keine Aufnahmekosten.
+- **Gespeichert** werden je Probe Licht und Himmelssichtbarkeit um sechs Achsen sowie Abstände zu Flächen Richtung aller 26 Nachbarn gegen Durchscheinen.
+- **Zusammenspiel:** Das Volume ersetzt Himmels- und Environment-Licht. AO wirkt weiter darauf, Screen-Space-Licht ergänzt nur, was heller als die Probes ist, Reflection Probes haben Vorrang.
+- **Belegt:** GPU-Test „GPU light probe volume darkens a vault…“ (Gewölbe dunkler als offener Boden, Leuchtblock außerhalb des Bildes, dünne Wand, Fläche außerhalb der Box pixelgleich, eigener Shader gleich dem Standardmaterial). Im Courtyard läuft das Environment-Licht mit 1,0 statt 0,6; Weg- und Zurückdrehen der Kamera ändert das Bild um höchstens eine Farbstufe.
+- **Kosten** (RX 7800 XT, 2560 × 1440, MSAA 4x): Mesh-Pass 2,3 → 4,1 ms, je aufgenommener Probe rund 1 ms, Filter rund 0,5 ms je Frame; 64 KB fest, rund 1 MB während der Aufnahme.
+- **Offen:** Messung auf Android; volumetrischer Nebel nutzt die Probes nicht; Bolt-Wrapper fehlt.
+
+<a id="task-gfx-066"></a>
+
+### GFX-066 – Szene bis nach dem Postprocessing in linearem HDR halten und erst danach Tone Mapping anwenden
+
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P3 · **Art:** Dokumentierte Grenze · **Belegstatus:** im Code belegt; Renderingvergleich mit einem Path-Tracing-Video in der Testszene „Courtyard“ (22.12.2026)
+
+**Ausgangslage:** Tone Mapping läuft im Meshshader, danach arbeiten alle Effekte mit begrenzten Anzeigefarben. Bloom unterscheidet deshalb eine helle Wand kaum von einer Lichtquelle, und Nebel oder Streulicht müssen die ACES-Kurve zurückrechnen, was oberhalb von Weiß Information verliert. SSR und indirektes Licht tun dies an eigenen Stellen ebenfalls.
+
+**Dateien und Einstiegspunkte:**
+
+- `Funke:Funke-Engine/src/Graphics/Shaders/Mesh.hpp` (`toneMap`, `encodeOutput`)
+- `Funke:Funke-Engine/src/Graphics/CustomShader.cpp` (`fnk_toneMap`)
+- `Funke:Funke-Engine/src/Graphics/Renderer3DScreenSpaceReflections.cpp`, `Renderer3DIndirect.cpp`
+- `Funke:Funke-Engine/src/Graphics/PostProcessing/PostProcessorEffects.cpp`
+- Testszene: lokales Projekt `Funke/Projects/Courtyard` (`Tests/Input/views.json` rendert alle Blickpunkte, `cost.json` misst GPU-Pässe)
+
+**Anweisungen:**
+
+1. Zielvertrag festlegen: welche Pässe linear arbeiten, wo UI, 2D-Sprites und `unlit`-Shader eingemischt werden und was `screenColor` und `sampleSceneColor` liefern.
+2. Als Projekteinstellung einführen; bestehende Projekte und PostProcess-Shader behalten ihr Verhalten.
+3. MSAA-Auflösung bei sehr hellen Kanten und den Speicherbedarf auf Mobilgeräten prüfen.
+
+**Abnahme:**
+
+- [x] Bei gleicher Anzeigehelligkeit überstrahlt eine starke Lichtquelle sichtbar mehr als eine weiße Wand.
+- [x] Bestehende Projekte rendern ohne Umstellung pixelgleich.
+- [ ] Kosten sind auf Desktop und Android gemessen. (Desktop gemessen, Android offen)
+
+**Ergebnis 22.12.2026:** Projekteinstellung `hdrSceneColor` (Standard aus). Umgesetzt ist kein rein lineares Ziel, sondern eine umkehrbare Kodierung: Das RGBA16F-Ziel behält Anzeigefarben, Licht über Weiß steht darin als Vielfaches von Weiß. Dadurch mischen sich Himmel, `unlit`, Partikel und World-UI wie bisher; Bloom rechnet in linearem Licht vor dem Tone Mapping, danach folgen Anzeigefarben, auch in `screenColor`. GPU-Test: Neben einem weißen Würfel unter Licht 20 und 200 ist der Schein ohne HDR gleich (1 und 1 von 255), mit HDR 163 und 249; ohne Bloom ist das Bild identisch. Kosten auf der RX 7800 XT bei 2560 × 1440 rund 0,01 ms. **Offen:** Messung auf Android.
+
 <a id="task-net-007"></a>
 
 ### NET-007 – Interest Management für große Multiplayerwelten ergänzen
@@ -3025,13 +3407,15 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-026 – Beta-Kompatibilität, ABI und Datenmigration als überprüfbare Releaseverträge definieren
 
-**Komplexität:** K4 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** prüfen
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** belegt
+
+**Stand 22.12.2026:** Abgenommen. In [CI-Lauf 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446) (16.12., `83f282d3`) wiesen Linux-x64 und macOS-arm64 die Fälle `native-reject-before-load` vor dem Laden ab (alter Engine-Hash, fremde Architektur; je 2/2). Der Nebenbefund zu macOS-Bundles ist behoben: `PackageHost` sucht in `Contents/Resources/Packages`, und `SignMacBundleAndStampPackages` trägt nach dem Signieren den neuen Engine-Hash ein. Ein exportiertes macOS-Spiel mit nativem Paket wurde nicht gestartet.
 
 **Stand 13.12.2026:** Native Pakete für ein anderes Betriebssystem oder eine andere CPU werden vor dem Laden abgewiesen; [Kompatibilitätsvertrag](Documentation/Reference/Release-Compatibility.md) und maschinenlesbare Matrix werden von einem Enginetest gegen echte Altstände geprüft.
 
 **Stand 14.12.2026:** Umgesetzt, aber noch nicht auf Linux/macOS ausgeführt: `PackageHost.cpp` ermittelt die geladene Engine per `dladdr`, hasht sie wie `WriteNativeAbi.py` und weist abweichende Pakete auf allen Desktopplattformen vor dem Laden ab. Neue Matrixfälle für Linux-x64 und macOS-arm64 (alter Engine-Hash, fremde Architektur), ein Wächter gegen stilles Überspringen (mindestens 2 Fälle je Plattform) und eigene CI-Schritte in beiden Lanes. Windows: Engine-Suite 1175/1175; Linux-TU per WSL-g++ syntaktisch geprüft. Abnahme erst nach einem echten CI-Lauf. Nebenbefund: exportierte macOS-Bundles finden native Pakete nicht (`CreateMacAppBundle` legt `Packages/` unter `Contents/Resources`, PackageHost sucht in `Contents/MacOS/Packages`), und `codesign --force --deep` ändert danach den Engine-Hash.
 
-- [ ] Die `.funkeabi`-Engine-Fingerprintprüfung (engine_sha256) unter Linux/macOS-Desktop durchsetzen; dort wird bisher nur die Architektur geprüft. Den laufenden Engine-Pfad per dladdr ermitteln und an WriteNativeAbi.py angleichen. Danach die Matrixfälle `native-reject-before-load` auf Linux-x64/macOS-arm64 in CI ausführen.
+- [x] Die `.funkeabi`-Engine-Fingerprintprüfung (engine_sha256) unter Linux/macOS-Desktop durchsetzen; dort wurde bis dahin nur die Architektur geprüft. Den laufenden Engine-Pfad per dladdr ermitteln und an WriteNativeAbi.py angleichen. Danach die Matrixfälle `native-reject-before-load` auf Linux-x64/macOS-arm64 in CI ausführen.
 
 **Abhängigkeiten:** EDT-011 (erledigt; siehe [Vertragsdokumentation](Documentation/Editor/Verified-Contracts-2026-11.md)), EDT-019 (erledigt; siehe Vertragsdokumentation)
 
@@ -3060,9 +3444,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Ein absichtlich inkompatibles Paket wird vor nativer Ausführung eindeutig abgewiesen.
-- [ ] Mindestens ein tatsächlicher erlaubter Upgrade-/Migrationsfall sowie ein verbotener Fall sind geprüft.
-- [ ] Die Dokumentation verspricht nur die getesteten Kompatibilitätsrichtungen; bestehende Versionierungsmechanismen bleiben konsistent.
+- [x] Ein absichtlich inkompatibles Paket wird vor nativer Ausführung eindeutig abgewiesen.
+- [x] Mindestens ein tatsächlicher erlaubter Upgrade-/Migrationsfall sowie ein verbotener Fall sind geprüft.
+- [x] Die Dokumentation verspricht nur die getesteten Kompatibilitätsrichtungen; bestehende Versionierungsmechanismen bleiben konsistent.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Version.props) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Core/EngineAbi.hpp) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/scripts/packages/WriteNativeAbi.py) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Tests/Funke-Engine-Tests/src/EngineAbiTests.cpp)
 
@@ -3106,9 +3490,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### WLD-006 – Gestreamte Szenen in eine gemeinsame Simulations- und Renderwelt einbinden
 
-**Komplexität:** K4 · **Status:** offen · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
+**Komplexität:** K4 · **Status:** erledigt · **Priorität:** P1 · **Art:** Dokumentierte Grenze · **Belegstatus:** Aus der Prüfung der externen Bewertung vom 16.12.2026 (Arbeitsstand nach `700a8ac3`), per Codelektüre bestätigt, nicht reproduziert.
 
 **Ausgangslage:** Der Streamer lädt über `SceneChunkSource` eine additive Szene pro Grid-Zelle. Jede Szene hat ihre eigene Jolt-Welt; ein Spieler in einer persistenten Szene kollidiert nicht mit Collidern einer Chunk-Szene. Der 3D-Renderer sammelt Lichter aus der Registry der gerade gerenderten Szene; eine Sonne in der globalen Szene beleuchtet die Chunk-Szenen nicht, Schattenlisten entstehen ebenfalls je Szene.
+
+**Stand 22.12.2026:** Gewählt wurde Weg 1: Alle geladenen Szenen gehören einer Simulations- und Renderwelt an. Jede Szene behält ihre `PhysicsWorld3D` als Besitzer der eigenen Bodies, Joints und Charaktere; dahinter liegt eine gemeinsame Jolt-Simulation mit einem Schritt je Tick. Kontakte und Abfragen nennen die Szene beider Seiten. Der Renderer sammelt Lichter und Schattenwerfer über alle Szenen einer Ansicht. Losgelöste Szenen (Vorschauen) bleiben getrennt. Tests: `AdditiveScenePhysics3DTests.cpp`, `AdditiveSceneLightingTests.cpp`. Ein Testspiel (`bin-int/_agent/ChunkWalk`) lief im echten Player über drei Chunks. **WLD-005:** Ein Ursprungswechsel muss nun die gemeinsame Simulation einmal für alle Szenen verschieben statt je Szene. Vertrag: [Szenen](Documentation/Engine-Core/Scenes.md#what-loaded-scenes-share).
 
 **Dateien und Einstiegspunkte:**
 
@@ -3124,5 +3510,5 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abnahme:**
 
-- [ ] Ein Spieler läuft über mehrere Chunkgrenzen: Collider tragen durchgehend, eine globale Sonne beleuchtet alle Chunks, Schatten fallen über Grenzen.
-- [ ] Nach dem Entladen eines Chunks bleiben keine Bodies, Lichter oder Schattenwerfer zurück.
+- [x] Ein Spieler läuft über mehrere Chunkgrenzen: Collider tragen durchgehend, eine globale Sonne beleuchtet alle Chunks, Schatten fallen über Grenzen.
+- [x] Nach dem Entladen eines Chunks bleiben keine Bodies, Lichter oder Schattenwerfer zurück.

@@ -1,0 +1,1 @@
+- Meshes whose Mesh3D shader calls `discard` cast the shadow and ambient occlusion of what is visible. Leaves, grass and fences drawn that way used to cast the shadow of the whole mesh.

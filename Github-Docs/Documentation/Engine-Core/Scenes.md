@@ -109,6 +109,16 @@ The **Scene Manager** controls which scenes are loaded. There is at most **one a
 | `UnloadScene("X")` | Unloads a single scene. |
 | `ReloadScene("X")` | Saves the scene's current state, reloads it, and restores that state. |
 
+### What loaded scenes share
+
+Scenes loaded side by side form one 3D world:
+
+- **Physics:** bodies, triggers, characters and joints of all loaded scenes are in one 3D simulation. A player in one scene stands on the floor of another, contacts report both entities, and `Physics3D` queries from any scene hit the colliders of all of them. Gravity belongs to that simulation, so setting it affects every loaded scene. A joint still connects two entities of the same scene.
+- **Lights and shadows:** a sun or lamp in one scene lights the meshes of all scenes, and shadows fall across scene borders. With several directional lights, the camera's scene is asked first for the main one.
+- **Unloading:** a scene takes its bodies, lights and shadow casters with it. Bodies that touched something in it get an exit event and wake up.
+
+Place additive scenes where they belong in the world. Two levels at the same coordinates collide with each other; before this change they only overlapped visually. Detached scenes (previews, prefab editing) stay isolated. 2D physics has always used one common world.
+
 A scene definition can be marked **persistent**, meaning it survives `LoadScene` calls that would otherwise unload it — useful for managers or HUDs you want to keep across level changes.
 
 Raw C++ callers that need failure details should use `TryLoadScene`, `TryLoadSceneAdditive`, or `TryReloadScene`:

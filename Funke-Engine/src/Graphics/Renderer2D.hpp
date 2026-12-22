@@ -71,6 +71,7 @@ namespace Funke {
 			Camera2DComponent* camera = nullptr);
 
 		void SetSkipBeginFrameRender(bool skip) { m_SkipBeginFrameRender = skip; }
+		bool SkipsBeginFrameRender() const { return m_SkipBeginFrameRender; }
 		// Set when 3D content already sits in the target: BeginFrame skips its clear and the
 		// post-process intermediate starts transparent so the blit composites instead of overwriting.
 		void SetComposeOverTarget(bool compose) { m_ComposeOverTarget = compose; }

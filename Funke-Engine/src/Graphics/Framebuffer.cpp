@@ -72,6 +72,14 @@ namespace Funke {
 			return fb->DepthSampleView;
 		}
 
+		wgpu::Texture LookupFramebufferDepthTextureForAttachment(const wgpu::TextureView& depthView) {
+			if (!depthView) return nullptr;
+			for (const auto& [id, fb] : g_Framebuffers) {
+				if (fb.DepthView.Get() == depthView.Get()) return fb.DepthTexture;
+			}
+			return nullptr;
+		}
+
 		wgpu::TextureView LookupFramebufferDepthSampleViewForAttachment(const wgpu::TextureView& depthView) {
 			if (!depthView) return nullptr;
 			for (const auto& [id, fb] : g_Framebuffers) {
@@ -231,7 +239,8 @@ namespace Funke {
 		depthDesc.dimension       = wgpu::TextureDimension::e2D;
 		depthDesc.size            = { static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1 };
 		depthDesc.format          = wgpu::TextureFormat::Depth24PlusStencil8;
-		depthDesc.usage           = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
+		// CopySrc: @sceneInputs surfaces that write depth read a copy of it.
+		depthDesc.usage           = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopySrc;
 		depthDesc.mipLevelCount   = 1;
 		depthDesc.sampleCount     = sampleCount;
 		depthDesc.viewFormatCount = 0;

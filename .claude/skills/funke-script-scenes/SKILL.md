@@ -104,6 +104,6 @@ A failed async load returns null and leaves the current scenes in place.
 - Scenes are found by name; names are unique in a project. List every shipped scene in `project.json` `buildScenes`, or the build may not contain it. A `Scene` field or a literal name helps the build keep the file; a name computed at runtime does not.
 - `startupScene` in `project.json` decides the first scene.
 - Do not load a scene from a physics callback or in the middle of a query loop. Set a flag and load from `OnUpdate`.
-- For additive level chunks, keep the entities of a chunk under their own scene so `UnloadScene` removes exactly them.
+- For additive level chunks, keep the entities of a chunk under their own scene so `UnloadScene` removes exactly them. Loaded scenes share one 3D physics simulation, lights and shadows: keep the player and the sun in a scene that stays loaded, and never load two 3D levels at the same coordinates (they collide).
 
 Design guidance (menu scene, reusable gameplay scene, map loading): `game-scene-architecture`. A ready-made fade transition: the `SceneFlow.cs` template in `funke-make-a-game`. Reference: `Github-Docs/Documentation/Engine-Core/Scenes.md`.

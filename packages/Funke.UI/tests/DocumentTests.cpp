@@ -1,6 +1,7 @@
 #include "FunkeUI.hpp"
 #include "WidgetTree.hpp"
 #include "../src/PathShape.hpp"
+#include "../src/RoundedPixels.hpp"
 #include <cassert>
 #include <chrono>
 #include <cstdio>
@@ -20,6 +21,27 @@ void* operator new(size_t size) {
 }
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, size_t) noexcept { std::free(p); }
+
+static void RoundedPixelTests() {
+	using namespace RoundedPixels;
+	assert((Snap({ 10.375f, 20.75f, 100, 36 }) == Rect{ 10, 21, 100, 36 }));
+	assert((Snap({ -.25f, .375f, 100.5f, 36.375f }) == Rect{ 0, 0, 100, 37 }));
+	for (int radius : { 1, 4, 9, 18, 64 }) {
+		double area = 0;
+		for (int y = 0; y < radius; ++y) {
+			for (int x = 0; x < radius; ++x) {
+				const float outer = Coverage(x, y, radius);
+				const float inner = Coverage(x - 1, y - 1, radius - 1);
+				assert(outer == Coverage(y, x, radius));
+				assert(outer >= inner && outer <= 1 && inner >= 0);
+				area += outer - inner;
+			}
+		}
+		// One quadrant of a one-pixel ring, including the two ends adjoining straight edges.
+		assert(std::abs(area - 3.141592653589793 * .25 * (2 * radius - 1)) < .01);
+		assert(Coverage(radius, 0, radius) == 1 && Coverage(radius - 1, -1, radius - 1) == 0);
+	}
+}
 
 static void IncrementalDocumentTests() {
 	Document doc;
@@ -3309,7 +3331,95 @@ static void ArabicJoiningTests() {
 	assert(std::find(measured.begin(), measured.end(), zwj + "<b>" + teh + "</b>" + zwj) != measured.end());
 }
 
+// Hosts keep the frame they drew while Paints + Patches stays the same, so no draw may change without moving it: the
+// bytes of every draw and the text it points at are compared across a long run of random input and edits.
+static void RevisionTests() {
+	Document tree;
+	std::string text;
+	std::vector<Widget> widgets;
+	auto add = [&](Widget w, std::string_view label = {}) {
+		w.TextOffset = uint32_t(text.size());
+		w.TextLength = uint32_t(label.size());
+		text += label;
+		widgets.push_back(w);
+	};
+	add({ .Id = 1, .Type = Kind::Scroll, .Width = 420, .Height = 380, .Gap = 4 });
+	const Kind kinds[] = { Kind::Button, Kind::Toggle, Kind::Slider, Kind::Progress, Kind::Text, Kind::TextField, Kind::Checkbox,
+		Kind::Radio, Kind::Spinner, Kind::Link, Kind::RichText, Kind::Image, Kind::Box };
+	for (uint32_t i = 0; i < 39; ++i) {
+		Widget w{ .Id = 10 + i, .Parent = 1, .Type = kinds[i % std::size(kinds)], .Width = i % 3 ? 160.f : 0.f, .Height = 28 };
+		if (w.Type == Kind::Image) w.Texture = 77;
+		if (w.Type == Kind::Box) { w.Background = 0x336699ff; w.BorderSweep = i > 26 ? .5f : 0.f; }
+		add(w, w.Type == Kind::Image || w.Type == Kind::Box || w.Type == Kind::Spinner ? "" : "Label");
+	}
+	add({ .Id = 80, .Type = Kind::Dropdown, .Width = 140, .Height = 28, .X = 440, .Y = 10 }, "One\nTwo\nThree");
+	add({ .Id = 81, .Type = Kind::Tabs, .Width = 220, .Height = 28, .X = 440, .Y = 60 }, "A\nB\nC");
+	assert(tree.Submit(widgets, text));
+
+	uint32_t seed = 12345;
+	auto random = [&](uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 8) % n; };
+	std::vector<unsigned char> bytes, lastBytes;
+	std::string words, lastWords;
+	uint64_t last = ~0ull;
+	int same = 0;
+	float x = 0, y = 0;
+	bool held = false;
+	for (int step = 0; step < 20000; ++step) {
+		Input input{};
+		if (!random(3)) { x = float(random(700)); y = float(random(400)); }
+		input.X = x;
+		input.Y = y;
+		input.Enabled = random(50) != 0;
+		const bool press = !random(8);
+		input.Down = press && !held;
+		input.Up = press && held;
+		if (press) held = !held;
+		input.Held = held;
+		input.Wheel = random(12) ? 0.f : float(random(3)) - 1.f;
+		input.Next = !random(25);
+		input.Left = !random(25);
+		input.Right = !random(25);
+		input.Activate = !random(40);
+		input.Cancel = !random(60);
+		input.Secondary = !random(60);
+		tree.Update(input, random(4) ? 0.f : .016f);
+		switch (random(60)) {
+		case 0: tree.SetValue(10 + random(39), float(random(11)) * .1f); break;
+		case 1: tree.SetText(10 + random(39), random(2) ? "Other" : "Label"); break;
+		case 2: tree.SetFocus(random(3) ? 10 + random(39) : 0); break;
+		case 3: tree.Edit(EditAction(random(8)), "x", random(2) != 0); break;
+		case 4: tree.SetScroll(1, float(random(900))); break;
+		case 5: widgets[1 + random(39)].Background = 0x10203000u | random(256); tree.Submit(widgets, text); break;
+		case 6: widgets[1 + random(39)].Width = 100.f + random(80); tree.Submit(widgets, text); break;
+		case 7: tree.SetTheme(Theme{ .Accent = 0x45c8ae00u | random(256) }); break;
+		case 8: tree.OpenMenu(80, x, y, "Cut\nCopy\nPaste", int(random(3))); break;
+		case 9: tree.Animate(10 + random(39), { .To = { .X = float(random(20)) }, .Duration = .2f }); break;
+		case 10: tree.SetGeometry(10 + random(39), { 0, 0, 120.f + random(40), 28 }); break;
+		case 11: tree.SetDropdownOpen(80, random(2) != 0); break;
+		default: break;
+		}
+		tree.Layout(700, random(200) ? 400.f : 380.f);
+		const auto draws = tree.Paint();
+		const auto stats = tree.GetStats();
+		const uint64_t revision = stats.Paints + stats.Patches;
+		const auto* raw = reinterpret_cast<const unsigned char*>(draws.data());
+		bytes.assign(raw, raw + draws.size_bytes());
+		words.clear();
+		for (const auto& draw : draws) { words += draw.Text; words += draw.Stops; words += draw.MaskPath; }
+		if (revision == last) {
+			++same;
+			assert(bytes == lastBytes && words == lastWords);
+		}
+		last = revision;
+		bytes.swap(lastBytes);
+		words.swap(lastWords);
+	}
+	assert(same > 1000);
+}
+
 int main() {
+	RevisionTests();
+	RoundedPixelTests();
 	FaceWidthTests();
 	ArabicJoiningTests();
 	DuplicateKeyTests();

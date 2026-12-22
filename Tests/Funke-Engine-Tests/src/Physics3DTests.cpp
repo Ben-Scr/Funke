@@ -939,3 +939,44 @@ TEST_CASE("Physics layers: compound queries use owner membership and return the 
     CHECK_FALSE(world.CheckSphere({0, 0, 3}, 1, 4));
     CHECK(world.CheckSphere({0, 0, 3}, 1, 2));
 }
+
+TEST_CASE("3D bodies follow entities that come, go, change owner and move between syncs") {
+	auto scene = Scene::CreateDetachedScene("Physics3DBodyChurn");
+	PhysicsWorld3D world;
+	world.SetGravity(Vec3(0.0f));
+	std::vector<Entity> boxes;
+	for (int i = 0; i < 40; ++i) boxes.push_back(CreateBox(*scene, { i * 3.0f, 0.0f, 0.0f }));
+	Run(*scene, world, 2);
+	CHECK(world.GetBodyCount() == 40);
+
+	// Destroyed and created in one step: the new entity may reuse the old slot.
+	for (int i = 0; i < 10; ++i) scene->DestroyEntity(boxes[i]);
+	Entity moving = CreateBox(*scene, { 0.0f, 50.0f, 0.0f });
+	moving.AddComponent<Rigidbody3DComponent>();
+	Run(*scene, world, 1);
+	CHECK(world.GetBodyCount() == 31);
+	world.SetLinearVelocity(moving.GetHandle(), { 0.0f, 6.0f, 0.0f });
+	Run(*scene, world, 60);
+	CHECK(moving.GetComponent<Transform3DComponent>().Position.y > 54.0f);
+
+	// A second collider kind on the same body, then a rebuild that keeps the velocity.
+	moving.AddComponent<SphereCollider3DComponent>();
+	const float before = moving.GetComponent<Transform3DComponent>().Position.y;
+	Run(*scene, world, 30);
+	CHECK(world.GetBodyCount() == 31);
+	CHECK(moving.GetComponent<Transform3DComponent>().Position.y > before + 2.0f);
+
+	// A static body moved by a script is hit where it is now.
+	boxes[20].GetComponent<Transform3DComponent>().Position = { 0.0f, 0.0f, 80.0f };
+	Run(*scene, world, 1);
+	RaycastHit3D hit;
+	REQUIRE(world.Raycast({ 0.0f, 0.0f, 100.0f }, { 0.0f, 0.0f, -1.0f }, 30.0f, hit));
+	CHECK(hit.Entity == boxes[20].GetHandle());
+
+	for (int i = 10; i < 40; ++i) boxes[i].RemoveComponent<BoxCollider3DComponent>();
+	Run(*scene, world, 1);
+	CHECK(world.GetBodyCount() == 1);
+	for (int i = 10; i < 40; ++i) boxes[i].AddComponent<BoxCollider3DComponent>();
+	Run(*scene, world, 1);
+	CHECK(world.GetBodyCount() == 31);
+}

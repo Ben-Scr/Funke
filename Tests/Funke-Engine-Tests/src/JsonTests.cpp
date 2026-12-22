@@ -1,8 +1,14 @@
 #include <doctest/doctest.h>
 
 #include "Serialization/Json.hpp"
+#include "Utils/CharConv.hpp"
 
+#include <bit>
+#include <charconv>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -327,4 +333,41 @@ TEST_CASE("Json key lookup recorder sees lookups and enumerations only while ins
 	CHECK(recorder.Enumerations == 1);
 	CHECK(constObject.FindMember("posX"));
 	CHECK(recorder.Keys.size() == 2);
+}
+
+TEST_CASE("Fast number parsing gives the same bits as std::from_chars") {
+	const auto check = [](const std::string& text) {
+		INFO(text);
+		const char* first = text.data();
+		const char* last = first + text.size();
+		float fast = -7.0f, exact = -7.0f;
+		const auto a = Funke::CharConv::ParseFloat(first, last, fast);
+		const auto b = std::from_chars(first, last, exact);
+		CHECK(a.ec == b.ec);
+		CHECK(a.ptr == b.ptr);
+		if (b.ec == std::errc{} && exact == exact) CHECK(std::bit_cast<uint32_t>(fast) == std::bit_cast<uint32_t>(exact));
+		double fastDouble = -7.0, exactDouble = -7.0;
+		const auto c = Funke::CharConv::ParseFloat(first, last, fastDouble);
+		const auto d = std::from_chars(first, last, exactDouble);
+		CHECK(c.ec == d.ec);
+		CHECK(c.ptr == d.ptr);
+		if (d.ec == std::errc{} && exactDouble == exactDouble) CHECK(std::bit_cast<uint64_t>(fastDouble) == std::bit_cast<uint64_t>(exactDouble));
+	};
+	for (const char* text : { "0", "-0", "0.0", "-0.0", "1", "-1", ".5", "-.5", "5.", ".", "-", "", "+1", " 1", "abc", "1abc", "1.5.5", "1e", "1e+", "1e-",
+		"1e5", "1E5", "1e+5", "1e-5", "1.5e22", "1e23", "1e-22", "1e-23", "3.4028235e38", "3.4028236e38", "1e39", "1e-45", "1e-46", "1.17549435e-38",
+		"9007199254740992", "9007199254740993", "18446744073709551615", "99999999999999999999", "0.1", "0.2", "0.30000000000000004", "123456789.123456789",
+		"16777217", "16777219", "33554435", "1.00000005960464477539", "1.00000017881393432617", "0.000000000000000000000001", "inf", "nan", "-inf",
+		"1e00005", "1e-00005", "1e99999", "1e-99999", "0e99999", "1/2", "7 8" }) check(text);
+	// What exporters write: fixed and shortest decimals of all sizes.
+	std::mt19937_64 random(20261222);
+	for (int i = 0; i < 40000; ++i) {
+		const double value = (static_cast<double>(random() % 2000001) - 1000000.0) / static_cast<double>(1 + random() % 100000);
+		char text[64];
+		std::snprintf(text, sizeof text, (i & 1) ? "%.*f" : "%.*g", static_cast<int>(random() % 12), value);
+		check(text);
+		const auto bits = std::bit_cast<float>(static_cast<uint32_t>(random()));
+		if (!std::isfinite(bits)) continue;
+		const auto end = std::to_chars(text, text + sizeof text, bits).ptr;
+		check(std::string(text, end));
+	}
 }

@@ -332,8 +332,18 @@ fn fxLinearToSrgb(c: vec3<f32>) -> vec3<f32> {
 	return select(hi, lo, x <= vec3<f32>(0.0031308));
 }
 
+// Same as toneMap in the mesh shader.
 fn fxToneMap(c: vec3<f32>) -> vec3<f32> {
-	let mode = fx.params.z;
+	if (fx.params.z > 9.5) {
+		let mode = fx.params.z - 10.0;
+		let shown = fxToneMapDisplay(c, mode);
+		if (mode > 0.5 && mode < 1.5) { return shown; }
+		return max(shown, c / select(1.0, 7.2417, mode > 1.5));
+	}
+	return fxToneMapDisplay(c, fx.params.z);
+}
+
+fn fxToneMapDisplay(c: vec3<f32>, mode: f32) -> vec3<f32> {
 	if (mode < 0.5) {
 		return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 	}

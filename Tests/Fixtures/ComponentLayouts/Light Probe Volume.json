@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "dynamic": false,
+  "managedSize": 56,
+  "fields": [
+    {
+      "path": "BoxSize.X",
+      "type": "f32",
+      "offset": 0,
+      "size": 4
+    },
+    {
+      "path": "BoxSize.Y",
+      "type": "f32",
+      "offset": 4,
+      "size": 4
+    },
+    {
+      "path": "BoxSize.Z",
+      "type": "f32",
+      "offset": 8,
+      "size": 4
+    },
+    {
+      "path": "ProbeSpacing",
+      "type": "f32",
+      "offset": 12,
+      "size": 4
+    },
+    {
+      "path": "BlendDistance",
+      "type": "f32",
+      "offset": 16,
+      "size": 4
+    },
+    {
+      "path": "Intensity",
+      "type": "f32",
+      "offset": 20,
+      "size": 4
+    },
+    {
+      "path": "CaptureDistance",
+      "type": "f32",
+      "offset": 24,
+      "size": 4
+    },
+    {
+      "path": "RefreshInterval",
+      "type": "f32",
+      "offset": 28,
+      "size": 4
+    },
+    {
+      "path": "ProbesPerFrame",
+      "type": "i32",
+      "offset": 32,
+      "size": 4
+    },
+    {
+      "path": "Priority",
+      "type": "i32",
+      "offset": 36,
+      "size": 4
+    },
+    {
+      "path": "LayerMask",
+      "type": "u64",
+      "offset": 40,
+      "size": 8
+    },
+    {
+      "path": "CaptureRequest",
+      "type": "u32",
+      "offset": 48,
+      "size": 4
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Scene/EditorVisibility.hpp"
+#include "Graphics/MeshAsset.hpp"
 #include "Graphics/Renderer3D.hpp"
 #include "Scene/EntityPicker3D.hpp"
 #include "Scene/Scene.hpp"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace Funke::Viewport3D {
 	inline bool SceneBounds(Scene& scene, glm::vec3& center, float& radius) {
@@ -21,6 +23,11 @@ namespace Funke::Viewport3D {
 		glm::vec3 boundsMax(std::numeric_limits<float>::lowest());
 		bool any = false;
 		const auto& registry = scene.GetRegistry();
+		// Includes disabled entities, whose meshes the scene load leaves out.
+		std::vector<uint64_t> meshes;
+		for (auto [entity, renderer] : registry.view<const MeshRendererComponent>(entt::exclude<EditorHiddenTag>).each()) meshes.push_back(renderer.CustomMesh);
+		for (auto [entity, renderer] : registry.view<const SkinnedMeshRendererComponent>(entt::exclude<EditorHiddenTag>).each()) meshes.push_back(renderer.Model);
+		MeshLibrary::Preload(meshes);
 		for (auto [entity, transform] : registry.view<const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 			if (!registry.any_of<MeshRendererComponent, SkinnedMeshRendererComponent>(entity)) continue;
 			const LocalBounds3D bounds = EntityPicker3D::GetLocalBounds(scene, entity);

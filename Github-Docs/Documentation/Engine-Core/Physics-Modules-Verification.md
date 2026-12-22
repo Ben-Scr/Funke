@@ -194,9 +194,22 @@ Evidence: `bin-int/_agent/release/pm-24-1214/` with `run_pm24.py`, `zip/` and `s
 
 ## Remaining acceptance work
 
-- **PM-24:** Linux/macOS representative native CI jobs are configured but have not run against these uncommitted changes. iOS needs an Apple/Xcode host. Android APKs have no device/emulator runtime result; the local ADB inventory contained zero available devices/emulators. The managed Web calls now have a real WASM/Mono run ([11 December 2026](#c-physics-calls-in-the-browser-on-11-december-2026)). The graph harness and script tests do not substitute for these runs.
+- **PM-24:** The Linux/macOS native CI jobs passed on 16 December 2026 and both Android variants run on an emulator ([22 December 2026](#desktop-ci-and-android-emulator-on-22-december-2026)). iOS needs an Apple/Xcode host; no physical Android phone has run these two variants. The managed Web calls now have a real WASM/Mono run ([11 December 2026](#c-physics-calls-in-the-browser-on-11-december-2026)). The graph harness and script tests do not substitute for these runs.
 - **PM-24:** The Windows release SDK and installer part passed [on 11 December 2026](#release-sdk-and-windows-installer-on-11-december-2026) and again on a fresh build [on 14 December 2026](#release-sdk-and-windows-installer-on-14-december-2026), both times as a dirty-tree test SDK. Linux and macOS release SDKs were not built: there is no Linux or macOS host here. A clean-identity release bundle needs a tree that no one else edits during the build. Default full-runtime packaging and the documented fallback remain supported; reduced native SDK/runtime compatibility is not newly promised.
 
 Track [platform and release acceptance (PM-24)](../../Funke_Agenten_Backlog.md#task-pm-24) in the engine backlog. The later [desktop CI run](../Editor/Testing.md#verified-desktop-ci-run) passed the representative Linux and macOS module jobs at its recorded commit.
 
 Active time was not tracked separately from tool execution, so no per-ticket duration is claimed. Capture/build timestamps remain in the local evidence. The next acceptance step is PM-24 on the appropriate platform/release hosts.
+
+## Desktop CI and Android emulator on 22 December 2026
+
+**Desktop CI:** [run 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446) (16 December, commit `83f282d3`) built nine module variants on Windows, built and tested `v2-2d-3d` on Linux and macOS, and configured all nine CMake variants on each of those two. The run of 21 December (commit `7372c164`) failed for three reasons that are fixed in the working tree but have not run in CI yet.
+
+**Android emulator:** Android 15 `x86_64` system image, which ran the `arm64-v8a` Development APKs by translation, on an AMD RX 7800 XT host. This is not evidence for a physical phone.
+
+| Case | APK SHA-256 | Result |
+|---|---|---|
+| `physics-on` (2D and 3D physics) | `9d27de43…` | 3 of 4 runs with the hint disabled passed every step; one earlier run ended once without a crash record, cause unknown |
+| `physics-off` (rendering only) | `78e9c6c4…` | 4 of 4 passed; physics calls report the missing module as specified |
+
+The very first run of both failed on pixels only, because Android's full-screen hint covered the marker ([how to turn it off](../Editor/Platform-Export-Testing.md#ci-evidence-and-new-cases-on-22-december-2026)). The physics log lines matched the contract in every run. Evidence: `bin-int/_agent/pm24-android-151515/`.

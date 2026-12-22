@@ -31,6 +31,8 @@ namespace Funke::Lighting3D {
 		float CosInner = 1.0f;
 		float CosOuter = 0.0f;
 		bool CastsShadows = false;
+		// Directional shadows only: apparent diameter in degrees; 0 = hard edges.
+		float AngularSize = 0.0f;
 		// Point/spot shadows only: scale of the automatic depth and normal offsets, and the light's near plane.
 		float ShadowBias = 1.0f;
 		float ShadowNearPlane = 0.1f;

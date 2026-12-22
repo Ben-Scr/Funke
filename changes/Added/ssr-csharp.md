@@ -1,0 +1,1 @@
+- C# scripts can switch screen-space reflections while the game runs: `RenderSettings.ScreenSpaceReflections` (`ScreenSpaceReflectionsQualityLevel.Off`, `Low`, `High`), also part of `RenderSettings.Get()` and `Apply(…)`. Before, only the project settings could change them.

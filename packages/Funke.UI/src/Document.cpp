@@ -4,6 +4,7 @@
 #include "PathShape.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -900,11 +901,96 @@ namespace Funke::UI {
 				Cursor = Edits.size();
 			}
 		};
+		// Widget keys to node indexes, probed linearly in one flat array: a rebuild fills it once per widget, and a
+		// node-based map's allocations dominated that.
+		class KeyIndex {
+			struct Entry { Key Id = 0; uint32_t At = 0; };
+			std::vector<Entry> m_Entries;
+			size_t m_Count = 0;
+			int m_Shift = 64;
+			size_t Home(Key id) const { return size_t((id * 0x9e3779b97f4a7c15ull) >> m_Shift); }
+			void Resize(size_t capacity) {
+				std::vector<Entry> old(capacity);
+				old.swap(m_Entries);
+				m_Shift = 64 - std::countr_zero(capacity);
+				m_Count = 0;
+				for (const auto& e : old) if (e.Id) Add(e.Id, e.At);
+			}
+		public:
+			// Empties the index with room for `count` keys.
+			void Reset(size_t count) {
+				const size_t capacity = std::bit_ceil(std::max<size_t>(16, count * 2));
+				if (m_Entries.size() < capacity || m_Entries.size() > capacity * 8) {
+					m_Entries.assign(capacity, {});
+					m_Shift = 64 - std::countr_zero(capacity);
+				} else std::fill(m_Entries.begin(), m_Entries.end(), Entry{});
+				m_Count = 0;
+			}
+			uint32_t Get(Key id) const {
+				if (m_Entries.empty() || !id) return UINT32_MAX;
+				for (size_t i = Home(id);; i = (i + 1) & (m_Entries.size() - 1)) {
+					if (m_Entries[i].Id == id) return m_Entries[i].At;
+					if (!m_Entries[i].Id) return UINT32_MAX;
+				}
+			}
+			// The index the key already has, or UINT32_MAX when it was added.
+			uint32_t Add(Key id, uint32_t at) {
+				if ((m_Count + 1) * 2 > m_Entries.size()) Resize(std::max<size_t>(16, m_Entries.size() * 2));
+				for (size_t i = Home(id);; i = (i + 1) & (m_Entries.size() - 1)) {
+					if (m_Entries[i].Id == id) return m_Entries[i].At;
+					if (m_Entries[i].Id) continue;
+					m_Entries[i] = { id, at };
+					++m_Count;
+					return UINT32_MAX;
+				}
+			}
+			void Remove(Key id) {
+				if (m_Entries.empty() || !id) return;
+				const size_t mask = m_Entries.size() - 1;
+				size_t hole = Home(id);
+				while (m_Entries[hole].Id != id) {
+					if (!m_Entries[hole].Id) return;
+					hole = (hole + 1) & mask;
+				}
+				// Later entries of the run move up unless that would put them before their home slot.
+				for (size_t i = (hole + 1) & mask; m_Entries[i].Id; i = (i + 1) & mask) {
+					if (((i - Home(m_Entries[i].Id)) & mask) < ((i - hole) & mask)) continue;
+					m_Entries[hole] = m_Entries[i];
+					hole = i;
+				}
+				m_Entries[hole] = {};
+				--m_Count;
+			}
+			void Swap(KeyIndex& other) {
+				m_Entries.swap(other.m_Entries);
+				std::swap(m_Count, other.m_Count);
+				std::swap(m_Shift, other.m_Shift);
+			}
+		};
 		struct Node {
+			Node() = default;
+			explicit Node(const Widget& spec) : Spec(spec) {}
 			Widget Spec;
 			std::string Label, Name, Hint;
-			// Password bullets and ellipsized labels; their draws point into these until the next paint.
-			mutable std::string Masked, Shown;
+			// What few widgets have. A rebuild writes every node, so it stays out of them.
+			struct Extras {
+				// Password bullets and ellipsized labels; their draws point into these until the next paint.
+				std::string Masked, Shown;
+				// A Split's dragged child lengths in visible-child order; empty until a divider moves (Weight applies).
+				std::vector<float> Shares;
+				// This box's own corners as path data, for children clipped to them.
+				std::string CornerPath;
+				// Kind::Path: bounds of the shape in path units, parsed from PathSource (the label they were read from).
+				std::string PathSource;
+				bool PathParsed = false, PathOk = false;
+				float PathMinX = 0, PathMinY = 0, PathMaxX = 0, PathMaxY = 0;
+			};
+			mutable std::unique_ptr<Extras> Rare;
+			Extras& More() const {
+				if (!Rare) Rare = std::make_unique<Extras>();
+				return *Rare;
+			}
+			std::span<const float> Shares() const { return Rare ? std::span<const float>(Rare->Shares) : std::span<const float>(); }
 			struct ChoiceList {
 				std::vector<Line> Lines;
 				std::vector<uint64_t> Icons;
@@ -966,6 +1052,10 @@ namespace Funke::UI {
 			Rect Track;
 			uint32_t FillColor = 0;
 			float NaturalWidth = 0, NaturalHeight = 0, Size = 0;
+			// The label's measured width at TextSize while TextEpoch is the document's MeasureEpoch; zero means none. It
+			// moves to the widget's next node when its text and font stay, so layouts measure only what changed.
+			float TextWidth = 0, TextSize = 0;
+			uint32_t TextEpoch = 0;
 			float Target = 0, Current = 0, Start = 0, Elapsed = 0;
 			float Offset = 0, Limit = 0;
 			// Seconds since a scroll view last moved: touch scrollbars show for a second after that.
@@ -990,8 +1080,6 @@ namespace Funke::UI {
 			float ClipRadius = 0;
 			// Inherited RightToLeft.
 			bool Rtl = false;
-			// A Split's dragged child lengths in visible-child order; empty until a divider moves (Weight applies).
-			std::vector<float> Shares;
 			// Rotation of this widget and its ancestors: Turn maps layout coordinates to the screen, TurnDegrees is
 			// the total angle and TurnClip the unrotated clip of the outermost rotated ancestor's parent.
 			Affine Turn;
@@ -999,43 +1087,41 @@ namespace Funke::UI {
 			Rect TurnClip;
 			bool Turned() const { return TurnDegrees != 0; }
 			// The nearest ClipChildren ancestor that clips to a shape (a path, an image or corners of their own) instead of
-			// a plain rounded box, and that box's corners as path data.
+			// a plain rounded box.
 			uint32_t ClipOwner = UINT32_MAX;
-			std::string CornerPath;
-			// Kind::Path: bounds of the shape in path units, parsed from PathSource (the label they were read from).
-			std::string PathSource;
-			bool PathParsed = false, PathOk = false;
-			float PathMinX = 0, PathMinY = 0, PathMaxX = 0, PathMaxY = 0;
 			bool PathBounds() {
-				if (!PathParsed || PathSource != Label) {
+				Extras& path = More();
+				if (!path.PathParsed || path.PathSource != Label) {
 					PathShape::Outline outline;
 					PathShape::Parse(Label, outline, .5f);
-					PathOk = outline.HasBounds;
-					PathMinX = outline.MinX; PathMinY = outline.MinY; PathMaxX = outline.MaxX; PathMaxY = outline.MaxY;
-					PathSource = Label;
-					PathParsed = true;
+					path.PathOk = outline.HasBounds;
+					path.PathMinX = outline.MinX; path.PathMinY = outline.MinY; path.PathMaxX = outline.MaxX; path.PathMaxY = outline.MaxY;
+					path.PathSource = Label;
+					path.PathParsed = true;
 				}
-				return PathOk;
+				return path.PathOk;
 			}
 			// Path units to canvas units for this widget's Fit, inside box `b`.
 			struct PathMap { float Scale = 1, X = 0, Y = 0; };
 			PathMap MapPath(const Rect& b) {
 				if (!PathBounds() || Spec.Fit == ImageFit::Stretch) return { 1, b.X, b.Y };
-				const float w = PathMaxX - PathMinX, h = PathMaxY - PathMinY;
+				const Extras& path = *Rare;
+				const float w = path.PathMaxX - path.PathMinX, h = path.PathMaxY - path.PathMinY;
 				float s = 1;
 				if (w > 0 && h > 0) s = Spec.Fit == ImageFit::Contain ? std::min(b.Width / w, b.Height / h) : std::max(b.Width / w, b.Height / h);
 				else if (w > 0) s = b.Width / w;
 				else if (h > 0) s = b.Height / h;
-				return { s, b.X + (b.Width - w * s) * .5f - PathMinX * s, b.Y + (b.Height - h * s) * .5f - PathMinY * s };
+				return { s, b.X + (b.Width - w * s) * .5f - path.PathMinX * s, b.Y + (b.Height - h * s) * .5f - path.PathMinY * s };
 			}
 			float PathStroke() const { return Spec.BorderWidth > 0 ? Spec.BorderWidth : 0.f; }
 			// Canvas area the shape covers, its stroke included.
 			Rect PathArea(const Rect& b) {
 				if (!PathBounds()) return { b.X, b.Y, 0, 0 };
 				const auto m = MapPath(b);
+				const Extras& path = *Rare;
 				const float reach = PathStroke() * .5f + 1;
-				return { PathMinX * m.Scale + m.X - reach, PathMinY * m.Scale + m.Y - reach,
-					(PathMaxX - PathMinX) * m.Scale + 2 * reach, (PathMaxY - PathMinY) * m.Scale + 2 * reach };
+				return { path.PathMinX * m.Scale + m.X - reach, path.PathMinY * m.Scale + m.Y - reach,
+					(path.PathMaxX - path.PathMinX) * m.Scale + 2 * reach, (path.PathMaxY - path.PathMinY) * m.Scale + 2 * reach };
 			}
 		};
 		// Ease-out cubic: transitions start fast and settle gently.
@@ -1083,7 +1169,11 @@ namespace Funke::UI {
 		float Blink = 0, TextScroll = 0, ColumnX = -1;
 		bool Trailing = false, Reveal = true;
 		std::vector<Node> Nodes;
-		std::unordered_map<Key, uint32_t> Index;
+		// The nodes and index of the submission before; the next one builds in their memory.
+		std::vector<Node> SpareNodes;
+		KeyIndex Index, SpareIndex;
+		// Changes with the measuring callbacks and fonts, which outdates every cached text width.
+		uint32_t MeasureEpoch = 1;
 		std::vector<DuplicateKey> Duplicates;
 		std::vector<uint32_t> Visible, Interactive, Animations, TabOrder;
 		std::vector<Draw> Commands;
@@ -1346,14 +1436,15 @@ namespace Funke::UI {
 			SplitChildren(n, SplitScratch);
 			const bool row = n.Across();
 			// The first drag turns the weights into lengths, so later window resizes keep the proportions.
-			if (n.Shares.size() != SplitScratch.size()) {
-				n.Shares.clear();
-				for (auto c : SplitScratch) n.Shares.push_back(std::max(1.f, row ? Nodes[c].Bounds.Width : Nodes[c].Bounds.Height));
+			auto& shares = n.More().Shares;
+			if (shares.size() != SplitScratch.size()) {
+				shares.clear();
+				for (auto c : SplitScratch) shares.push_back(std::max(1.f, row ? Nodes[c].Bounds.Width : Nodes[c].Bounds.Height));
 			}
 			ToLayout(split, x, y);
 			const auto& a = Nodes[SplitScratch[handle]].Bounds;
 			const auto& b = Nodes[SplitScratch[handle + 1]].Bounds;
-			SplitDrag = { n.Spec.Id, handle, finger, row ? x : y, n.Shares[handle], n.Shares[handle + 1],
+			SplitDrag = { n.Spec.Id, handle, finger, row ? x : y, shares[handle], shares[handle + 1],
 				row && a.X > b.X ? -1.f : 1.f };
 			Press = Drag = Candidate = k_None;
 			HideTip();
@@ -1364,12 +1455,13 @@ namespace Funke::UI {
 			if (split == k_None) { SplitDrag = {}; return; }
 			auto& n = Nodes[split];
 			SplitChildren(n, SplitScratch);
-			if (SplitDrag.Handle + 1 >= int(SplitScratch.size()) || n.Shares.size() != SplitScratch.size()) { SplitDrag = {}; return; }
+			auto& shares = n.More().Shares;
+			if (SplitDrag.Handle + 1 >= int(SplitScratch.size()) || shares.size() != SplitScratch.size()) { SplitDrag = {}; return; }
 			ToLayout(split, x, y);
 			const bool row = n.Across();
 			// Shares are lengths; scale the pointer's travel into them through the split's current length.
 			float total = 0;
-			for (float s : n.Shares) total += s;
+			for (float s : shares) total += s;
 			const float gap = SplitGap(n), avail = std::max(1.f, (row ? n.Bounds.Width : n.Bounds.Height) - 2 * n.Spec.Padding
 				- gap * float(SplitScratch.size() - 1));
 			const float delta = ((row ? x : y) - SplitDrag.Start) * SplitDrag.Sign * total / avail;
@@ -1378,9 +1470,9 @@ namespace Funke::UI {
 			const float minB = SplitMin(Nodes[SplitScratch[SplitDrag.Handle + 1]], row) * unit;
 			const float pair = SplitDrag.A + SplitDrag.B;
 			const float a = std::clamp(SplitDrag.A + delta, std::min(minA, pair * .5f), std::max(pair - minB, pair * .5f));
-			if (a == n.Shares[SplitDrag.Handle]) return;
-			n.Shares[SplitDrag.Handle] = a;
-			n.Shares[SplitDrag.Handle + 1] = pair - a;
+			if (a == shares[SplitDrag.Handle]) return;
+			shares[SplitDrag.Handle] = a;
+			shares[SplitDrag.Handle + 1] = pair - a;
 			LayoutDirty = true;
 			Emit(split, EventType::Change, float(SplitDrag.Handle));
 		}
@@ -1392,10 +1484,11 @@ namespace Funke::UI {
 			const bool row = n.Across();
 			const float gap = SplitGap(n);
 			const float avail = std::max(0.f, (row ? inner.Width : inner.Height) - gap * float(kids.size() - 1));
-			const bool own = n.Shares.size() == kids.size();
+			const auto shares = n.Shares();
+			const bool own = shares.size() == kids.size();
 			std::vector<float> lengths(kids.size());
 			float sum = 0;
-			for (size_t k = 0; k < kids.size(); ++k) sum += lengths[k] = own ? n.Shares[k] : std::max(Nodes[kids[k]].Spec.Weight, 1e-3f);
+			for (size_t k = 0; k < kids.size(); ++k) sum += lengths[k] = own ? shares[k] : std::max(Nodes[kids[k]].Spec.Weight, 1e-3f);
 			for (auto& length : lengths) length = sum > 0 ? avail * length / sum : 0;
 			// Minimum sizes come out of the largest neighbours.
 			for (size_t k = 0; k < kids.size(); ++k) {
@@ -1601,8 +1694,7 @@ namespace Funke::UI {
 		}
 
 		uint32_t Find(Key id) const {
-			auto it = Index.find(id);
-			return it == Index.end() ? k_None : it->second;
+			return Index.Get(id);
 		}
 		void Emit(uint32_t index, EventType type, float value = 0, Key related = 0, float x = 0, float y = 0) {
 			const Key id = index == k_None ? 0 : Nodes[index].Spec.Id;
@@ -1878,15 +1970,16 @@ namespace Funke::UI {
 		std::string_view DisplayText(const Node& n) const {
 			if (Composing(n)) return Display;
 			if (!(n.Spec.Options & Password)) return n.Label;
-			n.Masked.clear();
+			auto& masked = n.More().Masked;
+			masked.clear();
 			for (size_t i = 0; i < n.Label.size();) {
 				const unsigned char lead = n.Label[i];
 				const size_t length = lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4;
-				n.Masked += length == 3 ? "\xe2\x80\xa2" : length == 2 ? "\xc2\xb7" : length == 4 ? "****" : "*";
+				masked += length == 3 ? "\xe2\x80\xa2" : length == 2 ? "\xc2\xb7" : length == 4 ? "****" : "*";
 				i += length;
 			}
-			n.Masked.resize(n.Label.size(), '*');
-			return n.Masked;
+			masked.resize(n.Label.size(), '*');
+			return masked;
 		}
 		// A RichText label without Wrap keeps its lines whole and centers them in its box, as single-line labels do.
 		static bool Unwrapped(const Node& n) { return n.Spec.Type == Kind::RichText && n.Spec.Overflow != TextOverflow::Wrap; }
@@ -2517,20 +2610,31 @@ namespace Funke::UI {
 			}
 			if (w.Type == Kind::Grid) width = width * w.Columns + (w.Columns - 1) * w.Gap;
 			UseFont(n);
+			// Measures the text part of a widget once per text, size and font.
+			auto text = [&](auto measure) {
+				if (n.TextEpoch != MeasureEpoch || n.TextSize != n.Size) {
+					n.TextWidth = measure();
+					n.TextEpoch = MeasureEpoch;
+					n.TextSize = n.Size;
+				}
+				return n.TextWidth;
+			};
+			auto widest = [&] {
+				float most = 0;
+				for (int j = 0; j < int(n.Choices->size()); ++j) most = std::max(most, Width(n.Choice(j), n.Size));
+				return most;
+			};
 			if (n.IsDropdown()) {
 				// Explicit padding is added to the natural width below.
 				const float extra = 2 * (TextInset(n) - w.Padding) + k_ArrowSpace + (n.Choices->Icons.empty() ? 0.f : 24.f);
-				for (int j = 0; j < int(n.Choices->size()); ++j)
-					width = std::max(width, Width(n.Choice(j), n.Size) + extra);
+				if (!n.Choices->empty()) width = std::max(width, text(widest) + extra);
 				height = std::max(height, n.LineHeight() + 8);
 			} else if (n.Choices) {
 				// Segments share the width equally, so the widest choice sets every segment.
-				float widest = 0;
-				for (int j = 0; j < int(n.Choices->size()); ++j) widest = std::max(widest, Width(n.Choice(j), n.Size));
-				width = std::max(width, (widest + 32) * float(n.Choices->size()));
+				width = std::max(width, (text(widest) + 32) * float(n.Choices->size()));
 				height = std::max(height, n.LineHeight() + (w.Type == Kind::Tabs ? 18 : 12));
 			} else if (w.Type == Kind::Checkbox || w.Type == Kind::Radio) {
-				width = std::max(width, (n.Label.empty() ? 0 : Width(n.Label, n.Size) + 10) + std::max(18.f, n.Size * 1.2f));
+				width = std::max(width, (n.Label.empty() ? 0 : text([&] { return Width(n.Label, n.Size); }) + 10) + std::max(18.f, n.Size * 1.2f));
 				height = std::max(height, std::max(n.LineHeight(), n.Size * 1.2f));
 			} else if (w.Type == Kind::Spinner) {
 				width = std::max(width, 32.f);
@@ -2539,11 +2643,14 @@ namespace Funke::UI {
 				// Unscaled paths measure to their far edge from the widget origin, fitted ones to their extent.
 				if (n.PathBounds()) {
 					const bool fitted = w.Fit != ImageFit::Stretch;
-					width = std::max(width, fitted ? n.PathMaxX - n.PathMinX : std::max(0.f, n.PathMaxX));
-					height = std::max(height, fitted ? n.PathMaxY - n.PathMinY : std::max(0.f, n.PathMaxY));
+					const auto& path = *n.Rare;
+					width = std::max(width, fitted ? path.PathMaxX - path.PathMinX : std::max(0.f, path.PathMaxX));
+					height = std::max(height, fitted ? path.PathMaxY - path.PathMinY : std::max(0.f, path.PathMaxY));
 				}
 			} else if (n.Field) {
-				n.Field->Wrap = -1;
+				// A wrapped label's lines stay valid until its text, size or font changes; fields change in many ways.
+				const bool settled = n.TextEpoch == MeasureEpoch && n.TextSize == n.Size && w.Type == Kind::Text && !n.Rich;
+				if (!settled) n.Field->Wrap = -1;
 				// Unwrapped rich labels are as wide as their widest line, like other labels.
 				if (Unwrapped(n)) {
 					Wrap(n, 1e7f);
@@ -2551,14 +2658,22 @@ namespace Funke::UI {
 						width = std::max(width, Width(DisplayText(n).substr(line.Start, line.End - line.Start), n.Size));
 				} else if (w.Width <= 0 && (w.Width < 0 || (n.Parent != k_None &&
 					(Nodes[n.Parent].Across() || Nodes[n.Parent].Spec.Type == Kind::Wrap)))) {
-					Wrap(n, 1e7f);
-					for (const auto& line : n.Field->Lines)
-						width = std::max(width, 14 + Width(DisplayText(n).substr(line.Start, line.End - line.Start), n.Size));
-				}
+					if (!settled || n.TextWidth <= 0) {
+						Wrap(n, 1e7f);
+						n.TextWidth = 14;
+						for (const auto& line : n.Field->Lines)
+							n.TextWidth = std::max(n.TextWidth, 14 + Width(DisplayText(n).substr(line.Start, line.End - line.Start), n.Size));
+					}
+					width = std::max(width, n.TextWidth);
+				} else if (!settled) n.TextWidth = 0;
+				n.TextEpoch = MeasureEpoch;
+				n.TextSize = n.Size;
 			} else if (!n.Label.empty()) {
-				const float advance = w.Type == Kind::RichText && MeasureRich ?
-					(MeasureFont && w.Font ? MeasureFont(w.Font, n.Label, n.Size, true) : MeasureRich(n.Label, n.Size))
-					: (ActiveFont = w.Font, Width(n.Label, n.Size));
+				const float advance = text([&] {
+					return w.Type == Kind::RichText && MeasureRich ?
+						(MeasureFont && w.Font ? MeasureFont(w.Font, n.Label, n.Size, true) : MeasureRich(n.Label, n.Size))
+						: (ActiveFont = w.Font, Width(n.Label, n.Size));
+				});
 				// Hosts draw Bold synthetically, widening every character by 0.035 of the size (the engine's text
 				// layout), and Italic leans the last one past its advance; content-sized text makes room for both.
 				float face = 0;
@@ -3046,10 +3161,10 @@ namespace Funke::UI {
 			return to;
 		}
 		// Removed Animated subtrees keep their last draws as a fading ghost. The topmost removed widget owns it.
-		void CaptureGhosts(const std::vector<Node>& next, const std::unordered_map<Key, uint32_t>& nextIndex) {
+		void CaptureGhosts(const std::vector<Node>& next, const KeyIndex& nextIndex) {
 			auto kept = [&](uint32_t j) {
-				const auto it = nextIndex.find(Nodes[j].Spec.Id);
-				return it != nextIndex.end() && next[it->second].Spec.Type == Nodes[j].Spec.Type;
+				const auto i = nextIndex.Get(Nodes[j].Spec.Id);
+				return i != k_None && next[i].Spec.Type == Nodes[j].Spec.Type;
 			};
 			for (uint32_t j = 0; j < Nodes.size(); ++j) {
 				const auto& n = Nodes[j];
@@ -3989,7 +4104,7 @@ namespace Funke::UI {
 			// Growing Nodes can move short strings referenced by existing text draws.
 			const bool patch = parent == 0 && (!add || Nodes.size() < Nodes.capacity()) && SimpleLeaf(w) && CanPatchStack();
 			if (add) {
-				if (!Valid(w, text.size()) || Index.contains(w.Id)) return false;
+				if (!Valid(w, text.size()) || Find(w.Id) != k_None) return false;
 				const auto index = uint32_t(Nodes.size());
 				auto& node = Nodes.emplace_back();
 				node.Spec = w;
@@ -4003,7 +4118,7 @@ namespace Funke::UI {
 				if (p.Last == k_None) p.First = index;
 				else Nodes[p.Last].Next = index;
 				p.Last = index;
-				Index.emplace(w.Id, index);
+				Index.Add(w.Id, index);
 				if (patch) {
 					InheritColors(node);
 					node.Size = w.FontSize ? w.FontSize : p.Size;
@@ -4025,7 +4140,7 @@ namespace Funke::UI {
 					Nodes[previous].Next = k_None;
 					p.Last = previous;
 				}
-				Index.erase(w.Id);
+				Index.Remove(w.Id);
 				if (patch) {
 					const auto begin = Nodes.back().CmdBegin;
 					if (begin != k_None) Commands.resize(begin);
@@ -4663,14 +4778,15 @@ namespace Funke::UI {
 					std::string_view label = n.Label;
 					if (w.Overflow == TextOverflow::Ellipsis && !rich && Width(label, n.Size) > box.Width) {
 						// Drop whole characters until the rest and the ellipsis fit.
-						n.Shown.assign(label);
-						while (!n.Shown.empty() && Width(n.Shown + "\xe2\x80\xa6", n.Size) > box.Width) {
-							size_t cut = n.Shown.size() - 1;
-							while (cut > 0 && (n.Shown[cut] & 0xc0) == 0x80) --cut;
-							n.Shown.resize(cut);
+						auto& shown = n.More().Shown;
+						shown.assign(label);
+						while (!shown.empty() && Width(shown + "\xe2\x80\xa6", n.Size) > box.Width) {
+							size_t cut = shown.size() - 1;
+							while (cut > 0 && (shown[cut] & 0xc0) == 0x80) --cut;
+							shown.resize(cut);
 						}
-						n.Shown += "\xe2\x80\xa6";
-						label = n.Shown;
+						shown += "\xe2\x80\xa6";
+						label = shown;
 					} else if (w.Type != Kind::Link) n.LabelDraw = uint32_t(Commands.size());
 					const bool link = w.Type == Kind::Link;
 					// Links brighten on hover and darken while pressed, text and underline together.
@@ -4753,10 +4869,10 @@ namespace Funke::UI {
 						ResolveCorners(ow, CornerRadius(owner) * owner.Transform.Scale, owner.Transform.Scale, corners);
 						// Every child of the owner points its draws into this string: rebuild it only when it changes,
 						// or the earlier children's draws would point at freed text.
-						if (auto path = CornerPath(owner.Bounds.Width, owner.Bounds.Height, corners); path != owner.CornerPath) owner.CornerPath = std::move(path);
+						if (auto path = CornerPath(owner.Bounds.Width, owner.Bounds.Height, corners); path != owner.More().CornerPath) owner.More().CornerPath = std::move(path);
 						maskArea = owner.Bounds;
 						maskView = { 0, 0, owner.Bounds.Width, owner.Bounds.Height };
-						maskPath = owner.CornerPath;
+						maskPath = owner.More().CornerPath;
 					}
 				}
 				for (uint32_t c = n.CmdBegin; c < n.CmdEnd; ++c) {
@@ -5063,10 +5179,14 @@ namespace Funke::UI {
 			}
 			return true;
 		}
-		std::vector<Node> nodes;
-		std::unordered_map<Key, uint32_t> index;
+		auto& nodes = d.SpareNodes;
+		auto& index = d.SpareIndex;
+		nodes.clear();
+		if (nodes.capacity() > widgets.size() * 8 + 1024) nodes.shrink_to_fit();
 		nodes.reserve(widgets.size());
-		index.reserve(widgets.size());
+		index.Reset(widgets.size());
+		// Widgets usually keep their order and follow their parent or a sibling, so both are found without a lookup.
+		uint32_t expected = 0, lastParent = k_None;
 		std::vector<char> fresh;
 		fresh.reserve(widgets.size());
 		bool hasZ = false, hasTransitions = false;
@@ -5074,9 +5194,9 @@ namespace Funke::UI {
 		for (const Widget& w : widgets) {
 			const auto i = uint32_t(nodes.size());
 			if (!Valid(w, utf8.size())) return false;
-			if (const auto [kept, added] = index.emplace(w.Id, i); !added) {
+			if (const auto kept = index.Add(w.Id, i); kept != k_None) {
 				// A second widget with a key drops out instead of failing the whole screen; the host reports it.
-				const auto& first = nodes[kept->second].Spec;
+				const auto& first = nodes[kept].Spec;
 				const auto second = uint32_t(&w - widgets.data());
 				uint32_t firstAt = 0;
 				while (widgets[firstAt].Id != w.Id) ++firstAt;
@@ -5085,25 +5205,25 @@ namespace Funke::UI {
 					duplicates.push_back({ w.Id, first.Parent, w.Parent, first.Type, w.Type, firstAt, second });
 				continue;
 			}
-			auto& n = nodes.emplace_back();
-			n.Spec = w;
-			n.Label = utf8.substr(w.TextOffset, w.TextLength);
+			auto& n = nodes.emplace_back(w);
+			if (w.TextLength) n.Label = utf8.substr(w.TextOffset, w.TextLength);
 			// Rich fields and RichText labels share one parser, layout and renderer.
 			if ((w.Type == Kind::TextField && (w.Options & RichEditing) && (w.Options & Multiline)) || w.Type == Kind::RichText) {
 				const std::string markup = std::move(n.Label);
 				LoadRich(n, markup);
 			}
-			n.Name = utf8.substr(w.NameOffset, w.NameLength);
+			if (w.NameLength) n.Name = utf8.substr(w.NameOffset, w.NameLength);
 			n.ParseChoices();
-			n.Hint = utf8.substr(w.HintOffset, w.HintLength);
+			if (w.HintLength) n.Hint = utf8.substr(w.HintOffset, w.HintLength);
 			// Wrapping labels reuse the multiline field layout for their lines and natural height.
 			if ((w.Options & Multiline) || w.Type == Kind::RichText || (w.Type == Kind::Text && w.Overflow == TextOverflow::Wrap))
 				n.Field = std::make_unique<FieldLayout>();
 			n.Target = n.Current = n.Value(w.Value);
 			if (w.Parent) {
-				auto parent = index.find(w.Parent);
-				if (parent == index.end() || parent->second == i) return false;
-				n.Parent = parent->second;
+				const uint32_t parent = lastParent != k_None && nodes[lastParent].Spec.Id == w.Parent ? lastParent
+					: i && nodes[i - 1].Spec.Id == w.Parent ? i - 1 : index.Get(w.Parent);
+				if (parent == k_None || parent == i) return false;
+				n.Parent = lastParent = parent;
 				auto& p = nodes[n.Parent];
 				n.Depth = p.Depth + 1;
 				if (n.Depth > k_MaxDepth) return false;
@@ -5114,7 +5234,8 @@ namespace Funke::UI {
 			n.Animated = (w.Options & Animated) || (n.Parent != k_None && nodes[n.Parent].Animated);
 			if (w.ZIndex) hasZ = true;
 			if (w.Options & (Animated | Fold)) hasTransitions = true;
-			auto previous = d.Find(w.Id);
+			const uint32_t previous = expected < d.Nodes.size() && d.Nodes[expected].Spec.Id == w.Id ? expected : d.Find(w.Id);
+			if (previous != k_None) expected = previous + 1;
 			const bool isNew = previous == k_None || d.Nodes[previous].Spec.Type != w.Type;
 			fresh.push_back(isNew);
 			if (isNew) {
@@ -5150,6 +5271,18 @@ namespace Funke::UI {
 				} else n.FoldTime = -1;
 				if (n.FoldTime >= 0) d.Folding = true;
 			}
+			// Measured text stays while the text and its font do; a wrapped label keeps its lines as well.
+			if (old.TextEpoch == d.MeasureEpoch && w.Type != Kind::TextField && !n.Rich && w.Font == old.Spec.Font && n.Label == old.Label) {
+				const bool wraps = w.Type == Kind::Text && n.Field;
+				if (!n.Field || (wraps && old.Field && w.Padding == old.Spec.Padding && w.Style == old.Spec.Style && w.Align == old.Spec.Align)) {
+					n.TextWidth = old.TextWidth;
+					n.TextSize = old.TextSize;
+					n.TextEpoch = old.TextEpoch;
+					if (wraps) *n.Field = *old.Field;
+				}
+			}
+			// Parsing a path is the costly part of measuring it.
+			if (w.Type == Kind::Path && old.Rare && old.Rare->PathParsed && n.Label == old.Label) n.Rare = std::make_unique<Node::Extras>(*old.Rare);
 			n.HoverMix = old.HoverMix;
 			n.PressMix = old.PressMix;
 			if (n.Animated && d.Palette.Transition > 0) {
@@ -5178,15 +5311,15 @@ namespace Funke::UI {
 		auto remap = [&](uint32_t old) {
 			if (old == k_None) return k_None;
 			const auto& w = d.Nodes[old].Spec;
-			auto it = index.find(w.Id);
-			if (it == index.end() || nodes[it->second].Spec.Type != w.Type) return k_None;
-			for (auto i = it->second; i != k_None; i = nodes[i].Parent)
+			const auto at = index.Get(w.Id);
+			if (at == k_None || nodes[at].Spec.Type != w.Type) return k_None;
+			for (auto i = at; i != k_None; i = nodes[i].Parent)
 				if (nodes[i].Spec.Options & (Hidden | Disabled)) return k_None;
-			return it->second;
+			return at;
 		};
 		std::erase_if(d.Motions, [&](const auto& motion) {
-			auto next = index.find(motion.Id);
-			return next == index.end() || nodes[next->second].Spec.Type != d.Nodes[d.Find(motion.Id)].Spec.Type;
+			const auto next = index.Get(motion.Id);
+			return next == k_None || nodes[next].Spec.Type != d.Nodes[d.Find(motion.Id)].Spec.Type;
 		});
 		std::erase_if(d.Fingers, [&](const auto& f) {
 			return (f.Press && remap(d.Find(f.Press)) == k_None) || (f.Scroll && remap(d.Find(f.Scroll)) == k_None);
@@ -5246,7 +5379,7 @@ namespace Funke::UI {
 			auto& n = nodes[i];
 			if (n.Spec.Type != Kind::Split) continue;
 			const auto previous = d.Find(n.Spec.Id);
-			if (previous == k_None || d.Nodes[previous].Spec.Type != Kind::Split || d.Nodes[previous].Shares.empty()) continue;
+			if (previous == k_None || d.Nodes[previous].Spec.Type != Kind::Split || d.Nodes[previous].Shares().empty()) continue;
 			const auto& old = d.Nodes[previous];
 			const bool dragged = d.SplitDrag.Split == n.Spec.Id;
 			auto a = n.First, b = old.First;
@@ -5255,7 +5388,7 @@ namespace Funke::UI {
 				const auto& x = nodes[a].Spec; const auto& y = d.Nodes[b].Spec;
 				matching = x.Id == y.Id && (dragged || x.Weight == y.Weight) && ((x.Options ^ y.Options) & Hidden) == 0;
 			}
-			if (matching && a == k_None && b == k_None) n.Shares = old.Shares;
+			if (matching && a == k_None && b == k_None) n.More().Shares = old.Rare->Shares;
 		}
 		if (d.SplitDrag.Split && d.Find(d.SplitDrag.Split) == k_None) d.SplitDrag = {};
 		d.HasZ = hasZ;
@@ -5263,7 +5396,7 @@ namespace Funke::UI {
 		d.HasTransitions = hasTransitions;
 		d.Fades.clear();
 		d.Nodes.swap(nodes);
-		d.Index.swap(index);
+		d.Index.Swap(index);
 		d.Duplicates.insert(d.Duplicates.end(), duplicates.begin(), duplicates.end());
 		if (menuOwner != k_None) d.Popup = menuOwner;
 		d.TipNode = tip;
@@ -5333,6 +5466,7 @@ namespace Funke::UI {
 			LoadRich(n, text);
 			n.Rich->TypingAt = n.Rich->SavedAnchor = n.Rich->SavedCaret = -1;
 		} else n.Label = text;
+		n.TextEpoch = 0;
 		if (n.Spec.Type == Kind::Path) {
 			// The shape's extent sets its clip and, for -1 sizes, its size.
 			if (d.NeedsRemeasure(i)) d.MeasureDirty = true;
@@ -6269,7 +6403,7 @@ namespace Funke::UI {
 		if (i == k_None || d.Nodes[i].Spec.Type != Kind::Split) return 0;
 		std::vector<uint32_t> kids;
 		d.SplitChildren(d.Nodes[i], kids);
-		const auto& own = d.Nodes[i].Shares;
+		const auto own = d.Nodes[i].Shares();
 		float sum = 0;
 		for (size_t k = 0; k < kids.size(); ++k) sum += own.size() == kids.size() ? own[k] : std::max(d.Nodes[kids[k]].Spec.Weight, 1e-3f);
 		for (size_t k = 0; k < kids.size() && k < shares.size(); ++k)
@@ -6490,8 +6624,10 @@ namespace Funke::UI {
 	}
 	void Document::SetMeasure(Measure measure, uint64_t revision, Measure rich, CaretStep step) {
 		auto& d = *m_Data;
-		if (measure != d.MeasureText || rich != d.MeasureRich || step != d.Step || revision != d.FontRevision)
+		if (measure != d.MeasureText || rich != d.MeasureRich || step != d.Step || revision != d.FontRevision) {
 			d.MeasureDirty = d.LayoutDirty = true;
+			++d.MeasureEpoch;
+		}
 		d.Step = step;
 		d.MeasureText = measure;
 		d.MeasureRich = rich;
@@ -6499,7 +6635,10 @@ namespace Funke::UI {
 	}
 	void Document::SetFontMeasure(FontMeasure measure, uint64_t revision) {
 		auto& d = *m_Data;
-		if (measure != d.MeasureFont || revision != d.FontMeasureRevision) d.MeasureDirty = d.LayoutDirty = true;
+		if (measure != d.MeasureFont || revision != d.FontMeasureRevision) {
+			d.MeasureDirty = d.LayoutDirty = true;
+			++d.MeasureEpoch;
+		}
 		d.MeasureFont = measure;
 		d.FontMeasureRevision = revision;
 	}

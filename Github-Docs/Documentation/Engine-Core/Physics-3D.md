@@ -177,7 +177,7 @@ layout change and required engine/ScriptCore rebuild.
 
 ## Shape casts and overlaps
 
-`Physics3D` also sweeps spheres, capsules and boxes, returns every hit along a ray or sweep, and lists overlapping colliders. All of them query the synchronized physics state of the active scene (bodies exist from the first fixed step of play mode; edit mode and a disabled `Funke.Physics3D` module return no hits, and the module stub logs one error, as for `Raycast`).
+`Physics3D` also sweeps spheres, capsules and boxes, returns every hit along a ray or sweep, and lists overlapping colliders. All of them query the synchronized physics state of [all loaded scenes](Scenes.md#what-loaded-scenes-share) (bodies exist from the first fixed step of play mode; edit mode and a disabled `Funke.Physics3D` module return no hits, and the module stub logs one error, as for `Raycast`).
 
 ```csharp
 using Funke;

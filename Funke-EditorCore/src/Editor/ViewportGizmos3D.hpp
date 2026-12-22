@@ -5,6 +5,8 @@
 #include "Components/General/RectTransform2DComponent.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/PointLightComponent.hpp"
+#include "Components/Graphics/ReflectionProbeComponent.hpp"
+#include "Components/Graphics/LightProbeVolumeComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Components/Tags.hpp"
 #include "Core/EngineModules.hpp"
@@ -112,6 +114,16 @@ namespace Funke::Viewport3D {
 		}
 		for (auto [entity, light, transform] : registry.view<const SpotLightComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
 			DrawSpotLightMarker(renderer, transform.WorldMatrix, light, isSelected(entity));
+		}
+		for (auto [entity, probe, transform] : registry.view<const ReflectionProbeComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
+			const Color k_ProbeColor(0.45f, 0.75f, 1.0f, 1.0f);
+			DrawWireSphere(renderer, glm::vec3(transform.WorldMatrix[3]), 0.2f, k_ProbeColor);
+			if (isSelected(entity)) renderer.DrawWireBox(glm::translate(transform.WorldMatrix, probe.BoxOffset), glm::abs(probe.BoxSize) * 0.5f, k_ProbeColor);
+		}
+		for (auto [entity, volume, transform] : registry.view<const LightProbeVolumeComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {
+			const Color k_VolumeColor(1.0f, 0.85f, 0.4f, 1.0f);
+			DrawWireSphere(renderer, glm::vec3(transform.WorldMatrix[3]), 0.2f, k_VolumeColor);
+			if (isSelected(entity)) renderer.DrawWireBox(transform.WorldMatrix, glm::abs(volume.BoxSize) * 0.5f, k_VolumeColor);
 		}
 		// Idle emitters draw nothing in edit mode; a small marker keeps them findable.
 		for (auto [entity, particles, transform] : registry.view<const ParticleSystem3DComponent, const Transform3DComponent>(entt::exclude<EditorHiddenTag>).each()) {

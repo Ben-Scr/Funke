@@ -71,6 +71,18 @@ namespace Funke {
 		// Seconds between recaptures of a sky that changes on its own (animated shader); 0 = only when its inputs change.
 		float EnvironmentRefreshInterval = 0.0f;
 
+		// Air that catches the light of the sun (through its shadows), point and spot lights (Renderer3DVolumetricFog.cpp).
+		// GraphicsSettings::VolumetricFog sets the quality.
+		bool VolumetricFog = false;
+		Color VolumetricFogColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+		float VolumetricDensity = 0.03f;         // per world unit
+		float VolumetricHeight = 0.0f;           // world Y up to which the density is full
+		float VolumetricHeightFalloff = 0.0f;    // exponential, per world unit above it; 0 = same everywhere
+		float VolumetricAnisotropy = 0.5f;       // Henyey-Greenstein g: above 0 glows towards the light
+		float VolumetricLightIntensity = 1.0f;
+		float VolumetricAmbient = 0.25f;
+		float VolumetricDistance = 64.0f;        // world units covered
+
 		// Depth range [0, 1] as WebGPU expects.
 		glm::mat4 GetProjectionMatrix(float aspect) const;
 

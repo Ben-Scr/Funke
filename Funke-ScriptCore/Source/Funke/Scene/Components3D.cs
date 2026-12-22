@@ -495,6 +495,69 @@ public class Camera3D : Component
         set => NativeCamera.EnvironmentRefreshInterval = MathF.Max(value, 0f);
     }
 
+    /// <summary>Air that catches light: sun shafts through shadows and a glow around point and spot lights. Off by default; quality is <see cref="RenderSettings.VolumetricFog"/>.</summary>
+    public bool VolumetricFog
+    {
+        get => NativeCamera.VolumetricFog;
+        set => NativeCamera.VolumetricFog = value;
+    }
+
+    /// <summary>Tint of the light the volumetric fog catches.</summary>
+    public Color VolumetricFogColor
+    {
+        get => NativeCamera.VolumetricFogColor;
+        set => NativeCamera.VolumetricFogColor = value;
+    }
+
+    /// <summary>How much light the air catches per world unit. 0.02 to 0.05 is dusty air, 0.3 thick fog.</summary>
+    public float VolumetricDensity
+    {
+        get => NativeCamera.VolumetricDensity;
+        set => NativeCamera.VolumetricDensity = Math.Clamp(value, 0f, 10f);
+    }
+
+    /// <summary>World height up to which the fog has its full density.</summary>
+    public float VolumetricHeight
+    {
+        get => NativeCamera.VolumetricHeight;
+        set => NativeCamera.VolumetricHeight = Math.Clamp(value, -100000f, 100000f);
+    }
+
+    /// <summary>How fast the fog thins out above <see cref="VolumetricHeight"/>; 0 keeps the same density everywhere.</summary>
+    public float VolumetricHeightFalloff
+    {
+        get => NativeCamera.VolumetricHeightFalloff;
+        set => NativeCamera.VolumetricHeightFalloff = Math.Clamp(value, 0f, 10f);
+    }
+
+    /// <summary>Above 0, fog glows most when looking towards the light; 0 scatters evenly; below 0 it glows with the light behind the camera.</summary>
+    public float VolumetricAnisotropy
+    {
+        get => NativeCamera.VolumetricAnisotropy;
+        set => NativeCamera.VolumetricAnisotropy = Math.Clamp(value, -0.95f, 0.95f);
+    }
+
+    /// <summary>Multiplier on the light of the sun, point and spot lights in the fog.</summary>
+    public float VolumetricLightIntensity
+    {
+        get => NativeCamera.VolumetricLightIntensity;
+        set => NativeCamera.VolumetricLightIntensity = Math.Clamp(value, 0f, 16f);
+    }
+
+    /// <summary>How much of the ambient light brightens the fog. Ambient light is not shadowed; keep it low indoors.</summary>
+    public float VolumetricAmbient
+    {
+        get => NativeCamera.VolumetricAmbient;
+        set => NativeCamera.VolumetricAmbient = Math.Clamp(value, 0f, 16f);
+    }
+
+    /// <summary>World units from the camera that the fog covers.</summary>
+    public float VolumetricDistance
+    {
+        get => NativeCamera.VolumetricDistance;
+        set => NativeCamera.VolumetricDistance = Math.Clamp(value, 1f, 1000f);
+    }
+
     private ref Native.NativeCamera3D NativeCamera
     {
         get
@@ -812,6 +875,17 @@ public class DirectionalLight : Component
         get => InternalCalls.DirectionalLight_GetCastShadows(RequireComponent<DirectionalLight>());
         set => InternalCalls.DirectionalLight_SetCastShadows(RequireComponent<DirectionalLight>(), value);
     }
+
+    /// <summary>
+    /// Apparent diameter of the light in degrees, 0 to 20 (the real sun: 0.53). Above 0, shadow edges are sharp at their caster
+    /// and get softer with the distance to it. 0 (default) filters every edge the same. Quality:
+    /// <see cref="RenderSettings.SoftShadows"/>.
+    /// </summary>
+    public float AngularSize
+    {
+        get => InternalCalls.DirectionalLight_GetAngularSize(RequireComponent<DirectionalLight>());
+        set => InternalCalls.DirectionalLight_SetAngularSize(RequireComponent<DirectionalLight>(), value);
+    }
 }
 
 // ── PointLight ──────────────────────────────────────────────────────
@@ -1074,6 +1148,172 @@ public class ParticleSystem3D : Component
         change(values);
         InternalCalls.ParticleSystem3D_Set(RequireComponent<ParticleSystem3D>(), values);
     }
+}
+
+// ── ReflectionProbe ─────────────────────────────────────────────────
+
+/// <summary>
+/// Captures its surroundings into a cube map. Lit surfaces inside its box reflect that image instead of the camera's
+/// environment or sky; screen-space reflections still cover it where they find a hit. The box turns and scales with the
+/// entity. The eight probes nearest to a camera are used.
+/// </summary>
+public class ReflectionProbe : Component
+{
+    private ref Native.NativeReflectionProbe Data
+    {
+        get
+        {
+            RequireComponent<ReflectionProbe>();
+            return ref Entity.GetRefOrThrow<Native.NativeReflectionProbe>();
+        }
+    }
+
+    /// <summary>Centre of the box relative to the entity, along its axes; the capture is taken from the entity itself.</summary>
+    public Vector3 BoxOffset
+    {
+        get => Data.BoxOffset;
+        set => Data.BoxOffset = value;
+    }
+
+    /// <summary>Full size of the box in world units.</summary>
+    public Vector3 BoxSize
+    {
+        get => Data.BoxSize;
+        set => Data.BoxSize = new Vector3(System.MathF.Max(value.X, 0f), System.MathF.Max(value.Y, 0f), System.MathF.Max(value.Z, 0f));
+    }
+
+    /// <summary>World units from the box walls inwards over which the probe fades in.</summary>
+    public float BlendDistance
+    {
+        get => Data.BlendDistance;
+        set => Data.BlendDistance = System.MathF.Max(value, 0f);
+    }
+
+    /// <summary>Lines reflections up with the walls of the box; off treats the image as infinitely far away.</summary>
+    public bool BoxProjection
+    {
+        get => Data.BoxProjection;
+        set => Data.BoxProjection = value;
+    }
+
+    /// <summary>Brightness of the reflections.</summary>
+    public float Intensity
+    {
+        get => Data.Intensity;
+        set => Data.Intensity = System.MathF.Max(value, 0f);
+    }
+
+    /// <summary>Where boxes overlap, the higher priority covers the lower one; equal ones: the smaller box.</summary>
+    public int Priority
+    {
+        get => Data.Priority;
+        set => Data.Priority = value;
+    }
+
+    /// <summary>
+    /// Seconds between captures; 0 captures once, and again when the probe is moved or <see cref="Capture"/> is called.
+    /// A repeated capture draws one of its six faces per frame.
+    /// </summary>
+    public float RefreshInterval
+    {
+        get => Data.RefreshInterval;
+        set => Data.RefreshInterval = System.MathF.Max(value, 0f);
+    }
+
+    /// <summary>Physics layers drawn into the capture; an entity without a Physics Layer is on layer 1.</summary>
+    public ulong LayerMask
+    {
+        get => Data.LayerMask;
+        set => Data.LayerMask = value;
+    }
+
+    /// <summary>Asks for a new capture, for example after a door opened or the lights changed. It takes six frames.</summary>
+    public void Capture() => Data.CaptureRequest++;
+}
+
+// ── LightProbeVolume ────────────────────────────────────────────────
+
+/// <summary>
+/// A box of light probes. Each captures the light arriving at its place from all directions, so lit surfaces inside the
+/// box take sky light and bounced light from them, wherever the camera looks. The box turns and scales with the entity. The
+/// four volumes nearest to a camera are used and share 1000 probes.
+/// </summary>
+public class LightProbeVolume : Component
+{
+    private ref Native.NativeLightProbeVolume Data
+    {
+        get
+        {
+            RequireComponent<LightProbeVolume>();
+            return ref Entity.GetRefOrThrow<Native.NativeLightProbeVolume>();
+        }
+    }
+
+    /// <summary>Full size of the box in world units.</summary>
+    public Vector3 BoxSize
+    {
+        get => Data.BoxSize;
+        set => Data.BoxSize = new Vector3(System.MathF.Max(value.X, 0f), System.MathF.Max(value.Y, 0f), System.MathF.Max(value.Z, 0f));
+    }
+
+    /// <summary>World units between probes; widened when the box needs more probes than there are. A change starts over.</summary>
+    public float ProbeSpacing
+    {
+        get => Data.ProbeSpacing;
+        set => Data.ProbeSpacing = System.MathF.Max(value, 0.05f);
+    }
+
+    /// <summary>World units beyond the box walls over which the volume fades out.</summary>
+    public float BlendDistance
+    {
+        get => Data.BlendDistance;
+        set => Data.BlendDistance = System.MathF.Max(value, 0f);
+    }
+
+    /// <summary>Brightness of the light from the probes; 1 is what they measured.</summary>
+    public float Intensity
+    {
+        get => Data.Intensity;
+        set => Data.Intensity = System.MathF.Max(value, 0f);
+    }
+
+    /// <summary>How far the probes see geometry; everything beyond counts as sky.</summary>
+    public float CaptureDistance
+    {
+        get => Data.CaptureDistance;
+        set => Data.CaptureDistance = System.MathF.Max(value, 1f);
+    }
+
+    /// <summary>Seconds between updates of the whole box, for a moving sun or doors; 0 updates until settled, and again when the volume is moved or <see cref="Capture"/> is called.</summary>
+    public float RefreshInterval
+    {
+        get => Data.RefreshInterval;
+        set => Data.RefreshInterval = System.MathF.Max(value, 0f);
+    }
+
+    /// <summary>Probes captured per frame once all were seen, 1 to 32.</summary>
+    public int ProbesPerFrame
+    {
+        get => Data.ProbesPerFrame;
+        set => Data.ProbesPerFrame = System.Math.Clamp(value, 1, 32);
+    }
+
+    /// <summary>Where boxes overlap, the higher priority covers the lower one; equal ones: the smaller box.</summary>
+    public int Priority
+    {
+        get => Data.Priority;
+        set => Data.Priority = value;
+    }
+
+    /// <summary>Physics layers the probes see; an entity without a Physics Layer is on layer 1.</summary>
+    public ulong LayerMask
+    {
+        get => Data.LayerMask;
+        set => Data.LayerMask = value;
+    }
+
+    /// <summary>Asks for new light, for example after a wall fell or the lights changed. It spreads over several frames.</summary>
+    public void Capture() => Data.CaptureRequest++;
 }
 
 // ── PlanarReflection ────────────────────────────────────────────────

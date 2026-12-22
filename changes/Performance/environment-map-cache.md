@@ -1,0 +1,1 @@
+- **Switching between Environment Maps no longer reloads them.** The renderer keeps the last six filtered maps instead of two, so a menu or level that cycles through a few of them pays for loading and filtering only once each.

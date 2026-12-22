@@ -8,6 +8,7 @@
 #include <functional>
 #include <memory>
 #include <span>
+#include <utility>
 
 namespace Funke {
 	class Scene;
@@ -22,11 +23,18 @@ namespace Funke {
 	// Ray and shape-cast hit. Entity is the collider's entity (a compound child, not its Rigidbody3D owner).
 	// For a shape cast, Distance is how far the shape travelled, Point lies on the hit collider and Normal
 	// points from that surface toward the cast shape. Distance 0 means the shape started overlapping it.
+	// OwningScene is the scene Entity lives in: worlds of the common simulation hit each other's colliders.
 	struct RaycastHit3D {
+		Scene* OwningScene = nullptr;
 		EntityHandle Entity = entt::null;
 		Vec3 Point{ 0.0f };
 		Vec3 Normal{ 0.0f };
 		float Distance = 0.0f;
+	};
+
+	struct OverlapHit3D {
+		Scene* OwningScene = nullptr;
+		EntityHandle Entity = entt::null;
 	};
 
 	enum class QueryShapeType3D : uint8_t { Sphere = 0, Capsule = 1, Box = 2 };
@@ -52,10 +60,13 @@ namespace Funke {
 		uint64_t LayerMask = ~uint64_t(0);
 		bool IncludeTriggers = false;
 		EntityHandle IgnoreEntity = entt::null;
+		const Scene* IgnoreScene = nullptr; // where IgnoreEntity lives; null = the queried world's own scene
 	};
 
 	struct Collision3D {
-		Scene* OwningScene = nullptr;
+		// Each side's scene; a side whose body is gone (Exit) has neither scene nor entity.
+		Scene* SceneA = nullptr;
+		Scene* SceneB = nullptr;
 		EntityHandle EntityA = entt::null;
 		EntityHandle EntityB = entt::null;
 		Vec3 ContactPoint{ 0.0f };
@@ -97,32 +108,42 @@ namespace Funke {
 		size_t PresentSkips = 0;
 	};
 
-	// One Jolt world per scene. Entities stay the source of truth: Simulate() rebuilds bodies whose
+	enum class PhysicsSimulation3D : uint8_t {
+		Own,    // isolated: tests, detached scenes
+		Common  // shared by every live world created with it, so their bodies collide and queries see them all
+	};
+
+	// The bodies, joints and characters of one scene. Entities stay the source of truth: Simulate() rebuilds bodies whose
 	// Rigidbody3D/collider fields or scale changed, teleports bodies whose Transform3D was moved from
 	// outside, moves character controllers, steps, and writes dynamic bodies back into Transform3D.
 	class FUNKE_API PhysicsWorld3D {
 	public:
-		PhysicsWorld3D();
+		explicit PhysicsWorld3D(PhysicsSimulation3D simulation = PhysicsSimulation3D::Own);
+		// Takes only this scene's bodies out; what touched them gets an Exit and wakes up.
 		~PhysicsWorld3D();
 
 		PhysicsWorld3D(const PhysicsWorld3D&) = delete;
 		PhysicsWorld3D& operator=(const PhysicsWorld3D&) = delete;
 
 		void Simulate(Scene& scene, float dt);
+		// One step for several worlds of the common simulation, in the given order.
+		static void SimulateTogether(std::span<const std::pair<PhysicsWorld3D*, Scene*>> worlds, float dt);
 
 		// Building blocks of Simulate, public for tests.
 		void SyncFromScene(Scene& scene, float dt);
 		// Moves every enabled CharacterController3D by one fixed step against the synced bodies, before Step
 		// (so a kinematic platform's velocity carries characters standing on it).
 		void UpdateCharacters(Scene& scene, float dt);
+		// Steps the whole simulation, including the other worlds sharing it.
 		void Step(float dt);
 		void WriteBackToScene(Scene& scene);
 		// Per frame: moves interpolating bodies' Transform3D between their last two steps by alpha (0..1).
 		void Present(Scene& scene, float alpha);
 
-		// Contacts are paired per body, so a compound body touching another reports once.
+		// Contacts are paired per body, so a compound body touching another reports once. Hands out (once) the
+		// events of the whole simulation, so one world of a common simulation dispatches for all.
 		void DispatchContacts(const std::function<void(const Collision3D&, CollisionPhase3D)>& callback);
-		// Every touching body pair with its latest point and normal (debug drawing); the callback must not touch the world.
+		// Every touching body pair with its latest point and normal (debug drawing), a pair across two worlds in one of them; the callback must not touch the world.
 		void ForEachActiveContact(const std::function<void(const Vec3& point, const Vec3& normal, bool isTrigger)>& callback) const;
 
 		bool Raycast(const Vec3& origin, const Vec3& direction, float maxDistance, RaycastHit3D& outHit) const;
@@ -143,9 +164,12 @@ namespace Funke {
 			const PhysicsQueryFilter3D& filter = {}) const;
 		size_t ShapeCastAll(const QueryShape3D& shape, const Vec3& direction, float maxDistance, std::span<RaycastHit3D> outHits,
 			const PhysicsQueryFilter3D& filter = {}) const;
-		// Colliders overlapping the shape, one entry per collider entity, in ascending entity order.
+		// Colliders overlapping the shape, one entry per collider entity, in ascending entity order per scene.
+		size_t Overlap(const QueryShape3D& shape, std::span<OverlapHit3D> outColliders, const PhysicsQueryFilter3D& filter = {}) const;
+		// For a world with its own simulation, where the scene is known.
 		size_t Overlap(const QueryShape3D& shape, std::span<EntityHandle> outColliders, const PhysicsQueryFilter3D& filter = {}) const;
 
+		// Gravity belongs to the simulation: worlds sharing one share it.
 		Vec3 GetGravity() const;
 		void SetGravity(const Vec3& gravity);
 
@@ -177,6 +201,7 @@ namespace Funke {
 		void Sleep(EntityHandle owner);
 
 	private:
+		struct Simulation;
 		struct Impl;
 		std::unique_ptr<Impl> m_Impl;
 	};

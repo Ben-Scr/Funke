@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -49,7 +50,7 @@ namespace Funke {
 		std::vector<ImportedMeshTexture> Textures;
 		glm::vec3 BoundsMin{ 0.0f };
 		glm::vec3 BoundsMax{ 0.0f };
-		// Skeleton, bind pose and clips of an animated model (glTF with skins or node animation); null for static meshes.
+		// Skeleton, bind pose and clips of an animated model (glTF or FBX). Null for static meshes.
 		std::shared_ptr<const SkinnedMeshData> Skin;
 		// Unique per load, so GPU buffers and physics shapes built from Data can tell a reload apart.
 		uint32_t Revision = 0;
@@ -59,11 +60,11 @@ namespace Funke {
 
 	inline constexpr const char* k_ObjMeshExtension = ".obj";
 
-	// .obj, .gltf, .glb (lower-case extension with dot).
+	// .obj, .fbx, .gltf, .glb (lower-case extension with dot).
 	FUNKE_API bool IsMeshFileExtension(std::string_view extension);
 
-	// Wavefront OBJ: v/vt/vn/f, polygons fan-triangulated, negative indices, all objects and groups merged.
-	// Missing normals are generated smooth per position, missing UVs are 0; V is flipped to the engine's top-left origin.
+	// Wavefront OBJ: v/vt/vn/f, triangulated polygons, negative indices, all objects and groups merged.
+	// Missing normals follow smoothing groups. V is flipped to the engine's top-left origin.
 	FUNKE_API bool ParseObjMesh(std::string_view text, PrimitiveMeshData& outMesh, std::string* outError = nullptr);
 
 	// Smooth per-vertex normals from the triangles (area weighted); vertices on no triangle point up.
@@ -82,10 +83,13 @@ namespace Funke {
 		static const MeshAsset* FindLoaded(uint64_t guid);
         // Diagnostics: inspect without loading or extending cache lifetime. Main thread.
         static const MeshAsset* PeekLoaded(uint64_t guid);
+		// Loads the ones that are not cached yet in parallel, so a scene does not parse its models one after another.
+		// Duplicates, zeros and runtime meshes are skipped; a file that fails is left to Get.
+		static void Preload(std::span<const uint64_t> guids);
 		static const MeshAsset* StoreLoadedAsset(uint64_t guid, const std::string& path, MeshAsset&& asset);
 
 		static bool LoadFromFile(const std::string& path, PrimitiveMeshData& outMesh);
-		// Also fills MeshAsset::Skin for animated glTF models; bounds and revision are left to the caller.
+		// Also fills MeshAsset::Skin for animated models. Bounds and revision are left to the caller.
 		static bool LoadAssetFromFile(const std::string& path, MeshAsset& outAsset);
 
 		static void Invalidate(uint64_t guid);

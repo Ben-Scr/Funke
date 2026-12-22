@@ -10,10 +10,14 @@
 #include "Core/Platform.hpp"
 #include "Core/Input.hpp"
 #include "Editor/ApplicationEditorAccess.hpp"
+#include "Graphics/Renderer2D.hpp"
+#include "Graphics/Renderer3D.hpp"
+#include "Gui/GuiRenderer.hpp"
 #include "Core/KeyCode.hpp"
 #include "Core/MouseButton.hpp"
 #include "Core/Time.hpp"
 #include "Core/Window.hpp"
+#include "DevTools/RunAutomation.hpp"
 #include "DevTools/ScreenCapture.hpp"
 #include "Gui/ScreenOverlay.hpp"
 #include "Project/FunkeProject.hpp"
@@ -43,6 +47,14 @@ namespace Funke::UIEditor {
 			m_CaptureDoneAt = reload.CaptureDoneAt;
 			m_ScreenshotRequested = reload.ScreenshotRequested;
 		}
+	}
+
+	// The document covers the whole window, so the edited scenes only render into the panels' camera textures.
+	void UIEditorLayer::OnAttach(Application& app) {
+		if (auto* sprites = app.GetRenderer2D()) sprites->SetSkipBeginFrameRender(true);
+		if (auto* meshes = app.GetRenderer3D()) meshes->SetSkipBeginFrameRender(true);
+		if (auto* gui = app.GetGuiRenderer())
+			gui->SetFrameSceneFilter([](const Scene& scene) { return scene.GetName() == k_UISceneName; });
 	}
 
 	bool UIEditorLayer::TryInitialize() {
@@ -202,6 +214,7 @@ namespace Funke::UIEditor {
 		ApplyCursor();
 		UpdateProjectThumbnail();
 		RunAutomation(delta);
+		UpdateIdle(app);
 		if (m_Context.TakeAppReloadRequest()) ReloadApp();
 	}
 
@@ -246,6 +259,20 @@ namespace Funke::UIEditor {
 		auto* window = Application::GetWindow();
 		if (window && window->GetAppliedCursorMode() && m_GameRegion.IsActive())
 			Window::SetUIRegion(m_GameRegion);
+	}
+
+	// Edit mode shows the same picture until someone acts, so redrawing at the display's rate only heats the machine.
+	// Any event ends the wait at once. VSync off means someone measures or wants every frame.
+	void UIEditorLayer::UpdateIdle(Application& app) {
+		constexpr double k_IdleAfterSeconds = 3.0;
+		constexpr int k_FocusedWaitMs = 28, k_UnfocusedWaitMs = 60;
+		const Window* window = Application::GetWindow();
+		const bool held = Input::GetAnyKey() || Input::GetMouse(MouseButton::Left) || Input::GetMouse(MouseButton::Right)
+			|| Input::GetMouse(MouseButton::Middle);
+		const bool idle = window && window->IsVsync() && !m_Context.IsPlaying() && !held && !Funke::RunAutomation::IsActive()
+			&& m_Options.ScreenshotPath.empty() && Window::GetSecondsSinceUserEvent() > k_IdleAfterSeconds;
+		m_Context.SetIdle(idle);
+		if (idle) app.RequestIdleWait(Window::IsAnyWindowFocused() ? k_FocusedWaitMs : k_UnfocusedWaitMs);
 	}
 
 	// Shows the OS shape the editor document asks for: resize arrows over dividers and window edges, a text beam over fields.

@@ -223,6 +223,13 @@ namespace Funke::CameraTextures {
 		return true;
 	}
 
+	bool SetUpdateMode(const Scene& scene, EntityHandle camera, bool is3D, UpdateMode mode) {
+		Entry* entry = Find(SceneKey(scene), camera, is3D);
+		if (!entry) return false;
+		entry->Mode = mode;
+		return true;
+	}
+
 	void RequestRender(const Scene& scene, EntityHandle camera, bool is3D) {
 		if (Entry* entry = Find(SceneKey(scene), camera, is3D)) entry->Pending = true;
 	}

@@ -111,6 +111,22 @@ namespace Funke {
 #endif
 	}
 
+	// Without a scene renderer drawing into the window, clears what the UI draws over.
+	static void ClearWindowTarget() {
+		RenderApi::BindDefaultFramebuffer();
+		RenderApi::SetClearColor(Color::Background());
+		RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+	}
+
+	static bool SkipsWindowScene(Application& app) {
+#if FUNKE_WITH_2D
+		return app.GetRenderer2D() && app.GetRenderer2D()->SkipsBeginFrameRender();
+#else
+		(void)app;
+		return false;
+#endif
+	}
+
 	static bool RenderGameViews(Application& app) {
 #if FUNKE_WITH_RENDER && (FUNKE_WITH_2D || FUNKE_WITH_3D)
 		if (!Application::IsEditor() && (app.GetRenderer2D() || app.GetRenderer3D())) {
@@ -336,6 +352,13 @@ namespace Funke {
 		const bool paceToTarget = m_Configuration.UseTargetFrameRateForMainLoop && targetFps > 0.0f
 			&& (!m_Window || !m_Window->IsVsync() || IsEnginePaused());
 		const int idleWaitMs = std::exchange(m_RunLoop.IdleWaitMs, 0);
+		// Before pacing and whatever paces the frame: VSync alone would keep an idle UI redrawing at the display's rate.
+		const bool idleWait = k_PaceFramesInLoop && idleWaitMs > 0 && m_Window && !IsEnginePaused();
+		if (idleWait) {
+			// Leaves the event in SDL's queue for PollEvents.
+			SDL_WaitEventTimeout(nullptr, idleWaitMs);
+			now = Clock::now();
+		}
 		if (paceToTarget && !k_PaceFramesInLoop)
 		{
 			// requestAnimationFrame cannot wait, so ticks that arrive before the next scheduled frame are skipped.
@@ -358,13 +381,8 @@ namespace Funke {
 				nextFrameTime = now;
 			}
 
-			if (idleWaitMs > 0 && m_Window && !IsEnginePaused()) {
-				// Leave the event in SDL's queue for PollEvents. After a long idle wait
-				// restart the schedule at wakeup so input never triggers catch-up frames.
-				SDL_WaitEventTimeout(nullptr, idleWaitMs);
-				now = Clock::now();
-				nextFrameTime = std::max(nextFrameTime, now);
-			}
+			// Restart the schedule at wakeup so input after a long idle wait never triggers catch-up frames.
+			if (idleWait) nextFrameTime = std::max(nextFrameTime, now);
 
 #ifdef FNK_PLATFORM_WINDOWS
 			// Windows timer wakeups can be about half a millisecond late. Limit the
@@ -1106,12 +1124,9 @@ namespace Funke {
 #endif
 				FUNKE_TRY_CATCH_LOG(m_Renderer2D->BeginFrame());
 			}
-			else if (!rendered3D && m_Window && m_Configuration.EnableSceneRendering) {
-				// No scene renderer drew this frame (no 2D module, no 3D camera): clear what UI draws over.
-				RenderApi::BindDefaultFramebuffer();
-				RenderApi::SetClearColor(Color::Background());
-				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
-			}
+			// No scene renderer drew this frame: no 2D module and no 3D camera, or an editor that draws its own views.
+			if (!rendered3D && (!m_Renderer2D || SkipsWindowScene(*this)) && m_Window && m_Configuration.EnableSceneRendering)
+				ClearWindowTarget();
 
 			if (!explicitViews && m_GuiRenderer) {
 				FUNKE_PROFILE_SCOPE("GuiRenderer.Begin");
@@ -1412,6 +1427,7 @@ namespace Funke {
 		if (m_SceneManager) FUNKE_TRY_CATCH_LOG(explicitViews = RenderGameViews(*this));
 		if (m_Renderer2D) {
 			if (!explicitViews) FUNKE_TRY_CATCH_LOG(m_Renderer2D->BeginFrame());
+			if (!explicitViews && m_Window && SkipsWindowScene(*this)) ClearWindowTarget();
 			FUNKE_TRY_CATCH_LOG(m_Renderer2D->EndFrame());
 		}
 

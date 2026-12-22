@@ -2,6 +2,9 @@
 #include "Graphics/CustomShader.hpp"
 #include "Graphics/ComputeShader.hpp"
 #include "Graphics/SceneSurface2D.hpp"
+#if FUNKE_WITH_3D
+#include "Graphics/Shaders/LightProbeVolume.hpp"
+#endif
 #include "Graphics/Shaders/MaskSliceWGSL.hpp"
 #include "Utils/CharConv.hpp"
 #include "Utils/StringHelper.hpp"
@@ -96,9 +99,17 @@ struct FnkLocalShadows {
 @group(0) @binding(5) var fnk_localShadowMap: texture_depth_2d;
 @group(0) @binding(6) var fnk_ambientOcclusionMap: texture_2d<f32>;
 
+struct FnkReflectionProbe {
+	toLocal: array<vec4<f32>, 3>,  // rows: camera-relative world -> box space
+	box:     vec4<f32>,            // xyz = half size, w = blend distance
+	capture: vec4<f32>,            // xyz = capture point in box space
+	params:  vec4<f32>,            // x = cube index, y = intensity, z = 1 with box projection, w = last mip
+};
+
 struct FnkEnvironment {
 	params: vec4<f32>,
 	rotation: vec4<f32>,
+	probes: array<FnkReflectionProbe, 8>,
 };
 
 @group(0) @binding(7) var fnk_environmentSpecularMap: texture_cube<f32>;
@@ -106,6 +117,7 @@ struct FnkEnvironment {
 @group(0) @binding(9) var fnk_environmentSampler: sampler;
 @group(0) @binding(10) var<uniform> fnk_environment: FnkEnvironment;
 @group(0) @binding(11) var fnk_indirectDiffuseMap: texture_2d<f32>;
+@group(0) @binding(12) var fnk_reflectionProbeMap: texture_cube_array<f32>;
 
 struct VertexData {
     // Add small world-space motion here without rounding it into a large absolute coordinate.
@@ -388,8 +400,25 @@ fn fs_ao(in: FnkAoVaryings, @builtin(front_facing) frontFacing: bool) -> FnkAoOu
 	return FnkAoOutput(in.viewDepth, vec4<f32>(n * 0.5 + vec3<f32>(0.5), 1.0));
 }
 
+// Light probe faces: a back face is the inside of a solid object, marked by a negative depth.
+@fragment
+fn fs_probe(in: FnkAoVaryings, @builtin(front_facing) frontFacing: bool) -> FnkAoOutput {
+	return FnkAoOutput(select(-in.viewDepth, in.viewDepth, frontFacing), vec4<f32>(0.5, 0.5, 0.5, 1.0));
+}
+
+// Same as toneMap in the mesh shader.
 fn fnk_toneMap(c: vec3<f32>) -> vec3<f32> {
-	let mode = fnk_frame.params.y;
+	if (fnk_frame.params.y > 9.5) {
+		let mode = fnk_frame.params.y - 10.0;
+		let shown = fnk_toneMapDisplay(c, mode);
+		if (mode > 0.5 && mode < 1.5) { return shown; }
+		return max(shown, c / select(1.0, 7.2417, mode > 1.5));
+	}
+	return fnk_toneMapDisplay(c, fnk_frame.params.y);
+}
+
+fn fnk_toneMapDisplay(c: vec3<f32>, mode: f32) -> vec3<f32> {
+	if (mode < -0.5) { return c; }  // reflection probe captures
 	if (mode < 0.5) {
 		return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 	}
@@ -421,6 +450,37 @@ fn sampleEnvironment(direction: vec3<f32>, roughness: f32) -> vec3<f32> {
 	let lod = clamp(roughness, 0.0, 1.0) * fnk_environment.params.z;
 	return textureSampleLevel(fnk_environmentSpecularMap, fnk_environmentSampler, fnk_environmentDirection(direction), lod).rgb
 		* fnk_environment.params.y;
+}
+
+// Replaces the environment, sky and flat ambient `light` seen along `direction` by the local reflection probes around
+// `position` (camera-relative world), each fading in from the walls of its box; later probes cover earlier ones.
+fn fnk_reflectionProbes(light: vec3<f32>, position: vec3<f32>, direction: vec3<f32>, roughness: f32) -> vec3<f32> {
+	var result = light;
+	let count = i32(fnk_environment.params.w);
+	for (var i = 0; i < count; i++) {
+		let row0 = fnk_environment.probes[i].toLocal[0];
+		let row1 = fnk_environment.probes[i].toLocal[1];
+		let row2 = fnk_environment.probes[i].toLocal[2];
+		let box = fnk_environment.probes[i].box;
+		let params = fnk_environment.probes[i].params;
+		let local = vec3<f32>(dot(row0, vec4<f32>(position, 1.0)), dot(row1, vec4<f32>(position, 1.0)), dot(row2, vec4<f32>(position, 1.0)));
+		let inside = box.xyz - abs(local);
+		let edge = min(inside.x, min(inside.y, inside.z));
+		if (edge <= 0.0) { continue; }
+		var d = direction;
+		if (params.z > 0.5) {
+			// Where the ray leaves the box, seen from the capture point.
+			var ray = vec3<f32>(dot(row0.xyz, d), dot(row1.xyz, d), dot(row2.xyz, d));
+			ray = select(ray, vec3<f32>(1e-5), abs(ray) < vec3<f32>(1e-5));
+			let planes = (sign(ray) * box.xyz - local) / ray;
+			let hit = local + ray * min(planes.x, min(planes.y, planes.z)) - fnk_environment.probes[i].capture.xyz;
+			d = row0.xyz * hit.x + row1.xyz * hit.y + row2.xyz * hit.z;
+		}
+		let lod = clamp(roughness, 0.0, 1.0) * params.w;
+		let radiance = textureSampleLevel(fnk_reflectionProbeMap, fnk_environmentSampler, d, i32(params.x), lod).rgb * params.y;
+		result = mix(result, radiance, clamp(edge / max(box.w, 1e-4), 0.0, 1.0));
+	}
+	return result;
 }
 
 // Cosine-weighted mean radiance over the hemisphere around `normal` (linear): diffuse light = albedo * this. Without
@@ -471,6 +531,63 @@ fn fnk_pointAttenuation(distanceSq: f32, rangeSq: f32) -> f32 {
 	return (window * window) / (distanceSq + 1.0);
 }
 
+)WGSL" R"WGSL(
+// Mirrors softShadow in the "mesh" WGSL.
+// Geometric normal (xyz) and a per-pixel rotation (w) for the soft shadow filter, set before lighting.
+var<private> fnk_shadowSurface: vec4<f32>;
+
+fn fnk_setShadowSurface(normal: vec3<f32>, pixel: vec2<f32>) {
+	fnk_shadowSurface = vec4<f32>(normal, 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))));
+}
+
+fn fnk_shadowDisk(i: i32, count: i32) -> vec2<f32> {
+	let angle = f32(i) * 2.3999632 + fnk_shadowSurface.w;
+	return vec2<f32>(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / f32(count));
+}
+
+// Percentage-closer soft shadows: the mean depth of the blockers around the receiver sets the filter width, so an edge
+// is sharp at its caster and widens with the distance to it. cascadeParams.w = penumbra in texels per unit of depth.
+fn fnk_softShadow(index: i32, uv: vec2<f32>, depth: f32) -> f32 {
+	let params = fnk_frame.cascadeParams[index];
+	let rect = fnk_frame.cascadeRects[index];
+	let texel = fnk_frame.shadowParams.xy;
+	// Depth of the receiver's plane per texel, so a wide filter on a slope does not shade the slope itself.
+	let m = fnk_frame.shadowMatrices[index];
+	let ax = vec3<f32>(m[0].x, m[1].x, m[2].x);
+	let ay = vec3<f32>(m[0].y, m[1].y, m[2].y);
+	let az = vec3<f32>(m[0].z, m[1].z, m[2].z);
+	let g = fnk_shadowSurface.xyz;
+	let nz = min(dot(g, az) / dot(az, az), -0.15 / length(az));
+	let slope = -vec2<f32>(dot(g, ax) / dot(ax, ax), dot(g, ay) / dot(ay, ay)) / nz * vec2<f32>(2.0, -2.0) * texel;
+	// The widest filter spans the same world size in every cascade, so their borders do not show.
+	let widest = max(256.0 * fnk_frame.cascadeParams[0].y / params.y, 1.0);
+	let search = clamp(params.w * depth, 1.0, widest);
+	let high = fnk_frame.fogParams.z > 1.5;
+	let searchCount = select(8, 16, high);
+	let size = vec2<f32>(textureDimensions(fnk_shadowMap));
+	var blockers = 0.0;
+	var blockerDepth = 0.0;
+	for (var i = 0; i < searchCount; i++) {
+		let offset = fnk_shadowDisk(i, searchCount) * search;
+		let tap = clamp(uv + offset * texel, rect.xy, rect.zw);
+		let caster = textureLoad(fnk_shadowMap, vec2<i32>(tap * size), 0);
+		if (caster < depth + dot(slope, offset)) {
+			blockers += 1.0;
+			blockerDepth += caster - dot(slope, offset);
+		}
+	}
+	if (blockers < 0.5) { return 1.0; }
+	let radius = clamp((depth - blockerDepth / blockers) * params.w, 1.0, widest);
+	let count = select(16, 32, high);
+	var sum = 0.0;
+	for (var i = 0; i < count; i++) {
+		let offset = fnk_shadowDisk(i, count) * radius;
+		let tap = clamp(uv + offset * texel, rect.xy, rect.zw);
+		sum += textureSampleCompareLevel(fnk_shadowMap, fnk_shadowSampler, tap, depth + dot(slope, offset));
+	}
+	return sum / f32(count);
+}
+
 fn fnk_shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
 	let params = fnk_frame.cascadeParams[index];
 	let rect = fnk_frame.cascadeRects[index];
@@ -481,6 +598,7 @@ fn fnk_shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 
 		return 1.0;
 	}
 	let depth = ndc.z - params.x;
+	if (params.w > 0.0) { return fnk_softShadow(index, uv, depth); }
 	var sum = 0.0;
 	for (var y = -1; y <= 1; y++) {
 		for (var x = -1; x <= 1; x++) {
@@ -711,6 +829,16 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 		ambientDiffuse = fnk_frame.ambient.rgb + environmentIrradiance(n);
 		ambientSpecular = fnk_frame.ambient.rgb + sampleEnvironment(normalize(mix(n, r, smoothness * (sqrt(smoothness) + a))), roughness);
 	}
+	var volume = FnkVolumeLight(vec3<f32>(0.0), 0.0, 0.0);
+	if (fnk_lightVolumes.info.x > 0.5) {
+		volume = fnk_volumeLight(s.relativePosition, n, r);
+		ambientDiffuse = mix(ambientDiffuse, fnk_frame.ambient.rgb, volume.weight) + volume.light;
+		ambientSpecular = fnk_volumeSpecular(ambientSpecular, fnk_frame.ambient.rgb, volume);
+	}
+	if (fnk_environment.params.w > 0.5) {
+		let smoothness = 1.0 - a;
+		ambientSpecular = fnk_reflectionProbes(ambientSpecular, s.relativePosition, normalize(mix(n, r, smoothness * (sqrt(smoothness) + a))), roughness);
+	}
 	let reflectance = fnk_envBRDF(f0, roughness, NoV);
 	if (s.ambientOcclusion < 1.0) {
 		let visibility = max(s.ambientOcclusion, 0.0);
@@ -721,7 +849,7 @@ fn fnk_shade(s: SurfaceInput, o: SurfaceOutput, fogged: f32) -> vec4<f32> {
 		color += diffuseColor * ambientDiffuse + reflectance * ambientSpecular;
 	}
 	if (fnk_frame.indirectDiffuse.x > 0.5) {
-		color += diffuseColor * s.indirectDiffuse;
+		color += diffuseColor * fnk_volumeBounce(s.indirectDiffuse, volume);
 	}
 	color += max(o.emissive, vec3<f32>(0.0));
 	return vec4<f32>(fnk_encodeOutput(fnk_applyFog(fnk_toneMap(color * fnk_frame.cameraPos.w), s.relativePosition, fogged)), alpha);
@@ -732,6 +860,7 @@ fn fnk_surfaceInput(in: FnkVaryings, frontFacing: bool) -> SurfaceInput {
 	if (!frontFacing) {
 		n = -n;
 	}
+	fnk_setShadowSurface(n, in.clip.xy);
 	var s: SurfaceInput;
 	s.relativePosition = in.worldPosition;
     s.worldPosition = in.worldPosition + fnk_frame.worldOrigin.xyz;
@@ -760,6 +889,61 @@ fn fs_outline(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) -> @loc
 fn fs_main(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) -> @location(0) vec4<f32> {
 	let s = fnk_surfaceInput(in, frontFacing);
 	return fnk_shade(s, surface(s), in.fogged);
+}
+)WGSL";
+
+		// Only for shaders that discard: shadow map and AO prepass with the holes of fn surface.
+		constexpr const char* k_Mesh3DCutoutEntryPoints = R"WGSL(
+@vertex
+fn vs_shadow_cutout(in: FnkVertexInput) -> FnkVaryings {
+	let model = mat4x4<f32>(in.model0, in.model1, in.model2, in.model3);
+	let normalMatrix = mat3x3<f32>(in.normal0.xyz, in.normal1.xyz, in.normal2.xyz);
+	var v: VertexData;
+	v.localPosition = in.position;
+	v.localNormal = in.normal;
+	let relative = (model * vec4<f32>(in.position, 1.0)).xyz;
+	let absolute = relative + fnk_frame.worldOrigin.xyz;
+	v.worldPosition = absolute;
+	v.positionOffset = vec3<f32>(0.0);
+	v.cameraRelativePosition = relative - fnk_frame.relativeCameraPos.xyz;
+	v.worldNormal = normalMatrix * in.normal;
+	v.uv = in.uv * in.uvTransform.xy + in.uvTransform.zw;
+	v.color = in.color;
+	v.model = model;
+	v.model[3] = vec4<f32>(model[3].xyz + fnk_frame.worldOrigin.xyz, 1.0);
+	FNK_VERTEX_CALL
+	let displaced = relative + (v.worldPosition - absolute) + v.positionOffset;
+	var out: FnkVaryings;
+	out.clip = fnk_frame.lightViewProj * vec4<f32>(displaced, 1.0);
+	out.worldPosition = displaced;
+	out.worldNormal = v.worldNormal;
+	out.uv = v.uv;
+	out.color = v.color;
+	out.localPosition = v.localPosition;
+	out.objectPosition = model[3].xyz + fnk_frame.worldOrigin.xyz;
+	out.fogged = in.emissive.w;
+	return out;
+}
+
+@fragment
+fn fs_shadow_cutout(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) {
+	if (fnk_outputAlpha(surface(fnk_surfaceInput(in, frontFacing)).alpha) == 0.0) { discard; }
+}
+
+@fragment
+fn fs_ao_cutout(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) -> FnkAoOutput {
+	let s = fnk_surfaceInput(in, frontFacing);
+	if (fnk_outputAlpha(surface(s).alpha) == 0.0) { discard; }
+	return FnkAoOutput(dot(s.cameraRelativePosition, fnk_frame.ambientOcclusion.yzw),
+		vec4<f32>(s.worldNormal * 0.5 + vec3<f32>(0.5), 1.0));
+}
+
+@fragment
+fn fs_probe_cutout(in: FnkVaryings, @builtin(front_facing) frontFacing: bool) -> FnkAoOutput {
+	let s = fnk_surfaceInput(in, frontFacing);
+	if (fnk_outputAlpha(surface(s).alpha) == 0.0) { discard; }
+	let depth = dot(s.cameraRelativePosition, fnk_frame.ambientOcclusion.yzw);
+	return FnkAoOutput(select(-depth, depth, frontFacing), vec4<f32>(0.5, 0.5, 0.5, 1.0));
 }
 )WGSL";
 
@@ -1178,6 +1362,15 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		}
 
 		bool IsIdentifierStart(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
+
+		bool ContainsWord(std::string_view text, std::string_view word) {
+			auto isPart = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+			for (size_t pos = text.find(word); pos != std::string_view::npos; pos = text.find(word, pos + 1)) {
+				const size_t end = pos + word.size();
+				if ((pos == 0 || !isPart(text[pos - 1])) && (end == text.size() || !isPart(text[end]))) return true;
+			}
+			return false;
+		}
 		bool IsIdentifierChar(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
 
 		bool IsIdentifier(std::string_view text) {
@@ -1675,11 +1868,6 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 				error(sceneInputsLine, "@sceneInputs needs `// @blend Alpha` or `// @blend Additive`: an opaque surface would hide the scene it reads");
 				description.ReadsScene = false;
 			}
-			else {
-				// The scene's depth is read during the pass, so these surfaces cannot write it.
-				if (depthWriteSet && description.DepthWrite) warning(sceneInputsLine, "@depthWrite true is ignored with @sceneInputs");
-				description.DepthWrite = false;
-			}
 		}
 
 		// WGSL uniform layout: f32 aligns to 4, vec2 to 8, vec3 and vec4 to 16; the block is padded to 16.
@@ -1757,6 +1945,8 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 			}
 			return result;
 		}
+		description.CutsOut = description.Target == ShaderTarget::Mesh3D && !description.ReadsScene && !description.ReadsReflection
+			&& ContainsWord(code, "discard");
 		if (FindFunction(code, "surface") == 0) {
 			error(0, "missing `fn surface(in: SurfaceInput) -> SurfaceOutput`");
 		}
@@ -1851,6 +2041,10 @@ fn fs_main(in: FnkVaryings) -> @location(0) vec4<f32> {
 		prelude += "// ---- user source ----\n";
 
 		std::string entries = entryPoints;
+		if (description.CutsOut) entries += k_Mesh3DCutoutEntryPoints;
+#if FUNKE_WITH_3D
+		if (description.Target == ShaderTarget::Mesh3D) entries += BuiltInShaders::k_LightProbeVolumeWGSL;
+#endif
 		ReplaceAll(entries, "FNK_VERTEX_CALL", description.HasVertexFunction ? "v = vertex(v);" : "");
 
 		ComposedShader composed;
@@ -1997,9 +2191,9 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 		uint32_t maxTexturesPerStage, uint32_t maxSamplersPerStage) {
 		uint32_t reservedTextures = 0, reservedSamplers = 0;
 		switch (description.Target) {
-			// Shadow, point/spot shadow, AO and indirect light maps, the environment's specular and irradiance cubes; the
+			// Shadow, point/spot shadow, AO and indirect light maps, the environment's cubes and the reflection probes; the
 			// shadow maps share the comparison sampler, the cubes the environment sampler.
-			case ShaderTarget::Mesh3D: reservedTextures = 6; reservedSamplers = 2; break;
+			case ShaderTarget::Mesh3D: reservedTextures = 7; reservedSamplers = 2; break;
 			case ShaderTarget::Sprite2D:
 			case ShaderTarget::UI: reservedTextures = 2; reservedSamplers = 2; break;
 			case ShaderTarget::PostProcess: reservedTextures = 4; reservedSamplers = 2; break;

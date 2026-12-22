@@ -19,15 +19,21 @@ namespace Funke {
 		bool operator==(const FramebufferDescription&) const = default;
 	};
 
-	template<size_t Capacity = 2, typename TTarget = Framebuffer>
+	// Reuses render targets between views of different sizes. Reallocating them every frame stalls the driver, so the
+	// capacity covers an editor or game with several cameras; sizes nobody asks for any more are released.
+	template<size_t Capacity = 4, typename TTarget = Framebuffer>
 	class FramebufferCache {
 		static_assert(Capacity > 0);
 	public:
+		// Acquisitions without a use before a target is released, such as the sizes a window had while it was dragged.
+		static constexpr uint64_t k_IdleAcquisitions = 256;
+
 		TTarget* Acquire(const FramebufferDescription& description) {
 			if (description.Width <= 0 || description.Height <= 0) return nullptr;
 			for (auto& entry : m_Entries) {
 				if (entry.Value.IsValid() && entry.Description == description) {
 					entry.LastUse = ++m_UseCounter;
+					ReleaseIdle();
 					return &entry.Value;
 				}
 			}
@@ -52,6 +58,14 @@ namespace Funke {
 		}
 
 	private:
+		void ReleaseIdle() {
+			for (auto& entry : m_Entries) {
+				if (entry.LastUse == 0 || m_UseCounter - entry.LastUse <= k_IdleAcquisitions) continue;
+				entry.Value.Destroy();
+				entry.LastUse = 0;
+			}
+		}
+
 		struct Entry {
 			TTarget Value;
 			FramebufferDescription Description;

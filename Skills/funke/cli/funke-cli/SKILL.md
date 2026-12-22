@@ -70,6 +70,8 @@ funke validate --project <root>
 
 Read-only. Exit code 1 on errors; `--strict` also fails on warnings. It reports invalid JSON, broken, duplicated or missing `.meta` files, GUID references that match no asset, entities without or with duplicate `uuid`, dangling `parentUuid`, script fields that reference a missing entity or component, missing build and startup scenes, component keys the engine never reads (built-in and package components), physics components in a project without the physics module, script files whose language module is off, invalid build profiles and sprite slices, and `.wgsl` shaders that do not compile. Finally it loads every scene and prefab through the engine's loader.
 
+Values of Data Assets and C# script fields are checked against the field types too (`np.float64(1.5)` in a `float` is an error), but only with an up-to-date script build. If stderr says `the values of Data Assets and C# script fields stay unchecked`, run `dotnet build <Game>.csproj -c Release` and validate again.
+
 Run it after every batch of file edits and before every build. It does not prove that gameplay works.
 
 ## JSON and binary

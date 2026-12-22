@@ -601,7 +601,7 @@ namespace Funke {
 			if (extension == ".material") {
 				return AssetKind::Material;
 			}
-			if (extension == ".obj" || extension == ".gltf" || extension == ".glb") {
+			if (extension == ".obj" || extension == ".fbx" || extension == ".gltf" || extension == ".glb") {
 				return AssetKind::Mesh;
 			}
 			if (!extension.empty()) {

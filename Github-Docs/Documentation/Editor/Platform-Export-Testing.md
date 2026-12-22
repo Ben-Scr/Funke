@@ -319,7 +319,7 @@ The bound build: the production Web builder ran under `build_export_evidence.py 
 
 The first bound attempt failed in the browser with `interop layout version mismatch: native 67, managed 68`: `funke` had staged the working tree's newer `Funke-ScriptCore.dll` next to the commit's engine. The lane now builds ScriptCore from `--source-root` when that differs from the funke checkout; in CI both are the same checkout. The run showed that a mixed-version export does not pass.
 
-Not shown locally: the GitHub job itself (Linux, preinstalled Chrome, SwiftShader over Vulkan). It is prepared, not run; its Chrome flags and Linux paths are untested until the first push.
+The GitHub job itself (Linux, preinstalled Chrome, SwiftShader over Vulkan) had not run at that time; it [passed on 16 December](#ci-evidence-and-new-cases-on-22-december-2026).
 
 Evidence: `bin-int/_agent/web-qal018/` (`sw-final2/`, `hw/`, `hw-physics2/`, `bound5/` with `build-proof/` and `staged/`).
 
@@ -359,4 +359,16 @@ Evidence: `bin-int/_agent/q23/web-software-2/` (`build-proof/`, `summary-runs-so
 
 The worktree's own .NET SDK path made Emscripten wipe the shared `emscripten-cache-6.0.3`, because the cache's sanity line names the compiler path. The main checkout's seeded marker then kept it from re-seeding. The cache folder is now per SDK location (`emscripten-cache-<version>-<hash>`), and the lane gives a foreign `--source-root` its own platform cache.
 
-Not shown locally: the CI job `web-export-smoke` on a GitHub runner. Only its first real run shows that it builds and passes on Linux.
+The CI job `web-export-smoke` on a GitHub runner was still open here; see the next section.
+
+## CI evidence and new cases on 22 December 2026
+
+- **Web job in CI (QAL-018):** `web-export-smoke` succeeded on a GitHub Linux runner in [CI run 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446) (16 December, commit `83f282d3`), with a software adapter. It is no evidence for hardware GPUs.
+- **Page reload (QAL-018):** `platform_export_smoke.py --reload` loads the page a second time after the first successful check, waits for the same markers and pixels, then leaves the page. Errors in any of these steps fail the run. The first image is kept as `before-reload.png`. The Web lane uses it for `pass` and `bound-pass`. The Python tests of the harness pass; the step has not run in a real browser yet.
+- **Android physics variants (PM-24):** `android_smoke_lane.py` has the cases `physics-on` and `physics-off`, with the same probe script and expected log lines as the Web lane.
+
+**Fresh Android emulators:** the system's "Viewing full screen" hint covers the first full-screen start, so a pixel check fails although the game runs. Turn it off once per emulator:
+
+```powershell
+adb shell settings put secure immersive_mode_confirmations confirmed
+```

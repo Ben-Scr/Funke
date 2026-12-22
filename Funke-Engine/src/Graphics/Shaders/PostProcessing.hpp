@@ -1,6 +1,39 @@
 #pragma once
 
 namespace Funke::BuiltInShaders {
+#define FUNKE_POST_TONE_CURVE_WGSL R"WGSL(
+// Converts an HDR scene (display colour, above white as multiples of it) to exposed radiance and back.
+// mode: 10 + ToneMappingMode, 0 when the scene holds plain display colour.
+fn postWhite(mode: f32) -> f32 {
+	return select(7.2417, 1.0, mode < 10.5);
+}
+
+fn postToRadiance(shown: vec3<f32>, mode: f32) -> vec3<f32> {
+	let s = max(shown, vec3<f32>(0.0));
+	let c = select(pow((s + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4)), s / 12.92, s <= vec3<f32>(0.04045));
+	if (mode < 10.5) { return c; }
+	if (mode < 11.5) {
+		let y = min(c, vec3<f32>(0.9985));
+		return y / (vec3<f32>(1.0) - y);
+	}
+	let y = min(c, vec3<f32>(1.0));
+	let a = vec3<f32>(2.51) - 2.43 * y;
+	let b = vec3<f32>(0.03) - 0.59 * y;
+	let radiance = (-b + sqrt(max(b * b + 0.56 * a * y, vec3<f32>(0.0)))) / (2.0 * a);
+	return select(radiance, c * 7.2417, c > vec3<f32>(1.0));
+}
+
+fn postToDisplay(radiance: vec3<f32>, mode: f32) -> vec3<f32> {
+	var c = radiance;
+	if (mode > 11.5) { c = (c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14); }
+	else if (mode > 10.5) { c = c / (vec3<f32>(1.0) + c); }
+	c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+	return select(1.055 * pow(c, vec3<f32>(1.0 / 2.4)) - vec3<f32>(0.055), c * 12.92, c <= vec3<f32>(0.0031308));
+}
+)WGSL"
+
+	inline constexpr const char* k_PostToneCurveWGSL = FUNKE_POST_TONE_CURVE_WGSL;
+
 	inline constexpr const char* k_PostBlitWGSL = R"WGSL(
 @group(0) @binding(0) var t_src: texture_2d<f32>;
 @group(0) @binding(1) var s_src: sampler;
@@ -42,8 +75,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 )WGSL";
 
 		// Bloom: threshold extract at half-res, then H and V blur; postcomposite adds it to the scene.
-		// Threshold extract â€” Uniform: { threshold, _, _, _ }.
-	inline constexpr const char* k_PostBloomThresholdWGSL = R"WGSL(
+		// Threshold extract â€” Uniform: { threshold, HDR tone mapping mode (0 = off), _, _ }.
+	inline constexpr const char* k_PostBloomThresholdWGSL = FUNKE_POST_TONE_CURVE_WGSL R"WGSL(
 struct Params { p: vec4<f32>, };
 @group(0) @binding(0) var t_src: texture_2d<f32>;
 @group(0) @binding(1) var s_src: sampler;
@@ -72,12 +105,18 @@ fn luma(c: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-	let scene = textureSample(t_src, s_src, in.uv).rgb;
+	var scene = textureSample(t_src, s_src, in.uv).rgb;
+	var threshold = u.p.x;
+	if (u.p.y > 9.5) {
+		// In multiples of display white. The threshold picks the same pixels as without HDR; above 1 it counts in whites.
+		scene = postToRadiance(scene, u.p.y) / postWhite(u.p.y);
+		if (threshold < 1.0) { threshold = postToRadiance(vec3<f32>(threshold), u.p.y).x / postWhite(u.p.y); }
+	}
 	let l = luma(scene);
 	// Soft-knee threshold. The /0.5 keeps the falloff narrow enough
 	// that a pixel only slightly over threshold contributes a small
 	// fraction (avoids a hard binary cutoff).
-	let excess = max(l - u.p.x, 0.0);
+	let excess = max(l - threshold, 0.0);
 	let knee = excess / (excess + 0.5);
 	return vec4<f32>(scene * knee, 1.0);
 }
@@ -126,7 +165,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 		// Every per-pixel effect in one full-screen pass: bloom composite, color grading, lens distortion,
 		// chromatic aberration, vignette and grain, in the order the effect list runs them. Bindings:
 		// scene@0, sampler@1, bloom@2 (the scene again when bloom is off), uniform@3.
-	inline constexpr const char* k_PostCompositeWGSL = R"WGSL(
+	inline constexpr const char* k_PostCompositeWGSL = FUNKE_POST_TONE_CURVE_WGSL R"WGSL(
 struct Params {
 	flags0:          vec4<f32>,  // bloom, colorGrading, lens, chromatic
 	flags1:          vec4<f32>,  // vignette, grain, time, aspect
@@ -135,7 +174,7 @@ struct Params {
 	cgExposureCS:    vec4<f32>,  // exposure, contrast, saturation
 	cgTempTint:      vec4<f32>,
 	lens:            vec4<f32>,  // intensity, scale, center
-	chroma:          vec4<f32>,  // intensity
+	chroma:          vec4<f32>,  // intensity, HDR tone mapping mode (0 = off)
 	vigColor:        vec4<f32>,
 	vigCenterSmooth: vec4<f32>,  // center, intensity, smoothness
 	vigRound:        vec4<f32>,  // roundness
@@ -193,7 +232,14 @@ fn shade(p: vec2<f32>) -> vec4<f32> {
 	var c = textureSampleLevel(t_scene, s_lin, uv, 0.0);
 	if (u.flags0.x > 0.5) {
 		let bloom = textureSampleLevel(t_bloom, s_lin, uv, 0.0).rgb;
-		c = vec4<f32>(c.rgb + bloom * u.bloom.rgb * u.bloom.a, c.a);
+		let glow = bloom * u.bloom.rgb * u.bloom.a;
+		if (u.chroma.y > 9.5) {
+			c = vec4<f32>(postToDisplay(postToRadiance(c.rgb, u.chroma.y) + glow * postWhite(u.chroma.y), u.chroma.y), c.a);
+		}
+		else { c = vec4<f32>(c.rgb + glow, c.a); }
+	}
+	else if (u.chroma.y > 9.5) {
+		c = vec4<f32>(clamp(c.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), c.a);
 	}
 	if (u.flags0.y > 0.5) {
 		c = vec4<f32>(grade(c.rgb), c.a);
@@ -477,4 +523,5 @@ fn fs_high(in: VertexOutput) -> @location(0) vec4<f32> {
 	return fxaa(in.uv, 2u);
 }
 )WGSL";
+#undef FUNKE_POST_TONE_CURVE_WGSL
 } // namespace Funke::BuiltInShaders

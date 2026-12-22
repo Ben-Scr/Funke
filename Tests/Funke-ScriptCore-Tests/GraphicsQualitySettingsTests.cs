@@ -23,6 +23,10 @@ public class GraphicsQualitySettingsTests
         Assert.Equal(IndirectDiffuseQualityLevel.Off, settings.IndirectDiffuse);
         Assert.Equal(1.0f, settings.IndirectDiffuseIntensity);
         Assert.Equal(5.0f, settings.IndirectDiffuseRadius);
+        Assert.Equal(ScreenSpaceReflectionsQualityLevel.Off, settings.ScreenSpaceReflections);
+        Assert.Equal(SoftShadowsQualityLevel.High, settings.SoftShadows);
+        Assert.False(settings.HdrSceneColor);
+        Assert.Equal(VolumetricFogQualityLevel.High, settings.VolumetricFog);
 
         var legacy = new GraphicsSettings(0.5f, UpscaleFilterMode.Point, false, PostProcessingQualityLevel.Low, ParticleQualityLevel.Off);
         Assert.Equal(TextureQualityLevel.Full, legacy.TextureQuality);
@@ -35,6 +39,8 @@ public class GraphicsQualitySettingsTests
         Assert.Equal(IndirectDiffuseQualityLevel.Off, legacy.IndirectDiffuse);
         Assert.Equal(1.0f, legacy.IndirectDiffuseIntensity);
         Assert.Equal(5.0f, legacy.IndirectDiffuseRadius);
+        Assert.Equal(ScreenSpaceReflectionsQualityLevel.Off, legacy.ScreenSpaceReflections);
+        Assert.Equal(SoftShadowsQualityLevel.High, legacy.SoftShadows);
     }
 
     [Fact]
@@ -53,6 +59,8 @@ public class GraphicsQualitySettingsTests
         Assert.Equal(0, (int)IndirectDiffuseQualityLevel.Off);
         Assert.Equal(1, (int)IndirectDiffuseQualityLevel.Low);
         Assert.Equal(2, (int)IndirectDiffuseQualityLevel.High);
+        Assert.Equal(1, (int)ScreenSpaceReflectionsQualityLevel.Low);
+        Assert.Equal(2, (int)ScreenSpaceReflectionsQualityLevel.High);
     }
 }
 
@@ -66,8 +74,8 @@ public unsafe class RenderSettingsQualityBindingTests
     private static int s_AntiAliasingQuality = (int)AntiAliasingQualityLevel.High;
     private static int s_ApplyQualityCalls;
     private static int? s_ForcedStatus;
-    // Ambient occlusion quality, radius, intensity, then indirect diffuse quality, intensity, radius.
-    private static float[] s_AmbientOcclusion = { 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 5.0f };
+    // Ambient occlusion quality, radius, intensity, then indirect diffuse quality, intensity, radius, then screen-space reflections and soft shadows.
+    private static float[] s_AmbientOcclusion = { 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 5.0f, 0.0f, 2.0f, 0.0f, 2.0f };
 
     [Fact]
     public void PropertiesWriteTheNativeSettingsAndReadThemBack()
@@ -122,7 +130,7 @@ public unsafe class RenderSettingsQualityBindingTests
             RenderSettings.AmbientOcclusion = AmbientOcclusionQualityLevel.High;
             RenderSettings.AmbientOcclusionRadius = 0.5f;
             RenderSettings.AmbientOcclusionIntensity = 1.5f;
-            Assert.Equal(new[] { 2.0f, 0.5f, 1.5f, 0.0f, 1.0f, 5.0f }, s_AmbientOcclusion);
+            Assert.Equal(new[] { 2.0f, 0.5f, 1.5f, 0.0f, 1.0f, 5.0f, 0.0f, 2.0f, 0.0f, 2.0f }, s_AmbientOcclusion);
             GraphicsSettings snapshot = RenderSettings.Get();
             Assert.Equal(AmbientOcclusionQualityLevel.High, snapshot.AmbientOcclusion);
             Assert.Equal(0.5f, snapshot.AmbientOcclusionRadius);
@@ -141,12 +149,35 @@ public unsafe class RenderSettingsQualityBindingTests
             RenderSettings.IndirectDiffuseIntensity = 2.0f;
             RenderSettings.IndirectDiffuseRadius = 8.0f;
             // Ambient occlusion keeps its value when indirect light changes, and the other way round.
-            Assert.Equal(new[] { 1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 8.0f }, s_AmbientOcclusion);
+            Assert.Equal(new[] { 1.0f, 1.0f, 1.0f, 1.0f, 2.0f, 8.0f, 0.0f, 2.0f, 0.0f, 2.0f }, s_AmbientOcclusion);
             GraphicsSettings snapshot = RenderSettings.Get();
             Assert.Equal(IndirectDiffuseQualityLevel.Low, snapshot.IndirectDiffuse);
             Assert.Equal(2.0f, snapshot.IndirectDiffuseIntensity);
             Assert.Equal(8.0f, snapshot.IndirectDiffuseRadius);
             Assert.Equal(AmbientOcclusionQualityLevel.Low, snapshot.AmbientOcclusion);
+        });
+    }
+
+    [Fact]
+    public void ScreenSpaceReflectionsRoundTripThroughTheNativeSettings()
+    {
+        RunWithFakes(() =>
+        {
+            Assert.Equal(ScreenSpaceReflectionsQualityLevel.Off, RenderSettings.ScreenSpaceReflections);
+            foreach (var quality in new[] { ScreenSpaceReflectionsQualityLevel.High, ScreenSpaceReflectionsQualityLevel.Low, ScreenSpaceReflectionsQualityLevel.Off })
+            {
+                RenderSettings.ScreenSpaceReflections = quality;
+                Assert.Equal(new[] { 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 5.0f, (float)(int)quality, 2.0f, 0.0f, 2.0f }, s_AmbientOcclusion);
+                Assert.Equal(quality, RenderSettings.Get().ScreenSpaceReflections);
+            }
+            RenderSettings.SoftShadows = SoftShadowsQualityLevel.Low;
+            Assert.Equal(1.0f, s_AmbientOcclusion[7]);
+            Assert.Equal(SoftShadowsQualityLevel.Low, RenderSettings.SoftShadows);
+            RenderSettings.HdrSceneColor = true;
+            Assert.True(RenderSettings.HdrSceneColor);
+            RenderSettings.VolumetricFog = VolumetricFogQualityLevel.Low;
+            Assert.Equal(VolumetricFogQualityLevel.Low, RenderSettings.VolumetricFog);
+            Assert.Equal(SoftShadowsQualityLevel.Low, RenderSettings.SoftShadows);
         });
     }
 
@@ -173,7 +204,7 @@ public unsafe class RenderSettingsQualityBindingTests
         s_AntiAliasingQuality = (int)AntiAliasingQualityLevel.High;
         s_ApplyQualityCalls = 0;
         s_ForcedStatus = null;
-        s_AmbientOcclusion = new[] { 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 5.0f };
+        s_AmbientOcclusion = new[] { 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 5.0f, 0.0f, 2.0f, 0.0f, 2.0f };
 
         NativeBindingsStruct previous = NativeCallbacks.Bindings;
         try
@@ -367,6 +398,46 @@ public unsafe class RuntimeTextureLifetimeTests
             Texture.CleanupRuntimeTextures(false);
             persistent?.Dispose();
             Texture.BeforeRuntimeRegistrationForTesting = null;
+            Funke.Jobs.ScriptResourceScope.IsPlaying = playing;
+            Funke.Jobs.ScriptResourceScope.Resume(false);
+            NativeCallbacks.Bindings = saved;
+        }
+    }
+
+    [Fact]
+    public void PixelDataWritesTheSameBufferAsSetPixels()
+    {
+        var saved = NativeCallbacks.Bindings;
+        var playing = Funke.Jobs.ScriptResourceScope.IsPlaying;
+        NativeCallbacks.Bindings.Texture_CreateRuntime = &Create;
+        NativeCallbacks.Bindings.Texture_DestroyRuntime = &Destroy;
+        Funke.Jobs.ScriptResourceScope.IsPlaying = &Playing;
+        Texture? texture = null;
+        try
+        {
+            s_Native.Clear(); s_Destroyed = 0; s_Playing = 1;
+            Funke.Jobs.ScriptResourceScope.Resume(false);
+            texture = Texture.Create(3, 2, lifetime: RuntimeTextureLifetime.Manual)!;
+            var data = texture.GetPixelData();
+            Assert.Equal(3 * 2 * 4, data.Length);
+            // Pixel (2, 1): row-major, 4 bytes per pixel.
+            int i = (1 * 3 + 2) * 4;
+            data[i] = 255; data[i + 1] = 128; data[i + 2] = 0; data[i + 3] = 255;
+            var c = texture.GetPixel(new Vector2Int(2, 1));
+            Assert.Equal(1f, c.R);
+            Assert.Equal(128f / 255f, c.G, 5);
+            Assert.Equal(0f, c.B);
+            // SetPixels writes through the same buffer the view sees.
+            var colors = new Color[6];
+            colors[0] = new Color(0f, 1f, 0f, 1f);
+            texture.SetPixels(colors);
+            Assert.Equal(0, texture.GetPixelData()[0]);
+            Assert.Equal(255, texture.GetPixelData()[1]);
+        }
+        finally
+        {
+            texture?.Dispose();
+            Texture.CleanupRuntimeTextures(false);
             Funke.Jobs.ScriptResourceScope.IsPlaying = playing;
             Funke.Jobs.ScriptResourceScope.Resume(false);
             NativeCallbacks.Bindings = saved;

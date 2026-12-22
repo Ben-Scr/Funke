@@ -127,8 +127,8 @@ namespace Funke {
 		wgpu::TextureDescriptor desc{};
 		desc.size = { width, height, 1 };
 		desc.format = k_DepthFormat;
-		// Soft particles sample it.
-		desc.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
+		// Soft particles sample it, @sceneInputs surfaces that write depth copy it.
+		desc.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopySrc;
 		desc.label = "renderer3d-depth";
 		OwnDepthTexture = device.CreateTexture(&desc);
 		OwnDepthView = OwnDepthTexture ? OwnDepthTexture.CreateView() : nullptr;
@@ -264,14 +264,43 @@ namespace Funke {
 		wgpu::TextureView ambientOcclusionView) {
 		if (!ambientOcclusionView) ambientOcclusionView = AoDummyView;
 		const wgpu::TextureView indirectView = IndirectView ? IndirectView : IndirectDummyView;
-		if (FrameBindGroup && FrameBindGroupShadowView.Get() == shadowView.Get()
+		const wgpu::TextureView probeView = ReflectionProbeView ? ReflectionProbeView : ReflectionProbeDummyView;
+		if (FrameBindGroup && FrameBindGroupProbeView.Get() == probeView.Get() && FrameBindGroupShadowView.Get() == shadowView.Get()
 			&& FrameBindGroupLocalView.Get() == localShadowView.Get() && FrameBindGroupAoView.Get() == ambientOcclusionView.Get()
 			&& FrameBindGroupEnvironmentView.Get() == EnvironmentSpecularView.Get()
 			&& FrameBindGroupIndirectView.Get() == indirectView.Get()) return FrameBindGroup;
 		if (!ambientOcclusionView || !indirectView) return nullptr;
-		wgpu::BindGroupEntry entries[12] = {};
+		FrameBindGroup = CreateFrameBindGroup(device, FrameUniformBuffer, shadowView, localShadowView, ambientOcclusionView, indirectView);
+		FrameBindGroupShadowView = FrameBindGroup ? shadowView : nullptr;
+		FrameBindGroupLocalView = FrameBindGroup ? localShadowView : nullptr;
+		FrameBindGroupAoView = FrameBindGroup ? ambientOcclusionView : nullptr;
+		FrameBindGroupEnvironmentView = FrameBindGroup ? EnvironmentSpecularView : nullptr;
+		FrameBindGroupIndirectView = FrameBindGroup ? indirectView : nullptr;
+		FrameBindGroupProbeView = FrameBindGroup ? probeView : nullptr;
+		return FrameBindGroup;
+	}
+
+	wgpu::BindGroup Renderer3D::GpuState::GetCutoutShadowFrameGroup(wgpu::Device device, size_t index) {
+		if (CutoutShadowEnvironmentView.Get() != EnvironmentSpecularView.Get() || CutoutShadowProbeView.Get() != ReflectionProbeView.Get()) {
+			CutoutShadowFrameGroups.fill(nullptr);
+			CutoutShadowEnvironmentView = EnvironmentSpecularView;
+			CutoutShadowProbeView = ReflectionProbeView;
+		}
+		wgpu::BindGroup& group = CutoutShadowFrameGroups[index];
+		if (!group) {
+			constexpr size_t cascades = Lighting3D::k_MaxShadowCascades;
+			const wgpu::Buffer& buffer = index == 0 ? FrameUniformBuffer
+				: index < cascades ? CascadeFrameBuffers[index] : LocalFrameBuffers[index - cascades];
+			if (buffer) group = CreateFrameBindGroup(device, buffer, DummyShadowView, DummyShadowView, AoDummyView, IndirectDummyView);
+		}
+		return group;
+	}
+
+	wgpu::BindGroup Renderer3D::GpuState::CreateFrameBindGroup(wgpu::Device device, const wgpu::Buffer& frameBuffer, const wgpu::TextureView& shadowView,
+		const wgpu::TextureView& localShadowView, const wgpu::TextureView& ambientOcclusionView, const wgpu::TextureView& indirectView) {
+		wgpu::BindGroupEntry entries[14] = {};
 		entries[0].binding = 0;
-		entries[0].buffer = FrameUniformBuffer;
+		entries[0].buffer = frameBuffer;
 		entries[0].size = sizeof(FrameUniforms);
 		entries[1].binding = 1;
 		entries[1].buffer = LightBuffer;
@@ -299,19 +328,18 @@ namespace Funke {
 		entries[10].size = sizeof(EnvironmentUniforms);
 		entries[11].binding = 11;
 		entries[11].textureView = indirectView;
+		entries[12].binding = 12;
+		entries[12].textureView = ReflectionProbeView ? ReflectionProbeView : ReflectionProbeDummyView;
+		entries[13].binding = 13;
+		entries[13].buffer = LightVolumeBuffer;
+		entries[13].size = k_LightVolumeBufferSize;
 
 		wgpu::BindGroupDescriptor desc{};
 		desc.layout = FrameLayout;
-		desc.entryCount = 12;
+		desc.entryCount = 14;
 		desc.entries = entries;
 		desc.label = "renderer3d-frame-bg";
-		FrameBindGroup = device.CreateBindGroup(&desc);
-		FrameBindGroupShadowView = FrameBindGroup ? shadowView : nullptr;
-		FrameBindGroupLocalView = FrameBindGroup ? localShadowView : nullptr;
-		FrameBindGroupAoView = FrameBindGroup ? ambientOcclusionView : nullptr;
-		FrameBindGroupEnvironmentView = FrameBindGroup ? EnvironmentSpecularView : nullptr;
-		FrameBindGroupIndirectView = FrameBindGroup ? indirectView : nullptr;
-		return FrameBindGroup;
+		return device.CreateBindGroup(&desc);
 	}
 
 	// Rebuilds the linear samplers when the texture settings changed; cached material groups still hold the old ones.

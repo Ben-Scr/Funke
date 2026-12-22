@@ -166,6 +166,8 @@ namespace Funke {
 		int m_InputGrantFrames = 0;
 		bool m_KeptAwake = false;
 		Clock::time_point m_LastAwakeFrame{};
+		// The editor slows down while idle; a client that sends commands gets full-rate frames.
+		Clock::time_point m_LastRequest{};
 	};
 
 } // namespace Funke

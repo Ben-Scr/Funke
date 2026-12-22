@@ -68,6 +68,7 @@ static Texture? FromAssetUUID(ulong assetId);
 static Texture? Create(int w, int h, TextureFilter filter = TextureFilter.Point);
 void SetPixel(Vector2Int cell, Color c);  Color GetPixel(Vector2Int cell);
 void SetPixels(Color[] rowMajor);  Color[] GetPixels();  void Apply();   // upload CPU buffer → GPU
+Span<byte> GetPixelData();   // writable RGBA8 CPU buffer (4 bytes/pixel): per-frame data without SetPixels' conversion
 bool SaveToPng(string path);  void Dispose();                            // runtime textures aren't GC'd — Dispose them
 ```
 `TextureFilter`: `Point | Bilinear | Trilinear | Anisotropic | Default`.

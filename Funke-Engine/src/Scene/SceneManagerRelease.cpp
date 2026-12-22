@@ -177,7 +177,8 @@ namespace Funke {
 		return manager->RestoreSuspendedRecoveryState(scene) && teardownSucceeded;
 	}
 
-	bool SceneManager::ActivateSuspendedScene(const std::shared_ptr<Scene>& scene, bool validateBaseline) {
+	bool SceneManager::ActivateSuspendedScene(const std::shared_ptr<Scene>& scene, bool validateBaseline,
+		std::shared_ptr<const Json::Value> knownBaseline) {
 		FUNKE_PROFILE_SCOPE("Scene.Activate");
 		SceneManager* manager = TryGet();
 		if (!manager || !scene || !scene->m_IsLoaded || !scene->m_LifecycleSuspended) return false;
@@ -189,7 +190,7 @@ namespace Funke {
 		ScopeExit loadGuard([manager]() { manager->m_LoadInProgress = false; });
 		const bool transactionBaseline = manager->m_SuspendedRecoveryStates.contains(scene.get());
 		if (!transactionBaseline
-			&& !manager->CaptureSuspendedRecoveryState(scene, validateBaseline)) return false;
+			&& !manager->CaptureSuspendedRecoveryState(scene, validateBaseline, true, std::move(knownBaseline))) return false;
 
 		size_t awakenedSystemCount = 0;
 		try {
@@ -435,7 +436,8 @@ namespace Funke {
 		}
 	}
 
-	bool SceneManager::CaptureSuspendedRecoveryState(const std::shared_ptr<Scene>& scene, bool validate, bool serialize) {
+	bool SceneManager::CaptureSuspendedRecoveryState(const std::shared_ptr<Scene>& scene, bool validate, bool serialize,
+		std::shared_ptr<const Json::Value> knownBaseline) {
 		if (!scene || m_SuspendedRecoveryStates.contains(scene.get())) return false;
 		try {
 			SuspendedRecoveryState recovery;
@@ -445,6 +447,10 @@ namespace Funke {
 			recovery.UiDirty = scene->IsUIDirty();
 			if (!serialize) {
 				recovery.LiveEntities = true;
+				return m_SuspendedRecoveryStates.emplace(scene.get(), std::move(recovery)).second;
+			}
+			if (knownBaseline) {
+				recovery.KnownBaseline = std::move(knownBaseline);
 				return m_SuspendedRecoveryStates.emplace(scene.get(), std::move(recovery)).second;
 			}
 			recovery.SerializedScene = Json::Stringify(SceneSerializer::SerializeScene(*scene), false);
@@ -524,6 +530,7 @@ namespace Funke {
 			Json::Value root;
 			std::string parseError;
 			if (recovery.LiveEntities) restored = true;
+			else if (recovery.KnownBaseline) restored = SceneSerializer::DeserializeScene(*scene, *recovery.KnownBaseline, recovery.Name);
 			else if (!Json::TryParse(recovery.SerializedScene, root, &parseError)) {
 				FNK_CORE_ERROR_TAG("SceneManager", "Could not parse scene recovery snapshot: {}", parseError);
 			}

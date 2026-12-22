@@ -1,4 +1,4 @@
-1 ICON "../Funke-Launcher/icon.ico"
+1 ICON "../Funke-Launcher/LauncherFox.ico"
 
 #define FNK_FILE_DESCRIPTION "Funke UILauncher"
 #define FNK_INTERNAL_NAME "Funke-UILauncher"

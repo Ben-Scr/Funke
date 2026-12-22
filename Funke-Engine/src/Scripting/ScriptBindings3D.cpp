@@ -322,6 +322,14 @@ namespace Funke {
 		void Funke_DirectionalLight_SetCastShadows(uint64_t id, int castShadows) {
 			if (auto* c = Resolve<DirectionalLightComponent>(id)) c->CastShadows = castShadows != 0;
 		}
+		float Funke_DirectionalLight_GetAngularSize(uint64_t id) {
+			const auto* c = Resolve<DirectionalLightComponent>(id);
+			return c ? c->AngularSize : 0.0f;
+		}
+		void Funke_DirectionalLight_SetAngularSize(uint64_t id, float degrees) {
+			auto* c = Resolve<DirectionalLightComponent>(id);
+			if (c && std::isfinite(degrees)) c->AngularSize = std::clamp(degrees, 0.0f, 20.0f);
+		}
 
 		// ── MeshRenderer material / shadows ─────────────────────────────
 

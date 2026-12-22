@@ -234,10 +234,18 @@ namespace Funke {
 		const ShaderDescription& description = program.Description;
 		wgpu::BindGroupLayout customLayout = CustomBindings.GetLayout(description);
 		if (!customLayout || !CustomShadowFrameLayout) return nullptr;
-		wgpu::PipelineLayout& layout = CustomShadowPipelineLayouts[description.GetLayoutKey()];
-		if (!layout) {
-			const wgpu::BindGroupLayout layouts[2] = { CustomShadowFrameLayout, customLayout };
-			layout = CreatePipelineLayout(WebGPUBackend::GetDevice(), layouts, 2, "renderer3d-custom-shadow-layout");
+		wgpu::PipelineLayout layout;
+		if (description.CutsOut) {
+			// fn surface may read anything the color pass offers.
+			layout = GetCustomColorPipelineLayout(description, customLayout);
+		}
+		else {
+			wgpu::PipelineLayout& cached = CustomShadowPipelineLayouts[description.GetLayoutKey()];
+			if (!cached) {
+				const wgpu::BindGroupLayout layouts[2] = { CustomShadowFrameLayout, customLayout };
+				cached = CreatePipelineLayout(WebGPUBackend::GetDevice(), layouts, 2, "renderer3d-custom-shadow-layout");
+			}
+			layout = cached;
 		}
 
 		wgpu::VertexAttribute vertexAttributes[3] = {};
@@ -269,7 +277,7 @@ namespace Funke {
 		desc.label = "renderer3d-custom-shadow-pipeline";
 		desc.layout = layout;
 		desc.vertex.module = program.Module;
-		desc.vertex.entryPoint = "vs_shadow";
+		desc.vertex.entryPoint = description.CutsOut ? "vs_shadow_cutout" : "vs_shadow";
 		desc.vertex.bufferCount = 2;
 		desc.vertex.buffers = buffers;
 		desc.primitive.topology = wgpu::PrimitiveTopology::TriangleList;
@@ -277,6 +285,10 @@ namespace Funke {
 		desc.depthStencil = &depth;
 		desc.multisample.count = 1;
 		desc.multisample.mask = 0xFFFFFFFF;
+		wgpu::FragmentState fragment{};
+		fragment.module = program.Module;
+		fragment.entryPoint = "fs_shadow_cutout";
+		if (description.CutsOut) desc.fragment = &fragment;
 
 		wgpu::RenderPipeline pipeline = layout ? CustomShaderGpu::CreatePipeline(desc, program) : nullptr; if (layout) ++g_PipelineCreations;
 		CustomShadowPipelines.emplace(program.Id, pipeline);
@@ -337,7 +349,7 @@ namespace Funke {
 				if (custom.Pipeline && custom.Group) break;
 				custom.Program = custom.Program->IsFallback ? nullptr : CustomShaderGpu::GetFallback(ShaderTarget::Mesh3D);
 			}
-			if (custom.Program && custom.Pipeline && custom.Group && custom.Program->Description.HasVertexFunction) {
+			if (custom.Program && custom.Pipeline && custom.Group && custom.Program->Description.HasOwnShadowPass()) {
 				custom.ShadowPipeline = GetCustomShadowPipeline(*custom.Program);
 			}
 		}

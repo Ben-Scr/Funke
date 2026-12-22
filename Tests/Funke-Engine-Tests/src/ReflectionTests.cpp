@@ -5,6 +5,8 @@
 #include "Components/Graphics/DirectionalLightComponent.hpp"
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Components/Graphics/PlanarReflectionComponent.hpp"
+#include "Components/Graphics/ReflectionProbeComponent.hpp"
+#include "Components/Graphics/LightProbeVolumeComponent.hpp"
 #include "Core/Application.hpp"
 #include "Core/GraphicsSettings.hpp"
 #include "Core/UUID.hpp"
@@ -312,4 +314,470 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(application.FloorSsr.x > application.FloorOff.x + 20);
 	CHECK(application.FloorSsr.x > application.FloorSsr.z);
 	CHECK(application.SsrOpenDifference <= 2);
+}
+
+TEST_CASE("Reflection Probe round-trips through the component registry without its capture request") {
+	auto scene = Scene::CreateDetachedScene("ReflectionProbe");
+	Entity entity = scene->CreateEmptyEntity();
+	entity.AddComponent<Transform3DComponent>();
+	auto& probe = entity.AddComponent<ReflectionProbeComponent>();
+	probe.BoxSize = { 12.0f, 4.0f, 8.0f };
+	probe.BoxOffset = { 1.0f, 2.0f, -3.0f };
+	probe.BlendDistance = 0.5f;
+	probe.Intensity = 0.75f;
+	probe.Priority = -3;
+	probe.RefreshInterval = 2.0f;
+	probe.BoxProjection = false;
+	probe.LayerMask = 0x9;
+	probe.CaptureRequest = 7;
+	const auto value = SceneSerializer::SerializeComponent(*scene, entity.GetHandle(), "ReflectionProbe");
+	probe = {};
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, entity.GetHandle(), "ReflectionProbe", value));
+	CHECK((probe.BoxSize == glm::vec3(12.0f, 4.0f, 8.0f)));
+	CHECK((probe.BoxOffset == glm::vec3(1.0f, 2.0f, -3.0f)));
+	CHECK(probe.BlendDistance == doctest::Approx(0.5f));
+	CHECK(probe.Intensity == doctest::Approx(0.75f));
+	CHECK(probe.Priority == -3);
+	CHECK(probe.RefreshInterval == doctest::Approx(2.0f));
+	CHECK_FALSE(probe.BoxProjection);
+	CHECK(probe.LayerMask == 0x9u);
+	CHECK(probe.CaptureRequest == 0u);
+	REQUIRE(SceneSerializer::ResetComponent(*scene, entity.GetHandle(), "ReflectionProbe"));
+	CHECK((probe.BoxSize == ReflectionProbeComponent{}.BoxSize));
+	CHECK(probe.BoxProjection);
+}
+
+namespace {
+	// A mirror cube in a closed room with one magenta block on the wall behind the camera, seen along all six axes.
+	class ProbeApplication final : public Application {
+	public:
+		uint64_t Wall = 0, Marker = 0, Mirror = 0;
+		bool AdapterValid = false, Completed = false;
+		std::array<glm::ivec3, 6> Seen{}, Opposite{};
+		glm::ivec3 Without{ 0 }, SsrAndProbe{ 0 }, AfterRequest{ 255 }, BeforeRequest{ 0 }, OffsetSeen{ 0 }, OffsetOpposite{ 255 };
+		int TurnedDifference = 255, OutsideDifference = 255;
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke reflection probes", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		std::unique_ptr<Renderer3D> Renderer;
+		std::unique_ptr<Framebuffer> Target;
+		std::shared_ptr<Scene> Kept;
+		int Frame = 0;
+		static constexpr int k_Size = 160;
+		// Off the origin, so the camera-relative box matrices are exercised.
+		const glm::vec3 Center{ 103.0f, 21.0f, -37.0f };
+
+		static glm::vec3 Turn(int face, const glm::vec3& v) {
+			switch (face) {
+				case 0: return { v.z, v.y, -v.x };
+				case 1: return { -v.z, v.y, v.x };
+				case 2: return { v.x, v.z, -v.y };
+				case 3: return { v.x, -v.z, v.y };
+				case 4: return v;
+				default: return { -v.x, v.y, -v.z };
+			}
+		}
+		Camera3DView View(int face) const {
+			Camera3DView view;
+			view.Position = Center + Turn(face, { 0, 0, 4.5f });
+			view.View = glm::lookAtRH(view.Position, Center, Turn(face, { 0, 1, 0 }));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(55.0f), 1.0f, 0.1f, 100.0f);
+			return view;
+		}
+		std::shared_ptr<Scene> Build(int face, int probe) {
+			std::shared_ptr<Scene> scene = Scene::CreateDetachedScene("Probes");
+			auto add = [&](const glm::vec3& position, const glm::vec3& scale, uint64_t material) {
+				Entity entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				const glm::vec3 world = Center + position;
+				transform.Position = { world.x, world.y, world.z };
+				transform.Scale = { scale.x, scale.y, scale.z };
+				auto& renderer = entity.AddComponent<MeshRendererComponent>();
+				renderer.Mesh = PrimitiveMeshType::Cube;
+				renderer.Material = material;
+			};
+			for (int axis = 0; axis < 3; ++axis) {
+				for (float side : { -5.5f, 5.5f }) {
+					glm::vec3 position(0.0f), scale(12.0f);
+					position[axis] = side;
+					scale[axis] = 1.0f;
+					add(position, scale, Wall);
+				}
+			}
+			add(glm::vec3(0.0f), glm::vec3(3.0f), Mirror);
+			add(Turn(face, { 2.0f, 1.0f, 5.0f }), glm::vec3(0.8f), Marker);
+			if (probe > 0) {
+				Entity entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				const glm::vec3 position = Center + (probe == 3 ? glm::vec3(400.0f, 0.0f, 0.0f) : glm::vec3(0.0f));
+				transform.Position = { position.x, position.y, position.z };
+				if (probe == 2) transform.Rotation = { 0.0f, 90.0f, 0.0f };
+				auto& settings = entity.AddComponent<ReflectionProbeComponent>();
+				if (probe == 4) {
+					// Captured from beside the mirror, the box still being the room.
+					settings.BoxOffset = { 1.0f, 1.0f, -2.5f };
+					transform.Position = { position.x - 1.0f, position.y - 1.0f, position.z + 2.5f };
+				}
+			}
+			return scene;
+		}
+		bool Render(Scene& scene, const Camera3DView& view, std::vector<uint8_t>& pixels,
+			ScreenSpaceReflectionsQualityLevel ssr = ScreenSpaceReflectionsQualityLevel::Off) {
+			GraphicsSettings settings;
+			settings.ToneMapping = ToneMappingMode::None;
+			settings.ScreenSpaceReflections = ssr;
+			Renderer->SetGraphicsSettings(settings);
+			RenderApi::BindFramebuffer(*Target);
+			RenderApi::SetViewport(0, 0, k_Size, k_Size);
+			RenderApi::SetClearColor(Color(0, 0, 0, 1));
+			RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+			Renderer->ResetViewFrame(true);
+			Renderer->RenderScene(scene, view);
+			const bool read = Target->ReadPixelsRGBA8(pixels);
+			RenderApi::BindDefaultFramebuffer();
+			return read;
+		}
+		// The mirrored image of a point on the wall behind the camera; the mirror's face is 1.5 from the centre.
+		glm::ivec3 Image(const std::vector<uint8_t>& pixels, int face, float x, float y) const {
+			const glm::vec4 clip = Clip(View(face), Center + Turn(face, { x, y, 3.0f - 4.6f }));
+			const glm::ivec2 p(static_cast<int>((clip.x / clip.w * 0.5f + 0.5f) * k_Size), static_cast<int>((0.5f - clip.y / clip.w * 0.5f) * k_Size));
+			const uint8_t* t = &pixels[(static_cast<size_t>(p.y) * k_Size + p.x) * 4];
+			return { t[0], t[1], t[2] };
+		}
+
+		void Finish() {
+			Kept.reset();
+			if (Renderer) Renderer->Shutdown();
+			Renderer.reset();
+			Target.reset();
+			Application::Quit();
+		}
+
+		void Update() override {
+			std::vector<uint8_t> a, b;
+			if (Frame++ == 0) {
+				AdapterValid = GpuTestEvidence::Adapter("reflection-probes");
+				Renderer = std::make_unique<Renderer3D>();
+				Target = std::make_unique<Framebuffer>(k_Size, k_Size);
+				if (!AdapterValid || !Renderer->Initialize() || !Target->IsValid()) return Finish();
+				for (int face = 0; face < 6; ++face) {
+					auto scene = Build(face, 1);
+					if (!Render(*scene, View(face), a)) return Finish();
+					Seen[face] = Image(a, face, 2.0f, 1.0f);
+					Opposite[face] = Image(a, face, -2.0f, 1.0f);
+				}
+				auto plain = Build(4, 0), centred = Build(4, 1), turned = Build(4, 2), outside = Build(4, 3), offset = Build(4, 4);
+				if (!Render(*plain, View(4), a) || !Render(*outside, View(4), b)) return Finish();
+				Without = Image(a, 4, 2.0f, 1.0f);
+				OutsideDifference = MaxDifference(a, b);
+				if (!Render(*centred, View(4), a) || !Render(*turned, View(4), b)) return Finish();
+				TurnedDifference = MaxDifference(a, b);
+				if (!Render(*offset, View(4), b)) return Finish();
+				OffsetSeen = Image(b, 4, 2.0f, 1.0f);
+				OffsetOpposite = Image(b, 4, -2.0f, 1.0f);
+				if (!Render(*centred, View(4), a, ScreenSpaceReflectionsQualityLevel::High)) return Finish();
+				SsrAndProbe = Image(a, 4, 2.0f, 1.0f);
+				// Hide the marker: the image stays until a capture is asked for.
+				Kept = centred;
+				auto& registry = Kept->GetRegistry();
+				for (EntityHandle entity : registry.view<MeshRendererComponent>()) {
+					if (registry.get<MeshRendererComponent>(entity).Material == Marker) registry.get<MeshRendererComponent>(entity).Material = Wall;
+				}
+				if (!Render(*Kept, View(4), a)) return Finish();
+				BeforeRequest = Image(a, 4, 2.0f, 1.0f);
+				for (EntityHandle entity : registry.view<ReflectionProbeComponent>()) ++registry.get<ReflectionProbeComponent>(entity).CaptureRequest;
+				return;
+			}
+			if (!Render(*Kept, View(4), a)) return Finish();
+			if (Frame < 10) return;
+			AfterRequest = Image(a, 4, 2.0f, 1.0f);
+			Completed = true;
+			Finish();
+		}
+	};
+}
+
+TEST_CASE("GPU reflection probe shows what is behind the camera in a mirror, in place on all six faces"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	ReflectionTempDirectory files("FunkeProbes_");
+	ProbeApplication application;
+	application.Wall = RegisterMaterial(files, "wall", "", R"WGSL(// @target Mesh3D
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out = defaultSurface(in);
+ out.baseColor = vec3<f32>(0.0);
+ out.emissive = vec3<f32>(0.0, 0.3, 0.0);
+ out.unlit = true;
+ return out;
+}
+)WGSL");
+	application.Marker = RegisterMaterial(files, "marker", "", R"WGSL(// @target Mesh3D
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out = defaultSurface(in);
+ out.baseColor = vec3<f32>(0.0);
+ out.emissive = vec3<f32>(1.0, 0.0, 1.0);
+ out.unlit = true;
+ return out;
+}
+)WGSL");
+	application.Mirror = RegisterMaterial(files, "mirror", R"({"baseColor":{"r":1,"g":1,"b":1,"a":1},"metallic":1,"roughness":0.05})");
+	char name[] = "Funke-Probes-Test";
+	CHECK(RunReflectionApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	auto text = [](const glm::ivec3& c) { return std::to_string(c.x) + "," + std::to_string(c.y) + "," + std::to_string(c.z); };
+	for (int face = 0; face < 6; ++face) {
+		CAPTURE(face);
+		CAPTURE(text(application.Seen[face]));
+		CAPTURE(text(application.Opposite[face]));
+		CHECK(application.Seen[face].x > 180);
+		CHECK(application.Seen[face].y < 90);
+		CHECK(application.Opposite[face].x < 90);
+		CHECK(application.Opposite[face].y > 100);
+	}
+	CAPTURE(text(application.Without));
+	CHECK(application.Without.x < 130);
+	CHECK(application.OutsideDifference == 0);
+	CHECK(application.TurnedDifference <= 2);
+	CAPTURE(text(application.OffsetSeen));
+	CHECK(application.OffsetSeen.x > 180);
+	CHECK(application.OffsetOpposite.x < 90);
+	CHECK(application.SsrAndProbe.x > 180);
+	CHECK(application.BeforeRequest.x > 180);
+	CAPTURE(text(application.AfterRequest));
+	CHECK(application.AfterRequest.x < 90);
+}
+
+TEST_CASE("Light Probe Volume round-trips through the component registry without its capture request") {
+	auto scene = Scene::CreateDetachedScene("LightProbeVolume");
+	Entity entity = scene->CreateEmptyEntity();
+	entity.AddComponent<Transform3DComponent>();
+	auto& volume = entity.AddComponent<LightProbeVolumeComponent>();
+	volume.BoxSize = { 12.0f, 4.0f, 8.0f };
+	volume.ProbeSpacing = 1.5f;
+	volume.BlendDistance = 0.5f;
+	volume.Intensity = 0.75f;
+	volume.CaptureDistance = 80.0f;
+	volume.RefreshInterval = 2.0f;
+	volume.ProbesPerFrame = 7;
+	volume.Priority = -3;
+	volume.LayerMask = 0x9;
+	volume.CaptureRequest = 7;
+	const auto value = SceneSerializer::SerializeComponent(*scene, entity.GetHandle(), "LightProbeVolume");
+	volume = {};
+	REQUIRE(SceneSerializer::DeserializeComponent(*scene, entity.GetHandle(), "LightProbeVolume", value));
+	CHECK((volume.BoxSize == glm::vec3(12.0f, 4.0f, 8.0f)));
+	CHECK(volume.ProbeSpacing == doctest::Approx(1.5f));
+	CHECK(volume.BlendDistance == doctest::Approx(0.5f));
+	CHECK(volume.Intensity == doctest::Approx(0.75f));
+	CHECK(volume.CaptureDistance == doctest::Approx(80.0f));
+	CHECK(volume.RefreshInterval == doctest::Approx(2.0f));
+	CHECK(volume.ProbesPerFrame == 7);
+	CHECK(volume.Priority == -3);
+	CHECK(volume.LayerMask == 0x9u);
+	CHECK(volume.CaptureRequest == 0u);
+	REQUIRE(SceneSerializer::ResetComponent(*scene, entity.GetHandle(), "LightProbeVolume"));
+	CHECK((volume.BoxSize == LightProbeVolumeComponent{}.BoxSize));
+}
+
+namespace {
+	// A white floor under a gradient sky: a vault open to one side, a closed cell with a thin wall beside a glowing
+	// block, and open ground. The camera sits below the roofs, one view per spot.
+	class LightVolumeApplication final : public Application {
+	public:
+		uint64_t White = 0, WhiteCustom = 0, Glow = 0;
+		bool AdapterValid = false, Completed = false;
+		glm::ivec3 Open{ 0 }, Vault{ 0 }, Cell{ 0 }, Beside{ 0 }, VaultWithout{ 0 }, OpenWithout{ 0 }, BesideCustom{ 0 }, VaultCustom{ 0 };
+		glm::ivec3 GlowOff{ 255 };
+		int OutsideDifference = 255;
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke light probe volumes", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		std::unique_ptr<Renderer3D> Renderer;
+		std::unique_ptr<Framebuffer> Target;
+		std::shared_ptr<Scene> Standard, Custom, Plain, Far;
+		int Frame = 0;
+		static constexpr int k_Size = 96;
+		const glm::vec3 Origin{ 203.0f, 11.0f, -57.0f };
+
+		std::shared_ptr<Scene> Build(uint64_t material, float volumeAt) {
+			std::shared_ptr<Scene> scene = Scene::CreateDetachedScene("LightVolumes");
+			auto place = [&](const glm::vec3& position) {
+				Entity entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				const glm::vec3 world = Origin + position;
+				transform.Position = { world.x, world.y, world.z };
+				return entity;
+			};
+			auto add = [&](const glm::vec3& position, const glm::vec3& scale, uint64_t used) {
+				Entity entity = place(position);
+				entity.GetComponent<Transform3DComponent>().Scale = { scale.x, scale.y, scale.z };
+				auto& renderer = entity.AddComponent<MeshRendererComponent>();
+				renderer.Mesh = PrimitiveMeshType::Cube;
+				renderer.Material = used;
+			};
+			// No sun: only sky and glow.
+			auto& sun = place({ 0, 20, 0 }).AddComponent<DirectionalLightComponent>();
+			sun.Intensity = 0.0f;
+			sun.Ambient = Color(0, 0, 0, 1);
+			add({ 0, -0.5f, 0 }, { 40, 1, 24 }, material);
+			// Vault: roof and three walls around x = -10, open towards +z.
+			add({ -10, 4.2f, 0 }, { 8, 0.4f, 8 }, material);
+			add({ -13.8f, 2, 0 }, { 0.4f, 4, 8 }, material);
+			add({ -6.2f, 2, 0 }, { 0.4f, 4, 8 }, material);
+			add({ -10, 2, -3.8f }, { 8, 4, 0.4f }, material);
+			// Cell around x = 8, closed; the glowing block stands right behind its thin wall.
+			add({ 8, 4.1f, 0 }, { 6, 0.2f, 6 }, material);
+			add({ 5.05f, 2, 0 }, { 0.1f, 4, 6 }, material);
+			add({ 10.95f, 2, 0 }, { 0.1f, 4, 6 }, material);
+			add({ 8, 2, -2.95f }, { 6, 4, 0.1f }, material);
+			add({ 8, 2, 2.95f }, { 6, 4, 0.1f }, material);
+			add({ 13.5f, 2, 0 }, { 1, 4, 6 }, Glow);
+			if (volumeAt < 1000.0f) {
+				auto& volume = place({ volumeAt, 3, 0 }).AddComponent<LightProbeVolumeComponent>();
+				volume.BoxSize = { 34, 6.5f, 16 };
+				volume.ProbeSpacing = 1.5f;
+			}
+			return scene;
+		}
+		// Looks down at the floor from inside; the glowing block is never in view.
+		glm::ivec3 Render(Scene& scene, float x, float z, std::vector<uint8_t>& pixels) {
+			Camera3DView view;
+			view.Position = Origin + glm::vec3(x, 2.5f, z);
+			view.View = glm::lookAtRH(view.Position, Origin + glm::vec3(x, 0.0f, z), glm::vec3(0, 0, -1));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(20.0f), 1.0f, 0.1f, 100.0f);
+			view.Environment.Background = CameraBackground::Skybox;
+			view.Environment.SkyTop = view.Environment.SkyHorizon = view.Environment.SkyGround = Color(0.7f, 0.7f, 0.7f, 1);
+			view.Environment.SkyAmbient = 1.0f;
+			RenderApi::BindFramebuffer(*Target);
+			RenderApi::SetViewport(0, 0, k_Size, k_Size);
+			RenderApi::SetClearColor(Color(0, 0, 0, 1));
+			RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+			Renderer->ResetViewFrame(true);
+			Renderer->RenderScene(scene, view);
+			if (!Target->ReadPixelsRGBA8(pixels)) return glm::ivec3(-1);
+			RenderApi::BindDefaultFramebuffer();
+			const uint8_t* t = &pixels[(static_cast<size_t>(k_Size / 2) * k_Size + k_Size / 2) * 4];
+			return { t[0], t[1], t[2] };
+		}
+
+		void Finish() {
+			Standard.reset(); Custom.reset(); Plain.reset(); Far.reset();
+			if (Renderer) Renderer->Shutdown();
+			Renderer.reset();
+			Target.reset();
+			Application::Quit();
+		}
+
+		void Update() override {
+			std::vector<uint8_t> a, b;
+			if (Frame++ == 0) {
+				AdapterValid = GpuTestEvidence::Adapter("light-probe-volumes");
+				Renderer = std::make_unique<Renderer3D>();
+				Target = std::make_unique<Framebuffer>(k_Size, k_Size);
+				if (!AdapterValid || !Renderer->Initialize() || !Target->IsValid()) return Finish();
+				GraphicsSettings settings;
+				settings.ToneMapping = ToneMappingMode::None;
+				Renderer->SetGraphicsSettings(settings);
+				Standard = Build(White, 0.0f);
+				Custom = Build(WhiteCustom, 0.0f);
+				Plain = Build(White, 1000.0f);
+				Far = Build(White, 500.0f);
+				for (auto& scene : { Standard, Custom }) {
+					for (EntityHandle entity : scene->GetRegistry().view<LightProbeVolumeComponent>()) {
+						auto& volume = scene->GetRegistry().get<LightProbeVolumeComponent>(entity);
+						volume.ProbesPerFrame = 32;
+						volume.RefreshInterval = 0.001f;
+					}
+				}
+			}
+			// First every probe once, then the other bounces a batch per frame and scene.
+			std::vector<uint8_t> unused;
+			Render(*Standard, 0, 0, unused);
+			if (Frame == 320) {
+				Open = Render(*Standard, 0, 6, a);
+				Vault = Render(*Standard, -10, -2, a);
+				Cell = Render(*Standard, 9.5f, 0, a);
+				Beside = Render(*Standard, 12.2f, 0, a);
+				VaultWithout = Render(*Plain, -10, -2, a);
+				OpenWithout = Render(*Plain, 0, 6, b);
+				Render(*Far, -10, -2, b);
+				Render(*Plain, -10, -2, a);
+				OutsideDifference = MaxDifference(a, b);
+				Standard = Custom;
+			}
+			if (Frame < 640) return;
+			BesideCustom = Render(*Custom, 12.2f, 0, a);
+			VaultCustom = Render(*Custom, -10, -2, a);
+			Completed = true;
+			Finish();
+		}
+	};
+}
+
+TEST_CASE("GPU light probe volume darkens a vault, keeps bounced light out of view and stops at a thin wall"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	ReflectionTempDirectory files("FunkeLightVolumes_");
+	LightVolumeApplication application;
+	application.White = RegisterMaterial(files, "white", R"({"baseColor":{"r":0.8,"g":0.8,"b":0.8,"a":1},"metallic":0,"roughness":1})");
+	application.WhiteCustom = RegisterMaterial(files, "whitecustom", "", R"WGSL(// @target Mesh3D
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out = defaultSurface(in);
+ out.baseColor = vec3<f32>(0.8);
+ out.metallic = 0.0;
+ out.roughness = 1.0;
+ return out;
+}
+)WGSL");
+	application.Glow = RegisterMaterial(files, "glow", "", R"WGSL(// @target Mesh3D
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ var out = defaultSurface(in);
+ out.baseColor = vec3<f32>(0.0);
+ out.emissive = vec3<f32>(4.0, 0.0, 0.0);
+ out.unlit = true;
+ return out;
+}
+)WGSL");
+	char name[] = "Funke-LightVolumes-Test";
+	CHECK(RunReflectionApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	auto text = [](const glm::ivec3& c) { return std::to_string(c.x) + "," + std::to_string(c.y) + "," + std::to_string(c.z); };
+	CAPTURE(text(application.Open));
+	CAPTURE(text(application.OpenWithout));
+	CAPTURE(text(application.Vault));
+	CAPTURE(text(application.VaultWithout));
+	CAPTURE(text(application.Cell));
+	CAPTURE(text(application.Beside));
+	CAPTURE(text(application.BesideCustom));
+	CAPTURE(text(application.VaultCustom));
+	// Without a volume the sky shines through the roof.
+	CHECK(std::abs(application.VaultWithout.y - application.OpenWithout.y) <= 1);
+	CHECK(application.Vault.y < application.Open.y * 3 / 4);
+	CHECK(application.Vault.y > 10);
+	CHECK(std::abs(application.Open.y - application.OpenWithout.y) < 25);
+	// The glowing block stands outside the image.
+	CHECK(application.Beside.x > application.Beside.y + 40);
+	CHECK(application.Cell.x < 25);
+	CHECK(application.Cell.y < 25);
+	CHECK(application.OutsideDifference == 0);
+	CHECK(std::abs(application.BesideCustom.x - application.Beside.x) <= 3);
+	CHECK(std::abs(application.VaultCustom.y - application.Vault.y) <= 3);
 }

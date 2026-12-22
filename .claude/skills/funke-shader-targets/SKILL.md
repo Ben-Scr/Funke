@@ -55,7 +55,7 @@ struct VertexData {
 - With the project's Indirect Light on, lit surfaces already get `albedo * in.indirectDiffuse` from the template (like the standard material). Use it yourself only for `unlit`/self-lit looks, e.g. `out.emissive += srgbToLinear(out.baseColor) * in.indirectDiffuse`; blended shaders read 0.
 - With the camera's `environmentLighting` on, `fnk_shade` lights from the prefiltered environment like the standard material. Hand-lit shaders call `sampleEnvironment(direction, roughness) -> vec3<f32>` (linear radiance from a world direction, GGX-blurred, 0 = mirror) and `environmentIrradiance(normal) -> vec3<f32>` (diffuse = albedo × this). Both are linear and untonemapped (put them in `emissive`), safe in branches and `fn vertex`, and return the camera's sky gradient when environment lighting is off. They are reserved names.
 - `@blend Alpha` or `Additive` moves the mesh to the transparent pass (after opaque, sorted back to front) and ignores the built-in transparency modes.
-- The shadow pass runs `fn vertex` too, so shadows follow vertex movement. Declare `@displacement` (`funke-shader-authoring`).
+- The shadow pass runs `fn vertex` too, so shadows follow vertex movement. `discard` in `fn surface` also cuts the hole out of the shadow and the ambient occlusion (zero alpha does not). Declare `@displacement` (`funke-shader-authoring`).
 - With MSAA 4x, `uv` can run slightly past a triangle's edge. A shader that picks an atlas tile with `floor(uv * n)` then shows dotted seams; keep each face's UVs a few texels inside its tile.
 - Reserved bindings: 2 textures, 1 sampler.
 
@@ -68,7 +68,7 @@ For water, glass, ice: add `// @sceneInputs` to a Mesh3D shader with `@blend Alp
 - `sceneWorldPosition(uv, depth) -> vec3<f32>`: world position seen there; `in.worldPosition.y - ground.y` is the water depth in front of the ground.
 - `hasSceneInputs() -> bool`: false when nothing could be captured; then colour is black and depth 1.
 
-Such surfaces draw after all other meshes, far to near, never write depth, and do not see each other. Capturing needs an offscreen camera target (MSAA 4x, any post-processing, render scale < 1, editor views); a camera drawing straight into the window gets `hasSceneInputs() == false`, so keep a fallback look.
+Such surfaces draw after all other meshes, far to near, write no depth unless the header has `// @depthWrite true` (use it for water that can overlap itself, and `discard` its transparent fragments), and do not see each other. Capturing needs an offscreen camera target (MSAA 4x, any post-processing, render scale < 1, editor views); a camera drawing straight into the window gets `hasSceneInputs() == false`, so keep a fallback look.
 
 ### Planar reflection: `// @reflection`
 

@@ -189,6 +189,36 @@ namespace Funke {
 		});
 	}
 
+	bool RenderSettings::GetHdrSceneColor() {
+		return Get().HdrSceneColor;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetHdrSceneColor(bool enabled) {
+		return ModifyRequestedSettings([enabled](GraphicsSettings& settings) {
+			settings.HdrSceneColor = enabled;
+		});
+	}
+
+	SoftShadowsQualityLevel RenderSettings::GetSoftShadows() {
+		return Get().SoftShadows;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetSoftShadows(SoftShadowsQualityLevel quality) {
+		return ModifyRequestedSettings([quality](GraphicsSettings& settings) {
+			settings.SoftShadows = quality;
+		});
+	}
+
+	VolumetricFogQualityLevel RenderSettings::GetVolumetricFog() {
+		return Get().VolumetricFog;
+	}
+
+	GraphicsApplyStatus RenderSettings::SetVolumetricFog(VolumetricFogQualityLevel quality) {
+		return ModifyRequestedSettings([quality](GraphicsSettings& settings) {
+			settings.VolumetricFog = quality;
+		});
+	}
+
 	IndirectDiffuseQualityLevel RenderSettings::GetIndirectDiffuse() {
 		return Get().IndirectDiffuse;
 	}

@@ -9,6 +9,8 @@ scripts/ci/platform_export_smoke.py on them:
                                               the same process, Back -> Application.Quit with a non-crash exit
                                               reason, relaunch that loads the PlayerPrefs value and file the first
                                               run saved
+  physics-on, physics-off                     must pass (PM-24): the C# physics calls of the web lane's probe with
+                                              Funke.Physics2D/3D, and as documented no-ops in an APK without them
   wrong-pixel, missing-marker, script-exception   must fail
 
 --build-evidence (QAL-023) stages the "ok" export's build request instead of building it through funke, runs the
@@ -43,6 +45,7 @@ FIXTURE = REPO / "Tests" / "AndroidSmoke"
 SMOKE = REPO / "scripts" / "ci" / "platform_export_smoke.py"
 EVIDENCE = REPO / "scripts" / "ci" / "build_export_evidence.py"
 STAGE_ENV = "FUNKE_PLATFORM_STAGE_REQUEST"
+PHYSICS_PROBE = REPO / "Tests" / "WebSmoke" / "Variants" / "Physics" / "PhysicsProbe.cs"
 THROWER = REPO / "Tests" / "WebSmoke" / "Variants" / "ScriptException" / "Thrower.cs"
 PACKAGE = "com.funkesmoke.androidsmoke"
 
@@ -59,6 +62,10 @@ LIFECYCLE = ["--tap", "0.5,0.25", "--expect-after-tap", "ANDROIDSMOKE touch phas
              "--expect-after-resume", "ANDROIDSMOKE resumed run=1 updates=30",
              "--expect-on-exit", "ANDROIDSMOKE back pressed", "--expect-on-exit", "ANDROIDSMOKE quit run=1",
              "--expect-after-relaunch", "ANDROIDSMOKE ready run=2 save=ok frames=30 texture=8x8 audio=playing"]
+
+# One contract for both platforms.
+sys.path.insert(0, str(REPO / "scripts" / "ci"))
+from web_smoke_lane import PHYSICS_OFF, PHYSICS_OFF_ERRORS, PHYSICS_ON  # noqa: E402
 
 
 class LaneError(RuntimeError):
@@ -159,6 +166,17 @@ class Lane:
             raise LaneError(f"funke {arguments[0]} failed ({result.returncode}):\n{tail}")
         return result
 
+    def edit_scene(self, project: Path, old: str, new: str) -> None:
+        scene = project / "Assets" / "Scenes" / "SampleScene.scene"
+        text = scene.read_text(encoding="utf-8")
+        if text.count(old) != 1:
+            raise LaneError(f"SampleScene.scene no longer holds exactly one {old.strip()!r}")
+        write(scene, text.replace(old, new))
+
+    def scene_add_script(self, project: Path, script: str) -> None:
+        probe = '{ "className": "AndroidProbe", "type": "Managed" }'
+        self.edit_scene(project, probe + " ]", probe + ', { "className": "%s", "type": "Managed" } ]' % script)
+
     def project(self, variant: str) -> Path:
         parent = self.work / "projects" / variant
         parent.mkdir(parents=True)
@@ -171,13 +189,16 @@ class Lane:
         write(project / "project.json", json.dumps(data, indent=2) + "\n")
         if variant == "exception":
             shutil.copy2(THROWER, project / "Assets" / "Scripts")
-            scene = project / "Assets" / "Scenes" / "SampleScene.scene"
-            text = scene.read_text(encoding="utf-8")
-            old = '{ "className": "AndroidProbe", "type": "Managed" } ]'
-            if old not in text:
-                raise LaneError("SampleScene.scene no longer attaches AndroidProbe")
-            write(scene, text.replace(old, '{ "className": "AndroidProbe", "type": "Managed" }, '
-                                           '{ "className": "Thrower", "type": "Managed" } ]'))
+            self.scene_add_script(project, "Thrower")
+        elif variant.startswith("physics-"):
+            shutil.copy2(PHYSICS_PROBE, project / "Assets" / "Scripts")
+            self.scene_add_script(project, "PhysicsProbe")
+            if variant == "physics-on":
+                for module in ("Funke.Physics2D", "Funke.Physics3D"):
+                    self.funke_cmd("package", "add", module, "--project", str(project))
+                # Tells the probe to build its 3D floor; the physics-off project has no Funke.3D.
+                self.edit_scene(project, '  "entities": [\n', '  "entities": [\n    { "name": "Physics3DWanted", '
+                                '"Transform2D": { "posX": 60, "posY": 60, "rotation": 0, "scaleX": 1, "scaleY": 1 } },\n')
         return project
 
     def export(self, variant: str) -> Path:
@@ -260,6 +281,12 @@ class Lane:
                                + device + ["--apk", str(apks["ok"])]),
             "script-exception": (1, ["--timeout", "40"] + READY + PIXELS + device + ["--apk", str(apks["exception"])]),
         }
+        for name, lines, errors in (("physics-on", PHYSICS_ON, []), ("physics-off", PHYSICS_OFF, PHYSICS_OFF_ERRORS)):
+            if name not in apks:
+                continue
+            cases[name] = (0, ["--timeout", "90"] + READY + [a for line in lines for a in ("--expect-log", line)]
+                           + [a for text in errors for a in ("--allow-error", text)] + PIXELS + device
+                           + ["--apk", str(apks[name])])
         if bound:
             artifact, receipt, _ = bound
             commit = self.args.expected_commit
@@ -308,15 +335,18 @@ class Lane:
         if state.stdout.strip() != "device":
             raise LaneError(f"Device {self.args.serial} is not online and authorized: {state.stdout}{state.stderr}")
         wanted = set(self.args.case or [])
-        apks = {"ok": Path("not-built"), "exception": Path("not-built")}
+        apks = {name: Path("not-built") for name in ("ok", "exception", "physics-on", "physics-off")}
         bound = None
         if self.args.build_evidence:
             bound = self.bound_export()
             apks["ok"] = bound[0]
-        elif not wanted or wanted - {"script-exception"}:
+        elif not wanted or wanted - {"script-exception", "physics-on", "physics-off"}:
             apks["ok"] = self.export("ok")
         if not wanted or wanted & {"script-exception", "foreign-artifact"}:
             apks["exception"] = self.export("exception")
+        for name in ("physics-on", "physics-off"):
+            if not wanted or name in wanted:
+                apks[name] = self.export(name)
         results = []
         try:
             for name, (expected, arguments) in self.cases(apks, bound).items():

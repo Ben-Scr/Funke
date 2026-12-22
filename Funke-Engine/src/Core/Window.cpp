@@ -20,6 +20,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -197,6 +198,7 @@ namespace Funke {
 			Window::NativeEventHook Hook;
 		};
 		std::vector<NativeHookEntry> g_NativeHooks;
+		std::chrono::steady_clock::time_point g_LastUserEvent = std::chrono::steady_clock::now();
 		int g_NextNativeHookId = 1;
 		std::string g_Preedit;
 		int g_PreeditStart = 0, g_PreeditLength = 0;
@@ -331,6 +333,14 @@ namespace Funke {
 		std::erase_if(g_NativeHooks, [hookId](const NativeHookEntry& entry) { return entry.Id == hookId; });
 	}
 
+	double Window::GetSecondsSinceUserEvent() {
+		return std::chrono::duration<double>(std::chrono::steady_clock::now() - g_LastUserEvent).count();
+	}
+
+	bool Window::IsAnyWindowFocused() {
+		return SDL_GetKeyboardFocus() != nullptr;
+	}
+
 	void Window::PollEvents() {
 		g_PreeditChanged = false;
 		if (!s_IsInitialized) return;
@@ -389,6 +399,10 @@ namespace Funke {
 #endif
 		SDL_Event event;
 		while (SDL_PollEvent(&event)) {
+			const bool gamepad = event.type >= SDL_EVENT_JOYSTICK_AXIS_MOTION && event.type < SDL_EVENT_FINGER_DOWN;
+			if (event.type >= SDL_EVENT_WINDOW_FIRST && event.type < SDL_EVENT_AUDIO_DEVICE_ADDED && !gamepad) {
+				g_LastUserEvent = std::chrono::steady_clock::now();
+			}
 			if (!g_NativeHooks.empty()) {
 				// Copy: a hook may unregister itself (ImGui shutdown on a close request).
 				const std::vector<NativeHookEntry> hooks = g_NativeHooks;

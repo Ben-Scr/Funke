@@ -317,6 +317,7 @@ function(funke_add_engine)
         set_source_files_properties("${_harfbuzz_unit}" PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS "-w")
     endif()
 
+    set_source_files_properties("${FUNKE_ROOT}/Funke-Engine/src/Graphics/UfbxBuild.cpp" PROPERTIES SKIP_PRECOMPILE_HEADERS ON COMPILE_OPTIONS "-w")
     if(ARG_CONFIGURATION STREQUAL "Release")
         set(_config_defines FNK_DIST NDEBUG FUNKE_WITH_EDITOR=0)
     else()

@@ -8,6 +8,7 @@
 - <a id="task-edt-058"></a>[EDT-058 – Veraltetes natives Funke.UI-Paket nach einem Engine-Rebuild selbst neu bauen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-058) (erledigt 18.12.2026)
 - <a id="task-edt-060"></a>[EDT-060 – Doppelte Widget-IDs in Funke.UI melden und Unteransichten eigene ID-Bereiche geben](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-060) (erledigt 18.12.2026)
 - <a id="task-edt-061"></a>[EDT-061 – Unklare Stellen der Funke.UI-API glätten (Fit-Größe, Segmented-Wert, Live-Werte ohne Rebuild)](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-061)
+- <a id="task-edt-063"></a>[EDT-063 – Doppelte Reaktion auf Aktivierungstasten zwischen UI-Fokus und Spielscript vermeiden](../../../Github-Docs/Funke_Agenten_Backlog.md#task-edt-063)
 
 ## K3 · Hoch
 

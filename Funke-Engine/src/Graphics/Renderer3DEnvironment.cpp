@@ -144,14 +144,17 @@ namespace Funke {
 		}
 
 		// The sun RenderSky draws: the first enabled DirectionalLight.
-		bool FindSun(const entt::registry& registry, glm::vec3& outDirection, Color& outColor) {
-			const auto view = registry.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
-			for (EntityHandle entity : view) {
-				const glm::vec3 forward = -glm::vec3(Transform3DHierarchySystem::ComputeWorldMatrix(registry, entity)[2]);
-				if (glm::dot(forward, forward) <= 1e-8f) return false;
-				outDirection = glm::normalize(forward);
-				outColor = view.get<const DirectionalLightComponent>(entity).Color;
-				return true;
+		bool FindSun(std::span<Scene* const> scenes, glm::vec3& outDirection, Color& outColor) {
+			for (const Scene* scene : scenes) {
+				const entt::registry& registry = scene->GetRegistry();
+				const auto view = registry.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+				for (EntityHandle entity : view) {
+					const glm::vec3 forward = -glm::vec3(Transform3DHierarchySystem::ComputeWorldMatrix(registry, entity)[2]);
+					if (glm::dot(forward, forward) <= 1e-8f) return false;
+					outDirection = glm::normalize(forward);
+					outColor = view.get<const DirectionalLightComponent>(entity).Color;
+					return true;
+				}
 			}
 			return false;
 		}
@@ -486,7 +489,7 @@ namespace Funke {
 		return true;
 	}
 
-	void Renderer3D::GpuState::PrepareEnvironment(const Camera3DEnvironment& environment, const Scene* lightScene,
+	void Renderer3D::GpuState::PrepareEnvironment(const Camera3DEnvironment& environment, std::span<Scene* const> lightScenes,
 		const RenderViewOptions& options) {
 		EnvironmentFrame = {};
 		EnvironmentSpecularView = EnvironmentDummyView;
@@ -496,8 +499,8 @@ namespace Funke {
 		if (map == EnvironmentFailedMap) map = 0;
 		if (!environment.EnvironmentLighting || !EnvironmentFiltersReady || (map == 0 && !skySource)) return;
 		FUNKE_PROFILE_SCOPE("Renderer3D.Environment");
-		// Additive scenes without a Directional Light keep the sun of the scene that has one.
-		if (lightScene) FindSun(lightScene->GetRegistry(), EnvironmentSunDirection, EnvironmentSunColor);
+		// Without a Directional Light the last sun stays, so nothing recaptures.
+		FindSun(lightScenes, EnvironmentSunDirection, EnvironmentSunColor);
 
 		// Everything the captured image depends on; a change recaptures.
 		Hasher hash;
@@ -543,7 +546,8 @@ namespace Funke {
 			wgpu::Device device = WebGPUBackend::GetDevice();
 			if (!device) return;
 			if (!probe) {
-				probe = &*std::min_element(EnvironmentProbes.begin(), EnvironmentProbes.end(),
+				const auto last = map != 0 ? EnvironmentProbes.end() : EnvironmentProbes.begin() + k_SkyProbes;
+				probe = &*std::min_element(EnvironmentProbes.begin(), last,
 					[](const EnvironmentProbe& a, const EnvironmentProbe& b) { return a.LastUse < b.LastUse; });
 				if (!probe->Source && !CreateEnvironmentProbe(device, *probe)) return;
 				probe->Captured = false;

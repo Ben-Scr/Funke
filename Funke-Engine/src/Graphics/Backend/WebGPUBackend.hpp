@@ -73,6 +73,10 @@ namespace Funke::WebGPUBackend {
 		bool              Valid  = false;
 	};
 	TextureLookup LookupTexture2D(uint64_t backendId);
+	// Changes whenever a texture or font atlas is created, freed or gets another sampler. While it stays the same,
+	// every handle, view and bind group resolved before is still right (new pixels in a texture do not count).
+	uint64_t GetTextureRevision();
+	void BumpTextureRevision();
 	// The texture itself, for copies into it (web video frames); null for unknown ids.
 	wgpu::Texture LookupTexture2DTexture(uint64_t backendId);
 
@@ -94,6 +98,7 @@ namespace Funke::WebGPUBackend {
 	wgpu::TextureView LookupFramebufferDepthSampleView(uint32_t fboBackendId);
 	// Same view, found by the Framebuffer's depth attachment view (CurrentTargetInfo::DepthView); null for other views.
 	wgpu::TextureView LookupFramebufferDepthSampleViewForAttachment(const wgpu::TextureView& depthView);
+	wgpu::Texture LookupFramebufferDepthTextureForAttachment(const wgpu::TextureView& depthView);
 
 	// colorTextureViewPtr IS a WGPUTextureView pointer; non-ImGui consumers use this to get the wgpu wrapper back.
 	wgpu::TextureView LookupFramebufferColorViewByTextureId(uint64_t colorTextureViewPtr);

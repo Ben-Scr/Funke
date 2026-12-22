@@ -16,7 +16,7 @@ struct Frame {
 	params:        vec4<f32>,  // x = light count, y = tone mapping, z = 1 encodes sRGB, w = shadowed light index or -1
 	shadowParams:  vec4<f32>,  // xy = shadow atlas texel size in uv, z = cascade count, w = shadow distance
 	fogColor:      vec4<f32>,  // linear, w = 1 when fog is on
-	fogParams:     vec4<f32>,  // x = start, y = end
+	fogParams:     vec4<f32>,  // x = start, y = end, z = soft shadow quality (1 low, 2 high)
     worldOrigin: vec4<f32>,
     relativeCameraPos: vec4<f32>,
 	shadowMatrices: array<mat4x4<f32>, 4>,  // camera-relative world -> shadow atlas clip, one per cascade
@@ -56,9 +56,16 @@ struct LocalShadows {
 @group(0) @binding(6) var ambientOcclusionMap: texture_2d<f32>;
 // Image-based lighting (Renderer3DEnvironment.cpp): GGX-prefiltered specular mips (roughness 0 .. 1) and irradiance / PI of
 // the camera's environment, linear radiance. 1 x 1 placeholders while params.x is 0.
+struct ReflectionProbe {
+	toLocal: array<vec4<f32>, 3>,  // rows: camera-relative world -> box space
+	box:     vec4<f32>,            // xyz = half size, w = blend distance
+	capture: vec4<f32>,            // xyz = capture point in box space
+	params:  vec4<f32>,            // x = cube index, y = intensity, z = 1 with box projection, w = last mip
+};
 struct Environment {
-	params:   vec4<f32>,  // x = 1 when on, y = intensity, z = last specular mip
+	params:   vec4<f32>,  // x = 1 when on, y = intensity, z = last specular mip, w = local probes
 	rotation: vec4<f32>,  // xy = cos, sin of the turn around +Y applied to lookups
+	probes:   array<ReflectionProbe, 8>,
 };
 @group(0) @binding(7) var environmentSpecularMap: texture_cube<f32>;
 @group(0) @binding(8) var environmentIrradianceMap: texture_cube<f32>;
@@ -66,6 +73,7 @@ struct Environment {
 @group(0) @binding(10) var<uniform> environment: Environment;
 // Screen-space indirect diffuse light at half resolution: rgb = bounced light, a = view depth (Renderer3DIndirect.cpp).
 @group(0) @binding(11) var indirectDiffuseMap: texture_2d<f32>;
+@group(0) @binding(12) var reflectionProbeMap: texture_cube_array<f32>;
 @group(1) @binding(0) var baseTexture: texture_2d<f32>;
 @group(1) @binding(1) var baseSampler: sampler;
 @group(1) @binding(2) var normalTexture: texture_2d<f32>;
@@ -177,8 +185,23 @@ fn linearToSrgb(c: vec3<f32>) -> vec3<f32> {
 	return select(hi, lo, x <= vec3<f32>(0.0031308));
 }
 
+// Exposed radiance that reaches display white with None (1) and ACES.
+const TONE_WHITE_ACES: f32 = 7.2417;
+
+// Modes from 10 on (HDR scene colour): light brighter than display white keeps its brightness as a multiple of it, so
+// the image looks the same once clamped and post-processing can still tell a lamp from a white wall.
 fn toneMap(c: vec3<f32>) -> vec3<f32> {
-	let mode = frame.params.y;
+	if (frame.params.y > 9.5) {
+		let mode = frame.params.y - 10.0;
+		let shown = toneMapDisplay(c, mode);
+		if (mode > 0.5 && mode < 1.5) { return shown; }
+		return max(shown, c / select(1.0, TONE_WHITE_ACES, mode > 1.5));
+	}
+	return toneMapDisplay(c, frame.params.y);
+}
+
+fn toneMapDisplay(c: vec3<f32>, mode: f32) -> vec3<f32> {
+	if (mode < -0.5) { return c; }  // reflection probe captures
 	if (mode < 0.5) {
 		return clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
 	}
@@ -222,6 +245,38 @@ fn environmentIrradiance(normal: vec3<f32>) -> vec3<f32> {
 	return textureSampleLevel(environmentIrradianceMap, environmentSampler, environmentDirection(normal), 0.0).rgb * environment.params.y;
 }
 
+)WGSL" R"WGSL(
+// Replaces the environment, sky and flat ambient `light` seen along `direction` by the local reflection probes around
+// `position` (camera-relative world), each fading in from the walls of its box; later probes cover earlier ones.
+fn reflectionProbes(light: vec3<f32>, position: vec3<f32>, direction: vec3<f32>, roughness: f32) -> vec3<f32> {
+	var result = light;
+	let count = i32(environment.params.w);
+	for (var i = 0; i < count; i++) {
+		let row0 = environment.probes[i].toLocal[0];
+		let row1 = environment.probes[i].toLocal[1];
+		let row2 = environment.probes[i].toLocal[2];
+		let box = environment.probes[i].box;
+		let params = environment.probes[i].params;
+		let local = vec3<f32>(dot(row0, vec4<f32>(position, 1.0)), dot(row1, vec4<f32>(position, 1.0)), dot(row2, vec4<f32>(position, 1.0)));
+		let inside = box.xyz - abs(local);
+		let edge = min(inside.x, min(inside.y, inside.z));
+		if (edge <= 0.0) { continue; }
+		var d = direction;
+		if (params.z > 0.5) {
+			// Where the ray leaves the box, seen from the capture point.
+			var ray = vec3<f32>(dot(row0.xyz, d), dot(row1.xyz, d), dot(row2.xyz, d));
+			ray = select(ray, vec3<f32>(1e-5), abs(ray) < vec3<f32>(1e-5));
+			let planes = (sign(ray) * box.xyz - local) / ray;
+			let hit = local + ray * min(planes.x, min(planes.y, planes.z)) - environment.probes[i].capture.xyz;
+			d = row0.xyz * hit.x + row1.xyz * hit.y + row2.xyz * hit.z;
+		}
+		let lod = clamp(roughness, 0.0, 1.0) * params.w;
+		let radiance = textureSampleLevel(reflectionProbeMap, environmentSampler, d, i32(params.x), lod).rgb * params.y;
+		result = mix(result, radiance, clamp(edge / max(box.w, 1e-4), 0.0, 1.0));
+	}
+	return result;
+}
+
 fn distributionGGX(NoH: f32, a: f32) -> f32 {
 	let a2 = a * a;
 	let f = (NoH * a2 - NoH) * NoH + 1.0;
@@ -255,6 +310,61 @@ fn pointAttenuation(distanceSq: f32, rangeSq: f32) -> f32 {
 	return (window * window) / (distanceSq + 1.0);
 }
 
+// Geometric normal (xyz) and a per-pixel rotation (w) for the soft shadow filter, set before lighting.
+var<private> shadowSurface: vec4<f32>;
+
+fn setShadowSurface(normal: vec3<f32>, pixel: vec2<f32>) {
+	shadowSurface = vec4<f32>(normal, 6.2831853 * fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715)))));
+}
+
+fn shadowDisk(i: i32, count: i32) -> vec2<f32> {
+	let angle = f32(i) * 2.3999632 + shadowSurface.w;
+	return vec2<f32>(cos(angle), sin(angle)) * sqrt((f32(i) + 0.5) / f32(count));
+}
+
+// Percentage-closer soft shadows: the mean depth of the blockers around the receiver sets the filter width, so an edge
+// is sharp at its caster and widens with the distance to it. cascadeParams.w = penumbra in texels per unit of depth.
+fn softShadow(index: i32, uv: vec2<f32>, depth: f32) -> f32 {
+	let params = frame.cascadeParams[index];
+	let rect = frame.cascadeRects[index];
+	let texel = frame.shadowParams.xy;
+	// Depth of the receiver's plane per texel, so a wide filter on a slope does not shade the slope itself.
+	let m = frame.shadowMatrices[index];
+	let ax = vec3<f32>(m[0].x, m[1].x, m[2].x);
+	let ay = vec3<f32>(m[0].y, m[1].y, m[2].y);
+	let az = vec3<f32>(m[0].z, m[1].z, m[2].z);
+	let g = shadowSurface.xyz;
+	let nz = min(dot(g, az) / dot(az, az), -0.15 / length(az));
+	let slope = -vec2<f32>(dot(g, ax) / dot(ax, ax), dot(g, ay) / dot(ay, ay)) / nz * vec2<f32>(2.0, -2.0) * texel;
+	// The widest filter spans the same world size in every cascade, so their borders do not show.
+	let widest = max(256.0 * frame.cascadeParams[0].y / params.y, 1.0);
+	let search = clamp(params.w * depth, 1.0, widest);
+	let high = frame.fogParams.z > 1.5;
+	let searchCount = select(8, 16, high);
+	let size = vec2<f32>(textureDimensions(shadowMap));
+	var blockers = 0.0;
+	var blockerDepth = 0.0;
+	for (var i = 0; i < searchCount; i++) {
+		let offset = shadowDisk(i, searchCount) * search;
+		let tap = clamp(uv + offset * texel, rect.xy, rect.zw);
+		let caster = textureLoad(shadowMap, vec2<i32>(tap * size), 0);
+		if (caster < depth + dot(slope, offset)) {
+			blockers += 1.0;
+			blockerDepth += caster - dot(slope, offset);
+		}
+	}
+	if (blockers < 0.5) { return 1.0; }
+	let radius = clamp((depth - blockerDepth / blockers) * params.w, 1.0, widest);
+	let count = select(16, 32, high);
+	var sum = 0.0;
+	for (var i = 0; i < count; i++) {
+		let offset = shadowDisk(i, count) * radius;
+		let tap = clamp(uv + offset * texel, rect.xy, rect.zw);
+		sum += textureSampleCompareLevel(shadowMap, shadowSampler, tap, depth + dot(slope, offset));
+	}
+	return sum / f32(count);
+}
+
 fn shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
 	let params = frame.cascadeParams[index];
 	let rect = frame.cascadeRects[index];
@@ -265,6 +375,7 @@ fn shadowCascade(index: i32, worldPos: vec3<f32>, normal: vec3<f32>) -> f32 {
 		return 1.0;
 	}
 	let depth = ndc.z - params.x;
+	if (params.w > 0.0) { return softShadow(index, uv, depth); }
 	var sum = 0.0;
 	for (var y = -1; y <= 1; y++) {
 		for (var x = -1; x <= 1; x++) {
@@ -479,6 +590,7 @@ fn sampleSurface(in: VertexOutput) -> SurfaceSample {
 }
 
 fn shadeSurface(in: VertexOutput, front: bool, surfaceSample: SurfaceSample) -> vec4<f32> {
+    setShadowSurface(normalize(select(-in.normal, in.normal, front || material.flags.y < 0.5)), in.clip_position.xy);
     let albedo = surfaceSample.albedo;
     let emissive = surfaceSample.emissive;
     var n = surfaceSample.normal;
@@ -557,6 +669,16 @@ fn shadeSurface(in: VertexOutput, front: bool, surfaceSample: SurfaceSample) -> 
 		ambientDiffuse += skyColor(n) * skyStrength;
 		ambientSpecular += skyColor(normalize(mix(r, n, a))) * skyStrength;
 	}
+	var volume = FnkVolumeLight(vec3<f32>(0.0), 0.0, 0.0);
+	if (fnk_lightVolumes.info.x > 0.5) {
+		volume = fnk_volumeLight(in.worldPos, n, reflect(-v, n));
+		ambientDiffuse = mix(ambientDiffuse, frame.ambient.rgb, volume.weight) + volume.light;
+		ambientSpecular = fnk_volumeSpecular(ambientSpecular, frame.ambient.rgb, volume);
+	}
+	if (environment.params.w > 0.5) {
+		let smoothness = 1.0 - a;
+		ambientSpecular = reflectionProbes(ambientSpecular, in.worldPos, normalize(mix(n, reflect(-v, n), smoothness * (sqrt(smoothness) + a))), roughness);
+	}
 	let reflectance = envBRDF(f0, roughness, NoV);
 	let screenOcclusion = screenAmbientOcclusion(in.clip_position.xy, in.worldPos);
 	if (screenOcclusion < 1.0) {
@@ -568,7 +690,7 @@ fn shadeSurface(in: VertexOutput, front: bool, surfaceSample: SurfaceSample) -> 
 		color += (diffuseColor * ambientDiffuse + reflectance * ambientSpecular) * occlusion;
 	}
 	if (frame.indirectDiffuse.x > 0.5) {
-		color += diffuseColor * screenIndirectDiffuse(in.clip_position.xy, in.worldPos) * occlusion;
+		color += diffuseColor * fnk_volumeBounce(screenIndirectDiffuse(in.clip_position.xy, in.worldPos), volume) * occlusion;
 	}
 	color += emissive;
 
@@ -614,6 +736,7 @@ fn fs_solid(in: SolidOutput, @builtin(front_facing) front: bool) -> @location(0)
     var v: VertexOutput;
     v.clip_position = in.clip_position;
     v.worldPos = in.worldPos;
+    v.normal = in.normal;
     v.surface = vec4<f32>(in.surface.xyz, 0.0);
     v.fogged = in.surface.w;
     var albedo = in.color;

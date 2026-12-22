@@ -218,7 +218,7 @@ Water, glass, ice and heat haze need what lies behind them: refraction bends it,
 
 | Helper | Returns |
 |---|---|
-| `sampleSceneColor(uv: vec2<f32>) -> vec3<f32>` | The scene behind at `uv` (pass `in.screenUV`, plus an offset for refraction): display (sRGB) colour after tone mapping, like a PostProcess shader's `screenColor`. Use `srgbToLinear` before mixing it into `emissive`. Safe in branches. |
+| `sampleSceneColor(uv: vec2<f32>) -> vec3<f32>` | The scene behind at `uv` (pass `in.screenUV`, plus an offset for refraction): display (sRGB) colour after tone mapping, like a PostProcess shader's `screenColor` (above 1 for light brighter than white when [HDR scene color](3D.md#hdr-scene-color) is on). Use `srgbToLinear` before mixing it into `emissive`. Safe in branches. |
 | `sampleSceneDepth(uv: vec2<f32>) -> f32` | Raw depth of the opaque scene, 0 near and 1 far; 1 where nothing was drawn. With MSAA the nearest sample. |
 | `sceneWorldPosition(uv: vec2<f32>, depth: f32) -> vec3<f32>` | The world position seen at `uv` with that depth: compare it with `in.worldPosition` for the thickness of water in front of the ground. |
 | `sceneDepthDifference(uv: vec2<f32>, fragmentWorldPosition: vec3<f32>) -> f32` | Metres from this fragment to the scene surface behind it along the view ray (pass `in.worldPosition`): depth fade, shore foam, soft intersections. `1e6` where nothing is behind. |
@@ -245,7 +245,7 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 }
 ```
 
-- Such surfaces draw after every other mesh, far to near, and never write depth (`@depthWrite true` is ignored). The scene they read contains the opaque meshes and the blended surfaces without `@sceneInputs`, not each other.
+- Such surfaces draw after every other mesh, far to near, and write no depth by default. Add `// @depthWrite true` for a surface that can hide itself, such as an ocean with wave crests: its triangles then occlude each other correctly in any order (the engine copies the scene depth once per camera for this, and `discard` transparent fragments so they do not write depth). The scene they read contains the opaque meshes and the blended surfaces without `@sceneInputs`, not each other.
 - Capturing needs the camera to render offscreen: MSAA 4x, any post-processing (FXAA, bloom, colour grading, custom effects), a render scale below 1 and the editor's views all do. A camera that draws straight into the window (no anti-aliasing, no post-processing) has nothing to read: `hasSceneInputs()` is `false` there, so give the shader a fallback (for example the old alpha-only look).
 - Costs one copy of the colour target per frame (a resolve with MSAA) while such a surface is visible; nothing otherwise.
 
@@ -291,6 +291,7 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 The engine cannot tell from WGSL how far `fn vertex` moves a vertex, so the CPU never runs it. Declare `// @displacement 0.5`, the farthest your `fn vertex` moves any vertex in local units. That value is a contract:
 
 - **Culling.** Camera and shadow culling test the mesh bounds grown by `@displacement` on every side. A mesh whose shader has `fn vertex` but no `@displacement` is never culled. A value that is too small lets culling drop a mesh whose moved surface is still on screen or still casts a shadow.
+- **Shadows of cut-out shapes.** Where `fn surface` calls `discard`, the mesh casts no shadow and no ambient occlusion either: leaves cast leaf-shaped shadows. Only shaders that contain `discard` pay for it, because their shadow pass has to run `fn surface`. Zero alpha alone is not a hole.
 - **Selection and bounds picking.** The orange outline follows the visible surface after vertex displacement and fragment discard. **F** and the bounds picker use the expanded bounds. A diagnostic box shows the undeformed mesh bounds in light blue when `@displacement` is declared and red when it is missing.
 - **Editor View clicks.** A click in the 3D Editor View on a scene with such meshes draws those meshes once more, for the clicked pixel only, through their own `fn vertex` and `fn surface`, and reads the depth back. The selection follows the surface you see: clicking the moved surface selects the mesh, and clicking where the mesh would be without the shader does not. Fragments that `discard` or return zero alpha are not a surface. The pixel is the one the view itself renders under the cursor, so a scaled or resized Editor View picks the same surface. The selection is applied a few frames after the click, once the GPU result arrives. The editor never waits for it.
 - **Fallback.** Bounds picking with the grown box remains the fallback: for meshes the pick could not draw, if the readback takes longer than 500 ms or fails, in the Triangle draw mode, with lighting off in the view, and beyond 256 such meshes in one pick. The Log then says `Selected '<name>' by its bounds grown by @displacement (<reason>)`, because the box can miss the visible surface or claim empty space.
@@ -500,7 +501,7 @@ Checked when the shader is parsed (portable WebGPU limits) and again against the
 
 A Tessendorf ocean on a 256 × 256 grid, as in the example project `bin-int/_agent/FftOcean` (shaders in `Assets/Shaders`, script `Assets/Scripts/FftOcean.cs`):
 
-1. **Spectrum** (`OceanSpectrum.wgsl`, `rgba32float` write): per texel, a Phillips spectrum `h0(k)` with Gaussian random numbers from a hash, advanced to `h(k,t) = h0(k)e^{iωt} + conj(h0(-k))e^{-iωt}` with `ω = √(g|k|)`. The texel stores two complex values: `rg` = height `h`, `ba` = `Dx + i·Dz` with `D = -i k/|k| h` (two real signals in one complex transform).
+1. **Spectrum** (`OceanSpectrum.wgsl`, `rgba32float` write): per texel, a Phillips spectrum `h0(k)` with Gaussian random numbers from a hash, advanced to `h(k,t) = h0(k)e^{-iωt} + conj(h0(-k))e^{iωt}` (with the `e^{+ikx}` transform below, waves travel along `k`) with `ω = √(g|k|)`. The texel stores two complex values: `rg` = height `h`, `ba` = `Dx + i·Dz` with `D = i k/|k| h` (sharp crests, flat troughs) (two real signals in one complex transform).
 2. **Inverse FFT** (`OceanFft.wgsl`, `source` read, `destination` write): one radix-2 Stockham pass per dispatch, twiddles computed in the shader. 8 horizontal passes (`stage` = 1, 2, … 128), then 8 vertical, swapping two `RenderTexture`s after each `Dispatch`.
 3. **Finalize** (`OceanFinalize.wgsl`): undoes the spectrum centring with `(-1)^(x+y)` and writes the displacement (`rgba16float`, metres; horizontal part times `choppiness`) and the normal texture (`rgba16float`, `w` = Jacobian; below 1 the surface folds and foam forms) from central differences.
 4. **Water surface** (`OceanSurface.wgsl`, Mesh3D): `fn vertex` adds the displacement (`positionOffset`), `fn surface` uses the normals, view-dependent water colour and foam from the Jacobian. The grid mesh's UVs are world x/z divided by the patch size, so the 80 m patch tiles.

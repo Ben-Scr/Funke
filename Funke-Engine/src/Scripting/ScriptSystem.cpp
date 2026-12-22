@@ -420,11 +420,9 @@ namespace Funke {
 #if FUNKE_WITH_PHYSICS3D
 	void ScriptSystem::DispatchCollision3D(const Collision3D& collision, CollisionPhase3D phase)
 	{
-		Scene* scene = collision.OwningScene;
-		if (!scene) return;
-
-		const auto dispatchToEntity = [&](EntityHandle self, EntityHandle other, const Vec3& normalTowardSelf) {
-			if (!scene->IsValid(self)
+		const auto dispatchToEntity = [&](Scene* scene, EntityHandle self, Scene* otherScene, EntityHandle other, const Vec3& normalTowardSelf) {
+			// An earlier callback may have unloaded either scene.
+			if (!scene || !scene->IsLoaded() || !scene->IsValid(self)
 				|| !scene->HasComponent<ScriptComponent>(self)
 				|| scene->HasComponent<DisabledTag>(self)) {
 				return;
@@ -432,7 +430,7 @@ namespace Funke {
 
 			ScriptSceneScope sceneScope(*scene);
 			const uint64_t selfID = ToManagedEntityID(*scene, self);
-			const uint64_t otherID = scene->IsValid(other) ? ToManagedEntityID(*scene, other) : 0;
+			const uint64_t otherID = otherScene && otherScene->IsLoaded() && otherScene->IsValid(other) ? ToManagedEntityID(*otherScene, other) : 0;
 			using Event = ScriptHostEvent;
 			const auto base = collision.IsTrigger ? Event::TriggerEnter3D : Event::CollisionEnter3D;
 			const auto event = static_cast<Event>(static_cast<int>(base) + static_cast<int>(phase));
@@ -448,9 +446,9 @@ namespace Funke {
 		};
 
 		// Collision3D::Normal points from A to B.
-		dispatchToEntity(collision.EntityA, collision.EntityB, -collision.Normal);
-		if (collision.EntityB != collision.EntityA) {
-			dispatchToEntity(collision.EntityB, collision.EntityA, collision.Normal);
+		dispatchToEntity(collision.SceneA, collision.EntityA, collision.SceneB, collision.EntityB, -collision.Normal);
+		if (collision.EntityB != collision.EntityA || collision.SceneB != collision.SceneA) {
+			dispatchToEntity(collision.SceneB, collision.EntityB, collision.SceneA, collision.EntityA, collision.Normal);
 		}
 	}
 #endif

@@ -29,7 +29,7 @@ namespace Funke {
 		if (!EngineModules::IsActive(EngineModule::Physics3D)) return nullptr;
 		if (!Application::GetIsPlaying()) return nullptr;
 		if (!m_World && create && HasPhysicsComponents(scene)) {
-			m_World = std::make_unique<PhysicsWorld3D>();
+			m_World = std::make_unique<PhysicsWorld3D>(scene.IsDetached() ? PhysicsSimulation3D::Own : PhysicsSimulation3D::Common);
 		}
 		return m_World.get();
 	}
@@ -39,26 +39,40 @@ namespace Funke {
 		return system ? system->GetWorld(scene, create) : nullptr;
 	}
 
-	void PhysicsSystem3D::FixedUpdate(Scene& scene) {
+	PhysicsWorld3D* PhysicsSystem3D::FindQueryWorld(Scene& scene) {
+		PhysicsWorld3D* world = FindWorld(scene);
+		if (world || scene.IsDetached()) return world;
+		SceneManager::ForeachLoadedScene([&](Scene& loaded) {
+			if (!world) world = FindWorld(loaded);
+		});
+		return world;
+	}
+
+	void PhysicsSystem3D::FixedUpdateLoadedScenes() {
+		if (!EngineModules::IsActive(EngineModule::Physics3D) || !Application::GetIsPlaying()) return;
 		FUNKE_PROFILE_SCOPE("Physics3D");
-		PhysicsWorld3D* world = GetWorld(scene, true);
-		if (!world) return;
+		// A contact callback may unload scenes (LoadScene Single): they stay alive until every event is out.
+		std::vector<std::shared_ptr<Scene>> alive;
+		std::vector<std::pair<PhysicsWorld3D*, Scene*>> worlds;
+		for (const std::weak_ptr<Scene>& weakScene : SceneManager::GetLoadedScenes()) {
+			std::shared_ptr<Scene> scene = weakScene.lock();
+			PhysicsSystem3D* system = scene ? scene->GetSystem<PhysicsSystem3D>() : nullptr;
+			if (!system) continue;
+			if (!scene->IsLoaded() || scene->IsLifecycleSuspended() || !system->IsEnabled()) {
+				// Its bodies would keep moving in the common simulation without their entities.
+				system->m_World.reset();
+				continue;
+			}
+			if (PhysicsWorld3D* world = system->GetWorld(*scene, true)) worlds.emplace_back(world, scene.get());
+			alive.push_back(std::move(scene));
+		}
+		if (worlds.empty()) return;
 
 		// Scripts may have moved entities in their fixed update; bodies follow the fresh matrices.
-		Transform3DHierarchySystem::Propagate(scene);
-		world->Simulate(scene, Time::GetUnscaledFixedDeltaTime());
-
-		// A callback may unload this scene (LoadScene Single), destroying this system and its world:
-		// keep the scene alive for the dispatch and stop once it is unloaded.
-		std::shared_ptr<Scene> keepAlive;
-		for (const std::weak_ptr<Scene>& weakScene : SceneManager::GetLoadedScenes()) {
-			if (auto loaded = weakScene.lock(); loaded.get() == &scene) {
-				keepAlive = std::move(loaded);
-				break;
-			}
-		}
-		world->DispatchContacts([&scene](const Collision3D& collision, CollisionPhase3D phase) {
-			if (scene.IsLoaded()) ScriptSystem::DispatchCollision3D(collision, phase);
+		for (const auto& [world, scene] : worlds) Transform3DHierarchySystem::Propagate(*scene);
+		PhysicsWorld3D::SimulateTogether(worlds, Time::GetUnscaledFixedDeltaTime());
+		worlds.front().first->DispatchContacts([](const Collision3D& collision, CollisionPhase3D phase) {
+			ScriptSystem::DispatchCollision3D(collision, phase);
 		});
 	}
 

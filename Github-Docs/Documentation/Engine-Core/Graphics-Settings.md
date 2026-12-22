@@ -17,6 +17,9 @@ The editor writes the settings to the `graphics` object in `project.json`. Keys 
     "shadowQuality": "Medium",
     "shadowDistance": 40.0,
     "shadowCascades": 1,
+    "softShadows": "High",
+    "volumetricFog": "High",
+    "hdrSceneColor": false,
     "maxLights": 16,
     "exposure": 1.0,
     "toneMapping": "ACES",
@@ -50,6 +53,9 @@ Settings with a fixed set of values are stored by name. An unknown name falls ba
 | Shadow Quality | Off, Low (1024), **Medium (2048)**, High (4096) | 3D shadow map size; point/spot light shadow tiles are a quarter of it ([Point and spot light shadows](3D.md#point-and-spot-light-shadows)) |
 | Shadow Distance | 1 – 1000, **40** | 3D shadow range in world units |
 | Shadow Cascades | **1** – 4 | 3D: shadow maps the Shadow Distance is split into; see [Shadow cascades](#shadow-cascades) |
+| Soft Shadows (`softShadows`) | Off, Low, **High** | 3D: filter quality for a sun with an Angular Size; no effect without one; see [Soft sun shadows](3D.md#soft-sun-shadows) |
+| Volumetric Fog (`volumetricFog`) | Off, Low, **High** | 3D: quality of the fog of cameras that have Volumetric Fog; see [Volumetric fog](3D.md#volumetric-fog) |
+| HDR Scene Color (`hdrSceneColor`) | true, **false** | 3D: bloom, reflections and indirect light use the real brightness of light above white; see [HDR scene color](3D.md#hdr-scene-color) |
 | Max Lights | 1 – 64, **16** | 3D lights per frame |
 | Exposure | 0.01 – 16, **1** | 3D brightness before tone mapping |
 | Tone Mapping | None, Reinhard, **ACES** | 3D |
@@ -175,6 +181,6 @@ Every setting is a property (`RenderSettings.TextureQuality = …`). To see whet
 
 Out-of-range values are clamped (a cast like `(AnisotropicFilteringLevel)99` becomes `X16`). `RenderSettings.Get()` returns all settings as a `GraphicsSettings` struct and `RenderSettings.Apply(settings)` sets them in one call; `RenderSettings.ResetToDefaults()` goes back to the project's values. Runtime changes are not saved: store the player's choice yourself (for example with `PlayerPrefs`) and apply it when the game starts.
 
-The animation distance rate has the properties `RenderSettings.AnimationDistanceRateEnabled`, `AnimationHalfRateDistance` and `AnimationQuarterRateDistance`. Ambient occlusion has `RenderSettings.AmbientOcclusion` (`AmbientOcclusionQualityLevel.Off`, `Low`, `High`), `AmbientOcclusionRadius` and `AmbientOcclusionIntensity`. Indirect light has `RenderSettings.IndirectDiffuse` (`IndirectDiffuseQualityLevel.Off`, `Low`, `High`), `IndirectDiffuseIntensity` and `IndirectDiffuseRadius`.
+The animation distance rate has the properties `RenderSettings.AnimationDistanceRateEnabled`, `AnimationHalfRateDistance` and `AnimationQuarterRateDistance`. Ambient occlusion has `RenderSettings.AmbientOcclusion` (`AmbientOcclusionQualityLevel.Off`, `Low`, `High`), `AmbientOcclusionRadius` and `AmbientOcclusionIntensity`. Indirect light has `RenderSettings.IndirectDiffuse` (`IndirectDiffuseQualityLevel.Off`, `Low`, `High`), `IndirectDiffuseIntensity` and `IndirectDiffuseRadius`. Reflections and soft shadows have `RenderSettings.ScreenSpaceReflections` (`ScreenSpaceReflectionsQualityLevel.Off`, `Low`, `High`) and `RenderSettings.SoftShadows` (`SoftShadowsQualityLevel.Off`, `Low`, `High`).
 
 C++ has the same API in `Graphics/RenderSettings.hpp` (`RenderSettings::SetTextureQuality(TextureQualityLevel::Half)`, `RenderSettings::SetAnimationDistanceRateEnabled(true)` and so on).

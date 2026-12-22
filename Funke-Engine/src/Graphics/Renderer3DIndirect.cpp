@@ -245,8 +245,16 @@ fn giSrgbToLinear(c: vec3<f32>) -> vec3<f32> {
 
 // Inverse of the mesh shader's toneMap on [0, 1).
 fn giInverseToneMap(c: vec3<f32>) -> vec3<f32> {
-	let y = clamp(c, vec3<f32>(0.0), vec3<f32>(0.995));
-	let mode = gi.output.x;
+	if (gi.output.x > 9.5) {
+		let mode = gi.output.x - 10.0;
+		if (mode > 0.5 && mode < 1.5) { return giInverseToneMapDisplay(clamp(c, vec3<f32>(0.0), vec3<f32>(0.9985)), mode); }
+		// Above display white the target holds multiples of it.
+		return select(giInverseToneMapDisplay(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), mode), c * select(1.0, 7.2417, mode > 1.5), c > vec3<f32>(1.0));
+	}
+	return giInverseToneMapDisplay(clamp(c, vec3<f32>(0.0), vec3<f32>(0.995)), gi.output.x);
+}
+
+fn giInverseToneMapDisplay(y: vec3<f32>, mode: f32) -> vec3<f32> {
 	if (mode < 0.5) { return y; }
 	if (mode < 1.5) { return y / (vec3<f32>(1.0) - y); }
 	let a = vec3<f32>(2.51) - 2.43 * y;

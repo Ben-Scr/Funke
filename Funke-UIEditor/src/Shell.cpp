@@ -1585,9 +1585,9 @@ namespace Funke::UIEditor {
 				char fps[64];
 				std::snprintf(fps, sizeof fps, "%.0f FPS", context.GetFps());
 				Kit::StatusItem& rate = m_Status.Right.emplace_back();
-				rate.Text = fps;
+				rate.Text = context.IsIdle() ? "Idle" : fps;
 				std::snprintf(fps, sizeof fps, "%.1f ms a frame", context.GetFrameMs());
-				rate.Tooltip = fps;
+				rate.Tooltip = context.IsIdle() ? "The editor redraws less often until you use it again." : fps;
 				Invalidate();
 			}
 

@@ -15,6 +15,7 @@ file(GLOB registration_sources "${FUNKE_ROOT}/Funke-Engine/src/Scene/BuiltInComp
 add_executable(loading-resource-probe Main.cpp ${registration_sources}
 "${FUNKE_ROOT}/Funke-Engine/src/Audio/AudioManager.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Graphics/MeshAsset.cpp"
+"${FUNKE_ROOT}/Funke-Engine/src/Graphics/UfbxBuild.cpp"
 "${FUNKE_ROOT}/Tests/Funke-Engine-Tests/src/SceneMaterializationBudgetTests.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Assets/AssetLoader.cpp"
 "${FUNKE_ROOT}/Funke-Engine/src/Graphics/Texture2D.cpp"

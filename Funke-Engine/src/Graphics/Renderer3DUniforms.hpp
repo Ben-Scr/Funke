@@ -16,11 +16,12 @@ namespace Funke::Renderer3DDetail {
 		glm::vec4 Params;
 		glm::vec4 ShadowParams;
 		glm::vec4 FogColor;         // linear rgb, w = 1 when fog is on
-		glm::vec4 FogParams;        // x = start, y = end
+		glm::vec4 FogParams;        // x = start, y = end, z = soft shadow quality
 		glm::vec4 WorldOrigin;
 		glm::vec4 RelativeCameraPosition;
 		// Shadow cascades of the main light: camera-relative world -> atlas clip, atlas uv bounds, and
-		// x = depth bias, y = normal offset, z = far distance from the camera.
+		// x = depth bias, y = normal offset, z = far distance from the camera,
+		// w = penumbra in texels per unit of map depth (0 = fixed filter).
 		std::array<glm::mat4, Lighting3D::k_MaxShadowCascades> ShadowMatrices;
 		std::array<glm::vec4, Lighting3D::k_MaxShadowCascades> CascadeRects;
 		std::array<glm::vec4, Lighting3D::k_MaxShadowCascades> CascadeParams;
@@ -56,9 +57,37 @@ namespace Funke::Renderer3DDetail {
 	static_assert(sizeof(LocalShadowUniforms) == 784);
 
 	// Group 0 binding 10 of the "mesh" WGSL and the Mesh3D prelude (Renderer3DEnvironment.cpp).
-	struct EnvironmentUniforms {
-		glm::vec4 Params{ 0.0f };                    // x = 1 when on, y = intensity, z = last specular mip
-		glm::vec4 Rotation{ 1.0f, 0.0f, 0.0f, 0.0f };  // xy = cos, sin of the turn around +Y applied to lookups
+	// Local reflection probes of the view (Renderer3DReflectionProbes.cpp), lowest priority first.
+	constexpr size_t k_MaxReflectionProbes = 8;
+	struct GpuReflectionProbe {
+		std::array<glm::vec4, 3> ToLocal{};  // rows: camera-relative world -> box space (world units)
+		glm::vec4 Box{ 0.0f };               // xyz = half size, w = blend distance
+		glm::vec4 Capture{ 0.0f };           // xyz = capture point in box space
+		glm::vec4 Params{ 0.0f };            // x = cube index, y = intensity, z = 1 with box projection, w = last mip
 	};
-	static_assert(sizeof(EnvironmentUniforms) == 32);
+	struct EnvironmentUniforms {
+		glm::vec4 Params{ 0.0f };                    // x = 1 when on, y = intensity, z = last specular mip, w = local probes
+		glm::vec4 Rotation{ 1.0f, 0.0f, 0.0f, 0.0f };  // xy = cos, sin of the turn around +Y applied to lookups
+		std::array<GpuReflectionProbe, k_MaxReflectionProbes> Probes{};
+	};
+	static_assert(sizeof(EnvironmentUniforms) == 32 + 96 * k_MaxReflectionProbes);
+
+	// Group 0 binding 13 (Shaders/LightProbeVolume.hpp): this view's light probe volumes, lowest priority first, then the
+	// probes of every volume. A uniform buffer: custom Mesh3D shaders may use all storage buffers and textures of a stage.
+	constexpr size_t k_MaxLightVolumes = 4;
+	constexpr uint32_t k_MaxLightProbes = 1000;
+	constexpr uint32_t k_LightProbeWords = 16;
+	struct GpuLightVolume {
+		std::array<glm::vec4, 3> ToLocal{};  // rows: camera-relative world -> box space (world units)
+		glm::vec4 Grid{ 0.0f };              // xyz = probe counts, w = first probe
+		glm::vec4 Box{ 0.0f };               // xyz = half size, w = blend distance
+		glm::vec4 Params{ 0.0f };            // x = intensity
+	};
+	struct LightVolumeHeader {
+		glm::vec4 Info{ 0.0f };              // x = volume count, y = 1 while probes are captured
+		std::array<GpuLightVolume, k_MaxLightVolumes> Volumes{};
+	};
+	static_assert(sizeof(LightVolumeHeader) == 400);
+	constexpr uint64_t k_LightVolumeBufferSize = sizeof(LightVolumeHeader) + uint64_t(k_MaxLightProbes) * k_LightProbeWords * 4;
+	static_assert(k_LightVolumeBufferSize <= 65536);  // the guaranteed uniform binding size
 } // namespace Funke::Renderer3DDetail

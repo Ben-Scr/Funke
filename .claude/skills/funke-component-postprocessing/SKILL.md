@@ -59,6 +59,7 @@ Order: Bloom → Color Grading → Gaussian Blur → Lens Distortion → Chromat
 ## Bloom: 3D vs 2D
 
 - **3D**: lit surfaces are tone-mapped (ACES) before post-processing, so even a lit emissive material rarely passes the default threshold. What blooms are **unlit** materials with emissive colour (`"lit": false`, `emissiveIntensity` 2 or more) and very bright highlights. Glowing objects: unlit emissive material for the glowing part, plus a PointLight child for the light it throws.
+- **3D with `"hdrSceneColor": true`** (project.json `graphics`, `RenderSettings.HdrSceneColor`): bloom follows real brightness, so strong lit or emissive surfaces glow more than white walls. `threshold` below 1 picks the same pixels, above 1 counts in multiples of white; lower `intensity` when bright things flood the image.
 - **2D**: sprite colours stay at or below 1, so the 3D threshold of 0.9 catches almost nothing. Use threshold 0.6–0.7 and keep the floor and background darker than the things that should glow.
 - Defaults (intensity 5, scatter 0) give a tight, strong halo. For a soft glow lower intensity and raise scatter.
 

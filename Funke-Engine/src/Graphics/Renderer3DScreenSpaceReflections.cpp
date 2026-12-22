@@ -1,7 +1,7 @@
 #include "pch.hpp"
 #include "Graphics/Renderer3D.hpp"
 #include "Graphics/Renderer3DInternal.hpp"
-#include "Graphics/Shaders/Mesh.hpp"
+#include "Graphics/Shaders/LightProbeVolume.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Profiling/GpuTimer.hpp"
 
@@ -30,7 +30,7 @@ namespace Funke {
 		// Rough surfaces fade out of the effect between these roughness values.
 		constexpr float k_MaxRoughness = 0.6f;
 
-		// Appended to BuiltInShaders::k_MeshWGSL; reuses its sampleSurface, envBRDF, tone mapping, fog and ambient terms.
+		// Appended to BuiltInShaders::MeshWGSL(); reuses its sampleSurface, envBRDF, tone mapping, fog and ambient terms.
 		constexpr const char* k_SsrWGSL = R"WGSL(
 // ---- screen-space reflections (Renderer3DScreenSpaceReflections.cpp) ----
 struct SsrScene {
@@ -49,22 +49,18 @@ struct SsrScene {
 const SSR_ROUGHNESS_START: f32 = 0.3;
 const SSR_ROUGHNESS_END: f32 = 0.6;
 
+// One sample is enough with MSAA: reading all of them for every step of every ray was most of the cost of the effect.
 fn ssrSceneDepth(pixel: vec2<f32>) -> f32 {
 	if (ssr.params.y > 1.5) {
 		let p = clamp(vec2<i32>(pixel), vec2<i32>(0), vec2<i32>(textureDimensions(ssrDepthMsaa)) - vec2<i32>(1));
-		var depth = 1.0;
-		for (var i = 0; i < i32(ssr.params.y); i++) {
-			depth = min(depth, textureLoad(ssrDepthMsaa, p, i));
-		}
-		return depth;
+		return textureLoad(ssrDepthMsaa, p, 0);
 	}
 	let p = clamp(vec2<i32>(pixel), vec2<i32>(0), vec2<i32>(textureDimensions(ssrDepth)) - vec2<i32>(1));
 	return textureLoad(ssrDepth, p, 0);
 }
 
-// Target pixel of a camera-relative world point, and its view depth in w; w <= 0 behind the camera.
-fn ssrProject(p: vec3<f32>) -> vec3<f32> {
-	let clip = frame.viewProj * vec4<f32>(p, 1.0);
+// Target pixel of a clip-space point, and its view depth in z; z <= 0 behind the camera or outside the viewport.
+fn ssrProject(clip: vec4<f32>) -> vec3<f32> {
 	if (clip.w <= 1e-4) { return vec3<f32>(-1.0, -1.0, 0.0); }
 	let ndc = clip.xy / clip.w;
 	let local = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
@@ -84,12 +80,15 @@ fn ssrBehind(projected: vec3<f32>) -> f32 {
 fn ssrTrace(origin: vec3<f32>, direction: vec3<f32>, jitter: f32) -> vec3<f32> {
 	let steps = max(i32(ssr.trace.x), 1);
 	let longest = ssr.trace.y;
+	// The projection is linear before the divide, so points along the ray need no matrix of their own.
+	let clipOrigin = frame.viewProj * vec4<f32>(origin, 1.0);
+	let clipDirection = frame.viewProj * vec4<f32>(direction, 0.0);
 	var previous = 0.0;
 	for (var i = 1; i <= steps; i++) {
 		// Quadratic spacing: fine steps near the surface, where contact reflections are judged.
 		let f = (f32(i) - jitter) / f32(steps);
 		let t = longest * f * f;
-		let projected = ssrProject(origin + direction * t);
+		let projected = ssrProject(clipOrigin + clipDirection * t);
 		if (projected.z <= 0.0) { break; }
 		let behind = ssrBehind(projected);
 		let thickness = max(ssr.trace.z * projected.z, (t - previous) * 1.5);
@@ -98,10 +97,10 @@ fn ssrTrace(origin: vec3<f32>, direction: vec3<f32>, jitter: f32) -> vec3<f32> {
 			var far = t;
 			for (var j = 0; j < 5; j++) {
 				let middle = 0.5 * (near + far);
-				let probe = ssrProject(origin + direction * middle);
+				let probe = ssrProject(clipOrigin + clipDirection * middle);
 				if (probe.z > 0.0 && ssrBehind(probe) > 0.0) { far = middle; } else { near = middle; }
 			}
-			let hit = ssrProject(origin + direction * far);
+			let hit = ssrProject(clipOrigin + clipDirection * far);
 			if (hit.z <= 0.0) { return vec3<f32>(0.0); }
 			let local = (hit.xy - ssr.viewport.xy) / ssr.viewport.zw;
 			let edge = min(min(local.x, 1.0 - local.x), min(local.y, 1.0 - local.y));
@@ -120,8 +119,16 @@ fn ssrDecode(c: vec3<f32>) -> vec3<f32> {
 
 // Inverse of toneMap on [0, 1).
 fn ssrInverseToneMap(c: vec3<f32>) -> vec3<f32> {
-	let y = clamp(c, vec3<f32>(0.0), vec3<f32>(0.995));
-	let mode = frame.params.y;
+	if (frame.params.y > 9.5) {
+		let mode = frame.params.y - 10.0;
+		if (mode > 0.5 && mode < 1.5) { return ssrInverseToneMapDisplay(clamp(c, vec3<f32>(0.0), vec3<f32>(0.9985)), mode); }
+		// Above display white the target holds multiples of it.
+		return select(ssrInverseToneMapDisplay(clamp(c, vec3<f32>(0.0), vec3<f32>(1.0)), mode), c * select(1.0, 7.2417, mode > 1.5), c > vec3<f32>(1.0));
+	}
+	return ssrInverseToneMapDisplay(clamp(c, vec3<f32>(0.0), vec3<f32>(0.995)), frame.params.y);
+}
+
+fn ssrInverseToneMapDisplay(y: vec3<f32>, mode: f32) -> vec3<f32> {
 	if (mode < 0.5) { return y; }
 	if (mode < 1.5) { return y / (vec3<f32>(1.0) - y); }
 	let a = vec3<f32>(2.51) - 2.43 * y;
@@ -138,7 +145,7 @@ fn ssrFogAmount(worldPos: vec3<f32>, fogged: f32) -> f32 {
 }
 
 // Mirrors the ambient specular light of shadeSurface (environment, else sky); keep both in step.
-fn ssrAmbientSpecular(n: vec3<f32>, v: vec3<f32>, roughness: f32, a: f32) -> vec3<f32> {
+fn ssrAmbientSpecular(position: vec3<f32>, n: vec3<f32>, v: vec3<f32>, roughness: f32, a: f32) -> vec3<f32> {
 	var light = frame.ambient.rgb;
 	let r = reflect(-v, n);
 	if (environment.params.x > 0.5) {
@@ -147,6 +154,13 @@ fn ssrAmbientSpecular(n: vec3<f32>, v: vec3<f32>, roughness: f32, a: f32) -> vec
 	}
 	else if (frame.ambient.w > 0.0) {
 		light += skyColor(normalize(mix(r, n, a))) * frame.ambient.w;
+	}
+	if (fnk_lightVolumes.info.x > 0.5) {
+		light = fnk_volumeSpecular(light, frame.ambient.rgb, fnk_volumeLight(position, n, r));
+	}
+	if (environment.params.w > 0.5) {
+		let smoothness = 1.0 - a;
+		light = reflectionProbes(light, position, normalize(mix(n, r, smoothness * (sqrt(smoothness) + a))), roughness);
 	}
 	return light;
 }
@@ -184,7 +198,7 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 	let screenOcclusion = screenAmbientOcclusion(in.clip_position.xy, in.worldPos);
 	if (screenOcclusion < 1.0) { occlusion = specularOcclusion(NoV, min(s.occlusion, screenOcclusion), roughness); }
 	let reflectance = envBRDF(f0, roughness, NoV) * occlusion;
-	let color = max(base + reflectance * (incoming - ssrAmbientSpecular(n, v, roughness, a)) * amount, vec3<f32>(0.0));
+	let color = max(base + reflectance * (incoming - ssrAmbientSpecular(in.worldPos, n, v, roughness, a)) * amount, vec3<f32>(0.0));
 	return vec4<f32>(encodeOutput(applyFog(toneMap(color * exposure), in.worldPos, in.fogged)), 1.0);
 }
 )WGSL";
@@ -194,7 +208,7 @@ fn fs_ssr(in: VertexOutput, @builtin(front_facing) front: bool) -> @location(0) 
 		if (SsrModule && SsrPipelineLayout && SsrUniformBuffer) return true;
 		if (SsrAttempted || !SceneInputsReady) return false;
 		SsrAttempted = true;
-		const std::string source = std::string(BuiltInShaders::k_MeshWGSL) + k_SsrWGSL;
+		const std::string source = BuiltInShaders::MeshWGSL() + k_SsrWGSL;
 		wgpu::ShaderSourceWGSL wgsl{};
 		wgsl.code = source.c_str();
 		wgpu::ShaderModuleDescriptor moduleDesc{};

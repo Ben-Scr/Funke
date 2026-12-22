@@ -58,6 +58,21 @@ namespace Funke {
 		High = 2,  // 4 rays x 12 steps
 	};
 
+	// Serialized by name in project.json; append only. Sun shadows whose edges widen with the distance to the caster; acts
+	// only while the main directional light has an Angular Size.
+	enum class SoftShadowsQualityLevel : uint8_t {
+		Off = 0,
+		Low = 1,   // 8 blocker + 16 filter samples
+		High = 2,  // 16 + 32
+	};
+
+	// Serialized by name in project.json; append only. Acts only for cameras with Volumetric Fog.
+	enum class VolumetricFogQualityLevel : uint8_t {
+		Off = 0,
+		Low = 1,   // 16 steps along each ray, 4 samples per point/spot light
+		High = 2,  // 32 + 8
+	};
+
 	enum class ToneMappingMode : uint8_t {
 		None = 0,
 		Reinhard = 1,
@@ -140,9 +155,12 @@ namespace Funke {
 		ShadowQualityLevel ShadowQuality = ShadowQualityLevel::Medium;
 		float ShadowDistance = 40.0f;   // world units from the camera covered by the directional shadow
 		int32_t ShadowCascades = 1;     // maps the shadow distance is split into; 1 = one map (cheapest)
+		SoftShadowsQualityLevel SoftShadows = SoftShadowsQualityLevel::High;  // for lights with an Angular Size
 		int32_t MaxLights = 16;         // per frame, directional lights first, then the nearest point/spot lights
 		float Exposure = 1.0f;          // linear multiplier before tone mapping
 		ToneMappingMode ToneMapping = ToneMappingMode::ACES;
+		VolumetricFogQualityLevel VolumetricFog = VolumetricFogQualityLevel::High;  // for cameras with Volumetric Fog
+		bool HdrSceneColor = false;     // keep light brighter than white until post-processing
 		AmbientOcclusionQualityLevel AmbientOcclusion = AmbientOcclusionQualityLevel::Off;
 		float AmbientOcclusionRadius = 1.0f;     // world units an occluder may be away from the shaded point
 		float AmbientOcclusionIntensity = 1.0f;  // exponent on the visibility; 1 = the physically based value
@@ -195,6 +213,12 @@ namespace Funke {
 			GraphicsSettings::MinShadowDistance, GraphicsSettings::MaxShadowDistance);
 		settings.ShadowCascades = std::clamp(settings.ShadowCascades,
 			GraphicsSettings::MinShadowCascades, GraphicsSettings::MaxShadowCascades);
+		settings.SoftShadows = static_cast<SoftShadowsQualityLevel>(std::min(
+			static_cast<uint8_t>(settings.SoftShadows),
+			static_cast<uint8_t>(SoftShadowsQualityLevel::High)));
+		settings.VolumetricFog = static_cast<VolumetricFogQualityLevel>(std::min(
+			static_cast<uint8_t>(settings.VolumetricFog),
+			static_cast<uint8_t>(VolumetricFogQualityLevel::High)));
 		settings.MaxLights = std::clamp(settings.MaxLights, GraphicsSettings::MinMaxLights, GraphicsSettings::MaxMaxLights);
 		if (std::isnan(settings.Exposure)) {
 			settings.Exposure = 1.0f;

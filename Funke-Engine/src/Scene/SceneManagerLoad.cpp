@@ -8,6 +8,12 @@
 #include "Core/Application.hpp"
 #include "Core/Exceptions.hpp"
 #include "Events/SceneEvents.hpp"
+#if FUNKE_WITH_3D && FUNKE_WITH_RENDER
+#include "Components/Graphics/MeshRendererComponent.hpp"
+#include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
+#include "Components/Tags.hpp"
+#include "Graphics/MeshAsset.hpp"
+#endif
 #include "Serialization/Json.hpp"
 #include "Serialization/SceneSerializer.hpp"
 
@@ -21,6 +27,27 @@
 
 namespace Funke {
 	using SceneManagerDetail::ScopeExit;
+
+	namespace {
+		// The first frame needs every enabled renderer's mesh (its bounds decide visibility), so load them side by side.
+		void PreloadMeshes(Scene& scene) {
+#if FUNKE_WITH_3D && FUNKE_WITH_RENDER
+			Application* app = Application::GetInstance();
+			if (!app || !app->GetRenderer3D()) return;
+			std::vector<uint64_t> guids;
+			auto& registry = scene.GetRegistry();
+			for (auto [entity, renderer] : registry.view<MeshRendererComponent>(entt::exclude<DisabledTag, InheritedDisabledTag>).each()) {
+				if (renderer.CustomMesh) guids.push_back(renderer.CustomMesh);
+			}
+			for (auto [entity, renderer] : registry.view<SkinnedMeshRendererComponent>(entt::exclude<DisabledTag, InheritedDisabledTag>).each()) {
+				if (renderer.Model) guids.push_back(renderer.Model);
+			}
+			MeshLibrary::Preload(guids);
+#else
+			(void)scene;
+#endif
+		}
+	}
 
 	SceneLoadResult SceneManager::TryLoadSceneImpl(const std::string& name) {
 		return LoadSceneInternal(name, false);
@@ -190,6 +217,8 @@ namespace Funke {
 					"Scene setup failed for '" + name + "'");
 			}
 		}
+
+		PreloadMeshes(*newScene);
 
 		const bool shouldActivate = !suspendLifecycle && (makeActive || !m_ActiveScene || !additive);
 		if (shouldActivate) {

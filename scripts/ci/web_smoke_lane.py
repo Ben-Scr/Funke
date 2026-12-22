@@ -4,7 +4,7 @@
 Builds real Web exports of the versioned fixture with `funke build --platform Web --development` and runs
 scripts/ci/platform_export_smoke.py on them in headless Chrome/Edge/Chromium:
 
-  pass, async-loading, physics-off, physics-on         must pass
+  pass, async-loading, physics-off, physics-on         must pass (pass also reloads the page, then leaves it)
   wrong-pixel, missing-marker, broken-artifact, no-webgpu, script-exception, no-script-runtime,
   adapter-mismatch                                      must fail
 
@@ -275,7 +275,7 @@ class Lane:
             [a for text in PHYSICS_OFF_ERRORS for a in ("--allow-error", text)]
         physics_on = [a for line in PHYSICS_ON for a in ("--expect-log", line)]
         cases = {
-            "pass": (0, adapter + MARKER + PIXELS + web(entries["ok"])),
+            "pass": (0, adapter + MARKER + PIXELS + web(entries["ok"]) + ["--reload"]),
             "adapter-mismatch": (1, ["--expect-adapter", other] + MARKER + PIXELS + web(entries["ok"])),
             "wrong-pixel": (1, MARKER + ["--expect-pixel", "0.16,0.85,0,255,0"] + web(entries["ok"])),
             "missing-marker": (1, ["--timeout", "25", "--expect-log", "WEBSMOKE never"] + PIXELS + web(entries["ok"])),
@@ -304,7 +304,7 @@ class Lane:
             write(fake / "target.json", json.dumps(target, indent=2))
             write(fake / "mock.json", json.dumps(mock, indent=2))
             cases.update({
-                "bound-pass": (0, adapter + proof + MARKER + PIXELS + web(artifact)),
+                "bound-pass": (0, adapter + proof + MARKER + PIXELS + web(artifact) + ["--reload"]),
                 # Receipt of the ok export presented for another real export: rejected before the browser starts.
                 "foreign-artifact": (1, adapter + proof + MARKER + PIXELS + web(entries["exception"])),
                 "wrong-commit": (1, adapter + ["--build-evidence", str(receipt), "--expected-commit", other_commit,

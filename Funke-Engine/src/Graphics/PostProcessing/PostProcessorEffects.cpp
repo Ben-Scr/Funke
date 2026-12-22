@@ -41,7 +41,7 @@ namespace Funke {
 			wgpu::TextureView srcView,
 			uint32_t dstWidth, uint32_t dstHeight,
 			const PostProcessing2DComponent::BloomSettings& b,
-			int maximumTaps)
+			int maximumTaps, float hdrToneMapping)
 		{
 			// Half resolution: the threshold pass's bilinear fetch doubles as a 2x2 downsample, and the
 			// blur touches a quarter of the pixels. The composite samples by UV, so it's resolution-agnostic.
@@ -79,6 +79,7 @@ namespace Funke {
 
 				float u[4]{};
 				u[0] = b.Threshold;
+				u[1] = hdrToneMapping;
 				RunEffectPass(impl, thresholdPipeline, srcView, tempALook.ColorView,
 					impl.BloomThresholdUniformBuffer, u, sizeof(u),
 					"postprocess-bloom-threshold", true);
@@ -212,13 +213,14 @@ namespace Funke {
 			wgpu::TextureView srcView, wgpu::TextureView dstView, wgpu::TextureFormat dstFormat,
 			uint32_t dstWidth, uint32_t dstHeight,
 			const PostProcessing2DComponent& settings, const CompositeEffects& effects,
-			int maximumTaps, float timeSeconds, wgpu::Buffer uniformBuffer, bool clearTarget)
+			int maximumTaps, float timeSeconds, wgpu::Buffer uniformBuffer, bool clearTarget,
+			float hdrToneMapping)
 		{
 			wgpu::RenderPipeline pipeline = GetOrCreateCompositePipeline(impl, compositeShader, dstFormat);
 			if (!pipeline) return;
 
 			wgpu::TextureView bloomView = effects.Bloom
-				? RunBloomPrepass(impl, thresholdShader, blurShader, srcView, dstWidth, dstHeight, settings.Bloom, maximumTaps)
+				? RunBloomPrepass(impl, thresholdShader, blurShader, srcView, dstWidth, dstHeight, settings.Bloom, maximumTaps, hdrToneMapping)
 				: nullptr;
 
 			const auto& bloom = settings.Bloom;
@@ -237,7 +239,7 @@ namespace Funke {
 			u.ExposureContrastSaturation = { cg.Exposure, cg.Contrast, cg.Saturation, 0.0f };
 			u.TemperatureTint = { cg.Temperature, cg.Tint, 0.0f, 0.0f };
 			u.Lens = { lens.Intensity, lens.Scale, lens.Center.x, lens.Center.y };
-			u.Chromatic = { settings.ChromaticAberration.Intensity, 0.0f, 0.0f, 0.0f };
+			u.Chromatic = { settings.ChromaticAberration.Intensity, hdrToneMapping, 0.0f, 0.0f };
 			u.VignetteColor = { vignette.Color.r, vignette.Color.g, vignette.Color.b, vignette.Color.a };
 			u.VignetteCenterSmooth = { vignette.Center.x, vignette.Center.y, vignette.Intensity, vignette.Smoothness };
 			u.VignetteRound = { vignette.Roundness, 0.0f, 0.0f, 0.0f };
@@ -393,7 +395,7 @@ namespace Funke {
 			CompositeEffects Effects{};
 			size_t CustomSlot = 0;
 		};
-		std::array<Step, 4 + PostProcessing2DComponent::MaxCustomEffects> steps{};
+		std::array<Step, 5 + PostProcessing2DComponent::MaxCustomEffects> steps{};
 		size_t stepCount = 0;
 		auto composite = [&]() -> CompositeEffects& {
 			if (stepCount == 0 || steps[stepCount - 1].Type != Step::Kind::Composite) {
@@ -401,6 +403,9 @@ namespace Funke {
 			}
 			return steps[stepCount - 1].Effects;
 		};
+		// The first composite pass turns an HDR scene into display colour, which every later effect expects.
+		const float hdrToneMapping = scene ? scene->HdrToneMapping : 0.0f;
+		if (hdrToneMapping > 0.0f)                 composite();
 		if (settings->Bloom.IsEffective())         composite().Bloom = true;
 		if (settings->ColorGrading.Enabled)        composite().ColorGrading = true;
 		if (settings->GaussianBlur.Enabled)        steps[stepCount++] = Step{ Step::Kind::GaussianBlur };
@@ -543,8 +548,9 @@ namespace Funke {
 				case Step::Kind::Composite:
 					RunCompositeStep(*m_Impl, *m_BloomThresholdShader, *m_BloomBlurShader, *m_CompositeShader,
 						curSrcView, passDstView, passDstFormat, dstWidth, dstHeight, *settings, step.Effects,
-						maximumTaps, currentTime, m_Impl->CompositeUniformBuffers[std::min<size_t>(compositeIndex++, 1)],
-						clearTarget);
+						maximumTaps, currentTime, m_Impl->CompositeUniformBuffers[std::min<size_t>(compositeIndex, 1)],
+						clearTarget, compositeIndex == 0 ? hdrToneMapping : 0.0f);
+					++compositeIndex;
 					break;
 				case Step::Kind::GaussianBlur:
 					RunGaussianBlurPass(*m_Impl, *m_BloomBlurShader,

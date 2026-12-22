@@ -58,6 +58,9 @@ namespace Funke {
 		virtual bool DesignItem(float, float, OverlayItem&) { return false; }
 		virtual bool CapturesTouch(int64_t) const { return false; }
 		virtual void Update(const ScreenInput& input) = 0;
+		// A value that stays the same as long as Paint would append exactly the same draws for this size; zero when that
+		// is unknown. The renderer then draws the canvas from its last frame's buffers and skips Paint.
+		virtual uint64_t PaintToken(float, float) { return 0; }
 		// Append in paint order above the scene. Text views must survive the render pass.
 		virtual void Paint(float width, float height, std::vector<Instance44>& images,
 			std::vector<TextDrawCmd>& labels) = 0;

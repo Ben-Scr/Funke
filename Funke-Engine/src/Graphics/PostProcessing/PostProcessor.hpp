@@ -29,6 +29,8 @@ namespace Funke {
 		std::array<glm::vec4, 4> CascadeParams{};
 		wgpu::TextureView Depth, Shadow;
 		uint32_t Samples = 1;
+		// 10 + ToneMappingMode when src keeps light brighter than display white (GraphicsSettings::HdrSceneColor), else 0.
+		float HdrToneMapping = 0.0f;
 	};
 
 	class FUNKE_API PostProcessor {

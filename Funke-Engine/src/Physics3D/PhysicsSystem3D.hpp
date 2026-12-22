@@ -7,11 +7,12 @@
 
 namespace Funke {
 
-	// Runs the scene's Jolt world in play mode. The world is created on the first fixed step that
-	// finds a 3D physics component and dropped again outside play mode.
+	// Owns the scene's part of the 3D simulation in play mode: created on the first fixed step that finds a 3D physics
+	// component, dropped again outside play mode. All loaded scenes share one simulation; a detached scene has its own.
 	class FUNKE_API PhysicsSystem3D : public SceneSystem {
 	public:
-		void FixedUpdate(Scene& scene) override;
+		// One step for all loaded scenes, after each of them ran its own fixed update.
+		static void FixedUpdateLoadedScenes();
 		void OnPreRender(Scene& scene) override;
 		void OnDestroy(Scene& scene) override;
 
@@ -20,6 +21,9 @@ namespace Funke {
 
 		// The scene's world via its PhysicsSystem3D; null when the scene has none.
 		static PhysicsWorld3D* FindWorld(Scene& scene, bool create = true);
+
+		// A world to query from scene: its own, else that of any loaded scene, since they share the simulation.
+		static PhysicsWorld3D* FindQueryWorld(Scene& scene);
 
 		static bool HasPhysicsComponents(Scene& scene);
 

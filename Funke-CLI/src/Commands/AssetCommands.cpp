@@ -2,6 +2,7 @@
 #include "Commands.hpp"
 #include "Commands/SceneSchema.hpp"
 #include "Commands/ProjectPackages.hpp"
+#include "Commands/ScriptFieldChecks.hpp"
 #include "Commands/CommandHelpers.hpp"
 
 #include "Animation/AnimationClip.hpp"
@@ -24,6 +25,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <future>
 #include <iterator>
 #include <map>
 #include <set>
@@ -152,6 +154,14 @@ namespace Funke::Cli {
 			explicit Validator(FunkeProject& project) : m_Project(project) {}
 
 			std::vector<Issue> Run() {
+				// Compiling the shaders needs nothing from the other checks, so it runs beside them.
+				m_ShaderDiagnostics = std::async(std::launch::async, [assets = Path::FromUtf8(m_Project.AssetsDirectory)] {
+					std::map<std::filesystem::path, std::vector<ShaderDiagnostic>> found;
+					for (const std::filesystem::path& file : FilesUnder(assets)) {
+						if (ToLower(Path::ToUtf8(file.extension())) == ".wgsl") CustomShaderLibrary::ValidateFile(Path::ToUtf8(file), found[file]);
+					}
+					return found;
+				});
 				CheckProject();
 				CheckBuildProfiles();
 				IndexMetas();
@@ -159,8 +169,12 @@ namespace Funke::Cli {
 				CheckLocalization();
 				CheckShaders();
 				CheckAnimations();
+				CheckFieldValues();
 				return std::move(m_Issues);
 			}
+
+			// Why the values of Data Assets and C# script fields stayed unchecked; empty when they were checked.
+			const std::string& GetUncheckedFieldsReason() const { return m_UncheckedFieldsReason; }
 
 		private:
 			void Error(const std::filesystem::path& file, std::string message) { Add(true, file, std::move(message)); }
@@ -600,9 +614,98 @@ namespace Funke::Cli {
 								+ (name && name->IsString() ? name->AsStringOr() : std::string("?")) + ": ";
 							CheckScriptFieldReference(file, where, type && type->IsString() ? type->AsStringOr() : std::string(),
 								value->AsStringOr(), byUuid);
+							if (name && name->IsString()) {
+								m_FieldValues.push_back({ file, where.substr(0, where.size() - 2), std::string(className), name->AsStringOr(), value->AsStringOr(), false });
+							}
 						}
 					}
 				}
+				for (std::size_t i = 0; i < entities.size(); ++i) {
+					if (!entities[i].IsObject()) continue;
+					const std::string label = "entity[" + std::to_string(i) + "] ";
+					CollectOverrideValues(file, label + "Overrides.", entities[i].FindMember("Overrides"));
+					const Json::Value* perEntity = entities[i].FindMember("EntityOverrides");
+					if (!perEntity || !perEntity->IsObject()) continue;
+					for (const auto& [uuid, overrides] : perEntity->GetObject()) {
+						CollectOverrideValues(file, label + "EntityOverrides." + std::string(uuid) + ".", &overrides);
+					}
+				}
+			}
+
+			// "Class.Field" overrides; a component path is no script class and drops out in CheckFieldValues.
+			void CollectOverrideValues(const std::filesystem::path& file, const std::string& where, const Json::Value* overrides) {
+				if (!overrides || !overrides->IsObject()) return;
+				for (const auto& [path, value] : overrides->GetObject()) {
+					if (value.IsString() && path.find('.') != std::string::npos) {
+						m_FieldValues.push_back({ file, where + std::string(path), {}, std::string(path), value.AsStringOr(), false });
+					}
+				}
+			}
+
+			// Runs last: it starts the script runtime, which the engine load tests above must not see.
+			void CheckFieldValues() {
+				if ((m_FieldValues.empty() && m_DataAssetTypes.empty()) || !m_Project.HasModule(EngineModules::k_IdCSharp)) return;
+				const ScriptFieldChecks checks(m_Project);
+				m_UncheckedFieldsReason = checks.GetUnavailableReason();
+				if (!m_UncheckedFieldsReason.empty()) return;
+
+				std::unordered_map<std::string, bool> knownTypes;
+				for (const auto& [file, type] : m_DataAssetTypes) {
+					const auto [entry, added] = knownTypes.emplace(type, false);
+					if (added) entry->second = checks.Check(type, "", "", true).ClassFound || HasOtherLanguageClass(type);
+					if (!entry->second) Warning(file, "no DataAsset class '" + type + "' in the built scripts; references to this asset load as null");
+				}
+				for (const FieldValue& field : m_FieldValues) {
+					ScriptFieldChecks::Result result;
+					if (!field.Class.empty()) {
+						result = checks.Check(field.Class, field.Field, field.Value, field.DataAsset);
+					}
+					else {
+						// An override path does not say where a namespaced class name ends.
+						for (std::size_t dot = field.Field.find('.'); dot != std::string::npos && !result.ClassFound; dot = field.Field.find('.', dot + 1)) {
+							result = checks.Check(field.Field.substr(0, dot), field.Field.substr(dot + 1), field.Value, false);
+						}
+					}
+					if (!result.ClassFound) continue;
+					if (!result.FieldFound) {
+						// Scenes keep the values of removed script fields until their next save.
+						if (field.DataAsset) Warning(field.File, field.Where + ": " + field.Class + " has no such field; the value is ignored");
+						continue;
+					}
+					for (const ScriptFieldChecks::Issue& issue : result.Issues) {
+						const std::string where = field.Where + issue.At + ": ";
+						if (issue.Kind == "error") Error(field.File, where + issue.Text);
+						else if (issue.Kind == "warning" || (issue.Kind == "unsupported" && field.DataAsset)) Warning(field.File, where + issue.Text);
+						else if (issue.Kind == "asset") CheckAssetValue(field.File, where, issue.Text);
+					}
+				}
+			}
+
+			// An asset field holds a GUID or a path.
+			void CheckAssetValue(const std::filesystem::path& file, const std::string& where, const std::string& text) {
+				if (const std::optional<uint64_t> guid = ParseGuid(Json::Value(text))) {
+					if (*guid != 0 && !KnownGuid(*guid)) Warning(file, where + "GUID " + text + " matches no .meta or built-in asset; the field loads as null");
+					return;
+				}
+				std::error_code error;
+				const std::filesystem::path path = Path::FromUtf8(text);
+				for (const std::filesystem::path& base : { Path::FromUtf8(m_Project.AssetsDirectory), Path::FromUtf8(m_Project.RootDirectory) }) {
+					if (std::filesystem::exists(base / path, error)) return;
+				}
+				Error(file, where + "'" + text + "' is neither an asset GUID nor the path of an asset");
+			}
+
+			// Bolt and native C++ Data Asset classes are not in the C# assembly.
+			bool HasOtherLanguageClass(const std::string& type) const {
+				const std::string name = type.substr(type.find_last_of(".:") + 1);
+				for (const std::string& root : { m_Project.AssetsDirectory, m_Project.NativeScriptsDir }) {
+					for (const std::filesystem::path& file : FilesUnder(Path::FromUtf8(root))) {
+						const std::string extension = ToLower(Path::ToUtf8(file.extension()));
+						if ((extension == ".bolt" || extension == ".cpp" || extension == ".hpp" || extension == ".h")
+							&& File::ReadAllText(Path::ToUtf8(file)).find(name) != std::string::npos) return true;
+					}
+				}
+				return false;
 			}
 
 			void CheckScriptFieldReference(const std::filesystem::path& file, const std::string& where, const std::string& type,
@@ -762,12 +865,13 @@ namespace Funke::Cli {
 			// User shaders compile here as in the engine (headless device), and materials must point at one.
 			void CheckShaders() {
 				const std::filesystem::path assets = Path::FromUtf8(m_Project.AssetsDirectory);
+				const auto shaderDiagnostics = m_ShaderDiagnostics.get();
 				for (const std::filesystem::path& file : FilesUnder(assets)) {
 					const std::string extension = ToLower(Path::ToUtf8(file.extension()));
 					if (extension == ".wgsl") {
-						std::vector<ShaderDiagnostic> diagnostics;
-						CustomShaderLibrary::ValidateFile(Path::ToUtf8(file), diagnostics);
-						for (const ShaderDiagnostic& diagnostic : diagnostics) {
+						const auto found = shaderDiagnostics.find(file);
+						if (found == shaderDiagnostics.end()) continue;
+						for (const ShaderDiagnostic& diagnostic : found->second) {
 							std::string message = diagnostic.Line > 0 ? "line " + std::to_string(diagnostic.Line) + ": " : std::string{};
 							message += diagnostic.Message;
 							Add(diagnostic.IsError, file, std::move(message));
@@ -1016,8 +1120,10 @@ namespace Funke::Cli {
 						if (const Json::Value* fields = root.FindMember("fields"); fields && fields->IsObject()) {
 							for (const auto& [name, value] : fields->GetObject()) {
 								if (!value.IsString()) Error(file, "fields." + name + " must be a string (other values load as empty)");
+								else if (type) m_FieldValues.push_back({ file, "fields." + name, type->AsStringOr(), name, value.AsStringOr(), true });
 							}
 						}
+						if (type && type->IsString() && !type->AsStringOr().empty()) m_DataAssetTypes.emplace_back(file, type->AsStringOr());
 						continue;
 					}
 					if (extension == ".scene") {
@@ -1070,8 +1176,20 @@ namespace Funke::Cli {
 			std::unordered_map<uint64_t, std::string> m_GuidToPath;
 			std::unordered_map<uint64_t, std::string> m_GuidToExtension;
 			std::unordered_map<uint64_t, Json::Value> m_PrefabRoots;
+			struct FieldValue {
+				std::filesystem::path File;
+				std::string Where;
+				std::string Class; // empty for an override: Field is then "<Class>.<Field>"
+				std::string Field;
+				std::string Value;
+				bool DataAsset = false;
+			};
+			std::vector<FieldValue> m_FieldValues;
+			std::vector<std::pair<std::filesystem::path, std::string>> m_DataAssetTypes;
+			std::string m_UncheckedFieldsReason;
 			// Localized Text key -> first file using it.
 			std::map<std::string, std::filesystem::path> m_LocalizedTextKeys;
+			std::future<std::map<std::filesystem::path, std::vector<ShaderDiagnostic>>> m_ShaderDiagnostics;
 			bool m_MissingMetas = false;
 		};
 
@@ -1092,7 +1210,14 @@ namespace Funke::Cli {
 		const ProjectPackages packages(*project);
 		packages.NoteSkipped();
 
-		const std::vector<Issue> issues = Validator(*project).Run();
+		Validator validator(*project);
+		const std::vector<Issue> issues = validator.Run();
+		const std::string& uncheckedFields = validator.GetUncheckedFieldsReason();
+		if (!uncheckedFields.empty()) {
+			Note("note: the values of Data Assets and C# script fields stay unchecked: " + uncheckedFields
+				+ ". Build the scripts (`dotnet build " + Path::ToUtf8(Path::FromUtf8(project->CsprojPath).filename())
+				+ " -c Release` in the project folder), then validate again.");
+		}
 		const auto errors = std::count_if(issues.begin(), issues.end(), [](const Issue& issue) { return issue.IsError; });
 		const auto warnings = static_cast<std::ptrdiff_t>(issues.size()) - errors;
 
@@ -1116,6 +1241,7 @@ namespace Funke::Cli {
 				entry.AddMember("reason", skipped.Reason);
 			}
 			root.AddMember("uncheckedPackages", std::move(unchecked));
+			root.AddMember("uncheckedFieldValues", uncheckedFields);
 			Out(Json::Stringify(root, true));
 		}
 		else {

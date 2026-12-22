@@ -210,6 +210,7 @@ namespace Funke {
 			if (m_Job) FailJob("superseded by a newer command");
 			Dispatch(incoming.Ticket, incoming.Message);
 			EnsureGameSurface();
+			m_LastRequest = Clock::now();
 		}
 		UpdateJob();
 
@@ -220,6 +221,7 @@ namespace Funke {
 		}
 		// A minimized editor would otherwise sleep before it gets to close.
 		if (m_QuitAwakeSeconds > 0.0f) m_QuitAwakeSeconds -= dt;
+		if (m_Job || Clock::now() - m_LastRequest < std::chrono::seconds(2)) app.RequestIdleWait(0);
 		KeepAwake(m_Job.has_value() || m_Server.HasRequests() || m_QuitConfirmDelay >= 0.0f || m_QuitAwakeSeconds > 0.0f);
 		if (m_KeptAwake) {
 			// Nothing presents (and so nothing waits for vsync) while minimized; hold the loop near 60 fps.

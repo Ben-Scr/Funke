@@ -50,6 +50,7 @@ Position and rotation come from the entity's `Transform2D`. 2D draw order is `so
 | Skybox material (`skyboxMaterial`) | none | `.material` with a `Skybox` shader; `ambientFromSkybox` lights from it |
 | Environment lighting (`environmentLighting`, `environmentMap`, `environmentIntensity` 1, `environmentRotation` 0, `environmentRefreshInterval` 0) | off | Image-based ambient + roughness-blurred reflections from an equirectangular map (`.hdr` = linear HDR) or, without a map, the captured sky / skybox material; replaces the `skyAmbient` gradient. Refresh (s) only for skies animated by `globals.time` |
 | Fog (`fog`, `fogColor`, `fogStart` 40, `fogEnd` 160) | off | Distance fog; match `fogColor` to `skyHorizon` |
+| Volumetric fog (`volumetricFog`, `volumetricColor`, `volumetricDensity` 0.03, `volumetricHeight` 0, `volumetricHeightFalloff` 0, `volumetricAnisotropy` 0.5, `volumetricLightIntensity` 1, `volumetricAmbient` 0.25, `volumetricDistance` 64) | off | Sun shafts and lamp glow, shadowed. Density 0.02–0.05 for dusty air; falloff ~0.3 for ground mist; ambient ~0.1 indoors. The sun needs `castShadows`. Transparent things get the fog behind them. ~0.7 ms desktop 1440p |
 | Post processing (`postProcessing`) | true | Written only when false |
 
 ### Near, far and z-fighting

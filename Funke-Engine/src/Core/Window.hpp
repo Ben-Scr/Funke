@@ -51,6 +51,11 @@ namespace Funke {
 
 		// Drains the SDL event queue and routes events to the owning Window and the native hooks.
 		static void PollEvents();
+		// Seconds since the last keyboard, mouse, touch, drop or window event of any of the app's windows. Gamepads don't
+		// count, their sensors never rest. Lets UI hosts slow down while nobody interacts. Main thread.
+		static double GetSecondsSinceUserEvent();
+		// Whether any of the app's windows has keyboard focus.
+		static bool IsAnyWindowFocused();
 
 		// Raw SDL events for consumer-side backends (ImGui's SDL3 platform backend) that live outside engine.dll.
 		using NativeEventHook = std::function<void(const SDL_Event&)>;

@@ -1,5 +1,6 @@
 #include "pch.hpp"
 #include "Commands/ProjectPackages.hpp"
+#include "Commands/CommandHelpers.hpp"
 #include "Cli.hpp"
 
 #include "Core/Application.hpp"
@@ -38,25 +39,6 @@ namespace Funke::Cli {
 			void ConfigureScenes() override {
 				SceneManager::RegisterScene("##funke-cli-packages").WithoutDefaultCamera2D().SetAsStartupScene();
 			}
-		};
-
-		// The host's own warnings repeat what the per-package notes say; --verbose shows them.
-		class QuietEngineLog {
-		public:
-			QuietEngineLog() {
-				if (Options().Verbose) return;
-				for (const std::shared_ptr<spdlog::logger>& logger : { Log::GetCoreLogger(), Log::GetClientLogger() }) {
-					if (!logger) continue;
-					m_Levels.emplace_back(logger, logger->level());
-					logger->set_level(spdlog::level::off);
-				}
-			}
-			~QuietEngineLog() {
-				for (const auto& [logger, level] : m_Levels) logger->set_level(level);
-			}
-
-		private:
-			std::vector<std::pair<std::shared_ptr<spdlog::logger>, spdlog::level::level_enum>> m_Levels;
 		};
 
 		// Why a listed native package never reached FunkePackage_OnLoad.

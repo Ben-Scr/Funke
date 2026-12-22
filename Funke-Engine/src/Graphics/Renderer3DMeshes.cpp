@@ -174,13 +174,23 @@ namespace Funke {
 		const glm::mat4 mainRelativeView = mirror ? mainView.RelativeView(origin) : relativeView;
 		const glm::vec3 mainCameraPosition = mirror ? mainView.RelativePosition(origin) : cameraPosition;
 		const FrustumPlanes mainFrustum = mirror ? ExtractFrustum(mainView.Projection * mainRelativeView) : cameraFrustum;
+		const std::span<Scene* const> lightScenes = GetLightScenes(scene);
+		if (mirror) m_ViewShadows = {}; // its own maps replace the view's
+		const bool viewShadows = !wireframe && m_ViewShadows.Drawn && lightScenes.size() > 1;
 		const SceneLighting lighting = m_ViewOptions.Lighting
-			? CollectLights(registry, mainCameraPosition, mainFrustum, m_Settings.MaxLights, origin) : SceneLighting{};
+			? CollectLights(lightScenes, mainCameraPosition, mainFrustum, m_Settings.MaxLights, origin) : SceneLighting{};
 		const uint32_t shadowResolution = m_ViewOptions.Shadows && m_ViewOptions.Lighting
 			? std::min(GetShadowMapResolution(m_Settings.ShadowQuality), WebGPUBackend::GetMaxTextureDimension2D()) : 0;
 		const bool shadowsEnabled = !wireframe && shadowResolution > 0 && lighting.ShadowedLight >= 0;
 		const Lighting3D::ShadowAtlasLayout shadowAtlas = Lighting3D::GetShadowAtlasLayout(shadowResolution, m_Settings.ShadowCascades);
-		const Lighting3D::ShadowCascadeSet cascades = shadowsEnabled
+		// Light probe captures share one sun map over everything the probes see, whatever the cascade settings.
+		LightProbeCapture* const probeCapture = mirror ? mirror->Probes : nullptr;
+		const float shadowDistance = probeCapture ? probeCapture->Reach * 2.0f : m_Settings.ShadowDistance;
+		const Lighting3D::ShadowCascadeSet cascades = shadowsEnabled && probeCapture
+			? Lighting3D::ComputeShadowCascades(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -probeCapture->Reach)) * relativeView,
+				glm::orthoRH_ZO(-probeCapture->Reach, probeCapture->Reach, -probeCapture->Reach, probeCapture->Reach, 0.0f, shadowDistance),
+				lighting.Selected[static_cast<size_t>(lighting.ShadowedLight)].Direction, shadowDistance, 1, shadowAtlas.TileSize, glm::dvec3(origin))
+			: shadowsEnabled
 			? Lighting3D::ComputeShadowCascades(mainRelativeView, mainView.Projection,
 				lighting.Selected[static_cast<size_t>(lighting.ShadowedLight)].Direction, m_Settings.ShadowDistance,
 				m_Settings.ShadowCascades, shadowAtlas.TileSize, glm::dvec3(origin)) : Lighting3D::ShadowCascadeSet{};
@@ -245,9 +255,12 @@ namespace Funke {
 		const bool surfacePick = !mirror && !wireframe && m_SurfacePick && m_SurfacePick->IsArmedFor(scene);
 		gpu.PickCandidates.clear();
 		EntityHandle submitEntity = entt::null;
-		bool anyCaster = false;
+		// The scene being submitted: scene itself, then the view's other scenes, which only cast shadows into this one.
+		Scene* submitScene = &scene;
+		const entt::registry* submitRegistry = &registry;
+		bool anyCaster = viewShadows && m_ViewShadows.Sun;
 		bool hasDepthOnly = false, hasCoverage = false;
-		bool anyLocalCaster = false;
+		bool anyLocalCaster = viewShadows && m_ViewShadows.Local;
 		bool hadCandidates = false;
 		gpu.FrameSubmeshes.clear();
 		gpu.FrameSubmeshSlots.clear();
@@ -275,11 +288,11 @@ namespace Funke {
 			// A root already has a float local basis. Only parent chains need
 			// double-precision composition before subtracting the render origin.
 			if (!hierarchy || !hierarchy->contains(entity) || hierarchy->get(entity).Parent == entt::null) {
-				auto world = registry.get<Transform3DComponent>(entity).GetLocalMatrix();
+				auto world = submitRegistry->get<Transform3DComponent>(entity).GetLocalMatrix();
 				world[3] -= glm::vec4(origin, 0.0f);
 				return world;
 			}
-			auto world = Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity);
+			auto world = Transform3DHierarchySystem::ComputeWorldMatrixPrecise(*submitRegistry, entity);
 			world[3] -= glm::dvec4(origin, 0.0);
 			return glm::mat4(world);
 		};
@@ -304,13 +317,25 @@ namespace Funke {
 		gpu.SkinnedCandidates.clear();
 		gpu.PendingPoses.clear();
 		const auto now = std::chrono::steady_clock::now();
-		for (EntityHandle entity : skinned) {
-			if (EditorVisibility::IsHidden(registry, entity)) continue;
-			const auto& renderer = skinned.get<const SkinnedMeshRendererComponent>(entity);
-			const MeshAsset* asset = MeshLibrary::Get(renderer.Model);
-			if (!asset) continue;
-			auto* entry = asset->Skin ? &gpu.ResolveSkinnedPose({ &scene, static_cast<uint32_t>(entity) }, renderer, *asset, now) : nullptr;
-			gpu.SkinnedCandidates.push_back({ entity, &renderer, asset, entry });
+		auto addSkinned = [&](Scene& owner, const auto& view, bool castersOnly) {
+			for (EntityHandle entity : view) {
+				if (EditorVisibility::IsHidden(owner.GetRegistry(), entity)) continue;
+				const auto& renderer = view.template get<const SkinnedMeshRendererComponent>(entity);
+				if (castersOnly && !renderer.CastShadows) continue;
+				const MeshAsset* asset = MeshLibrary::Get(renderer.Model);
+				if (!asset) continue;
+				auto* entry = asset->Skin ? &gpu.ResolveSkinnedPose({ &owner, static_cast<uint32_t>(entity) }, renderer, *asset, now) : nullptr;
+				gpu.SkinnedCandidates.push_back({ &owner, entity, &renderer, asset, entry });
+			}
+		};
+		addSkinned(scene, skinned, false);
+		const bool foreignCasters = lightScenes.size() > 1 && !viewShadows && (shadowsEnabled || localTileCount > 0);
+		if (foreignCasters) {
+			for (Scene* other : lightScenes) {
+				if (other == &scene) continue;
+				const entt::registry& otherRegistry = other->GetRegistry();
+				addSkinned(*other, otherRegistry.view<const SkinnedMeshRendererComponent, const Transform3DComponent>(entt::exclude<DisabledTag>), true);
+			}
 		}
 		// Cache insertion and asset resolution finish before workers touch individual pose entries.
 		gpu.EvaluatePendingPoses();
@@ -322,8 +347,10 @@ namespace Funke {
 
 		auto submit = [&](const glm::vec3& localMin, const glm::vec3& localMax, const glm::mat4& world,
 			uint64_t materialGuid, const Color& color, bool lit, bool castShadows, bool cullable, auto&& resolveMesh, const ImportedMeshMaterial* imported = nullptr, const MeshAsset* model = nullptr, uint64_t modelGuid = 0, const glm::mat3* normal = nullptr) {
+			// The view's shadow maps already hold every caster.
+			if (viewShadows) castShadows = false;
 			anyCaster |= castShadows;
-			hadCandidates = true;
+			hadCandidates |= submitScene == &scene;
 			const Material* selectedMaterial = imported ? &imported->Surface : MaterialLibrary::Get(materialGuid);
 			auto [memo, firstUse] = gpu.FrameMaterials.try_emplace(reinterpret_cast<uintptr_t>(selectedMaterial ? selectedMaterial : &k_FallbackMaterial));
 			auto& prepared = memo->second;
@@ -364,6 +391,7 @@ namespace Funke {
 			if (prepared.ShadowOff) castShadows = false;
 			MeshVisibility visibility = ClassifyMeshVisibility(cameraFrustum,
 				shadowsEnabled ? candidateShadowFrustums.data() : nullptr, cascadeCount, worldCenter, worldExtent, cullable, castShadows);
+			if (submitScene != &scene) visibility.Visible = false;
 			// Surfaces that read the reflection or the scene behind, and other layers, stay out of the mirror image but
 			// still cast the shadows the main view samples.
 			if (mirror && visibility.Visible && ((program && (program->Description.ReadsReflection || program->Description.ReadsScene))
@@ -474,10 +502,7 @@ namespace Funke {
 		};
 
 		size_t transformIndex = 0;
-		for (EntityHandle entity : meshes) {
-			const size_t preparedIndex = transformIndex++;
-			if (EditorVisibility::IsHidden(registry, entity)) continue;
-			const auto& renderer = meshes.get<const MeshRendererComponent>(entity);
+		auto submitMesh = [&](EntityHandle entity, const MeshRendererComponent& renderer, size_t preparedIndex) {
 			size_t meshIndex = static_cast<size_t>(renderer.Mesh);
 			glm::vec3 localMin(0.0f);
 			glm::vec3 localMax(0.0f);
@@ -485,7 +510,7 @@ namespace Funke {
 			const glm::mat4 world = parallelTransforms ? gpu.PreparedTransforms[preparedIndex].World : relativeWorld(entity);
 			uint64_t meshGuid = renderer.CustomMesh;
 			if (renderer.FarMesh) {
-				auto& state = gpu.LodHistory[{ static_cast<uint64_t>(scene.GetSceneId()), mainView.LodViewId, entity }];
+				auto& state = gpu.LodHistory[{ static_cast<uint64_t>(submitScene->GetSceneId()), mainView.LodViewId, entity }];
 				const auto offset = glm::vec3(world[3]) - mainCameraPosition;
 				state.LastUsed = now;
 				state.Far = renderer.UseFarMesh(glm::dot(offset, offset), state.Far);
@@ -502,12 +527,12 @@ namespace Funke {
 			const Color tint = !debug ? renderer.Color : asset ? Color(1, 0.34f, 0.04f, 1) : Color(0.1f, 1, 0.2f, 1);
 			if (meshGuid != 0) {
 				if (!asset) asset = MeshLibrary::Get(meshGuid);
-				if (!asset) continue;
+				if (!asset) return;
 				localMin = asset->BoundsMin;
 				localMax = asset->BoundsMax;
 			}
 			else if (meshIndex >= k_MeshTypeCount) {
-				continue;
+				return;
 			}
 			else {
 				localMin = gpu.MeshBoundsMin[meshIndex];
@@ -518,6 +543,27 @@ namespace Funke {
 				renderer.CastShadows, true, debug ? nullptr : asset, meshGuid, renderer.MaterialOverrides, [&]() -> std::optional<size_t> {
 					return asset ? customMeshSlot(meshGuid, *asset) : std::optional<size_t>(meshIndex);
 				}, parallelTransforms ? &gpu.PreparedTransforms[preparedIndex].Normal : nullptr);
+		};
+		for (EntityHandle entity : meshes) {
+			const size_t preparedIndex = transformIndex++;
+			if (!EditorVisibility::IsHidden(registry, entity)) submitMesh(entity, meshes.get<const MeshRendererComponent>(entity), preparedIndex);
+		}
+		auto submitFrom = [&](Scene& owner) {
+			submitScene = &owner;
+			submitRegistry = &owner.GetRegistry();
+			hierarchy = submitRegistry->storage<HierarchyComponent>();
+		};
+		if (foreignCasters) {
+			parallelTransforms = false;
+			for (Scene* other : lightScenes) {
+				if (other == &scene) continue;
+				submitFrom(*other);
+				const auto casters = submitRegistry->view<const MeshRendererComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+				for (EntityHandle entity : casters) {
+					const auto& renderer = casters.get<const MeshRendererComponent>(entity);
+					if (renderer.CastShadows && !EditorVisibility::IsHidden(*submitRegistry, entity)) submitMesh(entity, renderer, 0);
+				}
+			}
 		}
 
 		for (const auto& candidate : gpu.SkinnedCandidates) {
@@ -535,6 +581,7 @@ namespace Funke {
 				cullable = entry.Cullable;
 			}
 			submitEntity = entity;
+			if (submitScene != candidate.Owner) submitFrom(*candidate.Owner);
 			submitParts(localMin, localMax, relativeWorld(entity),
 				renderer.Material, renderer.Color, renderer.Lit, renderer.CastShadows, cullable, asset, renderer.Model, renderer.MaterialOverrides, [&]() -> std::optional<size_t> {
 					const auto shared = customMeshSlot(renderer.Model, *asset);
@@ -581,8 +628,15 @@ namespace Funke {
 		frame.SkyTop = glm::vec4(Lighting3D::SrgbToLinear(environment.SkyTop), 1.0f);
 		frame.SkyHorizon = glm::vec4(Lighting3D::SrgbToLinear(environment.SkyHorizon), 1.0f);
 		frame.SkyGround = glm::vec4(Lighting3D::SrgbToLinear(environment.SkyGround), 1.0f);
-		frame.Params = glm::vec4(static_cast<float>(lighting.Selected.size()), static_cast<float>(m_Settings.ToneMapping),
+		const float toneMapping = m_PostProcess && m_PostProcess->Active && m_PostProcess->SceneInputs.HdrToneMapping > 0.0f
+			&& target.ColorFormat == wgpu::TextureFormat::RGBA16Float ? m_PostProcess->SceneInputs.HdrToneMapping : static_cast<float>(m_Settings.ToneMapping);
+		frame.Params = glm::vec4(static_cast<float>(lighting.Selected.size()), toneMapping,
 			IsSrgbFormat(target.ColorFormat) ? 0.0f : 1.0f, -1.0f);
+		if (mirror && mirror->LinearOutput) {
+			frame.CameraPosition.w = 1.0f;
+			frame.Params.y = -1.0f;
+			frame.Params.z = 0.0f;
+		}
 
 		const bool shadowPipelinesReady = (!hasDepthOnly || gpu.GetShadowPipeline(device, true))
 			&& (!hasCoverage || gpu.GetShadowPipeline(device, false));
@@ -594,13 +648,18 @@ namespace Funke {
 				frame.LightViewProjection = cascades.Cascades[0].ViewProjection;
 				frame.Params.w = static_cast<float>(lighting.ShadowedLight);
 				frame.ShadowParams = glm::vec4(1.0f / static_cast<float>(shadowAtlas.Width), 1.0f / static_cast<float>(shadowAtlas.Height),
-					static_cast<float>(cascades.Count), m_Settings.ShadowDistance);
+					static_cast<float>(cascades.Count), shadowDistance);
+				const float penumbra = m_Settings.SoftShadows == SoftShadowsQualityLevel::Off ? 0.0f
+					: 2.0f * std::tan(glm::radians(std::clamp(lighting.Selected[lighting.ShadowedLight].AngularSize, 0.0f, 20.0f)) * 0.5f);
+				frame.FogParams.z = static_cast<float>(m_Settings.SoftShadows);
 				for (size_t i = 0; i < cascadeCount; ++i) {
 					const Lighting3D::ShadowCascade& cascade = cascades.Cascades[i];
 					frame.ShadowMatrices[i] = Lighting3D::ToShadowAtlasMatrix(cascade.ViewProjection, shadowAtlas, static_cast<int>(i));
 					frame.CascadeRects[i] = Lighting3D::GetShadowAtlasTileRect(shadowAtlas, static_cast<int>(i));
 					frame.CascadeParams[i] = glm::vec4(cascade.TexelWorldSize / std::max(cascade.DepthRange, 1e-4f),
-						cascade.TexelWorldSize * 1.5f, cascade.FarDistance, 0.0f);
+						cascade.TexelWorldSize * 1.5f, cascade.FarDistance,
+						// The filter radius is half the penumbra's width.
+						0.5f * penumbra * cascade.DepthRange / std::max(cascade.TexelWorldSize, 1e-6f));
 				}
 				shadowView = map;
 			}
@@ -625,7 +684,7 @@ namespace Funke {
 		{
 			FUNKE_PROFILE_SCOPE("Renderer3D.Cull");
 			const bool shadowPass = frame.Params.w >= 0.0f;
-			anyCaster = false;
+			anyCaster = shadowPass && viewShadows && m_ViewShadows.Sun;
 			std::erase_if(gpu.DrawItems, [&](DrawItem& item) {
 				// The early tests used these same camera/light matrices and displacement bounds.
 				// Only shadow-map/pipeline availability can invalidate an accepted caster now.
@@ -666,7 +725,7 @@ namespace Funke {
 		}
 
 		if (gpu.DrawItems.empty()) {
-			if (frame.Params.w >= 0.0f) {
+			if (frame.Params.w >= 0.0f && !viewShadows) {
 				wgpu::RenderPassDepthStencilAttachment depth{};
 				depth.view = shadowView;
 				depth.depthLoadOp = wgpu::LoadOp::Clear;
@@ -776,11 +835,13 @@ namespace Funke {
 
 		if (environment.FogEnabled && m_ViewOptions.Fog) {
 			frame.FogColor = glm::vec4(Lighting3D::SrgbToLinear(environment.FogColor), 1.0f);
-			frame.FogParams = glm::vec4(environment.FogStart, std::max(environment.FogEnd, environment.FogStart + 0.01f), 0.0f, 0.0f);
+			frame.FogParams = glm::vec4(environment.FogStart, std::max(environment.FogEnd, environment.FogStart + 0.01f),
+				frame.FogParams.z, 0.0f);
 		}
 		m_DrawCalls += gpu.EncodeIndirect(device, encoder, frame);
 		queue.WriteBuffer(gpu.FrameUniformBuffer, 0, &frame, sizeof(frame));
 		queue.WriteBuffer(gpu.EnvironmentUniformBuffer, 0, &gpu.EnvironmentFrame, sizeof(gpu.EnvironmentFrame));
+		gpu.WriteLightVolumes(queue, origin);
 		if (!lighting.Selected.empty()) {
 			queue.WriteBuffer(gpu.LightBuffer, 0, gpu.LightUpload.data(), lighting.Selected.size() * sizeof(GpuLight));
 		}
@@ -792,6 +853,11 @@ namespace Funke {
 			&& gpu.ReflectionShadows.LocalTiles == localShadowTiles;
 		for (size_t i = 0; sharedShadows && i < sunCount; ++i) sharedShadows = gpu.ReflectionShadows.Sun[i] == cascades.Cascades[i].ViewProjection;
 		for (size_t i = 0; sharedShadows && i < localShadowTiles; ++i) sharedShadows = gpu.ReflectionShadows.Local[i] == localTileMatrices[i];
+		if (viewShadows) {
+			sharedShadows = true;
+			// The cache compares with the last upload, which now holds this scene's instances instead of the casters.
+			gpu.PreviousShadows.Valid = false;
+		}
 		gpu.ReflectionShadows.Valid = false;
 		// The shadow cache compares against the casters of the pass that drew the maps last.
 		if (!sharedShadows && gpu.ShadowsDrawnByMirror != (mirror != nullptr)) {
@@ -808,15 +874,15 @@ namespace Funke {
 		const auto fallbackShadowGroup = !reuseShadows && !gpu.FrameCustoms.empty() && (sunCount || localShadowPass)
 			? gpu.GetMaterialBindGroup(device, {}, k_FallbackMaterial) : wgpu::BindGroup{};
 		// Draws one shadow view (cascade or point/spot tile) into its atlas tile: the casters castsHere accepts, through the
-		// standard shadow pipeline or a custom shader's vs_shadow, batched like the color pass and kept in bundle.
+		// standard shadow pipeline or a custom shader's own entry points, batched like the color pass and kept in bundle.
 		auto drawShadowView = [&](wgpu::RenderPassEncoder& shadowPass, GpuState::DrawBundleCache& bundle, const glm::uvec2& tile, uint32_t tileSize,
-			wgpu::BindGroup standardGroup, wgpu::BindGroup customFrameGroup, auto&& castsHere) {
+			wgpu::BindGroup standardGroup, wgpu::BindGroup customFrameGroup, size_t cutoutGroup, auto&& castsHere) {
 			shadowPass.SetViewport(static_cast<float>(tile.x), static_cast<float>(tile.y),
 				static_cast<float>(tileSize), static_cast<float>(tileSize), 0.0f, 1.0f);
 			shadowPass.SetScissorRect(tile.x, tile.y, tileSize, tileSize);
 			gpu.ShadowBundleDraws.clear();
 			gpu.ShadowBundleDraws.reserve(gpu.DrawItems.size());
-			// Custom slot whose fn vertex moves the shadow, or 0 for the standard shadow pipeline.
+			// Custom slot whose fn vertex moves the shadow or whose fn surface cuts holes into it, or 0 for the standard pipeline.
 			auto shadowSlot = [&](const DrawItem& item) -> uint32_t {
 				return item.Custom != 0 && gpu.FrameCustoms[item.Custom - 1].ShadowPipeline && customFrameGroup ? item.Custom : 0u;
 			};
@@ -844,7 +910,8 @@ namespace Funke {
 					}
 					else if (slot != 0) {
 						pipeline = gpu.FrameCustoms[slot - 1].ShadowPipeline.Get();
-						group = customFrameGroup.Get();
+						group = gpu.FrameCustoms[slot - 1].Program->Description.CutsOut
+							? gpu.GetCutoutShadowFrameGroup(device, cutoutGroup).Get() : customFrameGroup.Get();
 						material = gpu.FrameCustoms[slot - 1].Group.Get();
 					}
 					else {
@@ -896,7 +963,7 @@ namespace Funke {
 				const uint8_t cascadeBit = static_cast<uint8_t>(1u << cascade);
 				drawShadowView(shadowPass, gpu.ShadowDrawBundles[cascade],
 					Lighting3D::GetShadowAtlasTileOrigin(shadowAtlas, static_cast<int>(cascade)), shadowAtlas.TileSize,
-					gpu.ShadowBindGroups[cascade], gpu.CustomShadowFrameGroups[cascade],
+					gpu.ShadowBindGroups[cascade], gpu.CustomShadowFrameGroups[cascade], cascade,
 					[&](const DrawItem& item) { return KeyCastsShadow(item.Key) && (item.Cascades & cascadeBit) != 0; });
 			}
 			shadowPass.End();
@@ -932,18 +999,26 @@ namespace Funke {
 				drawShadowView(localPass, gpu.LocalShadowDrawBundles[tile],
 					Lighting3D::GetShadowAtlasTileOrigin(localAtlas, static_cast<int>(tile)), localAtlas.TileSize,
 					gpu.LocalShadowBindGroups[tile], gpu.LocalCustomShadowFrameGroups[tile],
+					Lighting3D::k_MaxShadowCascades + tile,
 					[&](const DrawItem& item) { return (item.LocalTiles & tileBit) != 0; });
 			}
 			localPass.End();
 			localTrace.Resolve();
 		}
 		if (!sharedShadows) gpu.PreviousShadows.Valid = shadowAction != GpuState::ShadowAction::Render;
+		if (!mirror && !wireframe && !viewShadows && lightScenes.size() > 1) m_ViewShadows = { true, sunCount > 0, localShadowPass };
 		if (mirror) {
 			gpu.ReflectionShadows.Valid = true;
 			gpu.ReflectionShadows.SunCount = sunCount;
 			gpu.ReflectionShadows.LocalTiles = localShadowTiles;
 			for (size_t i = 0; i < sunCount; ++i) gpu.ReflectionShadows.Sun[i] = cascades.Cascades[i].ViewProjection;
 			for (size_t i = 0; i < localShadowTiles; ++i) gpu.ReflectionShadows.Local[i] = localTileMatrices[i];
+		}
+
+		if (probeCapture) {
+			m_DrawCalls += gpu.EncodeLightProbeFaces(device, encoder, frame, frameGroup, depthView, transparentBegin, *probeCapture);
+			gpu.MeshSubmitSerial = WebGPUBackend::GetFrameSubmitSerial();
+			return;
 		}
 
 		const bool clearOwnDepth = !target.HasDepth && m_OwnDepthNeedsClear;
@@ -962,7 +1037,7 @@ namespace Funke {
 		depthAttachment.stencilStoreOp = wgpu::StoreOp::Store;
 
 		wgpu::RenderPassDescriptor passDesc{};
-		passDesc.label = mirror ? "renderer3d-reflection-meshes" : "renderer3d-meshes";
+		passDesc.label = mirror && mirror->LinearOutput ? "renderer3d-probe-meshes" : mirror ? "renderer3d-reflection-meshes" : "renderer3d-meshes";
 		passDesc.colorAttachmentCount = 1;
 		passDesc.colorAttachments = &colorAttachment;
 		passDesc.depthStencilAttachment = &depthAttachment;
@@ -1006,6 +1081,7 @@ namespace Funke {
 			gpu.TransparentDirectDraws.clear();
 			gpu.OitDraws.clear();
 			gpu.SceneInputDraws.clear();
+			gpu.SceneInputWritesDepth = false;
 			gpu.ReflectionDraws.clear();
 			gpu.ColorBundleDraws.reserve(transparentBegin);
 			gpu.TransparentDirectDraws.reserve(gpu.DrawItems.size() - transparentBegin);
@@ -1062,6 +1138,7 @@ namespace Funke {
 					// Opaque `@reflection` surfaces bind groups 2 and 3, which the recorded bundle does not.
 					const bool readsReflection = custom != 0 && begin < transparentBegin && gpu.FrameCustoms[custom - 1].Program
 						&& gpu.FrameCustoms[custom - 1].Program->Description.ReadsReflection;
+					if (readsScene && gpu.FrameCustoms[custom - 1].Program->Description.DepthWrite) gpu.SceneInputWritesDepth = true;
 					auto& commands = readsScene ? gpu.SceneInputDraws : oit ? gpu.OitDraws
 						: begin >= transparentBegin ? gpu.TransparentDirectDraws : readsReflection ? gpu.ReflectionDraws : gpu.ColorBundleDraws;
 					commands.push_back({ itemPipeline.Get(), frameGroup.Get(), materialGroup.Get(),
@@ -1165,6 +1242,7 @@ namespace Funke {
 		if (!wireframe && !gpu.SceneInputDraws.empty()) {
 			m_DrawCalls += gpu.DrawSceneInputs(device, encoder, target, depthView, view.Projection * view.RelativeView(origin));
 		}
+		if (!mirror && !wireframe) TraceVolumetricFog(view, { frame, frameGroup, target });
 		if (hasOutline) m_DrawCalls += gpu.DrawOutline(device, encoder, target, depthView, frameGroup, *view.Outline);
 		m_RenderedMeshes += drawnInstances;
 		if (!target.HasDepth) m_OwnDepthNeedsClear = false;

@@ -1,10 +1,10 @@
-1 ICON "icon.ico"
-
 #ifdef FNK_LEGACY_LAUNCHER
+1 ICON "icon.ico"
 #define FNK_FILE_DESCRIPTION "Funke Launcher (Legacy)"
 #define FNK_INTERNAL_NAME "Funke-Launcher-Legacy"
 #define FNK_ORIGINAL_FILENAME "Funke-Launcher-Legacy.exe"
 #else
+1 ICON "LauncherFox.ico"
 #define FNK_FILE_DESCRIPTION "Funke Launcher"
 #define FNK_INTERNAL_NAME "Funke-Launcher"
 #define FNK_ORIGINAL_FILENAME "Funke-Launcher.exe"

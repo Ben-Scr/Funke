@@ -22,17 +22,22 @@ namespace Funke {
     namespace TextLayout { struct Layout; }
     namespace QuadVisibility { struct Clip; }
 
+    struct TextBatch;
+    namespace WebGPUBackend { struct CurrentTargetInfo; }
+
     class Scene;
     class Framebuffer;
     class Shader;
     class Font;
     struct TextRendererComponent;
 
+    // One glyph, drawn as an instanced quad. Glyphs are parallelograms (shear and rotation are affine): the shader
+    // places corner (fx, fy) at Origin + fx * EdgeX + fy * EdgeY and samples mix(Uv.xy, Uv.zw, (fx, fy)).
     struct TextVertex {
-        float X = 0.0f;
-        float Y = 0.0f;
-        float U = 0.0f;
-        float V = 0.0f;
+        float Origin[2]{ 0.0f, 0.0f };
+        float EdgeX[2]{ 0.0f, 0.0f };
+        float EdgeY[2]{ 0.0f, 0.0f };
+        float Uv[4]{ 0.0f, 0.0f, 0.0f, 0.0f };
         // Negative for color glyphs (see TextRenderer::EmitText): -1 own colors, -2 - red a tinted silhouette.
         float R = 1.0f;
         float G = 1.0f;
@@ -122,6 +127,15 @@ namespace Funke {
             unsigned short viewId = 0xFFFFu,
             unsigned short scissorCache = 0xFFFFu, bool depthTest = false);
 
+        // For callers that record text into their own render pass (TextBatch.hpp): reset, append every group of
+        // commands, upload once, then draw batch.Runs. An unchanged batch can be drawn again without these calls while
+        // IsBatchCurrent holds and WebGPUBackend::GetTextureRevision stays the same.
+        static void ResetBatch(TextBatch& batch);
+        bool AppendBatch(TextBatch& batch, std::span<const TextDrawCmd> commands, const glm::mat4& mvp,
+            const WebGPUBackend::CurrentTargetInfo& target, bool depthTest);
+        static bool UploadBatch(TextBatch& batch, const glm::mat4& mvp);
+        static bool IsBatchCurrent(const TextBatch& batch, const WebGPUBackend::CurrentTargetInfo& target, bool depthTest);
+
         static Font* ResolveFont(TextRendererComponent& text);
 
         // Bakes the atlas at an explicit pixel size; use for scaled RectTransform text to avoid upscaling a smaller bake.
@@ -165,9 +179,12 @@ namespace Funke {
         };
 
         void EnsureGpuCapacity(size_t requiredBytes);
-        void EmitText(const TextLayout::Layout& layout, const TextDrawCmd& command,
+        void BuildRuns(std::span<const TextDrawCmd> commands, const glm::mat4& mvp,
+            uint32_t targetWidth, uint32_t targetHeight, TextBatch& batch);
+        // True when all of it lies inside the clip.
+        bool EmitText(const TextLayout::Layout& layout, const TextDrawCmd& command,
             float offsetX, float offsetY, const Color& color,
-            const glm::mat4& mvp, const QuadVisibility::Clip& clip, bool useTextColors);
+            const glm::mat4& mvp, const QuadVisibility::Clip& clip, bool useTextColors, glm::vec4& box);
 
         bool m_IsInitialized = false;
 

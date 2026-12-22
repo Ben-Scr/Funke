@@ -60,7 +60,7 @@ namespace Funke {
 		if (m_Gpu && m_Settings.IndirectDiffuse == IndirectDiffuseQualityLevel::Off) m_Gpu->ReleaseIndirectTargets();
 		// A 4x target at 1080p holds about 65 MB of colour and depth.
 		if (m_PostProcess && !m_PostProcess->Active && GetMultisampleCount(m_Settings.AntiAliasing) == 1) {
-			m_PostProcess->ReleaseMsaaTargets();
+			m_PostProcess->MsaaTargets.Clear();
 		}
 	}
 
@@ -100,20 +100,26 @@ namespace Funke {
 		gpu.LineModule = lineLookup.Module;
 
 		{
-			wgpu::BindGroupLayoutEntry entries[12] = {
+			wgpu::BindGroupLayoutEntry entries[14] = {
 				UniformEntry(0, sizeof(FrameUniforms), wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment),
 				UniformEntry(1, sizeof(LightUniforms), wgpu::ShaderStage::Fragment),
 				{}, {},
 				UniformEntry(4, sizeof(LocalShadowUniforms), wgpu::ShaderStage::Fragment),
 				{}, {}, {}, {}, {},
 				UniformEntry(10, sizeof(EnvironmentUniforms), wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment),
-				{},
+				{}, {},
+				UniformEntry(13, k_LightVolumeBufferSize, wgpu::ShaderStage::Fragment),
 			};
 			// Screen-space indirect diffuse light: rgb = bounced light, a = view depth (Renderer3DIndirect.cpp).
 			entries[11].binding = 11;
 			entries[11].visibility = wgpu::ShaderStage::Fragment;
 			entries[11].texture.sampleType = wgpu::TextureSampleType::UnfilterableFloat;
 			entries[11].texture.viewDimension = wgpu::TextureViewDimension::e2D;
+			// Local reflection probes: one prefiltered specular cube each (Renderer3DReflectionProbes.cpp).
+			entries[12].binding = 12;
+			entries[12].visibility = wgpu::ShaderStage::Fragment;
+			entries[12].texture.sampleType = wgpu::TextureSampleType::Float;
+			entries[12].texture.viewDimension = wgpu::TextureViewDimension::CubeArray;
 			// Image-based lighting: prefiltered specular and irradiance cubes and their sampler (Renderer3DEnvironment.cpp).
 			// Custom shaders may read them in fn vertex too.
 			for (uint32_t binding = 7; binding <= 8; ++binding) {
@@ -141,7 +147,7 @@ namespace Funke {
 			entries[5].visibility = wgpu::ShaderStage::Fragment;
 			entries[5].texture.sampleType = wgpu::TextureSampleType::Depth;
 			entries[5].texture.viewDimension = wgpu::TextureViewDimension::e2D;
-			gpu.FrameLayout = CreateLayout(device, entries, 12, "renderer3d-frame-bgl");
+			gpu.FrameLayout = CreateLayout(device, entries, 14, "renderer3d-frame-bgl");
 		}
 		{
 			wgpu::BindGroupLayoutEntry entries[11] = {};
@@ -279,7 +285,7 @@ namespace Funke {
 		else if (!gpu.InitializeIndirect(device)) {
 			FNK_CORE_WARN_TAG("Renderer3D", "Indirect light resources unavailable; the setting has no effect");
 		}
-		if (!gpu.InitializeEnvironment(device)) {
+		if (!gpu.InitializeEnvironment(device) || !gpu.InitializeReflectionProbes(device) || !gpu.InitializeLightVolumes(device)) {
 			FNK_CORE_ERROR_TAG("Renderer3D", "Failed to create the environment lighting placeholders; 3D rendering disabled");
 			m_Gpu.reset();
 			return false;
@@ -333,10 +339,12 @@ namespace Funke {
 			m_PostProcess->SceneTargets.Clear();
 			m_PostProcess->AntiAliasTargets.Clear();
 			m_PostProcess->EffectTargets.Clear();
-			m_PostProcess->ReleaseMsaaTargets();
+			m_PostProcess->MsaaTargets.Clear();
 			m_PostProcess.reset();
 		}
 		if (m_Gpu) m_Gpu->ReflectionTargets.Clear();
+		if (m_Gpu) m_Gpu->ReflectionProbeTargets.Clear();
+		if (m_Gpu) m_Gpu->LightVolumeTargets.Clear();
 		m_Gpu.reset();
 		m_MeshShader.reset();
 		m_SkyShader.reset();
@@ -491,7 +499,7 @@ namespace Funke {
 			if (program) {
 				if (gpu.GetCustomPipeline(target.ColorFormat, target.SampleCount, *program)) {
 					gpu.CustomBindings.GetGroup(materialGuid, &material, *program);
-					if (castShadows && program->Description.HasVertexFunction) gpu.GetCustomShadowPipeline(*program);
+					if (castShadows && program->Description.HasOwnShadowPass()) gpu.GetCustomShadowPipeline(*program);
 				}
 				return;
 			}

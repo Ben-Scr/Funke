@@ -136,21 +136,18 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		const bool canCapture = msaa || !target.IsSwapChain;
 		wgpu::TextureView colorCopy;
 		if (canCapture) {
-			if (!SceneColorCopy || SceneColorCopyWidth != target.Width || SceneColorCopyHeight != target.Height
-				|| SceneColorCopyFormat != target.ColorFormat) {
+			SceneCopy& copy = PickSceneCopy(SceneColorCopies, target.Width, target.Height, target.ColorFormat, 1);
+			if (!copy.Matches(target.Width, target.Height, target.ColorFormat, 1)) {
 				wgpu::TextureDescriptor desc{};
 				desc.size = { target.Width, target.Height, 1 };
 				desc.format = target.ColorFormat;
 				desc.usage = wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding;
 				desc.label = "renderer3d-scene-color-copy";
-				SceneColorCopy = device.CreateTexture(&desc);
-				SceneColorCopyView = SceneColorCopy ? SceneColorCopy.CreateView() : nullptr;
-				SceneColorCopyWidth = SceneColorCopyView ? target.Width : 0;
-				SceneColorCopyHeight = SceneColorCopyView ? target.Height : 0;
-				SceneColorCopyFormat = target.ColorFormat;
+				copy.Texture = device.CreateTexture(&desc);
+				copy.View = copy.Texture ? copy.Texture.CreateView() : nullptr;
 				SceneInputGroup = nullptr;
 			}
-			colorCopy = SceneColorCopyView;
+			colorCopy = copy.View;
 		}
 		if (colorCopy && msaa) {
 			// A pass without draws resolves the multisampled colour into the copy and keeps the samples.
@@ -220,6 +217,34 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		return colorCopy;
 	}
 
+	wgpu::TextureView Renderer3D::GpuState::CaptureSceneDepth(wgpu::Device device, wgpu::CommandEncoder& encoder, const wgpu::Texture& source) {
+		if (!source) return nullptr;
+		const wgpu::Extent3D size{ source.GetWidth(), source.GetHeight(), 1 };
+		SceneCopy& copy = PickSceneCopy(SceneDepthCopies, size.width, size.height, source.GetFormat(), source.GetSampleCount());
+		if (!copy.Matches(size.width, size.height, source.GetFormat(), source.GetSampleCount())) {
+			wgpu::TextureDescriptor desc{};
+			desc.size = size;
+			desc.format = source.GetFormat();
+			desc.sampleCount = source.GetSampleCount();
+			desc.usage = wgpu::TextureUsage::CopyDst | wgpu::TextureUsage::TextureBinding;
+			// Multisampled textures must also be attachments.
+			if (desc.sampleCount > 1) desc.usage |= wgpu::TextureUsage::RenderAttachment;
+			desc.label = "renderer3d-scene-depth-copy";
+			copy.Texture = device.CreateTexture(&desc);
+			wgpu::TextureViewDescriptor viewDesc{};
+			viewDesc.aspect = wgpu::TextureAspect::DepthOnly;
+			copy.View = copy.Texture ? copy.Texture.CreateView(&viewDesc) : nullptr;
+			SceneInputGroup = nullptr;
+		}
+		if (!copy.View) return nullptr;
+		wgpu::TexelCopyTextureInfo from{};
+		from.texture = source;
+		wgpu::TexelCopyTextureInfo to{};
+		to.texture = copy.Texture;
+		encoder.CopyTextureToTexture(&from, &to, &size);
+		return copy.View;
+	}
+
 	uint32_t Renderer3D::GpuState::DrawSceneInputs(wgpu::Device device, wgpu::CommandEncoder& encoder,
 		const WebGPUBackend::CurrentTargetInfo& target, const wgpu::TextureView& depthView, const glm::mat4& relativeViewProjection) {
 		if (SceneInputDraws.empty() || !SceneInputsReady) return 0;
@@ -228,9 +253,14 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		const bool msaa = target.SampleCount > 1;
 		wgpu::TextureView colorCopy = CaptureSceneColor(device, encoder, target);
 
-		// Depth: sampled through a depth-only view while the pass keeps the attachment read-only.
+		// Depth: sampled through a depth-only view while the pass keeps the attachment read-only, or from a copy when a
+		// surface writes it.
 		wgpu::TextureView sceneDepth = target.HasDepth ? WebGPUBackend::LookupFramebufferDepthSampleViewForAttachment(target.DepthView)
 			: GetOwnDepthSampleView();
+		if (SceneInputWritesDepth) {
+			sceneDepth = CaptureSceneDepth(device, encoder,
+				target.HasDepth ? WebGPUBackend::LookupFramebufferDepthTextureForAttachment(target.DepthView) : OwnDepthTexture);
+		}
 		const bool depthMs = sceneDepth && target.HasDepth && msaa;
 
 		SceneInputUniforms uniforms{};
@@ -272,7 +302,7 @@ fn fs_main(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
 		colorAttachment.depthSlice = wgpu::kDepthSliceUndefined;
 		wgpu::RenderPassDepthStencilAttachment depthAttachment{};
 		depthAttachment.view = depthView;
-		if (sceneDepth) {
+		if (sceneDepth && !SceneInputWritesDepth) {
 			depthAttachment.depthReadOnly = true;
 			depthAttachment.stencilReadOnly = true;
 		}

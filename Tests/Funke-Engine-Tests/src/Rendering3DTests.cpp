@@ -39,6 +39,7 @@
 #include "Graphics/Lighting3D.hpp"
 #include "Graphics/Material.hpp"
 #include "Graphics/MeshAsset.hpp"
+#include "Graphics/SkeletalAnimation.hpp"
 #include "Graphics/PostProcessing/PostProcessor.hpp"
 #include "Graphics/RenderApi.hpp"
 #include "Graphics/Renderer3D.hpp"
@@ -727,9 +728,13 @@ namespace {
 				return;
 			}
 			OffRepeatDifference = MaxDifference(off, offAgain);
-			// Ground just in front of the cube's base (the crease), and open ground 2.5 m to the side.
+			// Ground just in front of the cube's base (the crease), and open ground away from it.
 			const glm::ivec2 crease = pixelOf({ 0.0f, 0.0f, 0.53f });
-			const glm::ivec2 open = pixelOf({ -2.5f, 0.0f, 1.5f });
+			const glm::ivec2 open = pixelOf({ -1.5f, 0.0f, 1.5f });
+			for (const glm::ivec2& pixel : { crease, open }) {
+				REQUIRE(glm::all(glm::greaterThanEqual(pixel, glm::ivec2(0))));
+				REQUIRE(glm::all(glm::lessThan(pixel, glm::ivec2(k_Size))));
+			}
 			CreaseOff = luma(off, crease);
 			CreaseHigh = luma(high, crease);
 			CreaseLow = luma(low, crease);
@@ -754,6 +759,387 @@ namespace {
 		int CreaseOff = 0, CreaseHigh = 0, CreaseLow = 0;
 		int OpenDifference = 255;
 		int Brightened = 0;
+	private:
+		uint64_t m_Material = 0;
+	};
+
+	// Half a slab over grey ground under a vertical sun, seen from below the slab: width of its shadow edge on the ground
+	// for a low and a high slab, with the sun's Angular Size and the Soft Shadows setting on and off.
+	class SoftShadowApplication final : public Application {
+	public:
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke soft shadows", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("soft-shadows");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 320;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			Camera3DView view;
+			view.Position = { 0, 0.8f, 7 };
+			view.View = glm::lookAtRH(view.Position, glm::vec3(0, 0, 2), glm::vec3(0, 1, 0));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(50.0f), 1.0f, 0.1f, 100.0f);
+			auto render = [&](float height, float angularSize, SoftShadowsQualityLevel quality, int cascades, std::vector<uint8_t>& pixels) {
+				auto scene = Scene::CreateDetachedScene("SoftShadows");
+				auto box = [&](const glm::vec3& position, const glm::vec3& scale) {
+					Entity entity = scene->CreateEmptyEntity();
+					auto& transform = entity.AddComponent<Transform3DComponent>();
+					transform.Position = { position.x, position.y, position.z };
+					transform.Scale = { scale.x, scale.y, scale.z };
+					entity.AddComponent<MeshRendererComponent>();
+				};
+				box({ 0, -0.5f, 0 }, { 30, 1, 30 });
+				box({ -4, height, 0 }, { 8, 0.1f, 30 });
+				Entity light = scene->CreateEmptyEntity();
+				light.AddComponent<Transform3DComponent>().Rotation = { -90.0f, 0.0f, 0.0f };
+				auto& sun = light.AddComponent<DirectionalLightComponent>();
+				sun.Intensity = 1.0f;
+				sun.AngularSize = angularSize;
+				GraphicsSettings settings;
+				settings.ShadowQuality = ShadowQualityLevel::High;
+				settings.ShadowDistance = 20.0f;
+				settings.ShadowCascades = cascades;
+				settings.SoftShadows = quality;
+				renderer.SetGraphicsSettings(settings);
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.RenderScene(*scene, view);
+				return target.ReadPixelsRGBA8(pixels);
+			};
+			auto edgeWidth = [&](const std::vector<uint8_t>& pixels) {
+				std::vector<int> line;
+				for (float x = -1.2f; x <= 1.2f; x += 0.01f) {
+					const glm::vec4 clip = view.Projection * view.View * glm::vec4(x, 0.0f, 2.0f, 1.0f);
+					const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+					const size_t px = static_cast<size_t>((ndc.x * 0.5f + 0.5f) * k_Size), py = static_cast<size_t>((0.5f - ndc.y * 0.5f) * k_Size);
+					line.push_back(pixels[(py * k_Size + px) * 4]);
+				}
+				const int dark = line.front(), lit = line.back();
+				Contrast = std::min(Contrast, lit - dark);
+				Lines.push_back(std::to_string(dark) + " " + std::to_string(line[line.size() / 2]) + " " + std::to_string(lit));
+				int inside = 0;
+				for (int value : line) inside += value > dark + (lit - dark) * 0.15f && value < lit - (lit - dark) * 0.15f;
+				return inside * 0.01f;
+			};
+			std::vector<uint8_t> low, high;
+			for (int cascades : { 1, 3 }) {
+				for (auto quality : { SoftShadowsQualityLevel::Low, SoftShadowsQualityLevel::High }) {
+					if (!render(1.0f, 5.0f, quality, cascades, low) || !render(8.0f, 5.0f, quality, cascades, high)) return;
+					Results.push_back({ edgeWidth(low), edgeWidth(high) });
+				}
+				if (!render(8.0f, 5.0f, SoftShadowsQualityLevel::Off, cascades, low) || !render(8.0f, 0.0f, SoftShadowsQualityLevel::High, cascades, high)) return;
+				HardWidth = std::max(HardWidth, edgeWidth(low));
+				OffIdentical = OffIdentical && low == high;
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		struct Result { float Low, High; };
+		bool AdapterValid = false;
+		bool Completed = false;
+		bool OffIdentical = true;
+		int Contrast = 255;
+		float HardWidth = 0.0f;
+		std::vector<Result> Results;
+		std::vector<std::string> Lines;  // red below the slab, at its edge and in the open
+	};
+
+	// A small white cube lit from the front, with bloom: under a light of 20 or 200 it looks equally white on screen.
+	class HdrSceneColorApplication final : public Application {
+	public:
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke HDR scene color", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("hdr-scene-color");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 320;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			Camera3DView view;
+			view.Position = { 0, 0, 6 };
+			view.View = glm::lookAtRH(view.Position, glm::vec3(0), glm::vec3(0, 1, 0));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(40.0f), 1.0f, 0.1f, 100.0f);
+			auto render = [&](float light, bool hdr, bool bloom, ToneMappingMode toneMapping, AntiAliasingMode antiAliasing, std::vector<uint8_t>& pixels) {
+				auto scene = Scene::CreateDetachedScene("HdrSceneColor");
+				Entity cube = scene->CreateEmptyEntity();
+				cube.AddComponent<Transform3DComponent>().Rotation = { 0.0f, 0.0f, 20.0f };
+				cube.AddComponent<MeshRendererComponent>();
+				Entity sun = scene->CreateEmptyEntity();
+				sun.AddComponent<Transform3DComponent>();
+				auto& directional = sun.AddComponent<DirectionalLightComponent>();
+				directional.Intensity = light;
+				directional.CastShadows = false;
+				PostProcessing2DComponent effects;
+				effects.Bloom.Enabled = bloom;
+				effects.Bloom.Intensity = 0.05f;
+				effects.Vignette.Enabled = !bloom;
+				effects.Vignette.Intensity = 0.0f;
+				GraphicsSettings settings;
+				settings.HdrSceneColor = hdr;
+				settings.ToneMapping = toneMapping;
+				settings.AntiAliasing = antiAliasing;
+				renderer.SetGraphicsSettings(settings);
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				if (!renderer.BeginPostProcess(&effects, Color(0, 0, 0, 1))) return false;
+				renderer.RenderScene(*scene, view);
+				renderer.EndPostProcess();
+				return target.ReadPixelsRGBA8(pixels);
+			};
+			auto at = [](const std::vector<uint8_t>& pixels, int x, int y) { return static_cast<int>(pixels[(y * k_Size + x) * 4]); };
+			std::vector<uint8_t> weak, strong, plain, hdrPlain;
+			for (auto mode : { ToneMappingMode::None, ToneMappingMode::ACES }) {
+				for (auto aa : { AntiAliasingMode::Off, AntiAliasingMode::MSAA4x }) {
+					Result result;
+					if (!render(20.0f, false, true, mode, aa, weak) || !render(200.0f, false, true, mode, aa, strong)) return;
+					// Beside the cube, which spans about 74 pixels around the middle.
+					result.PlainWeak = at(weak, 210, 160);
+					result.PlainStrong = at(strong, 210, 160);
+					if (!render(20.0f, true, true, mode, aa, weak) || !render(200.0f, true, true, mode, aa, strong)) return;
+					result.HdrWeak = at(weak, 210, 160);
+					result.HdrStrong = at(strong, 210, 160);
+					result.Center = std::min(at(weak, 160, 160), at(strong, 160, 160));
+					for (float light : { 1.0f, 1000.0f }) {
+						if (!render(light, false, false, mode, aa, plain) || !render(light, true, false, mode, aa, hdrPlain)) return;
+						for (size_t i = 0; i < plain.size(); ++i) {
+							const int difference = std::abs(static_cast<int>(plain[i]) - static_cast<int>(hdrPlain[i]));
+							// Edge pixels average light above white with MSAA, so only the image without it has to match exactly.
+							if (aa == AntiAliasingMode::Off || (light < 2.0f && mode == ToneMappingMode::ACES)) Difference = std::max(Difference, difference);
+						}
+					}
+					Results.push_back(result);
+				}
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		struct Result { int PlainWeak = 0, PlainStrong = 0, HdrWeak = 0, HdrStrong = 0, Center = 0; };
+		bool AdapterValid = false;
+		bool Completed = false;
+		int Difference = 0;
+		std::vector<Result> Results;
+	};
+
+	// A wall in fog with a sun from above, half of it blocked by a roof, or with one point light.
+	class VolumetricFogApplication final : public Application {
+	public:
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke volumetric fog", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("volumetric-fog");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 256;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			struct Setup {
+				bool Sun = true;
+				float Density = 0.1f;
+				float HeightFalloff = 0.0f;
+				VolumetricFogQualityLevel Quality = VolumetricFogQualityLevel::High;
+				AntiAliasingMode AntiAliasing = AntiAliasingMode::Off;
+				bool Fog = true;
+			};
+			auto render = [&](const Setup& setup, std::vector<uint8_t>& pixels) {
+				auto scene = Scene::CreateDetachedScene("VolumetricFog");
+				auto box = [&](glm::vec3 position, glm::vec3 scale) {
+					Entity entity = scene->CreateEmptyEntity();
+					auto& transform = entity.AddComponent<Transform3DComponent>();
+					transform.Position = position;
+					transform.Scale = scale;
+					entity.AddComponent<MeshRendererComponent>().Color = Color(0.2f, 0.2f, 0.2f, 1.0f);
+				};
+				box({ 0, 0, -6 }, { 40, 40, 1 });
+				if (setup.Sun) box({ -10, 8, 0 }, { 20, 1, 20 });
+				Entity light = scene->CreateEmptyEntity();
+				auto& transform = light.AddComponent<Transform3DComponent>();
+				if (setup.Sun) {
+					transform.Rotation = { -90.0f, 0.0f, 0.0f };
+					auto& sun = light.AddComponent<DirectionalLightComponent>();
+					sun.Ambient = Color(0, 0, 0, 1);
+					sun.Intensity = 3.0f;
+				}
+				else {
+					auto& lamp = light.AddComponent<PointLightComponent>();
+					lamp.Range = 3.0f;
+					lamp.Intensity = 4.0f;
+				}
+				Camera3DComponent camera;
+				camera.FieldOfView = 50.0f;
+				camera.FarClip = 100.0f;
+				camera.Background = CameraBackground::SolidColor;
+				camera.SkyAmbient = 0.0f;
+				camera.VolumetricFog = setup.Fog;
+				camera.VolumetricDensity = setup.Density;
+				camera.VolumetricHeightFalloff = setup.HeightFalloff;
+				camera.VolumetricAnisotropy = 0.0f;
+				const Camera3DView view = Renderer3D::MakeView(glm::translate(glm::mat4(1.0f), glm::vec3(0, 0, 8)), camera, 1.0f);
+				GraphicsSettings settings;
+				settings.VolumetricFog = setup.Quality;
+				settings.AntiAliasing = setup.AntiAliasing;
+				renderer.SetGraphicsSettings(settings);
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				const bool post = renderer.BeginPostProcess(nullptr, Color(0, 0, 0, 1), &view.Environment);
+				Redirected = post;
+				renderer.RenderScene(*scene, view);
+				if (post) renderer.EndPostProcess();
+				return target.ReadPixelsRGBA8(pixels);
+			};
+			auto at = [](const std::vector<uint8_t>& pixels, int x, int y) { return static_cast<int>(pixels[(y * k_Size + x) * 4]); };
+			std::vector<uint8_t> plain, image;
+			if (!render({ .Fog = false }, plain)) return;
+			OffRedirected = Redirected;
+			for (const Setup& off : { Setup{ .Density = 0.0f }, Setup{ .Quality = VolumetricFogQualityLevel::Off } }) {
+				if (!render(off, image)) return;
+				OffRedirected = OffRedirected || Redirected;
+				for (size_t i = 0; i < plain.size(); ++i) OffDifference = std::max(OffDifference, std::abs(int(plain[i]) - int(image[i])));
+			}
+			for (auto quality : { VolumetricFogQualityLevel::Low, VolumetricFogQualityLevel::High }) {
+				for (auto aa : { AntiAliasingMode::Off, AntiAliasingMode::MSAA4x }) {
+					Result result;
+					if (!render({ .Quality = quality, .AntiAliasing = aa }, image)) return;
+					result.Shaded = at(image, 40, 128) - at(plain, 40, 128);
+					result.Sunlit = at(image, 216, 128) - at(plain, 216, 128);
+					if (!render({ .Sun = false, .Quality = quality, .AntiAliasing = aa }, image)) return;
+					result.Lamp = at(image, 128, 128);
+					result.BesideLamp = at(image, 20, 128);
+					Results.push_back(result);
+				}
+			}
+			// The falloff thins the fog above y = 0 only.
+			std::vector<uint8_t> layered;
+			if (!render({}, image) || !render({ .HeightFalloff = 2.0f }, layered)) return;
+			AboveEven = at(image, 216, 40); AboveLayered = at(layered, 216, 40);
+			BelowEven = at(image, 216, 200); BelowLayered = at(layered, 216, 200);
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		struct Result { int Shaded = 0, Sunlit = 0, Lamp = 0, BesideLamp = 0; };
+		bool AdapterValid = false;
+		bool Completed = false;
+		bool Redirected = false;
+		bool OffRedirected = false;
+		int OffDifference = 0;
+		int AboveEven = 0, AboveLayered = 0, BelowEven = 0, BelowLayered = 0;
+		std::vector<Result> Results;
+	};
+
+	// A panel under a vertical sun whose shader discards one half: only the other half may shade the ground.
+	class CutoutShadowApplication final : public Application {
+	public:
+		explicit CutoutShadowApplication(uint64_t material) : m_Material(material) {}
+
+		ApplicationConfig GetConfiguration() const override {
+			auto config = ApplicationConfig::Minimal();
+			config.WindowSpecification = WindowSpecification(160, 120, "Funke cutout shadows", false, true, false);
+			config.EnableShaderManager = true;
+			config.SetWindowIcon = false;
+			config.RunInBackground = true;
+			config.Vsync = false;
+			return config;
+		}
+
+		void Update() override {
+			Application::Quit();
+			AdapterValid = GpuTestEvidence::Adapter("cutout-shadows");
+			if (!AdapterValid) return;
+			Renderer3D renderer;
+			struct RendererCleanup { Renderer3D& Value; ~RendererCleanup() { Value.Shutdown(); } } rendererCleanup{ renderer };
+			constexpr int k_Size = 160;
+			Framebuffer target(k_Size, k_Size);
+			if (!renderer.Initialize() || !target.IsValid()) return;
+
+			auto scene = Scene::CreateDetachedScene("CutoutShadows");
+			auto box = [&](const glm::vec3& position, const glm::vec3& scale, uint64_t material) {
+				Entity entity = scene->CreateEmptyEntity();
+				auto& transform = entity.AddComponent<Transform3DComponent>();
+				transform.Position = { position.x, position.y, position.z };
+				transform.Scale = { scale.x, scale.y, scale.z };
+				entity.AddComponent<MeshRendererComponent>().Material = material;
+			};
+			box({ 0, -0.5f, 0 }, { 20, 1, 20 }, 0);
+			box({ 0, 3, 0 }, { 4, 0.1f, 2 }, m_Material);
+			Entity light = scene->CreateEmptyEntity();
+			light.AddComponent<Transform3DComponent>().Rotation = { -90.0f, 0.0f, 0.0f };
+			light.AddComponent<DirectionalLightComponent>().Intensity = 1.0f;
+
+			Camera3DView view;
+			view.Position = { 0, 1.5f, 8 };
+			view.View = glm::lookAtRH(view.Position, glm::vec3(0), glm::vec3(0, 1, 0));
+			view.Projection = glm::perspectiveRH_ZO(glm::radians(50.0f), 1.0f, 0.1f, 100.0f);
+			std::vector<uint8_t> pixels;
+			auto luma = [&](const glm::vec3& world) {
+				const glm::vec4 clip = view.Projection * view.View * glm::vec4(world, 1.0f);
+				const glm::vec2 ndc = glm::vec2(clip) / clip.w;
+				const size_t x = static_cast<size_t>((ndc.x * 0.5f + 0.5f) * k_Size), y = static_cast<size_t>((0.5f - ndc.y * 0.5f) * k_Size);
+				const uint8_t* texel = &pixels[(y * k_Size + x) * 4];
+				return int(texel[0]) + int(texel[1]) + int(texel[2]);
+			};
+			for (int cascades : { 1, 2 }) {
+				GraphicsSettings settings;
+				settings.ShadowQuality = ShadowQualityLevel::High;
+				settings.ShadowCascades = cascades;
+				settings.AmbientOcclusion = AmbientOcclusionQualityLevel::High;
+				renderer.SetGraphicsSettings(settings);
+				RenderApi::BindFramebuffer(target);
+				RenderApi::SetViewport(0, 0, k_Size, k_Size);
+				RenderApi::SetClearColor(Color(0, 0, 0, 1));
+				RenderApi::Clear(ClearFlags::Color | ClearFlags::Depth);
+				renderer.RenderScene(*scene, view);
+				if (!target.ReadPixelsRGBA8(pixels)) return;
+				Results.push_back({ luma({ -1, 0, 0 }), luma({ 1, 0, 0 }), luma({ 3, 0, 0 }) });
+			}
+			RenderApi::BindDefaultFramebuffer();
+			Completed = true;
+		}
+
+		struct Result { int Kept, Cut, Open; };
+		bool AdapterValid = false;
+		bool Completed = false;
+		std::vector<Result> Results;
 	private:
 		uint64_t m_Material = 0;
 	};
@@ -833,9 +1219,13 @@ namespace {
 				const uint8_t* value = &pixels[(static_cast<size_t>(p.y) * k_Size + p.x) * 4];
 				return glm::ivec3(value[0], value[1], value[2]);
 			};
-			// Ground right in front of the wall, and open ground 3.5 m from it (beyond the 2 m radius).
+			// Ground right in front of the wall, and open ground 3.1 m from it (beyond the 2 m radius).
 			const glm::ivec2 beside = pixelOf({ 0.0f, 0.0f, -0.55f });
-			const glm::ivec2 open = pixelOf({ -2.0f, 0.0f, 2.7f });
+			const glm::ivec2 open = pixelOf({ -1.2f, 0.0f, 2.3f });
+			for (const glm::ivec2& pixel : { beside, open }) {
+				REQUIRE(glm::all(glm::greaterThanEqual(pixel, glm::ivec2(0))));
+				REQUIRE(glm::all(glm::lessThan(pixel, glm::ivec2(k_Size))));
+			}
 			NearOff = texel(off, beside);
 			NearHigh = texel(high, beside);
 			const glm::ivec3 openDelta = glm::abs(texel(high, open) - texel(off, open));
@@ -1878,6 +2268,89 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	CHECK(application.TrianglesFour < application.TrianglesSingle * 4);
 }
 
+TEST_CASE("GPU shaders that discard cut the same holes into their shadow" * doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	TempDirectory files("FunkeCutoutShadows_");
+	CutoutShadowApplication application(RegisterProbeMaterial(files, "cutout", R"WGSL(// @target Mesh3D
+fn surface(in: SurfaceInput) -> SurfaceOutput {
+ if (in.localPosition.x > 0.0) { discard; }
+ return defaultSurface(in);
+}
+)WGSL"));
+	char name[] = "Funke-CutoutShadows-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	for (const auto& result : application.Results) {
+		MESSAGE("ground below the kept half " << result.Kept << ", below the discarded half " << result.Cut << ", open " << result.Open);
+		CHECK(result.Kept < result.Open * 0.8);
+		CHECK(std::abs(result.Cut - result.Open) <= 6);
+	}
+}
+
+TEST_CASE("GPU soft shadows widen with the distance to the caster and are off without an angular size"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	SoftShadowApplication application;
+	char name[] = "Funke-SoftShadows-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	for (const std::string& line : application.Lines) MESSAGE("below, edge, open: " << line);
+	CHECK(application.Contrast > 40);
+	CHECK(application.OffIdentical);
+	for (const auto& result : application.Results) {
+		// A 5 degree sun spreads an edge over 0.087 m per metre of height; 15..85 % of a disc's edge is about 0.6 of that.
+		MESSAGE("edge width at 1 m " << result.Low << ", at 8 m " << result.High << ", fixed filter " << application.HardWidth);
+		CHECK(result.High > result.Low * 3.0f);
+		CHECK(result.High > 0.25f);
+		CHECK(result.High < 0.7f);
+	}
+}
+
+TEST_CASE("GPU HDR scene color lets bloom follow the real strength of a light and keeps the image without bloom"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	HdrSceneColorApplication application;
+	char name[] = "Funke-HdrSceneColor-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	MESSAGE("largest difference without bloom " << application.Difference);
+	CHECK(application.Difference <= 1);
+	for (const auto& result : application.Results) {
+		MESSAGE("glow beside a white cube, light 20 and 200: " << result.PlainWeak << ", " << result.PlainStrong << "; HDR "
+			<< result.HdrWeak << ", " << result.HdrStrong << "; cube " << result.Center);
+		CHECK(result.Center == 255);
+		CHECK(std::abs(result.PlainStrong - result.PlainWeak) <= 1);
+		CHECK(result.HdrStrong > result.HdrWeak + 40);
+	}
+}
+
+TEST_CASE("GPU volumetric fog glows in the sun and around lamps, not in shadow, and costs nothing when off"
+	* doctest::skip(!GpuTestEvidence::Requested())) {
+	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
+	VolumetricFogApplication application;
+	char name[] = "Funke-VolumetricFog-Test";
+	CHECK(RunBackgroundGpuApplication(application, name) == 0);
+	CHECK(application.AdapterValid);
+	REQUIRE(application.Completed);
+	CHECK(application.OffDifference == 0);
+	CHECK_FALSE(application.OffRedirected);
+	for (const auto& result : application.Results) {
+		MESSAGE("added light in shadow " << result.Shaded << ", in the sun " << result.Sunlit << "; at the lamp " << result.Lamp
+			<< ", beside its range " << result.BesideLamp);
+		CHECK(result.Shaded <= 1);
+		CHECK(result.Sunlit > 40);
+		CHECK(result.Lamp > result.BesideLamp + 40);
+		CHECK(result.BesideLamp <= 1);
+	}
+	MESSAGE("with height falloff: above " << application.AboveEven << " -> " << application.AboveLayered << ", below "
+		<< application.BelowEven << " -> " << application.BelowLayered);
+	CHECK(application.AboveLayered < application.AboveEven - 20);
+	CHECK(std::abs(application.BelowLayered - application.BelowEven) <= 2);
+}
+
 TEST_CASE("GPU ambient occlusion darkens the crease at a cube's base and leaves open ground and AO Off untouched"
 	* doctest::skip(!GpuTestEvidence::Requested())) {
 	REQUIRE(GpuTestEvidence::Environment("FUNKE_TEST_RENDER_GPU") == "1");
@@ -2201,6 +2674,71 @@ TEST_CASE("Material transparency mode and transparent shadows are opt-in, round-
 	CHECK(invalid.TransparentShadows == TransparentShadowMode::Opaque);
 }
 
+TEST_CASE("FBX imports static ASCII geometry and animated binary geometry in meters") {
+	const auto root = std::filesystem::path(__FILE__).parent_path().parent_path() / "fixtures" / "models";
+	CHECK(IsMeshFileExtension(".fbx"));
+	MeshAsset asset;
+	REQUIRE(MeshLibrary::LoadAssetFromFile(Path::ToUtf8(root / "cube-ascii.fbx"), asset));
+	CHECK(asset.Data.Indices.size() == 36);
+	CHECK_FALSE(asset.Skin);
+	REQUIRE(asset.Submeshes.size() == 1);
+	CHECK(asset.Materials.at(asset.Submeshes.front().MaterialIndex).Key == "default");
+
+	REQUIRE(MeshLibrary::LoadAssetFromFile(Path::ToUtf8(root / "slide.fbx"), asset));
+	REQUIRE(asset.Data.Indices.size() == 36);
+	REQUIRE(asset.Materials.size() == 2);
+	REQUIRE(asset.Submeshes.size() == 2);
+	CHECK(asset.Materials[0].Key == "name:Red");
+	CHECK(asset.Materials[1].Key == "name:Blue");
+	CHECK(asset.Materials[1].Surface.BaseColor.b == doctest::Approx(1));
+	CHECK(asset.Materials[1].Surface.BaseColor.r == doctest::Approx(0));
+	for (const auto& v : asset.Data.Vertices) {
+		for (float coordinate : v.Position) CHECK(std::abs(coordinate) == doctest::Approx(1));
+	}
+	REQUIRE(asset.Skin);
+	const auto& skin = *asset.Skin;
+	REQUIRE(skin.Clips.size() == 1);
+	CHECK(skin.FindNode("Bone") >= 0);
+	CHECK(skin.Clips[0].Duration == doctest::Approx(1));
+	std::vector<glm::mat4> nodes, joints;
+	std::vector<MeshVertex> vertices;
+	SkeletalAnimation::EvaluatePose(skin, { .Clip = 0, .Time = .5f }, nodes);
+	SkeletalAnimation::ComputeJointMatrices(skin, nodes, joints);
+	SkeletalAnimation::SkinVertices(skin, joints, vertices);
+	REQUIRE(vertices.size() == asset.Data.Vertices.size());
+	for (size_t i = 0; i < vertices.size(); ++i)
+		CHECK(vertices[i].Position[0] == doctest::Approx(asset.Data.Vertices[i].Position[0] + .5f));
+
+	TempDirectory fixture("BrokenFbx_");
+	const auto bad = Path::ToUtf8(fixture.Root / "broken.fbx");
+	REQUIRE(File::WriteAllText(bad, "not an FBX document"));
+	CHECK_FALSE(MeshLibrary::LoadAssetFromFile(bad, asset));
+	CHECK(asset.Data.Indices.empty());
+}
+
+TEST_CASE("OBJ smoothing groups preserve hard edges and concave faces preserve area") {
+	PrimitiveMeshData mesh;
+	const std::string points = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n";
+	REQUIRE(ParseObjMesh(points + "s 1\nf 1 2 3\nf 1 4 2\n", mesh));
+	CHECK(mesh.Vertices.size() == 4);
+	for (const std::string group : { "s off", "s 0", "s 2" }) {
+		REQUIRE(ParseObjMesh(points + "s 1\nf 1 2 3\n" + group + "\nf 1 4 2\n", mesh));
+		REQUIRE(mesh.Vertices.size() == 6);
+		CHECK(mesh.Vertices[0].Normal[2] == doctest::Approx(1));
+		CHECK(mesh.Vertices[3].Normal[1] == doctest::Approx(1));
+	}
+	REQUIRE(ParseObjMesh("v 0 0 0\nv 3 0 0\nv 3 3 0\nv 2 1 0\nv 0 3 0\nf 1 2 3 4 5\n", mesh));
+	REQUIRE(mesh.Indices.size() == 9);
+	float area = 0;
+	for (int i = 0; i < 9; i += 3) {
+		const auto& a = mesh.Vertices.at(mesh.Indices[i]).Position;
+		const auto& b = mesh.Vertices.at(mesh.Indices[i + 1]).Position;
+		const auto& c = mesh.Vertices.at(mesh.Indices[i + 2]).Position;
+		area += .5f * std::abs((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]));
+	}
+	CHECK(area == doctest::Approx(6));
+}
+
 TEST_CASE("OBJ material runs and named slots survive reordered MTL files") {
 	TempDirectory fixture("FunkeObjMaterials_");
 	const auto path = Path::ToUtf8(fixture.Root / "model.obj");
@@ -2208,12 +2746,43 @@ TEST_CASE("OBJ material runs and named slots survive reordered MTL files") {
 	const std::string faces = "v 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl Red\nf 1 2 3\nusemtl Blue\nf 1 2 3\nusemtl Red\nf 1 2 3\n";
 	std::vector<uint8_t> tga(21, 0);
 	tga[2] = 2; tga[12] = tga[14] = 1; tga[16] = 24; tga[20] = 255;
-	REQUIRE(File::WriteAllBytes(Path::ToUtf8(fixture.Root / "red pixel.tga"), tga));
 	const std::string red = "newmtl Red\nKd 1 0 0\nd 0.5\nNs 30\nmap_Kd red pixel.tga\n";
 	const std::string blue = "newmtl Blue\nKd 0 0 1\nKe 0 0 0.2\n";
 	REQUIRE(File::WriteAllText(path, "mtllib model library.mtl\n" + faces));
 	MeshAsset asset;
-	CHECK_FALSE(MeshLibrary::LoadAssetFromFile(path, asset));
+	REQUIRE(MeshLibrary::LoadAssetFromFile(path, asset));
+	REQUIRE(asset.Submeshes.size() == 3);
+	REQUIRE(asset.Materials.size() == 2);
+	CHECK(asset.Data.Indices.size() == 9);
+	CHECK(asset.Textures.empty());
+	for (const auto& range : asset.Submeshes) {
+		const auto& material = asset.Materials.at(range.MaterialIndex);
+		CHECK(material.Key == (range.FirstIndex == 3 ? "name:Blue" : "name:Red"));
+		CHECK(material.Surface == Material{});
+		CHECK(material.Textures[0] == -1);
+	}
+
+	// Copy the library and texture separately, without touching the OBJ between reloads.
+	constexpr uint64_t guid = 0x1234abc56789ull;
+	REQUIRE(MeshLibrary::StoreLoadedAsset(guid, path, std::move(asset)));
+	REQUIRE(File::WriteAllText(library, red + blue));
+	MeshLibrary::ReloadChangedFromDisk();
+	const auto* untextured = MeshLibrary::FindLoaded(guid);
+	REQUIRE(untextured);
+	REQUIRE(untextured->Materials.size() == 2);
+	CHECK(untextured->Textures.empty());
+	CHECK(untextured->Materials[0].Textures[0] == -1);
+	CHECK(untextured->Materials[0].Surface.BaseColor.g == 0);
+	CHECK(untextured->Materials[0].Surface.Surface == MaterialSurface::Transparent);
+	CHECK(untextured->Materials[1].Surface.EmissiveColor.b == doctest::Approx(.2));
+	REQUIRE(File::WriteAllBytes(Path::ToUtf8(fixture.Root / "red pixel.tga"), tga));
+	MeshLibrary::ReloadChangedFromDisk();
+	const auto* restored = MeshLibrary::FindLoaded(guid);
+	REQUIRE(restored);
+	REQUIRE(restored->Textures.size() == 1);
+	CHECK(restored->Materials.at(0).Textures[0] == 0);
+	MeshLibrary::Invalidate(guid);
+
 	for (const std::string& mtl : {red + blue, blue + red}) {
 		REQUIRE(File::WriteAllText(library, mtl));
 		REQUIRE(MeshLibrary::LoadAssetFromFile(path, asset));
@@ -2234,7 +2803,22 @@ TEST_CASE("OBJ material runs and named slots survive reordered MTL files") {
 			}
 		}
 	}
+	REQUIRE(File::WriteAllText(library, red + "Pr 0.6\nPm 0.4\nnorm red pixel.tga\nmap_Ke red pixel.tga\nmap_AO red pixel.tga\n" + blue));
+	REQUIRE(MeshLibrary::LoadAssetFromFile(path, asset));
+	REQUIRE(asset.Textures.size() == 1);
+	const auto& material = asset.Materials.at(0);
+	CHECK(material.Surface.Metallic == doctest::Approx(.4));
+	CHECK(material.Surface.Roughness == doctest::Approx(.6));
+	for (int slot : { 0, 1, 3, 4 }) CHECK(material.Textures[slot] == 0);
+	REQUIRE(File::WriteAllText(path, "mtllib \"model library.mtl\"\tmissing.mtl blue.mtl\n" + faces));
+	REQUIRE(File::WriteAllText(library, red));
+	REQUIRE(File::WriteAllText(Path::ToUtf8(fixture.Root / "blue.mtl"), blue));
+	REQUIRE(MeshLibrary::LoadAssetFromFile(path, asset));
+	CHECK(asset.Materials.at(1).Surface.EmissiveColor.b == doctest::Approx(.2));
+	REQUIRE(File::WriteAllText(path, "mtllib model library.mtl\n" + faces));
 	REQUIRE(File::WriteAllText(library, red + "map_Kd ../outside.png\n" + blue));
+	CHECK_FALSE(MeshLibrary::LoadAssetFromFile(path, asset));
+	REQUIRE(File::WriteAllText(path, "mtllib ../outside.mtl\n" + faces));
 	CHECK_FALSE(MeshLibrary::LoadAssetFromFile(path, asset));
 }
 

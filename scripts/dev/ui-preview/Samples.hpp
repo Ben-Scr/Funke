@@ -82,6 +82,18 @@ namespace Preview {
 
 	constexpr Sample k_Samples[] = {
 		{ "Button", 180, 44, WidgetSample<Kind::Button> },
+		{ "RoundedOutlines", 342, 146, [](Canvas& c) {
+			// Each row should keep the same corners as the layout moves between pixels.
+			for (int row = 0; row < 3; ++row) {
+				const float offset = row * .375f;
+				for (int col = 0; col < 3; ++col) {
+					c.Tree.Add({ .Id = k_Control + Key(row * 3 + col), .Parent = k_Content, .Type = Kind::Box,
+						.Width = 100, .Height = 36, .X = col * 120.f + offset, .Y = row * 54.f + offset,
+						.Background = c.Palette.Surface, .Radius = col == 0 ? 4.f : col == 1 ? 9.f : 18.f,
+						.BorderWidth = col == 2 ? 2.f : 1.f, .BorderColor = c.Palette.Accent });
+				}
+			}
+		} },
 		{ "Dropdown", 260, 44, WidgetSample<Kind::Dropdown> },
 		{ "DropdownOpen", 260, 160, [](Canvas& c) {
 			c.Tree.Add({ .Id = k_Control, .Parent = k_Content, .Type = Kind::Dropdown, .Height = 44, .Value = 1 }, "Low\nMedium\nHigh");

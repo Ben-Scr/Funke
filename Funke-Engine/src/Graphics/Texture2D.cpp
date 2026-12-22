@@ -22,6 +22,7 @@
 #include <cstring>
 #include <limits>
 #include <unordered_map>
+#include <atomic>
 #include <utility>
 #include <vector>
 
@@ -44,17 +45,20 @@ namespace Funke {
 			Wrap              CachedWrapV  = Wrap::Clamp;
 		};
 		std::unordered_map<uint64_t, GpuTexture> g_Textures;
+		std::atomic<uint64_t> g_TextureRevision{ 1 };
 
 		uint64_t RegisterTexture(GpuTexture&& tex) {
 			const uint64_t key = reinterpret_cast<uint64_t>(tex.View.Get());
 			if (key == 0) return 0;  // shouldn't happen; defensive
 			g_Textures.emplace(key, std::move(tex));
+			WebGPUBackend::BumpTextureRevision();
 			return key;
 		}
 
 		void FreeTextureSlot(uint64_t id) {
 			if (id == 0) return;
 			g_Textures.erase(id);
+			WebGPUBackend::BumpTextureRevision();
 		}
 
 		GpuTexture* TryLookup(uint64_t id) {
@@ -305,11 +309,15 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
 		void AssignSamplers(GpuTexture& slot) {
 			slot.Sampler = MakeSamplerFor(slot.CachedFilter, slot.CachedWrapU, slot.CachedWrapV);
 			AssignSceneSampler(slot);
+			WebGPUBackend::BumpTextureRevision();
 		}
 	}
 
 
 	namespace WebGPUBackend {
+
+		uint64_t GetTextureRevision() { return g_TextureRevision.load(std::memory_order_relaxed); }
+		void BumpTextureRevision() { g_TextureRevision.fetch_add(1, std::memory_order_relaxed); }
 
 		TextureLookup LookupTexture2D(uint64_t backendId) {
 			GpuTexture* slot = TryLookup(backendId);

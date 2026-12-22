@@ -153,7 +153,10 @@ namespace Funke {
 		static bool RollbackLoadedSceneRecovery(const std::shared_ptr<Scene>& scene);
 		// Runs Awake/Start without scene notifications after old instances with colliding IDs are gone.
 		// validateBaseline=false skips the round-trip check of the rollback snapshot (content just loaded from a file).
-		static bool ActivateSuspendedScene(const std::shared_ptr<Scene>& scene, bool validateBaseline = true);
+		// knownBaseline: the snapshot the scene was just staged from. A rollback restores it, so nothing is serialized
+		// or validated again; what the caller changed since staging is not part of it.
+		static bool ActivateSuspendedScene(const std::shared_ptr<Scene>& scene, bool validateBaseline = true,
+			std::shared_ptr<const Json::Value> knownBaseline = nullptr);
 		// Restores the exact pre-activation serialized state and returns the instance to lifecycle suspension.
 		static bool ResuspendSceneForRecovery(const std::shared_ptr<Scene>& scene);
 		// Forgets the pre-activation recovery snapshot after the whole replacement set has activated.
@@ -270,13 +273,16 @@ namespace Funke {
 			bool runDefinitionUnloadCallbacks = true);
 		void UnloadAllScenesInternal(bool includePersistent, bool ensureActiveCamera, const Scene* sceneToKeep = nullptr);
 		void RefreshActiveScene();
-		bool CaptureSuspendedRecoveryState(const std::shared_ptr<Scene>& scene, bool validate = true, bool serialize = true);
+		bool CaptureSuspendedRecoveryState(const std::shared_ptr<Scene>& scene, bool validate = true, bool serialize = true,
+			std::shared_ptr<const Json::Value> knownBaseline = nullptr);
 		bool HasPersistentIdentityCollision(const Scene& scene) const;
 		bool RestoreSuspendedRecoveryState(const std::shared_ptr<Scene>& scene,
 			bool retainRecoveryState = false);
 
 		struct SuspendedRecoveryState {
 			std::string SerializedScene;
+			// Used instead of SerializedScene when the caller already had the snapshot.
+			std::shared_ptr<const Json::Value> KnownBaseline;
 			std::string Name;
 			UUID SceneId = UUID(0);
 			bool Dirty = false;

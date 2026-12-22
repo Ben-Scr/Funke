@@ -178,7 +178,7 @@ namespace Funke {
 			ParticleFxUniforms fx{};
 			uint32_t lightCount = 0;
 			if (anyLit) {
-				const SceneLighting lighting = CollectLights(registry, cameraPosition, frustum, m_Settings.MaxLights, origin);
+				const SceneLighting lighting = CollectLights(GetLightScenes(scene), cameraPosition, frustum, m_Settings.MaxLights, origin);
 				lightCount = static_cast<uint32_t>(std::min<size_t>(lighting.Selected.size(), Lighting3D::k_MaxLights));
 				for (uint32_t i = 0; i < lightCount; ++i) {
 					const Lighting3D::LightCandidate& light = lighting.Selected[i];
@@ -198,7 +198,9 @@ namespace Funke {
 			}
 			const glm::mat4& projection = view.Projection;
 			fx.DepthParams = glm::vec4(projection[2][2], projection[3][2], projection[2][3], projection[3][3]);
-			fx.Params = glm::vec4(static_cast<float>(lightCount), m_Settings.Exposure, static_cast<float>(m_Settings.ToneMapping),
+			const float toneMapping = m_PostProcess && m_PostProcess->Active && m_PostProcess->SceneInputs.HdrToneMapping > 0.0f
+				&& target.ColorFormat == wgpu::TextureFormat::RGBA16Float ? m_PostProcess->SceneInputs.HdrToneMapping : static_cast<float>(m_Settings.ToneMapping);
+			fx.Params = glm::vec4(static_cast<float>(lightCount), m_Settings.Exposure, toneMapping,
 				sceneDepth ? (multisampled ? 2.0f : 1.0f) : 0.0f);
 			queue.WriteBuffer(gpu.ParticleFxUniformBuffer, 0, &fx, sizeof(fx));
 			fxGroup = gpu.GetParticleFxBindGroup(device, sceneDepth, multisampled);
@@ -314,11 +316,26 @@ namespace Funke {
 
 	void Renderer3D::DrawWireCircle(const glm::vec3& center, const glm::vec3& axisA, const glm::vec3& axisB, float radius, const Color& color, int segments) {
 		segments = std::max(segments, 3);
-		glm::vec3 previous = center + axisA * radius;
-		for (int i = 1; i <= segments; ++i) {
-			const float angle = static_cast<float>(i) / static_cast<float>(segments) * glm::two_pi<float>();
-			const glm::vec3 point = center + (axisA * std::cos(angle) + axisB * std::sin(angle)) * radius;
-			DrawLine(previous, point, color);
+		// Editor views draw several circles per light every frame, nearly always with the same segment count.
+		thread_local std::vector<glm::vec2> unit;
+		if (unit.size() != static_cast<size_t>(segments)) {
+			unit.resize(static_cast<size_t>(segments));
+			for (int i = 0; i < segments; ++i) {
+				const float angle = static_cast<float>(i + 1) / static_cast<float>(segments) * glm::two_pi<float>();
+				unit[static_cast<size_t>(i)] = { std::cos(angle), std::sin(angle) };
+			}
+		}
+		const uint32_t rgba = PackRgba(color);
+		auto& lines = m_LinesSeeThrough ? m_SeeThroughLines : m_Lines;
+		const size_t first = lines.size();
+		lines.resize(first + unit.size() * 2);
+		PosColorVertex* out = lines.data() + first;
+		const glm::vec3 a = axisA * radius, b = axisB * radius;
+		glm::vec3 previous = center + a;
+		for (const glm::vec2& direction : unit) {
+			const glm::vec3 point = center + a * direction.x + b * direction.y;
+			*out++ = { previous.x, previous.y, previous.z, rgba };
+			*out++ = { point.x, point.y, point.z, rgba };
 			previous = point;
 		}
 	}

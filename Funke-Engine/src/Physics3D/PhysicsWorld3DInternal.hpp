@@ -26,7 +26,9 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cstring>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <unordered_map>
 #include <unordered_set>
@@ -142,6 +144,8 @@ namespace Funke {
 			return SamePoseValue(a.x, b.x) && SamePoseValue(a.y, b.y) && SamePoseValue(a.z, b.z);
 		}
 		inline bool SamePose(const glm::mat4& a, const glm::mat4& b) {
+			// Nearly every body of a level: untouched since the last step.
+			if (std::memcmp(&a, &b, sizeof(glm::mat4)) == 0) return true;
 			for (int c = 0; c < 4; ++c) {
 				for (int r = 0; r < 4; ++r) {
 					if (!SamePoseValue(a[c][r], b[c][r])) return false;
@@ -200,34 +204,10 @@ namespace Funke {
 		JPH::Ref<JPH::Shape> CreateOrNull(const JPH::ShapeSettings& settings, EntityHandle entity, const char* what);
 	}
 
-	struct PhysicsWorld3D::Impl final : public JPH::ContactListener, public JPH::BodyActivationListener {
+	// The Jolt simulation behind one world, or behind all worlds of the common one. A body belongs to the world whose
+	// scene holds its entity.
+	struct PhysicsWorld3D::Simulation final : public JPH::ContactListener, public JPH::BodyActivationListener {
 		static constexpr JPH::uint k_MaxBodies = 65536;
-
-		struct BodyRecord {
-			JPH::BodyID Id;
-			JPH::EMotionType Motion = JPH::EMotionType::Static;
-			PhysicsWorldDetail::BodyDesc Desc;
-			// The owner's Transform3D world matrix as of our last write or teleport.
-			glm::mat4 LastWorld{ 1.0f };
-			bool KinematicMoving = false;
-			// Render interpolation between the last two steps (dynamic bodies with Interpolate on).
-			bool Interpolate = false;
-			Vec3 PreviousPosition{ 0.0f };
-			Vec3 CurrentPosition{ 0.0f };
-			glm::quat PreviousRotation{ 1.0f, 0.0f, 0.0f, 0.0f };
-			glm::quat CurrentRotation{ 1.0f, 0.0f, 0.0f, 0.0f };
-			// The blended matrix Present() wrote; the Transform3D holding it is not a user move.
-			bool Presented = false;
-			glm::mat4 PresentedWorld{ 1.0f };
-			bool WasActive = true;
-
-			void ResetInterpolation(const Vec3& position, const glm::quat& rotation) {
-				PreviousPosition = CurrentPosition = position;
-				PreviousRotation = CurrentRotation = rotation;
-				Presented = false;
-				WasActive = true;
-			}
-		};
 
 		struct RawContact {
 			JPH::BodyID A, B;
@@ -256,6 +236,11 @@ namespace Funke {
 			Vec3 Normal{ 0.0f };
 		};
 
+		struct BodyOwner {
+			Impl* World = nullptr;
+			EntityHandle Entity = entt::null;
+		};
+
 		PhysicsWorldDetail::JoltRuntime& Runtime;
 		PhysicsWorldDetail::BroadPhaseLayerMap BroadPhaseMap;
 		PhysicsWorldDetail::ObjectVsBroadPhaseFilter ObjectVsBroadPhase;
@@ -265,6 +250,82 @@ namespace Funke {
 		// Immutable while Jolt steps, including on its worker threads.
 		std::array<uint64_t, k_MaxBodies> BodyLayers{};
 		PhysicsLayerSettings LayerSettings;
+		std::vector<Impl*> Worlds;
+		uint32_t NextWorldOrder = 0;
+		std::unordered_map<JPH::uint32, BodyOwner> Owners;
+
+		std::mutex ContactMutex;
+		std::vector<RawContact> RawContacts;
+		std::unordered_map<uint64_t, ActivePair> ActivePairs;
+		std::vector<PendingEvent> PendingEvents;
+		// Sorted body pairs of joints with Collide Connected off. Read by OnContactValidate during the step.
+		std::unordered_set<uint64_t> NoCollidePairs;
+		float LastSubStepDt = 0.0f;
+
+		Simulation();
+		~Simulation() override;
+		static std::shared_ptr<Simulation> Acquire(PhysicsSimulation3D kind);
+
+		void OnBodyActivated(const JPH::BodyID& bodyId, JPH::uint64) override;
+		void OnBodyDeactivated(const JPH::BodyID&, JPH::uint64) override;
+		JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b,
+			JPH::RVec3Arg, const JPH::CollideShapeResult&) override;
+		void OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold, JPH::ContactSettings&) override;
+		void OnContactPersisted(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold, JPH::ContactSettings&) override;
+		void OnContactRemoved(const JPH::SubShapeIDPair& pair) override;
+		static RawContact MakeContact(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold);
+		void RecordContact(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold);
+		void Step(float dt);
+		void ResolveContacts();
+		const BodyOwner* FindBodyOwner(JPH::BodyID id) const;
+		bool IsMoving(JPH::BodyID id) const; // dynamic or kinematic
+		bool IsAsleep(JPH::BodyID id) const;
+		bool Exists(JPH::BodyID id) const { return FindBodyOwner(id) != nullptr; }
+		void ForgetBodyContacts(JPH::BodyID id, bool notifyExit);
+		void ForgetWorldContacts(const Impl& world);
+		template <typename TPredicate>
+		void ForgetContacts(bool notifyExit, TPredicate&& leaving);
+		// Drops every cached contact and wakes all worlds, so changed collision filters apply at once.
+		void RefilterAll();
+	};
+
+	struct PhysicsWorld3D::Impl final {
+		static constexpr JPH::uint k_MaxBodies = Simulation::k_MaxBodies;
+
+		struct BodyRecord {
+			JPH::BodyID Id;
+			JPH::EMotionType Motion = JPH::EMotionType::Static;
+			PhysicsWorldDetail::BodyDesc Desc;
+			// The owner's Transform3D world matrix as of our last write or teleport.
+			glm::mat4 LastWorld{ 1.0f };
+			bool KinematicMoving = false;
+			bool HasLayer = false; // BodyLayers holds its layer
+			// Render interpolation between the last two steps (dynamic bodies with Interpolate on).
+			bool Interpolate = false;
+			Vec3 PreviousPosition{ 0.0f };
+			Vec3 CurrentPosition{ 0.0f };
+			glm::quat PreviousRotation{ 1.0f, 0.0f, 0.0f, 0.0f };
+			glm::quat CurrentRotation{ 1.0f, 0.0f, 0.0f, 0.0f };
+			// The blended matrix Present() wrote; the Transform3D holding it is not a user move.
+			bool Presented = false;
+			glm::mat4 PresentedWorld{ 1.0f };
+			bool WasActive = true;
+
+			void ResetInterpolation(const Vec3& position, const glm::quat& rotation) {
+				PreviousPosition = CurrentPosition = position;
+				PreviousRotation = CurrentRotation = rotation;
+				Presented = false;
+				WasActive = true;
+			}
+		};
+
+		std::shared_ptr<Simulation> Shared;
+		// Parts of Shared used all over this world.
+		PhysicsWorldDetail::JoltRuntime& Runtime;
+		JPH::PhysicsSystem& System;
+		std::array<uint64_t, k_MaxBodies>& BodyLayers;
+		PhysicsLayerSettings& LayerSettings;
+		uint32_t Order = 0; // creation order in Shared, for stable query results
 
 		Scene* OwningScene = nullptr;
 		std::unordered_map<EntityHandle, BodyRecord> Bodies;
@@ -287,14 +348,19 @@ namespace Funke {
 			glm::mat4 Relative{ 1.0f };
 		};
 		std::array<std::vector<ColliderSnapshot>, 4> ColliderSnapshots;
+		// Desired's entries with their bodies in one array: a sync visits every body, and hashing each owner several
+		// times cost more than comparing it. Both maps keep their nodes in place; rebuilt when an entry comes or goes.
+		struct BodyLink {
+			EntityHandle Owner = entt::null;
+			PhysicsWorldDetail::BodyDesc* Desc = nullptr;
+			BodyRecord* Record = nullptr; // null: no body could be created, retried every sync
+		};
+		std::vector<BodyLink> BodyLinks;
+		bool BodyLinksValid = false;
+		// Bodies the simulation moves, as of the last sync.
+		std::vector<std::pair<EntityHandle, BodyRecord*>> DynamicBodies;
 		std::vector<std::pair<EntityHandle, EntityHandle>> HierarchySnapshots;
 		std::vector<EntityHandle> RigidbodyOwners;
-		std::unordered_map<JPH::uint32, EntityHandle> Owners;
-
-		std::mutex ContactMutex;
-		std::vector<RawContact> RawContacts;
-		std::unordered_map<uint64_t, ActivePair> ActivePairs;
-		std::vector<PendingEvent> PendingEvents;
 
 		struct CharacterRecord {
 			JPH::Ref<JPH::CharacterVirtual> Character;
@@ -316,7 +382,7 @@ namespace Funke {
 				Presented = false;
 			}
 		};
-		// Declared after System: characters reference it and must go first.
+		// Declared after Shared: characters reference its System and must go first.
 		std::unordered_map<EntityHandle, CharacterRecord> Characters;
 		std::vector<JPH::BodyID> CharacterIgnoredBodies;
 
@@ -344,27 +410,13 @@ namespace Funke {
 		};
 		std::unordered_map<uint64_t, JointRecord> Joints;
 		uint64_t JointStamp = 0;
-		// Sorted body pairs of joints with Collide Connected off. Read by OnContactValidate during the step.
-		std::unordered_set<uint64_t> NoCollidePairs;
+		// This world's entries in Shared->NoCollidePairs.
+		std::vector<uint64_t> NoCollidePairs;
 		bool JointPairsDirty = false;
-		float LastSubStepDt = 0.0f;
 
-		Impl();
-		~Impl() override;
+		explicit Impl(PhysicsSimulation3D simulation);
+		~Impl();
 
-		void OnBodyActivated(const JPH::BodyID& bodyId, JPH::uint64) override;
-		void OnBodyDeactivated(const JPH::BodyID&, JPH::uint64) override;
-		JPH::ValidateResult OnContactValidate(const JPH::Body& a, const JPH::Body& b,
-			JPH::RVec3Arg, const JPH::CollideShapeResult&) override;
-		void OnContactAdded(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold, JPH::ContactSettings&) override;
-		void OnContactPersisted(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold, JPH::ContactSettings&) override;
-		void OnContactRemoved(const JPH::SubShapeIDPair& pair) override;
-		static RawContact MakeContact(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold);
-		void RecordContact(const JPH::Body& body1, const JPH::Body& body2, const JPH::ContactManifold& manifold);
-		bool IsAsleep(JPH::BodyID id) const;
-		bool Exists(JPH::BodyID id) const;
-		void ResolveContacts();
-		void ForgetBodyContacts(JPH::BodyID id, bool notifyExit);
 		void DestroyBody(BodyRecord& record, bool notifyExit);
 
 		bool CreateBody(EntityHandle owner, const PhysicsWorldDetail::BodyDesc& desc, const PhysicsWorldDetail::Pose& pose, BodyRecord& record);
@@ -419,10 +471,15 @@ namespace Funke {
 		class QueryBodyFilter final : public JPH::BodyFilter {
 		public:
 			QueryBodyFilter(const Impl& world, const PhysicsQueryFilter3D& filter) : m_World(world), m_Filter(filter) {
-				if (filter.IgnoreEntity == entt::null || !world.OwningScene) return;
-				const entt::registry& registry = world.OwningScene->GetRegistry();
+				const Scene* scene = filter.IgnoreScene ? filter.IgnoreScene : world.OwningScene;
+				if (filter.IgnoreEntity == entt::null || !scene) return;
+				const entt::registry& registry = scene->GetRegistry();
 				if (!registry.valid(filter.IgnoreEntity)) return;
-				if (const BodyRecord* record = world.FindRecord(world.FindOwner(registry, filter.IgnoreEntity))) m_Ignored = record->Id;
+				for (const Impl* owner : world.Shared->Worlds) {
+					if (owner->OwningScene != scene) continue;
+					if (const BodyRecord* record = owner->FindRecord(owner->FindOwner(registry, filter.IgnoreEntity))) m_Ignored = record->Id;
+					return;
+				}
 			}
 			bool ShouldCollide(const JPH::BodyID& id) const override { return id != m_Ignored; }
 			bool ShouldCollideLocked(const JPH::Body& body) const override {
@@ -435,13 +492,29 @@ namespace Funke {
 			JPH::BodyID m_Ignored;
 		};
 
-		EntityHandle ColliderEntity(const JPH::Body& body, const JPH::SubShapeID& subShape) const {
-			const EntityHandle collider = PhysicsWorldDetail::UserDataToEntity(body.GetShape()->GetSubShapeUserData(subShape));
-			return collider != entt::null ? collider : PhysicsWorldDetail::UserDataToEntity(body.GetUserData());
+		struct HitCollider {
+			uint32_t World = 0; // its Order
+			OverlapHit3D Collider;
+		};
+		HitCollider ColliderOf(const JPH::Body& body, const JPH::SubShapeID& subShape) const {
+			HitCollider hit;
+			hit.Collider.Entity = PhysicsWorldDetail::UserDataToEntity(body.GetShape()->GetSubShapeUserData(subShape));
+			if (hit.Collider.Entity == entt::null) hit.Collider.Entity = PhysicsWorldDetail::UserDataToEntity(body.GetUserData());
+			if (const Simulation::BodyOwner* owner = Shared->FindBodyOwner(body.GetID())) {
+				hit.World = owner->World->Order;
+				hit.Collider.OwningScene = owner->World->OwningScene;
+			}
+			return hit;
 		}
 
 		struct QueryHit {
 			RaycastHit3D Hit;
+			uint32_t World = 0;
+			void SetCollider(const HitCollider& collider) {
+				World = collider.World;
+				Hit.OwningScene = collider.Collider.OwningScene;
+				Hit.Entity = collider.Collider.Entity;
+			}
 			float Depth = 0.0f;
 		};
 
@@ -457,7 +530,10 @@ namespace Funke {
 
 		// One hit per collider, nearest first; returns the total and copies what fits.
 		static size_t FinishHits(std::vector<QueryHit>& hits, std::span<RaycastHit3D> out) {
-			const auto byEntity = [](const QueryHit& a, const QueryHit& b) { return entt::to_integral(a.Hit.Entity) < entt::to_integral(b.Hit.Entity); };
+			const auto byEntity = [](const QueryHit& a, const QueryHit& b) {
+				if (a.World != b.World) return a.World < b.World;
+				return entt::to_integral(a.Hit.Entity) < entt::to_integral(b.Hit.Entity);
+			};
 			const auto nearer = [](const QueryHit& a, const QueryHit& b) {
 				if (a.Hit.Distance != b.Hit.Distance) return a.Hit.Distance < b.Hit.Distance;
 				return a.Depth > b.Depth;
@@ -465,7 +541,7 @@ namespace Funke {
 			std::sort(hits.begin(), hits.end(), [&](const QueryHit& a, const QueryHit& b) {
 				return byEntity(a, b) || (!byEntity(b, a) && nearer(a, b));
 			});
-			hits.erase(std::unique(hits.begin(), hits.end(), [](const QueryHit& a, const QueryHit& b) { return a.Hit.Entity == b.Hit.Entity; }), hits.end());
+			hits.erase(std::unique(hits.begin(), hits.end(), [](const QueryHit& a, const QueryHit& b) { return a.World == b.World && a.Hit.Entity == b.Hit.Entity; }), hits.end());
 			std::sort(hits.begin(), hits.end(), [&](const QueryHit& a, const QueryHit& b) {
 				return nearer(a, b) || (!nearer(b, a) && byEntity(a, b));
 			});

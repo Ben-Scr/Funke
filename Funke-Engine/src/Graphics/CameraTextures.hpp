@@ -44,6 +44,8 @@ namespace Funke {
 		FUNKE_API bool GetInfo(const Scene& scene, EntityHandle camera, bool is3D, Info& info);
 		// Geometry in the last frame copied to this camera's texture, excluding other cameras and screen UI.
 		FUNKE_API RenderGeometryStats GetGeometry(const Scene& scene, EntityHandle camera, bool is3D);
+		// A view nobody sees can stop rendering without giving up its texture. Back to EveryFrame draws the next frame.
+		FUNKE_API bool SetUpdateMode(const Scene& scene, EntityHandle camera, bool is3D, UpdateMode mode);
 		// OnDemand cameras render once at the next frame.
 		FUNKE_API void RequestRender(const Scene& scene, EntityHandle camera, bool is3D);
 		// Draws the screen UI of the rendered scenes over the camera's picture, laid out at the game surface's size and

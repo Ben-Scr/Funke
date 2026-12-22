@@ -1,0 +1,1 @@
+- **Resting 3D bodies cost less than half as much.** Comparing 1,000 unchanged bodies with their entities takes 0.14 ms per physics step instead of 0.38 ms, so levels built from many static colliders leave more time for the game.

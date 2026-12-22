@@ -1170,6 +1170,39 @@ TEST_CASE("Camera3D post processing round-trips and resets to enabled") {
     CHECK(src.GetComponent<Camera3DComponent>().PostProcessingEnabled);
 }
 
+TEST_CASE("Camera3D volumetric fog round-trips, is omitted while default and clamps its values") {
+    auto scene = Scene::CreateDetachedScene("Camera3D Volumetric Fog");
+    Entity src = scene->CreateEmptyEntity();
+    auto& camera = src.AddComponent<Camera3DComponent>();
+    const Json::Value defaults = SceneSerializer::SerializeComponent(*scene, src.GetHandle(), "Camera3D");
+    for (const char* key : { "volumetricFog", "volumetricColor", "volumetricDensity", "volumetricHeight", "volumetricHeightFalloff",
+        "volumetricAnisotropy", "volumetricLightIntensity", "volumetricAmbient", "volumetricDistance" }) {
+        CHECK(defaults.FindMember(key) == nullptr);
+    }
+    camera.VolumetricFog = true;
+    camera.VolumetricFogColor = Color(0.5f, 0.25f, 0.75f, 1.0f);
+    camera.VolumetricDensity = 0.2f;
+    camera.VolumetricHeight = -3.0f;
+    camera.VolumetricHeightFalloff = 0.4f;
+    camera.VolumetricAnisotropy = -0.3f;
+    camera.VolumetricLightIntensity = 2.0f;
+    camera.VolumetricAmbient = 0.1f;
+    camera.VolumetricDistance = 5000.0f;
+    const Json::Value full = SceneSerializer::SerializeEntityFull(*scene, src.GetHandle());
+    const EntityHandle clone = SceneSerializer::DeserializeEntityFromValue(*scene, full);
+    REQUIRE(clone != entt::null);
+    const auto& cloned = scene->GetComponent<Camera3DComponent>(clone);
+    CHECK(cloned.VolumetricFog);
+    CHECK(cloned.VolumetricFogColor.g == doctest::Approx(0.25f).epsilon(0.01));
+    CHECK(cloned.VolumetricDensity == doctest::Approx(0.2f));
+    CHECK(cloned.VolumetricHeight == doctest::Approx(-3.0f));
+    CHECK(cloned.VolumetricHeightFalloff == doctest::Approx(0.4f));
+    CHECK(cloned.VolumetricAnisotropy == doctest::Approx(-0.3f));
+    CHECK(cloned.VolumetricLightIntensity == doctest::Approx(2.0f));
+    CHECK(cloned.VolumetricAmbient == doctest::Approx(0.1f));
+    CHECK(cloned.VolumetricDistance == doctest::Approx(1000.0f));
+}
+
 TEST_CASE("Camera3D environment lighting round-trips and is omitted while default") {
     auto scene = Scene::CreateDetachedScene("Camera3D Environment");
     Entity src = scene->CreateEmptyEntity();

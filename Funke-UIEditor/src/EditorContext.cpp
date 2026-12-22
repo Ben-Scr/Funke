@@ -397,6 +397,12 @@ namespace Funke::UIEditor {
 		return Resize(view, width, height);
 	}
 
+	void EditorContext::SetViewShown(bool gameView, bool shown) {
+		const auto& view = gameView ? m_GameView : ActiveEditorView();
+		if (view.IsValid()) CameraTextures::SetUpdateMode(*view.Owner, view.Camera, view.Is3D,
+			shown ? CameraTextures::UpdateMode::EveryFrame : CameraTextures::UpdateMode::OnDemand);
+	}
+
 	size_t EditorContext::GameEntityCount() const {
 		if (!m_EditedScene) return 0;
 		size_t count = m_EditedScene->GetEntityCount();
@@ -1654,6 +1660,19 @@ namespace Funke::UIEditor {
 			m_HistoryError = std::move(reason);
 			FNK_CORE_ERROR_TAG("PlayMode", "{}", m_HistoryError);
 		};
+		// Edit state the serialized snapshot does not hold.
+		auto restoreExtras = [](Scene& scene, const auto& snapshot) {
+			for (const auto& [id, fields] : snapshot.Fields) {
+				EntityHandle handle;
+				if (scene.TryResolveEntityRef(id, handle))
+					if (auto* script = scene.GetRegistry().try_get<ScriptComponent>(handle))
+						for (const auto& [key, value] : fields) script->PendingFieldValues[key] = value;
+			}
+			for (auto id : snapshot.Hidden) {
+				EntityHandle handle;
+				if (scene.TryResolveEntityRef(id, handle)) scene.GetRegistry().get_or_emplace<EditorHiddenTag>(handle);
+			}
+		};
 		// Suspended copies do not run lifecycle code while live instances still own the same IDs.
 		std::shared_ptr<Scene> active;
 		try {
@@ -1666,16 +1685,7 @@ namespace Funke::UIEditor {
 				if (scene->GetName() != snapshot.Name) { abort("Unexpected scene name in Play snapshot."); return; }
 				restored.push_back(scene.get());
 				if (snapshot.Name == m_Paths.SceneName) active = scene;
-				for (const auto& [id, fields] : snapshot.Fields) {
-					EntityHandle handle;
-					if (scene->TryResolveEntityRef(id, handle))
-						if (auto* script = scene->GetRegistry().try_get<ScriptComponent>(handle))
-							for (const auto& [key, value] : fields) script->PendingFieldValues[key] = value;
-				}
-				for (auto id : snapshot.Hidden) {
-					EntityHandle handle;
-					if (scene->TryResolveEntityRef(id, handle)) scene->GetRegistry().get_or_emplace<EditorHiddenTag>(handle);
-				}
+				restoreExtras(*scene, snapshot);
 			}
 			std::string error;
 			if (!active || !ValidateSceneIds(restored, &error)) { abort(active ? error : "Missing active edit scene."); return; }
@@ -1720,14 +1730,18 @@ namespace Funke::UIEditor {
 			}
 		} catch (const std::exception& e) { m_HistoryError = e.what(); }
 		SceneManager::MoveLoadedScene(k_UISceneName, SceneManager::GetLoadedSceneCount() - 1);
-		for (const auto& scene : staged) {
+		for (size_t i = 0; i < staged.size(); ++i) {
+			const auto& scene = staged[i];
 			if (!m_HistoryError.empty()) break;
-			if (!SceneManager::ActivateSuspendedScene(scene, false)) m_HistoryError = "Could not activate " + scene->GetName();
+			if (!SceneManager::ActivateSuspendedScene(scene, false,
+				std::shared_ptr<const Json::Value>(m_Play, &m_Play->Scenes[i].Content))) m_HistoryError = "Could not activate " + scene->GetName();
 		}
 		if (m_HistoryError.empty() && !SceneManager::SetActiveScene(*active)) m_HistoryError = "Could not restore the active scene.";
 		if (!m_HistoryError.empty()) {
 			for (auto it = staged.rbegin(); it != staged.rend(); ++it)
 				if (!(*it)->IsLifecycleSuspended()) SceneManager::ResuspendSceneForRecovery(*it);
+			// The rollback restores the plain snapshot.
+			for (size_t i = 0; i < staged.size(); ++i) restoreExtras(*staged[i], m_Play->Scenes[i]);
 			SceneManager::SetActiveSuspendedSceneForRecovery(active);
 		} else {
 			for (const auto& scene : staged)

@@ -1,0 +1,1 @@
+- `Texture.GetPixelData()` returns a writable `Span<byte>` over a runtime texture's RGBA8 CPU pixels; write into it and call `Apply`. Scripts that rebuild a texture every frame (simulation fields, procedural images) skip `SetPixels`' float-to-byte conversion and can rewrite only the rows that changed.

@@ -221,6 +221,8 @@
 	X(MeshRenderer_SetCastShadows) \
 	X(DirectionalLight_GetCastShadows) \
 	X(DirectionalLight_SetCastShadows) \
+	X(DirectionalLight_GetAngularSize) \
+	X(DirectionalLight_SetAngularSize) \
 	X(Material_Get) \
 	X(Material_Set) \
 	X(Material_GetTexture) \

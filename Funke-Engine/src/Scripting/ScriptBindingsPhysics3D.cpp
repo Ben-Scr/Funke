@@ -215,15 +215,23 @@ namespace Funke {
 			}
 		}
 
+		PhysicsWorld3D* FindActiveQueryWorld() {
+			Scene* scene = GetScene();
+			return scene ? PhysicsSystem3D::FindQueryWorld(*scene) : nullptr;
+		}
+
+		uint64_t HitEntityId(Scene* scene, EntityHandle entity) {
+			return scene && scene->IsValid(entity) ? GetEntityScriptId(*scene, entity) : 0;
+		}
+
 		int Funke_Physics3D_Raycast(float ox, float oy, float oz, float dx, float dy, float dz, float maxDistance,
 			uint64_t* hitEntityID, float* hitValues, int count)
 		{
 			*hitEntityID = 0;
-			Scene* scene = GetScene();
-			PhysicsWorld3D* world = scene ? PhysicsSystem3D::FindWorld(*scene) : nullptr;
+			PhysicsWorld3D* world = FindActiveQueryWorld();
 			RaycastHit3D hit;
 			if (!world || !world->Raycast({ ox, oy, oz }, { dx, dy, dz }, maxDistance, hit)) return 0;
-			*hitEntityID = scene->IsValid(hit.Entity) ? GetEntityScriptId(*scene, hit.Entity) : 0;
+			*hitEntityID = HitEntityId(hit.OwningScene, hit.Entity);
 			const float packed[k_RaycastValueCount] = {
 				hit.Point.x, hit.Point.y, hit.Point.z, hit.Normal.x, hit.Normal.y, hit.Normal.z, hit.Distance };
 			std::copy_n(packed, std::clamp(count, 0, k_RaycastValueCount), hitValues);
@@ -234,25 +242,22 @@ namespace Funke {
 			uint64_t mask, int includeTriggers, uint64_t* id, float* values, int count) {
 			if (!id || !values || count < k_RaycastValueCount) return 0;
 			*id = 0;
-			Scene* scene = GetScene();
-			auto* world = scene ? PhysicsSystem3D::FindWorld(*scene) : nullptr;
+			PhysicsWorld3D* world = FindActiveQueryWorld();
 			RaycastHit3D hit;
 			if (!world || !world->Raycast({ox, oy, oz}, {dx, dy, dz}, distance, hit, mask, includeTriggers != 0)) return 0;
-			*id = scene->IsValid(hit.Entity) ? GetEntityScriptId(*scene, hit.Entity) : 0;
+			*id = HitEntityId(hit.OwningScene, hit.Entity);
 			const float packed[] = {hit.Point.x, hit.Point.y, hit.Point.z, hit.Normal.x, hit.Normal.y, hit.Normal.z, hit.Distance};
 			std::copy_n(packed, k_RaycastValueCount, values);
 			return 1;
 		}
 
 		int Funke_Physics3D_CheckSphere(float x, float y, float z, float radius, uint64_t mask, int includeTriggers) {
-			Scene* scene = GetScene();
-			auto* world = scene ? PhysicsSystem3D::FindWorld(*scene) : nullptr;
+			PhysicsWorld3D* world = FindActiveQueryWorld();
 			return world && world->CheckSphere({x, y, z}, radius, mask, includeTriggers != 0) ? 1 : 0;
 		}
 
 		void Funke_Physics3D_GetGravity(float* x, float* y, float* z) {
-			Scene* scene = GetScene();
-			PhysicsWorld3D* world = scene ? PhysicsSystem3D::FindWorld(*scene) : nullptr;
+			PhysicsWorld3D* world = FindActiveQueryWorld();
 			const Vec3 gravity = world ? world->GetGravity() : Vec3(0.0f, -9.81f, 0.0f);
 			*x = gravity.x; *y = gravity.y; *z = gravity.z;
 		}
@@ -266,8 +271,7 @@ namespace Funke {
 		}
 
 		void Funke_Physics3D_SetGravity(float x, float y, float z) {
-			Scene* scene = GetScene();
-			if (PhysicsWorld3D* world = scene ? PhysicsSystem3D::FindWorld(*scene) : nullptr) {
+			if (PhysicsWorld3D* world = FindActiveQueryWorld()) {
 				world->SetGravity({ x, y, z });
 			}
 		}
@@ -294,25 +298,25 @@ namespace Funke {
 			}
 		}
 
-		// The active scene's world plus the filter; the ignored entity only counts when it lives in that scene.
-		PhysicsWorld3D* ResolveQuery(Scene*& scene, uint64_t mask, int flags, uint64_t ignoreEntity, PhysicsQueryFilter3D& filter) {
-			scene = GetScene();
-			PhysicsWorld3D* world = scene ? PhysicsSystem3D::FindWorld(*scene) : nullptr;
+		PhysicsWorld3D* ResolveQuery(uint64_t mask, int flags, uint64_t ignoreEntity, PhysicsQueryFilter3D& filter) {
+			PhysicsWorld3D* world = FindActiveQueryWorld();
 			if (!world) return nullptr;
 			filter.LayerMask = mask;
 			filter.IncludeTriggers = (flags & 1) != 0;
 			Scene* ignoreScene = nullptr;
 			EntityHandle ignore = entt::null;
-			if (ignoreEntity != 0 && ResolveEntityReference(ignoreEntity, ignoreScene, ignore) && ignoreScene == scene) filter.IgnoreEntity = ignore;
+			if (ignoreEntity != 0 && ResolveEntityReference(ignoreEntity, ignoreScene, ignore)) {
+				filter.IgnoreEntity = ignore;
+				filter.IgnoreScene = ignoreScene;
+			}
 			return world;
 		}
 
 		int Funke_Physics3D_Cast(int kind, const float* shape, float dx, float dy, float dz, float maxDistance,
 			uint64_t mask, int flags, uint64_t ignoreEntity, void* hits, int capacity) {
 			if (!shape || capacity < 0 || (capacity > 0 && !hits)) return 0;
-			Scene* scene = nullptr;
 			PhysicsQueryFilter3D filter;
-			PhysicsWorld3D* world = ResolveQuery(scene, mask, flags, ignoreEntity, filter);
+			PhysicsWorld3D* world = ResolveQuery(mask, flags, ignoreEntity, filter);
 			if (!world) return 0;
 			const Vec3 direction(dx, dy, dz);
 			thread_local std::vector<RaycastHit3D> results;
@@ -336,7 +340,7 @@ namespace Funke {
 			const size_t written = std::min(total, static_cast<size_t>(capacity));
 			for (size_t i = 0; i < written; ++i) {
 				const RaycastHit3D& hit = results[i];
-				out[i] = { scene->IsValid(hit.Entity) ? GetEntityScriptId(*scene, hit.Entity) : 0,
+				out[i] = { HitEntityId(hit.OwningScene, hit.Entity),
 					{ hit.Point.x, hit.Point.y, hit.Point.z }, { hit.Normal.x, hit.Normal.y, hit.Normal.z }, hit.Distance };
 			}
 			return static_cast<int>(std::min<size_t>(total, std::numeric_limits<int>::max()));
@@ -465,17 +469,16 @@ namespace Funke {
 		int Funke_Physics3D_Overlap(int kind, const float* shape, uint64_t mask, int flags, uint64_t ignoreEntity,
 			uint64_t* hitEntityIDs, int capacity) {
 			if (!shape || capacity < 0 || (capacity > 0 && !hitEntityIDs)) return 0;
-			Scene* scene = nullptr;
 			PhysicsQueryFilter3D filter;
-			PhysicsWorld3D* world = ResolveQuery(scene, mask, flags, ignoreEntity, filter);
+			PhysicsWorld3D* world = ResolveQuery(mask, flags, ignoreEntity, filter);
 			QueryShape3D query;
 			if (!world || !DecodeQueryShape(kind, shape, query)) return 0;
-			thread_local std::vector<EntityHandle> colliders;
+			thread_local std::vector<OverlapHit3D> colliders;
 			colliders.resize(static_cast<size_t>(capacity));
-			const size_t total = world->Overlap(query, colliders, filter);
+			const size_t total = world->Overlap(query, std::span<OverlapHit3D>(colliders), filter);
 			const size_t written = std::min(total, colliders.size());
 			for (size_t i = 0; i < written; ++i) {
-				hitEntityIDs[i] = scene->IsValid(colliders[i]) ? GetEntityScriptId(*scene, colliders[i]) : 0;
+				hitEntityIDs[i] = HitEntityId(colliders[i].OwningScene, colliders[i].Entity);
 			}
 			return static_cast<int>(std::min<size_t>(total, std::numeric_limits<int>::max()));
 		}

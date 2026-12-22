@@ -128,6 +128,7 @@ namespace Funke::Cli::SceneSchema {
 			root.AddMember("version", 1);
 			root.AddMember("entities", std::move(entities));
 			auto scene = Scene::CreateDetachedScene("##SceneSchemaRead");
+			const SceneSerializer::NewSceneLoadScope newScene(*scene);
 			Json::SetKeyLookupRecorder(&recorder);
 			try { (void)SceneSerializer::DeserializeScene(*scene, root, "funke schema"); }
 			catch (...) {}

@@ -45,6 +45,27 @@ fn surface(in: SurfaceInput) -> SurfaceOutput {
 	}
 }
 
+TEST_CASE("Mesh3D shaders that discard get shadow and ambient occlusion entry points that run fn surface") {
+	const char* body = "fn surface(in: SurfaceInput) -> SurfaceOutput {\n if (in.uv.x > 0.5) { discard; }\n return defaultSurface(in);\n}\n";
+	const std::string source = std::string("// @target Mesh3D\n") + body;
+	const ShaderParseResult cutout = ParseCustomShader(source);
+	REQUIRE_FALSE(cutout.HasErrors());
+	CHECK(cutout.Description.CutsOut);
+	CHECK(cutout.Description.HasOwnShadowPass());
+	const std::string wgsl = ComposeCustomShader(cutout.Description, source).Wgsl;
+	CHECK(wgsl.find("fn fs_shadow_cutout(") != std::string::npos);
+	CHECK(wgsl.find("fn fs_ao_cutout(") != std::string::npos);
+
+	// The word in a comment or inside another name cuts nothing.
+	const ShaderParseResult solid = ParseCustomShader("// @target Mesh3D\n// discard nothing\nfn surface(in: SurfaceInput) -> SurfaceOutput {\n"
+		" let discarded = 1.0;\n var o = defaultSurface(in);\n o.alpha = discarded;\n return o;\n}\n");
+	REQUIRE_FALSE(solid.HasErrors());
+	CHECK_FALSE(solid.Description.CutsOut);
+	CHECK_FALSE(solid.Description.HasOwnShadowPass());
+	CHECK_FALSE(ParseCustomShader(std::string("// @target Sprite2D\n") + body).Description.CutsOut);
+	CHECK_FALSE(ParseCustomShader(std::string("// @target Mesh3D\n// @reflection\n") + body).Description.CutsOut);
+}
+
 TEST_CASE("Custom shader header and @property declarations are parsed with defaults, ranges and layout") {
 	const ShaderParseResult result = ParseCustomShader(k_WaterShader);
 	REQUIRE_FALSE(result.HasErrors());
@@ -119,12 +140,13 @@ TEST_CASE("Mesh3D shaders get the environment lighting helpers and bindings") {
 	CHECK(ComposeCustomShader(skybox.Description, sky).Wgsl.find("fn sampleEnvironment") == std::string::npos);
 }
 
-TEST_CASE("@sceneInputs needs a blended Mesh3D shader, turns depth writes off and adds the scene helpers") {
+TEST_CASE("@sceneInputs needs a blended Mesh3D shader, leaves depth writes to @depthWrite and adds the scene helpers") {
 	const char* body = "fn surface(in: SurfaceInput) -> SurfaceOutput { var out = defaultSurface(in); out.emissive = sampleSceneColor(in.screenUV); return out; }\n";
 	const ShaderParseResult water = ParseCustomShader(std::string("// @blend Alpha\n// @depthWrite true\n// @sceneInputs\n") + body);
 	REQUIRE_FALSE(water.HasErrors());
 	CHECK(water.Description.ReadsScene);
-	CHECK_FALSE(water.Description.DepthWrite);
+	CHECK(water.Description.DepthWrite);
+	CHECK_FALSE(ParseCustomShader(std::string("// @blend Alpha\n// @sceneInputs\n") + body).Description.DepthWrite);
 	const ComposedShader composed = ComposeCustomShader(water.Description, body);
 	CHECK(composed.Wgsl.find("fn sampleSceneColor") != std::string::npos);
 	CHECK(composed.Wgsl.find("fn sampleSceneDepth") != std::string::npos);
@@ -187,10 +209,10 @@ TEST_CASE("Custom shader texture budgets identify the offending property and res
 				CHECK(parsed.Diagnostics.front().Message.find("image6") != std::string::npos);
 			}
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, 16, 16).empty() == (count <= 6));
-			// Mesh3D: shadow, point/spot shadow, AO, indirect light and the two environment cubes; comparison and
+			// Mesh3D: shadow, point/spot shadow, AO, indirect light, the two environment cubes and the probes; comparison and
 			// environment samplers.
 			const uint32_t reservedTextures = target == ShaderTarget::PostProcess ? 4
-				: target == ShaderTarget::Skybox ? 0 : target == ShaderTarget::Mesh3D ? 6 : 2;
+				: target == ShaderTarget::Skybox ? 0 : target == ShaderTarget::Mesh3D ? 7 : 2;
 			const uint32_t reservedSamplers = target == ShaderTarget::Skybox ? 0 : 2;
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, reservedTextures + 6, reservedSamplers + 6).empty() == (count <= 6));
 			CHECK(ValidateCustomShaderTextureBudget(parsed.Description, reservedTextures + 5, reservedSamplers + 6).empty() == (count == 0));

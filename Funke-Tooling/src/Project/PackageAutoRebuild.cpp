@@ -48,7 +48,7 @@ namespace Funke::PackageAutoRebuild {
 					const auto packageDir = Path::FromUtf8(manifest->PackageDir);
 					const auto newest = std::max(PackageHostDetail::GetNewestPackageSourceTime(packageDir, false),
 						PackageHostDetail::GetNewestPackageSourceTime(packageDir, true));
-					key += std::to_string(newest.time_since_epoch().count());
+					key += std::to_string(static_cast<long long>(newest.time_since_epoch().count()));
 				}
 				key += ";";
 			}

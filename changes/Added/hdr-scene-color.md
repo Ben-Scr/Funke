@@ -1,0 +1,1 @@
+- **HDR Scene Color** (Project Settings → Graphics → 3D Rendering, `hdrSceneColor`, `RenderSettings.HdrSceneColor` in C#; off by default): bloom, screen-space reflections and indirect light use the real brightness of light above white, so a strong lamp glows more than a white wall. The image without these effects stays the same.

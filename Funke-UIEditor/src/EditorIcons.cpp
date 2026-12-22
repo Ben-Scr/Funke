@@ -99,7 +99,7 @@ namespace Funke::UIEditor::EditorIcons {
 		const auto bytes = std::filesystem::file_size(file, error);
 		// Very large pictures are skipped: decoding them would stall the panel.
 		if (error || bytes > 32u * 1024 * 1024) return 0;
-		const std::string key = (mask ? "mask:" : "thumb:") + Path::ToUtf8(file) + "@" + std::to_string(pixels) + "#" + std::to_string(stamp.time_since_epoch().count());
+		const std::string key = (mask ? "mask:" : "thumb:") + Path::ToUtf8(file) + "@" + std::to_string(pixels) + "#" + std::to_string(static_cast<long long>(stamp.time_since_epoch().count()));
 		auto it = s_Icons.find(key);
 		if (it == s_Icons.end()) {
 			Entry entry;
@@ -150,7 +150,7 @@ namespace Funke::UIEditor::EditorIcons {
 		std::error_code ec;
 		const auto time = std::filesystem::last_write_time(file, ec);
 		if (ec || slice.W <= 0 || slice.H <= 0 || slice.X < 0 || slice.Y < 0) return 0;
-		const auto sheetKey = path + "#" + std::to_string(time.time_since_epoch().count());
+		const auto sheetKey = path + "#" + std::to_string(static_cast<long long>(time.time_since_epoch().count()));
 		const int side = std::clamp(int(std::ceil(size * s_Scale)), 16, 512);
 		const auto key = "slice:" + sheetKey + "@" + std::to_string(side) + "/" + std::to_string(slice.X) + "/"
 			+ std::to_string(slice.Y) + "/" + std::to_string(slice.W) + "/" + std::to_string(slice.H);

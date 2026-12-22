@@ -16,10 +16,12 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 #include <unordered_set>
 #include <vector>
 
 namespace Funke {
+	class Framebuffer;
 	class Scene;
 	class Shader;
 	struct PostProcessing2DComponent;
@@ -44,6 +46,16 @@ namespace Funke {
 		float EnvironmentIntensity = 1.0f;
 		float EnvironmentRotation = 0.0f;
 		float EnvironmentRefreshInterval = 0.0f;
+		// Volumetric fog (Renderer3DVolumetricFog.cpp); see Camera3DComponent.
+		bool VolumetricFog = false;
+		Color VolumetricFogColor{ 1.0f, 1.0f, 1.0f, 1.0f };
+		float VolumetricDensity = Camera3DComponent{}.VolumetricDensity;
+		float VolumetricHeight = Camera3DComponent{}.VolumetricHeight;
+		float VolumetricHeightFalloff = Camera3DComponent{}.VolumetricHeightFalloff;
+		float VolumetricAnisotropy = Camera3DComponent{}.VolumetricAnisotropy;
+		float VolumetricLightIntensity = Camera3DComponent{}.VolumetricLightIntensity;
+		float VolumetricAmbient = Camera3DComponent{}.VolumetricAmbient;
+		float VolumetricDistance = Camera3DComponent{}.VolumetricDistance;
 
 		static Camera3DEnvironment FromCamera(const Camera3DComponent& camera);
 	};
@@ -142,6 +154,11 @@ namespace Funke {
 		// Fills the bound target with the view's procedural sky when its background is Skybox; the sun disc follows
 		// the main DirectionalLight of lightScene. Call after the clear and before RenderScene.
 		void RenderSky(const Camera3DView& view, Scene* lightScene);
+		// The scenes one view draws share their lights, sun and shadow casters; without this a scene is lit by its own
+		// only. The first DirectionalLight is the main one, looked for in cameraScene first, then in load order. Call
+		// before the view's RenderSky and EndView after its last RenderScene: the scenes must stay loaded in between.
+		void BeginView(const SceneProvider& scenes, Scene* cameraScene);
+		void EndView();
 		void RenderWorldUI(Scene& scene, const Camera3DView& view);
 		// Meshes, then particles. Under RenderApi's PolygonMode::Wireframe: black mesh edges only (editor Triangle/Mixed).
 		void RenderScene(Scene& scene, const Camera3DView& view);
@@ -173,7 +190,8 @@ namespace Funke {
 		// into an intermediate target cleared to clearColor and returns true; EndPostProcess then runs anti-aliasing
 		// and the effects into the original target. False = draw straight to the target and skip EndPostProcess.
 		// MSAA4x draws into a 4x target that EndPostProcess resolves (straight into the original target without effects).
-		bool BeginPostProcess(const PostProcessing2DComponent* settings, const Color& clearColor);
+		// environment: the camera's, for effects that need the offscreen target (volumetric fog).
+		bool BeginPostProcess(const PostProcessing2DComponent* settings, const Color& clearColor, const Camera3DEnvironment* environment = nullptr);
 		void EndPostProcess();
 
 		// Queued world-space lines, drawn and cleared by FlushLines (editor grid, selection bounds).
@@ -210,14 +228,31 @@ namespace Funke {
 		struct GpuState;
 		struct PostProcessState;
 
+		struct LightProbeCapture;
 		// The mirrored pass of a Planar Reflection: it draws with the main view's lights, shadow cascades and render
 		// origin, without `@reflection`/`@sceneInputs` surfaces and entities outside LayerMask.
 		struct MirrorPass {
 			const Camera3DView* Main = nullptr;
 			uint64_t LayerMask = ~uint64_t(0);
+			// Reflection probe faces: linear radiance without exposure and tone mapping.
+			bool LinearOutput = false;
+			// Light probe volume captures: `view` is a box around everything the probes see, drawn once per probe face.
+			LightProbeCapture* Probes = nullptr;
 		};
 		void RenderMeshes(Scene& scene, const Camera3DView& view, const MirrorPass* mirror = nullptr);
+		// The view's scenes when scene is one of them, else scene alone.
+		std::span<Scene* const> GetLightScenes(Scene& scene);
 		void RenderPlanarReflection(Scene& scene, const Camera3DView& view);
+		// Traces the view's fog over the drawn depth; EndPostProcess lays it over the image (Renderer3DVolumetricFog.cpp).
+		struct VolumetricFogInput;
+		void TraceVolumetricFog(const Camera3DView& view, const VolumetricFogInput& input);
+		// Returns the image with fog, or source when there is none.
+		const Framebuffer* CompositeVolumetricFog(const Framebuffer& source);
+		// Captures probes that are due and fills this view's probe list (Renderer3DReflectionProbes.cpp).
+		void UpdateReflectionProbes(Scene& scene, const Camera3DView& view);
+		// Captures light probes that are due and lists this view's volumes (Renderer3DLightProbeVolumes.cpp).
+		void UpdateLightProbeVolumes(Scene& scene, const Camera3DView& view);
+		void CaptureReflectionProbeFace(Scene& scene, const Camera3DView& view, const glm::dvec3& position, uint64_t layerMask, int face);
 		void RenderParticles(Scene& scene, const Camera3DView& view);
 		struct SurfacePickFrame;
 		void RecordSurfacePick(const SurfacePickFrame& source);
@@ -236,6 +271,15 @@ namespace Funke {
 			std::vector<uint64_t> FailedShaders;
 		};
 		std::vector<PrewarmRequest> m_Prewarms;
+
+		std::vector<Scene*> m_ViewScenes;
+		Scene* m_SoloScene = nullptr;
+		// The first scene of a view draws the shadow maps with every scene's casters; the others sample them.
+		struct ViewShadows {
+			bool Drawn = false;
+			bool Sun = false;
+			bool Local = false;
+		} m_ViewShadows;
 
 		std::unique_ptr<GpuState> m_Gpu;
 		std::unique_ptr<PostProcessState> m_PostProcess;

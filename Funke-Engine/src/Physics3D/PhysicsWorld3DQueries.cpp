@@ -144,8 +144,9 @@ namespace Funke {
 		outHit.Point = FromJolt(JPH::Vec3(point));
 		outHit.Normal = FromJolt(body.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, point));
 		outHit.Distance = hit.mFraction * maxDistance;
-		const EntityHandle collider = UserDataToEntity(body.GetShape()->GetSubShapeUserData(hit.mSubShapeID2));
-		outHit.Entity = collider != entt::null ? collider : UserDataToEntity(body.GetUserData());
+		const OverlapHit3D collider = m_Impl->ColliderOf(body, hit.mSubShapeID2).Collider;
+		outHit.OwningScene = collider.OwningScene;
+		outHit.Entity = collider.Entity;
 		return true;
 	}
 
@@ -179,7 +180,9 @@ namespace Funke {
 		JPH::BodyLockRead lock(m_Impl->System.GetBodyLockInterface(), result.mBodyID);
 		if (!lock.Succeeded()) return false;
 		const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
-		outHit.Entity = m_Impl->ColliderEntity(lock.GetBody(), result.mSubShapeID2);
+		const OverlapHit3D collider = m_Impl->ColliderOf(lock.GetBody(), result.mSubShapeID2).Collider;
+		outHit.OwningScene = collider.OwningScene;
+		outHit.Entity = collider.Entity;
 		outHit.Point = FromJolt(JPH::Vec3(point));
 		outHit.Normal = FromJolt(lock.GetBody().GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
 		outHit.Distance = result.mFraction * maxDistance;
@@ -209,7 +212,7 @@ namespace Funke {
 			const JPH::Body& body = lock.GetBody();
 			const JPH::RVec3 point = ray.GetPointOnRay(result.mFraction);
 			Impl::QueryHit& hit = hits.emplace_back();
-			hit.Hit.Entity = m_Impl->ColliderEntity(body, result.mSubShapeID2);
+			hit.SetCollider(m_Impl->ColliderOf(body, result.mSubShapeID2));
 			hit.Hit.Point = FromJolt(JPH::Vec3(point));
 			hit.Hit.Normal = FromJolt(body.GetWorldSpaceSurfaceNormal(result.mSubShapeID2, point));
 			hit.Hit.Distance = result.mFraction * maxDistance;
@@ -272,7 +275,7 @@ namespace Funke {
 			JPH::BodyLockRead lock(System.GetBodyLockInterface(), result.mBodyID2);
 			if (!lock.Succeeded()) continue;
 			QueryHit& hit = outHits.emplace_back();
-			hit.Hit.Entity = ColliderEntity(lock.GetBody(), result.mSubShapeID2);
+			hit.SetCollider(ColliderOf(lock.GetBody(), result.mSubShapeID2));
 			hit.Hit.Point = FromJolt(JPH::Vec3(base + result.mContactPointOn2));
 			hit.Hit.Normal = FromJolt((-result.mPenetrationAxis).NormalizedOr(ToJolt(-dir)));
 			hit.Hit.Distance = result.mFraction * maxDistance;
@@ -281,7 +284,7 @@ namespace Funke {
 		return true;
 	}
 
-	size_t PhysicsWorld3D::Overlap(const QueryShape3D& shape, std::span<EntityHandle> outColliders, const PhysicsQueryFilter3D& filter) const {
+	size_t PhysicsWorld3D::Overlap(const QueryShape3D& shape, std::span<OverlapHit3D> outColliders, const PhysicsQueryFilter3D& filter) const {
 		if (filter.LayerMask == 0 || !IsValidShape(shape)) return 0;
 		thread_local std::vector<JPH::CollideShapeResult> raw;
 		const JPH::RVec3 base(ToJolt(shape.Center));
@@ -295,16 +298,29 @@ namespace Funke {
 			return 0;
 		});
 
-		thread_local std::vector<EntityHandle> colliders;
+		thread_local std::vector<Impl::HitCollider> colliders;
 		colliders.clear();
 		for (const JPH::CollideShapeResult& result : raw) {
 			JPH::BodyLockRead lock(m_Impl->System.GetBodyLockInterface(), result.mBodyID2);
-			if (lock.Succeeded()) colliders.push_back(m_Impl->ColliderEntity(lock.GetBody(), result.mSubShapeID2));
+			if (lock.Succeeded()) colliders.push_back(m_Impl->ColliderOf(lock.GetBody(), result.mSubShapeID2));
 		}
-		std::sort(colliders.begin(), colliders.end(), [](EntityHandle a, EntityHandle b) { return entt::to_integral(a) < entt::to_integral(b); });
-		colliders.erase(std::unique(colliders.begin(), colliders.end()), colliders.end());
+		std::sort(colliders.begin(), colliders.end(), [](const Impl::HitCollider& a, const Impl::HitCollider& b) {
+			if (a.World != b.World) return a.World < b.World;
+			return entt::to_integral(a.Collider.Entity) < entt::to_integral(b.Collider.Entity);
+		});
+		colliders.erase(std::unique(colliders.begin(), colliders.end(), [](const Impl::HitCollider& a, const Impl::HitCollider& b) {
+			return a.World == b.World && a.Collider.Entity == b.Collider.Entity;
+		}), colliders.end());
 		const size_t written = std::min(colliders.size(), outColliders.size());
-		std::copy_n(colliders.begin(), written, outColliders.begin());
+		for (size_t i = 0; i < written; ++i) outColliders[i] = colliders[i].Collider;
 		return colliders.size();
+	}
+
+	size_t PhysicsWorld3D::Overlap(const QueryShape3D& shape, std::span<EntityHandle> outColliders, const PhysicsQueryFilter3D& filter) const {
+		thread_local std::vector<OverlapHit3D> hits;
+		hits.resize(outColliders.size());
+		const size_t total = Overlap(shape, std::span<OverlapHit3D>(hits), filter);
+		for (size_t i = 0; i < std::min(total, outColliders.size()); ++i) outColliders[i] = hits[i].Entity;
+		return total;
 	}
 } // namespace Funke

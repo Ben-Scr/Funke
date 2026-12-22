@@ -166,6 +166,7 @@ funke validate --strict # warnings fail too
 - entities without a `uuid`, and duplicate uuids
 - `parentUuid` values that point nowhere
 - script fields that reference an entity (`"type": "entity"`) or a component (`"<uuid>:<Component>"`) the file doesn't contain, or a component that doesn't match the field's type; such fields load as `null`
+- values of Data Assets and C# script fields (also in prefab overrides) that the field's type cannot read, down to single list elements: `np.float64(1.5)` or `1,25` in a `float`, two numbers in a `Vector3`. Unknown Data Asset classes and fields, and asset references that match no asset, are warnings
 - missing build and startup scenes
 - physics components (`Rigidbody2D`, colliders, joints, `Rigidbody3D`, ...) in scenes and prefabs of a project whose `modules` leave out `Funke.Physics2D` or `Funke.Physics3D` (warning): they load but do nothing until the module is enabled, see [Engine Modules](../Engine-Core/Engine-Modules.md)
 - C# or Bolt source files under `Assets/` whose script language the project's `modules` leave out (error): they stay attached but never run, and exports refuse them; see [Script languages](../Engine-Core/Engine-Modules.md#script-languages)
@@ -174,6 +175,8 @@ funke validate --strict # warnings fail too
 - `.wgsl` [custom shaders](../Engine-Core/Custom-Shaders.md) that don't parse or compile (with line numbers; compiled on a headless GPU device), and materials whose `"shader"` is not a `.wgsl` asset
 
 Finally it loads every scene and prefab through the engine's own loader.
+
+Field values are checked against the types in the built script assembly, with the parsers the game uses. `validate` never builds: when the scripts are not built, changed since, or were built for another engine version, a note on stderr says that the values stayed unchecked and why (`uncheckedFieldValues` with `--json`). Run `dotnet build <Project>.csproj -c Release`, then validate again.
 
 ### Asset registry
 

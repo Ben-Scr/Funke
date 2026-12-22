@@ -1,0 +1,1 @@
+- Mesh3D shaders with `// @sceneInputs` can write depth: with `// @depthWrite true` (ignored until now) a surface that overlaps itself, such as an ocean with wave crests, no longer shows its far side in front of its near side. The scene depth it reads is then a copy, made once per camera.

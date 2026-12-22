@@ -19,6 +19,10 @@ namespace Funke {
 			System.RemoveConstraint(joint.Constraint);
 			joint.Constraint = nullptr;
 			JointPairsDirty = true;
+			// Jolt remembers a pair at rest as not touching while the joint suppressed its contact.
+			for (const JPH::BodyID id : { joint.BodyA, joint.BodyB }) {
+				if (Shared->Exists(id)) System.GetBodyInterface().InvalidateContactCache(id);
+			}
 		}
 		joint.BodyA = JPH::BodyID();
 		joint.BodyB = JPH::BodyID();
@@ -29,9 +33,7 @@ namespace Funke {
 		JPH::BodyInterface& bodies = System.GetBodyInterface();
 		for (const JPH::BodyID id : { joint.BodyA, joint.BodyB }) {
 			if (id.IsInvalid()) continue;
-			const auto owner = Owners.find(id.GetIndexAndSequenceNumber());
-			const auto record = owner == Owners.end() ? Bodies.end() : Bodies.find(owner->second);
-			if (record != Bodies.end() && record->second.Motion != JPH::EMotionType::Static) bodies.ActivateBody(id);
+			if (Shared->IsMoving(id)) bodies.ActivateBody(id);
 		}
 	}
 
@@ -276,10 +278,13 @@ namespace Funke {
 		}
 		if (!JointPairsDirty) return;
 		JointPairsDirty = false;
+		// A joint and both its bodies live in one scene, so no other world lists the same pair.
+		for (uint64_t pair : NoCollidePairs) Shared->NoCollidePairs.erase(pair);
 		NoCollidePairs.clear();
 		for (const JointRecord& joint : Joints | std::views::values) {
-			if (joint.Constraint && !joint.Collide && !joint.BodyB.IsInvalid()) NoCollidePairs.insert(SortedPairKey(joint.BodyA, joint.BodyB));
+			if (joint.Constraint && !joint.Collide && !joint.BodyB.IsInvalid()) NoCollidePairs.push_back(SortedPairKey(joint.BodyA, joint.BodyB));
 		}
+		Shared->NoCollidePairs.insert(NoCollidePairs.begin(), NoCollidePairs.end());
 	}
 
 	const PhysicsWorld3D::Impl::JointRecord* PhysicsWorld3D::Impl::FindJoint(EntityHandle entity, JointKind3D kind) const {
@@ -304,7 +309,7 @@ namespace Funke {
 		const JPH::RVec3 pointA = bodyA.GetCenterOfMassTransform() * constraint.GetConstraintToBody1Matrix().GetTranslation();
 		const JPH::RVec3 pointB = bodyB.GetCenterOfMassTransform() * constraint.GetConstraintToBody2Matrix().GetTranslation();
 		// Jolt applies +lambda to body 2 (B) and -lambda to body 1 (A); report what acts on A.
-		const float invDt = m_Impl->LastSubStepDt > 0.0f ? 1.0f / m_Impl->LastSubStepDt : 0.0f;
+		const float invDt = m_Impl->Shared->LastSubStepDt > 0.0f ? 1.0f / m_Impl->Shared->LastSubStepDt : 0.0f;
 		switch (kind) {
 		case JointKind3D::Fixed: {
 			const auto& fixed = static_cast<const JPH::FixedConstraint&>(constraint);

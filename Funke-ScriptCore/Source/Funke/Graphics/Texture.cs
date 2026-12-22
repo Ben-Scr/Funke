@@ -319,6 +319,16 @@ public sealed class Texture : IEquatable<Texture>, IDisposable
         return colors;
     }
 
+    /// <summary>
+    /// Writable view of a runtime texture's CPU pixels: RGBA8, row-major, (0,0) top-left, 4 bytes per pixel
+    /// (length Width*Height*4). Write into it, then call <see cref="Apply"/>. For data rebuilt every frame
+    /// (simulation fields, video, procedural images) this skips the float-to-byte conversion of
+    /// <see cref="SetPixels"/>, and lets a script rewrite only the rows that changed. The view stays valid until the
+    /// texture is disposed. Only valid on a texture created with
+    /// <see cref="Create(int, int, TextureFilter, RuntimeTextureLifetime)"/>.
+    /// </summary>
+    public Span<byte> GetPixelData() => RequireBuffer(nameof(GetPixelData)).Pixels;
+
     /// <summary>Upload all pending CPU-buffer changes to the GPU. Cheap to call
     /// once per batch of edits; the whole image is re-uploaded each call.</summary>
     public void Apply()

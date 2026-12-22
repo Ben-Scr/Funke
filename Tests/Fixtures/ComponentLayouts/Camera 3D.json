@@ -1,7 +1,7 @@
 {
   "version": 1,
   "dynamic": false,
-  "managedSize": 184,
+  "managedSize": 232,
   "fields": [
     {
       "path": "m_Projection",
@@ -277,6 +277,78 @@
       "path": "EnvironmentRefreshInterval",
       "type": "f32",
       "offset": 176,
+      "size": 4
+    },
+    {
+      "path": "VolumetricFog",
+      "type": "bool",
+      "offset": 180,
+      "size": 1
+    },
+    {
+      "path": "VolumetricFogColor.R",
+      "type": "f32",
+      "offset": 184,
+      "size": 4
+    },
+    {
+      "path": "VolumetricFogColor.G",
+      "type": "f32",
+      "offset": 188,
+      "size": 4
+    },
+    {
+      "path": "VolumetricFogColor.B",
+      "type": "f32",
+      "offset": 192,
+      "size": 4
+    },
+    {
+      "path": "VolumetricFogColor.A",
+      "type": "f32",
+      "offset": 196,
+      "size": 4
+    },
+    {
+      "path": "VolumetricDensity",
+      "type": "f32",
+      "offset": 200,
+      "size": 4
+    },
+    {
+      "path": "VolumetricHeight",
+      "type": "f32",
+      "offset": 204,
+      "size": 4
+    },
+    {
+      "path": "VolumetricHeightFalloff",
+      "type": "f32",
+      "offset": 208,
+      "size": 4
+    },
+    {
+      "path": "VolumetricAnisotropy",
+      "type": "f32",
+      "offset": 212,
+      "size": 4
+    },
+    {
+      "path": "VolumetricLightIntensity",
+      "type": "f32",
+      "offset": 216,
+      "size": 4
+    },
+    {
+      "path": "VolumetricAmbient",
+      "type": "f32",
+      "offset": 220,
+      "size": 4
+    },
+    {
+      "path": "VolumetricDistance",
+      "type": "f32",
+      "offset": 224,
       "size": 4
     }
   ]

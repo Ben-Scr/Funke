@@ -49,6 +49,8 @@
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Components/Graphics/PlanarReflectionComponent.hpp"
+#include "Components/Graphics/ReflectionProbeComponent.hpp"
+#include "Components/Graphics/LightProbeVolumeComponent.hpp"
 #if FUNKE_WITH_PHYSICS3D
 #include "Components/Physics3D/CharacterController3DComponent.hpp"
 #include "Components/Physics3D/Collider3DComponents.hpp"
@@ -144,6 +146,8 @@ namespace Funke {
 			SetIcon<PointLightComponent>(registry, "light_point");
 			SetIcon<SpotLightComponent>(registry, "light_spot");
 			SetIcon<PlanarReflectionComponent>(registry, "ui_planar_reflection");
+			SetIcon<ReflectionProbeComponent>(registry, "ui_planar_reflection");
+			SetIcon<LightProbeVolumeComponent>(registry, "light_point");
 			SetIcon<ParticleSystem3DComponent>(registry, "particles");
 			SetIcon<SkinnedMeshRendererComponent>(registry, "ui_skinned_mesh");
 #if FUNKE_WITH_PHYSICS3D
@@ -255,6 +259,8 @@ namespace Funke {
 		DeclareDependency<PointLightComponent,       Transform3DComponent>(registry);
 		DeclareDependency<SpotLightComponent,        Transform3DComponent>(registry);
 		DeclareDependency<PlanarReflectionComponent, Transform3DComponent>(registry);
+		DeclareDependency<ReflectionProbeComponent, Transform3DComponent>(registry);
+		DeclareDependency<LightProbeVolumeComponent, Transform3DComponent>(registry);
 		DeclareConflict<DirectionalLightComponent, PointLightComponent>(registry);
 		DeclareConflict<DirectionalLightComponent, SpotLightComponent>(registry);
 		DeclareConflict<PointLightComponent, SpotLightComponent>(registry);

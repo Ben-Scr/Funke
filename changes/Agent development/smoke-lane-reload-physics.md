@@ -1,0 +1,1 @@
+- `platform_export_smoke.py --reload` checks a Web export again after reloading its page (used by the Web lane's `pass` and `bound-pass`), and `android_smoke_lane.py` has the cases `physics-on` and `physics-off`.

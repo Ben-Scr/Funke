@@ -422,6 +422,7 @@ namespace Funke::UIEditor {
 				if (!m_Game) TickEmitter(context, dt);
 				if (m_Preview.IsOpen() && context.IsPlaying()) ClosePreview();
 				const bool shown = m_Host.IsPanelShown(m_Game ? "GameView" : "EditorView");
+				context.SetViewShown(m_Game, shown && !m_Preview.IsOpen());
 				if (!shown) {
 					if (m_Game) m_Host.WidgetEdit.Dragging = false;
 					EndMargin();

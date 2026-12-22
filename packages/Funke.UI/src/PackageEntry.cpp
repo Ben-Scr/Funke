@@ -3,6 +3,7 @@
 #include "Bridge.hpp"
 #include "Canvas.hpp"
 #include "PathShape.hpp"
+#include "RoundedPixels.hpp"
 #include "ScreenProjection.hpp"
 #include "Core/Time.hpp"
 #include "Core/Application.hpp"
@@ -78,17 +79,16 @@ namespace Funke::UI {
 			const uint32_t key = uint32_t(radius) << 16 | uint32_t(stroke);
 			if (auto it = s_Shapes.find(key); it != s_Shapes.end()) return it->second;
 			const int corner = std::max(radius, stroke), size = corner * 2;
-			auto inside = [](float x, float y, float r) {
-				return x < r && y < r ? r - std::hypot(r - x, r - y) : std::min(x, y);
-			};
-			const float inner = float(std::max(radius - stroke, 0));
+			const int inner = std::max(radius - stroke, 0);
 			std::vector<uint8_t> rgba(size_t(size) * size * 4, 255);
-			for (int y = 0; y < size; ++y) {
-				for (int x = 0; x < size; ++x) {
-					const float px = std::min(x + .5f, size - x - .5f), py = std::min(y + .5f, size - y - .5f);
-					float cover = std::clamp(inside(px, py, float(radius)) + .5f, 0.f, 1.f);
-					if (stroke) cover *= 1 - std::clamp(inside(px - stroke, py - stroke, inner) + .5f, 0.f, 1.f);
-					rgba[(size_t(y) * size + x) * 4 + 3] = uint8_t(cover * 255 + .5f);
+			for (int y = 0; y < corner; ++y) {
+				for (int x = 0; x < corner; ++x) {
+					float cover = RoundedPixels::Coverage(x, y, radius);
+					if (stroke) cover -= RoundedPixels::Coverage(x - stroke, y - stroke, inner);
+					const auto alpha = uint8_t(cover * 255 + .5f);
+					const int right = size - 1 - x, bottom = size - 1 - y;
+					rgba[(y * size + x) * 4 + 3] = rgba[(y * size + right) * 4 + 3] = alpha;
+					rgba[(bottom * size + x) * 4 + 3] = rgba[(bottom * size + right) * 4 + 3] = alpha;
 				}
 			}
 			// A failed upload is cached as zero so it is not retried every frame.
@@ -118,6 +118,9 @@ namespace Funke::UI {
 			s_Shadows.emplace(key, id);
 			return id;
 		}
+		// Whether a canvas on screen draws this texture. A retained canvas does not touch the caches below while it stays
+		// the same, so they ask before freeing an entry that looks unused.
+		bool Shown(uint64_t texture);
 		// 2x2 color textures: bilinear filtering across them is an exact linear gradient at any angle. Keyed by the
 		// colors, the angle and the widget's aspect; entries unused for a while are freed.
 		struct GradientEntry { uint64_t Id = 0, Used = 0; };
@@ -311,13 +314,30 @@ namespace Funke::UI {
 			return id;
 		}
 		// A rounded box with corners of their own (top left, top right, bottom right, bottom left) as path data in pixels.
-		std::string CornerBox(float w, float h, const float c[4]) {
+		// Boxes are redrawn every frame with the same sizes; formatting their path was a large share of painting.
+		// The memo returns the text, valid until the next call; entries unused for a while are dropped.
+		struct BoxText { float Key[6]; std::string Text; int Used = 0; };
+		std::unordered_map<uint64_t, BoxText> s_BoxTexts;
+		std::string_view CornerBox(float w, float h, const float c[4]) {
+			const float key[6] = { w, h, c[0], c[1], c[2], c[3] };
+			uint64_t hash = 0;
+			for (const float v : key) hash = Mix64(hash, Bits(v));
+			BoxText& entry = s_BoxTexts[hash];
+			entry.Used = Time::GetFrameCount();
+			if (!entry.Text.empty() && std::memcmp(entry.Key, key, sizeof(key)) == 0) return entry.Text;
 			const float m = std::min(w, h) * .5f;
 			const float tl = std::clamp(c[0], 0.f, m), tr = std::clamp(c[1], 0.f, m), br = std::clamp(c[2], 0.f, m), bl = std::clamp(c[3], 0.f, m);
 			char text[400];
 			std::snprintf(text, sizeof(text), "M%.3f 0H%.3fA%.3f %.3f 0 0 1 %.3f %.3fV%.3fA%.3f %.3f 0 0 1 %.3f %.3fH%.3fA%.3f %.3f 0 0 1 0 %.3fV%.3fA%.3f %.3f 0 0 1 %.3f 0Z",
 				tl, w - tr, tr, tr, w, tr, h - br, br, br, w - br, h, bl, bl, bl, h - bl, tl, tl, tl, tl);
-			return text;
+			std::memcpy(entry.Key, key, sizeof(key));
+			entry.Text = text;
+			return entry.Text;
+		}
+		void TrimBoxTexts() {
+			if (s_BoxTexts.size() < 512) return;
+			const int frame = Time::GetFrameCount();
+			std::erase_if(s_BoxTexts, [&](const auto& pair) { return frame - pair.second.Used >= 120; });
 		}
 		// Gradient or blended text drawn as an image: the shaped line's coverage, colored along the gradient.
 		struct TextImage { uint64_t Id = 0; int Used = 0; int Width = 0, Height = 0; };
@@ -366,8 +386,9 @@ namespace Funke::UI {
 		void TrimTextImages() {
 			if (s_TextImages.size() < 64) return;
 			const int frame = Time::GetFrameCount();
-			std::erase_if(s_TextImages, [&](const auto& pair) {
+			std::erase_if(s_TextImages, [&](auto& pair) {
 				if (frame - pair.second.Used < 120) return false;
+				if (Shown(pair.second.Id)) { pair.second.Used = frame; return false; }
 				if (pair.second.Id) TextureManager::DestroyRuntimeTexture(pair.second.Id);
 				return true;
 			});
@@ -395,8 +416,9 @@ namespace Funke::UI {
 		void TrimTextMasks() {
 			if (s_TextMasks.size() < 64) return;
 			const int frame = Time::GetFrameCount();
-			std::erase_if(s_TextMasks, [&](const auto& pair) {
+			std::erase_if(s_TextMasks, [&](auto& pair) {
 				if (frame - pair.second.Used < 120) return false;
+				if (Shown(pair.second.Id)) { pair.second.Used = frame; return false; }
 				if (pair.second.Id) TextureManager::DestroyRuntimeTexture(pair.second.Id);
 				return true;
 			});
@@ -405,9 +427,10 @@ namespace Funke::UI {
 			const int frame = Time::GetFrameCount();
 			const bool full = s_PathBytes > (64u << 20) || s_Paths.size() > 512;
 			if (!full && s_Paths.size() < 64) return;
-			std::erase_if(s_Paths, [&](const auto& pair) {
+			std::erase_if(s_Paths, [&](auto& pair) {
 				const int idle = frame - pair.second.Used;
 				if (idle < (full ? 2 : 600)) return false;
+				if (Shown(pair.second.Id)) { pair.second.Used = frame; return false; }
 				if (pair.second.Id) TextureManager::DestroyRuntimeTexture(pair.second.Id);
 				s_PathBytes -= pair.second.Bytes;
 				return true;
@@ -415,8 +438,9 @@ namespace Funke::UI {
 		}
 		void TrimGradients() {
 			if (s_Gradients.size() <= 128) return;
-			std::erase_if(s_Gradients, [](const auto& pair) {
+			std::erase_if(s_Gradients, [](auto& pair) {
 				if (pair.second.Used + 600 > s_PaintFrame) return false;
+				if (Shown(pair.second.Id)) { pair.second.Used = s_PaintFrame; return false; }
 				if (pair.second.Id) TextureManager::DestroyRuntimeTexture(pair.second.Id);
 				return true;
 			});
@@ -441,7 +465,7 @@ namespace Funke::UI {
 		// Fonts baked near the size they are drawn at, so large labels are not upscaled from a small atlas. Keyed by
 		// asset and the engine's bake bucket; bakes load in the background and the caller's font stands in meanwhile.
 		std::unordered_map<uint64_t, FontHandle> s_SizedFonts;
-		Font* SizedFont(uint64_t id, float pixelSize, Font* standIn) {
+		Font* SizedFont(uint64_t id, float pixelSize, Font* standIn, bool& pending) {
 			if (!(pixelSize > 0)) return standIn;
 			if (!id) {
 				const auto* project = ProjectManager::GetCurrentProject();
@@ -453,7 +477,9 @@ namespace Funke::UI {
 			auto& handle = s_SizedFonts[key];
 			if (!FontManager::IsValid(handle)) handle = FontManager::LoadFontByUUIDAsync(id, bake);
 			auto* font = FontManager::GetFont(handle);
-			return font && font->IsLoaded() && font->GetPixelSize() > 0 ? font : standIn;
+			if (font && font->IsLoaded() && font->GetPixelSize() > 0) return font;
+			pending = true;
+			return standIn;
 		}
 		void ReleaseShapes() {
 			for (auto* cache : { &s_Shapes, &s_Shadows })
@@ -472,6 +498,7 @@ namespace Funke::UI {
 			for (const auto& [key, entry] : s_TextImages)
 				if (entry.Id) TextureManager::DestroyRuntimeTexture(entry.Id);
 			s_TextImages.clear();
+			s_BoxTexts.clear();
 			s_Paths.clear();
 			s_PathBytes = 0;
 			s_Shapes.clear();
@@ -499,6 +526,7 @@ namespace Funke::UI {
 			}
 		}
 
+		uint64_t s_HostSerial = 0;
 		struct Host final : ScreenOverlay {
 			Scene& Owner;
 			EntityHandle Entity;
@@ -513,6 +541,12 @@ namespace Funke::UI {
 			Key KeyboardOwner = 0;
 			ScreenReaderAdapter Adapter = ScreenReaderAdapter::None;
 			bool Painted = false;
+			// Unique per canvas; Epoch moves on when a paint had to leave out or stand in for something still loading.
+			const uint64_t Serial = ++s_HostSerial;
+			uint64_t Epoch = 0;
+			bool Incomplete = false;
+			// The last frame that showed this canvas, painted or retained: its textures must stay.
+			int ShownFrame = -1000;
 			uint64_t FocusCamera = 0;
 			OverlayPresentation KeyboardView{};
 			std::vector<int64_t> Captured;
@@ -893,6 +927,20 @@ namespace Funke::UI {
 				if (Native) Native->SetCursor(SystemCursorOf(Tree.GetCursor()));
 			}
 
+			uint64_t PaintToken(float width, float height) override {
+				// A hidden canvas draws nothing until this says otherwise.
+				if (!Layer.Visible || !Refresh()) return Mix64(Serial, ~0ull) | 1;
+				const float w = width, h = height;
+				Prepare(width, height);
+				FinishPathJobs();
+				Tree.Paint();
+				Painted = true;
+				ShownFrame = Time::GetFrameCount();
+				const auto stats = Tree.GetStats();
+				uint64_t token = Mix64(Serial, stats.Paints);
+				for (const uint64_t v : { stats.Patches, Epoch, Bits(Scale), Bits(w), Bits(h), uint64_t(WorldRoot != entt::null) }) token = Mix64(token, v);
+				return token ? token : 1;
+			}
 			void Paint(float width, float height, std::vector<Instance44>& images,
 				std::vector<TextDrawCmd>& labels) override {
 				if (!Layer.Visible || !Refresh()) return;
@@ -906,12 +954,24 @@ namespace Funke::UI {
 				for (auto& [id, texture] : Textures) texture.Visible = false;
 				auto draws = Tree.Paint();
 				Painted = true;
+				ShownFrame = Time::GetFrameCount();
+				Incomplete = !font;
+				// The latest fill mask with an opaque center; see `solid` below.
+				TextureHandle solidMask;
+				const SpriteUVRect k_SolidUv{ .5f, .5f, .5f, .5f, false };
 				for (const auto& draw : draws) {
 					const bool glass = draw.Backdrop > 0 || draw.Refraction > 0;
 					const bool ink = (draw.Color & 255) || (draw.ColorEnd & 255) || glass || (draw.Path && (draw.Stroke & 255));
 					if (!ink || draw.Bounds.Width <= 0 || draw.Bounds.Height <= 0) continue;
-					const Rect b{ draw.Bounds.X * s, draw.Bounds.Y * s, draw.Bounds.Width * s, draw.Bounds.Height * s };
-					const Rect clip{ draw.Clip.X * s, draw.Clip.Y * s, draw.Clip.Width * s, draw.Clip.Height * s };
+					Rect b{ draw.Bounds.X * s, draw.Bounds.Y * s, draw.Bounds.Width * s, draw.Bounds.Height * s };
+					Rect clip{ draw.Clip.X * s, draw.Clip.Y * s, draw.Clip.Width * s, draw.Clip.Height * s };
+					const bool screenAligned = WorldRoot == entt::null && draw.Rotation == 0;
+					if (screenAligned && (draw.Radius > 0 || draw.Cornered) && !draw.Path && draw.Text.empty()) {
+						b = RoundedPixels::Snap(b);
+						// A fractional self-clip can otherwise shave off the last row or column.
+						clip = RoundedPixels::Snap(clip);
+						if (b.Width <= 0 || b.Height <= 0 || clip.Width <= 0 || clip.Height <= 0) continue;
+					}
 					const float fontSize = draw.FontSize * s;
 					const Vec2 center{ b.X + b.Width * .5f - halfW, halfH - b.Y - b.Height * .5f };
 					// Rotated draws turn clockwise on screen around their center; every piece of a shape turns with it.
@@ -936,6 +996,7 @@ namespace Funke::UI {
 						if (!cached.Handle.IsValid() || !TextureManager::GetTexture(cached.Handle))
 							cached.Handle = TextureManager::LoadTextureByUUID(id);
 						cached.Visible = true;
+						Incomplete |= !cached.Handle.IsValid();
 						return cached.Handle;
 					};
 					// A sliced mask scales its four corners 1:1 and stretches the middle, so any rectangle gets them.
@@ -974,7 +1035,8 @@ namespace Funke::UI {
 							return;
 						}
 						if (draw.MaskRadius <= 0) return;
-						const Rect area{ draw.Mask.X * s, draw.Mask.Y * s, draw.Mask.Width * s, draw.Mask.Height * s };
+						Rect area{ draw.Mask.X * s, draw.Mask.Y * s, draw.Mask.Width * s, draw.Mask.Height * s };
+						if (screenAligned) area = RoundedPixels::Snap(area);
 						const int r = std::clamp(int(std::lround(draw.MaskRadius * s)), 0, std::min(int(std::min(area.Width, area.Height) * .5f), 512));
 						if (r <= 0) return;
 						const auto mask = ShapeMask(r, 0);
@@ -1114,7 +1176,7 @@ namespace Funke::UI {
 						auto* textFont = draw.Font ? FontFor(draw.Font) : nullptr;
 						if (!textFont) textFont = font;
 						if (!textFont) continue;
-						textFont = SizedFont(draw.Font, fontSize, textFont);
+						textFont = SizedFont(draw.Font, fontSize, textFont, Incomplete);
 						auto& cmd = labels.emplace_back();
 						cmd.FontPtr = textFont;
 						cmd.FontSize = fontSize;
@@ -1177,7 +1239,7 @@ namespace Funke::UI {
 							const int w = std::max(1, int(std::ceil(area.Width))), h = std::max(1, int(std::ceil(area.Height)));
 							float corners[4];
 							for (int k = 0; k < 4; ++k) corners[k] = draw.Corners[k] * s;
-							const std::string shape = CornerBox(float(w), float(h), corners);
+							const std::string_view shape = CornerBox(float(w), float(h), corners);
 							Draw boxed{};
 							boxed.Text = shape;
 							boxed.Path = true;
@@ -1203,7 +1265,7 @@ namespace Funke::UI {
 						const float ring = draw.Ring > 0 ? draw.Ring * s : 0.f;
 						float inner[4];
 						for (int k = 0; k < 4; ++k) inner[k] = std::max(0.f, corners[k] - ring * .5f);
-						std::string shape = CornerBox(b.Width - ring, b.Height - ring, ring > 0 ? inner : corners);
+						const std::string_view shape = CornerBox(b.Width - ring, b.Height - ring, ring > 0 ? inner : corners);
 						Draw boxed = draw;
 						boxed.Text = shape;
 						boxed.Path = true;
@@ -1244,17 +1306,25 @@ namespace Funke::UI {
 						int stroke = draw.Ring > 0 ? std::clamp(int(std::lround(draw.Ring * s)), 1, 512) : 0;
 						if (2 * stroke >= shortSide) stroke = 0;
 						const float x = b.X, y = b.Y, w = b.Width, h = b.Height;
-						if (!radius && !stroke) piece(b);
+						// Solid pieces sample the opaque center of the latest fill mask instead of the default texture, so
+						// whole boxes and the plain quads around them stay one draw.
+						auto solid = [&](Rect r) {
+							if (solidMask.IsValid()) piece(r, solidMask, k_SolidUv);
+							else piece(r);
+						};
+						if (!radius && !stroke) solid(b);
 						else if (!radius) {
 							const float t = float(stroke);
-							piece({ x, y, w, t });
-							piece({ x, y + h - t, w, t });
-							piece({ x, y + t, t, h - 2 * t });
-							piece({ x + w - t, y + t, t, h - 2 * t });
+							solid({ x, y, w, t });
+							solid({ x, y + h - t, w, t });
+							solid({ x, y + t, t, h - 2 * t });
+							solid({ x + w - t, y + t, t, h - 2 * t });
 						} else {
 							const auto mask = ShapeMask(radius, stroke);
 							const auto texture = mask ? resolve(mask) : TextureHandle{};
-							if (!texture.IsValid()) { piece(b); continue; }
+							if (!texture.IsValid()) { solid(b); continue; }
+							// A fill mask of radius two or more is fully opaque around its center.
+							if (!stroke && radius >= 2) solidMask = texture;
 							const float c = float(std::max(radius, stroke)), t = float(stroke);
 							auto corner = [&](float px, float py, float u, float v) {
 								piece({ px, py, c, c }, texture, { u, v, u + .5f, v + .5f, false });
@@ -1264,27 +1334,36 @@ namespace Funke::UI {
 							corner(x, y + h - c, 0, .5f);
 							corner(x + w - c, y + h - c, .5f, .5f);
 							if (!stroke) {
-								piece({ x + c, y, w - 2 * c, h });
-								piece({ x, y + c, c, h - 2 * c });
-								piece({ x + w - c, y + c, c, h - 2 * c });
+								solid({ x + c, y, w - 2 * c, h });
+								solid({ x, y + c, c, h - 2 * c });
+								solid({ x + w - c, y + c, c, h - 2 * c });
 							} else {
-								piece({ x + c, y, w - 2 * c, t });
-								piece({ x + c, y + h - t, w - 2 * c, t });
-								piece({ x, y + c, t, h - 2 * c });
-								piece({ x + w - t, y + c, t, h - 2 * c });
+								solid({ x + c, y, w - 2 * c, t });
+								solid({ x + c, y + h - t, w - 2 * c, t });
+								solid({ x, y + c, t, h - 2 * c });
+								solid({ x + w - t, y + c, t, h - 2 * c });
 							}
 						}
 					}
 				}
+				if (Incomplete) ++Epoch;
 				std::erase_if(Textures, [](const auto& pair) { return !pair.second.Visible; });
 				TrimGradients();
 				TrimPaths();
 				TrimTextMasks();
 				TrimTextImages();
+				TrimBoxTexts();
 			}
 		};
 		std::list<Host> s_Hosts;
 		std::unordered_map<ScreenOverlay*, Host*> s_Layers;
+
+		bool Shown(uint64_t texture) {
+			const int frame = Time::GetFrameCount();
+			for (const auto& host : s_Hosts)
+				if (texture && frame - host.ShownFrame <= 2 && host.Textures.contains(texture)) return true;
+			return false;
+		}
 
 		bool BehindModal(const Host& host) {
 			for (auto* layer : ScreenOverlay::All(host.Owner)) {

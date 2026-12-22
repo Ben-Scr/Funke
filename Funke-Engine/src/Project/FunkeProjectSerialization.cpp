@@ -110,6 +110,36 @@ namespace Funke {
 			return ScreenSpaceReflectionsQualityLevel::Off;
 		}
 
+		const char* SoftShadowsToString(SoftShadowsQualityLevel value) {
+			switch (value) {
+				case SoftShadowsQualityLevel::Off: return "Off";
+				case SoftShadowsQualityLevel::Low: return "Low";
+				case SoftShadowsQualityLevel::High: return "High";
+			}
+			return "High";
+		}
+
+		SoftShadowsQualityLevel SoftShadowsFromString(std::string_view value) {
+			if (value == "Off") return SoftShadowsQualityLevel::Off;
+			if (value == "Low") return SoftShadowsQualityLevel::Low;
+			return SoftShadowsQualityLevel::High;
+		}
+
+		const char* VolumetricFogToString(VolumetricFogQualityLevel value) {
+			switch (value) {
+				case VolumetricFogQualityLevel::Off: return "Off";
+				case VolumetricFogQualityLevel::Low: return "Low";
+				case VolumetricFogQualityLevel::High: return "High";
+			}
+			return "High";
+		}
+
+		VolumetricFogQualityLevel VolumetricFogFromString(std::string_view value) {
+			if (value == "Off") return VolumetricFogQualityLevel::Off;
+			if (value == "Low") return VolumetricFogQualityLevel::Low;
+			return VolumetricFogQualityLevel::High;
+		}
+
 		const char* IndirectDiffuseToString(IndirectDiffuseQualityLevel value) {
 			switch (value) {
 				case IndirectDiffuseQualityLevel::Off: return "Off";
@@ -276,10 +306,10 @@ namespace Funke {
 			return std::find(members.begin(), members.end(), name) != members.end();
 		}
 		if (parent == "graphics") {
-			static constexpr std::array<std::string_view, 24> members = {
+			static constexpr std::array<std::string_view, 27> members = {
 				"renderScale", "upscaleFilter", "postProcessingEnabled", "postProcessingQuality",
 				"particleQuality", "shadowQuality", "shadowDistance", "maxLights", "exposure", "toneMapping",
-				"ambientOcclusion", "ambientOcclusionRadius", "ambientOcclusionIntensity", "screenSpaceReflections",
+				"ambientOcclusion", "ambientOcclusionRadius", "ambientOcclusionIntensity", "screenSpaceReflections", "softShadows", "volumetricFog", "hdrSceneColor",
 				"indirectDiffuse", "indirectDiffuseIntensity", "indirectDiffuseRadius",
 				"animationDistanceRate", "animationHalfRateDistance", "animationQuarterRateDistance",
 				"textureQuality", "anisotropicFiltering", "antiAliasing", "antiAliasingQuality"
@@ -462,10 +492,12 @@ namespace Funke {
 		if (const Json::Value* graphics = root.FindMember("graphics")) {
 			if (!requireNested(*graphics, "graphics", "renderScale",
 				[](const Json::Value& value) { return value.IsNumber(); }, "a number")) return false;
-			if (!requireNested(*graphics, "graphics", "postProcessingEnabled",
-				[](const Json::Value& value) { return value.IsBool(); }, "a boolean")) return false;
+			for (std::string_view member : { "postProcessingEnabled", "hdrSceneColor" }) {
+				if (!requireNested(*graphics, "graphics", member,
+					[](const Json::Value& value) { return value.IsBool(); }, "a boolean")) return false;
+			}
 			for (std::string_view member : { "upscaleFilter", "postProcessingQuality", "particleQuality", "shadowQuality", "toneMapping",
-				"textureQuality", "anisotropicFiltering", "antiAliasing", "antiAliasingQuality", "ambientOcclusion", "screenSpaceReflections",
+				"textureQuality", "anisotropicFiltering", "antiAliasing", "antiAliasingQuality", "ambientOcclusion", "screenSpaceReflections", "softShadows", "volumetricFog",
 				"indirectDiffuse" }) {
 				if (!requireNested(*graphics, "graphics", member,
 					[](const Json::Value& value) { return value.IsString(); }, "a string")) return false;
@@ -743,6 +775,9 @@ namespace Funke {
 			graphics.AddMember("ambientOcclusionRadius", project.Graphics.AmbientOcclusionRadius);
 			graphics.AddMember("ambientOcclusionIntensity", project.Graphics.AmbientOcclusionIntensity);
 			graphics.AddMember("screenSpaceReflections", std::string(ScreenSpaceReflectionsToString(project.Graphics.ScreenSpaceReflections)));
+			graphics.AddMember("hdrSceneColor", project.Graphics.HdrSceneColor);
+			graphics.AddMember("softShadows", std::string(SoftShadowsToString(project.Graphics.SoftShadows)));
+			graphics.AddMember("volumetricFog", std::string(VolumetricFogToString(project.Graphics.VolumetricFog)));
 			graphics.AddMember("indirectDiffuse", std::string(IndirectDiffuseToString(project.Graphics.IndirectDiffuse)));
 			graphics.AddMember("indirectDiffuseIntensity", project.Graphics.IndirectDiffuseIntensity);
 			graphics.AddMember("indirectDiffuseRadius", project.Graphics.IndirectDiffuseRadius);
@@ -1324,6 +1359,12 @@ namespace Funke {
 						project.Graphics.AmbientOcclusionIntensity = static_cast<float>(v->AsDoubleOr(project.Graphics.AmbientOcclusionIntensity));
 					if (const Json::Value* v = graphics->FindMember("screenSpaceReflections"))
 						project.Graphics.ScreenSpaceReflections = ScreenSpaceReflectionsFromString(v->AsStringOr("Off"));
+					if (const Json::Value* v = graphics->FindMember("hdrSceneColor"))
+						project.Graphics.HdrSceneColor = v->AsBoolOr(false);
+					if (const Json::Value* v = graphics->FindMember("softShadows"))
+						project.Graphics.SoftShadows = SoftShadowsFromString(v->AsStringOr("High"));
+					if (const Json::Value* v = graphics->FindMember("volumetricFog"))
+						project.Graphics.VolumetricFog = VolumetricFogFromString(v->AsStringOr("High"));
 					if (const Json::Value* v = graphics->FindMember("indirectDiffuse"))
 						project.Graphics.IndirectDiffuse = IndirectDiffuseFromString(v->AsStringOr("Off"));
 					if (const Json::Value* v = graphics->FindMember("indirectDiffuseIntensity"))

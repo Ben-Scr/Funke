@@ -44,6 +44,8 @@ namespace Funke::ComponentIcons {
 		if (has("Transform")) return "move";
 		if (has("Camera")) return "camera";
 		if (has("Post Processing")) return "post_processing";
+		if (has("Reflection Probe")) return "ui_planar_reflection";
+		if (has("Light Probe Volume")) return "light_point";
 		if (has("Planar Reflection")) return "ui_planar_reflection";
 		if (has("Physics Layer")) return "ui_physics_layer";
 		if (has("Particle")) return "particles";

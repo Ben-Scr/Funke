@@ -93,7 +93,7 @@ namespace Funke {
 		// frame repeats this frame's delta instead of a gap that includes the loading work.
 		static void StartGameClock();
 
-		// Native UI hosts can wait for input before the next capped frame. Main thread only.
+		// Native UI hosts can wait for input before the next frame, with or without VSync. 0 cancels. Main thread only.
 		void RequestIdleWait(int timeoutMs) { m_RunLoop.IdleWaitMs = timeoutMs; }
 		void SetName(const std::string& s) { m_Name = s; }
 		static void SetTargetFramerate(float framerate) { Time::SetTargetFramerate(framerate); }

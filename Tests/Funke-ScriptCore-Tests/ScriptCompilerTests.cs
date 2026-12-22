@@ -181,7 +181,9 @@ namespace Funke.Tests
         {
             for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
             {
-                if (!File.Exists(Path.Combine(directory.FullName, "Funke.sln"))) continue;
+                // Not Funke.sln: it is generated, and CI runs these tests without premake.
+                if (!File.Exists(Path.Combine(directory.FullName, "premake5.lua"))
+                    || !Directory.Exists(Path.Combine(directory.FullName, "Funke-ScriptCore.Analyzers"))) continue;
                 foreach (string configuration in new[] { "Release", "Debug", "Dist" })
                 {
                     string candidate = Path.Combine(directory.FullName, "bin", configuration + "-windows-x86_64", "Funke-ScriptCore", "Funke-ScriptCore.Analyzers.dll");

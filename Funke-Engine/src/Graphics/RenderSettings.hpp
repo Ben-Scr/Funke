@@ -70,6 +70,13 @@ namespace Funke {
 		static ScreenSpaceReflectionsQualityLevel GetScreenSpaceReflections();
 		static GraphicsApplyStatus SetScreenSpaceReflections(ScreenSpaceReflectionsQualityLevel quality);
 		// Screen-space indirect diffuse light (one bounce of the previous frame's lit colour) of the 3D renderer.
+		static bool GetHdrSceneColor();
+		static GraphicsApplyStatus SetHdrSceneColor(bool enabled);
+		static SoftShadowsQualityLevel GetSoftShadows();
+		static GraphicsApplyStatus SetSoftShadows(SoftShadowsQualityLevel quality);
+		static VolumetricFogQualityLevel GetVolumetricFog();
+		static GraphicsApplyStatus SetVolumetricFog(VolumetricFogQualityLevel quality);
+
 		static IndirectDiffuseQualityLevel GetIndirectDiffuse();
 		static GraphicsApplyStatus SetIndirectDiffuse(IndirectDiffuseQualityLevel quality);
 		// Multiplier on the bounced light; clamped to [0, 4].

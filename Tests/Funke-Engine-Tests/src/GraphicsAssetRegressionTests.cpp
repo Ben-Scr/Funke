@@ -791,3 +791,54 @@ TEST_CASE("Sprite lookups preserve first matches and rebuild after a metadata ed
 	CHECK(ResolveSpriteSliceGeometry(id, "tile", 32, 16).WidthPx == 8);
 	CHECK(ResolveSpriteUVRect(id, "tile", 32, 16).U0 == doctest::Approx(0.5f / 32));
 }
+
+TEST_CASE("Preloading meshes in parallel matches loading them one by one") {
+	GraphicsAssetProject project;
+	constexpr int k_Meshes = 24;
+	std::vector<uint64_t> guids;
+	std::vector<std::string> paths;
+	for (int i = 0; i < k_Meshes; ++i) {
+		// A grid whose corners share vertices, larger for every file.
+		const int size = 2 + i;
+		std::string obj;
+		for (int y = 0; y <= size; ++y) for (int x = 0; x <= size; ++x) {
+			obj += "v " + std::to_string(x * 0.25f) + " " + std::to_string(i) + " " + std::to_string(y * -0.5f) + "\n";
+			obj += "vt " + std::to_string(float(x) / size) + " " + std::to_string(float(y) / size) + "\n";
+		}
+		for (int y = 0; y < size; ++y) for (int x = 0; x < size; ++x) {
+			const int a = y * (size + 1) + x + 1, b = a + 1, c = b + size + 1, d = a + size + 1;
+			obj += "f";
+			for (const int corner : { a, b, c, d }) obj += " " + std::to_string(corner) + "/" + std::to_string(corner);
+			obj += "\n";
+		}
+		paths.push_back(project.PathTo(("grid" + std::to_string(i) + ".obj").c_str()));
+		REQUIRE(File::WriteAllText(paths.back(), obj));
+		guids.push_back(AssetRegistry::GetOrCreateAssetUUID(paths.back()));
+	}
+	const std::string broken = project.PathTo("broken.obj");
+	REQUIRE(File::WriteAllText(broken, "v 0 zero 0\n"));
+	const uint64_t brokenGuid = AssetRegistry::GetOrCreateAssetUUID(broken);
+
+	std::vector<uint64_t> request = guids;
+	request.insert(request.end(), { guids.front(), 0, brokenGuid, 0x1234567 });
+	MeshLibrary::Preload(request);
+	CHECK(MeshLibrary::FindLoaded(brokenGuid) == nullptr);
+	for (int i = 0; i < k_Meshes; ++i) {
+		const MeshAsset* loaded = MeshLibrary::FindLoaded(guids[i]);
+		REQUIRE(loaded);
+		MeshAsset alone;
+		REQUIRE(MeshLibrary::LoadAssetFromFile(paths[i], alone));
+		const int size = 2 + i;
+		CHECK(loaded->Data.Vertices.size() == static_cast<size_t>((size + 1) * (size + 1)));
+		REQUIRE(loaded->Data.Vertices.size() == alone.Data.Vertices.size());
+		CHECK(std::memcmp(loaded->Data.Vertices.data(), alone.Data.Vertices.data(), sizeof(MeshVertex) * alone.Data.Vertices.size()) == 0);
+		CHECK(loaded->Data.Indices == alone.Data.Indices);
+		CHECK(loaded->BoundsMax.y == doctest::Approx(static_cast<float>(i)));
+		CHECK(MeshLibrary::Get(guids[i]) == loaded);
+	}
+	const auto revision = MeshLibrary::Get(guids[0])->Revision;
+	MeshLibrary::Preload(guids);
+	CHECK(MeshLibrary::Get(guids[0])->Revision == revision);
+	for (const uint64_t guid : guids) MeshLibrary::Invalidate(guid);
+	MeshLibrary::Invalidate(brokenGuid);
+}

@@ -149,5 +149,5 @@ Difficulty over time, damage falloff and jump arcs go in a `Graph` field (`Curve
 - **Read-only at runtime.** All holders share one live instance per file, so writing `Data.Speed *= 2` speeds up every enemy of that type, also in later Play sessions until a reload. Copy into runtime state (`m_Speed = Data.Speed * buff`).
 - **Content ids are strings** (`Id` field) when they reach saves, logs or analytics.
 - **Generated vs tuned:** a generator may create the initial entries (`write_dataasset(..., overwrite=False)`), but it doesn't overwrite them afterwards. If a generator must own a data set (e.g. a procedurally generated level list), say so in `Design/GameBrief.md` and in the generator's docstring.
-- **Validate:** `funke validate` checks every `.dataasset`'s `type` and fields, and `funke_game_tool.py validate` adds the string-value check plus the C# lint (content tables in code warn as rule 2).
+- **Validate:** `funke validate` checks every `.dataasset`'s `type`, field names and values against the built C# classes (run `dotnet build` first, otherwise it only prints a note that the values stayed unchecked), and `funke_game_tool.py validate` adds the string-value check plus the C# lint (content tables in code warn as rule 2).
 - Edits to `.dataasset` files reload live in the Editor, even during Play. That makes them the fastest balancing loop there is.

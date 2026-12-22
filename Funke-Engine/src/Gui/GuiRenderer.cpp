@@ -39,6 +39,7 @@
 #include "Graphics/Text/Font.hpp"
 #include "Graphics/Text/FontManager.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
+#include "Graphics/Text/TextBatch.hpp"
 #include "Graphics/Text/TextLayout.hpp"
 #include "Graphics/Text/TextSelection.hpp"
 #include "Graphics/Text/TextEncoding.hpp"
@@ -387,9 +388,38 @@ namespace Funke {
 			return true;
 		}
 
-		// ── WebGPU per-GuiRenderer GPU state ────────────────────────────────
-		// Keyed by `this` so the editor's two FBO GuiRenderers don't trample each other. Cleared on Shutdown.
-		struct GuiRendererWebGPUState {
+		// One recorded draw of a canvas, in paint order.
+		struct CanvasDraw {
+			enum class Kind : uint8_t { Image, Text, Glass };
+			Kind Type = Kind::Image;
+			bool HasClip = false;
+			ScissorPx Scissor{};
+			// Instances of the canvas's image or text buffer; for glass, First is an index into CanvasDraws::Glass.
+			uint32_t First = 0, Count = 0;
+			wgpu::RenderPipeline Pipeline;
+			wgpu::BindGroup Group, Custom;
+			// What it covers (x0, y0, x1, y1) in canvas units, within its clip. Only while building.
+			glm::vec4 Box{ 0.0f };
+		};
+		struct GlassRun {
+			std::vector<GlassPass::Shape> Shapes;
+			GlassPass::Scissor Area{};
+		};
+		// Everything besides the overlays' own content that a canvas's recorded draws depend on.
+		struct CanvasKey {
+			std::vector<uint64_t> Tokens;
+			glm::mat4 Mvp{ 0.0f };
+			float HalfW = 0, HalfH = 0;
+			wgpu::TextureFormat Format = wgpu::TextureFormat::Undefined;
+			bool HasDepth = false;
+			uint32_t Width = 0, Height = 0, Samples = 0, ViewX = 0, ViewY = 0, ViewWidth = 0, ViewHeight = 0;
+			uint64_t Textures = 0, Fonts = 0;
+			WGPUDevice Device = nullptr;
+			bool operator==(const CanvasKey&) const = default;
+		};
+		// The GPU data and draws of one canvas (a scene's screen or one world root). They stay valid across frames, so
+		// a canvas that looks the same as last frame is only recorded again: no painting, encoding or uploads.
+		struct CanvasDraws {
 			wgpu::Buffer InstanceBuffer;
 			uint32_t     InstanceBufferCapacity = 0;
 			wgpu::Buffer UniformBuffer;
@@ -420,10 +450,55 @@ namespace Funke {
 				wgpu::TextureView View;
 				wgpu::Sampler     MaskSampler;
 				wgpu::TextureView MaskView;
+				uint64_t LastUsed = 0;
 			};
-			std::unordered_map<BindGroupKey, CachedBindGroup, BindGroupKeyHash> BindGroupsThisFrame;
-			uint64_t LastClearFrameCount = static_cast<uint64_t>(-1);
+			// Kept across frames (rebuilding every bind group each frame dominated UI submission); entries idle for a
+			// while are dropped so retired textures are not held.
+			std::unordered_map<BindGroupKey, CachedBindGroup, BindGroupKeyHash> BindGroups;
+			// Counts builds, not frames: a retained canvas keeps its groups for its next build.
+			uint64_t Builds = 0;
+			// Submit serial of the last build that wrote the instance and uniform buffers.
+			uint64_t WriteSerial = ~0ull;
+			uint64_t LastFrame = 0;
+			TextBatch Text;
+			std::vector<CanvasDraw> Draws;
+			std::vector<GlassRun> Glass;
+			CanvasKey Key;
+			wgpu::RenderPipeline ImagePipeline;
+			bool Retained = false;
+		};
+		struct CanvasId {
+			const Scene* Owner = nullptr;
+			EntityHandle Root = entt::null;
+			bool operator==(const CanvasId&) const = default;
+		};
+		struct CanvasIdHash {
+			size_t operator()(const CanvasId& id) const noexcept {
+				return std::hash<const void*>{}(id.Owner) ^ (static_cast<size_t>(entt::to_integral(id.Root)) * 0x9e3779b97f4a7c15ull);
+			}
+		};
+
+		// ── WebGPU per-GuiRenderer GPU state ────────────────────────────────
+		// Keyed by `this` so the editor's two FBO GuiRenderers don't trample each other. Cleared on Shutdown.
+		struct GuiRendererWebGPUState {
+			std::unordered_map<CanvasId, CanvasDraws, CanvasIdHash> Canvases;
+			uint64_t LastSweepFrame = 0;
+			uint64_t CustomSerial = ~0ull;
+			CanvasKey KeyScratch;
+			std::vector<uint8_t> NeedsClip;
+			// Draw grouping scratch: groups in paint order, each a list of the draws it replaces.
+			struct DrawGroup { uint32_t First, Last; glm::vec4 Box; };
+			std::vector<DrawGroup> Groups;
+			std::vector<uint32_t> NextInGroup;
+			std::vector<CanvasDraw> Grouped;
+			std::vector<uint32_t> ImageOrder;
+			std::vector<TextVertex> TextScratch;
 			std::vector<WebGPUSpriteResources::SpriteInstance> EncodedScratch;
+			// Overlap batching scratch: draw bounds (x0, y0, x1, y1) in canvas units and a coarse grid of text stamps.
+			std::vector<glm::vec4> ImageBounds, TextBounds;
+			std::vector<uint32_t> TextGrid;
+			std::vector<uint32_t> SegmentTexts;
+			uint32_t GridStamp = 0;
 			// Images with a UI material; per GuiRenderer, since its globals hold this renderer's view.
 			std::unique_ptr<CustomSpriteDrawer> CustomImages;
 			bool CustomImagesFailed = false;
@@ -434,7 +509,7 @@ namespace Funke {
 			return g_State[self];
 		}
 
-		bool EnsureUniformBuffer(wgpu::Device device, GuiRendererWebGPUState& state) {
+		bool EnsureUniformBuffer(wgpu::Device device, CanvasDraws& state) {
 			if (state.UniformBuffer) return true;
 			wgpu::BufferDescriptor desc{};
 			desc.size  = 64;
@@ -444,7 +519,7 @@ namespace Funke {
 			return static_cast<bool>(state.UniformBuffer);
 		}
 
-		bool EnsureInstanceBuffer(wgpu::Device device, GuiRendererWebGPUState& state,
+		bool EnsureInstanceBuffer(wgpu::Device device, CanvasDraws& state,
 			uint32_t neededInstances)
 		{
 			if (state.InstanceBufferCapacity >= neededInstances && state.InstanceBuffer) return true;
@@ -467,7 +542,7 @@ namespace Funke {
 			return true;
 		}
 
-		wgpu::BindGroup ResolveBindGroup(wgpu::Device device, GuiRendererWebGPUState& state,
+		wgpu::BindGroup ResolveBindGroup(wgpu::Device device, CanvasDraws& state,
 			TextureHandle handle,
 			TextureHandle maskHandle)
 		{
@@ -482,17 +557,19 @@ namespace Funke {
 			if (!lookup.Valid || !lookup.View || !lookup.Sampler
 				|| !maskLookup.Valid || !maskLookup.View || !maskLookup.Sampler) return nullptr;
 
-			const GuiRendererWebGPUState::BindGroupKey key{ poolId, maskPoolId };
-			auto cacheIt = state.BindGroupsThisFrame.find(key);
-			if (cacheIt != state.BindGroupsThisFrame.end()) {
-				const auto& cached = cacheIt->second;
+			const CanvasDraws::BindGroupKey key{ poolId, maskPoolId };
+			auto cacheIt = state.BindGroups.find(key);
+			if (cacheIt != state.BindGroups.end()) {
+				auto& cached = cacheIt->second;
+				// The cache holds references, so an equal pointer is the same live object.
 				if (cached.Sampler.Get() == lookup.Sampler.Get()
 					&& cached.View.Get() == lookup.View.Get()
 					&& cached.MaskSampler.Get() == maskLookup.Sampler.Get()
 					&& cached.MaskView.Get() == maskLookup.View.Get()) {
+					cached.LastUsed = state.Builds;
 					return cached.Group;
 				}
-				state.BindGroupsThisFrame.erase(cacheIt);
+				state.BindGroups.erase(cacheIt);
 			}
 
 			wgpu::BindGroupEntry entries[5] = {};
@@ -517,9 +594,9 @@ namespace Funke {
 
 			wgpu::BindGroup bg = device.CreateBindGroup(&desc);
 			if (!bg) return nullptr;
-			state.BindGroupsThisFrame.emplace(key,
-				GuiRendererWebGPUState::CachedBindGroup{
-					bg, lookup.Sampler, lookup.View, maskLookup.Sampler, maskLookup.View });
+			state.BindGroups.emplace(key,
+				CanvasDraws::CachedBindGroup{
+					bg, lookup.Sampler, lookup.View, maskLookup.Sampler, maskLookup.View, state.Builds });
 			return bg;
 		}
 
@@ -532,7 +609,6 @@ namespace Funke {
 				&& aMax.x == bMax.x && aMax.y == bMax.y;
 		}
 
-		struct ScissorPx { uint32_t X, Y, W, H; bool Valid; };
 		ScissorPx ComputeScissor(const glm::mat4& mvp,
 			const Vec2& clipMin, const Vec2& clipMax,
 			uint32_t targetW, uint32_t targetH)
@@ -609,6 +685,167 @@ namespace Funke {
 		m_IsInitialized = true;
 	}
 
+	namespace {
+		// Interfaces repeat small stacks: a row's fill, its outline, its icon, its label, then the next row's. Each step
+		// changes the texture. A draw joins an earlier one with the same state when nothing painted between them
+		// touches it, so all rows' fills become one draw, all icons another, and the picture stays the same.
+		// Fills ImageOrder with the image instances in their new order and moves the text vertices along.
+		void GroupDraws(GuiRendererWebGPUState& state, CanvasDraws& canvas) {
+			auto& draws = canvas.Draws;
+			auto& groups = state.Groups;
+			auto& next = state.NextInGroup;
+			constexpr uint32_t k_End = ~0u;
+			// Bounds the search on interfaces that really are one long stack.
+			constexpr size_t k_LookBack = 48;
+			groups.clear();
+			next.assign(draws.size(), k_End);
+			auto touches = [](const glm::vec4& a, const glm::vec4& b) { return a.x < b.z && b.x < a.z && a.y < b.w && b.y < a.w; };
+			auto sameState = [](const CanvasDraw& a, const CanvasDraw& b) {
+				return a.Type == b.Type && a.Group.Get() == b.Group.Get() && a.Pipeline.Get() == b.Pipeline.Get()
+					&& a.Custom.Get() == b.Custom.Get() && a.HasClip == b.HasClip && (!a.HasClip || (a.Scissor.X == b.Scissor.X
+						&& a.Scissor.Y == b.Scissor.Y && a.Scissor.W == b.Scissor.W && a.Scissor.H == b.Scissor.H));
+			};
+			size_t barrier = 0;
+			for (uint32_t i = 0; i < draws.size(); ++i) {
+				const CanvasDraw& draw = draws[i];
+				if (draw.Type == CanvasDraw::Kind::Glass) {
+					// Glass shows everything painted before it.
+					groups.push_back({ i, i, draw.Box });
+					barrier = groups.size();
+					continue;
+				}
+				GuiRendererWebGPUState::DrawGroup* join = nullptr;
+				const size_t stop = std::max(barrier, groups.size() > k_LookBack ? groups.size() - k_LookBack : 0);
+				for (size_t g = groups.size(); g-- > stop;) {
+					auto& group = groups[g];
+					if (sameState(draws[group.First], draw)) { join = &group; break; }
+					if (!touches(group.Box, draw.Box)) continue;
+					bool blocked = false;
+					for (uint32_t k = group.First; k != k_End && !blocked; k = next[k]) blocked = touches(draws[k].Box, draw.Box);
+					if (blocked) break;
+				}
+				if (!join) { groups.push_back({ i, i, draw.Box }); continue; }
+				next[join->Last] = i;
+				join->Last = i;
+				join->Box = { std::min(join->Box.x, draw.Box.x), std::min(join->Box.y, draw.Box.y),
+					std::max(join->Box.z, draw.Box.z), std::max(join->Box.w, draw.Box.w) };
+			}
+
+			auto& grouped = state.Grouped;
+			grouped.clear();
+			state.ImageOrder.clear();
+			state.TextScratch.clear();
+			for (const auto& group : groups) {
+				const auto type = draws[group.First].Type;
+				const uint32_t first = type == CanvasDraw::Kind::Glass ? draws[group.First].First
+					: uint32_t(type == CanvasDraw::Kind::Text ? state.TextScratch.size() : state.ImageOrder.size());
+				uint32_t count = 0;
+				for (uint32_t k = group.First; k != k_End && type != CanvasDraw::Kind::Glass; k = next[k]) {
+					const CanvasDraw& draw = draws[k];
+					if (type == CanvasDraw::Kind::Text) {
+						const auto from = canvas.Text.Vertices.begin() + draw.First;
+						state.TextScratch.insert(state.TextScratch.end(), from, from + draw.Count);
+					} else {
+						for (uint32_t q = 0; q < draw.Count; ++q) state.ImageOrder.push_back(draw.First + q);
+					}
+					count += draw.Count;
+				}
+				auto& draw = grouped.emplace_back(std::move(draws[group.First]));
+				draw.First = first;
+				draw.Count = count;
+			}
+			draws.swap(grouped);
+			grouped.clear();
+			canvas.Text.Vertices.swap(state.TextScratch);
+		}
+
+		// Records a canvas's draws in one render pass; only glass, which reads what is drawn so far, splits it.
+		void RecordCanvas(const WebGPUBackend::CurrentTargetInfo& target, const CanvasDraws& canvas) {
+			wgpu::RenderPassEncoder pass;
+			std::optional<GpuPassTrace> trace;
+			auto close = [&] {
+				if (!pass) return;
+				pass.End();
+				trace->Resolve();
+				trace.reset();
+				pass = nullptr;
+				if (target.IsSwapChain) WebGPUBackend::MarkSwapChainRendered();
+			};
+			WGPURenderPipeline pipeline = nullptr;
+			std::optional<CanvasDraw::Kind> buffers;
+			bool scissorIsFull = true;
+			auto open = [&] {
+				// Glass may have submitted the previous encoder.
+				wgpu::CommandEncoder encoder = WebGPUBackend::GetFrameEncoder();
+				if (!encoder) return false;
+				wgpu::RenderPassColorAttachment colorAtt{};
+				colorAtt.view       = target.ColorView;
+				colorAtt.loadOp     = wgpu::LoadOp::Load;
+				colorAtt.storeOp    = wgpu::StoreOp::Store;
+				colorAtt.depthSlice = wgpu::kDepthSliceUndefined;
+				wgpu::RenderPassDepthStencilAttachment depthAtt{};
+				if (target.HasDepth) {
+					depthAtt.view              = target.DepthView;
+					depthAtt.depthLoadOp       = wgpu::LoadOp::Load;
+					// Ignored for Load, but browsers reject the non-finite default.
+					depthAtt.depthClearValue   = 1.0f;
+					depthAtt.depthStoreOp      = wgpu::StoreOp::Store;
+					depthAtt.stencilLoadOp     = wgpu::LoadOp::Load;
+					depthAtt.stencilStoreOp    = wgpu::StoreOp::Store;
+				}
+				wgpu::RenderPassDescriptor passDesc{};
+				passDesc.label                  = "guirenderer-ui";
+				passDesc.colorAttachmentCount   = 1;
+				passDesc.colorAttachments       = &colorAtt;
+				passDesc.depthStencilAttachment = target.HasDepth ? &depthAtt : nullptr;
+				trace.emplace(encoder, passDesc);
+				pass = encoder.BeginRenderPass(&passDesc);
+				WebGPUBackend::ApplyCachedViewportToPass(pass);
+				pass.SetScissorRect(0, 0, target.Width, target.Height);
+				scissorIsFull = true;
+				pipeline = nullptr;
+				buffers.reset();
+				return true;
+			};
+			for (const CanvasDraw& draw : canvas.Draws) {
+				if (draw.Type == CanvasDraw::Kind::Glass) {
+					close();
+					const GlassRun& glass = canvas.Glass[draw.First];
+					GlassPass::Draw(target, glass.Shapes, glass.Area);
+					continue;
+				}
+				if (!pass && !open()) return;
+				if (draw.Pipeline.Get() != pipeline) {
+					pass.SetPipeline(draw.Pipeline);
+					pipeline = draw.Pipeline.Get();
+				}
+				const bool text = draw.Type == CanvasDraw::Kind::Text;
+				if (buffers != draw.Type) {
+					if (text) {
+						pass.SetVertexBuffer(0, canvas.Text.VertexBuffer);
+						pass.SetIndexBuffer(canvas.Text.IndexBuffer, wgpu::IndexFormat::Uint32);
+					} else {
+						pass.SetVertexBuffer(0, WebGPUSpriteResources::GetQuadVertexBuffer());
+						pass.SetVertexBuffer(1, canvas.InstanceBuffer);
+						pass.SetIndexBuffer(WebGPUSpriteResources::GetQuadIndexBuffer(), wgpu::IndexFormat::Uint16);
+					}
+					buffers = draw.Type;
+				}
+				if (draw.HasClip) {
+					pass.SetScissorRect(draw.Scissor.X, draw.Scissor.Y, draw.Scissor.W, draw.Scissor.H);
+					scissorIsFull = false;
+				} else if (!scissorIsFull) {
+					pass.SetScissorRect(0, 0, target.Width, target.Height);
+					scissorIsFull = true;
+				}
+				if (draw.Custom) pass.SetBindGroup(1, draw.Custom);
+				pass.SetBindGroup(0, draw.Group);
+				pass.DrawIndexed(6, draw.Count, 0, 0, draw.First);
+			}
+			close();
+		}
+	}
+
 	void GuiRenderer::Shutdown() {
 		if (!m_IsInitialized) return;
 
@@ -629,7 +866,9 @@ namespace Funke {
 #if FUNKE_WITH_3D
 		if (auto* renderer = Application::GetInstance()->GetRenderer3D()) renderWorld = !renderer->HasRenderedThisFrame();
 #endif
-		SceneManager::ForeachLoadedScene([&](const Scene& scene) { RenderScene(scene, renderWorld); });
+		SceneManager::ForeachLoadedScene([&](const Scene& scene) {
+			if (!m_FrameSceneFilter || m_FrameSceneFilter(scene)) RenderScene(scene, renderWorld);
+		});
 	}
 	void GuiRenderer::EndFrame() {
 		if (!s_Present || Application::IsEditor()) return;
@@ -756,6 +995,16 @@ namespace Funke {
 		if (!target.Valid) return;
 		uint32_t viewportX = 0, viewportY = 0, viewportWidth = target.Width, viewportHeight = target.Height;
 		WebGPUBackend::GetCachedViewport(viewportX, viewportY, viewportWidth, viewportHeight);
+		auto quadCorners = [](const Instance44& instance) -> std::array<Vec2, 4> {
+			const float c = std::cos(instance.Rotation);
+			const float s = std::sin(instance.Rotation);
+			auto corner = [&](float x, float y) -> Vec2 {
+				x *= instance.Scale.x;
+				y = y * instance.Scale.y + x * instance.Shear;
+				return { instance.Position.x + c * x - s * y, instance.Position.y + s * x + c * y };
+			};
+			return { corner(-0.5f, -0.5f), corner(0.5f, -0.5f), corner(0.5f, 0.5f), corner(-0.5f, 0.5f) };
+		};
 		auto imageVisible = [&](const Instance44& instance) {
 			QuadVisibility::Clip clip;
 			if (instance.HasClip) {
@@ -766,16 +1015,7 @@ namespace Funke {
 			}
 			// Custom vertex shaders can move geometry outside the authored rectangle.
 			if (instance.Material != 0) return true;
-			const float c = std::cos(instance.Rotation);
-			const float s = std::sin(instance.Rotation);
-			auto corner = [&](float x, float y) -> Vec2 {
-				x *= instance.Scale.x;
-				y = y * instance.Scale.y + x * instance.Shear;
-				return { instance.Position.x + c * x - s * y, instance.Position.y + s * x + c * y };
-			};
-			const std::array<Vec2, 4> corners{ corner(-0.5f, -0.5f), corner(0.5f, -0.5f),
-				corner(0.5f, 0.5f), corner(-0.5f, 0.5f) };
-			return QuadVisibility::IsVisible(corners, mvp, clip);
+			return QuadVisibility::IsVisible(quadCorners(instance), mvp, clip);
 		};
 
 		int counter = drawOrder.empty()
@@ -1394,11 +1634,67 @@ namespace Funke {
 				return a.DrawIndex < b.DrawIndex;
 			});
 
+		auto& state = GetState(this);
+		const uint64_t currentFrame = app ? Time::GetFrameCount() : 0;
+		if (currentFrame - state.LastSweepFrame >= 60 || currentFrame < state.LastSweepFrame) {
+			// Canvases of unloaded scenes and removed roots free their buffers.
+			state.LastSweepFrame = currentFrame;
+			std::erase_if(state.Canvases, [&](const auto& entry) {
+				return currentFrame - entry.second.LastFrame > 120 || entry.second.LastFrame > currentFrame;
+			});
+		}
+		CanvasDraws& canvas = state.Canvases[{ &scene, worldRoot }];
+		canvas.LastFrame = currentFrame;
+		CanvasKey& key = state.KeyScratch;
+		key.Tokens.clear();
+		bool retain = false;
 		if (overlay) {
+			const auto layers = ScreenOverlay::All(scene);
+			if (s_Present && m_PresentsOverlays && !Application::IsEditor()) {
+				const auto* output = GameViews::CurrentOutput();
+				const auto area = output ? output->Window : CameraPixels{
+					int(viewportX), int(viewportY), int(viewportWidth), int(viewportHeight) };
+				if (area.Width > 0 && area.Height > 0)
+					for (auto it = layers.rbegin(); it != layers.rend(); ++it)
+						if ((*it)->WorldRoot == worldRoot)
+							s_Passes.push_back({ *it, mvp, output ? output->Camera : 0, area.X, area.Y, area.Width, area.Height });
+			}
+			// Without entity widgets the layers decide alone whether anything changed since the last build.
+			retain = m_InstancesScratch.empty() && m_TextScratch.empty();
+			for (auto it = layers.rbegin(); it != layers.rend(); ++it) {
+				if ((*it)->WorldRoot != worldRoot) continue;
+				const uint64_t token = retain ? (*it)->PaintToken(2 * halfW, 2 * halfH) : 0;
+				if (!token) { retain = false; break; }
+				key.Tokens.push_back(token);
+			}
+			if (retain) {
+				key.Mvp = mvp;
+				key.HalfW = halfW;
+				key.HalfH = halfH;
+				key.Format = target.ColorFormat;
+				key.HasDepth = target.HasDepth;
+				key.Width = target.Width;
+				key.Height = target.Height;
+				key.Samples = target.SampleCount;
+				key.ViewX = viewportX;
+				key.ViewY = viewportY;
+				key.ViewWidth = viewportWidth;
+				key.ViewHeight = viewportHeight;
+				key.Textures = WebGPUBackend::GetTextureRevision();
+				key.Fonts = FontManager::GetFallbackRevision();
+				key.Device = WebGPUBackend::GetDevice().Get();
+				const bool depthTest = worldRoot != entt::null;
+				if (canvas.Retained && key == canvas.Key && WebGPUSpriteResources::IsReady()
+					&& (!canvas.ImagePipeline || canvas.ImagePipeline.Get() == WebGPUSpriteResources::GetSpritePipeline(target.ColorFormat,
+						target.HasDepth, WebGPUSpriteResources::SpritePipelineMode::Filled, depthTest, target.SampleCount).Get())
+					&& TextRenderer::IsBatchCurrent(canvas.Text, target, depthTest)) {
+					RecordCanvas(target, canvas);
+					return;
+				}
+			}
 			// Screen layers paint back to front. Each numbers its draws from the same base, so later layers are
 			// shifted above the earlier ones; glass on an upper layer then sees the layers below it.
 			uint32_t next = 0;
-			const auto layers = ScreenOverlay::All(scene);
 			for (auto it = layers.rbegin(); it != layers.rend(); ++it) {
 				auto* layer = *it;
 				if (layer->WorldRoot != worldRoot) continue;
@@ -1421,33 +1717,37 @@ namespace Funke {
 					}
 					next = highest + shift + 1;
 				}
-				if (s_Present && m_PresentsOverlays && !Application::IsEditor()) {
-					const auto* output = GameViews::CurrentOutput();
-					const auto area = output ? output->Window : CameraPixels{
-						int(viewportX), int(viewportY), int(viewportWidth), int(viewportHeight) };
-					if (area.Width > 0 && area.Height > 0)
-						s_Passes.push_back({ layer, mvp, output ? output->Camera : 0, area.X, area.Y, area.Width, area.Height });
-				}
 			}
+			// Painting may itself have created textures; the ones it handed out are current from here on.
+			key.Textures = WebGPUBackend::GetTextureRevision();
+			key.Fonts = FontManager::GetFallbackRevision();
 		}
+		canvas.Retained = false;
+		canvas.Draws.clear();
+		canvas.Glass.clear();
 		if (m_InstancesScratch.empty() && m_TextScratch.empty()) {
 			return;
 		}
 
 		// ── WebGPU submit setup ──────────────────────────────────────
-		auto& state = GetState(this);
-		// Clear per-frame, not per-call: the editor calls RenderScene multiple times per frame and per-call clearing forced CreateBindGroup for every texture on every call.
-		const uint64_t currentFrame = app ? Time::GetFrameCount() : state.LastClearFrameCount;
-		if (state.LastClearFrameCount != currentFrame) {
-			state.BindGroupsThisFrame.clear();
-			state.LastClearFrameCount = currentFrame;
-		}
-
 		if (!WebGPUSpriteResources::IsReady()) return;
 
 		wgpu::Device device = WebGPUBackend::GetDevice();
 		wgpu::Queue  queue  = WebGPUBackend::GetQueue();
 		if (!device || !queue) return;
+		// Dawn applies every WriteBuffer of a submit before its passes run, so this call's uploads would overwrite
+		// the instance and view data of passes still pending from an earlier call. Submit those first, only then.
+		const bool anyCustom = std::any_of(m_InstancesScratch.begin(), m_InstancesScratch.end(),
+			[](const Instance44& instance) { return instance.Material != 0; });
+		if (const uint64_t serial = WebGPUBackend::GetFrameSubmitSerial();
+			canvas.WriteSerial == serial || (anyCustom && state.CustomSerial == serial)) WebGPUBackend::FlushCommands();
+		canvas.WriteSerial = WebGPUBackend::GetFrameSubmitSerial();
+		if (anyCustom) state.CustomSerial = canvas.WriteSerial;
+		if (++canvas.Builds % 60 == 0) {
+			// A bind group keeps its texture alive; drop the ones the last builds did not use.
+			std::erase_if(canvas.BindGroups, [&](const auto& entry) { return canvas.Builds - entry.second.LastUsed > 120; });
+		}
+		TextRenderer::ResetBatch(canvas.Text);
 
 		const size_t n = m_InstancesScratch.size();
 		wgpu::RenderPipeline pipeline;
@@ -1460,22 +1760,8 @@ namespace Funke {
 					static_cast<int>(target.ColorFormat), target.HasDepth);
 				// Don't return — text might still want to render below.
 			} else {
-				if (!EnsureUniformBuffer(device, state)) return;
-				queue.WriteBuffer(state.UniformBuffer, 0, glm::value_ptr(mvp), 64);
-
-				if (!EnsureInstanceBuffer(device, state, static_cast<uint32_t>(n))) return;
-				state.EncodedScratch.resize(n);
-				for (size_t k = 0; k < n; ++k) {
-					WebGPUSpriteResources::EncodeInstance44(m_InstancesScratch[k], state.EncodedScratch[k]);
-					if (const auto arc = s_ArcByDrawIndex.find(m_InstancesScratch[k].DrawIndex); arc != s_ArcByDrawIndex.end()) {
-						// UI arcs reuse the UV payload; ordinary sprites keep the shared instance layout.
-						state.EncodedScratch[k].Rot[3] = 1.0f;
-						std::memcpy(state.EncodedScratch[k].Uv, glm::value_ptr(arc->second), sizeof(float) * 4);
-					}
-				}
-				queue.WriteBuffer(state.InstanceBuffer, 0,
-					state.EncodedScratch.data(),
-					n * sizeof(WebGPUSpriteResources::SpriteInstance));
+				if (!EnsureUniformBuffer(device, canvas)) return;
+				queue.WriteBuffer(canvas.UniformBuffer, 0, glm::value_ptr(mvp), 64);
 			}
 		}
 
@@ -1489,8 +1775,6 @@ namespace Funke {
 				: defaultTexture;
 		};
 
-		const bool anyCustom = std::any_of(m_InstancesScratch.begin(), m_InstancesScratch.end(),
-			[](const Instance44& instance) { return instance.Material != 0; });
 		if (anyCustom && !state.CustomImages && !state.CustomImagesFailed) {
 			state.CustomImages = std::make_unique<CustomSpriteDrawer>();
 			if (!state.CustomImages->Initialize("guirenderer-custom", false)) {
@@ -1505,131 +1789,80 @@ namespace Funke {
 				target.Width, target.Height));
 		}
 
-		auto submitPlainPhase = [&](size_t start, size_t end) {
+		// A quad inside its clip needs no scissor, so quads of different containers share a draw. The scissor covers whole
+		// pixels, which also frees icons snapped to pixels inside a fractional clip.
+		auto& needsClip = state.NeedsClip;
+		needsClip.resize(n);
+		for (size_t k = 0; k < n; ++k) {
+			const Instance44& inst = m_InstancesScratch[k];
+			needsClip[k] = inst.HasClip;
+			if (!inst.HasClip || inst.Material != 0) continue;
+			const ScissorPx sc = ComputeScissor(mvp, inst.ClipMin, inst.ClipMax, target.Width, target.Height);
+			if (!sc.Valid) continue;
+			QuadVisibility::Clip clip = QuadVisibility::FromScissor(sc.X, sc.Y, sc.W, sc.H, viewportX, viewportY, viewportWidth, viewportHeight);
+			// A hundredth of a pixel or so: rounding may put an edge that lies on the scissor's just outside.
+			constexpr float k_Rounding = 1e-5f;
+			clip.Min = { clip.Min.x - k_Rounding, clip.Min.y - k_Rounding };
+			clip.Max = { clip.Max.x + k_Rounding, clip.Max.y + k_Rounding };
+			needsClip[k] = QuadVisibility::Classify(quadCorners(inst), mvp, clip) != QuadVisibility::Visibility::Inside;
+		}
+
+		auto& imageBounds = state.ImageBounds;
+		auto addPlainPhase = [&](size_t start, size_t end) {
 			if (!pipeline || start >= end) return;
-
-			wgpu::CommandEncoder enc = WebGPUBackend::GetFrameEncoder();
-			if (!enc) return;
-
-			wgpu::RenderPassColorAttachment colorAtt{};
-			colorAtt.view       = target.ColorView;
-			colorAtt.loadOp     = wgpu::LoadOp::Load;
-			colorAtt.storeOp    = wgpu::StoreOp::Store;
-			colorAtt.depthSlice = wgpu::kDepthSliceUndefined;
-
-			wgpu::RenderPassDepthStencilAttachment depthAtt{};
-			if (target.HasDepth) {
-				depthAtt.view              = target.DepthView;
-				depthAtt.depthLoadOp       = wgpu::LoadOp::Load;
-				// Ignored for Load, but browsers reject the non-finite default.
-				depthAtt.depthClearValue   = 1.0f;
-				depthAtt.depthStoreOp      = wgpu::StoreOp::Store;
-				depthAtt.stencilLoadOp     = wgpu::LoadOp::Load;
-				depthAtt.stencilStoreOp    = wgpu::StoreOp::Store;
-			}
-
-			wgpu::RenderPassDescriptor passDesc{};
-			passDesc.label                  = "guirenderer-ui";
-			passDesc.colorAttachmentCount   = 1;
-			passDesc.colorAttachments       = &colorAtt;
-			passDesc.depthStencilAttachment = target.HasDepth ? &depthAtt : nullptr;
-
-			GpuPassTrace passTrace(enc, passDesc);
-			wgpu::RenderPassEncoder pass = enc.BeginRenderPass(&passDesc);
-			WebGPUBackend::ApplyCachedViewportToPass(pass);
-			pass.SetPipeline(pipeline);
-			wgpu::RenderPipeline boundPipeline = pipeline;
-			pass.SetVertexBuffer(0, WebGPUSpriteResources::GetQuadVertexBuffer());
-			pass.SetVertexBuffer(1, state.InstanceBuffer);
-			pass.SetIndexBuffer(WebGPUSpriteResources::GetQuadIndexBuffer(),
-				wgpu::IndexFormat::Uint16);
-			pass.SetScissorRect(0, 0, target.Width, target.Height);
-
-			bool scissorIsFull = true;
 			size_t i = start;
 			while (i < end) {
-				const TextureHandle runHandle = resolveHandle(m_InstancesScratch[i].TextureHandle);
-				const TextureHandle runMaskHandle = resolveMaskHandle(m_InstancesScratch[i]);
-				const bool runHasClip = m_InstancesScratch[i].HasClip;
-				const Vec2 runClipMin = m_InstancesScratch[i].ClipMin;
-				const Vec2 runClipMax = m_InstancesScratch[i].ClipMax;
-				const uint64_t runMaterial = drawCustom ? m_InstancesScratch[i].Material : 0;
-				const std::uint8_t runBlend = m_InstancesScratch[i].Blend;
-
+				const Instance44& first = m_InstancesScratch[i];
+				const TextureHandle runHandle = resolveHandle(first.TextureHandle);
+				const TextureHandle runMaskHandle = resolveMaskHandle(first);
+				const uint64_t runMaterial = drawCustom ? first.Material : 0;
 				size_t runEnd = i + 1;
 				while (runEnd < end) {
-					if (drawCustom && m_InstancesScratch[runEnd].Material != runMaterial) break;
-					if (m_InstancesScratch[runEnd].Blend != runBlend) break;
-					const TextureHandle h = resolveHandle(m_InstancesScratch[runEnd].TextureHandle);
+					const Instance44& other = m_InstancesScratch[runEnd];
+					if (drawCustom && other.Material != runMaterial) break;
+					if (other.Blend != first.Blend) break;
+					const TextureHandle h = resolveHandle(other.TextureHandle);
 					if (!(h.index == runHandle.index && h.generation == runHandle.generation)) break;
-					const TextureHandle maskH = resolveMaskHandle(m_InstancesScratch[runEnd]);
+					const TextureHandle maskH = resolveMaskHandle(other);
 					if (!(maskH.index == runMaskHandle.index && maskH.generation == runMaskHandle.generation)) break;
-					if (!ClipsEqual(runHasClip, runClipMin, runClipMax,
-						m_InstancesScratch[runEnd].HasClip,
-						m_InstancesScratch[runEnd].ClipMin,
-						m_InstancesScratch[runEnd].ClipMax)) break;
+					if (!ClipsEqual(needsClip[i], first.ClipMin, first.ClipMax, needsClip[runEnd], other.ClipMin, other.ClipMax)) break;
 					++runEnd;
 				}
-				const uint32_t count = static_cast<uint32_t>(runEnd - i);
-
-				wgpu::BindGroup bg = ResolveBindGroup(device, state, runHandle, runMaskHandle);
-				if (!bg) {
-					i = runEnd;
-					continue;
+				CanvasDraw draw;
+				draw.First = static_cast<uint32_t>(i);
+				draw.Count = static_cast<uint32_t>(runEnd - i);
+				draw.HasClip = needsClip[i] != 0;
+				draw.Box = imageBounds[i];
+				for (size_t k = i + 1; k < runEnd; ++k) draw.Box = { std::min(draw.Box.x, imageBounds[k].x), std::min(draw.Box.y, imageBounds[k].y),
+					std::max(draw.Box.z, imageBounds[k].z), std::max(draw.Box.w, imageBounds[k].w) };
+				i = runEnd;
+				if (draw.HasClip) {
+					draw.Scissor = ComputeScissor(mvp, first.ClipMin, first.ClipMax, target.Width, target.Height);
+					if (!draw.Scissor.Valid) continue;
 				}
+				draw.Group = ResolveBindGroup(device, canvas, runHandle, runMaskHandle);
+				if (!draw.Group) continue;
 
-				if (runHasClip) {
-					const ScissorPx sc = ComputeScissor(mvp, runClipMin, runClipMax,
-						target.Width, target.Height);
-					if (sc.Valid) {
-						pass.SetScissorRect(sc.X, sc.Y, sc.W, sc.H);
-						scissorIsFull = false;
-					} else {
-						i = runEnd;
-						continue;
-					}
-				} else if (!scissorIsFull) {
-					pass.SetScissorRect(0, 0, target.Width, target.Height);
-					scissorIsFull = true;
-				}
-
-				const CustomSpriteDrawer::Draw custom = runMaterial != 0
+				CustomSpriteDrawer::Draw custom = runMaterial != 0
 					? state.CustomImages->Resolve(runMaterial, ShaderTarget::UI, target.ColorFormat, target.HasDepth, worldRoot != entt::null, target.SampleCount)
 					: CustomSpriteDrawer::Draw{};
-				// Add, multiply and screen quads use their own blend pipelines.
-				wgpu::RenderPipeline blendPipeline = pipeline;
-				if (runBlend >= 1 && runBlend <= 5) {
-					blendPipeline = WebGPUSpriteResources::GetSpritePipeline(target.ColorFormat, target.HasDepth,
-						WebGPUSpriteResources::SpritePipelineMode(std::uint8_t(WebGPUSpriteResources::SpritePipelineMode::Additive) + runBlend - 1),
-						worldRoot != entt::null, target.SampleCount);
-					if (!blendPipeline) blendPipeline = pipeline;
+				if (custom.Pipeline) {
+					draw.Pipeline = custom.Pipeline;
+					draw.Custom = custom.Group;
+				} else {
+					// Add, multiply and screen quads use their own blend pipelines.
+					if (first.Blend >= 1 && first.Blend <= 5)
+						draw.Pipeline = WebGPUSpriteResources::GetSpritePipeline(target.ColorFormat, target.HasDepth,
+							WebGPUSpriteResources::SpritePipelineMode(std::uint8_t(WebGPUSpriteResources::SpritePipelineMode::Additive) + first.Blend - 1),
+							worldRoot != entt::null, target.SampleCount);
+					if (!draw.Pipeline) draw.Pipeline = pipeline;
 				}
-				wgpu::RenderPipeline runPipeline = custom.Pipeline ? custom.Pipeline : blendPipeline;
-				if (runPipeline.Get() != boundPipeline.Get()) {
-					pass.SetPipeline(runPipeline);
-					boundPipeline = runPipeline;
-				}
-				if (custom.Pipeline) pass.SetBindGroup(1, custom.Group);
-				pass.SetBindGroup(0, bg);
-				pass.DrawIndexed(/*indexCount=*/6,
-					/*instanceCount=*/count,
-					/*firstIndex=*/0,
-					/*baseVertex=*/0,
-					/*firstInstance=*/static_cast<uint32_t>(i));
-
-				i = runEnd;
-			}
-
-			pass.End();
-			passTrace.Resolve();
-
-			if (target.IsSwapChain) {
-				WebGPUBackend::MarkSwapChainRendered();
+				canvas.Draws.push_back(std::move(draw));
 			}
 		};
 
 		// Glass quads read what is drawn so far, so they split the image phase; each run of them is drawn by GlassPass.
-		auto submitGlass = [&](size_t start, size_t end) {
+		auto addGlass = [&](size_t start, size_t end) {
 			uint32_t vpX = 0, vpY = 0, vpW = target.Width, vpH = target.Height;
 			WebGPUBackend::GetCachedViewport(vpX, vpY, vpW, vpH);
 			auto toPixel = [&](glm::vec2 p) {
@@ -1694,32 +1927,53 @@ namespace Funke {
 				}
 				if (!shapes.empty() && ux1 > ux0 && uy1 > uy0) {
 					const GlassPass::Scissor scissor{ uint32_t(ux0), uint32_t(uy0), uint32_t(ux1 - ux0), uint32_t(uy1 - uy0) };
-					GlassPass::Draw(target, shapes, scissor);
+					CanvasDraw draw;
+					draw.Type = CanvasDraw::Kind::Glass;
+					draw.First = static_cast<uint32_t>(canvas.Glass.size());
+					canvas.Glass.push_back({ shapes, scissor });
+					canvas.Draws.push_back(std::move(draw));
 				}
 				i = j;
 			}
 		};
-		auto submitImagePhase = [&](size_t start, size_t end) {
+		auto addImagePhase = [&](size_t start, size_t end) {
 			size_t i = start;
 			while (i < end) {
 				const bool glass = m_InstancesScratch[i].GlassBlur >= 0.0f;
 				size_t j = i + 1;
 				while (j < end && (m_InstancesScratch[j].GlassBlur >= 0.0f) == glass) ++j;
-				if (glass) submitGlass(i, j);
-				else submitPlainPhase(i, j);
+				if (glass) addGlass(i, j);
+				else addPlainPhase(i, j);
 				i = j;
 			}
 		};
 
-		// ── Helper: submit one text phase covering [start, end) ──────
-		auto submitTextPhase = [&](size_t start, size_t end) {
-			if (!m_TextRenderer || !m_TextRenderer->IsInitialized() || start >= end) return;
-			std::span<const TextDrawCmd> sub(m_TextScratch.data() + start, end - start);
-			m_TextRenderer->RenderInstances(sub, mvp, /*viewId*/ 0xFFFFu, /*scissorCache*/ 0xFFFFu, worldRoot != entt::null);
+		auto addTextPhase = [&](size_t start, size_t end) {
+			if (!m_TextRenderer || start >= end) return;
+			const size_t firstRun = canvas.Text.Runs.size();
+			if (!m_TextRenderer->AppendBatch(canvas.Text, { m_TextScratch.data() + start, end - start }, mvp, target, worldRoot != entt::null)) return;
+			for (size_t i = firstRun; i < canvas.Text.Runs.size(); ++i) {
+				const auto& run = canvas.Text.Runs[i];
+				if (!run.Group) continue;
+				CanvasDraw draw;
+				draw.Type = CanvasDraw::Kind::Text;
+				draw.HasClip = run.HasClip;
+				draw.Scissor = run.Scissor;
+				draw.First = static_cast<uint32_t>(run.VertexStart);
+				draw.Count = static_cast<uint32_t>(run.VertexCount);
+				draw.Pipeline = canvas.Text.Pipeline;
+				draw.Group = run.Group;
+				draw.Box = run.Box;
+				canvas.Draws.push_back(std::move(draw));
+			}
 		};
 
-		// ── Merge walk: interleave image / text phases ───────────────
-		// Two-pass "all images then all text" broke hierarchy order; tandem walk preserves it. `<=` prefers images so text at equal DrawIndex renders behind.
+		// ── Merge walk: segments of images, then their text ──────────
+		// Paint order interleaves images and text (a button's box, then its label), and every switch between them costs
+		// a pipeline, buffers and a draw. A segment is a run of the merged order drawn as all its images, then all its text; an image may join
+		// only if it overlaps none of the segment's earlier text, so the result looks the same as strict order. Glass
+		// reads what is already drawn, so it joins only before any of the segment's text. `<=` prefers images so text
+		// at equal DrawIndex renders behind.
 		auto imgKey = [&](size_t k) {
 			const auto& inst = m_InstancesScratch[k];
 			return std::make_tuple(inst.SortingLayer, inst.SortingOrder, inst.DrawIndex);
@@ -1730,45 +1984,163 @@ namespace Funke {
 		};
 
 		const size_t nTxt = m_TextScratch.size();
-		size_t imgPos = 0;
-		size_t txtPos = 0;
-
-		while (imgPos < n || txtPos < nTxt) {
-			bool drawImage;
-			if (imgPos >= n)        drawImage = false;
-			else if (txtPos >= nTxt) drawImage = true;
-			else drawImage = imgKey(imgPos) <= txtKey(txtPos);
-
-			if (drawImage) {
-				size_t imgEnd = imgPos + 1;
-				while (imgEnd < n
-					&& (txtPos >= nTxt || imgKey(imgEnd) <= txtKey(txtPos)))
-				{
-					++imgEnd;
+		constexpr float k_Huge = 3.0e38f;
+		const glm::vec4 everywhere{ -k_Huge, -k_Huge, k_Huge, k_Huge };
+		auto clipped = [](glm::vec4 box, bool hasClip, const Vec2& clipMin, const Vec2& clipMax) {
+			if (!hasClip) return box;
+			return glm::vec4(std::max(box.x, std::min(clipMin.x, clipMax.x)), std::max(box.y, std::min(clipMin.y, clipMax.y)),
+				std::min(box.z, std::max(clipMin.x, clipMax.x)), std::min(box.w, std::max(clipMin.y, clipMax.y)));
+		};
+		const bool batch = n > 0 && nTxt > 0;
+		auto& textBounds = state.TextBounds;
+		glm::vec4 all{ k_Huge, k_Huge, -k_Huge, -k_Huge };
+		auto grow = [&](const glm::vec4& box) {
+			if (box.x >= box.z || box.y >= box.w || box.x <= -k_Huge || box.z >= k_Huge) return;
+			all = { std::min(all.x, box.x), std::min(all.y, box.y), std::max(all.z, box.z), std::max(all.w, box.w) };
+		};
+		imageBounds.resize(n);
+		{
+			for (size_t k = 0; k < n; ++k) {
+				const Instance44& inst = m_InstancesScratch[k];
+				// Custom vertex shaders can move geometry anywhere.
+				if (inst.Material != 0) { imageBounds[k] = everywhere; continue; }
+				const float c = std::cos(inst.Rotation), s = std::sin(inst.Rotation);
+				float x0 = k_Huge, y0 = k_Huge, x1 = -k_Huge, y1 = -k_Huge;
+				for (const float cx : { -0.5f, 0.5f }) {
+					for (const float cy : { -0.5f, 0.5f }) {
+						const float x = cx * inst.Scale.x, y = cy * inst.Scale.y + x * inst.Shear;
+						const float px = inst.Position.x + c * x - s * y, py = inst.Position.y + s * x + c * y;
+						x0 = std::min(x0, px); y0 = std::min(y0, py); x1 = std::max(x1, px); y1 = std::max(y1, py);
+					}
 				}
-				submitImagePhase(imgPos, imgEnd);
-				imgPos = imgEnd;
-			} else {
-				size_t txtEnd = txtPos + 1;
-				while (txtEnd < nTxt
-					&& (imgPos >= n || txtKey(txtEnd) < imgKey(imgPos)))
-				{
-					++txtEnd;
-				}
-				// No flush between text phases: TextRenderer appends each phase into its own VBO range.
-				submitTextPhase(txtPos, txtEnd);
-				txtPos = txtEnd;
+				imageBounds[k] = clipped({ x0, y0, x1, y1 }, inst.HasClip, inst.ClipMin, inst.ClipMax);
+				grow(imageBounds[k]);
 			}
 		}
-
-		// Submit this scene's UI as its own unit. BeginFrame/editor views call this once per
-		// loaded scene, all writing the same instance buffer and TextRenderer VBO; Dawn
-		// coalesces every WriteBuffer in a submit ahead of any pass, so without this flush the
-		// next additive scene's uploads overwrite this scene's data before its passes execute.
-		// Same fix as Renderer2D's per-scene sprite flush.
-		if (n > 0 || nTxt > 0) {
-			WebGPUBackend::FlushCommands();
+		if (batch) {
+			textBounds.resize(nTxt);
+			for (size_t k = 0; k < nTxt; ++k) {
+				const TextDrawCmd& cmd = m_TextScratch[k];
+				if (!cmd.FontPtr || cmd.Text.empty()) { textBounds[k] = { 0, 0, 0, 0 }; continue; }
+				const auto& layout = TextRenderer::GetLayout(cmd);
+				if (layout.Glyphs.empty()) { textBounds[k] = { 0, 0, 0, 0 }; continue; }
+				// The layout box as EmitText places it, grown by effects and a filtering margin.
+				const float pad = cmd.OutlineWidth + std::max(std::abs(cmd.ShadowOffset.x), std::abs(cmd.ShadowOffset.y)) + 2.0f * std::abs(cmd.Scale) + 1.0f;
+				const float c = std::cos(cmd.Rotation), s = std::sin(cmd.Rotation);
+				float x0 = k_Huge, y0 = k_Huge, x1 = -k_Huge, y1 = -k_Huge;
+				for (const float lx : { layout.Min.x, layout.Max.x }) {
+					for (const float ly : { layout.Min.y, layout.Max.y }) {
+						float px = cmd.X + lx * cmd.Scale, py = cmd.Y + ly * cmd.Scale;
+						if (cmd.Rotation != 0.0f) {
+							const float dx = px - cmd.Pivot.x, dy = py - cmd.Pivot.y;
+							px = cmd.Pivot.x + c * dx - s * dy;
+							py = cmd.Pivot.y + s * dx + c * dy;
+						}
+						x0 = std::min(x0, px); y0 = std::min(y0, py); x1 = std::max(x1, px); y1 = std::max(y1, py);
+					}
+				}
+				textBounds[k] = clipped({ x0 - pad, y0 - pad, x1 + pad, y1 + pad }, cmd.HasClip, cmd.ClipMin, cmd.ClipMax);
+				grow(textBounds[k]);
+			}
 		}
+		// A coarse grid answers "may this touch the segment's text?"; a hit is confirmed against the text boxes.
+		constexpr int k_Cells = 96;
+		const bool gridded = batch && all.x < all.z && all.y < all.w;
+		const float cellW = gridded ? (all.z - all.x) / k_Cells : 1.0f, cellH = gridded ? (all.w - all.y) / k_Cells : 1.0f;
+		auto& grid = state.TextGrid;
+		if (gridded && grid.size() != size_t(k_Cells) * k_Cells) grid.assign(size_t(k_Cells) * k_Cells, 0);
+		auto cells = [&](const glm::vec4& box, int& cx0, int& cy0, int& cx1, int& cy1) {
+			cx0 = std::clamp(int((std::max(box.x, all.x) - all.x) / cellW), 0, k_Cells - 1);
+			cy0 = std::clamp(int((std::max(box.y, all.y) - all.y) / cellH), 0, k_Cells - 1);
+			cx1 = std::clamp(int((std::min(box.z, all.z) - all.x) / cellW), 0, k_Cells - 1);
+			cy1 = std::clamp(int((std::min(box.w, all.w) - all.y) / cellH), 0, k_Cells - 1);
+		};
+		auto& segmentTexts = state.SegmentTexts;
+		auto overlapsSegmentText = [&](size_t image) {
+			if (segmentTexts.empty()) return false;
+			const glm::vec4& box = imageBounds[image];
+			if (box.x >= box.z || box.y >= box.w) return false;
+			if (box.x > -k_Huge && box.z < k_Huge && gridded) {
+				int cx0, cy0, cx1, cy1;
+				cells(box, cx0, cy0, cx1, cy1);
+				bool hit = false;
+				for (int y = cy0; y <= cy1 && !hit; ++y)
+					for (int x = cx0; x <= cx1 && !hit; ++x)
+						hit = grid[size_t(y) * k_Cells + x] == state.GridStamp;
+				if (!hit) return false;
+			}
+			for (const uint32_t t : segmentTexts) {
+				const glm::vec4& other = textBounds[t];
+				if (box.x < other.z && other.x < box.z && box.y < other.w && other.y < box.w) return true;
+			}
+			return false;
+		};
+		auto addSegmentText = [&](size_t text) {
+			const glm::vec4& box = textBounds[text];
+			if (box.x >= box.z || box.y >= box.w) return;
+			segmentTexts.push_back(uint32_t(text));
+			if (!gridded) return;
+			int cx0, cy0, cx1, cy1;
+			cells(box, cx0, cy0, cx1, cy1);
+			for (int y = cy0; y <= cy1; ++y)
+				for (int x = cx0; x <= cx1; ++x)
+					grid[size_t(y) * k_Cells + x] = state.GridStamp;
+		};
+
+		size_t imgPos = 0;
+		size_t txtPos = 0;
+		while (imgPos < n || txtPos < nTxt) {
+			const size_t imgStart = imgPos, txtStart = txtPos;
+			segmentTexts.clear();
+			if (++state.GridStamp == 0) {
+				std::fill(grid.begin(), grid.end(), 0u);
+				state.GridStamp = 1;
+			}
+			while (imgPos < n || txtPos < nTxt) {
+				bool drawImage;
+				if (imgPos >= n)        drawImage = false;
+				else if (txtPos >= nTxt) drawImage = true;
+				else drawImage = imgKey(imgPos) <= txtKey(txtPos);
+
+				if (drawImage) {
+					const bool started = imgPos > imgStart || txtPos > txtStart;
+					if (started) {
+						if (m_InstancesScratch[imgPos].GlassBlur >= 0.0f ? txtPos > txtStart : overlapsSegmentText(imgPos)) break;
+					}
+					++imgPos;
+				} else {
+					if (batch) addSegmentText(txtPos);
+					++txtPos;
+				}
+			}
+			addImagePhase(imgStart, imgPos);
+			addTextPhase(txtStart, txtPos);
+		}
+
+		GroupDraws(state, canvas);
+		if (const size_t count = state.ImageOrder.size(); count > 0) {
+			if (!EnsureInstanceBuffer(device, canvas, static_cast<uint32_t>(count))) return;
+			state.EncodedScratch.resize(count);
+			for (size_t k = 0; k < count; ++k) {
+				const Instance44& instance = m_InstancesScratch[state.ImageOrder[k]];
+				WebGPUSpriteResources::EncodeInstance44(instance, state.EncodedScratch[k]);
+				if (s_ArcByDrawIndex.empty()) continue;
+				if (const auto arc = s_ArcByDrawIndex.find(instance.DrawIndex); arc != s_ArcByDrawIndex.end()) {
+					// UI arcs reuse the UV payload; ordinary sprites keep the shared instance layout.
+					state.EncodedScratch[k].Rot[3] = 1.0f;
+					std::memcpy(state.EncodedScratch[k].Uv, glm::value_ptr(arc->second), sizeof(float) * 4);
+				}
+			}
+			queue.WriteBuffer(canvas.InstanceBuffer, 0, state.EncodedScratch.data(),
+				count * sizeof(WebGPUSpriteResources::SpriteInstance));
+		}
+		if (!TextRenderer::UploadBatch(canvas.Text, mvp))
+			std::erase_if(canvas.Draws, [](const CanvasDraw& draw) { return draw.Type == CanvasDraw::Kind::Text; });
+		canvas.ImagePipeline = pipeline;
+		canvas.Retained = retain && !anyCustom && (n == 0 || pipeline);
+		if (canvas.Retained) std::swap(canvas.Key, key);
+		RecordCanvas(target, canvas);
+		// No flush here: the next build that writes this canvas's buffers in the same submit flushes first (see WriteSerial).
 	}
 
 }  // namespace Funke

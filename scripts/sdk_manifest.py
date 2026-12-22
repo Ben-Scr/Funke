@@ -45,7 +45,7 @@ RUNTIME_LICENSES = (
     "KEMAR/LICENSE",
     "Funke/LICENSE.txt", "Funke/THIRD_PARTY_LICENSES.md", "Box2D/LICENSE", "JoltPhysics/LICENSE",
     "EnTT/LICENSE", "GLM/copying.txt", "HarfBuzz/COPYING", "SheenBidi/LICENSE", "SheenBidi/NOTICE","SDL3/LICENSE.txt", "Dear-ImGui/LICENSE.txt", "ImGuizmo/LICENSE",
-    "magic_enum/LICENSE", "miniaudio/LICENSE", "spdlog/LICENSE", "stb/LICENSE", "Tracy/LICENSE",
+    "magic_enum/LICENSE", "miniaudio/LICENSE", "spdlog/LICENSE", "stb/LICENSE", "ufbx/LICENSE", "Tracy/LICENSE",
     "Dawn/LICENSE", "concurrentqueue/LICENSE.md", "RapidXML/LICENSE.txt", "Fonts/LICENSES.md",
     "DotNet/LICENSE.txt", "DotNet/ThirdPartyNotices.txt", "Premake/LICENSE.txt", "Dawn-Third-Party/abseil-cpp/LICENSE",
     "Unicode/UNICODE-LICENSE.txt", "MD4C/LICENSE.md", "LZ4/LICENSE",

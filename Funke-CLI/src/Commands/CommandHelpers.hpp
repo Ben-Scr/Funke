@@ -1,4 +1,6 @@
 #pragma once
+#include "Cli.hpp"
+#include "Core/Log.hpp"
 #include "Project/FunkeProject.hpp"
 #include "Scene/EntityHandle.hpp"
 #include "Serialization/SceneSerializer.hpp"
@@ -7,6 +9,8 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace Funke {
 	class Scene;
@@ -38,5 +42,24 @@ namespace Funke::Cli {
 	// A persistent uuid, an entity name, or a Parent/Child name path. Fails on ambiguous names.
 	EntityHandle FindEntity(Scene& scene, const std::string& reference, std::string& outError);
 	std::string DescribeEntity(Scene& scene, EntityHandle entity);
+
+	// Silences the engine's own log while a command reports the outcome itself; --verbose keeps it.
+	class QuietEngineLog {
+	public:
+		QuietEngineLog() {
+			if (Options().Verbose) return;
+			for (const std::shared_ptr<spdlog::logger>& logger : { Log::GetCoreLogger(), Log::GetClientLogger() }) {
+				if (!logger) continue;
+				m_Levels.emplace_back(logger, logger->level());
+				logger->set_level(spdlog::level::off);
+			}
+		}
+		~QuietEngineLog() {
+			for (const auto& [logger, level] : m_Levels) logger->set_level(level);
+		}
+
+	private:
+		std::vector<std::pair<std::shared_ptr<spdlog::logger>, spdlog::level::level_enum>> m_Levels;
+	};
 
 } // namespace Funke::Cli

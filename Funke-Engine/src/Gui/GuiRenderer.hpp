@@ -7,6 +7,7 @@
 
 #include <glm/mat4x4.hpp>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <utility>
@@ -30,6 +31,9 @@ namespace Funke {
 		void RenderWorldScene(const Scene& scene, const glm::mat4& vp);
 		static float ComputeWorldUIPixelScale();
 		void SetSkipBeginFrameRender(bool skip) { m_SkipBeginFrameRender = skip; }
+		// Limits BeginFrame to some loaded scenes. The editor draws only its own document into the window;
+		// the edited scenes' screen UI reaches its camera textures instead.
+		void SetFrameSceneFilter(std::function<bool(const Scene&)> filter) { m_FrameSceneFilter = std::move(filter); }
 		// Off for offscreen copies of the screen UI (camera textures): their passes are not where the OS sees the UI.
 		void SetPresentsOverlays(bool present) { m_PresentsOverlays = present; }
 
@@ -48,6 +52,7 @@ namespace Funke {
 		std::vector<Instance44> m_InstancesScratch;
 		std::vector<TextDrawCmd> m_TextScratch;
 		UIDrawOrder::CanvasOrders m_CanvasOrders;
+		std::function<bool(const Scene&)> m_FrameSceneFilter;
 
 		bool m_IsInitialized = false;
 		bool m_SkipBeginFrameRender = false;

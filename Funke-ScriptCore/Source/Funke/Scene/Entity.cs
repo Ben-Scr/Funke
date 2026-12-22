@@ -260,6 +260,8 @@ public class Entity : IEquatable<Entity>
         { typeof(DirectionalLight),      "Directional Light" },
         { typeof(PointLight),            "Point Light" },
         { typeof(SpotLight),             "Spot Light" },
+        { typeof(ReflectionProbe),       "Reflection Probe" },
+        { typeof(LightProbeVolume),      "Light Probe Volume" },
         { typeof(PlanarReflection),      "Planar Reflection" },
         { typeof(ParticleSystem3D),      "Particle System 3D" },
         { typeof(SkinnedMeshRenderer),   "Skinned Mesh Renderer" },

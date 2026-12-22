@@ -1,0 +1,1 @@
+- `funke schema scene` is about 38% faster and `funke validate` about 15%: scenes load once instead of twice, and shaders compile beside the other checks.

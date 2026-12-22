@@ -38,6 +38,7 @@ Lighting is PBR in linear space: colours are sRGB in the file and converted. Poi
 | | Intensity | `intensity` | 1 | No falloff |
 | | Ambient | `ambient` {r,g,b,a} | 0.22, 0.24, 0.28 | Flat light everywhere; only the **main** (first enabled) light's ambient counts |
 | | Cast Shadows | `castShadows` | true | Only the main directional light casts shadows |
+| | Angular Size | `angularSize` | 0 (0–20°) | Above 0, sun shadows are sharp at the caster and softer with distance. 0.53 = real sun, 1–2 = haze |
 | PointLight | Color / Intensity / Range | `color`, `intensity`, `range` | white, 4, 10 | Range in world units |
 | | Cast Shadows | `castShadows` | false | Takes 6 of 8 local shadow tiles |
 | | Shadow Bias | `shadowBias` | 1 | Raise against acne, lower when shadows detach |
@@ -56,10 +57,15 @@ Project-wide settings (`project.json` → `graphics`, or `RenderSettings` in C#)
 | Shadow Quality | `shadowQuality` | `Medium` | Off, Low 1024, Medium 2048, High 4096 sun map; point/spot tiles are a quarter (256/512/1024) |
 | Shadow Distance | `shadowDistance` | 40 | Sun shadow range from the camera; fades out at the end |
 | Shadow Cascades | `shadowCascades` | 1 (1–4) | Use 3–4 when Shadow Distance is above ~100 and small nearby objects need sharp shadows |
+| HDR Scene Color | `hdrSceneColor` | `false` | true: bloom, SSR and indirect light use the real brightness above white; image without them unchanged |
+| Volumetric Fog | `volumetricFog` | `High` | Off/Low/High quality for cameras with `volumetricFog: true` (sun shafts, lamp glow); no effect without one |
+| Soft Shadows | `softShadows` | `High` | Off/Low/High quality for a sun with `angularSize` > 0; no effect without one. Desktop 1440p with MSAA 4x: about +0.8 ms Low, +1.4 ms High |
 | Exposure / Tone Mapping | `exposure`, `toneMapping` | 1, `ACES` | Brightness of lit results; unlit materials and the sky ignore them |
 | Ambient Occlusion | `ambientOcclusion`, `ambientOcclusionRadius`, `ambientOcclusionIntensity` | `Off`, 1, 1 | Low/High darken ambient and sky light in pits, creases and contact points (direct light unchanged). Desktop High ≈ 0.25 ms at 1080p; about 3 ms GPU per frame on a Pixel 9a at either level, so offer it as an option on phones |
 | Indirect Light | `indirectDiffuse`, `indirectDiffuseIntensity`, `indirectDiffuseRadius` | `Off`, 1, 5 | Low/High add one bounce of light from lit surfaces on screen (sunlit sand warms a pit's shaded side, a red wall tints the ground in its shadow). Screen-space: off-screen or hidden surfaces bounce nothing. Desktop 1080p ≈ 0.25 ms Low, 0.5 ms High; combine with Ambient Occlusion, which removes the blocked sky light |
-| Screen-Space Reflections | `screenSpaceReflections` | `Off` | Low/High: glossy (roughness < 0.6) opaque standard-material surfaces reflect what is on screen; misses keep the sky/environment reflection. ≈ 0.5 ms at 1440p desktop, ≈ 3 ms GPU per frame on a Pixel 9a. No C# property yet. For water and mirrors use a Planar Reflection component and an `@reflection` shader (`funke-shader-targets`) |
+| Screen-Space Reflections | `screenSpaceReflections` | `Off` | Low/High: glossy (roughness < 0.6) opaque standard-material surfaces reflect what is on screen; misses keep the sky/environment reflection. ≈ 0.5 ms at 1440p desktop, ≈ 3 ms GPU per frame on a Pixel 9a. C#: `RenderSettings.ScreenSpaceReflections`. For water and mirrors use a Planar Reflection component and an `@reflection` shader (`funke-shader-targets`). For mirrors in rooms add a `ReflectionProbe` component |
+
+These settings only know what is on screen. For rooms, arcades and glowing objects add a `LightProbeVolume` entity around them: its probes give lit meshes the sky and bounced light that really reaches them (indoors gets dark, a sunlit wall tints the room). Fit `boxSize*` to the walls, keep at least two probes across a room, give small rooms their own box with higher `priority`, and call `LightProbeVolume.Capture()` after lights or walls change. Desktop only until measured on the phone; fields in `Github-Docs/Documentation/Engine-Core/3D.md`.
 
 Local shadow budget: each view has 8 tiles, enough for one shadowed point light and two shadowed spot lights. Further shadow-casting lights render unshadowed (console warning). Give shadows to the one or two lights the player looks at; decorative lights stay unshadowed.
 
@@ -131,8 +137,8 @@ public sealed class Flicker : EntityScript
 }
 ```
 
-- `DirectionalLight`: `Color`, `Intensity`, `Ambient`, `CastShadows`. `PointLight`: `Color`, `Intensity`, `Range`, `CastShadows`, `ShadowBias`, `ShadowNearPlane`. `SpotLight`: same plus `InnerAngle`, `OuterAngle`.
-- `RenderSettings.MaxLights`, `ShadowQuality`, `ShadowDistance`, `ShadowCascades`, `Exposure`, `ToneMapping`, `AmbientOcclusion` (`AmbientOcclusionQualityLevel.Off/Low/High`), `AmbientOcclusionRadius`, `AmbientOcclusionIntensity`, `IndirectDiffuse` (`IndirectDiffuseQualityLevel.Off/Low/High`), `IndirectDiffuseIntensity`, `IndirectDiffuseRadius` for an options menu.
+- `DirectionalLight`: `Color`, `Intensity`, `Ambient`, `CastShadows`, `AngularSize`. `PointLight`: `Color`, `Intensity`, `Range`, `CastShadows`, `ShadowBias`, `ShadowNearPlane`. `SpotLight`: same plus `InnerAngle`, `OuterAngle`.
+- `RenderSettings.MaxLights`, `ShadowQuality`, `ShadowDistance`, `ShadowCascades`, `Exposure`, `ToneMapping`, `AmbientOcclusion` (`AmbientOcclusionQualityLevel.Off/Low/High`), `AmbientOcclusionRadius`, `AmbientOcclusionIntensity`, `IndirectDiffuse` (`IndirectDiffuseQualityLevel.Off/Low/High`), `IndirectDiffuseIntensity`, `IndirectDiffuseRadius`, `ScreenSpaceReflections` (`ScreenSpaceReflectionsQualityLevel.Off/Low/High`), `SoftShadows` (`SoftShadowsQualityLevel.Off/Low/High`) for an options menu. Bolt and native scripts cannot set these quality levels.
 - 2D: `using Funke.Lighting2D;` `Light2D` (`Enabled`, `Color`, `Intensity`, `Radius`, `Falloff`, `CastShadows`, `Layers`), `AmbientLight2D` (`Color`, `Intensity`, `LightBudget`, `OccluderBudget`, `SetBudgets`), `ShadowOccluder2D` (`Size`, `Offset`, `Opacity`, `Shape`, `SetPolygon`, `PolygonStatus`), `LightReceiver2D` (`Layers`, `Emission`), `LightingDiagnostics.LastView`. Non-finite values throw.
 - Check a member before using it: `funke api show PointLight` (exit 1 = it does not exist). Package types are not in `funke api`; read `Packages/Funke.Lighting2D/Source/Lighting2D.cs`.
 - Switching a lamp off: disable the `Light` child entity (and swap the head material), not intensity 0 plus a hidden flag.

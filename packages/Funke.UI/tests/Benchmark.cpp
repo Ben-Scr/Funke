@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <functional>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <vector>
 
 using namespace Funke::UI;
@@ -38,6 +40,47 @@ static void Cards(WidgetTree& ui, int cards) {
 		ui.Add({ .Id = c + 3, .Parent = c, .Type = Kind::Button, .Height = 40 }, "Open");
 		ui.Add({ .Id = c + 4, .Parent = c, .Type = Kind::Slider, .Height = 32, .Value = .4f });
 		ui.Add({ .Id = c + 5, .Parent = c, .Type = Kind::Toggle, .Height = 36 }, "Enabled");
+	}
+}
+
+// Stands in for an engine font: a cached shaping result per text, whose glyph advances are summed.
+static float MeasureLikeEngine(std::string_view text, float size) {
+	static std::unordered_map<std::string, std::vector<float>> cache;
+	thread_local std::string key;
+	key.assign(text);
+	auto it = cache.find(key);
+	if (it == cache.end()) it = cache.emplace(key, std::vector<float>(text.size(), .55f)).first;
+	float width = 0;
+	for (const float advance : it->second) width += advance;
+	return width * size;
+}
+
+// What a screen pays when its widget list changes: every widget submitted again, one card more or less in the
+// middle, laid out and painted. Then one label changing its text.
+static void RebuildCases() {
+	std::printf("\nRebuild of a live screen (one card added or removed in the middle / one label changed, ms)\n");
+	for (int cards : { 100, 1000, 5000 }) {
+		WidgetTree with, without;
+		Cards(with, cards);
+		without.Clear();
+		const auto nodes = with.Nodes();
+		const Key gone = 100 + Key(cards / 2) * 8;
+		for (const auto& w : nodes) {
+			if (w.Id >= gone && w.Id < gone + 8) continue;
+			const auto text = with.Labels().substr(w.TextOffset, w.TextLength);
+			without.Add(w, text);
+		}
+		Document d;
+		d.SetMeasure(MeasureLikeEngine, 1);
+		int flip = 0;
+		auto frame = [&] { d.Update({}, .016f); d.Layout(1920, 1080); d.Paint(); };
+		with.Submit(d);
+		frame();
+		const double submit = Best(9, [&] { (++flip % 2 ? without : with).Submit(d); });
+		frame();
+		const double whole = Best(9, [&] { (++flip % 2 ? without : with).Submit(d); frame(); });
+		const double label = Best(9, [&] { d.SetText(101, ++flip % 2 ? "Card title" : "Another title"); frame(); });
+		std::printf("  %6d widgets: submit %7.3f  submit+layout+paint %7.3f  label %7.3f\n", int(nodes.size()), submit, whole, label);
 	}
 }
 
@@ -106,5 +149,6 @@ static void PathCases() {
 
 int main() {
 	DocumentCases();
+	RebuildCases();
 	PathCases();
 }

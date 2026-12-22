@@ -116,11 +116,9 @@ namespace Funke {
 		// ignoreRootPlacement: only overrides an Apply would write count.
 		static bool HasPrefabInstanceOverrides(Scene& scene, EntityHandle entity, bool ignoreRootPlacement = false);
 
-	private:
-		friend class PrefabTemplateCache;
-		friend class SceneManager;
-        friend struct SceneMaterializationTestAccess;
-		class NewSceneLoadScope {
+		// While it lives, loading into `scene` (empty, never loaded) skips the staged copy that lets a failed load keep the
+		// old content: about a third of the time. The owner throws the scene away when the load or HasRollbackFailure fails.
+		class FUNKE_API NewSceneLoadScope {
 		public:
 			explicit NewSceneLoadScope(Scene& scene);
 			~NewSceneLoadScope();
@@ -132,6 +130,11 @@ namespace Funke {
 			Scene* m_Previous;
 			Scene* m_PreviousRollbackFailure;
 		};
+
+	private:
+		friend class PrefabTemplateCache;
+		friend class SceneManager;
+        friend struct SceneMaterializationTestAccess;
 		template <typename Load>
 		static bool DeserializeNewScene(Scene& scene, Load&& load, std::string_view source);
 		static void TrackPrefabCacheScene(Scene& scene);

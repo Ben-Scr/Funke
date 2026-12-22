@@ -143,6 +143,8 @@ if ($App -eq "Runtime" -and -not $NoSnapshot) {
     $playerSnapshot = Join-Path $playersDir $runId
     & robocopy (Split-Path $exe -Parent) $playerSnapshot /E /XF *.pdb *.locked-* imgui.ini /R:3 /W:1 /NFL /NDL /NJH /NJS /NP | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Could not snapshot the player to $playerSnapshot (robocopy $LASTEXITCODE)" }
+    # robocopy copies the source folder's date; a run starting now would take this snapshot for a leftover.
+    (Get-Item -LiteralPath $playerSnapshot).LastWriteTime = Get-Date
     $exe = Join-Path $playerSnapshot "$exeName.exe"
 }
 

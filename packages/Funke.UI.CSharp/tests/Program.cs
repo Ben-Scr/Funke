@@ -24,10 +24,11 @@ Check(canvas.Preview(320, 200, x: 10, y: 10, input: PreviewInput.Up).Navigation)
 Span<WidgetEvent> events = stackalloc WidgetEvent[8];
 Check(canvas.Poll(events) == 2 && events[1].Type == EventType.Click && events[1].Id == 2);
 Check(canvas.TryGetBounds(3, out var bar) && bar.Y == 48 && bar.Width == 320);
+var patches = canvas.Stats.Patches;
 canvas.Change([new(3, .75f), new(4, 1)]);
 canvas.SetText(2, "閉じる");
 // The progress bar and label patch in place; the toggle slides over its default 0.18 s instead.
-Check(canvas.GetValue(3) == .75f && canvas.GetValue(4) == 1 && canvas.Stats.Patches == 2);
+Check(canvas.GetValue(3) == .75f && canvas.GetValue(4) == 1 && canvas.Stats.Patches == patches + 2);
 canvas.Preview(320, 200, input: PreviewInput.Next);
 canvas.Preview(320, 200, input: PreviewInput.Activate);
 Check(canvas.Poll(events) == 3 && events[2].Type == EventType.Change && events[2].Value == 0);

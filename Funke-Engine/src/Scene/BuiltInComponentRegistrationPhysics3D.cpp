@@ -34,7 +34,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			desc.DisplayName = "Custom Mesh";
 			desc.Type = PropertyType::AssetRef;
 			desc.Metadata.AssetKindFilter = AssetKind::Mesh;
-			desc.Metadata.Tooltip = "A mesh asset (.obj) used instead of the primitive Mesh.";
+			desc.Metadata.Tooltip = "Use a mesh asset (.obj, .fbx, .gltf, .glb) for collision.";
 			desc.Metadata.EnabledIfFn = [](const Entity& e) { return !e.GetComponent<MeshCollider3DComponent>().UseMeshRenderer; };
 			desc.Get = [](const Entity& e) -> PropertyValue {
 				PropertyValue v;

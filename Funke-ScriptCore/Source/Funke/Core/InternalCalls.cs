@@ -323,15 +323,19 @@ internal static unsafe class InternalCalls
         settings.AnimationHalfRateDistance = animation[1];
         settings.AnimationQuarterRateDistance = animation[2];
 
-        // Ambient occlusion, then indirect diffuse light.
-        float* ambientOcclusion = stackalloc float[6];
-        NativeCallbacks.Bindings.RenderSettings_GetAmbientOcclusion(ambientOcclusion, 6);
+        // Ambient occlusion, indirect diffuse light, then screen-space reflections and soft shadows.
+        float* ambientOcclusion = stackalloc float[10];
+        NativeCallbacks.Bindings.RenderSettings_GetAmbientOcclusion(ambientOcclusion, 10);
         settings.AmbientOcclusion = (AmbientOcclusionQualityLevel)(int)ambientOcclusion[0];
         settings.AmbientOcclusionRadius = ambientOcclusion[1];
         settings.AmbientOcclusionIntensity = ambientOcclusion[2];
         settings.IndirectDiffuse = (IndirectDiffuseQualityLevel)(int)ambientOcclusion[3];
         settings.IndirectDiffuseIntensity = ambientOcclusion[4];
         settings.IndirectDiffuseRadius = ambientOcclusion[5];
+        settings.ScreenSpaceReflections = (ScreenSpaceReflectionsQualityLevel)(int)ambientOcclusion[6];
+        settings.SoftShadows = (SoftShadowsQualityLevel)(int)ambientOcclusion[7];
+        settings.HdrSceneColor = ambientOcclusion[8] > 0.5f;
+        settings.VolumetricFog = (VolumetricFogQualityLevel)(int)ambientOcclusion[9];
         return settings;
     }
 
@@ -370,14 +374,18 @@ internal static unsafe class InternalCalls
         var statusCascades = (GraphicsApplyStatus)NativeCallbacks.Bindings.RenderSettings_ApplyShadowCascades(settings.ShadowCascades);
         if (statusCascades != GraphicsApplyStatus.Applied && statusCascades != GraphicsApplyStatus.Unchanged)
             return statusCascades;
-        float* ambientOcclusion = stackalloc float[6];
+        float* ambientOcclusion = stackalloc float[10];
         ambientOcclusion[0] = (float)(int)settings.AmbientOcclusion;
         ambientOcclusion[1] = settings.AmbientOcclusionRadius;
         ambientOcclusion[2] = settings.AmbientOcclusionIntensity;
         ambientOcclusion[3] = (float)(int)settings.IndirectDiffuse;
         ambientOcclusion[4] = settings.IndirectDiffuseIntensity;
         ambientOcclusion[5] = settings.IndirectDiffuseRadius;
-        var statusAo = (GraphicsApplyStatus)NativeCallbacks.Bindings.RenderSettings_ApplyAmbientOcclusion(ambientOcclusion, 6);
+        ambientOcclusion[6] = (float)(int)settings.ScreenSpaceReflections;
+        ambientOcclusion[7] = (float)(int)settings.SoftShadows;
+        ambientOcclusion[8] = settings.HdrSceneColor ? 1f : 0f;
+        ambientOcclusion[9] = (float)(int)settings.VolumetricFog;
+        var statusAo = (GraphicsApplyStatus)NativeCallbacks.Bindings.RenderSettings_ApplyAmbientOcclusion(ambientOcclusion, 10);
         if (statusAo != GraphicsApplyStatus.Applied && statusAo != GraphicsApplyStatus.Unchanged)
             return statusAo;
         return status2D == GraphicsApplyStatus.Applied || status3D == GraphicsApplyStatus.Applied
@@ -2560,6 +2568,8 @@ internal static unsafe class InternalCalls
     internal static void DirectionalLight_SetAmbient(ulong id, Color c) => NativeCallbacks.Bindings.DirectionalLight_SetAmbient(id, c.R, c.G, c.B, c.A);
     internal static bool DirectionalLight_GetCastShadows(ulong id) => NativeCallbacks.Bindings.DirectionalLight_GetCastShadows(id) != 0;
     internal static void DirectionalLight_SetCastShadows(ulong id, bool value) => NativeCallbacks.Bindings.DirectionalLight_SetCastShadows(id, value ? 1 : 0);
+    internal static float DirectionalLight_GetAngularSize(ulong id) => NativeCallbacks.Bindings.DirectionalLight_GetAngularSize(id);
+    internal static void DirectionalLight_SetAngularSize(ulong id, float value) => NativeCallbacks.Bindings.DirectionalLight_SetAngularSize(id, value);
 
     internal static ulong MeshRenderer_GetMaterial(ulong id) => NativeCallbacks.Bindings.MeshRenderer_GetMaterial(id);
     internal static void MeshRenderer_SetMaterial(ulong id, ulong materialGuid) => NativeCallbacks.Bindings.MeshRenderer_SetMaterial(id, materialGuid);

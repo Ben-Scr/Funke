@@ -1385,6 +1385,8 @@ internal unsafe struct NativeBindingsStruct
     public delegate* unmanaged<float*, float*, int> FileDrop_GetHover;
     public delegate* unmanaged<ulong> FileDrop_GetLatestSerial;
     public delegate* unmanaged<ulong, float*, float*, int*, byte*, int, int> FileDrop_Get;
+    public delegate* unmanaged<ulong, float> DirectionalLight_GetAngularSize;
+    public delegate* unmanaged<ulong, float, void> DirectionalLight_SetAngularSize;
 
 }
 

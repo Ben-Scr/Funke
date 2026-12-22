@@ -67,6 +67,40 @@ public enum IndirectDiffuseQualityLevel
 }
 
 /// <summary>
+/// Screen-space reflections of glossy opaque surfaces drawn with the standard 3D shader. Rays march over the scene depth;
+/// where they find nothing on screen, the sky or environment reflection stays.
+/// </summary>
+public enum ScreenSpaceReflectionsQualityLevel
+{
+    Off = 0,
+    /// <summary>24 steps over 30 world units.</summary>
+    Low = 1,
+    /// <summary>48 steps over 80 world units.</summary>
+    High = 2,
+}
+
+/// <summary>Quality of volumetric fog; acts only for cameras with <see cref="Camera3D.VolumetricFog"/>.</summary>
+public enum VolumetricFogQualityLevel
+{
+    Off = 0,
+    Low = 1,
+    High = 2
+}
+
+/// <summary>
+/// Sun shadows whose edges widen with the distance to the caster. Acts only while the main <see cref="DirectionalLight"/> has
+/// an <see cref="DirectionalLight.AngularSize"/> above 0.
+/// </summary>
+public enum SoftShadowsQualityLevel
+{
+    Off = 0,
+    /// <summary>8 blocker and 16 filter samples.</summary>
+    Low = 1,
+    /// <summary>16 blocker and 32 filter samples.</summary>
+    High = 2,
+}
+
+/// <summary>
 /// Texture detail in the scene: Half and Quarter skip the top one or two mip levels of every texture that is not
 /// Point-filtered. Point textures (pixel art) and UI always keep full resolution.
 /// </summary>
@@ -157,6 +191,10 @@ public struct GraphicsSettings
         IndirectDiffuse = IndirectDiffuseQualityLevel.Off;
         IndirectDiffuseIntensity = 1.0f;
         IndirectDiffuseRadius = 5.0f;
+        ScreenSpaceReflections = ScreenSpaceReflectionsQualityLevel.Off;
+        SoftShadows = SoftShadowsQualityLevel.High;
+        HdrSceneColor = false;
+        VolumetricFog = VolumetricFogQualityLevel.High;
         TextureQuality = TextureQualityLevel.Full;
         AnisotropicFiltering = AnisotropicFilteringLevel.X16;
         AntiAliasing = AntiAliasingMode.Off;
@@ -187,6 +225,10 @@ public struct GraphicsSettings
         IndirectDiffuse = IndirectDiffuseQualityLevel.Off;
         IndirectDiffuseIntensity = 1.0f;
         IndirectDiffuseRadius = 5.0f;
+        ScreenSpaceReflections = ScreenSpaceReflectionsQualityLevel.Off;
+        SoftShadows = SoftShadowsQualityLevel.High;
+        HdrSceneColor = false;
+        VolumetricFog = VolumetricFogQualityLevel.High;
         TextureQuality = TextureQualityLevel.Full;
         AnisotropicFiltering = AnisotropicFilteringLevel.X16;
         AntiAliasing = AntiAliasingMode.Off;
@@ -226,6 +268,14 @@ public struct GraphicsSettings
     public float IndirectDiffuseIntensity;
     /// <summary>World units a ray travels to find a lit surface, 0.25 to 50.</summary>
     public float IndirectDiffuseRadius;
+    /// <summary>Screen-space reflections; Off by default.</summary>
+    public ScreenSpaceReflectionsQualityLevel ScreenSpaceReflections;
+    /// <summary>Soft sun shadows for lights with an Angular Size; High by default.</summary>
+    public SoftShadowsQualityLevel SoftShadows;
+    /// <summary>Keep 3D light brighter than white until post-processing, so bloom follows its real strength; off by default.</summary>
+    public bool HdrSceneColor;
+    /// <summary>Quality of volumetric fog for cameras that have it; High by default.</summary>
+    public VolumetricFogQualityLevel VolumetricFog;
 
     // Textures and anti-aliasing (2D and 3D)
     public TextureQualityLevel TextureQuality;
@@ -378,6 +428,37 @@ public static class RenderSettings
     {
         get => Get().IndirectDiffuseRadius;
         set { var settings = Get(); settings.IndirectDiffuseRadius = value; Apply(settings); }
+    }
+
+    /// <summary>Screen-space reflections of glossy opaque surfaces with the standard 3D shader.</summary>
+    public static ScreenSpaceReflectionsQualityLevel ScreenSpaceReflections
+    {
+        get => Get().ScreenSpaceReflections;
+        set { var settings = Get(); settings.ScreenSpaceReflections = value; Apply(settings); }
+    }
+
+    /// <summary>
+    /// Keeps 3D light that is brighter than white until post-processing: bloom, screen-space reflections and indirect light
+    /// then follow the real strength of a light instead of its clipped display color.
+    /// </summary>
+    public static bool HdrSceneColor
+    {
+        get => Get().HdrSceneColor;
+        set { var settings = Get(); settings.HdrSceneColor = value; Apply(settings); }
+    }
+
+    /// <summary>Quality of the fog of cameras with <see cref="Camera3D.VolumetricFog"/>; Off hides it.</summary>
+    public static VolumetricFogQualityLevel VolumetricFog
+    {
+        get => Get().VolumetricFog;
+        set { var settings = Get(); settings.VolumetricFog = value; Apply(settings); }
+    }
+
+    /// <summary>Quality of sun shadows that soften with distance; see <see cref="DirectionalLight.AngularSize"/>.</summary>
+    public static SoftShadowsQualityLevel SoftShadows
+    {
+        get => Get().SoftShadows;
+        set { var settings = Get(); settings.SoftShadows = value; Apply(settings); }
     }
 
     public static float RenderScale

@@ -122,6 +122,21 @@ internal static partial class ScriptInstanceManager
         string fieldName = Marshal.PtrToStringUTF8((IntPtr)fieldNamePtr) ?? "";
         string valueStr = Marshal.PtrToStringUTF8((IntPtr)valuePtr) ?? "";
 
+        // Reading a reference can load another Data Asset, which edits its own fields on this thread.
+        object? outerInstance = s_EditInstance;
+        string? outerField = s_EditField;
+        s_EditInstance = instance;
+        s_EditField = fieldName;
+        try { ApplyFieldEdit(instance, fieldName, valueStr); }
+        finally
+        {
+            s_EditInstance = outerInstance;
+            s_EditField = outerField;
+        }
+    }
+
+    private static void ApplyFieldEdit(object instance, string fieldName, string valueStr)
+    {
         const BindingFlags k_Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
         Type type = instance.GetType();
 
@@ -388,7 +403,7 @@ internal static partial class ScriptInstanceManager
         }
         catch (Exception ex) when (ex is System.Text.Json.JsonException or FormatException or InvalidOperationException or KeyNotFoundException or ArgumentException or OverflowException)
         {
-            Log.Warn($"Collection edit rejected for {t}: {ex.Message}");
+            ReportParseFailure(ex.Message, $"Collection edit rejected for {t}: {ex.Message}");
             return false;
         }
     }
@@ -871,7 +886,7 @@ internal static partial class ScriptInstanceManager
         }
         catch (Exception ex) when (ex is FormatException || ex is OverflowException || ex is ArgumentException)
         {
-            Log.Warn($"Failed to parse script field value '{s}' as {t.Name}: {ex.Message}");
+            ReportParseFailure(ex.Message, $"Failed to parse script field value '{s}' as {t.Name}: {ex.Message}");
         }
         return null;
     }

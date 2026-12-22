@@ -1,7 +1,7 @@
 {
   "version": 1,
   "dynamic": false,
-  "managedSize": 40,
+  "managedSize": 44,
   "fields": [
     {
       "path": "Color.R",
@@ -62,6 +62,12 @@
       "type": "bool",
       "offset": 36,
       "size": 1
+    },
+    {
+      "path": "AngularSize",
+      "type": "f32",
+      "offset": 40,
+      "size": 4
     }
   ]
 }

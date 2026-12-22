@@ -345,6 +345,20 @@ public class PaintedIcon : EntityScript
 }
 ```
 
+For a texture rebuilt every frame (a simulation field, a procedural image), write bytes directly instead of
+`SetPixels`: `GetPixelData()` is a writable `Span<byte>` over the CPU pixels (RGBA8, row-major, (0,0) top-left,
+4 bytes per pixel). Rewrite what changed, then call `Apply()`.
+
+```csharp
+var data = field.GetPixelData();
+for (int k = 0; k < cells.Length; k++)
+{
+    data[k * 4 + 0] = (byte)(cells[k] * 255f);   // R
+    data[k * 4 + 3] = 255;                       // A
+}
+field.Apply();
+```
+
 Creation and disposal run on the engine thread. Automatic lifetime follows the caller: Play resources are reclaimed after Play teardown, editor/global script resources at assembly-generation unload. Jobs are drained before their owners are torn down. `RuntimeTextureLifetime.ScriptGeneration` explicitly survives Play stop; `Manual` also survives assembly reload and requires explicit disposal. `SetLifetime(...)` transfers the shared resource, including every UUID wrapper, to that lifetime. Native engine previews are outside this script-owned registry. Cleanup clears CPU buffers and uses the normal native/deferred GPU destruction path; driver memory need not fall immediately.
 
 ## Font source cache

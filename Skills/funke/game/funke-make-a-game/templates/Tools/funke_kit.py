@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import time
 from pathlib import Path
@@ -54,11 +55,16 @@ def write_bytes(path: Path, data: bytes) -> bool:
 
 
 def write_json(path: Path, obj) -> bool:
-    return write_bytes(path, (json.dumps(obj, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+    try:
+        data = json.dumps(obj, indent=2, ensure_ascii=False, allow_nan=False, default=plain)
+    except ValueError as error:
+        raise ValueError(f"{path.name}: {error}") from None
+    return write_bytes(path, (data + "\n").encode("utf-8"))
 
 
 KINDS = {".scene": "Scene", ".prefab": "Prefab", ".dataasset": "DataAsset", ".png": "Texture", ".wav": "Audio",
-         ".mp3": "Audio", ".ttf": "Font", ".otf": "Font", ".material": "Material", ".obj": "Mesh",
+         ".mp3": "Audio", ".ogg": "Audio", ".flac": "Audio", ".ttf": "Font", ".otf": "Font", ".jpg": "Texture",
+         ".hdr": "Texture", ".wgsl": "Shader", ".material": "Material", ".obj": "Mesh", ".glb": "Mesh", ".gltf": "Mesh",
          ".anim": "AnimationClip", ".animctrl": "AnimatorController"}
 
 
@@ -78,11 +84,20 @@ def meta(asset: Path, guid: str) -> str:
 
 # ----------------------------------------------------------------------------- values
 
+def plain(v):
+    """numpy scalars and arrays -> Python numbers and lists. np.float64 is a float whose repr() is "np.float64(1.5)",
+    which the engine cannot read."""
+    return v.tolist() if type(v).__module__.split(".")[0] == "numpy" else v
+
+
 def enc(v) -> str:
     """Engine string encoding: bool true/false, invariant numbers, tuples as "x,y", lists newline-prefixed."""
+    v = plain(v)
     if isinstance(v, bool):
         return "true" if v else "false"
     if isinstance(v, float):
+        if not math.isfinite(v):
+            raise ValueError(f"{v} is not a usable field value")
         return repr(v) if v != int(v) else str(int(v))
     if isinstance(v, int):
         return str(v)
@@ -115,6 +130,7 @@ def f_prefab(guid): return ("entity", f"prefab:{guid}")
 def f_comp(uuid, name): return (f"component:{name}", f"{uuid}:{name}")
 def f_texture(guid): return ("texture", str(guid))
 def f_audio(guid): return ("audio", str(guid))
+def f_material(guid): return ("material", str(guid))
 def f_scene(guid): return ("scene", str(guid))
 def f_data(type_name, guid): return (f"dataasset:{type_name}", str(guid))
 def f_list(values): return ("list", enc_list([v[1] if isinstance(v, tuple) else v for v in values]))
@@ -243,26 +259,10 @@ class _EntityList:
         self.by_uuid[u] = e
         return u
 
-    def script(self, uuid: str, cls: str, **fields) -> None:
-        """Attach a C# script and its fields (values from the f_* helpers or plain numbers/bools/strings)."""
-        e = self.by_uuid[str(uuid)]
-        e.setdefault("Scripts", []).append({"className": cls, "type": "Managed"})
-        rows = []
-        for name, v in fields.items():
-            if not isinstance(v, tuple):
-                v = f_bool(v) if isinstance(v, bool) else f_float(v) if isinstance(v, float) else \
-                    f_int(v) if isinstance(v, int) else f_str(v)
-            rows.append({"name": name, "type": v[0], "value": v[1], **(v[2] if len(v) > 2 else {})})
-        e.setdefault("ScriptFields", {})[cls] = rows
-
-
-class Scene(_EntityList):
-    def __init__(self, name: str, folder: str = "Scenes", systems: list | None = None):
-        super().__init__(f"scene:{name}", local_ids=False)
-        self.name, self.folder, self.systems = name, folder, systems or []
-
     def instance(self, prefab_guid: str, name: str | None = None, parent: str | None = None,
                  overrides: dict | None = None, entity_overrides: dict | None = None) -> str:
+        """Place a prefab in this scene, or nest it in this prefab (never in itself). Overrides:
+        {"Transform3D.posY": 1.5}; entity_overrides: {"<child uuid inside the prefab>": {...}}."""
         u = self._uuid(name or f"prefab:{prefab_guid}")
         e = {"Origin": "Prefab", "PrefabGUID": str(prefab_guid), "uuid": u}
         if name:
@@ -276,6 +276,25 @@ class Scene(_EntityList):
         self.entities.append(e)
         self.by_uuid[u] = e
         return u
+
+    def script(self, uuid: str, cls: str, **fields) -> None:
+        """Attach a C# script and its fields (values from the f_* helpers or plain numbers/bools/strings)."""
+        e = self.by_uuid[str(uuid)]
+        e.setdefault("Scripts", []).append({"className": cls, "type": "Managed"})
+        rows = []
+        for name, v in fields.items():
+            v = plain(v)
+            if not isinstance(v, tuple):
+                v = f_bool(v) if isinstance(v, bool) else f_float(v) if isinstance(v, float) else \
+                    f_int(v) if isinstance(v, int) else f_str(v)
+            rows.append({"name": name, "type": v[0], "value": v[1], **(v[2] if len(v) > 2 else {})})
+        e.setdefault("ScriptFields", {})[cls] = rows
+
+
+class Scene(_EntityList):
+    def __init__(self, name: str, folder: str = "Scenes", systems: list | None = None):
+        super().__init__(f"scene:{name}", local_ids=False)
+        self.name, self.folder, self.systems = name, folder, systems or []
 
     @property
     def guid(self) -> str:
@@ -317,4 +336,21 @@ def data_asset(path: str, type_name: str, overwrite: bool = False, **fields) -> 
     vals = {k: (v[1] if isinstance(v, tuple) and len(v) == 2 and isinstance(v[0], str) else enc(v))
             for k, v in fields.items()}
     write_json(p, {"version": 1, "type": type_name, "fields": vals})
+    return g
+
+
+def material(path: str, shader: str | None = None, overwrite: bool = False, settings: dict | None = None,
+             **values) -> str:
+    """Assets/Materials/<path>.material. Without a shader the values are the standard PBR fields:
+        material("Road", baseColor="#202028", metallic=0.0, roughness=0.4, baseColorTexture=gid("texture", "Road"))
+    With a shader GUID they are its properties; settings holds other top-level fields:
+        material("Water", shader=gid("shader", "Water"), speed=1.5, scale=(4, 2), deep="#052E66")
+    "#RRGGBB[AA]" is a colour, a tuple a vector. overwrite=False never touches an existing file."""
+    p = ASSETS / "Materials" / f"{path}.material"
+    g = meta(p, gid("material", path))
+    if p.exists() and not overwrite:
+        return g
+    vals = {k: rgba(v) if isinstance(v, str) and v.startswith("#") else v for k, v in values.items()}
+    body = {"shader": str(shader), "properties": vals} if shader else {"lit": True, **vals}
+    write_json(p, {"type": "Material", "version": 1, **body, **(settings or {})})
     return g

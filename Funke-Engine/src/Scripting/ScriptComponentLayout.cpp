@@ -19,6 +19,8 @@
 #include "Components/Graphics/SkinnedMeshRendererComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Components/Graphics/PlanarReflectionComponent.hpp"
+#include "Components/Graphics/ReflectionProbeComponent.hpp"
+#include "Components/Graphics/LightProbeVolumeComponent.hpp"
 #endif
 #if FUNKE_WITH_PHYSICS3D
 #include "Components/Physics3D/CharacterController3DComponent.hpp"
@@ -118,6 +120,15 @@ namespace Funke {
 			Add(fields, value, value.EnvironmentIntensity, "EnvironmentIntensity");
 			Add(fields, value, value.EnvironmentRotation, "EnvironmentRotation");
 			Add(fields, value, value.EnvironmentRefreshInterval, "EnvironmentRefreshInterval");
+			Add(fields, value, value.VolumetricFog, "VolumetricFog");
+			Add(fields, value, value.VolumetricFogColor, "VolumetricFogColor");
+			Add(fields, value, value.VolumetricDensity, "VolumetricDensity");
+			Add(fields, value, value.VolumetricHeight, "VolumetricHeight");
+			Add(fields, value, value.VolumetricHeightFalloff, "VolumetricHeightFalloff");
+			Add(fields, value, value.VolumetricAnisotropy, "VolumetricAnisotropy");
+			Add(fields, value, value.VolumetricLightIntensity, "VolumetricLightIntensity");
+			Add(fields, value, value.VolumetricAmbient, "VolumetricAmbient");
+			Add(fields, value, value.VolumetricDistance, "VolumetricDistance");
 			return;
 		}
 		if (info.typeId == typeid(DirectionalLightComponent)) {
@@ -127,6 +138,7 @@ namespace Funke {
 			Add(fields, value, value.Intensity, "Intensity");
 			Add(fields, value, value.Ambient, "Ambient");
 			Add(fields, value, value.CastShadows, "CastShadows");
+			Add(fields, value, value.AngularSize, "AngularSize");
 			return;
 		}
 		if (info.typeId == typeid(PointLightComponent)) {
@@ -151,6 +163,35 @@ namespace Funke {
 			Add(fields, value, value.CastShadows, "CastShadows");
 			Add(fields, value, value.ShadowBias, "ShadowBias");
 			Add(fields, value, value.ShadowNearPlane, "ShadowNearPlane");
+			return;
+		}
+		if (info.typeId == typeid(ReflectionProbeComponent)) {
+			const ReflectionProbeComponent value;
+			size = sizeof(value);
+			Add(fields, value, value.BoxSize, "BoxSize");
+			Add(fields, value, value.BoxOffset, "BoxOffset");
+			Add(fields, value, value.BlendDistance, "BlendDistance");
+			Add(fields, value, value.Intensity, "Intensity");
+			Add(fields, value, value.Priority, "Priority");
+			Add(fields, value, value.RefreshInterval, "RefreshInterval");
+			Add(fields, value, value.BoxProjection, "BoxProjection");
+			Add(fields, value, value.LayerMask, "LayerMask");
+			Add(fields, value, value.CaptureRequest, "CaptureRequest");
+			return;
+		}
+		if (info.typeId == typeid(LightProbeVolumeComponent)) {
+			const LightProbeVolumeComponent value;
+			size = sizeof(value);
+			Add(fields, value, value.BoxSize, "BoxSize");
+			Add(fields, value, value.ProbeSpacing, "ProbeSpacing");
+			Add(fields, value, value.BlendDistance, "BlendDistance");
+			Add(fields, value, value.Intensity, "Intensity");
+			Add(fields, value, value.CaptureDistance, "CaptureDistance");
+			Add(fields, value, value.RefreshInterval, "RefreshInterval");
+			Add(fields, value, value.ProbesPerFrame, "ProbesPerFrame");
+			Add(fields, value, value.Priority, "Priority");
+			Add(fields, value, value.LayerMask, "LayerMask");
+			Add(fields, value, value.CaptureRequest, "CaptureRequest");
 			return;
 		}
 		if (info.typeId == typeid(PlanarReflectionComponent)) {

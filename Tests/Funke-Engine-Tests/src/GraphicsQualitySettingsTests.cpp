@@ -20,6 +20,7 @@
 #include <chrono>
 #include <filesystem>
 #include <string>
+#include <type_traits>
 
 using namespace Funke;
 
@@ -210,6 +211,36 @@ TEST_CASE("Framebuffer cache retains alternating viewport sizes and evicts the l
 	CHECK(cache.Acquire(editor)->Allocations == 2);
 }
 
+TEST_CASE("The default framebuffer cache keeps an editor's window, Editor View and Game View sizes") {
+	FramebufferCache<4, CachedFramebufferProbe> cache;
+	static_assert(std::is_same_v<FramebufferCache<>, FramebufferCache<4, Framebuffer>>);
+	const FramebufferDescription sizes[] = { { 1920, 1080 }, { 1234, 789 }, { 960, 540 } };
+	CachedFramebufferProbe* targets[3] = {};
+	for (int frame = 0; frame < 20; ++frame)
+		for (int i = 0; i < 3; ++i) {
+			auto* target = cache.Acquire(sizes[i]);
+			REQUIRE(target);
+			if (frame == 0) targets[i] = target;
+			CHECK(target == targets[i]);
+			CHECK(target->Allocations == 1);
+		}
+}
+
+TEST_CASE("Framebuffer cache releases sizes that are no longer used") {
+	FramebufferCache<4, CachedFramebufferProbe> cache;
+	auto* dragged = cache.Acquire({ 801, 600 });
+	auto* current = cache.Acquire({ 802, 600 });
+	REQUIRE(dragged);
+	REQUIRE(current);
+	for (uint64_t i = 0; i + 1 < decltype(cache)::k_IdleAcquisitions; ++i) cache.Acquire({ 802, 600 });
+	CHECK(dragged->IsValid());
+	cache.Acquire({ 802, 600 });
+	CHECK_FALSE(dragged->IsValid());
+	CHECK(current->IsValid());
+	CHECK(current->Allocations == 1);
+	CHECK(cache.Acquire({ 801, 600 })->IsValid());
+}
+
 TEST_CASE("Framebuffer cache distinguishes attachment layouts and recovers after allocation failure") {
 	FramebufferCache<2, CachedFramebufferProbe> cache;
 	const FramebufferDescription color{ 640, 360 };
@@ -335,6 +366,8 @@ TEST_CASE("FunkeProject round-trips texture quality and anti-aliasing by name") 
 	project.Graphics.AnisotropicFiltering = AnisotropicFilteringLevel::X4;
 	project.Graphics.AntiAliasing = AntiAliasingMode::FXAA;
 	project.Graphics.AntiAliasingQuality = AntiAliasingQualityLevel::Medium;
+	project.Graphics.HdrSceneColor = true;
+	project.Graphics.VolumetricFog = VolumetricFogQualityLevel::Low;
 	REQUIRE(project.Save());
 
 	Json::Value saved;
@@ -356,6 +389,8 @@ TEST_CASE("FunkeProject round-trips texture quality and anti-aliasing by name") 
 	CHECK(loaded.Graphics.AnisotropicFiltering == AnisotropicFilteringLevel::X4);
 	CHECK(loaded.Graphics.AntiAliasing == AntiAliasingMode::FXAA);
 	CHECK(loaded.Graphics.AntiAliasingQuality == AntiAliasingQualityLevel::Medium);
+	CHECK(loaded.Graphics.HdrSceneColor);
+	CHECK(loaded.Graphics.VolumetricFog == VolumetricFogQualityLevel::Low);
 
 	SUBCASE("MSAA4x is stored and loaded by name") {
 		project.Graphics.AntiAliasing = AntiAliasingMode::MSAA4x;

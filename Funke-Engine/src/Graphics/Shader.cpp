@@ -4,6 +4,7 @@
 #include "Graphics/Shaders/Sprites.hpp"
 #include "Graphics/Shaders/PostProcessing.hpp"
 #if FUNKE_WITH_3D
+#include "Graphics/Shaders/LightProbeVolume.hpp"
 #include "Graphics/Shaders/Mesh.hpp"
 #include "Graphics/Shaders/Environment.hpp"
 #endif
@@ -33,12 +34,12 @@ namespace Funke {
 			const char*      WGSL;
 		};
 
-		constexpr BuiltIn k_BuiltIns[] = {
+		const BuiltIn k_BuiltIns[] = {
 			{ "sprite",              k_SpriteWGSL              },
 			{ "text",                k_TextWGSL                },
 			{ "gizmo",               k_GizmoWGSL               },
 #if FUNKE_WITH_3D
-			{ "mesh",                k_MeshWGSL                },
+			{ "mesh",                MeshWGSL().c_str()        },
 			{ "grid3d",              k_Grid3DWGSL              },
 			{ "sky",                 k_SkyWGSL                 },
 			{ "shadow3d",            k_Shadow3DWGSL            },

@@ -114,7 +114,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 		info.serializedName = "SkinnedMeshRenderer";
 		info.properties = {
 			MakeAssetRef("Model", "Model", AssetKind::Mesh,
-				"An animated model (.gltf/.glb with a skin or node animation). A model without one draws static.",
+				"An animated model (.fbx, .gltf, .glb) with a skin or node animation. Other meshes draw in their rest pose.",
 				&SMR::Model, &MeshLibrary::Invalidate),
 			MakeAssetRef("Material", "Material", AssetKind::Material,
 				"A whole-model override. None uses slot overrides/imported materials.", &SMR::Material, &MaterialLibrary::Invalidate),

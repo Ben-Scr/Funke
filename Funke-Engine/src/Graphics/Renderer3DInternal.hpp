@@ -165,7 +165,7 @@ namespace Funke {
 			const CustomShaderProgram* Program = nullptr;
 			wgpu::RenderPipeline Pipeline;
 			wgpu::BindGroup Group;
-			// Set when the shader has fn vertex: the shadow pass then draws through its vs_shadow.
+			// Set when the shader has fn vertex or discards: the shadow pass then draws through its own entry points.
 			wgpu::RenderPipeline ShadowPipeline;
 		};
 
@@ -202,9 +202,21 @@ namespace Funke {
 		wgpu::PipelineLayout CreatePipelineLayout(wgpu::Device device, const wgpu::BindGroupLayout* layouts, size_t count, const char* label);
 		wgpu::Sampler CreateRepeatSampler(wgpu::Device device, wgpu::FilterMode filter, const char* label,
 			const TextureSamplingQuality& sampling = {});
-		SceneLighting CollectLights(const entt::registry& registry, const glm::vec3& cameraPosition,
+		SceneLighting CollectLights(std::span<Scene* const> scenes, const glm::vec3& cameraPosition,
 			const FrustumPlanes& cameraFrustum, int maxLights, const glm::vec3& origin);
 	}
+
+	// The probes one RenderMeshes call captures, and the grid they belong to.
+	struct Renderer3D::LightProbeCapture {
+		std::vector<glm::dvec3> Positions;  // world
+		std::vector<uint32_t> Slots;        // in LightVolumeBuffer
+		glm::dmat3 Axes{ 1.0 };             // the faces look along the box
+		glm::vec3 Cell{ 1.0f };             // probe spacing per axis
+		float Reach = 0.0f;                 // half size of the captured box
+		float FarPlane = 50.0f;
+		float Blend = 1.0f;                 // share of the new capture
+		bool Drawn = false;
+	};
 
 	struct Renderer3D::GpuState {
 		struct MeshBuffers {
@@ -388,6 +400,29 @@ namespace Funke {
 		// `@sceneInputs` surfaces: drawn last, far to near, in a pass of their own that reads a copy of the scene
 		// colour and the scene depth through group 2 (Renderer3DSceneInputs.cpp).
 		std::vector<BundleDraw> SceneInputDraws;
+		// One of them writes depth (`@depthWrite true`): the pass then samples a copy, as an attachment being written cannot be read.
+		bool SceneInputWritesDepth = false;
+		// Two each: an Editor View beside a Game View would otherwise resize a single copy twice per frame.
+		struct SceneCopy {
+			wgpu::Texture Texture;
+			wgpu::TextureView View;
+			uint64_t LastUse = 0;
+
+			bool Matches(uint32_t width, uint32_t height, wgpu::TextureFormat format, uint32_t samples) const {
+				return View && Texture.GetWidth() == width && Texture.GetHeight() == height && Texture.GetFormat() == format
+					&& Texture.GetSampleCount() == samples;
+			}
+		};
+		std::array<SceneCopy, 2> SceneDepthCopies;
+		uint64_t SceneCopyUses = 0;
+		// The matching copy, or the least recently used one for the caller to recreate.
+		SceneCopy& PickSceneCopy(std::array<SceneCopy, 2>& copies, uint32_t width, uint32_t height, wgpu::TextureFormat format,
+			uint32_t samples) {
+			SceneCopy* pick = copies[0].LastUse <= copies[1].LastUse ? &copies[0] : &copies[1];
+			for (SceneCopy& copy : copies) if (copy.Matches(width, height, format, samples)) pick = &copy;
+			pick->LastUse = ++SceneCopyUses;
+			return *pick;
+		}
 		wgpu::BindGroupLayout SceneInputLayout;
 		std::unordered_map<uint32_t, wgpu::PipelineLayout> SceneInputPipelineLayouts;
 		wgpu::Buffer SceneInputUniformBuffer;
@@ -400,10 +435,7 @@ namespace Funke {
 		wgpu::TextureView SceneInputDummyDepthMsView;
 		// Outline and pick passes bind this: they run the same fragment code without a captured scene.
 		wgpu::BindGroup SceneInputDummyGroup;
-		wgpu::Texture SceneColorCopy;
-		wgpu::TextureView SceneColorCopyView;
-		uint32_t SceneColorCopyWidth = 0, SceneColorCopyHeight = 0;
-		wgpu::TextureFormat SceneColorCopyFormat = wgpu::TextureFormat::Undefined;
+		std::array<SceneCopy, 2> SceneColorCopies;
 		wgpu::BindGroup SceneInputGroup;
 		WGPUTextureView SceneInputGroupColor = nullptr;
 		WGPUTextureView SceneInputGroupDepth = nullptr;
@@ -445,9 +477,9 @@ namespace Funke {
 		wgpu::PipelineLayout AoSolidPipelineLayout, AoCutoutPipelineLayout, AoTracePipelineLayout, AoBlurPipelineLayout;
 		wgpu::Buffer AoViewBuffer, AoTraceBuffer;
 		wgpu::BindGroup AoViewGroup;
-		// Keyed by cutout | cull mode << 1.
+		// Keyed by cutout | cull mode << 1 | probe faces << 8.
 		std::unordered_map<uint32_t, wgpu::RenderPipeline> AoPrepassPipelines;
-		// Custom Mesh3D shaders by program id (their vs_ao/fs_ao); failed creations stay cached as null.
+		// Custom Mesh3D shaders by program id (their vs_ao/fs_ao; bit 63: probe faces); failed creations stay cached as null.
 		std::unordered_map<uint64_t, wgpu::RenderPipeline> AoCustomPipelines;
 		wgpu::RenderPipeline AoTracePipeline, AoBlurPipeline;
 		wgpu::Texture AoDummy;
@@ -461,6 +493,18 @@ namespace Funke {
 			Renderer3DDetail::FrameUniforms& frame);
 		// After skinning; frameGroup is the view's group 0, which custom shaders' vs_ao reads. Returns the draw calls issued.
 		uint32_t EncodeAmbientOcclusion(wgpu::Device device, wgpu::CommandEncoder& encoder, const wgpu::BindGroup& frameGroup);
+		// Consecutive opaque DrawItems one instanced draw covers; the hidden ones are left out.
+		struct OpaqueBatch {
+			const MeshBuffers* Buffers;
+			uint32_t Slot, Custom;
+			Renderer3DDetail::MeshPass Pass;
+			uint32_t First, Count;
+		};
+		std::vector<OpaqueBatch> CollectOpaqueBatches(size_t opaqueEnd) const;
+		// The view-depth/normal draws of batches; viewGroup holds the matrices of standard materials. probeFaces keeps back
+		// faces of single-sided materials and writes their depth negative.
+		void CollectPrepassDraws(wgpu::Device device, const std::vector<OpaqueBatch>& batches, const wgpu::BindGroup& frameGroup,
+			const wgpu::BindGroup& viewGroup, bool probeFaces, std::vector<BundleDraw>& out);
 
 		// Screen-space indirect diffuse light (Renderer3DIndirect.cpp): rays over the AO prepass pick up the previous
 		// frame's lit colour, reprojected from a half-resolution history of it; a 4x4 and a wide bilateral blur give the
@@ -599,7 +643,9 @@ namespace Funke {
 			std::chrono::steady_clock::time_point CapturedAt{};
 			bool Captured = false;
 		};
-		std::array<EnvironmentProbe, 2> EnvironmentProbes;
+		// Created on first use. Captured skies stay in the first two, because a changing sky would fill every slot.
+		static constexpr size_t k_SkyProbes = 2;
+		std::array<EnvironmentProbe, 6> EnvironmentProbes;
 		uint64_t EnvironmentUseCounter = 0;
 		wgpu::BindGroupLayout EnvironmentPanoramaLayout, EnvironmentDownsampleLayout, EnvironmentConvolveLayout;
 		wgpu::ComputePipeline EnvironmentPanoramaPipeline, EnvironmentDownsamplePipeline, EnvironmentSpecularPipeline,
@@ -623,11 +669,104 @@ namespace Funke {
 		bool EnvironmentFiltersReady = false;
 		// Dummies, sampler and uniform buffer (the frame layout needs them); filter pipelines when the device has them.
 		bool InitializeEnvironment(wgpu::Device device);
-		void PrepareEnvironment(const Camera3DEnvironment& environment, const Scene* lightScene, const RenderViewOptions& options);
+		void PrepareEnvironment(const Camera3DEnvironment& environment, std::span<Scene* const> lightScenes, const RenderViewOptions& options);
 		bool CreateEnvironmentProbe(wgpu::Device device, EnvironmentProbe& probe);
 		bool CaptureEnvironmentSky(wgpu::Device device, wgpu::CommandEncoder& encoder, EnvironmentProbe& probe,
 			const Camera3DEnvironment& environment, const RenderViewOptions& options);
 		bool FilterEnvironment(wgpu::Device device, wgpu::CommandEncoder& encoder, EnvironmentProbe& probe, uint64_t panoramaGuid);
+
+		// Local reflection probes (Renderer3DReflectionProbes.cpp): each captured ReflectionProbeComponent owns one cube of
+		// an array bound at group 0 binding 12, prefiltered like the environment. Shared by all views of its scene.
+		struct ReflectionProbeEntry {
+			const Scene* Owner = nullptr;
+			uint64_t SceneId = 0;
+			EntityHandle Entity = entt::null;
+			glm::dvec3 Position{ 0.0 };      // of the finished or running capture
+			glm::dvec3 LastPosition{ 0.0 };  // seen last; a new place counts once the probe rests there
+			uint32_t Request = 0;
+			uint64_t LayerMask = 0;
+			uint64_t TextureRevision = 0;    // assets that finish loading soon after the first capture repeat it
+			size_t MeshCount = 0;
+			int LastFrame = 0;
+			int NextFace = 0;                // 1..5 while a sliced capture runs
+			bool Captured = false;
+			bool Used = false;
+			std::chrono::steady_clock::time_point FirstSeen{}, CapturedAt{};
+		};
+		std::array<ReflectionProbeEntry, Renderer3DDetail::k_MaxReflectionProbes> ReflectionProbes;
+		uint32_t ReflectionProbeCapacity = 0;
+		wgpu::Texture ReflectionProbeCubes, ReflectionProbeSource, ReflectionProbeDummy;
+		wgpu::TextureView ReflectionProbeView, ReflectionProbeDummyView, ReflectionProbeSourceCube;
+		wgpu::TextureView FrameBindGroupProbeView;
+		std::array<wgpu::TextureView, 6> ReflectionProbeSourceFaces;
+		std::vector<wgpu::BindGroup> ReflectionProbeDownsampleGroups;
+		std::vector<wgpu::Buffer> ReflectionProbeFilterBuffers;
+		wgpu::ComputePipeline ReflectionProbeFacePipeline;
+		FramebufferCache<1> ReflectionProbeTargets;
+		int ReflectionProbeStepFrame = -1;
+		int ReflectionProbeBusy = -1;        // entry whose faces ReflectionProbeSource holds
+		bool ProbeCaptureActive = false;
+		bool InitializeReflectionProbes(wgpu::Device device);
+		bool EnsureReflectionProbeCubes(wgpu::Device device, uint32_t count);
+		bool EnsureReflectionProbeSource(wgpu::Device device);
+		void ReleaseReflectionProbeSource();
+		bool FilterReflectionProbe(wgpu::Device device, uint32_t index);
+
+		// Light probe volumes (Renderer3DLightProbeVolumes.cpp): each LightProbeVolumeComponent in use owns a range of the
+		// probes in LightVolumeBuffer. Shared by all views of its scene.
+		struct LightVolumeEntry {
+			const Scene* Owner = nullptr;
+			uint64_t SceneId = 0;
+			EntityHandle Entity = entt::null;
+			glm::dvec3 Center{ 0.0 }, LastCenter{ 0.0 };  // of the capture; seen last
+			glm::dmat3 Axes{ 1.0 }, LastAxes{ 1.0 };
+			glm::vec3 HalfSize{ 0.0f };
+			glm::ivec3 Counts{ 0 };
+			uint32_t FirstProbe = 0, ProbeCount = 0;
+			uint32_t NextProbe = 0;          // the running round continues here
+			int RoundsLeft = 0;              // light bounces once more per round
+			bool Settled = false;            // a full round finished since the grid was placed
+			uint32_t Request = 0;
+			uint64_t LayerMask = 0;
+			uint64_t TextureRevision = 0;
+			size_t MeshCount = 0;
+			int LastFrame = 0;
+			bool Used = false;
+			std::chrono::steady_clock::time_point FirstSeen{}, RoundStarted{};
+		};
+		// One of this view's volumes, lowest priority first; RenderMeshes makes it relative to its render origin.
+		struct LightVolumeView {
+			glm::dvec3 Center{ 0.0 };
+			glm::dmat3 Axes{ 1.0 };
+			Renderer3DDetail::GpuLightVolume Data;
+		};
+		struct RecordedPass {
+			wgpu::RenderBundle Bundle;
+			WGPUBuffer Instances = nullptr;
+			std::vector<BundleDraw> Signature;
+		};
+		std::array<LightVolumeEntry, Renderer3DDetail::k_MaxLightVolumes> LightVolumes;
+		std::vector<LightVolumeView> LightVolumeViews;
+		wgpu::Buffer LightVolumeBuffer, LightProbeFaceBuffer, LightProbeViewBuffer, LightProbeParamsBuffer;
+		wgpu::BindGroup LightProbeViewGroup, LightProbeGroup;
+		wgpu::BindGroupLayout LightProbeLayout;
+		wgpu::ComputePipeline LightProbePipeline;
+		WGPUTextureView LightProbeGroupEnvironment = nullptr;
+		wgpu::Texture LightProbeColor, LightProbeDistance, LightProbeNormal, LightProbeDepth;
+		wgpu::TextureView LightProbeColorArray, LightProbeDistanceArray, LightProbeNormalView, LightProbeDepthView;
+		std::vector<wgpu::TextureView> LightProbeColorFaces, LightProbeDistanceFaces;
+		RecordedPass LightProbeColorPass, LightProbeDistancePass;
+		FramebufferCache<1> LightVolumeTargets;
+		int LightVolumeStepFrame = -1;
+		bool LightVolumesAttempted = false, LightVolumesTruncated = false, LightProbesActive = false;
+		bool InitializeLightVolumes(wgpu::Device device);
+		bool EnsureLightProbeCapture(wgpu::Device device);
+		void ReleaseLightProbeCapture();
+		void WriteLightVolumes(const wgpu::Queue& queue, const glm::vec3& origin);
+		// Draws the opaque DrawItems into both face arrays, once per face of every probe. Returns the draw calls.
+		uint32_t EncodeLightProbeFaces(wgpu::Device device, wgpu::CommandEncoder& encoder, const Renderer3DDetail::FrameUniforms& frame,
+			const wgpu::BindGroup& frameGroup, const wgpu::TextureView& depth, size_t opaqueEnd, LightProbeCapture& capture);
+		bool FilterLightProbes(wgpu::Device device, const LightProbeCapture& capture, const Camera3DEnvironment& environment);
 
 		struct CustomMeshEntry {
 			MeshBuffers Buffers;
@@ -692,6 +831,7 @@ namespace Funke {
 			SkeletalPoseRequest Pose;
 		};
 		struct SkinnedCandidate {
+			Scene* Owner;
 			EntityHandle Entity;
 			const SkinnedMeshRendererComponent* Renderer;
 			const MeshAsset* Asset;
@@ -746,6 +886,11 @@ namespace Funke {
 		// The same per point/spot shadow tile.
 		std::array<wgpu::BindGroup, Renderer3DDetail::k_LocalShadowTiles> LocalCustomShadowFrameGroups;
 		std::array<wgpu::Buffer, Renderer3DDetail::k_LocalShadowTiles> LocalFrameBuffers;
+		// Group 0 for shaders that discard, cascades first, then tiles: the whole frame layout, as fn surface may read any
+		// of it, with dummies for the shadow maps being drawn. Rebuilt when the environment probe changes.
+		std::array<wgpu::BindGroup, Lighting3D::k_MaxShadowCascades + Renderer3DDetail::k_LocalShadowTiles> CutoutShadowFrameGroups;
+		wgpu::TextureView CutoutShadowEnvironmentView;
+		wgpu::TextureView CutoutShadowProbeView;
 		wgpu::BindGroupLayout LineLayout;
 		wgpu::PipelineLayout MeshPipelineLayout;
 		wgpu::PipelineLayout SkyPipelineLayout;
@@ -939,9 +1084,11 @@ namespace Funke {
 		bool InitializeSceneInputs(wgpu::Device device);
 		// {frame, custom material, scene inputs}; null until InitializeSceneInputs succeeded.
 		wgpu::PipelineLayout GetSceneInputPipelineLayout(uint32_t textureCount, const wgpu::BindGroupLayout& customLayout);
-		// Copies (single sample) or resolves (MSAA) the colour drawn so far into SceneColorCopyView; null where the target
+		// Copies (single sample) or resolves (MSAA) the colour drawn so far into a scene copy; null where the target
 		// allows neither (the swap chain).
 		wgpu::TextureView CaptureSceneColor(wgpu::Device device, wgpu::CommandEncoder& encoder, const WebGPUBackend::CurrentTargetInfo& target);
+		// Copies the depth drawn so far; null when the copy could not be created.
+		wgpu::TextureView CaptureSceneDepth(wgpu::Device device, wgpu::CommandEncoder& encoder, const wgpu::Texture& source);
 		// Captures the scene behind and draws SceneInputDraws; returns the draw calls issued.
 		uint32_t DrawSceneInputs(wgpu::Device device, wgpu::CommandEncoder& encoder, const WebGPUBackend::CurrentTargetInfo& target,
 			const wgpu::TextureView& depthView, const glm::mat4& relativeViewProjection);
@@ -953,6 +1100,10 @@ namespace Funke {
 		void ReleaseShadowMap();
 		wgpu::BindGroup GetFrameBindGroup(wgpu::Device device, wgpu::TextureView shadowView, wgpu::TextureView localShadowView,
 			wgpu::TextureView ambientOcclusionView);
+		wgpu::BindGroup CreateFrameBindGroup(wgpu::Device device, const wgpu::Buffer& frameBuffer, const wgpu::TextureView& shadowView,
+			const wgpu::TextureView& localShadowView, const wgpu::TextureView& ambientOcclusionView, const wgpu::TextureView& indirectView);
+		// index: cascade, or k_MaxShadowCascades + point/spot tile.
+		wgpu::BindGroup GetCutoutShadowFrameGroup(wgpu::Device device, size_t index);
 		void ApplyTextureSampling(wgpu::Device device, TextureQualityLevel quality, AnisotropicFilteringLevel anisotropy);
 		const std::vector<std::unique_ptr<Texture2D>>& ResolveModelTextures(uint64_t guid, const MeshAsset& asset);
 		wgpu::BindGroup GetMaterialBindGroup(wgpu::Device device, const std::array<uint64_t, 5>& textures, const Material& material);
@@ -981,12 +1132,36 @@ namespace Funke {
 		wgpu::RenderPipeline GetLinePipeline(wgpu::Device device, wgpu::TextureFormat colorFormat, uint32_t sampleCount, bool depthTested, bool grid = false);
 	};
 
-	struct Renderer3D::PostProcessState {
-		struct MsaaTarget {
-			Framebuffer Fbo;
-			uint64_t LastUse = 0;
+	// Renderer3DVolumetricFog.cpp.
+	struct VolumetricFogState {
+		struct Pass {
+			wgpu::BindGroup Group;
+			std::array<WGPUTextureView, 4> Views{};
 		};
+		// Half resolution: rgb = scattered light, a = view depth. Traced, then blurred.
+		FramebufferCache<> TraceTargets, BlurTargets, OutputTargets;
+		wgpu::BindGroupLayout Layout;
+		wgpu::RenderPipeline Trace, Blur, Composite;
+		wgpu::Buffer Uniforms;
+		wgpu::TextureView DummyColor;
+		std::array<Pass, 3> Passes;
+		Framebuffer* Result = nullptr;
+		bool Attempted = false;
+		bool Wanted = false;  // the active view has fog
+		bool Traced = false;
 
+		bool Ensure(wgpu::Device device, const wgpu::BindGroupLayout& frameLayout);
+		wgpu::BindGroup GetGroup(wgpu::Device device, size_t pass, const std::array<wgpu::TextureView, 4>& views);
+	};
+
+	struct Renderer3D::VolumetricFogInput {
+		const Renderer3DDetail::FrameUniforms& Frame;
+		const wgpu::BindGroup& FrameGroup;
+		const WebGPUBackend::CurrentTargetInfo& Target;
+	};
+
+	struct Renderer3D::PostProcessState {
+		VolumetricFogState Fog;
 		PostProcessor Processor;
 		PostProcessScene SceneInputs;
 		FramebufferCache<> SceneTargets;
@@ -994,9 +1169,8 @@ namespace Funke {
 		// FXAA result when camera effects still follow it.
 		FramebufferCache<> AntiAliasTargets;
 		FramebufferCache<> EffectTargets;
-		// MSAA4x draws into one of these; the editor's Editor View and Game View each keep theirs instead of resizing one.
-		std::array<MsaaTarget, 2> MsaaTargets;
-		uint64_t MsaaUseCounter = 0;
+		// MSAA4x draws into one of these.
+		FramebufferCache<> MsaaTargets;
 		WebGPUBackend::BoundTargetSnapshot Caller;
 		// The snapshot has no view for the swap chain (acquired lazily); the effects write here.
 		WebGPUBackend::CurrentTargetInfo CallerTarget;
@@ -1012,30 +1186,7 @@ namespace Funke {
 		uint32_t ViewportX = 0, ViewportY = 0, ViewportWidth = 0, ViewportHeight = 0;
 
 		Framebuffer* AcquireMsaaTarget(int width, int height, TextureFormat format) {
-			MsaaTarget* pick = nullptr;
-			for (MsaaTarget& target : MsaaTargets) {
-				if (target.Fbo.IsValid() && target.Fbo.GetWidth() == width && target.Fbo.GetHeight() == height
-					&& target.Fbo.GetColorFormat() == format) {
-					pick = &target;
-					break;
-				}
-			}
-			if (!pick) {
-				pick = &*std::min_element(MsaaTargets.begin(), MsaaTargets.end(),
-					[](const MsaaTarget& a, const MsaaTarget& b) { return a.LastUse < b.LastUse; });
-				if (!pick->Fbo.Recreate(width, height, format, TextureFilter::Linear, GetMultisampleCount(AntiAliasingMode::MSAA4x))) {
-					return nullptr;
-				}
-			}
-			pick->LastUse = ++MsaaUseCounter;
-			return &pick->Fbo;
-		}
-
-		void ReleaseMsaaTargets() {
-			for (MsaaTarget& target : MsaaTargets) {
-				target.Fbo.Destroy();
-				target.LastUse = 0;
-			}
+			return MsaaTargets.Acquire({ width, height, format, GetMultisampleCount(AntiAliasingMode::MSAA4x), true });
 		}
 	};
 } // namespace Funke

@@ -45,6 +45,7 @@ namespace Funke::UIEditor {
 	class UIEditorLayer final : public Layer, public EditorBridgeHost {
 	public:
 		UIEditorLayer(EditorContext& context, LaunchOptions options);
+		void OnAttach(Application& app) override;
 		void OnUpdate(Application& app, float deltaSeconds) override;
 		// After the camera textures rendered: the animation preview puts the authored values back.
 		void OnPreRender(Application& app) override;
@@ -83,6 +84,7 @@ namespace Funke::UIEditor {
 		void FeedInput();
 		void RunAutomation(float deltaSeconds);
 		void ApplyCursor();
+		void UpdateIdle(Application& app);
 		// <project>/.funke/thumbnail.png, the Launcher's preview: once after opening, then on every save.
 		void UpdateProjectThumbnail();
 		bool SwitchScene(const std::string& name);

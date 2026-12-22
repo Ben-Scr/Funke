@@ -1,0 +1,1 @@
+- `Run.ps1` runs started at the same time no longer delete each other's private player copy before it starts ("WorkingDirectory is invalid").

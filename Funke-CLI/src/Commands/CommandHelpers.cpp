@@ -86,7 +86,9 @@ namespace Funke::Cli {
 		outScene.Format = SceneSerializer::IsBinarySerializedFile(utf8Path)
 			? SceneSerializationFormat::Binary : SceneSerializationFormat::Json;
 		outScene.Scene = Scene::CreateDetachedScene(Path::ToUtf8(path.stem()));
-		if (!SceneSerializer::LoadFromFile(*outScene.Scene, utf8Path)) {
+		// A scene of our own has no content to roll back to, so skip the staged copy of everything it loads.
+		SceneSerializer::NewSceneLoadScope newScene(*outScene.Scene);
+		if (!SceneSerializer::LoadFromFile(*outScene.Scene, utf8Path) || newScene.HasRollbackFailure()) {
 			outError = "the engine rejected " + utf8Path + " (run with --verbose for details)";
 			return false;
 		}

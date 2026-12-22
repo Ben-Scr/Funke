@@ -1,0 +1,1 @@
+- Stopping Play mode is about 40% faster in large scenes (11,000 entities: 620 to 350 ms). The editor no longer writes each restored scene out again as a safety copy; if a scene fails to start, it falls back to the snapshot taken when Play began.

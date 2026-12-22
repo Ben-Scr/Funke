@@ -1,0 +1,1 @@
+- Screen-space reflections cost about a third as much with `MSAA4x`. Every step of every reflected ray read all four depth samples of the pixel and multiplied by the camera matrix; it now reads one sample, and the ray is projected once. In a racing scene with a wet road (Radeon RX 7800 XT, 2560 × 1440, High), the reflection pass dropped from 3.7 to 1.15 ms.

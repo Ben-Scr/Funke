@@ -26,6 +26,8 @@ internal static class ComponentTypes
         { typeof(Native.NativeDirectionalLight), Native.NativeDirectionalLight.NativeName },
         { typeof(Native.NativePointLight),     Native.NativePointLight.NativeName },
         { typeof(Native.NativeSpotLight),      Native.NativeSpotLight.NativeName },
+        { typeof(Native.NativeReflectionProbe), Native.NativeReflectionProbe.NativeName },
+        { typeof(Native.NativeLightProbeVolume), Native.NativeLightProbeVolume.NativeName },
         { typeof(Native.NativePlanarReflection), Native.NativePlanarReflection.NativeName },
         { typeof(Native.NativeMeshRenderer),   Native.NativeMeshRenderer.NativeName },
         { typeof(Native.NativeSkinnedMeshRenderer), Native.NativeSkinnedMeshRenderer.NativeName },

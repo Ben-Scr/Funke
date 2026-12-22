@@ -220,11 +220,13 @@ namespace Funke {
 			unsigned id = g_NextAtlasId++;
 			if (id == 0) id = g_NextAtlasId++;
 			g_Atlases.emplace(id, std::move(atlas));
+			WebGPUBackend::BumpTextureRevision();
 			return id;
 		}
 		void DeregisterAtlas(unsigned id) {
 			if (id == 0) return;
 			g_Atlases.erase(id);
+			WebGPUBackend::BumpTextureRevision();
 		}
 		GpuFontAtlas* TryLookupAtlas(unsigned id) {
 			if (id == 0) return nullptr;

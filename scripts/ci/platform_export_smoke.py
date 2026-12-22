@@ -241,10 +241,10 @@ def web(args: argparse.Namespace, output: Path) -> None:
                        "output": str(output), "timeout": args.timeout, "settle": args.settle,
                        "markers": args.expect_log, "allowErrors": args.allow_error,
                        "executable": str(args.browser_executable) if args.browser_executable else None,
-                       "channel": args.browser_channel, "headed": args.headed,
+                       "channel": args.browser_channel, "headed": args.headed, "reload": args.reload,
                        "browserArgs": args.browser_arg, "width": args.width, "height": args.height}
             result = run([node, str(Path(__file__).with_suffix(".cjs"))], input=json.dumps(options),
-                         timeout=args.timeout + args.settle + 30, check=False)
+                         timeout=(args.timeout + args.settle) * (2 if args.reload else 1) + 30, check=False)
             (output / "browser-driver.log").write_text(result.stdout + result.stderr, encoding="utf-8")
             adapter = record_adapter(output)
             if result.returncode:
@@ -544,6 +544,7 @@ def parse_args(argv=None) -> argparse.Namespace:
     browser.add_argument("--browser-channel", choices=["chrome", "msedge", "chromium"])
     browser.add_argument("--browser-arg", action="append", default=[])
     browser.add_argument("--headed", action="store_true")
+    browser.add_argument("--reload", action="store_true", help="After the first pass reload the page, expect the markers and pixels again, then leave it.")
     browser.add_argument("--width", type=int, default=960)
     browser.add_argument("--height", type=int, default=540)
     device = commands.add_parser("android")

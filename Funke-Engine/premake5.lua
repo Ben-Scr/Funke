@@ -381,7 +381,7 @@ project "Funke-Engine"
     -- vcxproj (see above); only Graphics/Text includes <hb.h>, and no engine header exposes it.
     filter {}
     includedirs { "../External/harfbuzz/src" }
-    filter "files:src/Graphics/Text/HarfBuzzBuild.cpp"
+    filter "files:src/Graphics/Text/HarfBuzzBuild.cpp or src/Graphics/UfbxBuild.cpp"
         FunkeNoPCH()
         warnings "Off"
     filter { "files:src/Graphics/Text/HarfBuzzBuild.cpp", "system:windows" }

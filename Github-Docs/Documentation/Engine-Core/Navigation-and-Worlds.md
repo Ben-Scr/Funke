@@ -199,7 +199,7 @@ The grid package above addresses AIN-002. The managed behavior-tree runtime addr
 
 `packages/Funke.WorldStreaming` in the `Funke-PackageRegistry` checkout adds a general chunk streamer (C# only). `ChunkStreamer<TData>.Update(focus)` keeps the chunks within `LoadRadius` loaded and unloads those beyond `UnloadRadius`, with fixed limits: loads in flight, activations and unloads per update, and a memory budget.
 
-- **Additive scenes:** `SceneChunkSource` streams one scene per grid cell through the engine's loader (`PreloadSceneAsync`, activation, `UnloadScene`). No second loading system.
+- **Additive scenes:** `SceneChunkSource` streams one scene per grid cell through the engine's loader (`PreloadSceneAsync`, activation, `UnloadScene`). No second loading system. Loaded chunks share [one 3D simulation, lights and shadows](Scenes.md#what-loaded-scenes-share), so a player and a sun in a persistent scene work across all chunks.
 - **Own data:** implement `IChunkSource<TData>` (load, size, activate, deactivate, can-unload, release) for generated or voxel worlds.
 - **Stale requests:** a load for a chunk that left the range is cancelled and forgotten; a late result is released and never activated. Teleports need nothing special.
 - **Memory:** new loads wait when the budget is reached; chunks kept only by the unload margin are evicted first; waiting chunks are reported (`Stats.OverBudget`, one `Warning`).
@@ -216,7 +216,7 @@ In 15 warm trials the median CPU time inside `RenderScene` was 36.7 µs when all
 
 | Capability | Concrete implementation | Boundary / remaining evidence |
 |---|---|---|
-| Additive scenes | [Native SceneManager](../../../Funke-Engine/src/Scene/SceneManager.hpp), [managed SceneManager](../../../Funke-ScriptCore/Source/Funke/Scene/SceneManager.cs): additive load/unload APIs | Reusable engine lifecycle building block. It does not choose spatial cells, assign streaming budgets or persist world changes. |
+| Additive scenes | [Native SceneManager](../../../Funke-Engine/src/Scene/SceneManager.hpp), [managed SceneManager](../../../Funke-ScriptCore/Source/Funke/Scene/SceneManager.cs): additive load/unload APIs | Reusable engine lifecycle building block. Loaded scenes share 3D physics, lights and shadows. It does not choose spatial cells, assign streaming budgets or persist world changes. |
 | Chunk streaming | Both projects: `World/WorldStreamer.cs`, `VoxelWorld.cs`, `ChunkColumn.cs` | Generates columns around a focus, queues worker results and unloads distant columns. Aetherwild exposes integration/unload budgets (`ColumnsPerFrame`, `IntegrationBudgetMs`, `UnloadsPerFrame`). These remain voxel/game policy. |
 | Mesh creation and upload | `World/ChunkMeshJobs.cs`, `ChunkMesher.cs`, `ChunkMeshManager.cs`, `ChunkView.cs` | Worker mesh generation and main-thread integration, remeshing after edits and cave visibility. Aetherwild defaults include 12 uploads/frame and a 2 ms upload budget; these are configured limits, not measured performance. |
 | Collision | `Mobs/MobMotor.cs` and voxel-world/block queries; `ChunkView.cs` manages rendered chunk meshes | Creature/block collision belongs to the game. The presence of chunk meshes does not demonstrate a reusable engine collider-streaming contract. Physics integration and removal synchronization need target-specific acceptance tests. |

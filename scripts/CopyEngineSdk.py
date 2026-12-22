@@ -80,6 +80,7 @@ LICENSES = (
     ("External/kemar", "KEMAR", "LICENSE"),
     ("External/spdlog", "spdlog", "LICENSE"),
     ("External/stb", "stb", "LICENSE"),
+    ("External/ufbx", "ufbx", "LICENSE"),
     ("vendor/lz4", "LZ4", "LICENSE"),
     ("vendor/zstd", "Zstandard", "LICENSE"),
     ("External/tracy", "Tracy", "LICENSE"),

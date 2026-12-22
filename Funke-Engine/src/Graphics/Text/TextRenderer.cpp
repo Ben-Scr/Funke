@@ -3,6 +3,7 @@
 #include "Profiling/GpuTimer.hpp"
 #include "Profiling/Profiler.hpp"
 #include "Graphics/Text/TextRenderer.hpp"
+#include "Graphics/Text/TextBatch.hpp"
 
 #if FUNKE_WITH_2D
 #include "Components/General/Transform2DComponent.hpp"
@@ -43,7 +44,6 @@
 namespace Funke {
 
 	namespace {
-		constexpr size_t k_VerticesPerGlyph     = 4;
 		constexpr size_t k_IndicesPerGlyph = 6;
 		constexpr size_t k_InitialVertexCapacity = 1024;
 
@@ -138,34 +138,29 @@ namespace Funke {
 			wgpu::ShaderModule module, wgpu::PipelineLayout layout,
 			wgpu::TextureFormat colorFormat, bool hasDepth, bool depthTest, uint32_t sampleCount, bool surface)
 		{
-			// Vertex layout: 1 buffer × 3 attributes (per-vertex).
-			wgpu::VertexAttribute attrs[7] = {};
-			attrs[0].format         = wgpu::VertexFormat::Float32x2;
-			attrs[0].offset         = offsetof(TextVertex, X);
-			attrs[0].shaderLocation = 0;
-			attrs[1].format         = wgpu::VertexFormat::Float32x2;
-			attrs[1].offset         = offsetof(TextVertex, U);
-			attrs[1].shaderLocation = 1;
-			attrs[2].format         = wgpu::VertexFormat::Float32x4;
-			attrs[2].offset         = offsetof(TextVertex, R);
-			attrs[2].shaderLocation = 2;
-			attrs[3].format         = wgpu::VertexFormat::Float32x4;
-			attrs[3].offset         = offsetof(TextVertex, MaskRect);
-			attrs[3].shaderLocation = 3;
-			attrs[4].format         = wgpu::VertexFormat::Float32x4;
-			attrs[4].offset         = offsetof(TextVertex, MaskRot);
-			attrs[4].shaderLocation = 4;
-			attrs[5].format         = wgpu::VertexFormat::Float32x4;
-			attrs[5].offset         = offsetof(TextVertex, MaskUv);
-			attrs[5].shaderLocation = 5;
-			attrs[6].format         = wgpu::VertexFormat::Uint32x4;
-			attrs[6].offset         = offsetof(TextVertex, MaskSlice);
-			attrs[6].shaderLocation = 6;
+			// One instance per glyph; the shader builds the four corners from the vertex index.
+			wgpu::VertexAttribute attrs[9] = {};
+			const struct { wgpu::VertexFormat Format; uint64_t Offset; } fields[9] = {
+				{ wgpu::VertexFormat::Float32x2, offsetof(TextVertex, Origin) },
+				{ wgpu::VertexFormat::Float32x2, offsetof(TextVertex, EdgeX) },
+				{ wgpu::VertexFormat::Float32x2, offsetof(TextVertex, EdgeY) },
+				{ wgpu::VertexFormat::Float32x4, offsetof(TextVertex, Uv) },
+				{ wgpu::VertexFormat::Float32x4, offsetof(TextVertex, R) },
+				{ wgpu::VertexFormat::Float32x4, offsetof(TextVertex, MaskRect) },
+				{ wgpu::VertexFormat::Float32x4, offsetof(TextVertex, MaskRot) },
+				{ wgpu::VertexFormat::Float32x4, offsetof(TextVertex, MaskUv) },
+				{ wgpu::VertexFormat::Uint32x4, offsetof(TextVertex, MaskSlice) },
+			};
+			for (uint32_t i = 0; i < 9; ++i) {
+				attrs[i].format         = fields[i].Format;
+				attrs[i].offset         = fields[i].Offset;
+				attrs[i].shaderLocation = i;
+			}
 
 			wgpu::VertexBufferLayout vbl{};
 			vbl.arrayStride    = sizeof(TextVertex);
-			vbl.stepMode       = wgpu::VertexStepMode::Vertex;
-			vbl.attributeCount = 7;
+			vbl.stepMode       = wgpu::VertexStepMode::Instance;
+			vbl.attributeCount = 9;
 			vbl.attributes     = attrs;
 
 			wgpu::BlendState blend{};
@@ -306,42 +301,7 @@ namespace Funke {
 		}
 
 		// ── Per-TextRenderer instance state ─────────────────────────────────
-		struct PerInstance {
-			struct BindGroupKey {
-				unsigned AtlasId = 0;
-				uint64_t MaskPoolId = 0;
-
-				bool operator==(const BindGroupKey& other) const {
-					return AtlasId == other.AtlasId
-						&& MaskPoolId == other.MaskPoolId;
-				}
-			};
-
-			struct BindGroupKeyHash {
-				size_t operator()(const BindGroupKey& key) const noexcept {
-					const uint64_t mixed = static_cast<uint64_t>(key.AtlasId)
-						^ (key.MaskPoolId + 0x9e3779b97f4a7c15ull
-							+ (static_cast<uint64_t>(key.AtlasId) << 6)
-							+ (static_cast<uint64_t>(key.AtlasId) >> 2));
-					return static_cast<size_t>(mixed);
-				}
-			};
-
-			// Views/sampler are kept so a recycled atlas id or mask pool slot is detected and rebuilt.
-			struct CachedBindGroup {
-				wgpu::BindGroup     Group;
-				wgpu::TextureView   AtlasView;
-				wgpu::TextureView   MaskView;
-				wgpu::Sampler       MaskSampler;
-			};
-
-			wgpu::Buffer IndexBuffer;
-			uint32_t IndexGlyphCapacity = 0;
-			wgpu::Buffer VertexBuffer;
-			uint32_t     VertexBufferCapacityBytes = 0;
-			wgpu::Buffer UniformBuffer;
-			std::unordered_map<BindGroupKey, CachedBindGroup, BindGroupKeyHash> BindGroups;
-
+		struct PerInstance : TextBatch {
 			// Several RenderInstances calls share one submit (GuiRenderer's text phases); each appends its
 			// vertices after the previous call's instead of overwriting them, so no flush is needed between.
 			uint64_t  PendingSubmitSerial = ~0ull;
@@ -356,7 +316,7 @@ namespace Funke {
 			return g_PerInstance[self];
 		}
 
-		bool EnsureVertexBuffer(wgpu::Device device, PerInstance& inst, uint32_t neededBytes) {
+		bool EnsureVertexBuffer(wgpu::Device device, TextBatch& inst, uint32_t neededBytes) {
 			if (inst.VertexBufferCapacityBytes >= neededBytes && inst.VertexBuffer) return true;
 			// Over maxBufferSize Dawn returns an error buffer (never null) that would drop every text draw.
 			const uint64_t maxBytes = std::min<uint64_t>(WebGPUBackend::GetMaxBufferSize(), UINT32_MAX);
@@ -382,38 +342,22 @@ namespace Funke {
 			return true;
 		}
 
-		bool EnsureIndexBuffer(wgpu::Device device, wgpu::Queue queue, PerInstance& inst, size_t glyphCount) {
-			if (inst.IndexBuffer && glyphCount <= inst.IndexGlyphCapacity) return true;
-			const uint64_t maxGlyphs = std::min<uint64_t>(WebGPUBackend::GetMaxBufferSize() / (k_IndicesPerGlyph * sizeof(uint32_t)),
-				INT32_MAX / k_VerticesPerGlyph);
-			if (glyphCount > maxGlyphs) return false;
-			uint64_t capacity = std::max<uint64_t>(inst.IndexGlyphCapacity, 256);
-			while (capacity < glyphCount) capacity *= 2;
-			capacity = std::min(capacity, maxGlyphs);
-			std::vector<uint32_t> indices(static_cast<size_t>(capacity) * k_IndicesPerGlyph);
-			for (uint32_t glyph = 0; glyph < capacity; ++glyph) {
-				const uint32_t base = glyph * static_cast<uint32_t>(k_VerticesPerGlyph);
-				const size_t i = static_cast<size_t>(glyph) * k_IndicesPerGlyph;
-				indices[i] = base;
-				indices[i + 1] = base + 1;
-				indices[i + 2] = base + 2;
-				indices[i + 3] = base;
-				indices[i + 4] = base + 2;
-				indices[i + 5] = base + 3;
-			}
+		// One quad's corners (see vs_main); every glyph instance draws it.
+		bool EnsureIndexBuffer(wgpu::Device device, wgpu::Queue queue, TextBatch& inst) {
+			if (inst.IndexBuffer) return true;
+			const uint32_t indices[k_IndicesPerGlyph] = { 0, 1, 2, 0, 2, 3 };
 			wgpu::BufferDescriptor descriptor{};
-			descriptor.size = indices.size() * sizeof(uint32_t);
+			descriptor.size = sizeof(indices);
 			descriptor.usage = wgpu::BufferUsage::Index | wgpu::BufferUsage::CopyDst;
 			descriptor.label = "text-quad-indices";
 			wgpu::Buffer buffer = device.CreateBuffer(&descriptor);
 			if (!buffer) return false;
-			queue.WriteBuffer(buffer, 0, indices.data(), descriptor.size);
+			queue.WriteBuffer(buffer, 0, indices, descriptor.size);
 			inst.IndexBuffer = std::move(buffer);
-			inst.IndexGlyphCapacity = static_cast<uint32_t>(capacity);
 			return true;
 		}
 
-		bool EnsureUniformBuffer(wgpu::Device device, PerInstance& inst) {
+		bool EnsureUniformBuffer(wgpu::Device device, TextBatch& inst) {
 			if (inst.UniformBuffer) return true;
 			wgpu::BufferDescriptor desc{};
 			desc.size  = 64;
@@ -423,14 +367,14 @@ namespace Funke {
 			return static_cast<bool>(inst.UniformBuffer);
 		}
 
-		wgpu::BindGroup ResolveAtlasBindGroup(wgpu::Device device, PerInstance& inst,
+		wgpu::BindGroup ResolveAtlasBindGroup(wgpu::Device device, TextBatch& inst,
 			unsigned atlasId,
 			TextureHandle maskHandle)
 		{
 			Texture2D* maskTex = TextureManager::GetTexture(maskHandle);
 			if (!maskTex || !maskTex->IsValid()) return nullptr;
 			const uint64_t maskPoolId = maskTex->GetHandle();
-			const PerInstance::BindGroupKey key{ atlasId, maskPoolId };
+			const TextBatch::BindGroupKey key{ atlasId, maskPoolId };
 
 			wgpu::TextureView view = WebGPUBackend::LookupFontAtlas(atlasId);
 			if (!view) return nullptr;
@@ -473,7 +417,7 @@ namespace Funke {
 			if (it == inst.BindGroups.end() && inst.BindGroups.size() >= k_MaxCachedBindGroups) {
 				inst.BindGroups.clear();
 			}
-			inst.BindGroups[key] = PerInstance::CachedBindGroup{ bg, view, maskLookup.View, maskLookup.Sampler };
+			inst.BindGroups[key] = TextBatch::CachedBindGroup{ bg, view, maskLookup.View, maskLookup.Sampler };
 			return bg;
 		}
 
@@ -486,7 +430,6 @@ namespace Funke {
 				&& aMax.x == bMax.x && aMax.y == bMax.y;
 		}
 
-		struct ScissorPx { uint32_t X, Y, W, H; bool Valid; };
 		ScissorPx ComputeScissor(const glm::mat4& mvp,
 			const Vec2& clipMin, const Vec2& clipMax,
 			uint32_t targetW, uint32_t targetH)
@@ -698,11 +641,11 @@ namespace Funke {
 			});
 	}
 
-	void TextRenderer::EmitText(const TextLayout::Layout& layout, const TextDrawCmd& command,
+	bool TextRenderer::EmitText(const TextLayout::Layout& layout, const TextDrawCmd& command,
 		float offsetX, float offsetY, const Color& color,
-		const glm::mat4& mvp, const QuadVisibility::Clip& clip, bool useTextColors)
+		const glm::mat4& mvp, const QuadVisibility::Clip& clip, bool useTextColors, glm::vec4& box)
 	{
-		if (layout.Glyphs.empty()) return;
+		if (layout.Glyphs.empty()) return true;
 		const float rotationC = std::cos(command.Rotation);
 		const float rotationS = std::sin(command.Rotation);
 		auto transform = [&](float x, float y) -> Vec2 {
@@ -718,7 +661,9 @@ namespace Funke {
 			transform(layout.Max.x, layout.Min.y), transform(layout.Max.x, layout.Max.y),
 			transform(layout.Min.x, layout.Max.y) };
 		const auto visibility = QuadVisibility::Classify(bounds, mvp, clip);
-		if (visibility == QuadVisibility::Visibility::Outside) return;
+		if (visibility == QuadVisibility::Visibility::Outside) return false;
+		for (const Vec2& corner : bounds)
+			box = { std::min(box.x, corner.x), std::min(box.y, corner.y), std::max(box.z, corner.x), std::max(box.w, corner.y) };
 
 		TextVertex prototype;
 		prototype.R = color.r;
@@ -764,18 +709,21 @@ namespace Funke {
 				run.VertexStart = m_Vertices.size();
 				m_Runs.push_back(run);
 			}
-			m_Runs.back().VertexCount += k_VerticesPerGlyph;
-			const float us[]{ glyph.U0, glyph.U1, glyph.U1, glyph.U0 };
-			const float vs[]{ glyph.V1, glyph.V1, glyph.V0, glyph.V0 };
-			for (size_t i = 0; i < corners.size(); ++i) {
-				TextVertex vertex = prototype;
-				vertex.X = corners[i].x;
-				vertex.Y = corners[i].y;
-				vertex.U = us[i];
-				vertex.V = vs[i];
-				m_Vertices.push_back(vertex);
-			}
+			++m_Runs.back().VertexCount;
+			// corners[1] - corners[0] and corners[3] - corners[0] span the parallelogram; corners[2] is their sum.
+			TextVertex& instance = m_Vertices.emplace_back(prototype);
+			instance.Origin[0] = corners[0].x;
+			instance.Origin[1] = corners[0].y;
+			instance.EdgeX[0] = corners[1].x - corners[0].x;
+			instance.EdgeX[1] = corners[1].y - corners[0].y;
+			instance.EdgeY[0] = corners[3].x - corners[0].x;
+			instance.EdgeY[1] = corners[3].y - corners[0].y;
+			instance.Uv[0] = glyph.U0;
+			instance.Uv[1] = glyph.V1;
+			instance.Uv[2] = glyph.U1;
+			instance.Uv[3] = glyph.V0;
 		}
+		return visibility == QuadVisibility::Visibility::Inside;
 	}
 
 	void TextDrawCmd::SetEffects(const TextRendererComponent& text, float unitsPerTextPixel)
@@ -784,6 +732,155 @@ namespace Funke {
 		OutlineColor = text.OutlineColor;
 		ShadowOffset = text.ShadowOffset * unitsPerTextPixel;
 		ShadowColor = text.ShadowColor;
+	}
+
+	// Appends the commands' glyphs to m_Vertices and their draws to batch.Runs; draws only merge with others of this call.
+	void TextRenderer::BuildRuns(std::span<const TextDrawCmd> commands, const glm::mat4& mvp,
+		uint32_t targetWidth, uint32_t targetHeight, TextBatch& batch)
+	{
+		const size_t firstRun = batch.Runs.size();
+		m_Order.clear();
+		m_Order.reserve(commands.size());
+		for (size_t i = 0; i < commands.size(); ++i) {
+			if (commands[i].FontPtr && !commands[i].Text.empty()) {
+				m_Order.push_back(i);
+			}
+		}
+		std::sort(m_Order.begin(), m_Order.end(), [&](size_t a, size_t b) {
+			const auto& ca = commands[a];
+			const auto& cb = commands[b];
+			if (ca.SortingLayer != cb.SortingLayer) return ca.SortingLayer < cb.SortingLayer;
+			if (ca.SortingOrder != cb.SortingOrder) return ca.SortingOrder < cb.SortingOrder;
+			// DrawIndex is the documented paint-order tiebreaker (hierarchy/submit order)
+			// and must outrank FontPtr — FontPtr ordering is only an atlas-batching
+			// optimization. Without this, overlapping equal-order UI text (e.g. a panel
+			// title and a button label sharing a font) gets non-deterministic z-order.
+			if (ca.DrawIndex != cb.DrawIndex) return ca.DrawIndex < cb.DrawIndex;
+			return ca.FontPtr < cb.FontPtr;
+		});
+
+		m_Runs.clear();
+
+		const TextureHandle defaultMaskTexture = TextureManager::GetDefaultTexture(DefaultTexture::Square);
+		auto resolveMaskHandle = [&](const TextDrawCmd& cmd) {
+			return cmd.HasTextureMask && TextureManager::IsValid(cmd.MaskTextureHandle)
+				? cmd.MaskTextureHandle
+				: defaultMaskTexture;
+		};
+
+		for (size_t commandIndex : m_Order) {
+			const TextDrawCmd& cmd = commands[commandIndex];
+			m_Runs.clear();
+			QuadVisibility::Clip clip;
+			if (cmd.HasClip) {
+				const ScissorPx sc = ComputeScissor(mvp, cmd.ClipMin, cmd.ClipMax, targetWidth, targetHeight);
+				if (!sc.Valid) continue;
+				uint32_t vx = 0, vy = 0, vw = targetWidth, vh = targetHeight;
+				WebGPUBackend::GetCachedViewport(vx, vy, vw, vh);
+				clip = QuadVisibility::FromScissor(sc.X, sc.Y, sc.W, sc.H, vx, vy, vw, vh);
+			}
+			const auto& layout = GetLayout(cmd);
+			bool inside = true;
+			glm::vec4 box{ 3.0e38f, 3.0e38f, -3.0e38f, -3.0e38f };
+			auto emit = [&](float dx, float dy, const Color& color, bool useTextColors = false) {
+				inside &= EmitText(layout, cmd, dx, dy, color, mvp, clip, useTextColors, box);
+			};
+			// Effects first so the text paints over them; they fade with the text.
+			if (cmd.ShadowColor.a > 0.0f && (cmd.ShadowOffset.x != 0.0f || cmd.ShadowOffset.y != 0.0f)) {
+				Color shadow = cmd.ShadowColor;
+				shadow.a *= cmd.Tint.a;
+				emit(cmd.ShadowOffset.x, cmd.ShadowOffset.y, shadow);
+			}
+			if (cmd.OutlineWidth > 0.0f && cmd.OutlineColor.a > 0.0f) {
+				Color outline = cmd.OutlineColor;
+				outline.a *= cmd.Tint.a;
+				constexpr float k_Diagonal = 0.70710678f;
+				static constexpr float k_Ring[8][2] = {
+					{ 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
+					{ k_Diagonal, k_Diagonal }, { -k_Diagonal, k_Diagonal },
+					{ k_Diagonal, -k_Diagonal }, { -k_Diagonal, -k_Diagonal },
+				};
+				for (const auto& direction : k_Ring) {
+					emit(direction[0] * cmd.OutlineWidth, direction[1] * cmd.OutlineWidth, outline);
+				}
+			}
+			emit(0.0f, 0.0f, cmd.Tint, true);
+			if (cmd.HasClip && !inside) {
+				box = { std::max(box.x, std::min(cmd.ClipMin.x, cmd.ClipMax.x)), std::max(box.y, std::min(cmd.ClipMin.y, cmd.ClipMax.y)),
+					std::min(box.z, std::max(cmd.ClipMin.x, cmd.ClipMax.x)), std::min(box.w, std::max(cmd.ClipMin.y, cmd.ClipMax.y)) };
+			}
+			for (const GlyphRun& glyphRun : m_Runs) {
+				TextBatch::Run run;
+				run.Box = box;
+				run.AtlasId = glyphRun.Key.AtlasTexture;
+				run.MaskTextureHandle = resolveMaskHandle(cmd);
+				run.SortingLayer = cmd.SortingLayer;
+				run.SortingOrder = cmd.SortingOrder;
+				// Text inside its clip needs no scissor, so labels of different boxes share a draw.
+				run.HasClip = cmd.HasClip && !inside;
+				run.ClipMin = cmd.ClipMin;
+				run.ClipMax = cmd.ClipMax;
+				run.VertexStart = glyphRun.VertexStart;
+				run.VertexCount = glyphRun.VertexCount;
+				if (batch.Runs.size() > firstRun) {
+					auto& previous = batch.Runs.back();
+					if (previous.AtlasId == run.AtlasId && previous.MaskTextureHandle == run.MaskTextureHandle
+						&& previous.SortingLayer == run.SortingLayer && previous.SortingOrder == run.SortingOrder
+						&& ClipsEqual(previous.HasClip, previous.ClipMin, previous.ClipMax, run.HasClip, run.ClipMin, run.ClipMax)) {
+						previous.VertexCount += run.VertexCount;
+						previous.Box = { std::min(previous.Box.x, box.x), std::min(previous.Box.y, box.y),
+							std::max(previous.Box.z, box.z), std::max(previous.Box.w, box.w) };
+						continue;
+					}
+				}
+				batch.Runs.push_back(run);
+			}
+		}
+	}
+
+	bool TextRenderer::AppendBatch(TextBatch& batch, std::span<const TextDrawCmd> commands, const glm::mat4& mvp,
+		const WebGPUBackend::CurrentTargetInfo& target, bool depthTest)
+	{
+		if (!m_IsInitialized || commands.empty()) return false;
+		batch.Pipeline = GetOrBuildPipeline(target.ColorFormat, target.HasDepth, depthTest, target.SampleCount, false);
+		wgpu::Device device = WebGPUBackend::GetDevice();
+		if (!batch.Pipeline || !device || !EnsureUniformBuffer(device, batch)) return false;
+		const size_t first = batch.Runs.size();
+		m_Vertices.swap(batch.Vertices);
+		BuildRuns(commands, mvp, target.Width, target.Height, batch);
+		m_Vertices.swap(batch.Vertices);
+		for (size_t i = first; i < batch.Runs.size(); ++i) {
+			auto& run = batch.Runs[i];
+			if (run.HasClip) {
+				run.Scissor = ComputeScissor(mvp, run.ClipMin, run.ClipMax, target.Width, target.Height);
+				if (!run.Scissor.Valid) continue;
+			}
+			run.Group = ResolveAtlasBindGroup(device, batch, run.AtlasId, run.MaskTextureHandle);
+		}
+		return true;
+	}
+
+	bool TextRenderer::UploadBatch(TextBatch& batch, const glm::mat4& mvp) {
+		if (batch.Vertices.empty()) return true;
+		wgpu::Device device = WebGPUBackend::GetDevice();
+		wgpu::Queue queue = WebGPUBackend::GetQueue();
+		const size_t bytes = batch.Vertices.size() * sizeof(TextVertex);
+		if (!device || !queue || bytes > UINT32_MAX || !EnsureUniformBuffer(device, batch) || !EnsureIndexBuffer(device, queue, batch)
+			|| !EnsureVertexBuffer(device, batch, static_cast<uint32_t>(bytes))) return false;
+		queue.WriteBuffer(batch.UniformBuffer, 0, glm::value_ptr(mvp), 64);
+		queue.WriteBuffer(batch.VertexBuffer, 0, batch.Vertices.data(), bytes);
+		return true;
+	}
+
+	void TextRenderer::ResetBatch(TextBatch& batch) {
+		batch.Vertices.clear();
+		batch.Runs.clear();
+		// Retired font pages must not remain resident through cached bind groups.
+		std::erase_if(batch.BindGroups, [](const auto& entry) { return !WebGPUBackend::LookupFontAtlas(entry.first.AtlasId); });
+	}
+
+	bool TextRenderer::IsBatchCurrent(const TextBatch& batch, const WebGPUBackend::CurrentTargetInfo& target, bool depthTest) {
+		return batch.Runs.empty() || GetOrBuildPipeline(target.ColorFormat, target.HasDepth, depthTest, target.SampleCount, false).Get() == batch.Pipeline.Get();
 	}
 
 	void TextRenderer::RenderInstances(std::span<const TextDrawCmd> commands, const glm::mat4& mvp,
@@ -837,114 +934,17 @@ namespace Funke {
 			inst.HasPendingMvp = true;
 		}
 
-		m_Order.clear();
-		m_Order.reserve(commands.size());
-		for (size_t i = 0; i < commands.size(); ++i) {
-			if (commands[i].FontPtr && !commands[i].Text.empty()) {
-				m_Order.push_back(i);
-			}
-		}
-		std::sort(m_Order.begin(), m_Order.end(), [&](size_t a, size_t b) {
-			const auto& ca = commands[a];
-			const auto& cb = commands[b];
-			if (ca.SortingLayer != cb.SortingLayer) return ca.SortingLayer < cb.SortingLayer;
-			if (ca.SortingOrder != cb.SortingOrder) return ca.SortingOrder < cb.SortingOrder;
-			// DrawIndex is the documented paint-order tiebreaker (hierarchy/submit order)
-			// and must outrank FontPtr — FontPtr ordering is only an atlas-batching
-			// optimization. Without this, overlapping equal-order UI text (e.g. a panel
-			// title and a button label sharing a font) gets non-deterministic z-order.
-			if (ca.DrawIndex != cb.DrawIndex) return ca.DrawIndex < cb.DrawIndex;
-			return ca.FontPtr < cb.FontPtr;
-		});
-
 		m_Vertices.clear();
-		m_Runs.clear();
-
-		struct Run {
-			unsigned AtlasId = 0;
-			TextureHandle MaskTextureHandle{};
-			int      SortingLayer = 0;
-			int16_t  SortingOrder = 0;
-			bool     HasClip = false;
-			Vec2     ClipMin{};
-			Vec2     ClipMax{};
-			size_t   VertexStart = 0;
-			size_t   VertexCount = 0;
-		};
-		std::vector<Run> runs;
-		runs.reserve(16);
-		const TextureHandle defaultMaskTexture = TextureManager::GetDefaultTexture(DefaultTexture::Square);
-		auto resolveMaskHandle = [&](const TextDrawCmd& cmd) {
-			return cmd.HasTextureMask && TextureManager::IsValid(cmd.MaskTextureHandle)
-				? cmd.MaskTextureHandle
-				: defaultMaskTexture;
-		};
-
-		for (size_t commandIndex : m_Order) {
-			const TextDrawCmd& cmd = commands[commandIndex];
-			m_Runs.clear();
-			QuadVisibility::Clip clip;
-			if (cmd.HasClip) {
-				const ScissorPx sc = ComputeScissor(mvp, cmd.ClipMin, cmd.ClipMax, target.Width, target.Height);
-				if (!sc.Valid) continue;
-				uint32_t vx = 0, vy = 0, vw = target.Width, vh = target.Height;
-				WebGPUBackend::GetCachedViewport(vx, vy, vw, vh);
-				clip = QuadVisibility::FromScissor(sc.X, sc.Y, sc.W, sc.H, vx, vy, vw, vh);
-			}
-			const auto& layout = GetLayout(cmd);
-			auto emit = [&](float dx, float dy, const Color& color, bool useTextColors = false) {
-				EmitText(layout, cmd, dx, dy, color, mvp, clip, useTextColors);
-			};
-			// Effects first so the text paints over them; they fade with the text.
-			if (cmd.ShadowColor.a > 0.0f && (cmd.ShadowOffset.x != 0.0f || cmd.ShadowOffset.y != 0.0f)) {
-				Color shadow = cmd.ShadowColor;
-				shadow.a *= cmd.Tint.a;
-				emit(cmd.ShadowOffset.x, cmd.ShadowOffset.y, shadow);
-			}
-			if (cmd.OutlineWidth > 0.0f && cmd.OutlineColor.a > 0.0f) {
-				Color outline = cmd.OutlineColor;
-				outline.a *= cmd.Tint.a;
-				constexpr float k_Diagonal = 0.70710678f;
-				static constexpr float k_Ring[8][2] = {
-					{ 1.0f, 0.0f }, { -1.0f, 0.0f }, { 0.0f, 1.0f }, { 0.0f, -1.0f },
-					{ k_Diagonal, k_Diagonal }, { -k_Diagonal, k_Diagonal },
-					{ k_Diagonal, -k_Diagonal }, { -k_Diagonal, -k_Diagonal },
-				};
-				for (const auto& direction : k_Ring) {
-					emit(direction[0] * cmd.OutlineWidth, direction[1] * cmd.OutlineWidth, outline);
-				}
-			}
-			emit(0.0f, 0.0f, cmd.Tint, true);
-			for (const GlyphRun& glyphRun : m_Runs) {
-				Run run;
-				run.AtlasId = glyphRun.Key.AtlasTexture;
-				run.MaskTextureHandle = resolveMaskHandle(cmd);
-				run.SortingLayer = cmd.SortingLayer;
-				run.SortingOrder = cmd.SortingOrder;
-				run.HasClip = cmd.HasClip;
-				run.ClipMin = cmd.ClipMin;
-				run.ClipMax = cmd.ClipMax;
-				run.VertexStart = glyphRun.VertexStart;
-				run.VertexCount = glyphRun.VertexCount;
-				if (!runs.empty()) {
-					auto& previous = runs.back();
-					if (previous.AtlasId == run.AtlasId && previous.MaskTextureHandle == run.MaskTextureHandle
-						&& previous.SortingLayer == run.SortingLayer && previous.SortingOrder == run.SortingOrder
-						&& ClipsEqual(previous.HasClip, previous.ClipMin, previous.ClipMax, run.HasClip, run.ClipMin, run.ClipMax)) {
-						previous.VertexCount += run.VertexCount;
-						continue;
-					}
-				}
-				runs.push_back(run);
-			}
-		}
+		inst.Runs.clear();
+		BuildRuns(commands, mvp, target.Width, target.Height, inst);
+		const auto& runs = inst.Runs;
 
 		if (m_Vertices.empty() || runs.empty()) return;
 
 		const size_t byteCount = m_Vertices.size() * sizeof(TextVertex);
 		if (byteCount > UINT32_MAX - inst.VertexWriteOffset) return;
 		const uint32_t totalBytes = static_cast<uint32_t>(byteCount);
-		if (!EnsureIndexBuffer(device, queue, inst, m_Vertices.size() / k_VerticesPerGlyph)) return;
+		if (!EnsureIndexBuffer(device, queue, inst)) return;
 		const WGPUBuffer previousBuffer = inst.VertexBuffer.Get();
 		if (!EnsureVertexBuffer(device, inst, inst.VertexWriteOffset + totalBytes)) return;
 		// A regrown buffer is a fresh object; passes already recorded keep the old one alive.
@@ -992,7 +992,7 @@ namespace Funke {
 		pass.SetScissorRect(0, 0, target.Width, target.Height);
 
 		bool scissorIsFull = true;
-		for (const Run& r : runs) {
+		for (const TextBatch::Run& r : runs) {
 			wgpu::BindGroup bg = ResolveAtlasBindGroup(device, inst,
 				r.AtlasId, r.MaskTextureHandle);
 			if (!bg) continue;  // atlas missing (Font destroyed mid-frame)
@@ -1009,8 +1009,8 @@ namespace Funke {
 			}
 
 			pass.SetBindGroup(0, bg);
-			pass.DrawIndexed(static_cast<uint32_t>(r.VertexCount / k_VerticesPerGlyph * k_IndicesPerGlyph),
-				1, 0, static_cast<int32_t>(r.VertexStart), 0);
+			pass.DrawIndexed(static_cast<uint32_t>(k_IndicesPerGlyph), static_cast<uint32_t>(r.VertexCount),
+				0, 0, static_cast<uint32_t>(r.VertexStart));
 			++m_LastFrameDrawCalls;
 		}
 
@@ -1021,7 +1021,7 @@ namespace Funke {
 			WebGPUBackend::MarkSwapChainRendered();
 		}
 
-		m_LastFrameGlyphCount = m_Vertices.size() / k_VerticesPerGlyph;
+		m_LastFrameGlyphCount = m_Vertices.size();
 	}
 
 #if FUNKE_WITH_2D

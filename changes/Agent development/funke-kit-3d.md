@@ -1,0 +1,1 @@
+- The generator template `funke_kit.py` writes numpy numbers as plain numbers (it wrote `np.float64(1.5)`, which the engine cannot read) and refuses NaN and infinity. New: `material(...)` for standard and custom-shader materials, `f_material`, and `instance(...)` on prefabs for nested prefabs.

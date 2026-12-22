@@ -1,0 +1,1 @@
+- Removing a 3D joint with Collide Connected off lets its two bodies collide again right away. Bodies at rest relative to each other stayed inside one another.

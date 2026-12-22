@@ -31,71 +31,78 @@ namespace Funke {
 	using namespace Renderer3DDetail;
 
 	namespace Renderer3DDetail {
-		// The first enabled DirectionalLight is the main light: its ambient is the flat ambient, it alone casts directional
+		// The first enabled DirectionalLight of the scenes is the main light: its ambient is the flat ambient, it alone casts directional
 		// shadows. Point/spot lights carry their opt-in shadow settings for the local shadow budget.
-		SceneLighting CollectLights(const entt::registry& registry, const glm::vec3& cameraPosition,
+		SceneLighting CollectLights(std::span<Scene* const> scenes, const glm::vec3& cameraPosition,
 			const FrustumPlanes& cameraFrustum, int maxLights, const glm::vec3& origin) {
 			std::vector<Lighting3D::LightCandidate> candidates;
 			SceneLighting result;
 			bool anyLight = false;
 
-			const auto directional = registry.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
-			for (EntityHandle entity : directional) {
-				const auto& light = directional.get<const DirectionalLightComponent>(entity);
-				const auto& transform = directional.get<const Transform3DComponent>(entity);
-				Lighting3D::LightCandidate candidate;
-				candidate.Type = Lighting3D::LightType::Directional;
-				const glm::vec3 forward = -glm::vec3(transform.WorldMatrix[2]);
-				candidate.Direction = glm::dot(forward, forward) > 1e-8f ? glm::normalize(forward) : glm::vec3(0.0f, -1.0f, 0.0f);
-				candidate.Radiance = Lighting3D::SrgbToLinear(light.Color) * std::max(light.Intensity, 0.0f);
-				if (!anyLight) {
-					result.FlatAmbient = Lighting3D::SrgbToLinear(light.Ambient);
-					candidate.CastsShadows = light.CastShadows;
+			for (Scene* scene : scenes) {
+				const entt::registry& registry = scene->GetRegistry();
+				const auto directional = registry.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+				for (EntityHandle entity : directional) {
+					const auto& light = directional.get<const DirectionalLightComponent>(entity);
+					const auto& transform = directional.get<const Transform3DComponent>(entity);
+					Lighting3D::LightCandidate candidate;
+					candidate.Type = Lighting3D::LightType::Directional;
+					const glm::vec3 forward = -glm::vec3(transform.WorldMatrix[2]);
+					candidate.Direction = glm::dot(forward, forward) > 1e-8f ? glm::normalize(forward) : glm::vec3(0.0f, -1.0f, 0.0f);
+					candidate.Radiance = Lighting3D::SrgbToLinear(light.Color) * std::max(light.Intensity, 0.0f);
+					if (!anyLight) {
+						result.FlatAmbient = Lighting3D::SrgbToLinear(light.Ambient);
+						candidate.CastsShadows = light.CastShadows;
+						candidate.AngularSize = light.AngularSize;
+					}
+					anyLight = true;
+					candidates.push_back(candidate);
 				}
-				anyLight = true;
-				candidates.push_back(candidate);
 			}
 
-			const auto points = registry.view<const PointLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
-			for (EntityHandle entity : points) {
-				const auto& light = points.get<const PointLightComponent>(entity);
-				const auto position = glm::vec3(glm::dvec3(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity)[3]) - glm::dvec3(origin));
-				anyLight = true;
-				if (light.Intensity <= 0.0f || light.Range <= 0.0f
-					|| !IntersectsFrustumSphere(cameraFrustum, position, light.Range)) continue;
-				Lighting3D::LightCandidate candidate;
-				candidate.Type = Lighting3D::LightType::Point;
-				candidate.Position = position;
-				candidate.Radiance = Lighting3D::SrgbToLinear(light.Color) * std::max(light.Intensity, 0.0f);
-				candidate.Range = light.Range;
-				candidate.CastsShadows = light.CastShadows;
-				candidate.ShadowBias = light.ShadowBias;
-				candidate.ShadowNearPlane = light.ShadowNearPlane;
-				candidates.push_back(candidate);
+			for (Scene* scene : scenes) {
+				const entt::registry& registry = scene->GetRegistry();
+				const auto points = registry.view<const PointLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+				for (EntityHandle entity : points) {
+					const auto& light = points.get<const PointLightComponent>(entity);
+					const auto position = glm::vec3(glm::dvec3(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity)[3]) - glm::dvec3(origin));
+					anyLight = true;
+					if (light.Intensity <= 0.0f || light.Range <= 0.0f
+						|| !IntersectsFrustumSphere(cameraFrustum, position, light.Range)) continue;
+					Lighting3D::LightCandidate candidate;
+					candidate.Type = Lighting3D::LightType::Point;
+					candidate.Position = position;
+					candidate.Radiance = Lighting3D::SrgbToLinear(light.Color) * std::max(light.Intensity, 0.0f);
+					candidate.Range = light.Range;
+					candidate.CastsShadows = light.CastShadows;
+					candidate.ShadowBias = light.ShadowBias;
+					candidate.ShadowNearPlane = light.ShadowNearPlane;
+					candidates.push_back(candidate);
+				}
+
+				const auto spots = registry.view<const SpotLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+				for (EntityHandle entity : spots) {
+					const auto& light = spots.get<const SpotLightComponent>(entity);
+					const auto& transform = spots.get<const Transform3DComponent>(entity);
+					anyLight = true;
+					if (light.Intensity <= 0.0f || light.Range <= 0.0f
+						|| !IntersectsFrustumSphere(cameraFrustum, glm::vec3(glm::dvec3(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity)[3]) - glm::dvec3(origin)), light.Range)) continue;
+					Lighting3D::LightCandidate candidate;
+					candidate.Type = Lighting3D::LightType::Spot;
+					candidate.Position = glm::vec3(glm::dvec3(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity)[3]) - glm::dvec3(origin));
+					const glm::vec3 forward = -glm::vec3(transform.WorldMatrix[2]);
+					candidate.Direction = glm::dot(forward, forward) > 1e-8f ? glm::normalize(forward) : glm::vec3(0.0f, 0.0f, -1.0f);
+					candidate.Radiance = Lighting3D::SrgbToLinear(light.Color) * std::max(light.Intensity, 0.0f);
+					candidate.Range = light.Range;
+					Lighting3D::SpotAnglesToCosines(light.InnerAngle, light.OuterAngle, candidate.CosInner, candidate.CosOuter);
+					candidate.CastsShadows = light.CastShadows;
+					candidate.ShadowBias = light.ShadowBias;
+					candidate.ShadowNearPlane = light.ShadowNearPlane;
+					candidates.push_back(candidate);
+				}
 			}
 
-			const auto spots = registry.view<const SpotLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
-			for (EntityHandle entity : spots) {
-				const auto& light = spots.get<const SpotLightComponent>(entity);
-				const auto& transform = spots.get<const Transform3DComponent>(entity);
-				anyLight = true;
-				if (light.Intensity <= 0.0f || light.Range <= 0.0f
-					|| !IntersectsFrustumSphere(cameraFrustum, glm::vec3(glm::dvec3(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity)[3]) - glm::dvec3(origin)), light.Range)) continue;
-				Lighting3D::LightCandidate candidate;
-				candidate.Type = Lighting3D::LightType::Spot;
-				candidate.Position = glm::vec3(glm::dvec3(Transform3DHierarchySystem::ComputeWorldMatrixPrecise(registry, entity)[3]) - glm::dvec3(origin));
-				const glm::vec3 forward = -glm::vec3(transform.WorldMatrix[2]);
-				candidate.Direction = glm::dot(forward, forward) > 1e-8f ? glm::normalize(forward) : glm::vec3(0.0f, 0.0f, -1.0f);
-				candidate.Radiance = Lighting3D::SrgbToLinear(light.Color) * std::max(light.Intensity, 0.0f);
-				candidate.Range = light.Range;
-				Lighting3D::SpotAnglesToCosines(light.InnerAngle, light.OuterAngle, candidate.CosInner, candidate.CosOuter);
-				candidate.CastsShadows = light.CastShadows;
-				candidate.ShadowBias = light.ShadowBias;
-				candidate.ShadowNearPlane = light.ShadowNearPlane;
-				candidates.push_back(candidate);
-			}
-
-			// A scene without any light still shows its meshes shaded instead of black.
+			// Without any light the meshes still show shaded instead of black.
 			if (!anyLight) {
 				Lighting3D::LightCandidate fallback;
 				fallback.Direction = glm::normalize(glm::vec3(-0.35f, -1.0f, -0.45f));
@@ -146,14 +153,17 @@ namespace Funke {
 		}
 
 		// Use the main directional light for the sun disc when available.
-		bool FindMainDirectionalLight(const entt::registry& registry, glm::vec3& outDirection, Color& outColor) {
-			const auto view = registry.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
-			for (EntityHandle entity : view) {
-				const glm::vec3 forward = -glm::vec3(Transform3DHierarchySystem::ComputeWorldMatrix(registry, entity)[2]);
-				if (glm::dot(forward, forward) <= 1e-8f) return false;
-				outDirection = glm::normalize(forward);
-				outColor = view.get<const DirectionalLightComponent>(entity).Color;
-				return true;
+		bool FindMainDirectionalLight(std::span<Scene* const> scenes, glm::vec3& outDirection, Color& outColor) {
+			for (const Scene* scene : scenes) {
+				const entt::registry& registry = scene->GetRegistry();
+				const auto view = registry.view<const DirectionalLightComponent, const Transform3DComponent>(entt::exclude<DisabledTag>);
+				for (EntityHandle entity : view) {
+					const glm::vec3 forward = -glm::vec3(Transform3DHierarchySystem::ComputeWorldMatrix(registry, entity)[2]);
+					if (glm::dot(forward, forward) <= 1e-8f) return false;
+					outDirection = glm::normalize(forward);
+					outColor = view.get<const DirectionalLightComponent>(entity).Color;
+					return true;
+				}
 			}
 			return false;
 		}
@@ -178,6 +188,15 @@ namespace Funke {
 		environment.EnvironmentIntensity = camera.EnvironmentIntensity;
 		environment.EnvironmentRotation = camera.EnvironmentRotation;
 		environment.EnvironmentRefreshInterval = camera.EnvironmentRefreshInterval;
+		environment.VolumetricFog = camera.VolumetricFog;
+		environment.VolumetricFogColor = camera.VolumetricFogColor;
+		environment.VolumetricDensity = camera.VolumetricDensity;
+		environment.VolumetricHeight = camera.VolumetricHeight;
+		environment.VolumetricHeightFalloff = camera.VolumetricHeightFalloff;
+		environment.VolumetricAnisotropy = camera.VolumetricAnisotropy;
+		environment.VolumetricLightIntensity = camera.VolumetricLightIntensity;
+		environment.VolumetricAmbient = camera.VolumetricAmbient;
+		environment.VolumetricDistance = camera.VolumetricDistance;
 		if (camera.AmbientFromSkybox && camera.SkyboxMaterial != 0) {
 			if (const auto derived = SkyAmbient::FromMaterial(camera.SkyboxMaterial)) {
 				environment.SkyTop = derived->Top;
@@ -215,7 +234,7 @@ namespace Funke {
 		return 1.0f;
 	}
 
-	bool Renderer3D::BeginPostProcess(const PostProcessing2DComponent* settings, const Color& clearColor) {
+	bool Renderer3D::BeginPostProcess(const PostProcessing2DComponent* settings, const Color& clearColor, const Camera3DEnvironment* environment) {
 		if (!m_IsInitialized) return false;
 		const bool effects = m_PostProcessingEnabled && settings && m_Settings.PostProcessingEnabled && settings->HasEnabledEffect();
 		const bool fxaa = m_PostProcessingEnabled && m_Settings.AntiAliasing == AntiAliasingMode::FXAA;
@@ -225,7 +244,10 @@ namespace Funke {
 		const bool ssr = m_PostProcessingEnabled && m_Settings.ScreenSpaceReflections != ScreenSpaceReflectionsQualityLevel::Off;
 		// So does indirect light, for its history.
 		const bool indirect = m_PostProcessingEnabled && m_Settings.IndirectDiffuse != IndirectDiffuseQualityLevel::Off;
-		if (!effects && !fxaa && !msaa && !scaled && !ssr && !indirect) return false;
+		// Fog is traced over the drawn depth and laid over the finished image.
+		const bool fog = m_PostProcessingEnabled && m_ViewOptions.Fog && environment && environment->VolumetricFog && environment->VolumetricDensity > 0.0f
+			&& m_Settings.VolumetricFog != VolumetricFogQualityLevel::Off;
+		if (!effects && !fxaa && !msaa && !scaled && !ssr && !indirect && !fog) return false;
 		if (!m_PostProcess) m_PostProcess = std::make_unique<PostProcessState>();
 		PostProcessState& state = *m_PostProcess;
 		if (state.Active) return false;
@@ -243,7 +265,9 @@ namespace Funke {
 		// MSAA alone resolves straight into the caller: going through the RGBA16F intermediate would round pixel-art
 		// texels differently than drawing without anti-aliasing.
 		const std::optional<TextureFormat> callerFormat = ToFramebufferFormat(caller.ColorFormat);
-		const bool intermediate = effects || fxaa || scaled || !callerFormat || ((ssr || indirect) && !msaa);
+		// Only post-processing, reflections and indirect light read what is brighter than white.
+		const bool hdr = m_Settings.HdrSceneColor && (effects || ssr || indirect || fog);
+		const bool intermediate = effects || fxaa || scaled || !callerFormat || ((ssr || indirect) && !msaa) || hdr || fog;
 		const int width = intermediate ? std::max(1, static_cast<int>(std::lround(state.ViewportWidth * m_Settings.RenderScale)))
 			: static_cast<int>(caller.Width);
 		const int height = intermediate ? std::max(1, static_cast<int>(std::lround(state.ViewportHeight * m_Settings.RenderScale)))
@@ -269,7 +293,10 @@ namespace Funke {
 		state.CallerTarget = caller;
 		state.Settings = effects ? settings : nullptr;
 		state.SceneInputs = {};
+		state.SceneInputs.HdrToneMapping = hdr ? 10.0f + static_cast<float>(m_Settings.ToneMapping) : 0.0f;
 		state.AntiAlias = fxaa;
+		state.Fog.Wanted = fog;
+		state.Fog.Traced = false;
 		state.Msaa = msaaTarget;
 		state.Intermediate = intermediate;
 		state.Active = true;
@@ -302,7 +329,7 @@ namespace Funke {
 			state.Msaa = nullptr;
 		}
 		if (state.Intermediate) {
-			const Framebuffer* sceneSource = state.SceneFbo;
+			const Framebuffer* sceneSource = CompositeVolumetricFog(*state.SceneFbo);
 			const int width = sceneSource->GetWidth(), height = sceneSource->GetHeight();
 			const bool upscale = width != state.ViewportWidth || height != state.ViewportHeight;
 			const bool subrect = state.ViewportX != 0 || state.ViewportY != 0
@@ -312,12 +339,12 @@ namespace Funke {
 			if (state.AntiAlias) {
 				const AntiAliasingQualityLevel aaQuality = m_Settings.AntiAliasingQuality;
 				if (!state.Settings && !upscale) {
-					antiAliasedToTarget = state.Processor.RunAntiAliasing(*state.SceneFbo, target.ColorView, target.ColorFormat,
+					antiAliasedToTarget = state.Processor.RunAntiAliasing(*sceneSource, target.ColorView, target.ColorFormat,
 						aaQuality, true);
 				}
 				else if (const Framebuffer* antiAlias = state.AntiAliasTargets.Acquire({ width, height })) {
 					const auto aaLook = WebGPUBackend::LookupFramebufferByFboId(antiAlias->GetBackendId());
-					if (aaLook.Valid && state.Processor.RunAntiAliasing(*state.SceneFbo, aaLook.ColorView, aaLook.ColorFormat,
+					if (aaLook.Valid && state.Processor.RunAntiAliasing(*sceneSource, aaLook.ColorView, aaLook.ColorFormat,
 						aaQuality, false)) {
 						sceneSource = antiAlias;
 					}
@@ -430,11 +457,13 @@ namespace Funke {
 		view.LodViewId = cameraScene->GetEntityPersistentID(cameraEntity);
 		const auto* postProcessing = camera.PostProcessingEnabled
 			? registry.try_get<PostProcessing2DComponent>(cameraEntity) : nullptr;
-		const bool postProcess = BeginPostProcess(postProcessing, camera.ClearColor);
+		const bool postProcess = BeginPostProcess(postProcessing, camera.ClearColor, &view.Environment);
+		BeginView(m_SceneProvider, cameraScene);
 		RenderSky(view, cameraScene);
 		m_SceneProvider([&](Scene& scene) {
 			RenderScene(scene, view);
 		});
+		EndView();
 		if (!Application::IsEditor()) {
 			if (Gizmo::GetShowInRuntime()) QueueGizmos(view, GizmoLayerMask::Shared | GizmoLayerMask::Debug);
 			FlushLines(view, true);
@@ -443,6 +472,28 @@ namespace Funke {
 		if (postProcess) EndPostProcess();
 		m_RenderedThisFrame = true;
 		return true;
+	}
+
+	void Renderer3D::BeginView(const SceneProvider& scenes, Scene* cameraScene) {
+		EndView();
+		if (!scenes) return;
+		scenes([&](Scene& scene) { m_ViewScenes.push_back(&scene); });
+		const auto camera = std::find(m_ViewScenes.begin(), m_ViewScenes.end(), cameraScene);
+		if (camera != m_ViewScenes.end()) std::rotate(m_ViewScenes.begin(), camera, camera + 1);
+		// The first scene drawn already reads the others' lights and casters.
+		if (m_ViewScenes.size() > 1) for (Scene* scene : m_ViewScenes) Transform3DHierarchySystem::Propagate(*scene);
+	}
+
+	void Renderer3D::EndView() {
+		m_ViewScenes.clear();
+		m_SoloScene = nullptr;
+		m_ViewShadows = {};
+	}
+
+	std::span<Scene* const> Renderer3D::GetLightScenes(Scene& scene) {
+		if (std::find(m_ViewScenes.begin(), m_ViewScenes.end(), &scene) != m_ViewScenes.end()) return m_ViewScenes;
+		m_SoloScene = &scene;
+		return { &m_SoloScene, 1 };
 	}
 
 	void Renderer3D::RenderSky(const Camera3DView& view, Scene* lightScene) {
@@ -494,14 +545,15 @@ namespace Funke {
 		Color lightColor(1.0f, 1.0f, 1.0f, 1.0f);
 		bool hasSun = false;
 		if (lightScene && environment.SunSize > 0.0f) {
-			hasSun = FindMainDirectionalLight(lightScene->GetRegistry(), lightDirection, lightColor);
+			hasSun = FindMainDirectionalLight(GetLightScenes(*lightScene), lightDirection, lightColor);
 		}
 		const float sunRadius = glm::radians(std::clamp(environment.SunSize, 0.0f, 45.0f));
 		sky.SunDirection = glm::vec4(-lightDirection, std::cos(sunRadius));
 		// The disc reads as a light source, so it is pulled towards white.
 		const glm::vec3 sunColor = glm::mix(glm::vec3(lightColor.r, lightColor.g, lightColor.b), glm::vec3(1.0f), 0.6f);
-		sky.SunColor = glm::vec4(sunColor, hasSun ? 1.0f : 0.0f);
-		sky.Params = glm::vec4(IsSrgbFormat(target.ColorFormat) ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+		// A probe leaves the disc out, like the captured sky: the light's own highlight already stands for it.
+		sky.SunColor = glm::vec4(sunColor, hasSun && !gpu.ProbeCaptureActive ? 1.0f : 0.0f);
+		sky.Params = glm::vec4(IsSrgbFormat(target.ColorFormat) || gpu.ProbeCaptureActive ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 		queue.WriteBuffer(gpu.SkyUniformBuffer, 0, &sky, sizeof(sky));
 
 		wgpu::RenderPassColorAttachment colorAttachment{};
@@ -511,7 +563,7 @@ namespace Funke {
 		colorAttachment.depthSlice = wgpu::kDepthSliceUndefined;
 
 		wgpu::RenderPassDescriptor passDesc{};
-		passDesc.label = gpu.MirrorPassActive ? "renderer3d-reflection-sky" : "renderer3d-sky";
+		passDesc.label = gpu.ProbeCaptureActive ? "renderer3d-probe-sky" : gpu.MirrorPassActive ? "renderer3d-reflection-sky" : "renderer3d-sky";
 		passDesc.colorAttachmentCount = 1;
 		passDesc.colorAttachments = &colorAttachment;
 		GpuPassTrace passTrace(encoder, passDesc);
@@ -547,7 +599,10 @@ namespace Funke {
 		Transform3DHierarchySystem::Propagate(scene);
 		if (!m_Prewarms.empty()) RunPrewarms(scene);
 		// Before any mesh pass of this view (a planar reflection's too): may capture and filter the sky.
-		m_Gpu->PrepareEnvironment(view.Environment, &scene, m_ViewOptions);
+		m_Gpu->PrepareEnvironment(view.Environment, GetLightScenes(scene), m_ViewOptions);
+		// Before the reflection probes, whose captures show its light.
+		UpdateLightProbeVolumes(scene, view);
+		UpdateReflectionProbes(scene, view);
 		RenderPlanarReflection(scene, view);
 		RenderMeshes(scene, view);
 		// Particle billboards would cover the edges.

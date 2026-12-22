@@ -6,7 +6,7 @@ Click the **Rendering** button (three vertical sliders) in the Editor View's top
 |---|---|---|---|
 | Lighting | — | Yes | Off uses unlit base colors and textures. Custom mesh shaders are bypassed while lighting is off because they may implement their own lighting. |
 | Shadows | — | Yes | Gates the built-in directional shadow pass; requires Lighting and project/light shadow settings. |
-| Fog | — | Yes | Gates the main camera's distance fog; it does not enable fog on a camera that has none. |
+| Fog | — | Yes | Gates the main camera's distance fog and volumetric fog; it does not enable fog on a camera that has none. |
 | Skybox | — | Yes | Hides the background sky without removing its ambient illumination. |
 | 2D Scene Effects | Yes | With the 2D module | Gates registered package effects on 2D content, including Funke.Lighting2D lighting and shadows. Separate from camera post-processing. |
 | Custom Material Shaders | Yes | Yes | Uses standard sprite/mesh rendering and procedural sky when disabled. Does not disable camera post-processing shaders. |

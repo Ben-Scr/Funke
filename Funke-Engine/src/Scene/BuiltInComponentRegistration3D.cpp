@@ -11,6 +11,8 @@
 #include "Components/Graphics/MeshRendererComponent.hpp"
 #include "Components/Graphics/ParticleSystem3DComponent.hpp"
 #include "Components/Graphics/PlanarReflectionComponent.hpp"
+#include "Components/Graphics/ReflectionProbeComponent.hpp"
+#include "Components/Graphics/LightProbeVolumeComponent.hpp"
 #include "Components/Graphics/PointLightComponent.hpp"
 #include "Components/Graphics/SpotLightComponent.hpp"
 #include "Assets/AssetKind.hpp"
@@ -87,7 +89,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			desc.DisplayName = useFar ? "Far Mesh" : "Custom Mesh";
 			desc.Type = PropertyType::AssetRef;
 			desc.Metadata.AssetKindFilter = AssetKind::Mesh;
-			desc.Metadata.Tooltip = "A mesh asset (.obj, .gltf, .glb) drawn instead of the primitive Mesh. None draws the primitive.";
+			desc.Metadata.Tooltip = "A mesh asset (.obj, .fbx, .gltf, .glb). Choose None to draw the primitive.";
 			if (useFar) desc.Metadata.Tooltip = "Optional lower-detail mesh. None disables distance switching.";
 			desc.Get = [useFar](const Entity& e) -> PropertyValue {
 				PropertyValue v;
@@ -112,6 +114,10 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 
 		bool IsFogOn(const Entity& e) {
 			return e.GetComponent<Camera3DComponent>().FogEnabled;
+		}
+
+		bool IsVolumetricFogOn(const Entity& e) {
+			return e.GetComponent<Camera3DComponent>().VolumetricFog;
 		}
 
 		bool IsEnvironmentLit(const Entity& e) {
@@ -233,6 +239,25 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				Properties::Meta::Clamp(0.0, 100000.0, 0.5f).WithEnabledIf(IsFogOn).WithTooltip("Distance where the fog begins.")),
 			Properties::Make("FogEnd", "Fog End", &Camera3DComponent::FogEnd,
 				Properties::Meta::Clamp(0.0, 100000.0, 0.5f).WithEnabledIf(IsFogOn).WithTooltip("Distance where meshes are fully fogged.")),
+			Properties::Make("VolumetricFog", "Volumetric Fog", &Camera3DComponent::VolumetricFog,
+				Properties::Meta::Tooltip("Air that catches light: sun shafts through shadows and a glow around point and spot lights. "
+					"Quality is set in Project Settings, Graphics.")),
+			Properties::Make("VolumetricFogColor", "Volumetric Color", &Camera3DComponent::VolumetricFogColor,
+				Properties::Meta::EnabledIf(IsVolumetricFogOn)),
+			Properties::Make("VolumetricDensity", "Volumetric Density", &Camera3DComponent::VolumetricDensity,
+				Properties::Meta::Clamp(0.0, 10.0, 0.001f).WithEnabledIf(IsVolumetricFogOn).WithTooltip("How much light the air catches per world unit. 0.02 to 0.05 is dusty air, 0.3 thick fog.")),
+			Properties::Make("VolumetricHeight", "Volumetric Base Height", &Camera3DComponent::VolumetricHeight,
+				Properties::Meta::Clamp(-100000.0, 100000.0, 0.1f).WithEnabledIf(IsVolumetricFogOn).WithTooltip("World height up to which the fog has its full density.")),
+			Properties::Make("VolumetricHeightFalloff", "Volumetric Height Falloff", &Camera3DComponent::VolumetricHeightFalloff,
+				Properties::Meta::Clamp(0.0, 10.0, 0.01f).WithEnabledIf(IsVolumetricFogOn).WithTooltip("How fast the fog thins out above Base Height; 0 keeps the same density everywhere.")),
+			Properties::Make("VolumetricAnisotropy", "Volumetric Anisotropy", &Camera3DComponent::VolumetricAnisotropy,
+				Properties::Meta::Clamp(-0.95, 0.95, 0.01f).WithEnabledIf(IsVolumetricFogOn).WithTooltip("Above 0, fog glows most when looking towards the light; 0 scatters evenly; below 0 it glows with the light behind the camera.")),
+			Properties::Make("VolumetricLightIntensity", "Volumetric Light Intensity", &Camera3DComponent::VolumetricLightIntensity,
+				Properties::Meta::Clamp(0.0, 16.0, 0.01f).WithEnabledIf(IsVolumetricFogOn).WithTooltip("Multiplier on the light of the sun, point and spot lights in the fog.")),
+			Properties::Make("VolumetricAmbient", "Volumetric Ambient", &Camera3DComponent::VolumetricAmbient,
+				Properties::Meta::Clamp(0.0, 16.0, 0.01f).WithEnabledIf(IsVolumetricFogOn).WithTooltip("How much of the ambient light brightens the fog. Ambient light is not shadowed; keep it low indoors.")),
+			Properties::Make("VolumetricDistance", "Volumetric Distance", &Camera3DComponent::VolumetricDistance,
+				Properties::Meta::Clamp(1.0, 1000.0, 0.5f).WithEnabledIf(IsVolumetricFogOn).WithTooltip("World units from the camera that the fog covers.")),
 		};
 		AddCameraOutputProperties<Camera3DComponent>(cameraInfo);
 		cameraInfo.serialize = [](Entity e) -> Json::Value {
@@ -271,6 +296,15 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			if (c.EnvironmentRefreshInterval != d.EnvironmentRefreshInterval) {
 				v.AddMember("environmentRefreshInterval", Json::Value(c.EnvironmentRefreshInterval));
 			}
+			if (c.VolumetricFog) v.AddMember("volumetricFog", Json::Value(true));
+			if (c.VolumetricFogColor != d.VolumetricFogColor) v.AddMember("volumetricColor", UIColorToJson(c.VolumetricFogColor));
+			if (c.VolumetricDensity != d.VolumetricDensity) v.AddMember("volumetricDensity", Json::Value(c.VolumetricDensity));
+			if (c.VolumetricHeight != d.VolumetricHeight) v.AddMember("volumetricHeight", Json::Value(c.VolumetricHeight));
+			if (c.VolumetricHeightFalloff != d.VolumetricHeightFalloff) v.AddMember("volumetricHeightFalloff", Json::Value(c.VolumetricHeightFalloff));
+			if (c.VolumetricAnisotropy != d.VolumetricAnisotropy) v.AddMember("volumetricAnisotropy", Json::Value(c.VolumetricAnisotropy));
+			if (c.VolumetricLightIntensity != d.VolumetricLightIntensity) v.AddMember("volumetricLightIntensity", Json::Value(c.VolumetricLightIntensity));
+			if (c.VolumetricAmbient != d.VolumetricAmbient) v.AddMember("volumetricAmbient", Json::Value(c.VolumetricAmbient));
+			if (c.VolumetricDistance != d.VolumetricDistance) v.AddMember("volumetricDistance", Json::Value(c.VolumetricDistance));
 			return v;
 		};
 		cameraInfo.deserialize = [](Entity e, const Json::Value& v) {
@@ -304,6 +338,15 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.EnvironmentIntensity = std::max(ReadFloat(v, "environmentIntensity", d.EnvironmentIntensity), 0.0f);
 			c.EnvironmentRotation = ReadFloat(v, "environmentRotation", d.EnvironmentRotation);
 			c.EnvironmentRefreshInterval = std::max(ReadFloat(v, "environmentRefreshInterval", d.EnvironmentRefreshInterval), 0.0f);
+			c.VolumetricFog = ReadBool(v, "volumetricFog", d.VolumetricFog);
+			c.VolumetricFogColor = ReadColor(v, "volumetricColor", d.VolumetricFogColor);
+			c.VolumetricDensity = std::clamp(ReadFloat(v, "volumetricDensity", d.VolumetricDensity), 0.0f, 10.0f);
+			c.VolumetricHeight = std::clamp(ReadFloat(v, "volumetricHeight", d.VolumetricHeight), -100000.0f, 100000.0f);
+			c.VolumetricHeightFalloff = std::clamp(ReadFloat(v, "volumetricHeightFalloff", d.VolumetricHeightFalloff), 0.0f, 10.0f);
+			c.VolumetricAnisotropy = std::clamp(ReadFloat(v, "volumetricAnisotropy", d.VolumetricAnisotropy), -0.95f, 0.95f);
+			c.VolumetricLightIntensity = std::clamp(ReadFloat(v, "volumetricLightIntensity", d.VolumetricLightIntensity), 0.0f, 16.0f);
+			c.VolumetricAmbient = std::clamp(ReadFloat(v, "volumetricAmbient", d.VolumetricAmbient), 0.0f, 16.0f);
+			c.VolumetricDistance = std::clamp(ReadFloat(v, "volumetricDistance", d.VolumetricDistance), 1.0f, 1000.0f);
 		};
 		registry.Register<Camera3DComponent>(cameraInfo);
 
@@ -379,6 +422,8 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 				Properties::Meta::Tooltip("Flat light added everywhere; only the main (first) directional light's ambient is used.")),
 			Properties::Make("CastShadows", "Cast Shadows", &DirectionalLightComponent::CastShadows,
 				Properties::Meta::Tooltip("Only the main (first) directional light casts shadows; quality, distance and cascades are Graphics settings.")),
+			Properties::Make("AngularSize", "Angular Size", &DirectionalLightComponent::AngularSize, Properties::Meta::Clamp(0.0, 20.0, 0.01f)
+				.WithTooltip("Apparent diameter in degrees (the real sun: 0.53). Above 0, shadow edges soften with the distance to their caster; 0 = same edge everywhere.")),
 		};
 		lightInfo.serialize = [](Entity e) -> Json::Value {
 			const auto& c = e.GetComponent<DirectionalLightComponent>();
@@ -387,6 +432,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			v.AddMember("intensity", Json::Value(c.Intensity));
 			v.AddMember("ambient", UIColorToJson(c.Ambient));
 			v.AddMember("castShadows", Json::Value(c.CastShadows));
+			if (c.AngularSize != 0.0f) v.AddMember("angularSize", Json::Value(c.AngularSize));
 			return v;
 		};
 		lightInfo.deserialize = [](Entity e, const Json::Value& v) {
@@ -396,6 +442,7 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.Intensity = ReadFloat(v, "intensity", d.Intensity);
 			c.Ambient = ReadColor(v, "ambient", d.Ambient);
 			c.CastShadows = ReadBool(v, "castShadows", d.CastShadows);
+			c.AngularSize = std::clamp(ReadFloat(v, "angularSize", d.AngularSize), 0.0f, 20.0f);
 		};
 		registry.Register<DirectionalLightComponent>(lightInfo);
 
@@ -537,6 +584,156 @@ namespace Funke::BuiltInComponentRegistrationInternal {
 			c.IncludeParticles = ReadBool(v, "includeParticles", d.IncludeParticles);
 		};
 		registry.Register<PlanarReflectionComponent>(reflectionInfo);
+
+		// ── Reflection Probe ─────────────────────────────────────────
+		ComponentInfo probeInfo{ "Reflection Probe", "3D", ComponentCategory::Component };
+		probeInfo.serializedName = "ReflectionProbe";
+		{
+			PropertyDescriptor layers;
+			layers.Name = "LayerMask";
+			layers.DisplayName = "Layer Mask";
+			layers.Type = PropertyType::FlagEnum;
+			layers.Metadata.IsPhysicsLayerMask = true;
+			layers.Metadata.Tooltip = "Physics layers drawn into the capture. An entity without a Physics Layer component is on layer 1.";
+			layers.Get = [](const Entity& e) {
+				PropertyValue value;
+				value.Type = PropertyType::FlagEnum;
+				value.IntValue = static_cast<int64_t>(e.GetComponent<ReflectionProbeComponent>().LayerMask);
+				return value;
+			};
+			layers.Set = [](Entity& e, const PropertyValue& value) {
+				e.GetComponent<ReflectionProbeComponent>().LayerMask = static_cast<uint64_t>(value.IntValue);
+			};
+			probeInfo.properties = {
+				Properties::Make("BoxSize", "Box Size", &ReflectionProbeComponent::BoxSize,
+					Properties::Meta::Clamp(0.0, 10000.0, 0.1f).WithTooltip("Size of the box in world units. Lit surfaces inside reflect what the probe sees.")),
+				Properties::Make("BoxOffset", "Box Offset", &ReflectionProbeComponent::BoxOffset,
+					Properties::Meta::Tooltip("Centre of the box relative to the entity. The capture is taken from the entity itself, so keep it inside the box and out of solid objects.")),
+				Properties::Make("BlendDistance", "Blend Distance", &ReflectionProbeComponent::BlendDistance,
+					Properties::Meta::Clamp(0.0, 1000.0, 0.05f).WithTooltip("World units from the box walls inwards over which the probe fades in.")),
+				Properties::Make("BoxProjection", "Box Projection", &ReflectionProbeComponent::BoxProjection,
+					Properties::Meta::Tooltip("Line reflections up with the walls of the box. Turn off for open surroundings without walls.")),
+				Properties::Make("Intensity", "Intensity", &ReflectionProbeComponent::Intensity,
+					Properties::Meta::Clamp(0.0, 10.0, 0.01f)),
+				Properties::Make("Priority", "Priority", &ReflectionProbeComponent::Priority,
+					Properties::Meta::Tooltip("Where boxes overlap, the higher priority covers the lower one; equal ones: the smaller box.")),
+				Properties::Make("RefreshInterval", "Refresh Interval", &ReflectionProbeComponent::RefreshInterval,
+					Properties::Meta::Clamp(0.0, 3600.0, 0.05f).WithTooltip("Seconds between captures. 0 captures once, and again when the probe is moved or a script asks.")),
+				std::move(layers),
+			};
+		}
+		probeInfo.serialize = [](Entity e) -> Json::Value {
+			const auto& c = e.GetComponent<ReflectionProbeComponent>();
+			Json::Value v = Json::Value::MakeObject();
+			v.AddMember("boxSizeX", Json::Value(c.BoxSize.x));
+			v.AddMember("boxSizeY", Json::Value(c.BoxSize.y));
+			v.AddMember("boxSizeZ", Json::Value(c.BoxSize.z));
+			v.AddMember("boxOffsetX", Json::Value(c.BoxOffset.x));
+			v.AddMember("boxOffsetY", Json::Value(c.BoxOffset.y));
+			v.AddMember("boxOffsetZ", Json::Value(c.BoxOffset.z));
+			v.AddMember("blendDistance", Json::Value(c.BlendDistance));
+			v.AddMember("boxProjection", Json::Value(c.BoxProjection));
+			v.AddMember("intensity", Json::Value(c.Intensity));
+			v.AddMember("priority", Json::Value(c.Priority));
+			v.AddMember("refreshInterval", Json::Value(c.RefreshInterval));
+			v.AddMember("layerMask", c.LayerMask);
+			return v;
+		};
+		probeInfo.deserialize = [](Entity e, const Json::Value& v) {
+			auto& c = e.GetComponent<ReflectionProbeComponent>();
+			const ReflectionProbeComponent d{};
+			c.BoxSize.x = std::max(ReadFloat(v, "boxSizeX", d.BoxSize.x), 0.0f);
+			c.BoxSize.y = std::max(ReadFloat(v, "boxSizeY", d.BoxSize.y), 0.0f);
+			c.BoxSize.z = std::max(ReadFloat(v, "boxSizeZ", d.BoxSize.z), 0.0f);
+			c.BoxOffset.x = ReadFloat(v, "boxOffsetX", d.BoxOffset.x);
+			c.BoxOffset.y = ReadFloat(v, "boxOffsetY", d.BoxOffset.y);
+			c.BoxOffset.z = ReadFloat(v, "boxOffsetZ", d.BoxOffset.z);
+			c.BlendDistance = std::max(ReadFloat(v, "blendDistance", d.BlendDistance), 0.0f);
+			c.BoxProjection = ReadBool(v, "boxProjection", d.BoxProjection);
+			c.Intensity = std::max(ReadFloat(v, "intensity", d.Intensity), 0.0f);
+			const Json::Value* priority = v.FindMember("priority");
+			c.Priority = priority ? priority->AsIntOr(d.Priority) : d.Priority;
+			c.RefreshInterval = std::max(ReadFloat(v, "refreshInterval", d.RefreshInterval), 0.0f);
+			const Json::Value* mask = v.FindMember("layerMask");
+			c.LayerMask = mask ? mask->AsUInt64Or(d.LayerMask) : d.LayerMask;
+		};
+		registry.Register<ReflectionProbeComponent>(probeInfo);
+
+		// ── Light Probe Volume ───────────────────────────────────────
+		ComponentInfo volumeInfo{ "Light Probe Volume", "3D", ComponentCategory::Component };
+		volumeInfo.serializedName = "LightProbeVolume";
+		{
+			PropertyDescriptor layers;
+			layers.Name = "LayerMask";
+			layers.DisplayName = "Layer Mask";
+			layers.Type = PropertyType::FlagEnum;
+			layers.Metadata.IsPhysicsLayerMask = true;
+			layers.Metadata.Tooltip = "Physics layers the probes see. An entity without a Physics Layer component is on layer 1.";
+			layers.Get = [](const Entity& e) {
+				PropertyValue value;
+				value.Type = PropertyType::FlagEnum;
+				value.IntValue = static_cast<int64_t>(e.GetComponent<LightProbeVolumeComponent>().LayerMask);
+				return value;
+			};
+			layers.Set = [](Entity& e, const PropertyValue& value) {
+				e.GetComponent<LightProbeVolumeComponent>().LayerMask = static_cast<uint64_t>(value.IntValue);
+			};
+			using Volume = LightProbeVolumeComponent;
+			volumeInfo.properties = {
+				Properties::Make("BoxSize", "Box Size", &Volume::BoxSize,
+					Properties::Meta::Clamp(0.0, 10000.0, 0.1f).WithTooltip("Size of the box in world units. Lit surfaces inside take sky and bounced light from its probes.")),
+				Properties::Make("ProbeSpacing", "Probe Spacing", &Volume::ProbeSpacing,
+					Properties::Meta::Clamp(0.05, 1000.0, 0.05f).WithTooltip("World units between probes. A camera uses at most 1000 probes; the spacing grows until the box fits.")),
+				Properties::Make("BlendDistance", "Blend Distance", &Volume::BlendDistance,
+					Properties::Meta::Clamp(0.0, 1000.0, 0.05f).WithTooltip("World units beyond the box walls over which the volume fades out.")),
+				Properties::Make("Intensity", "Intensity", &Volume::Intensity,
+					Properties::Meta::Clamp(0.0, 10.0, 0.01f).WithTooltip("Brightness of the light from the probes. 1 is what they measured; each bounce multiplies it again, so values above 1 grow quickly.")),
+				Properties::Make("CaptureDistance", "Capture Distance", &Volume::CaptureDistance,
+					Properties::Meta::Clamp(1.0, 10000.0, 1.0f).WithTooltip("How far the probes see. Everything beyond counts as sky.")),
+				Properties::Make("RefreshInterval", "Refresh Interval", &Volume::RefreshInterval,
+					Properties::Meta::Clamp(0.0, 3600.0, 0.05f).WithTooltip("Seconds between updates of the whole box, for a moving sun or doors. 0 updates until settled, and again when the volume is moved or a script asks.")),
+				Properties::Make("ProbesPerFrame", "Probes Per Frame", &Volume::ProbesPerFrame,
+					Properties::Meta::Clamp(1.0, 32.0, 1.0f).WithTooltip("Probes captured per frame once all were seen. Each draws the scene around it in six small images.")),
+				Properties::Make("Priority", "Priority", &Volume::Priority,
+					Properties::Meta::Tooltip("Where boxes overlap, the higher priority covers the lower one; equal ones: the smaller box.")),
+				std::move(layers),
+			};
+		}
+		volumeInfo.serialize = [](Entity e) -> Json::Value {
+			const auto& c = e.GetComponent<LightProbeVolumeComponent>();
+			Json::Value v = Json::Value::MakeObject();
+			v.AddMember("boxSizeX", Json::Value(c.BoxSize.x));
+			v.AddMember("boxSizeY", Json::Value(c.BoxSize.y));
+			v.AddMember("boxSizeZ", Json::Value(c.BoxSize.z));
+			v.AddMember("probeSpacing", Json::Value(c.ProbeSpacing));
+			v.AddMember("blendDistance", Json::Value(c.BlendDistance));
+			v.AddMember("intensity", Json::Value(c.Intensity));
+			v.AddMember("captureDistance", Json::Value(c.CaptureDistance));
+			v.AddMember("refreshInterval", Json::Value(c.RefreshInterval));
+			v.AddMember("probesPerFrame", Json::Value(c.ProbesPerFrame));
+			v.AddMember("priority", Json::Value(c.Priority));
+			v.AddMember("layerMask", c.LayerMask);
+			return v;
+		};
+		volumeInfo.deserialize = [](Entity e, const Json::Value& v) {
+			auto& c = e.GetComponent<LightProbeVolumeComponent>();
+			const LightProbeVolumeComponent d{};
+			c.BoxSize.x = std::max(ReadFloat(v, "boxSizeX", d.BoxSize.x), 0.0f);
+			c.BoxSize.y = std::max(ReadFloat(v, "boxSizeY", d.BoxSize.y), 0.0f);
+			c.BoxSize.z = std::max(ReadFloat(v, "boxSizeZ", d.BoxSize.z), 0.0f);
+			c.ProbeSpacing = std::max(ReadFloat(v, "probeSpacing", d.ProbeSpacing), 0.05f);
+			c.BlendDistance = std::max(ReadFloat(v, "blendDistance", d.BlendDistance), 0.0f);
+			c.Intensity = std::max(ReadFloat(v, "intensity", d.Intensity), 0.0f);
+			c.CaptureDistance = std::max(ReadFloat(v, "captureDistance", d.CaptureDistance), 1.0f);
+			c.RefreshInterval = std::max(ReadFloat(v, "refreshInterval", d.RefreshInterval), 0.0f);
+			const Json::Value* perFrame = v.FindMember("probesPerFrame");
+			c.ProbesPerFrame = std::clamp(perFrame ? perFrame->AsIntOr(d.ProbesPerFrame) : d.ProbesPerFrame, 1, 32);
+			const Json::Value* priority = v.FindMember("priority");
+			c.Priority = priority ? priority->AsIntOr(d.Priority) : d.Priority;
+			const Json::Value* mask = v.FindMember("layerMask");
+			c.LayerMask = mask ? mask->AsUInt64Or(d.LayerMask) : d.LayerMask;
+		};
+		registry.Register<LightProbeVolumeComponent>(volumeInfo);
 	}
 }
 

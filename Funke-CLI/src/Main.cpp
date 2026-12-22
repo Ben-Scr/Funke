@@ -239,7 +239,9 @@ engine does and reports what it would reject or silently repair: unparsable file
 missing GUIDs, dangling asset references, entities without a uuid, duplicate entity uuids, missing
 build scenes, component keys the engine never reads. The project's native packages are loaded so their
 components are checked too; a package without a build for this engine is named on stderr and its
-components stay unchecked. Read-only. Exit code 1 when errors were found (--strict: warnings too).)", &RunValidate },
+components stay unchecked. Values of Data Assets and C# script fields are checked against the field
+types of the built scripts (dotnet build); without an up-to-date build a note on stderr says they were
+not. Read-only. Exit code 1 when errors were found (--strict: warnings too).)", &RunValidate },
 
 			Command{ "assets", "Asset registry maintenance",
 R"(funke assets refresh [--project <dir>]   Write a .meta (with a GUID) for every asset that lacks one

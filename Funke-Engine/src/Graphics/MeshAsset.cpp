@@ -3,21 +3,26 @@
 
 #include "Assets/AssetRegistry.hpp"
 #include "Assets/AssetLoader.hpp"
+#include "Graphics/FbxImporter.hpp"
 #include "Graphics/GltfImporter.hpp"
 #include "Graphics/ImageProcessing.hpp"
 #include <sstream>
 #include "Graphics/SkeletalAnimation.hpp"
+#include "Jobs/ParallelFor.hpp"
 #include "Serialization/File.hpp"
 #include "Serialization/FileStamp.hpp"
 #include "Serialization/Path.hpp"
 #include "Utils/CharConv.hpp"
+#include "../../../External/ufbx/ufbx.h"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <chrono>
 #include <filesystem>
 #include <limits>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -85,6 +90,7 @@ namespace Funke {
 			int64_t Position = k_NoIndex;
 			int64_t Uv = k_NoIndex;
 			int64_t Normal = k_NoIndex;
+			uint64_t Smoothing = 0;
 			bool operator==(const Corner&) const = default;
 		};
 
@@ -93,8 +99,47 @@ namespace Funke {
 				size_t hash = std::hash<int64_t>{}(c.Position);
 				hash ^= std::hash<int64_t>{}(c.Uv) + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2);
 				hash ^= std::hash<int64_t>{}(c.Normal) + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2);
+				hash ^= std::hash<uint64_t>{}(c.Smoothing) + 0x9e3779b97f4a7c15ULL + (hash << 6) + (hash >> 2);
 				return hash;
 			}
+		};
+
+		// Corner -> index in insertion order. One flat table: a node per corner dominated the load time of large models.
+		class CornerTable {
+		public:
+			explicit CornerTable(size_t expected) { Rehash(std::bit_ceil(std::max<size_t>(expected * 2, 64))); }
+
+			std::pair<uint32_t, bool> TryAdd(const Corner& corner) {
+				if ((m_Corners.size() + 1) * 2 > m_Slots.size()) Rehash(m_Slots.size() * 2);
+				size_t slot = Slot(corner);
+				for (; m_Slots[slot] != k_Empty; slot = (slot + 1) & (m_Slots.size() - 1)) {
+					if (m_Corners[m_Slots[slot]] == corner) return { m_Slots[slot], false };
+				}
+				const auto index = static_cast<uint32_t>(m_Corners.size());
+				m_Slots[slot] = index;
+				m_Corners.push_back(corner);
+				return { index, true };
+			}
+			size_t Size() const { return m_Corners.size(); }
+
+		private:
+			static constexpr uint32_t k_Empty = UINT32_MAX;
+
+			// The multiplication mixes upwards, so the slot comes from the high bits.
+			size_t Slot(const Corner& corner) const { return (CornerHash{}(corner) * 0x9e3779b97f4a7c15ull) >> m_Shift; }
+			void Rehash(size_t slots) {
+				m_Slots.assign(slots, k_Empty);
+				m_Shift = 64 - std::countr_zero(slots);
+				for (size_t i = 0; i < m_Corners.size(); ++i) {
+					size_t slot = Slot(m_Corners[i]);
+					while (m_Slots[slot] != k_Empty) slot = (slot + 1) & (slots - 1);
+					m_Slots[slot] = static_cast<uint32_t>(i);
+				}
+			}
+
+			std::vector<uint32_t> m_Slots;
+			std::vector<Corner> m_Corners;
+			int m_Shift = 0;
 		};
 
 		struct Entry {
@@ -171,18 +216,47 @@ namespace Funke {
 		return std::string(line);
 	}
 
+	static bool ObjLibraries(std::string_view line, ObjGroups& groups) {
+		for (;;) {
+			const size_t start = line.find_first_not_of(" \t\r");
+			if (start == std::string_view::npos) return false;
+			line.remove_prefix(start);
+			// A quoted library has an explicit boundary. Otherwise keep spaces up to the .mtl suffix.
+			size_t end = 0;
+			if (line.front() == '"') {
+				end = line.find('"', 1);
+				if (end == std::string_view::npos) return false;
+				++end;
+			} else {
+				do {
+					end = line.find_first_of(" \t\r", end + 1);
+				} while (end != std::string_view::npos && !line.substr(0, end).ends_with(".mtl")
+					&& !line.substr(0, end).ends_with(".MTL"));
+			}
+			auto name = ObjArgument(line.substr(0, end));
+			if (name.empty()) return false;
+			groups.Libraries.push_back(std::move(name));
+			if (end == std::string_view::npos || line.find_first_not_of(" \t\r", end) == std::string_view::npos) return true;
+			line.remove_prefix(end);
+		}
+	}
+
 	static bool ParseObjGeometry(std::string_view text, PrimitiveMeshData& outMesh, std::string* outError, ObjGroups* groups) {
+		if (text.starts_with("\xef\xbb\xbf")) text.remove_prefix(3);
 		std::string material;
 		outMesh = {};
 		std::vector<glm::vec3> positions;
 		std::vector<glm::vec2> uvs;
 		std::vector<glm::vec3> normals;
-		std::unordered_map<Corner, uint32_t, CornerHash> vertexByCorner;
-		// Per output vertex: its position index (generated normals are shared per position) and whether it lacks a normal.
-		std::vector<int64_t> vertexPosition;
-		std::vector<uint8_t> vertexNeedsNormal;
-		bool anyMissingNormal = false;
+		// A corner takes about 40 bytes of text.
+		CornerTable vertexByCorner(std::min<size_t>(text.size() / 64, 1u << 20));
+		// UV seams share generated normals within one smoothing group. Explicit normals always win.
+		uint32_t smoothing = 1;
+		CornerTable normalGroups(0);
+		std::vector<uint32_t> vertexGroups;
 		std::vector<uint32_t> polygon;
+		std::vector<ufbx_vec3> points;
+		std::vector<uint32_t> local, triangles;
 		size_t lineNumber = 0;
 
 		auto fail = [&](const std::string& message) {
@@ -212,8 +286,20 @@ namespace Funke {
 				if (const std::string_view v = NextToken(line); !v.empty() && !ParseFloat(v, value.y)) return fail("invalid 'vt' value");
 				uvs.push_back(value);
 			}
-			else if (groups && keyword == "mtllib") groups->Libraries.push_back(ObjArgument(line));
+			else if (groups && keyword == "mtllib") {
+				if (!ObjLibraries(line, *groups)) return fail("expected a material library after 'mtllib'");
+			}
 			else if (groups && keyword == "usemtl") material = ObjArgument(line);
+			else if (keyword == "s") {
+				const auto group = NextToken(line);
+				if (group == "off") smoothing = 0;
+				else if (group == "on") smoothing = 1;
+				else if (!group.empty()) {
+					uint32_t number;
+					const auto parsed = std::from_chars(group.data(), group.data() + group.size(), number);
+					if (parsed.ec == std::errc() && parsed.ptr == group.data() + group.size()) smoothing = number;
+				}
+			}
 			else if (keyword == "f") {
 				if (groups && (groups->Runs.empty() || groups->Runs.back().first != material))
 					groups->Runs.emplace_back(material, static_cast<uint32_t>(outMesh.Indices.size()));
@@ -228,31 +314,54 @@ namespace Funke {
 						uvToken = rest.substr(0, secondSlash);
 						if (secondSlash != std::string_view::npos) normalToken = rest.substr(secondSlash + 1);
 					}
-					const Corner corner{ ResolveIndex(token.substr(0, slash), positions.size()),
+					Corner corner{ ResolveIndex(token.substr(0, slash), positions.size()),
 						ResolveIndex(uvToken, uvs.size()), ResolveIndex(normalToken, normals.size()) };
 					if (corner.Position < 0 || corner.Uv == k_BadIndex || corner.Normal == k_BadIndex) {
 						return fail("face index '" + std::string(token) + "' is out of range");
 					}
 
-					auto [it, inserted] = vertexByCorner.try_emplace(corner, static_cast<uint32_t>(outMesh.Vertices.size()));
+					if (corner.Normal < 0) corner.Smoothing = smoothing ? smoothing : (1ull << 32) + lineNumber;
+					const auto [vertex, inserted] = vertexByCorner.TryAdd(corner);
 					if (inserted) {
 						if (outMesh.Vertices.size() >= std::numeric_limits<uint32_t>::max()) return fail("too many vertices");
 						const glm::vec3& p = positions[static_cast<size_t>(corner.Position)];
 						const glm::vec3 n = corner.Normal >= 0 ? normals[static_cast<size_t>(corner.Normal)] : glm::vec3(0.0f);
 						const glm::vec2 uv = corner.Uv >= 0 ? uvs[static_cast<size_t>(corner.Uv)] : glm::vec2(0.0f);
 						outMesh.Vertices.push_back(MeshVertex{ { p.x, p.y, p.z }, { n.x, n.y, n.z }, { uv.x, 1.0f - uv.y } });
-						vertexPosition.push_back(corner.Position);
-						vertexNeedsNormal.push_back(corner.Normal < 0 ? 1 : 0);
-						anyMissingNormal |= corner.Normal < 0;
+						if (corner.Normal < 0) {
+							corner.Uv = k_NoIndex;
+							vertexGroups.push_back(normalGroups.TryAdd(corner).first);
+						} else vertexGroups.push_back(UINT32_MAX);
 					}
-					polygon.push_back(it->second);
+					polygon.push_back(vertex);
 				}
 				if (polygon.size() < 3) return fail("a face needs at least three vertices");
-				for (size_t i = 1; i + 1 < polygon.size(); ++i) {
-					outMesh.Indices.insert(outMesh.Indices.end(), { polygon[0], polygon[i], polygon[i + 1] });
+				if (polygon.size() == 3) {
+					outMesh.Indices.insert(outMesh.Indices.end(), polygon.begin(), polygon.end());
+					continue;
 				}
+				// Reuse the FBX triangulator for concave faces, keeping OBJ corner attributes intact.
+				if (polygon.size() > UINT32_MAX / 3) return fail("too many corners in face");
+				points.resize(polygon.size());
+				local.resize(polygon.size());
+				for (uint32_t i = 0; i < polygon.size(); ++i) {
+					const auto& p = outMesh.Vertices[polygon[i]].Position;
+					points[i] = { p[0], p[1], p[2] };
+					local[i] = i;
+				}
+				ufbx_mesh face{};
+				face.num_indices = polygon.size();
+				face.vertex_position.exists = true;
+				face.vertex_position.values = { points.data(), points.size() };
+				face.vertex_position.indices = { local.data(), local.size() };
+				triangles.resize((polygon.size() - 2) * 3);
+				const auto count = ufbx_triangulate_face(triangles.data(), triangles.size(), &face, { 0, uint32_t(polygon.size()) });
+				if (!count) return fail("could not triangulate face");
+				// Preserve the original index order for quads split along the first diagonal.
+				if (polygon.size() == 4 && triangles[5] == 0) std::rotate(triangles.begin() + 3, triangles.begin() + 5, triangles.end());
+				for (size_t i = 0; i < count * 3; ++i) outMesh.Indices.push_back(polygon[triangles[i]]);
 			}
-			// o, g, s, l, p, ... don't change the triangle geometry.
+			// o, g, l, p, ... don't change the triangle geometry.
 		}
 
 		if (outMesh.Indices.empty()) {
@@ -261,21 +370,22 @@ namespace Funke {
 			return false;
 		}
 
-		if (anyMissingNormal) {
-			std::vector<glm::vec3> accumulated(positions.size(), glm::vec3(0.0f));
+		if (normalGroups.Size() > 0) {
+			std::vector<glm::vec3> accumulated(normalGroups.Size(), glm::vec3(0.0f));
 			for (size_t i = 0; i + 2 < outMesh.Indices.size(); i += 3) {
 				const uint32_t corners[3] = { outMesh.Indices[i], outMesh.Indices[i + 1], outMesh.Indices[i + 2] };
 				glm::vec3 p[3];
 				for (int k = 0; k < 3; ++k) {
-					p[k] = positions[static_cast<size_t>(vertexPosition[corners[k]])];
+					const auto& pos = outMesh.Vertices[corners[k]].Position;
+					p[k] = { pos[0], pos[1], pos[2] };
 				}
 				// Unnormalized cross product: larger faces weigh more.
 				const glm::vec3 faceNormal = glm::cross(p[1] - p[0], p[2] - p[0]);
-				for (uint32_t corner : corners) accumulated[static_cast<size_t>(vertexPosition[corner])] += faceNormal;
+				for (uint32_t corner : corners) if (vertexGroups[corner] != UINT32_MAX) accumulated[vertexGroups[corner]] += faceNormal;
 			}
 			for (size_t v = 0; v < outMesh.Vertices.size(); ++v) {
-				if (!vertexNeedsNormal[v]) continue;
-				const glm::vec3 sum = accumulated[static_cast<size_t>(vertexPosition[v])];
+				if (vertexGroups[v] == UINT32_MAX) continue;
+				const glm::vec3 sum = accumulated[vertexGroups[v]];
 				const float length = glm::length(sum);
 				const glm::vec3 n = length > 1e-12f ? sum / length : glm::vec3(0.0f, 1.0f, 0.0f);
 				MeshVertex& vertex = outMesh.Vertices[v];
@@ -335,6 +445,28 @@ namespace Funke {
 		return it->second.Valid ? &it->second.Value : nullptr;
 	}
 
+	void MeshLibrary::Preload(std::span<const uint64_t> guids) {
+		struct Load {
+			uint64_t Guid = 0;
+			std::string Path;
+			MeshAsset Asset;
+			bool Loaded = false;
+		};
+		std::vector<Load> loads;
+		std::unordered_set<uint64_t> seen;
+		for (const uint64_t guid : guids) {
+			if (guid == 0 || IsRuntimeMeshGuid(guid) || Entries().contains(guid) || !seen.insert(guid).second) continue;
+			if (std::string path = AssetRegistry::ResolvePath(guid); !path.empty()) loads.push_back({ guid, std::move(path) });
+		}
+		if (loads.size() < 2) return;
+		ParallelFor(size_t(0), loads.size(), [&loads](size_t index) {
+			Load& load = loads[index];
+			try { load.Loaded = LoadAssetFromFile(load.Path, load.Asset); }
+			catch (...) {} // Get repeats the load and reports it where the mesh is used.
+		}, 1);
+		for (Load& load : loads) if (load.Loaded) StoreLoadedAsset(load.Guid, load.Path, std::move(load.Asset));
+	}
+
     const MeshAsset* MeshLibrary::PeekLoaded(uint64_t guid) {
         const auto it = Entries().find(guid);
         return it != Entries().end() && it->second.Valid ? &it->second.Value : nullptr;
@@ -371,7 +503,7 @@ namespace Funke {
 	}
 
 	bool IsMeshFileExtension(std::string_view extension) {
-		return extension == k_ObjMeshExtension || extension == k_GltfMeshExtension || extension == k_GlbMeshExtension;
+		return extension == k_ObjMeshExtension || extension == k_FbxMeshExtension || extension == k_GltfMeshExtension || extension == k_GlbMeshExtension;
 	}
 
 	bool MeshLibrary::LoadFromFile(const std::string& path, PrimitiveMeshData& outMesh) {
@@ -398,8 +530,10 @@ namespace Funke {
 			const auto root = std::filesystem::weakly_canonical(std::filesystem::absolute(model).parent_path(), ec);
 			if (ec) { error = "cannot resolve model directory"; return false; }
 			auto resolve = [&](const std::filesystem::path& directory, const std::string& name, std::string& result) {
-				const auto local = Path::FromUtf8(name);
-				if (name.empty() || name.find(':') != std::string::npos || local.has_root_path()) {
+				auto normalized = name;
+				std::replace(normalized.begin(), normalized.end(), '\\', '/');
+				const auto local = Path::FromUtf8(normalized);
+				if (name.empty() || name.find(':') != std::string::npos || name.find('\0') != std::string::npos || local.has_root_path()) {
 					error = "invalid model dependency '" + name + "'"; return false;
 				}
 				const auto file = std::filesystem::weakly_canonical(directory / local, ec);
@@ -408,8 +542,8 @@ namespace Funke {
 					error = "model dependency escapes import directory: " + name; return false;
 				}
 				result = Path::ToUtf8(file);
+				// Track absent sidecars too, so copying them in later refreshes the fallback.
 				if (dependencies) (*dependencies)[result] = FileStamp::Read(result);
-				if (!File::Exists(result)) { error = "missing model dependency '" + result + "'"; return false; }
 				return true;
 			};
 			auto addMaterial = [&](const std::string& name) -> ImportedMeshMaterial& {
@@ -419,9 +553,15 @@ namespace Funke {
 				added.Key = name.empty() ? "default" : "name:" + name;
 				return added;
 			};
+			bool missingLibrary = false;
 			for (const auto& library : groups.Libraries) {
 				std::string path;
 				if (!resolve(root, library, path)) return false;
+				if (!File::Exists(path)) {
+					FNK_CORE_WARN_TAG("Mesh", "Missing OBJ material library '{}' for '{}', using defaults for undefined materials", path, Path::ToUtf8(model));
+					missingLibrary = true;
+					continue;
+				}
 				const std::string source = File::ReadAllText(path);
 				std::istringstream lines(source);
 				ImportedMeshMaterial* current = nullptr;
@@ -445,24 +585,33 @@ namespace Funke {
 					if (key == "Kd" || key == "Ke") {
 						Color& color = key == "Kd" ? surface.BaseColor : surface.EmissiveColor;
 						if (!scalar(color.r) || !scalar(color.g) || !scalar(color.b)) return false;
-					} else if (key == "d" || key == "Tr" || key == "Ns") {
+					} else if (key == "d" || key == "Tr" || key == "Ns" || key == "Pr" || key == "Pm") {
 						float value;
 						if (!scalar(value)) return false;
 						if (key == "Ns") surface.Roughness = std::sqrt(2.0f / (std::max(0.0f, value) + 2.0f));
+						else if (key == "Pr") surface.Roughness = std::clamp(value, 0.f, 1.f);
+						else if (key == "Pm") surface.Metallic = std::clamp(value, 0.f, 1.f);
 						else {
 							surface.BaseColor.a = std::clamp(key == "Tr" ? 1.0f - value : value, 0.0f, 1.0f);
 							surface.Surface = surface.BaseColor.a < 1.0f ? MaterialSurface::Transparent : MaterialSurface::Opaque;
 						}
-					} else if (key == "map_Kd" && !argument.starts_with('-')) {
+					} else if ((key == "map_Kd" || key == "norm" || key == "map_Kn" || key == "map_Ke" || key == "map_AO")
+						&& !argument.starts_with('-')) {
+						const int slot = key == "map_Kd" ? 0 : key == "map_Ke" ? 3 : key == "map_AO" ? 4 : 1;
 						std::string texture;
 						if (!resolve(Path::FromUtf8(path).parent_path(), argument, texture)) return false;
+						if (!File::Exists(texture)) {
+							FNK_CORE_WARN_TAG("Mesh", "Missing OBJ texture '{}' for material '{}' in '{}', using material values", texture, current->Name, path);
+							current->Textures[slot] = -1;
+							continue;
+						}
 						auto [it, inserted] = images.try_emplace(texture, static_cast<int32_t>(asset.Textures.size()));
 						if (inserted) {
 							auto image = ImageProcessing::Decode(File::ReadAllBytes(texture));
 							if (!image) { error = "cannot decode '" + texture + "'"; return false; }
 							asset.Textures.emplace_back().Image = std::move(image);
 						}
-						current->Textures[0] = it->second;
+						current->Textures[slot] = it->second;
 					} else {
 						FNK_CORE_WARN_TAG("Mesh", "Unsupported MTL directive or options '{}' in '{}'", raw, path);
 					}
@@ -471,7 +620,7 @@ namespace Funke {
 			for (size_t i = 0; i < groups.Runs.size(); ++i) {
 				const auto& [name, first] = groups.Runs[i];
 				if (!slots.contains(name)) {
-					if (!name.empty()) FNK_CORE_WARN_TAG("Mesh", "Undefined OBJ material '{}' in '{}'", name, Path::ToUtf8(model));
+					if (!missingLibrary && !name.empty()) FNK_CORE_WARN_TAG("Mesh", "Undefined OBJ material '{}' in '{}'", name, Path::ToUtf8(model));
 					addMaterial(name);
 				}
 				const auto end = i + 1 < groups.Runs.size() ? groups.Runs[i + 1].second : static_cast<uint32_t>(asset.Data.Indices.size());
@@ -492,10 +641,10 @@ namespace Funke {
 			std::string extension = Path::ToUtf8(nativePath.extension());
 			std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 			bool loaded = false;
-			if (extension == k_GltfMeshExtension || extension == k_GlbMeshExtension) {
+			if (extension == k_GltfMeshExtension || extension == k_GlbMeshExtension || extension == k_FbxMeshExtension) {
 				const std::vector<uint8_t> bytes = File::ReadAllBytes(path);
 				const std::filesystem::path directory = nativePath.parent_path();
-				loaded = ParseGltf(bytes, [&](const std::string& uri, std::vector<uint8_t>& out) {
+				auto readExternal = [&](const std::string& uri, std::vector<uint8_t>& out) {
 					std::string external;
 					if (!ResolveExternalBufferPath(directory, uri, external)) return false;
 					if (dependencies) (*dependencies)[external] = FileStamp::Read(external);
@@ -503,7 +652,9 @@ namespace Funke {
 					out = File::ReadAllBytes(external);
 					KnownFileStamps::Record(external);
 					return true;
-				}, outAsset, &error);
+				};
+				loaded = extension == k_FbxMeshExtension ? ParseFbx(bytes, readExternal, outAsset, &error)
+					: ParseGltf(bytes, readExternal, outAsset, &error);
 			}
 			else {
 				ObjGroups groups;

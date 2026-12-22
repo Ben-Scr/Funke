@@ -644,6 +644,9 @@ namespace Funke {
 		for (const auto& scene : scenes) {
 			if (scene && scene->IsLoaded() && !scene->IsLifecycleSuspended()) scene->FixedUpdateSystems();
 		}
+#if FUNKE_WITH_PHYSICS3D
+		PhysicsSystem3D::FixedUpdateLoadedScenes();
+#endif
 	}
 
 	void SceneManager::InitializeStartupScenes() {
