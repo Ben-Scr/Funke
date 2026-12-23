@@ -5,56 +5,10 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
-  build:
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: "10.0.x"
-      - name: Restore Dawn cache
-        id: cache-dawn
-        uses: actions/cache/restore@v4
-        with:
-          path: &windows-dawn-artifacts |
-            External/dawn/include
-            External/dawn/build/gen/include
-            External/dawn/build/src/dawn/native/Debug/webgpu_dawn.lib
-            External/dawn/build/src/dawn/native/Release/webgpu_dawn.lib
-            External/dawn/build-lean/src/dawn/native/Release/webgpu_dawn.lib
-            External/dawn/LICENSE
-            External/dawn/funke-artifacts.json
-            External/dawn/third_party/**/LICENSE*
-            External/dawn/third_party/**/NOTICE*
-            External/dawn/third_party/**/COPYING*
-            External/dawn/third_party/**/ThirdPartyNotices.txt
-          key: dawn-v6-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
-
-      - shell: pwsh
-        run: |
-          python scripts/dawn/ValidateDawnCache.py --ci
-          python scripts/Setup.py
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .\scripts\dev\Build.ps1 ScriptCore,ScriptCompiler,UIEditor,CLI -Config Release -NoRegenCheck
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Get-ChildItem bin/Release-windows-x86_64 -Recurse -Include *.pdb,*.lib,*.exp | Remove-Item
-      - uses: actions/upload-artifact@v4
-        with:
-          name: editor
-          retention-days: 1
-          path: |
-            bin/Release-windows-x86_64/Funke-UIEditor
-            bin/Release-windows-x86_64/Funke-CLI
-
   probe:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -75,44 +29,43 @@ jobs:
         with:
           name: editor
           path: bin/Release-windows-x86_64
+          run-id: 51312842136
+          github-token: ${{ github.token }}
       - shell: python
         env:
           PYTHONUTF8: "1"
         run: |
-          import sys; sys.argv[1:] = ["probe-out"]
-          """Starts the editor in variants and reports which ones lose the software GPU device."""
           import json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile, io
           from pathlib import Path
-          out = Path(sys.argv[1]).resolve(); out.mkdir(parents=True, exist_ok=True)
+          out = Path("probe-out").resolve(); out.mkdir(parents=True, exist_ok=True)
           rel = Path("bin/Release-windows-x86_64").resolve(); exe = rel / "Funke-UIEditor/Funke-UIEditor.exe"; cli = rel / "Funke-CLI/funke.exe"
-          def project(name, mods3d, camera=True):
-              subprocess.run([cli, "create", name, "--path", out / "projects", "--no-git", "--no-register"], check=True)
-              root = out / "projects" / name; f = root / "project.json"; s = json.loads(f.read_text("utf-8-sig"))
-              s["modules"] = [m for m in s["modules"] if m != "Funke.3D"] + (["Funke.3D"] if mods3d else []); f.write_text(json.dumps(s), "utf-8")
-              sc = root / "Assets/Scenes/SampleScene.scene"; d = json.loads(sc.read_text("utf-8-sig"))
-              d["entities"] = [{"name": "Camera", "Transform2D": {"scaleX": 1, "scaleY": 1}, "Camera2D": {"orthoSize": 5, "zoom": 1}}] if camera else []
-              sc.write_text(json.dumps(d), "utf-8"); return root
-          full, two, empty = project("Full", True), project("TwoD", False), project("NoCamera", True, False)
-          def run(label, root, args=(), env=None):
-              log = out / f"{label}.log"
+          def bridge(label, env=None):
+              t = time.time(); d = out / label
+              p = subprocess.run([sys.executable, "scripts/ci/editor_bridge_test.py", "--cli", cli, "--editor", exe, "--ui-editor", "--output", d], env=os.environ | (env or {}), capture_output=True, text=True, encoding="utf-8")
+              root = next(d.glob("bridge-*")); log = (root / "logs/editor.log").read_text("utf-8", "replace")
+              print(f"{label:22} lost={'Device lost' in log!s:5} exit={p.returncode} {time.time()-t:.1f}s", p.stdout.strip()[-260:], flush=True); return root
+          def run(label, root, env=None, args=()):
+              log = out / f"{label}.log"; t = time.time()
               e = os.environ | {"FUNKE_USER_DATA_ROOT": str(out / "ud" / label), "FUNKE_UIEDITOR_PREFERENCES": str(out / "ud" / f"{label}.json")} | (env or {})
-              t = time.time()
               with log.open("wb") as f:
-                  p = subprocess.Popen([exe, f"--project={root}", "--mute", "--exit-after=6", f"--screenshot={out / (label + '.png')}", *args], stdout=f, stderr=f, env=e)
+                  p = subprocess.Popen([exe, f"--project={root}", "--mute", "--exit-after=5", *args], stdout=f, stderr=f, env=e)
                   try: code = p.wait(40)
                   except subprocess.TimeoutExpired: p.kill(); code = "timeout"
-              text = log.read_text("utf-8", "replace")
-              print(f"{label:22} lost={'Device lost' in text!s:5} exit={code} {time.time()-t:.1f}s", re.findall(r"adapter='[^']*'|type=\w+|Framebuffer \d+x\d+", text)[:3], flush=True)
-          def warp_version(p): return subprocess.run(["powershell", "-NoProfile", "-Command", f"(Get-Item '{p}').VersionInfo.FileVersion"], capture_output=True, text=True).stdout.strip()
-          print("system WARP", warp_version(r"C:\Windows\System32\d3d10warp.dll"), "d3d12", warp_version(r"C:\Windows\System32\d3d12.dll"), flush=True)
-          run("base1", full); run("base2", full); run("background", full, ["--background"]); run("software", full, env={"FUNKE_TEST_GPU_ADAPTER": "software"})
-          run("no3d", two); run("nocamera", empty); run("nocache", full, env={"FUNKE_NO_SHADER_CACHE": "1"}); run("smoke", full, ["--ci-smoke-test"])
-          base = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp"
-          v = [x for x in json.load(urllib.request.urlopen(base + "/index.json"))["versions"] if "-" not in x][-1]
-          z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(f"{base}/{v}/microsoft.direct3d.warp.{v}.nupkg").read()))
-          n = next(x for x in z.namelist() if x.lower().endswith("x64/d3d10warp.dll")); dll = exe.parent / "d3d10warp.dll"; dll.write_bytes(z.read(n))
-          print("NuGet WARP", v, warp_version(dll), flush=True)
-          run("newwarp1", full); run("newwarp2", full); run("newwarp-software", full, env={"FUNKE_TEST_GPU_ADAPTER": "software"}); dll.unlink()
+              print(f"{label:22} lost={'Device lost' in log.read_text('utf-8','replace')!s:5} exit={code} {time.time()-t:.1f}s", flush=True)
+          b1 = bridge("bridge1"); bridge("bridge2"); bridge("bridge-software", {"FUNKE_TEST_GPU_ADAPTER": "software"})
+          src = b1 / "BridgeProbe"
+          def variant(label, edit=None):
+              root = out / "projects" / label; shutil.copytree(src, root, ignore=shutil.ignore_patterns(".funke"))
+              if edit: edit(root)
+              run(label, root)
+          variant("p-full"); variant("p-full-again")
+          variant("p-noglb", lambda r: [x.unlink() for x in r.glob("Assets/*Probe.glb*")] + [x.unlink() for x in r.glob("Assets/asym*")])
+          variant("p-noscripts", lambda r: shutil.rmtree(r / "Assets/Scripts"))
+          variant("p-onescene", lambda r: [x.unlink() for n in ("Second", "Runtime") for x in r.glob(f"Assets/Scenes/{n}*")])
+          base = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/1.0.23/microsoft.direct3d.warp.1.0.23.nupkg"
+          z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(base).read()))
+          dll = exe.parent / "d3d10warp.dll"; dll.write_bytes(z.read(next(x for x in z.namelist() if x.lower().endswith("x64/d3d10warp.dll"))))
+          bridge("bridge-newwarp1"); bridge("bridge-newwarp2"); dll.unlink()
           shutil.rmtree(out / "projects", ignore_errors=True); shutil.rmtree(out / "ud", ignore_errors=True)
       - if: always()
         uses: actions/upload-artifact@v4
