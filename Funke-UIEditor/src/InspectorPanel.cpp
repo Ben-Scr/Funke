@@ -1294,8 +1294,10 @@ namespace Funke::UIEditor {
 			void OpenAddPopupAtButton() {
 				Document& document = *m_Host.Context().GetDocument();
 				Rect bounds, screen;
-				if (!document.GetBounds(k_AddComponent, bounds)) return;
 				if (!document.GetBounds(k_OverlayKey, screen)) return;
+				// "inspector.addmenu" also works while a small window has the button scrolled out of view.
+				if (!document.GetBounds(k_AddComponent, bounds))
+					bounds = { screen.X, screen.Y + std::max(0.f, (screen.Height - k_AddHeight) * .5f), screen.Width, 0 };
 				m_AddSystems = !m_Asset.Prefab && m_Host.Context().IsSceneSelected();
 				m_AddCategories = AddCategories();
 				if (m_AddSystems && m_AddCategories.empty()) return;
