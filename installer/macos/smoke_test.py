@@ -38,6 +38,7 @@ def isolated_environment(root: Path) -> dict[str, str]:
     home.mkdir()
     environment.update(HOME=str(home), DOTNET_CLI_HOME=str(home), DOTNET_ROOT=str(dotnet_root),
                        DOTNET_MULTILEVEL_LOOKUP="0", DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
+                       DOTNET_ADD_GLOBAL_TOOLS_TO_PATH="false",
                        NUGET_PACKAGES=str(root / "NuGet packages"), CI="true",
                        XDG_DATA_HOME=str(home / ".local/share"), XDG_CONFIG_HOME=str(home / ".config"),
                        XDG_CACHE_HOME=str(home / ".cache"),

@@ -30,6 +30,19 @@ Implementation: `Funke-EditorCore/src/Build/SerializedAssetExport.cpp`,
 Regression tests cover an empty nested data asset, a non-object root, valid
 conversion, unchanged rejected input, reachable/unreachable empty assets and
 conservative native-source inclusion. These exercise the real serializer and
-pruning implementation. They do not certify a complete desktop/Web export or
-actual build-panel presentation. That end-to-end acceptance remains in the
-[asset backlog](../../Backlog-Build-Asset-Validation.md).
+pruning implementation.
+
+## Export acceptance on 23 December 2026
+
+Real Development exports on Windows 11, with engine, ScriptCore, CLI and editor from the same working tree (based on `2b7e72d4`, with uncommitted changes). The project has a script that reads a data asset.
+
+| Case | Result |
+|---|---|
+| Valid assets, desktop | Export succeeds; the game starts and reads the data asset's value. |
+| Valid assets, Web | Export succeeds; served over HTTP, the game starts in Chrome (hardware WebGPU) and reads the value. |
+| Referenced empty data asset, desktop and Web | Fails with `Asset export failed: Assets/Data/Item.dataasset: File is empty`. |
+| Referenced damaged data asset, desktop | Fails with `Assets/Data/Item.dataasset: Unexpected end of JSON input at byte 26`. |
+| Unreferenced empty data asset | Left out; the export succeeds. |
+| The same asset in a project with a native source file | Fails with the path, the cause and `asset pruning disabled: native source or package dependencies require conservative asset retention`. |
+
+Every failure returned exit code 1 and showed the same message in the CLI text and in the `stage` field of `--json`. The editor's Build window showed the damaged asset's message in its status line and in the build log. After each failure the files under `Assets` were unchanged, and so was the earlier export in the same output folder (checked for the referenced cases).

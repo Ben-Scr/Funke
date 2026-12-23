@@ -4,4 +4,4 @@
 
 ## K4 · Sehr hoch
 
-- <a id="task-gfx-059"></a>[GFX-059 – Indirektes Licht (Licht-Bounce) in einem begrenzten Verfahren ergänzen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-gfx-059)
+Zurzeit sind keine Aufgaben offen.

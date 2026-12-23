@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -213,6 +214,8 @@ class StandaloneTests(unittest.TestCase):
             self.assertEqual(base[key], env[key])
         self.assertEqual(str(self.root / "user"), env["USERPROFILE"])
         self.assertEqual(str(dotnet.parent), env["DOTNET_ROOT"])
+        # Without this, the first dotnet run adds the temporary profile to the real user PATH.
+        self.assertEqual("false", env["DOTNET_ADD_GLOBAL_TOOLS_TO_PATH"])
         player = gate.child_environment(base, self.root, dotnet, guards, player=True)
         self.assertNotIn(str(dotnet.parent), player["PATH"].split(os.pathsep))
         self.assertFalse(Path(player["DOTNET_ROOT"]).exists())
@@ -445,6 +448,24 @@ class StandaloneTests(unittest.TestCase):
                 gate.editor_roundtrip(harness, self.root / "install", self.root / "project", False)
         self.assertEqual(budgets, [0.25])
         cleanup.assert_called_once_with(editor)
+
+
+class SparseCheckoutTests(unittest.TestCase):
+    def test_standalone_job_checks_out_every_repository_file_its_scripts_read(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = (root / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        job = workflow.split("\n  windows-standalone:\n", 1)[1]
+        listed = job.split("sparse-checkout: |\n", 1)[1].split("sparse-checkout-cone-mode", 1)[0].split()
+        for path in listed:
+            self.assertTrue((root / path).exists(), path)
+        needed = set()
+        for script in (path for path in listed if path.endswith(".py")):
+            text = (root / script).read_text(encoding="utf-8")
+            needed.update(re.findall(r'parents\[2\] / "([^"]+)"', text))
+            needed.update(f"scripts/ci/{name}.py" for name in re.findall(r"^(?:from|import) (\w+)", text, re.M)
+                          if (root / f"scripts/ci/{name}.py").is_file())
+        self.assertIn("Tests/Fixtures/PhysicsReflection", needed)
+        self.assertEqual(set(), {path for path in needed if not any(path == entry or path.startswith(entry + "/") for entry in listed)})
 
 
 if __name__ == "__main__":

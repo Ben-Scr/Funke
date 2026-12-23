@@ -139,7 +139,7 @@ namespace Funke::UIEditor::EditorIcons {
 		static const std::string textures = Path::ResolveFunkeAssets("Textures");
 		if (!name || textures.empty()) return UI::Kit::Icons::Cube;
 		const auto file = Path::FromUtf8(textures) / "Editor" / "PlatformIcons" / (std::string(name) + ".png");
-		// The iOS artwork is black with transparent lettering. Tint its silhouette with the theme.
+		// The iOS artwork is a one-colour outline. Tint its silhouette with the theme.
 		const bool mask = platform == BuildPlatform::IOS;
 		const auto texture = LoadThumbnail(file, size, nullptr, nullptr, mask);
 		return texture ? UI::Kit::Icon::Image(texture, !mask) : UI::Kit::Icons::Cube;

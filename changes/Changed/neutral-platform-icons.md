@@ -1,0 +1,1 @@
+- **Build platforms have neutral icons.** The Build window and build profiles show simple devices drawn for Funke (monitor, terminal, laptop, phones, headset, globe) instead of vendor logos.

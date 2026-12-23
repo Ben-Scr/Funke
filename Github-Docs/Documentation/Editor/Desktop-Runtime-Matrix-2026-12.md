@@ -120,7 +120,7 @@ Focus changes were not tested: giving the game focus would take it from the user
 - A game without `Funke-ScriptCore.dll` must not start its script and must log the missing ScriptCore.
 - A game without its `bin` folder must not start its script and must log the missing game assembly.
 
-The updated test passed locally on the Windows system above. The Linux and macOS lanes have not run it yet.
+The updated test passed locally on the Windows system above. It also passed on hosted runners on 23 December 2026: Linux with software Vulkan ([run 51320165719](https://github.com/Ben-Scr/Funke/actions/runs/51320165719), commit `2b7e72d4`) and macOS on Apple silicon ([run 51305287727](https://github.com/Ben-Scr/Funke/actions/runs/51305287727), commit `378febdc`; a later editor step of that job failed). Hosted runs do not count as matrix rows.
 
 ## Observed limits
 

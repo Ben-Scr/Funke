@@ -59,6 +59,12 @@ The local beta.1 test ZIP (SHA-256 `b4379dba6afad1cf682f5a6ff923a2cc35f29ba11f99
 
 This was a host-limited run on a developer machine. The ZIP predates the later SDK packaging fixes. Development took 75.8 seconds under disk pressure and Release took 10.1 seconds. These timings do not establish a performance baseline. Local evidence is in `bin-int/_agent/urgent14/standalone.json` and `standalone-logs/`. The disposable copies were removed after the run. Clean-machine installation, upgrade and removal with real user-project preservation remain open.
 
+## Linux installer in CI on 23 December 2026
+
+`installer/linux/smoke_test.py` passed on a fresh GitHub `ubuntu-24.04` runner ([run 51320165719](https://github.com/Ben-Scr/Funke/actions/runs/51320165719), commit `2b7e72d4`). It installs the real `.run` file into a new home folder with spaces and umlauts, starts the launcher, the editor and both runtimes, exports a game with a private .NET runtime, installs again as an upgrade and uninstalls. A project in the home folder and an unrelated file in the install folder stayed unchanged. The runner still has build tools installed, so this is `host-limited`, not a clean machine.
+
+**The harnesses no longer change the user's `PATH`.** With `DOTNET_CLI_HOME` set to a temporary folder, the first `dotnet` command adds `<folder>\.dotnet\tools` to the real user `PATH` on Windows. The standalone, installer and memory harnesses now set `DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false`. Earlier runs left such entries behind; they can be deleted from the user `PATH`.
+
 ## Windows Sandbox release check
 
 The separate recipe creates a stronger environment with no repository or native toolchain mapped into the guest. It does not enable Windows features, install virtualization or claim that creating a recipe executed it. Windows Sandbox must already be available; virtual GPU support must also be sufficient for the engine's renderer.

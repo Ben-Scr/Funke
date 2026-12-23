@@ -212,7 +212,7 @@ namespace Funke::DotNetRuntimeBundle {
 
 	namespace {
 		// Bump when the generated project or the file selection changes, so old cache entries are not reused.
-		constexpr std::string_view k_TrimRecipeVersion = "2";
+		constexpr std::string_view k_TrimRecipeVersion = "3";
 
 		std::string ToLower(std::string text) {
 			std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -322,6 +322,26 @@ namespace Funke::DotNetRuntimeBundle {
 				return false;
 			}
 			return true;
+		}
+
+		// The trimmed files come from the NuGet runtime pack, whose license differs from the installed runtime's.
+		bool CopyRuntimePackNotices(const std::filesystem::path& projectDirectory, const std::string& version,
+			const std::filesystem::path& destination, std::string& error) {
+			Json::Value assets;
+			if (!Json::TryParse(File::ReadAllText(Path::ToUtf8(projectDirectory / "obj" / "project.assets.json")), assets, &error)) return false;
+			const std::filesystem::path pack = std::filesystem::path("microsoft.netcore.app.runtime." + HostRuntimeIdentifier()) / version;
+			if (const Json::Value* folders = assets.FindMember("packageFolders"); folders && folders->IsObject()) {
+				for (const auto& [folder, unused] : folders->GetMembers()) {
+					const std::filesystem::path source = Path::FromUtf8(folder) / pack;
+					if (!std::filesystem::is_regular_file(source / "LICENSE.TXT")
+						|| !std::filesystem::is_regular_file(source / "THIRD-PARTY-NOTICES.TXT")) continue;
+					for (const char* file : { "LICENSE.TXT", "THIRD-PARTY-NOTICES.TXT" })
+						std::filesystem::copy_file(source / file, destination / file);
+					return true;
+				}
+			}
+			error = "The .NET runtime pack " + Path::ToUtf8(pack) + " has no license files.";
+			return false;
 		}
 
 		// The framework manifest lists every file; hostfxr only accepts a framework folder that has one.
@@ -477,6 +497,7 @@ namespace Funke::DotNetRuntimeBundle {
 					}
 				}
 				if (!WriteFilteredDeps(frameworkDirectory / "Microsoft.NETCore.App.deps.json", staging, error)) return false;
+				if (!CopyRuntimePackNotices(projectDirectory, version, staging, error)) return false;
 				std::filesystem::remove_all(cached);
 				std::filesystem::rename(staging, cached);
 				std::filesystem::remove_all(projectDirectory);

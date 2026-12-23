@@ -134,16 +134,24 @@ The distribution validator requires the complete fixed list of notices copied by
 
 The macOS editor artifact of CI run 49819175446 (commit `83f282d3`, 16 December) was unpacked and its `EngineSDK/premake5` (arm64, SHA-256 `69839af28ef3bef2bc4f644216d9c36d63bcce796acb71db793b83d8a9423827`) searched for strings. It contains Lua 5.3.5, zlib 1.2.8, libzip's `TORRENTZIPPED-` marker and curl with Secure Transport. It contains no Mbed TLS, OpenSSL or GnuTLS string. The staged notices cover every one of these components. The six Premake and two .NET texts in the artifact are byte-identical to `vendor/licenses`.
 
+### Owner decisions of 23 December 2026
+
+| Item | Decision and result |
+|---|---|
+| .NET runtime in exported games | Ship both texts. A trimmed export (the default) now also contains `LICENSE.TXT` (MIT) and `THIRD-PARTY-NOTICES.TXT` of the NuGet runtime pack its files come from, in `dotnet/shared/Microsoft.NETCore.App/<version>/`. The installation's `dotnet/LICENSE.txt` and `ThirdPartyNotices.txt` stay. If the pack has no license files, trimming fails and the full runtime ships. Checked on a Windows export with .NET 10.0.16: both files are byte-identical to the pack's, also when the trimmed runtime comes from the cache, and the game starts. Linux and macOS exports were not checked. An untrimmed export ships the installation's texts plus the pinned MIT text in `Licenses/DotNet/`, as before. |
+| Setup packages | `LICENSE.txt` (MIT, Copyright (c) 2026 Ben Schneider) was added to AudioMixer, Cryptography, Serialization, Tween and Networking in the local registry clone. Nothing was published, so the archives pinned in `installer/windows/packages.lock.json` still lack it. |
+| Platform icons | Replaced with neutral devices drawn for Funke. [generate_platform_icons.py](../../../scripts/assets/generate_platform_icons.py) computes them from their geometry, and `--check` confirms the shipped files. |
+
 ## Open items
 
 These need a decision by the owner or rights holder. Items 1, 2 and 6 were partly resolved by the [follow-up of 11 December](#follow-up-of-11-december-2026). Item 2 was resolved for the Windows and Linux binaries by the [follow-up of 14 December](#follow-up-of-14-december-2026) and for macOS by the [check of 22 December](#macos-premake-check-on-22-december-2026). The 14 December follow-up also found the default-texture origin under item 6. The questions that remain are listed below.
 
-1. **.NET license text on Windows.** SDK staging uses pinned texts. The owner still needs to decide how to handle the separate runtime notices for exported games and the Windows installation terms described above.
+1. **.NET license text on Windows.** SDK staging uses pinned texts. Exported games ship both runtime texts since 23 December 2026. The Windows installation terms (item 3) are still open.
 2. **Premake.** The Windows, Linux and macOS binaries are checked. Repeat the comparison on the next release artifacts.
 3. **Windows setup.** The Microsoft redistribution terms for the bundled .NET SDK and VC++ installers, and the Inno Setup license, are not verified against the setup contents.
 4. **Dawn third-party set.** The set differs between Windows and POSIX and includes build-only and non-license files. Which components are actually linked has not been determined per component.
-5. **Package license text.** The five setup packages rely on the catalog's "MIT" entry and ship no license text of their own.
-6. **Asset provenance.** The provenance and trademark status of the platform icons must be documented. The default textures were replaced with generated shapes on 14 December 2026, and Noto Sans CJK was proven the same day (see the follow-up).
+5. **Package license text.** The five setup packages rely on the catalog's "MIT" entry and ship no license text of their own. The text exists locally since 23 December 2026; new package releases are needed.
+6. **Asset provenance.** Settled: the platform icons were replaced with self-made ones on 23 December 2026. The default textures were replaced with generated shapes on 14 December 2026, and Noto Sans CJK was proven the same day (see the follow-up).
 7. **Aetherwild.** It remains NOASSERTION and is publicly listed in the catalog. The rights holder decides on a license or removal; it must not be described as released under any license until then.
 
 ### Questions for the owner (11 December 2026)

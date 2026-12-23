@@ -8,6 +8,5 @@
 
 ## K3 · Hoch
 
-- <a id="task-asset-01"></a>[ASSET-01 – Fehlerdarstellung und Export auf Desktop und Web abnehmen](../../../Github-Docs/Backlog-Build-Asset-Validation.md#task-asset-01)
 - <a id="task-qal-009"></a>[QAL-009 – Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-009)
 - <a id="task-qal-012"></a>[QAL-012 – Vorhandene Release-Signiergates tatsächlich verifizieren](../../../Github-Docs/Funke_Agenten_Backlog.md#task-qal-012)

@@ -103,6 +103,8 @@ def run(args):
         "FUNKE_USER_DATA_ROOT": str(root / "user-data"), "FUNKE_EDITOR_BRIDGE": "1",
         "FUNKE_MEMORY_UNCAPPED": "1" if args.uncapped else "0",
         "DOTNET_CLI_HOME": str(root / "dotnet-home"), "MSBuildEnableWorkloadResolver": "false",
+        # The first dotnet run otherwise adds this temporary profile to the real user PATH.
+        "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "false",
         "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "true", "DOTNET_CLI_TELEMETRY_OPTOUT": "1"}
     binary_paths = [editor, editor.parent / "Funke-Engine.dll", editor.parent / "Funke-ScriptCore.dll",
                     editor.parent / "Tracy.dll", editor.parent / "ScriptCompiler/Funke-ScriptCompiler.dll"]

@@ -1,0 +1,1 @@
+- **Exported games carry the license of the .NET runtime they ship.** A trimmed runtime now includes the MIT license and third-party notices of the runtime package its files come from, next to the existing .NET texts. Existing trim caches are rebuilt once. [Doc](Github-Docs/Documentation/Editor/License-Inventory-2026-12.md#owner-decisions-of-23-december-2026)

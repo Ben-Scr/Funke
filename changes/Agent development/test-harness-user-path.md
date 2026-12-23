@@ -1,0 +1,1 @@
+- **Test harnesses leave your `PATH` alone.** The standalone, installer and memory checks no longer add their temporary .NET tool folders to the Windows user `PATH`. Entries from earlier runs can be deleted. [Doc](Github-Docs/Documentation/Editor/Standalone-Verification.md#linux-installer-in-ci-on-23-december-2026)

@@ -66,7 +66,7 @@ exported games copy the runtime's `Licenses/` folder.
 | Component | License | Source |
 |---|---|---|
 | SDL3 (`SDL3.dll`, `libSDL3.so.0`, `libSDL3.0.dylib`) | zlib | [External/SDL/LICENSE.txt](External/SDL/LICENSE.txt) — Copyright (C) 1997-2026 Sam Lantinga |
-| .NET host (`nethost.dll`, `libnethost.dylib`; static `libnethost.a` on Linux) | MIT | Copyright (c) .NET Foundation and Contributors. https://github.com/dotnet/runtime. The license and third-party notices are pinned in [vendor/licenses/DotNet](vendor/licenses/DotNet) and shipped as `Licenses/DotNet/`. A game export that bundles the .NET runtime also ships that runtime's own `LICENSE.txt` and `ThirdPartyNotices.txt` in its `dotnet/` folder. On Windows these are the Microsoft ".NET Library" terms, which Microsoft applies to `coreclr.dll` and `Microsoft.DiaSymReader.Native.*.dll`. See [vendor/licenses/README.md](vendor/licenses/README.md). |
+| .NET host (`nethost.dll`, `libnethost.dylib`; static `libnethost.a` on Linux) | MIT | Copyright (c) .NET Foundation and Contributors. https://github.com/dotnet/runtime. The license and third-party notices are pinned in [vendor/licenses/DotNet](vendor/licenses/DotNet) and shipped as `Licenses/DotNet/`. A game export that bundles the .NET runtime also ships that runtime's own `LICENSE.txt` and `ThirdPartyNotices.txt` in its `dotnet/` folder. A trimmed runtime additionally carries the MIT `LICENSE.TXT` and the `THIRD-PARTY-NOTICES.TXT` of the NuGet runtime pack it was built from, next to its files. On Windows these are the Microsoft ".NET Library" terms, which Microsoft applies to `coreclr.dll` and `Microsoft.DiaSymReader.Native.*.dll`. See [vendor/licenses/README.md](vendor/licenses/README.md). |
 | Tracy (`Tracy.dll`, `libTracy.so`, `libTracy.dylib`) | 3-clause BSD | See Tracy entry above. Stripped from Dist builds when `--no-profiler` is passed. |
 | Dawn (`libwebgpu_dawn.so`, `libwebgpu_dawn.dylib`; Linux and macOS only) | BSD 3-clause | See Dawn entry above. |
 
@@ -92,15 +92,13 @@ for the full per-font attribution.
 The CJK fallback font Noto Sans CJK (OFL-1.1, © 2014-2021 Adobe) is not bundled. The editor downloads it on demand. Its license text is
 [OFL-NotoSansCJK.txt](Funke-Runtime/FunkeAssets/Fonts/OFL-NotoSansCJK.txt). All font license texts are also staged as `Licenses/Fonts/`.
 
-## Built-in images with unresolved provenance
+<a id="built-in-images-with-unresolved-provenance"></a>
 
-No license for the following shipped files is documented here. They are listed so that the gap stays visible; this is not a license statement. Details: [License-Inventory-2026-12.md](Github-Docs/Documentation/Editor/License-Inventory-2026-12.md#follow-up-of-14-december-2026).
+## Built-in images
 
-| Files | Finding |
-|---|---|
-| `FunkeAssets/Textures/Editor/PlatformIcons/*.png` | Logos of third parties (Android, Apple, Linux/Tux, Microsoft, web). Source and brand terms are not recorded. |
+The platform icons in `FunkeAssets/Textures/Editor/PlatformIcons/` were vendor logos without a recorded source until 23 December 2026. They were replaced with neutral devices drawn for Funke: [scripts/assets/generate_platform_icons.py](scripts/assets/generate_platform_icons.py) computes them from their geometry. They are part of Funke under its MIT License.
 
-The default sprite textures in `FunkeAssets/Textures/Default/` are no longer in this list. Until 14 December 2026, seven of them were byte-identical to files of Unity's `com.unity.2d.sprite` 1.0.0 and three were made in Canva. All ten were replaced with shapes drawn for Funke: [scripts/assets/generate_default_textures.py](scripts/assets/generate_default_textures.py) computes them from their geometry, and `--check` confirms that the shipped files match it pixel for pixel. They are part of Funke under its MIT License, like the 1×1 `Pixel` and `Invisible` images.
+The default sprite textures in `FunkeAssets/Textures/Default/` have a recorded source too. Until 14 December 2026, seven of them were byte-identical to files of Unity's `com.unity.2d.sprite` 1.0.0 and three were made in Canva. All ten were replaced with shapes drawn for Funke: [scripts/assets/generate_default_textures.py](scripts/assets/generate_default_textures.py) computes them from their geometry, and `--check` confirms that the shipped files match it pixel for pixel. They are part of Funke under its MIT License, like the 1×1 `Pixel` and `Invisible` images.
 
 ## Windows setup
 

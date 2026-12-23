@@ -541,6 +541,7 @@ jobs:
             scripts/ci/agent_workflow_test.py
             scripts/ci/install_software_renderer.ps1
             Tests/Agent
+            Tests/Fixtures/PhysicsReflection
           sparse-checkout-cone-mode: false
 
       - name: Setup Python
@@ -1372,6 +1373,21 @@ jobs:
           name: Funke-Installer-macOS-arm64
           path: dist-installer/*
           if-no-files-found: error
+
+      # QAL-028: after the installer upload, so a failure here does not withhold the bundle.
+      - name: macOS Package Update Rollback Test
+        timeout-minutes: 15
+        run: python3 scripts/ci/package_update_rollback_test.py --root "$RUNNER_TEMP/package-rollback"
+
+      - name: Upload macOS Package Rollback Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Package-Rollback-macOS
+          path: |
+            ${{ runner.temp }}/package-rollback/report.json
+            ${{ runner.temp }}/package-rollback/logs
+          if-no-files-found: warn
 
       # Use one Apple Silicon runner. Keep the AnyCPU test build out of the packaged binaries.
       - name: macOS script tests

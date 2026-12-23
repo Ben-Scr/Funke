@@ -171,6 +171,8 @@ def child_environment(base: dict[str, str], root: Path, dotnet: Path, guards: Pa
                 "DOTNET_CLI_HOME": str(profile), "NUGET_PACKAGES": str(root / "nuget"),
                 "DOTNET_MULTILEVEL_LOOKUP": "0", "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
                 "DOTNET_NOLOGO": "1", "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+                # The first dotnet run otherwise adds this temporary profile to the real user PATH.
+                "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH": "false",
                 "DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE": "true", "CI": "true", "MSBUILDDISABLENODEREUSE": "1",
                 "FUNKE_USER_DATA_ROOT": str(root / "funke-user-data"),
                 "STANDALONE_TOOL_LOG": str(root / "forbidden-tools.jsonl")})

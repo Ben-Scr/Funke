@@ -1,6 +1,6 @@
 # Funke – offene Aufgaben nach Komplexität
 
-Stand 22. Dezember 2026. **38 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
+Stand 23. Dezember 2026. **35 offene Aufgaben.** Erledigte Aufgaben stehen nur in der Git-Historie, letzter vollständiger Stand: `e51f41b7`. Bewertet wird die verbleibende Arbeit einschließlich ihrer Abnahme. Innerhalb jeder Stufe sind die IDs aufsteigend sortiert. P0–P3 geben die Dringlichkeit an. Abhängigkeiten und benötigte Geräte stehen beim Auftrag.
 
 | Komplexität | Maßstab |
 | --- | --- |
@@ -20,11 +20,10 @@ Stand 22. Dezember 2026. **38 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [QAL-030](#task-qal-030) | Dokumentation | Unabhängigen Nutzungsbericht für die geprüften Referenzprojekte einholen |
 | [QAL-031](#task-qal-031) | Auslieferung | Vorbereitete Desktop-Beta veröffentlichen und den echten Downloadweg prüfen |
 
-### K3 · Hoch (30 offen)
+### K3 · Hoch (21 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
-| [ASSET-01](Backlog-Build-Asset-Validation.md#task-asset-01) | Auslieferung | Fehlerdarstellung und Export auf Desktop und Web abnehmen |
 | [EDT-010](#task-edt-010) | Scripting | Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen |
 | [EDT-041](#task-edt-041) | Editor | Drag-and-drop von Assets zu externen Anwendungen auf Linux und macOS ergänzen |
 | [EDT-046](#task-edt-046) | Scripting | ScriptEngine in C#-Host und sprachneutrale Fassade trennen |
@@ -43,12 +42,11 @@ Stand 22. Dezember 2026. **38 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [QAL-013](#task-qal-013) | Plattformen | Notarisierung exportierter macOS-Spiele als optionalen Ablauf ergänzen |
 | [QAL-016](#task-qal-016) | Plattformen | iOS-Export auf einem physischen Gerät beweisen |
 | [QAL-017](#task-qal-017) | Plattformen | iOS-Simulator als getrenntes, tatsächlich baubares Exportziel ergänzen |
-| [QAL-018](#task-qal-018) | Plattformen | Echten WebAssembly-Export regelmäßig im Browser testen |
 | [QAL-021](#task-qal-021) | Plattformen | Mono-Interpretergrenzen mit Messungen und Kompatibilitätstests quantifizieren |
 | [QAL-028](#task-qal-028) | Pakete | Paketupdate-Rollback und verbleibende Plattformpfade abnehmen |
 | [QAL-029](#task-qal-029) | Pakete | Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären |
 
-### K4 · Sehr hoch (14 offen)
+### K4 · Sehr hoch (10 offen)
 
 | ID | Thema | Aufgabe |
 | --- | --- | --- |
@@ -56,7 +54,6 @@ Stand 22. Dezember 2026. **38 offene Aufgaben.** Erledigte Aufgaben stehen nur i
 | [GFX-003](#task-gfx-003) | Audio | Native Mixer-Busse und eine kleine DSP-Effektkette ergänzen |
 | [GFX-018](#task-gfx-018) | Rendering 3D | FBX-Import über klar begrenzten, lizenzierten Importpfad ergänzen |
 | [GFX-042](#task-gfx-042) | Partikel und VFX | Begrenzte Partikelkollisionen und ereignisbasierte Subemitter einführen |
-| [GFX-059](#task-gfx-059) | Beleuchtung 3D | Indirektes Licht (Licht-Bounce) in einem begrenzten Verfahren ergänzen |
 | [NET-012](#task-net-012) | Networking | NAT-Punchthrough mit definiertem Fallback prüfen und integrieren |
 | [QAL-015](#task-qal-015) | Plattformen | Android-ABI-Grenzen explizit machen und zusätzliche Architektur gezielt ausbauen |
 | [QAL-020](#task-qal-020) | Plattformen | Web-Jobausführung transparent machen und optionalen Threadmodus entwickeln |
@@ -150,6 +147,8 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 **Komplexität:** K2 · **Status:** offen · **Priorität:** P1 · **Art:** Ausbau · **Belegstatus:** vorgeschlagen
 
+**Stand 23.12.2026:** Der Inhaber hält die Veröffentlichung weiter zurück. Eine neue Beta soll aus einem Commit mit vollständig grüner CI entstehen.
+
 **Stand (7.12.2026):** Der Entwurf ist nach QAL-011 abgeglichen. Der Projektinhaber hat die Veröffentlichung zurückgestellt: Die Installer stammen von `67e570bf` (15.11.) und liegen vor 63 Commits, darunter Sicherheitsfixes und die Härtung von glTF-Buffer-URIs. Die Ausnahme für unsignierte Installer gilt nur für beta.1. Für einen späteren Tag braucht es deshalb Signierung oder eine erneute Freigabe.
 
 **Abhängigkeiten:** QAL-011 (erledigt; [Symbolablage](Documentation/Editor/Release-Operations.md#final-acceptance-and-symbol-retention))
@@ -188,6 +187,8 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 ### EDT-010 – Nativen SDK-, Inspector- und Exportablauf auf sauberer Installation abnehmen
 
 **Komplexität:** K3 · **Status:** teilweise erledigt; Restabnahme offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+
+**Stand 23.12.2026:** Die CI-Tests des nativen Script-SDK bestanden unter Linux (`2b7e72d4`, [Lauf 51320165719](https://github.com/Ben-Scr/Funke/actions/runs/51320165719)) und macOS (`378febdc`, [Lauf 51305287727](https://github.com/Ben-Scr/Funke/actions/runs/51305287727)). **Blockiert:** saubere Zielsysteme sowie Inspector und PCH-Wechsel im macOS-Editor brauchen diese Rechner.
 
 **Stand 14.12.2026:** [Windows-SDK mit Umlaut im Pfad](Documentation/Scripting/Native-Scripting-Verification.md#relocated-windows-native-sdk-on-14-december-2026) geprüft. Der Installer übernimmt den benötigten CMake-Katalog. Beide PCH-Modi, DLL-Reload, Compilerfehler mit Wiederaufnahme und Header-Matrix bestanden. Offen bleiben die Abnahme auf sauberen Systemen und der macOS-Inspector samt PCH-Wechsel.
 
@@ -319,9 +320,11 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 ### GFX-013 – Lichtmasken und selbstleuchtende Ausschlüsse für 2D einführen
 
-**Komplexität:** K3 · **Status:** implementiert unter Windows; Mobil/Web und Release offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
+**Komplexität:** K3 · **Status:** abgenommen unter Windows, Android und Web; iOS und Paketrelease offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** belegt
 
-**Stand 14.12.2026:** 16 Lichtlayer (`Light2D.Layers`) und die neue Paketkomponente `LightReceiver2D` (Layer, Emission 0–1) für Sprites, Tilemaps, Terrain, Welttext, Partikel und 2D-Meshes. Die Engine trägt je Instanz einen 24-Bit-Surface-Tag und schreibt nur auf Anforderung eines Szeneneffekts (`WantsSurface`) zwei zusätzliche Ziele (Emission, Lichtgruppen); ohne abweichende Receiver entstehen keine Kosten. Der Lichtpass rechnet `(Farbe − Emission)·Beleuchtung + Emission`. Ambient und Occluder ignorieren Layer. Alte Szenen rendern pixelgleich (Vergleich alter/neuer Paketstand). Belege: Engine 1192, Editor 339, Paket-Harness 11/11, Showcase-Lauf mit Screenshotprüfung (überlappende Receiver, halbtransparentes Glas, gleiche Ergebnisse bei umgekehrter Zeichenreihenfolge, UI unverändert). Paket im Registry-Klon, uncommittet; `Funke.Tilemap2D` braucht jetzt die neue Engine-API, Versionssprung offen. Offen: Android/iOS/Web, GPU-Kosten der Zusatzziele, Welt-UI-Canvases schreiben keine Surface-Ziele.
+**Stand 23.12.2026:** Der Masken-Showcase besteht als echter Export auf dem Pixel 9a (Android 17, Mali-G715) und in Chrome mit Hardware-WebGPU: Layer, Emission, halbtransparentes Glas und beide Zeichenreihenfolgen (Abweichung höchstens 0,9 von 255); die UI bleibt unverändert. Die Zusatzziele kosten auf dem Pixel bei 2424 × 1080 etwa 1,4 ms GPU-Arbeit je Frame, 60 FPS bleiben. Offen: iOS (Mac und iPhone nötig) und das Paketrelease von Funke.Lighting2D und Funke.Tilemap2D.
+
+**Stand 14.12.2026:** 16 Lichtlayer (`Light2D.Layers`) und die neue Paketkomponente `LightReceiver2D` (Layer, Emission 0–1) für Sprites, Tilemaps, Terrain, Welttext, Partikel und 2D-Meshes. Die Engine trägt je Instanz einen 24-Bit-Surface-Tag und schreibt nur auf Anforderung eines Szeneneffekts (`WantsSurface`) zwei zusätzliche Ziele (Emission, Lichtgruppen); ohne abweichende Receiver entstehen keine Kosten. Der Lichtpass rechnet `(Farbe − Emission)·Beleuchtung + Emission`. Ambient und Occluder ignorieren Layer. Alte Szenen rendern pixelgleich (Vergleich alter/neuer Paketstand). Belege: Engine 1192, Editor 339, Paket-Harness 11/11, Showcase-Lauf mit Screenshotprüfung (überlappende Receiver, halbtransparentes Glas, gleiche Ergebnisse bei umgekehrter Zeichenreihenfolge, UI unverändert). Paket im Registry-Klon, uncommittet; `Funke.Tilemap2D` braucht jetzt die neue Engine-API, Versionssprung offen. Grenze: Welt-UI-Canvases schreiben keine Surface-Ziele.
 
 **Abhängigkeiten:** GFX-012 (erledigt)
 
@@ -343,9 +346,10 @@ Diese Punkte blieben bei der Abnahme offen und sind keine eigenen Aufgaben.
 
 **Abnahme:**
 
-- [ ] Ein Licht beeinflusst ausschließlich die vorgesehenen Empfänger.
-- [ ] Emissive-/Unlit-Inhalte bleiben trotz dunklem Ambient sichtbar.
-- [ ] Keine Änderung allein aufgrund der Renderreihenfolge gleichartiger transparenter Empfänger.
+- [x] Ein Licht beeinflusst ausschließlich die vorgesehenen Empfänger.
+- [x] Emissive-/Unlit-Inhalte bleiben trotz dunklem Ambient sichtbar.
+- [x] Keine Änderung allein aufgrund der Renderreihenfolge gleichartiger transparenter Empfänger.
+- [ ] Dieselbe Prüfung auf iOS und Veröffentlichung der beiden Pakete.
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/README.md) · [Beleg 2](https://github.com/Ben-Scr/Funke-PackageRegistry/blob/0fa5a15540073926e3784e1eb3d92eb011ccf6f7/packages/Funke.Lighting2D/src/LightingShader.hpp)
 
@@ -504,15 +508,17 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### PM-24 – Physikmodulvarianten auf Geräten und im Release-SDK abnehmen
 
-**Komplexität:** K3 · **Status:** teilweise erledigt (Release-SDK/Installer unter Windows, Desktop-CI, Android-Emulator); iOS offen · **Priorität:** P0
+**Komplexität:** K3 · **Status:** teilweise erledigt (Release-SDK/Installer unter Windows, Desktop-CI, Android-Emulator und Pixel 9a); iOS blockiert · **Priorität:** P0
 
-**Stand 22.12.2026:** [CI-Lauf 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446) (16.12., `83f282d3`) baute neun Varianten unter Windows, baute und testete `v2-2d-3d` unter Linux und macOS und konfigurierte dort je neun CMake-Varianten. `android_smoke_lane.py` hat die Fälle `physics-on` und `physics-off`; beide liefen auf einem Android-15-Emulator (x86_64-Image, arm64-APK übersetzt), `physics-off` 4/4, `physics-on` 3/4 mit einem ungeklärten Prozessende ohne Absturzbericht. [Nachweis](Documentation/Engine-Core/Physics-Modules-Verification.md#desktop-ci-and-android-emulator-on-22-december-2026). **Blockiert:** iOS braucht einen Mac mit Xcode und ein iPhone. Ein Lauf auf einem echten Android-Gerät steht aus (keines verbunden).
+**Stand 23.12.2026:** `physics-on`, `physics-off` und der Basisfall `pass` bestanden auf einem echten Pixel 9a (Android 17, Mali-G715), Arbeitsbaum auf `2b7e72d4`. [Nachweis](Documentation/Engine-Core/Physics-Modules-Verification.md#physical-android-phone-on-23-december-2026). Offen ist nur noch iOS (Mac mit Xcode und iPhone nötig).
+
+**Stand 22.12.2026:** [CI-Lauf 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446) (16.12., `83f282d3`) baute neun Varianten unter Windows, baute und testete `v2-2d-3d` unter Linux und macOS und konfigurierte dort je neun CMake-Varianten. `android_smoke_lane.py` hat die Fälle `physics-on` und `physics-off`; beide liefen auf einem Android-15-Emulator (x86_64-Image, arm64-APK übersetzt), `physics-off` 4/4, `physics-on` 3/4 mit einem ungeklärten Prozessende ohne Absturzbericht. [Nachweis](Documentation/Engine-Core/Physics-Modules-Verification.md#desktop-ci-and-android-emulator-on-22-december-2026). **Blockiert:** iOS braucht einen Mac mit Xcode und ein iPhone.
 
 **Stand 14.12.2026:** [Windows-SDK und Modulprüfungen](Documentation/Engine-Core/Physics-Modules-Verification.md#additional-sdk-and-module-checks-on-14-december-2026) auf dem Arbeitsbaum zu `bd62b08e`. ZIP und Setup bestanden den Fallback und die Ablehnung bei exakter Modulauswahl. Das Test-SDK ist wegen abweichender Build-Stempel nicht freigabefähig. Der native CMake-Katalog und die Varianten mit Sprach- und Textsuffixen sind korrigiert. Ein exakter 2D-Export ohne Physik und Scriptsprachen lief mit der deklarierten Dist-Variante. Unter WSL bestanden neun Premake- und neun CMake-Konfigurationen. Die C#-Browserfälle sind [seit dem 11.12. belegt](Documentation/Engine-Core/Physics-Modules-Verification.md#c-physics-calls-in-the-browser-on-11-december-2026).
 
 - [x] Lokal auf macOS 27.2.1 arm64 bestanden am 10.12.2026 `physics_cmake_matrix.py` und `physics_module_matrix.py --build --variant v2-2d-3d` auf `f3490aac` mit den macOS-Buildkorrekturen dieses Tages. Linux und macOS bestanden am 16.12.2026 in CI (`83f282d3`).
 - [ ] Die Linux-/macOS-CI-Artefakte für Rendering-only und Vollbuild mit dem vorgesehenen Integrationsstand abgleichen. Die entsprechenden Jobs am veröffentlichten Stand bestanden. [CI-Nachweis für 67e570bf](Documentation/Editor/Testing.md#verified-desktop-ci-run)
-- [x] Android-APKs mit und ohne Physik auf Gerät oder Emulator starten. (22.12.2026, Emulator)
+- [x] Android-APKs mit und ohne Physik auf Gerät oder Emulator starten. (22.12.2026 Emulator, 23.12.2026 Pixel 9a)
 - [ ] Varianten mit und ohne Physik auf iOS bauen und ausführen.
 
 [Modulverträge](Documentation/Engine-Core/Engine-Modules.md) · [Prüfbericht und Vergleichsgrenzen](Documentation/Engine-Core/Physics-Modules-Verification.md).
@@ -556,6 +562,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K3 · **Status:** teilweise erledigt (Windows-Zeile); Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
 
+**Stand 23.12.2026:** Der erweiterte Exporttest (fehlendes Grafikbackend, fehlender ScriptCore, fehlende Spielassembly) bestand in den CI-Jobs für Linux und macOS ([Nachweis](Documentation/Editor/Desktop-Runtime-Matrix-2026-12.md#ci-regression-test)). **Blockiert:** Die Linux-Zeile braucht ein echtes Linux-System mit GPU; WSL zählt nicht.
+
 **Stand 14.12.2026:** [Matrixreport](Documentation/Editor/Desktop-Runtime-Matrix-2026-12.md) mit Pass/Fail/Unbestätigt je Feld angelegt. Windows-Zeile (Windows 11 26300, Ryzen 9 7900X, D3D12 auf RX 7800 XT, Treiber 32.0.32029.2010, gebündeltes .NET 10.0.14): ein verschobener Development-Export (Baum-SHA-256 `cc81aa29…`, Pfad mit Umlauten, fremdes cwd) bestand Assetload, Scriptupdate, Input, Audioinitialisierung, PlayerPrefs/SaveData über zwei Läufe, Exitcode 0, Minimieren/Größenänderung ohne Fokus und eine 600-s-Sitzung. Fehlerfälle (kein Grafikbackend, fehlende Assets, .NET, ScriptCore, Spielassembly) melden sich klar im Log; zwei stille Fälle behoben und in `desktop_export_smoke_test.py` abgesichert. macOS-Zeile aus dem Bericht vom 10.12. übernommen. Offen: Linux-Zeile, hörbare Ausgabe, Fokuswechsel, Sleep/Resume, echter fehlender D3D12-Treiber, Kaltstartvergleich der reduzierten Variante. [Zwei Exporte aus dem Windows-Test-ZIP](Documentation/Editor/Desktop-Runtime-Matrix-2026-12.md#repeated-windows-exports-on-14-december-2026) mit voller Runtime waren bei warmem Cache bytegleich (152 Dateien). Der verschobene Player bestand beide Läufe. Startfehler erscheinen nur im Log, ohne Dialog.
 
 **Abhängigkeiten:** [QAL-001](Documentation/Editor/Testing.md#windows-installed-package-under-reduced-path), [QAL-002](Documentation/Editor/Testing.md#linux-editor-startup-and-recovery-acceptance), [QAL-003](Documentation/Editor/Testing.md#verified-desktop-ci-run)
@@ -594,6 +602,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 ### QAL-009 – Installierte Editor-/SDK-/Playerabläufe ohne Source-Checkout prüfen
 
 **Komplexität:** K3 · **Status:** teilweise erledigt; Restabnahme offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
+
+**Stand 23.12.2026:** Der Linux-Installer bestand auf einem frischen CI-Runner Installation, Editor, Export, Upgrade und Deinstallation; Nutzerprojekte blieben erhalten ([Nachweis](Documentation/Editor/Standalone-Verification.md#linux-installer-in-ci-on-23-december-2026)). Behoben: Der Testaufbau trug temporäre Ordner in den Benutzer-`PATH` des Testrechners ein. **Blockiert:** Windows Sandbox ist auf dem Entwicklungsrechner nicht aktiviert; ein sauberes Windows-System fehlt.
 
 **Stand 14.12.2026:** [Windows-Test-ZIP unter reduziertem PATH](Documentation/Editor/Standalone-Verification.md#windows-host-check-on-14-december-2026) bestanden, einschließlich Launcher, lokalem Paket, zwei Scriptrevisionen und beiden verschobenen Playern. Der Harness vergleicht die Export-Hashes vor und nach dem Kopieren. Das Testsystem enthielt weiterhin eine Toolchain. Installation, Upgrade und Deinstallation auf einem sauberen Zielsystem stehen aus.
 
@@ -634,6 +644,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 ### QAL-012 – Vorhandene Release-Signiergates tatsächlich verifizieren
 
 **Komplexität:** K3 · **Status:** teilweise erledigt; echte Signaturen blockiert · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** belegt
+
+**Stand 23.12.2026:** Weiter blockiert. Im Repository sind weder Signier-Secrets noch `FUNKE_SIGNING_PUBLISHER` hinterlegt. Die lokalen Release-Tests (46) bestehen.
 
 **Stand 14.12.2026:** Die drei Abnahmepunkte sind ohne echtes Zertifikat belegt ([Nachprüfung](Documentation/Editor/Release-Operations.md)): Der unsignierte lokale Setup besteht nur als Testartefakt, `-RequireSignature` lehnt ihn ab. Eine mit einem Wegwerfzertifikat (nur `CurrentUser\My`, danach gelöscht) signierte Kopie wird als nicht vertrauenswürdig abgelehnt, nach Byte-Manipulation als „modified after signing". `SignInstaller.ps1` verweigert ohne Zertifikat eindeutig. Behoben: `-RequireSignature` verlangt jetzt `-ExpectedPublisher` oder `-ExpectedSignerThumbprint` („Release signing is blocked"), CI prüft zusätzlich den finalen Setup gegen den festgelegten Herausgeber; signierte Tags brauchen die Repository-Variable `FUNKE_SIGNING_PUBLISHER`. Tests: `test_release_scripts` (45), macOS-/Policy-/Release-Tests (53). **Blockiert:** echte Windows-Signaturkette mit Zeitstempel, Developer ID/Notarisierung/Gatekeeper, signierter Tag-Lauf in CI.
 
@@ -711,6 +723,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Abhängigkeiten:** QAL-023 (erledigt)
 
+**Stand 23.12.2026:** Blockiert. Mac, Xcode, Provisioning und iPhone fehlen.
+
 **Voraussetzungen:** Mac mit Xcode, Provisioning und physischem iOS-Testgerät.
 
 **Ausgangslage:** Die iOS-Plattform ist vorhanden, laut Known Limitations aber noch nicht auf einem Gerät verifiziert. Ein Simulator-Smoke allein bestätigt weder Gerätesigning noch den physischen Export.
@@ -774,47 +788,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Platform-Export-Testing.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.Platform.iOS/Builder/build.py) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.Platform.iOS/Native/CMakeLists.txt)
 
-<a id="task-qal-018"></a>
-
-### QAL-018 – Echten WebAssembly-Export regelmäßig im Browser testen
-
-**Komplexität:** K3 · **Status:** teilweise erledigt; Browserlauf des Reload-Schritts offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** dokumentiert
-
-**Abhängigkeiten:** QAL-023 (erledigt)
-
-**Voraussetzungen:** Benötigt die echte .NET-/wasm-/Emscripten-Toolchain sowie Browser mit funktionierendem WebGPU. Software- und Hardware-GPU-Prüfungen getrennt; Builds/Browserinstallation zusätzlich. Ohne Adapter bleibt der Lauf fehlgeschlagen oder blockiert.
-
-**Ausgangslage:** Ein echter Browserharness existiert, wird aber opt-in mit bereits exportiertem Artefakt gestartet. Die regulären Buildertests ersetzen Compiler und beweisen keine ausführbare WebAssembly-Anwendung. Stand 8. Dezember 2026: Ein echter `funke build --platform Web --development` (Emscripten 5.0.6, Mono, emdawnwebgpu) einer Testszene mit C#-Marker und HarfBuzz/SheenBidi-Text lief manuell in Chrome 156 mit Hardware-WebGPU-Adapter (AMD, crossOriginIsolated): Marker `WEBSMOKE ready` erschienen, keine Konsolenfehler, Text korrekt geformt und bidi-geordnet. Dabei behoben: `ForceDeviceLoss` nutzte die Dawn-only-API `Device::ForceLoss` und brach den Webbuild. Seit 9. Dezember 2026 exportiert `scripts/dev/WebSmoke.ps1` die versionierte Testszene `Tests/WebSmoke` dreimal real und prüft sie über `platform_export_smoke.py` in Headless-Chrome 158 (AMD-Hardwareadapter): ein Positivfall und sechs Negativfälle (falscher Pixel, fehlender Marker, fehlende Assembly/HTTP 404, kein WebGPU, Script-Exception, fehlende Script-Runtime) enden wie erwartet; Web-Logs melden Fehler nun über `console.error`. Seit dem Abschluss von EDT-024 am selben Tag gehört ein zweiter Positivfall dazu (`async-loading`: asynchrones Laden ohne Threads), insgesamt acht Fälle. Offen bleiben die regelmäßige CI-Lane mit eigenem Webexport (Software-GPU), die Bindung an einen Build-Beleg (QAL-023) und ein gesonderter Hardware-GPU-Nachweis für Releases. Siehe [Platform export testing](Documentation/Editor/Platform-Export-Testing.md).
-
-**Stand 11.12.2026:** Die CI-Lane ist eingerichtet. Der Job `web-export-smoke` in `.github/workflows/ci.yml` läuft bei jedem Push und Pull Request nach `linux-build` (`ubuntu-24.04`, mit dem dort gebauten `funke`, .NET 11 mit `wasm-tools`, Chrome, SwiftShader-Flags). Er führt `web_smoke_lane.py --adapter software --build-evidence --expected-commit $GITHUB_SHA` aus: Der ok-Export kommt aus dem Produktionsbuilder im sauberen Job-Checkout, der Laufbericht ist an Commit und Export-Hash gebunden (QAL-023). Neu zählt sein Lane-Beleg (`real_runtime_software_gpu`) im `ci-evidence`-Aggregat (`check_ci_evidence.py`, Test angepasst). Damit lässt eine rote Web-Lane das Aggregat und ein Release scheitern, und `hardware_gpu` bleibt dort `not_run`. Lokal geprüft: YAML lädt, Lane-Erfassung und Aggregat-Tests bestehen. Dieselbe Lane lief in Chrome 158 auf einem sauberen Checkout von `9cad085a` (SwiftShader). `bound-pass` bestand, ebenso `pass` (der erste `pass`-Versuch scheiterte bei vollem Datenträger an verweigerten Loopback-Verbindungen, die Wiederholung bestand). Wie verlangt scheiterten `wrong-pixel`, `missing-marker`, `no-webgpu`, `script-exception`, `no-script-runtime` und `adapter-mismatch` sowie alle fünf falschen Quittungen. Nachdem wieder Platz frei war, lief die ganze gebundene Lane neu (Export-Hash `a6263740…`). Alle 17 Fälle verhielten sich wie erwartet, auch `broken-artifact`, `async-loading`, `physics-off` und `physics-on` (`bin-int\_agent\q23\web-software-3\summary.json`). Der Hardware-GPU-Nachweis ist ein getrennter, beschrifteter Release-Schritt: `WebSmoke.ps1 -Adapter hardware -BuildEvidence -SourceRoot <sauberer Checkout>`, aufgenommen in die Release-Checkliste in `Building-and-Shipping.md`. Auf dem AMD-Adapter (RDNA 3) bestand `bound-pass` mit `hardwareCompatibilityEvidence: true`; der Software-Lauf trägt `false`. Beenden/Reload der Seite prüft der Harness weiterhin nicht. Belege: `bin-int\_agent\q23\web-software-2\`, `bin-int\_agent\q23\web-software-3\`. **Offen:** Nur ein echter GitHub-Actions-Lauf belegt, dass der Job auf dem Runner baut und besteht (Dawn-Abruf, Caches, Chrome/SwiftShader unter Linux, Laufzeit unter 150 min). Lokal ist kein Linux-Lauf möglich, Push und Remote-CI waren nicht freigegeben.
-
-**Stand 22.12.2026:** Der Job `web-export-smoke` bestand auf einem GitHub-Linux-Runner in [CI-Lauf 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446) (16.12., `83f282d3`, Software-Adapter). Der Harness prüft mit `--reload` nun auch Reload und Verlassen der Seite; die Lane nutzt das für `pass` und `bound-pass`. Die Python-Tests bestehen. **Offen:** Der Reload-Schritt lief noch in keinem echten Browser. Lokal fehlt `playwright-core`, in CI läuft er mit dem nächsten Push.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:.github/workflows/ci.yml`
-- `Funke:.github/workflows/platform-smoke.yml`
-- `Funke:platforms/Funke.Platform.Web/Builder/build.py`
-- `Funke:platforms/Funke.Platform.Web/Builder/preview.py`
-- `Funke:scripts/ci/platform_export_smoke.py`
-- `Funke:Github-Docs/Documentation/Editor/Platform-Export-Testing.md`
-
-**Anweisungen:**
-
-1. Erzeuge aus einer versionierten Testszene einen tatsächlichen Webexport statt eines Dummy-Artefakts.
-2. Binde dessen Hash/Commit an den Browserjob und prüfe Scriptmarker, Canvaspixel, Fehlerkonsole und Beenden/Reload.
-3. Beziehe fehlende WebGPU-Unterstützung, Assetfehler und Script-Exceptions als Negativfälle ein.
-4. Lasse zunächst eine softwarebasierte CI-Lane regelmäßig laufen und ergänze einen gesonderten Hardware-GPU-Browsernachweis für Releases.
-5. Speichere Browser-/Adapterversion, Bild, Konsole und Resultat; akzeptiere keine Screenshots aus älteren Läufen.
-
-**Abnahme:**
-
-- [x] Der Job führt die echten erzeugten WebAssembly-/C#-Artefakte aus. ([CI-Lauf 49819175446](https://github.com/Ben-Scr/Funke/actions/runs/49819175446), 16.12.2026)
-- [x] Falsche Pixel, fehlende Marker und Browserfehler führen zuverlässig zum Fehler. (11.12.2026: `wrong-pixel`, `missing-marker`, `no-webgpu`, `script-exception` und `no-script-runtime` und `broken-artifact` scheiterten im vollständigen gebundenen Lauf auf SwiftShader; `bin-int\_agent\q23\web-software-3\summary.json`)
-- [x] Ein bestandener Software-GPU-Test wird nicht als Hardwarekompatibilitätsbeweis ausgegeben. (`gpu.hardwareCompatibilityEvidence: false` im Software-Lauf, `true` nur im getrennten Hardware-Lauf; das CI-Aggregat führt `hardware_gpu` als `not_run`)
-
-**Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Editor/Platform-Export-Testing.md) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/.github/workflows/platform-smoke.yml) · [Beleg 3](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/scripts/ci/platform_export_smoke.py) · [Beleg 4](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/platforms/Funke.Platform.Web/Builder/build.py)
-
 <a id="task-qal-021"></a>
 
 ### QAL-021 – Mono-Interpretergrenzen mit Messungen und Kompatibilitätstests quantifizieren
@@ -823,7 +796,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Stand 14.12.2026:** Fixture `Tests/MonoBench` und Lane `scripts/dev/MonoBench.ps1` (`mono_bench_lane.py`, 4 Tests). 10 frische Läufe je Ziel, abwechselnd, auf Ryzen 9 7900X / RX 7800 XT: Desktop-CoreCLR (Dist, .NET 10.0.14) gegen Web-Mono-Interpreter in Headless-Chrome 158. Web/Desktop: Rechnen und Engine-Aufrufe etwa 5×, Allokation 17×, System.Text.Json 28× langsamer; ein Update mit Transform-Zugriff kostet auf Web etwa 1,1 µs je Entity (Desktop 0,27 µs). Kulturprüfungen mit festen Sollwerten bestanden auf beiden Zielen in allen 20 Läufen; auf Web ergibt `double.TryParse("1,5")` 15, benannte Kulturen werfen. Web-AOT baut nach Rooting, stürzt aber in `ScriptEngine::LoadCoreAssembly` ab; nichts ausgeliefert. Rohdaten unter `Tests/MonoBench/results/`, Bericht [Mono-Interpreter-Messungen](Documentation/Scripting/Mono-Interpreter-Measurements-2026-12.md). Offen: Android (kein Gerät verbunden), iOS, weitere Browser und Telefone.
 
-**Abhängigkeiten:** [QAL-016](#task-qal-016), [QAL-018](#task-qal-018)
+**Abhängigkeiten:** [QAL-016](#task-qal-016), QAL-018 (erledigt)
 
 **Voraussetzungen:** Laufzeitmessungen benötigen echte Zielbrowser/iOS-Geräte und repräsentative Gerätehardware. Keine Smartphone-/Desktop-Zeiten erfinden; fehlende Ziele bleiben unvermessen. Wiederholte Messläufe zusätzlich.
 
@@ -859,6 +832,8 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K3 · **Status:** teilweise erledigt; Restarbeit offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** prüfen
 
+**Stand 23.12.2026:** Der macOS-CI-Job führt `package_update_rollback_test.py` jetzt nach dem Installer-Upload aus (Artefakt `Funke-Package-Rollback-macOS`). Er lief noch nicht; der Schritt braucht einen Push. Danach bleibt nur ein echter entfernter SMB-Server.
+
 **Stand 22.12.2026:** Linux besteht jetzt (WSL2, Ubuntu 26.04): 9/9 Fehlerfälle und gültiges Update; Windows mit demselben Harness erneut bestanden. Dabei behoben: Nach dem Rollback eines Release mit nativer Schicht scheiterte jeder weitere Paketbau unter Linux, weil verwaiste Projektdateien mitgebaut wurden (`FunkeProjectBuild.cpp`). Offen bleiben macOS und ein echter entfernter SMB-Server. [Lauf](Documentation/Packages/Update-Rollback-Verification-2026-12.md#linux-run-on-22-december-2026)
 
 **Stand 14.12.2026:** Windows nach dem Umzug nach `Funke-Tooling` erneut bestanden: 8/8 Fehlerfälle plus gültiges Update lokal, auf `\\localhost\C$` und auf einem gemappten Laufwerk. Behoben: premake beta5 legte UNC-Ordner auf dem lokalen Laufwerk an (`premake/compat.lua`, Test `test_premake_unc_paths.py`), und der In-Process-Compiler fiel auf gemappten Laufwerken bei jedem Recompile auf `dotnet build` zurück (`ScriptBuiltInHosts.cpp`; der Harness meldet das jetzt als `script-compiler-path-mismatch`). Offen bleiben Linux/macOS und ein echter entfernter SMB-Server.
@@ -885,7 +860,9 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 ### QAL-029 – Lizenzinventare der tatsächlichen Artefakte und unklare Beispielprojektlizenzen klären
 
-**Komplexität:** K3 · **Status:** Inventar erstellt; Entscheidungen offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
+**Komplexität:** K3 · **Status:** teilweise erledigt; Restentscheidungen offen · **Priorität:** P1 · **Art:** Prüfauftrag · **Belegstatus:** bestätigt
+
+**Stand 23.12.2026:** Der Inhaber hat drei Punkte entschieden; sie sind [umgesetzt](Documentation/Editor/License-Inventory-2026-12.md#owner-decisions-of-23-december-2026): beide .NET-Lizenztexte in Exporten, MIT-Text in den fünf Setup-Paketen (noch nicht veröffentlicht), neutrale Plattformsymbole.
 
 **Stand 14.12.2026:** [Lizenzinventar](Documentation/Editor/License-Inventory-2026-12.md#follow-up-of-14-december-2026) und [SDK-Prüfung](Documentation/Editor/License-Inventory-2026-12.md#sdk-notice-verification-on-14-december-2026). Die Unicode-Lizenz ist in SDK, ZIP, Installer-Payload, beiden Runtimes und einem Windows-Export belegt. Der Validator verlangt sämtliche fest hinterlegten Lizenztexte. Premake und die mitgelieferten Bibliotheken wurden für Windows und Linux geprüft. Die Dokumentation verzeichnet den Austausch der Standardtexturen und den Herkunftsnachweis für Noto Sans CJK.
 
@@ -893,11 +870,11 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Offene Entscheidungen und Restarbeit:**
 
-- [ ] Die offenen .NET-Lizenzentscheidungen für gebündelte Laufzeiten klären und die tatsächlich exportierten Texte gegen das jeweilige Runtime-Pack prüfen.
+- [x] Die offenen .NET-Lizenzentscheidungen für gebündelte Laufzeiten klären und die tatsächlich exportierten Texte gegen das jeweilige Runtime-Pack prüfen. (23.12.2026, Windows)
 - [x] Die Premake-Nachweise um die macOS-Binärdatei ergänzen ([Prüfung vom 22.12.2026](Documentation/Editor/License-Inventory-2026-12.md#macos-premake-check-on-22-december-2026)).
 - [ ] Die Lizenztexte der nächsten Release-Artefakte abgleichen.
-- [ ] Weitergabebedingungen der mitgelieferten .NET-SDK- und VC++-Installer sowie die Lizenz von Inno Setup prüfen; die fünf mitgelieferten Pakete erhalten eigene Lizenztexte.
-- [ ] Herkunft und Nutzungsbedingungen der Plattformsymbole dokumentieren.
+- [ ] Weitergabebedingungen der mitgelieferten .NET-SDK- und VC++-Installer sowie die Lizenz von Inno Setup prüfen; für die fünf mitgelieferten Pakete neue Releases mit dem ergänzten Lizenztext veröffentlichen.
+- [x] Herkunft und Nutzungsbedingungen der Plattformsymbole dokumentieren. (23.12.2026: durch eigene ersetzt)
 - [ ] Aetherwild 1.0.1 steht in der Asset Library weiterhin auf NOASSERTION und lässt sich importieren. Bis der Rechteinhaber eine Lizenz dokumentiert, bleibt das Paket ungeklärt und von jeder Freigabe ausgenommen.
 
 **Voraussetzungen:** Fehlende Rechte-/Lizenzentscheidungen des jeweiligen Rechteinhabers blockieren eine öffentliche Weiterverteilung; der Agent darf keine fremde Lizenz erfinden. Prüfung des fertigen Artefakts benötigt dessen Build.
@@ -1060,36 +1037,6 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Quellen:** [Beleg 1](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Funke-Engine/src/Components/Graphics/ParticleSystem3DComponent.cpp#L90-L117) · [Beleg 2](https://github.com/Ben-Scr/Funke/blob/ed9552a2e0a8269dd6d5322271fae0983c3b5ad9/Github-Docs/Documentation/Engine-Core/3D.md#L270)
 
-<a id="task-gfx-059"></a>
-
-### GFX-059 – Indirektes Licht (Licht-Bounce) in einem begrenzten Verfahren ergänzen
-
-**Komplexität:** K4 · **Status:** teilweise erledigt · **Priorität:** P3 · **Art:** Ausbau · **Belegstatus:** Nutzerbericht (Ozean-/Strandszene, 18.12.2026)
-
-**Abhängigkeiten:** sinnvoll nach GFX-058 (erledigt) (AO) und GFX-022 (erledigt) (Environment-Licht).
-
-**Ausgangslage:** Indirektes Licht gibt es nicht. Verschattete Flächen erhalten nur das konstante bzw. hemisphärische Ambient, kein von sonnigem Sand oder Wänden zurückgeworfenes Licht. Schattenbereiche wirken dadurch einfarbig blau statt warm aufgehellt.
-
-**Dateien und Einstiegspunkte:**
-
-- `Funke:Funke-Engine/src/Graphics/Renderer3D.cpp`, Standard-PBR im Shader-Prelude
-- Lichtkomponenten und Szeneneinstellungen (Serialisierung, Inspector)
-- `Funke:Github-Docs/Documentation/Engine-Core/3D.md`
-
-**Anweisungen:**
-
-1. Verfahren auswählen und begründen, passend zu WebGPU, Mobile und dynamischen Welten (gegrabene Löcher, Voxel). Kandidaten: Light Probes bzw. Irradiance-Volume aus der Szene gebacken (Editor-Bake, statisch) oder Screen-Space-Indirect-Diffuse über Szenenfarbe und -tiefe (dynamisch, nur Sichtbares). Kein volles Echtzeit-GI.
-2. Das gewählte Verfahren als Qualitätsstufe umsetzen, Standard aus, bestehende Szenen pixelgleich.
-3. Custom-Mesh3D-Shader erhalten das indirekte Diffuslicht als Eingabe, damit eigene Beleuchtungsmodelle es nutzen.
-4. Grenzen dokumentieren (statische Bakes bei veränderter Geometrie, Bildschirmrand bei Screen-Space).
-
-**Stand 18.12.2026:** Gewählt: Screen-Space-Indirect-Diffuse (ein Bounce), weil es ohne Bake mit gegrabenen Löchern und Voxeln mitgeht, im WebGPU-Forward-Renderer nur Fullscreen-Pässe in halber Auflösung braucht und den AO-Prepass (GFX-058) mitbenutzt; Light-Probes/Irradiance-Volumes wären bei veränderter Geometrie veraltet. Projekteinstellung `indirectDiffuse` Off/Low/High (Standard Off) mit `indirectDiffuseIntensity` (1) und `indirectDiffuseRadius` (5 m) in `GraphicsSettings`, `project.json`, Project Settings → Graphics → 3D Rendering → Indirect Light, C++ `RenderSettings::SetIndirectDiffuse*`, C# `RenderSettings.IndirectDiffuse*` (über den bestehenden AO-Binding-Aufruf mit 6 statt 3 Werten, kein neuer Interop-Slot). `Funke-Engine/src/Graphics/Renderer3DIndirect.cpp`: der AO-Prepass läuft auch bei AO Off (`AmbientOcclusionRequest::Prepass`); je Pixel 2 (Low) bzw. 4 (High) kosinusverteilte Strahlen mit 8/12 Schritten über die Prepass-Tiefe; Treffer lesen ihr Licht aus der Historie (opaker Farbstand des Vorframes in halber Auflösung, Tone Mapping/Nebel/Belichtung zurückgerechnet, tiefengeprüft in die Kamera des Vorframes reprojiziert); festes 4×4-Muster, 4×4- und breiter Tiefen/Normalen-Blur; Fehlstrahlen addieren nichts (Ambient/Environment bleibt Rückfall). Gruppe 0 Binding 11 + `frame.indirectDiffuse`; `mesh`-WGSL `screenIndirectDiffuse` und Mesh3D-Prelude `in.indirectDiffuse` (von `fnk_shade` automatisch addiert) im Gleichschritt; Mesh3D reserviert jetzt 6 Texturen. Bei aktivem Setting rendert die 3D-Ansicht über das Offscreen-Ziel (wie SSR). Nachweise: Testprojekt `bin-int/_agent/GiTest` (`Tools/gen.py`, `Evidence/`): rote Wand färbt den verschatteten Boden (55,77,86 → 155,89,91), Grubenwände werden warm, Custom-Mesh3D-Box identisch zur Standardbox; Off pixelgleich zum Build vor der Änderung (Wand- und Grubenansicht, 0 abweichende Pixel); Kamera-Schwenk 4 cm/1°: Anteil Pixel mit zeitlichem Flackern (2. Differenz > 8) High ≤ Off (0,42 % vs 0,50 % im Bounce-Bereich); mit AO und MSAA geprüft; Editor-Game-View. Doctests „Graphics settings keep indirect diffuse light off…“, Projekt-Roundtrip, GPU-Test „GPU indirect light bounces a glowing wall's colour…“ (Engine 1293/1293 inkl. GPU, Editor ok), xUnit 7/7, Skills ok. Kosten Desktop RX 7800 XT 1080p: Low 0,21 ms, High 0,47 ms GPU (+0,026 ms Meshpass, +0,027 ms Offscreen-Blit). **Offen:** Messung auf Android — das Pixel 9a (`55021JEBF04033`) war während der Arbeit nicht per adb erreichbar (über 15 min keine Geräte gelistet); das APK liegt unter `bin-int/_agent/GiTestAndroid/GiTest.apk` (Probe `GiProbeConfig.Hold = -2` wechselt alle 15 s Off/Low/High). [Indirect light](Documentation/Engine-Core/3D.md#indirect-light)
-
-**Abnahme:**
-
-- [x] Eine Referenzszene (sonniger Sand neben einer Grube, farbige Wand) zeigt sichtbar zurückgeworfenes Licht im Schatten.
-- [ ] Ausgeschaltet ist die Ausgabe pixelgleich; Kosten auf Desktop und Android gemessen. (Pixelgleich und Desktop belegt; Android offen, Gerät nicht verbunden.)
-
 <a id="task-net-012"></a>
 
 ### NET-012 – NAT-Punchthrough mit definiertem Fallback prüfen und integrieren
@@ -1165,7 +1112,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
 
-**Abhängigkeiten:** [QAL-018](#task-qal-018)
+**Abhängigkeiten:** QAL-018 (erledigt)
 
 **Voraussetzungen:** Benötigt einen Browser/Server mit den Voraussetzungen für SharedArrayBuffer beziehungsweise den gewählten Threadmechanismus. Isolation-/Headerbereitstellung und Webneubauten zusätzlich; fehlende Browserfähigkeit muss einen getesteten sequentiellen Fallback ergeben.
 
@@ -1201,7 +1148,7 @@ Hier ist die verbleibende Schwellenprüfung aus PRF-004 zusammengeführt. Der CI
 
 **Komplexität:** K4 · **Status:** offen · **Priorität:** P2 · **Art:** Dokumentierte Grenze · **Belegstatus:** dokumentiert
 
-**Abhängigkeiten:** [QAL-018](#task-qal-018)
+**Abhängigkeiten:** QAL-018 (erledigt)
 
 **Voraussetzungen:** Erfordert echte Webexport- und Browsertests; Linker-/Wasmneubauten zusätzlich. Kein Größen-/Startzeitgewinn als erwiesen ausgeben, bevor Original und getrimmtes Artefakt gemessen wurden.
 

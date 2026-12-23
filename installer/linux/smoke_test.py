@@ -38,6 +38,7 @@ def isolated_environment(root: Path, dotnet: Path) -> dict[str, str]:
                        XDG_CONFIG_HOME=str(home / ".config"), XDG_CACHE_HOME=str(home / ".cache"),
                        DOTNET_CLI_HOME=str(home), DOTNET_ROOT=str(dotnet.parent),
                        DOTNET_MULTILEVEL_LOOKUP="0", DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1",
+                       DOTNET_ADD_GLOBAL_TOOLS_TO_PATH="false",
                        NUGET_PACKAGES=str(root / "nuget"), CI="true",
                        FUNKE_USER_DATA_ROOT=str(home / "Funke data"),
                        PATH=os.pathsep.join(map(str, (guards, dotnet.parent, Path(sys.executable).parent, Path("/usr/bin"), Path("/bin")))))
