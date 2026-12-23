@@ -1,74 +1,1712 @@
 name: CI
 
 on:
+  push:
+  pull_request:
   workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms to validate
+        type: choice
+        options: [all, posix, linux, macos]
+        default: all
+      linux_core_only:
+        description: Only rerun Linux core validation
+        type: boolean
+        default: false
+      fail_linux_editor_probe:
+        description: Intentionally fail the Linux editor workflow to verify independent instrumentation jobs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
-  actions: read
+
+concurrency:
+  # A manual validation must not cancel the required push checks on the same ref.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.platforms || 'all' }}-${{ inputs.linux_core_only && 'core' || 'full' }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  probe:
+  release-policy:
+    if: ${{ !inputs.linux_core_only }}
+    runs-on: ubuntu-24.04
+    outputs:
+      sign_release: ${{ steps.policy.outputs.requires_signing == 'true' && github.ref_protected }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.ref_type == 'tag' && !github.event.deleted
+
+      - name: Validate release tag and determine signing policy
+        id: policy
+        if: github.ref_type == 'tag' && !github.event.deleted
+        run: |
+          python3 scripts/generate_build_metadata.py --tag "$GITHUB_REF_NAME" --require-clean
+          python3 scripts/release_policy.py --github-output "$GITHUB_OUTPUT"
+
+      - name: Reject unprotected signing tags
+        if: steps.policy.outputs.requires_signing == 'true' && !github.ref_protected
+        run: |
+          echo "::error::Signed releases require a protected release tag."
+          exit 1
+
+  script-tests:
+    if: ${{ !inputs.linux_core_only && inputs.platforms != 'macos' }}
+    name: Script tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+        os: ${{ fromJSON((inputs.platforms == 'linux' || inputs.platforms == 'posix') && '["ubuntu-24.04"]' || '["windows-2022","ubuntu-24.04"]') }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: actions/setup-python@v5
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - uses: actions/setup-dotnet@v4
+
+      - name: Setup .NET for PackageTool integration tests
+        uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
-      - uses: actions/download-artifact@v4
-        with:
-          name: editor
-          path: bin/Release-windows-x86_64
-          run-id: 51312842136
-          github-token: ${{ github.token }}
-      - shell: python
+
+      - name: Release, platform builder, packaging and Web preview tests
+        id: scripts
+        run: &script-tests-command python scripts/ci/run_script_tests.py --output test-results/python.json
+
+
+      - name: Record per-lane CI evidence
+        if: always()
         env:
-          PYTHONUTF8: "1"
-        run: |
-          import json, os, re, shutil, subprocess, sys, time, urllib.request, zipfile, io
-          from pathlib import Path
-          out = Path("probe-out").resolve(); out.mkdir(parents=True, exist_ok=True)
-          rel = Path("bin/Release-windows-x86_64").resolve(); exe = rel / "Funke-UIEditor/Funke-UIEditor.exe"; cli = rel / "Funke-CLI/funke.exe"
-          def bridge(label, env=None):
-              t = time.time(); d = out / label
-              p = subprocess.run([sys.executable, "scripts/ci/editor_bridge_test.py", "--cli", cli, "--editor", exe, "--ui-editor", "--output", d], env=os.environ | (env or {}), capture_output=True, text=True, encoding="utf-8")
-              root = next(d.glob("bridge-*")); log = (root / "logs/editor.log").read_text("utf-8", "replace")
-              print(f"{label:22} lost={'Device lost' in log!s:5} exit={p.returncode} {time.time()-t:.1f}s", p.stdout.strip()[-260:], flush=True); return root
-          def run(label, root, env=None, args=()):
-              log = out / f"{label}.log"; t = time.time()
-              e = os.environ | {"FUNKE_USER_DATA_ROOT": str(out / "ud" / label), "FUNKE_UIEDITOR_PREFERENCES": str(out / "ud" / f"{label}.json")} | (env or {})
-              with log.open("wb") as f:
-                  p = subprocess.Popen([exe, f"--project={root}", "--mute", "--exit-after=5", *args], stdout=f, stderr=f, env=e)
-                  try: code = p.wait(40)
-                  except subprocess.TimeoutExpired: p.kill(); code = "timeout"
-              print(f"{label:22} lost={'Device lost' in log.read_text('utf-8','replace')!s:5} exit={code} {time.time()-t:.1f}s", flush=True)
-          b1 = bridge("bridge1"); bridge("bridge2"); bridge("bridge-software", {"FUNKE_TEST_GPU_ADAPTER": "software"})
-          src = b1 / "BridgeProbe"
-          def variant(label, edit=None):
-              root = out / "projects" / label; shutil.copytree(src, root, ignore=shutil.ignore_patterns(".funke"))
-              if edit: edit(root)
-              run(label, root)
-          variant("p-full"); variant("p-full-again")
-          variant("p-noglb", lambda r: [x.unlink() for x in r.glob("Assets/*Probe.glb*")] + [x.unlink() for x in r.glob("Assets/asym*")])
-          variant("p-noscripts", lambda r: shutil.rmtree(r / "Assets/Scripts"))
-          variant("p-onescene", lambda r: [x.unlink() for n in ("Second", "Runtime") for x in r.glob(f"Assets/Scenes/{n}*")])
-          base = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/1.0.23/microsoft.direct3d.warp.1.0.23.nupkg"
-          z = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(base).read()))
-          dll = exe.parent / "d3d10warp.dll"; dll.write_bytes(z.read(next(x for x in z.namelist() if x.lower().endswith("x64/d3d10warp.dll"))))
-          bridge("bridge-newwarp1"); bridge("bridge-newwarp2"); dll.unlink()
-          shutil.rmtree(out / "projects", ignore_errors=True); shutil.rmtree(out / "ud", ignore_errors=True)
-      - if: always()
+          STEPS_JSON: ${{ toJSON(steps) }}
+          CORE_ONLY: ${{ inputs.linux_core_only || false }}
+        run: python scripts/ci/check_ci_evidence.py --capture-lane "script-tests/${{ matrix.os }}" --results test-results/python.json --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: probe-${{ matrix.os }}
-          path: probe-out
+          name: Funke-CI-Lane-script-tests-${{ matrix.os }}
+          path: |
+            ci-evidence/lane.json
+            test-results/python.json
+          if-no-files-found: error
+
+  managed-tests:
+    if: ${{ !inputs.linux_core_only && inputs.platforms != 'macos' }}
+    name: C# tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON((inputs.platforms == 'linux' || inputs.platforms == 'posix') && '["ubuntu-24.04"]' || '["windows-2022","ubuntu-24.04"]') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      # These tests use managed binding stubs and need no native engine or GPU.
+      # Override only PlatformTarget so ARM64 macOS can run them while retaining
+      # ScriptCore's Release|x64 configuration properties.
+      - name: C# ScriptCore Tests
+        id: managed
+        run: &managed-tests-command dotnet test Tests/Funke-ScriptCore-Tests/Funke-ScriptCore-Tests.csproj -c Release -p:PlatformTarget=AnyCPU --nologo --logger trx --results-directory test-results
+
+      - name: Upload C# Test Results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CSharp-Tests-${{ matrix.os }}
+          path: test-results/*.trx
+          if-no-files-found: warn
+
+      - name: Compile locked installer packages against ScriptCore
+        if: matrix.os == 'windows-2022'
+        run: python scripts/ci/verify_installer_packages.py --script-core bin/Release-windows-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll --output installer-package-check
+
+      - name: Upload installer package compilation results
+        if: always() && matrix.os == 'windows-2022'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Installer-Package-Compilation
+          path: |
+            installer-package-check/report.json
+            installer-package-check/**/*.log
+          if-no-files-found: error
+
+      - name: Record per-lane CI evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+          CORE_ONLY: ${{ inputs.linux_core_only || false }}
+        run: python scripts/ci/check_ci_evidence.py --capture-lane "managed-tests/${{ matrix.os }}" --results test-results --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-managed-tests-${{ matrix.os }}
+          path: ci-evidence/lane.json
+          if-no-files-found: error
+
+  windows-build:
+    if: ${{ !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms == 'all') }}
+    needs: [script-tests, managed-tests, release-policy]
+    environment:
+      name: ${{ needs.release-policy.outputs.sign_release == 'true' && 'windows-release-signing' || 'unsigned-ci' }}
+      deployment: ${{ needs.release-policy.outputs.sign_release == 'true' }}
+    runs-on: windows-2022
+    outputs:
+      version: ${{ steps.build_metadata.outputs.version }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Generate and Validate Build Identity
+        id: build_metadata
+        shell: pwsh
+        run: |
+          $arguments = @('--require-clean', '--github-output', $env:GITHUB_OUTPUT)
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $arguments += @('--tag', $env:GITHUB_REF_NAME)
+          }
+          python scripts/generate_build_metadata.py @arguments
+
+      - name: Validate Tag Signing Configuration
+        if: needs.release-policy.outputs.sign_release == 'true'
+        shell: pwsh
+        env:
+          FUNKE_SIGNING_CERTIFICATE_BASE64: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_BASE64 }}
+          FUNKE_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_PASSWORD }}
+          FUNKE_SIGNING_PUBLISHER: ${{ vars.FUNKE_SIGNING_PUBLISHER }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_CERTIFICATE_BASE64)) {
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_CERTIFICATE_BASE64 secret.'
+          }
+          if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_CERTIFICATE_PASSWORD)) {
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_CERTIFICATE_PASSWORD secret.'
+          }
+          # The final artifacts are verified against this certificate CN, not just any trusted signer.
+          if ([string]::IsNullOrWhiteSpace($env:FUNKE_SIGNING_PUBLISHER)) {
+            throw 'Release signing is blocked: tagged releases require the FUNKE_SIGNING_PUBLISHER variable (signer CN).'
+          }
+          try {
+            [Convert]::FromBase64String($env:FUNKE_SIGNING_CERTIFICATE_BASE64) | Out-Null
+          }
+          catch {
+            throw 'FUNKE_SIGNING_CERTIFICATE_BASE64 is not valid base64.'
+          }
+
+      - name: Verify Vendor Patch Inputs
+        shell: pwsh
+        run: python scripts/vendor_patches.py verify
+
+      # WebGPU/Dawn is the engine's only graphics backend. External/dawn/ is
+      # git-ignored and built out-of-band by scripts/dawn/SetupDawn.bat, so CI
+      # has to produce webgpu_dawn.lib + the webgpu/ headers itself or the ImGui
+      # backend fails with `C1083: webgpu/webgpu.h` and the engine fails to link.
+      # The build is ~30-60 min, so cache it keyed on the pinned Dawn revision
+      # (scripts/dawn/dawn-revision.txt) + the build scripts. Restore/build/save
+      # is split so a cache-miss build is saved even if a later step fails.
+      - name: Restore Dawn cache
+        id: cache-dawn
+        uses: actions/cache/restore@v4
+        with:
+          path: &windows-dawn-artifacts |
+            External/dawn/include
+            External/dawn/build/gen/include
+            External/dawn/build/src/dawn/native/Debug/webgpu_dawn.lib
+            External/dawn/build/src/dawn/native/Release/webgpu_dawn.lib
+            External/dawn/build-lean/src/dawn/native/Release/webgpu_dawn.lib
+            External/dawn/LICENSE
+            External/dawn/funke-artifacts.json
+            External/dawn/third_party/**/LICENSE*
+            External/dawn/third_party/**/NOTICE*
+            External/dawn/third_party/**/COPYING*
+            External/dawn/third_party/**/ThirdPartyNotices.txt
+          key: dawn-v6-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
+
+      - name: Validate Dawn artifacts
+        id: validate-dawn
+        run: python scripts/dawn/ValidateDawnCache.py --ci
+
+      - name: Build Dawn (missing or invalid artifacts)
+        if: steps.validate-dawn.outputs.valid != 'true'
+        shell: cmd
+        env:
+          DAWN_BUILD_CONFIGS: Debug Release
+          DAWN_SKIP_PREMAKE: "1"
+        run: scripts\dawn\SetupDawn.bat
+
+      - name: Verify the Windows shipping library
+        shell: pwsh
+        run: |
+          $library = Get-Item -LiteralPath 'External/dawn/build-lean/src/dawn/native/Release/webgpu_dawn.lib' -ErrorAction Stop
+          if (!$library.Length) { throw 'The Vulkan-free Dawn library for Dist is empty.' }
+
+      - name: Save Dawn cache
+        if: steps.cache-dawn.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: *windows-dawn-artifacts
+          key: ${{ steps.cache-dawn.outputs.cache-primary-key }}
+
+      - name: Generate Project Files
+        shell: pwsh
+        run: python scripts/Setup.py
+
+      - name: Verify Vendor Patches Applied
+        shell: pwsh
+        run: python scripts/vendor_patches.py verify --require-applied
+
+      - name: Windows Engine + Editor Tests
+        id: native_release
+        shell: pwsh
+        run: scripts/RunTests.bat --release
+
+      - name: UIEditor smoke and CLI integration tests
+        # Early, so an editor failure shows before the long module builds.
+        shell: pwsh
+        run: |
+          .\scripts\dev\Build.ps1 UIEditor,CLI,ScriptCompiler -Config Release -NoRegenCheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $editor = 'bin/Release-windows-x86_64/Funke-UIEditor/Funke-UIEditor.exe'
+          scripts/ci/install_software_renderer.ps1 -Destination (Split-Path $editor)
+          python scripts/ci/editor_bridge_test.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe --editor $editor --ui-editor --output "$env:RUNNER_TEMP/agent-evidence"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows Agent Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Agent-Windows
+          path: ${{ runner.temp }}/agent-evidence
+          if-no-files-found: ignore
+
+      - name: Windows Debug Engine + Editor Tests
+        id: native_debug
+        shell: pwsh
+        run: scripts/RunTests.bat
+
+      - name: Capture bounded CPU performance trend
+        shell: pwsh
+        run: |
+          python scripts/benchmarks/performance/CaptureBuild.py --output artifacts/performance/ci-build `
+            --binary bin/Release-windows-x86_64/Funke-Engine-Tests/Funke-Engine-Tests.exe `
+            --binary bin/Release-windows-x86_64/Funke-Engine-Tests/Funke-Engine.dll `
+            -- pwsh -NoProfile -File scripts/dev/Build.ps1 EngineTests -Config Release -NoRegenCheck
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/benchmarks/performance/Run.py --output artifacts/performance/ci-transform `
+            --build-manifest artifacts/performance/ci-build/build.json --case-prefix transform-flat- `
+            --samples 30 --repeats 3 --warmups 5 --timeout 30 `
+            --conditions "Shared GitHub Windows runner; trend only, no calibrated timing gate"
+
+      - name: Preserve CPU performance trend and provenance
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Performance-Windows-${{ github.sha }}
+          path: artifacts/performance
+          if-no-files-found: error
+
+      - name: Project-local Package Smoke Test
+        shell: pwsh
+        run: scripts/ci/project_package_smoke_test.ps1 -Configuration Release
+
+      - name: Windows Core-only Engine Validation
+        shell: pwsh
+        run: scripts/ci/core_module_build.ps1
+
+      - name: Nine physics module builds and runtime probes
+        shell: pwsh
+        run: python scripts/ci/physics_module_matrix.py --build
+
+      - name: Preserve physics module evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Physics-Modules-Windows
+          path: bin-int/_agent/physics-module-matrix
+          if-no-files-found: error
+
+      - name: Build unsigned Windows bundle and installer
+        if: needs.release-policy.outputs.sign_release != 'true'
+        shell: pwsh
+        run: |
+          .\scripts\BuildWindows.ps1 -PublishBundle
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\scripts\BuildInstaller.ps1 -DownloadCompiler
+
+      - name: Build signed release bundle and Windows installer
+        if: needs.release-policy.outputs.sign_release == 'true'
+        shell: pwsh
+        env:
+          FUNKE_SIGNING_CERTIFICATE_BASE64: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_BASE64 }}
+          FUNKE_SIGNING_CERTIFICATE_PASSWORD: ${{ secrets.FUNKE_SIGNING_CERTIFICATE_PASSWORD }}
+          FUNKE_SIGNING_TIMESTAMP_URL: ${{ vars.FUNKE_SIGNING_TIMESTAMP_URL }}
+        run: |
+          $certificatePath = Join-Path $env:RUNNER_TEMP 'funke-code-signing.pfx'
+          try {
+            [IO.File]::WriteAllBytes($certificatePath, [Convert]::FromBase64String($env:FUNKE_SIGNING_CERTIFICATE_BASE64))
+            $signing = @{ SigningCertificatePath = $certificatePath; RequireSigning = $true }
+            if ($env:FUNKE_SIGNING_TIMESTAMP_URL) {
+              $signing.SigningTimestampUrl = $env:FUNKE_SIGNING_TIMESTAMP_URL
+            }
+            .\scripts\BuildWindows.ps1 -PublishBundle -ReleaseTag $env:GITHUB_REF_NAME @signing
+            if ($LASTEXITCODE -ne 0) { throw 'Windows bundle build failed.' }
+            .\scripts\BuildInstaller.ps1 -DownloadCompiler @signing
+            if ($LASTEXITCODE -ne 0) { throw 'Windows installer build failed.' }
+          }
+          finally {
+            if (Test-Path -LiteralPath $certificatePath) {
+              Remove-Item -LiteralPath $certificatePath -Force
+            }
+          }
+
+      - name: Bundled SDK Package Authoring Smoke Test
+        shell: pwsh
+        run: scripts/ci/project_package_smoke_test.ps1 -Configuration Release -EngineRoot bin/Release-windows-x86_64/Funke-Launcher/EngineSDK
+
+      - name: Bundled SDK Dist Package Authoring Smoke Test
+        shell: pwsh
+        run: scripts/ci/project_package_smoke_test.ps1 -Configuration Dist -EngineRoot bin/Release-windows-x86_64/Funke-Launcher/EngineSDK
+
+      - name: Native Scripting Convenience SDK Test
+        shell: pwsh
+        run: python scripts/ci/native_scripting_test.py --sdk bin/Release-windows-x86_64/Funke-Launcher/EngineSDK --test-exe bin/Release-windows-x86_64/Funke-Editor-Tests/Funke-Editor-Tests.exe --output bin-int/native-scripting-ci
+
+      - name: Windows Runtime Smoke Test
+        id: runtime
+        shell: pwsh
+        run: python scripts/ci/runtime_smoke_test.py --binary bin/Release-windows-x86_64/Funke-Runtime/Funke-Runtime.exe
+
+      - name: Windows Export With Bundled .NET
+        run: python scripts/ci/desktop_export_smoke_test.py --cli bin/Release-windows-x86_64/Funke-CLI/funke.exe
+
+      - name: Windows 2D Release export size and startup
+        shell: pwsh
+        timeout-minutes: 45
+        run: scripts/benchmarks/MeasureLeanExports.ps1 -ProbeScript
+
+      - name: Packaged Launcher + Editor Smoke Tests
+        id: installed_apps
+        shell: pwsh
+        run: |
+          $bundle = 'bin/Release-windows-x86_64/Funke-Launcher'
+          python scripts/ci/application_smoke_test.py --binary "$bundle/Funke-Launcher.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/ci/launcher_keyboard_test.py --binary "$bundle/Funke-Launcher.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/ci/application_smoke_test.py --binary "$bundle/Funke-UIEditor.exe" --editor-project
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Archived Launcher + Editor + Dist Runtime Smoke Tests
+        id: archived_apps
+        shell: pwsh
+        run: |
+          $stageLeaf = 'Funke Dist Pr{0}fung' -f [char]0x00FC
+          $stage = Join-Path $env:RUNNER_TEMP $stageLeaf
+          if (Test-Path -LiteralPath $stage) {
+            Remove-Item -LiteralPath $stage -Recurse -Force
+          }
+          $archive = Join-Path 'bin/Release-windows-x86_64' '${{ steps.build_metadata.outputs.archive_name }}'
+          Expand-Archive -LiteralPath $archive -DestinationPath $stage
+          $launcher = Join-Path $stage 'Funke-Launcher.exe'
+          python scripts/ci/application_smoke_test.py --binary "$stage/Funke-Launcher-Legacy.exe"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/ci/application_smoke_test.py --binary $launcher
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/ci/application_smoke_test.py --binary "$stage/Funke-UIEditor.exe" --editor-project
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runtime = Join-Path $stage 'EngineSDK/Runtime-Dist/Funke-Runtime.exe'
+          python scripts/ci/runtime_smoke_test.py --binary $runtime --require-scripting
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Release Checksum and Signature
+        shell: pwsh
+        run: |
+          $archive = Join-Path 'bin/Release-windows-x86_64' '${{ steps.build_metadata.outputs.archive_name }}'
+          $arguments = @{ ArchivePath = $archive; ChecksumPath = "$archive.sha256" }
+          if ('${{ needs.release-policy.outputs.sign_release }}' -eq 'true') {
+            $arguments.RequireSignature = $true
+            $arguments.ExpectedPublisher = '${{ vars.FUNKE_SIGNING_PUBLISHER }}'
+          }
+          scripts/VerifyRelease.ps1 @arguments
+
+      - name: Upload Verified Windows Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Editor-${{ steps.build_metadata.outputs.version }}-Windows-x64
+          path: |
+            bin/Release-windows-x86_64/${{ steps.build_metadata.outputs.archive_name }}
+            bin/Release-windows-x86_64/${{ steps.build_metadata.outputs.archive_name }}.sha256
+            bin/Release-windows-x86_64/${{ steps.build_metadata.outputs.archive_name }}.sha256.p7s
+          if-no-files-found: error
+
+      - name: Upload Private Windows Symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Private-Symbols-${{ steps.build_metadata.outputs.build_id }}
+          path: bin/Release-windows-x86_64/PrivateSymbols/${{ steps.build_metadata.outputs.symbols_archive_name }}
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Verify Installer Selection, Upgrade and Uninstall
+        shell: pwsh
+        run: scripts/ci/installer_smoke_test.ps1 -InstallerPath "bin/installer/FunkeSetup-${{ steps.build_metadata.outputs.version }}-Windows-x64.exe"
+
+      # The uploaded setup is the final packed artifact: check its checksum, chain, publisher and timestamp.
+      - name: Verify Installer Checksum and Signature
+        shell: pwsh
+        run: |
+          $installer = 'bin/installer/FunkeSetup-${{ steps.build_metadata.outputs.version }}-Windows-x64.exe'
+          $arguments = @{ ArchivePath = $installer; ChecksumPath = "$installer.sha256" }
+          if ('${{ needs.release-policy.outputs.sign_release }}' -eq 'true') {
+            $arguments.RequireSignature = $true
+            $arguments.ExpectedPublisher = '${{ vars.FUNKE_SIGNING_PUBLISHER }}'
+          }
+          scripts/VerifyRelease.ps1 @arguments
+
+      - name: Upload Windows Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Installer-${{ steps.build_metadata.outputs.version }}-Windows-x64
+          path: |
+            bin/installer/*.exe
+            bin/installer/*.sha256
+            bin/installer/*manifest*.json
+            bin/installer/*.dependencies.json
+          if-no-files-found: error
+
+
+
+      - name: Upload Windows Native Test Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Windows-Native-Test-Diagnostics
+          path: ci-logs
+          if-no-files-found: warn
+
+
+      - name: Record per-lane CI evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+          CORE_ONLY: ${{ inputs.linux_core_only || false }}
+        run: python scripts/ci/check_ci_evidence.py --capture-lane "windows-build" --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-windows-build
+          path: ci-evidence/lane.json
+          if-no-files-found: error
+
+  windows-standalone:
+    needs: windows-build
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - name: Checkout verification script only
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/ci/standalone_sdk_test.py
+            scripts/ci/check_ci_evidence.py
+            scripts/ci/test_evidence.py
+            scripts/ci/editor_bridge_test.py
+            scripts/ci/agent_workflow_test.py
+            scripts/ci/install_software_renderer.ps1
+            Tests/Agent
+          sparse-checkout-cone-mode: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup authoring SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Download published binary bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-Editor-${{ needs.windows-build.outputs.version }}-Windows-x64
+          path: ${{ runner.temp }}/standalone-artifact
+
+      - name: Verify installed authoring and relocated players
+        id: standalone
+        shell: pwsh
+        run: |
+          $archives = @(Get-ChildItem -LiteralPath "$env:RUNNER_TEMP/standalone-artifact" -Filter '*.zip')
+          if ($archives.Count -ne 1) { throw 'Expected exactly one binary bundle.' }
+          $install = Join-Path $env:RUNNER_TEMP 'Funke Binary Installation'
+          Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath $install
+          python scripts/ci/standalone_sdk_test.py --install $install --dotnet (Get-Command dotnet).Source --work-parent $env:RUNNER_TEMP --forbidden-root $env:GITHUB_WORKSPACE --report "$env:RUNNER_TEMP/standalone-evidence.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify installed agent authoring and gameplay
+        id: agent
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP 'Funke Binary Installation'
+          $python = (Get-Command python).Source
+          $dotnetDir = Split-Path (Get-Command dotnet).Source
+          $env:PATH = "$dotnetDir;$env:SystemRoot/System32;$env:SystemRoot"
+          scripts/ci/install_software_renderer.ps1 -Destination $install
+          & $python scripts/ci/editor_bridge_test.py --cli "$install/funke.exe" --editor "$install/Funke-UIEditor.exe" --ui-editor --output "$env:RUNNER_TEMP/agent-evidence"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $python scripts/ci/agent_workflow_test.py --cli "$install/funke.exe" --editor "$install/Funke-UIEditor.exe" --output "$env:RUNNER_TEMP/agent-evidence" --timeout 240
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload standalone verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Standalone-Windows-${{ needs.windows-build.outputs.version }}
+          path: |
+            ${{ runner.temp }}/standalone-evidence.json
+            ${{ runner.temp }}/agent-evidence/**
+            ${{ runner.temp }}/Funke-Standalone-*/logs/**
+            ${{ runner.temp }}/agent-evidence/**
+          if-no-files-found: warn
+
+
+      - name: Record per-lane CI evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+          CORE_ONLY: ${{ inputs.linux_core_only || false }}
+        run: python scripts/ci/check_ci_evidence.py --capture-lane "windows-standalone" --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-windows-standalone
+          path: ci-evidence/lane.json
+          if-no-files-found: error
+
+  linux-build:
+    if: ${{ !cancelled() && (inputs.linux_core_only || ((github.event_name != 'workflow_dispatch' || inputs.platforms != 'macos') && needs.script-tests.result == 'success')) }}
+    needs: script-tests
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Verify Vendor Patch Inputs
+        run: python3 scripts/vendor_patches.py verify
+
+      - name: Install Native Dependencies
+        timeout-minutes: 15
+        run: |
+          apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+          if ! sudo apt-get "${apt_options[@]}" --error-on=any update; then
+            # The hosted mirror list can keep choosing Azure after DNS failures; retry the official Ubuntu mirrors.
+            mirror_list=/etc/apt/apt-mirrors.txt
+            if [[ ! -f "$mirror_list" ]] || ! grep -q '://azure.archive.ubuntu.com/' "$mirror_list"; then
+              exit 1
+            fi
+            sudo sed -i '\|://azure.archive.ubuntu.com/|d' "$mirror_list"
+            sudo apt-get "${apt_options[@]}" --error-on=any update
+          fi
+          # xorg-dev, libwayland-dev, libxkbcommon-dev, wayland-protocols, libdbus-1-dev,
+          # libudev-dev: SDL3's X11/Wayland video, portal dialogs and gamepad hotplug
+          # (scripts/sdl/SetupSDL.py, run by Setup). pkg-config: Dawn's CMake dep probing when
+          # building webgpu_dawn from source. xvfb: headless runtime smoke test.
+          # clang: Dawn's build is Clang-oriented and fails to compile under GCC 13.
+          # Keep GCC's default GNU linker: Dist uses GCC LTO, which LLD cannot read.
+          # Dawn is shared, so its former static-archive linker memory issue no longer applies.
+          # openbox: the UI editor tests maximize windows, which needs a window manager under Xvfb.
+          # libx11-xcb-dev: Dawn's X11 backend needs X11/Xlib-xcb.h (not in xorg-dev).
+          sudo apt-get "${apt_options[@]}" install -y xorg-dev libglu1-mesa-dev xvfb pkg-config clang libx11-xcb-dev lcov \
+            libwayland-dev libxkbcommon-dev wayland-protocols libdbus-1-dev libudev-dev \
+            libvulkan1 mesa-vulkan-drivers vulkan-tools openbox
+
+      - name: Verify Software Vulkan Driver
+        run: |
+          driver=$(find /usr/share/vulkan/icd.d -name 'lvp_icd*.json' -print -quit)
+          test -n "$driver"
+          echo "VK_DRIVER_FILES=$driver" >> "$GITHUB_ENV"
+          VK_DRIVER_FILES="$driver" vulkaninfo --summary
+
+      - name: Install Premake
+        run: |
+          # vendor/bin/ only contains premake5.exe (Windows) in the repo.
+          # Fetch the matching Linux binary so Setup.sh can find it via the
+          # vendored path the same way the Windows job does.
+          PREMAKE_VERSION="5.0.0-beta5"
+          URL="https://github.com/premake/premake-core/releases/download/v${PREMAKE_VERSION}/premake-${PREMAKE_VERSION}-linux.tar.gz"
+          mkdir -p vendor/bin
+          curl --fail --location --proto '=https' "$URL" -o "$RUNNER_TEMP/premake-linux.tar.gz"
+          echo "38b8e445aac28f8ef1d5b7e4faeb67ee7b7b650e0c3da0f2a9f99620256a5466  $RUNNER_TEMP/premake-linux.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/premake-linux.tar.gz" -C vendor/bin premake5
+          chmod +x vendor/bin/premake5
+          vendor/bin/premake5 --version
+
+      # See the windows-build job for why CI builds Dawn. On Linux SetupDawn.sh
+      # is single-config: the shared lib lands at .../native/libwebgpu_dawn.so
+      # (no Release/ subfolder). Keeping Dawn shared avoids pulling its large
+      # monolithic archive into libFunke-Engine.so during the CI link.
+      - name: Restore Dawn cache
+        id: cache-dawn
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            External/dawn/include
+            External/dawn/build/gen/include
+            External/dawn/build/src/dawn/native/libwebgpu_dawn.so
+            External/dawn/LICENSE
+            External/dawn/funke-artifacts.json
+            External/dawn/third_party/**/LICENSE*
+            External/dawn/third_party/**/NOTICE*
+            External/dawn/third_party/**/COPYING*
+          key: dawn-v5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
+
+      - name: Validate Dawn artifacts
+        id: validate-dawn
+        run: python scripts/dawn/ValidateDawnCache.py --ci
+
+      - name: Build Dawn (missing or invalid artifacts)
+        if: steps.validate-dawn.outputs.valid != 'true'
+        run: |
+          chmod +x scripts/dawn/SetupDawn.sh
+          ./scripts/dawn/SetupDawn.sh
+
+      - name: Save Dawn cache
+        if: steps.cache-dawn.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            External/dawn/include
+            External/dawn/build/gen/include
+            External/dawn/build/src/dawn/native/libwebgpu_dawn.so
+            External/dawn/LICENSE
+            External/dawn/funke-artifacts.json
+            External/dawn/third_party/**/LICENSE*
+            External/dawn/third_party/**/NOTICE*
+            External/dawn/third_party/**/COPYING*
+          key: ${{ steps.cache-dawn.outputs.cache-primary-key }}
+
+      - name: Generate Makefiles
+        run: |
+          chmod +x scripts/Setup.sh
+          chmod +x vendor/bin/premake5 || true
+          ./scripts/Setup.sh
+
+      - name: Verify Vendor Patches Applied
+        run: python3 scripts/vendor_patches.py verify --require-applied
+
+      - name: Linux Engine + Editor Tests
+        id: native_release
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          metadata_flags=(--require-clean)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then metadata_flags+=(--tag "$GITHUB_REF_NAME"); fi
+          python3 scripts/generate_build_metadata.py "${metadata_flags[@]}"
+          make config=release verbose=1 -j"$(nproc)" Funke-Managed Funke-Engine-Tests Funke-Editor-Tests
+          ./bin/Release-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests
+          ./bin/Release-linux-x86_64/Funke-Editor-Tests/Funke-Editor-Tests
+
+      # Evidence for the Linux-x64 `native-reject-before-load` matrix cases (.funkeabi fingerprint via dladdr).
+      - name: Linux native package rejection before load
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          ./bin/Release-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests --success \
+            --test-case="Release compatibility matrix cases hold,PackageHost fingerprints the loaded engine library file"
+
+      - name: Managed and native job lifetime integration
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          core="$PWD/bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll"
+          dotnet build Tests/Fixtures/HotReloadProbe/HotReloadProbe.csproj -c Release \
+            -p:FunkeScriptCore="$core" -o bin-int/memory-job-probe --nologo
+          FUNKE_TEST_SCRIPTCORE="$core" \
+          FUNKE_TEST_RELOAD_ASSEMBLY="$PWD/bin-int/memory-job-probe/HotReloadProbe.dll" \
+            ./bin/Release-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests \
+            --test-case="Backlog managed reload*"
+
+      - name: Required GPU readbacks (software Vulkan)
+        id: gpu
+        if: ${{ !inputs.linux_core_only }}
+        env:
+          FUNKE_TEST_RENDER_GPU: "1"
+          FUNKE_TEST_ASYNC_ASSET_GPU: "1"
+          FUNKE_TEST_GPU_REQUIRED: "1"
+          FUNKE_TEST_SCRIPTCORE: ${{ github.workspace }}/bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
+          FUNKE_TEST_RELOAD_ASSEMBLY: ${{ github.workspace }}/bin-int/memory-job-probe/HotReloadProbe.dll
+        run: |
+          xvfb-run -a python3 scripts/ci/gpu_render_test.py \
+            --binary bin/Release-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests \
+            --adapter software --backend Vulkan --negative-probe \
+            --output "$RUNNER_TEMP/gpu-software-evidence"
+
+      - name: Upload GPU adapter, readback and negative-probe evidence
+        if: ${{ always() && !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-GPU-Software-Vulkan
+          path: ${{ runner.temp }}/gpu-software-evidence
+          if-no-files-found: error
+
+      # Funke-Managed builds Funke-ScriptCore, the hot-reload compiler and the package tool with dotnet;
+      # the Launcher's postbuild bundles everything into EngineSDK (scripts/CopyEngineSdk.py).
+      - name: Build Linux Targets
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          make config=dist verbose=1 -j"$(nproc)" Funke-Runtime
+          make config=release verbose=1 -j"$(nproc)" Funke-Engine Funke-Managed Funke-Runtime Funke-UIEditor Funke-CLI Funke-Launcher
+
+      # Keep the sibling paths used by `funke create` for ScriptCore and `funke build` for SDK licenses.
+      - name: Pack funke CLI for the Web export lane
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          test -f bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
+          tar -C bin/Release-linux-x86_64 -czf "$RUNNER_TEMP/funke-cli-linux-x64.tar.gz" \
+            Funke-CLI Funke-ScriptCore Funke-Launcher/EngineSDK/Licenses
+
+      - name: Upload funke CLI for the Web export lane
+        if: ${{ !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CLI-Linux-x64-WebLane
+          path: ${{ runner.temp }}/funke-cli-linux-x64.tar.gz
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Linux Native Scripting Convenience SDK Test
+        if: ${{ !inputs.linux_core_only }}
+        run: python3 scripts/ci/native_scripting_test.py --sdk bin/Release-linux-x86_64/Funke-Launcher/EngineSDK --test-exe bin/Release-linux-x86_64/Funke-Editor-Tests/Funke-Editor-Tests --output bin-int/native-scripting-ci --generator "Unix Makefiles"
+
+      - name: Linux rendering-only runtime and CMake module graphs
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          python3 scripts/ci/physics_cmake_matrix.py
+          python3 scripts/ci/physics_module_matrix.py --build --variant v2-2d-3d
+
+      - name: Preserve Linux physics module evidence
+        if: ${{ always() && !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Physics-Modules-Linux
+          path: |
+            bin-int/_agent/physics-module-matrix
+            bin-int/_agent/physics-cmake-matrix
+          if-no-files-found: error
+
+      - name: Package Linux Bundle
+        if: ${{ !inputs.linux_core_only }}
+        run: python3 scripts/PackagePosix.py --configuration Release --output-dir dist-posix
+
+      - name: Build Linux Installer
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then flags+=(--require-release); fi
+          python3 scripts/BuildLinuxInstaller.py --bundle-dir bin/Release-linux-x86_64/Funke-Launcher --output-dir dist-installer "${flags[@]}"
+
+      - name: Linux Installer Smoke Test
+        id: installer
+        if: ${{ !inputs.linux_core_only }}
+        run: python3 installer/linux/smoke_test.py --installer dist-installer/FunkeSetup-*-Linux-x64.run --report "${{ runner.temp }}/funke-linux-installer-evidence.json"
+
+      - name: Upload Linux Installer Evidence
+        if: ${{ always() && !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Linux-Installer-Evidence
+          path: |
+            ${{ runner.temp }}/funke-linux-installer-evidence.json
+            ${{ runner.temp }}/Funke Linux Installer */logs/*
+          if-no-files-found: ignore
+
+      - name: Upload Linux Installer
+        if: ${{ !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Installer-Linux-x64
+          path: dist-installer/*
+          if-no-files-found: error
+
+      - name: Upload Linux Bundle
+        if: ${{ !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Editor-Linux-x64
+          path: dist-posix/*.tar.gz
+          if-no-files-found: error
+
+      - name: Build Linux Debug Targets
+        if: ${{ !inputs.linux_core_only }}
+        run: make config=debug verbose=1 -j"$(nproc)" Funke-Engine Funke-Runtime Funke-UIEditor
+
+      - name: Linux Runtime Smoke Test
+        id: runtime
+        if: ${{ !inputs.linux_core_only }}
+        run: python3 scripts/ci/runtime_smoke_test.py --binary bin/Release-linux-x86_64/Funke-Runtime/Funke-Runtime
+
+      - name: Linux Missing Graphics Driver Test
+        if: ${{ !inputs.linux_core_only }}
+        env:
+          VK_DRIVER_FILES: /nonexistent/funke-vulkan-driver.json
+          VK_ICD_FILENAMES: /nonexistent/funke-vulkan-driver.json
+        run: python3 scripts/ci/runtime_smoke_test.py --binary bin/Release-linux-x86_64/Funke-Runtime/Funke-Runtime --expect-render-init-failure
+
+      # Match the C# smoke project's modules. Compile the cold variant with all runner CPUs
+      # before the timed CLI build, just as we do for the default runtime.
+      - name: Build Linux export smoke runtime
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          vendor/bin/premake5 --without-physics2d --without-physics3d --without-bolt --without-textshaping gmake
+          make -C premake/generated/variant-v2-2d-3d-nobolt-notextshaping config=release -j"$(nproc)" Funke-Runtime
+
+      - name: Linux Export With Bundled .NET
+        if: ${{ !inputs.linux_core_only }}
+        run: python3 scripts/ci/desktop_export_smoke_test.py --cli bin/Release-linux-x86_64/Funke-CLI/funke
+
+      - name: Linux Agent Editor Workflow
+        id: agent
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          if [[ "${{ inputs.fail_linux_editor_probe }}" == "true" ]]; then
+            echo "::error::Intentional editor lane failure for the sanitizer independence check"
+            exit 1
+          fi
+          xvfb-run -a sh -c 'openbox & exec "$@"' sh python3 scripts/ci/editor_bridge_test.py --cli bin/Release-linux-x86_64/Funke-CLI/funke --editor bin/Release-linux-x86_64/Funke-UIEditor/Funke-UIEditor --ui-editor --output "$RUNNER_TEMP/agent-evidence"
+          xvfb-run -a sh -c 'openbox & exec "$@"' sh python3 scripts/ci/agent_workflow_test.py --cli bin/Release-linux-x86_64/Funke-CLI/funke --editor bin/Release-linux-x86_64/Funke-UIEditor/Funke-UIEditor --output "$RUNNER_TEMP/agent-evidence" --timeout 240 --probe-linux-startup
+
+      - name: Upload Linux Agent Evidence
+        if: ${{ always() && !inputs.linux_core_only }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Agent-Linux
+          path: ${{ runner.temp }}/agent-evidence
+          if-no-files-found: warn
+
+      - name: Linux Debug Runtime Smoke Test
+        id: runtime_debug
+        if: ${{ !inputs.linux_core_only }}
+        run: python3 scripts/ci/runtime_smoke_test.py --binary bin/Debug-linux-x86_64/Funke-Runtime/Funke-Runtime
+
+      - name: Linux Dist Runtime Smoke Test
+        id: runtime_dist
+        if: ${{ !inputs.linux_core_only }}
+        run: python3 scripts/ci/runtime_smoke_test.py --binary bin/Dist-linux-x86_64/Funke-Runtime/Funke-Runtime --require-scripting
+
+      - name: Linux Debug Engine + Editor Tests
+        id: native_debug
+        if: ${{ !inputs.linux_core_only }}
+        run: |
+          make config=debug verbose=1 -j"$(nproc)" Funke-Engine-Tests Funke-Editor-Tests
+          ./bin/Debug-linux-x86_64/Funke-Engine-Tests/Funke-Engine-Tests
+          ./bin/Debug-linux-x86_64/Funke-Editor-Tests/Funke-Editor-Tests
+
+      - name: Generate Core-only Build Identity
+        if: ${{ inputs.linux_core_only }}
+        run: python3 scripts/generate_build_metadata.py --require-clean
+
+      - name: Linux Core-only Engine Validation
+        id: core
+        run: |
+          vendor/bin/premake5 --core-validation --module-profile=core gmake
+          make -C premake/generated/core config=release verbose=1 -j"$(nproc)" Funke-Engine
+
+
+      - name: Record per-lane CI evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+          CORE_ONLY: ${{ inputs.linux_core_only || false }}
+        run: python scripts/ci/check_ci_evidence.py --capture-lane "linux-build" --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-linux-build
+          path: ci-evidence/lane.json
+          if-no-files-found: error
+
+  linux-instrumentation:
+    name: Linux ${{ matrix.check }}
+    if: ${{ !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'macos') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [sanitize, coverage]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Verify Vendor Patch Inputs
+        run: python3 scripts/vendor_patches.py verify
+
+      - name: Install Native Dependencies
+        timeout-minutes: 15
+        run: |
+          apt_options=(-o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
+          if ! sudo apt-get "${apt_options[@]}" --error-on=any update; then
+            # The hosted mirror list can keep choosing Azure after DNS failures; retry the official Ubuntu mirrors.
+            mirror_list=/etc/apt/apt-mirrors.txt
+            if [[ ! -f "$mirror_list" ]] || ! grep -q '://azure.archive.ubuntu.com/' "$mirror_list"; then
+              exit 1
+            fi
+            sudo sed -i '\|://azure.archive.ubuntu.com/|d' "$mirror_list"
+            sudo apt-get "${apt_options[@]}" --error-on=any update
+          fi
+          # xorg-dev, libwayland-dev, libxkbcommon-dev, wayland-protocols, libdbus-1-dev,
+          # libudev-dev: SDL3's X11/Wayland video, portal dialogs and gamepad hotplug
+          # (scripts/sdl/SetupSDL.py, run by Setup). pkg-config: Dawn's CMake dep probing when
+          # building webgpu_dawn from source. xvfb: headless runtime smoke test.
+          # clang: Dawn's build is Clang-oriented and fails to compile under GCC 13.
+          # Keep GCC's default GNU linker: Dist uses GCC LTO, which LLD cannot read.
+          # Dawn is shared, so its former static-archive linker memory issue no longer applies.
+          # libx11-xcb-dev: Dawn's X11 backend needs X11/Xlib-xcb.h (not in xorg-dev).
+          sudo apt-get "${apt_options[@]}" install -y xorg-dev libglu1-mesa-dev xvfb pkg-config clang libx11-xcb-dev lcov \
+            libwayland-dev libxkbcommon-dev wayland-protocols libdbus-1-dev libudev-dev \
+            libvulkan1 mesa-vulkan-drivers vulkan-tools
+
+      - name: Install Premake
+        run: |
+          # vendor/bin/ only contains premake5.exe (Windows) in the repo.
+          # Fetch the matching Linux binary so Setup.sh can find it via the
+          # vendored path the same way the Windows job does.
+          PREMAKE_VERSION="5.0.0-beta5"
+          URL="https://github.com/premake/premake-core/releases/download/v${PREMAKE_VERSION}/premake-${PREMAKE_VERSION}-linux.tar.gz"
+          mkdir -p vendor/bin
+          curl --fail --location --proto '=https' "$URL" -o "$RUNNER_TEMP/premake-linux.tar.gz"
+          echo "38b8e445aac28f8ef1d5b7e4faeb67ee7b7b650e0c3da0f2a9f99620256a5466  $RUNNER_TEMP/premake-linux.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/premake-linux.tar.gz" -C vendor/bin premake5
+          chmod +x vendor/bin/premake5
+          vendor/bin/premake5 --version
+
+      # See the windows-build job for why CI builds Dawn. On Linux SetupDawn.sh
+      # is single-config: the shared lib lands at .../native/libwebgpu_dawn.so
+      # (no Release/ subfolder). Keeping Dawn shared avoids pulling its large
+      # monolithic archive into libFunke-Engine.so during the CI link.
+      - name: Restore Dawn cache
+        id: cache-dawn
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            External/dawn/include
+            External/dawn/build/gen/include
+            External/dawn/build/src/dawn/native/libwebgpu_dawn.so
+            External/dawn/LICENSE
+            External/dawn/funke-artifacts.json
+            External/dawn/third_party/**/LICENSE*
+            External/dawn/third_party/**/NOTICE*
+            External/dawn/third_party/**/COPYING*
+          key: dawn-v5-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
+
+      - name: Validate Dawn artifacts
+        id: validate-dawn
+        run: python scripts/dawn/ValidateDawnCache.py --ci
+
+      - name: Build Dawn (missing or invalid artifacts)
+        if: steps.validate-dawn.outputs.valid != 'true'
+        run: |
+          chmod +x scripts/dawn/SetupDawn.sh
+          ./scripts/dawn/SetupDawn.sh
+
+      - name: Save Dawn cache
+        if: steps.cache-dawn.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            External/dawn/include
+            External/dawn/build/gen/include
+            External/dawn/build/src/dawn/native/libwebgpu_dawn.so
+            External/dawn/LICENSE
+            External/dawn/funke-artifacts.json
+            External/dawn/third_party/**/LICENSE*
+            External/dawn/third_party/**/NOTICE*
+            External/dawn/third_party/**/COPYING*
+          key: ${{ steps.cache-dawn.outputs.cache-primary-key }}
+
+      - name: Generate Makefiles
+        run: |
+          chmod +x scripts/Setup.sh
+          chmod +x vendor/bin/premake5 || true
+          ./scripts/Setup.sh
+
+      - name: Verify Vendor Patches Applied
+        run: python3 scripts/vendor_patches.py verify --require-applied
+
+      - name: Record instrumentation inputs
+        run: |
+          mkdir -p ci-logs
+          metadata_flags=(--require-clean)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then metadata_flags+=(--tag "$GITHUB_REF_NAME"); fi
+          python3 scripts/generate_build_metadata.py "${metadata_flags[@]}"
+          { git rev-parse HEAD; git submodule status --recursive; g++ --version; gcov --version; lcov --version; genhtml --version; } > ci-logs/inputs.log
+          vendor/bin/premake5 --${{ matrix.check }} --no-profiler gmake
+
+      - name: ASan + UBSan build and tests
+        id: sanitize
+        if: matrix.check == 'sanitize'
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:strict_string_checks=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: |
+          python3 scripts/BuildManaged.py --configuration Debug --output-dir bin/Debug-linux-x86_64-sanitized --projects ScriptCore
+          make config=debug verbose=1 LDFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" -j"$(nproc)" Funke-Engine-Tests 2>&1 | tee ci-logs/sanitize-build.log
+          ./bin/Debug-linux-x86_64-sanitized/Funke-Engine-Tests/Funke-Engine-Tests --reporters=xml --out=ci-logs/sanitize-tests.xml 2>&1 | tee ci-logs/sanitize-tests.log
+
+      - name: Coverage build and tests
+        id: coverage_tests
+        if: matrix.check == 'coverage'
+        run: |
+          python3 scripts/BuildManaged.py --configuration Debug --output-dir bin/Debug-linux-x86_64-coverage --projects ScriptCore
+          make config=debug verbose=1 LDFLAGS="--coverage" -j"$(nproc)" Funke-Engine-Tests 2>&1 | tee ci-logs/coverage-build.log
+          ./bin/Debug-linux-x86_64-coverage/Funke-Engine-Tests/Funke-Engine-Tests 2>&1 | tee ci-logs/coverage-tests.log
+
+      - name: Capture and validate coverage
+        id: coverage
+        if: matrix.check == 'coverage'
+        run: |
+          # HarfBuzz's generated state machines carry #line directives naming hb-*.rl/hb-*.hh or "NONE" relative to the
+          # compile directory, so gcov reports them as Funke-Engine/hb-* and Funke-Engine/NONE files that do not exist.
+          lcov --capture --directory bin-int/Debug-linux-x86_64-coverage --output-file coverage-raw.info --ignore-errors mismatch,source 2>&1 | tee ci-logs/coverage-capture.log
+          lcov --remove coverage-raw.info '*/External/*' '*/Funke-Engine/hb-*' '*/Funke-Engine/NONE' '*/vendor/*' '*/Tests/*' '/usr/*' --output-file coverage.info --ignore-errors unused 2>&1 | tee ci-logs/coverage-filter.log
+          python3 scripts/ci/coverage_report.py coverage.info --commit "$GITHUB_SHA" --output coverage-summary.json --summary "$GITHUB_STEP_SUMMARY"
+          genhtml coverage.info --output-directory coverage-html 2>&1 | tee ci-logs/coverage-html.log
+
+      - name: Upload instrumentation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Linux-${{ matrix.check }}-Evidence
+          path: |
+            ci-logs
+            coverage-raw.info
+            coverage.info
+            coverage-summary.json
+            coverage-html
+            build/BuildMetadata.json
+          if-no-files-found: error
+
+
+      - name: Record per-lane CI evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+          CORE_ONLY: ${{ inputs.linux_core_only || false }}
+        run: python scripts/ci/check_ci_evidence.py --capture-lane "linux-instrumentation/${{ matrix.check }}" --results ci-logs/sanitize-tests.xml --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-linux-instrumentation-${{ matrix.check }}
+          path: ci-evidence/lane.json
+          if-no-files-found: error
+
+  macos-build:
+    if: ${{ !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'linux') }}
+    needs: [release-policy]
+    environment:
+      name: ${{ needs.release-policy.outputs.sign_release == 'true' && 'macos-release-signing' || 'unsigned-ci' }}
+      deployment: ${{ needs.release-policy.outputs.sign_release == 'true' }}
+    # Apple Silicon. Builds the engine, editor, launcher and CLI natively (Dawn on Metal) and runs the
+    # doctest suites. Public DMG installers require Developer ID signing and notarization.
+    # Dawn needs Clang 17 or newer. Keep the deployment target independent of the runner image.
+    runs-on: macos-26
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Verify Vendor Patch Inputs
+        run: python3 scripts/vendor_patches.py verify
+
+      - name: Install Premake
+        run: |
+          python3 scripts/ci/setup_macos_premake.py
+
+      - name: Restore Dawn cache
+        id: cache-dawn
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            External/dawn/include
+            External/dawn/build/gen/include
+            External/dawn/build/src/dawn/native/libwebgpu_dawn.dylib
+            External/dawn/LICENSE
+            External/dawn/funke-artifacts.json
+            External/dawn/third_party/**/LICENSE*
+            External/dawn/third_party/**/NOTICE*
+            External/dawn/third_party/**/COPYING*
+          key: dawn-v5-macos-26-${{ runner.arch }}-${{ hashFiles('scripts/dawn/*.txt', 'scripts/dawn/*.py', 'scripts/dawn/*.sh', 'scripts/dawn/*.bat', 'scripts/dawn/*.ps1', 'scripts/dawn/patches/**') }}
+
+      - name: Validate Dawn artifacts
+        id: validate-dawn
+        run: python scripts/dawn/ValidateDawnCache.py --ci
+
+      - name: Build Dawn (missing or invalid artifacts)
+        if: steps.validate-dawn.outputs.valid != 'true'
+        run: |
+          chmod +x scripts/dawn/SetupDawn.sh
+          ./scripts/dawn/SetupDawn.sh
+
+      - name: Save Dawn cache
+        if: steps.cache-dawn.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            External/dawn/include
+            External/dawn/build/gen/include
+            External/dawn/build/src/dawn/native/libwebgpu_dawn.dylib
+            External/dawn/LICENSE
+            External/dawn/funke-artifacts.json
+            External/dawn/third_party/**/LICENSE*
+            External/dawn/third_party/**/NOTICE*
+            External/dawn/third_party/**/COPYING*
+          key: ${{ steps.cache-dawn.outputs.cache-primary-key }}
+
+      - name: Generate Makefiles
+        run: |
+          chmod +x scripts/Setup.sh
+          ./scripts/Setup.sh
+
+      - name: Verify Vendor Patches Applied
+        run: python3 scripts/vendor_patches.py verify --require-applied
+
+      - name: macOS Native Hosting and Signing Regression Tests
+        shell: bash
+        run: |
+          metadata_flags=(--require-clean)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then metadata_flags+=(--tag "$GITHUB_REF_NAME"); fi
+          python3 scripts/generate_build_metadata.py "${metadata_flags[@]}"
+          mkdir -p ci-logs
+          python3 -m unittest scripts.ci.test_macos_native -v 2>&1 | tee ci-logs/macos-native.log
+
+      - name: Build macOS Native Tests
+        shell: bash
+        run: make config=release verbose=1 -j"$(sysctl -n hw.ncpu)" Funke-Managed Funke-Engine-Tests Funke-Editor-Tests 2>&1 | tee ci-logs/macos-build.log
+
+      - name: macOS Engine Tests
+        id: native_engine
+        shell: bash
+        run: ./bin/Release-macosx-arm64/Funke-Engine-Tests/Funke-Engine-Tests 2>&1 | tee ci-logs/macos-engine-tests.log
+
+      # Evidence for the macOS-arm64 `native-reject-before-load` matrix cases (.funkeabi fingerprint via dladdr).
+      - name: macOS native package rejection before load
+        shell: bash
+        run: |
+          set -o pipefail
+          ./bin/Release-macosx-arm64/Funke-Engine-Tests/Funke-Engine-Tests --success \
+            --test-case="Release compatibility matrix cases hold,PackageHost fingerprints the loaded engine library file" \
+            2>&1 | tee ci-logs/macos-native-package-rejection.log
+
+      - name: macOS Editor Tests
+        id: native_editor
+        shell: bash
+        run: ./bin/Release-macosx-arm64/Funke-Editor-Tests/Funke-Editor-Tests 2>&1 | tee ci-logs/macos-editor-tests.log
+
+      - name: Build macOS Targets
+        run: |
+          make config=dist verbose=1 -j"$(sysctl -n hw.ncpu)" Funke-Runtime
+          make config=release verbose=1 -j"$(sysctl -n hw.ncpu)" Funke-Engine Funke-Managed Funke-Runtime Funke-UIEditor Funke-CLI Funke-Launcher
+
+      - name: macOS Native Scripting Convenience SDK Test
+        run: python3 scripts/ci/native_scripting_test.py --sdk bin/Release-macosx-arm64/Funke-Launcher/EngineSDK --test-exe bin/Release-macosx-arm64/Funke-Editor-Tests/Funke-Editor-Tests --output bin-int/native-scripting-ci --generator "Unix Makefiles"
+
+      - name: macOS rendering-only runtime and CMake module graphs
+        run: |
+          python3 scripts/ci/physics_cmake_matrix.py
+          python3 scripts/ci/physics_module_matrix.py --build --variant v2-2d-3d
+
+      - name: Preserve macOS physics module evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Physics-Modules-macOS
+          path: |
+            bin-int/_agent/physics-module-matrix
+            bin-int/_agent/physics-cmake-matrix
+          if-no-files-found: error
+
+      - name: macOS Runtime Smoke Tests
+        id: runtime
+        run: |
+          python3 scripts/ci/runtime_smoke_test.py --binary bin/Release-macosx-arm64/Funke-Runtime/Funke-Runtime --require-scripting
+          python3 scripts/ci/runtime_smoke_test.py --binary bin/Dist-macosx-arm64/Funke-Runtime/Funke-Runtime --require-scripting
+
+      - name: macOS Export With Bundled .NET
+        run: python3 scripts/ci/desktop_export_smoke_test.py --cli bin/Release-macosx-arm64/Funke-CLI/funke
+
+      - name: macOS Agent Editor Workflow
+        run: |
+          python3 scripts/ci/editor_bridge_test.py --cli bin/Release-macosx-arm64/Funke-CLI/funke --editor bin/Release-macosx-arm64/Funke-UIEditor/Funke-UIEditor --ui-editor --output "$RUNNER_TEMP/agent-evidence"
+          python3 scripts/ci/agent_workflow_test.py --cli bin/Release-macosx-arm64/Funke-CLI/funke --editor bin/Release-macosx-arm64/Funke-UIEditor/Funke-UIEditor --output "$RUNNER_TEMP/agent-evidence" --timeout 240
+
+      - name: Upload macOS Agent Evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Agent-macOS
+          path: ${{ runner.temp }}/agent-evidence
+          if-no-files-found: warn
+
+      - name: Package macOS Bundle
+        run: python3 scripts/PackagePosix.py --configuration Release --output-dir dist-posix
+
+      - name: Upload macOS Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Editor-macOS-arm64
+          path: dist-posix/*.tar.gz
+          if-no-files-found: error
+
+      - name: Prepare macOS Signing
+        if: needs.release-policy.outputs.sign_release == 'true'
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          APPLE_API_KEY_P8_BASE64: ${{ secrets.APPLE_API_KEY_P8_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: python3 installer/macos/signing.py prepare --require
+
+      - name: Build macOS Installer
+        shell: bash
+        run: |
+          flags=()
+          if [[ '${{ needs.release-policy.outputs.sign_release }}' == true ]]; then
+            flags+=(--require-signing --signing-identity "$FUNKE_MAC_SIGNING_IDENTITY" --signing-keychain "$FUNKE_MAC_SIGNING_KEYCHAIN" --notary-keychain-profile "$FUNKE_MAC_NOTARY_KEYCHAIN_PROFILE")
+          fi
+          python3 scripts/BuildMacInstaller.py --bundle bin/Release-macosx-arm64/Funke-Launcher --output-dir dist-installer "${flags[@]}" 2>&1 | tee ci-logs/macos-installer.log
+
+      - name: Clean Up macOS Signing
+        if: always() && needs.release-policy.outputs.sign_release == 'true'
+        run: python3 installer/macos/signing.py cleanup
+
+      - name: macOS Installer Smoke Test
+        id: installer
+        shell: bash
+        run: python3 installer/macos/smoke_test.py --installer dist-installer/FunkeSetup-*-macOS-arm64.dmg --require-scripting 2>&1 | tee ci-logs/macos-installed.log
+
+      - name: Upload macOS Diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-macOS-Diagnostics
+          path: ci-logs
+          if-no-files-found: warn
+
+      - name: Upload macOS Installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Installer-macOS-arm64
+          path: dist-installer/*
+          if-no-files-found: error
+
+      # Use one Apple Silicon runner. Keep the AnyCPU test build out of the packaged binaries.
+      - name: macOS script tests
+        if: ${{ !cancelled() }}
+        id: scripts
+        timeout-minutes: 10
+        run: *script-tests-command
+
+      - name: macOS C# ScriptCore tests
+        if: ${{ !cancelled() }}
+        id: managed
+        timeout-minutes: 15
+        run: *managed-tests-command
+
+      - name: Upload macOS C# test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CSharp-Tests-macos-26
+          path: test-results/*.trx
+          if-no-files-found: warn
+
+      - name: Record macOS script and managed test evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+        run: |
+          python scripts/ci/check_ci_evidence.py --capture-lane script-tests/macos-26 --results test-results/python.json --output ci-evidence/scripts/lane.json
+          python scripts/ci/check_ci_evidence.py --capture-lane managed-tests/macos-26 --results test-results --output ci-evidence/managed/lane.json
+
+      - name: Upload macOS script and managed test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-macos-tests
+          path: |
+            ci-evidence/scripts/lane.json
+            ci-evidence/managed/lane.json
+            test-results/python.json
+          if-no-files-found: error
+
+      - name: Record per-lane CI evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+          CORE_ONLY: ${{ inputs.linux_core_only || false }}
+        run: python scripts/ci/check_ci_evidence.py --capture-lane "macos-build" --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-macos-build
+          path: ci-evidence/lane.json
+          if-no-files-found: error
+
+  # QAL-018/QAL-023/PM-24: real Web exports of Tests/WebSmoke (C#, Mono, emdawnwebgpu) run in headless Chrome on
+  # the SwiftShader WebGPU adapter, so no GPU is needed. Evidence is software-adapter evidence only and is labelled
+  # so; the hardware-GPU browser check stays a separate release step (WebSmoke.ps1 -Adapter hardware). The ok export
+  # is built by the production Web builder under build_export_evidence.py and the runtime report is bound to it.
+  web-export-smoke:
+    name: Web export smoke (software WebGPU)
+    if: ${{ !cancelled() && !inputs.linux_core_only && (github.event_name != 'workflow_dispatch' || inputs.platforms != 'macos') && needs.linux-build.result == 'success' }}
+    needs: linux-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      # The .NET 11 SDK the Web export was verified with locally (Platform-Export-Testing.md); C# Web builds need 11+.
+      WEB_DOTNET_SDK_VERSION: 11.0.100-rc.1.26425.128
+      PLAYWRIGHT_VERSION: 1.62.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Setup .NET (ScriptCore and game scripts)
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Lane paths
+        run: |
+          echo "FUNKE_PLATFORM_CACHE=$HOME/funke-platform-cache" >> "$GITHUB_ENV"
+          echo "FUNKE_DOTNET_WASM_SDK=$HOME/funke-dotnet-wasm" >> "$GITHUB_ENV"
+          echo "SDL_REVISION=$(git rev-parse HEAD:External/SDL)" >> "$GITHUB_ENV"
+
+      - name: Install build and browser tools
+        timeout-minutes: 15
+        run: |
+          sudo apt-get -o Acquire::Retries=2 update
+          sudo apt-get -o Acquire::Retries=2 install -y ninja-build libvulkan1
+          python -m pip install Pillow
+          npm install --prefix "$RUNNER_TEMP/funke-browser" "playwright-core@$PLAYWRIGHT_VERSION"
+          # Use the browser and SwiftShader shipped together for this Playwright revision.
+          export NODE_PATH="$RUNNER_TEMP/funke-browser/node_modules"
+          node "$NODE_PATH/playwright-core/cli.js" install --no-shell chromium
+          chrome=$(node -p "require('playwright-core').chromium.executablePath()")
+          "$chrome" --version
+          test -s "$(dirname "$chrome")/vk_swiftshader_icd.json"
+          echo "WEB_CHROME=$chrome" >> "$GITHUB_ENV"
+          cmake --version
+          ninja --version
+
+      - name: Restore .NET WebAssembly SDK
+        id: cache-dotnet-wasm
+        uses: actions/cache@v4
+        with:
+          path: ~/funke-dotnet-wasm
+          key: web-dotnet-wasm-v1-${{ runner.os }}-${{ env.WEB_DOTNET_SDK_VERSION }}
+
+      - name: Install .NET 11 SDK with wasm-tools
+        if: steps.cache-dotnet-wasm.outputs.cache-hit != 'true'
+        # Outside the checkout: the repository's global.json pins the .NET 10 SDK.
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl --fail --location --proto '=https' https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh
+          bash dotnet-install.sh --version "$WEB_DOTNET_SDK_VERSION" --install-dir "$FUNKE_DOTNET_WASM_SDK" --no-path
+          "$FUNKE_DOTNET_WASM_SDK/dotnet" workload install wasm-tools
+
+      - name: Verify .NET WebAssembly SDK
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$FUNKE_DOTNET_WASM_SDK/dotnet" --version
+          "$FUNKE_DOTNET_WASM_SDK/dotnet" workload list
+
+      - name: Restore Web platform cache (SDL3, emdawnwebgpu, Emscripten cache)
+        id: cache-web-platform
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/funke-platform-cache/Web/dotnet-emscripten-*/sdl3-*
+            ~/funke-platform-cache/Web/dotnet-emscripten-*/emdawnwebgpu-*
+            ~/funke-platform-cache/Web/emscripten-cache-*
+            ~/funke-platform-cache/Web/.emscripten-cache-*.seeded
+          key: web-platform-v1-${{ runner.os }}-${{ env.WEB_DOTNET_SDK_VERSION }}-sdl-${{ env.SDL_REVISION }}-${{ hashFiles('scripts/dawn/dawn-revision.txt', 'scripts/dawn/patches/**', 'scripts/platform/funke_platform_sdk/deps.py') }}
+
+      # emdawnwebgpu is built from the engine's Dawn checkout on a cache miss; External/dawn is git-ignored.
+      - name: Fetch Dawn sources for emdawnwebgpu
+        if: steps.cache-web-platform.outputs.cache-hit != 'true'
+        run: python3 scripts/dawn/BootstrapDawn.py --revision "$(tr -d '[:space:]' < scripts/dawn/dawn-revision.txt)"
+
+      # build_export_evidence.py accepts these submodule changes only while they match the pinned patch blobs.
+      - name: Apply pinned vendor patches
+        run: |
+          python3 scripts/vendor_patches.py apply
+          python3 scripts/vendor_patches.py verify --require-applied
+
+      - name: Download funke CLI
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-CLI-Linux-x64-WebLane
+          path: ${{ runner.temp }}/funke-cli
+
+      - name: Unpack funke CLI
+        run: |
+          mkdir -p bin/Release-linux-x86_64
+          tar -C bin/Release-linux-x86_64 -xzf "$RUNNER_TEMP/funke-cli/funke-cli-linux-x64.tar.gz"
+          bin/Release-linux-x86_64/Funke-CLI/funke --version
+          test -f bin/Release-linux-x86_64/Funke-ScriptCore/Funke-ScriptCore.dll
+          licenses=bin/Release-linux-x86_64/Funke-Launcher/EngineSDK/Licenses
+          test -s "$licenses/Funke/LICENSE.txt"
+          test -s "$licenses/Funke/THIRD_PARTY_LICENSES.md"
+          test -s "$licenses/DotNet/ThirdPartyNotices.txt"
+
+      - name: Web exports in headless Chrome on SwiftShader
+        id: web
+        timeout-minutes: 120
+        run: |
+          export VK_DRIVER_FILES="$(dirname "$WEB_CHROME")/vk_swiftshader_icd.json"
+          export VK_ICD_FILENAMES="$VK_DRIVER_FILES"
+          export DEBUG=pw:browser
+          python3 scripts/ci/web_smoke_lane.py --work-dir "$RUNNER_TEMP/websmoke" --adapter software \
+            --browser-executable "$WEB_CHROME" --browser-arg=--use-gl=angle --node-path "$RUNNER_TEMP/funke-browser/node_modules" \
+            --funke bin/Release-linux-x86_64/Funke-CLI/funke --build-evidence --expected-commit "$GITHUB_SHA"
+
+      - name: Save Web platform cache
+        if: always() && steps.cache-web-platform.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/funke-platform-cache/Web/dotnet-emscripten-*/sdl3-*
+            ~/funke-platform-cache/Web/dotnet-emscripten-*/emdawnwebgpu-*
+            ~/funke-platform-cache/Web/emscripten-cache-*
+            ~/funke-platform-cache/Web/.emscripten-cache-*.seeded
+          key: ${{ steps.cache-web-platform.outputs.cache-primary-key }}
+
+      - name: Upload Web smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-Web-Export-Smoke-Software
+          path: |
+            ${{ runner.temp }}/websmoke/summary.json
+            ${{ runner.temp }}/websmoke/lane.log
+            ${{ runner.temp }}/websmoke/runs
+            ${{ runner.temp }}/websmoke/build-proof
+            ${{ runner.temp }}/websmoke/staged/ok/request.json
+          if-no-files-found: warn
+
+      - name: Summarize Web smoke evidence
+        if: always()
+        shell: python
+        run: |
+          import json, os
+          from pathlib import Path
+
+          path = Path(os.environ["RUNNER_TEMP"]) / "websmoke" / "summary.json"
+          summary = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+              out.write("## Web export smoke (software WebGPU)\n\n| Case | Expected exit | Exit | Adapter | Result |\n|---|---|---|---|---|\n")
+              for case in summary.get("cases", []):
+                  out.write(f"| {case['case']} | {case['expectedExit']} | {case['exit']} | {case.get('adapterClass') or '-'} | "
+                            f"{'as expected' if case['asExpected'] else '**unexpected**'} |\n")
+              bound = summary.get("boundBuild") or {}
+              out.write(f"\nBound build: commit `{bound.get('expectedCommit')}`, export `{bound.get('artifactSha256')}`.\n")
+              out.write("\nSoftware WebGPU adapter (SwiftShader): this is **not** hardware GPU compatibility evidence; "
+                        "the hardware browser check is a separate release step.\n")
+
+      - name: Record per-lane CI evidence
+        if: always()
+        env:
+          STEPS_JSON: ${{ toJSON(steps) }}
+        run: python3 scripts/ci/check_ci_evidence.py --capture-lane "web-export-smoke" --output ci-evidence/lane.json
+
+      - name: Upload per-lane CI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Lane-web-export-smoke
+          path: ci-evidence/lane.json
+          if-no-files-found: error
+
+  ci-evidence:
+    # Report upstream failures, but a superseded run cannot supply complete evidence.
+    if: ${{ !cancelled() }}
+    needs: [script-tests, managed-tests, windows-build, windows-standalone, linux-build, linux-instrumentation, macos-build, web-export-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download per-lane evidence
+        if: always()
+        uses: actions/download-artifact@v4
+        with:
+          pattern: Funke-CI-Lane-*
+          path: ci-lanes
+      - name: Summarize required checks
+        if: always()
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          VALIDATION_PLATFORMS: ${{ inputs.platforms || 'all' }}
+          CORE_ONLY: ${{ inputs.linux_core_only || false }}
+        run: python3 scripts/ci/check_ci_evidence.py --summary "$GITHUB_STEP_SUMMARY" --evidence-dir ci-lanes --output ci-evidence.json
+      - name: Upload aggregate evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Funke-CI-Evidence
+          path: ci-evidence.json
+          if-no-files-found: error
+
+  # Tags only: turn the verified, signed bundle into a DRAFT GitHub Release. Review and publish it by hand
+  # after the clean-machine checks in Building-and-Shipping.md.
+  publish-release:
+    if: github.ref_type == 'tag' && !github.event.deleted
+    needs: [ci-evidence, managed-tests, windows-build, windows-standalone, linux-build, linux-instrumentation, macos-build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Verified Windows Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-Editor-${{ needs.windows-build.outputs.version }}-Windows-x64
+          path: release
+
+      - name: Download Windows Installer
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-Installer-${{ needs.windows-build.outputs.version }}-Windows-x64
+          path: release
+
+      - name: Download Linux Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-Editor-Linux-x64
+          path: release
+
+      - name: Download macOS Bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-Editor-macOS-arm64
+          path: release
+
+      - name: Download Linux Installer
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-Installer-Linux-x64
+          path: release
+
+      - name: Download macOS Installer
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-Installer-macOS-arm64
+          path: release
+
+      - name: Download Full CI Evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: Funke-CI-Evidence
+          path: release
+
+      - name: Create or Update Draft Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.windows-build.outputs.version }}
+        run: |
+          awk -v heading="## [$VERSION]" 'index($0, heading) == 1 { found = 1; next } /^## \[/ { found = 0 } found' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "CHANGELOG.md has no notes for $VERSION" >&2
+            exit 1
+          fi
+          python3 scripts/ci/prepare_github_release.py --directory release --notes release-notes.md
